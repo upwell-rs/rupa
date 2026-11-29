@@ -22,6 +22,9 @@ pub struct LoweringPanicked {
     pub dialect: DialectId,
 }
 
+/// How many dialects [`slot`] caches a digest for.
+pub(super) const SLOTS: usize = 4;
+
 /// An artifact's checksum identity.
 #[derive(Debug, Clone)]
 pub(crate) enum Identity {
@@ -112,7 +115,7 @@ pub(crate) struct Lowered {
     plan: Option<Plan>,
     reversal: Reversal,
     covers: Vec<Member>,
-    digests: [OnceLock<Result<Checksum, LoweringPanicked>>; 4],
+    digests: [OnceLock<Result<Checksum, LoweringPanicked>>; SLOTS],
 }
 
 impl Lowered {
@@ -157,8 +160,13 @@ impl Lowered {
     }
 }
 
-/// The cache slot of `dialect`'s digest.
-fn slot(dialect: DialectId) -> Option<usize> {
+/// The cache slot of `dialect`'s digest. Every current [`DialectId`] has
+/// one. `DialectId` is `#[non_exhaustive]`, so a dialect added to rupa-core
+/// later has none until it is listed here: its checksum, including the
+/// `catch_unwind` around its lowerings, is then recomputed on every call.
+/// That is correct, only slower. `every_dialect_has_a_cache_slot` fails until
+/// the new dialect is listed.
+pub(super) fn slot(dialect: DialectId) -> Option<usize> {
     match dialect {
         DialectId::Postgres => Some(0),
         DialectId::MySql => Some(1),
