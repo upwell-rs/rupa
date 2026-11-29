@@ -1,5 +1,7 @@
 use std::fmt::Write as _;
 
+use rupa_core::config::SqliteTarget;
+
 use super::{DatabaseSettings, SettingsError};
 
 /// A SQLite path naming a private in-memory database.
@@ -152,15 +154,12 @@ fn query(url: &mut String, settings: &DatabaseSettings) {
 }
 
 /// Whether `url` names a private in-memory SQLite database, which every
-/// connection opens afresh.
+/// connection opens afresh. Both SQLite drivers read their URL with
+/// [`SqliteTarget::parse`], so this asks it too: every spelling it opens
+/// in memory (any scheme case, `sqlite::memory:` or `sqlite://:memory:`)
+/// counts.
 pub(super) fn is_private_memory(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("sqlite:") else {
-        return false;
-    };
-    let rest = rest.strip_prefix("//").unwrap_or(rest);
-    let path = rest.split(['?', '#']).next().unwrap_or(rest);
-
-    path == MEMORY_PATH
+    matches!(SqliteTarget::parse(url), Ok(SqliteTarget::Memory))
 }
 
 /// `url` with its credentials replaced by `user` and `password`.

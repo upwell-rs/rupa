@@ -212,10 +212,17 @@ fn private_memory_databases_refuse_startup_migrations() {
         memory(":memory:", Startup::Apply).startup(),
         Err(SettingsError::PrivateMemory)
     ));
-    assert!(matches!(
-        by_url("sqlite://:memory:?mode=rwc").startup(),
-        Err(SettingsError::PrivateMemory)
-    ));
+    for url in [
+        "sqlite://:memory:?mode=rwc",
+        "SQLITE::memory:",
+        "Sqlite://:memory:",
+        "sqlite::memory:?mode=ro",
+    ] {
+        assert!(
+            matches!(by_url(url).startup(), Err(SettingsError::PrivateMemory)),
+            "{url}"
+        );
+    }
     assert_eq!(
         memory(":memory:", Startup::Off)
             .startup()
@@ -227,6 +234,12 @@ fn private_memory_databases_refuse_startup_migrations() {
             .startup()
             .expect("a file is shared by every connection"),
         Startup::Apply
+    );
+    assert_eq!(
+        by_url("SQLITE:app.db")
+            .startup()
+            .expect("an upper-case scheme names a file too"),
+        Startup::Check
     );
     assert_eq!(
         by_url("sqlite://memory.db")
