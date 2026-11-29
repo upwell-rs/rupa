@@ -187,14 +187,16 @@ The owner resolved these at acceptance (2026-11-29).
    (`crates/rupa-migrate/src/runner/mod.rs`). The migration protocol itself
    is unboxed. **Accepted** until `impl Trait` in associated types is stable;
    tracked in upwell-rs/rupa#127.
-4. **A timeout on SQLite's writer lock is not reported as `Busy`.** A
-   competitor that times out on `BEGIN IMMEDIATE`, while another runner's
-   body holds the writer lock, gets `Error::Database(SQLITE_BUSY)`. On
-   PostgreSQL and MySQL, a lock timeout is `Error::Busy`, which the CLI maps
-   to exit status 4 (`busy`). The SQLite runner fails safely and runs no
-   work. Only the classification differs. Evidence:
-   `crates/rupa-driver-sqlx/tests/migrations/cancellation.rs`
-   `writer_lock_timed_out`.
+4. **A timeout on SQLite's writer lock is reported as `Busy`.** A
+   competitor that times out on `BEGIN IMMEDIATE`, while another connection
+   holds the writer lock, used to get `Error::Database(SQLITE_BUSY)`. The
+   SQLite engine now maps `SQLITE_BUSY` and `SQLITE_LOCKED`, in any extended
+   form, to `Error::Busy` on rusqlite and sqlx, as PostgreSQL and MySQL
+   report a lock timeout, and the CLI maps it to exit status 4 (`busy`).
+   **Fixed.** Evidence: `crates/rupa-driver-sqlx/tests/migrations/cancellation.rs`
+   `a_dropped_apply_is_reconciled_never_replayed`, which no longer accepts a
+   database error, and `crates/rupa-driver-rusqlite/tests/migrations/failures.rs`
+   `a_held_writer_lock_times_out_as_busy`.
 5. **There is no fault-injection test for a transactional commit whose
    reply is lost.** Completion, the attempt row and the artifact's changes
    commit in one transaction, so a reply that is lost after a successful
