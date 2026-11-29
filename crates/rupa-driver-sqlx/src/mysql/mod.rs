@@ -21,11 +21,12 @@ mod pool;
 #[cfg(feature = "chrono")]
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use rupa_core::{RowError, SqlType, Value};
+use rupa_sql::script::{Backslash, Grammar, Script};
 use sqlx::mysql::{MySqlArguments, MySqlRow};
 use sqlx::{Arguments as _, Row as _, TypeInfo as _, ValueRef as _};
 
 use crate::rows::{driver, int};
-use crate::{Backend, BoxDynError, SqlxExecutor, SqlxTx};
+use crate::{Backend, BoxDynError, SqlxError, SqlxExecutor, SqlxTx};
 
 #[cfg(feature = "dynamic")]
 pub use pool::MySqlDriver;
@@ -88,9 +89,13 @@ impl Backend for sqlx::MySql {
 
     crate::sqlx_io!(sqlx::MySql);
 
-    /// One statement at a time, as `rupa-driver-mysql` does.
-    async fn script(conn: &mut sqlx::MySqlConnection, sql: &str) -> Result<(), sqlx::Error> {
-        for statement in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+    /// One statement at a time, split as `rupa-driver-mysql` splits it: the
+    /// whole script first, without assuming the session's
+    /// `NO_BACKSLASH_ESCAPES`.
+    async fn script(conn: &mut sqlx::MySqlConnection, sql: &str) -> Result<(), SqlxError> {
+        let script = Script::parse(sql, Grammar::MySql(Backslash::Unknown))?;
+
+        for statement in script.statements() {
             sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
                 .execute(&mut *conn)
                 .await?;
