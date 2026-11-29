@@ -37,3 +37,8 @@ harness = false
 [[bench]]
 name = "drivers"
 harness = false
+
+# Allocation counts, with a counting global allocator of its own.
+[[bench]]
+name = "allocs"
+harness = false

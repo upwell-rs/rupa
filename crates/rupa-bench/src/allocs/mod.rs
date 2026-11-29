@@ -1,0 +1,19 @@
+//! Heap allocations per call, for the `allocs` bench and the test that pins
+//! its counts (`tests/allocs.rs`).
+//!
+//! Both binaries install [`CountingAlloc`] as their global allocator; the
+//! timing benches don't, so counting never distorts their numbers. See
+//! `docs/benchmarks.md` for the method and results.
+
+mod cases;
+mod counter;
+mod model;
+mod postgres;
+
+pub use cases::{Case, Lookups, ids, local, memory, ready, sans_io, seeded_pool, sqlite};
+pub use counter::{CountingAlloc, Counts, Measured, count, installed, measure};
+pub use model::{
+    AsyncMembers, AsyncMembersRepo, MEMBERS, MEMBERS_POSTGRES_DDL, MEMBERS_SQLITE_DDL, Member,
+    Members, MembersRepo, StaticMembers, StaticMembersRepo, member_fields, members,
+};
+pub use postgres::postgres;
