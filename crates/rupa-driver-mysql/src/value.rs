@@ -115,7 +115,10 @@ pub(crate) fn from_mysql(v: &mysql::Value, want: SqlType) -> Result<Value, RowEr
         (SqlType::Decimal, M::Bytes(b)) => {
             let digits = std::str::from_utf8(b).map_err(|_| bad())?;
 
-            Value::Decimal(rupa_core::decimal::parse_digits(digits).ok_or_else(bad)?)
+            Value::Decimal(
+                rupa_core::decimal::parse_digits(digits)
+                    .map_err(|e| RowError::Driver(format!("cannot read {v:?} as {want:?}: {e}")))?,
+            )
         }
         #[cfg(feature = "decimal")]
         (SqlType::Decimal, v @ (M::Int(_) | M::UInt(_))) => Value::Decimal(int(v)?.into()),

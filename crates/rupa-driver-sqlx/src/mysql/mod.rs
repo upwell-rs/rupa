@@ -232,9 +232,9 @@ fn convert(cell: &Cell, want: SqlType) -> Option<Value> {
         },
         #[cfg(feature = "decimal")]
         SqlType::Decimal => match cell {
-            Cell::Bytes(b) => Value::Decimal(rupa_core::decimal::parse_digits(
-                std::str::from_utf8(b).ok()?,
-            )?),
+            Cell::Bytes(b) => {
+                Value::Decimal(rupa_core::decimal::parse_digits(std::str::from_utf8(b).ok()?).ok()?)
+            }
             Cell::Int(n) => Value::Decimal((*n).into()),
             Cell::UInt(n) => Value::Decimal((*n).into()),
             _ => return None,

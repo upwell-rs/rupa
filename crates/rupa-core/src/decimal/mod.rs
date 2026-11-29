@@ -25,9 +25,13 @@ pub const MAX_PRECISION: u8 = 28;
 /// Plain decimal digits as a database writes them (`-12.50`), parsed
 /// without rounding, for drivers that receive decimals as text. Zeros past
 /// the 28 fractional digits rust_decimal holds, which a MySQL
-/// `DECIMAL(65, 30)` writes, are dropped; any other digit there, or text that
-/// is not plain decimal notation, gives `None`.
-pub fn parse_digits(text: &str) -> Option<rust_decimal::Decimal> {
+/// `DECIMAL(65, 30)` writes, are dropped.
+///
+/// # Errors
+/// [`DecimalError::TooManyDigits`] for a value rust_decimal cannot hold
+/// exactly, such as a non-zero 29th digit after the point, and
+/// [`DecimalError::Invalid`] for text that is not plain decimal notation.
+pub fn parse_digits(text: &str) -> Result<rust_decimal::Decimal, DecimalError> {
     let digits = match text.split_once('.') {
         Some((whole, fraction)) if fraction.len() > usize::from(MAX_PRECISION) => {
             let kept = fraction.trim_end_matches('0');
@@ -41,7 +45,23 @@ pub fn parse_digits(text: &str) -> Option<rust_decimal::Decimal> {
         _ => text,
     };
 
-    rust_decimal::Decimal::from_str_exact(digits).ok()
+    rust_decimal::Decimal::from_str_exact(digits).map_err(|_| {
+        if is_plain_notation(text) {
+            DecimalError::TooManyDigits(text.to_owned())
+        } else {
+            DecimalError::Invalid(text.to_owned())
+        }
+    })
+}
+
+/// An optional sign, digits and at most one point between or after them:
+/// text rust_decimal refuses only for holding too many digits.
+fn is_plain_notation(text: &str) -> bool {
+    let unsigned = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+
+    !whole.is_empty() && digits(whole) && digits(fraction)
 }
 
 /// An exact decimal of at most `P` digits, `S` of them after the point,
@@ -107,9 +127,13 @@ pub enum DecimalError {
         /// The declared scale.
         scale: u8,
     },
-    /// Text that is not an exactly representable decimal number.
+    /// Text that is not plain decimal notation.
     #[error("`{0}` is not an exact decimal number")]
     Invalid(String),
+    /// A decimal of more digits than the 28 [`Decimal`] holds exactly,
+    /// which only rounding could keep.
+    #[error("`{0}` has more digits than the 28 a `Decimal` holds exactly")]
+    TooManyDigits(String),
 }
 
 impl<const P: u8, const S: u8> Decimal<P, S>
@@ -201,10 +225,7 @@ where
 
     /// Parses plain decimal notation (`-12.50`) without rounding.
     fn from_str(text: &str) -> Result<Self, DecimalError> {
-        let value = rust_decimal::Decimal::from_str_exact(text)
-            .map_err(|_| DecimalError::Invalid(text.to_owned()))?;
-
-        Self::new(value)
+        Self::new(parse_digits(text)?)
     }
 }
 
@@ -246,6 +267,11 @@ impl<const P: u8, const S: u8> Comparable for Decimal<P, S> where Digits<P, S>: 
 /// Binds [`Value::Decimal`] at scale `S`. Decodes a [`Value::Decimal`], or a
 /// [`Value::I64`] as SQLite's scaled integer (`value * 10^S`); either must
 /// fit `NUMERIC(P, S)`.
+///
+/// Every integer is taken as already scaled, whichever driver produced it,
+/// since decoding has no dialect: `5` decodes as `0.05` in a
+/// `Decimal<6, 2>`. Only the SQLite drivers hand over integers for a
+/// decimal column.
 impl<const P: u8, const S: u8> ScalarColumn for Decimal<P, S>
 where
     Digits<P, S>: Supported,
