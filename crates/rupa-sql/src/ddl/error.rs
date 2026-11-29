@@ -41,7 +41,7 @@ pub enum SchemaError {
         ty: ColumnType,
     },
     /// A length beyond the longest this dialect stores for the type, such as
-    /// MySQL `BINARY` over 255 bytes.
+    /// MySQL `VARBINARY` over 65,535 bytes.
     #[error("{dialect:?} cannot store column `{column}` of type {ty:?}: at most {max} bytes fit")]
     TypeLength {
         /// The column.

@@ -5,10 +5,10 @@
 //! and both timestamp kinds as `DATETIME(6)` (UTC); SQLite stores
 //! everything without a native type as `TEXT`. Unbounded text and bytes use
 //! MySQL's `LONGTEXT`/`LONGBLOB`, matching PostgreSQL's capacity. Bounded and
-//! fixed-length bytes are `VARBINARY(n)`/`BINARY(n)` on MySQL, `BYTEA` on
-//! PostgreSQL and `BLOB` on SQLite. A type without a length gets a length
-//! `CHECK` instead ([`length_check`]): bytes on PostgreSQL, whose `VARCHAR`
-//! is bounded already, and bytes and text on SQLite.
+//! fixed-length bytes are `VARBINARY(n)` on MySQL, `BYTEA` on PostgreSQL and
+//! `BLOB` on SQLite. A bound the type does not enforce gets a length `CHECK`
+//! ([`length_check`]): bytes on PostgreSQL, whose `VARCHAR` is bounded
+//! already, bytes and text on SQLite, and a fixed length on MySQL.
 
 use rupa_core::DialectId;
 use rupa_core::schema::{ColumnDef, ColumnDefault, ColumnSpec, ColumnType, TypeSupport};
@@ -26,11 +26,8 @@ pub(super) fn type_name(column: &ColumnDef, dialect: DialectId) -> Result<String
         (ColumnType::VarChar(0) | ColumnType::VarBinary(0) | ColumnType::Binary(0), _) => {
             return Err(invalid());
         }
-        (ColumnType::VarBinary(n), DialectId::MySql) => {
-            return mysql_binary(column, "VARBINARY", n, MYSQL_VARBINARY_MAX);
-        }
-        (ColumnType::Binary(n), DialectId::MySql) => {
-            return mysql_binary(column, "BINARY", n, MYSQL_BINARY_MAX);
+        (ColumnType::VarBinary(n) | ColumnType::Binary(n), DialectId::MySql) => {
+            return mysql_varbinary(column, n);
         }
         (ColumnType::Decimal { precision, scale }, _)
             if precision == 0 || precision > 65 || scale > precision =>
@@ -58,26 +55,27 @@ pub(super) fn type_name(column: &ColumnDef, dialect: DialectId) -> Result<String
 /// 65,535 bytes in all, which it checks itself.
 const MYSQL_VARBINARY_MAX: u32 = 65_535;
 
-/// The longest MySQL `BINARY`, in bytes.
-const MYSQL_BINARY_MAX: u32 = 255;
-
-/// MySQL's `name(n)`, if `n` is at most `max` bytes.
-fn mysql_binary(column: &ColumnDef, name: &str, n: u32, max: u32) -> Result<String, SchemaError> {
-    if n > max {
+/// MySQL's `VARBINARY(n)`, if `n` is at most [`MYSQL_VARBINARY_MAX`] bytes.
+///
+/// A fixed length is `VARBINARY(n)` too, with an exact length check: MySQL
+/// pads a shorter value written to `BINARY(n)` with zero bytes before any
+/// `CHECK` sees it, so `BINARY(n)` cannot refuse one.
+fn mysql_varbinary(column: &ColumnDef, n: u32) -> Result<String, SchemaError> {
+    if n > MYSQL_VARBINARY_MAX {
         return Err(SchemaError::TypeLength {
             column: column.name,
             ty: column.ty,
             dialect: DialectId::MySql,
-            max,
+            max: MYSQL_VARBINARY_MAX,
         });
     }
 
-    Ok(format!("{name}({n})"))
+    Ok(format!("VARBINARY({n})"))
 }
 
 /// The column `CHECK (<open>column<close> <op> n)` that bounds a value whose
-/// type on the dialect has no length: `BYTEA` on PostgreSQL, and `BLOB` and
-/// `TEXT` on SQLite. MySQL's types carry their own lengths.
+/// type on the dialect does not enforce it: `BYTEA` on PostgreSQL, `BLOB`
+/// and `TEXT` on SQLite, and a fixed length in MySQL's `VARBINARY(n)`.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LengthCheck {
     pub(super) open: &'static str,
@@ -103,6 +101,7 @@ pub(super) fn length_check(ty: ColumnType, dialect: DialectId) -> Option<LengthC
         (ColumnType::Binary(n), DialectId::Postgres) => (("octet_length(", ")"), ("=", n)),
         (ColumnType::VarBinary(n), DialectId::Sqlite) => (BLOB_LENGTH, ("<=", n)),
         (ColumnType::Binary(n), DialectId::Sqlite) => (BLOB_LENGTH, ("=", n)),
+        (ColumnType::Binary(n), DialectId::MySql) => (("length(", ")"), ("=", n)),
         _ => return None,
     };
 

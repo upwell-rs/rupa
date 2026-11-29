@@ -332,8 +332,8 @@ dialect (see [Extending column types](#extending-column-types)). Nothing is appr
   attached database.
 - MySQL: primary keys, `UNIQUE` columns or indexes over unbounded `Text`,
   `Bytes`, `Json` or a column kind not declared `bounded` (use `VarChar(n)`,
-  `VarBinary(n)` or `Binary(n)`); `Binary(n)` over 255 or `VarBinary(n)` over
-  65,535 bytes (`SchemaError::TypeLength`); text defaults containing a
+  `VarBinary(n)` or `Binary(n)`); `VarBinary(n)` or `Binary(n)` over 65,535
+  bytes (`SchemaError::TypeLength`); text defaults containing a
   backslash; an identity that is not the whole primary key.
 - Any dialect: a column kind the dialect does not support (`SchemaError::UnsupportedType`), a database-generated column without
   a default, `CREATE TABLE` keys naming unknown columns, a zero length
@@ -350,7 +350,7 @@ into keys and indexes:
 | `VarChar<N>`   | `VarChar(N)`   | `VARCHAR(N)`                           | `VARCHAR(N)`   | `TEXT CHECK (length(col) <= N)`              |
 | `Vec<u8>`      | `Bytes`        | `BYTEA`                                | `LONGBLOB`     | `BLOB`                                       |
 | `VarBinary<N>` | `VarBinary(N)` | `BYTEA CHECK (octet_length(col) <= N)` | `VARBINARY(N)` | `BLOB CHECK (length(CAST(col AS BLOB)) <= N)` |
-| `[u8; N]`      | `Binary(N)`    | `BYTEA CHECK (octet_length(col) = N)`  | `BINARY(N)`    | `BLOB CHECK (length(CAST(col AS BLOB)) = N)`  |
+| `[u8; N]`      | `Binary(N)`    | `BYTEA CHECK (octet_length(col) = N)`  | `VARBINARY(N) CHECK (length(col) = N)` | `BLOB CHECK (length(CAST(col AS BLOB)) = N)`  |
 
 `VarChar<N>` holds at most `N` characters and `VarBinary<N>` at most `N`
 bytes: `VarChar::<N>::new(..)` and `VarBinary::<N>::new(..)` (and `TryFrom`,
@@ -362,9 +362,9 @@ fails with a `DecodeError` instead of being truncated or padded.
 
 PostgreSQL has no length-limited binary type, and SQLite declares no lengths
 at all, so a bound the type cannot carry is an inline column `CHECK` instead.
-The check keeps the database's own guarantee equal to MySQL's `VARCHAR(N)`,
-`VARBINARY(N)` and `BINARY(N)` for rows written outside rupa (raw SQL, other
-clients), which the entity could otherwise not decode. It is part of the
+The check keeps the database's own guarantee equal to MySQL's `VARCHAR(N)`
+and `VARBINARY(N)` for rows written outside rupa (raw SQL, other clients),
+which the entity could otherwise not decode. It is part of the
 column, so it is created with `CREATE TABLE` and `ADD COLUMN`, follows a
 column rename and is dropped with the column; PostgreSQL names it
 `<table>_<column>_check`. The checksum covers the `ColumnType`, not the
@@ -378,10 +378,13 @@ to `BLOB` first, which counts the bytes of text stored there too. A `VarChar`
 bound counts characters, so sixteen two-byte characters fit a `VarChar<16>`;
 a blob stored in that column is held to `N` bytes. SQLite's `length()` of text
 stops at the first NUL character, so text with an embedded NUL written outside
-rupa can pass the check and then fail to decode. MySQL refuses a longer value
-but pads a shorter one written to `BINARY(N)` with zero bytes, so a short
-`[u8; N]` written outside rupa reads back padded; PostgreSQL and SQLite refuse
-it.
+rupa can pass the check and then fail to decode.
+
+MySQL's `BINARY(N)` pads a shorter value with zero bytes before any `CHECK`
+sees it, so it cannot refuse one. `[u8; N]` is therefore `VARBINARY(N)` with
+an exact `CHECK (length(col) = N)` on MySQL (enforced from MySQL 8.0.16), and
+a value of any other length is refused on every dialect. Its limit is
+`VARBINARY`'s 65,535 bytes.
 
 Because the handle carries the length, `Index::on("users_email", User::EMAIL)`,
 a unique index over a `VarBinary<N>` or `[u8; N]` field and a primary key over
