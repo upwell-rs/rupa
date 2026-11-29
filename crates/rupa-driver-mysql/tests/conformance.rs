@@ -5,9 +5,12 @@ use rupa::Blocking;
 use rupa::TxConnection;
 use rupa::{DbConfig, MySqlOptions, Registry};
 use rupa_conformance::{Harness, MYSQL_DDL};
-use rupa_driver_mysql::{MySqlDriver, MySqlExecutor};
+use rupa_driver_mysql::{MySqlDriver, MySqlError, MySqlExecutor};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
+
+/// MySQL aborted the statement as a deadlock victim (`ER_LOCK_DEADLOCK`).
+const ER_LOCK_DEADLOCK: u16 = 1213;
 
 struct My(Blocking<MySqlExecutor>);
 
@@ -52,7 +55,11 @@ fn conformance() {
     let writers: Vec<_> = (0..4)
         .map(|_| MySqlExecutor::connect(opts.clone()).expect("connect a writer"))
         .collect();
-    rupa_conformance::run_concurrent_upserts(&writers, 50);
+    rupa_conformance::run_concurrent_upserts(
+        &writers,
+        50,
+        |e| matches!(e, MySqlError::Db(mysql::Error::MySqlError(e)) if e.code == ER_LOCK_DEADLOCK),
+    );
 
     let config = DbConfig::new(&url).max_connections(3).driver(MySqlOptions {
         statement_cache_size: Some(64),

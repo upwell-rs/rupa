@@ -29,6 +29,28 @@ fn bump(row: &NewSetting) -> Query<u64> {
         .affected()
 }
 
+/// How often a statement the database aborted as a deadlock victim runs
+/// again before the case fails.
+const DEADLOCK_RETRIES: usize = 10;
+
+/// Runs [`bump`] on `writer`, again while `deadlock` says the database
+/// aborted it as a deadlock victim (which rolls the statement back), at most
+/// [`DEADLOCK_RETRIES`] times.
+fn bump_retried<E: Executor>(
+    writer: &E,
+    row: &NewSetting,
+    deadlock: &(impl Fn(&E::Error) -> bool + Sync),
+    context: &str,
+) {
+    for attempt in 0.. {
+        match bump(row).execute(writer) {
+            Ok(_) => return,
+            Err(e) if attempt < DEADLOCK_RETRIES && deadlock(&e) => {}
+            Err(e) => panic!("{context}: {e}"),
+        }
+    }
+}
+
 fn hits<E: Executor>(e: &E) -> Vec<i64> {
     select::<Setting>()
         .all()
@@ -48,8 +70,17 @@ fn hits<E: Executor>(e: &E) -> Vec<i64> {
 ///    rather than failing on the unique key.
 /// 2. Hammer: every writer bumps one counter `rounds` times at once; no
 ///    statement fails and no increment is lost.
-pub fn run_concurrent_upserts<E>(writers: &[E], rounds: i64)
-where
+///
+/// `deadlock` says whether an error is the database aborting a statement as
+/// a deadlock victim, which is retried a bounded number of times. MySQL's
+/// `ON DUPLICATE KEY UPDATE` on a table with several unique indexes takes
+/// gap locks that can deadlock under concurrency (error 1213); PostgreSQL's
+/// upsert does not, so it passes `|_| false`.
+pub fn run_concurrent_upserts<E>(
+    writers: &[E],
+    rounds: i64,
+    deadlock: impl Fn(&E::Error) -> bool + Sync,
+) where
     E: Transactional + Sync,
 {
     let [first, second, ..] = writers else {
@@ -68,9 +99,12 @@ where
         });
         s.spawn(|| {
             started.wait();
-            bump(&row)
-                .execute(second)
-                .expect("an upsert waits for the open insert, then updates");
+            bump_retried(
+                second,
+                &row,
+                &deadlock,
+                "an upsert waits for the open insert, then updates",
+            );
         });
     });
     assert_eq!(hits(first), [2], "both writers counted, one row");
@@ -80,7 +114,7 @@ where
         for writer in writers {
             s.spawn(|| {
                 for _ in 0..rounds {
-                    bump(&row).execute(writer).expect("concurrent upsert");
+                    bump_retried(writer, &row, &deadlock, "concurrent upsert");
                 }
             });
         }
