@@ -247,4 +247,4 @@ milestone in [`docs/design`](docs/design).
   Scope-dependent integration waits for Upwell's scopes epic. It is not on
   crates.io until Upwell is released.
 
-Requires Rust 1.100. Licensed under MIT OR Apache-2.0.
+Requires Rust 1.100. Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
