@@ -2,7 +2,7 @@
 
 use rupa_core::DialectId;
 use rupa_core::ir::{ExprNode, TableRef};
-use rupa_core::schema::{Index, IndexPart, IndexSupport};
+use rupa_core::schema::{ClassSupport, Index, IndexColumn, IndexPart, IndexSupport};
 
 use super::{Ddl, IndexRefusal, SchemaError, types};
 use crate::RenderError;
@@ -50,7 +50,7 @@ impl Ddl<'_> {
             }
 
             match part {
-                IndexPart::Column(column) => self.ident(column.name),
+                IndexPart::Column(column) => self.index_column(column),
                 IndexPart::Expr(part) if self.bare_column(&part.expr.node, 0) => {
                     self.expr(index.name, index.table, &part.expr)?;
                 }
@@ -81,6 +81,19 @@ impl Ddl<'_> {
                 .lower(self.target)
                 .is_ok_and(|lowered| self.bare_column(&lowered, depth + 1)),
             _ => false,
+        }
+    }
+
+    /// A column key part with its operator class, which `index_method` has
+    /// checked against the dialect.
+    fn index_column(&mut self, column: &IndexColumn) {
+        self.ident(column.name);
+
+        if let Some(ClassSupport::Named(class)) =
+            column.class.map(|class| class.support(self.dialect))
+        {
+            self.sql.push(' ');
+            self.ident(class);
         }
     }
 
@@ -126,6 +139,28 @@ impl Ddl<'_> {
 
         if index.parts.len() > 1 && !kind.multi_column {
             return Err(refuse(IndexRefusal::MultiColumn { kind: kind.name }));
+        }
+
+        for column in index.columns() {
+            let Some(class) = column.class else {
+                continue;
+            };
+
+            if class.kind != kind.name {
+                return Err(refuse(IndexRefusal::ClassKind {
+                    class: class.name,
+                    class_kind: class.kind,
+                    kind: kind.name,
+                }));
+            }
+
+            if let ClassSupport::Unsupported(reason) = class.support(self.dialect) {
+                return Err(refuse(IndexRefusal::Class {
+                    class: class.name,
+                    reason,
+                    extension: class.extension.map(|extension| extension.name),
+                }));
+            }
         }
 
         if self.dialect == DialectId::MySql {

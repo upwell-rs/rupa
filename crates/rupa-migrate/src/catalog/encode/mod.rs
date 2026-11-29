@@ -9,8 +9,8 @@
 
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{
-    BTree, ColumnDef, ColumnDefault, ColumnType, ForeignKey, Index, IndexKind, ReferentialAction,
-    SchemaOp, Table,
+    BTree, ColumnDef, ColumnDefault, ColumnType, ForeignKey, Index, IndexKind, IndexPart,
+    ReferentialAction, SchemaOp, Table,
 };
 use rupa_core::{Dialect, Generated, Value};
 use sha2::Sha256;
@@ -98,6 +98,14 @@ impl Encoder<'_> {
                 self.table_ref(*table);
                 self.str(name);
                 self.constraint_kind(*kind);
+            }
+            SchemaOp::CreateExtension(extension) => {
+                self.str("create-extension");
+                self.str(extension.name);
+            }
+            SchemaOp::DropExtension(extension) => {
+                self.str("drop-extension");
+                self.str(extension.name);
             }
         }
     }
@@ -274,8 +282,8 @@ impl Encoder<'_> {
     /// Column types are not part of an index's identity: they follow the
     /// entity the handles came from, as in `CREATE TABLE`. A B-tree, the
     /// kind every earlier index had, encodes as it always did; any other
-    /// kind adds its whole rendering configuration. Expressions and a
-    /// predicate are appended last, only when present.
+    /// kind adds its whole rendering configuration. Expressions, a predicate
+    /// and operator classes are appended last, only when present.
     fn index(&mut self, index: &Index) {
         self.str(index.name);
         self.table_ref(index.table);
@@ -292,6 +300,36 @@ impl Encoder<'_> {
         }
 
         self.index_expressions(index);
+        self.index_classes(index);
+    }
+
+    /// Where classed columns sit and each class's whole rendering
+    /// configuration. An index without classes adds nothing, so it encodes
+    /// as it did before classes existed.
+    fn index_classes(&mut self, index: &Index) {
+        let classes = || {
+            index
+                .parts
+                .iter()
+                .enumerate()
+                .filter_map(|(position, part)| match part {
+                    IndexPart::Column(column) => column.class.map(|class| (position, class)),
+                    IndexPart::Expr(_) => None,
+                })
+        };
+        let count = classes().count();
+
+        if count == 0 {
+            return;
+        }
+
+        self.str("operator-classes");
+        self.len(count);
+
+        for (position, class) in classes() {
+            self.len(position);
+            self.class(class);
+        }
     }
 
     fn table_ref(&mut self, table: TableRef) {

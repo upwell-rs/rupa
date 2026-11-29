@@ -1,5 +1,6 @@
 use super::{IndexKind, IndexMethod, IndexSupport, IndexableBy, JsonIndexKind};
-use crate::value::ScalarColumn;
+use crate::column::JsonColumn;
+use crate::value::{Json, ScalarColumn};
 
 /// The portable ordered index: the default method of every dialect.
 #[derive(Debug, Clone, Copy)]
@@ -10,16 +11,17 @@ pub struct BTree;
 #[derive(Debug, Clone, Copy)]
 pub struct Hash;
 
-/// A generalized inverted index (`USING gin`) over JSON columns of any type,
-/// using PostgreSQL's default `jsonb_ops` class. PostgreSQL only. Text needs an
-/// operator class (`gin_trgm_ops`, `to_tsvector`), so no text type is
-/// accepted here.
+/// A generalized inverted index (`USING gin`) over JSON columns of any type
+/// and [`Json<T>`] values, using PostgreSQL's default `jsonb_ops` class.
+/// PostgreSQL only. Text needs an operator class, so it is accepted only
+/// through [`IndexKind::on_with`] and [`TrgmOps`](super::TrgmOps).
 #[derive(Debug, Clone, Copy)]
 pub struct Gin;
 
 /// A generalized search tree (`USING gist`). PostgreSQL only. No built-in
 /// column type has a default GiST operator class, so no type is accepted
-/// until a column type implements [`IndexableBy`] for it.
+/// here; columns take it through [`IndexKind::on_with`] and a class such as
+/// [`TrgmOps`](super::TrgmOps) or [`BtreeGist`](super::BtreeGist).
 #[derive(Debug, Clone, Copy)]
 pub struct Gist;
 
@@ -60,3 +62,7 @@ impl<T: ScalarColumn> IndexableBy<Hash> for T {}
 impl JsonIndexKind for BTree {}
 
 impl JsonIndexKind for Gin {}
+
+impl<T: JsonColumn> IndexableBy<Gin> for Json<T> {}
+
+impl<T: JsonColumn> IndexableBy<Gin> for Option<Json<T>> {}
