@@ -1,3 +1,4 @@
+use rupa_conformance::deadline::{Deadline, LOCK_DEADLINE};
 use rupa_core::lock::sync::{Locking as _, SessionLocking as _};
 use rupa_core::lock::{LockKey, LockNamespace};
 use rupa_core::tx::{Transaction as _, Transactional as _};
@@ -92,6 +93,7 @@ fn dropping_a_database_releases_its_locks() {
 fn a_blocked_session_waits_for_the_release() {
     let key = LockKey::new(STACK, 1);
     let (table, first, second) = sessions();
+    let _deadline = Deadline::new("a_blocked_session_waits_for_the_release", LOCK_DEADLINE);
     let tx = first.begin().expect("begun");
 
     tx.lock(key).expect("taken");
