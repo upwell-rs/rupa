@@ -25,6 +25,19 @@ pub enum DialectId {
     Memory,
 }
 
+impl DialectId {
+    /// The dialect's stable name, for reports and machine-readable output.
+    /// It never changes for an existing dialect.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Postgres => "postgresql",
+            Self::MySql => "mysql",
+            Self::Sqlite => "sqlite",
+            Self::Memory => "memory",
+        }
+    }
+}
+
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 /// A feature some dialects lack. Code that needs one either bounds on

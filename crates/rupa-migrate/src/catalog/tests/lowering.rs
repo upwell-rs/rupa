@@ -61,6 +61,15 @@ fn panicking_on_sqlite(dialect: &dyn Dialect, args: Vec<ExprNode>) -> Result<Exp
     }
 }
 
+/// How often [`counted`] ran.
+static LOWERINGS: AtomicUsize = AtomicUsize::new(0);
+
+fn counted(dialect: &dyn Dialect, args: Vec<ExprNode>) -> Result<ExprNode, DslError> {
+    LOWERINGS.fetch_add(1, Ordering::SeqCst);
+
+    plain(dialect, args)
+}
+
 /// How often [`counted_panic`] ran.
 static PANICS: AtomicUsize = AtomicUsize::new(0);
 
@@ -115,6 +124,11 @@ static POSTGRES_TRIMMED: DslFnDef = DslFnDef {
 static SQLITE_PANICS: DslFnDef = DslFnDef {
     name: "fold",
     lower: panicking_on_sqlite,
+    eval: None,
+};
+static COUNTED: DslFnDef = DslFnDef {
+    name: "fold",
+    lower: counted,
     eval: None,
 };
 static COUNTED_PANIC: DslFnDef = DslFnDef {
@@ -455,4 +469,34 @@ fn a_snapshot_names_the_covered_incremental_whose_lowering_panicked() {
         })
     );
     assert!(snapshot.try_checksum_for(DialectId::Postgres).is_ok());
+}
+
+#[test]
+fn every_dialect_has_a_cache_slot() {
+    let dialects = [
+        DialectId::Postgres,
+        DialectId::MySql,
+        DialectId::Sqlite,
+        DialectId::Memory,
+    ];
+    let migrations = [Planned(Fixed(planless(), || indexed(&COUNTED)))];
+
+    let catalog =
+        Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
+    let entry = catalog.entries().next().expect("one entry");
+    let mut slots = dialects.map(|dialect| identity::slot(dialect).expect("a cache slot"));
+
+    for dialect in dialects.into_iter().chain(dialects) {
+        assert!(entry.try_checksum_for(dialect).is_ok());
+    }
+
+    slots.sort_unstable();
+
+    assert_eq!(slots, [0, 1, 2, 3], "one distinct slot per dialect");
+    assert_eq!(identity::SLOTS, dialects.len());
+    assert_eq!(
+        LOWERINGS.load(Ordering::SeqCst),
+        dialects.len(),
+        "each dialect's checksum is computed once"
+    );
 }
