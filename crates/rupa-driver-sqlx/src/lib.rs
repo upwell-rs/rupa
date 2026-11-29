@@ -306,6 +306,13 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// releases, on the locked `conn`. Fails on a poisoned connection; a
     /// release that fails, or whose future is cancelled, poisons it.
     async fn clean_on(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
+        self.rollback_owed(conn).await?;
+        self.release_owed(conn).await
+    }
+
+    /// Sends the rollback a dropped transaction owes, on the locked `conn`.
+    /// Fails on a poisoned connection.
+    async fn rollback_owed(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
         self.locks.usable()?;
 
         if let Some(statement) = self.pending.statement() {
@@ -317,9 +324,24 @@ impl<DB: Backend> SqlxExecutor<DB> {
             self.locks.after_control(&statement);
         }
 
+        Ok(())
+    }
+
+    /// Sends the owed lock releases on the locked `conn`. One the database
+    /// refuses stays owed; one that loses its answer, or whose future is
+    /// cancelled, poisons the connection.
+    async fn release_owed(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
+        self.locks.usable()?;
+
         while let Some(owed) = self.locks.take() {
-            self.run_on(conn, &owed.statement(), Expect::Exists).await?;
-            owed.sent();
+            match self.run_on(conn, &owed.statement(), Expect::Exists).await {
+                Ok(_) => owed.sent(),
+                Err(e) => {
+                    owed.failed(&e);
+
+                    return Err(e);
+                }
+            }
         }
 
         Ok(())
@@ -433,18 +455,24 @@ impl<DB: Backend> AsyncExecutor for SqlxExecutor<DB> {
 }
 
 impl<DB: Backend> AsyncTxConnection for SqlxExecutor<DB> {
+    /// Owed lock releases are sent after `statement`, never before it: a
+    /// release that fails once the transaction ended must not report it
+    /// as failed. It stays owed or poisons the connection, which stays
+    /// dirty for its pool.
     async fn control(&self, statement: TxStatement) -> Result<(), SqlxError> {
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
         let mut conn = self.lock().await;
 
-        self.clean_on(&mut conn).await?;
+        self.rollback_owed(&mut conn).await?;
 
         let result = DB::script(&mut conn, &sql).await;
 
         result.map_err(|e| self.failed(e))?;
         self.locks.after_control(&statement);
 
-        self.clean_on(&mut conn).await
+        let _dirty_on_failure = self.release_owed(&mut conn).await;
+
+        Ok(())
     }
 
     fn defer_rollback(&self, depth: u32) {

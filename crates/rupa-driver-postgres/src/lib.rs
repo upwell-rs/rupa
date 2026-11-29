@@ -177,6 +177,13 @@ impl PgExecutor {
     /// Sends the rollback a dropped transaction owes, then the lock
     /// releases, on the locked `client`. Fails on a poisoned connection.
     fn clean_on(&self, client: &mut postgres::Client) -> Result<(), PgError> {
+        self.rollback_owed(client)?;
+        self.locks.flush(|release| self.release_on(client, release))
+    }
+
+    /// Sends the rollback a dropped transaction owes, on the locked
+    /// `client`. Fails on a poisoned connection.
+    fn rollback_owed(&self, client: &mut postgres::Client) -> Result<(), PgError> {
         self.locks.usable()?;
 
         if let Some(statement) = self.pending.statement() {
@@ -184,16 +191,23 @@ impl PgExecutor {
             self.pending.clear(statement);
         }
 
-        self.locks.flush(|release| {
-            let rendered = rupa_sql::render(release, &self.dialect)?;
-            let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
-            let refs: Vec<&(dyn ToSql + Sync)> =
-                params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
+        Ok(())
+    }
 
-            client.query(&rendered.sql, &refs)?;
+    /// Sends one owed lock `release` on the locked `client`.
+    fn release_on(
+        &self,
+        client: &mut postgres::Client,
+        release: &Statement,
+    ) -> Result<(), PgError> {
+        let rendered = rupa_sql::render(release, &self.dialect)?;
+        let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
+        let refs: Vec<&(dyn ToSql + Sync)> =
+            params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
 
-            Ok(())
-        })
+        client.query(&rendered.sql, &refs)?;
+
+        Ok(())
     }
 }
 
@@ -252,14 +266,22 @@ impl Executor for PgExecutor {
 }
 
 impl TxConnection for PgExecutor {
+    /// Owed lock releases are sent after `statement`, never before it: a
+    /// ROLLBACK in an aborted transaction must not wait for a release the
+    /// server refuses, and a release that fails once the transaction ended
+    /// must not report it as failed (it stays owed or poisons).
     fn control(&self, statement: TxStatement) -> Result<(), PgError> {
         let mut client = self.lock();
 
-        self.clean_on(&mut client)?;
+        self.rollback_owed(&mut client)?;
 
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
 
-        Ok(client.batch_execute(&sql)?)
+        client.batch_execute(&sql)?;
+        self.locks
+            .flush_after_control(|release| self.release_on(&mut client, release));
+
+        Ok(())
     }
 
     fn defer_rollback(&self, depth: u32) {

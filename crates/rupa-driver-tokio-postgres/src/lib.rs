@@ -185,6 +185,41 @@ impl PgExecutor {
 }
 
 impl PgExecutor {
+    /// Sends the rollback a dropped transaction owes. Fails on a poisoned
+    /// connection.
+    async fn rollback_owed(&self) -> Result<(), PgError> {
+        self.locks.usable()?;
+
+        if let Some(statement) = self.pending.statement() {
+            self.client
+                .batch_execute(&rupa_sql::render_tx(&statement, &self.dialect)?)
+                .await?;
+            self.pending.clear(statement);
+        }
+
+        Ok(())
+    }
+
+    /// Sends the owed lock releases. One the database refuses (in an
+    /// aborted transaction) stays owed; one that loses its answer, or whose
+    /// future is cancelled, poisons the connection.
+    async fn release_owed(&self) -> Result<(), PgError> {
+        self.locks.usable()?;
+
+        while let Some(owed) = self.locks.take() {
+            match self.release(&owed.statement()).await {
+                Ok(_) => owed.sent(),
+                Err(e) => {
+                    owed.failed(&e);
+
+                    return Err(e);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
     /// Sends an owed lock release; its answer is irrelevant.
     async fn release(&self, statement: &Statement) -> Result<(), PgError> {
         let rendered = rupa_sql::render(statement, &self.dialect)?;
@@ -229,10 +264,16 @@ impl AsyncExecutor for PgExecutor {
 }
 
 impl AsyncTxConnection for PgExecutor {
+    /// Owed lock releases are sent after `statement`, never before it: a
+    /// ROLLBACK in an aborted transaction must not wait for a release the
+    /// server refuses, and a release that fails once the transaction ended
+    /// must not report it as failed (it stays owed or poisons).
     async fn control(&self, statement: TxStatement) -> Result<(), PgError> {
-        self.clean().await?;
+        self.rollback_owed().await?;
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
-        Ok(self.client.batch_execute(&sql).await?)
+        self.client.batch_execute(&sql).await?;
+        let _dirty_on_failure = self.release_owed().await;
+        Ok(())
     }
 
     fn defer_rollback(&self, depth: u32) {
@@ -256,21 +297,8 @@ impl AsyncTxConnection for PgExecutor {
     /// release that fails, or whose clean is cancelled, poisons the
     /// connection.
     async fn clean(&self) -> Result<(), PgError> {
-        self.locks.usable()?;
-
-        if let Some(statement) = self.pending.statement() {
-            self.client
-                .batch_execute(&rupa_sql::render_tx(&statement, &self.dialect)?)
-                .await?;
-            self.pending.clear(statement);
-        }
-
-        while let Some(owed) = self.locks.take() {
-            self.release(&owed.statement()).await?;
-            owed.sent();
-        }
-
-        Ok(())
+        self.rollback_owed().await?;
+        self.release_owed().await
     }
 
     fn slot(&self) -> &TxSlot {
