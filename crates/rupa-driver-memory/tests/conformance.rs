@@ -1,4 +1,6 @@
-use rupa_conformance::{Blocking, Document, Harness, Item, Note, Price, Review, Setting, Token};
+use rupa_conformance::{
+    Blob, Blocking, Document, Harness, Item, Note, Price, Review, Setting, Stack, Token,
+};
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
 struct AsyncMemory(AsyncMemoryDb);
@@ -15,7 +17,9 @@ impl Harness for AsyncMemory {
             .register::<Token>()
             .register::<Document>()
             .register::<Price>()
-            .register::<Setting>();
+            .register::<Setting>()
+            .register::<Stack>()
+            .register::<Blob>();
     }
 
     fn exec(&mut self) -> &mut AsyncMemoryDb {
@@ -38,7 +42,9 @@ impl Harness for SyncMemory {
             .register::<Token>()
             .register::<Document>()
             .register::<Price>()
-            .register::<Setting>();
+            .register::<Setting>()
+            .register::<Stack>()
+            .register::<Blob>();
     }
 
     fn exec(&mut self) -> &mut Blocking<MemoryDb> {
