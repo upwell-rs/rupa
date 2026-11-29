@@ -10,6 +10,8 @@ use rupa_sql::RenderError;
 use checksum::Artifact;
 use identity::{Identity, Member};
 
+pub use identity::LoweringPanicked;
+
 use crate::{
     Engine, Metadata, MigrationInfo, MigrationKind, Operation, Plan, Policy, Reversal, ScriptError,
     Version, VersionError, VersionScheme,
@@ -89,6 +91,10 @@ pub enum ValidationError {
     /// The selected session cannot execute the artifact's policy.
     #[error("migration {0}: the session cannot execute this artifact's policy")]
     Unsupported(String),
+    /// A DSL lowering panicked computing an artifact's checksum on the
+    /// session's dialect.
+    #[error(transparent)]
+    Lowering(#[from] LoweringPanicked),
 }
 
 impl From<RenderError> for ValidationError {
@@ -183,7 +189,8 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
         }
 
         for entry in entries.iter_mut().filter(|e| !snapshot(e)) {
-            entry.identity = Identity::of(&entry.artifact(stream, scheme), &mut shared)?;
+            entry.identity =
+                Identity::of(entry.version, &entry.artifact(stream, scheme), &mut shared)?;
             covers.push(Member {
                 version: entry.version,
                 identity: entry.identity.clone(),
@@ -205,7 +212,8 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
                 return Err(ValidationError::EmptySnapshot(entry.version));
             }
 
-            entry.identity = Identity::of(&entry.artifact(stream, scheme), &mut shared)?;
+            entry.identity =
+                Identity::of(entry.version, &entry.artifact(stream, scheme), &mut shared)?;
         }
 
         Ok(Self {
@@ -229,12 +237,15 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
     /// Rejects what a session of `dialect` honouring `policies` cannot
     /// execute: every artifact runs under a supported policy, and every
     /// planned script and schema operation must pass the dialect. Computes
-    /// every entry's checksum for `dialect` on the way.
+    /// every entry's checksum for `dialect` first, so a panicking DSL
+    /// lowering is an error before rendering lowers it again.
     pub(crate) fn check(
         &self,
         dialect: DialectId,
         policies: &[Policy],
     ) -> Result<(), ValidationError> {
+        self.lowerable(dialect)?;
+
         for entry in &self.entries {
             if !policies.contains(&entry.metadata.policy) {
                 return Err(ValidationError::Unsupported(entry.metadata.version.into()));
@@ -250,10 +261,6 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
             render(operation, dialect)?;
         }
 
-        for entry in &self.entries {
-            entry.checksum_for(dialect);
-        }
-
         Ok(())
     }
 
@@ -265,6 +272,17 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
 }
 
 impl<'a, M> Catalog<'a, M> {
+    /// Computes every entry's checksum on `dialect`, the boundary at which
+    /// a session turns a panicking DSL lowering into an error. Every later
+    /// [`CatalogEntry::checksum_for`] of the session reads what it kept.
+    pub(crate) fn lowerable(&self, dialect: DialectId) -> Result<(), ValidationError> {
+        for entry in &self.entries {
+            entry.try_checksum_for(dialect)?;
+        }
+
+        Ok(())
+    }
+
     /// The catalog's stream.
     pub fn stream(&self) -> &'a str {
         self.stream
@@ -301,8 +319,22 @@ impl CatalogEntry {
     /// includes every SQL and imperative artifact, has one checksum for
     /// every dialect. A dialect-dependent checksum is computed on first use,
     /// which runs the entry's DSL lowerings for `dialect` and no other.
+    ///
+    /// # Panics
+    ///
+    /// If a DSL lowering for `dialect` panicked computing it;
+    /// [`try_checksum_for`](Self::try_checksum_for) returns that as an error.
+    /// Sessions check every entry with it before they use a checksum.
     pub fn checksum_for(&self, dialect: DialectId) -> Checksum {
         self.identity.checksum_for(dialect)
+    }
+
+    /// The artifact's checksum on `dialect`, as [`checksum_for`](Self::checksum_for)
+    /// computes it, or the artifact and dialect whose DSL lowering panicked.
+    /// The outcome is computed once per dialect and kept, so a panicking
+    /// lowering never runs twice.
+    pub fn try_checksum_for(&self, dialect: DialectId) -> Result<Checksum, LoweringPanicked> {
+        self.identity.try_checksum_for(dialect)
     }
 
     /// Whether the checksum differs per dialect: the encoding reaches a DSL

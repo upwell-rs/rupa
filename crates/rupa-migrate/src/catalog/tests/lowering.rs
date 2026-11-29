@@ -1,4 +1,5 @@
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rupa_core::DslError;
 use rupa_core::ir::{DslCall, DslFnDef, ExprNode};
@@ -60,6 +61,15 @@ fn panicking_on_sqlite(dialect: &dyn Dialect, args: Vec<ExprNode>) -> Result<Exp
     }
 }
 
+/// How often [`counted_panic`] ran.
+static PANICS: AtomicUsize = AtomicUsize::new(0);
+
+fn counted_panic(_: &dyn Dialect, _: Vec<ExprNode>) -> Result<ExprNode, DslError> {
+    PANICS.fetch_add(1, Ordering::SeqCst);
+
+    panic!("a broken lowering")
+}
+
 fn nested(dialect: &dyn Dialect, args: Vec<ExprNode>) -> Result<ExprNode, DslError> {
     Ok(ExprNode::Dsl(DslCall {
         def: &TRIMMING,
@@ -105,6 +115,11 @@ static POSTGRES_TRIMMED: DslFnDef = DslFnDef {
 static SQLITE_PANICS: DslFnDef = DslFnDef {
     name: "fold",
     lower: panicking_on_sqlite,
+    eval: None,
+};
+static COUNTED_PANIC: DslFnDef = DslFnDef {
+    name: "fold",
+    lower: counted_panic,
     eval: None,
 };
 static TRIMMING: DslFnDef = DslFnDef {
@@ -284,6 +299,45 @@ fn a_lowering_that_panics_on_an_unused_dialect_is_never_run_for_another() {
 }
 
 #[test]
+fn a_lowering_that_panics_on_the_target_is_a_typed_error() {
+    let migrations = [Planned(Fixed(planless(), || indexed(&SQLITE_PANICS)))];
+    let expected = LoweringPanicked {
+        version: VersionScheme::Numbered.parse("1").expect("version"),
+        dialect: DialectId::Sqlite,
+    };
+
+    let catalog = Catalog::new("primary", VersionScheme::Numbered, &migrations)
+        .expect("building a catalog lowers nothing");
+    let entry = catalog.entries().next().expect("one entry");
+
+    assert_eq!(entry.try_checksum_for(DialectId::Sqlite), Err(expected));
+    assert!(
+        matches!(
+            catalog.validate(Engine::Sqlite),
+            Err(ValidationError::Lowering(found)) if found == expected
+        ),
+        "offline validation reports it before rendering lowers it again"
+    );
+    assert_eq!(
+        entry.try_checksum_for(DialectId::Postgres),
+        Ok(digest_on(|| indexed(&FOLD), DialectId::Postgres))
+    );
+}
+
+#[test]
+fn a_panicking_lowering_runs_once_per_dialect() {
+    let migrations = [Planned(Fixed(planless(), || indexed(&COUNTED_PANIC)))];
+
+    let catalog =
+        Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
+    let entry = catalog.entries().next().expect("one entry");
+
+    assert!(entry.try_checksum_for(DialectId::MySql).is_err());
+    assert!(entry.try_checksum_for(DialectId::MySql).is_err());
+    assert_eq!(PANICS.load(Ordering::SeqCst), 1, "the failure is kept");
+}
+
+#[test]
 fn only_an_encoding_reaching_a_dsl_call_depends_on_the_dialect() {
     let migrations = [
         Planned(Fixed(planless(), || {
@@ -379,4 +433,26 @@ fn a_snapshot_covers_an_incremental_by_its_target_checksum() {
         fold[2].1, changed[2].1,
         "SQLite's snapshot covers the new lowering"
     );
+}
+
+#[test]
+fn a_snapshot_names_the_covered_incremental_whose_lowering_panicked() {
+    let migrations = [
+        Covering(&SQLITE_PANICS, MigrationKind::Incremental),
+        Covering(&SQLITE_PANICS, MigrationKind::Snapshot),
+    ];
+
+    let catalog =
+        Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
+    let incremental = catalog.incrementals().next().expect("incremental");
+    let snapshot = catalog.snapshots().next().expect("snapshot");
+
+    assert_eq!(
+        snapshot.try_checksum_for(DialectId::Sqlite),
+        Err(LoweringPanicked {
+            version: incremental.version,
+            dialect: DialectId::Sqlite,
+        })
+    );
+    assert!(snapshot.try_checksum_for(DialectId::Postgres).is_ok());
 }

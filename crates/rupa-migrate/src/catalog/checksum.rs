@@ -99,7 +99,7 @@ pub(super) fn checksum(
             match (covered.identity.fixed(), target) {
                 (Some(checksum), _) => hash_field(&mut hash, checksum.as_bytes()),
                 (None, Some(target)) => {
-                    let checksum = covered.identity.checksum_for(target.id());
+                    let checksum = covered.identity.try_checksum_for(target.id())?;
 
                     hash_field(&mut hash, checksum.as_bytes());
                 }

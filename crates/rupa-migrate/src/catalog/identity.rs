@@ -1,6 +1,7 @@
 //! Artifact identities: one checksum for every dialect, or, for an artifact
 //! whose encoding reaches a DSL call, one per dialect, computed on first use.
 
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, OnceLock};
 
 use rupa_core::dialect::{DialectId, DynDialect};
@@ -8,6 +9,18 @@ use rupa_core::dialect::{DialectId, DynDialect};
 use super::checksum::{Artifact, checksum};
 use super::{Checksum, ValidationError};
 use crate::{Metadata, Plan, Reversal, Version, VersionScheme};
+
+/// A DSL lowering panicked while an artifact's checksum on a dialect was
+/// computed. The checksum stays unknown on that dialect, so no session of
+/// it can record or compare the artifact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("migration {version}: a DSL call's lowering for {dialect:?} panicked")]
+pub struct LoweringPanicked {
+    /// The artifact whose lowering panicked.
+    pub version: Version,
+    /// The dialect it was lowered for.
+    pub dialect: DialectId,
+}
 
 /// An artifact's checksum identity.
 #[derive(Debug, Clone)]
@@ -20,9 +33,11 @@ pub(crate) enum Identity {
 }
 
 impl Identity {
-    /// Computes the identity of `artifact` without lowering anything, so no
-    /// dialect's lowering can fail or panic while a catalog is built.
+    /// Computes the identity of the artifact at `version` without lowering
+    /// anything, so no dialect's lowering can fail or panic while a catalog
+    /// is built.
     pub(super) fn of(
+        version: Version,
         artifact: &Artifact<'_>,
         stream: &mut Option<Arc<str>>,
     ) -> Result<Self, ValidationError> {
@@ -35,6 +50,7 @@ impl Identity {
         let stream = stream.get_or_insert_with(|| Arc::from(artifact.stream));
 
         Ok(Self::Lowered(Arc::new(Lowered {
+            version,
             stream: Arc::clone(stream),
             scheme: artifact.scheme,
             metadata: artifact.metadata,
@@ -54,10 +70,25 @@ impl Identity {
     }
 
     /// The artifact's checksum on `dialect`.
+    ///
+    /// # Panics
+    ///
+    /// If a DSL lowering for `dialect` panicked computing it. Sessions
+    /// check every entry with [`Self::try_checksum_for`] first.
     pub(crate) fn checksum_for(&self, dialect: DialectId) -> Checksum {
+        self.try_checksum_for(dialect)
+            .unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// The artifact's checksum on `dialect`, or which artifact's lowering
+    /// panicked computing it.
+    pub(crate) fn try_checksum_for(
+        &self,
+        dialect: DialectId,
+    ) -> Result<Checksum, LoweringPanicked> {
         match self {
-            Self::Fixed(checksum) => *checksum,
-            Self::Lowered(lowered) => lowered.checksum_for(dialect),
+            Self::Fixed(checksum) => Ok(*checksum),
+            Self::Lowered(lowered) => lowered.try_checksum_for(dialect),
         }
     }
 }
@@ -74,35 +105,54 @@ pub(crate) struct Member {
 /// snapshot's manifest can share it after the catalog is built.
 #[derive(Debug)]
 pub(crate) struct Lowered {
+    version: Version,
     stream: Arc<str>,
     scheme: VersionScheme,
     metadata: &'static Metadata,
     plan: Option<Plan>,
     reversal: Reversal,
     covers: Vec<Member>,
-    digests: [OnceLock<Checksum>; 4],
+    digests: [OnceLock<Result<Checksum, LoweringPanicked>>; 4],
 }
 
 impl Lowered {
-    fn checksum_for(&self, dialect: DialectId) -> Checksum {
-        let compute = || {
-            let artifact = Artifact {
-                stream: &self.stream,
-                scheme: self.scheme,
-                metadata: self.metadata,
-                plan: self.plan.as_ref(),
-                reversal: &self.reversal,
-                covers: &self.covers,
-            };
-
-            checksum(&artifact, Some(&DynDialect::new(dialect)))
-                .expect("the dialect-independent checks passed when the catalog was built")
-                .checksum
-        };
-
+    /// Computes the checksum on `dialect` once, keeping a panicking
+    /// lowering's failure too, so it is never run twice.
+    fn try_checksum_for(&self, dialect: DialectId) -> Result<Checksum, LoweringPanicked> {
         match slot(dialect) {
-            Some(slot) => *self.digests[slot].get_or_init(compute),
-            None => compute(),
+            Some(slot) => *self.digests[slot].get_or_init(|| self.compute(dialect)),
+            None => self.compute(dialect),
+        }
+    }
+
+    /// Hashes the artifact with `dialect`'s lowerings. A lowering is user
+    /// code returning a `Result`; only a panic in it is caught here. The
+    /// unwind discards the local hasher, so nothing observes a half state.
+    fn compute(&self, dialect: DialectId) -> Result<Checksum, LoweringPanicked> {
+        let artifact = Artifact {
+            stream: &self.stream,
+            scheme: self.scheme,
+            metadata: self.metadata,
+            plan: self.plan.as_ref(),
+            reversal: &self.reversal,
+            covers: &self.covers,
+        };
+        let hashed = panic::catch_unwind(AssertUnwindSafe(|| {
+            checksum(&artifact, Some(&DynDialect::new(dialect)))
+        }));
+
+        match hashed {
+            Ok(Ok(encoded)) => Ok(encoded.checksum),
+            Ok(Err(ValidationError::Lowering(covered))) => Err(covered),
+            Ok(Err(error)) => {
+                unreachable!(
+                    "the dialect-independent checks passed when the catalog was built: {error}"
+                )
+            }
+            Err(_) => Err(LoweringPanicked {
+                version: self.version,
+                dialect,
+            }),
         }
     }
 }
