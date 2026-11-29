@@ -388,7 +388,9 @@ adoption and snapshot coverage, recovery) uses the session's dialect. Building
 a catalog lowers nothing: per-dialect checksums are computed when first asked
 for, so a lowering that fails or panics on a dialect the application never
 targets cannot break construction. Offline validation lowers for the engines it
-checks.
+checks. A lowering that panics on the session's dialect fails every session
+command with a typed error naming the artifact and dialect, before the target
+is touched.
 
 Read UTF-8 files, remove one leading UTF-8 BOM and normalize CRLF to LF; retain
 all other bytes, including whitespace and comments. Reject invalid UTF-8, lone
