@@ -324,3 +324,36 @@ fn kinds_resolve_for_named_scalars_user_scalars_aliases_and_json() {
     );
     assert_eq!(Page::PREFS.encode(&None), Value::Null(SqlType::Json));
 }
+
+/// A typed JSON document: a scalar value stored as JSON.
+#[derive(Debug, Entity)]
+#[entity(table = "documents")]
+struct Document {
+    #[id]
+    id: i64,
+    body: rupa::Json<Prefs>,
+    previous: Option<rupa::Json<Prefs>>,
+}
+
+#[test]
+fn typed_json_fields_are_json_columns_of_scalar_kind() {
+    use rupa::core::schema::{ColumnDef, ColumnType};
+
+    let _: Column<Document, rupa::Json<Prefs>, Scalar> = Document::BODY;
+    let _: Column<Document, Option<rupa::Json<Prefs>>, Scalar> = Document::PREVIOUS;
+    let columns: Vec<_> = Document::COLUMNS.iter().map(ColumnDef::from_meta).collect();
+    let body = rupa::Json(Prefs {
+        theme: "dark".into(),
+    });
+
+    assert_eq!(columns[1], ColumnDef::new("body", ColumnType::Json));
+    assert_eq!(
+        columns[2],
+        ColumnDef::new("previous", ColumnType::Json).nullable()
+    );
+    assert_eq!(
+        Document::BODY.encode(&body),
+        Value::Json(serde_json::json!({ "theme": "dark" }))
+    );
+    assert_eq!(Document::PREVIOUS.encode(&None), Value::Null(SqlType::Json));
+}
