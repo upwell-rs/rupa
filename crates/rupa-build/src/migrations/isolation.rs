@@ -342,7 +342,9 @@ fn path_separator(trees: &[TokenTree], index: usize) -> bool {
 }
 
 /// Whether an `include*!` path, relative to the including file, stays within the
-/// migration's directory.
+/// migration's directory. A hidden component counts as outside: discovery
+/// skips hidden entries, so they are never checked for symlinks, and a hidden
+/// file could link to one outside the migration.
 fn stays_inside(relative: &[String], include: &str) -> bool {
     let mut stack: Vec<&str> = relative[..relative.len() - 1]
         .iter()
@@ -361,6 +363,7 @@ fn stays_inside(relative: &[String], include: &str) -> bool {
                     return false;
                 }
             }
+            name if name.starts_with('.') => return false,
             name => stack.push(name),
         }
     }
