@@ -68,6 +68,14 @@ async fn conformance() {
         .expect("connect");
     tokio::spawn(connection);
     rupa_conformance::cancelled_unlock(PgExecutor::new(victim)).await;
+    rupa_conformance::cancelled_tx_control(async || {
+        let (victim, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+            .await
+            .expect("connect");
+        tokio::spawn(connection);
+        PgExecutor::new(victim)
+    })
+    .await;
     lock_timeout_is_restored_exactly(&h.0, &other).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
 
@@ -77,6 +85,7 @@ async fn conformance() {
     rupa_conformance::dropped_pooled_lock(&pool, &other).await;
     rupa_conformance::dropped_pooled_tx_lock(&pool, &other).await;
     rupa_conformance::contended_pooled_try(&pool, &other).await;
+    rupa_conformance::cancelled_pooled_begin(&pool).await;
 
     // Again through the registry: a deadpool pool behind a type-erased `Database`.
     let config = DbConfig::new(&url).max_connections(3);
