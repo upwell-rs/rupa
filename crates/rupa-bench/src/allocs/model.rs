@@ -85,6 +85,39 @@ pub fn handles() -> Vec<Handle> {
         .collect()
 }
 
+/// A member's place on a team, keyed by the team and the handle together: a
+/// composite id, looked up by `(i64, &str)` without a `String`.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable)]
+#[entity(table = "seats")]
+pub struct Seat {
+    #[id]
+    pub team: i64,
+    #[id]
+    pub handle: String,
+    pub member: i64,
+}
+
+/// SQLite schema for [`Seat`].
+pub const SEATS_SQLITE_DDL: &str = "
+DROP TABLE IF EXISTS seats;
+CREATE TABLE seats (
+    team   INTEGER NOT NULL,
+    handle TEXT NOT NULL,
+    member INTEGER NOT NULL,
+    PRIMARY KEY (team, handle)
+);";
+
+/// One seat per member, on team `member % 8`.
+pub fn seats() -> Vec<Seat> {
+    (1..=MEMBERS)
+        .map(|member| Seat {
+            team: member % 8,
+            handle: handle_name(member),
+            member,
+        })
+        .collect()
+}
+
 /// SQLite schema for [`Member`].
 pub const MEMBERS_SQLITE_DDL: &str = "
 DROP TABLE IF EXISTS members;

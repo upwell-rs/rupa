@@ -17,8 +17,8 @@ use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarg
 use super::counter::{Measured, measure};
 use super::model::{
     AsyncMembers, AsyncMembersRepo, HANDLES_SQLITE_DDL, Handle, Handles, HandlesRepo, MEMBERS,
-    MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, StaticMembers, StaticMembersRepo,
-    handle_name, handles, member_fields, members,
+    MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, SEATS_SQLITE_DDL, Seat, StaticMembers,
+    StaticMembersRepo, handle_name, handles, member_fields, members, seats,
 };
 
 /// One measured operation and its state.
@@ -120,6 +120,14 @@ fn seed(exec: &mut SqliteExecutor) {
         .affected()
         .execute(exec)
         .expect("handles seeded");
+    exec.connection()
+        .execute_batch(SEATS_SQLITE_DDL)
+        .expect("seats table created");
+    insert::<Seat>()
+        .values(&seats())
+        .affected()
+        .execute(exec)
+        .expect("seats seeded");
 }
 
 /// An in-memory SQLite pool (one connection) with the seeded members.
@@ -162,6 +170,9 @@ pub fn sans_io() -> Vec<Case> {
         }),
         Case::new("build/get_by_string_id", None, || {
             black_box(get::<Handle>(&black_box("handle42").to_owned()));
+        }),
+        Case::new("build/get_by_composite_id", None, || {
+            black_box(get::<Seat>(black_box(&(2, "handle42"))));
         }),
         Case::new("build/email_and_nick", Some(9), move || {
             black_box(email_and_nick(black_box(&email), black_box(&nick)));
@@ -216,6 +227,15 @@ pub fn sqlite() -> Vec<Case> {
     let handle_repo = HandlesRepo::new(seeded_pool());
     let handle_names: Vec<String> = (1..=MEMBERS).map(handle_name).collect();
     let mut next_handle = 0;
+    let seat_exec = {
+        let mut exec = SqliteExecutor::open_in_memory().expect("SQLite opens");
+
+        seed(&mut exec);
+
+        exec
+    };
+    let seat_keys: Vec<(i64, String)> = seats().into_iter().map(|s| (s.team, s.handle)).collect();
+    let mut next_seat = 0;
 
     vec![
         Case::new("pool/checkout_return", Some(0), move || {
@@ -233,6 +253,16 @@ pub fn sqlite() -> Vec<Case> {
             let id = exec_id();
 
             black_box(get::<Member>(&id).execute(&exec).expect("runs"));
+        }),
+        Case::new("sqlite/executor_by_composite_id", None, move || {
+            let (team, handle) = &seat_keys[next_seat];
+
+            next_seat = (next_seat + 1) % seat_keys.len();
+            black_box(
+                get::<Seat>(&(*team, handle.as_str()))
+                    .execute(&seat_exec)
+                    .expect("runs"),
+            );
         }),
         Case::new("sqlite/repo_by_id", Some(12), move || {
             black_box(repo.by_id(repo_id()).expect("runs"));
