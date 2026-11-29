@@ -424,6 +424,166 @@ where
     held.unlock().await.expect("unlocked");
 }
 
+/// An `unlock` on `victim` cancelled after its release was sent: whether
+/// the session still holds the key is unknown, so `victim` is poisoned and
+/// `clean` fails. `victim` is consumed.
+///
+/// For natively async drivers only: their first poll sends the release and
+/// then waits for the server's answer. A sync driver behind `Blocking`
+/// would answer in that poll.
+pub async fn cancelled_unlock<E>(victim: E)
+where
+    E: AsyncTxConnection,
+    E::Error: From<TxError> + Debug,
+{
+    use rupa::lock::asynchronous::SessionLocking as _;
+
+    let _deadline = Deadline::new("cancelled_unlock", LOCK_DEADLINE);
+    let guard = victim
+        .lock_session(key("cancelled-unlock", 0))
+        .await
+        .expect("taken");
+
+    {
+        let mut unlock = pin!(guard.unlock());
+        let mut cx = Context::from_waker(Waker::noop());
+
+        assert!(
+            unlock.as_mut().poll(&mut cx).is_pending(),
+            "sent, and waiting for the answer"
+        );
+    }
+
+    assert!(victim.is_dirty(), "a release in flight poisons");
+
+    let error = format!("{:?}", victim.clean().await.expect_err("poisoned"));
+
+    assert!(error.contains("Poisoned"), "{error}");
+}
+
+/// A connection of `pool` dropped while it owes a session-lock release is
+/// closed, not kept idle holding the lock: `other`, a connection outside
+/// the pool, takes the key without that connection being checked out
+/// again. `pool` must have no other connections in use.
+pub async fn dropped_pooled_lock<P, E>(pool: &P, other: &E)
+where
+    P: rupa::AsyncPool,
+    P::Error: Debug,
+    E: AsyncTxConnection,
+    E::Error: From<TxError> + Debug,
+{
+    use rupa::lock::asynchronous::SessionLocking as _;
+
+    let _deadline = Deadline::new("dropped_pooled_lock", LOCK_DEADLINE);
+    let k = key("dropped-pooled", 0);
+    let before = pool.status().size;
+
+    {
+        let conn = pool.get().await.expect("checked out");
+
+        drop(conn.lock_session(k).await.expect("taken"));
+
+        assert!(conn.is_dirty(), "the release is owed");
+    }
+
+    assert!(
+        pool.status().size < before.max(1),
+        "closed, not returned to the pool"
+    );
+
+    // The server frees the key once it notices the closed session.
+    other
+        .lock_session_with_timeout(k, LOCK_DEADLINE / 2)
+        .await
+        .expect("the closed session freed the key")
+        .unlock()
+        .await
+        .expect("unlocked");
+}
+
+/// A contended `try_lock_session` on a connection of `pool` takes nothing,
+/// so the connection owes nothing and the pool keeps it: `other`, a
+/// connection outside the pool, holds the key meanwhile.
+pub async fn contended_pooled_try<P, E>(pool: &P, other: &E)
+where
+    P: rupa::AsyncPool,
+    P::Error: Debug,
+    E: AsyncTxConnection,
+    E::Error: From<TxError> + Debug,
+{
+    use rupa::lock::asynchronous::SessionLocking as _;
+
+    let _deadline = Deadline::new("contended_pooled_try", LOCK_DEADLINE);
+    let k = key("contended-pooled", 0);
+    let held = other.lock_session(k).await.expect("taken");
+    let open;
+
+    {
+        let conn = pool.get().await.expect("checked out");
+
+        open = pool.status().size;
+
+        assert!(
+            conn.try_lock_session(k).await.expect("asked").is_none(),
+            "held by the other session"
+        );
+        assert!(!conn.owes_lock_release(), "nothing was taken");
+    }
+
+    assert_eq!(pool.status().size, open, "returned to the pool, not closed");
+
+    held.unlock().await.expect("unlocked");
+}
+
+/// A transaction on a connection of `pool` dropped while it holds a `lock`:
+/// the lock is held until the owed rollback is sent (MySQL's emulated one,
+/// a session `GET_LOCK`, even after it), so the connection is closed, not
+/// kept idle holding the lock, and `other`, a connection outside the pool,
+/// takes the key without it being checked out again. A dropped transaction
+/// without locks owes only its rollback, and the pool keeps its connection.
+/// `pool` must have no other connections in use.
+pub async fn dropped_pooled_tx_lock<P, E>(pool: &P, other: &E)
+where
+    P: rupa::AsyncPool,
+    P::Error: Debug,
+    E: AsyncTxConnection,
+    E::Error: From<TxError> + Debug,
+{
+    use rupa::lock::asynchronous::{Locking as _, SessionLocking as _};
+
+    let _deadline = Deadline::new("dropped_pooled_tx_lock", LOCK_DEADLINE);
+    let k = key("dropped-pooled-tx", 0);
+    let tx = pool.begin().await.expect("begun");
+    let open = pool.status().size;
+
+    drop(tx);
+
+    assert_eq!(
+        pool.status().size,
+        open,
+        "a rollback alone is no reason to close"
+    );
+
+    let tx = pool.begin().await.expect("begun");
+
+    tx.lock(k).await.expect("taken");
+    drop(tx);
+
+    assert!(
+        pool.status().size < open,
+        "closed, not returned to the pool"
+    );
+
+    // The server frees the key once it notices the closed session.
+    other
+        .lock_session_with_timeout(k, LOCK_DEADLINE / 2)
+        .await
+        .expect("the closed session freed the key")
+        .unlock()
+        .await
+        .expect("unlocked");
+}
+
 /// The sync API on two sync connections: timed waits give up, a blocking
 /// `lock` on `b`'s thread waits while `a` holds the key (longer than
 /// the timed waits, so it fails if a timeout outlived its wait), and session
