@@ -1,0 +1,23 @@
+---
+source: crates/rupa-sql/tests/locks.rs
+expression: cases(&MySql)
+---
+-- transaction, wait
+SELECT GET_LOCK(?, ?)
+  1 = Text("stack:efaade46aa83eb0b")
+  2 = I64(-1)
+-- transaction, try
+SELECT GET_LOCK(?, ?)
+  1 = Text("stack:efaade46aa83eb0b")
+  2 = I64(0)
+-- session, wait
+SELECT GET_LOCK(?, ?)
+  1 = Text("stack:efaade46aa83eb0b")
+  2 = I64(-1)
+-- session, try
+SELECT GET_LOCK(?, ?)
+  1 = Text("stack:efaade46aa83eb0b")
+  2 = I64(0)
+-- release
+SELECT RELEASE_LOCK(?)
+  1 = Text("stack:efaade46aa83eb0b")

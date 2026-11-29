@@ -26,6 +26,14 @@
 //! statements (an isolation level plus `START TRANSACTION`) are sent one by
 //! one, since the driver doesn't use the multi-statement protocol.
 //!
+//! # Advisory locks
+//!
+//! Advisory locks (`rupa_core::lock`) are MySQL named locks (`GET_LOCK`),
+//! which belong to the session. The executor releases a transaction-scoped
+//! one (`RELEASE_LOCK`) right after its transaction commits or rolls back,
+//! or the savepoint it was taken in is rolled back, so it behaves like
+//! PostgreSQL's `pg_advisory_xact_lock`.
+//!
 //! # Sharing
 //!
 //! A `mysql::Conn` runs one statement at a time through `&mut`, so the
@@ -47,11 +55,12 @@ mod value;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mysql::prelude::Queryable;
-use rupa_core::MySql;
 use rupa_core::exec::{Engine, Executor, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
+use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::tx::{PendingRollback, Transactional, Tx, TxConnection, TxOptions, TxSlot};
+use rupa_core::{DialectId, MySql};
 
 #[cfg(feature = "dynamic")]
 pub use driver::MySqlDriver;
@@ -78,6 +87,7 @@ pub struct MySqlExecutor {
     conn: Mutex<mysql::Conn>,
     dialect: MySql,
     pending: PendingRollback,
+    locks: LockState,
     slot: TxSlot,
     #[cfg(feature = "migrations")]
     migration: rupa_migrate::protocol::mysql::State,
@@ -90,6 +100,7 @@ impl MySqlExecutor {
             conn: Mutex::new(conn),
             dialect: MySql,
             pending: PendingRollback::default(),
+            locks: LockState::new(DialectId::MySql),
             slot: TxSlot::default(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::mysql::State::default(),
@@ -127,16 +138,19 @@ impl MySqlExecutor {
         self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Sends the rollback a dropped transaction owes, on the locked `conn`.
+    /// Sends the rollback a dropped transaction owes, then the lock
+    /// releases, on the locked `conn`.
     fn clean_on(&self, conn: &mut mysql::Conn) -> Result<(), MySqlError> {
         if let Some(statement) = self.pending.statement() {
             let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
 
             script(conn, &sql)?;
             self.pending.clear(statement);
+            self.locks.after_control(&statement);
         }
 
-        Ok(())
+        self.locks
+            .flush(|release| self.run_on(conn, release, Expect::Exists).map(drop))
     }
 
     /// Rendered SQL is cached by statement shape; the `mysql` crate caches
@@ -149,7 +163,20 @@ impl MySqlExecutor {
         let mut conn = self.lock();
 
         self.clean_on(&mut conn)?;
+        self.locks.before(statement);
 
+        let result = self.run_on(&mut conn, statement, expect);
+
+        self.locks.after(statement, result)
+    }
+
+    /// Runs `statement` on the locked `conn`.
+    fn run_on(
+        &self,
+        conn: &mut mysql::Conn,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Result<Outcome, MySqlError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let params = if rendered.params.is_empty() {
             mysql::Params::Empty
@@ -197,7 +224,7 @@ impl std::fmt::Debug for MySqlExecutor {
 
         f.debug_struct("MySqlExecutor")
             .field("connection_id", &connection_id)
-            .field("dirty", &self.pending.is_pending())
+            .field("dirty", &self.is_dirty())
             .finish_non_exhaustive()
     }
 }
@@ -230,19 +257,26 @@ impl TxConnection for MySqlExecutor {
 
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
 
-        script(&mut conn, &sql)
+        script(&mut conn, &sql)?;
+        self.locks.after_control(&statement);
+
+        self.clean_on(&mut conn)
     }
 
     fn defer_rollback(&self, depth: u32) {
         self.pending.defer(depth);
     }
 
+    fn defer_unlock(&self, key: LockKey) {
+        self.locks.defer(key);
+    }
+
     fn is_dirty(&self) -> bool {
-        self.pending.is_pending()
+        self.pending.is_pending() || self.locks.is_pending()
     }
 
     fn clean(&self) -> Result<(), MySqlError> {
-        if !self.pending.is_pending() {
+        if !self.is_dirty() {
             return Ok(());
         }
 

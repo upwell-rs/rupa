@@ -24,6 +24,7 @@ pub mod exec;
 pub mod expr;
 pub mod ir;
 pub mod join;
+pub mod lock;
 pub mod pool;
 pub mod query;
 #[cfg(all(feature = "dynamic", feature = "async"))]

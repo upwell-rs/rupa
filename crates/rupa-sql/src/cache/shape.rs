@@ -28,6 +28,7 @@ mod tag {
     pub const DELETE: u64 = 5;
     pub const RAW: u64 = 6;
     pub const SECURITY: u64 = 7;
+    pub const LOCK: u64 = 8;
     pub const NONE: u64 = 10;
     pub const SOME: u64 = 11;
     pub const RAW_SQL: u64 = 12;
@@ -165,6 +166,7 @@ impl<'a, 'b> Shape<'a, 'b> {
                 }
             }
             Statement::ApplySecurity(_) => self.push(tag::SECURITY),
+            Statement::Lock(_) => self.push(tag::LOCK),
         }
     }
 

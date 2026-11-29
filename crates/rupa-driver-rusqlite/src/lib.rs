@@ -72,6 +72,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use rupa_core::Sqlite;
 use rupa_core::exec::{Engine, Executor, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
+use rupa_core::lock::LockKey;
 use rupa_core::query::Expect;
 use rupa_core::tx::{PendingRollback, Transactional, Tx, TxConnection, TxOptions, TxSlot};
 use rusqlite::types::Value as SqlValue;
@@ -243,6 +244,10 @@ impl TxConnection for SqliteExecutor {
     fn defer_rollback(&self, depth: u32) {
         self.pending.defer(depth);
     }
+
+    /// SQLite has no advisory locks (`rupa_core::lock` refuses them before
+    /// any statement), so no guard ever holds one.
+    fn defer_unlock(&self, _key: LockKey) {}
 
     fn is_dirty(&self) -> bool {
         self.pending.is_pending()

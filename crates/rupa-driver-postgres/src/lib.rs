@@ -26,6 +26,10 @@
 //! executor is marked dirty, and the rollback is retried before the next
 //! statement.
 //!
+//! Advisory locks (`rupa_core::lock`) are PostgreSQL's own, keyed by two
+//! `int4`s. A session lock whose release failed is released before the
+//! next statement, after any owed rollback.
+//!
 //! # Sharing
 //!
 //! A `postgres::Client` runs one statement at a time through `&mut`, so the
@@ -46,11 +50,12 @@ use postgres::fallible_iterator::FallibleIterator;
 use postgres::types::ToSql;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rupa_core::Postgres;
 use rupa_core::exec::{Engine, Executor, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
+use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::tx::{PendingRollback, Transactional, Tx, TxConnection, TxOptions, TxSlot};
+use rupa_core::{DialectId, Postgres};
 use rupa_driver_tokio_postgres::shared::{Param, PgRows};
 
 #[cfg(feature = "dynamic")]
@@ -74,6 +79,7 @@ pub struct PgExecutor {
     client: Mutex<postgres::Client>,
     dialect: Postgres,
     pending: PendingRollback,
+    locks: LockState,
     slot: TxSlot,
     statements: StatementCache,
     #[cfg(feature = "migrations")]
@@ -87,6 +93,7 @@ impl PgExecutor {
             client: Mutex::new(client),
             dialect: Postgres,
             pending: PendingRollback::default(),
+            locks: LockState::new(DialectId::Postgres),
             slot: TxSlot::default(),
             statements: StatementCache::default(),
             #[cfg(feature = "migrations")]
@@ -167,14 +174,24 @@ impl PgExecutor {
         result
     }
 
-    /// Sends the rollback a dropped transaction owes, on the locked `client`.
+    /// Sends the rollback a dropped transaction owes, then the lock
+    /// releases, on the locked `client`.
     fn clean_on(&self, client: &mut postgres::Client) -> Result<(), PgError> {
         if let Some(statement) = self.pending.statement() {
             client.batch_execute(&rupa_sql::render_tx(&statement, &self.dialect)?)?;
             self.pending.clear(statement);
         }
 
-        Ok(())
+        self.locks.flush(|release| {
+            let rendered = rupa_sql::render(release, &self.dialect)?;
+            let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
+            let refs: Vec<&(dyn ToSql + Sync)> =
+                params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
+
+            client.query(&rendered.sql, &refs)?;
+
+            Ok(())
+        })
     }
 }
 
@@ -206,7 +223,7 @@ impl std::fmt::Debug for PgExecutor {
 
         f.debug_struct("PgExecutor")
             .field("closed", &closed)
-            .field("dirty", &self.pending.is_pending())
+            .field("dirty", &self.is_dirty())
             .field("cached_statements", &self.statements.len())
             .finish_non_exhaustive()
     }
@@ -247,12 +264,16 @@ impl TxConnection for PgExecutor {
         self.pending.defer(depth);
     }
 
+    fn defer_unlock(&self, key: LockKey) {
+        self.locks.defer(key);
+    }
+
     fn is_dirty(&self) -> bool {
-        self.pending.is_pending()
+        self.pending.is_pending() || self.locks.is_pending()
     }
 
     fn clean(&self) -> Result<(), PgError> {
-        if !self.pending.is_pending() {
+        if !self.is_dirty() {
             return Ok(());
         }
 

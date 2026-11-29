@@ -1,0 +1,356 @@
+use super::*;
+use crate::dialect::DialectId;
+use crate::ir::{Statement, TxOptions, TxStatement};
+use crate::row::ValueRows;
+
+const STACK: LockNamespace = LockNamespace::new("stack");
+
+fn rows(value: Value) -> Result<Outcome, ResultError> {
+    Ok(Outcome::Rows(Box::new(ValueRows::new(vec![vec![value]]))))
+}
+
+fn tx_acquire(key: LockKey) -> Statement {
+    Statement::Lock(acquire_statement(
+        key,
+        LockScope::Transaction,
+        LockWait::Block,
+    ))
+}
+
+fn owed(state: &LockState) -> Vec<LockKey> {
+    std::iter::from_fn(|| state.take()).collect()
+}
+
+#[test]
+fn fnv1a64_matches_the_published_vectors() {
+    assert_eq!(fnv1a64(b""), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(fnv1a64(b"a"), 0xaf63_dc4c_8601_ec8c);
+    assert_eq!(fnv1a64(b"foobar"), 0x8594_4171_f739_67e8);
+}
+
+/// Other services compute these keys; they must never change.
+#[test]
+fn keys_hash_to_pinned_engine_keys() {
+    let cases: [(LockKey, u64, (i32, i32), &str); 4] = [
+        (
+            STACK.key(42),
+            0xefaa_de46_aa83_eb0b,
+            (-274_014_650, -1_434_195_189),
+            "stack:efaade46aa83eb0b",
+        ),
+        (
+            STACK.key(-7_i32),
+            0xef56_5146_aa3c_6e75,
+            (-279_555_770, -1_438_880_139),
+            "stack:ef565146aa3c6e75",
+        ),
+        (
+            LockNamespace::new("billing.invoice").key("2026-11"),
+            0x3750_9310_f9da_755a,
+            (928_027_408, -103_123_622),
+            "billing.invoice:37509310f9da755a",
+        ),
+        (
+            LockNamespace::new("_app").key(""),
+            0x1a2f_37f1_6345_449f,
+            (439_302_129, 1_665_483_935),
+            "_app:1a2f37f16345449f",
+        ),
+    ];
+
+    for (key, hash, pg, mysql) in cases {
+        assert_eq!(key.hash(), hash, "{key}");
+        assert_eq!(key.pg_keys(), pg, "{key}");
+        assert_eq!(key.mysql_name(), mysql, "{key}");
+    }
+}
+
+#[test]
+fn key_hash_is_fnv1a64_of_namespace_nul_value() {
+    let key = STACK.key("abc");
+
+    assert_eq!(key.hash(), fnv1a64(b"stack\0abc"));
+}
+
+#[test]
+fn values_hash_as_their_text() {
+    assert_eq!(STACK.key(42_u8), STACK.key("42"));
+    assert_eq!(STACK.key(42_i64), STACK.key(String::from("42")));
+    assert_eq!(STACK.key(-1_i16), STACK.key("-1"));
+    assert_eq!(STACK.key(b"42".as_slice()), STACK.key("42"));
+    assert_ne!(STACK.key(42), LockNamespace::new("stacks").key(42));
+    assert_ne!(
+        LockNamespace::new("ab").key("c"),
+        LockNamespace::new("a").key("bc"),
+        "the zero byte separates namespace and value"
+    );
+}
+
+#[cfg(feature = "uuid")]
+#[test]
+fn uuids_hash_as_lowercase_hyphenated_text() {
+    let id = uuid::Uuid::parse_str("67E55044-10B1-426F-9247-BB680E5FE0C8").expect("a uuid");
+    let key = STACK.key(id);
+
+    assert_eq!(key, STACK.key("67e55044-10b1-426f-9247-bb680e5fe0c8"));
+    assert_eq!(key.hash(), 0xdbe9_9783_b26a_5b19);
+}
+
+#[test]
+fn namespaces_are_validated() {
+    let longest = "a".repeat(MAX_NAMESPACE_LEN);
+    let longest: &'static str = longest.leak();
+    let too_long: &'static str = format!("{longest}a").leak();
+
+    for (name, expected) in [
+        ("stack", Ok(())),
+        ("_private", Ok(())),
+        ("billing.invoice-v2", Ok(())),
+        (longest, Ok(())),
+        ("", Err(NamespaceError::Length)),
+        (too_long, Err(NamespaceError::Length)),
+        ("Stack", Err(NamespaceError::Character)),
+        ("1stack", Err(NamespaceError::Character)),
+        (".stack", Err(NamespaceError::Character)),
+        ("st:ack", Err(NamespaceError::Character)),
+        ("st\0ack", Err(NamespaceError::Character)),
+        ("_rupa_migrations", Err(NamespaceError::Reserved)),
+        ("_rupa", Ok(())),
+    ] {
+        assert_eq!(
+            LockNamespace::try_new(name).map(|_| ()),
+            expected,
+            "{name:?}"
+        );
+    }
+}
+
+#[test]
+fn mysql_names_fit_mysql() {
+    let namespace: &'static str = "a".repeat(MAX_NAMESPACE_LEN).leak();
+    let name = LockNamespace::new(namespace).key(u128::MAX).mysql_name();
+
+    assert!(name.len() <= 64, "{name} has {} characters", name.len());
+}
+
+#[test]
+fn answers_map_to_outcomes() {
+    let key = STACK.key(1);
+
+    assert_eq!(acquired(key, LockWait::Block, Some(true)), Ok(true));
+    assert_eq!(acquired(key, LockWait::Try, Some(true)), Ok(true));
+    assert_eq!(acquired(key, LockWait::Try, Some(false)), Ok(false));
+    assert_eq!(
+        acquired(key, LockWait::Block, Some(false)),
+        Err(TxError::LockTimeout { key })
+    );
+    assert_eq!(
+        acquired(key, LockWait::Try, None),
+        Err(TxError::LockFailed { key })
+    );
+    assert_eq!(released(key, Some(true)), Ok(()));
+    assert_eq!(
+        released(key, Some(false)),
+        Err(TxError::LockNotHeld { key })
+    );
+    assert_eq!(released(key, None), Err(TxError::LockNotHeld { key }));
+}
+
+#[test]
+fn answers_read_booleans_integers_and_null() {
+    let read = |value| answer(rows(value).expect("rows"));
+
+    assert_eq!(read(Value::Bool(true)), Ok(Some(true)));
+    assert_eq!(read(Value::I64(0)), Ok(Some(false)));
+    assert_eq!(read(Value::I64(1)), Ok(Some(true)));
+    assert_eq!(read(Value::Null(SqlType::I64)), Ok(None));
+    assert_eq!(
+        answer(Outcome::Affected(1)),
+        Err(ResultError::ShapeMismatch)
+    );
+}
+
+#[test]
+fn dialects_without_advisory_locks_are_refused() {
+    assert_eq!(check(&crate::Postgres), Ok(()));
+    assert_eq!(check(&crate::MySql), Ok(()));
+    assert_eq!(check(&crate::Memory), Ok(()));
+    assert_eq!(
+        check(&crate::Sqlite),
+        Err(TxError::Unsupported {
+            dialect: DialectId::Sqlite,
+            capability: Capability::AdvisoryLocks,
+        })
+    );
+}
+
+#[test]
+fn deferred_releases_flush_in_order_and_stay_owed_on_failure() {
+    let state = LockState::new(DialectId::Postgres);
+    let (a, b) = (STACK.key(1), STACK.key(2));
+
+    state.defer(a);
+    state.defer(b);
+
+    assert!(state.is_pending());
+
+    let failed = state.flush(|_| Err("connection lost"));
+
+    assert_eq!(failed, Err("connection lost"));
+    assert!(state.is_pending(), "a failed release stays owed");
+
+    let mut sent = Vec::new();
+
+    state
+        .flush(|statement| {
+            sent.push(statement.clone());
+            Ok::<_, ()>(())
+        })
+        .expect("flushed");
+
+    assert_eq!(sent, [LockState::release(a), LockState::release(b)]);
+    assert!(!state.is_pending());
+}
+
+#[test]
+fn postgres_transaction_locks_are_not_tracked() {
+    let state = LockState::new(DialectId::Postgres);
+    let key = STACK.key(1);
+
+    state.after_control(&TxStatement::Begin(TxOptions::default()));
+    state.before(&tx_acquire(key));
+    state
+        .after(&tx_acquire(key), rows(Value::Bool(true)))
+        .expect("acquired");
+    state.after_control(&TxStatement::Commit);
+
+    assert!(!state.is_pending(), "the engine releases them itself");
+}
+
+#[test]
+fn emulated_locks_are_released_when_the_transaction_ends() {
+    for end in [TxStatement::Commit, TxStatement::Rollback] {
+        let state = LockState::new(DialectId::MySql);
+        let key = STACK.key(1);
+
+        state.after_control(&TxStatement::Begin(TxOptions::default()));
+        state.before(&tx_acquire(key));
+        state
+            .after(&tx_acquire(key), rows(Value::I64(1)))
+            .expect("acquired");
+
+        assert!(!state.is_pending(), "held until the transaction ends");
+
+        state.after_control(&end);
+
+        assert_eq!(owed(&state), [key], "{end:?}");
+    }
+}
+
+#[test]
+fn emulated_locks_follow_savepoints() {
+    let state = LockState::new(DialectId::MySql);
+    let (outer, inner, kept) = (STACK.key(0), STACK.key(1), STACK.key(2));
+    let take = |key| {
+        state.before(&tx_acquire(key));
+        state
+            .after(&tx_acquire(key), rows(Value::I64(1)))
+            .expect("acquired");
+    };
+
+    state.after_control(&TxStatement::Begin(TxOptions::default()));
+    take(outer);
+    state.after_control(&TxStatement::Savepoint(1));
+    take(inner);
+    state.after_control(&TxStatement::RollbackToSavepoint(1));
+
+    assert_eq!(
+        owed(&state),
+        [inner],
+        "a rolled-back savepoint releases its locks"
+    );
+
+    state.after_control(&TxStatement::Savepoint(1));
+    take(kept);
+    state.after_control(&TxStatement::ReleaseSavepoint(1));
+    state.after_control(&TxStatement::Savepoint(1));
+    state.after_control(&TxStatement::RollbackToSavepoint(1));
+
+    assert!(
+        !state.is_pending(),
+        "a released savepoint's locks belong to the transaction"
+    );
+
+    state.after_control(&TxStatement::Commit);
+
+    assert_eq!(owed(&state), [outer, kept]);
+}
+
+#[test]
+fn emulated_locks_not_acquired_are_forgotten() {
+    let state = LockState::new(DialectId::MySql);
+    let key = STACK.key(1);
+
+    state.after_control(&TxStatement::Begin(TxOptions::default()));
+
+    for result in [
+        rows(Value::I64(0)),
+        rows(Value::Null(SqlType::I64)),
+        Err(ResultError::NotFound),
+    ] {
+        state.before(&tx_acquire(key));
+
+        let answered = state.after(&tx_acquire(key), result).map(answer);
+
+        assert!(matches!(answered, Ok(Ok(Some(false) | None)) | Err(_)));
+    }
+
+    state.after_control(&TxStatement::Commit);
+
+    assert!(!state.is_pending(), "nothing was acquired");
+}
+
+#[test]
+fn emulated_locks_in_flight_are_released_with_the_transaction() {
+    let state = LockState::new(DialectId::MySql);
+    let key = STACK.key(1);
+
+    state.after_control(&TxStatement::Begin(TxOptions::default()));
+    state.before(&tx_acquire(key));
+    state.after_control(&TxStatement::Rollback);
+
+    assert_eq!(
+        owed(&state),
+        [key],
+        "a cancelled acquisition may have taken the lock"
+    );
+}
+
+#[test]
+fn emulated_locks_outside_a_transaction_are_released_at_once() {
+    let state = LockState::new(DialectId::MySql);
+    let key = STACK.key(1);
+
+    state.before(&tx_acquire(key));
+    state
+        .after(&tx_acquire(key), rows(Value::I64(1)))
+        .expect("acquired");
+
+    assert_eq!(owed(&state), [key]);
+}
+
+#[test]
+fn session_locks_are_not_tracked() {
+    let state = LockState::new(DialectId::MySql);
+    let key = STACK.key(1);
+    let session = Statement::Lock(acquire_statement(key, LockScope::Session, LockWait::Try));
+
+    state.after_control(&TxStatement::Begin(TxOptions::default()));
+    state.before(&session);
+    state
+        .after(&session, rows(Value::I64(1)))
+        .expect("acquired");
+    state.after_control(&TxStatement::Commit);
+
+    assert!(!state.is_pending());
+}
