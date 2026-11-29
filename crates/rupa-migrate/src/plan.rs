@@ -1,7 +1,7 @@
 use rupa_core::Column;
 use rupa_core::entity::Relation;
 use rupa_core::ir::TableRef;
-use rupa_core::schema::{ColumnDef, Constraint, ConstraintKind, Index, SchemaOp, Table};
+use rupa_core::schema::{ColumnDef, Constraint, ConstraintKind, Extension, Index, SchemaOp, Table};
 
 use crate::Operation;
 
@@ -112,5 +112,19 @@ impl Plan {
         kind: ConstraintKind,
     ) -> Self {
         self.schema(SchemaOp::DropConstraint { table, name, kind })
+    }
+
+    /// Creates `extension` unless it exists (`CREATE EXTENSION IF NOT
+    /// EXISTS`), such as [`Extension::PG_TRGM`] for trigram indexes. rupa
+    /// never installs an extension on its own. Only PostgreSQL has
+    /// extensions; other dialects refuse the plan.
+    pub fn create_extension(self, extension: Extension) -> Self {
+        self.schema(SchemaOp::CreateExtension(extension))
+    }
+
+    /// Drops `extension` if it exists. Only PostgreSQL has extensions; other
+    /// dialects refuse the plan.
+    pub fn drop_extension(self, extension: Extension) -> Self {
+        self.schema(SchemaOp::DropExtension(extension))
     }
 }

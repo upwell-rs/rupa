@@ -8,6 +8,7 @@ use super::*;
 mod alterations;
 mod bounded_bytes;
 mod check_restrictions;
+mod classes;
 mod constraints;
 mod expressions;
 mod indexes;

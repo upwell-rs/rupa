@@ -1,8 +1,10 @@
-//! Canonical records for column kinds and index methods: their whole
-//! rendering configuration.
+//! Canonical records for column kinds, index methods and operator classes:
+//! their whole rendering configuration.
 
 use rupa_core::SqlType;
-use rupa_core::schema::{ColumnSpec, IndexMethod, IndexSupport, TypeSupport};
+use rupa_core::schema::{
+    ClassSupport, ColumnSpec, IndexMethod, IndexSupport, OperatorClass, TypeSupport,
+};
 
 use super::Encoder;
 
@@ -49,6 +51,26 @@ impl Encoder<'_> {
 
         self.flag(kind.unique);
         self.flag(kind.multi_column);
+    }
+
+    /// A class's rendering configuration, including the kind it belongs to
+    /// and the extension providing it. As for kinds, the reason a dialect
+    /// lacks the class is a diagnostic and not recorded.
+    pub(super) fn class(&mut self, class: OperatorClass) {
+        self.str(class.name);
+        self.str(class.kind);
+        self.opt(class.extension.map(|extension| extension.name));
+
+        for support in [class.postgres, class.mysql, class.sqlite] {
+            match support {
+                ClassSupport::Default => self.str("default"),
+                ClassSupport::Named(name) => {
+                    self.str("named");
+                    self.str(name);
+                }
+                ClassSupport::Unsupported(_) => self.str("unsupported"),
+            }
+        }
     }
 }
 

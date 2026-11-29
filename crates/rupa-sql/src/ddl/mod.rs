@@ -108,6 +108,16 @@ impl Ddl<'_> {
             SchemaOp::DropConstraint { table, name, kind } => {
                 self.drop_constraint(*table, name, *kind)?;
             }
+            SchemaOp::CreateExtension(extension) => {
+                self.extensible(extension.name)?;
+                self.sql.push_str("CREATE EXTENSION IF NOT EXISTS ");
+                self.ident(extension.name);
+            }
+            SchemaOp::DropExtension(extension) => {
+                self.extensible(extension.name)?;
+                self.sql.push_str("DROP EXTENSION IF EXISTS ");
+                self.ident(extension.name);
+            }
         }
 
         Ok(())
@@ -303,6 +313,18 @@ impl Ddl<'_> {
             ReferentialAction::Cascade => " ON DELETE CASCADE",
             ReferentialAction::SetNull => " ON DELETE SET NULL",
         });
+
+        Ok(())
+    }
+
+    /// Only PostgreSQL has extensions.
+    fn extensible(&self, extension: &'static str) -> Result<(), SchemaError> {
+        if self.dialect != DialectId::Postgres {
+            return Err(SchemaError::Extension {
+                extension,
+                dialect: self.dialect,
+            });
+        }
 
         Ok(())
     }

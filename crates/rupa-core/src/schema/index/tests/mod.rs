@@ -5,6 +5,7 @@ use crate::entity::Relation;
 use crate::schema::{ColumnDef, ColumnType};
 use crate::varchar::VarChar;
 
+mod classes;
 mod dynamic;
 
 struct Doc;

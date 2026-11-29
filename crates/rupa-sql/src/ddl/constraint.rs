@@ -88,10 +88,20 @@ impl Ddl<'_> {
     }
 
     /// A unique built from another table's handles would constrain a
-    /// same-named column of the wrong table.
+    /// same-named column of the wrong table, and a constraint cannot name an
+    /// operator class.
     fn belongs_to(&self, table: TableRef, constraint: &Constraint) -> Result<(), SchemaError> {
         match constraint {
-            Constraint::Unique(unique) => self.owned_columns(unique.name, table, &unique.columns),
+            Constraint::Unique(unique) => {
+                if let Some(column) = unique.columns.iter().find(|c| c.class.is_some()) {
+                    return Err(SchemaError::ConstraintClass {
+                        constraint: unique.name,
+                        column: column.name,
+                    });
+                }
+
+                self.owned_columns(unique.name, table, &unique.columns)
+            }
             Constraint::Check(_) => Ok(()),
         }
     }
