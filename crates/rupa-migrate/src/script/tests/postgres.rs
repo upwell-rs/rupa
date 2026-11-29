@@ -30,6 +30,50 @@ fn keeps_quotes_comments_and_dollar_bodies_as_single_units() {
 }
 
 #[test]
+fn refuses_changes_to_how_strings_are_read() {
+    let scripts = [
+        ("SET LOCAL standard_conforming_strings = off", 10),
+        ("SELECT 1; set local Standard_Conforming_Strings to off", 20),
+        ("SET LOCAL \"standard_conforming_strings\" = off", 10),
+        ("SET standard_conforming_strings = off", 0),
+        ("SET SESSION standard_conforming_strings = off", 0),
+        ("RESET standard_conforming_strings", 0),
+        (
+            "SELECT set_config('standard_conforming_strings', 'off', true)",
+            7,
+        ),
+        ("ALTER ROLE app SET standard_conforming_strings = off", 19),
+        ("ALTER DATABASE app RESET standard_conforming_strings", 25),
+        (
+            "UPDATE pg_settings SET setting = 'off' WHERE name = 'standard_conforming_strings'",
+            7,
+        ),
+        (
+            "WITH s AS (SELECT 1) UPDATE pg_catalog.pg_settings SET setting = 'off'",
+            39,
+        ),
+    ];
+
+    for (script, at) in scripts {
+        assert_eq!(
+            validate(script),
+            forbidden(ScriptRule::SessionState, at),
+            "{script}"
+        );
+    }
+
+    let allowed = [
+        "SELECT name, setting FROM pg_settings WHERE name = 'standard_conforming_strings';",
+        "SELECT current_setting('standard_conforming_strings');",
+        "SET LOCAL backslash_quote = off; SET LOCAL escape_string_warning = off;",
+    ];
+
+    for script in allowed {
+        assert_eq!(validate(script), Ok(()), "{script}");
+    }
+}
+
+#[test]
 fn rejects_unterminated_quotes_comments_and_bodies() {
     let scripts = [
         ("SELECT 'oops", 7),

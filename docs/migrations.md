@@ -1469,7 +1469,10 @@ identifiers, nested block comments and dollar-quoted bodies whole. PostgreSQL
 has no client-side authorizer, so statements the runner owns are refused before
 dispatch (`ScriptError::Forbidden` with a `ScriptRule`): transaction control,
 session-level `SET`, `set_config`, `RESET`, `DISCARD`, `LISTEN` and `UNLISTEN`
-(`SET LOCAL`, `SET CONSTRAINTS` and `SET TRANSACTION` are allowed), psql
+(`SET LOCAL`, `SET CONSTRAINTS` and `SET TRANSACTION` are allowed, except
+`standard_conforming_strings` after a `SET` or `RESET` anywhere in a statement,
+and `UPDATE pg_settings`: the session checks the setting when it starts, and
+turning it off would make the server read strings differently), psql
 backslash commands and `COPY` from stdin or to stdout,
 advisory lock functions, `_rupa_`-prefixed names, `U&"…"` identifiers, whose
 escapes could spell any of those names (`ScriptRule::UnicodeIdentifier`; `U&'…'`

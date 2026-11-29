@@ -39,7 +39,9 @@ pub enum ScriptRule {
     /// and MySQL `LOCK`/`UNLOCK TABLES`.
     TransactionControl,
     /// Session-level `SET`, `set_config`, `RESET`, `DISCARD`, `LISTEN` and
-    /// `UNLISTEN`; on MySQL every `SET` and `USE`.
+    /// `UNLISTEN`; on MySQL every `SET` and `USE`. On PostgreSQL also any
+    /// change to `standard_conforming_strings` (`SET LOCAL` and `ALTER … SET`
+    /// included) and `UPDATE pg_settings`.
     SessionState,
     /// Client commands such as psql backslash commands, `COPY` from stdin and
     /// the MySQL client's `DELIMITER`, `SOURCE` and `LOAD DATA LOCAL`.

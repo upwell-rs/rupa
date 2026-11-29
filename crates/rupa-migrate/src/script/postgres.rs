@@ -7,6 +7,16 @@ use super::{ScriptError, ScriptRule, forbidden};
 /// Dollar-quoted bodies are opaque: what they execute is the author's trust
 /// boundary, guarded by the session's transaction and lock checks.
 ///
+/// The migration session checks that setting is on when it starts, so
+/// nothing may change it afterwards: `standard_conforming_strings` after a
+/// `SET` or `RESET` anywhere in a statement is refused (`SET LOCAL` and
+/// `ALTER … SET` included; session `SET`, `RESET` and `set_config` are
+/// refused anyway), and so is `UPDATE pg_settings`, which sets any setting
+/// it names in a string. Turning it off would make the server read
+/// backslashes in `'…'` as escapes while this grammar does not.
+/// `backslash_quote` and `escape_string_warning` never change where a
+/// string ends.
+///
 /// Returns the validated script, whose statements the caller can then split.
 pub(super) fn script(sql: &str) -> Result<Script<'_>, ScriptError> {
     let mut statement = Statement::default();
@@ -44,6 +54,10 @@ struct Statement {
     start: usize,
     words: usize,
     after_begin: bool,
+    /// Whether `SET` or `RESET` appeared earlier in the statement.
+    set: bool,
+    /// Whether `UPDATE` appeared earlier in the statement.
+    update: bool,
     unicode: Unicode,
 }
 
@@ -116,6 +130,14 @@ impl Statement {
             self.follow(keyword)?;
         }
 
+        if (self.set && lower == "standard_conforming_strings")
+            || (self.update && lower == "pg_settings")
+        {
+            return Err(forbidden(ScriptRule::SessionState, at));
+        }
+
+        self.set |= matches!(keyword, "set" | "reset");
+        self.update |= keyword == "update";
         self.words += 1;
 
         Ok(())
