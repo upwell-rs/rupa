@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
 description = "Renders RUPA query IR to SQL text plus bound parameters, per dialect"
 
 [dependencies]

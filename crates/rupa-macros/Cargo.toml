@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories = ["database", "development-tools::procedural-macro-helpers"]
 description = "Derive and attribute macros for RUPA"
 
 [lib]

@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords = ["database", "sql", "orm", "mysql", "repository"]
+categories.workspace = true
 description = "Synchronous RUPA executor on the mysql crate (MySQL 8.0+)"
 
 [features]

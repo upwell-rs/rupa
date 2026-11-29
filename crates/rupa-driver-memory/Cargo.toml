@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords = ["database", "orm", "in-memory", "testing", "repository"]
+categories.workspace = true
 description = "In-memory RUPA backend that evaluates the query IR directly"
 
 [features]

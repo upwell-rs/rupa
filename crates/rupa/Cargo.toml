@@ -5,7 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
 description = "Rust Unified Persistence API: explicit, attribute-driven repositories over any SQL database"
+
+# docs.rs documents every driver, as CI's doc build does.
+[package.metadata.docs.rs]
+features = ["full", "tls-rustls"]
 
 [features]
 migrations = [

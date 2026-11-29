@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords = ["database", "sql", "orm", "sqlite", "rusqlite"]
+categories.workspace = true
 description = "Synchronous RUPA executor on rusqlite (SQLite 3.38+)"
 
 [features]

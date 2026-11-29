@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
 description = "Sans-IO core of RUPA: values, query IR, typed builder, entity and dialect traits"
 
 [features]
