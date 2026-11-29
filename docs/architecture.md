@@ -323,10 +323,14 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
   while it owes a release, owes the rollback of a transaction that holds
   advisory locks (`LockState` tracks transaction-scoped locks on every
   engine for this), or is poisoned
-  (`AsyncTxConnection::owes_lock_release`) instead of returning it idle;
-  either way the session ends and its locks are freed. One that owes only
-  the rollback of a transaction without locks is still returned and
-  cleaned on its next checkout. `SingleConnection` cannot replace its connection:
+  (`AsyncTxConnection::owes_lock_release`), or holds a migration run's
+  session state (`AsyncTxConnection::holds_session_state`), instead of
+  returning it idle; the session ends and its locks are freed. One that
+  owes only the rollback of a transaction without advisory locks is closed
+  too, since its open transaction would otherwise keep its row locks and
+  snapshot while idle; only a pool with `Retention::Keep` (sqlx's in-memory
+  SQLite, whose single connection is the database) returns it to be cleaned
+  on its next checkout. `SingleConnection` cannot replace its connection:
   once poisoned, every later `get()` fails with `TxError::Poisoned`, and
   the caller must build a new one. This follows the migration engine,
   which poisons a connection after an uncertain outcome.

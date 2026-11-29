@@ -113,14 +113,24 @@ pub trait AsyncTxConnection: AsyncExecutor<Error: From<TxError>> {
     /// rollback of a transaction that holds advisory locks, or is poisoned,
     /// so it must not sit idle in a pool: it would keep holding the lock
     /// until its next checkout. A pool closes such a connection instead of
-    /// returning it; one that owes only the rollback of a transaction
-    /// without locks is kept (a single-connection in-memory database would
-    /// be lost otherwise). Drivers answer it with
+    /// returning it, always; one that owes only the rollback of a
+    /// transaction without locks is closed too, except by a pool whose only
+    /// connection is the database (in-memory SQLite), which keeps it and
+    /// rolls back on the next checkout. Drivers answer it with
     /// [`LockState::owes_release`](crate::lock::LockState::owes_release).
     ///
     /// Defaults to [`is_dirty`](Self::is_dirty), the cautious answer.
     fn owes_lock_release(&self) -> bool {
         self.is_dirty()
+    }
+
+    /// Whether the session carries state no other user of a pool may
+    /// inherit, such as a migration run's settings and locks, so a pool
+    /// closes the connection when it is returned instead of keeping it idle.
+    ///
+    /// Defaults to `false`: a connection without such state.
+    fn holds_session_state(&self) -> bool {
+        false
     }
 
     /// Sends the deferred rollback and lock releases, if any. Pools call

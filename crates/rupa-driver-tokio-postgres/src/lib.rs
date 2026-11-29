@@ -23,8 +23,9 @@
 //! `begin` returns a [`PgTx`], itself an executor, and `begin` on a `PgTx` opens a savepoint.
 //! Rust has no async `Drop`, so a `PgTx` dropped without `commit`/`rollback`
 //! cannot roll back on the spot. Instead it marks the executor dirty, and the
-//! rollback is sent before the connection's next statement; `PgPool` also
-//! cleans dirty connections when they are returned.
+//! rollback is sent before the connection's next statement; `PgPool` closes a
+//! connection returned with its transaction still open, so its locks end
+//! with the session.
 //!
 //! Advisory locks (`rupa_core::lock`) are PostgreSQL's own, keyed by two
 //! `int4`s. A dropped async session lock guard is released the same way as
@@ -299,6 +300,17 @@ impl AsyncTxConnection for PgExecutor {
 
     fn owes_lock_release(&self) -> bool {
         self.locks.owes_release(self.pending.is_pending())
+    }
+
+    /// Whether a migration run left state on the connection, so pools must
+    /// discard it.
+    fn holds_session_state(&self) -> bool {
+        #[cfg(feature = "migrations")]
+        let active = self.migration.is_active();
+        #[cfg(not(feature = "migrations"))]
+        let active = false;
+
+        active
     }
 
     /// Statements pipeline without a lock, so each owed release is taken

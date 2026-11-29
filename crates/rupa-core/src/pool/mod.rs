@@ -19,10 +19,16 @@
 //! # Dirty connections
 //!
 //! A connection whose async transaction was dropped while open owes a
-//! rollback ([`AsyncTxConnection::is_dirty`](crate::tx::AsyncTxConnection::is_dirty)). Drivers' pools
-//! [`clean`](crate::tx::AsyncTxConnection::clean) such connections when they are
-//! recycled, and discard them if that fails. Even without that check, the
-//! driver sends the rollback before the connection's next statement.
+//! rollback ([`AsyncTxConnection::is_dirty`](crate::tx::AsyncTxConnection::is_dirty)).
+//! Drop cannot await that rollback, and an idle connection with an open
+//! transaction keeps its row locks and snapshot, so the `deadpool` pools
+//! close such a connection when it is returned (`deadpool::Checkout`, with
+//! the `deadpool` feature), as they do one
+//! that owes a lock release or holds a migration run's session state. The
+//! one exception is in-memory SQLite, whose single connection is the
+//! database: it is kept and cleaned on its next checkout. Sync pools on
+//! `r2d2` roll a returned connection back at once, and close it if that
+//! fails or it holds migration state.
 //!
 //! # Sync pools in async code
 //!
