@@ -141,6 +141,14 @@ impl MySqlExecutor {
     /// Sends the rollback a dropped transaction owes, then the lock
     /// releases, on the locked `conn`. Fails on a poisoned connection.
     fn clean_on(&self, conn: &mut mysql::Conn) -> Result<(), MySqlError> {
+        self.rollback_owed(conn)?;
+        self.locks
+            .flush(|release| self.run_on(conn, release, Expect::Exists).map(drop))
+    }
+
+    /// Sends the rollback a dropped transaction owes, on the locked `conn`.
+    /// Fails on a poisoned connection.
+    fn rollback_owed(&self, conn: &mut mysql::Conn) -> Result<(), MySqlError> {
         self.locks.usable()?;
 
         if let Some(statement) = self.pending.statement() {
@@ -151,8 +159,7 @@ impl MySqlExecutor {
             self.locks.after_control(&statement);
         }
 
-        self.locks
-            .flush(|release| self.run_on(conn, release, Expect::Exists).map(drop))
+        Ok(())
     }
 
     /// Rendered SQL is cached by statement shape; the `mysql` crate caches
@@ -251,17 +258,24 @@ impl Executor for MySqlExecutor {
 }
 
 impl TxConnection for MySqlExecutor {
+    /// Owed lock releases are sent after `statement`, never before it: a
+    /// release that fails once the transaction ended must not report it
+    /// as failed. It stays owed or poisons the connection, which stays
+    /// dirty for its pool.
     fn control(&self, statement: TxStatement) -> Result<(), MySqlError> {
         let mut conn = self.lock();
 
-        self.clean_on(&mut conn)?;
+        self.rollback_owed(&mut conn)?;
 
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
 
         script(&mut conn, &sql)?;
         self.locks.after_control(&statement);
+        self.locks.flush_after_control(|release| {
+            self.run_on(&mut conn, release, Expect::Exists).map(drop)
+        });
 
-        self.clean_on(&mut conn)
+        Ok(())
     }
 
     fn defer_rollback(&self, depth: u32) {
