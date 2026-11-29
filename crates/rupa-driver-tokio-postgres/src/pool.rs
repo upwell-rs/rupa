@@ -16,10 +16,13 @@
 //!
 //! # Recycling
 //!
-//! A connection returned to the pool is discarded if it is closed, older
-//! than `max_lifetime`, or idle for longer than `idle_timeout`. A connection
-//! whose transaction was dropped while open is rolled back (cleaned) before
-//! reuse, or discarded if that fails.
+//! A connection returned while its transaction is still open (dropped or
+//! cancelled before `commit` or `rollback`), owing an advisory-lock
+//! release, or holding a migration run's state is closed at once, so its
+//! row locks, snapshot and advisory locks end with the session instead of
+//! waiting idle in the pool ([`Checkout`](glue::Checkout)). A connection is
+//! also discarded when recycled if it is closed, older than
+//! `max_lifetime`, or idle for longer than `idle_timeout`.
 
 use std::fmt;
 use std::sync::Arc;
@@ -39,8 +42,8 @@ use tokio_postgres::{NoTls, Socket};
 use crate::{PgError, PgExecutor};
 
 /// A connection checked out of a [`PgPool`]. Dropped while it still owes a
-/// lock release, or poisoned, it is closed instead of returned
-/// ([`Checkout`](glue::Checkout)).
+/// rollback or lock release, holds migration state, or is poisoned, it is
+/// closed instead of returned ([`Checkout`](glue::Checkout)).
 pub type PgConn = Pooled<glue::Checkout<PgManager>>;
 
 /// A transaction that owns its pooled connection (what `begin` on the pool returns).
@@ -147,7 +150,7 @@ impl managed::Manager for PgManager {
             return Err(RecycleError::message("connection closed"));
         }
 
-        if holds_migration_state(conn) {
+        if conn.holds_session_state() {
             return Err(RecycleError::message(
                 "migration run left state on the connection",
             ));
@@ -228,21 +231,6 @@ impl AsyncPool for PgPool {
     fn status(&self) -> PoolStatus {
         glue::status(&self.pool)
     }
-}
-
-/// Whether a migration run left state on `conn`, so the pool must discard it
-/// instead of handing it out again.
-fn holds_migration_state(conn: &PgExecutor) -> bool {
-    #[cfg(feature = "migrations")]
-    let active = conn.migration.is_active();
-    #[cfg(not(feature = "migrations"))]
-    let active = {
-        let _ = conn;
-
-        false
-    };
-
-    active
 }
 
 impl Connect for PgPool {

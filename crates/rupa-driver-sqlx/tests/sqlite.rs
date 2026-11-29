@@ -45,6 +45,95 @@ async fn conformance() {
     rupa_conformance::run_database(&rupa::Database::new(pool), SQLITE_DDL).await;
 }
 
+/// On a file, a pooled transaction cancelled while it holds the write lock
+/// closes its connection, so another connection writes at once (with no
+/// busy timeout, it would fail with `SQLITE_BUSY` otherwise).
+#[tokio::test]
+async fn a_cancelled_pooled_transaction_releases_the_write_lock() {
+    let dir = std::env::temp_dir().join(format!("rupa-sqlx-cancel-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let main = dir.join("app.db");
+    let attached = dir.join("conformance.db");
+    let _ = std::fs::remove_file(&main);
+    let _ = std::fs::remove_file(&attached);
+    let url = format!("sqlite://{}", main.display()).replace('\\', "/");
+    let attach = format!(
+        "ATTACH DATABASE '{}' AS conformance;",
+        attached.display().to_string().replace('\\', "/")
+    );
+
+    let other = SqliteExecutor::connect(&format!("{url}?mode=rwc"))
+        .await
+        .unwrap();
+    other.script(&attach).await.unwrap();
+    other.script(SQLITE_DDL).await.unwrap();
+    let manager = SqliteManager::from_config(&DbConfig::new(&url))
+        .unwrap()
+        .init([attach]);
+    let pool = SqlitePool::new(manager, &PoolConfig::default())
+        .await
+        .unwrap();
+
+    rupa_conformance::cancelled_pooled_row_lock(&pool, &other).await;
+
+    drop(pool);
+    drop(other);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// In memory, the pool's one connection is the database: a dropped
+/// transaction leaves it in the pool, rolled back on its next checkout.
+#[tokio::test]
+async fn an_in_memory_pool_keeps_its_connection_after_a_dropped_transaction() {
+    use rupa::{AsyncPool, ExprOps as _};
+    use rupa_conformance::{NewNote, Note};
+
+    let manager = SqliteManager::from_config(&DbConfig::new("sqlite::memory:"))
+        .unwrap()
+        .init([SQLITE_ATTACH.to_owned(), SQLITE_DDL.to_owned()]);
+    let pool = SqlitePool::new(manager, &PoolConfig::default())
+        .await
+        .unwrap();
+    let note = NewNote {
+        title: "kept".into(),
+        pinned: false,
+    };
+
+    rupa::core::insert::<Note>()
+        .value(&note)
+        .affected()
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let tx = pool.begin().await.unwrap();
+    rupa::core::delete::<Note>()
+        .filter(Note::TITLE.eq("kept"))
+        .affected()
+        .execute(&tx)
+        .await
+        .unwrap();
+    drop(tx);
+
+    assert_eq!(
+        pool.status().size,
+        1,
+        "kept: closing would lose the database"
+    );
+
+    let kept = rupa::core::select::<Note>()
+        .filter(Note::TITLE.eq("kept"))
+        .exists()
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert!(
+        kept,
+        "the dropped delete was rolled back, the table survived"
+    );
+}
+
 #[tokio::test]
 async fn dropped_tx_marks_the_connection_dirty() {
     let exec = SqliteExecutor::connect("sqlite::memory:").await.unwrap();

@@ -540,7 +540,7 @@ where
 /// a session `GET_LOCK`, even after it), so the connection is closed, not
 /// kept idle holding the lock, and `other`, a connection outside the pool,
 /// takes the key without it being checked out again. A dropped transaction
-/// without locks owes only its rollback, and the pool keeps its connection.
+/// without advisory locks is closed too: it may hold row locks.
 /// `pool` must have no other connections in use.
 pub async fn dropped_pooled_tx_lock<P, E>(pool: &P, other: &E)
 where
@@ -558,13 +558,13 @@ where
 
     drop(tx);
 
-    assert_eq!(
-        pool.status().size,
-        open,
-        "a rollback alone is no reason to close"
+    assert!(
+        pool.status().size < open,
+        "an open transaction is closed, not kept idle"
     );
 
     let tx = pool.begin().await.expect("begun");
+    let open = pool.status().size;
 
     tx.lock(k).await.expect("taken");
     drop(tx);

@@ -26,7 +26,7 @@ use rupa::prelude::*;
 use rupa::{AsyncExecutor, ExecError};
 use rupa::{AsyncTransaction, AsyncTransactional, IsolationLevel, TxOptions};
 
-pub use cancelled_tx::{cancelled_pooled_begin, cancelled_tx_control};
+pub use cancelled_tx::{cancelled_pooled_begin, cancelled_pooled_row_lock, cancelled_tx_control};
 pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use fixture::{
