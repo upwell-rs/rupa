@@ -1,4 +1,39 @@
 use super::*;
+use crate::ExprOps;
+use crate::ir::BinOp;
+
+#[test]
+fn text_compares_with_str_on_either_side_of_a_reference() {
+    let name = VarChar::<8>::new("ada").expect("fits");
+
+    assert_eq!(name, *"ada");
+    assert_eq!(name, "ada");
+    assert_ne!(name, "grace");
+}
+
+#[test]
+fn borrowed_text_is_checked_by_characters_without_a_copy() {
+    assert_eq!(VarChar::<3>::check("abc"), Ok(()));
+    assert_eq!(
+        VarChar::<3>::check("ééé"),
+        Ok(()),
+        "six bytes, three characters"
+    );
+    assert_eq!(VarChar::<3>::check("abcd"), Err(TooLong { max: 3, len: 4 }));
+    assert_eq!(VarChar::<3>::check("éééé"), Err(TooLong { max: 3, len: 4 }));
+}
+
+#[test]
+fn comparisons_take_text_of_any_length() {
+    let column = crate::bind(VarChar::<2>::new("ab").expect("fits"));
+    let compared = column.eq("longer than two");
+
+    assert!(matches!(
+        compared.node(),
+        ExprNode::Binary(BinOp::Eq, _, rhs)
+            if **rhs == ExprNode::Param(Value::Text("longer than two".into()))
+    ));
+}
 
 #[test]
 fn text_within_the_limit_is_accepted() {

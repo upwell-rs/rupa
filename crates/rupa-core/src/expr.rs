@@ -114,6 +114,29 @@ impl IntoExpr<String> for &str {
     }
 }
 
+/// A comparison's right-hand operand for a column or expression of type `T`:
+/// everything that is an [`IntoExpr<T>`], plus plain text for bounded text
+/// and plain bytes for bounded bytes (`Post::SLUG.eq("x")`).
+///
+/// Comparing never stores the operand, so it is not held to the column's
+/// length: a longer value simply matches nothing. Writes (`set_expr`, values)
+/// still take [`IntoExpr`], so a bounded column is only ever written with a
+/// value that was checked when it was constructed.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be compared with an expression of type `{T}`",
+    label = "expected a `{T}` value, column or expression"
+)]
+pub trait IntoOperand<T> {
+    /// The IR node of the operand.
+    fn into_operand(self) -> ExprNode;
+}
+
+impl<T, X: IntoExpr<T>> IntoOperand<T> for X {
+    fn into_operand(self) -> ExprNode {
+        self.into_node()
+    }
+}
+
 // JSON expressions are typed `serde_json::Value`: JSON columns, JSON paths
 // (`->`), and JSON values bound as parameters. DSL functions over JSON
 // (containment, key tests) take `impl IntoExpr<serde_json::Value>`.
@@ -189,28 +212,28 @@ pub trait ExprOps: Sized {
     fn into_expr_node(self) -> ExprNode;
 
     /// `self = rhs`.
-    fn eq(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Eq, self.into_expr_node(), rhs.into_node())
+    fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+        binary(BinOp::Eq, self.into_expr_node(), rhs.into_operand())
     }
     /// `self <> rhs`.
-    fn ne(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Ne, self.into_expr_node(), rhs.into_node())
+    fn ne(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+        binary(BinOp::Ne, self.into_expr_node(), rhs.into_operand())
     }
     /// `self < rhs`.
-    fn lt(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Lt, self.into_expr_node(), rhs.into_node())
+    fn lt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+        binary(BinOp::Lt, self.into_expr_node(), rhs.into_operand())
     }
     /// `self <= rhs`.
-    fn le(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Le, self.into_expr_node(), rhs.into_node())
+    fn le(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+        binary(BinOp::Le, self.into_expr_node(), rhs.into_operand())
     }
     /// `self > rhs`.
-    fn gt(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Gt, self.into_expr_node(), rhs.into_node())
+    fn gt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+        binary(BinOp::Gt, self.into_expr_node(), rhs.into_operand())
     }
     /// `self >= rhs`.
-    fn ge(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Ge, self.into_expr_node(), rhs.into_node())
+    fn ge(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+        binary(BinOp::Ge, self.into_expr_node(), rhs.into_operand())
     }
 
     /// `self LIKE pattern` (case-sensitive, `\` escapes, on every dialect).
@@ -225,7 +248,7 @@ pub trait ExprOps: Sized {
     fn in_<I>(self, items: I) -> Expr<bool>
     where
         I: IntoIterator,
-        I::Item: IntoExpr<Base<Self::Ty>>,
+        I::Item: IntoOperand<Base<Self::Ty>>,
     {
         in_list(self.into_expr_node(), items, false)
     }
@@ -234,7 +257,7 @@ pub trait ExprOps: Sized {
     fn not_in<I>(self, items: I) -> Expr<bool>
     where
         I: IntoIterator,
-        I::Item: IntoExpr<Base<Self::Ty>>,
+        I::Item: IntoOperand<Base<Self::Ty>>,
     {
         in_list(self.into_expr_node(), items, true)
     }
@@ -273,9 +296,9 @@ pub trait ExprOps: Sized {
 fn in_list<B, I>(expr: ExprNode, items: I, negated: bool) -> Expr<bool>
 where
     I: IntoIterator,
-    I::Item: IntoExpr<B>,
+    I::Item: IntoOperand<B>,
 {
-    let list = items.into_iter().map(IntoExpr::into_node).collect();
+    let list = items.into_iter().map(IntoOperand::into_operand).collect();
     Expr::from_node(ExprNode::In {
         expr: Box::new(expr),
         list,
