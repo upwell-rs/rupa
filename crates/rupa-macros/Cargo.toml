@@ -24,7 +24,9 @@ quote.workspace = true
 syn.workspace = true
 
 [dev-dependencies]
-rupa = { path = "../rupa", features = ["dynamic"] }
+# `migrations` with both modes: the compile-fail proof that the memory
+# backend and the erased `Database` are no migration sessions.
+rupa = { path = "../rupa", features = ["dynamic", "migrations", "sync"] }
 rupa-driver-memory = { path = "../rupa-driver-memory", features = ["dynamic"] }
 serde.workspace = true
 serde_json.workspace = true
