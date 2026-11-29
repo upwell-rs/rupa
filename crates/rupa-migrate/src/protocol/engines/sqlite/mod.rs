@@ -131,9 +131,12 @@ pub mod action {
 /// `_rupa_` object, no transaction control, attachment, pragma or extension
 /// loading. Shared by every SQLite driver so they refuse the same statements.
 ///
-/// The one pragma allowed is `quick_check` of a single user table: SQLite
-/// runs it itself when `ALTER TABLE .. ADD COLUMN` adds a `CHECK`, to test
-/// the rows already there, and it only reads.
+/// The one pragma allowed is `quick_check` of a single user table in
+/// `main`: SQLite runs it itself as `pragma_quick_check(<table>, 'main')`
+/// when `ALTER TABLE .. ADD COLUMN` adds a `CHECK`, to test the rows already
+/// there, and it only reads. Its bare form and an error limit (an integer
+/// argument) check the whole database, `_rupa_` tables included, and an
+/// unnamed or other database is never `main`, so all of those are refused.
 ///
 /// `ALTER TABLE` is the exception to the argument layout: SQLite passes its
 /// database as `first` and the dropped column, if any, in the `database`
@@ -176,11 +179,21 @@ pub fn authorize(
         | action::DROP_TRIGGER => open(first) && open(second),
         action::FUNCTION => second.is_some_and(|name| !name.eq_ignore_ascii_case("load_extension")),
         action::PRAGMA => {
-            first.is_some_and(|name| name.eq_ignore_ascii_case("quick_check")) && open(second)
+            database == Some("main")
+                && first.is_some_and(|name| name.eq_ignore_ascii_case("quick_check"))
+                && second.is_some_and(|table| !error_limit(table))
+                && open(second)
         }
         action::SELECT | action::RECURSIVE => true,
         _ => false,
     }
+}
+
+/// Whether a `quick_check` argument may read as SQLite's error limit, which
+/// is an integer, rather than a table name. Any leading digit, sign or space
+/// counts, so no number in any spelling reaches SQLite as a table.
+fn error_limit(argument: &str) -> bool {
+    argument.starts_with(|c: char| c.is_ascii_digit() || c.is_whitespace() || c == '+' || c == '-')
 }
 
 fn reserved(name: &str) -> bool {
