@@ -4,6 +4,7 @@ mod connections;
 mod crud;
 mod dispatch;
 mod joins;
+mod upsert;
 
 use rupa::DynError;
 use rupa::prelude::*;

@@ -44,6 +44,14 @@ a transaction without allocating a repository.
 With the `upwell` feature, `#[repository(database = Primary)]` also registers
 the repository as an Upwell provider over that declared database.
 
+`#[entity(unique_keys(field, (a, b), "name" = (a, b)))]` declares the
+entity's unique keys besides the primary key (`Relation::UNIQUE_KEYS`).
+Declaring the list promises that it is complete. MySQL needs that promise
+before it can upsert, and the memory backend enforces the keys.
+`#[query(upsert, on = (a, b) | on_constraint = "name", update = (c) | do_nothing [, returning])]`
+declares an upsert method. It returns `u64`, `bool`, `Upserted`, or the
+stored row(s). See `docs/upserts.md`.
+
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes
 and comments. Backslashes immediately before a closing or escaped quote are
 rejected because their meaning depends on the database and session settings.

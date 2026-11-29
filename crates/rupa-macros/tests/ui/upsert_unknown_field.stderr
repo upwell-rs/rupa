@@ -1,0 +1,8 @@
+error[E0599]: no associated function or constant named `SLUG` found for struct `Note` in the current scope
+  --> tests/ui/upsert_unknown_field.rs:10:26
+   |
+ 6 | pub struct Note { #[id(generated)] id: i64, title: String }
+   | --------------- associated function or constant `SLUG` not found for this struct
+...
+10 |     #[query(upsert, on = slug, do_nothing)]
+   |                          ^^^^ associated function or constant not found in `Note`

@@ -6,6 +6,8 @@
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
+use syn::parse::ParseStream;
+use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Ident, LitStr};
 
@@ -18,7 +20,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let fields = model::fields(&input, "Entity")?;
     let ident = &input.ident;
     let vis = &input.vis;
-    let (table, schema) = table(&input)?;
+    let (table, schema, unique_keys) = table(&input)?;
 
     let ids: Vec<_> = fields.iter().filter(|f| f.id).collect();
     let id = match ids.as_slice() {
@@ -52,6 +54,9 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     });
 
     let required = column::insert_required(ident, vis, &fields);
+    let unique_keys = unique_keys
+        .map(|keys| keys.tokens(&ms, &fields))
+        .transpose()?;
 
     let relations = fields
         .iter()
@@ -81,6 +86,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
             const TABLE: #ms::TableRef = #ms::TableRef { schema: #schema, name: #table };
             const ID_COLUMNS: &'static [&'static str] = &[#id_column];
             const COLUMNS: &'static [#ms::ColumnMeta] = &[#(#metas),*];
+            #unique_keys
         }
 
         impl #ms::Entity for #ident {
@@ -97,11 +103,12 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     })
 }
 
-/// `#[entity(table = "..", schema = "..")]`: the table name and the schema
-/// expression (`Option<&str>`).
-fn table(input: &DeriveInput) -> syn::Result<(LitStr, TokenStream)> {
+/// `#[entity(table = "..", schema = "..", unique_keys(..))]`: the table name,
+/// the schema expression (`Option<&str>`) and the declared unique keys.
+fn table(input: &DeriveInput) -> syn::Result<(LitStr, TokenStream, Option<UniqueKeys>)> {
     let ms = model::support_path(input)?;
     let (mut table, mut schema): (Option<LitStr>, Option<LitStr>) = (None, None);
+    let mut unique_keys: Option<UniqueKeys> = None;
 
     for attr in &input.attrs {
         if attr.path().is_ident("entity") {
@@ -110,9 +117,20 @@ fn table(input: &DeriveInput) -> syn::Result<(LitStr, TokenStream)> {
                     table = Some(m.value()?.parse()?);
                 } else if m.path.is_ident("schema") {
                     schema = Some(m.value()?.parse()?);
+                } else if m.path.is_ident("unique_keys") {
+                    if unique_keys.is_some() {
+                        return Err(m.error("`unique_keys(..)` is declared twice"));
+                    }
+
+                    let content;
+                    syn::parenthesized!(content in m.input);
+                    unique_keys = Some(UniqueKeys(
+                        content.parse_terminated(UniqueKeyDecl::parse, syn::Token![,])?,
+                    ));
                 } else {
                     return Err(m.error(
-                        "unknown `entity` option; expected `table = \"..\"` or `schema = \"..\"`",
+                        "unknown `entity` option; expected `table = \"..\"`, `schema = \"..\"` \
+                         or `unique_keys(..)`",
                     ));
                 }
 
@@ -132,7 +150,82 @@ fn table(input: &DeriveInput) -> syn::Result<(LitStr, TokenStream)> {
         None => quote!(#ms::Option::None),
     };
 
-    Ok((table, schema))
+    Ok((table, schema, unique_keys))
+}
+
+/// `unique_keys(field, (a, b), "name" = (a, b))`: every unique key besides
+/// the primary key, by field. Declaring the list promises it is complete,
+/// which is what lets MySQL upsert on one of them.
+struct UniqueKeys(Punctuated<UniqueKeyDecl, syn::Token![,]>);
+
+/// One declared unique key: an optional constraint name and its fields.
+struct UniqueKeyDecl {
+    name: Option<LitStr>,
+    fields: Vec<Ident>,
+}
+
+impl UniqueKeyDecl {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let name = if input.peek(LitStr) {
+            let name = input.parse()?;
+            input.parse::<syn::Token![=]>()?;
+
+            Some(name)
+        } else {
+            None
+        };
+        let fields = if input.peek(syn::token::Paren) {
+            let content;
+            syn::parenthesized!(content in input);
+            let fields = Punctuated::<Ident, syn::Token![,]>::parse_terminated(&content)?;
+            if fields.is_empty() {
+                return Err(content.error("a unique key needs at least one field"));
+            }
+
+            fields.into_iter().collect()
+        } else {
+            vec![input.parse()?]
+        };
+
+        Ok(Self { name, fields })
+    }
+}
+
+impl UniqueKeys {
+    /// `const UNIQUE_KEYS`, with each field resolved to its column.
+    fn tokens(&self, ms: &TokenStream, fields: &[model::Field]) -> syn::Result<TokenStream> {
+        let keys = self
+            .0
+            .iter()
+            .map(|key| {
+                let columns = key
+                    .fields
+                    .iter()
+                    .map(|ident| {
+                        let field = fields.iter().find(|f| f.ident == *ident).ok_or_else(|| {
+                            syn::Error::new(
+                                ident.span(),
+                                format!("`unique_keys` names `{ident}`, which is not a field"),
+                            )
+                        })?;
+
+                        Ok(&field.column)
+                    })
+                    .collect::<syn::Result<Vec<_>>>()?;
+                let name = match &key.name {
+                    Some(name) => quote!(#ms::Option::Some(#name)),
+                    None => quote!(#ms::Option::None),
+                };
+
+                Ok(quote!(#ms::UniqueKey { name: #name, columns: &[#(#columns),*] }))
+            })
+            .collect::<syn::Result<Vec<_>>>()?;
+
+        Ok(quote! {
+            const UNIQUE_KEYS: #ms::Option<&'static [#ms::UniqueKey]> =
+                #ms::Option::Some(&[#(#keys),*]);
+        })
+    }
 }
 
 /// A `#[column(references = Target)]` field: a type check, a marker type, the

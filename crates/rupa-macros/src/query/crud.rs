@@ -9,8 +9,11 @@ use super::QueryAttr;
 use super::Shape;
 use super::Signature;
 use super::check_all_used;
+use super::is_ident;
 use super::shape_of;
 use super::single_generic;
+use super::{UpsertAction, UpsertTarget};
+use crate::model::const_ident;
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::{Ident, Type};
@@ -76,6 +79,7 @@ pub(crate) fn crud_body(
             Crud::Update => "the value describing the update",
             Crud::Delete if attr.entity.is_some() => "the id",
             Crud::Delete => "the value to delete (or name `entity` and take the id)",
+            Crud::Upsert => "the value(s) to insert or update",
         };
         return Err(syn::Error::new(
             span,
@@ -85,6 +89,7 @@ pub(crate) fn crud_body(
     let value = value_ref(param, param_ty);
 
     Ok(match crud {
+        Crud::Upsert => upsert(ms, attr, sig, param_ty, &value)?,
         Crud::Get => {
             let Some(entity) = single_generic(result, "Option") else {
                 return Err(syn::Error::new(
@@ -156,4 +161,80 @@ pub(crate) fn crud_body(
             }
         }
     })
+}
+
+/// `#[query(upsert, on = .., update = .. | do_nothing)]`: the entity is
+/// `entity = T`, or the parameter's type when it is the entity itself.
+fn upsert(
+    ms: &TokenStream,
+    attr: &QueryAttr,
+    sig: &Signature,
+    param_ty: &Type,
+    value: &TokenStream,
+) -> syn::Result<TokenStream> {
+    let (crud_span, result) = (attr.crud.expect("checked by caller").1, &sig.result);
+    let (target, target_span) = attr.upsert_target.as_ref().expect("validated");
+    let (action, action_span) = attr.upsert_action.as_ref().expect("validated");
+    let entity = match &attr.entity {
+        Some(entity) => entity,
+        None => {
+            let inner = deref_type(param_ty).unwrap_or(param_ty);
+            match inner {
+                Type::Slice(s) => &*s.elem,
+                other => single_generic(other, "Vec").unwrap_or(other),
+            }
+        }
+    };
+    let columns = |fields: &[Ident]| {
+        let handles = fields.iter().map(|f| {
+            let handle = const_ident(f);
+            quote_spanned!(f.span()=> <#entity>::#handle)
+        });
+
+        quote!((#(#handles,)*))
+    };
+    let rows = if is_many(param_ty) {
+        quote_spanned!(crud_span=> #ms::insert::<#entity>().values(#value))
+    } else {
+        quote_spanned!(crud_span=> #ms::insert::<#entity>().value(#value))
+    };
+    let conflict = match target {
+        UpsertTarget::Fields(fields) => {
+            let columns = columns(fields);
+            quote_spanned!(*target_span=> .on_conflict(#columns))
+        }
+        UpsertTarget::Constraint(name) => quote_spanned!(*target_span=> .on_constraint(#name)),
+    };
+    let action = match action {
+        UpsertAction::Update(fields) => {
+            let columns = columns(fields);
+            quote_spanned!(*action_span=> .do_update(#columns))
+        }
+        UpsertAction::Nothing => quote_spanned!(*action_span=> .do_nothing()),
+    };
+    let upsert = quote!(#rows #conflict #action);
+
+    if attr.returning {
+        if matches!(shape_of(result), Shape::U64 | Shape::Bool) {
+            return Err(syn::Error::new(
+                sig.result_span,
+                "`upsert, returning` returns the stored row(s): `Option<T>` or `Vec<T>`",
+            ));
+        }
+
+        return Ok(quote_spanned!(sig.result_span=> #upsert.returning::<#result>()));
+    }
+
+    if is_ident(result, "Upserted") {
+        return Ok(quote_spanned!(sig.result_span=> #upsert.outcome()));
+    }
+
+    if !matches!(shape_of(result), Shape::U64 | Shape::Bool) {
+        return Err(syn::Error::new(
+            sig.result_span,
+            "an `upsert` returns `u64`, `bool` or `Upserted`; add `returning` to get the stored row(s)",
+        ));
+    }
+
+    Ok(quote_spanned!(sig.result_span=> #upsert.build::<#result>()))
 }

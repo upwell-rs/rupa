@@ -1,0 +1,5 @@
+error: an `upsert` names its conflict target: `on = field`, `on = (a, b)` or `on_constraint = "name"`
+  --> tests/ui/upsert_without_target.rs:10:13
+   |
+10 |     #[query(upsert, update = title)]
+   |             ^^^^^^
