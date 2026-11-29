@@ -119,3 +119,42 @@ fn splits_statements_at_unquoted_semicolons_only() {
         ]
     );
 }
+
+#[test]
+fn refuses_bodies_the_shared_splitter_cannot_bound() {
+    let scripts = [
+        (
+            "CREATE PROCEDURE p() IF @a THEN SELECT 1; END IF",
+            forbidden(ScriptRule::CompoundStatement, 42),
+        ),
+        (
+            "CREATE PROCEDURE p() WHILE @a DO SET @a = 0; END WHILE",
+            forbidden(ScriptRule::CompoundStatement, 45),
+        ),
+        (
+            "DELIMITER $$\nCREATE PROCEDURE p() BEGIN SELECT 1; END$$",
+            forbidden(ScriptRule::ClientCommand, 0),
+        ),
+        (
+            "SELECT 1;\nDELIMITER",
+            forbidden(ScriptRule::ClientCommand, 10),
+        ),
+    ];
+
+    for (script, expected) in scripts {
+        assert_eq!(validate(script), expected, "{script}");
+    }
+}
+
+#[test]
+fn single_statement_routines_keep_their_quoted_semicolons() {
+    let script = "CREATE TRIGGER t BEFORE INSERT ON a FOR EACH ROW SET NEW.x = CONCAT(NEW.x, ';');\nCREATE PROCEDURE p() INSERT INTO a VALUES ('a;b');";
+
+    assert_eq!(
+        split(script),
+        [
+            "CREATE TRIGGER t BEFORE INSERT ON a FOR EACH ROW SET NEW.x = CONCAT(NEW.x, ';')",
+            "\nCREATE PROCEDURE p() INSERT INTO a VALUES ('a;b')",
+        ]
+    );
+}

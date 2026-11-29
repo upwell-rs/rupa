@@ -6,6 +6,7 @@ use std::fmt;
 use std::ops::Range;
 
 use rupa_core::dialect::DialectId;
+use rupa_sql::script::SplitError;
 
 /// Why a migration script was refused before any of it was dispatched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -25,6 +26,9 @@ pub enum ScriptError {
     /// The session's dialect has no migration script grammar yet.
     #[error("migration scripts are not supported on dialect {0:?}")]
     Dialect(DialectId),
+    /// Another lexical refusal of the shared script grammar.
+    #[error(transparent)]
+    Split(SplitError),
 }
 
 /// A statement class migration scripts and raw queries must not contain.
@@ -98,95 +102,24 @@ pub fn split_script(sql: &str, dialect: DialectId) -> Result<Vec<Range<usize>>, 
     }
 }
 
-fn quoted(bytes: &[u8], start: usize, end: u8, doubled: bool) -> Result<usize, ScriptError> {
-    let mut index = start + 1;
-
-    while index < bytes.len() {
-        if bytes[index] != end {
-            index += 1;
-
-            continue;
-        }
-
-        if doubled && bytes.get(index + 1) == Some(&end) {
-            index += 2;
-
-            continue;
-        }
-
-        return Ok(index + 1);
-    }
-
-    Err(ScriptError::Unterminated(start))
-}
-
 fn forbidden(rule: ScriptRule, at: usize) -> ScriptError {
     ScriptError::Forbidden { rule, at }
 }
 
-/// Whether `byte` starts an unquoted identifier or keyword.
-fn word_start(byte: u8) -> bool {
-    byte.is_ascii_alphabetic() || byte == b'_' || byte >= 0x80
-}
-
-/// The end of the identifier or keyword starting at `start`; `$` may follow
-/// the first byte in both PostgreSQL and MySQL.
-fn word_end(bytes: &[u8], start: usize) -> usize {
-    bytes[start..]
-        .iter()
-        .position(|byte| !(word_start(*byte) || byte.is_ascii_digit() || *byte == b'$'))
-        .map_or(bytes.len(), |offset| start + offset)
-}
-
-/// Statement byte ranges collected while a grammar scans a script.
-#[derive(Debug, Default)]
-struct Ranges {
-    ranges: Vec<Range<usize>>,
-    begin: usize,
-    significant: bool,
-}
-
-impl Ranges {
-    /// Records a token; whitespace, comments and terminators are inert.
-    fn token(&mut self, inert: bool) {
-        self.significant |= !inert;
-    }
-
-    /// Ends the statement at the terminator at `at`, keeping it if it held a token.
-    fn end(&mut self, at: usize) {
-        if self.significant {
-            self.ranges.push(self.begin..at);
+/// Lexical refusals keep the migration surface's own vocabulary.
+impl From<SplitError> for ScriptError {
+    fn from(e: SplitError) -> Self {
+        match e {
+            SplitError::Unterminated(at) => Self::Unterminated(at),
+            SplitError::CompoundStatement(at) => forbidden(ScriptRule::CompoundStatement, at),
+            SplitError::AtomicBody(at) => forbidden(ScriptRule::AtomicBody, at),
+            SplitError::Delimiter(at) | SplitError::ClientCommand(at) => {
+                forbidden(ScriptRule::ClientCommand, at)
+            }
+            SplitError::Executable(at) => forbidden(ScriptRule::ExecutableComment, at),
+            other => Self::Split(other),
         }
-
-        self.begin = at + 1;
-        self.significant = false;
     }
-
-    /// The ranges, including an unterminated final statement ending at `len`.
-    fn finish(mut self, len: usize) -> Vec<Range<usize>> {
-        if self.significant {
-            self.ranges.push(self.begin..len);
-        }
-
-        self.ranges
-    }
-}
-
-/// A non-nesting `/* … */` comment.
-fn block_comment(bytes: &[u8], start: usize) -> Result<usize, ScriptError> {
-    let close = bytes[start + 2..]
-        .windows(2)
-        .position(|pair| pair == b"*/")
-        .ok_or(ScriptError::Unterminated(start))?;
-
-    Ok(start + 2 + close + 2)
-}
-
-fn line_comment(bytes: &[u8], start: usize) -> usize {
-    bytes[start..]
-        .iter()
-        .position(|byte| *byte == b'\n')
-        .map_or(bytes.len(), |offset| start + offset)
 }
 
 #[cfg(test)]
