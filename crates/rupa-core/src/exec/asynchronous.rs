@@ -43,9 +43,8 @@ pub trait AsyncExecutor: Send + Sync + Engine<Completion = Awaited> {
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
 }
 
-/// Runs `query` on `engine` without boxing, for generated repository
-/// methods, whose futures stay unboxed. Not public API: use
-/// [`Query::execute`].
+/// Runs `query` on `engine` without boxing: the future [`Awaited`] boxes.
+/// Not public API: use [`Query::execute`].
 #[doc(hidden)]
 pub async fn complete_unboxed<E: AsyncExecutor + ?Sized, R: QueryResult>(
     engine: &E,
@@ -59,8 +58,16 @@ pub async fn complete_unboxed<E: AsyncExecutor + ?Sized, R: QueryResult>(
 }
 
 /// Completes queries through a future: `execute` returns a boxed future of
-/// `Result<R, E::Error>`, to `.await`. The future is boxed because an
-/// associated type cannot name the executor's `async` future on stable Rust.
+/// `Result<R, E::Error>`, to `.await`.
+///
+/// [`Query::execute`] on an async engine therefore allocates one boxed
+/// future per call: [`Completion::Output`](super::Completion::Output) has
+/// to name the executor's `async` future, which needs `impl Trait` in
+/// associated types, still unstable. Generated repository methods do not
+/// pay it: they run through the hidden `rupa_core::connection::complete`,
+/// whose future stays unboxed (a dyn-compatible repository then boxes only
+/// its own method's future). The box goes away once `impl Trait` in
+/// associated types is stable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Awaited {}
 
