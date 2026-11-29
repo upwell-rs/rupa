@@ -2,6 +2,7 @@ use crate::{AdoptionError, Blocker, Checksum, RecoveryError, ValidationError, Ve
 
 /// Migration infrastructure failed without erasing the driver's error type.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error<E: std::error::Error + 'static> {
     /// A driver operation failed.
     #[error("migration database operation failed: {0}")]
