@@ -17,5 +17,7 @@ help: the trait `IndexableWith<Words>` is implemented for `String`
 note: required by a bound in `on_with`
   --> src/schema/index/mod.rs
    |
+   | pub trait IndexKind: Sized + 'static {
+...
    |     fn on_with<O: OpClass<Self>, E: Relation, T, C: IndexableColumnWith<O, T>>(
    |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `IndexKind::on_with`
