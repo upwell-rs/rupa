@@ -16,8 +16,9 @@ use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarg
 
 use super::counter::{Measured, measure};
 use super::model::{
-    AsyncMembers, AsyncMembersRepo, MEMBERS, MEMBERS_SQLITE_DDL, Member, Members, MembersRepo,
-    StaticMembers, StaticMembersRepo, member_fields, members,
+    AsyncMembers, AsyncMembersRepo, HANDLES_SQLITE_DDL, Handle, Handles, HandlesRepo, MEMBERS,
+    MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, StaticMembers, StaticMembersRepo,
+    handle_name, handles, member_fields, members,
 };
 
 /// One measured operation and its state.
@@ -106,11 +107,19 @@ fn seed(exec: &mut SqliteExecutor) {
     exec.connection()
         .execute_batch(MEMBERS_SQLITE_DDL)
         .expect("members table created");
+    exec.connection()
+        .execute_batch(HANDLES_SQLITE_DDL)
+        .expect("handles table created");
     insert::<Member>()
         .values(&members())
         .affected()
         .execute(exec)
         .expect("members seeded");
+    insert::<Handle>()
+        .values(&handles())
+        .affected()
+        .execute(exec)
+        .expect("handles seeded");
 }
 
 /// An in-memory SQLite pool (one connection) with the seeded members.
@@ -147,6 +156,12 @@ pub fn sans_io() -> Vec<Case> {
     vec![
         Case::new("build/get_by_id", Some(3), || {
             black_box(get::<Member>(black_box(&42)));
+        }),
+        Case::new("build/get_by_str_id", None, || {
+            black_box(get::<Handle>(black_box("handle42")));
+        }),
+        Case::new("build/get_by_string_id", None, || {
+            black_box(get::<Handle>(&black_box("handle42").to_owned()));
         }),
         Case::new("build/email_and_nick", Some(9), move || {
             black_box(email_and_nick(black_box(&email), black_box(&nick)));
@@ -198,6 +213,9 @@ pub fn sqlite() -> Vec<Case> {
     let erased_filter = Arc::clone(&erased);
     let (mut exec_id, mut repo_id, mut shared_id, mut erased_id) = (ids(), ids(), ids(), ids());
     let (mut repo_lookup, mut erased_lookup) = (Lookups::new(), Lookups::new());
+    let handle_repo = HandlesRepo::new(seeded_pool());
+    let handle_names: Vec<String> = (1..=MEMBERS).map(handle_name).collect();
+    let mut next_handle = 0;
 
     vec![
         Case::new("pool/checkout_return", Some(0), move || {
@@ -218,6 +236,12 @@ pub fn sqlite() -> Vec<Case> {
         }),
         Case::new("sqlite/repo_by_id", Some(12), move || {
             black_box(repo.by_id(repo_id()).expect("runs"));
+        }),
+        Case::new("sqlite/repo_by_str_id", None, move || {
+            let name = &handle_names[next_handle];
+
+            next_handle = (next_handle + 1) % handle_names.len();
+            black_box(handle_repo.by_name(name).expect("runs"));
         }),
         Case::new("sqlite/repo_email_and_nick", Some(20), move || {
             let (email, nick) = repo_lookup.next_pair();

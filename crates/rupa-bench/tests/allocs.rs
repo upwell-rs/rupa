@@ -23,6 +23,8 @@ const CALLS: usize = 1_000;
 /// `docs/benchmarks.md` ("Allocations per call").
 const PINS: &[(&str, u64)] = &[
     ("build/get_by_id", 4),
+    ("build/get_by_str_id", 5),
+    ("build/get_by_string_id", 6),
     ("build/email_and_nick", 9),
     ("render/uncached/get_by_id", 5),
     ("render/uncached/email_and_nick", 8),
@@ -34,6 +36,7 @@ const PINS: &[(&str, u64)] = &[
     ("pool/database_begin_rollback", 6),
     ("sqlite/executor_by_id", 13),
     ("sqlite/repo_by_id", 13),
+    ("sqlite/repo_by_str_id", 13),
     ("sqlite/repo_email_and_nick", 20),
     ("sqlite/dyn_repo_by_id", 14),
     ("sqlite/dyn_repo_database_by_id", 15),
