@@ -12,10 +12,10 @@ help: the following other types implement trait `IndexableBy<K>`
   --> src/schema/index/kinds.rs
    |
    | impl<T: JsonColumn> IndexableBy<Gin> for Json<T> {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa_core::value::Json<T>`
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa_core::Json<T>`
    |
    | impl<T: JsonColumn> IndexableBy<Gin> for Option<Json<T>> {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `std::option::Option<rupa_core::value::Json<T>>`
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `std::option::Option<rupa_core::Json<T>>`
    = note: required for `rupa_core::Scalar` to implement `IndexableColumn<Gin, i64>`
    = note: required for `rupa_core::Expr<i64>` to implement `IndexableExpr<Gin>`
 note: required by a bound in `on_expr`

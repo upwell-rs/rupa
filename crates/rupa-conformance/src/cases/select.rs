@@ -1,6 +1,6 @@
 //! Selects: filters, ordering, paging, JSON and timestamps.
 
-use rupa::core::value::Json;
+use rupa::Json;
 
 use super::*;
 

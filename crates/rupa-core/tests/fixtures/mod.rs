@@ -7,8 +7,8 @@ use rupa_core::capability::key_of;
 use rupa_core::column::{JsonCodec, NullableJsonCodec, ScalarCodec, column_meta};
 use rupa_core::ir::TableRef;
 use rupa_core::{
-    Column, ColumnMeta, Deletable, Entity, FromRow, Gettable, Insertable, Json, Keyed, Relation,
-    ResultError, Row, Scalar, Updatable, Value,
+    Column, ColumnMeta, Deletable, Entity, FromRow, Gettable, Insertable, JsonKind, Keyed,
+    Relation, ResultError, Row, Scalar, Updatable, Value,
 };
 use serde::{Deserialize, Serialize};
 
@@ -39,9 +39,9 @@ impl User {
         Column::scalar_in(<User as Relation>::TABLE, "active");
     pub const CREATED_AT: Column<User, DateTime<Utc>, Scalar> =
         Column::scalar_in(<User as Relation>::TABLE, "created");
-    pub const PREFS: Column<User, Prefs, Json> =
+    pub const PREFS: Column<User, Prefs, JsonKind> =
         Column::json_in(<User as Relation>::TABLE, "prefs");
-    pub const OLD_PREFS: Column<User, Option<Prefs>, Json> =
+    pub const OLD_PREFS: Column<User, Option<Prefs>, JsonKind> =
         Column::nullable_json_in(<User as Relation>::TABLE, "old_prefs");
 
     pub fn sample() -> Self {

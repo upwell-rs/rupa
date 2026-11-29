@@ -316,7 +316,7 @@ fn kinds_resolve_for_named_scalars_user_scalars_aliases_and_json() {
     let _: Column<Page, i64, Scalar> = Page::ID;
     let _: Column<Page, Slug, Scalar> = Page::SLUG;
     let _: Column<Page, Label, Scalar> = Page::LABEL;
-    let _: Column<Page, Option<Prefs>, Json> = Page::PREFS;
+    let _: Column<Page, Option<Prefs>, JsonKind> = Page::PREFS;
 
     assert_eq!(
         Page::SLUG.encode(&Slug("a".into())),

@@ -63,7 +63,7 @@ fn a_dynamic_filter_keeps_the_handles_table_in_its_condition() {
 #[test]
 fn a_dynamic_handle_is_typed_by_its_value() {
     let _: Column<Dynamic, i64, Scalar> = Column::dynamic::<i64>(LEDGER, "age");
-    let _: Column<Dynamic, Option<Vec<String>>, crate::column::Json> =
+    let _: Column<Dynamic, Option<Vec<String>>, crate::column::JsonKind> =
         Column::dynamic_nullable_json::<Vec<String>>(LEDGER, "note");
 
     assert_eq!(Column::dynamic::<i64>(LEDGER, "age").table(), Some(LEDGER));

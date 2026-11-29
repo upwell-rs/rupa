@@ -98,11 +98,11 @@ pub fn handle(
         (Kind::Scalar, _) => scalar,
         (Kind::Infer, _) if known_scalar(ty) => scalar,
         (Kind::Json, Some(inner)) => (
-            quote!(#ms::Json),
+            quote!(#ms::JsonKind),
             quote!(#ms::Encoding::of::<#ms::NullableJsonCodec<#inner>>()),
         ),
         (Kind::Json, None) => (
-            quote!(#ms::Json),
+            quote!(#ms::JsonKind),
             quote!(#ms::Encoding::of::<#ms::JsonCodec<#ty>>()),
         ),
         (Kind::Infer, _) => {
