@@ -195,7 +195,7 @@ fn double_quotes_are_strings_under_ansi_sessions(my: &mut My) {
 fn lost_named_lock_poisons_instead_of_completing(my: &mut My) {
     let entries = [with_policy(
         "1",
-        "CREATE TABLE marker(id INTEGER); PREPARE escape FROM 'DO RELEASE_ALL_LOCKS()'; EXECUTE escape;",
+        "CREATE TABLE marker(id INTEGER); CALL sys.execute_prepared_stmt('DO RELEASE_ALL_LOCKS()');",
         Policy::NonTransactional,
     )];
 
@@ -203,7 +203,7 @@ fn lost_named_lock_poisons_instead_of_completing(my: &mut My) {
 
     assert!(
         session.apply(&numbered(&entries)).is_err(),
-        "string-literal dynamic SQL passes the grammar, the lock check refuses completion"
+        "dynamic SQL in an existing routine passes the grammar, the lock check refuses completion"
     );
     assert!(matches!(
         raw().sql("SELECT 1").execute::<u64>().execute(&session),

@@ -70,6 +70,9 @@ impl Target for My {
             "CREATE TABLE marker(id INTEGER) /*! , COMMENT 'x' */;",
             "CREATE TABLE marker(id INTEGER); DELIMITER //",
             "CREATE TABLE marker(id INTEGER); CREATE PROCEDURE p() BEGIN SELECT 1; END",
+            "CREATE TABLE marker(id INTEGER); PREPARE s FROM 'COMMIT'; EXECUTE s;",
+            "CREATE TABLE marker(id INTEGER); CREATE PROCEDURE p() SET SESSION sql_mode = '';",
+            "CREATE TABLE marker(id INTEGER); CREATE PROCEDURE p() SET @@session.`sql_mode` = '';",
         ]
     }
 }

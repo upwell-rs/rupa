@@ -1486,8 +1486,19 @@ statements and flow-control bodies (`IF … END IF`, `WHILE`, `LOOP`, `REPEAT`,
 `CASE` statements), whose boundaries it cannot know without `DELIMITER` (use
 single-statement routines). A single-statement trigger or routine body, with
 `;` inside its strings, applies as written.
-Statement text built at run time (`PREPARE … FROM '…'`) is opaque, like a
-PostgreSQL dollar-quoted body.
+Statement text built at run time is opaque to the grammar, so `PREPARE`
+(anywhere unquoted, including a routine body, and `DROP PREPARE`), `EXECUTE`
+and `DEALLOCATE PREPARE` are refused (`ScriptRule::PreparedStatement`). So is
+`sql_mode` after a `SET` anywhere in a statement, such as a routine body's
+`SET SESSION sql_mode = ''` (`ScriptRule::SessionState`): turning backslash
+escapes back on would make the server read strings differently from the
+grammar. A column named `sql_mode` cannot be assigned with `UPDATE … SET`
+either. The session's own `sql_mode` is set once at acquire and restored at
+release, so a pooled connection goes back with the mode it came with. A
+routine that already exists can still run text as SQL, such as
+`sys.execute_prepared_stmt`; the grammar cannot see that text, so the
+named-lock check before completion is what refuses a body that releases the
+runner's lock this way.
 
 The three grammars' lexers live in `rupa_sql::script`, shared with the MySQL
 drivers' `script` methods; `rupa-migrate` adds the statement rules above. Those
