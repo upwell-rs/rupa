@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use rupa::prelude::*;
+use rupa::{VarBinary, VarChar};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,6 +108,19 @@ pub struct Review {
     pub comment: Option<String>,
 }
 
+/// Bounded text, bounded bytes and fixed-length bytes; ids chosen by the
+/// caller.
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "tokens", schema = "conformance")]
+pub struct Token {
+    #[id]
+    pub id: i64,
+    pub slug: VarChar<16>,
+    pub digest: [u8; 4],
+    pub secret: VarBinary<8>,
+    pub salt: Option<VarBinary<8>>,
+}
+
 /// Postgres schema for the conformance entities. Drops and recreates.
 pub const POSTGRES_DDL: &str = r#"
 DROP SCHEMA IF EXISTS conformance CASCADE;
@@ -132,6 +146,13 @@ CREATE TABLE conformance.reviews (
     item_id bigint NOT NULL,
     stars   integer NOT NULL,
     comment text
+);
+CREATE TABLE conformance.tokens (
+    id      bigint PRIMARY KEY,
+    slug    varchar(16) NOT NULL,
+    digest  bytea NOT NULL CHECK (octet_length(digest) = 4),
+    secret  bytea NOT NULL CHECK (octet_length(secret) <= 8),
+    salt    bytea CHECK (octet_length(salt) <= 8)
 );
 "#;
 
@@ -162,6 +183,13 @@ CREATE TABLE conformance.reviews (
     stars   INT NOT NULL,
     comment TEXT
 );
+CREATE TABLE conformance.tokens (
+    id      BIGINT PRIMARY KEY,
+    slug    VARCHAR(16) NOT NULL,
+    digest  BINARY(4) NOT NULL,
+    secret  VARBINARY(8) NOT NULL,
+    salt    VARBINARY(8)
+);
 "#;
 
 /// Attaches the `conformance` schema; run once per SQLite connection.
@@ -172,6 +200,7 @@ pub const SQLITE_DDL: &str = r#"
 DROP TABLE IF EXISTS conformance.items;
 DROP TABLE IF EXISTS conformance.notes;
 DROP TABLE IF EXISTS conformance.reviews;
+DROP TABLE IF EXISTS conformance.tokens;
 CREATE TABLE conformance.items (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL,
@@ -193,6 +222,13 @@ CREATE TABLE conformance.reviews (
     item_id INTEGER NOT NULL,
     stars   INTEGER NOT NULL,
     comment TEXT
+);
+CREATE TABLE conformance.tokens (
+    id      INTEGER PRIMARY KEY,
+    slug    TEXT NOT NULL,
+    digest  BLOB NOT NULL,
+    secret  BLOB NOT NULL,
+    salt    BLOB
 );
 "#;
 
@@ -265,5 +301,28 @@ pub fn reviews() -> Vec<Review> {
         review(10, 1, 5, Some("great")),
         review(11, 1, 2, None),
         review(12, 3, 4, Some("ok")),
+    ]
+}
+
+/// The seed rows of the bounded value cases: multi-byte text, trailing and
+/// embedded zero bytes, values at their limit and a missing salt.
+pub fn tokens() -> Vec<Token> {
+    let bytes = |b: &[u8]| VarBinary::new(b).expect("within the limit");
+
+    vec![
+        Token {
+            id: 1,
+            slug: VarChar::new("héllo-wörld").expect("within the limit"),
+            digest: [0xde, 0xad, 0, 0],
+            secret: bytes(&[0, 1, 2, 3, 4, 5, 6, 0]),
+            salt: None,
+        },
+        Token {
+            id: 2,
+            slug: VarChar::new("sixteen-chars-ok").expect("within the limit"),
+            digest: [1, 2, 3, 4],
+            secret: bytes(&[9]),
+            salt: Some(bytes(&[7, 0])),
+        },
     ]
 }

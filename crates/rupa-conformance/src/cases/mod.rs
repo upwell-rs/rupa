@@ -1,5 +1,6 @@
 //! The query, write and DSL cases every driver must pass.
 
+mod bounded;
 mod dsl;
 mod relation;
 mod select;
@@ -7,6 +8,7 @@ mod write;
 
 use super::*;
 
+pub use bounded::*;
 pub use dsl::*;
 pub use relation::*;
 pub use select::*;
