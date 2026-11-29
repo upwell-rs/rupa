@@ -206,3 +206,38 @@ fn assertions_say_that_nothing_verified_them() {
     assert_eq!(json["report"]["verified"], false);
     assert_eq!(json["report"]["adopted"], serde_json::json!(["1", "2"]));
 }
+
+#[test]
+fn validating_every_engine_names_each_engine_it_is_invalid_for() {
+    let entries = MIXED;
+    let mixed = catalog(&entries);
+
+    let every = Outcome::new("validate", &mixed).validate(&mixed, None);
+    let postgres = Outcome::new("validate", &mixed).validate(&mixed, Some(Engine::Postgres));
+    let mysql = Outcome::new("validate", &mixed).validate(&mixed, Some(Engine::MySql));
+    let human = every.render(Format::Human, &Redactor::new());
+    let json = json(&every, &Redactor::new());
+
+    assert_eq!(every.exit(), Exit::Blocked);
+    assert_eq!(postgres.exit(), Exit::Success);
+    assert!(human.contains("invalid for: mysql, sqlite"), "{human}");
+    assert!(
+        human.contains("error: invalid for mysql: migration 1"),
+        "{human}"
+    );
+    assert!(
+        human.contains("also invalid for sqlite: migration 3"),
+        "{human}"
+    );
+    assert_eq!(
+        json["failure"]["engines"],
+        serde_json::json!(["mysql", "sqlite"])
+    );
+    assert_eq!(
+        mysql
+            .failure
+            .as_ref()
+            .map(|failure| failure.engines.as_slice()),
+        Some([Engine::MySql].as_slice())
+    );
+}

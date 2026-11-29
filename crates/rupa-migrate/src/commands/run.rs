@@ -35,15 +35,7 @@ macro_rules! commands {
                         std::time::SystemTime::now(),
                     ));
                 }
-                Command::Validate(engine) => {
-                    let result = engine
-                        .as_ref()
-                        .map_or($crate::Engine::ALL.as_slice(), std::slice::from_ref)
-                        .iter()
-                        .try_for_each(|engine| catalog.validate(*engine));
-
-                    return outcome.validated(result, *engine);
-                }
+                Command::Validate(engine) => return outcome.validate(catalog, *engine),
                 _ => match connect() $($await)* {
                     Ok(connection) => connection,
                     Err(error) => return outcome.fail(Failure::new(&error, Exit::Failed)),
