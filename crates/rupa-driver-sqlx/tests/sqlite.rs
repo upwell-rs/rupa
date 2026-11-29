@@ -27,6 +27,7 @@ async fn conformance() {
     let mut h = Sqlite(exec);
     rupa_conformance::run(&mut h).await;
     rupa_conformance::run_transactions(&mut h).await;
+    rupa_conformance::run_locks(&h.0, &h.0).await;
 
     // Through a pool behind `Database`; the in-memory database gets one
     // connection, which attaches the conformance schema when opened.

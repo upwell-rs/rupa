@@ -57,3 +57,23 @@ fn conformance_sync() {
     pollster::block_on(rupa_conformance::run(&mut h));
     pollster::block_on(rupa_conformance::run_transactions(&mut h));
 }
+
+#[test]
+fn locks_async() {
+    let a = AsyncMemoryDb::new();
+    let b = a.clone();
+
+    pollster::block_on(async {
+        rupa_conformance::run_locks(&a, &b).await;
+        rupa_conformance::lock_waits(&a, &b, || async {}).await;
+    });
+}
+
+#[test]
+fn locks_sync() {
+    let a = Blocking(MemoryDb::new());
+    let b = Blocking(a.0.clone());
+
+    pollster::block_on(rupa_conformance::run_locks(&a, &b));
+    rupa_conformance::lock_waits_sync(&a.0, &b.0);
+}

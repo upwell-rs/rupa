@@ -44,6 +44,10 @@ fn conformance() {
     pollster::block_on(rupa_conformance::run(&mut h));
     pollster::block_on(rupa_conformance::run_transactions(&mut h));
 
+    let other = Blocking(MySqlExecutor::connect(opts).expect("connect"));
+    pollster::block_on(rupa_conformance::run_locks(&h.0, &other));
+    rupa_conformance::lock_waits_sync(&h.0.0, &other.0);
+
     let config = DbConfig::new(&url).max_connections(3).driver(MySqlOptions {
         statement_cache_size: Some(64),
         init: vec!["SET time_zone = '+00:00'".into()],
