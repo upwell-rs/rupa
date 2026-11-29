@@ -11,7 +11,7 @@ use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use tokio::runtime::Runtime;
 
-use super::{Spec, Sqlx, cancellation, interop, keep};
+use super::{Spec, Sqlx, cancellation, interop, keep, lock_loss};
 
 const SPEC: Spec = Spec {
     reset: "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;",
@@ -124,6 +124,13 @@ fn postgres() {
         cancellation::run(
             &mut target,
             "CREATE TABLE lost (id INTEGER); SELECT pg_sleep(1);",
+        );
+
+        lock_loss::run(
+            &mut target,
+            "CREATE TABLE marker (id INTEGER); DO $$ BEGIN PERFORM pg_advisory_unlock_all(); END $$;",
+            Policy::TransactionalRequired,
+            false,
         );
     }));
 
