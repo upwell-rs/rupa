@@ -65,6 +65,7 @@ impl Relation for Setting {
 
 impl Entity for Setting {
     type Id = i64;
+    type IdRef<'a> = &'a i64;
 
     fn id(&self) -> &i64 {
         &self.id
@@ -170,6 +171,7 @@ macro_rules! renamed {
 
         impl Entity for $name {
             type Id = i64;
+            type IdRef<'a> = &'a i64;
 
             fn id(&self) -> &i64 {
                 self.0.id()

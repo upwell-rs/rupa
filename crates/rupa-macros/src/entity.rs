@@ -25,22 +25,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let (table, schema, unique_keys) = table(&input)?;
 
     let ids: Vec<_> = fields.iter().filter(|f| f.id).collect();
-    let id = match ids.as_slice() {
-        [id] => *id,
-        [] => {
-            return Err(syn::Error::new_spanned(
-                ident,
-                "an entity needs exactly one `#[id]` field",
-            ));
-        }
-        [_, second, ..] => {
-            return Err(syn::Error::new(
-                second.ident.span(),
-                "composite ids (several `#[id]` fields) are not supported yet",
-            ));
-        }
-    };
-    let (id_ident, id_ty, id_column) = (&id.ident, &id.ty, &id.column);
+    let id = Id::of(ident, &ids)?;
 
     column::check_handles(ident, &fields, "#[derive(Entity)]")?;
 
@@ -56,6 +41,13 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     });
 
     let required = column::insert_required(ident, vis, &fields);
+    let id_columns = ids.iter().map(|f| &f.column);
+    let Id {
+        ty: id_ty,
+        by_ref: id_ref,
+        by_ref_anon: id_ref_anon,
+        value: id_value,
+    } = id;
     let unique_keys = unique_keys
         .map(|keys| keys.tokens(&ms, &fields))
         .transpose()?;
@@ -86,16 +78,17 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
 
         impl #ms::Relation for #ident {
             const TABLE: #ms::TableRef = #ms::TableRef { schema: #schema, name: #table };
-            const ID_COLUMNS: &'static [&'static str] = &[#id_column];
+            const ID_COLUMNS: &'static [&'static str] = &[#(#id_columns),*];
             const COLUMNS: &'static [#ms::ColumnMeta] = &[#(#metas),*];
             #unique_keys
         }
 
         impl #ms::Entity for #ident {
             type Id = #id_ty;
+            type IdRef<'a> = #id_ref;
 
-            fn id(&self) -> &#id_ty {
-                &self.#id_ident
+            fn id(&self) -> #id_ref_anon {
+                #id_value
             }
 
             fn to_values(&self) -> #ms::Vec<#ms::Value> {
@@ -103,6 +96,68 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
             }
         }
     })
+}
+
+/// The id of an entity, from its `#[id]` fields: the field's type and a
+/// borrow of it for one field, tuples of them in field order for several.
+struct Id {
+    ty: TokenStream,
+    by_ref: TokenStream,
+    by_ref_anon: TokenStream,
+    value: TokenStream,
+}
+
+impl Id {
+    /// The most id columns a composite id has: the arities `IdValues` and
+    /// `IdArg` are implemented for.
+    const MAX_PARTS: usize = 4;
+
+    fn of(ident: &Ident, ids: &[&model::Field]) -> syn::Result<Self> {
+        match ids {
+            [] => Err(syn::Error::new_spanned(
+                ident,
+                "an entity needs at least one `#[id]` field",
+            )),
+            [id] => {
+                let (fi, ty) = (&id.ident, &id.ty);
+
+                Ok(Self {
+                    ty: quote!(#ty),
+                    by_ref: quote!(&'a #ty),
+                    by_ref_anon: quote!(&#ty),
+                    value: quote!(&self.#fi),
+                })
+            }
+            parts => {
+                if let Some(extra) = parts.get(Self::MAX_PARTS) {
+                    return Err(syn::Error::new(
+                        extra.ident.span(),
+                        format!(
+                            "a composite id has at most {} `#[id]` fields",
+                            Self::MAX_PARTS
+                        ),
+                    ));
+                }
+
+                if let Some(generated) = parts.iter().find(|f| f.identity) {
+                    return Err(syn::Error::new(
+                        generated.ident.span(),
+                        "`#[id(generated)]` needs a single `#[id]` field: an identity is never part of a composite key",
+                    ));
+                }
+
+                let (idents, tys): (Vec<_>, Vec<_>) =
+                    parts.iter().map(|f| (&f.ident, &f.ty)).unzip();
+
+                Ok(Self {
+                    ty: quote!((#(#tys,)*)),
+                    by_ref: quote!((#(&'a #tys,)*)),
+                    by_ref_anon: quote!((#(&#tys,)*)),
+                    value: quote!((#(&self.#idents,)*)),
+                })
+            }
+        }
+    }
 }
 
 /// `#[entity(table = "..", schema = "..", unique_keys(..))]`: the table name,
