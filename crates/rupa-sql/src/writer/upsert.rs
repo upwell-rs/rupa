@@ -32,6 +32,9 @@ impl Writer<'_> {
             {
                 Err(ConflictError::OutcomeUnknown { dialect }.into())
             }
+            (UpsertSyntax::DuplicateKey { .. }, _) if conflict.report => {
+                Err(ConflictError::OutcomeUnknown { dialect }.into())
+            }
             (UpsertSyntax::DuplicateKey { .. }, _) if !conflict.sole_key => {
                 Err(ConflictError::AmbiguousTarget { dialect }.into())
             }

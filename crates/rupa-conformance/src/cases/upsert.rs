@@ -154,35 +154,39 @@ pub async fn case_upsert_outcome<E: AsyncExecutor>(e: &E) {
             .outcome()
     };
 
-    if dialect(e) == DialectId::Sqlite {
-        let inserted = nothing().execute(e).await.expect("first upsert");
-        let refused = update("light").execute(e).await;
-        let skipped = nothing().execute(e).await.expect("do nothing");
+    match dialect(e) {
+        DialectId::Postgres | DialectId::Memory => {
+            let inserted = update("dark").execute(e).await.expect("first upsert");
+            let updated = update("light").execute(e).await.expect("second upsert");
+            let skipped = nothing().execute(e).await.expect("do nothing");
 
-        assert_eq!([inserted, skipped], [Upserted::Inserted, Upserted::Skipped]);
-        assert!(
-            refused.is_err(),
-            "SQLite cannot tell an inserted row from an updated one"
-        );
-        assert_eq!(settings(e).await[0].value, "ignored", "nothing ran");
-    } else {
-        let inserted = update("dark").execute(e).await.expect("first upsert");
-        let updated = update("light").execute(e).await.expect("second upsert");
-        let skipped = nothing().execute(e).await.expect("do nothing");
-
-        let expected = match dialect(e) {
-            DialectId::Postgres | DialectId::Memory => {
+            assert_eq!(
+                [inserted, updated, skipped],
                 [Upserted::Inserted, Upserted::Updated, Upserted::Skipped]
-            }
-            DialectId::MySql => [
-                Upserted::Affected(1),
-                Upserted::Affected(2),
-                Upserted::Affected(1),
-            ],
-            other => panic!("no expected upsert outcomes for {other:?}"),
-        };
-        assert_eq!([inserted, updated, skipped], expected);
-        assert_eq!(settings(e).await[0].value, "light");
+            );
+            assert_eq!(settings(e).await[0].value, "light");
+        }
+        DialectId::Sqlite => {
+            let inserted = nothing().execute(e).await.expect("first upsert");
+            let refused = update("light").execute(e).await;
+            let skipped = nothing().execute(e).await.expect("do nothing");
+
+            assert_eq!([inserted, skipped], [Upserted::Inserted, Upserted::Skipped]);
+            assert!(
+                refused.is_err(),
+                "SQLite cannot tell an inserted row from an updated one"
+            );
+            assert_eq!(settings(e).await[0].value, "ignored", "nothing ran");
+        }
+        DialectId::MySql => {
+            let update = update("dark").execute(e).await;
+            let nothing = nothing().execute(e).await;
+
+            assert!(update.is_err(), "MySQL cannot tell what an upsert did");
+            assert!(nothing.is_err(), "MySQL cannot tell what an upsert did");
+            assert_eq!(settings(e).await, [], "nothing ran");
+        }
+        other => panic!("no expected upsert outcomes for {other:?}"),
     }
 
     let several = insert::<Setting>()

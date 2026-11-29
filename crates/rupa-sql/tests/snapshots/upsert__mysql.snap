@@ -32,18 +32,10 @@ INSERT INTO `app`.`settings` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, 
   4 = I64(1)
 
 -- outcome: do update
-INSERT INTO `app`.`settings` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, ?) AS `rupa_excluded` ON DUPLICATE KEY UPDATE `value` = `rupa_excluded`.`value`
-  1 = Text("prod")
-  2 = Text("theme")
-  3 = Text("dark")
-  4 = I64(1)
+error: Conflict(OutcomeUnknown { dialect: MySql })
 
 -- outcome: do nothing
-INSERT INTO `app`.`settings` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, ?) AS `rupa_excluded` ON DUPLICATE KEY UPDATE `stack` = `settings`.`stack`
-  1 = Text("prod")
-  2 = Text("theme")
-  3 = Text("dark")
-  4 = I64(1)
+error: Conflict(OutcomeUnknown { dialect: MySql })
 
 -- returning
 error: UnsupportedCapability(Returning)
