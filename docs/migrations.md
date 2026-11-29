@@ -187,8 +187,9 @@ migrations that reach outside their own files:
 `crate::` paths, `super::` above the migration root, `#[path]`, out-of-line
 modules in single-file migrations, any `include*!` in a single-file migration,
 and includes that leave a directory migration. Symbolic links are refused for
-the same reason. Files inside a directory migration, including dotfiles and
-binary files, may be included freely.
+the same reason. Other files inside a directory migration, binary files
+included, may be included freely. Hidden files and directories may not:
+discovery skips them, so it can't refuse a symbolic link among them.
 Attribute and macro arguments are checked at every depth too:
 `#[derive(crate::Entity)]`, `format!("{}", include_str!(..))`,
 `#[doc = include_str!(..)]` and `#[cfg_attr(.., path = ..)]` are refused like

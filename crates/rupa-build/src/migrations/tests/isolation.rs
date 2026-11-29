@@ -49,7 +49,7 @@ fn self_contained_migrations_and_external_crates_are_allowed() {
             Layout::File,
         ),
         (
-            "const S: &str = include_str!(\".words.txt\");\nconst D: &[u8] = include_bytes!(\"data/.seed\");",
+            "const D: &[u8] = include_bytes!(\"data/seed.bin\");",
             Layout::Directory {
                 depth: 1,
                 relative: &nested,
@@ -145,6 +145,22 @@ fn reaching_application_code_or_foreign_files_is_rejected() {
             "#[app::audited(crate::db::Note)]\nfn up() {}",
             Layout::File,
             Violation::CratePath("crate::db::Note".into()),
+        ),
+        (
+            "const S: &str = include_str!(\".words.txt\");",
+            Layout::Directory {
+                depth: 1,
+                relative: &nested,
+            },
+            Violation::Include(".words.txt".into()),
+        ),
+        (
+            "const D: &[u8] = include_bytes!(\".data/seed.bin\");",
+            Layout::Directory {
+                depth: 1,
+                relative: &nested,
+            },
+            Violation::Include(".data/seed.bin".into()),
         ),
         (
             "macro_rules! m { () => { $crate::Note } }",

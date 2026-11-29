@@ -80,8 +80,10 @@ single-file migrations, no includes that leave a directory migration, and no
 symbolic links. These rules guard against drift, not the checksum: a later
 change to shared application code would silently change what a migration does
 on fresh databases. Migrations declare the row shapes they need locally instead.
-Files inside a directory migration, dotfiles and binary files included, are
-never read by the build; the code that includes them compiles them.
+Files inside a directory migration, binary files included, are never read by
+the build; the code that includes them compiles them. Hidden files and
+directories may not be included: discovery skips them, so it can't refuse a
+symbolic link among them.
 
 ## Feature flags
 
