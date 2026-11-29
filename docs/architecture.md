@@ -340,6 +340,16 @@ source. Rows decode into tuples (`join/decode.rs`) or a `#[derive(Joined)]`
 struct (`join/merged.rs`). Declared relations (`#[column(references = ..)]`)
 let `join::<B>()` infer the condition (`join/relation.rs`).
 
+## Upserts
+
+`insert::<E>().value(&row).on_conflict(..)` (`builder/upsert.rs`) sets
+`Insert::on_conflict` (`ir/conflict.rs`). `Insert::check_conflict` holds the
+checks every backend shares. `rupa-sql/src/writer/upsert.rs` renders the
+clause per dialect, and the memory backend evaluates it in
+`rupa-driver-memory/src/insert.rs`. MySQL renders only a target the builder
+proved to be the sole unique key (`Relation::UNIQUE_KEYS`). See
+[upserts.md](upserts.md), which also explains why read-then-write is unsafe.
+
 ## Where to look
 
 | to change | look in |
