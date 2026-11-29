@@ -148,6 +148,14 @@ fn binary_columns_compare_with_bytes() {
         operand(&Account::KEY.lt(vec![9u8; 20])),
         Some((BinOp::Lt, &Value::Bytes(vec![9; 20])))
     );
+    assert_eq!(
+        operand(&Account::DIGEST.eq(&[7u8; 32][..])),
+        Some((BinOp::Eq, &Value::Bytes(vec![7; 32])))
+    );
+    assert_eq!(
+        operand(&Account::DIGEST.ne(vec![1u8, 2])),
+        Some((BinOp::Ne, &Value::Bytes(vec![1, 2])))
+    );
 }
 
 #[test]

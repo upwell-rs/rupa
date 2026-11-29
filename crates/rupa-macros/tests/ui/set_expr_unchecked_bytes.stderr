@@ -1,0 +1,63 @@
+error[E0277]: `&[u8]` cannot be used as an expression of type `[u8; 4]`
+  --> tests/ui/set_expr_unchecked_bytes.rs:18:55
+   |
+18 |     let _ = update::<Token>().set_expr(Token::DIGEST, bytes);
+   |                               --------                ^^^^^ expected a `[u8; 4]` value, column or expression
+   |                               |
+   |                               required by a bound introduced by this call
+   |
+   = help: the trait `IntoExpr<[u8; 4]>` is not implemented for `&[u8]`
+   = help: the following other types implement trait `IntoExpr<T>`:
+             `&T` implements `IntoExpr<T>`
+             `&serde_json::value::Value` implements `IntoExpr<serde_json::value::Value>`
+             `&str` implements `IntoExpr<String>`
+             `rupa::Column<E, T, rupa::Json>` implements `IntoExpr<serde_json::value::Value>`
+             `rupa::Column<E, T, rupa::Scalar>` implements `IntoExpr<<T as ScalarColumn>::Base>`
+             `rupa::Expr<Option<serde_json::value::Value>>` implements `IntoExpr<serde_json::value::Value>`
+             `rupa::Expr<T>` implements `IntoExpr<<T as ScalarColumn>::Base>`
+             `rupa::Expr<serde_json::value::Value>` implements `IntoExpr<serde_json::value::Value>`
+           and $N others
+note: required by a bound in `UpdateBuilder::<E>::set_expr`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   |     pub fn set_expr<T: ScalarColumn>(
+   |            -------- required by a bound in this associated function
+...
+   |         expr: impl IntoExpr<T::Base>,
+   |                    ^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
+
+error[E0277]: `Vec<u8>` cannot be used as an expression of type `rupa::VarBinary<8>`
+  --> tests/ui/set_expr_unchecked_bytes.rs:19:55
+   |
+19 |     let _ = update::<Token>().set_expr(Token::SECRET, bytes.to_vec());
+   |                               --------                ^^^^^^^^^^^^^^ expected a `rupa::VarBinary<8>` value, column or expression
+   |                               |
+   |                               required by a bound introduced by this call
+   |
+   = help: the trait `IntoExpr<rupa::VarBinary<8>>` is not implemented for `Vec<u8>`
+   = help: the following other types implement trait `IntoExpr<T>`:
+             `&T` implements `IntoExpr<T>`
+             `&serde_json::value::Value` implements `IntoExpr<serde_json::value::Value>`
+             `&str` implements `IntoExpr<String>`
+             `rupa::Column<E, T, rupa::Json>` implements `IntoExpr<serde_json::value::Value>`
+             `rupa::Column<E, T, rupa::Scalar>` implements `IntoExpr<<T as ScalarColumn>::Base>`
+             `rupa::Expr<Option<serde_json::value::Value>>` implements `IntoExpr<serde_json::value::Value>`
+             `rupa::Expr<T>` implements `IntoExpr<<T as ScalarColumn>::Base>`
+             `rupa::Expr<serde_json::value::Value>` implements `IntoExpr<serde_json::value::Value>`
+           and $N others
+note: the method call chain might not have had the expected associated types
+  --> tests/ui/set_expr_unchecked_bytes.rs:19:61
+   |
+14 |     let bytes: &[u8] = &[0; 9];
+   |                        ------- this expression has type `&[u8; 9]`
+...
+19 |     let _ = update::<Token>().set_expr(Token::SECRET, bytes.to_vec());
+   |                                                             ^^^^^^^^ `ScalarColumn::Base` is `Vec<u8>` here
+note: required by a bound in `UpdateBuilder::<E>::set_expr`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   |     pub fn set_expr<T: ScalarColumn>(
+   |            -------- required by a bound in this associated function
+...
+   |         expr: impl IntoExpr<T::Base>,
+   |                    ^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
