@@ -197,7 +197,9 @@ fn error_limit(argument: &str) -> bool {
 }
 
 fn reserved(name: &str) -> bool {
-    name.to_ascii_lowercase().starts_with("_rupa_")
+    name.as_bytes()
+        .get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"_rupa_"))
 }
 
 #[cfg(feature = "sync")]
