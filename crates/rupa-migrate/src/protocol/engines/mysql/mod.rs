@@ -18,6 +18,10 @@ use crate::{Engine, Error, Policy, StateError, Target};
 /// The policies MySQL sessions honour.
 pub const POLICIES: &[Policy] = Engine::MySql.policies();
 
+/// The dialect the engine's sessions speak: its journal records catalog
+/// checksums on it, and compares history with them.
+pub const DIALECT: rupa_core::DialectId = Engine::MySql.dialect();
+
 /// The `sql_mode` flag the migration script grammar assumes.
 const NO_BACKSLASH_ESCAPES: &str = "NO_BACKSLASH_ESCAPES";
 

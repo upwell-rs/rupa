@@ -6,6 +6,8 @@ mod compare;
 mod plan;
 mod revert;
 
+use rupa_core::dialect::DialectId;
+
 use crate::{
     Catalog, CatalogEntry, Checksum, Coverage, HistoryEntry, MigrationKind, Policy, Version,
 };
@@ -212,6 +214,10 @@ pub enum Blocker {
 /// A catalog against a target, read without exclusion, writes or bodies.
 #[derive(Debug, Clone)]
 pub struct Status<'c> {
+    /// The target's dialect. History was compared with the catalog's
+    /// checksums on it; pass it to [`CatalogEntry::checksum_for`] to show
+    /// the checksum of a pending entry.
+    pub dialect: DialectId,
     /// What the target is.
     pub classification: Classification,
     /// Whether a runner excluded the target when it was read.
@@ -236,10 +242,13 @@ pub struct Status<'c> {
 }
 
 impl<M> Catalog<'_, M> {
-    /// Classifies `inspection` against this catalog. Pure: performs no IO.
-    pub fn classify(&self, inspection: Inspection) -> Status<'_> {
+    /// Classifies `inspection` of a target on `dialect` against this
+    /// catalog, comparing history with the catalog's checksums on `dialect`.
+    /// Pure: performs no IO.
+    pub fn classify(&self, inspection: Inspection, dialect: DialectId) -> Status<'_> {
         let Inspection { exclusion, journal } = inspection;
         let mut status = Status {
+            dialect,
             classification: Classification::Fresh,
             exclusion,
             history: Vec::new(),
@@ -288,6 +297,7 @@ impl<M> Catalog<'_, M> {
             let installed = self.compare(
                 &records.history,
                 records.coverage.as_ref(),
+                dialect,
                 &mut status.blockers,
             );
 

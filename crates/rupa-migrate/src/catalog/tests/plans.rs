@@ -199,7 +199,7 @@ fn json_defaults_are_checksummed_canonically() {
     let encode = |json: serde_json::Map<String, serde_json::Value>| {
         let mut hash = Sha256::new();
 
-        encode::Encoder(&mut hash).schema(&SchemaOp::AddColumn {
+        encode::Encoder::new(&mut hash, None).schema(&SchemaOp::AddColumn {
             table: NOTES,
             column: ColumnDef::new("settings", ColumnType::Json)
                 .default(ColumnDefault::Value(Value::Json(json.into()))),

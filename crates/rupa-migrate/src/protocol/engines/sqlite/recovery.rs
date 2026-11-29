@@ -47,7 +47,7 @@ macro_rules! recovery {
             reconcile(io) $($await)*?;
 
             let rows = query(io, sql::ATTEMPT, &[Value::I64(attempt)], &crate::protocol::ATTEMPT_COLUMNS) $($await)*?;
-            let (resolved, covers) = crate::protocol::resolve(attempt, action, rows, entries)?;
+            let (resolved, covers) = crate::protocol::resolve(attempt, action, rows, entries, super::DIALECT)?;
             let count = execute(io, sql::FINISH, &finish(attempt, resolved, Some(recovery))) $($await)*?;
 
             if count != 1 {

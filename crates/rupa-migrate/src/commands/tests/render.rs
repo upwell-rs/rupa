@@ -1,5 +1,6 @@
 use std::io;
 
+use rupa_core::DialectId;
 use serde_json::Value;
 
 use super::*;
@@ -50,10 +51,13 @@ fn exit_codes_are_stable() {
 fn a_fresh_status_lists_pending_work_with_its_sources() {
     let entries = NUMBERED;
     let numbered = catalog(&entries);
-    let status = numbered.classify(Inspection {
-        exclusion: Exclusion::Free,
-        journal: Journal::Fresh,
-    });
+    let status = numbered.classify(
+        Inspection {
+            exclusion: Exclusion::Free,
+            journal: Journal::Fresh,
+        },
+        DialectId::Postgres,
+    );
     let outcome = Outcome::new("status", &numbered).report(Report::Status(status));
     let human = outcome.render(Format::Human, &Redactor::new());
     let json = json(&outcome, &Redactor::new());
@@ -84,22 +88,25 @@ fn a_fresh_status_lists_pending_work_with_its_sources() {
 fn a_status_with_blockers_exits_blocked_and_names_them() {
     let entries = NUMBERED;
     let numbered = catalog(&entries);
-    let status = numbered.classify(Inspection {
-        exclusion: Exclusion::Free,
-        journal: Journal::Managed(Records {
-            stream: "primary".into(),
-            scheme: "numbered".into(),
-            history: vec![HistoryEntry {
-                installation_rank: 1,
-                version: "3".into(),
-                checksum: Checksum::from_bytes([7; 32]),
-                provenance: Provenance::Executed,
-            }],
-            coverage: None,
-            initialized: true,
-            attempts: Vec::new(),
-        }),
-    });
+    let status = numbered.classify(
+        Inspection {
+            exclusion: Exclusion::Free,
+            journal: Journal::Managed(Records {
+                stream: "primary".into(),
+                scheme: "numbered".into(),
+                history: vec![HistoryEntry {
+                    installation_rank: 1,
+                    version: "3".into(),
+                    checksum: Checksum::from_bytes([7; 32]),
+                    provenance: Provenance::Executed,
+                }],
+                coverage: None,
+                initialized: true,
+                attempts: Vec::new(),
+            }),
+        },
+        DialectId::Postgres,
+    );
     let outcome = Outcome::new("status", &numbered).report(Report::Status(status));
     let human = outcome.render(Format::Human, &Redactor::new());
     let json = json(&outcome, &Redactor::new());

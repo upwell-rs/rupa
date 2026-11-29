@@ -38,11 +38,11 @@ macro_rules! coverage_steps {
         $($async)* fn record_covered<T: Io<State = State>>(
             io: &mut T,
             journal: &str,
-            members: &[Covered],
+            members: impl IntoIterator<Item = Covered>,
             source: i64,
         ) -> Result<(), Error<T::Error>> {
             for member in members {
-                execute(io, &sql::insert_covered(journal), &covered_row(member, source)) $($await)*?;
+                execute(io, &sql::insert_covered(journal), &covered_row(&member, source)) $($await)*?;
             }
 
             Ok(())
@@ -81,7 +81,7 @@ macro_rules! coverage_steps {
                 return Err(Error::History("adoption insert returned no id".into()));
             };
 
-            record_covered(io, &journal, members, id) $($await)*?;
+            record_covered(io, &journal, members.iter().copied(), id) $($await)*?;
             batch(io, "COMMIT") $($await)*
         }
 

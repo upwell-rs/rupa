@@ -1,5 +1,3 @@
-use rupa_core::DialectId;
-
 use super::{Blocker, Execution, Status};
 use crate::{
     Catalog, CatalogEntry, HistoryEntry, Order, Reversal, RevertTarget, ValidationError, Version,
@@ -42,13 +40,13 @@ pub(crate) struct Selection<'c> {
 
 impl<M> Catalog<'_, M> {
     /// The steps a revert to `target` would run for `status`, rendered for
-    /// `dialect`.
+    /// the dialect `status` was classified on, whose checksums it compared.
     pub fn revert_for<'c>(
         &'c self,
         mut status: Status<'c>,
-        dialect: DialectId,
         target: RevertTarget,
     ) -> Result<RevertPlan<'c>, ValidationError> {
+        let dialect = status.dialect;
         let boundary = self.boundary(status.coverage.as_ref());
 
         Order::AllowLate.permit(&mut status.blockers);

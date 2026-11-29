@@ -17,6 +17,10 @@ use crate::{Engine, Error, Policy, StateError, Target};
 /// The policies PostgreSQL sessions honour.
 pub const POLICIES: &[Policy] = Engine::Postgres.policies();
 
+/// The dialect the engine's sessions speak: its journal records catalog
+/// checksums on it, and compares history with them.
+pub const DIALECT: rupa_core::DialectId = Engine::Postgres.dialect();
+
 /// `lock_not_available`, raised when `lock_timeout` expires.
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 

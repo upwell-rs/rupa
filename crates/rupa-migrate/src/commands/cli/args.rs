@@ -31,9 +31,9 @@ pub enum Operation {
     Create(CreateArgs),
     /// Check the catalog offline against what an engine executes.
     Validate {
-        /// The engine.
+        /// The engine; every engine when omitted.
         #[arg(long, value_enum)]
-        engine: Engine,
+        engine: Option<Engine>,
     },
     /// Read the target against the catalog. Writes nothing and runs no body.
     Status,

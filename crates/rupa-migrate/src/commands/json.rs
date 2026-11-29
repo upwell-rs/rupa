@@ -1,12 +1,13 @@
 //! The machine contract: one JSON document per outcome, tagged with
 //! [`REPORT_FORMAT`]. Fields are only ever added within a format version.
 
+use rupa_core::dialect::DialectId;
 use serde_json::{Value, json};
 
 use super::{Failure, Outcome, Report, human};
 use crate::{
-    Attempt, Blocker, CatalogEntry, Classification, Coverage, CoverageSource, Direction, Exclusion,
-    Execution, HistoryEntry, MigrationKind, RecoveryAction, Reversal, Status, Version,
+    Attempt, Blocker, CatalogEntry, Classification, Coverage, CoverageSource, Direction, Engine,
+    Exclusion, Execution, HistoryEntry, MigrationKind, RecoveryAction, Reversal, Status, Version,
 };
 
 /// The report format and its version.
@@ -34,17 +35,25 @@ fn report(report: &Report<'_>) -> Value {
             "version": created.version.to_string(),
             "paths": created.paths.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
         }),
-        Report::Validated(engine) => json!({ "engine": engine.as_str() }),
+        Report::Validated(engine) => json!({
+            "engine": engine.map(Engine::as_str),
+            "engines": engine
+                .as_ref()
+                .map_or(Engine::ALL.as_slice(), std::slice::from_ref)
+                .iter()
+                .map(|engine| engine.as_str())
+                .collect::<Vec<_>>(),
+        }),
         Report::Status(status) => self::status(status),
         Report::Plan(plan) => json!({
             "status": status(&plan.status),
-            "steps": plan.steps.iter().map(|step| step_of(None, step.entry, &step.execution)).collect::<Vec<_>>(),
+            "steps": plan.steps.iter().map(|step| step_of(None, step.entry, &step.execution, plan.status.dialect)).collect::<Vec<_>>(),
             "covered": versions(&plan.covered),
             "late": versions(&plan.late),
         }),
         Report::RevertPlan(plan) => json!({
             "status": status(&plan.status),
-            "steps": plan.steps.iter().map(|undo| step_of(Some(undo.installation_rank), undo.entry, &undo.execution)).collect::<Vec<_>>(),
+            "steps": plan.steps.iter().map(|undo| step_of(Some(undo.installation_rank), undo.entry, &undo.execution, plan.status.dialect)).collect::<Vec<_>>(),
             "remaining": versions(&plan.remaining),
         }),
         Report::Applied(applied) => json!({
@@ -110,7 +119,7 @@ fn status(status: &Status<'_>) -> Value {
         "history": status.history.iter().map(history).collect::<Vec<_>>(),
         "coverage": status.coverage.as_ref().map(coverage),
         "attempts": status.attempts.iter().map(attempt).collect::<Vec<_>>(),
-        "pending": status.pending.iter().map(|e| entry(e)).collect::<Vec<_>>(),
+        "pending": status.pending.iter().map(|e| entry(e, status.dialect)).collect::<Vec<_>>(),
         "blockers": status.blockers.iter().map(blocker).collect::<Vec<_>>(),
     })
 }
@@ -167,19 +176,24 @@ fn attempt(attempt: &Attempt) -> Value {
     })
 }
 
-fn entry(entry: &CatalogEntry) -> Value {
+fn entry(entry: &CatalogEntry, dialect: DialectId) -> Value {
     json!({
         "version": entry.version.to_string(),
         "kind": kind(entry.metadata.kind),
         "description": entry.metadata.description,
         "policy": entry.metadata.policy.as_str(),
-        "checksum": entry.checksum.to_string(),
+        "checksum": entry.checksum_for(dialect).to_string(),
         "reversible": entry.reversal != Reversal::Irreversible,
         "source": entry.metadata.inputs.first().map(|input| input.path),
     })
 }
 
-fn step_of(rank: Option<u64>, entry: &CatalogEntry, execution: &Execution) -> Value {
+fn step_of(
+    rank: Option<u64>,
+    entry: &CatalogEntry,
+    execution: &Execution,
+    dialect: DialectId,
+) -> Value {
     let execution = match execution {
         Execution::Static(scripts) => json!({ "kind": "static", "scripts": scripts }),
         Execution::Opaque => json!({ "kind": "opaque" }),
@@ -187,7 +201,7 @@ fn step_of(rank: Option<u64>, entry: &CatalogEntry, execution: &Execution) -> Va
 
     json!({
         "installation_rank": rank,
-        "entry": self::entry(entry),
+        "entry": self::entry(entry, dialect),
         "execution": execution,
     })
 }

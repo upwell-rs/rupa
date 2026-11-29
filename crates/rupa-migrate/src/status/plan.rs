@@ -70,14 +70,15 @@ impl Execution {
 
 impl<M> Catalog<'_, M> {
     /// The steps an apply with `options` would run for `status`, rendered
-    /// for `dialect`.
+    /// for the dialect `status` was classified on, whose checksums it
+    /// compared.
     pub fn plan_for<'c>(
         &'c self,
         mut status: Status<'c>,
-        dialect: DialectId,
         options: &ApplyOptions,
     ) -> Result<ApplyPlan<'c>, ValidationError> {
         let initial = !status.initialized;
+        let dialect = status.dialect;
         let Schedule {
             snapshot,
             entries,
@@ -93,7 +94,7 @@ impl<M> Catalog<'_, M> {
             })
             .collect::<Result<_, ValidationError>>()?;
         let covered = snapshot
-            .map(|snapshot| snapshot.covers.iter().map(|c| c.version).collect())
+            .map(|snapshot| snapshot.covered().collect())
             .unwrap_or_default();
 
         Ok(ApplyPlan {
@@ -120,9 +121,8 @@ impl<M> Catalog<'_, M> {
         let within = |version: Version| options.through.is_none_or(|through| version <= through);
         let covers_pending = |snapshot: &&CatalogEntry| {
             snapshot
-                .covers
-                .iter()
-                .all(|covered| pending.iter().any(|entry| entry.version == covered.version))
+                .covered()
+                .all(|covered| pending.iter().any(|entry| entry.version == covered))
         };
 
         blockers.retain(

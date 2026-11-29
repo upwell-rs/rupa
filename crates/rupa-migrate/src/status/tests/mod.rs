@@ -145,7 +145,9 @@ fn installed(catalog: &Catalog<'_, Entry>, version: &str, rank: u64) -> HistoryE
     let checksum = catalog
         .entries()
         .find(|entry| entry.version.to_string() == version)
-        .map_or(Checksum::from_bytes([0; 32]), |entry| entry.checksum);
+        .map_or(Checksum::from_bytes([0; 32]), |entry| {
+            entry.checksum_for(DialectId::Postgres)
+        });
 
     HistoryEntry {
         installation_rank: rank,
@@ -202,7 +204,10 @@ fn a_fresh_target_has_every_entry_pending() {
     let entries = [imperative("2"), planned("1")];
     let catalog = catalog(&entries);
 
-    let status = catalog.classify(inspection(Exclusion::Free, Journal::Fresh));
+    let status = catalog.classify(
+        inspection(Exclusion::Free, Journal::Fresh),
+        DialectId::Postgres,
+    );
 
     assert_eq!(status.classification, Classification::Fresh);
     assert_eq!(pending(&status), ["1", "2"]);
@@ -214,7 +219,10 @@ fn an_unmanaged_target_is_blocked_and_has_nothing_pending() {
     let entries = [imperative("1")];
     let catalog = catalog(&entries);
 
-    let status = catalog.classify(inspection(Exclusion::Free, Journal::Unmanaged));
+    let status = catalog.classify(
+        inspection(Exclusion::Free, Journal::Unmanaged),
+        DialectId::Postgres,
+    );
 
     assert_eq!(status.classification, Classification::Unmanaged);
     assert!(status.pending.is_empty());
@@ -227,7 +235,10 @@ fn installed_history_leaves_the_rest_pending() {
     let catalog = catalog(&entries);
     let history = vec![installed(&catalog, "1", 1)];
 
-    let status = catalog.classify(inspection(Exclusion::Free, managed(history, Vec::new())));
+    let status = catalog.classify(
+        inspection(Exclusion::Free, managed(history, Vec::new())),
+        DialectId::Postgres,
+    );
 
     assert_eq!(status.classification, Classification::Managed);
     assert_eq!(pending(&status), ["2"]);
@@ -258,10 +269,13 @@ fn missing_changed_duplicate_and_late_artifacts_are_each_reported() {
             .entries()
             .find(|entry| entry.version.to_string() == version)
             .expect("catalog entry")
-            .checksum
+            .checksum_for(DialectId::Postgres)
     };
 
-    let status = catalog.classify(inspection(Exclusion::Free, managed(history, Vec::new())));
+    let status = catalog.classify(
+        inspection(Exclusion::Free, managed(history, Vec::new())),
+        DialectId::Postgres,
+    );
 
     assert_eq!(
         status.blockers,
@@ -299,11 +313,14 @@ fn running_attempts_make_the_target_uncertain() {
         attempt(5, Policy::NonTransactional),
     ];
 
-    let free = catalog.classify(inspection(
-        Exclusion::Free,
-        managed(Vec::new(), attempts.clone()),
-    ));
-    let locked = catalog.classify(inspection(Exclusion::Locked, managed(Vec::new(), attempts)));
+    let free = catalog.classify(
+        inspection(Exclusion::Free, managed(Vec::new(), attempts.clone())),
+        DialectId::Postgres,
+    );
+    let locked = catalog.classify(
+        inspection(Exclusion::Locked, managed(Vec::new(), attempts)),
+        DialectId::Postgres,
+    );
 
     assert_eq!(free.classification, Classification::Uncertain);
     assert_eq!(
@@ -326,10 +343,10 @@ fn an_owner_claim_makes_the_target_uncertain() {
     let entries = [imperative("1")];
     let catalog = catalog(&entries);
 
-    let status = catalog.classify(inspection(
-        Exclusion::Claimed,
-        managed(Vec::new(), Vec::new()),
-    ));
+    let status = catalog.classify(
+        inspection(Exclusion::Claimed, managed(Vec::new(), Vec::new())),
+        DialectId::Postgres,
+    );
 
     assert_eq!(status.classification, Classification::Uncertain);
     assert_eq!(status.blockers, [Blocker::Claimed]);
@@ -349,7 +366,7 @@ fn another_stream_is_not_compared() {
         attempts: Vec::new(),
     });
 
-    let status = catalog.classify(inspection(Exclusion::Free, journal));
+    let status = catalog.classify(inspection(Exclusion::Free, journal), DialectId::Postgres);
 
     assert_eq!(
         status.blockers,
@@ -365,10 +382,13 @@ fn another_stream_is_not_compared() {
 fn a_plan_renders_planned_bodies_and_keeps_imperative_ones_opaque() {
     let entries = [planned("1"), imperative("2")];
     let catalog = catalog(&entries);
-    let status = catalog.classify(inspection(Exclusion::Free, Journal::Fresh));
+    let status = catalog.classify(
+        inspection(Exclusion::Free, Journal::Fresh),
+        DialectId::Postgres,
+    );
 
     let plan = catalog
-        .plan_for(status, DialectId::Postgres, &ApplyOptions::DEFAULT)
+        .plan_for(status, &ApplyOptions::DEFAULT)
         .expect("renderable plan");
     let steps: Vec<_> = plan
         .steps
@@ -403,11 +423,9 @@ fn late_permission_plans_late_entries_and_keeps_every_other_blocker() {
     };
     let plan = |options: &ApplyOptions| {
         let journal = managed(history.clone(), Vec::new());
-        let status = catalog.classify(inspection(Exclusion::Free, journal));
+        let status = catalog.classify(inspection(Exclusion::Free, journal), DialectId::Postgres);
 
-        catalog
-            .plan_for(status, DialectId::Postgres, options)
-            .expect("renderable plan")
+        catalog.plan_for(status, options).expect("renderable plan")
     };
 
     let strict = plan(&ApplyOptions::DEFAULT);
