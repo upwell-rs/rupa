@@ -62,6 +62,7 @@ mod driver;
 mod duration;
 mod options;
 mod pool;
+pub mod secret;
 #[cfg(test)]
 mod tests;
 
@@ -76,11 +77,15 @@ pub use driver::DriverConfig;
 pub use duration::{format_duration, parse_duration};
 pub use options::{MySqlOptions, OpenMode, PostgresOptions, SqliteOptions, SqliteTarget};
 pub use pool::PoolConfig;
+pub use secret::{redact_url, url_passwords};
 
 /// Where and how to connect: a URL, pool settings, and the driver with its
 /// options. See the [module docs](self) for the serialized form.
 ///
 /// `Debug` and [`redacted_url`](Self::redacted_url) hide the password.
+/// `Serialize` writes the URL as configured, password included, so the
+/// output round-trips through `Deserialize`: it is configuration to store,
+/// never to log or report.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct DbConfig {
     /// The connection URL, e.g. `postgres://user:pw@host/db`,
@@ -136,9 +141,10 @@ impl DbConfig {
         scheme_of(&self.url)
     }
 
-    /// The URL with its password replaced by `***`, for logs and errors.
+    /// The URL with every password replaced by `***`, for logs and errors;
+    /// see [`secret`] for what counts as a password.
     pub fn redacted_url(&self) -> String {
-        redact(&self.url)
+        redact_url(&self.url).into_owned()
     }
 }
 
@@ -169,23 +175,6 @@ fn scheme_of(url: &str) -> Option<String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
     valid.then(|| scheme.to_ascii_lowercase())
-}
-
-/// Hides the password in `scheme://user:password@host/..`.
-fn redact(url: &str) -> String {
-    let Some(start) = url.find("://").map(|i| i + 3) else {
-        return url.to_owned();
-    };
-    let authority_end = url[start..]
-        .find(['/', '?', '#'])
-        .map_or(url.len(), |i| start + i);
-    let Some(at) = url[start..authority_end].rfind('@').map(|i| start + i) else {
-        return url.to_owned();
-    };
-    match url[start..at].find(':') {
-        Some(colon) => format!("{}:***{}", &url[..start + colon], &url[at..]),
-        None => url.to_owned(),
-    }
 }
 
 impl Serialize for DbConfig {

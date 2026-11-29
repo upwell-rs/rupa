@@ -1295,8 +1295,11 @@ rendered. Version 1 only ever gains fields.
 
 Every rendered outcome passes through a `Redactor`. The CLI masks the
 password of `--url` (the userinfo password, and any `password`, `pass` or
-`sslpassword` parameter) as written, percent-decoded and JSON-escaped, so a
-driver error that echoes the connection string shows `***`. With `run`, pass
+`sslpassword` parameter or keyword) as written, percent-decoded and
+JSON-escaped, so a driver error that echoes the connection string shows `***`.
+Passwords are found the way the drivers read them (`rupa::core::config::secret`):
+an unencoded `/`, `?`, `#` or `@` in a password, or spaces around `=` in a
+keyword string, are still masked. With `run`, pass
 your own: `outcome.render(Format::Json, &Redactor::new().url(&url).secret(&token))`.
 
 `adopt` and `recover` reports state the assertion they recorded and that

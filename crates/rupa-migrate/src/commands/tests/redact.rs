@@ -29,6 +29,23 @@ fn password_parameters_are_masked() {
 }
 
 #[test]
+fn passwords_with_unencoded_delimiters_are_masked() {
+    for (url, password) in [
+        ("postgres://app:pa/ss@db/app", "pa/ss"),
+        ("postgres://app:pa?ss@db/app", "pa?ss"),
+        ("postgres://app:pa#ss@db/app", "pa#ss"),
+        ("host=db password = pa/ss dbname=app", "pa/ss"),
+        ("host=db password='pa\\'ss' dbname=app", "pa'ss"),
+    ] {
+        let redactor = Redactor::new().url(url);
+        let echoed = format!("{url}: password {password} rejected");
+
+        assert!(!redact_url(url).contains(password), "{url}");
+        assert!(!redactor.redact(&echoed).contains(password), "{url}");
+    }
+}
+
+#[test]
 fn urls_without_passwords_are_kept() {
     for url in ["sqlite://app.db", "app.db", "postgres://app@db/app"] {
         assert_eq!(redact_url(url), url);
