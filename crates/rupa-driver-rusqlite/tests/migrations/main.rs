@@ -80,6 +80,13 @@ impl Target for DatabaseFile {
         &[
             "CREATE TABLE marker(id INTEGER); ATTACH ':memory:' AS other;",
             "CREATE TABLE marker(id INTEGER); PRAGMA writable_schema = ON;",
+            "CREATE TABLE marker(id INTEGER); PRAGMA quick_check;",
+            "CREATE TABLE marker(id INTEGER); PRAGMA quick_check(1);",
+            "CREATE TABLE marker(id INTEGER); PRAGMA quick_check(marker);",
+            "CREATE TABLE marker(id INTEGER); PRAGMA main.quick_check(_rupa_migrations);",
+            "CREATE TABLE marker(id INTEGER); PRAGMA temp.quick_check(marker);",
+            "CREATE TABLE marker(id INTEGER); SELECT * FROM pragma_quick_check(1);",
+            "CREATE TABLE marker(id INTEGER); SELECT * FROM pragma_quick_check('marker', 'temp');",
             "CREATE TABLE marker(id INTEGER); UPDATE _rupa_migrations SET owner = NULL;",
             "CREATE TABLE marker(id INTEGER); CREATE TRIGGER hijack AFTER INSERT ON _rupa_migrations BEGIN DELETE FROM marker; END;",
         ]
