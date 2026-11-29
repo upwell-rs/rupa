@@ -84,3 +84,34 @@ fn other_databases_control_and_extensions_are_refused() {
     assert!(!authorize(PRAGMA, Some("writable_schema"), Some("1"), None));
     assert!(!authorize(FUNCTION, None, Some("LOAD_EXTENSION"), None));
 }
+
+#[test]
+fn only_a_quick_check_of_one_user_table_is_an_allowed_pragma() {
+    const PRAGMA: i32 = 19;
+
+    assert!(authorize(
+        PRAGMA,
+        Some("quick_check"),
+        Some("credentials"),
+        Some("main")
+    ));
+    assert!(!authorize(PRAGMA, Some("quick_check"), None, Some("main")));
+    assert!(!authorize(
+        PRAGMA,
+        Some("quick_check"),
+        Some("_rupa_migrations"),
+        Some("main")
+    ));
+    assert!(!authorize(
+        PRAGMA,
+        Some("quick_check"),
+        Some("credentials"),
+        Some("aux")
+    ));
+    assert!(!authorize(
+        PRAGMA,
+        Some("integrity_check"),
+        Some("credentials"),
+        Some("main")
+    ));
+}
