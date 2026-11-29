@@ -333,8 +333,12 @@ dialect (see [Extending column types](#extending-column-types)). Nothing is appr
 - MySQL: primary keys, `UNIQUE` columns or indexes over unbounded `Text`,
   `Bytes`, `Json` or a column kind not declared `bounded` (use `VarChar(n)`,
   `VarBinary(n)` or `Binary(n)`); `VarBinary(n)` or `Binary(n)` over 65,535
-  bytes (`SchemaError::TypeLength`); text defaults containing a
-  backslash; an identity that is not the whole primary key.
+  bytes (`SchemaError::TypeLength`); a `Binary(n)` (`[u8; N]`) column in a
+  foreign key whose delete action is `CASCADE` or `SET NULL`, because MySQL
+  refuses its length check there (error 3823) and dropping the check would
+  store short values (`SchemaError::LengthCheckedKey`; the referenced key
+  keeps its check); text defaults containing a backslash; an identity that
+  is not the whole primary key.
 - Any dialect: a column kind the dialect does not support (`SchemaError::UnsupportedType`), a database-generated column without
   a default, `CREATE TABLE` keys naming unknown columns, a zero length
   (`VarChar(0)`, `VarBinary(0)`, `Binary(0)`), an empty plan.

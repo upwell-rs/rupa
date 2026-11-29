@@ -3,7 +3,7 @@
 
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{
-    Check, ColumnDef, Constraint, ConstraintKind, ReferentialAction, Table, Unique,
+    Check, ColumnDef, Constraint, ConstraintKind, ForeignKey, ReferentialAction, Table, Unique,
 };
 use rupa_core::{DialectId, Generated};
 
@@ -146,16 +146,40 @@ impl Ddl<'_> {
         let referential = table
             .foreign_keys
             .iter()
-            .filter(|key| {
-                matches!(
-                    key.on_delete,
-                    ReferentialAction::Cascade | ReferentialAction::SetNull
-                )
-            })
+            .filter(|key| has_mysql_action(key))
             .flat_map(|key| &key.columns)
             .map(|column| ExprRefusal::ReferentialActionColumn { column });
 
         auto_increment.chain(referential).collect()
+    }
+
+    /// Refuses a MySQL column with an automatic length check (`[u8; N]`)
+    /// in a foreign key that cascades or sets null: MySQL refuses the check
+    /// there (error 3823), and dropping it would store short values.
+    pub(super) fn length_checked_keys(&self, table: &Table) -> Result<(), SchemaError> {
+        if self.dialect != DialectId::MySql {
+            return Ok(());
+        }
+
+        for key in table
+            .foreign_keys
+            .iter()
+            .filter(|key| has_mysql_action(key))
+        {
+            for name in &key.columns {
+                let column = self.find(table, name)?;
+
+                if types::length_check(column.ty, self.dialect).is_some() {
+                    return Err(SchemaError::LengthCheckedKey {
+                        column: column.name,
+                        ty: column.ty,
+                        dialect: self.dialect,
+                    });
+                }
+            }
+        }
+
+        Ok(())
     }
 
     fn unique(&mut self, unique: &Unique) -> Result<(), SchemaError> {
@@ -202,4 +226,13 @@ impl Ddl<'_> {
 
         Ok(())
     }
+}
+
+/// Whether a foreign key's delete action keeps MySQL from checking its
+/// columns.
+fn has_mysql_action(key: &ForeignKey) -> bool {
+    matches!(
+        key.on_delete,
+        ReferentialAction::Cascade | ReferentialAction::SetNull
+    )
 }
