@@ -1,0 +1,5 @@
+error: `unique_keys` names `slug`, which is not a field
+ --> tests/ui/unique_keys_unknown_field.rs:3:43
+  |
+3 | #[entity(table = "t", unique_keys((title, slug)))]
+  |                                           ^^^^

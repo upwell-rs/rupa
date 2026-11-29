@@ -1,0 +1,5 @@
+error: an `upsert` says what a conflict does: `update = field`, `update = (a, b)` or `do_nothing`
+  --> tests/ui/upsert_without_action.rs:10:13
+   |
+10 |     #[query(upsert, on = title)]
+   |             ^^^^^^
