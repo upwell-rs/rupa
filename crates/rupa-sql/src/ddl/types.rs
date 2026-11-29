@@ -37,9 +37,12 @@ pub(super) fn type_name(column: &ColumnDef, dialect: DialectId) -> Result<String
         (ColumnType::VarBinary(n) | ColumnType::Binary(n), DialectId::MySql) => {
             return mysql_varbinary(column, n);
         }
-        (ColumnType::Decimal { precision, scale }, _)
-            if precision == 0 || precision > 65 || scale > precision =>
-        {
+        (ColumnType::Decimal { precision: 0, .. }, _) => {
+            return Err(SchemaError::UndeclaredDecimal {
+                column: column.name,
+            });
+        }
+        (ColumnType::Decimal { precision, scale }, _) if precision > 65 || scale > precision => {
             return Err(invalid());
         }
         (ColumnType::Decimal { precision, scale }, DialectId::Postgres) => {
