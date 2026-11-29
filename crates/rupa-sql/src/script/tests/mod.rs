@@ -67,14 +67,6 @@ fn ranges_match_statements() {
 }
 
 #[test]
-fn sqlite_is_never_split() {
-    assert_eq!(
-        split("SELECT 1; SELECT 2", Grammar::Sqlite),
-        Err(SplitError::Unsplittable)
-    );
-}
-
-#[test]
 fn inspect_errors_stop_parsing_before_boundary_errors() {
     #[derive(Debug, PartialEq)]
     enum Refused {

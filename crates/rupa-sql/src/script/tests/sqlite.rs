@@ -39,3 +39,51 @@ fn unterminated_quotes_and_comments_are_refused() {
         assert_eq!(tokenize(sql), Err(SplitError::Unterminated(at)), "{sql}");
     }
 }
+
+#[test]
+fn trigger_free_scripts_split_at_terminators() {
+    let cases = [
+        (
+            "CREATE TABLE t (a TEXT DEFAULT ';'); -- ;\nINSERT INTO [t;] VALUES (\"b;\");",
+            vec![
+                "CREATE TABLE t (a TEXT DEFAULT ';')",
+                " -- ;\nINSERT INTO [t;] VALUES (\"b;\")",
+            ],
+        ),
+        (
+            "CREATE TABLE trigger_log (trigger TEXT); BEGIN; END; ;",
+            vec!["CREATE TABLE trigger_log (trigger TEXT)", " BEGIN", " END"],
+        ),
+        (
+            "CREATE INDEX i ON t (a); SELECT 1",
+            vec!["CREATE INDEX i ON t (a)", " SELECT 1"],
+        ),
+    ];
+
+    for (sql, statements) in cases {
+        assert_eq!(split(sql, Grammar::Sqlite), Ok(statements), "{sql}");
+    }
+}
+
+#[test]
+fn triggers_are_refused() {
+    let cases = [
+        ("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END;", 7),
+        (
+            "SELECT 1; create temp trigger t AFTER INSERT ON a BEGIN SELECT 1; END",
+            22,
+        ),
+        (
+            "CREATE /* c */ TEMPORARY TRIGGER IF NOT EXISTS t BEFORE DELETE ON a BEGIN SELECT 1; END",
+            25,
+        ),
+    ];
+
+    for (sql, at) in cases {
+        assert_eq!(
+            split(sql, Grammar::Sqlite),
+            Err(SplitError::Trigger(at)),
+            "{sql}"
+        );
+    }
+}

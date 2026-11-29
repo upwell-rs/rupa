@@ -39,7 +39,11 @@ pub enum SplitError {
     /// would read as a command.
     #[error("client command at byte {0} is not SQL")]
     ClientCommand(usize),
-    /// The grammar's statement boundaries cannot be found lexically.
-    #[error("scripts in this dialect cannot be split into statements")]
-    Unsplittable,
+    /// A SQLite `CREATE TRIGGER`, whose `BEGIN … END` body holds unquoted
+    /// `;` that only SQLite's parser can tell from terminators.
+    #[error(
+        "the SQLite trigger at byte {0} cannot be split into statements; \
+         run its script with the driver's native batch execution"
+    )]
+    Trigger(usize),
 }
