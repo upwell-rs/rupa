@@ -74,9 +74,6 @@ pub enum ValidationError {
     /// A declared source contains a lone carriage return.
     #[error("artifact input {0:?} contains a lone carriage return")]
     Source(String),
-    /// Imperative Rust sources/helpers must be explicitly included.
-    #[error("migration {0} has no declared artifact inputs")]
-    NoInputs(String),
     /// A planned migration whose plan or down plan has no operations, such
     /// as a truncated builder chain; recording it would make the completed
     /// plan a changed checksum wherever the empty one already ran.
@@ -122,6 +119,9 @@ pub struct CatalogEntry {
     pub version: Version,
     /// Metadata retained for inspection without running the body.
     pub metadata: &'static Metadata,
+    /// The logical path of the file that defines the migration, for
+    /// reports; never checksummed. See [`MigrationInfo::source`].
+    pub source: Option<&'static str>,
     /// The exact plan of a planned entry, as checksummed and executed;
     /// `None` denotes an opaque Rust body.
     pub plan: Option<Plan>,
@@ -182,6 +182,7 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
                 version: scheme.parse(metadata.version)?,
                 identity: Identity::Fixed(Checksum([0; 32])),
                 metadata,
+                source: migration.source(),
                 plan: migration.planned(),
                 reversal: migration.reversal(),
                 covers: Vec::new(),
@@ -381,6 +382,14 @@ impl CatalogEntry {
             reversal: &self.reversal,
             covers: &self.covers,
         }
+    }
+
+    /// Whether the checksum covers what the body runs: a plan, or inputs
+    /// the artifact declares. A scripted migration without declared inputs,
+    /// as rupa-build generates it, is identified by its metadata alone, so
+    /// editing its code keeps its checksum.
+    pub fn body_checksummed(&self) -> bool {
+        self.plan.is_some() || !self.metadata.inputs.is_empty()
     }
 
     /// The planned down body, if the entry has one.

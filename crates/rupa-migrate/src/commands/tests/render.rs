@@ -82,7 +82,62 @@ fn a_fresh_status_lists_pending_work_with_its_sources() {
     assert_eq!(json["report"]["classification"], "fresh");
     assert_eq!(json["report"]["pending"][1]["version"], "2");
     assert_eq!(json["report"]["pending"][1]["source"], "0002_add_slugs.sql");
+    assert_eq!(json["report"]["pending"][1]["body_checksummed"], true);
     assert_eq!(json["failure"], Value::Null);
+}
+
+/// A scripted migration as rupa-build generates it: no inputs, and its
+/// source path declared for reports only.
+struct Scripted;
+
+impl MigrationInfo for Scripted {
+    fn info(&self) -> &'static Metadata {
+        static BACKFILL: Metadata = Metadata {
+            version: "2",
+            description: "",
+            policy: Policy::TransactionalRequired,
+            kind: MigrationKind::Incremental,
+            inputs: &[],
+        };
+
+        &BACKFILL
+    }
+
+    fn source(&self) -> Option<&'static str> {
+        Some("0002_backfill.rs")
+    }
+}
+
+#[test]
+fn a_scripted_migration_shows_its_source_and_that_its_code_is_not_checksummed() {
+    let entries = [Scripted];
+    let scripted = Catalog::new("primary", VersionScheme::Numbered, &entries).expect("catalog");
+    let status = scripted.classify(
+        Inspection {
+            exclusion: Exclusion::Free,
+            journal: Journal::Fresh,
+        },
+        DialectId::Postgres,
+    );
+    let outcome = Outcome::new("status", &scripted).report(Report::Status(status));
+    let human = outcome.render(Format::Human, &Redactor::new());
+    let json = json(&outcome, &Redactor::new());
+    let failed: Result<ApplyReport, RunError<io::Error, io::Error>> = Err(RunError::Migration {
+        version: version("2"),
+        source: io::Error::other("backfill failed"),
+        report: Box::default(),
+        cleanup: Vec::new(),
+    });
+    let failure = Outcome::new("apply", &scripted).ran(&scripted, failed, Report::Applied);
+    let failure = self::json(&failure, &Redactor::new());
+
+    assert!(
+        human.contains("    2 (transactional) [0002_backfill.rs; code not checksummed]\n"),
+        "{human}"
+    );
+    assert_eq!(json["report"]["pending"][0]["source"], "0002_backfill.rs");
+    assert_eq!(json["report"]["pending"][0]["body_checksummed"], false);
+    assert_eq!(failure["failure"]["source"], "0002_backfill.rs");
 }
 
 #[test]

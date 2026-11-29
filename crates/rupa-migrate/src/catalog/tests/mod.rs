@@ -6,6 +6,7 @@ mod keys;
 mod lowering;
 mod native;
 mod plans;
+mod scripted;
 mod snapshots;
 mod typed_tables;
 

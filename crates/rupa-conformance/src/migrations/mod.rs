@@ -28,6 +28,8 @@ macro_rules! all_cases {
                 case_mixed_apply_records_history_and_never_replays,
                 case_failed_body_rolls_back_and_preserves_prior_commits,
                 case_changed_applied_body_is_rejected_before_pending_work,
+                case_an_edited_scripted_body_keeps_its_checksum,
+                case_an_edited_sql_script_is_rejected,
                 case_missing_source_and_late_arrival_are_rejected,
                 case_unmanaged_objects_are_never_a_fresh_target,
                 case_incompatible_reserved_metadata_is_preserved,

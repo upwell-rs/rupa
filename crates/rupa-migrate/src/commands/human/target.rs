@@ -129,12 +129,12 @@ fn entry(entry: &CatalogEntry) -> String {
         Reversal::Irreversible => "",
         Reversal::Planned(_) | Reversal::Imperative => ", reversible",
     };
-    let source = entry
-        .metadata
-        .inputs
-        .first()
-        .map(|input| format!(" [{}]", input.path))
-        .unwrap_or_default();
+    let source = match (entry.source, entry.body_checksummed()) {
+        (Some(path), true) => format!(" [{path}]"),
+        (Some(path), false) => format!(" [{path}; code not checksummed]"),
+        (None, true) => String::new(),
+        (None, false) => " [code not checksummed]".to_owned(),
+    };
 
     format!(
         "{kind}{} ({}{reversible}){source}",

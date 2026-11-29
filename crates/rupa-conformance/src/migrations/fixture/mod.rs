@@ -147,6 +147,53 @@ fn script_fixture(
     })))
 }
 
+/// A scripted fixture as rupa-build generates one: its metadata declares no
+/// inputs, so the script it runs is not part of its checksum.
+#[derive(Debug, Clone, Copy)]
+pub struct Code(pub &'static Metadata, pub &'static str);
+
+impl MigrationInfo for Code {
+    fn info(&self) -> &'static Metadata {
+        self.0
+    }
+}
+
+/// A scripted fixture at `version` that runs `sql` without declaring it.
+pub fn code(version: &'static str, sql: &'static str, policy: Policy) -> Code {
+    Code(
+        Box::leak(Box::new(Metadata {
+            version,
+            description: "code fixture",
+            policy,
+            kind: MigrationKind::Incremental,
+            inputs: &[],
+        })),
+        sql,
+    )
+}
+
+/// A SQL fixture as rupa-build generates one: a planned script that also
+/// declares itself as its input. Wrap it in `Planned`.
+#[derive(Debug, Clone, Copy)]
+pub struct Sql(pub &'static Metadata);
+
+impl MigrationInfo for Sql {
+    fn info(&self) -> &'static Metadata {
+        self.0
+    }
+}
+
+impl PlannedMigration for Sql {
+    fn plan(&self) -> Plan {
+        Plan::new().sql(self.0.inputs[0].contents)
+    }
+}
+
+/// A SQL fixture at `version` whose script is `sql`.
+pub fn sql(version: &'static str, sql: &'static str, policy: Policy) -> Sql {
+    Sql(script_fixture(version, &[("body.sql", sql)], policy).0)
+}
+
 /// A script fixture declaring an imperative down body its `Migration` impl
 /// does not provide.
 #[derive(Debug, Clone, Copy)]
@@ -334,6 +381,14 @@ macro_rules! bodies {
 
             $($async)* fn down(&self, context: &mut Context<'_, S>) -> Result<(), Self::Error> {
                 context.script(self.0.inputs[1].contents) $($await)*
+            }
+        }
+
+        impl<S: Session> Migration<S> for Code {
+            type Error = Error<S::Error>;
+
+            $($async)* fn up(&self, context: &mut Context<'_, S>) -> Result<(), Self::Error> {
+                context.script(self.1) $($await)*
             }
         }
 

@@ -3,11 +3,11 @@ use rupa::migrate::{
     VersionScheme,
 };
 
-use super::support::{planned, script, supports, transactional};
-use super::{Apply, Harness, Session, catalog, versions};
+use super::support::{planned, policy, script, supports, transactional};
+use super::{Apply, Harness, Inspect, Session, catalog, versions};
 use crate::migrations::fixture::{
-    ApplicationFailure, Body, CreateNotes, Failing, FailingError, Mixed, Normalize, Plans,
-    with_policy,
+    ApplicationFailure, Body, CreateNotes, Failing, FailingError, Mixed, Normalize, Plans, code,
+    sql, with_policy,
 };
 
 pub(super) fn case_mixed_apply_records_history_and_never_replays<H: Harness>(h: &mut H) {
@@ -108,6 +108,61 @@ pub(super) fn case_changed_applied_body_is_rejected_before_pending_work<H: Harne
         }) if matches!(blockers.as_slice(), [Blocker::Changed { .. }])
     ));
     assert_eq!(wait!(h, session.history()).expect("history").len(), 1);
+    assert!(!h.table_exists("forbidden"));
+}
+
+pub(super) fn case_an_edited_scripted_body_keeps_its_checksum<H: Harness>(h: &mut H) {
+    let original = [code("1", "CREATE TABLE kept (id INTEGER);", policy::<H>())];
+    let edited = [
+        code("1", "CREATE TABLE edited (id INTEGER);", policy::<H>()),
+        code("2", "CREATE TABLE added (id INTEGER);", policy::<H>()),
+    ];
+    let edited = catalog(&edited);
+
+    let mut session = h.connect();
+    wait!(h, session.apply(&catalog(&original))).expect("initial apply");
+
+    let status = wait!(h, edited.status(h.connect())).expect("status");
+
+    assert!(
+        status.blockers.is_empty(),
+        "a scripted migration's code is not checksummed: {:?}",
+        status.blockers
+    );
+    assert_eq!(
+        versions(&wait!(h, session.apply(&edited)).expect("apply after the edit")),
+        ["2"],
+        "the edited body never runs again; only the new migration does"
+    );
+    assert!(!h.table_exists("edited"));
+    assert!(h.table_exists("added"));
+}
+
+pub(super) fn case_an_edited_sql_script_is_rejected<H: Harness>(h: &mut H) {
+    let original = [Planned(sql(
+        "1",
+        "CREATE TABLE kept (id INTEGER);",
+        policy::<H>(),
+    ))];
+    let edited = [
+        Planned(sql("1", "CREATE TABLE kept (id TEXT);", policy::<H>())),
+        Planned(sql(
+            "2",
+            "CREATE TABLE forbidden (id INTEGER);",
+            policy::<H>(),
+        )),
+    ];
+
+    let mut session = h.connect();
+    wait!(h, session.apply(&catalog(&original))).expect("initial apply");
+
+    assert!(matches!(
+        wait!(h, session.apply(&catalog(&edited))),
+        Err(RunError::Infrastructure {
+            source: Error::Blocked(blockers),
+            ..
+        }) if matches!(blockers.as_slice(), [Blocker::Changed { .. }])
+    ));
     assert!(!h.table_exists("forbidden"));
 }
 

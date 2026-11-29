@@ -107,6 +107,10 @@ macro_rules! migration_catalog {
                 match self { $( Self::$variant(value) => $crate::MigrationInfo::info(value), )+ }
             }
 
+            fn source(&self) -> Option<&'static str> {
+                match self { $( Self::$variant(value) => $crate::MigrationInfo::source(value), )+ }
+            }
+
             fn planned(&self) -> Option<$crate::Plan> {
                 match self { $( Self::$variant(value) => $crate::MigrationInfo::planned(value), )+ }
             }
