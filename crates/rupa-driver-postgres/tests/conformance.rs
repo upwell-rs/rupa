@@ -55,7 +55,7 @@ fn conformance() {
             PgExecutor::new(postgres::Client::connect(&url, postgres::NoTls).expect("connect"))
         })
         .collect();
-    rupa_conformance::run_concurrent_upserts(&writers, 50);
+    rupa_conformance::run_concurrent_upserts(&writers, 50, |_| false);
 
     // Again through the registry: an r2d2 pool behind a type-erased `Database`.
     let config = DbConfig::new(&url)
