@@ -13,11 +13,12 @@ pub struct Extension {
     name: &'static str,
 }
 
-/// An extension name that is not a plain lowercase identifier: 1 to 63
-/// bytes of `a`-`z`, `0`-`9` and `_`, not starting with a digit.
+/// An extension name that is not a plain lowercase name: 1 to 63 bytes of
+/// `a`-`z`, `0`-`9`, `_` and `-` (as in `uuid-ossp`), not starting with a
+/// digit. The name is always written double-quoted, so `-` is safe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "`{0}` is not a valid extension name: use 1 to 63 of a-z, 0-9 and _, not starting with a digit"
+    "`{0}` is not a valid extension name: use 1 to 63 of a-z, 0-9, _ and -, not starting with a digit"
 )]
 pub struct InvalidExtension(pub &'static str);
 
@@ -52,7 +53,7 @@ impl Extension {
         }
 
         while i < bytes.len() {
-            if !matches!(bytes[i], b'a'..=b'z' | b'0'..=b'9' | b'_') {
+            if !matches!(bytes[i], b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-') {
                 return Err(InvalidExtension(name));
             }
 

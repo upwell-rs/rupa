@@ -503,8 +503,8 @@ rupa never installs an extension on its own. A plan creates it explicitly,
 before the indexes that need it, with `PgPlanExt::create_extension`
 (`CREATE EXTENSION IF NOT EXISTS "<name>"`); `drop_extension` is the reverse.
 Without that step PostgreSQL rejects the class when the migration runs. An
-`Extension` name is checked when it is built (1 to 63 of `a`-`z`, `0`-`9` and
-`_`, not starting with a digit: `Extension::new` fails a `const` build,
+`Extension` name is checked when it is built (1 to 63 of `a`-`z`, `0`-`9`, `_`
+and `-`, as in `uuid-ossp`, not starting with a digit: `Extension::new` fails a `const` build,
 `Extension::try_new` returns `InvalidExtension`), so the SQL never holds
 unchecked text.
 
