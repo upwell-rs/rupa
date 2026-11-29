@@ -46,6 +46,9 @@ typed `ConflictError` before any backend sees the statement. See
 
 - `builder`, `expr`, `column`, `join` build `Query<R>` values; `ir` is what
   they produce and what renderers and the memory backend consume.
+- `key` holds `IdArg`, the keys by-id lookups accept: the id, or a borrowed
+  form of it (`&str`, `&[u8]`, a tuple of keys). A key its id cannot hold
+  refuses the query with `ResultError::Key` before it runs.
 - `schema` is the dialect-free DDL model (tables, columns, keys, indexes)
   that migration plans hold, with builders from literals or entity metadata.
 - `exec`, `tx`, `pool`, `security` are the runtime contracts. Each has a sync
