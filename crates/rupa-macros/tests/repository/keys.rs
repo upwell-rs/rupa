@@ -182,3 +182,88 @@ fn core_lookups_take_borrowed_keys_without_the_facade() {
         })))
     );
 }
+
+/// A setting keyed by its stack and its own key.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
+#[entity(table = "entries")]
+pub struct Entry {
+    #[id]
+    stack: VarChar<8>,
+    #[id]
+    key: String,
+    value: String,
+}
+
+#[repository]
+pub trait Entries {
+    #[query(get)]
+    fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, DynError>;
+
+    #[query(get)]
+    fn entry_by_owned(&self, key: &(VarChar<8>, String)) -> Result<Option<Entry>, DynError>;
+
+    #[query(delete, entity = Entry)]
+    fn remove_entry(&self, key: (&str, &str)) -> Result<bool, DynError>;
+}
+
+/// The same composite lookup as a dyn-compatible async repository.
+#[repository]
+pub trait AsyncEntries: Send + Sync {
+    #[query(get)]
+    async fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, DynError>;
+}
+
+fn entry_db() -> MemoryDb {
+    let mut db = MemoryDb::new();
+    let entries =
+        [("main", "a.b", "one"), ("dev", "a.b", "two")].map(|(stack, key, value)| Entry {
+            stack: VarChar::new(stack).expect("fits"),
+            key: key.into(),
+            value: value.into(),
+        });
+
+    db.register::<Entry>();
+    insert::<Entry>()
+        .values(&entries)
+        .affected()
+        .execute(&db)
+        .expect("entries inserted");
+
+    db
+}
+
+#[test]
+fn by_id_methods_take_borrowed_composite_keys() {
+    let db = entry_db();
+    let repo = EntriesRepo::new(&db);
+    let owned = (VarChar::new("dev").expect("fits"), String::from("a.b"));
+
+    let main = repo.entry(("main", "a.b")).expect("get runs");
+    let dev = repo.entry_by_owned(&owned).expect("get runs");
+    let missing = repo.entry(("main", "a.c")).expect("get runs");
+    let refused = repo.entry(("much-too-long", "a.b")).expect_err("refused");
+
+    assert_eq!(main.map(|e| e.value), Some("one".into()));
+    assert_eq!(dev.map(|e| e.value), Some("two".into()));
+    assert_eq!(missing, None);
+    assert_eq!(
+        refused.result_error(),
+        Some(&ResultError::Key(KeyError::Text(TooLong {
+            max: 8,
+            len: 13
+        })))
+    );
+    assert!(repo.remove_entry(("dev", "a.b")).expect("delete runs"));
+    assert!(!repo.remove_entry(("dev", "a.b")).expect("delete runs"));
+    assert!(repo.entry(("main", "a.b")).expect("get runs").is_some());
+}
+
+#[test]
+fn async_by_id_methods_take_borrowed_composite_keys() {
+    let db = entry_db().into_async();
+    let repo: &dyn AsyncEntries = &AsyncEntriesRepo::new(&db);
+
+    let found = pollster::block_on(repo.entry(("dev", "a.b"))).expect("get runs");
+
+    assert_eq!(found.map(|e| e.value), Some("two".into()));
+}
