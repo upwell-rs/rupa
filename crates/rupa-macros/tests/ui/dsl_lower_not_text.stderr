@@ -1,0 +1,22 @@
+error[E0277]: `i64` is not text
+  --> tests/ui/dsl_lower_not_text.rs:10:18
+   |
+10 | #[query(filter = dsl::lower(id) == $n)]
+   |                  ^^^^^^^^^^ the trait `rupa::Text` is not implemented for `i64`
+   |
+   = note: text functions and text casts take `String` or `VarChar<N>`
+help: the following other types implement trait `rupa::Text`
+  --> $WORKSPACE/crates/rupa-core/src/value.rs
+   |
+   | impl Text for String {}
+   | ^^^^^^^^^^^^^^^^^^^^ `std::string::String`
+   |
+  ::: $WORKSPACE/crates/rupa-core/src/varchar/mod.rs
+   |
+   | impl<const N: usize> Text for VarChar<N> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::VarChar<N>`
+note: required by a bound in `lower`
+  --> $WORKSPACE/crates/rupa-dsl-std/src/lib.rs
+   |
+   | pub fn lower<T: Text = String>(s: Expr<T>) -> Expr<T> {
+   |                 ^^^^ required by this bound in `lower`

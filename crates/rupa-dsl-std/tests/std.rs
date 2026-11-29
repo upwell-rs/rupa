@@ -1,6 +1,6 @@
 use rupa_core::dialect::{Dialect, DialectId, DynDialect, MySql, Postgres, Sqlite};
 use rupa_core::ir::{ColumnRef, DslCall, ExprNode, FromClause, Select, Statement, TableRef};
-use rupa_core::{DslError, Expr, ExprOps, Value};
+use rupa_core::{DslError, Expr, ExprOps, Value, VarChar};
 use rupa_dsl_std::*;
 use rupa_sql::RenderCache;
 use serde_json::json;
@@ -109,6 +109,58 @@ fn text_function_calls_share_one_cache_shape() {
 
         assert_eq!(first.sql, second.sql, "{:?}", dialect.id());
         assert_eq!(second.params, [Value::Text("bob".into())]);
+        assert_eq!(
+            cache.stats().hits,
+            1,
+            "{:?} {:?}",
+            dialect.id(),
+            cache.stats()
+        );
+        assert_eq!(cache.stats().entries, 1, "{:?}", dialect.id());
+    }
+}
+
+/// `lower` and `upper` give back the text type they are given, and a
+/// bounded result stays comparable and orderable.
+#[test]
+fn text_functions_keep_their_input_text_type() {
+    let lowered: Expr<VarChar<64>> = lower(col::<VarChar<64>>("nick"));
+    let raised: Expr<VarChar<64>> = upper(lowered.clone());
+    let unbounded: Expr<String> = lower(col::<String>("email"));
+    let nullable: Expr<String> = upper(col::<Option<String>>("email"));
+
+    assert_eq!(
+        rendered(raised.eq("ADA"), &MySql),
+        "SELECT 1 FROM `t` WHERE upper(lower(`nick`)) = ?  -- Text(\"ADA\")"
+    );
+    assert_eq!(lowered.asc().expr, lower(col::<String>("nick")).into_node());
+    assert_eq!(
+        unbounded.into_node(),
+        lower(col::<String>("email")).into_node()
+    );
+    assert_eq!(
+        nullable.into_node(),
+        upper(col::<String>("email")).into_node()
+    );
+}
+
+/// A call over bounded text is the same definition's call as one over
+/// unbounded text, and shares its cached statement.
+#[test]
+fn bounded_and_unbounded_calls_share_one_cache_shape() {
+    for dialect in SQL_DIALECTS {
+        let cache = RenderCache::new(8);
+
+        cache
+            .render(&select(lower(col::<String>("email")).eq("ada")), dialect)
+            .expect("renders");
+        cache
+            .render(
+                &select(lower(col::<VarChar<120>>("email")).eq("bob")),
+                dialect,
+            )
+            .expect("renders");
+
         assert_eq!(
             cache.stats().hits,
             1,
