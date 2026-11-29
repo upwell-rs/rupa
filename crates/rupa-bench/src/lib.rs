@@ -3,9 +3,7 @@
 //! Run them with `cargo bench -p rupa-bench`; see `docs/benchmarks.md` for
 //! what each one measures and how to compare against a saved baseline.
 
-use rupa::core::DialectId;
 use rupa::prelude::*;
-use rupa::sql::script::{Backslash, Grammar, Script, TokenKind, Tokens};
 use serde::{Deserialize, Serialize};
 
 pub mod allocs;
@@ -85,59 +83,6 @@ CREATE TABLE users (
     active BOOLEAN NOT NULL,
     prefs  JSON NOT NULL
 );";
-
-/// The statements of one of the DDL scripts above, split by [`Script`] for
-/// PostgreSQL and MySQL. [`Script`] never splits SQLite, whose trigger
-/// bodies hold unquoted `;`, so the trigger-free SQLite schema is cut at the
-/// shared lexer's terminators instead.
-///
-/// # Panics
-///
-/// When the script cannot be split exactly, or `dialect` runs no SQL.
-pub fn ddl_statements(sql: &str, dialect: DialectId) -> Vec<&str> {
-    let grammar = match dialect {
-        DialectId::Postgres => Grammar::Postgres,
-        DialectId::MySql => Grammar::MySql(Backslash::Unknown),
-        DialectId::Sqlite => return sqlite_statements(sql),
-        other => panic!("no SQL scripts for the {other:?} dialect"),
-    };
-    let script = Script::parse(sql, grammar).unwrap_or_else(|e| panic!("DDL script: {e}"));
-
-    script.statements().collect()
-}
-
-/// Cuts a trigger-free SQLite script at each terminator.
-fn sqlite_statements(sql: &str) -> Vec<&str> {
-    let mut statements = Vec::new();
-    let mut start = 0;
-    let mut significant = false;
-
-    for token in Tokens::new(sql, Grammar::Sqlite) {
-        let token = token.unwrap_or_else(|e| panic!("DDL script: {e}"));
-
-        assert!(
-            !(token.kind() == TokenKind::Word && token.text().eq_ignore_ascii_case("trigger")),
-            "SQLite DDL scripts cannot define triggers"
-        );
-
-        if token.kind() == TokenKind::Terminator {
-            if significant {
-                statements.push(&sql[start..token.at()]);
-            }
-
-            start = token.range().end;
-            significant = false;
-        } else {
-            significant |= token.is_significant();
-        }
-    }
-
-    if significant {
-        statements.push(&sql[start..]);
-    }
-
-    statements
-}
 
 /// `n` distinct users; every third is inactive.
 pub fn new_users(n: usize) -> Vec<NewUser> {

@@ -30,10 +30,10 @@ use std::time::{Duration, Instant};
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterion_main};
 use rupa::prelude::*;
-use rupa::{AsyncExecutor, Database, DbConfig, Dialect};
+use rupa::sql::script::{Backslash, Grammar, Script};
+use rupa::{Database, DbConfig};
 use rupa_bench::{
-    MYSQL_DDL, NewUser, POSTGRES_DDL, Prefs, SQLITE_DDL, User, Users, UsersRepo, ddl_statements,
-    new_users,
+    MYSQL_DDL, NewUser, POSTGRES_DDL, Prefs, SQLITE_DDL, User, Users, UsersRepo, new_users,
 };
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
@@ -81,9 +81,9 @@ async fn connect(url: &str, driver: &str) -> Database {
     panic!("cannot connect {driver} to {url}");
 }
 
-async fn seed(db: &Database, ddl: &'static str) {
+async fn seed(db: &Database, ddl: &'static str, grammar: Grammar) {
     let conn = db.get().await.unwrap();
-    for statement in ddl_statements(ddl, conn.dialect().id()) {
+    for statement in Script::parse(ddl, grammar).unwrap().statements() {
         raw()
             .sql(statement)
             .execute::<u64>()
@@ -155,7 +155,7 @@ async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
 
     if let Some(url) = &postgres {
         let pg = connect(url, "postgres").await;
-        seed(&pg, POSTGRES_DDL).await;
+        seed(&pg, POSTGRES_DDL, Grammar::Postgres).await;
         add("postgres", pg, true, false);
         add(
             "sqlx-postgres",
@@ -167,7 +167,7 @@ async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
 
     if let Some(url) = mysql_url(servers).await {
         let my = connect(&url, "mysql").await;
-        seed(&my, MYSQL_DDL).await;
+        seed(&my, MYSQL_DDL, Grammar::MySql(Backslash::Unknown)).await;
         add("mysql", my, true, true);
         add("sqlx-mysql", connect(&url, "sqlx-mysql").await, true, false);
     }
@@ -184,7 +184,7 @@ async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
         }))
         .unwrap();
         let db = rupa::connect(&config).await.unwrap();
-        seed(&db, SQLITE_DDL).await;
+        seed(&db, SQLITE_DDL, Grammar::Sqlite).await;
         add(driver, db, true, driver == "sqlite");
     }
 
