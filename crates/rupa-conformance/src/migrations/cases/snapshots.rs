@@ -1,11 +1,12 @@
+use rupa::DialectId;
 use rupa::migrate::{
     Adoption, AdoptionError, Blocker, CoverageSource, Error, Policy, Provenance, Recovery,
     RecoveryAction, RevertTarget, RunError,
 };
 
 use super::support::{
-    ALLOW_LATE, blocked, history, replay, script, snapshot_of, supports, through, transactional,
-    undoable, version,
+    ALLOW_LATE, blocked, dialect, history, replay, script, snapshot_of, supports, through,
+    transactional, undoable, version,
 };
 use super::{Adopt, Apply, Harness, Inspect, Recover, Revert, catalog, versions};
 use crate::migrations::fixture::{Body, snapshot, with_policy};
@@ -214,6 +215,98 @@ pub(super) fn case_snapshot_and_replay_reach_the_same_state<H: Harness>(h: &mut 
         state(h),
         snapshotted,
         "both paths reach the same owned state"
+    );
+}
+
+/// Columns, `NOT NULL` columns and indexes of `table` in the owned
+/// namespace, read from the engine's catalog.
+fn shape<H: Harness>(h: &H, table: &str) -> [i64; 3] {
+    let [columns, required, indexes] = match dialect(h) {
+        DialectId::Postgres => [
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '{t}'",
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '{t}' AND is_nullable = 'NO'",
+            "SELECT count(*) FROM pg_indexes WHERE schemaname = current_schema() AND tablename = '{t}'",
+        ],
+        DialectId::MySql => [
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = '{t}'",
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = '{t}' AND is_nullable = 'NO'",
+            "SELECT count(DISTINCT index_name) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = '{t}'",
+        ],
+        _ => [
+            "SELECT count(*) FROM pragma_table_info('{t}')",
+            "SELECT count(*) FROM pragma_table_info('{t}') WHERE \"notnull\" = 1",
+            "SELECT count(*) FROM pragma_index_list('{t}')",
+        ],
+    };
+
+    [columns, required, indexes].map(|sql| h.count(&sql.replace("{t}", table)))
+}
+
+pub(super) fn case_snapshot_and_replay_reach_the_same_schema_and_data<H: Harness>(h: &mut H) {
+    let entries = [
+        script::<H>(
+            "1",
+            "CREATE TABLE t1 (id INTEGER NOT NULL, title VARCHAR(20)); \
+             INSERT INTO t1 (id, title) VALUES (1, 'one'), (2, 'two');",
+        ),
+        script::<H>(
+            "2",
+            "ALTER TABLE t1 ADD COLUMN label VARCHAR(20) NOT NULL DEFAULT 'old'; \
+             UPDATE t1 SET label = 'kept' WHERE id = 1; \
+             CREATE INDEX t1_label ON t1 (label); \
+             CREATE TABLE t2 (id INTEGER NOT NULL);",
+        ),
+        script::<H>(
+            "3",
+            "INSERT INTO t1 (id, title) VALUES (3, 'three'); \
+             INSERT INTO t2 (id) SELECT id FROM t1 WHERE label = 'old';",
+        ),
+        snapshot_of::<H>(
+            "2",
+            "CREATE TABLE t1 (id INTEGER NOT NULL, title VARCHAR(20), label VARCHAR(20) NOT NULL DEFAULT 'old'); \
+             INSERT INTO t1 (id, title, label) VALUES (1, 'one', 'kept'), (2, 'two', 'old'); \
+             CREATE INDEX t1_label ON t1 (label); \
+             CREATE TABLE t2 (id INTEGER NOT NULL);",
+        ),
+    ];
+    let state = |h: &H| {
+        (
+            shape(h, "t1"),
+            shape(h, "t2"),
+            [
+                h.count("SELECT count(*) FROM t1"),
+                h.count("SELECT coalesce(sum(id), 0) FROM t1"),
+                h.count("SELECT count(*) FROM t1 WHERE label = 'old'"),
+                h.count(
+                    "SELECT coalesce(sum(id), 0) FROM t1 WHERE label = 'kept' AND title = 'one'",
+                ),
+                h.count("SELECT count(*) FROM t2"),
+                h.count("SELECT coalesce(sum(id), 0) FROM t2"),
+            ],
+        )
+    };
+
+    let snapshotted = wait!(h, catalog(&entries).apply(h.connect())).expect("snapshot and tail");
+    let from_snapshot = state(h);
+
+    h.reset();
+
+    let replayed =
+        wait!(h, catalog(&entries).apply_with(h.connect(), &replay("3"))).expect("full replay");
+    let from_replay = state(h);
+
+    assert_eq!(snapshotted.snapshot, Some(version("2")));
+    assert_eq!(versions(&snapshotted), ["3"]);
+    assert!(replayed.snapshot.is_none());
+    assert_eq!(versions(&replayed), ["1", "2", "3"]);
+    assert_eq!(
+        from_snapshot,
+        ([3, 2, 1], [1, 1, 0], [3, 6, 2, 1, 2, 5]),
+        "the tail ran on the snapshot's schema, default included"
+    );
+    assert_eq!(
+        from_replay, from_snapshot,
+        "both paths reach the same schema and data"
     );
 }
 

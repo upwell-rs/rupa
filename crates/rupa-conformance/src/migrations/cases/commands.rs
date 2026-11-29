@@ -2,7 +2,7 @@ use rupa::DialectId;
 use rupa::migrate::commands::{Command, Exit, Format, Redactor, Report};
 use rupa::migrate::{Adoption, ApplyOptions, Engine, Recovery, RecoveryAction, RevertTarget};
 
-use super::support::{dialect, history, script, undoable, version};
+use super::support::{ALLOW_LATE, dialect, history, script, snapshot_of, undoable, version};
 use super::{Harness, catalog, operate, unreachable};
 use crate::migrations::fixture::Body;
 
@@ -124,6 +124,117 @@ pub(super) fn case_assertion_commands_keep_their_audit_and_refuse_without_writin
         ),
         1,
         "the adoption is audited"
+    );
+}
+
+/// `outcome` rendered for people and as its JSON document.
+fn rendered(outcome: &rupa::migrate::commands::Outcome<'_>) -> (String, serde_json::Value) {
+    let human = outcome.render(Format::Human, &Redactor::new());
+    let json = serde_json::from_str(&outcome.render(Format::Json, &Redactor::new())).expect("JSON");
+
+    (human, json)
+}
+
+/// The installed lines of a human status report, without their ranks and
+/// checksums, which differ between engines.
+fn installed(human: &str) -> Vec<String> {
+    human
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix('#'))
+        .filter_map(|line| {
+            let mut fields = line.split(' ').skip(1);
+
+            Some(format!("{} {}", fields.next()?, fields.next()?))
+        })
+        .collect()
+}
+
+pub(super) fn case_reports_show_the_actual_order_and_the_coverage<H: Harness>(h: &mut H) {
+    let entries = [
+        script::<H>("1", "CREATE TABLE r1 (id INTEGER);"),
+        script::<H>("2", "CREATE TABLE r2 (id INTEGER);"),
+        script::<H>("3", "CREATE TABLE r3 (id INTEGER);"),
+        snapshot_of::<H>(
+            "2",
+            "CREATE TABLE r1 (id INTEGER); CREATE TABLE r2 (id INTEGER);",
+        ),
+    ];
+    let incrementals = catalog(&entries[..3]);
+    let without_two = [entries[0], entries[2]];
+    let with_snapshot = catalog(&entries);
+
+    operate(
+        h,
+        &catalog(&without_two),
+        &Command::Apply(ApplyOptions::DEFAULT),
+    );
+
+    let strict = operate(h, &incrementals, &Command::Apply(ApplyOptions::DEFAULT));
+    let late = operate(h, &incrementals, &Command::Apply(ALLOW_LATE));
+    let status = operate(h, &incrementals, &Command::Status);
+    let (strict_human, strict_json) = rendered(&strict);
+    let (late_human, late_json) = rendered(&late);
+    let (status_human, status_json) = rendered(&status);
+
+    assert_eq!(strict.exit(), Exit::Blocked, "{strict_human}");
+    assert!(
+        strict_human.contains("2 is pending below an installed version (late)"),
+        "{strict_human}"
+    );
+    assert_eq!(strict_json["failure"]["blockers"][0]["kind"], "late");
+    assert_eq!(late.exit(), Exit::Success, "{late_human}");
+    assert!(
+        late_human.contains("  applied: 2\n  ran late, by permission: 2\n"),
+        "{late_human}"
+    );
+    assert_eq!(late_json["report"]["late"], serde_json::json!(["2"]));
+    assert_eq!(
+        installed(&status_human),
+        ["1 executed", "3 executed", "2 executed"],
+        "{status_human}"
+    );
+    assert_eq!(
+        status_json["report"]["history"]
+            .as_array()
+            .map(|entries| entries
+                .iter()
+                .map(|entry| entry["version"].clone())
+                .collect::<Vec<_>>()),
+        Some(vec!["1".into(), "3".into(), "2".into()]),
+        "history lists the actual installation order"
+    );
+
+    h.reset();
+
+    let initialized = operate(h, &with_snapshot, &Command::Apply(ApplyOptions::DEFAULT));
+    let covered = operate(h, &with_snapshot, &Command::Status);
+    let (initialized_human, initialized_json) = rendered(&initialized);
+    let (covered_human, covered_json) = rendered(&covered);
+
+    assert_eq!(initialized.exit(), Exit::Success, "{initialized_human}");
+    assert!(
+        initialized_human.contains(
+            "  initialized from snapshot 2\n  covered by the snapshot, not run: 1, 2\n  applied: 3\n"
+        ),
+        "{initialized_human}"
+    );
+    assert_eq!(initialized_json["report"]["snapshot"], "2");
+    assert_eq!(
+        initialized_json["report"]["covered"],
+        serde_json::json!(["1", "2"])
+    );
+    assert!(
+        covered_human.contains("  covered by snapshot 2 (#")
+            && covered_human.contains(", executed): 1, 2\n"),
+        "{covered_human}"
+    );
+    assert_eq!(
+        covered_json["report"]["coverage"]["source"]["kind"],
+        "snapshot"
+    );
+    assert_eq!(
+        covered_json["report"]["coverage"]["source"]["provenance"],
+        "executed"
     );
 }
 

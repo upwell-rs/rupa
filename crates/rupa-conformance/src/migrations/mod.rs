@@ -67,6 +67,7 @@ macro_rules! all_cases {
                 case_a_managed_target_never_runs_a_newer_snapshot,
                 case_only_a_never_initialized_journal_starts_from_a_snapshot,
                 case_snapshot_and_replay_reach_the_same_state,
+                case_snapshot_and_replay_reach_the_same_schema_and_data,
                 case_work_added_at_or_below_a_snapshot_is_uncovered,
                 case_covered_sources_must_stay_unchanged_and_present,
                 case_a_revert_stops_at_the_snapshot_boundary,
@@ -81,6 +82,7 @@ macro_rules! all_cases {
                 case_inspection_commands_never_write_or_run_bodies,
                 case_commands_apply_and_revert_through_the_library_engine,
                 case_assertion_commands_keep_their_audit_and_refuse_without_writing,
+                case_reports_show_the_actual_order_and_the_coverage,
                 case_offline_commands_never_connect,
             ],
             schema: [
