@@ -238,4 +238,4 @@ milestone in [`docs/design`](docs/design).
   with startup migrations, repository providers and migration commands are
   done. Scope-dependent integration waits for Upwell's scopes epic.
 
-Requires Rust 1.99. Licensed under MIT OR Apache-2.0.
+Requires Rust 1.100. Licensed under MIT OR Apache-2.0.

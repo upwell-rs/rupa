@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
       - uses: Swatinem/rust-cache@v2
       # Each facade feature must build on its own, as must no features at all.
       - run: |
@@ -69,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: ["1.99", nightly]
+        toolchain: ["1.100", nightly]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -80,7 +80,7 @@ jobs:
       # Includes the Docker-backed suites (Postgres, MySQL) and in-process
       # SQLite; .config/nextest.toml caps how many containers run at once.
       # trybuild snapshots are pinned to MSRV diagnostics; nightly wording drifts.
-      - if: matrix.toolchain == '1.99'
+      - if: matrix.toolchain == '1.100'
         run: cargo nextest run --profile ci --workspace --features rupa/full
       - if: matrix.toolchain == 'nightly'
         run: cargo nextest run --profile ci --workspace --features rupa/full -E 'not test(ui)'
@@ -108,7 +108,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p rupa --features upwell
       # The migration plugin builds against Upwell pinned to a git commit.
@@ -125,7 +125,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
       - uses: Swatinem/rust-cache@v2
       - run: cargo bench -p rupa-bench --bench build_render --bench execute -- --quick --noplot
       - uses: actions/upload-artifact@v4
