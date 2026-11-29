@@ -183,6 +183,112 @@ fn reaching_application_code_or_foreign_files_is_rejected() {
 }
 
 #[test]
+fn includes_nested_in_macros_and_attributes_are_checked() {
+    let nested = helper(&["slug.rs"]);
+    let directory = Layout::Directory {
+        depth: 1,
+        relative: &nested,
+    };
+    let outside = || Violation::Include("../seed.sql".into());
+    let cases = [
+        (
+            "fn up() -> String { format!(\"{}\", include_str!(\"../seed.sql\")) }",
+            Layout::File,
+            outside(),
+        ),
+        (
+            "fn up() -> String { format!(\"{}\", std::include_str!(\"../seed.sql\")) }",
+            directory,
+            outside(),
+        ),
+        (
+            "fn up() { let v = vec![concat!(\"a\", include_str!(\"../seed.sql\"))]; }",
+            Layout::File,
+            outside(),
+        ),
+        (
+            "const B: &[u8] = &[0; include_bytes!(\"../seed.sql\").len()];",
+            Layout::File,
+            outside(),
+        ),
+        (
+            "fn up() { println!(\"{}\", include!(\"../seed.sql\")); }",
+            Layout::File,
+            outside(),
+        ),
+        (
+            "#[doc = include_str!(\"../seed.sql\")]\nfn up() {}",
+            Layout::File,
+            outside(),
+        ),
+        (
+            "#![doc = include_str!(\"../seed.sql\")]\nfn up() {}",
+            Layout::File,
+            outside(),
+        ),
+        (
+            "#[cfg_attr(all(), doc = include_str!(\"../seed.sql\"))]\nfn up() {}",
+            Layout::File,
+            outside(),
+        ),
+        (
+            "#[app::audited(include_str!(\"../seed.sql\"))]\nfn up() {}",
+            Layout::File,
+            outside(),
+        ),
+        (
+            "macro_rules! seed { () => { include_str!(\"../seed.sql\") } }",
+            Layout::File,
+            outside(),
+        ),
+        (
+            "macro_rules! seed { ($p:literal) => { include_str!($p) } }",
+            Layout::File,
+            Violation::Include("$ p".into()),
+        ),
+        (
+            "use std::include_str as seed;\nconst S: &str = seed!(\"../seed.sql\");",
+            Layout::File,
+            Violation::IncludeRename("std::include_str".into()),
+        ),
+        (
+            "#[cfg_attr(all(), path = \"../shared.rs\")]\nmod shared {}",
+            directory,
+            Violation::PathAttribute,
+        ),
+        (
+            "#[cfg_attr(unix, cfg_attr(all(), path = \"../shared.rs\"))]\nmod shared;",
+            directory,
+            Violation::PathAttribute,
+        ),
+        (
+            "mod inner { #[path = \"../../shared.rs\"] mod shared; }",
+            directory,
+            Violation::PathAttribute,
+        ),
+    ];
+
+    for (source, layout, expected) in cases {
+        assert_eq!(violation(source, layout), Some(expected), "{source}");
+    }
+
+    let root = helper(&["mod.rs"]);
+    let inside = Layout::Directory {
+        depth: 0,
+        relative: &root,
+    };
+
+    assert_eq!(
+        violation(
+            "fn up() -> String { format!(\"{}\", include_str!(\"data/seed.sql\")) }",
+            inside,
+        ),
+        None,
+        "a nested include of a hashed file stays allowed"
+    );
+}
+
+#[test]
 fn unparsable_sources_report_their_logical_path() {
     let error = check("2_broken.rs", "fn {", Layout::File).expect_err("parse failure");
 

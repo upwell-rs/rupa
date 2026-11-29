@@ -138,4 +138,10 @@ pub enum Violation {
     /// An `include*!` path leaves the migration's files.
     #[error("`{0}` includes a file outside this migration; move it into a directory migration")]
     Include(String),
+    /// A `use` renames an `include*!` macro, whose calls the check could
+    /// then no longer recognize.
+    #[error(
+        "`{0}` renames an include macro; call `include_str!`/`include_bytes!`/`include!` by name"
+    )]
+    IncludeRename(String),
 }
