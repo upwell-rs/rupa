@@ -272,8 +272,14 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
   statement and `clean` with `TxError::Poisoned` and reports `is_dirty`,
   so every pool's recycle discards it, which closes the session and so
   releases its locks. This follows the migration engine, which poisons a
-  connection after an uncertain outcome. A transaction-scoped
-  acquisition needs none of this: the transaction's end settles it.
+  connection after an uncertain outcome. Where transaction scope is
+  emulated with session locks (MySQL, memory), a transaction `lock`
+  (timed or not) cancelled in flight follows the same rule:
+  `LockState::before` returns a `Sending` guard that poisons when dropped
+  without the statement's answer, the enclosing transaction fails with
+  `TxError::Poisoned`, and nothing is released on a guess. On PostgreSQL
+  (and SQLite, which refuses locks) the server owns transaction scope, so
+  the transaction's end settles a cancelled acquisition.
 - The IR is `Statement::Lock(LockStatement)`, rendered in
   `rupa-sql/src/writer/lock.rs` and never cached. PostgreSQL scopes
   locks to transactions itself (`pg_advisory_xact_lock`); MySQL's

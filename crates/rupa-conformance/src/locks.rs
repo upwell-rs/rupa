@@ -6,10 +6,10 @@ use std::cell::Cell;
 use std::fmt::Debug;
 use std::future::{Future, poll_fn};
 use std::pin::pin;
-use std::task::Poll;
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use rupa::core::Capability;
+use rupa::core::{Capability, DialectId};
 use rupa::lock::{LockKey, LockNamespace};
 use rupa::{AsyncTransaction, AsyncTransactional, AsyncTxConnection, Dialect};
 use rupa::{Transaction, Transactional, TxConnection, TxError};
@@ -372,6 +372,56 @@ where
     join(waiter, release).await;
 
     assert!(taken.get());
+}
+
+/// A transaction `lock` on `victim` cancelled while `holder` holds the key.
+/// Where transaction scope is emulated with session locks (MySQL, memory)
+/// the lock may or may not have been taken, so `victim` is poisoned: `clean`
+/// fails and its pool would discard it. PostgreSQL scopes the lock to the
+/// transaction itself, so nothing is poisoned. `victim` is consumed: a
+/// cancelled statement leaves it unusable either way.
+///
+/// For natively async drivers only: the holder keeps the key, so the
+/// victim's statement cannot be answered and its first poll is always
+/// pending. A sync driver behind `Blocking` would block in that poll.
+pub async fn cancelled_lock<E>(holder: &E, victim: E)
+where
+    E: AsyncTransactional + AsyncTxConnection,
+    E::Error: From<TxError> + Debug,
+{
+    use rupa::lock::asynchronous::{Locking as _, SessionLocking as _};
+
+    let _deadline = Deadline::new("cancelled_lock", LOCK_DEADLINE);
+    let k = key("cancelled", 0);
+    let emulated = holder.dialect().id() != DialectId::Postgres;
+    let held = holder.lock_session(k).await.expect("taken");
+    let tx = victim.begin().await.expect("begun");
+
+    {
+        let mut lock = pin!(tx.lock(k));
+        let mut cx = Context::from_waker(Waker::noop());
+
+        assert!(
+            lock.as_mut().poll(&mut cx).is_pending(),
+            "waits while the key is held"
+        );
+    }
+
+    assert_eq!(
+        victim.is_dirty(),
+        emulated,
+        "poisoned exactly where transaction scope is emulated"
+    );
+
+    if emulated {
+        let error = format!("{:?}", victim.clean().await.expect_err("poisoned"));
+
+        assert!(error.contains("Poisoned"), "{error}");
+    }
+
+    drop(tx);
+    drop(victim);
+    held.unlock().await.expect("unlocked");
 }
 
 /// The sync API on two sync connections: timed waits give up, a blocking

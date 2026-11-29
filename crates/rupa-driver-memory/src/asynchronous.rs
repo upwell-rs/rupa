@@ -99,8 +99,7 @@ impl AsyncExecutor for AsyncMemoryDb {
         };
         let session = &self.0.session;
 
-        self.0.locks.before(statement);
-
+        let sending = self.0.locks.before(statement);
         let answer = match Step::of(lock, session) {
             Step::Ready(answer) => answer,
             Step::Wait(None) => {
@@ -124,7 +123,7 @@ impl AsyncExecutor for AsyncMemoryDb {
             }
         };
 
-        self.0.finish_lock(statement, answer)
+        self.0.finish_lock(sending, answer)
     }
 }
 
