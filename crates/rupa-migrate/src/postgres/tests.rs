@@ -5,19 +5,20 @@ use super::*;
 use crate::{Engine, Operation, Plan};
 
 #[test]
-fn extension_names_are_plain_lowercase_identifiers() {
-    for valid in ["pg_trgm", "btree_gist", "a", "x1_"] {
+fn extension_names_are_plain_lowercase_names() {
+    for valid in ["pg_trgm", "btree_gist", "a", "x1_", "uuid-ossp", "pg-trgm"] {
         assert_eq!(Extension::try_new(valid).map(Extension::name), Ok(valid));
     }
 
     for invalid in [
         "",
         "PgTrgm",
-        "pg-trgm",
         "1ext",
+        "1-ext",
         "pg_trgm\"; DROP TABLE x; --",
-        "uuid-ossp",
+        "uuid\"-ossp",
         "ext name",
+        "ext.name",
     ] {
         assert_eq!(Extension::try_new(invalid), Err(InvalidExtension(invalid)));
     }
@@ -27,6 +28,19 @@ fn extension_names_are_plain_lowercase_identifiers() {
     assert_eq!(LONGEST.len(), 64);
     assert!(Extension::try_new(LONGEST).is_err());
     assert!(Extension::try_new(&LONGEST[1..]).is_ok());
+}
+
+#[test]
+fn a_hyphenated_name_is_written_quoted() {
+    let plan = Plan::new().create_extension(Extension::new("uuid-ossp"));
+
+    assert_eq!(
+        plan.operations(),
+        [Operation::Native {
+            engine: Engine::Postgres,
+            sql: r#"CREATE EXTENSION IF NOT EXISTS "uuid-ossp""#.into(),
+        }]
+    );
 }
 
 #[test]
