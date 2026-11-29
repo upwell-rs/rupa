@@ -162,6 +162,13 @@ fn values_encode_and_decode_from_both_storage_forms() {
             .to_string(),
         "column `price`: 12345.678 exceeds NUMERIC(6,2): more than 4 digits before the point"
     );
+    assert_eq!(
+        Decimal::<6, 2>::from_value(Value::I64(5))
+            .expect("a small integer decodes")
+            .to_string(),
+        "0.05",
+        "every integer is taken as already scaled"
+    );
     assert!(Decimal::<6, 2>::from_value(Value::I64(1_000_000)).is_err());
     assert!(Decimal::<6, 2>::from_value(Value::F64(1.5)).is_err());
     assert!(Decimal::<6, 2>::from_value(Value::Text("1.5".into())).is_err());
@@ -185,15 +192,37 @@ fn serde_writes_a_string_and_checks_the_value_when_reading() {
 
 #[test]
 fn database_digits_parse_without_rounding() {
-    let thirty = "1.500000000000000000000000000000";
-    let excess = "0.000000000000000000000000000001";
+    let cast = "1.500000000000000000000000000000";
+    let past_the_cap = "0.000000000000000000000000000001";
+    let nonzero_29th = "1.50000000000000000000000000001";
+    let too_wide = "99999999999999999999999999999";
+    let too_many = |text: &str| Err(DecimalError::TooManyDigits(text.to_owned()));
+    let invalid = |text: &str| Err(DecimalError::Invalid(text.to_owned()));
 
-    assert_eq!(parse_digits("-12.50"), Some(exact("-12.50")));
-    assert_eq!(parse_digits("42"), Some(exact("42")));
-    assert_eq!(parse_digits(thirty), Some(exact("1.5")));
-    assert_eq!(parse_digits(excess), None);
-    assert_eq!(parse_digits("1e3"), None);
-    assert_eq!(parse_digits("abc"), None);
+    assert_eq!(parse_digits("-12.50"), Ok(exact("-12.50")));
+    assert_eq!(parse_digits("42"), Ok(exact("42")));
+    assert_eq!(parse_digits(cast), Ok(exact("1.5")));
+    assert_eq!(
+        parse_digits("-0.000000000000000000000000000000"),
+        Ok(exact("0"))
+    );
+
+    assert_eq!(parse_digits(past_the_cap), too_many(past_the_cap));
+    assert_eq!(parse_digits(nonzero_29th), too_many(nonzero_29th));
+    assert_eq!(parse_digits(too_wide), too_many(too_wide));
+    assert_eq!(parse_digits("1e3"), invalid("1e3"));
+    assert_eq!(parse_digits("abc"), invalid("abc"));
+    assert_eq!(parse_digits("-"), invalid("-"));
+    assert_eq!(parse_digits("1.2.3"), invalid("1.2.3"));
+    assert_eq!(
+        nonzero_29th.parse::<Decimal<28, 28>>().map(Decimal::get),
+        too_many(nonzero_29th),
+        "FromStr refuses it too"
+    );
+    assert_eq!(
+        DecimalError::TooManyDigits(nonzero_29th.to_owned()).to_string(),
+        "`1.50000000000000000000000000001` has more digits than the 28 a `Decimal` holds exactly"
+    );
 }
 
 #[test]
