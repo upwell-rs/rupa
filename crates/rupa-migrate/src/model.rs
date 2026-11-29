@@ -1,6 +1,8 @@
+use std::borrow::Cow;
+
 use rupa_core::schema::SchemaOp;
 
-use crate::Plan;
+use crate::{Engine, Plan};
 
 /// An immutable named file in the artifact's executable source closure.
 #[derive(Debug, Clone, Copy)]
@@ -105,6 +107,16 @@ pub enum Operation {
     Sql(&'static str),
     /// A portable schema change, rendered for the session's dialect.
     Schema(SchemaOp),
+    /// A script for one engine only, such as a PostgreSQL extension. The
+    /// plan stays portable: it knows the engine, not what the script does.
+    /// Validating or running it for another engine is refused before
+    /// anything executes ([`ValidationError::Native`](crate::ValidationError::Native)).
+    Native {
+        /// The engine the script is written for.
+        engine: Engine,
+        /// The script, in the engine's SQL.
+        sql: Cow<'static, str>,
+    },
 }
 
 /// A pure, inspectable migration; use [`Planned`] to execute it.

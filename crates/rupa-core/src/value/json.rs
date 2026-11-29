@@ -18,8 +18,9 @@ use crate::error::DecodeError;
 /// works where a [`ScalarColumn`] is expected: a literal table
 /// (`schema::column::<Json<Prefs>>("prefs")`), a bound value or an
 /// expression result. `Option<Json<T>>` stores `None` as SQL `NULL` and
-/// `Json<Option<T>>` stores it as JSON `null`. Its column takes `Gin` and the
-/// `JsonbPathOps` class; JSON path access needs a plain serde field.
+/// `Json<Option<T>>` stores it as JSON `null`. Its column takes `Gin` and
+/// PostgreSQL's `JsonbPathOps` class (`rupa_migrate::postgres`); JSON path
+/// access needs a plain serde field.
 ///
 /// Serde sees through the wrapper: `Json<T>` serializes as `T`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

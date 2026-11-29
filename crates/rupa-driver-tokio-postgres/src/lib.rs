@@ -57,6 +57,12 @@ use rupa_core::tx::{
 pub use driver::PgDriver;
 #[cfg(feature = "pool")]
 pub use pool::{PgConn, PgManager, PgPool, PgPoolTx};
+/// PostgreSQL schema features for migration plans: extension steps
+/// ([`PgPlanExt`]) and the operator classes they provide.
+#[cfg(feature = "migrations")]
+pub use rupa_migrate::postgres::{
+    BtreeGist, Extension, InvalidExtension, JsonbPathOps, PgPlanExt, TrgmOps,
+};
 use shared::{Param, PgRows};
 pub use shared::{PgError, STATEMENT_CACHE_CAPACITY, StatementCache};
 

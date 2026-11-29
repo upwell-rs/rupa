@@ -20,6 +20,8 @@ mod macros;
 mod model;
 mod options;
 mod plan;
+#[cfg(feature = "postgres")]
+pub mod postgres;
 #[cfg(feature = "protocol")]
 #[doc(hidden)]
 pub mod protocol;

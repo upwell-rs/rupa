@@ -14,14 +14,15 @@ pub struct Hash;
 /// A generalized inverted index (`USING gin`) over JSON columns of any type
 /// and [`Json<T>`] values, using PostgreSQL's default `jsonb_ops` class.
 /// PostgreSQL only. Text needs an operator class, so it is accepted only
-/// through [`IndexKind::on_with`] and [`TrgmOps`](super::TrgmOps).
+/// through [`IndexKind::on_with`] and a class such as PostgreSQL's
+/// `TrgmOps` (`rupa_migrate::postgres`).
 #[derive(Debug, Clone, Copy)]
 pub struct Gin;
 
 /// A generalized search tree (`USING gist`). PostgreSQL only. No built-in
 /// column type has a default GiST operator class, so no type is accepted
 /// here; columns take it through [`IndexKind::on_with`] and a class such as
-/// [`TrgmOps`](super::TrgmOps) or [`BtreeGist`](super::BtreeGist).
+/// PostgreSQL's `TrgmOps` or `BtreeGist` (`rupa_migrate::postgres`).
 #[derive(Debug, Clone, Copy)]
 pub struct Gist;
 

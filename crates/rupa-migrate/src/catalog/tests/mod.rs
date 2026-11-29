@@ -3,6 +3,7 @@ mod constraints;
 mod down;
 mod expressions;
 mod lowering;
+mod native;
 mod plans;
 mod snapshots;
 mod typed_tables;

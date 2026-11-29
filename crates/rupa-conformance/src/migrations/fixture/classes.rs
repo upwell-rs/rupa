@@ -4,9 +4,8 @@
 use rupa::Json;
 use rupa::VarChar;
 use rupa::migrate::Plan;
-use rupa::migrate::schema::{
-    BtreeGist, Extension, Gin, Gist, IndexKind, JsonbPathOps, Table, TrgmOps,
-};
+use rupa::migrate::postgres::{BtreeGist, Extension, JsonbPathOps, PgPlanExt, TrgmOps};
+use rupa::migrate::schema::{Gin, Gist, IndexKind, Table};
 
 use super::Meta;
 
@@ -47,7 +46,7 @@ pub fn create_classed_articles_without_extensions() -> Plan {
 }
 
 /// The classed article table after explicitly creating `pg_trgm` and
-/// `btree_gist`.
+/// `btree_gist`, as native PostgreSQL steps.
 pub fn create_classed_articles() -> Plan {
     with_classed_indexes(
         Plan::new()

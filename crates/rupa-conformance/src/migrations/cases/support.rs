@@ -83,6 +83,20 @@ pub(super) fn schema_refusal<E: std::error::Error, M: std::error::Error, R: std:
     }
 }
 
+/// The validation error a run was refused with before acquiring the target.
+pub(super) fn validation_refusal<E: std::error::Error, M: std::error::Error, R: std::fmt::Debug>(
+    result: Result<impl Sized, RunError<E, M, R>>,
+) -> ValidationError {
+    match result {
+        Err(RunError::Infrastructure {
+            source: Error::Validation(error),
+            ..
+        }) => error,
+        Err(other) => panic!("expected a preflight validation error, got {other}"),
+        Ok(_) => panic!("expected a preflight validation error, but the run went ahead"),
+    }
+}
+
 /// Whether the harness's sessions support `policy`.
 pub(super) fn supports<H: Harness>(policy: Policy) -> bool {
     <H::Session as Session>::POLICIES.contains(&policy)

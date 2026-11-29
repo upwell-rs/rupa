@@ -99,14 +99,6 @@ impl Encoder<'_> {
                 self.str(name);
                 self.constraint_kind(*kind);
             }
-            SchemaOp::CreateExtension(extension) => {
-                self.str("create-extension");
-                self.str(extension.name);
-            }
-            SchemaOp::DropExtension(extension) => {
-                self.str("drop-extension");
-                self.str(extension.name);
-            }
         }
     }
 

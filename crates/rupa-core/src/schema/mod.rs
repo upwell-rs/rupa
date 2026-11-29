@@ -29,10 +29,10 @@ pub use column_kind::{ColumnKind, ColumnSpec, TypeSupport};
 pub use constraint::{Check, Constraint, ConstraintKind, Unique, UniqueBuilder};
 pub use expr::DdlExpr;
 pub use index::{
-    BTree, BtreeGist, ClassSupport, ExprResult, Extension, Gin, Gist, Hash, Index, IndexBuilder,
-    IndexColumn, IndexExpr, IndexKind, IndexMethod, IndexPart, IndexSupport, IndexableBy,
-    IndexableColumn, IndexableColumnWith, IndexableExpr, IndexableWith, JsonIndexKind, JsonOpClass,
-    JsonbPathOps, OpClass, OperatorClass, TrgmOps,
+    BTree, ClassSupport, ExprResult, Gin, Gist, Hash, Index, IndexBuilder, IndexColumn, IndexExpr,
+    IndexKind, IndexMethod, IndexPart, IndexSupport, IndexableBy, IndexableColumn,
+    IndexableColumnWith, IndexableExpr, IndexableWith, JsonIndexKind, JsonOpClass, OpClass,
+    OperatorClass,
 };
 
 /// One schema change. Deliberately exhaustive: a new operation must break
@@ -99,12 +99,6 @@ pub enum SchemaOp {
         /// The constraint's kind, which MySQL needs to drop it.
         kind: ConstraintKind,
     },
-    /// `CREATE EXTENSION IF NOT EXISTS`, an explicit step a plan adds before
-    /// an index needs the extension's operator classes. Only PostgreSQL has
-    /// extensions; other dialects refuse it.
-    CreateExtension(Extension),
-    /// `DROP EXTENSION IF EXISTS`. Only PostgreSQL has extensions.
-    DropExtension(Extension),
 }
 
 /// A portable column type. Each dialect renders it as the type its driver

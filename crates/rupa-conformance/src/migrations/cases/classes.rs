@@ -1,10 +1,10 @@
 use rupa::Json;
-use rupa::migrate::Planned;
+use rupa::migrate::{Engine, Planned, ValidationError};
 use rupa::prelude::*;
 use rupa::sql::{IndexRefusal, SchemaError};
 use rupa::{DialectId, VarChar, insert, select};
 
-use super::support::{dialect, planned, refused_at_preflight};
+use super::support::{dialect, planned, refused_at_preflight, validation_refusal};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{
     Article, Meta, NewArticle, Plans, create_articles, create_classed_articles,
@@ -90,30 +90,39 @@ pub(super) fn case_typed_json_round_trips_through_a_planned_table<H: Harness>(h:
     assert_eq!(found[0].tags, ["a", "b"]);
 }
 
-/// With `pg_trgm` and `btree_gist` created by the plan, trigram, scalar
-/// GiST and `jsonb_path_ops` indexes apply on PostgreSQL and serve the
-/// queries they are for. Other dialects refuse the extension step at
-/// preflight, before anything is created.
+/// With `pg_trgm` and `btree_gist` created by the plan's native PostgreSQL
+/// steps, trigram, scalar GiST and `jsonb_path_ops` indexes apply on
+/// PostgreSQL and serve the queries they are for. Other engines refuse the
+/// native steps, offline (`validate --engine`) and at preflight, before
+/// anything is created.
 pub(super) fn case_operator_class_indexes_apply_and_serve_queries<H: Harness>(h: &mut H) {
-    if dialect(h) != DialectId::Postgres {
-        let error = refused_at_preflight(h, create_classed_articles);
+    let entries = [Planned(Plans(planned::<H>("1"), create_classed_articles))];
+    let session = dialect(h);
 
-        assert!(
+    if session != DialectId::Postgres {
+        let engine = match session {
+            DialectId::MySql => Engine::MySql,
+            _ => Engine::Sqlite,
+        };
+        let refused = |error: &ValidationError| {
             matches!(
                 error,
-                SchemaError::Extension {
-                    extension: "pg_trgm",
-                    ..
-                }
-            ),
-            "{error:?}"
-        );
+                ValidationError::Native { engine: Engine::Postgres, dialect }
+                    if *dialect == session
+            )
+        };
+        let offline = catalog(&entries)
+            .validate(engine)
+            .expect_err("validate refuses PostgreSQL steps");
+        let run = validation_refusal(wait!(h, h.connect().apply(&catalog(&entries))));
+
+        assert!(refused(&offline), "{offline:?}");
+        assert!(refused(&run), "{run:?}");
+        assert!(!h.table_exists("_rupa_migrations"));
         assert!(!h.table_exists("articles"));
 
         return;
     }
-
-    let entries = [Planned(Plans(planned::<H>("1"), create_classed_articles))];
 
     wait!(h, h.connect().apply(&catalog(&entries))).expect("classed indexes apply");
     insert_articles(h);
