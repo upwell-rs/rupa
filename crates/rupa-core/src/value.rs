@@ -186,6 +186,19 @@ pub trait ScalarColumn: Sized + 'static {
 )]
 pub trait Comparable: ScalarColumn {}
 
+/// A text type: [`String`] or bounded [`VarChar<N>`](crate::VarChar).
+///
+/// Text DSL functions such as `lower` and `upper` give back the text type
+/// they were given, so a function of a `VarChar<N>` column keeps its length
+/// in its type and indexes where unbounded text is refused.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not text",
+    note = "text functions and text casts take `String` or `VarChar<N>`"
+)]
+pub trait Text: ScalarColumn<Base = Self> + Comparable {}
+
+impl Text for String {}
+
 macro_rules! scalar {
     ($($(#[$m:meta])* $t:ty => $variant:ident),* $(,)?) => {$(
         $(#[$m])*
