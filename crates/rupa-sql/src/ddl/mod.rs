@@ -234,12 +234,11 @@ impl Ddl<'_> {
             self.sql.push_str(" UNIQUE");
         }
 
-        if self.dialect == DialectId::Postgres
-            && let Some((op, n)) = types::postgres_length_check(column.ty)
-        {
-            self.sql.push_str(" CHECK (octet_length(");
+        if let Some(check) = types::length_check(column.ty, self.dialect) {
+            self.sql.push_str(" CHECK (");
+            self.sql.push_str(check.open);
             self.ident(column.name);
-            let _ = write!(self.sql, ") {op} {n})");
+            let _ = write!(self.sql, "{} {} {})", check.close, check.op, check.n);
         }
 
         Ok(())

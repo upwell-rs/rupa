@@ -14,7 +14,7 @@ fn create_table_uses_each_dialects_types_identity_and_keys() {
     );
     assert_eq!(
         sqlite,
-        r#"CREATE TABLE "app"."notes" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "title" TEXT NOT NULL UNIQUE, "body" TEXT, "pinned" INTEGER NOT NULL DEFAULT 0, "author_id" INTEGER, FOREIGN KEY ("author_id") REFERENCES "authors" ("id") ON DELETE SET NULL)"#
+        r#"CREATE TABLE "app"."notes" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, "title" TEXT NOT NULL UNIQUE CHECK (length("title") <= 200), "body" TEXT, "pinned" INTEGER NOT NULL DEFAULT 0, "author_id" INTEGER, FOREIGN KEY ("author_id") REFERENCES "authors" ("id") ON DELETE SET NULL)"#
     );
 }
 

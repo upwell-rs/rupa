@@ -1,6 +1,6 @@
 use rupa::migrate::Planned;
 use rupa::prelude::*;
-use rupa::{DialectId, VarBinary, VarChar, insert, raw, select};
+use rupa::{DialectId, Value, VarBinary, VarChar, insert, raw, select};
 
 use super::support::{dialect, planned};
 use super::{Harness, Session, catalog};
@@ -30,19 +30,21 @@ fn add<H: Harness>(h: &H, row: &Credential) -> bool {
     .is_ok()
 }
 
-/// Inserts raw bytes past the entity's length checks, and whether the
+/// Inserts raw values past the entity's length checks, and whether the
 /// database accepted them.
-fn add_unchecked<H: Harness>(h: &H, digest: Vec<u8>, secret: Vec<u8>) -> bool {
+fn add_unchecked<H: Harness>(h: &H, digest: Value, secret: Value, handle: Value) -> bool {
     let session = h.connect();
 
     wait!(
         h,
         raw()
             .sql("INSERT INTO credentials (digest, secret, handle) VALUES (")
-            .bind(digest)
+            .bind_value(digest)
             .sql(", ")
-            .bind(secret)
-            .sql(", 'raw')")
+            .bind_value(secret)
+            .sql(", ")
+            .bind_value(handle)
+            .sql(")")
             .execute::<u64>()
             .execute(&session)
     )
@@ -119,29 +121,81 @@ pub(super) fn case_bounded_bytes_key_index_and_round_trip_on_every_dialect<H: Ha
     assert_eq!(all, [second, first]);
 }
 
-/// Bytes written past the entity's checks are refused by PostgreSQL's length
-/// check and MySQL's binary types. SQLite has no length types, so it stores
-/// them and the entity refuses to decode them.
-pub(super) fn case_oversized_bytes_are_refused_or_fail_to_decode<H: Harness>(h: &mut H) {
+/// Values written past the entity's checks are refused by the database on
+/// every dialect: MySQL's types carry their lengths, and PostgreSQL and
+/// SQLite check them. SQLite stores any value in any column, so its byte
+/// checks count the bytes of text too, and its text check counts characters.
+/// MySQL's `BINARY(N)` pads a shorter value with zero bytes instead, so a
+/// short `[u8; N]` written outside rupa reads back padded.
+pub(super) fn case_oversized_values_are_refused_on_every_dialect<H: Harness>(h: &mut H) {
     let entries = [Planned(Plans(planned::<H>("1"), create_credentials))];
+    let bytes = |bytes: &[u8]| Value::Bytes(bytes.to_vec());
+    let text = |text: &str| Value::Text(text.to_owned());
 
-    wait!(h, h.connect().apply(&catalog(&entries))).expect("bounded bytes on every dialect");
+    wait!(h, h.connect().apply(&catalog(&entries))).expect("bounded values on every dialect");
 
-    let long_secret = add_unchecked(h, vec![1, 2, 3, 4], vec![0; 9]);
-    let long_digest = add_unchecked(h, vec![1, 2, 3, 4, 5], vec![1]);
+    assert!(
+        !add_unchecked(h, bytes(&[1, 2, 3, 4]), bytes(&[0; 9]), text("raw")),
+        "the secret is longer than eight bytes"
+    );
+    assert!(
+        !add_unchecked(h, bytes(&[1, 2, 3, 4, 5]), bytes(&[1]), text("raw")),
+        "the digest is not four bytes"
+    );
+    assert!(
+        !add_unchecked(h, bytes(&[1, 2, 3, 4]), text("ééééé"), text("raw")),
+        "five characters of text are ten bytes, longer than the secret"
+    );
+    assert!(
+        !add_unchecked(h, bytes(&[1, 2, 3, 4]), bytes(&[1]), text(&"x".repeat(17))),
+        "the handle is longer than sixteen characters"
+    );
+    assert_eq!(h.count("SELECT count(*) FROM credentials"), 0);
 
-    if dialect(h) != DialectId::Sqlite {
-        assert!(!long_secret, "the secret is longer than eight bytes");
-        assert!(!long_digest, "the digest is not four bytes");
-        assert_eq!(h.count("SELECT count(*) FROM credentials"), 0);
+    assert!(
+        add_unchecked(
+            h,
+            bytes(&[1, 2, 3, 4]),
+            bytes(&[0; 8]),
+            text(&"é".repeat(16))
+        ),
+        "values at their limits fit, and the handle is held to characters, not bytes"
+    );
+
+    if dialect(h) == DialectId::Sqlite {
+        assert!(
+            !add_unchecked(h, bytes(&[5, 6, 7, 8]), bytes(&[1]), bytes(&[b'x'; 17])),
+            "a blob in the handle is held to sixteen bytes"
+        );
+    }
+
+    let session = h.connect();
+    let stored =
+        wait!(h, select::<Credential>().all().execute(&session)).expect("the stored row decodes");
+
+    assert_eq!(
+        stored,
+        [credential([1, 2, 3, 4], &[0; 8], &"é".repeat(16), None)]
+    );
+
+    let short_digest = add_unchecked(h, bytes(&[5, 6, 7]), bytes(&[2]), text("short"));
+
+    if dialect(h) != DialectId::MySql {
+        assert!(!short_digest, "the digest is shorter than four bytes");
 
         return;
     }
 
-    assert!(long_secret && long_digest, "SQLite stores any blob");
+    assert!(short_digest, "MySQL pads a short BINARY value");
 
-    let session = h.connect();
-    let decoded = wait!(h, select::<Credential>().all().execute(&session));
+    let padded = wait!(
+        h,
+        select::<Credential>()
+            .filter(Credential::DIGEST.eq([5, 6, 7, 0]))
+            .all()
+            .execute(&session)
+    )
+    .expect("the padded row decodes");
 
-    assert!(decoded.is_err(), "{decoded:?}");
+    assert_eq!(padded, [credential([5, 6, 7, 0], &[2], "short", None)]);
 }
