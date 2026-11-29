@@ -251,6 +251,15 @@ pub enum ConflictError {
         /// The column.
         column: &'static str,
     },
+    /// `outcome()` of a `do_update` upsert, on a dialect that cannot tell an
+    /// inserted row from an updated one (SQLite). Use `affected()` instead.
+    #[error(
+        "dialect {dialect:?} cannot tell an inserted row from an updated one; use affected() for a do_update upsert"
+    )]
+    OutcomeUnknown {
+        /// The dialect.
+        dialect: DialectId,
+    },
     /// No unique key of the table matches the target (the memory backend,
     /// which knows only the primary key and declared unique keys).
     #[error("no unique key matches the conflict target")]

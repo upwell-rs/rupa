@@ -64,11 +64,13 @@ impl Expect {
 /// | dialect | `do_update` | `do_nothing` |
 /// |---|---|---|
 /// | PostgreSQL, memory | `Inserted` or `Updated` | `Inserted` or `Skipped` |
-/// | SQLite | `Affected(1)` | `Inserted` or `Skipped` |
+/// | SQLite | refused (`ConflictError::OutcomeUnknown`) | `Inserted` or `Skipped` |
 /// | MySQL | `Affected(n)` | `Affected(n)` |
 ///
 /// PostgreSQL tells an inserted row from an updated one by its `xmax`
-/// system column. SQLite cannot tell them apart. MySQL reports only its
+/// system column. SQLite cannot tell them apart, so `outcome()` of a
+/// `do_update` upsert fails there before it runs; `affected()` still works.
+/// MySQL reports only its
 /// affected-row count, which rupa's MySQL drivers take with
 /// `CLIENT_FOUND_ROWS`: 1 for an inserted row and for an existing row left
 /// as it was (by `do_nothing`, or by an update to the same values), 2 for an
@@ -88,8 +90,7 @@ pub enum Upserted {
 }
 
 /// Rows come from `RETURNING` with one column: `true` for an inserted row,
-/// `false` for an updated one, `NULL` where the dialect cannot tell; no row
-/// when `do_nothing` skipped it.
+/// `false` for an updated one; no row when `do_nothing` skipped it.
 impl QueryResult for Upserted {
     fn from_output(output: Output<'_>) -> Result<Self, ResultError> {
         let cursor = match output {
@@ -99,12 +100,9 @@ impl QueryResult for Upserted {
         let Some(row) = cursor.next_row() else {
             return Ok(Upserted::Skipped);
         };
-        let outcome = match row?.get(0, SqlType::Bool)? {
-            crate::value::Value::Null(_) => Upserted::Affected(1),
-            value => match bool::from_value(value)? {
-                true => Upserted::Inserted,
-                false => Upserted::Updated,
-            },
+        let outcome = match bool::from_value(row?.get(0, SqlType::Bool)?)? {
+            true => Upserted::Inserted,
+            false => Upserted::Updated,
         };
 
         match cursor.next_row() {
