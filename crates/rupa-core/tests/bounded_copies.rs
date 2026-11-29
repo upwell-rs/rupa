@@ -5,7 +5,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use rupa_core::{BytesTooLong, VarBinary};
+use rupa_core::{BytesTooLong, TooLong, VarBinary, VarChar};
 
 /// The system allocator, counting the allocations of each thread.
 struct Counting;
@@ -64,4 +64,27 @@ fn fitting_borrowed_bytes_are_copied_once_and_owned_bytes_never() {
     assert_eq!(owned.as_deref(), Ok([1, 2, 3].as_slice()));
     assert_eq!(borrowed_count, 1, "a fitting slice is copied once");
     assert_eq!(owned_count, 0, "owned bytes are kept without a copy");
+}
+
+#[test]
+fn oversized_borrowed_text_is_refused_without_a_copy() {
+    let text = "a".repeat(64);
+
+    let (refused, count) = allocations(|| VarChar::<4>::new(text.as_str()));
+
+    assert_eq!(refused, Err(TooLong { max: 4, len: 64 }));
+    assert_eq!(count, 0, "refused text is never copied");
+}
+
+#[test]
+fn fitting_borrowed_text_is_copied_once_and_owned_text_never() {
+    let text = String::from("ada");
+
+    let (borrowed, borrowed_count) = allocations(|| VarChar::<4>::new(text.as_str()));
+    let (owned, owned_count) = allocations(|| VarChar::<4>::new(text));
+
+    assert_eq!(borrowed.as_deref(), Ok("ada"));
+    assert_eq!(owned.as_deref(), Ok("ada"));
+    assert_eq!(borrowed_count, 1, "fitting text is copied once");
+    assert_eq!(owned_count, 0, "owned text is kept without a copy");
 }
