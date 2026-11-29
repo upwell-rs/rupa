@@ -8,6 +8,8 @@ use serde::de::{Deserialize, Deserializer, Error as _};
 use serde::{Serialize, Serializer};
 
 use crate::error::DecodeError;
+use crate::expr::IntoOperand;
+use crate::ir::ExprNode;
 use crate::schema::ColumnType;
 use crate::value::{ScalarColumn, SqlType, Value};
 
@@ -43,13 +45,25 @@ impl<const N: usize> VarChar<N> {
     /// `text`, if it has at most `N` characters.
     pub fn new(text: impl Into<String>) -> Result<Self, TooLong> {
         let text = text.into();
+
+        Self::check(&text)?;
+
+        Ok(Self(text))
+    }
+
+    /// Whether `text` fits, without copying it.
+    pub fn check(text: &str) -> Result<(), TooLong> {
+        if text.len() <= N {
+            return Ok(());
+        }
+
         let len = text.chars().count();
 
         if len > N {
             return Err(TooLong { max: N, len });
         }
 
-        Ok(Self(text))
+        Ok(())
     }
 
     /// The text.
@@ -89,6 +103,18 @@ impl<const N: usize> fmt::Display for VarChar<N> {
     }
 }
 
+impl<const N: usize> PartialEq<str> for VarChar<N> {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl<const N: usize> PartialEq<&str> for VarChar<N> {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
 impl<const N: usize> TryFrom<String> for VarChar<N> {
     type Error = TooLong;
 
@@ -101,7 +127,9 @@ impl<const N: usize> TryFrom<&str> for VarChar<N> {
     type Error = TooLong;
 
     fn try_from(text: &str) -> Result<Self, TooLong> {
-        Self::new(text)
+        Self::check(text)?;
+
+        Ok(Self(text.to_owned()))
     }
 }
 
@@ -116,6 +144,21 @@ impl<'de, const N: usize> Deserialize<'de> for VarChar<N> {
         let text = String::deserialize(deserializer)?;
 
         Self::new(text).map_err(D::Error::custom)
+    }
+}
+
+/// Compares a `VarChar<N>` column with a text literal, which needs no length
+/// check because it is never stored.
+impl<const N: usize> IntoOperand<VarChar<N>> for &str {
+    fn into_operand(self) -> ExprNode {
+        ExprNode::Param(Value::Text(self.to_owned()))
+    }
+}
+
+/// Compares a `VarChar<N>` column with owned text.
+impl<const N: usize> IntoOperand<VarChar<N>> for String {
+    fn into_operand(self) -> ExprNode {
+        ExprNode::Param(Value::Text(self))
     }
 }
 
