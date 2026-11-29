@@ -1,9 +1,10 @@
 //! The conformance suite against a real MySQL 8 in Docker: on one executor,
 //! then through the registry's pooled `Database`.
 
+use rupa::prelude::*;
 use rupa::{AsyncTransactional, AsyncTxConnection};
 use rupa::{DbConfig, MySqlOptions, Registry};
-use rupa_conformance::{Harness, MYSQL_DDL};
+use rupa_conformance::{Harness, MYSQL_DDL, NewSetting, Setting};
 use rupa_driver_sqlx::mysql::{MySqlDriver, MySqlExecutor, MySqlPool};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
@@ -61,6 +62,7 @@ async fn conformance() {
     let victim = MySqlExecutor::connect(&url).await.expect("connect");
     rupa_conformance::cancelled_unlock(victim).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
+    unchanged_rows_count_as_found(&h.0).await;
 
     let pool = MySqlPool::connect(&DbConfig::new(&url).max_connections(1))
         .await
@@ -98,4 +100,38 @@ async fn dropped_tx_marks_the_connection_dirty(exec: &mut MySqlExecutor) {
         exec.script("ROLLBACK TO SAVEPOINT probe").await.is_err(),
         "outside a transaction, MySQL drops savepoints at once"
     );
+}
+
+/// rupa's MySQL counts rely on `CLIENT_FOUND_ROWS`: an existing row left as
+/// it was counts 1, as on PostgreSQL. sqlx 0.9.0 always sends the flag and
+/// has no option for it, so this test pins the behaviour instead.
+async fn unchanged_rows_count_as_found(exec: &MySqlExecutor) {
+    let row = NewSetting::new("prod", "theme", "dark");
+    let value = String::from("dark");
+    exec.script(MYSQL_DDL).await.expect("reset schema");
+    insert::<Setting>()
+        .value(&row)
+        .affected()
+        .execute(exec)
+        .await
+        .expect("insert");
+
+    let unchanged = update::<Setting>()
+        .set(Setting::VALUE, &value)
+        .filter(Setting::KEY.eq("theme"))
+        .affected()
+        .execute(exec)
+        .await
+        .expect("update to the same value");
+    let skipped = insert::<Setting>()
+        .value(&row)
+        .on_conflict((Setting::STACK, Setting::KEY))
+        .do_nothing()
+        .affected()
+        .execute(exec)
+        .await
+        .expect("upsert that keeps the row");
+
+    assert_eq!(unchanged, 1, "an unchanged row counts as found");
+    assert_eq!(skipped, 1, "do_nothing leaves the row and counts it");
 }
