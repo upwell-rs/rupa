@@ -37,6 +37,25 @@ flowchart TB
 - **`rupa`** is the facade. It owns the feature graph and, with `dynamic`,
   the registry of enabled drivers.
 
+### Dialect-specific APIs
+
+The portable types (`SchemaOp`, `Plan`, `Statement`) never grow a variant or
+method that only one dialect has. A dialect-only feature is an extension
+trait or type in one module per dialect, with the dialect's driver crates
+re-exporting it:
+
+- PostgreSQL schema features (`PgPlanExt::create_extension`, the operator
+  classes `TrgmOps`, `JsonbPathOps` and `BtreeGist`) live in
+  `rupa-migrate/src/postgres/` (feature `postgres`), next to the `Plan` they
+  extend. `rupa-driver-postgres`, `rupa-driver-tokio-postgres` and
+  `rupa-driver-sqlx` (`postgres` + `migrations`) re-export them, so code
+  writes `use rupa::drivers::postgres::PgPlanExt;`.
+- The plan carries such a step as one generic operation scoped to an engine
+  (`Operation::Native`). Other engines refuse it before running anything, so
+  the trait adds no new failure mode.
+- Generic mechanisms that dialect modules build on (`OpClass`,
+  `IndexableWith`) stay in `rupa-core`.
+
 ## One call, end to end
 
 Take this repository, run on a SQLite pool:
@@ -241,3 +260,4 @@ let `join::<B>()` infer the condition (`join/relation.rs`).
 | configuration | `rupa-core/src/config/` |
 | run-time driver selection | `rupa-core/src/registry/`, `rupa/src/registry.rs` |
 | behaviour every backend must share | `rupa-conformance` |
+| a dialect-only schema feature | `rupa-migrate/src/<dialect>/` (e.g. `postgres/`), re-exported by its drivers |
