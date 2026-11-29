@@ -1,0 +1,57 @@
+error[E0277]: the trait bound `MemoryDb: rupa::rupa_migrate::sync::Session` is not satisfied
+ --> tests/ui/migration_session_memory_or_erased.rs:6:20
+  |
+6 |     sync_session::<rupa_driver_memory::MemoryDb>();
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `rupa::rupa_migrate::sync::Session` is not implemented for `MemoryDb`
+  |
+note: required by a bound in `sync_session`
+ --> tests/ui/migration_session_memory_or_erased.rs:3:20
+  |
+3 | fn sync_session<S: rupa::migrate::sync::Session>() {}
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `sync_session`
+
+error[E0277]: the trait bound `MemoryDb: rupa::rupa_migrate::asynchronous::Session` is not satisfied
+ --> tests/ui/migration_session_memory_or_erased.rs:7:21
+  |
+7 |     async_session::<rupa_driver_memory::MemoryDb>();
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `rupa::rupa_migrate::asynchronous::Session` is not implemented for `MemoryDb`
+  |
+help: the trait `rupa::rupa_migrate::asynchronous::Session` is implemented for `Blocking<S>`
+ --> $WORKSPACE/crates/rupa-migrate/src/asynchronous/blocking.rs
+  |
+  | impl<S: sync::Session + Send + Sync> Session for Blocking<S> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `async_session`
+ --> tests/ui/migration_session_memory_or_erased.rs:4:21
+  |
+4 | fn async_session<S: rupa::migrate::asynchronous::Session>() {}
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `async_session`
+
+error[E0277]: the trait bound `rupa::Database: rupa::rupa_migrate::sync::Session` is not satisfied
+ --> tests/ui/migration_session_memory_or_erased.rs:8:20
+  |
+8 |     sync_session::<rupa::Database>();
+  |                    ^^^^^^^^^^^^^^ the trait `rupa::rupa_migrate::sync::Session` is not implemented for `rupa::Database`
+  |
+note: required by a bound in `sync_session`
+ --> tests/ui/migration_session_memory_or_erased.rs:3:20
+  |
+3 | fn sync_session<S: rupa::migrate::sync::Session>() {}
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `sync_session`
+
+error[E0277]: the trait bound `rupa::Database: rupa::rupa_migrate::asynchronous::Session` is not satisfied
+ --> tests/ui/migration_session_memory_or_erased.rs:9:21
+  |
+9 |     async_session::<rupa::Database>();
+  |                     ^^^^^^^^^^^^^^ the trait `rupa::rupa_migrate::asynchronous::Session` is not implemented for `rupa::Database`
+  |
+help: the trait `rupa::rupa_migrate::asynchronous::Session` is implemented for `Blocking<S>`
+ --> $WORKSPACE/crates/rupa-migrate/src/asynchronous/blocking.rs
+  |
+  | impl<S: sync::Session + Send + Sync> Session for Blocking<S> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `async_session`
+ --> tests/ui/migration_session_memory_or_erased.rs:4:21
+  |
+4 | fn async_session<S: rupa::migrate::asynchronous::Session>() {}
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `async_session`
