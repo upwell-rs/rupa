@@ -1,8 +1,9 @@
 use rupa::DialectId;
+use rupa::migrate::{Error, RunError, ScriptError, ScriptRule, ValidationError};
 
-use super::support::{dialect, script, transactional};
+use super::support::{dialect, policy, script, transactional};
 use super::{Harness, Session, catalog};
-use crate::migrations::fixture::RawCommit;
+use crate::migrations::fixture::{RawCommit, ReservedSchema};
 
 const SHARED: [&str; 6] = [
     "CREATE TABLE marker(id INTEGER); COMMIT;",
@@ -105,6 +106,35 @@ INSERT INTO notes (id, title) VALUES (1, 'a;b');
 /* ; */ INSERT INTO notes (id, title) VALUES (2, 'c;''d');
 INSERT INTO [notes] (id, title) VALUES (3, 'p;q');
 ";
+
+/// `Context::schema` passes rendered SQL through the script grammar, so a
+/// body cannot drop the journal through a schema operation on any engine.
+pub(super) fn case_schema_operations_cannot_touch_reserved_tables<H: Harness>(h: &mut H) {
+    let entries = [ReservedSchema(policy::<H>())];
+
+    let mut session = h.connect();
+    let result = wait!(h, session.apply(&catalog(&entries)));
+
+    assert!(
+        matches!(
+            &result,
+            Err(RunError::Migration {
+                source: Error::Validation(ValidationError::Script(ScriptError::Forbidden {
+                    rule: ScriptRule::ReservedName,
+                    ..
+                })),
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    assert!(h.table_exists("_rupa_migrations"));
+    assert!(
+        wait!(h, session.history())
+            .expect("the journal is intact")
+            .is_empty()
+    );
+}
 
 pub(super) fn case_renaming_into_reserved_names_cannot_commit<H: Harness>(h: &mut H) {
     let entries = [script::<H>(

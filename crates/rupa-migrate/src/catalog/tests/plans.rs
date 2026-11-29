@@ -339,6 +339,52 @@ fn bounded_byte_types_and_their_lengths_are_checksummed() {
     );
 }
 
+#[test]
+fn rendered_schema_operations_pass_the_script_grammar() {
+    let refused: [fn() -> Plan; 2] = [
+        || Plan::new().drop_table(TableRef::new("_rupa_migrations")),
+        || Plan::new().rename_table(NOTES, "_rupa_hidden"),
+    ];
+
+    for plan in refused {
+        let migrations = [Planned(Fixed(planless(), plan))];
+        let catalog =
+            Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
+
+        for dialect in [DialectId::Postgres, DialectId::MySql, DialectId::Sqlite] {
+            assert!(
+                matches!(
+                    catalog.check(dialect, &[Policy::TransactionalRequired]),
+                    Err(ValidationError::Script(ScriptError::Forbidden {
+                        rule: crate::ScriptRule::ReservedName,
+                        ..
+                    }))
+                ),
+                "{dialect:?}: {plan:?}",
+                plan = plan()
+            );
+        }
+    }
+
+    let migrations = [Planned(Fixed(planless(), || {
+        Plan::new()
+            .create_table(notes())
+            .add_column_to(
+                NOTES,
+                ColumnDef::new("rupa_note", ColumnType::BigInt).nullable(),
+            )
+            .rename_table(NOTES, "archived_notes")
+    }))];
+    let catalog =
+        Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
+
+    for dialect in [DialectId::Postgres, DialectId::MySql, DialectId::Sqlite] {
+        let checked = catalog.check(dialect, &[Policy::TransactionalRequired]);
+
+        assert!(checked.is_ok(), "{dialect:?}: {checked:?}");
+    }
+}
+
 /// Pins the encodings of bounded and fixed-length bytes, which
 /// `schema_encoding_is_stable` cannot reach. Changing this value changes
 /// applied checksums: it needs a new `CHECKSUM_FORMAT`, never an updated

@@ -394,7 +394,7 @@ impl CatalogEntry {
 
 /// An operation's script exactly as apply sends it: a planned script
 /// normalized and checked by `dialect`'s grammar, or a schema operation
-/// rendered for it.
+/// rendered for it and checked by the same grammar.
 pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String, ValidationError> {
     match operation {
         Operation::Sql(sql) => {
@@ -404,7 +404,13 @@ pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String
 
             Ok(sql)
         }
-        Operation::Schema(op) => Ok(rupa_sql::render_schema(op, &DynDialect::new(dialect))?),
+        Operation::Schema(op) => {
+            let sql = rupa_sql::render_schema(op, &DynDialect::new(dialect))?;
+
+            crate::validate_script(&sql, dialect)?;
+
+            Ok(sql)
+        }
         Operation::Native { engine, sql } => {
             native(*engine, dialect)?;
 

@@ -269,6 +269,35 @@ impl MigrationInfo for RawCommit {
     fixture_info!("1", "raw control");
 }
 
+/// Drops the journal through `Context::schema`, which the script grammar
+/// must refuse before dispatch, under the given policy.
+pub struct ReservedSchema(pub Policy);
+
+impl MigrationInfo for ReservedSchema {
+    fn info(&self) -> &'static Metadata {
+        const INPUTS: &[ArtifactInput] =
+            &[ArtifactInput::new("fixture.rs", include_str!("mod.rs"))];
+
+        const fn info(policy: Policy) -> Metadata {
+            Metadata {
+                version: "1",
+                description: "reserved schema operation",
+                policy,
+                kind: MigrationKind::Incremental,
+                inputs: INPUTS,
+            }
+        }
+
+        const TRANSACTIONAL: Metadata = info(Policy::TransactionalRequired);
+        const NON_TRANSACTIONAL: Metadata = info(Policy::NonTransactional);
+
+        match self.0 {
+            Policy::TransactionalRequired => &TRANSACTIONAL,
+            Policy::NonTransactional => &NON_TRANSACTIONAL,
+        }
+    }
+}
+
 /// Panics after transactional DDL to exercise rollback on session destruction.
 pub struct Interrupted;
 
@@ -354,6 +383,16 @@ macro_rules! bodies {
                 raw().sql("COMMIT").execute::<u64>().execute(context) $($await)*?;
 
                 Ok(())
+            }
+        }
+
+        impl<S: Session> Migration<S> for ReservedSchema {
+            type Error = Error<S::Error>;
+
+            $($async)* fn up(&self, context: &mut Context<'_, S>) -> Result<(), Self::Error> {
+                let journal = rupa::core::ir::TableRef::new("_rupa_migrations");
+
+                context.schema(&SchemaOp::DropTable(journal)) $($await)*
             }
         }
 
