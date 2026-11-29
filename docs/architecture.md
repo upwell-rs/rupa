@@ -251,6 +251,23 @@ without a runtime.
 - An `AsyncTx` can't await in `Drop`. It marks the connection dirty
   (`PendingRollback`), the driver sends the rollback before its next
   statement, and pools `clean()` connections when they come back.
+- An async `begin`, savepoint, `commit` or `rollback` whose future is
+  dropped after its first poll (the statement may have been sent, its
+  answer never arrived) poisons the connection (`AsyncTxConnection::poison`,
+  through the `InFlight` guard in `tx/asynchronous.rs` that the async
+  session-lock guard uses too): whether a transaction or savepoint is open,
+  or a `COMMIT` took effect, is unknown, and no guess repairs it. A
+  deferred `ROLLBACK` fails where nothing is open (SQLite) and `ROLLBACK
+  TO` an unknown savepoint fails everywhere, which would leave the
+  connection dirty for good; doing nothing lets later statements run in
+  an untracked transaction (a later `BEGIN` commits it on MySQL). The
+  poisoned connection fails every statement with `TxError::Poisoned`,
+  pools discard it (closing the session rolls back whatever the server
+  still holds), and a cancelled `COMMIT` is never retried. Only natively
+  async drivers (tokio-postgres, sqlx) can be cancelled midway; `Blocking`
+  and the memory database answer in their first poll. The migration
+  runner sends its own `BEGIN`/`COMMIT` through its engine protocol, which
+  already poisons its session on an uncertain outcome.
 - `begin_with_security` (`security/`) applies row-level-security settings
   inside the transaction. It only compiles for dialects with native RLS
   (`Supports<caps::NativeRls>`).
