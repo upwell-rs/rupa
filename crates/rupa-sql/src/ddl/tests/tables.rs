@@ -159,3 +159,34 @@ fn sqlite_foreign_keys_stay_within_their_database() {
         )))
     );
 }
+
+#[test]
+fn a_composite_key_and_a_foreign_key_onto_it_render_on_every_dialect() {
+    let items = Reference {
+        table: TableRef::new("items"),
+        columns: &["stack", "key"],
+    };
+    let table = Table::named("revisions")
+        .column(ColumnDef::new("item_stack", ColumnType::VarChar(64)))
+        .column(ColumnDef::new("item_key", ColumnType::VarChar(255)))
+        .column(ColumnDef::new("n", ColumnType::Int))
+        .primary_key(["item_stack", "item_key", "n"])
+        .foreign_key(
+            ForeignKey::new(["item_stack", "item_key"], items)
+                .on_delete(ReferentialAction::Cascade),
+        );
+    let [postgres, mysql, sqlite] = ok(&SchemaOp::CreateTable(table));
+
+    assert_eq!(
+        postgres,
+        r#"CREATE TABLE "revisions" ("item_stack" VARCHAR(64) NOT NULL, "item_key" VARCHAR(255) NOT NULL, "n" INTEGER NOT NULL, PRIMARY KEY ("item_stack", "item_key", "n"), FOREIGN KEY ("item_stack", "item_key") REFERENCES "items" ("stack", "key") ON DELETE CASCADE)"#
+    );
+    assert_eq!(
+        mysql,
+        "CREATE TABLE `revisions` (`item_stack` VARCHAR(64) NOT NULL, `item_key` VARCHAR(255) NOT NULL, `n` INT NOT NULL, PRIMARY KEY (`item_stack`, `item_key`, `n`), FOREIGN KEY (`item_stack`, `item_key`) REFERENCES `items` (`stack`, `key`) ON DELETE CASCADE)"
+    );
+    assert_eq!(
+        sqlite,
+        r#"CREATE TABLE "revisions" ("item_stack" TEXT NOT NULL CHECK (length("item_stack") <= 64), "item_key" TEXT NOT NULL CHECK (length("item_key") <= 255), "n" INTEGER NOT NULL, PRIMARY KEY ("item_stack", "item_key", "n"), FOREIGN KEY ("item_stack", "item_key") REFERENCES "items" ("stack", "key") ON DELETE CASCADE)"#
+    );
+}
