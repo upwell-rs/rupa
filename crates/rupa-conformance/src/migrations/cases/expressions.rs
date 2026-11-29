@@ -1,11 +1,12 @@
-use rupa::migrate::Planned;
+use rupa::migrate::{Blocker, Plan, Planned};
 use rupa::sql::{ExprRefusal, IndexRefusal, SchemaError};
 use rupa::{DialectId, Relation};
 
 use super::support::{accounts, add, dialect, planned, refused_at_preflight};
-use super::{Harness, Session, catalog};
+use super::{Harness, Inspect, Session, catalog};
 use crate::migrations::fixture::{
-    Account, Author, Plans, create_accounts_indexed_by_a_foreign_column,
+    Account, Author, Plans, create_accounts_folded, create_accounts_folded_changed_on,
+    create_accounts_indexed_by_a_foreign_column,
     create_accounts_indexed_by_a_same_named_foreign_column,
     create_accounts_indexed_by_a_volatile_function, create_accounts_indexed_by_an_aggregate,
     create_accounts_with_expression_indexes, create_accounts_with_float_expression,
@@ -180,4 +181,79 @@ pub(super) fn case_float_literals_in_index_expressions_stay_floats<H: Harness>(h
         "the same bucket still collides"
     );
     assert_eq!(accounts(h), 2);
+}
+
+/// A DSL call's checksum covers its lowering on the target only. A catalog
+/// rebuilt with an unrelated dialect's lowering of an applied call changed
+/// reports nothing changed and applies further migrations; changing the
+/// target's own lowering reports the artifact changed.
+pub(super) fn case_another_dialects_lowering_never_changes_an_applied_checksum<H: Harness>(
+    h: &mut H,
+) {
+    let target = dialect(h);
+    let unrelated = match target {
+        DialectId::Sqlite => DialectId::Postgres,
+        _ => DialectId::Sqlite,
+    };
+    let later = || Plan::new().sql("CREATE TABLE folded_later (id INTEGER)");
+    let applied = [Planned(Plans(planned::<H>("1"), create_accounts_folded))];
+    let rebuilt = [
+        Planned(Plans(
+            planned::<H>("1"),
+            create_accounts_folded_changed_on(unrelated),
+        )),
+        Planned(Plans(planned::<H>("2"), later)),
+    ];
+    let retargeted = [
+        Planned(Plans(
+            planned::<H>("1"),
+            create_accounts_folded_changed_on(target),
+        )),
+        Planned(Plans(planned::<H>("2"), later)),
+    ];
+    let rebuilt = catalog(&rebuilt);
+    let retargeted = catalog(&retargeted);
+
+    wait!(h, h.connect().apply(&catalog(&applied))).expect("the folded index applies");
+
+    let status = wait!(h, rebuilt.status(h.connect())).expect("status of the rebuilt catalog");
+
+    assert!(status.blockers.is_empty(), "{:?}", status.blockers);
+    assert_eq!(
+        status
+            .pending
+            .iter()
+            .map(|entry| entry.version.to_string())
+            .collect::<Vec<_>>(),
+        ["2"]
+    );
+
+    let report = wait!(h, h.connect().apply(&rebuilt)).expect("further migrations apply");
+
+    assert_eq!(
+        report
+            .applied
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["2"]
+    );
+    assert!(h.table_exists("folded_later"));
+    assert!(add(h, "Ada@example.com", "ada", 1, None));
+    assert!(
+        !add(h, "ada@example.com", "ada2", 2, None),
+        "the applied index still folds case"
+    );
+
+    let changed =
+        wait!(h, retargeted.status(h.connect())).expect("status of the retargeted catalog");
+
+    assert!(
+        matches!(
+            changed.blockers.as_slice(),
+            [Blocker::Changed { version, .. }] if version.to_string() == "1"
+        ),
+        "{:?}",
+        changed.blockers
+    );
 }
