@@ -134,6 +134,21 @@ spliced into SQL.
 `.optional()` finishes it as `Query<Option<User>>` (`query.rs`): the
 statement plus `Expect::AtMostOne`, so the driver can stop after two rows.
 
+By-id lookups (`get`, `delete().by_id` and the `#[repository]` methods
+built on them, `#[query(get)]` and `#[query(delete, entity = ..)]`) take
+any key of the id, `K: IdArg<E::Id>` (`rupa-core/src/key/`): the id
+itself, `&str` for a `String` or `VarChar<N>` id, `&[u8]` for a byte id,
+or a tuple of keys for a composite id. A repository method declares
+whichever of those it wants (`fn by_name(&self, name: &str)`), so callers
+holding a `&str` allocate no `String`. The key is written through a
+`KeyWriter` that borrows each value for the key's lifetime; today it copies
+it once into a `Value`, a copy borrowed binding (upwell-rs/rupa#36) can
+drop without changing the trait. A key its id type cannot hold (text longer
+than `VarChar<N>`, bytes of another length than `[u8; N]`) is never
+truncated: the query is marked refused, its statement filters on `FALSE`,
+and `Query::execute` (and every runner in rupa) fails with
+`ResultError::Key` before sending anything.
+
 ### 3. Checking out a connection
 
 `SqlitePool` implements `Pool`, and through `pool_executor!` the executor
