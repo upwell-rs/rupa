@@ -52,6 +52,8 @@ mod expressions;
 mod history;
 #[path = "cases/inspection.rs"]
 mod inspection;
+#[path = "cases/keys.rs"]
+mod keys;
 #[path = "cases/kinds.rs"]
 mod kinds;
 #[path = "cases/members.rs"]

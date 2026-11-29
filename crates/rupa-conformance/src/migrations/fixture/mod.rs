@@ -12,6 +12,7 @@ mod classes;
 mod constraints;
 mod decimal;
 mod expressions;
+mod keys;
 mod kinds;
 mod lowering;
 mod members;
@@ -40,6 +41,7 @@ pub use expressions::{
     create_accounts_with_expression_indexes, create_accounts_with_float_expression,
     create_accounts_with_partial_index, create_accounts_with_text_expression,
 };
+pub use keys::{Shelf, Slot, create_shelves};
 pub use kinds::{
     BigText, KindDocument, KindNote, NewKindNote, Tsvector, create_big_text_table,
     create_tsvector_table,

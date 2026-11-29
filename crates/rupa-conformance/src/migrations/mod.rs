@@ -123,6 +123,9 @@ macro_rules! all_cases {
                 case_a_kind_round_trips_through_an_entity_on_every_dialect,
                 case_a_postgres_only_kind_fails_typed_elsewhere_before_acquisition,
             ],
+            keys: [
+                case_composite_keys_apply_and_enforce_on_every_dialect,
+            ],
             bounded: [
                 case_bounded_bytes_key_index_and_round_trip_on_every_dialect,
                 case_oversized_values_are_refused_on_every_dialect,
