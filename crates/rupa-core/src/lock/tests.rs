@@ -278,9 +278,9 @@ fn postgres_transaction_locks_are_not_tracked() {
     let key = STACK.key(1);
 
     state.after_control(&TxStatement::Begin(TxOptions::default()));
-    state.before(&tx_acquire(key));
     state
-        .after(&tx_acquire(key), rows(Value::Bool(true)))
+        .before(&tx_acquire(key))
+        .after(rows(Value::Bool(true)))
         .expect("acquired");
     state.after_control(&TxStatement::Commit);
 
@@ -294,9 +294,9 @@ fn emulated_locks_are_released_when_the_transaction_ends() {
         let key = STACK.key(1);
 
         state.after_control(&TxStatement::Begin(TxOptions::default()));
-        state.before(&tx_acquire(key));
         state
-            .after(&tx_acquire(key), rows(Value::I64(1)))
+            .before(&tx_acquire(key))
+            .after(rows(Value::I64(1)))
             .expect("acquired");
 
         assert!(!state.is_pending(), "held until the transaction ends");
@@ -312,9 +312,9 @@ fn emulated_locks_follow_savepoints() {
     let state = LockState::new(DialectId::MySql);
     let (outer, inner, kept) = (STACK.key(0), STACK.key(1), STACK.key(2));
     let take = |key| {
-        state.before(&tx_acquire(key));
         state
-            .after(&tx_acquire(key), rows(Value::I64(1)))
+            .before(&tx_acquire(key))
+            .after(rows(Value::I64(1)))
             .expect("acquired");
     };
 
@@ -358,9 +358,7 @@ fn emulated_locks_not_acquired_are_forgotten() {
         rows(Value::Null(SqlType::I64)),
         Err(ResultError::NotFound),
     ] {
-        state.before(&tx_acquire(key));
-
-        let answered = state.after(&tx_acquire(key), result).map(answer);
+        let answered = state.before(&tx_acquire(key)).after(result).map(answer);
 
         assert!(matches!(answered, Ok(Ok(Some(false) | None)) | Err(_)));
     }
@@ -371,18 +369,44 @@ fn emulated_locks_not_acquired_are_forgotten() {
 }
 
 #[test]
-fn emulated_locks_in_flight_are_released_with_the_transaction() {
+fn an_emulated_lock_left_unanswered_poisons_the_connection() {
     let state = LockState::new(DialectId::MySql);
     let key = STACK.key(1);
+    let statement = tx_acquire(key);
 
     state.after_control(&TxStatement::Begin(TxOptions::default()));
-    state.before(&tx_acquire(key));
+    drop(state.before(&statement));
+
+    assert!(
+        state.is_poisoned(),
+        "a cancelled acquisition may or may not have taken the lock"
+    );
+
     state.after_control(&TxStatement::Rollback);
 
-    assert_eq!(
-        owed(&state),
-        [key],
-        "a cancelled acquisition may have taken the lock"
+    assert!(
+        std::iter::from_fn(|| state.take().map(|owed| owed.key()))
+            .next()
+            .is_none(),
+        "nothing is released on a guess"
+    );
+}
+
+#[test]
+fn unanswered_server_scoped_and_session_statements_do_not_poison() {
+    let key = STACK.key(1);
+    let session = Statement::Lock(acquire_statement(key, LockScope::Session, LockWait::Block));
+    let postgres = LockState::new(DialectId::Postgres);
+    let mysql = LockState::new(DialectId::MySql);
+
+    drop(postgres.before(&tx_acquire(key)));
+    drop(mysql.before(&session));
+    drop(mysql.before(&LockState::release(key)));
+
+    assert!(!postgres.is_poisoned(), "the server owns transaction scope");
+    assert!(
+        !mysql.is_poisoned(),
+        "session guards poison for themselves, in the lock API"
     );
 }
 
@@ -391,9 +415,9 @@ fn emulated_locks_outside_a_transaction_are_released_at_once() {
     let state = LockState::new(DialectId::MySql);
     let key = STACK.key(1);
 
-    state.before(&tx_acquire(key));
     state
-        .after(&tx_acquire(key), rows(Value::I64(1)))
+        .before(&tx_acquire(key))
+        .after(rows(Value::I64(1)))
         .expect("acquired");
 
     assert_eq!(owed(&state), [key]);
@@ -406,9 +430,9 @@ fn session_locks_are_not_tracked() {
     let session = Statement::Lock(acquire_statement(key, LockScope::Session, LockWait::Try));
 
     state.after_control(&TxStatement::Begin(TxOptions::default()));
-    state.before(&session);
     state
-        .after(&session, rows(Value::I64(1)))
+        .before(&session)
+        .after(rows(Value::I64(1)))
         .expect("acquired");
     state.after_control(&TxStatement::Commit);
 

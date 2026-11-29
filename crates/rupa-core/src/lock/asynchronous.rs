@@ -43,8 +43,11 @@ async fn acquire<E: AsyncExecutor<Error: From<TxError>> + ?Sized>(
 /// Transaction-scoped advisory locks, on every async transaction (and
 /// savepoint); see [`sync::Locking`](super::sync::Locking).
 ///
-/// A transaction-scoped acquisition cancelled in flight needs no repair: the
-/// lock, if taken, ends with the transaction.
+/// A transaction-scoped acquisition cancelled in flight needs no repair on
+/// PostgreSQL, whose server ends the lock with the transaction. Where
+/// transaction scope is emulated with session locks (MySQL, memory) it
+/// poisons the connection, as a session acquisition does (see the
+/// [module docs](super)).
 pub trait Locking: AsyncTransaction<Error: From<TxError>> {
     /// Takes `key`, waiting while another session holds it.
     fn lock(&self, key: LockKey) -> impl Future<Output = Result<Locked, Self::Error>> + Send {

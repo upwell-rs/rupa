@@ -44,7 +44,7 @@ use rupa_core::column::ColumnMeta;
 use rupa_core::dialect::{DialectId, Memory};
 use rupa_core::exec::{Engine, Executor, Immediate, Outcome};
 use rupa_core::ir::{LockAction, LockStatement, LockWait, Statement, TableRef, TxStatement};
-use rupa_core::lock::{LockKey, LockState};
+use rupa_core::lock::{LockKey, LockState, Sending};
 use rupa_core::row::ValueRows;
 use rupa_core::tx::{Transactional, Tx, TxConnection, TxOptions, TxSlot};
 use rupa_core::{Entity, Expect, Value};
@@ -145,9 +145,9 @@ impl MemoryDb {
 
     /// Finishes an advisory-lock statement whose key was taken or released
     /// (`answer`), or not.
-    fn finish_lock(&self, statement: &Statement, answer: bool) -> Result<Outcome, MemoryError> {
+    fn finish_lock(&self, sending: Sending<'_>, answer: bool) -> Result<Outcome, MemoryError> {
         let outcome = Outcome::Rows(Box::new(ValueRows::new(vec![vec![Value::Bool(answer)]])));
-        let result = self.locks.after(statement, Ok(outcome));
+        let result = sending.after(Ok(outcome));
 
         self.settle();
 
@@ -232,8 +232,7 @@ impl Executor for MemoryDb {
             return self.lock().run_statement(statement);
         };
 
-        self.locks.before(statement);
-
+        let sending = self.locks.before(statement);
         let answer = match Step::of(lock, &self.session) {
             Step::Ready(answer) => answer,
             Step::Wait(None) => {
@@ -244,7 +243,7 @@ impl Executor for MemoryDb {
             Step::Wait(Some(timeout)) => self.session.take_within(lock.key, timeout),
         };
 
-        self.finish_lock(statement, answer)
+        self.finish_lock(sending, answer)
     }
 }
 

@@ -85,8 +85,14 @@
 //! cancelled or fails, and a sync release that fails all
 //! [`poison`](crate::tx::TxConnection::poison) the connection: every later
 //! statement fails with [`TxError::Poisoned`], and pools discard it, which
-//! closes the session and so releases its locks. Transaction-scoped locks
-//! need none of this; the transaction's rollback releases them.
+//! closes the session and so releases its locks.
+//!
+//! The same holds for a transaction `lock` (timed or not) cancelled in
+//! flight where transaction scope is emulated with session locks (MySQL,
+//! memory): the enclosing transaction then fails with
+//! [`TxError::Poisoned`]. On PostgreSQL the server owns transaction scope,
+//! so the transaction's end settles a cancelled acquisition and nothing is
+//! poisoned.
 //!
 //! # Keys
 //!
@@ -113,7 +119,7 @@ pub use key::{
     KeyHasher, LockKey, LockNamespace, LockValue, MAX_NAMESPACE_LEN, NamespaceError,
     RESERVED_PREFIX, fnv1a64,
 };
-pub use state::{LockState, OwedRelease};
+pub use state::{LockState, OwedRelease, Sending};
 
 /// A transaction-scoped lock that was acquired. It is held until the
 /// transaction ends (or the savepoint it was taken in is rolled back),

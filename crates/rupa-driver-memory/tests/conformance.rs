@@ -66,6 +66,7 @@ fn locks_async() {
     pollster::block_on(async {
         rupa_conformance::run_locks(&a, &b).await;
         rupa_conformance::lock_waits(&a, &b, || async {}).await;
+        rupa_conformance::cancelled_lock(&a, a.clone()).await;
     });
 }
 

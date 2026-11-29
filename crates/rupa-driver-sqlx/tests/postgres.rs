@@ -43,6 +43,9 @@ async fn conformance() {
         tokio::time::sleep(std::time::Duration::from_millis(200))
     })
     .await;
+
+    let victim = PgExecutor::connect(&url).await.expect("connect");
+    rupa_conformance::cancelled_lock(&h.0, victim).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
 
     // Again through the registry: a deadpool pool behind a type-erased
