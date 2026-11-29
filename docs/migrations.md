@@ -450,6 +450,46 @@ column's length: a longer value matches nothing. Writes (`set`, `set_expr`,
 inserted values) only take the bounded type itself, so a value is always
 checked before any statement runs.
 
+#### Exact decimals
+
+With the `decimal` feature, `Decimal<P, S>` (`price: Decimal<10, 2>`) is an
+exact decimal of at most `P` digits, `S` of them after the point. It wraps a
+`rust_decimal::Decimal`, and a plain `rust_decimal::Decimal` is not a column
+type: the precision and scale always come from the declaration.
+
+| dialect | column | values |
+|---|---|---|
+| PostgreSQL | `NUMERIC(P, S)` | bound and read as `numeric` |
+| MySQL | `DECIMAL(P, S)` | bound as their digits, read back without rounding |
+| SQLite | `INTEGER` | the value times `10^S`: `12.50` in a `Decimal<6, 2>` is `1250` |
+
+Every value is checked in Rust, both when it is made (`"12.5".parse()`,
+`Decimal::new(..)`, `try_from`) and when it is decoded. A value that does not
+fit fails with a typed `DecimalError` that names the declaration, for example
+`12345.678 exceeds NUMERIC(6,2): more than 4 digits before the point`. Nothing
+is rounded: `1.005` in a `Decimal<6, 2>` is an error, not `1.01`. Values are
+kept at scale `S`, so `1.5` and `1.50` are the same `Decimal<6, 2>`, and a
+`Decimal` serializes as a string (`"1.50"`).
+
+`P` runs from 1 to 28, and `S` from 0 to `P`. 28 digits is what
+`rust_decimal` holds exactly, so a `Decimal<30, 2>` does not compile; the
+error names the cap. `Decimal` does not support wider columns, which a
+separate arbitrary-precision type could cover later. No such type exists yet.
+
+SQLite stores the scaled value in a 64-bit `INTEGER`, which holds every value
+of up to 18 digits. A wider column is refused at preflight, before the target
+is acquired, with `SchemaError::DecimalPrecision`. SQLite compares and sorts
+these integers exactly, and comparisons in the DSL always use the column's
+own `Decimal<P, S>`, so both sides have the same scale. Raw SQL over such a
+column sees the scaled integer.
+
+A decimal default has no portable literal yet and is refused with
+`SchemaError::Default`; write the default with `ColumnDefault::Sql`. Casts to
+a decimal render as `numeric` on PostgreSQL and `DECIMAL(65, 30)` on MySQL. A
+bare `DECIMAL` is `DECIMAL(10, 0)` there and would round. SQLite refuses the
+cast with `RenderError::UnsupportedCast`, because a cast cannot give the
+integer its scale.
+
 ### Index kinds
 
 `Index::on(name, column)` is a B-tree; on a JSON column it compares whole
