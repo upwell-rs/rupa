@@ -95,6 +95,9 @@ mod constraints {
 mod control {
     include!("cases/control.rs");
 }
+mod decimal {
+    include!("cases/decimal.rs");
+}
 mod exclusion {
     include!("cases/exclusion.rs");
 }
