@@ -57,6 +57,9 @@ pub enum ScriptRule {
     /// MySQL `PREPARE`, `EXECUTE` and `DEALLOCATE PREPARE`, which run
     /// statement text built at run time that the grammar cannot check.
     PreparedStatement,
+    /// PostgreSQL `U&"…"` identifiers, whose escapes could spell a reserved
+    /// or lock function name the grammar's checks never see.
+    UnicodeIdentifier,
 }
 
 impl fmt::Display for ScriptRule {
@@ -73,6 +76,9 @@ impl fmt::Display for ScriptRule {
             }
             Self::ExecutableComment => "executable comments are not allowed in migrations",
             Self::PreparedStatement => "prepared statement text is opaque to the migration grammar",
+            Self::UnicodeIdentifier => {
+                "U& identifiers are not allowed in migrations; write the name"
+            }
         })
     }
 }

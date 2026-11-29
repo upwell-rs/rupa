@@ -24,6 +24,19 @@ enum Leading {
     Copy,
 }
 
+/// How far the tokens just scanned spell a `U&` prefix, each part directly
+/// after the previous one: the grammar reads `U&"…"` as the word `U`, `&` and
+/// a quoted identifier it never decodes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Unicode {
+    #[default]
+    None,
+    /// The word `U` starting at `start`, ending at `end`.
+    Letter { start: usize, end: usize },
+    /// `U&` starting at `start`, ending at `end`.
+    Ampersand { start: usize, end: usize },
+}
+
 /// Classification state for the statement being scanned.
 #[derive(Debug, Default)]
 struct Statement {
@@ -31,10 +44,32 @@ struct Statement {
     start: usize,
     words: usize,
     after_begin: bool,
+    unicode: Unicode,
 }
 
 impl Statement {
     fn token(&mut self, token: &Token<'_>) -> Result<(), ScriptError> {
+        self.unicode = match (self.unicode, token.kind()) {
+            (Unicode::Ampersand { start, end }, TokenKind::QuotedIdentifier)
+                if end == token.at() =>
+            {
+                return Err(forbidden(ScriptRule::UnicodeIdentifier, start));
+            }
+            (Unicode::Letter { start, end }, TokenKind::Other)
+                if end == token.at() && token.text() == "&" =>
+            {
+                Unicode::Ampersand {
+                    start,
+                    end: token.range().end,
+                }
+            }
+            (_, TokenKind::Word) if token.text().eq_ignore_ascii_case("u") => Unicode::Letter {
+                start: token.at(),
+                end: token.range().end,
+            },
+            _ => Unicode::None,
+        };
+
         match token.kind() {
             TokenKind::Terminator => *self = Self::default(),
             TokenKind::Word => self.word(token.text(), token.at(), false)?,

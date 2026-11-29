@@ -1467,7 +1467,9 @@ dispatch (`ScriptError::Forbidden` with a `ScriptRule`): transaction control,
 session-level `SET`, `set_config`, `RESET`, `DISCARD`, `LISTEN` and `UNLISTEN`
 (`SET LOCAL`, `SET CONSTRAINTS` and `SET TRANSACTION` are allowed), psql
 backslash commands and `COPY` from stdin or to stdout,
-advisory lock functions, `_rupa_`-prefixed names and `BEGIN ATOMIC` bodies (use a
+advisory lock functions, `_rupa_`-prefixed names, `U&"…"` identifiers, whose
+escapes could spell any of those names (`ScriptRule::UnicodeIdentifier`; `U&'…'`
+strings are data and allowed), and `BEGIN ATOMIC` bodies (use a
 dollar-quoted body instead). Typed raw queries are checked by the same grammar.
 Dollar-quoted bodies are opaque to it; the session's lock and transaction checks
 below catch what they do to the runner.

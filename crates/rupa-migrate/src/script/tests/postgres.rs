@@ -111,6 +111,38 @@ fn rejects_runner_owned_statement_classes() {
     }
 }
 
+#[test]
+fn rejects_unicode_escaped_identifiers() {
+    let scripts = [
+        ("DELETE FROM U&\"\\005Frupa_migrations\"", 12),
+        ("SELECT U&\"pg\\005Fadvisory_unlock_all\"()", 7),
+        ("SELECT u&\"set\\005Fconfig\"('a', 'b', false)", 7),
+        ("SELECT 1; UPDATE public.U&\"x\" SET a = 1", 24),
+    ];
+
+    for (script, at) in scripts {
+        assert_eq!(
+            validate(script),
+            forbidden(ScriptRule::UnicodeIdentifier, at),
+            "{script}"
+        );
+    }
+}
+
+#[test]
+fn unicode_strings_and_separated_ampersands_are_allowed() {
+    let scripts = [
+        "SELECT U&'d\\0061t\\+000061';",
+        "SELECT u & \"flags\" FROM t;",
+        "SELECT u &\"flags\" FROM t;",
+        "SELECT mu&\"flags\" FROM t;",
+    ];
+
+    for script in scripts {
+        assert_eq!(validate(script), Ok(()), "{script}");
+    }
+}
+
 fn split(sql: &str) -> Vec<&str> {
     split_script(sql, DialectId::Postgres)
         .expect("valid script")
