@@ -38,8 +38,10 @@ use tokio_postgres::{NoTls, Socket};
 
 use crate::{PgError, PgExecutor};
 
-/// A connection checked out of a [`PgPool`].
-pub type PgConn = Pooled<managed::Object<PgManager>>;
+/// A connection checked out of a [`PgPool`]. Dropped while it still owes a
+/// lock release, or poisoned, it is closed instead of returned
+/// ([`Checkout`](glue::Checkout)).
+pub type PgConn = Pooled<glue::Checkout<PgManager>>;
 
 /// A transaction that owns its pooled connection (what `begin` on the pool returns).
 pub type PgPoolTx = OwnedAsyncTx<PgConn>;

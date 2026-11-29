@@ -198,6 +198,10 @@ impl AsyncTxConnection for AsyncMemoryDb {
         TxConnection::is_dirty(&self.0)
     }
 
+    fn owes_lock_release(&self) -> bool {
+        self.0.locks.is_pending()
+    }
+
     fn clean(&self) -> impl Future<Output = Result<(), MemoryError>> + Send {
         std::future::ready(TxConnection::clean(&self.0))
     }

@@ -150,12 +150,13 @@ impl PgExecutor {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let prepared = self.prepare(&rendered.sql).await?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
+        let sending = self.locks.before(statement);
         let result = self.query(&prepared, &params, expect).await;
         if result.is_err() {
             self.statements.evict(&rendered.sql);
         }
 
-        lock_timed_out(statement, result)
+        sending.after(lock_timed_out(statement, result))
     }
 
     async fn query(
@@ -195,6 +196,7 @@ impl PgExecutor {
                 .batch_execute(&rupa_sql::render_tx(&statement, &self.dialect)?)
                 .await?;
             self.pending.clear(statement);
+            self.locks.after_control(&statement);
         }
 
         Ok(())
@@ -272,6 +274,7 @@ impl AsyncTxConnection for PgExecutor {
         self.rollback_owed().await?;
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
         self.client.batch_execute(&sql).await?;
+        self.locks.after_control(&statement);
         let _dirty_on_failure = self.release_owed().await;
         Ok(())
     }
@@ -290,6 +293,10 @@ impl AsyncTxConnection for PgExecutor {
 
     fn is_dirty(&self) -> bool {
         self.pending.is_pending() || self.locks.is_pending()
+    }
+
+    fn owes_lock_release(&self) -> bool {
+        self.locks.owes_release(self.pending.is_pending())
     }
 
     /// Statements pipeline without a lock, so each owed release is taken

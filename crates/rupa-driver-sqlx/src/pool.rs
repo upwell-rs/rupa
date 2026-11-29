@@ -48,7 +48,7 @@ pub trait PoolBackend: Backend {
 pub type ConnectOptions<DB> = <<DB as sqlx::Database>::Connection as sqlx::Connection>::Options;
 
 /// A connection checked out of a [`SqlxPool`].
-pub type SqlxConn<DB> = Pooled<managed::Object<SqlxManager<DB>>>;
+pub type SqlxConn<DB> = Pooled<glue::Checkout<SqlxManager<DB>>>;
 
 /// A transaction that owns its pooled connection (what `begin` on the pool returns).
 pub type SqlxPoolTx<DB> = OwnedAsyncTx<SqlxConn<DB>>;

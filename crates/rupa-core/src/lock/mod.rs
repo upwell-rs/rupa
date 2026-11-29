@@ -103,6 +103,8 @@
 
 #[cfg(feature = "async")]
 pub mod asynchronous;
+#[cfg(test)]
+mod guard_tests;
 mod key;
 mod state;
 pub mod sync;

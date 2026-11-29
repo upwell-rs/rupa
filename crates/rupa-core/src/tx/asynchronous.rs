@@ -106,6 +106,20 @@ pub trait AsyncTxConnection: AsyncExecutor<Error: From<TxError>> {
     /// Whether a deferred rollback or lock release has not been sent yet.
     fn is_dirty(&self) -> bool;
 
+    /// Whether the connection owes an advisory-lock release, owes the
+    /// rollback of a transaction that holds advisory locks, or is poisoned,
+    /// so it must not sit idle in a pool: it would keep holding the lock
+    /// until its next checkout. A pool closes such a connection instead of
+    /// returning it; one that owes only the rollback of a transaction
+    /// without locks is kept (a single-connection in-memory database would
+    /// be lost otherwise). Drivers answer it with
+    /// [`LockState::owes_release`](crate::lock::LockState::owes_release).
+    ///
+    /// Defaults to [`is_dirty`](Self::is_dirty), the cautious answer.
+    fn owes_lock_release(&self) -> bool {
+        self.is_dirty()
+    }
+
     /// Sends the deferred rollback and lock releases, if any. Pools call
     /// this before reusing a connection.
     fn clean(&self) -> impl Future<Output = Result<(), Self::Error>> + Send;

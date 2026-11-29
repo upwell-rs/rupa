@@ -37,6 +37,11 @@ use crate::value::{SqlType, Value};
 ///   statement, then flushes. Such a lock is a counted session lock, so an
 ///   acquisition whose answer never arrives (its future was cancelled)
 ///   poisons the connection, as a session acquisition does.
+/// - **Locks behind an owed rollback.** Transaction-scoped locks are
+///   tracked on every engine (PostgreSQL drivers call `before`, `after` and
+///   `after_control` too), so [`owes_release`](Self::owes_release) can tell
+///   a dropped transaction that still holds locks until its rollback is
+///   sent from one that holds none.
 ///
 /// ```ignore
 /// fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, MyError> {
@@ -61,7 +66,9 @@ struct Inner {
     /// savepoint (`0`: the transaction itself).
     open: bool,
     depth: u32,
-    /// Emulated transaction-scoped locks, with the depth they were taken at.
+    /// Transaction-scoped locks, with the depth they were taken at. Only
+    /// emulated ones are released when they end; PostgreSQL's are
+    /// forgotten.
     held: Vec<(u32, LockKey)>,
     /// Releases to send before the next statement.
     owed: VecDeque<LockKey>,
@@ -96,6 +103,18 @@ impl LockState {
         let inner = self.inner();
 
         inner.poisoned || !inner.owed.is_empty()
+    }
+
+    /// Whether the connection must not sit idle in a pool, where it would
+    /// keep holding a lock until its next checkout: it [is
+    /// pending](Self::is_pending), or `rollback_owed` (a dropped
+    /// transaction's rollback has not been sent) while that transaction
+    /// holds transaction-scoped locks. A rollback owed by a transaction
+    /// that holds none is not a reason.
+    pub fn owes_release(&self, rollback_owed: bool) -> bool {
+        let inner = self.inner();
+
+        inner.poisoned || !inner.owed.is_empty() || (rollback_owed && !inner.held.is_empty())
     }
 
     /// Marks the session's lock holds as unknown; see the type docs.
@@ -208,13 +227,14 @@ impl LockState {
         Sending {
             state: self,
             statement,
-            emulated: self.emulated_acquire(statement).is_some(),
+            emulated: self.emulated && transaction_acquire(statement).is_some(),
         }
     }
 
-    /// Records the answer to an emulated acquisition of `key`: an acquired
-    /// lock is released when its transaction or savepoint ends, or at once
-    /// outside a transaction, as PostgreSQL's would be.
+    /// Records the answer to a transaction-scoped acquisition of `key`: an
+    /// acquired lock is held until its transaction or savepoint ends. An
+    /// emulated one is released then, or at once outside a transaction, as
+    /// PostgreSQL's would be.
     fn answered<E: From<ResultError>>(
         &self,
         key: LockKey,
@@ -228,7 +248,7 @@ impl LockState {
                 let depth = inner.depth;
 
                 inner.held.push((depth, key));
-            } else {
+            } else if self.emulated {
                 inner.owed.push_back(key);
             }
         }
@@ -245,10 +265,7 @@ impl LockState {
     /// Call after `statement` succeeded. Locks emulated for a transaction or
     /// savepoint that just ended become owed releases; flush them next.
     pub fn after_control(&self, statement: &TxStatement) {
-        if !self.emulated {
-            return;
-        }
-
+        let owe = self.emulated;
         let mut inner = self.inner();
 
         match *statement {
@@ -267,31 +284,30 @@ impl LockState {
                 inner.depth = depth.saturating_sub(1);
             }
             TxStatement::RollbackToSavepoint(depth) => {
-                inner.end(depth);
+                inner.end(depth, owe);
                 inner.depth = depth.saturating_sub(1);
             }
             TxStatement::Commit | TxStatement::Rollback => {
-                inner.end(0);
+                inner.end(0, owe);
                 inner.open = false;
                 inner.depth = 0;
             }
         }
     }
+}
 
-    /// The key of `statement` if it is an emulated transaction-scoped
-    /// acquisition.
-    fn emulated_acquire(&self, statement: &Statement) -> Option<LockKey> {
-        match statement {
-            Statement::Lock(LockStatement {
-                key,
-                action:
-                    LockAction::Acquire {
-                        scope: LockScope::Transaction,
-                        ..
-                    },
-            }) if self.emulated => Some(*key),
-            _ => None,
-        }
+/// The key of `statement` if it is a transaction-scoped acquisition.
+fn transaction_acquire(statement: &Statement) -> Option<LockKey> {
+    match statement {
+        Statement::Lock(LockStatement {
+            key,
+            action:
+                LockAction::Acquire {
+                    scope: LockScope::Transaction,
+                    ..
+                },
+        }) => Some(*key),
+        _ => None,
     }
 }
 
@@ -308,12 +324,12 @@ pub struct Sending<'s> {
 }
 
 impl Sending<'_> {
-    /// Call with the result of sending the statement. Records an emulated
-    /// lock that was acquired, and poisons the connection if an emulated
-    /// acquisition lost its answer; returns the result, an emulated answer
-    /// normalized to a boolean.
+    /// Call with the result of sending the statement. Records a
+    /// transaction-scoped lock that was acquired, and poisons the connection
+    /// if an emulated acquisition lost its answer; returns the result, the
+    /// answer to a transaction-scoped acquisition normalized to a boolean.
     pub fn after<E: ExecError>(mut self, result: Result<Outcome, E>) -> Result<Outcome, E> {
-        let key = self.state.emulated_acquire(self.statement);
+        let key = transaction_acquire(self.statement);
 
         // A lost answer leaves an emulated lock unknown: the drop poisons.
         self.emulated = self.emulated && result.as_ref().is_err_and(ExecError::outcome_unknown);
@@ -379,18 +395,19 @@ impl Drop for OwedRelease<'_> {
 }
 
 impl Inner {
-    /// Owes a release of every lock taken at `depth` or deeper.
-    fn end(&mut self, depth: u32) {
-        let mut kept = Vec::with_capacity(self.held.len());
+    /// Ends every lock taken at `depth` or deeper, owing its release if
+    /// `owe` (the lock is emulated).
+    fn end(&mut self, depth: u32, owe: bool) {
+        let owed = &mut self.owed;
 
-        for (at, key) in self.held.drain(..) {
-            if at >= depth {
-                self.owed.push_back(key);
-            } else {
-                kept.push((at, key));
+        self.held.retain(|&(at, key)| {
+            let ended = at >= depth;
+
+            if ended && owe {
+                owed.push_back(key);
             }
-        }
 
-        self.held = kept;
+            !ended
+        });
     }
 }
