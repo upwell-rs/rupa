@@ -161,6 +161,17 @@ pub enum TxError {
         /// The lock waited for.
         key: LockKey,
     },
+    /// A `*_with_timeout` wait was longer than every engine can wait:
+    /// [`MAX_LOCK_TIMEOUT`](crate::lock::MAX_LOCK_TIMEOUT), PostgreSQL's
+    /// `lock_timeout` limit of `i32::MAX` milliseconds (about 24.8 days).
+    /// Refused before anything is sent.
+    #[error("advisory lock {key}: a timeout of {timeout:?} exceeds the longest wait, {max:?}", max = crate::lock::MAX_LOCK_TIMEOUT)]
+    LockTimeoutTooLong {
+        /// The lock to wait for.
+        key: LockKey,
+        /// The timeout asked for.
+        timeout: std::time::Duration,
+    },
     /// The engine could not take an advisory lock and said so only by
     /// returning `NULL` (MySQL's `GET_LOCK`, e.g. when the thread is killed).
     #[error("advisory lock {key} could not be acquired")]

@@ -109,6 +109,8 @@ pub mod sync;
 #[cfg(test)]
 mod tests;
 
+use std::time::Duration;
+
 use crate::dialect::{Capability, Dialect};
 use crate::error::{ResultError, TxError};
 use crate::exec::Outcome;
@@ -148,9 +150,34 @@ fn check(dialect: &dyn Dialect) -> Result<(), TxError> {
     }
 }
 
-/// The statement that takes `key` for `scope`, waiting or not.
-fn acquire_statement(key: LockKey, scope: LockScope, wait: LockWait) -> LockStatement {
-    LockStatement::acquire(key, scope, wait)
+/// The longest timeout a `*_with_timeout` wait accepts on every engine:
+/// PostgreSQL's `lock_timeout` takes at most `i32::MAX` milliseconds. A
+/// longer one fails with [`TxError::LockTimeoutTooLong`].
+pub const MAX_LOCK_TIMEOUT: Duration = Duration::from_millis(i32::MAX as u64);
+
+/// Refuses a `timeout` longer than [`MAX_LOCK_TIMEOUT`]. Millisecond engines
+/// round up, so a timeout with a sub-millisecond rest past the limit fails
+/// too.
+fn timeout_fits(key: LockKey, timeout: Duration) -> Result<(), TxError> {
+    if timeout > MAX_LOCK_TIMEOUT {
+        return Err(TxError::LockTimeoutTooLong { key, timeout });
+    }
+
+    Ok(())
+}
+
+/// The statement that takes `key` for `scope`, waiting or not. Fails if a
+/// timed wait exceeds [`MAX_LOCK_TIMEOUT`].
+fn acquire_statement(
+    key: LockKey,
+    scope: LockScope,
+    wait: LockWait,
+) -> Result<LockStatement, TxError> {
+    if let LockWait::Timeout(timeout) = wait {
+        timeout_fits(key, timeout)?;
+    }
+
+    Ok(LockStatement::acquire(key, scope, wait))
 }
 
 /// The boolean a lock statement yields; `None` for `NULL`.
