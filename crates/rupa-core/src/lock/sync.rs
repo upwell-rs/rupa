@@ -2,6 +2,7 @@
 //! [`asynchronous`](super::asynchronous), has the same names.
 
 use std::ops::Deref;
+use std::time::Duration;
 
 use super::{Locked, acquire_statement, acquired, answer, check, released};
 use crate::error::TxError;
@@ -9,7 +10,7 @@ use crate::exec::Executor;
 use crate::ir::{LockScope, LockStatement, LockWait, Statement};
 use crate::lock::LockKey;
 use crate::query::Expect;
-use crate::tx::{Transaction, TxConnection};
+use crate::tx::{Transaction, Transactional, TxConnection};
 
 /// Runs `statement` on `executor` and returns its answer.
 fn run<E: Executor<Error: From<TxError>> + ?Sized>(
@@ -56,6 +57,31 @@ pub trait Locking: Transaction<Error: From<TxError>> {
 
         Ok(taken.then_some(Locked { key }))
     }
+
+    /// Takes `key`, waiting at most `timeout` while another session holds
+    /// it; [`TxError::LockTimeout`] if it is still held then. The wait runs
+    /// in a savepoint, rolled back on timeout, so the transaction stays
+    /// usable on every engine (a PostgreSQL error would abort it).
+    fn lock_with_timeout(&self, key: LockKey, timeout: Duration) -> Result<Locked, Self::Error>
+    where
+        Self: Transactional,
+    {
+        let savepoint = self.begin()?;
+        let wait = LockWait::Timeout(timeout);
+
+        match acquire(&savepoint, key, LockScope::Transaction, wait) {
+            Ok(_) => {
+                savepoint.commit()?;
+
+                Ok(Locked { key })
+            }
+            Err(e) => {
+                savepoint.rollback()?;
+
+                Err(e)
+            }
+        }
+    }
 }
 
 impl<T: Transaction<Error: From<TxError>>> Locking for T {}
@@ -75,6 +101,18 @@ pub trait SessionLocking: TxConnection {
     fn try_lock_session(&self, key: LockKey) -> Result<Option<SessionLock<&Self>>, Self::Error> {
         SessionLock::try_acquire(self, key)
     }
+
+    /// Takes `key`, waiting at most `timeout`; [`TxError::LockTimeout`] if
+    /// another session still holds it then. On PostgreSQL, a timeout inside
+    /// an open transaction aborts that transaction (see the
+    /// [module docs](super)).
+    fn lock_session_with_timeout(
+        &self,
+        key: LockKey,
+        timeout: Duration,
+    ) -> Result<SessionLock<&Self>, Self::Error> {
+        SessionLock::acquire_with_timeout(self, key, timeout)
+    }
 }
 
 impl<C: TxConnection + ?Sized> SessionLocking for C {}
@@ -85,8 +123,8 @@ type ConnErr<C> = <Conn<C> as Executor>::Error;
 /// A session-scoped advisory lock on the connection `C` holds: `&Conn` when
 /// borrowed, or an owning handle (a `Box`, a pooled connection).
 ///
-/// Released when dropped; if that fails, the release is deferred to the
-/// connection ([`TxConnection::defer_unlock`]).
+/// Released when dropped. A release that fails has an unknown outcome, so it
+/// [poisons](TxConnection::poison) the connection instead of being retried.
 #[must_use = "the lock is released when the guard is dropped"]
 #[derive(Debug)]
 pub struct SessionLock<C>
@@ -105,6 +143,22 @@ where
     /// Takes `key` on `conn`, waiting while another session holds it.
     pub fn acquire(conn: C, key: LockKey) -> Result<Self, ConnErr<C>> {
         acquire(&*conn, key, LockScope::Session, LockWait::Block)?;
+
+        Ok(Self {
+            conn,
+            key,
+            held: true,
+        })
+    }
+
+    /// Takes `key` on `conn`, waiting at most `timeout`;
+    /// [`TxError::LockTimeout`] if another session still holds it then.
+    pub fn acquire_with_timeout(
+        conn: C,
+        key: LockKey,
+        timeout: Duration,
+    ) -> Result<Self, ConnErr<C>> {
+        acquire(&*conn, key, LockScope::Session, LockWait::Timeout(timeout))?;
 
         Ok(Self {
             conn,
@@ -137,13 +191,12 @@ where
 
     /// Releases the lock now. Fails with [`TxError::LockNotHeld`] if the
     /// session no longer held it (it was released through the driver's own
-    /// API); a release that could not be sent is deferred to the connection.
+    /// API); a release that fails poisons the connection.
     pub fn unlock(mut self) -> Result<(), ConnErr<C>> {
         self.held = false;
 
-        let answer = run(&*self.conn, LockStatement::release(self.key)).inspect_err(|_| {
-            self.conn.defer_unlock(self.key);
-        })?;
+        let answer = run(&*self.conn, LockStatement::release(self.key))
+            .inspect_err(|_| self.conn.poison())?;
 
         Ok(released(self.key, answer)?)
     }
@@ -155,7 +208,7 @@ where
 {
     fn drop(&mut self) {
         if self.held && run(&*self.conn, LockStatement::release(self.key)).is_err() {
-            self.conn.defer_unlock(self.key);
+            self.conn.poison();
         }
     }
 }

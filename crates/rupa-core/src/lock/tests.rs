@@ -18,7 +18,15 @@ fn tx_acquire(key: LockKey) -> Statement {
 }
 
 fn owed(state: &LockState) -> Vec<LockKey> {
-    std::iter::from_fn(|| state.take()).collect()
+    std::iter::from_fn(|| {
+        let owed = state.take()?;
+        let key = owed.key();
+
+        owed.sent();
+
+        Some(key)
+    })
+    .collect()
 }
 
 #[test]
@@ -185,7 +193,7 @@ fn dialects_without_advisory_locks_are_refused() {
 }
 
 #[test]
-fn deferred_releases_flush_in_order_and_stay_owed_on_failure() {
+fn deferred_releases_flush_in_order() {
     let state = LockState::new(DialectId::Postgres);
     let (a, b) = (STACK.key(1), STACK.key(2));
 
@@ -194,22 +202,74 @@ fn deferred_releases_flush_in_order_and_stay_owed_on_failure() {
 
     assert!(state.is_pending());
 
-    let failed = state.flush(|_| Err("connection lost"));
-
-    assert_eq!(failed, Err("connection lost"));
-    assert!(state.is_pending(), "a failed release stays owed");
-
     let mut sent = Vec::new();
 
     state
         .flush(|statement| {
             sent.push(statement.clone());
-            Ok::<_, ()>(())
+            Ok::<_, TxError>(())
         })
         .expect("flushed");
 
     assert_eq!(sent, [LockState::release(a), LockState::release(b)]);
     assert!(!state.is_pending());
+    assert_eq!(state.usable(), Ok(()));
+}
+
+#[test]
+fn a_failed_release_poisons_the_connection() {
+    let state = LockState::new(DialectId::Postgres);
+
+    state.defer(STACK.key(1));
+
+    let failed = state.flush(|_| Err(TxError::LockFailed { key: STACK.key(1) }));
+
+    assert_eq!(failed, Err(TxError::LockFailed { key: STACK.key(1) }));
+    assert!(
+        state.is_poisoned(),
+        "the release may or may not have happened"
+    );
+    assert!(state.is_pending(), "a poisoned connection needs cleaning");
+    assert_eq!(state.usable(), Err(TxError::Poisoned));
+    assert_eq!(
+        state.flush(|_| Ok::<_, TxError>(())),
+        Err(TxError::Poisoned),
+        "cleaning a poisoned connection fails, so pools discard it"
+    );
+}
+
+#[test]
+fn an_owed_release_dropped_unsent_poisons_the_connection() {
+    let state = LockState::new(DialectId::MySql);
+
+    state.defer(STACK.key(1));
+    drop(state.take().expect("owed"));
+
+    assert!(state.is_poisoned());
+}
+
+#[test]
+fn a_timed_out_wait_answers_false_only_for_timed_acquisitions() {
+    let key = STACK.key(1);
+    let timed = Statement::Lock(acquire_statement(
+        key,
+        LockScope::Session,
+        LockWait::Timeout(std::time::Duration::from_secs(1)),
+    ));
+
+    let answer = answer(LockState::timed_out(&timed).expect("timed"));
+
+    assert_eq!(answer, Ok(Some(false)));
+    assert_eq!(
+        acquired(
+            key,
+            LockWait::Timeout(std::time::Duration::ZERO),
+            Some(false)
+        ),
+        Err(TxError::LockTimeout { key })
+    );
+    assert!(LockState::timed_out(&tx_acquire(key)).is_none());
+    assert!(LockState::timed_out(&LockState::release(key)).is_none());
 }
 
 #[test]

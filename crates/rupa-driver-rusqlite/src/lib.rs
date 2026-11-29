@@ -249,6 +249,9 @@ impl TxConnection for SqliteExecutor {
     /// any statement), so no guard ever holds one.
     fn defer_unlock(&self, _key: LockKey) {}
 
+    /// SQLite takes no advisory locks, so nothing poisons a connection.
+    fn poison(&self) {}
+
     fn is_dirty(&self) -> bool {
         self.pending.is_pending()
     }

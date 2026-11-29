@@ -5,9 +5,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::{LockKey, answer};
 use crate::dialect::DialectId;
-use crate::error::ResultError;
+use crate::error::{ResultError, TxError};
 use crate::exec::Outcome;
-use crate::ir::{LockAction, LockScope, LockStatement, Statement, TxStatement};
+use crate::ir::{LockAction, LockScope, LockStatement, LockWait, Statement, TxStatement};
 use crate::row::ValueRows;
 use crate::value::{SqlType, Value};
 
@@ -19,9 +19,14 @@ use crate::value::{SqlType, Value};
 ///   [`TxConnection::defer_unlock`](crate::tx::TxConnection::defer_unlock),
 ///   which records the release here ([`defer`](Self::defer)). The driver
 ///   sends owed releases right after any owed rollback, before the next
-///   statement ([`flush`](Self::flush), or [`take`](Self::take) and
-///   [`restore`](Self::restore) in async code), and counts them in
-///   `is_dirty`.
+///   statement ([`flush`](Self::flush), or [`take`](Self::take) in async
+///   code), and counts them in `is_dirty`.
+/// - **Poisoning.** A lock operation whose outcome is unknown (cancelled
+///   midway, or a release that failed) leaves the session's lock counts
+///   unknown. [`poison`](Self::poison) marks the connection; from then on
+///   [`usable`](Self::usable) and [`flush`](Self::flush) fail with
+///   [`TxError::Poisoned`], so every statement does, `clean` does, and
+///   pools discard the connection.
 /// - **Transaction scope on engines without it.** Only PostgreSQL scopes
 ///   advisory locks to transactions. Elsewhere (MySQL's `GET_LOCK`, the
 ///   memory backend) a transaction-scoped lock is a session lock that this
@@ -58,6 +63,8 @@ struct Inner {
     held: Vec<(u32, LockKey)>,
     /// Releases to send before the next statement.
     owed: VecDeque<LockKey>,
+    /// Whether the session's lock holds are unknown.
+    poisoned: bool,
 }
 
 impl LockState {
@@ -81,22 +88,71 @@ impl LockState {
         self.inner().owed.push_back(key);
     }
 
-    /// Whether a release is owed.
+    /// Whether a release is owed, or the connection is poisoned: either
+    /// way it needs `clean`.
     pub fn is_pending(&self) -> bool {
-        !self.inner().owed.is_empty()
+        let inner = self.inner();
+
+        inner.poisoned || !inner.owed.is_empty()
     }
 
-    /// Takes the next owed release. Send it as
-    /// [`release`](Self::release)`(key)`, and [`restore`](Self::restore) it
-    /// if that fails.
-    pub fn take(&self) -> Option<LockKey> {
-        self.inner().owed.pop_front()
+    /// Marks the session's lock holds as unknown; see the type docs.
+    pub fn poison(&self) {
+        self.inner().poisoned = true;
     }
 
-    /// Puts back a release [`take`](Self::take) returned that could not be
-    /// sent, to be sent first next time.
-    pub fn restore(&self, key: LockKey) {
-        self.inner().owed.push_front(key);
+    /// Whether [`poison`](Self::poison) was called.
+    pub fn is_poisoned(&self) -> bool {
+        self.inner().poisoned
+    }
+
+    /// `Err(TxError::Poisoned)` once the connection is poisoned. Drivers
+    /// check it before every statement.
+    pub fn usable(&self) -> Result<(), TxError> {
+        if self.is_poisoned() {
+            Err(TxError::Poisoned)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Takes the next owed release. Send its
+    /// [`statement`](OwedRelease::statement), then mark it
+    /// [`sent`](OwedRelease::sent); dropped unsent (the send failed or was
+    /// cancelled), it poisons the connection, as the release may or may not
+    /// have happened.
+    pub fn take(&self) -> Option<OwedRelease<'_>> {
+        let key = self.inner().owed.pop_front()?;
+
+        Some(OwedRelease {
+            state: self,
+            key,
+            sent: false,
+        })
+    }
+
+    /// The answer to `statement` when the engine reported a lock timeout as
+    /// an error (PostgreSQL's `lock_timeout`, SQLSTATE `55P03`): `false`,
+    /// if `statement` is an acquisition with a timeout. Drivers map that
+    /// error through it, so a timeout is
+    /// [`TxError::LockTimeout`](crate::error::TxError::LockTimeout) on
+    /// every engine.
+    pub fn timed_out(statement: &Statement) -> Option<Outcome> {
+        let Statement::Lock(LockStatement {
+            action:
+                LockAction::Acquire {
+                    wait: LockWait::Timeout(_),
+                    ..
+                },
+            ..
+        }) = statement
+        else {
+            return None;
+        };
+
+        Some(Outcome::Rows(Box::new(ValueRows::new(vec![vec![
+            Value::Bool(false),
+        ]]))))
     }
 
     /// The statement that releases `key`; its result is irrelevant.
@@ -104,15 +160,18 @@ impl LockState {
         Statement::Lock(LockStatement::release(key))
     }
 
-    /// Sends every owed release through `send`, stopping at the first
-    /// failure, which stays owed.
-    pub fn flush<E>(&self, mut send: impl FnMut(&Statement) -> Result<(), E>) -> Result<(), E> {
-        while let Some(key) = self.take() {
-            if let Err(e) = send(&Self::release(key)) {
-                self.restore(key);
+    /// Sends every owed release through `send`. Fails with
+    /// [`TxError::Poisoned`] on a poisoned connection; a failed send
+    /// poisons it.
+    pub fn flush<E: From<TxError>>(
+        &self,
+        mut send: impl FnMut(&Statement) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.usable()?;
 
-                return Err(e);
-            }
+        while let Some(owed) = self.take() {
+            send(&owed.statement())?;
+            owed.sent();
         }
 
         Ok(())
@@ -218,6 +277,41 @@ impl LockState {
                     },
             }) if self.emulated => Some(*key),
             _ => None,
+        }
+    }
+}
+
+/// An owed release taken from a [`LockState`]: dropped before it is marked
+/// [`sent`](Self::sent), it poisons the connection.
+#[must_use = "an owed release dropped unsent poisons the connection"]
+#[derive(Debug)]
+pub struct OwedRelease<'s> {
+    state: &'s LockState,
+    key: LockKey,
+    sent: bool,
+}
+
+impl OwedRelease<'_> {
+    /// The lock to release.
+    pub fn key(&self) -> LockKey {
+        self.key
+    }
+
+    /// The statement that releases it.
+    pub fn statement(&self) -> Statement {
+        LockState::release(self.key)
+    }
+
+    /// The release was sent and answered.
+    pub fn sent(mut self) {
+        self.sent = true;
+    }
+}
+
+impl Drop for OwedRelease<'_> {
+    fn drop(&mut self) {
+        if !self.sent {
+            self.state.poison();
         }
     }
 }

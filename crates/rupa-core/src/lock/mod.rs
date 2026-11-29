@@ -17,12 +17,16 @@
 //! [`sync`] and [`asynchronous`] (feature `async`). Each has
 //!
 //! - **`Locking`**, on every transaction: `lock` waits for the lock,
-//!   `try_lock` returns `None` instead of waiting. The lock is held until
-//!   the transaction ends, or until the savepoint it was taken in is rolled
-//!   back, and can never outlive the transaction.
-//! - **`SessionLocking`**, on every connection: `lock_session` and
-//!   `try_lock_session` return a `SessionLock` guard, held across
-//!   transactions until it is unlocked or dropped.
+//!   `try_lock` returns `None` instead of waiting, and `lock_with_timeout`
+//!   waits at most a given time. The lock is held until the transaction
+//!   ends, or until the savepoint it was taken in is rolled back, and can
+//!   never outlive the transaction. A lock taken in a savepoint that is
+//!   released (committed) belongs to the enclosing transaction from then on,
+//!   as on PostgreSQL.
+//! - **`SessionLocking`**, on every connection: `lock_session`,
+//!   `try_lock_session` and `lock_session_with_timeout` return a
+//!   `SessionLock` guard, held across transactions until it is unlocked or
+//!   dropped.
 //!
 //! # Engines
 //!
@@ -38,13 +42,32 @@
 //! without one. Asking for an advisory lock fails with
 //! [`TxError::Unsupported`] instead of pretending to lock.
 //!
-//! Waiting has no limit of its own: PostgreSQL applies the session's
-//! `lock_timeout` (reported as the driver's error) and MySQL waits without
-//! a timeout. A deadlock between advisory locks is reported by the engine
-//! as the driver's error. MySQL's `GET_LOCK` answering `0` while waiting
-//! is [`TxError::LockTimeout`], and `NULL` is [`TxError::LockFailed`].
+//! # Waiting and timeouts
 //!
-//! # Releasing on drop
+//! `lock` and `lock_session` wait without a limit of their own: PostgreSQL
+//! applies the session's `lock_timeout`, MySQL waits forever. A deadlock
+//! between advisory locks, or that `lock_timeout`, is reported as the
+//! driver's error (SQLSTATE `40P01` / `55P03`; typed error kinds for them are
+//! #31's).
+//!
+//! The `*_with_timeout` variants give up with [`TxError::LockTimeout`]:
+//!
+//! - **MySQL**: `GET_LOCK(name, seconds)`, the timeout rounded up to whole
+//!   seconds.
+//! - **PostgreSQL**: one statement sets `lock_timeout` with
+//!   `set_config(.., is_local => true)`, takes the lock, and restores the
+//!   previous value, so the timeout never applies to anything else. A
+//!   transaction-scoped wait runs in a savepoint, rolled back on timeout, so
+//!   the transaction stays usable as on MySQL. Outside a transaction the
+//!   setting lasts only for the statement's own implicit transaction. A
+//!   session wait *inside* an open transaction that times out aborts that
+//!   transaction, as any PostgreSQL error does; take session locks outside
+//!   transactions.
+//! - **memory**: a timed wait on the lock table.
+//!
+//! MySQL's `GET_LOCK` answering `NULL` is [`TxError::LockFailed`].
+//!
+//! # Releasing on drop, and poisoning
 //!
 //! A sync session guard releases its lock in `Drop`. An async one cannot
 //! await there: it calls
@@ -52,8 +75,18 @@
 //! instead, and the driver sends the release before the connection's next
 //! statement, or when its pool cleans the connection, like the rollback of a
 //! dropped async transaction. Until then the lock is still held, so prefer
-//! `unlock().await`. A lock whose acquiring future is cancelled may have been
-//! taken; it is released the same way.
+//! `unlock().await`.
+//!
+//! Session locks are counted: a session that takes a key twice must release
+//! it twice. An operation whose outcome is unknown therefore cannot be
+//! repaired: releasing "just in case" could drop an earlier hold and break
+//! exclusion silently, and not releasing could leak one. So an async session
+//! acquisition or `unlock` cancelled in flight, a deferred release that is
+//! cancelled or fails, and a sync release that fails all
+//! [`poison`](crate::tx::TxConnection::poison) the connection: every later
+//! statement fails with [`TxError::Poisoned`], and pools discard it, which
+//! closes the session and so releases its locks. Transaction-scoped locks
+//! need none of this; the transaction's rollback releases them.
 //!
 //! # Keys
 //!
@@ -80,7 +113,7 @@ pub use key::{
     KeyHasher, LockKey, LockNamespace, LockValue, MAX_NAMESPACE_LEN, NamespaceError,
     RESERVED_PREFIX, fnv1a64,
 };
-pub use state::LockState;
+pub use state::{LockState, OwedRelease};
 
 /// A transaction-scoped lock that was acquired. It is held until the
 /// transaction ends (or the savepoint it was taken in is rolled back),
@@ -136,7 +169,7 @@ fn acquired(key: LockKey, wait: LockWait, answer: Option<bool>) -> Result<bool, 
     match (answer, wait) {
         (Some(true), _) => Ok(true),
         (Some(false), LockWait::Try) => Ok(false),
-        (Some(false), LockWait::Block) => Err(TxError::LockTimeout { key }),
+        (Some(false), LockWait::Block | LockWait::Timeout(_)) => Err(TxError::LockTimeout { key }),
         (None, _) => Err(TxError::LockFailed { key }),
     }
 }
