@@ -6,6 +6,8 @@
 //!   discovered like Upwell components, plus the [`Migrations`] plugin for
 //!   their commands. See [`databases`].
 
+#![warn(missing_docs)]
+
 #[cfg(all(feature = "database", any(feature = "sync", feature = "async")))]
 pub mod databases;
 
