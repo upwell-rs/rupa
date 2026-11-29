@@ -4,7 +4,9 @@
 use rupa::prelude::*;
 use rupa::{AsyncTransactional, AsyncTxConnection};
 use rupa::{DbConfig, MySqlOptions, Registry};
+use rupa_conformance::scripts::{MYSQL_SCRIPT, REFUSED_MYSQL_SCRIPTS, check_script};
 use rupa_conformance::{Harness, MYSQL_DDL, NewSetting, Setting};
+use rupa_driver_sqlx::SqlxError;
 use rupa_driver_sqlx::mysql::{MySqlDriver, MySqlExecutor, MySqlPool};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
@@ -65,6 +67,7 @@ async fn conformance() {
         MySqlExecutor::connect(&url).await.expect("connect")
     })
     .await;
+    scripts_split_like_the_mysql_client(&h.0).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
     unchanged_rows_count_as_found(&h.0).await;
 
@@ -88,6 +91,25 @@ async fn conformance() {
         .await
         .expect("pool");
     rupa_conformance::run_database(&db, MYSQL_DDL).await;
+}
+
+/// Quoted and commented semicolons and `DELIMITER` routine bodies run as
+/// written; a script that cannot be split sends nothing.
+async fn scripts_split_like_the_mysql_client(exec: &MySqlExecutor) {
+    exec.script(MYSQL_DDL).await.expect("reset schema");
+    exec.script(MYSQL_SCRIPT).await.expect("the script splits");
+    check_script(exec).await;
+
+    for (sql, refusal) in REFUSED_MYSQL_SCRIPTS {
+        let error = exec.script(sql).await.expect_err("refused");
+
+        assert!(
+            matches!(error, SqlxError::Script(e) if e == refusal),
+            "{sql}: {error}"
+        );
+    }
+
+    check_script(exec).await;
 }
 
 async fn dropped_tx_marks_the_connection_dirty(exec: &mut MySqlExecutor) {

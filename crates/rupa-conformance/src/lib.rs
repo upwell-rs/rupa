@@ -14,6 +14,7 @@ mod joins;
 pub mod locks;
 #[cfg(feature = "migrations")]
 pub mod migrations;
+pub mod scripts;
 
 use std::fmt::Debug;
 use std::future::Future;
