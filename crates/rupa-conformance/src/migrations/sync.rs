@@ -54,6 +54,8 @@ mod history;
 mod inspection;
 #[path = "cases/kinds.rs"]
 mod kinds;
+#[path = "cases/members.rs"]
+mod members;
 #[path = "cases/nontransactional.rs"]
 mod nontransactional;
 #[path = "cases/ordering.rs"]

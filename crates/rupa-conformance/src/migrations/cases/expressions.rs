@@ -60,6 +60,13 @@ pub(super) fn case_text_expression_indexes_work_or_fail_typed_before_acquisition
             "{error:?}"
         );
 
+        let message = error.to_string();
+
+        assert!(
+            message.contains("`VarChar<N>` inputs") && message.contains(".cast::<VarChar<N>>()"),
+            "the refusal names both remedies: {message}"
+        );
+
         return;
     }
 

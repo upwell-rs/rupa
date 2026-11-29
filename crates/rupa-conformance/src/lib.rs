@@ -84,6 +84,7 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_update_entity_and_patches,
         case_delete_one_and_by_id,
         case_dsl_std_text,
+        case_text_casts_keep_the_first_n_characters,
         case_dsl_std_json,
         case_bounded_values_round_trip,
         case_decimals_round_trip_exactly,
