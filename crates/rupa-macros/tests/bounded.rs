@@ -28,6 +28,15 @@ struct Account {
     salt: Option<VarBinary<8>>,
 }
 
+/// The schema column of the account field stored as `name`.
+fn column(name: &str) -> ColumnDef {
+    Account::COLUMNS
+        .iter()
+        .map(ColumnDef::from_meta)
+        .find(|column| column.name == name)
+        .unwrap_or_else(|| panic!("an account column named `{name}`"))
+}
+
 /// The operator and bound value of `cond`, if it compares with a parameter.
 fn operand(cond: &Expr<bool>) -> Option<(BinOp, &Value)> {
     match cond.node() {
@@ -41,17 +50,15 @@ fn operand(cond: &Expr<bool>) -> Option<(BinOp, &Value)> {
 
 #[test]
 fn varchar_fields_declare_their_length_in_the_schema() {
-    let columns: Vec<_> = Account::COLUMNS.iter().map(ColumnDef::from_meta).collect();
-
     assert_eq!(
-        columns[1],
+        column("email"),
         ColumnDef::new("email", ColumnType::VarChar(255))
     );
     assert_eq!(
-        columns[2],
+        column("nickname"),
         ColumnDef::new("nickname", ColumnType::VarChar(16)).nullable()
     );
-    assert_eq!(columns[3], ColumnDef::new("bio", ColumnType::Text));
+    assert_eq!(column("bio"), ColumnDef::new("bio", ColumnType::Text));
 }
 
 #[test]
@@ -111,12 +118,16 @@ fn varchar_columns_compare_with_text_without_wrapping() {
 
 #[test]
 fn binary_fields_declare_their_length_in_the_schema() {
-    let columns: Vec<_> = Account::COLUMNS.iter().map(ColumnDef::from_meta).collect();
-
-    assert_eq!(columns[8], ColumnDef::new("digest", ColumnType::Binary(32)));
-    assert_eq!(columns[9], ColumnDef::new("key", ColumnType::VarBinary(16)));
     assert_eq!(
-        columns[10],
+        column("digest"),
+        ColumnDef::new("digest", ColumnType::Binary(32))
+    );
+    assert_eq!(
+        column("key"),
+        ColumnDef::new("key", ColumnType::VarBinary(16))
+    );
+    assert_eq!(
+        column("salt"),
         ColumnDef::new("salt", ColumnType::VarBinary(8)).nullable()
     );
     assert_eq!(
@@ -156,6 +167,30 @@ fn binary_columns_compare_with_bytes() {
         operand(&Account::DIGEST.ne(vec![1u8, 2])),
         Some((BinOp::Ne, &Value::Bytes(vec![1, 2])))
     );
+}
+
+/// `assert()` resolves only while `Self` is not an expression of type `B`:
+/// with an `IntoExpr<B>` impl both impls below apply and the marker is
+/// ambiguous, so the test stops compiling.
+trait NotAnExpression<B, Marker> {
+    fn assert() {}
+}
+
+impl<T: ?Sized, B> NotAnExpression<B, ()> for T {}
+
+struct Implemented;
+
+impl<T: ?Sized + rupa::core::IntoExpr<B>, B> NotAnExpression<B, Implemented> for T {}
+
+/// The bytes that compare with binary columns are no write expressions, so
+/// `set_expr` takes only a checked `[u8; N]` or `VarBinary<N>`.
+#[test]
+fn binary_writes_take_only_checked_values() {
+    <&[u8] as NotAnExpression<[u8; 32], _>>::assert();
+    <Vec<u8> as NotAnExpression<[u8; 32], _>>::assert();
+    <[u8; 9] as NotAnExpression<[u8; 32], _>>::assert();
+    <&[u8] as NotAnExpression<VarBinary<16>, _>>::assert();
+    <Vec<u8> as NotAnExpression<VarBinary<16>, _>>::assert();
 }
 
 #[test]
