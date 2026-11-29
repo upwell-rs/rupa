@@ -194,7 +194,8 @@ Method:
   looked up by id and by `email == $email && nick == $nick`. The caller
   borrows the email and nick, so the caller allocates nothing per call.
   `Handle { name: String, member: i64 }` is looked up by its text id with a
-  `&str` key.
+  `&str` key, and `Seat { team: i64, handle: String, member: i64 }` by its
+  composite id `(team, handle)` with an `(i64, &str)` key.
 - The decode case is `FromRow` over a buffered `Vec<Value>` row (no driver).
   Its two allocations are the two `String`s it clones out of the row.
 
@@ -216,6 +217,7 @@ model and setup may differ):
 | build `get::<Member>(&id)` (1 int param) | 4 | 376 | 3 |
 | build `get::<Handle>("handle42")` (`String` id, `&str` key) | 5 | 328 | - |
 | build `get::<Handle>(&"handle42".to_owned())` (the caller's `String` before #85) | 6 | 336 | - |
+| build `get::<Seat>(&(2, "handle42"))` (composite id, `(i64, &str)` key) | 9 | 768 | - |
 | build `email == $e && nick == $n` (2 text params) | 9 | 722 | 9 |
 | render, uncached: `get_by_id` / `email_and_nick` | 5 / 8 | 248 / 402 | 8 |
 | render, through the render cache: `get_by_id` / `email_and_nick` | 1 / 3 | 128 / 154 | - |
@@ -224,6 +226,7 @@ model and setup may differ):
 | pool checkout + return: `Database` over `Blocking(SqlitePool)` | 2 | 800 | - |
 | `begin` + `rollback` on that `Database` | 6 | 581 | - |
 | SQLite `get_by_id`, `SqliteExecutor` | 13 | 916 | - |
+| SQLite `get` by a composite id, `SqliteExecutor` | 17 | 1296 | - |
 | SQLite sync repository `by_id` (over the pool) | 13 | 916 | 12 |
 | SQLite sync repository `by_name(&str)` (`String` id) | 13 | 832 | - |
 | SQLite sync repository `email == $e && nick == $n` | 20 | 1303 | 20 |
@@ -258,6 +261,12 @@ What they say:
   lookup's 4 plus the key's one copy into `Value::Text`, which stays until
   borrowed binding (upwell-rs/rupa#36). A repository method declared with
   `name: &str` allocates as often as one over an `i64` id (13 either way).
+- **A composite key costs its parts, not a copy of the key**
+  (upwell-rs/rupa#82): `get::<Seat>(&(2, "handle42"))` builds with 9, the
+  text key's 5 plus 4 boxed filter nodes: the second comparison's two
+  operands and the `AND` joining the two (`team = $1 AND handle = $2`).
+  The `(i64, &str)` key borrows; only the text part is copied into its
+  `Value::Text`, as for a single key.
 - **Rendering got cheaper than the baseline (8 → 5),** and a render-cache
   hit costs 1 allocation for `get_by_id` (the `params` vector it returns) and
   3 for two text parameters (the vector and the two cloned strings).
