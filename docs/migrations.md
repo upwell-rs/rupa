@@ -481,7 +481,12 @@ of up to 18 digits. A wider column is refused at preflight, before the target
 is acquired, with `SchemaError::DecimalPrecision`. SQLite compares and sorts
 these integers exactly, and comparisons in the DSL always use the column's
 own `Decimal<P, S>`, so both sides have the same scale. Raw SQL over such a
-column sees the scaled integer.
+column sees the scaled integer, and every integer read is taken as already
+scaled: a raw `INSERT` of `5` into a `Decimal<6, 2>` column reads back as
+`0.05`, not `5.00`. Write raw values times `10^S` (`500`), or bind a
+`Decimal<P, S>`. Decoding cannot tell which dialect produced an integer, so
+the same rule applies to any integer handed to `Decimal::from_value`; the
+PostgreSQL and MySQL drivers hand over decimals, never integers.
 
 A decimal default has no portable literal yet and is refused with
 `SchemaError::Default`; write the default with `ColumnDefault::Sql`. Casts to
