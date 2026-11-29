@@ -28,7 +28,10 @@ pub use fixture::{
     Document, Item, MYSQL_DDL, NewNote, Note, NotePatch, POSTGRES_DDL, Price, Review,
     SQLITE_ATTACH, SQLITE_DDL, SetPinned, Token, items, prices, reviews, tokens,
 };
-pub use locks::{cancelled_lock, lock_waits, lock_waits_sync, run_locks};
+pub use locks::{
+    cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
+    dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,
+};
 
 /// Gives the suite a fresh, empty schema per case.
 pub trait Harness {

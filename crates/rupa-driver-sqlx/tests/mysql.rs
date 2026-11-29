@@ -4,7 +4,7 @@
 use rupa::{AsyncTransactional, AsyncTxConnection};
 use rupa::{DbConfig, MySqlOptions, Registry};
 use rupa_conformance::{Harness, MYSQL_DDL};
-use rupa_driver_sqlx::mysql::{MySqlDriver, MySqlExecutor};
+use rupa_driver_sqlx::mysql::{MySqlDriver, MySqlExecutor, MySqlPool};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
@@ -57,7 +57,17 @@ async fn conformance() {
 
     let victim = MySqlExecutor::connect(&url).await.expect("connect");
     rupa_conformance::cancelled_lock(&h.0, victim).await;
+
+    let victim = MySqlExecutor::connect(&url).await.expect("connect");
+    rupa_conformance::cancelled_unlock(victim).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
+
+    let pool = MySqlPool::connect(&DbConfig::new(&url).max_connections(1))
+        .await
+        .expect("pool");
+    rupa_conformance::dropped_pooled_lock(&pool, &other).await;
+    rupa_conformance::dropped_pooled_tx_lock(&pool, &other).await;
+    rupa_conformance::contended_pooled_try(&pool, &other).await;
 
     let config = DbConfig::new(&url)
         .max_connections(3)
