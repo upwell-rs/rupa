@@ -33,6 +33,7 @@ pub struct RevertReport {
 /// before the failure, so an operator can reconcile without re-reading
 /// history: an [`ApplyReport`], late versions included, or a [`RevertReport`].
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum RunError<
     E: std::error::Error + 'static,
     M: std::error::Error + 'static,

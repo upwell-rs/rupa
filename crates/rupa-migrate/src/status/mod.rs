@@ -30,6 +30,7 @@ pub struct Inspection {
 
 /// Whether a runner excludes the target at the moment it was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Exclusion {
     /// No runner holds exclusion.
     Free,
@@ -44,6 +45,7 @@ pub enum Exclusion {
 
 /// A target's journal, as read.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum Journal {
     /// No journal and no user objects: apply would create the journal.
     Fresh,
@@ -106,6 +108,7 @@ pub enum Direction {
 
 /// What a target is, against a catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Classification {
     /// No journal and no user objects.
     Fresh,

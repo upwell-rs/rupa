@@ -43,6 +43,7 @@ pub struct Step<'c> {
 
 /// What a pending entry's body sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Execution {
     /// A planned body: one script per plan operation, exactly as apply sends
     /// them for the session's dialect.
