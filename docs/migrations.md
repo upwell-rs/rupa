@@ -1514,7 +1514,10 @@ the same transaction, and `Context::schema` a rendered schema operation. Neither
 or pool access. SQLite authorization denies transaction/savepoint control,
 ATTACH/DETACH, PRAGMAs and framework metadata access, with one policy for every
 SQLite driver: rusqlite installs it through its authorizer hook, sqlx (which has
-none) through the raw connection handle. PostgreSQL and MySQL use the grammar
+none) through the raw connection handle. The SQLite grammar also refuses
+`_rupa_`-prefixed words and quoted identifiers before dispatch
+(`ScriptRule::ReservedName`), because the authorizer never sees the new name of
+`ALTER TABLE … RENAME TO`. PostgreSQL and MySQL use the grammar
 above. This is an ownership API,
 not a sandbox against trusted Rust independently doing IO or opening connections.
 

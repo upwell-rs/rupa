@@ -39,3 +39,42 @@ fn rejects_unterminated_quotes_and_comments_before_dispatch() {
         );
     }
 }
+
+#[test]
+fn rejects_reserved_names_the_authorizer_cannot_see() {
+    let scripts = [
+        ("ALTER TABLE users RENAME TO _rupa_x;", 28),
+        ("ALTER TABLE users RENAME TO \"_RUPA_x\";", 28),
+        ("ALTER TABLE users RENAME TO [_rupa_x];", 28),
+        ("ALTER TABLE users RENAME TO `_rupa_x`;", 28),
+        ("SELECT 1; DELETE FROM _rupa_migrations;", 22),
+    ];
+
+    for (script, at) in scripts {
+        assert_eq!(
+            validate_script(script, DialectId::Sqlite),
+            Err(ScriptError::Forbidden {
+                rule: ScriptRule::ReservedName,
+                at
+            }),
+            "{script}"
+        );
+    }
+}
+
+#[test]
+fn reserved_prefixes_in_string_literals_and_longer_words_are_data() {
+    let scripts = [
+        "INSERT INTO notes VALUES ('_rupa_migrations');",
+        "CREATE TABLE app_rupa_notes(id INTEGER);",
+        "CREATE TABLE \"rupa_notes\"(id INTEGER);",
+    ];
+
+    for script in scripts {
+        assert_eq!(
+            validate_script(script, DialectId::Sqlite),
+            Ok(()),
+            "{script}"
+        );
+    }
+}
