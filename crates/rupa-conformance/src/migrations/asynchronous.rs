@@ -110,6 +110,9 @@ mod history {
 mod inspection {
     include!("cases/inspection.rs");
 }
+mod keys {
+    include!("cases/keys.rs");
+}
 mod kinds {
     include!("cases/kinds.rs");
 }
