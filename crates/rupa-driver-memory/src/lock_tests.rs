@@ -177,6 +177,34 @@ fn a_timed_wait_takes_the_key_when_it_is_released() {
     assert_eq!(table.held(), 0);
 }
 
+#[test]
+fn timeouts_past_the_longest_wait_are_refused_before_waiting() {
+    let key = LockKey::new(STACK, 1);
+    let (table, db, _) = sessions();
+    let too_long = rupa_core::lock::MAX_LOCK_TIMEOUT + Duration::from_millis(1);
+    let too_long_error = |result: Result<_, MemoryError>| {
+        matches!(
+            result,
+            Err(MemoryError::Tx(TxError::LockTimeoutTooLong { .. }))
+        )
+    };
+    let tx = db.begin().expect("begun");
+
+    assert!(too_long_error(
+        db.lock_session_with_timeout(key, too_long).map(drop)
+    ));
+    assert!(too_long_error(
+        tx.lock_with_timeout(key, too_long).map(drop)
+    ));
+    assert_eq!(table.held(), 0, "nothing was taken");
+
+    tx.commit().expect("nothing was sent, so nothing aborted");
+    let _free = db
+        .try_lock_session(key)
+        .expect("the connection is not poisoned")
+        .expect("free");
+}
+
 #[cfg(feature = "async")]
 mod asynchronous {
     use std::future::Future;
