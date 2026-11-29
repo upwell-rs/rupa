@@ -17,6 +17,7 @@ Keeps server-side prepared statements per connection in an LRU (`StatementCache`
 | feature | adds |
 |---|---|
 | `chrono`, `uuid` (default) | date/time and UUID columns |
+| `decimal` | `Decimal<P, S>` columns |
 | `pool` | `PgPool` on deadpool (tokio) |
 | `dynamic` | `PgDriver` (`postgres`), the registry entry (implies `pool`) |
 | `migration-protocol` | `PgError::Migration` and the row decoding both PostgreSQL drivers use for the shared migration protocol (no async migration code) |

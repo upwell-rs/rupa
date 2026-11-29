@@ -41,6 +41,9 @@ pub enum SqlType {
     TimestampTz,
     /// `jsonb` / `JSON` / JSON text.
     Json,
+    /// `numeric` / `DECIMAL`: an exact decimal (a scaled `INTEGER` in
+    /// SQLite).
+    Decimal,
 }
 
 impl SqlType {
@@ -52,6 +55,7 @@ impl SqlType {
             SqlType::Date | SqlType::Time | SqlType::Timestamp | SqlType::TimestampTz => {
                 Some("chrono")
             }
+            SqlType::Decimal => Some("decimal"),
             _ => None,
         }
     }
@@ -96,6 +100,10 @@ pub enum Value {
     TimestampTz(chrono::DateTime<chrono::Utc>),
     /// A JSON document.
     Json(serde_json::Value),
+    #[cfg(feature = "decimal")]
+    /// An exact decimal. Its scale is the column's: SQLite stores the
+    /// mantissa at that scale as an integer.
+    Decimal(rust_decimal::Decimal),
 }
 
 impl Value {
@@ -122,6 +130,8 @@ impl Value {
             #[cfg(feature = "chrono")]
             Value::TimestampTz(_) => SqlType::TimestampTz,
             Value::Json(_) => SqlType::Json,
+            #[cfg(feature = "decimal")]
+            Value::Decimal(_) => SqlType::Decimal,
         }
     }
 
@@ -148,7 +158,8 @@ pub trait ScalarColumn: Sized + 'static {
     /// Whether the type admits `NULL` (`Option<T>`).
     const NULLABLE: bool = false;
     /// The column type a schema declares: [`SQL_TYPE`](Self::SQL_TYPE),
-    /// unless the type carries a length (`VarChar<N>`, `VarBinary<N>`, `[u8; N]`).
+    /// unless the type carries a length (`VarChar<N>`, `VarBinary<N>`, `[u8; N]`)
+    /// or a precision (`Decimal<P, S>`).
     const COLUMN_TYPE: ColumnType = ColumnType::from_sql(Self::SQL_TYPE);
     /// The value to bind.
     fn to_value(&self) -> Value;

@@ -18,6 +18,7 @@ Values are bound without copying text or blobs; dates use `rupa_core::chrono_tex
 |---|---|
 | `bundled` (default) | compiles SQLite from source |
 | `chrono`, `uuid` (default) | date/time and UUID columns |
+| `decimal` | `Decimal<P, S>` columns, stored as scaled `INTEGER`s (at most 18 digits) |
 | `pool` | `SqlitePool` on r2d2 |
 | `dynamic` | `SqliteDriver`, the registry entry (implies `pool`) |
 

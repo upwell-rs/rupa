@@ -20,6 +20,9 @@ _sqlite = ["dep:libsqlite3-sys"]
 # Date, time and UUID columns.
 chrono = ["dep:chrono", "rupa-core/chrono", "rupa-migrate?/chrono", "sqlx/chrono"]
 uuid = ["dep:uuid", "rupa-core/uuid", "rupa-migrate?/uuid", "sqlx/uuid"]
+# Exact decimals (`Decimal<P, S>`): sqlx's rust_decimal codec on Postgres and
+# MySQL, scaled integers on SQLite.
+decimal = ["dep:rust_decimal", "rupa-core/decimal", "sqlx/rust_decimal"]
 # `SqlxPool` (on deadpool).
 pool = ["dep:deadpool", "dep:tokio", "rupa-core/deadpool"]
 # The registry drivers, for run-time driver selection.
@@ -41,11 +44,12 @@ futures-util.workspace = true
 serde_json.workspace = true
 chrono = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
+rust_decimal = { workspace = true, optional = true }
 deadpool = { workspace = true, optional = true, features = ["rt_tokio_1"] }
 tokio = { workspace = true, optional = true, features = ["time"] }
 
 [dev-dependencies]
-rupa-driver-sqlx = { path = ".", features = ["postgres", "mysql", "sqlite", "dynamic", "migrations"] }
+rupa-driver-sqlx = { path = ".", features = ["postgres", "mysql", "sqlite", "dynamic", "migrations", "decimal"] }
 rupa-conformance = { path = "../rupa-conformance", features = ["migrations"] }
 rupa = { path = "../rupa", features = ["tokio", "dynamic", "migrations"] }
 serde_json.workspace = true

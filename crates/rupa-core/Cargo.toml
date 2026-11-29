@@ -11,6 +11,8 @@ description = "Sans-IO core of RUPA: values, query IR, typed builder, entity and
 default = ["chrono", "uuid"]
 chrono = ["dep:chrono"]
 uuid = ["dep:uuid"]
+# Exact decimals: `Decimal<P, S>` on `rust_decimal`.
+decimal = ["dep:rust_decimal"]
 # Async executors, transactions, pools and repositories (runtime-agnostic).
 async = ["dep:futures-util"]
 # Run-time driver selection and type erasure: `erased`, and with `async` the
@@ -27,6 +29,7 @@ thiserror.workspace = true
 futures-util = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
+rust_decimal = { workspace = true, optional = true }
 r2d2 = { workspace = true, optional = true }
 deadpool = { workspace = true, optional = true, features = ["rt_tokio_1"] }
 
@@ -34,3 +37,4 @@ deadpool = { workspace = true, optional = true, features = ["rt_tokio_1"] }
 serde.workspace = true
 chrono.workspace = true
 trybuild.workspace = true
+rupa-core = { path = ".", features = ["decimal"] }

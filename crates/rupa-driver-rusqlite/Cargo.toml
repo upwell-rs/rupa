@@ -15,6 +15,8 @@ bundled = ["rusqlite/bundled"]
 # Date, time and UUID columns.
 chrono = ["rupa-core/chrono"]
 uuid = ["dep:uuid", "rupa-core/uuid"]
+# Exact decimals (`Decimal<P, S>`), stored as scaled integers.
+decimal = ["rupa-core/decimal"]
 # `SqlitePool` (on r2d2).
 pool = ["dep:r2d2", "rupa-core/r2d2"]
 # The registry driver `SqliteDriver`, for run-time driver selection.
@@ -31,7 +33,7 @@ uuid = { workspace = true, optional = true }
 r2d2 = { workspace = true, optional = true }
 
 [dev-dependencies]
-rupa-driver-rusqlite = { path = ".", features = ["dynamic", "migrations"] }
+rupa-driver-rusqlite = { path = ".", features = ["dynamic", "migrations", "decimal"] }
 rupa-conformance = { path = "../rupa-conformance", features = ["migrations"] }
 rupa = { path = "../rupa", features = ["dynamic", "migrations"] }
 pollster.workspace = true

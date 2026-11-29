@@ -1,7 +1,8 @@
 //! MySQL 8.0+ on [`sqlx::MySql`] (feature `mysql`).
 //!
 //! Values are stored as `rupa-driver-mysql` stores them: UUIDs and JSON as
-//! text, `DateTime<Utc>` as a UTC `DATETIME(6)`, `bool` as `TINYINT(1)`.
+//! text, `DateTime<Utc>` as a UTC `DATETIME(6)`, `bool` as `TINYINT(1)`,
+//! decimals as `DECIMAL(P, S)` (bound with sqlx's `rust_decimal` codec).
 //! sqlx connects with `CLIENT_FOUND_ROWS`, so `UPDATE` reports matched rows
 //! as on Postgres, and sets the session time zone to UTC.
 //!
@@ -63,6 +64,8 @@ impl Backend for sqlx::MySql {
             #[cfg(feature = "chrono")]
             Value::TimestampTz(v) => args.add(v.naive_utc()),
             Value::Json(v) => args.add(v.to_string()),
+            #[cfg(feature = "decimal")]
+            Value::Decimal(v) => args.add(*v),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }
@@ -112,7 +115,9 @@ fn null(args: &mut MySqlArguments, ty: SqlType) -> Result<(), BoxDynError> {
         SqlType::Time => args.add(None::<NaiveTime>),
         #[cfg(feature = "chrono")]
         SqlType::Timestamp | SqlType::TimestampTz => args.add(None::<NaiveDateTime>),
-        #[cfg(not(feature = "chrono"))]
+        #[cfg(feature = "decimal")]
+        SqlType::Decimal => args.add(None::<rust_decimal::Decimal>),
+        #[cfg(not(all(feature = "chrono", feature = "decimal")))]
         other => Err(RowError::not_enabled(other).into()),
     }
 }
@@ -225,7 +230,16 @@ fn convert(cell: &Cell, want: SqlType) -> Option<Value> {
             Cell::Bytes(b) => Value::Json(serde_json::from_slice(b).ok()?),
             _ => return None,
         },
-        #[cfg(not(all(feature = "chrono", feature = "uuid")))]
+        #[cfg(feature = "decimal")]
+        SqlType::Decimal => match cell {
+            Cell::Bytes(b) => Value::Decimal(rupa_core::decimal::parse_digits(
+                std::str::from_utf8(b).ok()?,
+            )?),
+            Cell::Int(n) => Value::Decimal((*n).into()),
+            Cell::UInt(n) => Value::Decimal((*n).into()),
+            _ => return None,
+        },
+        #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
         _ => return None,
     })
 }

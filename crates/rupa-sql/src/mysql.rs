@@ -10,6 +10,9 @@
 //!   with `JSON_TYPE` so a JSON `null` (like a missing key) is SQL `NULL`.
 //! - There is no `CAST(.. AS BOOLEAN)`: a JSON value is true when its text
 //!   is `true` or `1`.
+//! - A bare `CAST(.. AS DECIMAL)` is `DECIMAL(10, 0)` and rounds: decimal
+//!   casts are written as `DECIMAL(65, 30)`, MySQL's widest, which holds
+//!   every value a `Decimal<P, S>` decodes.
 //!
 //! Not reproducible in SQL: text comparison and `LIKE` follow the column's
 //! collation. Use a binary or case-sensitive collation (`utf8mb4_bin`) for
@@ -84,6 +87,7 @@ impl Syntax for MySql {
             SqlType::Time => "TIME(6)",
             SqlType::Timestamp | SqlType::TimestampTz => "DATETIME(6)",
             SqlType::Json => "JSON",
+            SqlType::Decimal => "DECIMAL(65, 30)",
         };
         Ok(format!("CAST({inner} AS {target})"))
     }

@@ -63,6 +63,8 @@ impl ToSql for Param<'_> {
             #[cfg(feature = "chrono")]
             Value::TimestampTz(v) => v.to_sql_checked(ty, out),
             Value::Json(v) => v.to_sql_checked(ty, out),
+            #[cfg(feature = "decimal")]
+            Value::Decimal(v) => v.to_sql_checked(ty, out),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }
@@ -138,7 +140,9 @@ pub fn read(row: &tokio_postgres::Row, index: usize, want: SqlType) -> Result<Va
             get!(chrono::DateTime<chrono::Utc>).map_or(null, Value::TimestampTz)
         }
         SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
-        #[cfg(not(all(feature = "chrono", feature = "uuid")))]
+        #[cfg(feature = "decimal")]
+        SqlType::Decimal => get!(rust_decimal::Decimal).map_or(null, Value::Decimal),
+        #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
         other => return Err(RowError::not_enabled(other)),
     })
 }

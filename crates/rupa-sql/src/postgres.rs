@@ -25,6 +25,7 @@ fn cast_type(ty: SqlType) -> &'static str {
         SqlType::Timestamp => "timestamp",
         SqlType::TimestampTz => "timestamptz",
         SqlType::Json => "jsonb",
+        SqlType::Decimal => "numeric",
     }
 }
 

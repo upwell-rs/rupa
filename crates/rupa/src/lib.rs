@@ -7,6 +7,7 @@
 //! | feature | adds |
 //! |---|---|
 //! | `chrono`, `uuid` (default) | date, time and UUID columns, in every enabled driver |
+//! | `decimal` | exact `Decimal<P, S>` columns, in every enabled driver |
 //! | `async` | async executors, transactions, pools and repositories |
 //! | `tokio` | sync methods of async repositories block with `block_in_place` |
 //! | `dynamic` | run-time driver selection and type erasure ([`registry()`], [`connect`], `Database`) |
@@ -67,6 +68,9 @@ pub use registry::{connect, registry};
 pub use rupa_core::config::{
     DbConfig, DriverConfig, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
 };
+/// Exact decimals (feature `decimal`): [`Decimal<P, S>`](rupa_core::Decimal).
+#[cfg(feature = "decimal")]
+pub use rupa_core::decimal;
 pub use rupa_core::dialect::{
     Capability, Dialect, DialectId, DynDialect, Memory, MySql, Postgres, Sqlite, Supports,
 };
@@ -95,6 +99,8 @@ pub use rupa_core::{
     Scalar, SqlType, TooLong, Updatable, Value, VarBinary, VarChar, bind, delete, get, insert,
     json, raw, select, update,
 };
+#[cfg(feature = "decimal")]
+pub use rupa_core::{Decimal, DecimalError};
 pub use rupa_macros::{
     Deletable, Entity, Gettable, Insertable, Joined, Updatable, on, query, repository, table,
 };
