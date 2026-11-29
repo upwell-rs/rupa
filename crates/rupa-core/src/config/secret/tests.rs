@@ -43,6 +43,23 @@ fn query_passwords_run_to_the_next_ampersand() {
 }
 
 #[test]
+fn password_params_match_as_query_keys_do() {
+    for key in [
+        "password",
+        "PASSWORD",
+        " Pass ",
+        "sslpassword",
+        "pass%77ord",
+    ] {
+        assert!(is_password_param(key), "{key}");
+    }
+
+    for key in ["passwordless", "user", "sslmode", ""] {
+        assert!(!is_password_param(key), "{key}");
+    }
+}
+
+#[test]
 fn keyword_passwords_are_found_as_tokio_postgres_reads_them() {
     for (dsn, expected) in [
         ("host=db password=hunter2 dbname=app", "hunter2"),
