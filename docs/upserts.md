@@ -62,9 +62,16 @@ insert::<Setting>().value(&row).on_conflict(Setting::KEY).do_nothing().returning
 
 | terminal | PostgreSQL, memory | SQLite | MySQL |
 |---|---|---|---|
-| `affected()` / `build::<u64 \| bool>()` | 1 per inserted or updated row, 0 per skipped | same | 1 per inserted or unchanged row, 2 per updated |
+| `affected()` / `build::<u64>()` | 1 per inserted or updated row, 0 per skipped | same | 1 per inserted, skipped or unchanged row, 2 per updated |
+| `build::<bool>()` | whether any row was written | same | `do_update`: always true; `do_nothing`: refused |
 | `outcome()` → `Upserted` | `Inserted`, `Updated` or `Skipped` | `do_nothing`: `Inserted` or `Skipped`; `do_update`: refused | refused |
 | `returning_one()` / `returning_all()` | the stored rows (none for a skipped one) | same | refused: no `RETURNING` |
+
+The count is dialect-specific: it is the raw number the driver reports,
+and rupa does not normalise it. A `bool` means "was a row written". A MySQL
+`do_nothing` counts a skipped row 1, so its `bool` would read a skip as
+written; rupa refuses it with `ConflictError::OutcomeUnknown` before it
+runs.
 
 PostgreSQL tells an inserted row from an updated one by `RETURNING (xmax = 0)`.
 SQLite has no such column, so `outcome()` of a `do_update` upsert fails there
@@ -73,13 +80,16 @@ which one happened; use `affected()` instead. MySQL reports only the affected-ro
 MySQL drivers connect with `CLIENT_FOUND_ROWS`, so an unchanged row counts 1
 rather than 0. A count of 1 therefore means either inserted or left
 unchanged, and the emulated `do_nothing` always counts 1, so `outcome()` is
-refused on MySQL with `ConflictError::OutcomeUnknown`. `outcome()` covers exactly one row; an insert of several rows
-is refused before it runs.
+refused on MySQL with `ConflictError::OutcomeUnknown`. `outcome()` covers exactly one row and returns nothing else; an insert of
+several rows, or a hand-built clause that also asks for `RETURNING` rows
+(`ConflictError::ReportWithReturning`), is refused before it runs.
 
 ## Dialect rules
 
-- **PostgreSQL** is the reference. The existing row's columns are qualified by
-  the table name, because `EXCLUDED` has the same columns.
+- **PostgreSQL** is the reference. The target table is aliased
+  (`INSERT INTO "s"."t" AS "rupa_existing"`) and the existing row's columns
+  are qualified by that alias, because `EXCLUDED` has the same columns. A
+  table named `excluded` therefore works. SQLite renders the same alias.
 - **SQLite** cannot name a constraint, so `on_constraint` fails with
   `ConflictError::ConstraintTarget`.
 - **MySQL** has no conflict target: `ON DUPLICATE KEY UPDATE` fires on *any*
@@ -103,11 +113,20 @@ is refused before it runs.
     PostgreSQL's all see the old row. An assignment that reads a column an
     earlier assignment set would give a different result, so it is refused
     with `ConflictError::AssignmentOrder`.
+  - MySQL cannot alias the target, so the existing row's columns are
+    qualified by the table name. A table named `rupa_excluded` would collide
+    with the row alias; it is refused with `ConflictError::ReservedTable`.
   - `do_nothing` is rendered as `first_column = table.first_column`, which leaves the row unchanged.
+  - With several unique indexes on the table, concurrent upserts can
+    deadlock on MySQL's gap locks (error 1213, `ER_LOCK_DEADLOCK`). The
+    database rolls the victim statement back; retry it. The conformance
+    suite retries a deadlocked statement a bounded number of times.
 - **Memory** follows PostgreSQL. It enforces the declared unique keys
   (`NULL` never conflicts). `MemoryDb::unique_key` adds one to a table
   created by hand. Like PostgreSQL, an upsert that would update the same row
-  twice fails.
+  twice fails. `on_constraint` names only a declared unique key: the
+  backend does not infer a database's own names, such as PostgreSQL's
+  `<table>_pkey`, and fails with `ConflictError::UnknownTarget`.
 
 The statement cache keys on the whole conflict clause: target, action,
 assignments, and whether MySQL may render it.
@@ -133,6 +152,6 @@ pub trait Settings {
 - The entity is `entity = T`, or the parameter's type when that is the
   entity. A companion struct (an `Insertable` for the entity) needs
   `entity = T`.
-- Results: `u64` or `bool` (affected rows), `Upserted` (`outcome()`, for one
+- Results: `u64` or `bool` (affected rows, as above), `Upserted` (`outcome()`, for one
   row and without `returning`), or with `returning` the stored row(s). The
   parameter is borrowed (`&Row`, `&[Row]`).
