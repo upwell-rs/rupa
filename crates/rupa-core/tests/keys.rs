@@ -86,6 +86,7 @@ impl FromRow for Stack {
 
 impl Entity for Stack {
     type Id = VarChar<8>;
+    type IdRef<'a> = &'a VarChar<8>;
 
     fn id(&self) -> &VarChar<8> {
         &self.name
@@ -142,9 +143,10 @@ impl FromRow for Entry {
 
 impl Entity for Entry {
     type Id = (String, String);
+    type IdRef<'a> = (&'a String, &'a String);
 
-    fn id(&self) -> &(String, String) {
-        unimplemented!("lookups only")
+    fn id(&self) -> (&String, &String) {
+        (&self.stack, &self.key)
     }
 
     fn to_values(&self) -> Vec<Value> {
@@ -156,7 +158,7 @@ impl Gettable<Entry> for Entry {}
 
 impl Deletable<Entry> for Entry {
     fn delete_key(&self) -> Vec<Value> {
-        vec![Self::STACK.encode(&self.stack), Self::KEY.encode(&self.key)]
+        key_of(self)
     }
 }
 

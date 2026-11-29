@@ -1,6 +1,7 @@
 use crate::column::ColumnMeta;
 use crate::error::ResultError;
 use crate::ir::TableRef;
+use crate::key::IdArg;
 use crate::row::Row;
 use crate::value::{ScalarColumn, Value};
 
@@ -12,7 +13,7 @@ pub trait FromRow: Sized {
 
 /// An entity id, as the values of its id columns (in `Relation::ID_COLUMNS`
 /// order): a scalar for one id column, a tuple of scalars (up to 4) for
-/// several. Lookups take any [`IdArg`](crate::key::IdArg) of the id instead,
+/// several. Lookups take any [`IdArg`] of the id instead,
 /// so callers can pass borrowed keys.
 pub trait IdValues {
     /// The id column values, in `Relation::ID_COLUMNS` order.
@@ -99,8 +100,19 @@ pub trait Entity: Relation + FromRow {
     /// composite ones.
     type Id: IdValues;
 
-    /// This entity's id.
-    fn id(&self) -> &Self::Id;
+    /// This entity's id, borrowed: `&Id` for a single id column, a tuple of
+    /// borrowed parts (`(&A, &B)`) for a composite id, in field order. It is
+    /// a [key](crate::key) of the id, so `get::<E>(&entity.id())` finds the
+    /// row again without copying the id.
+    ///
+    /// It must write one value per id column, and never refuse itself:
+    /// [`key_of`](crate::capability::key_of) relies on both.
+    type IdRef<'a>: IdArg<Self::Id>
+    where
+        Self: 'a;
+
+    /// This entity's id, borrowed.
+    fn id(&self) -> Self::IdRef<'_>;
 
     /// Field values in `COLUMNS` order.
     fn to_values(&self) -> Vec<Value>;

@@ -92,6 +92,7 @@ impl Relation for User {
 
 impl Entity for User {
     type Id = i64;
+    type IdRef<'a> = &'a i64;
 
     fn id(&self) -> &i64 {
         &self.id

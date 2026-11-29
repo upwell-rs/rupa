@@ -1,0 +1,113 @@
+error[E0277]: `i64` is not a key for an id of type `String`
+ --> tests/ui/composite_key_wrong_type.rs:8:1
+  |
+8 | #[repository]
+  | ^^^^^^^^^^^^^ not a key for `String`
+  |
+  = help: the trait `IdArg<String>` is not implemented for `i64`
+  = note: pass the id (`&String`) or a borrowed form of it: `&str` for `String` and `VarChar<N>` ids, `&[u8]` for byte ids, a tuple of keys for a composite id
+help: the trait `IdArg<String>` is implemented for `str`
+ --> $WORKSPACE/crates/rupa-core/src/key/impls.rs
+  |
+  | impl IdArg<String> for str {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `(i64, &str)` to implement `IdArg<(String, i64)>`
+note: required by a bound in `rupa::get`
+ --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+  |
+  | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+  |                                                ^^^^^^^^^^^^ required by this bound in `get`
+  = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `str` is not a key for an id of type `i64`
+ --> tests/ui/composite_key_wrong_type.rs:8:1
+  |
+8 | #[repository]
+  | ^^^^^^^^^^^^^ not a key for `i64`
+  |
+  = help: the trait `IdArg<i64>` is not implemented for `str`
+  = note: pass the id (`&i64`) or a borrowed form of it: `&str` for `String` and `VarChar<N>` ids, `&[u8]` for byte ids, a tuple of keys for a composite id
+help: the following other types implement trait `IdArg<Id>`
+ --> $WORKSPACE/crates/rupa-core/src/key/impls.rs
+  |
+  |   impl IdArg<String> for str {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<String>`
+...
+  |   impl<const N: usize> IdArg<VarChar<N>> for str {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<rupa::VarChar<N>>`
+...
+  | / impl<Id> IdArg<Id> for &str
+  | | where
+  | |     str: IdArg<Id>,
+  | |___________________^ `&str` implements `IdArg<Id>`
+  = note: required for `&str` to implement `IdArg<i64>`
+  = note: 1 redundant requirement hidden
+  = note: required for `(i64, &str)` to implement `IdArg<(String, i64)>`
+note: required by a bound in `rupa::get`
+ --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+  |
+  | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+  |                                                ^^^^^^^^^^^^ required by this bound in `get`
+  = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `str` is not a key for an id of type `i64`
+  --> tests/ui/composite_key_wrong_type.rs:15:26
+   |
+15 |     let _ = get::<Entry>(&("main", "a.b"));
+   |             ------------ ^^^^^^^^^^^^^^^^ not a key for `i64`
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = help: the trait `IdArg<i64>` is not implemented for `str`
+   = note: pass the id (`&i64`) or a borrowed form of it: `&str` for `String` and `VarChar<N>` ids, `&[u8]` for byte ids, a tuple of keys for a composite id
+help: the following other types implement trait `IdArg<Id>`
+  --> $WORKSPACE/crates/rupa-core/src/key/impls.rs
+   |
+   |   impl IdArg<String> for str {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<String>`
+...
+   |   impl<const N: usize> IdArg<VarChar<N>> for str {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<rupa::VarChar<N>>`
+...
+   | / impl<Id> IdArg<Id> for &str
+   | | where
+   | |     str: IdArg<Id>,
+   | |___________________^ `&str` implements `IdArg<Id>`
+   = note: required for `&str` to implement `IdArg<i64>`
+   = note: 1 redundant requirement hidden
+   = note: required for `(&str, &str)` to implement `IdArg<(String, i64)>`
+note: required by a bound in `rupa::get`
+  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+   |
+   | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+   |                                                ^^^^^^^^^^^^ required by this bound in `get`
+
+error[E0277]: `str` is not a key for an id of type `(String, i64)`
+  --> tests/ui/composite_key_wrong_type.rs:16:27
+   |
+16 |     let _ = get::<Entry>(&"main");
+   |             ------------  ^^^^^^ not a key for `(String, i64)`
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = help: the trait `IdArg<(String, i64)>` is not implemented for `str`
+   = note: pass the id (`&(String, i64)`) or a borrowed form of it: `&str` for `String` and `VarChar<N>` ids, `&[u8]` for byte ids, a tuple of keys for a composite id
+help: the following other types implement trait `IdArg<Id>`
+  --> $WORKSPACE/crates/rupa-core/src/key/impls.rs
+   |
+   |   impl IdArg<String> for str {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<String>`
+...
+   |   impl<const N: usize> IdArg<VarChar<N>> for str {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<rupa::VarChar<N>>`
+...
+   | / impl<Id> IdArg<Id> for &str
+   | | where
+   | |     str: IdArg<Id>,
+   | |___________________^ `&str` implements `IdArg<Id>`
+   = note: required for `&str` to implement `IdArg<(String, i64)>`
+note: required by a bound in `rupa::get`
+  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+   |
+   | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+   |                                                ^^^^^^^^^^^^ required by this bound in `get`
