@@ -14,6 +14,7 @@ use syn::spanned::Spanned;
 use syn::{DeriveInput, Ident, LitStr};
 
 use crate::column;
+use crate::foreign_key::ForeignKeyDecl;
 use crate::model::{self, const_ident};
 
 pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
@@ -22,7 +23,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let fields = model::fields(&input, "Entity")?;
     let ident = &input.ident;
     let vis = &input.vis;
-    let (table, schema, unique_keys) = table(&input)?;
+    let (table, schema, unique_keys, foreign_keys) = table(&input)?;
 
     let ids: Vec<_> = fields.iter().filter(|f| f.id).collect();
     let id = Id::of(ident, &ids)?;
@@ -60,9 +61,23 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
                 .map(|target| relation(&ms, &input, f, target))
         })
         .collect::<syn::Result<Vec<_>>>()?;
+    let key_relations = foreign_keys
+        .iter()
+        .map(|key| key.expand(&ms, &input, &fields))
+        .collect::<syn::Result<Vec<_>>>()?;
+    let key_references = (!key_relations.is_empty()).then(|| {
+        let references = key_relations.iter().map(|key| &key.reference);
+
+        quote! {
+            const KEY_REFERENCES: &'static [#ms::KeyReference] = &[#(#references),*];
+        }
+    });
+    let key_items = key_relations.iter().map(|key| &key.items);
 
     Ok(quote! {
         #(#relations)*
+
+        #(#key_items)*
 
         impl #ident {
             #(#consts)*
@@ -81,6 +96,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
             const ID_COLUMNS: &'static [&'static str] = &[#(#id_columns),*];
             const COLUMNS: &'static [#ms::ColumnMeta] = &[#(#metas),*];
             #unique_keys
+            #key_references
         }
 
         impl #ms::Entity for #ident {
@@ -160,12 +176,16 @@ impl Id {
     }
 }
 
-/// `#[entity(table = "..", schema = "..", unique_keys(..))]`: the table name,
-/// the schema expression (`Option<&str>`) and the declared unique keys.
-fn table(input: &DeriveInput) -> syn::Result<(LitStr, TokenStream, Option<UniqueKeys>)> {
+/// The parts of `#[entity(..)]`: the table name, the schema expression
+/// (`Option<&str>`), the declared unique keys and the composite foreign keys.
+type TableAttr = (LitStr, TokenStream, Option<UniqueKeys>, Vec<ForeignKeyDecl>);
+
+/// `#[entity(table = "..", schema = "..", unique_keys(..), foreign_key(..))]`.
+fn table(input: &DeriveInput) -> syn::Result<TableAttr> {
     let ms = model::support_path(input)?;
     let (mut table, mut schema): (Option<LitStr>, Option<LitStr>) = (None, None);
     let mut unique_keys: Option<UniqueKeys> = None;
+    let mut foreign_keys = Vec::new();
 
     for attr in &input.attrs {
         if attr.path().is_ident("entity") {
@@ -184,10 +204,12 @@ fn table(input: &DeriveInput) -> syn::Result<(LitStr, TokenStream, Option<Unique
                     unique_keys = Some(UniqueKeys(
                         content.parse_terminated(UniqueKeyDecl::parse, syn::Token![,])?,
                     ));
+                } else if m.path.is_ident("foreign_key") {
+                    foreign_keys.push(ForeignKeyDecl::parse(&m)?);
                 } else {
                     return Err(m.error(
-                        "unknown `entity` option; expected `table = \"..\"`, `schema = \"..\"` \
-                         or `unique_keys(..)`",
+                        "unknown `entity` option; expected `table = \"..\"`, `schema = \"..\"`, \
+                         `unique_keys(..)` or `foreign_key(..)`",
                     ));
                 }
 
@@ -207,7 +229,7 @@ fn table(input: &DeriveInput) -> syn::Result<(LitStr, TokenStream, Option<Unique
         None => quote!(#ms::Option::None),
     };
 
-    Ok((table, schema, unique_keys))
+    Ok((table, schema, unique_keys, foreign_keys))
 }
 
 /// `unique_keys(field, (a, b), "name" = (a, b))`: every unique key besides
@@ -354,7 +376,6 @@ fn relation(
     f: &model::Field,
     target: &syn::Path,
 ) -> syn::Result<TokenStream> {
-    let (ident, vis) = (&input.ident, &input.vis);
     let (ty, column) = (&f.ty, &f.column);
     let name = match &f.relation {
         Some(name) => name.clone(),
@@ -377,39 +398,89 @@ fn relation(
             Ident::new(base, f.ident.span())
         }
     };
-    let marker = format_ident!("__RupaRel{}_{}", ident, name);
-    let doc = format!(
-        "The relation through `{}`, for `join::<..>().inner_via(..)`.",
-        f.name
-    );
     let span = target.span();
-    Ok(quote_spanned! {span=>
-        #[doc(hidden)]
-        #[allow(non_camel_case_types)]
-        #vis struct #marker;
 
-        const _: () = {
-            fn check<F: #ms::RefersTo<<#target as #ms::Referenced>::Id>>() {}
-            let _ = check::<#ty>;
-        };
-
-        impl #ms::JoinTo<#target, #ms::Fwd, #marker> for #ident {
-            fn on(new: #ms::SourceId, earlier: #ms::SourceId) -> #ms::ExprNode {
+    Ok(relation_items(
+        ms,
+        input,
+        &Relation {
+            name: &name,
+            through: &f.name,
+            target,
+            check: quote_spanned! {span=>
+                fn check<F: #ms::RefersTo<<#target as #ms::Referenced>::Id>>() {}
+                let _ = check::<#ty>;
+            },
+            forward: quote_spanned! {span=>
                 #ms::relation_on(
                     #ms::ColumnRef::of(new, #column),
                     earlier,
                     <#target as #ms::Relation>::ID_COLUMNS,
                 )
-            }
-        }
-
-        impl #ms::JoinTo<#ident, #ms::Rev, #marker> for #target {
-            fn on(new: #ms::SourceId, earlier: #ms::SourceId) -> #ms::ExprNode {
+            },
+            reverse: quote_spanned! {span=>
                 #ms::relation_on(
                     #ms::ColumnRef::of(earlier, #column),
                     new,
                     <#target as #ms::Relation>::ID_COLUMNS,
                 )
+            },
+        },
+    ))
+}
+
+/// A declared relation of an entity onto `target`: its accessor `name`, the
+/// fields it goes `through` (for the docs), the type check of those fields,
+/// and the `ON` conditions joining forward (`new` holds the reference) and in
+/// reverse (`earlier` holds it).
+pub(crate) struct Relation<'a> {
+    pub(crate) name: &'a Ident,
+    pub(crate) through: &'a str,
+    pub(crate) target: &'a syn::Path,
+    pub(crate) check: TokenStream,
+    pub(crate) forward: TokenStream,
+    pub(crate) reverse: TokenStream,
+}
+
+/// The items of a declared relation: the type check, a marker type, the two
+/// `JoinTo` impls (this entity joined onto the target, and the reverse), and
+/// the relation accessor.
+pub(crate) fn relation_items(
+    ms: &TokenStream,
+    input: &DeriveInput,
+    relation: &Relation<'_>,
+) -> TokenStream {
+    let (ident, vis) = (&input.ident, &input.vis);
+    let Relation {
+        name,
+        through,
+        target,
+        check,
+        forward,
+        reverse,
+    } = relation;
+    let marker = format_ident!("__RupaRel{}_{}", ident, name);
+    let doc = format!("The relation through `{through}`, for `join::<..>().inner_via(..)`.");
+    let span = target.span();
+
+    quote_spanned! {span=>
+        #[doc(hidden)]
+        #[allow(non_camel_case_types)]
+        #vis struct #marker;
+
+        const _: () = {
+            #check
+        };
+
+        impl #ms::JoinTo<#target, #ms::Fwd, #marker> for #ident {
+            fn on(new: #ms::SourceId, earlier: #ms::SourceId) -> #ms::ExprNode {
+                #forward
+            }
+        }
+
+        impl #ms::JoinTo<#ident, #ms::Rev, #marker> for #target {
+            fn on(new: #ms::SourceId, earlier: #ms::SourceId) -> #ms::ExprNode {
+                #reverse
             }
         }
 
@@ -420,5 +491,5 @@ fn relation(
                 #ms::Rel::new()
             }
         }
-    })
+    }
 }

@@ -1,4 +1,4 @@
-use crate::column::ColumnMeta;
+use crate::column::{ColumnMeta, Reference};
 use crate::error::ResultError;
 use crate::ir::TableRef;
 use crate::key::IdArg;
@@ -60,6 +60,20 @@ pub trait Relation: 'static {
     /// name the key a conflict is detected on, and the memory backend
     /// enforces the declared keys.
     const UNIQUE_KEYS: Option<&'static [UniqueKey]> = None;
+    /// Foreign keys of several columns, which reference a composite key
+    /// (`#[entity(foreign_key(..))]`). A single-column foreign key is on its
+    /// column instead ([`ColumnMeta::references`]).
+    const KEY_REFERENCES: &'static [KeyReference] = &[];
+}
+
+/// A foreign key of several columns of a relation, referencing a composite
+/// key: `FOREIGN KEY (a, b) REFERENCES t (x, y)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct KeyReference {
+    /// The referencing columns, paired in order with the referenced ones.
+    pub columns: &'static [&'static str],
+    /// The referenced table and its key columns.
+    pub references: Reference,
 }
 
 /// A unique key of a relation other than its primary key.
