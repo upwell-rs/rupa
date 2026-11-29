@@ -285,7 +285,7 @@ impl<'a> Writer<'a> {
             self.upsert(i, conflict)?;
 
             if conflict.report {
-                self.upsert_report(conflict);
+                self.upsert_report();
             }
         }
 
