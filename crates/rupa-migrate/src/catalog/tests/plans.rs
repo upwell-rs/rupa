@@ -60,20 +60,23 @@ pub(super) fn assert_distinct_digests(variants: &[fn() -> Plan], message: &str) 
 fn a_planned_migrations_identity_is_its_plan() {
     let first = digest(Planned(Fixed(planless(), || {
         Plan::new().create_table(notes())
-    })));
+    })))
+    .expect("planned migrations need no inputs");
     let refactored = digest(Planned(Fixed(planless(), || {
         Plan::new().schema(SchemaOp::CreateTable(notes()))
     })));
+    let scripted = digest(Fixed(planless(), Plan::new));
 
     assert_eq!(
-        first.expect("planned migrations need no inputs"),
+        first,
         refactored.expect("same plan"),
         "how a plan is built is not part of its identity"
     );
-    assert!(matches!(
-        digest(Fixed(planless(), Plan::new)),
-        Err(ValidationError::NoInputs(_))
-    ));
+    assert_ne!(
+        scripted.expect("a scripted migration needs no inputs"),
+        first,
+        "the same metadata as a scripted migration is a different artifact"
+    );
 }
 
 #[test]

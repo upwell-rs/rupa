@@ -285,8 +285,7 @@ impl<'c> Outcome<'c> {
                     .entries
                     .iter()
                     .find(|entry| entry.version == version)
-                    .and_then(|entry| entry.metadata.inputs.first())
-                    .map(|input| input.path);
+                    .and_then(|entry| entry.source);
                 failure.migration = Some(version);
 
                 (committed, failure)

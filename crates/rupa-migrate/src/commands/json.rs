@@ -185,7 +185,8 @@ fn entry(entry: &CatalogEntry, dialect: DialectId) -> Value {
         "policy": entry.metadata.policy.as_str(),
         "checksum": entry.checksum_for(dialect).to_string(),
         "reversible": entry.reversal != Reversal::Irreversible,
-        "source": entry.metadata.inputs.first().map(|input| input.path),
+        "source": entry.source,
+        "body_checksummed": entry.body_checksummed(),
     })
 }
 

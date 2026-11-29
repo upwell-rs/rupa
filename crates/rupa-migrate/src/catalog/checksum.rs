@@ -22,13 +22,19 @@ pub(super) struct Encoded {
     pub(super) lowered: bool,
 }
 
-/// The artifact checksum. A planned entry's identity is its plan plus any
-/// declared inputs (an SQL file's source); a planned Rust migration declares
-/// none, so source refactors that keep its plan keep its checksum. An
-/// imperative body is opaque, so its declared source closure is required. A
-/// down body is appended last and only when present, so an irreversible
+/// The artifact checksum. It covers the format, stream, scheme, kind, version
+/// and policy, then the body, then any declared inputs. A planned entry's
+/// body is its plan, and a SQL file also declares its script as an input. A
+/// planned Rust migration declares none, so source refactors that keep its
+/// plan keep its checksum. An imperative (scripted) body is opaque and its
+/// code is never checksummed: one without declared inputs, as rupa-build
+/// generates it, is identified by its metadata alone, so editing its code
+/// keeps its checksum. Inputs declared by hand are still hashed. A down
+/// body is appended last and only when present, so an irreversible
 /// artifact keeps the checksum it had before down bodies existed. A
-/// snapshot's coverage manifest follows its inputs.
+/// snapshot's coverage manifest follows its inputs. Run-time behaviour,
+/// such as what a scripted body reads from its environment, is never
+/// covered.
 ///
 /// A DSL call is encoded as its lowering for `target`, and a covered
 /// incremental as its checksum for `target`. Without a target nothing is
@@ -58,10 +64,6 @@ pub(super) fn checksum(
         Policy::NonTransactional => "nontransactional",
     };
     let empty = |plan: &Plan| plan.operations().is_empty();
-
-    if metadata.inputs.is_empty() && plan.is_none() {
-        return Err(ValidationError::NoInputs(metadata.version.into()));
-    }
 
     if plan.is_some_and(empty) || matches!(reversal, Reversal::Planned(down) if empty(down)) {
         return Err(ValidationError::EmptyPlan(metadata.version.into()));
