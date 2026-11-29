@@ -51,6 +51,7 @@ use crate::error::TxError;
 use crate::exec::{Engine, Executor, Immediate, Outcome};
 pub use crate::ir::{IsolationLevel, TxOptions};
 use crate::ir::{Statement, TxStatement};
+use crate::lock::LockKey;
 use crate::query::Expect;
 
 #[cfg(feature = "async")]
@@ -141,11 +142,16 @@ pub trait TxConnection: Executor<Error: From<TxError>> + Send {
     /// be sent before the next statement.
     fn defer_rollback(&self, depth: u32);
 
-    /// Whether a deferred rollback has not been sent yet.
+    /// Records the release of the session lock `key` that must be sent
+    /// before the next statement, after any deferred rollback: a guard could
+    /// not release it (see [`LockState`](crate::lock::LockState)).
+    fn defer_unlock(&self, key: LockKey);
+
+    /// Whether a deferred rollback or lock release has not been sent yet.
     fn is_dirty(&self) -> bool;
 
-    /// Sends the deferred rollback, if any. Pools call this before reusing a
-    /// connection.
+    /// Sends the deferred rollback and lock releases, if any. Pools call
+    /// this before reusing a connection.
     fn clean(&self) -> Result<(), Self::Error>;
 
     /// The connection's top-level transaction slot.

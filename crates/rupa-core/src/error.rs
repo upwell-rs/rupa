@@ -3,6 +3,7 @@ use std::fmt;
 
 use crate::dialect::{Capability, DialectId};
 use crate::exec::ExecError;
+use crate::lock::LockKey;
 use crate::value::{SqlType, Value};
 
 /// A value could not be decoded into the requested Rust type.
@@ -150,6 +151,26 @@ pub enum TxError {
         dialect: DialectId,
         /// The missing capability.
         capability: Capability,
+    },
+    /// Waiting for an advisory lock timed out: MySQL's `GET_LOCK` returned
+    /// `0`. PostgreSQL reports its `lock_timeout` as a driver error instead.
+    #[error("timed out waiting for advisory lock {key}")]
+    LockTimeout {
+        /// The lock waited for.
+        key: LockKey,
+    },
+    /// The engine could not take an advisory lock and said so only by
+    /// returning `NULL` (MySQL's `GET_LOCK`, e.g. when the thread is killed).
+    #[error("advisory lock {key} could not be acquired")]
+    LockFailed {
+        /// The lock asked for.
+        key: LockKey,
+    },
+    /// A session lock was released that this session did not hold.
+    #[error("advisory lock {key} is not held by this session")]
+    LockNotHeld {
+        /// The lock released.
+        key: LockKey,
     },
 }
 

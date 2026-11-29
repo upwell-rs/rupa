@@ -176,7 +176,9 @@ impl RenderCache {
         statement: &Statement,
         dialect: &dyn Dialect,
     ) -> Result<CachedSql, RenderError> {
-        if self.capacity() == 0 || matches!(statement, Statement::ApplySecurity(_)) {
+        if self.capacity() == 0
+            || matches!(statement, Statement::ApplySecurity(_) | Statement::Lock(_))
+        {
             return Ok(self.bypass(render(statement, dialect)?));
         }
 

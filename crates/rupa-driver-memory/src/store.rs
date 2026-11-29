@@ -119,6 +119,9 @@ impl Store {
             Statement::ApplySecurity(_) => Err(MemoryError::Unsupported(
                 "row-level security (no native policies)".into(),
             )),
+            Statement::Lock(_) => Err(MemoryError::Unsupported(
+                "advisory locks outside the database's session".into(),
+            )),
         }
     }
 

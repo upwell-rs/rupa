@@ -42,7 +42,7 @@ pub(super) fn lower_statement(
             lower_opt(&mut u.filter)?;
         }
         Statement::Delete(d) => lower_opt(&mut d.filter)?,
-        Statement::Raw(_) | Statement::ApplySecurity(_) => {}
+        Statement::Raw(_) | Statement::ApplySecurity(_) | Statement::Lock(_) => {}
     }
 
     Ok(statement)

@@ -82,6 +82,7 @@ pub use rupa_core::error::{
 #[cfg(feature = "async")]
 pub use rupa_core::exec::{AsyncExecutor, Awaited, Blocking};
 pub use rupa_core::exec::{ExecError, Executor, Immediate, now};
+pub use rupa_core::lock;
 #[cfg(feature = "async")]
 pub use rupa_core::pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, SingleConnection};
 pub use rupa_core::pool::{Connect, OwnedTx, Pool, PoolStatus, SyncConnect};

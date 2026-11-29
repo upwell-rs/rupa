@@ -16,6 +16,7 @@ help: the trait `Supports<rupa_core::dialect::caps::Ilike>` is implemented for `
 ...
   | / dialect!(Postgres => Postgres [
   | |     Ilike, JsonPath, JsonContainment, Returning, Savepoints, NativeRls, ReadOnlyTransactions,
+  | |     AdvisoryLocks,
   | | ]);
   | |__- in this macro invocation
 note: required by a bound in `needs_ilike`

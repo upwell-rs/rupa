@@ -1,17 +1,18 @@
 //! The memory backend as an async executor.
 
-use std::future::Future;
+use std::future::{Future, poll_fn};
 
 use rupa_core::Entity;
 use rupa_core::dialect::Memory;
 use rupa_core::exec::{AsyncExecutor, Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
+use rupa_core::lock::LockKey;
 use rupa_core::query::Expect;
 use rupa_core::tx::{
     AsyncTransactional, AsyncTx, AsyncTxConnection, TxConnection, TxOptions, TxSlot,
 };
 
-use crate::{MemoryDb, MemoryError};
+use crate::{LockTable, MemoryDb, MemoryError, blocks};
 
 /// The memory backend as an [`AsyncExecutor`]. A separate type so that each
 /// backend type implements exactly one executor trait, and `.execute` is
@@ -28,6 +29,12 @@ impl AsyncMemoryDb {
     /// Creates (or empties) the table for `E`.
     pub fn register<E: Entity>(&mut self) -> &mut Self {
         self.0.register::<E>();
+        self
+    }
+
+    /// Takes advisory locks on `table`; see [`MemoryDb::with_lock_table`].
+    pub fn with_lock_table(&mut self, table: LockTable) -> &mut Self {
+        self.0.with_lock_table(table);
         self
     }
 
@@ -72,12 +79,24 @@ impl AsyncExecutor for AsyncMemoryDb {
         &self.0.dialect
     }
 
-    fn execute(
+    /// A blocking advisory lock waits, without blocking the thread, while
+    /// another session holds the key.
+    async fn execute(
         &self,
         statement: &Statement,
         _expect: Expect,
-    ) -> impl Future<Output = Result<Outcome, MemoryError>> + Send {
-        std::future::ready(self.0.lock().run_statement(statement))
+    ) -> Result<Outcome, MemoryError> {
+        let Statement::Lock(lock) = statement else {
+            return self.0.lock().run_statement(statement);
+        };
+
+        self.0.locks.before(statement);
+
+        if blocks(lock) {
+            poll_fn(|cx| self.0.session.poll_take(lock.key, cx)).await;
+        }
+
+        self.0.finish_lock(statement, lock)
     }
 }
 
@@ -95,6 +114,10 @@ impl AsyncTxConnection for AsyncMemoryDb {
 
     fn defer_rollback(&self, depth: u32) {
         TxConnection::defer_rollback(&self.0, depth);
+    }
+
+    fn defer_unlock(&self, key: LockKey) {
+        TxConnection::defer_unlock(&self.0, key);
     }
 
     fn is_dirty(&self) -> bool {

@@ -11,11 +11,13 @@
 //!   ([`FromClause::Join`]).
 
 mod dsl;
+mod lock;
 mod tx;
 
 use crate::value::{SqlType, Value};
 
 pub use dsl::{DslCall, DslFnDef, EvalFn, LowerFn};
+pub use lock::{LockAction, LockScope, LockStatement, LockWait};
 pub use tx::{IsolationLevel, TxOptions, TxStatement};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +38,8 @@ pub enum Statement {
     /// Applies a security context inside the current transaction
     /// (transaction-local settings). Requires `Capability::NativeRls`.
     ApplySecurity(crate::security::SecurityContext),
+    /// Takes or releases an advisory lock. Requires `Capability::AdvisoryLocks`.
+    Lock(LockStatement),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
