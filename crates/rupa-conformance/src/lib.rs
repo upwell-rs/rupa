@@ -5,6 +5,7 @@
 //! Cases are written once, against [`AsyncExecutor`]. Sync drivers run them
 //! through [`Blocking`], which still calls the driver's own `Executor::execute`.
 
+pub mod cancelled_tx;
 pub mod concurrent;
 pub mod database;
 pub mod deadline;
@@ -24,6 +25,7 @@ use rupa::prelude::*;
 use rupa::{AsyncExecutor, ExecError};
 use rupa::{AsyncTransaction, AsyncTransactional, IsolationLevel, TxOptions};
 
+pub use cancelled_tx::{cancelled_pooled_begin, cancelled_tx_control};
 pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use fixture::{
