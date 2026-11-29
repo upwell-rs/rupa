@@ -96,6 +96,7 @@ impl Target for Pg {
             "CREATE TABLE marker(id INTEGER); SELECT pg_advisory_unlock_all();",
             "CREATE TABLE marker(id INTEGER); COPY marker FROM STDIN;",
             "CREATE TABLE marker(id INTEGER); PREPARE TRANSACTION 'escape';",
+            "CREATE TABLE marker(id INTEGER); SELECT U&\"pg\\005Fadvisory_unlock_all\"();",
         ]
     }
 
