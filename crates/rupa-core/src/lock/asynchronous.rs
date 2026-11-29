@@ -11,7 +11,7 @@ use crate::exec::{AsyncExecutor, ExecError};
 use crate::ir::{LockScope, LockStatement, LockWait, Statement};
 use crate::lock::LockKey;
 use crate::query::Expect;
-use crate::tx::{AsyncTransaction, AsyncTransactional, AsyncTxConnection};
+use crate::tx::{AsyncTransaction, AsyncTransactional, AsyncTxConnection, InFlight};
 
 /// Runs `statement` on `executor` and returns its answer.
 async fn run<E: AsyncExecutor<Error: From<TxError>> + ?Sized>(
@@ -168,35 +168,6 @@ enum Hold {
     /// Released, or the release lost its answer and poisoned the
     /// connection.
     Done,
-}
-
-/// Poisons the connection if a lock operation does not finish, unless
-/// [`finish`](Self::finish)ed: a cancelled acquisition or release may or may
-/// not have happened.
-struct InFlight<'c, C: AsyncTxConnection + ?Sized> {
-    conn: &'c C,
-    finished: bool,
-}
-
-impl<'c, C: AsyncTxConnection + ?Sized> InFlight<'c, C> {
-    fn new(conn: &'c C) -> Self {
-        Self {
-            conn,
-            finished: false,
-        }
-    }
-
-    fn finish(mut self) {
-        self.finished = true;
-    }
-}
-
-impl<C: AsyncTxConnection + ?Sized> Drop for InFlight<'_, C> {
-    fn drop(&mut self) {
-        if !self.finished {
-            self.conn.poison();
-        }
-    }
 }
 
 impl<C> SessionLock<C>

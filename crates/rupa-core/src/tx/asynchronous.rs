@@ -97,7 +97,10 @@ pub trait AsyncTxConnection: AsyncExecutor<Error: From<TxError>> {
 
     /// Marks the connection unusable: an advisory-lock acquisition or
     /// release was interrupted, so the session's lock holds are unknown
-    /// (they are counted, so neither releasing nor keeping is safe). From
+    /// (they are counted, so neither releasing nor keeping is safe), or a
+    /// transaction-control statement was, so whether a transaction or
+    /// savepoint is open is unknown (see the
+    /// [module docs](crate::tx#cancelling-a-transaction-control-statement)). From
     /// now on every statement, and `clean`, fails with
     /// [`TxError::Poisoned`](crate::error::TxError::Poisoned), and pools
     /// discard the connection.
@@ -160,7 +163,7 @@ where
         let statement = open_statement(depth, options)?;
         let claim = conn.slot().claim(depth)?;
 
-        conn.control(statement).await?;
+        control(&*conn, statement).await?;
         claim.keep();
 
         Ok(Self {
@@ -182,11 +185,55 @@ where
     }
 
     async fn finish(mut self, commit: bool) -> Result<(), AsyncErr<C>> {
-        self.conn
-            .control(finish_statement(commit, self.depth))
-            .await?;
+        control(&*self.conn, finish_statement(commit, self.depth)).await?;
         self.done = true;
         Ok(())
+    }
+}
+
+/// Runs `statement` on `conn`, poisoning `conn` if the future is dropped
+/// before the answer arrives: the statement may or may not have run, so the
+/// session's transaction state is unknown (see the
+/// [module docs](crate::tx#cancelling-a-transaction-control-statement)).
+async fn control<C: AsyncTxConnection + ?Sized>(
+    conn: &C,
+    statement: TxStatement,
+) -> Result<(), C::Error> {
+    let in_flight = InFlight::new(conn);
+    let result = conn.control(statement).await;
+
+    in_flight.finish();
+
+    result
+}
+
+/// Poisons the connection if a statement whose outcome must be known does
+/// not finish, unless [`finish`](Self::finish)ed: a cancelled
+/// transaction-control statement, advisory-lock acquisition or release may
+/// or may not have run.
+pub(crate) struct InFlight<'c, C: AsyncTxConnection + ?Sized> {
+    conn: &'c C,
+    finished: bool,
+}
+
+impl<'c, C: AsyncTxConnection + ?Sized> InFlight<'c, C> {
+    pub(crate) fn new(conn: &'c C) -> Self {
+        Self {
+            conn,
+            finished: false,
+        }
+    }
+
+    pub(crate) fn finish(mut self) {
+        self.finished = true;
+    }
+}
+
+impl<C: AsyncTxConnection + ?Sized> Drop for InFlight<'_, C> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.conn.poison();
+        }
     }
 }
 

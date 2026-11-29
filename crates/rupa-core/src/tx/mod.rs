@@ -38,7 +38,33 @@
 //!   before the connection's next statement. Pools check
 //!   [`is_dirty`](AsyncTxConnection::is_dirty) and [`clean`](AsyncTxConnection::clean)
 //!   connections when they are returned.
+//!
+//! # Cancelling a transaction-control statement
+//!
+//! An async `begin`, `commit` or `rollback` (on a transaction or a
+//! savepoint) whose future is dropped after its first poll may or may not
+//! have run: the driver may have sent `BEGIN`, `SAVEPOINT`, `COMMIT`,
+//! `RELEASE` or `ROLLBACK [TO]` without its answer arriving. Neither
+//! guess repairs that. Rolling back "just in case" fails where nothing
+//! is open (SQLite refuses `ROLLBACK` outside a transaction, every engine
+//! refuses `ROLLBACK TO` an unknown savepoint), which would leave the
+//! connection dirty for good; doing nothing lets later statements run
+//! inside an untracked transaction, which a later `BEGIN` commits on
+//! MySQL.
+//!
+//! So the connection is [poisoned](AsyncTxConnection::poison), as an
+//! interrupted advisory-lock operation poisons it: every later statement,
+//! and `clean`, fails with [`TxError::Poisoned`], and pools discard the
+//! connection, which ends the session and with it any transaction the
+//! server still holds. A cancelled `COMMIT` is never retried; whether it
+//! committed is unknown, and the poisoned connection cannot tell.
+//!
+//! Sync transactions, and async ones on a sync connection
+//! ([`Blocking`](crate::exec::Blocking)) or the in-memory database, answer
+//! in their first poll and so cannot be cancelled midway.
 
+#[cfg(all(test, feature = "async"))]
+mod async_tests;
 #[cfg(feature = "async")]
 mod asynchronous;
 mod state;
@@ -54,6 +80,8 @@ use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::query::Expect;
 
+#[cfg(feature = "async")]
+pub(crate) use asynchronous::InFlight;
 #[cfg(feature = "async")]
 pub use asynchronous::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
 pub use state::{PendingRollback, TxSlot};
