@@ -164,6 +164,14 @@ impl Encoder<'_> {
                 self.len(n as usize);
             }
             ColumnType::Bytes => self.str("bytes"),
+            ColumnType::VarBinary(n) => {
+                self.str("varbinary");
+                self.len(n as usize);
+            }
+            ColumnType::Binary(n) => {
+                self.str("binary");
+                self.len(n as usize);
+            }
             ColumnType::Uuid => self.str("uuid"),
             ColumnType::Date => self.str("date"),
             ColumnType::Time => self.str("time"),

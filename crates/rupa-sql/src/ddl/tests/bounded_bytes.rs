@@ -1,0 +1,159 @@
+use super::*;
+
+fn tokens() -> Table {
+    Table::named("tokens")
+        .column(ColumnDef::new("digest", ColumnType::Binary(32)))
+        .column(ColumnDef::new("key", ColumnType::VarBinary(16)).unique())
+        .column(ColumnDef::new("salt", ColumnType::VarBinary(8)).nullable())
+        .primary_key(["digest"])
+}
+
+fn length(column: &'static str, ty: ColumnType, max: u32) -> RenderError {
+    RenderError::Schema(Box::new(SchemaError::TypeLength {
+        column,
+        ty,
+        dialect: DialectId::MySql,
+        max,
+    }))
+}
+
+#[test]
+fn bounded_bytes_render_per_dialect_with_a_postgres_length_check() {
+    let [pg, my, lite] = ok(&SchemaOp::CreateTable(tokens()));
+
+    assert_eq!(
+        pg,
+        concat!(
+            r#"CREATE TABLE "tokens" ("digest" BYTEA NOT NULL CHECK (octet_length("digest") = 32), "#,
+            r#""key" BYTEA NOT NULL UNIQUE CHECK (octet_length("key") <= 16), "#,
+            r#""salt" BYTEA CHECK (octet_length("salt") <= 8), PRIMARY KEY ("digest"))"#,
+        )
+    );
+    assert_eq!(
+        my,
+        "CREATE TABLE `tokens` (`digest` BINARY(32) NOT NULL, `key` VARBINARY(16) NOT NULL UNIQUE, \
+         `salt` VARBINARY(8), PRIMARY KEY (`digest`))"
+    );
+    assert_eq!(
+        lite,
+        r#"CREATE TABLE "tokens" ("digest" BLOB NOT NULL, "key" BLOB NOT NULL UNIQUE, "salt" BLOB, PRIMARY KEY ("digest"))"#
+    );
+}
+
+#[test]
+fn an_added_bounded_column_keeps_its_postgres_check() {
+    let add = SchemaOp::AddColumn {
+        table: NOTES,
+        column: ColumnDef::new("token", ColumnType::Binary(16)).nullable(),
+    };
+    let [pg, my, lite] = ok(&add);
+
+    assert_eq!(
+        pg,
+        r#"ALTER TABLE "app"."notes" ADD COLUMN "token" BYTEA CHECK (octet_length("token") = 16)"#
+    );
+    assert_eq!(
+        my,
+        "ALTER TABLE `app`.`notes` ADD COLUMN `token` BINARY(16)"
+    );
+    assert_eq!(lite, r#"ALTER TABLE "app"."notes" ADD COLUMN "token" BLOB"#);
+}
+
+#[test]
+fn zero_lengths_are_invalid_everywhere() {
+    for ty in [ColumnType::VarBinary(0), ColumnType::Binary(0)] {
+        let op = SchemaOp::CreateTable(Table::named("t").column(ColumnDef::new("c", ty)));
+
+        for result in all(&op) {
+            assert_eq!(
+                result,
+                Err(RenderError::Schema(Box::new(SchemaError::InvalidType {
+                    column: "c",
+                    ty,
+                })))
+            );
+        }
+    }
+}
+
+#[test]
+fn mysql_refuses_lengths_beyond_its_binary_types() {
+    let at_most = |ty| SchemaOp::CreateTable(Table::named("t").column(ColumnDef::new("c", ty)));
+    let [pg_binary, my_binary, lite_binary] = all(&at_most(ColumnType::Binary(256)));
+    let [_, my_varbinary, _] = all(&at_most(ColumnType::VarBinary(65_536)));
+    let [_, my_widest_binary, _] = all(&at_most(ColumnType::Binary(255)));
+    let [_, my_widest_varbinary, _] = all(&at_most(ColumnType::VarBinary(65_535)));
+
+    assert_eq!(my_binary, Err(length("c", ColumnType::Binary(256), 255)));
+    assert_eq!(
+        my_varbinary,
+        Err(length("c", ColumnType::VarBinary(65_536), 65_535))
+    );
+    assert!(pg_binary.is_ok() && lite_binary.is_ok());
+    assert_eq!(
+        my_widest_binary.as_deref(),
+        Ok("CREATE TABLE `t` (`c` BINARY(255) NOT NULL)")
+    );
+    assert_eq!(
+        my_widest_varbinary.as_deref(),
+        Ok("CREATE TABLE `t` (`c` VARBINARY(65535) NOT NULL)")
+    );
+}
+
+#[test]
+fn mysql_indexes_bounded_bytes_but_not_unbounded_bytes() {
+    let bounded = SchemaOp::CreateIndex(
+        index(
+            "notes_tokens",
+            BTree::METHOD,
+            [
+                ("digest", ColumnType::Binary(32)),
+                ("key", ColumnType::VarBinary(16)),
+            ],
+        )
+        .unique(),
+    );
+    let unbounded = SchemaOp::CreateIndex(index(
+        "notes_blob",
+        BTree::METHOD,
+        [("blob", ColumnType::Bytes)],
+    ));
+
+    assert_eq!(
+        render_schema(&bounded, &MySql).as_deref(),
+        Ok("CREATE UNIQUE INDEX `notes_tokens` ON `app`.`notes` (`digest`, `key`)")
+    );
+    assert_eq!(
+        render_schema(&unbounded, &MySql),
+        Err(refusal(
+            "notes_blob",
+            DialectId::MySql,
+            IndexRefusal::Unbounded {
+                column: "blob",
+                ty: ColumnType::Bytes,
+            },
+        ))
+    );
+}
+
+#[test]
+fn mysql_keys_bounded_bytes_but_not_unbounded_bytes() {
+    let keyed = |ty| {
+        SchemaOp::CreateTable(
+            Table::named("t")
+                .column(ColumnDef::new("c", ty))
+                .primary_key(["c"]),
+        )
+    };
+
+    assert!(render_schema(&keyed(ColumnType::Binary(32)), &MySql).is_ok());
+    assert!(render_schema(&keyed(ColumnType::VarBinary(32)), &MySql).is_ok());
+    assert_eq!(
+        render_schema(&keyed(ColumnType::Bytes), &MySql),
+        Err(RenderError::Schema(Box::new(SchemaError::Unindexable {
+            column: "c",
+            ty: ColumnType::Bytes,
+            dialect: DialectId::MySql,
+        })))
+    );
+}
