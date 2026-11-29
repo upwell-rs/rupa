@@ -78,6 +78,7 @@ async fn conformance() {
     rupa_conformance::dropped_pooled_tx_lock(&pool, &other).await;
     rupa_conformance::contended_pooled_try(&pool, &other).await;
     rupa_conformance::cancelled_pooled_begin(&pool).await;
+    rupa_conformance::cancelled_pooled_row_lock(&pool, &other).await;
 
     let config = DbConfig::new(&url)
         .max_connections(3)

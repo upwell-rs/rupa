@@ -41,8 +41,8 @@
 //! control is rendered by rupa (isolation levels, read-only, savepoints) and
 //! sent as plain SQL; sqlx's own `Transaction` type is not involved. A
 //! `SqlxTx` dropped while open marks the executor dirty, and the rollback is
-//! sent before the connection's next statement; [`SqlxPool`] also cleans
-//! dirty connections when they are returned.
+//! sent before the connection's next statement; [`SqlxPool`] closes a
+//! connection returned with its transaction still open (see [`pool`]).
 //!
 //! Advisory locks (`rupa_core::lock`) work on PostgreSQL and MySQL as in
 //! their native drivers: the MySQL executor releases a transaction-scoped
@@ -388,18 +388,6 @@ impl<DB: Backend> SqlxExecutor<DB> {
         result.map_err(|e| self.failed(e))
     }
 
-    /// Whether a migration run left state on the connection, so pools must
-    /// discard it.
-    #[cfg(feature = "pool")]
-    fn holds_migration_state(&self) -> bool {
-        #[cfg(feature = "migrations")]
-        let active = migrations::Engine::is_active(&self.migration);
-        #[cfg(not(feature = "migrations"))]
-        let active = false;
-
-        active
-    }
-
     fn failed(&self, e: impl Into<SqlxError>) -> SqlxError {
         let e = e.into();
 
@@ -500,6 +488,17 @@ impl<DB: Backend> AsyncTxConnection for SqlxExecutor<DB> {
 
     fn owes_lock_release(&self) -> bool {
         self.locks.owes_release(self.pending.is_pending())
+    }
+
+    /// Whether a migration run left state on the connection, so pools must
+    /// discard it.
+    fn holds_session_state(&self) -> bool {
+        #[cfg(feature = "migrations")]
+        let active = migrations::Engine::is_active(&self.migration);
+        #[cfg(not(feature = "migrations"))]
+        let active = false;
+
+        active
     }
 
     async fn clean(&self) -> Result<(), SqlxError> {

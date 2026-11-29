@@ -13,14 +13,16 @@
 //! mechanism deterministically.
 
 use std::fmt::Debug;
-use std::future::Future;
+use std::future::{Future, pending, poll_fn};
 use std::pin::pin;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::task::{Context, Poll, Waker};
 
 use rupa::prelude::*;
 use rupa::{AsyncExecutor, AsyncPool, AsyncTransaction, AsyncTransactional, AsyncTxConnection};
 
-use crate::fixture::{NewNote, Note};
+use crate::deadline::{Deadline, LOCK_DEADLINE};
+use crate::fixture::{NewNote, Note, SetPinned};
 
 /// How many fresh connections a scenario tries before it gives up on
 /// catching a statement in flight.
@@ -203,10 +205,10 @@ where
 }
 
 /// A `BEGIN` cancelled after its first poll on a connection of `pool`: in
-/// flight, the pool closes that connection rather than returning it;
-/// answered, the dropped transaction owes only its rollback and the pool
-/// keeps it. Either way the next `begin` and write on the pool behave as
-/// if no transaction was open. `pool` must have no other connections in
+/// flight, the connection is poisoned; answered, the dropped transaction
+/// owes only its rollback. Either way the pool closes the connection
+/// rather than keep it idle with a transaction open, and the next `begin`
+/// and write on the pool behave as if no transaction was open. `pool` must have no other connections in
 /// use, and the conformance schema.
 pub async fn cancelled_pooled_begin<P>(pool: &P)
 where
@@ -233,14 +235,10 @@ where
 
         drop(conn);
 
-        if in_flight {
-            assert!(
-                pool.status().size < open,
-                "closed, not returned to the pool"
-            );
-        } else {
-            assert_eq!(pool.status().size, open, "returned to the pool");
-        }
+        assert!(
+            pool.status().size < open,
+            "closed, not returned to the pool"
+        );
 
         in_flight
     })
@@ -264,4 +262,80 @@ where
         !has(pool, "after-cancel-gone").await,
         "the rollback undid the write: it ran in its own transaction"
     );
+}
+
+/// Pins the note titled `title` to `pinned`, locking its row.
+async fn pin_note<E: AsyncExecutor>(e: &E, title: &str, pinned: bool) -> u64 {
+    update::<Note>()
+        .apply(&SetPinned {
+            pinned: Some(pinned),
+        })
+        .filter(Note::TITLE.eq(title))
+        .affected()
+        .execute(e)
+        .await
+        .expect("update")
+}
+
+/// A request cancelled while its pooled transaction holds a row lock: the
+/// request future is dropped mid-transaction, so the transaction is dropped
+/// without `commit` or `rollback`. The pool closes that connection rather
+/// than keep it idle with the transaction open, so the server rolls back
+/// at once and `other`, a connection outside the pool, updates the same row
+/// without waiting for the pooled connection to be checked out again.
+/// `pool` must have no other connections in use, and the conformance schema.
+pub async fn cancelled_pooled_row_lock<P, E>(pool: &P, other: &E)
+where
+    P: AsyncPool,
+    P::Error: Debug,
+    E: AsyncExecutor,
+{
+    let _deadline = Deadline::new("cancelled_pooled_row_lock", LOCK_DEADLINE);
+    let title = "row-locked-by-a-cancelled-request";
+    let open = AtomicU32::new(0);
+
+    add(pool, title).await;
+
+    {
+        let mut request = pin!(async {
+            let tx = pool.begin().await.expect("begun");
+
+            assert_eq!(pin_note(&tx, title, true).await, 1, "row locked");
+
+            open.store(pool.status().size, Ordering::Release);
+            pending::<()>().await;
+        });
+
+        poll_fn(|cx| {
+            if request.as_mut().poll(cx).is_ready() {
+                unreachable!("the request never finishes");
+            }
+
+            match open.load(Ordering::Acquire) {
+                0 => Poll::Pending,
+                _ => Poll::Ready(()),
+            }
+        })
+        .await;
+    }
+
+    assert!(
+        pool.status().size < open.load(Ordering::Acquire),
+        "closed, not kept idle with its transaction open"
+    );
+    assert_eq!(
+        pin_note(other, title, false).await,
+        1,
+        "the row lock ended with the session"
+    );
+
+    let pinned = select::<Note>()
+        .filter(Note::TITLE.eq(title))
+        .filter(Note::PINNED.eq(true))
+        .exists()
+        .execute(other)
+        .await
+        .expect("select");
+
+    assert!(!pinned, "the cancelled update was rolled back");
 }

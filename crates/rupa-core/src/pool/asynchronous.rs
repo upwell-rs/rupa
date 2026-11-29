@@ -111,6 +111,10 @@ impl<G: Deref<Target: AsyncTxConnection> + Send + Sync> AsyncTxConnection for Po
         self.0.owes_lock_release()
     }
 
+    fn holds_session_state(&self) -> bool {
+        self.0.holds_session_state()
+    }
+
     fn clean(&self) -> impl Future<Output = Result<(), Self::Error>> + Send {
         self.0.clean()
     }
