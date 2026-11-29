@@ -1,5 +1,5 @@
 use super::action::*;
-use super::{authorize, references_reserved};
+use super::{authorize, contended, references_reserved};
 
 #[test]
 fn trigger_and_view_bodies_naming_reserved_objects_are_found_in_any_quoting() {
@@ -161,4 +161,20 @@ fn only_a_quick_check_of_one_user_table_in_main_is_an_allowed_pragma() {
         Some("credentials"),
         Some("main")
     ));
+}
+
+#[test]
+fn busy_and_locked_codes_in_any_extended_form_are_contention() {
+    let contention = ["5", "261", "517", "773", "6", "262", "518"];
+    let other = ["1", "8", "19", "2067", "busy", ""];
+
+    for code in contention {
+        assert!(contended(Some(code)), "{code}");
+    }
+
+    for code in other {
+        assert!(!contended(Some(code)), "{code}");
+    }
+
+    assert!(!contended(None));
 }

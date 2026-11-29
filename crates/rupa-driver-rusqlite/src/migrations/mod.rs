@@ -27,10 +27,17 @@ impl From<StateError> for SqliteError {
     }
 }
 
-/// SQLite reports result codes, not SQLSTATEs.
+/// SQLite reports result codes, not SQLSTATEs: this is the extended result
+/// code in decimal, as sqlx reports it, which the SQLite engine reads to tell
+/// a held writer lock from other failures.
 impl SqlState for SqliteError {
     fn sqlstate(&self) -> Option<String> {
-        None
+        match self {
+            Self::Db(rusqlite::Error::SqliteFailure(error, _)) => {
+                Some(error.extended_code.to_string())
+            }
+            _ => None,
+        }
     }
 }
 

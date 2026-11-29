@@ -9,7 +9,7 @@ macro_rules! steps {
             use super::{State, sql};
             use crate::protocol::$mode::SqliteIo;
             use crate::protocol::{
-                COVERAGE_COLUMNS, HISTORY_COLUMNS, RUNNING_COLUMNS, Rows, absent, attempt_row,
+                COVERAGE_COLUMNS, HISTORY_COLUMNS, RUNNING_COLUMNS, Rows, SqlState, absent, attempt_row,
                 covered_row, decode_coverage, decode_history, finish, int, records, single, status,
                 text,
             };
@@ -313,6 +313,10 @@ macro_rules! steps {
 
                 if let Err(error) = io.batch("BEGIN IMMEDIATE") $($await)* {
                     set_busy_timeout(io, original) $($await)*?;
+
+                    if super::contended(error.sqlstate().as_deref()) {
+                        return Err(Error::Busy);
+                    }
 
                     return Err(Error::Database(error));
                 }

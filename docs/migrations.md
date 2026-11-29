@@ -1605,7 +1605,8 @@ On SQLite the driver atomically claims the target under `BEGIN IMMEDIATE`, then 
 durable owner token between separately committed migration transactions. Another
 cooperative runner cannot take over between commits or during first bootstrap.
 The writer-lock timeout is configurable using
-`with_migration_lock_timeout` on the rusqlite or sqlx executor; an existing
+`with_migration_lock_timeout` on the rusqlite or sqlx executor; a timeout
+(`SQLITE_BUSY` or `SQLITE_LOCKED`) reports `Error::Busy`, and an existing
 owner fails immediately.
 
 On PostgreSQL (`postgres`, `tokio-postgres` and sqlx), `apply` takes a session advisory lock before creating or

@@ -9,7 +9,6 @@ use rupa::migrate::{Catalog, Error, RunError, StateError, VersionScheme};
 use rupa_conformance::migrations::asynchronous::{Harness, Target};
 use rupa_conformance::migrations::fixture::{Body, with_policy};
 use rupa_driver_sqlx::{Backend, SqlxError, SqlxExecutor};
-use rupa_migrate::protocol::SqlState;
 use rupa_migrate::protocol::asynchronous::Io;
 
 use super::Sqlx;
@@ -67,29 +66,16 @@ fn a_dropped_apply_is_reconciled_never_replayed<DB: Backend>(
                     | Error::Blocked(_),
                 ..
             })
-        ) || writer_lock_timed_out(&competitor),
-        "an abandoned run is never replayed in the same apply: {competitor:?}"
+        ),
+        "an abandoned run is never replayed in the same apply; on SQLite the abandoned \
+         body still holds the writer lock on sqlx's worker thread, so the competitor \
+         is Busy: {competitor:?}"
     );
     assert_eq!(
         target.count("SELECT count(*) FROM _rupa_migrations WHERE kind = 'up'"),
         1,
         "only the abandoned attempt is journaled"
     );
-}
-
-/// Whether the run failed waiting for SQLite's writer lock (`SQLITE_BUSY`),
-/// which the abandoned body still holds on sqlx's worker thread. SQLite
-/// reports this as a database error, not `Error::Busy`.
-fn writer_lock_timed_out<R, E: std::error::Error + SqlState, M: std::error::Error>(
-    result: &Result<R, RunError<E, M>>,
-) -> bool {
-    matches!(
-        result,
-        Err(RunError::Infrastructure {
-            source: Error::Database(error),
-            ..
-        }) if error.sqlstate().as_deref() == Some("5")
-    )
 }
 
 fn a_dropped_apply_poisons_a_retained_session<DB: Backend>(

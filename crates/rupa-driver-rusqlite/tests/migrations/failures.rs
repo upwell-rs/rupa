@@ -56,6 +56,42 @@ fn failed_commit_releases_sqlite_writer_lock_before_returning() {
 }
 
 #[test]
+fn a_held_writer_lock_times_out_as_busy() {
+    let file = DatabaseFile::new();
+    let entries = [body("1", "CREATE TABLE notes(id INTEGER PRIMARY KEY);")];
+    let catalog = Catalog::new("primary", VersionScheme::Numbered, &entries).expect("catalog");
+
+    let mut holder = file.session();
+    let mut competitor = file
+        .session()
+        .with_migration_lock_timeout(std::time::Duration::from_millis(50));
+
+    holder
+        .connection()
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("hold the writer lock");
+
+    let result = competitor.apply(&catalog);
+
+    holder
+        .connection()
+        .execute_batch("ROLLBACK")
+        .expect("release the writer lock");
+
+    assert!(
+        matches!(
+            &result,
+            Err(RunError::Infrastructure {
+                source: Error::Busy,
+                ..
+            })
+        ),
+        "a writer lock held past the timeout is Busy, as on PostgreSQL and MySQL: {result:?}"
+    );
+    assert!(competitor.connection().is_autocommit());
+}
+
+#[test]
 fn names_merely_resembling_sqlite_internals_make_a_target_unmanaged() {
     let file = DatabaseFile::new();
     let entries = [body("1", "CREATE TABLE migration_body (id INTEGER);")];

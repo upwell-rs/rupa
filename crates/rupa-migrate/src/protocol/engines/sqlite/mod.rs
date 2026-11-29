@@ -212,6 +212,15 @@ fn error_limit(argument: &str) -> bool {
         .is_some_and(|first| first.is_ascii_digit() || first == b'.')
 }
 
+/// Whether a SQLite driver error's code, the decimal extended result code its
+/// [`SqlState`](crate::protocol::SqlState) reports, means another connection
+/// holds the lock: `SQLITE_BUSY` (5) or `SQLITE_LOCKED` (6), in any extended
+/// form such as `SQLITE_LOCKED_SHAREDCACHE`.
+fn contended(code: Option<&str>) -> bool {
+    code.and_then(|code| code.parse::<i32>().ok())
+        .is_some_and(|code| matches!(code & 0xff, 5 | 6))
+}
+
 /// Whether the stored definition of a trigger or view names a reserved
 /// `_rupa_` object. The authorizer sees only a trigger's name and table and a
 /// view's name when they are created, and both run later without it, so
