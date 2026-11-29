@@ -143,6 +143,43 @@ struct Review {
     author_id: i64,
 }
 
+rupa::table!(
+    #[derive(Debug, Clone, PartialEq)]
+    Memberships = "memberships" as MembershipRow {
+        #[id]
+        team_id: i64,
+        #[id]
+        user_id: i64,
+        role: String,
+    }
+);
+
+#[test]
+fn the_row_form_takes_a_composite_key() {
+    let row = MembershipRow {
+        team_id: 1,
+        user_id: 2,
+        role: "owner".into(),
+    };
+
+    let lookup = sql(&get::<Memberships>(&(1, 2)));
+    let update = sql(&update::<Memberships>().one(&row).affected());
+
+    assert_eq!(
+        Table::of::<Memberships>().primary_key,
+        ["team_id", "user_id"]
+    );
+    assert_eq!(row.id(), (&1, &2));
+    assert!(
+        lookup.ends_with(r#"WHERE "team_id" = $1 AND "user_id" = $2"#),
+        "{lookup}"
+    );
+    assert!(
+        update.ends_with(r#"WHERE "team_id" = $2 AND "user_id" = $3"#),
+        "{update}"
+    );
+}
+
 #[test]
 fn references_cross_every_form() {
     let post = Table::of::<Posts>();

@@ -199,11 +199,11 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
             ));
         }
 
-        if id_fields.len() != 1 {
+        if id_fields.is_empty() {
             return Err(syn::Error::new(
                 row.span(),
-                "`as Row` needs exactly one `#[id]` field, like `#[derive(Entity)]`; \
-                 declare a composite-key table without `as Row`",
+                "`as Row` needs an `#[id]` field, like `#[derive(Entity)]`; \
+                 declare a table without a key without `as Row`",
             ));
         }
 
