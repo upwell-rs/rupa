@@ -1,28 +1,39 @@
-use rupa_core::dialect::{DialectId, DynDialect, Postgres};
-use rupa_core::ir::{ColumnRef, ExprNode};
-use rupa_core::{DslError, Expr, Value};
+use rupa_core::dialect::{Dialect, DialectId, DynDialect, MySql, Postgres, Sqlite};
+use rupa_core::ir::{ColumnRef, DslCall, ExprNode, FromClause, Select, Statement, TableRef};
+use rupa_core::{DslError, Expr, ExprOps, Value};
 use rupa_dsl_std::*;
+use rupa_sql::RenderCache;
 use serde_json::json;
 
 fn col<T>(name: &'static str) -> Expr<T> {
     Expr::from_node(ExprNode::Column(ColumnRef::new(name)))
 }
 
-/// `SELECT 1 FROM "t" WHERE <e>`, rendered for Postgres, with its params.
-fn pg<T>(e: Expr<T>) -> String {
-    use rupa_core::ir::{FromClause, Select, Statement, TableRef};
-    let stmt = Statement::Select(Select {
+/// `SELECT 1 FROM "t" WHERE <e>`.
+fn select<T>(e: Expr<T>) -> Statement {
+    Statement::Select(Select {
         from: FromClause::Table(TableRef::new("t")),
         projection: vec![],
         filter: Some(e.into_node()),
         order_by: vec![],
         limit: None,
         offset: None,
-    });
-    let r = rupa_sql::render(&stmt, &Postgres).unwrap();
+    })
+}
+
+/// `SELECT 1 FROM "t" WHERE <e>`, rendered for `dialect`, with its params.
+fn rendered<T>(e: Expr<T>, dialect: &dyn Dialect) -> String {
+    let r = rupa_sql::render(&select(e), dialect).unwrap();
     let params: Vec<String> = r.params.iter().map(|p| format!("{p:?}")).collect();
     format!("{}  -- {}", r.sql, params.join(", "))
 }
+
+/// `SELECT 1 FROM "t" WHERE <e>`, rendered for Postgres, with its params.
+fn pg<T>(e: Expr<T>) -> String {
+    rendered(e, &Postgres)
+}
+
+const SQL_DIALECTS: [&dyn Dialect; 3] = [&Postgres, &MySql, &Sqlite];
 
 #[test]
 fn postgres_lowerings() {
@@ -40,6 +51,73 @@ fn postgres_lowerings() {
         "
 "
     ));
+}
+
+/// The SQL of the text functions on every SQL dialect, pinned so that
+/// retyping them never changes what they render.
+#[test]
+fn text_function_sql_is_pinned_on_every_dialect() {
+    let out: Vec<String> = SQL_DIALECTS
+        .iter()
+        .flat_map(|dialect| {
+            [
+                rendered(lower(col::<String>("email")), *dialect),
+                rendered(upper(lower(col::<String>("email"))), *dialect),
+                rendered(lower(col::<String>("email")).eq("ada"), *dialect),
+                rendered(upper("Ada").eq(col::<String>("email")), *dialect),
+            ]
+        })
+        .collect();
+
+    insta::assert_snapshot!(out.join("\n"));
+}
+
+/// A text function call is one DSL node of the function's single
+/// definition over its argument, whatever the argument's text type.
+#[test]
+fn text_function_calls_build_one_dsl_node_of_their_definition() {
+    let email = || ExprNode::Column(ColumnRef::new("email"));
+    let call = |def, args| ExprNode::Dsl(DslCall { def, args });
+
+    assert_eq!(
+        lower(col::<String>("email")).into_node(),
+        call(lower::__rupa_def(), vec![email()])
+    );
+    assert_eq!(
+        upper(lower(col::<String>("email"))).into_node(),
+        call(
+            upper::__rupa_def(),
+            vec![call(lower::__rupa_def(), vec![email()])]
+        )
+    );
+}
+
+/// The statement cache shapes a text function call by its lowering, whose
+/// function name is a static token of the definition: every call of the
+/// function, built anywhere, shares one cached statement per dialect.
+#[test]
+fn text_function_calls_share_one_cache_shape() {
+    for dialect in SQL_DIALECTS {
+        let cache = RenderCache::new(8);
+
+        let first = cache
+            .render(&select(lower(col::<String>("email")).eq("ada")), dialect)
+            .expect("renders");
+        let second = cache
+            .render(&select(lower(col::<String>("email")).eq("bob")), dialect)
+            .expect("renders");
+
+        assert_eq!(first.sql, second.sql, "{:?}", dialect.id());
+        assert_eq!(second.params, [Value::Text("bob".into())]);
+        assert_eq!(
+            cache.stats().hits,
+            1,
+            "{:?} {:?}",
+            dialect.id(),
+            cache.stats()
+        );
+        assert_eq!(cache.stats().entries, 1, "{:?}", dialect.id());
+    }
 }
 
 fn lowered(e: &Expr<bool>, dialect: DialectId) -> Result<ExprNode, DslError> {
