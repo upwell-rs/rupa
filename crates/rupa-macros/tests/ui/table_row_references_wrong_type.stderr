@@ -5,6 +5,7 @@ error[E0277]: a `references` field must hold the referenced entity's id (`i64`),
   |                ^^^^^^ this field's type is `String`
   |
   = help: the trait `RefersTo<i64>` is not implemented for `String`
+  = note: a composite id is referenced by several fields instead: `#[entity(foreign_key(fields = (a, b), references = .., relation = ..))]`
 help: the trait `RefersTo<T>` is implemented for `Option<T>`
  --> $WORKSPACE/crates/rupa-core/src/join/relation.rs
   |

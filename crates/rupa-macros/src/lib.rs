@@ -16,6 +16,7 @@ mod column;
 mod dsl;
 mod dsl_fn;
 mod entity;
+mod foreign_key;
 mod joined;
 mod model;
 mod on;
@@ -47,7 +48,14 @@ fn run(
 /// ```
 ///
 /// - `#[entity(table = "..", schema = "..")]`: the table is required, never inferred.
-/// - `#[id]` / `#[id(generated)]`: exactly one id field.
+/// - `#[id]` / `#[id(generated)]`: the id field. Several `#[id]` fields (up
+///   to four) make a composite key, `Entity::Id = (A, B, ..)` in field order;
+///   a composite key is never generated.
+/// - `#[entity(unique_keys(..))]`: every unique key besides the primary key.
+/// - `#[entity(foreign_key(fields = (a, b), references = E, relation = name))]`:
+///   a foreign key of several fields onto `E`'s composite key, checked part by
+///   part against `E::Id`, with a declared relation for joins. A foreign key
+///   of one field is `#[column(references = E)]`.
 /// - `#[column(name = "..")]`: column name (defaults to the field name).
 /// - `#[column(scalar)]` / `#[column(json)]`: override the inferred column kind.
 /// - `#[column(generated)]`: the database supplies the value; skipped by

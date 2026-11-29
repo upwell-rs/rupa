@@ -66,7 +66,7 @@ pub mod __macro_support {
         Reference, Scalar, ScalarCodec, StorageKind, Stored,
     };
     pub use crate::dialect::{Capability, CapabilityMarker, Dialect, DslAvailable, Supports, caps};
-    pub use crate::entity::{Entity, FromRow, IdValues, Relation, UniqueKey};
+    pub use crate::entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
     pub use crate::error::ResultError;
     pub use crate::error::{DslError, DynError};
     pub use crate::exec::ExecError;
@@ -75,8 +75,8 @@ pub mod __macro_support {
     pub use crate::ir::{BinOp, DslFnDef, ExprNode, TableRef};
     pub use crate::ir::{ColumnRef, SourceId};
     pub use crate::join::{
-        Admits, At, Fwd, JoinPart, JoinTo, Joined, Opt, PartOf, Plain, Referenced, RefersTo, Rel,
-        Rev, relation_on, source_col,
+        Admits, At, Fwd, JoinPart, JoinTo, Joined, Opt, PartOf, Plain, Referenced, RefersTo,
+        RefersToKey, Rel, Rev, key_relation_on, relation_on, source_col,
     };
     pub use crate::query::Query;
     pub use crate::row::Row;
@@ -101,7 +101,7 @@ pub use dialect::{
     Capability, Dialect, DialectId, DslAvailable, DynDialect, Memory, MySql, Postgres, Sqlite,
     Supports,
 };
-pub use entity::{Entity, FromRow, IdValues, Relation, UniqueKey};
+pub use entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
 #[cfg(all(feature = "dynamic", feature = "async"))]
 pub use erased::{BoxAsyncExecutor, BoxAsyncTx};
 #[cfg(feature = "dynamic")]
