@@ -13,7 +13,7 @@ mod part;
 use std::marker::PhantomData;
 
 use super::DdlExpr;
-use crate::column::{Column, Dynamic, Json, Scalar};
+use crate::column::{Column, Dynamic, JsonKind, Scalar};
 use crate::dialect::DialectId;
 use crate::entity::Relation;
 use crate::expr::IntoCondition;
@@ -234,7 +234,7 @@ pub trait IndexableBy<K: IndexKind> {}
 /// accepted by exactly the kinds that implement this.
 pub trait JsonIndexKind: IndexKind {}
 
-/// Whether a column handle of kind `Self` ([`Scalar`] or [`Json`]) holding
+/// Whether a column handle of kind `Self` ([`Scalar`] or [`JsonKind`]) holding
 /// `T` can be indexed by `K`: scalar columns through [`IndexableBy`], JSON
 /// columns through [`JsonIndexKind`].
 #[diagnostic::on_unimplemented(
@@ -246,7 +246,7 @@ pub trait IndexableColumn<K: IndexKind, T> {}
 
 impl<K: IndexKind, T: IndexableBy<K>> IndexableColumn<K, T> for Scalar {}
 
-impl<K: JsonIndexKind, T> IndexableColumn<K, T> for Json {}
+impl<K: JsonIndexKind, T> IndexableColumn<K, T> for JsonKind {}
 
 /// `CREATE [UNIQUE] INDEX`. Parts carry their types: MySQL refuses unbounded
 /// `Text`, `Bytes` and `Json` in an index, which only rendering can tell.

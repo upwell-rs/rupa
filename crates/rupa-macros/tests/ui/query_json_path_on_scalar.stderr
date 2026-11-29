@@ -5,11 +5,11 @@ error[E0277]: JSON path access requires a JSON column, but this column's kind is
   |                  ^^^^^ not a JSON column
   |
   = help: the trait `IsJson` is not implemented for `rupa::Scalar`
-help: the trait `IsJson` is implemented for `rupa::Json`
+help: the trait `IsJson` is implemented for `JsonKind`
  --> $WORKSPACE/crates/rupa-core/src/column/mod.rs
   |
-  | impl IsJson for Json {}
-  | ^^^^^^^^^^^^^^^^^^^^
+  | impl IsJson for JsonKind {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `expr::<impl rupa::Column<E, T, K>>::path`
  --> $WORKSPACE/crates/rupa-core/src/expr.rs
   |

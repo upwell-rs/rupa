@@ -1,4 +1,4 @@
-use rupa::core::value::Json;
+use rupa::Json;
 use rupa::migrate::Planned;
 use rupa::prelude::*;
 use rupa::sql::{IndexRefusal, SchemaError};

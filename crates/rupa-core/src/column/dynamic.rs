@@ -1,6 +1,6 @@
 //! Columns of a table known only by its name.
 
-use super::{Column, Json, JsonColumn, Scalar};
+use super::{Column, JsonColumn, JsonKind, Scalar};
 use crate::ir::TableRef;
 use crate::value::ScalarColumn;
 
@@ -27,12 +27,12 @@ impl Column<Dynamic, (), Scalar> {
     }
 }
 
-impl Column<Dynamic, (), Json> {
+impl Column<Dynamic, (), JsonKind> {
     /// A handle for the JSON column `name` of `table`, holding `T`.
     pub const fn dynamic_json<T: JsonColumn>(
         table: TableRef,
         name: &'static str,
-    ) -> Column<Dynamic, T, Json> {
+    ) -> Column<Dynamic, T, JsonKind> {
         Column::json_in(table, name)
     }
 
@@ -41,7 +41,7 @@ impl Column<Dynamic, (), Json> {
     pub const fn dynamic_nullable_json<T: JsonColumn>(
         table: TableRef,
         name: &'static str,
-    ) -> Column<Dynamic, Option<T>, Json> {
+    ) -> Column<Dynamic, Option<T>, JsonKind> {
         Column::nullable_json_in(table, name)
     }
 }

@@ -1,14 +1,14 @@
 use super::*;
-use crate::column::{Dynamic, Json};
-use crate::value::Json as JsonValue;
+use crate::Json;
+use crate::column::{Dynamic, JsonKind};
 
 struct Typed;
 
 impl Typed {
     const ID: Column<Typed, i64, Scalar> = Column::scalar_in(<Typed as Relation>::TABLE, "id");
-    const DOC: Column<Typed, JsonValue<Vec<String>>, Scalar> =
+    const DOC: Column<Typed, Json<Vec<String>>, Scalar> =
         Column::scalar_in(<Typed as Relation>::TABLE, "doc");
-    const PREVIOUS: Column<Typed, Option<JsonValue<Vec<String>>>, Scalar> =
+    const PREVIOUS: Column<Typed, Option<Json<Vec<String>>>, Scalar> =
         Column::scalar_in(<Typed as Relation>::TABLE, "previous");
 }
 
@@ -90,7 +90,7 @@ fn typed_json_values_take_gin_and_jsonb_path_ops() {
 fn dynamic_handles_take_classes_too() {
     let table = TableRef::new("ledger");
     let memo = Column::<Dynamic, (), Scalar>::dynamic::<String>(table, "memo");
-    let doc = Column::<Dynamic, (), Json>::dynamic_json::<serde_json::Value>(table, "doc");
+    let doc = Column::<Dynamic, (), JsonKind>::dynamic_json::<serde_json::Value>(table, "doc");
     let index = Gin::on_dynamic_with("ledger_memo", TrgmOps, memo)
         .and_with(JsonbPathOps, doc)
         .build();

@@ -169,8 +169,8 @@ fn several_ids_declare_a_composite_key() {
 fn handles_carry_the_marker_the_table_and_the_kind() {
     let _: Column<Accounts, i64, Scalar> = Accounts::ID;
     let _: Column<Accounts, Option<VarChar<64>>, Scalar> = Accounts::NICK;
-    let _: Column<Accounts, Prefs, Json> = Accounts::PREFS;
-    let _: Column<Accounts, Option<Prefs>, Json> = Accounts::OLD_PREFS;
+    let _: Column<Accounts, Prefs, JsonKind> = Accounts::PREFS;
+    let _: Column<Accounts, Option<Prefs>, JsonKind> = Accounts::OLD_PREFS;
 
     assert_eq!(Accounts::NICK.table(), Some(Accounts::TABLE));
     assert_eq!(Accounts::EMAIL.name(), "email");

@@ -4,7 +4,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use super::{
-    Codec, ColumnMeta, Encoding, Json, JsonCodec, JsonColumn, KindMarker, NullableJsonCodec,
+    Codec, ColumnMeta, Encoding, JsonCodec, JsonColumn, JsonKind, KindMarker, NullableJsonCodec,
     Scalar, ScalarCodec, StorageKind,
 };
 use crate::entity::Relation;
@@ -14,7 +14,7 @@ use crate::row::Row;
 use crate::schema::ColumnType;
 use crate::value::{ScalarColumn, SqlType, Value};
 
-/// Typed handle to column `T` of entity `E`, with kind `K` ([`Scalar`] or [`Json`]).
+/// Typed handle to column `T` of entity `E`, with kind `K` ([`Scalar`] or [`JsonKind`]).
 ///
 /// A handle refers to the statement's first row source unless it came from a
 /// join's source handle ([`Src::col`](crate::join::Src::col)).
@@ -203,28 +203,28 @@ impl<E: Relation, T: ScalarColumn> Column<E, T, Scalar> {
     }
 }
 
-impl<E, T: JsonColumn> Column<E, T, Json> {
+impl<E, T: JsonColumn> Column<E, T, JsonKind> {
     /// A handle for a JSON column named `name` of `table`.
     pub const fn json_in(table: TableRef, name: &'static str) -> Self {
         Self::with_codec::<JsonCodec<T>>(name).in_table(table)
     }
 }
 
-impl<E: Relation, T: JsonColumn> Column<E, T, Json> {
+impl<E: Relation, T: JsonColumn> Column<E, T, JsonKind> {
     /// A handle for a JSON column named `name`, of no known table.
     pub const fn json(name: &'static str) -> Self {
         Self::with_codec::<JsonCodec<T>>(name)
     }
 }
 
-impl<E, T: JsonColumn> Column<E, Option<T>, Json> {
+impl<E, T: JsonColumn> Column<E, Option<T>, JsonKind> {
     /// A handle for a nullable JSON column named `name` of `table`.
     pub const fn nullable_json_in(table: TableRef, name: &'static str) -> Self {
         Self::with_codec::<NullableJsonCodec<T>>(name).in_table(table)
     }
 }
 
-impl<E: Relation, T: JsonColumn> Column<E, Option<T>, Json> {
+impl<E: Relation, T: JsonColumn> Column<E, Option<T>, JsonKind> {
     /// A handle for a nullable JSON column: `None` is SQL `NULL`. Of no
     /// known table.
     pub const fn nullable_json(name: &'static str) -> Self {
