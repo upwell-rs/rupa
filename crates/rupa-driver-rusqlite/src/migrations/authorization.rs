@@ -71,6 +71,10 @@ fn raw<'c>(action: &AuthAction<'c>) -> Option<(i32, Option<&'c str>, Option<&'c 
         AuthAction::CreateView { view_name } => named(action::CREATE_VIEW, view_name),
         AuthAction::DropView { view_name } => named(action::DROP_VIEW, view_name),
         AuthAction::Reindex { index_name } => named(action::REINDEX, index_name),
+        AuthAction::Pragma {
+            pragma_name,
+            pragma_value,
+        } => Some((action::PRAGMA, Some(pragma_name), pragma_value)),
         AuthAction::Function { function_name } => {
             Some((action::FUNCTION, None, Some(function_name)))
         }
