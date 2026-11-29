@@ -113,6 +113,7 @@ fn status(status: &Status<'_>) -> Value {
     };
 
     json!({
+        "dialect": dialect(status.dialect),
         "classification": classification,
         "exclusion": exclusion,
         "initialized": status.initialized,
@@ -284,6 +285,17 @@ fn failure(failure: &Failure) -> Value {
         "engines": failure.engines.iter().map(|engine| engine.as_str()).collect::<Vec<_>>(),
         "cleanup": failure.cleanup,
     })
+}
+
+/// The target's dialect, spelled like the engine that has it.
+fn dialect(dialect: DialectId) -> &'static str {
+    match dialect {
+        DialectId::Postgres => Engine::Postgres.as_str(),
+        DialectId::MySql => Engine::MySql.as_str(),
+        DialectId::Sqlite => Engine::Sqlite.as_str(),
+        DialectId::Memory => "memory",
+        _ => "unknown",
+    }
 }
 
 fn kind(kind: MigrationKind) -> &'static str {

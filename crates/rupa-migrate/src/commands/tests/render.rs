@@ -78,6 +78,7 @@ fn a_fresh_status_lists_pending_work_with_its_sources() {
     assert!(human.ends_with("result: success (exit 0)\n"), "{human}");
     assert_eq!(json["format"], REPORT_FORMAT);
     assert_eq!(json["exit"]["code"], 0);
+    assert_eq!(json["report"]["dialect"], "postgresql");
     assert_eq!(json["report"]["classification"], "fresh");
     assert_eq!(json["report"]["pending"][1]["version"], "2");
     assert_eq!(json["report"]["pending"][1]["source"], "0002_add_slugs.sql");
@@ -240,4 +241,25 @@ fn validating_every_engine_names_each_engine_it_is_invalid_for() {
             .map(|failure| failure.engines.as_slice()),
         Some([Engine::MySql].as_slice())
     );
+}
+
+#[test]
+fn a_plan_states_the_dialect_it_was_planned_for() {
+    let entries = NUMBERED;
+    let numbered = catalog(&entries);
+    let status = numbered.classify(
+        Inspection {
+            exclusion: Exclusion::Free,
+            journal: Journal::Fresh,
+        },
+        DialectId::Sqlite,
+    );
+    let plan = numbered
+        .plan_for(status, &crate::ApplyOptions::DEFAULT)
+        .expect("a plan");
+    let outcome = Outcome::new("plan", &numbered).report(Report::Plan(plan));
+    let json = json(&outcome, &Redactor::new());
+
+    assert_eq!(json["report"]["status"]["dialect"], "sqlite");
+    assert_eq!(json["report"]["steps"].as_array().map(Vec::len), Some(2));
 }

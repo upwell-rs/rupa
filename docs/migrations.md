@@ -995,8 +995,10 @@ every blocker, each with a `kind`, its identity and a readable `message`, and,
 for `validate`, the `engines` the catalog is invalid for. Validating every
 engine checks them all: the message names the first engine and its error, and
 each other engine's error follows in `causes`.
-Status entries carry their `source` file too. Version 1 only ever gains
-fields.
+Status entries carry their `source` file too. A status, and the `status` of
+a plan or revert plan, names the target's `dialect` (`postgresql`, `mysql` or
+`sqlite`): the dialect whose checksums it compared and whose scripts it
+rendered. Version 1 only ever gains fields.
 
 | exit | status | meaning |
 |---|---|---|
