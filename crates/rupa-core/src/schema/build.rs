@@ -102,6 +102,10 @@ pub const fn column<T: ScalarColumn>(name: &'static str) -> ColumnDef {
 
 impl ColumnType {
     /// [`From<SqlType>`], usable in constants.
+    ///
+    /// [`SqlType::Decimal`] carries no precision, so it becomes the invalid
+    /// `Decimal { precision: 0, scale: 0 }`, which DDL refuses: a decimal
+    /// column is declared by `Decimal<P, S>`.
     pub const fn from_sql(ty: crate::value::SqlType) -> Self {
         use crate::value::SqlType;
 
@@ -120,6 +124,10 @@ impl ColumnType {
             SqlType::Timestamp => Self::Timestamp,
             SqlType::TimestampTz => Self::TimestampTz,
             SqlType::Json => Self::Json,
+            SqlType::Decimal => Self::Decimal {
+                precision: 0,
+                scale: 0,
+            },
         }
     }
 }

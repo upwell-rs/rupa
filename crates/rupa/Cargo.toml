@@ -47,6 +47,16 @@ uuid = [
     "rupa-driver-sqlx?/uuid",
     "rupa-driver-memory?/uuid",
 ]
+# Exact decimals: `Decimal<P, S>` on rust_decimal.
+decimal = [
+    "rupa-core/decimal",
+    "rupa-driver-tokio-postgres?/decimal",
+    "rupa-driver-postgres?/decimal",
+    "rupa-driver-rusqlite?/decimal",
+    "rupa-driver-mysql?/decimal",
+    "rupa-driver-sqlx?/decimal",
+    "rupa-driver-memory?/decimal",
+]
 
 # Sync execution where a mode split exists (so far migrations:
 # `rupa::migrate::sync`). Sync-only drivers enable it; neither mode is default.

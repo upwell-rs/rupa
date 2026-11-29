@@ -18,6 +18,11 @@
 //! | `NaiveDate` / `NaiveTime` | `TEXT` `YYYY-MM-DD` / `HH:MM:SS.ffffff` |
 //! | `Uuid` | `TEXT`, hyphenated |
 //! | JSON | `TEXT` |
+//! | `Decimal<P, S>` (`decimal` feature) | `INTEGER`: the value times `10^S` (`P` at most 18) |
+//!
+//! A scaled integer keeps decimals exact and makes comparisons, ordering,
+//! `UNIQUE` and `SUM` numeric. A decimal bound as a parameter is scaled by
+//! its own scale, which a `Decimal<P, S>` always gives as `S`.
 //!
 //! Reading also accepts other common forms (space separator, offsets,
 //! 16-byte UUID blobs).

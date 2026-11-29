@@ -187,6 +187,8 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Result<Ordering, MemoryError> {
         (Value::Timestamp(x), Value::Timestamp(y)) => x.cmp(y),
         #[cfg(feature = "chrono")]
         (Value::TimestampTz(x), Value::TimestampTz(y)) => x.cmp(y),
+        #[cfg(feature = "decimal")]
+        (Value::Decimal(x), Value::Decimal(y)) => x.cmp(y),
         (Value::Json(x), Value::Json(y)) if x == y => Ordering::Equal,
         (Value::Json(_), Value::Json(_)) => {
             return Err(MemoryError::Unsupported("ordering of JSON values".into()));
@@ -322,6 +324,20 @@ fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
         },
         #[cfg(feature = "uuid")]
         SqlType::Uuid => text.and_then(|t| t.parse().ok()).map(Value::Uuid),
+        #[cfg(feature = "decimal")]
+        SqlType::Decimal => match &v {
+            Value::Decimal(d) => Some(Value::Decimal(*d)),
+            other => text
+                .and_then(rupa_core::decimal::parse_digits)
+                .or_else(|| {
+                    rupa_core::decimal::rust_decimal::Decimal::try_from_i128_with_scale(
+                        int(other)?,
+                        0,
+                    )
+                    .ok()
+                })
+                .map(Value::Decimal),
+        },
         _ => return Err(MemoryError::Unsupported(format!("cast to {ty:?}"))),
     };
     out.ok_or_else(|| fail(&v))

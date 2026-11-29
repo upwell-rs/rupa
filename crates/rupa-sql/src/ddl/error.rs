@@ -68,6 +68,24 @@ pub enum SchemaError {
         /// The dialect.
         dialect: DialectId,
     },
+    /// A decimal with more digits than this dialect stores exactly: SQLite
+    /// keeps a decimal as a scaled 64-bit integer, which holds 18 digits.
+    #[error(
+        "{dialect:?} cannot store column `{column}` as NUMERIC({precision},{scale}) exactly: \
+         it holds at most {max} digits"
+    )]
+    DecimalPrecision {
+        /// The column.
+        column: &'static str,
+        /// The declared precision.
+        precision: u8,
+        /// The declared scale.
+        scale: u8,
+        /// The dialect.
+        dialect: DialectId,
+        /// The most digits the dialect stores exactly.
+        max: u8,
+    },
     /// An identity column of a non-integer type, or with a default.
     #[error("identity column `{0}` needs an integer type and no default")]
     IdentityType(&'static str),

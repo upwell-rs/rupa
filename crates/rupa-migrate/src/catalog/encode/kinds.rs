@@ -90,5 +90,6 @@ pub(super) fn sql_type_name(ty: SqlType) -> &'static str {
         SqlType::Timestamp => "timestamp",
         SqlType::TimestampTz => "timestamptz",
         SqlType::Json => "json",
+        SqlType::Decimal => "decimal",
     }
 }

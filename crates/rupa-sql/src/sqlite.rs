@@ -7,6 +7,10 @@
 //! - `OFFSET` needs a `LIMIT`: `LIMIT -1` is written.
 //! - `LIKE` has no default escape character: `ESCAPE '\'` is written.
 //!
+//! - Exact decimals are scaled `INTEGER`s (the value times `10^scale`),
+//!   bound and compared as such; a cast to a decimal, which has no scale,
+//!   is refused.
+//!
 //! Not expressible here:
 //! - `LIKE` is case-insensitive by default; drivers enable
 //!   `PRAGMA case_sensitive_like`.
@@ -16,7 +20,7 @@
 //!   which satisfies any requested level.
 
 use rupa_core::ir::{PathSeg, TxStatement};
-use rupa_core::{Capability, SqlType};
+use rupa_core::{Capability, DialectId, SqlType};
 
 use crate::RenderError;
 use crate::mysql::json_path_literal;
@@ -41,6 +45,13 @@ impl Syntax for Sqlite {
             | SqlType::Timestamp
             | SqlType::TimestampTz
             | SqlType::Json => "TEXT",
+            SqlType::Decimal => {
+                return Err(RenderError::UnsupportedCast {
+                    ty,
+                    dialect: DialectId::Sqlite,
+                    reason: "decimals are scaled integers, and a cast has no scale",
+                });
+            }
         };
         Ok(format!("CAST({inner} AS {target})"))
     }

@@ -16,7 +16,7 @@
 #![warn(missing_docs)]
 
 use rupa_core::ir::{SourceId, Statement, TxStatement};
-use rupa_core::{Dialect, DialectId, DslError, Query, Value};
+use rupa_core::{Dialect, DialectId, DslError, Query, SqlType, Value};
 
 pub mod cache;
 pub mod ddl;
@@ -77,6 +77,16 @@ pub enum RenderError {
     /// More joined sources than a `SourceId` can number.
     #[error("too many joined sources")]
     TooManySources,
+    /// A cast the dialect cannot write exactly.
+    #[error("{dialect:?} cannot cast to {ty:?}: {reason}")]
+    UnsupportedCast {
+        /// The target type.
+        ty: SqlType,
+        /// The dialect.
+        dialect: DialectId,
+        /// Why the dialect cannot.
+        reason: &'static str,
+    },
     /// A schema operation the dialect cannot express. Boxed so driver errors,
     /// which embed render errors, stay small.
     #[error(transparent)]

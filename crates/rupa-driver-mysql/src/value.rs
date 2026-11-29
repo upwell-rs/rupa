@@ -1,7 +1,7 @@
 //! Conversions between rupa [`Value`]s and MySQL protocol values.
 //!
-//! UUIDs and JSON travel as text; `DateTime<Utc>` is stored as a UTC
-//! `DATETIME(6)`; `bool` as `TINYINT(1)`.
+//! UUIDs, JSON and decimals travel as text; `DateTime<Utc>` is stored as a
+//! UTC `DATETIME(6)`; `bool` as `TINYINT(1)`.
 
 #[cfg(feature = "chrono")]
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
@@ -54,6 +54,8 @@ pub(crate) fn to_mysql(v: &Value) -> Result<mysql::Value, MySqlError> {
         #[cfg(feature = "chrono")]
         Value::TimestampTz(t) => datetime(&t.naive_utc()),
         Value::Json(j) => M::Bytes(j.to_string().into_bytes()),
+        #[cfg(feature = "decimal")]
+        Value::Decimal(d) => M::Bytes(d.to_string().into_bytes()),
         other => {
             return Err(MySqlError::Bind(format!(
                 "{other:?}: enable the driver's matching feature"
@@ -109,6 +111,14 @@ pub(crate) fn from_mysql(v: &mysql::Value, want: SqlType) -> Result<Value, RowEr
         #[cfg(feature = "chrono")]
         (SqlType::TimestampTz, v) => Value::TimestampTz(datetime(v)?.and_utc()),
         (SqlType::Json, M::Bytes(b)) => Value::Json(serde_json::from_slice(b).map_err(|_| bad())?),
+        #[cfg(feature = "decimal")]
+        (SqlType::Decimal, M::Bytes(b)) => {
+            let digits = std::str::from_utf8(b).map_err(|_| bad())?;
+
+            Value::Decimal(rupa_core::decimal::parse_digits(digits).ok_or_else(bad)?)
+        }
+        #[cfg(feature = "decimal")]
+        (SqlType::Decimal, v @ (M::Int(_) | M::UInt(_))) => Value::Decimal(int(v)?.into()),
         _ => return Err(bad()),
     })
 }

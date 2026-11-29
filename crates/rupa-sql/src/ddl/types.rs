@@ -9,11 +9,19 @@
 //! `BLOB` on SQLite. A bound the type does not enforce gets a length `CHECK`
 //! ([`length_check`]): bytes on PostgreSQL, whose `VARCHAR` is bounded
 //! already, bytes and text on SQLite, and a fixed length on MySQL.
+//!
+//! SQLite has no exact decimal: `NUMERIC(P, S)` is stored as a scaled
+//! `INTEGER` (the value times `10^S`), which compares, sorts, sums and
+//! indexes numerically and exactly. A 64-bit integer holds every 18-digit
+//! mantissa, so SQLite refuses a larger precision.
 
 use rupa_core::DialectId;
 use rupa_core::schema::{ColumnDef, ColumnDefault, ColumnSpec, ColumnType, TypeSupport};
 
 use super::{SchemaError, literal};
+
+/// The most digits of a decimal SQLite stores exactly, as an `i64`.
+const SQLITE_DECIMAL_DIGITS: u8 = 18;
 
 /// The type name of `column` on `dialect`.
 pub(super) fn type_name(column: &ColumnDef, dialect: DialectId) -> Result<String, SchemaError> {
@@ -39,6 +47,17 @@ pub(super) fn type_name(column: &ColumnDef, dialect: DialectId) -> Result<String
         }
         (ColumnType::Decimal { precision, scale }, DialectId::MySql) => {
             return Ok(format!("DECIMAL({precision}, {scale})"));
+        }
+        (ColumnType::Decimal { precision, scale }, DialectId::Sqlite)
+            if precision > SQLITE_DECIMAL_DIGITS =>
+        {
+            return Err(SchemaError::DecimalPrecision {
+                column: column.name,
+                precision,
+                scale,
+                dialect,
+                max: SQLITE_DECIMAL_DIGITS,
+            });
         }
         (ColumnType::VarChar(n), DialectId::Postgres | DialectId::MySql) => {
             return Ok(format!("VARCHAR({n})"));
@@ -183,9 +202,12 @@ fn mysql(ty: ColumnType) -> &'static str {
 
 fn sqlite(ty: ColumnType) -> &'static str {
     match ty {
-        ColumnType::Bool | ColumnType::SmallInt | ColumnType::Int | ColumnType::BigInt => "INTEGER",
+        ColumnType::Bool
+        | ColumnType::SmallInt
+        | ColumnType::Int
+        | ColumnType::BigInt
+        | ColumnType::Decimal { .. } => "INTEGER",
         ColumnType::Real | ColumnType::Double => "REAL",
-        ColumnType::Decimal { .. } => "NUMERIC",
         ColumnType::Bytes | ColumnType::VarBinary(_) | ColumnType::Binary(_) => "BLOB",
         ColumnType::Text
         | ColumnType::VarChar(_)

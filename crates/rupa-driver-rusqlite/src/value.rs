@@ -36,6 +36,13 @@ impl ToSql for Param<'_> {
             #[cfg(feature = "chrono")]
             Value::TimestampTz(t) => owned(SqlValue::Text(chrono_text::format_timestamp_tz(t))),
             Value::Json(j) => owned(SqlValue::Text(j.to_string())),
+            #[cfg(feature = "decimal")]
+            Value::Decimal(d) => match i64::try_from(d.mantissa()) {
+                Ok(scaled) => owned(SqlValue::Integer(scaled)),
+                Err(_) => Err(rusqlite::Error::ToSqlConversionFailure(
+                    format!("{d} has more digits than SQLite's scaled integer holds").into(),
+                )),
+            },
             other => Err(rusqlite::Error::ToSqlConversionFailure(
                 format!("cannot bind {other:?}: enable the driver's matching feature").into(),
             )),
@@ -43,7 +50,8 @@ impl ToSql for Param<'_> {
     }
 }
 
-/// Converts a stored value to the requested SQL type.
+/// Converts a stored value to the requested SQL type. A decimal is read as
+/// its scaled integer, [`Value::I64`], which the `Decimal<P, S>` scales back.
 pub(crate) fn from_sql(v: &SqlValue, want: SqlType, index: usize) -> Result<Value, RowError> {
     let bad = || RowError::Driver(format!("column {index}: cannot read {v:?} as {want:?}"));
     let int = |n: i64| -> Result<Value, RowError> {
@@ -57,6 +65,7 @@ pub(crate) fn from_sql(v: &SqlValue, want: SqlType, index: usize) -> Result<Valu
         (_, SqlValue::Null) => Value::Null(want),
         (SqlType::Bool, SqlValue::Integer(n)) => Value::Bool(*n != 0),
         (SqlType::I16 | SqlType::I32 | SqlType::I64, SqlValue::Integer(n)) => int(*n)?,
+        (SqlType::Decimal, SqlValue::Integer(n)) => Value::I64(*n),
         (SqlType::F32, SqlValue::Real(f)) => Value::F32(*f as f32),
         (SqlType::F32, SqlValue::Integer(n)) => Value::F32(*n as f32),
         (SqlType::F64, SqlValue::Real(f)) => Value::F64(*f),
