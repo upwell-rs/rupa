@@ -46,6 +46,17 @@ fn conformance() {
     pollster::block_on(rupa_conformance::run_locks(&h.0, &other));
     rupa_conformance::lock_waits_sync(&h.0.0, &other.0);
 
+    h.0.0
+        .client()
+        .batch_execute(POSTGRES_DDL)
+        .expect("reset schema");
+    let writers: Vec<_> = (0..4)
+        .map(|_| {
+            PgExecutor::new(postgres::Client::connect(&url, postgres::NoTls).expect("connect"))
+        })
+        .collect();
+    rupa_conformance::run_concurrent_upserts(&writers, 50);
+
     // Again through the registry: an r2d2 pool behind a type-erased `Database`.
     let config = DbConfig::new(&url)
         .driver(DriverConfig::PostgresSync(PostgresOptions::default()))
