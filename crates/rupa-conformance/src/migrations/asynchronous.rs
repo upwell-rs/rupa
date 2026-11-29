@@ -83,6 +83,9 @@ mod adoption {
 mod bounded {
     include!("cases/bounded.rs");
 }
+mod classes {
+    include!("cases/classes.rs");
+}
 mod commands_cases {
     include!("cases/commands.rs");
 }

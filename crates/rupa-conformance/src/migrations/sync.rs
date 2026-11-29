@@ -34,6 +34,8 @@ mod support;
 mod adoption;
 #[path = "cases/bounded.rs"]
 mod bounded;
+#[path = "cases/classes.rs"]
+mod classes;
 #[path = "cases/commands.rs"]
 mod commands_cases;
 #[path = "cases/constraints.rs"]

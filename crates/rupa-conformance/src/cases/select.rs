@@ -1,5 +1,7 @@
 //! Selects: filters, ordering, paging, JSON and timestamps.
 
+use rupa::core::value::Json;
+
 use super::*;
 
 pub async fn case_insert_and_select<E: AsyncExecutor>(e: &E) {
@@ -254,6 +256,80 @@ pub async fn case_nullable_json<E: AsyncExecutor>(e: &E) {
         .await
         .unwrap();
     assert_eq!(ids(e, Item::EXTRA.is_not_null()).await, Vec::<i64>::new());
+}
+
+/// `Json<T>` documents round-trip as scalar columns: `Option<Json<T>>`
+/// stores `None` as SQL `NULL`, `Json<Option<T>>` stores it as JSON `null`,
+/// and an update replaces the document.
+pub async fn case_typed_json_round_trips<E: AsyncExecutor>(e: &E) {
+    let meta = |score, tags: &[&str]| fixture::Meta {
+        score,
+        flag: score > 0,
+        tags: tags.iter().map(|t| t.to_string()).collect(),
+        nested: Some(fixture::Nested { k: "k".into() }),
+        note: None,
+    };
+    let documents = vec![
+        Document {
+            id: 1,
+            body: Json(meta(3, &["a", "b"])),
+            previous: None,
+            note: Json(None),
+        },
+        Document {
+            id: 2,
+            body: Json(meta(-1, &[])),
+            previous: Some(Json(meta(1, &["old"]))),
+            note: Json(Some("kept".into())),
+        },
+    ];
+    let all = || {
+        select::<Document>()
+            .order_by(Document::ID.asc())
+            .all()
+            .execute(e)
+    };
+
+    let inserted = insert::<Document>()
+        .values(&documents)
+        .affected()
+        .execute(e)
+        .await
+        .expect("typed JSON documents bind");
+
+    assert_eq!(inserted, 2);
+    assert_eq!(all().await.expect("documents decode"), documents);
+
+    let unset = select::<Document>()
+        .filter(Document::PREVIOUS.is_null())
+        .all()
+        .execute(e)
+        .await
+        .expect("filter on SQL NULL");
+
+    assert_eq!(unset.iter().map(|d| d.id).collect::<Vec<_>>(), [1]);
+
+    let replaced = Json(meta(9, &["new"]));
+
+    update::<Document>()
+        .set(Document::BODY, &replaced)
+        .set(Document::PREVIOUS, &Some(Json(meta(3, &["a", "b"]))))
+        .filter(Document::ID.eq(1))
+        .affected()
+        .execute(e)
+        .await
+        .expect("documents update");
+
+    let updated = all().await.expect("updated documents decode");
+
+    assert_eq!(updated[0].body, replaced);
+    assert_eq!(updated[0].previous, Some(Json(meta(3, &["a", "b"]))));
+    assert_eq!(
+        updated[0].note,
+        Json(None),
+        "JSON null is a value, not SQL NULL"
+    );
+    assert_eq!(updated[1], documents[1]);
 }
 
 pub async fn case_timestamps<E: AsyncExecutor>(e: &E) {

@@ -1,6 +1,7 @@
 //! The conformance entities, derived.
 
 use chrono::{DateTime, Utc};
+use rupa::core::value::Json;
 use rupa::prelude::*;
 use rupa::{VarBinary, VarChar};
 use serde::{Deserialize, Serialize};
@@ -121,6 +122,18 @@ pub struct Token {
     pub salt: Option<VarBinary<8>>,
 }
 
+/// Typed JSON documents: `Json<T>` scalar columns, one nullable and one
+/// whose document may be JSON `null`.
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(table = "documents", schema = "conformance")]
+pub struct Document {
+    #[id]
+    pub id: i64,
+    pub body: Json<Meta>,
+    pub previous: Option<Json<Meta>>,
+    pub note: Json<Option<String>>,
+}
+
 /// Postgres schema for the conformance entities. Drops and recreates.
 pub const POSTGRES_DDL: &str = r#"
 DROP SCHEMA IF EXISTS conformance CASCADE;
@@ -153,6 +166,12 @@ CREATE TABLE conformance.tokens (
     digest  bytea NOT NULL CHECK (octet_length(digest) = 4),
     secret  bytea NOT NULL CHECK (octet_length(secret) <= 8),
     salt    bytea CHECK (octet_length(salt) <= 8)
+);
+CREATE TABLE conformance.documents (
+    id       bigint PRIMARY KEY,
+    body     jsonb NOT NULL,
+    previous jsonb,
+    note     jsonb NOT NULL
 );
 "#;
 
@@ -193,6 +212,12 @@ CREATE TABLE conformance.tokens (
     secret  VARBINARY(8) NOT NULL,
     salt    VARBINARY(8)
 );
+CREATE TABLE conformance.documents (
+    id       BIGINT PRIMARY KEY,
+    body     JSON NOT NULL,
+    previous JSON,
+    note     JSON NOT NULL
+);
 "#;
 
 /// Attaches the `conformance` schema; run once per SQLite connection.
@@ -204,6 +229,7 @@ DROP TABLE IF EXISTS conformance.items;
 DROP TABLE IF EXISTS conformance.notes;
 DROP TABLE IF EXISTS conformance.reviews;
 DROP TABLE IF EXISTS conformance.tokens;
+DROP TABLE IF EXISTS conformance.documents;
 CREATE TABLE conformance.items (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL,
@@ -232,6 +258,12 @@ CREATE TABLE conformance.tokens (
     digest  BLOB NOT NULL CHECK (length(CAST(digest AS BLOB)) = 4),
     secret  BLOB NOT NULL CHECK (length(CAST(secret AS BLOB)) <= 8),
     salt    BLOB CHECK (length(CAST(salt AS BLOB)) <= 8)
+);
+CREATE TABLE conformance.documents (
+    id       INTEGER PRIMARY KEY,
+    body     TEXT NOT NULL,
+    previous TEXT,
+    note     TEXT NOT NULL
 );
 "#;
 

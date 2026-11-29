@@ -109,6 +109,11 @@ macro_rules! all_cases {
                 case_a_unique_of_another_entitys_column_is_refused_before_acquisition,
                 case_checks_over_the_identity_work_or_fail_typed_before_acquisition,
             ],
+            classes: [
+                case_typed_json_round_trips_through_a_planned_table,
+                case_operator_class_indexes_apply_and_serve_queries,
+                case_operator_classes_need_the_plan_to_create_their_extension,
+            ],
             kinds: [
                 case_a_kind_stored_everywhere_applies_on_every_dialect,
                 case_a_kind_round_trips_through_an_entity_on_every_dialect,
