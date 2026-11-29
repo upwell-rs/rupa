@@ -435,15 +435,26 @@ plan, the checksum mismatch blocks apply instead of the plan silently diverging,
 and replacing the entity with the literal definition it produced restores the
 recorded plan. Changing the canonical encoding requires a new checksum format.
 
+A scripted Rust migration's code is never checksummed (amended in #143,
+superseding the source hashing above for discovered migrations): `rupa-build`
+declares no inputs for it, and its identity checksum covers its metadata only
+(stream, scheme, kind, version, policy and whether it has a down body), as
+Flyway leaves Java migrations unchecksummed. Imperative code can depend on
+anything at run time, so editing an applied one's code no longer blocks
+`apply`; changing its metadata still does. Inputs a hand-written scripted
+migration declares are still hashed. The history format, snapshot coverage,
+recovery and engines are unchanged, since the metadata checksum still
+identifies each artifact. The isolation rules below now guard against drift on
+fresh databases rather than the checksum.
+
 Discovered scripted Rust migrations must not reach outside their own files: the build
 helper rejects `crate::` paths (including inside macro tokens), `super::` above
 the migration root, `#[path]`, out-of-line modules in single-file migrations and
 every `include*!` in single-file migrations, and includes that leave a
-directory migration or name an unhashed dotfile. Application entities and
-repositories evolve after a migration is applied, and are neither hashed nor
-frozen with it; migrations declare the row shapes they need locally. External
-crates remain allowed as explicit dependencies, covered by the crate-helper rule
-above rather than by the source checksum.
+directory migration. Application entities and
+repositories evolve after a migration is applied, and are not frozen with it;
+migrations declare the row shapes they need locally. External crates remain
+allowed as explicit dependencies.
 
 The directory drives code generation and rebuild tracking. The `rupa-build`
 helper emits `cargo::rerun-if-changed` for the migration directory, which Cargo

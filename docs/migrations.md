@@ -92,7 +92,7 @@ db::migrations::catalog()?.apply(SqliteExecutor::open("app.db")?)?;
 | `0001_create_notes.sql` | Planned SQL migration, version `1` |
 | `0001_create_notes.down.sql` | Its down script, which makes it [reversible](#reverting) |
 | `0002_normalize_titles.rs` | Scripted Rust migration; exports a unit struct `NormalizeTitles` implementing `Migration<S>` |
-| `0003_add_slugs/mod.rs` (+ helpers) | Scripted Rust migration whose private helper files are part of its checksum |
+| `0003_add_slugs/mod.rs` (+ helpers) | Scripted Rust migration with private helper files beside its root |
 | `0004_create_tags.rs` | Planned Rust migration; `CreateTags` implements `PlannedMigration` |
 | `snapshots/0003_notes_with_slugs.sql` | [Snapshot](#initializing-from-a-snapshot) at version `3`; `0003_notes_with_slugs.snapshot.sql` beside the incrementals is the same |
 | `down/0001_create_notes.sql` | Down script of `0001_create_notes.sql`, the same as `0001_create_notes.down.sql` |
@@ -138,13 +138,41 @@ helpers and non-Rust helpers are never header-parsed. Unrecognized entries
 fail the build; dotfiles are ignored. The build reruns
 when the directory changes, so added or removed files never leave a stale catalog.
 
+### What the checksum covers
+
+Every migration's checksum covers its stream, version scheme, kind, version,
+policy and whether it has a down body. What else it covers depends on the
+migration:
+
+| Migration | Checksum also covers | Editing an applied one |
+|---|---|---|
+| SQL (`.sql`, `.down.sql`) | its script and down script, after the description header | refused as `Changed` |
+| Planned Rust (`PlannedMigration`) | the evaluated plan and down plan, which is exactly what runs | refused when the plan changes; refactors that keep the plan are fine |
+| Scripted Rust (`Migration<S>`) | nothing: its code is never checksummed | allowed; changing its policy or adding a `down` is still refused |
+
+A scripted migration is imperative code that can depend on anything when it
+runs: the environment, `env!`, the clock, I/O or the database's state. Hashing
+its source proved little, so, as with Flyway's Java migrations, `rupa-build`
+identifies it by its metadata alone. Fixing a typo in an applied scripted
+migration therefore never blocks `apply` or `validate`. The edit does not run
+again on databases that already applied it, so keeping scripted code correct
+for fresh databases is up to its developers. `status` marks such an entry
+`code not checksummed`, and its JSON entry carries `"body_checksummed": false`.
+
+Run-time behaviour is never covered, for any kind: a checksum identifies what
+an artifact declares, not what its code does when it runs. Descriptions are
+never covered either. A hand-written scripted migration that declares
+`Metadata.inputs` still has those inputs hashed (see
+[authoring](#authoring)).
+
 ### Scripted and planned Rust migrations
 
 A Rust migration is one of two kinds, decided by the trait its type
 implements:
 
 - **Scripted** (`sync::Migration<S>` or `asynchronous::Migration<S>`):
-  imperative code with arbitrary steps between queries. It is opaque, so its checksum covers its source files.
+  imperative code with arbitrary steps between queries. It is opaque, and its
+  code is not checksummed: its metadata identifies it.
 - **Planned** (`PlannedMigration`): a pure `plan()` returning SQL scripts and
   [schema operations](#schema-operations). The plan is evaluated once when the
   catalog is built; its checksum covers the plan itself, and exactly that plan
@@ -153,11 +181,14 @@ implements:
 A migration is frozen history, but application entities keep changing. If a
 scripted migration 2 queried the crate's `Note` and migration 7 later added a
 column to it, migration 2 would select a column that does not yet exist on
-every fresh database, while its checksum still reported no change. `rupa-build`
-therefore rejects scripted migrations that reach outside their own files:
+every fresh database, and no checksum would notice, since a scripted
+migration's code is never checksummed. `rupa-build` therefore rejects scripted
+migrations that reach outside their own files:
 `crate::` paths, `super::` above the migration root, `#[path]`, out-of-line
 modules in single-file migrations, any `include*!` in a single-file migration,
-and includes that leave a directory migration or name an unhashed dotfile.
+and includes that leave a directory migration. Symbolic links are refused for
+the same reason. Files inside a directory migration, including dotfiles and
+binary files, may be included freely.
 Attribute and macro arguments are checked at every depth too:
 `#[derive(crate::Entity)]`, `format!("{}", include_str!(..))`,
 `#[doc = include_str!(..)]` and `#[cfg_attr(.., path = ..)]` are refused like
@@ -911,11 +942,11 @@ let report = catalog.apply(PgExecutor::new(client))?;
 let report = catalog.apply(MySqlExecutor::connect(mysql::Opts::from_url(url)?)?)?;
 ```
 
-`Catalog::new` validates versions, duplicates, source inputs and checksums without
+`Catalog::new` validates versions, duplicates, declared inputs and checksums without
 opening a database, running a body or lowering a DSL call. Entries are sorted
 numerically or by validated UTC timestamp. `entries()` exposes metadata, the
-exact plan of planned entries and `checksum_for(dialect)`; scripted Rust bodies
-are explicitly opaque.
+`source` path, the exact plan of planned entries, `checksum_for(dialect)` and
+`body_checksummed()`; scripted Rust bodies are explicitly opaque.
 
 `apply` consumes a dedicated native connection and closes it after the run,
 including failure and unwind. Use a separate connection for the runtime pool,
@@ -1283,7 +1314,9 @@ every blocker, each with a `kind`, its identity and a readable `message`, and,
 for `validate`, the `engines` the catalog is invalid for. Validating every
 engine checks them all: the message names the first engine and its error, and
 each other engine's error follows in `causes`.
-Status entries carry their `source` file too. A status, and the `status` of
+Status entries carry their `source` file too, and `body_checksummed`, which is
+`false` for a scripted migration whose code is not checksummed (human output
+shows `[0005_backfill.rs; code not checksummed]`). A status, and the `status` of
 a plan or revert plan, names the target's `dialect` (`postgresql`, `mysql` or
 `sqlite`): the dialect whose checksums it compared and whose scripts it
 rendered. Version 1 only ever gains fields.
@@ -1521,12 +1554,15 @@ honour `DELIMITER` lines for routine bodies. Not knowing the session's
 (an odd run of backslashes right before a quote; double the quote instead).
 
 Without `rupa-build`, a hand-written Rust module exports a type implementing
-`MigrationInfo` and either a mode's `Migration<S>` or `PlannedMigration`. A scripted
-migration's static `Metadata.inputs` must embed the module and every local
-executable helper/input with stable logical paths; a planned one declares no
-inputs, wrapped as `Planned<T>` in the catalog. A reversible scripted one also
+`MigrationInfo` and either a mode's `Migration<S>` or `PlannedMigration`. Like
+the ones `rupa-build` generates, a scripted migration may declare no
+`Metadata.inputs`, so its metadata identifies it, and a planned one declares
+none, wrapped as `Planned<T>` in the catalog. Inputs a scripted migration does
+declare, with stable logical paths, are hashed: editing them changes its
+checksum. `MigrationInfo::source` names the file reports show; it defaults to
+the first declared input. A reversible scripted one also
 overrides `MigrationInfo::reversal`; a planned one overrides
-`PlannedMigration::down`. Source and helper declarations
+`PlannedMigration::down`. Input declarations
 are then an author responsibility, not transitive Rust dependency analysis. The
 shared migration conformance fixtures (`rupa-conformance`) keep such an explicit
 catalog.
@@ -1556,6 +1592,8 @@ not a sandbox against trusted Rust independently doing IO or opening connections
 Checksums use `rupa-artifact-v1/sha256`: length-prefixed UTF-8 fields include the
 stream, scheme, kind, version, sync mode, policy, execution style, the ordered
 plan (SQL and canonical schema operation records), sorted named input files
+(none for a Rust migration `rupa-build` generates, so a scripted one is
+identified by these fields alone)
 and, last and only for a reversible artifact, its down body: the ordered down
 plan, or a marker for an imperative one. An irreversible artifact keeps the
 checksum it had before down bodies existed. One leading UTF-8 BOM is removed and CRLF is

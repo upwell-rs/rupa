@@ -59,21 +59,29 @@ without a separate keyword table.
 
 Discovery reuses `rupa-migrate`'s version grammar, so names are validated at
 build time with the same rules the runtime applies. Output goes to
-`OUT_DIR/rupa-migrations/<stream>.rs`; the build reruns when the directory
-changes, so added or removed files never leave a stale catalog.
+`OUT_DIR/rupa-migrations/<stream>.rs`; the build reruns when anything in the
+directory changes, so added or removed files never leave a stale catalog, and
+rustc recompiles a migration when a module or included file of it changes.
 
-Rust migration roots are parsed with `syn`. One whose type implements
-`PlannedMigration` is wrapped in `Planned<..>` and declares no inputs: its plan
-is its checksummed identity, so it may use shared entities. Implementing both
-traits fails the build. Scripted migrations must stay inside their own files: no
+Rust migration roots are parsed with `syn`, and no Rust migration declares
+inputs: its code is never checksummed. Each names its root file through
+`MigrationInfo::source` for reports. One whose type implements
+`PlannedMigration` is wrapped in `Planned<..>`: its plan is its checksummed
+identity, so it may use shared entities. A scripted one (`Migration<S>`) is
+identified by its metadata alone (version, kind, policy, and whether it defines
+`down`), so editing an applied one's code, helpers or data files keeps its
+checksum. Implementing both traits fails the build. Scripted migrations must
+still stay inside their own files: no
 `crate::` paths (attribute and macro arguments included, at any depth), no
 `super::` above the migration root, no `#[path]` (also through `cfg_attr`), no
 renamed include macros, no out-of-line modules or `include*!` (nested in macros
 and attributes too) in
-single-file migrations, and no includes that leave a directory migration or name
-an unhashed dotfile. Otherwise a later change to shared application code would
-silently change an applied migration that its checksum still reports as
-unchanged. Migrations declare the row shapes they need locally instead.
+single-file migrations, no includes that leave a directory migration, and no
+symbolic links. These rules guard against drift, not the checksum: a later
+change to shared application code would silently change what a migration does
+on fresh databases. Migrations declare the row shapes they need locally instead.
+Files inside a directory migration, dotfiles and binary files included, are
+never read by the build; the code that includes them compiles them.
 
 ## Feature flags
 
