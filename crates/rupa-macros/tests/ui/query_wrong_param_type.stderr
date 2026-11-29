@@ -16,5 +16,7 @@ help: the trait `IntoExpr<String>` is implemented for `&str`
 note: required by a bound in `rupa::ExprOps::eq`
  --> $WORKSPACE/crates/rupa-core/src/expr.rs
   |
+  | pub trait ExprOps: Sized {
+...
   |     fn eq(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
   |                           ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprOps::eq`

@@ -17,5 +17,4 @@ note: required by a bound in `check`
   |                 ^^^^^^ required by this bound in `check`
 6 | #[entity(table = "orders")]
 7 | pub struct Order { #[id] id: i64, #[column(references = User)] user_id: String }
-  |                                                         ---- required by a bound in this function
   = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)

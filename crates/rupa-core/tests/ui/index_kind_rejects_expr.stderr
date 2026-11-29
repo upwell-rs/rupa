@@ -22,8 +22,9 @@ help: the trait `IndexableExpr<K>` is conditionally implemented for `rupa_core::
 note: required by a bound in `on_expr`
   --> src/schema/index/mod.rs
    |
+   | pub trait IndexKind: Sized + 'static {
+...
    |     fn on_expr<E: Relation>(
-   |        ------- required by a bound in this associated function
    |         name: &'static str,
    |         expr: impl IndexableExpr<Self>,
    |                    ^^^^^^^^^^^^^^^^^^^ required by this bound in `IndexKind::on_expr`

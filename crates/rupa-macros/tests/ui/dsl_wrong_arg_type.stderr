@@ -18,5 +18,4 @@ note: required by a bound in `ilike`
    | #[function(crate = ::rupa_core, eval = eval_ilike)]
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ilike`
    | pub fn ilike(
-   |        ----- required by a bound in this function
    = note: this error originates in the attribute macro `function` (in Nightly builds, run with -Z macro-backtrace for more info)
