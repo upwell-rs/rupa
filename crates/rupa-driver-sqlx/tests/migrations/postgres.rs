@@ -1,5 +1,8 @@
 use std::time::Duration;
 
+use rupa::core::config::DbConfig;
+use rupa::core::pool::AsyncConnect;
+use rupa::drivers::postgres::PgPool;
 use rupa::migrate::Policy;
 use rupa_conformance::migrations::asynchronous;
 use rupa_conformance::migrations::bounds::{self, Watchdog};
@@ -84,6 +87,27 @@ fn postgres() {
                     postgres::Client::connect(&target.url, postgres::NoTls).expect("connect");
 
                 rupa_driver_postgres::PgExecutor::new(client)
+                    .with_migration_lock_timeout(Duration::from_millis(250))
+            },
+            || {
+                target
+                    .runtime
+                    .block_on(SqlxExecutor::<sqlx::Postgres>::connect(&target.url))
+                    .expect("connect")
+                    .with_migration_lock_timeout(Duration::from_millis(250))
+            },
+            &target.runtime,
+            Policy::TransactionalRequired,
+        );
+
+        eprintln!("migration interop postgres tokio-postgres");
+        rupa_conformance::migrations::Target::reset(&mut target);
+        interop::run_async(
+            || {
+                target
+                    .runtime
+                    .block_on(PgPool::connect_one(&DbConfig::new(&target.url)))
+                    .expect("connect")
                     .with_migration_lock_timeout(Duration::from_millis(250))
             },
             || {
