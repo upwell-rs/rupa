@@ -1,4 +1,4 @@
-error: an entity needs exactly one `#[id]` field
+error: an entity needs at least one `#[id]` field
  --> tests/ui/missing_id.rs:4:8
   |
 4 | struct T { name: String }

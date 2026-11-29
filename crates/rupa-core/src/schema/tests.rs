@@ -45,6 +45,7 @@ impl Relation for Post {
 
 impl Entity for Post {
     type Id = i64;
+    type IdRef<'a> = &'a i64;
 
     fn id(&self) -> &i64 {
         &self.id

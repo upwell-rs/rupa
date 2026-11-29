@@ -14,6 +14,7 @@
 //! apply or key to delete: it writes through explicit `set` calls and filters.
 
 use crate::entity::{Entity, IdValues, Relation};
+use crate::key::key_values;
 use crate::value::Value;
 
 /// Marks rows of `E` as readable by id (`get`). Implemented by `E` itself.
@@ -87,7 +88,15 @@ pub trait Deletable<E: Relation> {
     fn delete_key(&self) -> Vec<Value>;
 }
 
-/// Convenience for hand-written impls: the id values of an entity.
+/// Convenience for hand-written impls: the id values of an entity, one per
+/// id column, written from its borrowed id ([`Entity::id`]).
+///
+/// # Panics
+///
+/// When `E`'s [`Entity::IdRef`] breaks its contract: it refuses the entity's
+/// own id, or writes another number of values than `E` has id columns. The
+/// derive's never does.
 pub fn key_of<E: Entity>(entity: &E) -> Vec<Value> {
-    entity.id().id_values()
+    key_values(&entity.id(), E::ID_COLUMNS.len())
+        .expect("an entity's own id is a key of its id type, with one value per id column")
 }
