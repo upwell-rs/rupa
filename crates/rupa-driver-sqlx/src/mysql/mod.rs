@@ -78,13 +78,8 @@ impl Backend for sqlx::MySql {
 
         let column_type = raw.type_info().name().to_owned();
         let cell = cell(row, index, &column_type)?;
-        match convert(&cell, want) {
-            Some(Value::I64(n)) if want != SqlType::I64 => int(n, want, index),
-            Some(value) => Ok(value),
-            None => Err(RowError::Driver(format!(
-                "column {index}: cannot read {column_type} value {cell:?} as {want:?}"
-            ))),
-        }
+
+        decode(&cell, want, &column_type, index)
     }
 
     crate::sqlx_io!(sqlx::MySql);
@@ -119,6 +114,25 @@ fn null(args: &mut MySqlArguments, ty: SqlType) -> Result<(), BoxDynError> {
         SqlType::Decimal => args.add(None::<rust_decimal::Decimal>),
         #[cfg(not(all(feature = "chrono", feature = "decimal")))]
         other => Err(RowError::not_enabled(other).into()),
+    }
+}
+
+/// `cell`, read from column `index` of MySQL type `column_type`, as `want`;
+/// a refusal names the value, and the reason when there is one.
+fn decode(cell: &Cell, want: SqlType, column_type: &str, index: usize) -> Result<Value, RowError> {
+    let refused = |reason: Option<String>| {
+        let reason = reason.map(|r| format!(": {r}")).unwrap_or_default();
+
+        RowError::Driver(format!(
+            "column {index}: cannot read {column_type} value {cell:?} as {want:?}{reason}"
+        ))
+    };
+
+    match convert(cell, want) {
+        Ok(Some(Value::I64(n))) if want != SqlType::I64 => int(n, want, index),
+        Ok(Some(value)) => Ok(value),
+        Ok(None) => Err(refused(None)),
+        Err(reason) => Err(refused(Some(reason))),
     }
 }
 
@@ -167,8 +181,38 @@ fn cell(row: &MySqlRow, index: usize, column_type: &str) -> Result<Cell, RowErro
 /// `cell` as `want`, with the conversions `rupa-driver-mysql` makes.
 /// Integers come back as `I64`, for the caller to narrow.
 ///
-/// `DECIMAL` (e.g. `SUM` of integers) arrives as digits.
-fn convert(cell: &Cell, want: SqlType) -> Option<Value> {
+/// `DECIMAL` (e.g. `SUM` of integers) arrives as digits. `Ok(None)` is a
+/// value of the wrong shape; `Err` says why a value of the right shape was
+/// refused.
+fn convert(cell: &Cell, want: SqlType) -> Result<Option<Value>, String> {
+    #[cfg(feature = "decimal")]
+    if want == SqlType::Decimal {
+        return decimal(cell);
+    }
+
+    Ok(scalar(cell, want))
+}
+
+/// A decimal from its digits, refused with the reason when it does not fit
+/// a `rust_decimal::Decimal` exactly.
+#[cfg(feature = "decimal")]
+fn decimal(cell: &Cell) -> Result<Option<Value>, String> {
+    Ok(Some(match cell {
+        Cell::Bytes(b) => {
+            let Ok(digits) = std::str::from_utf8(b) else {
+                return Ok(None);
+            };
+
+            Value::Decimal(rupa_core::decimal::parse_digits(digits).map_err(|e| e.to_string())?)
+        }
+        Cell::Int(n) => Value::Decimal((*n).into()),
+        Cell::UInt(n) => Value::Decimal((*n).into()),
+        _ => return Ok(None),
+    }))
+}
+
+/// `cell` as any `want` but a decimal, which [`decimal`] reads.
+fn scalar(cell: &Cell, want: SqlType) -> Option<Value> {
     let text = |b: &[u8]| String::from_utf8(b.to_vec()).ok();
     let integer = |cell: &Cell| -> Option<i64> {
         match cell {
@@ -230,16 +274,11 @@ fn convert(cell: &Cell, want: SqlType) -> Option<Value> {
             Cell::Bytes(b) => Value::Json(serde_json::from_slice(b).ok()?),
             _ => return None,
         },
-        #[cfg(feature = "decimal")]
-        SqlType::Decimal => match cell {
-            Cell::Bytes(b) => {
-                Value::Decimal(rupa_core::decimal::parse_digits(std::str::from_utf8(b).ok()?).ok()?)
-            }
-            Cell::Int(n) => Value::Decimal((*n).into()),
-            Cell::UInt(n) => Value::Decimal((*n).into()),
-            _ => return None,
-        },
-        #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
+        SqlType::Decimal => return None,
+        #[cfg(not(all(feature = "chrono", feature = "uuid")))]
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod tests;
