@@ -103,8 +103,9 @@ async fn dropped_tx_marks_the_connection_dirty(exec: &mut MySqlExecutor) {
 }
 
 /// rupa's MySQL counts rely on `CLIENT_FOUND_ROWS`: an existing row left as
-/// it was counts 1, as on PostgreSQL. sqlx 0.9.0 always sends the flag and
-/// has no option for it, so this test pins the behaviour instead.
+/// it was counts 1, as on PostgreSQL. This connection comes from
+/// `connect(url)`, which relies on sqlx's default; the pool sets the flag
+/// explicitly.
 async fn unchanged_rows_count_as_found(exec: &MySqlExecutor) {
     let row = NewSetting::new("prod", "theme", "dark");
     let value = String::from("dark");

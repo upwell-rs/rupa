@@ -3,10 +3,12 @@
 //! Values are stored as `rupa-driver-mysql` stores them: UUIDs and JSON as
 //! text, `DateTime<Utc>` as a UTC `DATETIME(6)`, `bool` as `TINYINT(1)`,
 //! decimals as `DECIMAL(P, S)` (bound with sqlx's `rust_decimal` codec).
-//! sqlx connects with `CLIENT_FOUND_ROWS`, so `UPDATE` reports matched rows
-//! as on Postgres (an unchanged row counts 1), and sets the session time zone
-//! to UTC. rupa cannot set the flag itself: sqlx 0.9.0 always sends it and
-//! has no option for it. A test in `tests/mysql.rs` fails if that changes.
+//! Connections use `CLIENT_FOUND_ROWS`, so `UPDATE` reports matched rows as
+//! on Postgres (an unchanged row counts 1). rupa sets the flag itself
+//! (`found_rows(true)`) on the options it builds for a pool. `connect(url)`
+//! relies on sqlx's default, which is also on. A test in `tests/mysql.rs`
+//! fails if an unchanged row ever stops counting 1. sqlx also sets the
+//! session time zone to UTC.
 //!
 //! The registry driver is `sqlx-mysql`, for `mysql:` URLs, with
 //! [`MySqlOptions`](rupa_core::config::MySqlOptions): `statement_cache_size`, and `init` statements run on
