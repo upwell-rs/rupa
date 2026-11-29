@@ -8,8 +8,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use bytes::BytesMut;
 use hashlink::LruCache;
 use postgres_types::{IsNull, ToSql, Type, to_sql_checked};
+use rupa_core::exec::Outcome;
+use rupa_core::ir::Statement;
+use rupa_core::lock::LockState;
 use rupa_core::row::RowCursor;
 use rupa_core::{RowError, SqlType, Value};
+use tokio_postgres::error::SqlState;
 
 rupa_sql::driver_error! {
     /// Everything that can go wrong running a statement on Postgres.
@@ -19,6 +23,22 @@ rupa_sql::driver_error! {
         /// A migration connection was used outside a runner-owned artifact transaction.
         #[cfg(feature = "migration-protocol")]
         Migration(rupa_migrate::StateError),
+    }
+}
+
+/// `result` of `statement`, with the `lock_timeout` a timed advisory-lock
+/// wait sets for itself (SQLSTATE `55P03`) as the `false` answer every
+/// engine gives, so it becomes `TxError::LockTimeout`. Any other
+/// `lock_timeout` stays the driver's error.
+pub fn lock_timed_out(
+    statement: &Statement,
+    result: Result<Outcome, PgError>,
+) -> Result<Outcome, PgError> {
+    match result {
+        Err(PgError::Db(e)) if e.code() == Some(&SqlState::LOCK_NOT_AVAILABLE) => {
+            LockState::timed_out(statement).ok_or(PgError::Db(e))
+        }
+        result => result,
     }
 }
 

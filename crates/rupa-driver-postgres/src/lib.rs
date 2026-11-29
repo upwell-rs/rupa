@@ -56,7 +56,7 @@ use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::tx::{PendingRollback, Transactional, Tx, TxConnection, TxOptions, TxSlot};
 use rupa_core::{DialectId, Postgres};
-use rupa_driver_tokio_postgres::shared::{Param, PgRows};
+use rupa_driver_tokio_postgres::shared::{Param, PgRows, lock_timed_out};
 
 #[cfg(feature = "dynamic")]
 pub use driver::PgDriver;
@@ -171,12 +171,14 @@ impl PgExecutor {
             self.statements.evict(&rendered.sql);
         }
 
-        result
+        lock_timed_out(statement, result)
     }
 
     /// Sends the rollback a dropped transaction owes, then the lock
-    /// releases, on the locked `client`.
+    /// releases, on the locked `client`. Fails on a poisoned connection.
     fn clean_on(&self, client: &mut postgres::Client) -> Result<(), PgError> {
+        self.locks.usable()?;
+
         if let Some(statement) = self.pending.statement() {
             client.batch_execute(&rupa_sql::render_tx(&statement, &self.dialect)?)?;
             self.pending.clear(statement);
@@ -266,6 +268,10 @@ impl TxConnection for PgExecutor {
 
     fn defer_unlock(&self, key: LockKey) {
         self.locks.defer(key);
+    }
+
+    fn poison(&self) {
+        self.locks.poison();
     }
 
     fn is_dirty(&self) -> bool {

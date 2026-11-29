@@ -1,6 +1,12 @@
 //! The memory backend as an async executor.
 
 use std::future::{Future, poll_fn};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll, Waker};
+use std::thread;
+use std::time::Duration;
 
 use rupa_core::Entity;
 use rupa_core::dialect::Memory;
@@ -12,7 +18,7 @@ use rupa_core::tx::{
     AsyncTransactional, AsyncTx, AsyncTxConnection, TxConnection, TxOptions, TxSlot,
 };
 
-use crate::{LockTable, MemoryDb, MemoryError, blocks};
+use crate::{LockTable, MemoryDb, MemoryError, Step};
 
 /// The memory backend as an [`AsyncExecutor`]. A separate type so that each
 /// backend type implements exactly one executor trait, and `.execute` is
@@ -86,17 +92,82 @@ impl AsyncExecutor for AsyncMemoryDb {
         statement: &Statement,
         _expect: Expect,
     ) -> Result<Outcome, MemoryError> {
+        self.0.locks.usable()?;
+
         let Statement::Lock(lock) = statement else {
             return self.0.lock().run_statement(statement);
         };
+        let session = &self.0.session;
 
         self.0.locks.before(statement);
 
-        if blocks(lock) {
-            poll_fn(|cx| self.0.session.poll_take(lock.key, cx)).await;
-        }
+        let answer = match Step::of(lock, session) {
+            Step::Ready(answer) => answer,
+            Step::Wait(None) => {
+                poll_fn(|cx| session.poll_take(lock.key, cx)).await;
 
-        self.0.finish_lock(statement, lock)
+                true
+            }
+            Step::Wait(Some(timeout)) => {
+                let timer = Timer::start(timeout);
+
+                poll_fn(|cx| {
+                    if session.poll_take(lock.key, cx).is_ready() {
+                        Poll::Ready(true)
+                    } else if timer.expired(cx) {
+                        Poll::Ready(false)
+                    } else {
+                        Poll::Pending
+                    }
+                })
+                .await
+            }
+        };
+
+        self.0.finish_lock(statement, answer)
+    }
+}
+
+/// Wakes the waiting task once a timeout has passed. The memory backend has
+/// no runtime to ask for a timer, so a thread of its own sleeps instead; it
+/// stops as soon as the timer is dropped (its channel disconnects).
+struct Timer {
+    expired: Arc<AtomicBool>,
+    waker: Arc<Mutex<Option<Waker>>>,
+    _stop: mpsc::Sender<()>,
+}
+
+impl Timer {
+    fn start(timeout: Duration) -> Self {
+        let (stop, stopped) = mpsc::channel();
+        let expired = Arc::new(AtomicBool::new(false));
+        let waker = Arc::new(Mutex::new(None::<Waker>));
+        let (fired, woken) = (Arc::clone(&expired), Arc::clone(&waker));
+
+        thread::spawn(move || {
+            if stopped.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout) {
+                fired.store(true, Ordering::Release);
+
+                let waker = woken.lock().unwrap_or_else(PoisonError::into_inner).take();
+
+                waker.into_iter().for_each(Waker::wake);
+            }
+        });
+
+        Self {
+            expired,
+            waker,
+            _stop: stop,
+        }
+    }
+
+    /// Whether the timeout passed; if not, `cx` is woken when it does. The
+    /// waker is stored before the flag is read and the thread sets the flag
+    /// before taking the waker, so an expiry is never missed.
+    fn expired(&self, cx: &Context<'_>) -> bool {
+        *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(cx.waker().clone());
+
+        self.expired.load(Ordering::Acquire)
     }
 }
 
@@ -120,12 +191,16 @@ impl AsyncTxConnection for AsyncMemoryDb {
         TxConnection::defer_unlock(&self.0, key);
     }
 
+    fn poison(&self) {
+        TxConnection::poison(&self.0);
+    }
+
     fn is_dirty(&self) -> bool {
-        false
+        TxConnection::is_dirty(&self.0)
     }
 
     fn clean(&self) -> impl Future<Output = Result<(), MemoryError>> + Send {
-        std::future::ready(Ok(()))
+        std::future::ready(TxConnection::clean(&self.0))
     }
 
     fn slot(&self) -> &TxSlot {

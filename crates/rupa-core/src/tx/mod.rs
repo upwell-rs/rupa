@@ -147,6 +147,13 @@ pub trait TxConnection: Executor<Error: From<TxError>> + Send {
     /// not release it (see [`LockState`](crate::lock::LockState)).
     fn defer_unlock(&self, key: LockKey);
 
+    /// Marks the connection unusable: an advisory-lock acquisition or
+    /// release was interrupted, so the session's lock holds are unknown
+    /// (they are counted, so neither releasing nor keeping is safe). From
+    /// now on every statement, and `clean`, fails with
+    /// [`TxError::Poisoned`], and pools discard the connection.
+    fn poison(&self);
+
     /// Whether a deferred rollback or lock release has not been sent yet.
     fn is_dirty(&self) -> bool;
 

@@ -2,6 +2,7 @@
 //! bound.
 
 use std::fmt::Write as _;
+use std::time::Duration;
 
 use rupa_core::ir::{LockScope, LockStatement, LockWait, Statement};
 use rupa_core::lock::{LockKey, LockNamespace};
@@ -10,7 +11,7 @@ use rupa_sql::{RenderError, render, render_cached};
 
 const STACK: LockNamespace = LockNamespace::new("stack");
 
-fn statements() -> [(&'static str, LockStatement); 5] {
+fn statements() -> [(&'static str, LockStatement); 9] {
     let key = LockKey::new(STACK, 42);
 
     [
@@ -30,8 +31,32 @@ fn statements() -> [(&'static str, LockStatement); 5] {
             "session, try",
             LockStatement::acquire(key, LockScope::Session, LockWait::Try),
         ),
+        (
+            "transaction, timeout 1.5s",
+            LockStatement::acquire(key, LockScope::Transaction, timeout(1_500)),
+        ),
+        (
+            "session, timeout 1.5s",
+            LockStatement::acquire(key, LockScope::Session, timeout(1_500)),
+        ),
+        (
+            "session, timeout 1ns (rounded up)",
+            LockStatement::acquire(
+                key,
+                LockScope::Session,
+                LockWait::Timeout(Duration::from_nanos(1)),
+            ),
+        ),
+        (
+            "session, timeout 0 (a try)",
+            LockStatement::acquire(key, LockScope::Session, timeout(0)),
+        ),
         ("release", LockStatement::release(key)),
     ]
+}
+
+fn timeout(millis: u64) -> LockWait {
+    LockWait::Timeout(Duration::from_millis(millis))
 }
 
 fn cases(dialect: &dyn Dialect) -> String {

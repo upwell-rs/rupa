@@ -1,5 +1,7 @@
 //! Advisory-lock statements.
 
+use std::time::Duration;
+
 use crate::lock::LockKey;
 
 /// How long a lock is held once acquired.
@@ -18,6 +20,9 @@ pub enum LockWait {
     Block,
     /// Give up at once if another session holds it.
     Try,
+    /// Wait at most this long. MySQL rounds it up to whole seconds;
+    /// PostgreSQL to whole milliseconds, at least one.
+    Timeout(Duration),
 }
 
 /// What a [`LockStatement`] does.

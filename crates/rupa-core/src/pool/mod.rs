@@ -275,6 +275,10 @@ impl<G: Deref<Target: TxConnection> + Send> TxConnection for Pooled<G> {
         self.0.defer_unlock(key);
     }
 
+    fn poison(&self) {
+        self.0.poison();
+    }
+
     fn is_dirty(&self) -> bool {
         self.0.is_dirty()
     }
