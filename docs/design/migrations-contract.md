@@ -17,7 +17,8 @@ Support one explicitly owned SQL target and one linear versioned stream per
 invocation. Support both embedded SQL and compiled Rust migrations from the
 first working vertical. Keep native static sync execution available without
 async or dynamic features; async futures are unboxed by default. Optional
-runtime selection adapts to the same engine. Never run automatic production
+runtime selection adapting to the same engine is deferred past the first
+release (upwell-rs/rupa#135). Never run automatic production
 schema synchronization.
 
 | Capability | Initial scope and rationale |
@@ -488,7 +489,8 @@ execution and truthful history, not just a successful lock call. Use fake
 sessions for planner/error state tests and real engines for SQL/locking claims.
 
 Feature gates must prove: minimal sync with no runtime/erasure dependency,
-async without implicit blocking, dynamic adaptation parity, macro consumers
+async without implicit blocking (dynamic adaptation parity is deferred with
+upwell-rs/rupa#135), macro consumers
 without copied facade feature names, and each driver built independently. Each
 implementation PR updates docs/tests with its runnable behavior; no new
 standalone discovery document is a prerequisite after this proposal is approved.
