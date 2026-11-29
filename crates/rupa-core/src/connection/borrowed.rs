@@ -111,6 +111,8 @@ pub fn complete_dyn<R: QueryResult>(
     connection: &dyn DynConnection<Immediate>,
     query: Query<R>,
 ) -> Result<R, DynError> {
+    query.ensure_runnable()?;
+
     let outcome = connection.run_dyn(query.statement(), query.expect())?;
 
     Ok(outcome.decode()?)
@@ -124,6 +126,8 @@ pub async fn complete_dyn_awaited<R: QueryResult>(
     connection: &dyn DynConnection<Awaited>,
     query: Query<R>,
 ) -> Result<R, DynError> {
+    query.ensure_runnable()?;
+
     let outcome = connection
         .run_dyn(query.statement(), query.expect())
         .await?;

@@ -7,7 +7,9 @@ mod select;
 mod update;
 mod upsert;
 
+use crate::entity::Entity;
 use crate::ir::{BinOp, ColumnRef, ExprNode};
+use crate::key::{IdArg, KeyError, key_values};
 use crate::value::Value;
 
 pub use delete::{DeleteBuilder, delete};
@@ -50,4 +52,16 @@ pub(crate) fn key_filter(columns: &[&'static str], values: Vec<Value>) -> ExprNo
         })
         .reduce(|a, b| ExprNode::Binary(BinOp::And, Box::new(a), Box::new(b)))
         .expect("an entity has at least one id column")
+}
+
+/// The filter matching the row of `E` that `key` identifies. A key that
+/// identifies none filters on `FALSE`, so even a statement run without its
+/// query's check matches no row; the error goes onto the query.
+pub(crate) fn id_filter<E: Entity, K: IdArg<E::Id> + ?Sized>(
+    key: &K,
+) -> (ExprNode, Option<KeyError>) {
+    match key_values(key, E::ID_COLUMNS.len()) {
+        Ok(values) => (key_filter(E::ID_COLUMNS, values), None),
+        Err(error) => (ExprNode::Param(Value::Bool(false)), Some(error)),
+    }
 }

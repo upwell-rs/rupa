@@ -51,6 +51,8 @@ pub async fn complete_unboxed<E: AsyncExecutor + ?Sized, R: QueryResult>(
     engine: &E,
     query: Query<R>,
 ) -> Result<R, E::Error> {
+    query.ensure_runnable()?;
+
     let outcome = engine.execute(query.statement(), query.expect()).await?;
 
     Ok(outcome.decode()?)

@@ -50,6 +50,8 @@ impl<E: Executor + ?Sized, R: QueryResult> Completion<E, R> for Immediate {
     where
         R: 'e,
     {
+        query.ensure_runnable()?;
+
         let outcome = engine.execute(query.statement(), query.expect())?;
 
         Ok(outcome.decode()?)

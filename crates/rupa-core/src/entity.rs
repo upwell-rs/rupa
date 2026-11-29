@@ -10,8 +10,10 @@ pub trait FromRow: Sized {
     fn from_row(row: &dyn Row) -> Result<Self, ResultError>;
 }
 
-/// An entity id, as the values of its id columns (in `Relation::ID_COLUMNS` order).
-/// Only single scalar ids are implemented; composite ids would add tuple impls.
+/// An entity id, as the values of its id columns (in `Relation::ID_COLUMNS`
+/// order): a scalar for one id column, a tuple of scalars (up to 4) for
+/// several. Lookups take any [`IdArg`](crate::key::IdArg) of the id instead,
+/// so callers can pass borrowed keys.
 pub trait IdValues {
     /// The id column values, in `Relation::ID_COLUMNS` order.
     fn id_values(&self) -> Vec<Value>;
@@ -22,6 +24,19 @@ impl<T: ScalarColumn> IdValues for T {
         vec![self.to_value()]
     }
 }
+
+/// Composite ids: one scalar per id column, in field order.
+macro_rules! tuple_ids {
+    ($(($($part:ident $index:tt),+)),+ $(,)?) => {$(
+        impl<$($part: ScalarColumn),+> IdValues for ($($part,)+) {
+            fn id_values(&self) -> Vec<Value> {
+                vec![$(self.$index.to_value()),+]
+            }
+        }
+    )+};
+}
+
+tuple_ids!((A 0, B 1), (A 0, B 1, C 2), (A 0, B 1, C 2, D 3));
 
 /// A table and its columns: everything a schema, a column handle or a
 /// write statement needs, with no row type. `#[derive(Entity)]` and
@@ -80,7 +95,8 @@ impl UniqueKey {
     note = "derive or implement `Entity` for it; a `rupa::table!` relation is one when declared `as Row`"
 )]
 pub trait Entity: Relation + FromRow {
-    /// The id type: a scalar for single-column ids.
+    /// The id type: a scalar for single-column ids, a tuple of scalars for
+    /// composite ones.
     type Id: IdValues;
 
     /// This entity's id.

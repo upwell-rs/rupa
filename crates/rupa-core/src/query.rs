@@ -13,6 +13,7 @@ use std::marker::PhantomData;
 use crate::entity::FromRow;
 use crate::error::ResultError;
 use crate::ir::Statement;
+use crate::key::KeyError;
 use crate::row::RowCursor;
 use crate::value::{ScalarColumn, SqlType};
 
@@ -100,12 +101,13 @@ impl QueryResult for Upserted {
 pub struct Query<R> {
     statement: Statement,
     expect: Expect,
+    refused: Option<KeyError>,
     _r: PhantomData<fn() -> R>,
 }
 
 impl<R> Clone for Query<R> {
     fn clone(&self) -> Self {
-        Self::new(self.statement.clone(), self.expect)
+        Self::new(self.statement.clone(), self.expect).refusing(self.refused.clone())
     }
 }
 
@@ -115,6 +117,7 @@ impl<R> fmt::Debug for Query<R> {
             .field("result", &std::any::type_name::<R>())
             .field("expect", &self.expect)
             .field("statement", &self.statement)
+            .field("refused", &self.refused)
             .finish()
     }
 }
@@ -124,7 +127,32 @@ impl<R> Query<R> {
         Self {
             statement,
             expect,
+            refused: None,
             _r: PhantomData,
+        }
+    }
+
+    /// Marks the query as refused when its key cannot identify a row.
+    pub(crate) fn refusing(mut self, refused: Option<KeyError>) -> Self {
+        self.refused = refused;
+        self
+    }
+
+    /// Why this query must not run: a by-id key that cannot identify a row
+    /// (text longer than a `VarChar<N>` id). Its statement then filters on
+    /// `FALSE`.
+    pub fn refused(&self) -> Option<&KeyError> {
+        self.refused.as_ref()
+    }
+
+    /// Fails with [`ResultError::Key`] if the query is [refused](Self::refused).
+    /// [`Query::execute`] and every runner in rupa check it before they send
+    /// the statement; code that runs [`statement`](Self::statement) itself
+    /// should too.
+    pub fn ensure_runnable(&self) -> Result<(), ResultError> {
+        match &self.refused {
+            None => Ok(()),
+            Some(error) => Err(ResultError::Key(error.clone())),
         }
     }
 
