@@ -20,9 +20,13 @@ pub(crate) enum NullsOrdering {
 /// How a dialect writes an upsert.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UpsertSyntax {
-    /// `ON CONFLICT (..) DO UPDATE SET .. / DO NOTHING`, reading the proposed
-    /// row as `EXCLUDED`.
+    /// `INSERT INTO t AS existing .. ON CONFLICT (..) DO UPDATE SET .. / DO
+    /// NOTHING`, reading the existing row through the target's alias and
+    /// the proposed row as `EXCLUDED`. The alias keeps a table named
+    /// `excluded` unambiguous.
     OnConflict {
+        /// The target table's alias, unquoted.
+        existing: &'static str,
         /// Whether `ON CONFLICT ON CONSTRAINT name` exists.
         constraint_target: bool,
         /// A `RETURNING` expression that is true for an inserted row and
@@ -30,7 +34,8 @@ pub(crate) enum UpsertSyntax {
         inserted: Option<&'static str>,
     },
     /// `INSERT .. VALUES .. AS alias ON DUPLICATE KEY UPDATE ..`, reading the
-    /// proposed row through the alias. No conflict target.
+    /// proposed row through the alias and the existing one through the
+    /// table name, since MySQL cannot alias the target. No conflict target.
     DuplicateKey {
         /// The row alias, quoted.
         alias: &'static str,

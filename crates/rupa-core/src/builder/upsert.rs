@@ -9,11 +9,12 @@ use std::marker::PhantomData;
 
 use super::InsertRows;
 use crate::capability::{Insertable, Updatable};
-use crate::column::{Column, Generated, Scalar};
+use crate::column::{Column, Scalar};
 use crate::entity::{Entity, Relation};
 use crate::expr::{Expr, IntoExpr};
 use crate::ir::{
-    ColumnRef, ConflictAction, ConflictTarget, ExprNode, Insert, OnConflict, Statement,
+    ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, Insert, KeyProof,
+    OnConflict, Statement,
 };
 use crate::query::{AffectedResult, Expect, Query, RowsResult, Upserted};
 use crate::value::ScalarColumn;
@@ -194,50 +195,13 @@ impl<E: Relation, V> OnConflictBuilder<E, V> {
     }
 
     fn action(mut self, action: ConflictAction) -> Upsert<E, V> {
-        let sole_key = sole_key::<E>(&self.target, &self.insert.columns);
-
-        self.insert.on_conflict = Some(OnConflict {
-            target: self.target,
-            action,
-            sole_key,
-            report: false,
-        });
+        self.insert.on_conflict =
+            Some(OnConflict::new(self.target, action).with_proof(KeyProof::of::<E>()));
 
         Upsert {
             insert: self.insert,
             _p: PhantomData,
         }
-    }
-}
-
-/// Whether `target` is provably the only unique key a row setting
-/// `inserted` can conflict on: `E` declares its unique keys, and `target` is
-/// the only one left once a generated identity key the insert leaves out
-/// is set aside (the database hands out a fresh value for it).
-fn sole_key<E: Relation>(target: &ConflictTarget, inserted: &[&'static str]) -> bool {
-    let Some(keys) = E::UNIQUE_KEYS else {
-        return false;
-    };
-
-    let identity = |column: &&str| {
-        !inserted.contains(column)
-            && E::COLUMNS
-                .iter()
-                .any(|c| c.name == *column && c.generated == Some(Generated::Identity))
-    };
-    let primary = (!E::ID_COLUMNS.iter().all(identity)).then_some((None, E::ID_COLUMNS));
-    let mut candidates = primary
-        .into_iter()
-        .chain(keys.iter().map(|k| (k.name, k.columns)));
-    let (Some((name, columns)), None) = (candidates.next(), candidates.next()) else {
-        return false;
-    };
-
-    match target {
-        ConflictTarget::Columns(target) => {
-            target.len() == columns.len() && columns.iter().all(|c| target.contains(c))
-        }
-        ConflictTarget::Constraint(target) => name == Some(*target),
     }
 }
 
@@ -249,15 +213,27 @@ pub struct Upsert<E, V> {
 }
 
 impl<E: Relation, V> Upsert<E, V> {
-    /// Finishes as an affected-row result (`u64` or `bool`), counted as the
-    /// driver reports it: PostgreSQL and SQLite count a row once whether it
-    /// was inserted or updated, and not at all when skipped; MySQL counts an
-    /// updated row twice (see [`Upserted`]).
-    pub fn build<R: AffectedResult>(self) -> Query<R> {
+    /// Finishes as an affected-row result. The count is dialect-specific:
+    /// PostgreSQL, SQLite and memory count a row once whether it was
+    /// inserted or updated, and not at all when skipped; MySQL counts an
+    /// updated row 2 and a skipped or unchanged one 1. A `bool` is whether
+    /// any row was written; MySQL cannot tell for `do_nothing`, which it
+    /// refuses with [`ConflictError::OutcomeUnknown`](crate::ConflictError::OutcomeUnknown)
+    /// before running.
+    pub fn build<R: AffectedResult>(mut self) -> Query<R> {
+        if let Some(conflict) = &mut self.insert.on_conflict {
+            conflict.report = if R::ANY_ROW {
+                ConflictReport::Written
+            } else {
+                ConflictReport::Count
+            };
+        }
+
         Query::new(Statement::Insert(self.insert), Expect::Affected)
     }
 
-    /// Finishes, returning the affected-row count (see [`build`](Self::build)).
+    /// Finishes, returning the affected-row count, which is dialect-specific
+    /// (see [`build`](Self::build)).
     pub fn affected(self) -> Query<u64> {
         self.build()
     }
@@ -267,7 +243,7 @@ impl<E: Relation, V> Upsert<E, V> {
     /// several rows is refused before it runs.
     pub fn outcome(mut self) -> Query<Upserted> {
         if let Some(conflict) = &mut self.insert.on_conflict {
-            conflict.report = true;
+            conflict.report = ConflictReport::Outcome;
         }
 
         Query::new(Statement::Insert(self.insert), Expect::Upserted)

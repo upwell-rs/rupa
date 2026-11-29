@@ -1,5 +1,5 @@
 use super::*;
-use crate::column::{ColumnMeta, ScalarCodec, column_meta};
+use crate::column::{ColumnMeta, Generated, ScalarCodec, column_meta};
 use crate::entity::UniqueKey;
 use crate::error::ConflictError;
 use crate::ir::TableRef;
@@ -47,6 +47,38 @@ impl Relation for Plain {
 
 fn columns(names: &[&'static str]) -> ConflictTarget {
     ConflictTarget::Columns(names.to_vec())
+}
+
+/// Whether the builder's proof for `E` holds for an insert into `E`'s table
+/// setting `inserted`.
+fn sole_key<E: Relation>(target: &ConflictTarget, inserted: &[&'static str]) -> bool {
+    KeyProof::of::<E>().is_some_and(|proof| proof.holds(&E::TABLE, inserted, target))
+}
+
+#[test]
+fn sole_key_names_its_table() {
+    let proof = KeyProof::of::<Setting>().expect("declared");
+    let target = columns(&["stack", "key"]);
+    let inserted = ["stack", "key", "value"];
+
+    assert!(proof.holds(&Setting::TABLE, &inserted, &target));
+    assert!(!proof.holds(&Plain::TABLE, &inserted, &target));
+}
+
+#[test]
+fn a_built_insert_is_proven_until_it_changes() {
+    let mut insert = upsert(
+        &["stack", "key", "value"],
+        1,
+        OnConflict::new(columns(&["stack", "key"]), ConflictAction::Nothing)
+            .with_proof(KeyProof::of::<Setting>()),
+    );
+
+    assert!(insert.sole_key());
+
+    insert.columns.push("id");
+
+    assert!(!insert.sole_key(), "the identity key is a candidate now");
 }
 
 #[test]
@@ -106,13 +138,13 @@ fn upsert(columns: &[&'static str], rows: usize, conflict: OnConflict) -> Insert
     }
 }
 
-fn conflict(target: ConflictTarget, action: ConflictAction, report: bool) -> OnConflict {
-    OnConflict {
-        target,
-        action,
-        sole_key: false,
-        report,
+fn conflict(target: ConflictTarget, action: ConflictAction, outcome: bool) -> OnConflict {
+    let mut conflict = OnConflict::new(target, action);
+    if outcome {
+        conflict.report = ConflictReport::Outcome;
     }
+
+    conflict
 }
 
 #[test]
@@ -156,6 +188,37 @@ fn check_conflict_refuses_misuse() {
     for (insert, expected) in cases {
         assert_eq!(insert.check_conflict(), Err(expected));
     }
+}
+
+#[test]
+fn check_conflict_refuses_an_outcome_with_returning() {
+    let mut insert = upsert(
+        &["key"],
+        1,
+        conflict(columns(&["key"]), ConflictAction::Nothing, true),
+    );
+    insert.returning = Some(vec![ColumnRef::new("key")]);
+
+    assert_eq!(
+        insert.check_conflict(),
+        Err(ConflictError::ReportWithReturning)
+    );
+
+    let OnConflict { report, .. } = insert.on_conflict.as_mut().expect("an upsert");
+    *report = ConflictReport::Count;
+    assert_eq!(
+        insert.check_conflict(),
+        Ok(()),
+        "a count goes with RETURNING"
+    );
+}
+
+#[test]
+fn a_hand_built_clause_carries_no_sole_key_proof() {
+    let conflict = OnConflict::new(columns(&["stack", "key"]), ConflictAction::Nothing);
+
+    assert_eq!(conflict.report, ConflictReport::Count);
+    assert!(!upsert(&["stack", "key", "value"], 1, conflict).sole_key());
 }
 
 #[test]

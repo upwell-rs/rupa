@@ -2,7 +2,7 @@
 //! UPDATE`.
 
 use rupa_core::ConflictError;
-use rupa_core::ir::{ConflictAction, ConflictTarget, ExprNode, Insert, OnConflict};
+use rupa_core::ir::{ConflictAction, ConflictReport, ConflictTarget, ExprNode, Insert, OnConflict};
 
 use super::expr::prec;
 use super::{UpsertSyntax, Writer};
@@ -28,14 +28,28 @@ impl Writer<'_> {
                 ConflictTarget::Constraint(_),
             ) => Err(ConflictError::ConstraintTarget { dialect }.into()),
             (UpsertSyntax::OnConflict { inserted: None, .. }, _)
-                if conflict.report && matches!(conflict.action, ConflictAction::Update(_)) =>
+                if conflict.report == ConflictReport::Outcome
+                    && matches!(conflict.action, ConflictAction::Update(_)) =>
             {
                 Err(ConflictError::OutcomeUnknown { dialect }.into())
             }
-            (UpsertSyntax::DuplicateKey { .. }, _) if conflict.report => {
+            (UpsertSyntax::DuplicateKey { .. }, _)
+                if conflict.report == ConflictReport::Outcome
+                    || (conflict.report == ConflictReport::Written
+                        && conflict.action == ConflictAction::Nothing) =>
+            {
                 Err(ConflictError::OutcomeUnknown { dialect }.into())
             }
-            (UpsertSyntax::DuplicateKey { .. }, _) if !conflict.sole_key => {
+            (UpsertSyntax::DuplicateKey { alias }, _)
+                if i.table.name.eq_ignore_ascii_case(alias.trim_matches('`')) =>
+            {
+                Err(ConflictError::ReservedTable {
+                    dialect,
+                    table: i.table.name,
+                }
+                .into())
+            }
+            (UpsertSyntax::DuplicateKey { .. }, _) if !i.sole_key() => {
                 Err(ConflictError::AmbiguousTarget { dialect }.into())
             }
             (UpsertSyntax::DuplicateKey { .. }, _) => in_order(conflict),
@@ -43,18 +57,27 @@ impl Writer<'_> {
         }
     }
 
+    /// Written after the target table: ` AS existing` where the dialect
+    /// aliases it (not MySQL, which has no target alias).
+    pub(super) fn upsert_target_alias(&mut self) {
+        if let UpsertSyntax::OnConflict { existing, .. } = self.syntax.upsert() {
+            self.sql.push_str(" AS ");
+            self.ident(existing);
+        }
+    }
+
     /// Written after the rows: ` [AS alias] ON CONFLICT .. | ON DUPLICATE KEY
     /// UPDATE ..`.
     pub(super) fn upsert(&mut self, i: &Insert, conflict: &OnConflict) -> Result<(), RenderError> {
         match self.syntax.upsert() {
-            UpsertSyntax::OnConflict { .. } => {
+            UpsertSyntax::OnConflict { existing, .. } => {
                 self.sql.push_str(" ON CONFLICT ");
                 self.conflict_target(&conflict.target);
                 match &conflict.action {
                     ConflictAction::Nothing => self.sql.push_str(" DO NOTHING"),
                     ConflictAction::Update(set) => {
                         self.sql.push_str(" DO UPDATE SET ");
-                        self.assignments(i, set, "EXCLUDED")?;
+                        self.assignments(set, "EXCLUDED", existing)?;
                     }
                 }
             }
@@ -72,7 +95,7 @@ impl Writer<'_> {
                         self.ident(column);
                     }
                     ConflictAction::Update(set) => {
-                        self.assignments(i, set, alias)?;
+                        self.assignments(set, alias, i.table.name)?;
                     }
                 }
             }
@@ -115,17 +138,18 @@ impl Writer<'_> {
         }
     }
 
-    /// `col = expr, ..`, with the existing row's columns qualified by the
-    /// table's name and `excluded(..)` by `excluded`, the proposed row's
-    /// name (`EXCLUDED`, or MySQL's row alias).
+    /// `col = expr, ..`, with the existing row's columns qualified by
+    /// `existing` (the target's alias, or MySQL's table name) and
+    /// `excluded(..)` by `excluded`, the proposed row's name as written
+    /// (`EXCLUDED`, or MySQL's quoted row alias).
     fn assignments(
         &mut self,
-        i: &Insert,
         set: &[(&'static str, ExprNode)],
         excluded: &'static str,
+        existing: &'static str,
     ) -> Result<(), RenderError> {
         self.excluded = Some(excluded);
-        self.existing = Some(i.table.name);
+        self.existing = Some(existing);
         let written = set.iter().enumerate().try_for_each(|(n, (col, value))| {
             if n > 0 {
                 self.sql.push_str(", ");

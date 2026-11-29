@@ -33,6 +33,7 @@ impl Syntax for Sqlite {
     /// `RETURNING` tells an inserted row from an updated one.
     fn upsert(&self) -> UpsertSyntax {
         UpsertSyntax::OnConflict {
+            existing: "rupa_existing",
             constraint_target: false,
             inserted: None,
         }
