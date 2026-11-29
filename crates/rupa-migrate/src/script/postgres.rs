@@ -1,8 +1,8 @@
 use std::ops::Range;
 
-use super::{
-    Ranges, ScriptError, ScriptRule, forbidden, line_comment, quoted, word_end, word_start,
-};
+use rupa_sql::script::{Grammar, Script, Token, TokenKind};
+
+use super::{ScriptError, ScriptRule, forbidden};
 
 /// PostgreSQL has no client-side authorizer, so statement classes the runner
 /// owns are refused lexically, assuming `standard_conforming_strings`.
@@ -12,54 +12,10 @@ use super::{
 /// Returns the byte range of every statement holding more than whitespace and
 /// comments, without its terminating semicolon.
 pub(super) fn statements(sql: &str) -> Result<Vec<Range<usize>>, ScriptError> {
-    let bytes = sql.as_bytes();
-    let mut ranges = Ranges::default();
     let mut statement = Statement::default();
-    let mut index = 0;
+    let script = Script::parse_with(sql, Grammar::Postgres, |token| statement.token(token))?;
 
-    while index < bytes.len() {
-        let start = index;
-        let inert = matches!(
-            &bytes[index..],
-            [b'-', b'-', ..] | [b'/', b'*', ..] | [b';', ..]
-        ) || bytes[index].is_ascii_whitespace();
-
-        ranges.token(inert);
-        index = match bytes[index] {
-            b'\'' => quoted(bytes, index, b'\'', true)?,
-            b'"' => {
-                let end = quoted(bytes, index, b'"', true)?;
-
-                statement.word(&sql[start + 1..end - 1], start, true)?;
-
-                end
-            }
-            b'-' if bytes.get(index + 1) == Some(&b'-') => line_comment(bytes, index),
-            b'/' if bytes.get(index + 1) == Some(&b'*') => nested_comment(bytes, start)?,
-            b'$' => dollar_quoted(bytes, index)?,
-            b'\\' => return Err(forbidden(ScriptRule::ClientCommand, start)),
-            b';' => {
-                ranges.end(start);
-                statement = Statement::default();
-
-                index + 1
-            }
-            byte if word_start(byte) => {
-                let end = word_end(bytes, index);
-
-                if matches!(&sql[start..end], "E" | "e") && bytes.get(end) == Some(&b'\'') {
-                    escaped(bytes, start, end)?
-                } else {
-                    statement.word(&sql[start..end], start, false)?;
-
-                    end
-                }
-            }
-            _ => index + 1,
-        };
-    }
-
-    Ok(ranges.finish(bytes.len()))
+    Ok(script.ranges().collect())
 }
 
 /// The leading keyword of a statement whose meaning depends on later words.
@@ -82,6 +38,24 @@ struct Statement {
 }
 
 impl Statement {
+    fn token(&mut self, token: &Token<'_>) -> Result<(), ScriptError> {
+        match token.kind() {
+            TokenKind::Terminator => *self = Self::default(),
+            TokenKind::Word => self.word(token.text(), token.at(), false)?,
+            TokenKind::QuotedIdentifier => {
+                let name = token.unquoted().expect("a quoted identifier");
+
+                self.word(name, token.at(), true)?;
+            }
+            TokenKind::ClientCommand => {
+                return Err(forbidden(ScriptRule::ClientCommand, token.at()));
+            }
+            _ => {}
+        }
+
+        Ok(())
+    }
+
     fn word(&mut self, word: &str, at: usize, quoted: bool) -> Result<(), ScriptError> {
         let lower = word.to_ascii_lowercase();
         let keyword = if quoted { "" } else { lower.as_str() };
@@ -153,74 +127,4 @@ fn leading(keyword: &str, at: usize) -> Result<Leading, ScriptError> {
     };
 
     Err(forbidden(rule, at))
-}
-
-/// An `E'...'` string, where a backslash escapes the next byte.
-fn escaped(bytes: &[u8], start: usize, quote: usize) -> Result<usize, ScriptError> {
-    let mut index = quote + 1;
-
-    while index < bytes.len() {
-        index = match bytes[index] {
-            b'\\' => index + 2,
-            b'\'' if bytes.get(index + 1) == Some(&b'\'') => index + 2,
-            b'\'' => return Ok(index + 1),
-            _ => index + 1,
-        };
-    }
-
-    Err(ScriptError::Unterminated(start))
-}
-
-fn nested_comment(bytes: &[u8], start: usize) -> Result<usize, ScriptError> {
-    let mut depth = 0usize;
-    let mut index = start;
-
-    while index + 1 < bytes.len() {
-        match &bytes[index..index + 2] {
-            b"/*" => {
-                depth += 1;
-                index += 2;
-            }
-            b"*/" => {
-                depth -= 1;
-                index += 2;
-
-                if depth == 0 {
-                    return Ok(index);
-                }
-            }
-            _ => index += 1,
-        }
-    }
-
-    Err(ScriptError::Unterminated(start))
-}
-
-/// A `$tag$...$tag$` body, or a lone `$` such as a `$1` parameter. A `$`
-/// inside a word never reaches this, since words may contain `$`.
-fn dollar_quoted(bytes: &[u8], start: usize) -> Result<usize, ScriptError> {
-    let tag_end = match bytes.get(start + 1) {
-        Some(b'$') => start + 1,
-        Some(byte) if word_start(*byte) => {
-            let end = bytes[start + 1..]
-                .iter()
-                .position(|byte| !(word_start(*byte) || byte.is_ascii_digit()))
-                .map_or(bytes.len(), |offset| start + 1 + offset);
-
-            if bytes.get(end) != Some(&b'$') {
-                return Ok(start + 1);
-            }
-
-            end
-        }
-        _ => return Ok(start + 1),
-    };
-    let tag = &bytes[start..=tag_end];
-    let body = tag_end + 1;
-
-    bytes[body..]
-        .windows(tag.len())
-        .position(|window| window == tag)
-        .map(|offset| body + offset + tag.len())
-        .ok_or(ScriptError::Unterminated(start))
 }
