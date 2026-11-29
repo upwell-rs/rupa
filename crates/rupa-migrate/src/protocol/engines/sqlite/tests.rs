@@ -103,10 +103,16 @@ fn only_a_quick_check_of_one_user_table_in_main_is_an_allowed_pragma() {
         "the bare form checks everything"
     );
     assert!(!check(None, None));
-    for limit in ["1", "10", "+1", "-1", " 1", "0x10"] {
+    for limit in ["1", "10", "+1", "-1", " 1", " 12 ", "0x10", "123"] {
         assert!(
             !check(Some(limit), Some("main")),
             "{limit:?} is an error limit"
+        );
+    }
+    for table in ["1abc", "12 b", "0xyz", "+", "-a"] {
+        assert!(
+            check(Some(table), Some("main")),
+            "{table:?} is a table name"
         );
     }
     assert!(!check(Some("credentials"), None), "an unnamed database");
