@@ -13,6 +13,7 @@ description = "Shared behavioural test suite run against every RUPA driver"
 migrations = [
     "rupa/migrations",
     "rupa/migration-commands",
+    "rupa/migrations-postgres",
     "rupa/sync",
     "rupa/async",
     "dep:pollster",

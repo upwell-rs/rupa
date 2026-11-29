@@ -4,7 +4,9 @@
 //! Kinds and classes are designed around PostgreSQL. A dialect that cannot
 //! build a kind or class refuses it when the plan is rendered, before any
 //! target is acquired; which columns a kind or class accepts is checked by
-//! the compiler ([`IndexableBy`], [`IndexableWith`]).
+//! the compiler ([`IndexableBy`], [`IndexableWith`]). This module holds the
+//! mechanism only: dialect-specific classes, such as PostgreSQL's trigram
+//! classes, live with that dialect (`rupa_migrate::postgres`).
 
 mod class;
 mod kinds;
@@ -20,8 +22,7 @@ use crate::expr::IntoCondition;
 use crate::ir::TableRef;
 
 pub use class::{
-    BtreeGist, ClassSupport, Extension, IndexableColumnWith, IndexableWith, JsonOpClass,
-    JsonbPathOps, OpClass, OperatorClass, TrgmOps,
+    ClassSupport, IndexableColumnWith, IndexableWith, JsonOpClass, OpClass, OperatorClass,
 };
 pub use kinds::{BTree, Gin, Gist, Hash};
 pub use part::{ExprResult, IndexColumn, IndexExpr, IndexPart, IndexableExpr};

@@ -151,6 +151,13 @@ fn hash_plan(
                 encoder.schema(op);
                 lowered |= encoder.reached_dsl();
             }
+            Operation::Native { engine, sql } => {
+                let sql = normalize(sql, "native SQL")?;
+
+                hash_field(hash, b"native");
+                hash_field(hash, engine.as_str().as_bytes());
+                hash_field(hash, sql.as_bytes());
+            }
         }
     }
 

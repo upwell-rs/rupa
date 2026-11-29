@@ -21,6 +21,13 @@ protocol = []
 commands = []
 # The clap command line for those commands (`commands::cli`).
 cli = ["commands", "dep:clap"]
+# PostgreSQL-only schema features (`rupa_migrate::postgres`): extensions as
+# native plan steps and the operator classes they provide. The PostgreSQL
+# drivers enable and re-export it.
+postgres = []
+# `btree_gist` classes for chrono and uuid columns (`postgres`).
+chrono = ["rupa-core/chrono"]
+uuid = ["rupa-core/uuid"]
 
 [dependencies]
 rupa-core.workspace = true

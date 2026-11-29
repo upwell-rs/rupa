@@ -59,7 +59,7 @@ impl Encoder<'_> {
     pub(super) fn class(&mut self, class: OperatorClass) {
         self.str(class.name);
         self.str(class.kind);
-        self.opt(class.extension.map(|extension| extension.name));
+        self.opt(class.extension);
 
         for support in [class.postgres, class.mysql, class.sqlite] {
             match support {

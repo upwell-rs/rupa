@@ -10,13 +10,13 @@ description = "Async RUPA executor on tokio-postgres"
 [features]
 # What both PostgreSQL drivers need for the shared migration protocol
 # (`PgError::Migration`, row decoding); no async migration code by itself.
-migration-protocol = ["dep:rupa-migrate", "rupa-migrate/protocol"]
+migration-protocol = ["dep:rupa-migrate", "rupa-migrate/protocol", "rupa-migrate/postgres"]
 # `rupa_migrate::asynchronous::Session` on `PgExecutor`.
 migrations = ["migration-protocol", "rupa-migrate/async"]
 default = ["chrono", "uuid"]
 # Date, time and UUID columns.
-chrono = ["dep:chrono", "rupa-core/chrono", "tokio-postgres/with-chrono-0_4", "postgres-types/with-chrono-0_4"]
-uuid = ["dep:uuid", "rupa-core/uuid", "tokio-postgres/with-uuid-1", "postgres-types/with-uuid-1"]
+chrono = ["dep:chrono", "rupa-core/chrono", "rupa-migrate?/chrono", "tokio-postgres/with-chrono-0_4", "postgres-types/with-chrono-0_4"]
+uuid = ["dep:uuid", "rupa-core/uuid", "rupa-migrate?/uuid", "tokio-postgres/with-uuid-1", "postgres-types/with-uuid-1"]
 # `PgPool` (on deadpool, spawning connections on tokio).
 pool = ["dep:deadpool", "dep:tokio", "rupa-core/deadpool"]
 # The registry driver `PgDriver`, for run-time driver selection.

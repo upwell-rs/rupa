@@ -96,6 +96,14 @@ pub enum ValidationError {
     /// session's dialect.
     #[error(transparent)]
     Lowering(#[from] LoweringPanicked),
+    /// A native operation of another engine than the session's.
+    #[error("a native {} script cannot run on a {dialect:?} session", .engine.as_str())]
+    Native {
+        /// The engine the script is written for.
+        engine: Engine,
+        /// The session's dialect.
+        dialect: DialectId,
+    },
 }
 
 impl From<RenderError> for ValidationError {
@@ -397,7 +405,25 @@ pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String
             Ok(sql)
         }
         Operation::Schema(op) => Ok(rupa_sql::render_schema(op, &DynDialect::new(dialect))?),
+        Operation::Native { engine, sql } => {
+            native(*engine, dialect)?;
+
+            let sql = normalize(sql, "native SQL")?;
+
+            crate::validate_script(&sql, dialect)?;
+
+            Ok(sql)
+        }
     }
+}
+
+/// Refuses a native operation of `engine` on a `dialect` session.
+pub(crate) fn native(engine: Engine, dialect: DialectId) -> Result<(), ValidationError> {
+    if engine.dialect() != dialect {
+        return Err(ValidationError::Native { engine, dialect });
+    }
+
+    Ok(())
 }
 
 pub(crate) fn normalize(source: &str, path: &str) -> Result<String, ValidationError> {

@@ -178,6 +178,20 @@ macro_rules! mode {
                 session.script(&sql) $($await)*
             }
 
+            /// Runs a native script of `engine`, refused on another engine's
+            /// session as preflight refuses it.
+            $($async)* fn native(
+                &mut self,
+                engine: crate::Engine,
+                sql: &str,
+            ) -> Result<(), crate::Error<S::Error>> {
+                let dialect = rupa_core::dialect::Dialect::id(self.session.get_mut().dialect());
+
+                crate::catalog::native(engine, dialect).map_err(crate::Error::Validation)?;
+
+                self.script(sql) $($await)*
+            }
+
             /// Runs the checksummed plan of the running direction: the
             /// entry's plan for `up`, its down plan for `down`.
             $($async)* fn run_plan(&mut self) -> Result<(), crate::Error<S::Error>> {
@@ -191,6 +205,9 @@ macro_rules! mode {
                     match operation {
                         crate::Operation::Sql(sql) => self.script(sql) $($await)* ?,
                         crate::Operation::Schema(op) => self.schema(op) $($await)* ?,
+                        crate::Operation::Native { engine, sql } => {
+                            self.native(*engine, sql) $($await)* ?
+                        }
                     }
                 }
 

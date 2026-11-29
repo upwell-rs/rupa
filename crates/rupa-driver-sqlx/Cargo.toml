@@ -10,7 +10,7 @@ description = "Async RUPA executors on sqlx: Postgres, MySQL and SQLite"
 [features]
 default = ["chrono", "uuid"]
 # One feature per database; enable any combination.
-postgres = ["sqlx/postgres"]
+postgres = ["sqlx/postgres", "rupa-migrate?/postgres"]
 mysql = ["sqlx/mysql"]
 # SQLite compiled from source (sqlx's `sqlite`).
 sqlite = ["_sqlite", "sqlx/sqlite"]
@@ -18,8 +18,8 @@ sqlite = ["_sqlite", "sqlx/sqlite"]
 sqlite-unbundled = ["_sqlite", "sqlx/sqlite-unbundled"]
 _sqlite = ["dep:libsqlite3-sys"]
 # Date, time and UUID columns.
-chrono = ["dep:chrono", "rupa-core/chrono", "sqlx/chrono"]
-uuid = ["dep:uuid", "rupa-core/uuid", "sqlx/uuid"]
+chrono = ["dep:chrono", "rupa-core/chrono", "rupa-migrate?/chrono", "sqlx/chrono"]
+uuid = ["dep:uuid", "rupa-core/uuid", "rupa-migrate?/uuid", "sqlx/uuid"]
 # `SqlxPool` (on deadpool).
 pool = ["dep:deadpool", "dep:tokio", "rupa-core/deadpool"]
 # The registry drivers, for run-time driver selection.
