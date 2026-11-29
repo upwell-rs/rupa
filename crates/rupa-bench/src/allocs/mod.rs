@@ -13,7 +13,8 @@ mod postgres;
 pub use cases::{Case, Lookups, ids, local, memory, ready, sans_io, seeded_pool, sqlite};
 pub use counter::{CountingAlloc, Counts, Measured, count, installed, measure};
 pub use model::{
-    AsyncMembers, AsyncMembersRepo, MEMBERS, MEMBERS_POSTGRES_DDL, MEMBERS_SQLITE_DDL, Member,
-    Members, MembersRepo, StaticMembers, StaticMembersRepo, member_fields, members,
+    AsyncMembers, AsyncMembersRepo, HANDLES_SQLITE_DDL, Handle, Handles, HandlesRepo, MEMBERS,
+    MEMBERS_POSTGRES_DDL, MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, StaticMembers,
+    StaticMembersRepo, handle_name, handles, member_fields, members,
 };
 pub use postgres::postgres;

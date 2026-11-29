@@ -45,6 +45,46 @@ pub trait StaticMembers {
     async fn by_id(&self, id: i64) -> Result<Option<Member>, rupa::DynError>;
 }
 
+/// A member's handle, keyed by text: looked up by `&str`, so a caller holding
+/// one allocates no `String`.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable)]
+#[entity(table = "handles")]
+pub struct Handle {
+    #[id]
+    pub name: String,
+    pub member: i64,
+}
+
+/// The handle lookup as a sync repository.
+#[repository]
+pub trait Handles {
+    #[query(get)]
+    fn by_name(&self, name: &str) -> Result<Option<Handle>, rupa::DynError>;
+}
+
+/// SQLite schema for [`Handle`].
+pub const HANDLES_SQLITE_DDL: &str = "
+DROP TABLE IF EXISTS handles;
+CREATE TABLE handles (
+    name   TEXT PRIMARY KEY,
+    member INTEGER NOT NULL
+);";
+
+/// Member `id`'s handle, as seeded.
+pub fn handle_name(id: i64) -> String {
+    format!("handle{id}")
+}
+
+/// One handle per member.
+pub fn handles() -> Vec<Handle> {
+    (1..=MEMBERS)
+        .map(|member| Handle {
+            name: handle_name(member),
+            member,
+        })
+        .collect()
+}
+
 /// SQLite schema for [`Member`].
 pub const MEMBERS_SQLITE_DDL: &str = "
 DROP TABLE IF EXISTS members;
