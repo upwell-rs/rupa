@@ -35,10 +35,10 @@ fn columns_can_be_added_renamed_and_dropped() {
 }
 
 #[test]
-fn a_checked_column_can_be_added_to_a_table_whose_name_starts_with_a_digit() {
+fn a_checked_column_can_be_added_to_a_user_table() {
     let entries = [body(
         "1",
-        "CREATE TABLE \"1abc\"(id INTEGER); INSERT INTO \"1abc\" VALUES (1); ALTER TABLE \"1abc\" ADD COLUMN tag BLOB CHECK (length(tag) = 2);",
+        "CREATE TABLE notes(id INTEGER); INSERT INTO notes VALUES (1); ALTER TABLE notes ADD COLUMN tag BLOB CHECK (length(tag) = 2);",
     )];
     let catalog = Catalog::new("primary", VersionScheme::Numbered, &entries).expect("catalog");
 
@@ -46,7 +46,47 @@ fn a_checked_column_can_be_added_to_a_table_whose_name_starts_with_a_digit() {
 
     connection
         .apply(&catalog)
-        .expect("SQLite quick-checks a table named like a number prefix as a table");
+        .expect("SQLite quick-checks the altered table only");
+}
+
+#[test]
+fn number_like_quick_check_arguments_are_refused() {
+    let scripts = [
+        "CREATE TABLE marker(id INTEGER); PRAGMA main.quick_check(1.5);",
+        "CREATE TABLE marker(id INTEGER); PRAGMA main.quick_check(1e0);",
+        "CREATE TABLE marker(id INTEGER); PRAGMA main.quick_check(+1.5);",
+        "CREATE TABLE marker(id INTEGER); PRAGMA main.quick_check(-1.5);",
+        "CREATE TABLE marker(id INTEGER); PRAGMA main.quick_check(0x1A);",
+    ];
+
+    for sql in scripts {
+        let entries = [body("1", sql)];
+        let catalog = Catalog::new("primary", VersionScheme::Numbered, &entries).expect("catalog");
+
+        let mut connection = memory_runner();
+
+        assert!(
+            connection.apply(&catalog).is_err(),
+            "{sql}: a number checks the whole database"
+        );
+        assert!(connection.history().expect("history").is_empty(), "{sql}");
+    }
+}
+
+#[test]
+fn a_checked_column_cannot_be_added_to_a_table_whose_name_starts_with_a_digit() {
+    let entries = [body(
+        "1",
+        "CREATE TABLE \"1abc\"(id INTEGER); ALTER TABLE \"1abc\" ADD COLUMN tag BLOB CHECK (length(tag) = 2);",
+    )];
+    let catalog = Catalog::new("primary", VersionScheme::Numbered, &entries).expect("catalog");
+
+    let mut connection = memory_runner();
+
+    assert!(
+        connection.apply(&catalog).is_err(),
+        "the authorizer cannot tell the table name 1abc from an error limit"
+    );
 }
 
 #[test]

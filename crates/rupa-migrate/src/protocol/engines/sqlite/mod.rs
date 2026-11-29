@@ -134,9 +134,10 @@ pub mod action {
 /// The one pragma allowed is `quick_check` of a single user table in
 /// `main`: SQLite runs it itself as `pragma_quick_check(<table>, 'main')`
 /// when `ALTER TABLE .. ADD COLUMN` adds a `CHECK`, to test the rows already
-/// there, and it only reads. Its bare form and an error limit (an integer
-/// argument) check the whole database, `_rupa_` tables included, and an
-/// unnamed or other database is never `main`, so all of those are refused.
+/// there, and it only reads. Its bare form and an error limit (any argument
+/// that starts like a number) check the whole database, `_rupa_` tables
+/// included, and an unnamed or other database is never `main`, so all of
+/// those are refused.
 ///
 /// `ALTER TABLE` is the exception to the argument layout: SQLite passes its
 /// database as `first` and the dropped column, if any, in the `database`
@@ -189,20 +190,24 @@ pub fn authorize(
     }
 }
 
-/// Whether a `quick_check` argument is an integer literal, which SQLite reads
-/// as an error limit rather than a table name: an optional sign and
-/// surrounding spaces around decimal digits, or `0x` and hex digits. A table
-/// literally named `123` is therefore refused too, as SQLite would not check
-/// it as a table either; `1abc` is a table name.
+/// Whether a `quick_check` argument may be an error limit rather than a
+/// table name: after surrounding spaces and an optional sign, anything that
+/// starts with a digit or `.`.
+///
+/// The authorizer sees the argument's text, not its token: SQLite 3.54 reads
+/// the numeric literal `1.5` (or `1e0`, `-1.5`, `0x1A`) as a limit and checks
+/// the whole database, yet the string `'1.5'`, a table name, arrives as the
+/// same `1.5`. SQLite versions differ in how they parse the argument, so
+/// every number-like one is refused, and with it a table whose name starts
+/// with a digit, such as `1abc`. `+` and `-a` are table names.
 fn error_limit(argument: &str) -> bool {
     let number = argument.trim_matches(' ');
-    let digits = number.strip_prefix(['+', '-']).unwrap_or(number);
-    let (digits, radix) = match digits.strip_prefix("0x").or(digits.strip_prefix("0X")) {
-        Some(hex) => (hex, 16),
-        None => (digits, 10),
-    };
+    let unsigned = number.strip_prefix(['+', '-']).unwrap_or(number);
 
-    !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix))
+    unsigned
+        .bytes()
+        .next()
+        .is_some_and(|first| first.is_ascii_digit() || first == b'.')
 }
 
 fn reserved(name: &str) -> bool {
