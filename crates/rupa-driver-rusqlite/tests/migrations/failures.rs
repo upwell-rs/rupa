@@ -1,7 +1,8 @@
 use rupa::migrate::sync::Session;
-use rupa::migrate::{Catalog, Error, RunError, StateError, VersionScheme};
+use rupa::migrate::{Catalog, Error, Policy, RunError, StateError, VersionScheme};
 use rupa_conformance::migrations::fixture::{Interrupted, body};
 use rupa_driver_rusqlite::SqliteError;
+use rupa_migrate::protocol::sqlite;
 
 use super::DatabaseFile;
 
@@ -89,6 +90,34 @@ fn a_held_writer_lock_times_out_as_busy() {
         "a writer lock held past the timeout is Busy, as on PostgreSQL and MySQL: {result:?}"
     );
     assert!(competitor.connection().is_autocommit());
+}
+
+/// The runner holds a durable claim, not the writer lock, between attempts,
+/// so another connection can take the lock before an attempt begins.
+#[test]
+fn a_writer_lock_taken_between_attempts_times_out_as_busy() {
+    let file = DatabaseFile::new();
+    let mut runner = file
+        .session()
+        .with_migration_lock_timeout(std::time::Duration::from_millis(50));
+
+    sqlite::sync::acquire(&mut runner, "primary", VersionScheme::Numbered)
+        .expect("claim the target");
+
+    let holder = file.connection();
+
+    holder
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("hold the writer lock");
+
+    let begun = sqlite::sync::begin_migration(&mut runner, Policy::TransactionalRequired);
+
+    holder
+        .execute_batch("ROLLBACK")
+        .expect("release the writer lock");
+    sqlite::sync::release(&mut runner).expect("release the claim");
+
+    assert!(matches!(begun, Err(Error::Busy)), "{begun:?}");
 }
 
 #[test]
