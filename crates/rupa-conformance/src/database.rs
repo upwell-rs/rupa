@@ -11,16 +11,19 @@ use std::sync::Arc;
 use rupa::AsyncExecutor;
 use rupa::AsyncSecureTransactional;
 use rupa::TxError;
-use rupa::core::{Capability, Dialect};
+use rupa::core::{Capability, Dialect, DialectId};
 use rupa::prelude::*;
+use rupa::sql::script::{Backslash, Grammar, Script, TokenKind, Tokens};
 use rupa::{AsyncTransaction, AsyncTransactional};
 use rupa::{BoxAsyncExecutor, Database, DynError, SecurityContext, TxOptions};
 
 use crate::{Harness, NewNote, Note};
 
-/// Runs DDL scripts statement by statement through a boxed executor.
+/// Runs a DDL script statement by statement through `e`, split by the
+/// shared lexer for `e`'s dialect, so `;` inside quotes and comments stays
+/// in its statement.
 pub async fn run_script<E: AsyncExecutor>(e: &E, script: &'static str) {
-    for statement in script.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+    for statement in fixture_statements(script, e.dialect().id()) {
         raw()
             .sql(statement)
             .execute::<u64>()
@@ -28,6 +31,59 @@ pub async fn run_script<E: AsyncExecutor>(e: &E, script: &'static str) {
             .await
             .unwrap_or_else(|err| panic!("DDL `{statement}` failed: {err}"));
     }
+}
+
+/// The statements of a fixture script, split by [`Script`] for PostgreSQL
+/// and MySQL. [`Script`] never splits SQLite, whose trigger bodies hold
+/// unquoted `;`, so a trigger-free SQLite fixture is cut at the shared
+/// lexer's terminators instead.
+///
+/// # Panics
+///
+/// When the script cannot be split exactly, or `dialect` runs no SQL.
+fn fixture_statements(sql: &str, dialect: DialectId) -> Vec<&str> {
+    let grammar = match dialect {
+        DialectId::Postgres => Grammar::Postgres,
+        DialectId::MySql => Grammar::MySql(Backslash::Unknown),
+        DialectId::Sqlite => return sqlite_statements(sql),
+        other => panic!("no SQL scripts for the {other:?} dialect"),
+    };
+    let script = Script::parse(sql, grammar).unwrap_or_else(|e| panic!("fixture script: {e}"));
+
+    script.statements().collect()
+}
+
+/// Cuts a trigger-free SQLite script at each terminator.
+fn sqlite_statements(sql: &str) -> Vec<&str> {
+    let mut statements = Vec::new();
+    let mut start = 0;
+    let mut significant = false;
+
+    for token in Tokens::new(sql, Grammar::Sqlite) {
+        let token = token.unwrap_or_else(|e| panic!("fixture script: {e}"));
+
+        assert!(
+            !(token.kind() == TokenKind::Word && token.text().eq_ignore_ascii_case("trigger")),
+            "SQLite fixture scripts cannot define triggers"
+        );
+
+        if token.kind() == TokenKind::Terminator {
+            if significant {
+                statements.push(&sql[start..token.at()]);
+            }
+
+            start = token.range().end;
+            significant = false;
+        } else {
+            significant |= token.is_significant();
+        }
+    }
+
+    if significant {
+        statements.push(&sql[start..]);
+    }
+
+    statements
 }
 
 /// A [`Harness`] on one connection checked out of a [`Database`].

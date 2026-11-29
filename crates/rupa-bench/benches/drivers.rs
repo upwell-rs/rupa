@@ -30,9 +30,10 @@ use std::time::{Duration, Instant};
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterion_main};
 use rupa::prelude::*;
-use rupa::{Database, DbConfig};
+use rupa::{AsyncExecutor, Database, DbConfig, Dialect};
 use rupa_bench::{
-    MYSQL_DDL, NewUser, POSTGRES_DDL, Prefs, SQLITE_DDL, User, Users, UsersRepo, new_users,
+    MYSQL_DDL, NewUser, POSTGRES_DDL, Prefs, SQLITE_DDL, User, Users, UsersRepo, ddl_statements,
+    new_users,
 };
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
@@ -82,7 +83,7 @@ async fn connect(url: &str, driver: &str) -> Database {
 
 async fn seed(db: &Database, ddl: &'static str) {
     let conn = db.get().await.unwrap();
-    for statement in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+    for statement in ddl_statements(ddl, conn.dialect().id()) {
         raw()
             .sql(statement)
             .execute::<u64>()
