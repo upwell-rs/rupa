@@ -37,8 +37,8 @@ mod locks;
 mod store;
 mod table;
 
-use std::convert::Infallible;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use rupa_core::column::ColumnMeta;
 use rupa_core::dialect::{DialectId, Memory};
@@ -143,24 +143,9 @@ impl MemoryDb {
         self.store.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Runs an advisory-lock statement whose blocking acquisition, if any,
-    /// already took the key.
-    fn finish_lock(
-        &self,
-        statement: &Statement,
-        lock: &LockStatement,
-    ) -> Result<Outcome, MemoryError> {
-        let answer = match lock.action {
-            LockAction::Acquire {
-                wait: LockWait::Block,
-                ..
-            } => true,
-            LockAction::Acquire {
-                wait: LockWait::Try,
-                ..
-            } => self.session.try_take(lock.key),
-            LockAction::Release => self.session.release(lock.key),
-        };
+    /// Finishes an advisory-lock statement whose key was taken or released
+    /// (`answer`), or not.
+    fn finish_lock(&self, statement: &Statement, answer: bool) -> Result<Outcome, MemoryError> {
         let outcome = Outcome::Rows(Box::new(ValueRows::new(vec![vec![Value::Bool(answer)]])));
         let result = self.locks.after(statement, Ok(outcome));
 
@@ -170,19 +155,15 @@ impl MemoryDb {
     }
 
     /// Releases the locks [`LockState`] says are owed: in memory, at once.
+    /// Nothing is owed on a poisoned connection, which only fails.
     fn settle(&self) {
-        let settled = self.locks.flush(|release| {
+        let _poisoned = self.locks.flush(|release| {
             if let Statement::Lock(lock) = release {
                 self.session.release(lock.key);
             }
 
-            Ok::<_, Infallible>(())
+            Ok::<_, MemoryError>(())
         });
-
-        match settled {
-            Ok(()) => {}
-            Err(never) => match never {},
-        }
     }
 
     /// Applies `statement` to the store and releases the locks it ends.
@@ -193,15 +174,34 @@ impl MemoryDb {
     }
 }
 
-/// Whether `lock` waits for its key.
-fn blocks(lock: &LockStatement) -> bool {
-    matches!(
-        lock.action,
-        LockAction::Acquire {
-            wait: LockWait::Block,
-            ..
+/// How a lock statement is answered without waiting: `Ready` with the
+/// answer, or `Wait` for the key, at most so long (`None`: forever).
+pub(crate) enum Step {
+    /// Answered at once.
+    Ready(bool),
+    /// Wait for the key, at most so long (`None`: forever).
+    Wait(Option<Duration>),
+}
+
+impl Step {
+    /// The first step of `lock` on `session`.
+    pub(crate) fn of(lock: &LockStatement, session: &Session) -> Self {
+        match lock.action {
+            LockAction::Release => Self::Ready(session.release(lock.key)),
+            LockAction::Acquire {
+                wait: LockWait::Try | LockWait::Timeout(Duration::ZERO),
+                ..
+            } => Self::Ready(session.try_take(lock.key)),
+            LockAction::Acquire {
+                wait: LockWait::Block,
+                ..
+            } => Self::Wait(None),
+            LockAction::Acquire {
+                wait: LockWait::Timeout(timeout),
+                ..
+            } => Self::Wait(Some(timeout)),
         }
-    )
+    }
 }
 
 /// A clone is another session on the same lock table, holding nothing.
@@ -226,17 +226,25 @@ impl Executor for MemoryDb {
     /// A blocking advisory lock blocks the thread while another session
     /// holds the key.
     fn execute(&self, statement: &Statement, _expect: Expect) -> Result<Outcome, MemoryError> {
+        self.locks.usable()?;
+
         let Statement::Lock(lock) = statement else {
             return self.lock().run_statement(statement);
         };
 
         self.locks.before(statement);
 
-        if blocks(lock) {
-            self.session.take_blocking(lock.key);
-        }
+        let answer = match Step::of(lock, &self.session) {
+            Step::Ready(answer) => answer,
+            Step::Wait(None) => {
+                self.session.take_blocking(lock.key);
 
-        self.finish_lock(statement, lock)
+                true
+            }
+            Step::Wait(Some(timeout)) => self.session.take_within(lock.key, timeout),
+        };
+
+        self.finish_lock(statement, answer)
     }
 }
 
@@ -246,6 +254,7 @@ pub type MemoryTx<'t> = Tx<&'t MemoryDb>;
 
 impl TxConnection for MemoryDb {
     fn control(&self, statement: TxStatement) -> Result<(), MemoryError> {
+        self.locks.usable()?;
         self.control_now(statement);
 
         Ok(())
@@ -261,12 +270,17 @@ impl TxConnection for MemoryDb {
         self.session.release(key);
     }
 
+    fn poison(&self) {
+        self.locks.poison();
+    }
+
+    /// Only a poisoned connection needs cleaning, which fails.
     fn is_dirty(&self) -> bool {
-        false
+        self.locks.is_poisoned()
     }
 
     fn clean(&self) -> Result<(), MemoryError> {
-        Ok(())
+        Ok(self.locks.usable()?)
     }
 
     fn slot(&self) -> &TxSlot {

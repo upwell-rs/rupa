@@ -4,15 +4,17 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
+use std::time::{Duration, Instant};
 
 use rupa_core::lock::LockKey;
 
 /// Advisory locks shared by the databases (sessions) that hold this table.
 ///
 /// Every [`MemoryDb`](crate::MemoryDb) starts with a table of its own; give
-/// several databases the same table ([`MemoryDb::with_lock_table`]
-/// (crate::MemoryDb::with_lock_table)) so that their locks contend, as
-/// separate processes on one PostgreSQL server would. A clone of a database
+/// several databases the same table
+/// ([`MemoryDb::with_lock_table`](crate::MemoryDb::with_lock_table)) so
+/// that their locks contend, as separate processes on one PostgreSQL server
+/// would. A clone of a database
 /// shares its table, as another session. Locks are reentrant: a session
 /// that takes a key twice releases it twice.
 #[derive(Debug, Clone, Default)]
@@ -113,6 +115,41 @@ impl Session {
                 .wait(inner)
                 .unwrap_or_else(PoisonError::into_inner);
         }
+    }
+
+    /// Takes `key`, blocking the thread at most `timeout` while another
+    /// session holds it; `false` if it is still held then.
+    pub(crate) fn take_within(&self, key: LockKey, timeout: Duration) -> bool {
+        let deadline = Instant::now().checked_add(timeout);
+        let mut inner = self.table.inner();
+
+        while !take(&mut inner, self.owner, key) {
+            let Some(deadline) = deadline else {
+                inner = self
+                    .table
+                    .0
+                    .released
+                    .wait(inner)
+                    .unwrap_or_else(PoisonError::into_inner);
+
+                continue;
+            };
+            let left = deadline.saturating_duration_since(Instant::now());
+
+            if left.is_zero() {
+                return false;
+            }
+
+            inner = self
+                .table
+                .0
+                .released
+                .wait_timeout(inner, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+
+        true
     }
 
     /// Takes `key`, or registers `cx` to be woken by the next release.

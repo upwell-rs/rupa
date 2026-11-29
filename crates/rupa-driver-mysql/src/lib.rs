@@ -139,8 +139,10 @@ impl MySqlExecutor {
     }
 
     /// Sends the rollback a dropped transaction owes, then the lock
-    /// releases, on the locked `conn`.
+    /// releases, on the locked `conn`. Fails on a poisoned connection.
     fn clean_on(&self, conn: &mut mysql::Conn) -> Result<(), MySqlError> {
+        self.locks.usable()?;
+
         if let Some(statement) = self.pending.statement() {
             let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
 
@@ -269,6 +271,10 @@ impl TxConnection for MySqlExecutor {
 
     fn defer_unlock(&self, key: LockKey) {
         self.locks.defer(key);
+    }
+
+    fn poison(&self) {
+        self.locks.poison();
     }
 
     fn is_dirty(&self) -> bool {

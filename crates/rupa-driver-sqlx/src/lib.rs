@@ -303,8 +303,11 @@ impl<DB: Backend> SqlxExecutor<DB> {
     }
 
     /// Sends the rollback a dropped transaction owes, then the lock
-    /// releases, on the locked `conn`.
+    /// releases, on the locked `conn`. Fails on a poisoned connection; a
+    /// release that fails, or whose future is cancelled, poisons it.
     async fn clean_on(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
+        self.locks.usable()?;
+
         if let Some(statement) = self.pending.statement() {
             let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
             let result = DB::script(conn, &sql).await;
@@ -314,16 +317,9 @@ impl<DB: Backend> SqlxExecutor<DB> {
             self.locks.after_control(&statement);
         }
 
-        while let Some(key) = self.locks.take() {
-            let released = self
-                .run_on(conn, &LockState::release(key), Expect::Exists)
-                .await;
-
-            if let Err(e) = released {
-                self.locks.restore(key);
-
-                return Err(e);
-            }
+        while let Some(owed) = self.locks.take() {
+            self.run_on(conn, &owed.statement(), Expect::Exists).await?;
+            owed.sent();
         }
 
         Ok(())
@@ -335,7 +331,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
         self.clean_on(&mut conn).await?;
         self.locks.before(statement);
 
-        let result = self.run_on(&mut conn, statement, expect).await;
+        let result = lock_timed_out(statement, self.run_on(&mut conn, statement, expect).await);
 
         self.locks.after(statement, result)
     }
@@ -460,6 +456,10 @@ impl<DB: Backend> AsyncTxConnection for SqlxExecutor<DB> {
         self.locks.defer(key);
     }
 
+    fn poison(&self) {
+        self.locks.poison();
+    }
+
     fn is_dirty(&self) -> bool {
         self.pending.is_pending() || self.locks.is_pending()
     }
@@ -474,6 +474,29 @@ impl<DB: Backend> AsyncTxConnection for SqlxExecutor<DB> {
 
     fn slot(&self) -> &TxSlot {
         &self.slot
+    }
+}
+
+/// `result` of `statement`, with PostgreSQL's `lock_timeout` (SQLSTATE
+/// `55P03`) that a timed advisory-lock wait sets for itself as the `false`
+/// answer every engine gives, so it becomes `TxError::LockTimeout`.
+fn lock_timed_out(
+    statement: &Statement,
+    result: Result<Outcome, SqlxError>,
+) -> Result<Outcome, SqlxError> {
+    let timed_out = result
+        .as_ref()
+        .err()
+        .and_then(SqlxError::as_sqlx)
+        .is_some_and(|e| {
+            e.as_database_error()
+                .and_then(|e| e.code())
+                .is_some_and(|code| code == "55P03")
+        });
+
+    match result {
+        Err(e) if timed_out => LockState::timed_out(statement).ok_or(e),
+        result => result,
     }
 }
 

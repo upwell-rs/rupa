@@ -152,8 +152,10 @@ pub enum TxError {
         /// The missing capability.
         capability: Capability,
     },
-    /// Waiting for an advisory lock timed out: MySQL's `GET_LOCK` returned
-    /// `0`. PostgreSQL reports its `lock_timeout` as a driver error instead.
+    /// Waiting for an advisory lock timed out: a `*_with_timeout` wait ran
+    /// out, or MySQL's `GET_LOCK` gave up. A wait without a timeout that
+    /// PostgreSQL's session `lock_timeout` ends is a driver error instead
+    /// (SQLSTATE `55P03`; typed error kinds are #31).
     #[error("timed out waiting for advisory lock {key}")]
     LockTimeout {
         /// The lock waited for.
@@ -172,6 +174,13 @@ pub enum TxError {
         /// The lock released.
         key: LockKey,
     },
+    /// An advisory-lock operation on this connection was cancelled (or
+    /// failed) midway, so which locks its session holds is unknown. The
+    /// connection must be discarded; pools do so when they recycle it.
+    #[error(
+        "the connection's advisory locks are unknown after an interrupted lock operation; discard it"
+    )]
+    Poisoned,
 }
 
 /// Why a [`DbConfig`](crate::config::DbConfig) could not be turned into a

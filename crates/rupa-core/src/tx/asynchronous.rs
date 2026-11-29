@@ -25,6 +25,7 @@ pub trait AsyncTransactional: AsyncExecutor {
     /// The transaction type.
     type Tx<'t>: AsyncTransaction
         + AsyncTransactional
+        + Send
         + Sync
         + AsyncExecutor<Dialect = Self::Dialect, Error = Self::Error>
         + 't
@@ -93,6 +94,14 @@ pub trait AsyncTxConnection: AsyncExecutor<Error: From<TxError>> {
     /// Dropping an async [`SessionLock`](crate::lock::asynchronous::SessionLock)
     /// calls it.
     fn defer_unlock(&self, key: LockKey);
+
+    /// Marks the connection unusable: an advisory-lock acquisition or
+    /// release was interrupted, so the session's lock holds are unknown
+    /// (they are counted, so neither releasing nor keeping is safe). From
+    /// now on every statement, and `clean`, fails with
+    /// [`TxError::Poisoned`](crate::error::TxError::Poisoned), and pools
+    /// discard the connection.
+    fn poison(&self);
 
     /// Whether a deferred rollback or lock release has not been sent yet.
     fn is_dirty(&self) -> bool;

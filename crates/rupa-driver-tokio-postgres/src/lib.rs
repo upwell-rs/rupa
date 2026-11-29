@@ -69,7 +69,7 @@ pub use pool::{PgConn, PgManager, PgPool, PgPoolTx};
 pub use rupa_migrate::postgres::{
     BtreeGist, Extension, InvalidExtension, JsonbPathOps, PgPlanExt, TrgmOps,
 };
-use shared::{Param, PgRows};
+use shared::{Param, PgRows, lock_timed_out};
 pub use shared::{PgError, STATEMENT_CACHE_CAPACITY, StatementCache};
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Dropped while open, it
@@ -155,7 +155,7 @@ impl PgExecutor {
             self.statements.evict(&rendered.sql);
         }
 
-        result
+        lock_timed_out(statement, result)
     }
 
     async fn query(
@@ -243,13 +243,21 @@ impl AsyncTxConnection for PgExecutor {
         self.locks.defer(key);
     }
 
+    fn poison(&self) {
+        self.locks.poison();
+    }
+
     fn is_dirty(&self) -> bool {
         self.pending.is_pending() || self.locks.is_pending()
     }
 
     /// Statements pipeline without a lock, so each owed release is taken
-    /// before it is sent: two concurrent cleans never send the same one.
+    /// before it is sent: two concurrent cleans never send the same one. A
+    /// release that fails, or whose clean is cancelled, poisons the
+    /// connection.
     async fn clean(&self) -> Result<(), PgError> {
+        self.locks.usable()?;
+
         if let Some(statement) = self.pending.statement() {
             self.client
                 .batch_execute(&rupa_sql::render_tx(&statement, &self.dialect)?)
@@ -257,12 +265,9 @@ impl AsyncTxConnection for PgExecutor {
             self.pending.clear(statement);
         }
 
-        while let Some(key) = self.locks.take() {
-            if let Err(e) = self.release(&LockState::release(key)).await {
-                self.locks.restore(key);
-
-                return Err(e);
-            }
+        while let Some(owed) = self.locks.take() {
+            self.release(&owed.statement()).await?;
+            owed.sent();
         }
 
         Ok(())
