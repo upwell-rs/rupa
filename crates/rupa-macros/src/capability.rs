@@ -126,6 +126,25 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
     })
 }
 
+/// `Keyed(id)` of a value with the `#[id]` fields among `fields`: the field
+/// for a single one, a tuple in field order for several. An update value owns
+/// its key, so each part is cloned.
+fn key_clone(ms: &TokenStream, fields: &[Field]) -> TokenStream {
+    let parts: Vec<_> = fields
+        .iter()
+        .filter(|f| f.id)
+        .map(|f| {
+            let fi = &f.ident;
+            quote!(#ms::Clone::clone(&self.#fi))
+        })
+        .collect();
+
+    match parts.as_slice() {
+        [part] => quote!(#ms::Keyed(#part)),
+        parts => quote!(#ms::Keyed((#(#parts,)*))),
+    }
+}
+
 /// Full update by id: every column except the id and generated ones.
 pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
     model::reject_generics(&input, "Updatable")?;
@@ -134,10 +153,14 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
     let ident = &input.ident;
 
     let Some(entity) = model::companion_entity(&input, "updatable")? else {
-        let id = fields.iter().find(|f| f.id).ok_or_else(|| {
-            syn::Error::new_spanned(ident, "Updatable on an entity needs its `#[id]` field")
-        })?;
-        let id_ident = &id.ident;
+        if !fields.iter().any(|f| f.id) {
+            return Err(syn::Error::new_spanned(
+                ident,
+                "Updatable on an entity needs its `#[id]` field",
+            ));
+        }
+
+        let key = key_clone(&ms, &fields);
         let me = quote!(#ident);
         let pairs = fields.iter().filter(|f| !f.id && !f.generated).map(|f| {
             let fi = &f.ident;
@@ -148,7 +171,7 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
                 type Key = #ms::Keyed<<#ident as #ms::Entity>::Id>;
 
                 fn key(&self) -> Self::Key {
-                    #ms::Keyed(#ms::Clone::clone(&self.#id_ident))
+                    #key
                 }
 
                 fn update_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
@@ -162,19 +185,12 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
     let target = quote!(#entity);
     let mut checks = Vec::new();
     let mut pushes = Vec::new();
-    let mut key = None;
+    let mut ids = Vec::new();
     for f in &fields {
         let fi = &f.ident;
         if f.id {
-            if key.is_some() {
-                return Err(syn::Error::new(
-                    f.ident.span(),
-                    "composite ids are not supported yet",
-                ));
-            }
-
             checks.push(field_check(&ms, &entity, f, &f.ty));
-            key = Some(f);
+            ids.push(f);
             continue;
         }
 
@@ -193,19 +209,23 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
         });
     }
 
-    let (key_ty, key_fn, id_assert) = match key {
-        Some(f) => {
-            let (fi, name) = (&f.ident, &f.name);
-            let message = format!(
+    let (key_ty, key_fn, id_assert) = if ids.is_empty() {
+        (quote!(#ms::NoKey), quote!(#ms::NoKey), quote!())
+    } else {
+        let names: Vec<_> = ids.iter().map(|f| &f.name).collect();
+        let message = match names.as_slice() {
+            [name] => format!(
                 "the `#[id]` field `{name}` of `{ident}` must have the same name as the id field of the entity"
-            );
-            (
-                quote!(#ms::Keyed<<#entity as #ms::Entity>::Id>),
-                quote!(#ms::Keyed(#ms::Clone::clone(&self.#fi))),
-                quote!(if !#ms::is_id_field(<#entity as #ms::Relation>::COLUMNS, #name) { ::core::panic!(#message) }),
-            )
-        }
-        None => (quote!(#ms::NoKey), quote!(#ms::NoKey), quote!()),
+            ),
+            _ => format!(
+                "the `#[id]` fields of `{ident}` must be the id fields of the entity, all of them, in the entity's order"
+            ),
+        };
+        (
+            quote!(#ms::Keyed<<#entity as #ms::Entity>::Id>),
+            key_clone(&ms, &fields),
+            quote!(if !#ms::is_id_fields(<#entity as #ms::Relation>::COLUMNS, &[#(#names),*]) { ::core::panic!(#message) }),
+        )
     };
 
     Ok(quote! {
