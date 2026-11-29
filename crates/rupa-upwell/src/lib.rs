@@ -10,6 +10,11 @@
 
 #![warn(missing_docs)]
 
+// The dependency only turns on rupa-macros' `upwell` feature, which
+// `#[repository(database = ..)]` needs; nothing here names it.
+#[cfg(feature = "database")]
+use rupa_macros as _;
+
 #[cfg(all(feature = "database", any(feature = "sync", feature = "async")))]
 pub mod databases;
 
