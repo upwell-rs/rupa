@@ -1472,7 +1472,11 @@ escapes could spell any of those names (`ScriptRule::UnicodeIdentifier`; `U&'…
 strings are data and allowed), and `BEGIN ATOMIC` bodies (use a
 dollar-quoted body instead). Typed raw queries are checked by the same grammar.
 Dollar-quoted bodies are opaque to it; the session's lock and transaction checks
-below catch what they do to the runner.
+below catch what they do to the runner. A body's `SET LOCAL search_path` lasts
+until the attempt commits, so the runner's own SQL names every catalog relation,
+function and type through `pg_catalog` and the journal through its schema: a
+body's `pg_locks` view or `pg_backend_pid()` function cannot shadow those
+checks.
 
 The MySQL grammar assumes `NO_BACKSLASH_ESCAPES` without `ANSI_QUOTES`: for
 the run, the migration session adds the first to its `sql_mode` and removes the

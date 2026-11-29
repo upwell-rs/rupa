@@ -101,7 +101,7 @@ macro_rules! steps {
                 if !wait {
                     let acquired = scalar(
                         io,
-                        "SELECT pg_try_advisory_lock($1)",
+                        "SELECT pg_catalog.pg_try_advisory_lock($1)",
                         &[Value::I64(key)],
                         SqlType::Bool,
                     ) $($await)*?;
@@ -121,7 +121,7 @@ macro_rules! steps {
                     return Err(Error::Database(error));
                 }
 
-                let locked = io.execute("SELECT pg_advisory_lock($1)", &[Value::I64(key)]) $($await)*;
+                let locked = io.execute("SELECT pg_catalog.pg_advisory_lock($1)", &[Value::I64(key)]) $($await)*;
 
                 if let Err(error) = locked {
                     let busy = error.sqlstate().as_deref() == Some(LOCK_NOT_AVAILABLE);
@@ -151,7 +151,7 @@ macro_rules! steps {
 
                 let released = scalar(
                     io,
-                    "SELECT pg_advisory_unlock($1)",
+                    "SELECT pg_catalog.pg_advisory_unlock($1)",
                     &[Value::I64(key)],
                     SqlType::Bool,
                 ) $($await)*;
@@ -164,7 +164,7 @@ macro_rules! steps {
             $($async)* fn current_transaction<T: Io<State = State>>(
                 io: &mut T,
             ) -> Result<i64, Error<T::Error>> {
-                let id = scalar(io, "SELECT txid_current()", &[], SqlType::I64) $($await)*?;
+                let id = scalar(io, "SELECT pg_catalog.txid_current()", &[], SqlType::I64) $($await)*?;
 
                 int(&id).ok_or_else(|| Error::History("txid_current() returned no id".into()))
             }
@@ -600,7 +600,7 @@ macro_rules! steps {
                 };
                 let unlocked = scalar(
                     io,
-                    "SELECT pg_advisory_unlock($1)",
+                    "SELECT pg_catalog.pg_advisory_unlock($1)",
                     &[Value::I64(key)],
                     SqlType::Bool,
                 ) $($await)*;

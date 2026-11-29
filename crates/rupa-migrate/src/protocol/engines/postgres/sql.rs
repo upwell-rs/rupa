@@ -26,52 +26,52 @@ pub const COLUMNS: &str = "id bigint not null, kind text not null, version text,
 
 /// The column signature of table `$2` in namespace `$1`.
 pub const SIGNATURE: &str = "
-    SELECT coalesce(string_agg(
-        a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
+    SELECT coalesce(pg_catalog.string_agg(
+        a.attname || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod)
             || CASE WHEN a.attnotnull THEN ' not null' ELSE '' END,
         ', ' ORDER BY a.attnum
     ), '')
-    FROM pg_attribute a
-    JOIN pg_class c ON c.oid = a.attrelid
-    JOIN pg_namespace n ON n.oid = c.relnamespace
+    FROM pg_catalog.pg_attribute a
+    JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'r'
       AND a.attnum > 0 AND NOT a.attisdropped";
 
 /// One row describing the connection: the transaction start, the string
 /// setting, the database and the current schema.
 pub const DESCRIBE: &str = "
-    SELECT transaction_timestamp()::text,
-           current_setting('standard_conforming_strings'),
-           current_database(),
-           current_schema()";
+    SELECT pg_catalog.transaction_timestamp()::pg_catalog.text,
+           pg_catalog.current_setting('standard_conforming_strings'),
+           pg_catalog.current_database(),
+           pg_catalog.current_schema()";
 
 /// The transaction start, read again in a later request: outside a
 /// transaction every request runs in its own implicit one, so the two reads
 /// agree only inside an application transaction, under either protocol.
-pub const TRANSACTION_START: &str = "SELECT transaction_timestamp()::text";
+pub const TRANSACTION_START: &str = "SELECT pg_catalog.transaction_timestamp()::pg_catalog.text";
 
 /// Whether this session holds the advisory lock split into `$1`/`$2`.
 pub const HOLDS_LOCK: &str = "
     SELECT EXISTS (
-        SELECT 1 FROM pg_locks
-        WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted
+        SELECT 1 FROM pg_catalog.pg_locks
+        WHERE locktype = 'advisory' AND pid = pg_catalog.pg_backend_pid() AND granted
           AND objsubid = 1 AND classid::bigint = $1 AND objid::bigint = $2
     )";
 
 /// Reserved relations present in namespace `$1`.
 pub const RESERVED_COUNT: &str = "
-    SELECT count(*)
-    FROM pg_class c
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = $1 AND left(lower(c.relname), 6) = '_rupa_'";
+    SELECT pg_catalog.count(*)
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND pg_catalog.left(pg_catalog.lower(c.relname), 6) = '_rupa_'";
 
 /// User objects in namespace `$1`, which make a target without a journal unmanaged.
 pub const USER_OBJECTS: &str = "
-    SELECT (SELECT count(*) FROM pg_class c WHERE c.relnamespace = n.oid)
-         + (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = n.oid)
-         + (SELECT count(*) FROM pg_type t
+    SELECT (SELECT pg_catalog.count(*) FROM pg_catalog.pg_class c WHERE c.relnamespace = n.oid)
+         + (SELECT pg_catalog.count(*) FROM pg_catalog.pg_proc p WHERE p.pronamespace = n.oid)
+         + (SELECT pg_catalog.count(*) FROM pg_catalog.pg_type t
             WHERE t.typnamespace = n.oid AND t.typtype <> 'c' AND t.typcategory <> 'A')
-    FROM pg_namespace n
+    FROM pg_catalog.pg_namespace n
     WHERE n.nspname = $1";
 
 /// In namespace `$1`: unexpected reserved relations, triggers on the
@@ -82,16 +82,16 @@ pub fn integrity(journal: &str) -> String {
     format!(
         "
         SELECT
-            (SELECT count(*) FROM pg_class c
-             JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE n.nspname = $1 AND left(lower(c.relname), 6) = '_rupa_'
+            (SELECT pg_catalog.count(*) FROM pg_catalog.pg_class c
+             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = $1 AND pg_catalog.left(pg_catalog.lower(c.relname), 6) = '_rupa_'
                AND c.relname NOT IN ({relations})),
-            (SELECT count(*) FROM pg_trigger t
-             JOIN pg_class c ON c.oid = t.tgrelid
-             JOIN pg_namespace n ON n.oid = c.relnamespace
+            (SELECT pg_catalog.count(*) FROM pg_catalog.pg_trigger t
+             JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
              WHERE n.nspname = $1 AND c.relname = '{JOURNAL}' AND NOT t.tgisinternal),
-            (SELECT count(*) FROM {journal} WHERE kind = 'init'),
-            (SELECT count(*) FROM {journal} WHERE kind = 'init' AND checksum_format = $2)"
+            (SELECT pg_catalog.count(*) FROM {journal} WHERE kind = 'init'),
+            (SELECT pg_catalog.count(*) FROM {journal} WHERE kind = 'init' AND checksum_format = $2)"
     )
 }
 
@@ -109,7 +109,7 @@ pub fn header(journal: &str) -> String {
     format!(
         "
         SELECT stream, scheme,
-               (SELECT min(id) FROM {journal}
+               (SELECT pg_catalog.min(id) FROM {journal}
                 WHERE kind IN ('up', 'down', 'snapshot') AND status = 'running' AND policy = 'nontransactional')
         FROM {journal}
         WHERE kind = 'init'"
@@ -150,7 +150,7 @@ pub fn coverage(journal: &str) -> String {
 pub fn initialized(journal: &str) -> String {
     format!(
         "
-        SELECT count(*)
+        SELECT pg_catalog.count(*)
         FROM {journal}
         WHERE (kind IN ('up', 'snapshot') AND status IN ('applied', 'recovered')) OR kind = 'adopt'"
     )
@@ -193,7 +193,7 @@ pub fn finish(journal: &str) -> String {
     format!(
         "
         UPDATE {journal}
-        SET status = $2, reason = $3, evidence = $4, finished_at = clock_timestamp()
+        SET status = $2, reason = $3, evidence = $4, finished_at = pg_catalog.clock_timestamp()
         WHERE id = $1 AND kind IN ('up', 'down', 'snapshot') AND status = 'running'"
     )
 }
@@ -203,7 +203,7 @@ pub fn reconcile(journal: &str) -> String {
     format!(
         "
         UPDATE {journal}
-        SET status = 'rolled_back', finished_at = clock_timestamp()
+        SET status = 'rolled_back', finished_at = pg_catalog.clock_timestamp()
         WHERE kind IN ('up', 'down', 'snapshot') AND status = 'running' AND policy = 'transactional'
         RETURNING id"
     )
@@ -228,9 +228,9 @@ pub const READ_ONLY: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 /// split into `$1`/`$2`.
 pub const LOCKED: &str = "
     SELECT EXISTS (
-        SELECT 1 FROM pg_locks
+        SELECT 1 FROM pg_catalog.pg_locks
         WHERE locktype = 'advisory' AND granted
-          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database())
           AND objsubid = 1 AND classid::bigint = $1 AND objid::bigint = $2
     )";
 
