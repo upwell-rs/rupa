@@ -470,6 +470,31 @@ fn refusals_are_typed() {
     );
 }
 
+/// MySQL's assignment order and the inserted-column check both see through
+/// a bounded cast.
+#[test]
+fn upsert_checks_see_through_a_bounded_cast() {
+    let reordered = insert::<Setting>()
+        .value(&ROW)
+        .on_conflict((Setting::STACK, Setting::KEY))
+        .do_update_set([
+            Setting::VALUE.to("changed"),
+            Setting::HITS.to(Expr::<i64>::call(
+                "length",
+                [Setting::VALUE.cast::<rupa_core::VarChar<8>>()],
+            )),
+        ])
+        .affected();
+
+    assert_eq!(
+        render_query(&reordered, &MySql),
+        Err(RenderError::Conflict(ConflictError::AssignmentOrder {
+            column: "value"
+        }))
+    );
+    assert!(render_query(&reordered, &Postgres).is_ok());
+}
+
 /// `bool` reads as "written"; MySQL counts a skipped row 1, so it cannot
 /// tell for `do_nothing` and refuses it. A count stays raw.
 #[test]

@@ -111,7 +111,9 @@ pub use error::{
 #[cfg(feature = "async")]
 pub use exec::{AsyncExecutor, Awaited, Blocking};
 pub use exec::{Completion, Engine, ExecError, Executed, Executor, Immediate, Outcome, now};
-pub use expr::{Expr, ExprOps, IntoCondition, IntoExpr, IntoOperand, JsonPath, bind, json};
+pub use expr::{
+    CastTarget, Expr, ExprOps, IntoCondition, IntoExpr, IntoOperand, JsonPath, bind, json,
+};
 pub use join::{
     Admits, At, Fwd, Has, Inner, IntoJoined, JoinBuilder, JoinOnto, JoinPart, JoinTo, Joined, Left,
     OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced, RefersTo, Rel, Rev, Source, Sources,

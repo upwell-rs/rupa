@@ -1,0 +1,12 @@
+---
+source: crates/rupa-sql/tests/dialects.rs
+expression: "out.join(\"\\n\\n\")"
+---
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE CAST("email" AS varchar(8)) = $1 ORDER BY CAST("nickname" AS varchar(4)) ASC
+  1 = Text("ada@x")
+
+SELECT `id`, `email`, `nickname`, `active`, `created`, `prefs`, `old_prefs` FROM `app`.`users` WHERE CAST(LEFT(`email`, 8) AS CHAR(8) CHARACTER SET utf8mb4) = ? ORDER BY (CAST(LEFT(`nickname`, 4) AS CHAR(4) CHARACTER SET utf8mb4) IS NULL) ASC, CAST(LEFT(`nickname`, 4) AS CHAR(4) CHARACTER SET utf8mb4) ASC
+  1 = Text("ada@x")
+
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE substr("email", 1, 8) = ? ORDER BY substr("nickname", 1, 4) ASC NULLS LAST
+  1 = Text("ada@x")

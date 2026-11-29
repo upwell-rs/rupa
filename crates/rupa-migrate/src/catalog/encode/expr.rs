@@ -130,6 +130,11 @@ impl Encoder<'_> {
                 self.str(sql_type_name(*ty));
                 self.node(operand, depth);
             }
+            ExprNode::VarCharCast(operand, len) => {
+                self.str("varchar-cast");
+                self.len(*len as usize);
+                self.node(operand, depth);
+            }
             ExprNode::Dsl(call) => {
                 self.str("dsl");
                 self.dsl = true;

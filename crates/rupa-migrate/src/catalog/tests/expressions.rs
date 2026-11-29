@@ -179,6 +179,37 @@ fn expression_and_predicate_encoding_is_stable() {
     );
 }
 
+fn varchar_cast(node: ExprNode, len: u32) -> ExprNode {
+    ExprNode::VarCharCast(Box::new(node), len)
+}
+
+#[test]
+fn bounded_casts_are_checksummed_by_their_target_length() {
+    let variants: [fn() -> Plan; 5] = [
+        || Plan::new().create_index(on(lower_title())),
+        || Plan::new().create_index(on(varchar_cast(lower_title(), 64))),
+        || Plan::new().create_index(on(varchar_cast(lower_title(), 65))),
+        || Plan::new().create_index(on(varchar_cast(column("title"), 64))),
+        || Plan::new().create_index(on(ExprNode::Cast(Box::new(lower_title()), SqlType::Text))),
+    ];
+
+    assert_distinct_digests(&variants, "a bounded cast is identified by its target");
+}
+
+/// Pins the encoding of a bounded cast. Changing this value changes applied
+/// checksums: it needs a new `CHECKSUM_FORMAT`, never an updated
+/// expectation.
+#[test]
+fn bounded_cast_encoding_is_stable() {
+    let checksum =
+        plan_digest(|| Plan::new().create_index(on(varchar_cast(lower_title(), 64)).unique()));
+
+    assert_eq!(
+        checksum.to_string(),
+        "ea47920ee1caf9decb8c02635a8e4c21fc16d6e1f36f9dd56e2f8984deb62378"
+    );
+}
+
 fn titled(table: Option<TableRef>) -> Plan {
     let column = match table {
         Some(table) => ColumnRef::new("title").in_table(table),

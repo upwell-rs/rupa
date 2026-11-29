@@ -8,7 +8,7 @@ use serde::de::{Deserialize, Deserializer, Error as _};
 use serde::{Serialize, Serializer};
 
 use crate::error::DecodeError;
-use crate::expr::IntoOperand;
+use crate::expr::{CastTarget, IntoOperand};
 use crate::ir::ExprNode;
 use crate::schema::ColumnType;
 use crate::value::{Comparable, ScalarColumn, SqlType, Text, Value};
@@ -166,6 +166,12 @@ impl<const N: usize> IntoOperand<VarChar<N>> for String {
 impl<const N: usize> Comparable for VarChar<N> {}
 
 impl<const N: usize> Text for VarChar<N> {}
+
+impl<const N: usize> CastTarget for VarChar<N> {
+    fn cast_node(expr: ExprNode) -> ExprNode {
+        ExprNode::VarCharCast(Box::new(expr), Self::LENGTH)
+    }
+}
 
 impl<const N: usize> ScalarColumn for VarChar<N> {
     type Base = Self;

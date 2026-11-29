@@ -65,6 +65,14 @@ pub(crate) trait Syntax {
     /// `inner` (already rendered) converted to `ty`.
     fn cast(&self, inner: &str, ty: SqlType) -> Result<String, RenderError>;
 
+    /// Written before the operand of a cast to text of at most `len`
+    /// characters, which keeps the first `len` characters of longer text.
+    fn varchar_cast_open(&self, out: &mut String);
+
+    /// Written after the operand of a cast to text of at most `len`
+    /// characters.
+    fn varchar_cast_close(&self, len: u32, out: &mut String);
+
     /// Writes a path into the already-rendered JSON column `column`.
     /// `as_text` must give SQL `NULL` for a missing key or a JSON `null`.
     fn json_path(
