@@ -14,13 +14,12 @@ note: required for `Pair` to implement `rupa::rupa_core::Joined<(User, Option<Us
    |                 ------ type parameter would need to implement `rupa::rupa_core::Joined<(User, Option<User>), ((_, _),)>`
  8 | pub struct Pair { #[from(User::id)] id: i64 }
    |            ^^^^
-   = help: consider manually implementing `rupa::rupa_core::Joined<(User, Option<User>), ((_, _),)>` to avoid undesired bounds caused by "imperfect derives"
-   = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
 note: required by a bound in `IntoJoined::<R, V>::all`
   --> $WORKSPACE/crates/rupa-core/src/join/merged.rs
    |
+   | impl<R, V: FromRow> IntoJoined<R, V> {
+...
    |     pub fn all<M>(self) -> Query<Vec<V>>
-   |            --- required by a bound in this associated function
    |     where
    |         V: Joined<R, M>,
    |            ^^^^^^^^^^^^ required by this bound in `IntoJoined::<R, V>::all`
@@ -45,13 +44,12 @@ note: required for `Pair` to implement `rupa::rupa_core::Joined<(User, Option<Us
    |                 ------ type parameter would need to implement `rupa::rupa_core::Joined<(User, Option<User>), ((_, _),)>`
  8 | pub struct Pair { #[from(User::id)] id: i64 }
    |            ^^^^
-   = help: consider manually implementing `rupa::rupa_core::Joined<(User, Option<User>), ((_, _),)>` to avoid undesired bounds caused by "imperfect derives"
-   = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
 note: required by a bound in `IntoJoined::<R, V>::all`
   --> $WORKSPACE/crates/rupa-core/src/join/merged.rs
    |
+   | impl<R, V: FromRow> IntoJoined<R, V> {
+...
    |     pub fn all<M>(self) -> Query<Vec<V>>
-   |            --- required by a bound in this associated function
    |     where
    |         V: Joined<R, M>,
    |            ^^^^^^^^^^^^ required by this bound in `IntoJoined::<R, V>::all`

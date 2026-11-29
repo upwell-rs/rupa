@@ -15,8 +15,9 @@ help: the trait `RowKey` is implemented for `Keyed<I>`
 note: required by a bound in `UpdateBuilder::<E>::one`
  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
   |
+  | impl<E: Relation> UpdateBuilder<E> {
+  |     /// Updates the row `value` identifies: a full entity, or a patch with an id.
   |     pub fn one<V: Updatable<E>>(mut self, value: &V) -> Self
-  |            --- required by a bound in this associated function
   |     where
   |         V::Key: RowKey,
   |                 ^^^^^^ required by this bound in `UpdateBuilder::<E>::one`
