@@ -205,6 +205,21 @@ fn timeouts_past_the_longest_wait_are_refused_before_waiting() {
         .expect("free");
 }
 
+#[test]
+fn a_new_lock_table_starts_a_clean_session() {
+    let key = LockKey::new(STACK, 1);
+    let (_table, mut db, _) = sessions();
+
+    rupa_core::tx::TxConnection::poison(&db);
+    db.with_lock_table(LockTable::new());
+
+    assert!(!rupa_core::tx::TxConnection::is_dirty(&db));
+    assert!(
+        db.try_lock_session(key).expect("not poisoned").is_some(),
+        "the old session's state is gone with it"
+    );
+}
+
 #[cfg(feature = "async")]
 mod asynchronous {
     use std::future::Future;
@@ -392,5 +407,39 @@ mod asynchronous {
         });
 
         assert_eq!(table.held(), 0);
+    }
+
+    #[test]
+    fn a_waiter_registers_once_and_leaves_when_cancelled() {
+        let key = LockKey::new(STACK, 1);
+        let (table, first, second) = sessions();
+        let _deadline = Deadline::new(
+            "a_waiter_registers_once_and_leaves_when_cancelled",
+            LOCK_DEADLINE,
+        );
+        let held = pollster::block_on(first.lock_session(key)).expect("taken");
+
+        {
+            let mut wait = pin!(second.lock_session(key));
+            let mut cx = Context::from_waker(Waker::noop());
+
+            for _ in 0..3 {
+                assert!(wait.as_mut().poll(&mut cx).is_pending());
+            }
+
+            assert_eq!(
+                table.waiting(),
+                1,
+                "the same waker is kept, not pushed again"
+            );
+        }
+
+        assert_eq!(
+            table.waiting(),
+            0,
+            "a cancelled wait leaves no waker behind"
+        );
+
+        pollster::block_on(held.unlock()).expect("released");
     }
 }

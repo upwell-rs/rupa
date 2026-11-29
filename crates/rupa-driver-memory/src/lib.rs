@@ -97,9 +97,11 @@ impl MemoryDb {
 
     /// Takes advisory locks on `table`, as a new session, so that they
     /// contend with those of the other databases on it. Locks held on the
-    /// previous table are released.
+    /// previous table are released, and so is what the session owed or
+    /// recorded about them (a poison included).
     pub fn with_lock_table(&mut self, table: LockTable) -> &mut Self {
         self.session = Session::new(table);
+        self.locks = LockState::new(DialectId::Memory);
 
         self
     }

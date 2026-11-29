@@ -36,6 +36,10 @@ pub enum MemoryError {
     /// The rows did not fit the query's result type.
     #[error(transparent)]
     Result(#[from] ResultError),
+    /// A timed advisory-lock wait could not start its timer thread (the
+    /// OS refused one); nothing was taken.
+    #[error("could not start the advisory-lock timer thread: {0}")]
+    LockTimer(String),
     /// A write inside a read-only transaction.
     #[error("cannot write in a read-only transaction")]
     ReadOnly,
