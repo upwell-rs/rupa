@@ -8,9 +8,9 @@
 //! them with an explicit [`SchemaOp::CreateExtension`](crate::schema::SchemaOp::CreateExtension).
 
 use super::{Gin, Gist, IndexKind, IndexMethod};
-use crate::column::{Json, JsonColumn, Scalar};
+use crate::column::{JsonColumn, JsonKind, Scalar};
 use crate::dialect::DialectId;
-use crate::value::Json as JsonValue;
+use crate::value::Json;
 use crate::varchar::VarChar;
 
 /// A database extension a schema object depends on, such as PostgreSQL's
@@ -170,7 +170,7 @@ pub trait IndexableWith<O> {}
 /// that implement this.
 pub trait JsonOpClass {}
 
-/// Whether a column handle of kind `Self` ([`Scalar`] or [`Json`]) holding
+/// Whether a column handle of kind `Self` ([`Scalar`] or [`JsonKind`]) holding
 /// `T` can be indexed through class `O`: scalar columns through
 /// [`IndexableWith`], JSON columns through [`JsonOpClass`].
 #[diagnostic::on_unimplemented(
@@ -182,7 +182,7 @@ pub trait IndexableColumnWith<O, T> {}
 
 impl<O, T: IndexableWith<O>> IndexableColumnWith<O, T> for Scalar {}
 
-impl<O: JsonOpClass, T> IndexableColumnWith<O, T> for Json {}
+impl<O: JsonOpClass, T> IndexableColumnWith<O, T> for JsonKind {}
 
 /// Trigram matching from PostgreSQL's `pg_trgm` extension:
 /// `gin_trgm_ops` for `Gin` and `gist_trgm_ops` for `Gist`, over text. The
@@ -240,9 +240,9 @@ impl OpClass<Gist> for BtreeGist {
 
 impl JsonOpClass for JsonbPathOps {}
 
-impl<T: JsonColumn> IndexableWith<JsonbPathOps> for JsonValue<T> {}
+impl<T: JsonColumn> IndexableWith<JsonbPathOps> for Json<T> {}
 
-impl<T: JsonColumn> IndexableWith<JsonbPathOps> for Option<JsonValue<T>> {}
+impl<T: JsonColumn> IndexableWith<JsonbPathOps> for Option<Json<T>> {}
 
 impl IndexableWith<TrgmOps> for String {}
 

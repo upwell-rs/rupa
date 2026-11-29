@@ -91,9 +91,9 @@ pub use rupa_core::tx::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxCo
 pub use rupa_core::tx::{IsolationLevel, Transaction, Transactional, Tx, TxConnection, TxOptions};
 pub use rupa_core::{
     BytesTooLong, Column, Connection, Deletable, DynRepository, Dynamic, Entity, Expr, ExprOps,
-    FromRow, Gettable, Insertable, Json, Keyed, NoKey, Query, Reference, Relation, Scalar, SqlType,
-    TooLong, Updatable, Value, VarBinary, VarChar, bind, delete, get, insert, json, raw, select,
-    update,
+    FromRow, Gettable, Insertable, Json, JsonKind, Keyed, NoKey, Query, Reference, Relation,
+    Scalar, SqlType, TooLong, Updatable, Value, VarBinary, VarChar, bind, delete, get, insert,
+    json, raw, select, update,
 };
 pub use rupa_macros::{
     Deletable, Entity, Gettable, Insertable, Joined, Updatable, on, query, repository, table,

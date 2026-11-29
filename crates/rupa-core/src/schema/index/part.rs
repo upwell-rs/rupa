@@ -1,5 +1,5 @@
 use super::{IndexKind, IndexableColumn, OperatorClass};
-use crate::column::{Column, Json, Scalar};
+use crate::column::{Column, JsonKind, Scalar};
 use crate::entity::Relation;
 use crate::expr::Expr;
 use crate::ir::TableRef;
@@ -7,7 +7,7 @@ use crate::schema::{ColumnDef, ColumnType, DdlExpr};
 use crate::value::ScalarColumn;
 
 /// The type an expression evaluates to, as an index part: the kind of column
-/// it stands in for ([`Scalar`] or [`Json`]) and its column type.
+/// it stands in for ([`Scalar`] or [`JsonKind`]) and its column type.
 pub trait ExprResult: 'static {
     /// The column kind the result is indexed as.
     type Kind;
@@ -23,13 +23,13 @@ impl<T: ScalarColumn> ExprResult for T {
 }
 
 impl ExprResult for serde_json::Value {
-    type Kind = Json;
+    type Kind = JsonKind;
 
     const COLUMN_TYPE: ColumnType = ColumnType::Json;
 }
 
 impl ExprResult for Option<serde_json::Value> {
-    type Kind = Json;
+    type Kind = JsonKind;
 
     const COLUMN_TYPE: ColumnType = ColumnType::Json;
 }

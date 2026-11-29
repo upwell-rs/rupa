@@ -1,7 +1,7 @@
 //! The conformance entities, derived.
 
 use chrono::{DateTime, Utc};
-use rupa::core::value::Json;
+use rupa::Json;
 use rupa::prelude::*;
 use rupa::{VarBinary, VarChar};
 use serde::{Deserialize, Serialize};

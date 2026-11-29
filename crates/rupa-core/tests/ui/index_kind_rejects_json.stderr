@@ -14,7 +14,7 @@ help: the following other types implement trait `JsonIndexKind`
   |
   | impl JsonIndexKind for Gin {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `Gin`
-  = note: required for `rupa_core::Json` to implement `IndexableColumn<Gist, Prefs>`
+  = note: required for `JsonKind` to implement `IndexableColumn<Gist, Prefs>`
 note: required by a bound in `rupa_core::schema::IndexKind::on`
  --> src/schema/index/mod.rs
   |

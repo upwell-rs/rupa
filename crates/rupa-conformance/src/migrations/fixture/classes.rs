@@ -1,8 +1,8 @@
 //! Operator-class indexes and typed JSON documents, and the plans that create
 //! them.
 
+use rupa::Json;
 use rupa::VarChar;
-use rupa::core::value::Json;
 use rupa::migrate::Plan;
 use rupa::migrate::schema::{
     BtreeGist, Extension, Gin, Gist, IndexKind, JsonbPathOps, Table, TrgmOps,

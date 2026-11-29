@@ -497,7 +497,7 @@ NOT EXISTS`); `drop_extension` is the reverse. Without that step PostgreSQL
 rejects the class when the migration runs.
 
 ```rust,ignore
-use rupa::core::value::Json;
+use rupa::Json;
 use rupa::migrate::schema::{BtreeGist, Extension, Gin, Gist, IndexKind, JsonbPathOps, TrgmOps};
 
 Plan::new()
@@ -529,7 +529,7 @@ index without classes encodes exactly as before classes existed.
 
 #### Typed JSON values
 
-`rupa::core::value::Json<T>` holds a serde document as a scalar column of type
+`rupa::Json<T>` (defined at `rupa::core::value::Json`) holds a serde document as a scalar column of type
 `ColumnType::Json` (`JSONB`, `JSON`, `TEXT`). A plain serde field is already
 stored as JSON; `Json<T>` states it in the type, so it also works where a
 scalar is expected: literal tables (`schema::column::<Json<Meta>>("doc")`),

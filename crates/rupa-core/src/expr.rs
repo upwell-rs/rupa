@@ -9,7 +9,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Not;
 
-use crate::column::{Column, IsJson, Json, Scalar};
+use crate::column::{Column, IsJson, JsonKind, Scalar};
 use crate::ir::{BinOp, ColumnRef, DslCall, DslFnDef, ExprNode, OrderBy, PathSeg, UnOp};
 use crate::value::{ScalarColumn, SqlType};
 
@@ -165,7 +165,7 @@ impl IntoExpr<serde_json::Value> for Expr<Option<serde_json::Value>> {
     }
 }
 
-impl<E, T> IntoExpr<serde_json::Value> for Column<E, T, Json> {
+impl<E, T> IntoExpr<serde_json::Value> for Column<E, T, JsonKind> {
     fn into_node(self) -> ExprNode {
         ExprNode::Column(self.column_ref())
     }
@@ -356,7 +356,7 @@ impl<E, T, K> Column<E, T, K> {
 }
 
 // A separate impl so these don't shadow `ExprOps` on scalar columns.
-impl<E, T> Column<E, T, Json> {
+impl<E, T> Column<E, T, JsonKind> {
     /// SQL `NULL` test (not JSON `null`).
     pub fn is_null(self) -> Expr<bool> {
         Expr::from_node(ExprNode::Unary(

@@ -46,7 +46,7 @@ pub mod __macro_support {
     pub use crate::capability::{Deletable, Gettable, Insertable, Keyed, NoKey, Updatable, key_of};
     pub use crate::column::ReadAs;
     pub use crate::column::{
-        Column, ColumnMeta, Encoding, Generated, Json, JsonCodec, Kinded, NullableJsonCodec,
+        Column, ColumnMeta, Encoding, Generated, JsonCodec, JsonKind, Kinded, NullableJsonCodec,
         Reference, Scalar, ScalarCodec, StorageKind, Stored,
     };
     pub use crate::dialect::{Capability, CapabilityMarker, Dialect, DslAvailable, Supports, caps};
@@ -75,7 +75,7 @@ pub use binary::{BytesTooLong, VarBinary};
 pub use builder::{delete, get, insert, raw, select, update};
 pub use capability::{Deletable, Gettable, Insertable, Keyed, NoKey, RowKey, Updatable};
 pub use column::{
-    Column, ColumnMeta, Dynamic, Generated, Json, ReadAs, Reference, Scalar, StorageKind,
+    Column, ColumnMeta, Dynamic, Generated, JsonKind, ReadAs, Reference, Scalar, StorageKind,
 };
 pub use config::{DbConfig, PoolConfig};
 pub use connection::{Connection, DynConnection, OpenTransaction, RepoOn, TxEnd};
@@ -112,13 +112,14 @@ pub use security::{SecureTransactional, SecureTx, SecurityContext};
 #[cfg(feature = "async")]
 pub use tx::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
 pub use tx::{IsolationLevel, Transaction, Transactional, Tx, TxConnection, TxOptions};
-pub use value::{ScalarColumn, SqlType, Value};
+pub use value::{Json, ScalarColumn, SqlType, Value};
 pub use varchar::{TooLong, VarChar};
 
 /// The names most code needs: `use rupa_core::prelude::*`.
 pub mod prelude {
     pub use crate::{
         Column, Deletable, Entity, Expr, ExprOps, FromRow, Gettable, Insertable, IntoExpr, Json,
-        Query, Relation, Scalar, Updatable, bind, delete, get, insert, raw, select, update,
+        JsonKind, Query, Relation, Scalar, Updatable, bind, delete, get, insert, raw, select,
+        update,
     };
 }

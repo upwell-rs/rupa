@@ -140,17 +140,17 @@ pub struct Scalar;
 
 /// Type-level kind of JSON columns.
 #[derive(Debug, Clone, Copy)]
-pub struct Json;
+pub struct JsonKind;
 
 /// Selects a type-level kind from a constant, so `#[derive(Entity)]` can name
 /// the kind it inferred at compile time: `<Stored<false> as Kinded>::Kind` is
-/// [`Scalar`], `<Stored<true> as Kinded>::Kind` is [`Json`].
+/// [`Scalar`], `<Stored<true> as Kinded>::Kind` is [`JsonKind`].
 #[derive(Debug, Clone, Copy)]
 pub struct Stored<const JSON: bool>;
 
 /// Maps [`Stored`] to its type-level kind.
 pub trait Kinded {
-    /// [`Scalar`] or [`Json`].
+    /// [`Scalar`] or [`JsonKind`].
     type Kind: KindMarker;
 }
 
@@ -159,10 +159,10 @@ impl Kinded for Stored<false> {
 }
 
 impl Kinded for Stored<true> {
-    type Kind = Json;
+    type Kind = JsonKind;
 }
 
-/// Maps a type-level kind ([`Scalar`], [`Json`]) to its [`StorageKind`].
+/// Maps a type-level kind ([`Scalar`], [`JsonKind`]) to its [`StorageKind`].
 pub trait KindMarker: 'static {
     /// The runtime kind.
     const KIND: StorageKind;
@@ -172,7 +172,7 @@ impl KindMarker for Scalar {
     const KIND: StorageKind = StorageKind::Scalar;
 }
 
-impl KindMarker for Json {
+impl KindMarker for JsonKind {
     const KIND: StorageKind = StorageKind::Json;
 }
 
@@ -183,7 +183,7 @@ impl KindMarker for Json {
 /// Implemented by kinds that support JSON operations (path access,
 /// containment).
 pub trait IsJson {}
-impl IsJson for Json {}
+impl IsJson for JsonKind {}
 
 /// Converts a field's Rust value to and from a [`Value`].
 pub trait Codec<T> {
@@ -239,7 +239,7 @@ impl<T: ScalarColumn> Codec<T> for ScalarCodec<T> {
 }
 
 impl<T: JsonColumn> Codec<T> for JsonCodec<T> {
-    type Kind = Json;
+    type Kind = JsonKind;
     const SQL_TYPE: SqlType = SqlType::Json;
     const NULLABLE: bool = false;
     fn encode(v: &T) -> Value {
@@ -258,7 +258,7 @@ impl<T: JsonColumn> Codec<T> for JsonCodec<T> {
 }
 
 impl<T: JsonColumn> Codec<Option<T>> for NullableJsonCodec<T> {
-    type Kind = Json;
+    type Kind = JsonKind;
     const SQL_TYPE: SqlType = SqlType::Json;
     const NULLABLE: bool = true;
     fn encode(v: &Option<T>) -> Value {

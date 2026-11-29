@@ -16,11 +16,11 @@ impl Doc {
         Column::scalar_in(<Doc as Relation>::TABLE, "slug");
     const OWNER: Column<Doc, Option<i64>, Scalar> =
         Column::scalar_in(<Doc as Relation>::TABLE, "owner");
-    const META: Column<Doc, serde_json::Value, crate::column::Json> =
+    const META: Column<Doc, serde_json::Value, crate::column::JsonKind> =
         Column::json_in(<Doc as Relation>::TABLE, "meta");
-    const TAGS: Column<Doc, Vec<String>, crate::column::Json> =
+    const TAGS: Column<Doc, Vec<String>, crate::column::JsonKind> =
         Column::json_in(<Doc as Relation>::TABLE, "tags");
-    const NOTE: Column<Doc, Option<Vec<String>>, crate::column::Json> =
+    const NOTE: Column<Doc, Option<Vec<String>>, crate::column::JsonKind> =
         Column::nullable_json_in(<Doc as Relation>::TABLE, "note");
 }
 
