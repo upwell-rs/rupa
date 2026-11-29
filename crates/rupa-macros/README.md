@@ -26,6 +26,18 @@ a constant (`__RUPA_<FIELD>_ENCODING`). `Uuid` and the chrono types therefore
 need rupa's `uuid`/`chrono` features (on by default); without them, such a
 field fails as "not a scalar column type" unless marked `#[column(json)]`.
 
+Several `#[id]` fields (up to four) make a composite key: `Entity::Id` is the
+tuple of their types in field order, and `get`, keyed writes and by-id
+repository methods take a tuple key, borrowed part by part
+(`get::<Entry>(&("main", "a.b"))`). A composite key is never generated, and
+a patch's `#[id]` fields must be all of the entity's, in its order.
+`#[entity(foreign_key(fields = (a, b), references = E, relation = name))]`
+declares a foreign key of several fields onto `E`'s composite key: each
+field is checked against the matching part of `E::Id` (its type or an
+`Option` of it), `Table::of` renders it, and `name()` is the relation for
+joins, which join on every part. A single `#[column(references = E)]` onto a
+composite key is a compile error.
+
 `rupa::table!(Accounts = "accounts" { #[id] id: i64, nick: Option<String> })`
 declares a table with no row type: a unit marker implementing `Relation`, and
 the same handle constants and `ColumnMeta`s the derive emits. It takes
