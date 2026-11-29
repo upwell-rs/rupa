@@ -79,6 +79,7 @@ impl RowError {
 /// Rows or an affected-row count could not be shaped into the query's result
 /// type, or the query was refused before it ran ([`ResultError::Key`]).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
 pub enum ResultError {
     /// `T` expected exactly one row; none matched.
     #[error("expected exactly one row, found none")]
