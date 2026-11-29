@@ -32,6 +32,8 @@ macro_rules! wait {
 mod support;
 #[path = "cases/adoption.rs"]
 mod adoption;
+#[path = "cases/bounded.rs"]
+mod bounded;
 #[path = "cases/commands.rs"]
 mod commands_cases;
 #[path = "cases/constraints.rs"]
