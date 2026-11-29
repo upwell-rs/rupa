@@ -1,5 +1,5 @@
 use rupa::migrate::sync::Session;
-use rupa::migrate::{Catalog, VersionScheme};
+use rupa::migrate::{Catalog, Error, RunError, VersionScheme};
 use rupa_conformance::migrations::fixture::body;
 
 use super::memory_runner;
@@ -150,4 +150,65 @@ fn migration_support_does_not_make_native_transaction_methods_ambiguous() {
 
     let transaction = connection.begin().expect("ordinary native transaction");
     transaction.rollback().expect("ordinary native rollback");
+}
+
+#[test]
+fn triggers_and_views_over_reserved_tables_are_rolled_back() {
+    let scripts = [
+        (
+            "CREATE TABLE users(id INTEGER); CREATE TRIGGER tg AFTER INSERT ON users BEGIN UPDATE '_rupa_migrations' SET owner = NULL; END;",
+            "tg",
+        ),
+        (
+            "CREATE TABLE users(id INTEGER); CREATE VIEW leak AS SELECT * FROM '_rupa_migrations';",
+            "leak",
+        ),
+    ];
+
+    for (sql, object) in scripts {
+        let entries = [body("1", sql)];
+        let catalog = Catalog::new("primary", VersionScheme::Numbered, &entries).expect("catalog");
+
+        let mut connection = memory_runner();
+        let result = connection.apply(&catalog);
+
+        assert!(
+            matches!(
+                &result,
+                Err(RunError::Infrastructure {
+                    source: Error::ReservedReference(name),
+                    ..
+                }) if name == object
+            ),
+            "{sql}: {result:?}"
+        );
+        assert!(connection.history().expect("history").is_empty(), "{sql}");
+        assert_eq!(
+            connection
+                .connection()
+                .query_row(
+                    "SELECT count(*) FROM sqlite_schema WHERE name IN ('users', 'tg', 'leak')",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .expect("schema inspection"),
+            0,
+            "{sql}: the body rolled back"
+        );
+    }
+}
+
+#[test]
+fn triggers_and_views_over_user_tables_commit() {
+    let entries = [body(
+        "1",
+        "CREATE TABLE users(id INTEGER, note TEXT); CREATE TRIGGER tg AFTER INSERT ON users BEGIN UPDATE users SET note = 'rupa_' WHERE id = NEW.id; END; CREATE VIEW named AS SELECT id FROM users;",
+    )];
+    let catalog = Catalog::new("primary", VersionScheme::Numbered, &entries).expect("catalog");
+
+    let mut connection = memory_runner();
+
+    connection
+        .apply(&catalog)
+        .expect("a trigger and a view over user tables");
 }

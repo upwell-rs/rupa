@@ -1,5 +1,29 @@
 use super::action::*;
-use super::authorize;
+use super::{authorize, references_reserved};
+
+#[test]
+fn trigger_and_view_bodies_naming_reserved_objects_are_found_in_any_quoting() {
+    let reserved = [
+        "CREATE TRIGGER tg AFTER INSERT ON users BEGIN UPDATE _rupa_migrations SET owner = NULL; END",
+        "CREATE TRIGGER tg AFTER INSERT ON users BEGIN DELETE FROM \"_RUPA_migrations\"; END",
+        "CREATE TRIGGER tg AFTER INSERT ON users BEGIN DELETE FROM [_rupa_migrations]; END",
+        "CREATE TRIGGER tg AFTER INSERT ON users BEGIN DELETE FROM `_rupa_migrations`; END",
+        "CREATE TRIGGER tg AFTER INSERT ON users BEGIN UPDATE '_rupa_migrations' SET owner = NULL; END",
+        "CREATE VIEW v AS SELECT * FROM main._rupa_migrations",
+        "CREATE VIEW v AS SELECT 'unterminated",
+    ];
+    let user = [
+        "CREATE TRIGGER tg AFTER INSERT ON users BEGIN UPDATE users SET note = 'rupa_'; END",
+        "CREATE VIEW v AS SELECT id AS app_rupa_id FROM \"users\"",
+    ];
+
+    for definition in reserved {
+        assert!(references_reserved(definition), "{definition}");
+    }
+    for definition in user {
+        assert!(!references_reserved(definition), "{definition}");
+    }
+}
 
 #[test]
 fn user_objects_in_main_are_allowed() {

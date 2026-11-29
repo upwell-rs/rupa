@@ -26,6 +26,12 @@ pub enum Error<E: std::error::Error + 'static> {
     /// `Migration` impl does not provide `down`. Its attempt was rolled back.
     #[error("migration {0} declares a down body that its Migration impl does not provide")]
     MissingDown(Version),
+    /// A SQLite body left a trigger or view in `main` whose definition names
+    /// a reserved `_rupa_` object, here the trigger or view's name. Triggers
+    /// and views run later without the migration authorizer, so the
+    /// attempt was rolled back.
+    #[error("SQLite trigger or view {0:?} references a reserved _rupa_ name")]
+    ReservedReference(String),
     /// A cooperative runner already owns the target, possibly after interruption.
     #[error(
         "migration target has an existing owner; stop the old runner and reconcile before recovery"

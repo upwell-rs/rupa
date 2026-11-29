@@ -1517,7 +1517,13 @@ SQLite driver: rusqlite installs it through its authorizer hook, sqlx (which has
 none) through the raw connection handle. The SQLite grammar also refuses
 `_rupa_`-prefixed words and quoted identifiers before dispatch
 (`ScriptRule::ReservedName`), because the authorizer never sees the new name of
-`ALTER TABLE … RENAME TO`. PostgreSQL and MySQL use the grammar
+`ALTER TABLE … RENAME TO`. The authorizer also sees only a trigger's name and
+table and a view's name when they are created, and both run later on
+connections without it. So before an attempt commits, the SQLite session lexes
+the stored definition of every trigger and view in `main`; one naming a
+`_rupa_` object as a word, quoted identifier or string literal (SQLite reads
+`UPDATE '_rupa_migrations' …` as a table name) fails the attempt with
+`Error::ReservedReference`, exit code 7, and rolls it back. PostgreSQL and MySQL use the grammar
 above. This is an ownership API,
 not a sandbox against trusted Rust independently doing IO or opening connections.
 
