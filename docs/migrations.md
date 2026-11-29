@@ -386,6 +386,24 @@ an exact `CHECK (length(col) = N)` on MySQL (enforced from MySQL 8.0.16), and
 a value of any other length is refused on every dialect. Its limit is
 `VARBINARY`'s 65,535 bytes.
 
+The check is unnamed, so MySQL names it `<table>_chk_<n>` and renames it with
+its table. Run rendered DDL that carries such a check as plain text: MySQL
+loses the generated name when a cached prepared `CREATE TABLE` or `ADD COLUMN`
+runs again (`ERROR 1059`). rupa's runners send planned schema operations and
+SQL scripts as plain text on both MySQL drivers (`query_drop` on
+`rupa-driver-mysql`, `sqlx::raw_sql` on `rupa-driver-sqlx`); typed statements
+in a Rust migration go through prepared statements, so DDL belongs in
+`context.script(..)` or a planned operation, not a typed `raw()` statement.
+
+> **Known limitation.** MySQL refuses to rename a column that a `CHECK` uses
+> (`ERROR 3959: Check constraint '..' uses column '..', hence column cannot be
+> dropped or renamed`), so `RENAME COLUMN` of a `[u8; N]` column fails on
+> MySQL when it is applied. Until the engine rewrites the column's checks
+> around the rename, drop the column and add it again under the new name, or
+> rename it in a native step that drops the check, renames the column and
+> adds the check again. `VarBinary<N>` and `VarChar<N>` columns have no check
+> on MySQL and rename normally.
+
 Because the handle carries the length, `Index::on("users_email", User::EMAIL)`,
 a unique index over a `VarBinary<N>` or `[u8; N]` field and a primary key over
 either build on MySQL too, while the same index over a plain `String` or
