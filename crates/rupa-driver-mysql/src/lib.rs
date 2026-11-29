@@ -61,6 +61,7 @@ use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::tx::{PendingRollback, Transactional, Tx, TxConnection, TxOptions, TxSlot};
 use rupa_core::{DialectId, MySql};
+use rupa_sql::script::{Backslash, Grammar, Script};
 
 #[cfg(feature = "dynamic")]
 pub use driver::MySqlDriver;
@@ -68,6 +69,10 @@ pub use error::MySqlError;
 #[cfg(feature = "pool")]
 pub use pool::{MySqlConn, MySqlManager, MySqlPool, MySqlPoolTx};
 use value::{MyRows, to_mysql};
+
+/// How [`MySqlExecutor::script`] reads a script: the session's `sql_mode`
+/// may have been changed by the script or the caller, so it is not assumed.
+const SCRIPT: Grammar = Grammar::MySql(Backslash::Unknown);
 
 /// A transaction (or savepoint) on a [`MySqlExecutor`]. Rolled back when
 /// dropped without `commit`.
@@ -125,8 +130,17 @@ impl MySqlExecutor {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Runs a `;`-separated script statement by statement (no
-    /// multi-statement protocol). For DDL and fixtures; values are not bound.
+    /// Runs a script statement by statement (no multi-statement protocol).
+    /// For DDL and fixtures; values are not bound.
+    ///
+    /// The script is split as the `mysql` client does: `;` inside quotes,
+    /// quoted identifiers and comments stays in its statement, and
+    /// `DELIMITER` lines set another terminator for routine and trigger
+    /// bodies. Whatever cannot be split exactly fails with
+    /// [`MySqlError::Script`] before anything is sent: an unterminated quote,
+    /// a `BEGIN … END` body without `DELIMITER` lines, and a backslash right
+    /// before a closing quote, since the session's `NO_BACKSLASH_ESCAPES`
+    /// decides where that string ends (double the quote instead).
     pub fn script(&self, sql: &str) -> Result<(), MySqlError> {
         script(&mut self.lock(), sql)
     }
@@ -216,9 +230,9 @@ impl MySqlExecutor {
     }
 }
 
-/// Runs a `;`-separated script on `conn`, statement by statement.
+/// Runs a script on `conn`, statement by statement, once all of it split.
 fn script(conn: &mut mysql::Conn, sql: &str) -> Result<(), MySqlError> {
-    for statement in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+    for statement in Script::parse(sql, SCRIPT)?.statements() {
         conn.query_drop(statement)?;
     }
 
