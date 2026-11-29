@@ -79,7 +79,7 @@ fn malformed_entries_fail_instead_of_being_skipped() {
 
 #[test]
 fn names_and_inputs_the_runtime_would_reject_fail_the_build() {
-    let cases: [RejectedCase; 6] = [
+    let cases: [RejectedCase; 5] = [
         (&[("1_self_.sql", "SELECT 1;")], |e| {
             matches!(e, Error::ReservedName(_))
         }),
@@ -92,13 +92,6 @@ fn names_and_inputs_the_runtime_would_reject_fail_the_build() {
         (&[("1_self.rs", "pub struct S;")], |e| {
             matches!(e, Error::ReservedName(_))
         }),
-        (
-            &[
-                ("2_data/mod.rs", "pub struct Data;"),
-                ("2_data/we:ird.txt", "x"),
-            ],
-            |e| matches!(e, Error::InputPath(p) if p == "2_data/we:ird.txt"),
-        ),
         (&[("3_lone_cr.sql", "SELECT 1;\rSELECT 2;")], |e| {
             matches!(e, Error::CarriageReturn(_))
         }),
@@ -157,7 +150,7 @@ fn symbolic_links_are_rejected() {
 }
 
 #[test]
-fn directory_migrations_hash_every_private_file_without_doc_headers() {
+fn a_directory_migration_is_described_by_its_root_and_reported_by_its_path() {
     let fixture = Fixture::new(&[
         (
             "3_add_slugs/mod.rs",
@@ -173,22 +166,11 @@ fn directory_migrations_hash_every_private_file_without_doc_headers() {
     let artifacts = fixture
         .discover(VersionScheme::Numbered)
         .expect("directory migration");
-    let Body::Rust { inputs, .. } = &artifacts[0].body else {
-        panic!("expected a Rust migration");
-    };
-    let inputs: Vec<_> = inputs
-        .iter()
-        .map(|i| (i.path.as_str(), i.contents.as_str()))
-        .collect();
 
     assert_eq!(artifacts[0].description, "Add slugs.");
-    assert_eq!(
-        inputs,
-        [
-            ("3_add_slugs/data/words.txt", "alpha\n"),
-            ("3_add_slugs/mod.rs", "mod slug;\npub struct AddSlugs;\n"),
-            ("3_add_slugs/slug.rs", "pub(super) fn slugify() {}\n"),
-        ]
+    assert!(
+        matches!(&artifacts[0].body, Body::Rust { source, .. } if source == "3_add_slugs/mod.rs"),
+        "{artifacts:?}"
     );
 }
 
@@ -259,7 +241,7 @@ fn planned_rust_migrations_are_identified_by_their_plan() {
 
     for artifact in &artifacts {
         assert!(
-            matches!(&artifact.body, Body::Rust { kind, inputs, .. } if kind.planned && inputs.is_empty()),
+            matches!(&artifact.body, Body::Rust { kind, .. } if kind.planned),
             "{artifact:?}"
         );
     }
@@ -270,6 +252,8 @@ fn planned_rust_migrations_are_identified_by_their_plan() {
         "V4IndexSlugs(__rupa_migrate::Planned<m4_index_slugs::IndexSlugs>),",
         "Migrations::V5Tags(__rupa_migrate::Planned(m5_tags::Tags)),",
         "inputs: &[],",
+        "::std::option::Option::Some(\"4_index_slugs.rs\")",
+        "::std::option::Option::Some(\"5_tags/mod.rs\")",
     ] {
         assert!(
             source.contains(expected),

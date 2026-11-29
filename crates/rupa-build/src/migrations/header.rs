@@ -46,7 +46,8 @@ impl Split<'_> {
 /// that line and every later header line form the YAML frontmatter, with the
 /// marker and one following space removed so indentation is kept. The body
 /// keeps every remaining byte, so the runner executes and hashes exactly what
-/// follows the header; editing only the description keeps the checksum.
+/// follows a SQL script's header; editing only the description keeps the
+/// checksum.
 pub(super) fn split<'a>(source: &'a str, marker: &str) -> Split<'a> {
     let mut lines = Vec::new();
     let mut frontmatter: Option<String> = None;

@@ -120,7 +120,7 @@ fn artifact_module(out: &mut String, artifact: &Artifact) -> Result<(), Error> {
 
             let mut block = String::new();
 
-            info(&mut block, &runtime, &name, artifact, &inputs, false);
+            info(&mut block, &runtime, &name, artifact, &inputs, None, false);
 
             for line in block.lines() {
                 match line {
@@ -151,20 +151,10 @@ fn artifact_module(out: &mut String, artifact: &Artifact) -> Result<(), Error> {
         }
         Body::Rust {
             module: path,
-            inputs,
+            source,
             kind,
         } => {
             let path = path.to_str().ok_or_else(|| Error::Utf8(path.clone()))?;
-            let inputs = inputs
-                .iter()
-                .map(|i| {
-                    format!(
-                        "{RUNTIME}::ArtifactInput::new({:?}, {:?})",
-                        i.path, i.contents
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
 
             if !artifact.documented {
                 emit!(out, "#[doc = {description:?}]");
@@ -177,7 +167,8 @@ fn artifact_module(out: &mut String, artifact: &Artifact) -> Result<(), Error> {
                 RUNTIME,
                 &type_path(artifact),
                 artifact,
-                &inputs,
+                "",
+                Some(source.as_str()),
                 kind.down,
             );
         }
@@ -186,14 +177,16 @@ fn artifact_module(out: &mut String, artifact: &Artifact) -> Result<(), Error> {
     Ok(())
 }
 
-/// The `MigrationInfo` impl; `imperative_down` declares a scripted
-/// migration's `down` body.
+/// The `MigrationInfo` impl. A Rust migration declares no `inputs`, since
+/// its code is never hashed, and names its `source` for reports instead;
+/// `imperative_down` declares a scripted migration's `down` body.
 fn info(
     out: &mut String,
     runtime: &str,
     name: &str,
     artifact: &Artifact,
     inputs: &str,
+    source: Option<&str>,
     imperative_down: bool,
 ) {
     emit!(out, "impl {runtime}::MigrationInfo for {name} {{");
@@ -226,6 +219,16 @@ fn info(
     emit!(out, "        }};\n");
     emit!(out, "        &INFO");
     emit!(out, "    }}");
+
+    if let Some(source) = source {
+        emit!(out, "");
+        emit!(
+            out,
+            "    fn source(&self) -> ::std::option::Option<&'static str> {{"
+        );
+        emit!(out, "        ::std::option::Option::Some({source:?})");
+        emit!(out, "    }}");
+    }
 
     if imperative_down {
         emit!(out, "");

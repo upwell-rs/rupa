@@ -24,8 +24,9 @@ pub enum Error {
     /// A path or migration source is not valid UTF-8.
     #[error("{0} is not valid UTF-8")]
     Utf8(PathBuf),
-    /// Inputs must be regular files, so the checksum covers what is compiled.
-    #[error("{0} is a symbolic link; migration inputs must be regular files")]
+    /// Migration files must be regular files, so none points outside the
+    /// migration directory.
+    #[error("{0} is a symbolic link; migration files must be regular files")]
     Symlink(PathBuf),
     /// The entry does not follow the migration naming grammar.
     #[error(
@@ -66,10 +67,11 @@ pub enum Error {
     /// The name would generate the reserved type name `Self`.
     #[error("{0}: this name cannot be used because its migration type would be `Self`")]
     ReservedName(PathBuf),
-    /// A logical input path the runtime catalog would reject.
+    /// A SQL input path the runtime catalog would reject.
     #[error("{0:?} is not a portable input path; components must not contain ':' or '\\'")]
     InputPath(String),
-    /// A lone carriage return the runtime catalog would reject.
+    /// A lone carriage return in a SQL script, which the runtime catalog
+    /// would reject.
     #[error("{0} contains a lone carriage return")]
     CarriageReturn(PathBuf),
     /// The file name's version is invalid for the configured scheme.
@@ -102,7 +104,7 @@ pub enum Error {
         /// The parser's message.
         message: String,
     },
-    /// A Rust migration reaches outside its own immutable source closure.
+    /// A Rust migration reaches outside its own files.
     #[error("{path}: {violation}")]
     Isolation {
         /// Logical path of the source.
@@ -114,8 +116,10 @@ pub enum Error {
 
 /// Code in a Rust migration that depends on something outside its own files.
 ///
-/// Such code is neither hashed nor frozen with the migration, so a later
-/// change to it would silently change what an already-applied migration does.
+/// Such code is not frozen with the migration, so a later change to it would
+/// silently change what the migration does on a database it has not run on
+/// yet. The checksum cannot catch that: it never covers a scripted
+/// migration's code.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum Violation {
@@ -132,7 +136,7 @@ pub enum Violation {
     PathAttribute,
     /// A single-file migration declares an out-of-line module.
     #[error(
-        "out-of-line `mod {0};` needs a directory migration (`<version>_<name>/mod.rs`) so its file is part of the checksum"
+        "out-of-line `mod {0};` needs a directory migration (`<version>_<name>/mod.rs`) so its file stays with the migration"
     )]
     OutOfLineModule(String),
     /// An `include*!` path leaves the migration's files.

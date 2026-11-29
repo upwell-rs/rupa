@@ -142,12 +142,24 @@ fn descriptions_come_from_file_headers_and_inputs_exclude_them() {
         "a SQL migration's down file is part of its artifact"
     );
     assert!(
-        infos[4].inputs.is_empty(),
-        "a planned migration is identified by its plan, not its source"
+        [infos[1], infos[2], infos[4]]
+            .iter()
+            .all(|i| i.inputs.is_empty()),
+        "a Rust migration's code is never checksummed: its plan or metadata identifies it"
     );
     assert_eq!(
-        infos[2].inputs.iter().map(|i| i.path).collect::<Vec<_>>(),
-        ["0003_add_slugs/mod.rs", "0003_add_slugs/slug.rs"]
+        ENTRIES
+            .iter()
+            .map(MigrationInfo::source)
+            .collect::<Vec<_>>(),
+        [
+            Some("0001_create_notes.sql"),
+            Some("0002_normalize_titles.rs"),
+            Some("0003_add_slugs/mod.rs"),
+            Some("0003_notes_with_slugs.sql"),
+            Some("0004_create_tags.rs"),
+        ],
+        "reports still name each migration's source"
     );
     assert!(
         infos

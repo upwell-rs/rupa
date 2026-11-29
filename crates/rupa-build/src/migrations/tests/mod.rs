@@ -7,6 +7,7 @@ mod discovery;
 mod down;
 mod frontmatter;
 mod header;
+mod identity;
 mod isolation;
 mod snapshots;
 

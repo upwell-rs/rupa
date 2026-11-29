@@ -21,6 +21,9 @@ pub(super) enum Layout<'a> {
 
 /// Rejects code that depends on anything outside the migration's own files.
 ///
+/// This guards against drift, not the checksum, which never covers a
+/// scripted migration's code: a migration that reaches the crate's current
+/// types or files behaves differently on a fresh database once they change.
 /// Dependencies on other crates remain allowed: they are explicit Cargo
 /// dependencies rather than evolving application modules reached by accident.
 pub(super) fn check(logical: &str, source: &str, layout: Layout<'_>) -> Result<(), Error> {
@@ -166,7 +169,7 @@ impl Checker<'_> {
     }
 
     /// Checks the arguments of an `include*!` call: a string literal that
-    /// stays inside the migration's hashed files.
+    /// stays inside the migration's own directory.
     fn include(&mut self, arguments: TokenStream) {
         let rendered = arguments.to_string();
         let Ok(literal) = syn::parse2::<syn::LitStr>(arguments) else {
@@ -339,7 +342,7 @@ fn path_separator(trees: &[TokenTree], index: usize) -> bool {
 }
 
 /// Whether an `include*!` path, relative to the including file, stays within the
-/// migration's hashed files; dotfiles are never hashed, so they count as outside.
+/// migration's directory.
 fn stays_inside(relative: &[String], include: &str) -> bool {
     let mut stack: Vec<&str> = relative[..relative.len() - 1]
         .iter()
@@ -358,7 +361,6 @@ fn stays_inside(relative: &[String], include: &str) -> bool {
                     return false;
                 }
             }
-            name if name.starts_with('.') => return false,
             name => stack.push(name),
         }
     }
