@@ -6,6 +6,8 @@
 use rupa::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub mod allocs;
+
 /// A JSON column.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Prefs {
