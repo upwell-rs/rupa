@@ -1241,7 +1241,12 @@ and recovers with its own dialect's checksum, and `validate --engine <engine>`
 checks that engine's lowering. `Catalog::new` lowers nothing: a lowering that
 fails or panics on a dialect you never target cannot break the catalog, and
 the checksum on each dialect is computed when first needed. The wording of a
-missing lowering's error is never hashed.
+missing lowering's error is never hashed. A lowering that panics on the
+session's dialect is a bug in it, not a crash of the command: every session
+command computes its dialect's checksums before it touches the target and
+fails with `ValidationError::Lowering`, naming the artifact and the dialect
+(`validate --engine` reports it offline). The outcome is kept, so the lowering
+runs once per dialect. A binary built with `panic = "abort"` aborts instead.
 
 An explicit catalog references individual files with `include_str!`, so Rust
 tracks edits and removals, but additions require a new catalog entry; directory
