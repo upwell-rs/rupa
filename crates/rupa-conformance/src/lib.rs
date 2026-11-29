@@ -5,6 +5,7 @@
 //! Cases are written once, against [`AsyncExecutor`]. Sync drivers run them
 //! through [`Blocking`], which still calls the driver's own `Executor::execute`.
 
+pub mod concurrent;
 pub mod database;
 pub mod deadline;
 pub mod fixture;
@@ -23,10 +24,11 @@ use rupa::prelude::*;
 use rupa::{AsyncExecutor, ExecError};
 use rupa::{AsyncTransaction, AsyncTransactional, IsolationLevel, TxOptions};
 
+pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use fixture::{
-    Document, Item, MYSQL_DDL, NewNote, Note, NotePatch, POSTGRES_DDL, Price, Review,
-    SQLITE_ATTACH, SQLITE_DDL, SetPinned, Token, items, prices, reviews, tokens,
+    Document, Item, MYSQL_DDL, NewNote, NewSetting, Note, NotePatch, POSTGRES_DDL, Price, Review,
+    SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, Token, items, prices, reviews, tokens,
 };
 pub use locks::{
     cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
@@ -88,6 +90,15 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_decimals_order_and_filter_numerically,
         case_decimal_values_bind_in_every_statement,
         case_a_decimal_too_wide_for_its_type_fails_to_decode,
+        case_upsert_inserts_then_updates,
+        case_upsert_do_nothing_keeps_the_row,
+        case_upsert_assignments_read_existing_and_proposed,
+        case_upsert_several_rows,
+        case_upsert_outcome,
+        case_upsert_returning,
+        case_upsert_other_keys_still_conflict,
+        case_upsert_on_constraint,
+        case_upsert_checks_not_null_before_the_conflict,
     );
     cases!(
         joins:
