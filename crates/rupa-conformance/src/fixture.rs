@@ -158,6 +158,9 @@ CREATE TABLE conformance.tokens (
 
 /// MySQL schema (the `conformance` database). A binary collation gives
 /// Postgres-like (case- and accent-sensitive) text comparison and `LIKE`.
+/// The length check is named: the pooled harness re-runs this DDL through
+/// cached prepared statements, and MySQL loses an unnamed check's generated
+/// name when such a statement runs again (error 1059).
 pub const MYSQL_DDL: &str = r#"
 DROP DATABASE IF EXISTS conformance;
 CREATE DATABASE conformance CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
@@ -186,7 +189,7 @@ CREATE TABLE conformance.reviews (
 CREATE TABLE conformance.tokens (
     id      BIGINT PRIMARY KEY,
     slug    VARCHAR(16) NOT NULL,
-    digest  BINARY(4) NOT NULL,
+    digest  VARBINARY(4) NOT NULL CONSTRAINT tokens_digest_length CHECK (length(digest) = 4),
     secret  VARBINARY(8) NOT NULL,
     salt    VARBINARY(8)
 );

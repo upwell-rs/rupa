@@ -31,8 +31,8 @@ fn bounded_bytes_render_per_dialect_with_a_length_check_where_the_type_has_none(
     );
     assert_eq!(
         my,
-        "CREATE TABLE `tokens` (`digest` BINARY(32) NOT NULL, `key` VARBINARY(16) NOT NULL UNIQUE, \
-         `salt` VARBINARY(8), PRIMARY KEY (`digest`))"
+        "CREATE TABLE `tokens` (`digest` VARBINARY(32) NOT NULL CHECK (length(`digest`) = 32), \
+         `key` VARBINARY(16) NOT NULL UNIQUE, `salt` VARBINARY(8), PRIMARY KEY (`digest`))"
     );
     assert_eq!(
         lite,
@@ -58,7 +58,7 @@ fn an_added_bounded_column_keeps_its_length_check() {
     );
     assert_eq!(
         my,
-        "ALTER TABLE `app`.`notes` ADD COLUMN `token` BINARY(16)"
+        "ALTER TABLE `app`.`notes` ADD COLUMN `token` VARBINARY(16) CHECK (length(`token`) = 16)"
     );
     assert_eq!(
         lite,
@@ -84,14 +84,17 @@ fn zero_lengths_are_invalid_everywhere() {
 }
 
 #[test]
-fn mysql_refuses_lengths_beyond_its_binary_types() {
+fn mysql_refuses_lengths_beyond_varbinary() {
     let at_most = |ty| SchemaOp::CreateTable(Table::named("t").column(ColumnDef::new("c", ty)));
-    let [pg_binary, my_binary, lite_binary] = all(&at_most(ColumnType::Binary(256)));
+    let [pg_binary, my_binary, lite_binary] = all(&at_most(ColumnType::Binary(65_536)));
     let [_, my_varbinary, _] = all(&at_most(ColumnType::VarBinary(65_536)));
-    let [_, my_widest_binary, _] = all(&at_most(ColumnType::Binary(255)));
+    let [_, my_widest_binary, _] = all(&at_most(ColumnType::Binary(65_535)));
     let [_, my_widest_varbinary, _] = all(&at_most(ColumnType::VarBinary(65_535)));
 
-    assert_eq!(my_binary, Err(length("c", ColumnType::Binary(256), 255)));
+    assert_eq!(
+        my_binary,
+        Err(length("c", ColumnType::Binary(65_536), 65_535))
+    );
     assert_eq!(
         my_varbinary,
         Err(length("c", ColumnType::VarBinary(65_536), 65_535))
@@ -99,7 +102,7 @@ fn mysql_refuses_lengths_beyond_its_binary_types() {
     assert!(pg_binary.is_ok() && lite_binary.is_ok());
     assert_eq!(
         my_widest_binary.as_deref(),
-        Ok("CREATE TABLE `t` (`c` BINARY(255) NOT NULL)")
+        Ok("CREATE TABLE `t` (`c` VARBINARY(65535) NOT NULL CHECK (length(`c`) = 65535))")
     );
     assert_eq!(
         my_widest_varbinary.as_deref(),
