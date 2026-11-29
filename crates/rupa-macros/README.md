@@ -56,7 +56,9 @@ type, `{Trait}Repo<C>`, over any `Connection` `C`; query methods take `&self`.
 returning a `RepoOn` that borrows the connection, so `Arc<dyn Trait>` runs on
 a transaction without allocating a repository.
 With the `upwell` feature, `#[repository(database = Primary)]` also registers
-the repository as an Upwell provider over that declared database.
+the repository as an Upwell provider over that declared database. The
+generated code names `::rupa_upwell`, so the application depends on
+`rupa-upwell`.
 
 `#[entity(unique_keys(field, (a, b), "name" = (a, b)))]` declares the
 entity's unique keys besides the primary key (`Relation::UNIQUE_KEYS`).
@@ -91,4 +93,4 @@ Bind such values as parameters, or use SQL's doubled quotes for literal quotes.
 | feature | adds |
 |---|---|
 | `async` | `async fn` methods in `#[repository]` (set by the facade's `async`) |
-| `upwell` | `#[repository(database = ..)]` Upwell providers (set by the facade's `upwell-database`) |
+| `upwell` | `#[repository(database = ..)]` Upwell providers (set by `rupa-upwell`'s `database`) |
