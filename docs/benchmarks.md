@@ -193,6 +193,8 @@ Method:
 - The model is `Member { id: i64, email: String, nick: String }`, 100 rows,
   looked up by id and by `email == $email && nick == $nick`. The caller
   borrows the email and nick, so the caller allocates nothing per call.
+  `Handle { name: String, member: i64 }` is looked up by its text id with a
+  `&str` key.
 - The decode case is `FromRow` over a buffered `Vec<Value>` row (no driver).
   Its two allocations are the two `String`s it clones out of the row.
 
@@ -212,6 +214,8 @@ model and setup may differ):
 | case | allocations | bytes | 1.99 |
 |---|---|---|---|
 | build `get::<Member>(&id)` (1 int param) | 4 | 376 | 3 |
+| build `get::<Handle>("handle42")` (`String` id, `&str` key) | 5 | 328 | - |
+| build `get::<Handle>(&"handle42".to_owned())` (the caller's `String` before #85) | 6 | 336 | - |
 | build `email == $e && nick == $n` (2 text params) | 9 | 722 | 9 |
 | render, uncached: `get_by_id` / `email_and_nick` | 5 / 8 | 248 / 402 | 8 |
 | render, through the render cache: `get_by_id` / `email_and_nick` | 1 / 3 | 128 / 154 | - |
@@ -221,6 +225,7 @@ model and setup may differ):
 | `begin` + `rollback` on that `Database` | 6 | 581 | - |
 | SQLite `get_by_id`, `SqliteExecutor` | 13 | 916 | - |
 | SQLite sync repository `by_id` (over the pool) | 13 | 916 | 12 |
+| SQLite sync repository `by_name(&str)` (`String` id) | 13 | 832 | - |
 | SQLite sync repository `email == $e && nick == $n` | 20 | 1303 | 20 |
 | SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 2164 / 2228 | - |
 | SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 2615 | - |
@@ -245,9 +250,14 @@ What they say:
 - **The caller pays 4 allocations to build a lookup by id.** That is one
   more than the 1.99 baseline. The projection `Vec`, the id's `Vec<Value>`
   (`IdValues::id_values`) and the filter's nodes are each allocated per
-  query. Borrowed id keys (upwell-rs/rupa#85) target the id's share. Two
-  text parameters cost 9, because each `&str` becomes an owned
+  query. Two text parameters cost 9, because each `&str` becomes an owned
   `Value::Text`.
+- **A `&str` key spares the caller's `String`** (upwell-rs/rupa#85):
+  building a lookup of a `String` id costs 5 with `get::<Handle>("..")`,
+  where a caller that had to pass `&String` paid 6. The 5 are the int-id
+  lookup's 4 plus the key's one copy into `Value::Text`, which stays until
+  borrowed binding (upwell-rs/rupa#36). A repository method declared with
+  `name: &str` allocates as often as one over an `i64` id (13 either way).
 - **Rendering got cheaper than the baseline (8 → 5),** and a render-cache
   hit costs 1 allocation for `get_by_id` (the `params` vector it returns) and
   3 for two text parameters (the vector and the two cloned strings).
