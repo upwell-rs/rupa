@@ -6,6 +6,7 @@ use std::pin::Pin;
 use super::{Completion, Engine, ExecError, Executor, Outcome};
 use crate::dialect::Dialect;
 use crate::ir::{Statement, TxStatement};
+use crate::lock::{LockKey, LockState};
 use crate::query::{Expect, Query, QueryResult};
 use crate::tx::{
     AsyncTransaction, AsyncTransactional, AsyncTxConnection, Transaction, Transactional,
@@ -119,6 +120,15 @@ impl<E: TxConnection + Sync> AsyncTxConnection for Blocking<E> {
     fn defer_rollback(&self, depth: u32) {
         if self.0.control(rollback_to(depth)).is_err() {
             self.0.defer_rollback(depth);
+        }
+    }
+
+    /// Released now: a sync connection need not wait for the next statement.
+    fn defer_unlock(&self, key: LockKey) {
+        let release = LockState::release(key);
+
+        if self.0.execute(&release, Expect::Exists).is_err() {
+            self.0.defer_unlock(key);
         }
     }
 

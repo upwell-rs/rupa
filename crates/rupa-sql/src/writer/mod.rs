@@ -7,6 +7,7 @@ mod tests;
 mod builtins;
 mod ddl;
 mod expr;
+mod lock;
 mod syntax;
 
 use rupa_core::Value;
@@ -68,7 +69,7 @@ impl<'a> Writer<'a> {
 
     /// Renders `stmt`, also returning the address of the IR value behind each
     /// placeholder, in placeholder order (see [`crate::cache`]). A value the
-    /// writer creates itself (none outside `ApplySecurity`) has an address
+    /// writer creates itself (none outside `ApplySecurity` and `Lock`) has an address
     /// that is not in the IR, which the cache treats as uncacheable.
     pub(crate) fn statement_with_sources(
         mut self,
@@ -94,6 +95,7 @@ impl<'a> Writer<'a> {
             Statement::Update(u) => self.update(u)?,
             Statement::Delete(d) => self.delete(d)?,
             Statement::ApplySecurity(ctx) => self.apply_security(ctx)?,
+            Statement::Lock(lock) => self.lock(lock)?,
             Statement::Raw(raw) => {
                 for part in &raw.parts {
                     match part {
@@ -378,6 +380,18 @@ impl<'a> Writer<'a> {
         }
 
         self.params.push(v.clone());
+        self.syntax.placeholder(self.params.len(), &mut self.sql);
+    }
+
+    /// Binds a value the writer made itself, without copying it. Such
+    /// statements bypass the cache, so there are no sources to record.
+    fn owned_param(&mut self, v: Value) {
+        debug_assert!(
+            self.sources.is_none(),
+            "a statement with writer-made values is never cached"
+        );
+
+        self.params.push(v);
         self.syntax.placeholder(self.params.len(), &mut self.sql);
     }
 }

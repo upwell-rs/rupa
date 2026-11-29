@@ -25,6 +25,11 @@
 //! cannot roll back on the spot. Instead it marks the executor dirty, and the
 //! rollback is sent before the connection's next statement; `PgPool` also
 //! cleans dirty connections when they are returned.
+//!
+//! Advisory locks (`rupa_core::lock`) are PostgreSQL's own, keyed by two
+//! `int4`s. A dropped async session lock guard is released the same way as
+//! a dropped transaction is rolled back: before the next statement, after
+//! any owed rollback.
 
 #![warn(missing_docs)]
 
@@ -45,13 +50,14 @@ use postgres_types::ToSql;
 use std::future::Future;
 use std::sync::Arc;
 
-use rupa_core::Postgres;
 use rupa_core::exec::{AsyncExecutor, Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
+use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::tx::{
     AsyncTransactional, AsyncTx, AsyncTxConnection, PendingRollback, TxOptions, TxSlot,
 };
+use rupa_core::{DialectId, Postgres};
 
 #[cfg(feature = "dynamic")]
 pub use driver::PgDriver;
@@ -77,6 +83,7 @@ pub struct PgExecutor {
     client: tokio_postgres::Client,
     dialect: Postgres,
     pending: PendingRollback,
+    locks: LockState,
     slot: TxSlot,
     statements: StatementCache,
     #[cfg(feature = "migrations")]
@@ -91,6 +98,7 @@ impl PgExecutor {
             client,
             dialect: Postgres,
             pending: PendingRollback::default(),
+            locks: LockState::new(DialectId::Postgres),
             slot: TxSlot::default(),
             statements: StatementCache::default(),
             #[cfg(feature = "migrations")]
@@ -176,11 +184,25 @@ impl PgExecutor {
     }
 }
 
+impl PgExecutor {
+    /// Sends an owed lock release; its answer is irrelevant.
+    async fn release(&self, statement: &Statement) -> Result<(), PgError> {
+        let rendered = rupa_sql::render(statement, &self.dialect)?;
+        let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
+        let refs: Vec<&(dyn ToSql + Sync)> =
+            params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
+
+        self.client.query(&rendered.sql, &refs).await?;
+
+        Ok(())
+    }
+}
+
 impl std::fmt::Debug for PgExecutor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PgExecutor")
             .field("closed", &self.client.is_closed())
-            .field("dirty", &self.pending.is_pending())
+            .field("dirty", &self.is_dirty())
             .field("cached_statements", &self.statements.len())
             .finish_non_exhaustive()
     }
@@ -217,16 +239,30 @@ impl AsyncTxConnection for PgExecutor {
         self.pending.defer(depth);
     }
 
-    fn is_dirty(&self) -> bool {
-        self.pending.is_pending()
+    fn defer_unlock(&self, key: LockKey) {
+        self.locks.defer(key);
     }
 
+    fn is_dirty(&self) -> bool {
+        self.pending.is_pending() || self.locks.is_pending()
+    }
+
+    /// Statements pipeline without a lock, so each owed release is taken
+    /// before it is sent: two concurrent cleans never send the same one.
     async fn clean(&self) -> Result<(), PgError> {
         if let Some(statement) = self.pending.statement() {
             self.client
                 .batch_execute(&rupa_sql::render_tx(&statement, &self.dialect)?)
                 .await?;
             self.pending.clear(statement);
+        }
+
+        while let Some(key) = self.locks.take() {
+            if let Err(e) = self.release(&LockState::release(key)).await {
+                self.locks.restore(key);
+
+                return Err(e);
+            }
         }
 
         Ok(())

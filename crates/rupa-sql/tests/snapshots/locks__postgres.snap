@@ -1,0 +1,24 @@
+---
+source: crates/rupa-sql/tests/locks.rs
+expression: cases(&Postgres)
+---
+-- transaction, wait
+SELECT true FROM pg_advisory_xact_lock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)
+-- transaction, try
+SELECT pg_try_advisory_xact_lock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)
+-- session, wait
+SELECT true FROM pg_advisory_lock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)
+-- session, try
+SELECT pg_try_advisory_lock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)
+-- release
+SELECT pg_advisory_unlock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)

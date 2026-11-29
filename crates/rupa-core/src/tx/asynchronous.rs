@@ -8,6 +8,7 @@ use super::{TxConn, TxOptions, TxSlot, finish_statement, open_statement};
 use crate::error::TxError;
 use crate::exec::{AsyncExecutor, Awaited, Engine, Outcome};
 use crate::ir::{Statement, TxStatement};
+use crate::lock::LockKey;
 use crate::query::Expect;
 
 /// An open async transaction.
@@ -86,11 +87,18 @@ pub trait AsyncTxConnection: AsyncExecutor<Error: From<TxError>> {
     /// be sent before the next statement.
     fn defer_rollback(&self, depth: u32);
 
-    /// Whether a deferred rollback has not been sent yet.
+    /// Records the release of the session lock `key` that must be sent
+    /// before the next statement; see
+    /// [`TxConnection::defer_unlock`](crate::tx::TxConnection::defer_unlock).
+    /// Dropping an async [`SessionLock`](crate::lock::asynchronous::SessionLock)
+    /// calls it.
+    fn defer_unlock(&self, key: LockKey);
+
+    /// Whether a deferred rollback or lock release has not been sent yet.
     fn is_dirty(&self) -> bool;
 
-    /// Sends the deferred rollback, if any. Pools call this before reusing a
-    /// connection.
+    /// Sends the deferred rollback and lock releases, if any. Pools call
+    /// this before reusing a connection.
     fn clean(&self) -> impl Future<Output = Result<(), Self::Error>> + Send;
 
     /// The connection's top-level transaction slot; see

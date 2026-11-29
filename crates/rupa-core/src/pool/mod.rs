@@ -45,6 +45,7 @@ use std::ops::{Deref, DerefMut};
 use crate::error::TxError;
 use crate::exec::{Engine, Executor, Outcome};
 use crate::ir::{Statement, TxStatement};
+use crate::lock::LockKey;
 use crate::query::Expect;
 use crate::tx::{Transactional, Tx, TxConnection, TxOptions, TxSlot};
 
@@ -268,6 +269,10 @@ impl<G: Deref<Target: TxConnection> + Send> TxConnection for Pooled<G> {
 
     fn defer_rollback(&self, depth: u32) {
         self.0.defer_rollback(depth);
+    }
+
+    fn defer_unlock(&self, key: LockKey) {
+        self.0.defer_unlock(key);
     }
 
     fn is_dirty(&self) -> bool {

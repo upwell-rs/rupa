@@ -18,14 +18,19 @@ help: the following other types implement trait `Supports<C>`
 ...
    | / dialect!(Postgres => Postgres [
    | |     Ilike, JsonPath, JsonContainment, Returning, Savepoints, NativeRls, ReadOnlyTransactions,
+   | |     AdvisoryLocks,
    | | ]);
    | |__- in this macro invocation
 ...
-   |   dialect!(MySql => MySql [JsonPath, JsonContainment, Savepoints, ReadOnlyTransactions]);
-   |   -------------------------------------------------------------------------------------- in this macro invocation
+   | / dialect!(MySql => MySql [
+   | |     JsonPath, JsonContainment, Savepoints, ReadOnlyTransactions, AdvisoryLocks,
+   | | ]);
+   | |__- in this macro invocation
 ...
-   |   dialect!(Memory => Memory [JsonPath, JsonContainment, Returning, Savepoints, ReadOnlyTransactions]);
-   |   --------------------------------------------------------------------------------------------------- in this macro invocation
+   | / dialect!(Memory => Memory [
+   | |     JsonPath, JsonContainment, Returning, Savepoints, ReadOnlyTransactions, AdvisoryLocks,
+   | | ]);
+   | |__- in this macro invocation
    = note: required for `json_contains` to implement `DslAvailable<DynDialect>`
 note: required for `UsersRepo<BoxAsyncExecutor>` to implement `Users`
   --> tests/ui/dsl_static_gate_on_dyn_dialect.rs:10:1

@@ -43,6 +43,12 @@
 //! `SqlxTx` dropped while open marks the executor dirty, and the rollback is
 //! sent before the connection's next statement; [`SqlxPool`] also cleans
 //! dirty connections when they are returned.
+//!
+//! Advisory locks (`rupa_core::lock`) work on PostgreSQL and MySQL as in
+//! their native drivers: the MySQL executor releases a transaction-scoped
+//! named lock when its transaction ends. SQLite refuses them with
+//! `TxError::Unsupported`. A dropped session lock guard is released before
+//! the next statement, after any owed rollback.
 
 #![warn(missing_docs)]
 // With no database feature there is nothing to instantiate the glue for.
@@ -74,6 +80,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use futures_util::lock::{Mutex, MutexGuard};
 use rupa_core::exec::{AsyncExecutor, Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
+use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::tx::{
     AsyncTransactional, AsyncTx, AsyncTxConnection, PendingRollback, TxOptions, TxSlot,
@@ -225,6 +232,7 @@ pub struct SqlxExecutor<DB: Backend> {
     conn: Mutex<DB::Connection>,
     dialect: DB::Dialect,
     pending: PendingRollback,
+    locks: LockState,
     slot: TxSlot,
     broken: AtomicBool,
     #[cfg(feature = "migrations")]
@@ -234,9 +242,12 @@ pub struct SqlxExecutor<DB: Backend> {
 impl<DB: Backend> SqlxExecutor<DB> {
     /// Wraps a connection.
     pub fn new(conn: DB::Connection) -> Self {
+        let dialect = DB::Dialect::default();
+
         Self {
             conn: Mutex::new(conn),
-            dialect: DB::Dialect::default(),
+            locks: LockState::new(dialect.id()),
+            dialect,
             pending: PendingRollback::default(),
             slot: TxSlot::default(),
             broken: AtomicBool::new(false),
@@ -291,7 +302,8 @@ impl<DB: Backend> SqlxExecutor<DB> {
         self.conn.lock().await
     }
 
-    /// Sends the rollback a dropped transaction owes, on the locked `conn`.
+    /// Sends the rollback a dropped transaction owes, then the lock
+    /// releases, on the locked `conn`.
     async fn clean_on(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
         if let Some(statement) = self.pending.statement() {
             let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
@@ -299,26 +311,52 @@ impl<DB: Backend> SqlxExecutor<DB> {
 
             result.map_err(|e| self.failed(e))?;
             self.pending.clear(statement);
+            self.locks.after_control(&statement);
+        }
+
+        while let Some(key) = self.locks.take() {
+            let released = self
+                .run_on(conn, &LockState::release(key), Expect::Exists)
+                .await;
+
+            if let Err(e) = released {
+                self.locks.restore(key);
+
+                return Err(e);
+            }
         }
 
         Ok(())
     }
 
-    /// Rendered SQL is cached by statement shape; sqlx caches prepared
-    /// statements by SQL text: a repeated query skips both.
     async fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, SqlxError> {
         let mut conn = self.lock().await;
 
         self.clean_on(&mut conn).await?;
+        self.locks.before(statement);
 
+        let result = self.run_on(&mut conn, statement, expect).await;
+
+        self.locks.after(statement, result)
+    }
+
+    /// Runs `statement` on the locked `conn`. Rendered SQL is cached by
+    /// statement shape; sqlx caches prepared statements by SQL text: a
+    /// repeated query skips both.
+    async fn run_on(
+        &self,
+        conn: &mut DB::Connection,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Result<Outcome, SqlxError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let args = arguments::<DB>(&rendered.params)?;
         let result = if expect == Expect::Affected {
-            DB::execute(&mut conn, rendered.sql, args)
+            DB::execute(conn, rendered.sql, args)
                 .await
                 .map(Outcome::Affected)
         } else {
-            DB::fetch(&mut conn, rendered.sql, args, expect.fetch_limit())
+            DB::fetch(conn, rendered.sql, args, expect.fetch_limit())
                 .await
                 .map(|rows| Outcome::Rows(Box::new(SqlxRows::<DB>::new(rows))))
         };
@@ -372,7 +410,7 @@ impl<DB: Backend> fmt::Debug for SqlxExecutor<DB> {
 
         f.debug_struct("SqlxExecutor")
             .field("database", &DB::NAME)
-            .field("dirty", &self.pending.is_pending())
+            .field("dirty", &self.is_dirty())
             .field("broken", &self.is_broken())
             .field("cached_statements", &cached)
             .finish_non_exhaustive()
@@ -402,20 +440,32 @@ impl<DB: Backend> AsyncExecutor for SqlxExecutor<DB> {
 impl<DB: Backend> AsyncTxConnection for SqlxExecutor<DB> {
     async fn control(&self, statement: TxStatement) -> Result<(), SqlxError> {
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
+        let mut conn = self.lock().await;
 
-        self.script(&sql).await
+        self.clean_on(&mut conn).await?;
+
+        let result = DB::script(&mut conn, &sql).await;
+
+        result.map_err(|e| self.failed(e))?;
+        self.locks.after_control(&statement);
+
+        self.clean_on(&mut conn).await
     }
 
     fn defer_rollback(&self, depth: u32) {
         self.pending.defer(depth);
     }
 
+    fn defer_unlock(&self, key: LockKey) {
+        self.locks.defer(key);
+    }
+
     fn is_dirty(&self) -> bool {
-        self.pending.is_pending()
+        self.pending.is_pending() || self.locks.is_pending()
     }
 
     async fn clean(&self) -> Result<(), SqlxError> {
-        if !self.pending.is_pending() {
+        if !self.is_dirty() {
             return Ok(());
         }
 

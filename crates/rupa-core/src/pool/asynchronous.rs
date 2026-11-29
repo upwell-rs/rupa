@@ -10,6 +10,7 @@ use super::{Pool, PoolStatus, Pooled};
 use crate::error::TxError;
 use crate::exec::{AsyncExecutor, Blocking, Outcome};
 use crate::ir::{Statement, TxStatement};
+use crate::lock::LockKey;
 use crate::query::Expect;
 use crate::tx::{AsyncTransactional, AsyncTx, AsyncTxConnection, TxOptions, TxSlot};
 
@@ -92,6 +93,10 @@ impl<G: Deref<Target: AsyncTxConnection> + Send + Sync> AsyncTxConnection for Po
 
     fn defer_rollback(&self, depth: u32) {
         self.0.defer_rollback(depth);
+    }
+
+    fn defer_unlock(&self, key: LockKey) {
+        self.0.defer_unlock(key);
     }
 
     fn is_dirty(&self) -> bool {
