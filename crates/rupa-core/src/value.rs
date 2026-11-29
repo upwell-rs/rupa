@@ -156,8 +156,30 @@ pub trait ScalarColumn: Sized + 'static {
     fn from_value(v: Value) -> Result<Self, DecodeError>;
 }
 
+/// A scalar type whose bound values compare and order the same way on
+/// every dialect, so its columns and expressions take
+/// [`ExprOps`](crate::ExprOps)'s comparisons (`eq`, `lt`, `in_`, `like`, ..)
+/// and orderings (`asc`, `desc`). `IS NULL` needs only [`ScalarColumn`].
+///
+/// It is implemented for the base type ([`ScalarColumn::Base`]), which
+/// covers `Option<T>` too. Every built-in scalar is comparable except
+/// [`Json<T>`]: a document compares as `jsonb` on PostgreSQL, as bytes on
+/// MySQL and as its serialized text on SQLite, so the same comparison would
+/// answer differently. A type of your own opts in with
+/// `impl Comparable for MyType {}` once its values compare as intended on
+/// the dialects it targets.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` values cannot be compared or ordered in SQL",
+    note = "JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field",
+    note = "a scalar type of your own opts in with an empty `impl Comparable for ..` block"
+)]
+pub trait Comparable: ScalarColumn {}
+
 macro_rules! scalar {
     ($($(#[$m:meta])* $t:ty => $variant:ident),* $(,)?) => {$(
+        $(#[$m])*
+        impl Comparable for $t {}
+
         $(#[$m])*
         impl ScalarColumn for $t {
             type Base = $t;
