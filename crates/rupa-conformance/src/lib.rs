@@ -23,8 +23,8 @@ use rupa::{AsyncTransaction, AsyncTransactional, IsolationLevel, TxOptions};
 
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use fixture::{
-    Document, Item, MYSQL_DDL, NewNote, Note, NotePatch, POSTGRES_DDL, Review, SQLITE_ATTACH,
-    SQLITE_DDL, SetPinned, Token, items, reviews, tokens,
+    Document, Item, MYSQL_DDL, NewNote, Note, NotePatch, POSTGRES_DDL, Price, Review,
+    SQLITE_ATTACH, SQLITE_DDL, SetPinned, Token, items, prices, reviews, tokens,
 };
 
 /// Gives the suite a fresh, empty schema per case.
@@ -78,6 +78,10 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_dsl_std_text,
         case_dsl_std_json,
         case_bounded_values_round_trip,
+        case_decimals_round_trip_exactly,
+        case_decimals_order_and_filter_numerically,
+        case_decimal_values_bind_in_every_statement,
+        case_a_decimal_too_wide_for_its_type_fails_to_decode,
     );
     cases!(
         joins:

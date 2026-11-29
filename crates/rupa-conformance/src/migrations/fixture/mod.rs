@@ -10,6 +10,7 @@ use rupa::{raw, select};
 mod bounded;
 mod classes;
 mod constraints;
+mod decimal;
 mod expressions;
 mod kinds;
 mod lowering;
@@ -26,6 +27,10 @@ pub use constraints::{
     create_accounts_then_add_a_constraint, create_accounts_then_drop_a_constraint,
     create_accounts_with_a_unique_nickname, create_accounts_with_a_unique_of_a_foreign_column,
     create_accounts_with_constraints, create_plain_accounts, drop_account_constraints,
+};
+pub use decimal::{
+    LedgerBalance, LedgerLine, NewLedgerLine, create_ledger_balances_table,
+    create_ledger_lines_table,
 };
 pub use expressions::{
     Account, NewAccount, create_accounts_indexed_by_a_foreign_column,
