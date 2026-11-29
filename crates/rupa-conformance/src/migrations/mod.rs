@@ -151,6 +151,7 @@ macro_rules! all_cases {
                 case_scripts_cannot_escape_the_runner,
                 case_raw_queries_cannot_escape_the_runner,
                 case_renaming_into_reserved_names_cannot_commit,
+                case_quoted_semicolons_and_routine_bodies_stay_in_their_statement,
             ],
             nontransactional: [
                 case_policies_apply_in_catalog_order_once,
