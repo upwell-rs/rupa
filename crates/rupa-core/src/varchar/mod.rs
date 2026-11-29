@@ -11,7 +11,7 @@ use crate::error::DecodeError;
 use crate::expr::IntoOperand;
 use crate::ir::ExprNode;
 use crate::schema::ColumnType;
-use crate::value::{Comparable, ScalarColumn, SqlType, Value};
+use crate::value::{Comparable, ScalarColumn, SqlType, Text, Value};
 
 /// Text of at most `N` characters, stored as `VARCHAR(N)`.
 ///
@@ -164,6 +164,8 @@ impl<const N: usize> IntoOperand<VarChar<N>> for String {
 }
 
 impl<const N: usize> Comparable for VarChar<N> {}
+
+impl<const N: usize> Text for VarChar<N> {}
 
 impl<const N: usize> ScalarColumn for VarChar<N> {
     type Base = Self;

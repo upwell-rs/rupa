@@ -1,5 +1,5 @@
-error: a DSL function is not generic: it is lowered at render time with the target dialect as `&dyn Dialect`; gate it statically with `requires = Capability`
-  --> tests/ui/dsl_generic_function.rs:11:5
+error: a DSL function's type parameter needs a default, as in `T: Text = String`: one lowering serves every instantiation and runs at the defaults; gate dialects statically with `requires = Capability`
+  --> tests/ui/dsl_generic_function.rs:11:6
    |
 11 | fn f<T>(a: Expr<String>) -> Expr<bool> { todo!() }
-   |     ^^^
+   |      ^

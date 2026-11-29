@@ -4,7 +4,9 @@
 
 Derive and attribute macros: `#[derive(Entity)]` and the capability derives,
 `#[derive(Joined)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
-`#[rupa::dsl::function]`.
+`#[rupa::dsl::function]`. A DSL function may take type parameters with
+defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
+builder, and its one lowering runs at the defaults.
 
 ## Usage
 
