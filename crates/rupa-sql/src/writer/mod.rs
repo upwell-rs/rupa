@@ -9,6 +9,7 @@ mod ddl;
 mod expr;
 mod lock;
 mod syntax;
+mod upsert;
 
 use rupa_core::Value;
 use rupa_core::ir::{
@@ -21,7 +22,7 @@ use crate::{RenderError, Rendered};
 
 pub(crate) use ddl::Mode as DdlMode;
 use expr::prec;
-pub(crate) use syntax::{NullsOrdering, Syntax, common_tx, isolation_sql};
+pub(crate) use syntax::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql};
 
 /// Maximum nesting of DSL lowerings (a lowering may produce further DSL
 /// calls). Rendering past it fails; checksums of DSL calls stop at the same
@@ -46,6 +47,13 @@ pub(crate) struct Writer<'a> {
     /// Set when rendering an expression of a schema object: values are
     /// written inline and the expression is restricted.
     ddl: Option<DdlMode<'a>>,
+    /// Set while writing an upsert's assignments: how `excluded(..)` is
+    /// qualifies the quoted column (`EXCLUDED`).
+    excluded: Option<&'static str>,
+    /// Set while writing an upsert's assignments: the table name that
+    /// qualifies the existing row's columns, which PostgreSQL would
+    /// otherwise find ambiguous with `EXCLUDED`'s.
+    existing: Option<&'static str>,
 }
 
 impl<'a> Writer<'a> {
@@ -60,6 +68,8 @@ impl<'a> Writer<'a> {
             source_count: 1,
             qualify: false,
             ddl: None,
+            excluded: None,
+            existing: None,
         }
     }
 
@@ -250,6 +260,7 @@ impl<'a> Writer<'a> {
             return Err(RenderError::EmptyInsert);
         }
 
+        self.check_upsert(i)?;
         self.sql.push_str("INSERT INTO ");
         self.table(i.table);
         self.sql.push_str(" (");
@@ -268,6 +279,14 @@ impl<'a> Writer<'a> {
             }
 
             self.list(row)?;
+        }
+
+        if let Some(conflict) = &i.on_conflict {
+            self.upsert(i, conflict)?;
+
+            if conflict.report {
+                self.upsert_report(conflict);
+            }
         }
 
         if let Some(cols) = &i.returning {
@@ -365,7 +384,10 @@ impl<'a> Writer<'a> {
             return Err(RenderError::UnknownSource(c.source));
         }
 
-        if self.qualify {
+        if let Some(table) = self.existing {
+            self.syntax.quote_ident(table, out);
+            out.push('.');
+        } else if self.qualify {
             self.syntax.quote_ident(&format!("t{}", c.source.0), out);
             out.push('.');
         }

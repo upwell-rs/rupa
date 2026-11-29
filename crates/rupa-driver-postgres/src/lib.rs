@@ -225,7 +225,7 @@ fn query(
 ) -> Result<Outcome, PgError> {
     let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
 
-    if expect == Expect::Affected {
+    if expect.counts_affected(&Postgres) {
         return Ok(Outcome::Affected(client.execute(statement, &refs)?));
     }
 

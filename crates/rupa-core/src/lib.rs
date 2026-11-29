@@ -64,7 +64,7 @@ pub mod __macro_support {
         Reference, Scalar, ScalarCodec, StorageKind, Stored,
     };
     pub use crate::dialect::{Capability, CapabilityMarker, Dialect, DslAvailable, Supports, caps};
-    pub use crate::entity::{Entity, FromRow, IdValues, Relation};
+    pub use crate::entity::{Entity, FromRow, IdValues, Relation, UniqueKey};
     pub use crate::error::ResultError;
     pub use crate::error::{DslError, DynError};
     pub use crate::exec::ExecError;
@@ -77,6 +77,7 @@ pub mod __macro_support {
         Rev, relation_on, source_col,
     };
     pub use crate::query::Query;
+    pub use crate::query::Upserted;
     pub use crate::row::Row;
     pub use crate::value::Value;
     pub use ::std::clone::Clone;
@@ -86,7 +87,7 @@ pub mod __macro_support {
 }
 
 pub use binary::{BytesTooLong, VarBinary};
-pub use builder::{delete, get, insert, raw, select, update};
+pub use builder::{delete, excluded, get, insert, raw, select, update};
 pub use capability::{Deletable, Gettable, Insertable, Keyed, NoKey, RowKey, Updatable};
 pub use column::{
     Column, ColumnMeta, Dynamic, Generated, JsonKind, ReadAs, Reference, Scalar, StorageKind,
@@ -99,12 +100,14 @@ pub use dialect::{
     Capability, Dialect, DialectId, DslAvailable, DynDialect, Memory, MySql, Postgres, Sqlite,
     Supports,
 };
-pub use entity::{Entity, FromRow, IdValues, Relation};
+pub use entity::{Entity, FromRow, IdValues, Relation, UniqueKey};
 #[cfg(all(feature = "dynamic", feature = "async"))]
 pub use erased::{BoxAsyncExecutor, BoxAsyncTx};
 #[cfg(feature = "dynamic")]
 pub use erased::{BoxExecutor, BoxTx};
-pub use error::{ConnectError, DecodeError, DslError, DynError, ResultError, RowError, TxError};
+pub use error::{
+    ConflictError, ConnectError, DecodeError, DslError, DynError, ResultError, RowError, TxError,
+};
 #[cfg(feature = "async")]
 pub use exec::{AsyncExecutor, Awaited, Blocking};
 pub use exec::{Completion, Engine, ExecError, Executed, Executor, Immediate, Outcome, now};
@@ -117,7 +120,7 @@ pub use join::{
 #[cfg(feature = "async")]
 pub use pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, SingleConnection};
 pub use pool::{Connect, OwnedTx, Pool, PoolStatus, Pooled, SyncConnect};
-pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult};
+pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult, Upserted};
 #[cfg(all(feature = "dynamic", feature = "async"))]
 pub use registry::{Database, Driver, Registry};
 pub use repo::DynRepository;
@@ -135,7 +138,7 @@ pub use varchar::{TooLong, VarChar};
 pub mod prelude {
     pub use crate::{
         Column, Deletable, Entity, Expr, ExprOps, FromRow, Gettable, Insertable, IntoExpr, Json,
-        JsonKind, Query, Relation, Scalar, Updatable, bind, delete, get, insert, raw, select,
-        update,
+        JsonKind, Query, Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get,
+        insert, raw, select, update,
     };
 }

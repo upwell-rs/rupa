@@ -6,10 +6,10 @@ use std::collections::HashMap;
 use rupa_core::column::ColumnMeta;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::{
-    Delete, FromClause, Insert, JoinKind, Select, Statement, TableRef, TxStatement, Update,
+    Delete, FromClause, JoinKind, Select, Statement, TableRef, TxStatement, Update,
 };
 use rupa_core::row::ValueRows;
-use rupa_core::{SqlType, Value};
+use rupa_core::{UniqueKey, Value};
 
 use crate::MemoryError;
 use crate::eval::{eval, keeps, sort_cmp};
@@ -33,24 +33,28 @@ impl Store {
         columns: Vec<ColumnMeta>,
         key: &[&'static str],
     ) {
-        let key = key
-            .iter()
-            .map(|k| {
-                columns
-                    .iter()
-                    .position(|c| c.name == *k)
-                    .expect("key column must be one of the columns")
-            })
-            .collect();
+        let key = positions(&columns, key);
         self.tables.insert(
             table,
             Table {
                 columns,
                 key,
+                uniques: Vec::new(),
                 rows: Vec::new(),
                 sequences: HashMap::new(),
             },
         );
+    }
+
+    /// Adds a unique key to a registered table.
+    pub(crate) fn add_unique(&mut self, table: TableRef, key: UniqueKey) {
+        let t = self
+            .tables
+            .get_mut(&table)
+            .expect("the table must be registered before its unique keys");
+        let columns = positions(&t.columns, key.columns);
+
+        t.uniques.push((key.name, columns));
     }
 
     /// All rows of a table, in insertion order.
@@ -62,7 +66,7 @@ impl Store {
         self.tables.get(&t).ok_or(MemoryError::NoSuchTable(t))
     }
 
-    fn table_mut(&mut self, t: TableRef) -> Result<&mut Table, MemoryError> {
+    pub(crate) fn table_mut(&mut self, t: TableRef) -> Result<&mut Table, MemoryError> {
         self.tables.get_mut(&t).ok_or(MemoryError::NoSuchTable(t))
     }
 
@@ -95,24 +99,7 @@ impl Store {
                     Value::Bool(!rows.is_empty()),
                 ]]))))
             }
-            Statement::Insert(i) => {
-                let rows = self.insert(i)?;
-                match &i.returning {
-                    None => Ok(Outcome::Affected(rows.len() as u64)),
-                    Some(cols) => {
-                        let table = self.table(i.table)?;
-                        let idx = cols
-                            .iter()
-                            .map(|c| table.index(c.name))
-                            .collect::<Result<Vec<_>, _>>()?;
-                        let projected = rows
-                            .into_iter()
-                            .map(|r| idx.iter().map(|&i| r[i].clone()).collect())
-                            .collect();
-                        Ok(Outcome::Rows(Box::new(ValueRows::new(projected))))
-                    }
-                }
-            }
+            Statement::Insert(i) => self.run_insert(i),
             Statement::Update(u) => self.update(u).map(Outcome::Affected),
             Statement::Delete(d) => self.delete(d).map(Outcome::Affected),
             Statement::Raw(_) => Err(MemoryError::Unsupported("raw SQL".into())),
@@ -237,60 +224,6 @@ impl Store {
         Ok((sources, rows))
     }
 
-    /// Inserts rows and returns them, as stored, in insertion order.
-    ///
-    /// Build on a copy and swap it in at the end: a failed multi-row insert
-    /// leaves no partial result, as in Postgres.
-    fn insert(&mut self, i: &Insert) -> Result<Vec<Vec<Value>>, MemoryError> {
-        let table = self.table_mut(i.table)?;
-        let idx = i
-            .columns
-            .iter()
-            .map(|c| table.index(c))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut next = table.clone();
-        let mut inserted = Vec::with_capacity(i.rows.len());
-        for exprs in &i.rows {
-            let mut row: Vec<Value> = next
-                .columns
-                .iter()
-                .map(|c| Value::Null(c.sql_type))
-                .collect();
-            for (&col, e) in idx.iter().zip(exprs) {
-                row[col] = eval(&NoRow, e)?;
-            }
-
-            for (col, meta) in next.columns.iter().enumerate() {
-                if meta.generated.is_some() && !idx.contains(&col) {
-                    let seq = next.sequences.entry(col).or_insert(0);
-                    *seq += 1;
-                    row[col] = match meta.sql_type {
-                        SqlType::I16 => Value::I16(i16::try_from(*seq).map_err(|_| {
-                            MemoryError::Type(format!("identity overflow in `{}`", meta.name))
-                        })?),
-                        SqlType::I32 => Value::I32(i32::try_from(*seq).map_err(|_| {
-                            MemoryError::Type(format!("identity overflow in `{}`", meta.name))
-                        })?),
-                        SqlType::I64 => Value::I64(*seq),
-                        other => {
-                            return Err(MemoryError::Unsupported(format!(
-                                "generated column `{}` of type {other:?} (only integer identities are generated)",
-                                meta.name
-                            )));
-                        }
-                    };
-                }
-            }
-
-            next.check(i.table, &row, None)?;
-            next.rows.push(row.clone());
-            inserted.push(row);
-        }
-
-        *table = next;
-        Ok(inserted)
-    }
-
     /// Every SET expression sees the row as it was before the update.
     fn update(&mut self, u: &Update) -> Result<u64, MemoryError> {
         let table = self.table(u.table)?;
@@ -367,4 +300,17 @@ impl Store {
             self.read_only = false;
         }
     }
+}
+
+/// The indexes of `names` among `columns`.
+fn positions(columns: &[ColumnMeta], names: &[&'static str]) -> Vec<usize> {
+    names
+        .iter()
+        .map(|k| {
+            columns
+                .iter()
+                .position(|c| c.name == *k)
+                .expect("key column must be one of the columns")
+        })
+        .collect()
 }

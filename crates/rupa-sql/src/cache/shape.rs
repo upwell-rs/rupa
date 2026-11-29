@@ -3,7 +3,8 @@
 use rupa_core::Value;
 use rupa_core::dialect::{Capability, Dialect};
 use rupa_core::ir::{
-    ColumnRef, ExprNode, FromClause, OrderBy, PathSeg, RawPart, Select, Statement, TableRef,
+    ColumnRef, ConflictAction, ConflictTarget, ExprNode, FromClause, OnConflict, OrderBy, PathSeg,
+    RawPart, Select, Statement, TableRef,
 };
 
 /// Builds the token stream of a statement into a borrowed buffer, cloning
@@ -47,6 +48,12 @@ mod tag {
     /// Starts a join's sources; a single table starts with its schema token
     /// (`NONE`/`SOME`) instead, so the two never share a shape.
     pub const JOIN: u64 = 40;
+    pub const CONFLICT: u64 = 50;
+    pub const CONFLICT_COLUMNS: u64 = 51;
+    pub const CONFLICT_CONSTRAINT: u64 = 52;
+    pub const DO_NOTHING: u64 = 53;
+    pub const DO_UPDATE: u64 = 54;
+    pub const EXCLUDED: u64 = 55;
 }
 
 const CAPABILITIES: [Capability; 7] = [
@@ -128,6 +135,8 @@ impl<'a, 'b> Shape<'a, 'b> {
                     self.exprs(row);
                 }
 
+                self.conflict(i.on_conflict.as_ref());
+
                 match &i.returning {
                     None => self.push(tag::NONE),
                     Some(cols) => {
@@ -168,6 +177,46 @@ impl<'a, 'b> Shape<'a, 'b> {
             Statement::ApplySecurity(_) => self.push(tag::SECURITY),
             Statement::Lock(_) => self.push(tag::LOCK),
         }
+    }
+
+    /// Every part of the clause changes the SQL, or whether it renders at all
+    /// (`sole_key` on MySQL), so every part is a token.
+    fn conflict(&mut self, conflict: Option<&'a OnConflict>) {
+        let Some(conflict) = conflict else {
+            self.push(tag::NONE);
+
+            return;
+        };
+
+        self.push(tag::CONFLICT);
+        match &conflict.target {
+            ConflictTarget::Columns(columns) => {
+                self.push(tag::CONFLICT_COLUMNS);
+                self.len(columns.len());
+                for c in columns {
+                    self.text(c);
+                }
+            }
+            ConflictTarget::Constraint(name) => {
+                self.push(tag::CONFLICT_CONSTRAINT);
+                self.text(name);
+            }
+        }
+
+        match &conflict.action {
+            ConflictAction::Nothing => self.push(tag::DO_NOTHING),
+            ConflictAction::Update(set) => {
+                self.push(tag::DO_UPDATE);
+                self.len(set.len());
+                for (column, value) in set {
+                    self.text(column);
+                    self.expr(value);
+                }
+            }
+        }
+
+        self.push(u64::from(conflict.sole_key));
+        self.push(u64::from(conflict.report));
     }
 
     fn select(&mut self, s: &'a Select) {
@@ -305,6 +354,10 @@ impl<'a, 'b> Shape<'a, 'b> {
                 self.push(tag::CALL);
                 self.text(name);
                 self.exprs(args);
+            }
+            ExprNode::Excluded(column) => {
+                self.push(tag::EXCLUDED);
+                self.text(column);
             }
             ExprNode::Dsl(call) => {
                 self.saw_dsl = true;

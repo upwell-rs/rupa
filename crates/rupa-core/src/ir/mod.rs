@@ -10,12 +10,14 @@
 //!   projections are positional. Joins number their sources in order
 //!   ([`FromClause::Join`]).
 
+mod conflict;
 mod dsl;
 mod lock;
 mod tx;
 
 use crate::value::{SqlType, Value};
 
+pub use conflict::{ConflictAction, ConflictTarget, OnConflict};
 pub use dsl::{DslCall, DslFnDef, EvalFn, LowerFn};
 pub use lock::{LockAction, LockScope, LockStatement, LockWait};
 pub use tx::{IsolationLevel, TxOptions, TxStatement};
@@ -192,6 +194,9 @@ pub struct Insert {
     /// `RETURNING` projection: the inserted rows come back, decoded by position.
     /// Requires [`Capability::Returning`](crate::Capability::Returning).
     pub returning: Option<Vec<ColumnRef>>,
+    /// What to do with a row that conflicts with an existing one on a unique
+    /// key, which makes the insert an upsert. `None`: a conflict is an error.
+    pub on_conflict: Option<OnConflict>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -330,4 +335,7 @@ pub enum ExprNode {
     RawOp(&'static str, Box<ExprNode>, Box<ExprNode>),
     /// Function call; produced by DSL lowering.
     Call(&'static str, Vec<ExprNode>),
+    /// A column of the row an upsert proposed for insertion (`EXCLUDED.col`).
+    /// Only valid in a [`ConflictAction::Update`] assignment.
+    Excluded(&'static str),
 }

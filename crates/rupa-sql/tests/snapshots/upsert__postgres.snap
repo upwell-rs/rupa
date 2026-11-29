@@ -1,0 +1,72 @@
+---
+source: crates/rupa-sql/tests/upsert.rs
+assertion_line: 286
+expression: cases(&Postgres)
+---
+-- do nothing
+INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES ($1, $2, $3, $4) ON CONFLICT ("stack", "key") DO NOTHING
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- do update: the proposed values
+INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES ($1, $2, $3, $4) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value"
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- do update set: existing row, excluded and a bound value
+INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES ($1, $2, $3, $4) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = $5, "hits" = "settings"."hits" + EXCLUDED."hits"
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+  5 = Text("changed")
+
+-- on constraint
+INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES ($1, $2, $3, $4) ON CONFLICT ON CONSTRAINT "settings_stack_key" DO UPDATE SET "value" = EXCLUDED."value"
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- outcome: do update
+INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES ($1, $2, $3, $4) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value" RETURNING (xmax = 0)
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- outcome: do nothing
+INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES ($1, $2, $3, $4) ON CONFLICT ("stack", "key") DO NOTHING RETURNING (xmax = 0)
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- returning
+INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES ($1, $2, $3, $4) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value" RETURNING "id", "stack", "key", "value", "hits"
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- several rows
+INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES ($1, $2, $3, $4), ($5, $6, $7, $8) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value"
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+  5 = Text("prod")
+  6 = Text("theme")
+  7 = Text("dark")
+  8 = I64(1)
+
+-- undeclared unique keys
+INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES ($1, $2, $3, $4) ON CONFLICT ("key") DO NOTHING
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)

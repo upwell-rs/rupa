@@ -25,7 +25,7 @@ use rupa_core::SqlType;
 use rupa_core::ir::{PathSeg, TxStatement};
 
 use crate::RenderError;
-use crate::writer::{NullsOrdering, Syntax, common_tx, isolation_sql};
+use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql};
 
 pub(crate) struct MySql;
 
@@ -58,6 +58,14 @@ pub(crate) fn json_path_literal(
 }
 
 impl Syntax for MySql {
+    /// The row alias form (8.0.19+). `VALUES(col)` in the update is
+    /// deprecated since 8.0.20 and warns on every statement.
+    fn upsert(&self) -> UpsertSyntax {
+        UpsertSyntax::DuplicateKey {
+            alias: "`rupa_excluded`",
+        }
+    }
+
     fn placeholder(&self, _n: usize, out: &mut String) {
         out.push('?');
     }

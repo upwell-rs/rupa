@@ -1,0 +1,13 @@
+error[E0271]: type mismatch resolving `<String as ScalarColumn>::Base == bool`
+  --> tests/ui/upsert_assignment_wrong_type.rs:11:40
+   |
+11 |         .do_update_set(User::ACTIVE.to(excluded(User::EMAIL)));
+   |                                     -- ^^^^^^^^^^^^^^^^^^^^^ expected `bool`, found `String`
+   |                                     |
+   |                                     required by a bound introduced by this call
+   |
+note: required by a bound in `builder::upsert::<impl rupa_core::Column<E, T, rupa_core::Scalar>>::to`
+  --> src/builder/upsert.rs
+   |
+   |     pub fn to(self, value: impl IntoExpr<T::Base>) -> Assignment<E> {
+   |                                 ^^^^^^^^^^^^^^^^^ required by this bound in `builder::upsert::<impl Column<E, T, Scalar>>::to`

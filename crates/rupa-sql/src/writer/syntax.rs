@@ -17,7 +17,30 @@ pub(crate) enum NullsOrdering {
     Emulate,
 }
 
+/// How a dialect writes an upsert.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UpsertSyntax {
+    /// `ON CONFLICT (..) DO UPDATE SET .. / DO NOTHING`, reading the proposed
+    /// row as `EXCLUDED`.
+    OnConflict {
+        /// Whether `ON CONFLICT ON CONSTRAINT name` exists.
+        constraint_target: bool,
+        /// A `RETURNING` expression that is true for an inserted row and
+        /// false for an updated one, if the dialect has one.
+        inserted: Option<&'static str>,
+    },
+    /// `INSERT .. VALUES .. AS alias ON DUPLICATE KEY UPDATE ..`, reading the
+    /// proposed row through the alias. No conflict target.
+    DuplicateKey {
+        /// The row alias, quoted.
+        alias: &'static str,
+    },
+}
+
 pub(crate) trait Syntax {
+    /// How the dialect writes an upsert.
+    fn upsert(&self) -> UpsertSyntax;
+
     /// Writes the placeholder for 1-based parameter `n`.
     fn placeholder(&self, n: usize, out: &mut String);
 

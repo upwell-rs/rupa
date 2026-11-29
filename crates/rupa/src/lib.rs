@@ -77,7 +77,7 @@ pub use rupa_core::dialect::{
 #[cfg(feature = "dynamic")]
 pub use rupa_core::erased::{BoxAsyncExecutor, BoxAsyncTx, BoxExecutor, BoxTx};
 pub use rupa_core::error::{
-    ConnectError, DecodeError, DslError, DynError, ResultError, RowError, TxError,
+    ConflictError, ConnectError, DecodeError, DslError, DynError, ResultError, RowError, TxError,
 };
 #[cfg(feature = "async")]
 pub use rupa_core::exec::{AsyncExecutor, Awaited, Blocking};
@@ -97,8 +97,8 @@ pub use rupa_core::tx::{IsolationLevel, Transaction, Transactional, Tx, TxConnec
 pub use rupa_core::{
     BytesTooLong, Column, Connection, Deletable, DynRepository, Dynamic, Entity, Expr, ExprOps,
     FromRow, Gettable, Insertable, Json, JsonKind, Keyed, NoKey, Query, Reference, Relation,
-    Scalar, SqlType, TooLong, Updatable, Value, VarBinary, VarChar, bind, delete, get, insert,
-    json, raw, select, update,
+    Scalar, SqlType, TooLong, UniqueKey, Updatable, Upserted, Value, VarBinary, VarChar, bind,
+    delete, excluded, get, insert, json, raw, select, update,
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};

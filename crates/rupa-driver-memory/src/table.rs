@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use rupa_core::Value;
 use rupa_core::column::ColumnMeta;
-use rupa_core::ir::{ColumnRef, FromClause, SourceId, TableRef};
+use rupa_core::ir::{ColumnRef, ConflictTarget, FromClause, SourceId, TableRef};
+use rupa_core::{ConflictError, Value};
 
 use crate::MemoryError;
 use crate::eval::Scope;
@@ -14,6 +14,9 @@ use crate::store::Store;
 pub(crate) struct Table {
     pub(crate) columns: Vec<ColumnMeta>,
     pub(crate) key: Vec<usize>,
+    /// Unique keys besides the primary key: the constraint name, if any, and
+    /// the column indexes.
+    pub(crate) uniques: Vec<(Option<&'static str>, Vec<usize>)>,
     pub(crate) rows: Vec<Vec<Value>>,
     /// Last value handed out per generated integer column (identity semantics).
     pub(crate) sequences: HashMap<usize, i64>,
@@ -27,34 +30,98 @@ impl Table {
             .ok_or(MemoryError::NoSuchColumn(name))
     }
 
-    /// Validates `row` against NOT NULL and the primary key; `skip` is the
-    /// row's own index when it is already in the table.
+    /// Validates `row` against NOT NULL, the primary key and the unique
+    /// keys; `skip` is the row's own index when it is already in the table.
     pub(crate) fn check(
         &self,
         name: TableRef,
         row: &[Value],
         skip: Option<usize>,
     ) -> Result<(), MemoryError> {
+        self.check_not_null(row)?;
+
+        let keys = std::iter::once(&self.key)
+            .filter(|k| !k.is_empty())
+            .chain(self.uniques.iter().map(|(_, k)| k));
+        for key in keys {
+            if self.holders(key, row).any(|i| Some(i) != skip) {
+                return Err(MemoryError::DuplicateKey(name));
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Validates `row` against NOT NULL alone, as PostgreSQL checks a row
+    /// an upsert proposes before it looks for a conflict.
+    pub(crate) fn check_not_null(&self, row: &[Value]) -> Result<(), MemoryError> {
         for (meta, v) in self.columns.iter().zip(row) {
             if v.is_null() && !meta.nullable {
                 return Err(MemoryError::NotNull(meta.name));
             }
         }
 
-        if !self.key.is_empty() {
-            let key = |r: &[Value]| self.key.iter().map(|&i| r[i].clone()).collect::<Vec<_>>();
-            let k = key(row);
-            let dup = self
-                .rows
-                .iter()
-                .enumerate()
-                .any(|(i, r)| Some(i) != skip && key(r) == k);
-            if dup {
-                return Err(MemoryError::DuplicateKey(name));
-            }
-        }
-
         Ok(())
+    }
+
+    /// The rows that hold `row`'s values of `key`. A key with a `NULL` in it
+    /// matches nothing, as in SQL.
+    pub(crate) fn holders<'s>(
+        &'s self,
+        key: &'s [usize],
+        row: &'s [Value],
+    ) -> impl Iterator<Item = usize> + 's {
+        let null = key.iter().any(|&i| row[i].is_null());
+
+        self.rows
+            .iter()
+            .enumerate()
+            .filter(move |(_, r)| !null && key.iter().all(|&i| r[i] == row[i]))
+            .map(|(i, _)| i)
+    }
+
+    /// The key an upsert's target names: the primary key or a unique key
+    /// with exactly those columns, or the unique key of that name.
+    pub(crate) fn conflict_key(&self, target: &ConflictTarget) -> Result<Vec<usize>, MemoryError> {
+        let found = match target {
+            ConflictTarget::Columns(columns) => {
+                let wanted = columns
+                    .iter()
+                    .map(|c| self.index(c))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let same = |key: &[usize]| {
+                    key.len() == wanted.len() && key.iter().all(|i| wanted.contains(i))
+                };
+
+                std::iter::once(&self.key)
+                    .chain(self.uniques.iter().map(|(_, k)| k))
+                    .find(|k| !k.is_empty() && same(k))
+            }
+            ConflictTarget::Constraint(name) => self
+                .uniques
+                .iter()
+                .find(|(n, _)| *n == Some(*name))
+                .map(|(_, k)| k),
+        };
+
+        found.cloned().ok_or(ConflictError::UnknownTarget.into())
+    }
+}
+
+/// The scope of an upsert's update: the existing row, and the proposed one
+/// as `excluded(..)`.
+pub(crate) struct ConflictScope<'a> {
+    pub(crate) existing: RowScope<'a>,
+    pub(crate) proposed: &'a [Value],
+}
+
+impl Scope for ConflictScope<'_> {
+    fn column(&self, col: ColumnRef) -> Result<Value, MemoryError> {
+        self.existing.column(col)
+    }
+
+    fn excluded(&self, column: &'static str) -> Result<Value, MemoryError> {
+        Ok(self.proposed[self.existing.table.index(column)?].clone())
     }
 }
 
