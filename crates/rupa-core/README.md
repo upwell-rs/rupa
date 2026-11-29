@@ -17,7 +17,10 @@ serializes inside its executor; one whose client is shareable needs nothing.
 Drivers also implement `defer_unlock` and embed `lock::LockState`, so that
 advisory locks (`lock::{sync, asynchronous}::{Locking, SessionLocking}`)
 are released when their transaction ends and a dropped async session guard
-is released before the next statement.
+is released before the next statement. They implement `poison` too, and
+fail every statement and `clean` with `TxError::Poisoned` once
+`LockState` is poisoned; a PostgreSQL driver maps its `lock_timeout` error
+for a timed wait through `LockState::timed_out`.
 
 Every executor is an `Engine` naming its `Completion`: `Executor` requires
 `Immediate`, and `AsyncExecutor` requires `Awaited`. From those, every

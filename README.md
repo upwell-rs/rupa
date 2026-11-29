@@ -182,8 +182,9 @@ async runtime.
 
 Advisory locks (`rupa::lock`) work on Postgres, MySQL and the memory
 backend: `tx.lock(key)` / `tx.try_lock(key)` hold a typed `LockKey` until
-the transaction ends, and `conn.lock_session(key)` returns a guard released
-on drop. SQLite refuses them with a typed `Unsupported` error. See
+the transaction ends, `tx.lock_with_timeout(key, d)` gives up after `d`,
+and `conn.lock_session(key)` returns a guard released on drop. SQLite
+refuses them with a typed `Unsupported` error. See
 [`docs/architecture.md`](docs/architecture.md), "Advisory locks".
 
 ## Connecting from configuration

@@ -252,13 +252,28 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
   `<namespace>:<16 hex digits>`. Keys are always bound parameters.
 - `lock::{sync, asynchronous}::Locking` is implemented for every
   transaction: `tx.lock(key)` waits, `tx.try_lock(key)` returns `None`
-  when another session holds it. The lock lasts until the transaction
-  ends, or until the savepoint it was taken in is rolled back.
+  when another session holds it, `tx.lock_with_timeout(key, d)` waits at
+  most `d`. The lock lasts until the transaction ends, or until the
+  savepoint it was taken in is rolled back; a lock taken in a savepoint
+  that is released belongs to the enclosing transaction from then on (as
+  on PostgreSQL, and emulated so on MySQL).
 - `SessionLocking` is implemented for every connection:
-  `conn.lock_session(key)` returns a `SessionLock` guard, released on
+  `conn.lock_session(key)` (and `try_lock_session`,
+  `lock_session_with_timeout`) returns a `SessionLock` guard, released on
   `unlock()` or drop. An async guard cannot await in `Drop`; like a dropped
   `AsyncTx` it defers the release (`TxConnection::defer_unlock`), which the
   driver sends before its next statement, after any owed rollback.
+- Session locks are counted, so an operation with an unknown outcome is
+  never repaired by guessing. An async session acquisition or `unlock`
+  cancelled in flight, a deferred release whose clean is cancelled or
+  fails, and a failed sync release all call `TxConnection::poison`
+  (`LockState::poison`; an `OwedRelease` taken from `LockState::take`
+  poisons when dropped unsent). A poisoned connection fails every
+  statement and `clean` with `TxError::Poisoned` and reports `is_dirty`,
+  so every pool's recycle discards it, which closes the session and so
+  releases its locks. This follows the migration engine, which poisons a
+  connection after an uncertain outcome. A transaction-scoped
+  acquisition needs none of this: the transaction's end settles it.
 - The IR is `Statement::Lock(LockStatement)`, rendered in
   `rupa-sql/src/writer/lock.rs` and never cached. PostgreSQL scopes
   locks to transactions itself (`pg_advisory_xact_lock`); MySQL's
@@ -270,8 +285,25 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
   `TxError::Unsupported { capability: AdvisoryLocks }` before any IO;
   `BEGIN IMMEDIATE` already serializes its writers.
 - A blocking acquisition waits without limit on MySQL; on PostgreSQL it
-  obeys the session's `lock_timeout`. A MySQL `GET_LOCK` that returns `0`
-  while waiting is `TxError::LockTimeout`, `NULL` is `TxError::LockFailed`.
+  obeys the session's `lock_timeout`, and that timeout (SQLSTATE `55P03`)
+  or a deadlock (`40P01`) is the driver's error. Typed kinds for both
+  belong to #31.
+- A timed wait (`LockWait::Timeout`) that runs out is
+  `TxError::LockTimeout` on every engine. MySQL renders
+  `GET_LOCK(name, seconds)`, rounded up. PostgreSQL renders one statement
+  that reads `lock_timeout`, sets it with `set_config(.., true)`, takes
+  the lock in a `LATERAL` subquery ordered after the setting, and restores
+  the old value in the select list (`OFFSET 0` fences keep the steps
+  apart). The timeout's `55P03` is mapped to a `false` answer by the
+  driver (`LockState::timed_out`), and the error undoes the setting with
+  its (sub)transaction. So the timeout never applies to another statement.
+  `tx.lock_with_timeout` waits in a savepoint, rolled back on timeout, so
+  the transaction survives on PostgreSQL as on MySQL. A timed session wait
+  inside an open PostgreSQL transaction aborts that transaction, as any
+  error does; outside one, the setting lasts only for the statement. The
+  memory backend waits on a condvar (sync) or a timer thread (async; it
+  has no runtime). A zero timeout is a try. MySQL's `NULL` answer is
+  `TxError::LockFailed`.
 
 ## Joins
 
