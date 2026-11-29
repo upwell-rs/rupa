@@ -18,6 +18,7 @@ pub struct Coverage {
 
 /// What made a coverage claim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CoverageSource {
     /// A snapshot ran on a fresh target.
     Snapshot {

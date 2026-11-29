@@ -31,6 +31,7 @@ impl<'a> Recovery<'a> {
 /// What an operator asserts about an interrupted run, after establishing
 /// that the runner which left it has stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RecoveryAction {
     /// The effects of unresolved attempt `0` are complete: its artifact is
     /// recorded as installed with [`Provenance::Recovered`](crate::Provenance::Recovered).

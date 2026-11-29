@@ -66,6 +66,7 @@ pub struct HistoryEntry {
 
 /// How a history entry came to be recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Provenance {
     /// The runner executed the body and recorded its completion.
     Executed,
