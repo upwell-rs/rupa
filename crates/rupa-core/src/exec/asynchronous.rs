@@ -123,14 +123,16 @@ impl<E: TxConnection + Sync> AsyncTxConnection for Blocking<E> {
         }
     }
 
-    /// Released now: a sync connection need not wait for the next statement.
-    /// Releases at once: a sync connection can. A release that fails has
-    /// an unknown outcome, which poisons the connection.
+    /// Releases at once: a sync connection can. A release the database
+    /// refused is deferred to the sync connection; one whose answer was
+    /// lost poisons it.
     fn defer_unlock(&self, key: LockKey) {
         let release = LockState::release(key);
 
-        if self.0.execute(&release, Expect::Exists).is_err() {
-            self.0.poison();
+        match self.0.execute(&release, Expect::Exists) {
+            Ok(_) => {}
+            Err(e) if e.outcome_unknown() => self.0.poison(),
+            Err(_) => self.0.defer_unlock(key),
         }
     }
 
