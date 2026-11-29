@@ -21,6 +21,8 @@ mod index;
 pub(crate) mod literal;
 mod types;
 
+use std::fmt::Write as _;
+
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, ForeignKey, ReferentialAction, SchemaOp, Table};
 use rupa_core::{Dialect, DialectId, Generated};
@@ -179,8 +181,10 @@ impl Ddl<'_> {
         Ok(Some(identity.name))
     }
 
-    /// `name TYPE [NOT NULL] [DEFAULT ..] [UNIQUE]`, or SQLite's rowid alias
-    /// for its identity key.
+    /// `name TYPE [NOT NULL] [DEFAULT ..] [UNIQUE] [CHECK (..)]`, or SQLite's
+    /// rowid alias for its identity key. The check bounds binary columns on
+    /// PostgreSQL; writing it into the `String` cannot fail, so the `write!`
+    /// result is ignored.
     fn column(&mut self, column: &ColumnDef, sqlite_identity: bool) -> Result<(), SchemaError> {
         let identity = column.generated == Some(Generated::Identity);
         let type_name = types::type_name(column, self.dialect)?;
@@ -228,6 +232,14 @@ impl Ddl<'_> {
 
         if column.unique {
             self.sql.push_str(" UNIQUE");
+        }
+
+        if self.dialect == DialectId::Postgres
+            && let Some((op, n)) = types::postgres_length_check(column.ty)
+        {
+            self.sql.push_str(" CHECK (octet_length(");
+            self.ident(column.name);
+            let _ = write!(self.sql, ") {op} {n})");
         }
 
         Ok(())
