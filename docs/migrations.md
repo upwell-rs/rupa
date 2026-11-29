@@ -1523,7 +1523,9 @@ catalog.
 A body's `Context` is an engine: `query.execute(context)` runs ordinary typed
 Rupa queries on the runner's transaction (`.await` it in async bodies), failing
 with `Error::Database`. `Context::script` runs SQL on
-the same transaction, and `Context::schema` a rendered schema operation. Neither exposes transaction control, connection extraction
+the same transaction, and `Context::schema` a rendered schema operation, whose SQL passes the same
+script grammar as a user script (planned schema operations are checked before
+the target is acquired). Neither exposes transaction control, connection extraction
 or pool access. SQLite authorization denies transaction/savepoint control,
 ATTACH/DETACH, PRAGMAs and framework metadata access, with one policy for every
 SQLite driver: rusqlite installs it through its authorizer hook, sqlx (which has

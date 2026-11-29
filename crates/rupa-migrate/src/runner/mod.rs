@@ -85,6 +85,20 @@ pub(crate) fn prepare_script<E: std::error::Error>(
     Ok(normalized)
 }
 
+/// A schema operation rendered for `dialect` and checked by its script
+/// grammar as [`prepare_script`] checks a user script. Rendered SQL has no
+/// BOM or carriage returns, so it is validated as rendered, not normalized.
+pub(crate) fn prepare_schema<E: std::error::Error>(
+    op: &rupa_core::schema::SchemaOp,
+    dialect: &dyn rupa_core::dialect::Dialect,
+) -> Result<String, Error<E>> {
+    let sql = rupa_sql::render_schema(op, dialect).map_err(|e| Error::Validation(e.into()))?;
+
+    crate::validate_script(&sql, dialect.id()).map_err(|e| Error::Validation(e.into()))?;
+
+    Ok(sql)
+}
+
 /// Emits one mode's execution engine from a single body: the runner, the
 /// `Context` methods and the `Planned<T>` adapter. Session calls are suffixed
 /// with `.await` in async mode only, so both modes share every step. Expands
@@ -174,14 +188,14 @@ macro_rules! mode {
                 session.script(&sql) $($await)*
             }
 
-            /// Runs a schema operation, rendered for the session's dialect.
+            /// Runs a schema operation, rendered for the session's dialect and
+            /// checked by its script grammar like a user script.
             pub $($async)* fn schema(
                 &mut self,
                 op: &rupa_core::schema::SchemaOp,
             ) -> Result<(), crate::Error<S::Error>> {
                 let session = self.session.get_mut();
-                let sql = rupa_sql::render_schema(op, session.dialect())
-                    .map_err(|e| crate::Error::Validation(e.into()))?;
+                let sql = crate::runner::prepare_schema(op, session.dialect())?;
 
                 session.script(&sql) $($await)*
             }
