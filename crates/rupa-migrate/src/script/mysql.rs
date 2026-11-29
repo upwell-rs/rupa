@@ -1,5 +1,3 @@
-use std::ops::Range;
-
 use rupa_sql::script::{Backslash, Grammar, Script, Token, TokenKind};
 
 use super::{ScriptError, ScriptRule, forbidden};
@@ -10,14 +8,12 @@ use super::{ScriptError, ScriptRule, forbidden};
 /// compound statements are refused instead of guessed at, so every top-level
 /// semicolon ends a statement.
 ///
-/// Returns the byte range of every statement holding more than whitespace and
-/// comments, without its terminating semicolon.
-pub(super) fn statements(sql: &str) -> Result<Vec<Range<usize>>, ScriptError> {
+/// Returns the validated script, whose statements the caller can then split.
+pub(super) fn script(sql: &str) -> Result<Script<'_>, ScriptError> {
     let mut statement = Statement::default();
     let grammar = Grammar::MySql(Backslash::Literal);
-    let script = Script::parse_with(sql, grammar, |token| statement.token(token))?;
 
-    Ok(script.ranges().collect())
+    Script::parse_with(sql, grammar, |token| statement.token(token))
 }
 
 /// The leading keyword of a statement whose meaning depends on later words.
