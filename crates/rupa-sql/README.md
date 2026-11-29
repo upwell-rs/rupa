@@ -24,6 +24,11 @@ the builder proved to be the sole unique key; any other target fails with
   sharded LRU (`hashlink`). See `docs/design/caching.md`.
 - `ddl` renders `rupa_core::schema` operations to one DDL statement per
   dialect, with typed `SchemaError`s for what a dialect cannot express.
+- `script` tokenizes SQL scripts per dialect and splits them into borrowed
+  statement slices (`Script::parse`, then `statements()`), validating the
+  whole script first. MySQL drivers split `script` input with it, and
+  `rupa-migrate` layers its statement rules on its tokens. What cannot be
+  split exactly is a typed `SplitError`, never guessed.
 - `driver_error!` declares the error enum every SQL driver shares.
 
 ## Feature flags
