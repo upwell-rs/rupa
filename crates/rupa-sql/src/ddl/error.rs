@@ -68,6 +68,15 @@ pub enum SchemaError {
         /// The dialect.
         dialect: DialectId,
     },
+    /// A decimal column without a precision, as `ColumnType::from(SqlType::Decimal)`
+    /// makes: only `Decimal<P, S>` declares one.
+    #[error(
+        "column `{column}` is a decimal without a precision and scale: declare it as `Decimal<P, S>`"
+    )]
+    UndeclaredDecimal {
+        /// The column.
+        column: &'static str,
+    },
     /// A decimal with more digits than this dialect stores exactly: SQLite
     /// keeps a decimal as a scaled 64-bit integer, which holds 18 digits.
     #[error(

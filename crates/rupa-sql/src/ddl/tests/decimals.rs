@@ -49,7 +49,7 @@ fn sqlite_refuses_more_digits_than_an_integer_holds() {
 
 #[test]
 fn impossible_decimals_are_invalid_everywhere() {
-    for (precision, scale) in [(0, 0), (4, 6), (66, 2)] {
+    for (precision, scale) in [(4, 6), (66, 2)] {
         let expected = RenderError::Schema(Box::new(SchemaError::InvalidType {
             column: "amount",
             ty: ColumnType::Decimal { precision, scale },
@@ -61,6 +61,26 @@ fn impossible_decimals_are_invalid_everywhere() {
             "NUMERIC({precision},{scale})"
         );
     }
+}
+
+/// `ColumnType::from(SqlType::Decimal)` has no precision to render.
+#[test]
+fn a_decimal_from_its_sql_type_alone_is_undeclared_everywhere() {
+    let undeclared = ColumnType::from(SqlType::Decimal);
+    let table =
+        SchemaOp::CreateTable(Table::named("prices").column(ColumnDef::new("amount", undeclared)));
+    let expected = RenderError::Schema(Box::new(SchemaError::UndeclaredDecimal {
+        column: "amount",
+    }));
+
+    assert_eq!(
+        all(&table),
+        [Err(expected.clone()), Err(expected.clone()), Err(expected)]
+    );
+    assert_eq!(
+        SchemaError::UndeclaredDecimal { column: "amount" }.to_string(),
+        "column `amount` is a decimal without a precision and scale: declare it as `Decimal<P, S>`"
+    );
 }
 
 #[test]
