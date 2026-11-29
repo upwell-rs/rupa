@@ -142,6 +142,7 @@ macro_rules! all_cases {
 }
 
 pub mod asynchronous;
+pub mod bounds;
 pub mod fixture;
 pub mod sync;
 
