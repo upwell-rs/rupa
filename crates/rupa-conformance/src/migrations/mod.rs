@@ -114,6 +114,10 @@ macro_rules! all_cases {
                 case_a_kind_round_trips_through_an_entity_on_every_dialect,
                 case_a_postgres_only_kind_fails_typed_elsewhere_before_acquisition,
             ],
+            bounded: [
+                case_bounded_bytes_key_index_and_round_trip_on_every_dialect,
+                case_oversized_bytes_are_refused_or_fail_to_decode,
+            ],
             exclusion: [
                 case_owner_excludes_competitors_between_commits,
                 case_concurrent_first_runners_execute_once,

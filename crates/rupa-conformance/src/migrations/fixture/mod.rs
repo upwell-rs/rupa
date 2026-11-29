@@ -7,12 +7,14 @@ use rupa::migrate::{
 };
 use rupa::{raw, select};
 
+mod bounded;
 mod constraints;
 mod expressions;
 mod kinds;
 mod lowering;
 mod schema;
 
+pub use bounded::{Credential, create_credentials};
 pub use constraints::{
     add_account_constraints, create_accounts_checked_by_a_foreign_column,
     create_accounts_checked_by_an_aggregate, create_accounts_checked_by_the_identity,

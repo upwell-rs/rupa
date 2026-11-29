@@ -80,6 +80,9 @@ mod support {
 mod adoption {
     include!("cases/adoption.rs");
 }
+mod bounded {
+    include!("cases/bounded.rs");
+}
 mod commands_cases {
     include!("cases/commands.rs");
 }
