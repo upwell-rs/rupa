@@ -17,7 +17,8 @@ mod tx;
 
 use crate::value::{SqlType, Value};
 
-pub use conflict::{ConflictAction, ConflictTarget, OnConflict};
+pub(crate) use conflict::KeyProof;
+pub use conflict::{ConflictAction, ConflictReport, ConflictTarget, OnConflict};
 pub use dsl::{DslCall, DslFnDef, EvalFn, LowerFn};
 pub use lock::{LockAction, LockScope, LockStatement, LockWait};
 pub use tx::{IsolationLevel, TxOptions, TxStatement};

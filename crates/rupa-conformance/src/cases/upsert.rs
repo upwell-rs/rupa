@@ -86,6 +86,22 @@ pub async fn case_upsert_do_nothing_keeps_the_row<E: AsyncExecutor>(e: &E) {
         _ => 0,
     };
     assert_eq!(skipped, expected, "MySQL counts a row left as it was");
+
+    let written = insert::<Setting>()
+        .value(&NewSetting::new("prod", "theme", "ignored"))
+        .on_conflict((Setting::STACK, Setting::KEY))
+        .do_nothing()
+        .build::<bool>()
+        .execute(e)
+        .await;
+    match dialect(e) {
+        DialectId::MySql => assert!(
+            written.is_err(),
+            "MySQL counts a skip 1, so a bool cannot say whether it wrote"
+        ),
+        _ => assert!(!written.expect("do nothing as a bool"), "skipped"),
+    }
+
     assert_eq!(settings(e).await, [setting(1, "prod", "theme", "dark", 1)]);
 }
 

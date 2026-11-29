@@ -3,8 +3,8 @@
 use rupa_core::Value;
 use rupa_core::dialect::{Capability, Dialect};
 use rupa_core::ir::{
-    ColumnRef, ConflictAction, ConflictTarget, ExprNode, FromClause, OnConflict, OrderBy, PathSeg,
-    RawPart, Select, Statement, TableRef,
+    ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, FromClause, OnConflict,
+    OrderBy, PathSeg, RawPart, Select, Statement, TableRef,
 };
 
 /// Builds the token stream of a statement into a borrowed buffer, cloning
@@ -135,7 +135,7 @@ impl<'a, 'b> Shape<'a, 'b> {
                     self.exprs(row);
                 }
 
-                self.conflict(i.on_conflict.as_ref());
+                self.conflict(i.on_conflict.as_ref(), i.sole_key());
 
                 match &i.returning {
                     None => self.push(tag::NONE),
@@ -180,8 +180,8 @@ impl<'a, 'b> Shape<'a, 'b> {
     }
 
     /// Every part of the clause changes the SQL, or whether it renders at all
-    /// (`sole_key` on MySQL), so every part is a token.
-    fn conflict(&mut self, conflict: Option<&'a OnConflict>) {
+    /// (`sole_key`, the insert's, on MySQL), so every part is a token.
+    fn conflict(&mut self, conflict: Option<&'a OnConflict>, sole_key: bool) {
         let Some(conflict) = conflict else {
             self.push(tag::NONE);
 
@@ -215,8 +215,13 @@ impl<'a, 'b> Shape<'a, 'b> {
             }
         }
 
-        self.push(u64::from(conflict.sole_key));
-        self.push(u64::from(conflict.report));
+        self.push(u64::from(sole_key));
+        self.push(match conflict.report {
+            ConflictReport::Count => 0,
+            ConflictReport::Written => 1,
+            ConflictReport::Outcome => 2,
+            _ => 3,
+        });
     }
 
     fn select(&mut self, s: &'a Select) {

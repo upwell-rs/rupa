@@ -5,13 +5,13 @@ use std::fmt::Write as _;
 
 use rupa_core::builder::Assignment;
 use rupa_core::column::{ColumnMeta, Generated, ScalarCodec, column_meta};
-use rupa_core::ir::TableRef;
+use rupa_core::ir::{ExprNode, Statement, TableRef};
 use rupa_core::prelude::*;
 use rupa_core::{
     ConflictError, Dialect, Keyed, MySql, Postgres, ResultError, Row, Sqlite, UniqueKey, Value,
     excluded,
 };
-use rupa_sql::{RenderError, render_cached, render_query};
+use rupa_sql::{RenderError, render, render_cached, render_query};
 
 /// A setting: an identity id and a unique `(stack, key)`.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,6 +136,72 @@ impl Insertable<Undeclared> for NewSetting {
         <Self as Insertable<Setting>>::insert_values(self)
     }
 }
+
+/// `Setting` stored in a table with another name, to show the name cannot
+/// collide with what the upsert reads the rows through.
+macro_rules! renamed {
+    ($name:ident, $table:literal) => {
+        struct $name(Setting);
+
+        #[allow(dead_code, reason = "each renamed table uses only some handles")]
+        impl $name {
+            const KEY: Column<$name, String, Scalar> =
+                Column::scalar_in(<$name as Relation>::TABLE, "key");
+            const STACK: Column<$name, String, Scalar> =
+                Column::scalar_in(<$name as Relation>::TABLE, "stack");
+            const VALUE: Column<$name, String, Scalar> =
+                Column::scalar_in(<$name as Relation>::TABLE, "value");
+            const HITS: Column<$name, i64, Scalar> =
+                Column::scalar_in(<$name as Relation>::TABLE, "hits");
+        }
+
+        impl FromRow for $name {
+            fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
+                Setting::from_row(row).map($name)
+            }
+        }
+
+        impl Relation for $name {
+            const TABLE: TableRef = TableRef::new($table);
+            const ID_COLUMNS: &'static [&'static str] = Setting::ID_COLUMNS;
+            const COLUMNS: &'static [ColumnMeta] = Setting::COLUMNS;
+            const UNIQUE_KEYS: Option<&'static [UniqueKey]> = Setting::UNIQUE_KEYS;
+        }
+
+        impl Entity for $name {
+            type Id = i64;
+
+            fn id(&self) -> &i64 {
+                self.0.id()
+            }
+
+            fn to_values(&self) -> Vec<Value> {
+                self.0.to_values()
+            }
+        }
+
+        impl Updatable<$name> for $name {
+            type Key = Keyed<i64>;
+
+            fn key(&self) -> Keyed<i64> {
+                self.0.key()
+            }
+
+            fn update_values(&self) -> Vec<(&'static str, Value)> {
+                self.0.update_values()
+            }
+        }
+
+        impl Insertable<$name> for NewSetting {
+            fn insert_values(&self) -> Vec<(&'static str, Value)> {
+                <Self as Insertable<Setting>>::insert_values(self)
+            }
+        }
+    };
+}
+
+renamed!(Excluded, "excluded");
+renamed!(RupaExcluded, "rupa_excluded");
 
 const ROW: NewSetting = NewSetting {
     stack: "prod",
@@ -268,6 +334,22 @@ fn cases(d: &dyn Dialect) -> String {
         ),
     ];
 
+    let all = all.into_iter().chain([(
+        "a table named excluded",
+        show(
+            &insert::<Excluded>()
+                .value(&ROW)
+                .on_conflict((Excluded::STACK, Excluded::KEY))
+                .do_update_set(Excluded::HITS.to(Expr::<i64>::raw_op(
+                    "+",
+                    Expr::<i64>::from_node(Excluded::HITS.into_node()),
+                    excluded(Excluded::HITS),
+                )))
+                .affected(),
+            d,
+        ),
+    )]);
+
     let mut out = String::new();
     for (name, sql) in all {
         let _ = writeln!(out, "-- {name}\n{sql}\n");
@@ -388,6 +470,59 @@ fn refusals_are_typed() {
     );
 }
 
+/// `bool` reads as "written"; MySQL counts a skipped row 1, so it cannot
+/// tell for `do_nothing` and refuses it. A count stays raw.
+#[test]
+fn a_bool_of_do_nothing_is_refused_on_mysql() {
+    let nothing = || {
+        insert::<Setting>()
+            .value(&ROW)
+            .on_conflict((Setting::STACK, Setting::KEY))
+            .do_nothing()
+    };
+    let written = nothing().build::<bool>();
+    let update = insert::<Setting>()
+        .value(&ROW)
+        .on_conflict((Setting::STACK, Setting::KEY))
+        .do_update(Setting::VALUE)
+        .build::<bool>();
+
+    assert_eq!(
+        render_query(&written, &MySql),
+        Err(RenderError::Conflict(ConflictError::OutcomeUnknown {
+            dialect: MySql.id()
+        }))
+    );
+    assert!(render_query(&nothing().affected(), &MySql).is_ok());
+    assert!(
+        render_query(&update, &MySql).is_ok(),
+        "an update always writes"
+    );
+    for d in [&Postgres as &dyn Dialect, &Sqlite] {
+        assert!(render_query(&written, d).is_ok());
+    }
+}
+
+/// MySQL reads the proposed row through `rupa_excluded`, so a table of that
+/// name would make its columns ambiguous.
+#[test]
+fn mysql_refuses_a_table_named_like_its_row_alias() {
+    let q = insert::<RupaExcluded>()
+        .value(&ROW)
+        .on_conflict((RupaExcluded::STACK, RupaExcluded::KEY))
+        .do_update(RupaExcluded::VALUE)
+        .affected();
+
+    assert_eq!(
+        render_query(&q, &MySql),
+        Err(RenderError::Conflict(ConflictError::ReservedTable {
+            dialect: MySql.id(),
+            table: "rupa_excluded",
+        }))
+    );
+    assert!(render_query(&q, &Postgres).is_ok());
+}
+
 #[test]
 fn excluded_outside_an_upsert_is_refused() {
     let q = update::<Setting>()
@@ -450,5 +585,45 @@ fn the_conflict_clause_is_part_of_the_cache_key() {
             !rendered[..n].contains(sql),
             "case {n} reused another case's SQL: {sql}"
         );
+    }
+}
+
+/// The builder's proof that the target is the only unique key holds for the
+/// insert it was built for. Moved onto another table's insert, or kept
+/// after the insert sets another key column (here the identity primary
+/// key), it proves nothing, and MySQL refuses the clause as it would an
+/// unproven one. The other dialects need no proof.
+#[test]
+fn a_sole_key_proof_is_bound_to_its_insert() {
+    let Statement::Insert(built) = insert::<Setting>()
+        .value(&ROW)
+        .on_conflict((Setting::STACK, Setting::KEY))
+        .do_update(Setting::VALUE)
+        .affected()
+        .into_statement()
+    else {
+        panic!("an upsert is an insert");
+    };
+    let refused = Err(RenderError::Conflict(ConflictError::AmbiguousTarget {
+        dialect: MySql.id(),
+    }));
+    let mut with_id = built.clone();
+    let mut moved = built.clone();
+
+    with_id.columns.insert(0, "id");
+    with_id.rows[0].insert(0, ExprNode::Param(Value::I64(7)));
+    moved.table = TableRef::new("other_settings");
+
+    assert!(
+        render(&Statement::Insert(built), &MySql).is_ok(),
+        "the builder's own insert"
+    );
+
+    for altered in [with_id, moved] {
+        let statement = Statement::Insert(altered);
+
+        assert_eq!(render(&statement, &MySql).map(drop), refused);
+        assert_eq!(render_cached(&statement, &MySql).map(drop), refused);
+        assert!(render(&statement, &Postgres).is_ok());
     }
 }

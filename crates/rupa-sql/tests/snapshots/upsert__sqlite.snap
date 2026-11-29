@@ -3,21 +3,21 @@ source: crates/rupa-sql/tests/upsert.rs
 expression: cases(&Sqlite)
 ---
 -- do nothing
-INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO NOTHING
+INSERT INTO "app"."settings" AS "rupa_existing" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO NOTHING
   1 = Text("prod")
   2 = Text("theme")
   3 = Text("dark")
   4 = I64(1)
 
 -- do update: the proposed values
-INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value"
+INSERT INTO "app"."settings" AS "rupa_existing" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value"
   1 = Text("prod")
   2 = Text("theme")
   3 = Text("dark")
   4 = I64(1)
 
 -- do update set: existing row, excluded and a bound value
-INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = ?, "hits" = "settings"."hits" + EXCLUDED."hits"
+INSERT INTO "app"."settings" AS "rupa_existing" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = ?, "hits" = "rupa_existing"."hits" + EXCLUDED."hits"
   1 = Text("prod")
   2 = Text("theme")
   3 = Text("dark")
@@ -31,21 +31,21 @@ error: Conflict(ConstraintTarget { dialect: Sqlite })
 error: Conflict(OutcomeUnknown { dialect: Sqlite })
 
 -- outcome: do nothing
-INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO NOTHING RETURNING TRUE
+INSERT INTO "app"."settings" AS "rupa_existing" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO NOTHING RETURNING TRUE
   1 = Text("prod")
   2 = Text("theme")
   3 = Text("dark")
   4 = I64(1)
 
 -- returning
-INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value" RETURNING "id", "stack", "key", "value", "hits"
+INSERT INTO "app"."settings" AS "rupa_existing" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value" RETURNING "id", "stack", "key", "value", "hits"
   1 = Text("prod")
   2 = Text("theme")
   3 = Text("dark")
   4 = I64(1)
 
 -- several rows
-INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?), (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value"
+INSERT INTO "app"."settings" AS "rupa_existing" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?), (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO UPDATE SET "value" = EXCLUDED."value"
   1 = Text("prod")
   2 = Text("theme")
   3 = Text("dark")
@@ -56,7 +56,14 @@ INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES (?, ?, ?, 
   8 = I64(1)
 
 -- undeclared unique keys
-INSERT INTO "app"."settings" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("key") DO NOTHING
+INSERT INTO "app"."settings" AS "rupa_existing" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("key") DO NOTHING
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- a table named excluded
+INSERT INTO "excluded" AS "rupa_existing" ("stack", "key", "value", "hits") VALUES (?, ?, ?, ?) ON CONFLICT ("stack", "key") DO UPDATE SET "hits" = "rupa_existing"."hits" + EXCLUDED."hits"
   1 = Text("prod")
   2 = Text("theme")
   3 = Text("dark")
