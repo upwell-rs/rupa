@@ -896,7 +896,7 @@ your application's own `main`, or a command line it already has, runs them.
 | command | CLI | target access | library call |
 |---|---|---|---|
 | `Create` | `create <name>` | none: writes source files | — |
-| `Validate(engine)` | `validate [--engine <engine>]` (every engine without one) | none | `Catalog::validate` |
+| `Validate(engine)` | `validate [--engine <engine>]` (every engine without one, naming each it fails for) | none | `Catalog::validate` |
 | `Status` | `status` | read only | `Inspect::status` |
 | `Plan(options)` | `plan [--through V] [--allow-late] [--full-replay]` | read only | `Inspect::plan_with` |
 | `RevertPlan(target)` | `revert (--to V \| --last N) --dry-run` | read only | `Inspect::revert_plan` |
@@ -982,6 +982,7 @@ stdout, tagged `"format": "rupa-migrate-report/1"`:
     "migration": "5",
     "source": "0005_backfill.rs",
     "blockers": [],
+    "engines": [],
     "cleanup": []
   }
 }
@@ -989,8 +990,11 @@ stdout, tagged `"format": "rupa-migrate-report/1"`:
 
 `report` holds what the command found or committed. A failed `apply` or
 `revert` still reports what it committed before the failure. `failure` holds
-the error, its source chain, the failed migration with its source file, and
-every blocker, each with a `kind`, its identity and a readable `message`.
+the error, its source chain, the failed migration with its source file,
+every blocker, each with a `kind`, its identity and a readable `message`, and,
+for `validate`, the `engines` the catalog is invalid for. Validating every
+engine checks them all: the message names the first engine and its error, and
+each other engine's error follows in `causes`.
 Status entries carry their `source` file too. Version 1 only ever gains
 fields.
 

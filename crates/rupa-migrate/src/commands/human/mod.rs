@@ -166,6 +166,17 @@ fn report(out: &mut String, report: &Report<'_>) {
 fn failure(out: &mut String, failure: &Failure) {
     line(out, 0, format_args!("error: {}", failure.message));
 
+    if !failure.engines.is_empty() {
+        let engines = failure
+            .engines
+            .iter()
+            .map(|engine| engine.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        line(out, 1, format_args!("invalid for: {engines}"));
+    }
+
     if let Some(source) = failure.source {
         line(out, 1, format_args!("source: {source}"));
     }
