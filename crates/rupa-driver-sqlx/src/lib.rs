@@ -368,7 +368,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     ) -> Result<Outcome, SqlxError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let args = arguments::<DB>(&rendered.params)?;
-        let result = if expect.counts_affected(&self.dialect) {
+        let result = if expect == Expect::Affected {
             DB::execute(conn, rendered.sql, args)
                 .await
                 .map(Outcome::Affected)

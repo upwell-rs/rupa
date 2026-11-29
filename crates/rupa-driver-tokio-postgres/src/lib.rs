@@ -169,7 +169,7 @@ impl PgExecutor {
     ) -> Result<Outcome, PgError> {
         let refs: Vec<&(dyn ToSql + Sync)> =
             params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
-        if expect.counts_affected(&Postgres) {
+        if expect == Expect::Affected {
             return Ok(Outcome::Affected(
                 self.client.execute(statement, &refs).await?,
             ));
