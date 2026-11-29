@@ -9,7 +9,8 @@ its own name. Every command supports `--format json` for scripts, and its
 ## Checks before a deployment
 
 - In CI, run `app primary validate --engine postgres` for every engine you
-  deploy to. It is offline: no database, no credentials.
+  deploy to, or `app primary validate` for all of them. It is offline: no
+  database, no credentials.
 - Against staging, then production, run
   `app primary plan --url "$STAGING_DATABASE_URL"` (or set `DATABASE_URL` to
   that target). Every command that touches a target needs one: without it,

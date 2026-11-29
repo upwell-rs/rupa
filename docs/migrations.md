@@ -426,10 +426,11 @@ it when the migration runs (PostgreSQL requires index functions to be
 `IMMUTABLE`).
 
 The checksum records a DSL call in an index expression or condition by what it
-lowers to, currently for every dialect (#96 narrows this to the target
-dialect). Changing how a `#[dsl::function]` lowers therefore changes the
-checksum of every applied plan that uses it, so treat a lowering change like
-any other change to an applied migration.
+lowers to on the target's dialect, and nothing about other dialects. Changing
+how a `#[dsl::function]` lowers on one dialect changes the checksum of the
+plans that use it on that dialect only, so treat it like any other change to a
+migration applied there; targets on other engines are unaffected. See
+[authoring](#authoring).
 
 | | PostgreSQL | SQLite | MySQL (8.0.13+) |
 |---|---|---|---|
@@ -623,9 +624,10 @@ let report = catalog.apply(MySqlExecutor::connect(mysql::Opts::from_url(url)?)?)
 ```
 
 `Catalog::new` validates versions, duplicates, source inputs and checksums without
-opening a database or running a body. Entries are sorted numerically or by
-validated UTC timestamp. `entries()` exposes metadata, checksum and the exact
-plan of planned entries; scripted Rust bodies are explicitly opaque.
+opening a database, running a body or lowering a DSL call. Entries are sorted
+numerically or by validated UTC timestamp. `entries()` exposes metadata, the
+exact plan of planned entries and `checksum_for(dialect)`; scripted Rust bodies
+are explicitly opaque.
 
 `apply` consumes a dedicated native connection and closes it after the run,
 including failure and unwind. Use a separate connection for the runtime pool,
@@ -828,6 +830,9 @@ use rupa::migrate::{Engine, sync::Inspect};
 // Offline, in CI: the catalog against what an engine's sessions can execute.
 catalog.validate(Engine::Postgres)?;
 
+// Or against every engine.
+Engine::ALL.iter().try_for_each(|engine| catalog.validate(*engine))?;
+
 // The catalog against a target.
 let status = catalog.status(connect()?)?;
 
@@ -836,8 +841,8 @@ let plan = catalog.plan(connect()?)?;
 ```
 
 `validate` runs the checks `apply` runs before it touches a target: supported
-policies, planned scripts that pass the engine's grammar, and schema
-operations that render for it.
+policies, planned scripts that pass the engine's grammar, schema
+operations that render for it, and the engine's lowering of every DSL call.
 
 `status` classifies the target as `Fresh`, `Managed`, `Unmanaged` or
 `Uncertain` (running attempts or an owner claim). It returns the installed
@@ -891,7 +896,7 @@ your application's own `main`, or a command line it already has, runs them.
 | command | CLI | target access | library call |
 |---|---|---|---|
 | `Create` | `create <name>` | none: writes source files | — |
-| `Validate(engine)` | `validate --engine <engine>` | none | `Catalog::validate` |
+| `Validate(engine)` | `validate [--engine <engine>]` (every engine without one) | none | `Catalog::validate` |
 | `Status` | `status` | read only | `Inspect::status` |
 | `Plan(options)` | `plan [--through V] [--allow-late] [--full-replay]` | read only | `Inspect::plan_with` |
 | `RevertPlan(target)` | `revert (--to V \| --last N) --dry-run` | read only | `Inspect::revert_plan` |
@@ -1220,6 +1225,17 @@ normalized to LF; all other bytes, including comments, remain significant. Lone
 CR and noncanonical logical paths are rejected. Descriptions are diagnostic;
 changing them alone does not change a checksum. Input names remain significant.
 Facade features and the checkout's absolute path do not enter the digest.
+
+A checksum covers only what runs on the target dialect. An artifact that
+encodes nothing dialect-specific has one checksum on every engine. A plan that
+reaches a DSL call encodes the call's lowering for the session's dialect, so it
+has one checksum per dialect, and so does a snapshot covering it (its manifest
+records each covered checksum on that dialect). The engine records, compares
+and recovers with its own dialect's checksum, and `validate --engine <engine>`
+checks that engine's lowering. `Catalog::new` lowers nothing: a lowering that
+fails or panics on a dialect you never target cannot break the catalog, and
+the checksum on each dialect is computed when first needed. The wording of a
+missing lowering's error is never hashed.
 
 An explicit catalog references individual files with `include_str!`, so Rust
 tracks edits and removals, but additions require a new catalog entry; directory
