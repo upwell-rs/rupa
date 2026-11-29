@@ -103,13 +103,23 @@ fn only_a_quick_check_of_one_user_table_in_main_is_an_allowed_pragma() {
         "the bare form checks everything"
     );
     assert!(!check(None, None));
-    for limit in ["1", "10", "+1", "-1", " 1", " 12 ", "0x10", "123"] {
+    let limits = [
+        "1", "10", "+1", "-1", " 1", " 12 ", "0x10", "0x1A", "123", "1.5", "1e0", "1e5", "-1.5",
+        ".5", "-.5", "1_000",
+    ];
+    for limit in limits {
         assert!(
             !check(Some(limit), Some("main")),
-            "{limit:?} is an error limit"
+            "{limit:?} may be an error limit"
         );
     }
-    for table in ["1abc", "12 b", "0xyz", "+", "-a"] {
+    for table in ["1abc", "12 b", "0xyz"] {
+        assert!(
+            !check(Some(table), Some("main")),
+            "{table:?} starts like a number, which some SQLite versions read as a limit"
+        );
+    }
+    for table in ["+", "-a", "a1", "a.b"] {
         assert!(
             check(Some(table), Some("main")),
             "{table:?} is a table name"
