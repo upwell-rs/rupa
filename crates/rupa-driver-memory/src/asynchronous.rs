@@ -103,15 +103,22 @@ impl AsyncExecutor for AsyncMemoryDb {
         let answer = match Step::of(lock, session) {
             Step::Ready(answer) => answer,
             Step::Wait(None) => {
-                poll_fn(|cx| session.poll_take(lock.key, cx)).await;
+                let waiter = session.waiter();
+
+                poll_fn(|cx| waiter.poll_take(lock.key, cx)).await;
 
                 true
             }
             Step::Wait(Some(timeout)) => {
-                let timer = Timer::start(timeout);
+                let timer = match Timer::start(timeout) {
+                    Ok(timer) => timer,
+                    // Nothing was taken: a known failure, not a poison.
+                    Err(e) => return sending.after(Err(e)),
+                };
+                let waiter = session.waiter();
 
                 poll_fn(|cx| {
-                    if session.poll_take(lock.key, cx).is_ready() {
+                    if waiter.poll_take(lock.key, cx).is_ready() {
                         Poll::Ready(true)
                     } else if timer.expired(cx) {
                         Poll::Ready(false)
@@ -137,34 +144,45 @@ struct Timer {
 }
 
 impl Timer {
-    fn start(timeout: Duration) -> Self {
+    /// Starts the timer's thread; [`MemoryError::LockTimer`] if the OS
+    /// refuses one.
+    fn start(timeout: Duration) -> Result<Self, MemoryError> {
         let (stop, stopped) = mpsc::channel();
         let expired = Arc::new(AtomicBool::new(false));
         let waker = Arc::new(Mutex::new(None::<Waker>));
         let (fired, woken) = (Arc::clone(&expired), Arc::clone(&waker));
 
-        thread::spawn(move || {
-            if stopped.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout) {
-                fired.store(true, Ordering::Release);
+        thread::Builder::new()
+            .name("rupa-memory-lock-timer".into())
+            .spawn(move || {
+                if stopped.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout) {
+                    fired.store(true, Ordering::Release);
 
-                let waker = woken.lock().unwrap_or_else(PoisonError::into_inner).take();
+                    let waker = woken.lock().unwrap_or_else(PoisonError::into_inner).take();
 
-                waker.into_iter().for_each(Waker::wake);
-            }
-        });
+                    waker.into_iter().for_each(Waker::wake);
+                }
+            })
+            .map_err(|e| MemoryError::LockTimer(e.to_string()))?;
 
-        Self {
+        Ok(Self {
             expired,
             waker,
             _stop: stop,
-        }
+        })
     }
 
     /// Whether the timeout passed; if not, `cx` is woken when it does. The
     /// waker is stored before the flag is read and the thread sets the flag
     /// before taking the waker, so an expiry is never missed.
     fn expired(&self, cx: &Context<'_>) -> bool {
-        *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(cx.waker().clone());
+        let mut stored = self.waker.lock().unwrap_or_else(PoisonError::into_inner);
+
+        if !stored.as_ref().is_some_and(|w| w.will_wake(cx.waker())) {
+            *stored = Some(cx.waker().clone());
+        }
+
+        drop(stored);
 
         self.expired.load(Ordering::Acquire)
     }
