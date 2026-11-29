@@ -53,3 +53,10 @@ INSERT INTO `app`.`settings` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, 
 
 -- undeclared unique keys
 error: Conflict(AmbiguousTarget { dialect: MySql })
+
+-- a table named excluded
+INSERT INTO `excluded` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, ?) AS `rupa_excluded` ON DUPLICATE KEY UPDATE `hits` = `excluded`.`hits` + `rupa_excluded`.`hits`
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)

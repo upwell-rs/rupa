@@ -186,7 +186,12 @@ pub trait RowsResult: QueryResult {
     message = "`{Self}` is not a result type for insert, update or delete",
     note = "row-modifying queries return `u64` (affected rows) or `bool` (any row affected)"
 )]
-pub trait AffectedResult: QueryResult {}
+pub trait AffectedResult: QueryResult {
+    /// Whether the result reads only whether any row was affected (`bool`)
+    /// rather than the count, which an upsert on MySQL cannot always tell.
+    #[doc(hidden)]
+    const ANY_ROW: bool = false;
+}
 
 fn rows(output: Output<'_>) -> Result<&mut dyn RowCursor, ResultError> {
     match output {
@@ -270,4 +275,6 @@ impl QueryResult for bool {
         }
     }
 }
-impl AffectedResult for bool {}
+impl AffectedResult for bool {
+    const ANY_ROW: bool = true;
+}

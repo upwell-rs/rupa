@@ -13,8 +13,8 @@ mod upsert;
 
 use rupa_core::Value;
 use rupa_core::ir::{
-    ColumnRef, Delete, Direction, ExprNode, FromClause, Insert, JoinKind, RawPart, Select,
-    SourceId, Statement, TableRef, Update,
+    ColumnRef, ConflictReport, Delete, Direction, ExprNode, FromClause, Insert, JoinKind, RawPart,
+    Select, SourceId, Statement, TableRef, Update,
 };
 use rupa_core::{Capability, Dialect, SecurityContext};
 
@@ -47,12 +47,12 @@ pub(crate) struct Writer<'a> {
     /// Set when rendering an expression of a schema object: values are
     /// written inline and the expression is restricted.
     ddl: Option<DdlMode<'a>>,
-    /// Set while writing an upsert's assignments: how `excluded(..)` is
-    /// qualifies the quoted column (`EXCLUDED`).
+    /// Set while writing an upsert's assignments: what qualifies the quoted
+    /// column of an `excluded(..)` (`EXCLUDED`, or MySQL's row alias).
     excluded: Option<&'static str>,
-    /// Set while writing an upsert's assignments: the table name that
-    /// qualifies the existing row's columns, which PostgreSQL would
-    /// otherwise find ambiguous with `EXCLUDED`'s.
+    /// Set while writing an upsert's assignments: the name that qualifies
+    /// the existing row's columns (the target's alias, or MySQL's table
+    /// name), which would otherwise be ambiguous with the proposed row's.
     existing: Option<&'static str>,
 }
 
@@ -263,6 +263,9 @@ impl<'a> Writer<'a> {
         self.check_upsert(i)?;
         self.sql.push_str("INSERT INTO ");
         self.table(i.table);
+        if i.on_conflict.is_some() {
+            self.upsert_target_alias();
+        }
         self.sql.push_str(" (");
         for (n, c) in i.columns.iter().enumerate() {
             if n > 0 {
@@ -284,7 +287,7 @@ impl<'a> Writer<'a> {
         if let Some(conflict) = &i.on_conflict {
             self.upsert(i, conflict)?;
 
-            if conflict.report {
+            if conflict.report == ConflictReport::Outcome {
                 self.upsert_report();
             }
         }

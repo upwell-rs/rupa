@@ -91,7 +91,10 @@ is refused before it runs.
   `Relation::UNIQUE_KEYS` by hand. That list promises it is complete; an
   empty `unique_keys()` promises the primary key is the only key. Second,
   after the primary key is set aside (when it is a generated identity the
-  insert leaves out), exactly one key remains, and it is the target.
+  insert leaves out), exactly one key remains, and it is the target. The
+  proof is checked when the statement renders, against the insert as it is
+  then: a clause moved onto another table's insert, or an insert that has
+  since gained a key column, is refused like an unproven one.
   - The form is the row alias:
     `INSERT .. VALUES (..) AS rupa_excluded ON DUPLICATE KEY UPDATE c = rupa_excluded.c`.
     It needs MySQL 8.0.19, rupa's minimum MySQL version. rupa does not

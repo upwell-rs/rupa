@@ -224,6 +224,10 @@ pub enum ConflictError {
         /// The rows the insert has.
         rows: usize,
     },
+    /// An outcome report comes back instead of `RETURNING` rows, not with
+    /// them.
+    #[error("an upsert reports its outcome or returns rows, not both")]
+    ReportWithReturning,
     /// The dialect cannot name a constraint as the conflict target (SQLite).
     #[error("dialect {dialect:?} cannot name a constraint as the conflict target")]
     ConstraintTarget {
@@ -253,11 +257,23 @@ pub enum ConflictError {
     },
     /// `outcome()` on a dialect that cannot tell what the upsert did: SQLite
     /// for `do_update` (inserted or updated), MySQL for any upsert (its
-    /// count of 1 means inserted or left unchanged). Use `affected()`.
+    /// count of 1 means inserted or left unchanged). Also a `bool` result of
+    /// a MySQL `do_nothing`, which counts a skipped row 1 and would read as
+    /// written. Use `affected()`.
     #[error("dialect {dialect:?} cannot tell what this upsert did; use affected()")]
     OutcomeUnknown {
         /// The dialect.
         dialect: DialectId,
+    },
+    /// The table has the name of the row alias MySQL's upsert reads the
+    /// proposed row through (`rupa_excluded`), which would make its columns
+    /// ambiguous.
+    #[error("dialect {dialect:?} cannot upsert into a table named `{table}`, rupa's row alias")]
+    ReservedTable {
+        /// The dialect.
+        dialect: DialectId,
+        /// The table name.
+        table: &'static str,
     },
     /// No unique key of the table matches the target (the memory backend,
     /// which knows only the primary key and declared unique keys).

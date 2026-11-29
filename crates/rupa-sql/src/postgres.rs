@@ -34,6 +34,7 @@ impl Syntax for Postgres {
     /// (`xmax = 0`); one updated by `DO UPDATE` carries this transaction's id.
     fn upsert(&self) -> UpsertSyntax {
         UpsertSyntax::OnConflict {
+            existing: "rupa_existing",
             constraint_target: true,
             inserted: Some("(xmax = 0)"),
         }

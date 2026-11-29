@@ -1,7 +1,7 @@
 //! Inserts and upserts.
 
 use rupa_core::exec::Outcome;
-use rupa_core::ir::{ConflictAction, Insert};
+use rupa_core::ir::{ConflictAction, ConflictReport, Insert};
 use rupa_core::row::ValueRows;
 use rupa_core::{SqlType, Value};
 
@@ -24,7 +24,10 @@ impl Store {
     pub(crate) fn run_insert(&mut self, i: &Insert) -> Result<Outcome, MemoryError> {
         let written = self.insert(i)?;
 
-        if i.on_conflict.as_ref().is_some_and(|c| c.report) {
+        if i.on_conflict
+            .as_ref()
+            .is_some_and(|c| c.report == ConflictReport::Outcome)
+        {
             let report = written
                 .iter()
                 .map(|(_, w)| vec![Value::Bool(*w == Written::Inserted)])
