@@ -207,7 +207,8 @@ The grammar is `[#[doc]]* [vis] Marker = ["schema" .] "table" [as Row] { field, 
 A field is `[attribute]* name: Type`, with the attributes of `#[derive(Entity)]`:
 `#[id]`, `#[id(generated)]` and `#[column(name = "..", scalar, json, generated,
 references = Other)]`, parsed by the same code as the derive (`references` needs a
-target with exactly one id of the field's SQL type, checked at compile time), so a table
+target with exactly one id of the field's SQL type, checked at compile time; an
+entity references a composite key with `#[entity(foreign_key(..))]`), so a table
 snapshot and the entity it was copied from describe identical columns, and
 `Table::of` of either has the same checksum. Several `#[id]` fields declare a
 composite key. Anything else (`#[unique]`, `#[column(relation = ..)]`, which
@@ -264,8 +265,8 @@ row's to choose: a `#[derive(..)]` on the table (`Debug`, `Clone`, `Serialize`,
 ..) is forwarded to the row, and the plain form refuses one.
 The marker and the row are one type, so `Accounts::NICK`, `AccountRow::NICK`,
 `Table::of::<Accounts>()` and `select::<Accounts>()` are the same thing, with
-the same columns and checksum as the plain marker. `as Row` needs exactly one `#[id]` field, like `#[derive(Entity)]`: composite
-keys work in the plain form only, until entities support them. The form is opt-in so a
+the same columns and checksum as the plain marker. `as Row` needs an `#[id]` field, like `#[derive(Entity)]`;
+several make a composite key, and the row's `Id` is then the tuple of their types. The form is opt-in so a
 plain snapshot stays a zero-sized marker. Its fields take the table's
 visibility, and it requires the `rupa` facade (or a crate re-exporting the
 derives at `#[rupa(crate = ..)]`). `#[column(relation = ..)]` is accepted
@@ -313,8 +314,12 @@ impl PlannedMigration for CreateTags {
 ```
 
 `Table::of::<E>()` reads the entity's constant metadata: columns and types,
-nullability, the primary key, `#[id(generated)]` identities and
-`#[column(references = ..)]` foreign keys. Adjust it with `.column(..)` (add or
+nullability, the primary key (several `#[id]` fields make a composite
+`PRIMARY KEY (a, b)`, in field order), `#[id(generated)]` identities,
+`#[column(references = ..)]` foreign keys and the composite ones of
+`#[entity(foreign_key(fields = (a, b), references = E, relation = name))]`,
+which render `FOREIGN KEY (a, b) REFERENCES e (x, y)` onto `E`'s key, part
+by part in `E`'s field order. Adjust it with `.column(..)` (add or
 replace), `.without(..)` and `.foreign_key(..)`. `ColumnDef::of(Note::TITLE)`
 builds one column from a field handle. `ForeignKey::new(columns, Reference { .. })`
 writes a foreign key by hand; `Reference`, `ForeignKey` and `ReferentialAction` are
