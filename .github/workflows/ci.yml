@@ -80,10 +80,12 @@ jobs:
       # Includes the Docker-backed suites (Postgres, MySQL) and in-process
       # SQLite; .config/nextest.toml caps how many containers run at once.
       # trybuild snapshots are pinned to MSRV diagnostics; nightly wording drifts.
+      # Allocation pins (rupa-bench::allocs) are pinned to the MSRV's std,
+      # whose allocations nightly may change.
       - if: matrix.toolchain == '1.100'
         run: cargo nextest run --profile ci --workspace --features rupa/full
       - if: matrix.toolchain == 'nightly'
-        run: cargo nextest run --profile ci --workspace --features rupa/full -E 'not test(ui)'
+        run: cargo nextest run --profile ci --workspace --features rupa/full -E 'not test(ui) and not binary_id(rupa-bench::allocs)'
       - run: cargo run -p rupa-example-app -- primary apply
       - run: cargo run -p rupa-example-app -- reporting apply
       - run: cargo run -p rupa-example-upwell -- --config examples/migrations/upwell/config migrate apply
@@ -128,6 +130,8 @@ jobs:
           toolchain: "1.100"
       - uses: Swatinem/rust-cache@v2
       - run: cargo bench -p rupa-bench --bench build_render --bench execute -- --quick --noplot
+      # Deterministic allocation counts, printed to the job summary.
+      - run: cargo bench -p rupa-bench --bench allocs >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: criterion-${{ github.sha }}
