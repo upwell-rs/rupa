@@ -81,8 +81,8 @@ impl fmt::Display for ScriptRule {
 pub fn validate_script(sql: &str, dialect: DialectId) -> Result<(), ScriptError> {
     match dialect {
         DialectId::Sqlite => sqlite::validate(sql),
-        DialectId::Postgres => postgres::statements(sql).map(drop),
-        DialectId::MySql => mysql::statements(sql).map(drop),
+        DialectId::Postgres => postgres::script(sql).map(drop),
+        DialectId::MySql => mysql::script(sql).map(drop),
         _ => Err(ScriptError::Dialect(dialect)),
     }
 }
@@ -95,11 +95,13 @@ pub fn validate_script(sql: &str, dialect: DialectId) -> Result<(), ScriptError>
 /// dialects whose grammar knows every statement boundary can be split: SQLite
 /// trigger bodies, for one, contain unquoted semicolons.
 pub fn split_script(sql: &str, dialect: DialectId) -> Result<Vec<Range<usize>>, ScriptError> {
-    match dialect {
-        DialectId::Postgres => postgres::statements(sql),
-        DialectId::MySql => mysql::statements(sql),
-        _ => Err(ScriptError::Dialect(dialect)),
-    }
+    let script = match dialect {
+        DialectId::Postgres => postgres::script(sql)?,
+        DialectId::MySql => mysql::script(sql)?,
+        _ => return Err(ScriptError::Dialect(dialect)),
+    };
+
+    Ok(script.ranges().collect())
 }
 
 fn forbidden(rule: ScriptRule, at: usize) -> ScriptError {

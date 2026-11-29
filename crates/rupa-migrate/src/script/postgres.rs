@@ -1,5 +1,3 @@
-use std::ops::Range;
-
 use rupa_sql::script::{Grammar, Script, Token, TokenKind};
 
 use super::{ScriptError, ScriptRule, forbidden};
@@ -9,13 +7,11 @@ use super::{ScriptError, ScriptRule, forbidden};
 /// Dollar-quoted bodies are opaque: what they execute is the author's trust
 /// boundary, guarded by the session's transaction and lock checks.
 ///
-/// Returns the byte range of every statement holding more than whitespace and
-/// comments, without its terminating semicolon.
-pub(super) fn statements(sql: &str) -> Result<Vec<Range<usize>>, ScriptError> {
+/// Returns the validated script, whose statements the caller can then split.
+pub(super) fn script(sql: &str) -> Result<Script<'_>, ScriptError> {
     let mut statement = Statement::default();
-    let script = Script::parse_with(sql, Grammar::Postgres, |token| statement.token(token))?;
 
-    Ok(script.ranges().collect())
+    Script::parse_with(sql, Grammar::Postgres, |token| statement.token(token))
 }
 
 /// The leading keyword of a statement whose meaning depends on later words.
