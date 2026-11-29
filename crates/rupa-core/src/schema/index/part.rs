@@ -1,4 +1,4 @@
-use super::{IndexKind, IndexableColumn};
+use super::{IndexKind, IndexableColumn, OperatorClass};
 use crate::column::{Column, Json, Scalar};
 use crate::entity::Relation;
 use crate::expr::Expr;
@@ -59,9 +59,9 @@ where
 }
 
 /// An indexed column: its name and type, so rendering can check the type
-/// against the dialect, and the table its handle was declared for, so
-/// rendering can refuse a column of another table. The table is not part of
-/// the checksum.
+/// against the dialect, the table its handle was declared for, so rendering
+/// can refuse a column of another table, and its operator class, if any. The
+/// table is not part of the checksum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct IndexColumn {
     /// The column name.
@@ -71,6 +71,10 @@ pub struct IndexColumn {
     /// The table the column's handle was declared for, if known. Rendering
     /// refuses a column recorded for a table other than the indexed one.
     pub table: Option<TableRef>,
+    /// The operator class the column is indexed with, or `None` for the
+    /// type's default class. Only indexes take one: a `UNIQUE` constraint
+    /// over a classed column is refused when rendered.
+    pub class: Option<OperatorClass>,
 }
 
 impl IndexColumn {
@@ -80,6 +84,7 @@ impl IndexColumn {
             name,
             ty,
             table: None,
+            class: None,
         }
     }
 
@@ -87,6 +92,14 @@ impl IndexColumn {
     /// an index or unique of any other table.
     pub const fn in_table(mut self, table: TableRef) -> Self {
         self.table = Some(table);
+
+        self
+    }
+
+    /// The same column, indexed with operator class `class`, unchecked:
+    /// prefer [`IndexKind::on_with`].
+    pub const fn class(mut self, class: OperatorClass) -> Self {
+        self.class = Some(class);
 
         self
     }

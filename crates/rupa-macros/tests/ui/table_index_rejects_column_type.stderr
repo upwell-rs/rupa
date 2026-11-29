@@ -8,13 +8,14 @@ error[E0277]: `i64` values (a column or an expression result) cannot be indexed 
   |
   = help: the trait `IndexableBy<Gin>` is not implemented for `i64`
   = note: implement `IndexableBy<Gin>` for the type if the kind can index it
-help: the trait `IndexableColumn<K, T>` is conditionally implemented for `rupa::Scalar`
- --> $WORKSPACE/crates/rupa-core/src/schema/index/mod.rs
+help: the following other types implement trait `IndexableBy<K>`
+ --> $WORKSPACE/crates/rupa-core/src/schema/index/kinds.rs
   |
-  | impl<K: IndexKind, T: IndexableBy<K>> IndexableColumn<K, T> for Scalar {}
-  | ^^^^^^^^^^^^^^^^^^^^^^--------------^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  |                       |
-  |                       unsatisfied requirement introduced here: `i64: IndexableBy<Gin>`
+  | impl<T: JsonColumn> IndexableBy<Gin> for Json<T> {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::rupa_core::value::Json<T>`
+  |
+  | impl<T: JsonColumn> IndexableBy<Gin> for Option<Json<T>> {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<rupa::rupa_core::value::Json<T>>`
   = note: required for `rupa::Scalar` to implement `IndexableColumn<Gin, i64>`
 note: required by a bound in `rupa::rupa_core::schema::IndexKind::on`
  --> $WORKSPACE/crates/rupa-core/src/schema/index/mod.rs

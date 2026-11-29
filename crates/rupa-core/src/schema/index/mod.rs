@@ -1,10 +1,12 @@
-//! Index definitions: a kind, typed columns and uniqueness.
+//! Index definitions: a kind, typed columns, operator classes and
+//! uniqueness.
 //!
-//! Kinds are designed around PostgreSQL. A dialect that cannot build a kind
-//! refuses it when the plan is rendered, before any target is acquired;
-//! which columns a kind accepts is checked by the compiler
-//! ([`IndexableBy`]).
+//! Kinds and classes are designed around PostgreSQL. A dialect that cannot
+//! build a kind or class refuses it when the plan is rendered, before any
+//! target is acquired; which columns a kind or class accepts is checked by
+//! the compiler ([`IndexableBy`], [`IndexableWith`]).
 
+mod class;
 mod kinds;
 mod part;
 
@@ -17,6 +19,10 @@ use crate::entity::Relation;
 use crate::expr::IntoCondition;
 use crate::ir::TableRef;
 
+pub use class::{
+    BtreeGist, ClassSupport, Extension, IndexableColumnWith, IndexableWith, JsonOpClass,
+    JsonbPathOps, OpClass, OperatorClass, TrgmOps,
+};
 pub use kinds::{BTree, Gin, Gist, Hash};
 pub use part::{ExprResult, IndexColumn, IndexExpr, IndexPart, IndexableExpr};
 
@@ -140,6 +146,44 @@ pub trait IndexKind: Sized + 'static {
         IndexBuilder {
             index: Index::new(name, E::TABLE, [IndexColumn::of_relation(column)])
                 .method(Self::METHOD),
+            _p: PhantomData,
+        }
+    }
+
+    /// An index of this kind over one column of entity `E`, compared through
+    /// operator class `O`, which must belong to the kind and accept the
+    /// column's type. The class comes first, so a column it does not accept
+    /// is reported as such: `Gin::on_with("posts_title", TrgmOps, Post::TITLE)`.
+    fn on_with<O: OpClass<Self>, E: Relation, T, C: IndexableColumnWith<O, T>>(
+        name: &'static str,
+        _class: O,
+        column: Column<E, T, C>,
+    ) -> IndexBuilder<Self, E> {
+        IndexBuilder {
+            index: Index::new(
+                name,
+                E::TABLE,
+                [IndexColumn::of_relation(column).class(O::CLASS)],
+            )
+            .method(Self::METHOD),
+            _p: PhantomData,
+        }
+    }
+
+    /// An index of this kind over one column of a table named only by the
+    /// handle ([`Column::dynamic`]), compared through operator class `O`.
+    fn on_dynamic_with<O: OpClass<Self>, T, C: IndexableColumnWith<O, T>>(
+        name: &'static str,
+        _class: O,
+        column: Column<Dynamic, T, C>,
+    ) -> IndexBuilder<Self, Dynamic> {
+        IndexBuilder {
+            index: Index::new(
+                name,
+                column.declared_table(),
+                [IndexColumn::of(column).class(O::CLASS)],
+            )
+            .method(Self::METHOD),
             _p: PhantomData,
         }
     }
@@ -314,6 +358,20 @@ impl<K: IndexKind, E: Relation> IndexBuilder<K, E> {
         self
     }
 
+    /// Adds a column compared through operator class `O`, which must belong
+    /// to the kind and accept the column's type.
+    pub fn and_with<O: OpClass<K>, T, C: IndexableColumnWith<O, T>>(
+        mut self,
+        _class: O,
+        column: Column<E, T, C>,
+    ) -> Self {
+        self.index
+            .parts
+            .push(IndexColumn::of_relation(column).class(O::CLASS).into());
+
+        self
+    }
+
     /// Adds an expression over the entity's columns that the kind accepts.
     pub fn and_expr(mut self, expr: impl IndexableExpr<K>) -> Self {
         self.index.parts.push(expr.into_part::<E>().into());
@@ -339,6 +397,20 @@ impl<K: IndexKind> IndexBuilder<K, Dynamic> {
     /// the index is rendered.
     pub fn and<T, C: IndexableColumn<K, T>>(mut self, column: Column<Dynamic, T, C>) -> Self {
         self.index.parts.push(IndexColumn::of(column).into());
+
+        self
+    }
+
+    /// Adds a column compared through operator class `O`. One of another
+    /// table is refused when the index is rendered.
+    pub fn and_with<O: OpClass<K>, T, C: IndexableColumnWith<O, T>>(
+        mut self,
+        _class: O,
+        column: Column<Dynamic, T, C>,
+    ) -> Self {
+        self.index
+            .parts
+            .push(IndexColumn::of(column).class(O::CLASS).into());
 
         self
     }

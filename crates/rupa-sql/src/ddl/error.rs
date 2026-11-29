@@ -162,6 +162,26 @@ pub enum SchemaError {
         /// What the dialect refuses.
         reason: IndexRefusal,
     },
+    /// `CREATE EXTENSION` or `DROP EXTENSION` on a dialect without
+    /// extensions.
+    #[error("{dialect:?} has no extensions and cannot create or drop `{extension}`")]
+    Extension {
+        /// The extension.
+        extension: &'static str,
+        /// The dialect.
+        dialect: DialectId,
+    },
+    /// A `UNIQUE` constraint over a column with an operator class: only an
+    /// index can name a class.
+    #[error(
+        "constraint `{constraint}` cannot name an operator class for column `{column}`; use a unique index"
+    )]
+    ConstraintClass {
+        /// The constraint.
+        constraint: &'static str,
+        /// The classed column.
+        column: &'static str,
+    },
     /// An expression of a schema object that DDL cannot hold.
     #[error("{dialect:?} cannot use the expression of `{object}`: {reason}")]
     Expression {
@@ -299,6 +319,29 @@ pub enum IndexRefusal {
     /// The dialect has no partial indexes.
     #[error("the dialect has no partial indexes")]
     Partial,
+    /// An operator class the dialect lacks. `extension` names the extension
+    /// that provides the class where the class has one, which a dialect with
+    /// extensions needs created by the plan.
+    #[error("the operator class {class} is unsupported: {reason}{}", provided_by(.extension))]
+    Class {
+        /// The class's name.
+        class: &'static str,
+        /// Why the dialect lacks it.
+        reason: &'static str,
+        /// The extension that provides the class, if any.
+        extension: Option<&'static str>,
+    },
+    /// An operator class of another index kind, which only an unchecked
+    /// literal index can hold.
+    #[error("the operator class {class} belongs to {class_kind} indexes, not {kind}")]
+    ClassKind {
+        /// The class's name.
+        class: &'static str,
+        /// The kind the class belongs to.
+        class_kind: &'static str,
+        /// The index's kind.
+        kind: &'static str,
+    },
 }
 
 fn qualified(table: &TableRef) -> String {
@@ -306,6 +349,12 @@ fn qualified(table: &TableRef) -> String {
         Some(schema) => format!("{schema}.{}", table.name),
         None => table.name.to_owned(),
     }
+}
+
+fn provided_by(extension: &Option<&'static str>) -> String {
+    extension.map_or_else(String::new, |extension| {
+        format!(" (it is provided by the extension `{extension}`)")
+    })
 }
 
 fn of_table(table: &Option<TableRef>) -> String {
