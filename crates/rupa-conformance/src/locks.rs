@@ -14,6 +14,8 @@ use rupa::lock::{LockKey, LockNamespace};
 use rupa::{AsyncTransaction, AsyncTransactional, AsyncTxConnection, Dialect};
 use rupa::{Transaction, Transactional, TxConnection, TxError};
 
+use crate::deadline::{Deadline, LOCK_DEADLINE};
+
 const CONFORMANCE: LockNamespace = LockNamespace::new("conformance");
 
 fn key(case: &str, n: u32) -> LockKey {
@@ -28,6 +30,8 @@ where
     E: AsyncTransactional + AsyncTxConnection,
     E::Error: From<TxError> + Debug,
 {
+    let _deadline = Deadline::new("run_locks", LOCK_DEADLINE);
+
     if !a.dialect().supports(Capability::AdvisoryLocks) {
         refused(a).await;
 
@@ -295,6 +299,7 @@ where
 {
     use rupa::lock::asynchronous::Locking as _;
 
+    let _deadline = Deadline::new("lock_waits", LOCK_DEADLINE);
     let k = key("wait", 0);
     let taken = Cell::new(false);
     let holder = a.begin().await.expect("begun");
@@ -330,6 +335,7 @@ where
 {
     use rupa::lock::sync::{Locking as _, SessionLocking as _};
 
+    let _deadline = Deadline::new("lock_waits_sync", LOCK_DEADLINE);
     let k = key("wait-sync", 0);
     let holder = a.begin().expect("begun");
 

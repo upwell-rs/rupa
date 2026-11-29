@@ -6,6 +6,7 @@
 //! through [`Blocking`], which still calls the driver's own `Executor::execute`.
 
 pub mod database;
+pub mod deadline;
 pub mod fixture;
 mod joins;
 pub mod locks;
