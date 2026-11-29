@@ -192,11 +192,14 @@ pub enum TxError {
         /// The lock released.
         key: LockKey,
     },
-    /// An advisory-lock operation on this connection was cancelled (or
-    /// failed) midway, so which locks its session holds is unknown. The
-    /// connection must be discarded; pools do so when they recycle it.
+    /// An operation on this connection was cancelled (or failed) midway, so
+    /// its session state is unknown: an advisory-lock operation (which locks
+    /// the session holds), or an async transaction-control statement
+    /// (whether a transaction or savepoint is open, or a `COMMIT` took
+    /// effect). The connection must be discarded; pools do so when they
+    /// recycle it.
     #[error(
-        "the connection's advisory locks are unknown after an interrupted lock operation; discard it"
+        "the connection's session state (advisory locks or open transaction) is unknown after an interrupted operation; discard it"
     )]
     Poisoned,
 }

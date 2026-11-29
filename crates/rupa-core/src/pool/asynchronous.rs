@@ -144,7 +144,8 @@ impl<G: Deref<Target: AsyncTxConnection> + Send + Sync> AsyncTransactional for P
 ///
 /// Unlike a real pool it cannot replace its connection. Once the connection
 /// is [poisoned](crate::tx::AsyncTxConnection::poison) (an advisory-lock
-/// operation with an unknown outcome), every later `get()` fails with
+/// operation or transaction-control statement with an unknown outcome),
+/// every later `get()` fails with
 /// [`TxError::Poisoned`](crate::error::TxError::Poisoned): build a new
 /// `SingleConnection` on a fresh connection.
 pub struct SingleConnection<E: AsyncExecutor> {

@@ -19,7 +19,9 @@ advisory locks (`lock::{sync, asynchronous}::{Locking, SessionLocking}`)
 are released when their transaction ends and a dropped async session guard
 is released before the next statement. They implement `poison` too, and
 fail every statement and `clean` with `TxError::Poisoned` once
-`LockState` is poisoned; a PostgreSQL driver maps its `lock_timeout` error
+`LockState` is poisoned: by an interrupted lock operation, or by an async
+`begin`, savepoint, `commit` or `rollback` cancelled in flight, whose
+outcome is unknown. A PostgreSQL driver maps its `lock_timeout` error
 for a timed wait through `LockState::timed_out`.
 
 Every executor is an `Engine` naming its `Completion`: `Executor` requires
