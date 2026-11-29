@@ -63,11 +63,13 @@ insert::<Setting>().value(&row).on_conflict(Setting::KEY).do_nothing().returning
 | terminal | PostgreSQL, memory | SQLite | MySQL |
 |---|---|---|---|
 | `affected()` / `build::<u64 \| bool>()` | 1 per inserted or updated row, 0 per skipped | same | 1 per inserted or unchanged row, 2 per updated |
-| `outcome()` → `Upserted` | `Inserted`, `Updated` or `Skipped` | `do_update`: `Affected(1)`; `do_nothing`: `Inserted` or `Skipped` | `Affected(n)` |
+| `outcome()` → `Upserted` | `Inserted`, `Updated` or `Skipped` | `do_nothing`: `Inserted` or `Skipped`; `do_update`: refused | `Affected(n)` |
 | `returning_one()` / `returning_all()` | the stored rows (none for a skipped one) | same | refused: no `RETURNING` |
 
 PostgreSQL tells an inserted row from an updated one by `RETURNING (xmax = 0)`.
-SQLite has no such column. MySQL reports only the affected-row count. rupa's
+SQLite has no such column, so `outcome()` of a `do_update` upsert fails there
+with `ConflictError::OutcomeUnknown` before it runs. rupa does not guess
+which one happened; use `affected()` instead. MySQL reports only the affected-row count. rupa's
 MySQL drivers connect with `CLIENT_FOUND_ROWS`, so an unchanged row counts 1
 rather than 0. `outcome()` covers exactly one row; an insert of several rows
 is refused before it runs.

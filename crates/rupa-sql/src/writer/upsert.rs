@@ -27,6 +27,11 @@ impl Writer<'_> {
                 },
                 ConflictTarget::Constraint(_),
             ) => Err(ConflictError::ConstraintTarget { dialect }.into()),
+            (UpsertSyntax::OnConflict { inserted: None, .. }, _)
+                if conflict.report && matches!(conflict.action, ConflictAction::Update(_)) =>
+            {
+                Err(ConflictError::OutcomeUnknown { dialect }.into())
+            }
             (UpsertSyntax::DuplicateKey { .. }, _) if !conflict.sole_key => {
                 Err(ConflictError::AmbiguousTarget { dialect }.into())
             }
@@ -74,19 +79,16 @@ impl Writer<'_> {
     }
 
     /// ` RETURNING <inserted>`: true for an inserted row, false for an
-    /// updated one, `NULL` where the dialect cannot tell; `DO NOTHING`
-    /// returns a row only when it inserted one.
-    pub(super) fn upsert_report(&mut self, conflict: &OnConflict) {
+    /// updated one. `DO NOTHING` returns a row only when it inserted one, so
+    /// it needs no `inserted` expression; [`Self::check_upsert`] refuses a
+    /// reported `DO UPDATE` on a dialect without one.
+    pub(super) fn upsert_report(&mut self) {
         let UpsertSyntax::OnConflict { inserted, .. } = self.syntax.upsert() else {
             return;
         };
 
         self.sql.push_str(" RETURNING ");
-        self.sql.push_str(match (inserted, &conflict.action) {
-            (Some(inserted), _) => inserted,
-            (None, ConflictAction::Nothing) => "TRUE",
-            (None, ConflictAction::Update(_)) => "NULL",
-        });
+        self.sql.push_str(inserted.unwrap_or("TRUE"));
     }
 
     fn conflict_target(&mut self, target: &ConflictTarget) {

@@ -308,6 +308,16 @@ fn refusals_are_typed() {
         .on_constraint("settings_stack_key")
         .do_nothing()
         .affected();
+    let outcome_of_update = insert::<Setting>()
+        .value(&ROW)
+        .on_conflict((Setting::STACK, Setting::KEY))
+        .do_update(Setting::VALUE)
+        .outcome();
+    let outcome_of_nothing = insert::<Setting>()
+        .value(&ROW)
+        .on_conflict((Setting::STACK, Setting::KEY))
+        .do_nothing()
+        .outcome();
     let reordered = insert::<Setting>()
         .value(&ROW)
         .on_conflict((Setting::STACK, Setting::KEY))
@@ -346,6 +356,14 @@ fn refusals_are_typed() {
             dialect: Sqlite.id()
         }))
     );
+    assert_eq!(
+        render_query(&outcome_of_update, &Sqlite),
+        Err(RenderError::Conflict(ConflictError::OutcomeUnknown {
+            dialect: Sqlite.id()
+        }))
+    );
+    assert!(render_query(&outcome_of_update, &Postgres).is_ok());
+    assert!(render_query(&outcome_of_nothing, &Sqlite).is_ok());
     assert_eq!(
         render_query(&reordered, &MySql),
         Err(RenderError::Conflict(ConflictError::AssignmentOrder {
