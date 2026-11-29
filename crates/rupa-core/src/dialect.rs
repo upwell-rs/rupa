@@ -17,7 +17,7 @@ use std::fmt::Debug;
 pub enum DialectId {
     /// PostgreSQL 13+.
     Postgres,
-    /// MySQL 8.0+.
+    /// MySQL 8.0.19+.
     MySql,
     /// SQLite 3.38+.
     Sqlite,
@@ -152,7 +152,7 @@ dialect!(Postgres => Postgres [
     AdvisoryLocks,
 ]);
 
-/// MySQL 8.0+. No `RETURNING`, no `ILIKE`, no row-level security. Advisory
+/// MySQL 8.0.19+. No `RETURNING`, no `ILIKE`, no row-level security. Advisory
 /// locks are named locks (`GET_LOCK`), which belong to the session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MySql;
