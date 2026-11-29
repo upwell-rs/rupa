@@ -491,6 +491,10 @@ impl<DB: Backend> AsyncTxConnection for SqlxExecutor<DB> {
         self.pending.is_pending() || self.locks.is_pending()
     }
 
+    fn owes_lock_release(&self) -> bool {
+        self.locks.owes_release(self.pending.is_pending())
+    }
+
     async fn clean(&self) -> Result<(), SqlxError> {
         if !self.is_dirty() {
             return Ok(());
