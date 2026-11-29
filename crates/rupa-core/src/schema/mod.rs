@@ -129,6 +129,10 @@ pub enum ColumnType {
     VarChar(u32),
     /// Unbounded bytes.
     Bytes,
+    /// At most `n` bytes; indexable on every dialect.
+    VarBinary(u32),
+    /// Exactly `n` bytes; indexable on every dialect.
+    Binary(u32),
     /// A UUID.
     Uuid,
     /// A calendar date.

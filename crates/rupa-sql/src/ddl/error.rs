@@ -32,13 +32,26 @@ pub enum SchemaError {
         /// Why the dialect lacks it.
         reason: &'static str,
     },
-    /// `VarChar(0)` or an impossible decimal.
+    /// `VarChar(0)`, `VarBinary(0)`, `Binary(0)` or an impossible decimal.
     #[error("column `{column}` has an invalid type {ty:?}")]
     InvalidType {
         /// The column.
         column: &'static str,
         /// The type.
         ty: ColumnType,
+    },
+    /// A length beyond the longest this dialect stores for the type, such as
+    /// MySQL `BINARY` over 255 bytes.
+    #[error("{dialect:?} cannot store column `{column}` of type {ty:?}: at most {max} bytes fit")]
+    TypeLength {
+        /// The column.
+        column: &'static str,
+        /// The type.
+        ty: ColumnType,
+        /// The dialect.
+        dialect: DialectId,
+        /// The longest length the dialect stores.
+        max: u32,
     },
     /// An identity column of a non-integer type, or with a default.
     #[error("identity column `{0}` needs an integer type and no default")]
@@ -72,7 +85,9 @@ pub enum SchemaError {
     },
     /// A primary key or `UNIQUE` column of a type this dialect cannot index
     /// without a length.
-    #[error("{dialect:?} cannot use column `{column}` of type {ty:?} in a key; use `VarChar`")]
+    #[error(
+        "{dialect:?} cannot use column `{column}` of type {ty:?} in a key; use `VarChar` or `VarBinary`"
+    )]
     Unindexable {
         /// The column.
         column: &'static str,
@@ -252,7 +267,7 @@ pub enum IndexRefusal {
         kind: &'static str,
     },
     /// A column of a type the dialect cannot index without a length.
-    #[error("column `{column}` of type {ty:?} has no length; use `VarChar`")]
+    #[error("column `{column}` of type {ty:?} has no length; use `VarChar` or `VarBinary`")]
     Unbounded {
         /// The column.
         column: &'static str,

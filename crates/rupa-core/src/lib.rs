@@ -3,6 +3,7 @@
 
 #![warn(missing_docs)]
 
+pub mod binary;
 pub mod builder;
 pub mod capability;
 #[cfg(feature = "chrono")]
@@ -70,6 +71,7 @@ pub mod __macro_support {
     pub use ::std::vec::Vec;
 }
 
+pub use binary::{BytesTooLong, VarBinary};
 pub use builder::{delete, get, insert, raw, select, update};
 pub use capability::{Deletable, Gettable, Insertable, Keyed, NoKey, RowKey, Updatable};
 pub use column::{

@@ -4,7 +4,10 @@
 //! `SqlType`, and the conformance schemas: MySQL stores UUIDs as `CHAR(36)`
 //! and both timestamp kinds as `DATETIME(6)` (UTC); SQLite stores
 //! everything without a native type as `TEXT`. Unbounded text and bytes use
-//! MySQL's `LONGTEXT`/`LONGBLOB`, matching PostgreSQL's capacity.
+//! MySQL's `LONGTEXT`/`LONGBLOB`, matching PostgreSQL's capacity. Bounded and
+//! fixed-length bytes are `VARBINARY(n)`/`BINARY(n)` on MySQL, and `BYTEA`
+//! with a length `CHECK` on PostgreSQL ([`postgres_length_check`]), which has
+//! no length-limited binary type.
 
 use rupa_core::DialectId;
 use rupa_core::schema::{ColumnDef, ColumnDefault, ColumnSpec, ColumnType, TypeSupport};
@@ -19,7 +22,15 @@ pub(super) fn type_name(column: &ColumnDef, dialect: DialectId) -> Result<String
     };
     let name = match (column.ty, dialect) {
         (ColumnType::Kind(spec), _) => return kind_name(column, *spec, dialect),
-        (ColumnType::VarChar(0), _) => return Err(invalid()),
+        (ColumnType::VarChar(0) | ColumnType::VarBinary(0) | ColumnType::Binary(0), _) => {
+            return Err(invalid());
+        }
+        (ColumnType::VarBinary(n), DialectId::MySql) => {
+            return mysql_binary(column, "VARBINARY", n, MYSQL_VARBINARY_MAX);
+        }
+        (ColumnType::Binary(n), DialectId::MySql) => {
+            return mysql_binary(column, "BINARY", n, MYSQL_BINARY_MAX);
+        }
         (ColumnType::Decimal { precision, scale }, _)
             if precision == 0 || precision > 65 || scale > precision =>
         {
@@ -40,6 +51,37 @@ pub(super) fn type_name(column: &ColumnDef, dialect: DialectId) -> Result<String
     };
 
     Ok(name.to_owned())
+}
+
+/// The longest MySQL `VARBINARY`, in bytes. The server also limits a row to
+/// 65,535 bytes in all, which it checks itself.
+const MYSQL_VARBINARY_MAX: u32 = 65_535;
+
+/// The longest MySQL `BINARY`, in bytes.
+const MYSQL_BINARY_MAX: u32 = 255;
+
+/// MySQL's `name(n)`, if `n` is at most `max` bytes.
+fn mysql_binary(column: &ColumnDef, name: &str, n: u32, max: u32) -> Result<String, SchemaError> {
+    if n > max {
+        return Err(SchemaError::TypeLength {
+            column: column.name,
+            ty: column.ty,
+            dialect: DialectId::MySql,
+            max,
+        });
+    }
+
+    Ok(format!("{name}({n})"))
+}
+
+/// The comparison and length of the `CHECK (octet_length(column) <op> n)`
+/// that bounds a binary column on PostgreSQL, whose `BYTEA` has no length.
+pub(super) fn postgres_length_check(ty: ColumnType) -> Option<(&'static str, u32)> {
+    match ty {
+        ColumnType::VarBinary(n) => Some(("<=", n)),
+        ColumnType::Binary(n) => Some(("=", n)),
+        _ => None,
+    }
 }
 
 /// A kind's type on `dialect`: `name(arg, ..)`, or `name` without arguments.
@@ -77,7 +119,7 @@ fn postgres(ty: ColumnType) -> &'static str {
         ColumnType::Real => "REAL",
         ColumnType::Double => "DOUBLE PRECISION",
         ColumnType::Text => "TEXT",
-        ColumnType::Bytes => "BYTEA",
+        ColumnType::Bytes | ColumnType::VarBinary(_) | ColumnType::Binary(_) => "BYTEA",
         ColumnType::Uuid => "UUID",
         ColumnType::Date => "DATE",
         ColumnType::Time => "TIME",
@@ -105,7 +147,11 @@ fn mysql(ty: ColumnType) -> &'static str {
         ColumnType::Time => "TIME(6)",
         ColumnType::Timestamp | ColumnType::TimestampTz => "DATETIME(6)",
         ColumnType::Json => "JSON",
-        ColumnType::Decimal { .. } | ColumnType::VarChar(_) | ColumnType::Kind(_) => {
+        ColumnType::Decimal { .. }
+        | ColumnType::VarChar(_)
+        | ColumnType::VarBinary(_)
+        | ColumnType::Binary(_)
+        | ColumnType::Kind(_) => {
             unreachable!("handled by type_name")
         }
     }
@@ -116,7 +162,7 @@ fn sqlite(ty: ColumnType) -> &'static str {
         ColumnType::Bool | ColumnType::SmallInt | ColumnType::Int | ColumnType::BigInt => "INTEGER",
         ColumnType::Real | ColumnType::Double => "REAL",
         ColumnType::Decimal { .. } => "NUMERIC",
-        ColumnType::Bytes => "BLOB",
+        ColumnType::Bytes | ColumnType::VarBinary(_) | ColumnType::Binary(_) => "BLOB",
         ColumnType::Text
         | ColumnType::VarChar(_)
         | ColumnType::Uuid

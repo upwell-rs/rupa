@@ -144,7 +144,7 @@ pub trait ScalarColumn: Sized + 'static {
     /// Whether the type admits `NULL` (`Option<T>`).
     const NULLABLE: bool = false;
     /// The column type a schema declares: [`SQL_TYPE`](Self::SQL_TYPE),
-    /// unless the type carries a length (`VarChar<N>`).
+    /// unless the type carries a length (`VarChar<N>`, `VarBinary<N>`, `[u8; N]`).
     const COLUMN_TYPE: ColumnType = ColumnType::from_sql(Self::SQL_TYPE);
     /// The value to bind.
     fn to_value(&self) -> Value;

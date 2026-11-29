@@ -317,3 +317,44 @@ fn index_method_and_column_kind_encoding_is_stable() {
         "c9eb36a3cc58a891fa32d164acd735725ba53e04624be1b1286fe4074cd1d311"
     );
 }
+
+fn with_title(ty: ColumnType) -> Plan {
+    Plan::new().create_table(notes().column(ColumnDef::new("title", ty)))
+}
+
+#[test]
+fn bounded_byte_types_and_their_lengths_are_checksummed() {
+    let variants: [fn() -> Plan; 6] = [
+        || with_title(ColumnType::Bytes),
+        || with_title(ColumnType::VarBinary(16)),
+        || with_title(ColumnType::VarBinary(17)),
+        || with_title(ColumnType::Binary(16)),
+        || with_title(ColumnType::Binary(17)),
+        || with_title(ColumnType::VarChar(16)),
+    ];
+
+    assert_distinct_digests(
+        &variants,
+        "a binary type and its length are part of the identity",
+    );
+}
+
+/// Pins the encodings of bounded and fixed-length bytes, which
+/// `schema_encoding_is_stable` cannot reach. Changing this value changes
+/// applied checksums: it needs a new `CHECKSUM_FORMAT`, never an updated
+/// expectation.
+#[test]
+fn bounded_byte_encoding_is_stable() {
+    let checksum = plan_digest(|| {
+        Plan::new().create_table(
+            notes()
+                .column(ColumnDef::new("digest", ColumnType::Binary(32)))
+                .column(ColumnDef::new("key", ColumnType::VarBinary(16))),
+        )
+    });
+
+    assert_eq!(
+        checksum.to_string(),
+        "466ab0e80deb8c3b8a588d185040ca4ed3385c71cbd9d173d27780e69e60b384"
+    );
+}
