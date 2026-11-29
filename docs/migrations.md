@@ -1712,6 +1712,7 @@ incorrect assertion is the operator's responsibility: check the database
 effects, and that the old runner is stopped, before asserting anything. Never
 edit the journal by hand.
 
-Dynamic (registry) sessions, transactional work on MySQL and
-nontransactional work on SQLite are not yet implemented. Their accepted
-design is in [the migration contract](design/migrations-contract.md).
+Transactional work on MySQL and nontransactional work on SQLite are refused:
+neither engine can honour them. Dynamic (registry) sessions are not yet
+implemented and are tracked in upwell-rs/rupa#135. The accepted design is in
+[the migration contract](design/migrations-contract.md).
