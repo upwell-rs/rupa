@@ -319,7 +319,9 @@ replace), `.without(..)` and `.foreign_key(..)`. `ColumnDef::of(Note::TITLE)`
 builds one column from a field handle. `ForeignKey::new(columns, Reference { .. })`
 writes a foreign key by hand; `Reference`, `ForeignKey` and `ReferentialAction` are
 all in `rupa::migrate::schema`. Operations: create/drop/rename table,
-add/drop/rename column, create/drop index, add/drop constraint, create/drop extension (PostgreSQL).
+add/drop/rename column, create/drop index, add/drop constraint. These are
+portable: every dialect either renders them or refuses them with a typed
+error. Dialect-only steps are native operations (below).
 
 Types render as the types each driver binds: for example `Json` is `JSONB`,
 `JSON` and `TEXT`; `Uuid` is `UUID`, `CHAR(36)` and `TEXT`; identity keys are
@@ -472,7 +474,11 @@ and `.method(Gin::METHOD)`. Expression and partial indexes are described below.
 An operator class says how an index kind compares one column's values. A class
 is a type implementing `OpClass<Kind>`, plain const data (`OperatorClass`)
 naming the class, the kind it belongs to, the extension that provides it and
-how each dialect writes it. `Kind::on_with(name, Class, column)` starts an
+how each dialect writes it. The mechanism is portable and lives in
+`rupa::migrate::schema`; the built-in classes are PostgreSQL's and live with
+its other dialect features in `rupa::migrate::postgres` (feature
+`migrations-postgres`), re-exported by each PostgreSQL driver
+(`rupa::drivers::postgres`, `postgres_sync`, `sqlx::postgres`). `Kind::on_with(name, Class, column)` starts an
 index whose column uses the class, and `.and_with(Class, column)` adds one;
 `.and(..)` still adds a column with the type's default class. The class comes
 before the column and decides which column types are accepted
@@ -491,14 +497,28 @@ serves containment (`@>`) and JSON path matches, but not key existence (`?`).
 `BtreeGist` excludes `bool`, whose GiST class needs `btree_gist` 1.7
 (PostgreSQL 15).
 
+#### Extensions and native operations
+
 rupa never installs an extension on its own. A plan creates it explicitly,
-before the indexes that need it, with `create_extension` (`CREATE EXTENSION IF
-NOT EXISTS`); `drop_extension` is the reverse. Without that step PostgreSQL
-rejects the class when the migration runs.
+before the indexes that need it, with `PgPlanExt::create_extension`
+(`CREATE EXTENSION IF NOT EXISTS "<name>"`); `drop_extension` is the reverse.
+Without that step PostgreSQL rejects the class when the migration runs. An
+`Extension` name is checked when it is built (1 to 63 of `a`-`z`, `0`-`9` and
+`_`, not starting with a digit: `Extension::new` fails a `const` build,
+`Extension::try_new` returns `InvalidExtension`), so the SQL never holds
+unchecked text.
+
+Both steps are native operations: `Plan::native(Engine::Postgres, sql)`, a
+script scoped to one engine. The plan stays portable; it just carries a step
+that only one engine accepts. Every other engine refuses the whole plan with
+`ValidationError::Native` before anything executes, both at preflight and
+offline in `validate --engine`. A native operation is checksummed by its
+engine and its normalized script.
 
 ```rust,ignore
 use rupa::Json;
-use rupa::migrate::schema::{BtreeGist, Extension, Gin, Gist, IndexKind, JsonbPathOps, TrgmOps};
+use rupa::drivers::postgres::{BtreeGist, Extension, JsonbPathOps, PgPlanExt, TrgmOps};
+use rupa::migrate::schema::{Gin, Gist, IndexKind};
 
 Plan::new()
     .create_extension(Extension::PG_TRGM)
@@ -512,11 +532,12 @@ Plan::new()
     .create_index(Gin::on_with("articles_doc_path", JsonbPathOps, Article::DOC))
 ```
 
-These fail at preflight, before the target is acquired:
+These fail at preflight, before the target is acquired (and in `validate
+--engine`):
 
 | | PostgreSQL | MySQL | SQLite |
 |---|---|---|---|
-| `create_extension`, `drop_extension` | yes | refused: `SchemaError::Extension` | refused: `SchemaError::Extension` |
+| a native PostgreSQL step (`create_extension`, `drop_extension`, `Plan::native(Engine::Postgres, ..)`) | yes | refused: `ValidationError::Native` | refused: `ValidationError::Native` |
 | a class whose kind the dialect lacks (all built-ins) | yes | refused: `IndexRefusal::Kind` | refused: `IndexRefusal::Kind` |
 | a class the dialect lacks (your own, on a kind it has) | as declared | refused: `IndexRefusal::Class`, naming the extension | refused: `IndexRefusal::Class` |
 | a literal index whose class belongs to another kind | refused: `IndexRefusal::ClassKind` | same | same |
