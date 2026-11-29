@@ -100,8 +100,9 @@ type Callback = unsafe extern "C" fn(
     *const c_char,
 ) -> c_int;
 
-/// Applies the shared migration policy to one authorizer request. Arguments
-/// that are not UTF-8 read as absent, which the policy denies.
+/// Applies the shared migration policy to one authorizer request. An argument
+/// that is not UTF-8 is denied outright: read as absent, a database argument
+/// would pass for `main`.
 unsafe extern "C" fn decide(
     _: *mut c_void,
     code: c_int,
@@ -111,16 +112,51 @@ unsafe extern "C" fn decide(
     _: *const c_char,
 ) -> c_int {
     let text = |pointer: *const c_char| {
+        if pointer.is_null() {
+            return Ok(None);
+        }
+
         // SAFETY: SQLite passes each argument as null or a NUL-terminated
         // string that stays valid for the duration of the callback.
-        (!pointer.is_null())
-            .then(|| unsafe { CStr::from_ptr(pointer) }.to_str().ok())
-            .flatten()
+        unsafe { CStr::from_ptr(pointer) }.to_str().map(Some)
+    };
+    let (Ok(first), Ok(second), Ok(database)) = (text(first), text(second), text(database)) else {
+        return SQLITE_DENY;
     };
 
-    if authorize(code, text(first), text(second), text(database)) {
+    if authorize(code, first, second, database) {
         SQLITE_OK
     } else {
         SQLITE_DENY
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rupa_migrate::protocol::sqlite::action;
+
+    use super::*;
+
+    /// Runs `decide` on a `quick_check` request from `database`.
+    fn quick_check(database: *const c_char) -> c_int {
+        // SAFETY: every argument is null or a NUL-terminated string that
+        // outlives the call, as SQLite guarantees.
+        unsafe {
+            decide(
+                ptr::null_mut(),
+                action::PRAGMA,
+                c"quick_check".as_ptr(),
+                c"notes".as_ptr(),
+                database,
+                ptr::null(),
+            )
+        }
+    }
+
+    #[test]
+    fn a_database_that_is_not_utf8_is_denied_rather_than_read_as_main() {
+        assert_eq!(quick_check(c"main".as_ptr()), SQLITE_OK);
+        assert_eq!(quick_check(c"\xff\xfe".as_ptr()), SQLITE_DENY);
+        assert_eq!(quick_check(ptr::null()), SQLITE_DENY);
     }
 }
