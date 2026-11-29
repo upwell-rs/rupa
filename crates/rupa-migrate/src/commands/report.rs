@@ -57,6 +57,7 @@ pub enum Report<'c> {
 }
 
 /// Why a command did not succeed, with its causes and source location.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     /// The exit status it ends the command with.

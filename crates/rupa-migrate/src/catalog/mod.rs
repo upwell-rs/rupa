@@ -48,6 +48,7 @@ impl fmt::Display for Checksum {
 }
 
 /// A catalog cannot represent a canonical immutable artifact set.
+#[non_exhaustive]
 #[derive(Debug, thiserror::Error)]
 pub enum ValidationError {
     /// Invalid explicit stream identifier.
