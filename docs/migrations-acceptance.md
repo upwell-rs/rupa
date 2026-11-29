@@ -41,28 +41,28 @@ Each cell uses one of these marks:
   the typed refusal.
 - **n/a**: the scenario does not exist in that mode. The reason is given
   below the table.
-- **owner**: the contract includes the cell, but it is not implemented. The
-  owner must decide (see [Owner decisions](#owner-decisions)).
+- **deferred**: the contract included the cell, and the owner deferred it to
+  a follow-up issue (see [Decisions](#decisions)).
 
 ## Matrix
 
 | # | Scenario | Evidence | PG sync | PG block | PG tokio | PG sqlx | My sync | My block | My sqlx | Lite sync | Lite block | Lite sqlx | memory | dynamic |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | Simultaneous first bootstrap runs user work once | `case_concurrent_first_runners_execute_once`, `case_concurrent_fresh_runners_run_a_snapshot_once` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | owner |
-| 2 | Exclusion holds between per-artifact commits; status sees a live runner | `case_owner_excludes_competitors_between_commits`, `case_status_sees_a_live_runner_without_waiting`, `case_apply_takes_and_closes_a_native_connection` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | owner |
-| 3 | A dropped async apply is reconciled, never replayed; a retained session is poisoned | PG tokio: `cancellation.rs` `a_dropped_apply_closes_the_connection_and_its_attempt_is_reconciled`, `a_dropped_apply_poisons_a_retained_session`, `an_abandoned_pooled_session_is_discarded`, plus `postgres_cases::an_abandoned_pooled_session_is_discarded`; sqlx: `crates/rupa-driver-sqlx/tests/migrations/cancellation.rs` | n/a | n/a | yes | yes (new) | n/a | n/a | yes (new) | n/a | n/a | yes (new) | refused | owner |
-| 4 | Crash inside a transactional body: rolled back, reconciled, then a new attempt | `case_interrupted_transactional_attempt_is_reconciled`, `case_failed_body_rolls_back_and_preserves_prior_commits`; SQLite stale claim: `ReleaseClaim` in the same case | yes | yes | yes | yes | refused: `Validation(Unsupported)` | refused: `Validation(Unsupported)` | refused: `Validation(Unsupported)` | yes | yes | yes | refused | owner |
-| 5 | Interrupted or failed nontransactional body is uncertain, blocks replay, and is recovered by assertion | `case_interrupted_body_is_uncertain`, `case_failed_body_keeps_effects_and_blocks_replay`, `case_body_refused_before_dispatch_fails_without_uncertainty`, `case_completed_recovery_records_without_running`, `case_restored_recovery_allows_a_new_apply`, `case_recovery_requires_exclusion`, `case_recovery_refuses_what_it_cannot_assert` | yes | yes | yes | yes | yes | yes | yes | refused: `Validation(Unsupported)` | refused: `Validation(Unsupported)` | refused: `Validation(Unsupported)` | refused | owner |
-| 6 | Commit-loss window: a runner that lost exclusion never records completion | PG sync: `postgres_cases::lost_advisory_lock_poisons_instead_of_committing`; PG tokio: `crates/rupa-driver-tokio-postgres/tests/migrations/lock_loss.rs`; My sync: `mysql_cases::lost_named_lock_poisons_instead_of_completing`; sqlx: `crates/rupa-driver-sqlx/tests/migrations/lock_loss.rs`; SQLite claim: `case_renaming_into_reserved_names_cannot_commit`, `case_scripts_cannot_escape_the_runner`, `failures::failed_commit_releases_sqlite_writer_lock_before_returning` | yes | n/a | yes (new) | yes (new) | yes | n/a | yes (new) | yes | yes | yes | refused | owner |
-| 7 | Baselines: snapshot start, adoption, and the coverage boundary | `snapshots.rs` (10 cases), `adoption.rs` (3 cases) | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | owner |
-| 8 | Late migrations: strict refusal, permitted late run with a new rank | `ordering.rs` (5 cases), `case_missing_source_and_late_arrival_are_rejected` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | owner |
-| 9 | Reversal: newest first, suffix only, irreversible refused, uncertain down recovered | `reversal.rs` (8 cases), `case_a_revert_stops_at_the_snapshot_boundary` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | owner |
-| 10 | Artifact changes: checksum `Changed` refused before pending work | `case_changed_applied_body_is_rejected_before_pending_work`, `case_changed_plan_is_reported_as_changed_history`, `case_covered_sources_must_stay_unchanged_and_present`, `case_another_dialects_lowering_never_changes_an_applied_checksum`, `case_status_reports_every_history_mismatch` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | owner |
-| 11 | SQL and Rust bodies in one catalog and one history | `case_mixed_apply_records_history_and_never_replays` (transactional engines); MySQL Rust bodies: `case_interrupted_body_is_uncertain` (`InterruptedAutocommit`), `mysql_cases::rust_bodies_run_typed_queries_without_a_transaction`; `case_planned_and_sql_down_bodies_run_as_checksummed` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | owner |
-| 12 | Full replay and snapshot plus tail reach the same schema and data | `case_snapshot_and_replay_reach_the_same_schema_and_data` (new; compares columns, NOT NULL columns, indexes and default-dependent data), `case_snapshot_and_replay_reach_the_same_state` | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | refused | owner |
-| 13 | Reports show execution order, coverage and recovery state | `case_reports_show_the_actual_order_and_the_coverage` (new), `case_status_reports_attempts_and_leaves_them_running`, `case_assertion_commands_keep_their_audit_and_refuse_without_writing` | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | refused | owner |
-| 14 | Alternate drivers of one engine share one lock and one history | see [Interoperability](#interoperability) | yes | n/a | yes | yes | yes | n/a | yes | yes | n/a | yes | refused | owner |
-| 15 | A policy the engine cannot honour is refused before bootstrap | `case_unsupported_policy_is_rejected_before_bootstrap`, `case_statements_outside_transactions_need_the_policy` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | owner |
+| 1 | Simultaneous first bootstrap runs user work once | `case_concurrent_first_runners_execute_once`, `case_concurrent_fresh_runners_run_a_snapshot_once` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | deferred |
+| 2 | Exclusion holds between per-artifact commits; status sees a live runner | `case_owner_excludes_competitors_between_commits`, `case_status_sees_a_live_runner_without_waiting`, `case_apply_takes_and_closes_a_native_connection` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | deferred |
+| 3 | A dropped async apply is reconciled, never replayed; a retained session is poisoned | PG tokio: `cancellation.rs` `a_dropped_apply_closes_the_connection_and_its_attempt_is_reconciled`, `a_dropped_apply_poisons_a_retained_session`, `an_abandoned_pooled_session_is_discarded`, plus `postgres_cases::an_abandoned_pooled_session_is_discarded`; sqlx: `crates/rupa-driver-sqlx/tests/migrations/cancellation.rs` | n/a | n/a | yes | yes (new) | n/a | n/a | yes (new) | n/a | n/a | yes (new) | refused | deferred |
+| 4 | Crash inside a transactional body: rolled back, reconciled, then a new attempt | `case_interrupted_transactional_attempt_is_reconciled`, `case_failed_body_rolls_back_and_preserves_prior_commits`; SQLite stale claim: `ReleaseClaim` in the same case | yes | yes | yes | yes | refused: `Validation(Unsupported)` | refused: `Validation(Unsupported)` | refused: `Validation(Unsupported)` | yes | yes | yes | refused | deferred |
+| 5 | Interrupted or failed nontransactional body is uncertain, blocks replay, and is recovered by assertion | `case_interrupted_body_is_uncertain`, `case_failed_body_keeps_effects_and_blocks_replay`, `case_body_refused_before_dispatch_fails_without_uncertainty`, `case_completed_recovery_records_without_running`, `case_restored_recovery_allows_a_new_apply`, `case_recovery_requires_exclusion`, `case_recovery_refuses_what_it_cannot_assert` | yes | yes | yes | yes | yes | yes | yes | refused: `Validation(Unsupported)` | refused: `Validation(Unsupported)` | refused: `Validation(Unsupported)` | refused | deferred |
+| 6 | Commit-loss window: a runner that lost exclusion never records completion | PG sync: `postgres_cases::lost_advisory_lock_poisons_instead_of_committing`; PG tokio: `crates/rupa-driver-tokio-postgres/tests/migrations/lock_loss.rs`; My sync: `mysql_cases::lost_named_lock_poisons_instead_of_completing`; sqlx: `crates/rupa-driver-sqlx/tests/migrations/lock_loss.rs`; SQLite claim: `case_renaming_into_reserved_names_cannot_commit`, `case_scripts_cannot_escape_the_runner`, `failures::failed_commit_releases_sqlite_writer_lock_before_returning` | yes | n/a | yes (new) | yes (new) | yes | n/a | yes (new) | yes | yes | yes | refused | deferred |
+| 7 | Baselines: snapshot start, adoption, and the coverage boundary | `snapshots.rs` (10 cases), `adoption.rs` (3 cases) | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | deferred |
+| 8 | Late migrations: strict refusal, permitted late run with a new rank | `ordering.rs` (5 cases), `case_missing_source_and_late_arrival_are_rejected` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | deferred |
+| 9 | Reversal: newest first, suffix only, irreversible refused, uncertain down recovered | `reversal.rs` (8 cases), `case_a_revert_stops_at_the_snapshot_boundary` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | deferred |
+| 10 | Artifact changes: checksum `Changed` refused before pending work | `case_changed_applied_body_is_rejected_before_pending_work`, `case_changed_plan_is_reported_as_changed_history`, `case_covered_sources_must_stay_unchanged_and_present`, `case_another_dialects_lowering_never_changes_an_applied_checksum`, `case_status_reports_every_history_mismatch` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | deferred |
+| 11 | SQL and Rust bodies in one catalog and one history | `case_mixed_apply_records_history_and_never_replays` (transactional engines); MySQL Rust bodies: `case_interrupted_body_is_uncertain` (`InterruptedAutocommit`), `mysql_cases::rust_bodies_run_typed_queries_without_a_transaction`; `case_planned_and_sql_down_bodies_run_as_checksummed` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | deferred |
+| 12 | Full replay and snapshot plus tail reach the same schema and data | `case_snapshot_and_replay_reach_the_same_schema_and_data` (new; compares columns, NOT NULL columns, indexes and default-dependent data), `case_snapshot_and_replay_reach_the_same_state` | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | refused | deferred |
+| 13 | Reports show execution order, coverage and recovery state | `case_reports_show_the_actual_order_and_the_coverage` (new), `case_status_reports_attempts_and_leaves_them_running`, `case_assertion_commands_keep_their_audit_and_refuse_without_writing` | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | yes (new) | refused | deferred |
+| 14 | Alternate drivers of one engine share one lock and one history | see [Interoperability](#interoperability) | yes | n/a | yes | yes | yes | n/a | yes | yes | n/a | yes | refused | deferred |
+| 15 | A policy the engine cannot honour is refused before bootstrap | `case_unsupported_policy_is_rejected_before_bootstrap`, `case_statements_outside_transactions_need_the_policy` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | refused | deferred |
 
 Memory cells are refused at compile time with `E0277`: `MemoryDb` implements
 neither `sync::Session` nor `asynchronous::Session`. This is the contract's
@@ -105,7 +105,7 @@ There are 15 scenarios and 12 columns, which makes 180 cells.
 | refused (engine policy) | 6 |
 | refused (memory, compile-time) | 15 |
 | n/a | 11 |
-| owner (dynamic) | 15 |
+| deferred (dynamic, #135) | 15 |
 
 ## Other acceptance criteria
 
@@ -163,7 +163,9 @@ The async session traits return `impl Future + Send`, so the futures are not
 boxed. `crates/rupa-migrate/tests/modes.rs` checks which traits each mode
 exports.
 
-## Owner decisions
+## Decisions
+
+The owner resolved these at acceptance (2026-11-29).
 
 1. **Dynamic adaptation is not implemented.** The contract includes it:
    "Optional runtime selection adapts to the same engine", and "Feature gates
@@ -171,19 +173,20 @@ exports.
    implements no migration `Session` (compile-fail evidence above), and
    `docs/migrations.md` lists dynamic sessions as not yet implemented.
    rupa-upwell's `Mode` requires `P::Connection: Session`, so an erased pool
-   cannot be declared with migrations. Either implement the adapter, or amend
-   the contract to defer it. These are the 15 **owner** cells.
+   cannot be declared with migrations. **Deferred** to upwell-rs/rupa#135; the
+   contract is amended to match. These are the 15 **deferred** cells.
 2. **`postgres-sync` enables `rupa-core/async`.** `rupa-driver-postgres`
    depends on `rupa-driver-tokio-postgres` for its codecs, and that crate
    always enables `rupa-core`'s `async` feature. The `postgres` crate also
    wraps `tokio-postgres`, so tokio is in the tree either way. The async
    migration engine and run-time selection stay out, and the CI step above
    checks that. Pure sync with no async traits at all is true for SQLite and
-   MySQL only.
+   MySQL only. **Accepted.**
 3. **Typed queries in an async migration body box once per query.** Async
    `Context` queries complete through rupa-core's `Awaited`, a `BoxFuture`
    (`crates/rupa-migrate/src/runner/mod.rs`). The migration protocol itself
-   is unboxed.
+   is unboxed. **Accepted** until `impl Trait` in associated types is stable;
+   tracked in upwell-rs/rupa#127.
 4. **A timeout on SQLite's writer lock is not reported as `Busy`.** A
    competitor that times out on `BEGIN IMMEDIATE`, while another runner's
    body holds the writer lock, gets `Error::Database(SQLITE_BUSY)`. On
