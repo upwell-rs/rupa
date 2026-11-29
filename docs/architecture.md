@@ -265,14 +265,32 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
   driver sends before its next statement, after any owed rollback.
 - Session locks are counted, so an operation with an unknown outcome is
   never repaired by guessing. An async session acquisition or `unlock`
-  cancelled in flight, a deferred release whose clean is cancelled or
-  fails, and a failed sync release all call `TxConnection::poison`
+  cancelled in flight, a deferred release whose clean is cancelled, and
+  any lock statement whose answer was lost (`ExecError::outcome_unknown`:
+  an IO, TLS or protocol failure) call `TxConnection::poison`
   (`LockState::poison`; an `OwedRelease` taken from `LockState::take`
-  poisons when dropped unsent). A poisoned connection fails every
-  statement and `clean` with `TxError::Poisoned` and reports `is_dirty`,
-  so every pool's recycle discards it, which closes the session and so
-  releases its locks. This follows the migration engine, which poisons a
-  connection after an uncertain outcome. Where transaction scope is
+  poisons when dropped unsent). An error the database reported (`40P01`,
+  `3058`, `25P02`) has a known outcome and does not poison: a failed
+  acquisition took nothing, and a refused release stays owed and is sent
+  again after the rollback. A poisoned connection fails every statement
+  and `clean` with `TxError::Poisoned` and reports `is_dirty`. The sync
+  pools (r2d2) discard a dirty connection that does not clean when it is
+  returned. `deadpool` recycles only on the next checkout, so the async
+  pools' guard (`pool::deadpool::Checkout`) closes a connection dropped
+  while it owes a release, owes the rollback of a transaction that holds
+  advisory locks (`LockState` tracks transaction-scoped locks on every
+  engine for this), or is poisoned
+  (`AsyncTxConnection::owes_lock_release`) instead of returning it idle;
+  either way the session ends and its locks are freed. One that owes only
+  the rollback of a transaction without locks is still returned and
+  cleaned on its next checkout. `SingleConnection` cannot replace its connection:
+  once poisoned, every later `get()` fails with `TxError::Poisoned`, and
+  the caller must build a new one. This follows the migration engine,
+  which poisons a connection after an uncertain outcome.
+- Transaction control sends an owed rollback first, then the control
+  statement, and only then the owed releases: a release that fails after
+  `COMMIT` or `ROLLBACK` succeeded leaves the connection dirty for its
+  pool and does not report the finished transaction as failed. Where transaction scope is
   emulated with session locks (MySQL, memory), a transaction `lock`
   (timed or not) cancelled in flight follows the same rule:
   `LockState::before` returns a `Sending` guard that poisons when dropped
@@ -308,8 +326,10 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
   inside an open PostgreSQL transaction aborts that transaction, as any
   error does; outside one, the setting lasts only for the statement. The
   memory backend waits on a condvar (sync) or a timer thread (async; it
-  has no runtime). A zero timeout is a try. MySQL's `NULL` answer is
-  `TxError::LockFailed`.
+  has no runtime). A zero timeout is a try. A timeout longer than
+  `lock::MAX_LOCK_TIMEOUT` (`i32::MAX` ms, PostgreSQL's limit) is refused
+  on every engine with `TxError::LockTimeoutTooLong` before anything is
+  sent. MySQL's `NULL` answer is `TxError::LockFailed`.
 
 ## Joins
 
