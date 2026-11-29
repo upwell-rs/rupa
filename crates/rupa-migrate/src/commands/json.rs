@@ -281,6 +281,7 @@ fn failure(failure: &Failure) -> Value {
         "migration": failure.migration.map(|version| version.to_string()),
         "source": failure.source,
         "blockers": failure.blockers.iter().map(blocker).collect::<Vec<_>>(),
+        "engines": failure.engines.iter().map(|engine| engine.as_str()).collect::<Vec<_>>(),
         "cleanup": failure.cleanup,
     })
 }

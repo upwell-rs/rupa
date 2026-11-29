@@ -2,8 +2,9 @@ use std::error::Error as StdError;
 
 use super::{CreateError, Created, Exit, Redactor, human, json};
 use crate::{
-    AdoptReport, ApplyPlan, ApplyReport, Blocker, Catalog, Engine, Error, RecoveryAction,
-    RevertPlan, RevertReport, RunError, Status, ValidationError, Version, VersionScheme,
+    AdoptReport, ApplyPlan, ApplyReport, Blocker, Catalog, Engine, Error, MigrationInfo,
+    RecoveryAction, RevertPlan, RevertReport, RunError, Status, ValidationError, Version,
+    VersionScheme,
 };
 
 /// How an outcome is rendered.
@@ -70,6 +71,9 @@ pub struct Failure {
     pub source: Option<&'static str>,
     /// What refused the command, each with its artifact identity.
     pub blockers: Vec<Blocker>,
+    /// The engines `validate` found the catalog invalid for, in
+    /// [`Engine::ALL`] order. Empty for every other command.
+    pub engines: Vec<Engine>,
     /// Rollback or release failures after the error.
     pub cleanup: Vec<String>,
 }
@@ -84,8 +88,29 @@ impl Failure {
             migration: None,
             source: None,
             blockers: Vec::new(),
+            engines: Vec::new(),
             cleanup: Vec::new(),
         }
+    }
+
+    /// The catalog is invalid for every engine in `invalid`, each with its
+    /// error. The first names the failure and its sources; the others
+    /// follow as causes, so every engine's reason is reported.
+    fn invalid(invalid: &[(Engine, ValidationError)]) -> Self {
+        let Some(((engine, error), others)) = invalid.split_first() else {
+            unreachable!("a validation failure names at least one engine");
+        };
+        let mut failure = Self::new(error, Exit::Blocked);
+
+        failure.message = format!("invalid for {}: {}", engine.as_str(), failure.message);
+        failure.causes.extend(
+            others
+                .iter()
+                .map(|(engine, error)| format!("also invalid for {}: {error}", engine.as_str())),
+        );
+        failure.engines = invalid.iter().map(|(engine, _)| *engine).collect();
+
+        failure
     }
 
     /// An infrastructure `error`, with its exit status and blockers.
@@ -191,14 +216,29 @@ impl<'c> Outcome<'c> {
         }
     }
 
-    pub(super) fn validated(
+    /// Validates `catalog` for `engine`, or for every engine when it is
+    /// `None`, naming each engine it is invalid for.
+    pub(super) fn validate<M: MigrationInfo>(
         self,
-        result: Result<(), ValidationError>,
+        catalog: &Catalog<'_, M>,
         engine: Option<Engine>,
     ) -> Self {
-        match result {
-            Ok(()) => self.report(Report::Validated(engine)),
-            Err(error) => self.fail(Failure::new(&error, Exit::Blocked)),
+        let invalid: Vec<_> = engine
+            .as_ref()
+            .map_or(Engine::ALL.as_slice(), std::slice::from_ref)
+            .iter()
+            .filter_map(|engine| {
+                catalog
+                    .validate(*engine)
+                    .err()
+                    .map(|error| (*engine, error))
+            })
+            .collect();
+
+        if invalid.is_empty() {
+            self.report(Report::Validated(engine))
+        } else {
+            self.fail(Failure::invalid(&invalid))
         }
     }
 

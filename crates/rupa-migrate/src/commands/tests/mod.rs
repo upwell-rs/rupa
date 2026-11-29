@@ -73,3 +73,13 @@ impl Drop for Scratch {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+static OUTSIDE: Metadata = Metadata {
+    policy: Policy::NonTransactional,
+    ..sql!("3", Incremental, "0003_index_concurrently.sql")
+};
+
+/// Incrementals `1` and `2`, transactional, and `3`, nontransactional:
+/// invalid for MySQL, which runs nothing transactionally, and SQLite,
+/// which runs nothing outside a transaction.
+const MIXED: [Entry; 3] = [Entry(&ONE), Entry(&TWO), Entry(&OUTSIDE)];
