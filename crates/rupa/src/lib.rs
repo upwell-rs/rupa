@@ -122,9 +122,6 @@ pub mod dsl {
     pub use rupa_macros::function;
 }
 
-#[cfg(feature = "upwell")]
-pub use rupa_upwell as upwell;
-
 /// The driver crates enabled by cargo features.
 pub mod drivers {
     #[cfg(feature = "memory")]

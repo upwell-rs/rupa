@@ -9,7 +9,9 @@ description = "Example Upwell application running the db crate's migration comma
 
 [dependencies]
 db = { package = "rupa-example-db", path = "../db" }
-rupa = { path = "../../../crates/rupa", default-features = false, features = ["upwell-database", "sqlite", "sqlx-sqlite"] }
+rupa = { path = "../../../crates/rupa", default-features = false, features = ["migration-cli", "sqlite", "sqlx-sqlite"] }
+# Not re-exported by the facade: an application depends on it directly.
+rupa-upwell = { workspace = true, features = ["database", "sync", "async"] }
 upwell.workspace = true
 # Upwell's generated command line names `::clap`.
 clap.workspace = true

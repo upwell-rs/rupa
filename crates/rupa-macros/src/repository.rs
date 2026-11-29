@@ -27,10 +27,12 @@
 //! `impl Future + Send` methods instead; such a trait is used through its
 //! generated repository type, not as a trait object.
 //!
-//! With rupa's `upwell-database` feature, `#[repository(database = Primary)]`
-//! registers the repository as an Upwell provider of `Arc<dyn Trait>` over
-//! the declared database `Primary`, discovered at link time like a
-//! component. `database` may repeat, once per database.
+//! With the `upwell` feature (which `rupa-upwell`'s `database` feature sets),
+//! `#[repository(database = Primary)]` registers the repository as an Upwell
+//! provider of `Arc<dyn Trait>` over the declared database `Primary`,
+//! discovered at link time like a component. The generated code names
+//! `::rupa_upwell`, so the application depends on `rupa-upwell` directly.
+//! `database` may repeat, once per database.
 
 use proc_macro2::TokenStream;
 use quote::{ToTokens, format_ident, quote, quote_spanned};
@@ -198,7 +200,7 @@ impl Options {
             if !cfg!(feature = "upwell") {
                 return Err(syn::Error::new_spanned(
                     database,
-                    "`database = ..` provides the repository in an Upwell application; enable rupa's `upwell-database` feature",
+                    "`database = ..` provides the repository in an Upwell application; depend on `rupa-upwell` with its `database` feature",
                 ));
             }
 
@@ -623,11 +625,11 @@ fn borrowed_impl(
 /// Registers `dyn #trait_ident` as an Upwell provider over the declared
 /// database `database`: built from the injected database component itself.
 fn upwell_provider(trait_ident: &syn::Ident, database: &syn::Path) -> TokenStream {
-    let up = quote!(::rupa::upwell::__private);
+    let up = quote!(::rupa_upwell::__private);
     let name = format!("dyn {trait_ident}");
 
     quote! {
-        impl #up::ProviderOf<dyn #trait_ident> for ::rupa::upwell::databases::Database<#database> {
+        impl #up::ProviderOf<dyn #trait_ident> for ::rupa_upwell::databases::Database<#database> {
             fn upcast(this: #up::Arc<Self>) -> #up::Arc<dyn #trait_ident> {
                 <dyn #trait_ident as #up::DynRepository<#up::Arc<Self>>>::over(this)
             }
@@ -638,7 +640,7 @@ fn upwell_provider(trait_ident: &syn::Ident, database: &syn::Path) -> TokenStrea
             #[linkme(crate = #up::linkme)]
             #[allow(unsafe_code)]
             static PROVIDER: #up::ProviderDescriptor =
-                ::rupa::upwell::databases::provider::<#database, dyn #trait_ident>(#name);
+                ::rupa_upwell::databases::provider::<#database, dyn #trait_ident>(#name);
         };
     }
 }

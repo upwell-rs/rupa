@@ -7,8 +7,8 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rupa::migrate::commands::Exit;
-use rupa::upwell::exit_code;
 use rupa_example_upwell::Example;
+use rupa_upwell::exit_code;
 use support::{Scratch, pending};
 use upwell::component;
 

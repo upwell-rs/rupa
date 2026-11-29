@@ -2950,7 +2950,6 @@ dependencies = [
  "rupa-macros",
  "rupa-migrate",
  "rupa-sql",
- "rupa-upwell",
  "serde",
  "serde_json",
  "tokio",
@@ -3174,6 +3173,7 @@ dependencies = [
  "clap",
  "rupa",
  "rupa-example-db",
+ "rupa-upwell",
  "tokio",
  "upwell",
 ]
@@ -3230,6 +3230,7 @@ name = "rupa-upwell"
 version = "0.1.0"
 dependencies = [
  "rupa-core",
+ "rupa-macros",
  "rupa-migrate",
  "serde",
  "serde_json",

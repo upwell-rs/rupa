@@ -1,5 +1,6 @@
-//! `rupa-upwell`: the Upwell integration, enabled through the `rupa` facade's
-//! `upwell` features.
+//! `rupa-upwell`: the Upwell integration. Applications depend on it next to
+//! `rupa`; the facade does not re-export it. It is not on crates.io yet: it
+//! waits for Upwell's release, so depend on it by path or git.
 //!
 //! - `database` (with `sync` and/or `async`): [`database!`] declarations, each
 //!   a configured, migration-gated pool component with repository providers,

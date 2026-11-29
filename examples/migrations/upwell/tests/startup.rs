@@ -117,8 +117,8 @@ async fn check_passes_once_the_schema_is_current() {
 
 #[test]
 fn each_database_binding_declares_its_fields_for_tooling() {
-    use rupa::upwell::databases::Settings;
     use rupa_example_upwell::{Primary, Reporting};
+    use rupa_upwell::databases::Settings;
     use upwell::ConfigProperties;
 
     assert!(<Settings<Primary> as ConfigProperties>::SCHEMA.is_declared());
