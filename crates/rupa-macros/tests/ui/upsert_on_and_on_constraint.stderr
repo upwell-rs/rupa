@@ -1,0 +1,5 @@
+error: only one of `on = ..` and `on_constraint = ..`
+  --> tests/ui/upsert_on_and_on_constraint.rs:10:33
+   |
+10 |     #[query(upsert, on = title, on_constraint = "t_title", update = a)]
+   |                                 ^^^^^^^^^^^^^

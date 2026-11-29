@@ -1,0 +1,5 @@
+error: `a` given twice
+  --> tests/ui/upsert_field_twice.rs:10:49
+   |
+10 |     #[query(upsert, on = title, update = (a, b, a))]
+   |                                                 ^

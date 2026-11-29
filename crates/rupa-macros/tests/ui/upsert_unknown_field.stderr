@@ -3,6 +3,11 @@ error[E0599]: no associated function or constant named `SLUG` found for struct `
    |
  6 | pub struct Note { #[id(generated)] id: i64, title: String }
    | --------------- associated function or constant `SLUG` not found for this struct
-...
+ 7 |
+ 8 | #[repository]
+   | ------------- in this attribute macro expansion
+ 9 | pub trait R {
 10 |     #[query(upsert, on = slug, do_nothing)]
    |                          ^^^^ associated function or constant not found in `Note`
+   |
+   = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)

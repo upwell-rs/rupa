@@ -56,6 +56,7 @@ pub mod __deps {
 #[doc(hidden)]
 pub mod __macro_support {
     pub use crate::__private::*;
+    pub use crate::builder::upsert_entity;
     pub use crate::builder::{delete, get, insert, raw, select, update};
     pub use crate::capability::{Deletable, Gettable, Insertable, Keyed, NoKey, Updatable, key_of};
     pub use crate::column::ReadAs;
@@ -77,7 +78,6 @@ pub mod __macro_support {
         Rev, relation_on, source_col,
     };
     pub use crate::query::Query;
-    pub use crate::query::Upserted;
     pub use crate::row::Row;
     pub use crate::value::Value;
     pub use ::std::clone::Clone;

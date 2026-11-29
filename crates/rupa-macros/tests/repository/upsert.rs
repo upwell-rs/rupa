@@ -46,6 +46,9 @@ pub trait SettingRepository {
 
     #[query(upsert, on = (stack, key), update = value)]
     fn save(&self, setting: &Setting) -> Result<bool, DynError>;
+
+    #[query(upsert, on = (stack, key), update = value)]
+    fn save_outcome(&self, setting: &Setting) -> Result<rupa::Upserted, DynError>;
 }
 
 #[test]
@@ -87,8 +90,17 @@ fn upsert_methods_insert_update_and_skip() {
     assert!(
         repo.save(&Setting {
             value: "green".into(),
-            ..stored
+            ..stored.clone()
         })
         .expect("save runs")
+    );
+    assert_eq!(
+        repo.save_outcome(&Setting {
+            value: "red".into(),
+            ..stored
+        })
+        .expect("save_outcome runs"),
+        Upserted::Updated,
+        "a qualified `rupa::Upserted` is recognised too"
     );
 }
