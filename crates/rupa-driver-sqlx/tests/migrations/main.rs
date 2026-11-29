@@ -3,6 +3,7 @@
 //! protocol, so they exclude each other and read the same history. Postgres
 //! and MySQL run in Docker, one container per engine; SQLite uses files.
 
+mod cancellation;
 mod interop;
 mod mysql;
 mod postgres;

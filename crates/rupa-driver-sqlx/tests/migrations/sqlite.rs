@@ -7,7 +7,7 @@ use rupa_conformance::migrations::asynchronous;
 use rupa_driver_sqlx::SqlxExecutor;
 use tokio::runtime::Runtime;
 
-use super::{Spec, Sqlx, interop};
+use super::{Spec, Sqlx, cancellation, interop};
 
 const SPEC: Spec = Spec {
     reset: "",
@@ -93,6 +93,11 @@ fn sqlite() {
             },
             &target.runtime,
             Policy::TransactionalRequired,
+        );
+
+        cancellation::run(
+            &mut target,
+            "CREATE TABLE lost (id INTEGER); WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 20000000) SELECT count(*) FROM c;",
         );
     }));
 
