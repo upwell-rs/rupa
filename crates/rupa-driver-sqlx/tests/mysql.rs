@@ -61,6 +61,10 @@ async fn conformance() {
 
     let victim = MySqlExecutor::connect(&url).await.expect("connect");
     rupa_conformance::cancelled_unlock(victim).await;
+    rupa_conformance::cancelled_tx_control(async || {
+        MySqlExecutor::connect(&url).await.expect("connect")
+    })
+    .await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
     unchanged_rows_count_as_found(&h.0).await;
 
@@ -70,6 +74,7 @@ async fn conformance() {
     rupa_conformance::dropped_pooled_lock(&pool, &other).await;
     rupa_conformance::dropped_pooled_tx_lock(&pool, &other).await;
     rupa_conformance::contended_pooled_try(&pool, &other).await;
+    rupa_conformance::cancelled_pooled_begin(&pool).await;
 
     let config = DbConfig::new(&url)
         .max_connections(3)
