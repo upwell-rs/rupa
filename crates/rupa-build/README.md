@@ -66,8 +66,10 @@ Rust migration roots are parsed with `syn`. One whose type implements
 `PlannedMigration` is wrapped in `Planned<..>` and declares no inputs: its plan
 is its checksummed identity, so it may use shared entities. Implementing both
 traits fails the build. Scripted migrations must stay inside their own files: no
-`crate::` paths (attribute and macro arguments included), no `super::` above the
-migration root, no `#[path]`, no out-of-line modules or `include*!` in
+`crate::` paths (attribute and macro arguments included, at any depth), no
+`super::` above the migration root, no `#[path]` (also through `cfg_attr`), no
+renamed include macros, no out-of-line modules or `include*!` (nested in macros
+and attributes too) in
 single-file migrations, and no includes that leave a directory migration or name
 an unhashed dotfile. Otherwise a later change to shared application code would
 silently change an applied migration that its checksum still reports as

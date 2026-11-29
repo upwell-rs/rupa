@@ -112,6 +112,9 @@ impl Checker<'_> {
         }
     }
 
+    /// Checks macro and attribute tokens, which `syn` leaves unparsed, at
+    /// every depth: `crate`/`super` paths and `include*!` calls, even inside
+    /// another macro's arguments (`format!("{}", include_str!(..))`).
     fn tokens(&mut self, tokens: TokenStream) {
         let trees: Vec<TokenTree> = tokens.into_iter().collect();
         let mut index = 0;
@@ -120,6 +123,13 @@ impl Checker<'_> {
             match &trees[index] {
                 TokenTree::Ident(ident) if ident == "crate" || ident == "super" => {
                     index = self.token_path(&trees, index);
+                }
+                TokenTree::Ident(ident) if is_include(ident) => {
+                    if let Some(arguments) = macro_call(&trees, index) {
+                        self.include(arguments.stream());
+                    }
+
+                    index += 1;
                 }
                 TokenTree::Group(group) => {
                     self.tokens(group.stream());
@@ -155,9 +165,11 @@ impl Checker<'_> {
         index
     }
 
-    fn include(&mut self, mac: &syn::Macro) {
-        let rendered = mac.tokens.to_string();
-        let Ok(literal) = syn::parse2::<syn::LitStr>(mac.tokens.clone()) else {
+    /// Checks the arguments of an `include*!` call: a string literal that
+    /// stays inside the migration's hashed files.
+    fn include(&mut self, arguments: TokenStream) {
+        let rendered = arguments.to_string();
+        let Ok(literal) = syn::parse2::<syn::LitStr>(arguments) else {
             return self.report(Violation::Include(rendered));
         };
         let inside = match self.layout {
@@ -196,10 +208,14 @@ impl<'ast> Visit<'ast> for Checker<'_> {
         if item.leading_colon.is_none() {
             self.use_tree(&item.tree, &mut Vec::new());
         }
+
+        if let Some(renamed) = renamed_include(&item.tree, &mut Vec::new()) {
+            self.report(Violation::IncludeRename(renamed));
+        }
     }
 
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
-        if item.attrs.iter().any(|a| a.path().is_ident("path")) {
+        if item.attrs.iter().any(|a| sets_path(&a.meta)) {
             self.report(Violation::PathAttribute);
         }
 
@@ -219,15 +235,83 @@ impl<'ast> Visit<'ast> for Checker<'_> {
             .path
             .segments
             .last()
-            .is_some_and(|s| INCLUDE_MACROS.iter().any(|m| s.ident == m));
+            .is_some_and(|s| is_include(&s.ident));
 
         if include {
-            self.include(mac);
+            self.include(mac.tokens.clone());
         }
 
         self.tokens(mac.tokens.clone());
         visit::visit_macro(self, mac);
     }
+}
+
+/// Whether `ident` names an `include*!` macro.
+fn is_include(ident: &proc_macro2::Ident) -> bool {
+    INCLUDE_MACROS.iter().any(|m| ident == m)
+}
+
+/// The path of an `include*!` macro that `tree` imports under another
+/// name, whose calls the check could then no longer recognize.
+fn renamed_include(tree: &syn::UseTree, prefix: &mut Vec<String>) -> Option<String> {
+    match tree {
+        syn::UseTree::Path(path) => {
+            prefix.push(path.ident.to_string());
+
+            let found = renamed_include(&path.tree, prefix);
+
+            prefix.pop();
+
+            found
+        }
+        syn::UseTree::Rename(rename) if is_include(&rename.ident) => {
+            prefix.push(rename.ident.to_string());
+
+            let found = prefix.join("::");
+
+            prefix.pop();
+
+            Some(found)
+        }
+        syn::UseTree::Group(group) => group
+            .items
+            .iter()
+            .find_map(|tree| renamed_include(tree, prefix)),
+        syn::UseTree::Name(_) | syn::UseTree::Rename(_) | syn::UseTree::Glob(_) => None,
+    }
+}
+
+/// The argument group of a macro call whose name is `trees[index]`, if
+/// `!` and a group follow it.
+fn macro_call(trees: &[TokenTree], index: usize) -> Option<&proc_macro2::Group> {
+    match (trees.get(index + 1), trees.get(index + 2)) {
+        (Some(TokenTree::Punct(bang)), Some(TokenTree::Group(group))) if bang.as_char() == '!' => {
+            Some(group)
+        }
+        _ => None,
+    }
+}
+
+/// Whether an attribute sets a module's `path`, directly or through
+/// `cfg_attr` (at any depth).
+fn sets_path(meta: &syn::Meta) -> bool {
+    if meta.path().is_ident("path") {
+        return true;
+    }
+
+    let syn::Meta::List(list) = meta else {
+        return false;
+    };
+
+    if !list.path.is_ident("cfg_attr") {
+        return false;
+    }
+
+    let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+
+    // Unparsable `cfg_attr` arguments fail to compile anyway.
+    list.parse_args_with(parser)
+        .is_ok_and(|metas| metas.iter().skip(1).any(sets_path))
 }
 
 /// Appends the first branch of `tree`, so diagnostics show a concrete path.

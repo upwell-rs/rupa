@@ -158,7 +158,11 @@ therefore rejects scripted migrations that reach outside their own files:
 `crate::` paths, `super::` above the migration root, `#[path]`, out-of-line
 modules in single-file migrations, any `include*!` in a single-file migration,
 and includes that leave a directory migration or name an unhashed dotfile.
-Attribute arguments such as `#[derive(crate::Entity)]` are checked too. Declare
+Attribute and macro arguments are checked at every depth too:
+`#[derive(crate::Entity)]`, `format!("{}", include_str!(..))`,
+`#[doc = include_str!(..)]` and `#[cfg_attr(.., path = ..)]` are refused like
+their top-level forms, as is renaming an include macro (`use std::include_str
+as seed;`). Declare
 the tables a scripted migration needs locally with
 [`rupa::table!`](#typed-tables-without-entities), and keep helpers inside a
 directory migration. A migration that must read rows declares its table with
