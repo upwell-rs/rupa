@@ -42,13 +42,14 @@ impl<const N: usize> VarChar<N> {
         N as u32
     };
 
-    /// `text`, if it has at most `N` characters.
-    pub fn new(text: impl Into<String>) -> Result<Self, TooLong> {
-        let text = text.into();
+    /// `text`, if it has at most `N` characters. Owned text is kept without a
+    /// copy; borrowed text is checked before it is copied, so refused text is
+    /// never copied. The check reads `text.as_ref()`, which must be the text
+    /// `text.into()` yields, as it is for every standard string type.
+    pub fn new<T: AsRef<str> + Into<String>>(text: T) -> Result<Self, TooLong> {
+        Self::check(text.as_ref())?;
 
-        Self::check(&text)?;
-
-        Ok(Self(text))
+        Ok(Self(text.into()))
     }
 
     /// Whether `text` fits, without copying it.
