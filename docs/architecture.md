@@ -238,6 +238,41 @@ without a runtime.
   inside the transaction. It only compiles for dialects with native RLS
   (`Supports<caps::NativeRls>`).
 
+### Advisory locks
+
+`rupa_core::lock` (re-exported as `rupa::lock`) gives applications
+cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
+
+- A `LockKey` is a `LockNamespace` (a `&'static str`, 1-32 characters of
+  `[a-z0-9_.-]`, `_rupa_` reserved) plus a value. The value is hashed
+  with FNV-1a 64 over `namespace NUL value-bytes` (integers as decimal
+  text, UUIDs as lowercase hyphenated text), allocation-free. The hash is
+  a stable, test-pinned format other services may compute: PostgreSQL
+  gets it as two `int4` (high, low), MySQL as the lock name
+  `<namespace>:<16 hex digits>`. Keys are always bound parameters.
+- `lock::{sync, asynchronous}::Locking` is implemented for every
+  transaction: `tx.lock(key)` waits, `tx.try_lock(key)` returns `None`
+  when another session holds it. The lock lasts until the transaction
+  ends, or until the savepoint it was taken in is rolled back.
+- `SessionLocking` is implemented for every connection:
+  `conn.lock_session(key)` returns a `SessionLock` guard, released on
+  `unlock()` or drop. An async guard cannot await in `Drop`; like a dropped
+  `AsyncTx` it defers the release (`TxConnection::defer_unlock`), which the
+  driver sends before its next statement, after any owed rollback.
+- The IR is `Statement::Lock(LockStatement)`, rendered in
+  `rupa-sql/src/writer/lock.rs` and never cached. PostgreSQL scopes
+  locks to transactions itself (`pg_advisory_xact_lock`); MySQL's
+  `GET_LOCK` (and the memory backend's `LockTable`) belong to the
+  session, so drivers embed `lock::LockState`, which records
+  transaction-scoped locks per savepoint and owes their release when the
+  transaction or savepoint ends.
+- SQLite has no named locks and refuses them with
+  `TxError::Unsupported { capability: AdvisoryLocks }` before any IO;
+  `BEGIN IMMEDIATE` already serializes its writers.
+- A blocking acquisition waits without limit on MySQL; on PostgreSQL it
+  obeys the session's `lock_timeout`. A MySQL `GET_LOCK` that returns `0`
+  while waiting is `TxError::LockTimeout`, `NULL` is `TxError::LockFailed`.
+
 ## Joins
 
 `select::<A>().inner_join_on::<B>(|(a, b)| ..)` turns the builder into a
@@ -259,5 +294,6 @@ let `join::<B>()` infer the condition (`join/relation.rs`).
 | pools | `rupa-core/src/pool/` (traits and r2d2/deadpool glue), `<driver>/src/pool.rs` |
 | configuration | `rupa-core/src/config/` |
 | run-time driver selection | `rupa-core/src/registry/`, `rupa/src/registry.rs` |
+| advisory locks | `rupa-core/src/lock/`, `rupa-sql/src/writer/lock.rs`, `<driver>` `LockState` calls |
 | behaviour every backend must share | `rupa-conformance` |
 | a dialect-only schema feature | `rupa-migrate/src/<dialect>/` (e.g. `postgres/`), re-exported by its drivers |
