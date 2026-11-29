@@ -76,6 +76,8 @@ async fn conformance() {
         PgExecutor::new(victim)
     })
     .await;
+    h.reset().await;
+    rupa_conformance::concurrent_owed_rollback(&h.0).await;
     lock_timeout_is_restored_exactly(&h.0, &other).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
 

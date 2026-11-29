@@ -53,6 +53,8 @@ async fn conformance() {
         PgExecutor::connect(&url).await.expect("connect")
     })
     .await;
+    h.reset().await;
+    rupa_conformance::concurrent_owed_rollback(&h.0).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
 
     let pool = PgPool::connect(&DbConfig::new(&url).max_connections(1))

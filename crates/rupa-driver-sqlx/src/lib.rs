@@ -318,17 +318,26 @@ impl<DB: Backend> SqlxExecutor<DB> {
     }
 
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.
-    /// Fails on a poisoned connection.
+    /// Fails on a poisoned connection; one cancelled in flight poisons it,
+    /// as sending it again could name a savepoint it already released.
     async fn rollback_owed(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
         self.locks.usable()?;
 
-        if let Some(statement) = self.pending.statement() {
-            let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
-            let result = DB::script(conn, &sql).await;
+        let Some(owed) = self.pending.owed(&self.locks) else {
+            return Ok(());
+        };
+        let result = match rupa_sql::render_tx(&owed.statement(), &self.dialect) {
+            Ok(sql) => DB::script(conn, &sql).await.map_err(|e| self.failed(e)),
+            Err(e) => Err(e.into()),
+        };
 
-            result.map_err(|e| self.failed(e))?;
-            self.pending.clear(statement);
-            self.locks.after_control(&statement);
+        match result {
+            Ok(()) => owed.sent(),
+            Err(e) => {
+                owed.failed();
+
+                return Err(e);
+            }
         }
 
         Ok(())

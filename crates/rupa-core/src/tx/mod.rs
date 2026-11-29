@@ -84,7 +84,7 @@ use crate::query::Expect;
 pub(crate) use asynchronous::InFlight;
 #[cfg(feature = "async")]
 pub use asynchronous::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
-pub use state::{PendingRollback, TxSlot};
+pub use state::{OwedRollback, PendingRollback, TxSlot};
 
 /// A transaction that is still open.
 pub trait Transaction: Executor + Sized {
