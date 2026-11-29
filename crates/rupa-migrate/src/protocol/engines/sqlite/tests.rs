@@ -86,28 +86,35 @@ fn other_databases_control_and_extensions_are_refused() {
 }
 
 #[test]
-fn only_a_quick_check_of_one_user_table_is_an_allowed_pragma() {
+fn only_a_quick_check_of_one_user_table_in_main_is_an_allowed_pragma() {
     const PRAGMA: i32 = 19;
+    let check = |table, database| authorize(PRAGMA, Some("quick_check"), table, database);
 
+    assert!(check(Some("credentials"), Some("main")));
     assert!(authorize(
         PRAGMA,
-        Some("quick_check"),
+        Some("QUICK_CHECK"),
         Some("credentials"),
         Some("main")
     ));
-    assert!(!authorize(PRAGMA, Some("quick_check"), None, Some("main")));
-    assert!(!authorize(
-        PRAGMA,
-        Some("quick_check"),
-        Some("_rupa_migrations"),
-        Some("main")
-    ));
-    assert!(!authorize(
-        PRAGMA,
-        Some("quick_check"),
-        Some("credentials"),
-        Some("aux")
-    ));
+
+    assert!(
+        !check(None, Some("main")),
+        "the bare form checks everything"
+    );
+    assert!(!check(None, None));
+    for limit in ["1", "10", "+1", "-1", " 1", "0x10"] {
+        assert!(
+            !check(Some(limit), Some("main")),
+            "{limit:?} is an error limit"
+        );
+    }
+    assert!(!check(Some("credentials"), None), "an unnamed database");
+    assert!(!check(Some("1"), None), "pragma_quick_check(1)");
+    assert!(!check(Some("_rupa_migrations"), Some("main")));
+    assert!(!check(Some("_RUPA_MIGRATIONS"), Some("main")));
+    assert!(!check(Some("credentials"), Some("temp")));
+    assert!(!check(Some("credentials"), Some("aux")));
     assert!(!authorize(
         PRAGMA,
         Some("integrity_check"),
