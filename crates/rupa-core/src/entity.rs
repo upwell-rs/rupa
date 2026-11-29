@@ -37,6 +37,40 @@ pub trait Relation: 'static {
     const ID_COLUMNS: &'static [&'static str];
     /// All columns, in the order used for projection and `Entity::to_values`.
     const COLUMNS: &'static [ColumnMeta];
+    /// Every unique key of the table besides its primary key, when the
+    /// relation declares them (`#[entity(unique_keys(..))]`); `None` when it
+    /// does not. A declaration promises that the table has no other unique
+    /// constraint or index: MySQL upserts rely on it, since MySQL cannot
+    /// name the key a conflict is detected on, and the memory backend
+    /// enforces the declared keys.
+    const UNIQUE_KEYS: Option<&'static [UniqueKey]> = None;
+}
+
+/// A unique key of a relation other than its primary key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct UniqueKey {
+    /// The constraint's name, which an upsert can name as its target.
+    pub name: Option<&'static str>,
+    /// The key's columns.
+    pub columns: &'static [&'static str],
+}
+
+impl UniqueKey {
+    /// An unnamed key over `columns`.
+    pub const fn new(columns: &'static [&'static str]) -> Self {
+        Self {
+            name: None,
+            columns,
+        }
+    }
+
+    /// A key over `columns`, the constraint named `name`.
+    pub const fn named(name: &'static str, columns: &'static [&'static str]) -> Self {
+        Self {
+            name: Some(name),
+            columns,
+        }
+    }
 }
 
 /// A table-backed type with rows to read. Implementing `Entity` grants no

@@ -1,7 +1,7 @@
 //! Lowering DSL calls before a statement is shaped.
 
 use rupa_core::dialect::Dialect;
-use rupa_core::ir::{ExprNode, FromClause, Statement};
+use rupa_core::ir::{ConflictAction, ExprNode, FromClause, OnConflict, Statement};
 
 use super::MAX_LOWERING_DEPTH;
 use crate::RenderError;
@@ -33,6 +33,16 @@ pub(super) fn lower_statement(
             for e in i.rows.iter_mut().flatten() {
                 lower(e)?;
             }
+
+            if let Some(OnConflict {
+                action: ConflictAction::Update(set),
+                ..
+            }) = &mut i.on_conflict
+            {
+                for (_, e) in set {
+                    lower(e)?;
+                }
+            }
         }
         Statement::Update(u) => {
             for (_, e) in &mut u.set {
@@ -59,7 +69,10 @@ fn lower_expr(e: &mut ExprNode, dialect: &dyn Dialect, depth: usize) -> Result<(
             lower_expr(&mut lowered, dialect, depth + 1)?;
             *e = lowered;
         }
-        ExprNode::Column(_) | ExprNode::Param(_) | ExprNode::JsonPath { .. } => {}
+        ExprNode::Column(_)
+        | ExprNode::Param(_)
+        | ExprNode::JsonPath { .. }
+        | ExprNode::Excluded(_) => {}
         ExprNode::Unary(_, inner) | ExprNode::Cast(inner, _) => lower_expr(inner, dialect, depth)?,
         ExprNode::Binary(_, l, r) | ExprNode::RawOp(_, l, r) => {
             lower_expr(l, dialect, depth)?;

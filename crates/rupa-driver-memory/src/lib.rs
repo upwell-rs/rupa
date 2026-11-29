@@ -4,7 +4,8 @@
 //!
 //! Semantics follow Postgres where they are observable: three-valued logic,
 //! `NULL` ordering (`NULLS LAST` ascending, `NULLS FIRST` descending),
-//! `LIKE`, JSON `->`/`->>`, primary-key uniqueness and `NOT NULL` columns.
+//! `LIKE`, JSON `->`/`->>`, primary-key and declared unique-key uniqueness,
+//! upserts (`ON CONFLICT`) and `NOT NULL` columns.
 //!
 //! Known differences from Postgres:
 //! - Text compares by byte order (Postgres' `C` collation), not by locale.
@@ -29,6 +30,7 @@ mod asynchronous;
 mod driver;
 mod error;
 mod eval;
+mod insert;
 #[cfg(test)]
 mod join_tests;
 #[cfg(test)]
@@ -47,7 +49,7 @@ use rupa_core::ir::{LockAction, LockStatement, LockWait, Statement, TableRef, Tx
 use rupa_core::lock::{LockKey, LockState, Sending};
 use rupa_core::row::ValueRows;
 use rupa_core::tx::{Transactional, Tx, TxConnection, TxOptions, TxSlot};
-use rupa_core::{Entity, Expect, Value};
+use rupa_core::{Entity, Expect, UniqueKey, Value};
 
 #[cfg(feature = "async")]
 pub use asynchronous::{AsyncMemoryDb, AsyncMemoryTx};
@@ -111,9 +113,29 @@ impl MemoryDb {
         self.session.table()
     }
 
-    /// Creates (or empties) the table for `E`.
+    /// Creates (or empties) the table for `E`, with the unique keys `E`
+    /// declares ([`Relation::UNIQUE_KEYS`](rupa_core::Relation::UNIQUE_KEYS)).
     pub fn register<E: Entity>(&mut self) -> &mut Self {
-        self.create_table(E::TABLE, E::COLUMNS.to_vec(), E::ID_COLUMNS)
+        self.create_table(E::TABLE, E::COLUMNS.to_vec(), E::ID_COLUMNS);
+
+        for key in E::UNIQUE_KEYS.unwrap_or_default() {
+            self.unique_key(E::TABLE, *key);
+        }
+
+        self
+    }
+
+    /// Adds a unique key to a table created with
+    /// [`create_table`](Self::create_table): inserts and updates that would
+    /// duplicate it fail, and upserts can target it.
+    ///
+    /// # Panics
+    ///
+    /// When the table is not registered or lacks one of the key's columns.
+    pub fn unique_key(&mut self, table: TableRef, key: UniqueKey) -> &mut Self {
+        self.store_mut().add_unique(table, key);
+
+        self
     }
 
     /// Creates (or empties) a table from column metadata.

@@ -24,11 +24,20 @@ use rupa_core::{Capability, DialectId, SqlType};
 
 use crate::RenderError;
 use crate::mysql::json_path_literal;
-use crate::writer::{NullsOrdering, Syntax, common_tx};
+use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx};
 
 pub(crate) struct Sqlite;
 
 impl Syntax for Sqlite {
+    /// SQLite 3.24+; a conflict target names columns only, and nothing in
+    /// `RETURNING` tells an inserted row from an updated one.
+    fn upsert(&self) -> UpsertSyntax {
+        UpsertSyntax::OnConflict {
+            constraint_target: false,
+            inserted: None,
+        }
+    }
+
     fn placeholder(&self, _n: usize, out: &mut String) {
         out.push('?');
     }

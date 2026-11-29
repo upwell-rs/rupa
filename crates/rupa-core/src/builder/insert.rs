@@ -39,7 +39,7 @@ impl<E: Relation> InsertBuilder<E> {
 /// the same columns.
 #[derive(Debug, Clone)]
 pub struct InsertRows<E, V> {
-    insert: Insert,
+    pub(super) insert: Insert,
     _p: PhantomData<fn() -> (E, V)>,
 }
 
@@ -51,6 +51,7 @@ impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
                 columns: Vec::new(),
                 rows: Vec::new(),
                 returning: None,
+                on_conflict: None,
             },
             _p: PhantomData,
         }

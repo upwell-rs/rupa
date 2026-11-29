@@ -16,7 +16,7 @@
 #![warn(missing_docs)]
 
 use rupa_core::ir::{SourceId, Statement, TxStatement};
-use rupa_core::{Dialect, DialectId, DslError, Query, SqlType, Value};
+use rupa_core::{ConflictError, Dialect, DialectId, DslError, Query, SqlType, Value};
 
 pub mod cache;
 pub mod ddl;
@@ -87,6 +87,9 @@ pub enum RenderError {
         /// Why the dialect cannot.
         reason: &'static str,
     },
+    /// An upsert the dialect cannot run as written.
+    #[error(transparent)]
+    Conflict(#[from] ConflictError),
     /// A schema operation the dialect cannot express. Boxed so driver errors,
     /// which embed render errors, stay small.
     #[error(transparent)]

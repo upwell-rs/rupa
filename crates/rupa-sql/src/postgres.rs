@@ -4,7 +4,7 @@ use rupa_core::SqlType;
 use rupa_core::ir::PathSeg;
 
 use crate::RenderError;
-use crate::writer::{Syntax, common_tx, isolation_sql};
+use crate::writer::{Syntax, UpsertSyntax, common_tx, isolation_sql};
 use rupa_core::ir::TxStatement;
 
 pub(crate) struct Postgres;
@@ -30,6 +30,15 @@ fn cast_type(ty: SqlType) -> &'static str {
 }
 
 impl Syntax for Postgres {
+    /// A row inserted by this statement has no deleting transaction yet
+    /// (`xmax = 0`); one updated by `DO UPDATE` carries this transaction's id.
+    fn upsert(&self) -> UpsertSyntax {
+        UpsertSyntax::OnConflict {
+            constraint_target: true,
+            inserted: Some("(xmax = 0)"),
+        }
+    }
+
     fn placeholder(&self, n: usize, out: &mut String) {
         let _ = write!(out, "${n}");
     }

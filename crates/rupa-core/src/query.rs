@@ -10,6 +10,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use crate::dialect::{Capability, Dialect};
 use crate::entity::FromRow;
 use crate::error::ResultError;
 use crate::ir::Statement;
@@ -29,6 +30,10 @@ pub enum Expect {
     Affected,
     /// One row with one boolean column.
     Exists,
+    /// An upsert's report ([`Upserted`]): at most one row with one column
+    /// where the dialect has `RETURNING`, an affected-row count where it
+    /// does not.
+    Upserted,
 }
 
 impl Expect {
@@ -37,9 +42,74 @@ impl Expect {
     pub fn fetch_limit(self) -> Option<usize> {
         match self {
             Expect::Many => None,
-            Expect::AtMostOne | Expect::ExactlyOne => Some(2),
+            Expect::AtMostOne | Expect::ExactlyOne | Expect::Upserted => Some(2),
             Expect::Exists => Some(1),
             Expect::Affected => Some(0),
+        }
+    }
+
+    /// Whether an executor of `dialect` reports an affected-row count for
+    /// this statement rather than its rows.
+    pub fn counts_affected(self, dialect: &dyn Dialect) -> bool {
+        match self {
+            Expect::Affected => true,
+            Expect::Upserted => !dialect.supports(Capability::Returning),
+            Expect::Many | Expect::AtMostOne | Expect::ExactlyOne | Expect::Exists => false,
+        }
+    }
+}
+
+/// What an upsert of one row did, as far as the dialect can tell.
+///
+/// | dialect | `do_update` | `do_nothing` |
+/// |---|---|---|
+/// | PostgreSQL, memory | `Inserted` or `Updated` | `Inserted` or `Skipped` |
+/// | SQLite | `Affected(1)` | `Inserted` or `Skipped` |
+/// | MySQL | `Affected(n)` | `Affected(n)` |
+///
+/// PostgreSQL tells an inserted row from an updated one by its `xmax`
+/// system column. SQLite cannot tell them apart. MySQL reports only its
+/// affected-row count, which rupa's MySQL drivers take with
+/// `CLIENT_FOUND_ROWS`: 1 for an inserted row and for an existing row left
+/// as it was (by `do_nothing`, or by an update to the same values), 2 for an
+/// updated one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Upserted {
+    /// No row had the key: the row was inserted.
+    Inserted,
+    /// A row had the key and was updated.
+    Updated,
+    /// A row had the key and `do_nothing` left it as it was.
+    Skipped,
+    /// The dialect cannot tell which happened: the affected-row count it
+    /// reported.
+    Affected(u64),
+}
+
+/// Rows come from `RETURNING` with one column: `true` for an inserted row,
+/// `false` for an updated one, `NULL` where the dialect cannot tell; no row
+/// when `do_nothing` skipped it.
+impl QueryResult for Upserted {
+    fn from_output(output: Output<'_>) -> Result<Self, ResultError> {
+        let cursor = match output {
+            Output::Affected(n) => return Ok(Upserted::Affected(n)),
+            Output::Rows(cursor) => cursor,
+        };
+        let Some(row) = cursor.next_row() else {
+            return Ok(Upserted::Skipped);
+        };
+        let outcome = match row?.get(0, SqlType::Bool)? {
+            crate::value::Value::Null(_) => Upserted::Affected(1),
+            value => match bool::from_value(value)? {
+                true => Upserted::Inserted,
+                false => Upserted::Updated,
+            },
+        };
+
+        match cursor.next_row() {
+            None => Ok(outcome),
+            Some(_) => Err(ResultError::TooManyRows),
         }
     }
 }
