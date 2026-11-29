@@ -683,10 +683,11 @@ migration applied there; targets on other engines are unaffected. See
 
 MySQL refuses an index expression whose result type is unbounded because its
 functional key parts cannot be `TEXT`, `BLOB` or `JSON`. The type is the
-expression's Rust type: DSL text functions such as `lower` return `String`, so
-`lower(Account::NICK)` is refused on MySQL even over a bounded column, while an
-expression typed `VarChar<N>` (`Expr::<VarChar<120>>::call("lower", ..)`) or a
-numeric one is built. Casting to a bounded type is not offered yet.
+expression's Rust type. The DSL text functions `lower` and `upper` give back
+the text type they are given, as MySQL types them: `lower` of a `VarChar<64>`
+column is a `VarChar<64>` expression, which MySQL indexes, and `lower` of a
+`String` column stays `String`, which it refuses. Numeric expressions are
+built too. Casting to a bounded type is not offered yet.
 
 ### Constraints
 

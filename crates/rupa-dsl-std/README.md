@@ -10,6 +10,10 @@ lowering per dialect and an `eval` for the memory backend.
 `rupa::dsl::ilike(email, $pattern)` in `#[query(filter = ..)]`, or
 `rupa::dsl::ilike(User::EMAIL, "a%")` with the builder.
 
+`lower` and `upper` give back the text type they are given: over a
+`VarChar<N>` column they are `VarChar<N>` expressions, so MySQL can index
+them; over `String` they stay `String`.
+
 ## Internal role
 
 Written with `#[rupa::dsl::function]`, like user functions, so it exercises
