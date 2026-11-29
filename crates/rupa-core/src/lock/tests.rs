@@ -37,11 +37,7 @@ fn rows(value: Value) -> Result<Outcome, Fake> {
 }
 
 fn tx_acquire(key: LockKey) -> Statement {
-    Statement::Lock(acquire_statement(
-        key,
-        LockScope::Transaction,
-        LockWait::Block,
-    ))
+    Statement::Lock(acquire_statement(key, LockScope::Transaction, LockWait::Block).expect("fits"))
 }
 
 fn owed(state: &LockState) -> Vec<LockKey> {
@@ -337,11 +333,14 @@ fn an_owed_release_dropped_unsent_poisons_the_connection() {
 #[test]
 fn a_timed_out_wait_answers_false_only_for_timed_acquisitions() {
     let key = STACK.key(1);
-    let timed = Statement::Lock(acquire_statement(
-        key,
-        LockScope::Session,
-        LockWait::Timeout(std::time::Duration::from_secs(1)),
-    ));
+    let timed = Statement::Lock(
+        acquire_statement(
+            key,
+            LockScope::Session,
+            LockWait::Timeout(std::time::Duration::from_secs(1)),
+        )
+        .expect("fits"),
+    );
 
     let answer = answer(LockState::timed_out(&timed).expect("timed"));
 
@@ -481,7 +480,8 @@ fn an_emulated_lock_left_unanswered_poisons_the_connection() {
 #[test]
 fn unanswered_server_scoped_and_session_statements_do_not_poison() {
     let key = STACK.key(1);
-    let session = Statement::Lock(acquire_statement(key, LockScope::Session, LockWait::Block));
+    let session =
+        Statement::Lock(acquire_statement(key, LockScope::Session, LockWait::Block).expect("fits"));
     let postgres = LockState::new(DialectId::Postgres);
     let mysql = LockState::new(DialectId::MySql);
 
@@ -513,7 +513,8 @@ fn emulated_locks_outside_a_transaction_are_released_at_once() {
 fn session_locks_are_not_tracked() {
     let state = LockState::new(DialectId::MySql);
     let key = STACK.key(1);
-    let session = Statement::Lock(acquire_statement(key, LockScope::Session, LockWait::Try));
+    let session =
+        Statement::Lock(acquire_statement(key, LockScope::Session, LockWait::Try).expect("fits"));
 
     state.after_control(&TxStatement::Begin(TxOptions::default()));
     state
@@ -523,4 +524,29 @@ fn session_locks_are_not_tracked() {
     state.after_control(&TxStatement::Commit);
 
     assert!(!state.is_pending());
+}
+
+#[test]
+fn timeouts_past_the_longest_wait_are_refused() {
+    let key = STACK.key(1);
+    let acquire = |timeout| acquire_statement(key, LockScope::Session, LockWait::Timeout(timeout));
+    let over = MAX_LOCK_TIMEOUT + std::time::Duration::from_nanos(1);
+
+    assert!(acquire(MAX_LOCK_TIMEOUT).is_ok(), "the limit itself fits");
+    assert_eq!(
+        acquire(over),
+        Err(TxError::LockTimeoutTooLong { key, timeout: over }),
+        "rounded up, it would be one millisecond too long"
+    );
+    assert_eq!(
+        acquire(std::time::Duration::MAX).map(drop),
+        Err(TxError::LockTimeoutTooLong {
+            key,
+            timeout: std::time::Duration::MAX
+        })
+    );
+    assert!(
+        acquire_statement(key, LockScope::Transaction, LockWait::Block).is_ok(),
+        "only timed waits have a limit"
+    );
 }

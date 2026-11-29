@@ -4,7 +4,7 @@
 use std::ops::Deref;
 use std::time::Duration;
 
-use super::{Locked, acquire_statement, acquired, answer, check, released};
+use super::{Locked, acquire_statement, acquired, answer, check, released, timeout_fits};
 use crate::error::TxError;
 use crate::exec::{ExecError, Executor};
 use crate::ir::{LockScope, LockStatement, LockWait, Statement};
@@ -32,7 +32,7 @@ fn acquire<E: Executor<Error: From<TxError>> + ?Sized>(
     scope: LockScope,
     wait: LockWait,
 ) -> Result<bool, E::Error> {
-    let answer = run(executor, acquire_statement(key, scope, wait))?;
+    let answer = run(executor, acquire_statement(key, scope, wait)?)?;
 
     Ok(acquired(key, wait, answer)?)
 }
@@ -66,6 +66,9 @@ pub trait Locking: Transaction<Error: From<TxError>> {
     where
         Self: Transactional,
     {
+        // Refused before a savepoint is opened for it.
+        timeout_fits(key, timeout)?;
+
         let savepoint = self.begin()?;
         let wait = LockWait::Timeout(timeout);
 
