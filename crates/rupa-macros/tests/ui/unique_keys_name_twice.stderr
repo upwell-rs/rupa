@@ -1,0 +1,5 @@
+error: the constraint name `t_key` is used twice
+ --> tests/ui/unique_keys_name_twice.rs:3:52
+  |
+3 | #[entity(table = "t", unique_keys("t_key" = title, "t_key" = slug))]
+  |                                                    ^^^^^^^

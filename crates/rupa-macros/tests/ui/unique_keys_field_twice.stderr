@@ -1,0 +1,5 @@
+error: `title` is in this unique key twice
+ --> tests/ui/unique_keys_field_twice.rs:3:49
+  |
+3 | #[entity(table = "t", unique_keys((title, slug, title)))]
+  |                                                 ^^^^^

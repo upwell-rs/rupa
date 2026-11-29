@@ -4,6 +4,8 @@
 //!
 //! It grants no insert, update or delete surface; those are separate derives.
 
+use std::collections::BTreeSet;
+
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
 use syn::parse::ParseStream;
@@ -166,6 +168,14 @@ struct UniqueKeyDecl {
 
 impl UniqueKeyDecl {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        if input.peek(Ident) && input.peek2(syn::Token![=]) {
+            let name: Ident = input.parse()?;
+            return Err(syn::Error::new(
+                name.span(),
+                "a unique key is `field`, `(a, b)` or `\"name\" = (a, b)`; a constraint name is a string",
+            ));
+        }
+
         let name = if input.peek(LitStr) {
             let name = input.parse()?;
             input.parse::<syn::Token![=]>()?;
@@ -176,10 +186,13 @@ impl UniqueKeyDecl {
         };
         let fields = if input.peek(syn::token::Paren) {
             let content;
-            syn::parenthesized!(content in input);
+            let paren = syn::parenthesized!(content in input);
             let fields = Punctuated::<Ident, syn::Token![,]>::parse_terminated(&content)?;
             if fields.is_empty() {
-                return Err(content.error("a unique key needs at least one field"));
+                return Err(syn::Error::new(
+                    paren.span.join(),
+                    "a unique key needs at least one field",
+                ));
             }
 
             fields.into_iter().collect()
@@ -192,6 +205,54 @@ impl UniqueKeyDecl {
 }
 
 impl UniqueKeys {
+    /// Refuses a key that repeats a field, the primary key, or another key
+    /// (as a set of fields), and a constraint name used twice. Each error is
+    /// on the offending identifier.
+    fn validate(&self, fields: &[model::Field]) -> syn::Result<()> {
+        let primary: BTreeSet<String> = fields
+            .iter()
+            .filter(|f| f.id)
+            .map(|f| f.ident.to_string())
+            .collect();
+        let mut keys = BTreeSet::new();
+        let mut names = BTreeSet::new();
+
+        for key in &self.0 {
+            let mut set = BTreeSet::new();
+            for field in &key.fields {
+                if !set.insert(field.to_string()) {
+                    return Err(syn::Error::new(
+                        field.span(),
+                        format!("`{field}` is in this unique key twice"),
+                    ));
+                }
+            }
+
+            let first = key.name.as_ref().map_or(key.fields[0].span(), LitStr::span);
+            if set == primary {
+                return Err(syn::Error::new(
+                    first,
+                    "this unique key is the primary key, which is always unique; leave it out",
+                ));
+            }
+
+            if !keys.insert(set) {
+                return Err(syn::Error::new(first, "this unique key is declared twice"));
+            }
+
+            if let Some(name) = &key.name
+                && !names.insert(name.value())
+            {
+                return Err(syn::Error::new(
+                    name.span(),
+                    format!("the constraint name `{}` is used twice", name.value()),
+                ));
+            }
+        }
+
+        Ok(())
+    }
+
     /// `const UNIQUE_KEYS`, with each field resolved to its column.
     fn tokens(&self, ms: &TokenStream, fields: &[model::Field]) -> syn::Result<TokenStream> {
         let keys = self
@@ -220,6 +281,7 @@ impl UniqueKeys {
                 Ok(quote!(#ms::UniqueKey { name: #name, columns: &[#(#columns),*] }))
             })
             .collect::<syn::Result<Vec<_>>>()?;
+        self.validate(fields)?;
 
         Ok(quote! {
             const UNIQUE_KEYS: #ms::Option<&'static [#ms::UniqueKey]> =

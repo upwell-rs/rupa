@@ -275,6 +275,43 @@ fn entities_without_capabilities_are_readable() {
     assert_eq!(select::<Audit>().all().execute(&db).unwrap().len(), 0);
 }
 
+/// `unique_keys()` promises the primary key is the only key.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "tags", unique_keys())]
+struct Tag {
+    #[id]
+    id: i64,
+    label: String,
+}
+
+/// Direct use of `rupa-core`, with no facade in the generated paths.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[rupa(crate = rupa::core)]
+#[entity(table = "slugs", unique_keys(slug, "slugs_owner_rank" = (owner, rank)))]
+struct SlugRow {
+    #[id(generated)]
+    id: i64,
+    slug: String,
+    owner: i64,
+    #[column(name = "position")]
+    rank: i32,
+}
+
+#[test]
+fn unique_keys_are_declared() {
+    let owner_rank = rupa::core::UniqueKey {
+        name: Some("slugs_owner_rank"),
+        columns: &["owner", "position"],
+    };
+
+    assert_eq!(<Tag as Relation>::UNIQUE_KEYS, Some(&[][..]));
+    assert_eq!(<User as Relation>::UNIQUE_KEYS, None);
+    assert_eq!(
+        <SlugRow as Relation>::UNIQUE_KEYS,
+        Some(&[rupa::core::UniqueKey::new(&["slug"]), owner_rank][..])
+    );
+}
+
 #[test]
 fn ui() {
     trybuild::TestCases::new().compile_fail("tests/ui/*.rs");
