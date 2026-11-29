@@ -1,6 +1,8 @@
 //! Runs the shared migration cases through native async tokio-postgres
 //! sessions, plus async-only cancellation behaviour, against a real Postgres
-//! in Docker: one container, reset between cases.
+//! in Docker: one container, reset between cases. Every statement and the
+//! suite as a whole are bounded ([`bounds`]), so a session that keeps a lock
+//! fails the waiting case instead of hanging the binary.
 
 mod cancellation;
 
@@ -8,6 +10,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use rupa_conformance::migrations::asynchronous::{self, Harness, Target};
+use rupa_conformance::migrations::bounds::{self, Watchdog};
 use rupa_driver_tokio_postgres::PgExecutor;
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
@@ -100,6 +103,47 @@ impl Target for Pg {
     }
 }
 
+/// Prints every other session of the target and the locks they hold or
+/// await, on a fresh connection driven by a runtime of its own, since the
+/// suite's runtime may be the one that is stuck.
+fn report_sessions(url: &str) {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("  cannot start a runtime to report sessions: {error}");
+
+            return;
+        }
+    };
+
+    runtime.block_on(async {
+        let client = match tokio_postgres::connect(url, tokio_postgres::NoTls).await {
+            Ok((client, connection)) => {
+                tokio::spawn(connection);
+
+                client
+            }
+            Err(error) => {
+                eprintln!("  cannot connect to report sessions: {error}");
+
+                return;
+            }
+        };
+
+        for sql in [bounds::POSTGRES_SESSIONS, bounds::POSTGRES_LOCKS] {
+            match client.query(sql, &[]).await {
+                Ok(rows) => rows
+                    .iter()
+                    .for_each(|row| eprintln!("  {}", row.get::<_, String>(0))),
+                Err(error) => eprintln!("  cannot report: {error}"),
+            }
+        }
+    });
+}
+
 #[test]
 fn migrations() {
     let runtime = Runtime::new().expect("tokio runtime");
@@ -108,13 +152,16 @@ fn migrations() {
             .start()
             .await
             .expect("start postgres container");
-        let url = format!(
-            "postgres://postgres:postgres@{}:{}/postgres",
+        let url = bounds::postgres_url(
             node.get_host().await.expect("container host"),
-            node.get_host_port_ipv4(5432).await.expect("container port")
+            node.get_host_port_ipv4(5432).await.expect("container port"),
         );
 
         (node, url)
+    });
+    let watched = url.clone();
+    let _watchdog = Watchdog::arm("postgres async migrations", move || {
+        report_sessions(&watched)
     });
     let mut pg = Pg { url, runtime };
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
