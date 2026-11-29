@@ -319,7 +319,7 @@ replace), `.without(..)` and `.foreign_key(..)`. `ColumnDef::of(Note::TITLE)`
 builds one column from a field handle. `ForeignKey::new(columns, Reference { .. })`
 writes a foreign key by hand; `Reference`, `ForeignKey` and `ReferentialAction` are
 all in `rupa::migrate::schema`. Operations: create/drop/rename table,
-add/drop/rename column, create/drop index, add/drop constraint.
+add/drop/rename column, create/drop index, add/drop constraint, create/drop extension (PostgreSQL).
 
 Types render as the types each driver binds: for example `Json` is `JSONB`,
 `JSON` and `TEXT`; `Uuid` is `UUID`, `CHAR(36)` and `TEXT`; identity keys are
@@ -453,20 +453,89 @@ checked before any statement runs.
 `Index::on(name, column)` is a B-tree; on a JSON column it compares whole
 documents (PostgreSQL `jsonb`, SQLite text) and MySQL refuses it at preflight.
 Other kinds are types implementing
-`IndexKind`: `Hash`, `Gin` (JSON columns of any type, PostgreSQL's default `jsonb_ops`)
+`IndexKind`: `Hash`, `Gin` (JSON columns of any type and `Json<T>` values, PostgreSQL's default `jsonb_ops`)
 and `Gist` ship with rupa, and you can add your own (`impl IndexKind for Brin`). `Kind::on(name, column)` returns a builder
 that adds columns with `.and(..)` and converts into an `Index`; the column
 types must implement `IndexableBy<Kind>` (JSON columns need a kind that implements
 `JsonIndexKind`), so a GIN index over an integer or a
 text column does not compile: PostgreSQL has no default GIN or GiST operator
-class for text, and no built-in type is accepted by `Gist`. Operator classes
-(`gin_trgm_ops`, `btree_gist`, full-text expressions) are not offered yet;
-write those indexes as SQL. Kinds follow PostgreSQL (`CREATE INDEX .. USING gin (..)`). A
+class for text, and no built-in type is accepted by `Gist` without one (see
+[Operator classes](#operator-classes)). Kinds follow PostgreSQL (`CREATE INDEX .. USING gin (..)`). A
 dialect that cannot build a kind (MySQL and SQLite have no GIN, GiST or hash
 indexes), a unique `Hash`/`Gin`/`Gist` index or a multi-column `Hash` index
 fails at preflight with a typed `SchemaError::Index`. Literal tables use
 `Index::new(name, table, [IndexColumn::new("title", ColumnType::VarChar(80))])`
-and `.method(Gin::METHOD)`. Expression and partial indexes are described next.
+and `.method(Gin::METHOD)`. Expression and partial indexes are described below.
+
+#### Operator classes
+
+An operator class says how an index kind compares one column's values. A class
+is a type implementing `OpClass<Kind>`, plain const data (`OperatorClass`)
+naming the class, the kind it belongs to, the extension that provides it and
+how each dialect writes it. `Kind::on_with(name, Class, column)` starts an
+index whose column uses the class, and `.and_with(Class, column)` adds one;
+`.and(..)` still adds a column with the type's default class. The class comes
+before the column and decides which column types are accepted
+(`IndexableWith<Class>`, or `JsonOpClass` for JSON columns), so a class of
+another kind or a column type the class cannot index does not compile.
+
+| class | kinds | columns | PostgreSQL writes | extension |
+|---|---|---|---|---|
+| `TrgmOps` | `Gin`, `Gist` | `String`, `VarChar<N>` | `gin_trgm_ops`, `gist_trgm_ops` | `pg_trgm` |
+| `JsonbPathOps` | `Gin` | JSON columns of any type, `Json<T>` | `jsonb_path_ops` | none |
+| `BtreeGist` | `Gist` | integers, floats, `String`, `VarChar<N>`, `Vec<u8>`, `Uuid`, chrono types | nothing: the extension installs default classes | `btree_gist` |
+
+Trigram indexes serve `LIKE`, `ILIKE` and regular expressions, including a
+leading wildcard. `jsonb_path_ops` is smaller than the default class and
+serves containment (`@>`) and JSON path matches, but not key existence (`?`).
+`BtreeGist` excludes `bool`, whose GiST class needs `btree_gist` 1.7
+(PostgreSQL 15).
+
+rupa never installs an extension on its own. A plan creates it explicitly,
+before the indexes that need it, with `create_extension` (`CREATE EXTENSION IF
+NOT EXISTS`); `drop_extension` is the reverse. Without that step PostgreSQL
+rejects the class when the migration runs.
+
+```rust,ignore
+use rupa::core::value::Json;
+use rupa::migrate::schema::{BtreeGist, Extension, Gin, Gist, IndexKind, JsonbPathOps, TrgmOps};
+
+Plan::new()
+    .create_extension(Extension::PG_TRGM)
+    .create_extension(Extension::BTREE_GIST)
+    .create_table(Table::of::<Article>())
+    // CREATE INDEX .. USING gin ("title" "gin_trgm_ops")
+    .create_index(Gin::on_with("articles_title_trgm", TrgmOps, Article::TITLE))
+    // CREATE INDEX .. USING gist ("rank")
+    .create_index(Gist::on_with("articles_rank_gist", BtreeGist, Article::RANK))
+    // CREATE INDEX .. USING gin ("doc" "jsonb_path_ops"), where doc: Json<Meta>
+    .create_index(Gin::on_with("articles_doc_path", JsonbPathOps, Article::DOC))
+```
+
+These fail at preflight, before the target is acquired:
+
+| | PostgreSQL | MySQL | SQLite |
+|---|---|---|---|
+| `create_extension`, `drop_extension` | yes | refused: `SchemaError::Extension` | refused: `SchemaError::Extension` |
+| a class whose kind the dialect lacks (all built-ins) | yes | refused: `IndexRefusal::Kind` | refused: `IndexRefusal::Kind` |
+| a class the dialect lacks (your own, on a kind it has) | as declared | refused: `IndexRefusal::Class`, naming the extension | refused: `IndexRefusal::Class` |
+| a literal index whose class belongs to another kind | refused: `IndexRefusal::ClassKind` | same | same |
+| a `UNIQUE` constraint over a classed column | refused: `SchemaError::ConstraintClass` | same | same |
+
+Literal indexes set a class with `IndexColumn::new(..).class(OperatorClass)`,
+unchecked like `.method(..)`. Classes are part of the checksum, with their
+whole rendering configuration (the reason a dialect lacks one is not); an
+index without classes encodes exactly as before classes existed.
+
+#### Typed JSON values
+
+`rupa::core::value::Json<T>` holds a serde document as a scalar column of type
+`ColumnType::Json` (`JSONB`, `JSON`, `TEXT`). A plain serde field is already
+stored as JSON; `Json<T>` states it in the type, so it also works where a
+scalar is expected: literal tables (`schema::column::<Json<Meta>>("doc")`),
+bound values and expression results. `Option<Json<T>>` stores `None` as SQL
+`NULL`, `Json<Option<T>>` as JSON `null`. Its column takes `Gin` and
+`JsonbPathOps`; JSON path access (`.path(..)`) needs a plain serde field.
 
 ### Expression and partial indexes
 
