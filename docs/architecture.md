@@ -236,6 +236,15 @@ blocks (`rupa/src/__macro_support.rs`).
 that are already complete. That is how async repositories run on SQLite
 without a runtime.
 
+`Query::execute` on an async engine boxes one future per call
+(`exec::Awaited`): its `Completion::Output` must name the executor's
+`async` future, which needs `impl Trait` in associated types, still
+unstable. There is deliberately one way to run a query, so no unboxed
+alternative sits beside it. Generated repository methods stay unboxed:
+they run through the hidden `connection::complete`, and a dyn-compatible
+repository boxes only its own method's future. The box goes away once
+`impl Trait` in associated types stabilizes.
+
 ## Transactions
 
 `tx/mod.rs` holds the guard (`Tx<C>`) and the traits; drivers implement only

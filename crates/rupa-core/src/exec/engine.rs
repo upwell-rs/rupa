@@ -65,6 +65,10 @@ impl<R> Query<R> {
     /// Runs this query on `engine`: a sync engine returns the result, an
     /// async engine a future of it.
     ///
+    /// On an async engine that future is boxed, one allocation per call,
+    /// until `impl Trait` in associated types is stable; generated
+    /// repository methods stay unboxed. See `Awaited`.
+    ///
     /// ```ignore
     /// let open = select::<Task>().filter(Task::DONE.eq(false)).all().execute(&pool)?;
     /// let open = select::<Task>().filter(Task::DONE.eq(false)).all().execute(&tx).await?;
