@@ -1,4 +1,4 @@
-//! Synchronous RUPA executor on the [`mysql`] crate (MySQL 8.0+).
+//! Synchronous RUPA executor on the [`mysql`] crate (MySQL 8.0.19+).
 //!
 //! - [`MySqlExecutor`] wraps one `mysql::Conn`.
 //! - With the `pool` feature, [`MySqlPool`] pools them (on `r2d2`).

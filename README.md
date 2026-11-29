@@ -165,8 +165,8 @@ configuration can pick it at run time.
 | Postgres | `postgres-sync` | `rupa-driver-postgres` | sync (not inside tokio) | r2d2 |
 | SQLite (3.38+) | `sqlite` (`sqlite-unbundled`: system SQLite) | `rupa-driver-rusqlite` | sync | r2d2 |
 | SQLite (3.38+) | `sqlx-sqlite` (`sqlx-sqlite-unbundled`) | `rupa-driver-sqlx` | async (worker thread per connection) | deadpool |
-| MySQL (8.0+) | `sqlx-mysql` | `rupa-driver-sqlx` | async | deadpool |
-| MySQL (8.0+) | `mysql` | `rupa-driver-mysql` | sync | r2d2 |
+| MySQL (8.0.19+) | `sqlx-mysql` | `rupa-driver-sqlx` | async | deadpool |
+| MySQL (8.0.19+) | `mysql` | `rupa-driver-mysql` | sync | r2d2 |
 | In memory | `memory` | `rupa-driver-memory` | sync, async | one shared connection |
 
 When two drivers serve a URL scheme, the one listed first wins unless the

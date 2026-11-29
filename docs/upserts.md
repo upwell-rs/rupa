@@ -87,9 +87,10 @@ is refused before it runs.
   `Relation::UNIQUE_KEYS` by hand. That list promises it is complete. Second,
   after the primary key is set aside (when it is a generated identity the
   insert leaves out), exactly one key remains, and it is the target.
-  - The form is MySQL 8.0.19+'s row alias:
+  - The form is the row alias:
     `INSERT .. VALUES (..) AS rupa_excluded ON DUPLICATE KEY UPDATE c = rupa_excluded.c`.
-    `VALUES(c)` is deprecated since 8.0.20.
+    It needs MySQL 8.0.19, rupa's minimum MySQL version. rupa does not
+    render the older `VALUES(c)` form, which is deprecated since 8.0.20.
   - MySQL applies assignments left to right, each one seeing the ones before.
     PostgreSQL's all see the old row. An assignment that reads a column an
     earlier assignment set would give a different result, so it is refused
