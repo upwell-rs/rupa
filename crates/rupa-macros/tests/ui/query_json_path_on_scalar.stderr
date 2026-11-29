@@ -13,8 +13,9 @@ help: the trait `IsJson` is implemented for `rupa::Json`
 note: required by a bound in `expr::<impl rupa::Column<E, T, K>>::path`
  --> $WORKSPACE/crates/rupa-core/src/expr.rs
   |
+  | impl<E, T, K> Column<E, T, K> {
+  |     /// Starts a JSON path at key `key`. Only available on JSON columns.
   |     pub fn path(self, key: &'static str) -> JsonPath
-  |            ---- required by a bound in this associated function
   |     where
   |         K: IsJson,
   |            ^^^^^^ required by this bound in `expr::<impl Column<E, T, K>>::path`

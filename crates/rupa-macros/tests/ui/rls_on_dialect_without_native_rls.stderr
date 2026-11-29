@@ -15,8 +15,9 @@ error[E0277]: dialect `rupa::Memory` does not support `rupa::dsl::caps::NativeRl
 note: required by a bound in `rupa::SecureTransactional::begin_with_security`
  --> $WORKSPACE/crates/rupa-core/src/security/mod.rs
   |
+  | pub trait SecureTransactional: Transactional {
+...
   |     fn begin_with_security(
-  |        ------------------- required by a bound in this associated function
 ...
   |         Self::Dialect: Supports<caps::NativeRls>,
   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SecureTransactional::begin_with_security`
@@ -38,5 +39,7 @@ error[E0277]: dialect `rupa::Memory` does not support `rupa::dsl::caps::NativeRl
 note: required by a bound in `AsyncSecureTransactional::begin_with_security::{anon_assoc#0}`
  --> $WORKSPACE/crates/rupa-core/src/security/asynchronous.rs
   |
+  | pub trait AsyncSecureTransactional: AsyncTransactional {
+...
   |         Self::Dialect: Supports<caps::NativeRls>,
   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `AsyncSecureTransactional::begin_with_security::{anon_assoc#0}`

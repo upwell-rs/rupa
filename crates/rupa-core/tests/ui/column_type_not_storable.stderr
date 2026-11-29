@@ -28,7 +28,7 @@ note: required by a bound in `rupa_core::Column::<E, T, rupa_core::Json>::json_i
   |            ^^^^^^^^^^ required by this bound in `Column::<E, T, Json>::json_in`
   |     /// A handle for a JSON column named `name` of `table`.
   |     pub const fn json_in(table: TableRef, name: &'static str) -> Self {
-  |                  ------- required by a bound in this associated function
+  |
 
 error[E0277]: `Opaque` cannot be stored in a column
  --> tests/ui/column_type_not_storable.rs:6:39
@@ -61,4 +61,4 @@ note: required by a bound in `rupa_core::Column::<E, T, rupa_core::Json>::json_i
   |            ^^^^^^^^^^ required by this bound in `Column::<E, T, Json>::json_in`
   |     /// A handle for a JSON column named `name` of `table`.
   |     pub const fn json_in(table: TableRef, name: &'static str) -> Self {
-  |                  ------- required by a bound in this associated function
+  |

@@ -18,5 +18,7 @@ help: the following other types implement trait `AffectedResult`
 note: required by a bound in `InsertRows::<E, V>::build`
  --> src/builder/insert.rs
   |
+  | impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
+...
   |     pub fn build<R: AffectedResult>(self) -> Query<R> {
   |                     ^^^^^^^^^^^^^^ required by this bound in `InsertRows::<E, V>::build`
