@@ -35,6 +35,13 @@ a sync connection and a boxed future of it on an async one, because stable
 Rust cannot yet name an `async fn`'s future in an associated type. Repository
 methods stay unboxed: they call `Connection::run` directly.
 
+Upserts are built as
+`insert::<E>().value(&row).on_conflict(cols).do_update(cols)` (or
+`do_update_set`, `do_nothing`). They produce one atomic statement, never a
+read followed by a write. `Insert::check_conflict` refuses misuse with a
+typed `ConflictError` before any backend sees the statement. See
+`docs/upserts.md`.
+
 ## Internal role
 
 - `builder`, `expr`, `column`, `join` build `Query<R>` values; `ir` is what
