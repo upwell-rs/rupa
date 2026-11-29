@@ -27,9 +27,9 @@ use rupa::{AsyncTransaction, AsyncTransactional, IsolationLevel, TxOptions};
 pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use fixture::{
-    Blob, Document, Item, MYSQL_DDL, NewNote, NewSetting, Note, NotePatch, POSTGRES_DDL, Price,
-    Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, Stack, Token, items, prices, reviews,
-    tokens,
+    Blob, Document, Entry, Item, MYSQL_DDL, NewNote, NewSetting, Note, NotePatch, POSTGRES_DDL,
+    Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, Stack, Token, items, prices,
+    reviews, tokens,
 };
 pub use locks::{
     cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
@@ -86,6 +86,9 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_delete_one_and_by_id,
         case_by_id_with_borrowed_keys,
         case_by_id_refuses_a_key_its_id_cannot_hold,
+        case_crud_by_a_composite_id,
+        case_a_composite_key_is_unique_as_a_whole,
+        case_upsert_on_a_composite_key,
         case_dsl_std_text,
         case_text_casts_keep_the_first_n_characters,
         case_dsl_std_json,

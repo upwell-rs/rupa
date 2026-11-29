@@ -201,6 +201,31 @@ pub struct Blob {
     pub size: i32,
 }
 
+/// A setting keyed by its stack and its own key: a composite id, looked up
+/// with `(&str, &str)`.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
+#[entity(table = "entries", schema = "conformance", unique_keys())]
+pub struct Entry {
+    #[id]
+    pub stack: VarChar<64>,
+    #[id]
+    pub key: VarChar<64>,
+    pub value: String,
+    pub hits: i64,
+}
+
+impl Entry {
+    /// An entry of `stack` with one hit.
+    pub fn new(stack: &str, key: &str, value: &str) -> Self {
+        Self {
+            stack: VarChar::new(stack).expect("a stack fits"),
+            key: VarChar::new(key).expect("a key fits"),
+            value: value.into(),
+            hits: 1,
+        }
+    }
+}
+
 /// Postgres schema for the conformance entities. Drops and recreates.
 pub const POSTGRES_DDL: &str = r#"
 DROP SCHEMA IF EXISTS conformance CASCADE;
@@ -262,6 +287,13 @@ CREATE TABLE conformance.stacks (
 CREATE TABLE conformance.blobs (
     digest  bytea PRIMARY KEY CHECK (octet_length(digest) <= 8),
     size    integer NOT NULL
+);
+CREATE TABLE conformance.entries (
+    stack   varchar(64) NOT NULL,
+    key     varchar(64) NOT NULL,
+    value   text NOT NULL,
+    hits    bigint NOT NULL,
+    PRIMARY KEY (stack, key)
 );
 "#;
 
@@ -331,6 +363,13 @@ CREATE TABLE conformance.blobs (
     digest  VARBINARY(8) PRIMARY KEY,
     size    INT NOT NULL
 );
+CREATE TABLE conformance.entries (
+    stack   VARCHAR(64) NOT NULL,
+    `key`   VARCHAR(64) NOT NULL,
+    `value` VARCHAR(255) NOT NULL,
+    hits    BIGINT NOT NULL,
+    PRIMARY KEY (stack, `key`)
+);
 "#;
 
 /// Attaches the `conformance` schema; run once per SQLite connection.
@@ -347,6 +386,7 @@ DROP TABLE IF EXISTS conformance.prices;
 DROP TABLE IF EXISTS conformance.settings;
 DROP TABLE IF EXISTS conformance.stacks;
 DROP TABLE IF EXISTS conformance.blobs;
+DROP TABLE IF EXISTS conformance.entries;
 CREATE TABLE conformance.items (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL,
@@ -404,6 +444,13 @@ CREATE TABLE conformance.stacks (
 CREATE TABLE conformance.blobs (
     digest  BLOB PRIMARY KEY CHECK (length(CAST(digest AS BLOB)) <= 8),
     size    INTEGER NOT NULL
+);
+CREATE TABLE conformance.entries (
+    stack   TEXT NOT NULL,
+    key     TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    hits    INTEGER NOT NULL,
+    PRIMARY KEY (stack, key)
 );
 "#;
 
