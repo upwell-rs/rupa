@@ -130,6 +130,8 @@ impl Ddl<'_> {
             self.find(table, column)?;
         }
 
+        self.length_checked_keys(table)?;
+
         self.sql.push_str("CREATE TABLE ");
         self.table(table.table);
         self.sql.push_str(" (");
