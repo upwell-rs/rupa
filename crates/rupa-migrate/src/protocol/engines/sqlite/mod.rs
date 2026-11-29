@@ -148,7 +148,7 @@ pub fn authorize(
     second: Option<&str>,
     database: Option<&str>,
 ) -> bool {
-    let open = |name: Option<&str>| name.is_some_and(|name| !reserved(name));
+    let open = |name: Option<&str>| name.is_some_and(|name| !crate::script::reserved(name));
 
     if code == action::ALTER_TABLE {
         return first == Some("main") && open(second);
@@ -208,12 +208,6 @@ fn error_limit(argument: &str) -> bool {
         .bytes()
         .next()
         .is_some_and(|first| first.is_ascii_digit() || first == b'.')
-}
-
-fn reserved(name: &str) -> bool {
-    name.as_bytes()
-        .get(..6)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"_rupa_"))
 }
 
 #[cfg(feature = "sync")]

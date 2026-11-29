@@ -108,6 +108,13 @@ fn forbidden(rule: ScriptRule, at: usize) -> ScriptError {
     ScriptError::Forbidden { rule, at }
 }
 
+/// Whether `name` starts with the reserved `_rupa_` prefix, in any case.
+pub(crate) fn reserved(name: &str) -> bool {
+    name.as_bytes()
+        .get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"_rupa_"))
+}
+
 /// Lexical refusals keep the migration surface's own vocabulary.
 impl From<SplitError> for ScriptError {
     fn from(e: SplitError) -> Self {
