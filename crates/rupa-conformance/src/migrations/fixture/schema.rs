@@ -17,7 +17,7 @@ pub struct Author {
 }
 
 /// A typed JSON document stored on posts.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Meta {
     pub tags: Vec<String>,
 }
