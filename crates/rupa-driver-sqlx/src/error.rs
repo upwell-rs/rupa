@@ -7,6 +7,8 @@ rupa_sql::driver_error! {
         #[cfg(feature = "migrations")]
         Migration(rupa_migrate::StateError),
     }
+    // Only an error the database sent back carries its answer.
+    outcome_unknown = |e: &sqlx::Error| e.as_database_error().is_none();
 }
 
 impl SqlxError {

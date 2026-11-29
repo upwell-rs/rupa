@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::{Locked, acquire_statement, acquired, answer, check, released};
 use crate::error::TxError;
-use crate::exec::AsyncExecutor;
+use crate::exec::{AsyncExecutor, ExecError};
 use crate::ir::{LockScope, LockStatement, LockWait, Statement};
 use crate::lock::LockKey;
 use crate::query::Expect;
@@ -162,7 +162,8 @@ enum Hold {
     Held,
     /// The release was sent and not yet answered; a drop poisons.
     Releasing,
-    /// Released, or the release failed and poisoned the connection.
+    /// Released, or the release lost its answer and poisoned the
+    /// connection.
     Done,
 }
 
@@ -228,7 +229,12 @@ where
         let in_flight = InFlight::new(&*conn);
         let taken = acquire(&*conn, key, LockScope::Session, wait).await;
 
-        in_flight.finish();
+        // A lost answer leaves the lock's state unknown: the drop poisons.
+        if taken.as_ref().is_err_and(ExecError::outcome_unknown) {
+            drop(in_flight);
+        } else {
+            in_flight.finish();
+        }
 
         Ok(taken?.then(|| Self {
             conn,
@@ -254,11 +260,18 @@ where
 
         let answer = run(&*self.conn, LockStatement::release(self.key)).await;
 
-        self.state = Hold::Done;
+        self.state = match &answer {
+            // Refused by the database: still held, so the drop defers it.
+            Err(e) if !e.outcome_unknown() => Hold::Held,
+            Err(_) => {
+                self.conn.poison();
 
-        let answer = answer.inspect_err(|_| self.conn.poison())?;
+                Hold::Done
+            }
+            Ok(_) => Hold::Done,
+        };
 
-        Ok(released(self.key, answer)?)
+        Ok(released(self.key, answer?)?)
     }
 }
 

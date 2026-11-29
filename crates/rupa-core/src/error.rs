@@ -240,15 +240,18 @@ fn registered(available: &[String]) -> String {
 pub struct DynError {
     inner: Box<dyn StdError + Send + Sync>,
     result: Option<ResultError>,
+    outcome_unknown: bool,
 }
 
 impl DynError {
     /// Wraps a driver error.
     pub fn new<E: ExecError>(e: E) -> Self {
         let result = e.result_error().cloned();
+        let outcome_unknown = e.outcome_unknown();
         Self {
             inner: Box::new(e),
             result,
+            outcome_unknown,
         }
     }
 
@@ -258,6 +261,7 @@ impl DynError {
         Self {
             inner: e.into(),
             result: None,
+            outcome_unknown: true,
         }
     }
 
@@ -294,19 +298,28 @@ impl From<ResultError> for DynError {
         Self {
             inner: Box::new(e.clone()),
             result: Some(e),
+            outcome_unknown: false,
         }
     }
 }
 
+/// Raised before anything was sent, so the outcome is known.
 impl From<TxError> for DynError {
     fn from(e: TxError) -> Self {
-        Self::other(e)
+        Self {
+            outcome_unknown: false,
+            ..Self::other(e)
+        }
     }
 }
 
 impl ExecError for DynError {
     fn result_error(&self) -> Option<&ResultError> {
         self.result.as_ref()
+    }
+
+    fn outcome_unknown(&self) -> bool {
+        self.outcome_unknown
     }
 
     fn into_dyn_error(self) -> DynError {

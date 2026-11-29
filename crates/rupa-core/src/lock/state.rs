@@ -6,7 +6,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use super::{LockKey, answer};
 use crate::dialect::DialectId;
 use crate::error::{ResultError, TxError};
-use crate::exec::Outcome;
+use crate::exec::{ExecError, Outcome};
 use crate::ir::{LockAction, LockScope, LockStatement, LockWait, Statement, TxStatement};
 use crate::row::ValueRows;
 use crate::value::{SqlType, Value};
@@ -163,20 +163,39 @@ impl LockState {
     }
 
     /// Sends every owed release through `send`. Fails with
-    /// [`TxError::Poisoned`] on a poisoned connection; a failed send
-    /// poisons it.
-    pub fn flush<E: From<TxError>>(
+    /// [`TxError::Poisoned`] on a poisoned connection. A send that fails
+    /// stops the flush: refused by the database, the release stays owed
+    /// (first); with its answer lost, it poisons the connection.
+    pub fn flush<E: ExecError + From<TxError>>(
         &self,
         mut send: impl FnMut(&Statement) -> Result<(), E>,
     ) -> Result<(), E> {
         self.usable()?;
 
         while let Some(owed) = self.take() {
-            send(&owed.statement())?;
-            owed.sent();
+            match send(&owed.statement()) {
+                Ok(()) => owed.sent(),
+                Err(e) => {
+                    owed.failed(&e);
+
+                    return Err(e);
+                }
+            }
         }
 
         Ok(())
+    }
+
+    /// [`flush`](Self::flush) after a transaction-control statement that
+    /// succeeded: the transaction did end, so a failed release must not
+    /// report it as failed. The release stays owed or the connection is
+    /// poisoned, and either way the connection stays dirty, so its pool
+    /// cleans or discards it.
+    pub fn flush_after_control<E: ExecError + From<TxError>>(
+        &self,
+        send: impl FnMut(&Statement) -> Result<(), E>,
+    ) {
+        let _dirty_on_failure = self.flush(send);
     }
 
     /// Call before sending `statement`, and pass its result to
@@ -290,12 +309,14 @@ pub struct Sending<'s> {
 
 impl Sending<'_> {
     /// Call with the result of sending the statement. Records an emulated
-    /// lock that was acquired; returns the result, an emulated answer
+    /// lock that was acquired, and poisons the connection if an emulated
+    /// acquisition lost its answer; returns the result, an emulated answer
     /// normalized to a boolean.
-    pub fn after<E: From<ResultError>>(mut self, result: Result<Outcome, E>) -> Result<Outcome, E> {
+    pub fn after<E: ExecError>(mut self, result: Result<Outcome, E>) -> Result<Outcome, E> {
         let key = self.state.emulated_acquire(self.statement);
 
-        self.emulated = false;
+        // A lost answer leaves an emulated lock unknown: the drop poisons.
+        self.emulated = self.emulated && result.as_ref().is_err_and(ExecError::outcome_unknown);
 
         match key {
             Some(key) => self.state.answered(key, result),
@@ -336,6 +357,16 @@ impl OwedRelease<'_> {
     /// The release was sent and answered.
     pub fn sent(mut self) {
         self.sent = true;
+    }
+
+    /// Sending the release failed with `error`. Refused by the database,
+    /// it is owed again, first; with its answer lost, it poisons the
+    /// connection.
+    pub fn failed(mut self, error: &impl ExecError) {
+        if !error.outcome_unknown() {
+            self.state.inner().owed.push_front(self.key);
+            self.sent = true;
+        }
     }
 }
 
