@@ -20,6 +20,9 @@ const SPEC: Spec = Spec {
         "CREATE TABLE marker(id INTEGER) /*! , COMMENT 'x' */;",
         "CREATE TABLE marker(id INTEGER); DELIMITER //",
         "CREATE TABLE marker(id INTEGER); CREATE PROCEDURE p() BEGIN SELECT 1; END",
+        "CREATE TABLE marker(id INTEGER); PREPARE s FROM 'COMMIT'; EXECUTE s;",
+        "CREATE TABLE marker(id INTEGER); CREATE PROCEDURE p() SET SESSION sql_mode = '';",
+        "CREATE TABLE marker(id INTEGER); CREATE PROCEDURE p() SET @@session.`sql_mode` = '';",
     ],
     outside: "",
 };
@@ -88,7 +91,7 @@ fn mysql() {
 
         lock_loss::run(
             &mut target,
-            "CREATE TABLE marker (id INTEGER); PREPARE escape FROM 'DO RELEASE_ALL_LOCKS()'; EXECUTE escape;",
+            "CREATE TABLE marker (id INTEGER); CALL sys.execute_prepared_stmt('DO RELEASE_ALL_LOCKS()');",
             Policy::NonTransactional,
             true,
         );

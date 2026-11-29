@@ -54,6 +54,9 @@ pub enum ScriptRule {
     CompoundStatement,
     /// MySQL executable comments (`/*! … */`), which run SQL the grammar cannot check.
     ExecutableComment,
+    /// MySQL `PREPARE`, `EXECUTE` and `DEALLOCATE PREPARE`, which run
+    /// statement text built at run time that the grammar cannot check.
+    PreparedStatement,
 }
 
 impl fmt::Display for ScriptRule {
@@ -69,6 +72,7 @@ impl fmt::Display for ScriptRule {
                 "BEGIN ... END compound statements are unsupported; use single-statement routines"
             }
             Self::ExecutableComment => "executable comments are not allowed in migrations",
+            Self::PreparedStatement => "prepared statement text is opaque to the migration grammar",
         })
     }
 }

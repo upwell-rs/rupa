@@ -8,6 +8,12 @@ use super::{ScriptError, ScriptRule, forbidden};
 /// compound statements are refused instead of guessed at, so every top-level
 /// semicolon ends a statement.
 ///
+/// Prepared statements run text built at run time, so `PREPARE` is refused
+/// wherever it appears unquoted (a single-statement routine body may hold
+/// one), and `EXECUTE` and `DEALLOCATE` as statements. `sql_mode` after a
+/// `SET` anywhere in a statement is refused too: turning backslash escapes
+/// back on would make the server and this grammar read strings differently.
+///
 /// Returns the validated script, whose statements the caller can then split.
 pub(super) fn script(sql: &str) -> Result<Script<'_>, ScriptError> {
     let mut statement = Statement::default();
@@ -30,6 +36,7 @@ struct Statement {
     leading: Leading,
     start: usize,
     words: usize,
+    set: bool,
 }
 
 impl Statement {
@@ -69,6 +76,16 @@ impl Statement {
             return Err(forbidden(ScriptRule::AdvisoryLock, at));
         }
 
+        if keyword == "prepare" {
+            return Err(forbidden(ScriptRule::PreparedStatement, at));
+        }
+
+        if self.set && lower == "sql_mode" {
+            return Err(forbidden(ScriptRule::SessionState, at));
+        }
+
+        self.set |= keyword == "set";
+
         if self.words == 0 {
             self.start = at;
             self.leading = leading(keyword, at)?;
@@ -90,6 +107,7 @@ fn leading(keyword: &str, at: usize) -> Result<Leading, ScriptError> {
         | "unlock" => ScriptRule::TransactionControl,
         "set" | "use" | "reset" => ScriptRule::SessionState,
         "delimiter" | "source" => ScriptRule::ClientCommand,
+        "execute" | "deallocate" => ScriptRule::PreparedStatement,
         "load" => return Ok(Leading::Load),
         _ => return Ok(Leading::Other),
     };

@@ -108,6 +108,81 @@ fn rejects_runner_owned_statement_classes() {
 }
 
 #[test]
+fn rejects_prepared_statements_and_sql_mode_assignments() {
+    let scripts = [
+        (
+            "PREPARE s FROM 'SELECT RELEASE_LOCK(1)'",
+            ScriptRule::PreparedStatement,
+            0,
+        ),
+        ("SELECT 1; EXECUTE s", ScriptRule::PreparedStatement, 10),
+        ("execute s USING @a", ScriptRule::PreparedStatement, 0),
+        ("DEALLOCATE PREPARE s", ScriptRule::PreparedStatement, 0),
+        ("DROP PREPARE s", ScriptRule::PreparedStatement, 5),
+        (
+            "CREATE PROCEDURE p() PREPARE s FROM @sql",
+            ScriptRule::PreparedStatement,
+            21,
+        ),
+        ("SET SESSION sql_mode = ''", ScriptRule::SessionState, 0),
+        ("SET GLOBAL sql_mode = ''", ScriptRule::SessionState, 0),
+        (
+            "CREATE PROCEDURE p() SET SESSION sql_mode = ''",
+            ScriptRule::SessionState,
+            33,
+        ),
+        (
+            "CREATE PROCEDURE p() SET @@session.sql_mode = ''",
+            ScriptRule::SessionState,
+            35,
+        ),
+        (
+            "CREATE PROCEDURE p() SET LOCAL `sql_mode` = ''",
+            ScriptRule::SessionState,
+            31,
+        ),
+        (
+            "CREATE PROCEDURE p() SET `sql_mode` = ''",
+            ScriptRule::SessionState,
+            25,
+        ),
+        (
+            "CREATE PROCEDURE p() SET @@session.`sql_mode` = ''",
+            ScriptRule::SessionState,
+            35,
+        ),
+        (
+            "CREATE PROCEDURE p() SET @@`SQL_MODE` = ''",
+            ScriptRule::SessionState,
+            27,
+        ),
+        ("SET `sql_mode` = ''", ScriptRule::SessionState, 0),
+        (
+            "CREATE TRIGGER t BEFORE INSERT ON a FOR EACH ROW SET @@sql_mode = ''",
+            ScriptRule::SessionState,
+            55,
+        ),
+    ];
+
+    for (script, rule, at) in scripts {
+        assert_eq!(validate(script), forbidden(rule, at), "{script}");
+    }
+}
+
+#[test]
+fn reading_sql_mode_and_executing_routines_are_allowed() {
+    let scripts = [
+        "SELECT @@SESSION.sql_mode, @@sql_mode;",
+        "GRANT EXECUTE ON PROCEDURE p TO 'app'@'%';",
+        "CREATE TABLE jobs (id INT, `prepare` INT, executed INT);",
+    ];
+
+    for script in scripts {
+        assert_eq!(validate(script), Ok(()), "{script}");
+    }
+}
+
+#[test]
 fn splits_statements_at_unquoted_semicolons_only() {
     let script = "CREATE TABLE a (s TEXT, `x;y` INT);\n# ; comment\nINSERT INTO a VALUES (';', 1); -- tail ;\n";
 
