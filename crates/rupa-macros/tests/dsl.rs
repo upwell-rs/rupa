@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rupa::DynError;
-use rupa::dsl::{self, DslError, Expr, Value};
+use rupa::dsl::{self, Dialect, DialectId, DslError, Expr, Text, Value};
 use rupa::prelude::*;
 use rupa_driver_memory::MemoryDb;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,26 @@ fn eval_longer_than(args: &[Value]) -> Result<Value, DslError> {
     match args {
         [Value::Text(s), Value::I64(n)] => Ok(Value::Bool(s.chars().count() as i64 > *n)),
         _ => Ok(Value::Null(rupa::SqlType::Bool)),
+    }
+}
+
+/// A user-defined function giving back the text type it is given: its type
+/// parameter types the builder, and its one lowering runs at the default.
+#[dsl::function(eval = eval_reversed)]
+pub fn reversed<T: Text = String>(dialect: &dyn Dialect, s: Expr<T>) -> Result<Expr<T>, DslError>
+where
+    Expr<T>: Clone,
+{
+    match dialect.id() {
+        DialectId::Postgres | DialectId::MySql => Ok(Expr::call("reverse", [s])),
+        other => Err(DslError::unsupported("reversed", other)),
+    }
+}
+
+fn eval_reversed(args: &[Value]) -> Result<Value, DslError> {
+    match args {
+        [Value::Text(s)] => Ok(Value::Text(s.chars().rev().collect())),
+        _ => Ok(Value::Null(rupa::SqlType::Text)),
     }
 }
 
@@ -109,6 +129,42 @@ fn dsl_functions_render_for_postgres() {
     assert_eq!(
         r.sql,
         r#"SELECT "id", "email", "prefs" FROM "users" WHERE "email" ILIKE $1 AND char_length("email") > $2"#
+    );
+}
+
+/// A generic function's call over bounded text is typed by its input, and
+/// lowers through the same definition as one over unbounded text.
+#[test]
+fn generic_functions_type_their_result_by_their_input() {
+    let bounded: Expr<rupa::VarChar<8>> =
+        reversed(Expr::<rupa::VarChar<8>>::from_node(User::EMAIL.into_node()));
+    let unbounded: Expr<String> = reversed(User::EMAIL);
+
+    let render = |e: Expr<bool>| {
+        rupa::sql::render_query(
+            &select::<User>().filter(e).build::<Vec<User>>(),
+            &rupa::Postgres,
+        )
+        .expect("renders")
+        .sql
+    };
+
+    assert_eq!(
+        render(bounded.eq("x")),
+        r#"SELECT "id", "email", "prefs" FROM "users" WHERE reverse("email") = $1"#
+    );
+    assert_eq!(
+        render(unbounded.eq("x")),
+        render(reversed(User::EMAIL).eq("x"))
+    );
+    assert!(
+        rupa::sql::render_query(
+            &select::<User>()
+                .filter(reversed(User::EMAIL).eq("x"))
+                .build::<Vec<User>>(),
+            &rupa::Sqlite
+        )
+        .is_err()
     );
 }
 

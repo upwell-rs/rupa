@@ -97,8 +97,8 @@ pub use rupa_core::tx::{IsolationLevel, Transaction, Transactional, Tx, TxConnec
 pub use rupa_core::{
     BytesTooLong, Column, Connection, Deletable, DynRepository, Dynamic, Entity, Expr, ExprOps,
     FromRow, Gettable, Insertable, Json, JsonKind, Keyed, NoKey, Query, Reference, Relation,
-    Scalar, SqlType, TooLong, UniqueKey, Updatable, Upserted, Value, VarBinary, VarChar, bind,
-    delete, excluded, get, insert, json, raw, select, update,
+    Scalar, SqlType, Text, TooLong, UniqueKey, Updatable, Upserted, Value, VarBinary, VarChar,
+    bind, delete, excluded, get, insert, json, raw, select, update,
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};
@@ -116,7 +116,7 @@ pub use rupa_macros::{
 /// ```
 pub mod dsl {
     pub use rupa_core::dialect::{Capability, Dialect, DialectId, DslAvailable, Supports, caps};
-    pub use rupa_core::{DslError, Expr, Value, json};
+    pub use rupa_core::{DslError, Expr, Text, Value, json};
     pub use rupa_dsl_std::*;
     pub use rupa_macros::function;
 }
