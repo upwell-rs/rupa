@@ -163,7 +163,7 @@ impl SqliteExecutor {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
         let mut stmt = conn.prepare_cached(&rendered.sql)?;
-        if expect.counts_affected(&self.dialect) {
+        if expect == Expect::Affected {
             return Ok(Outcome::Affected(stmt.execute(params)? as u64));
         }
 

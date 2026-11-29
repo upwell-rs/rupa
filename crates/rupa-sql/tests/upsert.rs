@@ -364,6 +364,14 @@ fn refusals_are_typed() {
     );
     assert!(render_query(&outcome_of_update, &Postgres).is_ok());
     assert!(render_query(&outcome_of_nothing, &Sqlite).is_ok());
+    for outcome in [&outcome_of_update, &outcome_of_nothing] {
+        assert_eq!(
+            render_query(outcome, &MySql),
+            Err(RenderError::Conflict(ConflictError::OutcomeUnknown {
+                dialect: MySql.id()
+            }))
+        );
+    }
     assert_eq!(
         render_query(&reordered, &MySql),
         Err(RenderError::Conflict(ConflictError::AssignmentOrder {

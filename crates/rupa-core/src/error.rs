@@ -251,11 +251,10 @@ pub enum ConflictError {
         /// The column.
         column: &'static str,
     },
-    /// `outcome()` of a `do_update` upsert, on a dialect that cannot tell an
-    /// inserted row from an updated one (SQLite). Use `affected()` instead.
-    #[error(
-        "dialect {dialect:?} cannot tell an inserted row from an updated one; use affected() for a do_update upsert"
-    )]
+    /// `outcome()` on a dialect that cannot tell what the upsert did: SQLite
+    /// for `do_update` (inserted or updated), MySQL for any upsert (its
+    /// count of 1 means inserted or left unchanged). Use `affected()`.
+    #[error("dialect {dialect:?} cannot tell what this upsert did; use affected()")]
     OutcomeUnknown {
         /// The dialect.
         dialect: DialectId,
