@@ -5,6 +5,7 @@
 
 mod cancellation;
 mod interop;
+mod lock_loss;
 mod mysql;
 mod postgres;
 mod sqlite;
