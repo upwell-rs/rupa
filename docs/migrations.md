@@ -390,7 +390,9 @@ Adding a checked column to an existing SQLite table (`ADD COLUMN` of a
 row and every index of the table under the migration's write lock, so on a
 large table the step takes about as long as a full scan. The migration
 authorizer allows exactly that check, of one non-`_rupa_` table in `main`,
-and refuses every other form of `quick_check` in user SQL.
+and refuses every other form of `quick_check` in user SQL. A table named
+as an integer (`123`) cannot take a checked column, because SQLite reads that
+name as `quick_check`'s error limit; `1abc` is fine.
 
 > **Upgrading `[u8; N]` fields.** Before these types, a `[u8; N]` field had
 > no scalar column and was stored as JSON (a JSON array of numbers in

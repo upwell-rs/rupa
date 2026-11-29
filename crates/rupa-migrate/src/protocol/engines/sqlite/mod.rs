@@ -189,11 +189,20 @@ pub fn authorize(
     }
 }
 
-/// Whether a `quick_check` argument may read as SQLite's error limit, which
-/// is an integer, rather than a table name. Any leading digit, sign or space
-/// counts, so no number in any spelling reaches SQLite as a table.
+/// Whether a `quick_check` argument is an integer literal, which SQLite reads
+/// as an error limit rather than a table name: an optional sign and
+/// surrounding spaces around decimal digits, or `0x` and hex digits. A table
+/// literally named `123` is therefore refused too, as SQLite would not check
+/// it as a table either; `1abc` is a table name.
 fn error_limit(argument: &str) -> bool {
-    argument.starts_with(|c: char| c.is_ascii_digit() || c.is_whitespace() || c == '+' || c == '-')
+    let number = argument.trim_matches(' ');
+    let digits = number.strip_prefix(['+', '-']).unwrap_or(number);
+    let (digits, radix) = match digits.strip_prefix("0x").or(digits.strip_prefix("0X")) {
+        Some(hex) => (hex, 16),
+        None => (digits, 10),
+    };
+
+    !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix))
 }
 
 fn reserved(name: &str) -> bool {
