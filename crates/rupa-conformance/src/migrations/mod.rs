@@ -99,6 +99,7 @@ macro_rules! all_cases {
                 case_expressions_ddl_cannot_hold_fail_typed_before_acquisition,
                 case_float_literals_in_index_expressions_stay_floats,
                 case_another_dialects_lowering_never_changes_an_applied_checksum,
+                case_a_lowering_panicking_on_the_target_is_a_typed_error,
             ],
             constraints: [
                 case_created_constraints_enforce_on_every_engine,

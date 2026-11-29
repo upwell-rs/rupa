@@ -1,12 +1,15 @@
-use rupa::migrate::{Blocker, Plan, Planned};
+use rupa::migrate::{
+    Adoption, Blocker, Error, LoweringPanicked, Plan, Planned, Recovery, RecoveryAction,
+    RevertTarget, RunError, ValidationError,
+};
 use rupa::sql::{ExprRefusal, IndexRefusal, SchemaError};
 use rupa::{DialectId, Relation};
 
-use super::support::{accounts, add, dialect, planned, refused_at_preflight};
-use super::{Harness, Inspect, Session, catalog};
+use super::support::{accounts, add, dialect, planned, refused_at_preflight, version};
+use super::{Adopt, Harness, Inspect, Recover, Revert, Session, catalog};
 use crate::migrations::fixture::{
     Account, Author, Plans, create_accounts_folded, create_accounts_folded_changed_on,
-    create_accounts_indexed_by_a_foreign_column,
+    create_accounts_folded_panicking_on, create_accounts_indexed_by_a_foreign_column,
     create_accounts_indexed_by_a_same_named_foreign_column,
     create_accounts_indexed_by_a_volatile_function, create_accounts_indexed_by_an_aggregate,
     create_accounts_with_expression_indexes, create_accounts_with_float_expression,
@@ -256,4 +259,87 @@ pub(super) fn case_another_dialects_lowering_never_changes_an_applied_checksum<H
         "{:?}",
         changed.blockers
     );
+}
+
+/// Whether `error` is the typed failure of a lowering that panicked.
+fn panicked<E: std::error::Error>(error: &Error<E>, expected: LoweringPanicked) -> bool {
+    matches!(error, Error::Validation(ValidationError::Lowering(found)) if *found == expected)
+}
+
+/// Whether a run was refused with the typed failure of a lowering that
+/// panicked.
+fn run_panicked<T, E: std::error::Error, M: std::error::Error, R: std::fmt::Debug>(
+    result: &Result<T, RunError<E, M, R>>,
+    expected: LoweringPanicked,
+) -> bool {
+    matches!(result, Err(RunError::Infrastructure { source, .. }) if panicked(source, expected))
+}
+
+/// A DSL lowering that panics on the target's dialect makes every session
+/// command fail with a typed error naming the artifact and the dialect,
+/// before it touches the target.
+pub(super) fn case_a_lowering_panicking_on_the_target_is_a_typed_error<H: Harness>(h: &mut H) {
+    let target = dialect(h);
+    let expected = LoweringPanicked {
+        version: version("1"),
+        dialect: target,
+    };
+    let entries = [Planned(Plans(
+        planned::<H>("1"),
+        create_accounts_folded_panicking_on(target),
+    ))];
+    let broken = catalog(&entries);
+
+    let status = wait!(h, broken.status(h.connect()));
+    let plan = wait!(h, broken.plan(h.connect()));
+    let revert_plan = wait!(h, broken.revert_plan(h.connect(), RevertTarget::Last(1)));
+    let applied = wait!(h, h.connect().apply(&broken));
+    let reverted = wait!(h, broken.revert(h.connect(), RevertTarget::Last(1)));
+    let adopted = wait!(
+        h,
+        broken.adopt(h.connect(), &Adoption::new(version("1"), "assert it"))
+    );
+    let recovered = wait!(
+        h,
+        broken.recover(
+            h.connect(),
+            &Recovery::new(RecoveryAction::Completed(1), "assert it")
+        )
+    );
+
+    assert!(
+        status
+            .as_ref()
+            .is_err_and(|error| panicked(error, expected)),
+        "{status:?}"
+    );
+    assert!(
+        plan.as_ref().is_err_and(|error| panicked(error, expected)),
+        "{plan:?}"
+    );
+    assert!(
+        revert_plan
+            .as_ref()
+            .is_err_and(|error| panicked(error, expected)),
+        "{revert_plan:?}"
+    );
+    assert!(run_panicked(&applied, expected), "{applied:?}");
+    assert!(run_panicked(&reverted, expected), "{reverted:?}");
+    assert!(
+        adopted
+            .as_ref()
+            .is_err_and(|error| panicked(error, expected)),
+        "{adopted:?}"
+    );
+    assert!(
+        recovered
+            .as_ref()
+            .is_err_and(|error| panicked(error, expected)),
+        "{recovered:?}"
+    );
+    assert!(
+        !h.table_exists("_rupa_migrations"),
+        "nothing touched the target"
+    );
+    assert!(!h.table_exists("accounts"));
 }
