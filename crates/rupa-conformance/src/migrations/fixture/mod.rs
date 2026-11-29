@@ -10,6 +10,7 @@ use rupa::{raw, select};
 mod constraints;
 mod expressions;
 mod kinds;
+mod lowering;
 mod schema;
 
 pub use constraints::{
@@ -30,6 +31,7 @@ pub use kinds::{
     BigText, KindDocument, KindNote, NewKindNote, Tsvector, create_big_text_table,
     create_tsvector_table,
 };
+pub use lowering::{create_accounts_folded, create_accounts_folded_changed_on};
 pub use schema::{
     Author, Meta, Post, add_pinned, create_tables, create_tables_with_explicit_method,
     create_tables_with_gin_index, create_tables_with_text_index,
