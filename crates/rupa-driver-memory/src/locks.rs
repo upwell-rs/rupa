@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::task::{Context, Poll, Waker};
+use std::task::Waker;
+#[cfg(feature = "async")]
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use rupa_core::lock::LockKey;
@@ -27,11 +29,11 @@ struct Shared {
     released: Condvar,
 }
 
-/// Who holds what, and the async waiters.
+/// Who holds what, and the async waiters, one waker per [`Waiter`].
 #[derive(Debug, Default)]
 struct Inner {
     held: HashMap<LockKey, Holder>,
-    wakers: Vec<Waker>,
+    wakers: Vec<(u64, Waker)>,
 }
 
 /// A held key: its session and how many times that session took it.
@@ -50,6 +52,12 @@ impl LockTable {
     /// The number of keys held by any session.
     pub fn held(&self) -> usize {
         self.inner().held.len()
+    }
+
+    /// The number of async waiters registered for the next release.
+    #[cfg(all(test, feature = "async"))]
+    pub(crate) fn waiting(&self) -> usize {
+        self.inner().wakers.len()
     }
 
     /// The table, for one bookkeeping step. Every step leaves it consistent,
@@ -152,17 +160,15 @@ impl Session {
         true
     }
 
-    /// Takes `key`, or registers `cx` to be woken by the next release.
-    pub(crate) fn poll_take(&self, key: LockKey, cx: &Context<'_>) -> Poll<()> {
-        let mut inner = self.table.inner();
+    /// An async wait for a key on this session; see [`Waiter::poll_take`].
+    #[cfg(feature = "async")]
+    pub(crate) fn waiter(&self) -> Waiter<'_> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
 
-        if take(&mut inner, self.owner, key) {
-            return Poll::Ready(());
+        Waiter {
+            session: self,
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
         }
-
-        inner.wakers.push(cx.waker().clone());
-
-        Poll::Pending
     }
 
     /// Releases one hold of `key`; `false` if this session didn't hold it.
@@ -188,7 +194,49 @@ impl Session {
 
         drop(inner);
         self.table.0.released.notify_all();
-        wakers.into_iter().for_each(Waker::wake);
+        wakers.into_iter().for_each(|(_, waker)| waker.wake());
+    }
+}
+
+/// One async wait for a key. It keeps one waker in the table at most,
+/// replaced only when the task's waker changes, and removes it when dropped,
+/// so a cancelled wait leaves nothing behind.
+#[cfg(feature = "async")]
+pub(crate) struct Waiter<'s> {
+    session: &'s Session,
+    id: u64,
+}
+
+#[cfg(feature = "async")]
+impl Waiter<'_> {
+    /// Takes `key`, or registers `cx` to be woken by the next release.
+    pub(crate) fn poll_take(&self, key: LockKey, cx: &Context<'_>) -> Poll<()> {
+        let mut inner = self.session.table.inner();
+
+        if take(&mut inner, self.session.owner, key) {
+            return Poll::Ready(());
+        }
+
+        let waker = cx.waker();
+
+        match inner.wakers.iter_mut().find(|(id, _)| *id == self.id) {
+            Some((_, stored)) if stored.will_wake(waker) => {}
+            Some((_, stored)) => stored.clone_from(waker),
+            None => inner.wakers.push((self.id, waker.clone())),
+        }
+
+        Poll::Pending
+    }
+}
+
+#[cfg(feature = "async")]
+impl Drop for Waiter<'_> {
+    fn drop(&mut self) {
+        self.session
+            .table
+            .inner()
+            .wakers
+            .retain(|(id, _)| *id != self.id);
     }
 }
 
