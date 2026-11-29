@@ -46,6 +46,22 @@ fn passwords_with_unencoded_delimiters_are_masked() {
 }
 
 #[test]
+fn percent_escapes_are_masked_in_either_case() {
+    let redactor = Redactor::new().url("postgres://app:pa%2fss@db/app");
+    let echoed = "rejected pa%2fss, pa%2Fss and pa/ss";
+
+    assert_eq!(redactor.redact(echoed), "rejected ***, *** and ***");
+    assert!(!format!("{redactor:?}").contains("pa"));
+}
+
+#[test]
+fn a_short_secret_masks_every_occurrence() {
+    let redactor = Redactor::new().url("postgres://app:a@db/app");
+
+    assert_eq!(redactor.redact("database a"), "d***t***b***se ***");
+}
+
+#[test]
 fn urls_without_passwords_are_kept() {
     for url in ["sqlite://app.db", "app.db", "postgres://app@db/app"] {
         assert_eq!(redact_url(url), url);

@@ -149,7 +149,9 @@ pub fn redact_url(url: &str) -> Cow<'_, str> {
 }
 
 /// The forms in which `secret` can appear in text: as written, with its
-/// `%XX` escapes decoded, and each of those JSON-escaped. Empty for an empty secret; may repeat a form.
+/// `%XX` escapes decoded, with those escapes in lower and in upper case hex
+/// (a driver or proxy may normalize `%2f` to `%2F`), and each of those
+/// JSON-escaped. Empty for an empty secret; may repeat a form.
 pub fn secret_forms(secret: &str) -> Vec<String> {
     let mut forms = Vec::new();
 
@@ -157,7 +159,12 @@ pub fn secret_forms(secret: &str) -> Vec<String> {
         return forms;
     }
 
-    let plain = [Cow::Borrowed(secret), percent_decode(secret)];
+    let plain = [
+        Cow::Borrowed(secret),
+        percent_decode(secret),
+        escapes_in_case(secret, false),
+        escapes_in_case(secret, true),
+    ];
 
     for form in plain {
         let escaped = serde_json::to_string(form.as_ref()).expect("a string serializes");
@@ -345,6 +352,39 @@ fn percent_decode(text: &str) -> Cow<'_, str> {
     }
 
     String::from_utf8(decoded).map_or(Cow::Borrowed(text), Cow::Owned)
+}
+
+/// `text` with the hex digits of its `%XX` escapes in upper or lower case.
+fn escapes_in_case(text: &str, upper: bool) -> Cow<'_, str> {
+    if !text.contains('%') {
+        return Cow::Borrowed(text);
+    }
+
+    let mut cased = String::with_capacity(text.len());
+    let mut written = 0;
+
+    for (index, _) in text.match_indices('%') {
+        if index < written || escape_at(text, index).is_none() {
+            continue;
+        }
+
+        let hex = text[index + 1..index + 3].chars().map(|digit| {
+            if upper {
+                digit.to_ascii_uppercase()
+            } else {
+                digit.to_ascii_lowercase()
+            }
+        });
+
+        cased.push_str(&text[written..=index]);
+        cased.extend(hex);
+
+        written = index + 3;
+    }
+
+    cased.push_str(&text[written..]);
+
+    Cow::Owned(cased)
 }
 
 /// The byte a `%XX` escape at `index` of `text` encodes.
