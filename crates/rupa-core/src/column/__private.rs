@@ -74,18 +74,23 @@ pub const fn is_json_encoding<T>(encoding: Option<Encoding<T>>) -> bool {
     }
 }
 
-/// Whether `field` is the entity's (single) primary key field.
-pub const fn is_id_field(columns: &[ColumnMeta], field: &str) -> bool {
-    let mut i = 0;
+/// Whether `fields` are the entity's primary key fields, all of them and in
+/// the order the entity declares them.
+pub const fn is_id_fields(columns: &[ColumnMeta], fields: &[&str]) -> bool {
+    let (mut i, mut matched) = (0, 0);
     while i < columns.len() {
-        if columns[i].primary_key && str_eq(columns[i].field, field) {
-            return true;
+        if columns[i].primary_key {
+            if matched == fields.len() || !str_eq(columns[i].field, fields[matched]) {
+                return false;
+            }
+
+            matched += 1;
         }
 
         i += 1;
     }
 
-    false
+    matched == fields.len()
 }
 
 /// Compile-time check that a companion struct's field of type `T` matches
