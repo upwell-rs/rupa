@@ -2,8 +2,12 @@
 //! holds values only inside [`ExprNode::Param`](crate::ir::ExprNode::Param),
 //! and renderers always emit them as bound parameters.
 
+mod json;
+
 use crate::error::DecodeError;
 use crate::schema::ColumnType;
+
+pub use json::Json;
 
 /// SQL-level type tag. Used for typed nulls, casts and as a decode hint for drivers.
 /// Deliberately exhaustive so every renderer and driver must map new variants.
