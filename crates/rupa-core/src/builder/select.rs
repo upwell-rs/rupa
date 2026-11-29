@@ -3,12 +3,13 @@
 use std::marker::PhantomData;
 
 use crate::capability::Gettable;
-use crate::entity::{Entity, IdValues};
+use crate::entity::Entity;
 use crate::expr::IntoExpr;
 use crate::ir::{ColumnRef, FromClause, OrderBy, Select, Statement};
+use crate::key::IdArg;
 use crate::query::{Expect, Query, RowsResult};
 
-use super::{and_filter, count_param, key_filter};
+use super::{and_filter, count_param, id_filter};
 
 /// Starts a select of `E` rows (every column, in `E::COLUMNS` order).
 pub fn select<E: Entity>() -> SelectBuilder<E> {
@@ -91,11 +92,23 @@ impl<E: Entity> SelectBuilder<E> {
 }
 
 /// The row of `E` with the given id, if any. Requires `E: Gettable<E>`.
-pub fn get<E: Entity + Gettable<E>>(id: &E::Id) -> Query<Option<E>> {
+///
+/// `id` is any [key](crate::key) of `E::Id`: the id (`&E::Id`), or a
+/// borrowed form such as `&str` for a `String` id, so a caller holding a
+/// `&str` needs no `String`. A key that cannot identify a row (text longer
+/// than a `VarChar<N>` id) makes the query fail with
+/// [`ResultError::Key`](crate::ResultError::Key) before it runs.
+///
+/// ```ignore
+/// get::<Stack>("main").execute(&db)?;      // `String` id, no allocation by the caller
+/// get::<User>(&42).execute(&db)?;
+/// get::<Item>(&("main", "a.b")).execute(&db)?;   // composite id, borrowed parts
+/// ```
+pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
     let mut builder = select::<E>();
-    and_filter(
-        &mut builder.select.filter,
-        key_filter(E::ID_COLUMNS, id.id_values()),
-    );
-    builder.optional()
+    let (filter, refused) = id_filter::<E, _>(id);
+
+    and_filter(&mut builder.select.filter, filter);
+
+    builder.optional().refusing(refused)
 }
