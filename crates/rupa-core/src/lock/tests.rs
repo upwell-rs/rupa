@@ -373,6 +373,63 @@ fn postgres_transaction_locks_are_not_tracked() {
 }
 
 #[test]
+fn transaction_locks_behind_an_owed_rollback_owe_a_release() {
+    for dialect in [DialectId::Postgres, DialectId::MySql] {
+        let state = LockState::new(dialect);
+        let key = STACK.key(1);
+
+        state.after_control(&TxStatement::Begin(TxOptions::default()));
+
+        assert!(
+            !state.owes_release(true),
+            "{dialect:?}: a rollback alone is no reason"
+        );
+
+        state
+            .before(&tx_acquire(key))
+            .after(rows(Value::Bool(true)))
+            .expect("acquired");
+
+        assert!(
+            !state.owes_release(false),
+            "{dialect:?}: the transaction is live"
+        );
+        assert!(
+            state.owes_release(true),
+            "{dialect:?}: held until the rollback is sent"
+        );
+
+        state.after_control(&TxStatement::Rollback);
+
+        let released = if dialect == DialectId::Postgres {
+            vec![]
+        } else {
+            vec![key]
+        };
+
+        assert_eq!(owed(&state), released, "{dialect:?}");
+        assert!(!state.owes_release(true), "{dialect:?}: nothing is held");
+    }
+}
+
+#[test]
+fn postgres_transaction_locks_end_with_their_savepoint() {
+    let state = LockState::new(DialectId::Postgres);
+    let key = STACK.key(1);
+
+    state.after_control(&TxStatement::Begin(TxOptions::default()));
+    state.after_control(&TxStatement::Savepoint(1));
+    state
+        .before(&tx_acquire(key))
+        .after(rows(Value::Bool(true)))
+        .expect("acquired");
+    state.after_control(&TxStatement::RollbackToSavepoint(1));
+
+    assert!(!state.owes_release(true), "the server released it");
+    assert!(!state.is_pending(), "and nothing is owed for it");
+}
+
+#[test]
 fn emulated_locks_are_released_when_the_transaction_ends() {
     for end in [TxStatement::Commit, TxStatement::Rollback] {
         let state = LockState::new(DialectId::MySql);

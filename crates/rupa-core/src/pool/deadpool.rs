@@ -1,12 +1,15 @@
 //! Glue for async driver pools built on `deadpool` (on tokio).
 
 use std::error::Error as StdError;
+use std::fmt;
+use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
 use deadpool::managed::{Manager, Metrics, Object, Pool, PoolBuilder, PoolError, RecycleError};
 
 use super::{PoolStatus, Pooled};
 use crate::config::PoolConfig;
+use crate::tx::AsyncTxConnection;
 
 /// A `deadpool` builder for at most `max_size` connections, with `config`'s
 /// timeouts, on tokio.
@@ -18,18 +21,71 @@ pub fn builder<M: Manager>(manager: M, config: &PoolConfig, max_size: u32) -> Po
         .runtime(deadpool::Runtime::Tokio1)
 }
 
+/// A connection checked out of a `deadpool` pool, returned to it when
+/// dropped, unless it [owes a lock release, owes the rollback of a
+/// transaction holding locks, or is
+/// poisoned](AsyncTxConnection::owes_lock_release): then it is detached
+/// from the pool and closed.
+///
+/// `deadpool` recycles a connection only when it is checked out again, so
+/// one returned owing a release, or the rollback of a dropped transaction
+/// that took a `lock`, would sit idle still holding an advisory lock no
+/// other connection can take. Closing it ends the session, which frees the
+/// lock; a poisoned connection could not be cleaned anyway. One that owes
+/// only the rollback of a transaction without locks is returned and
+/// cleaned on its next checkout, as before.
+pub struct Checkout<M: Manager<Type: AsyncTxConnection>>(Option<Object<M>>);
+
+impl<M: Manager<Type: AsyncTxConnection>> Checkout<M> {
+    /// The `deadpool` object; dropping it returns the connection to the
+    /// pool, dirty or not.
+    pub fn into_object(mut self) -> Object<M> {
+        self.0.take().expect("present until dropped")
+    }
+}
+
+impl<M: Manager<Type: AsyncTxConnection>> Deref for Checkout<M> {
+    type Target = M::Type;
+
+    fn deref(&self) -> &M::Type {
+        self.0.as_ref().expect("present until dropped")
+    }
+}
+
+impl<M: Manager<Type: AsyncTxConnection>> DerefMut for Checkout<M> {
+    fn deref_mut(&mut self) -> &mut M::Type {
+        self.0.as_mut().expect("present until dropped")
+    }
+}
+
+impl<M: Manager<Type: AsyncTxConnection + fmt::Debug>> fmt::Debug for Checkout<M> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Checkout").field(&**self).finish()
+    }
+}
+
+impl<M: Manager<Type: AsyncTxConnection>> Drop for Checkout<M> {
+    fn drop(&mut self) {
+        if let Some(conn) = self.0.take()
+            && conn.owes_lock_release()
+        {
+            drop(Object::take(conn));
+        }
+    }
+}
+
 /// Checks a connection out of `pool`. The manager's own errors are returned
 /// as they are; pool failures (timeouts, a closed pool) are wrapped by `wrap`.
 pub async fn get<M, E>(
     pool: &Pool<M>,
     wrap: impl FnOnce(Box<dyn StdError + Send + Sync>) -> E,
-) -> Result<Pooled<Object<M>>, E>
+) -> Result<Pooled<Checkout<M>>, E>
 where
-    M: Manager<Error = E>,
+    M: Manager<Error = E, Type: AsyncTxConnection>,
     E: StdError + Send + Sync + 'static,
 {
     match pool.get().await {
-        Ok(conn) => Ok(Pooled::new(conn)),
+        Ok(conn) => Ok(Pooled::new(Checkout(Some(conn)))),
         Err(PoolError::Backend(e)) => Err(e),
         Err(e) => Err(wrap(Box::new(e))),
     }

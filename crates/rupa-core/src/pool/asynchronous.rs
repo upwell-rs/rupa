@@ -107,6 +107,10 @@ impl<G: Deref<Target: AsyncTxConnection> + Send + Sync> AsyncTxConnection for Po
         self.0.is_dirty()
     }
 
+    fn owes_lock_release(&self) -> bool {
+        self.0.owes_lock_release()
+    }
+
     fn clean(&self) -> impl Future<Output = Result<(), Self::Error>> + Send {
         self.0.clean()
     }
@@ -137,6 +141,12 @@ impl<G: Deref<Target: AsyncTxConnection> + Send + Sync> AsyncTransactional for P
 /// tests, or to share one connection that has no `&self` API of its own: a
 /// transaction holds the connection until it ends, so nothing else runs
 /// inside it.
+///
+/// Unlike a real pool it cannot replace its connection. Once the connection
+/// is [poisoned](crate::tx::AsyncTxConnection::poison) (an advisory-lock
+/// operation with an unknown outcome), every later `get()` fails with
+/// [`TxError::Poisoned`](crate::error::TxError::Poisoned): build a new
+/// `SingleConnection` on a fresh connection.
 pub struct SingleConnection<E: AsyncExecutor> {
     conn: Arc<futures_util::lock::Mutex<E>>,
     dialect: E::Dialect,
