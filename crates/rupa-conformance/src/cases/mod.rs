@@ -5,6 +5,7 @@ mod decimal;
 mod dsl;
 mod relation;
 mod select;
+mod upsert;
 mod write;
 
 use super::*;
@@ -14,6 +15,7 @@ pub use decimal::*;
 pub use dsl::*;
 pub use relation::*;
 pub use select::*;
+pub use upsert::*;
 pub use write::*;
 
 pub(super) async fn seed<E: AsyncExecutor>(e: &E) {

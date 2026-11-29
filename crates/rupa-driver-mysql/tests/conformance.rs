@@ -44,9 +44,15 @@ fn conformance() {
     pollster::block_on(rupa_conformance::run(&mut h));
     pollster::block_on(rupa_conformance::run_transactions(&mut h));
 
-    let other = Blocking(MySqlExecutor::connect(opts).expect("connect"));
+    let other = Blocking(MySqlExecutor::connect(opts.clone()).expect("connect"));
     pollster::block_on(rupa_conformance::run_locks(&h.0, &other));
     rupa_conformance::lock_waits_sync(&h.0.0, &other.0);
+
+    h.0.0.script(MYSQL_DDL).expect("reset schema");
+    let writers: Vec<_> = (0..4)
+        .map(|_| MySqlExecutor::connect(opts.clone()).expect("connect a writer"))
+        .collect();
+    rupa_conformance::run_concurrent_upserts(&writers, 50);
 
     let config = DbConfig::new(&url).max_connections(3).driver(MySqlOptions {
         statement_cache_size: Some(64),
