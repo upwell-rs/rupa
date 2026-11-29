@@ -42,6 +42,8 @@ mod commands_cases;
 mod constraints;
 #[path = "cases/control.rs"]
 mod control;
+#[path = "cases/decimal.rs"]
+mod decimal;
 #[path = "cases/exclusion.rs"]
 mod exclusion;
 #[path = "cases/expressions.rs"]

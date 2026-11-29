@@ -123,6 +123,10 @@ macro_rules! all_cases {
                 case_bounded_bytes_key_index_and_round_trip_on_every_dialect,
                 case_oversized_values_are_refused_on_every_dialect,
             ],
+            decimal: [
+                case_decimal_columns_apply_and_round_trip_on_every_dialect,
+                case_a_decimal_too_wide_for_sqlite_fails_typed_before_acquisition,
+            ],
             exclusion: [
                 case_owner_excludes_competitors_between_commits,
                 case_concurrent_first_runners_execute_once,

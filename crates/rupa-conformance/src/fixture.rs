@@ -1,9 +1,8 @@
 //! The conformance entities, derived.
 
 use chrono::{DateTime, Utc};
-use rupa::Json;
 use rupa::prelude::*;
-use rupa::{VarBinary, VarChar};
+use rupa::{Decimal, Json, VarBinary, VarChar};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -134,6 +133,17 @@ pub struct Document {
     pub note: Json<Option<String>>,
 }
 
+/// Exact decimals of three shapes: SQLite stores them as scaled integers.
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Deletable)]
+#[entity(table = "prices", schema = "conformance")]
+pub struct Price {
+    #[id]
+    pub id: i64,
+    pub amount: Decimal<6, 2>,
+    pub wide: Decimal<18, 4>,
+    pub ratio: Option<Decimal<5, 5>>,
+}
+
 /// Postgres schema for the conformance entities. Drops and recreates.
 pub const POSTGRES_DDL: &str = r#"
 DROP SCHEMA IF EXISTS conformance CASCADE;
@@ -172,6 +182,12 @@ CREATE TABLE conformance.documents (
     body     jsonb NOT NULL,
     previous jsonb,
     note     jsonb NOT NULL
+);
+CREATE TABLE conformance.prices (
+    id      bigint PRIMARY KEY,
+    amount  numeric(6, 2) NOT NULL,
+    wide    numeric(18, 4) NOT NULL,
+    ratio   numeric(5, 5)
 );
 "#;
 
@@ -218,6 +234,12 @@ CREATE TABLE conformance.documents (
     previous JSON,
     note     JSON NOT NULL
 );
+CREATE TABLE conformance.prices (
+    id      BIGINT PRIMARY KEY,
+    amount  DECIMAL(6, 2) NOT NULL,
+    wide    DECIMAL(18, 4) NOT NULL,
+    ratio   DECIMAL(5, 5)
+);
 "#;
 
 /// Attaches the `conformance` schema; run once per SQLite connection.
@@ -230,6 +252,7 @@ DROP TABLE IF EXISTS conformance.notes;
 DROP TABLE IF EXISTS conformance.reviews;
 DROP TABLE IF EXISTS conformance.tokens;
 DROP TABLE IF EXISTS conformance.documents;
+DROP TABLE IF EXISTS conformance.prices;
 CREATE TABLE conformance.items (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL,
@@ -264,6 +287,12 @@ CREATE TABLE conformance.documents (
     body     TEXT NOT NULL,
     previous TEXT,
     note     TEXT NOT NULL
+);
+CREATE TABLE conformance.prices (
+    id      INTEGER PRIMARY KEY,
+    amount  INTEGER NOT NULL,
+    wide    INTEGER NOT NULL,
+    ratio   INTEGER
 );
 "#;
 
@@ -359,5 +388,23 @@ pub fn tokens() -> Vec<Token> {
             secret: bytes(&[9]),
             salt: Some(bytes(&[7, 0])),
         },
+    ]
+}
+
+/// The seed rows of the decimal cases: negatives, zero and each column's
+/// boundaries, written at fewer digits than the scale where they can be.
+pub fn prices() -> Vec<Price> {
+    let price = |id, amount: &str, wide: &str, ratio: Option<&str>| Price {
+        id,
+        amount: amount.parse().expect("fits NUMERIC(6,2)"),
+        wide: wide.parse().expect("fits NUMERIC(18,4)"),
+        ratio: ratio.map(|r| r.parse().expect("fits NUMERIC(5,5)")),
+    };
+    vec![
+        price(1, "1.5", "99999999999999.9999", Some("0.12345")),
+        price(2, "-9999.99", "-99999999999999.9999", None),
+        price(3, "9999.99", "0", Some("-0.99999")),
+        price(4, "0.01", "1.0001", Some("0")),
+        price(5, "-0.01", "-1", Some("0.99999")),
     ]
 }
