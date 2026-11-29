@@ -133,10 +133,14 @@ impl ApplyClaim {
     /// The claim on `config`'s target for `D`, unless this process already
     /// holds or kept one.
     fn take<D: Declaration>(config: &DbConfig) -> Option<Self> {
-        let key = (TypeId::of::<D>(), config.url.clone());
+        Self::claim((TypeId::of::<D>(), config.url.clone()))
+    }
+
+    /// The claim on `key`, unless this process already holds or kept one.
+    fn claim(key: (TypeId, String)) -> Option<Self> {
         let taken = applied().insert(key.clone());
 
-        taken.then_some(Self { key: Some(key) })
+        taken.then(|| Self { key: Some(key) })
     }
 
     /// Records the target as applied for the rest of the process.
@@ -161,3 +165,6 @@ fn applied() -> MutexGuard<'static, HashSet<(TypeId, String)>> {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
 }
+
+#[cfg(test)]
+mod tests;
