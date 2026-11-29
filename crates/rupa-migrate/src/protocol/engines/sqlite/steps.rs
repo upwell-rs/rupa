@@ -314,14 +314,21 @@ macro_rules! steps {
                 if let Err(error) = io.batch("BEGIN IMMEDIATE") $($await)* {
                     set_busy_timeout(io, original) $($await)*?;
 
-                    if super::contended(error.sqlstate().as_deref()) {
-                        return Err(Error::Busy);
-                    }
-
-                    return Err(Error::Database(error));
+                    return Err(writer_lock(error));
                 }
 
                 Ok(original)
+            }
+
+            /// [`Error::Busy`] when `BEGIN IMMEDIATE` timed out behind another
+            /// connection's writer lock, as PostgreSQL and MySQL report a lock
+            /// timeout; the database error otherwise.
+            fn writer_lock<E: std::error::Error + SqlState + 'static>(error: E) -> Error<E> {
+                if super::contended(error.sqlstate().as_deref()) {
+                    return Error::Busy;
+                }
+
+                Error::Database(error)
             }
 
             /// Claims the target under the writer lock, waiting at most the lock
@@ -424,7 +431,7 @@ macro_rules! steps {
                     )));
                 }
 
-                batch(io, "BEGIN IMMEDIATE") $($await)*?;
+                io.batch("BEGIN IMMEDIATE") $($await)* .map_err(writer_lock)?;
 
                 verify_owner(io) $($await)*
             }

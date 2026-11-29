@@ -133,9 +133,11 @@ pub mod asynchronous {
     }
 }
 
-/// The SQLSTATE of a driver error, for the few failures a protocol classifies.
+/// The code of a driver error, for the few failures a protocol classifies.
 pub trait SqlState {
-    /// The five-character SQLSTATE the server reported, if any.
+    /// The five-character SQLSTATE the server reported, or, for SQLite,
+    /// which has none, the extended result code in decimal (`"5"` for
+    /// `SQLITE_BUSY`), if any.
     fn sqlstate(&self) -> Option<String>;
 }
 
