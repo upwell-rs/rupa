@@ -5,9 +5,10 @@
 //! and both timestamp kinds as `DATETIME(6)` (UTC); SQLite stores
 //! everything without a native type as `TEXT`. Unbounded text and bytes use
 //! MySQL's `LONGTEXT`/`LONGBLOB`, matching PostgreSQL's capacity. Bounded and
-//! fixed-length bytes are `VARBINARY(n)`/`BINARY(n)` on MySQL, and `BYTEA`
-//! with a length `CHECK` on PostgreSQL ([`postgres_length_check`]), which has
-//! no length-limited binary type.
+//! fixed-length bytes are `VARBINARY(n)`/`BINARY(n)` on MySQL, `BYTEA` on
+//! PostgreSQL and `BLOB` on SQLite. A type without a length gets a length
+//! `CHECK` instead ([`length_check`]): bytes on PostgreSQL, whose `VARCHAR`
+//! is bounded already, and bytes and text on SQLite.
 
 use rupa_core::DialectId;
 use rupa_core::schema::{ColumnDef, ColumnDefault, ColumnSpec, ColumnType, TypeSupport};
@@ -74,14 +75,38 @@ fn mysql_binary(column: &ColumnDef, name: &str, n: u32, max: u32) -> Result<Stri
     Ok(format!("{name}({n})"))
 }
 
-/// The comparison and length of the `CHECK (octet_length(column) <op> n)`
-/// that bounds a binary column on PostgreSQL, whose `BYTEA` has no length.
-pub(super) fn postgres_length_check(ty: ColumnType) -> Option<(&'static str, u32)> {
-    match ty {
-        ColumnType::VarBinary(n) => Some(("<=", n)),
-        ColumnType::Binary(n) => Some(("=", n)),
-        _ => None,
-    }
+/// The column `CHECK (<open>column<close> <op> n)` that bounds a value whose
+/// type on the dialect has no length: `BYTEA` on PostgreSQL, and `BLOB` and
+/// `TEXT` on SQLite. MySQL's types carry their own lengths.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LengthCheck {
+    pub(super) open: &'static str,
+    pub(super) close: &'static str,
+    pub(super) op: &'static str,
+    pub(super) n: u32,
+}
+
+/// SQLite's byte length of a value of any storage class.
+const BLOB_LENGTH: (&str, &str) = ("length(CAST(", " AS BLOB))");
+
+/// The length check of a `ty` column on `dialect`, if it needs one.
+///
+/// SQLite stores any value in any column, and its `length()` counts
+/// characters of `TEXT` but bytes of a `BLOB`. A byte bound therefore casts
+/// to `BLOB` first, which counts the bytes of either storage class. A
+/// `VarChar` bound counts the characters of `TEXT`; a `BLOB` stored there
+/// is held to `N` bytes, which never admits more than `N` characters.
+pub(super) fn length_check(ty: ColumnType, dialect: DialectId) -> Option<LengthCheck> {
+    let ((open, close), (op, n)) = match (ty, dialect) {
+        (ColumnType::VarChar(n), DialectId::Sqlite) => (("length(", ")"), ("<=", n)),
+        (ColumnType::VarBinary(n), DialectId::Postgres) => (("octet_length(", ")"), ("<=", n)),
+        (ColumnType::Binary(n), DialectId::Postgres) => (("octet_length(", ")"), ("=", n)),
+        (ColumnType::VarBinary(n), DialectId::Sqlite) => (BLOB_LENGTH, ("<=", n)),
+        (ColumnType::Binary(n), DialectId::Sqlite) => (BLOB_LENGTH, ("=", n)),
+        _ => return None,
+    };
+
+    Some(LengthCheck { open, close, op, n })
 }
 
 /// A kind's type on `dialect`: `name(arg, ..)`, or `name` without arguments.

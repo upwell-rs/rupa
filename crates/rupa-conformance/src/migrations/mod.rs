@@ -116,7 +116,7 @@ macro_rules! all_cases {
             ],
             bounded: [
                 case_bounded_bytes_key_index_and_round_trip_on_every_dialect,
-                case_oversized_bytes_are_refused_or_fail_to_decode,
+                case_oversized_values_are_refused_on_every_dialect,
             ],
             exclusion: [
                 case_owner_excludes_competitors_between_commits,

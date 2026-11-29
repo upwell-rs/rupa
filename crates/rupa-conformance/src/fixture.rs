@@ -225,10 +225,10 @@ CREATE TABLE conformance.reviews (
 );
 CREATE TABLE conformance.tokens (
     id      INTEGER PRIMARY KEY,
-    slug    TEXT NOT NULL,
-    digest  BLOB NOT NULL,
-    secret  BLOB NOT NULL,
-    salt    BLOB
+    slug    TEXT NOT NULL CHECK (length(slug) <= 16),
+    digest  BLOB NOT NULL CHECK (length(CAST(digest AS BLOB)) = 4),
+    secret  BLOB NOT NULL CHECK (length(CAST(secret AS BLOB)) <= 8),
+    salt    BLOB CHECK (length(CAST(salt AS BLOB)) <= 8)
 );
 "#;
 
