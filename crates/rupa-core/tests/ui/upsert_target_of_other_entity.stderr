@@ -17,5 +17,7 @@ help: the trait `ColumnSet<User>` is not implemented for `rupa_core::Column<Othe
 note: required by a bound in `builder::upsert::<impl InsertRows<E, V>>::on_conflict`
   --> src/builder/upsert.rs
    |
+   | impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
+...
    |     pub fn on_conflict(self, target: impl ColumnSet<E>) -> OnConflictBuilder<E, V> {
    |                                           ^^^^^^^^^^^^ required by this bound in `builder::upsert::<impl InsertRows<E, V>>::on_conflict`
