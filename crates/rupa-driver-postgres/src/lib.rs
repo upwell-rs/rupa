@@ -58,6 +58,12 @@ pub use driver::PgDriver;
 #[cfg(feature = "pool")]
 pub use pool::{PgConn, PgManager, PgPool, PgPoolTx};
 pub use rupa_driver_tokio_postgres::{PgError, STATEMENT_CACHE_CAPACITY, StatementCache};
+/// PostgreSQL schema features for migration plans: extension steps
+/// ([`PgPlanExt`]) and the operator classes they provide.
+#[cfg(feature = "migrations")]
+pub use rupa_migrate::postgres::{
+    BtreeGist, Extension, InvalidExtension, JsonbPathOps, PgPlanExt, TrgmOps,
+};
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Rolled back when dropped
 /// without `commit`.

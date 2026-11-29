@@ -158,7 +158,7 @@ impl Ddl<'_> {
                 return Err(refuse(IndexRefusal::Class {
                     class: class.name,
                     reason,
-                    extension: class.extension.map(|extension| extension.name),
+                    extension: class.extension,
                 }));
             }
         }

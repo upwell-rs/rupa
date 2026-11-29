@@ -21,11 +21,15 @@ migrations = [
 migration-commands = ["migrations", "rupa-migrate/commands"]
 # The clap command line for them (`rupa::migrate::commands::cli`).
 migration-cli = ["migration-commands", "rupa-migrate/cli"]
+# PostgreSQL-only plan steps and operator classes (`rupa::migrate::postgres`)
+# for driver-agnostic code; the PostgreSQL drivers re-export them too.
+migrations-postgres = ["migrations", "rupa-migrate/postgres"]
 default = ["chrono", "uuid"]
 
 # Column types. Each is forwarded to every enabled driver.
 chrono = [
     "rupa-core/chrono",
+    "rupa-migrate?/chrono",
     "rupa-driver-tokio-postgres?/chrono",
     "rupa-driver-postgres?/chrono",
     "rupa-driver-rusqlite?/chrono",
@@ -35,6 +39,7 @@ chrono = [
 ]
 uuid = [
     "rupa-core/uuid",
+    "rupa-migrate?/uuid",
     "rupa-driver-tokio-postgres?/uuid",
     "rupa-driver-postgres?/uuid",
     "rupa-driver-rusqlite?/uuid",

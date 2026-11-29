@@ -1,6 +1,57 @@
 use super::*;
 use crate::Json;
-use crate::column::{Dynamic, JsonKind};
+use crate::column::{Dynamic, JsonColumn, JsonKind};
+use crate::varchar::VarChar;
+
+/// A text class of both GIN and GiST, provided by an extension, as
+/// PostgreSQL's trigram classes are.
+struct Words;
+
+/// A GIN class over JSON documents of any type.
+struct Paths;
+
+/// A GiST class the dialect installs as the types' default.
+struct Scalars;
+
+const NONE: ClassSupport = ClassSupport::Unsupported("no classes");
+
+impl OpClass<Gin> for Words {
+    const CLASS: OperatorClass = OperatorClass::new("gin_words", Gin::METHOD)
+        .extension("words")
+        .postgres(ClassSupport::Named("gin_words"))
+        .mysql(NONE)
+        .sqlite(NONE);
+}
+
+impl OpClass<Gist> for Words {
+    const CLASS: OperatorClass = OperatorClass::new("gist_words", Gist::METHOD)
+        .extension("words")
+        .postgres(ClassSupport::Named("gist_words"))
+        .mysql(NONE)
+        .sqlite(NONE);
+}
+
+impl OpClass<Gin> for Paths {
+    const CLASS: OperatorClass =
+        OperatorClass::new("paths", Gin::METHOD).postgres(ClassSupport::Named("paths"));
+}
+
+impl OpClass<Gist> for Scalars {
+    const CLASS: OperatorClass =
+        OperatorClass::new("scalars", Gist::METHOD).postgres(ClassSupport::Default);
+}
+
+impl JsonOpClass for Paths {}
+
+impl IndexableWith<Words> for String {}
+
+impl IndexableWith<Words> for VarChar<64> {}
+
+impl IndexableWith<Scalars> for Option<i64> {}
+
+impl<T: JsonColumn> IndexableWith<Paths> for Json<T> {}
+
+impl<T: JsonColumn> IndexableWith<Paths> for Option<Json<T>> {}
 
 struct Typed;
 
@@ -24,8 +75,8 @@ fn classed(name: &'static str, ty: ColumnType, class: OperatorClass) -> IndexCol
 
 #[test]
 fn a_class_is_recorded_on_the_column_it_compares() {
-    let gin = Gin::on_with("docs_title", TrgmOps, Doc::TITLE).build();
-    let gist = Gist::on_with("docs_slug", TrgmOps, Doc::SLUG).build();
+    let gin = Gin::on_with("docs_title", Words, Doc::TITLE).build();
+    let gist = Gist::on_with("docs_slug", Words, Doc::SLUG).build();
 
     assert_eq!(gin.kind, Gin::METHOD);
     assert_eq!(
@@ -33,7 +84,7 @@ fn a_class_is_recorded_on_the_column_it_compares() {
         [classed(
             "title",
             ColumnType::Text,
-            <TrgmOps as OpClass<Gin>>::CLASS
+            <Words as OpClass<Gin>>::CLASS
         )]
     );
     assert_eq!(gist.kind, Gist::METHOD);
@@ -42,47 +93,47 @@ fn a_class_is_recorded_on_the_column_it_compares() {
         [classed(
             "slug",
             ColumnType::VarChar(64),
-            <TrgmOps as OpClass<Gist>>::CLASS
+            <Words as OpClass<Gist>>::CLASS
         )]
     );
 }
 
 #[test]
 fn classed_and_default_columns_mix_in_one_index() {
-    let gist = Gist::on_with("docs_owner_title", BtreeGist, Doc::OWNER)
-        .and_with(TrgmOps, Doc::TITLE)
+    let gist = Gist::on_with("docs_owner_title", Scalars, Doc::OWNER)
+        .and_with(Words, Doc::TITLE)
         .build();
     let gin = Gin::on("docs_meta", Doc::META)
-        .and_with(JsonbPathOps, Doc::TAGS)
+        .and_with(Paths, Doc::TAGS)
         .build();
 
     assert_eq!(
         gist.columns().copied().collect::<Vec<_>>(),
         [
-            classed("owner", ColumnType::BigInt, BtreeGist::CLASS),
-            classed("title", ColumnType::Text, <TrgmOps as OpClass<Gist>>::CLASS),
+            classed("owner", ColumnType::BigInt, Scalars::CLASS),
+            classed("title", ColumnType::Text, <Words as OpClass<Gist>>::CLASS),
         ]
     );
     assert_eq!(
         gin.columns().map(|c| c.class).collect::<Vec<_>>(),
-        [None, Some(JsonbPathOps::CLASS)]
+        [None, Some(Paths::CLASS)]
     );
 }
 
 #[test]
-fn typed_json_values_take_gin_and_jsonb_path_ops() {
+fn typed_json_values_take_gin_and_json_classes() {
     let gin = Gin::on("typed_doc", Typed::DOC)
         .and(Typed::PREVIOUS)
         .build();
-    let path = Gin::on_with("typed_doc_path", JsonbPathOps, Typed::DOC)
-        .and_with(JsonbPathOps, Typed::PREVIOUS)
+    let path = Gin::on_with("typed_doc_path", Paths, Typed::DOC)
+        .and_with(Paths, Typed::PREVIOUS)
         .build();
 
     assert_eq!(
         gin.columns().map(|c| (c.name, c.ty)).collect::<Vec<_>>(),
         [("doc", ColumnType::Json), ("previous", ColumnType::Json)]
     );
-    assert!(path.columns().all(|c| c.class == Some(JsonbPathOps::CLASS)));
+    assert!(path.columns().all(|c| c.class == Some(Paths::CLASS)));
     assert_eq!(BTree::on("typed_id", Typed::ID).build().kind, BTree::METHOD);
 }
 
@@ -91,43 +142,38 @@ fn dynamic_handles_take_classes_too() {
     let table = TableRef::new("ledger");
     let memo = Column::<Dynamic, (), Scalar>::dynamic::<String>(table, "memo");
     let doc = Column::<Dynamic, (), JsonKind>::dynamic_json::<serde_json::Value>(table, "doc");
-    let index = Gin::on_dynamic_with("ledger_memo", TrgmOps, memo)
-        .and_with(JsonbPathOps, doc)
+    let index = Gin::on_dynamic_with("ledger_memo", Words, memo)
+        .and_with(Paths, doc)
         .build();
 
     assert_eq!(index.table, table);
     assert_eq!(
         index.columns().map(|c| c.class).collect::<Vec<_>>(),
-        [
-            Some(<TrgmOps as OpClass<Gin>>::CLASS),
-            Some(JsonbPathOps::CLASS)
-        ]
+        [Some(<Words as OpClass<Gin>>::CLASS), Some(Paths::CLASS)]
     );
 }
 
 #[test]
-fn built_in_classes_declare_their_kind_extension_and_dialects() {
-    let trgm = <TrgmOps as OpClass<Gin>>::CLASS;
+fn a_class_declares_its_kind_extension_and_dialects() {
+    let words = <Words as OpClass<Gin>>::CLASS;
 
-    assert_eq!((trgm.name, trgm.kind), ("gin_trgm_ops", "gin"));
-    assert_eq!(trgm.extension, Some(Extension::PG_TRGM));
+    assert_eq!((words.name, words.kind), ("gin_words", "gin"));
+    assert_eq!(words.extension, Some("words"));
     assert_eq!(
-        trgm.support(DialectId::Postgres),
-        ClassSupport::Named("gin_trgm_ops")
+        words.support(DialectId::Postgres),
+        ClassSupport::Named("gin_words")
     );
     assert!(matches!(
-        trgm.support(DialectId::MySql),
+        words.support(DialectId::MySql),
         ClassSupport::Unsupported(_)
     ));
-    assert_eq!(<TrgmOps as OpClass<Gist>>::CLASS.kind, "gist");
-    assert_eq!(JsonbPathOps::CLASS.extension, None);
-    assert_eq!(BtreeGist::CLASS.extension, Some(Extension::BTREE_GIST));
-    assert_eq!(
-        BtreeGist::CLASS.support(DialectId::Postgres),
-        ClassSupport::Default
-    );
+    assert_eq!(Paths::CLASS.extension, None);
     assert!(matches!(
-        BtreeGist::CLASS.support(DialectId::Memory),
+        Paths::CLASS.support(DialectId::Sqlite),
+        ClassSupport::Unsupported(_)
+    ));
+    assert!(matches!(
+        Scalars::CLASS.support(DialectId::Memory),
         ClassSupport::Unsupported(_)
     ));
 }

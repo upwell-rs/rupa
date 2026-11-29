@@ -162,15 +162,6 @@ pub enum SchemaError {
         /// What the dialect refuses.
         reason: IndexRefusal,
     },
-    /// `CREATE EXTENSION` or `DROP EXTENSION` on a dialect without
-    /// extensions.
-    #[error("{dialect:?} has no extensions and cannot create or drop `{extension}`")]
-    Extension {
-        /// The extension.
-        extension: &'static str,
-        /// The dialect.
-        dialect: DialectId,
-    },
     /// A `UNIQUE` constraint over a column with an operator class: only an
     /// index can name a class.
     #[error(

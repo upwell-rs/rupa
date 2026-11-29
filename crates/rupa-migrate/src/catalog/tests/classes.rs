@@ -1,13 +1,12 @@
 use rupa_core::schema::{
-    BTree, BtreeGist, ClassSupport, ColumnType, Extension, Gin, Gist, Index, IndexColumn,
-    IndexKind, IndexMethod, JsonbPathOps, OpClass, OperatorClass, TrgmOps,
+    BTree, ClassSupport, ColumnType, Gin, Index, IndexColumn, IndexKind, IndexMethod, OperatorClass,
 };
 
-use super::plans::{NOTES, assert_distinct_digests, notes_title, plan_digest};
+use super::plans::{NOTES, assert_distinct_digests, plan_digest};
 use super::*;
 
 const CLASS: OperatorClass = OperatorClass::new("custom_ops", Gin::METHOD)
-    .extension(Extension::new("custom"))
+    .extension("custom")
     .postgres(ClassSupport::Named("custom_ops"))
     .mysql(ClassSupport::Unsupported("MySQL has no operator classes"))
     .sqlite(ClassSupport::Unsupported("SQLite has no operator classes"));
@@ -75,13 +74,7 @@ fn an_operator_classs_rendering_configuration_is_part_of_its_checksum() {
 
             classed(Gin::METHOD, Some(class), None)
         },
-        || {
-            classed(
-                Gin::METHOD,
-                Some(CLASS.extension(Extension::new("other"))),
-                None,
-            )
-        },
+        || classed(Gin::METHOD, Some(CLASS.extension("other")), None),
         || {
             classed(
                 Gin::METHOD,
@@ -152,23 +145,17 @@ fn an_index_without_classes_encodes_as_before() {
     assert_eq!(explicit_none, literal);
 }
 
-#[test]
-fn extensions_are_checksummed_by_name_and_direction() {
-    let variants: [fn() -> Plan; 4] = [
-        || Plan::new().create_extension(Extension::PG_TRGM),
-        || Plan::new().create_extension(Extension::BTREE_GIST),
-        || Plan::new().drop_extension(Extension::PG_TRGM),
-        || Plan::new().create_index(notes_title()),
-    ];
-
-    assert_distinct_digests(&variants, "extension steps are part of the identity");
-}
-
-/// Pins the encodings of extensions and of the built-in operator classes.
-/// Changing this value changes applied checksums: it needs a new
-/// `CHECKSUM_FORMAT`, never an updated expectation.
+/// Pins the encodings of PostgreSQL's extension steps (native operations)
+/// and of its operator classes. Changing this value changes applied
+/// checksums: it needs a new `CHECKSUM_FORMAT`, never an updated
+/// expectation.
+#[cfg(feature = "postgres")]
 #[test]
 fn extension_and_operator_class_encoding_is_stable() {
+    use rupa_core::schema::{Gist, OpClass};
+
+    use crate::postgres::{BtreeGist, Extension, JsonbPathOps, PgPlanExt, TrgmOps};
+
     let checksum = plan_digest(|| {
         Plan::new()
             .create_extension(Extension::PG_TRGM)
@@ -196,6 +183,6 @@ fn extension_and_operator_class_encoding_is_stable() {
 
     assert_eq!(
         checksum.to_string(),
-        "a6c148a92a560ec75e9f15bdfa80fedb1432130ac1fab02d0b790a6e14089524"
+        "6c69aa223c9e8d62d6afc64b0a4c45745eee9b2f529c91397e98f17fafd16574"
     );
 }

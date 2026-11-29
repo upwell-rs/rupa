@@ -24,6 +24,12 @@ use crate::{Backend, BoxDynError, SqlxExecutor, SqlxTx};
 pub use pool::PgDriver;
 #[cfg(feature = "pool")]
 pub use pool::{PgManager, PgPool};
+/// PostgreSQL schema features for migration plans: extension steps
+/// ([`PgPlanExt`]) and the operator classes they provide.
+#[cfg(feature = "migrations")]
+pub use rupa_migrate::postgres::{
+    BtreeGist, Extension, InvalidExtension, JsonbPathOps, PgPlanExt, TrgmOps,
+};
 
 /// An executor on one `PgConnection`.
 pub type PgExecutor = SqlxExecutor<sqlx::Postgres>;

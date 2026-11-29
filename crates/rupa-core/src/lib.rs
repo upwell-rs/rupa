@@ -38,6 +38,17 @@ pub mod varchar;
 #[doc(hidden)]
 pub use column::__private;
 
+/// The optional crates whose types rupa-core implements traits for, so
+/// dialect modules in other crates can name them under the same features.
+/// Not public API.
+#[doc(hidden)]
+pub mod __deps {
+    #[cfg(feature = "chrono")]
+    pub use chrono;
+    #[cfg(feature = "uuid")]
+    pub use uuid;
+}
+
 /// Paths used by `rupa-macros` output. Not public API.
 #[doc(hidden)]
 pub mod __macro_support {

@@ -1,9 +1,11 @@
+use std::borrow::Cow;
+
 use rupa_core::Column;
 use rupa_core::entity::Relation;
 use rupa_core::ir::TableRef;
-use rupa_core::schema::{ColumnDef, Constraint, ConstraintKind, Extension, Index, SchemaOp, Table};
+use rupa_core::schema::{ColumnDef, Constraint, ConstraintKind, Index, SchemaOp, Table};
 
-use crate::Operation;
+use crate::{Engine, Operation};
 
 /// The ordered operations of a planned migration: SQL scripts and portable
 /// schema changes, in any mix.
@@ -114,17 +116,14 @@ impl Plan {
         self.schema(SchemaOp::DropConstraint { table, name, kind })
     }
 
-    /// Creates `extension` unless it exists (`CREATE EXTENSION IF NOT
-    /// EXISTS`), such as [`Extension::PG_TRGM`] for trigram indexes. rupa
-    /// never installs an extension on its own. Only PostgreSQL has
-    /// extensions; other dialects refuse the plan.
-    pub fn create_extension(self, extension: Extension) -> Self {
-        self.schema(SchemaOp::CreateExtension(extension))
-    }
-
-    /// Drops `extension` if it exists. Only PostgreSQL has extensions; other
-    /// dialects refuse the plan.
-    pub fn drop_extension(self, extension: Extension) -> Self {
-        self.schema(SchemaOp::DropExtension(extension))
+    /// Appends a script for `engine` only. The plan knows nothing about it
+    /// but its engine: validating or running the plan for another engine is
+    /// refused before anything executes. Dialect modules build these, such
+    /// as `PgPlanExt` (`rupa_migrate::postgres`) for PostgreSQL extensions.
+    pub fn native(self, engine: Engine, sql: impl Into<Cow<'static, str>>) -> Self {
+        self.then(Operation::Native {
+            engine,
+            sql: sql.into(),
+        })
     }
 }

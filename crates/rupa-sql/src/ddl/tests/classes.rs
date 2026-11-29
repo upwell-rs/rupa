@@ -1,7 +1,4 @@
-use rupa_core::schema::{
-    BtreeGist, ClassSupport, Constraint, Extension, Gist, JsonbPathOps, OpClass, OperatorClass,
-    TrgmOps, Unique,
-};
+use rupa_core::schema::{ClassSupport, Constraint, Gist, OperatorClass, Unique};
 
 use super::*;
 
@@ -25,16 +22,38 @@ fn create(index: Index) -> SchemaOp {
     SchemaOp::CreateIndex(index)
 }
 
-const GIN_TRGM: OperatorClass = <TrgmOps as OpClass<Gin>>::CLASS;
-const GIST_TRGM: OperatorClass = <TrgmOps as OpClass<Gist>>::CLASS;
+const NO_MYSQL: ClassSupport = ClassSupport::Unsupported("MySQL has no operator classes");
+const NO_SQLITE: ClassSupport = ClassSupport::Unsupported("SQLite has no operator classes");
+
+/// Class data as PostgreSQL's built-in classes (`rupa_migrate::postgres`)
+/// declare it: rendering only reads the data.
+const GIN_TRGM: OperatorClass = OperatorClass::new("gin_trgm_ops", Gin::METHOD)
+    .extension("pg_trgm")
+    .postgres(ClassSupport::Named("gin_trgm_ops"))
+    .mysql(NO_MYSQL)
+    .sqlite(NO_SQLITE);
+const GIST_TRGM: OperatorClass = OperatorClass::new("gist_trgm_ops", Gist::METHOD)
+    .extension("pg_trgm")
+    .postgres(ClassSupport::Named("gist_trgm_ops"))
+    .mysql(NO_MYSQL)
+    .sqlite(NO_SQLITE);
+const JSONB_PATH: OperatorClass = OperatorClass::new("jsonb_path_ops", Gin::METHOD)
+    .postgres(ClassSupport::Named("jsonb_path_ops"))
+    .mysql(NO_MYSQL)
+    .sqlite(NO_SQLITE);
+const BTREE_GIST: OperatorClass = OperatorClass::new("btree_gist", Gist::METHOD)
+    .extension("btree_gist")
+    .postgres(ClassSupport::Default)
+    .mysql(NO_MYSQL)
+    .sqlite(NO_SQLITE);
 
 /// A B-tree class every dialect lacks except PostgreSQL, from a made-up
 /// extension.
 const PATTERN: OperatorClass = OperatorClass::new("text_pattern_ops", BTree::METHOD)
-    .extension(Extension::new("patterns"))
+    .extension("patterns")
     .postgres(ClassSupport::Named("text_pattern_ops"))
-    .mysql(ClassSupport::Unsupported("MySQL has no operator classes"))
-    .sqlite(ClassSupport::Unsupported("SQLite has no operator classes"));
+    .mysql(NO_MYSQL)
+    .sqlite(NO_SQLITE);
 
 #[test]
 fn named_classes_follow_their_column_as_quoted_identifiers() {
@@ -52,7 +71,7 @@ fn named_classes_follow_their_column_as_quoted_identifiers() {
         "notes_doc_path",
         Gin::METHOD,
         [
-            ("doc", ColumnType::Json, Some(JsonbPathOps::CLASS)),
+            ("doc", ColumnType::Json, Some(JSONB_PATH)),
             ("extra", ColumnType::Json, None),
         ],
     );
@@ -83,7 +102,7 @@ fn a_default_class_writes_nothing() {
         "notes_author_title",
         Gist::METHOD,
         [
-            ("author_id", ColumnType::BigInt, Some(BtreeGist::CLASS)),
+            ("author_id", ColumnType::BigInt, Some(BTREE_GIST)),
             ("title", ColumnType::Text, Some(GIST_TRGM)),
         ],
     );
@@ -185,34 +204,6 @@ fn a_class_of_another_kind_is_refused() {
             }
         ))
     );
-}
-
-#[test]
-fn extensions_are_created_and_dropped_on_postgres_only() {
-    let create = SchemaOp::CreateExtension(Extension::PG_TRGM);
-    let drop = SchemaOp::DropExtension(Extension::BTREE_GIST);
-
-    assert_eq!(
-        render_schema(&create, &Postgres).as_deref(),
-        Ok(r#"CREATE EXTENSION IF NOT EXISTS "pg_trgm""#)
-    );
-    assert_eq!(
-        render_schema(&drop, &Postgres).as_deref(),
-        Ok(r#"DROP EXTENSION IF EXISTS "btree_gist""#)
-    );
-
-    for (dialect, id) in [
-        (&MySql as &dyn Dialect, DialectId::MySql),
-        (&Sqlite, DialectId::Sqlite),
-    ] {
-        assert_eq!(
-            render_schema(&create, dialect),
-            Err(RenderError::Schema(Box::new(SchemaError::Extension {
-                extension: "pg_trgm",
-                dialect: id,
-            })))
-        );
-    }
 }
 
 #[test]
