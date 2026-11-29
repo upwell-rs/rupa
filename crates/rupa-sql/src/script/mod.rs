@@ -15,9 +15,9 @@
 //! ([`Backslash::Unknown`]), a MySQL `BEGIN … END` or flow-control body
 //! that continues past a `;` (wrap it in `DELIMITER` lines), a malformed
 //! `DELIMITER` line, a terminator inside a MySQL executable comment, a
-//! client backslash command, and PostgreSQL `BEGIN ATOMIC` bodies. SQLite
-//! is tokenized but never split: its trigger bodies hold unquoted
-//! semicolons.
+//! client backslash command, PostgreSQL `BEGIN ATOMIC` bodies, and SQLite
+//! `CREATE TRIGGER`, whose body holds unquoted semicolons (run a script
+//! with triggers through the driver's native batch execution instead).
 
 mod error;
 mod lexer;

@@ -28,7 +28,8 @@ the builder proved to be the sole unique key; any other target fails with
   statement slices (`Script::parse`, then `statements()`), validating the
   whole script first. MySQL drivers split `script` input with it, and
   `rupa-migrate` layers its statement rules on its tokens. What cannot be
-  split exactly is a typed `SplitError`, never guessed.
+  split exactly is a typed `SplitError`, never guessed; on SQLite that is
+  any `CREATE TRIGGER`, whose body holds unquoted `;`.
 - `driver_error!` declares the error enum every SQL driver shares.
 
 ## Feature flags

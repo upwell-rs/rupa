@@ -29,10 +29,6 @@ impl<'sql> Script<'sql> {
         grammar: Grammar,
         mut inspect: impl FnMut(&Token<'sql>) -> Result<(), E>,
     ) -> Result<Self, E> {
-        if grammar == Grammar::Sqlite {
-            return Err(SplitError::Unsplittable.into());
-        }
-
         let mut boundaries = Boundaries::new(grammar);
 
         for token in Tokens::new(sql, grammar) {
@@ -127,6 +123,8 @@ struct Boundaries {
     begin: usize,
     significant: bool,
     after_begin: bool,
+    /// The statement so far is `CREATE`, `CREATE TEMP` or `CREATE TEMPORARY`.
+    create: bool,
 }
 
 impl Boundaries {
@@ -136,6 +134,7 @@ impl Boundaries {
             begin: 0,
             significant: false,
             after_begin: false,
+            create: false,
         }
     }
 
@@ -148,12 +147,14 @@ impl Boundaries {
                 self.begin = token.range().end;
                 self.significant = false;
                 self.after_begin = false;
+                self.create = false;
 
                 return Ok(ended);
             }
             TokenKind::Delimiter => self.begin = token.range().end,
             TokenKind::ClientCommand => return Err(SplitError::ClientCommand(token.at)),
             TokenKind::Word => self.word(token)?,
+            _ if token.is_significant() => self.create = false,
             _ => {}
         }
 
@@ -178,6 +179,20 @@ impl Boundaries {
                 }
 
                 self.after_begin = word.eq_ignore_ascii_case("begin");
+
+                Ok(())
+            }
+            Grammar::Sqlite => {
+                if !self.significant {
+                    self.create = word.eq_ignore_ascii_case("create");
+                } else if self.create {
+                    if word.eq_ignore_ascii_case("trigger") {
+                        return Err(SplitError::Trigger(token.at));
+                    }
+
+                    self.create =
+                        word.eq_ignore_ascii_case("temp") || word.eq_ignore_ascii_case("temporary");
+                }
 
                 Ok(())
             }
