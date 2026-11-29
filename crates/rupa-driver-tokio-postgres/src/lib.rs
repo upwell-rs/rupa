@@ -151,12 +151,14 @@ impl PgExecutor {
         let prepared = self.prepare(&rendered.sql).await?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let sending = self.locks.before(statement);
-        let result = self.query(&prepared, &params, expect).await;
+        // A timed lock wait that ran out is an answer, not a failure: the
+        // statement is fine, so it stays cached.
+        let result = lock_timed_out(statement, self.query(&prepared, &params, expect).await);
         if result.is_err() {
             self.statements.evict(&rendered.sql);
         }
 
-        sending.after(lock_timed_out(statement, result))
+        sending.after(result)
     }
 
     async fn query(
