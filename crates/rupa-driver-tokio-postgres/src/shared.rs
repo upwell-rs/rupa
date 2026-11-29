@@ -24,6 +24,8 @@ rupa_sql::driver_error! {
         #[cfg(feature = "migration-protocol")]
         Migration(rupa_migrate::StateError),
     }
+    // Only an error the server sent back carries its answer.
+    outcome_unknown = |e: &tokio_postgres::Error| e.as_db_error().is_none();
 }
 
 /// `result` of `statement`, with the `lock_timeout` a timed advisory-lock

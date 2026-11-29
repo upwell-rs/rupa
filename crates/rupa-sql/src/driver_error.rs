@@ -9,6 +9,13 @@
 /// Driver-specific variants may follow `Db`; each wraps a typed error that is
 /// displayed transparently and constructed explicitly (no `From` conversion).
 ///
+/// An optional `outcome_unknown = |e: &Db| ..;` after the enum says which
+/// `Db` errors lost the database's answer (IO, protocol), for
+/// [`ExecError::outcome_unknown`](rupa_core::exec::ExecError::outcome_unknown);
+/// without it every `Db` error does. The shared variants are raised before
+/// anything is sent or after the answer arrived, so they never do; extra
+/// variants always do.
+///
 /// The calling crate must depend on `thiserror`.
 ///
 /// ```ignore
@@ -18,6 +25,7 @@
 ///         /// SQLite reported an error.
 ///         Db(rusqlite::Error),
 ///     }
+///     outcome_unknown = |e: &rusqlite::Error| !matches!(e, rusqlite::Error::SqliteFailure(..));
 /// }
 /// ```
 #[macro_export]
@@ -30,6 +38,7 @@ macro_rules! driver_error {
             Db($db:ty)
             $(, $(#[$extra_meta:meta])* $extra:ident($extra_ty:ty))* $(,)?
         }
+        $(outcome_unknown = $outcome_unknown:expr;)?
     ) => {
         $(#[$meta])*
         #[derive(Debug, ::thiserror::Error)]
@@ -66,6 +75,24 @@ macro_rules! driver_error {
                 match self {
                     Self::Result(e) => ::std::option::Option::Some(e),
                     _ => ::std::option::Option::None,
+                }
+            }
+
+            fn outcome_unknown(&self) -> bool {
+                match self {
+                    #[allow(unused_variables)]
+                    Self::Db(e) => {
+                        $(
+                            let classify: fn(&$db) -> bool = $outcome_unknown;
+
+                            return classify(e);
+                        )?
+                        #[allow(unreachable_code)]
+                        true
+                    }
+                    Self::Render(_) | Self::Result(_) | Self::Tx(_) | Self::Bind(_) | Self::Pool(_) => false,
+                    #[allow(unreachable_patterns)]
+                    _ => true,
                 }
             }
         }

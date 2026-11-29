@@ -9,4 +9,6 @@ rupa_sql::driver_error! {
         #[cfg(feature = "migrations")]
         Migration(rupa_migrate::StateError),
     }
+    // Only an error the server sent back carries its answer.
+    outcome_unknown = |e: &mysql::Error| !matches!(e, mysql::Error::MySqlError(_));
 }

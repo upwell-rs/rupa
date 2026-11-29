@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use super::{Locked, acquire_statement, acquired, answer, check, released};
 use crate::error::TxError;
-use crate::exec::Executor;
+use crate::exec::{ExecError, Executor};
 use crate::ir::{LockScope, LockStatement, LockWait, Statement};
 use crate::lock::LockKey;
 use crate::query::Expect;
@@ -123,8 +123,10 @@ type ConnErr<C> = <Conn<C> as Executor>::Error;
 /// A session-scoped advisory lock on the connection `C` holds: `&Conn` when
 /// borrowed, or an owning handle (a `Box`, a pooled connection).
 ///
-/// Released when dropped. A release that fails has an unknown outcome, so it
-/// [poisons](TxConnection::poison) the connection instead of being retried.
+/// Released when dropped. A release the database refused is deferred to the
+/// connection ([`TxConnection::defer_unlock`]); one whose answer was lost
+/// has an unknown outcome, so it [poisons](TxConnection::poison) the
+/// connection instead of being retried.
 #[must_use = "the lock is released when the guard is dropped"]
 #[derive(Debug)]
 pub struct SessionLock<C>
@@ -136,19 +138,34 @@ where
     held: bool,
 }
 
+/// Poisons `conn` if `error` lost the answer to a session-lock statement,
+/// so whether the session holds the lock is unknown.
+fn poison_if_unknown<C: TxConnection + ?Sized>(conn: &C, error: &C::Error) {
+    if error.outcome_unknown() {
+        conn.poison();
+    }
+}
+
 impl<C> SessionLock<C>
 where
     C: Deref<Target: TxConnection>,
 {
     /// Takes `key` on `conn`, waiting while another session holds it.
     pub fn acquire(conn: C, key: LockKey) -> Result<Self, ConnErr<C>> {
-        acquire(&*conn, key, LockScope::Session, LockWait::Block)?;
+        Self::take(conn, key, LockWait::Block)
+            .map(|guard| guard.expect("a blocking acquisition either takes the lock or fails"))
+    }
 
-        Ok(Self {
+    /// Takes `key` for `wait`; poisons `conn` if the answer was lost.
+    fn take(conn: C, key: LockKey, wait: LockWait) -> Result<Option<Self>, ConnErr<C>> {
+        let taken = acquire(&*conn, key, LockScope::Session, wait)
+            .inspect_err(|e| poison_if_unknown(&*conn, e))?;
+
+        Ok(taken.then(|| Self {
             conn,
             key,
             held: true,
-        })
+        }))
     }
 
     /// Takes `key` on `conn`, waiting at most `timeout`;
@@ -158,25 +175,14 @@ where
         key: LockKey,
         timeout: Duration,
     ) -> Result<Self, ConnErr<C>> {
-        acquire(&*conn, key, LockScope::Session, LockWait::Timeout(timeout))?;
-
-        Ok(Self {
-            conn,
-            key,
-            held: true,
-        })
+        Self::take(conn, key, LockWait::Timeout(timeout))
+            .map(|guard| guard.expect("a timed acquisition either takes the lock or fails"))
     }
 
     /// Takes `key` on `conn` if no other session holds it; `None` if one
     /// does.
     pub fn try_acquire(conn: C, key: LockKey) -> Result<Option<Self>, ConnErr<C>> {
-        let taken = acquire(&*conn, key, LockScope::Session, LockWait::Try)?;
-
-        Ok(taken.then(|| Self {
-            conn,
-            key,
-            held: true,
-        }))
+        Self::take(conn, key, LockWait::Try)
     }
 
     /// The lock that is held.
@@ -191,14 +197,26 @@ where
 
     /// Releases the lock now. Fails with [`TxError::LockNotHeld`] if the
     /// session no longer held it (it was released through the driver's own
-    /// API); a release that fails poisons the connection.
+    /// API). A release the database refused (in an aborted PostgreSQL
+    /// transaction, say) is deferred to the connection, which sends it
+    /// after the rollback; one whose answer was lost poisons the connection.
     pub fn unlock(mut self) -> Result<(), ConnErr<C>> {
         self.held = false;
 
         let answer = run(&*self.conn, LockStatement::release(self.key))
-            .inspect_err(|_| self.conn.poison())?;
+            .inspect_err(|e| self.release_failed(e))?;
 
         Ok(released(self.key, answer)?)
+    }
+
+    /// A release failed: the lock is still held if the database refused it,
+    /// unknown if the answer was lost.
+    fn release_failed(&self, error: &ConnErr<C>) {
+        if error.outcome_unknown() {
+            self.conn.poison();
+        } else {
+            self.conn.defer_unlock(self.key);
+        }
     }
 }
 
@@ -207,8 +225,10 @@ where
     C: Deref<Target: TxConnection>,
 {
     fn drop(&mut self) {
-        if self.held && run(&*self.conn, LockStatement::release(self.key)).is_err() {
-            self.conn.poison();
+        if self.held
+            && let Err(e) = run(&*self.conn, LockStatement::release(self.key))
+        {
+            self.release_failed(&e);
         }
     }
 }

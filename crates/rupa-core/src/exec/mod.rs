@@ -69,6 +69,17 @@ pub trait ExecError: StdError + Send + Sync + 'static + From<ResultError> {
     /// The [`ResultError`] this error wraps, if it is one.
     fn result_error(&self) -> Option<&ResultError>;
 
+    /// Whether the failed statement may or may not have taken effect: the
+    /// connection failed (IO, TLS, protocol) and the database's answer was
+    /// lost. An error the database reported (a deadlock, an aborted
+    /// transaction), or one raised before anything was sent, is not. The
+    /// advisory-lock API poisons the connection only on such errors.
+    ///
+    /// Defaults to `true`, the cautious answer.
+    fn outcome_unknown(&self) -> bool {
+        true
+    }
+
     /// Wraps this error in the public type-erased error.
     fn into_dyn_error(self) -> crate::error::DynError
     where

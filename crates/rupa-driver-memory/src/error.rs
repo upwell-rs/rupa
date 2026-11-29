@@ -51,6 +51,11 @@ impl ExecError for MemoryError {
             _ => None,
         }
     }
+
+    /// Nothing travels over a connection, so no answer is ever lost.
+    fn outcome_unknown(&self) -> bool {
+        false
+    }
 }
 
 impl From<MemoryError> for rupa_core::DynError {
