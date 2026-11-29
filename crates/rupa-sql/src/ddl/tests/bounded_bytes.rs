@@ -18,7 +18,7 @@ fn length(column: &'static str, ty: ColumnType, max: u32) -> RenderError {
 }
 
 #[test]
-fn bounded_bytes_render_per_dialect_with_a_postgres_length_check() {
+fn bounded_bytes_render_per_dialect_with_a_length_check_where_the_type_has_none() {
     let [pg, my, lite] = ok(&SchemaOp::CreateTable(tokens()));
 
     assert_eq!(
@@ -36,12 +36,16 @@ fn bounded_bytes_render_per_dialect_with_a_postgres_length_check() {
     );
     assert_eq!(
         lite,
-        r#"CREATE TABLE "tokens" ("digest" BLOB NOT NULL, "key" BLOB NOT NULL UNIQUE, "salt" BLOB, PRIMARY KEY ("digest"))"#
+        concat!(
+            r#"CREATE TABLE "tokens" ("digest" BLOB NOT NULL CHECK (length(CAST("digest" AS BLOB)) = 32), "#,
+            r#""key" BLOB NOT NULL UNIQUE CHECK (length(CAST("key" AS BLOB)) <= 16), "#,
+            r#""salt" BLOB CHECK (length(CAST("salt" AS BLOB)) <= 8), PRIMARY KEY ("digest"))"#,
+        )
     );
 }
 
 #[test]
-fn an_added_bounded_column_keeps_its_postgres_check() {
+fn an_added_bounded_column_keeps_its_length_check() {
     let add = SchemaOp::AddColumn {
         table: NOTES,
         column: ColumnDef::new("token", ColumnType::Binary(16)).nullable(),
@@ -56,7 +60,10 @@ fn an_added_bounded_column_keeps_its_postgres_check() {
         my,
         "ALTER TABLE `app`.`notes` ADD COLUMN `token` BINARY(16)"
     );
-    assert_eq!(lite, r#"ALTER TABLE "app"."notes" ADD COLUMN "token" BLOB"#);
+    assert_eq!(
+        lite,
+        r#"ALTER TABLE "app"."notes" ADD COLUMN "token" BLOB CHECK (length(CAST("token" AS BLOB)) = 16)"#
+    );
 }
 
 #[test]
