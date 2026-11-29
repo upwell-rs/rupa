@@ -344,13 +344,13 @@ dialect (see [Extending column types](#extending-column-types)). Nothing is appr
 Entity fields carry a length in their type, and the column handle carries it
 into keys and indexes:
 
-| Field type       | `ColumnType`   | PostgreSQL                                  | MySQL          | SQLite |
-|------------------|----------------|---------------------------------------------|----------------|--------|
-| `String`         | `Text`         | `TEXT`                                      | `LONGTEXT`     | `TEXT` |
-| `VarChar<N>`     | `VarChar(N)`   | `VARCHAR(N)`                                | `VARCHAR(N)`   | `TEXT` |
-| `Vec<u8>`        | `Bytes`        | `BYTEA`                                     | `LONGBLOB`     | `BLOB` |
-| `VarBinary<N>`   | `VarBinary(N)` | `BYTEA CHECK (octet_length(col) <= N)`      | `VARBINARY(N)` | `BLOB` |
-| `[u8; N]`        | `Binary(N)`    | `BYTEA CHECK (octet_length(col) = N)`       | `BINARY(N)`    | `BLOB` |
+| Field type     | `ColumnType`   | PostgreSQL                             | MySQL          | SQLite                                       |
+|----------------|----------------|----------------------------------------|----------------|----------------------------------------------|
+| `String`       | `Text`         | `TEXT`                                 | `LONGTEXT`     | `TEXT`                                       |
+| `VarChar<N>`   | `VarChar(N)`   | `VARCHAR(N)`                           | `VARCHAR(N)`   | `TEXT CHECK (length(col) <= N)`              |
+| `Vec<u8>`      | `Bytes`        | `BYTEA`                                | `LONGBLOB`     | `BLOB`                                       |
+| `VarBinary<N>` | `VarBinary(N)` | `BYTEA CHECK (octet_length(col) <= N)` | `VARBINARY(N)` | `BLOB CHECK (length(CAST(col AS BLOB)) <= N)` |
+| `[u8; N]`      | `Binary(N)`    | `BYTEA CHECK (octet_length(col) = N)`  | `BINARY(N)`    | `BLOB CHECK (length(CAST(col AS BLOB)) = N)`  |
 
 `VarChar<N>` holds at most `N` characters and `VarBinary<N>` at most `N`
 bytes: `VarChar::<N>::new(..)` and `VarBinary::<N>::new(..)` (and `TryFrom`,
@@ -360,16 +360,28 @@ by construction, for hashes, tokens and keys. Decoding is checked too: a
 stored value longer than `N`, or a `[u8; N]` column value of any other length,
 fails with a `DecodeError` instead of being truncated or padded.
 
-PostgreSQL has no length-limited binary type, so `VarBinary(N)` and
-`Binary(N)` are `BYTEA` with an inline column `CHECK` on `octet_length`. The
-check keeps the database's own guarantee equal to MySQL's `VARBINARY(N)` and
-`BINARY(N)` for rows written outside rupa (raw SQL, other clients), which the
-entity could otherwise not decode. It is part of the column, so it is created
-with `CREATE TABLE` and `ADD COLUMN`, follows a column rename and is dropped
-with the column; PostgreSQL names it `<table>_<column>_check`. The checksum
-covers the `ColumnType`, not the rendered SQL, so it identifies the check too.
-SQLite declares no lengths for text or blobs, so there the bound is enforced in
-Rust only, as for `VarChar<N>`.
+PostgreSQL has no length-limited binary type, and SQLite declares no lengths
+at all, so a bound the type cannot carry is an inline column `CHECK` instead.
+The check keeps the database's own guarantee equal to MySQL's `VARCHAR(N)`,
+`VARBINARY(N)` and `BINARY(N)` for rows written outside rupa (raw SQL, other
+clients), which the entity could otherwise not decode. It is part of the
+column, so it is created with `CREATE TABLE` and `ADD COLUMN`, follows a
+column rename and is dropped with the column; PostgreSQL names it
+`<table>_<column>_check`. The checksum covers the `ColumnType`, not the
+rendered SQL, so it identifies the check too, and no recorded checksum
+changes: a table created before SQLite had these checks keeps working without
+them.
+
+SQLite stores any value in any column, and its `length()` counts the
+characters of `TEXT` but the bytes of a `BLOB`. A byte bound therefore casts
+to `BLOB` first, which counts the bytes of text stored there too. A `VarChar`
+bound counts characters, so sixteen two-byte characters fit a `VarChar<16>`;
+a blob stored in that column is held to `N` bytes. SQLite's `length()` of text
+stops at the first NUL character, so text with an embedded NUL written outside
+rupa can pass the check and then fail to decode. MySQL refuses a longer value
+but pads a shorter one written to `BINARY(N)` with zero bytes, so a short
+`[u8; N]` written outside rupa reads back padded; PostgreSQL and SQLite refuse
+it.
 
 Because the handle carries the length, `Index::on("users_email", User::EMAIL)`,
 a unique index over a `VarBinary<N>` or `[u8; N]` field and a primary key over
@@ -383,8 +395,8 @@ or `ColumnDef::new("key", ColumnType::VarBinary(16))`.
 
 Comparisons take plain values without wrapping: `Post::SLUG.eq("x")` and
 `.in_(["a", "b"])` on a `VarChar<N>` column, `Token::KEY.eq(&bytes[..])` on a
-`VarBinary<N>` column (any `&str`, `String`, `&[u8]` or `Vec<u8>`, through
-`IntoOperand`). A comparison never stores its operand, so it is not held to the
+`VarBinary<N>` or `[u8; N]` column (any `&str`, `String`, `&[u8]` or
+`Vec<u8>`, through `IntoOperand`). A comparison never stores its operand, so it is not held to the
 column's length: a longer value matches nothing. Writes (`set`, `set_expr`,
 inserted values) only take the bounded type itself, so a value is always
 checked before any statement runs.
