@@ -162,6 +162,21 @@ impl<const N: usize> IntoOperand<VarBinary<N>> for Vec<u8> {
     }
 }
 
+/// Compares a `[u8; N]` column with a byte slice of any length; one of
+/// another length matches nothing.
+impl<const N: usize> IntoOperand<[u8; N]> for &[u8] {
+    fn into_operand(self) -> ExprNode {
+        ExprNode::Param(Value::Bytes(self.to_vec()))
+    }
+}
+
+/// Compares a `[u8; N]` column with owned bytes.
+impl<const N: usize> IntoOperand<[u8; N]> for Vec<u8> {
+    fn into_operand(self) -> ExprNode {
+        ExprNode::Param(Value::Bytes(self))
+    }
+}
+
 impl<const N: usize> ScalarColumn for VarBinary<N> {
     type Base = Self;
     const SQL_TYPE: SqlType = SqlType::Bytes;
