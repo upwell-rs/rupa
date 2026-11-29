@@ -11,6 +11,8 @@ pub mod chrono_text;
 pub mod column;
 pub mod config;
 pub mod connection;
+#[cfg(feature = "decimal")]
+pub mod decimal;
 pub mod dialect;
 /// Entities: tables, their ids and row decoding.
 pub mod entity;
@@ -90,6 +92,8 @@ pub use column::{
 };
 pub use config::{DbConfig, PoolConfig};
 pub use connection::{Connection, DynConnection, OpenTransaction, RepoOn, TxEnd};
+#[cfg(feature = "decimal")]
+pub use decimal::{Decimal, DecimalError};
 pub use dialect::{
     Capability, Dialect, DialectId, DslAvailable, DynDialect, Memory, MySql, Postgres, Sqlite,
     Supports,

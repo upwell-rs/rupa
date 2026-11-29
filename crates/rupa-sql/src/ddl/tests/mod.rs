@@ -10,6 +10,7 @@ mod bounded_bytes;
 mod check_restrictions;
 mod classes;
 mod constraints;
+mod decimals;
 mod expressions;
 mod indexes;
 mod key_parts;

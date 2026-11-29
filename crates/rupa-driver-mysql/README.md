@@ -17,6 +17,7 @@ Connections set `CLIENT_FOUND_ROWS` so updates report matched rows as Postgres d
 | feature | adds |
 |---|---|
 | `chrono`, `uuid` (default) | date/time and UUID columns |
+| `decimal` | `Decimal<P, S>` columns |
 | `pool` | `MySqlPool` on r2d2 |
 | `dynamic` | `MySqlDriver`, the registry entry (implies `pool`) |
 | `migrations` | `rupa_migrate::sync::Session` on `MySqlExecutor` |

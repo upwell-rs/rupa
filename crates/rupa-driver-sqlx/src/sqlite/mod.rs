@@ -4,7 +4,8 @@
 //! Values are stored as `rupa-driver-rusqlite` stores them, so a database
 //! file can be used by either driver: integers and booleans as `INTEGER`,
 //! floats as `REAL`, UUIDs as hyphenated text, dates and times as ISO-8601
-//! text with microseconds (`DateTime<Utc>` with a `Z`), JSON as text.
+//! text with microseconds (`DateTime<Utc>` with a `Z`), JSON as text, and
+//! `Decimal<P, S>` as the scaled `INTEGER` `value * 10^S`.
 //!
 //! The registry driver is `sqlx-sqlite`, for `sqlite:` URLs (read as
 //! [`SqliteTarget`](rupa_core::config::SqliteTarget) reads them; an in-memory database gets a single
@@ -66,6 +67,13 @@ impl Backend for sqlx::Sqlite {
             #[cfg(feature = "chrono")]
             Value::TimestampTz(v) => args.add(chrono_text::format_timestamp_tz(v)),
             Value::Json(v) => args.add(v.to_string()),
+            #[cfg(feature = "decimal")]
+            Value::Decimal(v) => match i64::try_from(v.mantissa()) {
+                Ok(scaled) => args.add(scaled),
+                Err(_) => {
+                    Err(format!("{v} has more digits than SQLite's scaled integer holds").into())
+                }
+            },
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }
@@ -115,6 +123,7 @@ fn convert(stored: &Stored, want: SqlType, index: usize) -> Result<Value, RowErr
     Ok(match (want, stored) {
         (SqlType::Bool, Stored::Integer(n)) => Value::Bool(*n != 0),
         (SqlType::I16 | SqlType::I32 | SqlType::I64, Stored::Integer(n)) => int(*n, want, index)?,
+        (SqlType::Decimal, Stored::Integer(n)) => Value::I64(*n),
         (SqlType::F32, Stored::Real(f)) => Value::F32(*f as f32),
         (SqlType::F32, Stored::Integer(n)) => Value::F32(*n as f32),
         (SqlType::F64, Stored::Real(f)) => Value::F64(*f),

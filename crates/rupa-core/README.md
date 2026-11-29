@@ -49,6 +49,7 @@ methods stay unboxed: they call `Connection::run` directly.
 | feature | adds |
 |---|---|
 | `chrono`, `uuid` (default) | date/time and UUID `Value`s and column types; `chrono_text` |
+| `decimal` | `Decimal<P, S>`, exact decimals on `rust_decimal` (at most 28 digits), and `Value::Decimal` |
 | `async` | async executors, transactions, pools, repositories, `BoxFuture` |
 | `dynamic` | `erased` (boxed executors); with `async`, `registry` (`Registry`, `Driver`, `Database`) |
 | `r2d2` | `pool::r2d2`: builder, status and the `r2d2_pool!` macro for sync drivers |

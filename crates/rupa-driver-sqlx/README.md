@@ -19,6 +19,7 @@ With `migrations`, every enabled database's executor is a `rupa_migrate::asynchr
 | feature | adds |
 |---|---|
 | `chrono`, `uuid` (default) | date/time and UUID columns |
+| `decimal` | `Decimal<P, S>` columns |
 | `postgres`, `mysql` | those databases |
 | `sqlite` / `sqlite-unbundled` | SQLite compiled in / linked from the system |
 | `pool` | `SqlxPool` on deadpool (tokio) |

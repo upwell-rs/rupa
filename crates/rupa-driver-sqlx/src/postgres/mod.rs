@@ -67,6 +67,8 @@ impl Backend for sqlx::Postgres {
             #[cfg(feature = "chrono")]
             Value::TimestampTz(v) => args.add(*v),
             Value::Json(v) => args.add(sqlx::types::Json(v)),
+            #[cfg(feature = "decimal")]
+            Value::Decimal(v) => args.add(*v),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }
@@ -118,7 +120,9 @@ impl Backend for sqlx::Postgres {
                 get!(chrono::DateTime<chrono::Utc>).map_or(null, Value::TimestampTz)
             }
             SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
-            #[cfg(not(all(feature = "chrono", feature = "uuid")))]
+            #[cfg(feature = "decimal")]
+            SqlType::Decimal => get!(rust_decimal::Decimal).map_or(null, Value::Decimal),
+            #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
             other => return Err(RowError::not_enabled(other)),
         })
     }
@@ -156,7 +160,9 @@ fn null(args: &mut PgArguments, ty: SqlType) -> Result<(), BoxDynError> {
         #[cfg(feature = "chrono")]
         SqlType::TimestampTz => args.add(None::<chrono::DateTime<chrono::Utc>>),
         SqlType::Json => args.add(None::<sqlx::types::Json<serde_json::Value>>),
-        #[cfg(not(all(feature = "chrono", feature = "uuid")))]
+        #[cfg(feature = "decimal")]
+        SqlType::Decimal => args.add(None::<rust_decimal::Decimal>),
+        #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
         other => Err(RowError::not_enabled(other).into()),
     }
 }
