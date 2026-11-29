@@ -69,7 +69,9 @@ impl Insert {
             | ExprNode::Column(_)
             | ExprNode::Param(_)
             | ExprNode::JsonPath { .. } => Ok(()),
-            ExprNode::Unary(_, inner) | ExprNode::Cast(inner, _) => self.check_excluded(inner),
+            ExprNode::Unary(_, inner)
+            | ExprNode::Cast(inner, _)
+            | ExprNode::VarCharCast(inner, _) => self.check_excluded(inner),
             ExprNode::Binary(_, l, r) | ExprNode::RawOp(_, l, r) => {
                 self.check_excluded(l)?;
                 self.check_excluded(r)

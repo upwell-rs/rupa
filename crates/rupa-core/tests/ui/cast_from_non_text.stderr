@@ -1,0 +1,26 @@
+error[E0277]: `i64` is not text
+ --> tests/ui/cast_from_non_text.rs:7:22
+  |
+7 |     let _ = User::ID.cast::<VarChar<8>>();
+  |                      ^^^^ the trait `rupa_core::Text` is not implemented for `i64`
+  |
+  = note: text functions and text casts take `String` or `VarChar<N>`
+help: the following other types implement trait `rupa_core::Text`
+ --> src/value.rs
+  |
+  | impl Text for String {}
+  | ^^^^^^^^^^^^^^^^^^^^ `String`
+  |
+ ::: src/varchar/mod.rs
+  |
+  | impl<const N: usize> Text for VarChar<N> {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa_core::VarChar<N>`
+note: required by a bound in `rupa_core::ExprOps::cast`
+ --> src/expr.rs
+  |
+  | pub trait ExprOps: Sized {
+...
+  |     fn cast<C: CastTarget>(self) -> Expr<C>
+  |     where
+  |         Base<Self::Ty>: Text,
+  |                         ^^^^ required by this bound in `ExprOps::cast`

@@ -19,6 +19,8 @@
 //! - Every isolation level is accepted: SQLite transactions are serializable,
 //!   which satisfies any requested level.
 
+use std::fmt::Write as _;
+
 use rupa_core::ir::{PathSeg, TxStatement};
 use rupa_core::{Capability, DialectId, SqlType};
 
@@ -64,6 +66,16 @@ impl Syntax for Sqlite {
             }
         };
         Ok(format!("CAST({inner} AS {target})"))
+    }
+
+    /// `substr(x, 1, N)`: SQLite's `CAST(x AS VARCHAR(N))` ignores the
+    /// length, and `substr` counts characters.
+    fn varchar_cast_open(&self, out: &mut String) {
+        out.push_str("substr(");
+    }
+
+    fn varchar_cast_close(&self, len: u32, out: &mut String) {
+        let _ = write!(out, ", 1, {len})");
     }
 
     /// `"col" ->> '$."a"[0]'`: SQLite's `->>` already yields SQL `NULL` for a

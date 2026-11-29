@@ -223,25 +223,31 @@ fn a_hand_built_clause_carries_no_sole_key_proof() {
 
 #[test]
 fn check_conflict_finds_excluded_inside_expressions() {
-    let nested = ExprNode::Binary(
-        crate::ir::BinOp::And,
-        Box::new(ExprNode::Param(Value::Bool(true))),
-        Box::new(ExprNode::Excluded("value")),
-    );
-    let insert = upsert(
-        &["key"],
-        1,
-        conflict(
-            columns(&["key"]),
-            ConflictAction::Update(vec![("value", nested)]),
-            false,
+    let nested = [
+        ExprNode::Binary(
+            crate::ir::BinOp::And,
+            Box::new(ExprNode::Param(Value::Bool(true))),
+            Box::new(ExprNode::Excluded("value")),
         ),
-    );
+        ExprNode::VarCharCast(Box::new(ExprNode::Excluded("value")), 8),
+    ];
 
-    assert_eq!(
-        insert.check_conflict(),
-        Err(ConflictError::NotInserted { column: "value" })
-    );
+    for node in nested {
+        let insert = upsert(
+            &["key"],
+            1,
+            conflict(
+                columns(&["key"]),
+                ConflictAction::Update(vec![("value", node)]),
+                false,
+            ),
+        );
+
+        assert_eq!(
+            insert.check_conflict(),
+            Err(ConflictError::NotInserted { column: "value" })
+        );
+    }
 }
 
 #[test]

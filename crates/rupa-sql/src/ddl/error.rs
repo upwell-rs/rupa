@@ -328,8 +328,12 @@ pub enum IndexRefusal {
         ty: ColumnType,
     },
     /// An expression whose result type the dialect cannot index without a
-    /// length.
-    #[error("an expression of type {ty:?} has no length and cannot be indexed")]
+    /// length. Text is bounded by building it from `VarChar<N>` inputs, or by
+    /// `.cast::<VarChar<N>>()`.
+    #[error(
+        "an expression of type {ty:?} has no length and cannot be indexed{}",
+        bounded_by(.ty)
+    )]
     UnboundedExpr {
         /// The expression's result type.
         ty: ColumnType,
@@ -366,6 +370,17 @@ fn qualified(table: &TableRef) -> String {
     match table.schema {
         Some(schema) => format!("{schema}.{}", table.name),
         None => table.name.to_owned(),
+    }
+}
+
+/// How an expression of unbounded type `ty` gets a length, if it can.
+fn bounded_by(ty: &ColumnType) -> &'static str {
+    match ty {
+        ColumnType::Text => {
+            "; build it from `VarChar<N>` inputs, or bound it with `.cast::<VarChar<N>>()`"
+        }
+        ColumnType::Bytes => "; build it from `VarBinary<N>` inputs",
+        _ => "",
     }
 }
 

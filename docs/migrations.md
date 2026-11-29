@@ -679,6 +679,7 @@ migration applied there; targets on other engines are unaffected. See
 |---|---|---|---|
 | expression part | `((expr))` | `((expr))` | `((expr))`, functional key part |
 | expression of unbounded `Text`, `Bytes` or `Json` type | yes | yes | refused: `IndexRefusal::UnboundedExpr` |
+| `.cast::<VarChar<N>>()` | `CAST(x AS varchar(N))` | `substr(x, 1, N)` | `CAST(LEFT(x, N) AS CHAR(N) CHARACTER SET utf8mb4)` |
 | partial index (`WHERE`) | yes | yes | refused: `IndexRefusal::Partial` |
 
 MySQL refuses an index expression whose result type is unbounded because its
@@ -686,8 +687,34 @@ functional key parts cannot be `TEXT`, `BLOB` or `JSON`. The type is the
 expression's Rust type. The DSL text functions `lower` and `upper` give back
 the text type they are given, as MySQL types them: `lower` of a `VarChar<64>`
 column is a `VarChar<64>` expression, which MySQL indexes, and `lower` of a
-`String` column stays `String`, which it refuses. Numeric expressions are
-built too. Casting to a bounded type is not offered yet.
+`String` column stays `String`, which it refuses; the refusal names both
+remedies. Numeric expressions are built too.
+
+A text expression whose length really changes gets a bound from an explicit
+cast: `lower(Account::NICK).cast::<VarChar<64>>()` is an `Expr<VarChar<64>>`,
+indexed on MySQL and checked like any DDL expression (its operand is refused
+for the same aggregates, volatile functions and foreign columns). Its checksum
+records the target length, so changing `N` changes the plan. Longer text keeps
+its first `N` characters on every engine, as PostgreSQL's explicit cast does:
+
+- PostgreSQL's `CAST(x AS varchar(N))` truncates silently.
+- MySQL's bare `CAST(x AS CHAR(N))` truncates with a warning when read, but in
+  strict mode rejects the write of a functional index part
+  (`ERROR 3751: Data truncated for functional index`), so the same value
+  would read cut and fail to store. rupa cuts with `LEFT` first, so neither
+  happens. It also names the character set, so the indexed type never
+  depends on the session that ran the DDL.
+- SQLite's `CAST(x AS VARCHAR(N))` ignores the length, so the cast is
+  rendered as `substr(x, 1, N)`.
+
+A unique index over a cast therefore enforces uniqueness of the first `N`
+characters. It never admits two rows whose whole values are equal, but two
+values that share their first `N` characters collide even when they differ
+later, with the database's duplicate-key error. Choose `N` at least as long
+as the text can be, or index a `VarChar<N>` column (or a function of one)
+directly, which needs no cast. Truncation was chosen over an error because no
+engine can raise one from a cast inside an index expression consistently, and
+PostgreSQL, the reference, truncates.
 
 ### Constraints
 

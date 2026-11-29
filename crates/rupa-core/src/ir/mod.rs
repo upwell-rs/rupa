@@ -330,6 +330,10 @@ pub enum ExprNode {
     },
     /// A cast to a SQL type.
     Cast(Box<ExprNode>, SqlType),
+    /// Text cast to text of at most `len` characters
+    /// (`.cast::<VarChar<N>>()`). Longer text keeps its first `len`
+    /// characters on every dialect, as PostgreSQL's cast does.
+    VarCharCast(Box<ExprNode>, u32),
     /// A DSL function call, lowered at render time.
     Dsl(DslCall),
     /// Infix operator; produced by DSL lowering.

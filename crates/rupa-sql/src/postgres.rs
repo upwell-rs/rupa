@@ -48,6 +48,15 @@ impl Syntax for Postgres {
         Ok(format!("CAST({inner} AS {})", cast_type(ty)))
     }
 
+    /// `CAST(x AS varchar(N))`: an explicit cast cuts longer text silently.
+    fn varchar_cast_open(&self, out: &mut String) {
+        out.push_str("CAST(");
+    }
+
+    fn varchar_cast_close(&self, len: u32, out: &mut String) {
+        let _ = write!(out, " AS varchar({len}))");
+    }
+
     fn tx(&self, statement: &TxStatement) -> Result<String, RenderError> {
         if let Some(sql) = common_tx(statement) {
             return Ok(sql);
