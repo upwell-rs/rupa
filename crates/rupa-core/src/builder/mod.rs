@@ -16,6 +16,8 @@ pub use raw::{RawBuilder, raw};
 pub use select::{SelectBuilder, get, select};
 pub use update::{UpdateBuilder, update};
 pub use upsert::{Assignment, ColumnSet, IntoAssignments, OnConflictBuilder, Upsert, excluded};
+#[doc(hidden)]
+pub use upsert::{UpsertEntity, upsert_entity};
 
 pub(crate) fn and_filter(filter: &mut Option<ExprNode>, cond: ExprNode) {
     *filter = Some(match filter.take() {

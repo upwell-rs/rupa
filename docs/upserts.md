@@ -88,7 +88,8 @@ is refused before it runs.
   `ConflictError::AmbiguousTarget` and does not guess. "Provably" means two
   things. First, the entity declares its unique keys:
   `#[entity(unique_keys("settings_stack_key" = (stack, key)))]`, or
-  `Relation::UNIQUE_KEYS` by hand. That list promises it is complete. Second,
+  `Relation::UNIQUE_KEYS` by hand. That list promises it is complete; an
+  empty `unique_keys()` promises the primary key is the only key. Second,
   after the primary key is set aside (when it is a generated identity the
   insert leaves out), exactly one key remains, and it is the target.
   - The form is the row alias:
@@ -125,7 +126,10 @@ pub trait Settings {
 ```
 
 - Use `on = field | (a, b)` or `on_constraint = "name"`, and `update = field | (a, b)` or
-  `do_nothing`.
-- The entity is `entity = T`, or the parameter's type when that is the entity.
-- Results: `u64` or `bool` (affected rows), `Upserted` (`outcome()`), or with
-  `returning` the stored row(s). The parameter is borrowed (`&Row`, `&[Row]`).
+  `do_nothing`. Each list takes at most 8 distinct fields.
+- The entity is `entity = T`, or the parameter's type when that is the
+  entity. A companion struct (an `Insertable` for the entity) needs
+  `entity = T`.
+- Results: `u64` or `bool` (affected rows), `Upserted` (`outcome()`, for one
+  row and without `returning`), or with `returning` the stored row(s). The
+  parameter is borrowed (`&Row`, `&[Row]`).

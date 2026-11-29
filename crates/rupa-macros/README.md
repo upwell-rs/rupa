@@ -47,10 +47,16 @@ the repository as an Upwell provider over that declared database.
 `#[entity(unique_keys(field, (a, b), "name" = (a, b)))]` declares the
 entity's unique keys besides the primary key (`Relation::UNIQUE_KEYS`).
 Declaring the list promises that it is complete. MySQL needs that promise
-before it can upsert, and the memory backend enforces the keys.
+before it can upsert, and the memory backend enforces the keys. An empty
+`unique_keys()` is that same promise: the primary key is the only key. A
+key repeated (as a set of fields), a field repeated within a key, the
+primary key itself, and a constraint name used twice are compile errors.
 `#[query(upsert, on = (a, b) | on_constraint = "name", update = (c) | do_nothing [, returning])]`
-declares an upsert method. It returns `u64`, `bool`, `Upserted`, or the
-stored row(s). See `docs/upserts.md`.
+declares an upsert method, with at most 8 distinct fields in `on` or
+`update`. It returns `u64`, `bool`, `Upserted` (one row only, without
+`returning`), or the stored row(s). The entity is the parameter's type
+unless `entity = T` names it, as a companion struct must. See
+`docs/upserts.md`.
 
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes
 and comments. Backslashes immediately before a closing or escaped quote are

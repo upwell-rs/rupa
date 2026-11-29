@@ -1,0 +1,5 @@
+error: this method takes exactly one parameter: the value(s) to insert or update
+  --> tests/ui/upsert_two_params.rs:10:13
+   |
+10 |     #[query(upsert, on = title, update = a)]
+   |             ^^^^^^

@@ -1,0 +1,5 @@
+error: `returning` given twice
+  --> tests/ui/upsert_returning_twice.rs:10:56
+   |
+10 |     #[query(upsert, on = title, update = a, returning, returning)]
+   |                                                        ^^^^^^^^^

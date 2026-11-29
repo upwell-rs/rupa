@@ -1,0 +1,5 @@
+error: at most 8 fields
+  --> tests/ui/upsert_too_many_fields.rs:10:72
+   |
+10 |     #[query(upsert, on = title, update = (id, title, a, b, c, d, e, f, g))]
+   |                                                                        ^

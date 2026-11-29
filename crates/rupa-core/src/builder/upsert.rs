@@ -296,5 +296,21 @@ impl<E: Entity, V> Upsert<E, V> {
     }
 }
 
+/// What `#[query(upsert)]` without `entity = ..` requires of its
+/// parameter's type: that it is the relation the upsert writes.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a relation, so the `upsert` cannot take its entity from the parameter",
+    label = "the parameter's type",
+    note = "for a companion struct, name the entity: `#[query(upsert, entity = MyEntity, ..)]`"
+)]
+pub trait UpsertEntity {}
+
+impl<T: Relation> UpsertEntity for T {}
+
+/// Checks [`UpsertEntity`] where `#[query(upsert)]` infers the entity.
+#[doc(hidden)]
+pub fn upsert_entity<T: UpsertEntity>() {}
+
 #[cfg(test)]
 mod tests;
