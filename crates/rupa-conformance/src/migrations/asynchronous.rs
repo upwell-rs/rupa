@@ -113,6 +113,9 @@ mod inspection {
 mod kinds {
     include!("cases/kinds.rs");
 }
+mod members {
+    include!("cases/members.rs");
+}
 mod nontransactional {
     include!("cases/nontransactional.rs");
 }

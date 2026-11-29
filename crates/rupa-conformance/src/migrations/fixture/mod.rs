@@ -14,6 +14,7 @@ mod decimal;
 mod expressions;
 mod kinds;
 mod lowering;
+mod members;
 mod schema;
 
 pub use bounded::{Credential, add_credential_tag, create_credentials};
@@ -45,6 +46,10 @@ pub use kinds::{
 };
 pub use lowering::{
     create_accounts_folded, create_accounts_folded_changed_on, create_accounts_folded_panicking_on,
+};
+pub use members::{
+    Member, NewMember, create_members_with_unique_cast_display,
+    create_members_with_unique_lower_nick,
 };
 pub use schema::{
     Author, Meta, Post, add_pinned, create_tables, create_tables_with_explicit_method,
