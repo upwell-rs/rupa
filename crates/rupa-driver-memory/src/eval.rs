@@ -328,7 +328,7 @@ fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
         SqlType::Decimal => match &v {
             Value::Decimal(d) => Some(Value::Decimal(*d)),
             other => text
-                .and_then(rupa_core::decimal::parse_digits)
+                .and_then(|t| rupa_core::decimal::parse_digits(t).ok())
                 .or_else(|| {
                     rupa_core::decimal::rust_decimal::Decimal::try_from_i128_with_scale(
                         int(other)?,
