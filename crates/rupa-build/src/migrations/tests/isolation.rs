@@ -48,6 +48,13 @@ fn self_contained_migrations_and_external_crates_are_allowed() {
             "fn f() { let v = vec![self::g()]; }\nfn g() {}",
             Layout::File,
         ),
+        (
+            "const S: &str = include_str!(\".words.txt\");\nconst D: &[u8] = include_bytes!(\"data/.seed\");",
+            Layout::Directory {
+                depth: 1,
+                relative: &nested,
+            },
+        ),
     ];
 
     for (source, layout) in cases {
@@ -138,14 +145,6 @@ fn reaching_application_code_or_foreign_files_is_rejected() {
             "#[app::audited(crate::db::Note)]\nfn up() {}",
             Layout::File,
             Violation::CratePath("crate::db::Note".into()),
-        ),
-        (
-            "const S: &str = include_str!(\".words.txt\");",
-            Layout::Directory {
-                depth: 1,
-                relative: &nested,
-            },
-            Violation::Include(".words.txt".into()),
         ),
         (
             "macro_rules! m { () => { $crate::Note } }",

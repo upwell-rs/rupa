@@ -52,6 +52,15 @@ const GENERATED_DIR: &str = "rupa-migrations";
 /// creates the state of every incremental at or below its version, which it
 /// covers instead of running them. Unrecognized entries and invalid
 /// frontmatter fail the build; dotfiles are ignored.
+///
+/// A SQL migration's checksum covers its script, and a planned Rust
+/// migration's its plan. A scripted Rust migration's code is never
+/// checksummed: its metadata identifies it, so editing an applied one does
+/// not block `apply`. Its files are still checked for isolation: a scripted
+/// migration may not reach application code (`crate::`, `super::` above its
+/// root), point a module elsewhere with `#[path]`, or include a file outside
+/// its directory, because such code changes behind an applied migration's
+/// back.
 #[derive(Debug, Clone)]
 pub struct Migrations {
     stream: String,

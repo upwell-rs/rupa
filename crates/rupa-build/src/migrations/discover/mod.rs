@@ -17,7 +17,7 @@ const SQL_MARKER: &str = "--";
 const RUST_MARKER: &str = "//!";
 const RUST_ROOT: &str = "mod.rs";
 
-/// One discovered migration with the exact bytes its checksum covers.
+/// One discovered migration: its metadata and how it executes.
 #[derive(Debug)]
 pub(super) struct Artifact {
     pub(super) version: Version,
@@ -36,17 +36,18 @@ pub(super) enum Body {
     /// A planned script; its inputs are the executed SQL and, when a
     /// `.down.sql` file pairs with it, the down script.
     Sql { up: Input, down: Option<Input> },
-    /// A compiled module rooted at `module`. A scripted migration carries its
-    /// whole file closure; a planned one is identified by its plan instead.
+    /// A compiled module rooted at `module`, whose code is never hashed: a
+    /// planned migration is identified by its plan and a scripted one by its
+    /// metadata. `source` is the root's logical path, shown in reports.
     /// `kind.down` marks a scripted migration whose impl defines `down`.
     Rust {
         module: PathBuf,
-        inputs: Vec<Input>,
+        source: String,
         kind: Kind,
     },
 }
 
-/// A logical input path and its hashed contents.
+/// A logical SQL input path and its hashed contents.
 #[derive(Debug)]
 pub(super) struct Input {
     pub(super) path: String,
@@ -186,16 +187,19 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
 
             (split.header(path)?, Body::Sql { up, down: None })
         }
-        Entry::RustFile(_) | Entry::RustDir(_) if kind.planned => planned_body(&root, path)?,
+        Entry::RustFile(_) | Entry::RustDir(_) if kind.planned => {
+            planned_body(&root, path, file_name)?
+        }
         Entry::RustFile(_) => {
-            let (header, input) = rust_input(path, file_name.to_owned(), Layout::File)?;
+            let source = file_name.to_owned();
+            let header = rust_header(path, &source, Layout::File)?;
             let module = path.to_path_buf();
 
             (
                 header,
                 Body::Rust {
                     module,
-                    inputs: vec![input],
+                    source,
                     kind,
                 },
             )
@@ -233,41 +237,37 @@ fn down_input(path: &Path) -> Result<Input, Error> {
     Input::new(file_name.to_owned(), split.body, path)
 }
 
+/// A scripted directory migration. Every Rust file in it is checked for
+/// isolation; other files are left to the code that includes them.
 fn rust_dir(dir: &Path, prefix: &str, kind: Kind) -> Result<(Header, Body), Error> {
     let module = dir.join(RUST_ROOT);
+    let source = format!("{prefix}/{RUST_ROOT}");
     let mut root = None;
-    let mut inputs = Vec::new();
 
     if !module.is_file() {
         return Err(Error::Name(dir.to_path_buf()));
     }
 
     for (path, relative) in files(dir)? {
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+
         let logical = format!("{prefix}/{}", relative.join("/"));
+        let depth = relative.len() - usize::from(relative.last().is_some_and(|f| f == RUST_ROOT));
+        let header = rust_header(
+            &path,
+            &logical,
+            Layout::Directory {
+                depth,
+                relative: &relative,
+            },
+        )?;
 
-        if path.extension().is_some_and(|e| e == "rs") {
-            let depth =
-                relative.len() - usize::from(relative.last().is_some_and(|f| f == RUST_ROOT));
-            let (header, input) = rust_input(
-                &path,
-                logical,
-                Layout::Directory {
-                    depth,
-                    relative: &relative,
-                },
-            )?;
-
-            if depth == 0 {
-                root = Some(header);
-            } else if header.frontmatter.is_some() {
-                return Err(Error::HelperFrontmatter(path));
-            }
-
-            inputs.push(input);
-        } else {
-            let contents = read(&path)?;
-
-            inputs.push(Input::new(logical, &contents, &path)?);
+        if depth == 0 {
+            root = Some(header);
+        } else if header.frontmatter.is_some() {
+            return Err(Error::HelperFrontmatter(path));
         }
     }
 
@@ -277,7 +277,7 @@ fn rust_dir(dir: &Path, prefix: &str, kind: Kind) -> Result<(Header, Body), Erro
         header,
         Body::Rust {
             module,
-            inputs,
+            source,
             kind,
         },
     ))
@@ -293,21 +293,21 @@ fn rust_kind(root: &Path, logical: &str, name: &str) -> Result<Kind, Error> {
     kind::kind(logical, &read(root)?, &pascal(name))
 }
 
-/// A planned Rust migration: its root's header, and no hashed inputs.
-fn planned_body(root: &Path, module: &Path) -> Result<(Header, Body), Error> {
-    let source = read(root)?;
-    let header = header::split(&source, RUST_MARKER).header(root)?;
-    let module = if module.is_dir() {
-        root.to_path_buf()
+/// A planned Rust migration: its root's header; its plan identifies it.
+fn planned_body(root: &Path, module: &Path, file_name: &str) -> Result<(Header, Body), Error> {
+    let text = read(root)?;
+    let header = header::split(&text, RUST_MARKER).header(root)?;
+    let (module, source) = if module.is_dir() {
+        (root.to_path_buf(), format!("{file_name}/{RUST_ROOT}"))
     } else {
-        module.to_path_buf()
+        (module.to_path_buf(), file_name.to_owned())
     };
 
     Ok((
         header,
         Body::Rust {
             module,
-            inputs: Vec::new(),
+            source,
             kind: Kind {
                 planned: true,
                 down: false,
@@ -316,15 +316,14 @@ fn planned_body(root: &Path, module: &Path) -> Result<(Header, Body), Error> {
     ))
 }
 
-fn rust_input(path: &Path, logical: String, layout: Layout<'_>) -> Result<(Header, Input), Error> {
+/// The header of a scripted migration's Rust file, once its code is checked
+/// for isolation.
+fn rust_header(path: &Path, logical: &str, layout: Layout<'_>) -> Result<Header, Error> {
     let source = read(path)?;
 
-    isolation::check(&logical, &source, layout)?;
+    isolation::check(logical, &source, layout)?;
 
-    let split = header::split(&source, RUST_MARKER);
-    let input = Input::new(logical, split.body, path)?;
-
-    Ok((split.header(path)?, input))
+    header::split(&source, RUST_MARKER).header(path)
 }
 
 /// Every regular file below `dir`, with its path components relative to `dir`.

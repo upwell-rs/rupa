@@ -10,9 +10,9 @@ const DOWN: &str = "down";
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Kind {
     /// It implements `PlannedMigration` at the root's top level. Planned
-    /// migrations are identified by their plan, so they need neither a
-    /// hashed source closure nor isolation from shared application code;
-    /// their down plan comes from that impl.
+    /// migrations are identified by their plan, which is exactly what runs,
+    /// so they need no isolation from shared application code; their down
+    /// plan comes from that impl.
     pub(super) planned: bool,
     /// Its `Migration` impl defines `down`: the migration is reversible.
     pub(super) down: bool,
