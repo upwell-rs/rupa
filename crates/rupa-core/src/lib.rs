@@ -123,7 +123,7 @@ pub use security::{SecureTransactional, SecureTx, SecurityContext};
 #[cfg(feature = "async")]
 pub use tx::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
 pub use tx::{IsolationLevel, Transaction, Transactional, Tx, TxConnection, TxOptions};
-pub use value::{Json, ScalarColumn, SqlType, Value};
+pub use value::{Comparable, Json, ScalarColumn, SqlType, Value};
 pub use varchar::{TooLong, VarChar};
 
 /// The names most code needs: `use rupa_core::prelude::*`.

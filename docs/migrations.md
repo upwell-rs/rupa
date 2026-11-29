@@ -557,6 +557,10 @@ scalar is expected: literal tables (`schema::column::<Json<Meta>>("doc")`),
 bound values and expression results. `Option<Json<T>>` stores `None` as SQL
 `NULL`, `Json<Option<T>>` as JSON `null`. Its column takes `Gin` and
 `JsonbPathOps`; JSON path access (`.path(..)`) needs a plain serde field.
+A `Json<T>` column takes `is_null` and `is_not_null`, but no comparison or
+ordering: PostgreSQL compares `jsonb`, MySQL bytes and SQLite the serialized
+text, so `doc = ?` would answer differently on each. `Json<T>` is therefore
+not `Comparable`, and `Doc::BODY.eq(..)` does not compile.
 
 ### Expression and partial indexes
 
@@ -729,8 +733,11 @@ native type and decode it back. That holds for a text-like kind such as
 `BigText` (`TEXT`, `MEDIUMTEXT`, `CLOB` with a text codec): implement
 `ScalarColumn` next to `ColumnKind`, pointing `COLUMN_TYPE` at the spec, and
 the type is an entity field, so `Table::of::<E>()`, `ColumnDef::of(..)`,
-`schema::column::<T>(name)`, inserts, equality filters and selects all work.
-Both impls are written by hand: the codec cannot be derived from the spec.
+`schema::column::<T>(name)`, inserts and selects all work. Comparisons and
+ordering (`eq`, `lt`, `in_`, `asc`, ..) also need `impl Comparable for BigText
+{}`, a promise that its values compare the same way on every dialect it
+targets. Both impls are written by hand: the codec cannot be derived from the
+spec.
 
 ```rust,ignore
 struct BigText(String);
@@ -748,6 +755,9 @@ impl ScalarColumn for BigText {
     const COLUMN_TYPE: ColumnType = Self::SPEC.column_type();
     // to_value / from_value
 }
+
+// Text compares as text everywhere: filters and ordering work.
+impl Comparable for BigText {}
 ```
 
 A kind whose native type needs a cast does not round-trip yet: PostgreSQL infers

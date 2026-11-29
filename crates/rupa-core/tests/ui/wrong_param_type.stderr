@@ -18,5 +18,5 @@ note: required by a bound in `rupa_core::ExprOps::eq`
   |
   | pub trait ExprOps: Sized {
 ...
-  |     fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+  |     fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprOps::eq`
