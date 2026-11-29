@@ -329,11 +329,10 @@ impl<DB: Backend> SqlxExecutor<DB> {
         let mut conn = self.lock().await;
 
         self.clean_on(&mut conn).await?;
-        self.locks.before(statement);
-
+        let sending = self.locks.before(statement);
         let result = lock_timed_out(statement, self.run_on(&mut conn, statement, expect).await);
 
-        self.locks.after(statement, result)
+        sending.after(result)
     }
 
     /// Runs `statement` on the locked `conn`. Rendered SQL is cached by

@@ -165,11 +165,10 @@ impl MySqlExecutor {
         let mut conn = self.lock();
 
         self.clean_on(&mut conn)?;
-        self.locks.before(statement);
-
+        let sending = self.locks.before(statement);
         let result = self.run_on(&mut conn, statement, expect);
 
-        self.locks.after(statement, result)
+        sending.after(result)
     }
 
     /// Runs `statement` on the locked `conn`.

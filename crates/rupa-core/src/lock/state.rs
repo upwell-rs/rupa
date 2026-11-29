@@ -32,17 +32,19 @@ use crate::value::{SqlType, Value};
 ///   memory backend) a transaction-scoped lock is a session lock that this
 ///   state releases when its transaction or savepoint ends, as PostgreSQL
 ///   does: the driver calls [`before`](Self::before) and
-///   [`after`](Self::after) around every statement and
+///   [`Sending::after`] around every statement and
 ///   [`after_control`](Self::after_control) after every transaction-control
-///   statement, then flushes.
+///   statement, then flushes. Such a lock is a counted session lock, so an
+///   acquisition whose answer never arrives (its future was cancelled)
+///   poisons the connection, as a session acquisition does.
 ///
 /// ```ignore
 /// fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, MyError> {
 ///     let conn = self.lock();
 ///     self.clean_on(&conn)?;              // owed rollback, then `self.locks.flush(..)`
-///     self.locks.before(statement);
+///     let sending = self.locks.before(statement);
 ///     let result = self.run_on(&conn, statement, expect);
-///     self.locks.after(statement, result)
+///     sending.after(result)
 /// }
 /// ```
 ///
@@ -177,46 +179,39 @@ impl LockState {
         Ok(())
     }
 
-    /// Call before sending `statement`. An emulated transaction-scoped lock
-    /// is recorded before it is sent, so a lock whose answer never arrives
-    /// (its future was cancelled) is still released when the transaction
-    /// ends.
-    pub fn before(&self, statement: &Statement) {
-        let Some(key) = self.emulated_acquire(statement) else {
-            return;
-        };
-        let mut inner = self.inner();
-
-        if inner.open {
-            let depth = inner.depth;
-
-            inner.held.push((depth, key));
+    /// Call before sending `statement`, and pass its result to
+    /// [`Sending::after`]. Dropping the [`Sending`] of an emulated
+    /// transaction-scoped acquisition without an answer (its future was
+    /// cancelled) [poisons](Self::poison) the connection: the lock may or
+    /// may not have been taken, and releasing it on a guess could drop a
+    /// session's own hold of the same key.
+    pub fn before<'s>(&'s self, statement: &'s Statement) -> Sending<'s> {
+        Sending {
+            state: self,
+            statement,
+            emulated: self.emulated_acquire(statement).is_some(),
         }
     }
 
-    /// Call with the result of sending `statement`. Forgets an emulated
-    /// lock that was not acquired; one acquired outside a transaction is
-    /// released at once, as PostgreSQL's would be.
-    pub fn after<E: From<ResultError>>(
+    /// Records the answer to an emulated acquisition of `key`: an acquired
+    /// lock is released when its transaction or savepoint ends, or at once
+    /// outside a transaction, as PostgreSQL's would be.
+    fn answered<E: From<ResultError>>(
         &self,
-        statement: &Statement,
+        key: LockKey,
         result: Result<Outcome, E>,
     ) -> Result<Outcome, E> {
-        let Some(key) = self.emulated_acquire(statement) else {
-            return result;
-        };
         let acquired = result.and_then(|outcome| Ok(answer(outcome)?));
         let mut inner = self.inner();
 
-        match (&acquired, inner.open) {
-            (Ok(Some(true)), true) => {}
-            (Ok(Some(true)), false) => inner.owed.push_back(key),
-            (_, true) => {
-                if let Some(at) = inner.held.iter().rposition(|(_, held)| *held == key) {
-                    inner.held.remove(at);
-                }
+        if let Ok(Some(true)) = acquired {
+            if inner.open {
+                let depth = inner.depth;
+
+                inner.held.push((depth, key));
+            } else {
+                inner.owed.push_back(key);
             }
-            (_, false) => {}
         }
 
         drop(inner);
@@ -277,6 +272,42 @@ impl LockState {
                     },
             }) if self.emulated => Some(*key),
             _ => None,
+        }
+    }
+}
+
+/// A statement being sent, from [`LockState::before`]: pass its result to
+/// [`after`](Self::after).
+#[must_use = "pass the statement's result to `after`; dropped unanswered, an emulated lock acquisition poisons the connection"]
+#[derive(Debug)]
+pub struct Sending<'s> {
+    state: &'s LockState,
+    statement: &'s Statement,
+    /// Whether it is an emulated transaction-scoped acquisition, whose
+    /// answer must arrive.
+    emulated: bool,
+}
+
+impl Sending<'_> {
+    /// Call with the result of sending the statement. Records an emulated
+    /// lock that was acquired; returns the result, an emulated answer
+    /// normalized to a boolean.
+    pub fn after<E: From<ResultError>>(mut self, result: Result<Outcome, E>) -> Result<Outcome, E> {
+        let key = self.state.emulated_acquire(self.statement);
+
+        self.emulated = false;
+
+        match key {
+            Some(key) => self.state.answered(key, result),
+            None => result,
+        }
+    }
+}
+
+impl Drop for Sending<'_> {
+    fn drop(&mut self) {
+        if self.emulated {
+            self.state.poison();
         }
     }
 }

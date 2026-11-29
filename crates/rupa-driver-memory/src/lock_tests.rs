@@ -250,25 +250,52 @@ mod asynchronous {
         assert!(poisoned(pollster::block_on(second.clean())));
     }
 
-    #[test]
-    fn a_cancelled_transaction_lock_does_not_poison() {
+    /// Cancels a transaction `lock` (timed, or not) on `second` while
+    /// `first` holds the key. The memory backend emulates transaction scope
+    /// with session locks, as MySQL does, so it follows the session rule:
+    /// the connection is poisoned, and nothing is released on a guess.
+    fn cancelled_transaction_lock_poisons(name: &'static str, timeout: Option<Duration>) {
         let key = LockKey::new(STACK, 1);
         let (table, first, second) = sessions();
-        let _deadline = Deadline::new(
-            "a_cancelled_transaction_lock_does_not_poison",
-            LOCK_DEADLINE,
-        );
+        let _deadline = Deadline::new(name, LOCK_DEADLINE);
         let held = pollster::block_on(first.lock_session(key)).expect("taken");
         let tx = pollster::block_on(second.begin()).expect("begun");
 
-        cancel_after_one_poll(tx.lock(key));
-        pollster::block_on(tx.rollback()).expect("rolled back");
+        match timeout {
+            None => cancel_after_one_poll(tx.lock(key)),
+            Some(timeout) => cancel_after_one_poll(tx.lock_with_timeout(key, timeout)),
+        }
 
-        assert!(!second.is_dirty(), "the transaction's end settles it");
+        assert!(
+            poisoned(pollster::block_on(tx.try_lock(STACK.key(2)))),
+            "the enclosing transaction fails"
+        );
+        assert!(poisoned(pollster::block_on(tx.commit())));
+        assert!(second.is_dirty(), "the pool must clean it");
+        assert!(
+            poisoned(pollster::block_on(second.clean())),
+            "cleaning fails, so the pool discards it"
+        );
 
         pollster::block_on(held.unlock()).expect("released");
 
         assert_eq!(table.held(), 0);
+    }
+
+    #[test]
+    fn a_cancelled_transaction_lock_poisons_the_connection() {
+        cancelled_transaction_lock_poisons(
+            "a_cancelled_transaction_lock_poisons_the_connection",
+            None,
+        );
+    }
+
+    #[test]
+    fn a_cancelled_timed_transaction_lock_poisons_the_connection() {
+        cancelled_transaction_lock_poisons(
+            "a_cancelled_timed_transaction_lock_poisons_the_connection",
+            Some(LOCK_DEADLINE),
+        );
     }
 
     #[test]
