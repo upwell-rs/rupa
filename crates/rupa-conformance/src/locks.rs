@@ -18,8 +18,18 @@ use crate::deadline::{Deadline, LOCK_DEADLINE};
 
 const CONFORMANCE: LockNamespace = LockNamespace::new("conformance");
 
+/// A timed wait that must run out. Shorter than the waits in
+/// [`lock_waits`] and [`lock_waits_sync`], which run after it on the same
+/// connections: a `lock_timeout` that outlived its wait would fail them.
+const TIMEOUT: Duration = Duration::from_millis(100);
+
 fn key(case: &str, n: u32) -> LockKey {
     CONFORMANCE.key(format!("{case}/{n}"))
+}
+
+/// Whether `result` is `TxError::LockTimeout`.
+fn timed_out<T, E: Debug>(result: Result<T, E>) -> bool {
+    matches!(&result, Err(e) if format!("{e:?}").contains("LockTimeout"))
 }
 
 /// Runs every lock case on `a` and `b`, two connections to one database.
@@ -53,6 +63,7 @@ where
         lock_follows_savepoints,
         session_lock_outlives_transactions,
         session_lock_is_released_on_drop,
+        timed_waits_give_up,
     );
 }
 
@@ -259,6 +270,42 @@ where
     assert!(free(b, k).await, "released when the guard was dropped");
 }
 
+async fn timed_waits_give_up<E>(a: &E, b: &E)
+where
+    E: AsyncTransactional + AsyncTxConnection,
+    E::Error: From<TxError> + Debug,
+{
+    use rupa::lock::asynchronous::{Locking as _, SessionLocking as _};
+
+    let (k, other) = (key("timeout", 0), key("timeout", 1));
+    let holder = a.begin().await.expect("begun");
+
+    holder.lock(k).await.expect("taken");
+
+    let tx = b.begin().await.expect("begun");
+
+    assert!(timed_out(tx.lock_with_timeout(k, TIMEOUT).await));
+
+    tx.lock_with_timeout(other, TIMEOUT)
+        .await
+        .expect("a free key is taken at once");
+    tx.commit()
+        .await
+        .expect("the transaction survives a timed-out wait");
+
+    assert!(timed_out(b.lock_session_with_timeout(k, TIMEOUT).await));
+    assert!(free(b, other).await, "released with its transaction");
+
+    holder.commit().await.expect("committed");
+
+    let guard = b
+        .lock_session_with_timeout(k, TIMEOUT)
+        .await
+        .expect("taken once free");
+
+    guard.unlock().await.expect("unlocked");
+}
+
 /// Polls `first` and `second` together until both finish.
 async fn join<A: Future, B: Future>(first: A, second: B) -> (A::Output, B::Output) {
     let (mut first, mut second) = (pin!(first), pin!(second));
@@ -289,7 +336,8 @@ async fn join<A: Future, B: Future>(first: A, second: B) -> (A::Output, B::Outpu
 }
 
 /// A blocking `lock` on `b` waits while `a` holds the key, then takes it
-/// once `a` commits. For natively async drivers: `sleep` gives `b`'s
+/// once `a` commits (and does not time out: run after [`run_locks`], it
+/// checks that no timed wait left its `lock_timeout` behind). For natively async drivers: `sleep` gives `b`'s
 /// statement time to reach the server.
 pub async fn lock_waits<E, S>(a: &E, b: &E, sleep: impl Fn() -> S)
 where
@@ -326,8 +374,10 @@ where
     assert!(taken.get());
 }
 
-/// The sync API on two sync connections: a blocking `lock` on `b`'s thread
-/// waits while `a` holds the key, and session guards contend.
+/// The sync API on two sync connections: timed waits give up, a blocking
+/// `lock` on `b`'s thread waits while `a` holds the key (longer than
+/// the timed waits, so it fails if a timeout outlived its wait), and session
+/// guards contend.
 pub fn lock_waits_sync<E>(a: &E, b: &E)
 where
     E: Transactional + TxConnection + Sync,
@@ -336,6 +386,26 @@ where
     use rupa::lock::sync::{Locking as _, SessionLocking as _};
 
     let _deadline = Deadline::new("lock_waits_sync", LOCK_DEADLINE);
+    let k = key("timeout-sync", 0);
+    let holder = a.begin().expect("begun");
+
+    holder.lock(k).expect("taken");
+
+    let tx = b.begin().expect("begun");
+
+    assert!(timed_out(tx.lock_with_timeout(k, TIMEOUT)));
+
+    tx.commit()
+        .expect("the transaction survives a timed-out wait");
+
+    assert!(timed_out(b.lock_session_with_timeout(k, TIMEOUT)));
+
+    holder.commit().expect("committed");
+    b.lock_session_with_timeout(k, TIMEOUT)
+        .expect("taken once free")
+        .unlock()
+        .expect("unlocked");
+
     let k = key("wait-sync", 0);
     let holder = a.begin().expect("begun");
 
