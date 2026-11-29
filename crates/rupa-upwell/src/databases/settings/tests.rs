@@ -128,6 +128,24 @@ fn debug_output_hides_passwords() {
 }
 
 #[test]
+fn debug_output_hides_passwords_with_unencoded_delimiters() {
+    let url = Some(String::from("postgres://app:pa/ss@db/app"));
+    let debug = format!(
+        "{:?}",
+        DatabaseSettings {
+            url: url.clone(),
+            migrations: MigrationSettings {
+                url,
+                ..MigrationSettings::default()
+            },
+            ..postgres()
+        }
+    );
+
+    assert!(!debug.contains("pa/ss"), "{debug}");
+}
+
+#[test]
 fn the_schema_declares_every_field_for_tooling() {
     let upwell::schema::ConfigShape::Struct(fields) = DatabaseSettings::SCHEMA.shape else {
         panic!("DatabaseSettings declares a struct schema");
