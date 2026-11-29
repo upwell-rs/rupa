@@ -282,6 +282,23 @@ impl LockValue for uuid::Uuid {
 /// same hash takes the same lock. Changing it is a breaking change, and the
 /// tests pin known keys.
 ///
+/// # Collisions
+///
+/// FNV-1a is fast and stable, not cryptographic: values can be crafted so
+/// that two of them hash alike (chance collisions only become likely
+/// around 2^32 distinct values). Two values that collide
+/// take the same lock, so a collision only over-serializes: their holders
+/// wait for each other as if they had locked the same thing. It never
+/// breaks exclusion, since equal values always hash alike. On MySQL the
+/// lock name carries the namespace, so keys of different namespaces never
+/// collide; on PostgreSQL only the hash reaches the engine, so they can.
+///
+/// Where denial of service matters, don't key locks on values an attacker
+/// chooses (a user-supplied name, a request field): someone who can pick
+/// colliding values can make an unrelated request wait on theirs, up to
+/// its lock timeout. Key on identifiers your system assigns, such as
+/// database ids, or look the attacker's value up first.
+///
 /// ```
 /// use rupa_core::lock::{LockKey, LockNamespace};
 ///
