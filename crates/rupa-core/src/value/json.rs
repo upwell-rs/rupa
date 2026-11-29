@@ -22,6 +22,10 @@ use crate::error::DecodeError;
 /// PostgreSQL's `JsonbPathOps` class (`rupa_migrate::postgres`); JSON path
 /// access needs a plain serde field.
 ///
+/// It is not [`Comparable`](super::Comparable): each dialect compares a
+/// document differently (`jsonb` equality, bytes, serialized text), so its
+/// columns take `is_null`/`is_not_null` but no comparison or ordering.
+///
 /// Serde sees through the wrapper: `Json<T>` serializes as `T`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Json<T>(pub T);

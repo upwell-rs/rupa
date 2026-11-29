@@ -1,6 +1,6 @@
 //! Column kinds and the tables built from them.
 
-use rupa::core::ScalarColumn;
+use rupa::core::{Comparable, ScalarColumn};
 use rupa::migrate::Plan;
 use rupa::migrate::schema::{ColumnKind, ColumnSpec, ColumnType, Table, TypeSupport};
 use rupa::{DecodeError, SqlType, Value};
@@ -50,6 +50,9 @@ macro_rules! text_kind_column {
 }
 
 text_kind_column!(BigText, Tsvector);
+
+/// Long text compares as text on every dialect.
+impl Comparable for BigText {}
 
 /// A note whose body is a [`BigText`] column.
 #[derive(Debug, PartialEq, rupa::Entity)]

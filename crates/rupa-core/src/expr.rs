@@ -11,7 +11,7 @@ use std::ops::Not;
 
 use crate::column::{Column, IsJson, JsonKind, Scalar};
 use crate::ir::{BinOp, ColumnRef, DslCall, DslFnDef, ExprNode, OrderBy, PathSeg, UnOp};
-use crate::value::{ScalarColumn, SqlType};
+use crate::value::{Comparable, ScalarColumn, SqlType};
 
 /// A typed expression: an IR node that evaluates to `T`. Built from
 /// columns, bound values and operators; it never contains SQL text.
@@ -196,6 +196,9 @@ fn binary(op: BinOp, lhs: ExprNode, rhs: ExprNode) -> Expr<bool> {
 }
 
 /// Operations on scalar expressions and scalar column handles.
+///
+/// `is_null` and `is_not_null` take any scalar; comparisons and orderings
+/// need a [`Comparable`] base type, which [`Json<T>`](crate::Json) is not.
 #[allow(
     clippy::wrong_self_convention,
     reason = "builder methods consume their operand, like every other operator here"
@@ -212,27 +215,45 @@ pub trait ExprOps: Sized {
     fn into_expr_node(self) -> ExprNode;
 
     /// `self = rhs`.
-    fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+    fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
         binary(BinOp::Eq, self.into_expr_node(), rhs.into_operand())
     }
     /// `self <> rhs`.
-    fn ne(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+    fn ne(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
         binary(BinOp::Ne, self.into_expr_node(), rhs.into_operand())
     }
     /// `self < rhs`.
-    fn lt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+    fn lt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
         binary(BinOp::Lt, self.into_expr_node(), rhs.into_operand())
     }
     /// `self <= rhs`.
-    fn le(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+    fn le(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
         binary(BinOp::Le, self.into_expr_node(), rhs.into_operand())
     }
     /// `self > rhs`.
-    fn gt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+    fn gt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
         binary(BinOp::Gt, self.into_expr_node(), rhs.into_operand())
     }
     /// `self >= rhs`.
-    fn ge(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool> {
+    fn ge(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
         binary(BinOp::Ge, self.into_expr_node(), rhs.into_operand())
     }
 
@@ -240,6 +261,7 @@ pub trait ExprOps: Sized {
     fn like(self, pattern: impl IntoExpr<String>) -> Expr<bool>
     where
         Self::Ty: ScalarColumn<Base = String>,
+        Base<Self::Ty>: Comparable,
     {
         binary(BinOp::Like, self.into_expr_node(), pattern.into_node())
     }
@@ -249,6 +271,7 @@ pub trait ExprOps: Sized {
     where
         I: IntoIterator,
         I::Item: IntoOperand<Base<Self::Ty>>,
+        Base<Self::Ty>: Comparable,
     {
         in_list(self.into_expr_node(), items, false)
     }
@@ -258,6 +281,7 @@ pub trait ExprOps: Sized {
     where
         I: IntoIterator,
         I::Item: IntoOperand<Base<Self::Ty>>,
+        Base<Self::Ty>: Comparable,
     {
         in_list(self.into_expr_node(), items, true)
     }
@@ -278,14 +302,20 @@ pub trait ExprOps: Sized {
     }
 
     /// Ascending order (`NULL`s last).
-    fn asc(self) -> OrderBy {
+    fn asc(self) -> OrderBy
+    where
+        Base<Self::Ty>: Comparable,
+    {
         OrderBy {
             expr: self.into_expr_node(),
             direction: crate::ir::Direction::Asc,
         }
     }
     /// Descending order (`NULL`s first).
-    fn desc(self) -> OrderBy {
+    fn desc(self) -> OrderBy
+    where
+        Base<Self::Ty>: Comparable,
+    {
         OrderBy {
             expr: self.into_expr_node(),
             direction: crate::ir::Direction::Desc,

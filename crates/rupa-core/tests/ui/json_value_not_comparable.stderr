@@ -1,0 +1,111 @@
+error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in SQL
+  --> tests/ui/json_value_not_comparable.rs:19:17
+   |
+19 |     let _ = DOC.eq(prefs());
+   |                 ^^ the trait `Comparable` is not implemented for `rupa_core::Json<Prefs>`
+   |
+   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field
+   = note: a scalar type of your own opts in with an empty `impl Comparable for ..` block
+   = help: the following other types implement trait `Comparable`:
+             String
+             Vec<u8>
+             [u8; N]
+             bool
+             f32
+             f64
+             i16
+             i32
+           and $N others
+note: required by a bound in `rupa_core::ExprOps::eq`
+  --> src/expr.rs
+   |
+   | pub trait ExprOps: Sized {
+...
+   |     fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+   |     where
+   |         Base<Self::Ty>: Comparable,
+   |                         ^^^^^^^^^^ required by this bound in `ExprOps::eq`
+
+error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in SQL
+  --> tests/ui/json_value_not_comparable.rs:20:22
+   |
+20 |     let _ = PREVIOUS.in_([prefs()]);
+   |                      ^^^ the trait `Comparable` is not implemented for `rupa_core::Json<Prefs>`
+   |
+   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field
+   = note: a scalar type of your own opts in with an empty `impl Comparable for ..` block
+   = help: the following other types implement trait `Comparable`:
+             String
+             Vec<u8>
+             [u8; N]
+             bool
+             f32
+             f64
+             i16
+             i32
+           and $N others
+note: required by a bound in `in_`
+  --> src/expr.rs
+   |
+   | pub trait ExprOps: Sized {
+...
+   |     fn in_<I>(self, items: I) -> Expr<bool>
+...
+   |         Base<Self::Ty>: Comparable,
+   |                         ^^^^^^^^^^ required by this bound in `ExprOps::in_`
+
+error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in SQL
+  --> tests/ui/json_value_not_comparable.rs:21:17
+   |
+21 |     let _ = DOC.asc();
+   |                 ^^^ the trait `Comparable` is not implemented for `rupa_core::Json<Prefs>`
+   |
+   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field
+   = note: a scalar type of your own opts in with an empty `impl Comparable for ..` block
+   = help: the following other types implement trait `Comparable`:
+             String
+             Vec<u8>
+             [u8; N]
+             bool
+             f32
+             f64
+             i16
+             i32
+           and $N others
+note: required by a bound in `asc`
+  --> src/expr.rs
+   |
+   | pub trait ExprOps: Sized {
+...
+   |     fn asc(self) -> OrderBy
+   |     where
+   |         Base<Self::Ty>: Comparable,
+   |                         ^^^^^^^^^^ required by this bound in `ExprOps::asc`
+
+error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in SQL
+  --> tests/ui/json_value_not_comparable.rs:22:27
+   |
+22 |     let _ = bind(prefs()).ne(DOC);
+   |                           ^^ the trait `Comparable` is not implemented for `rupa_core::Json<Prefs>`
+   |
+   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field
+   = note: a scalar type of your own opts in with an empty `impl Comparable for ..` block
+   = help: the following other types implement trait `Comparable`:
+             String
+             Vec<u8>
+             [u8; N]
+             bool
+             f32
+             f64
+             i16
+             i32
+           and $N others
+note: required by a bound in `rupa_core::ExprOps::ne`
+  --> src/expr.rs
+   |
+   | pub trait ExprOps: Sized {
+...
+   |     fn ne(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+   |     where
+   |         Base<Self::Ty>: Comparable,
+   |                         ^^^^^^^^^^ required by this bound in `ExprOps::ne`
