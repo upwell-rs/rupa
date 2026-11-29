@@ -101,6 +101,10 @@ macro_rules! all_cases {
                 case_another_dialects_lowering_never_changes_an_applied_checksum,
                 case_a_lowering_panicking_on_the_target_is_a_typed_error,
             ],
+            members: [
+                case_a_unique_lower_of_bounded_text_enforces_on_every_engine,
+                case_a_unique_bounded_cast_enforces_on_every_engine_by_its_prefix,
+            ],
             constraints: [
                 case_created_constraints_enforce_on_every_engine,
                 case_constraints_alter_or_fail_typed_before_acquisition,
