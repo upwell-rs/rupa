@@ -4,13 +4,19 @@
 use std::cmp::Ordering;
 
 use rupa_core::ir::{BinOp, ColumnRef, ExprNode, PathSeg, UnOp};
-use rupa_core::{SqlType, Value};
+use rupa_core::{ConflictError, SqlType, Value};
 
 use crate::MemoryError;
 
 /// Resolves column references against the row being evaluated.
 pub(crate) trait Scope {
     fn column(&self, col: ColumnRef) -> Result<Value, MemoryError>;
+
+    /// The value an upsert proposed for `column`; only an upsert's update
+    /// has one.
+    fn excluded(&self, column: &'static str) -> Result<Value, MemoryError> {
+        Err(ConflictError::ExcludedOutsideUpsert { column }.into())
+    }
 }
 
 fn null_bool() -> Value {
@@ -130,6 +136,7 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
         ExprNode::RawOp(op, ..) => {
             return Err(MemoryError::Unsupported(format!("raw SQL operator `{op}`")));
         }
+        ExprNode::Excluded(column) => scope.excluded(column)?,
         ExprNode::Call(name, _) => {
             return Err(MemoryError::Unsupported(format!(
                 "raw SQL function `{name}`"

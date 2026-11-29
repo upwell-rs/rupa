@@ -149,6 +149,10 @@ impl Encoder<'_> {
                 self.str(name);
                 self.nodes(args, depth);
             }
+            ExprNode::Excluded(column) => {
+                self.str("excluded");
+                self.str(column);
+            }
         }
     }
 

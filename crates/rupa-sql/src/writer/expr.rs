@@ -37,6 +37,7 @@ fn precedence(node: &ExprNode) -> u8 {
         | ExprNode::Param(_)
         | ExprNode::Cast(..)
         | ExprNode::Call(..)
+        | ExprNode::Excluded(_)
         | ExprNode::Dsl(_) => prec::ATOM,
     }
 }
@@ -204,6 +205,7 @@ impl Writer<'_> {
                 self.sql.push_str(name);
                 self.list(args)?;
             }
+            ExprNode::Excluded(column) => self.excluded(column)?,
             ExprNode::Dsl(_) => unreachable!("lowered above"),
         }
 

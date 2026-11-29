@@ -28,6 +28,7 @@ fn insert(db: &mut MemoryDb, table: TableRef, columns: &[&'static str], rows: Ve
             columns: columns.to_vec(),
             rows,
             returning: None,
+            on_conflict: None,
         }))
         .expect("insert");
 }

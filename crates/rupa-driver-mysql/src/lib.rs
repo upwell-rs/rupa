@@ -197,7 +197,7 @@ impl MySqlExecutor {
                     .collect::<Result<_, _>>()?,
             )
         };
-        if expect == Expect::Affected {
+        if expect.counts_affected(&self.dialect) {
             conn.exec_drop(&*rendered.sql, params)?;
             return Ok(Outcome::Affected(conn.affected_rows()));
         }

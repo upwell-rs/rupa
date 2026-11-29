@@ -5,6 +5,7 @@ mod insert;
 mod raw;
 mod select;
 mod update;
+mod upsert;
 
 use crate::ir::{BinOp, ColumnRef, ExprNode};
 use crate::value::Value;
@@ -14,6 +15,7 @@ pub use insert::{InsertBuilder, InsertRows, insert};
 pub use raw::{RawBuilder, raw};
 pub use select::{SelectBuilder, get, select};
 pub use update::{UpdateBuilder, update};
+pub use upsert::{Assignment, ColumnSet, IntoAssignments, OnConflictBuilder, Upsert, excluded};
 
 pub(crate) fn and_filter(filter: &mut Option<ExprNode>, cond: ExprNode) {
     *filter = Some(match filter.take() {
