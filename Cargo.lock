@@ -2934,7 +2934,7 @@ dependencies = [
 
 [[package]]
 name = "rupa"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "chrono",
  "pollster",
@@ -2957,7 +2957,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-bench"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "criterion",
  "pollster",
@@ -2973,7 +2973,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-build"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "proc-macro2",
  "rupa-migrate",
@@ -2985,7 +2985,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-conformance"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "chrono",
  "pollster",
@@ -2996,7 +2996,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-core"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "chrono",
  "deadpool",
@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-driver-memory"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "pollster",
  "rupa",
@@ -3026,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-driver-mysql"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "chrono",
  "mysql",
@@ -3046,7 +3046,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-driver-postgres"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "pollster",
  "postgres",
@@ -3065,7 +3065,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-driver-rusqlite"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "pollster",
  "r2d2",
@@ -3083,7 +3083,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-driver-sqlx"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "chrono",
  "deadpool",
@@ -3111,7 +3111,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-driver-tokio-postgres"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -3139,7 +3139,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-dsl-std"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "insta",
  "rupa-core",
@@ -3180,7 +3180,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-macros"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "chrono",
  "insta",
@@ -3198,7 +3198,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-migrate"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "clap",
  "futures-util",
@@ -3213,7 +3213,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-sql"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "chrono",
  "hashlink",
@@ -3227,7 +3227,7 @@ dependencies = [
 
 [[package]]
 name = "rupa-upwell"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "rupa-core",
  "rupa-macros",
