@@ -33,6 +33,8 @@
 
 mod database;
 mod options;
+#[cfg(test)]
+mod tests;
 
 use std::fmt;
 use std::sync::Arc;

@@ -1,3 +1,5 @@
+use std::io;
+
 use clap::Parser as _;
 
 use super::super::cli::Migrate;
@@ -46,6 +48,27 @@ fn arguments_become_the_typed_commands() {
             && recovery.evidence == Some("psql \\d")
     ));
     assert_eq!(revert.operation.name(), "revert-plan");
+}
+
+#[test]
+fn a_password_with_an_unencoded_slash_never_reaches_the_report() {
+    let url = "postgres://app:pa/ss@db/app";
+    let migrate = parse(&["status", "--url", url, "--format", "json"]);
+    let entries = NUMBERED;
+    let numbered = catalog(&entries);
+    let mut outcome = Outcome::new("status", &numbered).fail(Failure::new(
+        &io::Error::other(format!("connecting to {url}: password pa/ss rejected")),
+        Exit::Failed,
+    ));
+
+    outcome.target = migrate.url.as_deref().map(redact_url);
+
+    let json = outcome.render(Format::Json, &migrate.redactor());
+    let human = outcome.render(Format::Human, &migrate.redactor());
+
+    assert!(!json.contains("pa/ss"), "{json}");
+    assert!(!human.contains("pa/ss"), "{human}");
+    assert!(json.contains("postgres://app:***@db/app"), "{json}");
 }
 
 #[test]
