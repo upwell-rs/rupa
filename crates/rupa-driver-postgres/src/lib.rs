@@ -27,8 +27,11 @@
 //! statement.
 //!
 //! Advisory locks (`rupa_core::lock`) are PostgreSQL's own, keyed by two
-//! `int4`s. A session lock whose release failed is released before the
-//! next statement, after any owed rollback.
+//! `int4`s. A session-lock release the server refused (inside an aborted
+//! transaction) stays owed and is sent after that transaction's rollback.
+//! One whose answer was lost (the connection failed) poisons the executor:
+//! every later statement fails with `TxError::Poisoned`, and a pool
+//! discards it.
 //!
 //! # Sharing
 //!
@@ -165,13 +168,15 @@ impl PgExecutor {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let prepared = self.prepare(&mut client, &rendered.sql)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
-        let result = query(&mut client, &prepared, &params, expect);
+        // A timed lock wait that ran out is an answer, not a failure: the
+        // statement is fine, so it stays cached.
+        let result = lock_timed_out(statement, query(&mut client, &prepared, &params, expect));
 
         if result.is_err() {
             self.statements.evict(&rendered.sql);
         }
 
-        lock_timed_out(statement, result)
+        result
     }
 
     /// Sends the rollback a dropped transaction owes, then the lock
