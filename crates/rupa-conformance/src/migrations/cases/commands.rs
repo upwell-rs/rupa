@@ -137,14 +137,14 @@ fn rendered(outcome: &rupa::migrate::commands::Outcome<'_>) -> (String, serde_js
 
 /// The installed lines of a human status report, without their ranks and
 /// checksums, which differ between engines.
-fn installed(human: &str) -> Vec<String> {
+fn installed(human: &str) -> Vec<(&str, &str)> {
     human
         .lines()
         .filter_map(|line| line.trim_start().strip_prefix('#'))
         .filter_map(|line| {
             let mut fields = line.split(' ').skip(1);
 
-            Some(format!("{} {}", fields.next()?, fields.next()?))
+            Some((fields.next()?, fields.next()?))
         })
         .collect()
 }
@@ -190,7 +190,7 @@ pub(super) fn case_reports_show_the_actual_order_and_the_coverage<H: Harness>(h:
     assert_eq!(late_json["report"]["late"], serde_json::json!(["2"]));
     assert_eq!(
         installed(&status_human),
-        ["1 executed", "3 executed", "2 executed"],
+        [("1", "executed"), ("3", "executed"), ("2", "executed")],
         "{status_human}"
     );
     assert_eq!(
@@ -198,9 +198,9 @@ pub(super) fn case_reports_show_the_actual_order_and_the_coverage<H: Harness>(h:
             .as_array()
             .map(|entries| entries
                 .iter()
-                .map(|entry| entry["version"].clone())
+                .map(|entry| entry["version"].as_str())
                 .collect::<Vec<_>>()),
-        Some(vec!["1".into(), "3".into(), "2".into()]),
+        Some(vec![Some("1"), Some("3"), Some("2")]),
         "history lists the actual installation order"
     );
 
