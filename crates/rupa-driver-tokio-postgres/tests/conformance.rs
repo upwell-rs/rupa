@@ -1,9 +1,10 @@
 //! Runs the shared conformance suite against a real Postgres in Docker.
 
 use rupa::AsyncTxConnection;
+use rupa::TxError;
 use rupa::{DbConfig, Registry};
 use rupa_conformance::{Harness, POSTGRES_DDL};
-use rupa_driver_tokio_postgres::{PgDriver, PgExecutor, PgPool};
+use rupa_driver_tokio_postgres::{PgDriver, PgError, PgExecutor, PgPool};
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
@@ -67,6 +68,7 @@ async fn conformance() {
         .expect("connect");
     tokio::spawn(connection);
     rupa_conformance::cancelled_unlock(PgExecutor::new(victim)).await;
+    lock_timeout_is_restored_exactly(&h.0, &other).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
 
     let pool = PgPool::connect(&DbConfig::new(&url).max_connections(1))
@@ -152,4 +154,103 @@ async fn dropped_tx_marks_the_connection_dirty(exec: &mut PgExecutor) {
     // The server agrees: no transaction is open, so SAVEPOINT is refused.
     let outside = exec.client().batch_execute("SAVEPOINT probe").await;
     assert!(outside.is_err(), "the dropped transaction must be closed");
+}
+
+fn timed_out<T>(result: Result<T, PgError>) -> bool {
+    matches!(result, Err(PgError::Tx(TxError::LockTimeout { .. })))
+}
+
+async fn lock_timeout(exec: &PgExecutor) -> String {
+    let row = exec
+        .client()
+        .query_one("SHOW lock_timeout", &[])
+        .await
+        .expect("shown");
+
+    row.get(0)
+}
+
+/// A timed wait sets `lock_timeout` for its own statement only: the
+/// session's value (here `5s`) is back afterwards, whether the wait took
+/// the key or timed out, at top level and inside a user savepoint. A timed
+/// session wait inside an open transaction aborts that transaction, as
+/// documented.
+async fn lock_timeout_is_restored_exactly(exec: &PgExecutor, other: &PgExecutor) {
+    use rupa::AsyncTransaction as _;
+    use rupa::AsyncTransactional as _;
+    use rupa::lock::LockNamespace;
+    use rupa::lock::asynchronous::{Locking as _, SessionLocking as _};
+    use rupa_conformance::deadline::{Deadline, LOCK_DEADLINE};
+    use std::time::Duration;
+
+    const NS: LockNamespace = LockNamespace::new("pg-lock-timeout");
+    const SHORT: Duration = Duration::from_millis(100);
+
+    let _deadline = Deadline::new("lock_timeout_is_restored_exactly", LOCK_DEADLINE);
+    let (free, busy) = (NS.key(0), NS.key(1));
+    let held = other.lock_session(busy).await.expect("taken");
+
+    exec.client()
+        .batch_execute("SET lock_timeout = '5s'")
+        .await
+        .unwrap();
+
+    // Top level: taken, then timed out.
+    exec.lock_session_with_timeout(free, Duration::from_secs(1))
+        .await
+        .expect("taken")
+        .unlock()
+        .await
+        .expect("unlocked");
+    assert_eq!(lock_timeout(exec).await, "5s", "restored after taking");
+    assert!(timed_out(exec.lock_session_with_timeout(busy, SHORT).await));
+    assert_eq!(lock_timeout(exec).await, "5s", "restored after a timeout");
+
+    // Inside a user savepoint.
+    let tx = exec.begin().await.expect("begun");
+    let savepoint = tx.begin().await.expect("savepoint");
+
+    savepoint
+        .lock_with_timeout(free, Duration::from_secs(1))
+        .await
+        .expect("taken");
+    assert_eq!(
+        lock_timeout(exec).await,
+        "5s",
+        "restored inside the savepoint"
+    );
+    assert!(timed_out(savepoint.lock_with_timeout(busy, SHORT).await));
+    assert_eq!(
+        lock_timeout(exec).await,
+        "5s",
+        "a timeout keeps the savepoint usable"
+    );
+    savepoint.commit().await.expect("released");
+    tx.commit().await.expect("committed");
+    assert_eq!(lock_timeout(exec).await, "5s");
+
+    // A timed session wait inside an open transaction aborts it.
+    let tx = exec.begin().await.expect("begun");
+
+    assert!(timed_out(exec.lock_session_with_timeout(busy, SHORT).await));
+
+    let aborted = exec
+        .client()
+        .batch_execute("SELECT 1")
+        .await
+        .expect_err("the transaction is aborted");
+
+    assert_eq!(
+        aborted.code(),
+        Some(&tokio_postgres::error::SqlState::IN_FAILED_SQL_TRANSACTION)
+    );
+    tx.rollback().await.expect("rolled back");
+    assert!(!exec.is_dirty(), "a known failure poisons nothing");
+    assert_eq!(lock_timeout(exec).await, "5s");
+
+    held.unlock().await.expect("unlocked");
+    exec.client()
+        .batch_execute("SET lock_timeout = DEFAULT")
+        .await
+        .unwrap();
 }
