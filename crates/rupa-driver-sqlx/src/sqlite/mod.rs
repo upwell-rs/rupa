@@ -24,7 +24,7 @@ use sqlx::sqlite::{SqliteArguments, SqliteRow};
 use sqlx::{Arguments as _, Row as _, TypeInfo as _, ValueRef as _};
 
 use crate::rows::{driver, int};
-use crate::{Backend, BoxDynError, SqlxExecutor, SqlxTx};
+use crate::{Backend, BoxDynError, SqlxError, SqlxExecutor, SqlxTx};
 
 #[cfg(feature = "dynamic")]
 pub use pool::SqliteDriver;
@@ -96,11 +96,12 @@ impl Backend for sqlx::Sqlite {
 
     crate::sqlx_io!(sqlx::Sqlite);
 
-    async fn script(conn: &mut sqlx::SqliteConnection, sql: &str) -> Result<(), sqlx::Error> {
+    async fn script(conn: &mut sqlx::SqliteConnection, sql: &str) -> Result<(), SqlxError> {
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
             .execute(&mut *conn)
             .await
             .map(drop)
+            .map_err(SqlxError::from)
     }
 }
 

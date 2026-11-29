@@ -18,7 +18,7 @@ use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::{Arguments as _, Column as _, Row as _, TypeInfo as _};
 
 use crate::rows::{driver, int};
-use crate::{Backend, BoxDynError, SqlxExecutor, SqlxTx};
+use crate::{Backend, BoxDynError, SqlxError, SqlxExecutor, SqlxTx};
 
 #[cfg(feature = "dynamic")]
 pub use pool::PgDriver;
@@ -130,11 +130,12 @@ impl Backend for sqlx::Postgres {
     crate::sqlx_io!(sqlx::Postgres);
 
     /// The simple-query protocol runs several statements in one round trip.
-    async fn script(conn: &mut sqlx::PgConnection, sql: &str) -> Result<(), sqlx::Error> {
+    async fn script(conn: &mut sqlx::PgConnection, sql: &str) -> Result<(), SqlxError> {
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
             .execute(&mut *conn)
             .await
             .map(drop)
+            .map_err(SqlxError::from)
     }
 }
 

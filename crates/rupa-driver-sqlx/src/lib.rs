@@ -150,12 +150,12 @@ pub trait Backend: sqlx::Database + sqlx::database::HasStatementCache + sealed::
     ) -> impl Future<Output = Result<Vec<Self::Row>, sqlx::Error>> + Send + 'c;
 
     /// Runs `;`-separated SQL without parameters or preparing (transaction
-    /// control, DDL).
+    /// control, DDL). A script that must be split is split whole first.
     #[doc(hidden)]
     fn script<'c>(
         conn: &'c mut Self::Connection,
         sql: &'c str,
-    ) -> impl Future<Output = Result<(), sqlx::Error>> + Send + 'c;
+    ) -> impl Future<Output = Result<(), SqlxError>> + Send + 'c;
 
     /// Sends `sql` as one simple query, unsplit.
     #[cfg(feature = "migrations")]
@@ -287,6 +287,13 @@ impl<DB: Backend> SqlxExecutor<DB> {
 
     /// Runs a `;`-separated script without binding or preparing, e.g. DDL
     /// or fixtures. Sends an owed rollback first.
+    ///
+    /// PostgreSQL and SQLite run it as one simple query, split by the
+    /// database. MySQL runs it statement by statement, split as
+    /// `rupa_driver_mysql::MySqlExecutor::script` splits it: quotes and
+    /// comments stay whole, `DELIMITER` lines set another terminator, and
+    /// what cannot be split exactly fails with [`SqlxError::Script`] before
+    /// anything is sent.
     pub async fn script(&self, sql: &str) -> Result<(), SqlxError> {
         let mut conn = self.lock().await;
 
