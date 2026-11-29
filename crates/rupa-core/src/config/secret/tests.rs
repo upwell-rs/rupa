@@ -115,3 +115,12 @@ fn secret_forms_cover_the_decoded_and_json_escaped_password() {
 
     assert!(secret_forms("").is_empty());
 }
+
+#[test]
+fn secret_forms_cover_both_cases_of_percent_escapes() {
+    let forms = secret_forms("a%2fb%2Fc%zz%");
+
+    for form in ["a%2fb%2fc%zz%", "a%2Fb%2Fc%zz%", "a/b/c%zz%"] {
+        assert!(forms.iter().any(|f| f == form), "{form} in {forms:?}");
+    }
+}
