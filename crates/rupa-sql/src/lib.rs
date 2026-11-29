@@ -23,6 +23,7 @@ pub mod ddl;
 mod driver_error;
 mod mysql;
 mod postgres;
+pub mod script;
 mod sqlite;
 mod writer;
 
