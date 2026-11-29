@@ -35,6 +35,13 @@ pub const EXTRA: &str = "
     WHERE (substr(lower(name), 1, 6) = '_rupa_' OR tbl_name = '_rupa_migrations')
       AND name <> '_rupa_migrations'";
 
+/// The name and definition of every trigger and view in `main`, which run
+/// later without the migration authorizer.
+pub const BODIES: &str = "
+    SELECT name, sql
+    FROM main.sqlite_schema
+    WHERE type IN ('trigger', 'view')";
+
 /// Header rows, and header rows for checksum format `?1`.
 pub const HEADERS: &str = "
     SELECT count(*), coalesce(sum(checksum_format = ?1), 0)

@@ -12,6 +12,8 @@ mod steps;
 
 use std::time::Duration;
 
+use rupa_sql::script::{Grammar, TokenKind, Tokens};
+
 use crate::{Engine, Policy, StateError};
 
 /// The policies SQLite sessions honour.
@@ -208,6 +210,29 @@ fn error_limit(argument: &str) -> bool {
         .bytes()
         .next()
         .is_some_and(|first| first.is_ascii_digit() || first == b'.')
+}
+
+/// Whether the stored definition of a trigger or view names a reserved
+/// `_rupa_` object. The authorizer sees only a trigger's name and table and a
+/// view's name when they are created, and both run later without it, so
+/// their bodies are scanned before the attempt commits. Words, quoted
+/// identifiers and string literals are checked, since SQLite also reads a
+/// string as an identifier (`UPDATE '_rupa_migrations' ...`); a definition
+/// the lexer cannot read counts as reserved.
+fn references_reserved(definition: &str) -> bool {
+    Tokens::new(definition, Grammar::Sqlite).any(|token| {
+        let Ok(token) = token else {
+            return true;
+        };
+        let name = match token.kind() {
+            TokenKind::Word => token.text(),
+            TokenKind::QuotedIdentifier => token.unquoted().unwrap_or_default(),
+            TokenKind::StringLiteral => token.text().trim_start_matches('\''),
+            _ => return false,
+        };
+
+        crate::script::reserved(name)
+    })
 }
 
 #[cfg(feature = "sync")]

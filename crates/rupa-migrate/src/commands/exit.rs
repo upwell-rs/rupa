@@ -72,7 +72,7 @@ impl Exit {
             | Error::Unmanaged
             | Error::Recovery(_)
             | Error::Adoption(_) => Self::Blocked,
-            Error::MissingDown(_) => Self::Migration,
+            Error::MissingDown(_) | Error::ReservedReference(_) => Self::Migration,
             Error::Busy => Self::Busy,
             Error::Uncertain(_) => Self::Uncertain,
             Error::Reconciled(_) => Self::Reconciled,

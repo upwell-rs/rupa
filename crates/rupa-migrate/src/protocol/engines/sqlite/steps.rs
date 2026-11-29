@@ -152,6 +152,24 @@ macro_rules! steps {
                 Ok(())
             }
 
+            /// Refuses a trigger or view in `main` whose definition names a
+            /// reserved object: it would run later without the authorizer.
+            $($async)* fn validate_bodies<T: SqliteIo<State = State>>(io: &mut T) -> Result<(), Error<T::Error>> {
+                let bodies = query(io, sql::BODIES, &[], &[SqlType::Text; 2]) $($await)*?;
+
+                for row in bodies {
+                    let [name, definition] = <[Value; 2]>::try_from(row)
+                        .map_err(|_| Error::History("invalid trigger or view row".into()))?;
+                    let definition = text(definition).unwrap_or_default();
+
+                    if super::references_reserved(&definition) {
+                        return Err(Error::ReservedReference(text(name).unwrap_or_default()));
+                    }
+                }
+
+                Ok(())
+            }
+
             /// Checks the stored stream and scheme, returning the owner claim.
             $($async)* fn check_header<T: SqliteIo<State = State>>(
                 io: &mut T,
@@ -434,6 +452,7 @@ macro_rules! steps {
             ) -> Result<(), Error<T::Error>> {
                 verify_owner(io) $($await)*?;
                 validate_schema(io) $($await)*?;
+                validate_bodies(io) $($await)*?;
 
                 if io.state().attempt != Some(attempt) || autocommit(io) $($await)*? {
                     return Err(Error::History(
