@@ -36,7 +36,9 @@ mod target;
 mod version;
 
 pub use adoption::{AdoptReport, Adoption, AdoptionError};
-pub use catalog::{CHECKSUM_FORMAT, Catalog, CatalogEntry, Checksum, Covered, ValidationError};
+pub use catalog::{
+    CHECKSUM_FORMAT, Catalog, CatalogEntry, Checksum, Covered, LoweringPanicked, ValidationError,
+};
 pub use coverage::{Coverage, CoverageMember, CoverageSource};
 pub use error::{Error, HistoryEntry, Provenance};
 pub use model::{

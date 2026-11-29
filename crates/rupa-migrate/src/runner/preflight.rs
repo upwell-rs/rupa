@@ -69,6 +69,8 @@ pub(crate) fn adopted<E: std::error::Error, M>(
     adoption: &crate::Adoption<'_>,
     dialect: DialectId,
 ) -> Result<Vec<Covered>, Error<E>> {
+    catalog.lowerable(dialect)?;
+
     let members: Vec<_> = catalog
         .incrementals()
         .filter(|entry| entry.version <= adoption.through)

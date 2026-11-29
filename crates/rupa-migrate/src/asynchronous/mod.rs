@@ -326,6 +326,8 @@ impl<M: MigrationInfo + Sync> Inspect for Catalog<'_, M> {
     async fn status<S: Session>(&self, mut connection: S) -> Result<Status<'_>, Error<S::Error>> {
         let dialect = Dialect::id(connection.dialect());
 
+        self.lowerable(dialect)?;
+
         Ok(self.classify(inspect(&mut connection).await?, dialect))
     }
 
@@ -365,8 +367,13 @@ impl<M> Recover for Catalog<'_, M> {
         recovery: &Recovery<'_>,
     ) -> impl Future<Output = Result<(), Error<S::Error>>> + Send {
         let (stream, scheme, entries) = (self.stream, self.scheme, &self.entries);
+        let lowerable = self.lowerable(Dialect::id(connection.dialect()));
 
-        async move { recover(&mut connection, stream, scheme, entries, recovery).await }
+        async move {
+            lowerable?;
+
+            recover(&mut connection, stream, scheme, entries, recovery).await
+        }
     }
 }
 

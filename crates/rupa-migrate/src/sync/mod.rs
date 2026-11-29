@@ -294,6 +294,8 @@ impl<M: MigrationInfo> Inspect for Catalog<'_, M> {
     fn status<S: Session>(&self, mut connection: S) -> Result<Status<'_>, Error<S::Error>> {
         let dialect = Dialect::id(connection.dialect());
 
+        self.lowerable(dialect)?;
+
         Ok(self.classify(inspect(&mut connection)?, dialect))
     }
 
@@ -332,6 +334,8 @@ impl<M> Recover for Catalog<'_, M> {
         mut connection: S,
         recovery: &Recovery<'_>,
     ) -> Result<(), Error<S::Error>> {
+        self.lowerable(Dialect::id(connection.dialect()))?;
+
         recover(
             &mut connection,
             self.stream,
