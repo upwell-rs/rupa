@@ -67,6 +67,8 @@ async fn conformance() {
         MySqlExecutor::connect(&url).await.expect("connect")
     })
     .await;
+    h.reset().await;
+    rupa_conformance::concurrent_owed_rollback(&h.0).await;
     scripts_split_like_the_mysql_client(&h.0).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
     unchanged_rows_count_as_found(&h.0).await;

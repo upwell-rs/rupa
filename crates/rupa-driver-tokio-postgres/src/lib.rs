@@ -46,6 +46,7 @@ pub mod protocol;
 #[doc(hidden)]
 pub mod shared;
 
+use futures_util::lock::Mutex;
 use futures_util::{StreamExt, TryStreamExt, pin_mut};
 use postgres_types::ToSql;
 use std::future::Future;
@@ -79,11 +80,13 @@ pub type PgTx<'t> = AsyncTx<&'t PgExecutor>;
 
 /// Executes queries on a `tokio_postgres::Client`. The client pipelines
 /// concurrent statements itself, so the executor, and a transaction on it,
-/// is shared by reference without a lock.
+/// is shared by reference without a lock; only an owed rollback is sent
+/// under one, so concurrent statements send it once.
 pub struct PgExecutor {
     client: tokio_postgres::Client,
     dialect: Postgres,
     pending: PendingRollback,
+    rolling_back: Mutex<()>,
     locks: LockState,
     slot: TxSlot,
     statements: StatementCache,
@@ -99,6 +102,7 @@ impl PgExecutor {
             client,
             dialect: Postgres,
             pending: PendingRollback::default(),
+            rolling_back: Mutex::new(()),
             locks: LockState::new(DialectId::Postgres),
             slot: TxSlot::default(),
             statements: StatementCache::default(),
@@ -191,15 +195,39 @@ impl PgExecutor {
 impl PgExecutor {
     /// Sends the rollback a dropped transaction owes. Fails on a poisoned
     /// connection.
+    ///
+    /// Statements share the executor across tasks, so the rollback is sent
+    /// under `rolling_back` and stays owed until answered: a concurrent
+    /// caller waits for it rather than sending it again, which would name
+    /// the savepoint it released and abort the transaction around it. One
+    /// cancelled in flight poisons the connection.
     async fn rollback_owed(&self) -> Result<(), PgError> {
         self.locks.usable()?;
 
-        if let Some(statement) = self.pending.statement() {
-            self.client
-                .batch_execute(&rupa_sql::render_tx(&statement, &self.dialect)?)
-                .await?;
-            self.pending.clear(statement);
-            self.locks.after_control(&statement);
+        if !self.pending.is_pending() {
+            return Ok(());
+        }
+
+        let _rolling_back = self.rolling_back.lock().await;
+
+        self.locks.usable()?;
+
+        let Some(owed) = self.pending.owed(&self.locks) else {
+            return Ok(());
+        };
+        let sql = rupa_sql::render_tx(&owed.statement(), &self.dialect);
+        let result = match sql {
+            Ok(sql) => self.client.batch_execute(&sql).await.map_err(PgError::from),
+            Err(e) => Err(e.into()),
+        };
+
+        match result {
+            Ok(()) => owed.sent(),
+            Err(e) => {
+                owed.failed();
+
+                return Err(e);
+            }
         }
 
         Ok(())

@@ -15,6 +15,7 @@ pub mod locks;
 #[cfg(feature = "migrations")]
 pub mod migrations;
 pub mod scripts;
+pub mod shared_tx;
 
 use std::fmt::Debug;
 use std::future::Future;
@@ -38,6 +39,7 @@ pub use locks::{
     cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
     dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,
 };
+pub use shared_tx::concurrent_owed_rollback;
 
 /// Gives the suite a fresh, empty schema per case.
 pub trait Harness {

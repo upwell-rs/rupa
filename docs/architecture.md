@@ -259,7 +259,13 @@ repository boxes only its own method's future. The box goes away once
 - A sync `Tx` dropped while open rolls back in `Drop`.
 - An `AsyncTx` can't await in `Drop`. It marks the connection dirty
   (`PendingRollback`), the driver sends the rollback before its next
-  statement, and pools `clean()` connections when they come back.
+  statement, and pools `clean()` connections when they come back. Async
+  drivers send it through `PendingRollback::owed`, whose `OwedRollback`
+  stays owed until answered and poisons the connection when its future is
+  cancelled; tokio-postgres, whose executor is shared across tasks without
+  a lock, sends it under a small async mutex, so concurrent statements wait
+  for one `ROLLBACK TO` instead of each sending it (the second would name a
+  released savepoint and abort the transaction).
 - An async `begin`, savepoint, `commit` or `rollback` whose future is
   dropped after its first poll (the statement may have been sent, its
   answer never arrived) poisons the connection (`AsyncTxConnection::poison`,

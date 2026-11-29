@@ -114,10 +114,12 @@ async fn has<E: AsyncExecutor>(e: &E, title: &str) -> bool {
         .expect("select")
 }
 
-/// A `BEGIN`, a `SAVEPOINT` and a `COMMIT`, each cancelled after its first
-/// poll on a fresh connection from `connect`: in flight, it poisons the
-/// connection (a cancelled `COMMIT` is not retried, as whether it took
-/// effect is unknown); answered, the connection holds what completed.
+/// A `BEGIN`, a `SAVEPOINT`, the rollback a dropped savepoint owes (sent by
+/// `clean`) and a `COMMIT`, each cancelled after its first poll on a fresh
+/// connection from `connect`: in flight, it poisons the connection (a
+/// cancelled `COMMIT` is not retried, as whether it took effect is unknown,
+/// nor an owed `ROLLBACK TO`, which would name a released savepoint);
+/// answered, the connection holds what completed.
 /// Needs the conformance schema.
 pub async fn cancelled_tx_control<E, F>(mut connect: F)
 where
@@ -171,6 +173,33 @@ where
         } else {
             tx.rollback().await.expect("rolled back");
             assert_usable(&victim, "SAVEPOINT").await;
+        }
+
+        in_flight
+    })
+    .await;
+
+    until_in_flight("cancelled owed ROLLBACK TO", async |_| {
+        let victim = connect().await;
+        let tx = victim.begin().await.expect("begun");
+
+        drop(tx.begin().await.expect("a savepoint"));
+
+        let in_flight = match poll_once(victim.clean()) {
+            Poll::Pending => true,
+            Poll::Ready(cleaned) => {
+                cleaned.expect("rolled back to the savepoint");
+
+                false
+            }
+        };
+
+        if in_flight {
+            drop(tx);
+            assert_poisoned(&victim, "owed ROLLBACK TO").await;
+        } else {
+            tx.rollback().await.expect("rolled back");
+            assert_usable(&victim, "owed ROLLBACK TO").await;
         }
 
         in_flight
