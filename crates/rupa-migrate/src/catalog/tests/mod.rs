@@ -2,6 +2,7 @@ mod classes;
 mod constraints;
 mod down;
 mod expressions;
+mod keys;
 mod lowering;
 mod native;
 mod plans;
