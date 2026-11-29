@@ -4,7 +4,7 @@ use rupa::{DialectId, Value, VarBinary, VarChar, insert, raw, select};
 
 use super::support::{dialect, planned};
 use super::{Harness, Session, catalog};
-use crate::migrations::fixture::{Credential, Plans, create_credentials};
+use crate::migrations::fixture::{Credential, Plans, add_credential_tag, create_credentials};
 
 fn credential(digest: [u8; 4], secret: &[u8], handle: &str, salt: Option<&[u8]>) -> Credential {
     Credential {
@@ -125,10 +125,13 @@ pub(super) fn case_bounded_bytes_key_index_and_round_trip_on_every_dialect<H: Ha
 /// every dialect: MySQL's types carry their lengths, and PostgreSQL and
 /// SQLite check them. SQLite stores any value in any column, so its byte
 /// checks count the bytes of text too, and its text check counts characters.
-/// MySQL's `BINARY(N)` pads a shorter value with zero bytes instead, so a
-/// short `[u8; N]` written outside rupa reads back padded.
+/// A fixed-length value of any other length is refused too, also in a
+/// column added later.
 pub(super) fn case_oversized_values_are_refused_on_every_dialect<H: Harness>(h: &mut H) {
-    let entries = [Planned(Plans(planned::<H>("1"), create_credentials))];
+    let entries = [
+        Planned(Plans(planned::<H>("1"), create_credentials)),
+        Planned(Plans(planned::<H>("2"), add_credential_tag)),
+    ];
     let bytes = |bytes: &[u8]| Value::Bytes(bytes.to_vec());
     let text = |text: &str| Value::Text(text.to_owned());
 
@@ -140,7 +143,11 @@ pub(super) fn case_oversized_values_are_refused_on_every_dialect<H: Harness>(h: 
     );
     assert!(
         !add_unchecked(h, bytes(&[1, 2, 3, 4, 5]), bytes(&[1]), text("raw")),
-        "the digest is not four bytes"
+        "the digest is longer than four bytes"
+    );
+    assert!(
+        !add_unchecked(h, bytes(&[1, 2, 3]), bytes(&[1]), text("raw")),
+        "the digest is shorter than four bytes"
     );
     assert!(
         !add_unchecked(h, bytes(&[1, 2, 3, 4]), text("ééééé"), text("raw")),
@@ -178,24 +185,31 @@ pub(super) fn case_oversized_values_are_refused_on_every_dialect<H: Harness>(h: 
         [credential([1, 2, 3, 4], &[0; 8], &"é".repeat(16), None)]
     );
 
-    let short_digest = add_unchecked(h, bytes(&[5, 6, 7]), bytes(&[2]), text("short"));
+    assert!(!add_tag(h, &[1]), "the added tag is shorter than two bytes");
+    assert!(
+        !add_tag(h, &[1, 2, 3]),
+        "the added tag is longer than two bytes"
+    );
+    assert!(add_tag(h, &[1, 2]), "a two-byte tag fits the added column");
+}
 
-    if dialect(h) != DialectId::MySql {
-        assert!(!short_digest, "the digest is shorter than four bytes");
+/// Inserts a valid credential with a raw `tag`, the column
+/// [`add_credential_tag`] adds, and whether the database accepted it.
+fn add_tag<H: Harness>(h: &H, tag: &[u8]) -> bool {
+    let session = h.connect();
 
-        return;
-    }
-
-    assert!(short_digest, "MySQL pads a short BINARY value");
-
-    let padded = wait!(
+    wait!(
         h,
-        select::<Credential>()
-            .filter(Credential::DIGEST.eq([5, 6, 7, 0]))
-            .all()
+        raw()
+            .sql("INSERT INTO credentials (digest, secret, handle, tag) VALUES (")
+            .bind(vec![9u8, 9, 9, 9])
+            .sql(", ")
+            .bind(vec![9u8])
+            .sql(", 'tagged', ")
+            .bind(tag.to_vec())
+            .sql(")")
+            .execute::<u64>()
             .execute(&session)
     )
-    .expect("the padded row decodes");
-
-    assert_eq!(padded, [credential([5, 6, 7, 0], &[2], "short", None)]);
+    .is_ok()
 }

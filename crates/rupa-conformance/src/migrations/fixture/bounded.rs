@@ -1,7 +1,7 @@
 //! Bounded and fixed-length bytes, keyed and indexed.
 
 use rupa::migrate::Plan;
-use rupa::migrate::schema::{BTree, Index, IndexKind, Table};
+use rupa::migrate::schema::{BTree, ColumnDef, ColumnType, Index, IndexKind, Table};
 use rupa::{VarBinary, VarChar};
 
 /// A credential keyed by a fixed-length digest, with a unique bounded
@@ -28,4 +28,13 @@ pub fn create_credentials() -> Plan {
                 .and(Credential::HANDLE)
                 .unique(),
         )
+}
+
+/// Adds a nullable two-byte tag to the credentials, so an added fixed-length
+/// column keeps its length check.
+pub fn add_credential_tag() -> Plan {
+    Plan::new().add_column_to(
+        <Credential as rupa::Relation>::TABLE,
+        ColumnDef::new("tag", ColumnType::Binary(2)).nullable(),
+    )
 }

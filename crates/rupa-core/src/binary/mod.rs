@@ -194,8 +194,8 @@ impl<const N: usize> ScalarColumn for VarBinary<N> {
     }
 }
 
-/// Exactly `N` bytes (hashes, tokens, keys), stored as `BINARY(N)` on MySQL
-/// and as `BYTEA` with a length check on PostgreSQL. A stored value of any
+/// Exactly `N` bytes (hashes, tokens, keys), stored with an exact length check
+/// as `VARBINARY(N)` on MySQL and `BYTEA` on PostgreSQL. A stored value of any
 /// other length fails to decode.
 impl<const N: usize> ScalarColumn for [u8; N] {
     type Base = Self;
