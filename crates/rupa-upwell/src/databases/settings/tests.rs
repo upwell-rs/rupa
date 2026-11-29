@@ -128,6 +128,33 @@ fn debug_output_hides_passwords() {
 }
 
 #[test]
+fn debug_output_hides_credential_params() {
+    let params = [
+        ("password", "hunter2"),
+        ("SSLPassword", "keyphrase"),
+        ("pass%77ord", "encoded"),
+        ("sslmode", "require"),
+    ];
+    let debug = format!(
+        "{:?}",
+        DatabaseSettings {
+            params: params
+                .iter()
+                .map(|&(key, value)| (key.to_owned(), value.to_owned()))
+                .collect(),
+            ..postgres()
+        }
+    );
+
+    for secret in ["hunter2", "keyphrase", "encoded"] {
+        assert!(!debug.contains(secret), "{secret}: {debug}");
+    }
+
+    assert!(debug.contains(r#""password": "***""#), "{debug}");
+    assert!(debug.contains(r#""sslmode": "require""#), "{debug}");
+}
+
+#[test]
 fn debug_output_hides_passwords_with_unencoded_delimiters() {
     let url = Some(String::from("postgres://app:pa/ss@db/app"));
     let debug = format!(

@@ -8,6 +8,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
 
+use rupa_core::config::secret::{MASK, is_password_param};
 use rupa_core::config::{DbConfig, DriverConfig, PoolConfig};
 use serde::Deserialize;
 use upwell::schema::ConfigSchema;
@@ -22,7 +23,8 @@ use url::{Family, build, is_private_memory, with_userinfo};
 /// with a complete URL; it goes through Upwell's templating like any value,
 /// so it can reference them, as in
 /// `url = "postgres://${database.primary.user}@${database.primary.host}/app"`,
-/// or environment variables. Passwords never appear in `Debug` output.
+/// or environment variables. Passwords never appear in `Debug` output,
+/// neither the fields nor credential `params` such as `password`.
 ///
 /// It declares its schema, so Upwell's tooling lists every field.
 #[config]
@@ -210,7 +212,7 @@ impl fmt::Debug for DatabaseSettings {
             .field("password", &self.password.as_ref().map(|_| "***"))
             .field("name", &self.name)
             .field("path", &self.path)
-            .field("params", &self.params)
+            .field("params", &MaskedParams(&self.params))
             .field(
                 "url",
                 &self.url.as_deref().map(rupa_migrate::commands::redact_url),
@@ -232,6 +234,26 @@ impl fmt::Debug for MigrationSettings {
                 "url",
                 &self.url.as_deref().map(rupa_migrate::commands::redact_url),
             )
+            .finish()
+    }
+}
+
+/// Query parameters for `Debug`, with credential values (as
+/// [`is_password_param`] decides, the way a URL query is masked) replaced by
+/// [`MASK`].
+struct MaskedParams<'settings>(&'settings BTreeMap<String, String>);
+
+impl fmt::Debug for MaskedParams<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_map()
+            .entries(self.0.iter().map(|(key, value)| {
+                let shown = match is_password_param(key) {
+                    true => MASK,
+                    false => value.as_str(),
+                };
+
+                (key, shown)
+            }))
             .finish()
     }
 }

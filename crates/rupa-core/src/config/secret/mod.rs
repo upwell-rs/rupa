@@ -34,8 +34,9 @@ use std::ops::Range;
 /// What a masked password is replaced with.
 pub const MASK: &str = "***";
 
-/// Parameter keys whose values are credentials, compared ignoring ASCII case.
-const PASSWORD_KEYS: [&str; 3] = ["password", "pass", "sslpassword"];
+/// Parameter keys whose values are credentials, compared ignoring ASCII case
+/// (see [`is_password_param`]).
+pub const PASSWORD_KEYS: [&str; 3] = ["password", "pass", "sslpassword"];
 
 /// How a password span is encoded in its connection string.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -245,6 +246,15 @@ fn keywords<'url>(url: &'url str, found: &mut Vec<UrlPassword<'url>>) {
             });
         }
     }
+}
+
+/// Whether a connection parameter named `key` carries a credential, as
+/// [`url_passwords`] decides for a URL query: one of [`PASSWORD_KEYS`],
+/// ignoring ASCII case and surrounding whitespace, as written or
+/// percent-decoded. For masking parameters kept apart from a URL, such as a
+/// configuration's query-parameter map.
+pub fn is_password_param(key: &str) -> bool {
+    is_password_key(key) || is_password_key(&percent_decode(key))
 }
 
 /// Whether `key` names a credential parameter.
