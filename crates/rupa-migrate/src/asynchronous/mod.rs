@@ -324,7 +324,9 @@ pub trait Inspect {
 
 impl<M: MigrationInfo + Sync> Inspect for Catalog<'_, M> {
     async fn status<S: Session>(&self, mut connection: S) -> Result<Status<'_>, Error<S::Error>> {
-        Ok(self.classify(inspect(&mut connection).await?))
+        let dialect = Dialect::id(connection.dialect());
+
+        Ok(self.classify(inspect(&mut connection).await?, dialect))
     }
 
     async fn plan_with<S: Session>(
@@ -338,7 +340,7 @@ impl<M: MigrationInfo + Sync> Inspect for Catalog<'_, M> {
 
         let status = self.status(connection).await?;
 
-        Ok(self.plan_for(status, dialect, options)?)
+        Ok(self.plan_for(status, options)?)
     }
 
     async fn revert_plan<S: Session>(
@@ -352,7 +354,7 @@ impl<M: MigrationInfo + Sync> Inspect for Catalog<'_, M> {
 
         let status = self.status(connection).await?;
 
-        Ok(self.revert_for(status, dialect, target)?)
+        Ok(self.revert_for(status, target)?)
     }
 }
 

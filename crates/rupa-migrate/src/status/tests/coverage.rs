@@ -46,10 +46,10 @@ fn status_with<'c>(
         .map(|(version, rank)| installed(catalog, version, rank))
         .collect();
 
-    catalog.classify(inspection(
-        Exclusion::Free,
-        journal(history, coverage, Vec::new()),
-    ))
+    catalog.classify(
+        inspection(Exclusion::Free, journal(history, coverage, Vec::new())),
+        DialectId::Postgres,
+    )
 }
 
 /// The steps of a plan, a snapshot's prefixed with `s`, and what it covers.
@@ -71,9 +71,7 @@ fn plan<'c>(
     status: Status<'c>,
     options: &ApplyOptions,
 ) -> ApplyPlan<'c> {
-    catalog
-        .plan_for(status, DialectId::Sqlite, options)
-        .expect("renderable plan")
+    catalog.plan_for(status, options).expect("renderable plan")
 }
 
 fn through(text: &str) -> ApplyOptions {
@@ -95,7 +93,12 @@ fn a_fresh_target_runs_the_newest_eligible_snapshot_and_then_the_tail() {
         snapshot("4"),
     ];
     let catalog = catalog(&entries);
-    let fresh = || catalog.classify(inspection(Exclusion::Free, Journal::Fresh));
+    let fresh = || {
+        catalog.classify(
+            inspection(Exclusion::Free, Journal::Fresh),
+            DialectId::Postgres,
+        )
+    };
 
     let to_three = plan(&catalog, fresh(), &through("3"));
     let everything = plan(&catalog, fresh(), &ApplyOptions::DEFAULT);
@@ -126,7 +129,12 @@ fn without_an_eligible_snapshot_or_with_full_replay_incrementals_run() {
         snapshot("4"),
     ];
     let catalog = catalog(&entries);
-    let fresh = || catalog.classify(inspection(Exclusion::Free, Journal::Fresh));
+    let fresh = || {
+        catalog.classify(
+            inspection(Exclusion::Free, Journal::Fresh),
+            DialectId::Postgres,
+        )
+    };
     let replay = ApplyOptions {
         init: Init::FullReplay,
         ..through("3")
@@ -186,7 +194,10 @@ fn only_a_journal_that_was_never_initialized_may_start_from_a_snapshot() {
         })
     };
     let steps_for = |initialized| {
-        let status = catalog.classify(inspection(Exclusion::Free, journal(initialized)));
+        let status = catalog.classify(
+            inspection(Exclusion::Free, journal(initialized)),
+            DialectId::Postgres,
+        );
 
         steps(&plan(&catalog, status, &ApplyOptions::DEFAULT)).0
     };
@@ -273,7 +284,12 @@ fn changed_members_and_a_missing_or_changed_snapshot_are_reported() {
         checksum,
         provenance: Provenance::Executed,
     };
-    let mut changed = claim(&catalog, "2", executed(snapshot.checksum), &["1", "2"]);
+    let mut changed = claim(
+        &catalog,
+        "2",
+        executed(snapshot.checksum_for(DialectId::Postgres)),
+        &["1", "2"],
+    );
     let other = Checksum::from_bytes([9; 32]);
 
     changed.members[0].checksum = other;
@@ -312,7 +328,7 @@ fn a_revert_reaches_the_boundary_but_never_crosses_it() {
     let status = || status_with(&catalog, Some(adopted(&catalog, "2", &["1", "2"])), &["3"]);
     let revert = |target| {
         catalog
-            .revert_for(status(), DialectId::Sqlite, target)
+            .revert_for(status(), target)
             .expect("renderable revert plan")
     };
 

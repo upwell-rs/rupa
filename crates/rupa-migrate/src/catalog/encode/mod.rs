@@ -12,7 +12,7 @@ use rupa_core::schema::{
     BTree, ColumnDef, ColumnDefault, ColumnType, ForeignKey, Index, IndexKind, ReferentialAction,
     SchemaOp, Table,
 };
-use rupa_core::{Generated, Value};
+use rupa_core::{Dialect, Generated, Value};
 use sha2::Sha256;
 
 mod constraints;
@@ -22,7 +22,30 @@ mod kinds;
 use super::checksum::hash_field;
 
 /// Writes canonical records into a running digest.
-pub(super) struct Encoder<'h>(pub(super) &'h mut Sha256);
+///
+/// A DSL call is recorded as its lowering for `target`. Without a target
+/// the encoder lowers nothing and only notes that it met a DSL call: the
+/// digest of such a pass names no dialect, so it is discarded.
+pub(super) struct Encoder<'h> {
+    hash: &'h mut Sha256,
+    target: Option<&'h dyn Dialect>,
+    dsl: bool,
+}
+
+impl<'h> Encoder<'h> {
+    pub(super) fn new(hash: &'h mut Sha256, target: Option<&'h dyn Dialect>) -> Self {
+        Self {
+            hash,
+            target,
+            dsl: false,
+        }
+    }
+
+    /// Whether the encoded records reached a DSL call.
+    pub(super) fn reached_dsl(&self) -> bool {
+        self.dsl
+    }
+}
 
 impl Encoder<'_> {
     pub(super) fn schema(&mut self, op: &SchemaOp) {
@@ -278,7 +301,7 @@ impl Encoder<'_> {
 
     fn number(&mut self, tag: &str, bytes: &[u8]) {
         self.str(tag);
-        hash_field(self.0, bytes);
+        hash_field(self.hash, bytes);
     }
 
     fn opt(&mut self, value: Option<&str>) {
@@ -296,10 +319,10 @@ impl Encoder<'_> {
     }
 
     fn len(&mut self, len: usize) {
-        hash_field(self.0, &(len as u64).to_be_bytes());
+        hash_field(self.hash, &(len as u64).to_be_bytes());
     }
 
     fn str(&mut self, value: &str) {
-        hash_field(self.0, value.as_bytes());
+        hash_field(self.hash, value.as_bytes());
     }
 }

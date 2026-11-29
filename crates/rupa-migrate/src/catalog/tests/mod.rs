@@ -11,6 +11,9 @@ use crate::{
     ArtifactInput, Metadata, MigrationInfo, MigrationKind, Planned, PlannedMigration, Policy,
 };
 
+/// The dialect checksums are read for where the dialect does not matter.
+const DIALECT: DialectId = DialectId::Postgres;
+
 #[derive(Debug)]
 struct Entry(&'static Metadata);
 impl MigrationInfo for Entry {
@@ -39,7 +42,7 @@ fn digest<M: MigrationInfo>(migration: M) -> Result<Checksum, ValidationError> {
     let migrations = [migration];
     let catalog = Catalog::new("primary", VersionScheme::Numbered, &migrations)?;
 
-    Ok(catalog.entries[0].checksum)
+    Ok(catalog.entries[0].checksum_for(DIALECT))
 }
 
 fn metadata(version: &'static str, text: &'static str) -> &'static Metadata {
@@ -93,7 +96,7 @@ fn checksum_normalizes_line_endings_but_detects_body_and_policy_changes() {
         .entries()
         .next()
         .expect("one entry")
-        .checksum
+        .checksum_for(DIALECT)
     };
 
     assert_eq!(digest(&lf), digest(&crlf));
@@ -124,7 +127,7 @@ fn checksum_rejects_ambiguous_inputs_and_does_not_hash_description() {
         .entries()
         .next()
         .expect("one entry")
-        .checksum
+        .checksum_for(DIALECT)
     };
 
     assert_eq!(digest(&original), digest(&renamed));

@@ -8,6 +8,7 @@ pub mod sqlite;
 
 pub use decode::*;
 
+use rupa_core::dialect::DialectId;
 use rupa_core::{SqlType, Value};
 
 use crate::{
@@ -70,8 +71,8 @@ pub fn policy(policy: Policy) -> Value {
 }
 
 /// The parameters that journal a running attempt of `entry` in `direction`:
-/// kind, version, checksum, policy and the installation it undoes.
-pub fn attempt_row(entry: &CatalogEntry, direction: Direction) -> [Value; 5] {
+/// kind, version, checksum on `dialect`, policy and the installation it undoes.
+pub fn attempt_row(entry: &CatalogEntry, direction: Direction, dialect: DialectId) -> [Value; 5] {
     let (kind, undoes) = match (entry.metadata.kind, direction) {
         (MigrationKind::Snapshot, Direction::Up) => ("snapshot", Value::Null(SqlType::I64)),
         (MigrationKind::Incremental, Direction::Up) => ("up", Value::Null(SqlType::I64)),
@@ -81,7 +82,7 @@ pub fn attempt_row(entry: &CatalogEntry, direction: Direction) -> [Value; 5] {
     [
         Value::Text(kind.to_owned()),
         Value::Text(entry.version.to_string()),
-        Value::Bytes(entry.checksum.as_bytes().to_vec()),
+        Value::Bytes(entry.checksum_for(dialect).as_bytes().to_vec()),
         policy(entry.metadata.policy),
         undoes,
     ]
@@ -132,14 +133,16 @@ pub fn check_reason<E: std::error::Error>(recovery: &Recovery<'_>) -> Result<(),
 /// Checks an assertion about `attempt` against its journal row, read under
 /// exclusion, and the catalog's `entries`, returning the status it records
 /// and the incrementals a completed snapshot covers, which the engine
-/// records with it. A completed artifact must be the one the attempt ran; a
-/// restored one need not be in the catalog any more.
+/// records with it. A completed artifact must be the one the attempt ran,
+/// compared by its checksum on `dialect`, the target's; a restored one need
+/// not be in the catalog any more.
 pub fn resolve<E: std::error::Error>(
     attempt: i64,
     action: RecoveryAction,
     rows: Vec<Vec<Value>>,
     entries: &[CatalogEntry],
-) -> Result<(&'static str, &[Covered]), Error<E>> {
+    dialect: DialectId,
+) -> Result<(&'static str, impl Iterator<Item = Covered> + '_), Error<E>> {
     let Some(row) = rows.into_iter().next() else {
         return Err(RecoveryError::UnknownAttempt(attempt).into());
     };
@@ -164,7 +167,7 @@ pub fn resolve<E: std::error::Error>(
     }
 
     if action != RecoveryAction::Completed(attempt) {
-        return Ok((status::ABANDONED, &[]));
+        return Ok((status::ABANDONED, None.into_iter().flatten()));
     }
 
     let Some(entry) = entries
@@ -174,11 +177,14 @@ pub fn resolve<E: std::error::Error>(
         return Err(RecoveryError::Missing { attempt, version }.into());
     };
 
-    if entry.checksum.as_bytes().as_slice() != checksum.as_slice() {
+    if entry.checksum_for(dialect).as_bytes().as_slice() != checksum.as_slice() {
         return Err(RecoveryError::Changed { attempt, version }.into());
     }
 
-    Ok((status::RECOVERED, &entry.covers))
+    Ok((
+        status::RECOVERED,
+        Some(entry.covers_for(dialect)).into_iter().flatten(),
+    ))
 }
 
 /// The parameters that finish running attempt `attempt` with `status`: the

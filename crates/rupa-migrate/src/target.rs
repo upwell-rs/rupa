@@ -22,6 +22,9 @@ pub enum Engine {
 }
 
 impl Engine {
+    /// Every engine, in a fixed order.
+    pub const ALL: [Self; 3] = [Self::Postgres, Self::MySql, Self::Sqlite];
+
     /// The stable name used in canonical identity bytes.
     pub const fn as_str(self) -> &'static str {
         match self {

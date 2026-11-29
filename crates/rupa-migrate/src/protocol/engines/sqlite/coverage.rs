@@ -32,11 +32,11 @@ macro_rules! coverage_steps {
         /// Records `members` covered by snapshot attempt or adoption event `source`.
         $($async)* fn record_covered<T: SqliteIo<State = State>>(
             io: &mut T,
-            members: &[Covered],
+            members: impl IntoIterator<Item = Covered>,
             source: i64,
         ) -> Result<(), Error<T::Error>> {
             for member in members {
-                execute(io, sql::INSERT_COVERED, &covered_row(member, source)) $($await)*?;
+                execute(io, sql::INSERT_COVERED, &covered_row(&member, source)) $($await)*?;
             }
 
             Ok(())
@@ -66,7 +66,7 @@ macro_rules! coverage_steps {
                 return Err(Error::History("invalid adoption id".into()));
             };
 
-            record_covered(io, members, id) $($await)*
+            record_covered(io, members.iter().copied(), id) $($await)*
         }
 
         /// Records an operator's `adoption` of an unmanaged target in one

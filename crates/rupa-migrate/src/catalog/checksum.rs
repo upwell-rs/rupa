@@ -1,7 +1,26 @@
+use rupa_core::Dialect;
 use sha2::{Digest, Sha256};
 
-use super::{CHECKSUM_FORMAT, CatalogEntry, Checksum, ValidationError, encode, normalize};
-use crate::{MigrationKind, Operation, Plan, Policy, Reversal, VersionScheme};
+use super::identity::Member;
+use super::{CHECKSUM_FORMAT, Checksum, ValidationError, encode, normalize};
+use crate::{Metadata, MigrationKind, Operation, Plan, Policy, Reversal, VersionScheme};
+
+/// What an artifact's checksum is computed from.
+pub(super) struct Artifact<'a> {
+    pub(super) stream: &'a str,
+    pub(super) scheme: VersionScheme,
+    pub(super) metadata: &'static Metadata,
+    pub(super) plan: Option<&'a Plan>,
+    pub(super) reversal: &'a Reversal,
+    pub(super) covers: &'a [Member],
+}
+
+/// A computed checksum, and whether it depends on the dialect: its encoding
+/// reached a DSL call, or a covered incremental whose checksum does.
+pub(super) struct Encoded {
+    pub(super) checksum: Checksum,
+    pub(super) lowered: bool,
+}
 
 /// The artifact checksum. A planned entry's identity is its plan plus any
 /// declared inputs (an SQL file's source); a planned Rust migration declares
@@ -10,20 +29,26 @@ use crate::{MigrationKind, Operation, Plan, Policy, Reversal, VersionScheme};
 /// down body is appended last and only when present, so an irreversible
 /// artifact keeps the checksum it had before down bodies existed. A
 /// snapshot's coverage manifest follows its inputs.
+///
+/// A DSL call is encoded as its lowering for `target`, and a covered
+/// incremental as its checksum for `target`. Without a target nothing is
+/// lowered: the result is the artifact's checksum for every dialect unless
+/// it is `lowered`, in which case it is meaningless and only says that the
+/// artifact needs a checksum per dialect.
 pub(super) fn checksum(
-    stream: &str,
-    scheme: VersionScheme,
-    entry: &CatalogEntry,
-) -> Result<Checksum, ValidationError> {
-    let CatalogEntry {
+    artifact: &Artifact<'_>,
+    target: Option<&dyn Dialect>,
+) -> Result<Encoded, ValidationError> {
+    let Artifact {
+        stream,
+        scheme,
         metadata,
         plan,
         reversal,
         covers,
-        ..
-    } = entry;
-    let plan = plan.as_ref();
+    } = *artifact;
     let mut hash = Sha256::new();
+    let mut lowered = false;
     let kind = match metadata.kind {
         MigrationKind::Incremental => "incremental",
         MigrationKind::Snapshot => "snapshot",
@@ -57,7 +82,7 @@ pub(super) fn checksum(
     match plan {
         Some(plan) => {
             hash_field(&mut hash, b"planned");
-            hash_plan(&mut hash, plan)?;
+            lowered |= hash_plan(&mut hash, plan, target)?;
         }
         None => hash_field(&mut hash, b"imperative"),
     }
@@ -70,7 +95,16 @@ pub(super) fn checksum(
 
         for covered in covers {
             hash_field(&mut hash, covered.version.to_string().as_bytes());
-            hash_field(&mut hash, covered.checksum.as_bytes());
+
+            match (covered.identity.fixed(), target) {
+                (Some(checksum), _) => hash_field(&mut hash, checksum.as_bytes()),
+                (None, Some(target)) => {
+                    let checksum = covered.identity.checksum_for(target.id());
+
+                    hash_field(&mut hash, checksum.as_bytes());
+                }
+                (None, None) => lowered = true,
+            }
         }
     }
 
@@ -78,17 +112,26 @@ pub(super) fn checksum(
         Reversal::Irreversible => {}
         Reversal::Planned(down) => {
             hash_field(&mut hash, b"down-planned");
-            hash_plan(&mut hash, down)?;
+            lowered |= hash_plan(&mut hash, down, target)?;
         }
         Reversal::Imperative => hash_field(&mut hash, b"down-imperative"),
     }
 
-    Ok(Checksum(hash.finalize().into()))
+    Ok(Encoded {
+        checksum: Checksum(hash.finalize().into()),
+        lowered,
+    })
 }
 
-/// Hashes a plan's operation count and each operation.
-fn hash_plan(hash: &mut Sha256, plan: &Plan) -> Result<(), ValidationError> {
+/// Hashes a plan's operation count and each operation, returning whether
+/// the encoding reached a DSL call.
+fn hash_plan(
+    hash: &mut Sha256,
+    plan: &Plan,
+    target: Option<&dyn Dialect>,
+) -> Result<bool, ValidationError> {
     let operations = plan.operations();
+    let mut lowered = false;
 
     hash_field(hash, &(operations.len() as u64).to_be_bytes());
 
@@ -102,12 +145,16 @@ fn hash_plan(hash: &mut Sha256, plan: &Plan) -> Result<(), ValidationError> {
             }
             Operation::Schema(op) => {
                 hash_field(hash, b"schema");
-                encode::Encoder(hash).schema(op);
+
+                let mut encoder = encode::Encoder::new(hash, target);
+
+                encoder.schema(op);
+                lowered |= encoder.reached_dsl();
             }
         }
     }
 
-    Ok(())
+    Ok(lowered)
 }
 
 /// Hashes the declared inputs in path order, rejecting invalid or duplicate paths.

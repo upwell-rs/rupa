@@ -371,7 +371,7 @@ macro_rules! steps {
                     ));
                 }
 
-                record_covered(io, &journal, &entry.covers, attempt) $($await)*?;
+                record_covered(io, &journal, entry.covers_for(super::DIALECT), attempt) $($await)*?;
                 batch(io, "COMMIT") $($await)*
             }
 
@@ -469,7 +469,7 @@ macro_rules! steps {
                 let inserted = io
                     .query(
                         &sql::insert_attempt(&journal),
-                        &attempt_row(entry, direction),
+                        &attempt_row(entry, direction, super::DIALECT),
                         &[SqlType::I64],
                     )
                     $($await)*;

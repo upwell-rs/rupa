@@ -37,11 +37,11 @@ macro_rules! coverage_steps {
         /// event `source`.
         $($async)* fn record_covered<T: Io<State = State>>(
             io: &mut T,
-            members: &[Covered],
+            members: impl IntoIterator<Item = Covered>,
             source: i64,
         ) -> Result<(), Error<T::Error>> {
             for member in members {
-                execute(io, sql::INSERT_COVERED, &covered_row(member, source)) $($await)*?;
+                execute(io, sql::INSERT_COVERED, &covered_row(&member, source)) $($await)*?;
             }
 
             Ok(())
@@ -80,7 +80,7 @@ macro_rules! coverage_steps {
                 return Err(Error::History("invalid adoption id".into()));
             };
 
-            record_covered(io, members, id) $($await)*?;
+            record_covered(io, members.iter().copied(), id) $($await)*?;
             batch(io, "COMMIT") $($await)*?;
             validate_schema(io) $($await)*
         }
