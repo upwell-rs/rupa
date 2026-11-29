@@ -138,7 +138,9 @@ By-id lookups (`get`, `delete().by_id` and the `#[repository]` methods
 built on them, `#[query(get)]` and `#[query(delete, entity = ..)]`) take
 any key of the id, `K: IdArg<E::Id>` (`rupa-core/src/key/`): the id
 itself, `&str` for a `String` or `VarChar<N>` id, `&[u8]` for a byte id,
-or a tuple of keys for a composite id. A repository method declares
+or a tuple of keys for a composite id (`get::<Entry>(&("main", "a.b"))`
+for `#[id] stack: VarChar<64>, #[id] key: String`, whose `Entity::Id` is
+`(VarChar<64>, String)` in field order). A repository method declares
 whichever of those it wants (`fn by_name(&self, name: &str)`), so callers
 holding a `&str` allocate no `String`. The key is written through a
 `KeyWriter` that borrows each value for the key's lifetime; today it copies

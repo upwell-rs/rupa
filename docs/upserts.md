@@ -99,7 +99,10 @@ several rows, or a hand-built clause that also asks for `RETURNING` rows
   things. First, the entity declares its unique keys:
   `#[entity(unique_keys("settings_stack_key" = (stack, key)))]`, or
   `Relation::UNIQUE_KEYS` by hand. That list promises it is complete; an
-  empty `unique_keys()` promises the primary key is the only key. Second,
+  empty `unique_keys()` promises the primary key is the only key, which
+  makes a composite primary key a provable target:
+  `.on_conflict((Entry::STACK, Entry::KEY))` for `#[id] stack, #[id] key`,
+  the parts in any order. Second,
   after the primary key is set aside (when it is a generated identity the
   insert leaves out), exactly one key remains, and it is the target. The
   proof is checked when the statement renders, against the insert as it is
