@@ -60,6 +60,10 @@ macro_rules! driver_error {
             /// (`chrono`, `uuid`) the driver was built without.
             #[error("cannot bind {0}")]
             Bind(::std::string::String),
+            /// A script that cannot be split into statements exactly; nothing
+            /// of it was sent.
+            #[error("{0}")]
+            Script(#[from] $crate::script::SplitError),
             /// No pooled connection could be obtained (e.g. a timeout).
             #[error("connection pool: {0}")]
             Pool(#[source] ::std::boxed::Box<dyn ::std::error::Error + ::std::marker::Send + ::std::marker::Sync>),
@@ -90,7 +94,12 @@ macro_rules! driver_error {
                         #[allow(unreachable_code)]
                         true
                     }
-                    Self::Render(_) | Self::Result(_) | Self::Tx(_) | Self::Bind(_) | Self::Pool(_) => false,
+                    Self::Render(_)
+                    | Self::Result(_)
+                    | Self::Tx(_)
+                    | Self::Bind(_)
+                    | Self::Script(_)
+                    | Self::Pool(_) => false,
                     #[allow(unreachable_patterns)]
                     _ => true,
                 }
