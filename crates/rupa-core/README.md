@@ -14,6 +14,10 @@ traits through `&self`: `Executor` / `AsyncExecutor` (run one statement),
 `AsyncTransactional` (four lines: `Tx::begin(self, options)`), and `Pool` /
 `AsyncPool` with `pool_executor!`. A driver whose native API needs `&mut`
 serializes inside its executor; one whose client is shareable needs nothing.
+Drivers also implement `defer_unlock` and embed `lock::LockState`, so that
+advisory locks (`lock::{sync, asynchronous}::{Locking, SessionLocking}`)
+are released when their transaction ends and a dropped async session guard
+is released before the next statement.
 
 Every executor is an `Engine` naming its `Completion`: `Executor` requires
 `Immediate`, and `AsyncExecutor` requires `Awaited`. From those, every
