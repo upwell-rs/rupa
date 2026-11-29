@@ -96,9 +96,10 @@ pub use rupa_core::tx::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxCo
 pub use rupa_core::tx::{IsolationLevel, Transaction, Transactional, Tx, TxConnection, TxOptions};
 pub use rupa_core::{
     BytesTooLong, CastTarget, Column, Connection, Deletable, DynRepository, Dynamic, Entity, Expr,
-    ExprOps, FromRow, Gettable, IdArg, Insertable, Json, JsonKind, KeyError, Keyed, NoKey, Query,
-    Reference, Relation, Scalar, SqlType, Text, TooLong, UniqueKey, Updatable, Upserted, Value,
-    VarBinary, VarChar, bind, delete, excluded, get, insert, json, raw, select, update,
+    ExprOps, FromRow, Gettable, IdArg, Insertable, Json, JsonKind, KeyError, KeyReference, Keyed,
+    NoKey, Query, Reference, Relation, Scalar, SqlType, Text, TooLong, UniqueKey, Updatable,
+    Upserted, Value, VarBinary, VarChar, bind, delete, excluded, get, insert, json, raw, select,
+    update,
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};

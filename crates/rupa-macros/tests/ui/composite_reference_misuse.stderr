@@ -1,0 +1,71 @@
+error[E0277]: a `references` field must hold the referenced entity's id (`(String, String)`), or an `Option` of it
+ --> tests/ui/composite_reference_misuse.rs:9:71
+  |
+9 | pub struct Single { #[id] id: i64, #[column(references = Item)] item: String }
+  |                                                                       ^^^^^^ this field's type is `String`
+  |
+  = help: the trait `RefersTo<(String, String)>` is not implemented for `String`
+  = note: a composite id is referenced by several fields instead: `#[entity(foreign_key(fields = (a, b), references = .., relation = ..))]`
+help: the trait `RefersTo<T>` is implemented for `Option<T>`
+ --> $WORKSPACE/crates/rupa-core/src/join/relation.rs
+  |
+  | impl<T> RefersTo<T> for Option<T> {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `_::check`
+ --> tests/ui/composite_reference_misuse.rs:7:10
+  |
+7 | #[derive(Entity)]
+  |          ^^^^^^ required by this bound in `check`
+8 | #[entity(table = "single")]
+9 | pub struct Single { #[id] id: i64, #[column(references = Item)] item: String }
+  = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: a `references` field must hold the referenced entity's id (`String`), or an `Option` of it
+  --> tests/ui/composite_reference_misuse.rs:13:77
+   |
+13 | #[entity(table = "swapped", foreign_key(fields = (key, stack), references = Item, relation = item))]
+   |                                                                             ^^^^ this field's type is `i64`
+   |
+   = help: the trait `RefersTo<String>` is not implemented for `i64`
+   = note: a composite id is referenced by several fields instead: `#[entity(foreign_key(fields = (a, b), references = .., relation = ..))]`
+help: the trait `RefersTo<T>` is implemented for `Option<T>`
+  --> $WORKSPACE/crates/rupa-core/src/join/relation.rs
+   |
+   | impl<T> RefersTo<T> for Option<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `(i64, String)` to implement `RefersToKey<(String, String)>`
+note: required by a bound in `_::check`
+  --> tests/ui/composite_reference_misuse.rs:12:10
+   |
+12 | #[derive(Entity)]
+   |          ^^^^^^ required by this bound in `check`
+13 | #[entity(table = "swapped", foreign_key(fields = (key, stack), references = Item, relation = item))]
+   = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the fields of a composite foreign key must hold the parts of the referenced id (`(String, String)`), in order
+  --> tests/ui/composite_reference_misuse.rs:18:71
+   |
+18 | #[entity(table = "wide", foreign_key(fields = (a, b, c), references = Item, relation = item))]
+   |                                                                       ^^^^ these fields' types are `(String, String, String)`
+   |
+   = help: the trait `RefersToKey<(String, String)>` is not implemented for `(String, String, String)`
+   = note: name one field per id part, in the referenced entity's field order; each holds the part's type or an `Option` of it
+help: the following other types implement trait `RefersToKey<Id>`
+  --> $WORKSPACE/crates/rupa-core/src/join/relation.rs
+   |
+   |         impl<$($id, $field: RefersTo<$id>),+> RefersToKey<($($id,)+)> for ($($field,)+) {}
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |         |
+   |         `(FA, FB)` implements `RefersToKey<(A, B)>`
+   |         `(FA, FB, FC)` implements `RefersToKey<(A, B, C)>`
+   |         `(FA, FB, FC, FD)` implements `RefersToKey<(A, B, C, D)>`
+...
+   | refers_to_key!((A FA, B FB), (A FA, B FB, C FC), (A FA, B FB, C FC, D FD));
+   | -------------------------------------------------------------------------- in this macro invocation
+note: required by a bound in `_::check`
+  --> tests/ui/composite_reference_misuse.rs:17:10
+   |
+17 | #[derive(Entity)]
+   |          ^^^^^^ required by this bound in `check`
+18 | #[entity(table = "wide", foreign_key(fields = (a, b, c), references = Item, relation = item))]
+   = note: this error originates in the macro `refers_to_key` which comes from the expansion of the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -174,6 +174,12 @@ impl Table {
             }
         }
 
+        for key in E::KEY_REFERENCES {
+            table
+                .foreign_keys
+                .push(ForeignKey::new(key.columns.iter().copied(), key.references));
+        }
+
         table
     }
 

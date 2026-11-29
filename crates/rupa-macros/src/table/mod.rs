@@ -244,6 +244,7 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
     let required = column::insert_required(&ident, &vis, &fields);
     let ids = id_fields.iter().map(|f| &f.column);
     let referenced = match id_fields.as_slice() {
+        [] => TokenStream::new(),
         [id] => {
             let ty = &id.ty;
 
@@ -253,7 +254,15 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
                 }
             }
         }
-        _ => TokenStream::new(),
+        parts => {
+            let tys = parts.iter().map(|f| &f.ty);
+
+            quote! {
+                impl #ms::Referenced for #ident {
+                    type Id = (#(#tys,)*);
+                }
+            }
+        }
     };
     let references = fields.iter().enumerate().filter_map(|(position, f)| {
         f.references
@@ -314,7 +323,7 @@ fn references_check(
     let target_name = quote!(#target).to_string().replace(' ', "");
     let arity = format!(
         "`{target_name}` must declare exactly one `#[id]` column for `{}` to reference it; \
-         a composite key needs a hand-written `ForeignKey`",
+         an entity references a composite key with `#[entity(foreign_key(..))]`",
         field.name
     );
     let ty = format!(
