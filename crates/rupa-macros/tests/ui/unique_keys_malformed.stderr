@@ -1,0 +1,5 @@
+error: a unique key is `field`, `(a, b)` or `"name" = (a, b)`; a constraint name is a string
+ --> tests/ui/unique_keys_malformed.rs:3:35
+  |
+3 | #[entity(table = "t", unique_keys(title = slug))]
+  |                                   ^^^^^
