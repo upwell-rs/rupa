@@ -9,7 +9,10 @@ fn status_after<'c>(catalog: &'c Catalog<'_, Entry>, order: &[&str]) -> Status<'
         .map(|(version, rank)| installed(catalog, version, rank))
         .collect();
 
-    catalog.classify(inspection(Exclusion::Free, managed(history, Vec::new())))
+    catalog.classify(
+        inspection(Exclusion::Free, managed(history, Vec::new())),
+        DialectId::Postgres,
+    )
 }
 
 /// `(rank, version)` of each step, in run order.
@@ -26,7 +29,7 @@ fn revert_plan<'c>(
     target: RevertTarget,
 ) -> RevertPlan<'c> {
     catalog
-        .revert_for(status_after(catalog, order), DialectId::Sqlite, target)
+        .revert_for(status_after(catalog, order), target)
         .expect("renderable revert plan")
 }
 
@@ -123,12 +126,15 @@ fn late_artifacts_never_block_a_revert_but_changed_history_does() {
     };
 
     let late = revert_plan(&catalog, &["1", "3"], RevertTarget::Last(1));
-    let status = catalog.classify(inspection(
-        Exclusion::Free,
-        managed(vec![installed(&catalog, "1", 1), changed], Vec::new()),
-    ));
+    let status = catalog.classify(
+        inspection(
+            Exclusion::Free,
+            managed(vec![installed(&catalog, "1", 1), changed], Vec::new()),
+        ),
+        DialectId::Postgres,
+    );
     let blocked = catalog
-        .revert_for(status, DialectId::Sqlite, RevertTarget::Last(1))
+        .revert_for(status, RevertTarget::Last(1))
         .expect("renderable revert plan");
 
     assert!(

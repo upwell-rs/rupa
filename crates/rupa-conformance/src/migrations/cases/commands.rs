@@ -136,7 +136,7 @@ pub(super) fn case_offline_commands_never_connect<H: Harness>(h: &mut H) {
         _ => Engine::Sqlite,
     };
 
-    let validated = unreachable::<H, _>(&pair, &Command::Validate(engine));
+    let validated = unreachable::<H, _>(&pair, &Command::Validate(Some(engine)));
     let status = unreachable::<H, _>(&pair, &Command::Status);
 
     assert_eq!(validated.exit(), Exit::Success, "{validated:?}");

@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 
+use rupa_core::dialect::DialectId;
+
 use super::Blocker;
 use crate::{Catalog, Checksum, Coverage, CoverageSource, HistoryEntry, Version};
 
@@ -9,11 +11,13 @@ impl<M> Catalog<'_, M> {
     /// changed or recorded twice, for an executed snapshot that is missing
     /// or changed, for every pending incremental at or below the coverage
     /// boundary, and for every other pending one below the newest installed
-    /// or covered version.
+    /// or covered version. Recorded checksums are compared with the
+    /// catalog's checksums on `dialect`, the target's.
     pub(crate) fn compare(
         &self,
         history: &[HistoryEntry],
         coverage: Option<&Coverage>,
+        dialect: DialectId,
         blockers: &mut Vec<Blocker>,
     ) -> BTreeSet<Version> {
         let mut installed = BTreeSet::new();
@@ -22,17 +26,28 @@ impl<M> Catalog<'_, M> {
 
         if let Some(coverage) = coverage {
             for member in &coverage.members {
-                self.record(&member.version, member.checksum, &mut installed, blockers);
+                self.record(
+                    &member.version,
+                    member.checksum,
+                    dialect,
+                    &mut installed,
+                    blockers,
+                );
             }
 
             if let CoverageSource::Snapshot { checksum, .. } = coverage.source {
-                self.check_snapshot(&coverage.boundary, boundary, checksum, blockers);
+                self.check_snapshot(&coverage.boundary, boundary, checksum, dialect, blockers);
             }
         }
 
         for record in history {
-            newest =
-                newest.max(self.record(&record.version, record.checksum, &mut installed, blockers));
+            newest = newest.max(self.record(
+                &record.version,
+                record.checksum,
+                dialect,
+                &mut installed,
+                blockers,
+            ));
         }
 
         for entry in self.incrementals() {
@@ -50,7 +65,7 @@ impl<M> Catalog<'_, M> {
             } else if below(newest) {
                 blockers.push(Blocker::Late {
                     version: entry.version,
-                    checksum: entry.checksum,
+                    checksum: entry.checksum_for(dialect),
                 });
             }
         }
@@ -70,6 +85,7 @@ impl<M> Catalog<'_, M> {
         &self,
         version: &str,
         checksum: Checksum,
+        dialect: DialectId,
         installed: &mut BTreeSet<Version>,
         blockers: &mut Vec<Blocker>,
     ) -> Option<Version> {
@@ -88,11 +104,11 @@ impl<M> Catalog<'_, M> {
             blockers.push(Blocker::Duplicate(entry.version));
         }
 
-        if entry.checksum != checksum {
+        if entry.checksum_for(dialect) != checksum {
             blockers.push(Blocker::Changed {
                 version: entry.version,
                 installed: checksum,
-                catalog: entry.checksum,
+                catalog: entry.checksum_for(dialect),
             });
         }
 
@@ -106,6 +122,7 @@ impl<M> Catalog<'_, M> {
         stored: &str,
         version: Option<Version>,
         checksum: Checksum,
+        dialect: DialectId,
         blockers: &mut Vec<Blocker>,
     ) {
         let entry = self
@@ -117,11 +134,13 @@ impl<M> Catalog<'_, M> {
                 version: stored.to_owned(),
                 checksum,
             }),
-            Some(entry) if entry.checksum != checksum => blockers.push(Blocker::Changed {
-                version: entry.version,
-                installed: checksum,
-                catalog: entry.checksum,
-            }),
+            Some(entry) if entry.checksum_for(dialect) != checksum => {
+                blockers.push(Blocker::Changed {
+                    version: entry.version,
+                    installed: checksum,
+                    catalog: entry.checksum_for(dialect),
+                })
+            }
             Some(_) => {}
         }
     }

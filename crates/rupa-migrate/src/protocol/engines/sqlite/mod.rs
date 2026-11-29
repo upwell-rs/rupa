@@ -17,6 +17,10 @@ use crate::{Engine, Policy, StateError};
 /// The policies SQLite sessions honour.
 pub const POLICIES: &[Policy] = Engine::Sqlite.policies();
 
+/// The dialect the engine's sessions speak: its journal records catalog
+/// checksums on it, and compares history with them.
+pub const DIALECT: rupa_core::DialectId = Engine::Sqlite.dialect();
+
 /// Per-connection ownership and attempt state.
 #[derive(Debug)]
 pub struct State {

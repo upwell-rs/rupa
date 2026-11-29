@@ -65,11 +65,18 @@ fn report(out: &mut String, report: &Report<'_>) {
                 line(out, 2, format_args!("{}", path.display()));
             }
         }
-        Report::Validated(engine) => {
+        Report::Validated(Some(engine)) => {
             line(
                 out,
                 1,
                 format_args!("the catalog is valid for {}", engine.as_str()),
+            );
+        }
+        Report::Validated(None) => {
+            line(
+                out,
+                1,
+                format_args!("the catalog is valid for every engine"),
             );
         }
         Report::Status(found) => status(out, found),

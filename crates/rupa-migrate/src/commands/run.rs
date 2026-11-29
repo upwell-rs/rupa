@@ -36,7 +36,13 @@ macro_rules! commands {
                     ));
                 }
                 Command::Validate(engine) => {
-                    return outcome.validated(catalog.validate(*engine), *engine);
+                    let result = engine
+                        .as_ref()
+                        .map_or($crate::Engine::ALL.as_slice(), std::slice::from_ref)
+                        .iter()
+                        .try_for_each(|engine| catalog.validate(*engine));
+
+                    return outcome.validated(result, *engine);
                 }
                 _ => match connect() $($await)* {
                     Ok(connection) => connection,

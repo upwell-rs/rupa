@@ -5,7 +5,7 @@ use rupa::migrate::{
     Recovery, RecoveryAction, RunError, Status, VersionScheme,
 };
 
-use super::support::{planned, script, supports, transactional};
+use super::support::{dialect, planned, script, supports, transactional};
 use super::{Apply, Harness, Inspect, Recover, Session, catalog};
 use crate::migrations::fixture::{Body, Interrupted, InterruptedAutocommit, Plans};
 
@@ -244,12 +244,13 @@ pub(super) fn case_status_reports_every_history_mismatch<H: Harness>(h: &mut H) 
     };
     let version = |text: &str| VersionScheme::Numbered.parse(text).expect("version");
     let status = wait!(h, edited.status(h.connect())).expect("status");
+    let target = dialect(h);
     let entry = |text: &str| {
         edited
             .entries()
             .find(|entry| entry.version.to_string() == text)
             .expect("catalog entry")
-            .checksum
+            .checksum_for(target)
     };
 
     assert_eq!(

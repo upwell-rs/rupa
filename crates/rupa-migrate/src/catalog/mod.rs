@@ -1,12 +1,14 @@
 mod checksum;
 mod encode;
+mod identity;
 
 use std::fmt;
 
 use rupa_core::dialect::{DialectId, DynDialect};
 use rupa_sql::RenderError;
 
-use checksum::checksum;
+use checksum::Artifact;
+use identity::{Identity, Member};
 
 use crate::{
     Engine, Metadata, MigrationInfo, MigrationKind, Operation, Plan, Policy, Reversal, ScriptError,
@@ -96,12 +98,13 @@ impl From<RenderError> for ValidationError {
 }
 
 /// Validated static metadata, checksum and numeric order for one catalog member.
+///
+/// Its checksum covers what runs on one dialect: see
+/// [`checksum_for`](Self::checksum_for).
 #[derive(Debug)]
 pub struct CatalogEntry {
     /// The canonical parsed version.
     pub version: Version,
-    /// Immutable executable source checksum.
-    pub checksum: Checksum,
     /// Metadata retained for inspection without running the body.
     pub metadata: &'static Metadata,
     /// The exact plan of a planned entry, as checksummed and executed;
@@ -109,10 +112,10 @@ pub struct CatalogEntry {
     pub plan: Option<Plan>,
     /// The authored down body, as checksummed and executed by a revert.
     pub reversal: Reversal,
+    identity: Identity,
     /// A snapshot's coverage manifest: every incremental at or below its
-    /// version, in version order, with the checksum it stands for. Part of
-    /// the snapshot's checksum. Empty for an incremental.
-    pub covers: Vec<Covered>,
+    /// version, in version order. Empty for an incremental.
+    covers: Vec<Member>,
     #[cfg_attr(not(any(feature = "sync", feature = "async")), allow(dead_code))]
     pub(crate) index: usize,
 }
@@ -139,6 +142,11 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
     /// Validates the complete catalog without database IO or migration
     /// execution. Each snapshot's coverage manifest is derived here, from
     /// the incrementals at or below its version.
+    ///
+    /// No DSL call is lowered here: an entry whose encoding reaches one
+    /// computes its checksum for a dialect when that dialect first asks for
+    /// it, so a lowering for a dialect the project never targets cannot fail
+    /// the catalog.
     pub fn new(
         stream: &'a str,
         scheme: VersionScheme,
@@ -150,13 +158,14 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
 
         let mut entries = Vec::with_capacity(migrations.len());
         let mut covers = Vec::new();
+        let mut shared = None;
 
         for (index, migration) in migrations.iter().enumerate() {
             let metadata = migration.info();
 
             entries.push(CatalogEntry {
                 version: scheme.parse(metadata.version)?,
-                checksum: Checksum([0; 32]),
+                identity: Identity::Fixed(Checksum([0; 32])),
                 metadata,
                 plan: migration.planned(),
                 reversal: migration.reversal(),
@@ -174,18 +183,18 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
         }
 
         for entry in entries.iter_mut().filter(|e| !snapshot(e)) {
-            entry.checksum = checksum(stream, scheme, entry)?;
-            covers.push(Covered {
+            entry.identity = Identity::of(&entry.artifact(stream, scheme), &mut shared)?;
+            covers.push(Member {
                 version: entry.version,
-                checksum: entry.checksum,
+                identity: entry.identity.clone(),
             });
         }
 
         for entry in entries.iter_mut().filter(|e| snapshot(e)) {
             entry.covers = covers
                 .iter()
-                .copied()
                 .filter(|covered| covered.version <= entry.version)
+                .cloned()
                 .collect();
 
             if entry.reversal != Reversal::Irreversible {
@@ -196,7 +205,7 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
                 return Err(ValidationError::EmptySnapshot(entry.version));
             }
 
-            entry.checksum = checksum(stream, scheme, entry)?;
+            entry.identity = Identity::of(&entry.artifact(stream, scheme), &mut shared)?;
         }
 
         Ok(Self {
@@ -210,7 +219,8 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
     /// Checks the catalog offline against what `engine`'s sessions can
     /// execute: every kind and policy is supported, every planned script, down
     /// scripts included, passes the engine's grammar and every planned schema
-    /// operation renders.
+    /// operation renders. Every entry's checksum for the engine's dialect is
+    /// computed, which lowers its DSL calls for that dialect only.
     /// Apply runs the same checks before it touches a target.
     pub fn validate(&self, engine: Engine) -> Result<(), ValidationError> {
         self.check(engine.dialect(), engine.policies())
@@ -218,7 +228,8 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
 
     /// Rejects what a session of `dialect` honouring `policies` cannot
     /// execute: every artifact runs under a supported policy, and every
-    /// planned script and schema operation must pass the dialect.
+    /// planned script and schema operation must pass the dialect. Computes
+    /// every entry's checksum for `dialect` on the way.
     pub(crate) fn check(
         &self,
         dialect: DialectId,
@@ -237,6 +248,10 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
             .flat_map(Plan::operations)
         {
             render(operation, dialect)?;
+        }
+
+        for entry in &self.entries {
+            entry.checksum_for(dialect);
         }
 
         Ok(())
@@ -277,6 +292,56 @@ pub(crate) fn snapshot(entry: &CatalogEntry) -> bool {
 }
 
 impl CatalogEntry {
+    /// The artifact's immutable checksum on `dialect`, which journals record
+    /// and every comparison with history uses.
+    ///
+    /// It covers what runs on `dialect`: a DSL call is identified by its
+    /// lowering for `dialect` alone, so changing another dialect's lowering
+    /// never changes it. An entry whose encoding reaches no DSL call, which
+    /// includes every SQL and imperative artifact, has one checksum for
+    /// every dialect. A dialect-dependent checksum is computed on first use,
+    /// which runs the entry's DSL lowerings for `dialect` and no other.
+    pub fn checksum_for(&self, dialect: DialectId) -> Checksum {
+        self.identity.checksum_for(dialect)
+    }
+
+    /// Whether the checksum differs per dialect: the encoding reaches a DSL
+    /// call, or the entry is a snapshot covering an incremental whose checksum does.
+    pub fn is_dialect_dependent(&self) -> bool {
+        self.identity.fixed().is_none()
+    }
+
+    /// A snapshot's coverage manifest on `dialect`: every incremental at or
+    /// below its version, in version order, with its checksum on `dialect`.
+    /// Part of the snapshot's checksum. Empty for an incremental.
+    pub fn covers_for(
+        &self,
+        dialect: DialectId,
+    ) -> impl ExactSizeIterator<Item = Covered> + Clone + '_ {
+        self.covers.iter().map(move |member| Covered {
+            version: member.version,
+            checksum: member.identity.checksum_for(dialect),
+        })
+    }
+
+    /// The versions a snapshot covers, in version order. Empty for an
+    /// incremental.
+    pub fn covered(&self) -> impl ExactSizeIterator<Item = Version> + '_ {
+        self.covers.iter().map(|member| member.version)
+    }
+
+    /// What the entry's checksum is computed from.
+    fn artifact<'e>(&'e self, stream: &'e str, scheme: VersionScheme) -> Artifact<'e> {
+        Artifact {
+            stream,
+            scheme,
+            metadata: self.metadata,
+            plan: self.plan.as_ref(),
+            reversal: &self.reversal,
+            covers: &self.covers,
+        }
+    }
+
     /// The planned down body, if the entry has one.
     pub fn down(&self) -> Option<&Plan> {
         match &self.reversal {

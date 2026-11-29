@@ -242,7 +242,8 @@ macro_rules! mode {
             catalog: &crate::Catalog<'_, M>,
             adoption: &crate::Adoption<'_>,
         ) -> Result<crate::AdoptReport, crate::Error<S::Error>> {
-            let members = crate::runner::adopted(catalog, adoption)?;
+            let members =
+                crate::runner::adopted(catalog, adoption, rupa_core::dialect::Dialect::id(session.dialect()))?;
             let mut guard = RunGuard { session, armed: true };
             let result = guard
                 .session
@@ -291,17 +292,18 @@ macro_rules! mode {
             options: &crate::ApplyOptions,
             report: &mut crate::ApplyReport,
         ) -> Result<(), crate::RunError<S::Error, M::Error>> {
+            let dialect = rupa_core::dialect::Dialect::id(session.dialect());
             let history = session.history() $($await)* .map_err(crate::RunError::infrastructure)?;
             let coverage = session.coverage() $($await)* .map_err(crate::RunError::infrastructure)?;
             let initialized = session.initialized() $($await)* .map_err(crate::RunError::infrastructure)?;
             let schedule =
-                crate::runner::schedule(catalog, &history, coverage.as_ref(), initialized, options)
+                crate::runner::schedule(catalog, &history, coverage.as_ref(), initialized, options, dialect)
                     .map_err(crate::RunError::infrastructure)?;
 
             if let Some(snapshot) = schedule.snapshot {
                 attempt(session, catalog, snapshot, crate::Direction::Up) $($await)*?;
                 report.snapshot = Some(snapshot.version);
-                report.covered = snapshot.covers.iter().map(|covered| covered.version).collect();
+                report.covered = snapshot.covered().collect();
             }
 
             for entry in schedule.entries {
@@ -326,9 +328,10 @@ macro_rules! mode {
             target: crate::RevertTarget,
             report: &mut crate::RevertReport,
         ) -> Result<(), crate::RunError<S::Error, M::Error, crate::RevertReport>> {
+            let dialect = rupa_core::dialect::Dialect::id(session.dialect());
             let history = session.history() $($await)* .map_err(crate::RunError::infrastructure)?;
             let coverage = session.coverage() $($await)* .map_err(crate::RunError::infrastructure)?;
-            let selection = crate::runner::undo(catalog, &history, coverage.as_ref(), target);
+            let selection = crate::runner::undo(catalog, &history, coverage.as_ref(), target, dialect);
 
             report.remaining = history
                 .iter()

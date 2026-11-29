@@ -21,8 +21,8 @@ pub enum Format {
 pub enum Report<'c> {
     /// `create` wrote these files.
     Created(Created),
-    /// The catalog passes `validate` for the engine.
-    Validated(Engine),
+    /// The catalog passes `validate` for the engine, or for every engine.
+    Validated(Option<Engine>),
     /// `status` read the target.
     Status(Status<'c>),
     /// What an apply would run.
@@ -191,7 +191,11 @@ impl<'c> Outcome<'c> {
         }
     }
 
-    pub(super) fn validated(self, result: Result<(), ValidationError>, engine: Engine) -> Self {
+    pub(super) fn validated(
+        self,
+        result: Result<(), ValidationError>,
+        engine: Option<Engine>,
+    ) -> Self {
         match result {
             Ok(()) => self.report(Report::Validated(engine)),
             Err(error) => self.fail(Failure::new(&error, Exit::Blocked)),

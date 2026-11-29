@@ -43,8 +43,11 @@ fn checksums(entries: &[Entry]) -> (Vec<Checksum>, Checksum, Vec<String>) {
         .collect();
 
     (
-        catalog.incrementals().map(|e| e.checksum).collect(),
-        snapshot.checksum,
+        catalog
+            .incrementals()
+            .map(|e| e.checksum_for(DIALECT))
+            .collect(),
+        snapshot.checksum_for(DIALECT),
         covers,
     )
 }
@@ -69,7 +72,7 @@ fn a_snapshot_covers_every_incremental_at_or_below_its_version() {
         .take(2)
         .map(|e| Covered {
             version: e.version,
-            checksum: e.checksum,
+            checksum: e.checksum_for(DIALECT),
         })
         .collect();
 
@@ -83,7 +86,7 @@ fn a_snapshot_covers_every_incremental_at_or_below_its_version() {
         ],
         "a snapshot shares its version with an incremental and sorts after it"
     );
-    assert_eq!(snapshot.covers, covered);
+    assert_eq!(snapshot.covers_for(DIALECT).collect::<Vec<_>>(), covered);
 }
 
 #[test]
@@ -133,7 +136,7 @@ fn the_manifest_is_part_of_the_snapshot_checksum_only() {
         incrementals,
         catalog
             .incrementals()
-            .map(|e| e.checksum)
+            .map(|e| e.checksum_for(DIALECT))
             .collect::<Vec<_>>(),
         "a snapshot never changes the checksum of an incremental"
     );

@@ -369,7 +369,7 @@ macro_rules! steps {
                 let inserted = io
                     .execute(
                         sql::INSERT_ATTEMPT,
-                        &attempt_row(entry, direction),
+                        &attempt_row(entry, direction, super::DIALECT),
                     )
                     $($await)*;
 
@@ -420,7 +420,7 @@ macro_rules! steps {
                     ));
                 }
 
-                record_covered(io, &entry.covers, attempt) $($await)*?;
+                record_covered(io, entry.covers_for(super::DIALECT), attempt) $($await)*?;
                 batch(io, "COMMIT") $($await)*
             }
 

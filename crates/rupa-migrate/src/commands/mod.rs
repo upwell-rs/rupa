@@ -36,8 +36,9 @@ pub use report::{Failure, Format, Outcome, Report};
 pub enum Command<'a> {
     /// Writes a new migration source next to the catalog's, offline.
     Create(Create<'a>),
-    /// Checks the catalog offline against what an engine's sessions execute.
-    Validate(Engine),
+    /// Checks the catalog offline against what an engine's sessions execute,
+    /// or every engine's when none is named.
+    Validate(Option<Engine>),
     /// Reads the target against the catalog.
     Status,
     /// Shows what an apply with these options would run, without running it.

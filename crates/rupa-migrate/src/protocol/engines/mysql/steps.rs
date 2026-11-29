@@ -260,7 +260,7 @@ macro_rules! steps {
                     ));
                 }
 
-                record_covered(io, &entry.covers, attempt) $($await)*
+                record_covered(io, entry.covers_for(super::DIALECT), attempt) $($await)*
             }
 
             /// Records the attempt applied, after the body's effects already
@@ -368,7 +368,7 @@ macro_rules! steps {
                 let inserted = io
                     .execute(
                         sql::INSERT_ATTEMPT,
-                        &attempt_row(entry, direction),
+                        &attempt_row(entry, direction, super::DIALECT),
                     )
                     $($await)*;
 
