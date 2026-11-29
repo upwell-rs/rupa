@@ -1,0 +1,63 @@
+error[E0277]: `str` is not a key for an id of type `i64`
+  --> tests/ui/crud_get_wrong_key_type.rs:11:19
+   |
+ 8 | #[repository]
+   | ------------- required by a bound introduced by this call
+...
+11 |     fn get(&self, id: &str) -> Result<Option<Note>, DynError>;
+   |                   ^^ not a key for `i64`
+   |
+   = help: the trait `IdArg<i64>` is not implemented for `str`
+   = note: pass the id (`&i64`) or a borrowed form of it: `&str` for `String` and `VarChar<N>` ids, `&[u8]` for byte ids, a tuple of keys for a composite id
+help: the following other types implement trait `IdArg<Id>`
+  --> $WORKSPACE/crates/rupa-core/src/key/impls.rs
+   |
+   |   impl IdArg<String> for str {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<String>`
+...
+   |   impl<const N: usize> IdArg<VarChar<N>> for str {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<rupa::VarChar<N>>`
+...
+   | / impl<Id> IdArg<Id> for &str
+   | | where
+   | |     str: IdArg<Id>,
+   | |___________________^ `&str` implements `IdArg<Id>`
+note: required by a bound in `rupa::get`
+  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+   |
+   | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+   |                                                ^^^^^^^^^^^^ required by this bound in `get`
+
+error[E0277]: `[u8]` is not a key for an id of type `i64`
+  --> tests/ui/crud_get_wrong_key_type.rs:14:22
+   |
+13 |     #[query(delete, entity = Note)]
+   |             ------ required by a bound introduced by this call
+14 |     fn remove(&self, id: &[u8]) -> Result<bool, DynError>;
+   |                      ^^ not a key for `i64`
+   |
+   = help: the trait `IdArg<i64>` is not implemented for `[u8]`
+   = note: pass the id (`&i64`) or a borrowed form of it: `&str` for `String` and `VarChar<N>` ids, `&[u8]` for byte ids, a tuple of keys for a composite id
+help: the following other types implement trait `IdArg<Id>`
+  --> $WORKSPACE/crates/rupa-core/src/key/impls.rs
+   |
+   |   impl IdArg<Vec<u8>> for [u8] {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `[u8]` implements `IdArg<Vec<u8>>`
+...
+   |   impl<const N: usize> IdArg<VarBinary<N>> for [u8] {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `[u8]` implements `IdArg<rupa::VarBinary<N>>`
+...
+   |   impl<const N: usize> IdArg<[u8; N]> for [u8] {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `[u8]` implements `IdArg<[u8; N]>`
+...
+   | / impl<Id> IdArg<Id> for &[u8]
+   | | where
+   | |     [u8]: IdArg<Id>,
+   | |____________________^ `&[u8]` implements `IdArg<Id>`
+note: required by a bound in `DeleteBuilder::<E>::by_id`
+  --> $WORKSPACE/crates/rupa-core/src/builder/delete.rs
+   |
+   | impl<E: Entity + Deletable<E>> DeleteBuilder<E> {
+...
+   |     pub fn by_id(mut self, id: &(impl IdArg<E::Id> + ?Sized)) -> Self {
+   |                                       ^^^^^^^^^^^^ required by this bound in `DeleteBuilder::<E>::by_id`
