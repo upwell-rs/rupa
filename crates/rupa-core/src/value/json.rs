@@ -1,0 +1,88 @@
+//! Typed JSON documents stored as a scalar column.
+
+use std::ops::{Deref, DerefMut};
+
+use serde::de::{Deserialize, Deserializer};
+use serde::{Serialize, Serializer};
+
+use super::{ScalarColumn, SqlType, Value};
+use crate::column::JsonColumn;
+use crate::error::DecodeError;
+
+/// A JSON document of type `T`, stored as a scalar column of type
+/// [`ColumnType::Json`](crate::schema::ColumnType::Json): `JSONB` on
+/// PostgreSQL, `JSON` on MySQL and `TEXT` on SQLite.
+///
+/// A plain serde field type is already stored as a JSON column, inferred by
+/// `#[derive(Entity)]`. `Json<T>` states it in the type instead, so it also
+/// works where a [`ScalarColumn`] is expected: a literal table
+/// (`schema::column::<Json<Prefs>>("prefs")`), a bound value or an
+/// expression result. `Option<Json<T>>` stores `None` as SQL `NULL` and
+/// `Json<Option<T>>` stores it as JSON `null`. Its column takes `Gin` and the
+/// `JsonbPathOps` class; JSON path access needs a plain serde field.
+///
+/// Serde sees through the wrapper: `Json<T>` serializes as `T`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Json<T>(pub T);
+
+impl<T> Json<T> {
+    /// The document.
+    pub fn into_inner(self) -> T {
+        self.0
+    }
+}
+
+impl<T> From<T> for Json<T> {
+    fn from(document: T) -> Self {
+        Self(document)
+    }
+}
+
+impl<T> Deref for Json<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> DerefMut for Json<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
+}
+
+impl<T: Serialize> Serialize for Json<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Json<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        T::deserialize(deserializer).map(Self)
+    }
+}
+
+impl<T: JsonColumn> ScalarColumn for Json<T> {
+    type Base = Self;
+    const SQL_TYPE: SqlType = SqlType::Json;
+
+    fn to_value(&self) -> Value {
+        // Serialization into `serde_json::Value` fails only for maps with
+        // non-string keys or a failing custom `Serialize` impl: a programming error.
+        Value::Json(serde_json::to_value(&self.0).expect("JSON column value failed to serialize"))
+    }
+
+    fn from_value(v: Value) -> Result<Self, DecodeError> {
+        match v {
+            Value::Json(json) => serde_json::from_value(json)
+                .map(Self)
+                .map_err(|e| DecodeError::new(e.to_string())),
+            other => Err(DecodeError::type_mismatch(SqlType::Json, &other)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
