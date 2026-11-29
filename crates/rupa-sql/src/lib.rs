@@ -16,7 +16,7 @@
 #![warn(missing_docs)]
 
 use rupa_core::ir::{SourceId, Statement, TxStatement};
-use rupa_core::{ConflictError, Dialect, DialectId, DslError, Query, SqlType, Value};
+use rupa_core::{ConflictError, Dialect, DialectId, DslError, KeyError, Query, SqlType, Value};
 
 pub mod cache;
 pub mod ddl;
@@ -90,6 +90,10 @@ pub enum RenderError {
     /// An upsert the dialect cannot run as written.
     #[error(transparent)]
     Conflict(#[from] ConflictError),
+    /// A by-id key cannot identify a row of its id type; the query is
+    /// [refused](Query::refused).
+    #[error(transparent)]
+    Key(KeyError),
     /// A schema operation the dialect cannot express. Boxed so driver errors,
     /// which embed render errors, stay small.
     #[error(transparent)]
@@ -116,8 +120,13 @@ pub fn render(statement: &Statement, dialect: &dyn Dialect) -> Result<Rendered, 
     writer::Writer::new(dialect, syntax_for(dialect)?).statement(statement)
 }
 
-/// Renders a query's statement for `dialect`.
+/// Renders a query's statement for `dialect`. A [refused](Query::refused)
+/// query fails with [`RenderError::Key`].
 pub fn render_query<R>(query: &Query<R>, dialect: &dyn Dialect) -> Result<Rendered, RenderError> {
+    if let Some(error) = query.refused() {
+        return Err(RenderError::Key(error.clone()));
+    }
+
     render(query.statement(), dialect)
 }
 

@@ -3,6 +3,7 @@ use std::fmt;
 
 use crate::dialect::{Capability, DialectId};
 use crate::exec::ExecError;
+use crate::key::KeyError;
 use crate::lock::LockKey;
 use crate::value::{SqlType, Value};
 
@@ -75,7 +76,8 @@ impl RowError {
     }
 }
 
-/// Rows or an affected-row count could not be shaped into the query's result type.
+/// Rows or an affected-row count could not be shaped into the query's result
+/// type, or the query was refused before it ran ([`ResultError::Key`]).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum ResultError {
     /// `T` expected exactly one row; none matched.
@@ -93,6 +95,10 @@ pub enum ResultError {
     /// A column could not be decoded into its field type.
     #[error(transparent)]
     Decode(#[from] DecodeError),
+    /// A by-id key cannot identify a row of its id type (text longer than a
+    /// `VarChar<N>` id), so the query was refused before it ran.
+    #[error(transparent)]
+    Key(#[from] KeyError),
 }
 
 /// Errors raised by a DSL function's lowering or evaluation.

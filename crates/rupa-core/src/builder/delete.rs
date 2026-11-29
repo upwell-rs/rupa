@@ -3,12 +3,13 @@
 use std::marker::PhantomData;
 
 use crate::capability::Deletable;
-use crate::entity::{Entity, IdValues, Relation};
+use crate::entity::{Entity, Relation};
 use crate::expr::IntoExpr;
 use crate::ir::{Delete, Statement};
+use crate::key::{IdArg, KeyError};
 use crate::query::{AffectedResult, Expect, Query};
 
-use super::{and_filter, key_filter};
+use super::{and_filter, id_filter, key_filter};
 
 /// Starts a delete from `E`, an entity or a `rupa::table!` relation.
 /// Requires `E: Deletable<E>`.
@@ -18,6 +19,7 @@ pub fn delete<E: Relation + Deletable<E>>() -> DeleteBuilder<E> {
             table: E::TABLE,
             filter: None,
         },
+        refused: None,
         _e: PhantomData,
     }
 }
@@ -26,6 +28,7 @@ pub fn delete<E: Relation + Deletable<E>>() -> DeleteBuilder<E> {
 /// A delete being built.
 pub struct DeleteBuilder<E> {
     delete: Delete,
+    refused: Option<KeyError>,
     _e: PhantomData<fn() -> E>,
 }
 
@@ -39,12 +42,15 @@ impl<E: Entity + Deletable<E>> DeleteBuilder<E> {
         self
     }
 
-    /// Deletes the row with id `id`.
-    pub fn by_id(mut self, id: &E::Id) -> Self {
-        and_filter(
-            &mut self.delete.filter,
-            key_filter(E::ID_COLUMNS, id.id_values()),
-        );
+    /// Deletes the row with id `id`: any [key](crate::key) of `E::Id`, such
+    /// as `&str` for a `String` id. A key that cannot identify a row makes
+    /// the query fail with [`ResultError::Key`](crate::ResultError::Key)
+    /// before it runs, so nothing is deleted.
+    pub fn by_id(mut self, id: &(impl IdArg<E::Id> + ?Sized)) -> Self {
+        let (filter, refused) = id_filter::<E, _>(id);
+
+        and_filter(&mut self.delete.filter, filter);
+        self.refused = self.refused.or(refused);
         self
     }
 }
@@ -59,7 +65,7 @@ impl<E: Relation + Deletable<E>> DeleteBuilder<E> {
 
     /// Finishes as an affected-row result (`u64` or `bool`).
     pub fn build<R: AffectedResult>(self) -> Query<R> {
-        Query::new(Statement::Delete(self.delete), Expect::Affected)
+        Query::new(Statement::Delete(self.delete), Expect::Affected).refusing(self.refused)
     }
 
     /// Finishes, returning the number of deleted rows.

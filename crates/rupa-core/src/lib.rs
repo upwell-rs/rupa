@@ -24,6 +24,7 @@ pub mod exec;
 pub mod expr;
 pub mod ir;
 pub mod join;
+pub mod key;
 pub mod lock;
 pub mod pool;
 pub mod query;
@@ -119,6 +120,7 @@ pub use join::{
     OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced, RefersTo, Rel, Rev, Source, Sources,
     Src, source_col,
 };
+pub use key::{IdArg, KeyError, KeyWriter};
 #[cfg(feature = "async")]
 pub use pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, SingleConnection};
 pub use pool::{Connect, OwnedTx, Pool, PoolStatus, Pooled, SyncConnect};

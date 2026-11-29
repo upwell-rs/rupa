@@ -94,6 +94,10 @@ macro_rules! mode {
         mode!(@emit [] [] [] [] [Immediate] [context query]
             [Result<R, crate::Error<S::Error>>]
             [{
+                query
+                    .ensure_runnable()
+                    .map_err(|e| crate::Error::Database(e.into()))?;
+
                 let outcome = context
                     .session
                     .borrow_mut()
@@ -107,6 +111,10 @@ macro_rules! mode {
         mode!(@emit [async] [.await] [+ Send + Sync] [+ Send] [Awaited] [context query]
             [rupa_core::exec::BoxFuture<'e, Result<R, crate::Error<S::Error>>>]
             [Box::pin(async move {
+                query
+                    .ensure_runnable()
+                    .map_err(|e| crate::Error::Database(e.into()))?;
+
                 let outcome = context
                     .session
                     .lock()

@@ -246,6 +246,8 @@ where
     C: Connection + ?Sized,
     R: crate::query::QueryResult,
 {
+    query.ensure_runnable()?;
+
     let outcome = connection.run(query.statement(), query.expect()).await?;
 
     Ok(outcome.decode()?)
