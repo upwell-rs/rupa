@@ -331,18 +331,63 @@ dialect (see [Extending column types](#extending-column-types)). Nothing is appr
   an identity that is not the whole primary key; foreign keys into another
   attached database.
 - MySQL: primary keys, `UNIQUE` columns or indexes over unbounded `Text`,
-  `Bytes`, `Json` or a column kind not declared `bounded` (use `VarChar(n)`); text defaults containing a backslash; an identity
-  that is not the whole primary key.
+  `Bytes`, `Json` or a column kind not declared `bounded` (use `VarChar(n)`,
+  `VarBinary(n)` or `Binary(n)`); `Binary(n)` over 255 or `VarBinary(n)` over
+  65,535 bytes (`SchemaError::TypeLength`); text defaults containing a
+  backslash; an identity that is not the whole primary key.
 - Any dialect: a column kind the dialect does not support (`SchemaError::UnsupportedType`), a database-generated column without
-  a default, `CREATE TABLE` keys naming unknown columns, an empty plan.
+  a default, `CREATE TABLE` keys naming unknown columns, a zero length
+  (`VarChar(0)`, `VarBinary(0)`, `Binary(0)`), an empty plan.
 
-Entity fields can be bounded with `VarChar<N>` (`email: VarChar<255>`), which
-stores `VARCHAR(N)` and rejects longer text in `VarChar::<N>::new(..)`. Literal
-tables use `ColumnDef::typed::<VarChar<255>>("email")` or
-`schema::column::<VarChar<255>>("email")`. Because the column handle carries
-the length, `Index::on("users_email", User::EMAIL)` builds on MySQL too, while
-the same index over a plain `String` field is refused there before the target
-is acquired, with `SchemaError::Index { reason: IndexRefusal::Unbounded { .. }, .. }`.
+### Bounded and fixed-length types
+
+Entity fields carry a length in their type, and the column handle carries it
+into keys and indexes:
+
+| Field type       | `ColumnType`   | PostgreSQL                                  | MySQL          | SQLite |
+|------------------|----------------|---------------------------------------------|----------------|--------|
+| `String`         | `Text`         | `TEXT`                                      | `LONGTEXT`     | `TEXT` |
+| `VarChar<N>`     | `VarChar(N)`   | `VARCHAR(N)`                                | `VARCHAR(N)`   | `TEXT` |
+| `Vec<u8>`        | `Bytes`        | `BYTEA`                                     | `LONGBLOB`     | `BLOB` |
+| `VarBinary<N>`   | `VarBinary(N)` | `BYTEA CHECK (octet_length(col) <= N)`      | `VARBINARY(N)` | `BLOB` |
+| `[u8; N]`        | `Binary(N)`    | `BYTEA CHECK (octet_length(col) = N)`       | `BINARY(N)`    | `BLOB` |
+
+`VarChar<N>` holds at most `N` characters and `VarBinary<N>` at most `N`
+bytes: `VarChar::<N>::new(..)` and `VarBinary::<N>::new(..)` (and `TryFrom`,
+and serde deserialization) refuse longer values with `TooLong` and
+`BytesTooLong`, so an entity never binds one. `[u8; N]` is exactly `N` bytes
+by construction, for hashes, tokens and keys. Decoding is checked too: a
+stored value longer than `N`, or a `[u8; N]` column value of any other length,
+fails with a `DecodeError` instead of being truncated or padded.
+
+PostgreSQL has no length-limited binary type, so `VarBinary(N)` and
+`Binary(N)` are `BYTEA` with an inline column `CHECK` on `octet_length`. The
+check keeps the database's own guarantee equal to MySQL's `VARBINARY(N)` and
+`BINARY(N)` for rows written outside rupa (raw SQL, other clients), which the
+entity could otherwise not decode. It is part of the column, so it is created
+with `CREATE TABLE` and `ADD COLUMN`, follows a column rename and is dropped
+with the column; PostgreSQL names it `<table>_<column>_check`. The checksum
+covers the `ColumnType`, not the rendered SQL, so it identifies the check too.
+SQLite declares no lengths for text or blobs, so there the bound is enforced in
+Rust only, as for `VarChar<N>`.
+
+Because the handle carries the length, `Index::on("users_email", User::EMAIL)`,
+a unique index over a `VarBinary<N>` or `[u8; N]` field and a primary key over
+either build on MySQL too, while the same index over a plain `String` or
+`Vec<u8>` field is refused there before the target is acquired, with
+`SchemaError::Index { reason: IndexRefusal::Unbounded { .. }, .. }`. MySQL also
+limits an index key to 3,072 bytes in all (`VARCHAR(N)` counts four bytes per
+character); the server checks that limit itself. Literal tables use
+`ColumnDef::typed::<VarChar<255>>("email")`, `schema::column::<[u8; 32]>("digest")`
+or `ColumnDef::new("key", ColumnType::VarBinary(16))`.
+
+Comparisons take plain values without wrapping: `Post::SLUG.eq("x")` and
+`.in_(["a", "b"])` on a `VarChar<N>` column, `Token::KEY.eq(&bytes[..])` on a
+`VarBinary<N>` column (any `&str`, `String`, `&[u8]` or `Vec<u8>`, through
+`IntoOperand`). A comparison never stores its operand, so it is not held to the
+column's length: a longer value matches nothing. Writes (`set`, `set_expr`,
+inserted values) only take the bounded type itself, so a value is always
+checked before any statement runs.
 
 ### Index kinds
 
