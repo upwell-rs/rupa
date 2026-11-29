@@ -49,6 +49,12 @@ pub fn postgres_url(host: impl Display, port: u16) -> String {
 /// printing its name and running `report`, so a hang names the blocked
 /// statement and its blocker instead of ending in a bare nextest timeout.
 /// Dropping it, as the suite ends or unwinds, disarms it.
+///
+/// Aborting skips the container's `Drop`, so a fired watchdog leaves the
+/// suite's container running, as a nextest kill does. Ryuk reaps it where
+/// enabled; otherwise list leftovers with
+/// `docker ps -a --filter label=org.testcontainers.managed-by=testcontainers`
+/// (or `podman ps -a …`) and remove them with `rm -f`.
 #[must_use = "the watchdog disarms when dropped"]
 pub struct Watchdog {
     _armed: mpsc::Sender<()>,
