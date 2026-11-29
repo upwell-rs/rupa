@@ -106,6 +106,8 @@ pub mod action {
     pub const DROP_VIEW: i32 = 17;
     /// `SQLITE_INSERT`: table.
     pub const INSERT: i32 = 18;
+    /// `SQLITE_PRAGMA`: pragma, value.
+    pub const PRAGMA: i32 = 19;
     /// `SQLITE_READ`: table, column.
     pub const READ: i32 = 20;
     /// `SQLITE_SELECT`.
@@ -128,6 +130,10 @@ pub mod action {
 /// `first`/`second` arguments on `database`: only `main`, never a reserved
 /// `_rupa_` object, no transaction control, attachment, pragma or extension
 /// loading. Shared by every SQLite driver so they refuse the same statements.
+///
+/// The one pragma allowed is `quick_check` of a single user table: SQLite
+/// runs it itself when `ALTER TABLE .. ADD COLUMN` adds a `CHECK`, to test
+/// the rows already there, and it only reads.
 ///
 /// `ALTER TABLE` is the exception to the argument layout: SQLite passes its
 /// database as `first` and the dropped column, if any, in the `database`
@@ -169,6 +175,9 @@ pub fn authorize(
         | action::CREATE_TRIGGER
         | action::DROP_TRIGGER => open(first) && open(second),
         action::FUNCTION => second.is_some_and(|name| !name.eq_ignore_ascii_case("load_extension")),
+        action::PRAGMA => {
+            first.is_some_and(|name| name.eq_ignore_ascii_case("quick_check")) && open(second)
+        }
         action::SELECT | action::RECURSIVE => true,
         _ => false,
     }
