@@ -5,6 +5,7 @@
 //! fails the waiting case instead of hanging the binary.
 
 mod cancellation;
+mod lock_loss;
 
 use std::future::Future;
 use std::time::Duration;
@@ -167,6 +168,7 @@ fn migrations() {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         asynchronous::run(&mut pg);
         cancellation::run(&mut pg);
+        lock_loss::run(&mut pg);
     }));
 
     pg.runtime.block_on(async move { drop(node) });

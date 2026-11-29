@@ -7,7 +7,7 @@ use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use tokio::runtime::Runtime;
 
-use super::{Spec, Sqlx, cancellation, interop, keep};
+use super::{Spec, Sqlx, cancellation, interop, keep, lock_loss};
 
 const SPEC: Spec = Spec {
     reset: "DROP DATABASE IF EXISTS test; CREATE DATABASE test",
@@ -84,6 +84,13 @@ fn mysql() {
         cancellation::run(
             &mut target,
             "CREATE TABLE lost (id INTEGER); SELECT SLEEP(1);",
+        );
+
+        lock_loss::run(
+            &mut target,
+            "CREATE TABLE marker (id INTEGER); PREPARE escape FROM 'DO RELEASE_ALL_LOCKS()'; EXECUTE escape;",
+            Policy::NonTransactional,
+            true,
         );
     }));
 
