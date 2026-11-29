@@ -44,6 +44,17 @@ async fn conformance() {
     let mut h = Pg(PgExecutor::new(client));
     rupa_conformance::run(&mut h).await;
     rupa_conformance::run_transactions(&mut h).await;
+
+    let (other, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .expect("connect");
+    tokio::spawn(connection);
+    let other = PgExecutor::new(other);
+    rupa_conformance::run_locks(&h.0, &other).await;
+    rupa_conformance::lock_waits(&h.0, &other, || {
+        tokio::time::sleep(std::time::Duration::from_millis(200))
+    })
+    .await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
 
     // Again through the registry: a deadpool pool behind a type-erased `Database`.
