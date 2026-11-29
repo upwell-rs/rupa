@@ -1477,9 +1477,19 @@ and `/* */` comments whole. It refuses before dispatch: executable comments
 (`/*! … */`), transaction control including `XA` and `LOCK`/`UNLOCK TABLES`,
 every `SET` and `USE`, the client's `DELIMITER`, `SOURCE` and `LOAD DATA LOCAL`,
 named lock functions, `_rupa_`-prefixed names, and `BEGIN … END` compound
-statements, whose boundaries it cannot know (use single-statement routines).
+statements and flow-control bodies (`IF … END IF`, `WHILE`, `LOOP`, `REPEAT`,
+`CASE` statements), whose boundaries it cannot know without `DELIMITER` (use
+single-statement routines). A single-statement trigger or routine body, with
+`;` inside its strings, applies as written.
 Statement text built at run time (`PREPARE … FROM '…'`) is opaque, like a
 PostgreSQL dollar-quoted body.
+
+The three grammars' lexers live in `rupa_sql::script`, shared with the MySQL
+drivers' `script` methods; `rupa-migrate` adds the statement rules above. Those
+methods split a script whole before sending any of it and, unlike migrations,
+honour `DELIMITER` lines for routine bodies. Not knowing the session's
+`sql_mode`, they refuse a string whose end depends on `NO_BACKSLASH_ESCAPES`
+(an odd run of backslashes right before a quote; double the quote instead).
 
 Without `rupa-build`, a hand-written Rust module exports a type implementing
 `MigrationInfo` and either a mode's `Migration<S>` or `PlannedMigration`. A scripted
