@@ -3,6 +3,7 @@
 mod bounded;
 mod decimal;
 mod dsl;
+mod keys;
 mod relation;
 mod select;
 mod upsert;
@@ -13,6 +14,7 @@ use super::*;
 pub use bounded::*;
 pub use decimal::*;
 pub use dsl::*;
+pub use keys::*;
 pub use relation::*;
 pub use select::*;
 pub use upsert::*;

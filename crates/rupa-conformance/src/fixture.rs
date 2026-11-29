@@ -183,6 +183,24 @@ impl NewSetting {
     }
 }
 
+/// A stack, keyed by its name: a text id, looked up with `&str`.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
+#[entity(table = "stacks", schema = "conformance")]
+pub struct Stack {
+    #[id]
+    pub name: String,
+    pub title: String,
+}
+
+/// A blob, keyed by bounded bytes: a byte id, looked up with `&[u8]`.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
+#[entity(table = "blobs", schema = "conformance")]
+pub struct Blob {
+    #[id]
+    pub digest: VarBinary<8>,
+    pub size: i32,
+}
+
 /// Postgres schema for the conformance entities. Drops and recreates.
 pub const POSTGRES_DDL: &str = r#"
 DROP SCHEMA IF EXISTS conformance CASCADE;
@@ -236,6 +254,14 @@ CREATE TABLE conformance.settings (
     value   text NOT NULL,
     hits    bigint NOT NULL,
     CONSTRAINT settings_stack_key UNIQUE (stack, key)
+);
+CREATE TABLE conformance.stacks (
+    name    text PRIMARY KEY,
+    title   text NOT NULL
+);
+CREATE TABLE conformance.blobs (
+    digest  bytea PRIMARY KEY CHECK (octet_length(digest) <= 8),
+    size    integer NOT NULL
 );
 "#;
 
@@ -297,6 +323,14 @@ CREATE TABLE conformance.settings (
     hits    BIGINT NOT NULL,
     CONSTRAINT settings_stack_key UNIQUE (stack, `key`)
 );
+CREATE TABLE conformance.stacks (
+    name    VARCHAR(64) PRIMARY KEY,
+    title   VARCHAR(255) NOT NULL
+);
+CREATE TABLE conformance.blobs (
+    digest  VARBINARY(8) PRIMARY KEY,
+    size    INT NOT NULL
+);
 "#;
 
 /// Attaches the `conformance` schema; run once per SQLite connection.
@@ -311,6 +345,8 @@ DROP TABLE IF EXISTS conformance.tokens;
 DROP TABLE IF EXISTS conformance.documents;
 DROP TABLE IF EXISTS conformance.prices;
 DROP TABLE IF EXISTS conformance.settings;
+DROP TABLE IF EXISTS conformance.stacks;
+DROP TABLE IF EXISTS conformance.blobs;
 CREATE TABLE conformance.items (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL,
@@ -360,6 +396,14 @@ CREATE TABLE conformance.settings (
     value   TEXT NOT NULL,
     hits    INTEGER NOT NULL,
     CONSTRAINT settings_stack_key UNIQUE (stack, key)
+);
+CREATE TABLE conformance.stacks (
+    name    TEXT PRIMARY KEY,
+    title   TEXT NOT NULL
+);
+CREATE TABLE conformance.blobs (
+    digest  BLOB PRIMARY KEY CHECK (length(CAST(digest AS BLOB)) <= 8),
+    size    INTEGER NOT NULL
 );
 "#;
 
