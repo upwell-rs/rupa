@@ -1,0 +1,5 @@
+error: only one of `update = ..` and `do_nothing`
+  --> tests/ui/upsert_update_and_do_nothing.rs:10:45
+   |
+10 |     #[query(upsert, on = title, update = a, do_nothing)]
+   |                                             ^^^^^^^^^^

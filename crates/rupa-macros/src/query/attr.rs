@@ -69,17 +69,41 @@ pub enum UpsertAction {
     Nothing,
 }
 
-/// `field` or `(a, b, ..)`: at least one field.
+/// The most fields `on = (..)` or `update = (..)` takes: the largest tuple
+/// of column handles the upsert builder accepts.
+const MAX_FIELDS: usize = 8;
+
+/// `field` or `(a, b, ..)`: one to [`MAX_FIELDS`] distinct fields.
 fn parse_fields(input: ParseStream) -> syn::Result<Vec<Ident>> {
     if !input.peek(syn::token::Paren) {
         return Ok(vec![input.parse()?]);
     }
 
     let content;
-    syn::parenthesized!(content in input);
+    let paren = syn::parenthesized!(content in input);
     let fields = syn::punctuated::Punctuated::<Ident, Token![,]>::parse_terminated(&content)?;
     if fields.is_empty() {
-        return Err(content.error("expected at least one field"));
+        return Err(syn::Error::new(
+            paren.span.join(),
+            "expected at least one field",
+        ));
+    }
+
+    let mut seen = BTreeSet::new();
+    for (n, field) in fields.iter().enumerate() {
+        if n == MAX_FIELDS {
+            return Err(syn::Error::new(
+                field.span(),
+                format!("at most {MAX_FIELDS} fields"),
+            ));
+        }
+
+        if !seen.insert(field) {
+            return Err(syn::Error::new(
+                field.span(),
+                format!("`{field}` given twice"),
+            ));
+        }
     }
 
     Ok(fields.into_iter().collect())
@@ -146,15 +170,28 @@ impl Parse for QueryAttr {
                     "delete" => Some(Crud::Delete),
                     "upsert" => Some(Crud::Upsert),
                     "returning" => {
+                        if attr.returning {
+                            return Err(syn::Error::new(key.span(), "`returning` given twice"));
+                        }
+
                         attr.returning = true;
                         None
                     }
                     "do_nothing" => {
-                        if attr.upsert_action.is_some() {
-                            return Err(syn::Error::new(
-                                key.span(),
-                                "only one of `update = ..` and `do_nothing`",
-                            ));
+                        match &attr.upsert_action {
+                            Some((UpsertAction::Nothing, _)) => {
+                                return Err(syn::Error::new(
+                                    key.span(),
+                                    "`do_nothing` given twice",
+                                ));
+                            }
+                            Some((UpsertAction::Update(_), _)) => {
+                                return Err(syn::Error::new(
+                                    key.span(),
+                                    "only one of `update = ..` and `do_nothing`",
+                                ));
+                            }
+                            None => {}
                         }
 
                         attr.upsert_action = Some((UpsertAction::Nothing, key.span()));
@@ -313,7 +350,7 @@ impl Parse for QueryAttr {
         if attr.crud.is_some() && !attr.joins.is_empty() {
             return Err(syn::Error::new(
                 attr.span.unwrap(),
-                "`get`, `insert`, `update` and `delete` work on one entity; joins are for selects",
+                "`get`, `insert`, `update`, `delete` and `upsert` work on one entity; joins are for selects",
             ));
         }
 

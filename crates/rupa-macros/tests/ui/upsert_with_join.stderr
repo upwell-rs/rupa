@@ -1,0 +1,5 @@
+error: `get`, `insert`, `update`, `delete` and `upsert` work on one entity; joins are for selects
+  --> tests/ui/upsert_with_join.rs:10:13
+   |
+10 |     #[query(upsert, on = title, update = a, inner_join = Note as other)]
+   |             ^^^^^^

@@ -1,0 +1,5 @@
+error: `upsert` cannot be combined with `filter`, `order_by`, `limit`, `offset` or `sql`
+  --> tests/ui/upsert_with_filter.rs:10:13
+   |
+10 |     #[query(upsert, on = title, update = a, filter = title == $title)]
+   |             ^^^^^^
