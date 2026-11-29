@@ -121,6 +121,7 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
             as_text,
         } => json_path(scope.column(*column)?, path, *as_text)?,
         ExprNode::Cast(e, ty) => cast(eval(scope, e)?, *ty)?,
+        ExprNode::VarCharCast(e, len) => varchar_cast(eval(scope, e)?, *len)?,
         ExprNode::Dsl(call) => {
             let eval_fn = call.def.eval.ok_or(MemoryError::Unsupported(format!(
                 "DSL function `{}` has no memory-backend `eval`",
@@ -271,6 +272,24 @@ fn json_path(value: Value, path: &[PathSeg], as_text: bool) -> Result<Value, Mem
             ));
         }
     })
+}
+
+/// Text kept to its first `len` characters, as PostgreSQL's cast to
+/// `varchar(len)` keeps it. Text that fits is returned as it is.
+fn varchar_cast(v: Value, len: u32) -> Result<Value, MemoryError> {
+    match v {
+        Value::Text(mut text) => {
+            if let Some((end, _)) = text.char_indices().nth(len as usize) {
+                text.truncate(end);
+            }
+
+            Ok(Value::Text(text))
+        }
+        Value::Null(_) => Ok(Value::Null(SqlType::Text)),
+        other => Err(MemoryError::Type(format!(
+            "cannot cast {other:?} to text of at most {len} characters"
+        ))),
+    }
 }
 
 fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {

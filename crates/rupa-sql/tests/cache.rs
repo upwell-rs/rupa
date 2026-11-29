@@ -103,6 +103,18 @@ fn different_shapes_and_dialects_get_their_own_entries() {
             .all()
             .into_statement(),
         select::<User>()
+            .filter(User::EMAIL.cast::<rupa_core::VarChar<8>>().eq("a"))
+            .all()
+            .into_statement(),
+        select::<User>()
+            .filter(User::EMAIL.cast::<rupa_core::VarChar<9>>().eq("a"))
+            .all()
+            .into_statement(),
+        select::<User>()
+            .filter(User::NICKNAME.cast::<rupa_core::VarChar<8>>().eq("a"))
+            .all()
+            .into_statement(),
+        select::<User>()
             .filter(User::ID.gt(1))
             .order_by(User::NICKNAME.desc())
             .offset(5)

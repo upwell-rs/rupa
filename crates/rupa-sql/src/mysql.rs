@@ -100,6 +100,19 @@ impl Syntax for MySql {
         Ok(format!("CAST({inner} AS {target})"))
     }
 
+    /// `CAST(LEFT(x, N) AS CHAR(N) CHARACTER SET utf8mb4)`. A bare cast cuts
+    /// longer text with a warning when read, but rejects the write of a
+    /// functional index part in strict mode; `LEFT` cuts first, so both
+    /// keep the first `N` characters, as PostgreSQL does. The character set
+    /// is named so the type never depends on the session that ran the DDL.
+    fn varchar_cast_open(&self, out: &mut String) {
+        out.push_str("CAST(LEFT(");
+    }
+
+    fn varchar_cast_close(&self, len: u32, out: &mut String) {
+        let _ = write!(out, ", {len}) AS CHAR({len}) CHARACTER SET utf8mb4)");
+    }
+
     fn json_path(
         &self,
         column: &str,

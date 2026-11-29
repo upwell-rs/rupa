@@ -36,6 +36,7 @@ fn precedence(node: &ExprNode) -> u8 {
         ExprNode::Column(_)
         | ExprNode::Param(_)
         | ExprNode::Cast(..)
+        | ExprNode::VarCharCast(..)
         | ExprNode::Call(..)
         | ExprNode::Excluded(_)
         | ExprNode::Dsl(_) => prec::ATOM,
@@ -183,6 +184,11 @@ impl Writer<'_> {
                     .map(|()| std::mem::replace(&mut self.sql, outer))?;
                 let cast = self.syntax.cast(&inner, *ty)?;
                 self.sql.push_str(&cast);
+            }
+            ExprNode::VarCharCast(e, len) => {
+                self.syntax.varchar_cast_open(&mut self.sql);
+                self.expr(e, prec::ANY)?;
+                self.syntax.varchar_cast_close(*len, &mut self.sql);
             }
             ExprNode::RawOp(op, l, r) => {
                 if !valid_operator(op) {

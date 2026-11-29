@@ -190,7 +190,8 @@ pub trait Comparable: ScalarColumn {}
 ///
 /// Text DSL functions such as `lower` and `upper` give back the text type
 /// they were given, so a function of a `VarChar<N>` column keeps its length
-/// in its type and indexes where unbounded text is refused.
+/// in its type and indexes where unbounded text is refused. Text of any type
+/// casts to `VarChar<N>` with [`ExprOps::cast`](crate::ExprOps::cast).
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not text",
     note = "text functions and text casts take `String` or `VarChar<N>`"

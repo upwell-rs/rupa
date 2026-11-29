@@ -45,6 +45,7 @@ mod tag {
     pub const DSL: u64 = 29;
     pub const KEY: u64 = 30;
     pub const INDEX: u64 = 31;
+    pub const VARCHAR_CAST: u64 = 32;
     /// Starts a join's sources; a single table starts with its schema token
     /// (`NONE`/`SOME`) instead, so the two never share a shape.
     pub const JOIN: u64 = 40;
@@ -347,6 +348,11 @@ impl<'a, 'b> Shape<'a, 'b> {
             ExprNode::Cast(e, ty) => {
                 self.push(tag::CAST);
                 self.push(*ty as u64);
+                self.expr(e);
+            }
+            ExprNode::VarCharCast(e, len) => {
+                self.push(tag::VARCHAR_CAST);
+                self.push(u64::from(*len));
                 self.expr(e);
             }
             ExprNode::RawOp(op, l, r) => {

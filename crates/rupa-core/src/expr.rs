@@ -11,7 +11,7 @@ use std::ops::Not;
 
 use crate::column::{Column, IsJson, JsonKind, Scalar};
 use crate::ir::{BinOp, ColumnRef, DslCall, DslFnDef, ExprNode, OrderBy, PathSeg, UnOp};
-use crate::value::{Comparable, ScalarColumn, SqlType};
+use crate::value::{Comparable, ScalarColumn, SqlType, Text};
 
 /// A typed expression: an IR node that evaluates to `T`. Built from
 /// columns, bound values and operators; it never contains SQL text.
@@ -177,6 +177,17 @@ impl IntoExpr<serde_json::Value> for JsonPath {
     }
 }
 
+/// A type [`ExprOps::cast`] casts text to: [`VarChar<N>`](crate::VarChar),
+/// so a text expression gets a length MySQL can index.
+#[diagnostic::on_unimplemented(
+    message = "text cannot be cast to `{Self}`",
+    note = "text casts to `VarChar<N>`"
+)]
+pub trait CastTarget: Text {
+    /// The IR node of `expr` cast to this type.
+    fn cast_node(expr: ExprNode) -> ExprNode;
+}
+
 /// Binds any serializable value as a JSON parameter.
 pub fn json<T: serde::Serialize>(value: &T) -> Expr<serde_json::Value> {
     Expr::from_node(ExprNode::Param(crate::value::Value::Json(
@@ -284,6 +295,23 @@ pub trait ExprOps: Sized {
         Base<Self::Ty>: Comparable,
     {
         in_list(self.into_expr_node(), items, true)
+    }
+
+    /// `self` cast to bounded text: `.cast::<VarChar<N>>()`.
+    ///
+    /// Text longer than `N` characters keeps its first `N` on every
+    /// dialect, as PostgreSQL's explicit cast does: `CAST(.. AS varchar(N))`
+    /// on PostgreSQL, `CAST(LEFT(.., N) AS CHAR(N) CHARACTER SET utf8mb4)` on
+    /// MySQL (cut first, so MySQL never warns on a read or rejects a write
+    /// to a functional index), `substr(.., 1, N)` on SQLite (whose own cast
+    /// ignores the length). So a unique index over a cast enforces
+    /// uniqueness of the first `N` characters: two values sharing them
+    /// collide even when they differ later.
+    fn cast<C: CastTarget>(self) -> Expr<C>
+    where
+        Base<Self::Ty>: Text,
+    {
+        Expr::from_node(C::cast_node(self.into_expr_node()))
     }
 
     /// `self IS NULL`.
