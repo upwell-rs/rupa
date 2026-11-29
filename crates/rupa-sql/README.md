@@ -11,7 +11,7 @@ Drivers call `render_cached(statement, dialect)` and send the SQL with its
 parameters; `render_tx` renders transaction control.
 
 Upserts render as `ON CONFLICT .. DO UPDATE SET c = EXCLUDED.c` on
-PostgreSQL and SQLite. On MySQL 8.0.19+ they use the row-alias form,
+PostgreSQL and SQLite. On MySQL (8.0.19+, the minimum) they use the row-alias form,
 `ON DUPLICATE KEY UPDATE c = rupa_excluded.c`. MySQL renders only a target
 the builder proved to be the sole unique key; any other target fails with
 `ConflictError::AmbiguousTarget` (see `docs/upserts.md`).

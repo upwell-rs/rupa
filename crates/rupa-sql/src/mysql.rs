@@ -1,4 +1,4 @@
-//! MySQL 8.0+.
+//! MySQL 8.0.19+.
 //!
 //! Where MySQL's behaviour differs from Postgres', the SQL is written to
 //! reproduce Postgres' (the reference semantics every backend matches):

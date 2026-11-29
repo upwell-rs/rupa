@@ -2,7 +2,7 @@
 
 ## Role
 
-Sync MySQL (8.0+) executor and pool on the `mysql` crate and r2d2.
+Sync MySQL (8.0.19+) executor and pool on the `mysql` crate and r2d2.
 
 ## Usage
 
