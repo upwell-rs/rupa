@@ -136,6 +136,37 @@ pub(super) fn case_schema_operations_cannot_touch_reserved_tables<H: Harness>(h:
     );
 }
 
+/// PostgreSQL only: a body's `SET LOCAL search_path` lasts until the
+/// attempt commits, so the runner's own ownership and integrity checks in
+/// that transaction name every catalog relation and function through
+/// `pg_catalog` and ignore a body's shadows of them.
+pub(super) fn case_catalog_shadows_do_not_reach_runner_checks<H: Harness>(h: &mut H) {
+    if dialect(h) != DialectId::Postgres {
+        return;
+    }
+
+    let entries = [script::<H>("1", CATALOG_SHADOWS)];
+
+    let applied = wait!(h, h.connect().apply(&catalog(&entries)));
+    let shadowed = applied.is_ok() && h.count("SELECT count(*) FROM shadowed") == 1;
+
+    h.execute("DROP SCHEMA IF EXISTS shadow CASCADE");
+
+    assert!(
+        shadowed,
+        "the runner's checks read the real pg_locks and pg_backend_pid: {applied:?}"
+    );
+}
+
+const CATALOG_SHADOWS: &str = "
+CREATE SCHEMA shadow;
+CREATE VIEW shadow.pg_locks AS SELECT * FROM pg_catalog.pg_locks WHERE false;
+CREATE FUNCTION shadow.pg_backend_pid() RETURNS integer LANGUAGE sql AS 'SELECT 0';
+CREATE TABLE shadowed (id integer);
+INSERT INTO shadowed VALUES (1);
+SET LOCAL search_path = shadow, pg_catalog, public;
+";
+
 pub(super) fn case_renaming_into_reserved_names_cannot_commit<H: Harness>(h: &mut H) {
     let entries = [script::<H>(
         "1",

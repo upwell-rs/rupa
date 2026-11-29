@@ -153,6 +153,7 @@ macro_rules! all_cases {
                 case_scripts_cannot_escape_the_runner,
                 case_raw_queries_cannot_escape_the_runner,
                 case_schema_operations_cannot_touch_reserved_tables,
+                case_catalog_shadows_do_not_reach_runner_checks,
                 case_renaming_into_reserved_names_cannot_commit,
                 case_quoted_semicolons_and_routine_bodies_stay_in_their_statement,
             ],
