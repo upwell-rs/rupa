@@ -30,4 +30,5 @@ fn conformance() {
     let mut h = Sqlite(Blocking(exec));
     pollster::block_on(rupa_conformance::run(&mut h));
     pollster::block_on(rupa_conformance::run_transactions(&mut h));
+    pollster::block_on(rupa_conformance::run_locks(&h.0, &h.0));
 }

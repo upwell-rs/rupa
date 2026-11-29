@@ -8,6 +8,7 @@
 pub mod database;
 pub mod fixture;
 mod joins;
+pub mod locks;
 #[cfg(feature = "migrations")]
 pub mod migrations;
 
@@ -26,6 +27,7 @@ pub use fixture::{
     Document, Item, MYSQL_DDL, NewNote, Note, NotePatch, POSTGRES_DDL, Price, Review,
     SQLITE_ATTACH, SQLITE_DDL, SetPinned, Token, items, prices, reviews, tokens,
 };
+pub use locks::{lock_waits, lock_waits_sync, run_locks};
 
 /// Gives the suite a fresh, empty schema per case.
 pub trait Harness {
