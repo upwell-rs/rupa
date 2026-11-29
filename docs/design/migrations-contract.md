@@ -373,8 +373,22 @@ transaction policy, up/down availability and source bytes, SQL session settings,
 snapshot coverage, and explicit helper/input files. Sort dialect variants and
 input records by stable logical path, reject duplicate paths, and record every
 variant as part of one artifact. The checksum is independent of the driver's
-name, source directory's absolute path, host OS, enabled facade features, and
-selected runtime dialect. Hash all declared variants, not only the local one.
+name, source directory's absolute path, host OS and enabled facade features.
+Hash all declared variants, not only the local one.
+
+An artifact covers only what runs on the target dialect (amended in #96).
+Most artifacts encode nothing dialect-specific and have exactly one checksum,
+the same on every engine. An artifact whose plan reaches a DSL call (a
+`#[dsl::function]` in an index expression or condition), or a snapshot covering
+one, has one checksum per dialect: the call is encoded as its lowering for that
+dialect only, with no dialect tag. Changing how a function lowers on one dialect
+changes the checksum on that dialect alone; applied work elsewhere stays
+unchanged. Every comparison and record (apply, status and plan, revert,
+adoption and snapshot coverage, recovery) uses the session's dialect. Building
+a catalog lowers nothing: per-dialect checksums are computed when first asked
+for, so a lowering that fails or panics on a dialect the application never
+targets cannot break construction. Offline validation lowers for the engines it
+checks.
 
 Read UTF-8 files, remove one leading UTF-8 BOM and normalize CRLF to LF; retain
 all other bytes, including whitespace and comments. Reject invalid UTF-8, lone
