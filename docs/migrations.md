@@ -384,6 +384,26 @@ a blob stored in that column is held to `N` bytes. SQLite's `length()` of text
 stops at the first NUL character, so text with an embedded NUL written outside
 rupa can pass the check and then fail to decode.
 
+Adding a checked column to an existing SQLite table (`ADD COLUMN` of a
+`VarChar`, `VarBinary` or `[u8; N]` field) makes SQLite run
+`quick_check` of that table to test the rows already there. It reads every
+row and every index of the table under the migration's write lock, so on a
+large table the step takes about as long as a full scan. The migration
+authorizer allows exactly that check, of one non-`_rupa_` table in `main`,
+and refuses every other form of `quick_check` in user SQL.
+
+> **Upgrading `[u8; N]` fields.** Before these types, a `[u8; N]` field had
+> no scalar column and was stored as JSON (a JSON array of numbers in
+> `JSONB`, `JSON` or `TEXT`). It is now a `Binary(N)` column (`BYTEA`,
+> `VARBINARY(N)` or `BLOB`), and rupa binds and decodes it as bytes, so an
+> existing JSON column no longer decodes, and an operation that takes the
+> column type from the field now plans `Binary(N)` instead of `Json`. Either
+> keep the old storage with `#[column(json)]` on the field, or write a
+> migration that converts the column: add a `Binary(N)` column, fill it from
+> the JSON array in native SQL, drop the JSON column and rename the new one.
+> A migration that is already recorded must keep describing the column as it
+> was applied (`ColumnType::Json`), or its checksum changes.
+
 MySQL's `BINARY(N)` pads a shorter value with zero bytes before any `CHECK`
 sees it, so it cannot refuse one. `[u8; N]` is therefore `VARBINARY(N)` with
 an exact `CHECK (length(col) = N)` on MySQL (enforced from MySQL 8.0.16), and
