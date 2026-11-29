@@ -53,6 +53,21 @@ pub enum SchemaError {
         /// The longest length the dialect stores.
         max: u32,
     },
+    /// A column whose type needs a length check on this dialect, such as
+    /// `Binary(N)` on MySQL, in a foreign key that cascades or sets null:
+    /// MySQL refuses the check there (error 3823), and without it short
+    /// values would be stored.
+    #[error(
+        "{dialect:?} cannot check the length of column `{column}` of type {ty:?}: it is in a foreign key with a referential action"
+    )]
+    LengthCheckedKey {
+        /// The column.
+        column: &'static str,
+        /// The type.
+        ty: ColumnType,
+        /// The dialect.
+        dialect: DialectId,
+    },
     /// An identity column of a non-integer type, or with a default.
     #[error("identity column `{0}` needs an integer type and no default")]
     IdentityType(&'static str),

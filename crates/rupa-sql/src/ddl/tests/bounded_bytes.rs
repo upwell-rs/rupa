@@ -1,3 +1,5 @@
+use rupa_core::schema::ForeignKey;
+
 use super::*;
 
 fn tokens() -> Table {
@@ -166,4 +168,63 @@ fn mysql_keys_bounded_bytes_but_not_unbounded_bytes() {
             dialect: DialectId::MySql,
         })))
     );
+}
+
+/// Sessions whose `digest` references `tokens.digest` with `action`.
+fn sessions(action: ReferentialAction) -> Table {
+    Table::named("sessions")
+        .column(ColumnDef::new("id", ColumnType::BigInt))
+        .column(ColumnDef::new("digest", ColumnType::Binary(32)).nullable())
+        .primary_key(["id"])
+        .foreign_key(
+            ForeignKey::new(
+                ["digest"],
+                Reference {
+                    table: TableRef::new("tokens"),
+                    columns: &["digest"],
+                },
+            )
+            .on_delete(action),
+        )
+}
+
+#[test]
+fn mysql_refuses_a_fixed_length_column_in_a_foreign_key_with_a_referential_action() {
+    for action in [ReferentialAction::Cascade, ReferentialAction::SetNull] {
+        let [pg, my, lite] = all(&SchemaOp::CreateTable(sessions(action)));
+
+        assert_eq!(
+            my,
+            Err(RenderError::Schema(Box::new(
+                SchemaError::LengthCheckedKey {
+                    column: "digest",
+                    ty: ColumnType::Binary(32),
+                    dialect: DialectId::MySql,
+                }
+            ))),
+            "{action:?}"
+        );
+        assert!(pg.is_ok() && lite.is_ok(), "{action:?}");
+    }
+}
+
+#[test]
+fn mysql_keeps_the_length_check_of_a_fixed_length_column_in_a_restricting_foreign_key() {
+    for action in [ReferentialAction::NoAction, ReferentialAction::Restrict] {
+        let [_, my, _] = ok(&SchemaOp::CreateTable(sessions(action)));
+
+        assert!(
+            my.contains("`digest` VARBINARY(32) CHECK (length(`digest`) = 32)"),
+            "{action:?}: {my}"
+        );
+    }
+}
+
+/// MySQL restricts only the referencing columns: a checked key may still be
+/// referenced by a cascading or nulling foreign key of another table.
+#[test]
+fn mysql_keeps_the_length_check_of_a_fixed_length_key_that_others_reference() {
+    let [_, my, _] = ok(&SchemaOp::CreateTable(tokens()));
+
+    assert!(my.contains("CHECK (length(`digest`) = 32)"), "{my}");
 }
