@@ -1,0 +1,5 @@
+error: `unique_keys(..)` is declared twice
+ --> tests/ui/unique_keys_twice.rs:3:43
+  |
+3 | #[entity(table = "t", unique_keys(title), unique_keys(slug))]
+  |                                           ^^^^^^^^^^^

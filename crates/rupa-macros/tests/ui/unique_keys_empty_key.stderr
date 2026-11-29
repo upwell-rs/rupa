@@ -1,0 +1,5 @@
+error: a unique key needs at least one field
+ --> tests/ui/unique_keys_empty_key.rs:3:35
+  |
+3 | #[entity(table = "t", unique_keys(()))]
+  |                                   ^^
