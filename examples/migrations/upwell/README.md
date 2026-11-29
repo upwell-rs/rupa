@@ -29,6 +29,8 @@ cargo run -p rupa-example-upwell -- migrate --help
 - The tests prove:
   - startup applies before `Notes` is built, and `check` refuses a pending
     schema;
+  - a component that queries the schema in its factory is built only after
+    apply, and never while `check` fails;
   - an async database on sqlx SQLite works the same way;
   - the commands build nothing, `--url` overrides the configuration, and rupa's
     exit statuses reach `main`;
