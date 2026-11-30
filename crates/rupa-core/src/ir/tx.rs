@@ -34,7 +34,22 @@ pub enum TxAccess {
 }
 
 /// Options for starting a top-level transaction.
+///
+/// Built from [`TxOptions::default`] with the builder methods; more options
+/// may be added, so it cannot be written as a struct literal outside this
+/// crate.
+///
+/// ```
+/// use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
+///
+/// let options = TxOptions::default()
+///     .isolation(IsolationLevel::Serializable)
+///     .write();
+///
+/// assert_eq!(options.access, TxAccess::Write);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct TxOptions {
     /// The isolation level (`None`: the database's default).
     pub isolation: Option<IsolationLevel>,

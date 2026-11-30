@@ -56,6 +56,11 @@ async fn conformance() {
         tokio::time::sleep(std::time::Duration::from_millis(200))
     })
     .await;
+    h.reset().await;
+    rupa_conformance::concurrent_read_then_write(&h.0, &other, || {
+        tokio::time::sleep(std::time::Duration::from_millis(200))
+    })
+    .await;
 
     let (victim, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
         .await

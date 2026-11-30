@@ -43,6 +43,11 @@ async fn conformance() {
         tokio::time::sleep(std::time::Duration::from_millis(200))
     })
     .await;
+    h.reset().await;
+    rupa_conformance::concurrent_read_then_write(&h.0, &other, || {
+        tokio::time::sleep(std::time::Duration::from_millis(200))
+    })
+    .await;
 
     let victim = PgExecutor::connect(&url).await.expect("connect");
     rupa_conformance::cancelled_lock(&h.0, victim).await;
