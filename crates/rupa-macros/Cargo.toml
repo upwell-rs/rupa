@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories = ["database", "development-tools::procedural-macro-helpers"]
 description = "Derive and attribute macros for RUPA"
 
 [lib]
@@ -14,8 +17,8 @@ proc-macro = true
 # `async fn` methods in `#[repository]`; set by the `rupa` facade's `async`.
 async = []
 # `#[repository(database = ..)]`: the repository registers itself as an
-# Upwell provider over a declared database; set by the `rupa` facade's
-# `upwell-database`.
+# Upwell provider over a declared database, naming `::rupa_upwell`; set by
+# `rupa-upwell`'s `database` feature.
 upwell = []
 
 [dependencies]

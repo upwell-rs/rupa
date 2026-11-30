@@ -6,15 +6,21 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 description = "Upwell integration for RUPA: configured databases, startup migrations, repositories and migration commands"
+# Not on crates.io until it and Upwell are final: Upwell is a git dependency,
+# which crates.io rejects. Depend on it by path or git until then.
+publish = false
 
 [features]
 # Databases declared with `database!`: typed configuration, a singleton pool
-# component gated on its migrations, `Arc<dyn Repository>` providers and the
-# migration commands, for pools of each enabled mode (alone: nothing).
+# component gated on its migrations, `Arc<dyn Repository>` providers (it
+# turns on `#[repository(database = ..)]` in rupa-macros) and the migration
+# commands, for pools of each enabled mode (alone: nothing).
 database = [
     "dep:rupa-core",
     "dep:rupa-migrate",
     "rupa-migrate/cli",
+    "dep:rupa-macros",
+    "rupa-macros/upwell",
     "dep:upwell",
     "dep:serde",
     "dep:serde_json",
@@ -28,6 +34,8 @@ async = ["rupa-core?/async", "rupa-migrate?/async"]
 [dependencies]
 rupa-core = { workspace = true, optional = true }
 rupa-migrate = { workspace = true, optional = true }
+# Only to enable its `upwell` feature: `#[repository]` comes from `rupa`.
+rupa-macros = { workspace = true, optional = true }
 upwell = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }

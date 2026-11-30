@@ -16,7 +16,7 @@ use db::Note;
 use rupa::DynError;
 use rupa::drivers::sqlite::SqlitePool;
 use rupa::prelude::*;
-use rupa::upwell::{Database, Migrations};
+use rupa_upwell::{Database, Migrations};
 use upwell::{app, component};
 
 /// The notes of the primary database.
@@ -35,7 +35,7 @@ pub trait NoteRepository: Send + Sync {
     fn titled(&self, title: &str) -> Result<Option<Note>, DynError>;
 }
 
-rupa::upwell::database! {
+rupa_upwell::database! {
     /// Notes and tags: the numbered `primary` stream.
     pub Primary {
         pool: SqlitePool,
@@ -45,7 +45,7 @@ rupa::upwell::database! {
     }
 }
 
-rupa::upwell::database! {
+rupa_upwell::database! {
     /// Usage events: the timestamped `reporting` stream.
     pub Reporting {
         pool: SqlitePool,

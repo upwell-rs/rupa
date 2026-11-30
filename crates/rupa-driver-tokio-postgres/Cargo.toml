@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords = ["database", "sql", "orm", "postgres", "async"]
+categories.workspace = true
 description = "Async RUPA executor on tokio-postgres"
 
 [features]

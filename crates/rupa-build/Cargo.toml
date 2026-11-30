@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords = ["database", "sql", "migrations", "build-script", "codegen"]
+categories = ["database", "development-tools::build-utils"]
 description = "Build-script helpers that generate RUPA code from project layouts"
 
 [dependencies]

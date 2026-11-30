@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rupa::DynError;
 use rupa::drivers::sqlx::sqlite::SqlitePool;
 use rupa::prelude::*;
-use rupa::upwell::Database;
+use rupa_upwell::Database;
 use support::{Scratch, source};
 use upwell::app;
 
@@ -60,7 +60,7 @@ pub mod events {
     }
 }
 
-rupa::upwell::database! {
+rupa_upwell::database! {
     /// Usage events on an async pool.
     pub Events {
         pool: SqlitePool,

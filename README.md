@@ -241,8 +241,10 @@ milestone in [`docs/design`](docs/design).
   async on sqlx), native
   row-level security, connection pools, configuration-driven drivers, and
   caching of rendered SQL and prepared statements.
-- **In progress:** the Upwell integration (`rupa-upwell`). Declared databases
-  with startup migrations, repository providers and migration commands are
-  done. Scope-dependent integration waits for Upwell's scopes epic.
+- **In progress:** the Upwell integration (`rupa-upwell`, a separate crate
+  that applications depend on next to `rupa`). Declared databases with startup
+  migrations, repository providers and migration commands are done.
+  Scope-dependent integration waits for Upwell's scopes epic. It is not on
+  crates.io until Upwell is released.
 
-Requires Rust 1.100. Licensed under MIT OR Apache-2.0.
+Requires Rust 1.100. Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

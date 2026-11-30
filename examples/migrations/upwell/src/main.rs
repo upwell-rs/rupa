@@ -7,8 +7,8 @@
 
 use std::process::ExitCode;
 
-use rupa::upwell::exit_code;
 use rupa_example_upwell::Example;
+use rupa_upwell::exit_code;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {

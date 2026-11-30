@@ -45,7 +45,7 @@ pub use settings::{DatabaseSettings, MigrationSettings, Settings, SettingsError,
 /// nothing is added to the application's `plugins` for it.
 ///
 /// ```ignore
-/// rupa::upwell::database! {
+/// rupa_upwell::database! {
 ///     /// Notes and tags.
 ///     pub Primary {
 ///         pool: rupa::drivers::sqlite::SqlitePool,

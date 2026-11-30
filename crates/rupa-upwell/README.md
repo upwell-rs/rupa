@@ -12,7 +12,20 @@ The Upwell integration. A `database!` declaration gives an Upwell application:
 
 ## Usage
 
-`rupa = { version = "0.1", features = ["upwell-database", "sqlite"] }`:
+The `rupa` facade does not re-export this crate: depend on both. `rupa-upwell`
+is not on crates.io yet (see below), so take it from the repository, and take
+`rupa` from the same revision:
+
+```toml
+[dependencies]
+rupa = { git = "https://github.com/upwell-rs/rupa", rev = "<commit>", features = ["migration-cli", "sqlite"] }
+rupa-upwell = { git = "https://github.com/upwell-rs/rupa", rev = "<commit>", features = ["database", "sync"] }
+```
+
+`database` also turns on `#[repository(database = ..)]` in `rupa`'s macros,
+whose generated code names `::rupa_upwell`. That only works when both crates
+share one `rupa-macros`: `rupa` from crates.io with `rupa-upwell` from git
+would build two, and the registry one would refuse `database = ..`.
 
 ```rust,ignore
 #[repository(database = Primary)]     // provided as Arc<dyn NoteRepository>
@@ -21,7 +34,7 @@ pub trait NoteRepository: Send + Sync {
     fn all(&self) -> Result<Vec<Note>, DynError>;
 }
 
-rupa::upwell::database! {
+rupa_upwell::database! {
     /// Notes and tags.
     pub Primary {
         pool: SqlitePool,
@@ -57,13 +70,13 @@ app! {
     pub app App {
         name: "app",
         protocol: Rpc,
-        plugins: [rupa::upwell::Migrations],   // once, for every database's command
+        plugins: [rupa_upwell::Migrations],   // once, for every database's command
     }
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    rupa::upwell::exit_code(App::run().await)
+    rupa_upwell::exit_code(App::run().await)
 }
 ```
 
@@ -122,7 +135,8 @@ server fields. See
 
 Upwell is a git dependency pinned to a commit (conditional components,
 upwell-rs/upwell#212) until it is released. crates.io rejects git dependencies,
-so this crate cannot be published before then. Nothing here depends on Upwell
+so this crate is `publish = false` and released only once both it and Upwell
+are final. Nothing here depends on Upwell
 scopes.
 
 ## Feature flags

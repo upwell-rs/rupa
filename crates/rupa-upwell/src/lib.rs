@@ -1,5 +1,7 @@
-//! `rupa-upwell`: the Upwell integration, enabled through the `rupa` facade's
-//! `upwell` features.
+//! `rupa-upwell`: the Upwell integration. Applications depend on it next to
+//! `rupa`; the facade does not re-export it. It is not on crates.io yet: it
+//! waits for Upwell's release, so depend on it by path or git, and on `rupa`
+//! from the same path or revision: both must share one `rupa-macros`.
 //!
 //! - `database` (with `sync` and/or `async`): [`database!`] declarations, each
 //!   a configured, migration-gated pool component with repository providers,
@@ -7,6 +9,11 @@
 //!   their commands. See [`databases`].
 
 #![warn(missing_docs)]
+
+// The dependency only turns on rupa-macros' `upwell` feature, which
+// `#[repository(database = ..)]` needs; nothing here names it.
+#[cfg(feature = "database")]
+use rupa_macros as _;
 
 #[cfg(all(feature = "database", any(feature = "sync", feature = "async")))]
 pub mod databases;

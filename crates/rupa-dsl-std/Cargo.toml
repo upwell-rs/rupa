@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
 description = "Built-in dialect-aware DSL functions for RUPA (ilike, JSON operators, ..)"
 
 [dependencies]

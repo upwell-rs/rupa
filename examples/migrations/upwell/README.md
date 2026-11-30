@@ -38,4 +38,5 @@ cargo run -p rupa-example-upwell -- migrate --help
 
 ## Feature flags
 
-None; it enables `rupa/upwell-database`, `rupa/sqlite` and `rupa/sqlx-sqlite`.
+None; it enables `rupa/migration-cli`, `rupa/sqlite` and `rupa/sqlx-sqlite`, and
+depends on `rupa-upwell` (`database`, `sync`, `async`) directly.

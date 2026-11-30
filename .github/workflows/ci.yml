@@ -9,6 +9,13 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # master only holds stable versions; pre-releases publish from other branches (release.yaml).
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: retrokiller543/release-flow/check@v1
+
   lint:
     name: lint (fmt, clippy, docs)
     runs-on: ubuntu-latest
@@ -135,8 +142,9 @@ jobs:
         with:
           toolchain: "1.100"
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p rupa --features upwell
       # The migration plugin builds against Upwell pinned to a git commit.
+      # The facade has no Upwell integration: applications (and this job)
+      # depend on rupa-upwell directly.
       - run: cargo test -p rupa-upwell --features database,sync,async
       - run: cargo test -p rupa-example-upwell
 

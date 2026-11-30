@@ -1350,8 +1350,11 @@ deployments.
 
 ### Upwell applications
 
-With the facade's `upwell-database` feature, `rupa::upwell::database!`
-declares a database of an Upwell application: its driver pool, configuration
+The `rupa-upwell` crate's `database!` (`rupa_upwell::database!`, with its
+`database` feature and `sync` and/or `async`) declares a database of an Upwell
+application. The facade does not re-export it: the application depends on
+`rupa-upwell` directly, next to `rupa`. It is not on crates.io yet; it waits for
+Upwell's release. A declaration names its driver pool, configuration
 path, migration catalog and optional migration command. A repository declares
 the database it is provided over, `#[repository(database = Primary)]`. Like
 `#[component]`, both register themselves at link time. Only the
@@ -1368,7 +1371,7 @@ pub trait NoteRepository: Send + Sync {
     fn add(&self, note: &Note) -> Result<u64, DynError>;
 }
 
-rupa::upwell::database! {
+rupa_upwell::database! {
     /// Notes and tags.
     pub Primary {
         pool: SqlitePool,
@@ -1403,13 +1406,13 @@ app! {
     pub app App {
         name: "app",
         protocol: Rpc,
-        plugins: [rupa::upwell::Migrations],   // once: every database's command
+        plugins: [rupa_upwell::Migrations],   // once: every database's command
     }
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    rupa::upwell::exit_code(App::run().await)
+    rupa_upwell::exit_code(App::run().await)
 }
 ```
 
