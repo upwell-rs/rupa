@@ -58,10 +58,16 @@ pub fn support_path(input: &DeriveInput) -> syn::Result<TokenStream> {
         }
     }
 
-    Ok(match krate {
+    Ok(macro_support(krate.as_ref()))
+}
+
+/// `<crate>::__macro_support`, where `<crate>` is a `crate = path` option, or
+/// `::rupa` without one.
+pub fn macro_support(krate: Option<&Path>) -> TokenStream {
+    match krate {
         Some(p) => quote!(#p::__macro_support),
         None => quote!(::rupa::__macro_support),
-    })
+    }
 }
 
 pub fn reject_generics(input: &DeriveInput, what: &str) -> syn::Result<()> {

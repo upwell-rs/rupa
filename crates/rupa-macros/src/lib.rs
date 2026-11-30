@@ -6,7 +6,8 @@
 //!
 //! - `table!`: a typed table snapshot with no row type (`Relation`).
 //!
-//! Generated code refers to `::rupa`; override with `#[rupa(crate = path)]`.
+//! Generated code refers to `::rupa`; override with `#[rupa(crate = path)]`
+//! (`#[repository(crate = path)]` on a repository).
 
 use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
@@ -141,7 +142,8 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 ///
 /// See the `rupa_macros::repository` module docs for the rules on receivers,
-/// sync/async methods, errors and the `static_dispatch` option. Async methods
+/// sync/async methods, errors and the options `static_dispatch` and
+/// `crate = path` (the root generated code names). Async methods
 /// return boxed futures by default, so the trait is dyn-compatible.
 ///
 /// Keep the trait so code using it still resolves; only the

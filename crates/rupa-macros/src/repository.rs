@@ -26,6 +26,9 @@
 //! `DynRepository`. `#[repository(static_dispatch)]` opts into unboxed
 //! `impl Future + Send` methods instead; such a trait is used through its
 //! generated repository type, not as a trait object.
+//!
+//! Generated code names `::rupa`; `#[repository(crate = path)]` names `path`
+//! instead, e.g. `rupa::core` for a crate that uses `rupa-core` directly.
 
 use proc_macro2::TokenStream;
 use quote::{ToTokens, format_ident, quote, quote_spanned};
@@ -162,6 +165,8 @@ fn result_parts(ty: &Type) -> Option<(Type, Type)> {
 struct Options {
     /// Native, unboxed futures instead of a dyn-compatible trait.
     static_dispatch: bool,
+    /// The `crate = path` the generated code names instead of `::rupa`.
+    krate: Option<syn::Path>,
 }
 
 impl Options {
@@ -174,7 +179,14 @@ impl Options {
                 return Ok(());
             }
 
-            Err(m.error("unknown `repository` option; expected `static_dispatch`"))
+            if m.path.is_ident("crate") {
+                options.krate = Some(m.value()?.parse()?);
+
+                return Ok(());
+            }
+
+            Err(m
+                .error("unknown `repository` option; expected `static_dispatch` or `crate = path`"))
         });
 
         syn::parse::Parser::parse2(parser, args)?;
@@ -422,8 +434,8 @@ fn method_impl(
 
 /// Expands `#[repository]` into the trait and its repository type.
 pub fn repository(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
-    let ms = quote!(::rupa::__macro_support);
     let options = Options::parse(args)?;
+    let ms = crate::model::macro_support(options.krate.as_ref());
     let static_dispatch = options.static_dispatch;
     let mut tr: ItemTrait = syn::parse2(item)?;
 
