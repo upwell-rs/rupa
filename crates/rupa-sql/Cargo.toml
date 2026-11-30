@@ -16,7 +16,7 @@ thiserror.workspace = true
 hashlink.workspace = true
 
 [dev-dependencies]
-rupa-core = { workspace = true, features = ["chrono", "uuid", "decimal"] }
+rupa-core = { path = "../rupa-core", features = ["chrono", "uuid", "decimal"] }
 rust_decimal.workspace = true
 insta.workspace = true
 serde.workspace = true

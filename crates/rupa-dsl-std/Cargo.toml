@@ -16,6 +16,6 @@ rupa-macros.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-rupa-core = { workspace = true, features = ["chrono", "uuid"] }
-rupa-sql.workspace = true
+rupa-core = { path = "../rupa-core", features = ["chrono", "uuid"] }
+rupa-sql = { path = "../rupa-sql" }
 insta.workspace = true
