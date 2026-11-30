@@ -2,7 +2,7 @@
 
 use rupa_core::exec::ExecError;
 use rupa_core::ir::{SourceId, TableRef};
-use rupa_core::{ConflictError, DslError, ErrorKind, ResultError, TxError};
+use rupa_core::{ConflictError, ConstraintKind, DslError, ErrorKind, ResultError, TxError};
 
 /// Everything that can go wrong evaluating a statement in memory.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -75,8 +75,11 @@ impl ExecError for MemoryError {
 
     fn kind(&self) -> ErrorKind {
         match self {
-            MemoryError::DuplicateKey(_) => ErrorKind::UniqueViolation,
-            MemoryError::ForeignKeyViolation(_) => ErrorKind::ForeignKeyViolation,
+            MemoryError::DuplicateKey(_) => ErrorKind::Constraint(ConstraintKind::Unique),
+            MemoryError::ForeignKeyViolation(_) => {
+                ErrorKind::Constraint(ConstraintKind::ForeignKey)
+            }
+            MemoryError::NotNull(_) => ErrorKind::Constraint(ConstraintKind::NotNull),
             MemoryError::Result(e) => e.kind(),
             MemoryError::Tx(e) => e.kind(),
             _ => ErrorKind::Other,

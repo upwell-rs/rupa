@@ -89,6 +89,30 @@ pub trait ExecError: StdError + Send + Sync + 'static + From<ResultError> {
             .map_or(ErrorKind::Other, ResultError::kind)
     }
 
+    /// The constraint the failed statement broke, as the database named it
+    /// (PostgreSQL reports it; MySQL and SQLite do not).
+    ///
+    /// Defaults to `None`.
+    fn constraint(&self) -> Option<&str> {
+        None
+    }
+
+    /// The table the error is about, where the database reports it
+    /// (PostgreSQL).
+    ///
+    /// Defaults to `None`.
+    fn table(&self) -> Option<&str> {
+        None
+    }
+
+    /// The column the error is about, where the database reports it
+    /// (PostgreSQL, e.g. for a `NOT NULL` violation).
+    ///
+    /// Defaults to `None`.
+    fn column(&self) -> Option<&str> {
+        None
+    }
+
     /// Wraps this error in the public type-erased [`DatabaseError`].
     fn into_error(self) -> DatabaseError
     where

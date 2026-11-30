@@ -1,4 +1,4 @@
-use rupa_core::ErrorKind;
+use rupa_core::{ConnectionKind, ConstraintKind, ErrorKind, TimeoutKind};
 use sqlx::error::DatabaseError as SqlxDatabaseError;
 
 rupa_sql::driver_error! {
@@ -13,6 +13,9 @@ rupa_sql::driver_error! {
     // Only an error the database sent back carries its answer.
     outcome_unknown = |e: &sqlx::Error| e.as_database_error().is_none();
     kind = kind;
+    constraint = |e: &sqlx::Error| e.as_database_error()?.constraint();
+    table = |e: &sqlx::Error| e.as_database_error()?.table();
+    column = column;
 }
 
 /// The database's own error code, mapped as the native drivers map it, or
@@ -20,28 +23,29 @@ rupa_sql::driver_error! {
 fn kind(e: &sqlx::Error) -> ErrorKind {
     match e {
         sqlx::Error::Database(db) => database_kind(db.as_ref()),
-        sqlx::Error::PoolTimedOut => ErrorKind::Timeout,
-        sqlx::Error::Io(io) if io.kind() == std::io::ErrorKind::TimedOut => ErrorKind::Timeout,
-        sqlx::Error::Io(_)
-        | sqlx::Error::Tls(_)
-        | sqlx::Error::Protocol(_)
-        | sqlx::Error::PoolClosed
-        | sqlx::Error::WorkerCrashed => ErrorKind::Connection,
+        sqlx::Error::Io(io) => rupa_sql::error_kind::io(io.kind()),
+        sqlx::Error::Tls(_) => ErrorKind::Connection(ConnectionKind::Tls),
+        sqlx::Error::PoolTimedOut => ErrorKind::Timeout(TimeoutKind::Pool),
+        sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed => {
+            ErrorKind::Connection(ConnectionKind::Closed)
+        }
+        sqlx::Error::Protocol(_) => ErrorKind::Connection(ConnectionKind::Any),
         _ => ErrorKind::Other,
     }
 }
 
 /// sqlx exposes SQLite's extended result code only as text, so it is
-/// parsed back; the other databases keep theirs typed.
+/// parsed back; the other databases keep theirs typed. A database without a
+/// table falls back to sqlx's own classification.
 fn database_kind(db: &dyn SqlxDatabaseError) -> ErrorKind {
     #[cfg(feature = "postgres")]
     if let Some(e) = db.try_downcast_ref::<sqlx::postgres::PgDatabaseError>() {
-        return rupa_sql::error_kind::postgres(e.code());
+        return rupa_sql::error_kind::postgres(e.code(), e.message());
     }
 
     #[cfg(feature = "mysql")]
     if let Some(e) = db.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>() {
-        return rupa_sql::error_kind::mysql(e.number());
+        return rupa_sql::error_kind::mysql(e.number(), e.code().unwrap_or_default());
     }
 
     #[cfg(feature = "_sqlite")]
@@ -52,11 +56,33 @@ fn database_kind(db: &dyn SqlxDatabaseError) -> ErrorKind {
             .map_or(ErrorKind::Other, rupa_sql::error_kind::sqlite);
     }
 
-    match db.kind() {
-        sqlx::error::ErrorKind::UniqueViolation => ErrorKind::UniqueViolation,
-        sqlx::error::ErrorKind::ForeignKeyViolation => ErrorKind::ForeignKeyViolation,
-        _ => ErrorKind::Other,
+    let constraint = match db.kind() {
+        sqlx::error::ErrorKind::UniqueViolation => ConstraintKind::Unique,
+        sqlx::error::ErrorKind::ForeignKeyViolation => ConstraintKind::ForeignKey,
+        sqlx::error::ErrorKind::NotNullViolation => ConstraintKind::NotNull,
+        sqlx::error::ErrorKind::CheckViolation => ConstraintKind::Check,
+        sqlx::error::ErrorKind::ExclusionViolation => ConstraintKind::Exclusion,
+        _ => return ErrorKind::Other,
+    };
+
+    ErrorKind::Constraint(constraint)
+}
+
+/// The column a PostgreSQL error names; sqlx reports none for the other
+/// databases.
+fn column(e: &sqlx::Error) -> Option<&str> {
+    #[cfg(feature = "postgres")]
+    if let Some(e) = e
+        .as_database_error()
+        .and_then(|db| db.try_downcast_ref::<sqlx::postgres::PgDatabaseError>())
+    {
+        return e.column();
     }
+
+    #[cfg(not(feature = "postgres"))]
+    let _ = e;
+
+    None
 }
 
 impl SqlxError {

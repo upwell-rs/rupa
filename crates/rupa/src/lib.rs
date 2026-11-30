@@ -53,9 +53,14 @@
 //!
 //! Repositories and erased executors fail with [`DatabaseError`], which
 //! keeps the driver's error and classifies it: [`DatabaseError::kind`] is an
-//! [`ErrorKind`] (`UniqueViolation`, `ForeignKeyViolation`, `Timeout`, ..)
-//! mapped the same way on every backend, and
-//! [`DatabaseError::is_not_found`] says a `T` query matched no row. A
+//! [`ErrorKind`] tree (`Constraint(ConstraintKind::Unique)`,
+//! `Conflict(ConflictKind::Deadlock)`, `Timeout(TimeoutKind::Statement)`,
+//! ..) mapped the same way on every backend. Each group ends in `Any` for a
+//! cause the backend did not report, so match a group as a whole unless you
+//! need the exact cause. [`DatabaseError::is_not_found`] says a `T` query
+//! matched no row, [`DatabaseError::is_retryable`] that the transaction lost
+//! to a concurrent one, and [`DatabaseError::constraint`] names the broken
+//! constraint where the database reports it. A
 //! repository method may return any `E: From<DatabaseError>` instead, such
 //! as an application error with a `#[from] rupa::DatabaseError` variant (see
 //! the `memory_repository_test` example).
@@ -89,8 +94,8 @@ pub use rupa_core::dialect::{
 pub use rupa_core::erased::{BoxAsyncExecutor, BoxAsyncTx, BoxExecutor, BoxTx};
 pub use rupa_core::error;
 pub use rupa_core::error::{
-    ConflictError, ConnectError, DatabaseError, DecodeError, DslError, ErrorKind, ResultError,
-    RowError, TxError,
+    ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind, DatabaseError,
+    DecodeError, DslError, ErrorKind, ResultError, RowError, TimeoutKind, TxError,
 };
 #[cfg(feature = "async")]
 pub use rupa_core::exec::{AsyncExecutor, Awaited, Blocking};

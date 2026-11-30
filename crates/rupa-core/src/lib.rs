@@ -107,8 +107,8 @@ pub use erased::{BoxAsyncExecutor, BoxAsyncTx};
 #[cfg(feature = "dynamic")]
 pub use erased::{BoxExecutor, BoxTx};
 pub use error::{
-    ConflictError, ConnectError, DatabaseError, DecodeError, DslError, ErrorKind, ResultError,
-    RowError, TxError,
+    ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind, DatabaseError,
+    DecodeError, DslError, ErrorKind, ResultError, RowError, TimeoutKind, TxError,
 };
 #[cfg(feature = "async")]
 pub use exec::{AsyncExecutor, Awaited, Blocking};

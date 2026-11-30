@@ -101,16 +101,25 @@ users.create(&new_user).await?;     // the same query, evaluated in memory
 A repository method returns `rupa::DatabaseError` or any error that
 converts from it, so an application error wraps it with
 `#[from] rupa::DatabaseError`. Every driver classifies its failures the same
-way: `kind()` tells a unique or foreign-key violation, a missing row, a lost
-connection or a timeout apart without matching on SQLSTATEs or driver error
-codes:
+way: `kind()` is a tree of grouped kinds (`Constraint`, `Conflict`,
+`Connection`, `Timeout`, ..) that tells a unique or foreign-key violation,
+a deadlock, a lost connection or a statement timeout apart without matching
+on SQLSTATEs or driver error codes:
 
 ```rust
+use rupa::{ConstraintKind, ErrorKind};
+
 match accounts.create(&new_account) {
-    Err(e) if e.kind() == rupa::ErrorKind::UniqueViolation => Err(SignupError::Taken),
+    Err(e) if e.kind() == ErrorKind::Constraint(ConstraintKind::Unique) => Err(SignupError::Taken),
+    Err(e) if e.is_retryable() => retry(),
     other => Ok(other?),
 }
 ```
+
+Each group ends in `Any` for a cause the backend did not report, so match
+the group (`ErrorKind::Constraint(_)`) unless you need the exact cause. The
+constraint, table and column the database named come from `constraint()`,
+`table()` and `column()`.
 
 See [rupa, Diesel and SeaORM](docs/comparison.md) for the same tasks side by
 side, with what each does better.

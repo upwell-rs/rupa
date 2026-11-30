@@ -21,8 +21,14 @@
 /// [`ExecError::kind`](rupa_core::exec::ExecError::kind), usually through
 /// [`error_kind`](crate::error_kind); without it they are `Other`. The shared
 /// variants map themselves: a result error and a transaction error by their
-/// own `kind()`, a pool checkout failure to `Connection`, the rest to
-/// `Other`; extra variants are `Other`.
+/// own `kind()`, a pool checkout failure by
+/// [`CheckoutError::kind_of`](rupa_core::pool::CheckoutError::kind_of), the
+/// rest to `Other`; extra variants are `Other`.
+///
+/// Optional `constraint = |e: &Db| ..;`, `table = ..;` and `column = ..;`
+/// after that, in this order, borrow those details from `Db` errors for
+/// [`ExecError::constraint`](rupa_core::exec::ExecError::constraint) and its
+/// siblings; without them, and for every other variant, they are `None`.
 ///
 /// The calling crate must depend on `thiserror`.
 ///
@@ -43,6 +49,18 @@
 #[macro_export]
 #[doc(hidden)]
 macro_rules! driver_error {
+    (@detail $detail:ident, $db:ty) => {};
+    (@detail $detail:ident, $db:ty, $read:expr) => {
+        fn $detail(&self) -> ::std::option::Option<&str> {
+            let read: fn(&$db) -> ::std::option::Option<&str> = $read;
+
+            match self {
+                Self::Db(e) => read(e),
+                #[allow(unreachable_patterns)]
+                _ => ::std::option::Option::None,
+            }
+        }
+    };
     (
         $(#[$meta:meta])*
         $vis:vis enum $name:ident {
@@ -52,6 +70,9 @@ macro_rules! driver_error {
         }
         $(outcome_unknown = $outcome_unknown:expr;)?
         $(kind = $kind:expr;)?
+        $(constraint = $constraint:expr;)?
+        $(table = $table:expr;)?
+        $(column = $column:expr;)?
     ) => {
         $(#[$meta])*
         #[derive(Debug, ::thiserror::Error)]
@@ -132,7 +153,7 @@ macro_rules! driver_error {
                     }
                     Self::Result(e) => e.kind(),
                     Self::Tx(e) => e.kind(),
-                    Self::Pool(_) => $crate::__private::rupa_core::ErrorKind::Connection,
+                    Self::Pool(e) => $crate::__private::rupa_core::pool::CheckoutError::kind_of(&**e),
                     Self::Render(_) | Self::Bind(_) | Self::Script(_) => {
                         $crate::__private::rupa_core::ErrorKind::Other
                     }
@@ -140,6 +161,10 @@ macro_rules! driver_error {
                     _ => $crate::__private::rupa_core::ErrorKind::Other,
                 }
             }
+
+            $crate::driver_error!(@detail constraint, $db $(, $constraint)?);
+            $crate::driver_error!(@detail table, $db $(, $table)?);
+            $crate::driver_error!(@detail column, $db $(, $column)?);
         }
 
         impl ::std::convert::From<$name> for $crate::__private::rupa_core::DatabaseError {

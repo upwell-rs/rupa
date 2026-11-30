@@ -3,8 +3,39 @@
 use std::error::Error as StdError;
 use std::fmt;
 
-use super::{ConnectError, DslError, ErrorKind, ResultError, TxError};
+use super::{ConnectError, ConnectionKind, DslError, ErrorKind, ResultError, TxError};
 use crate::exec::ExecError;
+
+/// The error a [`DatabaseError`] boxes (`'static`, as in a type alias).
+type Inner = dyn StdError + Send + Sync;
+
+/// A detail of the boxed error that [`DatabaseError`] forwards.
+#[derive(Debug, Clone, Copy)]
+enum Detail {
+    Constraint,
+    Table,
+    Column,
+}
+
+/// Reads a [`Detail`] of the boxed error, which the function knows the type
+/// of.
+type DetailFn = for<'a> fn(&'a Inner, Detail) -> Option<&'a str>;
+
+/// The [`Detail`]s of an `E` boxed as [`Inner`].
+fn detail_of<E: ExecError>(inner: &Inner, detail: Detail) -> Option<&str> {
+    let e = inner.downcast_ref::<E>()?;
+
+    match detail {
+        Detail::Constraint => e.constraint(),
+        Detail::Table => e.table(),
+        Detail::Column => e.column(),
+    }
+}
+
+/// An error that is not an [`ExecError`] has no details.
+fn no_detail(_: &Inner, _: Detail) -> Option<&str> {
+    None
+}
 
 /// The error repositories and erased executors return: the driver's error,
 /// boxed, with its [`ErrorKind`] and its [`ResultError`] kept aside, so
@@ -17,6 +48,10 @@ use crate::exec::ExecError;
 /// through [`downcast_ref`](Self::downcast_ref) and
 /// [`into_inner`](Self::into_inner).
 ///
+/// [`kind`](Self::kind) classifies the error as an [`ErrorKind`] tree;
+/// match a group (`ErrorKind::Constraint(_)`) unless you need the exact
+/// cause, since a cause reported as `Any` today may be refined later.
+///
 /// ```
 /// use rupa_core::{DatabaseError, ErrorKind, ResultError};
 ///
@@ -24,13 +59,16 @@ use crate::exec::ExecError;
 ///
 /// assert!(e.is_not_found());
 /// assert_eq!(e.kind(), ErrorKind::NotFound);
+/// assert!(!e.is_retryable());
+/// assert_eq!(e.constraint(), None);
 /// ```
 #[derive(Debug)]
 pub struct DatabaseError {
-    inner: Box<dyn StdError + Send + Sync>,
+    inner: Box<Inner>,
     kind: ErrorKind,
     result: Option<ResultError>,
     outcome_unknown: bool,
+    detail: DetailFn,
 }
 
 impl DatabaseError {
@@ -45,6 +83,7 @@ impl DatabaseError {
             kind,
             result,
             outcome_unknown,
+            detail: detail_of::<E>,
         }
     }
 
@@ -56,6 +95,7 @@ impl DatabaseError {
             kind: ErrorKind::Other,
             result: None,
             outcome_unknown: true,
+            detail: no_detail,
         }
     }
 
@@ -74,6 +114,31 @@ impl DatabaseError {
     /// ([`ResultError::TooManyRows`]).
     pub fn is_too_many_rows(&self) -> bool {
         matches!(self.result, Some(ResultError::TooManyRows))
+    }
+
+    /// Whether running the transaction again may succeed: the kind is an
+    /// [`ErrorKind::Conflict`] (a deadlock or a serialization failure).
+    pub fn is_retryable(&self) -> bool {
+        self.kind.is_retryable()
+    }
+
+    /// The constraint the failed statement broke, as the database named it.
+    /// PostgreSQL reports it (natively and through sqlx); MySQL, SQLite and
+    /// the memory backend do not.
+    pub fn constraint(&self) -> Option<&str> {
+        (self.detail)(&*self.inner, Detail::Constraint)
+    }
+
+    /// The table the error is about, where the database reports it
+    /// (PostgreSQL).
+    pub fn table(&self) -> Option<&str> {
+        (self.detail)(&*self.inner, Detail::Table)
+    }
+
+    /// The column the error is about, where the database reports it
+    /// (PostgreSQL, e.g. for a `NOT NULL` violation).
+    pub fn column(&self) -> Option<&str> {
+        (self.detail)(&*self.inner, Detail::Column)
     }
 
     /// The wrapped error, e.g. to downcast to the driver's error type.
@@ -111,6 +176,7 @@ impl From<ResultError> for DatabaseError {
             kind: e.kind(),
             result: Some(e),
             outcome_unknown: false,
+            detail: no_detail,
         }
     }
 }
@@ -126,13 +192,17 @@ impl From<TxError> for DatabaseError {
     }
 }
 
-/// A connection that could not be opened is [`ErrorKind::Connection`]; a
-/// configuration that names no driver or is invalid is
-/// [`ErrorKind::Other`].
+/// A connection that could not be opened keeps the driver's
+/// [`ErrorKind::Connection`] or [`ErrorKind::Timeout`] kind, and is
+/// [`ConnectionKind::Any`] otherwise; a configuration that names no driver
+/// or is invalid is [`ErrorKind::Other`].
 impl From<ConnectError> for DatabaseError {
     fn from(e: ConnectError) -> Self {
         let kind = match &e {
-            ConnectError::Connect(_) => ErrorKind::Connection,
+            ConnectError::Connect(e) => match e.kind() {
+                kind @ (ErrorKind::Connection(_) | ErrorKind::Timeout(_)) => kind,
+                _ => ErrorKind::Connection(ConnectionKind::Any),
+            },
             _ => ErrorKind::Other,
         };
 
@@ -164,6 +234,18 @@ impl ExecError for DatabaseError {
 
     fn kind(&self) -> ErrorKind {
         self.kind
+    }
+
+    fn constraint(&self) -> Option<&str> {
+        DatabaseError::constraint(self)
+    }
+
+    fn table(&self) -> Option<&str> {
+        DatabaseError::table(self)
+    }
+
+    fn column(&self) -> Option<&str> {
+        DatabaseError::column(self)
     }
 
     fn into_error(self) -> DatabaseError {
