@@ -52,6 +52,8 @@ changelog_include = [
 git_tag_enable = true
 git_tag_name = "v{{ version }}"
 git_release_enable = true
+# Named after the tag. release-plz's default in a workspace is `{{ package }}-v{{ version }}`.
+git_release_name = "v{{ version }}"
 
 [[package]]
 name = "rupa-core"
