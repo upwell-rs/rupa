@@ -118,7 +118,6 @@ jobs:
         run: cargo nextest run --profile ci --workspace --features rupa/full -E 'not test(ui) and not binary_id(rupa-bench::allocs)'
       - run: cargo run -p rupa-example-app -- primary apply
       - run: cargo run -p rupa-example-app -- reporting apply
-      - run: cargo run -p rupa-example-upwell -- --config examples/migrations/upwell/config migrate apply
       # The facade's runnable examples; `memory_repository_test` runs as a test above.
       - run: |
           set -e
@@ -132,21 +131,6 @@ jobs:
       # isn't worth caching: keep it out of the saved cache.
       - if: always()
         run: rm -rf target/tests
-
-  upwell:
-    name: upwell integration
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.100"
-      - uses: Swatinem/rust-cache@v2
-      # The migration plugin builds against Upwell pinned to a git commit.
-      # The facade has no Upwell integration: applications (and this job)
-      # depend on rupa-upwell directly.
-      - run: cargo test -p rupa-upwell --features database,sync,async
-      - run: cargo test -p rupa-example-upwell
 
   bench:
     name: benchmarks

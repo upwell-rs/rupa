@@ -133,7 +133,6 @@ no database server, Docker, or database file.
 | Example | What it shows | Run |
 |---|---|---|
 | [SQL/Rust migrations](examples/migrations) | `db` crate with numbered and timestamped migration streams; an `app` crate embedding the operator command line | `cargo run -p rupa-example-app -- primary apply` |
-| [Upwell databases](examples/migrations/upwell) | Two `database!` declarations in an Upwell application: field-by-field and templated configuration, startup apply and check, an injected `Arc<dyn NoteRepository>`, migration commands | `cargo run -p rupa-example-upwell -- --config examples/migrations/upwell/config migrate apply` |
 | [CRUD and transactions](crates/rupa/examples/sqlite_crud.rs) | Entity capabilities, typed insert and patch values, select, get, rollback, commit, delete | `cargo run -p rupa --example sqlite_crud --features sqlite` |
 | [Joins](crates/rupa/examples/sqlite_joins.rs) | Declared relations, inner and left joins, `Joined`, `#[query]`, bound SQL | `cargo run -p rupa --example sqlite_joins --features sqlite` |
 | [Repositories](crates/rupa/examples/sqlite_repository.rs) | `#[repository]` with a statically typed SQLite pool | `cargo run -p rupa --example sqlite_repository --features sqlite` |
@@ -237,7 +236,7 @@ tx.commit().await?;
 `Database` (feature `dynamic`) is a cheaply cloneable, type-erased pool.
 Each driver's pool (`SqlitePool`, `PgPool`, ..) takes the same `DbConfig`
 and is used directly, statically typed: `SqlitePool::connect(&config)`. See
-[`docs/design/connections.md`](docs/design/connections.md).
+[static and dynamic](docs/architecture.md#static-and-dynamic).
 
 ## Tests
 
@@ -256,18 +255,14 @@ once. Plain `cargo test` works too, running one test binary at a time.
 
 ## Status
 
-Pre-1.0 and under active development. The design is documented milestone by
-milestone in [`docs/design`](docs/design).
+Pre-1.0 and under active development. Design notes for individual features
+are in [`docs/design`](docs/design).
 
 - **Done:** entities, queries and repositories, transactions with savepoints,
   DSL functions, Postgres/MySQL/SQLite rendering and drivers (sync, and
   async on sqlx), native
-  row-level security, connection pools, configuration-driven drivers, and
-  caching of rendered SQL and prepared statements.
-- **In progress:** the Upwell integration (`rupa-upwell`, a separate crate
-  that applications depend on next to `rupa`). Declared databases with startup
-  migrations, repository providers and migration commands are done.
-  Scope-dependent integration waits for Upwell's scopes epic. It is not on
-  crates.io until Upwell is released.
+  row-level security, connection pools, configuration-driven drivers,
+  caching of rendered SQL and prepared statements, and explicit SQL and Rust
+  migrations with operator commands.
 
 Requires Rust 1.100. Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

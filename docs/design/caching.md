@@ -1,7 +1,7 @@
 # Caching rendered SQL and prepared statements
 
 Status: **implemented** (2026-10-17). Closes the statement-caching item
-agreed in milestone 2 and listed in [`upwell-prep.md`](upwell-prep.md).
+agreed in milestone 2.
 
 A repeated query now skips both of its fixed costs:
 

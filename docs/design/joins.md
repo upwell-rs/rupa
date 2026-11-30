@@ -23,7 +23,7 @@ is fetched behind the user's back.
 
 ## What the code already allows
 
-From milestone 1:
+From the original core design:
 
 - `ColumnRef` carries a `SourceId`, which is always `SourceId(0)` today.
 - `FromClause` is an exhaustive enum with a single `Table` variant. Adding a
@@ -31,9 +31,9 @@ From milestone 1:
   `let FromClause::Table(t) = ..`, which is the intent.
 - Projection is positional (`Vec<ColumnRef>`), and rows are decoded by
   position.
-- Known gap 4 in milestone-1: `Expr<T>` doesn't check which entity a column
-  belongs to, so `select::<User>().filter(Other::COL.eq(..))` compiles. That
-  note says to fix it when joins arrive, so this design includes the fix.
+- A known gap of that design: `Expr<T>` doesn't check which entity a column
+  belongs to, so `select::<User>().filter(Other::COL.eq(..))` compiles. The
+  core design deferred the fix to joins, so this design includes it.
 
 ## Scope of v1
 

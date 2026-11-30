@@ -12,8 +12,7 @@
 # (CHANGELOG.md at the root, including every other crate's commits), the `v<version>` tag and the
 # GitHub release; the other crates publish without their own.
 #
-# Not released: the bench, conformance and example crates, and rupa-upwell, which depends on
-# Upwell by git commit until Upwell is on crates.io. All of them are `publish = false` in their
+# Not released: the bench, conformance and example crates. They are `publish = false` in their
 # manifests, which release-plz skips.
 [workspace]
 # The next version also follows the public API: cargo-semver-checks against the last published

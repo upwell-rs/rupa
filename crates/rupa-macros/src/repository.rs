@@ -21,18 +21,11 @@
 //!   `E: From<rupa::DatabaseError>`.
 //!
 //! Every repository is dyn-compatible by default: async methods return boxed
-//! futures, so the trait works as `Arc<dyn Trait>` (which Upwell injects),
+//! futures, so the trait works as `Arc<dyn Trait>` (which DI frameworks inject),
 //! and `dyn Trait` can be built over any matching connection through
 //! `DynRepository`. `#[repository(static_dispatch)]` opts into unboxed
 //! `impl Future + Send` methods instead; such a trait is used through its
 //! generated repository type, not as a trait object.
-//!
-//! With the `upwell` feature (which `rupa-upwell`'s `database` feature sets),
-//! `#[repository(database = Primary)]` registers the repository as an Upwell
-//! provider of `Arc<dyn Trait>` over the declared database `Primary`,
-//! discovered at link time like a component. The generated code names
-//! `::rupa_upwell`, so the application depends on `rupa-upwell` directly.
-//! `database` may repeat, once per database.
 
 use proc_macro2::TokenStream;
 use quote::{ToTokens, format_ident, quote, quote_spanned};
@@ -169,8 +162,6 @@ fn result_parts(ty: &Type) -> Option<(Type, Type)> {
 struct Options {
     /// Native, unboxed futures instead of a dyn-compatible trait.
     static_dispatch: bool,
-    /// The Upwell databases the repository is provided over.
-    databases: Vec<syn::Path>,
 }
 
 impl Options {
@@ -183,34 +174,10 @@ impl Options {
                 return Ok(());
             }
 
-            if m.path.is_ident("database") {
-                options.databases.push(m.value()?.parse()?);
-
-                return Ok(());
-            }
-
-            Err(m.error(
-                "unknown `repository` option; expected `static_dispatch` or `database = ..`",
-            ))
+            Err(m.error("unknown `repository` option; expected `static_dispatch`"))
         });
 
         syn::parse::Parser::parse2(parser, args)?;
-
-        if let Some(database) = options.databases.first() {
-            if !cfg!(feature = "upwell") {
-                return Err(syn::Error::new_spanned(
-                    database,
-                    "`database = ..` provides the repository in an Upwell application; depend on `rupa-upwell` with its `database` feature",
-                ));
-            }
-
-            if options.static_dispatch {
-                return Err(syn::Error::new_spanned(
-                    database,
-                    "`database = ..` provides `Arc<dyn Trait>`, which a `static_dispatch` repository is not",
-                ));
-            }
-        }
 
         Ok(options)
     }
@@ -520,10 +487,6 @@ pub fn repository(args: TokenStream, item: TokenStream) -> syn::Result<TokenStre
     });
 
     let transactions = mode.transactions(&ms, &repo, visibility);
-    let providers = options
-        .databases
-        .iter()
-        .map(|database| upwell_provider(trait_ident, database));
 
     Ok(quote! {
         #tr
@@ -568,8 +531,6 @@ pub fn repository(args: TokenStream, item: TokenStream) -> syn::Result<TokenStre
         #borrowed
 
         #dyn_repository
-
-        #(#providers)*
     })
 }
 
@@ -620,29 +581,6 @@ fn borrowed_impl(
             #(#impl_fns)*
         }
     })
-}
-
-/// Registers `dyn #trait_ident` as an Upwell provider over the declared
-/// database `database`: built from the injected database component itself.
-fn upwell_provider(trait_ident: &syn::Ident, database: &syn::Path) -> TokenStream {
-    let up = quote!(::rupa_upwell::__private);
-    let name = format!("dyn {trait_ident}");
-
-    quote! {
-        impl #up::ProviderOf<dyn #trait_ident> for ::rupa_upwell::databases::Database<#database> {
-            fn upcast(this: #up::Arc<Self>) -> #up::Arc<dyn #trait_ident> {
-                <dyn #trait_ident as #up::DynRepository<#up::Arc<Self>>>::over(this)
-            }
-        }
-
-        const _: () = {
-            #[#up::linkme::distributed_slice(#up::PROVIDERS)]
-            #[linkme(crate = #up::linkme)]
-            #[allow(unsafe_code)]
-            static PROVIDER: #up::ProviderDescriptor =
-                ::rupa_upwell::databases::provider::<#database, dyn #trait_ident>(#name);
-        };
-    }
 }
 
 /// The trait with `#[query]` attributes removed, emitted alongside an error.

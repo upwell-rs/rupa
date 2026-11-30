@@ -141,8 +141,7 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 ///
 /// See the `rupa_macros::repository` module docs for the rules on receivers,
-/// sync/async methods, errors and the options `static_dispatch` and
-/// `database = ..` (an Upwell provider). Async methods
+/// sync/async methods, errors and the `static_dispatch` option. Async methods
 /// return boxed futures by default, so the trait is dyn-compatible.
 ///
 /// Keep the trait so code using it still resolves; only the
