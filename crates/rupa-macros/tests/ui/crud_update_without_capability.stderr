@@ -3,7 +3,7 @@ error[E0277]: `Note` cannot be used to update `_`
    |
 11 |     #[query(update)]
    |             ------ required by a bound introduced by this call
-12 |     fn save(&self, n: &Note) -> Result<u64, Error>;
+12 |     fn save(&self, n: &Note) -> Result<u64, DatabaseError>;
    |                    ^ unsatisfied trait bound
    |
 help: the trait `Updatable<_>` is not implemented for `Note`

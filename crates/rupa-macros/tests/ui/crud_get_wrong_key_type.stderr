@@ -4,7 +4,7 @@ error[E0277]: `str` is not a key for an id of type `i64`
  8 | #[repository]
    | ------------- required by a bound introduced by this call
 ...
-11 |     fn get(&self, id: &str) -> Result<Option<Note>, Error>;
+11 |     fn get(&self, id: &str) -> Result<Option<Note>, DatabaseError>;
    |                   ^^ not a key for `i64`
    |
    = help: the trait `IdArg<i64>` is not implemented for `str`
@@ -33,7 +33,7 @@ error[E0277]: `[u8]` is not a key for an id of type `i64`
    |
 13 |     #[query(delete, entity = Note)]
    |             ------ required by a bound introduced by this call
-14 |     fn remove(&self, id: &[u8]) -> Result<bool, Error>;
+14 |     fn remove(&self, id: &[u8]) -> Result<bool, DatabaseError>;
    |                      ^^ not a key for `i64`
    |
    = help: the trait `IdArg<i64>` is not implemented for `[u8]`

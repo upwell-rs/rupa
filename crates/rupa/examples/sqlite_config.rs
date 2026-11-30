@@ -16,7 +16,7 @@ struct Note {
 #[repository]
 trait Notes: Send + Sync {
     #[query(filter = id == $id)]
-    async fn by_id(&self, id: i64) -> Result<Option<Note>, rupa::Error>;
+    async fn by_id(&self, id: i64) -> Result<Option<Note>, rupa::DatabaseError>;
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

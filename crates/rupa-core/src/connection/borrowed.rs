@@ -5,7 +5,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use super::Connection;
-use crate::error::Error;
+use crate::error::DatabaseError;
 #[cfg(feature = "async")]
 use crate::exec::{Awaited, BoxFuture};
 use crate::exec::{ExecError, Immediate, Outcome, now};
@@ -19,12 +19,12 @@ pub trait DynMode {
 }
 
 impl DynMode for Immediate {
-    type Run<'a> = Result<Outcome, Error>;
+    type Run<'a> = Result<Outcome, DatabaseError>;
 }
 
 #[cfg(feature = "async")]
 impl DynMode for Awaited {
-    type Run<'a> = BoxFuture<'a, Result<Outcome, Error>>;
+    type Run<'a> = BoxFuture<'a, Result<Outcome, DatabaseError>>;
 }
 
 /// A [`Connection`] borrowed as a trait object, in mode `M`: every
@@ -38,8 +38,12 @@ pub trait DynConnection<M: DynMode>: Sync {
 }
 
 impl<C: Connection<Mode = Immediate> + Sync + ?Sized> DynConnection<Immediate> for C {
-    fn run_dyn<'a>(&'a self, statement: &'a Statement, expect: Expect) -> Result<Outcome, Error> {
-        now(self.run(statement, expect)).map_err(ExecError::into_dyn_error)
+    fn run_dyn<'a>(
+        &'a self,
+        statement: &'a Statement,
+        expect: Expect,
+    ) -> Result<Outcome, DatabaseError> {
+        now(self.run(statement, expect)).map_err(ExecError::into_error)
     }
 }
 
@@ -49,11 +53,11 @@ impl<C: Connection + Sync + ?Sized> DynConnection<Awaited> for C {
         &'a self,
         statement: &'a Statement,
         expect: Expect,
-    ) -> BoxFuture<'a, Result<Outcome, Error>> {
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
         Box::pin(async move {
             self.run(statement, expect)
                 .await
-                .map_err(ExecError::into_dyn_error)
+                .map_err(ExecError::into_error)
         })
     }
 }
@@ -106,7 +110,7 @@ impl<R: ?Sized, M: DynMode, D> fmt::Debug for RepoOn<'_, R, M, D> {
 pub fn complete_dyn<R: QueryResult>(
     connection: &dyn DynConnection<Immediate>,
     query: Query<R>,
-) -> Result<R, Error> {
+) -> Result<R, DatabaseError> {
     query.ensure_runnable()?;
 
     let outcome = connection.run_dyn(query.statement(), query.expect())?;
@@ -121,7 +125,7 @@ pub fn complete_dyn<R: QueryResult>(
 pub async fn complete_dyn_awaited<R: QueryResult>(
     connection: &dyn DynConnection<Awaited>,
     query: Query<R>,
-) -> Result<R, Error> {
+) -> Result<R, DatabaseError> {
     query.ensure_runnable()?;
 
     let outcome = connection

@@ -128,10 +128,10 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// #[repository]
 /// pub trait UserRepository: Send + Sync {
 ///     #[query(filter = email == $email)]
-///     async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::Error>;
+///     async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
 ///
 ///     #[query(filter = active == $active, order_by = id)]
-///     fn active(&self, active: bool) -> Result<Vec<User>, rupa::Error>;  // blocks in place
+///     fn active(&self, active: bool) -> Result<Vec<User>, rupa::DatabaseError>;  // blocks in place
 /// }
 ///
 /// let users = UserRepositoryRepo::new(&pool);

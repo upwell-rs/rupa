@@ -10,13 +10,13 @@ use super::*;
 #[repository]
 pub trait UserRepository: Send + Sync {
     #[query(filter = email == $email)]
-    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::Error>;
+    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
 
     #[query(filter = active == $active, order_by = id)]
-    fn active(&self, active: bool) -> Result<Vec<User>, rupa::Error>;
+    fn active(&self, active: bool) -> Result<Vec<User>, rupa::DatabaseError>;
 
     #[query(entity = User, filter = email == $email)]
-    async fn email_taken(&self, email: &str) -> Result<bool, rupa::Error>;
+    async fn email_taken(&self, email: &str) -> Result<bool, rupa::DatabaseError>;
 
     /// Helper methods with a body are left alone.
     fn describe(&self) -> &'static str {
@@ -51,7 +51,7 @@ fn dyn_repository_errors_keep_their_kind() {
     #[repository]
     pub trait Strict: Send + Sync {
         #[query(filter = active == $active)]
-        async fn exactly_one(&self, active: bool) -> Result<User, rupa::Error>;
+        async fn exactly_one(&self, active: bool) -> Result<User, rupa::DatabaseError>;
     }
 
     let repo: Arc<dyn Strict> = Arc::new(StrictRepo::new(Database::single(async_user_db())));
@@ -87,14 +87,15 @@ impl UserRepository for FakeUsers {
     fn by_email(
         &self,
         email: &str,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Option<User>, rupa::Error>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = Result<Option<User>, rupa::DatabaseError>> + Send + '_>,
+    > {
         let found = self.0.iter().find(|u| u.email == email).cloned();
 
         Box::pin(async move { Ok(found) })
     }
 
-    fn active(&self, active: bool) -> Result<Vec<User>, rupa::Error> {
+    fn active(&self, active: bool) -> Result<Vec<User>, rupa::DatabaseError> {
         Ok(self
             .0
             .iter()
@@ -106,7 +107,8 @@ impl UserRepository for FakeUsers {
     fn email_taken(
         &self,
         email: &str,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<bool, rupa::Error>> + Send + '_>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<bool, rupa::DatabaseError>> + Send + '_>>
+    {
         let taken = self.0.iter().any(|u| u.email == email);
 
         Box::pin(async move { Ok(taken) })

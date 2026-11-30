@@ -140,13 +140,13 @@ assignments, and whether MySQL may render it.
 #[repository]
 pub trait Settings {
     #[query(upsert, entity = Setting, on = (stack, key), update = value)]
-    fn put(&self, s: &NewSetting) -> Result<u64, rupa::Error>;
+    fn put(&self, s: &NewSetting) -> Result<u64, DatabaseError>;
 
     #[query(upsert, entity = Setting, on_constraint = "settings_stack_key", do_nothing)]
-    fn put_if_absent(&self, s: &NewSetting) -> Result<Upserted, rupa::Error>;
+    fn put_if_absent(&self, s: &NewSetting) -> Result<Upserted, DatabaseError>;
 
     #[query(upsert, on = (stack, key), update = (value, hits), returning)]
-    fn save(&self, s: &Setting) -> Result<Option<Setting>, rupa::Error>;
+    fn save(&self, s: &Setting) -> Result<Option<Setting>, DatabaseError>;
 }
 ```
 

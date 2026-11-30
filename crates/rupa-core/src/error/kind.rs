@@ -1,10 +1,10 @@
-/// What kind of failure an [`Error`](super::Error) is, for the cases
+/// What kind of failure an [`DatabaseError`](super::DatabaseError) is, for the cases
 /// applications branch on. Each driver maps its own errors (SQLSTATE,
 /// engine error codes) onto it, so a unique violation is
 /// [`UniqueViolation`](Self::UniqueViolation) on every backend.
 ///
 /// New kinds may be added; match with a wildcard arm. The driver's error
-/// stays reachable through [`Error::downcast_ref`](super::Error::downcast_ref)
+/// stays reachable through [`DatabaseError::downcast_ref`](super::DatabaseError::downcast_ref)
 /// for anything finer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]

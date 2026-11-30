@@ -27,7 +27,7 @@ pub struct Event {
 pub trait EventRepository: Send + Sync {
     /// Every event, oldest first.
     #[query(order_by = id)]
-    async fn all(&self) -> Result<Vec<Event>, rupa::Error>;
+    async fn all(&self) -> Result<Vec<Event>, rupa::DatabaseError>;
 }
 
 /// The events catalog: one SQL migration.

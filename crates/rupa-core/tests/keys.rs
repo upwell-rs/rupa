@@ -9,9 +9,9 @@ use rupa_core::capability::key_of;
 use rupa_core::column::{ScalarCodec, column_meta};
 use rupa_core::ir::{BinOp, ColumnRef, ExprNode, Statement, TableRef};
 use rupa_core::{
-    Column, ColumnMeta, Deletable, Engine, Entity, Error, ExecError, Executor, Expect, FromRow,
-    Gettable, Immediate, KeyError, Outcome, Postgres, Query, Relation, ResultError, Row, Scalar,
-    TooLong, Value, VarChar, delete, get,
+    Column, ColumnMeta, DatabaseError, Deletable, Engine, Entity, ExecError, Executor, Expect,
+    FromRow, Gettable, Immediate, KeyError, Outcome, Postgres, Query, Relation, ResultError, Row,
+    Scalar, TooLong, Value, VarChar, delete, get,
 };
 
 /// The system allocator, counting the allocations of each thread.
@@ -171,13 +171,13 @@ impl Engine for NeverRuns {
 
 impl Executor for NeverRuns {
     type Dialect = Postgres;
-    type Error = Error;
+    type Error = DatabaseError;
 
     fn dialect(&self) -> &Postgres {
         &Postgres
     }
 
-    fn execute(&self, _: &Statement, _: Expect) -> Result<Outcome, Error> {
+    fn execute(&self, _: &Statement, _: Expect) -> Result<Outcome, DatabaseError> {
         panic!("a refused query must not reach the executor")
     }
 }

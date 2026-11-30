@@ -1,12 +1,12 @@
 //! Error kinds: every backend classifies a failure alike, on its own error
-//! and through `rupa::Error`.
+//! and through `rupa::DatabaseError`.
 
 use rupa::ErrorKind;
 
 use super::*;
 use crate::fixture::Label;
 
-/// The kind of `r`'s error. The driver's error and the `rupa::Error` it
+/// The kind of `r`'s error. The driver's error and the `rupa::DatabaseError` it
 /// becomes must agree.
 fn kind_of<T: Debug, E: ExecError>(r: Result<T, E>) -> ErrorKind {
     let e = match r {
@@ -14,7 +14,7 @@ fn kind_of<T: Debug, E: ExecError>(r: Result<T, E>) -> ErrorKind {
         Err(e) => e,
     };
     let kind = e.kind();
-    let erased = e.into_dyn_error();
+    let erased = e.into_error();
 
     assert_eq!(erased.kind(), kind, "the kind survives erasure: {erased}");
 
@@ -29,7 +29,7 @@ fn label(id: i64, item_id: i64) -> Label {
     }
 }
 
-/// `NotFound` and `TooManyRows` are kinds too, and `rupa::Error` answers
+/// `NotFound` and `TooManyRows` are kinds too, and `rupa::DatabaseError` answers
 /// `is_not_found` / `is_too_many_rows` for them.
 pub async fn case_row_count_errors_have_their_kinds<E: AsyncExecutor>(e: &E) {
     seed(e).await;
@@ -39,12 +39,12 @@ pub async fn case_row_count_errors_have_their_kinds<E: AsyncExecutor>(e: &E) {
         .one()
         .execute(e)
         .await
-        .map_err(ExecError::into_dyn_error);
+        .map_err(ExecError::into_error);
     let several = select::<Item>()
         .optional()
         .execute(e)
         .await
-        .map_err(ExecError::into_dyn_error);
+        .map_err(ExecError::into_error);
 
     let none = none.expect_err("no row matches");
     assert_eq!(none.kind(), ErrorKind::NotFound);

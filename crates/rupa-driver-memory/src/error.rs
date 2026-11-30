@@ -84,8 +84,8 @@ impl ExecError for MemoryError {
     }
 }
 
-impl From<MemoryError> for rupa_core::Error {
+impl From<MemoryError> for rupa_core::DatabaseError {
     fn from(e: MemoryError) -> Self {
-        rupa_core::Error::new(e)
+        rupa_core::DatabaseError::new(e)
     }
 }

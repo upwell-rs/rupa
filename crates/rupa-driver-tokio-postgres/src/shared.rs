@@ -337,7 +337,7 @@ pub fn rustls() -> Result<tokio_postgres_rustls::MakeRustlsConnect, rupa_core::C
     };
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .map_err(|e| rupa_core::ConnectError::Connect(rupa_core::Error::other(e)))?
+        .map_err(|e| rupa_core::ConnectError::Connect(rupa_core::DatabaseError::other(e)))?
         .with_root_certificates(roots)
         .with_no_client_auth();
 

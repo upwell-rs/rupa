@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::dialect::{Dialect, DynDialect};
 use crate::erased::{BoxAsyncExecutor, BoxAsyncTx};
-use crate::error::Error;
+use crate::error::DatabaseError;
 use crate::exec::{AsyncExecutor, Awaited, Blocking, BoxFuture, Engine, ExecError, Outcome};
 use crate::ir::Statement;
 use crate::pool::{AsyncPool, PoolStatus, SingleConnection};
@@ -17,13 +17,16 @@ use crate::tx::{AsyncTransactional, AsyncTxConnection, TxConnection, TxOptions};
 /// [`AsyncPool`].
 trait DynPool: Send + Sync {
     fn status(&self) -> PoolStatus;
-    fn get_dyn(&self) -> BoxFuture<'_, Result<BoxAsyncExecutor, Error>>;
+    fn get_dyn(&self) -> BoxFuture<'_, Result<BoxAsyncExecutor, DatabaseError>>;
     fn execute_dyn<'a>(
         &'a self,
         statement: &'a Statement,
         expect: Expect,
-    ) -> BoxFuture<'a, Result<Outcome, Error>>;
-    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxAsyncTx<'static>, Error>>;
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>>;
+    fn begin_dyn(
+        &self,
+        options: TxOptions,
+    ) -> BoxFuture<'_, Result<BoxAsyncTx<'static>, DatabaseError>>;
 }
 
 impl<P> DynPool for P
@@ -35,9 +38,9 @@ where
         AsyncPool::status(self)
     }
 
-    fn get_dyn(&self) -> BoxFuture<'_, Result<BoxAsyncExecutor, Error>> {
+    fn get_dyn(&self) -> BoxFuture<'_, Result<BoxAsyncExecutor, DatabaseError>> {
         Box::pin(async move {
-            let conn = self.get().await.map_err(ExecError::into_dyn_error)?;
+            let conn = self.get().await.map_err(ExecError::into_error)?;
             Ok(BoxAsyncExecutor::new(conn))
         })
     }
@@ -46,19 +49,22 @@ where
         &'a self,
         statement: &'a Statement,
         expect: Expect,
-    ) -> BoxFuture<'a, Result<Outcome, Error>> {
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
         Box::pin(async move {
             AsyncExecutor::execute(self, statement, expect)
                 .await
-                .map_err(ExecError::into_dyn_error)
+                .map_err(ExecError::into_error)
         })
     }
 
-    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxAsyncTx<'static>, Error>> {
+    fn begin_dyn(
+        &self,
+        options: TxOptions,
+    ) -> BoxFuture<'_, Result<BoxAsyncTx<'static>, DatabaseError>> {
         Box::pin(async move {
             let tx = AsyncTransactional::begin_with(self, options)
                 .await
-                .map_err(ExecError::into_dyn_error)?;
+                .map_err(ExecError::into_error)?;
             Ok(BoxAsyncTx::new(tx))
         })
     }
@@ -131,7 +137,7 @@ impl Database {
     }
 
     /// Checks a connection out of the pool. It returns when dropped.
-    pub async fn get(&self) -> Result<BoxAsyncExecutor, Error> {
+    pub async fn get(&self) -> Result<BoxAsyncExecutor, DatabaseError> {
         self.pool.get_dyn().await
     }
 }
@@ -153,13 +159,17 @@ impl Engine for Database {
 /// future of the erased pool.
 impl AsyncExecutor for Database {
     type Dialect = DynDialect;
-    type Error = Error;
+    type Error = DatabaseError;
 
     fn dialect(&self) -> &DynDialect {
         &self.dialect
     }
 
-    async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Error> {
+    async fn execute(
+        &self,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Result<Outcome, DatabaseError> {
         self.pool.execute_dyn(statement, expect).await
     }
 }
@@ -173,7 +183,7 @@ impl AsyncTransactional for Database {
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<BoxAsyncTx<'static>, Error>> + Send {
+    ) -> impl Future<Output = Result<BoxAsyncTx<'static>, DatabaseError>> + Send {
         self.pool.begin_dyn(options)
     }
 }

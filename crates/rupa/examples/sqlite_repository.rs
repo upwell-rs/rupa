@@ -19,10 +19,10 @@ struct Message {
 #[repository]
 trait Messages {
     #[query(filter = id == $id)]
-    fn by_id(&self, id: i64) -> Result<Option<Message>, rupa::Error>;
+    fn by_id(&self, id: i64) -> Result<Option<Message>, rupa::DatabaseError>;
 
     #[query(filter = read == $read, order_by = id)]
-    fn with_read_state(&self, read: bool) -> Result<Vec<Message>, rupa::Error>;
+    fn with_read_state(&self, read: bool) -> Result<Vec<Message>, rupa::DatabaseError>;
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

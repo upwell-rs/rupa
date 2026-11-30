@@ -22,11 +22,11 @@ pub struct User {
 /// An application error that repository errors convert into.
 #[derive(Debug)]
 pub enum AppError {
-    Db(#[allow(dead_code)] rupa::Error),
+    Db(#[allow(dead_code)] rupa::DatabaseError),
 }
 
-impl From<rupa::Error> for AppError {
-    fn from(e: rupa::Error) -> Self {
+impl From<rupa::DatabaseError> for AppError {
+    fn from(e: rupa::DatabaseError) -> Self {
         AppError::Db(e)
     }
 }

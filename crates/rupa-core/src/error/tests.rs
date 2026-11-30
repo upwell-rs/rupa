@@ -46,7 +46,7 @@ fn result_errors_keep_their_kind_and_accessors() {
     ];
 
     for (result, kind, not_found, too_many) in cases {
-        let e = Error::from(result.clone());
+        let e = DatabaseError::from(result.clone());
 
         assert_eq!(e.kind(), kind, "{result:?}");
         assert_eq!(e.is_not_found(), not_found, "{result:?}");
@@ -57,8 +57,8 @@ fn result_errors_keep_their_kind_and_accessors() {
 
 #[test]
 fn a_driver_error_keeps_its_kind_once_erased() {
-    let duplicate = Error::new(FakeDriverError::Duplicate);
-    let not_found = FakeDriverError::from(ResultError::NotFound).into_dyn_error();
+    let duplicate = DatabaseError::new(FakeDriverError::Duplicate);
+    let not_found = FakeDriverError::from(ResultError::NotFound).into_error();
 
     assert_eq!(duplicate.kind(), ErrorKind::UniqueViolation);
     assert!(!duplicate.is_not_found());
@@ -94,16 +94,16 @@ fn the_default_kind_comes_from_the_result_error() {
         let e = Unclassified(result.clone());
 
         assert_eq!(e.kind(), kind, "{result:?}");
-        assert_eq!(Error::new(e).kind(), kind, "{result:?}");
+        assert_eq!(DatabaseError::new(e).kind(), kind, "{result:?}");
     }
 }
 
 #[test]
 fn transaction_errors_map_a_lock_timeout_to_timeout() {
-    let timeout = Error::from(TxError::LockTimeout {
+    let timeout = DatabaseError::from(TxError::LockTimeout {
         key: crate::lock::LockNamespace::new("stack").key(1),
     });
-    let closed = Error::from(TxError::Closed);
+    let closed = DatabaseError::from(TxError::Closed);
 
     assert_eq!(timeout.kind(), ErrorKind::Timeout);
     assert_eq!(closed.kind(), ErrorKind::Other);
@@ -112,9 +112,9 @@ fn transaction_errors_map_a_lock_timeout_to_timeout() {
 
 #[test]
 fn connect_and_dsl_errors_convert() {
-    let refused = Error::from(ConnectError::Connect(Error::other("refused")));
-    let bad_url = Error::from(ConnectError::InvalidUrl("nope".into()));
-    let dsl = Error::from(DslError::Other("no lowering".into()));
+    let refused = DatabaseError::from(ConnectError::Connect(DatabaseError::other("refused")));
+    let bad_url = DatabaseError::from(ConnectError::InvalidUrl("nope".into()));
+    let dsl = DatabaseError::from(DslError::Other("no lowering".into()));
 
     assert_eq!(refused.kind(), ErrorKind::Connection);
     assert_eq!(bad_url.kind(), ErrorKind::Other);
@@ -122,12 +122,4 @@ fn connect_and_dsl_errors_convert() {
     assert_eq!(dsl.kind(), ErrorKind::Other);
     assert!(!dsl.outcome_unknown(), "raised before anything was sent");
     assert_eq!(dsl.to_string(), "no lowering");
-}
-
-#[test]
-#[allow(deprecated)]
-fn the_former_name_still_compiles() {
-    let e: DynError = Error::from(ResultError::NotFound);
-
-    assert!(e.is_not_found());
 }

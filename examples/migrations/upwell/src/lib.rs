@@ -23,15 +23,15 @@ use upwell::{app, component};
 pub trait NoteRepository: Send + Sync {
     /// Adds `note`.
     #[query(insert)]
-    fn add(&self, note: &Note) -> Result<u64, rupa::Error>;
+    fn add(&self, note: &Note) -> Result<u64, rupa::DatabaseError>;
 
     /// Every note, oldest first.
     #[query(order_by = id)]
-    fn all(&self) -> Result<Vec<Note>, rupa::Error>;
+    fn all(&self) -> Result<Vec<Note>, rupa::DatabaseError>;
 
     /// The note with `title`, if any.
     #[query(filter = title == $title)]
-    fn titled(&self, title: &str) -> Result<Option<Note>, rupa::Error>;
+    fn titled(&self, title: &str) -> Result<Option<Note>, rupa::DatabaseError>;
 }
 
 rupa_upwell::database! {
@@ -64,12 +64,12 @@ pub struct Notes {
 
 impl Notes {
     /// How many notes exist.
-    pub fn count(&self) -> Result<usize, rupa::Error> {
+    pub fn count(&self) -> Result<usize, rupa::DatabaseError> {
         Ok(self.repository.all()?.len())
     }
 
     /// Adds every note in one transaction: all of them or none.
-    pub fn import(&self, notes: &[Note]) -> Result<(), rupa::Error> {
+    pub fn import(&self, notes: &[Note]) -> Result<(), rupa::DatabaseError> {
         let tx = self.database.begin()?;
 
         for note in notes {

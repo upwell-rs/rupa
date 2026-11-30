@@ -17,10 +17,11 @@ pub struct Member {
 #[repository]
 pub trait Members {
     #[query(get)]
-    fn by_id(&self, id: i64) -> Result<Option<Member>, rupa::Error>;
+    fn by_id(&self, id: i64) -> Result<Option<Member>, rupa::DatabaseError>;
 
     #[query(filter = email == $email && nick == $nick)]
-    fn by_email_nick(&self, email: &str, nick: &str) -> Result<Option<Member>, rupa::Error>;
+    fn by_email_nick(&self, email: &str, nick: &str)
+    -> Result<Option<Member>, rupa::DatabaseError>;
 }
 
 /// The lookups as an async, dyn-compatible repository (boxed futures), as an
@@ -28,17 +29,21 @@ pub trait Members {
 #[repository]
 pub trait AsyncMembers: Send + Sync {
     #[query(get)]
-    async fn by_id(&self, id: i64) -> Result<Option<Member>, rupa::Error>;
+    async fn by_id(&self, id: i64) -> Result<Option<Member>, rupa::DatabaseError>;
 
     #[query(filter = email == $email && nick == $nick)]
-    async fn by_email_nick(&self, email: &str, nick: &str) -> Result<Option<Member>, rupa::Error>;
+    async fn by_email_nick(
+        &self,
+        email: &str,
+        nick: &str,
+    ) -> Result<Option<Member>, rupa::DatabaseError>;
 }
 
 /// The lookups as an async repository with unboxed `impl Future` methods.
 #[repository(static_dispatch)]
 pub trait StaticMembers {
     #[query(get)]
-    async fn by_id(&self, id: i64) -> Result<Option<Member>, rupa::Error>;
+    async fn by_id(&self, id: i64) -> Result<Option<Member>, rupa::DatabaseError>;
 }
 
 /// A member's handle, keyed by text: looked up by `&str`, so a caller holding
@@ -55,7 +60,7 @@ pub struct Handle {
 #[repository]
 pub trait Handles {
     #[query(get)]
-    fn by_name(&self, name: &str) -> Result<Option<Handle>, rupa::Error>;
+    fn by_name(&self, name: &str) -> Result<Option<Handle>, rupa::DatabaseError>;
 }
 
 /// SQLite schema for [`Handle`].

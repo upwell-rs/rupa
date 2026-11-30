@@ -1,5 +1,5 @@
 use rupa_core::ErrorKind;
-use sqlx::error::DatabaseError;
+use sqlx::error::DatabaseError as SqlxDatabaseError;
 
 rupa_sql::driver_error! {
     /// Everything that can go wrong running a statement through sqlx.
@@ -33,7 +33,7 @@ fn kind(e: &sqlx::Error) -> ErrorKind {
 
 /// sqlx exposes SQLite's extended result code only as text, so it is
 /// parsed back; the other databases keep theirs typed.
-fn database_kind(db: &dyn DatabaseError) -> ErrorKind {
+fn database_kind(db: &dyn SqlxDatabaseError) -> ErrorKind {
     #[cfg(feature = "postgres")]
     if let Some(e) = db.try_downcast_ref::<sqlx::postgres::PgDatabaseError>() {
         return rupa_sql::error_kind::postgres(e.code());

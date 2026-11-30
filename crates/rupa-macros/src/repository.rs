@@ -18,7 +18,7 @@
 //!   and its plain `fn` methods block in place. Otherwise everything is
 //!   synchronous and runs on sync connections.
 //! - **Errors.** Methods return `Result<R, E>`; the implementation requires
-//!   `E: From<rupa::Error>`.
+//!   `E: From<rupa::DatabaseError>`.
 //!
 //! Every repository is dyn-compatible by default: async methods return boxed
 //! futures, so the trait works as `Arc<dyn Trait>` (which Upwell injects),
@@ -256,7 +256,7 @@ fn take_method(f: &mut TraitItemFn) -> syn::Result<Option<Method>> {
     let (ok, err) = result_parts(ret).ok_or_else(|| {
         syn::Error::new_spanned(
             ret,
-            "a repository method returns `Result<R, E>`, with `E: From<executor error>` (e.g. `rupa::Error`)",
+            "a repository method returns `Result<R, E>`, with `E: From<executor error>` (e.g. `rupa::DatabaseError`)",
         )
     })?;
 
@@ -356,7 +356,7 @@ fn impl_bounds(
 ) -> Vec<TokenStream> {
     let errors = distinct(methods.iter().map(|m| &m.err))
         .into_iter()
-        .map(|e| quote!(#e: ::core::convert::From<#ms::Error>));
+        .map(|e| quote!(#e: ::core::convert::From<#ms::DatabaseError>));
     let functions = distinct(methods.iter().flat_map(|m| called_functions(&m.attr)))
         .into_iter()
         .map(|p| quote!(#p: #ms::DslAvailable<#dialect>));
@@ -408,9 +408,9 @@ impl Target {
     fn error(self, ms: &TokenStream, err: &Type) -> TokenStream {
         match self {
             Self::Repo => {
-                quote!(|e| <#err as ::core::convert::From<#ms::Error>>::from(#ms::ExecError::into_dyn_error(e)))
+                quote!(|e| <#err as ::core::convert::From<#ms::DatabaseError>>::from(#ms::ExecError::into_error(e)))
             }
-            Self::Borrowed => quote!(<#err as ::core::convert::From<#ms::Error>>::from),
+            Self::Borrowed => quote!(<#err as ::core::convert::From<#ms::DatabaseError>>::from),
         }
     }
 }

@@ -4,7 +4,7 @@
 /// to the variants every driver shares (rendering, result shaping,
 /// transaction misuse, pool checkout), with `thiserror` impls, `From`
 /// conversions, [`ExecError`](rupa_core::exec::ExecError) and a conversion
-/// into [`rupa_core::Error`].
+/// into [`rupa_core::DatabaseError`].
 ///
 /// Driver-specific variants may follow `Db`; each wraps a typed error that is
 /// displayed transparently and constructed explicitly (no `From` conversion).
@@ -142,7 +142,7 @@ macro_rules! driver_error {
             }
         }
 
-        impl ::std::convert::From<$name> for $crate::__private::rupa_core::Error {
+        impl ::std::convert::From<$name> for $crate::__private::rupa_core::DatabaseError {
             fn from(e: $name) -> Self {
                 Self::new(e)
             }

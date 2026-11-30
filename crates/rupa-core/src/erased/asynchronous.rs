@@ -4,7 +4,7 @@ use std::fmt;
 use std::future::Future;
 
 use crate::dialect::{Dialect, DialectId, DynDialect};
-use crate::error::Error;
+use crate::error::DatabaseError;
 use crate::exec::{AsyncExecutor, Awaited, BoxFuture, Engine, Outcome};
 use crate::ir::Statement;
 use crate::query::Expect;
@@ -20,9 +20,10 @@ pub trait DynAsyncExecutor: Send + Sync {
         &'a self,
         statement: &'a Statement,
         expect: Expect,
-    ) -> BoxFuture<'a, Result<Outcome, Error>>;
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>>;
     /// [`AsyncTransactional::begin_with`].
-    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxAsyncTx<'_>, Error>>;
+    fn begin_dyn(&self, options: TxOptions)
+    -> BoxFuture<'_, Result<BoxAsyncTx<'_>, DatabaseError>>;
 }
 
 impl<E: AsyncTransactional + Sync> DynAsyncExecutor for E {
@@ -34,13 +35,20 @@ impl<E: AsyncTransactional + Sync> DynAsyncExecutor for E {
         &'a self,
         statement: &'a Statement,
         expect: Expect,
-    ) -> BoxFuture<'a, Result<Outcome, Error>> {
-        Box::pin(async move { self.execute(statement, expect).await.map_err(Error::new) })
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
+        Box::pin(async move {
+            self.execute(statement, expect)
+                .await
+                .map_err(DatabaseError::new)
+        })
     }
 
-    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxAsyncTx<'_>, Error>> {
+    fn begin_dyn(
+        &self,
+        options: TxOptions,
+    ) -> BoxFuture<'_, Result<BoxAsyncTx<'_>, DatabaseError>> {
         Box::pin(async move {
-            let tx = self.begin_with(options).await.map_err(Error::new)?;
+            let tx = self.begin_with(options).await.map_err(DatabaseError::new)?;
             Ok(BoxAsyncTx::new(tx))
         })
     }
@@ -50,18 +58,18 @@ impl<E: AsyncTransactional + Sync> DynAsyncExecutor for E {
 /// one.
 pub trait DynAsyncTransaction<'t>: DynAsyncExecutor + 't {
     /// [`AsyncTransaction::commit`].
-    fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), Error>>;
+    fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>>;
     /// [`AsyncTransaction::rollback`].
-    fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), Error>>;
+    fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>>;
 }
 
 impl<'t, T: AsyncTransaction + AsyncTransactional + Sync + 't> DynAsyncTransaction<'t> for T {
-    fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), Error>> {
-        Box::pin(async move { (*self).commit().await.map_err(Error::new) })
+    fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>> {
+        Box::pin(async move { (*self).commit().await.map_err(DatabaseError::new) })
     }
 
-    fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), Error>> {
-        Box::pin(async move { (*self).rollback().await.map_err(Error::new) })
+    fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>> {
+        Box::pin(async move { (*self).rollback().await.map_err(DatabaseError::new) })
     }
 }
 
@@ -98,13 +106,17 @@ impl Engine for BoxAsyncExecutor {
 
 impl AsyncExecutor for BoxAsyncExecutor {
     type Dialect = DynDialect;
-    type Error = Error;
+    type Error = DatabaseError;
 
     fn dialect(&self) -> &DynDialect {
         &self.dialect
     }
 
-    async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Error> {
+    async fn execute(
+        &self,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Result<Outcome, DatabaseError> {
         self.inner.execute_dyn(statement, expect).await
     }
 }
@@ -115,7 +127,7 @@ impl AsyncTransactional for BoxAsyncExecutor {
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, Error>> + Send {
+    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, DatabaseError>> + Send {
         self.inner.begin_dyn(options)
     }
 }
@@ -153,23 +165,27 @@ impl Engine for BoxAsyncTx<'_> {
 
 impl AsyncExecutor for BoxAsyncTx<'_> {
     type Dialect = DynDialect;
-    type Error = Error;
+    type Error = DatabaseError;
 
     fn dialect(&self) -> &DynDialect {
         &self.dialect
     }
 
-    async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Error> {
+    async fn execute(
+        &self,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Result<Outcome, DatabaseError> {
         self.inner.execute_dyn(statement, expect).await
     }
 }
 
 impl<'t> AsyncTransaction for BoxAsyncTx<'t> {
-    fn commit(self) -> impl Future<Output = Result<(), Error>> + Send {
+    fn commit(self) -> impl Future<Output = Result<(), DatabaseError>> + Send {
         self.inner.commit_dyn()
     }
 
-    fn rollback(self) -> impl Future<Output = Result<(), Error>> + Send {
+    fn rollback(self) -> impl Future<Output = Result<(), DatabaseError>> + Send {
         self.inner.rollback_dyn()
     }
 }
@@ -183,7 +199,7 @@ impl AsyncTransactional for BoxAsyncTx<'_> {
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, Error>> + Send {
+    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, DatabaseError>> + Send {
         self.inner.begin_dyn(options)
     }
 }

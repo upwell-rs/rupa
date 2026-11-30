@@ -1,4 +1,4 @@
-//! [`Error`]: any driver's error, boxed with its kind.
+//! [`DatabaseError`]: any driver's error, boxed with its kind.
 
 use std::error::Error as StdError;
 use std::fmt;
@@ -12,32 +12,28 @@ use crate::exec::ExecError;
 /// driver.
 ///
 /// Repository methods need not return it: they require only
-/// `E: From<rupa::Error>`, so an application error can wrap it (with
-/// `thiserror`, `#[from] rupa::Error`). The driver's error stays reachable
+/// `E: From<rupa::DatabaseError>`, so an application error can wrap it (with
+/// `thiserror`, `#[from] rupa::DatabaseError`). The driver's error stays reachable
 /// through [`downcast_ref`](Self::downcast_ref) and
 /// [`into_inner`](Self::into_inner).
 ///
 /// ```
-/// use rupa_core::{Error, ErrorKind, ResultError};
+/// use rupa_core::{DatabaseError, ErrorKind, ResultError};
 ///
-/// let e = Error::from(ResultError::NotFound);
+/// let e = DatabaseError::from(ResultError::NotFound);
 ///
 /// assert!(e.is_not_found());
 /// assert_eq!(e.kind(), ErrorKind::NotFound);
 /// ```
 #[derive(Debug)]
-pub struct Error {
+pub struct DatabaseError {
     inner: Box<dyn StdError + Send + Sync>,
     kind: ErrorKind,
     result: Option<ResultError>,
     outcome_unknown: bool,
 }
 
-/// The former name of [`Error`].
-#[deprecated(since = "0.1.0", note = "renamed to `rupa::Error`")]
-pub type DynError = Error;
-
-impl Error {
+impl DatabaseError {
     /// Wraps a driver error.
     pub fn new<E: ExecError>(e: E) -> Self {
         let kind = e.kind();
@@ -96,19 +92,19 @@ impl Error {
     }
 }
 
-impl fmt::Display for Error {
+impl fmt::Display for DatabaseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.inner.fmt(f)
     }
 }
 
-impl StdError for Error {
+impl StdError for DatabaseError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         Some(&*self.inner)
     }
 }
 
-impl From<ResultError> for Error {
+impl From<ResultError> for DatabaseError {
     fn from(e: ResultError) -> Self {
         Self {
             inner: Box::new(e.clone()),
@@ -120,7 +116,7 @@ impl From<ResultError> for Error {
 }
 
 /// Raised before anything was sent, so the outcome is known.
-impl From<TxError> for Error {
+impl From<TxError> for DatabaseError {
     fn from(e: TxError) -> Self {
         Self {
             kind: e.kind(),
@@ -133,7 +129,7 @@ impl From<TxError> for Error {
 /// A connection that could not be opened is [`ErrorKind::Connection`]; a
 /// configuration that names no driver or is invalid is
 /// [`ErrorKind::Other`].
-impl From<ConnectError> for Error {
+impl From<ConnectError> for DatabaseError {
     fn from(e: ConnectError) -> Self {
         let kind = match &e {
             ConnectError::Connect(_) => ErrorKind::Connection,
@@ -148,7 +144,7 @@ impl From<ConnectError> for Error {
 }
 
 /// Raised while rendering, before anything was sent.
-impl From<DslError> for Error {
+impl From<DslError> for DatabaseError {
     fn from(e: DslError) -> Self {
         Self {
             outcome_unknown: false,
@@ -157,7 +153,7 @@ impl From<DslError> for Error {
     }
 }
 
-impl ExecError for Error {
+impl ExecError for DatabaseError {
     fn result_error(&self) -> Option<&ResultError> {
         self.result.as_ref()
     }
@@ -170,7 +166,7 @@ impl ExecError for Error {
         self.kind
     }
 
-    fn into_dyn_error(self) -> Error {
+    fn into_error(self) -> DatabaseError {
         self
     }
 }

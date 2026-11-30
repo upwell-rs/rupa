@@ -64,7 +64,7 @@ Take this repository, run on a SQLite pool:
 #[repository]
 pub trait Users: Send + Sync {
     #[query(filter = email == $email)]
-    fn by_email(&self, email: &str) -> Result<Option<User>, rupa::Error>;
+    fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
 }
 
 let pool = SqlitePool::connect(&config)?;
@@ -112,17 +112,18 @@ For each method:
   `Expr` code by `query/ctx.rs`. The result type (`Option<User>`) picks the
   terminal (`.optional()`) in `query/signature.rs`.
 - The method runs the query on its connection. Execution errors pass through
-  `rupa::Error`; the declared error type only needs `From<rupa::Error>`. Sync or
-  async is decided by whether any method is `async`.
+  `rupa::DatabaseError`; the declared error type only needs
+  `From<rupa::DatabaseError>`. Sync or async is decided by whether any method
+  is `async`.
 - Each driver classifies its own errors (`ExecError::kind`: SQLSTATEs, MySQL
   and SQLite codes, the memory backend's violations) into an `ErrorKind`, which
-  `rupa::Error` keeps once the driver error is boxed.
+  `rupa::DatabaseError` keeps once the driver error is boxed.
 
 So the method body is roughly:
 
 ```rust
 let __query = select::<User>().filter(User::EMAIL.eq(email)).optional();
-now(complete(&self.0, __query)).map_err(|e| E::from(ExecError::into_dyn_error(e)))
+now(complete(&self.0, __query)).map_err(|e| E::from(ExecError::into_error(e)))
 ```
 
 ### 2. Building: a `Query<R>` value, no IO
@@ -201,8 +202,8 @@ most one row, errors on a second (`ResultError::TooManyRows`), and calls
 `User::from_row`. That reads each column by position as its `SqlType`
 (`Row::get`), and the driver converts its own value into a `Value`
 (`rupa-driver-rusqlite/src/value.rs`). Errors come back as the driver's
-`SqliteError`, wrapped in `rupa::Error`, then converted to the method's `E` by
-`From<rupa::Error>`.
+`SqliteError`, wrapped in `rupa::DatabaseError`, then converted to the
+method's `E` by `From<rupa::DatabaseError>`.
 
 ## Static and dynamic
 
@@ -222,7 +223,7 @@ flowchart LR
 - **Dynamic (`dynamic`).** `rupa::connect(&config)` resolves a driver by
   name or URL scheme (`rupa-core/src/registry/mod.rs`) and returns a
   `Database`: an `Arc<dyn DynPool>` whose connections are
-  `BoxAsyncExecutor`s (`erased/`). Errors are `rupa::Error`. Sync drivers are
+  `BoxAsyncExecutor`s (`erased/`). Errors are `rupa::DatabaseError`. Sync drivers are
   served through `Blocking`. This path costs a box and a virtual call per
   statement (`docs/benchmarks.md`: about 0.3 µs on SQLite).
 

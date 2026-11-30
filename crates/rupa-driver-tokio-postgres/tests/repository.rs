@@ -11,22 +11,22 @@ use testcontainers_modules::testcontainers::runners::AsyncRunner;
 #[repository]
 pub trait Notes: Send + Sync {
     #[query(filter = pinned == $pinned, order_by = id)]
-    async fn pinned(&self, pinned: bool) -> Result<Vec<Note>, rupa::Error>;
+    async fn pinned(&self, pinned: bool) -> Result<Vec<Note>, rupa::DatabaseError>;
 
     #[query(filter = title like $pattern)]
-    fn matching(&self, pattern: &str) -> Result<Vec<Note>, rupa::Error>;
+    fn matching(&self, pattern: &str) -> Result<Vec<Note>, rupa::DatabaseError>;
 
     #[query(insert, returning)]
-    async fn create(&self, note: &NewNote) -> Result<Note, rupa::Error>;
+    async fn create(&self, note: &NewNote) -> Result<Note, rupa::DatabaseError>;
 
     #[query(get)]
-    async fn get(&self, id: i64) -> Result<Option<Note>, rupa::Error>;
+    async fn get(&self, id: i64) -> Result<Option<Note>, rupa::DatabaseError>;
 
     #[query(update)]
-    async fn patch(&self, patch: &NotePatch) -> Result<bool, rupa::Error>;
+    async fn patch(&self, patch: &NotePatch) -> Result<bool, rupa::DatabaseError>;
 
     #[query(delete, entity = Note)]
-    async fn remove(&self, id: i64) -> Result<bool, rupa::Error>;
+    async fn remove(&self, id: i64) -> Result<bool, rupa::DatabaseError>;
 }
 
 #[tokio::test(flavor = "multi_thread")]

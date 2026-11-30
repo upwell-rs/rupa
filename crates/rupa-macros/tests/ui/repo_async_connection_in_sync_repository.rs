@@ -10,7 +10,7 @@ struct User {
 #[repository]
 trait Users {
     #[query(order_by = id)]
-    fn all(&self) -> Result<Vec<User>, rupa::Error>;
+    fn all(&self) -> Result<Vec<User>, rupa::DatabaseError>;
 }
 
 fn main() {

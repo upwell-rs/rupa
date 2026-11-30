@@ -79,13 +79,13 @@ impl Harness for DatabaseHarness {
 #[rupa::repository]
 pub trait Notes: Send + Sync {
     #[query(insert)]
-    async fn add(&self, note: &NewNote) -> Result<u64, rupa::Error>;
+    async fn add(&self, note: &NewNote) -> Result<u64, rupa::DatabaseError>;
 
     #[query(filter = title == $title)]
-    async fn by_title(&self, title: &str) -> Result<Option<Note>, rupa::Error>;
+    async fn by_title(&self, title: &str) -> Result<Option<Note>, rupa::DatabaseError>;
 
     #[query(order_by = id)]
-    async fn all(&self) -> Result<Vec<Note>, rupa::Error>;
+    async fn all(&self) -> Result<Vec<Note>, rupa::DatabaseError>;
 }
 
 /// Runs the whole suite through `db`; see the [module docs](self). `ddl`

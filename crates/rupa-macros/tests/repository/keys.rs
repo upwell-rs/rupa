@@ -36,32 +36,32 @@ pub struct Handle {
 #[repository]
 pub trait Stacks {
     #[query(get)]
-    fn by_name(&self, name: &str) -> Result<Option<Stack>, rupa::Error>;
+    fn by_name(&self, name: &str) -> Result<Option<Stack>, rupa::DatabaseError>;
 
     #[query(get)]
-    fn by_owned_name(&self, name: String) -> Result<Option<Stack>, rupa::Error>;
+    fn by_owned_name(&self, name: String) -> Result<Option<Stack>, rupa::DatabaseError>;
 
     #[query(delete, entity = Stack)]
-    fn remove(&self, name: &str) -> Result<bool, rupa::Error>;
+    fn remove(&self, name: &str) -> Result<bool, rupa::DatabaseError>;
 
     #[query(get)]
-    fn blob(&self, digest: &[u8]) -> Result<Option<Blob>, rupa::Error>;
+    fn blob(&self, digest: &[u8]) -> Result<Option<Blob>, rupa::DatabaseError>;
 
     #[query(delete, entity = Blob)]
-    fn remove_blob(&self, digest: &[u8]) -> Result<u64, rupa::Error>;
+    fn remove_blob(&self, digest: &[u8]) -> Result<u64, rupa::DatabaseError>;
 
     #[query(get)]
-    fn handle(&self, name: &str) -> Result<Option<Handle>, rupa::Error>;
+    fn handle(&self, name: &str) -> Result<Option<Handle>, rupa::DatabaseError>;
 }
 
 /// The same lookups as a dyn-compatible async repository.
 #[repository]
 pub trait AsyncStacks: Send + Sync {
     #[query(get)]
-    async fn by_name(&self, name: &str) -> Result<Option<Stack>, rupa::Error>;
+    async fn by_name(&self, name: &str) -> Result<Option<Stack>, rupa::DatabaseError>;
 
     #[query(delete, entity = Stack)]
-    async fn remove(&self, name: &str) -> Result<bool, rupa::Error>;
+    async fn remove(&self, name: &str) -> Result<bool, rupa::DatabaseError>;
 }
 
 fn key_db() -> MemoryDb {
@@ -197,20 +197,23 @@ pub struct Entry {
 #[repository]
 pub trait Entries {
     #[query(get)]
-    fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, rupa::Error>;
+    fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, rupa::DatabaseError>;
 
     #[query(get)]
-    fn entry_by_owned(&self, key: &(VarChar<8>, String)) -> Result<Option<Entry>, rupa::Error>;
+    fn entry_by_owned(
+        &self,
+        key: &(VarChar<8>, String),
+    ) -> Result<Option<Entry>, rupa::DatabaseError>;
 
     #[query(delete, entity = Entry)]
-    fn remove_entry(&self, key: (&str, &str)) -> Result<bool, rupa::Error>;
+    fn remove_entry(&self, key: (&str, &str)) -> Result<bool, rupa::DatabaseError>;
 }
 
 /// The same composite lookup as a dyn-compatible async repository.
 #[repository]
 pub trait AsyncEntries: Send + Sync {
     #[query(get)]
-    async fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, rupa::Error>;
+    async fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, rupa::DatabaseError>;
 }
 
 fn entry_db() -> MemoryDb {

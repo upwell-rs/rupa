@@ -10,9 +10,7 @@ mod kind;
 #[cfg(test)]
 mod tests;
 
-#[allow(deprecated)]
-pub use boxed::DynError;
-pub use boxed::Error;
+pub use boxed::DatabaseError;
 pub use kind::ErrorKind;
 
 /// A value could not be decoded into the requested Rust type.
@@ -362,7 +360,7 @@ pub enum ConnectError {
     },
     /// The driver could not open its first connection.
     #[error("could not connect: {0}")]
-    Connect(#[source] Error),
+    Connect(#[source] DatabaseError),
 }
 
 fn registered(available: &[String]) -> String {

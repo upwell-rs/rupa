@@ -12,7 +12,7 @@ use super::SettingsError;
 /// Why a declared database could not be built at startup.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum DatabaseError {
+pub enum DatabaseStartupError {
     /// The configuration cannot produce a connection.
     #[error(transparent)]
     Settings(#[from] SettingsError),

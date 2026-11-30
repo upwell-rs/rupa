@@ -14,13 +14,14 @@ mod tests;
 /// | `23505` unique_violation | [`UniqueViolation`](ErrorKind::UniqueViolation) |
 /// | `23503` foreign_key_violation | [`ForeignKeyViolation`](ErrorKind::ForeignKeyViolation) |
 /// | `55P03` lock_not_available (`lock_timeout`), `57014` query_canceled (`statement_timeout`) | [`Timeout`](ErrorKind::Timeout) |
+/// | `25P03` idle_in_transaction_session_timeout, `25P04` transaction_timeout (PostgreSQL 17), `57P05` idle_session_timeout: timeouts that end the session | [`Timeout`](ErrorKind::Timeout) |
 /// | class `08` (connection exception), `57P01`–`57P03` (shutdown, cannot connect now), `53300` too_many_connections | [`Connection`](ErrorKind::Connection) |
 /// | anything else | [`Other`](ErrorKind::Other) |
 pub fn postgres(sqlstate: &str) -> ErrorKind {
     match sqlstate {
         "23505" => ErrorKind::UniqueViolation,
         "23503" => ErrorKind::ForeignKeyViolation,
-        "55P03" | "57014" => ErrorKind::Timeout,
+        "55P03" | "57014" | "25P03" | "25P04" | "57P05" => ErrorKind::Timeout,
         "57P01" | "57P02" | "57P03" | "53300" => ErrorKind::Connection,
         code if code.starts_with("08") => ErrorKind::Connection,
         _ => ErrorKind::Other,

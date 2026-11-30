@@ -1,5 +1,5 @@
 error: `upsert, returning` returns the stored row(s), not `Upserted`; drop `returning` to get the outcome
   --> tests/ui/upsert_returning_outcome.rs:11:32
    |
-11 |     fn put(&self, n: &Note) -> Result<Upserted, Error>;
+11 |     fn put(&self, n: &Note) -> Result<Upserted, DatabaseError>;
    |                                ^^^^^^

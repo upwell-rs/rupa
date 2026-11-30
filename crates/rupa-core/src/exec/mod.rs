@@ -27,7 +27,7 @@ use std::error::Error as StdError;
 use std::fmt;
 
 use crate::dialect::Dialect;
-use crate::error::{Error, ErrorKind, ResultError};
+use crate::error::{DatabaseError, ErrorKind, ResultError};
 use crate::ir::Statement;
 use crate::query::{Expect, Output, QueryResult};
 use crate::row::RowCursor;
@@ -89,12 +89,12 @@ pub trait ExecError: StdError + Send + Sync + 'static + From<ResultError> {
             .map_or(ErrorKind::Other, ResultError::kind)
     }
 
-    /// Wraps this error in the public type-erased [`Error`].
-    fn into_dyn_error(self) -> Error
+    /// Wraps this error in the public type-erased [`DatabaseError`].
+    fn into_error(self) -> DatabaseError
     where
         Self: Sized,
     {
-        Error::new(self)
+        DatabaseError::new(self)
     }
 }
 

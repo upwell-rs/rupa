@@ -33,22 +33,22 @@ fn new(stack: &str, key: &str, value: &str) -> NewSetting {
 #[repository]
 pub trait SettingRepository {
     #[query(upsert, entity = Setting, on = (stack, key), update = value)]
-    fn put(&self, setting: &NewSetting) -> Result<u64, rupa::Error>;
+    fn put(&self, setting: &NewSetting) -> Result<u64, rupa::DatabaseError>;
 
     #[query(upsert, entity = Setting, on_constraint = "settings_stack_key", do_nothing)]
-    fn put_if_absent(&self, setting: &NewSetting) -> Result<Upserted, rupa::Error>;
+    fn put_if_absent(&self, setting: &NewSetting) -> Result<Upserted, rupa::DatabaseError>;
 
     #[query(upsert, entity = Setting, on = (stack, key), update = value)]
-    fn put_many(&self, settings: &[NewSetting]) -> Result<u64, rupa::Error>;
+    fn put_many(&self, settings: &[NewSetting]) -> Result<u64, rupa::DatabaseError>;
 
     #[query(upsert, entity = Setting, on = (stack, key), update = (value), returning)]
-    fn put_returning(&self, setting: &NewSetting) -> Result<Option<Setting>, rupa::Error>;
+    fn put_returning(&self, setting: &NewSetting) -> Result<Option<Setting>, rupa::DatabaseError>;
 
     #[query(upsert, on = (stack, key), update = value)]
-    fn save(&self, setting: &Setting) -> Result<bool, rupa::Error>;
+    fn save(&self, setting: &Setting) -> Result<bool, rupa::DatabaseError>;
 
     #[query(upsert, on = (stack, key), update = value)]
-    fn save_outcome(&self, setting: &Setting) -> Result<rupa::Upserted, rupa::Error>;
+    fn save_outcome(&self, setting: &Setting) -> Result<rupa::Upserted, rupa::DatabaseError>;
 }
 
 #[test]

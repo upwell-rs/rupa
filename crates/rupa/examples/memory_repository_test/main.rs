@@ -5,8 +5,8 @@
 //! same `#[query]` declarations run unchanged.
 //!
 //! The repository returns the service's own error type: a repository method
-//! may return any `E: From<rupa::Error>`, here through `#[from]`, and the
-//! service branches on `rupa::Error::kind()` without knowing the driver.
+//! may return any `E: From<rupa::DatabaseError>`, here through `#[from]`, and the
+//! service branches on `rupa::DatabaseError::kind()` without knowing the driver.
 //!
 //! Run: `cargo run -p rupa --example memory_repository_test --features memory`
 //! Test: `cargo test -p rupa --example memory_repository_test --features memory`
@@ -55,7 +55,7 @@ enum SignupError {
     Taken,
     /// The database failed.
     #[error(transparent)]
-    Database(#[from] rupa::Error),
+    Database(#[from] rupa::DatabaseError),
 }
 
 /// The application code under test: it only knows the repository trait.
