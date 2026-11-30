@@ -36,7 +36,9 @@ fn precedence(node: &ExprNode) -> u8 {
         ExprNode::Column(_)
         | ExprNode::Param(_)
         | ExprNode::Cast(..)
+        | ExprNode::VarCharCast(..)
         | ExprNode::Call(..)
+        | ExprNode::Excluded(_)
         | ExprNode::Dsl(_) => prec::ATOM,
     }
 }
@@ -129,7 +131,7 @@ impl Writer<'_> {
 
         match node {
             ExprNode::Column(c) => self.column(*c)?,
-            ExprNode::Param(v) => self.param(v),
+            ExprNode::Param(v) => self.value(v)?,
             ExprNode::Unary(UnOp::Not, e) => {
                 self.sql.push_str("NOT ");
                 self.expr(e, prec::ABOVE_CMP)?;
@@ -183,6 +185,11 @@ impl Writer<'_> {
                 let cast = self.syntax.cast(&inner, *ty)?;
                 self.sql.push_str(&cast);
             }
+            ExprNode::VarCharCast(e, len) => {
+                self.syntax.varchar_cast_open(&mut self.sql);
+                self.expr(e, prec::ANY)?;
+                self.syntax.varchar_cast_close(*len, &mut self.sql);
+            }
             ExprNode::RawOp(op, l, r) => {
                 if !valid_operator(op) {
                     return Err(RenderError::InvalidToken(op));
@@ -199,9 +206,12 @@ impl Writer<'_> {
                     return Err(RenderError::InvalidToken(name));
                 }
 
+                self.check_function(name, args.len())?;
+
                 self.sql.push_str(name);
                 self.list(args)?;
             }
+            ExprNode::Excluded(column) => self.excluded(column)?,
             ExprNode::Dsl(_) => unreachable!("lowered above"),
         }
 

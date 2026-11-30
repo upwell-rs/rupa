@@ -8,6 +8,11 @@
 //!   a nested one (a savepoint).
 //! - **Closure:** `transaction(|tx| ..)` commits on `Ok` and rolls back on `Err`.
 //!
+//! Every method takes `&self`: two repositories share one transaction by
+//! borrowing it, and `commit(self)` cannot run while either still does.
+//! Statements sent to a transaction while one of its savepoints is open run
+//! inside that savepoint.
+//!
 //! # Who implements what
 //!
 //! Drivers implement [`TxConnection`] (sync) or [`AsyncTxConnection`]: "run
@@ -15,11 +20,12 @@
 //! below. Everything else lives here, once:
 //!
 //! - [`Tx`] / [`AsyncTx`], the transaction guards, generic over how they hold
-//!   the connection: borrowed (`Tx<&mut Conn>`, what `begin()` returns) or
+//!   the connection: borrowed (`Tx<&Conn>`, what `begin()` returns) or
 //!   owned (`AsyncTx<Box<Conn>>`, what a pool's `begin()` returns, so a
 //!   transaction can outlive the borrow of its pool, e.g. in a request scope).
-//! - Blanket [`Transactional`] / [`AsyncTransactional`] impls for every
-//!   connection.
+//! - [`Transactional`] / [`AsyncTransactional`] for the guards themselves;
+//!   a driver implements them for its connection in four lines, returning
+//!   `Tx::begin(self, options)`.
 //!
 //! # Dropping an open transaction
 //!
@@ -32,22 +38,53 @@
 //!   before the connection's next statement. Pools check
 //!   [`is_dirty`](AsyncTxConnection::is_dirty) and [`clean`](AsyncTxConnection::clean)
 //!   connections when they are returned.
+//!
+//! # Cancelling a transaction-control statement
+//!
+//! An async `begin`, `commit` or `rollback` (on a transaction or a
+//! savepoint) whose future is dropped after its first poll may or may not
+//! have run: the driver may have sent `BEGIN`, `SAVEPOINT`, `COMMIT`,
+//! `RELEASE` or `ROLLBACK [TO]` without its answer arriving. Neither
+//! guess repairs that. Rolling back "just in case" fails where nothing
+//! is open (SQLite refuses `ROLLBACK` outside a transaction, every engine
+//! refuses `ROLLBACK TO` an unknown savepoint), which would leave the
+//! connection dirty for good; doing nothing lets later statements run
+//! inside an untracked transaction, which a later `BEGIN` commits on
+//! MySQL.
+//!
+//! So the connection is [poisoned](AsyncTxConnection::poison), as an
+//! interrupted advisory-lock operation poisons it: every later statement,
+//! and `clean`, fails with [`TxError::Poisoned`], and pools discard the
+//! connection, which ends the session and with it any transaction the
+//! server still holds. A cancelled `COMMIT` is never retried; whether it
+//! committed is unknown, and the poisoned connection cannot tell.
+//!
+//! Sync transactions, and async ones on a sync connection
+//! ([`Blocking`](crate::exec::Blocking)) or the in-memory database, answer
+//! in their first poll and so cannot be cancelled midway.
 
+#[cfg(all(test, feature = "async"))]
+mod async_tests;
 #[cfg(feature = "async")]
 mod asynchronous;
+mod state;
 #[cfg(test)]
 mod tests;
 
-use std::ops::DerefMut;
+use std::ops::Deref;
 
 use crate::error::TxError;
-use crate::exec::{Executor, Outcome};
+use crate::exec::{Engine, Executor, Immediate, Outcome};
 pub use crate::ir::{IsolationLevel, TxOptions};
 use crate::ir::{Statement, TxStatement};
+use crate::lock::LockKey;
 use crate::query::Expect;
 
 #[cfg(feature = "async")]
+pub(crate) use asynchronous::InFlight;
+#[cfg(feature = "async")]
 pub use asynchronous::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
+pub use state::{OwedRollback, PendingRollback, TxSlot};
 
 /// A transaction that is still open.
 pub trait Transaction: Executor + Sized {
@@ -57,15 +94,17 @@ pub trait Transaction: Executor + Sized {
     fn rollback(self) -> Result<(), Self::Error>;
 }
 
-/// An executor that can open transactions. Transactions are themselves
-/// transactional: `begin` on a transaction opens a savepoint.
+/// An executor that can open transactions: a connection, a pool (whose
+/// transactions own a pooled connection) or a transaction (whose
+/// transactions are savepoints).
 pub trait Transactional: Executor {
-    /// The transaction type. `Send` so a transaction can be driven from async
-    /// code (and erased for DI) like any connection; every supported sync
-    /// driver's connection is.
+    /// The transaction type. `Send + Sync` so a transaction can be shared
+    /// by reference, driven from async code and erased for DI like any
+    /// connection; every supported sync driver's connection is.
     type Tx<'t>: Transaction
         + Transactional
         + Send
+        + Sync
         + Executor<Dialect = Self::Dialect, Error = Self::Error>
         + 't
     where
@@ -73,10 +112,10 @@ pub trait Transactional: Executor {
 
     /// Starts a transaction with `options`. On a transaction, options must be
     /// the default (savepoints have none); anything else is an error.
-    fn begin_with(&mut self, options: TxOptions) -> Result<Self::Tx<'_>, Self::Error>;
+    fn begin_with(&self, options: TxOptions) -> Result<Self::Tx<'_>, Self::Error>;
 
     /// Starts a transaction with default options.
-    fn begin(&mut self) -> Result<Self::Tx<'_>, Self::Error> {
+    fn begin(&self) -> Result<Self::Tx<'_>, Self::Error> {
         self.begin_with(TxOptions::default())
     }
 
@@ -86,13 +125,13 @@ pub trait Transactional: Executor {
     /// The closure's transaction borrows from this call (`Tx<'a>`), rather than
     /// being higher-ranked: with a GAT `where Self: 't`, a higher-ranked
     /// lifetime would force `Self: 'static` and rule out nested calls on a `Tx`.
-    fn transaction<'a, T, E, F>(&'a mut self, f: F) -> Result<T, E>
+    fn transaction<'a, T, E, F>(&'a self, f: F) -> Result<T, E>
     where
-        F: FnOnce(&mut Self::Tx<'a>) -> Result<T, E>,
+        F: FnOnce(&Self::Tx<'a>) -> Result<T, E>,
         E: From<Self::Error>,
     {
-        let mut tx = self.begin()?;
-        match f(&mut tx) {
+        let tx = self.begin()?;
+        match f(&tx) {
             Ok(value) => {
                 tx.commit()?;
                 Ok(value)
@@ -119,55 +158,39 @@ pub trait Transactional: Executor {
 ///   (see [`PendingRollback`]) before *any* later statement, including
 ///   control statements, so that a broken transaction never swallows the
 ///   next unit of work.
+/// - Every method takes `&self`, like [`Executor::execute`]; a driver whose
+///   native connection needs exclusive access serializes inside.
+/// - [`slot`](Self::slot) returns a [`TxSlot`] the connection owns, so it
+///   runs one transaction, and one savepoint per level, at a time.
 pub trait TxConnection: Executor<Error: From<TxError>> + Send {
     /// Runs a transaction-control statement now (after any deferred rollback).
-    fn control(&mut self, statement: TxStatement) -> Result<(), Self::Error>;
+    fn control(&self, statement: TxStatement) -> Result<(), Self::Error>;
 
     /// Records a rollback to `depth` (`0` = the whole transaction) that must
     /// be sent before the next statement.
-    fn defer_rollback(&mut self, depth: u32);
+    fn defer_rollback(&self, depth: u32);
 
-    /// Whether a deferred rollback has not been sent yet.
+    /// Records the release of the session lock `key` that must be sent
+    /// before the next statement, after any deferred rollback: a guard could
+    /// not release it (see [`LockState`](crate::lock::LockState)).
+    fn defer_unlock(&self, key: LockKey);
+
+    /// Marks the connection unusable: an advisory-lock acquisition or
+    /// release was interrupted, so the session's lock holds are unknown
+    /// (they are counted, so neither releasing nor keeping is safe). From
+    /// now on every statement, and `clean`, fails with
+    /// [`TxError::Poisoned`], and pools discard the connection.
+    fn poison(&self);
+
+    /// Whether a deferred rollback or lock release has not been sent yet.
     fn is_dirty(&self) -> bool;
 
-    /// Sends the deferred rollback, if any. Pools call this before reusing a
-    /// connection.
-    fn clean(&mut self) -> Result<(), Self::Error>;
-}
+    /// Sends the deferred rollback and lock releases, if any. Pools call
+    /// this before reusing a connection.
+    fn clean(&self) -> Result<(), Self::Error>;
 
-/// Bookkeeping for a deferred rollback, for drivers to embed.
-///
-/// ```ignore
-/// fn run(&mut self, ..) -> Result<Outcome, MyError> {
-///     self.clean()?; // sends `self.pending.statement()` and clears it
-///     ..
-/// }
-/// ```
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct PendingRollback(Option<u32>);
-
-impl PendingRollback {
-    /// Records a rollback to `depth`. Several deferred rollbacks merge into
-    /// the outermost one.
-    pub fn defer(&mut self, depth: u32) {
-        self.0 = Some(self.0.map_or(depth, |d| d.min(depth)));
-    }
-
-    /// Whether a rollback is owed.
-    pub fn is_pending(&self) -> bool {
-        self.0.is_some()
-    }
-
-    /// The statement to send, if a rollback is owed. Call [`clear`](Self::clear)
-    /// once it succeeded.
-    pub fn statement(&self) -> Option<TxStatement> {
-        self.0.map(rollback_to)
-    }
-
-    /// Marks the owed rollback as sent.
-    pub fn clear(&mut self) {
-        self.0 = None;
-    }
+    /// The connection's top-level transaction slot.
+    fn slot(&self) -> &TxSlot;
 }
 
 /// The statement that ends a transaction (`depth == 0`) or savepoint.
@@ -199,13 +222,14 @@ pub(crate) fn open_statement<E: From<TxError>>(
 }
 
 /// An open sync transaction (`depth == 0`) or savepoint (`depth > 0`) on the
-/// connection `C` holds: `&mut Conn` when borrowed, or an owning handle (a
+/// connection `C` holds: `&Conn` when borrowed, or an owning handle (a
 /// `Box`, a pooled connection) when the transaction must be `'static`.
 ///
-/// Rolled back when dropped without `commit` or `rollback`.
+/// Rolled back when dropped without `commit` or `rollback`. Its statements
+/// run through `&self`, so repositories share it by reference.
 pub struct Tx<C>
 where
-    C: DerefMut<Target: TxConnection>,
+    C: Deref<Target: TxConnection>,
 {
     conn: C,
     depth: u32,
@@ -220,15 +244,20 @@ type TxErr<C> = <TxConn<C> as Executor>::Error;
 
 impl<C> Tx<C>
 where
-    C: DerefMut<Target: TxConnection>,
+    C: Deref<Target: TxConnection>,
 {
     /// Opens a top-level transaction on `conn`.
     pub fn begin(conn: C, options: TxOptions) -> Result<Self, TxErr<C>> {
         Self::open(conn, 0, options)
     }
 
-    fn open(mut conn: C, depth: u32, options: TxOptions) -> Result<Self, TxErr<C>> {
-        conn.control(open_statement(depth, options)?)?;
+    fn open(conn: C, depth: u32, options: TxOptions) -> Result<Self, TxErr<C>> {
+        let statement = open_statement(depth, options)?;
+        let claim = conn.slot().claim(depth)?;
+
+        conn.control(statement)?;
+        claim.keep();
+
         Ok(Self {
             conn,
             depth,
@@ -243,8 +272,8 @@ where
 
     /// The connection the transaction runs on. Statements sent through the
     /// driver's own API bypass the transaction guard; use with care.
-    pub fn connection(&mut self) -> &mut TxConn<C> {
-        &mut self.conn
+    pub fn connection(&self) -> &TxConn<C> {
+        &self.conn
     }
 
     fn finish(&mut self, commit: bool) -> Result<(), TxErr<C>> {
@@ -256,18 +285,27 @@ where
 
 impl<C> Drop for Tx<C>
 where
-    C: DerefMut<Target: TxConnection>,
+    C: Deref<Target: TxConnection>,
 {
     fn drop(&mut self) {
         if !self.done && self.finish(false).is_err() {
             self.conn.defer_rollback(self.depth);
         }
+
+        self.conn.slot().release(self.depth);
     }
+}
+
+impl<C> Engine for Tx<C>
+where
+    C: Deref<Target: TxConnection>,
+{
+    type Completion = Immediate;
 }
 
 impl<C> Executor for Tx<C>
 where
-    C: DerefMut<Target: TxConnection>,
+    C: Deref<Target: TxConnection>,
 {
     type Dialect = <TxConn<C> as Executor>::Dialect;
     type Error = TxErr<C>;
@@ -276,14 +314,14 @@ where
         self.conn.dialect()
     }
 
-    fn execute(&mut self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
+    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
         self.conn.execute(statement, expect)
     }
 }
 
 impl<C> Transaction for Tx<C>
 where
-    C: DerefMut<Target: TxConnection>,
+    C: Deref<Target: TxConnection>,
 {
     fn commit(mut self) -> Result<(), Self::Error> {
         self.finish(true)
@@ -296,25 +334,14 @@ where
 
 impl<C> Transactional for Tx<C>
 where
-    C: DerefMut<Target: TxConnection> + Send,
+    C: Deref<Target: TxConnection + Sync> + Send,
 {
     type Tx<'s>
-        = Tx<&'s mut TxConn<C>>
+        = Tx<&'s TxConn<C>>
     where
         Self: 's;
 
-    fn begin_with(&mut self, options: TxOptions) -> Result<Self::Tx<'_>, Self::Error> {
-        Tx::open(&mut *self.conn, self.depth + 1, options)
-    }
-}
-
-impl<E: TxConnection> Transactional for E {
-    type Tx<'t>
-        = Tx<&'t mut E>
-    where
-        Self: 't;
-
-    fn begin_with(&mut self, options: TxOptions) -> Result<Tx<&mut E>, E::Error> {
-        Tx::begin(self, options)
+    fn begin_with(&self, options: TxOptions) -> Result<Self::Tx<'_>, Self::Error> {
+        Tx::open(&*self.conn, self.depth + 1, options)
     }
 }

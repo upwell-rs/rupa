@@ -1,0 +1,56 @@
+error[E0277]: `str` is not a key for an id of type `i64`
+ --> tests/ui/get_wrong_key_type.rs:7:25
+  |
+7 |     let _ = get::<User>("7");
+  |             ----------- ^^^ not a key for `i64`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = help: the trait `IdArg<i64>` is not implemented for `str`
+  = note: pass the id (`&i64`) or a borrowed form of it: `&str` for `String` and `VarChar<N>` ids, `&[u8]` for byte ids, a tuple of keys for a composite id
+help: the following other types implement trait `IdArg<Id>`
+ --> src/key/impls.rs
+  |
+  |   impl IdArg<String> for str {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<String>`
+...
+  |   impl<const N: usize> IdArg<VarChar<N>> for str {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `str` implements `IdArg<rupa_core::VarChar<N>>`
+...
+  | / impl<Id> IdArg<Id> for &str
+  | | where
+  | |     str: IdArg<Id>,
+  | |___________________^ `&str` implements `IdArg<Id>`
+note: required by a bound in `rupa_core::get`
+ --> src/builder/select.rs
+  |
+  | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+  |                                                ^^^^^^^^^^^^ required by this bound in `get`
+
+error[E0277]: `i32` is not a key for an id of type `i64`
+ --> tests/ui/get_wrong_key_type.rs:8:36
+  |
+8 |     let _ = delete::<User>().by_id(&7i32);
+  |                              ----- ^^^^^ not a key for `i64`
+  |                              |
+  |                              required by a bound introduced by this call
+  |
+  = help: the trait `IdArg<i64>` is not implemented for `i32`
+  = note: pass the id (`&i64`) or a borrowed form of it: `&str` for `String` and `VarChar<N>` ids, `&[u8]` for byte ids, a tuple of keys for a composite id
+  = help: the following other types implement trait `IdArg<Id>`:
+            `&T` implements `IdArg<T>`
+            `&[u8]` implements `IdArg<Id>`
+            `&str` implements `IdArg<Id>`
+            `(KA, KB)` implements `IdArg<(A, B)>`
+            `(KA, KB, KC)` implements `IdArg<(A, B, C)>`
+            `(KA, KB, KC, KD)` implements `IdArg<(A, B, C, D)>`
+            `String` implements `IdArg<rupa_core::VarChar<N>>`
+            `Vec<u8>` implements `IdArg<[u8; N]>`
+          and $N others
+note: required by a bound in `DeleteBuilder::<E>::by_id`
+ --> src/builder/delete.rs
+  |
+  | impl<E: Entity + Deletable<E>> DeleteBuilder<E> {
+...
+  |     pub fn by_id(mut self, id: &(impl IdArg<E::Id> + ?Sized)) -> Self {
+  |                                       ^^^^^^^^^^^^ required by this bound in `DeleteBuilder::<E>::by_id`

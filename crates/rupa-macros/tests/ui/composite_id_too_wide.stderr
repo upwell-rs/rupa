@@ -1,0 +1,5 @@
+error: a composite id has at most 4 `#[id]` fields
+ --> tests/ui/composite_id_too_wide.rs:4:74
+  |
+4 | struct T { #[id] a: i64, #[id] b: i64, #[id] c: i64, #[id] d: i64, #[id] e: i64 }
+  |                                                                          ^

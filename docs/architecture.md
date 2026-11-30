@@ -37,6 +37,25 @@ flowchart TB
 - **`rupa`** is the facade. It owns the feature graph and, with `dynamic`,
   the registry of enabled drivers.
 
+### Dialect-specific APIs
+
+The portable types (`SchemaOp`, `Plan`, `Statement`) never grow a variant or
+method that only one dialect has. A dialect-only feature is an extension
+trait or type in one module per dialect, with the dialect's driver crates
+re-exporting it:
+
+- PostgreSQL schema features (`PgPlanExt::create_extension`, the operator
+  classes `TrgmOps`, `JsonbPathOps` and `BtreeGist`) live in
+  `rupa-migrate/src/postgres/` (feature `postgres`), next to the `Plan` they
+  extend. `rupa-driver-postgres`, `rupa-driver-tokio-postgres` and
+  `rupa-driver-sqlx` (`postgres` + `migrations`) re-export them, so code
+  writes `use rupa::drivers::postgres::PgPlanExt;`.
+- The plan carries such a step as one generic operation scoped to an engine
+  (`Operation::Native`). Other engines refuse it before running anything, so
+  the trait adds no new failure mode.
+- Generic mechanisms that dialect modules build on (`OpClass`,
+  `IndexableWith`) stay in `rupa-core`.
+
 ## One call, end to end
 
 Take this repository, run on a SQLite pool:
@@ -49,29 +68,41 @@ pub trait Users: Send + Sync {
 }
 
 let pool = SqlitePool::connect(&config)?;
-let users = UsersView::new(&pool);
+let users = UsersRepo::new(&pool);
 users.by_email("a@b.c")?;
 ```
 
 ### 1. Compile time: the macros write builder code
 
-`#[derive(Entity)]` (`rupa-macros/src/entity.rs`) implements `Entity`
-(table, columns, ids) and `FromRow` (decode by position) for `User`, plus a
-hidden probe per field that `col!(User::email)` uses to find the column's
-type and kind (`rupa-core/src/column/__private.rs`).
+`#[derive(Entity)]` (`rupa-macros/src/entity.rs`) implements `Relation`
+(table, ids and the constant `COLUMNS` metadata: kind, SQL type,
+nullability, primary key, generation and foreign-key target), `Entity`
+(the id and field values) and `FromRow` (decode by position) for `User`, plus one typed column handle constant per
+field, such as `User::EMAIL: Column<User, String, Scalar>`. Each handle's kind
+is selected at compile time from the field type
+(`rupa-core/src/column/__private.rs`): scalar for `ScalarColumn` types,
+nullable JSON for `Option` of a serde type, JSON for any other serde type.
+`rupa::table!` (`rupa-macros/src/table/`) emits the same `Relation` and
+handles for a unit marker with no row type; schema builders and the `update`
+and `delete` statements need only a `Relation`.
 
-`#[repository]` (`rupa-macros/src/repository.rs`) emits the trait, a unique
-`UsersKey`, a borrowed `UsersView<'_, S>`, and an owned `UsersRepo<S>`.
-The key prevents unrelated repository traits from accumulating on one
-concrete type. Owned handles and borrowed views share one implementation.
-The query declarations select sync or async execution at compile time, so both
-use `begin`, `begin_with`, and `begin_with_security` without method suffixes.
-These return native transactions directly. `&mut self` query methods borrow an
-executor or transaction exclusively; `&self` methods acquire from a pool or an
-explicitly shared session. `Blocking` is the explicit adapter for a sync driver
-used through async traits; the adapter itself adds no locks. Async futures are unboxed by default; `#[repository(dynamic_dispatch)]`
-opts into boxing for dyn-compatible traits. Dynamic `Database`
-implements the same transaction-source contract as native pools.
+`#[repository]` (`rupa-macros/src/repository.rs`) emits the trait and one
+repository type, `UsersRepo<C>`, which holds a `Connection` `C`: here
+`&SqlitePool`, but equally a single connection, a transaction, or an `Arc`,
+`Box` or `Rc` of any of them. `repo.open_tx(options)` is the same
+repository on a new transaction (ended with its `commit` or `rollback`), and
+`repo.tx(&tx)` puts it on an open one. The query declarations select sync or
+async execution at compile time: a sync repository runs on `Connection<Mode = Immediate>`, an async one on
+every `Sync` connection, sync ones included. Repository traits are
+dyn-compatible by default, with boxed async futures;
+`#[repository(static_dispatch)]` opts into unboxed futures.
+
+`Connection` (`rupa-core/src/connection.rs`) is implemented for every
+transactional engine through its mode, never by drivers: `run` a statement and
+`begin_tx` a transaction, both returning futures. A sync engine's futures are
+`ready`, and `now` takes their value. Drivers implement the mode's own traits
+through `&self` (`Executor`, `TxConnection`, `Transactional`, or their async
+twins); a driver whose native API needs `&mut` serializes inside its executor.
 
 For each method:
 
@@ -80,23 +111,21 @@ For each method:
   .optional()`. The filter grammar is parsed by `dsl.rs` and turned into
   `Expr` code by `query/ctx.rs`. The result type (`Option<User>`) picks the
   terminal (`.optional()`) in `query/signature.rs`.
-- An `&self` method acquires from a pool or transaction session. Acquisition
-  and execution errors pass through `DynError`; the declared error type only
-  needs `From<DynError>`. An `&mut self` method runs on the borrowed executor
-  directly. Sync or async is decided by whether any method is `async`.
+- The method runs the query on its connection. Execution errors pass through
+  `DynError`; the declared error type only needs `From<DynError>`. Sync or
+  async is decided by whether any method is `async`.
 
 So the method body is roughly:
 
 ```rust
-let __query = select::<User>().filter(col!(User::email).eq(email)).optional();
-let mut __conn = Acquire::acquire(self.source()).map_err(ExecError::into_dyn_error)?;
-Ok(Executor::run(&mut __conn, __query).map_err(ExecError::into_dyn_error)?)
+let __query = select::<User>().filter(User::EMAIL.eq(email)).optional();
+now(complete(&self.0, __query)).map_err(|e| E::from(ExecError::into_dyn_error(e)))
 ```
 
 ### 2. Building: a `Query<R>` value, no IO
 
 `select::<User>()` (`rupa-core/src/builder.rs`) starts an
-`ir::Select` with the entity's table and projection. `col!(User::email)
+`ir::Select` with the entity's table and projection. `User::EMAIL
 .eq(email)` builds an `Expr<bool>` (`expr.rs`) whose node is
 `ExprNode::Binary(Eq, Column(email), Param(Value::Text(..)))`. Values only
 ever enter the IR as `ExprNode::Param`, so they are always bound, never
@@ -105,19 +134,39 @@ spliced into SQL.
 `.optional()` finishes it as `Query<Option<User>>` (`query.rs`): the
 statement plus `Expect::AtMostOne`, so the driver can stop after two rows.
 
+By-id lookups (`get`, `delete().by_id` and the `#[repository]` methods
+built on them, `#[query(get)]` and `#[query(delete, entity = ..)]`) take
+any key of the id, `K: IdArg<E::Id>` (`rupa-core/src/key/`): the id
+itself, `&str` for a `String` or `VarChar<N>` id, `&[u8]` for a byte id,
+or a tuple of keys for a composite id (`get::<Entry>(&("main", "a.b"))`
+for `#[id] stack: VarChar<64>, #[id] key: String`, whose `Entity::Id` is
+`(VarChar<64>, String)` in field order). A repository method declares
+whichever of those it wants (`fn by_name(&self, name: &str)`), so callers
+holding a `&str` allocate no `String`. The key is written through a
+`KeyWriter` that borrows each value for the key's lifetime; today it copies
+it once into a `Value`, a copy borrowed binding (upwell-rs/rupa#36) can
+drop without changing the trait. A key its id type cannot hold (text longer
+than `VarChar<N>`, bytes of another length than `[u8; N]`) is never
+truncated: the query is marked refused, its statement filters on `FALSE`,
+and `Query::execute` (and every runner in rupa) fails with
+`ResultError::Key` before sending anything.
+
 ### 3. Checking out a connection
 
-`SqlitePool` implements `Pool` through `rupa_core::r2d2_pool!`
-(`rupa-core/src/pool/r2d2.rs`), and every `Pool` is an `Acquire` source
-(`pool/mod.rs`). `acquire()` returns a `Pooled<r2d2::PooledConnection<..>>`,
-which forwards `Executor` to the `SqliteExecutor` inside and returns the
-connection to the pool when dropped.
+`SqlitePool` implements `Pool`, and through `pool_executor!` the executor
+traits, in `rupa_core::r2d2_pool!` (`rupa-core/src/pool/r2d2.rs`): its
+`execute` checks out a `Pooled<r2d2::PooledConnection<..>>`, which forwards
+`Executor` to the `SqliteExecutor` inside, runs the statement on it and
+returns the connection to the pool when dropped.
 
 ### 4. Executing: render (cached), prepare (cached), run
 
-`Executor::run` (`rupa-core/src/exec/mod.rs`) calls the driver's
-`execute(statement, expect)` and decodes the `Outcome`.
-`SqliteExecutor::run` (`rupa-driver-rusqlite/src/lib.rs`):
+`Query::execute` (`rupa-core/src/exec/engine.rs`) hands the query to the
+engine's `Completion`, which calls the driver's `execute(statement, expect)`
+and decodes the `Outcome`. Repository methods call `Connection::run` through
+`complete` instead: a `static_dispatch` method's future stays unboxed, and a
+dyn method boxes only its own future.
+`SqliteExecutor::dispatch` (`rupa-driver-rusqlite/src/lib.rs`):
 
 1. `clean()`: sends a rollback still owed by a transaction dropped earlier
    (see "Transactions").
@@ -187,6 +236,15 @@ blocks (`rupa/src/__macro_support.rs`).
 that are already complete. That is how async repositories run on SQLite
 without a runtime.
 
+`Query::execute` on an async engine boxes one future per call
+(`exec::Awaited`): its `Completion::Output` must name the executor's
+`async` future, which needs `impl Trait` in associated types, still
+unstable. There is deliberately one way to run a query, so no unboxed
+alternative sits beside it. Generated repository methods stay unboxed:
+they run through the hidden `connection::complete`, and a dyn-compatible
+repository boxes only its own method's future. The box goes away once
+`impl Trait` in associated types stabilizes.
+
 ## Transactions
 
 `tx/mod.rs` holds the guard (`Tx<C>`) and the traits; drivers implement only
@@ -194,13 +252,137 @@ without a runtime.
 `rupa_sql::render_tx`) and the dirty-connection bookkeeping:
 
 - `begin()` on a transaction opens a savepoint (`depth + 1`).
+- A connection runs one top-level transaction at a time. Its `TxSlot` (in
+  `tx/state.rs`, next to `PendingRollback`) is taken by `BEGIN` and freed when
+  the guard drops; a second `begin()` on the connection fails with
+  `TxError::AlreadyOpen` instead of committing or joining the first.
 - A sync `Tx` dropped while open rolls back in `Drop`.
 - An `AsyncTx` can't await in `Drop`. It marks the connection dirty
   (`PendingRollback`), the driver sends the rollback before its next
-  statement, and pools `clean()` connections when they come back.
+  statement, and pools `clean()` connections when they come back. Async
+  drivers send it through `PendingRollback::owed`, whose `OwedRollback`
+  stays owed until answered and poisons the connection when its future is
+  cancelled; tokio-postgres, whose executor is shared across tasks without
+  a lock, sends it under a small async mutex, so concurrent statements wait
+  for one `ROLLBACK TO` instead of each sending it (the second would name a
+  released savepoint and abort the transaction).
+- An async `begin`, savepoint, `commit` or `rollback` whose future is
+  dropped after its first poll (the statement may have been sent, its
+  answer never arrived) poisons the connection (`AsyncTxConnection::poison`,
+  through the `InFlight` guard in `tx/asynchronous.rs` that the async
+  session-lock guard uses too): whether a transaction or savepoint is open,
+  or a `COMMIT` took effect, is unknown, and no guess repairs it. A
+  deferred `ROLLBACK` fails where nothing is open (SQLite) and `ROLLBACK
+  TO` an unknown savepoint fails everywhere, which would leave the
+  connection dirty for good; doing nothing lets later statements run in
+  an untracked transaction (a later `BEGIN` commits it on MySQL). The
+  poisoned connection fails every statement with `TxError::Poisoned`,
+  pools discard it (closing the session rolls back whatever the server
+  still holds), and a cancelled `COMMIT` is never retried. Only natively
+  async drivers (tokio-postgres, sqlx) can be cancelled midway; `Blocking`
+  and the memory database answer in their first poll. The migration
+  runner sends its own `BEGIN`/`COMMIT` through its engine protocol, which
+  already poisons its session on an uncertain outcome.
 - `begin_with_security` (`security/`) applies row-level-security settings
   inside the transaction. It only compiles for dialects with native RLS
   (`Supports<caps::NativeRls>`).
+
+### Advisory locks
+
+`rupa_core::lock` (re-exported as `rupa::lock`) gives applications
+cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
+
+- A `LockKey` is a `LockNamespace` (a `&'static str`, 1-32 characters of
+  `[a-z0-9_.-]`, `_rupa_` reserved) plus a value. The value is hashed
+  with FNV-1a 64 over `namespace NUL value-bytes` (integers as decimal
+  text, UUIDs as lowercase hyphenated text), allocation-free. The hash is
+  a stable, test-pinned format other services may compute: PostgreSQL
+  gets it as two `int4` (high, low), MySQL as the lock name
+  `<namespace>:<16 hex digits>`. Keys are always bound parameters.
+- `lock::{sync, asynchronous}::Locking` is implemented for every
+  transaction: `tx.lock(key)` waits, `tx.try_lock(key)` returns `None`
+  when another session holds it, `tx.lock_with_timeout(key, d)` waits at
+  most `d`. The lock lasts until the transaction ends, or until the
+  savepoint it was taken in is rolled back; a lock taken in a savepoint
+  that is released belongs to the enclosing transaction from then on (as
+  on PostgreSQL, and emulated so on MySQL).
+- `SessionLocking` is implemented for every connection:
+  `conn.lock_session(key)` (and `try_lock_session`,
+  `lock_session_with_timeout`) returns a `SessionLock` guard, released on
+  `unlock()` or drop. An async guard cannot await in `Drop`; like a dropped
+  `AsyncTx` it defers the release (`TxConnection::defer_unlock`), which the
+  driver sends before its next statement, after any owed rollback.
+- Session locks are counted, so an operation with an unknown outcome is
+  never repaired by guessing. An async session acquisition or `unlock`
+  cancelled in flight, a deferred release whose clean is cancelled, and
+  any lock statement whose answer was lost (`ExecError::outcome_unknown`:
+  an IO, TLS or protocol failure) call `TxConnection::poison`
+  (`LockState::poison`; an `OwedRelease` taken from `LockState::take`
+  poisons when dropped unsent). An error the database reported (`40P01`,
+  `3058`, `25P02`) has a known outcome and does not poison: a failed
+  acquisition took nothing, and a refused release stays owed and is sent
+  again after the rollback. A poisoned connection fails every statement
+  and `clean` with `TxError::Poisoned` and reports `is_dirty`. The sync
+  pools (r2d2) discard a dirty connection that does not clean when it is
+  returned. `deadpool` recycles only on the next checkout, so the async
+  pools' guard (`pool::deadpool::Checkout`) closes a connection dropped
+  while it owes a release, owes the rollback of a transaction that holds
+  advisory locks (`LockState` tracks transaction-scoped locks on every
+  engine for this), or is poisoned
+  (`AsyncTxConnection::owes_lock_release`), or holds a migration run's
+  session state (`AsyncTxConnection::holds_session_state`), instead of
+  returning it idle; the session ends and its locks are freed. One that
+  owes only the rollback of a transaction without advisory locks is closed
+  too, since its open transaction would otherwise keep its row locks and
+  snapshot while idle; only a pool with `Retention::Keep` (sqlx's in-memory
+  SQLite, whose single connection is the database) returns it to be cleaned
+  on its next checkout. `SingleConnection` cannot replace its connection:
+  once poisoned, every later `get()` fails with `TxError::Poisoned`, and
+  the caller must build a new one. This follows the migration engine,
+  which poisons a connection after an uncertain outcome.
+- Transaction control sends an owed rollback first, then the control
+  statement, and only then the owed releases: a release that fails after
+  `COMMIT` or `ROLLBACK` succeeded leaves the connection dirty for its
+  pool and does not report the finished transaction as failed. Where transaction scope is
+  emulated with session locks (MySQL, memory), a transaction `lock`
+  (timed or not) cancelled in flight follows the same rule:
+  `LockState::before` returns a `Sending` guard that poisons when dropped
+  without the statement's answer, the enclosing transaction fails with
+  `TxError::Poisoned`, and nothing is released on a guess. On PostgreSQL
+  (and SQLite, which refuses locks) the server owns transaction scope, so
+  the transaction's end settles a cancelled acquisition.
+- The IR is `Statement::Lock(LockStatement)`, rendered in
+  `rupa-sql/src/writer/lock.rs` and never cached. PostgreSQL scopes
+  locks to transactions itself (`pg_advisory_xact_lock`); MySQL's
+  `GET_LOCK` (and the memory backend's `LockTable`) belong to the
+  session, so drivers embed `lock::LockState`, which records
+  transaction-scoped locks per savepoint and owes their release when the
+  transaction or savepoint ends.
+- SQLite has no named locks and refuses them with
+  `TxError::Unsupported { capability: AdvisoryLocks }` before any IO;
+  `BEGIN IMMEDIATE` already serializes its writers.
+- A blocking acquisition waits without limit on MySQL; on PostgreSQL it
+  obeys the session's `lock_timeout`, and that timeout (SQLSTATE `55P03`)
+  or a deadlock (`40P01`) is the driver's error. Typed kinds for both
+  belong to #31.
+- A timed wait (`LockWait::Timeout`) that runs out is
+  `TxError::LockTimeout` on every engine. MySQL renders
+  `GET_LOCK(name, seconds)`, rounded up. PostgreSQL renders one statement
+  that reads `lock_timeout`, sets it with `set_config(.., true)`, takes
+  the lock in a `LATERAL` subquery ordered after the setting, and restores
+  the old value in the select list (`OFFSET 0` fences keep the steps
+  apart). The timeout's `55P03` is mapped to a `false` answer by the
+  driver (`LockState::timed_out`), and the error undoes the setting with
+  its (sub)transaction. So the timeout never applies to another statement.
+  `tx.lock_with_timeout` waits in a savepoint, rolled back on timeout, so
+  the transaction survives on PostgreSQL as on MySQL. A timed session wait
+  inside an open PostgreSQL transaction aborts that transaction, as any
+  error does; outside one, the setting lasts only for the statement. The
+  memory backend waits on a condvar (sync) or a timer thread (async; it
+  has no runtime). A zero timeout is a try. A timeout longer than
+  `lock::MAX_LOCK_TIMEOUT` (`i32::MAX` ms, PostgreSQL's limit) is refused
+  on every engine with `TxError::LockTimeoutTooLong` before anything is
+  sent. MySQL's `NULL` answer is `TxError::LockFailed`.
 
 ## Joins
 
@@ -210,6 +392,16 @@ is a handle that columns are taken through, so every column names its
 source. Rows decode into tuples (`join/decode.rs`) or a `#[derive(Joined)]`
 struct (`join/merged.rs`). Declared relations (`#[column(references = ..)]`)
 let `join::<B>()` infer the condition (`join/relation.rs`).
+
+## Upserts
+
+`insert::<E>().value(&row).on_conflict(..)` (`builder/upsert.rs`) sets
+`Insert::on_conflict` (`ir/conflict.rs`). `Insert::check_conflict` holds the
+checks every backend shares. `rupa-sql/src/writer/upsert.rs` renders the
+clause per dialect, and the memory backend evaluates it in
+`rupa-driver-memory/src/insert.rs`. MySQL renders only a target the builder
+proved to be the sole unique key (`Relation::UNIQUE_KEYS`). See
+[upserts.md](upserts.md), which also explains why read-then-write is unsafe.
 
 ## Where to look
 
@@ -223,4 +415,6 @@ let `join::<B>()` infer the condition (`join/relation.rs`).
 | pools | `rupa-core/src/pool/` (traits and r2d2/deadpool glue), `<driver>/src/pool.rs` |
 | configuration | `rupa-core/src/config/` |
 | run-time driver selection | `rupa-core/src/registry/`, `rupa/src/registry.rs` |
+| advisory locks | `rupa-core/src/lock/`, `rupa-sql/src/writer/lock.rs`, `<driver>` `LockState` calls |
 | behaviour every backend must share | `rupa-conformance` |
+| a dialect-only schema feature | `rupa-migrate/src/<dialect>/` (e.g. `postgres/`), re-exported by its drivers |

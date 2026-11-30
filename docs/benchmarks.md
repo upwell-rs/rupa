@@ -18,12 +18,13 @@ cargo bench -p rupa-bench -- --quick                    # fast and rough
 | `execute` | in-memory and SQLite round trips through each layer; pool checkout and owned transactions | nothing (SQLite runs in memory) |
 | `postgres` | real round trips: rupa vs the raw tokio-postgres client vs a repository over `Database` | `RUPA_BENCH_POSTGRES_URL` (skipped without it) |
 | `drivers` | every driver on the same workloads, in a tokio task (`async/..`) and from plain threads (`sync/..`) | Docker (testcontainers), or `RUPA_BENCH_POSTGRES_URL` / `RUPA_BENCH_MYSQL_URL` |
+| `allocs` | heap allocations (and bytes) per call, not time; see [Allocations per call](#allocations-per-call) | nothing; the Postgres cases need `RUPA_BENCH_POSTGRES_URL` |
 
 The `execute` and `postgres` groups compare one lookup through each layer,
 so the difference between two rows is the overhead of one layer:
 
 - `executor`: the driver's executor, statically dispatched;
-- `repo_shared`: an `Arc<dyn Users>` repository over `Repo::shared`;
+- `repo_shared`: an `Arc<dyn Users>` repository over one shared executor;
 - `repo_database`: the same repository over a pooled, type-erased
   `Database` (what `rupa::connect` returns);
 - `raw_client` (Postgres only): tokio-postgres with a prepared statement.
@@ -41,7 +42,8 @@ git checkout my-branch && cargo bench -p rupa-bench -- --baseline master
 CI runs `build_render` and `execute` in `--quick` mode on every push to
 `master` and keeps `target/criterion` as a build artifact. Shared runners
 are noisy, so that history catches large regressions; judge small ones
-locally against a baseline.
+locally against a baseline. The same job prints the `allocs` table to its
+summary, and the test job pins those counts (see below).
 
 ## First results
 
@@ -157,3 +159,126 @@ What they say:
 - **Static dispatch is the cheap path.** A repository over a typed pool adds
   ~70 ns to a SQLite lookup; the erased `Database` (feature `dynamic`) adds
   another ~0.25 µs.
+
+## Allocations per call
+
+The `allocs` bench counts heap allocations instead of time, so its numbers
+are exact and the same on every run and machine with the same toolchain:
+
+```sh
+cargo bench -p rupa-bench --bench allocs             # every case without a server
+cargo bench -p rupa-bench --bench allocs -- sqlite   # cases whose name contains "sqlite"
+RUPA_BENCH_POSTGRES_URL=postgres://postgres:postgres@localhost/postgres \
+    cargo bench -p rupa-bench --bench allocs -- postgres
+```
+
+Method:
+
+- A counting global allocator (`rupa_bench::allocs::CountingAlloc`)
+  forwards to the system allocator. Only the `allocs` bench and its test
+  install it, so the timing benches are unaffected.
+- It counts `alloc`, `alloc_zeroed` and `realloc` calls, and the bytes they
+  request, on the measuring thread only. Other threads (r2d2's reaper, the
+  test harness) can't make a count vary.
+- Each case runs 100 unmeasured calls first, to fill the render cache,
+  prepared statements and thread-local buffers. Then it counts 10,000 warm
+  calls. A count is per call only if every call allocated the same number.
+  Otherwise the table shows the mean with decimals, which means something
+  is amortized, such as a buffer that grows now and then.
+- Async cases poll their future once with a no-op waker, which allocates
+  nothing itself (`pollster::block_on` allocates per call). SQLite runs
+  through `Blocking` and the memory backend never waits. Postgres runs on a
+  current-thread tokio runtime, so the connection task's allocations land
+  on the measuring thread.
+- The model is `Member { id: i64, email: String, nick: String }`, 100 rows,
+  looked up by id and by `email == $email && nick == $nick`. The caller
+  borrows the email and nick, so the caller allocates nothing per call.
+  `Handle { name: String, member: i64 }` is looked up by its text id with a
+  `&str` key, and `Seat { team: i64, handle: String, member: i64 }` by its
+  composite id `(team, handle)` with an `(i64, &str)` key.
+- The decode case is `FromRow` over a buffered `Vec<Value>` row (no driver).
+  Its two allocations are the two `String`s it clones out of the row.
+
+`tests/allocs.rs` pins every case that needs no server, exactly. If a change
+adds or removes an allocation on one of these paths, `cargo nextest run -p
+rupa-bench` fails, names the cases and says what to update. The pins are
+exact, not upper bounds: the counts are deterministic, and a drop is a
+result to record, so it shouldn't go stale unnoticed. Debug and release
+builds count the same today. The nightly CI job skips the pins, as it skips
+the trybuild snapshots, because a newer std may allocate differently.
+
+2026-11-29, Linux, Rust 1.100, release profile, SQLite in memory through the
+sync driver, 10k warm calls. The "1.99" column is the baseline from
+upwell-rs/rupa#37 (Rust 1.99; that harness isn't in the repository, so its
+model and setup may differ):
+
+| case | allocations | bytes | 1.99 |
+|---|---|---|---|
+| build `get::<Member>(&id)` (1 int param) | 4 | 376 | 3 |
+| build `get::<Handle>("handle42")` (`String` id, `&str` key) | 5 | 328 | - |
+| build `get::<Handle>(&"handle42".to_owned())` (the caller's `String` before #85) | 6 | 336 | - |
+| build `get::<Seat>(&(2, "handle42"))` (composite id, `(i64, &str)` key) | 9 | 768 | - |
+| build `email == $e && nick == $n` (2 text params) | 9 | 722 | 9 |
+| render, uncached: `get_by_id` / `email_and_nick` | 5 / 8 | 248 / 402 | 8 |
+| render, through the render cache: `get_by_id` / `email_and_nick` | 1 / 3 | 128 / 154 | - |
+| decode a `Member` row (2 `String`s) | 2 | 26 | 2 |
+| pool checkout + return: `SqlitePool` | 0 | 0 | 0 |
+| pool checkout + return: `Database` over `Blocking(SqlitePool)` | 2 | 800 | - |
+| `begin` + `rollback` on that `Database` | 6 | 581 | - |
+| SQLite `get_by_id`, `SqliteExecutor` | 13 | 916 | - |
+| SQLite `get` by a composite id, `SqliteExecutor` | 17 | 1296 | - |
+| SQLite sync repository `by_id` (over the pool) | 13 | 916 | 12 |
+| SQLite sync repository `by_name(&str)` (`String` id) | 13 | 832 | - |
+| SQLite sync repository `email == $e && nick == $n` | 20 | 1303 | 20 |
+| SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 2164 / 2228 | - |
+| SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 2615 | - |
+| memory, async repository, static `impl Future` (1 row) | 15 | 840 | 12 |
+| memory, async repository, `Arc<dyn>` + `Pin<Box>` (1 row) | 16 | 2072 | 13 |
+| memory, `Arc<dyn>`, `by_id` over 100 rows | 115 | 5244 | - |
+
+The same cases on Postgres 17 (`postgres:17-alpine` in rootless podman on
+the same machine, tokio-postgres, a pool of 2). These aren't pinned in CI:
+they need a server, and the reads they make depend on how the socket
+delivers bytes. Two runs printed the same table:
+
+| case | allocations | bytes |
+|---|---|---|
+| pool checkout + return: `PgPool` | 0 | 0 |
+| `get_by_id`, pooled connection | 22.04 | 3505 |
+| `Arc<dyn Trait>` over `Database`, `by_id` | 23.04 | 4673 |
+| `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 30.04 | 5068 |
+
+What they say:
+
+- **The caller pays 4 allocations to build a lookup by id.** That is one
+  more than the 1.99 baseline. The projection `Vec`, the id's `Vec<Value>`
+  (`IdValues::id_values`) and the filter's nodes are each allocated per
+  query. Two text parameters cost 9, because each `&str` becomes an owned
+  `Value::Text`.
+- **A `&str` key spares the caller's `String`** (upwell-rs/rupa#85):
+  building a lookup of a `String` id costs 5 with `get::<Handle>("..")`,
+  where a caller that had to pass `&String` paid 6. The 5 are the int-id
+  lookup's 4 plus the key's one copy into `Value::Text`, which stays until
+  borrowed binding (upwell-rs/rupa#36). A repository method declared with
+  `name: &str` allocates as often as one over an `i64` id (13 either way).
+- **A composite key costs its parts, not a copy of the key**
+  (upwell-rs/rupa#82): `get::<Seat>(&(2, "handle42"))` builds with 9, the
+  text key's 5 plus 4 boxed filter nodes: the second comparison's two
+  operands and the `AND` joining the two (`team = $1 AND handle = $2`).
+  The `(i64, &str)` key borrows; only the text part is copied into its
+  `Value::Text`, as for a single key.
+- **Rendering got cheaper than the baseline (8 → 5),** and a render-cache
+  hit costs 1 allocation for `get_by_id` (the `params` vector it returns) and
+  3 for two text parameters (the vector and the two cloned strings).
+- **A SQLite lookup allocates 13 times, one more than the baseline.** The
+  repository adds nothing over the executor. An `Arc<dyn Trait>` repository
+  adds one (the boxed future), and type erasure through `Database` adds one
+  more. A checkout through `Database` costs 2 where `SqlitePool` costs 0.
+- **Boxing the future costs exactly one allocation.** The memory backend
+  shows it as 15 against 16, as the baseline showed 12 against 13. The
+  memory backend allocates about once per row it scans (115 over 100 rows),
+  so measure it on small tables.
+- **Postgres adds about 9 allocations per lookup over SQLite.** The extra
+  0.04 per call is amortized: about one allocation every 25 calls, likely
+  the connection's buffers growing. So those counts are means, and that is
+  another reason they aren't pinned.

@@ -1,7 +1,7 @@
-use rupa_core::{Column, Json};
+use rupa_core::{Column, JsonKind};
 
 struct Opaque;
 
 fn main() {
-    let _: Column<(), Opaque, Json> = Column::json("blob");
+    let _: Column<(), Opaque, JsonKind> = Column::json_in(rupa_core::ir::TableRef::new("t"), "blob");
 }

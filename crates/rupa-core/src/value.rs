@@ -2,7 +2,12 @@
 //! holds values only inside [`ExprNode::Param`](crate::ir::ExprNode::Param),
 //! and renderers always emit them as bound parameters.
 
+mod json;
+
 use crate::error::DecodeError;
+use crate::schema::ColumnType;
+
+pub use json::Json;
 
 /// SQL-level type tag. Used for typed nulls, casts and as a decode hint for drivers.
 /// Deliberately exhaustive so every renderer and driver must map new variants.
@@ -36,6 +41,9 @@ pub enum SqlType {
     TimestampTz,
     /// `jsonb` / `JSON` / JSON text.
     Json,
+    /// `numeric` / `DECIMAL`: an exact decimal (a scaled `INTEGER` in
+    /// SQLite).
+    Decimal,
 }
 
 impl SqlType {
@@ -47,6 +55,7 @@ impl SqlType {
             SqlType::Date | SqlType::Time | SqlType::Timestamp | SqlType::TimestampTz => {
                 Some("chrono")
             }
+            SqlType::Decimal => Some("decimal"),
             _ => None,
         }
     }
@@ -91,9 +100,41 @@ pub enum Value {
     TimestampTz(chrono::DateTime<chrono::Utc>),
     /// A JSON document.
     Json(serde_json::Value),
+    #[cfg(feature = "decimal")]
+    /// An exact decimal. Its scale is the column's: SQLite stores the
+    /// mantissa at that scale as an integer.
+    Decimal(rust_decimal::Decimal),
 }
 
 impl Value {
+    /// The SQL type of this value (of the `NULL` for a typed null).
+    pub fn sql_type(&self) -> SqlType {
+        match self {
+            Value::Null(ty) => *ty,
+            Value::Bool(_) => SqlType::Bool,
+            Value::I16(_) => SqlType::I16,
+            Value::I32(_) => SqlType::I32,
+            Value::I64(_) => SqlType::I64,
+            Value::F32(_) => SqlType::F32,
+            Value::F64(_) => SqlType::F64,
+            Value::Text(_) => SqlType::Text,
+            Value::Bytes(_) => SqlType::Bytes,
+            #[cfg(feature = "uuid")]
+            Value::Uuid(_) => SqlType::Uuid,
+            #[cfg(feature = "chrono")]
+            Value::Date(_) => SqlType::Date,
+            #[cfg(feature = "chrono")]
+            Value::Time(_) => SqlType::Time,
+            #[cfg(feature = "chrono")]
+            Value::Timestamp(_) => SqlType::Timestamp,
+            #[cfg(feature = "chrono")]
+            Value::TimestampTz(_) => SqlType::TimestampTz,
+            Value::Json(_) => SqlType::Json,
+            #[cfg(feature = "decimal")]
+            Value::Decimal(_) => SqlType::Decimal,
+        }
+    }
+
     /// Whether this is a (typed) `NULL`.
     pub fn is_null(&self) -> bool {
         matches!(self, Value::Null(_))
@@ -116,14 +157,54 @@ pub trait ScalarColumn: Sized + 'static {
     const SQL_TYPE: SqlType;
     /// Whether the type admits `NULL` (`Option<T>`).
     const NULLABLE: bool = false;
+    /// The column type a schema declares: [`SQL_TYPE`](Self::SQL_TYPE),
+    /// unless the type carries a length (`VarChar<N>`, `VarBinary<N>`, `[u8; N]`)
+    /// or a precision (`Decimal<P, S>`).
+    const COLUMN_TYPE: ColumnType = ColumnType::from_sql(Self::SQL_TYPE);
     /// The value to bind.
     fn to_value(&self) -> Value;
     /// Decodes a column value.
     fn from_value(v: Value) -> Result<Self, DecodeError>;
 }
 
+/// A scalar type whose bound values compare and order the same way on
+/// every dialect, so its columns and expressions take
+/// [`ExprOps`](crate::ExprOps)'s comparisons (`eq`, `lt`, `in_`, `like`, ..)
+/// and orderings (`asc`, `desc`). `IS NULL` needs only [`ScalarColumn`].
+///
+/// It is implemented for the base type ([`ScalarColumn::Base`]), which
+/// covers `Option<T>` too. Every built-in scalar is comparable except
+/// [`Json<T>`]: a document compares as `jsonb` on PostgreSQL, as bytes on
+/// MySQL and as its serialized text on SQLite, so the same comparison would
+/// answer differently. A type of your own opts in with
+/// `impl Comparable for MyType {}` once its values compare as intended on
+/// the dialects it targets.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` values cannot be compared or ordered in SQL",
+    note = "JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field",
+    note = "a scalar type of your own opts in with an empty `impl Comparable for ..` block"
+)]
+pub trait Comparable: ScalarColumn {}
+
+/// A text type: [`String`] or bounded [`VarChar<N>`](crate::VarChar).
+///
+/// Text DSL functions such as `lower` and `upper` give back the text type
+/// they were given, so a function of a `VarChar<N>` column keeps its length
+/// in its type and indexes where unbounded text is refused. Text of any type
+/// casts to `VarChar<N>` with [`ExprOps::cast`](crate::ExprOps::cast).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not text",
+    note = "text functions and text casts take `String` or `VarChar<N>`"
+)]
+pub trait Text: ScalarColumn<Base = Self> + Comparable {}
+
+impl Text for String {}
+
 macro_rules! scalar {
     ($($(#[$m:meta])* $t:ty => $variant:ident),* $(,)?) => {$(
+        $(#[$m])*
+        impl Comparable for $t {}
+
         $(#[$m])*
         impl ScalarColumn for $t {
             type Base = $t;
@@ -161,6 +242,7 @@ impl<T: ScalarColumn> ScalarColumn for Option<T> {
     type Base = T::Base;
     const SQL_TYPE: SqlType = T::SQL_TYPE;
     const NULLABLE: bool = true;
+    const COLUMN_TYPE: ColumnType = T::COLUMN_TYPE;
     fn to_value(&self) -> Value {
         match self {
             Some(v) => v.to_value(),

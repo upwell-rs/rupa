@@ -17,5 +17,6 @@ In-memory backend: evaluates the IR directly, never renders SQL. For tests and p
 | feature | adds |
 |---|---|
 | `chrono`, `uuid` (default) | date/time and UUID values |
+| `decimal` | `Decimal<P, S>` values |
 | `async` | `AsyncMemoryDb` |
 | `dynamic` | `MemoryDriver`, the registry entry (implies `async`) |

@@ -48,6 +48,36 @@ pub fn relation_on(fk: ColumnRef, target: SourceId, target_ids: &[&'static str])
     )
 }
 
+/// `fk_1 = target.id_1 AND fk_2 = target.id_2 ..`: the `ON` condition of a
+/// declared composite relation. `fk_columns` are the referencing columns of
+/// source `fk`, paired in order with `target_ids` of source `target`.
+#[doc(hidden)]
+pub fn key_relation_on(
+    fk: SourceId,
+    fk_columns: &[&'static str],
+    target: SourceId,
+    target_ids: &[&'static str],
+) -> ExprNode {
+    assert_eq!(
+        fk_columns.len(),
+        target_ids.len(),
+        "a composite relation pairs each referencing column with an id column"
+    );
+
+    fk_columns
+        .iter()
+        .zip(target_ids)
+        .map(|(column, id)| {
+            ExprNode::Binary(
+                BinOp::Eq,
+                Box::new(ExprNode::Column(ColumnRef::of(fk, column))),
+                Box::new(ExprNode::Column(ColumnRef::of(target, id))),
+            )
+        })
+        .reduce(|a, b| ExprNode::Binary(BinOp::And, Box::new(a), Box::new(b)))
+        .expect("a composite relation has at least two columns")
+}
+
 /// A declared relation, as its generated accessor returns it
 /// (`Order::user()`); picks the relation with [`PendingJoin::inner_via`] and
 /// [`PendingJoin::left_via`] when an entity has several.
@@ -79,15 +109,51 @@ impl<R> fmt::Debug for Rel<R> {
     }
 }
 
+/// A relation a foreign key can point at, and the Rust type of its id: what
+/// the referencing fields are checked against. Every entity is one, with its
+/// own `Entity::Id`; a `rupa::table!` marker (which is not an entity)
+/// implements it itself, with a tuple for a composite key.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be referenced: it has no id column",
+    note = "reference an entity, or a `rupa::table!` with an `#[id]`"
+)]
+pub trait Referenced: crate::entity::Relation {
+    /// The id's Rust type: a tuple of the parts for a composite key.
+    type Id;
+}
+
+impl<E: Entity> Referenced for E {
+    type Id = E::Id;
+}
+
 /// The value types a `#[column(references = E)]` field may have: `E`'s id
 /// type, or an `Option` of it.
 #[diagnostic::on_unimplemented(
     message = "a `references` field must hold the referenced entity's id (`{Id}`), or an `Option` of it",
-    label = "this field's type is `{Self}`"
+    label = "this field's type is `{Self}`",
+    note = "a composite id is referenced by several fields instead: `#[entity(foreign_key(fields = (a, b), references = .., relation = ..))]`"
 )]
 pub trait RefersTo<Id> {}
 impl<T> RefersTo<T> for T {}
 impl<T> RefersTo<T> for Option<T> {}
+
+/// The value types of the fields of an `#[entity(foreign_key(..))]`, as a
+/// tuple in the key's order: each part [`RefersTo`] the matching part of the
+/// referenced composite id `Id`.
+#[diagnostic::on_unimplemented(
+    message = "the fields of a composite foreign key must hold the parts of the referenced id (`{Id}`), in order",
+    label = "these fields' types are `{Self}`",
+    note = "name one field per id part, in the referenced entity's field order; each holds the part's type or an `Option` of it"
+)]
+pub trait RefersToKey<Id> {}
+
+macro_rules! refers_to_key {
+    ($(($($id:ident $field:ident),+)),+ $(,)?) => {$(
+        impl<$($id, $field: RefersTo<$id>),+> RefersToKey<($($id,)+)> for ($($field,)+) {}
+    )+};
+}
+
+refers_to_key!((A FA, B FB), (A FA, B FB, C FC), (A FA, B FB, C FC, D FD));
 
 /// `J` can join the sources `Self` through one declared relation: `R`, in
 /// direction `D`, onto the source at `P` (an [`At`] marker). All three are

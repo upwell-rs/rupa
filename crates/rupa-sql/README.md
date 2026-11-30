@@ -10,12 +10,26 @@ and SQLite. Values are never interpolated.
 Drivers call `render_cached(statement, dialect)` and send the SQL with its
 parameters; `render_tx` renders transaction control.
 
+Upserts render as `ON CONFLICT .. DO UPDATE SET c = EXCLUDED.c` on
+PostgreSQL and SQLite. On MySQL (8.0.19+, the minimum) they use the row-alias form,
+`ON DUPLICATE KEY UPDATE c = rupa_excluded.c`. MySQL renders only a target
+the builder proved to be the sole unique key; any other target fails with
+`ConflictError::AmbiguousTarget` (see `docs/upserts.md`).
+
 ## Internal role
 
 - `writer` is the dialect-neutral renderer, parameterized by a `Syntax` per
   dialect (`postgres`, `mysql`, `sqlite`).
 - `cache` caches rendered SQL by statement shape (never by value), in a
   sharded LRU (`hashlink`). See `docs/design/caching.md`.
+- `ddl` renders `rupa_core::schema` operations to one DDL statement per
+  dialect, with typed `SchemaError`s for what a dialect cannot express.
+- `script` tokenizes SQL scripts per dialect and splits them into borrowed
+  statement slices (`Script::parse`, then `statements()`), validating the
+  whole script first. MySQL drivers split `script` input with it, and
+  `rupa-migrate` layers its statement rules on its tokens. What cannot be
+  split exactly is a typed `SplitError`, never guessed; on SQLite that is
+  any `CREATE TRIGGER`, whose body holds unquoted `;`.
 - `driver_error!` declares the error enum every SQL driver shares.
 
 ## Feature flags

@@ -24,8 +24,9 @@ help: the trait `JoinTo<User, _, _>` is not implemented for `Order`
 note: required by a bound in `PendingJoin::<(S0,), (R0,), J>::inner`
   --> $WORKSPACE/crates/rupa-core/src/join/relation.rs
    |
+   |         impl<$($S,)+ $($R,)+ J: Entity> PendingJoin<($($S,)+), ($($R,)+), J> {
+...
    |             pub fn inner<P, D, Rl>(self) -> JoinBuilder<($($S,)+ Src<J, $N>), ($($R,)+ J)>
-   |                    ----- required by a bound in this associated function
    |             where
    |                 ($($S,)+): JoinOnto<J, P, D, Rl>,
    |                            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `PendingJoin::<(S0,), (R0,), J>::inner`

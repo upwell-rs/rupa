@@ -18,8 +18,22 @@
 //! parameters are expressions (bound parameters when they carry data), so it
 //! cannot interpolate values.
 //!
+//! A function may take type parameters, each with a default, to give back
+//! a type that follows its inputs:
+//!
+//! ```ignore
+//! #[dsl::function]
+//! fn lower<T: Text = String>(s: Expr<T>) -> Expr<T> {
+//!     Expr::call("lower", [s])
+//! }
+//! ```
+//!
+//! They type the builder only. Every instantiation shares one definition
+//! (one lowering, one statement-cache and checksum identity), whose body
+//! runs at the defaults: a lowering sees nodes, never Rust types.
+//!
 //! Generated, all under the function's name:
-//! - `fn name(args: impl IntoExpr<T>..) -> Expr<R>`: builds the (un-lowered) call;
+//! - `fn name<..>(args: impl IntoExpr<T>..) -> Expr<R>`: builds the (un-lowered) call;
 //! - `struct name {}`: a marker type (types and values live in separate
 //!   namespaces, so `use path::name` imports both). It implements
 //!   `DslAvailable<D>` for the dialects the function supports: every dialect,
@@ -30,7 +44,10 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::parse::Parser;
-use syn::{FnArg, GenericArgument, Ident, ItemFn, LitStr, Pat, PathArguments, ReturnType, Type};
+use syn::{
+    FnArg, GenericArgument, GenericParam, Generics, Ident, ItemFn, LitStr, Pat, PathArguments,
+    ReturnType, Type,
+};
 
 /// `Some(T)` if `ty` is `Name<T>` (last path segment `Name`).
 fn generic_arg<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
@@ -47,6 +64,36 @@ fn generic_arg<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
         GenericArgument::Type(t) => Some(t),
         _ => None,
     }
+}
+
+/// `generics` without their defaults, and the defaults, in order: the
+/// builder is generic, and the one shared lowering runs at the defaults.
+fn type_parameters(generics: &Generics) -> syn::Result<(Generics, Vec<Type>)> {
+    let mut builder = generics.clone();
+    let mut defaults = Vec::with_capacity(generics.params.len());
+
+    for param in &mut builder.params {
+        let GenericParam::Type(ty) = param else {
+            return Err(syn::Error::new_spanned(
+                param,
+                "a DSL function's parameters are types with defaults, as in `T: Text = String`; \
+                 it is lowered at render time with the target dialect as `&dyn Dialect`",
+            ));
+        };
+        let Some(default) = ty.default.take() else {
+            return Err(syn::Error::new_spanned(
+                &*ty,
+                "a DSL function's type parameter needs a default, as in `T: Text = String`: \
+                 one lowering serves every instantiation and runs at the defaults; \
+                 gate dialects statically with `requires = Capability`",
+            ));
+        };
+
+        ty.eq_token = None;
+        defaults.push(default);
+    }
+
+    Ok((builder, defaults))
 }
 
 fn is_dyn_dialect(ty: &Type) -> bool {
@@ -99,13 +146,8 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
 
     let func: ItemFn = syn::parse2(item)?;
     let sig = &func.sig;
-    if !sig.generics.params.is_empty() {
-        return Err(syn::Error::new_spanned(
-            &sig.generics,
-            "a DSL function is not generic: it is lowered at render time with the target dialect as `&dyn Dialect`; \
-             gate it statically with `requires = Capability`",
-        ));
-    }
+    let (generics, defaults) = type_parameters(&sig.generics)?;
+    let (type_params, _, where_clause) = generics.split_for_impl();
 
     if let Some(a) = &sig.asyncness {
         return Err(syn::Error::new_spanned(
@@ -173,13 +215,17 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
     let inner_output = &sig.output;
     let arity = params.len();
     let arg_names: Vec<_> = params.iter().map(|(n, _)| n).collect();
-    let arg_types: Vec<_> = params.iter().map(|(_, t)| t).collect();
     let dialect_arg = if takes_dialect {
         quote!(dialect,)
     } else {
         quote!()
     };
-    let call = quote!(__rupa_body(#dialect_arg #(#arg_names),*));
+    let instance = if defaults.is_empty() {
+        quote!()
+    } else {
+        quote!(::<#(#defaults),*>)
+    };
+    let call = quote!(__rupa_body #instance (#dialect_arg #(#arg_names),*));
     let lowered = if fallible {
         quote!(#call.map(#ms::Expr::into_node))
     } else {
@@ -223,7 +269,7 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
                     args: ::std::vec::Vec<#ms::ExprNode>,
                 ) -> ::core::result::Result<#ms::ExprNode, #ms::DslError> {
                     #[allow(unused_variables)]
-                    fn __rupa_body(#inner_inputs) #inner_output #body
+                    fn __rupa_body #type_params (#inner_inputs) #inner_output #where_clause #body
 
                     #(#capability_check)*
                     if args.len() != #arity {
@@ -235,7 +281,7 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
                     }
 
                     let mut args = args.into_iter();
-                    #(let #arg_names = #ms::Expr::<#arg_types>::from_node(args.next().unwrap());)*
+                    #(let #arg_names = #ms::Expr::from_node(args.next().unwrap());)*
                     #lowered
                 }
                 static DEF: #ms::DslFnDef = #ms::DslFnDef { name: #display, lower: #lower_fn, eval: #eval_field };
@@ -246,7 +292,7 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
         #available
 
         #(#attrs)*
-        #vis fn #fname(#(#builder_args),*) -> #ms::Expr<#out> {
+        #vis fn #fname #type_params (#(#builder_args),*) -> #ms::Expr<#out> #where_clause {
             #ms::Expr::dsl(#fname::__rupa_def(), ::std::vec![#(#builder_nodes),*])
         }
     })

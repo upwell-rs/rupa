@@ -1,6 +1,6 @@
 //! The shared conformance suite on a real SQLite (in memory; no Docker).
 
-use rupa::core::tx::TxConnection;
+use rupa::TxConnection;
 use rupa_conformance::{Blocking, Harness, SQLITE_ATTACH, SQLITE_DDL};
 use rupa_driver_rusqlite::SqliteExecutor;
 
@@ -30,4 +30,5 @@ fn conformance() {
     let mut h = Sqlite(Blocking(exec));
     pollster::block_on(rupa_conformance::run(&mut h));
     pollster::block_on(rupa_conformance::run_transactions(&mut h));
+    pollster::block_on(rupa_conformance::run_locks(&h.0, &h.0));
 }

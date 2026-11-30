@@ -1,6 +1,7 @@
-use crate::column::ColumnMeta;
+use crate::column::{ColumnMeta, Reference};
 use crate::error::ResultError;
 use crate::ir::TableRef;
+use crate::key::IdArg;
 use crate::row::Row;
 use crate::value::{ScalarColumn, Value};
 
@@ -10,10 +11,12 @@ pub trait FromRow: Sized {
     fn from_row(row: &dyn Row) -> Result<Self, ResultError>;
 }
 
-/// An entity id, as the values of its id columns (in `Entity::ID_COLUMNS` order).
-/// Only single scalar ids are implemented; composite ids would add tuple impls.
+/// An entity id, as the values of its id columns (in `Relation::ID_COLUMNS`
+/// order): a scalar for one id column, a tuple of scalars (up to 4) for
+/// several. Lookups take any [`IdArg`] of the id instead,
+/// so callers can pass borrowed keys.
 pub trait IdValues {
-    /// The id column values, in `Entity::ID_COLUMNS` order.
+    /// The id column values, in `Relation::ID_COLUMNS` order.
     fn id_values(&self) -> Vec<Value>;
 }
 
@@ -23,26 +26,108 @@ impl<T: ScalarColumn> IdValues for T {
     }
 }
 
-/// A table-backed type. Implementing `Entity` grants no insert, update or
-/// delete surface; those are separate capability traits.
+/// Composite ids: one scalar per id column, in field order.
+macro_rules! tuple_ids {
+    ($(($($part:ident $index:tt),+)),+ $(,)?) => {$(
+        impl<$($part: ScalarColumn),+> IdValues for ($($part,)+) {
+            fn id_values(&self) -> Vec<Value> {
+                vec![$(self.$index.to_value()),+]
+            }
+        }
+    )+};
+}
+
+tuple_ids!((A 0, B 1), (A 0, B 1, C 2), (A 0, B 1, C 2, D 3));
+
+/// A table and its columns: everything a schema, a column handle or a
+/// write statement needs, with no row type. `#[derive(Entity)]` and
+/// `rupa::table!` both implement it.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is not an entity",
-    note = "derive or implement `Entity` for it"
+    message = "`{Self}` is not a relation",
+    note = "derive `Entity` for it, or declare it with `rupa::table!`"
 )]
-pub trait Entity: FromRow + 'static {
-    /// The id type: a scalar for single-column ids.
-    type Id: IdValues;
+pub trait Relation: 'static {
     /// The table, with its schema if any.
     const TABLE: TableRef;
     /// Id column names. A slice so that composite ids need no trait change.
     const ID_COLUMNS: &'static [&'static str];
+    /// All columns, in the order used for projection and `Entity::to_values`.
+    const COLUMNS: &'static [ColumnMeta];
+    /// Every unique key of the table besides its primary key, when the
+    /// relation declares them (`#[entity(unique_keys(..))]`); `None` when it
+    /// does not. A declaration promises that the table has no other unique
+    /// constraint or index: MySQL upserts rely on it, since MySQL cannot
+    /// name the key a conflict is detected on, and the memory backend
+    /// enforces the declared keys.
+    const UNIQUE_KEYS: Option<&'static [UniqueKey]> = None;
+    /// Foreign keys of several columns, which reference a composite key
+    /// (`#[entity(foreign_key(..))]`). A single-column foreign key is on its
+    /// column instead ([`ColumnMeta::references`]).
+    const KEY_REFERENCES: &'static [KeyReference] = &[];
+}
 
-    /// All columns, in the order used for projection, `to_values` and `from_row`.
-    fn columns() -> &'static [ColumnMeta];
+/// A foreign key of several columns of a relation, referencing a composite
+/// key: `FOREIGN KEY (a, b) REFERENCES t (x, y)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct KeyReference {
+    /// The referencing columns, paired in order with the referenced ones.
+    pub columns: &'static [&'static str],
+    /// The referenced table and its key columns.
+    pub references: Reference,
+}
 
-    /// This entity's id.
-    fn id(&self) -> &Self::Id;
+/// A unique key of a relation other than its primary key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct UniqueKey {
+    /// The constraint's name, which an upsert can name as its target.
+    pub name: Option<&'static str>,
+    /// The key's columns.
+    pub columns: &'static [&'static str],
+}
 
-    /// Field values in `columns()` order.
+impl UniqueKey {
+    /// An unnamed key over `columns`.
+    pub const fn new(columns: &'static [&'static str]) -> Self {
+        Self {
+            name: None,
+            columns,
+        }
+    }
+
+    /// A key over `columns`, the constraint named `name`.
+    pub const fn named(name: &'static str, columns: &'static [&'static str]) -> Self {
+        Self {
+            name: Some(name),
+            columns,
+        }
+    }
+}
+
+/// A table-backed type with rows to read. Implementing `Entity` grants no
+/// insert, update or delete surface; those are separate capability traits.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not an entity",
+    note = "derive or implement `Entity` for it; a `rupa::table!` relation is one when declared `as Row`"
+)]
+pub trait Entity: Relation + FromRow {
+    /// The id type: a scalar for single-column ids, a tuple of scalars for
+    /// composite ones.
+    type Id: IdValues;
+
+    /// This entity's id, borrowed: `&Id` for a single id column, a tuple of
+    /// borrowed parts (`(&A, &B)`) for a composite id, in field order. It is
+    /// a [key](crate::key) of the id, so `get::<E>(&entity.id())` finds the
+    /// row again without copying the id.
+    ///
+    /// It must write one value per id column, and never refuse itself:
+    /// [`key_of`](crate::capability::key_of) relies on both.
+    type IdRef<'a>: IdArg<Self::Id>
+    where
+        Self: 'a;
+
+    /// This entity's id, borrowed.
+    fn id(&self) -> Self::IdRef<'_>;
+
+    /// Field values in `COLUMNS` order.
     fn to_values(&self) -> Vec<Value>;
 }

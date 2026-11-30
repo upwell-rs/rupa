@@ -30,7 +30,8 @@ use std::time::{Duration, Instant};
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterion_main};
 use rupa::prelude::*;
-use rupa::{AsyncExecutor as _, Database, DbConfig};
+use rupa::sql::script::{Backslash, Grammar, Script};
+use rupa::{Database, DbConfig};
 use rupa_bench::{
     MYSQL_DDL, NewUser, POSTGRES_DDL, Prefs, SQLITE_DDL, User, Users, UsersRepo, new_users,
 };
@@ -80,15 +81,21 @@ async fn connect(url: &str, driver: &str) -> Database {
     panic!("cannot connect {driver} to {url}");
 }
 
-async fn seed(db: &Database, ddl: &'static str) {
-    let mut conn = db.get().await.unwrap();
-    for statement in ddl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-        conn.run(raw().sql(statement).execute::<u64>())
+async fn seed(db: &Database, ddl: &'static str, grammar: Grammar) {
+    let conn = db.get().await.unwrap();
+    for statement in Script::parse(ddl, grammar).unwrap().statements() {
+        raw()
+            .sql(statement)
+            .execute::<u64>()
+            .execute(&conn)
             .await
             .unwrap();
     }
 
-    conn.run(insert::<User>().values(&new_users(ROWS)).affected())
+    insert::<User>()
+        .values(&new_users(ROWS))
+        .affected()
+        .execute(&conn)
         .await
         .unwrap();
 }
@@ -148,7 +155,7 @@ async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
 
     if let Some(url) = &postgres {
         let pg = connect(url, "postgres").await;
-        seed(&pg, POSTGRES_DDL).await;
+        seed(&pg, POSTGRES_DDL, Grammar::Postgres).await;
         add("postgres", pg, true, false);
         add(
             "sqlx-postgres",
@@ -160,7 +167,7 @@ async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
 
     if let Some(url) = mysql_url(servers).await {
         let my = connect(&url, "mysql").await;
-        seed(&my, MYSQL_DDL).await;
+        seed(&my, MYSQL_DDL, Grammar::MySql(Backslash::Unknown)).await;
         add("mysql", my, true, true);
         add("sqlx-mysql", connect(&url, "sqlx-mysql").await, true, false);
     }
@@ -177,7 +184,7 @@ async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
         }))
         .unwrap();
         let db = rupa::connect(&config).await.unwrap();
-        seed(&db, SQLITE_DDL).await;
+        seed(&db, SQLITE_DDL, Grammar::Sqlite).await;
         add(driver, db, true, driver == "sqlite");
     }
 
@@ -210,8 +217,11 @@ async fn active_100(users: &dyn Users) {
 }
 
 async fn insert_rollback(db: &Database, i: u64) {
-    let mut tx = db.begin().await.unwrap();
-    tx.run(insert::<User>().value(&new_user(i)).affected())
+    let tx = db.begin().await.unwrap();
+    insert::<User>()
+        .value(&new_user(i))
+        .affected()
+        .execute(&tx)
         .await
         .unwrap();
     tx.rollback().await.unwrap();

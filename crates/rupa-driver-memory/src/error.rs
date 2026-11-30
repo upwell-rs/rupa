@@ -2,7 +2,7 @@
 
 use rupa_core::exec::ExecError;
 use rupa_core::ir::{SourceId, TableRef};
-use rupa_core::{DslError, ResultError, TxError};
+use rupa_core::{ConflictError, DslError, ResultError, TxError};
 
 /// Everything that can go wrong evaluating a statement in memory.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -17,9 +17,17 @@ pub enum MemoryError {
     /// A column names a row source the statement doesn't have.
     #[error("no row source {}", .0.0)]
     NoSuchSource(SourceId),
-    /// An insert or update would duplicate a primary key.
-    #[error("duplicate primary key in {0:?}")]
+    /// An insert or update would duplicate a primary key or a declared
+    /// unique key.
+    #[error("duplicate key in {0:?}")]
     DuplicateKey(TableRef),
+    /// One upsert statement would update the same row twice, which
+    /// PostgreSQL refuses too.
+    #[error("an upsert would update a row of {0:?} a second time")]
+    UpdatedTwice(TableRef),
+    /// An upsert that cannot run as written.
+    #[error(transparent)]
+    Conflict(#[from] ConflictError),
     /// `NULL` in a `NOT NULL` column.
     #[error("NULL in NOT NULL column `{0}`")]
     NotNull(&'static str),
@@ -36,6 +44,10 @@ pub enum MemoryError {
     /// The rows did not fit the query's result type.
     #[error(transparent)]
     Result(#[from] ResultError),
+    /// A timed advisory-lock wait could not start its timer thread (the
+    /// OS refused one); nothing was taken.
+    #[error("could not start the advisory-lock timer thread: {0}")]
+    LockTimer(String),
     /// A write inside a read-only transaction.
     #[error("cannot write in a read-only transaction")]
     ReadOnly,
@@ -50,6 +62,11 @@ impl ExecError for MemoryError {
             MemoryError::Result(e) => Some(e),
             _ => None,
         }
+    }
+
+    /// Nothing travels over a connection, so no answer is ever lost.
+    fn outcome_unknown(&self) -> bool {
+        false
     }
 }
 

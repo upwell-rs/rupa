@@ -5,25 +5,41 @@
 //! Cases are written once, against [`AsyncExecutor`]. Sync drivers run them
 //! through [`Blocking`], which still calls the driver's own `Executor::execute`.
 
+pub mod cancelled_tx;
+pub mod concurrent;
 pub mod database;
+pub mod deadline;
 pub mod fixture;
 mod joins;
+pub mod locks;
+#[cfg(feature = "migrations")]
+pub mod migrations;
+pub mod scripts;
+pub mod shared_tx;
 
 use std::fmt::Debug;
 use std::future::Future;
 
-use rupa::core::dialect::Dialect;
-use rupa::core::exec::{AsyncExecutor, ExecError};
+use rupa::Dialect;
 use rupa::core::ir::ExprNode;
-use rupa::core::tx::{AsyncTransaction, AsyncTransactional, IsolationLevel, TxOptions};
 use rupa::core::{Capability, DialectId, DslError, ResultError, Value};
 use rupa::prelude::*;
+use rupa::{AsyncExecutor, ExecError};
+use rupa::{AsyncTransaction, AsyncTransactional, IsolationLevel, TxOptions};
 
+pub use cancelled_tx::{cancelled_pooled_begin, cancelled_pooled_row_lock, cancelled_tx_control};
+pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use fixture::{
-    Item, MYSQL_DDL, NewNote, Note, NotePatch, POSTGRES_DDL, Review, SQLITE_ATTACH, SQLITE_DDL,
-    SetPinned, items, reviews,
+    Blob, Document, Entry, Item, MYSQL_DDL, NewNote, NewSetting, Note, NotePatch, POSTGRES_DDL,
+    Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, Stack, Token, items, prices,
+    reviews, tokens,
 };
+pub use locks::{
+    cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
+    dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,
+};
+pub use shared_tx::concurrent_owed_rollback;
 
 /// Gives the suite a fresh, empty schema per case.
 pub trait Harness {
@@ -35,7 +51,7 @@ pub trait Harness {
     fn exec(&mut self) -> &mut Self::Exec;
 }
 
-pub use rupa::core::exec::Blocking;
+pub use rupa::Blocking;
 
 /// Runs every case, each on a freshly reset schema. The case name is printed
 /// before it runs, so a failure's captured output says which case it was.
@@ -60,8 +76,11 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_exists,
         case_update,
         case_delete,
+        case_update_and_delete_through_a_table_marker,
+        case_backfill_reads_rows_and_writes_them_back,
         case_json_paths,
         case_nullable_json,
+        case_typed_json_round_trips,
         case_timestamps,
         case_dsl_lowering_and_eval_agree,
         case_duplicate_key_is_an_error,
@@ -70,8 +89,28 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_get_by_id,
         case_update_entity_and_patches,
         case_delete_one_and_by_id,
+        case_by_id_with_borrowed_keys,
+        case_by_id_refuses_a_key_its_id_cannot_hold,
+        case_crud_by_a_composite_id,
+        case_a_composite_key_is_unique_as_a_whole,
+        case_upsert_on_a_composite_key,
         case_dsl_std_text,
+        case_text_casts_keep_the_first_n_characters,
         case_dsl_std_json,
+        case_bounded_values_round_trip,
+        case_decimals_round_trip_exactly,
+        case_decimals_order_and_filter_numerically,
+        case_decimal_values_bind_in_every_statement,
+        case_a_decimal_too_wide_for_its_type_fails_to_decode,
+        case_upsert_inserts_then_updates,
+        case_upsert_do_nothing_keeps_the_row,
+        case_upsert_assignments_read_existing_and_proposed,
+        case_upsert_several_rows,
+        case_upsert_outcome,
+        case_upsert_returning,
+        case_upsert_other_keys_still_conflict,
+        case_upsert_on_constraint,
+        case_upsert_checks_not_null_before_the_conflict,
     );
     cases!(
         joins:
@@ -114,6 +153,7 @@ where
         tx_options_on_nested_are_rejected,
         tx_isolation_levels,
         tx_sequential_after_drop,
+        tx_one_top_level_per_connection,
     );
 }
 
@@ -140,7 +180,7 @@ pub fn ci_eq(
 fn eval_ci_eq(args: &[Value]) -> Result<Value, DslError> {
     match args {
         [Value::Text(a), Value::Text(b)] => Ok(Value::Bool(a.to_uppercase() == b.to_uppercase())),
-        [Value::Null(_), _] | [_, Value::Null(_)] => Ok(Value::Null(rupa::core::SqlType::Bool)),
+        [Value::Null(_), _] | [_, Value::Null(_)] => Ok(Value::Null(rupa::SqlType::Bool)),
         other => Err(DslError::Other(format!(
             "ci_eq: unexpected arguments {other:?}"
         ))),

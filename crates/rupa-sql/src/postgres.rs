@@ -4,7 +4,7 @@ use rupa_core::SqlType;
 use rupa_core::ir::PathSeg;
 
 use crate::RenderError;
-use crate::writer::{Syntax, common_tx, isolation_sql};
+use crate::writer::{Syntax, UpsertSyntax, common_tx, isolation_sql};
 use rupa_core::ir::TxStatement;
 
 pub(crate) struct Postgres;
@@ -25,16 +25,36 @@ fn cast_type(ty: SqlType) -> &'static str {
         SqlType::Timestamp => "timestamp",
         SqlType::TimestampTz => "timestamptz",
         SqlType::Json => "jsonb",
+        SqlType::Decimal => "numeric",
     }
 }
 
 impl Syntax for Postgres {
+    /// A row inserted by this statement has no deleting transaction yet
+    /// (`xmax = 0`); one updated by `DO UPDATE` carries this transaction's id.
+    fn upsert(&self) -> UpsertSyntax {
+        UpsertSyntax::OnConflict {
+            existing: "rupa_existing",
+            constraint_target: true,
+            inserted: Some("(xmax = 0)"),
+        }
+    }
+
     fn placeholder(&self, n: usize, out: &mut String) {
         let _ = write!(out, "${n}");
     }
 
     fn cast(&self, inner: &str, ty: SqlType) -> Result<String, RenderError> {
         Ok(format!("CAST({inner} AS {})", cast_type(ty)))
+    }
+
+    /// `CAST(x AS varchar(N))`: an explicit cast cuts longer text silently.
+    fn varchar_cast_open(&self, out: &mut String) {
+        out.push_str("CAST(");
+    }
+
+    fn varchar_cast_close(&self, len: u32, out: &mut String) {
+        let _ = write!(out, " AS varchar({len}))");
     }
 
     fn tx(&self, statement: &TxStatement) -> Result<String, RenderError> {

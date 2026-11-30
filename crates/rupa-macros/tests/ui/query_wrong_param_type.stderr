@@ -1,4 +1,4 @@
-error[E0277]: `i64` cannot be used as an expression of type `String`
+error[E0277]: `i64` cannot be compared with an expression of type `String`
  --> tests/ui/query_wrong_param_type.rs:8:28
   |
 8 | #[query(filter = email == $n)]
@@ -13,8 +13,11 @@ help: the trait `IntoExpr<String>` is implemented for `&str`
   |
   | impl IntoExpr<String> for &str {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `i64` to implement `IntoOperand<String>`
 note: required by a bound in `rupa::ExprOps::eq`
  --> $WORKSPACE/crates/rupa-core/src/expr.rs
   |
-  |     fn eq(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-  |                           ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprOps::eq`
+  | pub trait ExprOps: Sized {
+...
+  |     fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprOps::eq`

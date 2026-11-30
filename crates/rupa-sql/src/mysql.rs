@@ -1,4 +1,4 @@
-//! MySQL 8.0+.
+//! MySQL 8.0.19+.
 //!
 //! Where MySQL's behaviour differs from Postgres', the SQL is written to
 //! reproduce Postgres' (the reference semantics every backend matches):
@@ -10,6 +10,9 @@
 //!   with `JSON_TYPE` so a JSON `null` (like a missing key) is SQL `NULL`.
 //! - There is no `CAST(.. AS BOOLEAN)`: a JSON value is true when its text
 //!   is `true` or `1`.
+//! - A bare `CAST(.. AS DECIMAL)` is `DECIMAL(10, 0)` and rounds: decimal
+//!   casts are written as `DECIMAL(65, 30)`, MySQL's widest, which holds
+//!   every value a `Decimal<P, S>` decodes.
 //!
 //! Not reproducible in SQL: text comparison and `LIKE` follow the column's
 //! collation. Use a binary or case-sensitive collation (`utf8mb4_bin`) for
@@ -22,7 +25,7 @@ use rupa_core::SqlType;
 use rupa_core::ir::{PathSeg, TxStatement};
 
 use crate::RenderError;
-use crate::writer::{NullsOrdering, Syntax, common_tx, isolation_sql};
+use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql};
 
 pub(crate) struct MySql;
 
@@ -55,6 +58,14 @@ pub(crate) fn json_path_literal(
 }
 
 impl Syntax for MySql {
+    /// The row alias form (8.0.19+). `VALUES(col)` in the update is
+    /// deprecated since 8.0.20 and warns on every statement.
+    fn upsert(&self) -> UpsertSyntax {
+        UpsertSyntax::DuplicateKey {
+            alias: "`rupa_excluded`",
+        }
+    }
+
     fn placeholder(&self, _n: usize, out: &mut String) {
         out.push('?');
     }
@@ -84,8 +95,22 @@ impl Syntax for MySql {
             SqlType::Time => "TIME(6)",
             SqlType::Timestamp | SqlType::TimestampTz => "DATETIME(6)",
             SqlType::Json => "JSON",
+            SqlType::Decimal => "DECIMAL(65, 30)",
         };
         Ok(format!("CAST({inner} AS {target})"))
+    }
+
+    /// `CAST(LEFT(x, N) AS CHAR(N) CHARACTER SET utf8mb4)`. A bare cast cuts
+    /// longer text with a warning when read, but rejects the write of a
+    /// functional index part in strict mode; `LEFT` cuts first, so both
+    /// keep the first `N` characters, as PostgreSQL does. The character set
+    /// is named so the type never depends on the session that ran the DDL.
+    fn varchar_cast_open(&self, out: &mut String) {
+        out.push_str("CAST(LEFT(");
+    }
+
+    fn varchar_cast_close(&self, len: u32, out: &mut String) {
+        let _ = write!(out, ", {len}) AS CHAR({len}) CHARACTER SET utf8mb4)");
     }
 
     fn json_path(

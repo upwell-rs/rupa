@@ -18,12 +18,18 @@ use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::{Arguments as _, Column as _, Row as _, TypeInfo as _};
 
 use crate::rows::{driver, int};
-use crate::{Backend, BoxDynError, SqlxExecutor, SqlxTx};
+use crate::{Backend, BoxDynError, SqlxError, SqlxExecutor, SqlxTx};
 
 #[cfg(feature = "dynamic")]
 pub use pool::PgDriver;
 #[cfg(feature = "pool")]
 pub use pool::{PgManager, PgPool};
+/// PostgreSQL schema features for migration plans: extension steps
+/// ([`PgPlanExt`]) and the operator classes they provide.
+#[cfg(feature = "migrations")]
+pub use rupa_migrate::postgres::{
+    BtreeGist, Extension, InvalidExtension, JsonbPathOps, PgPlanExt, TrgmOps,
+};
 
 /// An executor on one `PgConnection`.
 pub type PgExecutor = SqlxExecutor<sqlx::Postgres>;
@@ -34,6 +40,8 @@ impl crate::sealed::Sealed for sqlx::Postgres {}
 
 impl Backend for sqlx::Postgres {
     type Dialect = rupa_core::Postgres;
+    #[cfg(feature = "migrations")]
+    type Migration = rupa_migrate::protocol::postgres::State;
     const DRIVER: &'static str = "sqlx-postgres";
     const SCHEMES: &'static [&'static str] = &["postgres", "postgresql"];
 
@@ -59,6 +67,8 @@ impl Backend for sqlx::Postgres {
             #[cfg(feature = "chrono")]
             Value::TimestampTz(v) => args.add(*v),
             Value::Json(v) => args.add(sqlx::types::Json(v)),
+            #[cfg(feature = "decimal")]
+            Value::Decimal(v) => args.add(*v),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }
@@ -110,7 +120,9 @@ impl Backend for sqlx::Postgres {
                 get!(chrono::DateTime<chrono::Utc>).map_or(null, Value::TimestampTz)
             }
             SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
-            #[cfg(not(all(feature = "chrono", feature = "uuid")))]
+            #[cfg(feature = "decimal")]
+            SqlType::Decimal => get!(rust_decimal::Decimal).map_or(null, Value::Decimal),
+            #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
             other => return Err(RowError::not_enabled(other)),
         })
     }
@@ -118,11 +130,12 @@ impl Backend for sqlx::Postgres {
     crate::sqlx_io!(sqlx::Postgres);
 
     /// The simple-query protocol runs several statements in one round trip.
-    async fn script(conn: &mut sqlx::PgConnection, sql: &str) -> Result<(), sqlx::Error> {
+    async fn script(conn: &mut sqlx::PgConnection, sql: &str) -> Result<(), SqlxError> {
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
             .execute(&mut *conn)
             .await
             .map(drop)
+            .map_err(SqlxError::from)
     }
 }
 
@@ -148,7 +161,9 @@ fn null(args: &mut PgArguments, ty: SqlType) -> Result<(), BoxDynError> {
         #[cfg(feature = "chrono")]
         SqlType::TimestampTz => args.add(None::<chrono::DateTime<chrono::Utc>>),
         SqlType::Json => args.add(None::<sqlx::types::Json<serde_json::Value>>),
-        #[cfg(not(all(feature = "chrono", feature = "uuid")))]
+        #[cfg(feature = "decimal")]
+        SqlType::Decimal => args.add(None::<rust_decimal::Decimal>),
+        #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
         other => Err(RowError::not_enabled(other).into()),
     }
 }

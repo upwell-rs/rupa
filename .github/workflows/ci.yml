@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
@@ -35,18 +35,47 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
       - uses: Swatinem/rust-cache@v2
       # Each facade feature must build on its own, as must no features at all.
       - run: |
           set -e
           cargo check -p rupa --no-default-features
-          for f in chrono uuid async tokio dynamic postgres postgres-sync sqlite sqlite-unbundled mysql memory sqlx-postgres sqlx-mysql sqlx-sqlite sqlx-sqlite-unbundled tls-rustls full; do
+          for f in migrations migrations-postgres chrono uuid sync async tokio dynamic postgres postgres-sync sqlite sqlite-unbundled mysql memory sqlx-postgres sqlx-mysql sqlx-sqlite sqlx-sqlite-unbundled tls-rustls full; do
             echo "::group::rupa/$f"
             cargo check -p rupa --features "$f"
             echo "::endgroup::"
           done
           cargo check -p rupa --no-default-features --features full,tls-rustls
+      # Migration execution modes compile alone and together.
+      - run: |
+          set -e
+          for f in sync async sync,async postgres postgres,chrono,uuid; do
+            cargo check -p rupa-migrate --all-targets --features "$f"
+          done
+      # Native sync migrations compile no async migration engine and no
+      # run-time selection; SQLite and MySQL pull in no async runtime at all.
+      # (The sync postgres crate wraps tokio-postgres, whose codecs the sync
+      # driver shares, so rupa-core's async traits come with it.)
+      - run: |
+          set -e
+          enabled() {
+            cargo tree -p rupa --no-default-features --features "$1" -e features,normal -i "$2" --prefix none \
+              | grep -oE "^$2 feature \"[a-z0-9-]+\"" | sort -u
+          }
+          for f in migrations,sqlite migrations,mysql migrations,postgres-sync; do
+            if enabled "$f" rupa-migrate | grep '"async"' || enabled "$f" rupa-core | grep '"dynamic"'; then
+              echo "rupa/$f enables async migrations or run-time selection"
+              exit 1
+            fi
+          done
+          for f in migrations,sqlite migrations,mysql; do
+            if enabled "$f" rupa-core | grep '"async"' \
+              || cargo tree -p rupa --no-default-features --features "$f" -e normal --prefix none | grep -E '^(tokio|futures-[a-z]+|pollster|deadpool) '; then
+              echo "rupa/$f pulls in async execution"
+              exit 1
+            fi
+          done
       # Each crate must build (with its tests) on its own features, not only
       # through workspace feature unification.
       - run: |
@@ -63,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: ["1.99", nightly]
+        toolchain: ["1.100", nightly]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -74,10 +103,21 @@ jobs:
       # Includes the Docker-backed suites (Postgres, MySQL) and in-process
       # SQLite; .config/nextest.toml caps how many containers run at once.
       # trybuild snapshots are pinned to MSRV diagnostics; nightly wording drifts.
-      - if: matrix.toolchain == '1.99'
+      # Allocation pins (rupa-bench::allocs) are pinned to the MSRV's std,
+      # whose allocations nightly may change.
+      - if: matrix.toolchain == '1.100'
         run: cargo nextest run --profile ci --workspace --features rupa/full
       - if: matrix.toolchain == 'nightly'
-        run: cargo nextest run --profile ci --workspace --features rupa/full -E 'not test(ui)'
+        run: cargo nextest run --profile ci --workspace --features rupa/full -E 'not test(ui) and not binary_id(rupa-bench::allocs)'
+      - run: cargo run -p rupa-example-app -- primary apply
+      - run: cargo run -p rupa-example-app -- reporting apply
+      - run: cargo run -p rupa-example-upwell -- --config examples/migrations/upwell/config migrate apply
+      # The facade's runnable examples; `memory_repository_test` runs as a test above.
+      - run: |
+          set -e
+          for e in sqlite_crud sqlite_joins sqlite_dsl sqlite_repository sqlite_repository_tx sqlite_repository_crud; do
+            cargo run -p rupa --example "$e" --features sqlite
+          done
       # nextest doesn't run doctests.
       - run: cargo test --doc --workspace --features rupa/full
       # trybuild's work dir looks like a nested target dir to rust-cache, whose
@@ -93,9 +133,12 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p rupa --features upwell
+      # The migration plugin builds against Upwell pinned to a git commit.
+      - run: cargo test -p rupa-upwell --features database,sync,async
+      - run: cargo test -p rupa-example-upwell
 
   bench:
     name: benchmarks
@@ -107,9 +150,11 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.99"
+          toolchain: "1.100"
       - uses: Swatinem/rust-cache@v2
       - run: cargo bench -p rupa-bench --bench build_render --bench execute -- --quick --noplot
+      # Deterministic allocation counts, printed to the job summary.
+      - run: cargo bench -p rupa-bench --bench allocs >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: criterion-${{ github.sha }}

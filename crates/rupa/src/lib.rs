@@ -7,12 +7,14 @@
 //! | feature | adds |
 //! |---|---|
 //! | `chrono`, `uuid` (default) | date, time and UUID columns, in every enabled driver |
+//! | `decimal` | exact `Decimal<P, S>` columns, in every enabled driver |
 //! | `async` | async executors, transactions, pools and repositories |
 //! | `tokio` | sync methods of async repositories block with `block_in_place` |
 //! | `dynamic` | run-time driver selection and type erasure ([`registry()`], [`connect`], `Database`) |
 //! | `postgres`, `postgres-sync`, `sqlite`, `sqlite-unbundled`, `mysql`, `memory`, `sqlx-*` | drivers |
 //! | `tls-rustls` | TLS for every enabled networked driver |
-//! | `full` | every driver, plus `dynamic` |
+//! | `migrations` | explicit SQL/Rust migration catalogs and native SQLite apply |
+//! | `full` | every driver, plus `dynamic` and `migrations` |
 //!
 //! # Statically typed (the default)
 //!
@@ -21,14 +23,26 @@
 //!
 //! ```ignore
 //! let pool = rupa::drivers::sqlite::SqlitePool::connect(&DbConfig::new("sqlite://app.db"))?;
-//! let users = UserRepositoryView::new(&pool);
+//! let users = UserRepositoryRepo::new(&pool);
+//! ```
+//!
+//! Every pool, connection and transaction is a [`Connection`], and so is a
+//! `&`, `&mut`, `Box`, `Rc` or `Arc` of one. A repository holds one, and
+//! branches into a transaction itself:
+//!
+//! ```ignore
+//! let notes = NoteRepositoryRepo::new(&pool);
+//! let tx = notes.open_tx(None)?;
+//! tx.add(&note)?;
+//! tags.tx(tx.connection()).add(&tag)?;   // another repository, same transaction
+//! tx.commit()?;
 //! ```
 //!
 //! # Chosen at run time (`dynamic`)
 //!
 //! ```ignore
 //! let db: rupa::Database = rupa::connect(&DbConfig::new("sqlite://app.db")).await?;
-//! let users = UserRepositoryView::new(&db);
+//! let users = UserRepositoryRepo::new(&db);
 //! ```
 //!
 //! [`registry()`] lists the drivers compiled in, in the order they are
@@ -45,39 +59,52 @@ mod registry;
 pub use rupa_core as core;
 pub use rupa_dsl_std as dsl_std;
 pub use rupa_macros as macros;
+#[cfg(feature = "migrations")]
+pub use rupa_migrate as migrate;
 pub use rupa_sql as sql;
 
 #[cfg(feature = "dynamic")]
 pub use registry::{connect, registry};
-#[cfg(feature = "async")]
-pub use rupa_core::AsyncTxSession;
-pub use rupa_core::TxError;
 pub use rupa_core::config::{
     DbConfig, DriverConfig, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
 };
+/// Exact decimals (feature `decimal`): [`Decimal<P, S>`](rupa_core::Decimal).
+#[cfg(feature = "decimal")]
+pub use rupa_core::decimal;
+pub use rupa_core::dialect::{
+    Capability, Dialect, DialectId, DynDialect, Memory, MySql, Postgres, Sqlite, Supports,
+};
 #[cfg(feature = "dynamic")]
 pub use rupa_core::erased::{BoxAsyncExecutor, BoxAsyncTx, BoxExecutor, BoxTx};
-pub use rupa_core::error::{ConnectError, DynError};
+pub use rupa_core::error::{
+    ConflictError, ConnectError, DecodeError, DslError, DynError, ResultError, RowError, TxError,
+};
 #[cfg(feature = "async")]
-pub use rupa_core::pool::AsyncPool;
-pub use rupa_core::pool::{Pool, PoolStatus};
+pub use rupa_core::exec::{AsyncExecutor, Awaited, Blocking};
+pub use rupa_core::exec::{ExecError, Executor, Immediate, now};
+pub use rupa_core::lock;
+#[cfg(feature = "async")]
+pub use rupa_core::pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, SingleConnection};
+pub use rupa_core::pool::{Connect, OwnedTx, Pool, PoolStatus, SyncConnect};
 #[cfg(feature = "dynamic")]
 pub use rupa_core::registry::{Database, Driver, Registry};
 #[cfg(feature = "async")]
 pub use rupa_core::security::AsyncSecureTransactional;
 pub use rupa_core::security::{SecureTransactional, SecureTx, SecurityContext};
 #[cfg(feature = "async")]
-pub use rupa_core::tx::{AsyncTransaction, AsyncTransactional};
-pub use rupa_core::tx::{IsolationLevel, Transaction, Transactional, TxOptions};
+pub use rupa_core::tx::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
+pub use rupa_core::tx::{IsolationLevel, Transaction, Transactional, Tx, TxConnection, TxOptions};
 pub use rupa_core::{
-    Acquire, Column, Deletable, Entity, Executor, Expr, ExprOps, FromRow, Gettable, Insertable,
-    Json, NoKey, Query, Repo, RepoMut, RepoView, Scalar, Shared, TxSession, Updatable, bind, col,
-    delete, get, insert, raw, select, update,
+    BytesTooLong, CastTarget, Column, Connection, Deletable, DynRepository, Dynamic, Entity, Expr,
+    ExprOps, FromRow, Gettable, IdArg, Insertable, Json, JsonKind, KeyError, KeyReference, Keyed,
+    NoKey, Query, Reference, Relation, Scalar, SqlType, Text, TooLong, UniqueKey, Updatable,
+    Upserted, Value, VarBinary, VarChar, bind, delete, excluded, get, insert, json, raw, select,
+    update,
 };
-#[cfg(feature = "async")]
-pub use rupa_core::{AcquireAsync, AsyncExecutor, SharedAsync};
+#[cfg(feature = "decimal")]
+pub use rupa_core::{Decimal, DecimalError};
 pub use rupa_macros::{
-    Deletable, Entity, Gettable, Insertable, Joined, Updatable, on, query, repository,
+    Deletable, Entity, Gettable, Insertable, Joined, Updatable, on, query, repository, table,
 };
 
 /// DSL functions: the built-ins, and the macro to write your own.
@@ -90,7 +117,7 @@ pub use rupa_macros::{
 /// ```
 pub mod dsl {
     pub use rupa_core::dialect::{Capability, Dialect, DialectId, DslAvailable, Supports, caps};
-    pub use rupa_core::{DslError, Expr, Value, json};
+    pub use rupa_core::{DslError, Expr, Text, Value, json};
     pub use rupa_dsl_std::*;
     pub use rupa_macros::function;
 }
@@ -121,12 +148,19 @@ pub mod drivers {
 
 /// The names most code needs: `use rupa::prelude::*`.
 pub mod prelude {
-    pub use rupa_core::Repo;
+    pub use rupa_core::error::DynError;
     pub use rupa_core::prelude::*;
     #[cfg(feature = "async")]
     pub use rupa_core::tx::{AsyncTransaction, AsyncTransactional};
     pub use rupa_core::tx::{Transaction, Transactional, TxOptions};
+    pub use rupa_core::{Connection, DbConfig};
     pub use rupa_macros::{
         Deletable, Entity, Gettable, Insertable, Joined, Updatable, on, query, repository,
     };
+    #[cfg(feature = "migrations")]
+    #[allow(
+        unused_imports,
+        reason = "empty unless exactly one migration mode is enabled"
+    )]
+    pub use rupa_migrate::prelude::*;
 }

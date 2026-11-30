@@ -1,0 +1,62 @@
+---
+source: crates/rupa-sql/tests/upsert.rs
+expression: cases(&MySql)
+---
+-- do nothing
+INSERT INTO `app`.`settings` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, ?) AS `rupa_excluded` ON DUPLICATE KEY UPDATE `stack` = `settings`.`stack`
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- do update: the proposed values
+INSERT INTO `app`.`settings` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, ?) AS `rupa_excluded` ON DUPLICATE KEY UPDATE `value` = `rupa_excluded`.`value`
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- do update set: existing row, excluded and a bound value
+INSERT INTO `app`.`settings` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, ?) AS `rupa_excluded` ON DUPLICATE KEY UPDATE `value` = ?, `hits` = `settings`.`hits` + `rupa_excluded`.`hits`
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+  5 = Text("changed")
+
+-- on constraint
+INSERT INTO `app`.`settings` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, ?) AS `rupa_excluded` ON DUPLICATE KEY UPDATE `value` = `rupa_excluded`.`value`
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+
+-- outcome: do update
+error: Conflict(OutcomeUnknown { dialect: MySql })
+
+-- outcome: do nothing
+error: Conflict(OutcomeUnknown { dialect: MySql })
+
+-- returning
+error: UnsupportedCapability(Returning)
+
+-- several rows
+INSERT INTO `app`.`settings` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, ?), (?, ?, ?, ?) AS `rupa_excluded` ON DUPLICATE KEY UPDATE `value` = `rupa_excluded`.`value`
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)
+  5 = Text("prod")
+  6 = Text("theme")
+  7 = Text("dark")
+  8 = I64(1)
+
+-- undeclared unique keys
+error: Conflict(AmbiguousTarget { dialect: MySql })
+
+-- a table named excluded
+INSERT INTO `excluded` (`stack`, `key`, `value`, `hits`) VALUES (?, ?, ?, ?) AS `rupa_excluded` ON DUPLICATE KEY UPDATE `hits` = `excluded`.`hits` + `rupa_excluded`.`hits`
+  1 = Text("prod")
+  2 = Text("theme")
+  3 = Text("dark")
+  4 = I64(1)

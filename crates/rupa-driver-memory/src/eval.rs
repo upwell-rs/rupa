@@ -4,13 +4,19 @@
 use std::cmp::Ordering;
 
 use rupa_core::ir::{BinOp, ColumnRef, ExprNode, PathSeg, UnOp};
-use rupa_core::{SqlType, Value};
+use rupa_core::{ConflictError, SqlType, Value};
 
 use crate::MemoryError;
 
 /// Resolves column references against the row being evaluated.
 pub(crate) trait Scope {
     fn column(&self, col: ColumnRef) -> Result<Value, MemoryError>;
+
+    /// The value an upsert proposed for `column`; only an upsert's update
+    /// has one.
+    fn excluded(&self, column: &'static str) -> Result<Value, MemoryError> {
+        Err(ConflictError::ExcludedOutsideUpsert { column }.into())
+    }
 }
 
 fn null_bool() -> Value {
@@ -115,6 +121,7 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
             as_text,
         } => json_path(scope.column(*column)?, path, *as_text)?,
         ExprNode::Cast(e, ty) => cast(eval(scope, e)?, *ty)?,
+        ExprNode::VarCharCast(e, len) => varchar_cast(eval(scope, e)?, *len)?,
         ExprNode::Dsl(call) => {
             let eval_fn = call.def.eval.ok_or(MemoryError::Unsupported(format!(
                 "DSL function `{}` has no memory-backend `eval`",
@@ -130,6 +137,7 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
         ExprNode::RawOp(op, ..) => {
             return Err(MemoryError::Unsupported(format!("raw SQL operator `{op}`")));
         }
+        ExprNode::Excluded(column) => scope.excluded(column)?,
         ExprNode::Call(name, _) => {
             return Err(MemoryError::Unsupported(format!(
                 "raw SQL function `{name}`"
@@ -187,6 +195,8 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Result<Ordering, MemoryError> {
         (Value::Timestamp(x), Value::Timestamp(y)) => x.cmp(y),
         #[cfg(feature = "chrono")]
         (Value::TimestampTz(x), Value::TimestampTz(y)) => x.cmp(y),
+        #[cfg(feature = "decimal")]
+        (Value::Decimal(x), Value::Decimal(y)) => x.cmp(y),
         (Value::Json(x), Value::Json(y)) if x == y => Ordering::Equal,
         (Value::Json(_), Value::Json(_)) => {
             return Err(MemoryError::Unsupported("ordering of JSON values".into()));
@@ -264,6 +274,24 @@ fn json_path(value: Value, path: &[PathSeg], as_text: bool) -> Result<Value, Mem
     })
 }
 
+/// Text kept to its first `len` characters, as PostgreSQL's cast to
+/// `varchar(len)` keeps it. Text that fits is returned as it is.
+fn varchar_cast(v: Value, len: u32) -> Result<Value, MemoryError> {
+    match v {
+        Value::Text(mut text) => {
+            if let Some((end, _)) = text.char_indices().nth(len as usize) {
+                text.truncate(end);
+            }
+
+            Ok(Value::Text(text))
+        }
+        Value::Null(_) => Ok(Value::Null(SqlType::Text)),
+        other => Err(MemoryError::Type(format!(
+            "cannot cast {other:?} to text of at most {len} characters"
+        ))),
+    }
+}
+
 fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
     let fail = |v: &Value| MemoryError::Type(format!("cannot cast {v:?} to {ty:?}"));
     if v.is_null() {
@@ -322,6 +350,20 @@ fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
         },
         #[cfg(feature = "uuid")]
         SqlType::Uuid => text.and_then(|t| t.parse().ok()).map(Value::Uuid),
+        #[cfg(feature = "decimal")]
+        SqlType::Decimal => match &v {
+            Value::Decimal(d) => Some(Value::Decimal(*d)),
+            other => text
+                .and_then(|t| rupa_core::decimal::parse_digits(t).ok())
+                .or_else(|| {
+                    rupa_core::decimal::rust_decimal::Decimal::try_from_i128_with_scale(
+                        int(other)?,
+                        0,
+                    )
+                    .ok()
+                })
+                .map(Value::Decimal),
+        },
         _ => return Err(MemoryError::Unsupported(format!("cast to {ty:?}"))),
     };
     out.ok_or_else(|| fail(&v))

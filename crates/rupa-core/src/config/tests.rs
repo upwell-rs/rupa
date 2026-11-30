@@ -39,7 +39,22 @@ fn passwords_are_redacted() {
         "sqlite://data/a.db",
         "sqlite::memory:",
     ] {
-        assert_eq!(redact(unchanged), unchanged);
+        assert_eq!(redact_url(unchanged), unchanged);
+    }
+}
+
+#[test]
+fn debug_hides_passwords_every_driver_would_read() {
+    for url in [
+        "postgres://app:pa/ss@db/app",
+        "postgres://app:pa?ss@db/app",
+        "mysql://db/app?user=app&password=pa/ss",
+        "host=db password = pa/ss dbname=app",
+    ] {
+        let config = DbConfig::new(url);
+
+        assert!(!format!("{config:?}").contains("pa/ss"), "{url}");
+        assert!(!config.redacted_url().contains("pa/ss"), "{url}");
     }
 }
 

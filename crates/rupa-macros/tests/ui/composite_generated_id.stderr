@@ -1,0 +1,5 @@
+error: `#[id(generated)]` needs a single `#[id]` field: an identity is never part of a composite key
+ --> tests/ui/composite_generated_id.rs:4:29
+  |
+4 | struct T { #[id(generated)] a: i64, #[id] b: i64 }
+  |                             ^

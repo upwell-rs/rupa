@@ -230,3 +230,19 @@ fn security_context_rendering() {
         Err(RenderError::InvalidSecurityKey("tenant-id".into()))
     );
 }
+
+/// A cast to bounded text keeps the first `N` characters on every dialect:
+/// PostgreSQL's cast does, MySQL's is cut with `LEFT` first and SQLite's is
+/// a `substr`, since its own cast ignores the length.
+#[test]
+fn bounded_text_casts_render_per_dialect() {
+    let query = select::<User>()
+        .filter(User::EMAIL.cast::<rupa_core::VarChar<8>>().eq("ada@x"))
+        .order_by(User::NICKNAME.cast::<rupa_core::VarChar<4>>().asc())
+        .all();
+    let dialects: [&dyn Dialect; 3] = [&rupa_core::Postgres, &MySql, &Sqlite];
+
+    let out: Vec<String> = dialects.iter().map(|d| show(&query, *d)).collect();
+
+    insta::assert_snapshot!(out.join("\n\n"));
+}

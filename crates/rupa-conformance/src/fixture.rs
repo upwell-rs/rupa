@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use rupa::prelude::*;
+use rupa::{Decimal, Json, VarBinary, VarChar};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,6 +34,31 @@ pub struct Item {
     pub meta: Meta,
     pub extra: Option<Meta>,
 }
+
+rupa::table!(
+    /// The `items` table as a migration sees it: no row type, a subset of its columns.
+    pub ItemRows = "conformance"."items" {
+        #[id]
+        id: i64,
+        name: String,
+        label: Option<String>,
+        qty: i32,
+        active: bool,
+        meta: Meta,
+    }
+);
+
+rupa::table!(
+    /// The `items` table as a data-shifting migration reads it: a row type
+    /// for a subset of its columns.
+    #[derive(Debug, Clone, PartialEq)]
+    pub Stock = "conformance"."items" as StockRow {
+        #[id]
+        id: i64,
+        name: String,
+        qty: i32,
+    }
+);
 
 /// An entity whose id the database generates.
 #[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
@@ -82,6 +108,124 @@ pub struct Review {
     pub comment: Option<String>,
 }
 
+/// Bounded text, bounded bytes and fixed-length bytes; ids chosen by the
+/// caller.
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "tokens", schema = "conformance")]
+pub struct Token {
+    #[id]
+    pub id: i64,
+    pub slug: VarChar<16>,
+    pub digest: [u8; 4],
+    pub secret: VarBinary<8>,
+    pub salt: Option<VarBinary<8>>,
+}
+
+/// Typed JSON documents: `Json<T>` scalar columns, one nullable and one
+/// whose document may be JSON `null`.
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(table = "documents", schema = "conformance")]
+pub struct Document {
+    #[id]
+    pub id: i64,
+    pub body: Json<Meta>,
+    pub previous: Option<Json<Meta>>,
+    pub note: Json<Option<String>>,
+}
+
+/// Exact decimals of three shapes: SQLite stores them as scaled integers.
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Deletable)]
+#[entity(table = "prices", schema = "conformance")]
+pub struct Price {
+    #[id]
+    pub id: i64,
+    pub amount: Decimal<6, 2>,
+    pub wide: Decimal<18, 4>,
+    pub ratio: Option<Decimal<5, 5>>,
+}
+
+/// A setting, for upserts: a generated id and a named unique key over
+/// `(stack, key)`, declared complete so MySQL can upsert on it.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable)]
+#[entity(
+    table = "settings",
+    schema = "conformance",
+    unique_keys("settings_stack_key" = (stack, key))
+)]
+pub struct Setting {
+    #[id(generated)]
+    pub id: i64,
+    pub stack: String,
+    pub key: String,
+    pub value: String,
+    pub hits: i64,
+}
+
+/// Typed upsert input for [`Setting`]: no id.
+#[derive(Debug, Clone, Insertable)]
+#[insertable(entity = Setting)]
+pub struct NewSetting {
+    pub stack: String,
+    pub key: String,
+    pub value: String,
+    pub hits: i64,
+}
+
+impl NewSetting {
+    /// A setting of `stack` with one hit.
+    pub fn new(stack: &str, key: &str, value: &str) -> Self {
+        Self {
+            stack: stack.into(),
+            key: key.into(),
+            value: value.into(),
+            hits: 1,
+        }
+    }
+}
+
+/// A stack, keyed by its name: a text id, looked up with `&str`.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
+#[entity(table = "stacks", schema = "conformance")]
+pub struct Stack {
+    #[id]
+    pub name: String,
+    pub title: String,
+}
+
+/// A blob, keyed by bounded bytes: a byte id, looked up with `&[u8]`.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
+#[entity(table = "blobs", schema = "conformance")]
+pub struct Blob {
+    #[id]
+    pub digest: VarBinary<8>,
+    pub size: i32,
+}
+
+/// A setting keyed by its stack and its own key: a composite id, looked up
+/// with `(&str, &str)`.
+#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
+#[entity(table = "entries", schema = "conformance", unique_keys())]
+pub struct Entry {
+    #[id]
+    pub stack: VarChar<64>,
+    #[id]
+    pub key: VarChar<64>,
+    pub value: String,
+    pub hits: i64,
+}
+
+impl Entry {
+    /// An entry of `stack` with one hit.
+    pub fn new(stack: &str, key: &str, value: &str) -> Self {
+        Self {
+            stack: VarChar::new(stack).expect("a stack fits"),
+            key: VarChar::new(key).expect("a key fits"),
+            value: value.into(),
+            hits: 1,
+        }
+    }
+}
+
 /// Postgres schema for the conformance entities. Drops and recreates.
 pub const POSTGRES_DDL: &str = r#"
 DROP SCHEMA IF EXISTS conformance CASCADE;
@@ -108,10 +252,56 @@ CREATE TABLE conformance.reviews (
     stars   integer NOT NULL,
     comment text
 );
+CREATE TABLE conformance.tokens (
+    id      bigint PRIMARY KEY,
+    slug    varchar(16) NOT NULL,
+    digest  bytea NOT NULL CHECK (octet_length(digest) = 4),
+    secret  bytea NOT NULL CHECK (octet_length(secret) <= 8),
+    salt    bytea CHECK (octet_length(salt) <= 8)
+);
+CREATE TABLE conformance.documents (
+    id       bigint PRIMARY KEY,
+    body     jsonb NOT NULL,
+    previous jsonb,
+    note     jsonb NOT NULL
+);
+CREATE TABLE conformance.prices (
+    id      bigint PRIMARY KEY,
+    amount  numeric(6, 2) NOT NULL,
+    wide    numeric(18, 4) NOT NULL,
+    ratio   numeric(5, 5)
+
+);
+CREATE TABLE conformance.settings (
+    id      bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    stack   text NOT NULL,
+    key     text NOT NULL,
+    value   text NOT NULL,
+    hits    bigint NOT NULL,
+    CONSTRAINT settings_stack_key UNIQUE (stack, key)
+);
+CREATE TABLE conformance.stacks (
+    name    text PRIMARY KEY,
+    title   text NOT NULL
+);
+CREATE TABLE conformance.blobs (
+    digest  bytea PRIMARY KEY CHECK (octet_length(digest) <= 8),
+    size    integer NOT NULL
+);
+CREATE TABLE conformance.entries (
+    stack   varchar(64) NOT NULL,
+    key     varchar(64) NOT NULL,
+    value   text NOT NULL,
+    hits    bigint NOT NULL,
+    PRIMARY KEY (stack, key)
+);
 "#;
 
 /// MySQL schema (the `conformance` database). A binary collation gives
 /// Postgres-like (case- and accent-sensitive) text comparison and `LIKE`.
+/// The length check is named: the pooled harness re-runs this DDL through
+/// cached prepared statements, and MySQL loses an unnamed check's generated
+/// name when such a statement runs again (error 1059).
 pub const MYSQL_DDL: &str = r#"
 DROP DATABASE IF EXISTS conformance;
 CREATE DATABASE conformance CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
@@ -137,6 +327,49 @@ CREATE TABLE conformance.reviews (
     stars   INT NOT NULL,
     comment TEXT
 );
+CREATE TABLE conformance.tokens (
+    id      BIGINT PRIMARY KEY,
+    slug    VARCHAR(16) NOT NULL,
+    digest  VARBINARY(4) NOT NULL CONSTRAINT tokens_digest_length CHECK (length(digest) = 4),
+    secret  VARBINARY(8) NOT NULL,
+    salt    VARBINARY(8)
+);
+CREATE TABLE conformance.documents (
+    id       BIGINT PRIMARY KEY,
+    body     JSON NOT NULL,
+    previous JSON,
+    note     JSON NOT NULL
+);
+CREATE TABLE conformance.prices (
+    id      BIGINT PRIMARY KEY,
+    amount  DECIMAL(6, 2) NOT NULL,
+    wide    DECIMAL(18, 4) NOT NULL,
+    ratio   DECIMAL(5, 5)
+
+);
+CREATE TABLE conformance.settings (
+    id      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    stack   VARCHAR(64) NOT NULL,
+    `key`   VARCHAR(64) NOT NULL,
+    `value` VARCHAR(255) NOT NULL,
+    hits    BIGINT NOT NULL,
+    CONSTRAINT settings_stack_key UNIQUE (stack, `key`)
+);
+CREATE TABLE conformance.stacks (
+    name    VARCHAR(64) PRIMARY KEY,
+    title   VARCHAR(255) NOT NULL
+);
+CREATE TABLE conformance.blobs (
+    digest  VARBINARY(8) PRIMARY KEY,
+    size    INT NOT NULL
+);
+CREATE TABLE conformance.entries (
+    stack   VARCHAR(64) NOT NULL,
+    `key`   VARCHAR(64) NOT NULL,
+    `value` VARCHAR(255) NOT NULL,
+    hits    BIGINT NOT NULL,
+    PRIMARY KEY (stack, `key`)
+);
 "#;
 
 /// Attaches the `conformance` schema; run once per SQLite connection.
@@ -147,6 +380,13 @@ pub const SQLITE_DDL: &str = r#"
 DROP TABLE IF EXISTS conformance.items;
 DROP TABLE IF EXISTS conformance.notes;
 DROP TABLE IF EXISTS conformance.reviews;
+DROP TABLE IF EXISTS conformance.tokens;
+DROP TABLE IF EXISTS conformance.documents;
+DROP TABLE IF EXISTS conformance.prices;
+DROP TABLE IF EXISTS conformance.settings;
+DROP TABLE IF EXISTS conformance.stacks;
+DROP TABLE IF EXISTS conformance.blobs;
+DROP TABLE IF EXISTS conformance.entries;
 CREATE TABLE conformance.items (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL,
@@ -168,6 +408,49 @@ CREATE TABLE conformance.reviews (
     item_id INTEGER NOT NULL,
     stars   INTEGER NOT NULL,
     comment TEXT
+);
+CREATE TABLE conformance.tokens (
+    id      INTEGER PRIMARY KEY,
+    slug    TEXT NOT NULL CHECK (length(slug) <= 16),
+    digest  BLOB NOT NULL CHECK (length(CAST(digest AS BLOB)) = 4),
+    secret  BLOB NOT NULL CHECK (length(CAST(secret AS BLOB)) <= 8),
+    salt    BLOB CHECK (length(CAST(salt AS BLOB)) <= 8)
+);
+CREATE TABLE conformance.documents (
+    id       INTEGER PRIMARY KEY,
+    body     TEXT NOT NULL,
+    previous TEXT,
+    note     TEXT NOT NULL
+);
+CREATE TABLE conformance.prices (
+    id      INTEGER PRIMARY KEY,
+    amount  INTEGER NOT NULL,
+    wide    INTEGER NOT NULL,
+    ratio   INTEGER
+
+);
+CREATE TABLE conformance.settings (
+    id      INTEGER PRIMARY KEY,
+    stack   TEXT NOT NULL,
+    key     TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    hits    INTEGER NOT NULL,
+    CONSTRAINT settings_stack_key UNIQUE (stack, key)
+);
+CREATE TABLE conformance.stacks (
+    name    TEXT PRIMARY KEY,
+    title   TEXT NOT NULL
+);
+CREATE TABLE conformance.blobs (
+    digest  BLOB PRIMARY KEY CHECK (length(CAST(digest AS BLOB)) <= 8),
+    size    INTEGER NOT NULL
+);
+CREATE TABLE conformance.entries (
+    stack   TEXT NOT NULL,
+    key     TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    hits    INTEGER NOT NULL,
+    PRIMARY KEY (stack, key)
 );
 "#;
 
@@ -240,5 +523,46 @@ pub fn reviews() -> Vec<Review> {
         review(10, 1, 5, Some("great")),
         review(11, 1, 2, None),
         review(12, 3, 4, Some("ok")),
+    ]
+}
+
+/// The seed rows of the bounded value cases: multi-byte text, trailing and
+/// embedded zero bytes, values at their limit and a missing salt.
+pub fn tokens() -> Vec<Token> {
+    let bytes = |b: &[u8]| VarBinary::new(b).expect("within the limit");
+
+    vec![
+        Token {
+            id: 1,
+            slug: VarChar::new("héllo-wörld").expect("within the limit"),
+            digest: [0xde, 0xad, 0, 0],
+            secret: bytes(&[0, 1, 2, 3, 4, 5, 6, 0]),
+            salt: None,
+        },
+        Token {
+            id: 2,
+            slug: VarChar::new("sixteen-chars-ok").expect("within the limit"),
+            digest: [1, 2, 3, 4],
+            secret: bytes(&[9]),
+            salt: Some(bytes(&[7, 0])),
+        },
+    ]
+}
+
+/// The seed rows of the decimal cases: negatives, zero and each column's
+/// boundaries, written at fewer digits than the scale where they can be.
+pub fn prices() -> Vec<Price> {
+    let price = |id, amount: &str, wide: &str, ratio: Option<&str>| Price {
+        id,
+        amount: amount.parse().expect("fits NUMERIC(6,2)"),
+        wide: wide.parse().expect("fits NUMERIC(18,4)"),
+        ratio: ratio.map(|r| r.parse().expect("fits NUMERIC(5,5)")),
+    };
+    vec![
+        price(1, "1.5", "99999999999999.9999", Some("0.12345")),
+        price(2, "-9999.99", "-99999999999999.9999", None),
+        price(3, "9999.99", "0", Some("-0.99999")),
+        price(4, "0.01", "1.0001", Some("0")),
+        price(5, "-0.01", "-1", Some("0.99999")),
     ]
 }

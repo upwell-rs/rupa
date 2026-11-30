@@ -1,0 +1,24 @@
+error[E0277]: `&str` cannot be used as an expression of type `rupa::VarChar<8>`
+  --> tests/ui/set_expr_unchecked_text.rs:14:51
+   |
+14 |     let _ = update::<Post>().set_expr(Post::SLUG, "far too long for eight");
+   |                              --------             ^^^^^^^^^^^^^^^^^^^^^^^^ expected a `rupa::VarChar<8>` value, column or expression
+   |                              |
+   |                              required by a bound introduced by this call
+   |
+help: the trait `IntoExpr<rupa::VarChar<8>>` is not implemented for `&str`
+      but trait `IntoExpr<String>` is implemented for it
+  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+   |
+   | impl IntoExpr<String> for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `String`, found `rupa::VarChar<8>`
+note: required by a bound in `UpdateBuilder::<E>::set_expr`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   | impl<E: Relation> UpdateBuilder<E> {
+...
+   |     pub fn set_expr<T: ScalarColumn>(
+...
+   |         expr: impl IntoExpr<T::Base>,
+   |                    ^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`

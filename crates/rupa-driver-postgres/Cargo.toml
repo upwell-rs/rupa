@@ -8,11 +8,15 @@ license.workspace = true
 description = "Synchronous RUPA executor on the postgres crate"
 
 [features]
+# `rupa_migrate::sync::Session` on `PgExecutor`: advisory-lock exclusion and history tables.
+migrations = ["dep:rupa-migrate", "rupa-migrate/sync", "rupa-migrate/protocol", "rupa-migrate/postgres", "rupa-driver-tokio-postgres/migration-protocol"]
 default = ["chrono", "uuid"]
 # Date, time and UUID columns.
 chrono = ["rupa-driver-tokio-postgres/chrono", "postgres/with-chrono-0_4"]
 uuid = ["rupa-driver-tokio-postgres/uuid", "postgres/with-uuid-1"]
 # `PgPool` (on r2d2).
+# Exact decimals (`Decimal<P, S>`) as `numeric`; the codec is the async driver's.
+decimal = ["rupa-driver-tokio-postgres/decimal"]
 pool = ["dep:r2d2", "rupa-core/r2d2"]
 # The registry driver `PgDriver`, for run-time driver selection.
 dynamic = ["pool", "rupa-core/dynamic", "rupa-core/async"]
@@ -20,6 +24,7 @@ dynamic = ["pool", "rupa-core/dynamic", "rupa-core/async"]
 tls-rustls = ["rupa-driver-tokio-postgres/tls-rustls"]
 
 [dependencies]
+rupa-migrate = { workspace = true, optional = true }
 rupa-core.workspace = true
 rupa-sql.workspace = true
 rupa-driver-tokio-postgres.workspace = true
@@ -27,8 +32,11 @@ r2d2 = { workspace = true, optional = true }
 postgres.workspace = true
 
 [dev-dependencies]
-rupa-driver-postgres = { path = ".", features = ["dynamic"] }
-rupa-conformance = { path = "../rupa-conformance" }
-rupa = { path = "../rupa", features = ["dynamic"] }
+rupa-driver-postgres = { path = ".", features = ["dynamic", "migrations", "decimal"] }
+rupa-conformance = { path = "../rupa-conformance", features = ["migrations"] }
+rupa = { path = "../rupa", features = ["dynamic", "migrations"] }
 pollster.workspace = true
 testcontainers-modules = { workspace = true, features = ["blocking"] }
+rupa-driver-tokio-postgres = { workspace = true, features = ["migrations"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio-postgres.workspace = true

@@ -1,10 +1,13 @@
 //! The conformance suite against a real MySQL 8 in Docker: on one executor,
 //! then through the registry's pooled `Database`.
 
-use rupa::core::tx::{AsyncTransactional, AsyncTxConnection};
+use rupa::prelude::*;
+use rupa::{AsyncTransactional, AsyncTxConnection};
 use rupa::{DbConfig, MySqlOptions, Registry};
-use rupa_conformance::{Harness, MYSQL_DDL};
-use rupa_driver_sqlx::mysql::{MySqlDriver, MySqlExecutor};
+use rupa_conformance::scripts::{MYSQL_SCRIPT, REFUSED_MYSQL_SCRIPTS, check_script};
+use rupa_conformance::{Harness, MYSQL_DDL, NewSetting, Setting};
+use rupa_driver_sqlx::SqlxError;
+use rupa_driver_sqlx::mysql::{MySqlDriver, MySqlExecutor, MySqlPool};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
@@ -47,7 +50,37 @@ async fn conformance() {
     let mut h = My(exec.expect("connect"));
     rupa_conformance::run(&mut h).await;
     rupa_conformance::run_transactions(&mut h).await;
+
+    let other = MySqlExecutor::connect(&url).await.expect("connect");
+    rupa_conformance::run_locks(&h.0, &other).await;
+    rupa_conformance::lock_waits(&h.0, &other, || {
+        tokio::time::sleep(std::time::Duration::from_millis(200))
+    })
+    .await;
+
+    let victim = MySqlExecutor::connect(&url).await.expect("connect");
+    rupa_conformance::cancelled_lock(&h.0, victim).await;
+
+    let victim = MySqlExecutor::connect(&url).await.expect("connect");
+    rupa_conformance::cancelled_unlock(victim).await;
+    rupa_conformance::cancelled_tx_control(async || {
+        MySqlExecutor::connect(&url).await.expect("connect")
+    })
+    .await;
+    h.reset().await;
+    rupa_conformance::concurrent_owed_rollback(&h.0).await;
+    scripts_split_like_the_mysql_client(&h.0).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
+    unchanged_rows_count_as_found(&h.0).await;
+
+    let pool = MySqlPool::connect(&DbConfig::new(&url).max_connections(1))
+        .await
+        .expect("pool");
+    rupa_conformance::dropped_pooled_lock(&pool, &other).await;
+    rupa_conformance::dropped_pooled_tx_lock(&pool, &other).await;
+    rupa_conformance::contended_pooled_try(&pool, &other).await;
+    rupa_conformance::cancelled_pooled_begin(&pool).await;
+    rupa_conformance::cancelled_pooled_row_lock(&pool, &other).await;
 
     let config = DbConfig::new(&url)
         .max_connections(3)
@@ -61,6 +94,25 @@ async fn conformance() {
         .await
         .expect("pool");
     rupa_conformance::run_database(&db, MYSQL_DDL).await;
+}
+
+/// Quoted and commented semicolons and `DELIMITER` routine bodies run as
+/// written; a script that cannot be split sends nothing.
+async fn scripts_split_like_the_mysql_client(exec: &MySqlExecutor) {
+    exec.script(MYSQL_DDL).await.expect("reset schema");
+    exec.script(MYSQL_SCRIPT).await.expect("the script splits");
+    check_script(exec).await;
+
+    for (sql, refusal) in REFUSED_MYSQL_SCRIPTS {
+        let error = exec.script(sql).await.expect_err("refused");
+
+        assert!(
+            matches!(error, SqlxError::Script(e) if e == refusal),
+            "{sql}: {error}"
+        );
+    }
+
+    check_script(exec).await;
 }
 
 async fn dropped_tx_marks_the_connection_dirty(exec: &mut MySqlExecutor) {
@@ -78,4 +130,39 @@ async fn dropped_tx_marks_the_connection_dirty(exec: &mut MySqlExecutor) {
         exec.script("ROLLBACK TO SAVEPOINT probe").await.is_err(),
         "outside a transaction, MySQL drops savepoints at once"
     );
+}
+
+/// rupa's MySQL counts rely on `CLIENT_FOUND_ROWS`: an existing row left as
+/// it was counts 1, as on PostgreSQL. This connection comes from
+/// `connect(url)`, which relies on sqlx's default; the pool sets the flag
+/// explicitly.
+async fn unchanged_rows_count_as_found(exec: &MySqlExecutor) {
+    let row = NewSetting::new("prod", "theme", "dark");
+    let value = String::from("dark");
+    exec.script(MYSQL_DDL).await.expect("reset schema");
+    insert::<Setting>()
+        .value(&row)
+        .affected()
+        .execute(exec)
+        .await
+        .expect("insert");
+
+    let unchanged = update::<Setting>()
+        .set(Setting::VALUE, &value)
+        .filter(Setting::KEY.eq("theme"))
+        .affected()
+        .execute(exec)
+        .await
+        .expect("update to the same value");
+    let skipped = insert::<Setting>()
+        .value(&row)
+        .on_conflict((Setting::STACK, Setting::KEY))
+        .do_nothing()
+        .affected()
+        .execute(exec)
+        .await
+        .expect("upsert that keeps the row");
+
+    assert_eq!(unchanged, 1, "an unchanged row counts as found");
+    assert_eq!(skipped, 1, "do_nothing leaves the row and counts it");
 }

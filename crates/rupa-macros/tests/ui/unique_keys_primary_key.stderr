@@ -1,0 +1,5 @@
+error: this unique key is the primary key, which is always unique; leave it out
+ --> tests/ui/unique_keys_primary_key.rs:3:42
+  |
+3 | #[entity(table = "t", unique_keys(title, id))]
+  |                                          ^^

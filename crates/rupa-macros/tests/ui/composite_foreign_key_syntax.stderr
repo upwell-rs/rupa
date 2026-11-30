@@ -1,0 +1,17 @@
+error: a foreign key of one field is declared on the field: `#[column(references = Entity)]`
+ --> tests/ui/composite_foreign_key_syntax.rs:7:23
+  |
+7 | #[entity(table = "a", foreign_key(fields = (stack), references = Item, relation = item))]
+  |                       ^^^^^^^^^^^
+
+error: `foreign_key(..)` needs `relation = name`: `foreign_key(fields = (a, b), references = Entity, relation = name)`
+  --> tests/ui/composite_foreign_key_syntax.rs:11:23
+   |
+11 | #[entity(table = "b", foreign_key(fields = (stack, key), references = Item))]
+   |                       ^^^^^^^^^^^
+
+error: `foreign_key` names `nope`, which is not a field
+  --> tests/ui/composite_foreign_key_syntax.rs:15:52
+   |
+15 | #[entity(table = "c", foreign_key(fields = (stack, nope), references = Item, relation = item))]
+   |                                                    ^^^^

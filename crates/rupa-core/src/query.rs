@@ -13,6 +13,7 @@ use std::marker::PhantomData;
 use crate::entity::FromRow;
 use crate::error::ResultError;
 use crate::ir::Statement;
+use crate::key::KeyError;
 use crate::row::RowCursor;
 use crate::value::{ScalarColumn, SqlType};
 
@@ -29,6 +30,9 @@ pub enum Expect {
     Affected,
     /// One row with one boolean column.
     Exists,
+    /// An upsert's report ([`Upserted`]): at most one row with one column,
+    /// from `RETURNING`.
+    Upserted,
 }
 
 impl Expect {
@@ -37,9 +41,57 @@ impl Expect {
     pub fn fetch_limit(self) -> Option<usize> {
         match self {
             Expect::Many => None,
-            Expect::AtMostOne | Expect::ExactlyOne => Some(2),
+            Expect::AtMostOne | Expect::ExactlyOne | Expect::Upserted => Some(2),
             Expect::Exists => Some(1),
             Expect::Affected => Some(0),
+        }
+    }
+}
+
+/// What an upsert of one row did.
+///
+/// | dialect | `do_update` | `do_nothing` |
+/// |---|---|---|
+/// | PostgreSQL, memory | `Inserted` or `Updated` | `Inserted` or `Skipped` |
+/// | SQLite | refused | `Inserted` or `Skipped` |
+/// | MySQL | refused | refused |
+///
+/// PostgreSQL tells an inserted row from an updated one by its `xmax`
+/// system column. SQLite cannot tell them apart. MySQL reports only an
+/// affected-row count, and under `CLIENT_FOUND_ROWS` a count of 1 means
+/// either inserted or matched and left unchanged. A refused `outcome()`
+/// fails with `ConflictError::OutcomeUnknown` before it runs; `affected()`
+/// still works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Upserted {
+    /// No row had the key: the row was inserted.
+    Inserted,
+    /// A row had the key and was updated.
+    Updated,
+    /// A row had the key and `do_nothing` left it as it was.
+    Skipped,
+}
+
+/// Rows come from `RETURNING` with one column: `true` for an inserted row,
+/// `false` for an updated one; no row when `do_nothing` skipped it.
+impl QueryResult for Upserted {
+    fn from_output(output: Output<'_>) -> Result<Self, ResultError> {
+        let cursor = match output {
+            Output::Affected(_) => return Err(ResultError::ShapeMismatch),
+            Output::Rows(cursor) => cursor,
+        };
+        let Some(row) = cursor.next_row() else {
+            return Ok(Upserted::Skipped);
+        };
+        let outcome = match bool::from_value(row?.get(0, SqlType::Bool)?)? {
+            true => Upserted::Inserted,
+            false => Upserted::Updated,
+        };
+
+        match cursor.next_row() {
+            None => Ok(outcome),
+            Some(_) => Err(ResultError::TooManyRows),
         }
     }
 }
@@ -49,12 +101,13 @@ impl Expect {
 pub struct Query<R> {
     statement: Statement,
     expect: Expect,
+    refused: Option<KeyError>,
     _r: PhantomData<fn() -> R>,
 }
 
 impl<R> Clone for Query<R> {
     fn clone(&self) -> Self {
-        Self::new(self.statement.clone(), self.expect)
+        Self::new(self.statement.clone(), self.expect).refusing(self.refused.clone())
     }
 }
 
@@ -64,6 +117,7 @@ impl<R> fmt::Debug for Query<R> {
             .field("result", &std::any::type_name::<R>())
             .field("expect", &self.expect)
             .field("statement", &self.statement)
+            .field("refused", &self.refused)
             .finish()
     }
 }
@@ -73,7 +127,32 @@ impl<R> Query<R> {
         Self {
             statement,
             expect,
+            refused: None,
             _r: PhantomData,
+        }
+    }
+
+    /// Marks the query as refused when its key cannot identify a row.
+    pub(crate) fn refusing(mut self, refused: Option<KeyError>) -> Self {
+        self.refused = refused;
+        self
+    }
+
+    /// Why this query must not run: a by-id key that cannot identify a row
+    /// (text longer than a `VarChar<N>` id). Its statement then filters on
+    /// `FALSE`.
+    pub fn refused(&self) -> Option<&KeyError> {
+        self.refused.as_ref()
+    }
+
+    /// Fails with [`ResultError::Key`] if the query is [refused](Self::refused).
+    /// [`Query::execute`] and every runner in rupa check it before they send
+    /// the statement; code that runs [`statement`](Self::statement) itself
+    /// should too.
+    pub fn ensure_runnable(&self) -> Result<(), ResultError> {
+        match &self.refused {
+            None => Ok(()),
+            Some(error) => Err(ResultError::Key(error.clone())),
         }
     }
 
@@ -135,7 +214,12 @@ pub trait RowsResult: QueryResult {
     message = "`{Self}` is not a result type for insert, update or delete",
     note = "row-modifying queries return `u64` (affected rows) or `bool` (any row affected)"
 )]
-pub trait AffectedResult: QueryResult {}
+pub trait AffectedResult: QueryResult {
+    /// Whether the result reads only whether any row was affected (`bool`)
+    /// rather than the count, which an upsert on MySQL cannot always tell.
+    #[doc(hidden)]
+    const ANY_ROW: bool = false;
+}
 
 fn rows(output: Output<'_>) -> Result<&mut dyn RowCursor, ResultError> {
     match output {
@@ -219,4 +303,6 @@ impl QueryResult for bool {
         }
     }
 }
-impl AffectedResult for bool {}
+impl AffectedResult for bool {
+    const ANY_ROW: bool = true;
+}

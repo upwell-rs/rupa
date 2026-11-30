@@ -1,0 +1,5 @@
+error: `do_nothing` given twice
+  --> tests/ui/upsert_do_nothing_twice.rs:10:45
+   |
+10 |     #[query(upsert, on = title, do_nothing, do_nothing)]
+   |                                             ^^^^^^^^^^

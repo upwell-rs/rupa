@@ -1,0 +1,5 @@
+error: `on`, `on_constraint`, `update = ..` and `do_nothing` apply to `upsert`
+  --> tests/ui/upsert_keys_without_upsert.rs:10:21
+   |
+10 |     #[query(insert, on = title, do_nothing)]
+   |                     ^^

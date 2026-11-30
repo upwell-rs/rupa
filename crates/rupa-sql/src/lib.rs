@@ -16,16 +16,20 @@
 #![warn(missing_docs)]
 
 use rupa_core::ir::{SourceId, Statement, TxStatement};
-use rupa_core::{Dialect, DialectId, DslError, Query, Value};
+use rupa_core::{ConflictError, Dialect, DialectId, DslError, KeyError, Query, SqlType, Value};
 
 pub mod cache;
+pub mod ddl;
 mod driver_error;
 mod mysql;
 mod postgres;
+pub mod script;
 mod sqlite;
 mod writer;
 
 pub use cache::{CacheStats, CachedSql, RenderCache, render_cache, render_cached};
+pub use ddl::{ConstraintChange, ExprRefusal, IndexRefusal, SchemaError, render_schema};
+pub use writer::MAX_LOWERING_DEPTH;
 
 /// SQL text and its parameters, in placeholder order.
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +78,33 @@ pub enum RenderError {
     /// More joined sources than a `SourceId` can number.
     #[error("too many joined sources")]
     TooManySources,
+    /// A cast the dialect cannot write exactly.
+    #[error("{dialect:?} cannot cast to {ty:?}: {reason}")]
+    UnsupportedCast {
+        /// The target type.
+        ty: SqlType,
+        /// The dialect.
+        dialect: DialectId,
+        /// Why the dialect cannot.
+        reason: &'static str,
+    },
+    /// An upsert the dialect cannot run as written.
+    #[error(transparent)]
+    Conflict(#[from] ConflictError),
+    /// A by-id key cannot identify a row of its id type; the query is
+    /// [refused](Query::refused).
+    #[error(transparent)]
+    Key(KeyError),
+    /// A schema operation the dialect cannot express. Boxed so driver errors,
+    /// which embed render errors, stay small.
+    #[error(transparent)]
+    Schema(Box<SchemaError>),
+}
+
+impl From<SchemaError> for RenderError {
+    fn from(error: SchemaError) -> Self {
+        Self::Schema(Box::new(error))
+    }
 }
 
 fn syntax_for(dialect: &dyn Dialect) -> Result<&'static dyn writer::Syntax, RenderError> {
@@ -90,8 +121,13 @@ pub fn render(statement: &Statement, dialect: &dyn Dialect) -> Result<Rendered, 
     writer::Writer::new(dialect, syntax_for(dialect)?).statement(statement)
 }
 
-/// Renders a query's statement for `dialect`.
+/// Renders a query's statement for `dialect`. A [refused](Query::refused)
+/// query fails with [`RenderError::Key`].
 pub fn render_query<R>(query: &Query<R>, dialect: &dyn Dialect) -> Result<Rendered, RenderError> {
+    if let Some(error) = query.refused() {
+        return Err(RenderError::Key(error.clone()));
+    }
+
     render(query.statement(), dialect)
 }
 

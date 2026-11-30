@@ -2,6 +2,7 @@
 
 use rupa_core::config::{DbConfig, OpenMode, SqliteOptions, SqliteTarget};
 use rupa_core::error::ConnectError;
+use rupa_core::pool::deadpool::Retention;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
 use std::str::FromStr;
 
@@ -52,7 +53,7 @@ impl PoolBackend for sqlx::Sqlite {
 
         let manager = SqlxManager::new(options);
         Ok(match target {
-            SqliteTarget::Memory => manager.max_connections(Some(1)),
+            SqliteTarget::Memory => manager.max_connections(Some(1)).retention(Retention::Keep),
             SqliteTarget::File { .. } => manager,
         })
     }

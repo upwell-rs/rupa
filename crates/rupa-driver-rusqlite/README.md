@@ -18,5 +18,8 @@ Values are bound without copying text or blobs; dates use `rupa_core::chrono_tex
 |---|---|
 | `bundled` (default) | compiles SQLite from source |
 | `chrono`, `uuid` (default) | date/time and UUID columns |
+| `decimal` | `Decimal<P, S>` columns, stored as scaled `INTEGER`s (at most 18 digits) |
 | `pool` | `SqlitePool` on r2d2 |
 | `dynamic` | `SqliteDriver`, the registry entry (implies `pool`) |
+
+`migrations` implements the standalone migration session contract on the native executor, over the SQLite protocol and authorization policy it shares with sqlx (`rupa_migrate::protocol::sqlite`). Use `catalog.apply(connection)`; no additional session/runner handle is required. Connections are dedicated and owned for the invocation. See [the migration guide](../../docs/migrations.md).

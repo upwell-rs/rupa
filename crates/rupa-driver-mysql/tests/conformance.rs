@@ -1,13 +1,17 @@
 //! The conformance suite against a real MySQL 8 (Docker): on one executor,
 //! then through the registry's pooled `Database`.
 
-use rupa::core::exec::Blocking;
-use rupa::core::tx::TxConnection;
+use rupa::Blocking;
+use rupa::TxConnection;
 use rupa::{DbConfig, MySqlOptions, Registry};
+use rupa_conformance::scripts::{MYSQL_SCRIPT, REFUSED_MYSQL_SCRIPTS, check_script};
 use rupa_conformance::{Harness, MYSQL_DDL};
-use rupa_driver_mysql::{MySqlDriver, MySqlExecutor};
+use rupa_driver_mysql::{MySqlDriver, MySqlError, MySqlExecutor};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
+
+/// MySQL aborted the statement as a deadlock victim (`ER_LOCK_DEADLOCK`).
+const ER_LOCK_DEADLOCK: u16 = 1213;
 
 struct My(Blocking<MySqlExecutor>);
 
@@ -44,10 +48,45 @@ fn conformance() {
     pollster::block_on(rupa_conformance::run(&mut h));
     pollster::block_on(rupa_conformance::run_transactions(&mut h));
 
+    scripts_split_like_the_mysql_client(&h.0);
+
+    let other = Blocking(MySqlExecutor::connect(opts.clone()).expect("connect"));
+    pollster::block_on(rupa_conformance::run_locks(&h.0, &other));
+    rupa_conformance::lock_waits_sync(&h.0.0, &other.0);
+
+    h.0.0.script(MYSQL_DDL).expect("reset schema");
+    let writers: Vec<_> = (0..4)
+        .map(|_| MySqlExecutor::connect(opts.clone()).expect("connect a writer"))
+        .collect();
+    rupa_conformance::run_concurrent_upserts(
+        &writers,
+        50,
+        |e| matches!(e, MySqlError::Db(mysql::Error::MySqlError(e)) if e.code == ER_LOCK_DEADLOCK),
+    );
+
     let config = DbConfig::new(&url).max_connections(3).driver(MySqlOptions {
         statement_cache_size: Some(64),
         init: vec!["SET time_zone = '+00:00'".into()],
     });
     let db = pollster::block_on(Registry::new().with(MySqlDriver).connect(&config)).expect("pool");
     pollster::block_on(rupa_conformance::run_database(&db, MYSQL_DDL));
+}
+
+/// Quoted and commented semicolons and `DELIMITER` routine bodies run as
+/// written; a script that cannot be split sends nothing.
+fn scripts_split_like_the_mysql_client(exec: &Blocking<MySqlExecutor>) {
+    exec.0.script(MYSQL_DDL).expect("reset schema");
+    exec.0.script(MYSQL_SCRIPT).expect("the script splits");
+    pollster::block_on(check_script(exec));
+
+    for (sql, refusal) in REFUSED_MYSQL_SCRIPTS {
+        let error = exec.0.script(sql).expect_err("refused");
+
+        assert!(
+            matches!(error, MySqlError::Script(e) if e == refusal),
+            "{sql}: {error}"
+        );
+    }
+
+    pollster::block_on(check_script(exec));
 }

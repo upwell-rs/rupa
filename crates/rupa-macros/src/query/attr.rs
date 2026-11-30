@@ -52,6 +52,61 @@ pub enum Crud {
     Insert,
     Update,
     Delete,
+    Upsert,
+}
+
+/// What an upsert's conflict is on: `on = field | (a, b)` or
+/// `on_constraint = "name"`.
+pub enum UpsertTarget {
+    Fields(Vec<Ident>),
+    Constraint(LitStr),
+}
+
+/// What an upsert does with a conflicting row: `update = field | (a, b)` or
+/// `do_nothing`.
+pub enum UpsertAction {
+    Update(Vec<Ident>),
+    Nothing,
+}
+
+/// The most fields `on = (..)` or `update = (..)` takes: the largest tuple
+/// of column handles the upsert builder accepts.
+const MAX_FIELDS: usize = 8;
+
+/// `field` or `(a, b, ..)`: one to [`MAX_FIELDS`] distinct fields.
+fn parse_fields(input: ParseStream) -> syn::Result<Vec<Ident>> {
+    if !input.peek(syn::token::Paren) {
+        return Ok(vec![input.parse()?]);
+    }
+
+    let content;
+    let paren = syn::parenthesized!(content in input);
+    let fields = syn::punctuated::Punctuated::<Ident, Token![,]>::parse_terminated(&content)?;
+    if fields.is_empty() {
+        return Err(syn::Error::new(
+            paren.span.join(),
+            "expected at least one field",
+        ));
+    }
+
+    let mut seen = BTreeSet::new();
+    for (n, field) in fields.iter().enumerate() {
+        if n == MAX_FIELDS {
+            return Err(syn::Error::new(
+                field.span(),
+                format!("at most {MAX_FIELDS} fields"),
+            ));
+        }
+
+        if !seen.insert(field) {
+            return Err(syn::Error::new(
+                field.span(),
+                format!("`{field}` given twice"),
+            ));
+        }
+    }
+
+    Ok(fields.into_iter().collect())
 }
 
 #[derive(Default)]
@@ -67,6 +122,10 @@ pub struct QueryAttr {
     /// `entity = T as name`: an alias for the first source of a join.
     pub entity_alias: Option<Ident>,
     pub joins: Vec<JoinSpec>,
+    /// An upsert's `on` or `on_constraint`, with the key's span.
+    pub upsert_target: Option<(UpsertTarget, Span)>,
+    /// An upsert's `update` or `do_nothing`, with the key's span.
+    pub upsert_action: Option<(UpsertAction, Span)>,
     /// Span of the whole attribute, for errors about combinations.
     pub span: Option<Span>,
 }
@@ -109,15 +168,40 @@ impl Parse for QueryAttr {
                     "insert" => Some(Crud::Insert),
                     "update" => Some(Crud::Update),
                     "delete" => Some(Crud::Delete),
+                    "upsert" => Some(Crud::Upsert),
                     "returning" => {
+                        if attr.returning {
+                            return Err(syn::Error::new(key.span(), "`returning` given twice"));
+                        }
+
                         attr.returning = true;
+                        None
+                    }
+                    "do_nothing" => {
+                        match &attr.upsert_action {
+                            Some((UpsertAction::Nothing, _)) => {
+                                return Err(syn::Error::new(
+                                    key.span(),
+                                    "`do_nothing` given twice",
+                                ));
+                            }
+                            Some((UpsertAction::Update(_), _)) => {
+                                return Err(syn::Error::new(
+                                    key.span(),
+                                    "only one of `update = ..` and `do_nothing`",
+                                ));
+                            }
+                            None => {}
+                        }
+
+                        attr.upsert_action = Some((UpsertAction::Nothing, key.span()));
                         None
                     }
                     _ => {
                         return Err(syn::Error::new(
                             key.span(),
-                            "unknown `query` flag; expected `get`, `insert`, `update`, `delete` or `returning` \
-                             (or a `key = value`)",
+                            "unknown `query` flag; expected `get`, `insert`, `update`, `delete`, `upsert`, \
+                             `returning` or `do_nothing` (or a `key = value`)",
                         ));
                     }
                 };
@@ -125,7 +209,7 @@ impl Parse for QueryAttr {
                     if attr.crud.is_some() {
                         return Err(syn::Error::new(
                             key.span(),
-                            "only one of `get`, `insert`, `update`, `delete`",
+                            "only one of `get`, `insert`, `update`, `delete`, `upsert`",
                         ));
                     }
 
@@ -204,10 +288,37 @@ impl Parse for QueryAttr {
                     attr.entity = Some(input.parse()?);
                     attr.entity_alias = parse_alias(input)?;
                 }
+                "on" | "on_constraint" => {
+                    if attr.upsert_target.is_some() {
+                        return Err(syn::Error::new(
+                            key.span(),
+                            "only one of `on = ..` and `on_constraint = ..`",
+                        ));
+                    }
+
+                    let target = if name == "on" {
+                        UpsertTarget::Fields(parse_fields(input)?)
+                    } else {
+                        UpsertTarget::Constraint(input.parse()?)
+                    };
+                    attr.upsert_target = Some((target, key.span()));
+                }
+                "update" => {
+                    if attr.upsert_action.is_some() {
+                        return Err(syn::Error::new(
+                            key.span(),
+                            "only one of `update = ..` and `do_nothing`",
+                        ));
+                    }
+
+                    attr.upsert_action =
+                        Some((UpsertAction::Update(parse_fields(input)?), key.span()));
+                }
                 _ => {
                     return Err(syn::Error::new(
                         key.span(),
-                        "unknown `query` key; expected `filter`, `inner_join`, `left_join`, `order_by`, `limit`, `offset`, `sql` or `entity`",
+                        "unknown `query` key; expected `filter`, `inner_join`, `left_join`, `order_by`, `limit`, \
+                         `offset`, `sql`, `entity`, `on`, `on_constraint` or `update`",
                     ));
                 }
             }
@@ -239,7 +350,7 @@ impl Parse for QueryAttr {
         if attr.crud.is_some() && !attr.joins.is_empty() {
             return Err(syn::Error::new(
                 attr.span.unwrap(),
-                "`get`, `insert`, `update` and `delete` work on one entity; joins are for selects",
+                "`get`, `insert`, `update`, `delete` and `upsert` work on one entity; joins are for selects",
             ));
         }
 
@@ -254,8 +365,48 @@ pub(crate) fn validate_crud(attr: &QueryAttr) -> syn::Result<()> {
         || attr.limit.is_some()
         || attr.offset.is_some()
         || attr.sql.is_some();
+    let upsert = matches!(attr.crud, Some((Crud::Upsert, _)));
+    if !upsert {
+        let stray = attr
+            .upsert_target
+            .as_ref()
+            .map(|(_, s)| *s)
+            .or(attr.upsert_action.as_ref().map(|(_, s)| *s));
+        if let Some(s) = stray {
+            return Err(syn::Error::new(
+                s,
+                "`on`, `on_constraint`, `update = ..` and `do_nothing` apply to `upsert`",
+            ));
+        }
+    }
+
     match attr.crud {
-        None if attr.returning => Err(syn::Error::new(span, "`returning` applies to `insert`")),
+        None if attr.returning => Err(syn::Error::new(
+            span,
+            "`returning` applies to `insert` and `upsert`",
+        )),
+        Some((Crud::Upsert, s)) => {
+            if has_select_keys || attr.filter.is_some() {
+                Err(syn::Error::new(
+                    s,
+                    "`upsert` cannot be combined with `filter`, `order_by`, `limit`, `offset` or `sql`",
+                ))
+            } else if attr.upsert_target.is_none() {
+                Err(syn::Error::new(
+                    s,
+                    "an `upsert` names its conflict target: `on = field`, `on = (a, b)` or \
+                     `on_constraint = \"name\"`",
+                ))
+            } else if attr.upsert_action.is_none() {
+                Err(syn::Error::new(
+                    s,
+                    "an `upsert` says what a conflict does: `update = field`, `update = (a, b)` or \
+                     `do_nothing`",
+                ))
+            } else {
+                Ok(())
+            }
+        }
         None => Ok(()),
         Some((Crud::Delete, s)) => {
             if has_select_keys || attr.returning {
@@ -277,7 +428,7 @@ pub(crate) fn validate_crud(attr: &QueryAttr) -> syn::Result<()> {
                 Crud::Get => "get",
                 Crud::Insert => "insert",
                 Crud::Update => "update",
-                Crud::Delete => unreachable!(),
+                Crud::Delete | Crud::Upsert => unreachable!(),
             };
             if has_select_keys || attr.filter.is_some() {
                 Err(syn::Error::new(

@@ -6,6 +6,8 @@
 use rupa::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub mod allocs;
+
 /// A JSON column.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Prefs {
@@ -37,7 +39,7 @@ pub struct NewUser {
 }
 
 /// A dyn-compatible repository, as an application would inject it.
-#[repository(dynamic_dispatch)]
+#[repository]
 pub trait Users: Send + Sync {
     #[query(get)]
     async fn by_id(&self, id: i64) -> Result<Option<User>, rupa::DynError>;

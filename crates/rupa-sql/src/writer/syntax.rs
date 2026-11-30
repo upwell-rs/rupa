@@ -17,7 +17,35 @@ pub(crate) enum NullsOrdering {
     Emulate,
 }
 
+/// How a dialect writes an upsert.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UpsertSyntax {
+    /// `INSERT INTO t AS existing .. ON CONFLICT (..) DO UPDATE SET .. / DO
+    /// NOTHING`, reading the existing row through the target's alias and
+    /// the proposed row as `EXCLUDED`. The alias keeps a table named
+    /// `excluded` unambiguous.
+    OnConflict {
+        /// The target table's alias, unquoted.
+        existing: &'static str,
+        /// Whether `ON CONFLICT ON CONSTRAINT name` exists.
+        constraint_target: bool,
+        /// A `RETURNING` expression that is true for an inserted row and
+        /// false for an updated one, if the dialect has one.
+        inserted: Option<&'static str>,
+    },
+    /// `INSERT .. VALUES .. AS alias ON DUPLICATE KEY UPDATE ..`, reading the
+    /// proposed row through the alias and the existing one through the
+    /// table name, since MySQL cannot alias the target. No conflict target.
+    DuplicateKey {
+        /// The row alias, quoted.
+        alias: &'static str,
+    },
+}
+
 pub(crate) trait Syntax {
+    /// How the dialect writes an upsert.
+    fn upsert(&self) -> UpsertSyntax;
+
     /// Writes the placeholder for 1-based parameter `n`.
     fn placeholder(&self, n: usize, out: &mut String);
 
@@ -36,6 +64,14 @@ pub(crate) trait Syntax {
 
     /// `inner` (already rendered) converted to `ty`.
     fn cast(&self, inner: &str, ty: SqlType) -> Result<String, RenderError>;
+
+    /// Written before the operand of a cast to text of at most `len`
+    /// characters, which keeps the first `len` characters of longer text.
+    fn varchar_cast_open(&self, out: &mut String);
+
+    /// Written after the operand of a cast to text of at most `len`
+    /// characters.
+    fn varchar_cast_close(&self, len: u32, out: &mut String);
 
     /// Writes a path into the already-rendered JSON column `column`.
     /// `as_text` must give SQL `NULL` for a missing key or a JSON `null`.

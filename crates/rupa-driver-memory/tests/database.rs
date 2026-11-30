@@ -2,14 +2,15 @@
 //! registry like any other driver.
 
 use rupa::{DbConfig, Driver, Registry};
-use rupa_conformance::{Item, Note, Review};
+use rupa_conformance::{Document, Item, Note, Review};
 use rupa_driver_memory::MemoryDriver;
 
 fn registry() -> Registry {
     Registry::new().with(MemoryDriver::new().setup(|db| {
         db.register::<Item>()
             .register::<Note>()
-            .register::<Review>();
+            .register::<Review>()
+            .register::<Document>();
     }))
 }
 

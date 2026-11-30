@@ -13,7 +13,8 @@ thiserror.workspace = true
 hashlink.workspace = true
 
 [dev-dependencies]
-rupa-core = { workspace = true, features = ["chrono", "uuid"] }
+rupa-core = { workspace = true, features = ["chrono", "uuid", "decimal"] }
+rust_decimal.workspace = true
 insta.workspace = true
 serde.workspace = true
 serde_json.workspace = true

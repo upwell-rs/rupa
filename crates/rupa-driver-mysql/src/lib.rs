@@ -1,4 +1,4 @@
-//! Synchronous RUPA executor on the [`mysql`] crate (MySQL 8.0+).
+//! Synchronous RUPA executor on the [`mysql`] crate (MySQL 8.0.19+).
 //!
 //! - [`MySqlExecutor`] wraps one `mysql::Conn`.
 //! - With the `pool` feature, [`MySqlPool`] pools them (on `r2d2`).
@@ -19,28 +19,49 @@
 //!
 //! # Transactions
 //!
-//! [`MySqlExecutor`] is a [`TxConnection`]: `begin` returns a [`MySqlTx`];
-//! nested `begin` opens a savepoint; a dropped `MySqlTx` rolls back
-//! immediately (or, if that fails, before the next statement).
-//! Transaction-control statements that render as several statements (an
-//! isolation level plus `START TRANSACTION`) are sent one by one, since the
-//! driver doesn't use the multi-statement protocol.
+//! [`MySqlExecutor`] is a [`TxConnection`] and [`Transactional`]: `begin`
+//! returns a [`MySqlTx`]; nested `begin` opens a savepoint; a dropped
+//! `MySqlTx` rolls back immediately (or, if that fails, before the next
+//! statement). Transaction-control statements that render as several
+//! statements (an isolation level plus `START TRANSACTION`) are sent one by
+//! one, since the driver doesn't use the multi-statement protocol.
+//!
+//! # Advisory locks
+//!
+//! Advisory locks (`rupa_core::lock`) are MySQL named locks (`GET_LOCK`),
+//! which belong to the session. The executor releases a transaction-scoped
+//! one (`RELEASE_LOCK`) right after its transaction commits or rolls back,
+//! or the savepoint it was taken in is rolled back, so it behaves like
+//! PostgreSQL's `pg_advisory_xact_lock`.
+//!
+//! # Sharing
+//!
+//! A `mysql::Conn` runs one statement at a time through `&mut`, so the
+//! executor holds it behind a mutex, taken for each statement. That makes a
+//! single executor, and a transaction on it, shareable by reference; prefer
+//! [`MySqlPool`] when several threads query concurrently.
 
 #![warn(missing_docs)]
 
 #[cfg(feature = "dynamic")]
 mod driver;
 mod error;
+#[cfg(feature = "migrations")]
+mod migrations;
 #[cfg(feature = "pool")]
 pub mod pool;
 mod value;
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use mysql::prelude::Queryable;
-use rupa_core::MySql;
-use rupa_core::exec::{Executor, Outcome};
+use rupa_core::exec::{Engine, Executor, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
+use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
-use rupa_core::tx::{PendingRollback, Tx, TxConnection};
+use rupa_core::tx::{PendingRollback, Transactional, Tx, TxConnection, TxOptions, TxSlot};
+use rupa_core::{DialectId, MySql};
+use rupa_sql::script::{Backslash, Grammar, Script};
 
 #[cfg(feature = "dynamic")]
 pub use driver::MySqlDriver;
@@ -49,9 +70,13 @@ pub use error::MySqlError;
 pub use pool::{MySqlConn, MySqlManager, MySqlPool, MySqlPoolTx};
 use value::{MyRows, to_mysql};
 
+/// How [`MySqlExecutor::script`] reads a script: the session's `sql_mode`
+/// may have been changed by the script or the caller, so it is not assumed.
+const SCRIPT: Grammar = Grammar::MySql(Backslash::Unknown);
+
 /// A transaction (or savepoint) on a [`MySqlExecutor`]. Rolled back when
 /// dropped without `commit`.
-pub type MySqlTx<'t> = Tx<&'t mut MySqlExecutor>;
+pub type MySqlTx<'t> = Tx<&'t MySqlExecutor>;
 
 /// Adds the connection setting RUPA relies on (`CLIENT_FOUND_ROWS`; see the
 /// crate docs) to `opts`.
@@ -62,20 +87,28 @@ pub fn found_rows(opts: impl Into<mysql::Opts>) -> mysql::OptsBuilder {
     mysql::OptsBuilder::from_opts(opts).additional_capabilities(flags)
 }
 
-/// Executes queries on a `mysql::Conn`.
+/// Executes queries on a `mysql::Conn`, one statement at a time.
 pub struct MySqlExecutor {
-    conn: mysql::Conn,
+    conn: Mutex<mysql::Conn>,
     dialect: MySql,
     pending: PendingRollback,
+    locks: LockState,
+    slot: TxSlot,
+    #[cfg(feature = "migrations")]
+    migration: rupa_migrate::protocol::mysql::State,
 }
 
 impl MySqlExecutor {
     /// Wraps a connection opened with `CLIENT_FOUND_ROWS` (see [`found_rows`]).
     pub fn new(conn: mysql::Conn) -> Self {
         Self {
-            conn,
+            conn: Mutex::new(conn),
             dialect: MySql,
             pending: PendingRollback::default(),
+            locks: LockState::new(DialectId::MySql),
+            slot: TxSlot::default(),
+            #[cfg(feature = "migrations")]
+            migration: rupa_migrate::protocol::mysql::State::default(),
         }
     }
 
@@ -87,19 +120,57 @@ impl MySqlExecutor {
     /// The underlying connection. Statements sent through it directly bypass
     /// the pending-rollback check; call [`clean`](TxConnection::clean) first.
     pub fn connection(&mut self) -> &mut mysql::Conn {
-        &mut self.conn
+        self.conn.get_mut().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The underlying connection.
     pub fn into_inner(self) -> mysql::Conn {
         self.conn
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Runs a `;`-separated script statement by statement (no
-    /// multi-statement protocol). For DDL and fixtures; values are not bound.
-    pub fn script(&mut self, sql: &str) -> Result<(), MySqlError> {
-        for statement in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-            self.conn.query_drop(statement)?;
+    /// Runs a script statement by statement (no multi-statement protocol).
+    /// For DDL and fixtures; values are not bound.
+    ///
+    /// The script is split as the `mysql` client does: `;` inside quotes,
+    /// quoted identifiers and comments stays in its statement, and
+    /// `DELIMITER` lines set another terminator for routine and trigger
+    /// bodies. Whatever cannot be split exactly fails with
+    /// [`MySqlError::Script`] before anything is sent: an unterminated quote,
+    /// a `BEGIN … END` body without `DELIMITER` lines, and a backslash right
+    /// before a closing quote, since the session's `NO_BACKSLASH_ESCAPES`
+    /// decides where that string ends (double the quote instead).
+    pub fn script(&self, sql: &str) -> Result<(), MySqlError> {
+        script(&mut self.lock(), sql)
+    }
+
+    /// The connection, for one statement. A statement that panicked leaves
+    /// no state behind the lock (a transaction it was in rolls back when
+    /// unwinding drops it), so a poisoned lock is still usable.
+    fn lock(&self) -> MutexGuard<'_, mysql::Conn> {
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sends the rollback a dropped transaction owes, then the lock
+    /// releases, on the locked `conn`. Fails on a poisoned connection.
+    fn clean_on(&self, conn: &mut mysql::Conn) -> Result<(), MySqlError> {
+        self.rollback_owed(conn)?;
+        self.locks
+            .flush(|release| self.run_on(conn, release, Expect::Exists).map(drop))
+    }
+
+    /// Sends the rollback a dropped transaction owes, on the locked `conn`.
+    /// Fails on a poisoned connection.
+    fn rollback_owed(&self, conn: &mut mysql::Conn) -> Result<(), MySqlError> {
+        self.locks.usable()?;
+
+        if let Some(statement) = self.pending.statement() {
+            let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
+
+            script(conn, &sql)?;
+            self.pending.clear(statement);
+            self.locks.after_control(&statement);
         }
 
         Ok(())
@@ -111,8 +182,23 @@ impl MySqlExecutor {
     /// `exec*` prepares through the connection's statement cache.
     ///
     /// Dropping the iterator drains the remaining rows.
-    fn run(&mut self, statement: &Statement, expect: Expect) -> Result<Outcome, MySqlError> {
-        self.clean()?;
+    fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, MySqlError> {
+        let mut conn = self.lock();
+
+        self.clean_on(&mut conn)?;
+        let sending = self.locks.before(statement);
+        let result = self.run_on(&mut conn, statement, expect);
+
+        sending.after(result)
+    }
+
+    /// Runs `statement` on the locked `conn`.
+    fn run_on(
+        &self,
+        conn: &mut mysql::Conn,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Result<Outcome, MySqlError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let params = if rendered.params.is_empty() {
             mysql::Params::Empty
@@ -126,13 +212,13 @@ impl MySqlExecutor {
             )
         };
         if expect == Expect::Affected {
-            self.conn.exec_drop(&*rendered.sql, params)?;
-            return Ok(Outcome::Affected(self.conn.affected_rows()));
+            conn.exec_drop(&*rendered.sql, params)?;
+            return Ok(Outcome::Affected(conn.affected_rows()));
         }
 
         let limit = expect.fetch_limit().unwrap_or(usize::MAX);
         let mut rows = Vec::new();
-        for row in self.conn.exec_iter(&*rendered.sql, params)? {
+        for row in conn.exec_iter(&*rendered.sql, params)? {
             if rows.len() == limit {
                 break;
             }
@@ -144,13 +230,29 @@ impl MySqlExecutor {
     }
 }
 
+/// Runs a script on `conn`, statement by statement, once all of it split.
+fn script(conn: &mut mysql::Conn, sql: &str) -> Result<(), MySqlError> {
+    for statement in Script::parse(sql, SCRIPT)?.statements() {
+        conn.query_drop(statement)?;
+    }
+
+    Ok(())
+}
+
+/// The connection id is left out while a statement holds the connection.
 impl std::fmt::Debug for MySqlExecutor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let connection_id = self.conn.try_lock().ok().map(|conn| conn.connection_id());
+
         f.debug_struct("MySqlExecutor")
-            .field("connection_id", &self.conn.connection_id())
-            .field("dirty", &self.pending.is_pending())
+            .field("connection_id", &connection_id)
+            .field("dirty", &self.is_dirty())
             .finish_non_exhaustive()
     }
+}
+
+impl Engine for MySqlExecutor {
+    type Completion = Immediate;
 }
 
 impl Executor for MySqlExecutor {
@@ -161,33 +263,68 @@ impl Executor for MySqlExecutor {
         &self.dialect
     }
 
-    fn execute(&mut self, statement: &Statement, expect: Expect) -> Result<Outcome, MySqlError> {
-        self.run(statement, expect)
+    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, MySqlError> {
+        #[cfg(feature = "migrations")]
+        self.migration.outside_run()?;
+
+        self.dispatch(statement, expect)
     }
 }
 
 impl TxConnection for MySqlExecutor {
-    fn control(&mut self, statement: TxStatement) -> Result<(), MySqlError> {
-        self.clean()?;
+    /// Owed lock releases are sent after `statement`, never before it: a
+    /// release that fails once the transaction ended must not report it
+    /// as failed. It stays owed or poisons the connection, which stays
+    /// dirty for its pool.
+    fn control(&self, statement: TxStatement) -> Result<(), MySqlError> {
+        let mut conn = self.lock();
+
+        self.rollback_owed(&mut conn)?;
+
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
-        self.script(&sql)
+
+        script(&mut conn, &sql)?;
+        self.locks.after_control(&statement);
+        self.locks.flush_after_control(|release| {
+            self.run_on(&mut conn, release, Expect::Exists).map(drop)
+        });
+
+        Ok(())
     }
 
-    fn defer_rollback(&mut self, depth: u32) {
+    fn defer_rollback(&self, depth: u32) {
         self.pending.defer(depth);
     }
 
-    fn is_dirty(&self) -> bool {
-        self.pending.is_pending()
+    fn defer_unlock(&self, key: LockKey) {
+        self.locks.defer(key);
     }
 
-    fn clean(&mut self) -> Result<(), MySqlError> {
-        if let Some(statement) = self.pending.statement() {
-            let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
-            self.script(&sql)?;
-            self.pending.clear();
+    fn poison(&self) {
+        self.locks.poison();
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.pending.is_pending() || self.locks.is_pending()
+    }
+
+    fn clean(&self) -> Result<(), MySqlError> {
+        if !self.is_dirty() {
+            return Ok(());
         }
 
-        Ok(())
+        self.clean_on(&mut self.lock())
+    }
+
+    fn slot(&self) -> &TxSlot {
+        &self.slot
+    }
+}
+
+impl Transactional for MySqlExecutor {
+    type Tx<'t> = MySqlTx<'t>;
+
+    fn begin_with(&self, options: TxOptions) -> Result<MySqlTx<'_>, MySqlError> {
+        Tx::begin(self, options)
     }
 }

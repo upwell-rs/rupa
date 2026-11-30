@@ -1,0 +1,44 @@
+---
+source: crates/rupa-sql/tests/locks.rs
+assertion_line: 79
+expression: cases(&Postgres)
+---
+-- transaction, wait
+SELECT true FROM pg_advisory_xact_lock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)
+-- transaction, try
+SELECT pg_try_advisory_xact_lock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)
+-- session, wait
+SELECT true FROM pg_advisory_lock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)
+-- session, try
+SELECT pg_try_advisory_lock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)
+-- transaction, timeout 1.5s
+SELECT set_config('lock_timeout', t.previous, true) IS NOT NULL FROM (SELECT p.previous, set_config('lock_timeout', CAST(CAST($1 AS int8) AS text), true) AS applied FROM (SELECT current_setting('lock_timeout') AS previous OFFSET 0) AS p OFFSET 0) AS t, LATERAL (SELECT pg_advisory_xact_lock($2, $3) WHERE t.applied IS NOT NULL OFFSET 0) AS l
+  1 = I64(1500)
+  2 = I32(-274014650)
+  3 = I32(-1434195189)
+-- session, timeout 1.5s
+SELECT set_config('lock_timeout', t.previous, true) IS NOT NULL FROM (SELECT p.previous, set_config('lock_timeout', CAST(CAST($1 AS int8) AS text), true) AS applied FROM (SELECT current_setting('lock_timeout') AS previous OFFSET 0) AS p OFFSET 0) AS t, LATERAL (SELECT pg_advisory_lock($2, $3) WHERE t.applied IS NOT NULL OFFSET 0) AS l
+  1 = I64(1500)
+  2 = I32(-274014650)
+  3 = I32(-1434195189)
+-- session, timeout 1ns (rounded up)
+SELECT set_config('lock_timeout', t.previous, true) IS NOT NULL FROM (SELECT p.previous, set_config('lock_timeout', CAST(CAST($1 AS int8) AS text), true) AS applied FROM (SELECT current_setting('lock_timeout') AS previous OFFSET 0) AS p OFFSET 0) AS t, LATERAL (SELECT pg_advisory_lock($2, $3) WHERE t.applied IS NOT NULL OFFSET 0) AS l
+  1 = I64(1)
+  2 = I32(-274014650)
+  3 = I32(-1434195189)
+-- session, timeout 0 (a try)
+SELECT pg_try_advisory_lock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)
+-- release
+SELECT pg_advisory_unlock($1, $2)
+  1 = I32(-274014650)
+  2 = I32(-1434195189)

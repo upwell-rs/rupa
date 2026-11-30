@@ -1,27 +1,192 @@
-//! `#[derive(Entity)]`: the `Entity` and `FromRow` impls, plus hidden field
-//! probes that `col!` and the capability derives resolve columns through.
+//! `#[derive(Entity)]`: the `Relation`, `Entity` and `FromRow` impls, plus one typed
+//! column handle constant per field (`User::EMAIL`), through which `#[query]`,
+//! `on!`, `Joined` and the capability derives resolve columns.
 //!
 //! It grants no insert, update or delete surface; those are separate derives.
 
+use std::collections::BTreeSet;
+
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
+use syn::parse::ParseStream;
+use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Ident, LitStr};
 
-use crate::model::{self, Kind, column_expr, fields_struct_ident, option_inner};
+use crate::column;
+use crate::foreign_key::ForeignKeyDecl;
+use crate::model::{self, const_ident};
 
-/// Hidden field probes: one per field, typed by how its kind is decided.
-///
-/// Fields an `Insertable` companion must provide: neither nullable nor generated.
 pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     model::reject_generics(&input, "Entity")?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Entity")?;
     let ident = &input.ident;
     let vis = &input.vis;
-    let entity = quote!(#ident);
+    let (table, schema, unique_keys, foreign_keys) = table(&input)?;
 
+    let ids: Vec<_> = fields.iter().filter(|f| f.id).collect();
+    let id = Id::of(ident, &ids)?;
+
+    column::check_handles(ident, &fields, "#[derive(Entity)]")?;
+
+    let consts = fields.iter().map(|f| column::handle(&ms, ident, vis, f));
+    let metas = fields.iter().map(|f| column::meta(&ms, f));
+    let reads = fields.iter().enumerate().map(|(i, f)| {
+        let (fi, handle) = (&f.ident, const_ident(&f.ident));
+        quote!(#fi: Self::#handle.read(row, #i)?)
+    });
+    let encodes = fields.iter().map(|f| {
+        let (fi, handle) = (&f.ident, const_ident(&f.ident));
+        quote!(Self::#handle.encode(&self.#fi))
+    });
+
+    let required = column::insert_required(ident, vis, &fields);
+    let id_columns = ids.iter().map(|f| &f.column);
+    let Id {
+        ty: id_ty,
+        by_ref: id_ref,
+        by_ref_anon: id_ref_anon,
+        value: id_value,
+    } = id;
+    let unique_keys = unique_keys
+        .map(|keys| keys.tokens(&ms, &fields))
+        .transpose()?;
+
+    let relations = fields
+        .iter()
+        .filter_map(|f| {
+            f.references
+                .as_ref()
+                .map(|target| relation(&ms, &input, f, target))
+        })
+        .collect::<syn::Result<Vec<_>>>()?;
+    let key_relations = foreign_keys
+        .iter()
+        .map(|key| key.expand(&ms, &input, &fields))
+        .collect::<syn::Result<Vec<_>>>()?;
+    let key_references = (!key_relations.is_empty()).then(|| {
+        let references = key_relations.iter().map(|key| &key.reference);
+
+        quote! {
+            const KEY_REFERENCES: &'static [#ms::KeyReference] = &[#(#references),*];
+        }
+    });
+    let key_items = key_relations.iter().map(|key| &key.items);
+
+    Ok(quote! {
+        #(#relations)*
+
+        #(#key_items)*
+
+        impl #ident {
+            #(#consts)*
+
+            #required
+        }
+
+        impl #ms::FromRow for #ident {
+            fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
+                #ms::Result::Ok(Self { #(#reads,)* })
+            }
+        }
+
+        impl #ms::Relation for #ident {
+            const TABLE: #ms::TableRef = #ms::TableRef { schema: #schema, name: #table };
+            const ID_COLUMNS: &'static [&'static str] = &[#(#id_columns),*];
+            const COLUMNS: &'static [#ms::ColumnMeta] = &[#(#metas),*];
+            #unique_keys
+            #key_references
+        }
+
+        impl #ms::Entity for #ident {
+            type Id = #id_ty;
+            type IdRef<'a> = #id_ref;
+
+            fn id(&self) -> #id_ref_anon {
+                #id_value
+            }
+
+            fn to_values(&self) -> #ms::Vec<#ms::Value> {
+                ::std::vec![#(#encodes),*]
+            }
+        }
+    })
+}
+
+/// The id of an entity, from its `#[id]` fields: the field's type and a
+/// borrow of it for one field, tuples of them in field order for several.
+struct Id {
+    ty: TokenStream,
+    by_ref: TokenStream,
+    by_ref_anon: TokenStream,
+    value: TokenStream,
+}
+
+impl Id {
+    /// The most id columns a composite id has: the arities `IdValues` and
+    /// `IdArg` are implemented for.
+    const MAX_PARTS: usize = 4;
+
+    fn of(ident: &Ident, ids: &[&model::Field]) -> syn::Result<Self> {
+        match ids {
+            [] => Err(syn::Error::new_spanned(
+                ident,
+                "an entity needs at least one `#[id]` field",
+            )),
+            [id] => {
+                let (fi, ty) = (&id.ident, &id.ty);
+
+                Ok(Self {
+                    ty: quote!(#ty),
+                    by_ref: quote!(&'a #ty),
+                    by_ref_anon: quote!(&#ty),
+                    value: quote!(&self.#fi),
+                })
+            }
+            parts => {
+                if let Some(extra) = parts.get(Self::MAX_PARTS) {
+                    return Err(syn::Error::new(
+                        extra.ident.span(),
+                        format!(
+                            "a composite id has at most {} `#[id]` fields",
+                            Self::MAX_PARTS
+                        ),
+                    ));
+                }
+
+                if let Some(generated) = parts.iter().find(|f| f.identity) {
+                    return Err(syn::Error::new(
+                        generated.ident.span(),
+                        "`#[id(generated)]` needs a single `#[id]` field: an identity is never part of a composite key",
+                    ));
+                }
+
+                let (idents, tys): (Vec<_>, Vec<_>) =
+                    parts.iter().map(|f| (&f.ident, &f.ty)).unzip();
+
+                Ok(Self {
+                    ty: quote!((#(#tys,)*)),
+                    by_ref: quote!((#(&'a #tys,)*)),
+                    by_ref_anon: quote!((#(&#tys,)*)),
+                    value: quote!((#(&self.#idents,)*)),
+                })
+            }
+        }
+    }
+}
+
+/// The parts of `#[entity(..)]`: the table name, the schema expression
+/// (`Option<&str>`), the declared unique keys and the composite foreign keys.
+type TableAttr = (LitStr, TokenStream, Option<UniqueKeys>, Vec<ForeignKeyDecl>);
+
+/// `#[entity(table = "..", schema = "..", unique_keys(..), foreign_key(..))]`.
+fn table(input: &DeriveInput) -> syn::Result<TableAttr> {
+    let ms = model::support_path(input)?;
     let (mut table, mut schema): (Option<LitStr>, Option<LitStr>) = (None, None);
+    let mut unique_keys: Option<UniqueKeys> = None;
+    let mut foreign_keys = Vec::new();
+
     for attr in &input.attrs {
         if attr.path().is_ident("entity") {
             attr.parse_nested_meta(|m| {
@@ -29,9 +194,22 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
                     table = Some(m.value()?.parse()?);
                 } else if m.path.is_ident("schema") {
                     schema = Some(m.value()?.parse()?);
+                } else if m.path.is_ident("unique_keys") {
+                    if unique_keys.is_some() {
+                        return Err(m.error("`unique_keys(..)` is declared twice"));
+                    }
+
+                    let content;
+                    syn::parenthesized!(content in m.input);
+                    unique_keys = Some(UniqueKeys(
+                        content.parse_terminated(UniqueKeyDecl::parse, syn::Token![,])?,
+                    ));
+                } else if m.path.is_ident("foreign_key") {
+                    foreign_keys.push(ForeignKeyDecl::parse(&m)?);
                 } else {
                     return Err(m.error(
-                        "unknown `entity` option; expected `table = \"..\"` or `schema = \"..\"`",
+                        "unknown `entity` option; expected `table = \"..\"`, `schema = \"..\"`, \
+                         `unique_keys(..)` or `foreign_key(..)`",
                     ));
                 }
 
@@ -42,7 +220,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
 
     let table = table.ok_or_else(|| {
         syn::Error::new_spanned(
-            ident,
+            &input.ident,
             "missing `#[entity(table = \"...\")]`: the table name is never inferred",
         )
     })?;
@@ -51,124 +229,142 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         None => quote!(#ms::Option::None),
     };
 
-    let ids: Vec<_> = fields.iter().filter(|f| f.id).collect();
-    let id = match ids.as_slice() {
-        [id] => *id,
-        [] => {
-            return Err(syn::Error::new_spanned(
-                ident,
-                "an entity needs exactly one `#[id]` field",
-            ));
-        }
-        [_, second, ..] => {
-            return Err(syn::Error::new(
-                second.ident.span(),
-                "composite ids (several `#[id]` fields) are not supported yet",
-            ));
-        }
-    };
-    let (id_ident, id_ty, id_column, id_name) = (&id.ident, &id.ty, &id.column, &id.name);
+    Ok((table, schema, unique_keys, foreign_keys))
+}
 
-    let fields_ty = fields_struct_ident(ident);
-    let mut probe_fields = Vec::new();
-    let mut probe_inits = Vec::new();
-    for f in &fields {
-        let (fi, ty, col) = (&f.ident, &f.ty, &f.column);
-        let probe_ty = match (f.kind, option_inner(ty)) {
-            (Kind::Infer, _) => quote!(#ms::Probe<#ident, #ty>),
-            (Kind::Scalar, _) => quote!(#ms::ScalarProbe<#ident, #ty>),
-            (Kind::Json, Some(inner)) => quote!(#ms::NullableJsonProbe<#ident, #inner>),
-            (Kind::Json, None) => quote!(#ms::JsonProbe<#ident, #ty>),
+/// `unique_keys(field, (a, b), "name" = (a, b))`: every unique key besides
+/// the primary key, by field. Declaring the list promises it is complete,
+/// which is what lets MySQL upsert on one of them.
+struct UniqueKeys(Punctuated<UniqueKeyDecl, syn::Token![,]>);
+
+/// One declared unique key: an optional constraint name and its fields.
+struct UniqueKeyDecl {
+    name: Option<LitStr>,
+    fields: Vec<Ident>,
+}
+
+impl UniqueKeyDecl {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        if input.peek(Ident) && input.peek2(syn::Token![=]) {
+            let name: Ident = input.parse()?;
+            return Err(syn::Error::new(
+                name.span(),
+                "a unique key is `field`, `(a, b)` or `\"name\" = (a, b)`; a constraint name is a string",
+            ));
+        }
+
+        let name = if input.peek(LitStr) {
+            let name = input.parse()?;
+            input.parse::<syn::Token![=]>()?;
+
+            Some(name)
+        } else {
+            None
         };
-        probe_fields.push(quote!(pub #fi: #probe_ty));
-        probe_inits.push(quote!(#fi: <#probe_ty>::new(#col)));
+        let fields = if input.peek(syn::token::Paren) {
+            let content;
+            let paren = syn::parenthesized!(content in input);
+            let fields = Punctuated::<Ident, syn::Token![,]>::parse_terminated(&content)?;
+            if fields.is_empty() {
+                return Err(syn::Error::new(
+                    paren.span.join(),
+                    "a unique key needs at least one field",
+                ));
+            }
+
+            fields.into_iter().collect()
+        } else {
+            vec![input.parse()?]
+        };
+
+        Ok(Self { name, fields })
+    }
+}
+
+impl UniqueKeys {
+    /// Refuses a key that repeats a field, the primary key, or another key
+    /// (as a set of fields), and a constraint name used twice. Each error is
+    /// on the offending identifier.
+    fn validate(&self, fields: &[model::Field]) -> syn::Result<()> {
+        let primary: BTreeSet<String> = fields
+            .iter()
+            .filter(|f| f.id)
+            .map(|f| f.ident.to_string())
+            .collect();
+        let mut keys = BTreeSet::new();
+        let mut names = BTreeSet::new();
+
+        for key in &self.0 {
+            let mut set = BTreeSet::new();
+            for field in &key.fields {
+                if !set.insert(field.to_string()) {
+                    return Err(syn::Error::new(
+                        field.span(),
+                        format!("`{field}` is in this unique key twice"),
+                    ));
+                }
+            }
+
+            let first = key.name.as_ref().map_or(key.fields[0].span(), LitStr::span);
+            if set == primary {
+                return Err(syn::Error::new(
+                    first,
+                    "this unique key is the primary key, which is always unique; leave it out",
+                ));
+            }
+
+            if !keys.insert(set) {
+                return Err(syn::Error::new(first, "this unique key is declared twice"));
+            }
+
+            if let Some(name) = &key.name
+                && !names.insert(name.value())
+            {
+                return Err(syn::Error::new(
+                    name.span(),
+                    format!("the constraint name `{}` is used twice", name.value()),
+                ));
+            }
+        }
+
+        Ok(())
     }
 
-    let column = |f: &model::Field| column_expr(&ms, &entity, &f.ident, f.span());
+    /// `const UNIQUE_KEYS`, with each field resolved to its column.
+    fn tokens(&self, ms: &TokenStream, fields: &[model::Field]) -> syn::Result<TokenStream> {
+        let keys = self
+            .0
+            .iter()
+            .map(|key| {
+                let columns = key
+                    .fields
+                    .iter()
+                    .map(|ident| {
+                        let field = fields.iter().find(|f| f.ident == *ident).ok_or_else(|| {
+                            syn::Error::new(
+                                ident.span(),
+                                format!("`unique_keys` names `{ident}`, which is not a field"),
+                            )
+                        })?;
 
-    let metas = fields.iter().map(|f| {
-        let (c, name) = (column(f), &f.name);
-        let meta = quote_spanned!(f.span()=> #c.meta(#name));
-        if f.generated {
-            quote!(#meta.generated())
-        } else {
-            meta
-        }
-    });
-    let reads = fields.iter().enumerate().map(|(i, f)| {
-        let (fi, c) = (&f.ident, column(f));
-        quote!(#fi: #c.read(row, #i)?)
-    });
-    let encodes = fields.iter().map(|f| {
-        let (fi, c) = (&f.ident, column(f));
-        quote!(#c.encode(&self.#fi))
-    });
+                        Ok(&field.column)
+                    })
+                    .collect::<syn::Result<Vec<_>>>()?;
+                let name = match &key.name {
+                    Some(name) => quote!(#ms::Option::Some(#name)),
+                    None => quote!(#ms::Option::None),
+                };
 
-    let required = fields.iter().filter(|f| !f.generated && option_inner(&f.ty).is_none()).map(|f| {
-        let name = &f.name;
-        let message = format!(
-            "this Insertable struct is missing field `{name}` of `{ident}`, which is neither nullable nor generated; \
-             add the field, or mark it `#[column(generated)]` on `{ident}` if the database supplies it"
-        );
-        quote!((#name, #message))
-    });
+                Ok(quote!(#ms::UniqueKey { name: #name, columns: &[#(#columns),*] }))
+            })
+            .collect::<syn::Result<Vec<_>>>()?;
+        self.validate(fields)?;
 
-    let relations = fields
-        .iter()
-        .filter_map(|f| {
-            f.references
-                .as_ref()
-                .map(|target| relation(&ms, &input, f, target))
+        Ok(quote! {
+            const UNIQUE_KEYS: #ms::Option<&'static [#ms::UniqueKey]> =
+                #ms::Option::Some(&[#(#keys),*]);
         })
-        .collect::<syn::Result<Vec<_>>>()?;
-
-    Ok(quote! {
-        #(#relations)*
-
-        #[doc(hidden)]
-        #[allow(non_camel_case_types, non_snake_case)]
-        #vis struct #fields_ty {
-            #(#probe_fields,)*
-        }
-
-        impl #ident {
-            #[doc(hidden)]
-            #vis const fn __rupa_fields() -> #fields_ty {
-                #fields_ty { #(#probe_inits,)* }
-            }
-
-            #[doc(hidden)]
-            #vis const __RUPA_INSERT_REQUIRED: &'static [(&'static str, &'static str)] = &[#(#required,)*];
-
-            #[doc(hidden)]
-            #vis const __RUPA_ID_FIELD: &'static str = #id_name;
-        }
-
-        impl #ms::FromRow for #ident {
-            fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
-                #ms::Result::Ok(Self { #(#reads,)* })
-            }
-        }
-
-        impl #ms::Entity for #ident {
-            type Id = #id_ty;
-            const TABLE: #ms::TableRef = #ms::TableRef { schema: #schema, name: #table };
-            const ID_COLUMNS: &'static [&'static str] = &[#id_column];
-
-            fn columns() -> &'static [#ms::ColumnMeta] {
-                static COLUMNS: #ms::OnceLock<#ms::Vec<#ms::ColumnMeta>> = #ms::OnceLock::new();
-                COLUMNS.get_or_init(|| ::std::vec![#(#metas),*])
-            }
-
-            fn id(&self) -> &#id_ty {
-                &self.#id_ident
-            }
-
-            fn to_values(&self) -> #ms::Vec<#ms::Value> {
-                ::std::vec![#(#encodes),*]
-            }
-        }
-    })
+    }
 }
 
 /// A `#[column(references = Target)]` field: a type check, a marker type, the
@@ -180,7 +376,6 @@ fn relation(
     f: &model::Field,
     target: &syn::Path,
 ) -> syn::Result<TokenStream> {
-    let (ident, vis) = (&input.ident, &input.vis);
     let (ty, column) = (&f.ty, &f.column);
     let name = match &f.relation {
         Some(name) => name.clone(),
@@ -203,47 +398,98 @@ fn relation(
             Ident::new(base, f.ident.span())
         }
     };
-    let marker = format_ident!("__RupaRel{}_{}", ident, name);
-    let doc = format!(
-        "The relation through `{}`, for `join::<..>().inner_via(..)`.",
-        f.name
-    );
     let span = target.span();
-    Ok(quote_spanned! {span=>
+
+    Ok(relation_items(
+        ms,
+        input,
+        &Relation {
+            name: &name,
+            through: &f.name,
+            target,
+            check: quote_spanned! {span=>
+                fn check<F: #ms::RefersTo<<#target as #ms::Referenced>::Id>>() {}
+                let _ = check::<#ty>;
+            },
+            forward: quote_spanned! {span=>
+                #ms::relation_on(
+                    #ms::ColumnRef::of(new, #column),
+                    earlier,
+                    <#target as #ms::Relation>::ID_COLUMNS,
+                )
+            },
+            reverse: quote_spanned! {span=>
+                #ms::relation_on(
+                    #ms::ColumnRef::of(earlier, #column),
+                    new,
+                    <#target as #ms::Relation>::ID_COLUMNS,
+                )
+            },
+        },
+    ))
+}
+
+/// A declared relation of an entity onto `target`: its accessor `name`, the
+/// fields it goes `through` (for the docs), the type check of those fields,
+/// and the `ON` conditions joining forward (`new` holds the reference) and in
+/// reverse (`earlier` holds it).
+pub(crate) struct Relation<'a> {
+    pub(crate) name: &'a Ident,
+    pub(crate) through: &'a str,
+    pub(crate) target: &'a syn::Path,
+    pub(crate) check: TokenStream,
+    pub(crate) forward: TokenStream,
+    pub(crate) reverse: TokenStream,
+}
+
+/// The items of a declared relation: the type check, a marker type, the two
+/// `JoinTo` impls (this entity joined onto the target, and the reverse), and
+/// the relation accessor.
+pub(crate) fn relation_items(
+    ms: &TokenStream,
+    input: &DeriveInput,
+    relation: &Relation<'_>,
+) -> TokenStream {
+    let (ident, vis) = (&input.ident, &input.vis);
+    let Relation {
+        name,
+        through,
+        target,
+        check,
+        forward,
+        reverse,
+    } = relation;
+    let marker = format_ident!("__RupaRel{}_{}", ident, name);
+    let doc = format!("The relation through `{through}`, for `join::<..>().inner_via(..)`.");
+    let span = target.span();
+
+    quote_spanned! {span=>
         #[doc(hidden)]
         #[allow(non_camel_case_types)]
         #vis struct #marker;
 
         const _: () = {
-            fn check<F: #ms::RefersTo<<#target as #ms::Entity>::Id>>() {}
-            let _ = check::<#ty>;
+            #check
         };
 
         impl #ms::JoinTo<#target, #ms::Fwd, #marker> for #ident {
             fn on(new: #ms::SourceId, earlier: #ms::SourceId) -> #ms::ExprNode {
-                #ms::relation_on(
-                    #ms::ColumnRef::of(new, #column),
-                    earlier,
-                    <#target as #ms::Entity>::ID_COLUMNS,
-                )
+                #forward
             }
         }
 
         impl #ms::JoinTo<#ident, #ms::Rev, #marker> for #target {
             fn on(new: #ms::SourceId, earlier: #ms::SourceId) -> #ms::ExprNode {
-                #ms::relation_on(
-                    #ms::ColumnRef::of(earlier, #column),
-                    new,
-                    <#target as #ms::Entity>::ID_COLUMNS,
-                )
+                #reverse
             }
         }
 
         impl #ident {
             #[doc = #doc]
+            #[allow(dead_code, reason = "a derived accessor exists for every relation, used or not")]
             #vis const fn #name() -> #ms::Rel<#marker> {
                 #ms::Rel::new()
             }
         }
-    })
+    }
 }

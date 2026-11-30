@@ -8,11 +8,19 @@ license.workspace = true
 description = "Async RUPA executor on tokio-postgres"
 
 [features]
+# What both PostgreSQL drivers need for the shared migration protocol
+# (`PgError::Migration`, row decoding); no async migration code by itself.
+migration-protocol = ["dep:rupa-migrate", "rupa-migrate/protocol", "rupa-migrate/postgres"]
+# `rupa_migrate::asynchronous::Session` on `PgExecutor`.
+migrations = ["migration-protocol", "rupa-migrate/async"]
 default = ["chrono", "uuid"]
 # Date, time and UUID columns.
-chrono = ["dep:chrono", "rupa-core/chrono", "tokio-postgres/with-chrono-0_4", "postgres-types/with-chrono-0_4"]
-uuid = ["dep:uuid", "rupa-core/uuid", "tokio-postgres/with-uuid-1", "postgres-types/with-uuid-1"]
+chrono = ["dep:chrono", "rupa-core/chrono", "rupa-migrate?/chrono", "tokio-postgres/with-chrono-0_4", "postgres-types/with-chrono-0_4"]
+uuid = ["dep:uuid", "rupa-core/uuid", "rupa-migrate?/uuid", "tokio-postgres/with-uuid-1", "postgres-types/with-uuid-1"]
 # `PgPool` (on deadpool, spawning connections on tokio).
+# Exact decimals (`Decimal<P, S>`) as `numeric`, through rust_decimal's
+# postgres-types codec (shared with the sync driver).
+decimal = ["dep:rust_decimal", "rupa-core/decimal", "rust_decimal/db-tokio-postgres"]
 pool = ["dep:deadpool", "dep:tokio", "rupa-core/deadpool"]
 # The registry driver `PgDriver`, for run-time driver selection.
 dynamic = ["pool", "rupa-core/dynamic"]
@@ -20,6 +28,7 @@ dynamic = ["pool", "rupa-core/dynamic"]
 tls-rustls = ["dep:tokio-postgres-rustls", "dep:rustls", "dep:webpki-roots"]
 
 [dependencies]
+rupa-migrate = { workspace = true, optional = true }
 rupa-core = { workspace = true, features = ["async"] }
 hashlink.workspace = true
 rupa-sql.workspace = true
@@ -31,6 +40,7 @@ futures-util.workspace = true
 serde_json.workspace = true
 chrono = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
+rust_decimal = { workspace = true, optional = true }
 tokio-postgres-rustls = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 webpki-roots = { workspace = true, optional = true }
@@ -38,8 +48,8 @@ deadpool = { workspace = true, optional = true, features = ["rt_tokio_1"] }
 tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
-rupa-driver-tokio-postgres = { path = ".", features = ["dynamic"] }
-rupa-conformance = { path = "../rupa-conformance" }
-rupa = { path = "../rupa", features = ["tokio", "dynamic"] }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+rupa-driver-tokio-postgres = { path = ".", features = ["dynamic", "migrations", "decimal"] }
+rupa-conformance = { path = "../rupa-conformance", features = ["migrations"] }
+rupa = { path = "../rupa", features = ["tokio", "dynamic", "migrations"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 testcontainers-modules.workspace = true

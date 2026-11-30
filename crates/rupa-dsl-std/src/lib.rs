@@ -10,12 +10,21 @@
 //!
 //! Every function takes and returns expressions; arguments that carry data
 //! are bound parameters.
+//!
+//! [`lower()`] and [`upper()`] give back the [`Text`] type they are given:
+//! `lower` of a `VarChar<64>` column is an `Expr<VarChar<64>>`, so MySQL can
+//! index it, and `lower` of a `String` stays an `Expr<String>`. The length is
+//! the bound MySQL derives for the result: SQL `lower` and `upper` map case
+//! one character at a time on MySQL, on PostgreSQL with libc collations and
+//! on SQLite (ASCII only). A full Unicode mapping (PostgreSQL ICU, the memory
+//! backend) can lengthen text (`ß` to `SS`); such a result fails to decode
+//! into a `VarChar<N>` rather than being cut.
 
 #![warn(missing_docs)]
 
 use rupa_core::ir::ExprNode;
 use rupa_core::sem;
-use rupa_core::{Dialect, DialectId, DslError, Expr, ExprOps, SqlType, Value};
+use rupa_core::{Dialect, DialectId, DslError, Expr, ExprOps, SqlType, Text, Value};
 use rupa_macros::function;
 
 type Json = serde_json::Value;
@@ -69,9 +78,10 @@ fn eval_ilike(args: &[Value]) -> Result<Value, DslError> {
     })
 }
 
-/// `lower(s)`: standard SQL, available on every dialect.
+/// `lower(s)`: standard SQL, available on every dialect. Gives back the text
+/// type it is given (`VarChar<N>` stays `VarChar<N>`).
 #[function(crate = ::rupa_core, eval = eval_lower)]
-pub fn lower(s: Expr<String>) -> Expr<String> {
+pub fn lower<T: Text = String>(s: Expr<T>) -> Expr<T> {
     Expr::call("lower", [s])
 }
 
@@ -82,9 +92,10 @@ fn eval_lower(args: &[Value]) -> Result<Value, DslError> {
     })
 }
 
-/// `upper(s)`: standard SQL, available on every dialect.
+/// `upper(s)`: standard SQL, available on every dialect. Gives back the text
+/// type it is given (`VarChar<N>` stays `VarChar<N>`).
 #[function(crate = ::rupa_core, eval = eval_upper)]
-pub fn upper(s: Expr<String>) -> Expr<String> {
+pub fn upper<T: Text = String>(s: Expr<T>) -> Expr<T> {
     Expr::call("upper", [s])
 }
 

@@ -7,6 +7,10 @@
 //! - `OFFSET` needs a `LIMIT`: `LIMIT -1` is written.
 //! - `LIKE` has no default escape character: `ESCAPE '\'` is written.
 //!
+//! - Exact decimals are scaled `INTEGER`s (the value times `10^scale`),
+//!   bound and compared as such; a cast to a decimal, which has no scale,
+//!   is refused.
+//!
 //! Not expressible here:
 //! - `LIKE` is case-insensitive by default; drivers enable
 //!   `PRAGMA case_sensitive_like`.
@@ -15,16 +19,28 @@
 //! - Every isolation level is accepted: SQLite transactions are serializable,
 //!   which satisfies any requested level.
 
+use std::fmt::Write as _;
+
 use rupa_core::ir::{PathSeg, TxStatement};
-use rupa_core::{Capability, SqlType};
+use rupa_core::{Capability, DialectId, SqlType};
 
 use crate::RenderError;
 use crate::mysql::json_path_literal;
-use crate::writer::{NullsOrdering, Syntax, common_tx};
+use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx};
 
 pub(crate) struct Sqlite;
 
 impl Syntax for Sqlite {
+    /// SQLite 3.24+; a conflict target names columns only, and nothing in
+    /// `RETURNING` tells an inserted row from an updated one.
+    fn upsert(&self) -> UpsertSyntax {
+        UpsertSyntax::OnConflict {
+            existing: "rupa_existing",
+            constraint_target: false,
+            inserted: None,
+        }
+    }
+
     fn placeholder(&self, _n: usize, out: &mut String) {
         out.push('?');
     }
@@ -41,8 +57,25 @@ impl Syntax for Sqlite {
             | SqlType::Timestamp
             | SqlType::TimestampTz
             | SqlType::Json => "TEXT",
+            SqlType::Decimal => {
+                return Err(RenderError::UnsupportedCast {
+                    ty,
+                    dialect: DialectId::Sqlite,
+                    reason: "decimals are scaled integers, and a cast has no scale",
+                });
+            }
         };
         Ok(format!("CAST({inner} AS {target})"))
+    }
+
+    /// `substr(x, 1, N)`: SQLite's `CAST(x AS VARCHAR(N))` ignores the
+    /// length, and `substr` counts characters.
+    fn varchar_cast_open(&self, out: &mut String) {
+        out.push_str("substr(");
+    }
+
+    fn varchar_cast_close(&self, len: u32, out: &mut String) {
+        let _ = write!(out, ", 1, {len})");
     }
 
     /// `"col" ->> '$."a"[0]'`: SQLite's `->>` already yields SQL `NULL` for a

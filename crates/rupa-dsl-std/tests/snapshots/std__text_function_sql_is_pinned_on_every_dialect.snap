@@ -1,0 +1,16 @@
+---
+source: crates/rupa-dsl-std/tests/std.rs
+expression: "out.join(\"\\n\")"
+---
+SELECT 1 FROM "t" WHERE lower("email")  -- 
+SELECT 1 FROM "t" WHERE upper(lower("email"))  -- 
+SELECT 1 FROM "t" WHERE lower("email") = $1  -- Text("ada")
+SELECT 1 FROM "t" WHERE upper($1) = "email"  -- Text("Ada")
+SELECT 1 FROM `t` WHERE lower(`email`)  -- 
+SELECT 1 FROM `t` WHERE upper(lower(`email`))  -- 
+SELECT 1 FROM `t` WHERE lower(`email`) = ?  -- Text("ada")
+SELECT 1 FROM `t` WHERE upper(?) = `email`  -- Text("Ada")
+SELECT 1 FROM "t" WHERE lower("email")  -- 
+SELECT 1 FROM "t" WHERE upper(lower("email"))  -- 
+SELECT 1 FROM "t" WHERE lower("email") = ?  -- Text("ada")
+SELECT 1 FROM "t" WHERE upper(?) = "email"  -- Text("Ada")

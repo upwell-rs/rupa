@@ -9,5 +9,7 @@ error[E0271]: type mismatch resolving `<Vec<(User, Order)> as RowsResult>::Item 
 note: required by a bound in `JoinBuilder::<S, R>::build`
   --> $WORKSPACE/crates/rupa-core/src/join/build.rs
    |
+   | impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
+...
    |     pub fn build<Res: RowsResult<Item = R>>(self) -> Query<Res> {
    |                                  ^^^^^^^^ required by this bound in `JoinBuilder::<S, R>::build`

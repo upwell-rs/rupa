@@ -9,9 +9,9 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Not;
 
-use crate::column::{Column, IsJson, Json, Scalar};
+use crate::column::{Column, IsJson, JsonKind, Scalar};
 use crate::ir::{BinOp, ColumnRef, DslCall, DslFnDef, ExprNode, OrderBy, PathSeg, UnOp};
-use crate::value::{ScalarColumn, SqlType};
+use crate::value::{Comparable, ScalarColumn, SqlType, Text};
 
 /// A typed expression: an IR node that evaluates to `T`. Built from
 /// columns, bound values and operators; it never contains SQL text.
@@ -114,6 +114,29 @@ impl IntoExpr<String> for &str {
     }
 }
 
+/// A comparison's right-hand operand for a column or expression of type `T`:
+/// everything that is an [`IntoExpr<T>`], plus plain text for bounded text
+/// and plain bytes for bounded bytes (`Post::SLUG.eq("x")`).
+///
+/// Comparing never stores the operand, so it is not held to the column's
+/// length: a longer value simply matches nothing. Writes (`set_expr`, values)
+/// still take [`IntoExpr`], so a bounded column is only ever written with a
+/// value that was checked when it was constructed.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be compared with an expression of type `{T}`",
+    label = "expected a `{T}` value, column or expression"
+)]
+pub trait IntoOperand<T> {
+    /// The IR node of the operand.
+    fn into_operand(self) -> ExprNode;
+}
+
+impl<T, X: IntoExpr<T>> IntoOperand<T> for X {
+    fn into_operand(self) -> ExprNode {
+        self.into_node()
+    }
+}
+
 // JSON expressions are typed `serde_json::Value`: JSON columns, JSON paths
 // (`->`), and JSON values bound as parameters. DSL functions over JSON
 // (containment, key tests) take `impl IntoExpr<serde_json::Value>`.
@@ -142,7 +165,7 @@ impl IntoExpr<serde_json::Value> for Expr<Option<serde_json::Value>> {
     }
 }
 
-impl<E, T> IntoExpr<serde_json::Value> for Column<E, T, Json> {
+impl<E, T> IntoExpr<serde_json::Value> for Column<E, T, JsonKind> {
     fn into_node(self) -> ExprNode {
         ExprNode::Column(self.column_ref())
     }
@@ -152,6 +175,17 @@ impl IntoExpr<serde_json::Value> for JsonPath {
     fn into_node(self) -> ExprNode {
         self.node(false)
     }
+}
+
+/// A type [`ExprOps::cast`] casts text to: [`VarChar<N>`](crate::VarChar),
+/// so a text expression gets a length MySQL can index.
+#[diagnostic::on_unimplemented(
+    message = "text cannot be cast to `{Self}`",
+    note = "text casts to `VarChar<N>`"
+)]
+pub trait CastTarget: Text {
+    /// The IR node of `expr` cast to this type.
+    fn cast_node(expr: ExprNode) -> ExprNode;
 }
 
 /// Binds any serializable value as a JSON parameter.
@@ -173,6 +207,9 @@ fn binary(op: BinOp, lhs: ExprNode, rhs: ExprNode) -> Expr<bool> {
 }
 
 /// Operations on scalar expressions and scalar column handles.
+///
+/// `is_null` and `is_not_null` take any scalar; comparisons and orderings
+/// need a [`Comparable`] base type, which [`Json<T>`](crate::Json) is not.
 #[allow(
     clippy::wrong_self_convention,
     reason = "builder methods consume their operand, like every other operator here"
@@ -189,34 +226,53 @@ pub trait ExprOps: Sized {
     fn into_expr_node(self) -> ExprNode;
 
     /// `self = rhs`.
-    fn eq(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Eq, self.into_expr_node(), rhs.into_node())
+    fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
+        binary(BinOp::Eq, self.into_expr_node(), rhs.into_operand())
     }
     /// `self <> rhs`.
-    fn ne(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Ne, self.into_expr_node(), rhs.into_node())
+    fn ne(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
+        binary(BinOp::Ne, self.into_expr_node(), rhs.into_operand())
     }
     /// `self < rhs`.
-    fn lt(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Lt, self.into_expr_node(), rhs.into_node())
+    fn lt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
+        binary(BinOp::Lt, self.into_expr_node(), rhs.into_operand())
     }
     /// `self <= rhs`.
-    fn le(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Le, self.into_expr_node(), rhs.into_node())
+    fn le(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
+        binary(BinOp::Le, self.into_expr_node(), rhs.into_operand())
     }
     /// `self > rhs`.
-    fn gt(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Gt, self.into_expr_node(), rhs.into_node())
+    fn gt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
+        binary(BinOp::Gt, self.into_expr_node(), rhs.into_operand())
     }
     /// `self >= rhs`.
-    fn ge(self, rhs: impl IntoExpr<Base<Self::Ty>>) -> Expr<bool> {
-        binary(BinOp::Ge, self.into_expr_node(), rhs.into_node())
+    fn ge(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    where
+        Base<Self::Ty>: Comparable,
+    {
+        binary(BinOp::Ge, self.into_expr_node(), rhs.into_operand())
     }
 
     /// `self LIKE pattern` (case-sensitive, `\` escapes, on every dialect).
     fn like(self, pattern: impl IntoExpr<String>) -> Expr<bool>
     where
         Self::Ty: ScalarColumn<Base = String>,
+        Base<Self::Ty>: Comparable,
     {
         binary(BinOp::Like, self.into_expr_node(), pattern.into_node())
     }
@@ -225,7 +281,8 @@ pub trait ExprOps: Sized {
     fn in_<I>(self, items: I) -> Expr<bool>
     where
         I: IntoIterator,
-        I::Item: IntoExpr<Base<Self::Ty>>,
+        I::Item: IntoOperand<Base<Self::Ty>>,
+        Base<Self::Ty>: Comparable,
     {
         in_list(self.into_expr_node(), items, false)
     }
@@ -234,9 +291,27 @@ pub trait ExprOps: Sized {
     fn not_in<I>(self, items: I) -> Expr<bool>
     where
         I: IntoIterator,
-        I::Item: IntoExpr<Base<Self::Ty>>,
+        I::Item: IntoOperand<Base<Self::Ty>>,
+        Base<Self::Ty>: Comparable,
     {
         in_list(self.into_expr_node(), items, true)
+    }
+
+    /// `self` cast to bounded text: `.cast::<VarChar<N>>()`.
+    ///
+    /// Text longer than `N` characters keeps its first `N` on every
+    /// dialect, as PostgreSQL's explicit cast does: `CAST(.. AS varchar(N))`
+    /// on PostgreSQL, `CAST(LEFT(.., N) AS CHAR(N) CHARACTER SET utf8mb4)` on
+    /// MySQL (cut first, so MySQL never warns on a read or rejects a write
+    /// to a functional index), `substr(.., 1, N)` on SQLite (whose own cast
+    /// ignores the length). So a unique index over a cast enforces
+    /// uniqueness of the first `N` characters: two values sharing them
+    /// collide even when they differ later.
+    fn cast<C: CastTarget>(self) -> Expr<C>
+    where
+        Base<Self::Ty>: Text,
+    {
+        Expr::from_node(C::cast_node(self.into_expr_node()))
     }
 
     /// `self IS NULL`.
@@ -255,14 +330,20 @@ pub trait ExprOps: Sized {
     }
 
     /// Ascending order (`NULL`s last).
-    fn asc(self) -> OrderBy {
+    fn asc(self) -> OrderBy
+    where
+        Base<Self::Ty>: Comparable,
+    {
         OrderBy {
             expr: self.into_expr_node(),
             direction: crate::ir::Direction::Asc,
         }
     }
     /// Descending order (`NULL`s first).
-    fn desc(self) -> OrderBy {
+    fn desc(self) -> OrderBy
+    where
+        Base<Self::Ty>: Comparable,
+    {
         OrderBy {
             expr: self.into_expr_node(),
             direction: crate::ir::Direction::Desc,
@@ -273,9 +354,9 @@ pub trait ExprOps: Sized {
 fn in_list<B, I>(expr: ExprNode, items: I, negated: bool) -> Expr<bool>
 where
     I: IntoIterator,
-    I::Item: IntoExpr<B>,
+    I::Item: IntoOperand<B>,
 {
-    let list = items.into_iter().map(IntoExpr::into_node).collect();
+    let list = items.into_iter().map(IntoOperand::into_operand).collect();
     Expr::from_node(ExprNode::In {
         expr: Box::new(expr),
         list,
@@ -333,7 +414,7 @@ impl<E, T, K> Column<E, T, K> {
 }
 
 // A separate impl so these don't shadow `ExprOps` on scalar columns.
-impl<E, T> Column<E, T, Json> {
+impl<E, T> Column<E, T, JsonKind> {
     /// SQL `NULL` test (not JSON `null`).
     pub fn is_null(self) -> Expr<bool> {
         Expr::from_node(ExprNode::Unary(

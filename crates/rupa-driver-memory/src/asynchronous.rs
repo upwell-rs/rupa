@@ -1,19 +1,28 @@
 //! The memory backend as an async executor.
 
-use std::future::Future;
+use std::future::{Future, poll_fn};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll, Waker};
+use std::thread;
+use std::time::Duration;
 
 use rupa_core::Entity;
 use rupa_core::dialect::Memory;
-use rupa_core::exec::{AsyncExecutor, Outcome};
+use rupa_core::exec::{AsyncExecutor, Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
+use rupa_core::lock::LockKey;
 use rupa_core::query::Expect;
-use rupa_core::tx::{AsyncTx, AsyncTxConnection, TxConnection};
+use rupa_core::tx::{
+    AsyncTransactional, AsyncTx, AsyncTxConnection, TxConnection, TxOptions, TxSlot,
+};
 
-use crate::{MemoryDb, MemoryError};
+use crate::{LockTable, MemoryDb, MemoryError, Step};
 
 /// The memory backend as an [`AsyncExecutor`]. A separate type so that each
-/// backend type implements exactly one executor trait, and `.run` is never
-/// ambiguous with both traits in scope.
+/// backend type implements exactly one executor trait, and `.execute` is
+/// never ambiguous with both traits in scope.
 #[derive(Debug, Clone, Default)]
 pub struct AsyncMemoryDb(MemoryDb);
 
@@ -26,6 +35,12 @@ impl AsyncMemoryDb {
     /// Creates (or empties) the table for `E`.
     pub fn register<E: Entity>(&mut self) -> &mut Self {
         self.0.register::<E>();
+        self
+    }
+
+    /// Takes advisory locks on `table`; see [`MemoryDb::with_lock_table`].
+    pub fn with_lock_table(&mut self, table: LockTable) -> &mut Self {
+        self.0.with_lock_table(table);
         self
     }
 
@@ -58,6 +73,10 @@ impl MemoryDb {
     }
 }
 
+impl Engine for AsyncMemoryDb {
+    type Completion = Awaited;
+}
+
 impl AsyncExecutor for AsyncMemoryDb {
     type Dialect = Memory;
     type Error = MemoryError;
@@ -66,36 +85,157 @@ impl AsyncExecutor for AsyncMemoryDb {
         &self.0.dialect
     }
 
-    fn execute(
-        &mut self,
+    /// A blocking advisory lock waits, without blocking the thread, while
+    /// another session holds the key.
+    async fn execute(
+        &self,
         statement: &Statement,
         _expect: Expect,
-    ) -> impl Future<Output = Result<Outcome, MemoryError>> + Send {
-        std::future::ready(self.0.run_statement(statement))
+    ) -> Result<Outcome, MemoryError> {
+        self.0.locks.usable()?;
+
+        let Statement::Lock(lock) = statement else {
+            return self.0.lock().run_statement(statement);
+        };
+        let session = &self.0.session;
+
+        let sending = self.0.locks.before(statement);
+        let answer = match Step::of(lock, session) {
+            Step::Ready(answer) => answer,
+            Step::Wait(None) => {
+                let waiter = session.waiter();
+
+                poll_fn(|cx| waiter.poll_take(lock.key, cx)).await;
+
+                true
+            }
+            Step::Wait(Some(timeout)) => {
+                let timer = match Timer::start(timeout) {
+                    Ok(timer) => timer,
+                    // Nothing was taken: a known failure, not a poison.
+                    Err(e) => return sending.after(Err(e)),
+                };
+                let waiter = session.waiter();
+
+                poll_fn(|cx| {
+                    if waiter.poll_take(lock.key, cx).is_ready() {
+                        Poll::Ready(true)
+                    } else if timer.expired(cx) {
+                        Poll::Ready(false)
+                    } else {
+                        Poll::Pending
+                    }
+                })
+                .await
+            }
+        };
+
+        self.0.finish_lock(sending, answer)
+    }
+}
+
+/// Wakes the waiting task once a timeout has passed. The memory backend has
+/// no runtime to ask for a timer, so a thread of its own sleeps instead; it
+/// stops as soon as the timer is dropped (its channel disconnects).
+struct Timer {
+    expired: Arc<AtomicBool>,
+    waker: Arc<Mutex<Option<Waker>>>,
+    _stop: mpsc::Sender<()>,
+}
+
+impl Timer {
+    /// Starts the timer's thread; [`MemoryError::LockTimer`] if the OS
+    /// refuses one.
+    fn start(timeout: Duration) -> Result<Self, MemoryError> {
+        let (stop, stopped) = mpsc::channel();
+        let expired = Arc::new(AtomicBool::new(false));
+        let waker = Arc::new(Mutex::new(None::<Waker>));
+        let (fired, woken) = (Arc::clone(&expired), Arc::clone(&waker));
+
+        thread::Builder::new()
+            .name("rupa-memory-lock-timer".into())
+            .spawn(move || {
+                if stopped.recv_timeout(timeout) == Err(RecvTimeoutError::Timeout) {
+                    fired.store(true, Ordering::Release);
+
+                    let waker = woken.lock().unwrap_or_else(PoisonError::into_inner).take();
+
+                    waker.into_iter().for_each(Waker::wake);
+                }
+            })
+            .map_err(|e| MemoryError::LockTimer(e.to_string()))?;
+
+        Ok(Self {
+            expired,
+            waker,
+            _stop: stop,
+        })
+    }
+
+    /// Whether the timeout passed; if not, `cx` is woken when it does. The
+    /// waker is stored before the flag is read and the thread sets the flag
+    /// before taking the waker, so an expiry is never missed.
+    fn expired(&self, cx: &Context<'_>) -> bool {
+        let mut stored = self.waker.lock().unwrap_or_else(PoisonError::into_inner);
+
+        if !stored.as_ref().is_some_and(|w| w.will_wake(cx.waker())) {
+            *stored = Some(cx.waker().clone());
+        }
+
+        drop(stored);
+
+        self.expired.load(Ordering::Acquire)
     }
 }
 
 /// A transaction (or, nested, a savepoint) on an [`AsyncMemoryDb`]. Rolled
 /// back when dropped without `commit` (immediately: nothing to await).
-pub type AsyncMemoryTx<'t> = AsyncTx<&'t mut AsyncMemoryDb>;
+pub type AsyncMemoryTx<'t> = AsyncTx<&'t AsyncMemoryDb>;
 
 impl AsyncTxConnection for AsyncMemoryDb {
     fn control(
-        &mut self,
+        &self,
         statement: TxStatement,
     ) -> impl Future<Output = Result<(), MemoryError>> + Send {
-        std::future::ready(TxConnection::control(&mut self.0, statement))
+        std::future::ready(TxConnection::control(&self.0, statement))
     }
 
-    fn defer_rollback(&mut self, depth: u32) {
-        TxConnection::defer_rollback(&mut self.0, depth);
+    fn defer_rollback(&self, depth: u32) {
+        TxConnection::defer_rollback(&self.0, depth);
+    }
+
+    fn defer_unlock(&self, key: LockKey) {
+        TxConnection::defer_unlock(&self.0, key);
+    }
+
+    fn poison(&self) {
+        TxConnection::poison(&self.0);
     }
 
     fn is_dirty(&self) -> bool {
-        false
+        TxConnection::is_dirty(&self.0)
     }
 
-    fn clean(&mut self) -> impl Future<Output = Result<(), MemoryError>> + Send {
-        std::future::ready(Ok(()))
+    fn owes_lock_release(&self) -> bool {
+        self.0.locks.is_pending()
+    }
+
+    fn clean(&self) -> impl Future<Output = Result<(), MemoryError>> + Send {
+        std::future::ready(TxConnection::clean(&self.0))
+    }
+
+    fn slot(&self) -> &TxSlot {
+        TxConnection::slot(&self.0)
+    }
+}
+
+impl AsyncTransactional for AsyncMemoryDb {
+    type Tx<'t> = AsyncMemoryTx<'t>;
+
+    fn begin_with(
+        &self,
+        options: TxOptions,
+    ) -> impl Future<Output = Result<AsyncMemoryTx<'_>, MemoryError>> + Send {
+        AsyncTx::begin(self, options)
     }
 }

@@ -15,11 +15,16 @@
 //!
 //! # Recycling
 //!
-//! A connection returned to the pool is discarded if a statement failed in
-//! a way that broke it (I/O, TLS, protocol), if it is older than
-//! `max_lifetime`, or idle for longer than `idle_timeout`. A connection
-//! whose transaction was dropped while open is rolled back before reuse, or
-//! discarded if that fails.
+//! A connection returned while its transaction is still open (dropped or
+//! cancelled before `commit` or `rollback`), owing an advisory-lock
+//! release, or holding a migration run's state is closed at once, so its
+//! locks and snapshot end with the session instead of waiting idle in the
+//! pool ([`Checkout`](glue::Checkout)). The exception is in-memory SQLite,
+//! whose single connection is the database: that one is kept
+//! ([`SqlxManager::retention`]) and rolled back before reuse, or discarded
+//! if that fails. A connection is also discarded when recycled if a
+//! statement failed in a way that broke it (I/O, TLS, protocol), if it is
+//! older than `max_lifetime`, or idle for longer than `idle_timeout`.
 
 use std::fmt;
 use std::sync::Arc;
@@ -28,8 +33,9 @@ use std::time::Duration;
 use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DynError};
-use rupa_core::pool::deadpool::{self as glue, Expiry};
-use rupa_core::pool::{AsyncPool, OwnedAsyncTx, PoolStatus, Pooled};
+use rupa_core::exec::Awaited;
+use rupa_core::pool::deadpool::{self as glue, Expiry, Retention};
+use rupa_core::pool::{AsyncConnect, AsyncPool, Connect, OwnedAsyncTx, PoolStatus, Pooled};
 use rupa_core::tx::AsyncTxConnection;
 use sqlx::ConnectOptions as _;
 
@@ -47,9 +53,9 @@ pub trait PoolBackend: Backend {
 pub type ConnectOptions<DB> = <<DB as sqlx::Database>::Connection as sqlx::Connection>::Options;
 
 /// A connection checked out of a [`SqlxPool`].
-pub type SqlxConn<DB> = Pooled<managed::Object<SqlxManager<DB>>>;
+pub type SqlxConn<DB> = Pooled<glue::Checkout<SqlxManager<DB>>>;
 
-/// A transaction that owns its pooled connection (see [`AsyncPool::begin`]).
+/// A transaction that owns its pooled connection (what `begin` on the pool returns).
 pub type SqlxPoolTx<DB> = OwnedAsyncTx<SqlxConn<DB>>;
 
 /// Opens and recycles [`SqlxExecutor`]s for `deadpool`.
@@ -58,6 +64,7 @@ pub struct SqlxManager<DB: Backend> {
     connect_timeout: Option<Duration>,
     init: Arc<[String]>,
     max_connections: Option<u32>,
+    retention: Retention,
     expiry: Expiry,
 }
 
@@ -70,6 +77,7 @@ impl<DB: Backend> SqlxManager<DB> {
             connect_timeout: None,
             init: Arc::new([]),
             max_connections: None,
+            retention: Retention::Close,
             expiry: Expiry::default(),
         }
     }
@@ -91,6 +99,16 @@ impl<DB: Backend> SqlxManager<DB> {
     /// (an in-memory SQLite database must have exactly one).
     pub fn max_connections(mut self, n: Option<u32>) -> Self {
         self.max_connections = n;
+        self
+    }
+
+    /// Whether a connection returned owing only the rollback of a dropped
+    /// transaction is closed ([`Retention::Close`], the default) or kept
+    /// and rolled back on its next checkout ([`Retention::Keep`], what an
+    /// in-memory SQLite database needs, its one connection being the
+    /// database).
+    pub fn retention(mut self, retention: Retention) -> Self {
+        self.retention = retention;
         self
     }
 
@@ -118,7 +136,7 @@ impl<DB: Backend> SqlxManager<DB> {
                 ))
             })??,
         };
-        let mut conn = SqlxExecutor::new(conn);
+        let conn = SqlxExecutor::new(conn);
         for statement in self.init.iter() {
             conn.script(statement).await?;
         }
@@ -141,6 +159,7 @@ impl<DB: Backend> Clone for SqlxManager<DB> {
             connect_timeout: self.connect_timeout,
             init: self.init.clone(),
             max_connections: self.max_connections,
+            retention: self.retention,
             expiry: self.expiry,
         }
     }
@@ -154,6 +173,7 @@ impl<DB: Backend> fmt::Debug for SqlxManager<DB> {
             .field("connect_timeout", &self.connect_timeout)
             .field("init", &self.init)
             .field("max_connections", &self.max_connections)
+            .field("retention", &self.retention)
             .field("expiry", &self.expiry)
             .finish()
     }
@@ -178,14 +198,21 @@ impl<DB: Backend> managed::Manager for SqlxManager<DB> {
             ));
         }
 
+        if conn.holds_session_state() {
+            return Err(RecycleError::message(
+                "migration run left state on the connection",
+            ));
+        }
+
         self.expiry.check(metrics)?;
 
         conn.clean().await.map_err(RecycleError::Backend)
     }
 }
 
-/// A pool of sqlx connections; an [`AsyncPool`], so repository views
-/// runs `&self` repositories and `pool.begin().await?` opens an owned
+/// A pool of sqlx connections. It is a
+/// [`Connection`](rupa_core::connection::Connection): each statement runs on
+/// a connection checked out for it, and `pool.begin().await?` opens an owned
 /// transaction. Cloning shares the pool.
 pub struct SqlxPool<DB: Backend> {
     pool: managed::Pool<SqlxManager<DB>>,
@@ -236,6 +263,24 @@ impl<DB: PoolBackend> SqlxPool<DB> {
     }
 }
 
+impl<DB: PoolBackend> Connect for SqlxPool<DB> {
+    type Completion = Awaited;
+    type Connection = SqlxExecutor<DB>;
+}
+
+impl<DB: PoolBackend> AsyncConnect for SqlxPool<DB> {
+    async fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
+        Self::connect(config).await
+    }
+
+    async fn connect_one(config: &DbConfig) -> Result<SqlxExecutor<DB>, ConnectError> {
+        SqlxManager::<DB>::from_config(config)?
+            .connect()
+            .await
+            .map_err(|e| ConnectError::Connect(DynError::new(e)))
+    }
+}
+
 impl<DB: Backend> Clone for SqlxPool<DB> {
     fn clone(&self) -> Self {
         Self {
@@ -254,15 +299,13 @@ impl<DB: Backend> fmt::Debug for SqlxPool<DB> {
     }
 }
 
+rupa_core::pool_executor!(async, [DB: Backend] SqlxPool<DB>, |pool| &pool.dialect);
+
 impl<DB: Backend> AsyncPool for SqlxPool<DB> {
     type Conn = SqlxConn<DB>;
 
-    fn dialect(&self) -> &DB::Dialect {
-        &self.dialect
-    }
-
     async fn get(&self) -> Result<SqlxConn<DB>, SqlxError> {
-        glue::get(&self.pool, SqlxError::Pool).await
+        glue::get_with(&self.pool, self.pool.manager().retention, SqlxError::Pool).await
     }
 
     fn status(&self) -> PoolStatus {

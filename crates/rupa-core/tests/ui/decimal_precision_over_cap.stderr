@@ -1,0 +1,39 @@
+error[E0277]: `Decimal` does not support the precision and scale of `Digits<29, 2>`
+ --> tests/ui/decimal_precision_over_cap.rs:4:13
+  |
+4 |     let _ = Decimal::<29, 2>::new(rust_decimal::Decimal::ONE);
+  |             ^^^^^^^^^^^^^^^^ not a supported `Decimal` declaration
+  |
+  = help: the trait `Supported` is not implemented for `Digits<29, 2>`
+  = note: `Decimal<P, S>` supports a precision `P` from 1 to 28, the digits rust_decimal holds exactly, and a scale `S` of at most `P`
+  = help: the following other types implement trait `Supported`:
+            Digits<1, 0>
+            Digits<1, 1>
+            Digits<10, 0>
+            Digits<10, 10>
+            Digits<10, 1>
+            Digits<10, 2>
+            Digits<10, 3>
+            Digits<10, 4>
+          and $N others
+note: required by a bound in `rupa_core::Decimal`
+ --> src/decimal/mod.rs
+  |
+  | pub struct Decimal<const P: u8, const S: u8>(rust_decimal::Decimal)
+  | where
+  |     Digits<P, S>: Supported;
+  |                   ^^^^^^^^^ required by this bound in `Decimal`
+
+error[E0599]: the associated function or constant `new` exists for struct `rupa_core::Decimal<29, 2>`, but its trait bounds were not satisfied
+ --> tests/ui/decimal_precision_over_cap.rs:4:31
+  |
+4 |     let _ = Decimal::<29, 2>::new(rust_decimal::Decimal::ONE);
+  |                               ^^^ associated function or constant cannot be called on `rupa_core::Decimal<29, 2>` due to unsatisfied trait bounds
+  |
+ ::: src/decimal/mod.rs
+  |
+  | pub struct Digits<const P: u8, const S: u8>;
+  | ------------------------------------------- doesn't satisfy `Digits<29, 2>: Supported`
+  |
+  = note: the following trait bounds were not satisfied:
+          `Digits<29, 2>: Supported`

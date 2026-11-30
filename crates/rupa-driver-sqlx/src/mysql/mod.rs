@@ -1,9 +1,14 @@
-//! MySQL 8.0+ on [`sqlx::MySql`] (feature `mysql`).
+//! MySQL 8.0.19+ on [`sqlx::MySql`] (feature `mysql`).
 //!
 //! Values are stored as `rupa-driver-mysql` stores them: UUIDs and JSON as
-//! text, `DateTime<Utc>` as a UTC `DATETIME(6)`, `bool` as `TINYINT(1)`.
-//! sqlx connects with `CLIENT_FOUND_ROWS`, so `UPDATE` reports matched rows
-//! as on Postgres, and sets the session time zone to UTC.
+//! text, `DateTime<Utc>` as a UTC `DATETIME(6)`, `bool` as `TINYINT(1)`,
+//! decimals as `DECIMAL(P, S)` (bound with sqlx's `rust_decimal` codec).
+//! Connections use `CLIENT_FOUND_ROWS`, so `UPDATE` reports matched rows as
+//! on Postgres (an unchanged row counts 1). rupa sets the flag itself
+//! (`found_rows(true)`) on the options it builds for a pool. `connect(url)`
+//! relies on sqlx's default, which is also on. A test in `tests/mysql.rs`
+//! fails if an unchanged row ever stops counting 1. sqlx also sets the
+//! session time zone to UTC.
 //!
 //! The registry driver is `sqlx-mysql`, for `mysql:` URLs, with
 //! [`MySqlOptions`](rupa_core::config::MySqlOptions): `statement_cache_size`, and `init` statements run on
@@ -16,11 +21,12 @@ mod pool;
 #[cfg(feature = "chrono")]
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use rupa_core::{RowError, SqlType, Value};
+use rupa_sql::script::{Backslash, Grammar, Script};
 use sqlx::mysql::{MySqlArguments, MySqlRow};
 use sqlx::{Arguments as _, Row as _, TypeInfo as _, ValueRef as _};
 
 use crate::rows::{driver, int};
-use crate::{Backend, BoxDynError, SqlxExecutor, SqlxTx};
+use crate::{Backend, BoxDynError, SqlxError, SqlxExecutor, SqlxTx};
 
 #[cfg(feature = "dynamic")]
 pub use pool::MySqlDriver;
@@ -36,6 +42,8 @@ impl crate::sealed::Sealed for sqlx::MySql {}
 
 impl Backend for sqlx::MySql {
     type Dialect = rupa_core::MySql;
+    #[cfg(feature = "migrations")]
+    type Migration = rupa_migrate::protocol::mysql::State;
     const DRIVER: &'static str = "sqlx-mysql";
     const SCHEMES: &'static [&'static str] = &["mysql"];
 
@@ -61,6 +69,8 @@ impl Backend for sqlx::MySql {
             #[cfg(feature = "chrono")]
             Value::TimestampTz(v) => args.add(v.naive_utc()),
             Value::Json(v) => args.add(v.to_string()),
+            #[cfg(feature = "decimal")]
+            Value::Decimal(v) => args.add(*v),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }
@@ -73,20 +83,19 @@ impl Backend for sqlx::MySql {
 
         let column_type = raw.type_info().name().to_owned();
         let cell = cell(row, index, &column_type)?;
-        match convert(&cell, want) {
-            Some(Value::I64(n)) if want != SqlType::I64 => int(n, want, index),
-            Some(value) => Ok(value),
-            None => Err(RowError::Driver(format!(
-                "column {index}: cannot read {column_type} value {cell:?} as {want:?}"
-            ))),
-        }
+
+        decode(&cell, want, &column_type, index)
     }
 
     crate::sqlx_io!(sqlx::MySql);
 
-    /// One statement at a time, as `rupa-driver-mysql` does.
-    async fn script(conn: &mut sqlx::MySqlConnection, sql: &str) -> Result<(), sqlx::Error> {
-        for statement in sql.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+    /// One statement at a time, split as `rupa-driver-mysql` splits it: the
+    /// whole script first, without assuming the session's
+    /// `NO_BACKSLASH_ESCAPES`.
+    async fn script(conn: &mut sqlx::MySqlConnection, sql: &str) -> Result<(), SqlxError> {
+        let script = Script::parse(sql, Grammar::MySql(Backslash::Unknown))?;
+
+        for statement in script.statements() {
             sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
                 .execute(&mut *conn)
                 .await?;
@@ -110,8 +119,29 @@ fn null(args: &mut MySqlArguments, ty: SqlType) -> Result<(), BoxDynError> {
         SqlType::Time => args.add(None::<NaiveTime>),
         #[cfg(feature = "chrono")]
         SqlType::Timestamp | SqlType::TimestampTz => args.add(None::<NaiveDateTime>),
-        #[cfg(not(feature = "chrono"))]
+        #[cfg(feature = "decimal")]
+        SqlType::Decimal => args.add(None::<rust_decimal::Decimal>),
+        #[cfg(not(all(feature = "chrono", feature = "decimal")))]
         other => Err(RowError::not_enabled(other).into()),
+    }
+}
+
+/// `cell`, read from column `index` of MySQL type `column_type`, as `want`;
+/// a refusal names the value, and the reason when there is one.
+fn decode(cell: &Cell, want: SqlType, column_type: &str, index: usize) -> Result<Value, RowError> {
+    let refused = |reason: Option<String>| {
+        let reason = reason.map(|r| format!(": {r}")).unwrap_or_default();
+
+        RowError::Driver(format!(
+            "column {index}: cannot read {column_type} value {cell:?} as {want:?}{reason}"
+        ))
+    };
+
+    match convert(cell, want) {
+        Ok(Some(Value::I64(n))) if want != SqlType::I64 => int(n, want, index),
+        Ok(Some(value)) => Ok(value),
+        Ok(None) => Err(refused(None)),
+        Err(reason) => Err(refused(Some(reason))),
     }
 }
 
@@ -160,8 +190,38 @@ fn cell(row: &MySqlRow, index: usize, column_type: &str) -> Result<Cell, RowErro
 /// `cell` as `want`, with the conversions `rupa-driver-mysql` makes.
 /// Integers come back as `I64`, for the caller to narrow.
 ///
-/// `DECIMAL` (e.g. `SUM` of integers) arrives as digits.
-fn convert(cell: &Cell, want: SqlType) -> Option<Value> {
+/// `DECIMAL` (e.g. `SUM` of integers) arrives as digits. `Ok(None)` is a
+/// value of the wrong shape; `Err` says why a value of the right shape was
+/// refused.
+fn convert(cell: &Cell, want: SqlType) -> Result<Option<Value>, String> {
+    #[cfg(feature = "decimal")]
+    if want == SqlType::Decimal {
+        return decimal(cell);
+    }
+
+    Ok(scalar(cell, want))
+}
+
+/// A decimal from its digits, refused with the reason when it does not fit
+/// a `rust_decimal::Decimal` exactly.
+#[cfg(feature = "decimal")]
+fn decimal(cell: &Cell) -> Result<Option<Value>, String> {
+    Ok(Some(match cell {
+        Cell::Bytes(b) => {
+            let Ok(digits) = std::str::from_utf8(b) else {
+                return Ok(None);
+            };
+
+            Value::Decimal(rupa_core::decimal::parse_digits(digits).map_err(|e| e.to_string())?)
+        }
+        Cell::Int(n) => Value::Decimal((*n).into()),
+        Cell::UInt(n) => Value::Decimal((*n).into()),
+        _ => return Ok(None),
+    }))
+}
+
+/// `cell` as any `want` but a decimal, which [`decimal`] reads.
+fn scalar(cell: &Cell, want: SqlType) -> Option<Value> {
     let text = |b: &[u8]| String::from_utf8(b.to_vec()).ok();
     let integer = |cell: &Cell| -> Option<i64> {
         match cell {
@@ -223,7 +283,11 @@ fn convert(cell: &Cell, want: SqlType) -> Option<Value> {
             Cell::Bytes(b) => Value::Json(serde_json::from_slice(b).ok()?),
             _ => return None,
         },
+        SqlType::Decimal => return None,
         #[cfg(not(all(feature = "chrono", feature = "uuid")))]
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -3,19 +3,44 @@
 //! `postgres::Error` are re-exports of tokio-postgres').
 
 use std::error::Error as StdError;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bytes::BytesMut;
 use hashlink::LruCache;
 use postgres_types::{IsNull, ToSql, Type, to_sql_checked};
+use rupa_core::exec::Outcome;
+use rupa_core::ir::Statement;
+use rupa_core::lock::LockState;
 use rupa_core::row::RowCursor;
 use rupa_core::{RowError, SqlType, Value};
+use tokio_postgres::error::SqlState;
 
 rupa_sql::driver_error! {
     /// Everything that can go wrong running a statement on Postgres.
     pub enum PgError {
         /// Postgres (or the connection) reported an error.
         Db(tokio_postgres::Error),
+        /// A migration connection was used outside a runner-owned artifact transaction.
+        #[cfg(feature = "migration-protocol")]
+        Migration(rupa_migrate::StateError),
+    }
+    // Only an error the server sent back carries its answer.
+    outcome_unknown = |e: &tokio_postgres::Error| e.as_db_error().is_none();
+}
+
+/// `result` of `statement`, with the `lock_timeout` a timed advisory-lock
+/// wait sets for itself (SQLSTATE `55P03`) as the `false` answer every
+/// engine gives, so it becomes `TxError::LockTimeout`. Any other
+/// `lock_timeout` stays the driver's error.
+pub fn lock_timed_out(
+    statement: &Statement,
+    result: Result<Outcome, PgError>,
+) -> Result<Outcome, PgError> {
+    match result {
+        Err(PgError::Db(e)) if e.code() == Some(&SqlState::LOCK_NOT_AVAILABLE) => {
+            LockState::timed_out(statement).ok_or(PgError::Db(e))
+        }
+        result => result,
     }
 }
 
@@ -60,6 +85,8 @@ impl ToSql for Param<'_> {
             #[cfg(feature = "chrono")]
             Value::TimestampTz(v) => v.to_sql_checked(ty, out),
             Value::Json(v) => v.to_sql_checked(ty, out),
+            #[cfg(feature = "decimal")]
+            Value::Decimal(v) => v.to_sql_checked(ty, out),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }
@@ -135,7 +162,9 @@ pub fn read(row: &tokio_postgres::Row, index: usize, want: SqlType) -> Result<Va
             get!(chrono::DateTime<chrono::Utc>).map_or(null, Value::TimestampTz)
         }
         SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
-        #[cfg(not(all(feature = "chrono", feature = "uuid")))]
+        #[cfg(feature = "decimal")]
+        SqlType::Decimal => get!(rust_decimal::Decimal).map_or(null, Value::Decimal),
+        #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
         other => return Err(RowError::not_enabled(other)),
     })
 }
@@ -185,9 +214,12 @@ pub const STATEMENT_CACHE_CAPACITY: usize = 256;
 /// closes it on the server. A statement whose execution failed is evicted too,
 /// since it may be stale (e.g. its table was recreated with other column
 /// types). Keys share the render cache's SQL text, so caching costs no copy.
+///
+/// Used through `&self`, like the client: each call holds an internal lock
+/// only for the lookup or update itself, never across a round trip.
 #[derive(Debug)]
 pub struct StatementCache {
-    statements: LruCache<Arc<str>, tokio_postgres::Statement>,
+    statements: Mutex<LruCache<Arc<str>, tokio_postgres::Statement>>,
 }
 
 impl Default for StatementCache {
@@ -200,49 +232,57 @@ impl StatementCache {
     /// A cache for at most `capacity` statements (`0`: prepare every time).
     pub fn new(capacity: usize) -> Self {
         Self {
-            statements: LruCache::new(capacity),
+            statements: Mutex::new(LruCache::new(capacity)),
         }
     }
 
     /// The cached statement for `sql`, marking it used.
-    pub fn get(&mut self, sql: &str) -> Option<tokio_postgres::Statement> {
-        self.statements.get(sql).cloned()
+    pub fn get(&self, sql: &str) -> Option<tokio_postgres::Statement> {
+        self.lock().get(sql).cloned()
     }
 
     /// Caches `statement` for `sql`.
-    pub fn insert(&mut self, sql: Arc<str>, statement: tokio_postgres::Statement) {
-        self.statements.insert(sql, statement);
+    pub fn insert(&self, sql: Arc<str>, statement: tokio_postgres::Statement) {
+        self.lock().insert(sql, statement);
     }
 
     /// Forgets the statement for `sql`.
-    pub fn evict(&mut self, sql: &str) {
-        self.statements.remove(sql);
+    pub fn evict(&self, sql: &str) {
+        self.lock().remove(sql);
     }
 
     /// Forgets every statement (e.g. after `DISCARD ALL`).
-    pub fn clear(&mut self) {
-        self.statements.clear();
+    pub fn clear(&self) {
+        self.lock().clear();
     }
 
     /// The number of cached statements.
     pub fn len(&self) -> usize {
-        self.statements.len()
+        self.lock().len()
     }
 
     /// Whether nothing is cached.
     pub fn is_empty(&self) -> bool {
-        self.statements.is_empty()
+        self.lock().is_empty()
     }
 
     /// The most statements kept.
     pub fn capacity(&self) -> usize {
-        self.statements.capacity()
+        self.lock().capacity()
     }
 
     /// Changes the capacity, dropping the least recently used statements
     /// that no longer fit.
-    pub fn set_capacity(&mut self, capacity: usize) {
-        self.statements.set_capacity(capacity);
+    pub fn set_capacity(&self, capacity: usize) {
+        self.lock().set_capacity(capacity);
+    }
+
+    /// The cache. Every update is a single map operation, so one that
+    /// panicked leaves a valid map behind and a poisoned lock is still usable.
+    fn lock(&self) -> MutexGuard<'_, LruCache<Arc<str>, tokio_postgres::Statement>> {
+        self.statements
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 

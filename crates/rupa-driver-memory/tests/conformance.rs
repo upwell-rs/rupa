@@ -1,4 +1,6 @@
-use rupa_conformance::{Blocking, Harness, Item, Note, Review};
+use rupa_conformance::{
+    Blob, Blocking, Document, Entry, Harness, Item, Note, Price, Review, Setting, Stack, Token,
+};
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
 struct AsyncMemory(AsyncMemoryDb);
@@ -11,7 +13,14 @@ impl Harness for AsyncMemory {
         self.0
             .register::<Item>()
             .register::<Note>()
-            .register::<Review>();
+            .register::<Review>()
+            .register::<Token>()
+            .register::<Document>()
+            .register::<Price>()
+            .register::<Setting>()
+            .register::<Stack>()
+            .register::<Blob>()
+            .register::<Entry>();
     }
 
     fn exec(&mut self) -> &mut AsyncMemoryDb {
@@ -30,7 +39,14 @@ impl Harness for SyncMemory {
             .0
             .register::<Item>()
             .register::<Note>()
-            .register::<Review>();
+            .register::<Review>()
+            .register::<Token>()
+            .register::<Document>()
+            .register::<Price>()
+            .register::<Setting>()
+            .register::<Stack>()
+            .register::<Blob>()
+            .register::<Entry>();
     }
 
     fn exec(&mut self) -> &mut Blocking<MemoryDb> {
@@ -50,4 +66,25 @@ fn conformance_sync() {
     let mut h = SyncMemory(Blocking(MemoryDb::new()));
     pollster::block_on(rupa_conformance::run(&mut h));
     pollster::block_on(rupa_conformance::run_transactions(&mut h));
+}
+
+#[test]
+fn locks_async() {
+    let a = AsyncMemoryDb::new();
+    let b = a.clone();
+
+    pollster::block_on(async {
+        rupa_conformance::run_locks(&a, &b).await;
+        rupa_conformance::lock_waits(&a, &b, || async {}).await;
+        rupa_conformance::cancelled_lock(&a, a.clone()).await;
+    });
+}
+
+#[test]
+fn locks_sync() {
+    let a = Blocking(MemoryDb::new());
+    let b = Blocking(a.0.clone());
+
+    pollster::block_on(rupa_conformance::run_locks(&a, &b));
+    rupa_conformance::lock_waits_sync(&a.0, &b.0);
 }

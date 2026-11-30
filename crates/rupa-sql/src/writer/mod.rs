@@ -4,23 +4,30 @@
 #[cfg(test)]
 mod tests;
 
+mod builtins;
+mod ddl;
 mod expr;
+mod lock;
 mod syntax;
+mod upsert;
 
 use rupa_core::Value;
 use rupa_core::ir::{
-    ColumnRef, Delete, Direction, ExprNode, FromClause, Insert, JoinKind, RawPart, Select,
-    SourceId, Statement, TableRef, Update,
+    ColumnRef, ConflictReport, Delete, Direction, ExprNode, FromClause, Insert, JoinKind, RawPart,
+    Select, SourceId, Statement, TableRef, Update,
 };
 use rupa_core::{Capability, Dialect, SecurityContext};
 
 use crate::{RenderError, Rendered};
 
+pub(crate) use ddl::Mode as DdlMode;
 use expr::prec;
-pub(crate) use syntax::{NullsOrdering, Syntax, common_tx, isolation_sql};
+pub(crate) use syntax::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql};
 
-/// Maximum nesting of DSL lowerings (a lowering may produce further DSL calls).
-pub(crate) const MAX_LOWERING_DEPTH: usize = 32;
+/// Maximum nesting of DSL lowerings (a lowering may produce further DSL
+/// calls). Rendering past it fails; checksums of DSL calls stop at the same
+/// depth, so both agree on what a call renders as.
+pub const MAX_LOWERING_DEPTH: usize = 32;
 
 /// Renders one statement into SQL text and its bound parameters.
 pub(crate) struct Writer<'a> {
@@ -37,6 +44,16 @@ pub(crate) struct Writer<'a> {
     source_count: usize,
     /// Whether columns are qualified by their source's alias (joins).
     qualify: bool,
+    /// Set when rendering an expression of a schema object: values are
+    /// written inline and the expression is restricted.
+    ddl: Option<DdlMode<'a>>,
+    /// Set while writing an upsert's assignments: what qualifies the quoted
+    /// column of an `excluded(..)` (`EXCLUDED`, or MySQL's row alias).
+    excluded: Option<&'static str>,
+    /// Set while writing an upsert's assignments: the name that qualifies
+    /// the existing row's columns (the target's alias, or MySQL's table
+    /// name), which would otherwise be ambiguous with the proposed row's.
+    existing: Option<&'static str>,
 }
 
 impl<'a> Writer<'a> {
@@ -50,6 +67,9 @@ impl<'a> Writer<'a> {
             lowering_depth: 0,
             source_count: 1,
             qualify: false,
+            ddl: None,
+            excluded: None,
+            existing: None,
         }
     }
 
@@ -59,7 +79,7 @@ impl<'a> Writer<'a> {
 
     /// Renders `stmt`, also returning the address of the IR value behind each
     /// placeholder, in placeholder order (see [`crate::cache`]). A value the
-    /// writer creates itself (none outside `ApplySecurity`) has an address
+    /// writer creates itself (none outside `ApplySecurity` and `Lock`) has an address
     /// that is not in the IR, which the cache treats as uncacheable.
     pub(crate) fn statement_with_sources(
         mut self,
@@ -85,6 +105,7 @@ impl<'a> Writer<'a> {
             Statement::Update(u) => self.update(u)?,
             Statement::Delete(d) => self.delete(d)?,
             Statement::ApplySecurity(ctx) => self.apply_security(ctx)?,
+            Statement::Lock(lock) => self.lock(lock)?,
             Statement::Raw(raw) => {
                 for part in &raw.parts {
                     match part {
@@ -239,8 +260,12 @@ impl<'a> Writer<'a> {
             return Err(RenderError::EmptyInsert);
         }
 
+        self.check_upsert(i)?;
         self.sql.push_str("INSERT INTO ");
         self.table(i.table);
+        if i.on_conflict.is_some() {
+            self.upsert_target_alias();
+        }
         self.sql.push_str(" (");
         for (n, c) in i.columns.iter().enumerate() {
             if n > 0 {
@@ -257,6 +282,14 @@ impl<'a> Writer<'a> {
             }
 
             self.list(row)?;
+        }
+
+        if let Some(conflict) = &i.on_conflict {
+            self.upsert(i, conflict)?;
+
+            if conflict.report == ConflictReport::Outcome {
+                self.upsert_report();
+            }
         }
 
         if let Some(cols) = &i.returning {
@@ -348,11 +381,16 @@ impl<'a> Writer<'a> {
 
     /// Writes `c`, qualified by its source's alias in a join.
     fn write_column(&self, c: ColumnRef, out: &mut String) -> Result<(), RenderError> {
+        self.check_column(c)?;
+
         if usize::from(c.source.0) >= self.source_count {
             return Err(RenderError::UnknownSource(c.source));
         }
 
-        if self.qualify {
+        if let Some(table) = self.existing {
+            self.syntax.quote_ident(table, out);
+            out.push('.');
+        } else if self.qualify {
             self.syntax.quote_ident(&format!("t{}", c.source.0), out);
             out.push('.');
         }
@@ -367,6 +405,18 @@ impl<'a> Writer<'a> {
         }
 
         self.params.push(v.clone());
+        self.syntax.placeholder(self.params.len(), &mut self.sql);
+    }
+
+    /// Binds a value the writer made itself, without copying it. Such
+    /// statements bypass the cache, so there are no sources to record.
+    fn owned_param(&mut self, v: Value) {
+        debug_assert!(
+            self.sources.is_none(),
+            "a statement with writer-made values is never cached"
+        );
+
+        self.params.push(v);
         self.syntax.placeholder(self.params.len(), &mut self.sql);
     }
 }

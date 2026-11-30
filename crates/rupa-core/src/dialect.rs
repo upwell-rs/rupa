@@ -17,12 +17,25 @@ use std::fmt::Debug;
 pub enum DialectId {
     /// PostgreSQL 13+.
     Postgres,
-    /// MySQL 8.0+.
+    /// MySQL 8.0.19+.
     MySql,
     /// SQLite 3.38+.
     Sqlite,
     /// The in-memory backend, which evaluates the IR instead of rendering SQL.
     Memory,
+}
+
+impl DialectId {
+    /// The dialect's stable name, for reports and machine-readable output.
+    /// It never changes for an existing dialect.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Postgres => "postgresql",
+            Self::MySql => "mysql",
+            Self::Sqlite => "sqlite",
+            Self::Memory => "memory",
+        }
+    }
 }
 
 #[non_exhaustive]
@@ -46,6 +59,9 @@ pub enum Capability {
     NativeRls,
     /// `READ ONLY` transactions, enforced by the database.
     ReadOnlyTransactions,
+    /// Application advisory locks (`crate::lock`): PostgreSQL advisory
+    /// locks, MySQL named locks, the memory backend's lock table.
+    AdvisoryLocks,
 }
 
 /// A dialect, usable both as a generic parameter and as `&dyn Dialect`.
@@ -102,7 +118,8 @@ pub mod caps {
         Returning,
         Savepoints,
         NativeRls,
-        ReadOnlyTransactions
+        ReadOnlyTransactions,
+        AdvisoryLocks
     );
 }
 
@@ -132,16 +149,21 @@ pub struct Postgres;
 
 dialect!(Postgres => Postgres [
     Ilike, JsonPath, JsonContainment, Returning, Savepoints, NativeRls, ReadOnlyTransactions,
+    AdvisoryLocks,
 ]);
 
-/// MySQL 8.0+. No `RETURNING`, no `ILIKE`, no row-level security.
+/// MySQL 8.0.19+. No `RETURNING`, no `ILIKE`, no row-level security. Advisory
+/// locks are named locks (`GET_LOCK`), which belong to the session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MySql;
 
-dialect!(MySql => MySql [JsonPath, JsonContainment, Savepoints, ReadOnlyTransactions]);
+dialect!(MySql => MySql [
+    JsonPath, JsonContainment, Savepoints, ReadOnlyTransactions, AdvisoryLocks,
+]);
 
 /// SQLite 3.38+ (JSON `->`/`->>` operators; `RETURNING` since 3.35). No JSON
-/// containment, no read-only transactions, no row-level security.
+/// containment, no read-only transactions, no row-level security, no
+/// advisory locks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sqlite;
 
@@ -153,7 +175,9 @@ dialect!(Sqlite => Sqlite [JsonPath, Returning, Savepoints]);
 pub struct Memory;
 
 // Capabilities the memory backend can evaluate (via `eval` for DSL functions).
-dialect!(Memory => Memory [JsonPath, JsonContainment, Returning, Savepoints, ReadOnlyTransactions]);
+dialect!(Memory => Memory [
+    JsonPath, JsonContainment, Returning, Savepoints, ReadOnlyTransactions, AdvisoryLocks,
+]);
 
 /// The capabilities of a known dialect, as declared by its `dialect!` entry.
 pub fn capabilities_of(id: DialectId) -> &'static [Capability] {

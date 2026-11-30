@@ -3,18 +3,74 @@
 ## Role
 
 Derive and attribute macros: `#[derive(Entity)]` and the capability derives,
-`#[derive(Joined)]`, `#[query]`, `#[repository]`, `on!` and
-`#[rupa::dsl::function]`.
+`#[derive(Joined)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
+`#[rupa::dsl::function]`. A DSL function may take type parameters with
+defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
+builder, and its one lowering runs at the defaults.
 
 ## Usage
 
 Through the `rupa` facade (`use rupa::prelude::*`). Generated code refers to
 `::rupa::__macro_support`.
 
-Repositories use native, unboxed futures by default. Use
-`#[repository(dynamic_dispatch)]` when the trait must support `dyn Trait`.
-`&mut self` query methods borrow a connection or transaction directly;
-`&self` methods acquire from a pool or an explicitly shared context.
+`#[derive(Entity)]` emits one typed column handle constant per field, named
+in uppercase (`created_at` becomes `User::CREATED_AT`), and the constant
+`Relation::COLUMNS` metadata. A field is a scalar column when its type implements
+`ScalarColumn`, a nullable JSON column when it is an `Option` of a serde type,
+and a JSON column for any other `Serialize + DeserializeOwned` type; the
+choice is made at compile time, and `#[column(scalar | json)]` overrides it.
+Built-in scalar types written by name (`i64`, `String`, `Vec<u8>`, `Uuid`,
+`DateTime<Utc>`, ..., and `Option` of them) get `Scalar` written directly, so
+editors resolve their handles exactly; other types are selected by evaluating
+a constant (`__RUPA_<FIELD>_ENCODING`). `Uuid` and the chrono types therefore
+need rupa's `uuid`/`chrono` features (on by default); without them, such a
+field fails as "not a scalar column type" unless marked `#[column(json)]`.
+
+Several `#[id]` fields (up to four) make a composite key: `Entity::Id` is the
+tuple of their types in field order, and `get`, keyed writes and by-id
+repository methods take a tuple key, borrowed part by part
+(`get::<Entry>(&("main", "a.b"))`). A composite key is never generated, and
+a patch's `#[id]` fields must be all of the entity's, in its order.
+`#[entity(foreign_key(fields = (a, b), references = E, relation = name))]`
+declares a foreign key of several fields onto `E`'s composite key: each
+field is checked against the matching part of `E::Id` (its type or an
+`Option` of it), `Table::of` renders it, and `name()` is the relation for
+joins, which join on every part. A single `#[column(references = E)]` onto a
+composite key is a compile error.
+
+`rupa::table!(Accounts = "accounts" { #[id] id: i64, nick: Option<String> })`
+declares a table with no row type: a unit marker implementing `Relation`, and
+the same handle constants and `ColumnMeta`s the derive emits. It takes
+the derive's `#[id]` and `#[column(..)]` attributes (parsed by the same code)
+and refuses every other attribute. `table!(.. as Row { .. })` also emits the row struct with the entity derives,
+and makes the marker an alias of it, for migrations that read rows. See the
+migration guide for the rest of its grammar.
+
+Repositories are dyn-compatible by default: async methods return boxed
+futures, so the trait works as `Arc<dyn Trait>`, which DI frameworks inject.
+`#[repository(static_dispatch)]` opts into native, unboxed futures for a trait
+used only through its generated `Repo` type. Each trait gets one repository
+type, `{Trait}Repo<C>`, over any `Connection` `C`; query methods take `&self`.
+`repo.open_tx(options)` branches the repository into a transaction and
+`repo.tx(&tx)` puts it on an open one. A dyn-compatible trait also gains `tx`,
+returning a `RepoOn` that borrows the connection, so `Arc<dyn Trait>` runs on
+a transaction without allocating a repository.
+With the `upwell` feature, `#[repository(database = Primary)]` also registers
+the repository as an Upwell provider over that declared database.
+
+`#[entity(unique_keys(field, (a, b), "name" = (a, b)))]` declares the
+entity's unique keys besides the primary key (`Relation::UNIQUE_KEYS`).
+Declaring the list promises that it is complete. MySQL needs that promise
+before it can upsert, and the memory backend enforces the keys. An empty
+`unique_keys()` is that same promise: the primary key is the only key. A
+key repeated (as a set of fields), a field repeated within a key, the
+primary key itself, and a constraint name used twice are compile errors.
+`#[query(upsert, on = (a, b) | on_constraint = "name", update = (c) | do_nothing [, returning])]`
+declares an upsert method, with at most 8 distinct fields in `on` or
+`update`. It returns `u64`, `bool`, `Upserted` (one row only, without
+`returning`), or the stored row(s). The entity is the parameter's type
+unless `entity = T` names it, as a companion struct must. See
+`docs/upserts.md`.
 
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes
 and comments. Backslashes immediately before a closing or escaped quote are
@@ -28,10 +84,11 @@ Bind such values as parameters, or use SQL's doubled quotes for literal quotes.
 - `dsl` parses the filter grammar shared by `#[query]` and `on!`.
 - `query` turns a declared signature into a `Query<R>` builder expression
   (`attr` grammar, `ctx` filter codegen, `join`, `crud`, `raw` SQL).
-- `repository` generates a distinct owned repository and borrowed view from its `#[query]` methods.
+- `repository` generates the repository type over a connection from its `#[query]` methods, and its Upwell provider registration.
 
 ## Feature flags
 
 | feature | adds |
 |---|---|
 | `async` | `async fn` methods in `#[repository]` (set by the facade's `async`) |
+| `upwell` | `#[repository(database = ..)]` Upwell providers (set by the facade's `upwell-database`) |
