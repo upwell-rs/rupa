@@ -21,7 +21,10 @@
 semver_check = true
 changelog_update = false
 git_tag_enable = false
-git_tag_name = "v{{ version }}"
+# Only `rupa` creates a tag (`v<version>`, below). The others get their own name, never created:
+# `release-plz release` skips a crate whose tag exists before it asks crates.io, so with a shared
+# name a retry after a partial publish would skip a crate `rupa` was released before.
+git_tag_name = "{{ package }}-v{{ version }}"
 git_release_enable = false
 # A version with a pre-release suffix becomes a GitHub pre-release, never "latest".
 git_release_type = "auto"
@@ -47,6 +50,7 @@ changelog_include = [
     "rupa-driver-tokio-postgres",
 ]
 git_tag_enable = true
+git_tag_name = "v{{ version }}"
 git_release_enable = true
 
 [[package]]
