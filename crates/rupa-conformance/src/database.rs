@@ -15,7 +15,7 @@ use rupa::core::{Capability, Dialect, DialectId};
 use rupa::prelude::*;
 use rupa::sql::script::{Backslash, Grammar, Script};
 use rupa::{AsyncTransaction, AsyncTransactional};
-use rupa::{BoxAsyncExecutor, Database, DynError, SecurityContext, TxOptions};
+use rupa::{BoxAsyncExecutor, Database, SecurityContext, TxOptions};
 
 use crate::{Harness, NewNote, Note};
 
@@ -79,13 +79,13 @@ impl Harness for DatabaseHarness {
 #[rupa::repository]
 pub trait Notes: Send + Sync {
     #[query(insert)]
-    async fn add(&self, note: &NewNote) -> Result<u64, DynError>;
+    async fn add(&self, note: &NewNote) -> Result<u64, rupa::Error>;
 
     #[query(filter = title == $title)]
-    async fn by_title(&self, title: &str) -> Result<Option<Note>, DynError>;
+    async fn by_title(&self, title: &str) -> Result<Option<Note>, rupa::Error>;
 
     #[query(order_by = id)]
-    async fn all(&self) -> Result<Vec<Note>, DynError>;
+    async fn all(&self) -> Result<Vec<Note>, rupa::Error>;
 }
 
 /// Runs the whole suite through `db`; see the [module docs](self). `ddl`

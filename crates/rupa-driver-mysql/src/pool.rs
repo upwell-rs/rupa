@@ -11,7 +11,7 @@ use std::fmt;
 
 use rupa_core::MySql;
 use rupa_core::config::{DbConfig, MySqlOptions, PoolConfig};
-use rupa_core::error::{ConnectError, DynError};
+use rupa_core::error::{ConnectError, Error};
 use rupa_core::exec::Immediate;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::pool::{Connect, OwnedTx, Pooled, SyncConnect};
@@ -104,8 +104,7 @@ impl MySqlPool {
 
     /// Builds a pool for a `mysql:` URL with the config's [`MySqlOptions`].
     pub fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
-        Self::new(manager(config)?, &config.pool)
-            .map_err(|e| ConnectError::Connect(DynError::new(e)))
+        Self::new(manager(config)?, &config.pool).map_err(|e| ConnectError::Connect(Error::new(e)))
     }
 }
 
@@ -121,7 +120,7 @@ impl SyncConnect for MySqlPool {
 
     fn connect_one(config: &DbConfig) -> Result<MySqlExecutor, ConnectError> {
         r2d2::ManageConnection::connect(&manager(config)?)
-            .map_err(|e| ConnectError::Connect(DynError::new(e)))
+            .map_err(|e| ConnectError::Connect(Error::new(e)))
     }
 }
 

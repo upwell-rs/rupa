@@ -4,7 +4,7 @@ use std::fmt;
 use std::future::Future;
 
 use crate::dialect::{Dialect, DialectId, DynDialect};
-use crate::error::DynError;
+use crate::error::Error;
 use crate::exec::{AsyncExecutor, Awaited, BoxFuture, Engine, Outcome};
 use crate::ir::Statement;
 use crate::query::Expect;
@@ -20,9 +20,9 @@ pub trait DynAsyncExecutor: Send + Sync {
         &'a self,
         statement: &'a Statement,
         expect: Expect,
-    ) -> BoxFuture<'a, Result<Outcome, DynError>>;
+    ) -> BoxFuture<'a, Result<Outcome, Error>>;
     /// [`AsyncTransactional::begin_with`].
-    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxAsyncTx<'_>, DynError>>;
+    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxAsyncTx<'_>, Error>>;
 }
 
 impl<E: AsyncTransactional + Sync> DynAsyncExecutor for E {
@@ -34,13 +34,13 @@ impl<E: AsyncTransactional + Sync> DynAsyncExecutor for E {
         &'a self,
         statement: &'a Statement,
         expect: Expect,
-    ) -> BoxFuture<'a, Result<Outcome, DynError>> {
-        Box::pin(async move { self.execute(statement, expect).await.map_err(DynError::new) })
+    ) -> BoxFuture<'a, Result<Outcome, Error>> {
+        Box::pin(async move { self.execute(statement, expect).await.map_err(Error::new) })
     }
 
-    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxAsyncTx<'_>, DynError>> {
+    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxAsyncTx<'_>, Error>> {
         Box::pin(async move {
-            let tx = self.begin_with(options).await.map_err(DynError::new)?;
+            let tx = self.begin_with(options).await.map_err(Error::new)?;
             Ok(BoxAsyncTx::new(tx))
         })
     }
@@ -50,18 +50,18 @@ impl<E: AsyncTransactional + Sync> DynAsyncExecutor for E {
 /// one.
 pub trait DynAsyncTransaction<'t>: DynAsyncExecutor + 't {
     /// [`AsyncTransaction::commit`].
-    fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DynError>>;
+    fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), Error>>;
     /// [`AsyncTransaction::rollback`].
-    fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DynError>>;
+    fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), Error>>;
 }
 
 impl<'t, T: AsyncTransaction + AsyncTransactional + Sync + 't> DynAsyncTransaction<'t> for T {
-    fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DynError>> {
-        Box::pin(async move { (*self).commit().await.map_err(DynError::new) })
+    fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), Error>> {
+        Box::pin(async move { (*self).commit().await.map_err(Error::new) })
     }
 
-    fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DynError>> {
-        Box::pin(async move { (*self).rollback().await.map_err(DynError::new) })
+    fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), Error>> {
+        Box::pin(async move { (*self).rollback().await.map_err(Error::new) })
     }
 }
 
@@ -98,13 +98,13 @@ impl Engine for BoxAsyncExecutor {
 
 impl AsyncExecutor for BoxAsyncExecutor {
     type Dialect = DynDialect;
-    type Error = DynError;
+    type Error = Error;
 
     fn dialect(&self) -> &DynDialect {
         &self.dialect
     }
 
-    async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, DynError> {
+    async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Error> {
         self.inner.execute_dyn(statement, expect).await
     }
 }
@@ -115,7 +115,7 @@ impl AsyncTransactional for BoxAsyncExecutor {
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, DynError>> + Send {
+    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, Error>> + Send {
         self.inner.begin_dyn(options)
     }
 }
@@ -153,23 +153,23 @@ impl Engine for BoxAsyncTx<'_> {
 
 impl AsyncExecutor for BoxAsyncTx<'_> {
     type Dialect = DynDialect;
-    type Error = DynError;
+    type Error = Error;
 
     fn dialect(&self) -> &DynDialect {
         &self.dialect
     }
 
-    async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, DynError> {
+    async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Error> {
         self.inner.execute_dyn(statement, expect).await
     }
 }
 
 impl<'t> AsyncTransaction for BoxAsyncTx<'t> {
-    fn commit(self) -> impl Future<Output = Result<(), DynError>> + Send {
+    fn commit(self) -> impl Future<Output = Result<(), Error>> + Send {
         self.inner.commit_dyn()
     }
 
-    fn rollback(self) -> impl Future<Output = Result<(), DynError>> + Send {
+    fn rollback(self) -> impl Future<Output = Result<(), Error>> + Send {
         self.inner.rollback_dyn()
     }
 }
@@ -183,7 +183,7 @@ impl AsyncTransactional for BoxAsyncTx<'_> {
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, DynError>> + Send {
+    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, Error>> + Send {
         self.inner.begin_dyn(options)
     }
 }

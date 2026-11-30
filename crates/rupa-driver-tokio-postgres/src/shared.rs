@@ -12,7 +12,7 @@ use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::lock::LockState;
 use rupa_core::row::RowCursor;
-use rupa_core::{RowError, SqlType, Value};
+use rupa_core::{ErrorKind, RowError, SqlType, Value};
 use tokio_postgres::error::SqlState;
 
 rupa_sql::driver_error! {
@@ -26,6 +26,25 @@ rupa_sql::driver_error! {
     }
     // Only an error the server sent back carries its answer.
     outcome_unknown = |e: &tokio_postgres::Error| e.as_db_error().is_none();
+    kind = kind;
+}
+
+/// The SQLSTATE of an error the server sent back; a closed connection or an
+/// I/O failure is `Connection` (`Timeout` when the I/O timed out).
+fn kind(e: &tokio_postgres::Error) -> ErrorKind {
+    if let Some(code) = e.code() {
+        return rupa_sql::error_kind::postgres(code.code());
+    }
+
+    if e.is_closed() {
+        return ErrorKind::Connection;
+    }
+
+    match e.source().and_then(|s| s.downcast_ref::<std::io::Error>()) {
+        Some(io) if io.kind() == std::io::ErrorKind::TimedOut => ErrorKind::Timeout,
+        Some(_) => ErrorKind::Connection,
+        None => ErrorKind::Other,
+    }
 }
 
 /// `result` of `statement`, with the `lock_timeout` a timed advisory-lock
@@ -318,7 +337,7 @@ pub fn rustls() -> Result<tokio_postgres_rustls::MakeRustlsConnect, rupa_core::C
     };
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .map_err(|e| rupa_core::ConnectError::Connect(rupa_core::DynError::other(e)))?
+        .map_err(|e| rupa_core::ConnectError::Connect(rupa_core::Error::other(e)))?
         .with_root_certificates(roots)
         .with_no_client_auth();
 

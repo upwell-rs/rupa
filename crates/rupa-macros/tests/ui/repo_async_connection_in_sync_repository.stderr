@@ -7,7 +7,7 @@ error[E0599]: the method `all` exists for struct `UsersRepo<&AsyncMemoryDb>`, bu
 19 |     let _ = users.all();
    |                   ^^^ method cannot be called on `UsersRepo<&AsyncMemoryDb>` due to unsatisfied trait bounds
    |
-note: trait bound `<&AsyncMemoryDb as Connection>::Mode = Immediate` was not satisfied
+note: trait bound `<&AsyncMemoryDb as rupa::Connection>::Mode = Immediate` was not satisfied
   --> tests/ui/repo_async_connection_in_sync_repository.rs:10:1
    |
 10 | #[repository]

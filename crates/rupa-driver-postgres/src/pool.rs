@@ -17,7 +17,7 @@ use postgres::tls::{MakeTlsConnect, TlsConnect};
 use postgres::{NoTls, Socket};
 use rupa_core::Postgres;
 use rupa_core::config::{DbConfig, PoolConfig};
-use rupa_core::error::{ConnectError, DynError};
+use rupa_core::error::{ConnectError, Error};
 use rupa_core::exec::Immediate;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::pool::{Connect, OwnedTx, Pooled, SyncConnect};
@@ -132,8 +132,7 @@ impl PgPool {
     /// Builds a pool for a `postgres:` URL with the config's
     /// [`PostgresOptions`](rupa_core::config::PostgresOptions), without TLS.
     pub fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
-        Self::new(manager(config)?, &config.pool)
-            .map_err(|e| ConnectError::Connect(DynError::new(e)))
+        Self::new(manager(config)?, &config.pool).map_err(|e| ConnectError::Connect(Error::new(e)))
     }
 }
 
@@ -149,7 +148,7 @@ impl SyncConnect for PgPool {
 
     fn connect_one(config: &DbConfig) -> Result<PgExecutor, ConnectError> {
         r2d2::ManageConnection::connect(&manager(config)?)
-            .map_err(|e| ConnectError::Connect(DynError::new(e)))
+            .map_err(|e| ConnectError::Connect(Error::new(e)))
     }
 }
 

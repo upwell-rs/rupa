@@ -13,7 +13,7 @@
 //! | `E::Tx<'t>` | [`BoxAsyncTx<'t>`](BoxAsyncTx) | [`DynAsyncTransaction`] |
 //!
 //! The boxed types implement the static traits again, with
-//! `Dialect = DynDialect` and `Error = DynError`, so repositories run on them
+//! `Dialect = DynDialect` and `Error = rupa::Error`, so repositories run on them
 //! unchanged, and `begin` on a boxed executor returns a boxed transaction.
 //!
 //! Capabilities of an erased executor are checked at run time
@@ -28,7 +28,7 @@ mod asynchronous;
 use std::fmt;
 
 use crate::dialect::{Dialect, DialectId, DynDialect};
-use crate::error::DynError;
+use crate::error::Error;
 use crate::exec::{Engine, Executor, Immediate, Outcome};
 use crate::ir::Statement;
 use crate::query::Expect;
@@ -43,9 +43,9 @@ pub trait DynExecutor: Send + Sync {
     /// The executor's dialect.
     fn dialect_id(&self) -> DialectId;
     /// [`Executor::execute`].
-    fn execute_dyn(&self, statement: &Statement, expect: Expect) -> Result<Outcome, DynError>;
+    fn execute_dyn(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Error>;
     /// [`Transactional::begin_with`].
-    fn begin_dyn(&self, options: TxOptions) -> Result<BoxTx<'_>, DynError>;
+    fn begin_dyn(&self, options: TxOptions) -> Result<BoxTx<'_>, Error>;
 }
 
 impl<E: Transactional + Send + Sync> DynExecutor for E {
@@ -53,30 +53,30 @@ impl<E: Transactional + Send + Sync> DynExecutor for E {
         self.dialect().id()
     }
 
-    fn execute_dyn(&self, statement: &Statement, expect: Expect) -> Result<Outcome, DynError> {
-        self.execute(statement, expect).map_err(DynError::new)
+    fn execute_dyn(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Error> {
+        self.execute(statement, expect).map_err(Error::new)
     }
 
-    fn begin_dyn(&self, options: TxOptions) -> Result<BoxTx<'_>, DynError> {
-        Ok(BoxTx::new(self.begin_with(options).map_err(DynError::new)?))
+    fn begin_dyn(&self, options: TxOptions) -> Result<BoxTx<'_>, Error> {
+        Ok(BoxTx::new(self.begin_with(options).map_err(Error::new)?))
     }
 }
 
 /// Dyn-compatible form of an open [`Transaction`]; implemented for every one.
 pub trait DynTransaction<'t>: DynExecutor + 't {
     /// [`Transaction::commit`].
-    fn commit_dyn(self: Box<Self>) -> Result<(), DynError>;
+    fn commit_dyn(self: Box<Self>) -> Result<(), Error>;
     /// [`Transaction::rollback`].
-    fn rollback_dyn(self: Box<Self>) -> Result<(), DynError>;
+    fn rollback_dyn(self: Box<Self>) -> Result<(), Error>;
 }
 
 impl<'t, T: Transaction + Transactional + Send + Sync + 't> DynTransaction<'t> for T {
-    fn commit_dyn(self: Box<Self>) -> Result<(), DynError> {
-        (*self).commit().map_err(DynError::new)
+    fn commit_dyn(self: Box<Self>) -> Result<(), Error> {
+        (*self).commit().map_err(Error::new)
     }
 
-    fn rollback_dyn(self: Box<Self>) -> Result<(), DynError> {
-        (*self).rollback().map_err(DynError::new)
+    fn rollback_dyn(self: Box<Self>) -> Result<(), Error> {
+        (*self).rollback().map_err(Error::new)
     }
 }
 
@@ -113,13 +113,13 @@ impl Engine for BoxExecutor {
 
 impl Executor for BoxExecutor {
     type Dialect = DynDialect;
-    type Error = DynError;
+    type Error = Error;
 
     fn dialect(&self) -> &DynDialect {
         &self.dialect
     }
 
-    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, DynError> {
+    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Error> {
         self.inner.execute_dyn(statement, expect)
     }
 }
@@ -127,7 +127,7 @@ impl Executor for BoxExecutor {
 impl Transactional for BoxExecutor {
     type Tx<'t> = BoxTx<'t>;
 
-    fn begin_with(&self, options: TxOptions) -> Result<BoxTx<'_>, DynError> {
+    fn begin_with(&self, options: TxOptions) -> Result<BoxTx<'_>, Error> {
         self.inner.begin_dyn(options)
     }
 }
@@ -162,23 +162,23 @@ impl Engine for BoxTx<'_> {
 
 impl Executor for BoxTx<'_> {
     type Dialect = DynDialect;
-    type Error = DynError;
+    type Error = Error;
 
     fn dialect(&self) -> &DynDialect {
         &self.dialect
     }
 
-    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, DynError> {
+    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Error> {
         self.inner.execute_dyn(statement, expect)
     }
 }
 
 impl Transaction for BoxTx<'_> {
-    fn commit(self) -> Result<(), DynError> {
+    fn commit(self) -> Result<(), Error> {
         self.inner.commit_dyn()
     }
 
-    fn rollback(self) -> Result<(), DynError> {
+    fn rollback(self) -> Result<(), Error> {
         self.inner.rollback_dyn()
     }
 }
@@ -189,7 +189,7 @@ impl Transactional for BoxTx<'_> {
     where
         Self: 's;
 
-    fn begin_with(&self, options: TxOptions) -> Result<BoxTx<'_>, DynError> {
+    fn begin_with(&self, options: TxOptions) -> Result<BoxTx<'_>, Error> {
         self.inner.begin_dyn(options)
     }
 }

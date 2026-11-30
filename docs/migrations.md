@@ -1365,10 +1365,10 @@ discovers components, providers and configuration but not plugins:
 #[repository(database = Primary)]     // provided as Arc<dyn NoteRepository>
 pub trait NoteRepository: Send + Sync {
     #[query(order_by = id)]
-    fn all(&self) -> Result<Vec<Note>, DynError>;
+    fn all(&self) -> Result<Vec<Note>, rupa::Error>;
 
     #[query(insert)]
-    fn add(&self, note: &Note) -> Result<u64, DynError>;
+    fn add(&self, note: &Note) -> Result<u64, rupa::Error>;
 }
 
 rupa_upwell::database! {
@@ -1389,7 +1389,7 @@ struct Notes {
 
 impl Notes {
     /// Every note or none: the repository runs on a borrowed transaction.
-    fn import(&self, notes: &[Note]) -> Result<(), DynError> {
+    fn import(&self, notes: &[Note]) -> Result<(), rupa::Error> {
         let tx = self.database.begin()?;
 
         for note in notes {

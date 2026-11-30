@@ -1,9 +1,9 @@
 //! By-id methods that take borrowed keys: `&str` for text ids, `&[u8]` for
 //! byte ids, through the facade and through `rupa-core` directly.
 
+use rupa::ExecError;
 use rupa::core::ResultError;
 use rupa::{BytesTooLong, KeyError, TooLong, VarBinary, VarChar};
-use rupa::{DynError, ExecError};
 
 use super::*;
 
@@ -36,32 +36,32 @@ pub struct Handle {
 #[repository]
 pub trait Stacks {
     #[query(get)]
-    fn by_name(&self, name: &str) -> Result<Option<Stack>, DynError>;
+    fn by_name(&self, name: &str) -> Result<Option<Stack>, rupa::Error>;
 
     #[query(get)]
-    fn by_owned_name(&self, name: String) -> Result<Option<Stack>, DynError>;
+    fn by_owned_name(&self, name: String) -> Result<Option<Stack>, rupa::Error>;
 
     #[query(delete, entity = Stack)]
-    fn remove(&self, name: &str) -> Result<bool, DynError>;
+    fn remove(&self, name: &str) -> Result<bool, rupa::Error>;
 
     #[query(get)]
-    fn blob(&self, digest: &[u8]) -> Result<Option<Blob>, DynError>;
+    fn blob(&self, digest: &[u8]) -> Result<Option<Blob>, rupa::Error>;
 
     #[query(delete, entity = Blob)]
-    fn remove_blob(&self, digest: &[u8]) -> Result<u64, DynError>;
+    fn remove_blob(&self, digest: &[u8]) -> Result<u64, rupa::Error>;
 
     #[query(get)]
-    fn handle(&self, name: &str) -> Result<Option<Handle>, DynError>;
+    fn handle(&self, name: &str) -> Result<Option<Handle>, rupa::Error>;
 }
 
 /// The same lookups as a dyn-compatible async repository.
 #[repository]
 pub trait AsyncStacks: Send + Sync {
     #[query(get)]
-    async fn by_name(&self, name: &str) -> Result<Option<Stack>, DynError>;
+    async fn by_name(&self, name: &str) -> Result<Option<Stack>, rupa::Error>;
 
     #[query(delete, entity = Stack)]
-    async fn remove(&self, name: &str) -> Result<bool, DynError>;
+    async fn remove(&self, name: &str) -> Result<bool, rupa::Error>;
 }
 
 fn key_db() -> MemoryDb {
@@ -197,20 +197,20 @@ pub struct Entry {
 #[repository]
 pub trait Entries {
     #[query(get)]
-    fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, DynError>;
+    fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, rupa::Error>;
 
     #[query(get)]
-    fn entry_by_owned(&self, key: &(VarChar<8>, String)) -> Result<Option<Entry>, DynError>;
+    fn entry_by_owned(&self, key: &(VarChar<8>, String)) -> Result<Option<Entry>, rupa::Error>;
 
     #[query(delete, entity = Entry)]
-    fn remove_entry(&self, key: (&str, &str)) -> Result<bool, DynError>;
+    fn remove_entry(&self, key: (&str, &str)) -> Result<bool, rupa::Error>;
 }
 
 /// The same composite lookup as a dyn-compatible async repository.
 #[repository]
 pub trait AsyncEntries: Send + Sync {
     #[query(get)]
-    async fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, DynError>;
+    async fn entry(&self, key: (&str, &str)) -> Result<Option<Entry>, rupa::Error>;
 }
 
 fn entry_db() -> MemoryDb {

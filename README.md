@@ -34,13 +34,13 @@ struct NewUser { email: String, prefs: Prefs }
 #[repository]                           // dyn-compatible: inject Arc<dyn UserRepository>
 pub trait UserRepository: Send + Sync {
     #[query(filter = email == $email)]
-    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DynError>;
+    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::Error>;
 
     #[query(filter = rupa::dsl::ilike(email, $pattern) && prefs.theme == $theme, order_by = id)]
-    async fn search(&self, pattern: &str, theme: &str) -> Result<Vec<User>, rupa::DynError>;
+    async fn search(&self, pattern: &str, theme: &str) -> Result<Vec<User>, rupa::Error>;
 
     #[query(insert, returning)]
-    async fn create(&self, user: &NewUser) -> Result<User, rupa::DynError>;
+    async fn create(&self, user: &NewUser) -> Result<User, rupa::Error>;
 }
 
 let db = PgPool::connect(&DbConfig::new("postgres://app@localhost/app")).await?;   // a pool
@@ -98,6 +98,19 @@ let users = UserRepositoryRepo::new(db);
 users.create(&new_user).await?;     // the same query, evaluated in memory
 ```
 
+A repository method returns `rupa::Error` or any error that converts from
+it, so an application error wraps it with `#[from] rupa::Error`. Every driver
+classifies its failures the same way: `kind()` tells a unique or foreign-key
+violation, a missing row, a lost connection or a timeout apart without
+matching on SQLSTATEs or driver error codes:
+
+```rust
+match accounts.create(&new_account) {
+    Err(e) if e.kind() == rupa::ErrorKind::UniqueViolation => Err(SignupError::Taken),
+    other => Ok(other?),
+}
+```
+
 See [rupa, Diesel and SeaORM](docs/comparison.md) for the same tasks side by
 side, with what each does better.
 
@@ -116,7 +129,7 @@ no database server, Docker, or database file.
 | [Repositories](crates/rupa/examples/sqlite_repository.rs) | `#[repository]` with a statically typed SQLite pool | `cargo run -p rupa --example sqlite_repository --features sqlite` |
 | [Repository CRUD](crates/rupa/examples/sqlite_repository_crud.rs) | Inserts with and without `returning`, one and many, get, patch, delete and a filtered select through subset shapes | `cargo run -p rupa --example sqlite_repository_crud --features sqlite` |
 | [Repository transaction](crates/rupa/examples/sqlite_repository_tx.rs) | Two repositories sharing one transaction by reference, explicit rollback and commit | `cargo run -p rupa --example sqlite_repository_tx --features sqlite` |
-| [Testing in memory](crates/rupa/examples/memory_repository_test/main.rs) | A service unit-tested through its repository on `MemoryDb`, no database at all | `cargo test -p rupa --example memory_repository_test --features memory` |
+| [Testing in memory](crates/rupa/examples/memory_repository_test/main.rs) | A service unit-tested through its repository on `MemoryDb`, no database at all, with an application error wrapping `rupa::Error` | `cargo test -p rupa --example memory_repository_test --features memory` |
 | [DSL and JSON](crates/rupa/examples/sqlite_dsl.rs) | Custom DSL lowering, JSON paths, dialect rendering, bound parameters | `cargo run -p rupa --example sqlite_dsl --features sqlite` |
 | [Dynamic connection](crates/rupa/examples/sqlite_config.rs) | `DbConfig`, runtime driver selection, raw DDL, async pooled repository | `cargo run -p rupa --example sqlite_config --features sqlite,dynamic` |
 | [Async companion](crates/rupa/examples/sqlite_async.rs) | The same `Task` model and a repository on an async pool and transaction | `cargo run -p rupa --example sqlite_async --features sqlx-sqlite` |

@@ -4,16 +4,21 @@
 //! The memory backend evaluates the query IR with Postgres semantics, so the
 //! same `#[query]` declarations run unchanged.
 //!
+//! The repository returns the service's own error type: a repository method
+//! may return any `E: From<rupa::Error>`, here through `#[from]`, and the
+//! service branches on `rupa::Error::kind()` without knowing the driver.
+//!
 //! Run: `cargo run -p rupa --example memory_repository_test --features memory`
 //! Test: `cargo test -p rupa --example memory_repository_test --features memory`
 
 use std::sync::Arc;
 
+use rupa::ErrorKind;
 use rupa::drivers::memory::MemoryDb;
 use rupa::prelude::*;
 
 #[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable)]
-#[entity(table = "accounts")]
+#[entity(table = "accounts", unique_keys(email))]
 struct Account {
     #[id(generated)]
     id: i64,
@@ -32,28 +37,25 @@ struct NewAccount {
 #[repository]
 trait Accounts: Send + Sync {
     #[query(insert, returning)]
-    fn create(&self, account: &NewAccount) -> Result<Account, DynError>;
+    fn create(&self, account: &NewAccount) -> Result<Account, SignupError>;
 
     #[query(entity = Account, filter = email == $email)]
-    fn email_taken(&self, email: &str) -> Result<bool, DynError>;
+    fn email_taken(&self, email: &str) -> Result<bool, SignupError>;
 
     #[query(filter = active == true, order_by = id)]
-    fn active(&self) -> Result<Vec<Account>, DynError>;
+    fn active(&self) -> Result<Vec<Account>, SignupError>;
 }
 
-/// Why a sign-up was refused.
-#[derive(Debug, PartialEq)]
+/// Why a sign-up failed: the service's own error, which the repository
+/// returns directly.
+#[derive(Debug, thiserror::Error)]
 enum SignupError {
     /// The address is already registered.
+    #[error("the address is already registered")]
     Taken,
-    /// The repository failed.
-    Database(String),
-}
-
-impl From<DynError> for SignupError {
-    fn from(error: DynError) -> Self {
-        Self::Database(error.to_string())
-    }
+    /// The database failed.
+    #[error(transparent)]
+    Database(#[from] rupa::Error),
 }
 
 /// The application code under test: it only knows the repository trait.
@@ -64,17 +66,17 @@ struct Signups {
 impl Signups {
     fn sign_up(&self, email: &str) -> Result<Account, SignupError> {
         let email = email.trim().to_lowercase();
-
-        if self.accounts.email_taken(&email)? {
-            return Err(SignupError::Taken);
-        }
-
-        let account = self.accounts.create(&NewAccount {
+        let created = self.accounts.create(&NewAccount {
             email,
             active: true,
-        })?;
+        });
 
-        Ok(account)
+        match created {
+            Err(SignupError::Database(e)) if e.kind() == ErrorKind::UniqueViolation => {
+                Err(SignupError::Taken)
+            }
+            created => created,
+        }
     }
 }
 
@@ -94,7 +96,10 @@ fn main() {
     let ada = signups.sign_up(" Ada@Example.com ").expect("first sign-up");
 
     assert_eq!(ada.email, "ada@example.com");
-    assert_eq!(signups.sign_up("ada@example.com"), Err(SignupError::Taken));
+    assert!(matches!(
+        signups.sign_up("ada@example.com"),
+        Err(SignupError::Taken)
+    ));
     assert_eq!(signups.accounts.active().expect("active runs"), [ada]);
 
     println!("the repository ran on the in-memory backend");

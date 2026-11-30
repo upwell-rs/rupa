@@ -2952,6 +2952,7 @@ dependencies = [
  "rupa-sql",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
 ]
 

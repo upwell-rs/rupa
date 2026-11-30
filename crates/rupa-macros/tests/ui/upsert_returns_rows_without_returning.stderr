@@ -1,5 +1,5 @@
 error: an `upsert` returns `u64`, `bool` or `Upserted`; add `returning` to get the stored row(s)
   --> tests/ui/upsert_returns_rows_without_returning.rs:11:32
    |
-11 |     fn put(&self, n: &Note) -> Result<Option<Note>, DynError>;
+11 |     fn put(&self, n: &Note) -> Result<Option<Note>, Error>;
    |                                ^^^^^^

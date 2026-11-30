@@ -48,6 +48,16 @@
 //! [`registry()`] lists the drivers compiled in, in the order they are
 //! tried for a URL scheme. See `rupa_core::registry` for the details and
 //! [`rupa_core::config`] for the configuration format.
+//!
+//! # Errors
+//!
+//! Repositories and erased executors fail with [`Error`], which keeps the
+//! driver's error and classifies it: [`Error::kind`] is an [`ErrorKind`]
+//! (`UniqueViolation`, `ForeignKeyViolation`, `Timeout`, ..) mapped the same
+//! way on every backend, and [`Error::is_not_found`] says a `T` query
+//! matched no row. A repository method may return any `E: From<rupa::Error>`
+//! instead, such as an application error with a `#[from] rupa::Error`
+//! variant (see the `memory_repository_test` example).
 
 #![warn(missing_docs)]
 
@@ -76,8 +86,12 @@ pub use rupa_core::dialect::{
 };
 #[cfg(feature = "dynamic")]
 pub use rupa_core::erased::{BoxAsyncExecutor, BoxAsyncTx, BoxExecutor, BoxTx};
+pub use rupa_core::error;
+#[allow(deprecated)]
+pub use rupa_core::error::DynError;
 pub use rupa_core::error::{
-    ConflictError, ConnectError, DecodeError, DslError, DynError, ResultError, RowError, TxError,
+    ConflictError, ConnectError, DecodeError, DslError, Error, ErrorKind, ResultError, RowError,
+    TxError,
 };
 #[cfg(feature = "async")]
 pub use rupa_core::exec::{AsyncExecutor, Awaited, Blocking};
@@ -145,6 +159,7 @@ pub mod drivers {
 
 /// The names most code needs: `use rupa::prelude::*`.
 pub mod prelude {
+    #[allow(deprecated)]
     pub use rupa_core::error::DynError;
     pub use rupa_core::prelude::*;
     #[cfg(feature = "async")]

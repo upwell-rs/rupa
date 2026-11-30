@@ -17,9 +17,34 @@ pub(crate) struct Table {
     /// Unique keys besides the primary key: the constraint name, if any, and
     /// the column indexes.
     pub(crate) uniques: Vec<(Option<&'static str>, Vec<usize>)>,
+    /// Foreign keys the table's rows must satisfy.
+    pub(crate) references: Vec<ForeignKey>,
     pub(crate) rows: Vec<Vec<Value>>,
     /// Last value handed out per generated integer column (identity semantics).
     pub(crate) sequences: HashMap<usize, i64>,
+}
+
+/// A foreign key: the referencing columns of a table, paired in order with
+/// the referenced columns of `table`.
+#[derive(Debug, Clone)]
+pub(crate) struct ForeignKey {
+    pub(crate) columns: Vec<usize>,
+    pub(crate) table: TableRef,
+    pub(crate) referenced: Vec<usize>,
+}
+
+impl ForeignKey {
+    /// Whether `parent` holds the row `row` references. A key with a `NULL`
+    /// in it references nothing, as in SQL.
+    pub(crate) fn holds(&self, parent: &Table, row: &[Value]) -> bool {
+        self.columns.iter().any(|&c| row[c].is_null())
+            || parent.rows.iter().any(|p| {
+                self.columns
+                    .iter()
+                    .zip(&self.referenced)
+                    .all(|(&c, &r)| p[r] == row[c])
+            })
+    }
 }
 
 impl Table {

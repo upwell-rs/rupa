@@ -2,7 +2,7 @@
 
 use rupa_core::exec::ExecError;
 use rupa_core::ir::{SourceId, TableRef};
-use rupa_core::{ConflictError, DslError, ResultError, TxError};
+use rupa_core::{ConflictError, DslError, ErrorKind, ResultError, TxError};
 
 /// Everything that can go wrong evaluating a statement in memory.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -21,6 +21,10 @@ pub enum MemoryError {
     /// unique key.
     #[error("duplicate key in {0:?}")]
     DuplicateKey(TableRef),
+    /// A write would leave a row of the table without the row its foreign
+    /// key references ([`MemoryDb::foreign_keys`](crate::MemoryDb::foreign_keys)).
+    #[error("foreign key violation in {0:?}")]
+    ForeignKeyViolation(TableRef),
     /// One upsert statement would update the same row twice, which
     /// PostgreSQL refuses too.
     #[error("an upsert would update a row of {0:?} a second time")]
@@ -68,10 +72,20 @@ impl ExecError for MemoryError {
     fn outcome_unknown(&self) -> bool {
         false
     }
+
+    fn kind(&self) -> ErrorKind {
+        match self {
+            MemoryError::DuplicateKey(_) => ErrorKind::UniqueViolation,
+            MemoryError::ForeignKeyViolation(_) => ErrorKind::ForeignKeyViolation,
+            MemoryError::Result(e) => e.kind(),
+            MemoryError::Tx(e) => e.kind(),
+            _ => ErrorKind::Other,
+        }
+    }
 }
 
-impl From<MemoryError> for rupa_core::DynError {
+impl From<MemoryError> for rupa_core::Error {
     fn from(e: MemoryError) -> Self {
-        rupa_core::DynError::new(e)
+        rupa_core::Error::new(e)
     }
 }

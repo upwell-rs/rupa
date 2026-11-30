@@ -5,7 +5,6 @@ mod support;
 
 use std::sync::Arc;
 
-use rupa::DynError;
 use rupa::drivers::sqlx::sqlite::SqlitePool;
 use rupa::prelude::*;
 use rupa_upwell::Database;
@@ -28,7 +27,7 @@ pub struct Event {
 pub trait EventRepository: Send + Sync {
     /// Every event, oldest first.
     #[query(order_by = id)]
-    async fn all(&self) -> Result<Vec<Event>, DynError>;
+    async fn all(&self) -> Result<Vec<Event>, rupa::Error>;
 }
 
 /// The events catalog: one SQL migration.

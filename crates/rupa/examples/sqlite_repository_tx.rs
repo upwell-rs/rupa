@@ -29,19 +29,19 @@ struct Tag {
 #[repository]
 trait Notes {
     #[query(insert)]
-    fn add(&self, note: &Note) -> Result<u64, DynError>;
+    fn add(&self, note: &Note) -> Result<u64, rupa::Error>;
 
     #[query(order_by = id)]
-    fn all(&self) -> Result<Vec<Note>, DynError>;
+    fn all(&self) -> Result<Vec<Note>, rupa::Error>;
 }
 
 #[repository]
 trait Tags {
     #[query(insert)]
-    fn add(&self, tag: &Tag) -> Result<u64, DynError>;
+    fn add(&self, tag: &Tag) -> Result<u64, rupa::Error>;
 
     #[query(filter = note_id == $note_id)]
-    fn of(&self, note_id: i64) -> Result<Vec<Tag>, DynError>;
+    fn of(&self, note_id: i64) -> Result<Vec<Tag>, rupa::Error>;
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -20,19 +20,19 @@ use rupa_driver_rusqlite::{SqliteDriver, SqliteManager, SqlitePool, SqliteTarget
 #[repository]
 trait Notes {
     #[query(insert)]
-    fn add(&self, note: &NewNote) -> Result<u64, rupa::DynError>;
+    fn add(&self, note: &NewNote) -> Result<u64, rupa::Error>;
 
     #[query(order_by = id)]
-    fn all(&self) -> Result<Vec<Note>, rupa::DynError>;
+    fn all(&self) -> Result<Vec<Note>, rupa::Error>;
 }
 
 #[repository]
 trait AsyncNotes {
     #[query(insert)]
-    async fn add(&self, note: &NewNote) -> Result<u64, rupa::DynError>;
+    async fn add(&self, note: &NewNote) -> Result<u64, rupa::Error>;
 
     #[query(order_by = id)]
-    async fn all(&self) -> Result<Vec<Note>, rupa::DynError>;
+    async fn all(&self) -> Result<Vec<Note>, rupa::Error>;
 }
 
 fn note(title: &str) -> NewNote {

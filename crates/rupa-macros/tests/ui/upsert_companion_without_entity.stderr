@@ -1,7 +1,7 @@
 error[E0277]: `NewNote` is not a relation, so the `upsert` cannot take its entity from the parameter
   --> tests/ui/upsert_companion_without_entity.rs:15:23
    |
-15 |     fn put(&self, n: &NewNote) -> Result<u64, DynError>;
+15 |     fn put(&self, n: &NewNote) -> Result<u64, Error>;
    |                       ^^^^^^^ the parameter's type
    |
 help: the trait `Relation` is not implemented for `NewNote`

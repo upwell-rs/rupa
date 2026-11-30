@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use rupa::DynError;
 use rupa::dsl::{self, Dialect, DialectId, DslError, Expr, Text, Value};
 use rupa::prelude::*;
 use rupa_driver_memory::MemoryDb;
@@ -61,14 +60,14 @@ fn eval_reversed(args: &[Value]) -> Result<Value, DslError> {
 #[repository]
 pub trait Users: Send + Sync {
     #[query(filter = dsl::ilike(email, $pattern) && longer_than(email, $n), order_by = id)]
-    async fn search(&self, pattern: &str, n: i64) -> Result<Vec<User>, DynError>;
+    async fn search(&self, pattern: &str, n: i64) -> Result<Vec<User>, rupa::Error>;
 
     /// Statically gated (`JsonContainment`); the memory dialect has it.
     #[query(filter = dsl::json_contains(prefs, $part), order_by = id)]
-    fn with_prefs(&self, part: serde_json::Value) -> Result<Vec<User>, DynError>;
+    fn with_prefs(&self, part: serde_json::Value) -> Result<Vec<User>, rupa::Error>;
 
     #[query(filter = dsl::lower(email) == $email)]
-    async fn by_email_ci(&self, email: &str) -> Result<Option<User>, DynError>;
+    async fn by_email_ci(&self, email: &str) -> Result<Option<User>, rupa::Error>;
 }
 
 fn db() -> MemoryDb {
@@ -175,7 +174,7 @@ fn runtime_checked_functions_work_with_a_dynamic_dialect() {
     #[repository]
     pub trait Search: Send + Sync {
         #[query(filter = dsl::ilike(email, $pattern), order_by = id)]
-        async fn search(&self, pattern: &str) -> Result<Vec<User>, DynError>;
+        async fn search(&self, pattern: &str) -> Result<Vec<User>, rupa::Error>;
     }
     let boxed = rupa::BoxAsyncExecutor::new(db().into_async());
     let repo: Arc<dyn Search> = Arc::new(SearchRepo::new(boxed));

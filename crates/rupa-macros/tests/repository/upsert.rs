@@ -1,6 +1,6 @@
 //! `#[query(upsert, ..)]`: insert-or-update methods on a repository.
 
-use rupa::{DynError, Upserted};
+use rupa::Upserted;
 
 use super::*;
 
@@ -33,22 +33,22 @@ fn new(stack: &str, key: &str, value: &str) -> NewSetting {
 #[repository]
 pub trait SettingRepository {
     #[query(upsert, entity = Setting, on = (stack, key), update = value)]
-    fn put(&self, setting: &NewSetting) -> Result<u64, DynError>;
+    fn put(&self, setting: &NewSetting) -> Result<u64, rupa::Error>;
 
     #[query(upsert, entity = Setting, on_constraint = "settings_stack_key", do_nothing)]
-    fn put_if_absent(&self, setting: &NewSetting) -> Result<Upserted, DynError>;
+    fn put_if_absent(&self, setting: &NewSetting) -> Result<Upserted, rupa::Error>;
 
     #[query(upsert, entity = Setting, on = (stack, key), update = value)]
-    fn put_many(&self, settings: &[NewSetting]) -> Result<u64, DynError>;
+    fn put_many(&self, settings: &[NewSetting]) -> Result<u64, rupa::Error>;
 
     #[query(upsert, entity = Setting, on = (stack, key), update = (value), returning)]
-    fn put_returning(&self, setting: &NewSetting) -> Result<Option<Setting>, DynError>;
+    fn put_returning(&self, setting: &NewSetting) -> Result<Option<Setting>, rupa::Error>;
 
     #[query(upsert, on = (stack, key), update = value)]
-    fn save(&self, setting: &Setting) -> Result<bool, DynError>;
+    fn save(&self, setting: &Setting) -> Result<bool, rupa::Error>;
 
     #[query(upsert, on = (stack, key), update = value)]
-    fn save_outcome(&self, setting: &Setting) -> Result<rupa::Upserted, DynError>;
+    fn save_outcome(&self, setting: &Setting) -> Result<rupa::Upserted, rupa::Error>;
 }
 
 #[test]

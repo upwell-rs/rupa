@@ -1,11 +1,19 @@
-use std::error::Error as StdError;
 use std::fmt;
 
 use crate::dialect::{Capability, DialectId};
-use crate::exec::ExecError;
 use crate::key::KeyError;
 use crate::lock::LockKey;
 use crate::value::{SqlType, Value};
+
+mod boxed;
+mod kind;
+#[cfg(test)]
+mod tests;
+
+#[allow(deprecated)]
+pub use boxed::DynError;
+pub use boxed::Error;
+pub use kind::ErrorKind;
 
 /// A value could not be decoded into the requested Rust type.
 #[derive(Debug, Clone, PartialEq)]
@@ -102,6 +110,18 @@ pub enum ResultError {
     Key(#[from] KeyError),
 }
 
+impl ResultError {
+    /// [`ErrorKind::NotFound`] or [`ErrorKind::TooManyRows`] for those
+    /// variants, [`ErrorKind::Other`] for the rest.
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            ResultError::NotFound => ErrorKind::NotFound,
+            ResultError::TooManyRows => ErrorKind::TooManyRows,
+            _ => ErrorKind::Other,
+        }
+    }
+}
+
 /// Errors raised by a DSL function's lowering or evaluation.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum DslError {
@@ -162,7 +182,7 @@ pub enum TxError {
     /// Waiting for an advisory lock timed out: a `*_with_timeout` wait ran
     /// out, or MySQL's `GET_LOCK` gave up. A wait without a timeout that
     /// PostgreSQL's session `lock_timeout` ends is a driver error instead
-    /// (SQLSTATE `55P03`; typed error kinds are #31).
+    /// (SQLSTATE `55P03`, of [`ErrorKind::Timeout`]).
     #[error("timed out waiting for advisory lock {key}")]
     LockTimeout {
         /// The lock waited for.
@@ -202,6 +222,17 @@ pub enum TxError {
         "the connection's session state (advisory locks or open transaction) is unknown after an interrupted operation; discard it"
     )]
     Poisoned,
+}
+
+impl TxError {
+    /// [`ErrorKind::Timeout`] for an advisory-lock wait that ran out
+    /// ([`TxError::LockTimeout`]), [`ErrorKind::Other`] for the rest.
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            TxError::LockTimeout { .. } => ErrorKind::Timeout,
+            _ => ErrorKind::Other,
+        }
+    }
 }
 
 /// An upsert that cannot run as written. Every backend checks it before
@@ -331,7 +362,7 @@ pub enum ConnectError {
     },
     /// The driver could not open its first connection.
     #[error("could not connect: {0}")]
-    Connect(#[source] DynError),
+    Connect(#[source] Error),
 }
 
 fn registered(available: &[String]) -> String {
@@ -340,97 +371,4 @@ fn registered(available: &[String]) -> String {
     }
 
     available.join(", ")
-}
-
-/// Error of an erased executor: the driver's error, boxed, plus its
-/// [`ResultError`] if it was one, so `NotFound` & co. stay inspectable.
-#[derive(Debug)]
-pub struct DynError {
-    inner: Box<dyn StdError + Send + Sync>,
-    result: Option<ResultError>,
-    outcome_unknown: bool,
-}
-
-impl DynError {
-    /// Wraps a driver error.
-    pub fn new<E: ExecError>(e: E) -> Self {
-        let result = e.result_error().cloned();
-        let outcome_unknown = e.outcome_unknown();
-        Self {
-            inner: Box::new(e),
-            result,
-            outcome_unknown,
-        }
-    }
-
-    /// Wraps any error that is not an executor error (a pool timeout, a
-    /// configuration problem).
-    pub fn other(e: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
-        Self {
-            inner: e.into(),
-            result: None,
-            outcome_unknown: true,
-        }
-    }
-
-    /// The wrapped error, e.g. to downcast to the driver's error type.
-    pub fn into_inner(self) -> Box<dyn StdError + Send + Sync> {
-        self.inner
-    }
-
-    /// The wrapped error, by reference.
-    pub fn get_ref(&self) -> &(dyn StdError + Send + Sync + 'static) {
-        &*self.inner
-    }
-
-    /// The wrapped error as `T`, if it is one.
-    pub fn downcast_ref<T: StdError + 'static>(&self) -> Option<&T> {
-        self.inner.downcast_ref()
-    }
-}
-
-impl fmt::Display for DynError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.inner.fmt(f)
-    }
-}
-
-impl StdError for DynError {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        Some(&*self.inner)
-    }
-}
-
-impl From<ResultError> for DynError {
-    fn from(e: ResultError) -> Self {
-        Self {
-            inner: Box::new(e.clone()),
-            result: Some(e),
-            outcome_unknown: false,
-        }
-    }
-}
-
-/// Raised before anything was sent, so the outcome is known.
-impl From<TxError> for DynError {
-    fn from(e: TxError) -> Self {
-        Self {
-            outcome_unknown: false,
-            ..Self::other(e)
-        }
-    }
-}
-
-impl ExecError for DynError {
-    fn result_error(&self) -> Option<&ResultError> {
-        self.result.as_ref()
-    }
-
-    fn outcome_unknown(&self) -> bool {
-        self.outcome_unknown
-    }
-
-    fn into_dyn_error(self) -> DynError {
-        self
-    }
 }

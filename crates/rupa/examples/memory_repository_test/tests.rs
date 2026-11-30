@@ -19,7 +19,31 @@ fn a_taken_address_is_refused() {
     let signups = memory_signups();
 
     signups.sign_up("ada@example.com").expect("first sign-up");
+    let again = signups.sign_up("ADA@example.com");
 
-    assert_eq!(signups.sign_up("ADA@example.com"), Err(SignupError::Taken));
+    assert!(
+        matches!(again, Err(SignupError::Taken)),
+        "the unique violation becomes `Taken`, got {again:?}"
+    );
+    assert!(
+        signups
+            .accounts
+            .email_taken("ada@example.com")
+            .expect("email_taken runs")
+    );
     assert_eq!(signups.accounts.active().expect("active runs").len(), 1);
+}
+
+#[test]
+fn other_database_errors_pass_through() {
+    let signups = Signups {
+        accounts: Arc::new(AccountsRepo::new(MemoryDb::new())),
+    };
+
+    let failed = signups.sign_up("ada@example.com");
+
+    assert!(
+        matches!(&failed, Err(SignupError::Database(e)) if e.kind() == ErrorKind::Other),
+        "an unregistered table is no unique violation, got {failed:?}"
+    );
 }
