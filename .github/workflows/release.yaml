@@ -6,11 +6,16 @@ name: Release
 #   replaces it when the next version is known, and `pre` appends -<pre>.<n>, n counted from the
 #   tags. An empty `pre` is a stable release, which also folds its pre-releases' changelog
 #   sections into its own. Nothing new to release fails the run.
-# - A push that changes the version publishes, which is what merging a release PR does: a
-#   pre-release from any branch but master, as a GitHub pre-release; a stable version only from
-#   master. So 0.1 collects on `release/0.1.0`, its pre-releases publish from there, and `0.1.0`
-#   publishes when that branch merges into master. master never holds a pre-release (the CI
-#   `version` job), and its 0.0.0 means never released.
+# - Merging a release PR changes the version, and that push publishes: a pre-release from a
+#   release branch, as a GitHub pre-release; a stable version only from master. So 0.1 collects on
+#   `release/stable-api`, its pre-releases publish from there, and `0.1.0` publishes when that
+#   branch is squash-merged into master. master never holds a pre-release (the CI `version` job),
+#   and its 0.0.0 means never released.
+# - Nothing else starts a job. Pushes to other branches don't start this workflow, so changing
+#   Cargo.toml there (a new dependency, say) doesn't either. On a release branch, `publish` runs
+#   only for a release PR's squash commit: release-flow always titles the PR
+#   `chore: release <version>`. master only receives release branches, so every Cargo.toml push
+#   there runs it. publish still checks that the push changed the version before it publishes.
 #
 # Toolchain: stable, not the MSRV (1.100). cargo-semver-checks reads the rustdoc JSON of the
 # toolchain it runs on, and each of its releases supports only a window of recent rustdoc formats,
@@ -26,7 +31,7 @@ name: Release
 
 on:
   push:
-    branches: ["**"]
+    branches: [master, "release/**"]
     paths: [Cargo.toml] # the workspace version lives here
   workflow_dispatch:
     inputs:
@@ -40,9 +45,12 @@ on:
         type: string
 
 jobs:
-  # Publishes when this push changed the version; does nothing otherwise.
+  # Runs for release merges only, and publishes when the push changed the version.
   publish:
-    if: github.event_name == 'push' && github.repository_owner == 'upwell-rs'
+    if: >-
+      github.event_name == 'push' && github.repository_owner == 'upwell-rs' &&
+      (github.ref_name == github.event.repository.default_branch ||
+       startsWith(github.event.head_commit.message, 'chore: release '))
     runs-on: ubuntu-latest
     permissions:
       contents: write
