@@ -43,4 +43,4 @@ clap = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 
 [dev-dependencies]
-rupa-macros.workspace = true
+rupa-macros = { path = "../rupa-macros" }
