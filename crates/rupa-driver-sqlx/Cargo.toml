@@ -59,10 +59,10 @@ rupa = { path = "../rupa", features = ["tokio", "dynamic", "migrations", "postgr
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 testcontainers-modules.workspace = true
-rupa-migrate = { workspace = true, features = ["sync", "async", "protocol"] }
-rupa-driver-postgres = { workspace = true, features = ["migrations"] }
-rupa-driver-mysql = { workspace = true, features = ["migrations"] }
-rupa-driver-rusqlite = { workspace = true, features = ["bundled", "migrations"] }
+rupa-migrate = { path = "../rupa-migrate", features = ["sync", "async", "protocol"] }
+rupa-driver-postgres = { path = "../rupa-driver-postgres", features = ["migrations"] }
+rupa-driver-mysql = { path = "../rupa-driver-mysql", features = ["migrations"] }
+rupa-driver-rusqlite = { path = "../rupa-driver-rusqlite", features = ["bundled", "migrations"] }
 mysql.workspace = true
 postgres.workspace = true
 
