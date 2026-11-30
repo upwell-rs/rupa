@@ -44,6 +44,12 @@
 //! sent before the connection's next statement; [`SqlxPool`] closes a
 //! connection returned with its transaction still open (see [`pool`]).
 //!
+//! On SQLite, `begin` is deferred: a transaction that reads before it writes
+//! can fail its first write with `SQLITE_BUSY`, without waiting, when another
+//! connection writes at the same time. Begin it with
+//! [`TxOptions::write`](rupa_core::tx::TxOptions::write) (`BEGIN IMMEDIATE`)
+//! to take the write lock at once, waiting within the busy timeout.
+//!
 //! Advisory locks (`rupa_core::lock`) work on PostgreSQL and MySQL as in
 //! their native drivers: the MySQL executor releases a transaction-scoped
 //! named lock when its transaction ends. SQLite refuses them with

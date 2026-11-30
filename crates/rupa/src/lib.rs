@@ -111,7 +111,9 @@ pub use rupa_core::security::AsyncSecureTransactional;
 pub use rupa_core::security::{SecureTransactional, SecureTx, SecurityContext};
 #[cfg(feature = "async")]
 pub use rupa_core::tx::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
-pub use rupa_core::tx::{IsolationLevel, Transaction, Transactional, Tx, TxConnection, TxOptions};
+pub use rupa_core::tx::{
+    IsolationLevel, Transaction, Transactional, Tx, TxAccess, TxConnection, TxOptions,
+};
 pub use rupa_core::{
     BytesTooLong, CastTarget, Column, Connection, Deletable, DynRepository, Dynamic, Entity, Expr,
     ExprOps, FromRow, Gettable, IdArg, Insertable, Json, JsonKind, KeyError, KeyReference, Keyed,

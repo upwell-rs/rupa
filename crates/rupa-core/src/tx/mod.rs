@@ -75,7 +75,7 @@ use std::ops::Deref;
 
 use crate::error::TxError;
 use crate::exec::{Engine, Executor, Immediate, Outcome};
-pub use crate::ir::{IsolationLevel, TxOptions};
+pub use crate::ir::{IsolationLevel, TxAccess, TxOptions};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::query::Expect;

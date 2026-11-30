@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use rupa_core::column::{ColumnMeta, Reference};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::{
-    Delete, FromClause, JoinKind, Select, Statement, TableRef, TxStatement, Update,
+    Delete, FromClause, JoinKind, Select, Statement, TableRef, TxAccess, TxStatement, Update,
 };
 use rupa_core::row::ValueRows;
 use rupa_core::{UniqueKey, Value};
@@ -365,7 +365,7 @@ impl Store {
     pub(crate) fn control_now(&mut self, statement: TxStatement) {
         match statement {
             TxStatement::Begin(options) => {
-                self.read_only = options.read_only;
+                self.read_only = options.access == TxAccess::ReadOnly;
                 self.snapshots.push(self.tables.clone());
             }
             TxStatement::Savepoint(_) => self.snapshots.push(self.tables.clone()),

@@ -22,7 +22,7 @@
 use std::fmt::Write as _;
 
 use rupa_core::SqlType;
-use rupa_core::ir::{PathSeg, TxStatement};
+use rupa_core::ir::{PathSeg, TxAccess, TxStatement};
 
 use crate::RenderError;
 use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql};
@@ -161,7 +161,7 @@ impl Syntax for MySql {
         }
 
         sql.push_str("START TRANSACTION");
-        if options.read_only {
+        if options.access == TxAccess::ReadOnly {
             sql.push_str(" READ ONLY");
         }
 

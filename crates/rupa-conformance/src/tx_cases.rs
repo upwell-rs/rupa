@@ -182,6 +182,29 @@ pub async fn tx_read_only_rejects_writes<E: AsyncTransactional>(e: &E) {
     assert_eq!(titles(e).await, ["a"]);
 }
 
+/// A transaction that declares its write up front reads, writes, nests
+/// savepoints and commits like any other.
+pub async fn tx_write_intent_reads_then_writes<E: AsyncTransactional>(e: &E) {
+    add(e, "a").await;
+    let tx = e
+        .begin_with(TxOptions::default().write())
+        .await
+        .expect("a write transaction begins");
+
+    assert_eq!(titles(&tx).await, ["a"], "reads work");
+
+    add(&tx, "b").await;
+    let inner = tx.begin().await.expect("a savepoint opens");
+    add(&inner, "gone").await;
+    inner.rollback().await.expect("the savepoint rolls back");
+    let inner = tx.begin().await.expect("a savepoint opens");
+    add(&inner, "c").await;
+    inner.commit().await.expect("the savepoint is released");
+    tx.commit().await.expect("committed");
+
+    assert_eq!(titles(e).await, ["a", "b", "c"]);
+}
+
 pub async fn tx_options_on_nested_are_rejected<E: AsyncTransactional>(e: &E) {
     let tx = e.begin().await.unwrap();
     let rejected = tx

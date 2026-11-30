@@ -18,10 +18,15 @@
 //!   rather than silently ignored.
 //! - Every isolation level is accepted: SQLite transactions are serializable,
 //!   which satisfies any requested level.
+//!
+//! A transaction begins deferred (`BEGIN`), taking the write lock at its first
+//! write. [`TxAccess::Write`] begins it with `BEGIN IMMEDIATE`, so a
+//! transaction that reads before it writes waits for a concurrent writer
+//! instead of failing with `SQLITE_BUSY` at that first write.
 
 use std::fmt::Write as _;
 
-use rupa_core::ir::{PathSeg, TxStatement};
+use rupa_core::ir::{PathSeg, TxAccess, TxStatement};
 use rupa_core::{Capability, DialectId, SqlType};
 
 use crate::RenderError;
@@ -113,12 +118,12 @@ impl Syntax for Sqlite {
         let TxStatement::Begin(options) = statement else {
             unreachable!()
         };
-        if options.read_only {
-            return Err(RenderError::UnsupportedCapability(
+        match options.access {
+            TxAccess::ReadWrite => Ok("BEGIN".into()),
+            TxAccess::Write => Ok("BEGIN IMMEDIATE".into()),
+            TxAccess::ReadOnly => Err(RenderError::UnsupportedCapability(
                 Capability::ReadOnlyTransactions,
-            ));
+            )),
         }
-
-        Ok("BEGIN".into())
     }
 }
