@@ -145,9 +145,11 @@ pub(crate) fn check_all_used(used: &BTreeSet<String>, sig: &Signature) -> syn::R
 /// `#[query]` on a free function: `fn f(args) -> R;` becomes
 /// `fn f(args) -> Query<R> { .. }`.
 ///
-/// Parameters are cloned so each may be used more than once.
-pub fn query_fn(attr: TokenStream, item: TokenStream, ms: TokenStream) -> syn::Result<TokenStream> {
+/// Parameters are cloned so each may be used more than once. Generated code
+/// names `::rupa`, or the attribute's `crate = path`.
+pub fn query_fn(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let attr: QueryAttr = syn::parse2(attr)?;
+    let ms = crate::model::macro_support(attr.krate.as_ref());
     let item: syn::ForeignItemFn = syn::parse2(item).map_err(|e| {
         syn::Error::new(
             e.span(),

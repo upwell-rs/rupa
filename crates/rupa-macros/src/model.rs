@@ -4,7 +4,9 @@
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{Data, DeriveInput, Fields, GenericArgument, Ident, LitStr, Path, PathArguments, Type};
+use syn::{
+    Attribute, Data, DeriveInput, Fields, GenericArgument, Ident, LitStr, Path, PathArguments, Type,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -45,20 +47,25 @@ impl Field {
 /// with `#[rupa(crate = path)]`.
 pub fn support_path(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut krate: Option<Path> = None;
-    for attr in &input.attrs {
-        if attr.path().is_ident("rupa") {
-            attr.parse_nested_meta(|m| {
-                if m.path.is_ident("crate") {
-                    krate = Some(m.value()?.parse()?);
-                    Ok(())
-                } else {
-                    Err(m.error("unknown `rupa` attribute; expected `crate = path`"))
-                }
-            })?;
-        }
+
+    for attr in input.attrs.iter().filter(|a| a.path().is_ident("rupa")) {
+        crate_attr(attr, &mut krate)?;
     }
 
     Ok(macro_support(krate.as_ref()))
+}
+
+/// Reads one `#[rupa(crate = path)]` attribute into `krate`.
+pub fn crate_attr(attr: &Attribute, krate: &mut Option<Path>) -> syn::Result<()> {
+    attr.parse_nested_meta(|m| {
+        if m.path.is_ident("crate") {
+            *krate = Some(m.value()?.parse()?);
+
+            Ok(())
+        } else {
+            Err(m.error("unknown `rupa` attribute; expected `crate = path`"))
+        }
+    })
 }
 
 /// `<crate>::__macro_support`, where `<crate>` is a `crate = path` option, or

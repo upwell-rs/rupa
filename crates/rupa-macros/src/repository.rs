@@ -210,6 +210,13 @@ fn take_method(f: &mut TraitItemFn) -> syn::Result<Option<Method>> {
     };
     let attr: QueryAttr = f.attrs.remove(pos).parse_args()?;
 
+    if let Some(krate) = &attr.krate {
+        return Err(syn::Error::new_spanned(
+            krate,
+            "a repository method uses its repository's crate root; write `#[repository(crate = path)]`",
+        ));
+    }
+
     if f.default.is_some() {
         return Err(syn::Error::new_spanned(
             &f.sig,

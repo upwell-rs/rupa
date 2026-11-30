@@ -142,15 +142,7 @@ fn marker_attrs(all: Vec<Attribute>) -> syn::Result<MarkerAttrs> {
         } else if attr.path().is_ident("derive") {
             derives.push(attr);
         } else if attr.path().is_ident("rupa") {
-            attr.parse_nested_meta(|m| {
-                if m.path.is_ident("crate") {
-                    krate = Some(m.value()?.parse()?);
-
-                    Ok(())
-                } else {
-                    Err(m.error("unknown `rupa` attribute; expected `crate = path`"))
-                }
-            })?;
+            model::crate_attr(&attr, &mut krate)?;
         } else {
             return Err(syn::Error::new_spanned(
                 &attr,
@@ -178,10 +170,7 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
         raw,
         krate,
     } = table;
-    let (root, ms) = match &krate {
-        Some(path) => (quote!(#path), quote!(#path::__macro_support)),
-        None => (quote!(::rupa), quote!(::rupa::__macro_support)),
-    };
+    let ms = model::macro_support(krate.as_ref());
     let schema_lit = schema;
     let schema = match &schema_lit {
         Some(schema) => quote!(#ms::Option::Some(#schema)),
@@ -209,8 +198,7 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
 
         let rupa_attr = krate.map(|path| quote!(#[rupa(crate = #path)]));
 
-        return Ok(RowForm {
-            root,
+        return RowForm {
             rupa_attr,
             docs: &attrs,
             derives: &derives,
@@ -222,7 +210,7 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
             fields: &fields,
             raw,
         }
-        .expand());
+        .expand();
     }
 
     if let Some(derive) = derives.first() {

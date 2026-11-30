@@ -56,10 +56,21 @@ type, `{Trait}Repo<C>`, over any `Connection` `C`; query methods take `&self`.
 returning a `RepoOn` that borrows the connection, so `Arc<dyn Trait>` runs on
 a transaction without allocating a repository.
 
-Generated code names `::rupa`. `#[rupa(crate = path)]` on a derive and
-`#[repository(crate = path)]` on a repository name `path` instead: `rupa::core`
-for a crate that depends on `rupa-core` directly, or wherever the crate
-re-exports rupa.
+Generated code names `::rupa`. Every macro takes `crate = path` to name
+`path` instead: `rupa::core` for a crate that depends on `rupa-core` directly,
+or wherever the crate re-exports rupa.
+
+| Macro | Where `crate = path` goes |
+|---|---|
+| the derives | `#[rupa(crate = path)]` on the item |
+| `table!` | `#[rupa(crate = path)]` before the marker |
+| `on!` | `#[rupa(crate = path)]` before the condition |
+| `#[repository]` | `#[repository(crate = path)]`, covering its methods |
+| `#[query]` on a free function | `#[query(crate = path, ..)]` |
+| `#[dsl::function]` | `#[dsl::function(crate = path)]` |
+
+A `#[query]` inside a repository takes the repository's root and rejects its
+own `crate = path`.
 
 `#[entity(unique_keys(field, (a, b), "name" = (a, b)))]` declares the
 entity's unique keys besides the primary key (`Relation::UNIQUE_KEYS`).

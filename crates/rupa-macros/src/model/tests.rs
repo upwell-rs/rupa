@@ -34,3 +34,102 @@ fn other_types_keep_the_compile_time_selection() {
         assert!(!known_scalar(&ty(source)), "{source}");
     }
 }
+
+/// Every macro, expanded with the crate root `my::root`: generated code names
+/// `my::root::__macro_support` and never `::rupa`.
+#[test]
+fn every_macro_names_its_crate_root() {
+    let entity: DeriveInput = syn::parse_quote! {
+        #[rupa(crate = my::root)]
+        #[entity(table = "labels")]
+        struct Label {
+            #[id]
+            id: i64,
+            name: String,
+        }
+    };
+    let joined: DeriveInput = syn::parse_quote! {
+        #[rupa(crate = my::root)]
+        struct Line {
+            #[from(Label::id)]
+            id: i64,
+        }
+    };
+    let expansions = [
+        ("Entity", crate::entity::derive(entity.clone())),
+        ("Gettable", crate::capability::gettable(entity.clone())),
+        ("Insertable", crate::capability::insertable(entity.clone())),
+        ("Updatable", crate::capability::updatable(entity.clone())),
+        ("Deletable", crate::capability::deletable(entity)),
+        ("Joined", crate::joined::derive(joined)),
+        (
+            "query",
+            crate::query::query_fn(
+                quote!(crate = my::root, filter = id == $id),
+                quote!(
+                    fn by_id(id: i64) -> Option<Label>;
+                ),
+            ),
+        ),
+        (
+            "repository",
+            crate::repository::repository(
+                quote!(crate = my::root),
+                quote! {
+                    trait Labels {
+                        #[query(filter = name == $name, order_by = id)]
+                        fn named(&self, name: &str) -> Result<Vec<Label>, E>;
+                    }
+                },
+            ),
+        ),
+        (
+            "on",
+            crate::on::on(quote!(
+                #[rupa(crate = my::root)]
+                Label::id
+                    == Line::id
+            )),
+        ),
+        (
+            "table",
+            crate::table::table(
+                quote!(#[rupa(crate = my::root)] Labels = "labels" { #[id] id: i64 }),
+            ),
+        ),
+        (
+            "table as Row",
+            crate::table::table(quote! {
+                #[rupa(crate = my::root)]
+                Labels = "labels" as LabelRow { #[id] id: i64, name: String }
+            }),
+        ),
+        (
+            "function",
+            crate::dsl_fn::function(
+                quote!(crate = my::root),
+                quote! {
+                    fn shout(text: Expr<String>) -> Expr<String> {
+                        Expr::call("upper", [text])
+                    }
+                },
+            ),
+        ),
+    ];
+
+    for (name, expansion) in expansions {
+        let code = match expansion {
+            Ok(code) => code.to_string(),
+            Err(e) => panic!("{name} does not expand: {e}"),
+        };
+
+        assert!(
+            code.contains("my :: root :: __macro_support"),
+            "{name}: {code}"
+        );
+        assert!(
+            !code.contains(":: rupa ::"),
+            "{name} names `::rupa`: {code}"
+        );
+    }
+}

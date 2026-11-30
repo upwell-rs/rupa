@@ -1,0 +1,5 @@
+error: `on!` takes only `#[rupa(crate = path)]` before the condition
+  --> tests/ui/on_unknown_attribute.rs:10:57
+   |
+10 |     let _ = select::<User>().inner_join_on::<Order>(on!(#[inline] Order::user_id == User::id));
+   |                                                         ^^^^^^^^^
