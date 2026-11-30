@@ -74,12 +74,8 @@ async = [
     "rupa-core/async",
     "rupa-migrate?/async",
     "rupa-macros/async",
-    "dep:pollster",
     "rupa-driver-memory?/async",
 ]
-# Sync methods of async repositories block with tokio's `block_in_place`
-# (multi-threaded runtime) instead of a minimal local executor.
-tokio = ["async", "dep:tokio"]
 # Run-time driver selection and type erasure: `rupa::registry()`,
 # `rupa::connect`, `Database`, the boxed executors and each enabled driver's
 # registry entry. Off by default: a statically typed pool or executor has no
@@ -149,8 +145,6 @@ rupa-driver-rusqlite = { workspace = true, optional = true }
 rupa-driver-mysql = { workspace = true, optional = true }
 rupa-driver-memory = { workspace = true, optional = true }
 rupa-driver-sqlx = { workspace = true, optional = true }
-pollster = { workspace = true, optional = true }
-tokio = { workspace = true, optional = true, features = ["rt-multi-thread"] }
 
 [dev-dependencies]
 rupa = { path = ".", features = ["memory", "dynamic"] }

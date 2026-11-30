@@ -9,7 +9,6 @@
 //! | `chrono`, `uuid` (default) | date, time and UUID columns, in every enabled driver |
 //! | `decimal` | exact `Decimal<P, S>` columns, in every enabled driver |
 //! | `async` | async executors, transactions, pools and repositories |
-//! | `tokio` | sync methods of async repositories block with `block_in_place` |
 //! | `dynamic` | run-time driver selection and type erasure ([`registry()`], [`connect`], `Database`) |
 //! | `postgres`, `postgres-sync`, `sqlite`, `sqlite-unbundled`, `mysql`, `memory`, `sqlx-*` | drivers |
 //! | `tls-rustls` | TLS for every enabled networked driver |

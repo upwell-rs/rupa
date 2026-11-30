@@ -38,7 +38,6 @@ paths macro output refers to.
 | `chrono`, `uuid` (default) | date, time and UUID columns, forwarded to every enabled driver |
 | `decimal` | exact `Decimal<P, S>` columns on `rust_decimal` (up to 28 digits), forwarded to every enabled driver ([column types](../../docs/migrations.md#exact-decimals)) |
 | `async` | async executors, transactions, pools and `async fn` repository methods |
-| `tokio` | sync methods of async repositories block with `block_in_place` |
 | `dynamic` | run-time driver selection and type erasure: `registry()`, `connect`, `Database`, boxed executors (implies `async`) |
 | `postgres` | async Postgres on tokio-postgres + deadpool (implies `async`) |
 | `postgres-sync` | sync Postgres on `postgres` + r2d2 |

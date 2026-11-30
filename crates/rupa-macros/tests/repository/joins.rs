@@ -31,7 +31,7 @@ pub trait PostRepository: Send + Sync {
     ) -> Result<Vec<(User, Option<Post>)>, rupa::DatabaseError>;
 
     #[query(entity = Post, inner_join = User on User::id == Post::user_id, order_by = Post::id desc)]
-    fn bylines(&self) -> Result<Vec<Byline>, rupa::DatabaseError>;
+    async fn bylines(&self) -> Result<Vec<Byline>, rupa::DatabaseError>;
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn joins_in_a_repository() {
         .iter()
         .map(|(u, p)| (u.id, p.as_ref().map(|p| p.id)))
         .collect();
-    let bylines = repo.bylines().expect("bylines runs");
+    let bylines = pollster::block_on(repo.bylines()).expect("bylines runs");
 
     assert_eq!(ids, [(1, Some(10)), (1, Some(11)), (3, None)]);
     assert_eq!(

@@ -13,10 +13,10 @@
 //!   A dyn-compatible trait gains `tx` too, so an injected `Arc<dyn Trait>`
 //!   runs on a borrowed transaction (`RepoOn`) without allocating a
 //!   repository.
-//! - **Sync or async, per method.** If any query method is `async`, the
-//!   repository is async: it runs on every connection, sync ones included,
-//!   and its plain `fn` methods block in place. Otherwise everything is
-//!   synchronous and runs on sync connections.
+//! - **Sync or async.** A repository whose query methods are all `async fn`
+//!   is async: it runs on every connection, sync ones included. One whose
+//!   methods are all plain `fn` is synchronous and runs on sync connections.
+//!   Mixing the two is a compile error: an async repository never blocks.
 //! - **Errors.** Methods return `Result<R, E>`; the implementation requires
 //!   `E: From<rupa::DatabaseError>`.
 //!
@@ -50,8 +50,8 @@ struct Method {
     err: Type,
 }
 
-/// Whether the repository is sync or async: any `async` method makes the
-/// whole repository async.
+/// Whether the repository is sync or async: its methods are all `async fn`
+/// or all plain `fn` (`check_methods`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Sync,
@@ -268,18 +268,28 @@ fn collect_methods(tr: &mut ItemTrait) -> syn::Result<Vec<Method>> {
     Ok(methods)
 }
 
-/// Rejects async methods without the `async` feature.
+/// Rejects async methods without the `async` feature, and a plain `fn` beside
+/// an `async fn`: an async repository never blocks.
 fn check_methods(methods: &[Method]) -> syn::Result<()> {
-    if !cfg!(feature = "async")
-        && let Some(asyncness) = methods.iter().find_map(|m| m.item.sig.asyncness)
-    {
+    let Some(asyncness) = methods.iter().find_map(|m| m.item.sig.asyncness) else {
+        return Ok(());
+    };
+
+    if !cfg!(feature = "async") {
         return Err(syn::Error::new_spanned(
             asyncness,
             "async repository methods need the `async` feature of `rupa`",
         ));
     }
 
-    Ok(())
+    match methods.iter().find(|m| !m.is_async) {
+        Some(m) => Err(syn::Error::new_spanned(
+            m.item.sig.fn_token,
+            "an async repository takes only `async fn` methods: write `async fn`, \
+             or make every method a plain `fn` for a sync repository over a sync connection",
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Rewrites the trait's `async fn`s to return a future: boxed, so the trait
@@ -402,8 +412,7 @@ impl Target {
 }
 
 /// The implementation of one method: build the query, then run it on the
-/// repository's connection. A plain `fn` in an async repository blocks in
-/// place.
+/// repository's connection.
 fn method_impl(
     tr: &ItemTrait,
     m: &Method,
@@ -421,11 +430,10 @@ fn method_impl(
     sig.result = m.ok.clone();
 
     let query = query_body(ms, &m.attr, &sig)?;
-    let body = match (mode, m.is_async, static_dispatch) {
-        (Mode::Sync, _, _) => quote!(#complete.map_err(#error)),
-        (Mode::Async, false, _) => quote!(#ms::block_in_place(#complete).map_err(#error)),
-        (Mode::Async, true, true) => quote!(async move { #complete.await.map_err(#error) }),
-        (Mode::Async, true, false) => {
+    let body = match (mode, static_dispatch) {
+        (Mode::Sync, _) => quote!(#complete.map_err(#error)),
+        (Mode::Async, true) => quote!(async move { #complete.await.map_err(#error) }),
+        (Mode::Async, false) => {
             quote!(#ms::Box::pin(async move { #complete.await.map_err(#error) }))
         }
     };
