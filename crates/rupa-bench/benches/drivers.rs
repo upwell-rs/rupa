@@ -1,7 +1,8 @@
 //! Every driver, the same workloads, the same databases: what the registry's
 //! driver order means for performance.
 //!
-//! Postgres 17 and MySQL 8 run in testcontainers (or set
+//! PostgreSQL and MySQL run in testcontainers, on the versions the tests use
+//! (`rupa-conformance/src/images`, overridable the same way), or set
 //! `RUPA_BENCH_POSTGRES_URL` / `RUPA_BENCH_MYSQL_URL` to use a server of your
 //! own; the benchmark recreates a `users` table there). SQLite uses a WAL file
 //! per driver in the temp directory. Every driver goes through the same
@@ -39,6 +40,12 @@ use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
 use testcontainers_modules::{mysql::Mysql, postgres::Postgres};
 use tokio::runtime::Runtime;
+
+/// The server images the tests use, from the one file that decides them:
+/// the benchmarks run the same versions, overridable the same way.
+#[allow(dead_code, unused_imports)]
+#[path = "../../rupa-conformance/src/images/mod.rs"]
+mod images;
 
 const ROWS: usize = 1_000;
 const POOL: u32 = 8;
@@ -105,7 +112,10 @@ async fn postgres_url(servers: &mut Servers) -> Option<String> {
         return Some(url);
     }
 
-    let node = Postgres::default().with_tag("17-alpine").start().await;
+    let node = Postgres::default()
+        .with_tag(images::postgres())
+        .start()
+        .await;
     let node = node
         .map_err(|e| eprintln!("no Postgres container ({e}); skipping"))
         .ok()?;
@@ -122,7 +132,7 @@ async fn mysql_url(servers: &mut Servers) -> Option<String> {
         return Some(url);
     }
 
-    let node = Mysql::default().start().await;
+    let node = Mysql::default().with_tag(images::mysql()).start().await;
     let node = node
         .map_err(|e| eprintln!("no MySQL container ({e}); skipping"))
         .ok()?;

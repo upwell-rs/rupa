@@ -6,6 +6,7 @@ use rupa::prelude::*;
 use rupa_conformance::{NewNote, Note, NotePatch, POSTGRES_DDL};
 use rupa_driver_tokio_postgres::PgExecutor;
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
 #[repository]
@@ -32,6 +33,7 @@ pub trait Notes: Send + Sync {
 #[tokio::test(flavor = "multi_thread")]
 async fn dyn_repository_on_postgres() {
     let node = Postgres::default()
+        .with_tag(rupa_conformance::images::postgres())
         .start()
         .await
         .expect("start postgres container");

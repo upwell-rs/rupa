@@ -30,5 +30,17 @@ slow-timeout = { period = "120s", terminate-after = 5 }
 # Keep going after a failure, so one run reports every failing test.
 fail-fast = false
 
+[profile.containers]
+# Only the Docker-backed binaries: CI reruns them on the oldest supported
+# servers (RUPA_TEST_POSTGRES, RUPA_TEST_MYSQL). Keep in step with the
+# override filter above.
+default-filter = """
+binary_id(/^rupa-driver-mysql::(conformance|migrations)$/)
+| binary_id(/^rupa-driver-(tokio-)?postgres::(conformance|repository|rls)$/)
+| binary_id(/^rupa-driver-(tokio-)?postgres::migrations$/)
+| binary_id(/^rupa-driver-sqlx::(mysql|postgres|migrations)$/)
+"""
+fail-fast = false
+
 [profile.ci.junit]
 path = "junit.xml"

@@ -208,6 +208,22 @@ and `conn.lock_session(key)` returns a guard released on drop. SQLite
 refuses them with a typed `Unsupported` error. See
 [`docs/architecture.md`](docs/architecture.md), "Advisory locks".
 
+### Supported database versions
+
+| database | minimum | CI tests |
+|---|---|---|
+| PostgreSQL | 15, the oldest major upstream still supports | 15 and 19 |
+| MySQL | 8.0.19 | 8.0 and 8.4 |
+| SQLite | 3.38 | the bundled SQLite |
+
+The PostgreSQL minimum follows upstream support: when upstream ends a
+major's support, the next release raises the minimum and CI's oldest
+server to the next major. Older servers may work, but nothing tests them.
+MySQL 8.0 is past upstream end of life; it stays tested while 8.0.19 is
+the documented minimum. See
+[`docs/architecture.md`](docs/architecture.md#supported-database-versions)
+for how the tests pick server versions.
+
 ## Connecting from configuration
 
 A `DbConfig` holds the shared settings plus the driver's typed options.
@@ -247,6 +263,14 @@ cargo test --doc --workspace --features rupa/full     # doctests (nextest skips 
 Postgres and MySQL suites start their own containers with testcontainers;
 [`.config/nextest.toml`](.config/nextest.toml) runs at most two of them at
 once. Plain `cargo test` works too, running one test binary at a time.
+They run the newest supported servers by default. To test another one, set
+the image tag:
+
+```sh
+RUPA_TEST_POSTGRES=15-alpine RUPA_TEST_MYSQL=8.0 cargo nextest run --profile containers --workspace --features rupa/full
+```
+
+The `containers` profile runs only the container suites.
 
 ## Benchmarks
 

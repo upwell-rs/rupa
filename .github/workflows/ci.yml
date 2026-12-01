@@ -132,6 +132,32 @@ jobs:
       - if: always()
         run: rm -rf target/tests
 
+  # The `test` job runs the container suites on the newest servers, the
+  # defaults in rupa-conformance's `images` module. This job reruns them on
+  # the oldest supported ones. Draft pull requests skip it to keep their cost
+  # down; pushes to master and ready pull requests run both.
+  oldest-servers:
+    name: oldest servers (PostgreSQL ${{ matrix.postgres }}, MySQL ${{ matrix.mysql }})
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - postgres: 15-alpine
+            mysql: "8.0"
+    env:
+      RUPA_TEST_POSTGRES: ${{ matrix.postgres }}
+      RUPA_TEST_MYSQL: ${{ matrix.mysql }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100"
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
+      - run: cargo nextest run --profile containers --workspace --features rupa/full
+
   bench:
     name: benchmarks
     # Shared runners are noisy: numbers are for spotting large regressions

@@ -8,6 +8,7 @@ use rupa_conformance::scripts::{MYSQL_SCRIPT, REFUSED_MYSQL_SCRIPTS, check_scrip
 use rupa_conformance::{Harness, MYSQL_DDL};
 use rupa_driver_mysql::{MySqlDriver, MySqlError, MySqlExecutor};
 use testcontainers_modules::mysql::Mysql;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 /// MySQL aborted the statement as a deadlock victim (`ER_LOCK_DEADLOCK`).
@@ -30,7 +31,10 @@ impl Harness for My {
 
 #[test]
 fn conformance() {
-    let node = Mysql::default().start().expect("start mysql container");
+    let node = Mysql::default()
+        .with_tag(rupa_conformance::images::mysql())
+        .start()
+        .expect("start mysql container");
     let url = format!(
         "mysql://root@127.0.0.1:{}/test",
         node.get_host_port_ipv4(3306).unwrap()
