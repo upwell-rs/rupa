@@ -134,6 +134,11 @@ macro_rules! all_cases {
                 case_bounded_bytes_key_index_and_round_trip_on_every_dialect,
                 case_oversized_values_are_refused_on_every_dialect,
             ],
+            renames: [
+                case_a_fixed_length_column_renames_with_its_check,
+                case_a_user_check_on_a_renamed_column_is_never_rewritten,
+                case_a_failed_checked_rename_leaves_the_column_as_it_was,
+            ],
             decimal: [
                 case_decimal_columns_apply_and_round_trip_on_every_dialect,
                 case_a_decimal_too_wide_for_sqlite_fails_typed_before_acquisition,

@@ -38,3 +38,28 @@ pub fn add_credential_tag() -> Plan {
         ColumnDef::new("tag", ColumnType::Binary(2)).nullable(),
     )
 }
+
+/// Renames the tag [`add_credential_tag`] adds to `label`: its length check
+/// must follow it, which MySQL only allows by re-creating the check.
+pub fn rename_credential_tag() -> Plan {
+    Plan::new().rename_column(<Credential as rupa::Relation>::TABLE, "tag", "label")
+}
+
+/// Renames the tag onto the handle, which exists: the rename fails and
+/// leaves the tag and its length check as they were.
+pub fn rename_credential_tag_onto_handle() -> Plan {
+    Plan::new().rename_column(<Credential as rupa::Relation>::TABLE, "tag", "handle")
+}
+
+/// A stock table whose quantity a user-written check keeps positive.
+pub fn create_stock() -> Plan {
+    Plan::new().sql(
+        "CREATE TABLE stock (id INTEGER PRIMARY KEY, qty INTEGER NOT NULL, CONSTRAINT stock_positive CHECK (qty > 0));",
+    )
+}
+
+/// Renames the stock's checked quantity, which MySQL cannot do while the
+/// user's check uses it: rupa rewrites only its own length checks.
+pub fn rename_stock_qty() -> Plan {
+    Plan::new().rename_column(rupa::core::ir::TableRef::new("stock"), "qty", "amount")
+}

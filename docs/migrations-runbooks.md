@@ -86,7 +86,11 @@ statements may have run. Nothing else runs until an operator settles it.
    attempt, the down body is in the migration directory under that version.
 2. Confirm the runner that started it has stopped.
 3. Compare the database with what that body does. For example, check whether
-   the index exists and is valid, or whether the column was added.
+   the index exists and is valid, or whether the column was added. On MySQL,
+   a planned `rename_column` of a `[u8; N]` column drops, renames and
+   re-creates its length check in one atomic `ALTER TABLE`: if that
+   statement failed, the column still has its old name and its check, and
+   the attempt can be recorded restored.
 4. Settle it in one of two ways:
    - Finish the remaining statements by hand, then record the attempt as
      complete:

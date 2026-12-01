@@ -1,6 +1,7 @@
 use rupa_core::exec::{Blocking, Outcome};
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
+use rupa_core::schema::SchemaOp;
 
 use super::Session;
 use crate::{
@@ -68,6 +69,10 @@ impl<S: sync::Session + Send + Sync> Session for Blocking<S> {
 
     async fn script(&mut self, sql: &str) -> Result<(), Error<S::Error>> {
         self.0.script(sql)
+    }
+
+    async fn schema(&mut self, op: &SchemaOp, sql: &str) -> Result<(), Error<S::Error>> {
+        self.0.schema(op, sql)
     }
 
     async fn user_statement(

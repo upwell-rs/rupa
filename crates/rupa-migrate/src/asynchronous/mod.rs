@@ -9,6 +9,7 @@ use rupa_core::dialect::Dialect;
 use rupa_core::exec::{AsyncExecutor, Outcome};
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
+use rupa_core::schema::SchemaOp;
 
 use crate::runner::mode;
 use crate::{
@@ -97,6 +98,21 @@ pub trait Session: AsyncExecutor {
 
     /// Executes an authorized user script on this session's current transaction.
     fn script(&mut self, sql: &str) -> impl Future<Output = Result<(), Error<Self::Error>>> + Send;
+
+    /// Executes schema operation `op`, rendered for this session as `sql`
+    /// and checked like a user script, on this session's current
+    /// transaction. Runs `sql` as a script unless the engine must adapt the
+    /// operation: MySQL rewrites rupa's length checks around a
+    /// `RENAME COLUMN` of a column they use.
+    fn schema(
+        &mut self,
+        op: &SchemaOp,
+        sql: &str,
+    ) -> impl Future<Output = Result<(), Error<Self::Error>>> + Send {
+        let _ = op;
+
+        self.script(sql)
+    }
 
     /// Runs a typed statement from a migration body, under the same
     /// authorization as its scripts, inside the attempt's transaction.

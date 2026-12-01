@@ -18,7 +18,10 @@ mod lowering;
 mod members;
 mod schema;
 
-pub use bounded::{Credential, add_credential_tag, create_credentials};
+pub use bounded::{
+    Credential, add_credential_tag, create_credentials, create_stock, rename_credential_tag,
+    rename_credential_tag_onto_handle, rename_stock_qty,
+};
 pub use classes::{
     Article, NewArticle, create_articles, create_classed_articles,
     create_classed_articles_without_extensions,

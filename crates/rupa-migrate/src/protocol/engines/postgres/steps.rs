@@ -648,6 +648,15 @@ macro_rules! steps {
                 result.and(forgotten)
             }
 
+            /// Runs schema operation `_op`, rendered as `sql`, as a script.
+            pub $($async)* fn schema<T: Io<State = State>>(
+                io: &mut T,
+                _op: &rupa_core::schema::SchemaOp,
+                sql: &str,
+            ) -> Result<(), Error<T::Error>> {
+                script(io, sql) $($await)*
+            }
+
             super::inspect::inspect!([$($async)*] [$($await)*]);
             super::recovery::recovery!([$($async)*] [$($await)*]);
             super::coverage::coverage_steps!([$($async)*] [$($await)*]);

@@ -226,6 +226,14 @@ macro_rules! __session {
                 $crate::protocol::$engine::$mode::script(self, sql) $($await)*
             }
 
+            $($async)* fn schema(
+                &mut self,
+                op: &$crate::__core::schema::SchemaOp,
+                sql: &str,
+            ) -> Result<(), $crate::Error<<Self as $crate::protocol::$mode::Io>::Error>> {
+                $crate::protocol::$engine::$mode::schema(self, op, sql) $($await)*
+            }
+
             $($async)* fn user_statement(
                 &mut self,
                 statement: &$crate::__core::ir::Statement,
