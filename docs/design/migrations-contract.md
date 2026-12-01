@@ -32,7 +32,6 @@ schema synchronization.
 | Out-of-order execution | Included by explicit per-run permission; strict by default |
 | Attempts and operator recovery | Included; no blind replay of uncertain effects |
 | Standalone library and reusable commands | Included; no requirement to add a cargo-rupa binary |
-| Upwell startup gate and application commands | Included after the standalone vertical; configuration/phase prerequisites must be verified in #10 |
 | Repeatables | Deferred; checksum-triggered reruns need separate ordering and undo semantics; initial catalogs reject them |
 | Dependency DAG and multiple streams per invocation | Deferred; linear order is sufficient initially; never infer cross-stream dependencies |
 | Reference data | Included as ordinary versioned SQL/Rust work |
@@ -41,7 +40,7 @@ schema synchronization.
 | Entity diff generation and introspection | Deferred; generated changes must be reviewable artifacts, never automatic synchronization |
 | Pruning and automatic schema equivalence | Deferred as accepted in #13; retain historical sources |
 | Tenant fleets and automatic down on reload | Excluded; target selection and reversal remain explicit |
-| Release milestone | Unassigned; do not infer a Rupa release from Upwell's version |
+| Release milestone | Unassigned |
 
 Deliver useful verticals rather than more discovery PRs:
 
@@ -53,7 +52,7 @@ Deliver useful verticals rather than more discovery PRs:
    native driver interoperability, including nontransactional attempts.
 3. MySQL nontransactional DDL and alternate-driver adapters; complete the
    supported engine matrix and interruption/recovery behavior.
-4. Complete snapshot/adoption/reversal/operator flows, then Upwell integration;
+4. Complete snapshot/adoption/reversal/operator flows;
    shared conformance grows in each PR rather than waiting until #11.
 
 These are implementation groupings, not permission to omit acceptance tests
@@ -73,7 +72,7 @@ Proposed ownership:
 
 - `rupa-migrate`: catalog, metadata, operations, contexts, session contracts,
   history, planner, runner, reports, and explicit plan adapters. Depends on
-  `rupa-core`, never on concrete drivers or Upwell.
+  `rupa-core`, never on concrete drivers.
 - Drivers: optional implementations of migration session/script/lock contracts;
   their migration feature depends on `rupa-migrate`, preventing a dependency
   cycle. SQL lexical handling shared by drivers belongs in `rupa-migrate`.
@@ -82,7 +81,6 @@ Proposed ownership:
 - `rupa`: optional `migrations` feature, reexporting the engine and forwarding
   migration support only to enabled drivers. `async` and `dynamic` retain
   their existing independent meanings.
-- `rupa-upwell`: consumes the standalone engine; never owns a parallel runner.
 
 Use these conceptual contracts; final signatures must be validated by the
 first implementation's compile tests:
@@ -506,12 +504,6 @@ without copied facade feature names, and each driver built independently. Each
 implementation PR updates docs/tests with its runnable behavior; no new
 standalone discovery document is a prerequisite after this proposal is approved.
 
-Upwell integration must verify configuration access in Setup/PreBuild before
-selecting a command phase, execute checks/apply before schema-dependent component
-construction, and keep listeners/jobs stopped on failure. The current
-`rupa-upwell` crate is a placeholder; this design makes no claim that the needed
-Upwell API is already shipped. Identify any missing prerequisite in Upwell as
-implementation evidence in #10, while keeping the standalone runner usable.
 Speculative graph/reload preparation and inspect metadata execute no migrations.
 
 On owner merge, close #14–#18 and #4 manually on the integration branch, update

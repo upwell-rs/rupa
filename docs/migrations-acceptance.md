@@ -128,19 +128,6 @@ rendering itself:
   unresolved blocker.
 - `recovery_reports_name_the_assertion_and_keep_its_audit`
 
-### Upwell end to end
-
-The example is `examples/migrations/upwell`. It uses `rusqlite` sync and sqlx
-SQLite async.
-
-| Contract requirement | Test |
-|---|---|
-| Configuration is read before a command phase is selected | `tests/commands.rs` `the_configured_database_migrates_without_building_the_application`, `a_url_on_the_command_line_overrides_the_configured_one`, `invalid_database_configuration_is_a_usage_error` |
-| Apply runs before schema-dependent components are constructed | `tests/preconstruction.rs` `schema_dependent_components_are_built_only_after_the_gate` (new): a component that queries in its factory is never built while `check` fails, and is built once, against the migrated schema, after `apply` |
-| Services start only after the gate, and stay stopped on failure | `tests/startup.rs` `apply_migrates_before_the_services_that_need_the_database`, `check_stops_startup_while_migrations_are_pending`, `check_passes_once_the_schema_is_current` |
-| Async mode | `tests/asynchronous.rs` `an_async_database_applies_and_provides_its_repositories` |
-| Exit status | `tests/commands.rs` `a_refused_command_ends_with_rupas_exit_status` |
-
 ### Feature isolation
 
 CI has a `features` job in `.github/workflows/ci.yml`. It enforces three
@@ -172,8 +159,7 @@ The owner resolved these at acceptance (2026-11-29).
    must prove ... dynamic adaptation parity". The erased `rupa::Database`
    implements no migration `Session` (compile-fail evidence above), and
    `docs/migrations.md` lists dynamic sessions as not yet implemented.
-   rupa-upwell's `Mode` requires `P::Connection: Session`, so an erased pool
-   cannot be declared with migrations. **Deferred** to upwell-rs/rupa#135; the
+   **Deferred** to upwell-rs/rupa#135; the
    contract is amended to match. These are the 15 **deferred** cells.
 2. **`postgres-sync` enables `rupa-core/async`.** `rupa-driver-postgres`
    depends on `rupa-driver-tokio-postgres` for its codecs, and that crate

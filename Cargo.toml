@@ -25,9 +25,6 @@ rupa-core = { path = "crates/rupa-core", version = "=0.1.0-pre.1", default-featu
 rupa-macros = { path = "crates/rupa-macros", version = "=0.1.0-pre.1" }
 rupa-sql = { path = "crates/rupa-sql", version = "=0.1.0-pre.1" }
 rupa-dsl-std = { path = "crates/rupa-dsl-std", version = "=0.1.0-pre.1" }
-# Not published (Upwell is a pinned commit until its release), so path-only:
-# a release's version bump has no pin to rewrite here.
-rupa-upwell = { path = "crates/rupa-upwell" }
 rupa-driver-tokio-postgres = { path = "crates/rupa-driver-tokio-postgres", version = "=0.1.0-pre.1", default-features = false }
 rupa-driver-postgres = { path = "crates/rupa-driver-postgres", version = "=0.1.0-pre.1", default-features = false }
 rupa-driver-rusqlite = { path = "crates/rupa-driver-rusqlite", version = "=0.1.0-pre.1", default-features = false }
@@ -53,10 +50,6 @@ tokio = { version = "1", features = ["rt", "macros"] }
 hashlink = "0.11"
 thiserror = "2"
 clap = { version = "4", features = ["derive", "env"] }
-# Upwell at a pinned commit (conditional components, upwell-rs/upwell#212)
-# until it is released to crates.io; crates.io rejects git dependencies, so
-# rupa-upwell cannot be published before then.
-upwell = { git = "https://github.com/upwell-rs/upwell", rev = "655866dde24373f10bf9ffc6a190737d425ebddc", default-features = false, features = ["cli"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 postgres = { version = "0.19", features = ["with-serde_json-1"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }

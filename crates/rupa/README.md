@@ -51,8 +51,3 @@ paths macro output refers to.
 | `migration-commands` | `migrations` plus operator commands (`rupa::migrate::commands`): typed commands, human/JSON reports, exit statuses, redaction ([guide](../../docs/migrations.md#operator-commands)) |
 | `migration-cli` | `migration-commands` plus the embeddable clap command line (`rupa::migrate::commands::cli`) |
 | `full` | every driver, plus `dynamic` and `migrations` |
-
-The Upwell integration is not part of the facade: an Upwell application
-depends on [`rupa-upwell`](../rupa-upwell) directly, next to `rupa`. It is not
-on crates.io yet, because Upwell is a pinned git dependency until it is
-released ([guide](../../docs/migrations.md#upwell-applications)).

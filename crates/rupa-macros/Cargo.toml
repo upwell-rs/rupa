@@ -16,10 +16,6 @@ proc-macro = true
 [features]
 # `async fn` methods in `#[repository]`; set by the `rupa` facade's `async`.
 async = []
-# `#[repository(database = ..)]`: the repository registers itself as an
-# Upwell provider over a declared database, naming `::rupa_upwell`; set by
-# `rupa-upwell`'s `database` feature.
-upwell = []
 
 [dependencies]
 proc-macro2.workspace = true

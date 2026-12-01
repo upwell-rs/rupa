@@ -1209,9 +1209,9 @@ re-checks everything under exclusion.
 
 The `migration-commands` feature turns every operation above into a command
 an operator, a deployment script or CI can run. The commands call the same
-engine as the library examples in this guide, and Upwell will use it the same
-way. `migration-cli` adds a clap command line for them. Rupa ships no binary:
-your application's own `main`, or a command line it already has, runs them.
+engine as the library examples in this guide. `migration-cli` adds a clap
+command line for them. Rupa ships no binary: your application's own `main`,
+or a command line it already has, runs them.
 
 | command | CLI | target access | library call |
 |---|---|---|---|
@@ -1347,145 +1347,6 @@ nothing verified it (`"verified": false`). The journal keeps the reason and
 evidence. [Operating migrations](migrations-runbooks.md) has runbooks for
 recovery, stale SQLite claims, adoption, rollback limits and rolling
 deployments.
-
-### Upwell applications
-
-The `rupa-upwell` crate's `database!` (`rupa_upwell::database!`, with its
-`database` feature and `sync` and/or `async`) declares a database of an Upwell
-application. The facade does not re-export it: the application depends on
-`rupa-upwell` directly, next to `rupa`. It is not on crates.io yet; it waits for
-Upwell's release. A declaration names its driver pool, configuration
-path, migration catalog and optional migration command. A repository declares
-the database it is provided over, `#[repository(database = Primary)]`. Like
-`#[component]`, both register themselves at link time. Only the
-migration commands need the `Migrations` plugin, registered once, because Upwell
-discovers components, providers and configuration but not plugins:
-
-```rust,ignore
-#[repository(database = Primary)]     // provided as Arc<dyn NoteRepository>
-pub trait NoteRepository: Send + Sync {
-    #[query(order_by = id)]
-    fn all(&self) -> Result<Vec<Note>, DatabaseError>;
-
-    #[query(insert)]
-    fn add(&self, note: &Note) -> Result<u64, DatabaseError>;
-}
-
-rupa_upwell::database! {
-    /// Notes and tags.
-    pub Primary {
-        pool: SqlitePool,
-        config: "database.primary",
-        migrations: db::migrations,     // the module include_migrations! generated
-        command: "migrate",
-    }
-}
-
-#[component]
-struct Notes {
-    repository: Arc<dyn NoteRepository>,
-    database: Arc<Database<Primary>>,
-}
-
-impl Notes {
-    /// Every note or none: the repository runs on a borrowed transaction.
-    fn import(&self, notes: &[Note]) -> Result<(), DatabaseError> {
-        let tx = self.database.begin()?;
-
-        for note in notes {
-            self.repository.tx(&tx).add(note)?;
-        }
-
-        tx.commit()?;
-
-        Ok(())
-    }
-}
-
-app! {
-    pub app App {
-        name: "app",
-        protocol: Rpc,
-        plugins: [rupa_upwell::Migrations],   // once: every database's command
-    }
-}
-
-#[tokio::main]
-async fn main() -> ExitCode {
-    rupa_upwell::exit_code(App::run().await)
-}
-```
-
-The configuration describes the connection field by field. SQLite takes `path`
-instead of the server fields. A `":memory:"` path needs `startup = "off"`: the
-migration connection and the pool would each open their own private database,
-so `check` and `apply` are refused. `url` replaces the fields with a complete
-URL. Upwell templates it like any value, so it can reference the fields or the
-environment:
-
-```toml
-[database.primary]
-driver  = "sqlite"              # also postgres, postgres-sync, mysql, sqlx-*, memory
-path    = "app.db"
-params  = { mode = "rwc" }
-options = { foreign_keys = true }            # the driver's DbConfig options
-# url   = "sqlite://${APP_DATA:.}/app.db"
-
-[database.primary.pool]
-max_size = 4
-
-[database.primary.migrations]
-startup  = "apply"              # off | check (default) | apply
-```
-
-A server database takes the server fields, and can migrate with credentials
-of its own, so the application's role needs no DDL rights. A `url` replaces
-`params` too, so it repeats `sslmode`; TLS needs rupa's `tls-rustls` feature:
-
-```toml
-[database.reporting]
-driver   = "postgres"
-host     = "db.internal"
-port     = 5432
-user     = "app"
-password = "${DB_PASSWORD}"
-name     = "reporting"
-params   = { sslmode = "require" }
-# url    = "postgres://${database.reporting.user}:${DB_PASSWORD}@${database.reporting.host}/reporting?sslmode=require"
-
-[database.reporting.migrations]
-user     = "migrator"           # optional: credentials for migrations only
-password = "${MIGRATOR_PASSWORD}"
-# url    = "..."                # or a complete migration URL
-```
-
-The settings declare their schema, so Upwell's tooling lists every field.
-
-- **Startup.** `Database<Primary>` is a singleton component holding the pool.
-  - Before its factory opens the pool, it applies or checks the migrations on a
-    connection opened with the migration credentials.
-  - Everything that injects `Arc<Database<Primary>>` or a provided repository
-    is therefore built afterwards.
-  - `check` fails startup, with the status report, while migrations are pending
-    or blocked. Nothing that needs the database is built, and no service starts.
-  - `apply` applies once per target and process. A database rebuilt by a
-    configuration reload only checks, so a speculative reload never migrates.
-  - Sync pools run the gate on a scoped thread outside the async runtime, which
-    the startup task waits for.
-- **Repositories.** Each listed `#[repository]` trait is provided as
-  `Arc<dyn Trait>` over the pool, so services inject it directly.
-  `#[repository(static_dispatch)]` traits aren't dyn-compatible, so they aren't
-  provided; build their `Repo` from the injected `Database`.
-- **Commands.** `app migrate apply` and the other commands run at Upwell's Setup
-  phase: the configuration is loaded, and nothing is built or started.
-  - They connect with the migration settings. `--url` or `DATABASE_URL`
-    replaces the configured URL.
-  - Reports, exit statuses and redaction are the same as on the standalone
-    command line, and `exit_code` turns Upwell's `CliError` into those statuses.
-
-Upwell is a git dependency pinned to a commit until it is released, so this
-feature cannot be published yet. Example:
-[`examples/migrations/upwell`](../examples/migrations/upwell/src/lib.rs).
 
 ## Authoring
 

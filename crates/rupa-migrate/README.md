@@ -4,7 +4,7 @@
 
 Standalone migration catalog and execution contracts. SQL and compiled Rust
 migrations share one immutable history, without requiring async, dynamic
-dispatch, a pool, or Upwell.
+dispatch, or a pool.
 
 ## Usage
 

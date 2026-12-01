@@ -55,10 +55,6 @@ type, `{Trait}Repo<C>`, over any `Connection` `C`; query methods take `&self`.
 `repo.tx(&tx)` puts it on an open one. A dyn-compatible trait also gains `tx`,
 returning a `RepoOn` that borrows the connection, so `Arc<dyn Trait>` runs on
 a transaction without allocating a repository.
-With the `upwell` feature, `#[repository(database = Primary)]` also registers
-the repository as an Upwell provider over that declared database. The
-generated code names `::rupa_upwell`, so the application depends on
-`rupa-upwell`.
 
 `#[entity(unique_keys(field, (a, b), "name" = (a, b)))]` declares the
 entity's unique keys besides the primary key (`Relation::UNIQUE_KEYS`).
@@ -86,11 +82,10 @@ Bind such values as parameters, or use SQL's doubled quotes for literal quotes.
 - `dsl` parses the filter grammar shared by `#[query]` and `on!`.
 - `query` turns a declared signature into a `Query<R>` builder expression
   (`attr` grammar, `ctx` filter codegen, `join`, `crud`, `raw` SQL).
-- `repository` generates the repository type over a connection from its `#[query]` methods, and its Upwell provider registration.
+- `repository` generates the repository type over a connection from its `#[query]` methods.
 
 ## Feature flags
 
 | feature | adds |
 |---|---|
 | `async` | `async fn` methods in `#[repository]` (set by the facade's `async`) |
-| `upwell` | `#[repository(database = ..)]` Upwell providers (set by `rupa-upwell`'s `database`) |
