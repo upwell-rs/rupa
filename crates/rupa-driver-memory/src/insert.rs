@@ -127,6 +127,7 @@ impl Store {
             }
         }
 
+        self.check_references(i.table, &next)?;
         *self.table_mut(i.table)? = next;
 
         Ok(written)

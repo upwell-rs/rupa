@@ -43,31 +43,31 @@ struct BookPatch {
 #[repository]
 trait Books {
     #[query(insert)]
-    fn add(&self, book: &NewBook) -> Result<u64, DynError>;
+    fn add(&self, book: &NewBook) -> Result<u64, rupa::DatabaseError>;
 
     #[query(insert, returning)]
-    fn create(&self, book: &NewBook) -> Result<Book, DynError>;
+    fn create(&self, book: &NewBook) -> Result<Book, rupa::DatabaseError>;
 
     #[query(insert, returning)]
-    fn create_many(&self, books: &[NewBook]) -> Result<Vec<Book>, DynError>;
+    fn create_many(&self, books: &[NewBook]) -> Result<Vec<Book>, rupa::DatabaseError>;
 
     #[query(get)]
-    fn get(&self, id: i64) -> Result<Option<Book>, DynError>;
+    fn get(&self, id: i64) -> Result<Option<Book>, rupa::DatabaseError>;
 
     #[query(update)]
-    fn patch(&self, patch: &BookPatch) -> Result<bool, DynError>;
+    fn patch(&self, patch: &BookPatch) -> Result<bool, rupa::DatabaseError>;
 
     #[query(delete, entity = Book)]
-    fn remove(&self, id: i64) -> Result<u64, DynError>;
+    fn remove(&self, id: i64) -> Result<u64, rupa::DatabaseError>;
 
     #[query(filter = author == $author && read == false, order_by = year)]
-    fn unread_by(&self, author: &str) -> Result<Vec<Book>, DynError>;
+    fn unread_by(&self, author: &str) -> Result<Vec<Book>, rupa::DatabaseError>;
 }
 
 #[repository]
 trait Shelf {
     #[query(filter = read == true, order_by = id)]
-    fn finished(&self) -> Result<Vec<Book>, DynError>;
+    fn finished(&self) -> Result<Vec<Book>, rupa::DatabaseError>;
 }
 
 fn new_book(title: &str, author: &str, year: i32) -> NewBook {

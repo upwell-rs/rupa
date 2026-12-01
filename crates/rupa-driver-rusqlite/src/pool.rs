@@ -27,7 +27,7 @@ mod tests;
 use rupa_core::Sqlite;
 use rupa_core::config::{DbConfig, PoolConfig, SqliteOptions};
 pub use rupa_core::config::{OpenMode, SqliteTarget};
-use rupa_core::error::{ConnectError, DynError};
+use rupa_core::error::{ConnectError, DatabaseError};
 use rupa_core::exec::Immediate;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::pool::{Connect, OwnedTx, Pooled, SyncConnect};
@@ -214,7 +214,7 @@ impl SqlitePool {
     /// Builds a pool for a `sqlite:` URL with the config's [`SqliteOptions`].
     pub fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
         Self::new(manager(config)?, &config.pool)
-            .map_err(|e| ConnectError::Connect(DynError::new(e)))
+            .map_err(|e| ConnectError::Connect(DatabaseError::new(e)))
     }
 }
 
@@ -230,7 +230,7 @@ impl SyncConnect for SqlitePool {
 
     fn connect_one(config: &DbConfig) -> Result<SqliteExecutor, ConnectError> {
         r2d2::ManageConnection::connect(&manager(config)?)
-            .map_err(|e| ConnectError::Connect(DynError::new(e)))
+            .map_err(|e| ConnectError::Connect(DatabaseError::new(e)))
     }
 }
 

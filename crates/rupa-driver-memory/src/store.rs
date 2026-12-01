@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use rupa_core::column::ColumnMeta;
+use rupa_core::column::{ColumnMeta, Reference};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::{
     Delete, FromClause, JoinKind, Select, Statement, TableRef, TxStatement, Update,
@@ -13,7 +13,7 @@ use rupa_core::{UniqueKey, Value};
 
 use crate::MemoryError;
 use crate::eval::{eval, keeps, sort_cmp};
-use crate::table::{JoinScope, JoinedRow, NoRow, RowScope, Sources, Table};
+use crate::table::{ForeignKey, JoinScope, JoinedRow, NoRow, RowScope, Sources, Table};
 
 /// The tables and the snapshots of the open transaction levels.
 #[derive(Debug, Clone, Default)]
@@ -40,6 +40,7 @@ impl Store {
                 columns,
                 key,
                 uniques: Vec::new(),
+                references: Vec::new(),
                 rows: Vec::new(),
                 sequences: HashMap::new(),
             },
@@ -55,6 +56,76 @@ impl Store {
         let columns = positions(&t.columns, key.columns);
 
         t.uniques.push((key.name, columns));
+    }
+
+    /// Adds a foreign key to a registered table: its `columns` reference
+    /// `reference`, a registered table's columns.
+    pub(crate) fn add_foreign_key(
+        &mut self,
+        table: TableRef,
+        columns: &[&'static str],
+        reference: Reference,
+    ) {
+        let parent = self
+            .tables
+            .get(&reference.table)
+            .expect("the referenced table must be registered before the foreign key");
+        let referenced = positions(&parent.columns, reference.columns);
+        let t = self
+            .tables
+            .get_mut(&table)
+            .expect("the table must be registered before its foreign keys");
+        let columns = positions(&t.columns, columns);
+
+        t.references.push(ForeignKey {
+            columns,
+            table: reference.table,
+            referenced,
+        });
+    }
+
+    /// Checks the foreign keys `name` takes part in, as referencing or
+    /// referenced table, with `candidate` as its state. Called before a
+    /// statement's result is stored, so a failed one changes nothing.
+    pub(crate) fn check_references(
+        &self,
+        name: TableRef,
+        candidate: &Table,
+    ) -> Result<(), MemoryError> {
+        let state = |t: TableRef| {
+            if t == name {
+                Ok(candidate)
+            } else {
+                self.table(t)
+            }
+        };
+
+        for (&child_name, stored) in &self.tables {
+            let child = if child_name == name {
+                candidate
+            } else {
+                stored
+            };
+            let keys = child
+                .references
+                .iter()
+                .filter(|fk| child_name == name || fk.table == name);
+            for fk in keys {
+                let parent = state(fk.table)?;
+                if !child.rows.iter().all(|row| fk.holds(parent, row)) {
+                    return Err(MemoryError::ForeignKeyViolation(child_name));
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Whether a foreign key references `table`.
+    fn is_referenced(&self, table: TableRef) -> bool {
+        self.tables
+            .values()
+            .any(|t| t.references.iter().any(|fk| fk.table == table))
     }
 
     /// All rows of a table, in insertion order.
@@ -245,8 +316,7 @@ impl Store {
             }
         }
 
-        let table = self.table_mut(u.table)?;
-        let mut next = table.clone();
+        let mut next = self.table(u.table)?.clone();
         for (i, new) in &changes {
             next.rows[*i] = new.clone();
         }
@@ -255,7 +325,8 @@ impl Store {
             next.check(u.table, new, Some(*i))?;
         }
 
-        *table = next;
+        self.check_references(u.table, &next)?;
+        *self.table_mut(u.table)? = next;
         Ok(changes.len() as u64)
     }
 
@@ -266,11 +337,23 @@ impl Store {
             keep.push(!keeps(&RowScope { table, row }, d.filter.as_ref())?);
         }
 
-        let table = self.table_mut(d.table)?;
         let before = table.rows.len();
         let mut it = keep.into_iter();
-        table.rows.retain(|_| it.next().unwrap_or(true));
-        Ok((before - table.rows.len()) as u64)
+        let mut retain = |t: &mut Table| t.rows.retain(|_| it.next().unwrap_or(true));
+        let after = if self.is_referenced(d.table) {
+            let mut next = table.clone();
+            retain(&mut next);
+            self.check_references(d.table, &next)?;
+            let after = next.rows.len();
+            *self.table_mut(d.table)? = next;
+            after
+        } else {
+            let table = self.table_mut(d.table)?;
+            retain(table);
+            table.rows.len()
+        };
+
+        Ok((before - after) as u64)
     }
 }
 

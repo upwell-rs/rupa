@@ -16,22 +16,22 @@ type over any connection ([full example](../crates/rupa/examples/sqlite_reposito
 #[repository]
 trait Books {
     #[query(insert, returning)]
-    fn create(&self, book: &NewBook) -> Result<Book, DynError>;
+    fn create(&self, book: &NewBook) -> Result<Book, DatabaseError>;
 
     #[query(insert, returning)]
-    fn create_many(&self, books: &[NewBook]) -> Result<Vec<Book>, DynError>;
+    fn create_many(&self, books: &[NewBook]) -> Result<Vec<Book>, DatabaseError>;
 
     #[query(get)]
-    fn get(&self, id: i64) -> Result<Option<Book>, DynError>;
+    fn get(&self, id: i64) -> Result<Option<Book>, DatabaseError>;
 
     #[query(update)]
-    fn patch(&self, patch: &BookPatch) -> Result<bool, DynError>;
+    fn patch(&self, patch: &BookPatch) -> Result<bool, DatabaseError>;
 
     #[query(delete, entity = Book)]
-    fn remove(&self, id: i64) -> Result<u64, DynError>;
+    fn remove(&self, id: i64) -> Result<u64, DatabaseError>;
 
     #[query(filter = author == $author && read == false, order_by = year)]
-    fn unread_by(&self, author: &str) -> Result<Vec<Book>, DynError>;
+    fn unread_by(&self, author: &str) -> Result<Vec<Book>, DatabaseError>;
 }
 
 let books = BooksRepo::new(&pool);

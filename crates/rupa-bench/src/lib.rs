@@ -42,13 +42,13 @@ pub struct NewUser {
 #[repository]
 pub trait Users: Send + Sync {
     #[query(get)]
-    async fn by_id(&self, id: i64) -> Result<Option<User>, rupa::DynError>;
+    async fn by_id(&self, id: i64) -> Result<Option<User>, rupa::DatabaseError>;
 
     #[query(filter = email == $email)]
-    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DynError>;
+    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
 
     #[query(filter = active == true, order_by = id, limit = $n)]
-    async fn active(&self, n: u64) -> Result<Vec<User>, rupa::DynError>;
+    async fn active(&self, n: u64) -> Result<Vec<User>, rupa::DatabaseError>;
 }
 
 /// SQLite schema for [`User`].

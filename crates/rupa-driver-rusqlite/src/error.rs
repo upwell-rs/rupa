@@ -9,4 +9,8 @@ rupa_sql::driver_error! {
         #[cfg(feature = "migrations")]
         Migration(rupa_migrate::StateError),
     }
+    kind = |e: &rusqlite::Error| match e {
+        rusqlite::Error::SqliteFailure(e, _) => rupa_sql::error_kind::sqlite(e.extended_code),
+        _ => rupa_core::ErrorKind::Other,
+    };
 }

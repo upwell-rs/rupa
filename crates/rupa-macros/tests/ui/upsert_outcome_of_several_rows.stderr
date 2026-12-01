@@ -1,5 +1,5 @@
 error: `Upserted` reports one row; return `u64` or `bool` for several
   --> tests/ui/upsert_outcome_of_several_rows.rs:11:34
    |
-11 |     fn put(&self, n: &[Note]) -> Result<Upserted, DynError>;
+11 |     fn put(&self, n: &[Note]) -> Result<Upserted, DatabaseError>;
    |                                  ^^^^^^

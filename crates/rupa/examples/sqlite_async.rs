@@ -14,10 +14,10 @@ use task::{NewTask, Task, TaskPatch};
 #[repository]
 trait Tasks {
     #[query(insert)]
-    async fn add(&self, task: &NewTask) -> Result<u64, rupa::DynError>;
+    async fn add(&self, task: &NewTask) -> Result<u64, rupa::DatabaseError>;
 
     #[query(get)]
-    async fn get(&self, id: i64) -> Result<Option<Task>, rupa::DynError>;
+    async fn get(&self, id: i64) -> Result<Option<Task>, rupa::DatabaseError>;
 }
 
 #[tokio::main]

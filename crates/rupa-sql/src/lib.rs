@@ -21,6 +21,7 @@ use rupa_core::{ConflictError, Dialect, DialectId, DslError, KeyError, Query, Sq
 pub mod cache;
 pub mod ddl;
 mod driver_error;
+pub mod error_kind;
 mod mysql;
 mod postgres;
 pub mod script;

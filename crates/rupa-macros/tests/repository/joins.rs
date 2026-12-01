@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use rupa::DynError;
-
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
@@ -27,10 +25,13 @@ pub struct Byline {
 #[repository]
 pub trait PostRepository: Send + Sync {
     #[query(left_join = Post, filter = User::active == $active, order_by = User::id, order_by = Post::id)]
-    async fn with_posts(&self, active: bool) -> Result<Vec<(User, Option<Post>)>, DynError>;
+    async fn with_posts(
+        &self,
+        active: bool,
+    ) -> Result<Vec<(User, Option<Post>)>, rupa::DatabaseError>;
 
     #[query(entity = Post, inner_join = User on User::id == Post::user_id, order_by = Post::id desc)]
-    fn bylines(&self) -> Result<Vec<Byline>, DynError>;
+    fn bylines(&self) -> Result<Vec<Byline>, rupa::DatabaseError>;
 }
 
 #[test]

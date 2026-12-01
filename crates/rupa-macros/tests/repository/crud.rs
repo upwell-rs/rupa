@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use rupa::DynError;
-
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
@@ -32,31 +30,31 @@ pub struct NotePatch {
 #[repository]
 pub trait NoteRepository: Send + Sync {
     #[query(get)]
-    async fn get(&self, id: i64) -> Result<Option<Note>, DynError>;
+    async fn get(&self, id: i64) -> Result<Option<Note>, rupa::DatabaseError>;
 
     #[query(insert, returning)]
-    async fn create(&self, note: &NewNote) -> Result<Note, DynError>;
+    async fn create(&self, note: &NewNote) -> Result<Note, rupa::DatabaseError>;
 
     #[query(insert, returning)]
-    async fn create_many(&self, notes: &[NewNote]) -> Result<Vec<Note>, DynError>;
+    async fn create_many(&self, notes: &[NewNote]) -> Result<Vec<Note>, rupa::DatabaseError>;
 
     #[query(insert)]
-    fn import(&self, note: &Note) -> Result<u64, DynError>;
+    fn import(&self, note: &Note) -> Result<u64, rupa::DatabaseError>;
 
     #[query(update)]
-    async fn patch(&self, patch: &NotePatch) -> Result<bool, DynError>;
+    async fn patch(&self, patch: &NotePatch) -> Result<bool, rupa::DatabaseError>;
 
     #[query(update)]
-    fn save(&self, note: &Note) -> Result<u64, DynError>;
+    fn save(&self, note: &Note) -> Result<u64, rupa::DatabaseError>;
 
     #[query(delete)]
-    async fn remove(&self, note: &Note) -> Result<bool, DynError>;
+    async fn remove(&self, note: &Note) -> Result<bool, rupa::DatabaseError>;
 
     #[query(delete, entity = Note)]
-    async fn remove_id(&self, id: i64) -> Result<u64, DynError>;
+    async fn remove_id(&self, id: i64) -> Result<u64, rupa::DatabaseError>;
 
     #[query(delete, entity = Note, filter = body is_null)]
-    fn purge_empty(&self) -> Result<u64, DynError>;
+    fn purge_empty(&self) -> Result<u64, rupa::DatabaseError>;
 }
 
 fn note_db() -> MemoryDb {

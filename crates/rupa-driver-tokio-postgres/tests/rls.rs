@@ -77,13 +77,13 @@ pub struct Comment {
 #[repository]
 pub trait Docs {
     #[query(filter = id > $min, order_by = id)]
-    async fn after(&self, min: i64) -> Result<Vec<Doc>, rupa::DynError>;
+    async fn after(&self, min: i64) -> Result<Vec<Doc>, rupa::DatabaseError>;
 }
 
 #[repository]
 pub trait DocCounts {
     #[query(entity = Doc, filter = id > $min)]
-    async fn any_after(&self, min: i64) -> Result<bool, rupa::DynError>;
+    async fn any_after(&self, min: i64) -> Result<bool, rupa::DatabaseError>;
 }
 
 fn tenant(id: i64) -> SecurityContext {

@@ -7,7 +7,6 @@ mod joins;
 mod keys;
 mod upsert;
 
-use rupa::DynError;
 use rupa::prelude::*;
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
@@ -23,11 +22,11 @@ pub struct User {
 /// An application error that repository errors convert into.
 #[derive(Debug)]
 pub enum AppError {
-    Db(#[allow(dead_code)] DynError),
+    Db(#[allow(dead_code)] rupa::DatabaseError),
 }
 
-impl From<DynError> for AppError {
-    fn from(e: DynError) -> Self {
+impl From<rupa::DatabaseError> for AppError {
+    fn from(e: rupa::DatabaseError) -> Self {
         AppError::Db(e)
     }
 }

@@ -106,7 +106,7 @@ sqlite = ["sqlite-unbundled", "rupa-driver-rusqlite/bundled"]
 sqlite-unbundled = ["sync", "dep:rupa-driver-rusqlite", "rupa-driver-rusqlite/pool"]
 # Sync MySQL 8 (mysql + r2d2).
 mysql = ["sync", "dep:rupa-driver-mysql", "rupa-driver-mysql/pool"]
-# The in-memory backend (tests, prototypes).
+# The in-memory test double (quick tests only; use in-memory SQLite otherwise).
 memory = ["dep:rupa-driver-memory"]
 # Async drivers on sqlx (+ deadpool).
 sqlx-postgres = ["async", "dep:rupa-driver-sqlx", "rupa-driver-sqlx/postgres", "rupa-driver-sqlx/pool"]
@@ -157,6 +157,7 @@ rupa = { path = ".", features = ["memory", "dynamic"] }
 rupa-driver-memory = { path = "../rupa-driver-memory", features = ["dynamic"] }
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 chrono.workspace = true
 pollster.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }

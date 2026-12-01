@@ -108,6 +108,18 @@ pub struct Review {
     pub comment: Option<String>,
 }
 
+/// A label of an [`Item`], whose foreign key every schema declares (the
+/// memory backend enforces it once told to), for constraint errors.
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable, Deletable)]
+#[entity(table = "labels", schema = "conformance")]
+pub struct Label {
+    #[id]
+    pub id: i64,
+    #[column(references = Item)]
+    pub item_id: i64,
+    pub name: String,
+}
+
 /// Bounded text, bounded bytes and fixed-length bytes; ids chosen by the
 /// caller.
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
@@ -295,6 +307,11 @@ CREATE TABLE conformance.entries (
     hits    bigint NOT NULL,
     PRIMARY KEY (stack, key)
 );
+CREATE TABLE conformance.labels (
+    id      bigint PRIMARY KEY,
+    item_id bigint NOT NULL REFERENCES conformance.items (id),
+    name    text NOT NULL
+);
 "#;
 
 /// MySQL schema (the `conformance` database). A binary collation gives
@@ -370,13 +387,23 @@ CREATE TABLE conformance.entries (
     hits    BIGINT NOT NULL,
     PRIMARY KEY (stack, `key`)
 );
+CREATE TABLE conformance.labels (
+    id      BIGINT PRIMARY KEY,
+    item_id BIGINT NOT NULL,
+    name    VARCHAR(255) NOT NULL,
+    CONSTRAINT labels_item FOREIGN KEY (item_id) REFERENCES conformance.items (id)
+);
 "#;
 
-/// Attaches the `conformance` schema; run once per SQLite connection.
-pub const SQLITE_ATTACH: &str = "ATTACH DATABASE ':memory:' AS conformance;";
+/// Attaches the `conformance` schema and enforces foreign keys, as the
+/// pools do by default; run once per SQLite connection.
+pub const SQLITE_ATTACH: &str =
+    "PRAGMA foreign_keys = ON; ATTACH DATABASE ':memory:' AS conformance;";
 
-/// SQLite schema (in the attached `conformance` database). Drops and recreates.
+/// SQLite schema (in the attached `conformance` database). Drops and
+/// recreates, referencing tables first.
 pub const SQLITE_DDL: &str = r#"
+DROP TABLE IF EXISTS conformance.labels;
 DROP TABLE IF EXISTS conformance.items;
 DROP TABLE IF EXISTS conformance.notes;
 DROP TABLE IF EXISTS conformance.reviews;
@@ -451,6 +478,11 @@ CREATE TABLE conformance.entries (
     value   TEXT NOT NULL,
     hits    INTEGER NOT NULL,
     PRIMARY KEY (stack, key)
+);
+CREATE TABLE conformance.labels (
+    id      INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES items (id),
+    name    TEXT NOT NULL
 );
 "#;
 

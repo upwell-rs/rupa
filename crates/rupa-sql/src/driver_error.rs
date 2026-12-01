@@ -4,7 +4,7 @@
 /// to the variants every driver shares (rendering, result shaping,
 /// transaction misuse, pool checkout), with `thiserror` impls, `From`
 /// conversions, [`ExecError`](rupa_core::exec::ExecError) and a conversion
-/// into [`DynError`](rupa_core::DynError).
+/// into [`rupa_core::DatabaseError`].
 ///
 /// Driver-specific variants may follow `Db`; each wraps a typed error that is
 /// displayed transparently and constructed explicitly (no `From` conversion).
@@ -16,6 +16,14 @@
 /// anything is sent or after the answer arrived, so they never do; extra
 /// variants always do.
 ///
+/// An optional `kind = |e: &Db| ..;` after that maps `Db` errors onto
+/// [`ErrorKind`](rupa_core::ErrorKind) for
+/// [`ExecError::kind`](rupa_core::exec::ExecError::kind), usually through
+/// [`error_kind`](crate::error_kind); without it they are `Other`. The shared
+/// variants map themselves: a result error and a transaction error by their
+/// own `kind()`, a pool checkout failure to `Connection`, the rest to
+/// `Other`; extra variants are `Other`.
+///
 /// The calling crate must depend on `thiserror`.
 ///
 /// ```ignore
@@ -26,6 +34,10 @@
 ///         Db(rusqlite::Error),
 ///     }
 ///     outcome_unknown = |e: &rusqlite::Error| !matches!(e, rusqlite::Error::SqliteFailure(..));
+///     kind = |e: &rusqlite::Error| match e {
+///         rusqlite::Error::SqliteFailure(e, _) => rupa_sql::error_kind::sqlite(e.extended_code),
+///         _ => rupa_core::ErrorKind::Other,
+///     };
 /// }
 /// ```
 #[macro_export]
@@ -39,6 +51,7 @@ macro_rules! driver_error {
             $(, $(#[$extra_meta:meta])* $extra:ident($extra_ty:ty))* $(,)?
         }
         $(outcome_unknown = $outcome_unknown:expr;)?
+        $(kind = $kind:expr;)?
     ) => {
         $(#[$meta])*
         #[derive(Debug, ::thiserror::Error)]
@@ -104,9 +117,32 @@ macro_rules! driver_error {
                     _ => true,
                 }
             }
+
+            fn kind(&self) -> $crate::__private::rupa_core::ErrorKind {
+                match self {
+                    #[allow(unused_variables)]
+                    Self::Db(e) => {
+                        $(
+                            let classify: fn(&$db) -> $crate::__private::rupa_core::ErrorKind = $kind;
+
+                            return classify(e);
+                        )?
+                        #[allow(unreachable_code)]
+                        $crate::__private::rupa_core::ErrorKind::Other
+                    }
+                    Self::Result(e) => e.kind(),
+                    Self::Tx(e) => e.kind(),
+                    Self::Pool(_) => $crate::__private::rupa_core::ErrorKind::Connection,
+                    Self::Render(_) | Self::Bind(_) | Self::Script(_) => {
+                        $crate::__private::rupa_core::ErrorKind::Other
+                    }
+                    #[allow(unreachable_patterns)]
+                    _ => $crate::__private::rupa_core::ErrorKind::Other,
+                }
+            }
         }
 
-        impl ::std::convert::From<$name> for $crate::__private::rupa_core::DynError {
+        impl ::std::convert::From<$name> for $crate::__private::rupa_core::DatabaseError {
             fn from(e: $name) -> Self {
                 Self::new(e)
             }

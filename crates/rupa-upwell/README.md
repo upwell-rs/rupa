@@ -31,7 +31,7 @@ would build two, and the registry one would refuse `database = ..`.
 #[repository(database = Primary)]     // provided as Arc<dyn NoteRepository>
 pub trait NoteRepository: Send + Sync {
     #[query(order_by = id)]
-    fn all(&self) -> Result<Vec<Note>, DynError>;
+    fn all(&self) -> Result<Vec<Note>, DatabaseError>;
 }
 
 rupa_upwell::database! {
@@ -53,7 +53,7 @@ struct Notes {
 impl Notes {
     /// Every note or none: the injected repository runs on a borrowed
     /// transaction of the injected database, allocating nothing.
-    fn import(&self, notes: &[Note]) -> Result<(), DynError> {
+    fn import(&self, notes: &[Note]) -> Result<(), DatabaseError> {
         let tx = self.database.begin()?;
 
         for note in notes {

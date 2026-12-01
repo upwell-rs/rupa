@@ -2,10 +2,23 @@
 //! renders SQL, which keeps the IR honest: anything expressible in it must
 //! have a meaning without a database.
 //!
+//! <div class="warning">
+//!
+//! **A test double, not a database.** This backend exists for small, quick
+//! tests of rupa itself and of code built on it. It imitates PostgreSQL only
+//! partly (see the differences below) and is not meant for real use: not
+//! for applications, not for prototypes that may grow into one. Anything
+//! beyond a quick test should run on SQLite, which has a real in-memory
+//! mode (`rupa-driver-rusqlite`, or `rupa-driver-sqlx` with SQLite, and a
+//! `:memory:` database).
+//!
+//! </div>
+//!
 //! Semantics follow Postgres where they are observable: three-valued logic,
 //! `NULL` ordering (`NULLS LAST` ascending, `NULLS FIRST` descending),
 //! `LIKE`, JSON `->`/`->>`, primary-key and declared unique-key uniqueness,
-//! upserts (`ON CONFLICT`) and `NOT NULL` columns.
+//! foreign keys (once enabled with [`MemoryDb::foreign_keys`]), upserts
+//! (`ON CONFLICT`) and `NOT NULL` columns.
 //!
 //! Known differences from Postgres:
 //! - Text compares by byte order (Postgres' `C` collation), not by locale.
@@ -120,6 +133,40 @@ impl MemoryDb {
 
         for key in E::UNIQUE_KEYS.unwrap_or_default() {
             self.unique_key(E::TABLE, *key);
+        }
+
+        self
+    }
+
+    /// Enforces the foreign keys `E` declares (`#[column(references = ..)]`,
+    /// `#[entity(foreign_key(..))]`), as a schema that declares them does:
+    /// a statement that leaves a row of `E` without the row it references,
+    /// or deletes or changes the key of a referenced row, fails with
+    /// [`MemoryError::ForeignKeyViolation`] and changes nothing. A key with
+    /// a `NULL` in it references nothing.
+    ///
+    /// Not enabled by [`register`](Self::register), since a SQL schema need
+    /// not declare the references an entity does. Registering `E` again
+    /// drops them.
+    ///
+    /// This exists so tests and the conformance suite can exercise
+    /// foreign-key behaviour without a database. It is not a reason to run
+    /// on this backend: like the rest of `rupa-driver-memory`, it is a test
+    /// double. Use in-memory SQLite for anything beyond a quick test.
+    ///
+    /// # Panics
+    ///
+    /// When `E`'s table or a table it references is not registered.
+    pub fn foreign_keys<E: Entity>(&mut self) -> &mut Self {
+        let store = self.store_mut();
+        for column in E::COLUMNS {
+            if let Some(reference) = column.references {
+                store.add_foreign_key(E::TABLE, std::slice::from_ref(&column.name), reference);
+            }
+        }
+
+        for key in E::KEY_REFERENCES {
+            store.add_foreign_key(E::TABLE, key.columns, key.references);
         }
 
         self

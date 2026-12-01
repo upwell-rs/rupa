@@ -38,6 +38,13 @@ impl AsyncMemoryDb {
         self
     }
 
+    /// Enforces the foreign keys `E` declares; see
+    /// [`MemoryDb::foreign_keys`].
+    pub fn foreign_keys<E: Entity>(&mut self) -> &mut Self {
+        self.0.foreign_keys::<E>();
+        self
+    }
+
     /// Takes advisory locks on `table`; see [`MemoryDb::with_lock_table`].
     pub fn with_lock_table(&mut self, table: LockTable) -> &mut Self {
         self.0.with_lock_table(table);

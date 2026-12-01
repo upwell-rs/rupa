@@ -1,17 +1,17 @@
-error[E0277]: the trait bound `MyError: From<DynError>` is not satisfied
+error[E0277]: the trait bound `MyError: From<DatabaseError>` is not satisfied
   --> tests/ui/repo_error_without_from.rs:10:1
    |
 10 | #[repository]
    | ^^^^^^^^^^^^^ unsatisfied trait bound
    |
-help: the trait `From<DynError>` is not implemented for `MyError`
+help: the trait `From<DatabaseError>` is not implemented for `MyError`
   --> tests/ui/repo_error_without_from.rs:9:1
    |
  9 | pub struct MyError;
    | ^^^^^^^^^^^^^^^^^^
    = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: the trait bound `MyError: From<DynError>` is not satisfied
+error[E0277]: the trait bound `MyError: From<DatabaseError>` is not satisfied
   --> tests/ui/repo_error_without_from.rs:17:18
    |
 17 |     let _ = R::a(&repo, 1);
@@ -19,7 +19,7 @@ error[E0277]: the trait bound `MyError: From<DynError>` is not satisfied
    |             |
    |             required by a bound introduced by this call
    |
-help: the trait `From<DynError>` is not implemented for `MyError`
+help: the trait `From<DatabaseError>` is not implemented for `MyError`
   --> tests/ui/repo_error_without_from.rs:9:1
    |
  9 | pub struct MyError;
@@ -28,7 +28,7 @@ help: the trait `R` is conditionally implemented for `RRepo<__C>`
   --> tests/ui/repo_error_without_from.rs:10:1
    |
 10 | #[repository]
-   | ^^^^^^^^^^^^^ unsatisfied requirement introduced here: `MyError: From<DynError>`
+   | ^^^^^^^^^^^^^ unsatisfied requirement introduced here: `MyError: From<DatabaseError>`
 note: required for `RRepo<MemoryDb>` to implement `R`
   --> tests/ui/repo_error_without_from.rs:10:1
    |

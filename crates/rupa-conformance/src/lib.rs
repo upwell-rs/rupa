@@ -31,9 +31,9 @@ pub use cancelled_tx::{cancelled_pooled_begin, cancelled_pooled_row_lock, cancel
 pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use fixture::{
-    Blob, Document, Entry, Item, MYSQL_DDL, NewNote, NewSetting, Note, NotePatch, POSTGRES_DDL,
-    Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, Stack, Token, items, prices,
-    reviews, tokens,
+    Blob, Document, Entry, Item, Label, MYSQL_DDL, NewNote, NewSetting, Note, NotePatch,
+    POSTGRES_DDL, Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, Stack, Token,
+    items, prices, reviews, tokens,
 };
 pub use locks::{
     cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
@@ -111,6 +111,9 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_upsert_other_keys_still_conflict,
         case_upsert_on_constraint,
         case_upsert_checks_not_null_before_the_conflict,
+        case_row_count_errors_have_their_kinds,
+        case_a_duplicate_key_is_a_unique_violation,
+        case_a_missing_reference_is_a_foreign_key_violation,
     );
     cases!(
         joins:

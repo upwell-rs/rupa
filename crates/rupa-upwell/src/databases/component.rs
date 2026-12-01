@@ -9,7 +9,7 @@ use rupa_migrate::ApplyOptions;
 use rupa_migrate::commands::{Command, Exit, Format, Redactor, Report};
 use upwell::{Cfg, Component};
 
-use super::{DatabaseError, DatabaseSettings, Declaration, Mode, Settings, Startup};
+use super::{DatabaseSettings, DatabaseStartupError, Declaration, Mode, Settings, Startup};
 
 /// The targets this process already applied migrations to.
 static APPLIED: OnceLock<Mutex<HashSet<(TypeId, String)>>> = OnceLock::new();
@@ -62,7 +62,7 @@ impl<D: Declaration> Component for Database<D> {
 /// connection, then opens the runtime pool.
 pub(super) async fn build<D: Declaration>(
     settings: Cfg<Settings<D>>,
-) -> Result<Database<D>, DatabaseError> {
+) -> Result<Database<D>, DatabaseStartupError> {
     let settings = settings.snapshot();
     let runtime = settings.runtime()?;
 
@@ -77,7 +77,7 @@ pub(super) async fn build<D: Declaration>(
 /// per target and process; later builds, such as after a configuration
 /// reload, only check. A failed or cancelled apply leaves the next build to
 /// apply again.
-async fn gate<D: Declaration>(settings: &DatabaseSettings) -> Result<(), DatabaseError> {
+async fn gate<D: Declaration>(settings: &DatabaseSettings) -> Result<(), DatabaseStartupError> {
     let startup = settings.startup()?;
 
     if startup == Startup::Off {
@@ -109,12 +109,12 @@ async fn gate<D: Declaration>(settings: &DatabaseSettings) -> Result<(), Databas
 
             Ok(())
         }
-        Exit::Success => Err(DatabaseError::Pending {
+        Exit::Success => Err(DatabaseStartupError::Pending {
             database: D::NAME,
             pending,
             report: report(),
         }),
-        exit => Err(DatabaseError::Migrations {
+        exit => Err(DatabaseStartupError::Migrations {
             database: D::NAME,
             exit,
             report: report(),

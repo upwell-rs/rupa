@@ -13,7 +13,6 @@
 use std::sync::Arc;
 
 use db::Note;
-use rupa::DynError;
 use rupa::drivers::sqlite::SqlitePool;
 use rupa::prelude::*;
 use rupa_upwell::{Database, Migrations};
@@ -24,15 +23,15 @@ use upwell::{app, component};
 pub trait NoteRepository: Send + Sync {
     /// Adds `note`.
     #[query(insert)]
-    fn add(&self, note: &Note) -> Result<u64, DynError>;
+    fn add(&self, note: &Note) -> Result<u64, rupa::DatabaseError>;
 
     /// Every note, oldest first.
     #[query(order_by = id)]
-    fn all(&self) -> Result<Vec<Note>, DynError>;
+    fn all(&self) -> Result<Vec<Note>, rupa::DatabaseError>;
 
     /// The note with `title`, if any.
     #[query(filter = title == $title)]
-    fn titled(&self, title: &str) -> Result<Option<Note>, DynError>;
+    fn titled(&self, title: &str) -> Result<Option<Note>, rupa::DatabaseError>;
 }
 
 rupa_upwell::database! {
@@ -65,12 +64,12 @@ pub struct Notes {
 
 impl Notes {
     /// How many notes exist.
-    pub fn count(&self) -> Result<usize, DynError> {
+    pub fn count(&self) -> Result<usize, rupa::DatabaseError> {
         Ok(self.repository.all()?.len())
     }
 
     /// Adds every note in one transaction: all of them or none.
-    pub fn import(&self, notes: &[Note]) -> Result<(), DynError> {
+    pub fn import(&self, notes: &[Note]) -> Result<(), rupa::DatabaseError> {
         let tx = self.database.begin()?;
 
         for note in notes {

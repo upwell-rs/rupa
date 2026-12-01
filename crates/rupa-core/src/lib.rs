@@ -68,7 +68,7 @@ pub mod __macro_support {
     pub use crate::dialect::{Capability, CapabilityMarker, Dialect, DslAvailable, Supports, caps};
     pub use crate::entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
     pub use crate::error::ResultError;
-    pub use crate::error::{DslError, DynError};
+    pub use crate::error::{DatabaseError, DslError};
     pub use crate::exec::ExecError;
     pub use crate::expr::{Expr, IntoExpr};
     pub use crate::expr::{ExprOps, IntoCondition};
@@ -107,7 +107,8 @@ pub use erased::{BoxAsyncExecutor, BoxAsyncTx};
 #[cfg(feature = "dynamic")]
 pub use erased::{BoxExecutor, BoxTx};
 pub use error::{
-    ConflictError, ConnectError, DecodeError, DslError, DynError, ResultError, RowError, TxError,
+    ConflictError, ConnectError, DatabaseError, DecodeError, DslError, ErrorKind, ResultError,
+    RowError, TxError,
 };
 #[cfg(feature = "async")]
 pub use exec::{AsyncExecutor, Awaited, Blocking};

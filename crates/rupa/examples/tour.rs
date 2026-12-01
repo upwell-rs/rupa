@@ -69,7 +69,7 @@ struct UserPatch {
 #[repository]
 trait UserRepository: Send + Sync {
     #[query(filter = email == $email)]
-    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DynError>;
+    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
 
     /// Built-in DSL functions in the query grammar, resolved by Rust path.
     /// `json_contains` is statically gated: this impl requires a dialect
@@ -79,11 +79,11 @@ trait UserRepository: Send + Sync {
         &self,
         pattern: &str,
         prefs: serde_json::Value,
-    ) -> Result<Vec<User>, rupa::DynError>;
+    ) -> Result<Vec<User>, rupa::DatabaseError>;
 
     /// A plain `fn` in an async repository blocks in place.
     #[query(filter = active == $active && prefs.theme == $theme, order_by = created_at desc)]
-    fn active_by_theme(&self, active: bool, theme: &str) -> Result<Vec<User>, rupa::DynError>;
+    fn active_by_theme(&self, active: bool, theme: &str) -> Result<Vec<User>, rupa::DatabaseError>;
 }
 
 /// An entity with no capabilities: `insert::<AuditLog>()` would not compile.

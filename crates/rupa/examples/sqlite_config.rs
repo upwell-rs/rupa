@@ -2,8 +2,8 @@
 //!
 //! Run: `cargo run -p rupa --example sqlite_config --features sqlite,dynamic`
 
+use rupa::DbConfig;
 use rupa::prelude::*;
-use rupa::{DbConfig, DynError};
 
 #[derive(Debug, Clone, Entity, Insertable)]
 #[entity(table = "notes")]
@@ -16,7 +16,7 @@ struct Note {
 #[repository]
 trait Notes: Send + Sync {
     #[query(filter = id == $id)]
-    async fn by_id(&self, id: i64) -> Result<Option<Note>, DynError>;
+    async fn by_id(&self, id: i64) -> Result<Option<Note>, rupa::DatabaseError>;
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

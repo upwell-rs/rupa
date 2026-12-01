@@ -1,6 +1,6 @@
 use rupa::prelude::*;
 #[allow(unused_imports)]
-use rupa::{DynError, Upserted};
+use rupa::{DatabaseError, Upserted};
 #[derive(Debug, Entity, Gettable, Insertable, Updatable)]
 #[entity(table = "t")]
 pub struct Note { #[id(generated)] id: i64, title: String, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64 }
@@ -8,6 +8,6 @@ pub struct Note { #[id(generated)] id: i64, title: String, a: i64, b: i64, c: i6
 #[repository]
 pub trait R {
     #[query(upsert, on = title, on_constraint = "t_title", update = a)]
-    fn put(&self, n: &Note) -> Result<u64, DynError>;
+    fn put(&self, n: &Note) -> Result<u64, DatabaseError>;
 }
 fn main() {}

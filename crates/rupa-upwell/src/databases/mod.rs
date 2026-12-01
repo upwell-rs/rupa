@@ -34,7 +34,7 @@ mod settings;
 pub use cli::Command;
 pub use component::Database;
 pub use declaration::Declaration;
-pub use error::{CommandError, DatabaseError, exit_code};
+pub use error::{CommandError, DatabaseStartupError, exit_code};
 pub use mode::Mode;
 pub use registry::{
     COMMANDS, CommandRegistration, Migrations, command, component, provider, settings,

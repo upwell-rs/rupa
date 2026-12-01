@@ -27,7 +27,7 @@ use std::error::Error as StdError;
 use std::fmt;
 
 use crate::dialect::Dialect;
-use crate::error::ResultError;
+use crate::error::{DatabaseError, ErrorKind, ResultError};
 use crate::ir::Statement;
 use crate::query::{Expect, Output, QueryResult};
 use crate::row::RowCursor;
@@ -80,12 +80,21 @@ pub trait ExecError: StdError + Send + Sync + 'static + From<ResultError> {
         true
     }
 
-    /// Wraps this error in the public type-erased error.
-    fn into_dyn_error(self) -> crate::error::DynError
+    /// What kind of failure this is. Drivers map their own errors
+    /// (SQLSTATE, engine error codes) onto [`ErrorKind`].
+    ///
+    /// Defaults to the [`ResultError`]'s kind, or [`ErrorKind::Other`].
+    fn kind(&self) -> ErrorKind {
+        self.result_error()
+            .map_or(ErrorKind::Other, ResultError::kind)
+    }
+
+    /// Wraps this error in the public type-erased [`DatabaseError`].
+    fn into_error(self) -> DatabaseError
     where
         Self: Sized,
     {
-        crate::error::DynError::new(self)
+        DatabaseError::new(self)
     }
 }
 

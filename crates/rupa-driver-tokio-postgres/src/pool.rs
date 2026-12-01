@@ -30,7 +30,7 @@ use std::sync::Arc;
 use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
 use rupa_core::Postgres;
 use rupa_core::config::{DbConfig, PoolConfig};
-use rupa_core::error::{ConnectError, DynError};
+use rupa_core::error::{ConnectError, DatabaseError};
 use rupa_core::exec::Awaited;
 use rupa_core::exec::BoxFuture;
 use rupa_core::pool::deadpool::{self as glue, Expiry};
@@ -193,7 +193,7 @@ impl PgPool {
     pub async fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
         Self::new(manager(config)?, &config.pool)
             .await
-            .map_err(|e| ConnectError::Connect(DynError::new(e)))
+            .map_err(|e| ConnectError::Connect(DatabaseError::new(e)))
     }
 
     /// Wraps a `deadpool` pool built elsewhere.
@@ -246,7 +246,7 @@ impl AsyncConnect for PgPool {
     async fn connect_one(config: &DbConfig) -> Result<PgExecutor, ConnectError> {
         managed::Manager::create(&manager(config)?)
             .await
-            .map_err(|e| ConnectError::Connect(DynError::new(e)))
+            .map_err(|e| ConnectError::Connect(DatabaseError::new(e)))
     }
 }
 
