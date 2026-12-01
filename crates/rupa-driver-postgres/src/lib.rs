@@ -53,11 +53,12 @@ use postgres::fallible_iterator::FallibleIterator;
 use postgres::types::ToSql;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rupa_core::exec::{Engine, Executor, Immediate, Outcome};
+use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
-use rupa_core::tx::{PendingRollback, Transactional, Tx, TxConnection, TxOptions, TxSlot};
+use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
+use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, Postgres};
 use rupa_driver_tokio_postgres::shared::{Param, PgRows, lock_timed_out};
 

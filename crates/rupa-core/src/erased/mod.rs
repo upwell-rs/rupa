@@ -24,15 +24,3 @@
 pub(crate) mod asynchronous;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
-
-// Build shims: the old names at the old paths, until every dependant uses
-// the mode modules. Not public API.
-#[cfg(feature = "async")]
-#[doc(hidden)]
-pub use asynchronous::{
-    BoxExecutor as BoxAsyncExecutor, BoxTx as BoxAsyncTx, DynExecutor as DynAsyncExecutor,
-    DynTransaction as DynAsyncTransaction,
-};
-#[cfg(feature = "sync")]
-#[doc(hidden)]
-pub use sync::{BoxExecutor, BoxTx, DynExecutor, DynTransaction};

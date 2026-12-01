@@ -28,7 +28,7 @@ fn assert_refused<T: Debug, Er: ExecError>(
 /// `items`, so it returned item 2, and the update and delete wrote to it.
 /// Every backend now refuses such a statement before running anything, and
 /// a plain handle of a joined entity, which names the first source, too.
-pub async fn case_a_column_of_another_table_is_refused<E: AsyncExecutor>(e: &E) {
+pub async fn case_a_column_of_another_table_is_refused<E: Executor>(e: &E) {
     crate::joins::seed(e).await;
 
     let items_only = [Item::TABLE];

@@ -42,7 +42,7 @@ canonical encoding of schema operations), plan inspection, strict ordering, the
 apply engine, typed errors and driver session contracts. One internal
 `macro_rules!` emits the runner, `Context` methods and `Planned<T>` adapter for
 each enabled mode, so sync and async share every step. Sessions bind to
-`rupa_core::{sync, asynchronous}::Connection`. Schema operations are
+`rupa_core::{sync, asynchronous}::Executor`. Schema operations are
 rendered with `rupa-sql` for the session's dialect, and every plan is rendered
 before the target is acquired.
 Drivers implement `Session` on their native executor and keep lock/history

@@ -2,9 +2,10 @@
 
 use rupa::prelude::*;
 use rupa_conformance::{Item, items};
+use rupa_core::asynchronous;
 use rupa_core::dialect::{DialectId, Supports, caps};
-use rupa_core::erased::{BoxAsyncExecutor, BoxExecutor};
-use rupa_core::exec::{ExecError, Executor};
+use rupa_core::exec::ExecError;
+use rupa_core::sync::{BoxExecutor, Executor};
 use rupa_core::{Dialect, ResultError};
 use rupa_driver_memory::MemoryDb;
 
@@ -40,7 +41,7 @@ fn boxed_sync_executor_runs_queries_and_keeps_result_errors() {
 
 #[test]
 fn boxed_async_executor_runs_queries() {
-    let exec = BoxAsyncExecutor::new(seeded().into_async());
+    let exec = asynchronous::BoxExecutor::new(seeded().into_async());
     let n = pollster::block_on(
         delete::<Item>()
             .filter(Item::ACTIVE.eq(true))

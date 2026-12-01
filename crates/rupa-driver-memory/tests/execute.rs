@@ -3,9 +3,10 @@
 
 use rupa::prelude::*;
 use rupa_conformance::{Item, items};
-use rupa_core::erased::{BoxAsyncExecutor, BoxExecutor};
-use rupa_core::exec::{Blocking, ExecError};
-use rupa_core::{AsyncPool, ResultError, SingleConnection};
+use rupa_core::ResultError;
+use rupa_core::asynchronous::{self, Blocking, Pool as _, SingleConnection};
+use rupa_core::exec::ExecError;
+use rupa_core::sync::BoxExecutor;
 use rupa_driver_memory::MemoryDb;
 
 fn seeded() -> MemoryDb {
@@ -75,7 +76,7 @@ fn a_blocking_sync_engine_is_awaited() {
 #[test]
 fn erased_and_pooled_engines_keep_their_mode() {
     let boxed = BoxExecutor::new(seeded());
-    let boxed_async = BoxAsyncExecutor::new(seeded().into_async());
+    let boxed_async = asynchronous::BoxExecutor::new(seeded().into_async());
     let pool = SingleConnection::new(seeded().into_async());
     let pooled = pollster::block_on(pool.get()).expect("the connection is free");
 

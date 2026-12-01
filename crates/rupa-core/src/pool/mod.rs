@@ -61,17 +61,6 @@ pub use checkout::CheckoutError;
 #[doc(hidden)]
 pub use sync::{begin, execute};
 
-// Build shims: the old names at the old paths, until every dependant uses
-// the mode modules. Not public API.
-#[cfg(feature = "async")]
-#[doc(hidden)]
-pub use asynchronous::{
-    Connect as AsyncConnect, OwnedTx as OwnedAsyncTx, Pool as AsyncPool, SingleConnection,
-};
-#[cfg(feature = "sync")]
-#[doc(hidden)]
-pub use sync::{Connect as SyncConnect, OwnedTx, Pool};
-
 /// A snapshot of a pool's occupancy.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PoolStatus {

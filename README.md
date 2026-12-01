@@ -153,14 +153,15 @@ Native row-level security needs Postgres. Its end-to-end coverage lives in the
 
 ## Features
 
-Nothing is compiled that you didn't ask for. The default build is the sync,
-statically typed core with `chrono` and `uuid` column types; everything else
-is a cargo feature of `rupa`:
+Nothing is compiled that you didn't ask for. The default build is the
+statically typed, sans-IO core with `chrono` and `uuid` column types; each
+driver turns on the execution mode it implements, and everything else is a
+cargo feature of `rupa`:
 
 | feature | adds |
 |---|---|
-| `sync` | sync execution where a mode split exists (so far migrations: `rupa::migrate::sync`); enabled by sync drivers |
-| `async` | async executors, transactions, pools and `async fn` repository methods (no runtime by itself) |
+| `sync` | sync executors, transactions and pools (`rupa::sync`), plain `fn` repository methods and sync migrations; enabled by sync drivers |
+| `async` | async executors, transactions and pools (`rupa::asynchronous`), `async fn` repository methods and async migrations (no runtime by itself) |
 | `dynamic` | run-time driver selection and type erasure: `rupa::connect`, `rupa::registry()`, `Database`, boxed executors |
 | `tls-rustls` | TLS on rustls (ring) for every enabled networked driver |
 | `migrations` | explicit SQL/Rust migrations; native SQLite, and PostgreSQL on sync and tokio-postgres drivers ([guide](docs/migrations.md)) |
@@ -172,6 +173,12 @@ Most applications know their database: use its pool directly
 (`rupa::drivers::sqlite::SqlitePool`, `rupa::drivers::postgres::PgPool`), which
 is statically dispatched. `dynamic` is for the cases that pick a database
 from configuration at run time.
+
+Both modes use the same names (`rupa::sync::Transactional`,
+`rupa::asynchronous::Transactional`). The prelude brings every enabled mode's
+method traits into scope anonymously, so `.begin()` and `.commit()` work in
+either mode whatever else the build enables; bounds and types name the trait
+through its mode module.
 
 ## Backends
 

@@ -2,7 +2,7 @@
 //! [`Harness`] and call [`run`]. Because the same assertions run against the
 //! memory backend and real databases, passing everywhere means the backends agree.
 //!
-//! Cases are written once, against [`AsyncExecutor`]. Sync drivers run them
+//! Cases are written once, against the async [`Executor`]. Sync drivers run them
 //! through [`Blocking`], which still calls the driver's own `Executor::execute`.
 
 pub mod cancelled_tx;
@@ -22,11 +22,12 @@ use std::fmt::Debug;
 use std::future::Future;
 
 use rupa::Dialect;
+use rupa::ExecError;
+use rupa::asynchronous::{Executor, Transaction, Transactional};
 use rupa::core::ir::ExprNode;
 use rupa::core::{Capability, DialectId, DslError, ResultError, Value};
 use rupa::prelude::*;
-use rupa::{AsyncExecutor, ExecError};
-use rupa::{AsyncTransaction, AsyncTransactional, IsolationLevel, TxOptions};
+use rupa::{IsolationLevel, TxOptions};
 
 pub use cancelled_tx::{cancelled_pooled_begin, cancelled_pooled_row_lock, cancelled_tx_control};
 pub use concurrent::run_concurrent_upserts;
@@ -45,7 +46,7 @@ pub use write_intent::{concurrent_read_then_write, concurrent_read_then_write_sy
 
 /// Gives the suite a fresh, empty schema per case.
 pub trait Harness {
-    type Exec: AsyncExecutor;
+    type Exec: Executor;
 
     /// Drops and recreates the conformance tables, empty.
     fn reset(&mut self) -> impl Future<Output = ()>;
@@ -53,7 +54,7 @@ pub trait Harness {
     fn exec(&mut self) -> &mut Self::Exec;
 }
 
-pub use rupa::Blocking;
+pub use rupa::asynchronous::Blocking;
 
 /// Runs every case, each on a freshly reset schema. The case name is printed
 /// before it runs, so a failure's captured output says which case it was.
@@ -139,7 +140,7 @@ pub async fn run<H: Harness>(h: &mut H) {
 /// Runs the transaction cases. Needs a transactional executor.
 pub async fn run_transactions<H: Harness>(h: &mut H)
 where
-    H::Exec: AsyncTransactional,
+    H::Exec: Transactional,
 {
     macro_rules! cases {
         ($($case:ident),* $(,)?) => {$(

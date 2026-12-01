@@ -7,7 +7,7 @@ rupa_core::blocking_driver! {
     /// `postgres` and `postgresql`.
     ///
     /// Builds a [`PgPool`] (without TLS unless `tls-rustls` is on), served to
-    /// async code through [`Blocking`](rupa_core::exec::Blocking).
+    /// async code through [`Blocking`](rupa_core::asynchronous::Blocking).
     pub struct PgDriver {
         name: "postgres-sync",
         dialect: Postgres,

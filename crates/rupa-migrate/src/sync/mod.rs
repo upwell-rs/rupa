@@ -2,9 +2,10 @@
 //! `asynchronous`; the import selects the mode.
 
 use rupa_core::dialect::Dialect;
-use rupa_core::exec::{Executor, Outcome};
+use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
+use rupa_core::sync::Executor;
 
 use crate::runner::mode;
 use crate::{

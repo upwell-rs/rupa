@@ -55,11 +55,12 @@ mod value;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mysql::prelude::Queryable;
-use rupa_core::exec::{Engine, Executor, Immediate, Outcome};
+use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
-use rupa_core::tx::{PendingRollback, Transactional, Tx, TxConnection, TxOptions, TxSlot};
+use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
+use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, MySql};
 use rupa_sql::script::{Backslash, Grammar, Script};
 

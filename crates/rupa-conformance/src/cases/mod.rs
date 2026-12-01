@@ -26,7 +26,7 @@ pub use sources::*;
 pub use upsert::*;
 pub use write::*;
 
-pub(super) async fn seed<E: AsyncExecutor>(e: &E) {
+pub(super) async fn seed<E: Executor>(e: &E) {
     let all = items();
     let n = insert::<Item>()
         .values(&all)
@@ -37,7 +37,7 @@ pub(super) async fn seed<E: AsyncExecutor>(e: &E) {
     assert_eq!(n, all.len() as u64);
 }
 
-pub(super) async fn ids<E: AsyncExecutor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
+pub(super) async fn ids<E: Executor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
     let rows = select::<Item>()
         .filter(cond)
         .order_by(Item::ID.asc())
@@ -57,12 +57,12 @@ pub(super) fn new_note(title: &str) -> NewNote {
 
 /// Whether the dialect has `RETURNING`; without it, generated values are
 /// read back with a query instead.
-pub(super) fn returning<E: AsyncExecutor>(e: &E) -> bool {
+pub(super) fn returning<E: Executor>(e: &E) -> bool {
     e.dialect().supports(Capability::Returning)
 }
 
 /// Inserts notes and returns them as stored (with generated ids).
-pub(super) async fn insert_notes<E: AsyncExecutor>(e: &E, notes: &[NewNote]) -> Vec<Note> {
+pub(super) async fn insert_notes<E: Executor>(e: &E, notes: &[NewNote]) -> Vec<Note> {
     if returning(e) {
         return insert::<Note>()
             .values(notes)

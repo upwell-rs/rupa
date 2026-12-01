@@ -1,5 +1,5 @@
 //! Advisory locks on sync transactions and connections. The async mode,
-//! [`asynchronous`](super::asynchronous), has the same names.
+//! `asynchronous`, has the same names.
 
 use std::ops::Deref;
 use std::time::Duration;

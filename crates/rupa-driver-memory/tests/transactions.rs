@@ -1,8 +1,7 @@
 //! Sync transaction API specifics: the closure form and panics.
 
-use rupa::Executor;
 use rupa::prelude::*;
-use rupa::{Transaction, Transactional};
+use rupa::sync::{Executor, Transaction, Transactional};
 use rupa_conformance::{NewNote, Note};
 use rupa_driver_memory::{MemoryDb, MemoryError};
 

@@ -36,6 +36,10 @@
 //! it ends, or when the savepoint it was taken in is rolled back.
 
 #![warn(missing_docs)]
+#![cfg_attr(
+    not(any(feature = "sync", feature = "async")),
+    allow(dead_code, reason = "with neither mode, nothing executes on the store")
+)]
 
 #[cfg(feature = "async")]
 mod asynchronous;
@@ -46,10 +50,12 @@ mod eval;
 mod insert;
 #[cfg(test)]
 mod join_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "sync"))]
 mod lock_tests;
 mod locks;
 mod store;
+#[cfg(feature = "sync")]
+mod sync;
 mod table;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -57,12 +63,12 @@ use std::time::Duration;
 
 use rupa_core::column::ColumnMeta;
 use rupa_core::dialect::{DialectId, Memory};
-use rupa_core::exec::{Engine, Executor, Immediate, Outcome};
+use rupa_core::exec::Outcome;
 use rupa_core::ir::{LockAction, LockStatement, LockWait, Statement, TableRef, TxStatement};
-use rupa_core::lock::{LockKey, LockState, Sending};
+use rupa_core::lock::{LockState, Sending};
 use rupa_core::row::ValueRows;
-use rupa_core::tx::{Transactional, Tx, TxConnection, TxOptions, TxSlot};
-use rupa_core::{Entity, Expect, UniqueKey, Value};
+use rupa_core::tx::TxSlot;
+use rupa_core::{Entity, UniqueKey, Value};
 
 #[cfg(feature = "async")]
 pub use asynchronous::{AsyncMemoryDb, AsyncMemoryTx};
@@ -72,9 +78,12 @@ pub use error::MemoryError;
 pub use locks::LockTable;
 use locks::Session;
 use store::Store;
+#[cfg(feature = "sync")]
+pub use sync::MemoryTx;
 
-/// An in-memory database: a synchronous [`Executor`]. With the `async`
-/// feature, `db.into_async()` makes it an async executor (`AsyncMemoryDb`).
+/// An in-memory database. With the `sync` feature it is a sync
+/// `Executor`; with the `async` feature, `db.into_async()` makes it an
+/// async one (`AsyncMemoryDb`).
 ///
 /// Statements run one at a time behind an internal lock, so a database, and
 /// a transaction on it, is shared by reference.
@@ -237,6 +246,15 @@ impl MemoryDb {
         });
     }
 
+    /// Runs a transaction-control statement, unless the connection is
+    /// poisoned.
+    fn run_control(&self, statement: TxStatement) -> Result<(), MemoryError> {
+        self.locks.usable()?;
+        self.control_now(statement);
+
+        Ok(())
+    }
+
     /// Applies `statement` to the store and releases the locks it ends.
     fn control_now(&self, statement: TxStatement) {
         self.locks.after_control(&statement);
@@ -279,89 +297,5 @@ impl Step {
 impl Clone for MemoryDb {
     fn clone(&self) -> Self {
         Self::with_store(self.lock().clone(), self.lock_table().clone())
-    }
-}
-
-impl Engine for MemoryDb {
-    type Completion = Immediate;
-}
-
-impl Executor for MemoryDb {
-    type Dialect = Memory;
-    type Error = MemoryError;
-
-    fn dialect(&self) -> &Memory {
-        &self.dialect
-    }
-
-    /// A blocking advisory lock blocks the thread while another session
-    /// holds the key.
-    fn execute(&self, statement: &Statement, _expect: Expect) -> Result<Outcome, MemoryError> {
-        self.locks.usable()?;
-
-        let Statement::Lock(lock) = statement else {
-            return self.lock().run_statement(statement);
-        };
-
-        let sending = self.locks.before(statement);
-        let answer = match Step::of(lock, &self.session) {
-            Step::Ready(answer) => answer,
-            Step::Wait(None) => {
-                self.session.take_blocking(lock.key);
-
-                true
-            }
-            Step::Wait(Some(timeout)) => self.session.take_within(lock.key, timeout),
-        };
-
-        self.finish_lock(sending, answer)
-    }
-}
-
-/// A transaction (or, nested, a savepoint) on a [`MemoryDb`]. Rolled back
-/// when dropped without `commit`.
-pub type MemoryTx<'t> = Tx<&'t MemoryDb>;
-
-impl TxConnection for MemoryDb {
-    fn control(&self, statement: TxStatement) -> Result<(), MemoryError> {
-        self.locks.usable()?;
-        self.control_now(statement);
-
-        Ok(())
-    }
-
-    /// Nothing can fail in memory: roll back right away.
-    fn defer_rollback(&self, depth: u32) {
-        self.control_now(rupa_core::tx::rollback_to(depth));
-    }
-
-    /// Nothing can fail in memory: release right away.
-    fn defer_unlock(&self, key: LockKey) {
-        self.session.release(key);
-    }
-
-    fn poison(&self) {
-        self.locks.poison();
-    }
-
-    /// Only a poisoned connection needs cleaning, which fails.
-    fn is_dirty(&self) -> bool {
-        self.locks.is_poisoned()
-    }
-
-    fn clean(&self) -> Result<(), MemoryError> {
-        Ok(self.locks.usable()?)
-    }
-
-    fn slot(&self) -> &TxSlot {
-        &self.slot
-    }
-}
-
-impl Transactional for MemoryDb {
-    type Tx<'t> = MemoryTx<'t>;
-
-    fn begin_with(&self, options: TxOptions) -> Result<MemoryTx<'_>, MemoryError> {
-        Tx::begin(self, options)
     }
 }

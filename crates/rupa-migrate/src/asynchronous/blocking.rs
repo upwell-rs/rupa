@@ -1,4 +1,5 @@
-use rupa_core::exec::{Blocking, Outcome};
+use rupa_core::asynchronous::Blocking;
+use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
 
