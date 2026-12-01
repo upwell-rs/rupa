@@ -94,7 +94,7 @@ pub use rupa_core::erased::{BoxAsyncExecutor, BoxAsyncTx, BoxExecutor, BoxTx};
 pub use rupa_core::error;
 pub use rupa_core::error::{
     ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind, DatabaseError,
-    DecodeError, DslError, ErrorKind, ResultError, RowError, TimeoutKind, TxError,
+    DecodeError, DslError, ErrorKind, ResultError, RowError, SourceError, TimeoutKind, TxError,
 };
 #[cfg(feature = "async")]
 pub use rupa_core::exec::{AsyncExecutor, Awaited, Blocking};

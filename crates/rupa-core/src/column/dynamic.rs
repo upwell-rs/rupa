@@ -7,9 +7,11 @@ use crate::value::ScalarColumn;
 /// The entity of a [`Column`] built with [`Column::dynamic`] and its siblings:
 /// a column of a table no Rust type declares, such as one only a migration
 /// knows. The value type is checked by the compiler; the table is checked
-/// when the schema is rendered, because the handle records it. A dynamic
-/// column of table `X` named in an index or check on table `Y` is refused
-/// there.
+/// at run time, because the handle records it. A dynamic column of table
+/// `X` named in an index or check on table `Y` is refused when the schema
+/// is rendered, and one used on a row source of table `Y` in a statement
+/// is refused before the statement runs
+/// ([`Statement::check_sources`](crate::ir::Statement::check_sources)).
 ///
 /// It is not a [`Relation`](crate::Relation): statements that name the
 /// relation of their columns (`update::<R>().set(..)`) do not take it.

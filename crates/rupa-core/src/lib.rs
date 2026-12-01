@@ -123,7 +123,7 @@ pub use erased::{BoxAsyncExecutor, BoxAsyncTx};
 pub use erased::{BoxExecutor, BoxTx};
 pub use error::{
     ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind, DatabaseError,
-    DecodeError, DslError, ErrorKind, ResultError, RowError, TimeoutKind, TxError,
+    DecodeError, DslError, ErrorKind, ResultError, RowError, SourceError, TimeoutKind, TxError,
 };
 #[cfg(feature = "async")]
 pub use exec::{AsyncExecutor, Awaited, Blocking};

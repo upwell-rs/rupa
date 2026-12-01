@@ -8,6 +8,7 @@ mod keys;
 mod kinds;
 mod relation;
 mod select;
+mod sources;
 mod upsert;
 mod write;
 
@@ -21,6 +22,7 @@ pub use keys::*;
 pub use kinds::*;
 pub use relation::*;
 pub use select::*;
+pub use sources::*;
 pub use upsert::*;
 pub use write::*;
 

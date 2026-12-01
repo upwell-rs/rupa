@@ -55,7 +55,7 @@ use rupa_core::dialect::Dialect;
 use rupa_core::ir::Statement;
 
 use crate::writer::{MAX_LOWERING_DEPTH, Writer};
-use crate::{RenderError, render, syntax_for};
+use crate::{RenderError, render_checked, syntax_for};
 
 mod lower;
 mod shape;
@@ -171,15 +171,21 @@ impl RenderCache {
     /// statement of the same shape.
     ///
     /// Re-entered (a DSL lowering rendering SQL itself): use a fresh buffer.
+    ///
+    /// The shape leaves out the table a column records, so the statement's
+    /// sources are checked ([`Statement::check_sources`]) on every call, hit
+    /// or miss, before the cache is consulted.
     pub fn render(
         &self,
         statement: &Statement,
         dialect: &dyn Dialect,
     ) -> Result<CachedSql, RenderError> {
+        statement.check_sources()?;
+
         if self.capacity() == 0
             || matches!(statement, Statement::ApplySecurity(_) | Statement::Lock(_))
         {
-            return Ok(self.bypass(render(statement, dialect)?));
+            return Ok(self.bypass(render_checked(statement, dialect)?));
         }
 
         TOKENS.with(|buffer| match buffer.try_borrow_mut() {
