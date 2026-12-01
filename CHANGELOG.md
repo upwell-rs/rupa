@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Support policy:** rupa now supports PostgreSQL 15 and newer (was 13 and
+  newer). The minimum is the oldest major upstream still supports: when
+  upstream ends a major's support, the next rupa release raises the minimum,
+  and CI's oldest server with it. MySQL stays at 8.0.19 and newer, SQLite at
+  3.38 and newer. CI tests PostgreSQL 15 and 19 and MySQL 8.0 and 8.4
+  ([#106](https://github.com/upwell-rs/rupa/issues/106)).
+
 ## [0.1.0-pre.1](https://github.com/upwell-rs/rupa/releases/tag/v0.1.0-pre.1) - 2026-11-30
 
 ### Added
