@@ -149,6 +149,36 @@ fn connect_and_dsl_errors_convert() {
 }
 
 #[test]
+fn connect_errors_have_a_known_outcome() {
+    let errors = [
+        ConnectError::UnknownDriver {
+            name: "oracle".into(),
+            available: vec!["sqlite (sqlite)".into()],
+        },
+        ConnectError::UnknownScheme {
+            scheme: "oracle".into(),
+            available: vec!["sqlite (sqlite)".into()],
+        },
+        ConnectError::InvalidUrl("nope".into()),
+        ConnectError::InvalidOption {
+            key: "max_size".into(),
+            message: "not a number".into(),
+        },
+        ConnectError::Connect(DatabaseError::other("refused")),
+    ];
+
+    for error in errors {
+        let shown = error.to_string();
+        let converted = DatabaseError::from(error);
+
+        assert!(
+            !converted.outcome_unknown(),
+            "`{shown}` is raised before any statement is sent"
+        );
+    }
+}
+
+#[test]
 fn details_are_borrowed_from_the_driver_error_once_erased() {
     let duplicate = FakeDriverError::Duplicate("users_email_key".into());
     let not_found = FakeDriverError::from(ResultError::NotFound).into_error();

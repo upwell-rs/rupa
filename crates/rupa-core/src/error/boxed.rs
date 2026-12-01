@@ -195,7 +195,8 @@ impl From<TxError> for DatabaseError {
 /// A connection that could not be opened keeps the driver's
 /// [`ErrorKind::Connection`] or [`ErrorKind::Timeout`] kind, and is
 /// [`ConnectionKind::Any`] otherwise; a configuration that names no driver
-/// or is invalid is [`ErrorKind::Other`].
+/// or is invalid is [`ErrorKind::Other`]. Every variant is raised before a
+/// statement is sent, so the outcome is known: nothing ran.
 impl From<ConnectError> for DatabaseError {
     fn from(e: ConnectError) -> Self {
         let kind = match &e {
@@ -208,6 +209,7 @@ impl From<ConnectError> for DatabaseError {
 
         Self {
             kind,
+            outcome_unknown: false,
             ..Self::other(e)
         }
     }
