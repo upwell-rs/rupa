@@ -121,9 +121,64 @@ macro_rules! steps {
                 Ok(())
             }
 
+            /// Takes the named lock, then sets the configured
+            /// [`Timeouts`](crate::protocol::Timeouts) on the session, so they
+            /// bound the bootstrap, journal writes and bodies of the run;
+            /// releases the lock if they cannot be set.
+            $($async)* fn lock<T: Io<State = State>>(io: &mut T, name: &str) -> Result<(), Error<T::Error>> {
+                take_lock(io, name) $($await)*?;
+
+                let Err(error) = set_timeouts(io) $($await)* else {
+                    return Ok(());
+                };
+                let restored = restore_timeouts(io) $($await)*;
+                let released = scalar(io, "SELECT RELEASE_LOCK(?)", &[bound(name)], SqlType::I64) $($await)*;
+
+                if restored.is_err() || !matches!(released.map(|value| int(&value)), Ok(Some(1))) {
+                    io.state().poisoned = true;
+                }
+
+                Err(error)
+            }
+
+            /// Replaces the session's own timeouts with the configured ones,
+            /// keeping the replaced values for [`restore_timeouts`].
+            $($async)* fn set_timeouts<T: Io<State = State>>(io: &mut T) -> Result<(), Error<T::Error>> {
+                let state = io.state();
+
+                if state.timeouts == crate::protocol::Timeouts::default() {
+                    return Ok(());
+                }
+
+                let rows = query(io, sql::TIMEOUTS, &[], &[SqlType::I64; 3]) $($await)*?;
+                let own = <[Value; 3]>::try_from(single(rows, "session timeouts")?)
+                    .map_err(|_| Error::History("invalid session timeouts".into()))?;
+                let state = io.state();
+                let limits = state.bounded(&own);
+
+                state.replaced = Some(own);
+                execute(io, sql::SET_TIMEOUTS, &limits) $($await)*?;
+
+                Ok(())
+            }
+
+            /// Restores the session's own timeouts a run replaced.
+            $($async)* fn restore_timeouts<T: Io<State = State>>(io: &mut T) -> Result<(), Error<T::Error>> {
+                let Some(own) = io.state().replaced.take() else {
+                    return Ok(());
+                };
+                let restored = execute(io, sql::SET_TIMEOUTS, &own) $($await)*;
+
+                if restored.is_err() {
+                    io.state().replaced = Some(own);
+                }
+
+                restored.map(|_| ())
+            }
+
             /// Takes the named session lock, waiting at most the lock timeout.
             /// Named locks survive commits and end with the session.
-            $($async)* fn lock<T: Io<State = State>>(io: &mut T, name: &str) -> Result<(), Error<T::Error>> {
+            $($async)* fn take_lock<T: Io<State = State>>(io: &mut T, name: &str) -> Result<(), Error<T::Error>> {
                 let seconds = io.state().lock_seconds();
                 let acquired = scalar(
                     io,
@@ -143,9 +198,13 @@ macro_rules! steps {
             /// cannot be restored poisons the connection, which must then be closed.
             $($async)* fn release_after_failure<T: Io<State = State>>(io: &mut T, name: &str, sql_mode: &str) {
                 let restored = io.execute("SET SESSION sql_mode = ?", &[bound(sql_mode)]) $($await)*;
+                let unbound = restore_timeouts(io) $($await)*;
                 let released = scalar(io, "SELECT RELEASE_LOCK(?)", &[bound(name)], SqlType::I64) $($await)*;
 
-                if restored.is_err() || !matches!(released.map(|value| int(&value)), Ok(Some(1))) {
+                if restored.is_err()
+                    || unbound.is_err()
+                    || !matches!(released.map(|value| int(&value)), Ok(Some(1)))
+                {
                     io.state().poisoned = true;
                 }
             }
@@ -490,6 +549,10 @@ macro_rules! steps {
                     ));
                 };
                 let mut released = execute(io, "SET SESSION sql_mode = ?", &[sql_mode]) $($await)* .map(|_| None);
+
+                if released.is_ok() {
+                    released = restore_timeouts(io) $($await)* .map(|()| None);
+                }
 
                 if released.is_ok() {
                     released = scalar(io, "SELECT RELEASE_LOCK(?)", &[lock], SqlType::I64)

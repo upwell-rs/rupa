@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use rupa_core::{DialectId, Value};
 
+use crate::protocol::Timeouts;
 use crate::{Engine, Error, Policy, StateError, Target};
 
 /// The policies PostgreSQL sessions honour.
@@ -62,6 +63,11 @@ pub struct State {
     pub poisoned: bool,
     /// How long to wait for another runner's lock.
     pub lock_timeout: Duration,
+    /// The session limits a run sets once it holds the lock.
+    pub timeouts: Timeouts,
+    /// The connection's own `statement_timeout` and `lock_timeout`, which
+    /// the run replaced and release restores.
+    replaced: Option<[Value; 2]>,
 }
 
 impl Default for State {
@@ -72,6 +78,8 @@ impl Default for State {
             body: None,
             poisoned: false,
             lock_timeout: Duration::from_secs(5),
+            timeouts: Timeouts::default(),
+            replaced: None,
         }
     }
 }
@@ -80,7 +88,11 @@ impl State {
     /// Whether a run left state on the connection: owned, mid-attempt,
     /// mid-body or poisoned. Pools must discard such connections.
     pub fn is_active(&self) -> bool {
-        self.owner.is_some() || self.attempt.is_some() || self.body.is_some() || self.poisoned
+        self.owner.is_some()
+            || self.attempt.is_some()
+            || self.body.is_some()
+            || self.poisoned
+            || self.replaced.is_some()
     }
 
     /// Refuses a statement sent to the connection around a run rather than
@@ -143,6 +155,24 @@ impl State {
     /// The `lock_timeout` in milliseconds, at least one, clamped to PostgreSQL's maximum.
     fn lock_millis(&self) -> u128 {
         self.lock_timeout.as_millis().clamp(1, MAX_LOCK_TIMEOUT_MS)
+    }
+
+    /// The [`sql::SET_TIMEOUTS`] parameters of the configured limits: each
+    /// in milliseconds, at least one and at most PostgreSQL's maximum, and
+    /// `NULL` for a limit left unset, which keeps the connection's own.
+    fn bounded(&self) -> [Value; 2] {
+        let limit = |timeout: Option<Duration>| {
+            timeout.map_or(Value::Null(rupa_core::SqlType::Text), |timeout| {
+                let millis = timeout.as_millis().clamp(1, MAX_LOCK_TIMEOUT_MS);
+
+                Value::Text(format!("{millis}ms"))
+            })
+        };
+
+        [
+            limit(self.timeouts.statement),
+            limit(self.timeouts.lock_wait),
+        ]
     }
 
     /// The owned namespace, unquoted.

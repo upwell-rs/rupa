@@ -93,7 +93,7 @@ macro_rules! steps {
 
             /// Takes the session advisory lock, waiting at most the lock timeout.
             /// Session locks survive the transaction that bounds the wait.
-            $($async)* fn lock<T: Io<State = State>>(io: &mut T, key: i64) -> Result<(), Error<T::Error>> {
+            $($async)* fn take_lock<T: Io<State = State>>(io: &mut T, key: i64) -> Result<(), Error<T::Error>> {
                 let state = io.state();
                 let millis = state.lock_millis();
                 let wait = !state.lock_timeout.is_zero();
@@ -142,10 +142,64 @@ macro_rules! steps {
                 })
             }
 
+            /// Takes the advisory lock, then sets the configured
+            /// [`Timeouts`](crate::protocol::Timeouts) on the session, so
+            /// they bound the bootstrap, journal writes and bodies of the
+            /// run; releases the lock if they cannot be set.
+            $($async)* fn lock<T: Io<State = State>>(io: &mut T, key: i64) -> Result<(), Error<T::Error>> {
+                take_lock(io, key) $($await)*?;
+
+                if let Err(error) = set_timeouts(io) $($await)* {
+                    unlock_after_failure(io, key) $($await)*;
+
+                    return Err(error);
+                }
+
+                Ok(())
+            }
+
+            /// Replaces the session's own timeouts with the configured ones,
+            /// keeping the replaced values for [`restore_timeouts`].
+            $($async)* fn set_timeouts<T: Io<State = State>>(io: &mut T) -> Result<(), Error<T::Error>> {
+                let state = io.state();
+
+                if state.timeouts == crate::protocol::Timeouts::default() {
+                    return Ok(());
+                }
+
+                let limits = state.bounded();
+                let rows = query(io, sql::TIMEOUTS, &[], &[SqlType::Text; 2]) $($await)*?;
+                let own = <[Value; 2]>::try_from(single(rows, "session timeouts")?)
+                    .map_err(|_| Error::History("invalid session timeouts".into()))?;
+
+                io.state().replaced = Some(own);
+                query(io, sql::SET_TIMEOUTS, &limits, &[SqlType::Text; 2]) $($await)*?;
+
+                Ok(())
+            }
+
+            /// Restores the session's own timeouts a run replaced.
+            $($async)* fn restore_timeouts<T: Io<State = State>>(io: &mut T) -> Result<(), Error<T::Error>> {
+                let Some(own) = io.state().replaced.take() else {
+                    return Ok(());
+                };
+                let restored = query(io, sql::SET_TIMEOUTS, &own, &[SqlType::Text; 2]) $($await)*;
+
+                if restored.is_err() {
+                    io.state().replaced = Some(own);
+                }
+
+                restored.map(|_| ())
+            }
+
             /// Releases the lock after a failed acquisition; a lock that cannot be
             /// released poisons the connection, which must then be closed.
             $($async)* fn unlock_after_failure<T: Io<State = State>>(io: &mut T, key: i64) {
                 if io.batch("ROLLBACK") $($await)* .is_err() {
+                    io.state().poisoned = true;
+                }
+
+                if restore_timeouts(io) $($await)* .is_err() {
                     io.state().poisoned = true;
                 }
 
@@ -598,6 +652,13 @@ macro_rules! steps {
                         "migration connection does not own the target".into(),
                     ));
                 };
+
+                if let Err(error) = restore_timeouts(io) $($await)* {
+                    io.state().poisoned = true;
+
+                    return Err(error);
+                }
+
                 let unlocked = scalar(
                     io,
                     "SELECT pg_catalog.pg_advisory_unlock($1)",

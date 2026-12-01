@@ -50,6 +50,19 @@ pub const DESCRIBE: &str = "
 /// agree only inside an application transaction, under either protocol.
 pub const TRANSACTION_START: &str = "SELECT pg_catalog.transaction_timestamp()::pg_catalog.text";
 
+/// The session's own `statement_timeout` and `lock_timeout`.
+pub const TIMEOUTS: &str = "
+    SELECT pg_catalog.current_setting('statement_timeout'),
+           pg_catalog.current_setting('lock_timeout')";
+
+/// Sets the session's `statement_timeout` to `$1` and `lock_timeout` to
+/// `$2` beyond the current transaction; `NULL` keeps a setting as it is.
+pub const SET_TIMEOUTS: &str = "
+    SELECT pg_catalog.set_config('statement_timeout',
+               coalesce($1, pg_catalog.current_setting('statement_timeout')), false),
+           pg_catalog.set_config('lock_timeout',
+               coalesce($2, pg_catalog.current_setting('lock_timeout')), false)";
+
 /// Whether this session holds the advisory lock split into `$1`/`$2`.
 pub const HOLDS_LOCK: &str = "
     SELECT EXISTS (

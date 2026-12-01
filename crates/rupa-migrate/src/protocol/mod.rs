@@ -133,6 +133,21 @@ pub mod asynchronous {
     }
 }
 
+/// The limits a migration session sets on itself once its run holds the
+/// target's lock, restored when the run releases it. `None` keeps the
+/// connection's own setting, which is the default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Timeouts {
+    /// Bounds each statement the run sends: PostgreSQL's
+    /// `statement_timeout`, MySQL's `max_execution_time`, which bounds
+    /// read-only `SELECT`s only. SQLite has no such limit.
+    pub statement: Option<std::time::Duration>,
+    /// Bounds each wait for a lock another session holds: PostgreSQL's
+    /// `lock_timeout`, MySQL's `lock_wait_timeout` and
+    /// `innodb_lock_wait_timeout`, SQLite's `busy_timeout`.
+    pub lock_wait: Option<std::time::Duration>,
+}
+
 /// The code of a driver error, for the few failures a protocol classifies.
 pub trait SqlState {
     /// The five-character SQLSTATE the server reported, or, for SQLite,

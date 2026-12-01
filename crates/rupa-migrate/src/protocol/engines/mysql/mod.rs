@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use rupa_core::{DialectId, Value};
 
+use crate::protocol::Timeouts;
 use crate::{Engine, Error, Policy, StateError, Target};
 
 /// The policies MySQL sessions honour.
@@ -22,6 +23,17 @@ pub const POLICIES: &[Policy] = Engine::MySql.policies();
 /// The dialect the engine's sessions speak: its journal records catalog
 /// checksums on it, and compares history with them.
 pub const DIALECT: rupa_core::DialectId = Engine::MySql.dialect();
+
+/// `timeout` as a `max_execution_time`, in milliseconds from one to its maximum.
+fn statement_millis(timeout: Duration) -> Value {
+    let millis = timeout.as_millis().clamp(1, u128::from(u32::MAX));
+
+    Value::I64(i64::try_from(millis).unwrap_or(i64::MAX))
+}
+
+/// `lock_wait_timeout`'s maximum, a year in seconds; `innodb_lock_wait_timeout`
+/// allows more.
+const MAX_LOCK_WAIT_SECONDS: u64 = 31_536_000;
 
 /// The `sql_mode` flag the migration script grammar assumes.
 const NO_BACKSLASH_ESCAPES: &str = "NO_BACKSLASH_ESCAPES";
@@ -48,6 +60,11 @@ pub struct State {
     poisoned: bool,
     /// How long to wait for another runner's lock.
     pub lock_timeout: Duration,
+    /// The session limits a run sets once it holds the lock.
+    pub timeouts: Timeouts,
+    /// The connection's own `lock_wait_timeout`, `innodb_lock_wait_timeout`
+    /// and `max_execution_time`, which the run replaced and release restores.
+    replaced: Option<[Value; 3]>,
 }
 
 impl Default for State {
@@ -59,6 +76,8 @@ impl Default for State {
             dispatched: false,
             poisoned: false,
             lock_timeout: Duration::from_secs(5),
+            timeouts: Timeouts::default(),
+            replaced: None,
         }
     }
 }
@@ -67,7 +86,11 @@ impl State {
     /// Whether a run left state on the connection: owned, mid-attempt,
     /// mid-body or poisoned. Pools must discard such connections.
     pub fn is_active(&self) -> bool {
-        self.owner.is_some() || self.attempt.is_some() || self.body || self.poisoned
+        self.owner.is_some()
+            || self.attempt.is_some()
+            || self.body
+            || self.poisoned
+            || self.replaced.is_some()
     }
 
     /// Refuses a statement sent to the connection around a run rather than
@@ -117,6 +140,32 @@ impl State {
         self.dispatched = true;
 
         Ok(())
+    }
+
+    /// The [`sql::SET_TIMEOUTS`] parameters of the configured limits: the
+    /// lock wait in whole seconds, rounded up, for both `lock_wait_timeout`
+    /// and `innodb_lock_wait_timeout`, from one second to the year
+    /// `lock_wait_timeout` allows; the statement limit in milliseconds, from
+    /// one to `max_execution_time`'s maximum; and the connection's `own`
+    /// value for a limit left unset.
+    fn bounded(&self, own: &[Value; 3]) -> [Value; 3] {
+        let [lock_wait, innodb_lock_wait, statement] = own;
+        let seconds = self.timeouts.lock_wait.map(|lock| {
+            let seconds = lock
+                .as_secs()
+                .saturating_add(u64::from(lock.subsec_nanos() > 0))
+                .clamp(1, MAX_LOCK_WAIT_SECONDS);
+
+            Value::I64(i64::try_from(seconds).unwrap_or(i64::MAX))
+        });
+
+        [
+            seconds.clone().unwrap_or_else(|| lock_wait.clone()),
+            seconds.unwrap_or_else(|| innodb_lock_wait.clone()),
+            self.timeouts
+                .statement
+                .map_or_else(|| statement.clone(), statement_millis),
+        ]
     }
 
     /// `GET_LOCK` waits whole seconds: a nonzero timeout rounds up, zero tries once.

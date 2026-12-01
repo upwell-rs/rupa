@@ -100,6 +100,36 @@ impl MySqlExecutor {
         self
     }
 
+    /// Bounds each read-only `SELECT` a migration run sends once it holds
+    /// the named lock, with MySQL's `max_execution_time`, in milliseconds
+    /// from one to `u32::MAX`. MySQL has no limit for other statements:
+    /// bound their lock waits with
+    /// [`with_migration_lock_wait_timeout`](Self::with_migration_lock_wait_timeout).
+    /// A `SELECT` that runs longer fails with a driver error of kind
+    /// `Timeout(Statement)`. Set on the session and restored to the
+    /// connection's own value when the run releases the lock. Unset by
+    /// default.
+    pub fn with_migration_statement_timeout(mut self, timeout: Duration) -> Self {
+        self.migration.timeouts.statement = Some(timeout);
+
+        self
+    }
+
+    /// Bounds each wait for a lock another session holds, once a migration
+    /// run holds the named lock: metadata locks, which DDL waits for, with
+    /// `lock_wait_timeout`, and InnoDB row locks with
+    /// `innodb_lock_wait_timeout`, both in whole seconds rounded up, from
+    /// one second to a year. The wait fails with a driver error of kind
+    /// `Timeout(Lock)` (MySQL error 1205). Set on the session and restored
+    /// when the run releases the lock. Unset by default.
+    /// [`with_migration_lock_timeout`](Self::with_migration_lock_timeout)
+    /// bounds the wait for another runner instead.
+    pub fn with_migration_lock_wait_timeout(mut self, timeout: Duration) -> Self {
+        self.migration.timeouts.lock_wait = Some(timeout);
+
+        self
+    }
+
     /// Typed queries in a migration are refused by the same grammar as
     /// scripts, since MySQL has no client-side authorizer.
     pub(super) fn execute_migration_statement(

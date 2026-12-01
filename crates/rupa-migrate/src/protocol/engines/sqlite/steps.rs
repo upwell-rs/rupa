@@ -275,6 +275,11 @@ macro_rules! steps {
                 io.authorizer(false) $($await)*
             }
 
+            /// `wait` as a `busy_timeout`, in milliseconds up to `i32::MAX`.
+            fn busy_millis(wait: std::time::Duration) -> i64 {
+                i64::try_from(wait.as_millis().min(i32::MAX as u128)).unwrap_or(i64::from(i32::MAX))
+            }
+
             /// Sets the connection's `busy_timeout`; a timeout that cannot be
             /// set back poisons the connection, which must then be closed.
             $($async)* fn set_busy_timeout<T: SqliteIo<State = State>>(
@@ -296,7 +301,7 @@ macro_rules! steps {
             $($async)* fn begin_writer<T: SqliteIo<State = State>>(io: &mut T) -> Result<i64, Error<T::Error>> {
                 let state = io.state();
                 let busy = state.owner.is_some() || state.poisoned;
-                let millis = state.lock_timeout.as_millis().min(i32::MAX as u128) as i64;
+                let millis = busy_millis(state.lock_timeout);
 
                 if busy || !autocommit(io) $($await)*? {
                     return Err(Error::History(
@@ -352,6 +357,10 @@ macro_rules! steps {
                             io.state().poisoned = true;
 
                             return Err(Error::Database(error));
+                        }
+
+                        if let Some(wait) = io.state().lock_wait_timeout {
+                            set_busy_timeout(io, busy_millis(wait)) $($await)*?;
                         }
 
                         Ok(reconciled)

@@ -26,6 +26,10 @@ impl Engine<sqlx::Postgres> for State {
         &mut self.lock_timeout
     }
 
+    fn lock_wait_timeout(&mut self) -> &mut Option<Duration> {
+        &mut self.timeouts.lock_wait
+    }
+
     async fn user_statement<'e>(
         executor: &'e mut SqlxExecutor<sqlx::Postgres>,
         statement: &'e Statement,
@@ -36,5 +40,22 @@ impl Engine<sqlx::Postgres> for State {
         executor.migration.user_statement(&rendered.sql)?;
 
         executor.dispatch(statement, expect).await
+    }
+}
+
+impl SqlxExecutor<sqlx::Postgres> {
+    /// Bounds each statement a migration run sends once it holds the
+    /// advisory lock, with PostgreSQL's `statement_timeout`: the bootstrap,
+    /// journal writes and migration bodies. A statement that runs longer
+    /// fails with a driver error of kind `Timeout(Statement)`, and its
+    /// attempt fails like any other body failure. Set on the session, not
+    /// per transaction, and restored to the connection's own value when the
+    /// run releases the lock. Unset by default: no limit beyond the
+    /// connection's own. Clamped to at least one millisecond and at most
+    /// about 24.8 days.
+    pub fn with_migration_statement_timeout(mut self, timeout: Duration) -> Self {
+        self.migration.timeouts.statement = Some(timeout);
+
+        self
     }
 }
