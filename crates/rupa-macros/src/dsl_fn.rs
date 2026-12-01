@@ -139,10 +139,7 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
     });
     parser.parse2(args)?;
     use syn::parse::Parse as _;
-    let ms = match krate {
-        Some(p) => quote!(#p::__macro_support),
-        None => quote!(::rupa::__macro_support),
-    };
+    let ms = crate::model::macro_support(krate.as_ref());
 
     let func: ItemFn = syn::parse2(item)?;
     let sig = &func.sig;

@@ -65,11 +65,21 @@ pub mod __macro_support {
         Column, ColumnMeta, Encoding, Generated, JsonCodec, JsonKind, Kinded, NullableJsonCodec,
         Reference, Scalar, ScalarCodec, StorageKind, Stored,
     };
+    #[cfg(feature = "async")]
+    pub use crate::connection::complete_dyn_awaited;
+    pub use crate::connection::{
+        Connection, DynConnection, OpenTransaction, RepoOn, TxEnd, complete, complete_dyn,
+    };
     pub use crate::dialect::{Capability, CapabilityMarker, Dialect, DslAvailable, Supports, caps};
     pub use crate::entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
     pub use crate::error::ResultError;
     pub use crate::error::{DatabaseError, DslError};
+    #[cfg(feature = "async")]
+    pub use crate::exec::Awaited;
     pub use crate::exec::ExecError;
+    #[cfg(feature = "async")]
+    pub use crate::exec::block::block_in_place;
+    pub use crate::exec::{Immediate, now};
     pub use crate::expr::{Expr, IntoExpr};
     pub use crate::expr::{ExprOps, IntoCondition};
     pub use crate::ir::{BinOp, DslFnDef, ExprNode, TableRef};
@@ -79,11 +89,18 @@ pub mod __macro_support {
         RefersToKey, Rel, Rev, key_relation_on, relation_on, source_col,
     };
     pub use crate::query::Query;
+    pub use crate::repo::DynRepository;
     pub use crate::row::Row;
+    pub use crate::tx::TxOptions;
     pub use crate::value::Value;
+    pub use ::std::boxed::Box;
     pub use ::std::clone::Clone;
+    pub use ::std::future::Future;
+    pub use ::std::marker::Send;
     pub use ::std::option::Option;
+    pub use ::std::pin::Pin;
     pub use ::std::result::Result;
+    pub use ::std::sync::Arc;
     pub use ::std::vec::Vec;
 }
 

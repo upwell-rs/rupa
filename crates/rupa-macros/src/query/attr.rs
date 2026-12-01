@@ -128,6 +128,8 @@ pub struct QueryAttr {
     pub upsert_action: Option<(UpsertAction, Span)>,
     /// Span of the whole attribute, for errors about combinations.
     pub span: Option<Span>,
+    /// `crate = path`: the crate root of a free `#[query]` function.
+    pub krate: Option<syn::Path>,
 }
 
 /// `as name`, if present.
@@ -160,6 +162,24 @@ impl Parse for QueryAttr {
         };
         let mut seen = BTreeSet::new();
         while !input.is_empty() {
+            if input.peek(Token![crate]) {
+                let key: Token![crate] = input.parse()?;
+
+                input.parse::<Token![=]>()?;
+
+                if attr.krate.is_some() {
+                    return Err(syn::Error::new(key.span, "`crate` given twice"));
+                }
+
+                attr.krate = Some(input.parse()?);
+
+                if !input.is_empty() {
+                    input.parse::<Token![,]>()?;
+                }
+
+                continue;
+            }
+
             let key: Ident = input.parse()?;
             let name = key.to_string();
             if !input.peek(Token![=]) {
@@ -318,7 +338,7 @@ impl Parse for QueryAttr {
                     return Err(syn::Error::new(
                         key.span(),
                         "unknown `query` key; expected `filter`, `inner_join`, `left_join`, `order_by`, `limit`, \
-                         `offset`, `sql`, `entity`, `on`, `on_constraint` or `update`",
+                         `offset`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
                     ));
                 }
             }

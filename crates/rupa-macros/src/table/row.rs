@@ -1,16 +1,19 @@
-//! The `as Row` form of `table!`: a row struct carrying the derives, with
-//! the marker name as an alias of it.
+//! The `as Row` form of `table!`: a row struct with the entity derives
+//! expanded in place, and the marker name as an alias of it.
+//!
+//! The derives are expanded here rather than emitted as `#[derive(..)]`, so
+//! the form needs no path to the derive macros: `#[rupa(crate = rupa::core)]`
+//! works although `rupa-core` does not export them.
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Attribute, Ident, LitStr, Visibility};
+use syn::{Attribute, DeriveInput, Ident, LitStr, Visibility};
 
-use crate::model;
+use crate::{capability, entity, model};
 
 /// The parts of the `as Row` form: a row struct carrying the derives, and the
 /// marker name as an alias of it, so there is one type and one set of handles.
 pub(super) struct RowForm<'a> {
-    pub(super) root: TokenStream,
     pub(super) rupa_attr: Option<TokenStream>,
     pub(super) docs: &'a [Attribute],
     pub(super) derives: &'a [Attribute],
@@ -23,10 +26,18 @@ pub(super) struct RowForm<'a> {
     pub(super) raw: Vec<Vec<Attribute>>,
 }
 
+/// The entity derives every row type carries.
+const DERIVES: [fn(DeriveInput) -> syn::Result<TokenStream>; 5] = [
+    entity::derive,
+    capability::gettable,
+    capability::insertable,
+    capability::updatable,
+    capability::deletable,
+];
+
 impl RowForm<'_> {
-    pub(super) fn expand(self) -> TokenStream {
+    pub(super) fn expand(self) -> syn::Result<TokenStream> {
         let Self {
-            root,
             rupa_attr,
             docs,
             derives,
@@ -42,30 +53,44 @@ impl RowForm<'_> {
             Some(schema) => quote!(#[entity(table = #name, schema = #schema)]),
             None => quote!(#[entity(table = #name)]),
         };
-        let members = fields.iter().zip(raw).map(|(f, attrs)| {
-            let (ident, ty) = (&f.ident, &f.ty);
+        let members: Vec<TokenStream> = fields
+            .iter()
+            .zip(&raw)
+            .map(|(f, attrs)| {
+                let (ident, ty) = (&f.ident, &f.ty);
 
-            quote!(#(#attrs)* #vis #ident: #ty)
-        });
-
-        quote! {
-            #(#docs)*
-            #(#derives)*
-            #[derive(
-                #root::Entity,
-                #root::Gettable,
-                #root::Insertable,
-                #root::Updatable,
-                #root::Deletable,
-            )]
+                quote!(#(#attrs)* #vis #ident: #ty)
+            })
+            .collect();
+        let input: DeriveInput = syn::parse2(quote! {
             #entity_attr
             #rupa_attr
             #vis struct #row {
                 #(#members,)*
             }
+        })?;
+        let expanded = DERIVES
+            .iter()
+            .map(|derive| derive(input.clone()))
+            .collect::<syn::Result<Vec<_>>>()?;
+        let plain = fields.iter().zip(&raw).map(|(f, attrs)| {
+            let (ident, ty) = (&f.ident, &f.ty);
+            let docs = attrs.iter().filter(|a| a.path().is_ident("doc"));
+
+            quote!(#(#docs)* #vis #ident: #ty)
+        });
+
+        Ok(quote! {
+            #(#docs)*
+            #(#derives)*
+            #vis struct #row {
+                #(#plain,)*
+            }
+
+            #(#expanded)*
 
             #[doc = "The table, as the row type declared beside it."]
             #vis type #marker = #row;
-        }
+        })
     }
 }

@@ -6,7 +6,10 @@
 //!
 //! - `table!`: a typed table snapshot with no row type (`Relation`).
 //!
-//! Generated code refers to `::rupa`; override with `#[rupa(crate = path)]`.
+//! Generated code refers to `::rupa`. Every macro takes another root:
+//! `#[rupa(crate = path)]` on a derive's item, before `table!`'s marker and
+//! before `on!`'s condition; `crate = path` in the arguments of
+//! `#[repository]`, `#[query]` and `#[function]`.
 
 use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
@@ -110,16 +113,14 @@ pub fn derive_deletable(input: TokenStream) -> TokenStream {
 /// fn raw_by_email(email: &str) -> Vec<User>;
 /// ```
 ///
-/// Generated code refers to `::rupa` (the facade crate).
+/// Generated code refers to `::rupa` (the facade crate); `crate = path` in
+/// the attribute names another root, e.g. `#[query(crate = rupa::core, ..)]`.
+/// In a repository, set it on `#[repository]` instead.
 #[proc_macro_attribute]
 pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
-    query::query_fn(
-        attr.into(),
-        item.into(),
-        quote::quote!(::rupa::__macro_support),
-    )
-    .unwrap_or_else(syn::Error::into_compile_error)
-    .into()
+    query::query_fn(attr.into(), item.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }
 
 /// A repository trait, and one repository type over any connection.
@@ -141,7 +142,8 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 ///
 /// See the `rupa_macros::repository` module docs for the rules on receivers,
-/// sync/async methods, errors and the `static_dispatch` option. Async methods
+/// sync/async methods, errors and the options `static_dispatch` and
+/// `crate = path` (the root generated code names). Async methods
 /// return boxed futures by default, so the trait is dyn-compatible.
 ///
 /// Keep the trait so code using it still resolves; only the
@@ -194,10 +196,12 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 /// The grammar is `#[query(filter = ..)]`'s, with fields written
 /// `Entity::field` (`Entity::field.key` for JSON paths). It expands to a
 /// closure over the join's source handles; each entity must be a source
-/// exactly once. `$name` binds a variable in scope.
+/// exactly once. `$name` binds a variable in scope. A leading
+/// `#[rupa(crate = path)]` names the crate root generated code uses, as on
+/// the derives: `on!(#[rupa(crate = rupa::core)] Order::user_id == User::id)`.
 #[proc_macro]
 pub fn on(input: TokenStream) -> TokenStream {
-    on::on(input.into(), quote::quote!(::rupa::__macro_support))
+    on::on(input.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
@@ -221,7 +225,9 @@ pub fn on(input: TokenStream) -> TokenStream {
 /// derive's `#[id]`, `#[id(generated)]` and `#[column(name, scalar, json,
 /// generated, references)]`, parsed by the same code. More than one `#[id]`
 /// declares a composite key. `relation = ..` is refused without `as Row`.
-/// Handle constants are the upper-cased field names (`Accounts::NICK`).
+/// Handle constants are the upper-cased field names (`Accounts::NICK`). A
+/// `#[rupa(crate = path)]` before the marker names the crate root generated
+/// code uses, as on the derives.
 ///
 /// The marker implements `Updatable` and `Deletable` for itself, with nothing
 /// to apply and no row key: `update::<Accounts>()` and `delete::<Accounts>()`

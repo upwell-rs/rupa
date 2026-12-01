@@ -1,0 +1,5 @@
+error: a repository method uses its repository's crate root; write `#[repository(crate = path)]`
+  --> tests/ui/repo_query_crate.rs:10:21
+   |
+10 |     #[query(crate = rupa::core, filter = id == $id)]
+   |                     ^^^^^^^^^^

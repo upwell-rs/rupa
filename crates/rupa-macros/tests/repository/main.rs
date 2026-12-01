@@ -1,6 +1,7 @@
 //! `#[repository]` end to end on the memory backend.
 
 mod connections;
+mod crate_path;
 mod crud;
 mod dispatch;
 mod joins;

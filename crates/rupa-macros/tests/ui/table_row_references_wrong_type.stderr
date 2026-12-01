@@ -21,4 +21,4 @@ note: required by a bound in `check`
 7 | |     author_id: String,
 8 | | });
   | |__^ required by this bound in `check`
-  = note: this error originates in the derive macro `::rupa::Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this error originates in the macro `rupa::table` (in Nightly builds, run with -Z macro-backtrace for more info)
