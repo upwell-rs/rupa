@@ -17,7 +17,11 @@ use crate::value::{ScalarColumn, SqlType, Value};
 /// Typed handle to column `T` of entity `E`, with kind `K` ([`Scalar`] or [`JsonKind`]).
 ///
 /// A handle refers to the statement's first row source unless it came from a
-/// join's source handle ([`Src::col`](crate::join::Src::col)).
+/// join's source handle ([`Src::col`](crate::join::Src::col)). A handle that
+/// records its table (every derived, `table!` and `_in` handle) is refused
+/// on a row source of another table before the statement runs
+/// ([`Statement::check_sources`](crate::ir::Statement::check_sources)); one
+/// of no known table is taken to belong to its source.
 pub struct Column<E, T, K> {
     name: &'static str,
     table: Option<TableRef>,

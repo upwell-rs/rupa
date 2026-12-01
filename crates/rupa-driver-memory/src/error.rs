@@ -2,7 +2,9 @@
 
 use rupa_core::exec::ExecError;
 use rupa_core::ir::{SourceId, TableRef};
-use rupa_core::{ConflictError, ConstraintKind, DslError, ErrorKind, ResultError, TxError};
+use rupa_core::{
+    ConflictError, ConstraintKind, DslError, ErrorKind, ResultError, SourceError, TxError,
+};
 
 /// Everything that can go wrong evaluating a statement in memory.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -32,6 +34,10 @@ pub enum MemoryError {
     /// An upsert that cannot run as written.
     #[error(transparent)]
     Conflict(#[from] ConflictError),
+    /// A column of a table other than the row source it names; nothing was
+    /// evaluated. Boxed to keep the error small.
+    #[error(transparent)]
+    Source(Box<SourceError>),
     /// `NULL` in a `NOT NULL` column.
     #[error("NULL in NOT NULL column `{0}`")]
     NotNull(&'static str),
@@ -84,6 +90,12 @@ impl ExecError for MemoryError {
             MemoryError::Tx(e) => e.kind(),
             _ => ErrorKind::Other,
         }
+    }
+}
+
+impl From<SourceError> for MemoryError {
+    fn from(error: SourceError) -> Self {
+        Self::Source(Box::new(error))
     }
 }
 

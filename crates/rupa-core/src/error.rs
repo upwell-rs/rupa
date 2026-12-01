@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::dialect::{Capability, DialectId};
+use crate::ir::{SourceId, TableRef};
 use crate::key::KeyError;
 use crate::lock::LockKey;
 use crate::value::{SqlType, Value};
@@ -318,6 +319,65 @@ pub enum ConflictError {
     /// which knows only the primary key and declared unique keys).
     #[error("no unique key matches the conflict target")]
     UnknownTarget,
+}
+
+/// A statement that names a column of a table it does not read. Every
+/// backend checks it ([`Statement::check_sources`]) before executing, so
+/// none runs the statement against a same-named column of the wrong table.
+///
+/// [`Statement::check_sources`]: crate::ir::Statement::check_sources
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SourceError {
+    /// A column whose handle was declared for one table, used on a row
+    /// source of another: `select::<User>().filter(Post::ID.eq(5))` would
+    /// otherwise match `users.id`.
+    #[error(
+        "column `{column}` of table `{table}` is used on row source {} ({}); the statement reads {}",
+        row_source.0,
+        Named(sources.get(usize::from(row_source.0))),
+        Listed(sources)
+    )]
+    ForeignColumn {
+        /// The column.
+        column: &'static str,
+        /// The table the column's handle was declared for.
+        table: TableRef,
+        /// The row source the column names.
+        row_source: SourceId,
+        /// The statement's row sources, in order: the target of an insert,
+        /// update or delete; a select's base table, then its joins.
+        sources: Box<[TableRef]>,
+    },
+}
+
+/// A table in backticks, or the absence of one.
+struct Named<'a>(Option<&'a TableRef>);
+
+impl fmt::Display for Named<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(table) => write!(f, "`{table}`"),
+            None => f.write_str("no such source"),
+        }
+    }
+}
+
+/// Tables in backticks, separated by commas.
+struct Listed<'a>(&'a [TableRef]);
+
+impl fmt::Display for Listed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (position, table) in self.0.iter().enumerate() {
+            if position > 0 {
+                f.write_str(", ")?;
+            }
+
+            write!(f, "`{table}`")?;
+        }
+
+        Ok(())
+    }
 }
 
 /// Why a [`DbConfig`](crate::config::DbConfig) could not be turned into a

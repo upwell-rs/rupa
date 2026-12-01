@@ -179,6 +179,14 @@ dyn method boxes only its own future.
    (see "Transactions").
 2. `rupa_sql::render_cached(statement, dialect)`
    (`rupa-sql/src/cache/mod.rs`):
+   - `Statement::check_sources` (`rupa-core/src/ir/sources.rs`) refuses a
+     column whose recorded table is not the table of the row source it
+     names (`SourceError::ForeignColumn`), so
+     `select::<User>().filter(Post::ID.eq(5))` never runs as `users.id =
+     $1`. It runs on every call, since the shape leaves the table out, and
+     allocates nothing unless it fails. The memory backend runs the same
+     check before evaluating. A column that records no table (the builders'
+     own, `ColumnRef::new`) is taken to belong to its source.
    - `cache/shape.rs` walks the statement once and produces its **shape**:
      a token stream of node kinds, identifiers (by `&'static str` address),
      and a bare "parameter" token per value. Values are never part of it.
@@ -396,7 +404,9 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
 `select::<A>().inner_join_on::<B>(|(a, b)| ..)` turns the builder into a
 `JoinBuilder<(Src<A, 0>, Src<B, 1>), (A, B)>` (`join/build.rs`). Each source
 is a handle that columns are taken through, so every column names its
-source. Rows decode into tuples (`join/decode.rs`) or a `#[derive(Joined)]`
+source. A plain handle names the first source, so a joined entity's column
+used without its source handle is refused before the query runs (see
+`Statement::check_sources` above). Rows decode into tuples (`join/decode.rs`) or a `#[derive(Joined)]`
 struct (`join/merged.rs`). Declared relations (`#[column(references = ..)]`)
 let `join::<B>()` infer the condition (`join/relation.rs`).
 
