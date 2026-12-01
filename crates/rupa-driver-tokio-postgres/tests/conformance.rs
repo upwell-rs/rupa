@@ -6,6 +6,7 @@ use rupa::{DbConfig, Registry};
 use rupa_conformance::{Harness, POSTGRES_DDL};
 use rupa_driver_tokio_postgres::{PgDriver, PgError, PgExecutor, PgPool};
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
 struct Pg(PgExecutor);
@@ -30,6 +31,7 @@ impl Harness for Pg {
 #[tokio::test]
 async fn conformance() {
     let node = Postgres::default()
+        .with_tag(rupa_conformance::images::postgres())
         .start()
         .await
         .expect("start postgres container");

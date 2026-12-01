@@ -8,6 +8,7 @@ use rupa::{AsyncTransaction, AsyncTransactional, TxOptions};
 use rupa::{Database, DbConfig};
 use rupa_driver_tokio_postgres::{PgExecutor, PgPool};
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
 /// Policies use `NULLIF(.., '')`: a custom setting set by an earlier
@@ -105,6 +106,7 @@ async fn titles<E: AsyncExecutor>(e: &E) -> Vec<String> {
 #[tokio::test]
 async fn native_row_level_security() {
     let node = Postgres::default()
+        .with_tag(rupa_conformance::images::postgres())
         .start()
         .await
         .expect("start postgres container");

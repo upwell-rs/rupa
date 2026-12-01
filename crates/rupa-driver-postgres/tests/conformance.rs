@@ -5,6 +5,7 @@ use rupa::{DbConfig, DriverConfig, PostgresOptions, Registry};
 use rupa_conformance::{Blocking, Harness, POSTGRES_DDL};
 use rupa_driver_postgres::{PgDriver, PgExecutor};
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 struct Pg(Blocking<PgExecutor>);
@@ -29,6 +30,7 @@ impl Harness for Pg {
 #[test]
 fn conformance() {
     let node = Postgres::default()
+        .with_tag(rupa_conformance::images::postgres())
         .start()
         .expect("start postgres container");
     let url = format!(

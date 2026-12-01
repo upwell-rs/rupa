@@ -9,6 +9,7 @@ use rupa_conformance::{Harness, MYSQL_DDL, NewSetting, Setting};
 use rupa_driver_sqlx::SqlxError;
 use rupa_driver_sqlx::mysql::{MySqlDriver, MySqlExecutor, MySqlPool};
 use testcontainers_modules::mysql::Mysql;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
 struct My(MySqlExecutor);
@@ -28,6 +29,7 @@ impl Harness for My {
 #[tokio::test]
 async fn conformance() {
     let node = Mysql::default()
+        .with_tag(rupa_conformance::images::mysql())
         .start()
         .await
         .expect("start mysql container");

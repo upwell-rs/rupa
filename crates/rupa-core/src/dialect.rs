@@ -15,7 +15,7 @@ use std::fmt::Debug;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 /// Identifies a dialect at run time.
 pub enum DialectId {
-    /// PostgreSQL 13+.
+    /// PostgreSQL 15+, the oldest major upstream supports.
     Postgres,
     /// MySQL 8.0.19+.
     MySql,
@@ -144,7 +144,7 @@ macro_rules! dialect {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-/// PostgreSQL 13+: the reference dialect, with every capability.
+/// PostgreSQL 15+: the reference dialect, with every capability.
 pub struct Postgres;
 
 dialect!(Postgres => Postgres [

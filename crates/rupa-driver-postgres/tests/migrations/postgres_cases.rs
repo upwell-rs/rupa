@@ -4,6 +4,7 @@ use rupa::migrate::sync::{Apply, Session};
 use rupa::migrate::{
     Catalog, Engine, Error, MigrationInfo, RunError, StateError, Target, VersionScheme,
 };
+use rupa_conformance::images;
 use rupa_conformance::migrations::fixture::body;
 use rupa_conformance::migrations::sync::{Harness, Target as _};
 use rupa_driver_postgres::PgError;
@@ -71,10 +72,22 @@ fn nonstandard_strings_are_rejected(pg: &mut Pg) {
     let entries = [body("1", "CREATE TABLE kept (id INTEGER);")];
 
     let mut session = pg.connect();
-    session
+    let turned_off = session
         .client()
-        .batch_execute("SET standard_conforming_strings = off")
-        .expect("legacy string setting");
+        .batch_execute("SET standard_conforming_strings = off");
+
+    if !images::requires_before(
+        "nonstandard_strings_are_rejected",
+        pg.version(),
+        (19, 0),
+        "PostgreSQL 19 refuses standard_conforming_strings = off itself",
+    ) {
+        assert!(turned_off.is_err(), "the server refuses the legacy setting");
+
+        return;
+    }
+
+    turned_off.expect("legacy string setting");
 
     assert!(rejected_history(session.apply(&numbered(&entries))));
     assert!(!pg.table_exists("_rupa_migrations"));

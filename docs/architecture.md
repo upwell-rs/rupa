@@ -410,6 +410,33 @@ clause per dialect, and the memory backend evaluates it in
 proved to be the sole unique key (`Relation::UNIQUE_KEYS`). See
 [upserts.md](upserts.md), which also explains why read-then-write is unsafe.
 
+## Supported database versions
+
+rupa supports PostgreSQL 15 and newer, MySQL 8.0.19 and newer, and SQLite
+3.38 and newer. The PostgreSQL minimum is the oldest major upstream still
+supports. When upstream ends a major's support, the next release raises the
+minimum.
+
+The tests decide server versions in one place,
+`rupa-conformance/src/images/mod.rs`. Every container harness and the
+benchmarks take their image tag from it:
+
+- `RUPA_TEST_POSTGRES` and `RUPA_TEST_MYSQL` override the tag for a run.
+- By default the tests run the newest stable majors, PostgreSQL 19 and
+  MySQL 8.4.
+- CI's `oldest-servers` job runs the container suites again on PostgreSQL 15
+  and MySQL 8.0. It runs on pushes to `master` and on pull requests that are
+  ready for review, not on drafts.
+
+A case that depends on the server version checks it with
+`images::requires` (a newer server) or `images::requires_before` (a
+feature newer servers removed). PostgreSQL 19, for example, refuses
+`standard_conforming_strings = off` itself, so rupa's own refusal of that
+setting is tested on PostgreSQL 15 only. A server the case cannot run on
+prints `skipped <case>: needs …` with its reason, so the test output
+records every skip. Where rupa refuses a feature on an old server, the test
+of that refusal runs on the old server.
+
 ## Where to look
 
 | to change | look in |

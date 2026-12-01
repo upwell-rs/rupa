@@ -4,6 +4,13 @@
 # Docker-backed test starts one database container (testcontainers), so those
 # tests share a group that caps how many containers run at once. Doctests are
 # not run by nextest: `cargo test --doc --workspace --features rupa/full`.
+#
+# The `docker` group's filter below is the one list of Docker-backed test
+# binaries: `-E 'group(docker)'` runs only those (CI's oldest-servers job),
+# so a binary added here is covered there too.
+
+# `group()` in `-E` expressions.
+nextest-version = { required = "0.9.133" }
 
 [test-groups]
 # Tests that start a Postgres or MySQL container.
@@ -15,7 +22,7 @@ slow-timeout = { period = "60s" }
 
 [[profile.default.overrides]]
 # One test per binary, one container per test. Add new Docker-backed test
-# binaries here.
+# binaries here, and only here.
 filter = """
 binary_id(/^rupa-driver-mysql::(conformance|migrations)$/)
 | binary_id(/^rupa-driver-(tokio-)?postgres::(conformance|repository|rls)$/)

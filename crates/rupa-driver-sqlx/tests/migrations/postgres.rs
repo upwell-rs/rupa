@@ -8,6 +8,7 @@ use rupa_conformance::migrations::asynchronous;
 use rupa_conformance::migrations::bounds::{self, Watchdog};
 use rupa_driver_sqlx::SqlxExecutor;
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use tokio::runtime::Runtime;
 
@@ -57,6 +58,7 @@ fn postgres() {
     let runtime = Runtime::new().expect("tokio runtime");
     let (node, url) = runtime.block_on(async {
         let node = Postgres::default()
+            .with_tag(rupa_conformance::images::postgres())
             .start()
             .await
             .expect("start postgres container");

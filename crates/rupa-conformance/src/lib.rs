@@ -10,6 +10,7 @@ pub mod concurrent;
 pub mod database;
 pub mod deadline;
 pub mod fixture;
+pub mod images;
 mod joins;
 pub mod locks;
 #[cfg(feature = "migrations")]

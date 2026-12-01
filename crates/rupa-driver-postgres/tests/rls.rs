@@ -6,6 +6,7 @@ use rupa::{SecureTransactional, SecurityContext};
 use rupa::{Transaction, TxOptions};
 use rupa_driver_postgres::PgExecutor;
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 const DDL: &str = r#"
@@ -33,6 +34,7 @@ pub struct Doc {
 #[test]
 fn native_row_level_security_sync() {
     let node = Postgres::default()
+        .with_tag(rupa_conformance::images::postgres())
         .start()
         .expect("start postgres container");
     let url = format!(

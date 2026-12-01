@@ -10,6 +10,7 @@ use rupa_conformance::migrations::asynchronous::{self, Blocked};
 use rupa_conformance::migrations::sync::{self, Harness, Target};
 use rupa_driver_mysql::MySqlExecutor;
 use testcontainers_modules::mysql::Mysql;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 /// The `test` database of a disposable MySQL server.
@@ -84,7 +85,10 @@ impl Target for My {
 
 #[test]
 fn migrations() {
-    let node = Mysql::default().start().expect("start mysql container");
+    let node = Mysql::default()
+        .with_tag(rupa_conformance::images::mysql())
+        .start()
+        .expect("start mysql container");
     let url = format!(
         "mysql://root@127.0.0.1:{}/test",
         node.get_host_port_ipv4(3306).expect("container port")

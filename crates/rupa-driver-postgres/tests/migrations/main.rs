@@ -13,6 +13,7 @@ use rupa_conformance::migrations::bounds::{self, Watchdog};
 use rupa_conformance::migrations::sync::{self, Harness, Target};
 use rupa_driver_postgres::PgExecutor;
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 /// The `public` schema of a disposable Postgres database.
@@ -23,6 +24,17 @@ struct Pg {
 impl Pg {
     fn client(&self) -> postgres::Client {
         postgres::Client::connect(&self.url, postgres::NoTls).expect("connect")
+    }
+
+    /// The server's (major, minor) version.
+    fn version(&self) -> (u32, u32) {
+        let text: String = self
+            .client()
+            .query_one("SHOW server_version", &[])
+            .expect("server version")
+            .get(0);
+
+        rupa_conformance::images::version(&text).expect("a numbered server version")
     }
 }
 
@@ -110,6 +122,7 @@ fn report_sessions(url: &str) {
 #[test]
 fn migrations() {
     let node = Postgres::default()
+        .with_tag(rupa_conformance::images::postgres())
         .start()
         .expect("start postgres container");
     let mut pg = Pg {
