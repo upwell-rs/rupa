@@ -143,7 +143,7 @@ macro_rules! steps {
             }
 
             /// Takes the advisory lock, then sets the configured
-            /// [`Timeouts`](crate::protocol::Timeouts) on the session, so
+            /// [`Timeouts`](super::Timeouts) on the session, so
             /// they bound the bootstrap, journal writes and bodies of the
             /// run; releases the lock if they cannot be set.
             $($async)* fn lock<T: Io<State = State>>(io: &mut T, key: i64) -> Result<(), Error<T::Error>> {
@@ -163,7 +163,7 @@ macro_rules! steps {
             $($async)* fn set_timeouts<T: Io<State = State>>(io: &mut T) -> Result<(), Error<T::Error>> {
                 let state = io.state();
 
-                if state.timeouts == crate::protocol::Timeouts::default() {
+                if state.timeouts.is_unset() {
                     return Ok(());
                 }
 

@@ -3,7 +3,6 @@ use std::time::Duration;
 use rupa_core::Value;
 
 use super::State;
-use crate::protocol::Timeouts;
 
 #[test]
 fn lock_waits_round_up_to_whole_seconds_and_saturate() {
@@ -19,37 +18,26 @@ fn lock_waits_round_up_to_whole_seconds_and_saturate() {
 }
 
 #[test]
-fn session_limits_bind_whole_lock_wait_seconds_and_keep_unset_ones() {
-    let own = [Value::I64(31_536_000), Value::I64(50), Value::I64(0)];
-    let bounded = |lock_wait, statement| {
+fn lock_waits_bind_whole_seconds_for_both_settings() {
+    let bounded = |lock_wait_timeout| {
         State {
-            timeouts: Timeouts {
-                statement,
-                lock_wait,
-            },
+            lock_wait_timeout,
             ..State::default()
         }
-        .bounded(&own)
+        .bounded()
     };
 
+    assert_eq!(bounded(None), None);
     assert_eq!(
-        bounded(Some(Duration::from_millis(1500)), None),
-        [Value::I64(2), Value::I64(2), Value::I64(0)]
+        bounded(Some(Duration::from_millis(1500))),
+        Some([Value::I64(2), Value::I64(2)])
     );
     assert_eq!(
-        bounded(Some(Duration::ZERO), Some(Duration::ZERO)),
-        [Value::I64(1), Value::I64(1), Value::I64(1)]
+        bounded(Some(Duration::ZERO)),
+        Some([Value::I64(1), Value::I64(1)])
     );
     assert_eq!(
-        bounded(None, Some(Duration::from_millis(250))),
-        [Value::I64(31_536_000), Value::I64(50), Value::I64(250)]
-    );
-    assert_eq!(
-        bounded(Some(Duration::MAX), Some(Duration::MAX)),
-        [
-            Value::I64(31_536_000),
-            Value::I64(31_536_000),
-            Value::I64(i64::from(u32::MAX))
-        ]
+        bounded(Some(Duration::MAX)),
+        Some([Value::I64(31_536_000), Value::I64(31_536_000)])
     );
 }

@@ -241,7 +241,8 @@ fn script(conn: &mut mysql::Conn, sql: &str) -> Result<(), MySqlError> {
 
 /// Runs `sql` as text and reads every row of every result it returns, so an
 /// error the server sends mid-result fails the call: `query_drop` drops it,
-/// and a `SELECT` that `max_execution_time` interrupts would then succeed.
+/// and a script whose `SELECT` the server interrupted (a killed query, an
+/// application's `max_execution_time`) would then succeed.
 pub(crate) fn run_text(conn: &mut mysql::Conn, sql: &str) -> Result<(), mysql::Error> {
     let mut result = conn.query_iter(sql)?;
 

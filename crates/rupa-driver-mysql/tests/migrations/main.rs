@@ -32,12 +32,9 @@ impl Harness for My {
             .with_migration_lock_timeout(Duration::from_millis(250))
     }
 
-    fn bounded(&self, lock_wait: Duration, statement: Duration) -> Option<MySqlExecutor> {
-        Some(
-            self.connect()
-                .with_migration_lock_wait_timeout(lock_wait)
-                .with_migration_statement_timeout(statement),
-        )
+    /// MySQL has no migration statement timeout, so `_statement` is unused.
+    fn bounded(&self, lock_wait: Duration, _statement: Duration) -> Option<MySqlExecutor> {
+        Some(self.connect().with_migration_lock_wait_timeout(lock_wait))
     }
 }
 

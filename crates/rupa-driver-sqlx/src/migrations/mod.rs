@@ -37,9 +37,9 @@ pub trait Engine<DB: Backend>: Default + Send + Sync + 'static {
     /// How long a runner waits for another runner's lock.
     fn lock_timeout(&mut self) -> &mut Duration;
 
-    /// How long a run waits for a lock another session holds, once it owns
-    /// the target; `None` keeps the connection's own wait.
-    fn lock_wait_timeout(&mut self) -> &mut Option<Duration>;
+    /// Bounds how long a run waits for a lock another session holds, once
+    /// it owns the target; unset, the connection keeps its own wait.
+    fn set_lock_wait_timeout(&mut self, timeout: Duration);
 
     /// Runs a typed user statement under the engine's migration checks.
     fn user_statement<'e>(
@@ -73,7 +73,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// [`with_migration_lock_timeout`](Self::with_migration_lock_timeout)
     /// bounds the wait for another runner instead.
     pub fn with_migration_lock_wait_timeout(mut self, timeout: Duration) -> Self {
-        *self.migration.lock_wait_timeout() = Some(timeout);
+        self.migration.set_lock_wait_timeout(timeout);
 
         self
     }

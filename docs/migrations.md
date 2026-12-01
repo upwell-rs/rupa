@@ -1570,15 +1570,20 @@ which later runs refuse as invalid rather than complete.
 ### Session timeouts
 
 `with_migration_lock_timeout` bounds only the wait for another runner. Two
-more builders on every migration executor bound what the run itself waits
-for once it holds the target: the bootstrap, journal writes and every body,
-transactional or not. Both are unset by default, which keeps the
-connection's own settings.
+more builders bound what the run itself waits for once it holds the target:
+the bootstrap, journal writes and every body, transactional or not. Both are
+unset by default, which keeps the connection's own settings.
 
 | Builder | PostgreSQL | MySQL | SQLite |
 |---|---|---|---|
 | `with_migration_lock_wait_timeout` | `lock_timeout` | `lock_wait_timeout` and `innodb_lock_wait_timeout`, whole seconds rounded up | `busy_timeout` for each attempt's writer lock |
-| `with_migration_statement_timeout` | `statement_timeout` | `max_execution_time`, read-only `SELECT`s only | none: the builder does not exist |
+| `with_migration_statement_timeout` | `statement_timeout` | none: the builder does not exist | none: the builder does not exist |
+
+Only PostgreSQL has a limit on every statement. MySQL's `max_execution_time`
+bounds read-only `SELECT`s, not the DDL and writes a migration runs, so a
+MySQL executor has no statement timeout rather than one that would leave a
+long `ALTER TABLE` unbounded; its lock wait covers the waits that stall an
+application.
 
 The run sets them on its session right after taking the lock, and restores
 the connection's own values when it releases the lock, including after a

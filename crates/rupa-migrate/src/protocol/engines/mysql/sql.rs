@@ -132,16 +132,12 @@ pub const ATTEMPT: &str = "
     WHERE id = ? AND kind IN ('up', 'down', 'snapshot')
     FOR UPDATE";
 
-/// The session's own `lock_wait_timeout`, `innodb_lock_wait_timeout` and
-/// `max_execution_time`.
-pub const TIMEOUTS: &str = "
-    SELECT @@SESSION.lock_wait_timeout, @@SESSION.innodb_lock_wait_timeout,
-           @@SESSION.max_execution_time";
+/// The session's own `lock_wait_timeout` and `innodb_lock_wait_timeout`.
+pub const TIMEOUTS: &str = "SELECT @@SESSION.lock_wait_timeout, @@SESSION.innodb_lock_wait_timeout";
 
-/// Sets the session's `lock_wait_timeout`, `innodb_lock_wait_timeout` and
-/// `max_execution_time`, in that order.
-pub const SET_TIMEOUTS: &str = "
-    SET SESSION lock_wait_timeout = ?, innodb_lock_wait_timeout = ?, max_execution_time = ?";
+/// Sets the session's `lock_wait_timeout` and `innodb_lock_wait_timeout`, in
+/// that order.
+pub const SET_TIMEOUTS: &str = "SET SESSION lock_wait_timeout = ?, innodb_lock_wait_timeout = ?";
 
 /// Whether this session holds the named lock `?`.
 pub const HOLDS_LOCK: &str = "SELECT COALESCE(IS_USED_LOCK(?) = CONNECTION_ID(), 0)";

@@ -26,8 +26,8 @@ impl Engine<sqlx::MySql> for State {
         &mut self.lock_timeout
     }
 
-    fn lock_wait_timeout(&mut self) -> &mut Option<Duration> {
-        &mut self.timeouts.lock_wait
+    fn set_lock_wait_timeout(&mut self, timeout: Duration) {
+        self.lock_wait_timeout = Some(timeout);
     }
 
     async fn user_statement<'e>(
@@ -40,22 +40,5 @@ impl Engine<sqlx::MySql> for State {
         executor.migration.user_statement(&rendered.sql)?;
 
         executor.dispatch(statement, expect).await
-    }
-}
-
-impl SqlxExecutor<sqlx::MySql> {
-    /// Bounds each read-only `SELECT` a migration run sends once it holds
-    /// the named lock, with MySQL's `max_execution_time`, in milliseconds
-    /// from one to `u32::MAX`. MySQL has no limit for other statements:
-    /// bound their lock waits with
-    /// [`with_migration_lock_wait_timeout`](SqlxExecutor::with_migration_lock_wait_timeout).
-    /// A `SELECT` that runs longer fails with a driver error of kind
-    /// `Timeout(Statement)`. Set on the session and restored to the
-    /// connection's own value when the run releases the lock. Unset by
-    /// default.
-    pub fn with_migration_statement_timeout(mut self, timeout: Duration) -> Self {
-        self.migration.timeouts.statement = Some(timeout);
-
-        self
     }
 }

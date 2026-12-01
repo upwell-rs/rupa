@@ -26,8 +26,8 @@ impl Engine<sqlx::Postgres> for State {
         &mut self.lock_timeout
     }
 
-    fn lock_wait_timeout(&mut self) -> &mut Option<Duration> {
-        &mut self.timeouts.lock_wait
+    fn set_lock_wait_timeout(&mut self, timeout: Duration) {
+        self.timeouts = self.timeouts.with_lock_wait(timeout);
     }
 
     async fn user_statement<'e>(
@@ -54,7 +54,7 @@ impl SqlxExecutor<sqlx::Postgres> {
     /// connection's own. Clamped to at least one millisecond and at most
     /// about 24.8 days.
     pub fn with_migration_statement_timeout(mut self, timeout: Duration) -> Self {
-        self.migration.timeouts.statement = Some(timeout);
+        self.migration.timeouts = self.migration.timeouts.with_statement(timeout);
 
         self
     }

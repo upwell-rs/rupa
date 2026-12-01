@@ -12,7 +12,6 @@ use std::time::Duration;
 
 use rupa_core::{DialectId, Value};
 
-use crate::protocol::Timeouts;
 use crate::{Engine, Error, Policy, StateError, Target};
 
 /// The policies PostgreSQL sessions honour.
@@ -27,6 +26,67 @@ const LOCK_NOT_AVAILABLE: &str = "55P03";
 
 /// PostgreSQL's largest `lock_timeout`; longer waits are clamped to it.
 const MAX_LOCK_TIMEOUT_MS: u128 = i32::MAX as u128;
+
+/// The limits a PostgreSQL migration session sets on itself once its run
+/// holds the advisory lock, restored when the run releases it. An unset
+/// limit keeps the connection's own setting, which is the default.
+///
+/// ```
+/// # use std::time::Duration;
+/// # use rupa_migrate::protocol::postgres::Timeouts;
+/// let timeouts = Timeouts::new().with_lock_wait(Duration::from_secs(2));
+///
+/// assert_eq!(timeouts.lock_wait(), Some(Duration::from_secs(2)));
+/// assert_eq!(timeouts.statement(), None);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Timeouts {
+    statement: Option<Duration>,
+    lock_wait: Option<Duration>,
+}
+
+impl Timeouts {
+    /// No limits: the connection keeps its own.
+    pub const fn new() -> Self {
+        Self {
+            statement: None,
+            lock_wait: None,
+        }
+    }
+
+    /// Bounds each statement the run sends, with `statement_timeout`.
+    #[must_use]
+    pub const fn with_statement(mut self, timeout: Duration) -> Self {
+        self.statement = Some(timeout);
+
+        self
+    }
+
+    /// Bounds each wait for a lock another session holds, with
+    /// `lock_timeout`.
+    #[must_use]
+    pub const fn with_lock_wait(mut self, timeout: Duration) -> Self {
+        self.lock_wait = Some(timeout);
+
+        self
+    }
+
+    /// The statement limit, if set.
+    pub const fn statement(&self) -> Option<Duration> {
+        self.statement
+    }
+
+    /// The lock wait limit, if set.
+    pub const fn lock_wait(&self) -> Option<Duration> {
+        self.lock_wait
+    }
+
+    /// Whether no limit is set.
+    pub const fn is_unset(&self) -> bool {
+        self.statement.is_none() && self.lock_wait.is_none()
+    }
+}
 
 /// The advisory lock a connection holds and the namespace it owns.
 #[derive(Debug)]
@@ -170,8 +230,8 @@ impl State {
         };
 
         [
-            limit(self.timeouts.statement),
-            limit(self.timeouts.lock_wait),
+            limit(self.timeouts.statement()),
+            limit(self.timeouts.lock_wait()),
         ]
     }
 

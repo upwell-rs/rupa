@@ -105,14 +105,12 @@ fn mysql() {
     }
 }
 
-/// A connection whose runs wait at most `lock_wait` and let each statement
-/// run at most `statement`.
+/// A connection whose runs wait at most `lock_wait`; MySQL has no migration
+/// statement timeout, so `_statement` is unused.
 fn bound(
     executor: SqlxExecutor<sqlx::MySql>,
     lock_wait: Duration,
-    statement: Duration,
+    _statement: Duration,
 ) -> SqlxExecutor<sqlx::MySql> {
-    executor
-        .with_migration_lock_wait_timeout(lock_wait)
-        .with_migration_statement_timeout(statement)
+    executor.with_migration_lock_wait_timeout(lock_wait)
 }

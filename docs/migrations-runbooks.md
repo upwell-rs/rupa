@@ -66,8 +66,8 @@ let session = PgExecutor::new(client)
 - Pick a statement limit longer than the slowest statement you expect. A
   backfill that runs into it fails; split it instead of raising the limit
   until it fits.
-- MySQL waits whole seconds and limits only read-only `SELECT`s. SQLite has
-  only the lock wait.
+- PostgreSQL alone has the statement limit. MySQL waits whole seconds and,
+  like SQLite, has only the lock wait.
 
 The run restores the connection's own settings when it ends. When a limit
 fails a migration:

@@ -18,7 +18,8 @@ const STATEMENT: Duration = Duration::from_millis(500);
 const HOLD: Duration = Duration::from_secs(4);
 
 /// The session settings a run records into `seen`, by dialect: the lock
-/// waits, then the statement limit.
+/// waits, then the statement limit. MySQL sessions set no statement limit,
+/// so its `max_execution_time` must stay the connection's own.
 fn settings(dialect: DialectId) -> Option<&'static str> {
     match dialect {
         DialectId::Postgres => Some(
@@ -102,7 +103,7 @@ pub(super) fn case_session_timeouts_bound_the_run_and_are_restored<H: Harness>(h
         ),
         _ => (
             "INSERT INTO seen SELECT 'run', CONCAT(@@SESSION.lock_wait_timeout, '/', @@SESSION.innodb_lock_wait_timeout), CONCAT(@@SESSION.max_execution_time);",
-            ("1/1", "500"),
+            ("1/1", "0"),
         ),
     };
     let own = match dialect {
@@ -225,18 +226,18 @@ pub(super) fn case_a_lock_wait_timeout_fails_the_attempt<H: Harness + Sync>(h: &
 
 /// A body statement that runs past the configured limit is cancelled with a
 /// `Timeout(Statement)` driver error, and the attempt fails like any other
-/// body failure. MySQL bounds read-only `SELECT`s only, and a `SLEEP` that
-/// is the whole of one returns early instead of failing, so the sleep reads
-/// a row.
+/// body failure. PostgreSQL only: MySQL's `max_execution_time` bounds
+/// read-only `SELECT`s, not DDL or writes, so its sessions set no limit.
 pub(super) fn case_a_statement_timeout_fails_the_attempt<H: Harness>(h: &mut H) {
+    if dialect(h) != DialectId::Postgres {
+        return eprintln!("skipped: only PostgreSQL sessions bound every statement");
+    }
+
     let mut session = match bounded(h) {
         Ok(session) => session,
         Err(reason) => return eprintln!("skipped: {reason}"),
     };
-    let slow = match dialect(h) {
-        DialectId::Postgres => "SELECT pg_sleep(4);",
-        _ => "SELECT id FROM marker WHERE SLEEP(4) = 0;",
-    };
+    let slow = "SELECT pg_sleep(4);";
     let entries = [
         script::<H>(
             "1",

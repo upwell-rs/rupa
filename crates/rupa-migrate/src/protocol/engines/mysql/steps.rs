@@ -121,10 +121,10 @@ macro_rules! steps {
                 Ok(())
             }
 
-            /// Takes the named lock, then sets the configured
-            /// [`Timeouts`](crate::protocol::Timeouts) on the session, so they
-            /// bound the bootstrap, journal writes and bodies of the run;
-            /// releases the lock if they cannot be set.
+            /// Takes the named lock, then sets the configured lock wait
+            /// ([`State::lock_wait_timeout`]) on the session, so it bounds
+            /// the bootstrap, journal writes and bodies of the run; releases
+            /// the lock if it cannot be set.
             $($async)* fn lock<T: Io<State = State>>(io: &mut T, name: &str) -> Result<(), Error<T::Error>> {
                 take_lock(io, name) $($await)*?;
 
@@ -141,22 +141,17 @@ macro_rules! steps {
                 Err(error)
             }
 
-            /// Replaces the session's own timeouts with the configured ones,
+            /// Replaces the session's own lock waits with the configured one,
             /// keeping the replaced values for [`restore_timeouts`].
             $($async)* fn set_timeouts<T: Io<State = State>>(io: &mut T) -> Result<(), Error<T::Error>> {
-                let state = io.state();
-
-                if state.timeouts == crate::protocol::Timeouts::default() {
+                let Some(limits) = io.state().bounded() else {
                     return Ok(());
-                }
-
-                let rows = query(io, sql::TIMEOUTS, &[], &[SqlType::I64; 3]) $($await)*?;
-                let own = <[Value; 3]>::try_from(single(rows, "session timeouts")?)
+                };
+                let rows = query(io, sql::TIMEOUTS, &[], &[SqlType::I64; 2]) $($await)*?;
+                let own = <[Value; 2]>::try_from(single(rows, "session timeouts")?)
                     .map_err(|_| Error::History("invalid session timeouts".into()))?;
-                let state = io.state();
-                let limits = state.bounded(&own);
 
-                state.replaced = Some(own);
+                io.state().replaced = Some(own);
                 execute(io, sql::SET_TIMEOUTS, &limits) $($await)*?;
 
                 Ok(())

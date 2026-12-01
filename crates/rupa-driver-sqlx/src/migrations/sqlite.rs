@@ -30,8 +30,8 @@ impl Engine<sqlx::Sqlite> for State {
         &mut self.lock_timeout
     }
 
-    fn lock_wait_timeout(&mut self) -> &mut Option<Duration> {
-        &mut self.lock_wait_timeout
+    fn set_lock_wait_timeout(&mut self, timeout: Duration) {
+        self.lock_wait_timeout = Some(timeout);
     }
 
     async fn user_statement<'e>(

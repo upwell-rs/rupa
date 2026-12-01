@@ -80,7 +80,7 @@ impl PgExecutor {
     /// connection's own. Clamped to at least one millisecond and at most
     /// about 24.8 days.
     pub fn with_migration_statement_timeout(mut self, timeout: std::time::Duration) -> Self {
-        self.migration.timeouts.statement = Some(timeout);
+        self.migration.timeouts = self.migration.timeouts.with_statement(timeout);
 
         self
     }
@@ -95,7 +95,7 @@ impl PgExecutor {
     /// [`with_migration_lock_timeout`](Self::with_migration_lock_timeout)
     /// bounds the wait for another runner instead.
     pub fn with_migration_lock_wait_timeout(mut self, timeout: std::time::Duration) -> Self {
-        self.migration.timeouts.lock_wait = Some(timeout);
+        self.migration.timeouts = self.migration.timeouts.with_lock_wait(timeout);
 
         self
     }
