@@ -233,7 +233,22 @@ impl MySqlExecutor {
 /// Runs a script on `conn`, statement by statement, once all of it split.
 fn script(conn: &mut mysql::Conn, sql: &str) -> Result<(), MySqlError> {
     for statement in Script::parse(sql, SCRIPT)?.statements() {
-        conn.query_drop(statement)?;
+        run_text(conn, statement)?;
+    }
+
+    Ok(())
+}
+
+/// Runs `sql` as text and reads every row of every result it returns, so an
+/// error the server sends mid-result fails the call: `query_drop` drops it,
+/// and a `SELECT` that `max_execution_time` interrupts would then succeed.
+pub(crate) fn run_text(conn: &mut mysql::Conn, sql: &str) -> Result<(), mysql::Error> {
+    let mut result = conn.query_iter(sql)?;
+
+    while let Some(set) = result.iter() {
+        for row in set {
+            row?;
+        }
     }
 
     Ok(())

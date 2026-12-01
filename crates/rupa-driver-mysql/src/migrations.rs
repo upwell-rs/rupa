@@ -83,7 +83,7 @@ impl Io for MySqlExecutor {
     }
 
     fn batch(&mut self, sql: &str) -> Result<(), MySqlError> {
-        Ok(self.connection().query_drop(sql)?)
+        Ok(crate::run_text(self.connection(), sql)?)
     }
 
     fn clean(&mut self) -> Result<(), MySqlError> {
