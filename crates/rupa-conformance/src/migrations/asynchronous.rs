@@ -128,6 +128,9 @@ mod ordering {
 mod recovery {
     include!("cases/recovery.rs");
 }
+mod renames {
+    include!("cases/renames.rs");
+}
 mod reversal {
     include!("cases/reversal.rs");
 }

@@ -64,6 +64,8 @@ mod nontransactional;
 mod ordering;
 #[path = "cases/recovery.rs"]
 mod recovery;
+#[path = "cases/renames.rs"]
+mod renames;
 #[path = "cases/reversal.rs"]
 mod reversal;
 #[path = "cases/schema.rs"]

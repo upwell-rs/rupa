@@ -466,14 +466,34 @@ SQL scripts as plain text on both MySQL drivers (`query_drop` on
 in a Rust migration go through prepared statements, so DDL belongs in
 `context.script(..)` or a planned operation, not a typed `raw()` statement.
 
-> **Known limitation.** MySQL refuses to rename a column that a `CHECK` uses
-> (`ERROR 3959: Check constraint '..' uses column '..', hence column cannot be
-> dropped or renamed`), so `RENAME COLUMN` of a `[u8; N]` column fails on
-> MySQL when it is applied. Until the engine rewrites the column's checks
-> around the rename, drop the column and add it again under the new name, or
-> rename it in a native step that drops the check, renames the column and
-> adds the check again. `VarBinary<N>` and `VarChar<N>` columns have no check
-> on MySQL and rename normally.
+MySQL refuses to rename a column that a `CHECK` uses (`ERROR 3959`), so the
+MySQL engine handles a planned `rename_column` itself when it is applied,
+on both MySQL drivers and with no change to the plan or its checksum:
+
+1. It reads the table's checks from `information_schema.CHECK_CONSTRAINTS`
+   and `TABLE_CONSTRAINTS`, with the table and schema bound as parameters.
+2. A check on the column that is exactly rupa's length check,
+   `length(col) = N` or `length(col) <= N`, is dropped and re-created over
+   the new name, under its old name, in the rename's own statement:
+   `ALTER TABLE t RENAME COLUMN a TO b, DROP CHECK t_chk_1, ADD CONSTRAINT
+   t_chk_1 CHECK (length(b) = N)`.
+3. Any other check on the column is refused with
+   `ValidationError::CheckedRename { table, column, constraint }`, naming
+   the check, before anything is sent. The attempt is recorded `failed`,
+   nothing changed, and a corrected artifact can run. rupa never rewrites a
+   check it did not write; drop or rewrite that check in a native step
+   first.
+
+MySQL applies one `ALTER TABLE` atomically, so a failure, such as a new
+name that is already taken, leaves the column and its check as they were;
+there is no state with the check dropped and the column unrenamed. Because
+MySQL commits DDL, the attempt is still unresolved, like any failed
+nontransactional body: check that the column still has its old name, record
+the attempt restored (`Recovery::new(RecoveryAction::Restored(id), ..)`) and
+apply the corrected artifact. A column without checks, such as a
+`VarBinary<N>` or `VarChar<N>` column, renames with the plain statement. A
+`RENAME COLUMN` in a SQL script runs as written, so it still fails on a
+checked column.
 
 Because the handle carries the length, `Index::on("users_email", User::EMAIL)`,
 a unique index over a `VarBinary<N>` or `[u8; N]` field and a primary key over
