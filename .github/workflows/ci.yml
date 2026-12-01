@@ -4,6 +4,9 @@ on:
   push:
     branches: [master]
   pull_request:
+    # The defaults plus `ready_for_review`, so marking a draft ready runs the
+    # jobs drafts skip (oldest-servers) without another push.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 env:
   CARGO_TERM_COLOR: always
