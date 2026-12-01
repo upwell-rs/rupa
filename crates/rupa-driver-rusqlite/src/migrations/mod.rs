@@ -111,6 +111,21 @@ impl SqliteExecutor {
         self
     }
 
+    /// Bounds each wait for SQLite's writer lock once a migration run owns
+    /// the target, with `busy_timeout`: each attempt's `BEGIN IMMEDIATE` and
+    /// journal write behind an application's write transaction. The wait
+    /// fails with [`Error::Busy`](rupa_migrate::Error::Busy) or a driver
+    /// error of kind `Timeout(Lock)`. Restored with the connection's own
+    /// `busy_timeout` when the run releases the target. Unset by default:
+    /// the run keeps waiting up to
+    /// [`with_migration_lock_timeout`](Self::with_migration_lock_timeout),
+    /// which bounds the first acquisition. SQLite has no statement timeout.
+    pub fn with_migration_lock_wait_timeout(mut self, timeout: Duration) -> Self {
+        self.migration.lock_wait_timeout = Some(timeout);
+
+        self
+    }
+
     /// Runs a typed statement of a migration body under the migration
     /// authorizer; the session's `user_statement`.
     pub(crate) fn execute_migration_statement(

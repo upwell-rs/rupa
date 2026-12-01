@@ -33,6 +33,9 @@ pub struct State {
     poisoned: bool,
     /// How long to wait for SQLite's writer lock.
     pub lock_timeout: Duration,
+    /// How long to wait for the writer lock once the run owns the target,
+    /// for each attempt and journal write; `None` keeps [`Self::lock_timeout`].
+    pub lock_wait_timeout: Option<Duration>,
 }
 
 impl Default for State {
@@ -43,6 +46,7 @@ impl Default for State {
             attempt: None,
             poisoned: false,
             lock_timeout: Duration::from_secs(5),
+            lock_wait_timeout: None,
         }
     }
 }

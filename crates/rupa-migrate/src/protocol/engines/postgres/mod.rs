@@ -27,6 +27,67 @@ const LOCK_NOT_AVAILABLE: &str = "55P03";
 /// PostgreSQL's largest `lock_timeout`; longer waits are clamped to it.
 const MAX_LOCK_TIMEOUT_MS: u128 = i32::MAX as u128;
 
+/// The limits a PostgreSQL migration session sets on itself once its run
+/// holds the advisory lock, restored when the run releases it. An unset
+/// limit keeps the connection's own setting, which is the default.
+///
+/// ```
+/// # use std::time::Duration;
+/// # use rupa_migrate::protocol::postgres::Timeouts;
+/// let timeouts = Timeouts::new().with_lock_wait(Duration::from_secs(2));
+///
+/// assert_eq!(timeouts.lock_wait(), Some(Duration::from_secs(2)));
+/// assert_eq!(timeouts.statement(), None);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Timeouts {
+    statement: Option<Duration>,
+    lock_wait: Option<Duration>,
+}
+
+impl Timeouts {
+    /// No limits: the connection keeps its own.
+    pub const fn new() -> Self {
+        Self {
+            statement: None,
+            lock_wait: None,
+        }
+    }
+
+    /// Bounds each statement the run sends, with `statement_timeout`.
+    #[must_use]
+    pub const fn with_statement(mut self, timeout: Duration) -> Self {
+        self.statement = Some(timeout);
+
+        self
+    }
+
+    /// Bounds each wait for a lock another session holds, with
+    /// `lock_timeout`.
+    #[must_use]
+    pub const fn with_lock_wait(mut self, timeout: Duration) -> Self {
+        self.lock_wait = Some(timeout);
+
+        self
+    }
+
+    /// The statement limit, if set.
+    pub const fn statement(&self) -> Option<Duration> {
+        self.statement
+    }
+
+    /// The lock wait limit, if set.
+    pub const fn lock_wait(&self) -> Option<Duration> {
+        self.lock_wait
+    }
+
+    /// Whether no limit is set.
+    pub const fn is_unset(&self) -> bool {
+        self.statement.is_none() && self.lock_wait.is_none()
+    }
+}
+
 /// The advisory lock a connection holds and the namespace it owns.
 #[derive(Debug)]
 pub struct Owner {
@@ -62,6 +123,11 @@ pub struct State {
     pub poisoned: bool,
     /// How long to wait for another runner's lock.
     pub lock_timeout: Duration,
+    /// The session limits a run sets once it holds the lock.
+    pub timeouts: Timeouts,
+    /// The connection's own `statement_timeout` and `lock_timeout`, which
+    /// the run replaced and release restores.
+    replaced: Option<[Value; 2]>,
 }
 
 impl Default for State {
@@ -72,6 +138,8 @@ impl Default for State {
             body: None,
             poisoned: false,
             lock_timeout: Duration::from_secs(5),
+            timeouts: Timeouts::default(),
+            replaced: None,
         }
     }
 }
@@ -80,7 +148,11 @@ impl State {
     /// Whether a run left state on the connection: owned, mid-attempt,
     /// mid-body or poisoned. Pools must discard such connections.
     pub fn is_active(&self) -> bool {
-        self.owner.is_some() || self.attempt.is_some() || self.body.is_some() || self.poisoned
+        self.owner.is_some()
+            || self.attempt.is_some()
+            || self.body.is_some()
+            || self.poisoned
+            || self.replaced.is_some()
     }
 
     /// Refuses a statement sent to the connection around a run rather than
@@ -143,6 +215,24 @@ impl State {
     /// The `lock_timeout` in milliseconds, at least one, clamped to PostgreSQL's maximum.
     fn lock_millis(&self) -> u128 {
         self.lock_timeout.as_millis().clamp(1, MAX_LOCK_TIMEOUT_MS)
+    }
+
+    /// The [`sql::SET_TIMEOUTS`] parameters of the configured limits: each
+    /// in milliseconds, at least one and at most PostgreSQL's maximum, and
+    /// `NULL` for a limit left unset, which keeps the connection's own.
+    fn bounded(&self) -> [Value; 2] {
+        let limit = |timeout: Option<Duration>| {
+            timeout.map_or(Value::Null(rupa_core::SqlType::Text), |timeout| {
+                let millis = timeout.as_millis().clamp(1, MAX_LOCK_TIMEOUT_MS);
+
+                Value::Text(format!("{millis}ms"))
+            })
+        };
+
+        [
+            limit(self.timeouts.statement()),
+            limit(self.timeouts.lock_wait()),
+        ]
     }
 
     /// The owned namespace, unquoted.

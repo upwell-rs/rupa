@@ -2,6 +2,7 @@
 
 use std::convert::Infallible;
 use std::future::Future;
+use std::time::Duration;
 
 use rupa::AsyncExecutor as Connection;
 use rupa::Blocking;
@@ -19,6 +20,16 @@ pub trait Harness: Target {
 
     /// Opens an independent connection to the target, with short lock waits.
     fn connect(&self) -> Self::Session;
+
+    /// Opens a connection like [`connect`](Self::connect) whose migration
+    /// runs wait at most `lock_wait` for locks other sessions hold and let
+    /// each statement run at most `statement`, where the engine has such a
+    /// limit; `None` when the harness does not cover session timeouts.
+    fn bounded(&self, lock_wait: Duration, statement: Duration) -> Option<Self::Session> {
+        let _ = (lock_wait, statement);
+
+        None
+    }
 
     /// Drives `future` to completion on the harness's executor.
     fn block_on<F: Future>(&self, future: F) -> F::Output;
@@ -59,6 +70,10 @@ impl<H: super::sync::Harness> Harness for Blocked<H> {
 
     fn connect(&self) -> Blocking<H::Session> {
         Blocking(self.0.connect())
+    }
+
+    fn bounded(&self, lock_wait: Duration, statement: Duration) -> Option<Blocking<H::Session>> {
+        self.0.bounded(lock_wait, statement).map(Blocking)
     }
 
     fn block_on<F: Future>(&self, future: F) -> F::Output {
@@ -139,6 +154,9 @@ mod schema {
 }
 mod snapshots {
     include!("cases/snapshots.rs");
+}
+mod timeouts {
+    include!("cases/timeouts.rs");
 }
 
 /// Runs `command` through the operator commands on a connection to `h`,

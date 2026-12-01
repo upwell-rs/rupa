@@ -70,6 +70,36 @@ impl PgExecutor {
         self
     }
 
+    /// Bounds each statement a migration run sends once it holds the
+    /// advisory lock, with PostgreSQL's `statement_timeout`: the bootstrap,
+    /// journal writes and migration bodies. A statement that runs longer
+    /// fails with a driver error of kind `Timeout(Statement)`, and its
+    /// attempt fails like any other body failure. Set on the session, not
+    /// per transaction, and restored to the connection's own value when the
+    /// run releases the lock. Unset by default: no limit beyond the
+    /// connection's own. Clamped to at least one millisecond and at most
+    /// about 24.8 days.
+    pub fn with_migration_statement_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.migration.timeouts = self.migration.timeouts.with_statement(timeout);
+
+        self
+    }
+
+    /// Bounds each wait for a lock another session holds, once a migration
+    /// run holds the advisory lock, with PostgreSQL's `lock_timeout`: an
+    /// `ALTER TABLE` behind an application's long transaction, for example.
+    /// The wait fails with a driver error of kind `Timeout(Lock)`. Set on
+    /// the session and restored when the run releases the lock. Unset by
+    /// default; clamped like
+    /// [`with_migration_statement_timeout`](Self::with_migration_statement_timeout).
+    /// [`with_migration_lock_timeout`](Self::with_migration_lock_timeout)
+    /// bounds the wait for another runner instead.
+    pub fn with_migration_lock_wait_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.migration.timeouts = self.migration.timeouts.with_lock_wait(timeout);
+
+        self
+    }
+
     /// Typed queries in a migration are refused by the same grammar as
     /// scripts, since Postgres has no client-side authorizer.
     pub(crate) fn execute_migration_statement(

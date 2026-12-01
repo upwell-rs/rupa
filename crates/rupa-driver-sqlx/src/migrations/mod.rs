@@ -37,6 +37,10 @@ pub trait Engine<DB: Backend>: Default + Send + Sync + 'static {
     /// How long a runner waits for another runner's lock.
     fn lock_timeout(&mut self) -> &mut Duration;
 
+    /// Bounds how long a run waits for a lock another session holds, once
+    /// it owns the target; unset, the connection keeps its own wait.
+    fn set_lock_wait_timeout(&mut self, timeout: Duration);
+
     /// Runs a typed user statement under the engine's migration checks.
     fn user_statement<'e>(
         executor: &'e mut SqlxExecutor<DB>,
@@ -53,6 +57,23 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// existing durable owner fails immediately).
     pub fn with_migration_lock_timeout(mut self, timeout: Duration) -> Self {
         *self.migration.lock_timeout() = timeout;
+
+        self
+    }
+
+    /// Bounds each wait for a lock another session holds, once a migration
+    /// run owns the target, and restores the connection's own wait when the
+    /// run releases it. Unset by default. PostgreSQL sets `lock_timeout`
+    /// (clamped to at least a millisecond and at most about 24.8 days),
+    /// MySQL `lock_wait_timeout` and `innodb_lock_wait_timeout` (whole
+    /// seconds rounded up, one second to a year), SQLite `busy_timeout` for
+    /// each attempt's writer lock. The wait fails with a driver error of
+    /// kind `Timeout(Lock)`, or on SQLite with
+    /// [`Error::Busy`](rupa_migrate::Error::Busy).
+    /// [`with_migration_lock_timeout`](Self::with_migration_lock_timeout)
+    /// bounds the wait for another runner instead.
+    pub fn with_migration_lock_wait_timeout(mut self, timeout: Duration) -> Self {
+        self.migration.set_lock_wait_timeout(timeout);
 
         self
     }

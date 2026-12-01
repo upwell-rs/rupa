@@ -39,6 +39,8 @@ struct Sqlx<DB: Backend> {
     runtime: Runtime,
     spec: Spec,
     reconnect: fn(&mut Sqlx<DB>),
+    /// Sets a lock wait and, where the engine has one, a statement limit.
+    bound: fn(SqlxExecutor<DB>, Duration, Duration) -> SqlxExecutor<DB>,
 }
 
 impl<DB: Backend> Sqlx<DB>
@@ -114,6 +116,10 @@ where
     fn connect(&self) -> SqlxExecutor<DB> {
         self.inspector()
             .with_migration_lock_timeout(Duration::from_millis(250))
+    }
+
+    fn bounded(&self, lock_wait: Duration, statement: Duration) -> Option<SqlxExecutor<DB>> {
+        Some((self.bound)(self.connect(), lock_wait, statement))
     }
 
     fn block_on<F: Future>(&self, future: F) -> F::Output {

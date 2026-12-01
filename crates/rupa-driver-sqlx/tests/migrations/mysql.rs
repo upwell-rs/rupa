@@ -59,6 +59,7 @@ fn mysql() {
         runtime,
         spec: SPEC,
         reconnect: keep,
+        bound,
     };
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         asynchronous::run(&mut target);
@@ -102,4 +103,14 @@ fn mysql() {
     if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);
     }
+}
+
+/// A connection whose runs wait at most `lock_wait`; MySQL has no migration
+/// statement timeout, so `_statement` is unused.
+fn bound(
+    executor: SqlxExecutor<sqlx::MySql>,
+    lock_wait: Duration,
+    _statement: Duration,
+) -> SqlxExecutor<sqlx::MySql> {
+    executor.with_migration_lock_wait_timeout(lock_wait)
 }

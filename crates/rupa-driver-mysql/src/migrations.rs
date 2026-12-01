@@ -83,7 +83,7 @@ impl Io for MySqlExecutor {
     }
 
     fn batch(&mut self, sql: &str) -> Result<(), MySqlError> {
-        Ok(self.connection().query_drop(sql)?)
+        Ok(crate::run_text(self.connection(), sql)?)
     }
 
     fn clean(&mut self) -> Result<(), MySqlError> {
@@ -96,6 +96,23 @@ impl MySqlExecutor {
     /// whole seconds rounded up; zero tries once without waiting.
     pub fn with_migration_lock_timeout(mut self, timeout: Duration) -> Self {
         self.migration.lock_timeout = timeout;
+
+        self
+    }
+
+    /// Bounds each wait for a lock another session holds, once a migration
+    /// run holds the named lock: metadata locks, which DDL waits for, with
+    /// `lock_wait_timeout`, and InnoDB row locks with
+    /// `innodb_lock_wait_timeout`, both in whole seconds rounded up, from
+    /// one second to a year. The wait fails with a driver error of kind
+    /// `Timeout(Lock)` (MySQL error 1205). Set on the session and restored
+    /// when the run releases the lock. Unset by default. MySQL has no limit
+    /// on every statement (`max_execution_time` bounds read-only `SELECT`s
+    /// only), so there is no migration statement timeout.
+    /// [`with_migration_lock_timeout`](Self::with_migration_lock_timeout)
+    /// bounds the wait for another runner instead.
+    pub fn with_migration_lock_wait_timeout(mut self, timeout: Duration) -> Self {
+        self.migration.lock_wait_timeout = Some(timeout);
 
         self
     }

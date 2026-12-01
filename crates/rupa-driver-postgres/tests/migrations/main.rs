@@ -32,6 +32,14 @@ impl Harness for Pg {
     fn connect(&self) -> PgExecutor {
         PgExecutor::new(self.client()).with_migration_lock_timeout(Duration::from_millis(250))
     }
+
+    fn bounded(&self, lock_wait: Duration, statement: Duration) -> Option<PgExecutor> {
+        Some(
+            self.connect()
+                .with_migration_lock_wait_timeout(lock_wait)
+                .with_migration_statement_timeout(statement),
+        )
+    }
 }
 
 impl Target for Pg {

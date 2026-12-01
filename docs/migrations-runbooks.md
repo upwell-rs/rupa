@@ -48,6 +48,37 @@ Merged branches can leave a pending version below an installed one. Strict
 checked that it is independent of everything installed after it. Rupa
 cannot check that for you.
 
+## Bounding lock waits and slow statements
+
+A migration that needs a lock an application transaction holds, an
+`ALTER TABLE` behind a long report for example, waits for it. On PostgreSQL
+every later query on that table then queues behind the `ALTER TABLE`, so a
+wait can stall the application. Bound it on the migration executor:
+
+```rust
+let session = PgExecutor::new(client)
+    .with_migration_lock_wait_timeout(Duration::from_secs(5))
+    .with_migration_statement_timeout(Duration::from_secs(300));
+```
+
+- Pick a lock wait of a few seconds: long enough for ordinary transactions
+  to finish, short enough that queued application queries survive it.
+- Pick a statement limit longer than the slowest statement you expect. A
+  backfill that runs into it fails; split it instead of raising the limit
+  until it fits.
+- PostgreSQL alone has the statement limit. MySQL waits whole seconds and,
+  like SQLite, has only the lock wait.
+
+The run restores the connection's own settings when it ends. When a limit
+fails a migration:
+
+- **Transactional attempt.** It rolled back and is journaled `failed`. Find
+  the session that held the lock (`pg_stat_activity` and `pg_locks`, or
+  `performance_schema.metadata_locks` on MySQL), then rerun `apply`.
+- **Nontransactional attempt.** `apply` exits `5`. Settle it as an
+  [uncertain attempt](#uncertain-attempts-exit-5): the statement that timed
+  out changed nothing, but the statements before it ran.
+
 ## Busy targets and stale SQLite claims (exit 4)
 
 On PostgreSQL and MySQL, a live session holds the target's lock: another

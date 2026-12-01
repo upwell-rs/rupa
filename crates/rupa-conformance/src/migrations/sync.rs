@@ -1,6 +1,7 @@
 //! The cases against `rupa::migrate::sync`.
 
 use std::convert::Infallible;
+use std::time::Duration;
 
 use rupa::Executor as Connection;
 use rupa::migrate::Catalog;
@@ -18,6 +19,16 @@ pub trait Harness: Target {
     /// Opens an independent connection to the target. Lock waits should be
     /// short, since exclusion cases expect a busy competitor to give up.
     fn connect(&self) -> Self::Session;
+
+    /// Opens a connection like [`connect`](Self::connect) whose migration
+    /// runs wait at most `lock_wait` for locks other sessions hold and let
+    /// each statement run at most `statement`, where the engine has such a
+    /// limit; `None` when the harness does not cover session timeouts.
+    fn bounded(&self, lock_wait: Duration, statement: Duration) -> Option<Self::Session> {
+        let _ = (lock_wait, statement);
+
+        None
+    }
 }
 
 /// A sync call is its own result.
@@ -72,6 +83,8 @@ mod reversal;
 mod schema;
 #[path = "cases/snapshots.rs"]
 mod snapshots;
+#[path = "cases/timeouts.rs"]
+mod timeouts;
 
 /// Runs `command` through the operator commands, connecting to `h`.
 fn operate<'c, H: Harness, M: Migration<H::Session>>(

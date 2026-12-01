@@ -31,6 +31,11 @@ impl Harness for My {
             .expect("connect")
             .with_migration_lock_timeout(Duration::from_millis(250))
     }
+
+    /// MySQL has no migration statement timeout, so `_statement` is unused.
+    fn bounded(&self, lock_wait: Duration, _statement: Duration) -> Option<MySqlExecutor> {
+        Some(self.connect().with_migration_lock_wait_timeout(lock_wait))
+    }
 }
 
 impl Target for My {

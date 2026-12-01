@@ -72,6 +72,7 @@ fn sqlite() {
         runtime: Runtime::new().expect("tokio runtime"),
         spec: SPEC,
         reconnect: fresh,
+        bound,
     };
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         asynchronous::run(&mut target);
@@ -106,4 +107,14 @@ fn sqlite() {
     if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);
     }
+}
+
+/// A connection whose runs wait at most `lock_wait`; SQLite has no
+/// statement limit.
+fn bound(
+    executor: SqlxExecutor<sqlx::Sqlite>,
+    lock_wait: Duration,
+    _: Duration,
+) -> SqlxExecutor<sqlx::Sqlite> {
+    executor.with_migration_lock_wait_timeout(lock_wait)
 }

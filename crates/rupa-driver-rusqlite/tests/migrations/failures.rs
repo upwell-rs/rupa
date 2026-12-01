@@ -190,3 +190,52 @@ fn release_restores_the_connection_busy_timeout() {
     assert_eq!(during, 5000, "the runner waits its own lock timeout");
     assert_eq!(busy_timeout(&mut session), 1234);
 }
+
+/// The lock wait bounds each attempt's writer lock once the run owns the
+/// target, well inside the lock timeout that bounded the first acquisition,
+/// and release restores the connection's own `busy_timeout`.
+#[test]
+fn the_lock_wait_timeout_bounds_attempts_and_is_restored() {
+    let target = DatabaseFile::new();
+    let busy_timeout = |session: &mut rupa_driver_rusqlite::SqliteExecutor| -> i64 {
+        session
+            .connection()
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+            .expect("busy_timeout")
+    };
+    let mut session = target
+        .session()
+        .with_migration_lock_wait_timeout(std::time::Duration::from_millis(50));
+    let holder = target.connection();
+
+    session
+        .connection()
+        .execute_batch("PRAGMA busy_timeout = 1234")
+        .expect("application busy_timeout");
+    session
+        .acquire("primary", VersionScheme::Numbered)
+        .expect("acquire");
+
+    let during = busy_timeout(&mut session);
+
+    holder
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("hold the writer lock");
+
+    let started = std::time::Instant::now();
+    let begun = sqlite::sync::begin_migration(&mut session, Policy::TransactionalRequired);
+    let waited = started.elapsed();
+
+    holder
+        .execute_batch("ROLLBACK")
+        .expect("release the writer lock");
+    session.release().expect("release");
+
+    assert_eq!(during, 50, "the run waits its lock wait timeout");
+    assert!(matches!(begun, Err(Error::Busy)), "{begun:?}");
+    assert!(
+        waited < std::time::Duration::from_secs(2),
+        "the attempt gave up after {waited:?}, not the five-second lock timeout"
+    );
+    assert_eq!(busy_timeout(&mut session), 1234);
+}
