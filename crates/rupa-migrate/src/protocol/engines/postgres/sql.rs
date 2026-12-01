@@ -46,7 +46,7 @@ pub const DESCRIBE: &str = "
            pg_catalog.current_schema()";
 
 /// The session's `standard_conforming_strings`, read again before each
-/// script.
+/// script and each later statement of an autocommit script.
 pub const STANDARD_STRINGS: &str =
     "SELECT pg_catalog.current_setting('standard_conforming_strings')";
 

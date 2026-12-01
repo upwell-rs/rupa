@@ -1392,7 +1392,10 @@ session-level `SET`, `set_config`, `RESET`, `DISCARD`, `LISTEN` and `UNLISTEN`
 and `UPDATE pg_settings`: the session checks the setting when it starts, and
 turning it off would make the server read strings differently; a dollar-quoted
 body can still turn it off, so the session reads it again before each script
-and refuses the script, unsplit and unsent, with the same error), psql
+and refuses the script, unsplit and unsent, with the same error; a
+nontransactional script sends its statements one at a time, so the session
+also reads it before each later statement and stops there, leaving the attempt
+uncertain), psql
 backslash commands and `COPY` from stdin or to stdout,
 advisory lock functions, `_rupa_`-prefixed names, `U&"…"` identifiers, whose
 escapes could spell any of those names (`ScriptRule::UnicodeIdentifier`; `U&'…'`

@@ -443,12 +443,31 @@ macro_rules! steps {
                 let statements = crate::split_script(sql, DialectId::Postgres)
                     .map_err(|e| Error::Validation(e.into()))?;
 
-                for statement in statements {
+                for (index, statement) in statements.into_iter().enumerate() {
+                    // The script was split under standard strings, which
+                    // [`script`] checked before the first statement. Each
+                    // statement runs on its own, so one (a `DO` body, a
+                    // function) can turn the setting off before the server
+                    // parses the next: read it again first.
+                    if index > 0 {
+                        check_standard_strings(io) $($await)*?;
+                    }
+
                     io.state().dispatch();
                     batch(io, &sql[statement]) $($await)*?;
                 }
 
                 Ok(())
+            }
+
+            /// Refuses to go on unless the session's
+            /// `standard_conforming_strings` is still `on`.
+            $($async)* fn check_standard_strings<T: Io<State = State>>(
+                io: &mut T,
+            ) -> Result<(), Error<T::Error>> {
+                let setting = scalar(io, sql::STANDARD_STRINGS, &[], SqlType::Text) $($await)*?;
+
+                standard_strings(text(setting).as_deref())
             }
 
             /// Takes the advisory lock and validates or creates the journal.
@@ -693,7 +712,10 @@ macro_rules! steps {
             /// statement by statement in autocommit. Before splitting or
             /// sending anything, reads `standard_conforming_strings` again:
             /// the session checked it when it started, but a `DO` body may
-            /// have changed it since.
+            /// have changed it since. In autocommit it reads it again before
+            /// each later statement too; a transactional script needs no
+            /// more, since PostgreSQL parses a whole simple-query batch
+            /// before it runs any of it.
             pub $($async)* fn script<T: Io<State = State>>(
                 io: &mut T,
                 sql: &str,
@@ -702,9 +724,7 @@ macro_rules! steps {
                     .user_state()
                     .map_err(|state| Error::Database(state.into()))?;
 
-                let setting = scalar(io, sql::STANDARD_STRINGS, &[], SqlType::Text) $($await)*?;
-
-                standard_strings(text(setting).as_deref())?;
+                check_standard_strings(io) $($await)*?;
 
                 let autocommit = matches!(io.state().body, Some(Body::Autocommit { .. }));
                 let result = if autocommit {
