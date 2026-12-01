@@ -101,6 +101,8 @@ pub mod __macro_support {
     };
     pub use crate::query::Query;
     pub use crate::repo::DynRepository;
+    #[cfg(feature = "async")]
+    pub use crate::repo::RepoFuture;
     pub use crate::row::Row;
     pub use crate::tx::TxOptions;
     pub use crate::value::Value;
@@ -153,6 +155,8 @@ pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult, 
 #[cfg(all(feature = "dynamic", feature = "async"))]
 pub use registry::{Database, Driver, Registry};
 pub use repo::DynRepository;
+#[cfg(feature = "async")]
+pub use repo::RepoFuture;
 pub use row::{Row, RowCursor};
 pub use security::{SecureTx, SecurityContext};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};

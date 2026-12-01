@@ -1,0 +1,7 @@
+error: `#[repository]` applies to a trait, or to an `impl Trait for Type` block
+ --> tests/ui/repo_not_a_trait.rs:3:1
+  |
+3 | #[repository]
+  | ^^^^^^^^^^^^^
+  |
+  = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)

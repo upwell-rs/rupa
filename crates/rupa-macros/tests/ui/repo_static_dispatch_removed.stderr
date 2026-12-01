@@ -1,0 +1,5 @@
+error: `static_dispatch` was removed: every repository is dyn-compatible, and concrete `{Trait}Repo` values already return unboxed futures
+ --> tests/ui/repo_static_dispatch_removed.rs:8:14
+  |
+8 | #[repository(static_dispatch)]
+  |              ^^^^^^^^^^^^^^^
