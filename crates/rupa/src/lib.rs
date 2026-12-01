@@ -110,6 +110,7 @@ pub use rupa_core::error::{
     DecodeError, DslError, ErrorKind, ResultError, RowError, SourceError, TimeoutKind, TxError,
 };
 pub use rupa_core::exec::{ExecError, Outcome};
+pub use rupa_core::fetch::{self, Batch};
 pub use rupa_core::lock;
 pub use rupa_core::pool::PoolStatus;
 #[cfg(feature = "dynamic")]
@@ -192,20 +193,20 @@ pub mod drivers {
 
 /// The names most code needs: `use rupa::prelude::*`.
 ///
-/// It also brings each enabled mode's `Executor`, `Transaction`,
+/// It also brings each enabled mode's `Executor`, `Portal`, `Transaction`,
 /// `Transactional` and `SecureTransactional` into scope anonymously, so
-/// `.begin()`, `.execute(..)` and `.commit()` work on sync and async
-/// executors alike, whichever modes the build turns on. The names stay out
-/// of scope: bounds and types name them through `rupa::sync` or
+/// `.begin()`, `.execute(..)`, `.rows(..)` and `.commit()` work on sync and
+/// async executors alike, whichever modes the build turns on. The names stay
+/// out of scope: bounds and types name them through `rupa::sync` or
 /// `rupa::asynchronous` (`E: rupa::sync::Transactional`).
 pub mod prelude {
     #[cfg(feature = "async")]
     pub use crate::asynchronous::{
-        Executor as _, SecureTransactional as _, Transaction as _, Transactional as _,
+        Executor as _, Portal as _, SecureTransactional as _, Transaction as _, Transactional as _,
     };
     #[cfg(feature = "sync")]
     pub use crate::sync::{
-        Executor as _, SecureTransactional as _, Transaction as _, Transactional as _,
+        Executor as _, Portal as _, SecureTransactional as _, Transaction as _, Transactional as _,
     };
     pub use rupa_core::error::DatabaseError;
     pub use rupa_core::prelude::*;

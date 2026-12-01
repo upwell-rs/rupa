@@ -4,6 +4,11 @@
 //!
 //! Cases are written once, against the async [`Executor`]. Sync drivers run them
 //! through [`Blocking`], which still calls the driver's own `Executor::execute`.
+//!
+//! Streamed results are the exception: `Blocking` does not stream, so the
+//! `rows_*` cases ([`rows`]) are emitted for both modes, and sync drivers
+//! run theirs on a [`SyncHarness`] ([`run_rows_sync`]) next to the async
+//! [`run_rows`].
 
 pub mod cancelled_tx;
 pub mod concurrent;
@@ -14,6 +19,7 @@ mod joins;
 pub mod locks;
 #[cfg(feature = "migrations")]
 pub mod migrations;
+pub mod rows;
 pub mod scripts;
 pub mod shared_tx;
 pub mod write_intent;
@@ -55,6 +61,62 @@ pub trait Harness {
 }
 
 pub use rupa::asynchronous::Blocking;
+
+/// The sync counterpart of [`Harness`], for the cases a sync driver must run
+/// on its own executor rather than through [`Blocking`]: streamed results.
+pub trait SyncHarness {
+    type Exec: rupa::sync::Portal + rupa::sync::Transactional;
+
+    /// Drops and recreates the conformance tables, empty.
+    fn reset(&mut self);
+
+    fn exec(&mut self) -> &mut Self::Exec;
+}
+
+/// Runs the streamed-result cases (`rows_*`) on an async executor.
+pub async fn run_rows<H: Harness>(h: &mut H)
+where
+    H::Exec: rupa::asynchronous::Portal + Transactional,
+    for<'e> <H::Exec as Transactional>::Tx<'e>: rupa::asynchronous::Portal,
+{
+    macro_rules! cases {
+        ($($case:ident),* $(,)?) => {$(
+            h.reset().await;
+            eprintln!("conformance {}", stringify!($case));
+            rows::asynchronous::$case(h.exec()).await;
+        )*};
+    }
+    cases!(
+        rows_read_every_row_in_order,
+        rows_in_batches,
+        rows_of_an_empty_result,
+        rows_make_the_executor_busy,
+        rows_dropped_early_free_the_executor,
+        rows_in_a_transaction,
+    );
+}
+
+/// Runs the streamed-result cases (`rows_*`) on a sync executor.
+pub fn run_rows_sync<H: SyncHarness>(h: &mut H)
+where
+    for<'e> <H::Exec as rupa::sync::Transactional>::Tx<'e>: rupa::sync::Portal,
+{
+    macro_rules! cases {
+        ($($case:ident),* $(,)?) => {$(
+            h.reset();
+            eprintln!("conformance {}", stringify!($case));
+            rows::sync::$case(h.exec());
+        )*};
+    }
+    cases!(
+        rows_read_every_row_in_order,
+        rows_in_batches,
+        rows_of_an_empty_result,
+        rows_make_the_executor_busy,
+        rows_dropped_early_free_the_executor,
+        rows_in_a_transaction,
+    );
+}
 
 /// Runs every case, each on a freshly reset schema. The case name is printed
 /// before it runs, so a failure's captured output says which case it was.

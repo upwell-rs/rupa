@@ -2,14 +2,19 @@
 //! anonymously. With `sync` and `async` both enabled and nothing else
 //! imported, every method call below must resolve to exactly one mode's
 //! trait: on executors, on `&E` and `Arc<E>` of them (whose forwarding impls
-//! exist in both modes), on transactions and inside generic functions.
+//! exist in both modes), on transactions and inside generic functions,
+//! streaming with `.rows(..)` included.
 #![cfg(all(feature = "sync", feature = "async", feature = "memory"))]
 
+use std::fmt::Debug;
+use std::future::poll_fn;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use rupa::asynchronous::Blocking;
 use rupa::drivers::memory::{AsyncMemoryDb, MemoryDb};
 use rupa::dsl::caps::NativeRls;
+use rupa::fetch::Stream;
 use rupa::prelude::*;
 use rupa::{Dialect, DialectId, SecurityContext, Supports};
 
@@ -40,6 +45,24 @@ fn sync_db() -> MemoryDb {
 
 fn async_db() -> AsyncMemoryDb {
     sync_db().into_async()
+}
+
+fn streamed() -> Query<impl Iterator<Item = Note> + Stream<Item = Note>> {
+    select::<Note>().order_by(Note::ID.asc()).streamed()
+}
+
+fn streamed_ids<E: Debug>(rows: impl Iterator<Item = Result<Note, E>>) -> Vec<i64> {
+    rows.map(|note| note.expect("row reads").id).collect()
+}
+
+async fn polled_ids<E: Debug>(mut rows: impl Stream<Item = Result<Note, E>> + Unpin) -> Vec<i64> {
+    let mut ids = Vec::new();
+
+    while let Some(note) = poll_fn(|cx| Pin::new(&mut rows).poll_next(cx)).await {
+        ids.push(note.expect("row reads").id);
+    }
+
+    ids
 }
 
 fn sync_ids<E: rupa::sync::Executor>(e: &E) -> Vec<i64> {
@@ -212,6 +235,63 @@ fn async_executor_methods_resolve_to_the_async_traits() {
 
     assert_eq!(async_ids(&db), [1, 2, 4]);
     assert_eq!(async_ids(&shared), [1]);
+}
+
+#[test]
+fn rows_resolve_to_each_modes_portal() {
+    let sync = sync_db();
+    let asynchronous = async_db();
+
+    add(1).execute(&sync).expect("insert on the sync executor");
+    pollster::block_on(add(1).execute(&asynchronous)).expect("insert on the async executor");
+
+    let sync_shared = Arc::new(sync.clone());
+    let sync_tx = sync.begin().expect("sync begin");
+
+    assert_eq!(streamed_ids(sync.rows(streamed())), [1], "sync executor");
+    assert_eq!(
+        streamed_ids((&&sync).rows(streamed())),
+        [1],
+        "&E of a sync executor"
+    );
+    assert_eq!(
+        streamed_ids(sync_shared.rows(streamed())),
+        [1],
+        "Arc<E> of a sync executor"
+    );
+    assert_eq!(
+        streamed_ids(sync_tx.rows(streamed())),
+        [1],
+        "sync transaction"
+    );
+    sync_tx.commit().expect("sync commit");
+
+    pollster::block_on(async {
+        let async_shared = Arc::new(asynchronous.clone());
+        let async_tx = asynchronous.begin().await.expect("async begin");
+
+        assert_eq!(
+            polled_ids(asynchronous.rows(streamed())).await,
+            [1],
+            "async executor"
+        );
+        assert_eq!(
+            polled_ids((&&asynchronous).rows(streamed())).await,
+            [1],
+            "&E of an async executor"
+        );
+        assert_eq!(
+            polled_ids(async_shared.rows(streamed())).await,
+            [1],
+            "Arc<E> of an async executor"
+        );
+        assert_eq!(
+            polled_ids(async_tx.rows(streamed())).await,
+            [1],
+            "async transaction"
+        );
+        async_tx.commit().await.expect("async commit");
+    });
 }
 
 #[test]

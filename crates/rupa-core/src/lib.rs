@@ -4,7 +4,8 @@
 //! Execution comes in two modes with the same names: `sync` (feature
 //! `sync`) and `asynchronous` (feature `async`). Each defines its
 //! `Executor`, `Transaction`, `Transactional`, `TxConnection`, `Tx`, `Pool`,
-//! `OwnedTx`, `Connect` and `SecureTransactional`. With neither feature,
+//! `OwnedTx`, `Connect`, `SecureTransactional` and `Portal` (streamed
+//! results, see [`fetch`]). With neither feature,
 //! only the sans-IO layer is built.
 
 #![warn(missing_docs)]
@@ -30,11 +31,14 @@ mod erased;
 pub mod error;
 pub mod exec;
 pub mod expr;
+pub mod fetch;
 pub mod ir;
 pub mod join;
 pub mod key;
 pub mod lock;
 pub mod pool;
+#[cfg(any(feature = "sync", feature = "async"))]
+mod portal;
 pub mod query;
 #[cfg(all(feature = "dynamic", feature = "async"))]
 pub mod registry;
@@ -144,6 +148,7 @@ pub use exec::{Immediate, now};
 pub use expr::{
     CastTarget, Expr, ExprOps, IntoCondition, IntoExpr, IntoOperand, JsonPath, bind, json,
 };
+pub use fetch::Batch;
 pub use join::{
     Admits, At, Fwd, Has, Inner, IntoJoined, JoinBuilder, JoinOnto, JoinPart, JoinTo, Joined, Left,
     OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced, RefersTo, Rel, Rev, Source, Sources,

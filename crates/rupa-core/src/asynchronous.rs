@@ -11,6 +11,7 @@ pub use crate::exec::asynchronous::Executor;
 pub use crate::exec::blocking::Blocking;
 pub use crate::lock::asynchronous::{Locking, SessionLock, SessionLocking};
 pub use crate::pool::asynchronous::{Connect, OwnedTx, Pool, SingleConnection};
+pub use crate::portal::asynchronous::Portal;
 pub use crate::security::asynchronous::SecureTransactional;
 pub use crate::tx::asynchronous::{Transaction, Transactional, Tx, TxConnection};
 

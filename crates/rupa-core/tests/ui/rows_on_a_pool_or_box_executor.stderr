@@ -1,0 +1,75 @@
+error[E0277]: `rupa_core::sync::BoxExecutor` can't stream rows
+ --> tests/ui/rows_on_a_pool_or_box_executor.rs:9:32
+  |
+9 |     let _ = sync::Portal::rows(executor, select::<User>().streamed());
+  |             ------------------ ^^^^^^^^ pools, `Database` and `BoxExecutor` don't stream
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = help: the trait `rupa_core::sync::Portal` is not implemented for `rupa_core::sync::BoxExecutor`
+  = note: stream from a transaction or a checked-out connection: `pool.begin()?.rows(query)`
+  = help: the following other types implement trait `rupa_core::sync::Portal`:
+            &E
+            &mut E
+            Arc<E>
+            Box<E>
+            Pooled<G>
+            Rc<E>
+            SecureTx<T>
+            rupa_core::sync::Tx<C>
+
+error[E0277]: `rupa_core::sync::BoxExecutor` can't stream rows
+ --> tests/ui/rows_on_a_pool_or_box_executor.rs:9:13
+  |
+9 |     let _ = sync::Portal::rows(executor, select::<User>().streamed());
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ pools, `Database` and `BoxExecutor` don't stream
+  |
+  = help: the trait `rupa_core::sync::Portal` is not implemented for `rupa_core::sync::BoxExecutor`
+  = note: stream from a transaction or a checked-out connection: `pool.begin()?.rows(query)`
+  = help: the following other types implement trait `rupa_core::sync::Portal`:
+            &E
+            &mut E
+            Arc<E>
+            Box<E>
+            Pooled<G>
+            Rc<E>
+            SecureTx<T>
+            rupa_core::sync::Tx<C>
+
+error[E0277]: `SingleConnection<E>` can't stream rows
+  --> tests/ui/rows_on_a_pool_or_box_executor.rs:13:40
+   |
+13 |     let _ = asynchronous::Portal::rows(pool, select::<User>().streamed());
+   |             -------------------------- ^^^^ pools, `Database`, `BoxExecutor` and `Blocking` don't stream
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = help: the trait `rupa_core::asynchronous::Portal` is not implemented for `SingleConnection<E>`
+   = note: stream from a transaction or a checked-out connection: `pool.begin().await?.rows(query)`
+   = help: the following other types implement trait `rupa_core::asynchronous::Portal`:
+             &E
+             &mut E
+             Arc<E>
+             Box<E>
+             Pooled<G>
+             Rc<E>
+             SecureTx<T>
+             rupa_core::asynchronous::Tx<C>
+
+error[E0277]: `SingleConnection<E>` can't stream rows
+  --> tests/ui/rows_on_a_pool_or_box_executor.rs:13:13
+   |
+13 |     let _ = asynchronous::Portal::rows(pool, select::<User>().streamed());
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ pools, `Database`, `BoxExecutor` and `Blocking` don't stream
+   |
+   = help: the trait `rupa_core::asynchronous::Portal` is not implemented for `SingleConnection<E>`
+   = note: stream from a transaction or a checked-out connection: `pool.begin().await?.rows(query)`
+   = help: the following other types implement trait `rupa_core::asynchronous::Portal`:
+             &E
+             &mut E
+             Arc<E>
+             Box<E>
+             Pooled<G>
+             Rc<E>
+             SecureTx<T>
+             rupa_core::asynchronous::Tx<C>
