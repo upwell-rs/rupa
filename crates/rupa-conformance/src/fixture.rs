@@ -109,7 +109,9 @@ pub struct Review {
 }
 
 /// A label of an [`Item`], whose foreign key every schema declares (the
-/// memory backend enforces it once told to), for constraint errors.
+/// memory backend enforces it once told to), for constraint errors. The SQL
+/// schemas also check that the name is not empty
+/// (`labels_name_not_empty`), which the memory backend does not.
 #[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable, Deletable)]
 #[entity(table = "labels", schema = "conformance")]
 pub struct Label {
@@ -310,7 +312,8 @@ CREATE TABLE conformance.entries (
 CREATE TABLE conformance.labels (
     id      bigint PRIMARY KEY,
     item_id bigint NOT NULL REFERENCES conformance.items (id),
-    name    text NOT NULL
+    name    text NOT NULL,
+    CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
 "#;
 
@@ -391,7 +394,8 @@ CREATE TABLE conformance.labels (
     id      BIGINT PRIMARY KEY,
     item_id BIGINT NOT NULL,
     name    VARCHAR(255) NOT NULL,
-    CONSTRAINT labels_item FOREIGN KEY (item_id) REFERENCES conformance.items (id)
+    CONSTRAINT labels_item FOREIGN KEY (item_id) REFERENCES conformance.items (id),
+    CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
 "#;
 
@@ -482,7 +486,8 @@ CREATE TABLE conformance.entries (
 CREATE TABLE conformance.labels (
     id      INTEGER PRIMARY KEY,
     item_id INTEGER NOT NULL REFERENCES items (id),
-    name    TEXT NOT NULL
+    name    TEXT NOT NULL,
+    CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
 "#;
 

@@ -1,8 +1,8 @@
 //! `MemoryDb::foreign_keys`: declared references enforced, opt-in, per
 //! statement.
 
-use rupa::ErrorKind;
 use rupa::prelude::*;
+use rupa::{ConstraintKind, ErrorKind};
 use rupa_core::exec::ExecError;
 use rupa_driver_memory::{MemoryDb, MemoryError};
 
@@ -102,7 +102,7 @@ fn assert_violation(r: Result<u64, MemoryError>) {
         matches!(e, MemoryError::ForeignKeyViolation(_)),
         "a foreign key violation, got {e:?}"
     );
-    assert_eq!(e.kind(), ErrorKind::ForeignKeyViolation);
+    assert_eq!(e.kind(), ErrorKind::Constraint(ConstraintKind::ForeignKey));
 }
 
 #[test]

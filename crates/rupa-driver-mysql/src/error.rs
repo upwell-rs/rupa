@@ -1,7 +1,7 @@
 //! The driver's error type.
 
 use mysql::DriverError;
-use rupa_core::ErrorKind;
+use rupa_core::{ConnectionKind, ErrorKind, TimeoutKind};
 
 rupa_sql::driver_error! {
     /// Everything that can go wrong running a statement on MySQL.
@@ -20,14 +20,26 @@ rupa_sql::driver_error! {
 /// The server's error number, or what the client saw of the connection.
 fn kind(e: &mysql::Error) -> ErrorKind {
     match e {
-        mysql::Error::MySqlError(e) => rupa_sql::error_kind::mysql(e.code),
-        mysql::Error::IoError(e) if e.kind() == std::io::ErrorKind::TimedOut => ErrorKind::Timeout,
-        mysql::Error::DriverError(DriverError::ConnectTimeout | DriverError::Timeout) => {
-            ErrorKind::Timeout
-        }
-        mysql::Error::IoError(_)
-        | mysql::Error::CodecError(_)
-        | mysql::Error::DriverError(DriverError::CouldNotConnect(_)) => ErrorKind::Connection,
+        mysql::Error::MySqlError(e) => rupa_sql::error_kind::mysql(e.code, &e.state),
+        mysql::Error::IoError(e) => rupa_sql::error_kind::io(e.kind()),
+        mysql::Error::DriverError(e) => driver_kind(e),
+        #[cfg(feature = "tls-rustls")]
+        mysql::Error::TlsError(_) => ErrorKind::Connection(ConnectionKind::Tls),
+        mysql::Error::CodecError(_) => ErrorKind::Connection(ConnectionKind::Any),
+        _ => ErrorKind::Other,
+    }
+}
+
+/// What the client itself saw go wrong.
+fn driver_kind(e: &DriverError) -> ErrorKind {
+    match e {
+        DriverError::ConnectTimeout => ErrorKind::Timeout(TimeoutKind::Connect),
+        DriverError::Timeout => ErrorKind::Timeout(TimeoutKind::Pool),
+        DriverError::CouldNotConnect(_) => ErrorKind::Connection(ConnectionKind::Refused),
+        DriverError::TlsNotSupported => ErrorKind::Connection(ConnectionKind::Tls),
+        DriverError::UnknownAuthPlugin(_)
+        | DriverError::OldMysqlPasswordDisabled
+        | DriverError::CleartextPluginDisabled => ErrorKind::Connection(ConnectionKind::Auth),
         _ => ErrorKind::Other,
     }
 }

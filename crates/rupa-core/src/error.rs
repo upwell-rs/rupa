@@ -11,7 +11,7 @@ mod kind;
 mod tests;
 
 pub use boxed::DatabaseError;
-pub use kind::ErrorKind;
+pub use kind::{ConflictKind, ConnectionKind, ConstraintKind, ErrorKind, TimeoutKind};
 
 /// A value could not be decoded into the requested Rust type.
 #[derive(Debug, Clone, PartialEq)]
@@ -180,7 +180,7 @@ pub enum TxError {
     /// Waiting for an advisory lock timed out: a `*_with_timeout` wait ran
     /// out, or MySQL's `GET_LOCK` gave up. A wait without a timeout that
     /// PostgreSQL's session `lock_timeout` ends is a driver error instead
-    /// (SQLSTATE `55P03`, of [`ErrorKind::Timeout`]).
+    /// (SQLSTATE `55P03`, of [`TimeoutKind::Lock`]).
     #[error("timed out waiting for advisory lock {key}")]
     LockTimeout {
         /// The lock waited for.
@@ -223,11 +223,11 @@ pub enum TxError {
 }
 
 impl TxError {
-    /// [`ErrorKind::Timeout`] for an advisory-lock wait that ran out
+    /// [`TimeoutKind::Lock`] for an advisory-lock wait that ran out
     /// ([`TxError::LockTimeout`]), [`ErrorKind::Other`] for the rest.
     pub fn kind(&self) -> ErrorKind {
         match self {
-            TxError::LockTimeout { .. } => ErrorKind::Timeout,
+            TxError::LockTimeout { .. } => ErrorKind::Timeout(TimeoutKind::Lock),
             _ => ErrorKind::Other,
         }
     }

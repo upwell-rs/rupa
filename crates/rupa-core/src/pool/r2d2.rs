@@ -105,7 +105,11 @@ macro_rules! r2d2_pool {
                 self.pool
                     .get()
                     .map($crate::pool::Pooled::new)
-                    .map_err(|e| $error::Pool(::std::boxed::Box::new(e)))
+                    .map_err(|e| {
+                        $error::Pool(::std::boxed::Box::new(
+                            $crate::pool::CheckoutError::timed_out(e),
+                        ))
+                    })
             }
 
             fn status(&self) -> $crate::pool::PoolStatus {

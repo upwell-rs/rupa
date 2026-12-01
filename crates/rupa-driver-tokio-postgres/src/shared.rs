@@ -12,7 +12,7 @@ use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::lock::LockState;
 use rupa_core::row::RowCursor;
-use rupa_core::{ErrorKind, RowError, SqlType, Value};
+use rupa_core::{ConnectionKind, ErrorKind, RowError, SqlType, Value};
 use tokio_postgres::error::SqlState;
 
 rupa_sql::driver_error! {
@@ -27,22 +27,29 @@ rupa_sql::driver_error! {
     // Only an error the server sent back carries its answer.
     outcome_unknown = |e: &tokio_postgres::Error| e.as_db_error().is_none();
     kind = kind;
+    constraint = |e: &tokio_postgres::Error| e.as_db_error()?.constraint();
+    table = |e: &tokio_postgres::Error| e.as_db_error()?.table();
+    column = |e: &tokio_postgres::Error| e.as_db_error()?.column();
 }
 
-/// The SQLSTATE of an error the server sent back; a closed connection or an
-/// I/O failure is `Connection` (`Timeout` when the I/O timed out).
+/// The SQLSTATE of an error the server sent back; a closed connection is
+/// `Connection(Closed)`, and an I/O or TLS failure is classified by its
+/// [`io::ErrorKind`](std::io::ErrorKind).
 fn kind(e: &tokio_postgres::Error) -> ErrorKind {
-    if let Some(code) = e.code() {
-        return rupa_sql::error_kind::postgres(code.code());
+    if let Some(db) = e.as_db_error() {
+        return rupa_sql::error_kind::postgres(db.code().code(), db.message());
     }
 
     if e.is_closed() {
-        return ErrorKind::Connection;
+        return ErrorKind::Connection(ConnectionKind::Closed);
     }
 
     match e.source().and_then(|s| s.downcast_ref::<std::io::Error>()) {
-        Some(io) if io.kind() == std::io::ErrorKind::TimedOut => ErrorKind::Timeout,
-        Some(_) => ErrorKind::Connection,
+        #[cfg(feature = "tls-rustls")]
+        Some(io) if io.get_ref().is_some_and(|e| e.is::<rustls::Error>()) => {
+            ErrorKind::Connection(ConnectionKind::Tls)
+        }
+        Some(io) => rupa_sql::error_kind::io(io.kind()),
         None => ErrorKind::Other,
     }
 }

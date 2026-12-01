@@ -13,9 +13,9 @@
 
 use std::sync::Arc;
 
-use rupa::ErrorKind;
 use rupa::drivers::memory::MemoryDb;
 use rupa::prelude::*;
+use rupa::{ConstraintKind, ErrorKind};
 
 #[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable)]
 #[entity(table = "accounts", unique_keys(email))]
@@ -72,7 +72,9 @@ impl Signups {
         });
 
         match created {
-            Err(SignupError::Database(e)) if e.kind() == ErrorKind::UniqueViolation => {
+            Err(SignupError::Database(e))
+                if e.kind() == ErrorKind::Constraint(ConstraintKind::Unique) =>
+            {
                 Err(SignupError::Taken)
             }
             created => created,

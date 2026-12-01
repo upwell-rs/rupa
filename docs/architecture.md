@@ -116,8 +116,11 @@ For each method:
   `From<rupa::DatabaseError>`. Sync or async is decided by whether any method
   is `async`.
 - Each driver classifies its own errors (`ExecError::kind`: SQLSTATEs, MySQL
-  and SQLite codes, the memory backend's violations) into an `ErrorKind`, which
-  `rupa::DatabaseError` keeps once the driver error is boxed.
+  and SQLite codes, the memory backend's violations) into an `ErrorKind`
+  tree (`Constraint(Unique)`, `Conflict(Deadlock)`, `Timeout(Statement)`,
+  .., each group ending in `Any`), which `rupa::DatabaseError` keeps once the
+  driver error is boxed. The constraint, table and column the database
+  named stay borrowed from the driver error (`DatabaseError::constraint`).
 
 So the method body is roughly:
 

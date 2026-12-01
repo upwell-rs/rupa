@@ -114,6 +114,8 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_row_count_errors_have_their_kinds,
         case_a_duplicate_key_is_a_unique_violation,
         case_a_missing_reference_is_a_foreign_key_violation,
+        case_a_null_in_a_not_null_column_is_a_not_null_violation,
+        case_a_failed_check_is_a_check_violation,
     );
     cases!(
         joins:

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use deadpool::managed::{Manager, Metrics, Object, Pool, PoolBuilder, PoolError, RecycleError};
 
-use super::{PoolStatus, Pooled};
+use super::{CheckoutError, PoolStatus, Pooled};
 use crate::config::PoolConfig;
 use crate::tx::AsyncTxConnection;
 
@@ -139,6 +139,8 @@ where
             retention,
         })),
         Err(PoolError::Backend(e)) => Err(e),
+        Err(e @ PoolError::Timeout(_)) => Err(wrap(Box::new(CheckoutError::timed_out(e)))),
+        Err(e @ PoolError::Closed) => Err(wrap(Box::new(CheckoutError::closed(e)))),
         Err(e) => Err(wrap(Box::new(e))),
     }
 }

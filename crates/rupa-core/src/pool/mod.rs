@@ -39,6 +39,7 @@
 
 #[cfg(feature = "async")]
 mod asynchronous;
+mod checkout;
 mod connect;
 #[cfg(all(feature = "deadpool", feature = "async"))]
 pub mod deadpool;
@@ -60,6 +61,7 @@ pub use asynchronous::{AsyncPool, OwnedAsyncTx, SingleConnection};
 #[cfg(feature = "async")]
 #[doc(hidden)]
 pub use asynchronous::{begin_async, execute_async};
+pub use checkout::CheckoutError;
 #[cfg(feature = "async")]
 pub use connect::AsyncConnect;
 pub use connect::{Connect, SyncConnect};
