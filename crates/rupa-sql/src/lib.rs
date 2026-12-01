@@ -16,7 +16,9 @@
 #![warn(missing_docs)]
 
 use rupa_core::ir::{SourceId, Statement, TxStatement};
-use rupa_core::{ConflictError, Dialect, DialectId, DslError, KeyError, Query, SqlType, Value};
+use rupa_core::{
+    ConflictError, Dialect, DialectId, DslError, KeyError, Query, SourceError, SqlType, Value,
+};
 
 pub mod cache;
 pub mod ddl;
@@ -104,11 +106,22 @@ pub enum RenderError {
     /// which embed render errors, stay small.
     #[error(transparent)]
     Schema(Box<SchemaError>),
+    /// A column of a table other than the row source it names
+    /// ([`Statement::check_sources`]); nothing was rendered or sent. Boxed
+    /// like [`Schema`](Self::Schema).
+    #[error(transparent)]
+    Source(Box<SourceError>),
 }
 
 impl From<SchemaError> for RenderError {
     fn from(error: SchemaError) -> Self {
         Self::Schema(Box::new(error))
+    }
+}
+
+impl From<SourceError> for RenderError {
+    fn from(error: SourceError) -> Self {
+        Self::Source(Box::new(error))
     }
 }
 
@@ -121,8 +134,17 @@ fn syntax_for(dialect: &dyn Dialect) -> Result<&'static dyn writer::Syntax, Rend
     })
 }
 
-/// Renders a statement for `dialect`.
+/// Renders a statement for `dialect`. A column of a table other than the row
+/// source it names fails with [`RenderError::Source`]
+/// ([`Statement::check_sources`]).
 pub fn render(statement: &Statement, dialect: &dyn Dialect) -> Result<Rendered, RenderError> {
+    statement.check_sources()?;
+
+    render_checked(statement, dialect)
+}
+
+/// [`render`] of a statement whose sources were checked already.
+fn render_checked(statement: &Statement, dialect: &dyn Dialect) -> Result<Rendered, RenderError> {
     writer::Writer::new(dialect, syntax_for(dialect)?).statement(statement)
 }
 

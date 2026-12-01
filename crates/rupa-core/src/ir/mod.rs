@@ -8,12 +8,17 @@
 //!   statement can be rendered for any dialect or evaluated by the memory backend.
 //! - Column references name their source by [`SourceId`], not by table, and
 //!   projections are positional. Joins number their sources in order
-//!   ([`FromClause::Join`]).
+//!   ([`FromClause::Join`]). A column a typed handle wrote also records its
+//!   table, and [`Statement::check_sources`] refuses one whose table is not
+//!   its source's before any backend runs the statement.
 
 mod conflict;
 mod dsl;
 mod lock;
+mod sources;
 mod tx;
+
+use std::fmt;
 
 use crate::value::{SqlType, Value};
 
@@ -65,6 +70,17 @@ impl TableRef {
             schema: Some(schema),
             name,
         }
+    }
+}
+
+/// `schema.name`, or `name` in the default schema; unquoted, for messages.
+impl fmt::Display for TableRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(schema) = self.schema {
+            write!(f, "{schema}.")?;
+        }
+
+        f.write_str(self.name)
     }
 }
 
@@ -137,9 +153,17 @@ pub struct ColumnRef {
     pub source: SourceId,
     /// The column name.
     pub name: &'static str,
-    /// The table the column belongs to, when it came from an entity's typed
-    /// handle. Rendering, caching and evaluation never read it: it lets a
-    /// schema object refuse a column of another table.
+    /// The table the column belongs to, when it came from a typed handle
+    /// (an entity's, a `rupa::table!` marker's or [`Column::dynamic`]).
+    /// Rendering, caching and evaluation never read it: it lets
+    /// [`Statement::check_sources`] refuse a column of a table other than
+    /// its source's, and a schema object a column of another table.
+    ///
+    /// `None` (columns the builders write themselves, and
+    /// [`ColumnRef::new`] or [`ColumnRef::of`] by hand) is never refused:
+    /// the column is taken to belong to the source it names.
+    ///
+    /// [`Column::dynamic`]: crate::column::Column::dynamic
     pub table: Option<TableRef>,
 }
 
