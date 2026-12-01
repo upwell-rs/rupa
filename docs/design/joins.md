@@ -138,8 +138,13 @@ As built (step 2):
   without going through a handle refers to the first source. That is
   intended for filters added before the join, and it is still valid after
   one. It is also a known footgun: `col!(Order::total)` written without
-  `o.col(..)` is source 0, and the database then rejects `t0.total`. So the
-  mistake fails loudly, but only at run time.
+  `o.col(..)` is source 0. Where the first table had no such column, the
+  database rejected `t0.total`; where it had one (`id`), the query silently
+  read the wrong table. Since #94 every handle records its table and rupa
+  refuses a column whose table isn't its source's before anything is sent
+  (`Statement::check_sources`, `SourceError::ForeignColumn`). So the mistake
+  fails loudly on every backend, but still only at run time; the
+  compile-time check is the rest of #94 (`Expr<T, S>`).
 - **Closures return `Expr<bool>`,** not `impl IntoExpr<bool>`. With a generic
   return type the turbofish would have to be `::<Order, _>`. With `Expr<bool>`
   it is just `::<Order>`.

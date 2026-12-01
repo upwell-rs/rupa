@@ -119,6 +119,7 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_a_missing_reference_is_a_foreign_key_violation,
         case_a_null_in_a_not_null_column_is_a_not_null_violation,
         case_a_failed_check_is_a_check_violation,
+        case_a_column_of_another_table_is_refused,
     );
     cases!(
         joins:

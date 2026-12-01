@@ -142,6 +142,8 @@ impl Store {
     }
 
     pub(crate) fn run_statement(&mut self, statement: &Statement) -> Result<Outcome, MemoryError> {
+        statement.check_sources()?;
+
         let writes = matches!(
             statement,
             Statement::Insert(_) | Statement::Update(_) | Statement::Delete(_) | Statement::Raw(_)
