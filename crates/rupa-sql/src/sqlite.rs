@@ -124,6 +124,7 @@ impl Syntax for Sqlite {
             TxAccess::ReadOnly => Err(RenderError::UnsupportedCapability(
                 Capability::ReadOnlyTransactions,
             )),
+            access => Err(RenderError::UnsupportedTxAccess(access)),
         }
     }
 }

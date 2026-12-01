@@ -14,7 +14,11 @@ pub enum IsolationLevel {
 }
 
 /// What a transaction intends to do with the data it touches.
+///
+/// More intents may be added. A dialect renders the ones it knows and
+/// refuses the rest, rather than beginning a plain transaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
 pub enum TxAccess {
     /// Reads and writes, taking locks as statements need them.
     #[default]

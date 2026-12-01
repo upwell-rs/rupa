@@ -71,8 +71,10 @@ impl Syntax for Postgres {
             sql.push_str(isolation_sql(level));
         }
 
-        if options.access == TxAccess::ReadOnly {
-            sql.push_str(" READ ONLY");
+        match options.access {
+            TxAccess::ReadWrite | TxAccess::Write => {}
+            TxAccess::ReadOnly => sql.push_str(" READ ONLY"),
+            access => return Err(RenderError::UnsupportedTxAccess(access)),
         }
 
         Ok(sql)

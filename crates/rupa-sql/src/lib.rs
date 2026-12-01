@@ -54,6 +54,10 @@ pub enum RenderError {
     /// The statement needs a capability the dialect lacks (e.g. `RETURNING`).
     #[error("dialect does not support {0:?}")]
     UnsupportedCapability(rupa_core::Capability),
+    /// A transaction access this renderer does not know, from a newer
+    /// `rupa-core`. It is refused rather than begun as a plain transaction.
+    #[error("dialect does not support the transaction access {0:?}")]
+    UnsupportedTxAccess(rupa_core::ir::TxAccess),
     /// A security-context key that is not a valid setting name.
     #[error("invalid security context key {0:?}")]
     InvalidSecurityKey(String),
