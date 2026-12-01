@@ -289,11 +289,7 @@ impl Connection {
             ));
         }
 
-        if super::text(standard).as_deref() != Some("on") {
-            return Err(Error::History(
-                "migration connections require standard_conforming_strings = on".into(),
-            ));
-        }
+        standard_strings(super::text(standard).as_deref())?;
 
         let Some(namespace) = super::text(namespace) else {
             return Err(Error::History(
@@ -334,6 +330,19 @@ fn journal(namespace: &str) -> String {
 /// Quotes an identifier for interpolation into framework-owned SQL.
 fn quote(identifier: &str) -> String {
     format!("\"{}\"", identifier.replace('"', "\"\""))
+}
+
+/// Refuses a connection whose `standard_conforming_strings` is not `on`:
+/// the script grammar reads `'…'` literals as standard strings, in which a
+/// backslash is an ordinary character.
+fn standard_strings<E: std::error::Error>(setting: Option<&str>) -> Result<(), Error<E>> {
+    if setting == Some("on") {
+        Ok(())
+    } else {
+        Err(Error::History(
+            "migration connections require standard_conforming_strings = on".into(),
+        ))
+    }
 }
 
 #[cfg(feature = "sync")]

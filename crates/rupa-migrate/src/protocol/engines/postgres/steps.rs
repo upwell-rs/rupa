@@ -6,7 +6,10 @@ macro_rules! steps {
         pub mod $mode {
             use rupa_core::{DialectId, SqlType, Value};
 
-            use super::{Body, Connection, LOCK_NOT_AVAILABLE, Owner, State, journal, lock_parts, sql};
+            use super::{
+                Body, Connection, LOCK_NOT_AVAILABLE, Owner, State, journal, lock_parts, sql,
+                standard_strings,
+            };
             use crate::protocol::$mode::Io;
             use crate::protocol::{
                 ATTEMPT_COLUMNS, COVERAGE_COLUMNS, HISTORY_COLUMNS, RUNNING_COLUMNS, Rows,
@@ -687,18 +690,23 @@ macro_rules! steps {
             }
 
             /// Runs an authorized user script in the body's transaction, or
-            /// statement by statement in autocommit.
+            /// statement by statement in autocommit. Before splitting or
+            /// sending anything, reads `standard_conforming_strings` again:
+            /// the session checked it when it started, but a `DO` body may
+            /// have changed it since.
             pub $($async)* fn script<T: Io<State = State>>(
                 io: &mut T,
                 sql: &str,
             ) -> Result<(), Error<T::Error>> {
-                let state = io.state();
-
-                state
+                io.state()
                     .user_state()
                     .map_err(|state| Error::Database(state.into()))?;
 
-                let autocommit = matches!(state.body, Some(Body::Autocommit { .. }));
+                let setting = scalar(io, sql::STANDARD_STRINGS, &[], SqlType::Text) $($await)*?;
+
+                standard_strings(text(setting).as_deref())?;
+
+                let autocommit = matches!(io.state().body, Some(Body::Autocommit { .. }));
                 let result = if autocommit {
                     autocommit_script(io, sql) $($await)*
                 } else {
