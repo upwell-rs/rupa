@@ -5,6 +5,7 @@ use rupa_core::dialect::Dialect;
 use rupa_core::exec::{Executor, Outcome};
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
+use rupa_core::schema::SchemaOp;
 
 use crate::runner::mode;
 use crate::{
@@ -80,6 +81,17 @@ pub trait Session: Executor {
 
     /// Executes an authorized user script on this session's current transaction.
     fn script(&mut self, sql: &str) -> Result<(), Error<Self::Error>>;
+
+    /// Executes schema operation `op`, rendered for this session as `sql`
+    /// and checked like a user script, on this session's current
+    /// transaction. Runs `sql` as a script unless the engine must adapt the
+    /// operation: MySQL rewrites rupa's length checks around a
+    /// `RENAME COLUMN` of a column they use.
+    fn schema(&mut self, op: &SchemaOp, sql: &str) -> Result<(), Error<Self::Error>> {
+        let _ = op;
+
+        self.script(sql)
+    }
 
     /// Runs a typed statement from a migration body, under the same
     /// authorization as its scripts, inside the attempt's transaction.

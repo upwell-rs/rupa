@@ -93,6 +93,22 @@ pub enum ValidationError {
     /// session's dialect.
     #[error(transparent)]
     Lowering(#[from] LoweringPanicked),
+    /// A MySQL `RENAME COLUMN` of a column that a CHECK constraint other
+    /// than rupa's own length check uses. MySQL cannot rename a column a
+    /// check uses, and rupa rewrites only its own `length(col) = N` and
+    /// `length(col) <= N` checks around the rename, never a user's. Refused
+    /// at apply time before anything was sent, so nothing changed.
+    #[error(
+        "cannot rename column {column:?} of table {table:?} on MySQL: CHECK constraint {constraint:?} uses it; drop or rewrite that check in a native step"
+    )]
+    CheckedRename {
+        /// The table whose column was to be renamed.
+        table: String,
+        /// The column's current name.
+        column: String,
+        /// The CHECK constraint that uses the column.
+        constraint: String,
+    },
     /// A native operation of another engine than the session's.
     #[error("a native {} script cannot run on a {dialect:?} session", .engine.as_str())]
     Native {

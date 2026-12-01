@@ -197,7 +197,7 @@ macro_rules! mode {
                 let session = self.session.get_mut();
                 let sql = crate::runner::prepare_schema(op, session.dialect())?;
 
-                session.script(&sql) $($await)*
+                session.schema(op, &sql) $($await)*
             }
 
             /// Runs a native script of `engine`, refused on another engine's

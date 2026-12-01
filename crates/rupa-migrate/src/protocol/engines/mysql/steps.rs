@@ -4,6 +4,7 @@ macro_rules! steps {
     ($mode:ident, [$($async:tt)*] [$($await:tt)*]) => {
         /// The MySQL session steps in this mode.
         pub mod $mode {
+            use rupa_core::schema::SchemaOp;
             use rupa_core::{DialectId, SqlType, Value};
 
             use super::{Connection, Owner, State, bound, finish, lock_failed, sql};
@@ -536,6 +537,37 @@ macro_rules! steps {
                 }
 
                 Ok(())
+            }
+
+            /// Runs schema operation `op`, rendered as `sql`, like a script.
+            /// A `RENAME COLUMN` first reads the table's CHECK constraints:
+            /// MySQL refuses to rename a column a check uses, so rupa's own
+            /// length checks on it are dropped and re-created over the new
+            /// name in the rename's `ALTER TABLE`, which MySQL applies
+            /// atomically. Any other check on it is refused before anything
+            /// is sent.
+            pub $($async)* fn schema<T: Io<State = State>>(
+                io: &mut T,
+                op: &SchemaOp,
+                sql: &str,
+            ) -> Result<(), Error<T::Error>> {
+                let SchemaOp::RenameColumn { table, from, to } = op else {
+                    return script(io, sql) $($await)*;
+                };
+
+                io.state()
+                    .user_state()
+                    .map_err(|state| Error::Database(state.into()))?;
+
+                let checks = query(
+                    io,
+                    super::rename::CHECKS,
+                    &super::rename::checks_params(*table),
+                    &[SqlType::Text, SqlType::Text],
+                ) $($await)*?;
+                let statement = super::rename::statement(sql, *table, from, to, checks)?;
+
+                script(io, &statement) $($await)*
             }
 
             super::inspect::inspect!([$($async)*] [$($await)*]);
