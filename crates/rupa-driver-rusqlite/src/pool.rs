@@ -28,9 +28,8 @@ use rupa_core::Sqlite;
 use rupa_core::config::{DbConfig, PoolConfig, SqliteOptions};
 pub use rupa_core::config::{OpenMode, SqliteTarget};
 use rupa_core::error::{ConnectError, DatabaseError};
-use rupa_core::exec::Immediate;
 use rupa_core::pool::r2d2 as glue;
-use rupa_core::pool::{Connect, OwnedTx, Pooled, SyncConnect};
+use rupa_core::pool::{OwnedTx, Pooled, SyncConnect};
 use rupa_core::tx::TxConnection;
 
 use rusqlite::OpenFlags;
@@ -218,12 +217,9 @@ impl SqlitePool {
     }
 }
 
-impl Connect for SqlitePool {
-    type Completion = Immediate;
-    type Connection = SqliteExecutor;
-}
-
 impl SyncConnect for SqlitePool {
+    type Connection = SqliteExecutor;
+
     fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
         Self::connect(config)
     }

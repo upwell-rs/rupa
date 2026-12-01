@@ -28,7 +28,7 @@ tls-rustls = ["rupa-driver-tokio-postgres/tls-rustls"]
 
 [dependencies]
 rupa-migrate = { workspace = true, optional = true }
-rupa-core.workspace = true
+rupa-core = { workspace = true, features = ["sync"] }
 rupa-sql.workspace = true
 rupa-driver-tokio-postgres.workspace = true
 r2d2 = { workspace = true, optional = true }

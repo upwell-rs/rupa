@@ -2,18 +2,13 @@
 //! [`Completion`] decides whether the result comes back directly or as a
 //! future.
 
-use std::future::Future;
-use std::pin::pin;
-use std::task::{Context, Poll, Waker};
-
-use super::Executor;
-use crate::query::{Query, QueryResult};
+use crate::query::Query;
 
 /// Something queries run on through [`Query::execute`].
 ///
-/// It names its [`Completion`]: [`Immediate`] for an [`Executor`], whose
-/// `execute` returns the result, or `Awaited` for an `AsyncExecutor`, whose
-/// `execute` returns a future to `.await`. Both decode the engine's raw
+/// It names its [`Completion`]: `Immediate` for a `sync::Executor`, whose
+/// `execute` returns the result, or `Awaited` for an `asynchronous::Executor`,
+/// whose `execute` returns a future to `.await`. Both decode the engine's raw
 /// [`Outcome`](super::Outcome) into the query's result type the same way.
 /// Every executor is an engine; a migration body's context is one too.
 pub trait Engine {
@@ -33,29 +28,6 @@ pub trait Completion<E: ?Sized, R> {
     fn complete<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
     where
         R: 'e;
-}
-
-/// Completes queries synchronously: `execute` returns `Result<R, E::Error>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Immediate {}
-
-impl<E: Executor + ?Sized, R: QueryResult> Completion<E, R> for Immediate {
-    type Output<'e>
-        = Result<R, E::Error>
-    where
-        E: 'e,
-        R: 'e;
-
-    fn complete<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
-    where
-        R: 'e,
-    {
-        query.ensure_runnable()?;
-
-        let outcome = engine.execute(query.statement(), query.expect())?;
-
-        Ok(outcome.decode()?)
-    }
 }
 
 /// What [`Query::execute`] returns on engine `E` for a query yielding `R`.
@@ -80,20 +52,5 @@ impl<R> Query<R> {
         R: 'e,
     {
         <E::Completion as Completion<E, R>>::complete(engine, self)
-    }
-}
-
-/// The value of a future that is already complete, as every future of an
-/// [`Immediate`] connection is: it is polled once, without a runtime.
-///
-/// # Panics
-///
-/// If `future` is still pending, which only a future that actually waits can
-/// be. [`Connection`](crate::connection::Connection)s whose `Mode` is
-/// `Immediate` never return one.
-pub fn now<T>(future: impl Future<Output = T>) -> T {
-    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(value) => value,
-        Poll::Pending => panic!("an immediate connection returned a pending future"),
     }
 }

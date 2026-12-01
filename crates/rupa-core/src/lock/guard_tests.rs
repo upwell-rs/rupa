@@ -5,11 +5,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::dialect::{DialectId, Postgres};
-use crate::exec::{ExecError, Executor, Immediate};
+use crate::exec::{ExecError, Immediate};
 use crate::ir::{LockAction, Statement, TxStatement};
 use crate::query::Expect;
 use crate::row::ValueRows;
-use crate::tx::{TxConnection, TxSlot};
+use crate::sync::{Executor, TxConnection};
+use crate::tx::TxSlot;
 
 const STACK: LockNamespace = LockNamespace::new("stack");
 
@@ -150,8 +151,8 @@ mod asynchronous {
     use std::task::{Context, Poll, Waker};
 
     use super::*;
-    use crate::exec::{AsyncExecutor, Awaited};
-    use crate::tx::AsyncTxConnection;
+    use crate::asynchronous::{Executor, TxConnection};
+    use crate::exec::Awaited;
 
     /// [`FakeConn`] as an async connection, which defers the releases of
     /// dropped guards as async drivers do.
@@ -162,7 +163,7 @@ mod asynchronous {
         type Completion = Awaited;
     }
 
-    impl AsyncExecutor for AsyncFake {
+    impl Executor for AsyncFake {
         type Dialect = Postgres;
         type Error = Fake;
 
@@ -179,7 +180,7 @@ mod asynchronous {
         }
     }
 
-    impl AsyncTxConnection for AsyncFake {
+    impl TxConnection for AsyncFake {
         fn control(
             &self,
             _statement: TxStatement,

@@ -9,10 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Waker};
 
 use super::*;
+use crate::asynchronous::{Executor, Transaction, Transactional, Tx, TxConnection};
 use crate::dialect::{DialectId, Postgres};
 use crate::error::ResultError;
-use crate::exec::{AsyncExecutor, Awaited, ExecError, Outcome};
-use crate::lock::{LockNamespace, LockState};
+use crate::exec::{Awaited, ExecError, Outcome};
+use crate::ir::Statement;
+use crate::lock::{LockKey, LockNamespace, LockState};
 use crate::query::Expect;
 
 /// The fake's error: only the typed errors the guards raise themselves.
@@ -113,7 +115,7 @@ impl crate::exec::Engine for HeldConn {
     type Completion = Awaited;
 }
 
-impl AsyncExecutor for HeldConn {
+impl Executor for HeldConn {
     type Dialect = Postgres;
     type Error = Fake;
 
@@ -135,7 +137,7 @@ impl AsyncExecutor for HeldConn {
     }
 }
 
-impl AsyncTxConnection for HeldConn {
+impl TxConnection for HeldConn {
     fn control(&self, statement: TxStatement) -> impl Future<Output = Result<(), Fake>> + Send {
         Control {
             conn: self,
@@ -173,14 +175,14 @@ impl AsyncTxConnection for HeldConn {
     }
 }
 
-impl AsyncTransactional for HeldConn {
-    type Tx<'t> = AsyncTx<&'t HeldConn>;
+impl Transactional for HeldConn {
+    type Tx<'t> = Tx<&'t HeldConn>;
 
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<AsyncTx<&HeldConn>, Fake>> + Send {
-        AsyncTx::begin(self, options)
+    ) -> impl Future<Output = Result<Tx<&HeldConn>, Fake>> + Send {
+        Tx::begin(self, options)
     }
 }
 
@@ -269,7 +271,7 @@ fn a_savepoint_cancelled_in_flight_poisons_the_connection() {
 }
 
 /// Cancels `tx`'s `commit` (or `rollback`) in flight: `true` if it was.
-fn cancel_finish(tx: AsyncTx<&HeldConn>, commit: bool) -> bool {
+fn cancel_finish(tx: Tx<&HeldConn>, commit: bool) -> bool {
     if commit {
         poll_once_and_drop(tx.commit())
     } else {

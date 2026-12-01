@@ -22,7 +22,7 @@ async = ["rupa-core/async"]
 dynamic = ["async", "rupa-core/dynamic"]
 
 [dependencies]
-rupa-core.workspace = true
+rupa-core = { workspace = true, features = ["sync"] }
 thiserror.workspace = true
 serde_json.workspace = true
 

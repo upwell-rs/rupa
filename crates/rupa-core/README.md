@@ -8,15 +8,15 @@ opens a connection.
 
 ## Usage
 
-Applications use it through the `rupa` facade. Driver crates implement its
-traits through `&self`: `Executor` / `AsyncExecutor` (run one statement),
-`TxConnection` / `AsyncTxConnection` (transaction control), `Transactional` /
-`AsyncTransactional` (four lines: `Tx::begin(self, options)`), and `Pool` /
-`AsyncPool` with `pool_executor!`. A driver whose native API needs `&mut`
+Applications use it through the `rupa` facade. Execution comes in two modes
+with the same names: `sync` (feature `sync`) and `asynchronous` (feature
+`async`). Driver crates implement one mode's traits through `&self`:
+`Executor` (run one statement), `TxConnection` (transaction control),
+`Transactional` (four lines: `Tx::begin(self, options)`), `Pool` with
+`pool_executor!`, and `Connect`. A driver whose native API needs `&mut`
 serializes inside its executor; one whose client is shareable needs nothing.
 Drivers also implement `defer_unlock` and embed `lock::LockState`, so that
-advisory locks (`lock::{sync, asynchronous}::{Locking, SessionLocking}`)
-are released when their transaction ends and a dropped async session guard
+advisory locks (each mode's `Locking` and `SessionLocking`) are released when their transaction ends and a dropped async session guard
 is released before the next statement. They implement `poison` too, and
 fail every statement and `clean` with `TxError::Poisoned` once
 `LockState` is poisoned: by an interrupted lock operation, or by an async
@@ -24,8 +24,8 @@ fail every statement and `clean` with `TxError::Poisoned` once
 outcome is unknown. A PostgreSQL driver maps its `lock_timeout` error
 for a timed wait through `LockState::timed_out`.
 
-Every executor is an `Engine` naming its `Completion`: `Executor` requires
-`Immediate`, and `AsyncExecutor` requires `Awaited`. From those, every
+Every executor is an `Engine` naming its `Completion`: `sync::Executor`
+requires `Immediate`, and `asynchronous::Executor` requires `Awaited`. From those, every
 transactional engine is a `Connection`, the one trait repositories and
 generic code use: `run` a statement and `begin_tx` a transaction, both
 returning futures. An `Immediate` connection's futures are already complete,
@@ -53,10 +53,11 @@ typed `ConflictError` before any backend sees the statement. See
   refuses the query with `ResultError::Key` before it runs.
 - `schema` is the dialect-free DDL model (tables, columns, keys, indexes)
   that migration plans hold, with builders from literals or entity metadata.
-- `exec`, `tx`, `pool`, `security` are the runtime contracts. Each has a sync
-  half and, behind `async`, an `asynchronous` submodule. `connection` unifies
-  them as `Connection`, and `repo` holds `DynRepository`, what
-  `#[repository]` builds on.
+- `exec`, `tx`, `pool`, `security` are the runtime contracts. Each keeps its
+  sync half in a `sync` submodule and its async half in an `asynchronous`
+  one; the `sync` and `asynchronous` modules at the root re-export them
+  under the same names. `connection` unifies both modes as `Connection`,
+  and `repo` holds `DynRepository`, what `#[repository]` builds on.
 - `erased` and `registry` (behind `dynamic`) erase executors and pools for
   run-time driver selection.
 - `config` is the serde-friendly `DbConfig` every driver's `connect` reads.
@@ -69,7 +70,8 @@ typed `ConflictError` before any backend sees the statement. See
 |---|---|
 | `chrono`, `uuid` (default) | date/time and UUID `Value`s and column types; `chrono_text` |
 | `decimal` | `Decimal<P, S>`, exact decimals on `rust_decimal` (at most 28 digits), and `Value::Decimal` |
-| `async` | async executors, transactions, pools, repositories, `BoxFuture` |
-| `dynamic` | `erased` (boxed executors); with `async`, `registry` (`Registry`, `Driver`, `Database`) |
-| `r2d2` | `pool::r2d2`: builder, status and the `r2d2_pool!` macro for sync drivers |
+| `sync` | the `sync` module: sync executors, transactions, pools, `Immediate` and `now` |
+| `async` | the `asynchronous` module: async executors, transactions, pools, `BoxFuture`; with `sync`, `Blocking` |
+| `dynamic` | each enabled mode's boxed executors and the `registry` (`Registry`, `Driver`, `Database`) (implies `async`) |
+| `r2d2` | `pool::r2d2`: builder, status and the `r2d2_pool!` macro for sync drivers (implies `sync`) |
 | `deadpool` | `pool::deadpool`: builder, checkout, status and `Expiry` for async drivers (implies `async`) |

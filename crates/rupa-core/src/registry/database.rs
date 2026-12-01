@@ -4,44 +4,48 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
+#[cfg(feature = "sync")]
+use crate::asynchronous::Blocking;
+use crate::asynchronous::{
+    BoxExecutor, BoxTx, Executor, Pool, SingleConnection, Transactional, TxConnection,
+};
 use crate::dialect::{Dialect, DynDialect};
-use crate::erased::{BoxAsyncExecutor, BoxAsyncTx};
 use crate::error::DatabaseError;
-use crate::exec::{AsyncExecutor, Awaited, Blocking, BoxFuture, Engine, ExecError, Outcome};
+use crate::exec::{Awaited, BoxFuture, Engine, ExecError, Outcome};
 use crate::ir::Statement;
-use crate::pool::{AsyncPool, PoolStatus, SingleConnection};
+use crate::pool::PoolStatus;
 use crate::query::Expect;
-use crate::tx::{AsyncTransactional, AsyncTxConnection, TxConnection, TxOptions};
+#[cfg(feature = "sync")]
+use crate::sync::TxConnection as SyncTxConnection;
+use crate::tx::TxOptions;
 
-/// A pool behind a dyn-compatible interface; implemented for every
-/// [`AsyncPool`].
+/// A pool behind a dyn-compatible interface; implemented for every async
+/// [`Pool`].
 trait DynPool: Send + Sync {
     fn status(&self) -> PoolStatus;
-    fn get_dyn(&self) -> BoxFuture<'_, Result<BoxAsyncExecutor, DatabaseError>>;
+    fn get_dyn(&self) -> BoxFuture<'_, Result<BoxExecutor, DatabaseError>>;
     fn execute_dyn<'a>(
         &'a self,
         statement: &'a Statement,
         expect: Expect,
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>>;
-    fn begin_dyn(
-        &self,
-        options: TxOptions,
-    ) -> BoxFuture<'_, Result<BoxAsyncTx<'static>, DatabaseError>>;
+    fn begin_dyn(&self, options: TxOptions)
+    -> BoxFuture<'_, Result<BoxTx<'static>, DatabaseError>>;
 }
 
 impl<P> DynPool for P
 where
-    P: AsyncPool,
+    P: Pool,
     for<'t> P::Tx<'t>: 'static,
 {
     fn status(&self) -> PoolStatus {
-        AsyncPool::status(self)
+        Pool::status(self)
     }
 
-    fn get_dyn(&self) -> BoxFuture<'_, Result<BoxAsyncExecutor, DatabaseError>> {
+    fn get_dyn(&self) -> BoxFuture<'_, Result<BoxExecutor, DatabaseError>> {
         Box::pin(async move {
             let conn = self.get().await.map_err(ExecError::into_error)?;
-            Ok(BoxAsyncExecutor::new(conn))
+            Ok(BoxExecutor::new(conn))
         })
     }
 
@@ -51,7 +55,7 @@ where
         expect: Expect,
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
         Box::pin(async move {
-            AsyncExecutor::execute(self, statement, expect)
+            Executor::execute(self, statement, expect)
                 .await
                 .map_err(ExecError::into_error)
         })
@@ -60,12 +64,12 @@ where
     fn begin_dyn(
         &self,
         options: TxOptions,
-    ) -> BoxFuture<'_, Result<BoxAsyncTx<'static>, DatabaseError>> {
+    ) -> BoxFuture<'_, Result<BoxTx<'static>, DatabaseError>> {
         Box::pin(async move {
-            let tx = AsyncTransactional::begin_with(self, options)
+            let tx = Transactional::begin_with(self, options)
                 .await
                 .map_err(ExecError::into_error)?;
-            Ok(BoxAsyncTx::new(tx))
+            Ok(BoxTx::new(tx))
         })
     }
 }
@@ -97,7 +101,7 @@ impl Database {
     /// opened by its own `begin_with`, so a pool's transaction policy is kept.
     pub fn new<P>(pool: P) -> Self
     where
-        P: AsyncPool,
+        P: Pool,
         for<'t> P::Tx<'t>: 'static,
     {
         let dialect = DynDialect::new(pool.dialect().id());
@@ -111,16 +115,17 @@ impl Database {
     /// [`SingleConnection`]).
     pub fn single<E>(executor: E) -> Self
     where
-        E: AsyncTxConnection + Sync + 'static,
+        E: TxConnection + Sync + 'static,
         E::Dialect: Clone,
     {
         Self::new(SingleConnection::new(executor))
     }
 
     /// One sync connection, shared, driven through [`Blocking`].
+    #[cfg(feature = "sync")]
     pub fn single_blocking<E>(executor: E) -> Self
     where
-        E: TxConnection + Sync + 'static,
+        E: SyncTxConnection + Sync + 'static,
         E::Dialect: Clone,
     {
         Self::single(Blocking(executor))
@@ -137,7 +142,7 @@ impl Database {
     }
 
     /// Checks a connection out of the pool. It returns when dropped.
-    pub async fn get(&self) -> Result<BoxAsyncExecutor, DatabaseError> {
+    pub async fn get(&self) -> Result<BoxExecutor, DatabaseError> {
         self.pool.get_dyn().await
     }
 }
@@ -157,7 +162,7 @@ impl Engine for Database {
 
 /// Each statement runs on a connection checked out for it, inside one boxed
 /// future of the erased pool.
-impl AsyncExecutor for Database {
+impl Executor for Database {
     type Dialect = DynDialect;
     type Error = DatabaseError;
 
@@ -177,13 +182,13 @@ impl AsyncExecutor for Database {
 /// A transaction owns its pooled connection, so it is `'static` (e.g. for a
 /// request scope). Dropped while open, it is rolled back before the
 /// connection is reused.
-impl AsyncTransactional for Database {
-    type Tx<'t> = BoxAsyncTx<'static>;
+impl Transactional for Database {
+    type Tx<'t> = BoxTx<'static>;
 
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<BoxAsyncTx<'static>, DatabaseError>> + Send {
+    ) -> impl Future<Output = Result<BoxTx<'static>, DatabaseError>> + Send {
         self.pool.begin_dyn(options)
     }
 }

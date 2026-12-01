@@ -6,15 +6,16 @@ use std::ops::Deref;
 use std::time::Duration;
 
 use super::{Locked, acquire_statement, acquired, answer, check, released, timeout_fits};
+use crate::asynchronous::{Executor, Transaction, Transactional, TxConnection};
 use crate::error::TxError;
-use crate::exec::{AsyncExecutor, ExecError};
+use crate::exec::ExecError;
 use crate::ir::{LockScope, LockStatement, LockWait, Statement};
 use crate::lock::LockKey;
 use crate::query::Expect;
-use crate::tx::{AsyncTransaction, AsyncTransactional, AsyncTxConnection, InFlight};
+use crate::tx::InFlight;
 
 /// Runs `statement` on `executor` and returns its answer.
-async fn run<E: AsyncExecutor<Error: From<TxError>> + ?Sized>(
+async fn run<E: Executor<Error: From<TxError>> + ?Sized>(
     executor: &E,
     statement: LockStatement,
 ) -> Result<Option<bool>, E::Error> {
@@ -29,7 +30,7 @@ async fn run<E: AsyncExecutor<Error: From<TxError>> + ?Sized>(
 
 /// Takes `key` on `executor` for `scope`; `false` if `wait` is
 /// [`LockWait::Try`] and another session holds it.
-async fn acquire<E: AsyncExecutor<Error: From<TxError>> + ?Sized>(
+async fn acquire<E: Executor<Error: From<TxError>> + ?Sized>(
     executor: &E,
     key: LockKey,
     scope: LockScope,
@@ -48,7 +49,7 @@ async fn acquire<E: AsyncExecutor<Error: From<TxError>> + ?Sized>(
 /// transaction scope is emulated with session locks (MySQL, memory) it
 /// poisons the connection, as a session acquisition does (see the
 /// [module docs](super)).
-pub trait Locking: AsyncTransaction<Error: From<TxError>> {
+pub trait Locking: Transaction<Error: From<TxError>> {
     /// Takes `key`, waiting while another session holds it.
     fn lock(&self, key: LockKey) -> impl Future<Output = Result<Locked, Self::Error>> + Send {
         async move {
@@ -78,7 +79,7 @@ pub trait Locking: AsyncTransaction<Error: From<TxError>> {
         timeout: Duration,
     ) -> impl Future<Output = Result<Locked, Self::Error>> + Send + 't
     where
-        Self: AsyncTransactional,
+        Self: Transactional,
     {
         async move {
             // Refused before a savepoint is opened for it.
@@ -103,11 +104,11 @@ pub trait Locking: AsyncTransaction<Error: From<TxError>> {
     }
 }
 
-impl<T: AsyncTransaction<Error: From<TxError>>> Locking for T {}
+impl<T: Transaction<Error: From<TxError>>> Locking for T {}
 
 /// Session-scoped advisory locks, on every async connection; see
 /// [`sync::SessionLocking`](super::sync::SessionLocking).
-pub trait SessionLocking: AsyncTxConnection {
+pub trait SessionLocking: TxConnection {
     /// Takes `key`, waiting while another session holds it.
     fn lock_session(
         &self,
@@ -135,23 +136,23 @@ pub trait SessionLocking: AsyncTxConnection {
     }
 }
 
-impl<C: AsyncTxConnection + ?Sized> SessionLocking for C {}
+impl<C: TxConnection + ?Sized> SessionLocking for C {}
 
 type Conn<C> = <C as Deref>::Target;
-type ConnErr<C> = <Conn<C> as AsyncExecutor>::Error;
+type ConnErr<C> = <Conn<C> as Executor>::Error;
 
 /// A session-scoped advisory lock on the async connection `C` holds; see
 /// [`sync::SessionLock`](super::sync::SessionLock).
 ///
 /// `Drop` cannot await: a guard dropped while held defers the release to
-/// the connection ([`AsyncTxConnection::defer_unlock`]), which sends it
+/// the connection ([`TxConnection::defer_unlock`]), which sends it
 /// before its next statement. Prefer [`unlock`](Self::unlock). An `unlock`
-/// cancelled in flight [poisons](AsyncTxConnection::poison) the connection.
+/// cancelled in flight [poisons](TxConnection::poison) the connection.
 #[must_use = "the lock is released when the guard is dropped"]
 #[derive(Debug)]
 pub struct SessionLock<C>
 where
-    C: Deref<Target: AsyncTxConnection>,
+    C: Deref<Target: TxConnection>,
 {
     conn: C,
     key: LockKey,
@@ -172,7 +173,7 @@ enum Hold {
 
 impl<C> SessionLock<C>
 where
-    C: Deref<Target: AsyncTxConnection> + Send + Sync,
+    C: Deref<Target: TxConnection> + Send + Sync,
 {
     /// Takes `key` on `conn`, waiting while another session holds it.
     pub async fn acquire(conn: C, key: LockKey) -> Result<Self, ConnErr<C>> {
@@ -251,7 +252,7 @@ where
 
 impl<C> Drop for SessionLock<C>
 where
-    C: Deref<Target: AsyncTxConnection>,
+    C: Deref<Target: TxConnection>,
 {
     fn drop(&mut self) {
         match self.state {

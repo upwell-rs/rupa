@@ -28,7 +28,7 @@ migrations = ["dep:rupa-migrate", "rupa-migrate/sync", "rupa-migrate/protocol"]
 tls-rustls = ["mysql/rustls-tls-ring"]
 
 [dependencies]
-rupa-core.workspace = true
+rupa-core = { workspace = true, features = ["sync"] }
 rupa-sql.workspace = true
 rupa-migrate = { workspace = true, optional = true }
 thiserror.workspace = true
