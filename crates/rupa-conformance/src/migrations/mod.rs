@@ -143,6 +143,11 @@ macro_rules! all_cases {
                 case_decimal_columns_apply_and_round_trip_on_every_dialect,
                 case_a_decimal_too_wide_for_sqlite_fails_typed_before_acquisition,
             ],
+            timeouts: [
+                case_session_timeouts_bound_the_run_and_are_restored,
+                case_a_lock_wait_timeout_fails_the_attempt,
+                case_a_statement_timeout_fails_the_attempt,
+            ],
             exclusion: [
                 case_owner_excludes_competitors_between_commits,
                 case_concurrent_first_runners_execute_once,

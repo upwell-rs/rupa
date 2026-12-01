@@ -76,6 +76,7 @@ fn postgres() {
         runtime,
         spec: SPEC,
         reconnect: keep,
+        bound,
     };
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         asynchronous::run(&mut target);
@@ -140,4 +141,16 @@ fn postgres() {
     if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);
     }
+}
+
+/// A connection whose runs wait at most `lock_wait` and let each statement
+/// run at most `statement`.
+fn bound(
+    executor: SqlxExecutor<sqlx::Postgres>,
+    lock_wait: Duration,
+    statement: Duration,
+) -> SqlxExecutor<sqlx::Postgres> {
+    executor
+        .with_migration_lock_wait_timeout(lock_wait)
+        .with_migration_statement_timeout(statement)
 }

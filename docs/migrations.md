@@ -1567,6 +1567,35 @@ caller's work. Creating the journal commits on its own, before its `init` row
 is written, so an interrupted first run can leave a journal without a header,
 which later runs refuse as invalid rather than complete.
 
+### Session timeouts
+
+`with_migration_lock_timeout` bounds only the wait for another runner. Two
+more builders on every migration executor bound what the run itself waits
+for once it holds the target: the bootstrap, journal writes and every body,
+transactional or not. Both are unset by default, which keeps the
+connection's own settings.
+
+| Builder | PostgreSQL | MySQL | SQLite |
+|---|---|---|---|
+| `with_migration_lock_wait_timeout` | `lock_timeout` | `lock_wait_timeout` and `innodb_lock_wait_timeout`, whole seconds rounded up | `busy_timeout` for each attempt's writer lock |
+| `with_migration_statement_timeout` | `statement_timeout` | `max_execution_time`, read-only `SELECT`s only | none: the builder does not exist |
+
+The run sets them on its session right after taking the lock, and restores
+the connection's own values when it releases the lock, including after a
+failure. A connection whose values could not be restored is poisoned, so a
+pool discards it instead of handing the limits to application code. On
+PostgreSQL they are session settings rather than `SET LOCAL` in each
+artifact transaction, so one pair of statements covers journal writes and
+nontransactional bodies too.
+
+A body that runs into a limit fails with the driver's error, whose `kind()`
+is `Timeout(Lock)` or `Timeout(Statement)`, and its attempt fails like any
+other body failure: a transactional attempt is journaled `failed`; a
+nontransactional one that had sent a statement stays unresolved, and
+`apply` reports `Error::Uncertain` (see
+[Uncertain attempts](migrations-runbooks.md#uncertain-attempts-exit-5)). On
+SQLite a writer lock that stays busy reports `Error::Busy`.
+
 Before dispatching a body, its attempt is durable. A transactional body's
 schema/data effects and its attempt's completion commit together.
 If a transactional body fails,

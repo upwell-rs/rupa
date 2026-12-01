@@ -51,6 +51,14 @@ impl Harness for Pg {
         })
     }
 
+    fn bounded(&self, lock_wait: Duration, statement: Duration) -> Option<PgExecutor> {
+        Some(
+            self.connect()
+                .with_migration_lock_wait_timeout(lock_wait)
+                .with_migration_statement_timeout(statement),
+        )
+    }
+
     fn block_on<F: Future>(&self, future: F) -> F::Output {
         self.runtime.block_on(future)
     }

@@ -6,6 +6,7 @@ mod schema;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use rupa_conformance::migrations::asynchronous::{self, Blocked};
 use rupa_conformance::migrations::sync::{self, Harness, Target};
@@ -47,6 +48,10 @@ impl Harness for DatabaseFile {
 
     fn connect(&self) -> SqliteExecutor {
         self.session()
+    }
+
+    fn bounded(&self, lock_wait: Duration, _: Duration) -> Option<SqliteExecutor> {
+        Some(self.session().with_migration_lock_wait_timeout(lock_wait))
     }
 }
 
