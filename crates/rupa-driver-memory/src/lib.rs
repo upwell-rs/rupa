@@ -2,6 +2,18 @@
 //! renders SQL, which keeps the IR honest: anything expressible in it must
 //! have a meaning without a database.
 //!
+//! <div class="warning">
+//!
+//! **A test double, not a database.** This backend exists for small, quick
+//! tests of rupa itself and of code built on it. It imitates PostgreSQL only
+//! partly (see the differences below) and is not meant for real use: not
+//! for applications, not for prototypes that may grow into one. Anything
+//! beyond a quick test should run on SQLite, which has a real in-memory
+//! mode (`rupa-driver-rusqlite`, or `rupa-driver-sqlx` with SQLite, and a
+//! `:memory:` database).
+//!
+//! </div>
+//!
 //! Semantics follow Postgres where they are observable: three-valued logic,
 //! `NULL` ordering (`NULLS LAST` ascending, `NULLS FIRST` descending),
 //! `LIKE`, JSON `->`/`->>`, primary-key and declared unique-key uniqueness,
@@ -136,6 +148,11 @@ impl MemoryDb {
     /// Not enabled by [`register`](Self::register), since a SQL schema need
     /// not declare the references an entity does. Registering `E` again
     /// drops them.
+    ///
+    /// This exists so tests and the conformance suite can exercise
+    /// foreign-key behaviour without a database. It is not a reason to run
+    /// on this backend: like the rest of `rupa-driver-memory`, it is a test
+    /// double. Use in-memory SQLite for anything beyond a quick test.
     ///
     /// # Panics
     ///

@@ -1,8 +1,15 @@
 # rupa-driver-memory
 
+> [!WARNING]
+> **A test double, not a database.** This backend is for small, quick tests only. It imitates
+> PostgreSQL partly and is not meant for real use, not even for prototypes. For anything beyond a
+> quick test, use SQLite's in-memory mode (`rupa-driver-rusqlite`, or `rupa-driver-sqlx` with
+> SQLite, on a `:memory:` database).
+
 ## Role
 
-In-memory backend: evaluates the IR directly, never renders SQL. For tests and prototypes.
+In-memory backend: evaluates the IR directly, never renders SQL. A test double for rupa's own tests
+and the conformance suite, and for quick tests of code built on rupa.
 
 ## Usage
 

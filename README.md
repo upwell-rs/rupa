@@ -181,7 +181,7 @@ configuration can pick it at run time.
 | SQLite (3.38+) | `sqlx-sqlite` (`sqlx-sqlite-unbundled`) | `rupa-driver-sqlx` | async (worker thread per connection) | deadpool |
 | MySQL (8.0.19+) | `sqlx-mysql` | `rupa-driver-sqlx` | async | deadpool |
 | MySQL (8.0.19+) | `mysql` | `rupa-driver-mysql` | sync | r2d2 |
-| In memory | `memory` | `rupa-driver-memory` | sync, async | one shared connection |
+| In memory (test double, tests only) | `memory` | `rupa-driver-memory` | sync, async | one shared connection |
 
 When two drivers serve a URL scheme, the one listed first wins unless the
 configuration names a driver (`driver = "mysql"`). Networked databases

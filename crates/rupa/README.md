@@ -44,7 +44,7 @@ paths macro output refers to.
 | `postgres-sync` | sync Postgres on `postgres` + r2d2 |
 | `sqlite` / `sqlite-unbundled` | SQLite on rusqlite + r2d2, compiled in / linked from the system |
 | `mysql` | sync MySQL on `mysql` + r2d2 |
-| `memory` | the in-memory backend |
+| `memory` | the in-memory test double (quick tests only; use in-memory SQLite otherwise) |
 | `sqlx-postgres`, `sqlx-mysql`, `sqlx-sqlite`, `sqlx-sqlite-unbundled` | async drivers on sqlx + deadpool (imply `async`) |
 | `tls-rustls` | TLS on rustls (ring) for every enabled networked driver |
 | `migrations` | explicit SQL/Rust migrations, applied on every enabled SQLite, PostgreSQL and MySQL driver, native or sqlx ([guide](../../docs/migrations.md)) |
