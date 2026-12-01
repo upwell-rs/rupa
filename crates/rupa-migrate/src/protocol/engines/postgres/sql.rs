@@ -45,6 +45,11 @@ pub const DESCRIBE: &str = "
            pg_catalog.current_database(),
            pg_catalog.current_schema()";
 
+/// The session's `standard_conforming_strings`, read again before each
+/// script and each later statement of an autocommit script.
+pub const STANDARD_STRINGS: &str =
+    "SELECT pg_catalog.current_setting('standard_conforming_strings')";
+
 /// The transaction start, read again in a later request: outside a
 /// transaction every request runs in its own implicit one, so the two reads
 /// agree only inside an application transaction, under either protocol.

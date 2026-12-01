@@ -6,7 +6,10 @@ macro_rules! steps {
         pub mod $mode {
             use rupa_core::{DialectId, SqlType, Value};
 
-            use super::{Body, Connection, LOCK_NOT_AVAILABLE, Owner, State, journal, lock_parts, sql};
+            use super::{
+                Body, Connection, LOCK_NOT_AVAILABLE, Owner, State, journal, lock_parts, sql,
+                standard_strings,
+            };
             use crate::protocol::$mode::Io;
             use crate::protocol::{
                 ATTEMPT_COLUMNS, COVERAGE_COLUMNS, HISTORY_COLUMNS, RUNNING_COLUMNS, Rows,
@@ -440,12 +443,31 @@ macro_rules! steps {
                 let statements = crate::split_script(sql, DialectId::Postgres)
                     .map_err(|e| Error::Validation(e.into()))?;
 
-                for statement in statements {
+                for (index, statement) in statements.into_iter().enumerate() {
+                    // The script was split under standard strings, which
+                    // [`script`] checked before the first statement. Each
+                    // statement runs on its own, so one (a `DO` body, a
+                    // function) can turn the setting off before the server
+                    // parses the next: read it again first.
+                    if index > 0 {
+                        check_standard_strings(io) $($await)*?;
+                    }
+
                     io.state().dispatch();
                     batch(io, &sql[statement]) $($await)*?;
                 }
 
                 Ok(())
+            }
+
+            /// Refuses to go on unless the session's
+            /// `standard_conforming_strings` is still `on`.
+            $($async)* fn check_standard_strings<T: Io<State = State>>(
+                io: &mut T,
+            ) -> Result<(), Error<T::Error>> {
+                let setting = scalar(io, sql::STANDARD_STRINGS, &[], SqlType::Text) $($await)*?;
+
+                standard_strings(text(setting).as_deref())
             }
 
             /// Takes the advisory lock and validates or creates the journal.
@@ -687,18 +709,24 @@ macro_rules! steps {
             }
 
             /// Runs an authorized user script in the body's transaction, or
-            /// statement by statement in autocommit.
+            /// statement by statement in autocommit. Before splitting or
+            /// sending anything, reads `standard_conforming_strings` again:
+            /// the session checked it when it started, but a `DO` body may
+            /// have changed it since. In autocommit it reads it again before
+            /// each later statement too; a transactional script needs no
+            /// more, since PostgreSQL parses a whole simple-query batch
+            /// before it runs any of it.
             pub $($async)* fn script<T: Io<State = State>>(
                 io: &mut T,
                 sql: &str,
             ) -> Result<(), Error<T::Error>> {
-                let state = io.state();
-
-                state
+                io.state()
                     .user_state()
                     .map_err(|state| Error::Database(state.into()))?;
 
-                let autocommit = matches!(state.body, Some(Body::Autocommit { .. }));
+                check_standard_strings(io) $($await)*?;
+
+                let autocommit = matches!(io.state().body, Some(Body::Autocommit { .. }));
                 let result = if autocommit {
                     autocommit_script(io, sql) $($await)*
                 } else {
