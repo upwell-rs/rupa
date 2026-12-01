@@ -1,9 +1,9 @@
 use rupa::DialectId;
-use rupa::migrate::{Error, RunError, ScriptError, ScriptRule, ValidationError};
+use rupa::migrate::{Error, Policy, RunError, ScriptError, ScriptRule, ValidationError};
 
 use super::support::{dialect, policy, script, transactional};
 use super::{Harness, Session, catalog};
-use crate::migrations::fixture::{RawCommit, ReservedSchema};
+use crate::migrations::fixture::{RawCommit, ReservedSchema, with_policy};
 
 const SHARED: [&str; 6] = [
     "CREATE TABLE marker(id INTEGER); COMMIT;",
@@ -141,6 +141,76 @@ pub(super) fn case_a_script_after_legacy_strings_is_refused<H: Harness>(h: &mut 
         result.as_ref().err().map(|failed| failed.applied().len()),
         Some(1),
         "only the DO body is applied"
+    );
+}
+
+/// PostgreSQL only: a nontransactional script sends its statements one at a
+/// time, all split under standard strings, so a `DO` body in it that turns
+/// `standard_conforming_strings` off would leave the server reading the next
+/// statement differently. The session reads the setting again before each
+/// later statement and stops there, with the session start's error; the
+/// attempt is uncertain, since the `DO` body ran. PostgreSQL 19 refuses the
+/// setting itself.
+pub(super) fn case_a_statement_after_legacy_strings_in_one_script_is_refused<H: Harness>(
+    h: &mut H,
+) {
+    if dialect(h) != DialectId::Postgres {
+        return;
+    }
+
+    let server = h.count("SELECT pg_catalog.current_setting('server_version_num')::int8");
+    let major = u32::try_from(server / 10_000).expect("a server major");
+    let entries = [with_policy(
+        "1",
+        "DO $$ BEGIN PERFORM pg_catalog.set_config('standard_conforming_strings', 'off', false); END $$;
+         CREATE TABLE after_legacy_statement (id INTEGER);",
+        Policy::NonTransactional,
+    )];
+
+    let mut session = h.connect();
+    let result = wait!(h, session.apply(&catalog(&entries)));
+
+    if !crate::images::requires_before(
+        "case_a_statement_after_legacy_strings_in_one_script_is_refused",
+        (major, 0),
+        (19, 0),
+        "PostgreSQL 19 refuses standard_conforming_strings = off itself",
+    ) {
+        assert!(
+            matches!(
+                &result,
+                Err(RunError::Migration { version, source: Error::Database(_), .. })
+                    if version.to_string() == "1"
+            ),
+            "the server refuses the legacy setting: {result:?}"
+        );
+
+        return;
+    }
+
+    match &result {
+        Err(RunError::Migration {
+            version,
+            source: Error::History(message),
+            cleanup,
+            ..
+        }) => {
+            assert_eq!(version.to_string(), "1");
+            assert!(
+                message.contains("standard_conforming_strings = on"),
+                "the session start's refusal: {message}"
+            );
+            assert!(
+                matches!(cleanup.as_slice(), [Error::Uncertain(_)]),
+                "the DO body ran, so the attempt is unresolved: {cleanup:?}"
+            );
+        }
+        other => panic!("the statement after the DO body must be refused: {other:?}"),
+    }
+
+    assert!(
+        !h.table_exists("after_legacy_statement"),
+        "the refused statement was not sent"
     );
 }
 
