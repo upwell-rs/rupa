@@ -267,10 +267,10 @@ They run the newest supported servers by default. To test another one, set
 the image tag:
 
 ```sh
-RUPA_TEST_POSTGRES=15-alpine RUPA_TEST_MYSQL=8.0 cargo nextest run --profile containers --workspace --features rupa/full
+RUPA_TEST_POSTGRES=15-alpine RUPA_TEST_MYSQL=8.0 cargo nextest run --workspace --features rupa/full -E 'group(docker)'
 ```
 
-The `containers` profile runs only the container suites.
+`group(docker)` selects only the container suites.
 
 ## Benchmarks
 

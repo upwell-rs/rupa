@@ -156,7 +156,9 @@ jobs:
           toolchain: "1.100"
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@nextest
-      - run: cargo nextest run --profile containers --workspace --features rupa/full
+      # `group(docker)` selects the container suites by the test group
+      # .config/nextest.toml assigns them, so the two cannot drift apart.
+      - run: cargo nextest run --profile ci --workspace --features rupa/full -E 'group(docker)'
 
   bench:
     name: benchmarks
