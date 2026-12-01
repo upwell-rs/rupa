@@ -1,0 +1,5 @@
+error: an async repository takes only `async fn` methods: write `async fn`, or make every method a plain `fn` for a sync repository over a sync connection
+  --> tests/ui/repo_async_plain_fn.rs:14:5
+   |
+14 |     fn b(&self, email: &str) -> Result<Option<User>, DatabaseError>;
+   |     ^^

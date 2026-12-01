@@ -20,8 +20,6 @@
 
 #[cfg(feature = "async")]
 mod asynchronous;
-#[cfg(feature = "async")]
-pub(crate) mod block;
 mod engine;
 mod forward;
 

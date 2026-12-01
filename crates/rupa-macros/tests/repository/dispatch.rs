@@ -13,7 +13,7 @@ pub trait UserRepository: Send + Sync {
     async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
 
     #[query(filter = active == $active, order_by = id)]
-    fn active(&self, active: bool) -> Result<Vec<User>, rupa::DatabaseError>;
+    async fn active(&self, active: bool) -> Result<Vec<User>, rupa::DatabaseError>;
 
     #[query(entity = User, filter = email == $email)]
     async fn email_taken(&self, email: &str) -> Result<bool, rupa::DatabaseError>;
@@ -28,7 +28,7 @@ pub trait UserRepository: Send + Sync {
 fn dyn_repository_behind_arc() {
     let repo: Arc<dyn UserRepository> = Arc::new(UserRepositoryRepo::new(async_user_db()));
     let ada = pollster::block_on(repo.by_email("ada@x")).expect("by_email runs");
-    let active = repo.active(true).expect("active runs");
+    let active = pollster::block_on(repo.active(true)).expect("active runs");
 
     assert_eq!(ada.map(|u| u.id), Some(1));
     assert_eq!(active.iter().map(|u| u.id).collect::<Vec<_>>(), [1, 3]);
@@ -95,13 +95,19 @@ impl UserRepository for FakeUsers {
         Box::pin(async move { Ok(found) })
     }
 
-    fn active(&self, active: bool) -> Result<Vec<User>, rupa::DatabaseError> {
-        Ok(self
+    fn active(
+        &self,
+        active: bool,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<User>, rupa::DatabaseError>> + Send + '_>>
+    {
+        let found = self
             .0
             .iter()
             .filter(|u| u.active == active)
             .cloned()
-            .collect())
+            .collect();
+
+        Box::pin(async move { Ok(found) })
     }
 
     fn email_taken(
@@ -123,7 +129,12 @@ fn hand_written_mock_is_interchangeable() {
     ];
 
     for repo in repos {
-        assert_eq!(repo.active(false).expect("active runs").len(), 1);
+        assert_eq!(
+            pollster::block_on(repo.active(false))
+                .expect("active runs")
+                .len(),
+            1
+        );
         assert!(pollster::block_on(repo.email_taken("ada@x")).expect("email_taken runs"));
     }
 }

@@ -14,7 +14,7 @@ pub trait Notes: Send + Sync {
     async fn pinned(&self, pinned: bool) -> Result<Vec<Note>, rupa::DatabaseError>;
 
     #[query(filter = title like $pattern)]
-    fn matching(&self, pattern: &str) -> Result<Vec<Note>, rupa::DatabaseError>;
+    async fn matching(&self, pattern: &str) -> Result<Vec<Note>, rupa::DatabaseError>;
 
     #[query(insert, returning)]
     async fn create(&self, note: &NewNote) -> Result<Note, rupa::DatabaseError>;
@@ -72,8 +72,8 @@ async fn dyn_repository_on_postgres() {
     let spawned = tokio::spawn(async move { r2.pinned(false).await.unwrap().len() });
     assert_eq!(spawned.await.unwrap(), 1);
 
-    // ...and its sync method blocks in place without stalling the runtime.
-    let matching = repo.matching("alpha%").unwrap();
+    // ...and its pattern match runs on the same connection.
+    let matching = repo.matching("alpha%").await.unwrap();
     assert_eq!(matching.len(), 2);
 
     // CRUD methods, with the database generating the id.

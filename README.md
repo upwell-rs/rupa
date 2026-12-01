@@ -162,7 +162,6 @@ is a cargo feature of `rupa`:
 | `sync` | sync execution where a mode split exists (so far migrations: `rupa::migrate::sync`); enabled by sync drivers |
 | `async` | async executors, transactions, pools and `async fn` repository methods (no runtime by itself) |
 | `dynamic` | run-time driver selection and type erasure: `rupa::connect`, `rupa::registry()`, `Database`, boxed executors |
-| `tokio` | sync methods of async repositories block with tokio's `block_in_place` |
 | `tls-rustls` | TLS on rustls (ring) for every enabled networked driver |
 | `migrations` | explicit SQL/Rust migrations; native SQLite, and PostgreSQL on sync and tokio-postgres drivers ([guide](docs/migrations.md)) |
 | `migration-commands` | operator commands over the migration engine, with human/JSON reports, exit statuses and redaction ([guide](docs/migrations.md#operator-commands), [runbooks](docs/migrations-runbooks.md)) |

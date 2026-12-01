@@ -40,7 +40,7 @@ pub trait Labels {
     fn colored(&self, color: &str) -> Result<Vec<Label>, DatabaseError>;
 }
 
-/// An async, dyn-compatible repository with a blocking plain `fn`.
+/// An async, dyn-compatible repository.
 #[repository(crate = rupa::core)]
 pub trait AsyncLabels: Send + Sync {
     #[query(get)]
@@ -50,7 +50,7 @@ pub trait AsyncLabels: Send + Sync {
     async fn put(&self, label: &Label) -> Result<Upserted, DatabaseError>;
 
     #[query(filter = color == $color, order_by = id)]
-    fn colored(&self, color: &str) -> Result<Vec<Label>, DatabaseError>;
+    async fn colored(&self, color: &str) -> Result<Vec<Label>, DatabaseError>;
 }
 
 /// An async repository with unboxed futures.
@@ -126,14 +126,14 @@ fn a_core_rooted_repository_runs_in_transactions() {
 }
 
 #[test]
-fn a_core_rooted_async_repository_awaits_and_blocks() {
+fn a_core_rooted_async_repository_awaits() {
     let db = Arc::new(label_db().into_async());
     let repo = <dyn AsyncLabels as DynRepository<_>>::over(Arc::clone(&db));
     let unboxed = StaticLabelsRepo::new(Arc::clone(&db));
 
     let put = pollster::block_on(repo.put(&label(1, "bug", "red"))).expect("put runs");
     let found = pollster::block_on(unboxed.get(1)).expect("get runs");
-    let red = repo.colored("red").expect("colored runs");
+    let red = pollster::block_on(repo.colored("red")).expect("colored runs");
 
     assert_eq!(put, Upserted::Inserted);
     assert_eq!(found.map(|l| l.name), Some("bug".to_owned()));

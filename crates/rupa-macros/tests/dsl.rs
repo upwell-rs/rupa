@@ -64,7 +64,7 @@ pub trait Users: Send + Sync {
 
     /// Statically gated (`JsonContainment`); the memory dialect has it.
     #[query(filter = dsl::json_contains(prefs, $part), order_by = id)]
-    fn with_prefs(&self, part: serde_json::Value) -> Result<Vec<User>, rupa::DatabaseError>;
+    async fn with_prefs(&self, part: serde_json::Value) -> Result<Vec<User>, rupa::DatabaseError>;
 
     #[query(filter = dsl::lower(email) == $email)]
     async fn by_email_ci(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
@@ -106,13 +106,11 @@ fn dsl_functions_in_a_repository() {
         "both match ILIKE, only one is longer than 15"
     );
     assert_eq!(
-        ids(repo
-            .with_prefs(serde_json::json!({"theme": "dark"}))
-            .unwrap()),
+        ids(pollster::block_on(repo.with_prefs(serde_json::json!({"theme": "dark"}))).unwrap()),
         [1, 3]
     );
     assert_eq!(
-        ids(repo.with_prefs(serde_json::json!({"beta": true})).unwrap()),
+        ids(pollster::block_on(repo.with_prefs(serde_json::json!({"beta": true}))).unwrap()),
         [1]
     );
     let bob = pollster::block_on(repo.by_email_ci("bob@x.io")).unwrap();

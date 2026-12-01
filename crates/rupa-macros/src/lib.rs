@@ -132,7 +132,7 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
 ///
 ///     #[query(filter = active == $active, order_by = id)]
-///     fn active(&self, active: bool) -> Result<Vec<User>, rupa::DatabaseError>;  // blocks in place
+///     async fn active(&self, active: bool) -> Result<Vec<User>, rupa::DatabaseError>;
 /// }
 ///
 /// let users = UserRepositoryRepo::new(&pool);
@@ -142,7 +142,7 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// ```
 ///
 /// See the `rupa_macros::repository` module docs for the rules on receivers,
-/// sync/async methods, errors and the options `static_dispatch` and
+/// sync and async repositories, errors and the options `static_dispatch` and
 /// `crate = path` (the root generated code names). Async methods
 /// return boxed futures by default, so the trait is dyn-compatible.
 ///

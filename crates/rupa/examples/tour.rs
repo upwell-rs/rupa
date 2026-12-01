@@ -81,9 +81,13 @@ trait UserRepository: Send + Sync {
         prefs: serde_json::Value,
     ) -> Result<Vec<User>, rupa::DatabaseError>;
 
-    /// A plain `fn` in an async repository blocks in place.
+    /// Every method of an async repository is an `async fn`.
     #[query(filter = active == $active && prefs.theme == $theme, order_by = created_at desc)]
-    fn active_by_theme(&self, active: bool, theme: &str) -> Result<Vec<User>, rupa::DatabaseError>;
+    async fn active_by_theme(
+        &self,
+        active: bool,
+        theme: &str,
+    ) -> Result<Vec<User>, rupa::DatabaseError>;
 }
 
 /// An entity with no capabilities: `insert::<AuditLog>()` would not compile.
@@ -211,9 +215,9 @@ Repository behind Arc<dyn UserRepository>:"
     );
     let grace = pollster::block_on(users.by_email("grace@example.com")).unwrap();
     println!("   by_email (async) -> {:?}", grace.map(|u| u.id));
-    let dark = users.active_by_theme(true, "dark").unwrap();
+    let dark = pollster::block_on(users.active_by_theme(true, "dark")).unwrap();
     println!(
-        "   active_by_theme (sync, blocks in place) -> {:?}",
+        "   active_by_theme -> {:?}",
         dark.iter().map(|u| &u.email).collect::<Vec<_>>()
     );
     let found = pollster::block_on(users.search("%EXAMPLE.COM", serde_json::json!({"beta": true})))

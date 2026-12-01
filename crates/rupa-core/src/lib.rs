@@ -77,8 +77,6 @@ pub mod __macro_support {
     #[cfg(feature = "async")]
     pub use crate::exec::Awaited;
     pub use crate::exec::ExecError;
-    #[cfg(feature = "async")]
-    pub use crate::exec::block::block_in_place;
     pub use crate::exec::{Immediate, now};
     pub use crate::expr::{Expr, IntoExpr};
     pub use crate::expr::{ExprOps, IntoCondition};

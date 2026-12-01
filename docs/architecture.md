@@ -235,9 +235,9 @@ flowchart LR
 Each runtime contract has a sync half and an async half behind the `async`
 feature: `exec/`, `tx/`, `pool/`, `repo/` and `security/` each keep the
 async half in an `asynchronous.rs` submodule. No runtime is involved until a
-driver needs one: tokio-postgres and sqlx spawn on tokio, and the facade's
-`tokio` feature only changes how a sync method of an async repository
-blocks (`rupa/src/__macro_support.rs`).
+driver needs one: tokio-postgres and sqlx spawn on tokio. Nothing in rupa
+blocks on a future: an async repository's methods are all `async fn`, since
+blocking inside a current-thread runtime can deadlock.
 
 `Blocking<E>` adapts a sync executor or pool to the async traits: futures
 that are already complete. That is how async repositories run on SQLite

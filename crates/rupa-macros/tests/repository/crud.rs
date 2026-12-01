@@ -39,13 +39,13 @@ pub trait NoteRepository: Send + Sync {
     async fn create_many(&self, notes: &[NewNote]) -> Result<Vec<Note>, rupa::DatabaseError>;
 
     #[query(insert)]
-    fn import(&self, note: &Note) -> Result<u64, rupa::DatabaseError>;
+    async fn import(&self, note: &Note) -> Result<u64, rupa::DatabaseError>;
 
     #[query(update)]
     async fn patch(&self, patch: &NotePatch) -> Result<bool, rupa::DatabaseError>;
 
     #[query(update)]
-    fn save(&self, note: &Note) -> Result<u64, rupa::DatabaseError>;
+    async fn save(&self, note: &Note) -> Result<u64, rupa::DatabaseError>;
 
     #[query(delete)]
     async fn remove(&self, note: &Note) -> Result<bool, rupa::DatabaseError>;
@@ -54,7 +54,7 @@ pub trait NoteRepository: Send + Sync {
     async fn remove_id(&self, id: i64) -> Result<u64, rupa::DatabaseError>;
 
     #[query(delete, entity = Note, filter = body is_null)]
-    fn purge_empty(&self) -> Result<u64, rupa::DatabaseError>;
+    async fn purge_empty(&self) -> Result<u64, rupa::DatabaseError>;
 }
 
 fn note_db() -> MemoryDb {
@@ -72,13 +72,12 @@ fn exercise_notes(repo: &dyn NoteRepository) {
     let more =
         block(repo.create_many(&[NewNote { title: "b".into() }, NewNote { title: "c".into() }]))
             .expect("create_many runs");
-    let imported = repo
-        .import(&Note {
-            id: 0,
-            title: "d".into(),
-            body: Some("x".into()),
-        })
-        .expect("import runs");
+    let imported = block(repo.import(&Note {
+        id: 0,
+        title: "d".into(),
+        body: Some("x".into()),
+    }))
+    .expect("import runs");
 
     assert_eq!(
         a,
@@ -105,7 +104,7 @@ fn exercise_notes(repo: &dyn NoteRepository) {
 
     a.title = "a2".into();
 
-    assert_eq!(repo.save(&a).expect("save runs"), 1);
+    assert_eq!(block(repo.save(&a)).expect("save runs"), 1);
     assert_eq!(
         block(repo.get(1))
             .expect("get runs")
@@ -117,7 +116,7 @@ fn exercise_notes(repo: &dyn NoteRepository) {
     assert_eq!(block(repo.remove_id(2)).expect("remove_id runs"), 1);
     assert_eq!(block(repo.remove_id(2)).expect("remove_id runs"), 0);
     assert_eq!(
-        repo.purge_empty().expect("purge runs"),
+        block(repo.purge_empty()).expect("purge runs"),
         1,
         "only `c` has no body"
     );
