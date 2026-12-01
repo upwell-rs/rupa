@@ -153,6 +153,10 @@ fn cases(d: &dyn Dialect) -> String {
             "begin read only",
             TxStatement::Begin(TxOptions::default().read_only()),
         ),
+        (
+            "begin write",
+            TxStatement::Begin(TxOptions::default().write()),
+        ),
         ("savepoint", TxStatement::Savepoint(1)),
         ("rollback to savepoint", TxStatement::RollbackToSavepoint(1)),
         ("commit", TxStatement::Commit),

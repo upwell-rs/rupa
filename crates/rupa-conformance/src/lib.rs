@@ -16,6 +16,7 @@ pub mod locks;
 pub mod migrations;
 pub mod scripts;
 pub mod shared_tx;
+pub mod write_intent;
 
 use std::fmt::Debug;
 use std::future::Future;
@@ -40,6 +41,7 @@ pub use locks::{
     dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,
 };
 pub use shared_tx::concurrent_owed_rollback;
+pub use write_intent::{concurrent_read_then_write, concurrent_read_then_write_sync};
 
 /// Gives the suite a fresh, empty schema per case.
 pub trait Harness {
@@ -155,6 +157,7 @@ where
         tx_nested_commit_outer_rollback,
         tx_closure_commits_or_rolls_back,
         tx_read_only_rejects_writes,
+        tx_write_intent_reads_then_writes,
         tx_options_on_nested_are_rejected,
         tx_isolation_levels,
         tx_sequential_after_drop,

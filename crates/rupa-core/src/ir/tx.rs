@@ -13,13 +13,52 @@ pub enum IsolationLevel {
     Serializable,
 }
 
+/// What a transaction intends to do with the data it touches.
+///
+/// More intents may be added. A dialect renders the ones it knows and
+/// refuses the rest, rather than beginning a plain transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum TxAccess {
+    /// Reads and writes, taking locks as statements need them.
+    #[default]
+    ReadWrite,
+    /// Only reads. Dialects that cannot enforce it reject it when rendered.
+    ReadOnly,
+    /// Reads and writes, and declares the write up front: for a transaction
+    /// that reads before it writes.
+    ///
+    /// SQLite begins it with `BEGIN IMMEDIATE`, which takes the write lock at
+    /// once, so a concurrent writer waits within its busy timeout. A plain
+    /// (deferred) `BEGIN` takes the lock at the first write; if another
+    /// connection holds it by then, that write fails with `SQLITE_BUSY`
+    /// without waiting. Postgres and MySQL lock rows as statements touch
+    /// them, so they begin it like [`TxAccess::ReadWrite`].
+    Write,
+}
+
 /// Options for starting a top-level transaction.
+///
+/// Built from [`TxOptions::default`] with the builder methods; more options
+/// may be added, so it cannot be written as a struct literal outside this
+/// crate.
+///
+/// ```
+/// use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
+///
+/// let options = TxOptions::default()
+///     .isolation(IsolationLevel::Serializable)
+///     .write();
+///
+/// assert_eq!(options.access, TxAccess::Write);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct TxOptions {
     /// The isolation level (`None`: the database's default).
     pub isolation: Option<IsolationLevel>,
-    /// Whether the transaction may only read.
-    pub read_only: bool,
+    /// What the transaction intends to do.
+    pub access: TxAccess,
 }
 
 impl TxOptions {
@@ -29,9 +68,16 @@ impl TxOptions {
         self
     }
 
-    /// Makes the transaction read-only.
+    /// Makes the transaction read-only ([`TxAccess::ReadOnly`]).
     pub fn read_only(mut self) -> Self {
-        self.read_only = true;
+        self.access = TxAccess::ReadOnly;
+        self
+    }
+
+    /// Declares that the transaction will write ([`TxAccess::Write`]): use it
+    /// for a transaction that reads before it writes.
+    pub fn write(mut self) -> Self {
+        self.access = TxAccess::Write;
         self
     }
 

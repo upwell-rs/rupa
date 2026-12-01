@@ -5,7 +5,7 @@ use rupa_core::ir::PathSeg;
 
 use crate::RenderError;
 use crate::writer::{Syntax, UpsertSyntax, common_tx, isolation_sql};
-use rupa_core::ir::TxStatement;
+use rupa_core::ir::{TxAccess, TxStatement};
 
 pub(crate) struct Postgres;
 
@@ -71,8 +71,10 @@ impl Syntax for Postgres {
             sql.push_str(isolation_sql(level));
         }
 
-        if options.read_only {
-            sql.push_str(" READ ONLY");
+        match options.access {
+            TxAccess::ReadWrite | TxAccess::Write => {}
+            TxAccess::ReadOnly => sql.push_str(" READ ONLY"),
+            access => return Err(RenderError::UnsupportedTxAccess(access)),
         }
 
         Ok(sql)

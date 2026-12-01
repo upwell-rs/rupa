@@ -49,6 +49,13 @@
 //! executor is marked dirty and the rollback is retried before the next
 //! statement. Read-only transactions are refused: SQLite cannot enforce them.
 //!
+//! `begin` is deferred: the write lock is taken at the first write, and a
+//! transaction that has read by then fails with `SQLITE_BUSY` if another
+//! connection holds it, without waiting for the busy timeout. Begin a
+//! transaction that reads before it writes with [`TxOptions::write`]
+//! (`BEGIN IMMEDIATE`): it takes the lock at once, waiting within the busy
+//! timeout.
+//!
 //! # Sharing
 //!
 //! A `rusqlite::Connection` cannot be used from two threads at once, so the

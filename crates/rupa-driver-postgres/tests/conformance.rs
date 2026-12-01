@@ -45,6 +45,8 @@ fn conformance() {
     let other = Blocking(PgExecutor::new(other));
     pollster::block_on(rupa_conformance::run_locks(&h.0, &other));
     rupa_conformance::lock_waits_sync(&h.0.0, &other.0);
+    pollster::block_on(h.reset());
+    rupa_conformance::concurrent_read_then_write_sync(&h.0.0, &other.0);
 
     h.0.0
         .client()

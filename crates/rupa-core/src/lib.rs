@@ -135,7 +135,7 @@ pub use security::AsyncSecureTransactional;
 pub use security::{SecureTransactional, SecureTx, SecurityContext};
 #[cfg(feature = "async")]
 pub use tx::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
-pub use tx::{IsolationLevel, Transaction, Transactional, Tx, TxConnection, TxOptions};
+pub use tx::{IsolationLevel, Transaction, Transactional, Tx, TxAccess, TxConnection, TxOptions};
 pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value};
 pub use varchar::{TooLong, VarChar};
 

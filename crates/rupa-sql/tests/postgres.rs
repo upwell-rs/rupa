@@ -488,6 +488,7 @@ fn transaction_control() {
                 .read_only(),
         ),
         TxStatement::Begin(TxOptions::default().isolation(IsolationLevel::ReadCommitted)),
+        TxStatement::Begin(TxOptions::default().write()),
         TxStatement::Savepoint(1),
         TxStatement::ReleaseSavepoint(1),
         TxStatement::RollbackToSavepoint(2),

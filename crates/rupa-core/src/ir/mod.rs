@@ -21,7 +21,7 @@ pub(crate) use conflict::KeyProof;
 pub use conflict::{ConflictAction, ConflictReport, ConflictTarget, OnConflict};
 pub use dsl::{DslCall, DslFnDef, EvalFn, LowerFn};
 pub use lock::{LockAction, LockScope, LockStatement, LockWait};
-pub use tx::{IsolationLevel, TxOptions, TxStatement};
+pub use tx::{IsolationLevel, TxAccess, TxOptions, TxStatement};
 
 #[derive(Debug, Clone, PartialEq)]
 /// One statement.

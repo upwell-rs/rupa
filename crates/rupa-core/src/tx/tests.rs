@@ -72,7 +72,26 @@ fn nested_transactions_refuse_options() {
         Err(TxError::OptionsOnNested)
     );
     assert_eq!(
+        open_statement::<TxError>(1, TxOptions::default().write()),
+        Err(TxError::OptionsOnNested)
+    );
+    assert_eq!(
         open_statement::<TxError>(2, TxOptions::default()),
         Ok(TxStatement::Savepoint(2))
     );
+}
+
+#[test]
+fn access_builders_replace_each_other() {
+    assert_eq!(TxOptions::default().access, TxAccess::ReadWrite);
+    assert_eq!(TxOptions::default().write().access, TxAccess::Write);
+    assert_eq!(
+        TxOptions::default().write().read_only().access,
+        TxAccess::ReadOnly
+    );
+    assert_eq!(
+        TxOptions::default().read_only().write().access,
+        TxAccess::Write
+    );
+    assert!(!TxOptions::default().write().is_default());
 }

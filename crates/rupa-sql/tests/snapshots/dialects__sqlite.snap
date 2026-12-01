@@ -99,6 +99,9 @@ BEGIN
 -- tx: begin read only
 error: UnsupportedCapability(ReadOnlyTransactions)
 
+-- tx: begin write
+BEGIN IMMEDIATE
+
 -- tx: savepoint
 SAVEPOINT rupa_sp_1
 
