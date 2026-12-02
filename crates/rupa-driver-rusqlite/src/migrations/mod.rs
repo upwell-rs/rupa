@@ -8,7 +8,7 @@ use std::time::Duration;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
-use rupa_core::tx::TxConnection;
+use rupa_core::sync::TxConnection;
 use rupa_core::{SqlType, Value};
 use rupa_migrate::StateError;
 use rupa_migrate::protocol::SqlState;

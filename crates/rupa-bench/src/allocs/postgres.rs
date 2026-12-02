@@ -6,8 +6,9 @@ use std::hint::black_box;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use rupa::Database;
+use rupa::asynchronous::Pool as _;
 use rupa::prelude::*;
-use rupa::{AsyncPool as _, Database};
 use rupa_driver_tokio_postgres::PgPool;
 use tokio::runtime::Builder;
 

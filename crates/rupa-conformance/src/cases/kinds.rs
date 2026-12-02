@@ -44,7 +44,7 @@ fn label(id: i64, item_id: i64) -> Label {
 }
 
 /// Inserts the first label, of item 1.
-async fn first_label<E: AsyncExecutor>(e: &E) {
+async fn first_label<E: Executor>(e: &E) {
     seed(e).await;
     insert::<Label>()
         .value(&label(1, 1))
@@ -56,7 +56,7 @@ async fn first_label<E: AsyncExecutor>(e: &E) {
 
 /// `NotFound` and `TooManyRows` are kinds too, and `rupa::DatabaseError` answers
 /// `is_not_found` / `is_too_many_rows` for them.
-pub async fn case_row_count_errors_have_their_kinds<E: AsyncExecutor>(e: &E) {
+pub async fn case_row_count_errors_have_their_kinds<E: Executor>(e: &E) {
     seed(e).await;
 
     let none = select::<Item>()
@@ -85,7 +85,7 @@ pub async fn case_row_count_errors_have_their_kinds<E: AsyncExecutor>(e: &E) {
 
 /// A duplicate primary key, a duplicate declared unique key and an update
 /// onto a taken key are all `Constraint(Unique)`.
-pub async fn case_a_duplicate_key_is_a_unique_violation<E: AsyncExecutor>(e: &E) {
+pub async fn case_a_duplicate_key_is_a_unique_violation<E: Executor>(e: &E) {
     seed(e).await;
     insert::<Setting>()
         .value(&NewSetting::new("dev", "a", "1"))
@@ -120,7 +120,7 @@ pub async fn case_a_duplicate_key_is_a_unique_violation<E: AsyncExecutor>(e: &E)
 /// A row referencing a missing row, deleting a referenced row and pointing
 /// a reference at a missing row are all `Constraint(ForeignKey)`, and change
 /// nothing.
-pub async fn case_a_missing_reference_is_a_foreign_key_violation<E: AsyncExecutor>(e: &E) {
+pub async fn case_a_missing_reference_is_a_foreign_key_violation<E: Executor>(e: &E) {
     first_label(e).await;
 
     let orphan = insert::<Label>()
@@ -153,7 +153,7 @@ pub async fn case_a_missing_reference_is_a_foreign_key_violation<E: AsyncExecuto
 /// Inserting and updating `NULL` into a `NOT NULL` column are
 /// `Constraint(NotNull)`. PostgreSQL names the table and the column; the
 /// other backends report neither.
-pub async fn case_a_null_in_a_not_null_column_is_a_not_null_violation<E: AsyncExecutor>(e: &E) {
+pub async fn case_a_null_in_a_not_null_column_is_a_not_null_violation<E: Executor>(e: &E) {
     first_label(e).await;
 
     let null = || ExprNode::Param(Value::Null(SqlType::Text));
@@ -216,7 +216,7 @@ pub async fn case_a_null_in_a_not_null_column_is_a_not_null_violation<E: AsyncEx
 ///
 /// The memory backend evaluates no `CHECK` constraints, so the case skips
 /// it.
-pub async fn case_a_failed_check_is_a_check_violation<E: AsyncExecutor>(e: &E) {
+pub async fn case_a_failed_check_is_a_check_violation<E: Executor>(e: &E) {
     if e.dialect().id() == DialectId::Memory {
         return;
     }

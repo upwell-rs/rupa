@@ -8,7 +8,7 @@
 //! - ...and executed by the in-memory backend, which never sees SQL.
 //! - A DSL function: lowered to SQL for Postgres, evaluated in memory.
 //! - Transactions: closure and guard APIs, nested savepoints.
-//! - An executor chosen at run time (`BoxAsyncExecutor`).
+//! - An executor chosen at run time (`asynchronous::BoxExecutor`).
 //! - A repository trait shared as `Arc<dyn Trait>`, the way DI holds it.
 
 use chrono::{DateTime, Utc};
@@ -235,7 +235,6 @@ fn run_in_memory(
     by_email: Query<Option<User>>,
     patch: Query<u64>,
 ) -> MemoryDb {
-    use rupa::Transactional;
     use rupa_driver_memory::MemoryError;
 
     println!("\nExecuted on the memory backend:");
@@ -339,10 +338,10 @@ fn run_in_memory(
 
 /// 4. An executor chosen at run time: boxed, dialect known only dynamically.
 fn run_boxed(db: MemoryDb) -> MemoryDb {
-    use rupa::BoxAsyncExecutor;
-    use rupa::{AsyncExecutor, ExecError};
+    use rupa::ExecError;
+    use rupa::asynchronous::BoxExecutor;
 
-    let dynamic = BoxAsyncExecutor::new(db.clone().into_async());
+    let dynamic = BoxExecutor::new(db.clone().into_async());
     println!(
         "\nBoxed async executor, dialect {:?}:",
         dynamic.dialect().id()

@@ -16,18 +16,49 @@ default = ["chrono", "uuid"]
 chrono = ["rupa-core/chrono"]
 uuid = ["rupa-core/uuid"]
 decimal = ["rupa-core/decimal"]
-# `AsyncMemoryDb`.
+# Neither mode is on by default; the `rupa` facade picks it.
+# `MemoryDb` as a sync executor.
+sync = ["rupa-core/sync"]
+# `AsyncMemoryDb`, an async executor.
 async = ["rupa-core/async"]
 # The registry driver `MemoryDriver`, for run-time driver selection.
 dynamic = ["async", "rupa-core/dynamic"]
 
 [dependencies]
-rupa-core = { workspace = true, features = ["sync"] }
+rupa-core.workspace = true
 thiserror.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-rupa-driver-memory = { path = ".", features = ["dynamic", "decimal"] }
+rupa-driver-memory = { path = ".", features = ["sync", "dynamic", "decimal"] }
 rupa-conformance = { path = "../rupa-conformance" }
-rupa = { path = "../rupa", features = ["dynamic"] }
+rupa = { path = "../rupa", features = ["sync", "dynamic"] }
 pollster.workspace = true
+
+[[test]]
+name = "conformance"
+required-features = ["sync", "async"]
+
+[[test]]
+name = "database"
+required-features = ["dynamic"]
+
+[[test]]
+name = "erased"
+required-features = ["sync", "dynamic"]
+
+[[test]]
+name = "execute"
+required-features = ["sync", "dynamic"]
+
+[[test]]
+name = "foreign_keys"
+required-features = ["sync"]
+
+[[test]]
+name = "transactions"
+required-features = ["sync"]
+
+[[test]]
+name = "upsert"
+required-features = ["sync"]

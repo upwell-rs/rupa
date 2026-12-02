@@ -18,9 +18,9 @@ use postgres::{NoTls, Socket};
 use rupa_core::Postgres;
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
+use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
-use rupa_core::pool::{OwnedTx, Pooled, SyncConnect};
-use rupa_core::tx::TxConnection;
+use rupa_core::sync::{Connect, OwnedTx, TxConnection};
 
 use crate::{PgError, PgExecutor};
 
@@ -111,7 +111,7 @@ impl r2d2::ManageConnection for PgManager {
 }
 
 rupa_core::r2d2_pool! {
-    /// A pool of sync Postgres connections; a [`Pool`](rupa_core::pool::Pool), so repository views run
+    /// A pool of sync Postgres connections; a [`Pool`](rupa_core::sync::Pool), so repository views run
     /// sync `&self` repositories and `pool.begin()?` opens an owned transaction.
     /// Cloning shares the pool.
     pub struct PgPool {
@@ -136,7 +136,7 @@ impl PgPool {
     }
 }
 
-impl SyncConnect for PgPool {
+impl Connect for PgPool {
     type Connection = PgExecutor;
 
     fn connect(config: &DbConfig) -> Result<Self, ConnectError> {

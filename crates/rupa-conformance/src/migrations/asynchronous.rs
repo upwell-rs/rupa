@@ -4,8 +4,8 @@ use std::convert::Infallible;
 use std::future::Future;
 use std::time::Duration;
 
-use rupa::AsyncExecutor as Connection;
-use rupa::Blocking;
+use rupa::asynchronous::Blocking;
+use rupa::asynchronous::Executor as Connection;
 use rupa::migrate::Catalog;
 use rupa::migrate::asynchronous::{Adopt, Apply, Inspect, Migration, Recover, Revert, Session};
 use rupa::migrate::commands::{self, Command, Outcome};

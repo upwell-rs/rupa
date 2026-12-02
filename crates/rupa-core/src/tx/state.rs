@@ -134,7 +134,7 @@ impl Default for PendingRollback {
 }
 
 /// How deep a connection's open transactions go, for drivers to embed and
-/// return from [`TxConnection::slot`](super::TxConnection::slot): `0` with
+/// return from each mode's `TxConnection::slot`: `0` with
 /// none open, `n + 1` while the transaction or savepoint at depth `n` is.
 ///
 /// A transaction or savepoint opens only at the innermost depth, one per

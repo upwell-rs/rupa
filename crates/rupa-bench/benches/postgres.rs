@@ -13,8 +13,9 @@
 use std::sync::Arc;
 
 use criterion::{Criterion, criterion_group, criterion_main};
+use rupa::asynchronous::Pool as _;
 use rupa::prelude::*;
-use rupa::{AsyncPool as _, Database, DbConfig};
+use rupa::{Database, DbConfig};
 use rupa_bench::{POSTGRES_DDL, User, Users, UsersRepo, new_users};
 use rupa_driver_tokio_postgres::PgPool;
 

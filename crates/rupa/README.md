@@ -37,13 +37,14 @@ paths macro output refers to.
 |---|---|
 | `chrono`, `uuid` (default) | date, time and UUID columns, forwarded to every enabled driver |
 | `decimal` | exact `Decimal<P, S>` columns on `rust_decimal` (up to 28 digits), forwarded to every enabled driver ([column types](../../docs/migrations.md#exact-decimals)) |
-| `async` | async executors, transactions, pools and `async fn` repository methods |
+| `sync` | sync executors, transactions and pools (`rupa::sync`), plain `fn` repository methods, sync migrations (implied by the sync drivers) |
+| `async` | async executors, transactions and pools (`rupa::asynchronous`), `async fn` repository methods, async migrations |
 | `dynamic` | run-time driver selection and type erasure: `registry()`, `connect`, `Database`, boxed executors (implies `async`) |
 | `postgres` | async Postgres on tokio-postgres + deadpool (implies `async`) |
 | `postgres-sync` | sync Postgres on `postgres` + r2d2 |
 | `sqlite` / `sqlite-unbundled` | SQLite on rusqlite + r2d2, compiled in / linked from the system |
 | `mysql` | sync MySQL on `mysql` + r2d2 |
-| `memory` | the in-memory test double (quick tests only; use in-memory SQLite otherwise) |
+| `memory` | the in-memory test double (quick tests only; use in-memory SQLite otherwise), in each enabled mode |
 | `sqlx-postgres`, `sqlx-mysql`, `sqlx-sqlite`, `sqlx-sqlite-unbundled` | async drivers on sqlx + deadpool (imply `async`) |
 | `tls-rustls` | TLS on rustls (ring) for every enabled networked driver |
 | `migrations` | explicit SQL/Rust migrations, applied on every enabled SQLite, PostgreSQL and MySQL driver, native or sqlx ([guide](../../docs/migrations.md)) |

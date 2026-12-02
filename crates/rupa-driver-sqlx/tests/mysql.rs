@@ -1,8 +1,8 @@
 //! The conformance suite against a real MySQL 8 in Docker: on one executor,
 //! then through the registry's pooled `Database`.
 
+use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::prelude::*;
-use rupa::{AsyncTransactional, AsyncTxConnection};
 use rupa::{DbConfig, MySqlOptions, Registry};
 use rupa_conformance::scripts::{MYSQL_SCRIPT, REFUSED_MYSQL_SCRIPTS, check_script};
 use rupa_conformance::{Harness, MYSQL_DDL, NewSetting, Setting};

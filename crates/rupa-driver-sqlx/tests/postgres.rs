@@ -1,8 +1,9 @@
 //! The conformance suite against a real Postgres in Docker: on one executor,
 //! then through the registry's pooled `Database`.
 
-use rupa::{AsyncPool, DbConfig, PoolConfig, Registry};
-use rupa::{AsyncTransactional, AsyncTxConnection};
+use rupa::asynchronous::Pool;
+use rupa::asynchronous::{Transactional, TxConnection};
+use rupa::{DbConfig, PoolConfig, Registry};
 use rupa_conformance::{Harness, POSTGRES_DDL};
 use rupa_driver_sqlx::postgres::{PgDriver, PgExecutor, PgPool};
 use testcontainers_modules::postgres::Postgres;

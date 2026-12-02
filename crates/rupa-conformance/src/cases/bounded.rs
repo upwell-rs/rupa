@@ -3,7 +3,7 @@
 use super::*;
 use crate::fixture::{Token, tokens};
 
-async fn tokens_where<E: AsyncExecutor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
+async fn tokens_where<E: Executor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
     let rows = select::<Token>()
         .filter(cond)
         .order_by(Token::ID.asc())
@@ -18,7 +18,7 @@ async fn tokens_where<E: AsyncExecutor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
 /// Bounded text, bounded bytes and fixed-length bytes round-trip byte for
 /// byte, zeros included, and compare with plain text and bytes, of any
 /// length, without wrapping.
-pub async fn case_bounded_values_round_trip<E: AsyncExecutor>(e: &E) {
+pub async fn case_bounded_values_round_trip<E: Executor>(e: &E) {
     let seeded = tokens();
     let inserted = insert::<Token>()
         .values(&seeded)

@@ -1,9 +1,11 @@
 //! Native row-level security with the sync driver.
 
-use rupa::TxConnection;
+use rupa::SecurityContext;
+use rupa::TxOptions;
 use rupa::prelude::*;
-use rupa::{SecureTransactional, SecurityContext};
-use rupa::{Transaction, TxOptions};
+use rupa::sync::SecureTransactional;
+use rupa::sync::Transaction;
+use rupa::sync::TxConnection;
 use rupa_driver_postgres::PgExecutor;
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::ImageExt;

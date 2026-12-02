@@ -5,8 +5,9 @@
 #[cfg(feature = "sync")]
 mod blocking;
 
+use rupa_core::asynchronous::Executor;
 use rupa_core::dialect::Dialect;
-use rupa_core::exec::{AsyncExecutor, Outcome};
+use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
 use rupa_core::schema::SchemaOp;
@@ -23,7 +24,7 @@ use crate::{
 /// The async counterpart of `sync::Session`, with the
 /// same obligations. A dropped future cannot await cleanup, so the session
 /// must close its dedicated connection when dropped mid-run.
-pub trait Session: AsyncExecutor {
+pub trait Session: Executor {
     /// The execution policies this session can honour. A catalog containing
     /// any other policy is rejected before the target is touched; a policy is
     /// never downgraded.
@@ -227,12 +228,12 @@ pub trait Migration<S: Session>: MigrationInfo {
 
 /// What applying a catalog of `M` on session `S` returns.
 pub type ApplyResult<S, M> =
-    Result<ApplyReport, RunError<<S as AsyncExecutor>::Error, <M as Migration<S>>::Error>>;
+    Result<ApplyReport, RunError<<S as Executor>::Error, <M as Migration<S>>::Error>>;
 
 /// What reverting a catalog of `M` on session `S` returns.
 pub type RevertResult<S, M> = Result<
     RevertReport,
-    RunError<<S as AsyncExecutor>::Error, <M as Migration<S>>::Error, RevertReport>,
+    RunError<<S as Executor>::Error, <M as Migration<S>>::Error, RevertReport>,
 >;
 
 /// Applies a catalog on a dedicated native connection, then closes it.

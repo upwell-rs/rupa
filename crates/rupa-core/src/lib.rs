@@ -25,7 +25,7 @@ pub mod dialect;
 /// Entities: tables, their ids and row decoding.
 pub mod entity;
 #[cfg(feature = "dynamic")]
-pub mod erased;
+mod erased;
 /// Error types shared by the core and drivers.
 pub mod error;
 pub mod exec;
@@ -158,32 +158,6 @@ pub use security::{SecureTx, SecurityContext};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};
 pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value};
 pub use varchar::{TooLong, VarChar};
-
-// Build shims: the old names at the root, until every dependant uses the
-// mode modules. Not public API.
-#[cfg(all(feature = "sync", feature = "async"))]
-#[doc(hidden)]
-pub use asynchronous::Blocking;
-#[cfg(feature = "dynamic")]
-#[doc(hidden)]
-pub use asynchronous::{BoxExecutor as BoxAsyncExecutor, BoxTx as BoxAsyncTx};
-#[cfg(feature = "async")]
-#[doc(hidden)]
-pub use asynchronous::{
-    Connect as AsyncConnect, Executor as AsyncExecutor, OwnedTx as OwnedAsyncTx, Pool as AsyncPool,
-    SecureTransactional as AsyncSecureTransactional, SingleConnection,
-    Transaction as AsyncTransaction, Transactional as AsyncTransactional, Tx as AsyncTx,
-    TxConnection as AsyncTxConnection,
-};
-#[cfg(all(feature = "dynamic", feature = "sync"))]
-#[doc(hidden)]
-pub use sync::{BoxExecutor, BoxTx};
-#[cfg(feature = "sync")]
-#[doc(hidden)]
-pub use sync::{
-    Connect as SyncConnect, Executor, OwnedTx, Pool, SecureTransactional, Transaction,
-    Transactional, Tx, TxConnection,
-};
 
 /// The names most code needs: `use rupa_core::prelude::*`.
 pub mod prelude {

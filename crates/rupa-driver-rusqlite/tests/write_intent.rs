@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use rupa::Executor;
 use rupa::prelude::*;
+use rupa::sync::Executor;
 use rupa_conformance::{NewNote, Note, SQLITE_DDL};
 use rupa_driver_rusqlite::{SqliteError, SqliteExecutor};
 

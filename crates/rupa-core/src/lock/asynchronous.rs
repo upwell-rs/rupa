@@ -1,5 +1,5 @@
 //! Advisory locks on async transactions and connections, with the same
-//! names as the [`sync`](super::sync) mode.
+//! names as the `sync` mode.
 
 use std::future::Future;
 use std::ops::Deref;

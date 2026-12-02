@@ -68,7 +68,12 @@ decimal = [
 # Sync execution: the `sync` executors, transactions and pools, and sync
 # migrations (`rupa::migrate::sync`). Sync-only drivers enable it; neither
 # mode is default.
-sync = ["rupa-core/sync", "rupa-macros/sync", "rupa-migrate?/sync"]
+sync = [
+    "rupa-core/sync",
+    "rupa-macros/sync",
+    "rupa-migrate?/sync",
+    "rupa-driver-memory?/sync",
+]
 # Async executors, transactions, pools and repositories (`async fn` in
 # `#[repository]`). Runtime-agnostic: no runtime is compiled in by this alone.
 async = [
@@ -103,7 +108,9 @@ sqlite = ["sqlite-unbundled", "rupa-driver-rusqlite/bundled"]
 sqlite-unbundled = ["sync", "dep:rupa-driver-rusqlite", "rupa-driver-rusqlite/pool"]
 # Sync MySQL 8 (mysql + r2d2).
 mysql = ["sync", "dep:rupa-driver-mysql", "rupa-driver-mysql/pool"]
-# The in-memory test double (quick tests only; use in-memory SQLite otherwise).
+# The in-memory test double (quick tests only; use in-memory SQLite
+# otherwise), in each enabled mode: `MemoryDb` with `sync`, `AsyncMemoryDb`
+# with `async`.
 memory = ["dep:rupa-driver-memory"]
 # Async drivers on sqlx (+ deadpool).
 sqlx-postgres = ["async", "dep:rupa-driver-sqlx", "rupa-driver-sqlx/postgres", "rupa-driver-sqlx/pool"]
@@ -136,7 +143,7 @@ full = [
 
 [dependencies]
 rupa-migrate = { workspace = true, optional = true }
-rupa-core = { workspace = true, features = ["sync"] }
+rupa-core.workspace = true
 rupa-macros.workspace = true
 rupa-sql.workspace = true
 rupa-dsl-std.workspace = true
@@ -148,7 +155,7 @@ rupa-driver-memory = { workspace = true, optional = true }
 rupa-driver-sqlx = { workspace = true, optional = true }
 
 [dev-dependencies]
-rupa = { path = ".", features = ["memory", "dynamic"] }
+rupa = { path = ".", features = ["sync", "memory", "dynamic"] }
 rupa-driver-memory = { path = "../rupa-driver-memory", features = ["dynamic"] }
 serde.workspace = true
 serde_json.workspace = true

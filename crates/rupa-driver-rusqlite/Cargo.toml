@@ -23,7 +23,7 @@ decimal = ["rupa-core/decimal"]
 # `SqlitePool` (on r2d2).
 pool = ["dep:r2d2", "rupa-core/r2d2"]
 # The registry driver `SqliteDriver`, for run-time driver selection.
-dynamic = ["pool", "rupa-core/dynamic", "rupa-core/async"]
+dynamic = ["pool", "rupa-core/dynamic"]
 
 [dependencies]
 rupa-migrate = { workspace = true, optional = true }

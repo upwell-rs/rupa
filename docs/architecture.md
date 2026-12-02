@@ -245,7 +245,20 @@ async half behind `async`: `exec/`, `tx/`, `pool/` and `security/` keep
 them in `sync.rs` and `asynchronous.rs` submodules, which the root `sync`
 and `asynchronous` modules re-export under the same names
 (`sync::Executor`, `asynchronous::Executor`). With neither feature,
-`rupa-core` is the sans-IO layer alone. No runtime is involved until a
+`rupa-core` is the sans-IO layer alone. The facade mirrors this:
+`rupa::sync` and `rupa::asynchronous` exist only with their feature, and
+the prelude brings every enabled mode's method traits into scope
+anonymously (`Executor as _`, ..), so method calls resolve in either mode
+regardless of feature unification, while bounds and types name the trait
+through its mode module. No type implements both modes' traits: the
+forwarding impls for `&E`, `Arc<E>` and the like, and `SecureTx`, implement
+each mode only when the wrapped type does, so a call never matches both.
+`rupa_migrate::prelude` cannot do the same, because `Catalog` implements
+both modes' `Apply`, `Inspect`, `Revert`, `Recover` and `Adopt`: with both
+modes on it stays empty, and code imports the mode's traits itself.
+Drivers enable only the mode they implement: the memory backend has a `sync` and an `async` feature, and
+tokio-postgres builds its executor only with `async`, so the sync Postgres
+driver, which shares its codecs, pulls in no async traits. No runtime is involved until a
 driver needs one: tokio-postgres and sqlx spawn on tokio. Nothing in rupa
 blocks on a future: an async repository's methods are all `async fn`, since
 blocking inside a current-thread runtime can deadlock.
@@ -275,7 +288,7 @@ repository boxes only its own method's future. The box goes away once
   the guard drops; a second `begin()` on the connection fails with
   `TxError::AlreadyOpen` instead of committing or joining the first.
 - A sync `Tx` dropped while open rolls back in `Drop`.
-- An `AsyncTx` can't await in `Drop`. It marks the connection dirty
+- An async `Tx` can't await in `Drop`. It marks the connection dirty
   (`PendingRollback`), the driver sends the rollback before its next
   statement, and pools `clean()` connections when they come back. Async
   drivers send it through `PendingRollback::owed`, whose `OwedRollback`
@@ -286,7 +299,7 @@ repository boxes only its own method's future. The box goes away once
   released savepoint and abort the transaction).
 - An async `begin`, savepoint, `commit` or `rollback` whose future is
   dropped after its first poll (the statement may have been sent, its
-  answer never arrived) poisons the connection (`AsyncTxConnection::poison`,
+  answer never arrived) poisons the connection (`asynchronous::TxConnection::poison`,
   through the `InFlight` guard in `tx/asynchronous.rs` that the async
   session-lock guard uses too): whether a transaction or savepoint is open,
   or a `COMMIT` took effect, is unknown, and no guess repairs it. A
@@ -328,7 +341,7 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
   `conn.lock_session(key)` (and `try_lock_session`,
   `lock_session_with_timeout`) returns a `SessionLock` guard, released on
   `unlock()` or drop. An async guard cannot await in `Drop`; like a dropped
-  `AsyncTx` it defers the release (`TxConnection::defer_unlock`), which the
+  async `Tx` it defers the release (`TxConnection::defer_unlock`), which the
   driver sends before its next statement, after any owed rollback.
 - Session locks are counted, so an operation with an unknown outcome is
   never repaired by guessing. An async session acquisition or `unlock`
@@ -347,8 +360,8 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
   while it owes a release, owes the rollback of a transaction that holds
   advisory locks (`LockState` tracks transaction-scoped locks on every
   engine for this), or is poisoned
-  (`AsyncTxConnection::owes_lock_release`), or holds a migration run's
-  session state (`AsyncTxConnection::holds_session_state`), instead of
+  (`asynchronous::TxConnection::owes_lock_release`), or holds a migration run's
+  session state (`asynchronous::TxConnection::holds_session_state`), instead of
   returning it idle; the session ends and its locks are freed. One that
   owes only the rollback of a transaction without advisory locks is closed
   too, since its open transaction would otherwise keep its row locks and

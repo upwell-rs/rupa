@@ -63,10 +63,11 @@ jobs:
           for f in sync async sync,async postgres postgres,chrono,uuid; do
             cargo check -p rupa-migrate --all-targets --features "$f"
           done
-      # Native sync migrations compile no async migration engine and no
-      # run-time selection; SQLite and MySQL pull in no async runtime at all.
-      # (The sync postgres crate wraps tokio-postgres, whose codecs the sync
-      # driver shares, so rupa-core's async traits come with it.)
+      # Native sync migrations compile no async migration engine, no async
+      # traits and no run-time selection; SQLite and MySQL pull in no async
+      # runtime at all. (The sync postgres crate wraps the `postgres` client,
+      # itself on tokio-postgres, so tokio comes with it, but not rupa's async
+      # traits: it shares tokio-postgres' codecs without its `async` feature.)
       - run: |
           set -e
           enabled() {
@@ -74,18 +75,39 @@ jobs:
               | grep -oE "^$2 feature \"[a-z0-9-]+\"" | sort -u
           }
           for f in migrations,sqlite migrations,mysql migrations,postgres-sync; do
-            if enabled "$f" rupa-migrate | grep '"async"' || enabled "$f" rupa-core | grep '"dynamic"'; then
-              echo "rupa/$f enables async migrations or run-time selection"
+            if enabled "$f" rupa-migrate | grep '"async"' || enabled "$f" rupa-core | grep -E '"(async|dynamic)"'; then
+              echo "rupa/$f enables async execution, async migrations or run-time selection"
               exit 1
             fi
           done
           for f in migrations,sqlite migrations,mysql; do
-            if enabled "$f" rupa-core | grep '"async"' \
-              || cargo tree -p rupa --no-default-features --features "$f" -e normal --prefix none | grep -E '^(tokio|futures-[a-z]+|pollster|deadpool) '; then
-              echo "rupa/$f pulls in async execution"
+            if cargo tree -p rupa --no-default-features --features "$f" -e normal --prefix none | grep -E '^(tokio|futures-[a-z]+|pollster|deadpool) '; then
+              echo "rupa/$f pulls in an async runtime"
               exit 1
             fi
           done
+      # `#[repository]` refuses a method kind whose rupa mode is off. The
+      # macros' dev-dependencies turn `sync` on, so no trybuild case reaches
+      # these errors: a fixture outside the workspace builds with one mode
+      # and must fail with the message. It compiling also fails the step.
+      - run: |
+          set -eu
+          fixture=crates/rupa-macros/tests/fixtures/mode-gates
+          cp Cargo.lock "$fixture/Cargo.lock"
+          expect_error() {
+            if out=$(cargo check --color never --manifest-path "$fixture/Cargo.toml" --target-dir target/fixtures/mode-gates --features "$1" 2>&1); then
+              echo "the mode-gates fixture compiled with $1; expected: $2"
+              exit 1
+            fi
+            if ! grep -qF "error: $2" <<<"$out"; then
+              echo "$out"
+              echo "the mode-gates fixture failed with $1, but not with: $2"
+              exit 1
+            fi
+            echo "$1: failed as expected with: $2"
+          }
+          expect_error async-only "plain fn repositories need rupa's \`sync\` feature"
+          expect_error sync-only "async fn repositories need rupa's \`async\` feature"
       # Each crate must build (with its tests) on its own features, not only
       # through workspace feature unification.
       - run: |

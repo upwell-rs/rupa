@@ -5,7 +5,7 @@ use rupa::Decimal;
 use super::*;
 use crate::fixture::{Price, prices};
 
-async fn seed_prices<E: AsyncExecutor>(e: &E) {
+async fn seed_prices<E: Executor>(e: &E) {
     let all = prices();
     let n = insert::<Price>()
         .values(&all)
@@ -17,7 +17,7 @@ async fn seed_prices<E: AsyncExecutor>(e: &E) {
     assert_eq!(n, all.len() as u64);
 }
 
-async fn price_ids<E: AsyncExecutor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
+async fn price_ids<E: Executor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
     let rows = select::<Price>()
         .filter(cond)
         .order_by(Price::ID.asc())
@@ -39,7 +39,7 @@ fn wide(text: &str) -> Decimal<18, 4> {
 
 /// Every value reads back equal and at its column's scale, negatives and
 /// each column's largest magnitudes included.
-pub async fn case_decimals_round_trip_exactly<E: AsyncExecutor>(e: &E) {
+pub async fn case_decimals_round_trip_exactly<E: Executor>(e: &E) {
     seed_prices(e).await;
 
     let all = select::<Price>()
@@ -75,7 +75,7 @@ pub async fn case_decimals_round_trip_exactly<E: AsyncExecutor>(e: &E) {
 
 /// Ordering, ranges and equality are numeric, whatever scale a bound value
 /// was written at.
-pub async fn case_decimals_order_and_filter_numerically<E: AsyncExecutor>(e: &E) {
+pub async fn case_decimals_order_and_filter_numerically<E: Executor>(e: &E) {
     seed_prices(e).await;
 
     let ascending = select::<Price>()
@@ -147,7 +147,7 @@ pub async fn case_decimals_order_and_filter_numerically<E: AsyncExecutor>(e: &E)
 }
 
 /// Decimals bind as filters of other statements too.
-pub async fn case_decimal_values_bind_in_every_statement<E: AsyncExecutor>(e: &E) {
+pub async fn case_decimal_values_bind_in_every_statement<E: Executor>(e: &E) {
     seed_prices(e).await;
 
     let deleted = delete::<Price>()
@@ -170,7 +170,7 @@ pub async fn case_decimal_values_bind_in_every_statement<E: AsyncExecutor>(e: &E
 /// A stored value wider than its `Decimal<P, S>`, which only SQLite's
 /// untyped storage admits, fails to decode with a typed error naming the
 /// declared type, never rounded.
-pub async fn case_a_decimal_too_wide_for_its_type_fails_to_decode<E: AsyncExecutor>(e: &E) {
+pub async fn case_a_decimal_too_wide_for_its_type_fails_to_decode<E: Executor>(e: &E) {
     if e.dialect().id() != DialectId::Sqlite {
         return;
     }

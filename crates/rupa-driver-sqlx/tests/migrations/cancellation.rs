@@ -20,7 +20,8 @@ const GIVE_UP: Duration = Duration::from_millis(300);
 /// then keeps the server busy for about a second.
 pub(crate) fn run<DB: Backend>(target: &mut Sqlx<DB>, slow: &'static str)
 where
-    SqlxExecutor<DB>: Session + Io<Error = SqlxError> + rupa::AsyncExecutor<Error = SqlxError>,
+    SqlxExecutor<DB>:
+        Session + Io<Error = SqlxError> + rupa::asynchronous::Executor<Error = SqlxError>,
     Body: Migration<SqlxExecutor<DB>>,
 {
     let entries = [with_policy(
@@ -44,7 +45,8 @@ fn a_dropped_apply_is_reconciled_never_replayed<DB: Backend>(
     target: &Sqlx<DB>,
     catalog: &Catalog<'_, Body>,
 ) where
-    SqlxExecutor<DB>: Session + Io<Error = SqlxError> + rupa::AsyncExecutor<Error = SqlxError>,
+    SqlxExecutor<DB>:
+        Session + Io<Error = SqlxError> + rupa::asynchronous::Executor<Error = SqlxError>,
     Body: Migration<SqlxExecutor<DB>>,
 {
     let session = target.connect();
@@ -82,7 +84,8 @@ fn a_dropped_apply_poisons_a_retained_session<DB: Backend>(
     target: &Sqlx<DB>,
     catalog: &Catalog<'_, Body>,
 ) where
-    SqlxExecutor<DB>: Session + Io<Error = SqlxError> + rupa::AsyncExecutor<Error = SqlxError>,
+    SqlxExecutor<DB>:
+        Session + Io<Error = SqlxError> + rupa::asynchronous::Executor<Error = SqlxError>,
     Body: Migration<SqlxExecutor<DB>>,
 {
     let mut session = target.connect();

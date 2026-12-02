@@ -4,7 +4,8 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rupa::{Connection, Immediate, TxOptions};
+use rupa::core::exec::Immediate;
+use rupa::{Connection, TxOptions};
 
 use super::*;
 

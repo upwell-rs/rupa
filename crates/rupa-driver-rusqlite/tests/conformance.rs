@@ -1,6 +1,6 @@
 //! The shared conformance suite on a real SQLite (in memory; no Docker).
 
-use rupa::TxConnection;
+use rupa::sync::TxConnection;
 use rupa_conformance::{Blocking, Harness, SQLITE_ATTACH, SQLITE_DDL};
 use rupa_driver_rusqlite::SqliteExecutor;
 

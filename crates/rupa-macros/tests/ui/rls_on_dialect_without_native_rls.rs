@@ -1,5 +1,7 @@
 use rupa::TxOptions;
-use rupa::{AsyncSecureTransactional, SecureTransactional, SecurityContext};
+use rupa::SecurityContext;
+use rupa::asynchronous::SecureTransactional as _;
+use rupa::sync::SecureTransactional as _;
 
 fn main() {
     // The memory backend has no native row-level security.

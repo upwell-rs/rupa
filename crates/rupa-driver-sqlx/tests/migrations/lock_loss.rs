@@ -19,7 +19,8 @@ pub(crate) fn run<DB: Backend>(
     policy: Policy,
     kept: bool,
 ) where
-    SqlxExecutor<DB>: Session + Io<Error = SqlxError> + rupa::AsyncExecutor<Error = SqlxError>,
+    SqlxExecutor<DB>:
+        Session + Io<Error = SqlxError> + rupa::asynchronous::Executor<Error = SqlxError>,
     Body: Migration<SqlxExecutor<DB>>,
 {
     let entries = [with_policy("1", escape, policy)];

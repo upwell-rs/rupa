@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use std::future::Future;
 
-use rupa::core::exec::{AsyncExecutor, Awaited, Blocking, Engine, Executor, Outcome};
+use rupa::asynchronous::{self, Blocking};
+use rupa::core::exec::{Awaited, Engine, Outcome};
 use rupa::core::ir::Statement;
 use rupa::core::query::Expect;
 use rupa::core::{Dialect, DialectId};
 use rupa::prelude::*;
-use rupa::{AsyncTransactional, TxConnection};
-use rupa::{Database, DbConfig, DriverConfig, Pool, PoolConfig, Registry, SqliteOptions};
+use rupa::sync::{Executor, Pool, TxConnection};
+use rupa::{Database, DbConfig, DriverConfig, PoolConfig, Registry, SqliteOptions};
 use rupa_conformance::{NewNote, Note, SQLITE_ATTACH, SQLITE_DDL};
 use rupa_driver_rusqlite::SqliteError;
 use rupa_driver_rusqlite::{SqliteDriver, SqliteManager, SqlitePool, SqliteTarget};
@@ -49,12 +50,12 @@ impl Engine for TransactionsDisabled {
     type Completion = Awaited;
 }
 
-impl AsyncExecutor for TransactionsDisabled {
+impl asynchronous::Executor for TransactionsDisabled {
     type Dialect = rupa::Sqlite;
     type Error = SqliteError;
 
     fn dialect(&self) -> &rupa::Sqlite {
-        AsyncExecutor::dialect(&self.0)
+        asynchronous::Executor::dialect(&self.0)
     }
 
     fn execute(
@@ -62,12 +63,12 @@ impl AsyncExecutor for TransactionsDisabled {
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, SqliteError>> + Send {
-        AsyncExecutor::execute(&self.0, statement, expect)
+        asynchronous::Executor::execute(&self.0, statement, expect)
     }
 }
 
-impl AsyncTransactional for TransactionsDisabled {
-    type Tx<'t> = <Blocking<SqlitePool> as AsyncTransactional>::Tx<'t>;
+impl asynchronous::Transactional for TransactionsDisabled {
+    type Tx<'t> = <Blocking<SqlitePool> as asynchronous::Transactional>::Tx<'t>;
 
     async fn begin_with(&self, _: rupa::TxOptions) -> Result<Self::Tx<'_>, SqliteError> {
         Err(SqliteError::Pool(Box::new(std::io::Error::new(
@@ -77,15 +78,15 @@ impl AsyncTransactional for TransactionsDisabled {
     }
 }
 
-impl rupa::AsyncPool for TransactionsDisabled {
-    type Conn = <Blocking<SqlitePool> as rupa::AsyncPool>::Conn;
+impl asynchronous::Pool for TransactionsDisabled {
+    type Conn = <Blocking<SqlitePool> as asynchronous::Pool>::Conn;
 
     async fn get(&self) -> Result<Self::Conn, SqliteError> {
-        rupa::AsyncPool::get(&self.0).await
+        asynchronous::Pool::get(&self.0).await
     }
 
     fn status(&self) -> rupa::PoolStatus {
-        rupa::AsyncPool::status(&self.0)
+        asynchronous::Pool::status(&self.0)
     }
 }
 
@@ -427,8 +428,8 @@ const NOTES_DDL_MAIN: &str = "CREATE TABLE notes (id INTEGER PRIMARY KEY, title 
 fn connect_one_opens_a_connection_outside_the_pool() {
     let config = DbConfig::new("sqlite::memory:");
 
-    let mut one =
-        <SqlitePool as rupa::SyncConnect>::connect_one(&config).expect("a single connection opens");
+    let mut one = <SqlitePool as rupa::sync::Connect>::connect_one(&config)
+        .expect("a single connection opens");
 
     one.connection()
         .execute_batch(NOTES_DDL_MAIN)

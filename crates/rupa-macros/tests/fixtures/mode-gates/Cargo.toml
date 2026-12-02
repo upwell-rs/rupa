@@ -1,0 +1,20 @@
+# Compile-fail fixture for `#[repository]`'s mode gates, built outside the
+# workspace so rupa's `sync` and `async` features stay apart (the macros'
+# dev-dependencies turn `sync` on, so no trybuild case can reach these
+# errors). Each feature must fail to compile; CI checks the message.
+[package]
+name = "rupa-mode-gates-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+# A plain `fn` repository with only rupa's `async`.
+async-only = ["rupa/async"]
+# An `async fn` repository with only rupa's `sync`.
+sync-only = ["rupa/sync"]
+
+[dependencies]
+rupa = { path = "../../../../rupa", default-features = false }
