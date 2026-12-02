@@ -1,0 +1,207 @@
+//! Streamed results on SQLite: the shared `rows_*` cases, the busy contract
+//! across threads, and what a stream dropped early leaves behind.
+
+use std::thread;
+
+use rupa::core::{ResultError, Row, SqlType, Value};
+use rupa::prelude::*;
+use rupa::sync::{Pool, Portal, Transaction, Transactional, TxConnection};
+use rupa::{PoolConfig, TxError};
+use rupa_conformance::{NewNote, Note, SQLITE_ATTACH, SQLITE_DDL, SyncHarness};
+use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
+use rusqlite::{Connection, OpenFlags};
+
+struct Sqlite(SqliteExecutor);
+
+impl SyncHarness for Sqlite {
+    type Exec = SqliteExecutor;
+
+    fn reset(&mut self) {
+        self.0.clean().expect("clean");
+        self.0
+            .connection()
+            .execute_batch(SQLITE_DDL)
+            .expect("reset schema");
+    }
+
+    fn exec(&mut self) -> &mut SqliteExecutor {
+        &mut self.0
+    }
+}
+
+/// The one integer column of a row.
+#[derive(Debug, PartialEq)]
+struct Count(i64);
+
+impl FromRow for Count {
+    fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
+        match row.get(0, SqlType::I64)? {
+            Value::I64(n) => Ok(Count(n)),
+            _ => Err(ResultError::ShapeMismatch),
+        }
+    }
+}
+
+const MANY: i64 = 100_000;
+
+/// `MANY` rows, computed as they are stepped.
+fn many() -> Query<impl Iterator<Item = Count>> {
+    raw()
+        .sql(
+            "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 100000) \
+             SELECT n FROM c",
+        )
+        .rows::<Vec<Count>>()
+        .streamed()
+}
+
+fn every_note() -> Query<impl Iterator<Item = Note>> {
+    select::<Note>().order_by(Note::ID.asc()).streamed()
+}
+
+fn executor() -> SqliteExecutor {
+    let mut exec = SqliteExecutor::open_in_memory().expect("open");
+
+    exec.connection()
+        .execute_batch(SQLITE_ATTACH)
+        .expect("attach");
+    exec.connection().execute_batch(SQLITE_DDL).expect("schema");
+
+    exec
+}
+
+fn add(e: &impl rupa::sync::Executor, count: usize) {
+    for n in 1..=count {
+        insert::<Note>()
+            .value(&NewNote {
+                title: format!("n{n}"),
+                pinned: false,
+            })
+            .affected()
+            .execute(e)
+            .expect("insert");
+    }
+}
+
+#[test]
+fn conformance() {
+    let mut h = Sqlite(executor());
+
+    rupa_conformance::run_rows_sync(&mut h);
+}
+
+/// Another thread's statement fails while a stream is open, instead of
+/// waiting for the lock the stream holds.
+#[test]
+fn another_thread_is_refused_while_a_stream_is_open() {
+    let exec = executor();
+
+    add(&exec, 2);
+
+    let mut open = exec.rows(every_note());
+
+    open.next().expect("a first row").expect("it reads");
+
+    let refused = thread::scope(|s| {
+        s.spawn(|| select::<Note>().all().execute(&exec))
+            .join()
+            .expect("the thread ran")
+    });
+
+    assert_eq!(
+        refused.expect_err("busy").to_string(),
+        TxError::Busy.to_string()
+    );
+    assert_eq!(open.count(), 1, "the stream reads on");
+    assert_eq!(
+        select::<Note>().all().execute(&exec).expect("free").len(),
+        2
+    );
+}
+
+/// A large result dropped after its first row: the statement is reset, so
+/// the connection is clean and the next statement reads its own result.
+#[test]
+fn a_large_result_dropped_after_one_row_leaves_the_connection_clean() {
+    let exec = executor();
+
+    {
+        let mut open = exec.rows(many());
+
+        assert_eq!(open.next().expect("a row").expect("it reads"), Count(1));
+    }
+
+    assert!(!exec.is_dirty());
+    assert_eq!(exec.rows(many()).count(), MANY as usize);
+
+    let tx = exec.begin().expect("begin");
+
+    {
+        let mut open = tx.rows(many());
+
+        assert_eq!(open.next().expect("a row").expect("it reads"), Count(1));
+    }
+
+    add(&tx, 1);
+    tx.commit().expect("commit after the dropped stream");
+    assert_eq!(exec.rows(every_note()).count(), 1);
+}
+
+/// Dropping a stream ends its read: in shared-cache mode another
+/// connection's write to the table is refused while the stream reads it,
+/// and goes through once the stream is dropped.
+#[test]
+fn a_dropped_stream_ends_its_read() {
+    let url = "file:rupa_rows_dropped_stream?mode=memory&cache=shared";
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+        | OpenFlags::SQLITE_OPEN_CREATE
+        | OpenFlags::SQLITE_OPEN_URI;
+    let writer = Connection::open_with_flags(url, flags).expect("open the writer");
+    let exec =
+        SqliteExecutor::new(Connection::open_with_flags(url, flags).expect("open")).expect("wrap");
+    let stream = || {
+        raw()
+            .sql("SELECT n FROM numbers ORDER BY n")
+            .rows::<Vec<Count>>()
+            .streamed()
+    };
+    let write = || writer.execute("INSERT INTO numbers VALUES (3)", []);
+
+    writer
+        .execute_batch("CREATE TABLE numbers (n INTEGER); INSERT INTO numbers VALUES (1), (2);")
+        .expect("schema");
+
+    {
+        let mut open = exec.rows(stream());
+
+        assert_eq!(open.next().expect("a row").expect("it reads"), Count(1));
+        assert!(write().is_err(), "the open stream still reads the table");
+    }
+
+    write().expect("the dropped stream's read is over");
+    assert_eq!(exec.rows(stream()).count(), 3);
+}
+
+/// A checked-out connection and a pool's owned transaction stream on their
+/// connection.
+#[test]
+fn pooled_connections_stream() {
+    let manager = SqliteManager::new(SqliteTarget::Memory).on_connect(|conn| {
+        conn.execute_batch(SQLITE_ATTACH)?;
+        conn.execute_batch(SQLITE_DDL)
+    });
+    let pool = SqlitePool::new(manager, &PoolConfig::default()).expect("pool");
+
+    {
+        let conn = pool.get().expect("checkout");
+
+        add(&conn, 2);
+        assert_eq!(conn.rows(every_note()).count(), 2);
+    }
+
+    let tx = pool.begin().expect("begin");
+
+    add(&tx, 1);
+    assert_eq!(tx.rows(every_note()).count(), 3);
+    tx.commit().expect("commit");
+}

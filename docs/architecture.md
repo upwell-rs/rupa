@@ -345,6 +345,21 @@ statement's check with a count of statements in flight (`gate.rs`), and a
 cursor sends its first statement only once the statements that passed
 their check have finished.
 
+The SQLite and MySQL drivers have no server-side batching, so their
+cursors read lazily and group batches on the client:
+
+| driver | how rows arrive | dropped early |
+|---|---|---|
+| `rupa-driver-rusqlite` | the prepared statement is stepped as the caller reads; the lent row is SQLite's current row, decoded column by column without a copy | `Rows` resets the statement, which ends its read at once; nothing is owed |
+| `rupa-driver-mysql` | the server sends the whole result, read from the wire a row at a time | the `mysql` crate reads the rest and discards it before the lock is released (the protocol cannot stop a result), so nothing is owed, but the drop takes as long as the read |
+
+Both are sync drivers with a mutex, so they follow the sync PostgreSQL
+driver: the cursor owns the mutex guard together with the library's result
+that borrows it (`self_cell`, no `unsafe`), and `lock()` checks the
+`ReadSlot` before and under the mutex. rusqlite's rows borrow the
+statement, which borrows the connection, so its cursor nests two cells:
+the guard with the cached statement, then that pair with the rows.
+
 Repository streams come in a later slice of #67. The `rows_*` conformance
 cases run on both modes: `Blocking` does not stream, so a sync driver runs
 them on its own executor (`SyncHarness`).

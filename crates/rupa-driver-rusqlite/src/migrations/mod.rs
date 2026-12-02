@@ -14,7 +14,6 @@ use rupa_migrate::StateError;
 use rupa_migrate::protocol::SqlState;
 use rupa_migrate::protocol::sqlite::{self, State};
 use rupa_migrate::protocol::sync::{Io, SqliteIo};
-use rusqlite::types::Value as SqlValue;
 
 use crate::value::{Param, from_sql};
 use crate::{SqliteError, SqliteExecutor};
@@ -64,9 +63,9 @@ impl Io for SqliteExecutor {
                 .iter()
                 .enumerate()
                 .map(|(index, want)| {
-                    let value = row.get::<_, SqlValue>(index)?;
+                    let value = row.get_ref(index)?;
 
-                    from_sql(&value, *want, index).map_err(|e| SqliteError::Result(e.into()))
+                    from_sql(value, *want, index).map_err(|e| SqliteError::Result(e.into()))
                 })
                 .collect::<Result<_, _>>()?;
 

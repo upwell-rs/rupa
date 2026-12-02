@@ -8,6 +8,10 @@ Sync SQLite (3.38+) executor and pool on rusqlite and r2d2.
 
 `SqlitePool::connect(&DbConfig::new("sqlite://app.db"))?`, then bind a generated repository view to `&pool`. Usually enabled through a feature of the `rupa` facade.
 
+## Streaming
+
+`SqliteExecutor` and its transactions stream query results (`tx.rows(query)`) through `SqliteCursor`, which holds the connection's lock while it lives; other statements on the executor fail with `TxError::Busy` instead of waiting. SQLite runs in process, so the statement is stepped one row at a time as the caller reads and batches are grouped on the client. A dropped stream resets its statement, which ends its read. Outside a transaction an open stream is a read transaction of its own, so in rollback-journal mode other connections' writers wait for it.
+
 ## Internal role
 
 Values are bound without copying text or blobs; dates use `rupa_core::chrono_text`, shared with sqlx-sqlite. The pool is the core's `r2d2_pool!`.
