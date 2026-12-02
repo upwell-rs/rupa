@@ -62,7 +62,10 @@ fn result_errors_keep_their_kind_and_accessors() {
         assert_eq!(e.kind(), kind, "{result:?}");
         assert_eq!(e.is_not_found(), not_found, "{result:?}");
         assert_eq!(e.is_too_many_rows(), too_many, "{result:?}");
-        assert_eq!(e.result_error(), Some(&result));
+        assert_eq!(
+            format!("{:?}", e.result_error()),
+            format!("{:?}", Some(&result))
+        );
     }
 }
 

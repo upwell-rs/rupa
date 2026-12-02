@@ -18,9 +18,11 @@
 #[cfg(feature = "pool")]
 mod pool;
 
+use std::sync::Arc;
+
 #[cfg(feature = "chrono")]
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
-use rupa_core::{RowError, SqlType, Value};
+use rupa_core::{RowError, RowSource, SqlType, Value};
 use rupa_sql::script::{Backslash, Grammar, Script};
 use sqlx::mysql::{MySqlArguments, MySqlRow};
 use sqlx::{Arguments as _, Row as _, TypeInfo as _, ValueRef as _};
@@ -78,15 +80,16 @@ impl Backend for sqlx::MySql {
     }
 
     fn read(row: &MySqlRow, index: usize, want: SqlType) -> Result<Value, RowError> {
-        let raw = row.try_get_raw(index).map_err(driver(index))?;
+        let raw = row.try_get_raw(index).map_err(driver(index, want))?;
         if raw.is_null() {
             return Ok(Value::Null(want));
         }
 
-        let column_type = raw.type_info().name().to_owned();
-        let cell = cell(row, index, &column_type)?;
+        let info = raw.type_info();
+        let column_type = info.name();
+        let cell = cell(row, index, want, column_type)?;
 
-        decode(&cell, want, &column_type, index)
+        decode(cell, want, column_type, index)
     }
 
     crate::sqlx_io!(sqlx::MySql);
@@ -129,21 +132,18 @@ fn null(args: &mut MySqlArguments, ty: SqlType) -> Result<(), BoxDynError> {
 }
 
 /// `cell`, read from column `index` of MySQL type `column_type`, as `want`;
-/// a refusal names the value, and the reason when there is one.
-fn decode(cell: &Cell, want: SqlType, column_type: &str, index: usize) -> Result<Value, RowError> {
-    let refused = |reason: Option<String>| {
-        let reason = reason.map(|r| format!(": {r}")).unwrap_or_default();
-
-        RowError::Driver(format!(
-            "column {index}: cannot read {column_type} value {cell:?} as {want:?}{reason}"
-        ))
-    };
-
+/// a refusal names the column's type, and the reason when there is one.
+fn decode(cell: Cell, want: SqlType, column_type: &str, index: usize) -> Result<Value, RowError> {
     match convert(cell, want) {
         Ok(Some(Value::I64(n))) if want != SqlType::I64 => int(n, want, index),
         Ok(Some(value)) => Ok(value),
-        Ok(None) => Err(refused(None)),
-        Err(reason) => Err(refused(Some(reason))),
+        Ok(None) => Err(RowError::mismatch(index, want, column_type.to_owned())),
+        Err(reason) => Err(RowError::Invalid {
+            index,
+            want,
+            found: column_type.to_owned().into(),
+            source: Some(reason),
+        }),
     }
 }
 
@@ -165,11 +165,11 @@ enum Cell {
 
 /// Decoding is unchecked: the column type picked the Rust type, and the
 /// conversion to `want` happens in `convert`.
-fn cell(row: &MySqlRow, index: usize, column_type: &str) -> Result<Cell, RowError> {
+fn cell(row: &MySqlRow, index: usize, want: SqlType, column_type: &str) -> Result<Cell, RowError> {
     macro_rules! get {
         ($t:ty) => {
             row.try_get_unchecked::<$t, _>(index)
-                .map_err(driver(index))?
+                .map_err(driver(index, want))?
         };
     }
     Ok(match column_type {
@@ -190,31 +190,32 @@ fn cell(row: &MySqlRow, index: usize, column_type: &str) -> Result<Cell, RowErro
 }
 
 /// `cell` as `want`, with the conversions `rupa-driver-mysql` makes.
-/// Integers come back as `I64`, for the caller to narrow.
+/// Integers come back as `I64`, for the caller to narrow. Text and bytes
+/// move into the value without a copy.
 ///
 /// `DECIMAL` (e.g. `SUM` of integers) arrives as digits. `Ok(None)` is a
-/// value of the wrong shape; `Err` says why a value of the right shape was
-/// refused.
-fn convert(cell: &Cell, want: SqlType) -> Result<Option<Value>, String> {
+/// value of the wrong shape; `Err` is why a value of the right shape was
+/// refused: text that is not UTF-8, a UUID or JSON, or digits that do not
+/// fit a `rust_decimal::Decimal` exactly.
+fn convert(cell: Cell, want: SqlType) -> Result<Option<Value>, RowSource> {
     #[cfg(feature = "decimal")]
     if want == SqlType::Decimal {
-        return decimal(cell);
+        return decimal(&cell);
     }
 
-    Ok(scalar(cell, want))
+    scalar(cell, want)
 }
 
-/// A decimal from its digits, refused with the reason when it does not fit
-/// a `rust_decimal::Decimal` exactly.
+/// A decimal from its digits.
 #[cfg(feature = "decimal")]
-fn decimal(cell: &Cell) -> Result<Option<Value>, String> {
+fn decimal(cell: &Cell) -> Result<Option<Value>, RowSource> {
     Ok(Some(match cell {
         Cell::Bytes(b) => {
             let Ok(digits) = std::str::from_utf8(b) else {
                 return Ok(None);
             };
 
-            Value::Decimal(rupa_core::decimal::parse_digits(digits).map_err(|e| e.to_string())?)
+            Value::Decimal(rupa_core::decimal::parse_digits(digits).map_err(reason)?)
         }
         Cell::Int(n) => Value::Decimal((*n).into()),
         Cell::UInt(n) => Value::Decimal((*n).into()),
@@ -223,8 +224,7 @@ fn decimal(cell: &Cell) -> Result<Option<Value>, String> {
 }
 
 /// `cell` as any `want` but a decimal, which [`decimal`] reads.
-fn scalar(cell: &Cell, want: SqlType) -> Option<Value> {
-    let text = |b: &[u8]| String::from_utf8(b.to_vec()).ok();
+fn scalar(cell: Cell, want: SqlType) -> Result<Option<Value>, RowSource> {
     let integer = |cell: &Cell| -> Option<i64> {
         match cell {
             Cell::Int(n) => Some(*n),
@@ -241,54 +241,45 @@ fn scalar(cell: &Cell, want: SqlType) -> Option<Value> {
             _ => None,
         }
     };
-    Some(match want {
-        SqlType::Bool => Value::Bool(integer(cell)? != 0),
-        SqlType::I16 | SqlType::I32 | SqlType::I64 => Value::I64(integer(cell)?),
-        SqlType::F32 => Value::F32(float(cell)? as f32),
-        SqlType::F64 => Value::F64(float(cell)?),
-        SqlType::Text => match cell {
-            Cell::Bytes(b) => Value::Text(text(b)?),
-            _ => return None,
-        },
-        SqlType::Bytes => match cell {
-            Cell::Bytes(b) => Value::Bytes(b.clone()),
-            _ => return None,
-        },
+    let value = match (want, cell) {
+        (SqlType::Bool, cell) => integer(&cell).map(|n| Value::Bool(n != 0)),
+        (SqlType::I16 | SqlType::I32 | SqlType::I64, cell) => integer(&cell).map(Value::I64),
+        (SqlType::F32, cell) => float(&cell).map(|f| Value::F32(f as f32)),
+        (SqlType::F64, cell) => float(&cell).map(Value::F64),
+        (SqlType::Text, Cell::Bytes(b)) => Some(Value::Text(String::from_utf8(b).map_err(reason)?)),
+        (SqlType::Bytes, Cell::Bytes(b)) => Some(Value::Bytes(b)),
         #[cfg(feature = "uuid")]
-        SqlType::Uuid => match cell {
-            Cell::Bytes(b) if b.len() == 16 => Value::Uuid(uuid::Uuid::from_slice(b).ok()?),
-            Cell::Bytes(b) => Value::Uuid(text(b)?.parse().ok()?),
-            _ => return None,
-        },
+        (SqlType::Uuid, Cell::Bytes(b)) if b.len() == 16 => {
+            Some(Value::Uuid(uuid::Uuid::from_slice(&b).map_err(reason)?))
+        }
+        #[cfg(feature = "uuid")]
+        (SqlType::Uuid, Cell::Bytes(b)) => {
+            let text = std::str::from_utf8(&b).map_err(reason)?;
+
+            Some(Value::Uuid(text.parse().map_err(reason)?))
+        }
         #[cfg(feature = "chrono")]
-        SqlType::Date => match cell {
-            Cell::Date(d) => Value::Date(*d),
-            Cell::DateTime(t) => Value::Date(t.date()),
-            _ => return None,
-        },
+        (SqlType::Date, Cell::Date(d)) => Some(Value::Date(d)),
         #[cfg(feature = "chrono")]
-        SqlType::Time => match cell {
-            Cell::Time(t) => Value::Time(*t),
-            _ => return None,
-        },
+        (SqlType::Date, Cell::DateTime(t)) => Some(Value::Date(t.date())),
         #[cfg(feature = "chrono")]
-        SqlType::Timestamp => match cell {
-            Cell::DateTime(t) => Value::Timestamp(*t),
-            _ => return None,
-        },
+        (SqlType::Time, Cell::Time(t)) => Some(Value::Time(t)),
         #[cfg(feature = "chrono")]
-        SqlType::TimestampTz => match cell {
-            Cell::DateTime(t) => Value::TimestampTz(t.and_utc()),
-            _ => return None,
-        },
-        SqlType::Json => match cell {
-            Cell::Bytes(b) => Value::Json(serde_json::from_slice(b).ok()?),
-            _ => return None,
-        },
-        SqlType::Decimal => return None,
-        #[cfg(not(all(feature = "chrono", feature = "uuid")))]
-        _ => return None,
-    })
+        (SqlType::Timestamp, Cell::DateTime(t)) => Some(Value::Timestamp(t)),
+        #[cfg(feature = "chrono")]
+        (SqlType::TimestampTz, Cell::DateTime(t)) => Some(Value::TimestampTz(t.and_utc())),
+        (SqlType::Json, Cell::Bytes(b)) => {
+            Some(Value::Json(serde_json::from_slice(&b).map_err(reason)?))
+        }
+        _ => None,
+    };
+
+    Ok(value)
+}
+
+/// `e`, as the reason a value was refused.
+fn reason(e: impl std::error::Error + Send + Sync + 'static) -> RowSource {
+    Arc::new(e)
 }
 
 #[cfg(test)]

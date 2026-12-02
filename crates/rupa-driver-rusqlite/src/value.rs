@@ -7,6 +7,9 @@ use rupa_core::{RowCursor, RowError, SqlType, Value};
 use rusqlite::ToSql;
 use rusqlite::types::{ToSqlOutput, Value as SqlValue, ValueRef};
 
+#[cfg(test)]
+mod tests;
+
 /// A [`Value`] bound as a SQLite parameter. Text and blobs are borrowed, not
 /// copied.
 pub(crate) struct Param<'a>(pub(crate) &'a Value);
@@ -56,15 +59,19 @@ impl ToSql for Param<'_> {
 /// It reads SQLite's own buffer, so only the [`Value`] it returns copies
 /// text or a blob.
 pub(crate) fn from_sql(v: ValueRef<'_>, want: SqlType, index: usize) -> Result<Value, RowError> {
-    let bad = || RowError::Driver(format!("column {index}: cannot read {v:?} as {want:?}"));
+    let found = storage_class(v);
+    #[cfg(feature = "chrono")]
+    let invalid = || RowError::invalid(index, want, found);
     let int = |n: i64| -> Result<Value, RowError> {
+        let out_of_range = |_| RowError::out_of_range(index, want, n);
+
         Ok(match want {
-            SqlType::I16 => Value::I16(n.try_into().map_err(|_| bad())?),
-            SqlType::I32 => Value::I32(n.try_into().map_err(|_| bad())?),
+            SqlType::I16 => Value::I16(n.try_into().map_err(out_of_range)?),
+            SqlType::I32 => Value::I32(n.try_into().map_err(out_of_range)?),
             _ => Value::I64(n),
         })
     };
-    let text = |bytes| std::str::from_utf8(bytes).map_err(|_| bad());
+    let text = |bytes| std::str::from_utf8(bytes).map_err(refused(index, want, found));
 
     Ok(match (want, v) {
         (_, ValueRef::Null) => Value::Null(want),
@@ -80,34 +87,56 @@ pub(crate) fn from_sql(v: ValueRef<'_>, want: SqlType, index: usize) -> Result<V
         (SqlType::Text, ValueRef::Real(f)) => Value::Text(f.to_string()),
         (SqlType::Bytes, ValueRef::Blob(b)) => Value::Bytes(b.to_vec()),
         #[cfg(feature = "uuid")]
-        (SqlType::Uuid, ValueRef::Text(s)) => Value::Uuid(text(s)?.parse().map_err(|_| bad())?),
+        (SqlType::Uuid, ValueRef::Text(s)) => {
+            Value::Uuid(text(s)?.parse().map_err(refused(index, want, found))?)
+        }
         #[cfg(feature = "uuid")]
         (SqlType::Uuid, ValueRef::Blob(b)) => {
-            Value::Uuid(uuid::Uuid::from_slice(b).map_err(|_| bad())?)
+            Value::Uuid(uuid::Uuid::from_slice(b).map_err(refused(index, want, found))?)
         }
         #[cfg(feature = "chrono")]
         (SqlType::Date, ValueRef::Text(s)) => {
-            Value::Date(chrono_text::parse_date(text(s)?).ok_or_else(bad)?)
+            Value::Date(chrono_text::parse_date(text(s)?).ok_or_else(invalid)?)
         }
         #[cfg(feature = "chrono")]
         (SqlType::Time, ValueRef::Text(s)) => {
-            Value::Time(chrono_text::parse_time(text(s)?).ok_or_else(bad)?)
+            Value::Time(chrono_text::parse_time(text(s)?).ok_or_else(invalid)?)
         }
         #[cfg(feature = "chrono")]
         (SqlType::Timestamp, ValueRef::Text(s)) => {
-            Value::Timestamp(chrono_text::parse_timestamp(text(s)?).ok_or_else(bad)?)
+            Value::Timestamp(chrono_text::parse_timestamp(text(s)?).ok_or_else(invalid)?)
         }
         #[cfg(feature = "chrono")]
         (SqlType::TimestampTz, ValueRef::Text(s)) => {
-            Value::TimestampTz(chrono_text::parse_timestamp_tz(text(s)?).ok_or_else(bad)?)
+            Value::TimestampTz(chrono_text::parse_timestamp_tz(text(s)?).ok_or_else(invalid)?)
         }
         (SqlType::Json, ValueRef::Text(s)) => {
-            Value::Json(serde_json::from_slice(s).map_err(|_| bad())?)
+            Value::Json(serde_json::from_slice(s).map_err(refused(index, want, found))?)
         }
         (SqlType::Json, ValueRef::Integer(n)) => Value::Json(n.into()),
         (SqlType::Json, ValueRef::Real(f)) => Value::Json(serde_json::Value::from(f)),
-        _ => return Err(bad()),
+        _ => return Err(RowError::mismatch(index, want, found)),
     })
+}
+
+/// Refuses the `found` value in column `index` as a `want`, for the reason
+/// the parser gave.
+fn refused<E>(index: usize, want: SqlType, found: &'static str) -> impl FnOnce(E) -> RowError
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    move |e| RowError::invalid_because(index, want, found, e)
+}
+
+/// The SQLite storage class of `v`, as a column holds it.
+fn storage_class(v: ValueRef<'_>) -> &'static str {
+    match v {
+        ValueRef::Null => "NULL",
+        ValueRef::Integer(_) => "INTEGER",
+        ValueRef::Real(_) => "REAL",
+        ValueRef::Text(_) => "TEXT",
+        ValueRef::Blob(_) => "BLOB",
+    }
 }
 
 struct SqliteRow(Vec<SqlValue>);
@@ -140,6 +169,8 @@ impl SqliteRows {
 }
 
 impl RowCursor for SqliteRows {
+    type Error = RowError;
+
     fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, RowError>> {
         self.current = Some(SqliteRow(self.rows.next()?));
         self.current.as_ref().map(|r| Ok(r as &dyn rupa_core::Row))

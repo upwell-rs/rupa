@@ -1,13 +1,15 @@
-//! Streamed results on a real Postgres: the shared `rows_*` cases, and the
-//! server-side cursor batches inside a transaction are fetched through.
+//! Streamed results on a real Postgres: the shared `rows_*` cases, the
+//! server-side cursor batches inside a transaction are fetched through,
+//! and the driver's own error a stream fails with.
 
 use std::num::NonZeroUsize;
 
+use postgres::error::SqlState;
 use rupa::core::{ResultError, Row, SqlType, Value};
 use rupa::prelude::*;
 use rupa::sync::{Executor, Portal, Transaction, Transactional, TxConnection};
 use rupa_conformance::{NewNote, Note, POSTGRES_DDL, SyncHarness};
-use rupa_driver_postgres::PgExecutor;
+use rupa_driver_postgres::{PgError, PgExecutor};
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
@@ -113,6 +115,8 @@ fn rows() {
     batches_in_a_transaction_use_a_server_cursor(&h.0, &mut observer, pid);
     h.reset();
     a_lazy_result_dropped_early_leaves_the_connection_clean(&h.0);
+    h.reset();
+    a_failure_mid_stream_is_the_drivers_error(&h.0);
 }
 
 /// Inside a transaction, batches come from `FETCH` on a declared cursor,
@@ -205,4 +209,47 @@ fn a_lazy_result_dropped_early_leaves_the_connection_clean(exec: &PgExecutor) {
     );
     assert!(!exec.is_dirty());
     assert_eq!(exec.rows(many()).count(), 100_000);
+}
+
+/// Five rows, the third of which divides by zero: Postgres fails while it
+/// produces the result, after the rows before it.
+const DIVIDES_BY_ZERO: &str = "SELECT (1 / (3 - x))::int8 FROM generate_series(1, 5) x";
+
+/// Whether `item` is Postgres's division-by-zero error, as the driver's own
+/// `PgError::Db`.
+fn divided_by_zero<T>(item: &Result<T, PgError>) -> bool {
+    matches!(
+        item,
+        Err(PgError::Db(e)) if e.code() == Some(&SqlState::DIVISION_BY_ZERO)
+    )
+}
+
+/// A failure mid-stream is the stream's last item, as the error the
+/// buffered path returns: `PgError::Db` with the server's SQLSTATE, read
+/// lazily outside a transaction and from a declared cursor's `FETCH`
+/// inside one.
+fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
+    let query = || raw().sql(DIVIDES_BY_ZERO).rows::<Vec<Count>>();
+    let buffered = query().execute(exec);
+    let lazy: Vec<_> = exec.rows(query().streamed()).collect();
+
+    assert!(divided_by_zero(&buffered), "{buffered:?}");
+    assert!(lazy.last().is_some_and(divided_by_zero), "{lazy:?}");
+    assert!(
+        lazy[..lazy.len() - 1].iter().all(Result::is_ok),
+        "only the last item fails: {lazy:?}"
+    );
+    assert!(!exec.is_dirty(), "the failed result owes nothing");
+
+    let tx = exec.begin().expect("begin");
+    let declared: Vec<_> = tx.rows(query().batches(TWO)).collect();
+
+    assert_eq!(declared.len(), 2, "one batch, then the error: {declared:?}");
+    assert!(
+        matches!(&declared[0], Ok(batch) if *batch == [Count(0), Count(1)]),
+        "the first FETCH reads two rows: {declared:?}"
+    );
+    assert!(divided_by_zero(&declared[1]), "{declared:?}");
+    tx.rollback().expect("roll back the failed transaction");
+    assert_eq!(open_cursors(exec), 0);
 }

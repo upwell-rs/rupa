@@ -258,10 +258,10 @@ fn exists_over_a_join() {
 #[test]
 fn unknown_sources_are_errors() {
     let s = select(FromClause::Table(USERS), vec![col(1, "id")]);
-    assert_eq!(
+    assert!(matches!(
         rows(&mut db(), s).unwrap_err(),
         MemoryError::NoSuchSource(SourceId(1))
-    );
+    ));
     let err = db()
         .store_mut()
         .run_statement(&Statement::Delete(Delete {
@@ -270,7 +270,7 @@ fn unknown_sources_are_errors() {
         }))
         .err()
         .unwrap();
-    assert_eq!(err, MemoryError::NoSuchSource(SourceId(1)));
+    assert!(matches!(err, MemoryError::NoSuchSource(SourceId(1))));
 }
 
 /// A join condition may only use the sources joined so far: here source 1's
@@ -293,5 +293,5 @@ fn a_condition_on_a_later_source_is_an_error() {
         ],
     };
     let err = rows(&mut db(), select(from, vec![col(0, "id")])).unwrap_err();
-    assert_eq!(err, MemoryError::NoSuchSource(SourceId(2)));
+    assert!(matches!(err, MemoryError::NoSuchSource(SourceId(2))));
 }

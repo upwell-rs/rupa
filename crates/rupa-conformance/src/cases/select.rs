@@ -44,19 +44,19 @@ pub async fn case_single_row_shapes<E: Executor>(e: &E) {
         .one()
         .execute(e)
         .await;
-    assert_eq!(result_error(r), ResultError::NotFound);
+    assert!(matches!(result_error(r), ResultError::NotFound));
     let r = select::<Item>()
         .filter(Item::ACTIVE.eq(true))
         .one()
         .execute(e)
         .await;
-    assert_eq!(result_error(r), ResultError::TooManyRows);
+    assert!(matches!(result_error(r), ResultError::TooManyRows));
     let r = select::<Item>()
         .filter(Item::ACTIVE.eq(true))
         .optional()
         .execute(e)
         .await;
-    assert_eq!(result_error(r), ResultError::TooManyRows);
+    assert!(matches!(result_error(r), ResultError::TooManyRows));
 }
 
 pub async fn case_comparisons<E: Executor>(e: &E) {

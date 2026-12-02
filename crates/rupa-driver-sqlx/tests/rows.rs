@@ -1,7 +1,8 @@
 //! Streamed results on every sqlx backend: the shared `rows_*` cases, the
 //! busy contract, what a stream dropped early leaves behind, and on
 //! PostgreSQL the server-side cursor batches inside a transaction are
-//! fetched through, whose `CLOSE` a dropped stream leaves owed.
+//! fetched through, whose `CLOSE` a dropped stream leaves owed; and the
+//! driver's own error a stream fails with.
 
 use std::num::NonZeroUsize;
 use std::time::Duration;
@@ -9,7 +10,7 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use rupa::TxError;
 use rupa::asynchronous::{Executor, Pool, Portal, Transaction, Transactional, TxConnection};
-use rupa::core::{ResultError, Row, SqlType, Value};
+use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
 use rupa_conformance::{
     Harness, MYSQL_DDL, NewNote, Note, POSTGRES_DDL, SQLITE_ATTACH, SQLITE_DDL,
@@ -18,7 +19,7 @@ use rupa_driver_sqlx::mysql::MySqlExecutor;
 use rupa_driver_sqlx::postgres::PgExecutor;
 use rupa_driver_sqlx::sqlite::{SqliteExecutor, SqliteManager, SqlitePool};
 use rupa_driver_sqlx::sqlx::{Connection as _, PgConnection};
-use rupa_driver_sqlx::{Backend, SqlxExecutor};
+use rupa_driver_sqlx::{Backend, SqlxError, SqlxExecutor};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
@@ -75,6 +76,41 @@ const PG_MANY: &str = "SELECT generate_series(1, 100000)::int8";
 const RECURSIVE_MANY: &str = "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 100000) \
      SELECT n FROM c";
 
+/// A query of five rows whose third the engine fails to compute while the
+/// result is read, and the code its error carries.
+#[derive(Clone, Copy)]
+struct Fails {
+    sql: &'static str,
+    code: &'static str,
+}
+
+/// Division by zero: `22012`.
+const PG_FAILS: Fails = Fails {
+    sql: "SELECT (1 / (3 - x))::int8 FROM generate_series(1, 5) x",
+    code: "22012",
+};
+/// `'{'` is not JSON: `ER_INVALID_JSON_TEXT_IN_PARAM`, SQLSTATE `22032`.
+const MYSQL_FAILS: Fails = Fails {
+    sql: "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5) \
+          SELECT n, JSON_EXTRACT(CASE WHEN n = 3 THEN '{' ELSE '1' END, '$') FROM c",
+    code: "22032",
+};
+/// `json('{')` is malformed: `SQLITE_ERROR`.
+const SQLITE_FAILS: Fails = Fails {
+    sql: "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5) \
+          SELECT n, json(CASE WHEN n = 3 THEN '{' ELSE '1' END) FROM c",
+    code: "1",
+};
+
+/// The database's own error code, if `item` failed with the database's
+/// error as `SqlxError::Db`.
+fn database_code<T>(item: &Result<T, SqlxError>) -> Option<String> {
+    match item {
+        Err(SqlxError::Db(e)) => Some(e.as_database_error()?.code()?.into_owned()),
+        _ => None,
+    }
+}
+
 async fn add(e: &impl Executor, count: usize) {
     for n in 1..=count {
         let note = NewNote {
@@ -96,13 +132,105 @@ fn is_busy<T, E: std::fmt::Display>(result: Result<T, E>) -> bool {
 }
 
 /// The cases every backend shares, after the conformance suite.
-async fn shared<DB: Backend>(h: &mut Sqlx<DB>, many_sql: &'static str) {
+async fn shared<DB: Backend>(h: &mut Sqlx<DB>, many_sql: &'static str, fails: Fails) {
     rupa_conformance::run_rows(h).await;
 
     h.reset().await;
     statements_are_refused_while_a_stream_is_open(&h.exec).await;
     h.reset().await;
     a_large_result_dropped_after_one_row_leaves_the_connection_clean(&h.exec, many_sql).await;
+    h.reset().await;
+    a_failure_mid_stream_is_the_drivers_error(&h.exec, fails).await;
+    a_column_read_failure_is_a_structured_row_error(&h.exec).await;
+}
+
+/// A row with one `i16` column.
+#[derive(Debug, PartialEq)]
+struct Small(i16);
+
+impl FromRow for Small {
+    fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
+        match row.get(0, SqlType::I16)? {
+            Value::I16(n) => Ok(Small(n)),
+            _ => Err(ResultError::ShapeMismatch),
+        }
+    }
+}
+
+/// A streamed column that cannot be read as the field's type fails with a
+/// structured `RowError` naming the column and the type, not the value.
+async fn a_column_read_failure_is_a_structured_row_error<DB: Backend>(exec: &SqlxExecutor<DB>) {
+    async fn first<DB: Backend>(
+        exec: &SqlxExecutor<DB>,
+        sql: &'static str,
+    ) -> Result<Small, SqlxError> {
+        let mut items = exec.rows(raw().sql(sql).rows::<Vec<Small>>().streamed());
+
+        items.next().await.expect("an item")
+    }
+
+    let fits = first(exec, "SELECT 5").await;
+    let text = first(exec, "SELECT 'not a number'").await;
+    let large = first(exec, "SELECT 70000").await;
+
+    assert!(matches!(fits, Ok(Small(5))), "{fits:?}");
+    assert!(
+        matches!(
+            text,
+            Err(SqlxError::Result(ResultError::Row(RowError::Mismatch {
+                index: 0,
+                want: SqlType::I16,
+                ..
+            })))
+        ),
+        "{text:?}"
+    );
+    assert!(
+        matches!(
+            large,
+            Err(SqlxError::Result(ResultError::Row(RowError::OutOfRange {
+                index: 0,
+                want: SqlType::I16,
+                value: 70_000,
+            })))
+        ),
+        "{large:?}"
+    );
+}
+
+/// A row the engine fails to compute mid-stream is the stream's last item,
+/// as the driver's own error with the code the buffered path returns.
+async fn a_failure_mid_stream_is_the_drivers_error<DB: Backend>(
+    exec: &SqlxExecutor<DB>,
+    fails: Fails,
+) {
+    let query = || raw().sql(fails.sql).rows::<Vec<Count>>();
+    let buffered = query().execute(exec).await;
+    let streamed: Vec<_> = exec.rows(query().streamed()).collect().await;
+
+    assert_eq!(
+        database_code(&buffered).as_deref(),
+        Some(fails.code),
+        "{buffered:?}"
+    );
+    assert_eq!(
+        streamed.last().and_then(database_code).as_deref(),
+        Some(fails.code),
+        "{streamed:?}"
+    );
+    assert!(
+        streamed[..streamed.len() - 1].iter().all(Result::is_ok),
+        "only the last item fails: {streamed:?}"
+    );
+    assert!(!exec.is_dirty(), "the failed result owes nothing");
+    assert!(
+        select::<Note>()
+            .all()
+            .execute(exec)
+            .await
+            .expect("its own answer")
+            .is_empty()
+    );
 }
 
 /// Every statement path fails with `Busy` while a stream is open, on the
@@ -199,12 +327,39 @@ async fn postgres() {
         pid,
     };
 
-    shared(&mut h, PG_MANY).await;
+    shared(&mut h, PG_MANY, PG_FAILS).await;
 
     h.reset().await;
     batches_in_a_transaction_use_a_server_cursor(&h.exec, &mut observer).await;
     h.reset().await;
     a_dropped_cursor_is_closed_by_the_next_statement(&h.exec).await;
+    h.reset().await;
+    a_failed_fetch_is_the_drivers_error(&h.exec).await;
+}
+
+/// A declared cursor's `FETCH` that fails is the stream's last item, as
+/// PostgreSQL's own error, after the batch fetched before it.
+async fn a_failed_fetch_is_the_drivers_error(exec: &PgExecutor) {
+    let tx = exec.begin().await.expect("begin");
+    let declared: Vec<_> = tx
+        .rows(raw().sql(PG_FAILS.sql).rows::<Vec<Count>>().batches(TWO))
+        .collect()
+        .await;
+
+    assert_eq!(declared.len(), 2, "one batch, then the error: {declared:?}");
+    assert!(
+        matches!(&declared[0], Ok(batch) if *batch == [Count(0), Count(1)]),
+        "the first FETCH reads two rows: {declared:?}"
+    );
+    assert_eq!(
+        database_code(&declared[1]).as_deref(),
+        Some(PG_FAILS.code),
+        "{declared:?}"
+    );
+    tx.rollback()
+        .await
+        .expect("roll back the failed transaction");
+    assert_eq!(open_cursors(exec).await, 0);
 }
 
 #[tokio::test]
@@ -239,7 +394,7 @@ async fn mysql() {
         .script("SET SESSION cte_max_recursion_depth = 1000000")
         .await
         .expect("deep recursion");
-    shared(&mut h, RECURSIVE_MANY).await;
+    shared(&mut h, RECURSIVE_MANY, MYSQL_FAILS).await;
 }
 
 #[tokio::test]
@@ -255,7 +410,7 @@ async fn sqlite() {
         ddl: SQLITE_DDL,
     };
 
-    shared(&mut h, RECURSIVE_MANY).await;
+    shared(&mut h, RECURSIVE_MANY, SQLITE_FAILS).await;
 }
 
 /// Dropping a stream ends its read once sqlx's worker has reset the

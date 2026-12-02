@@ -138,7 +138,8 @@ pub use dialect::{
 pub use entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
 pub use error::{
     ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind, DatabaseError,
-    DecodeError, DslError, ErrorKind, ResultError, RowError, SourceError, TimeoutKind, TxError,
+    DecodeError, DslError, ErrorKind, ResultError, RowError, RowSource, SourceError, TimeoutKind,
+    TxError,
 };
 #[cfg(feature = "async")]
 pub use exec::Awaited;

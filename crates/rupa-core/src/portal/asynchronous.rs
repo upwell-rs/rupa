@@ -31,8 +31,9 @@ use crate::security::SecureTx;
 )]
 pub trait Portal: Executor {
     /// The driver's lazy result; see `sync::Portal::Cursor`. `Send` and
-    /// `Unpin` through [`AsyncRowCursor`].
-    type Cursor<'c>: AsyncRowCursor + 'c
+    /// `Unpin` through [`AsyncRowCursor`]. It fails with the executor's own
+    /// error, which [`rows`](Self::rows) yields unchanged.
+    type Cursor<'c>: AsyncRowCursor<Error = Self::Error> + 'c
     where
         Self: 'c;
 

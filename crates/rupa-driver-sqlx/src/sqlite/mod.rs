@@ -82,18 +82,19 @@ impl Backend for sqlx::Sqlite {
 
     /// The value's storage class (SQLite is dynamically typed).
     fn read(row: &SqliteRow, index: usize, want: SqlType) -> Result<Value, RowError> {
-        let raw = row.try_get_raw(index).map_err(driver(index))?;
+        let driver = driver(index, want);
+        let raw = row.try_get_raw(index).map_err(&driver)?;
         if raw.is_null() {
             return Ok(Value::Null(want));
         }
 
         let stored = match raw.type_info().name() {
-            "INTEGER" => Stored::Integer(row.try_get_unchecked(index).map_err(driver(index))?),
-            "REAL" => Stored::Real(row.try_get_unchecked(index).map_err(driver(index))?),
-            "BLOB" => Stored::Blob(row.try_get_unchecked(index).map_err(driver(index))?),
-            _ => Stored::Text(row.try_get_unchecked(index).map_err(driver(index))?),
+            "INTEGER" => Stored::Integer(row.try_get_unchecked(index).map_err(&driver)?),
+            "REAL" => Stored::Real(row.try_get_unchecked(index).map_err(&driver)?),
+            "BLOB" => Stored::Blob(row.try_get_unchecked(index).map_err(&driver)?),
+            _ => Stored::Text(row.try_get_unchecked(index).map_err(&driver)?),
         };
-        convert(&stored, want, index)
+        convert(stored, want, index)
     }
 
     crate::sqlx_io!(sqlx::Sqlite);
@@ -116,52 +117,75 @@ enum Stored {
     Blob(Vec<u8>),
 }
 
+impl Stored {
+    /// The storage class, as SQLite names it.
+    fn class(&self) -> &'static str {
+        match self {
+            Stored::Integer(_) => "INTEGER",
+            Stored::Real(_) => "REAL",
+            Stored::Text(_) => "TEXT",
+            Stored::Blob(_) => "BLOB",
+        }
+    }
+}
+
 /// `stored` as `want`, with the conversions `rupa-driver-rusqlite` makes.
-fn convert(stored: &Stored, want: SqlType, index: usize) -> Result<Value, RowError> {
-    let bad = || {
-        RowError::Driver(format!(
-            "column {index}: cannot read {stored:?} as {want:?}"
-        ))
-    };
+/// Text and blobs move into the value without a copy.
+fn convert(stored: Stored, want: SqlType, index: usize) -> Result<Value, RowError> {
+    let found = stored.class();
+    #[cfg(feature = "chrono")]
+    let invalid = || RowError::invalid(index, want, found);
+
     Ok(match (want, stored) {
-        (SqlType::Bool, Stored::Integer(n)) => Value::Bool(*n != 0),
-        (SqlType::I16 | SqlType::I32 | SqlType::I64, Stored::Integer(n)) => int(*n, want, index)?,
-        (SqlType::Decimal, Stored::Integer(n)) => Value::I64(*n),
-        (SqlType::F32, Stored::Real(f)) => Value::F32(*f as f32),
-        (SqlType::F32, Stored::Integer(n)) => Value::F32(*n as f32),
-        (SqlType::F64, Stored::Real(f)) => Value::F64(*f),
-        (SqlType::F64, Stored::Integer(n)) => Value::F64(*n as f64),
-        (SqlType::Text, Stored::Text(s)) => Value::Text(s.clone()),
+        (SqlType::Bool, Stored::Integer(n)) => Value::Bool(n != 0),
+        (SqlType::I16 | SqlType::I32 | SqlType::I64, Stored::Integer(n)) => int(n, want, index)?,
+        (SqlType::Decimal, Stored::Integer(n)) => Value::I64(n),
+        (SqlType::F32, Stored::Real(f)) => Value::F32(f as f32),
+        (SqlType::F32, Stored::Integer(n)) => Value::F32(n as f32),
+        (SqlType::F64, Stored::Real(f)) => Value::F64(f),
+        (SqlType::F64, Stored::Integer(n)) => Value::F64(n as f64),
+        (SqlType::Text, Stored::Text(s)) => Value::Text(s),
         (SqlType::Text, Stored::Integer(n)) => Value::Text(n.to_string()),
         (SqlType::Text, Stored::Real(f)) => Value::Text(f.to_string()),
-        (SqlType::Bytes, Stored::Blob(b)) => Value::Bytes(b.clone()),
+        (SqlType::Bytes, Stored::Blob(b)) => Value::Bytes(b),
         #[cfg(feature = "uuid")]
-        (SqlType::Uuid, Stored::Text(s)) => Value::Uuid(s.parse().map_err(|_| bad())?),
+        (SqlType::Uuid, Stored::Text(s)) => {
+            Value::Uuid(s.parse().map_err(refused(index, want, found))?)
+        }
         #[cfg(feature = "uuid")]
         (SqlType::Uuid, Stored::Blob(b)) => {
-            Value::Uuid(uuid::Uuid::from_slice(b).map_err(|_| bad())?)
+            Value::Uuid(uuid::Uuid::from_slice(&b).map_err(refused(index, want, found))?)
         }
         #[cfg(feature = "chrono")]
         (SqlType::Date, Stored::Text(s)) => {
-            Value::Date(chrono_text::parse_date(s).ok_or_else(bad)?)
+            Value::Date(chrono_text::parse_date(&s).ok_or_else(invalid)?)
         }
         #[cfg(feature = "chrono")]
         (SqlType::Time, Stored::Text(s)) => {
-            Value::Time(chrono_text::parse_time(s).ok_or_else(bad)?)
+            Value::Time(chrono_text::parse_time(&s).ok_or_else(invalid)?)
         }
         #[cfg(feature = "chrono")]
         (SqlType::Timestamp, Stored::Text(s)) => {
-            Value::Timestamp(chrono_text::parse_timestamp(s).ok_or_else(bad)?)
+            Value::Timestamp(chrono_text::parse_timestamp(&s).ok_or_else(invalid)?)
         }
         #[cfg(feature = "chrono")]
         (SqlType::TimestampTz, Stored::Text(s)) => {
-            Value::TimestampTz(chrono_text::parse_timestamp_tz(s).ok_or_else(bad)?)
+            Value::TimestampTz(chrono_text::parse_timestamp_tz(&s).ok_or_else(invalid)?)
         }
         (SqlType::Json, Stored::Text(s)) => {
-            Value::Json(serde_json::from_str(s).map_err(|_| bad())?)
+            Value::Json(serde_json::from_str(&s).map_err(refused(index, want, found))?)
         }
-        (SqlType::Json, Stored::Integer(n)) => Value::Json((*n).into()),
-        (SqlType::Json, Stored::Real(f)) => Value::Json(serde_json::Value::from(*f)),
-        _ => return Err(bad()),
+        (SqlType::Json, Stored::Integer(n)) => Value::Json(n.into()),
+        (SqlType::Json, Stored::Real(f)) => Value::Json(serde_json::Value::from(f)),
+        _ => return Err(RowError::mismatch(index, want, found)),
     })
+}
+
+/// Refuses the `found` value in column `index` as a `want`, for the reason
+/// the parser gave.
+fn refused<E>(index: usize, want: SqlType, found: &'static str) -> impl FnOnce(E) -> RowError
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    move |e| RowError::invalid_because(index, want, found, e)
 }

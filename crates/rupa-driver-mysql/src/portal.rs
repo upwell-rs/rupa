@@ -63,15 +63,17 @@ impl rupa_core::Row for Lent {
             len: self.0.len(),
         })?;
 
-        from_mysql(value, ty)
+        from_mysql(value, ty, index)
     }
 }
 
 impl RowCursor for MySqlCursor<'_> {
-    fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, RowError>> {
+    type Error = MySqlError;
+
+    fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, MySqlError>> {
         match self.rows.with_dependent_mut(|_, rows| rows.next())? {
             Ok(row) => Some(Ok(self.current.insert(Lent(row)))),
-            Err(error) => Some(Err(RowError::Driver(error.to_string()))),
+            Err(error) => Some(Err(error.into())),
         }
     }
 }

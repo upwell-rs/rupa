@@ -58,7 +58,10 @@ fn dyn_repository_errors_keep_their_kind() {
     let err = pollster::block_on(repo.exactly_one(true)).expect_err("two users are active");
 
     use rupa::ExecError;
-    assert_eq!(err.result_error(), Some(&rupa::ResultError::TooManyRows));
+    assert!(matches!(
+        err.result_error(),
+        Some(&rupa::ResultError::TooManyRows)
+    ));
     assert!(err.downcast_ref::<rupa::ResultError>().is_some());
 }
 

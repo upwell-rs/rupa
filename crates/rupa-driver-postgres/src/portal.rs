@@ -7,12 +7,12 @@ use std::vec;
 
 use postgres::fallible_iterator::FallibleIterator;
 use postgres::{Client, Row, RowIter};
+use rupa_core::DialectId;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
 use rupa_core::sync::Portal;
 use rupa_core::tx::Reading;
-use rupa_core::{DialectId, RowError};
 use rupa_driver_tokio_postgres::cursor::lend;
 use rupa_driver_tokio_postgres::shared::{Param, PgRow};
 use rupa_sql::cursor::{CursorId, server_batch};
@@ -113,7 +113,9 @@ impl Drop for Declared<'_> {
 }
 
 impl RowCursor for PgCursor<'_> {
-    fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, RowError>> {
+    type Error = PgError;
+
+    fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, PgError>> {
         let next = match &mut self.rows {
             Rows::Lazy(lazy) => lazy.with_dependent_mut(|_, rows| rows.next().transpose()),
             Rows::Declared(declared) => declared.next(),

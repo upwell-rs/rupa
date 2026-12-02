@@ -133,14 +133,9 @@ pub fn read(row: &tokio_postgres::Row, index: usize, want: SqlType) -> Result<Va
         .columns()
         .get(index)
         .ok_or(RowError::IndexOutOfRange { index, len })?
-        .type_()
-        .clone();
-    let driver = |e: tokio_postgres::Error| RowError::Driver(e.to_string());
-    let mismatch = || {
-        RowError::Driver(format!(
-            "column {index} has type {ty}, which cannot be read as {want:?}"
-        ))
-    };
+        .type_();
+    let driver = |e: tokio_postgres::Error| RowError::read(index, want, e);
+    let mismatch = || RowError::mismatch(index, want, ty.name().to_owned());
     macro_rules! get {
         ($t:ty) => {
             row.try_get::<_, Option<$t>>(index).map_err(driver)?
@@ -150,15 +145,13 @@ pub fn read(row: &tokio_postgres::Row, index: usize, want: SqlType) -> Result<Va
     Ok(match want {
         SqlType::Bool => get!(bool).map_or(null, Value::Bool),
         SqlType::I16 | SqlType::I32 | SqlType::I64 => {
-            let n: Option<i64> = match ty {
+            let n: Option<i64> = match *ty {
                 Type::INT2 => get!(i16).map(i64::from),
                 Type::INT4 => get!(i32).map(i64::from),
                 Type::INT8 => get!(i64),
                 _ => return Err(mismatch()),
             };
-            let out_of_range = |n: i64| {
-                RowError::Driver(format!("value {n} in column {index} does not fit {want:?}"))
-            };
+            let out_of_range = |n: i64| RowError::out_of_range(index, want, n);
             match n {
                 None => null,
                 Some(n) => match want {
@@ -169,7 +162,7 @@ pub fn read(row: &tokio_postgres::Row, index: usize, want: SqlType) -> Result<Va
             }
         }
         SqlType::F32 => get!(f32).map_or(null, Value::F32),
-        SqlType::F64 => match ty {
+        SqlType::F64 => match *ty {
             Type::FLOAT4 => get!(f32).map_or(null, |v| Value::F64(f64::from(v))),
             _ => get!(f64).map_or(null, Value::F64),
         },
@@ -222,6 +215,8 @@ impl PgRows {
 }
 
 impl RowCursor for PgRows {
+    type Error = RowError;
+
     fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, RowError>> {
         self.current = Some(PgRow(self.rows.next()?));
         self.current.as_ref().map(|r| Ok(r as &dyn rupa_core::Row))

@@ -1,6 +1,6 @@
 //! Streamed results on a real MySQL 8 (Docker): the shared `rows_*` cases,
-//! the busy contract across threads, and what a stream dropped early leaves
-//! behind.
+//! the busy contract across threads, what a stream dropped early leaves
+//! behind, and the driver's own error a stream fails with.
 
 use std::thread;
 use std::time::Duration;
@@ -10,7 +10,7 @@ use rupa::core::{ResultError, Row, SqlType, Value};
 use rupa::prelude::*;
 use rupa::sync::{Executor, Portal, Transaction, Transactional, TxConnection};
 use rupa_conformance::{MYSQL_DDL, NewNote, Note, SyncHarness};
-use rupa_driver_mysql::MySqlExecutor;
+use rupa_driver_mysql::{MySqlError, MySqlExecutor};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
@@ -98,6 +98,8 @@ fn rows() {
     h.0.script("SET SESSION cte_max_recursion_depth = 1000000")
         .expect("allow the recursion");
     a_large_result_dropped_after_one_row_leaves_the_connection_clean(&h.0);
+    h.reset();
+    a_failure_mid_stream_is_the_drivers_error(&h.0);
 }
 
 /// Another thread's statement fails while a stream is open, instead of
@@ -154,4 +156,46 @@ fn a_large_result_dropped_after_one_row_leaves_the_connection_clean(exec: &MySql
     add(&tx, 1);
     tx.commit().expect("commit after the dropped stream");
     assert_eq!(exec.rows(every_note()).count(), 1);
+}
+
+/// Five rows, the third of which MySQL fails to compute (`'{'` is not
+/// JSON): the failure happens while the result is sent.
+const FAILS_ON_THE_THIRD_ROW: &str = "WITH RECURSIVE c(n) AS \
+     (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5) \
+     SELECT n, JSON_EXTRACT(CASE WHEN n = 3 THEN '{' ELSE '1' END, '$') FROM c";
+
+/// MySQL's own error, as `MySqlError::Db`: its code, if `item` is one.
+fn server_code<T>(item: &Result<T, MySqlError>) -> Option<u16> {
+    match item {
+        Err(MySqlError::Db(mysql::Error::MySqlError(e))) => Some(e.code),
+        _ => None,
+    }
+}
+
+/// A row MySQL fails to compute mid-stream is the stream's last item, as
+/// the driver's own error with the code the buffered path returns.
+fn a_failure_mid_stream_is_the_drivers_error(exec: &MySqlExecutor) {
+    let query = || raw().sql(FAILS_ON_THE_THIRD_ROW).rows::<Vec<Count>>();
+    let buffered = query().execute(exec);
+    let streamed: Vec<_> = exec.rows(query().streamed()).collect();
+    let code = server_code(&buffered).expect("the buffered read fails with MySQL's error");
+
+    assert_eq!(code, 3141, "ER_INVALID_JSON_TEXT_IN_PARAM: {buffered:?}");
+    assert_eq!(
+        streamed.last().and_then(server_code),
+        Some(code),
+        "{streamed:?}"
+    );
+    assert!(
+        streamed[..streamed.len() - 1].iter().all(Result::is_ok),
+        "only the last item fails: {streamed:?}"
+    );
+    assert!(!exec.is_dirty(), "the failed result owes nothing");
+    assert!(
+        select::<Note>()
+            .all()
+            .execute(exec)
+            .expect("its own answer")
+            .is_empty()
+    );
 }

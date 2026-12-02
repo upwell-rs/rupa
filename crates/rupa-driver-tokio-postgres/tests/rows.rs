@@ -1,17 +1,19 @@
-//! Streamed results on a real Postgres: the shared `rows_*` cases, and the
+//! Streamed results on a real Postgres: the shared `rows_*` cases, the
 //! server-side cursor batches inside a transaction are fetched through,
-//! whose `CLOSE` a dropped stream leaves owed.
+//! whose `CLOSE` a dropped stream leaves owed, and the driver's own error a
+//! stream fails with.
 
 use std::num::NonZeroUsize;
 
 use futures_util::StreamExt;
 use rupa::asynchronous::{Executor, Portal, Transaction, Transactional, TxConnection};
-use rupa::core::{ResultError, Row, SqlType, Value};
+use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
 use rupa_conformance::{Harness, NewNote, Note, POSTGRES_DDL};
-use rupa_driver_tokio_postgres::PgExecutor;
+use rupa_driver_tokio_postgres::{PgError, PgExecutor};
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
+use tokio_postgres::error::SqlState;
 
 const TWO: NonZeroUsize = NonZeroUsize::new(2).expect("two is not zero");
 
@@ -141,6 +143,61 @@ async fn rows() {
     a_dropped_cursor_is_closed_by_the_next_statement(&h.0).await;
     h.reset().await;
     a_lazy_result_dropped_early_leaves_the_connection_clean(&h.0).await;
+    h.reset().await;
+    a_failure_mid_stream_is_the_drivers_error(&h.0).await;
+    a_column_read_failure_is_a_structured_row_error(&h.0).await;
+}
+
+/// A row with one `int2` column.
+#[derive(Debug, PartialEq)]
+struct Small(i16);
+
+impl FromRow for Small {
+    fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
+        match row.get(0, SqlType::I16)? {
+            Value::I16(n) => Ok(Small(n)),
+            _ => Err(ResultError::ShapeMismatch),
+        }
+    }
+}
+
+/// A streamed column that cannot be read as the field's type fails with a
+/// structured `RowError` naming the column, the type and the column's
+/// Postgres type, not the value.
+async fn a_column_read_failure_is_a_structured_row_error(exec: &PgExecutor) {
+    async fn first(exec: &PgExecutor, sql: &'static str) -> Result<Small, PgError> {
+        let mut items = exec.rows(raw().sql(sql).rows::<Vec<Small>>().streamed());
+
+        items.next().await.expect("an item")
+    }
+
+    let fits = first(exec, "SELECT 5::int2").await;
+    let text = first(exec, "SELECT 'not a number'::text").await;
+    let large = first(exec, "SELECT 70000::int4").await;
+
+    assert!(matches!(fits, Ok(Small(5))), "{fits:?}");
+    assert!(
+        matches!(
+            &text,
+            Err(PgError::Result(ResultError::Row(RowError::Mismatch {
+                index: 0,
+                want: SqlType::I16,
+                found,
+            }))) if found == "text"
+        ),
+        "{text:?}"
+    );
+    assert!(
+        matches!(
+            large,
+            Err(PgError::Result(ResultError::Row(RowError::OutOfRange {
+                index: 0,
+                want: SqlType::I16,
+                value: 70_000,
+            })))
+        ),
+        "{large:?}"
+    );
 }
 
 /// Inside a transaction, batches come from `FETCH` on a declared cursor;
@@ -286,4 +343,49 @@ async fn a_lazy_result_dropped_early_leaves_the_connection_clean(exec: &PgExecut
         "the next statement reads its own answer"
     );
     assert_eq!(exec.rows(many()).count().await, 100_000);
+}
+
+/// Five rows, the third of which divides by zero: Postgres fails while it
+/// produces the result, after the rows before it.
+const DIVIDES_BY_ZERO: &str = "SELECT (1 / (3 - x))::int8 FROM generate_series(1, 5) x";
+
+/// Whether `item` is Postgres's division-by-zero error, as the driver's own
+/// `PgError::Db`.
+fn divided_by_zero<T>(item: &Result<T, PgError>) -> bool {
+    matches!(
+        item,
+        Err(PgError::Db(e)) if e.code() == Some(&SqlState::DIVISION_BY_ZERO)
+    )
+}
+
+/// A failure mid-stream is the stream's last item, as the error the
+/// buffered path returns: `PgError::Db` with the server's SQLSTATE, read
+/// lazily outside a transaction and from a declared cursor's `FETCH`
+/// inside one.
+async fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
+    let query = || raw().sql(DIVIDES_BY_ZERO).rows::<Vec<Count>>();
+    let buffered = query().execute(exec).await;
+    let lazy: Vec<_> = exec.rows(query().streamed()).collect().await;
+
+    assert!(divided_by_zero(&buffered), "{buffered:?}");
+    assert!(lazy.last().is_some_and(divided_by_zero), "{lazy:?}");
+    assert!(
+        lazy[..lazy.len() - 1].iter().all(Result::is_ok),
+        "only the last item fails: {lazy:?}"
+    );
+    assert!(!exec.is_dirty(), "the failed result owes nothing");
+
+    let tx = exec.begin().await.expect("begin");
+    let declared: Vec<_> = tx.rows(query().batches(TWO)).collect().await;
+
+    assert_eq!(declared.len(), 2, "one batch, then the error: {declared:?}");
+    assert!(
+        matches!(&declared[0], Ok(batch) if *batch == [Count(0), Count(1)]),
+        "the first FETCH reads two rows: {declared:?}"
+    );
+    assert!(divided_by_zero(&declared[1]), "{declared:?}");
+    tx.rollback()
+        .await
+        .expect("roll back the failed transaction");
+    assert_eq!(open_cursors(exec).await, 0);
 }

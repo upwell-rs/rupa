@@ -176,49 +176,52 @@ fn rows_decode_into_each_shape() {
 
 #[test]
 fn single_row_shapes_reject_wrong_counts() {
-    assert_eq!(
+    assert!(matches!(
         decode(&select::<User>().one(), rows(vec![])),
         Err(ResultError::NotFound)
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         decode(
             &select::<User>().one(),
             rows(vec![sample_row(), sample_row()])
         ),
         Err(ResultError::TooManyRows)
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         decode(
             &select::<User>().optional(),
             rows(vec![sample_row(), sample_row()])
         ),
         Err(ResultError::TooManyRows)
-    );
+    ));
 }
 
 #[test]
 fn affected_and_exists() {
     let del = delete::<User>().filter(User::ID.eq(1));
-    assert_eq!(del.clone().affected().decode(Output::Affected(3)), Ok(3));
-    assert_eq!(
+    assert!(matches!(
+        del.clone().affected().decode(Output::Affected(3)),
+        Ok(3)
+    ));
+    assert!(matches!(
         del.clone().build::<bool>().decode(Output::Affected(0)),
         Ok(false)
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         del.affected().decode(Output::Rows(&mut rows(vec![]))),
         Err(ResultError::ShapeMismatch)
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         decode(
             &select::<User>().exists(),
             rows(vec![vec![Value::Bool(true)]])
         ),
         Ok(true)
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         select::<User>().all().decode(Output::Affected(1)),
         Err(ResultError::ShapeMismatch)
-    );
+    ));
 }
 
 #[test]

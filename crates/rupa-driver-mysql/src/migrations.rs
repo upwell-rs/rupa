@@ -57,8 +57,9 @@ impl Io for MySqlExecutor {
                 columns
                     .iter()
                     .zip(&values)
-                    .map(|(want, value)| {
-                        from_mysql(value, *want).map_err(|e| MySqlError::Result(e.into()))
+                    .enumerate()
+                    .map(|(index, (want, value))| {
+                        from_mysql(value, *want, index).map_err(|e| MySqlError::Result(e.into()))
                     })
                     .collect()
             })

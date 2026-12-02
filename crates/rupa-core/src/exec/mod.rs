@@ -34,7 +34,7 @@ pub(crate) mod sync;
 use std::error::Error as StdError;
 use std::fmt;
 
-use crate::error::{DatabaseError, ErrorKind, ResultError};
+use crate::error::{DatabaseError, ErrorKind, ResultError, RowError};
 use crate::query::{Output, QueryResult};
 use crate::row::RowCursor;
 
@@ -46,8 +46,9 @@ pub use sync::{Immediate, now};
 
 /// What executing a statement produced, owned so it can cross await points.
 pub enum Outcome {
-    /// A row-returning statement's rows.
-    Rows(Box<dyn RowCursor + Send>),
+    /// A row-returning statement's rows, read already: reading one fails
+    /// only with a [`RowError`].
+    Rows(Box<dyn RowCursor<Error = RowError> + Send>),
     /// A row-modifying statement's affected-row count.
     Affected(u64),
 }

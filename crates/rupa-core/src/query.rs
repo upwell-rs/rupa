@@ -16,7 +16,7 @@ use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
 use crate::entity::FromRow;
-use crate::error::ResultError;
+use crate::error::{ResultError, RowError};
 use crate::fetch::{Batch, Rows};
 use crate::ir::Statement;
 use crate::key::KeyError;
@@ -256,7 +256,7 @@ impl<R: QueryResult> Query<R> {
 /// What an executor produced for a statement.
 pub enum Output<'a> {
     /// Rows of a row-returning statement.
-    Rows(&'a mut dyn RowCursor),
+    Rows(&'a mut dyn RowCursor<Error = RowError>),
     /// The affected-row count of a row-modifying statement.
     Affected(u64),
 }
@@ -295,14 +295,16 @@ pub trait AffectedResult: QueryResult {
     const ANY_ROW: bool = false;
 }
 
-fn rows(output: Output<'_>) -> Result<&mut dyn RowCursor, ResultError> {
+fn rows(output: Output<'_>) -> Result<&mut dyn RowCursor<Error = RowError>, ResultError> {
     match output {
         Output::Rows(c) => Ok(c),
         Output::Affected(_) => Err(ResultError::ShapeMismatch),
     }
 }
 
-fn next<T: FromRow>(cursor: &mut dyn RowCursor) -> Result<Option<T>, ResultError> {
+fn next<T: FromRow>(
+    cursor: &mut dyn RowCursor<Error = RowError>,
+) -> Result<Option<T>, ResultError> {
     match cursor.next_row() {
         None => Ok(None),
         Some(row) => T::from_row(row?).map(Some),
