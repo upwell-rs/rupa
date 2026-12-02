@@ -23,9 +23,19 @@ pub trait Row {
 }
 
 /// A lending iterator over result rows.
+///
+/// [`Error`](Self::Error) is what reading the next row fails with. A
+/// buffered result (an [`Outcome`](crate::exec::Outcome)'s rows) has read
+/// its rows already and uses [`RowError`]; a streamed result's cursor
+/// (`sync::Portal::Cursor`) reads from the connection and fails with the
+/// executor's own error, so a failure mid-stream reaches the caller as the
+/// driver reported it.
 pub trait RowCursor {
+    /// What reading the next row fails with.
+    type Error;
+
     /// Advances to the next row; `None` after the last one.
-    fn next_row(&mut self) -> Option<Result<&dyn Row, RowError>>;
+    fn next_row(&mut self) -> Option<Result<&dyn Row, Self::Error>>;
 }
 
 /// A lending stream of result rows: the async counterpart of [`RowCursor`],
@@ -33,9 +43,16 @@ pub trait RowCursor {
 /// polled through `&mut self` without pinning.
 #[cfg(feature = "async")]
 pub trait AsyncRowCursor: Send + Unpin {
+    /// What reading the next row fails with: the executor's error, for an
+    /// `asynchronous::Portal::Cursor`.
+    type Error;
+
     /// The next row, borrowed until the next call; `Ready(None)` after the
     /// last one. `Pending` wakes `cx` once a row (or the end) has arrived.
-    fn poll_next_row(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<&dyn Row, RowError>>>;
+    fn poll_next_row(
+        &mut self,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<&dyn Row, Self::Error>>>;
 }
 
 /// Rows that are already [`Value`]s, e.g. from the memory backend or a
@@ -81,6 +98,8 @@ impl ValueRows {
 }
 
 impl RowCursor for ValueRows {
+    type Error = RowError;
+
     fn next_row(&mut self) -> Option<Result<&dyn Row, RowError>> {
         self.current = Some(self.rows.next()?);
         self.current.as_ref().map(|r| Ok(r as &dyn Row))

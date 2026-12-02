@@ -7,7 +7,10 @@ use rupa_core::{
 };
 
 /// Everything that can go wrong evaluating a statement in memory.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+///
+/// `Clone` but not `PartialEq`, as [`ResultError`] is not; match on the
+/// variant instead.
+#[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum MemoryError {
     /// The table was never registered.

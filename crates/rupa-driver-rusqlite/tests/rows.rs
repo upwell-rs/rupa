@@ -1,14 +1,15 @@
 //! Streamed results on SQLite: the shared `rows_*` cases, the busy contract
-//! across threads, and what a stream dropped early leaves behind.
+//! across threads, what a stream dropped early leaves behind, and the typed
+//! errors a stream fails with.
 
 use std::thread;
 
-use rupa::core::{ResultError, Row, SqlType, Value};
+use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
 use rupa::sync::{Pool, Portal, Transaction, Transactional, TxConnection};
 use rupa::{PoolConfig, TxError};
 use rupa_conformance::{NewNote, Note, SQLITE_ATTACH, SQLITE_DDL, SyncHarness};
-use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
+use rupa_driver_rusqlite::{SqliteError, SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
 use rusqlite::{Connection, OpenFlags};
 
 struct Sqlite(SqliteExecutor);
@@ -204,4 +205,92 @@ fn pooled_connections_stream() {
     add(&tx, 1);
     assert_eq!(tx.rows(every_note()).count(), 3);
     tx.commit().expect("commit");
+}
+
+/// Five rows, the third of which SQLite fails to compute (`json('{')` is
+/// malformed): the failure happens while the statement is stepped.
+const FAILS_ON_THE_THIRD_ROW: &str = "WITH RECURSIVE c(n) AS \
+     (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5) \
+     SELECT n, json(CASE WHEN n = 3 THEN '{' ELSE '1' END) FROM c";
+
+/// A row SQLite fails to compute mid-stream is the stream's last item, as
+/// the driver's own error: the variant and code the buffered path returns.
+#[test]
+fn a_failure_mid_stream_is_the_drivers_error() {
+    let exec = executor();
+    let query = || raw().sql(FAILS_ON_THE_THIRD_ROW).rows::<Vec<Count>>();
+    let items: Vec<_> = exec.rows(query().streamed()).collect();
+    let buffered = query()
+        .execute(&exec)
+        .expect_err("the buffered read fails too");
+
+    assert_eq!(items.len(), 3, "two rows, then the error: {items:?}");
+    assert!(matches!(items[..2], [Ok(Count(1)), Ok(Count(2))]));
+
+    let Some(Err(SqliteError::Db(rusqlite::Error::SqliteFailure(streamed, _)))) = items.last()
+    else {
+        panic!("expected SQLite's own failure, got {items:?}");
+    };
+    let SqliteError::Db(rusqlite::Error::SqliteFailure(expected, _)) = buffered else {
+        panic!("expected SQLite's own failure, got {buffered:?}");
+    };
+
+    assert_eq!(streamed.extended_code, expected.extended_code);
+    assert_eq!(streamed.code, rusqlite::ErrorCode::Unknown, "SQLITE_ERROR");
+}
+
+/// A row with one `i16` column.
+#[derive(Debug, PartialEq)]
+struct Small(i16);
+
+impl FromRow for Small {
+    fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
+        match row.get(0, SqlType::I16)? {
+            Value::I16(n) => Ok(Small(n)),
+            _ => Err(ResultError::ShapeMismatch),
+        }
+    }
+}
+
+/// A streamed row whose column cannot be read as the field's type fails
+/// with a structured `RowError` naming the column, the type and the
+/// storage class, not the value.
+#[test]
+fn a_column_read_failure_is_a_structured_row_error() {
+    let exec = executor();
+    let read = |sql: &'static str| -> SqliteError {
+        let mut items = exec.rows(raw().sql(sql).rows::<Vec<Small>>().streamed());
+
+        items.next().expect("an item").expect_err("refused")
+    };
+
+    let fits = exec
+        .rows(raw().sql("SELECT 5").rows::<Vec<Small>>().streamed())
+        .next();
+    let text = read("SELECT 'not a number'");
+    let large = read("SELECT 70000");
+
+    assert!(matches!(fits, Some(Ok(Small(5)))), "{fits:?}");
+    assert!(
+        matches!(
+            &text,
+            SqliteError::Result(ResultError::Row(RowError::Mismatch {
+                index: 0,
+                want: SqlType::I16,
+                found,
+            })) if found == "TEXT"
+        ),
+        "{text:?}"
+    );
+    assert!(
+        matches!(
+            large,
+            SqliteError::Result(ResultError::Row(RowError::OutOfRange {
+                index: 0,
+                want: SqlType::I16,
+                value: 70_000,
+            }))
+        ),
+        "{large:?}"
+    );
 }

@@ -1,6 +1,12 @@
 //! Decoding a driver's cursor into a streamed result's items: `Decode`
 //! for a sync cursor, `DecodeStream` for an async one. Both decode one
 //! row at a time, so they hold at most one batch.
+//!
+//! A cursor fails with its own error (a portal's cursor with the
+//! executor's), which becomes the item's error through `From`; for a
+//! portal that is the identity, so a driver error reaches the caller as
+//! the driver reported it. A row that fails to decode is a
+//! [`ResultError`], converted the same way.
 
 #[cfg(feature = "sync")]
 use std::iter::FusedIterator;
@@ -14,7 +20,7 @@ use std::task::{Context, Poll};
 
 use super::Fetch;
 use crate::entity::FromRow;
-use crate::error::{ResultError, RowError};
+use crate::error::ResultError;
 #[cfg(feature = "async")]
 use crate::row::AsyncRowCursor;
 use crate::row::Row;
@@ -42,15 +48,12 @@ impl<C, E> State<C, E> {
 
     /// Ends the result after its last item or its error; reads on after a
     /// row that completed no item.
-    fn after<T>(&mut self, read: Read<T>) -> ControlFlow<Option<Result<T, E>>>
-    where
-        E: From<ResultError>,
-    {
+    fn after<T>(&mut self, read: Read<T, E>) -> ControlFlow<Option<Result<T, E>>> {
         let item = match read {
             Read::More => return ControlFlow::Continue(()),
             Read::Item(item) => return ControlFlow::Break(Some(Ok(item))),
             Read::End(last) => last.map(Ok),
-            Read::Failed(error) => Some(Err(error.into())),
+            Read::Failed(error) => Some(Err(error)),
         };
 
         *self = State::Done;
@@ -60,7 +63,7 @@ impl<C, E> State<C, E> {
 }
 
 /// What one read from the cursor gave.
-enum Read<T> {
+enum Read<T, E> {
     /// A row that completed no item yet.
     More,
     /// A completed item.
@@ -68,7 +71,7 @@ enum Read<T> {
     /// The end of the rows, with the last, shorter batch if one is left.
     End(Option<T>),
     /// The row could not be read or decoded.
-    Failed(ResultError),
+    Failed(E),
 }
 
 /// The rows of the item being built, and how many make one.
@@ -85,12 +88,16 @@ impl<T: Fetch> Group<T> {
         }
     }
 
-    /// Decodes what the cursor returned. A failure discards the batch it
-    /// interrupted.
-    fn read(&mut self, next: Option<Result<&dyn Row, RowError>>) -> Read<T> {
+    /// Decodes what the cursor returned. A failure, to read the row or to
+    /// decode it, discards the batch it interrupted.
+    fn read<C, E>(&mut self, next: Option<Result<&dyn Row, C>>) -> Read<T, E>
+    where
+        E: From<C> + From<ResultError>,
+    {
         let decoded = match next {
             None => return Read::End(T::finish(&mut self.pending)),
-            Some(row) => row.map_err(ResultError::from).and_then(T::Row::from_row),
+            Some(Err(error)) => Err(E::from(error)),
+            Some(Ok(row)) => T::Row::from_row(row).map_err(E::from),
         };
 
         match decoded {
@@ -130,7 +137,12 @@ impl<C, T: Fetch, E> Decode<C, T, E> {
 }
 
 #[cfg(feature = "sync")]
-impl<C: RowCursor, T: Fetch, E: From<ResultError>> Iterator for Decode<C, T, E> {
+impl<C, T, E> Iterator for Decode<C, T, E>
+where
+    C: RowCursor,
+    T: Fetch,
+    E: From<C::Error> + From<ResultError>,
+{
     type Item = Result<T, E>;
 
     fn next(&mut self) -> Option<Result<T, E>> {
@@ -148,7 +160,13 @@ impl<C: RowCursor, T: Fetch, E: From<ResultError>> Iterator for Decode<C, T, E> 
 }
 
 #[cfg(feature = "sync")]
-impl<C: RowCursor, T: Fetch, E: From<ResultError>> FusedIterator for Decode<C, T, E> {}
+impl<C, T, E> FusedIterator for Decode<C, T, E>
+where
+    C: RowCursor,
+    T: Fetch,
+    E: From<C::Error> + From<ResultError>,
+{
+}
 
 /// An async streamed result: the items `T` decoded from the driver's cursor
 /// `C`, with `E` the executor's error. What `asynchronous::Portal::rows`
@@ -177,8 +195,11 @@ impl<C, T: Fetch, E> DecodeStream<C, T, E> {
 impl<C: Unpin, T: Fetch, E> Unpin for DecodeStream<C, T, E> {}
 
 #[cfg(feature = "async")]
-impl<C: AsyncRowCursor, T: Fetch, E: From<ResultError>> futures_util::stream::Stream
-    for DecodeStream<C, T, E>
+impl<C, T, E> futures_util::stream::Stream for DecodeStream<C, T, E>
+where
+    C: AsyncRowCursor,
+    T: Fetch,
+    E: From<C::Error> + From<ResultError>,
 {
     type Item = Result<T, E>;
 

@@ -14,7 +14,7 @@ impl FromRow for Id {
     fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
         match row.get(0, SqlType::I64)? {
             Value::I64(id) => Ok(Id(id)),
-            other => Err(RowError::Driver(format!("not an id: {other:?}")).into()),
+            _ => Err(RowError::mismatch(0, SqlType::I64, "not an id").into()),
         }
     }
 }
@@ -101,8 +101,8 @@ fn a_batch_keeps_its_rows_in_order() {
 fn an_error_opening_the_result_is_the_only_item() {
     let mut items = Items::<Id>::new(Err(ResultError::NotFound), None);
 
-    assert_eq!(items.next(), Some(Err(ResultError::NotFound)));
-    assert_eq!(items.next(), None);
+    assert!(matches!(items.next(), Some(Err(ResultError::NotFound))));
+    assert!(items.next().is_none());
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn a_row_that_fails_to_decode_ends_the_result() {
         matches!(batches.next(), Some(Err(ResultError::Row(_)))),
         "the interrupted batch is not returned"
     );
-    assert_eq!(batches.next(), None);
+    assert!(batches.next().is_none());
 }
 
 #[test]

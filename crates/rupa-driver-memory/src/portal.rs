@@ -24,21 +24,38 @@ use crate::{MemoryDb, MemoryError};
 /// is owed when it is dropped early. Advisory-lock statements do not
 /// stream.
 pub struct SnapshotCursor<'c> {
-    rows: Box<dyn RowCursor + Send>,
+    rows: Box<dyn RowCursor<Error = RowError> + Send>,
     _reading: Reading<'c>,
 }
 
+impl SnapshotCursor<'_> {
+    /// The next row of the snapshot, with a failure to read it as the
+    /// backend's own error, as a portal's cursor yields it.
+    fn next(&mut self) -> Option<Result<&dyn Row, MemoryError>> {
+        let next = self.rows.next_row()?;
+
+        Some(next.map_err(|e| ResultError::from(e).into()))
+    }
+}
+
 impl RowCursor for SnapshotCursor<'_> {
-    fn next_row(&mut self) -> Option<Result<&dyn Row, RowError>> {
-        self.rows.next_row()
+    type Error = MemoryError;
+
+    fn next_row(&mut self) -> Option<Result<&dyn Row, MemoryError>> {
+        self.next()
     }
 }
 
 /// Always ready: the rows are in memory.
 #[cfg(feature = "async")]
 impl AsyncRowCursor for SnapshotCursor<'_> {
-    fn poll_next_row(&mut self, _cx: &mut Context<'_>) -> Poll<Option<Result<&dyn Row, RowError>>> {
-        Poll::Ready(self.rows.next_row())
+    type Error = MemoryError;
+
+    fn poll_next_row(
+        &mut self,
+        _cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<&dyn Row, MemoryError>>> {
+        Poll::Ready(self.next())
     }
 }
 

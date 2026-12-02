@@ -280,7 +280,7 @@ pub async fn case_join_single_row_shapes_and_exists<E: Executor>(e: &E) {
         .one()
         .execute(e)
         .await;
-    assert_eq!(result_error(r), ResultError::TooManyRows);
+    assert!(matches!(result_error(r), ResultError::TooManyRows));
 
     let reviewed = joined()
         .filter(|(_, _)| Item::ID.eq(1))

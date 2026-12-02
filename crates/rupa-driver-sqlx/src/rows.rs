@@ -38,25 +38,26 @@ impl<DB: Backend> SqlxRows<DB> {
 }
 
 impl<DB: Backend> RowCursor for SqlxRows<DB> {
+    type Error = RowError;
+
     fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, RowError>> {
         self.current = Some(SqlxRow(self.rows.next()?));
         self.current.as_ref().map(|r| Ok(r as &dyn rupa_core::Row))
     }
 }
 
-/// A sqlx decoding error as a [`RowError`].
-pub(crate) fn driver(index: usize) -> impl Fn(sqlx::Error) -> RowError {
-    move |e| RowError::Driver(format!("column {index}: {e}"))
+/// sqlx's error reading column `index` as `want`, as a [`RowError`].
+pub(crate) fn driver(index: usize, want: SqlType) -> impl Fn(sqlx::Error) -> RowError {
+    move |e| RowError::read(index, want, e)
 }
 
 /// An integer read from column `index`, as the integer type `want`
 /// (narrowed if it fits).
 pub(crate) fn int(n: i64, want: SqlType, index: usize) -> Result<Value, RowError> {
-    let out_of_range =
-        || RowError::Driver(format!("value {n} in column {index} does not fit {want:?}"));
+    let out_of_range = |_| RowError::out_of_range(index, want, n);
     Ok(match want {
-        SqlType::I16 => Value::I16(n.try_into().map_err(|_| out_of_range())?),
-        SqlType::I32 => Value::I32(n.try_into().map_err(|_| out_of_range())?),
+        SqlType::I16 => Value::I16(n.try_into().map_err(out_of_range)?),
+        SqlType::I32 => Value::I32(n.try_into().map_err(out_of_range)?),
         _ => Value::I64(n),
     })
 }

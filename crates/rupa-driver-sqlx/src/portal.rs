@@ -10,12 +10,12 @@ use std::vec;
 use futures_util::lock::MutexGuard;
 use futures_util::stream::{self, Stream};
 use futures_util::{TryFutureExt, TryStreamExt};
+use rupa_core::Dialect as _;
 use rupa_core::asynchronous::{Executor as _, Portal};
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
 use rupa_core::row::AsyncRowCursor;
 use rupa_core::tx::Reading;
-use rupa_core::{Dialect as _, RowError};
 use rupa_sql::cursor::server_batch;
 
 use crate::rows::SqlxRow;
@@ -53,17 +53,15 @@ pub struct SqlxCursor<'c, DB: Backend> {
 }
 
 impl<DB: Backend> AsyncRowCursor for SqlxCursor<'_, DB> {
+    type Error = SqlxError;
+
     fn poll_next_row(
         &mut self,
         cx: &mut Context<'_>,
-    ) -> Poll<Option<Result<&dyn rupa_core::Row, RowError>>> {
-        let next = match ready!(self.rows.as_mut().poll_next(cx)) {
-            None => None,
-            Some(Ok(row)) => Some(Ok(self.current.insert(SqlxRow(row)) as &dyn rupa_core::Row)),
-            Some(Err(error)) => Some(Err(RowError::Driver(error.to_string()))),
-        };
+    ) -> Poll<Option<Result<&dyn rupa_core::Row, SqlxError>>> {
+        let next = ready!(self.rows.as_mut().poll_next(cx));
 
-        Poll::Ready(next)
+        Poll::Ready(next.map(|row| Ok(self.current.insert(SqlxRow(row?)) as &dyn rupa_core::Row)))
     }
 }
 

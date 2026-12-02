@@ -32,8 +32,11 @@ use crate::sync::{Executor, Tx, TxConnection};
 pub trait Portal: Executor {
     /// The driver's lazy result. It holds what it reads from (a lock guard,
     /// a statement) and the connection's
-    /// [`Reading`](crate::tx::Reading) guard for `'c`.
-    type Cursor<'c>: RowCursor + 'c
+    /// [`Reading`](crate::tx::Reading) guard for `'c`. A row it fails to
+    /// read (a lost connection, a failed `FETCH`, an error the server
+    /// raises mid-result) is the executor's own error, as the buffered
+    /// path would return it; [`rows`](Self::rows) yields it unchanged.
+    type Cursor<'c>: RowCursor<Error = Self::Error> + 'c
     where
         Self: 'c;
 
