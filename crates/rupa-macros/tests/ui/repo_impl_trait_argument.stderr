@@ -1,0 +1,5 @@
+error: repository methods can't be generic: the trait must stay dyn-compatible; take a concrete type such as `&[i64]`
+  --> tests/ui/repo_impl_trait_argument.rs:11:38
+   |
+11 |     fn by_email(&self, email: Option<impl AsRef<str>>) -> Result<Vec<User>, DatabaseError>;
+   |                                      ^^^^^^^^^^^^^^^

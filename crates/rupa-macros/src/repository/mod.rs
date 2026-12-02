@@ -10,9 +10,8 @@
 //! - **Transactions.** `repo.open_tx(None)` is the same repository on a new
 //!   transaction (a savepoint, on a transaction), ended by its `commit` or
 //!   `rollback`; `repo.tx(&tx)` is the same repository on an existing one.
-//!   A dyn-compatible trait gains `tx` too, so an injected `Arc<dyn Trait>`
-//!   runs on a borrowed transaction (`RepoOn`) without allocating a
-//!   repository.
+//!   The trait gains `tx` too, so an injected `Arc<dyn Trait>` runs on a
+//!   borrowed transaction (`RepoOn`) without allocating a repository.
 //! - **Sync or async.** A repository whose query methods are all `async fn`
 //!   is async: it runs on every connection, sync ones included. One whose
 //!   methods are all plain `fn` is synchronous and runs on sync connections.
@@ -20,21 +19,35 @@
 //! - **Errors.** Methods return `Result<R, E>`; the implementation requires
 //!   `E: From<rupa::DatabaseError>`.
 //!
-//! Every repository is dyn-compatible by default: async methods return boxed
-//! futures, so the trait works as `Arc<dyn Trait>` (which DI frameworks inject),
-//! and `dyn Trait` can be built over any matching connection through
-//! `DynRepository`. `#[repository(static_dispatch)]` opts into unboxed
-//! `impl Future + Send` methods instead; such a trait is used through its
-//! generated repository type, not as a trait object.
+//! Every repository trait is dyn-compatible: an `async fn` is declared as
+//! `fn m<'rupa>(&'rupa self, ..) -> RepoFuture<'rupa, Result<R, E>>`, with
+//! every elided input lifetime tied to `'rupa`, so the trait works as
+//! `Arc<dyn Trait>` (which DI frameworks inject), and `dyn Trait` can be built
+//! over any matching connection through `DynRepository`. `{Trait}Repo<C>`
+//! also has inherent methods of the same names returning unboxed
+//! `impl Future + Send`: method calls on a concrete repository pick them, so
+//! only calls through the trait box their future. The names of the
+//! repository type's own methods (`new`, `connection`, `into_connection`,
+//! `tx`, `open_tx`, `commit`, `rollback`) are refused as query method names.
+//!
+//! On an `impl Trait for Type` block, `#[repository]` rewrites each `async fn`
+//! into that `RepoFuture` signature, so hand-written implementations and
+//! mocks write `async fn` too.
 //!
 //! Generated code names `::rupa`; `#[repository(crate = path)]` names `path`
 //! instead, e.g. `rupa::core` for a crate that uses `rupa-core` directly.
 
-use proc_macro2::TokenStream;
+mod generic;
+mod implementation;
+mod lifetimes;
+#[cfg(test)]
+mod tests;
+
+use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{
-    FnArg, ItemTrait, ReturnType, Signature as FnSignature, TraitItem, TraitItemFn, Type,
+    FnArg, Item, ItemTrait, ReturnType, Signature as FnSignature, TraitItem, TraitItemFn, Type,
     TypeParamBound,
 };
 
@@ -163,8 +176,6 @@ fn result_parts(ty: &Type) -> Option<(Type, Type)> {
 /// The options of `#[repository(..)]`.
 #[derive(Default)]
 struct Options {
-    /// Native, unboxed futures instead of a dyn-compatible trait.
-    static_dispatch: bool,
     /// The `crate = path` the generated code names instead of `::rupa`.
     krate: Option<syn::Path>,
 }
@@ -174,9 +185,10 @@ impl Options {
         let mut options = Self::default();
         let parser = syn::meta::parser(|m| {
             if m.path.is_ident("static_dispatch") {
-                options.static_dispatch = true;
-
-                return Ok(());
+                return Err(m.error(
+                    "`static_dispatch` was removed: every repository is dyn-compatible, \
+                     and concrete `{Trait}Repo` values already return unboxed futures",
+                ));
             }
 
             if m.path.is_ident("crate") {
@@ -185,8 +197,7 @@ impl Options {
                 return Ok(());
             }
 
-            Err(m
-                .error("unknown `repository` option; expected `static_dispatch` or `crate = path`"))
+            Err(m.error("unknown `repository` option; expected `crate = path`"))
         });
 
         syn::parse::Parser::parse2(parser, args)?;
@@ -300,14 +311,41 @@ fn check_methods(ident: &syn::Ident, methods: &[Method]) -> syn::Result<()> {
     }
 }
 
-/// Rewrites the trait's `async fn`s to return a future: boxed, so the trait
-/// is dyn-compatible when requested, or unboxed `impl Future` by default.
-fn rewrite_async_methods(
-    tr: &mut ItemTrait,
-    methods: &[Method],
-    ms: &TokenStream,
-    static_dispatch: bool,
-) {
+/// The names of `{Trait}Repo`'s own methods, which a query method would
+/// collide with (or, on `tx`, the trait's provided method).
+const RESERVED: [&str; 7] = [
+    "new",
+    "connection",
+    "into_connection",
+    "tx",
+    "open_tx",
+    "commit",
+    "rollback",
+];
+
+/// Rejects a query method named like one of the repository type's own.
+fn check_reserved(trait_ident: &syn::Ident, methods: &[Method]) -> syn::Result<()> {
+    let Some(name) = methods
+        .iter()
+        .map(|m| &m.item.sig.ident)
+        .find(|name| RESERVED.iter().any(|r| *name == r))
+    else {
+        return Ok(());
+    };
+
+    Err(syn::Error::new_spanned(
+        name,
+        format!(
+            "`{name}` is reserved: `{trait_ident}Repo` has its own `{name}`; rename this query method"
+        ),
+    ))
+}
+
+/// Rewrites the trait's `async fn`s to return a `RepoFuture` borrowing
+/// `'rupa`, so the trait is dyn-compatible.
+fn rewrite_async_methods(tr: &mut ItemTrait, methods: &[Method], ms: &TokenStream) {
+    let rupa = lifetimes::rupa();
+
     for it in &mut tr.items {
         let TraitItem::Fn(f) = it else { continue };
         let Some(m) = methods
@@ -319,14 +357,9 @@ fn rewrite_async_methods(
         let (ok, err) = (&m.ok, &m.err);
 
         f.sig.asyncness = None;
-        f.sig.output = match static_dispatch {
-            true => {
-                syn::parse_quote!(-> impl #ms::Future<Output = ::core::result::Result<#ok, #err>> + #ms::Send)
-            }
-            false => {
-                syn::parse_quote!(-> #ms::Pin<#ms::Box<dyn #ms::Future<Output = ::core::result::Result<#ok, #err>> + #ms::Send + '_>>)
-            }
-        };
+        lifetimes::unify(&mut f.sig);
+        f.sig.output =
+            syn::parse_quote!(-> #ms::RepoFuture<#rupa, ::core::result::Result<#ok, #err>>);
     }
 }
 
@@ -419,30 +452,50 @@ impl Target {
     }
 }
 
-/// The implementation of one method: build the query, then run it on the
-/// repository's connection.
+/// The query-building block of `m`: its `#[query]` turned into builder calls.
+fn query(m: &Method, ms: &TokenStream) -> syn::Result<TokenStream> {
+    let mut sig = Signature::from_sig(&m.item.sig)?;
+
+    sig.result = m.ok.clone();
+
+    query_body(ms, &m.attr, &sig)
+}
+
+/// The implementation of one trait method: build the query, then run it on
+/// the target's connection. On the repository type, an async method boxes
+/// the future of its unboxed inherent twin (`inherent_fn`) instead.
 fn method_impl(
     tr: &ItemTrait,
     m: &Method,
     mode: Mode,
     target: Target,
     ms: &TokenStream,
-    static_dispatch: bool,
+    repo: &syn::Ident,
 ) -> syn::Result<TokenStream> {
-    let mut sig = Signature::from_sig(&m.item.sig)?;
     let emitted = emitted_signature(tr, m);
     let span = m.item.sig.span();
+
+    if (mode, target) == (Mode::Async, Target::Repo) {
+        let name = &emitted.ident;
+        let args = Signature::from_sig(&m.item.sig)?
+            .params
+            .into_iter()
+            .map(|(arg, _)| arg);
+
+        return Ok(quote_spanned! {span=>
+            #emitted {
+                #ms::RepoFuture::new(#repo::#name(self, #(#args),*))
+            }
+        });
+    }
+
+    let query = query(m, ms)?;
     let complete = target.complete(mode, ms);
     let error = target.error(ms, &m.err);
-
-    sig.result = m.ok.clone();
-
-    let query = query_body(ms, &m.attr, &sig)?;
-    let body = match (mode, static_dispatch) {
-        (Mode::Sync, _) => quote!(#complete.map_err(#error)),
-        (Mode::Async, true) => quote!(async move { #complete.await.map_err(#error) }),
-        (Mode::Async, false) => {
-            quote!(#ms::Box::pin(async move { #complete.await.map_err(#error) }))
+    let body = match mode {
+        Mode::Sync => quote!(#complete.map_err(#error)),
+        Mode::Async => {
+            quote!(#ms::RepoFuture::new(async move { #complete.await.map_err(#error) }))
         }
     };
 
@@ -455,13 +508,66 @@ fn method_impl(
     })
 }
 
-/// Expands `#[repository]` into the trait and its repository type.
+/// The inherent twin of the async method `m` on `{Trait}Repo<__C>`: the same
+/// name and parameters, returning an unboxed future that captures only
+/// `'rupa` and the types in scope. Method calls on a concrete repository
+/// resolve to it, so they don't box.
+fn inherent_fn(
+    tr: &ItemTrait,
+    m: &Method,
+    ms: &TokenStream,
+    visibility: &syn::Visibility,
+) -> syn::Result<TokenStream> {
+    let mut sig = emitted_signature(tr, m).clone();
+    let span = m.item.sig.span();
+    let (ok, err) = (&m.ok, &m.err);
+    let rupa = lifetimes::rupa();
+    let doc = format!(
+        "[`{}::{}`], returning an unboxed future.",
+        tr.ident, sig.ident
+    );
+    let query = query(m, ms)?;
+    let complete = Target::Repo.complete(Mode::Async, ms);
+    let error = Target::Repo.error(ms, err);
+
+    sig.output = syn::parse_quote! {
+        -> impl #ms::Future<Output = ::core::result::Result<#ok, #err>>
+            + #ms::Send
+            + use<#rupa, __C>
+    };
+
+    Ok(quote_spanned! {span=>
+        #[doc = #doc]
+        #[allow(clippy::clone_on_copy)]
+        #visibility #sig {
+            let __query = { #query };
+            async move { #complete.await.map_err(#error) }
+        }
+    })
+}
+
+/// Expands `#[repository]`: on a trait, the trait and its repository type;
+/// on an `impl Trait for Type` block, its `async fn`s rewritten.
 pub fn repository(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
     let options = Options::parse(args)?;
     let ms = crate::model::macro_support(options.krate.as_ref());
-    let static_dispatch = options.static_dispatch;
-    let mut tr: ItemTrait = syn::parse2(item)?;
 
+    match syn::parse2(item)? {
+        Item::Trait(tr) => repository_trait(tr, &ms),
+        Item::Impl(item) if item.trait_.is_some() => Ok(implementation::rewrite(item, &ms)),
+        Item::Impl(item) => Err(syn::Error::new_spanned(
+            &item.self_ty,
+            "`#[repository]` on an impl block needs a trait impl: `impl Trait for Type`",
+        )),
+        _ => Err(syn::Error::new(
+            Span::call_site(),
+            "`#[repository]` applies to a trait, or to an `impl Trait for Type` block",
+        )),
+    }
+}
+
+/// Expands `#[repository]` on a trait into the trait and its repository type.
+fn repository_trait(mut tr: ItemTrait, ms: &TokenStream) -> syn::Result<TokenStream> {
     if !tr.generics.params.is_empty() {
         return Err(syn::Error::new_spanned(
             &tr.generics,
@@ -476,15 +582,15 @@ pub fn repository(args: TokenStream, item: TokenStream) -> syn::Result<TokenStre
     }
 
     check_methods(&tr.ident, &methods)?;
-    rewrite_async_methods(&mut tr, &methods, &ms, static_dispatch);
+    check_reserved(&tr.ident, &methods)?;
+    generic::refuse(&methods)?;
+    rewrite_async_methods(&mut tr, &methods, ms);
 
     let mode = Mode::of(&methods);
 
-    if !static_dispatch {
-        add_borrowed_tx(&mut tr, mode, &ms);
-    }
+    add_borrowed_tx(&mut tr, mode, ms);
 
-    let bound = mode.bound(&ms);
+    let bound = mode.bound(ms);
     let repo = format_ident!("{}Repo", tr.ident);
     let visibility = &tr.vis;
     let trait_ident = &tr.ident;
@@ -492,36 +598,38 @@ pub fn repository(args: TokenStream, item: TokenStream) -> syn::Result<TokenStre
     let bounds = impl_bounds(
         &tr,
         &methods,
-        &ms,
+        ms,
         &impl_type,
         &quote!(<__C as #ms::Connection>::Dialect),
     );
     let impl_fns = methods
         .iter()
-        .map(|m| method_impl(&tr, m, mode, Target::Repo, &ms, static_dispatch))
+        .map(|m| method_impl(&tr, m, mode, Target::Repo, ms, &repo))
         .collect::<syn::Result<Vec<_>>>()?;
-    let borrowed = if static_dispatch {
-        None
-    } else {
-        Some(borrowed_impl(&tr, &methods, mode, &ms)?)
+    let inherent_fns = match mode {
+        Mode::Sync => Vec::new(),
+        Mode::Async => methods
+            .iter()
+            .map(|m| inherent_fn(&tr, m, ms, visibility))
+            .collect::<syn::Result<Vec<_>>>()?,
     };
-    let repo_doc = format!(
-        "[`{trait_ident}`] over a connection `C`: a pool, a connection or a transaction, or a reference or smart pointer to one. Generated by `#[repository]`."
-    );
-    let dyn_repository = (!static_dispatch).then(|| {
+    let inherent = (!inherent_fns.is_empty()).then(|| {
         quote! {
-            impl<__C> #ms::DynRepository<__C> for dyn #trait_ident
+            #[allow(dead_code)]
+            impl<__C> #impl_type
             where
-                #repo<__C>: #trait_ident + 'static,
+                __C: #bound,
+                #(#bounds,)*
             {
-                fn over(connection: __C) -> #ms::Arc<Self> {
-                    #ms::Arc::new(#repo::new(connection))
-                }
+                #(#inherent_fns)*
             }
         }
     });
-
-    let transactions = mode.transactions(&ms, &repo, visibility);
+    let borrowed = borrowed_impl(&tr, &methods, mode, ms, &repo)?;
+    let repo_doc = format!(
+        "[`{trait_ident}`] over a connection `C`: a pool, a connection or a transaction, or a reference or smart pointer to one. Generated by `#[repository]`."
+    );
+    let transactions = mode.transactions(ms, &repo, visibility);
 
     Ok(quote! {
         #tr
@@ -555,6 +663,8 @@ pub fn repository(args: TokenStream, item: TokenStream) -> syn::Result<TokenStre
 
         #transactions
 
+        #inherent
+
         impl<__C> #trait_ident for #impl_type
         where
             __C: #bound,
@@ -565,11 +675,18 @@ pub fn repository(args: TokenStream, item: TokenStream) -> syn::Result<TokenStre
 
         #borrowed
 
-        #dyn_repository
+        impl<__C> #ms::DynRepository<__C> for dyn #trait_ident
+        where
+            #repo<__C>: #trait_ident + 'static,
+        {
+            fn over(connection: __C) -> #ms::Arc<Self> {
+                #ms::Arc::new(#repo::new(connection))
+            }
+        }
     })
 }
 
-/// Adds the provided `tx` method to a dyn-compatible trait: the trait's
+/// Adds the provided `tx` method to the trait: the trait's
 /// queries on a borrowed connection, for trait objects.
 fn add_borrowed_tx(tr: &mut ItemTrait, mode: Mode, ms: &TokenStream) {
     let trait_ident = &tr.ident;
@@ -597,6 +714,7 @@ fn borrowed_impl(
     methods: &[Method],
     mode: Mode,
     ms: &TokenStream,
+    repo: &syn::Ident,
 ) -> syn::Result<TokenStream> {
     let trait_ident = &tr.ident;
     let marker = mode.marker(ms);
@@ -604,7 +722,7 @@ fn borrowed_impl(
     let bounds = impl_bounds(tr, methods, ms, &impl_type, &quote!(__D));
     let impl_fns = methods
         .iter()
-        .map(|m| method_impl(tr, m, mode, Target::Borrowed, ms, false))
+        .map(|m| method_impl(tr, m, mode, Target::Borrowed, ms, repo))
         .collect::<syn::Result<Vec<_>>>()?;
 
     Ok(quote! {

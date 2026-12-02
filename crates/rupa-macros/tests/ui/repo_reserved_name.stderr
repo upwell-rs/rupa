@@ -1,0 +1,5 @@
+error: `commit` is reserved: `RRepo` has its own `commit`; rename this query method
+  --> tests/ui/repo_reserved_name.rs:11:14
+   |
+11 |     async fn commit(&self, id: i64) -> Result<Option<User>, DatabaseError>;
+   |              ^^^^^^

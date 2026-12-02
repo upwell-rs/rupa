@@ -20,7 +20,7 @@ decimal = ["dep:rust_decimal"]
 sync = []
 # Async executors, transactions and pools (runtime-agnostic): the
 # `asynchronous` module.
-async = ["dep:futures-util"]
+async = ["dep:futures-util", "dep:pin-project-lite"]
 # Run-time driver selection and type erasure: each enabled mode's `Dyn*` and
 # `Box*` items, and the `registry` (`Registry`, `Driver`, `Database`), which
 # is async.
@@ -34,6 +34,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 futures-util = { workspace = true, optional = true }
+pin-project-lite = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 rust_decimal = { workspace = true, optional = true }
