@@ -5,7 +5,7 @@ use postgres::types::ToSql;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
-use rupa_core::tx::TxConnection;
+use rupa_core::sync::TxConnection;
 use rupa_core::{SqlType, Value};
 use rupa_driver_tokio_postgres::protocol::{params, values};
 use rupa_migrate::protocol::postgres::State;

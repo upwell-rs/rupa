@@ -1,7 +1,7 @@
 use std::time::Duration;
 
+use rupa::core::asynchronous::Connect;
 use rupa::core::config::DbConfig;
-use rupa::core::pool::AsyncConnect;
 use rupa::drivers::postgres::PgPool;
 use rupa::migrate::Policy;
 use rupa_conformance::migrations::asynchronous;

@@ -3,10 +3,10 @@
 use std::convert::Infallible;
 use std::time::Duration;
 
-use rupa::Executor as Connection;
 use rupa::migrate::Catalog;
 use rupa::migrate::commands::{self, Command, Outcome};
 use rupa::migrate::sync::{Adopt, Apply, Inspect, Migration, Recover, Revert, Session};
+use rupa::sync::Executor as Connection;
 
 pub use super::Target;
 use super::{catalog, versions};

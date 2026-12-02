@@ -278,7 +278,7 @@ fn sync_and_async_drivers_share_one_lock_and_history(pg: &mut Pg) {
 }
 
 fn an_abandoned_pooled_session_is_discarded(pg: &mut Pg) {
-    use rupa::Pool;
+    use rupa::sync::Pool;
     use rupa_conformance::migrations::fixture::Interrupted;
 
     let entries = [Interrupted];

@@ -36,7 +36,7 @@
 //!
 //! # Transactions
 //!
-//! [`SqlxExecutor`] is an [`AsyncTxConnection`] and [`AsyncTransactional`]:
+//! [`SqlxExecutor`] is an asynchronous [`TxConnection`] and [`Transactional`]:
 //! `begin` returns a [`SqlxTx`], and `begin` on that opens a savepoint. Transaction
 //! control is rendered by rupa (isolation levels, read-only, savepoints) and
 //! sent as plain SQL; sqlx's own `Transaction` type is not involved. A
@@ -84,13 +84,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::lock::{Mutex, MutexGuard};
-use rupa_core::exec::{AsyncExecutor, Awaited, Engine, Outcome};
+use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
+use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
-use rupa_core::tx::{
-    AsyncTransactional, AsyncTx, AsyncTxConnection, PendingRollback, TxOptions, TxSlot,
-};
+use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
 use rupa_core::{Dialect, RowError, SqlType, Value};
 use sqlx::{Arguments as _, Connection as _};
 
@@ -226,7 +225,7 @@ pub(crate) use sqlx_io;
 
 /// A transaction (or savepoint) on a [`SqlxExecutor`]. Dropped while open, it
 /// leaves the rollback to the executor (see the crate docs).
-pub type SqlxTx<'t, DB> = AsyncTx<&'t SqlxExecutor<DB>>;
+pub type SqlxTx<'t, DB> = Tx<&'t SqlxExecutor<DB>>;
 
 /// Executes queries on one sqlx connection.
 ///
@@ -268,7 +267,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     }
 
     /// The underlying connection. Statements sent through it directly bypass
-    /// the pending-rollback check; call [`clean`](AsyncTxConnection::clean)
+    /// the pending-rollback check; call [`clean`](TxConnection::clean)
     /// first.
     pub fn connection(&mut self) -> &mut DB::Connection {
         self.conn.get_mut()
@@ -448,7 +447,7 @@ impl<DB: Backend> Engine for SqlxExecutor<DB> {
     type Completion = Awaited;
 }
 
-impl<DB: Backend> AsyncExecutor for SqlxExecutor<DB> {
+impl<DB: Backend> Executor for SqlxExecutor<DB> {
     type Dialect = DB::Dialect;
     type Error = SqlxError;
 
@@ -464,7 +463,7 @@ impl<DB: Backend> AsyncExecutor for SqlxExecutor<DB> {
     }
 }
 
-impl<DB: Backend> AsyncTxConnection for SqlxExecutor<DB> {
+impl<DB: Backend> TxConnection for SqlxExecutor<DB> {
     /// Owed lock releases are sent after `statement`, never before it: a
     /// release that fails once the transaction ended must not report it
     /// as failed. It stays owed or poisons the connection, which stays
@@ -552,13 +551,13 @@ fn lock_timed_out(
     }
 }
 
-impl<DB: Backend> AsyncTransactional for SqlxExecutor<DB> {
+impl<DB: Backend> Transactional for SqlxExecutor<DB> {
     type Tx<'t> = SqlxTx<'t, DB>;
 
     fn begin_with(
         &self,
         options: TxOptions,
     ) -> impl Future<Output = Result<SqlxTx<'_, DB>, SqlxError>> + Send {
-        AsyncTx::begin(self, options)
+        Tx::begin(self, options)
     }
 }

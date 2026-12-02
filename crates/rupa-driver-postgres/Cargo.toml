@@ -22,7 +22,7 @@ uuid = ["rupa-driver-tokio-postgres/uuid", "postgres/with-uuid-1"]
 decimal = ["rupa-driver-tokio-postgres/decimal"]
 pool = ["dep:r2d2", "rupa-core/r2d2"]
 # The registry driver `PgDriver`, for run-time driver selection.
-dynamic = ["pool", "rupa-core/dynamic", "rupa-core/async"]
+dynamic = ["pool", "rupa-core/dynamic"]
 # TLS on rustls (ring, webpki roots): `sslmode=prefer|require` in the URL is honoured.
 tls-rustls = ["rupa-driver-tokio-postgres/tls-rustls"]
 

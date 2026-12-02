@@ -144,7 +144,7 @@ fn internal_sequence_names_cannot_be_reassigned_and_user_autoincrement_tables_ca
 
 #[test]
 fn migration_support_does_not_make_native_transaction_methods_ambiguous() {
-    use rupa::{Transaction, Transactional};
+    use rupa::sync::{Transaction as _, Transactional as _};
 
     let connection = memory_runner();
 

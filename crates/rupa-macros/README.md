@@ -104,4 +104,5 @@ Bind such values as parameters, or use SQL's doubled quotes for literal quotes.
 
 | feature | adds |
 |---|---|
+| `sync` | plain `fn` methods in `#[repository]` (set by the facade's `sync`) |
 | `async` | `async fn` methods in `#[repository]` (set by the facade's `async`) |

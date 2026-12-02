@@ -13,7 +13,7 @@ and the conformance suite, and for quick tests of code built on rupa.
 
 ## Usage
 
-`MemoryDb` (sync executor) or `db.into_async()` (`AsyncMemoryDb`); register tables with `db.register::<User>()`. Usually enabled through a feature of the `rupa` facade.
+`MemoryDb` (a sync executor, feature `sync`) or `db.into_async()` (`AsyncMemoryDb`, feature `async`); register tables with `db.register::<User>()`. Usually enabled through a feature of the `rupa` facade.
 
 ## Internal role
 
@@ -25,5 +25,6 @@ and the conformance suite, and for quick tests of code built on rupa.
 |---|---|
 | `chrono`, `uuid` (default) | date/time and UUID values |
 | `decimal` | `Decimal<P, S>` values |
-| `async` | `AsyncMemoryDb` |
+| `sync` | `MemoryDb` as a `rupa_core::sync` executor (not default; the facade's `sync` sets it) |
+| `async` | `AsyncMemoryDb`, a `rupa_core::asynchronous` executor (not default; the facade's `async` sets it) |
 | `dynamic` | `MemoryDriver`, the registry entry (implies `async`) |

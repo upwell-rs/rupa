@@ -82,18 +82,6 @@ pub use crate::ir::{IsolationLevel, TxAccess, TxOptions};
 pub(crate) use asynchronous::InFlight;
 pub use state::{OwedRollback, PendingRollback, TxSlot};
 
-// Build shims: the old names at the old paths, until every dependant uses
-// the mode modules. Not public API.
-#[cfg(feature = "async")]
-#[doc(hidden)]
-pub use asynchronous::{
-    Transaction as AsyncTransaction, Transactional as AsyncTransactional, Tx as AsyncTx,
-    TxConnection as AsyncTxConnection,
-};
-#[cfg(feature = "sync")]
-#[doc(hidden)]
-pub use sync::{Transaction, Transactional, Tx, TxConnection};
-
 /// The statement that ends a transaction (`depth == 0`) or savepoint.
 pub fn rollback_to(depth: u32) -> TxStatement {
     match depth {

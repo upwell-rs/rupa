@@ -8,10 +8,11 @@ use std::future::Future;
 use std::thread;
 use std::time::Duration;
 
+use rupa::asynchronous::{Transaction, Transactional};
 use rupa::core::DialectId;
 use rupa::prelude::*;
-use rupa::{AsyncTransaction, AsyncTransactional, Dialect};
-use rupa::{Transaction, Transactional, TxOptions};
+use rupa::sync;
+use rupa::{Dialect, TxOptions};
 
 use crate::deadline::{Deadline, LOCK_DEADLINE};
 use crate::fixture::{NewNote, Note};
@@ -41,7 +42,7 @@ fn add_note(title: &str) -> Query<u64> {
 /// `BEGIN` time to reach the database.
 pub async fn concurrent_read_then_write<E, S>(a: &E, b: &E, sleep: impl Fn() -> S)
 where
-    E: AsyncTransactional,
+    E: Transactional,
     E::Error: Debug,
     S: Future<Output = ()>,
 {
@@ -91,7 +92,7 @@ where
 /// open.
 pub fn concurrent_read_then_write_sync<E>(a: &E, b: &E)
 where
-    E: Transactional + Sync,
+    E: sync::Transactional + Sync,
     E::Error: Debug,
 {
     let _deadline = Deadline::new("concurrent_read_then_write_sync", LOCK_DEADLINE);

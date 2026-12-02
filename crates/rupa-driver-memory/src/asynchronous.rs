@@ -9,18 +9,17 @@ use std::thread;
 use std::time::Duration;
 
 use rupa_core::Entity;
+use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::dialect::Memory;
-use rupa_core::exec::{AsyncExecutor, Awaited, Engine, Outcome};
+use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
 use rupa_core::query::Expect;
-use rupa_core::tx::{
-    AsyncTransactional, AsyncTx, AsyncTxConnection, TxConnection, TxOptions, TxSlot,
-};
+use rupa_core::tx::{TxOptions, TxSlot};
 
 use crate::{LockTable, MemoryDb, MemoryError, Step};
 
-/// The memory backend as an [`AsyncExecutor`]. A separate type so that each
+/// The memory backend as an async [`Executor`]. A separate type so that each
 /// backend type implements exactly one executor trait, and `.execute` is
 /// never ambiguous with both traits in scope.
 #[derive(Debug, Clone, Default)]
@@ -84,7 +83,7 @@ impl Engine for AsyncMemoryDb {
     type Completion = Awaited;
 }
 
-impl AsyncExecutor for AsyncMemoryDb {
+impl Executor for AsyncMemoryDb {
     type Dialect = Memory;
     type Error = MemoryError;
 
@@ -197,30 +196,33 @@ impl Timer {
 
 /// A transaction (or, nested, a savepoint) on an [`AsyncMemoryDb`]. Rolled
 /// back when dropped without `commit` (immediately: nothing to await).
-pub type AsyncMemoryTx<'t> = AsyncTx<&'t AsyncMemoryDb>;
+pub type AsyncMemoryTx<'t> = Tx<&'t AsyncMemoryDb>;
 
-impl AsyncTxConnection for AsyncMemoryDb {
+impl TxConnection for AsyncMemoryDb {
     fn control(
         &self,
         statement: TxStatement,
     ) -> impl Future<Output = Result<(), MemoryError>> + Send {
-        std::future::ready(TxConnection::control(&self.0, statement))
+        std::future::ready(self.0.run_control(statement))
     }
 
+    /// Nothing can fail in memory: roll back right away.
     fn defer_rollback(&self, depth: u32) {
-        TxConnection::defer_rollback(&self.0, depth);
+        self.0.control_now(rupa_core::tx::rollback_to(depth));
     }
 
+    /// Nothing can fail in memory: release right away.
     fn defer_unlock(&self, key: LockKey) {
-        TxConnection::defer_unlock(&self.0, key);
+        self.0.session.release(key);
     }
 
     fn poison(&self) {
-        TxConnection::poison(&self.0);
+        self.0.locks.poison();
     }
 
+    /// Only a poisoned connection needs cleaning, which fails.
     fn is_dirty(&self) -> bool {
-        TxConnection::is_dirty(&self.0)
+        self.0.locks.is_poisoned()
     }
 
     fn owes_lock_release(&self) -> bool {
@@ -228,21 +230,21 @@ impl AsyncTxConnection for AsyncMemoryDb {
     }
 
     fn clean(&self) -> impl Future<Output = Result<(), MemoryError>> + Send {
-        std::future::ready(TxConnection::clean(&self.0))
+        std::future::ready(self.0.locks.usable().map_err(MemoryError::from))
     }
 
     fn slot(&self) -> &TxSlot {
-        TxConnection::slot(&self.0)
+        &self.0.slot
     }
 }
 
-impl AsyncTransactional for AsyncMemoryDb {
+impl Transactional for AsyncMemoryDb {
     type Tx<'t> = AsyncMemoryTx<'t>;
 
     fn begin_with(
         &self,
         options: TxOptions,
     ) -> impl Future<Output = Result<AsyncMemoryTx<'_>, MemoryError>> + Send {
-        AsyncTx::begin(self, options)
+        Tx::begin(self, options)
     }
 }

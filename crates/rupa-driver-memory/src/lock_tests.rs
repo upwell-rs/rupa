@@ -4,7 +4,7 @@ use rupa_conformance::deadline::{Deadline, LOCK_DEADLINE};
 use rupa_core::error::TxError;
 use rupa_core::lock::sync::{Locking as _, SessionLocking as _};
 use rupa_core::lock::{LockKey, LockNamespace};
-use rupa_core::tx::{Transaction as _, Transactional as _};
+use rupa_core::sync::{Transaction as _, Transactional as _};
 
 use super::*;
 
@@ -210,10 +210,10 @@ fn a_new_lock_table_starts_a_clean_session() {
     let key = LockKey::new(STACK, 1);
     let (_table, mut db, _) = sessions();
 
-    rupa_core::tx::TxConnection::poison(&db);
+    rupa_core::sync::TxConnection::poison(&db);
     db.with_lock_table(LockTable::new());
 
-    assert!(!rupa_core::tx::TxConnection::is_dirty(&db));
+    assert!(!rupa_core::sync::TxConnection::is_dirty(&db));
     assert!(
         db.try_lock_session(key).expect("not poisoned").is_some(),
         "the old session's state is gone with it"
@@ -226,8 +226,8 @@ mod asynchronous {
     use std::pin::pin;
     use std::task::{Context, Waker};
 
+    use rupa_core::asynchronous::{Transaction as _, Transactional as _, TxConnection as _};
     use rupa_core::lock::asynchronous::{Locking as _, SessionLocking as _};
-    use rupa_core::tx::{AsyncTransaction as _, AsyncTransactional as _, AsyncTxConnection};
 
     use super::*;
     use crate::AsyncMemoryDb;

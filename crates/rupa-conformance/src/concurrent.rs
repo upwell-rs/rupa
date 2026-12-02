@@ -8,8 +8,9 @@ use std::thread;
 use std::time::Duration;
 
 use rupa::core::ir::ExprNode;
+use rupa::excluded;
 use rupa::prelude::*;
-use rupa::{Executor, Transaction, Transactional, excluded};
+use rupa::sync::{Executor, Transaction, Transactional};
 
 use crate::fixture::{NewSetting, Setting};
 

@@ -1,10 +1,12 @@
 //! Native row-level security on a real Postgres: policies read the context
 //! that `begin_with_security` applies inside the transaction.
 
-use rupa::AsyncExecutor;
+use rupa::SecurityContext;
+use rupa::TxOptions;
+use rupa::asynchronous::Executor;
+use rupa::asynchronous::SecureTransactional;
+use rupa::asynchronous::{Transaction, Transactional};
 use rupa::prelude::*;
-use rupa::{AsyncSecureTransactional, SecurityContext};
-use rupa::{AsyncTransaction, AsyncTransactional, TxOptions};
 use rupa::{Database, DbConfig};
 use rupa_driver_tokio_postgres::{PgExecutor, PgPool};
 use testcontainers_modules::postgres::Postgres;
@@ -93,7 +95,7 @@ fn tenant(id: i64) -> SecurityContext {
         .role("app_user")
 }
 
-async fn titles<E: AsyncExecutor>(e: &E) -> Vec<String> {
+async fn titles<E: Executor>(e: &E) -> Vec<String> {
     let docs = select::<Doc>()
         .order_by(Doc::ID.asc())
         .all()

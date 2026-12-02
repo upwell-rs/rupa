@@ -28,9 +28,9 @@ use rupa_core::Sqlite;
 use rupa_core::config::{DbConfig, PoolConfig, SqliteOptions};
 pub use rupa_core::config::{OpenMode, SqliteTarget};
 use rupa_core::error::{ConnectError, DatabaseError};
+use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
-use rupa_core::pool::{OwnedTx, Pooled, SyncConnect};
-use rupa_core::tx::TxConnection;
+use rupa_core::sync::{Connect, OwnedTx, TxConnection};
 
 use rusqlite::OpenFlags;
 
@@ -180,7 +180,7 @@ impl r2d2::ManageConnection for SqliteManager {
 rupa_core::r2d2_pool! {
     /// A pool of SQLite connections.
     ///
-    /// A sync [`Pool`](rupa_core::pool::Pool): repository views run sync `&self` methods, and
+    /// A sync [`Pool`](rupa_core::sync::Pool): repository views run sync `&self` methods, and
     /// `pool.begin()` opens an owned transaction. Cloning shares the pool.
     pub struct SqlitePool {
         manager: SqliteManager,
@@ -217,7 +217,7 @@ impl SqlitePool {
     }
 }
 
-impl SyncConnect for SqlitePool {
+impl Connect for SqlitePool {
     type Connection = SqliteExecutor;
 
     fn connect(config: &DbConfig) -> Result<Self, ConnectError> {

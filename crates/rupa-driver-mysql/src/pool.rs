@@ -12,9 +12,9 @@ use std::fmt;
 use rupa_core::MySql;
 use rupa_core::config::{DbConfig, MySqlOptions, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
+use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
-use rupa_core::pool::{OwnedTx, Pooled, SyncConnect};
-use rupa_core::tx::TxConnection;
+use rupa_core::sync::{Connect, OwnedTx, TxConnection};
 
 use crate::{MySqlError, MySqlExecutor, found_rows};
 
@@ -84,7 +84,7 @@ impl r2d2::ManageConnection for MySqlManager {
 }
 
 rupa_core::r2d2_pool! {
-    /// A pool of MySQL connections; a [`Pool`](rupa_core::pool::Pool), so repository views run sync
+    /// A pool of MySQL connections; a [`Pool`](rupa_core::sync::Pool), so repository views run sync
     /// `&self` repositories and `pool.begin()?` opens an owned transaction.
     /// Cloning shares the pool.
     pub struct MySqlPool {
@@ -108,7 +108,7 @@ impl MySqlPool {
     }
 }
 
-impl SyncConnect for MySqlPool {
+impl Connect for MySqlPool {
     type Connection = MySqlExecutor;
 
     fn connect(config: &DbConfig) -> Result<Self, ConnectError> {

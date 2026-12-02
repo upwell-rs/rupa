@@ -1,19 +1,33 @@
 //! RUPA — Rust Unified Persistence API.
 //!
-//! Facade crate: re-exports the standalone API. Everything beyond the sync,
-//! statically typed core is opt-in through cargo features, and nothing is
-//! compiled that wasn't asked for:
+//! Facade crate: re-exports the standalone API. Everything beyond the
+//! statically typed, sans-IO core is opt-in through cargo features, and
+//! nothing is compiled that wasn't asked for:
 //!
 //! | feature | adds |
 //! |---|---|
 //! | `chrono`, `uuid` (default) | date, time and UUID columns, in every enabled driver |
 //! | `decimal` | exact `Decimal<P, S>` columns, in every enabled driver |
-//! | `async` | async executors, transactions, pools and repositories |
+//! | `sync` | [`sync`]: blocking executors, transactions and pools; plain-`fn` repositories |
+//! | `async` | [`asynchronous`]: async executors, transactions and pools; `async fn` repositories |
 //! | `dynamic` | run-time driver selection and type erasure ([`registry()`], [`connect`], `Database`) |
 //! | `postgres`, `postgres-sync`, `sqlite`, `sqlite-unbundled`, `mysql`, `memory`, `sqlx-*` | drivers |
 //! | `tls-rustls` | TLS for every enabled networked driver |
 //! | `migrations` | explicit SQL/Rust migration catalogs and native SQLite apply |
 //! | `full` | every driver, plus `dynamic` and `migrations` |
+//!
+//! # Execution modes
+//!
+//! Execution comes in two modes with the same names: [`sync`] (feature
+//! `sync`) and [`asynchronous`] (feature `async`). Each has its
+//! `Executor`, `Transaction`, `Transactional`, `TxConnection`, `Tx`, `Pool`,
+//! `OwnedTx`, `Connect` and `SecureTransactional`; neither mode is on by
+//! default, and each driver feature enables the one it needs. [`prelude`]
+//! brings every enabled mode's method traits into scope anonymously, so
+//! method calls work in either mode; bounds and types name the traits
+//! through their mode (`E: rupa::sync::Transactional`, or
+//! `use rupa::asynchronous::*;`). The root holds only what both modes share,
+//! such as the mode-generic [`Connection`] repositories run on.
 //!
 //! # Statically typed (the default)
 //!
@@ -83,36 +97,25 @@ pub use registry::{connect, registry};
 pub use rupa_core::config::{
     DbConfig, DriverConfig, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
 };
+pub use rupa_core::connection::OpenTransaction;
 /// Exact decimals (feature `decimal`): [`Decimal<P, S>`](rupa_core::Decimal).
 #[cfg(feature = "decimal")]
 pub use rupa_core::decimal;
 pub use rupa_core::dialect::{
     Capability, Dialect, DialectId, DynDialect, Memory, MySql, Postgres, Sqlite, Supports,
 };
-#[cfg(feature = "dynamic")]
-pub use rupa_core::erased::{BoxAsyncExecutor, BoxAsyncTx, BoxExecutor, BoxTx};
 pub use rupa_core::error;
 pub use rupa_core::error::{
     ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind, DatabaseError,
     DecodeError, DslError, ErrorKind, ResultError, RowError, SourceError, TimeoutKind, TxError,
 };
-#[cfg(feature = "async")]
-pub use rupa_core::exec::{AsyncExecutor, Awaited, Blocking};
-pub use rupa_core::exec::{ExecError, Executor, Immediate, now};
+pub use rupa_core::exec::{ExecError, Outcome};
 pub use rupa_core::lock;
-#[cfg(feature = "async")]
-pub use rupa_core::pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, SingleConnection};
-pub use rupa_core::pool::{OwnedTx, Pool, PoolStatus, SyncConnect};
+pub use rupa_core::pool::PoolStatus;
 #[cfg(feature = "dynamic")]
 pub use rupa_core::registry::{Database, Driver, Registry};
-#[cfg(feature = "async")]
-pub use rupa_core::security::AsyncSecureTransactional;
-pub use rupa_core::security::{SecureTransactional, SecureTx, SecurityContext};
-#[cfg(feature = "async")]
-pub use rupa_core::tx::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
-pub use rupa_core::tx::{
-    IsolationLevel, Transaction, Transactional, Tx, TxAccess, TxConnection, TxOptions,
-};
+pub use rupa_core::security::{SecureTx, SecurityContext};
+pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{
     BytesTooLong, CastTarget, Column, Connection, Deletable, DynRepository, Dynamic, Entity, Expr,
     ExprOps, FromRow, Gettable, IdArg, Insertable, Json, JsonKind, KeyError, KeyReference, Keyed,
@@ -125,6 +128,29 @@ pub use rupa_core::{Decimal, DecimalError};
 pub use rupa_macros::{
     Deletable, Entity, Gettable, Insertable, Joined, Updatable, on, query, repository, table,
 };
+
+/// Blocking execution (feature `sync`): executors, transactions, pools and
+/// advisory locks whose methods return their result directly.
+///
+/// `rupa::asynchronous` has the same names. [`prelude`] brings the method
+/// traits into scope; code that names them in bounds or types imports them
+/// from here (`use rupa::sync::*;`).
+#[cfg(feature = "sync")]
+pub mod sync {
+    pub use rupa_core::sync::*;
+}
+
+/// Async execution (feature `async`): executors, transactions, pools and
+/// advisory locks whose methods return futures, plus `Blocking` (with
+/// `sync`) to drive a sync executor from async code.
+///
+/// `rupa::sync` has the same names. [`prelude`] brings the method traits
+/// into scope; code that names them in bounds or types imports them from
+/// here (`use rupa::asynchronous::*;`).
+#[cfg(feature = "async")]
+pub mod asynchronous {
+    pub use rupa_core::asynchronous::*;
+}
 
 /// DSL functions: the built-ins, and the macro to write your own.
 ///
@@ -163,12 +189,25 @@ pub mod drivers {
 }
 
 /// The names most code needs: `use rupa::prelude::*`.
+///
+/// It also brings each enabled mode's `Executor`, `Transaction`,
+/// `Transactional` and `SecureTransactional` into scope anonymously, so
+/// `.begin()`, `.execute(..)` and `.commit()` work on sync and async
+/// executors alike, whichever modes the build turns on. The names stay out
+/// of scope: bounds and types name them through `rupa::sync` or
+/// `rupa::asynchronous` (`E: rupa::sync::Transactional`).
 pub mod prelude {
+    #[cfg(feature = "async")]
+    pub use crate::asynchronous::{
+        Executor as _, SecureTransactional as _, Transaction as _, Transactional as _,
+    };
+    #[cfg(feature = "sync")]
+    pub use crate::sync::{
+        Executor as _, SecureTransactional as _, Transaction as _, Transactional as _,
+    };
     pub use rupa_core::error::DatabaseError;
     pub use rupa_core::prelude::*;
-    #[cfg(feature = "async")]
-    pub use rupa_core::tx::{AsyncTransaction, AsyncTransactional};
-    pub use rupa_core::tx::{Transaction, Transactional, TxOptions};
+    pub use rupa_core::tx::TxOptions;
     pub use rupa_core::{Connection, DbConfig};
     pub use rupa_macros::{
         Deletable, Entity, Gettable, Insertable, Joined, Updatable, on, query, repository,

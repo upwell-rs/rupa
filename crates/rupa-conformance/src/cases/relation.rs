@@ -3,7 +3,7 @@
 use super::*;
 use crate::fixture::{ItemRows, Stock, StockRow};
 
-pub async fn case_update_and_delete_through_a_table_marker<E: AsyncExecutor>(e: &E) {
+pub async fn case_update_and_delete_through_a_table_marker<E: Executor>(e: &E) {
     seed(e).await;
 
     let backfilled = update::<ItemRows>()
@@ -45,7 +45,7 @@ pub async fn case_update_and_delete_through_a_table_marker<E: AsyncExecutor>(e: 
     assert_eq!(ids(e, Item::ID.gt(0)).await, [2]);
 }
 
-pub async fn case_backfill_reads_rows_and_writes_them_back<E: AsyncExecutor>(e: &E) {
+pub async fn case_backfill_reads_rows_and_writes_them_back<E: Executor>(e: &E) {
     seed(e).await;
 
     let rows: Vec<StockRow> = select::<Stock>()

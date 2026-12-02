@@ -268,17 +268,25 @@ fn collect_methods(tr: &mut ItemTrait) -> syn::Result<Vec<Method>> {
     Ok(methods)
 }
 
-/// Rejects async methods without the `async` feature, and a plain `fn` beside
-/// an `async fn`: an async repository never blocks.
-fn check_methods(methods: &[Method]) -> syn::Result<()> {
+/// Rejects plain `fn` methods without the `sync` feature, async methods
+/// without the `async` feature, and a plain `fn` beside an `async fn`: an
+/// async repository never blocks.
+fn check_methods(ident: &syn::Ident, methods: &[Method]) -> syn::Result<()> {
     let Some(asyncness) = methods.iter().find_map(|m| m.item.sig.asyncness) else {
+        if !cfg!(feature = "sync") {
+            return Err(syn::Error::new_spanned(
+                ident,
+                "plain fn repositories need rupa's `sync` feature",
+            ));
+        }
+
         return Ok(());
     };
 
     if !cfg!(feature = "async") {
         return Err(syn::Error::new_spanned(
             asyncness,
-            "async repository methods need the `async` feature of `rupa`",
+            "async fn repositories need rupa's `async` feature",
         ));
     }
 
@@ -467,7 +475,7 @@ pub fn repository(args: TokenStream, item: TokenStream) -> syn::Result<TokenStre
         return Ok(quote!(#tr));
     }
 
-    check_methods(&methods)?;
+    check_methods(&tr.ident, &methods)?;
     rewrite_async_methods(&mut tr, &methods, &ms, static_dispatch);
 
     let mode = Mode::of(&methods);

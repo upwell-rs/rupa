@@ -1,7 +1,7 @@
 //! The conformance suite on SQLite in memory (no Docker): on one executor,
 //! then through a pooled, type-erased `Database`.
 
-use rupa::{AsyncTransactional, AsyncTxConnection};
+use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::{DbConfig, DriverConfig, PoolConfig, Registry, SqliteOptions};
 use rupa_conformance::{Harness, SQLITE_ATTACH, SQLITE_DDL};
 use rupa_driver_sqlx::sqlite::{SqliteDriver, SqliteExecutor, SqliteManager, SqlitePool};
@@ -85,7 +85,8 @@ async fn a_cancelled_pooled_transaction_releases_the_write_lock() {
 /// transaction leaves it in the pool, rolled back on its next checkout.
 #[tokio::test]
 async fn an_in_memory_pool_keeps_its_connection_after_a_dropped_transaction() {
-    use rupa::{AsyncPool, ExprOps as _};
+    use rupa::ExprOps as _;
+    use rupa::asynchronous::Pool;
     use rupa_conformance::{NewNote, Note};
 
     let manager = SqliteManager::from_config(&DbConfig::new("sqlite::memory:"))
@@ -184,8 +185,8 @@ async fn registry_builds_a_pool_from_config() {
 
 #[tokio::test]
 async fn statement_cache_size_is_configurable() {
-    use rupa::AsyncPool;
     use rupa::ExprOps as _;
+    use rupa::asynchronous::Pool;
     use rupa_conformance::Note;
 
     let config: DbConfig = serde_json::from_value(serde_json::json!({
@@ -215,14 +216,14 @@ mod write_intent {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
-    use rupa::AsyncTransaction;
-    use rupa::core::exec::AsyncExecutor;
+    use rupa::asynchronous::Transaction;
+    use rupa::core::asynchronous::Executor;
     use rupa::core::{insert, select};
     use rupa_conformance::{NewNote, Note, SQLITE_DDL};
     use rupa_driver_sqlx::SqlxError;
     use rupa_driver_sqlx::sqlite::SqliteExecutor;
 
-    use super::AsyncTransactional;
+    use super::Transactional;
 
     const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -297,11 +298,11 @@ mod write_intent {
         }
     }
 
-    async fn read_notes<E: AsyncExecutor>(e: &E) -> Result<Vec<Note>, E::Error> {
+    async fn read_notes<E: Executor>(e: &E) -> Result<Vec<Note>, E::Error> {
         select::<Note>().all().execute(e).await
     }
 
-    async fn add_note<E: AsyncExecutor>(e: &E, title: &str) -> Result<u64, E::Error> {
+    async fn add_note<E: Executor>(e: &E, title: &str) -> Result<u64, E::Error> {
         let note = NewNote {
             title: title.into(),
             pinned: false,

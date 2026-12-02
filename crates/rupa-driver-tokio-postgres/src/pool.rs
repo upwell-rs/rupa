@@ -29,12 +29,12 @@ use std::sync::Arc;
 
 use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
 use rupa_core::Postgres;
+use rupa_core::asynchronous::{Connect, OwnedTx, Pool, TxConnection};
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
 use rupa_core::exec::BoxFuture;
 use rupa_core::pool::deadpool::{self as glue, Expiry};
-use rupa_core::pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, PoolStatus, Pooled};
-use rupa_core::tx::AsyncTxConnection;
+use rupa_core::pool::{PoolStatus, Pooled};
 use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 use tokio_postgres::{NoTls, Socket};
 
@@ -46,7 +46,7 @@ use crate::{PgError, PgExecutor};
 pub type PgConn = Pooled<glue::Checkout<PgManager>>;
 
 /// A transaction that owns its pooled connection (what `begin` on the pool returns).
-pub type PgPoolTx = OwnedAsyncTx<PgConn>;
+pub type PgPoolTx = OwnedTx<PgConn>;
 
 type ConnectFn = dyn Fn(
         tokio_postgres::Config,
@@ -220,7 +220,7 @@ impl fmt::Debug for PgPool {
 
 rupa_core::pool_executor!(async, [] PgPool, |pool| &pool.dialect);
 
-impl AsyncPool for PgPool {
+impl Pool for PgPool {
     type Conn = PgConn;
 
     async fn get(&self) -> Result<PgConn, PgError> {
@@ -232,7 +232,7 @@ impl AsyncPool for PgPool {
     }
 }
 
-impl AsyncConnect for PgPool {
+impl Connect for PgPool {
     type Connection = PgExecutor;
 
     async fn connect(config: &DbConfig) -> Result<Self, ConnectError> {

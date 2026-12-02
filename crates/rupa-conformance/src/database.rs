@@ -2,20 +2,20 @@
 //! boxed executors and boxed (owned) transactions.
 //!
 //! [`run_database`] runs the executor and transaction suites on one checked-out
-//! connection ([`BoxAsyncExecutor`]), then the cases below, which use the
+//! connection ([`BoxExecutor`]), then the cases below, which use the
 //! pool itself: owned transactions, repositories over the pool, and
 //! connection reuse after a dropped transaction.
 
 use std::sync::Arc;
 
-use rupa::AsyncExecutor;
-use rupa::AsyncSecureTransactional;
 use rupa::TxError;
+use rupa::asynchronous::Executor;
+use rupa::asynchronous::SecureTransactional;
+use rupa::asynchronous::{BoxExecutor, Transaction, Transactional};
 use rupa::core::{Capability, Dialect, DialectId};
 use rupa::prelude::*;
 use rupa::sql::script::{Backslash, Grammar, Script};
-use rupa::{AsyncTransaction, AsyncTransactional};
-use rupa::{BoxAsyncExecutor, Database, SecurityContext, TxOptions};
+use rupa::{Database, SecurityContext, TxOptions};
 
 use crate::{Harness, NewNote, Note};
 
@@ -27,7 +27,7 @@ use crate::{Harness, NewNote, Note};
 ///
 /// When the script cannot be split exactly (a SQLite trigger, for one), or
 /// `e`'s dialect runs no SQL.
-pub async fn run_script<E: AsyncExecutor>(e: &E, script: &'static str) {
+pub async fn run_script<E: Executor>(e: &E, script: &'static str) {
     let grammar = match e.dialect().id() {
         DialectId::Postgres => Grammar::Postgres,
         DialectId::MySql => Grammar::MySql(Backslash::Unknown),
@@ -48,7 +48,7 @@ pub async fn run_script<E: AsyncExecutor>(e: &E, script: &'static str) {
 
 /// A [`Harness`] on one connection checked out of a [`Database`].
 pub struct DatabaseHarness {
-    conn: BoxAsyncExecutor,
+    conn: BoxExecutor,
     ddl: &'static str,
 }
 
@@ -63,13 +63,13 @@ impl DatabaseHarness {
 }
 
 impl Harness for DatabaseHarness {
-    type Exec = BoxAsyncExecutor;
+    type Exec = BoxExecutor;
 
     async fn reset(&mut self) {
         run_script(&self.conn, self.ddl).await;
     }
 
-    fn exec(&mut self) -> &mut BoxAsyncExecutor {
+    fn exec(&mut self) -> &mut BoxExecutor {
         &mut self.conn
     }
 }
@@ -122,7 +122,7 @@ pub async fn run_pool_cases(mut fresh: impl AsyncFnMut() -> Database) {
     );
 }
 
-async fn add<E: AsyncExecutor>(e: &E, note: &NewNote) {
+async fn add<E: Executor>(e: &E, note: &NewNote) {
     let n = insert::<Note>().value(note).affected().execute(e).await;
     assert_eq!(n.unwrap(), 1);
 }

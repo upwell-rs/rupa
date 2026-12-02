@@ -20,7 +20,7 @@ decimal = ["rupa-core/decimal"]
 # `MySqlPool` (on r2d2).
 pool = ["dep:r2d2", "rupa-core/r2d2"]
 # The registry driver `MySqlDriver`, for run-time driver selection.
-dynamic = ["pool", "rupa-core/dynamic", "rupa-core/async"]
+dynamic = ["pool", "rupa-core/dynamic"]
 # `rupa_migrate::sync::Session` on `MySqlExecutor`: named-lock exclusion and
 # nontransactional migrations.
 migrations = ["dep:rupa-migrate", "rupa-migrate/sync", "rupa-migrate/protocol"]

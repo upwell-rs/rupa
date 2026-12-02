@@ -3,7 +3,7 @@
 //! A driver runs the script through its own `script` method, after its
 //! dialect's DDL, then calls the check.
 
-use rupa::AsyncExecutor;
+use rupa::asynchronous::Executor;
 use rupa::prelude::*;
 use rupa::sql::script::SplitError;
 
@@ -60,7 +60,7 @@ pub const REFUSED_MYSQL_SCRIPTS: [(&str, SplitError); 4] = [
 pub const SCRIPT_TITLES: [&str; 6] = ["a;b", "c;\"d", "e';f", "g;h;", "i;j", "k;l"];
 
 /// Asserts that the notes the script left have [`SCRIPT_TITLES`].
-pub async fn check_script<E: AsyncExecutor>(e: &E) {
+pub async fn check_script<E: Executor>(e: &E) {
     let notes = select::<Note>()
         .order_by(Note::ID.asc())
         .all()
