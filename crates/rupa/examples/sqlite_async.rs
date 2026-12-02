@@ -1,5 +1,6 @@
 //! The same Task model and queries as `sqlite_crud`, on an async pool: a
-//! repository over the pool, branching into a transaction with `open_tx`.
+//! repository over the pool, branching into a transaction with `open_tx`,
+//! and a second repository joining that transaction with `tx`.
 //!
 //! Run: `cargo run -p rupa --example sqlite_async --features sqlx-sqlite`
 
@@ -7,7 +8,7 @@
 mod task;
 
 use rupa::DbConfig;
-use rupa::asynchronous::Pool;
+use rupa::asynchronous::Pool as _;
 use rupa::drivers::sqlx::sqlite::SqlitePool;
 use rupa::prelude::*;
 use task::{NewTask, Task, TaskPatch};
@@ -21,6 +22,12 @@ trait Tasks {
     async fn get(&self, id: i64) -> Result<Option<Task>, rupa::DatabaseError>;
 }
 
+#[repository]
+trait Progress {
+    #[query(filter = done == false, order_by = id)]
+    async fn open(&self) -> Result<Vec<Task>, rupa::DatabaseError>;
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = SqlitePool::connect(&DbConfig::new("sqlite::memory:")).await?;
@@ -30,6 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .execute(&pool)
         .await?;
     let tasks = TasksRepo::new(&pool);
+    let progress = ProgressRepo::new(&pool);
     let tx = tasks.open_tx(None).await?;
 
     tx.add(&NewTask {
@@ -40,6 +48,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
         tx.get(1).await?.expect("task in transaction").title,
         "write examples"
+    );
+    assert_eq!(
+        progress.tx(tx.connection()).open().await?.len(),
+        1,
+        "the second repository shares the transaction"
     );
     tx.commit().await?;
 

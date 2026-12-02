@@ -1,12 +1,9 @@
 //! Native row-level security with the sync driver.
 
-use rupa::SecurityContext;
-use rupa::TxOptions;
 use rupa::prelude::*;
-use rupa::sync::SecureTransactional;
-use rupa::sync::Transaction;
-use rupa::sync::TxConnection;
-use rupa_driver_postgres::PgExecutor;
+use rupa::sync::{BoxExecutor, TxConnection as _};
+use rupa::{DbConfig, SecurityContext, TxOptions};
+use rupa_driver_postgres::{PgExecutor, PgPool};
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::ImageExt;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
@@ -33,6 +30,29 @@ pub struct Doc {
     title: String,
 }
 
+/// Repositories run unchanged inside a secure transaction.
+#[repository]
+pub trait Docs {
+    #[query(filter = id > $min, order_by = id)]
+    fn after(&self, min: i64) -> Result<Vec<Doc>, rupa::DatabaseError>;
+}
+
+#[repository]
+pub trait DocCounts {
+    #[query(entity = Doc, filter = id > $min)]
+    fn any_after(&self, min: i64) -> Result<bool, rupa::DatabaseError>;
+}
+
+fn tenant(id: i64) -> SecurityContext {
+    SecurityContext::new()
+        .set("tenant_id", id.to_string())
+        .role("app_user")
+}
+
+fn titles(docs: &[Doc]) -> Vec<&str> {
+    docs.iter().map(|d| d.title.as_str()).collect()
+}
+
 #[test]
 fn native_row_level_security_sync() {
     let node = Postgres::default()
@@ -47,20 +67,12 @@ fn native_row_level_security_sync() {
     let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
     client.batch_execute(DDL).unwrap();
     let db = PgExecutor::new(client);
-    let tenant = |id: i64| {
-        SecurityContext::new()
-            .set("tenant_id", id.to_string())
-            .role("app_user")
-    };
 
     let tx = db
         .begin_with_security(TxOptions::default(), tenant(1))
         .unwrap();
     let docs = select::<Doc>().all().execute(&tx).unwrap();
-    assert_eq!(
-        docs.iter().map(|d| d.title.as_str()).collect::<Vec<_>>(),
-        ["a1"]
-    );
+    assert_eq!(titles(&docs), ["a1"]);
     let foreign = Doc {
         id: 10,
         tenant_id: 2,
@@ -82,4 +94,53 @@ fn native_row_level_security_sync() {
     );
     assert!(!db.is_dirty());
     assert_eq!(select::<Doc>().all().execute(&db).unwrap().len(), 2);
+
+    repositories_join_secure_transactions(&url);
+}
+
+/// The repository scenario of the async driver's RLS test, on plain-fn
+/// repositories: a pool's secure transaction joined with `tx`, by a concrete
+/// repository and by a trait object, then the run-time checked form on an
+/// erased executor.
+fn repositories_join_secure_transactions(url: &str) {
+    let pool = PgPool::connect(&DbConfig::new(url).max_connections(2)).expect("pool connects");
+    let docs = DocsRepo::new(&pool);
+    let counts = DocCountsRepo::new(&pool);
+    let injected: &dyn Docs = &docs;
+
+    let tx = pool
+        .begin_with_security(TxOptions::default(), tenant(2))
+        .expect("secure transaction opens");
+
+    assert_eq!(titles(&docs.tx(&tx).after(0).expect("after runs")), ["b1"]);
+    assert!(counts.tx(&tx).any_after(0).expect("any_after runs"));
+    tx.commit().expect("commit runs");
+
+    let tx = pool
+        .begin_with_security(TxOptions::default(), tenant(1))
+        .expect("secure transaction opens");
+
+    assert_eq!(
+        titles(&injected.tx(&tx).after(0).expect("after runs")),
+        ["a1"],
+        "a trait object joins the secure transaction too"
+    );
+    assert!(!counts.tx(&tx).any_after(1).expect("any_after runs"));
+    tx.rollback().expect("rollback runs");
+
+    let erased = BoxExecutor::new(pool);
+    let tx = erased
+        .try_begin_with_security(TxOptions::default(), tenant(2))
+        .expect("the erased dialect has native row-level security");
+
+    assert_eq!(
+        titles(&DocsRepo::new(&erased).tx(&tx).after(0).expect("after runs")),
+        ["b1"]
+    );
+    tx.rollback().expect("rollback runs");
+    assert_eq!(
+        titles(&DocsRepo::new(&erased).after(0).expect("after runs")),
+        ["a1", "b1"],
+        "outside a secure transaction the superuser sees every row"
+    );
 }
