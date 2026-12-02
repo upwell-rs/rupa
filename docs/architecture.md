@@ -283,6 +283,50 @@ they run through the hidden `connection::complete`, and a dyn-compatible
 repository boxes only its own method's future. The box goes away once
 `impl Trait` in associated types stabilizes.
 
+## Streaming
+
+`Query::execute` buffers its whole result. A streamed query reads it as the
+caller goes: `select::<Note>().streamed()` (one row per item),
+`.batches(size)` (`Vec<Note>` items) or `.batched::<N>()`
+(`Batch<N, Note>` items) build a `Query<Rows<I>>` (`query.rs`,
+`fetch/item.rs`), and `Portal::rows(&tx, query)` runs it. The sync `rows`
+returns an `Iterator`, the async one an `Unpin` `Stream`; both borrow the
+executor for as long as they live.
+
+```mermaid
+flowchart LR
+    Q["Query&lt;Rows&lt;I&gt;&gt;"] --> R["Portal::rows (provided)"] --> C["driver: Portal::cursor"] --> CUR["Cursor&lt;'c&gt;: RowCursor / AsyncRowCursor"]
+    CUR --> D["fetch::Decode / DecodeStream"] --> I["Result&lt;I, E&gt; items"]
+```
+
+- **One driver hook.** A driver implements `Portal::cursor`, returning its
+  lazy cursor as the GAT `Cursor<'c>`; decoding (`FromRow`), batching and
+  error handling live once in `fetch/decode.rs`. The async `cursor` does no
+  I/O: the statement is sent on the first poll, so `rows` needs no
+  `.await`. `batch` reaches the driver as a fetch-size hint.
+- **Errors are items.** Opening, reading and decoding failures arrive as an
+  `Err` item, always the last; a batch an error interrupts is discarded.
+- **One result per connection.** A cursor holds its connection's `Reading`
+  guard (`tx/state.rs`). While it lives, every other statement on that
+  connection, `begin` included, fails at once with `TxError::Busy` rather
+  than waiting: waiting on a result the same task holds would deadlock.
+  Dropping the cursor frees the connection; a driver whose cursor cannot
+  finish in `Drop` (async) records the cleanup on the connection, like a
+  dropped async `Tx`.
+- **Only what holds a connection streams.** Connections, `Tx`, `SecureTx`
+  and a checked-out `Pooled` implement `Portal`, and so do `&`, `Box`,
+  `Arc` and `Rc` of them (`forward!`). Pools, `Database`, `BoxExecutor` and
+  `Blocking` do not: a stream must keep one connection for its whole life,
+  so call `pool.begin()` first. The `#[diagnostic::on_unimplemented]` note
+  on `Portal` says so at compile time.
+
+The memory backend streams a snapshot (`rupa-driver-memory/src/portal.rs`):
+it evaluates the statement under its table lock, releases the lock and
+hands out the rows one at a time, so it does not bound memory use. The
+other drivers' cursors and repository streams come in later slices of #67.
+The `rows_*` conformance cases run on both modes: `Blocking` does not
+stream, so a sync driver runs them on its own executor (`SyncHarness`).
+
 ## Transactions
 
 `tx/mod.rs` holds the guard (`Tx<C>`) and the traits; drivers implement only
@@ -484,6 +528,7 @@ of that refusal runs on the old server.
 | caching | `rupa-sql/src/cache/`, `docs/design/caching.md` |
 | a driver's value mapping | `<driver>/src/value.rs` (sqlx: `<db>/mod.rs`) |
 | pools | `rupa-core/src/pool/` (traits and r2d2/deadpool glue), `<driver>/src/pool.rs` |
+| streamed results | `rupa-core/src/fetch/`, `rupa-core/src/portal/`, `<driver>/src/portal.rs` |
 | configuration | `rupa-core/src/config/` |
 | run-time driver selection | `rupa-core/src/registry/`, `rupa/src/registry.rs` |
 | advisory locks | `rupa-core/src/lock/`, `rupa-sql/src/writer/lock.rs`, `<driver>` `LockState` calls |

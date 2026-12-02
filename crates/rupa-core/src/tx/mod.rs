@@ -80,7 +80,7 @@ pub use crate::ir::{IsolationLevel, TxAccess, TxOptions};
 
 #[cfg(feature = "async")]
 pub(crate) use asynchronous::InFlight;
-pub use state::{OwedRollback, PendingRollback, TxSlot};
+pub use state::{OwedRollback, PendingRollback, ReadSlot, Reading, TxSlot};
 
 /// The statement that ends a transaction (`depth == 0`) or savepoint.
 pub fn rollback_to(depth: u32) -> TxStatement {

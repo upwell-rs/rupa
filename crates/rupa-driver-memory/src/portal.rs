@@ -1,0 +1,64 @@
+//! Streamed results on the memory backend: [`SnapshotCursor`], shared by
+//! the sync and async `Portal`.
+
+#[cfg(feature = "async")]
+use std::task::{Context, Poll};
+
+use rupa_core::error::{ResultError, RowError};
+use rupa_core::exec::Outcome;
+use rupa_core::ir::Statement;
+#[cfg(feature = "async")]
+use rupa_core::row::AsyncRowCursor;
+use rupa_core::row::{Row, RowCursor};
+use rupa_core::tx::Reading;
+
+use crate::{MemoryDb, MemoryError};
+
+/// A streamed result on the memory backend. The statement is evaluated in
+/// full under the table lock when the result opens, and the lock released;
+/// the rows are then decoded one at a time as the caller reads.
+///
+/// So it does **not** bound memory use: the snapshot is the whole result.
+/// Real drivers read their rows as they arrive. While it lives, the
+/// database is busy: its other statements fail with `TxError::Busy`. Nothing
+/// is owed when it is dropped early. Advisory-lock statements do not
+/// stream.
+pub struct SnapshotCursor<'c> {
+    rows: Box<dyn RowCursor + Send>,
+    _reading: Reading<'c>,
+}
+
+impl RowCursor for SnapshotCursor<'_> {
+    fn next_row(&mut self) -> Option<Result<&dyn Row, RowError>> {
+        self.rows.next_row()
+    }
+}
+
+/// Always ready: the rows are in memory.
+#[cfg(feature = "async")]
+impl AsyncRowCursor for SnapshotCursor<'_> {
+    fn poll_next_row(&mut self, _cx: &mut Context<'_>) -> Poll<Option<Result<&dyn Row, RowError>>> {
+        Poll::Ready(self.rows.next_row())
+    }
+}
+
+impl MemoryDb {
+    /// Opens a streamed result of `statement`: marks the database busy and
+    /// evaluates the statement into a snapshot.
+    pub(crate) fn snapshot(
+        &self,
+        statement: &Statement,
+    ) -> Result<SnapshotCursor<'_>, MemoryError> {
+        self.locks.usable()?;
+
+        let reading = self.reading.enter()?;
+
+        match self.lock().run_statement(statement)? {
+            Outcome::Rows(rows) => Ok(SnapshotCursor {
+                rows,
+                _reading: reading,
+            }),
+            Outcome::Affected(_) => Err(ResultError::ShapeMismatch.into()),
+        }
+    }
+}

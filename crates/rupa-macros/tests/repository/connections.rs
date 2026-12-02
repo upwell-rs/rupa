@@ -204,7 +204,7 @@ fn repositories_run_on_any_wrapper_of_a_connection() {
     assert_eq!(active_ids(&boxed), [1, 3]);
     assert_eq!(active_ids(&counted), [1, 3]);
     assert_eq!(active_ids(&owned), [1, 3]);
-    assert!(owned.into_connection().rows(User::TABLE).is_some());
+    assert!(owned.into_connection().table_rows(User::TABLE).is_some());
 }
 
 #[test]

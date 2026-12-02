@@ -1,9 +1,11 @@
 //! Executors and transaction openers forwarded through references and smart
-//! pointers: `&E`, `&mut E`, `Box<E>`, `Rc<E>` and `Arc<E>` run statements and
-//! open transactions exactly as `E` does.
+//! pointers: `&E`, `&mut E`, `Box<E>`, `Rc<E>` and `Arc<E>` run statements,
+//! stream and open transactions exactly as `E` does.
 
 #[cfg(feature = "async")]
 use std::future::Future;
+#[cfg(any(feature = "sync", feature = "async"))]
+use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -42,6 +44,23 @@ macro_rules! forward {
         }
 
         #[cfg(feature = "sync")]
+        impl<E: sync::Portal + ?Sized> sync::Portal for $wrapper {
+            type Cursor<'c>
+                = E::Cursor<'c>
+            where
+                Self: 'c;
+
+            fn cursor<'c>(
+                &'c self,
+                statement: Statement,
+                expect: Expect,
+                batch: Option<NonZeroUsize>,
+            ) -> Result<E::Cursor<'c>, E::Error> {
+                (**self).cursor(statement, expect, batch)
+            }
+        }
+
+        #[cfg(feature = "sync")]
         impl<E: sync::Transactional + ?Sized> sync::Transactional for $wrapper {
             type Tx<'t>
                 = E::Tx<'t>
@@ -71,6 +90,26 @@ macro_rules! forward {
                 expect: Expect,
             ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
                 (**self).execute(statement, expect)
+            }
+        }
+
+        #[cfg(feature = "async")]
+        impl<E: asynchronous::Portal + ?Sized> asynchronous::Portal for $wrapper
+        where
+            Self: Send + Sync,
+        {
+            type Cursor<'c>
+                = E::Cursor<'c>
+            where
+                Self: 'c;
+
+            fn cursor<'c>(
+                &'c self,
+                statement: Statement,
+                expect: Expect,
+                batch: Option<NonZeroUsize>,
+            ) -> Result<E::Cursor<'c>, E::Error> {
+                (**self).cursor(statement, expect, batch)
             }
         }
 

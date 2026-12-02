@@ -1,0 +1,57 @@
+//! Streamed results: what a query reads one row or one batch at a time,
+//! while borrowing its connection, instead of decoding everything first.
+//!
+//! A streamed query names only std and futures traits. Its result type says
+//! what each item is:
+//!
+//! | query | items |
+//! |---|---|
+//! | `Query<impl Iterator<Item = T>>` / `Query<impl Stream<Item = T>>` | one row each, from [`streamed`](crate::query::Query::streamed) |
+//! | `… Item = Vec<T> …` | batches of a size chosen at run time, from [`batches(n)`](crate::query::Query::batches) |
+//! | `… Item = Batch<N, T> …` | batches of `N` rows, from [`batched`](crate::query::Query::batched) |
+//!
+//! Only the last batch is shorter. The iterator form runs on a sync
+//! `Portal` (`sync::Portal::rows`), the stream form on an async one
+//! (`asynchronous::Portal::rows`); the two have the same name in both
+//! modes.
+//!
+//! ```ignore
+//! fn pinned() -> Query<impl Iterator<Item = Note>> {
+//!     select::<Note>().filter(Note::PINNED.eq(true)).streamed()
+//! }
+//!
+//! let tx = db.begin()?;
+//! for note in tx.rows(pinned()) {
+//!     let note = note?;
+//! }
+//! ```
+//!
+//! # The connection is busy while a result is open
+//!
+//! A streamed result borrows its connection until it is dropped or read to
+//! the end. Meanwhile every other statement on that connection, a second
+//! stream included, fails at once with
+//! [`TxError::Busy`](crate::error::TxError::Busy): nothing waits, so nothing
+//! deadlocks. A connection shared between threads fails their statements
+//! too, so stream on a transaction or a checked-out connection. Pools do not
+//! stream themselves (`pool.begin()?.rows(query)` does).
+//!
+//! # Errors are items
+//!
+//! A failure to open the result, read a row or decode it is an `Err` item,
+//! and the last one: the result ends after it, and a batch it interrupted is
+//! not returned.
+
+#[cfg(any(feature = "sync", feature = "async"))]
+mod decode;
+mod item;
+#[cfg(all(test, feature = "sync"))]
+mod tests;
+
+#[cfg(feature = "sync")]
+pub use decode::Decode;
+#[cfg(feature = "async")]
+pub use decode::DecodeStream;
+#[cfg(feature = "async")]
+pub use futures_util::stream::Stream;
+pub use item::{Batch, Batching, Fetch, Rows};
