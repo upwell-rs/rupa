@@ -13,10 +13,9 @@ use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, Postgres};
+use rupa_sql::cursor::{CursorIds, OpenCursor};
 
-use crate::cursor::CursorIds;
 use crate::gate::Gate;
-use crate::portal::OpenCursor;
 use crate::shared::{Param, PgError, PgRows, StatementCache, lock_timed_out};
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Dropped while open, it

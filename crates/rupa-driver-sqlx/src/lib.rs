@@ -55,6 +55,15 @@
 //! named lock when its transaction ends. SQLite refuses them with
 //! `TxError::Unsupported`. A dropped session lock guard is released before
 //! the next statement, after any owed rollback.
+//!
+//! # Streaming
+//!
+//! [`SqlxExecutor`] is an asynchronous `Portal`: `rows` reads a result as
+//! it is polled ([`SqlxCursor`]), holding the connection until the stream
+//! is dropped, while the executor's other statements fail with
+//! `TxError::Busy`. Batches of a `select` inside a transaction on
+//! PostgreSQL come from a server-side cursor; everything else is read as
+//! sqlx reads it and grouped into batches on the client.
 
 #![warn(missing_docs)]
 // With no database feature there is nothing to instantiate the glue for.
@@ -72,6 +81,7 @@ mod migrations;
 pub mod mysql;
 #[cfg(feature = "pool")]
 pub mod pool;
+mod portal;
 #[cfg(feature = "postgres")]
 pub mod postgres;
 mod rows;
@@ -83,14 +93,16 @@ use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use futures_util::Stream;
 use futures_util::lock::{Mutex, MutexGuard};
 use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
-use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
+use rupa_core::tx::{PendingRollback, ReadSlot, TxOptions, TxSlot};
 use rupa_core::{Dialect, RowError, SqlType, Value};
+use rupa_sql::cursor::{CursorIds, OpenCursor};
 use sqlx::{Arguments as _, Connection as _};
 
 #[cfg(feature = "dynamic")]
@@ -98,6 +110,7 @@ pub use driver::SqlxDriver;
 pub use error::SqlxError;
 #[cfg(feature = "pool")]
 pub use pool::{PoolBackend, SqlxConn, SqlxManager, SqlxPool, SqlxPoolTx};
+pub use portal::SqlxCursor;
 use rows::SqlxRows;
 /// Re-exported so applications use the same sqlx as this crate.
 pub use sqlx;
@@ -154,6 +167,31 @@ pub trait Backend: sqlx::Database + sqlx::database::HasStatementCache + sealed::
         limit: Option<usize>,
     ) -> impl Future<Output = Result<Vec<Self::Row>, sqlx::Error>> + Send + 'c;
 
+    /// The rows of a prepared, cached statement, read as they are polled.
+    /// The stream owns the locked connection it reads from (see
+    /// `sqlx_lazy!`).
+    #[doc(hidden)]
+    type Lazy<'c>: Stream<Item = Result<Self::Row, sqlx::Error>> + Send + Unpin + 'c;
+
+    /// Runs a prepared, cached statement on the locked `conn`, whose rows
+    /// are read as the stream is polled.
+    #[doc(hidden)]
+    fn lazy(
+        conn: MutexGuard<'_, Self::Connection>,
+        sql: Arc<str>,
+        args: Self::Arguments,
+    ) -> Self::Lazy<'_>;
+
+    /// Runs a statement prepared for this run only and collects its rows:
+    /// the `DECLARE` and `FETCH` of a server-side cursor, whose texts name
+    /// one cursor each and would only churn the statement cache.
+    #[doc(hidden)]
+    fn fetch_once<'c>(
+        conn: &'c mut Self::Connection,
+        sql: Arc<str>,
+        args: Self::Arguments,
+    ) -> impl Future<Output = Result<Vec<Self::Row>, sqlx::Error>> + Send + 'c;
+
     /// Runs `;`-separated SQL without parameters or preparing (transaction
     /// control, DDL). A script that must be split is split whole first.
     #[doc(hidden)]
@@ -202,6 +240,29 @@ macro_rules! sqlx_io {
             }
         }
 
+        type Lazy<'c> = lazy::Streaming<'c>;
+
+        fn lazy(
+            conn: futures_util::lock::MutexGuard<'_, <$db as sqlx::Database>::Connection>,
+            sql: std::sync::Arc<str>,
+            args: <$db as sqlx::Database>::Arguments,
+        ) -> lazy::Streaming<'_> {
+            lazy::Streaming::new(self_cell::MutBorrow::new(conn), |conn| {
+                sqlx::query_with(sqlx::AssertSqlSafe(sql), args).fetch(&mut **conn.borrow_mut())
+            })
+        }
+
+        fn fetch_once<'c>(
+            conn: &'c mut <$db as sqlx::Database>::Connection,
+            sql: std::sync::Arc<str>,
+            args: <$db as sqlx::Database>::Arguments,
+        ) -> impl Future<Output = Result<Vec<<$db as sqlx::Database>::Row>, sqlx::Error>> + Send + 'c
+        {
+            sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                .persistent(false)
+                .fetch_all(&mut *conn)
+        }
+
         /// Dropping the stream discards the remaining rows.
         fn fetch<'c>(
             conn: &'c mut <$db as sqlx::Database>::Connection,
@@ -223,6 +284,51 @@ macro_rules! sqlx_io {
 }
 pub(crate) use sqlx_io;
 
+/// Defines `lazy::Streaming`, [`Backend::Lazy`] for one database: the
+/// locked connection together with sqlx's row stream that borrows it, in
+/// one `self_cell` (sqlx's stream borrows `&mut` the connection, and a
+/// streamed result outlives the call that locked it). Dropping it drops
+/// sqlx's stream, then the guard. `self_cell` takes no type parameters, so
+/// it is defined per database.
+macro_rules! sqlx_lazy {
+    ($conn:ty, $row:ty) => {
+        mod lazy {
+            use std::pin::Pin;
+            use std::task::{Context, Poll};
+
+            use futures_util::lock::MutexGuard;
+            use futures_util::stream::{BoxStream, Stream};
+            use self_cell::{MutBorrow, self_cell};
+
+            type Fetching<'a> = BoxStream<'a, Result<$row, sqlx::Error>>;
+
+            self_cell!(
+                /// A statement's rows, read from the locked connection as
+                /// they are polled.
+                pub struct Streaming<'c> {
+                    owner: MutBorrow<MutexGuard<'c, $conn>>,
+
+                    #[covariant]
+                    dependent: Fetching,
+                }
+            );
+
+            impl Stream for Streaming<'_> {
+                type Item = Result<$row, sqlx::Error>;
+
+                fn poll_next(
+                    self: Pin<&mut Self>,
+                    cx: &mut Context<'_>,
+                ) -> Poll<Option<Self::Item>> {
+                    self.get_mut()
+                        .with_dependent_mut(|_, rows| rows.as_mut().poll_next(cx))
+                }
+            }
+        }
+    };
+}
+pub(crate) use sqlx_lazy;
+
 /// A transaction (or savepoint) on a [`SqlxExecutor`]. Dropped while open, it
 /// leaves the rollback to the executor (see the crate docs).
 pub type SqlxTx<'t, DB> = Tx<&'t SqlxExecutor<DB>>;
@@ -239,6 +345,9 @@ pub struct SqlxExecutor<DB: Backend> {
     pending: PendingRollback,
     locks: LockState,
     slot: TxSlot,
+    reading: ReadSlot,
+    cursor_ids: CursorIds,
+    open_cursor: OpenCursor,
     broken: AtomicBool,
     #[cfg(feature = "migrations")]
     migration: DB::Migration,
@@ -255,6 +364,9 @@ impl<DB: Backend> SqlxExecutor<DB> {
             dialect,
             pending: PendingRollback::default(),
             slot: TxSlot::default(),
+            reading: ReadSlot::new(),
+            cursor_ids: CursorIds::default(),
+            open_cursor: OpenCursor::default(),
             broken: AtomicBool::new(false),
             #[cfg(feature = "migrations")]
             migration: DB::Migration::default(),
@@ -300,7 +412,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// what cannot be split exactly fails with [`SqlxError::Script`] before
     /// anything is sent.
     pub async fn script(&self, sql: &str) -> Result<(), SqlxError> {
-        let mut conn = self.lock().await;
+        let mut conn = self.lock().await?;
 
         self.clean_on(&mut conn).await?;
 
@@ -309,17 +421,42 @@ impl<DB: Backend> SqlxExecutor<DB> {
         result.map_err(|e| self.failed(e))
     }
 
-    /// The connection, for one statement.
-    async fn lock(&self) -> MutexGuard<'_, DB::Connection> {
-        self.conn.lock().await
+    /// The connection, for one statement; `Err(TxError::Busy)` while a
+    /// streamed result holds it.
+    ///
+    /// Checked before waiting, so the task reading the stream fails rather
+    /// than waiting for itself, and again once locked: a stream opened
+    /// meanwhile took the lock first and released it, or waits for it now.
+    async fn lock(&self) -> Result<MutexGuard<'_, DB::Connection>, SqlxError> {
+        self.reading.check()?;
+
+        let conn = self.conn.lock().await;
+
+        self.reading.check()?;
+
+        Ok(conn)
     }
 
-    /// Sends the rollback a dropped transaction owes, then the lock
-    /// releases, on the locked `conn`. Fails on a poisoned connection; a
-    /// release that fails, or whose future is cancelled, poisons it.
+    /// Sends what the connection owes on the locked `conn`: a dropped
+    /// transaction's rollback, a dropped stream's `CLOSE`, then the lock
+    /// releases. Fails on a poisoned connection; a release that fails, or
+    /// whose future is cancelled, poisons it.
     async fn clean_on(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
         self.rollback_owed(conn).await?;
+        self.close_owed(conn).await?;
         self.release_owed(conn).await
+    }
+
+    /// Sends the `CLOSE` of the open server-side cursor, if any, on the
+    /// locked `conn`: after a stream's last row, or owed by a dropped one.
+    async fn close_owed(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
+        if let Some(id) = self.open_cursor.take() {
+            DB::script(conn, &id.close())
+                .await
+                .map_err(|e| self.failed(e))?;
+        }
+
+        Ok(())
     }
 
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.
@@ -337,7 +474,10 @@ impl<DB: Backend> SqlxExecutor<DB> {
         };
 
         match result {
-            Ok(()) => owed.sent(),
+            Ok(()) => {
+                owed.sent();
+                self.open_cursor.forget();
+            }
             Err(e) => {
                 owed.failed();
 
@@ -369,7 +509,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     }
 
     async fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, SqlxError> {
-        let mut conn = self.lock().await;
+        let mut conn = self.lock().await?;
 
         self.clean_on(&mut conn).await?;
         let sending = self.locks.before(statement);
@@ -468,11 +608,21 @@ impl<DB: Backend> TxConnection for SqlxExecutor<DB> {
     /// release that fails once the transaction ended must not report it
     /// as failed. It stays owed or poisons the connection, which stays
     /// dirty for its pool.
+    ///
+    /// A `CLOSE` a dropped stream owes is sent first, except before a
+    /// commit or rollback, which closes the cursor itself.
     async fn control(&self, statement: TxStatement) -> Result<(), SqlxError> {
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
-        let mut conn = self.lock().await;
+        let mut conn = self.lock().await?;
 
         self.rollback_owed(&mut conn).await?;
+
+        match statement {
+            TxStatement::Commit | TxStatement::Rollback | TxStatement::RollbackToSavepoint(_) => {
+                self.open_cursor.forget()
+            }
+            _ => self.close_owed(&mut conn).await?,
+        }
 
         let result = DB::script(&mut conn, &sql).await;
 
@@ -496,8 +646,11 @@ impl<DB: Backend> TxConnection for SqlxExecutor<DB> {
         self.locks.poison();
     }
 
+    /// A `CLOSE` counts once the stream that declared the cursor is gone.
     fn is_dirty(&self) -> bool {
-        self.pending.is_pending() || self.locks.is_pending()
+        self.pending.is_pending()
+            || self.locks.is_pending()
+            || (self.open_cursor.is_open() && !self.reading.is_reading())
     }
 
     fn owes_lock_release(&self) -> bool {
@@ -520,7 +673,7 @@ impl<DB: Backend> TxConnection for SqlxExecutor<DB> {
             return Ok(());
         }
 
-        self.clean_on(&mut *self.lock().await).await
+        self.clean_on(&mut *self.lock().await?).await
     }
 
     fn slot(&self) -> &TxSlot {

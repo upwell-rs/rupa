@@ -324,8 +324,10 @@ The memory backend streams a snapshot (`rupa-driver-memory/src/portal.rs`):
 it evaluates the statement under its table lock, releases the lock and
 hands out the rows one at a time, so it does not bound memory use.
 
-Both PostgreSQL drivers (`portal.rs` in each) read lazily, choosing per
-statement (`rupa_driver_tokio_postgres::cursor::server_batch`):
+The PostgreSQL drivers (`portal.rs` in each, and `rupa-driver-sqlx`'s on
+its PostgreSQL backend) read lazily, choosing per statement and engine
+(`rupa_sql::cursor::server_batch`, which also holds the cursor SQL and the
+owed-`CLOSE` bookkeeping, `OpenCursor`, all three share):
 
 | context | how rows arrive | dropped early |
 |---|---|---|
@@ -352,6 +354,8 @@ cursors read lazily and group batches on the client:
 |---|---|---|
 | `rupa-driver-rusqlite` | the prepared statement is stepped as the caller reads; the lent row is SQLite's current row, decoded column by column without a copy | `Rows` resets the statement, which ends its read at once; nothing is owed |
 | `rupa-driver-mysql` | the server sends the whole result, read from the wire a row at a time | the `mysql` crate reads the rest and discards it before the lock is released (the protocol cannot stop a result), so nothing is owed, but the drop takes as long as the read |
+| `rupa-driver-sqlx`, MySQL | as above, read by sqlx as polled | sqlx discards the rest when the connection's next statement waits for it to be ready; nothing is owed |
+| `rupa-driver-sqlx`, SQLite | sqlx steps the statement on its worker thread, up to the connection's row channel size (sqlx's default: 50) ahead of the caller | the worker's next send fails, and it resets the statement before the connection's next command; nothing is owed |
 
 Both are sync drivers with a mutex, so they follow the sync PostgreSQL
 driver: the cursor owns the mutex guard together with the library's result
@@ -359,6 +363,19 @@ that borrows it (`self_cell`, no `unsafe`), and `lock()` checks the
 `ReadSlot` before and under the mutex. rusqlite's rows borrow the
 statement, which borrows the connection, so its cursor nests two cells:
 the guard with the cached statement, then that pair with the rows.
+
+`rupa-driver-sqlx` holds its connection behind an async mutex, which the
+cursor takes on its first poll (after entering the `ReadSlot` in
+`cursor`) and keeps until it is dropped; every statement path (`lock()`)
+checks the slot before waiting and again once locked, as the sync drivers
+do. A lazily read result is one `self_cell` per backend (`sqlx_lazy!`,
+since `self_cell` takes no type parameters): the guard with sqlx's row
+stream, which borrows the connection. The PostgreSQL backend's declared
+cursor follows the async PostgreSQL driver's rules: an owed `CLOSE`
+counts in `is_dirty` and is sent before the next statement or by `clean`,
+unless a commit or rollback closes it first. Its `DECLARE` and `FETCH`
+are prepared per run (sqlx's `persistent(false)`), since their texts name
+one cursor each.
 
 Repository streams come in a later slice of #67. The `rows_*` conformance
 cases run on both modes: `Blocking` does not stream, so a sync driver runs
