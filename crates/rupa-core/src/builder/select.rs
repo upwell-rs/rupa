@@ -1,10 +1,12 @@
 //! `SELECT` and get-by-id.
 
 use std::marker::PhantomData;
+use std::num::NonZeroUsize;
 
 use crate::capability::Gettable;
 use crate::entity::Entity;
 use crate::expr::IntoExpr;
+use crate::fetch::{Batch, Rows};
 use crate::ir::{ColumnRef, FromClause, OrderBy, Select, Statement};
 use crate::key::IdArg;
 use crate::query::{Expect, Query, RowsResult};
@@ -28,7 +30,9 @@ pub fn select<E: Entity>() -> SelectBuilder<E> {
 
 #[derive(Debug, Clone)]
 /// A select being built; finish with [`all`](Self::all),
-/// [`optional`](Self::optional), [`one`](Self::one) or `exists`.
+/// [`optional`](Self::optional), [`one`](Self::one) or `exists`, or stream
+/// it with [`streamed`](Self::streamed), [`batches`](Self::batches) or
+/// [`batched`](Self::batched).
 pub struct SelectBuilder<E> {
     pub(crate) select: Select,
     _e: PhantomData<fn() -> E>,
@@ -80,6 +84,30 @@ impl<E: Entity> SelectBuilder<E> {
     /// [`ResultError::TooManyRows`](crate::ResultError::TooManyRows).
     pub fn one(self) -> Query<E> {
         self.build()
+    }
+
+    /// Every matching row, streamed one at a time: [`Query::streamed`].
+    pub fn streamed(self) -> Query<Rows<E>>
+    where
+        E: Send,
+    {
+        self.all().streamed()
+    }
+
+    /// Every matching row, streamed in batches of `size`: [`Query::batches`].
+    pub fn batches(self, size: NonZeroUsize) -> Query<Rows<Vec<E>>>
+    where
+        E: Send,
+    {
+        self.all().batches(size)
+    }
+
+    /// Every matching row, streamed in batches of `N`: [`Query::batched`].
+    pub fn batched<const N: usize>(self) -> Query<Rows<Batch<N, E>>>
+    where
+        E: Send,
+    {
+        self.all().batched()
     }
 
     /// Whether any row matches. Ordering, limit and offset are discarded.

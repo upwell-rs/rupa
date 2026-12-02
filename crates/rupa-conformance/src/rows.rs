@@ -1,0 +1,226 @@
+//! The streamed-result cases (`rows_*`), written once and emitted for both
+//! modes by `rows_cases!`: `sync` runs them on a [`SyncHarness`], since
+//! `Blocking` does not stream, and `asynchronous` on a [`Harness`].
+//!
+//! [`SyncHarness`]: crate::SyncHarness
+//! [`Harness`]: crate::Harness
+
+use std::fmt::Debug;
+use std::num::NonZeroUsize;
+
+use rupa::Batch;
+use rupa::fetch::Stream;
+use rupa::prelude::*;
+
+use crate::fixture::{NewNote, Note};
+
+const TWO: NonZeroUsize = NonZeroUsize::new(2).expect("two is not zero");
+
+fn note(title: String) -> NewNote {
+    NewNote {
+        title,
+        pinned: false,
+    }
+}
+
+fn titles(notes: impl IntoIterator<Item = Note>) -> Vec<String> {
+    notes.into_iter().map(|n| n.title).collect()
+}
+
+fn numbered(count: usize) -> Vec<String> {
+    (1..=count).map(|n| format!("n{n}")).collect()
+}
+
+/// Every note, oldest first, one at a time.
+fn every_note() -> Query<impl Iterator<Item = Note> + Stream<Item = Note>> {
+    select::<Note>().order_by(Note::ID.asc()).streamed()
+}
+
+/// Every note, oldest first, in batches of `N`.
+fn notes_by<const N: usize>()
+-> Query<impl Iterator<Item = Batch<N, Note>> + Stream<Item = Batch<N, Note>>> {
+    select::<Note>().order_by(Note::ID.asc()).batched()
+}
+
+/// Every note, oldest first, in batches of two.
+fn notes_in_twos() -> Query<impl Iterator<Item = Vec<Note>> + Stream<Item = Vec<Note>>> {
+    select::<Note>().order_by(Note::ID.asc()).batches(TWO)
+}
+
+fn ok<T, E: Debug>(items: Vec<Result<T, E>>) -> Vec<T> {
+    items
+        .into_iter()
+        .collect::<Result<_, _>>()
+        .expect("every item reads")
+}
+
+fn assert_busy<T: Debug, E: Debug>(result: Result<T, E>, what: &str) {
+    match result {
+        Ok(value) => panic!("{what}: expected TxError::Busy, got Ok({value:?})"),
+        Err(error) => {
+            let error = format!("{error:?}");
+
+            assert!(error.contains("Busy"), "{what}: {error}");
+        }
+    }
+}
+
+/// Reading a stream without `StreamExt`.
+mod poll {
+    use std::future::poll_fn;
+    use std::pin::Pin;
+
+    use super::Stream;
+
+    pub async fn next<S: Stream + Unpin>(items: &mut S) -> Option<S::Item> {
+        poll_fn(|cx| Pin::new(&mut *items).poll_next(cx)).await
+    }
+
+    pub async fn collect<S: Stream + Unpin>(mut items: S) -> Vec<S::Item> {
+        let mut out = Vec::new();
+
+        while let Some(item) = next(&mut items).await {
+            out.push(item);
+        }
+
+        out
+    }
+}
+
+/// Reading an iterator, named as `poll` names reading a stream.
+mod iterate {
+    pub fn next<I: Iterator>(items: &mut I) -> Option<I::Item> {
+        items.next()
+    }
+
+    pub fn collect<I: Iterator>(items: I) -> Vec<I::Item> {
+        items.collect()
+    }
+}
+
+macro_rules! rows_cases {
+    ($mode:ident, $read:ident, [$($async:tt)*], [$($await:tt)*]) => {
+        pub mod $mode {
+            use super::*;
+            use super::$read::{collect, next};
+            use rupa::$mode::{Executor, Portal, Transactional};
+
+            $($async)* fn add<E: Executor>(e: &E, count: usize) {
+                for title in numbered(count) {
+                    insert::<Note>()
+                        .value(&note(title))
+                        .affected()
+                        .execute(e)
+                        $($await)*
+                        .expect("insert");
+                }
+            }
+
+            /// Rows arrive one at a time, in the query's order.
+            pub $($async)* fn rows_read_every_row_in_order<E: Portal>(e: &E) {
+                add(e, 3)$($await)*;
+
+                let notes = ok(collect(e.rows(every_note()))$($await)*);
+
+                assert_eq!(titles(notes), numbered(3));
+            }
+
+            /// Batches hold their size but the last, in both batch shapes.
+            pub $($async)* fn rows_in_batches<E: Portal>(e: &E) {
+                add(e, 5)$($await)*;
+
+                let batches = ok(collect(e.rows(notes_in_twos()))$($await)*);
+                let fixed = ok(collect(e.rows(notes_by::<2>()))$($await)*);
+
+                assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 1]);
+                assert_eq!(fixed.iter().map(|b| b.len()).collect::<Vec<_>>(), [2, 2, 1]);
+                assert_eq!(titles(batches.into_iter().flatten()), numbered(5));
+                assert_eq!(titles(fixed.into_iter().flatten()), numbered(5));
+
+                let exact = ok(collect(e.rows(notes_by::<5>()))$($await)*);
+
+                assert_eq!(exact.len(), 1, "five rows make one batch of five");
+            }
+
+            /// An empty result has no items, not an empty batch.
+            pub $($async)* fn rows_of_an_empty_result<E: Portal>(e: &E) {
+                assert!(collect(e.rows(every_note()))$($await)*.is_empty());
+                assert!(collect(e.rows(notes_in_twos()))$($await)*.is_empty());
+                assert!(collect(e.rows(notes_by::<3>()))$($await)*.is_empty());
+            }
+
+            /// While a result is open, other statements on the executor fail
+            /// with `TxError::Busy`, and the result still reads to its end.
+            pub $($async)* fn rows_make_the_executor_busy<E: Portal + Transactional>(e: &E) {
+                add(e, 3)$($await)*;
+
+                let mut open = e.rows(every_note());
+                let first = next(&mut open)$($await)*.expect("a first row");
+
+                assert_eq!(first.expect("it reads").title, "n1");
+                assert_busy(
+                    select::<Note>().all().execute(e)$($await)*,
+                    "a statement while a result is open",
+                );
+                assert_busy(e.begin()$($await)*.map(|_| ()), "begin while a result is open");
+
+                let second = collect(e.rows(every_note()))$($await)*;
+
+                assert_eq!(second.len(), 1, "a second result fails as its one item");
+                assert_busy(second.into_iter().next().expect("one item"), "a second result");
+                assert_eq!(titles(ok(collect(open)$($await)*)), ["n2", "n3"]);
+            }
+
+            /// Dropping a result before its end frees the executor at once.
+            pub $($async)* fn rows_dropped_early_free_the_executor<E: Portal>(e: &E) {
+                add(e, 3)$($await)*;
+
+                {
+                    let mut open = e.rows(every_note());
+
+                    next(&mut open)$($await)*.expect("a first row").expect("it reads");
+                }
+
+                let all = select::<Note>().all().execute(e)$($await)*.expect("runs after the drop");
+
+                assert_eq!(all.len(), 3);
+                assert_eq!(titles(ok(collect(e.rows(every_note()))$($await)*)), numbered(3));
+            }
+
+            /// A transaction streams its own writes; a result dropped inside
+            /// it leaves it usable, and it commits once the result is gone.
+            pub $($async)* fn rows_in_a_transaction<'e, E>(e: &'e E)
+            where
+                E: Portal + Transactional,
+                E::Tx<'e>: Portal,
+            {
+                add(e, 1)$($await)*;
+
+                let tx = e.begin()$($await)*.expect("begin");
+
+                add(&tx, 1)$($await)*;
+
+                {
+                    let mut open = tx.rows(every_note());
+
+                    next(&mut open)$($await)*.expect("a first row").expect("it reads");
+                    assert_busy(
+                        select::<Note>().all().execute(&tx)$($await)*,
+                        "a statement in the transaction while its result is open",
+                    );
+                }
+
+                let seen = ok(collect(tx.rows(every_note()))$($await)*);
+
+                assert_eq!(seen.len(), 2, "the transaction sees its own write");
+
+                tx.commit()$($await)*.expect("commit after the result is gone");
+
+                assert_eq!(collect(e.rows(every_note()))$($await)*.len(), 2);
+            }
+        }
+    };
+}
+
+rows_cases!(sync, iterate, [], []);
+rows_cases!(asynchronous, poll, [async], [.await]);

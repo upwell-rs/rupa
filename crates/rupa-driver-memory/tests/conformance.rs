@@ -1,6 +1,6 @@
 use rupa_conformance::{
     Blob, Blocking, Document, Entry, Harness, Item, Label, Note, Price, Review, Setting, Stack,
-    Token,
+    SyncHarness, Token,
 };
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
@@ -59,11 +59,39 @@ impl Harness for SyncMemory {
     }
 }
 
+/// The sync database itself, for the cases `Blocking` cannot run.
+struct SyncMemoryDb(MemoryDb);
+
+impl SyncHarness for SyncMemoryDb {
+    type Exec = MemoryDb;
+
+    fn reset(&mut self) {
+        self.0 = MemoryDb::new();
+        self.0.register::<Note>();
+    }
+
+    fn exec(&mut self) -> &mut MemoryDb {
+        &mut self.0
+    }
+}
+
 #[test]
 fn conformance_async() {
     pollster::block_on(rupa_conformance::run(
         &mut AsyncMemory(AsyncMemoryDb::new()),
     ));
+}
+
+#[test]
+fn rows_async() {
+    pollster::block_on(rupa_conformance::run_rows(&mut AsyncMemory(
+        AsyncMemoryDb::new(),
+    )));
+}
+
+#[test]
+fn rows_sync() {
+    rupa_conformance::run_rows_sync(&mut SyncMemoryDb(MemoryDb::new()));
 }
 
 #[test]

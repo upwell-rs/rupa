@@ -29,6 +29,14 @@
 //!
 //! Tables must be registered (the moral equivalent of a migration) before use.
 //!
+//! Streamed results (`Portal::rows`, in both modes) read a snapshot: the
+//! statement is evaluated in full when the result opens, then decoded one
+//! row or batch at a time as the caller reads ([`SnapshotCursor`]). Unlike
+//! a real driver's, a memory result therefore does not bound memory use by
+//! its batch size. The busy contract is the same as everywhere: while a
+//! result is open, other statements on the database fail with
+//! `TxError::Busy`.
+//!
 //! Advisory locks (`rupa_core::lock`) live in an in-process [`LockTable`].
 //! Each database is one session on it; databases sharing a table contend
 //! for its keys as separate connections to one server would. Transaction
@@ -53,6 +61,8 @@ mod join_tests;
 #[cfg(all(test, feature = "sync"))]
 mod lock_tests;
 mod locks;
+#[cfg(any(feature = "sync", feature = "async"))]
+mod portal;
 mod store;
 #[cfg(feature = "sync")]
 mod sync;
@@ -67,7 +77,7 @@ use rupa_core::exec::Outcome;
 use rupa_core::ir::{LockAction, LockStatement, LockWait, Statement, TableRef, TxStatement};
 use rupa_core::lock::{LockState, Sending};
 use rupa_core::row::ValueRows;
-use rupa_core::tx::TxSlot;
+use rupa_core::tx::{ReadSlot, TxSlot};
 use rupa_core::{Entity, UniqueKey, Value};
 
 #[cfg(feature = "async")]
@@ -77,6 +87,8 @@ pub use driver::MemoryDriver;
 pub use error::MemoryError;
 pub use locks::LockTable;
 use locks::Session;
+#[cfg(any(feature = "sync", feature = "async"))]
+pub use portal::SnapshotCursor;
 use store::Store;
 #[cfg(feature = "sync")]
 pub use sync::MemoryTx;
@@ -92,6 +104,7 @@ pub struct MemoryDb {
     store: Mutex<Store>,
     dialect: Memory,
     slot: TxSlot,
+    reading: ReadSlot,
     session: Session,
     locks: LockState,
 }
@@ -114,6 +127,7 @@ impl MemoryDb {
             store: Mutex::new(store),
             dialect: Memory,
             slot: TxSlot::default(),
+            reading: ReadSlot::new(),
             session: Session::new(table),
             locks: LockState::new(DialectId::Memory),
         }
@@ -207,7 +221,7 @@ impl MemoryDb {
     }
 
     /// All rows of a table, in insertion order.
-    pub fn rows(&self, table: TableRef) -> Option<Vec<Vec<Value>>> {
+    pub fn table_rows(&self, table: TableRef) -> Option<Vec<Vec<Value>>> {
         self.lock().rows(table).map(<[_]>::to_vec)
     }
 
@@ -247,8 +261,9 @@ impl MemoryDb {
     }
 
     /// Runs a transaction-control statement, unless the connection is
-    /// poisoned.
+    /// poisoned or reading a streamed result.
     fn run_control(&self, statement: TxStatement) -> Result<(), MemoryError> {
+        self.reading.check()?;
         self.locks.usable()?;
         self.control_now(statement);
 

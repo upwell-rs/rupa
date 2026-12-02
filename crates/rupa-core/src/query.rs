@@ -6,12 +6,18 @@
 //! - [`AffectedResult`] (`u64`, `bool`): insert / update / delete.
 //!
 //! `bool` also serves `exists()` selects, which yield one boolean row.
+//!
+//! Streamed results ([`fetch`](crate::fetch)) are a third family: a
+//! `Query<Vec<T>>` becomes one with [`streamed`](Query::streamed),
+//! [`batches`](Query::batches) or [`batched`](Query::batched).
 
 use std::fmt;
 use std::marker::PhantomData;
+use std::num::NonZeroUsize;
 
 use crate::entity::FromRow;
 use crate::error::ResultError;
+use crate::fetch::{Batch, Rows};
 use crate::ir::Statement;
 use crate::key::KeyError;
 use crate::row::RowCursor;
@@ -102,12 +108,16 @@ pub struct Query<R> {
     statement: Statement,
     expect: Expect,
     refused: Option<KeyError>,
+    batch: Option<NonZeroUsize>,
     _r: PhantomData<fn() -> R>,
 }
 
 impl<R> Clone for Query<R> {
     fn clone(&self) -> Self {
-        Self::new(self.statement.clone(), self.expect).refusing(self.refused.clone())
+        Self {
+            batch: self.batch,
+            ..Self::new(self.statement.clone(), self.expect).refusing(self.refused.clone())
+        }
     }
 }
 
@@ -118,6 +128,7 @@ impl<R> fmt::Debug for Query<R> {
             .field("expect", &self.expect)
             .field("statement", &self.statement)
             .field("refused", &self.refused)
+            .field("batch", &self.batch)
             .finish()
     }
 }
@@ -128,6 +139,19 @@ impl<R> Query<R> {
             statement,
             expect,
             refused: None,
+            batch: None,
+            _r: PhantomData,
+        }
+    }
+
+    /// The same statement, labelled with another result type, streamed in
+    /// batches of `batch` rows (`None`: one row per item).
+    fn stream_with<S>(self, batch: Option<NonZeroUsize>) -> Query<S> {
+        Query {
+            statement: self.statement,
+            expect: Expect::Many,
+            refused: self.refused,
+            batch,
             _r: PhantomData,
         }
     }
@@ -169,6 +193,56 @@ impl<R> Query<R> {
     /// The result shape `R` needs.
     pub fn expect(&self) -> Expect {
         self.expect
+    }
+
+    /// The batch size of a streamed query whose items are batches
+    /// ([`batches`](Query::batches), [`batched`](Query::batched)); `None`
+    /// for every other query.
+    pub fn batch(&self) -> Option<NonZeroUsize> {
+        self.batch
+    }
+}
+
+/// Streaming: the rows of a `Query<Vec<T>>` read one at a time or in
+/// batches while borrowing the connection, with a `Portal`'s `rows`. See
+/// [`fetch`](crate::fetch).
+impl<T: FromRow + Send> Query<Vec<T>> {
+    /// Streams the rows one at a time: run it with a `Portal`'s `rows` and get an
+    /// iterator (sync) or a stream (async) of `T`. Return it as
+    /// `Query<impl Iterator<Item = T>>` or `Query<impl Stream<Item = T>>`.
+    pub fn streamed(self) -> Query<Rows<T>> {
+        self.stream_with(None)
+    }
+
+    /// Streams the rows in batches of `size` (`Vec<T>`, the last one
+    /// shorter). Return it as `Query<impl Iterator<Item = Vec<T>>>` or the
+    /// `Stream` form.
+    pub fn batches(self, size: NonZeroUsize) -> Query<Rows<Vec<T>>> {
+        self.stream_with(Some(size))
+    }
+
+    /// Streams the rows in batches of `N` ([`Batch<N, T>`], the last one
+    /// shorter). `N` is usually inferred from the return type,
+    /// `Query<impl Iterator<Item = Batch<N, T>>>`.
+    ///
+    /// `batched::<0>()` fails to build. It is a constant evaluated when the
+    /// code is generated, so `cargo build` reports it and `cargo check`
+    /// does not:
+    ///
+    /// ```compile_fail,E0080
+    /// # use rupa_core::{FromRow, ResultError, Row, raw};
+    /// # struct Id;
+    /// # impl FromRow for Id {
+    /// #     fn from_row(_: &dyn Row) -> Result<Self, ResultError> { Ok(Id) }
+    /// # }
+    /// let empty = raw().sql("SELECT 1").rows::<Vec<Id>>().batched::<0>();
+    /// ```
+    pub fn batched<const N: usize>(self) -> Query<Rows<Batch<N, T>>> {
+        let size = const {
+            NonZeroUsize::new(N).expect("`Batch<0, T>` holds no rows: N must be at least 1")
+        };
+
+        self.stream_with(Some(size))
     }
 }
 

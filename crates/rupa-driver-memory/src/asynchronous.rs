@@ -1,6 +1,7 @@
 //! The memory backend as an async executor.
 
 use std::future::{Future, poll_fn};
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use rupa_core::Entity;
-use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
+use rupa_core::asynchronous::{Executor, Portal, Transactional, Tx, TxConnection};
 use rupa_core::dialect::Memory;
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
@@ -17,7 +18,7 @@ use rupa_core::lock::LockKey;
 use rupa_core::query::Expect;
 use rupa_core::tx::{TxOptions, TxSlot};
 
-use crate::{LockTable, MemoryDb, MemoryError, Step};
+use crate::{LockTable, MemoryDb, MemoryError, SnapshotCursor, Step};
 
 /// The memory backend as an async [`Executor`]. A separate type so that each
 /// backend type implements exactly one executor trait, and `.execute` is
@@ -98,6 +99,7 @@ impl Executor for AsyncMemoryDb {
         statement: &Statement,
         _expect: Expect,
     ) -> Result<Outcome, MemoryError> {
+        self.0.reading.check()?;
         self.0.locks.usable()?;
 
         let Statement::Lock(lock) = statement else {
@@ -137,6 +139,21 @@ impl Executor for AsyncMemoryDb {
         };
 
         self.0.finish_lock(sending, answer)
+    }
+}
+
+/// Streams a snapshot of the result; see [`SnapshotCursor`]. Every poll is
+/// ready at once.
+impl Portal for AsyncMemoryDb {
+    type Cursor<'c> = SnapshotCursor<'c>;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        _expect: Expect,
+        _batch: Option<NonZeroUsize>,
+    ) -> Result<SnapshotCursor<'c>, MemoryError> {
+        self.0.snapshot(&statement)
     }
 }
 

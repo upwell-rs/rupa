@@ -13,7 +13,7 @@ and the conformance suite, and for quick tests of code built on rupa.
 
 ## Usage
 
-`MemoryDb` (a sync executor, feature `sync`) or `db.into_async()` (`AsyncMemoryDb`, feature `async`); register tables with `db.register::<User>()`. Usually enabled through a feature of the `rupa` facade.
+`MemoryDb` (a sync executor, feature `sync`) or `db.into_async()` (`AsyncMemoryDb`, feature `async`); register tables with `db.register::<User>()`. Both stream through `Portal::rows`, from a snapshot of the whole result: streaming here does not bound memory use. `MemoryDb::table_rows` (formerly `rows`) dumps a table. Usually enabled through a feature of the `rupa` facade.
 
 ## Internal role
 

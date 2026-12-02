@@ -1,0 +1,137 @@
+//! Streaming on a sync executor: [`Portal`], and its forwarding through
+//! [`Tx`], [`SecureTx`] and [`Pooled`].
+
+use std::num::NonZeroUsize;
+use std::ops::Deref;
+
+use super::parts;
+use crate::fetch::{Decode, Fetch};
+use crate::ir::Statement;
+use crate::pool::Pooled;
+use crate::query::{Expect, Query};
+use crate::row::RowCursor;
+use crate::security::SecureTx;
+use crate::sync::{Executor, Tx, TxConnection};
+
+/// A sync executor that streams: [`rows`](Self::rows) reads a streamed
+/// query's result lazily, as the caller iterates, while borrowing the
+/// executor. Connections and transactions stream; pools, `Database` and
+/// `BoxExecutor` do not.
+///
+/// While a result is open, every other statement on the same connection
+/// fails at once with [`TxError::Busy`](crate::error::TxError::Busy),
+/// including from another thread; see [`fetch`](crate::fetch).
+///
+/// Drivers implement [`cursor`](Self::cursor); decoding and batching are
+/// done once, here.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't stream rows",
+    label = "pools, `Database` and `BoxExecutor` don't stream",
+    note = "stream from a transaction or a checked-out connection: `pool.begin()?.rows(query)`"
+)]
+pub trait Portal: Executor {
+    /// The driver's lazy result. It holds what it reads from (a lock guard,
+    /// a statement) and the connection's
+    /// [`Reading`](crate::tx::Reading) guard for `'c`.
+    type Cursor<'c>: RowCursor + 'c
+    where
+        Self: 'c;
+
+    /// Runs `statement` and returns its rows as a cursor, marking the
+    /// connection busy ([`ReadSlot::enter`](crate::tx::ReadSlot::enter))
+    /// until the cursor is dropped. `batch` is the batch size when the items
+    /// are batches: a hint for how many rows to fetch at a time.
+    ///
+    /// Dropped before its last row, the cursor leaves the connection ready
+    /// for its next statement; if it cannot, it poisons the connection.
+    ///
+    /// Take `enter`, send the statement and read under the connection lock
+    /// that every other statement runs under after
+    /// [`ReadSlot::check`](crate::tx::ReadSlot::check), so a statement either
+    /// sees the connection busy or finishes before the cursor opens; see
+    /// [`ReadSlot`](crate::tx::ReadSlot).
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, Self::Error>;
+
+    /// Streams `query`'s result as an iterator that borrows this executor
+    /// for `'c`. Every failure, opening the result included, is an `Err`
+    /// item and the last one.
+    ///
+    /// ```ignore
+    /// let tx = db.begin()?;
+    /// for batch in tx.rows(select::<Note>().batched::<500>()) {
+    ///     export(&batch?)?;
+    /// }
+    /// ```
+    fn rows<'c, R>(
+        &'c self,
+        query: Query<R>,
+    ) -> impl Iterator<Item = Result<R::Item, Self::Error>> + use<'c, Self, R>
+    where
+        R: Iterator<Item: Fetch>,
+    {
+        let batch = query.batch();
+        let opened = parts(query)
+            .and_then(|(statement, expect, batch)| self.cursor(statement, expect, batch));
+
+        Decode::new(opened, batch)
+    }
+}
+
+/// A transaction streams on its connection, inside the transaction.
+impl<C> Portal for Tx<C>
+where
+    C: Deref<Target: TxConnection + Portal>,
+{
+    type Cursor<'c>
+        = <C::Target as Portal>::Cursor<'c>
+    where
+        Self: 'c;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, Self::Error> {
+        self.connection().cursor(statement, expect, batch)
+    }
+}
+
+impl<T: Portal> Portal for SecureTx<T> {
+    type Cursor<'c>
+        = T::Cursor<'c>
+    where
+        Self: 'c;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<T::Cursor<'c>, T::Error> {
+        self.inner().cursor(statement, expect, batch)
+    }
+}
+
+/// A checked-out connection streams on itself; the pool it came from does
+/// not.
+impl<G: Deref<Target: Portal>> Portal for Pooled<G> {
+    type Cursor<'c>
+        = <G::Target as Portal>::Cursor<'c>
+    where
+        Self: 'c;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, Self::Error> {
+        (**self).cursor(statement, expect, batch)
+    }
+}
