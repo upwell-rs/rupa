@@ -65,9 +65,10 @@ decimal = [
     "rupa-driver-memory?/decimal",
 ]
 
-# Sync execution where a mode split exists (so far migrations:
-# `rupa::migrate::sync`). Sync-only drivers enable it; neither mode is default.
-sync = ["rupa-migrate?/sync"]
+# Sync execution: the `sync` executors, transactions and pools, and sync
+# migrations (`rupa::migrate::sync`). Sync-only drivers enable it; neither
+# mode is default.
+sync = ["rupa-core/sync", "rupa-macros/sync", "rupa-migrate?/sync"]
 # Async executors, transactions, pools and repositories (`async fn` in
 # `#[repository]`). Runtime-agnostic: no runtime is compiled in by this alone.
 async = [
@@ -135,7 +136,7 @@ full = [
 
 [dependencies]
 rupa-migrate = { workspace = true, optional = true }
-rupa-core.workspace = true
+rupa-core = { workspace = true, features = ["sync"] }
 rupa-macros.workspace = true
 rupa-sql.workspace = true
 rupa-dsl-std.workspace = true

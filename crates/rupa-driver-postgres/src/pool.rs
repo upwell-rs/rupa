@@ -18,9 +18,8 @@ use postgres::{NoTls, Socket};
 use rupa_core::Postgres;
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
-use rupa_core::exec::Immediate;
 use rupa_core::pool::r2d2 as glue;
-use rupa_core::pool::{Connect, OwnedTx, Pooled, SyncConnect};
+use rupa_core::pool::{OwnedTx, Pooled, SyncConnect};
 use rupa_core::tx::TxConnection;
 
 use crate::{PgError, PgExecutor};
@@ -137,12 +136,9 @@ impl PgPool {
     }
 }
 
-impl Connect for PgPool {
-    type Completion = Immediate;
-    type Connection = PgExecutor;
-}
-
 impl SyncConnect for PgPool {
+    type Connection = PgExecutor;
+
     fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
         Self::connect(config)
     }

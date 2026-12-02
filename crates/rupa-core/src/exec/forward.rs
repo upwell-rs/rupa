@@ -7,12 +7,19 @@ use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::{Engine, Executor, Outcome};
-use crate::ir::Statement;
-use crate::query::Expect;
-use crate::tx::{Transactional, TxOptions};
+use super::Engine;
+#[cfg(any(feature = "sync", feature = "async"))]
+use super::Outcome;
 #[cfg(feature = "async")]
-use {super::AsyncExecutor, crate::tx::AsyncTransactional};
+use crate::asynchronous;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::ir::Statement;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::query::Expect;
+#[cfg(feature = "sync")]
+use crate::sync;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::tx::TxOptions;
 
 macro_rules! forward {
     ($($wrapper:ty),* $(,)?) => {$(
@@ -20,7 +27,8 @@ macro_rules! forward {
             type Completion = E::Completion;
         }
 
-        impl<E: Executor + ?Sized> Executor for $wrapper {
+        #[cfg(feature = "sync")]
+        impl<E: sync::Executor + ?Sized> sync::Executor for $wrapper {
             type Dialect = E::Dialect;
             type Error = E::Error;
 
@@ -33,7 +41,8 @@ macro_rules! forward {
             }
         }
 
-        impl<E: Transactional + ?Sized> Transactional for $wrapper {
+        #[cfg(feature = "sync")]
+        impl<E: sync::Transactional + ?Sized> sync::Transactional for $wrapper {
             type Tx<'t>
                 = E::Tx<'t>
             where
@@ -45,7 +54,7 @@ macro_rules! forward {
         }
 
         #[cfg(feature = "async")]
-        impl<E: AsyncExecutor + ?Sized> AsyncExecutor for $wrapper
+        impl<E: asynchronous::Executor + ?Sized> asynchronous::Executor for $wrapper
         where
             Self: Send + Sync,
         {
@@ -66,7 +75,7 @@ macro_rules! forward {
         }
 
         #[cfg(feature = "async")]
-        impl<E: AsyncTransactional + ?Sized> AsyncTransactional for $wrapper
+        impl<E: asynchronous::Transactional + ?Sized> asynchronous::Transactional for $wrapper
         where
             Self: Send + Sync,
         {

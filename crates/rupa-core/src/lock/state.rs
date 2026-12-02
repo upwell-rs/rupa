@@ -16,7 +16,7 @@ use crate::value::{SqlType, Value};
 ///
 /// - **Owed releases.** A session lock guard dropped where it cannot do IO
 ///   (an async guard) calls
-///   [`TxConnection::defer_unlock`](crate::tx::TxConnection::defer_unlock),
+///   [`TxConnection::defer_unlock`](crate::sync::TxConnection::defer_unlock),
 ///   which records the release here ([`defer`](Self::defer)). The driver
 ///   sends owed releases right after any owed rollback, before the next
 ///   statement ([`flush`](Self::flush), or [`take`](Self::take) in async

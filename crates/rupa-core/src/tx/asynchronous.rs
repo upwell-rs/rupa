@@ -1,18 +1,19 @@
-//! Async transactions: the async counterparts of the traits and the guard
-//! in the parent module.
+//! Asynchronous transactions: the traits and the [`Tx`] guard, with the
+//! same names as the sync mode's.
 
 use std::future::Future;
 use std::ops::Deref;
 
 use super::{TxConn, TxOptions, TxSlot, finish_statement, open_statement};
+use crate::asynchronous::Executor;
 use crate::error::TxError;
-use crate::exec::{AsyncExecutor, Awaited, Engine, Outcome};
+use crate::exec::{Awaited, Engine, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::query::Expect;
 
 /// An open async transaction.
-pub trait AsyncTransaction: AsyncExecutor + Sized {
+pub trait Transaction: Executor + Sized {
     /// Commits the transaction (or releases the savepoint).
     fn commit(self) -> impl Future<Output = Result<(), Self::Error>> + Send;
     /// Rolls the transaction (or savepoint) back.
@@ -21,13 +22,13 @@ pub trait AsyncTransaction: AsyncExecutor + Sized {
 
 /// An async executor that can open transactions: a connection, a pool or a
 /// transaction (whose transactions are savepoints).
-pub trait AsyncTransactional: AsyncExecutor {
+pub trait Transactional: Executor {
     /// The transaction type.
-    type Tx<'t>: AsyncTransaction
-        + AsyncTransactional
+    type Tx<'t>: Transaction
+        + Transactional
         + Send
         + Sync
-        + AsyncExecutor<Dialect = Self::Dialect, Error = Self::Error>
+        + Executor<Dialect = Self::Dialect, Error = Self::Error>
         + 't
     where
         Self: 't;
@@ -71,13 +72,14 @@ pub trait AsyncTransactional: AsyncExecutor {
     }
 }
 
-/// Async counterpart of [`TxConnection`](crate::tx::TxConnection). Implementing it makes the connection
-/// [`AsyncTransactional`], with [`AsyncTx`] as its transaction.
+/// An async connection that can run transaction-control statements; the
+/// async counterpart of `sync::TxConnection`. Implementing it makes the
+/// connection [`Transactional`], with [`Tx`] as its transaction.
 ///
-/// Dropping an [`AsyncTx`] calls [`defer_rollback`](Self::defer_rollback),
+/// Dropping a [`Tx`] calls [`defer_rollback`](Self::defer_rollback),
 /// which cannot await: the rollback is sent before the next statement, or by
 /// [`clean`](Self::clean) when a pool takes the connection back.
-pub trait AsyncTxConnection: AsyncExecutor<Error: From<TxError>> {
+pub trait TxConnection: Executor<Error: From<TxError>> {
     /// Runs a transaction-control statement now (after any deferred rollback).
     fn control(
         &self,
@@ -89,8 +91,7 @@ pub trait AsyncTxConnection: AsyncExecutor<Error: From<TxError>> {
     fn defer_rollback(&self, depth: u32);
 
     /// Records the release of the session lock `key` that must be sent
-    /// before the next statement; see
-    /// [`TxConnection::defer_unlock`](crate::tx::TxConnection::defer_unlock).
+    /// before the next statement; see `sync::TxConnection::defer_unlock`.
     /// Dropping an async [`SessionLock`](crate::lock::asynchronous::SessionLock)
     /// calls it.
     fn defer_unlock(&self, key: LockKey);
@@ -138,18 +139,18 @@ pub trait AsyncTxConnection: AsyncExecutor<Error: From<TxError>> {
     fn clean(&self) -> impl Future<Output = Result<(), Self::Error>> + Send;
 
     /// The connection's top-level transaction slot; see
-    /// [`TxConnection::slot`](crate::tx::TxConnection::slot).
+    /// `sync::TxConnection::slot`.
     fn slot(&self) -> &TxSlot;
 }
 
 /// An open async transaction (`depth == 0`) or savepoint (`depth > 0`) on
-/// the connection `C` holds; see [`Tx`](crate::tx::Tx).
+/// the connection `C` holds; see `sync::Tx`.
 ///
 /// Dropped without `commit` or `rollback`, it defers the rollback to the
 /// connection (see the [module docs](crate::tx)).
-pub struct AsyncTx<C>
+pub struct Tx<C>
 where
-    C: Deref<Target: AsyncTxConnection>,
+    C: Deref<Target: TxConnection>,
 {
     conn: C,
     depth: u32,
@@ -158,11 +159,11 @@ where
     done: bool,
 }
 
-type AsyncErr<C> = <TxConn<C> as AsyncExecutor>::Error;
+type AsyncErr<C> = <TxConn<C> as Executor>::Error;
 
-impl<C> AsyncTx<C>
+impl<C> Tx<C>
 where
-    C: Deref<Target: AsyncTxConnection> + Send + Sync,
+    C: Deref<Target: TxConnection> + Send + Sync,
 {
     /// Opens a top-level transaction on `conn`.
     pub async fn begin(conn: C, options: TxOptions) -> Result<Self, AsyncErr<C>> {
@@ -205,7 +206,7 @@ where
 /// before the answer arrives: the statement may or may not have run, so the
 /// session's transaction state is unknown (see the
 /// [module docs](crate::tx#cancelling-a-transaction-control-statement)).
-async fn control<C: AsyncTxConnection + ?Sized>(
+async fn control<C: TxConnection + ?Sized>(
     conn: &C,
     statement: TxStatement,
 ) -> Result<(), C::Error> {
@@ -221,12 +222,12 @@ async fn control<C: AsyncTxConnection + ?Sized>(
 /// not finish, unless [`finish`](Self::finish)ed: a cancelled
 /// transaction-control statement, advisory-lock acquisition or release may
 /// or may not have run.
-pub(crate) struct InFlight<'c, C: AsyncTxConnection + ?Sized> {
+pub(crate) struct InFlight<'c, C: TxConnection + ?Sized> {
     conn: &'c C,
     finished: bool,
 }
 
-impl<'c, C: AsyncTxConnection + ?Sized> InFlight<'c, C> {
+impl<'c, C: TxConnection + ?Sized> InFlight<'c, C> {
     pub(crate) fn new(conn: &'c C) -> Self {
         Self {
             conn,
@@ -239,7 +240,7 @@ impl<'c, C: AsyncTxConnection + ?Sized> InFlight<'c, C> {
     }
 }
 
-impl<C: AsyncTxConnection + ?Sized> Drop for InFlight<'_, C> {
+impl<C: TxConnection + ?Sized> Drop for InFlight<'_, C> {
     fn drop(&mut self) {
         if !self.finished {
             self.conn.poison();
@@ -247,9 +248,9 @@ impl<C: AsyncTxConnection + ?Sized> Drop for InFlight<'_, C> {
     }
 }
 
-impl<C> Drop for AsyncTx<C>
+impl<C> Drop for Tx<C>
 where
-    C: Deref<Target: AsyncTxConnection>,
+    C: Deref<Target: TxConnection>,
 {
     fn drop(&mut self) {
         if !self.done {
@@ -260,18 +261,18 @@ where
     }
 }
 
-impl<C> Engine for AsyncTx<C>
+impl<C> Engine for Tx<C>
 where
-    C: Deref<Target: AsyncTxConnection> + Send + Sync,
+    C: Deref<Target: TxConnection> + Send + Sync,
 {
     type Completion = Awaited;
 }
 
-impl<C> AsyncExecutor for AsyncTx<C>
+impl<C> Executor for Tx<C>
 where
-    C: Deref<Target: AsyncTxConnection> + Send + Sync,
+    C: Deref<Target: TxConnection> + Send + Sync,
 {
-    type Dialect = <TxConn<C> as AsyncExecutor>::Dialect;
+    type Dialect = <TxConn<C> as Executor>::Dialect;
     type Error = AsyncErr<C>;
 
     fn dialect(&self) -> &Self::Dialect {
@@ -287,9 +288,9 @@ where
     }
 }
 
-impl<C> AsyncTransaction for AsyncTx<C>
+impl<C> Transaction for Tx<C>
 where
-    C: Deref<Target: AsyncTxConnection> + Send + Sync,
+    C: Deref<Target: TxConnection> + Send + Sync,
 {
     fn commit(self) -> impl Future<Output = Result<(), Self::Error>> + Send {
         self.finish(true)
@@ -300,12 +301,12 @@ where
     }
 }
 
-impl<C> AsyncTransactional for AsyncTx<C>
+impl<C> Transactional for Tx<C>
 where
-    C: Deref<Target: AsyncTxConnection + Sync> + Send + Sync,
+    C: Deref<Target: TxConnection + Sync> + Send + Sync,
 {
     type Tx<'s>
-        = AsyncTx<&'s TxConn<C>>
+        = Tx<&'s TxConn<C>>
     where
         Self: 's;
 
@@ -313,6 +314,6 @@ where
         &self,
         options: TxOptions,
     ) -> impl Future<Output = Result<Self::Tx<'_>, Self::Error>> + Send {
-        AsyncTx::open(&*self.conn, self.depth + 1, options)
+        Tx::open(&*self.conn, self.depth + 1, options)
     }
 }

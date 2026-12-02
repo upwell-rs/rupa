@@ -3,30 +3,30 @@
 use std::fmt;
 use std::future::Future;
 
+use crate::asynchronous::{Executor, Transaction, Transactional};
 use crate::dialect::{Dialect, DialectId, DynDialect};
 use crate::error::DatabaseError;
-use crate::exec::{AsyncExecutor, Awaited, BoxFuture, Engine, Outcome};
+use crate::exec::{Awaited, BoxFuture, Engine, Outcome};
 use crate::ir::Statement;
 use crate::query::Expect;
-use crate::tx::{AsyncTransaction, AsyncTransactional, TxOptions};
+use crate::tx::TxOptions;
 
-/// Dyn-compatible form of a transactional [`AsyncExecutor`]; implemented for
-/// every one.
-pub trait DynAsyncExecutor: Send + Sync {
+/// Dyn-compatible form of a transactional async [`Executor`]; implemented
+/// for every one.
+pub trait DynExecutor: Send + Sync {
     /// The executor's dialect.
     fn dialect_id(&self) -> DialectId;
-    /// [`AsyncExecutor::execute`].
+    /// [`Executor::execute`].
     fn execute_dyn<'a>(
         &'a self,
         statement: &'a Statement,
         expect: Expect,
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>>;
-    /// [`AsyncTransactional::begin_with`].
-    fn begin_dyn(&self, options: TxOptions)
-    -> BoxFuture<'_, Result<BoxAsyncTx<'_>, DatabaseError>>;
+    /// [`Transactional::begin_with`].
+    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxTx<'_>, DatabaseError>>;
 }
 
-impl<E: AsyncTransactional + Sync> DynAsyncExecutor for E {
+impl<E: Transactional + Sync> DynExecutor for E {
     fn dialect_id(&self) -> DialectId {
         self.dialect().id()
     }
@@ -43,27 +43,24 @@ impl<E: AsyncTransactional + Sync> DynAsyncExecutor for E {
         })
     }
 
-    fn begin_dyn(
-        &self,
-        options: TxOptions,
-    ) -> BoxFuture<'_, Result<BoxAsyncTx<'_>, DatabaseError>> {
+    fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxTx<'_>, DatabaseError>> {
         Box::pin(async move {
             let tx = self.begin_with(options).await.map_err(DatabaseError::new)?;
-            Ok(BoxAsyncTx::new(tx))
+            Ok(BoxTx::new(tx))
         })
     }
 }
 
-/// Dyn-compatible form of an open [`AsyncTransaction`]; implemented for every
-/// one.
-pub trait DynAsyncTransaction<'t>: DynAsyncExecutor + 't {
-    /// [`AsyncTransaction::commit`].
+/// Dyn-compatible form of an open async [`Transaction`]; implemented for
+/// every one.
+pub trait DynTransaction<'t>: DynExecutor + 't {
+    /// [`Transaction::commit`].
     fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>>;
-    /// [`AsyncTransaction::rollback`].
+    /// [`Transaction::rollback`].
     fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>>;
 }
 
-impl<'t, T: AsyncTransaction + AsyncTransactional + Sync + 't> DynAsyncTransaction<'t> for T {
+impl<'t, T: Transaction + Transactional + Sync + 't> DynTransaction<'t> for T {
     fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>> {
         Box::pin(async move { (*self).commit().await.map_err(DatabaseError::new) })
     }
@@ -74,37 +71,37 @@ impl<'t, T: AsyncTransaction + AsyncTransactional + Sync + 't> DynAsyncTransacti
 }
 
 /// An async, transactional executor chosen at run time.
-pub struct BoxAsyncExecutor {
-    inner: Box<dyn DynAsyncExecutor>,
+pub struct BoxExecutor {
+    inner: Box<dyn DynExecutor>,
     dialect: DynDialect,
 }
 
-impl BoxAsyncExecutor {
+impl BoxExecutor {
     /// Erases `executor`.
-    pub fn new(executor: impl AsyncTransactional + Sync + 'static) -> Self {
+    pub fn new(executor: impl Transactional + Sync + 'static) -> Self {
         Self::from_box(Box::new(executor))
     }
 
     /// Wraps an already boxed executor.
-    pub fn from_box(inner: Box<dyn DynAsyncExecutor>) -> Self {
+    pub fn from_box(inner: Box<dyn DynExecutor>) -> Self {
         let dialect = DynDialect::new(inner.dialect_id());
         Self { inner, dialect }
     }
 }
 
-impl fmt::Debug for BoxAsyncExecutor {
+impl fmt::Debug for BoxExecutor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("BoxAsyncExecutor")
+        f.debug_struct("BoxExecutor")
             .field("dialect", &self.dialect)
             .finish_non_exhaustive()
     }
 }
 
-impl Engine for BoxAsyncExecutor {
+impl Engine for BoxExecutor {
     type Completion = Awaited;
 }
 
-impl AsyncExecutor for BoxAsyncExecutor {
+impl Executor for BoxExecutor {
     type Dialect = DynDialect;
     type Error = DatabaseError;
 
@@ -121,49 +118,49 @@ impl AsyncExecutor for BoxAsyncExecutor {
     }
 }
 
-impl AsyncTransactional for BoxAsyncExecutor {
-    type Tx<'t> = BoxAsyncTx<'t>;
+impl Transactional for BoxExecutor {
+    type Tx<'t> = BoxTx<'t>;
 
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, DatabaseError>> + Send {
+    ) -> impl Future<Output = Result<BoxTx<'_>, DatabaseError>> + Send {
         self.inner.begin_dyn(options)
     }
 }
 
-/// An async transaction (or savepoint) of a [`BoxAsyncExecutor`], or an
-/// owned transaction from a pool (`BoxAsyncTx<'static>`).
+/// An async transaction (or savepoint) of a [`BoxExecutor`], or an
+/// owned transaction from a pool (`BoxTx<'static>`).
 ///
 /// Dropped while open, the wrapped transaction defers its rollback to the
 /// connection as usual.
-pub struct BoxAsyncTx<'t> {
-    inner: Box<dyn DynAsyncTransaction<'t> + 't>,
+pub struct BoxTx<'t> {
+    inner: Box<dyn DynTransaction<'t> + 't>,
     dialect: DynDialect,
 }
 
-impl<'t> BoxAsyncTx<'t> {
+impl<'t> BoxTx<'t> {
     /// Erases an open transaction.
-    pub fn new(tx: impl AsyncTransaction + AsyncTransactional + Sync + 't) -> Self {
-        let inner: Box<dyn DynAsyncTransaction<'t> + 't> = Box::new(tx);
+    pub fn new(tx: impl Transaction + Transactional + Sync + 't) -> Self {
+        let inner: Box<dyn DynTransaction<'t> + 't> = Box::new(tx);
         let dialect = DynDialect::new(inner.dialect_id());
         Self { inner, dialect }
     }
 }
 
-impl fmt::Debug for BoxAsyncTx<'_> {
+impl fmt::Debug for BoxTx<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("BoxAsyncTx")
+        f.debug_struct("BoxTx")
             .field("dialect", &self.dialect)
             .finish_non_exhaustive()
     }
 }
 
-impl Engine for BoxAsyncTx<'_> {
+impl Engine for BoxTx<'_> {
     type Completion = Awaited;
 }
 
-impl AsyncExecutor for BoxAsyncTx<'_> {
+impl Executor for BoxTx<'_> {
     type Dialect = DynDialect;
     type Error = DatabaseError;
 
@@ -180,7 +177,7 @@ impl AsyncExecutor for BoxAsyncTx<'_> {
     }
 }
 
-impl<'t> AsyncTransaction for BoxAsyncTx<'t> {
+impl<'t> Transaction for BoxTx<'t> {
     fn commit(self) -> impl Future<Output = Result<(), DatabaseError>> + Send {
         self.inner.commit_dyn()
     }
@@ -190,16 +187,16 @@ impl<'t> AsyncTransaction for BoxAsyncTx<'t> {
     }
 }
 
-impl AsyncTransactional for BoxAsyncTx<'_> {
+impl Transactional for BoxTx<'_> {
     type Tx<'s>
-        = BoxAsyncTx<'s>
+        = BoxTx<'s>
     where
         Self: 's;
 
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<BoxAsyncTx<'_>, DatabaseError>> + Send {
+    ) -> impl Future<Output = Result<BoxTx<'_>, DatabaseError>> + Send {
         self.inner.begin_dyn(options)
     }
 }

@@ -225,7 +225,7 @@ flowchart LR
     end
     subgraph dynamic ["feature dynamic"]
         C["DbConfig"] --> REG["rupa::registry()"] --> D["Driver::connect"] --> DB["Database (Arc&lt;dyn DynPool&gt;)"]
-        R2["Repo&lt;Database&gt;"] --> DB --> BE["BoxAsyncExecutor"] --> E2["any driver's executor"]
+        R2["Repo&lt;Database&gt;"] --> DB --> BE["asynchronous::BoxExecutor"] --> E2["any driver's executor"]
     end
 ```
 
@@ -234,15 +234,18 @@ flowchart LR
 - **Dynamic (`dynamic`).** `rupa::connect(&config)` resolves a driver by
   name or URL scheme (`rupa-core/src/registry/mod.rs`) and returns a
   `Database`: an `Arc<dyn DynPool>` whose connections are
-  `BoxAsyncExecutor`s (`erased/`). Errors are `rupa::DatabaseError`. Sync drivers are
+  `asynchronous::BoxExecutor`s (`erased/`). Errors are `rupa::DatabaseError`. Sync drivers are
   served through `Blocking`. This path costs a box and a virtual call per
   statement (`docs/benchmarks.md`: about 0.3 µs on SQLite).
 
 ## Sync and async
 
-Each runtime contract has a sync half and an async half behind the `async`
-feature: `exec/`, `tx/`, `pool/`, `repo/` and `security/` each keep the
-async half in an `asynchronous.rs` submodule. No runtime is involved until a
+Each runtime contract has a sync half behind the `sync` feature and an
+async half behind `async`: `exec/`, `tx/`, `pool/` and `security/` keep
+them in `sync.rs` and `asynchronous.rs` submodules, which the root `sync`
+and `asynchronous` modules re-export under the same names
+(`sync::Executor`, `asynchronous::Executor`). With neither feature,
+`rupa-core` is the sans-IO layer alone. No runtime is involved until a
 driver needs one: tokio-postgres and sqlx spawn on tokio. Nothing in rupa
 blocks on a future: an async repository's methods are all `async fn`, since
 blocking inside a current-thread runtime can deadlock.

@@ -16,13 +16,17 @@ chrono = ["dep:chrono"]
 uuid = ["dep:uuid"]
 # Exact decimals: `Decimal<P, S>` on `rust_decimal`.
 decimal = ["dep:rust_decimal"]
-# Async executors, transactions, pools and repositories (runtime-agnostic).
+# Sync executors, transactions and pools: the `sync` module.
+sync = []
+# Async executors, transactions and pools (runtime-agnostic): the
+# `asynchronous` module.
 async = ["dep:futures-util"]
-# Run-time driver selection and type erasure: `erased`, and with `async` the
-# `registry` (`Registry`, `Driver`, `Database`).
-dynamic = []
-# Pool glue for drivers built on `r2d2` / `deadpool` (tokio).
-r2d2 = ["dep:r2d2"]
+# Run-time driver selection and type erasure: each enabled mode's `Dyn*` and
+# `Box*` items, and the `registry` (`Registry`, `Driver`, `Database`), which
+# is async.
+dynamic = ["async"]
+# Pool glue for drivers built on `r2d2` (sync) / `deadpool` (tokio, async).
+r2d2 = ["sync", "dep:r2d2"]
 deadpool = ["async", "dep:deadpool"]
 
 [dependencies]
@@ -40,4 +44,4 @@ deadpool = { workspace = true, optional = true, features = ["rt_tokio_1"] }
 serde.workspace = true
 chrono.workspace = true
 trybuild.workspace = true
-rupa-core = { path = ".", features = ["decimal"] }
+rupa-core = { path = ".", features = ["decimal", "sync"] }
