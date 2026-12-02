@@ -14,7 +14,7 @@
 //! ```
 //!
 //! The API comes in two modes with identical names, selected by import:
-//! [`sync`] and [`asynchronous`] (feature `async`). Each has
+//! `sync` and `asynchronous` (feature `async`). Each has
 //!
 //! - **`Locking`**, on every transaction: `lock` waits for the lock,
 //!   `try_lock` returns `None` instead of waiting, and `lock_with_timeout`
@@ -71,7 +71,7 @@
 //!
 //! A sync session guard releases its lock in `Drop`. An async one cannot
 //! await there: it calls
-//! [`asynchronous::TxConnection::defer_unlock`](crate::asynchronous::TxConnection::defer_unlock)
+//! `asynchronous::TxConnection::defer_unlock`
 //! instead, and the driver sends the release before the connection's next
 //! statement, or when its pool cleans the connection, like the rollback of a
 //! dropped async transaction. Until then the lock is still held, so prefer
@@ -83,7 +83,7 @@
 //! exclusion silently, and not releasing could leak one. So an async session
 //! acquisition or `unlock` cancelled in flight, a deferred release that is
 //! cancelled or fails, and a sync release that fails all
-//! [`poison`](crate::sync::TxConnection::poison) the connection: every later
+//! `TxConnection::poison` the connection: every later
 //! statement fails with [`TxError::Poisoned`], and pools discard it, which
 //! closes the session and so releases its locks.
 //!

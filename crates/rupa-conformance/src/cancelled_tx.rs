@@ -18,8 +18,8 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::task::{Context, Poll, Waker};
 
+use rupa::asynchronous::{Executor, Pool, Transaction, Transactional, TxConnection};
 use rupa::prelude::*;
-use rupa::{AsyncExecutor, AsyncPool, AsyncTransaction, AsyncTransactional, AsyncTxConnection};
 
 use crate::deadline::{Deadline, LOCK_DEADLINE};
 use crate::fixture::{NewNote, Note, SetPinned};
@@ -54,7 +54,7 @@ async fn until_in_flight(what: &str, mut attempt: impl AsyncFnMut(u32) -> bool) 
 /// refusing `clean` and new transactions with `TxError::Poisoned`.
 async fn assert_poisoned<E>(conn: &E, what: &str)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: Debug,
 {
     assert!(conn.is_dirty(), "{what}: not reusable as it is");
@@ -76,7 +76,7 @@ where
 /// not poisoned and runs a transaction of its own.
 async fn assert_usable<E>(conn: &E, what: &str)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: Debug,
 {
     assert!(!conn.owes_lock_release(), "{what}: not poisoned");
@@ -93,7 +93,7 @@ where
         .expect("rolled back");
 }
 
-async fn add<E: AsyncExecutor>(e: &E, title: &str) {
+async fn add<E: Executor>(e: &E, title: &str) {
     insert::<Note>()
         .value(&NewNote {
             title: title.into(),
@@ -105,7 +105,7 @@ async fn add<E: AsyncExecutor>(e: &E, title: &str) {
         .expect("insert");
 }
 
-async fn has<E: AsyncExecutor>(e: &E, title: &str) -> bool {
+async fn has<E: Executor>(e: &E, title: &str) -> bool {
     select::<Note>()
         .filter(Note::TITLE.eq(title))
         .exists()
@@ -124,7 +124,7 @@ async fn has<E: AsyncExecutor>(e: &E, title: &str) -> bool {
 pub async fn cancelled_tx_control<E, F>(mut connect: F)
 where
     F: AsyncFnMut() -> E,
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: Debug,
 {
     until_in_flight("cancelled BEGIN", async |_| {
@@ -241,7 +241,7 @@ where
 /// use, and the conformance schema.
 pub async fn cancelled_pooled_begin<P>(pool: &P)
 where
-    P: AsyncPool,
+    P: Pool,
     P::Error: Debug,
 {
     until_in_flight("cancelled pooled BEGIN", async |_| {
@@ -294,7 +294,7 @@ where
 }
 
 /// Pins the note titled `title` to `pinned`, locking its row.
-async fn pin_note<E: AsyncExecutor>(e: &E, title: &str, pinned: bool) -> u64 {
+async fn pin_note<E: Executor>(e: &E, title: &str, pinned: bool) -> u64 {
     update::<Note>()
         .apply(&SetPinned {
             pinned: Some(pinned),
@@ -315,9 +315,9 @@ async fn pin_note<E: AsyncExecutor>(e: &E, title: &str, pinned: bool) -> u64 {
 /// `pool` must have no other connections in use, and the conformance schema.
 pub async fn cancelled_pooled_row_lock<P, E>(pool: &P, other: &E)
 where
-    P: AsyncPool,
+    P: Pool,
     P::Error: Debug,
-    E: AsyncExecutor,
+    E: Executor,
 {
     let _deadline = Deadline::new("cancelled_pooled_row_lock", LOCK_DEADLINE);
     let title = "row-locked-by-a-cancelled-request";

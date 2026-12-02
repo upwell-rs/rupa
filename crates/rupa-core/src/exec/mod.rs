@@ -44,18 +44,6 @@ pub use engine::{Completion, Engine, Executed};
 #[cfg(feature = "sync")]
 pub use sync::{Immediate, now};
 
-// Build shims: the old names at the old paths, until every dependant uses
-// the mode modules. Not public API.
-#[cfg(feature = "async")]
-#[doc(hidden)]
-pub use asynchronous::Executor as AsyncExecutor;
-#[cfg(all(feature = "sync", feature = "async"))]
-#[doc(hidden)]
-pub use blocking::Blocking;
-#[cfg(feature = "sync")]
-#[doc(hidden)]
-pub use sync::Executor;
-
 /// What executing a statement produced, owned so it can cross await points.
 pub enum Outcome {
     /// A row-returning statement's rows.

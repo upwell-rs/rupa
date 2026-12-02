@@ -9,10 +9,11 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
+use rupa::asynchronous::{Transaction, Transactional, TxConnection};
 use rupa::core::{Capability, DialectId};
 use rupa::lock::{LockKey, LockNamespace};
-use rupa::{AsyncTransaction, AsyncTransactional, AsyncTxConnection, Dialect};
-use rupa::{Transaction, Transactional, TxConnection, TxError};
+use rupa::sync::{self, Transaction as _};
+use rupa::{Dialect, TxError};
 
 use crate::deadline::{Deadline, LOCK_DEADLINE};
 
@@ -37,7 +38,7 @@ fn timed_out<T, E: Debug>(result: Result<T, E>) -> bool {
 /// refused instead.
 pub async fn run_locks<E>(a: &E, b: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     let _deadline = Deadline::new("run_locks", LOCK_DEADLINE);
@@ -69,7 +70,7 @@ where
 
 async fn refused<E>(a: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::{Locking as _, SessionLocking as _};
@@ -91,7 +92,7 @@ where
 /// Whether `b` can take `k` right now, in a transaction of its own.
 async fn free<E>(b: &E, k: LockKey) -> bool
 where
-    E: AsyncTransactional,
+    E: Transactional,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::Locking as _;
@@ -106,7 +107,7 @@ where
 
 async fn lock_contends_until_commit<E>(a: &E, b: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::Locking as _;
@@ -125,7 +126,7 @@ where
 
 async fn lock_is_released_on_rollback<E>(a: &E, b: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::Locking as _;
@@ -144,7 +145,7 @@ where
 
 async fn lock_is_released_on_drop<E>(a: &E, b: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::Locking as _;
@@ -164,7 +165,7 @@ where
 
 async fn different_keys_do_not_serialize<E>(a: &E, b: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::Locking as _;
@@ -185,7 +186,7 @@ where
 
 async fn lock_follows_savepoints<E>(a: &E, b: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::Locking as _;
@@ -227,7 +228,7 @@ where
 
 async fn session_lock_outlives_transactions<E>(a: &E, b: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::SessionLocking as _;
@@ -256,7 +257,7 @@ where
 
 async fn session_lock_is_released_on_drop<E>(a: &E, b: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::SessionLocking as _;
@@ -272,7 +273,7 @@ where
 
 async fn timed_waits_give_up<E>(a: &E, b: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::{Locking as _, SessionLocking as _};
@@ -341,7 +342,7 @@ pub(crate) async fn join<A: Future, B: Future>(first: A, second: B) -> (A::Outpu
 /// statement time to reach the server.
 pub async fn lock_waits<E, S>(a: &E, b: &E, sleep: impl Fn() -> S)
 where
-    E: AsyncTransactional,
+    E: Transactional,
     E::Error: From<TxError> + Debug,
     S: Future<Output = ()>,
 {
@@ -386,7 +387,7 @@ where
 /// pending. A sync driver behind `Blocking` would block in that poll.
 pub async fn cancelled_lock<E>(holder: &E, victim: E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::{Locking as _, SessionLocking as _};
@@ -433,7 +434,7 @@ where
 /// would answer in that poll.
 pub async fn cancelled_unlock<E>(victim: E)
 where
-    E: AsyncTxConnection,
+    E: TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::SessionLocking as _;
@@ -467,9 +468,9 @@ where
 /// again. `pool` must have no other connections in use.
 pub async fn dropped_pooled_lock<P, E>(pool: &P, other: &E)
 where
-    P: rupa::AsyncPool,
+    P: rupa::asynchronous::Pool,
     P::Error: Debug,
-    E: AsyncTxConnection,
+    E: TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::SessionLocking as _;
@@ -506,9 +507,9 @@ where
 /// connection outside the pool, holds the key meanwhile.
 pub async fn contended_pooled_try<P, E>(pool: &P, other: &E)
 where
-    P: rupa::AsyncPool,
+    P: rupa::asynchronous::Pool,
     P::Error: Debug,
-    E: AsyncTxConnection,
+    E: TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::SessionLocking as _;
@@ -544,9 +545,9 @@ where
 /// `pool` must have no other connections in use.
 pub async fn dropped_pooled_tx_lock<P, E>(pool: &P, other: &E)
 where
-    P: rupa::AsyncPool,
+    P: rupa::asynchronous::Pool,
     P::Error: Debug,
-    E: AsyncTxConnection,
+    E: TxConnection,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::asynchronous::{Locking as _, SessionLocking as _};
@@ -590,7 +591,7 @@ where
 /// guards contend.
 pub fn lock_waits_sync<E>(a: &E, b: &E)
 where
-    E: Transactional + TxConnection + Sync,
+    E: sync::Transactional + sync::TxConnection + Sync,
     E::Error: From<TxError> + Debug,
 {
     use rupa::lock::sync::{Locking as _, SessionLocking as _};

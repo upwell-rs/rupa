@@ -6,7 +6,7 @@ use rupa::VarChar;
 use super::*;
 use crate::fixture::Entry;
 
-async fn seed_entries<E: AsyncExecutor>(e: &E) {
+async fn seed_entries<E: Executor>(e: &E) {
     let n = insert::<Entry>()
         .values(&[
             Entry::new("main", "a.b", "one"),
@@ -21,7 +21,7 @@ async fn seed_entries<E: AsyncExecutor>(e: &E) {
     assert_eq!(n, 3);
 }
 
-async fn entries<E: AsyncExecutor>(e: &E) -> Vec<Entry> {
+async fn entries<E: Executor>(e: &E) -> Vec<Entry> {
     select::<Entry>()
         .order_by(Entry::STACK.asc())
         .order_by(Entry::KEY.asc())
@@ -33,7 +33,7 @@ async fn entries<E: AsyncExecutor>(e: &E) -> Vec<Entry> {
 
 /// `get`, `update().one`, `delete().by_id` and `delete().one` each touch
 /// exactly the row the whole key names, with a borrowed or an owned key.
-pub async fn case_crud_by_a_composite_id<E: AsyncExecutor>(e: &E) {
+pub async fn case_crud_by_a_composite_id<E: Executor>(e: &E) {
     seed_entries(e).await;
 
     let owned: (VarChar<64>, VarChar<64>) = (
@@ -87,7 +87,7 @@ pub async fn case_crud_by_a_composite_id<E: AsyncExecutor>(e: &E) {
 }
 
 /// A duplicate of the whole key is an error; sharing one part is not.
-pub async fn case_a_composite_key_is_unique_as_a_whole<E: AsyncExecutor>(e: &E) {
+pub async fn case_a_composite_key_is_unique_as_a_whole<E: Executor>(e: &E) {
     seed_entries(e).await;
 
     let duplicate = insert::<Entry>()
@@ -109,7 +109,7 @@ pub async fn case_a_composite_key_is_unique_as_a_whole<E: AsyncExecutor>(e: &E) 
 
 /// An upsert whose conflict target is the composite primary key updates the
 /// row with that key in place.
-pub async fn case_upsert_on_a_composite_key<E: AsyncExecutor>(e: &E) {
+pub async fn case_upsert_on_a_composite_key<E: Executor>(e: &E) {
     seed_entries(e).await;
 
     let put = |entry: Entry| async move {

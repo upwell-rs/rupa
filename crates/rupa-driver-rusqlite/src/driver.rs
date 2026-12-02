@@ -6,7 +6,7 @@ rupa_core::blocking_driver! {
     /// The registry entry for this driver: name `sqlite`, scheme `sqlite`.
     ///
     /// Builds a [`SqlitePool`], served to async code through
-    /// [`Blocking`](rupa_core::exec::Blocking) (statements run on the calling
+    /// [`Blocking`](rupa_core::asynchronous::Blocking) (statements run on the calling
     /// thread).
     pub struct SqliteDriver {
         name: "sqlite",

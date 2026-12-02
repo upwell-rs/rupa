@@ -16,7 +16,7 @@ then run the same cases on the async contracts with
 
 ## Internal role
 
-Cases are written once against `AsyncExecutor`; sync drivers run them through
+Cases are written once against `asynchronous::Executor`; sync drivers run them through
 `Blocking`. `cases` covers selects, writes and DSL functions, `joins` the join
 builder and declared relations, `tx_cases` transactions, `database` pools and
 `Database`, `migrations` migration history, exclusion and control guarantees

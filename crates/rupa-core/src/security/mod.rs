@@ -31,15 +31,6 @@ use crate::exec::Engine;
 #[cfg(feature = "async")]
 pub use asynchronous::apply_security;
 
-// Build shims: the old names at the old paths, until every dependant uses
-// the mode modules. Not public API.
-#[cfg(feature = "async")]
-#[doc(hidden)]
-pub use asynchronous::SecureTransactional as AsyncSecureTransactional;
-#[cfg(feature = "sync")]
-#[doc(hidden)]
-pub use sync::SecureTransactional;
-
 /// Values for the database's row-level security policies.
 ///
 /// ```ignore

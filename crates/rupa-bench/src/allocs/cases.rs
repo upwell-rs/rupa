@@ -7,10 +7,12 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
+use rupa::asynchronous::Blocking;
 use rupa::core::{FromRow, Sqlite, Value};
 use rupa::prelude::*;
 use rupa::sql::RenderCache;
-use rupa::{Blocking, Database, Pool as _, PoolConfig};
+use rupa::sync::Pool as _;
+use rupa::{Database, PoolConfig};
 use rupa_driver_memory::MemoryDb;
 use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
 

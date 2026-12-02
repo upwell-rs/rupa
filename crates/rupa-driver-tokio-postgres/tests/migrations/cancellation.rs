@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use rupa::AsyncPool;
 use rupa::DbConfig;
+use rupa::asynchronous::Pool;
 use rupa::migrate::asynchronous::{Apply, Session};
 use rupa::migrate::{Catalog, Error, MigrationInfo, RunError, StateError, VersionScheme};
 use rupa_conformance::migrations::asynchronous::{Harness, Target};

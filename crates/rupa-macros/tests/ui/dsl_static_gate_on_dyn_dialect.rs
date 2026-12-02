@@ -12,7 +12,7 @@ pub trait Users: Send + Sync {
     #[query(filter = dsl::json_contains(prefs, $part))]
     async fn with_prefs(&self, part: serde_json::Value) -> Result<Vec<User>, DatabaseError>;
 }
-fn wire(exec: rupa::BoxAsyncExecutor) -> std::sync::Arc<dyn Users> {
+fn wire(exec: rupa::asynchronous::BoxExecutor) -> std::sync::Arc<dyn Users> {
     std::sync::Arc::new(UsersRepo::new(exec))
 }
 fn main() {}

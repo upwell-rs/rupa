@@ -14,9 +14,10 @@ use std::hint::black_box;
 use std::sync::Arc;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
-use rupa::Blocking;
+use rupa::asynchronous::Blocking;
 use rupa::prelude::*;
-use rupa::{Database, Pool as _, PoolConfig};
+use rupa::sync::Pool as _;
+use rupa::{Database, PoolConfig};
 use rupa_bench::{NewUser, SQLITE_DDL, User, Users, UsersRepo, new_users};
 use rupa_driver_memory::MemoryDb;
 use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};

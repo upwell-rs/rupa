@@ -31,11 +31,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
+use rupa_core::asynchronous::{Connect, OwnedTx, Pool, TxConnection};
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
 use rupa_core::pool::deadpool::{self as glue, Expiry, Retention};
-use rupa_core::pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, PoolStatus, Pooled};
-use rupa_core::tx::AsyncTxConnection;
+use rupa_core::pool::{PoolStatus, Pooled};
 use sqlx::ConnectOptions as _;
 
 use crate::{Backend, SqlxError, SqlxExecutor};
@@ -55,7 +55,7 @@ pub type ConnectOptions<DB> = <<DB as sqlx::Database>::Connection as sqlx::Conne
 pub type SqlxConn<DB> = Pooled<glue::Checkout<SqlxManager<DB>>>;
 
 /// A transaction that owns its pooled connection (what `begin` on the pool returns).
-pub type SqlxPoolTx<DB> = OwnedAsyncTx<SqlxConn<DB>>;
+pub type SqlxPoolTx<DB> = OwnedTx<SqlxConn<DB>>;
 
 /// Opens and recycles [`SqlxExecutor`]s for `deadpool`.
 pub struct SqlxManager<DB: Backend> {
@@ -262,7 +262,7 @@ impl<DB: PoolBackend> SqlxPool<DB> {
     }
 }
 
-impl<DB: PoolBackend> AsyncConnect for SqlxPool<DB> {
+impl<DB: PoolBackend> Connect for SqlxPool<DB> {
     type Connection = SqlxExecutor<DB>;
 
     async fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
@@ -297,7 +297,7 @@ impl<DB: Backend> fmt::Debug for SqlxPool<DB> {
 
 rupa_core::pool_executor!(async, [DB: Backend] SqlxPool<DB>, |pool| &pool.dialect);
 
-impl<DB: Backend> AsyncPool for SqlxPool<DB> {
+impl<DB: Backend> Pool for SqlxPool<DB> {
     type Conn = SqlxConn<DB>;
 
     async fn get(&self) -> Result<SqlxConn<DB>, SqlxError> {

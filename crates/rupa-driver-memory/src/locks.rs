@@ -6,6 +6,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::Waker;
 #[cfg(feature = "async")]
 use std::task::{Context, Poll};
+#[cfg(feature = "sync")]
 use std::time::{Duration, Instant};
 
 use rupa_core::lock::LockKey;
@@ -112,6 +113,7 @@ impl Session {
     }
 
     /// Takes `key`, blocking the thread while another session holds it.
+    #[cfg(feature = "sync")]
     pub(crate) fn take_blocking(&self, key: LockKey) {
         let mut inner = self.table.inner();
 
@@ -127,6 +129,7 @@ impl Session {
 
     /// Takes `key`, blocking the thread at most `timeout` while another
     /// session holds it; `false` if it is still held then.
+    #[cfg(feature = "sync")]
     pub(crate) fn take_within(&self, key: LockKey, timeout: Duration) -> bool {
         let deadline = Instant::now().checked_add(timeout);
         let mut inner = self.table.inner();

@@ -13,10 +13,10 @@ mod sqlite;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rupa_core::asynchronous::TxConnection;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
-use rupa_core::tx::AsyncTxConnection;
 use rupa_core::{SqlType, Value};
 use rupa_migrate::StateError;
 use rupa_migrate::protocol::SqlState;
@@ -128,7 +128,7 @@ impl<DB: Backend> Io for SqlxExecutor<DB> {
     }
 
     async fn clean(&mut self) -> Result<(), SqlxError> {
-        AsyncTxConnection::clean(self).await
+        TxConnection::clean(self).await
     }
 
     async fn forget_statements(&mut self) -> Result<(), SqlxError> {

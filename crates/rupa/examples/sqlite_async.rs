@@ -6,9 +6,10 @@
 #[path = "support/task.rs"]
 mod task;
 
+use rupa::DbConfig;
+use rupa::asynchronous::Pool;
 use rupa::drivers::sqlx::sqlite::SqlitePool;
 use rupa::prelude::*;
-use rupa::{AsyncPool, DbConfig};
 use task::{NewTask, Task, TaskPatch};
 
 #[repository]

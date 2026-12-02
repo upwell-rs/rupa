@@ -6,8 +6,8 @@ use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
 
+use rupa::asynchronous::{Executor, Transaction, Transactional, TxConnection};
 use rupa::prelude::*;
-use rupa::{AsyncExecutor, AsyncTransaction, AsyncTransactional, AsyncTxConnection};
 
 use crate::fixture::{NewNote, Note};
 
@@ -44,7 +44,7 @@ async fn both<A: Future, B: Future>(first: A, second: B) -> (A::Output, B::Outpu
     .await
 }
 
-async fn add<E: AsyncExecutor>(e: &E, title: &str) -> Result<u64, E::Error> {
+async fn add<E: Executor>(e: &E, title: &str) -> Result<u64, E::Error> {
     insert::<Note>()
         .value(&NewNote {
             title: title.into(),
@@ -55,7 +55,7 @@ async fn add<E: AsyncExecutor>(e: &E, title: &str) -> Result<u64, E::Error> {
         .await
 }
 
-async fn has<E: AsyncExecutor>(e: &E, title: &str) -> Result<bool, E::Error> {
+async fn has<E: Executor>(e: &E, title: &str) -> Result<bool, E::Error> {
     select::<Note>()
         .filter(Note::TITLE.eq(title))
         .exists()
@@ -71,7 +71,7 @@ async fn has<E: AsyncExecutor>(e: &E, title: &str) -> Result<bool, E::Error> {
 /// reference across tasks; needs the conformance schema.
 pub async fn concurrent_owed_rollback<E>(conn: &E)
 where
-    E: AsyncTransactional + AsyncTxConnection,
+    E: Transactional + TxConnection,
     E::Error: Debug,
 {
     conn.clean().await.expect("cleaned");

@@ -25,7 +25,7 @@ fn blobs() -> Vec<Blob> {
         .collect()
 }
 
-async fn seed_keys<E: AsyncExecutor>(e: &E) {
+async fn seed_keys<E: Executor>(e: &E) {
     let stacks = insert::<Stack>()
         .values(&stacks())
         .affected()
@@ -44,7 +44,7 @@ async fn seed_keys<E: AsyncExecutor>(e: &E) {
 
 /// `get` and `delete().by_id` take a `&str` for a `String` id and a
 /// `&[u8]` for a byte id, and agree with the owned id.
-pub async fn case_by_id_with_borrowed_keys<E: AsyncExecutor>(e: &E) {
+pub async fn case_by_id_with_borrowed_keys<E: Executor>(e: &E) {
     seed_keys(e).await;
 
     let name: &str = "main";
@@ -93,7 +93,7 @@ pub async fn case_by_id_with_borrowed_keys<E: AsyncExecutor>(e: &E) {
 
 /// A key longer than a bounded id is refused before the query runs, with
 /// `ResultError::Key`, and is never truncated to match a row.
-pub async fn case_by_id_refuses_a_key_its_id_cannot_hold<E: AsyncExecutor>(e: &E) {
+pub async fn case_by_id_refuses_a_key_its_id_cannot_hold<E: Executor>(e: &E) {
     seed_keys(e).await;
 
     let long: &[u8] = &[0xde, 0xad, 0, 0, 0, 0, 0, 0, 0];

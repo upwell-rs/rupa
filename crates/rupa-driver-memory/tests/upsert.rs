@@ -4,7 +4,7 @@ use rupa::prelude::*;
 use rupa_conformance::{NewSetting, Setting};
 use rupa_core::ir::{ExprNode, Statement};
 use rupa_core::query::Expect;
-use rupa_core::{ConflictError, Executor as _, SqlType, Value};
+use rupa_core::{ConflictError, SqlType, Value};
 use rupa_driver_memory::{MemoryDb, MemoryError};
 
 /// The memory backend knows a constraint only by a declared unique key's

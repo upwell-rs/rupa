@@ -13,8 +13,8 @@ One generic executor, pool and registry driver, instantiated per database:
 | `sqlx-mysql` | `mysql` | `sqlx::MySql` | `sqlx-mysql` | `rupa_driver_sqlx::mysql` |
 | `sqlx-sqlite` | `sqlite` | `sqlx::Sqlite` | `sqlx-sqlite` | `rupa_driver_sqlx::sqlite` |
 
-- `SqlxExecutor<DB>` owns one sqlx connection; it is an `AsyncExecutor`
-  and `AsyncTxConnection`, so transactions, savepoints and deferred
+- `SqlxExecutor<DB>` owns one sqlx connection; it is an `asynchronous::Executor`
+  and `asynchronous::TxConnection`, so transactions, savepoints and deferred
   rollbacks work as in the tokio-postgres driver.
 - `Backend` (sealed) is the per-database glue: binding `Value`s, reading
   columns, and the three I/O calls (`execute`, `fetch`, `script`). The I/O

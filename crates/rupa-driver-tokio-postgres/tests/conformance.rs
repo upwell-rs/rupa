@@ -1,7 +1,7 @@
 //! Runs the shared conformance suite against a real Postgres in Docker.
 
-use rupa::AsyncTxConnection;
 use rupa::TxError;
+use rupa::asynchronous::TxConnection;
 use rupa::{DbConfig, Registry};
 use rupa_conformance::{Harness, POSTGRES_DDL};
 use rupa_driver_tokio_postgres::{PgDriver, PgError, PgExecutor, PgPool};
@@ -109,9 +109,10 @@ async fn conformance() {
 /// A pooled connection whose transaction was dropped goes back dirty; the
 /// pool rolls it back before handing it out again.
 async fn dirty_connections_are_cleaned_on_return(url: &str) {
-    use rupa::AsyncTransactional;
     use rupa::ExprOps as _;
-    use rupa::{AsyncPool, PoolConfig};
+    use rupa::PoolConfig;
+    use rupa::asynchronous::Pool;
+    use rupa::asynchronous::Transactional;
     use rupa_conformance::Note;
 
     let pool = PgPool::connect(&DbConfig::new(url).pool(PoolConfig::default().max_size(1)))
@@ -156,7 +157,7 @@ async fn dirty_connections_are_cleaned_on_return(url: &str) {
 /// The async-drop strategy, observed directly: a dropped `PgTx` leaves the
 /// executor dirty until the rollback is sent.
 async fn dropped_tx_marks_the_connection_dirty(exec: &mut PgExecutor) {
-    use rupa::AsyncTransactional;
+    use rupa::asynchronous::Transactional;
 
     exec.clean().await.unwrap();
     exec.client().batch_execute(POSTGRES_DDL).await.unwrap();
@@ -193,8 +194,8 @@ async fn lock_timeout(exec: &PgExecutor) -> String {
 /// session wait inside an open transaction aborts that transaction, as
 /// documented.
 async fn lock_timeout_is_restored_exactly(exec: &PgExecutor, other: &PgExecutor) {
-    use rupa::AsyncTransaction as _;
-    use rupa::AsyncTransactional as _;
+    use rupa::asynchronous::Transaction as _;
+    use rupa::asynchronous::Transactional as _;
     use rupa::lock::LockNamespace;
     use rupa::lock::asynchronous::{Locking as _, SessionLocking as _};
     use rupa_conformance::deadline::{Deadline, LOCK_DEADLINE};
