@@ -8,10 +8,11 @@ use std::cell::Cell;
 use rupa_core::capability::key_of;
 use rupa_core::column::{ScalarCodec, column_meta};
 use rupa_core::ir::{BinOp, ColumnRef, ExprNode, Statement, TableRef};
+use rupa_core::sync::Executor;
 use rupa_core::{
-    Column, ColumnMeta, DatabaseError, Deletable, Engine, Entity, ExecError, Executor, Expect,
-    FromRow, Gettable, Immediate, KeyError, Outcome, Postgres, Query, Relation, ResultError, Row,
-    Scalar, TooLong, Value, VarChar, delete, get,
+    Column, ColumnMeta, DatabaseError, Deletable, Engine, Entity, ExecError, Expect, FromRow,
+    Gettable, Immediate, KeyError, Outcome, Postgres, Query, Relation, ResultError, Row, Scalar,
+    TooLong, Value, VarChar, delete, get,
 };
 
 /// The system allocator, counting the allocations of each thread.

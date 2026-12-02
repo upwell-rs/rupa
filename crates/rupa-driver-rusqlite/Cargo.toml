@@ -27,7 +27,7 @@ dynamic = ["pool", "rupa-core/dynamic", "rupa-core/async"]
 
 [dependencies]
 rupa-migrate = { workspace = true, optional = true }
-rupa-core.workspace = true
+rupa-core = { workspace = true, features = ["sync"] }
 rupa-sql.workspace = true
 thiserror.workspace = true
 rusqlite.workspace = true

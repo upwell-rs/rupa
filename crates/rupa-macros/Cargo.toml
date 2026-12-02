@@ -14,6 +14,8 @@ description = "Derive and attribute macros for RUPA"
 proc-macro = true
 
 [features]
+# Sync repository code; set by the `rupa` facade's `sync`.
+sync = []
 # `async fn` methods in `#[repository]`; set by the `rupa` facade's `async`.
 async = []
 

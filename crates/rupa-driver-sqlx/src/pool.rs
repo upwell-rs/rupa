@@ -33,9 +33,8 @@ use std::time::Duration;
 use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
-use rupa_core::exec::Awaited;
 use rupa_core::pool::deadpool::{self as glue, Expiry, Retention};
-use rupa_core::pool::{AsyncConnect, AsyncPool, Connect, OwnedAsyncTx, PoolStatus, Pooled};
+use rupa_core::pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, PoolStatus, Pooled};
 use rupa_core::tx::AsyncTxConnection;
 use sqlx::ConnectOptions as _;
 
@@ -263,12 +262,9 @@ impl<DB: PoolBackend> SqlxPool<DB> {
     }
 }
 
-impl<DB: PoolBackend> Connect for SqlxPool<DB> {
-    type Completion = Awaited;
-    type Connection = SqlxExecutor<DB>;
-}
-
 impl<DB: PoolBackend> AsyncConnect for SqlxPool<DB> {
+    type Connection = SqlxExecutor<DB>;
+
     async fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
         Self::connect(config).await
     }

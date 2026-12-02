@@ -31,10 +31,9 @@ use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
 use rupa_core::Postgres;
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
-use rupa_core::exec::Awaited;
 use rupa_core::exec::BoxFuture;
 use rupa_core::pool::deadpool::{self as glue, Expiry};
-use rupa_core::pool::{AsyncConnect, AsyncPool, Connect, OwnedAsyncTx, PoolStatus, Pooled};
+use rupa_core::pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, PoolStatus, Pooled};
 use rupa_core::tx::AsyncTxConnection;
 use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 use tokio_postgres::{NoTls, Socket};
@@ -233,12 +232,9 @@ impl AsyncPool for PgPool {
     }
 }
 
-impl Connect for PgPool {
-    type Completion = Awaited;
-    type Connection = PgExecutor;
-}
-
 impl AsyncConnect for PgPool {
+    type Connection = PgExecutor;
+
     async fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
         Self::connect(config).await
     }

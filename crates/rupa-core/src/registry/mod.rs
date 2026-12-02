@@ -16,7 +16,7 @@
 //!   it, and it opens owned, `'static` transactions for request-scoped use.
 //!
 //! Building is always async and fallible (one registry, not mirrored sync
-//! and async ones): sync drivers are served through [`Blocking`](crate::exec::Blocking).
+//! and async ones): sync drivers are served through [`Blocking`](crate::asynchronous::Blocking).
 //!
 //! # Several databases
 //!
@@ -181,7 +181,7 @@ impl fmt::Debug for Registry {
 
 /// Declares a sync driver's registry entry: a unit struct whose `connect`
 /// builds the driver's pool with `<pool>::connect(&DbConfig)` and serves it
-/// to async code through [`Blocking`](crate::exec::Blocking) (statements run
+/// to async code through [`Blocking`](crate::asynchronous::Blocking) (statements run
 /// on the calling thread).
 #[macro_export]
 #[doc(hidden)]
@@ -220,7 +220,7 @@ macro_rules! blocking_driver {
                 ::std::result::Result<$crate::registry::Database, $crate::error::ConnectError>,
             > {
                 let database = <$pool>::connect(config)
-                    .map(|pool| $crate::registry::Database::new($crate::exec::Blocking(pool)));
+                    .map(|pool| $crate::registry::Database::new($crate::asynchronous::Blocking(pool)));
 
                 ::std::boxed::Box::pin(::std::future::ready(database))
             }

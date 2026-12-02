@@ -10,33 +10,37 @@
 //! A transaction a connection opened is an [`OpenTransaction`] too: it
 //! ends with [`end_tx`](OpenTransaction::end_tx), committed or rolled back.
 //!
-//! These methods return a future. A sync connection (`Mode =`
-//! [`Immediate`]) returns futures that are already complete, so sync code
-//! takes their value with [`now`](crate::exec::now) and no runtime;
-//! an async one (`Mode = Awaited`) returns futures to `.await`. Nothing is
-//! boxed either way.
+//! These methods return a future. A sync connection (`Mode = Immediate`)
+//! returns futures that are already complete, so sync code takes their
+//! value with `now` and no runtime; an async one (`Mode = Awaited`) returns
+//! futures to `.await`. Nothing is boxed either way.
 //!
 //! Drivers do not implement this trait. It follows from the mode's own
-//! traits: [`Executor`](crate::exec::Executor) and [`Transactional`] for sync connections,
-//! `AsyncExecutor` and `AsyncTransactional` for async ones. Application code
-//! that knows its mode keeps using those directly: `pool.begin()?`,
-//! `tx.commit().await?`.
+//! traits, `Executor` and `Transactional` of the `sync` or the
+//! `asynchronous` module. Application code that knows its mode keeps using
+//! those directly: `pool.begin()?`, `tx.commit().await?`.
 
 mod borrowed;
 
-use std::future::{Future, ready};
+use std::future::Future;
+#[cfg(feature = "sync")]
+use std::future::ready;
 
+#[cfg(feature = "async")]
+use crate::asynchronous;
 use crate::dialect::Dialect;
-use crate::exec::{Engine, ExecError, Immediate, Outcome};
+#[cfg(feature = "async")]
+use crate::exec::Awaited;
+#[cfg(feature = "sync")]
+use crate::exec::Immediate;
+use crate::exec::{Engine, ExecError, Outcome};
 use crate::ir::Statement;
 use crate::query::Expect;
-use crate::tx::{Transaction, Transactional, TxOptions};
-#[cfg(feature = "async")]
-use crate::{
-    exec::{AsyncExecutor, Awaited},
-    tx::{AsyncTransaction, AsyncTransactional},
-};
+#[cfg(feature = "sync")]
+use crate::sync;
+use crate::tx::TxOptions;
 
+#[cfg(feature = "sync")]
 #[doc(hidden)]
 pub use borrowed::complete_dyn;
 #[cfg(feature = "async")]
@@ -47,10 +51,10 @@ pub use borrowed::{DynConnection, DynMode, RepoOn};
 /// Anything statements run on: a pool, a connection, a transaction, or a
 /// reference or smart pointer to one.
 ///
-/// `Mode` is [`Immediate`] when every future it returns is already complete,
+/// `Mode` is `Immediate` when every future it returns is already complete,
 /// and `Awaited` when they must be awaited.
 pub trait Connection {
-    /// [`Immediate`] for a sync connection, `Awaited` for an async one.
+    /// `Immediate` for a sync connection, `Awaited` for an async one.
     type Mode;
     /// The SQL dialect statements are rendered in.
     type Dialect: Dialect;
@@ -77,9 +81,9 @@ pub trait Connection {
     ) -> impl Future<Output = Result<Self::Tx<'_>, Self::Error>> + Send;
 }
 
-/// How engines of one mode are connections. Implemented by [`Immediate`] for
-/// transactional [`Executor`](crate::exec::Executor)s and by `Awaited` for
-/// transactional `AsyncExecutor`s; not public API.
+/// How engines of one mode are connections. Implemented by `Immediate` for
+/// transactional sync executors and by `Awaited` for transactional async
+/// ones; not public API.
 #[doc(hidden)]
 pub trait Mode<E: ?Sized>: Sized {
     /// The engine's dialect.
@@ -105,7 +109,8 @@ pub trait Mode<E: ?Sized>: Sized {
     ) -> impl Future<Output = Result<Self::Tx<'_>, Self::Error>> + Send;
 }
 
-impl<E: Transactional + ?Sized> Mode<E> for Immediate {
+#[cfg(feature = "sync")]
+impl<E: sync::Transactional + ?Sized> Mode<E> for Immediate {
     type Dialect = E::Dialect;
     type Error = E::Error;
     type Tx<'a>
@@ -130,9 +135,9 @@ impl<E: Transactional + ?Sized> Mode<E> for Immediate {
 }
 
 #[cfg(feature = "async")]
-impl<E: AsyncTransactional + ?Sized> Mode<E> for Awaited {
-    type Dialect = <E as AsyncExecutor>::Dialect;
-    type Error = <E as AsyncExecutor>::Error;
+impl<E: asynchronous::Transactional + ?Sized> Mode<E> for Awaited {
+    type Dialect = <E as asynchronous::Executor>::Dialect;
+    type Error = <E as asynchronous::Executor>::Error;
     type Tx<'a>
         = E::Tx<'a>
     where
@@ -143,14 +148,14 @@ impl<E: AsyncTransactional + ?Sized> Mode<E> for Awaited {
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
-        AsyncExecutor::execute(engine, statement, expect)
+        asynchronous::Executor::execute(engine, statement, expect)
     }
 
     fn begin_tx(
         engine: &E,
         options: TxOptions,
     ) -> impl Future<Output = Result<E::Tx<'_>, Self::Error>> + Send {
-        AsyncTransactional::begin_with(engine, options)
+        asynchronous::Transactional::begin_with(engine, options)
     }
 }
 
@@ -201,7 +206,7 @@ pub trait OpenTransaction: Connection + Sized {
     fn end_tx(self, end: TxEnd) -> impl Future<Output = Result<(), Self::Error>> + Send;
 }
 
-/// How open transactions of one mode end. Implemented by [`Immediate`] for
+/// How open transactions of one mode end. Implemented by `Immediate` for
 /// sync transactions and by `Awaited` for async ones; not public API.
 #[doc(hidden)]
 pub trait Ends<T>: Mode<T> {
@@ -209,7 +214,8 @@ pub trait Ends<T>: Mode<T> {
     fn end_tx(tx: T, end: TxEnd) -> impl Future<Output = Result<(), Self::Error>> + Send;
 }
 
-impl<T: Transaction + Transactional> Ends<T> for Immediate {
+#[cfg(feature = "sync")]
+impl<T: sync::Transaction + sync::Transactional> Ends<T> for Immediate {
     fn end_tx(tx: T, end: TxEnd) -> impl Future<Output = Result<(), T::Error>> + Send {
         ready(match end {
             TxEnd::Commit => tx.commit(),
@@ -219,8 +225,8 @@ impl<T: Transaction + Transactional> Ends<T> for Immediate {
 }
 
 #[cfg(feature = "async")]
-impl<T: AsyncTransaction + AsyncTransactional> Ends<T> for Awaited {
-    async fn end_tx(tx: T, end: TxEnd) -> Result<(), <T as AsyncExecutor>::Error> {
+impl<T: asynchronous::Transaction + asynchronous::Transactional> Ends<T> for Awaited {
+    async fn end_tx(tx: T, end: TxEnd) -> Result<(), <T as asynchronous::Executor>::Error> {
         match end {
             TxEnd::Commit => tx.commit().await,
             TxEnd::Rollback => tx.rollback().await,

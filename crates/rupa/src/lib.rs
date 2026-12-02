@@ -102,7 +102,7 @@ pub use rupa_core::exec::{ExecError, Executor, Immediate, now};
 pub use rupa_core::lock;
 #[cfg(feature = "async")]
 pub use rupa_core::pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, SingleConnection};
-pub use rupa_core::pool::{Connect, OwnedTx, Pool, PoolStatus, SyncConnect};
+pub use rupa_core::pool::{OwnedTx, Pool, PoolStatus, SyncConnect};
 #[cfg(feature = "dynamic")]
 pub use rupa_core::registry::{Database, Driver, Registry};
 #[cfg(feature = "async")]
