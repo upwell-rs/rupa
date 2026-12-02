@@ -22,7 +22,7 @@ async = []
 [dependencies]
 proc-macro2.workspace = true
 quote.workspace = true
-syn.workspace = true
+syn = { workspace = true, features = ["visit"] }
 
 [dev-dependencies]
 # `migrations` with both modes: the compile-fail proof that the memory

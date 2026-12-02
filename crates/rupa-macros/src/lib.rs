@@ -141,10 +141,30 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// tx.commit().await?;
 /// ```
 ///
-/// See the `rupa_macros::repository` module docs for the rules on receivers,
-/// sync and async repositories, errors and the options `static_dispatch` and
-/// `crate = path` (the root generated code names). Async methods
-/// return boxed futures by default, so the trait is dyn-compatible.
+/// Every repository trait is dyn-compatible: in the trait, an `async fn`
+/// returns a `RepoFuture<'rupa, Result<R, E>>` (every elided input lifetime
+/// becomes `'rupa`), so it works as `Arc<dyn Trait>`. `{Trait}Repo<C>` has
+/// inherent methods of the same names returning unboxed futures, so calls on
+/// a concrete repository don't box. Query methods can't be named like the
+/// repository type's own methods (`new`, `connection`, `into_connection`,
+/// `tx`, `open_tx`, `commit`, `rollback`).
+///
+/// On an `impl Trait for Type` block, `#[repository]` turns each `async fn`
+/// into the trait's `RepoFuture` signature, for hand-written implementations
+/// and mocks:
+///
+/// ```ignore
+/// #[repository]
+/// impl UserRepository for FakeUsers {
+///     async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError> {
+///         Ok(self.0.iter().find(|u| u.email == email).cloned())
+///     }
+/// }
+/// ```
+///
+/// The only option is `crate = path`, the root generated code names. See
+/// the `rupa_macros::repository` module docs for the rules on receivers,
+/// sync and async repositories and errors.
 ///
 /// Keep the trait so code using it still resolves; only the
 /// macro's own error is reported.

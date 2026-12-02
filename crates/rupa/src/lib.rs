@@ -114,6 +114,8 @@ pub use rupa_core::lock;
 pub use rupa_core::pool::PoolStatus;
 #[cfg(feature = "dynamic")]
 pub use rupa_core::registry::{Database, Driver, Registry};
+#[cfg(feature = "async")]
+pub use rupa_core::repo::RepoFuture;
 pub use rupa_core::security::{SecureTx, SecurityContext};
 pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{

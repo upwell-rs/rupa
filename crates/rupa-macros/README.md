@@ -46,15 +46,25 @@ and refuses every other attribute. `table!(.. as Row { .. })` also emits the row
 and makes the marker an alias of it, for migrations that read rows. See the
 migration guide for the rest of its grammar.
 
-Repositories are dyn-compatible by default: async methods return boxed
-futures, so the trait works as `Arc<dyn Trait>`, which DI frameworks inject.
-`#[repository(static_dispatch)]` opts into native, unboxed futures for a trait
-used only through its generated `Repo` type. Each trait gets one repository
+Repository traits are dyn-compatible, so they work as `Arc<dyn Trait>`, which
+DI frameworks inject. In the trait, an `async fn` returns
+`RepoFuture<'rupa, Result<R, E>>`, one boxed `Send` future, and every elided
+input lifetime of the method becomes `'rupa`. Each trait gets one repository
 type, `{Trait}Repo<C>`, over any `Connection` `C`; query methods take `&self`.
-`repo.open_tx(options)` branches the repository into a transaction and
-`repo.tx(&tx)` puts it on an open one. A dyn-compatible trait also gains `tx`,
-returning a `RepoOn` that borrows the connection, so `Arc<dyn Trait>` runs on
-a transaction without allocating a repository.
+`{Trait}Repo<C>` also has inherent methods of the same names that return
+unboxed `impl Future + Send`, so calls on a concrete repository don't box;
+only calls through the trait do. `repo.open_tx(options)` branches the
+repository into a transaction and `repo.tx(&tx)` puts it on an open one. The
+trait also gains `tx`, returning a `RepoOn` that borrows the connection, so
+`Arc<dyn Trait>` runs on a transaction without allocating a repository. A
+query method can't be named like one of the repository type's own methods:
+`new`, `connection`, `into_connection`, `tx`, `open_tx`, `commit` or
+`rollback`.
+
+On an `impl Trait for Type` block, `#[repository]` rewrites each `async fn`
+into the trait's `RepoFuture` signature, so hand-written implementations and
+mocks write `async fn`; without it, they return `RepoFuture::new(async move
+{ .. })`. There it takes no option except `crate = path`.
 
 Generated code names `::rupa`. Every macro takes `crate = path` to name
 `path` instead: `rupa::core` for a crate that depends on `rupa-core` directly,

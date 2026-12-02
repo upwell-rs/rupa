@@ -19,8 +19,8 @@ use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarg
 use super::counter::{Measured, measure};
 use super::model::{
     AsyncMembers, AsyncMembersRepo, HANDLES_SQLITE_DDL, Handle, Handles, HandlesRepo, MEMBERS,
-    MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, SEATS_SQLITE_DDL, Seat, StaticMembers,
-    StaticMembersRepo, handle_name, handles, member_fields, members, seats,
+    MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, SEATS_SQLITE_DDL, Seat, StaticMembersRepo,
+    handle_name, handles, member_fields, members, seats,
 };
 
 /// One measured operation and its state.
@@ -310,8 +310,9 @@ fn memory_db(rows: usize) -> MemoryDb {
     db
 }
 
-/// The memory backend through an async repository: unboxed futures against
-/// an `Arc<dyn Trait>` with boxed ones. The backend scans the table, so it
+/// The memory backend through an async repository: the concrete
+/// repository's inherent, unboxed futures against an `Arc<dyn Trait>`'s
+/// `RepoFuture`. The backend scans the table, so it
 /// runs on one row, plus once on every seeded row to show what a scan costs.
 pub fn memory() -> Vec<Case> {
     let static_repo = StaticMembersRepo::new(memory_db(1).into_async());

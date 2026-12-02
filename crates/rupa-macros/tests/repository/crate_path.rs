@@ -53,8 +53,8 @@ pub trait AsyncLabels: Send + Sync {
     async fn colored(&self, color: &str) -> Result<Vec<Label>, DatabaseError>;
 }
 
-/// An async repository with unboxed futures.
-#[repository(crate = rupa::core, static_dispatch)]
+/// An async repository used through its concrete type: unboxed futures.
+#[repository(crate = rupa::core)]
 pub trait StaticLabels {
     #[query(get)]
     async fn get(&self, id: i64) -> Result<Option<Label>, DatabaseError>;

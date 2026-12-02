@@ -1,0 +1,5 @@
+error: `#[repository]` on an impl block needs a trait impl: `impl Trait for Type`
+ --> tests/ui/repo_impl_not_trait_impl.rs:8:6
+  |
+8 | impl Fake {
+  |      ^^^^

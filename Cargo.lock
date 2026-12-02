@@ -2755,6 +2755,7 @@ dependencies = [
  "chrono",
  "deadpool",
  "futures-util",
+ "pin-project-lite",
  "r2d2",
  "rupa-core",
  "rust_decimal",
