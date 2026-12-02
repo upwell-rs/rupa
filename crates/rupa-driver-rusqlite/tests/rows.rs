@@ -2,13 +2,17 @@
 //! across threads, what a stream dropped early leaves behind, and the typed
 //! errors a stream fails with.
 
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::Duration;
 
 use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
 use rupa::sync::{Pool, Portal, Transaction, Transactional, TxConnection};
 use rupa::{PoolConfig, TxError};
-use rupa_conformance::{NewNote, Note, SQLITE_ATTACH, SQLITE_DDL, SyncHarness};
+use rupa_conformance::{NewNote, Note, SQLITE_ATTACH, SQLITE_DDL, SyncHarness, SyncPause};
 use rupa_driver_rusqlite::{SqliteError, SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
 use rusqlite::{Connection, OpenFlags};
 
@@ -118,6 +122,99 @@ fn another_thread_is_refused_while_a_stream_is_open() {
         select::<Note>().all().execute(&exec).expect("free").len(),
         2
     );
+}
+
+/// Set by [`waiting`] once a statement waits for a lock, cleared by
+/// [`Locked::hold`].
+static WAITING: AtomicBool = AtomicBool::new(false);
+
+/// A busy handler that records the wait and retries every millisecond,
+/// until the lock is released (or the case's deadline ends the process).
+fn waiting(_attempts: i32) -> bool {
+    WAITING.store(true, Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(1));
+
+    true
+}
+
+/// A statement SQLite holds at the exclusive lock another connection keeps
+/// on the `conformance` file.
+struct Locked(Mutex<Connection>);
+
+impl SyncPause<SqliteExecutor> for Locked {
+    fn hold(&self) {
+        WAITING.store(false, Ordering::SeqCst);
+        self.0
+            .lock()
+            .expect("the holder")
+            .execute_batch("BEGIN EXCLUSIVE")
+            .expect("locked");
+    }
+
+    fn statement(&self, exec: &SqliteExecutor) {
+        select::<Note>()
+            .all()
+            .execute(exec)
+            .expect("reads once the lock is released");
+    }
+
+    fn wait_until_paused(&self) {
+        while !WAITING.load(Ordering::SeqCst) {
+            thread::yield_now();
+        }
+    }
+
+    fn release(&self) {
+        self.0
+            .lock()
+            .expect("the holder")
+            .execute_batch("COMMIT")
+            .expect("released");
+    }
+}
+
+/// The `conformance` database file, removed with its journal when the test
+/// ends.
+struct TempDb(PathBuf);
+
+impl TempDb {
+    fn remove(&self) {
+        for suffix in ["", "-journal"] {
+            // A file that was never created has nothing to remove.
+            let _ = std::fs::remove_file(format!("{}{suffix}", self.0.display()));
+        }
+    }
+}
+
+impl Drop for TempDb {
+    fn drop(&mut self) {
+        self.remove();
+    }
+}
+
+/// The busy contract across threads (`rupa_conformance::busy_sync`): a
+/// stream waits for the statements that passed their busy check, one of
+/// them held at a lock inside SQLite, and later statements fail at once.
+#[test]
+fn a_stream_waits_for_the_statements_that_passed_their_check() {
+    let db = TempDb(std::env::temp_dir().join(format!("rupa-rows-busy-{}.db", std::process::id())));
+    let attach = format!("ATTACH DATABASE '{}' AS conformance", db.0.display());
+
+    db.remove();
+
+    let mut exec = SqliteExecutor::open_in_memory().expect("open");
+
+    exec.connection().execute_batch(&attach).expect("attach");
+    exec.connection().execute_batch(SQLITE_DDL).expect("schema");
+    exec.connection()
+        .busy_handler(Some(waiting))
+        .expect("busy handler");
+
+    let holder = Connection::open(&db.0).expect("open the holder");
+
+    rupa_conformance::busy_sync(&exec, exec.gate(), &Locked(Mutex::new(holder)), |e| {
+        matches!(e, SqliteError::Tx(TxError::Busy))
+    });
 }
 
 /// A large result dropped after its first row: the statement is reset, so

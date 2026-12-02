@@ -1,14 +1,18 @@
 //! Streamed results on a real Postgres: the shared `rows_*` cases, the
 //! server-side cursor batches inside a transaction are fetched through,
-//! and the driver's own error a stream fails with.
+//! the driver's own error a stream fails with, from the query itself or
+//! from a later `FETCH`, and the busy contract across threads.
 
 use std::num::NonZeroUsize;
+use std::sync::Mutex;
+use std::thread;
 
 use postgres::error::SqlState;
+use rupa::TxError;
 use rupa::core::{ResultError, Row, SqlType, Value};
 use rupa::prelude::*;
 use rupa::sync::{Executor, Portal, Transaction, Transactional, TxConnection};
-use rupa_conformance::{NewNote, Note, POSTGRES_DDL, SyncHarness};
+use rupa_conformance::{NewNote, Note, POSTGRES_DDL, SyncHarness, SyncPause};
 use rupa_driver_postgres::{PgError, PgExecutor};
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
@@ -117,6 +121,77 @@ fn rows() {
     a_lazy_result_dropped_early_leaves_the_connection_clean(&h.0);
     h.reset();
     a_failure_mid_stream_is_the_drivers_error(&h.0);
+    a_failed_fetch_is_the_drivers_error(&h.0, &mut observer, pid);
+    h.reset();
+
+    let pause = Advisory {
+        holder: Mutex::new(&mut observer),
+        pid,
+    };
+
+    rupa_conformance::busy_sync(&h.0, h.0.gate(), &pause, |e| {
+        matches!(e, PgError::Tx(TxError::Busy))
+    });
+}
+
+/// A row whose columns are not read.
+struct Done;
+
+impl FromRow for Done {
+    fn from_row(_: &dyn Row) -> Result<Self, ResultError> {
+        Ok(Done)
+    }
+}
+
+/// A statement PostgreSQL holds at an advisory lock another session, the
+/// holder, keeps. `pid` is the executor's session.
+struct Advisory<'o> {
+    holder: Mutex<&'o mut postgres::Client>,
+    pid: i32,
+}
+
+impl SyncPause<PgExecutor> for Advisory<'_> {
+    fn hold(&self) {
+        self.holder
+            .lock()
+            .expect("the holder")
+            .batch_execute("SELECT pg_advisory_lock(4242)")
+            .expect("locked");
+    }
+
+    fn statement(&self, exec: &PgExecutor) {
+        raw()
+            .sql("SELECT pg_advisory_xact_lock(4242)")
+            .rows::<Vec<Done>>()
+            .execute(exec)
+            .expect("locks once released");
+    }
+
+    fn wait_until_paused(&self) {
+        let mut holder = self.holder.lock().expect("the holder");
+        let waits = |holder: &mut postgres::Client| -> bool {
+            holder
+                .query_one(
+                    "SELECT wait_event_type IS NOT DISTINCT FROM 'Lock' \
+                     FROM pg_stat_activity WHERE pid = $1",
+                    &[&self.pid],
+                )
+                .expect("the session is listed")
+                .get(0)
+        };
+
+        while !waits(&mut holder) {
+            thread::yield_now();
+        }
+    }
+
+    fn release(&self) {
+        self.holder
+            .lock()
+            .expect("the holder")
+            .batch_execute("SELECT pg_advisory_unlock(4242)")
+            .expect("unlocked");
+    }
 }
 
 /// Inside a transaction, batches come from `FETCH` on a declared cursor,
@@ -226,8 +301,9 @@ fn divided_by_zero<T>(item: &Result<T, PgError>) -> bool {
 
 /// A failure mid-stream is the stream's last item, as the error the
 /// buffered path returns: `PgError::Db` with the server's SQLSTATE, read
-/// lazily outside a transaction and from a declared cursor's `FETCH`
-/// inside one.
+/// lazily outside a transaction and inside one. Raw SQL is no `select`, so
+/// it declares no cursor: its batches are grouped on the client (a failed
+/// `FETCH` is [`a_failed_fetch_is_the_drivers_error`]).
 fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
     let query = || raw().sql(DIVIDES_BY_ZERO).rows::<Vec<Count>>();
     let buffered = query().execute(exec);
@@ -247,9 +323,62 @@ fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
     assert_eq!(declared.len(), 2, "one batch, then the error: {declared:?}");
     assert!(
         matches!(&declared[0], Ok(batch) if *batch == [Count(0), Count(1)]),
-        "the first FETCH reads two rows: {declared:?}"
+        "the rows before the failure form the first batch: {declared:?}"
     );
     assert!(divided_by_zero(&declared[1]), "{declared:?}");
     tx.rollback().expect("roll back the failed transaction");
-    assert_eq!(open_cursors(exec), 0);
+    assert_eq!(open_cursors(exec), 0, "no cursor was declared");
+}
+
+/// A view whose `x` divides by zero on the row `n = 3`, its fourth: read
+/// two rows at a time, the first `FETCH` succeeds and the second fails.
+const QUOTIENTS: &str = "CREATE OR REPLACE VIEW quotients AS \
+     SELECT n::int8 AS n, (1 / (3 - n))::int8 AS x FROM generate_series(0, 5) AS n";
+
+/// A row of the `quotients` view.
+#[derive(Debug, PartialEq, Entity)]
+#[entity(table = "quotients")]
+struct Quotient {
+    #[id]
+    n: i64,
+    x: i64,
+}
+
+/// A `select` read in batches inside a transaction comes from a declared
+/// cursor; a later `FETCH` that fails is the stream's last item, as
+/// `PgError::Db` with the server's SQLSTATE, after the batch fetched before
+/// it. The rollback closes the cursor.
+fn a_failed_fetch_is_the_drivers_error(
+    exec: &PgExecutor,
+    observer: &mut postgres::Client,
+    pid: i32,
+) {
+    observer.batch_execute(QUOTIENTS).expect("create the view");
+
+    let tx = exec.begin().expect("begin");
+    let mut open = tx.rows(select::<Quotient>().batches(TWO));
+    let first = open.next().expect("a first batch");
+    let first_from = last_statement(observer, pid);
+    let failed = open.next().expect("the error is an item");
+    let failed_in = last_statement(observer, pid);
+    let after = open.next();
+
+    assert!(
+        matches!(&first, Ok(batch) if *batch == [Quotient { n: 0, x: 0 }, Quotient { n: 1, x: 0 }]),
+        "{first:?}"
+    );
+    assert!(
+        first_from.starts_with("FETCH 2 FROM \"rupa_"),
+        "the first batch is fetched from a declared cursor: {first_from}"
+    );
+    assert!(divided_by_zero(&failed), "{failed:?}");
+    assert!(
+        failed_in.starts_with("FETCH 2 FROM \"rupa_"),
+        "the next FETCH fails: {failed_in}"
+    );
+    assert!(after.is_none(), "the error is the last item");
+
+    drop(open);
+    tx.rollback().expect("roll back the failed transaction");
+    assert_eq!(open_cursors(exec), 0, "the rollback closed the cursor");
 }

@@ -31,8 +31,10 @@
 //! A streamed result borrows its connection until it is dropped or read to
 //! the end. Meanwhile every other statement on that connection, a second
 //! stream included, fails at once with
-//! [`TxError::Busy`](crate::error::TxError::Busy): nothing waits, so nothing
-//! deadlocks. A connection shared between threads fails their statements
+//! [`TxError::Busy`](crate::error::TxError::Busy): nothing waits for the
+//! result, so nothing deadlocks. A statement that had already started on
+//! another thread or task finishes first: the result waits for it before it
+//! sends anything. A connection shared between threads fails their statements
 //! too, so stream on a transaction or a checked-out connection. Pools do not
 //! stream themselves (`pool.begin()?.rows(query)` does).
 //!

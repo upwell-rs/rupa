@@ -44,8 +44,9 @@ self_cell!(
 /// iterates: SQLite runs in process, so each row is computed when it is
 /// asked for, and batches are grouped on the client. It holds the
 /// connection's lock while it lives, and the executor's other statements
-/// fail with `TxError::Busy` (on any thread: they check before they wait
-/// for the lock).
+/// fail with `TxError::Busy` on any thread, without waiting. Statements
+/// that passed their busy check before it opened finish first: it waits
+/// for them before it takes the lock.
 ///
 /// Dropped early, it resets the statement, which ends its read at once;
 /// nothing is owed.
@@ -54,8 +55,8 @@ self_cell!(
 /// straight from SQLite's buffer when it is read, without an intermediate
 /// copy.
 pub struct SqliteCursor<'c> {
-    _reading: Reading<'c>,
     rows: Stepping<'c>,
+    _reading: Reading<'c>,
 }
 
 impl RowCursor for SqliteCursor<'_> {
@@ -106,8 +107,11 @@ impl Portal for SqliteExecutor {
         #[cfg(feature = "migrations")]
         self.migration.outside_run()?;
 
-        let conn = self.lock()?;
-        let reading = self.reading.enter()?;
+        let reading = self.gate.read()?;
+
+        self.gate.wait_idle();
+
+        let conn = self.raw_lock();
 
         self.clean_on(&conn)?;
 
@@ -122,8 +126,8 @@ impl Portal for SqliteExecutor {
         })?;
 
         Ok(SqliteCursor {
-            _reading: reading,
             rows,
+            _reading: reading,
         })
     }
 }

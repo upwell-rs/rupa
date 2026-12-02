@@ -1,10 +1,11 @@
 //! The per-connection transaction state drivers embed: the rollback a
-//! dropped transaction owes, whether the top-level transaction is open, and
-//! whether a streamed result is reading.
+//! dropped transaction owes and whether the top-level transaction is open.
+//! Whether a streamed result is reading is the [`Gate`](super::Gate)'s.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use super::rollback_to;
+#[cfg(any(feature = "sync", feature = "async"))]
 use crate::error::TxError;
 use crate::ir::TxStatement;
 use crate::lock::LockState;
@@ -140,7 +141,7 @@ impl Default for PendingRollback {
 /// A transaction or savepoint opens only at the innermost depth, one per
 /// level: a second `BEGIN` would commit (MySQL) or join (Postgres) the
 /// first, and two sibling savepoints would share one name, so either fails
-/// with [`TxError::AlreadyOpen`].
+/// with [`TxError::AlreadyOpen`](crate::error::TxError::AlreadyOpen).
 #[derive(Debug, Default)]
 pub struct TxSlot(AtomicU32);
 
@@ -189,72 +190,5 @@ impl Claim<'_> {
 impl Drop for Claim<'_> {
     fn drop(&mut self) {
         self.slot.release(self.depth);
-    }
-}
-
-/// Whether a streamed result is reading on a connection, for drivers to
-/// embed: the busy contract of `Portal::rows`. While a result is open, every
-/// other statement on the connection fails at once with [`TxError::Busy`]
-/// instead of waiting on a lock the result holds, which would deadlock on
-/// the same thread or task.
-///
-/// A driver calls [`check`](Self::check) before every statement, including
-/// transaction-control and lock statements, and holds the [`Reading`] guard
-/// [`enter`](Self::enter) returns in its cursor. The check is one atomic
-/// load, with no allocation.
-///
-/// `check` then running the statement is check-then-act: on its own, the
-/// slot cannot stop a statement that passed `check` from running while
-/// another thread's cursor opens and reads. So a driver calls `check` and
-/// runs the statement under the same connection lock that its cursor takes
-/// `enter` under and holds while it reads: a statement either sees the slot
-/// busy or finishes before the cursor opens. The one exception is a cursor
-/// that copies its whole result when it opens, like the memory driver's
-/// snapshot: it reads nothing from the connection afterwards, so a
-/// statement that slips past `check` cannot interleave with it.
-#[derive(Debug, Default)]
-pub struct ReadSlot(AtomicBool);
-
-impl ReadSlot {
-    /// A connection with no result open.
-    pub const fn new() -> Self {
-        Self(AtomicBool::new(false))
-    }
-
-    /// `Err(TxError::Busy)` while a streamed result is open. Call it under
-    /// the connection lock the statement then runs under; see the
-    /// [type docs](Self).
-    pub fn check(&self) -> Result<(), TxError> {
-        match self.0.load(Ordering::Relaxed) {
-            true => Err(TxError::Busy),
-            false => Ok(()),
-        }
-    }
-
-    /// Marks the connection busy until the returned guard is dropped;
-    /// `Err(TxError::Busy)` if a result is open already.
-    pub fn enter(&self) -> Result<Reading<'_>, TxError> {
-        self.0
-            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .map_err(|_| TxError::Busy)?;
-
-        Ok(Reading(self))
-    }
-
-    /// Whether a streamed result is open.
-    pub fn is_reading(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
-    }
-}
-
-/// A streamed result reading on a connection, from [`ReadSlot::enter`]:
-/// the connection is busy until it is dropped.
-#[must_use = "the connection is busy only while the guard lives"]
-#[derive(Debug)]
-pub struct Reading<'s>(&'s ReadSlot);
-
-impl Drop for Reading<'_> {
-    fn drop(&mut self) {
-        self.0.0.store(false, Ordering::Release);
     }
 }

@@ -4,7 +4,10 @@
 //! fetched through, whose `CLOSE` a dropped stream leaves owed; and the
 //! driver's own error a stream fails with.
 
+use std::cell::Cell;
+use std::future::poll_fn;
 use std::num::NonZeroUsize;
+use std::task::Poll;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -334,32 +337,208 @@ async fn postgres() {
     h.reset().await;
     a_dropped_cursor_is_closed_by_the_next_statement(&h.exec).await;
     h.reset().await;
-    a_failed_fetch_is_the_drivers_error(&h.exec).await;
+    a_failed_fetch_is_the_drivers_error(&h.exec, &mut observer).await;
+    h.reset().await;
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        a_stream_waits_for_the_statements_that_passed_their_check(&h.exec, &mut observer),
+    )
+    .await
+    .expect("nothing deadlocks");
 }
 
-/// A declared cursor's `FETCH` that fails is the stream's last item, as
-/// PostgreSQL's own error, after the batch fetched before it.
-async fn a_failed_fetch_is_the_drivers_error(exec: &PgExecutor) {
-    let tx = exec.begin().await.expect("begin");
-    let declared: Vec<_> = tx
-        .rows(raw().sql(PG_FAILS.sql).rows::<Vec<Count>>().batches(TWO))
-        .collect()
-        .await;
+/// A row whose columns are not read.
+struct Done;
 
-    assert_eq!(declared.len(), 2, "one batch, then the error: {declared:?}");
+impl FromRow for Done {
+    fn from_row(_: &dyn Row) -> Result<Self, ResultError> {
+        Ok(Done)
+    }
+}
+
+/// Resolves once `condition` holds, polling it each time the task is.
+async fn until(condition: impl Fn() -> bool) {
+    poll_fn(|cx| {
+        if condition() {
+            return Poll::Ready(());
+        }
+
+        cx.waker().wake_by_ref();
+
+        Poll::Pending
+    })
+    .await;
+}
+
+/// The busy contract across futures, on one task: the async counterpart
+/// of `rupa_conformance::busy_sync`.
+///
+/// 1. A statement, P, waits inside PostgreSQL for an advisory lock the
+///    observer holds, with the connection locked.
+/// 2. An insert, W, passes its busy check and waits for the connection.
+/// 3. A stream opens: it waits for P and W, without the connection.
+/// 4. A statement started now fails at once, though P still runs.
+/// 5. Released, P and W finish, then the stream reads, W's note included.
+///    Holding the stream, its future waits for W's answer (had W waited
+///    for the stream, this would deadlock), and a later statement fails.
+///
+/// Two notes are inserted first, so the stream is still open after its
+/// first row. One task polls them all, so W's count and check happen in
+/// one poll: unlike on threads, W always passes its check before the
+/// stream enters.
+async fn a_stream_waits_for_the_statements_that_passed_their_check(
+    exec: &PgExecutor,
+    observer: &mut Observer,
+) {
+    add(exec, 2).await;
+
+    let before = select::<Note>()
+        .all()
+        .execute(exec)
+        .await
+        .expect("counted")
+        .len();
+    let gate = exec.gate();
+    let paused = Cell::new(false);
+    let answer = Cell::new(None);
+
+    observer.advisory("SELECT pg_advisory_lock(4242)").await;
+
+    let statement = async {
+        raw()
+            .sql("SELECT pg_advisory_xact_lock(4242)")
+            .rows::<Vec<Done>>()
+            .execute(exec)
+            .await
+            .expect("locks once released");
+    };
+    let writer = async {
+        let note = NewNote {
+            title: "waiting".into(),
+            pinned: false,
+        };
+
+        until(|| paused.get()).await;
+        answer.set(Some(
+            insert::<Note>().value(&note).affected().execute(exec).await,
+        ));
+    };
+    let reader = async {
+        until(|| gate.running() == 2).await;
+
+        let mut open = exec.rows(every_note());
+        let first = open.next().await;
+
+        let waited_for = poll_fn(|cx| match answer.take() {
+            Some(answered) => Poll::Ready(answered),
+            None => {
+                cx.waker().wake_by_ref();
+
+                Poll::Pending
+            }
+        })
+        .await;
+        let later = select::<Note>().all().execute(exec).await.map(drop);
+        let read = usize::from(first.is_some_and(|note| note.is_ok())) + open.count().await;
+
+        (waited_for, later, read)
+    };
+    let control = async {
+        while !observer.waits_for_a_lock().await {
+            tokio::task::yield_now().await;
+        }
+
+        paused.set(true);
+        until(|| gate.is_reading()).await;
+
+        let refused = select::<Note>().all().execute(exec).await.map(drop);
+
+        observer.advisory("SELECT pg_advisory_unlock(4242)").await;
+
+        refused
+    };
+    let ((), (), (waited_for, later, read), refused) =
+        futures_util::future::join4(statement, writer, reader, control).await;
+
     assert!(
-        matches!(&declared[0], Ok(batch) if *batch == [Count(0), Count(1)]),
-        "the first FETCH reads two rows: {declared:?}"
+        matches!(refused, Err(SqlxError::Tx(TxError::Busy))),
+        "a statement after the stream entered fails at once: {refused:?}"
+    );
+    assert!(
+        matches!(later, Err(SqlxError::Tx(TxError::Busy))),
+        "a statement while the stream is open fails at once: {later:?}"
+    );
+    assert!(
+        matches!(waited_for, Ok(1)),
+        "the statement that passed its check ran: {waited_for:?}"
     );
     assert_eq!(
-        database_code(&declared[1]).as_deref(),
-        Some(PG_FAILS.code),
-        "{declared:?}"
+        read,
+        before + 1,
+        "the stream read after the statement finished"
     );
+}
+
+/// A view whose `x` divides by zero on the row `n = 3`, its fourth: read
+/// two rows at a time, the first `FETCH` succeeds and the second fails.
+const QUOTIENTS: &str = "CREATE OR REPLACE VIEW quotients AS \
+     SELECT n::int8 AS n, (1 / (3 - n))::int8 AS x FROM generate_series(0, 5) AS n";
+
+/// A row of the `quotients` view.
+#[derive(Debug, PartialEq, Entity)]
+#[entity(table = "quotients")]
+struct Quotient {
+    #[id]
+    n: i64,
+    x: i64,
+}
+
+/// A `select` read in batches inside a transaction comes from a declared
+/// cursor; a later `FETCH` that fails is the stream's last item, as
+/// PostgreSQL's own error (`SqlxError::Db`, SQLSTATE `22012`), after the
+/// batch fetched before it. The rollback closes the cursor.
+///
+/// Raw SQL is no `select` and declares no cursor, so the query is the
+/// DSL's, over a view that fails on its fourth row.
+async fn a_failed_fetch_is_the_drivers_error(exec: &PgExecutor, observer: &mut Observer) {
+    exec.script(QUOTIENTS).await.expect("create the view");
+
+    let tx = exec.begin().await.expect("begin");
+    let mut open = tx.rows(select::<Quotient>().batches(TWO));
+    let first = open.next().await.expect("a first batch");
+    let first_from = observer.last_statement().await;
+    let failed = open.next().await.expect("the error is an item");
+    let failed_in = observer.last_statement().await;
+    let after = open.next().await;
+
+    assert!(
+        matches!(&first, Ok(batch) if *batch == [Quotient { n: 0, x: 0 }, Quotient { n: 1, x: 0 }]),
+        "{first:?}"
+    );
+    assert!(
+        first_from.starts_with("FETCH 2 FROM \"rupa_"),
+        "the first batch is fetched from a declared cursor: {first_from}"
+    );
+    assert_eq!(
+        database_code(&failed).as_deref(),
+        Some(PG_FAILS.code),
+        "{failed:?}"
+    );
+    assert!(
+        failed_in.starts_with("FETCH 2 FROM \"rupa_"),
+        "the next FETCH fails: {failed_in}"
+    );
+    assert!(after.is_none(), "the error is the last item");
+
+    drop(open);
     tx.rollback()
         .await
         .expect("roll back the failed transaction");
-    assert_eq!(open_cursors(exec).await, 0);
+    assert_eq!(
+        open_cursors(exec).await,
+        0,
+        "the rollback closed the cursor"
+    );
 }
 
 #[tokio::test]
@@ -520,6 +699,25 @@ impl Observer {
             .fetch_one(&mut self.conn)
             .await
             .expect("the session is listed")
+    }
+
+    /// Whether the watched session waits for a lock.
+    async fn waits_for_a_lock(&mut self) -> bool {
+        rupa_driver_sqlx::sqlx::query_scalar(
+            "SELECT wait_event_type IS NOT DISTINCT FROM 'Lock' FROM pg_stat_activity WHERE pid = $1",
+        )
+        .bind(self.pid)
+        .fetch_one(&mut self.conn)
+        .await
+        .expect("the session is listed")
+    }
+
+    /// Takes or releases an advisory lock on the observer's own session.
+    async fn advisory(&mut self, sql: &'static str) {
+        rupa_driver_sqlx::sqlx::query(sql)
+            .execute(&mut self.conn)
+            .await
+            .expect("the advisory lock statement runs");
     }
 }
 

@@ -1,7 +1,7 @@
 //! Streamed results on a real Postgres: the shared `rows_*` cases, the
 //! server-side cursor batches inside a transaction are fetched through,
 //! whose `CLOSE` a dropped stream leaves owed, and the driver's own error a
-//! stream fails with.
+//! stream fails with, from the query itself or from a later `FETCH`.
 
 use std::num::NonZeroUsize;
 
@@ -145,6 +145,7 @@ async fn rows() {
     a_lazy_result_dropped_early_leaves_the_connection_clean(&h.0).await;
     h.reset().await;
     a_failure_mid_stream_is_the_drivers_error(&h.0).await;
+    a_failed_fetch_is_the_drivers_error(&h.0, &observer).await;
     a_column_read_failure_is_a_structured_row_error(&h.0).await;
 }
 
@@ -360,8 +361,9 @@ fn divided_by_zero<T>(item: &Result<T, PgError>) -> bool {
 
 /// A failure mid-stream is the stream's last item, as the error the
 /// buffered path returns: `PgError::Db` with the server's SQLSTATE, read
-/// lazily outside a transaction and from a declared cursor's `FETCH`
-/// inside one.
+/// lazily outside a transaction and inside one. Raw SQL is no `select`, so
+/// it declares no cursor: its batches are grouped on the client (a failed
+/// `FETCH` is [`a_failed_fetch_is_the_drivers_error`]).
 async fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
     let query = || raw().sql(DIVIDES_BY_ZERO).rows::<Vec<Count>>();
     let buffered = query().execute(exec).await;
@@ -381,11 +383,69 @@ async fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
     assert_eq!(declared.len(), 2, "one batch, then the error: {declared:?}");
     assert!(
         matches!(&declared[0], Ok(batch) if *batch == [Count(0), Count(1)]),
-        "the first FETCH reads two rows: {declared:?}"
+        "the rows before the failure form the first batch: {declared:?}"
     );
     assert!(divided_by_zero(&declared[1]), "{declared:?}");
     tx.rollback()
         .await
         .expect("roll back the failed transaction");
-    assert_eq!(open_cursors(exec).await, 0);
+    assert_eq!(open_cursors(exec).await, 0, "no cursor was declared");
+}
+
+/// A view whose `x` divides by zero on the row `n = 3`, its fourth: read
+/// two rows at a time, the first `FETCH` succeeds and the second fails.
+const QUOTIENTS: &str = "CREATE OR REPLACE VIEW quotients AS \
+     SELECT n::int8 AS n, (1 / (3 - n))::int8 AS x FROM generate_series(0, 5) AS n";
+
+/// A row of the `quotients` view.
+#[derive(Debug, PartialEq, Entity)]
+#[entity(table = "quotients")]
+struct Quotient {
+    #[id]
+    n: i64,
+    x: i64,
+}
+
+/// A `select` read in batches inside a transaction comes from a declared
+/// cursor; a later `FETCH` that fails is the stream's last item, as
+/// `PgError::Db` with the server's SQLSTATE, after the batch fetched before
+/// it. The rollback closes the cursor.
+async fn a_failed_fetch_is_the_drivers_error(exec: &PgExecutor, observer: &Observer) {
+    exec.client()
+        .batch_execute(QUOTIENTS)
+        .await
+        .expect("create the view");
+
+    let tx = exec.begin().await.expect("begin");
+    let mut open = tx.rows(select::<Quotient>().batches(TWO));
+    let first = open.next().await.expect("a first batch");
+    let first_from = last_statement(observer).await;
+    let failed = open.next().await.expect("the error is an item");
+    let failed_in = last_statement(observer).await;
+    let after = open.next().await;
+
+    assert!(
+        matches!(&first, Ok(batch) if *batch == [Quotient { n: 0, x: 0 }, Quotient { n: 1, x: 0 }]),
+        "{first:?}"
+    );
+    assert!(
+        first_from.starts_with("FETCH 2 FROM \"rupa_"),
+        "the first batch is fetched from a declared cursor: {first_from}"
+    );
+    assert!(divided_by_zero(&failed), "{failed:?}");
+    assert!(
+        failed_in.starts_with("FETCH 2 FROM \"rupa_"),
+        "the next FETCH fails: {failed_in}"
+    );
+    assert!(after.is_none(), "the error is the last item");
+
+    drop(open);
+    tx.rollback()
+        .await
+        .expect("roll back the failed transaction");
+    assert_eq!(
+        open_cursors(exec).await,
+        0,
+        "the rollback closed the cursor"
+    );
 }

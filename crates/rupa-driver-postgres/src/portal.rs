@@ -33,8 +33,9 @@ self_cell!(
 
 /// A streamed result on a [`PgExecutor`], read as the caller iterates. It
 /// holds the client's lock while it lives, and the executor's other
-/// statements fail with `TxError::Busy` (on any thread: they check before
-/// they wait for the lock).
+/// statements fail with `TxError::Busy` on any thread, without waiting.
+/// Statements that passed their busy check before it opened finish first:
+/// it waits for them before it takes the lock.
 ///
 /// - **Batches inside a transaction** are fetched through a server-side
 ///   cursor (`DECLARE … NO SCROLL CURSOR`, then `FETCH n` per batch), which
@@ -44,9 +45,9 @@ self_cell!(
 ///   still sent by the server; the client discards it before the next
 ///   statement's answer, so nothing is owed.
 pub struct PgCursor<'c> {
-    _reading: Reading<'c>,
     rows: Rows<'c>,
     current: Option<PgRow>,
+    _reading: Reading<'c>,
 }
 
 /// How a [`PgCursor`] reads its rows.
@@ -186,8 +187,11 @@ impl Portal for PgExecutor {
         #[cfg(feature = "migrations")]
         self.migration.outside_run()?;
 
-        let mut client = self.lock()?;
-        let reading = self.reading.enter()?;
+        let reading = self.gate.read()?;
+
+        self.gate.wait_idle();
+
+        let mut client = self.raw_lock();
 
         self.clean_on(&mut client)?;
 
@@ -203,9 +207,9 @@ impl Portal for PgExecutor {
 
         match rows {
             Ok(rows) => Ok(PgCursor {
-                _reading: reading,
                 rows,
                 current: None,
+                _reading: reading,
             }),
             Err(e) => {
                 self.statements.evict(&rendered.sql);

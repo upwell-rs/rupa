@@ -38,8 +38,8 @@ pub trait Portal: Executor {
         Self: 'c;
 
     /// Prepares the result of `statement` as a cursor and marks the
-    /// connection busy ([`ReadSlot::enter`](crate::tx::ReadSlot::enter))
-    /// until the cursor is dropped; see `sync::Portal::cursor`. It does no
+    /// connection busy ([`Gate::read`](crate::tx::Gate::read)) until the
+    /// cursor is dropped; see `sync::Portal::cursor`. It does no
     /// I/O, so it is not async: the statement is sent on the cursor's first
     /// poll, and an error then is its first item.
     ///
@@ -47,10 +47,13 @@ pub trait Portal: Executor {
     /// records it on the connection, which [`TxConnection::is_dirty`]
     /// reports and the next statement (or a pool's `clean`) performs.
     ///
-    /// As in the sync `cursor`, take `enter`, send the statement and read
-    /// under the connection lock that every other statement runs under after
-    /// [`ReadSlot::check`](crate::tx::ReadSlot::check); see
-    /// [`ReadSlot`](crate::tx::ReadSlot).
+    /// As in the sync `cursor`, take `read` here; on the first poll, await
+    /// [`Gate::idle`](crate::tx::Gate::idle) without holding the
+    /// connection, and only then take it and send the statement. Every
+    /// other statement holds its [`Running`](crate::tx::Running) guard from
+    /// before its check until it released the connection (or its future is
+    /// dropped), so it either fails with `Busy` at once or finishes before
+    /// the cursor sends anything; see [`Gate`](crate::tx::Gate).
     fn cursor<'c>(
         &'c self,
         statement: Statement,

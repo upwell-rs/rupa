@@ -2,14 +2,16 @@
 //! the busy contract across threads, what a stream dropped early leaves
 //! behind, and the driver's own error a stream fails with.
 
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
+use mysql::prelude::Queryable;
 use rupa::TxError;
 use rupa::core::{ResultError, Row, SqlType, Value};
 use rupa::prelude::*;
 use rupa::sync::{Executor, Portal, Transaction, Transactional, TxConnection};
-use rupa_conformance::{MYSQL_DDL, NewNote, Note, SyncHarness};
+use rupa_conformance::{MYSQL_DDL, NewNote, Note, SyncHarness, SyncPause};
 use rupa_driver_mysql::{MySqlError, MySqlExecutor};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
@@ -100,6 +102,76 @@ fn rows() {
     a_large_result_dropped_after_one_row_leaves_the_connection_clean(&h.0);
     h.reset();
     a_failure_mid_stream_is_the_drivers_error(&h.0);
+    h.reset();
+
+    let pause = UserLock {
+        holder: Mutex::new(mysql::Conn::new(opts).expect("connect the holder")),
+        id: h.0.connection().connection_id(),
+    };
+
+    rupa_conformance::busy_sync(&h.0, h.0.gate(), &pause, |e| {
+        matches!(e, MySqlError::Tx(TxError::Busy))
+    });
+}
+
+/// A row whose columns are not read.
+struct Done;
+
+impl FromRow for Done {
+    fn from_row(_: &dyn Row) -> Result<Self, ResultError> {
+        Ok(Done)
+    }
+}
+
+/// A statement MySQL holds at a user lock (`GET_LOCK`) another session,
+/// the holder, keeps. `id` is the executor's connection.
+struct UserLock {
+    holder: Mutex<mysql::Conn>,
+    id: u32,
+}
+
+impl SyncPause<MySqlExecutor> for UserLock {
+    fn hold(&self) {
+        self.holder
+            .lock()
+            .expect("the holder")
+            .query_drop("DO GET_LOCK('rupa_busy', 10)")
+            .expect("locked");
+    }
+
+    fn statement(&self, exec: &MySqlExecutor) {
+        raw()
+            .sql("SELECT GET_LOCK('rupa_busy', 60), RELEASE_LOCK('rupa_busy')")
+            .rows::<Vec<Done>>()
+            .execute(exec)
+            .expect("locks once released");
+    }
+
+    fn wait_until_paused(&self) {
+        let mut holder = self.holder.lock().expect("the holder");
+        let waits = |holder: &mut mysql::Conn| -> bool {
+            holder
+                .exec_first::<u64, _, _>(
+                    "SELECT count(*) FROM information_schema.processlist \
+                     WHERE id = ? AND state = 'User lock'",
+                    (self.id,),
+                )
+                .expect("the processlist reads")
+                == Some(1)
+        };
+
+        while !waits(&mut holder) {
+            thread::yield_now();
+        }
+    }
+
+    fn release(&self) {
+        self.holder
+            .lock()
+            .expect("the holder")
+            .query_drop("DO RELEASE_LOCK('rupa_busy')")
+            .expect("unlocked");
+    }
 }
 
 /// Another thread's statement fails while a stream is open, instead of

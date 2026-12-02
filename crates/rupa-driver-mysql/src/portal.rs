@@ -36,17 +36,18 @@ self_cell!(
 /// A streamed result on a [`MySqlExecutor`], read from the wire as the
 /// caller iterates; batches are grouped on the client. It holds the
 /// connection's lock while it lives, and the executor's other statements
-/// fail with `TxError::Busy` (on any thread: they check before they wait
-/// for the lock).
+/// fail with `TxError::Busy` on any thread, without waiting. Statements
+/// that passed their busy check before it opened finish first: it waits
+/// for them before it takes the lock.
 ///
 /// MySQL sends the whole result once the statement runs. Dropped early, the
 /// cursor reads the rest from the wire and discards it before it releases
 /// the connection, so nothing is owed, but the drop takes as long as
 /// reading the rest.
 pub struct MySqlCursor<'c> {
-    _reading: Reading<'c>,
     rows: Lazy<'c>,
     current: Option<Lent>,
+    _reading: Reading<'c>,
 }
 
 /// The row a [`MySqlCursor`] lends, as the `mysql` crate read it.
@@ -92,8 +93,11 @@ impl Portal for MySqlExecutor {
         #[cfg(feature = "migrations")]
         self.migration.outside_run()?;
 
-        let mut conn = self.lock()?;
-        let reading = self.reading.enter()?;
+        let reading = self.gate.read()?;
+
+        self.gate.wait_idle();
+
+        let mut conn = self.raw_lock();
 
         self.clean_on(&mut conn)?;
 
@@ -104,9 +108,9 @@ impl Portal for MySqlExecutor {
         })?;
 
         Ok(MySqlCursor {
-            _reading: reading,
             rows,
             current: None,
+            _reading: reading,
         })
     }
 }

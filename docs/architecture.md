@@ -321,9 +321,11 @@ flowchart LR
   happy path does not allocate. Buffered results, which cannot fail
   mid-read, are `dyn RowCursor<Error = RowError>`.
 - **One result per connection.** A cursor holds its connection's `Reading`
-  guard (`tx/state.rs`). While it lives, every other statement on that
+  guard (`tx/gate.rs`). While it lives, every other statement on that
   connection, `begin` included, fails at once with `TxError::Busy` rather
-  than waiting: waiting on a result the same task holds would deadlock.
+  than waiting: waiting on a result the same thread or task holds, or one
+  whose holder waits for that statement, would deadlock. A statement that
+  passed its check before the cursor opened finishes first.
   Dropping the cursor frees the connection; a driver whose cursor cannot
   finish in `Drop` (async) records the cleanup on the connection, like a
   dropped async `Tx`.
@@ -336,7 +338,10 @@ flowchart LR
 
 The memory backend streams a snapshot (`rupa-driver-memory/src/portal.rs`):
 it evaluates the statement under its table lock, releases the lock and
-hands out the rows one at a time, so it does not bound memory use.
+hands out the rows one at a time, so it does not bound memory use. It
+enters the gate but does not wait for running statements: it holds no lock
+while it lives, so a statement that passed its check takes the table lock
+before or after the snapshot, and nothing waits for the cursor.
 
 The PostgreSQL drivers (`portal.rs` in each, and `rupa-driver-sqlx`'s on
 its PostgreSQL backend) read lazily, choosing per statement and engine
@@ -352,14 +357,35 @@ A stream never opens a transaction, and never declares a `WITH HOLD`
 cursor: outside a transaction there is no server-side batching. Cursor
 names are unique per connection.
 
-The busy check sits where statements serialize. The sync driver's cursor
-holds the client's mutex and its `Reading` guard; every statement path
-(`lock()`) checks the `ReadSlot` before waiting for the mutex (so the
-reading thread fails instead of deadlocking) and again under it. The async
-client pipelines, so it has no lock to hold: a `Gate` pairs each
-statement's check with a count of statements in flight (`gate.rs`), and a
-cursor sends its first statement only once the statements that passed
-their check have finished.
+The busy contract is one primitive every driver embeds,
+`rupa_core::tx::Gate` (`tx/gate.rs`): a flag for the open result and a
+count of running statements.
+
+- **A statement** counts itself running (`Gate::statement`), then checks
+  the flag, and holds the `Running` guard from before that check until it
+  has released the connection: while it waits for the connection's lock,
+  runs, and sends what the connection owes. The sync drivers' and sqlx's
+  `lock()` return the lock guard paired with it (`Admitted`); every
+  statement path (execute, script, transaction control, `clean`, and the
+  owed rollback, `CLOSE` and lock releases they send) goes through it.
+- **A cursor** sets the flag (`Gate::read`), then waits until no counted
+  statement runs, blocking (`Gate::wait_idle`, sync) or polled
+  (`Gate::idle`, async), and only then takes the connection's lock and
+  sends anything. It never holds the lock while it waits.
+
+Each side writes its own atomic and then reads the other's, with a
+sequentially consistent fence between, so at least one sees the other: the
+statement fails with `Busy` at once, or the cursor waits for it. The
+cursor waits only for statements that passed their check, which wait for
+nothing the cursor holds, so they always finish. A check made before
+waiting for the lock and again under it would not be enough: a statement
+that passed the first check would wait for the lock behind a stream that
+opened meanwhile, and deadlock if the stream's holder waited for it. The
+last statement to finish wakes the cursor (a `Condvar`, an `AtomicWaker`)
+only while a result is open, so a statement on an idle connection takes no
+lock and makes no system call for it. The async PostgreSQL client
+pipelines and has no connection lock at all; the gate alone orders its
+statements and cursors.
 
 The SQLite and MySQL drivers have no server-side batching, so their
 cursors read lazily and group batches on the client:
@@ -373,16 +399,16 @@ cursors read lazily and group batches on the client:
 
 Both are sync drivers with a mutex, so they follow the sync PostgreSQL
 driver: the cursor owns the mutex guard together with the library's result
-that borrows it (`self_cell`, no `unsafe`), and `lock()` checks the
-`ReadSlot` before and under the mutex. rusqlite's rows borrow the
+that borrows it (`self_cell`, no `unsafe`), and takes the mutex only after
+`Gate::wait_idle`. rusqlite's rows borrow the
 statement, which borrows the connection, so its cursor nests two cells:
 the guard with the cached statement, then that pair with the rows.
 
 `rupa-driver-sqlx` holds its connection behind an async mutex, which the
-cursor takes on its first poll (after entering the `ReadSlot` in
-`cursor`) and keeps until it is dropped; every statement path (`lock()`)
-checks the slot before waiting and again once locked, as the sync drivers
-do. A lazily read result is one `self_cell` per backend (`sqlx_lazy!`,
+cursor takes on its first poll (after `Gate::read` in `cursor` and
+`Gate::idle` on that poll) and keeps until it is dropped; every statement
+path (`lock()`) holds its `Running` guard while it waits for the mutex and
+until it releases it, as the sync drivers do. A lazily read result is one `self_cell` per backend (`sqlx_lazy!`,
 since `self_cell` takes no type parameters): the guard with sqlx's row
 stream, which borrows the connection. The PostgreSQL backend's declared
 cursor follows the async PostgreSQL driver's rules: an owed `CLOSE`

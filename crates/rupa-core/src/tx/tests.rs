@@ -95,24 +95,3 @@ fn access_builders_replace_each_other() {
     );
     assert!(!TxOptions::default().write().is_default());
 }
-
-#[test]
-fn a_read_slot_is_busy_until_its_reading_drops() {
-    let slot = ReadSlot::new();
-
-    assert_eq!(slot.check(), Ok(()));
-
-    let reading = slot.enter().expect("no result is open yet");
-
-    assert_eq!(slot.check(), Err(crate::error::TxError::Busy));
-    assert!(
-        matches!(slot.enter(), Err(crate::error::TxError::Busy)),
-        "a second result cannot open"
-    );
-    assert!(slot.is_reading());
-
-    drop(reading);
-
-    assert_eq!(slot.check(), Ok(()));
-    assert!(!slot.is_reading());
-}
