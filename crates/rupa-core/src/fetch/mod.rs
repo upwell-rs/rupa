@@ -41,6 +41,21 @@
 //! A failure to open the result, read a row or decode it is an `Err` item,
 //! and the last one: the result ends after it, and a batch it interrupted is
 //! not returned.
+//!
+//! # Where batches are made
+//!
+//! The batch size is a hint to the driver; the items are the same either
+//! way.
+//!
+//! - **PostgreSQL inside a transaction**: a `select` read in batches is
+//!   fetched through a server-side cursor (`DECLARE`, then `FETCH n` per
+//!   batch), so one batch at a time crosses the wire.
+//! - **Everywhere else** (PostgreSQL outside a transaction, one-row items,
+//!   writes with `RETURNING`): rows are read from the wire as they arrive
+//!   and grouped on the client. Dropping such a result early still lets the
+//!   server send the rest, which the driver discards.
+//! - **The memory backend** evaluates the statement first and hands its
+//!   rows out one at a time.
 
 #[cfg(any(feature = "sync", feature = "async"))]
 mod decode;

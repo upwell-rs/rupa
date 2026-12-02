@@ -93,6 +93,7 @@ where
         rows_make_the_executor_busy,
         rows_dropped_early_free_the_executor,
         rows_in_a_transaction,
+        rows_in_batches_in_a_transaction,
     );
 }
 
@@ -115,6 +116,7 @@ where
         rows_make_the_executor_busy,
         rows_dropped_early_free_the_executor,
         rows_in_a_transaction,
+        rows_in_batches_in_a_transaction,
     );
 }
 

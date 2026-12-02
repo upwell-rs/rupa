@@ -322,10 +322,32 @@ flowchart LR
 
 The memory backend streams a snapshot (`rupa-driver-memory/src/portal.rs`):
 it evaluates the statement under its table lock, releases the lock and
-hands out the rows one at a time, so it does not bound memory use. The
-other drivers' cursors and repository streams come in later slices of #67.
-The `rows_*` conformance cases run on both modes: `Blocking` does not
-stream, so a sync driver runs them on its own executor (`SyncHarness`).
+hands out the rows one at a time, so it does not bound memory use.
+
+Both PostgreSQL drivers (`portal.rs` in each) read lazily, choosing per
+statement (`rupa_driver_tokio_postgres::cursor::server_batch`):
+
+| context | how rows arrive | dropped early |
+|---|---|---|
+| a `select` in batches inside a transaction | `DECLARE "rupa_<n>" NO SCROLL CURSOR FOR …` with the query's bound parameters, then `FETCH n` per batch, `CLOSE` after the last | sync: `CLOSE` in `Drop`; async: the `CLOSE` is owed (`is_dirty`) and sent before the next statement, unless a commit or rollback closes the cursor first |
+| everything else (one-row items, outside a transaction, `RETURNING`) | the query's own result, read from the wire as it arrives, grouped into batches on the client | the server still sends the rest; the client discards it before the next answer, so nothing is owed |
+
+A stream never opens a transaction, and never declares a `WITH HOLD`
+cursor: outside a transaction there is no server-side batching. Cursor
+names are unique per connection.
+
+The busy check sits where statements serialize. The sync driver's cursor
+holds the client's mutex and its `Reading` guard; every statement path
+(`lock()`) checks the `ReadSlot` before waiting for the mutex (so the
+reading thread fails instead of deadlocking) and again under it. The async
+client pipelines, so it has no lock to hold: a `Gate` pairs each
+statement's check with a count of statements in flight (`gate.rs`), and a
+cursor sends its first statement only once the statements that passed
+their check have finished.
+
+Repository streams come in a later slice of #67. The `rows_*` conformance
+cases run on both modes: `Blocking` does not stream, so a sync driver runs
+them on its own executor (`SyncHarness`).
 
 ## Transactions
 
