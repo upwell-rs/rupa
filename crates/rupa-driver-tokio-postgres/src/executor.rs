@@ -14,6 +14,9 @@ use rupa_core::query::Expect;
 use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, Postgres};
 
+use crate::cursor::CursorIds;
+use crate::gate::Gate;
+use crate::portal::OpenCursor;
 use crate::shared::{Param, PgError, PgRows, StatementCache, lock_timed_out};
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Dropped while open, it
@@ -24,13 +27,18 @@ pub type PgTx<'t> = Tx<&'t PgExecutor>;
 /// concurrent statements itself, so the executor, and a transaction on it,
 /// is shared by reference without a lock; only an owed rollback is sent
 /// under one, so concurrent statements send it once.
+///
+/// It streams results too (`Portal::rows`, see [`PgCursor`](crate::PgCursor)).
 pub struct PgExecutor {
     pub(crate) client: tokio_postgres::Client,
     pub(crate) dialect: Postgres,
     pending: PendingRollback,
     rolling_back: Mutex<()>,
     locks: LockState,
-    slot: TxSlot,
+    pub(crate) slot: TxSlot,
+    pub(crate) gate: Gate,
+    pub(crate) cursor_ids: CursorIds,
+    pub(crate) open_cursor: OpenCursor,
     pub(crate) statements: StatementCache,
     #[cfg(feature = "migrations")]
     pub(crate) migration: rupa_migrate::protocol::postgres::State,
@@ -47,6 +55,9 @@ impl PgExecutor {
             rolling_back: Mutex::new(()),
             locks: LockState::new(DialectId::Postgres),
             slot: TxSlot::default(),
+            gate: Gate::default(),
+            cursor_ids: CursorIds::default(),
+            open_cursor: OpenCursor::default(),
             statements: StatementCache::default(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::postgres::State::default(),
@@ -78,7 +89,10 @@ impl PgExecutor {
     }
 
     /// The prepared statement for `sql`, from the cache or prepared now.
-    async fn prepare(&self, sql: &Arc<str>) -> Result<tokio_postgres::Statement, PgError> {
+    pub(crate) async fn prepare(
+        &self,
+        sql: &Arc<str>,
+    ) -> Result<tokio_postgres::Statement, PgError> {
         if let Some(statement) = self.statements.get(sql) {
             return Ok(statement);
         }
@@ -97,7 +111,9 @@ impl PgExecutor {
         statement: &Statement,
         expect: Expect,
     ) -> Result<Outcome, PgError> {
-        self.clean().await?;
+        let _running = self.gate.statement()?;
+
+        self.clean_owed().await?;
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let prepared = self.prepare(&rendered.sql).await?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
@@ -139,6 +155,14 @@ impl PgExecutor {
 }
 
 impl PgExecutor {
+    /// Sends what the connection owes: a dropped transaction's rollback, a
+    /// dropped stream's `CLOSE`, then the lock releases.
+    pub(crate) async fn clean_owed(&self) -> Result<(), PgError> {
+        self.rollback_owed().await?;
+        self.close_owed().await?;
+        self.release_owed().await
+    }
+
     /// Sends the rollback a dropped transaction owes. Fails on a poisoned
     /// connection.
     ///
@@ -147,6 +171,9 @@ impl PgExecutor {
     /// caller waits for it rather than sending it again, which would name
     /// the savepoint it released and abort the transaction around it. One
     /// cancelled in flight poisons the connection.
+    ///
+    /// The rollback closes the cursor a dropped stream left open in the
+    /// transaction (or savepoint), so its `CLOSE` is no longer owed.
     async fn rollback_owed(&self) -> Result<(), PgError> {
         self.locks.usable()?;
 
@@ -168,7 +195,10 @@ impl PgExecutor {
         };
 
         match result {
-            Ok(()) => owed.sent(),
+            Ok(()) => {
+                owed.sent();
+                self.open_cursor.forget();
+            }
             Err(e) => {
                 owed.failed();
 
@@ -247,8 +277,21 @@ impl TxConnection for PgExecutor {
     /// ROLLBACK in an aborted transaction must not wait for a release the
     /// server refuses, and a release that fails once the transaction ended
     /// must not report it as failed (it stays owed or poisons).
+    ///
+    /// A `CLOSE` a dropped stream owes is sent first, except before a
+    /// commit or rollback, which closes the cursor itself.
     async fn control(&self, statement: TxStatement) -> Result<(), PgError> {
+        let _running = self.gate.statement()?;
+
         self.rollback_owed().await?;
+
+        match statement {
+            TxStatement::Commit | TxStatement::Rollback | TxStatement::RollbackToSavepoint(_) => {
+                self.open_cursor.forget()
+            }
+            _ => self.close_owed().await?,
+        }
+
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
         self.client.batch_execute(&sql).await?;
         self.locks.after_control(&statement);
@@ -268,8 +311,11 @@ impl TxConnection for PgExecutor {
         self.locks.poison();
     }
 
+    /// A `CLOSE` counts once the stream that declared the cursor is gone.
     fn is_dirty(&self) -> bool {
-        self.pending.is_pending() || self.locks.is_pending()
+        self.pending.is_pending()
+            || self.locks.is_pending()
+            || (self.open_cursor.is_open() && !self.gate.is_reading())
     }
 
     fn owes_lock_release(&self) -> bool {
@@ -292,8 +338,9 @@ impl TxConnection for PgExecutor {
     /// release that fails, or whose clean is cancelled, poisons the
     /// connection.
     async fn clean(&self) -> Result<(), PgError> {
-        self.rollback_owed().await?;
-        self.release_owed().await
+        let _running = self.gate.statement()?;
+
+        self.clean_owed().await
     }
 
     fn slot(&self) -> &TxSlot {

@@ -31,17 +31,43 @@
 //! `int4`s. A dropped async session lock guard is released the same way as
 //! a dropped transaction is rolled back: before the next statement, after
 //! any owed rollback.
+//!
+//! # Streaming
+//!
+//! [`PgExecutor`] and [`PgTx`] are `asynchronous::Portal`s, read through a
+//! [`PgCursor`]. While one lives, the executor's other statements fail with
+//! `TxError::Busy`; statements already sent finish first, so pipelining is
+//! kept.
+//!
+//! - **Batches inside a transaction** (`batches(n)`, `batched::<N>()` on a
+//!   `select`) come from a server-side cursor: `DECLARE` once, `FETCH n`
+//!   per batch, so only one batch is held at a time. A stream dropped
+//!   before its last batch cannot await the `CLOSE`: the executor owes it,
+//!   reports itself dirty, and sends it before its next statement (a commit
+//!   or rollback closes the cursor itself).
+//! - **Everything else**, one-row items and anything outside a transaction,
+//!   is read from the wire as it arrives and grouped into batches on the
+//!   client. PostgreSQL keeps no cursor outside a transaction, and rupa
+//!   never opens one (nor a `WITH HOLD` cursor) for a stream. Dropped
+//!   early, the rest of the result is still sent; the connection task
+//!   discards it, and the next statement's answer follows it.
 
 #![warn(missing_docs)]
 
+#[doc(hidden)]
+pub mod cursor;
 #[cfg(feature = "dynamic")]
 mod driver;
 #[cfg(feature = "async")]
 mod executor;
+#[cfg(feature = "async")]
+mod gate;
 #[cfg(feature = "migrations")]
 mod migration_session;
 #[cfg(feature = "pool")]
 pub mod pool;
+#[cfg(feature = "async")]
+mod portal;
 #[cfg(feature = "migration-protocol")]
 #[doc(hidden)]
 pub mod protocol;
@@ -54,6 +80,8 @@ pub use driver::PgDriver;
 pub use executor::{PgExecutor, PgTx};
 #[cfg(feature = "pool")]
 pub use pool::{PgConn, PgManager, PgPool, PgPoolTx};
+#[cfg(feature = "async")]
+pub use portal::PgCursor;
 /// PostgreSQL schema features for migration plans: extension steps
 /// ([`PgPlanExt`]) and the operator classes they provide.
 #[cfg(feature = "migrations")]

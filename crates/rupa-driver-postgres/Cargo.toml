@@ -33,6 +33,7 @@ rupa-sql.workspace = true
 rupa-driver-tokio-postgres.workspace = true
 r2d2 = { workspace = true, optional = true }
 postgres.workspace = true
+self_cell.workspace = true
 
 [dev-dependencies]
 rupa-driver-postgres = { path = ".", features = ["dynamic", "migrations", "decimal"] }
