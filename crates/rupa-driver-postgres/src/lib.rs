@@ -78,8 +78,8 @@ use rupa_core::query::Expect;
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{PendingRollback, ReadSlot, TxOptions, TxSlot};
 use rupa_core::{DialectId, Postgres};
-use rupa_driver_tokio_postgres::cursor::CursorIds;
 use rupa_driver_tokio_postgres::shared::{Param, PgRows, lock_timed_out};
+use rupa_sql::cursor::CursorIds;
 
 #[cfg(feature = "dynamic")]
 pub use driver::PgDriver;

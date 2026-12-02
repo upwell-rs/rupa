@@ -1,11 +1,11 @@
-//! Buffered result rows.
+//! Result rows: buffered, and the row a stream lends.
 
 use rupa_core::{RowCursor, RowError, SqlType, Value};
 use sqlx::Row as _;
 
 use crate::Backend;
 
-struct SqlxRow<DB: Backend>(DB::Row);
+pub(crate) struct SqlxRow<DB: Backend>(pub(crate) DB::Row);
 
 impl<DB: Backend> rupa_core::Row for SqlxRow<DB> {
     fn len(&self) -> usize {

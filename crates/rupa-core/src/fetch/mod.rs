@@ -59,8 +59,10 @@
 //!   are not reachable from the drivers). A result dropped early is read to
 //!   its end and discarded before the connection is used again.
 //! - **SQLite** runs in process: the statement is stepped one row at a
-//!   time as the caller reads, and batches are grouped on the client. A
-//!   result dropped early resets the statement, which ends it at once.
+//!   time as the caller reads (on `rupa-driver-sqlx`, by sqlx's worker
+//!   thread, a bounded number of rows ahead), and batches are grouped on
+//!   the client. A result dropped early resets the statement, which ends
+//!   it.
 //! - **The memory backend** evaluates the statement first and hands its
 //!   rows out one at a time.
 

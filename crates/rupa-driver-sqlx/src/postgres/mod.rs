@@ -36,6 +36,8 @@ pub type PgExecutor = SqlxExecutor<sqlx::Postgres>;
 /// A transaction on a [`PgExecutor`].
 pub type PgTx<'t> = SqlxTx<'t, sqlx::Postgres>;
 
+crate::sqlx_lazy!(sqlx::PgConnection, sqlx::postgres::PgRow);
+
 impl crate::sealed::Sealed for sqlx::Postgres {}
 
 impl Backend for sqlx::Postgres {
