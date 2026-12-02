@@ -9,6 +9,9 @@ use rupa_core::{RowCursor, RowError, SqlType, Value};
 
 use crate::MySqlError;
 
+#[cfg(test)]
+mod tests;
+
 /// A MySQL `DATETIME` value.
 #[cfg(feature = "chrono")]
 fn datetime(t: &NaiveDateTime) -> mysql::Value {
@@ -75,66 +78,130 @@ pub(crate) fn to_mysql(v: &Value) -> Result<mysql::Value, MySqlError> {
     })
 }
 
-pub(crate) fn from_mysql(v: &mysql::Value, want: SqlType) -> Result<Value, RowError> {
+/// Reads `v`, the value of column `index`, as `want`.
+pub(crate) fn from_mysql(v: &mysql::Value, want: SqlType, index: usize) -> Result<Value, RowError> {
     use mysql::Value as M;
-    let bad = || RowError::Driver(format!("cannot read {v:?} as {want:?}"));
-    let text = |b: &[u8]| String::from_utf8(b.to_vec()).map_err(|_| bad());
-    let int = |v: &M| -> Result<i64, RowError> {
-        match v {
-            M::Int(n) => Ok(*n),
-            M::UInt(n) => i64::try_from(*n).map_err(|_| bad()),
-            M::Bytes(b) => text(b)?.parse().map_err(|_| bad()),
-            _ => Err(bad()),
-        }
+    let column = Column {
+        index,
+        want,
+        found: kind(v),
     };
-    #[cfg(feature = "chrono")]
-    let datetime = |v: &M| match v {
-        M::Date(y, mo, d, h, mi, s, us) => {
-            NaiveDate::from_ymd_opt(i32::from(*y), u32::from(*mo), u32::from(*d))
-                .and_then(|d| {
-                    d.and_hms_micro_opt(u32::from(*h), u32::from(*mi), u32::from(*s), *us)
-                })
-                .ok_or_else(bad)
-        }
-        _ => Err(bad()),
-    };
+
     Ok(match (want, v) {
         (_, M::NULL) => Value::Null(want),
-        (SqlType::Bool, v) => Value::Bool(int(v)? != 0),
-        (SqlType::I16, v) => Value::I16(int(v)?.try_into().map_err(|_| bad())?),
-        (SqlType::I32, v) => Value::I32(int(v)?.try_into().map_err(|_| bad())?),
-        (SqlType::I64, v) => Value::I64(int(v)?),
+        (SqlType::Bool, v) => Value::Bool(column.int(v)? != 0),
+        (SqlType::I16, v) => Value::I16(column.narrow(column.int(v)?)?),
+        (SqlType::I32, v) => Value::I32(column.narrow(column.int(v)?)?),
+        (SqlType::I64, v) => Value::I64(column.int(v)?),
         (SqlType::F32 | SqlType::F64, M::Double(f)) => Value::F64(*f),
         (SqlType::F32 | SqlType::F64, M::Float(f)) => Value::F64(f64::from(*f)),
-        (SqlType::Text, M::Bytes(b)) => Value::Text(text(b)?),
+        (SqlType::Text, M::Bytes(b)) => Value::Text(column.utf8(b)?.to_owned()),
         (SqlType::Bytes, M::Bytes(b)) => Value::Bytes(b.clone()),
         #[cfg(feature = "uuid")]
-        (SqlType::Uuid, M::Bytes(b)) => Value::Uuid(text(b)?.parse().map_err(|_| bad())?),
+        (SqlType::Uuid, M::Bytes(b)) => {
+            Value::Uuid(column.utf8(b)?.parse().map_err(column.refused())?)
+        }
         #[cfg(feature = "chrono")]
-        (SqlType::Date, v) => Value::Date(datetime(v)?.date()),
+        (SqlType::Date, v) => Value::Date(column.datetime(v)?.date()),
         #[cfg(feature = "chrono")]
         (SqlType::Time, M::Time(_, _, h, m, s, us)) => Value::Time(
             NaiveTime::from_hms_micro_opt(u32::from(*h), u32::from(*m), u32::from(*s), *us)
-                .ok_or_else(bad)?,
+                .ok_or_else(|| column.invalid())?,
         ),
         #[cfg(feature = "chrono")]
-        (SqlType::Timestamp, v) => Value::Timestamp(datetime(v)?),
+        (SqlType::Timestamp, v) => Value::Timestamp(column.datetime(v)?),
         #[cfg(feature = "chrono")]
-        (SqlType::TimestampTz, v) => Value::TimestampTz(datetime(v)?.and_utc()),
-        (SqlType::Json, M::Bytes(b)) => Value::Json(serde_json::from_slice(b).map_err(|_| bad())?),
-        #[cfg(feature = "decimal")]
-        (SqlType::Decimal, M::Bytes(b)) => {
-            let digits = std::str::from_utf8(b).map_err(|_| bad())?;
-
-            Value::Decimal(
-                rupa_core::decimal::parse_digits(digits)
-                    .map_err(|e| RowError::Driver(format!("cannot read {v:?} as {want:?}: {e}")))?,
-            )
+        (SqlType::TimestampTz, v) => Value::TimestampTz(column.datetime(v)?.and_utc()),
+        (SqlType::Json, M::Bytes(b)) => {
+            Value::Json(serde_json::from_slice(b).map_err(column.refused())?)
         }
         #[cfg(feature = "decimal")]
-        (SqlType::Decimal, v @ (M::Int(_) | M::UInt(_))) => Value::Decimal(int(v)?.into()),
-        _ => return Err(bad()),
+        (SqlType::Decimal, M::Bytes(b)) => Value::Decimal(
+            rupa_core::decimal::parse_digits(column.utf8(b)?).map_err(column.refused())?,
+        ),
+        #[cfg(feature = "decimal")]
+        (SqlType::Decimal, v @ (M::Int(_) | M::UInt(_))) => Value::Decimal(column.int(v)?.into()),
+        _ => return Err(column.mismatch()),
     })
+}
+
+/// The kind of protocol value `v` is, for an error that refuses it.
+fn kind(v: &mysql::Value) -> &'static str {
+    use mysql::Value as M;
+
+    match v {
+        M::NULL => "NULL",
+        M::Bytes(_) => "bytes",
+        M::Int(_) => "integer",
+        M::UInt(_) => "unsigned integer",
+        M::Float(_) => "float",
+        M::Double(_) => "double",
+        M::Date(..) => "date",
+        M::Time(..) => "time",
+    }
+}
+
+/// The column a value is read from, and the errors that refuse it.
+#[derive(Clone, Copy)]
+struct Column {
+    index: usize,
+    want: SqlType,
+    found: &'static str,
+}
+
+impl Column {
+    /// The value's kind is never read as `want`.
+    fn mismatch(self) -> RowError {
+        RowError::mismatch(self.index, self.want, self.found)
+    }
+
+    /// The value is not a valid `want`, for no reason the parser gave.
+    #[cfg(feature = "chrono")]
+    fn invalid(self) -> RowError {
+        RowError::invalid(self.index, self.want, self.found)
+    }
+
+    /// The value is not a valid `want`, for the reason the parser gave.
+    fn refused<E>(self) -> impl FnOnce(E) -> RowError
+    where
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        move |e| RowError::invalid_because(self.index, self.want, self.found, e)
+    }
+
+    /// Text, borrowed from the value.
+    fn utf8(self, b: &[u8]) -> Result<&str, RowError> {
+        std::str::from_utf8(b).map_err(self.refused())
+    }
+
+    /// An integer, from an integer or its digits.
+    fn int(self, v: &mysql::Value) -> Result<i64, RowError> {
+        match v {
+            mysql::Value::Int(n) => Ok(*n),
+            mysql::Value::UInt(n) => {
+                i64::try_from(*n).map_err(|_| RowError::out_of_range(self.index, self.want, *n))
+            }
+            mysql::Value::Bytes(b) => self.utf8(b)?.parse().map_err(self.refused()),
+            _ => Err(self.mismatch()),
+        }
+    }
+
+    /// `n` as the narrower integer `T`, if it fits.
+    fn narrow<T: TryFrom<i64>>(self, n: i64) -> Result<T, RowError> {
+        T::try_from(n).map_err(|_| RowError::out_of_range(self.index, self.want, n))
+    }
+
+    /// A date and time, which MySQL sends for `DATE` and `DATETIME`.
+    #[cfg(feature = "chrono")]
+    fn datetime(self, v: &mysql::Value) -> Result<NaiveDateTime, RowError> {
+        let mysql::Value::Date(y, mo, d, h, mi, s, us) = v else {
+            return Err(self.mismatch());
+        };
+
+        NaiveDate::from_ymd_opt(i32::from(*y), u32::from(*mo), u32::from(*d))
+            .and_then(|d| d.and_hms_micro_opt(u32::from(*h), u32::from(*mi), u32::from(*s), *us))
+            .ok_or_else(|| self.invalid())
+    }
 }
 
 struct MyRow(Vec<mysql::Value>);
@@ -150,6 +217,7 @@ impl rupa_core::Row for MyRow {
                 len: self.0.len(),
             })?,
             ty,
+            index,
         )
     }
 }
@@ -163,6 +231,8 @@ impl MyRows {
 }
 
 impl RowCursor for MyRows {
+    type Error = RowError;
+
     fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, RowError>> {
         self.1 = Some(MyRow(self.0.next()?));
         self.1.as_ref().map(|r| Ok(r as &dyn rupa_core::Row))

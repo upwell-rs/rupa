@@ -76,22 +76,19 @@ impl Backend for sqlx::Postgres {
     }
 
     fn read(row: &PgRow, index: usize, want: SqlType) -> Result<Value, RowError> {
-        let column_type = row.column(index).type_info().name().to_owned();
-        let mismatch = || {
-            RowError::Driver(format!(
-                "column {index} has type {column_type}, which cannot be read as {want:?}"
-            ))
-        };
+        let column_type = row.column(index).type_info().name();
+        let mismatch = || RowError::mismatch(index, want, column_type.to_owned());
         macro_rules! get {
             ($t:ty) => {
-                row.try_get::<Option<$t>, _>(index).map_err(driver(index))?
+                row.try_get::<Option<$t>, _>(index)
+                    .map_err(driver(index, want))?
             };
         }
         let null = Value::Null(want);
         Ok(match want {
             SqlType::Bool => get!(bool).map_or(null, Value::Bool),
             SqlType::I16 | SqlType::I32 | SqlType::I64 => {
-                let n = match column_type.as_str() {
+                let n = match column_type {
                     "INT2" => get!(i16).map(i64::from),
                     "INT4" => get!(i32).map(i64::from),
                     "INT8" => get!(i64),
@@ -103,7 +100,7 @@ impl Backend for sqlx::Postgres {
                 }
             }
             SqlType::F32 => get!(f32).map_or(null, Value::F32),
-            SqlType::F64 => match column_type.as_str() {
+            SqlType::F64 => match column_type {
                 "FLOAT4" => get!(f32).map_or(null, |v| Value::F64(f64::from(v))),
                 _ => get!(f64).map_or(null, Value::F64),
             },

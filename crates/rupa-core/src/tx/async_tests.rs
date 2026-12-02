@@ -18,7 +18,7 @@ use crate::lock::{LockKey, LockNamespace, LockState};
 use crate::query::Expect;
 
 /// The fake's error: only the typed errors the guards raise themselves.
-#[derive(Debug, PartialEq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 enum Fake {
     #[error(transparent)]
     Tx(#[from] TxError),
@@ -206,15 +206,19 @@ fn now<F: Future>(future: F) -> F::Output {
 /// Asserts `conn` is poisoned: it refuses statements, `clean` and new
 /// transactions, and a pool would discard it rather than keep it idle.
 fn assert_poisoned(conn: &HeldConn) {
-    let poisoned = Err(Fake::Tx(TxError::Poisoned));
     let probe = LockState::release(LockKey::new(LockNamespace::new("probe"), 1));
 
     assert!(conn.is_dirty(), "a pool must not reuse it as it is");
     assert!(conn.owes_lock_release(), "a pool discards it");
-    assert_eq!(now(conn.clean()), poisoned, "it cannot be cleaned");
-    assert_eq!(
-        now(conn.execute(&probe, Expect::Affected)).map(|_| ()),
-        poisoned,
+    assert!(
+        matches!(now(conn.clean()), Err(Fake::Tx(TxError::Poisoned))),
+        "it cannot be cleaned"
+    );
+    assert!(
+        matches!(
+            now(conn.execute(&probe, Expect::Affected)),
+            Err(Fake::Tx(TxError::Poisoned))
+        ),
         "it refuses statements"
     );
     assert!(

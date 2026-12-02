@@ -38,7 +38,10 @@ fn a_sync_engine_returns_the_result() {
         .expect_err("no item 99");
 
     assert_eq!(all, items());
-    assert_eq!(missing.result_error(), Some(&ResultError::NotFound));
+    assert!(matches!(
+        missing.result_error(),
+        Some(&ResultError::NotFound)
+    ));
 }
 
 #[test]

@@ -253,16 +253,13 @@ fn an_oversized_key_is_refused_before_the_query_runs() {
         Some(&refused),
         "a clone stays refused"
     );
-    assert_eq!(
-        get.ensure_runnable(),
-        Err(ResultError::Key(refused.clone()))
-    );
+    assert!(matches!(get.ensure_runnable(), Err(ResultError::Key(key)) if key == refused));
 
     let got = get.execute(&NeverRuns).expect_err("refused");
     let deleted = delete.execute(&NeverRuns).expect_err("refused");
 
-    assert_eq!(got.result_error(), Some(&ResultError::Key(refused.clone())));
-    assert_eq!(deleted.result_error(), Some(&ResultError::Key(refused)));
+    assert!(matches!(got.result_error(), Some(ResultError::Key(key)) if *key == refused));
+    assert!(matches!(deleted.result_error(), Some(ResultError::Key(key)) if *key == refused));
     assert!(!got.outcome_unknown(), "nothing was sent");
 }
 

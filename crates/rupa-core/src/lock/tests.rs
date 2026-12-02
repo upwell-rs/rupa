@@ -7,7 +7,7 @@ const STACK: LockNamespace = LockNamespace::new("stack");
 
 /// A driver's error: the database refused the statement, or its answer
 /// was lost on the way.
-#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 enum Fake {
     #[error("refused")]
     Refused,
@@ -191,14 +191,14 @@ fn answers_map_to_outcomes() {
 fn answers_read_booleans_integers_and_null() {
     let read = |value| answer(rows(value).expect("rows"));
 
-    assert_eq!(read(Value::Bool(true)), Ok(Some(true)));
-    assert_eq!(read(Value::I64(0)), Ok(Some(false)));
-    assert_eq!(read(Value::I64(1)), Ok(Some(true)));
-    assert_eq!(read(Value::Null(SqlType::I64)), Ok(None));
-    assert_eq!(
+    assert!(matches!(read(Value::Bool(true)), Ok(Some(true))));
+    assert!(matches!(read(Value::I64(0)), Ok(Some(false))));
+    assert!(matches!(read(Value::I64(1)), Ok(Some(true))));
+    assert!(matches!(read(Value::Null(SqlType::I64)), Ok(None)));
+    assert!(matches!(
         answer(Outcome::Affected(1)),
         Err(ResultError::ShapeMismatch)
-    );
+    ));
 }
 
 #[test]
@@ -247,16 +247,18 @@ fn a_release_that_lost_its_answer_poisons_the_connection() {
 
     let failed = state.flush(|_| Err(Fake::Lost));
 
-    assert_eq!(failed, Err(Fake::Lost));
+    assert!(matches!(failed, Err(Fake::Lost)));
     assert!(
         state.is_poisoned(),
         "the release may or may not have happened"
     );
     assert!(state.is_pending(), "a poisoned connection needs cleaning");
     assert_eq!(state.usable(), Err(TxError::Poisoned));
-    assert_eq!(
-        state.flush(|_| Ok::<_, Fake>(())),
-        Err(Fake::Tx(TxError::Poisoned)),
+    assert!(
+        matches!(
+            state.flush(|_| Ok::<_, Fake>(())),
+            Err(Fake::Tx(TxError::Poisoned))
+        ),
         "cleaning a poisoned connection fails, so pools discard it"
     );
 }
@@ -271,7 +273,7 @@ fn a_refused_release_stays_owed_first() {
 
     let failed = state.flush(|_| Err(Fake::Refused));
 
-    assert_eq!(failed, Err(Fake::Refused));
+    assert!(matches!(failed, Err(Fake::Refused)));
     assert!(
         !state.is_poisoned(),
         "the database answered: nothing was released"
@@ -315,7 +317,10 @@ fn an_emulated_acquisition_poisons_only_when_its_answer_is_lost() {
             .before(&tx_acquire(STACK.key(1)))
             .after(Err(error.clone()));
 
-        assert_eq!(answered.map(drop), Err(error.clone()));
+        assert!(
+            matches!(&answered, Err(e) if e.to_string() == error.to_string()),
+            "{answered:?}"
+        );
         assert_eq!(state.is_poisoned(), poisoned, "{error:?}");
     }
 }
@@ -344,7 +349,7 @@ fn a_timed_out_wait_answers_false_only_for_timed_acquisitions() {
 
     let answer = answer(LockState::timed_out(&timed).expect("timed"));
 
-    assert_eq!(answer, Ok(Some(false)));
+    assert!(matches!(answer, Ok(Some(false))));
     assert_eq!(
         acquired(
             key,

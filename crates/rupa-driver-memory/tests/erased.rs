@@ -36,7 +36,7 @@ fn boxed_sync_executor_runs_queries_and_keeps_result_errors() {
         .one()
         .execute(&exec)
         .unwrap_err();
-    assert_eq!(err.result_error(), Some(&ResultError::NotFound));
+    assert!(matches!(err.result_error(), Some(&ResultError::NotFound)));
 }
 
 #[test]

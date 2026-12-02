@@ -117,13 +117,13 @@ fn a_part_its_id_cannot_hold_refuses_the_key() {
         .execute(&db)
         .expect_err("refused");
 
-    assert_eq!(
+    assert!(matches!(
         refused.result_error(),
         Some(&ResultError::Key(KeyError::Text(TooLong {
             max: 8,
             len: 13
         })))
-    );
+    ));
 }
 
 #[test]

@@ -148,20 +148,20 @@ fn a_key_its_id_cannot_hold_is_refused_by_the_method() {
     let handle = repo.handle("much-too-long").expect_err("refused");
     let blob = repo.remove_blob(&[0; 5]).expect_err("refused");
 
-    assert_eq!(
+    assert!(matches!(
         handle.result_error(),
         Some(&ResultError::Key(KeyError::Text(TooLong {
             max: 8,
             len: 13
         })))
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         blob.result_error(),
         Some(&ResultError::Key(KeyError::Bytes(BytesTooLong {
             max: 4,
             len: 5
         })))
-    );
+    ));
 }
 
 #[test]
@@ -249,13 +249,13 @@ fn by_id_methods_take_borrowed_composite_keys() {
     assert_eq!(main.map(|e| e.value), Some("one".into()));
     assert_eq!(dev.map(|e| e.value), Some("two".into()));
     assert_eq!(missing, None);
-    assert_eq!(
+    assert!(matches!(
         refused.result_error(),
         Some(&ResultError::Key(KeyError::Text(TooLong {
             max: 8,
             len: 13
         })))
-    );
+    ));
     assert!(repo.remove_entry(("dev", "a.b")).expect("delete runs"));
     assert!(!repo.remove_entry(("dev", "a.b")).expect("delete runs"));
     assert!(repo.entry(("main", "a.b")).expect("get runs").is_some());

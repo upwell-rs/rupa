@@ -97,7 +97,7 @@ pub async fn case_by_id_refuses_a_key_its_id_cannot_hold<E: Executor>(e: &E) {
     seed_keys(e).await;
 
     let long: &[u8] = &[0xde, 0xad, 0, 0, 0, 0, 0, 0, 0];
-    let refused = ResultError::Key(KeyError::Bytes(BytesTooLong { max: 8, len: 9 }));
+    let refused = KeyError::Bytes(BytesTooLong { max: 8, len: 9 });
     let got = get::<Blob>(long).execute(e).await.expect_err("refused");
     let deleted = delete::<Blob>()
         .by_id(long)
@@ -107,7 +107,7 @@ pub async fn case_by_id_refuses_a_key_its_id_cannot_hold<E: Executor>(e: &E) {
         .expect_err("refused");
     let left = select::<Blob>().all().execute(e).await.expect("select");
 
-    assert_eq!(got.result_error(), Some(&refused));
-    assert_eq!(deleted.result_error(), Some(&refused));
+    assert!(matches!(got.result_error(), Some(ResultError::Key(key)) if *key == refused));
+    assert!(matches!(deleted.result_error(), Some(ResultError::Key(key)) if *key == refused));
     assert_eq!(left.len(), 2, "a refused delete removes nothing");
 }

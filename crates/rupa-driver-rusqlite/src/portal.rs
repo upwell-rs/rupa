@@ -59,9 +59,11 @@ pub struct SqliteCursor<'c> {
 }
 
 impl RowCursor for SqliteCursor<'_> {
-    fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, RowError>> {
+    type Error = SqliteError;
+
+    fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, SqliteError>> {
         if let Err(e) = self.rows.with_dependent_mut(|_, rows| rows.advance()) {
-            return Some(Err(RowError::Driver(e.to_string())));
+            return Some(Err(e.into()));
         }
 
         self.rows.borrow_dependent().get()?;

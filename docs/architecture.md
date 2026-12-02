@@ -219,7 +219,12 @@ its future unboxed, and a call through the trait boxes only its own future
 most one row, errors on a second (`ResultError::TooManyRows`), and calls
 `User::from_row`. That reads each column by position as its `SqlType`
 (`Row::get`), and the driver converts its own value into a `Value`
-(`rupa-driver-rusqlite/src/value.rs`). Errors come back as the driver's
+(`rupa-driver-rusqlite/src/value.rs`). A column it cannot convert is a
+structured `RowError` (`error/row.rs`): `Mismatch`, `OutOfRange`,
+`Invalid` (with the parser's error as its `source`), `Read` (the driver
+library's error), or `NotEnabled` for a type behind a cargo feature. Each
+names the column, the type it was read as and the database's type or
+storage class, never the value. Errors come back as the driver's
 `SqliteError`, wrapped in `rupa::DatabaseError`, then converted to the
 method's `E` by `From<rupa::DatabaseError>`.
 
@@ -306,6 +311,15 @@ flowchart LR
   `.await`. `batch` reaches the driver as a fetch-size hint.
 - **Errors are items.** Opening, reading and decoding failures arrive as an
   `Err` item, always the last; a batch an error interrupts is discarded.
+- **Errors keep their type.** `RowCursor` and `AsyncRowCursor` name their
+  `Error`, and a `Portal`'s cursor must fail with the executor's own
+  (`Cursor<'c>: RowCursor<Error = Self::Error>`). A failure mid-stream
+  (division by zero on row three, a failed `FETCH`) is therefore the item
+  the buffered path would return: `PgError::Db` with its SQLSTATE,
+  `SqliteError::Db`, `MySqlError::Db`, `SqlxError::Db`, never a string.
+  Decoding converts it with `From`, the identity for a driver, so the
+  happy path does not allocate. Buffered results, which cannot fail
+  mid-read, are `dyn RowCursor<Error = RowError>`.
 - **One result per connection.** A cursor holds its connection's `Reading`
   guard (`tx/state.rs`). While it lives, every other statement on that
   connection, `begin` included, fails at once with `TxError::Busy` rather

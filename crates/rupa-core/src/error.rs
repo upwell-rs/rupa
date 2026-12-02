@@ -8,11 +8,13 @@ use crate::value::{SqlType, Value};
 
 mod boxed;
 mod kind;
+mod row;
 #[cfg(test)]
 mod tests;
 
 pub use boxed::DatabaseError;
 pub use kind::{ConflictKind, ConnectionKind, ConstraintKind, ErrorKind, TimeoutKind};
+pub use row::{RowError, RowSource};
 
 /// A value could not be decoded into the requested Rust type.
 #[derive(Debug, Clone, PartialEq)]
@@ -56,36 +58,12 @@ impl fmt::Display for DecodeError {
 
 impl std::error::Error for DecodeError {}
 
-/// A driver could not produce a value from a row.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum RowError {
-    /// The row has fewer columns than the query projected.
-    #[error("column index {index} out of range (row has {len} columns)")]
-    IndexOutOfRange {
-        /// The requested column.
-        index: usize,
-        /// The row's width.
-        len: usize,
-    },
-    /// The driver could not read the value.
-    #[error("{0}")]
-    Driver(String),
-}
-
-impl RowError {
-    /// Values of `ty` need a cargo feature (`chrono`, `uuid`) that is not
-    /// enabled.
-    pub fn not_enabled(ty: SqlType) -> Self {
-        RowError::Driver(format!(
-            "{ty:?} values need the `{}` feature",
-            ty.feature().unwrap_or("?")
-        ))
-    }
-}
-
 /// Rows or an affected-row count could not be shaped into the query's result
 /// type, or the query was refused before it ran ([`ResultError::Key`]).
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+///
+/// `Clone` but not `PartialEq`: a [`RowError`] can carry the driver
+/// library's error. Match on the variant instead.
+#[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum ResultError {
     /// `T` expected exactly one row; none matched.

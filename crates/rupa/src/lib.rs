@@ -107,7 +107,8 @@ pub use rupa_core::dialect::{
 pub use rupa_core::error;
 pub use rupa_core::error::{
     ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind, DatabaseError,
-    DecodeError, DslError, ErrorKind, ResultError, RowError, SourceError, TimeoutKind, TxError,
+    DecodeError, DslError, ErrorKind, ResultError, RowError, RowSource, SourceError, TimeoutKind,
+    TxError,
 };
 pub use rupa_core::exec::{ExecError, Outcome};
 pub use rupa_core::fetch::{self, Batch};
