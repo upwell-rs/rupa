@@ -316,7 +316,11 @@ repository boxes only its own method's future. The box goes away once
   already poisons its session on an uncertain outcome.
 - `begin_with_security` (`security/`) applies row-level-security settings
   inside the transaction. It only compiles for dialects with native RLS
-  (`Supports<caps::NativeRls>`).
+  (`Supports<caps::NativeRls>`). Repositories run inside it unchanged, in
+  either mode: `repo.tx(&secure_tx)` on a concrete repository or an
+  `Arc<dyn Trait>`. There is no secure `open_tx`, so a secure transaction
+  has one entry point. `try_begin_with_security` is the run-time checked
+  form for erased executors (`BoxExecutor`, `Database`).
 
 ### Advisory locks
 
