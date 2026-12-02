@@ -40,8 +40,22 @@
 //! executor holds it behind a mutex, taken for each statement. That makes a
 //! single executor, and a transaction on it, shareable by reference; prefer
 //! [`MySqlPool`] when several threads query concurrently.
-
-#![warn(missing_docs)]
+//!
+//! # Streaming
+//!
+//! [`MySqlExecutor`] and [`MySqlTx`] are `sync::Portal`s, read through a
+//! [`MySqlCursor`]. It holds the connection's lock while it lives, and the
+//! executor's other statements fail with `TxError::Busy` on any thread,
+//! without waiting.
+//!
+//! Rows are read from the wire as the caller iterates, and batches are
+//! grouped on the client: MySQL's server-side cursors exist only for
+//! prepared statements opened with `CURSOR_TYPE_READ_ONLY`, which the
+//! `mysql` crate does not expose, so the server sends the whole result and
+//! the client reads it a row at a time. A stream dropped before its last
+//! row reads the rest of the result from the wire and discards it before
+//! the lock is released (the protocol has no way to stop a result), so the
+//! connection is clean, but the drop takes as long as reading the rest.
 
 #[cfg(feature = "dynamic")]
 mod driver;
@@ -50,6 +64,7 @@ mod error;
 mod migrations;
 #[cfg(feature = "pool")]
 pub mod pool;
+mod portal;
 mod value;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -60,7 +75,7 @@ use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
-use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
+use rupa_core::tx::{PendingRollback, ReadSlot, TxOptions, TxSlot};
 use rupa_core::{DialectId, MySql};
 use rupa_sql::script::{Backslash, Grammar, Script};
 
@@ -69,7 +84,8 @@ pub use driver::MySqlDriver;
 pub use error::MySqlError;
 #[cfg(feature = "pool")]
 pub use pool::{MySqlConn, MySqlManager, MySqlPool, MySqlPoolTx};
-use value::{MyRows, to_mysql};
+pub use portal::MySqlCursor;
+use value::{MyRows, params};
 
 /// How [`MySqlExecutor::script`] reads a script: the session's `sql_mode`
 /// may have been changed by the script or the caller, so it is not assumed.
@@ -89,12 +105,15 @@ pub fn found_rows(opts: impl Into<mysql::Opts>) -> mysql::OptsBuilder {
 }
 
 /// Executes queries on a `mysql::Conn`, one statement at a time.
+///
+/// It streams results too (`Portal::rows`, see [`MySqlCursor`]).
 pub struct MySqlExecutor {
     conn: Mutex<mysql::Conn>,
     dialect: MySql,
     pending: PendingRollback,
     locks: LockState,
     slot: TxSlot,
+    reading: ReadSlot,
     #[cfg(feature = "migrations")]
     migration: rupa_migrate::protocol::mysql::State,
 }
@@ -108,6 +127,7 @@ impl MySqlExecutor {
             pending: PendingRollback::default(),
             locks: LockState::new(DialectId::MySql),
             slot: TxSlot::default(),
+            reading: ReadSlot::new(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::mysql::State::default(),
         }
@@ -143,14 +163,28 @@ impl MySqlExecutor {
     /// before a closing quote, since the session's `NO_BACKSLASH_ESCAPES`
     /// decides where that string ends (double the quote instead).
     pub fn script(&self, sql: &str) -> Result<(), MySqlError> {
-        script(&mut self.lock(), sql)
+        script(&mut *self.lock()?, sql)
     }
 
-    /// The connection, for one statement. A statement that panicked leaves
-    /// no state behind the lock (a transaction it was in rolls back when
-    /// unwinding drops it), so a poisoned lock is still usable.
-    fn lock(&self) -> MutexGuard<'_, mysql::Conn> {
-        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The connection, for one statement or a streamed result;
+    /// `Err(TxError::Busy)` while a streamed result is open.
+    ///
+    /// A streamed result holds the lock while it lives, so the check comes
+    /// first, too: a statement on the thread that reads the result fails
+    /// instead of waiting for it, which would deadlock. The check under the
+    /// lock is the one that counts (see `ReadSlot`).
+    ///
+    /// A statement that panicked leaves no state behind the lock (a
+    /// transaction it was in rolls back when unwinding drops it), so a
+    /// poisoned lock is still usable.
+    fn lock(&self) -> Result<MutexGuard<'_, mysql::Conn>, MySqlError> {
+        self.reading.check()?;
+
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+
+        self.reading.check()?;
+
+        Ok(conn)
     }
 
     /// Sends the rollback a dropped transaction owes, then the lock
@@ -184,7 +218,7 @@ impl MySqlExecutor {
     ///
     /// Dropping the iterator drains the remaining rows.
     fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, MySqlError> {
-        let mut conn = self.lock();
+        let mut conn = self.lock()?;
 
         self.clean_on(&mut conn)?;
         let sending = self.locks.before(statement);
@@ -201,17 +235,7 @@ impl MySqlExecutor {
         expect: Expect,
     ) -> Result<Outcome, MySqlError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let params = if rendered.params.is_empty() {
-            mysql::Params::Empty
-        } else {
-            mysql::Params::Positional(
-                rendered
-                    .params
-                    .iter()
-                    .map(to_mysql)
-                    .collect::<Result<_, _>>()?,
-            )
-        };
+        let params = params(&rendered.params)?;
         if expect == Expect::Affected {
             conn.exec_drop(&*rendered.sql, params)?;
             return Ok(Outcome::Affected(conn.affected_rows()));
@@ -294,7 +318,7 @@ impl TxConnection for MySqlExecutor {
     /// as failed. It stays owed or poisons the connection, which stays
     /// dirty for its pool.
     fn control(&self, statement: TxStatement) -> Result<(), MySqlError> {
-        let mut conn = self.lock();
+        let mut conn = self.lock()?;
 
         self.rollback_owed(&mut conn)?;
 
@@ -330,7 +354,7 @@ impl TxConnection for MySqlExecutor {
             return Ok(());
         }
 
-        self.clean_on(&mut self.lock())
+        self.clean_on(&mut *self.lock()?)
     }
 
     fn slot(&self) -> &TxSlot {

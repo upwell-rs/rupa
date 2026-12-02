@@ -50,10 +50,17 @@
 //! - **PostgreSQL inside a transaction**: a `select` read in batches is
 //!   fetched through a server-side cursor (`DECLARE`, then `FETCH n` per
 //!   batch), so one batch at a time crosses the wire.
-//! - **Everywhere else** (PostgreSQL outside a transaction, one-row items,
+//! - **PostgreSQL everywhere else** (outside a transaction, one-row items,
 //!   writes with `RETURNING`): rows are read from the wire as they arrive
 //!   and grouped on the client. Dropping such a result early still lets the
 //!   server send the rest, which the driver discards.
+//! - **MySQL**: the server sends the whole result, which is read from the
+//!   wire a row at a time and grouped on the client (server-side cursors
+//!   are not reachable from the drivers). A result dropped early is read to
+//!   its end and discarded before the connection is used again.
+//! - **SQLite** runs in process: the statement is stepped one row at a
+//!   time as the caller reads, and batches are grouped on the client. A
+//!   result dropped early resets the statement, which ends it at once.
 //! - **The memory backend** evaluates the statement first and hands its
 //!   rows out one at a time.
 

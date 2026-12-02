@@ -62,6 +62,23 @@
 //! executor holds it behind a mutex, taken for each statement. That makes a
 //! single executor, and a transaction on it, shareable by reference; prefer
 //! [`SqlitePool`] when several threads query concurrently.
+//!
+//! # Streaming
+//!
+//! [`SqliteExecutor`] and [`SqliteTx`] are `sync::Portal`s, read through a
+//! [`SqliteCursor`]. It holds the connection's lock while it lives, and the
+//! executor's other statements fail with `TxError::Busy` on any thread,
+//! without waiting.
+//!
+//! SQLite runs in process, so a stream steps the prepared statement one row
+//! at a time as the caller iterates; batches are grouped on the client, and
+//! no more than one row is read ahead of the caller. Dropped early, the
+//! statement is reset, which ends its read at once.
+//!
+//! Outside a transaction, an open stream is a read transaction of its own
+//! until it ends or is dropped: in rollback-journal mode, writers on other
+//! connections wait for it (within their busy timeout); in WAL mode they
+//! don't.
 
 #![warn(missing_docs)]
 
@@ -72,6 +89,7 @@ mod error;
 mod migrations;
 #[cfg(feature = "pool")]
 pub mod pool;
+mod portal;
 mod value;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -82,7 +100,7 @@ use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
 use rupa_core::query::Expect;
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
-use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
+use rupa_core::tx::{PendingRollback, ReadSlot, TxOptions, TxSlot};
 use rusqlite::types::Value as SqlValue;
 
 #[cfg(feature = "dynamic")]
@@ -90,6 +108,7 @@ pub use driver::SqliteDriver;
 pub use error::SqliteError;
 #[cfg(feature = "pool")]
 pub use pool::{OpenMode, SqliteConn, SqliteManager, SqlitePool, SqlitePoolTx, SqliteTarget};
+pub use portal::SqliteCursor;
 use value::{Param, SqliteRows};
 
 /// Prepared statements cached per connection.
@@ -100,11 +119,14 @@ pub const STATEMENT_CACHE_CAPACITY: usize = 128;
 pub type SqliteTx<'t> = Tx<&'t SqliteExecutor>;
 
 /// Executes queries on a `rusqlite::Connection`, one statement at a time.
+///
+/// It streams results too (`Portal::rows`, see [`SqliteCursor`]).
 pub struct SqliteExecutor {
     conn: Mutex<rusqlite::Connection>,
     dialect: Sqlite,
     pending: PendingRollback,
     slot: TxSlot,
+    reading: ReadSlot,
     #[cfg(feature = "migrations")]
     migration: rupa_migrate::protocol::sqlite::State,
 }
@@ -119,6 +141,7 @@ impl SqliteExecutor {
             dialect: Sqlite,
             pending: PendingRollback::default(),
             slot: TxSlot::default(),
+            reading: ReadSlot::new(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::sqlite::State::default(),
         })
@@ -154,17 +177,31 @@ impl SqliteExecutor {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The connection, for one statement. A statement that panicked leaves
-    /// no state behind the lock (a transaction it was in rolls back when
-    /// unwinding drops it), so a poisoned lock is still usable.
-    fn lock(&self) -> MutexGuard<'_, rusqlite::Connection> {
-        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The connection, for one statement or a streamed result;
+    /// `Err(TxError::Busy)` while a streamed result is open.
+    ///
+    /// A streamed result holds the lock while it lives, so the check comes
+    /// first, too: a statement on the thread that reads the result fails
+    /// instead of waiting for it, which would deadlock. The check under the
+    /// lock is the one that counts (see `ReadSlot`).
+    ///
+    /// A statement that panicked leaves no state behind the lock (a
+    /// transaction it was in rolls back when unwinding drops it), so a
+    /// poisoned lock is still usable.
+    fn lock(&self) -> Result<MutexGuard<'_, rusqlite::Connection>, SqliteError> {
+        self.reading.check()?;
+
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+
+        self.reading.check()?;
+
+        Ok(conn)
     }
 
     /// Rendered SQL is cached by statement shape, prepared statements by
     /// SQL text: a repeated query skips both rendering and parsing.
     fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, SqliteError> {
-        let conn = self.lock();
+        let conn = self.lock()?;
 
         self.clean_on(&conn)?;
 
@@ -240,7 +277,7 @@ impl Executor for SqliteExecutor {
 
 impl TxConnection for SqliteExecutor {
     fn control(&self, statement: TxStatement) -> Result<(), SqliteError> {
-        let conn = self.lock();
+        let conn = self.lock()?;
 
         self.clean_on(&conn)?;
 
@@ -269,7 +306,7 @@ impl TxConnection for SqliteExecutor {
             return Ok(());
         }
 
-        self.clean_on(&self.lock())
+        self.clean_on(&*self.lock()?)
     }
 
     fn slot(&self) -> &TxSlot {
