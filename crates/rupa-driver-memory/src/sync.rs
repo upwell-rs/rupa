@@ -1,14 +1,16 @@
 //! The memory backend as a sync executor.
 
+use std::num::NonZeroUsize;
+
 use rupa_core::Expect;
 use rupa_core::dialect::Memory;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
-use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
+use rupa_core::sync::{Executor, Portal, Transactional, Tx, TxConnection};
 use rupa_core::tx::{TxOptions, TxSlot};
 
-use crate::{MemoryDb, MemoryError, Step};
+use crate::{MemoryDb, MemoryError, SnapshotCursor, Step};
 
 impl Engine for MemoryDb {
     type Completion = Immediate;
@@ -25,6 +27,7 @@ impl Executor for MemoryDb {
     /// A blocking advisory lock blocks the thread while another session
     /// holds the key.
     fn execute(&self, statement: &Statement, _expect: Expect) -> Result<Outcome, MemoryError> {
+        self.reading.check()?;
         self.locks.usable()?;
 
         let Statement::Lock(lock) = statement else {
@@ -88,5 +91,19 @@ impl Transactional for MemoryDb {
 
     fn begin_with(&self, options: TxOptions) -> Result<MemoryTx<'_>, MemoryError> {
         Tx::begin(self, options)
+    }
+}
+
+/// Streams a snapshot of the result; see [`SnapshotCursor`].
+impl Portal for MemoryDb {
+    type Cursor<'c> = SnapshotCursor<'c>;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        _expect: Expect,
+        _batch: Option<NonZeroUsize>,
+    ) -> Result<SnapshotCursor<'c>, MemoryError> {
+        self.snapshot(&statement)
     }
 }

@@ -1,5 +1,9 @@
 //! Sans-IO row access. Drivers adapt their native rows to [`Row`] and their
-//! result sets to [`RowCursor`]; decoding into Rust types happens here.
+//! result sets to [`RowCursor`] (or, read as they arrive in async code,
+//! `AsyncRowCursor`); decoding into Rust types happens here.
+
+#[cfg(feature = "async")]
+use std::task::{Context, Poll};
 
 use crate::error::RowError;
 use crate::value::{SqlType, Value};
@@ -22,6 +26,16 @@ pub trait Row {
 pub trait RowCursor {
     /// Advances to the next row; `None` after the last one.
     fn next_row(&mut self) -> Option<Result<&dyn Row, RowError>>;
+}
+
+/// A lending stream of result rows: the async counterpart of [`RowCursor`],
+/// for a result read from the connection as it is polled. `Unpin`, so it is
+/// polled through `&mut self` without pinning.
+#[cfg(feature = "async")]
+pub trait AsyncRowCursor: Send + Unpin {
+    /// The next row, borrowed until the next call; `Ready(None)` after the
+    /// last one. `Pending` wakes `cx` once a row (or the end) has arrived.
+    fn poll_next_row(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<&dyn Row, RowError>>>;
 }
 
 /// Rows that are already [`Value`]s, e.g. from the memory backend or a

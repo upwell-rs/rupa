@@ -45,4 +45,4 @@ deadpool = { workspace = true, optional = true, features = ["rt_tokio_1"] }
 serde.workspace = true
 chrono.workspace = true
 trybuild.workspace = true
-rupa-core = { path = ".", features = ["decimal", "sync"] }
+rupa-core = { path = ".", features = ["decimal", "sync", "dynamic"] }

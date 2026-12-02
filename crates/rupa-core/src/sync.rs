@@ -8,6 +8,7 @@
 pub use crate::exec::sync::Executor;
 pub use crate::lock::sync::{Locking, SessionLock, SessionLocking};
 pub use crate::pool::sync::{Connect, OwnedTx, Pool};
+pub use crate::portal::sync::Portal;
 pub use crate::security::sync::SecureTransactional;
 pub use crate::tx::sync::{Transaction, Transactional, Tx, TxConnection};
 

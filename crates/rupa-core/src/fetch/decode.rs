@@ -1,0 +1,202 @@
+//! Decoding a driver's cursor into a streamed result's items: `Decode`
+//! for a sync cursor, `DecodeStream` for an async one. Both decode one
+//! row at a time, so they hold at most one batch.
+
+#[cfg(feature = "sync")]
+use std::iter::FusedIterator;
+use std::mem;
+use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
+#[cfg(feature = "async")]
+use std::pin::Pin;
+#[cfg(feature = "async")]
+use std::task::{Context, Poll};
+
+use super::Fetch;
+use crate::entity::FromRow;
+use crate::error::{ResultError, RowError};
+#[cfg(feature = "async")]
+use crate::row::AsyncRowCursor;
+use crate::row::Row;
+#[cfg(feature = "sync")]
+use crate::row::RowCursor;
+
+/// Where a streamed result is: reading its cursor, holding the error that
+/// opening it failed with, or finished (the cursor dropped, which releases
+/// the connection).
+enum State<C, E> {
+    Open(C),
+    Failed(E),
+    Done,
+}
+
+impl<C, E> State<C, E> {
+    /// The item of a result that is not open: the error it failed to open
+    /// with, once, then nothing.
+    fn end<T>(&mut self) -> Option<Result<T, E>> {
+        match mem::replace(self, State::Done) {
+            State::Failed(error) => Some(Err(error)),
+            State::Open(_) | State::Done => None,
+        }
+    }
+
+    /// Ends the result after its last item or its error; reads on after a
+    /// row that completed no item.
+    fn after<T>(&mut self, read: Read<T>) -> ControlFlow<Option<Result<T, E>>>
+    where
+        E: From<ResultError>,
+    {
+        let item = match read {
+            Read::More => return ControlFlow::Continue(()),
+            Read::Item(item) => return ControlFlow::Break(Some(Ok(item))),
+            Read::End(last) => last.map(Ok),
+            Read::Failed(error) => Some(Err(error.into())),
+        };
+
+        *self = State::Done;
+
+        ControlFlow::Break(item)
+    }
+}
+
+/// What one read from the cursor gave.
+enum Read<T> {
+    /// A row that completed no item yet.
+    More,
+    /// A completed item.
+    Item(T),
+    /// The end of the rows, with the last, shorter batch if one is left.
+    End(Option<T>),
+    /// The row could not be read or decoded.
+    Failed(ResultError),
+}
+
+/// The rows of the item being built, and how many make one.
+struct Group<T: Fetch> {
+    pending: Vec<T::Row>,
+    size: usize,
+}
+
+impl<T: Fetch> Group<T> {
+    fn new(batch: Option<NonZeroUsize>) -> Self {
+        Self {
+            pending: Vec::new(),
+            size: batch.map_or(1, NonZeroUsize::get),
+        }
+    }
+
+    /// Decodes what the cursor returned. A failure discards the batch it
+    /// interrupted.
+    fn read(&mut self, next: Option<Result<&dyn Row, RowError>>) -> Read<T> {
+        let decoded = match next {
+            None => return Read::End(T::finish(&mut self.pending)),
+            Some(row) => row.map_err(ResultError::from).and_then(T::Row::from_row),
+        };
+
+        match decoded {
+            Ok(row) => T::push(&mut self.pending, row, self.size).map_or(Read::More, Read::Item),
+            Err(error) => {
+                self.pending = Vec::new();
+
+                Read::Failed(error)
+            }
+        }
+    }
+}
+
+/// A sync streamed result: the items `T` decoded from the driver's cursor
+/// `C`, with `E` the executor's error. What `sync::Portal::rows` returns.
+///
+/// It ends after the last row or the first error, and drops the cursor
+/// then, which releases the connection before the iterator itself is
+/// dropped.
+#[cfg(feature = "sync")]
+pub struct Decode<C, T: Fetch, E> {
+    state: State<C, E>,
+    group: Group<T>,
+}
+
+#[cfg(feature = "sync")]
+impl<C, T: Fetch, E> Decode<C, T, E> {
+    /// Decodes the cursor `opened`, or yields the error opening it failed
+    /// with. `batch` is the batch size, for batches of a size set at run
+    /// time.
+    pub(crate) fn new(opened: Result<C, E>, batch: Option<NonZeroUsize>) -> Self {
+        Self {
+            state: opened.map_or_else(State::Failed, State::Open),
+            group: Group::new(batch),
+        }
+    }
+}
+
+#[cfg(feature = "sync")]
+impl<C: RowCursor, T: Fetch, E: From<ResultError>> Iterator for Decode<C, T, E> {
+    type Item = Result<T, E>;
+
+    fn next(&mut self) -> Option<Result<T, E>> {
+        loop {
+            let State::Open(cursor) = &mut self.state else {
+                return self.state.end();
+            };
+            let read = self.group.read(cursor.next_row());
+
+            if let ControlFlow::Break(item) = self.state.after(read) {
+                return item;
+            }
+        }
+    }
+}
+
+#[cfg(feature = "sync")]
+impl<C: RowCursor, T: Fetch, E: From<ResultError>> FusedIterator for Decode<C, T, E> {}
+
+/// An async streamed result: the items `T` decoded from the driver's cursor
+/// `C`, with `E` the executor's error. What `asynchronous::Portal::rows`
+/// returns; it ends as `Decode` does.
+#[cfg(feature = "async")]
+pub struct DecodeStream<C, T: Fetch, E> {
+    state: State<C, E>,
+    group: Group<T>,
+}
+
+#[cfg(feature = "async")]
+impl<C, T: Fetch, E> DecodeStream<C, T, E> {
+    /// Decodes the cursor `opened`, or yields the error opening it failed
+    /// with; see `Decode::new`.
+    pub(crate) fn new(opened: Result<C, E>, batch: Option<NonZeroUsize>) -> Self {
+        Self {
+            state: opened.map_or_else(State::Failed, State::Open),
+            group: Group::new(batch),
+        }
+    }
+}
+
+/// Nothing is ever pinned but the cursor, which is `Unpin` (as every
+/// [`AsyncRowCursor`] is).
+#[cfg(feature = "async")]
+impl<C: Unpin, T: Fetch, E> Unpin for DecodeStream<C, T, E> {}
+
+#[cfg(feature = "async")]
+impl<C: AsyncRowCursor, T: Fetch, E: From<ResultError>> futures_util::stream::Stream
+    for DecodeStream<C, T, E>
+{
+    type Item = Result<T, E>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<T, E>>> {
+        let this = self.get_mut();
+
+        loop {
+            let State::Open(cursor) = &mut this.state else {
+                return Poll::Ready(this.state.end());
+            };
+            let read = match cursor.poll_next_row(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(next) => this.group.read(next),
+            };
+
+            if let ControlFlow::Break(item) = this.state.after(read) {
+                return Poll::Ready(item);
+            }
+        }
+    }
+}

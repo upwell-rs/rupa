@@ -1,0 +1,126 @@
+//! Streamed results through the forwarders: references and smart pointers,
+//! a secured transaction and a pooled connection all stream as the
+//! database does; the shared cases are in `rupa_conformance::rows`.
+
+use std::future::poll_fn;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use rupa::asynchronous::{Pool as _, SingleConnection};
+use rupa::fetch::Stream;
+use rupa::prelude::*;
+use rupa::sync::Portal;
+use rupa::{SecureTx, SecurityContext};
+use rupa_conformance::{NewNote, Note};
+use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
+
+fn db(notes: usize) -> MemoryDb {
+    let mut db = MemoryDb::new();
+
+    db.register::<Note>();
+
+    for n in 1..=notes {
+        insert::<Note>()
+            .value(&NewNote {
+                title: format!("n{n}"),
+                pinned: false,
+            })
+            .affected()
+            .execute(&db)
+            .expect("insert");
+    }
+
+    db
+}
+
+fn every_note() -> Query<impl Iterator<Item = Note> + Stream<Item = Note>> {
+    select::<Note>().order_by(Note::ID.asc()).streamed()
+}
+
+fn count<P: Portal>(portal: &P) -> usize {
+    portal
+        .rows(every_note())
+        .collect::<Result<Vec<_>, _>>()
+        .expect("every row reads")
+        .len()
+}
+
+#[test]
+fn references_and_smart_pointers_stream() {
+    let shared = Arc::new(db(2));
+
+    assert_eq!(count(&&*shared), 2);
+    assert_eq!(count(&shared), 2);
+    assert_eq!(count(&Rc::new(db(2))), 2);
+    assert_eq!(count(&Box::new(db(2))), 2);
+}
+
+#[test]
+fn a_secured_transaction_streams_on_its_transaction() {
+    let db = db(3);
+    let tx = SecureTx::from_parts(db.begin().expect("begin"), SecurityContext::new());
+
+    assert_eq!(count(&tx), 3);
+}
+
+#[test]
+fn the_busy_database_refuses_through_every_handle() {
+    let db = db(2);
+    let mut open = db.rows(every_note());
+
+    open.next().expect("a first row").expect("it reads");
+
+    let error = select::<Note>()
+        .all()
+        .execute(&Arc::new(&db))
+        .expect_err("busy through a forwarder");
+
+    assert_eq!(error.to_string(), rupa::TxError::Busy.to_string());
+
+    drop(open);
+
+    assert_eq!(count(&db), 2, "free again once the result is dropped");
+}
+
+#[test]
+fn a_checked_out_connection_streams() {
+    let pool = SingleConnection::new(AsyncMemoryDb::from(db(3)));
+
+    pollster::block_on(async {
+        let conn = pool.get().await.expect("checkout");
+        let mut notes = conn.rows(every_note());
+        let mut titles = Vec::new();
+
+        while let Some(note) = poll_fn(|cx| Pin::new(&mut notes).poll_next(cx)).await {
+            titles.push(note.expect("every row reads").title);
+        }
+
+        assert_eq!(titles, ["n1", "n2", "n3"]);
+    });
+}
+
+#[test]
+fn a_streamed_insert_returns_its_rows() {
+    let db = db(0);
+    let inserted = insert::<Note>()
+        .values(&[
+            NewNote {
+                title: "a".into(),
+                pinned: false,
+            },
+            NewNote {
+                title: "b".into(),
+                pinned: true,
+            },
+        ])
+        .returning::<Vec<Note>>()
+        .batches(std::num::NonZeroUsize::MIN);
+    let batches: Vec<Vec<Note>> = db
+        .rows(inserted)
+        .collect::<Result<_, _>>()
+        .expect("both rows insert");
+
+    assert_eq!(batches.len(), 2);
+    assert_eq!(count(&db), 2);
+}
