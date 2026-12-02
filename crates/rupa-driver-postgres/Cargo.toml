@@ -37,7 +37,7 @@ postgres.workspace = true
 [dev-dependencies]
 rupa-driver-postgres = { path = ".", features = ["dynamic", "migrations", "decimal"] }
 rupa-conformance = { path = "../rupa-conformance", features = ["migrations"] }
-rupa = { path = "../rupa", features = ["dynamic", "migrations"] }
+rupa = { path = "../rupa", features = ["dynamic", "migrations", "sync"] }
 pollster.workspace = true
 testcontainers-modules = { workspace = true, features = ["blocking"] }
 rupa-driver-tokio-postgres = { path = "../rupa-driver-tokio-postgres", features = ["migrations"] }

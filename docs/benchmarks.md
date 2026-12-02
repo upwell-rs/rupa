@@ -210,7 +210,9 @@ the trybuild snapshots, because a newer std may allocate differently.
 2026-11-29, Linux, Rust 1.100, release profile, SQLite in memory through the
 sync driver, 10k warm calls. The "1.99" column is the baseline from
 upwell-rs/rupa#37 (Rust 1.99; that harness isn't in the repository, so its
-model and setup may differ):
+model and setup may differ). Re-run 2026-12-01 for upwell-rs/rupa#26: every count is
+unchanged, and the `Arc<dyn>` rows' bytes had grown since the first run
+(72 B more per call on SQLite, 152 B on memory):
 
 | case | allocations | bytes | 1.99 |
 |---|---|---|---|
@@ -230,11 +232,11 @@ model and setup may differ):
 | SQLite sync repository `by_id` (over the pool) | 13 | 916 | 12 |
 | SQLite sync repository `by_name(&str)` (`String` id) | 13 | 832 | - |
 | SQLite sync repository `email == $e && nick == $n` | 20 | 1303 | 20 |
-| SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 2164 / 2228 | - |
-| SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 2615 | - |
+| SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 2236 / 2300 | - |
+| SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 2687 | - |
 | memory, async repository, static `impl Future` (1 row) | 15 | 840 | 12 |
-| memory, async repository, `Arc<dyn>` + `Pin<Box>` (1 row) | 16 | 2072 | 13 |
-| memory, `Arc<dyn>`, `by_id` over 100 rows | 115 | 5244 | - |
+| memory, async repository, `Arc<dyn>` + `Pin<Box>` (1 row) | 16 | 2224 | 13 |
+| memory, `Arc<dyn>`, `by_id` over 100 rows | 115 | 5396 | - |
 
 The same cases on Postgres 17 (`postgres:17-alpine` in rootless podman on
 the same machine, tokio-postgres, a pool of 2). These aren't pinned in CI:

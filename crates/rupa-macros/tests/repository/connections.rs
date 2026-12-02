@@ -132,6 +132,53 @@ fn a_transaction_is_passed_from_one_repository_to_another() {
 }
 
 #[test]
+fn a_transaction_is_passed_from_one_async_repository_to_another() {
+    #[repository]
+    pub trait AsyncAudit: Send + Sync {
+        #[query(filter = active == true)]
+        async fn active(&self) -> Result<Vec<User>, AppError>;
+    }
+
+    let db = async_user_db();
+    let users = AsyncUsersRepo::new(&db);
+    let audit = AsyncAuditRepo::new(&db);
+
+    pollster::block_on(async {
+        let active = async || audit.active().await.expect("active runs").len();
+        let tx = users.open_tx(None).await.expect("transaction opens");
+
+        tx.add(&dan()).await.expect("add runs");
+        assert_eq!(
+            audit
+                .tx(tx.connection())
+                .active()
+                .await
+                .expect("active runs")
+                .len(),
+            3,
+            "the second repository sees the first one's write"
+        );
+        tx.rollback().await.expect("rollback runs");
+        assert_eq!(active().await, 2, "rolled back for both");
+
+        let tx = users.open_tx(None).await.expect("transaction opens");
+
+        tx.add(&dan()).await.expect("add runs");
+        assert_eq!(
+            audit
+                .tx(tx.connection())
+                .active()
+                .await
+                .expect("active runs")
+                .len(),
+            3
+        );
+        tx.commit().await.expect("commit runs");
+        assert_eq!(active().await, 3, "committed for both");
+    });
+}
+
+#[test]
 fn a_transaction_repository_opens_savepoints() {
     let db = user_db();
     let users = UsersRepo::new(&db);
