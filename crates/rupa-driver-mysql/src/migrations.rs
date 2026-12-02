@@ -14,7 +14,7 @@ use rupa_migrate::protocol::SqlState;
 use rupa_migrate::protocol::mysql::State;
 use rupa_migrate::protocol::sync::Io;
 
-use crate::value::{from_mysql, to_mysql};
+use crate::value::{from_mysql, params};
 use crate::{MySqlError, MySqlExecutor};
 
 rupa_migrate::__session!(sync, mysql, MySqlExecutor);
@@ -32,17 +32,6 @@ impl SqlState for MySqlError {
             _ => None,
         }
     }
-}
-
-/// `values` as positional parameters.
-fn params(values: &[Value]) -> Result<mysql::Params, MySqlError> {
-    if values.is_empty() {
-        return Ok(mysql::Params::Empty);
-    }
-
-    let positional = values.iter().map(to_mysql).collect::<Result<_, _>>()?;
-
-    Ok(mysql::Params::Positional(positional))
 }
 
 impl Io for MySqlExecutor {

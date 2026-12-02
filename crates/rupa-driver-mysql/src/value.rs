@@ -23,6 +23,17 @@ fn datetime(t: &NaiveDateTime) -> mysql::Value {
     )
 }
 
+/// `values` as positional parameters.
+pub(crate) fn params(values: &[Value]) -> Result<mysql::Params, MySqlError> {
+    if values.is_empty() {
+        return Ok(mysql::Params::Empty);
+    }
+
+    let positional = values.iter().map(to_mysql).collect::<Result<_, _>>()?;
+
+    Ok(mysql::Params::Positional(positional))
+}
+
 pub(crate) fn to_mysql(v: &Value) -> Result<mysql::Value, MySqlError> {
     use mysql::Value as M;
 
