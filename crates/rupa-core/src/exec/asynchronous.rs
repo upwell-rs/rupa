@@ -61,8 +61,8 @@ pub async fn complete_unboxed<E: Executor + ?Sized, R: QueryResult>(
 /// to name the executor's `async` future, which needs `impl Trait` in
 /// associated types, still unstable. Generated repository methods do not
 /// pay it: they run through the hidden `rupa_core::connection::complete`,
-/// whose future stays unboxed (a dyn-compatible repository then boxes only
-/// its own method's future). The box goes away once `impl Trait` in
+/// whose future stays unboxed (a call through the repository trait then
+/// boxes only its own method's future, in a `RepoFuture`). The box goes away once `impl Trait` in
 /// associated types is stable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Awaited {}

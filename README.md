@@ -79,10 +79,24 @@ self.tags.tx(&tx).add(&tag).await?;
 tx.commit().await?;
 ```
 
-Repository traits are dyn-compatible by default, so they can be injected as
-`Arc<dyn Trait>`. Use `#[repository(static_dispatch)]` for native, unboxed
-futures when the trait is only used through its generated `Repo` type. Async
-repositories run on sync connections too, without an adapter.
+Repository traits are dyn-compatible, so they can be injected as
+`Arc<dyn Trait>`: through the trait, an async method returns a
+`RepoFuture`, one boxed future per call. Called on the generated `Repo`
+type itself, the same method returns an unboxed future, so concrete
+repositories don't box. Async repositories run on sync connections too,
+without an adapter. A mock writes `async fn` under `#[repository]` on its
+impl block:
+
+```rust
+#[repository]
+impl UserRepository for FakeUsers {
+    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError> {
+        Ok(self.0.iter().find(|u| u.email == email).cloned())
+    }
+
+    // `search` and `create` alike
+}
+```
 
 Repositories are tested without a database: the in-memory backend evaluates
 the same queries with Postgres semantics, so application code that depends on

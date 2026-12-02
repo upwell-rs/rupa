@@ -234,8 +234,8 @@ unchanged, and the `Arc<dyn>` rows' bytes had grown since the first run
 | SQLite sync repository `email == $e && nick == $n` | 20 | 1303 | 20 |
 | SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 2236 / 2300 | - |
 | SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 2687 | - |
-| memory, async repository, static `impl Future` (1 row) | 15 | 840 | 12 |
-| memory, async repository, `Arc<dyn>` + `Pin<Box>` (1 row) | 16 | 2224 | 13 |
+| memory, async repository, inherent `impl Future` on the concrete type (1 row) | 15 | 840 | 12 |
+| memory, async repository, `Arc<dyn>` + `RepoFuture` (1 row) | 16 | 2224 | 13 |
 | memory, `Arc<dyn>`, `by_id` over 100 rows | 115 | 5396 | - |
 
 The same cases on Postgres 17 (`postgres:17-alpine` in rootless podman on
@@ -277,7 +277,10 @@ What they say:
   adds one (the boxed future), and type erasure through `Database` adds one
   more. A checkout through `Database` costs 2 where `SqlitePool` costs 0.
 - **Boxing the future costs exactly one allocation.** The memory backend
-  shows it as 15 against 16, as the baseline showed 12 against 13. The
+  shows it as 15 against 16, as the baseline showed 12 against 13: a
+  concrete repository's inherent methods return unboxed futures, and a call
+  through `Arc<dyn Trait>` boxes one `RepoFuture` (upwell-rs/rupa#33 kept
+  both counts). The
   memory backend allocates about once per row it scans (115 over 100 rows),
   so measure it on small tables.
 - **Postgres adds about 9 allocations per lookup over SQLite.** The extra

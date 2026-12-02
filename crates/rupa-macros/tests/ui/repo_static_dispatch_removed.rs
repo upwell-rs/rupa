@@ -10,5 +10,4 @@ pub trait R {
     #[query(filter = id == $id)]
     async fn a(&self, id: i64) -> Result<Option<User>, DatabaseError>;
 }
-fn take(_: std::sync::Arc<dyn R>) {}
 fn main() {}

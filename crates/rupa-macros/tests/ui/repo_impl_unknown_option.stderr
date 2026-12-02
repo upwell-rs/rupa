@@ -1,0 +1,5 @@
+error: unknown `repository` option; expected `crate = path`
+  --> tests/ui/repo_impl_unknown_option.rs:16:14
+   |
+16 | #[repository(dyn_compatible)]
+   |              ^^^^^^^^^^^^^^

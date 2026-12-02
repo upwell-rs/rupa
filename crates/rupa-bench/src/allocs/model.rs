@@ -24,8 +24,8 @@ pub trait Members {
     -> Result<Option<Member>, rupa::DatabaseError>;
 }
 
-/// The lookups as an async, dyn-compatible repository (boxed futures), as an
-/// application injects it: `Arc<dyn AsyncMembers>`.
+/// The lookups as an async repository, as an application injects it:
+/// `Arc<dyn AsyncMembers>`, whose calls return a boxed `RepoFuture`.
 #[repository]
 pub trait AsyncMembers: Send + Sync {
     #[query(get)]
@@ -39,8 +39,9 @@ pub trait AsyncMembers: Send + Sync {
     ) -> Result<Option<Member>, rupa::DatabaseError>;
 }
 
-/// The lookups as an async repository with unboxed `impl Future` methods.
-#[repository(static_dispatch)]
+/// The lookups as an async repository called on its concrete type: the
+/// inherent methods of `StaticMembersRepo` return unboxed futures.
+#[repository]
 pub trait StaticMembers {
     #[query(get)]
     async fn by_id(&self, id: i64) -> Result<Option<Member>, rupa::DatabaseError>;

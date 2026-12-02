@@ -35,7 +35,9 @@ Executors are forwarded through `&`, `&mut`, `Box`, `Rc` and `Arc`.
 Queries run with `query.execute(&connection)`. That returns `Result<R, E>` on
 a sync connection and a boxed future of it on an async one, because stable
 Rust cannot yet name an `async fn`'s future in an associated type. Repository
-methods stay unboxed: they call `Connection::run` directly.
+methods called on a concrete repository stay unboxed: they call
+`Connection::run` directly. A call through the repository trait boxes once,
+in a `RepoFuture`.
 
 Upserts are built as
 `insert::<E>().value(&row).on_conflict(cols).do_update(cols)` (or

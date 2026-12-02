@@ -1,9 +1,9 @@
-//! Dynamic dispatch (the default), unboxed futures (the opt-in), and
-//! hand-written implementors.
+//! Dynamic dispatch through `RepoFuture`, unboxed futures on concrete
+//! repositories, and hand-written implementors.
 
 use std::sync::Arc;
 
-use rupa::{Database, DynRepository};
+use rupa::{Database, DynRepository, RepoFuture};
 
 use super::*;
 
@@ -62,62 +62,91 @@ fn dyn_repository_errors_keep_their_kind() {
     assert!(err.downcast_ref::<rupa::ResultError>().is_some());
 }
 
-#[repository(static_dispatch)]
+#[repository]
 pub trait FastUsers {
     #[query(filter = active == $active, order_by = id desc, limit = 1)]
     async fn newest_active(&self, active: bool) -> Result<Option<User>, AppError>;
 }
 
 #[test]
-fn static_dispatch_repository_uses_unboxed_send_futures() {
+fn concrete_repositories_return_unboxed_send_futures() {
     fn assert_send<T: Send>(_: &T) {}
 
     let db = async_user_db();
     let repo = FastUsersRepo::new(&db);
     let newest = pollster::block_on(repo.newest_active(true)).expect("newest_active runs");
     let future = repo.newest_active(false);
+    let through_trait = FastUsers::newest_active(&repo, false);
 
     assert_eq!(newest.map(|u| u.id), Some(3));
     assert_send(&future);
+    assert!(
+        !std::any::type_name_of_val(&future).contains("RepoFuture"),
+        "a method call on the concrete repository picks the inherent, unboxed method"
+    );
+    assert!(std::any::type_name_of_val(&through_trait).contains("RepoFuture"));
 }
 
+/// A mock written with `async fn`: `#[repository]` on the impl block turns
+/// each into the trait's `RepoFuture` signature.
 struct FakeUsers(Vec<User>);
 
+#[repository]
 impl UserRepository for FakeUsers {
-    fn by_email(
-        &self,
-        email: &str,
-    ) -> std::pin::Pin<
-        Box<dyn Future<Output = Result<Option<User>, rupa::DatabaseError>> + Send + '_>,
-    > {
-        let found = self.0.iter().find(|u| u.email == email).cloned();
+    async fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError> {
+        std::future::ready(()).await;
 
-        Box::pin(async move { Ok(found) })
+        Ok(self.0.iter().find(|u| u.email == email).cloned())
     }
 
-    fn active(
-        &self,
-        active: bool,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<User>, rupa::DatabaseError>> + Send + '_>>
-    {
-        let found = self
+    async fn active(&self, active: bool) -> Result<Vec<User>, rupa::DatabaseError> {
+        Ok(self
             .0
             .iter()
             .filter(|u| u.active == active)
             .cloned()
-            .collect();
-
-        Box::pin(async move { Ok(found) })
+            .collect())
     }
 
-    fn email_taken(
-        &self,
-        email: &str,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<bool, rupa::DatabaseError>> + Send + '_>>
-    {
-        let taken = self.0.iter().any(|u| u.email == email);
+    async fn email_taken(&self, email: &str) -> Result<bool, rupa::DatabaseError> {
+        Ok(self.0.iter().any(|u| u.email == email))
+    }
 
-        Box::pin(async move { Ok(taken) })
+    fn describe(&self) -> &'static str {
+        "fake users"
+    }
+}
+
+/// The same mock without the attribute: `RepoFuture::new` by hand.
+struct ManualUsers(Vec<User>);
+
+impl UserRepository for ManualUsers {
+    fn by_email<'rupa>(
+        &'rupa self,
+        email: &'rupa str,
+    ) -> RepoFuture<'rupa, Result<Option<User>, rupa::DatabaseError>> {
+        RepoFuture::new(async move { Ok(self.0.iter().find(|u| u.email == email).cloned()) })
+    }
+
+    fn active<'rupa>(
+        &'rupa self,
+        active: bool,
+    ) -> RepoFuture<'rupa, Result<Vec<User>, rupa::DatabaseError>> {
+        RepoFuture::new(async move {
+            Ok(self
+                .0
+                .iter()
+                .filter(|u| u.active == active)
+                .cloned()
+                .collect())
+        })
+    }
+
+    fn email_taken<'rupa>(
+        &'rupa self,
+        email: &'rupa str,
+    ) -> RepoFuture<'rupa, Result<bool, rupa::DatabaseError>> {
+        RepoFuture::new(async move { Ok(self.0.iter().any(|u| u.email == email)) })
     }
 }
 
@@ -125,6 +154,7 @@ impl UserRepository for FakeUsers {
 fn hand_written_mock_is_interchangeable() {
     let repos: Vec<Arc<dyn UserRepository>> = vec![
         Arc::new(FakeUsers(users())),
+        Arc::new(ManualUsers(users())),
         Arc::new(UserRepositoryRepo::new(async_user_db())),
     ];
 
@@ -136,5 +166,11 @@ fn hand_written_mock_is_interchangeable() {
             1
         );
         assert!(pollster::block_on(repo.email_taken("ada@x")).expect("email_taken runs"));
+        assert_eq!(
+            pollster::block_on(repo.by_email("cy@x"))
+                .expect("by_email runs")
+                .map(|u| u.id),
+            Some(3)
+        );
     }
 }

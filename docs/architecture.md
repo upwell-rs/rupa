@@ -94,8 +94,14 @@ repository on a new transaction (ended with its `commit` or `rollback`), and
 `repo.tx(&tx)` puts it on an open one. The query declarations select sync or
 async execution at compile time: a sync repository runs on `Connection<Mode = Immediate>`, an async one on
 every `Sync` connection, sync ones included. Repository traits are
-dyn-compatible by default, with boxed async futures;
-`#[repository(static_dispatch)]` opts into unboxed futures.
+dyn-compatible: in the trait, an async method returns a `RepoFuture<'rupa, _>`
+(`rupa-core/src/repo/future.rs`), one boxed future, with every elided input
+lifetime unified into `'rupa`. `UsersRepo<C>` has inherent methods of the
+same names returning unboxed `impl Future + Send + use<'rupa, C>`; method
+calls on the concrete type resolve to them, and the trait implementation
+boxes their future. `#[repository]` on an `impl Trait for Type` block
+rewrites a hand-written implementation's `async fn`s into the `RepoFuture`
+signature.
 
 `Connection` (`rupa-core/src/connection.rs`) is implemented for every
 transactional engine through its mode, never by drivers: `run` a statement and
@@ -171,8 +177,9 @@ returns the connection to the pool when dropped.
 `Query::execute` (`rupa-core/src/exec/engine.rs`) hands the query to the
 engine's `Completion`, which calls the driver's `execute(statement, expect)`
 and decodes the `Outcome`. Repository methods call `Connection::run` through
-`complete` instead: a `static_dispatch` method's future stays unboxed, and a
-dyn method boxes only its own future.
+`complete` instead: a call on a concrete repository's inherent method keeps
+its future unboxed, and a call through the trait boxes only its own future
+(`RepoFuture`).
 `SqliteExecutor::dispatch` (`rupa-driver-rusqlite/src/lib.rs`):
 
 1. `clean()`: sends a rollback still owed by a transaction dropped earlier
