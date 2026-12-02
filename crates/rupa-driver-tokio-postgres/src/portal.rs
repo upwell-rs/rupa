@@ -3,22 +3,22 @@
 
 use std::num::NonZeroUsize;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll, ready};
 use std::vec;
 
 use futures_util::stream::{self, Stream};
 use futures_util::{TryFutureExt, TryStreamExt};
-use rupa_core::RowError;
 use rupa_core::asynchronous::Portal;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
 use rupa_core::row::AsyncRowCursor;
 use rupa_core::tx::Reading;
+use rupa_core::{DialectId, RowError};
+use rupa_sql::cursor::server_batch;
 use tokio_postgres::Row;
 
 use crate::PgExecutor;
-use crate::cursor::{CursorId, lend, server_batch};
+use crate::cursor::lend;
 use crate::shared::{Param, PgError, PgRow};
 
 type Rows<'c> = Pin<Box<dyn Stream<Item = Result<Row, PgError>> + Send + 'c>>;
@@ -54,46 +54,6 @@ impl AsyncRowCursor for PgCursor<'_> {
         let next = ready!(self.rows.as_mut().poll_next(cx));
 
         Poll::Ready(lend(&mut self.current, next))
-    }
-}
-
-/// The server-side cursor open on a connection, if any: set once its
-/// `DECLARE` was answered, taken before its `CLOSE` is sent. Once the
-/// stream that declared it is gone, a cursor still recorded is a `CLOSE`
-/// the connection owes.
-#[derive(Debug)]
-pub(crate) struct OpenCursor(AtomicU64);
-
-impl OpenCursor {
-    const NONE: u64 = u64::MAX;
-
-    fn opened(&self, id: CursorId) {
-        self.0.store(id.get(), Ordering::Relaxed);
-    }
-
-    /// The recorded cursor, no longer recorded: whoever takes it sends its
-    /// `CLOSE`, so concurrent statements never close it twice.
-    pub(crate) fn take(&self) -> Option<CursorId> {
-        match self.0.swap(Self::NONE, Ordering::Relaxed) {
-            Self::NONE => None,
-            id => Some(CursorId::from_raw(id)),
-        }
-    }
-
-    /// Forgets the cursor: the transaction it lived in ended, or aborted,
-    /// which closes it.
-    pub(crate) fn forget(&self) {
-        self.0.store(Self::NONE, Ordering::Relaxed);
-    }
-
-    pub(crate) fn is_open(&self) -> bool {
-        self.0.load(Ordering::Relaxed) != Self::NONE
-    }
-}
-
-impl Default for OpenCursor {
-    fn default() -> Self {
-        Self(AtomicU64::new(Self::NONE))
     }
 }
 
@@ -241,10 +201,11 @@ impl Portal for PgExecutor {
         self.migration.outside_run()?;
 
         let reading = self.gate.read()?;
-        let rows: Rows<'c> = match server_batch(&statement, batch, self.slot.is_open()) {
-            None => Box::pin(self.lazy(statement).try_flatten_stream()),
-            Some(size) => Box::pin(self.declared(statement, size).try_flatten_stream()),
-        };
+        let rows: Rows<'c> =
+            match server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open()) {
+                None => Box::pin(self.lazy(statement).try_flatten_stream()),
+                Some(size) => Box::pin(self.declared(statement, size).try_flatten_stream()),
+            };
 
         Ok(PgCursor {
             _reading: reading,

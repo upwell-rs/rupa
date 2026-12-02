@@ -21,6 +21,8 @@ use rupa_core::{
 };
 
 pub mod cache;
+#[doc(hidden)]
+pub mod cursor;
 pub mod ddl;
 mod driver_error;
 pub mod error_kind;

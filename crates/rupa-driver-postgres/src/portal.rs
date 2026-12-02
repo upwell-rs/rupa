@@ -7,14 +7,15 @@ use std::vec;
 
 use postgres::fallible_iterator::FallibleIterator;
 use postgres::{Client, Row, RowIter};
-use rupa_core::RowError;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
 use rupa_core::sync::Portal;
 use rupa_core::tx::Reading;
-use rupa_driver_tokio_postgres::cursor::{CursorId, lend, server_batch};
+use rupa_core::{DialectId, RowError};
+use rupa_driver_tokio_postgres::cursor::lend;
 use rupa_driver_tokio_postgres::shared::{Param, PgRow};
+use rupa_sql::cursor::{CursorId, server_batch};
 use self_cell::{MutBorrow, self_cell};
 
 use crate::{PgError, PgExecutor};
@@ -191,7 +192,7 @@ impl Portal for PgExecutor {
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let prepared = self.prepare(&mut client, &rendered.sql)?;
         let params = &rendered.params;
-        let rows = match server_batch(&statement, batch, self.slot.is_open()) {
+        let rows = match server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open()) {
             None => self.lazy(client, &prepared, params).map(Rows::Lazy),
             Some(size) => self
                 .declare(client, &prepared, &rendered.sql, params, size)
