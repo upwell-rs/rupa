@@ -3,14 +3,15 @@
 use std::future::Future;
 
 use super::{SecureTx, SecurityContext, check_native_rls};
+use crate::asynchronous::{Executor, Transaction, Transactional};
 use crate::dialect::{Supports, caps};
 use crate::error::TxError;
-use crate::exec::{AsyncExecutor, Outcome};
+use crate::exec::Outcome;
 use crate::ir::Statement;
 use crate::query::Expect;
-use crate::tx::{AsyncTransaction, AsyncTransactional, TxOptions};
+use crate::tx::TxOptions;
 
-impl<T: AsyncExecutor> AsyncExecutor for SecureTx<T> {
+impl<T: Executor> Executor for SecureTx<T> {
     type Dialect = T::Dialect;
     type Error = T::Error;
 
@@ -27,7 +28,7 @@ impl<T: AsyncExecutor> AsyncExecutor for SecureTx<T> {
     }
 }
 
-impl<T: AsyncTransaction> AsyncTransaction for SecureTx<T> {
+impl<T: Transaction> Transaction for SecureTx<T> {
     fn commit(self) -> impl Future<Output = Result<(), T::Error>> + Send {
         self.tx.commit()
     }
@@ -37,7 +38,7 @@ impl<T: AsyncTransaction> AsyncTransaction for SecureTx<T> {
     }
 }
 
-impl<T: AsyncTransactional> AsyncTransactional for SecureTx<T> {
+impl<T: Transactional> Transactional for SecureTx<T> {
     type Tx<'s>
         = T::Tx<'s>
     where
@@ -51,10 +52,11 @@ impl<T: AsyncTransactional> AsyncTransactional for SecureTx<T> {
     }
 }
 
-/// Async counterpart of [`SecureTransactional`](crate::security::SecureTransactional).
-pub trait AsyncSecureTransactional: AsyncTransactional {
+/// Opening async transactions with a [`SecurityContext`]; see
+/// `sync::SecureTransactional`.
+pub trait SecureTransactional: Transactional {
     /// Opens a transaction with `context` applied; see
-    /// [`SecureTransactional::begin_with_security`](crate::security::SecureTransactional::begin_with_security).
+    /// `sync::SecureTransactional::begin_with_security`.
     fn begin_with_security(
         &self,
         options: TxOptions,
@@ -69,8 +71,8 @@ pub trait AsyncSecureTransactional: AsyncTransactional {
         }
     }
 
-    /// Async counterpart of
-    /// [`SecureTransactional::try_begin_with_security`](crate::security::SecureTransactional::try_begin_with_security): checked at run time.
+    /// [`begin_with_security`](Self::begin_with_security), checked at run
+    /// time instead; see `sync::SecureTransactional::try_begin_with_security`.
     fn try_begin_with_security(
         &self,
         options: TxOptions,
@@ -87,11 +89,11 @@ pub trait AsyncSecureTransactional: AsyncTransactional {
     }
 }
 
-impl<E: AsyncTransactional + ?Sized> AsyncSecureTransactional for E {}
+impl<E: Transactional + ?Sized> SecureTransactional for E {}
 
 /// Applies `context` inside the freshly opened `tx`. On failure `tx` is
 /// dropped, which rolls it back.
-pub async fn apply_security<T: AsyncExecutor>(
+pub async fn apply_security<T: Executor>(
     tx: T,
     context: SecurityContext,
 ) -> Result<SecureTx<T>, T::Error> {

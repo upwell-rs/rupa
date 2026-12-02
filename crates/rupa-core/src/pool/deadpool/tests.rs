@@ -9,13 +9,14 @@ use std::task::{Context, Poll, Waker};
 use deadpool::managed::RecycleResult;
 
 use super::*;
+use crate::asynchronous::{Executor, Transaction as _, Transactional as _};
 use crate::dialect::Postgres;
 use crate::error::{ResultError, TxError};
-use crate::exec::{AsyncExecutor, Awaited, Engine, ExecError, Outcome};
+use crate::exec::{Awaited, Engine, ExecError, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::{LockKey, LockNamespace};
 use crate::query::Expect;
-use crate::tx::{AsyncTransaction as _, AsyncTransactional as _, TxSlot};
+use crate::tx::TxSlot;
 
 /// The fake's error.
 #[derive(Debug, thiserror::Error)]
@@ -49,7 +50,7 @@ impl Engine for Conn {
     type Completion = Awaited;
 }
 
-impl AsyncExecutor for Conn {
+impl Executor for Conn {
     type Dialect = Postgres;
     type Error = Fake;
 
@@ -66,7 +67,7 @@ impl AsyncExecutor for Conn {
     }
 }
 
-impl AsyncTxConnection for Conn {
+impl TxConnection for Conn {
     fn control(&self, _statement: TxStatement) -> impl Future<Output = Result<(), Fake>> + Send {
         ready(Ok(()))
     }

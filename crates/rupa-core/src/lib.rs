@@ -1,8 +1,16 @@
 //! Sans-IO core of RUPA: values, the query IR, the typed builder, and the
 //! entity, row and dialect traits. Nothing here touches a connection.
+//!
+//! Execution comes in two modes with the same names: `sync` (feature
+//! `sync`) and `asynchronous` (feature `async`). Each defines its
+//! `Executor`, `Transaction`, `Transactional`, `TxConnection`, `Tx`, `Pool`,
+//! `OwnedTx`, `Connect` and `SecureTransactional`. With neither feature,
+//! only the sans-IO layer is built.
 
 #![warn(missing_docs)]
 
+#[cfg(feature = "async")]
+pub mod asynchronous;
 pub mod binary;
 pub mod builder;
 pub mod capability;
@@ -35,6 +43,8 @@ pub mod row;
 pub mod schema;
 pub mod security;
 pub mod sem;
+#[cfg(feature = "sync")]
+pub mod sync;
 pub mod tx;
 pub mod value;
 pub mod varchar;
@@ -65,10 +75,12 @@ pub mod __macro_support {
         Column, ColumnMeta, Encoding, Generated, JsonCodec, JsonKind, Kinded, NullableJsonCodec,
         Reference, Scalar, ScalarCodec, StorageKind, Stored,
     };
+    #[cfg(feature = "sync")]
+    pub use crate::connection::complete_dyn;
     #[cfg(feature = "async")]
     pub use crate::connection::complete_dyn_awaited;
     pub use crate::connection::{
-        Connection, DynConnection, OpenTransaction, RepoOn, TxEnd, complete, complete_dyn,
+        Connection, DynConnection, OpenTransaction, RepoOn, TxEnd, complete,
     };
     pub use crate::dialect::{Capability, CapabilityMarker, Dialect, DslAvailable, Supports, caps};
     pub use crate::entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
@@ -77,6 +89,7 @@ pub mod __macro_support {
     #[cfg(feature = "async")]
     pub use crate::exec::Awaited;
     pub use crate::exec::ExecError;
+    #[cfg(feature = "sync")]
     pub use crate::exec::{Immediate, now};
     pub use crate::expr::{Expr, IntoExpr};
     pub use crate::expr::{ExprOps, IntoCondition};
@@ -117,17 +130,15 @@ pub use dialect::{
     Supports,
 };
 pub use entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
-#[cfg(all(feature = "dynamic", feature = "async"))]
-pub use erased::{BoxAsyncExecutor, BoxAsyncTx};
-#[cfg(feature = "dynamic")]
-pub use erased::{BoxExecutor, BoxTx};
 pub use error::{
     ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind, DatabaseError,
     DecodeError, DslError, ErrorKind, ResultError, RowError, SourceError, TimeoutKind, TxError,
 };
 #[cfg(feature = "async")]
-pub use exec::{AsyncExecutor, Awaited, Blocking};
-pub use exec::{Completion, Engine, ExecError, Executed, Executor, Immediate, Outcome, now};
+pub use exec::Awaited;
+pub use exec::{Completion, Engine, ExecError, Executed, Outcome};
+#[cfg(feature = "sync")]
+pub use exec::{Immediate, now};
 pub use expr::{
     CastTarget, Expr, ExprOps, IntoCondition, IntoExpr, IntoOperand, JsonPath, bind, json,
 };
@@ -137,22 +148,42 @@ pub use join::{
     Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
-#[cfg(feature = "async")]
-pub use pool::{AsyncConnect, AsyncPool, OwnedAsyncTx, SingleConnection};
-pub use pool::{Connect, OwnedTx, Pool, PoolStatus, Pooled, SyncConnect};
+pub use pool::{PoolStatus, Pooled};
 pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult, Upserted};
 #[cfg(all(feature = "dynamic", feature = "async"))]
 pub use registry::{Database, Driver, Registry};
 pub use repo::DynRepository;
 pub use row::{Row, RowCursor};
-#[cfg(feature = "async")]
-pub use security::AsyncSecureTransactional;
-pub use security::{SecureTransactional, SecureTx, SecurityContext};
-#[cfg(feature = "async")]
-pub use tx::{AsyncTransaction, AsyncTransactional, AsyncTx, AsyncTxConnection};
-pub use tx::{IsolationLevel, Transaction, Transactional, Tx, TxAccess, TxConnection, TxOptions};
+pub use security::{SecureTx, SecurityContext};
+pub use tx::{IsolationLevel, TxAccess, TxOptions};
 pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value};
 pub use varchar::{TooLong, VarChar};
+
+// Build shims: the old names at the root, until every dependant uses the
+// mode modules. Not public API.
+#[cfg(all(feature = "sync", feature = "async"))]
+#[doc(hidden)]
+pub use asynchronous::Blocking;
+#[cfg(feature = "dynamic")]
+#[doc(hidden)]
+pub use asynchronous::{BoxExecutor as BoxAsyncExecutor, BoxTx as BoxAsyncTx};
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub use asynchronous::{
+    Connect as AsyncConnect, Executor as AsyncExecutor, OwnedTx as OwnedAsyncTx, Pool as AsyncPool,
+    SecureTransactional as AsyncSecureTransactional, SingleConnection,
+    Transaction as AsyncTransaction, Transactional as AsyncTransactional, Tx as AsyncTx,
+    TxConnection as AsyncTxConnection,
+};
+#[cfg(all(feature = "dynamic", feature = "sync"))]
+#[doc(hidden)]
+pub use sync::{BoxExecutor, BoxTx};
+#[cfg(feature = "sync")]
+#[doc(hidden)]
+pub use sync::{
+    Connect as SyncConnect, Executor, OwnedTx, Pool, SecureTransactional, Transaction,
+    Transactional, Tx, TxConnection,
+};
 
 /// The names most code needs: `use rupa_core::prelude::*`.
 pub mod prelude {

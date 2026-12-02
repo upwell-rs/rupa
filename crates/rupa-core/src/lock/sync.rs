@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use super::{Locked, acquire_statement, acquired, answer, check, released, timeout_fits};
 use crate::error::TxError;
-use crate::exec::{ExecError, Executor};
+use crate::exec::ExecError;
 use crate::ir::{LockScope, LockStatement, LockWait, Statement};
 use crate::lock::LockKey;
 use crate::query::Expect;
-use crate::tx::{Transaction, Transactional, TxConnection};
+use crate::sync::{Executor, Transaction, Transactional, TxConnection};
 
 /// Runs `statement` on `executor` and returns its answer.
 fn run<E: Executor<Error: From<TxError>> + ?Sized>(

@@ -4,13 +4,20 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+#[cfg(any(feature = "sync", feature = "async"))]
 use super::Connection;
+#[cfg(any(feature = "sync", feature = "async"))]
 use crate::error::DatabaseError;
 #[cfg(feature = "async")]
 use crate::exec::{Awaited, BoxFuture};
-use crate::exec::{ExecError, Immediate, Outcome, now};
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::exec::{ExecError, Outcome};
+#[cfg(feature = "sync")]
+use crate::exec::{Immediate, now};
 use crate::ir::Statement;
-use crate::query::{Expect, Query, QueryResult};
+use crate::query::Expect;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::query::{Query, QueryResult};
 
 /// How a [`DynConnection`] of one mode returns a statement's outcome.
 pub trait DynMode {
@@ -18,6 +25,7 @@ pub trait DynMode {
     type Run<'a>;
 }
 
+#[cfg(feature = "sync")]
 impl DynMode for Immediate {
     type Run<'a> = Result<Outcome, DatabaseError>;
 }
@@ -37,6 +45,7 @@ pub trait DynConnection<M: DynMode>: Sync {
     fn run_dyn<'a>(&'a self, statement: &'a Statement, expect: Expect) -> M::Run<'a>;
 }
 
+#[cfg(feature = "sync")]
 impl<C: Connection<Mode = Immediate> + Sync + ?Sized> DynConnection<Immediate> for C {
     fn run_dyn<'a>(
         &'a self,
@@ -67,10 +76,11 @@ impl<C: Connection + Sync + ?Sized> DynConnection<Awaited> for C {
 /// the reference; `#[repository]` implements the trait for it, so the
 /// trait's methods run on the connection.
 ///
-/// `R` is the repository trait object, `M` the repository's mode and `D` the
-/// dialect statically gated query functions are checked against: the
-/// connection's is only known at run time.
-pub struct RepoOn<'a, R: ?Sized, M: DynMode = Immediate, D = crate::dialect::DynDialect> {
+/// `R` is the repository trait object, `M` the repository's mode
+/// (`Immediate` or `Awaited`) and `D` the dialect statically gated query
+/// functions are checked against: the connection's is only known at run
+/// time.
+pub struct RepoOn<'a, R: ?Sized, M: DynMode, D = crate::dialect::DynDialect> {
     connection: &'a dyn DynConnection<M>,
     repository: PhantomData<fn() -> (*const R, D)>,
 }
@@ -106,6 +116,7 @@ impl<R: ?Sized, M: DynMode, D> fmt::Debug for RepoOn<'_, R, M, D> {
 
 /// Runs `query` on a borrowed sync connection. What generated repository
 /// trait objects do; not public API.
+#[cfg(feature = "sync")]
 #[doc(hidden)]
 pub fn complete_dyn<R: QueryResult>(
     connection: &dyn DynConnection<Immediate>,

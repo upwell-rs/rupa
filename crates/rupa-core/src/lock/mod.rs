@@ -71,7 +71,7 @@
 //!
 //! A sync session guard releases its lock in `Drop`. An async one cannot
 //! await there: it calls
-//! [`AsyncTxConnection::defer_unlock`](crate::tx::AsyncTxConnection::defer_unlock)
+//! [`asynchronous::TxConnection::defer_unlock`](crate::asynchronous::TxConnection::defer_unlock)
 //! instead, and the driver sends the release before the connection's next
 //! statement, or when its pool cleans the connection, like the rollback of a
 //! dropped async transaction. Until then the lock is still held, so prefer
@@ -83,7 +83,7 @@
 //! exclusion silently, and not releasing could leak one. So an async session
 //! acquisition or `unlock` cancelled in flight, a deferred release that is
 //! cancelled or fails, and a sync release that fails all
-//! [`poison`](crate::tx::TxConnection::poison) the connection: every later
+//! [`poison`](crate::sync::TxConnection::poison) the connection: every later
 //! statement fails with [`TxError::Poisoned`], and pools discard it, which
 //! closes the session and so releases its locks.
 //!
@@ -103,19 +103,24 @@
 
 #[cfg(feature = "async")]
 pub mod asynchronous;
-#[cfg(test)]
+#[cfg(all(test, feature = "sync"))]
 mod guard_tests;
 mod key;
 mod state;
+#[cfg(feature = "sync")]
 pub mod sync;
 #[cfg(test)]
 mod tests;
 
 use std::time::Duration;
 
+#[cfg(any(feature = "sync", feature = "async"))]
 use crate::dialect::{Capability, Dialect};
-use crate::error::{ResultError, TxError};
+use crate::error::ResultError;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::error::TxError;
 use crate::exec::Outcome;
+#[cfg(any(feature = "sync", feature = "async"))]
 use crate::ir::{LockScope, LockStatement, LockWait};
 use crate::value::{SqlType, Value};
 
@@ -141,6 +146,7 @@ impl Locked {
 }
 
 /// `Ok` if `dialect` has advisory locks.
+#[cfg(any(feature = "sync", feature = "async"))]
 fn check(dialect: &dyn Dialect) -> Result<(), TxError> {
     if dialect.supports(Capability::AdvisoryLocks) {
         Ok(())
@@ -160,6 +166,7 @@ pub const MAX_LOCK_TIMEOUT: Duration = Duration::from_millis(i32::MAX as u64);
 /// Refuses a `timeout` longer than [`MAX_LOCK_TIMEOUT`]. Millisecond engines
 /// round up, so a timeout with a sub-millisecond rest past the limit fails
 /// too.
+#[cfg(any(feature = "sync", feature = "async"))]
 fn timeout_fits(key: LockKey, timeout: Duration) -> Result<(), TxError> {
     if timeout > MAX_LOCK_TIMEOUT {
         return Err(TxError::LockTimeoutTooLong { key, timeout });
@@ -170,6 +177,7 @@ fn timeout_fits(key: LockKey, timeout: Duration) -> Result<(), TxError> {
 
 /// The statement that takes `key` for `scope`, waiting or not. Fails if a
 /// timed wait exceeds [`MAX_LOCK_TIMEOUT`].
+#[cfg(any(feature = "sync", feature = "async"))]
 fn acquire_statement(
     key: LockKey,
     scope: LockScope,
@@ -200,6 +208,7 @@ fn answer(outcome: Outcome) -> Result<Option<bool>, ResultError> {
 }
 
 /// What an acquisition's answer means.
+#[cfg(any(feature = "sync", feature = "async"))]
 fn acquired(key: LockKey, wait: LockWait, answer: Option<bool>) -> Result<bool, TxError> {
     match (answer, wait) {
         (Some(true), _) => Ok(true),
@@ -210,6 +219,7 @@ fn acquired(key: LockKey, wait: LockWait, answer: Option<bool>) -> Result<bool, 
 }
 
 /// What a release's answer means.
+#[cfg(any(feature = "sync", feature = "async"))]
 fn released(key: LockKey, answer: Option<bool>) -> Result<(), TxError> {
     match answer {
         Some(true) => Ok(()),

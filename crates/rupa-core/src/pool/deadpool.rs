@@ -11,8 +11,8 @@ use std::time::Duration;
 use deadpool::managed::{Manager, Metrics, Object, Pool, PoolBuilder, PoolError, RecycleError};
 
 use super::{CheckoutError, PoolStatus, Pooled};
+use crate::asynchronous::TxConnection;
 use crate::config::PoolConfig;
-use crate::tx::AsyncTxConnection;
 
 /// A `deadpool` builder for at most `max_size` connections, with `config`'s
 /// timeouts, on tokio.
@@ -46,22 +46,22 @@ pub enum Retention {
 ///
 /// It is closed when it [owes a lock release, owes the rollback of a
 /// transaction holding locks, or is
-/// poisoned](AsyncTxConnection::owes_lock_release), when it [holds session
-/// state](AsyncTxConnection::holds_session_state) such as a migration
+/// poisoned](TxConnection::owes_lock_release), when it [holds session
+/// state](TxConnection::holds_session_state) such as a migration
 /// run's, and, unless its pool [keeps such connections](Retention::Keep),
-/// when it [owes any rollback](AsyncTxConnection::is_dirty): a transaction
+/// when it [owes any rollback](TxConnection::is_dirty): a transaction
 /// dropped or cancelled while open.
 ///
 /// `deadpool` recycles a connection only when it is checked out again, so a
 /// connection returned with an open transaction would hold that
 /// transaction's row locks, snapshot and advisory locks for as long as it
 /// stayed idle. Closing it costs a reconnect on a later checkout instead.
-pub struct Checkout<M: Manager<Type: AsyncTxConnection>> {
+pub struct Checkout<M: Manager<Type: TxConnection>> {
     object: Option<Object<M>>,
     retention: Retention,
 }
 
-impl<M: Manager<Type: AsyncTxConnection>> Checkout<M> {
+impl<M: Manager<Type: TxConnection>> Checkout<M> {
     /// The `deadpool` object; dropping it returns the connection to the
     /// pool, dirty or not.
     pub fn into_object(mut self) -> Object<M> {
@@ -69,7 +69,7 @@ impl<M: Manager<Type: AsyncTxConnection>> Checkout<M> {
     }
 }
 
-impl<M: Manager<Type: AsyncTxConnection>> Deref for Checkout<M> {
+impl<M: Manager<Type: TxConnection>> Deref for Checkout<M> {
     type Target = M::Type;
 
     fn deref(&self) -> &M::Type {
@@ -77,19 +77,19 @@ impl<M: Manager<Type: AsyncTxConnection>> Deref for Checkout<M> {
     }
 }
 
-impl<M: Manager<Type: AsyncTxConnection>> DerefMut for Checkout<M> {
+impl<M: Manager<Type: TxConnection>> DerefMut for Checkout<M> {
     fn deref_mut(&mut self) -> &mut M::Type {
         self.object.as_mut().expect("present until dropped")
     }
 }
 
-impl<M: Manager<Type: AsyncTxConnection + fmt::Debug>> fmt::Debug for Checkout<M> {
+impl<M: Manager<Type: TxConnection + fmt::Debug>> fmt::Debug for Checkout<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("Checkout").field(&**self).finish()
     }
 }
 
-impl<M: Manager<Type: AsyncTxConnection>> Drop for Checkout<M> {
+impl<M: Manager<Type: TxConnection>> Drop for Checkout<M> {
     fn drop(&mut self) {
         if let Some(conn) = self.object.take()
             && must_close(&*conn, self.retention)
@@ -101,7 +101,7 @@ impl<M: Manager<Type: AsyncTxConnection>> Drop for Checkout<M> {
 
 /// Whether `conn`, returned to a pool with `retention`, must be closed
 /// rather than kept idle.
-fn must_close<C: AsyncTxConnection>(conn: &C, retention: Retention) -> bool {
+fn must_close<C: TxConnection>(conn: &C, retention: Retention) -> bool {
     conn.owes_lock_release()
         || conn.holds_session_state()
         || (retention == Retention::Close && conn.is_dirty())
@@ -115,7 +115,7 @@ pub async fn get<M, E>(
     wrap: impl FnOnce(Box<dyn StdError + Send + Sync>) -> E,
 ) -> Result<Pooled<Checkout<M>>, E>
 where
-    M: Manager<Error = E, Type: AsyncTxConnection>,
+    M: Manager<Error = E, Type: TxConnection>,
     E: StdError + Send + Sync + 'static,
 {
     get_with(pool, Retention::Close, wrap).await
@@ -130,7 +130,7 @@ pub async fn get_with<M, E>(
     wrap: impl FnOnce(Box<dyn StdError + Send + Sync>) -> E,
 ) -> Result<Pooled<Checkout<M>>, E>
 where
-    M: Manager<Error = E, Type: AsyncTxConnection>,
+    M: Manager<Error = E, Type: TxConnection>,
     E: StdError + Send + Sync + 'static,
 {
     match pool.get().await {

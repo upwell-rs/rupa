@@ -12,9 +12,8 @@ use std::fmt;
 use rupa_core::MySql;
 use rupa_core::config::{DbConfig, MySqlOptions, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
-use rupa_core::exec::Immediate;
 use rupa_core::pool::r2d2 as glue;
-use rupa_core::pool::{Connect, OwnedTx, Pooled, SyncConnect};
+use rupa_core::pool::{OwnedTx, Pooled, SyncConnect};
 use rupa_core::tx::TxConnection;
 
 use crate::{MySqlError, MySqlExecutor, found_rows};
@@ -109,12 +108,9 @@ impl MySqlPool {
     }
 }
 
-impl Connect for MySqlPool {
-    type Completion = Immediate;
-    type Connection = MySqlExecutor;
-}
-
 impl SyncConnect for MySqlPool {
+    type Connection = MySqlExecutor;
+
     fn connect(config: &DbConfig) -> Result<Self, ConnectError> {
         Self::connect(config)
     }

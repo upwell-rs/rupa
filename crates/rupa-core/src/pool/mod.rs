@@ -2,24 +2,25 @@
 //!
 //! rupa doesn't implement pooling itself: each driver crate wraps an
 //! established pool (`r2d2` for sync drivers, `deadpool` for async ones)
-//! behind its `pool` cargo feature, and implements [`Pool`] or [`AsyncPool`]
-//! for it, plus the executor traits through [`pool_executor!`](crate::pool_executor).
+//! behind its `pool` cargo feature, and implements its mode's `Pool`
+//! (`sync::Pool` or `asynchronous::Pool`) for it, plus the executor traits
+//! through [`pool_executor!`](crate::pool_executor).
 //! A pool is then a [`Connection`](crate::connection::Connection) like any
 //! other:
 //!
 //! - every statement runs on a connection checked out for it, so
 //!   `query.execute(&pool)` and repositories over the pool need no lock;
-//! - **owned transactions** (`pool.begin()?`): a [`Tx`] that holds its
+//! - **owned transactions** (`pool.begin()?`): an `OwnedTx` that holds its
 //!   pooled connection, so it is `'static` and can live in a request scope.
 //!   Dropping one returns the connection to the pool;
 //! - `begin_with_security`, statically gated like every transactional
 //!   executor's;
-//! - type erasure, through [`Database::new`](crate::registry::Database::new).
+//! - type erasure, through `Database::new` (feature `dynamic`).
 //!
 //! # Dirty connections
 //!
 //! A connection whose async transaction was dropped while open owes a
-//! rollback ([`AsyncTxConnection::is_dirty`](crate::tx::AsyncTxConnection::is_dirty)).
+//! rollback (`asynchronous::TxConnection::is_dirty`).
 //! Drop cannot await that rollback, and an idle connection with an open
 //! transaction keeps its row locks and snapshot, so the `deadpool` pools
 //! close such a connection when it is returned (`deadpool::Checkout`, with
@@ -32,39 +33,44 @@
 //!
 //! # Sync pools in async code
 //!
-//! [`Blocking<P>`](crate::exec::Blocking) turns a sync [`Pool`] into an [`AsyncPool`]
-//! whose futures complete immediately (the calling thread blocks while
-//! waiting for a connection and while statements run), as [`Blocking<E>`](crate::exec::Blocking)
-//! does for one executor.
+//! `asynchronous::Blocking<P>` (features `sync` and `async`) turns a
+//! `sync::Pool` into an `asynchronous::Pool` whose futures complete
+//! immediately (the calling thread blocks while waiting for a connection and
+//! while statements run), as `Blocking<E>` does for one executor.
 
 #[cfg(feature = "async")]
-mod asynchronous;
+pub(crate) mod asynchronous;
 mod checkout;
-mod connect;
-#[cfg(all(feature = "deadpool", feature = "async"))]
+#[cfg(feature = "deadpool")]
 pub mod deadpool;
 #[cfg(feature = "r2d2")]
 pub mod r2d2;
+#[cfg(feature = "sync")]
+pub(crate) mod sync;
 
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 
-use crate::error::TxError;
-use crate::exec::{Engine, Executor, Outcome};
-use crate::ir::{Statement, TxStatement};
-use crate::lock::LockKey;
-use crate::query::Expect;
-use crate::tx::{Transactional, Tx, TxConnection, TxOptions, TxSlot};
+use crate::exec::Engine;
 
-#[cfg(feature = "async")]
-pub use asynchronous::{AsyncPool, OwnedAsyncTx, SingleConnection};
 #[cfg(feature = "async")]
 #[doc(hidden)]
 pub use asynchronous::{begin_async, execute_async};
 pub use checkout::CheckoutError;
+#[cfg(feature = "sync")]
+#[doc(hidden)]
+pub use sync::{begin, execute};
+
+// Build shims: the old names at the old paths, until every dependant uses
+// the mode modules. Not public API.
 #[cfg(feature = "async")]
-pub use connect::AsyncConnect;
-pub use connect::{Connect, SyncConnect};
+#[doc(hidden)]
+pub use asynchronous::{
+    Connect as AsyncConnect, OwnedTx as OwnedAsyncTx, Pool as AsyncPool, SingleConnection,
+};
+#[cfg(feature = "sync")]
+#[doc(hidden)]
+pub use sync::{Connect as SyncConnect, OwnedTx, Pool};
 
 /// A snapshot of a pool's occupancy.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -84,52 +90,8 @@ impl PoolStatus {
     }
 }
 
-/// A sync transaction that owns its pooled connection; what `begin` on a
-/// [`Pool`] returns.
-pub type OwnedTx<C> = Tx<Box<C>>;
-
-/// A pool of sync connections.
-///
-/// Implementations hand out owned connections (`'static`), which return to
-/// the pool when dropped. Pool failures (e.g. a timeout waiting for a
-/// connection) are reported as the connection's error type. A pool is an
-/// executor itself, implemented with [`pool_executor!`](crate::pool_executor):
-/// each statement runs on a connection checked out for it, and `begin` opens
-/// an [`OwnedTx`].
-pub trait Pool: Transactional<Error: From<TxError>> + Send + Sync + 'static {
-    /// A pooled connection; usually [`Pooled`]`<the pool's guard>`.
-    type Conn: TxConnection<Dialect = Self::Dialect, Error = Self::Error>
-        + Transactional
-        + Sync
-        + 'static;
-
-    /// Checks a connection out, waiting up to the pool's acquire timeout.
-    fn get(&self) -> Result<Self::Conn, Self::Error>;
-
-    /// The pool's current occupancy.
-    fn status(&self) -> PoolStatus;
-}
-
-/// Runs `statement` on a connection checked out of `pool`; how a pool is an
-/// executor. Not public API.
-#[doc(hidden)]
-pub fn execute<P: Pool>(
-    pool: &P,
-    statement: &Statement,
-    expect: Expect,
-) -> Result<Outcome, P::Error> {
-    pool.get()?.execute(statement, expect)
-}
-
-/// Opens a transaction that owns a connection checked out of `pool`. Not
-/// public API.
-#[doc(hidden)]
-pub fn begin<P: Pool>(pool: &P, options: TxOptions) -> Result<OwnedTx<P::Conn>, P::Error> {
-    Tx::begin(Box::new(pool.get()?), options)
-}
-
-/// Implements the executor traits of a pool type through its [`Pool`] or
-/// [`AsyncPool`] implementation: statements run on a checked-out connection,
+/// Implements the executor traits of a pool type through its `sync::Pool` or
+/// `asynchronous::Pool` implementation: statements run on a checked-out connection,
 /// transactions own one. The pool type holds its dialect at `$dialect`.
 ///
 /// ```ignore
@@ -143,9 +105,9 @@ macro_rules! pool_executor {
             type Completion = $crate::exec::Immediate;
         }
 
-        impl<$($generics)*> $crate::exec::Executor for $pool {
-            type Dialect = <<$pool as $crate::pool::Pool>::Conn as $crate::exec::Executor>::Dialect;
-            type Error = <<$pool as $crate::pool::Pool>::Conn as $crate::exec::Executor>::Error;
+        impl<$($generics)*> $crate::sync::Executor for $pool {
+            type Dialect = <<$pool as $crate::sync::Pool>::Conn as $crate::sync::Executor>::Dialect;
+            type Error = <<$pool as $crate::sync::Pool>::Conn as $crate::sync::Executor>::Error;
 
             fn dialect(&self) -> &Self::Dialect {
                 let $this = self;
@@ -162,8 +124,8 @@ macro_rules! pool_executor {
             }
         }
 
-        impl<$($generics)*> $crate::tx::Transactional for $pool {
-            type Tx<'t> = $crate::pool::OwnedTx<<$pool as $crate::pool::Pool>::Conn>;
+        impl<$($generics)*> $crate::sync::Transactional for $pool {
+            type Tx<'t> = $crate::sync::OwnedTx<<$pool as $crate::sync::Pool>::Conn>;
 
             fn begin_with(
                 &self,
@@ -178,9 +140,9 @@ macro_rules! pool_executor {
             type Completion = $crate::exec::Awaited;
         }
 
-        impl<$($generics)*> $crate::exec::AsyncExecutor for $pool {
-            type Dialect = <<$pool as $crate::pool::AsyncPool>::Conn as $crate::exec::AsyncExecutor>::Dialect;
-            type Error = <<$pool as $crate::pool::AsyncPool>::Conn as $crate::exec::AsyncExecutor>::Error;
+        impl<$($generics)*> $crate::asynchronous::Executor for $pool {
+            type Dialect = <<$pool as $crate::asynchronous::Pool>::Conn as $crate::asynchronous::Executor>::Dialect;
+            type Error = <<$pool as $crate::asynchronous::Pool>::Conn as $crate::asynchronous::Executor>::Error;
 
             fn dialect(&self) -> &Self::Dialect {
                 let $this = self;
@@ -199,8 +161,8 @@ macro_rules! pool_executor {
             }
         }
 
-        impl<$($generics)*> $crate::tx::AsyncTransactional for $pool {
-            type Tx<'t> = $crate::pool::OwnedAsyncTx<<$pool as $crate::pool::AsyncPool>::Conn>;
+        impl<$($generics)*> $crate::asynchronous::Transactional for $pool {
+            type Tx<'t> = $crate::asynchronous::OwnedTx<<$pool as $crate::asynchronous::Pool>::Conn>;
 
             fn begin_with(
                 &self,
@@ -217,7 +179,7 @@ macro_rules! pool_executor {
 /// A connection checked out of a pool: the pool's guard type `G` (which
 /// derefs to the driver's executor), usable as that executor.
 ///
-/// Forwards [`Executor`] / [`AsyncExecutor`](crate::exec::AsyncExecutor) and the transaction traits, so
+/// Forwards its mode's executor and transaction traits, so
 /// it is transactional exactly when the driver's connection is.
 pub struct Pooled<G>(G);
 
@@ -255,58 +217,4 @@ impl<G: Deref<Target: fmt::Debug>> fmt::Debug for Pooled<G> {
 /// A pooled connection runs queries in its connection's mode.
 impl<G: Deref<Target: Engine>> Engine for Pooled<G> {
     type Completion = <G::Target as Engine>::Completion;
-}
-
-impl<G: Deref<Target: Executor>> Executor for Pooled<G> {
-    type Dialect = <G::Target as Executor>::Dialect;
-    type Error = <G::Target as Executor>::Error;
-
-    fn dialect(&self) -> &Self::Dialect {
-        self.0.dialect()
-    }
-
-    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
-        self.0.execute(statement, expect)
-    }
-}
-
-impl<G: Deref<Target: TxConnection> + Send> TxConnection for Pooled<G> {
-    fn control(&self, statement: TxStatement) -> Result<(), Self::Error> {
-        self.0.control(statement)
-    }
-
-    fn defer_rollback(&self, depth: u32) {
-        self.0.defer_rollback(depth);
-    }
-
-    fn defer_unlock(&self, key: LockKey) {
-        self.0.defer_unlock(key);
-    }
-
-    fn poison(&self) {
-        self.0.poison();
-    }
-
-    fn is_dirty(&self) -> bool {
-        self.0.is_dirty()
-    }
-
-    fn clean(&self) -> Result<(), Self::Error> {
-        self.0.clean()
-    }
-
-    fn slot(&self) -> &TxSlot {
-        self.0.slot()
-    }
-}
-
-impl<G: Deref<Target: TxConnection> + Send + Sync> Transactional for Pooled<G> {
-    type Tx<'t>
-        = Tx<&'t Self>
-    where
-        Self: 't;
-
-    fn begin_with(&self, options: TxOptions) -> Result<Tx<&Self>, Self::Error> {
-        Tx::begin(self, options)
-    }
 }

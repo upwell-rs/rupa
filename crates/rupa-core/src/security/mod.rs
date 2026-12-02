@@ -7,8 +7,8 @@
 //! A [`SecurityContext`] holds the values the database's policies read
 //! (`current_setting('app.tenant_id')`) and, optionally, a role to switch to
 //! (superusers bypass row-level security, so applications usually do).
-//! [`SecureTransactional::begin_with_security`] opens a transaction and applies
-//! the context inside it in one step, returning a [`SecureTx`] that carries
+//! Each mode's `SecureTransactional::begin_with_security` opens a transaction
+//! and applies the context inside it in one step, returning a [`SecureTx`] that carries
 //! the context with it: a transaction and its context never travel separately.
 //!
 //! Settings are transaction-local (`set_config(.., true)`): they end with the
@@ -16,21 +16,29 @@
 //! the next.
 
 #[cfg(feature = "async")]
-mod asynchronous;
+pub(crate) mod asynchronous;
+#[cfg(feature = "sync")]
+pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;
 
-use crate::dialect::{Capability, Dialect, Supports, caps};
+use crate::dialect::{Capability, Dialect};
 use crate::error::TxError;
-use crate::exec::{Engine, Executor, Outcome};
-use crate::ir::Statement;
-use crate::query::Expect;
-use crate::tx::{Transaction, Transactional, TxOptions};
+use crate::exec::Engine;
 
 #[cfg(feature = "async")]
-pub use asynchronous::{AsyncSecureTransactional, apply_security};
+pub use asynchronous::apply_security;
+
+// Build shims: the old names at the old paths, until every dependant uses
+// the mode modules. Not public API.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub use asynchronous::SecureTransactional as AsyncSecureTransactional;
+#[cfg(feature = "sync")]
+#[doc(hidden)]
+pub use sync::SecureTransactional;
 
 /// Values for the database's row-level security policies.
 ///
@@ -155,81 +163,6 @@ impl<T: Engine> Engine for SecureTx<T> {
     type Completion = T::Completion;
 }
 
-impl<T: Executor> Executor for SecureTx<T> {
-    type Dialect = T::Dialect;
-    type Error = T::Error;
-
-    fn dialect(&self) -> &T::Dialect {
-        self.tx.dialect()
-    }
-
-    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, T::Error> {
-        self.tx.execute(statement, expect)
-    }
-}
-
-impl<T: Transaction> Transaction for SecureTx<T> {
-    fn commit(self) -> Result<(), T::Error> {
-        self.tx.commit()
-    }
-
-    fn rollback(self) -> Result<(), T::Error> {
-        self.tx.rollback()
-    }
-}
-
-impl<T: Transactional> Transactional for SecureTx<T> {
-    type Tx<'s>
-        = T::Tx<'s>
-    where
-        Self: 's;
-
-    fn begin_with(&self, options: TxOptions) -> Result<T::Tx<'_>, T::Error> {
-        self.tx.begin_with(options)
-    }
-}
-
-/// Opening transactions with a [`SecurityContext`]. Available on every
-/// transactional executor, but only callable where the dialect has native
-/// row-level security: elsewhere it does not compile.
-pub trait SecureTransactional: Transactional {
-    /// Opens a transaction with `context` applied: one step, so the
-    /// transaction and its context cannot drift apart. Only compiles for
-    /// dialects with native row-level security; see
-    /// [`try_begin_with_security`](Self::try_begin_with_security) for erased
-    /// executors.
-    fn begin_with_security(
-        &self,
-        options: TxOptions,
-        context: SecurityContext,
-    ) -> Result<SecureTx<Self::Tx<'_>>, Self::Error>
-    where
-        Self::Dialect: Supports<caps::NativeRls>,
-    {
-        apply(self.begin_with(options)?, context)
-    }
-
-    /// [`begin_with_security`](Self::begin_with_security), checked at run
-    /// time instead: for executors whose dialect is only known at run time
-    /// ([`BoxExecutor`](crate::erased::BoxExecutor)). Fails with
-    /// [`TxError::Unsupported`] unless the dialect has native row-level
-    /// security.
-    fn try_begin_with_security(
-        &self,
-        options: TxOptions,
-        context: SecurityContext,
-    ) -> Result<SecureTx<Self::Tx<'_>>, Self::Error>
-    where
-        Self::Error: From<TxError>,
-    {
-        check_native_rls(self.dialect())?;
-
-        apply(self.begin_with(options)?, context)
-    }
-}
-
-impl<E: Transactional + ?Sized> SecureTransactional for E {}
-
 /// `Ok` if `dialect` enforces row-level security natively.
 pub fn check_native_rls(dialect: &dyn Dialect) -> Result<(), TxError> {
     if dialect.supports(Capability::NativeRls) {
@@ -240,16 +173,6 @@ pub fn check_native_rls(dialect: &dyn Dialect) -> Result<(), TxError> {
             capability: Capability::NativeRls,
         })
     }
-}
-
-/// Applies `context` inside the freshly opened `tx`. On failure `tx` is
-/// dropped, which rolls it back.
-pub(crate) fn apply<T: Executor>(tx: T, context: SecurityContext) -> Result<SecureTx<T>, T::Error> {
-    if !context.is_empty() {
-        tx.execute(&Statement::ApplySecurity(context.clone()), Expect::Affected)?;
-    }
-
-    Ok(SecureTx { tx, context })
 }
 
 impl<T> SecureTx<T> {

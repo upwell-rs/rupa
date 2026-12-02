@@ -10,31 +10,51 @@
 //! `query.execute(&conn)?` on a sync engine,
 //! `query.execute(&conn).await?` on an async one.
 //!
+//! The executor traits themselves are mode items: `sync::Executor` (feature
+//! `sync`) and `asynchronous::Executor` (feature `async`), with the same
+//! name in both modes. This module holds what the two share.
+//!
 //! Executors are forwarded through `&`, `&mut`, `Box`, `Rc` and `Arc`, so
 //! each of those is an executor, and a [`Connection`](crate::connection::Connection),
 //! whenever what it wraps is.
 //!
-//! [`Executor`] and the async `AsyncExecutor` are generic-friendly but not
-//! dyn-compatible (the async methods return `impl Future`).
-//! For executors chosen at run time, see [`crate::erased`].
+//! Both executor traits are generic-friendly but not dyn-compatible (the
+//! async methods return `impl Future`). For executors chosen at run time,
+//! see the `Dyn*` and `Box*` items of the mode modules (feature `dynamic`).
 
 #[cfg(feature = "async")]
-mod asynchronous;
+pub(crate) mod asynchronous;
+#[cfg(all(feature = "sync", feature = "async"))]
+pub(crate) mod blocking;
 mod engine;
 mod forward;
+#[cfg(feature = "sync")]
+pub(crate) mod sync;
 
 use std::error::Error as StdError;
 use std::fmt;
 
-use crate::dialect::Dialect;
 use crate::error::{DatabaseError, ErrorKind, ResultError};
-use crate::ir::Statement;
-use crate::query::{Expect, Output, QueryResult};
+use crate::query::{Output, QueryResult};
 use crate::row::RowCursor;
 
 #[cfg(feature = "async")]
-pub use asynchronous::{AsyncExecutor, Awaited, Blocking, BoxFuture, complete_unboxed};
-pub use engine::{Completion, Engine, Executed, Immediate, now};
+pub use asynchronous::{Awaited, BoxFuture, complete_unboxed};
+pub use engine::{Completion, Engine, Executed};
+#[cfg(feature = "sync")]
+pub use sync::{Immediate, now};
+
+// Build shims: the old names at the old paths, until every dependant uses
+// the mode modules. Not public API.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub use asynchronous::Executor as AsyncExecutor;
+#[cfg(all(feature = "sync", feature = "async"))]
+#[doc(hidden)]
+pub use blocking::Blocking;
+#[cfg(feature = "sync")]
+#[doc(hidden)]
+pub use sync::Executor;
 
 /// What executing a statement produced, owned so it can cross await points.
 pub enum Outcome {
@@ -120,27 +140,4 @@ pub trait ExecError: StdError + Send + Sync + 'static + From<ResultError> {
     {
         DatabaseError::new(self)
     }
-}
-
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` is not a synchronous executor",
-    note = "async executors implement `AsyncExecutor`; `query.execute(&engine).await` runs on those"
-)]
-/// A synchronous executor: runs statements on a pool, a connection or a
-/// transaction, through `&self`. Queries run on it with [`Query::execute`],
-/// which returns their result.
-///
-/// [`Query::execute`]: crate::query::Query::execute
-pub trait Executor: Engine<Completion = Immediate> {
-    /// The SQL dialect statements are rendered in.
-    type Dialect: Dialect;
-    /// The driver's error type.
-    type Error: ExecError;
-
-    /// This executor's dialect.
-    fn dialect(&self) -> &Self::Dialect;
-
-    /// Runs one statement. `expect` says what result shape the caller
-    /// wants, so drivers can stop fetching early.
-    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error>;
 }

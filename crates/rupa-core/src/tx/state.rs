@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use super::rollback_to;
+#[cfg(any(feature = "sync", feature = "async"))]
 use crate::error::TxError;
 use crate::ir::TxStatement;
 use crate::lock::LockState;
@@ -150,6 +151,7 @@ impl TxSlot {
     }
 
     /// Takes the level at `depth`, which must be the innermost one.
+    #[cfg(any(feature = "sync", feature = "async"))]
     pub(crate) fn claim(&self, depth: u32) -> Result<Claim<'_>, TxError> {
         self.0
             .compare_exchange(depth, depth + 1, Ordering::AcqRel, Ordering::Acquire)
@@ -159,6 +161,7 @@ impl TxSlot {
     }
 
     /// Frees the level at `depth` once its transaction or savepoint ended.
+    #[cfg(any(feature = "sync", feature = "async"))]
     pub(crate) fn release(&self, depth: u32) {
         self.0.store(depth, Ordering::Release);
     }
@@ -167,11 +170,13 @@ impl TxSlot {
 /// A taken [`TxSlot`] level whose transaction or savepoint is still being
 /// opened. Dropped, as when `BEGIN` failed or its future was cancelled, it
 /// frees the level again.
+#[cfg(any(feature = "sync", feature = "async"))]
 pub(crate) struct Claim<'s> {
     slot: &'s TxSlot,
     depth: u32,
 }
 
+#[cfg(any(feature = "sync", feature = "async"))]
 impl Claim<'_> {
     /// Hands the level to the opened transaction, which frees it when
     /// dropped.
@@ -180,6 +185,7 @@ impl Claim<'_> {
     }
 }
 
+#[cfg(any(feature = "sync", feature = "async"))]
 impl Drop for Claim<'_> {
     fn drop(&mut self) {
         self.slot.release(self.depth);

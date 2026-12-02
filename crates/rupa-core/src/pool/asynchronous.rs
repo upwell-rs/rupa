@@ -1,30 +1,34 @@
-//! Async pools, sync pools used from async code, and one connection as a
-//! pool.
+//! Async pools: the [`Pool`] trait, [`Connect`], pooled connections as async
+//! executors, sync pools used from async code, and one connection as a pool.
 
 use std::fmt;
 use std::future::Future;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use super::{Pool, PoolStatus, Pooled};
-use crate::error::TxError;
-use crate::exec::{AsyncExecutor, Blocking, Outcome};
+use super::{PoolStatus, Pooled};
+#[cfg(feature = "sync")]
+use crate::asynchronous::Blocking;
+use crate::asynchronous::{Executor, Transactional, Tx, TxConnection};
+use crate::config::DbConfig;
+use crate::error::{ConnectError, TxError};
+use crate::exec::Outcome;
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::query::Expect;
-use crate::tx::{AsyncTransactional, AsyncTx, AsyncTxConnection, TxOptions, TxSlot};
+#[cfg(feature = "sync")]
+use crate::sync::Pool as SyncPool;
+use crate::tx::{TxOptions, TxSlot};
 
-/// An async transaction that owns its pooled connection; what `begin` on an
-/// [`AsyncPool`] returns.
-pub type OwnedAsyncTx<C> = AsyncTx<Box<C>>;
+/// An async transaction that owns its pooled connection; what `begin` on a
+/// [`Pool`] returns.
+pub type OwnedTx<C> = Tx<Box<C>>;
 
-/// A pool of async connections; see [`Pool`]. It is an async executor
+/// A pool of async connections; see `sync::Pool`. It is an async executor
 /// itself, implemented with [`pool_executor!`](crate::pool_executor).
-pub trait AsyncPool: AsyncTransactional<Error: From<TxError>> + 'static {
+pub trait Pool: Transactional<Error: From<TxError>> + 'static {
     /// A pooled connection; usually [`Pooled`]`<the pool's guard>`.
-    type Conn: AsyncTxConnection<Dialect = Self::Dialect, Error = Self::Error>
-        + AsyncTransactional
-        + 'static;
+    type Conn: TxConnection<Dialect = Self::Dialect, Error = Self::Error> + Transactional + 'static;
 
     /// Checks a connection out, waiting up to the pool's acquire timeout.
     fn get(&self) -> impl Future<Output = Result<Self::Conn, Self::Error>> + Send;
@@ -35,7 +39,7 @@ pub trait AsyncPool: AsyncTransactional<Error: From<TxError>> + 'static {
 
 /// Runs `statement` on a connection checked out of `pool`. Not public API.
 #[doc(hidden)]
-pub async fn execute_async<P: AsyncPool>(
+pub async fn execute_async<P: Pool>(
     pool: &P,
     statement: &Statement,
     expect: Expect,
@@ -46,15 +50,31 @@ pub async fn execute_async<P: AsyncPool>(
 /// Opens a transaction that owns a connection checked out of `pool`. Not
 /// public API.
 #[doc(hidden)]
-pub async fn begin_async<P: AsyncPool>(
+pub async fn begin_async<P: Pool>(
     pool: &P,
     options: TxOptions,
-) -> Result<OwnedAsyncTx<P::Conn>, P::Error> {
-    AsyncTx::begin(Box::new(pool.get().await?), options).await
+) -> Result<OwnedTx<P::Conn>, P::Error> {
+    Tx::begin(Box::new(pool.get().await?), options).await
+}
+
+/// An async pool that opens itself, and single connections outside itself,
+/// from a [`DbConfig`]; see `sync::Connect`.
+pub trait Connect: Clone + Send + Sync + Sized + 'static {
+    /// A connection opened outside the pool.
+    type Connection: Send + 'static;
+
+    /// Opens the pool `config` describes.
+    fn connect(config: &DbConfig) -> impl Future<Output = Result<Self, ConnectError>> + Send;
+
+    /// Opens one connection outside any pool, as the pool would.
+    fn connect_one(
+        config: &DbConfig,
+    ) -> impl Future<Output = Result<Self::Connection, ConnectError>> + Send;
 }
 
 /// A sync pool used from async code; see the [module docs](crate::pool).
-impl<P: Pool> AsyncPool for Blocking<P> {
+#[cfg(feature = "sync")]
+impl<P: SyncPool> Pool for Blocking<P> {
     type Conn = Blocking<P::Conn>;
 
     fn get(&self) -> impl Future<Output = Result<Blocking<P::Conn>, P::Error>> + Send {
@@ -66,9 +86,9 @@ impl<P: Pool> AsyncPool for Blocking<P> {
     }
 }
 
-impl<G: Deref<Target: AsyncExecutor> + Send + Sync> AsyncExecutor for Pooled<G> {
-    type Dialect = <G::Target as AsyncExecutor>::Dialect;
-    type Error = <G::Target as AsyncExecutor>::Error;
+impl<G: Deref<Target: Executor> + Send + Sync> Executor for Pooled<G> {
+    type Dialect = <G::Target as Executor>::Dialect;
+    type Error = <G::Target as Executor>::Error;
 
     fn dialect(&self) -> &Self::Dialect {
         self.0.dialect()
@@ -83,7 +103,7 @@ impl<G: Deref<Target: AsyncExecutor> + Send + Sync> AsyncExecutor for Pooled<G> 
     }
 }
 
-impl<G: Deref<Target: AsyncTxConnection> + Send + Sync> AsyncTxConnection for Pooled<G> {
+impl<G: Deref<Target: TxConnection> + Send + Sync> TxConnection for Pooled<G> {
     fn control(
         &self,
         statement: TxStatement,
@@ -124,21 +144,21 @@ impl<G: Deref<Target: AsyncTxConnection> + Send + Sync> AsyncTxConnection for Po
     }
 }
 
-impl<G: Deref<Target: AsyncTxConnection> + Send + Sync> AsyncTransactional for Pooled<G> {
+impl<G: Deref<Target: TxConnection> + Send + Sync> Transactional for Pooled<G> {
     type Tx<'t>
-        = AsyncTx<&'t Self>
+        = Tx<&'t Self>
     where
         Self: 't;
 
     fn begin_with(
         &self,
         options: TxOptions,
-    ) -> impl Future<Output = Result<AsyncTx<&Self>, Self::Error>> + Send {
-        AsyncTx::begin(self, options)
+    ) -> impl Future<Output = Result<Tx<&Self>, Self::Error>> + Send {
+        Tx::begin(self, options)
     }
 }
 
-/// One async connection as an [`AsyncPool`] of size one: `get` waits until
+/// One async connection as a [`Pool`] of size one: `get` waits until
 /// the previous user dropped it.
 ///
 /// For backends where a pool makes no sense (the in-memory database), for
@@ -147,17 +167,17 @@ impl<G: Deref<Target: AsyncTxConnection> + Send + Sync> AsyncTransactional for P
 /// inside it.
 ///
 /// Unlike a real pool it cannot replace its connection. Once the connection
-/// is [poisoned](crate::tx::AsyncTxConnection::poison) (an advisory-lock
+/// is [poisoned](TxConnection::poison) (an advisory-lock
 /// operation or transaction-control statement with an unknown outcome),
 /// every later `get()` fails with
 /// [`TxError::Poisoned`](crate::error::TxError::Poisoned): build a new
 /// `SingleConnection` on a fresh connection.
-pub struct SingleConnection<E: AsyncExecutor> {
+pub struct SingleConnection<E: Executor> {
     conn: Arc<futures_util::lock::Mutex<E>>,
     dialect: E::Dialect,
 }
 
-impl<E: AsyncExecutor> SingleConnection<E>
+impl<E: Executor> SingleConnection<E>
 where
     E::Dialect: Clone,
 {
@@ -171,7 +191,7 @@ where
     }
 }
 
-impl<E: AsyncExecutor> fmt::Debug for SingleConnection<E> {
+impl<E: Executor> fmt::Debug for SingleConnection<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SingleConnection")
             .field("dialect", &self.dialect)
@@ -181,14 +201,14 @@ impl<E: AsyncExecutor> fmt::Debug for SingleConnection<E> {
 
 crate::pool_executor!(
     async,
-    [E: AsyncTxConnection + Sync + 'static]
+    [E: TxConnection + Sync + 'static]
     SingleConnection<E>,
     |pool| &pool.dialect
 );
 
-impl<E> AsyncPool for SingleConnection<E>
+impl<E> Pool for SingleConnection<E>
 where
-    E: AsyncTxConnection + Sync + 'static,
+    E: TxConnection + Sync + 'static,
 {
     type Conn = Pooled<futures_util::lock::OwnedMutexGuard<E>>;
 
