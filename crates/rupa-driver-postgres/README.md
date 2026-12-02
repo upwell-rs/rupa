@@ -8,6 +8,17 @@ Sync Postgres executor and pool on the `postgres` crate and r2d2. Cannot run ins
 
 `PgPool::connect(&DbConfig::new("postgres://.."))?`. Usually enabled through a feature of the `rupa` facade.
 
+## Streaming
+
+`PgExecutor` and its transactions stream query results (`tx.rows(query)`) through `PgCursor`, which holds the client's lock while it lives; other statements on the executor fail with `TxError::Busy` instead of waiting.
+
+| context | rows arrive |
+|---|---|
+| a `select` in batches inside a transaction | through a server-side cursor: `DECLARE`, `FETCH n` per batch, `CLOSE` after the last batch or when the stream is dropped |
+| everything else | read from the wire as they arrive, grouped into batches on the client; a dropped stream's remaining rows are discarded before the next statement |
+
+A stream never opens a transaction or a `WITH HOLD` cursor.
+
 ## Internal role
 
 Value conversion, the prepared-statement cache, the error type and the URL/TLS setup are shared with `rupa-driver-tokio-postgres` (`shared`).

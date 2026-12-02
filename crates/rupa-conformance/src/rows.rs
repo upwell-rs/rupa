@@ -218,6 +218,48 @@ macro_rules! rows_cases {
 
                 assert_eq!(collect(e.rows(every_note()))$($await)*.len(), 2);
             }
+
+            /// Batches read inside a transaction (where PostgreSQL fetches
+            /// them through a server-side cursor) are the ones read outside
+            /// it, an exact multiple of the batch size included; one dropped
+            /// early leaves the transaction usable.
+            pub $($async)* fn rows_in_batches_in_a_transaction<'e, E>(e: &'e E)
+            where
+                E: Portal + Transactional,
+                E::Tx<'e>: Portal,
+            {
+                add(e, 5)$($await)*;
+
+                let outside = ok(collect(e.rows(notes_in_twos()))$($await)*);
+                let tx = e.begin()$($await)*.expect("begin");
+                let inside = ok(collect(tx.rows(notes_in_twos()))$($await)*);
+                let fixed = ok(collect(tx.rows(notes_by::<2>()))$($await)*);
+                let exact = ok(collect(tx.rows(notes_by::<5>()))$($await)*);
+
+                assert_eq!(inside, outside, "the same batches in and out of a transaction");
+                assert_eq!(fixed.iter().map(|b| b.len()).collect::<Vec<_>>(), [2, 2, 1]);
+                assert_eq!(titles(fixed.into_iter().flatten()), numbered(5));
+                assert_eq!(exact.len(), 1, "five rows make one batch of five");
+
+                {
+                    let mut open = tx.rows(notes_in_twos());
+                    let first = next(&mut open)$($await)*.expect("a first batch");
+
+                    assert_eq!(titles(first.expect("it reads")), numbered(2));
+                    assert_busy(
+                        select::<Note>().all().execute(&tx)$($await)*,
+                        "a statement in the transaction while its batches are open",
+                    );
+                }
+
+                add(&tx, 1)$($await)*;
+
+                let six = ok(collect(tx.rows(notes_by::<3>()))$($await)*);
+
+                assert_eq!(six.iter().map(|b| b.len()).collect::<Vec<_>>(), [3, 3]);
+                tx.commit()$($await)*.expect("commit after the batches are gone");
+                assert_eq!(collect(e.rows(every_note()))$($await)*.len(), 6);
+            }
         }
     };
 }

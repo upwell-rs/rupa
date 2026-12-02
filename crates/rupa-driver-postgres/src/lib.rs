@@ -39,6 +39,23 @@
 //! executor holds it behind a mutex, taken for each statement. That makes a
 //! single executor, and a transaction on it, shareable by reference; prefer
 //! [`PgPool`] when several threads query concurrently.
+//!
+//! # Streaming
+//!
+//! [`PgExecutor`] and [`PgTx`] are `sync::Portal`s; their [`PgCursor`]
+//! holds the client's lock while it lives, and the executor's other
+//! statements fail with `TxError::Busy` on any thread, without waiting.
+//!
+//! - **Batches inside a transaction** (`batches(n)`, `batched::<N>()` on a
+//!   `select`) come from a server-side cursor: `DECLARE` once, `FETCH n`
+//!   per batch, so only one batch is held at a time. The cursor is closed
+//!   after the last batch, or in `Drop` when the stream is dropped earlier.
+//! - **Everything else**, one-row items and anything outside a transaction,
+//!   is read from the wire as it arrives and grouped into batches on the
+//!   client. PostgreSQL keeps no cursor outside a transaction, and rupa
+//!   never opens one (nor a `WITH HOLD` cursor) for a stream. Dropped
+//!   early, the rest of the result is still sent; the client discards it
+//!   before the next statement's answer.
 
 #![warn(missing_docs)]
 
@@ -48,6 +65,7 @@ mod driver;
 mod migrations;
 #[cfg(feature = "pool")]
 pub mod pool;
+mod portal;
 
 use postgres::fallible_iterator::FallibleIterator;
 use postgres::types::ToSql;
@@ -58,14 +76,16 @@ use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
-use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
+use rupa_core::tx::{PendingRollback, ReadSlot, TxOptions, TxSlot};
 use rupa_core::{DialectId, Postgres};
+use rupa_driver_tokio_postgres::cursor::CursorIds;
 use rupa_driver_tokio_postgres::shared::{Param, PgRows, lock_timed_out};
 
 #[cfg(feature = "dynamic")]
 pub use driver::PgDriver;
 #[cfg(feature = "pool")]
 pub use pool::{PgConn, PgManager, PgPool, PgPoolTx};
+pub use portal::PgCursor;
 pub use rupa_driver_tokio_postgres::{PgError, STATEMENT_CACHE_CAPACITY, StatementCache};
 /// PostgreSQL schema features for migration plans: extension steps
 /// ([`PgPlanExt`]) and the operator classes they provide.
@@ -85,6 +105,8 @@ pub struct PgExecutor {
     pending: PendingRollback,
     locks: LockState,
     slot: TxSlot,
+    reading: ReadSlot,
+    cursor_ids: CursorIds,
     statements: StatementCache,
     #[cfg(feature = "migrations")]
     migration: rupa_migrate::protocol::postgres::State,
@@ -99,6 +121,8 @@ impl PgExecutor {
             pending: PendingRollback::default(),
             locks: LockState::new(DialectId::Postgres),
             slot: TxSlot::default(),
+            reading: ReadSlot::new(),
+            cursor_ids: CursorIds::default(),
             statements: StatementCache::default(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::postgres::State::default(),
@@ -133,11 +157,25 @@ impl PgExecutor {
         &self.statements
     }
 
-    /// The client, for one statement. A statement that panicked leaves no
-    /// state behind the lock (a transaction it was in rolls back when
-    /// unwinding drops it), so a poisoned lock is still usable.
-    fn lock(&self) -> MutexGuard<'_, postgres::Client> {
-        self.client.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The client, for one statement or a streamed result;
+    /// `Err(TxError::Busy)` while a streamed result is open.
+    ///
+    /// A streamed result holds the lock while it lives, so the check comes
+    /// first, too: a statement on the thread that reads the result fails
+    /// instead of waiting for it, which would deadlock. The check under the
+    /// lock is the one that counts (see `ReadSlot`).
+    ///
+    /// A statement that panicked leaves no state behind the lock (a
+    /// transaction it was in rolls back when unwinding drops it), so a
+    /// poisoned lock is still usable.
+    fn lock(&self) -> Result<MutexGuard<'_, postgres::Client>, PgError> {
+        self.reading.check()?;
+
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner);
+
+        self.reading.check()?;
+
+        Ok(client)
     }
 
     /// The prepared statement for `sql`, from the cache or prepared now.
@@ -162,7 +200,7 @@ impl PgExecutor {
     ///
     /// The statement may be stale; prepare it afresh next time.
     fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, PgError> {
-        let mut client = self.lock();
+        let mut client = self.lock()?;
 
         self.clean_on(&mut client)?;
 
@@ -277,7 +315,7 @@ impl TxConnection for PgExecutor {
     /// server refuses, and a release that fails once the transaction ended
     /// must not report it as failed (it stays owed or poisons).
     fn control(&self, statement: TxStatement) -> Result<(), PgError> {
-        let mut client = self.lock();
+        let mut client = self.lock()?;
 
         self.rollback_owed(&mut client)?;
 
@@ -311,7 +349,7 @@ impl TxConnection for PgExecutor {
             return Ok(());
         }
 
-        self.clean_on(&mut self.lock())
+        self.clean_on(&mut *self.lock()?)
     }
 
     fn slot(&self) -> &TxSlot {
