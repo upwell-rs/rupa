@@ -23,6 +23,11 @@ use crate::{MemoryDb, MemoryError};
 /// database is busy: its other statements fail with `TxError::Busy`. Nothing
 /// is owed when it is dropped early. Advisory-lock statements do not
 /// stream.
+///
+/// It does not wait for statements that passed their busy check before it
+/// opened (`Gate::wait_idle`): it holds no lock while it lives, so such a
+/// statement takes the table lock before or after the snapshot, never in
+/// the middle of it, and nothing waits for the cursor.
 pub struct SnapshotCursor<'c> {
     rows: Box<dyn RowCursor<Error = RowError> + Send>,
     _reading: Reading<'c>,
@@ -68,7 +73,7 @@ impl MemoryDb {
     ) -> Result<SnapshotCursor<'_>, MemoryError> {
         self.locks.usable()?;
 
-        let reading = self.reading.enter()?;
+        let reading = self.gate.read()?;
 
         match self.lock().run_statement(statement)? {
             Outcome::Rows(rows) => Ok(SnapshotCursor {

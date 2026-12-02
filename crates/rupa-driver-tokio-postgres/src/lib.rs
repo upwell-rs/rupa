@@ -36,8 +36,8 @@
 //!
 //! [`PgExecutor`] and [`PgTx`] are `asynchronous::Portal`s, read through a
 //! [`PgCursor`]. While one lives, the executor's other statements fail with
-//! `TxError::Busy`; statements already sent finish first, so pipelining is
-//! kept.
+//! `TxError::Busy` without waiting; statements that passed their busy check
+//! before it opened finish before it sends anything, so pipelining is kept.
 //!
 //! - **Batches inside a transaction** (`batches(n)`, `batched::<N>()` on a
 //!   `select`) come from a server-side cursor: `DECLARE` once, `FETCH n`
@@ -61,7 +61,6 @@ mod driver;
 #[cfg(feature = "async")]
 mod executor;
 #[cfg(feature = "async")]
-mod gate;
 #[cfg(feature = "migrations")]
 mod migration_session;
 #[cfg(feature = "pool")]

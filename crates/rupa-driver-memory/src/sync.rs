@@ -27,7 +27,8 @@ impl Executor for MemoryDb {
     /// A blocking advisory lock blocks the thread while another session
     /// holds the key.
     fn execute(&self, statement: &Statement, _expect: Expect) -> Result<Outcome, MemoryError> {
-        self.reading.check()?;
+        let _running = self.gate.statement()?;
+
         self.locks.usable()?;
 
         let Statement::Lock(lock) = statement else {

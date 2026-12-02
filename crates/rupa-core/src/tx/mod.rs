@@ -67,6 +67,7 @@
 mod async_tests;
 #[cfg(feature = "async")]
 pub(crate) mod asynchronous;
+mod gate;
 mod state;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
@@ -80,7 +81,8 @@ pub use crate::ir::{IsolationLevel, TxAccess, TxOptions};
 
 #[cfg(feature = "async")]
 pub(crate) use asynchronous::InFlight;
-pub use state::{OwedRollback, PendingRollback, ReadSlot, Reading, TxSlot};
+pub use gate::{Admitted, Gate, Reading, Running};
+pub use state::{OwedRollback, PendingRollback, TxSlot};
 
 /// The statement that ends a transaction (`depth == 0`) or savepoint.
 pub fn rollback_to(depth: u32) -> TxStatement {

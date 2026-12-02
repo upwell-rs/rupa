@@ -26,7 +26,10 @@ type Rows<'c, DB> =
 
 /// A streamed result on a [`SqlxExecutor`], read as it is polled. It holds
 /// the executor's connection from its first poll until it is dropped;
-/// meanwhile the executor's other statements fail with `TxError::Busy`.
+/// meanwhile the executor's other statements fail with `TxError::Busy`,
+/// without waiting. On its first poll it waits for the statements that
+/// passed their busy check before it was created, then takes the
+/// connection.
 ///
 /// - **Batches of a `select` inside a transaction on PostgreSQL** are
 ///   fetched through a server-side cursor (`DECLARE … NO SCROLL CURSOR`,
@@ -47,9 +50,9 @@ type Rows<'c, DB> =
 /// allocates the future that opens it, and a lazily read result one cell
 /// for the locked connection and sqlx's row stream (which sqlx boxes).
 pub struct SqlxCursor<'c, DB: Backend> {
-    _reading: Reading<'c>,
     rows: Rows<'c, DB>,
     current: Option<SqlxRow<DB>>,
+    _reading: Reading<'c>,
 }
 
 impl<DB: Backend> AsyncRowCursor for SqlxCursor<'_, DB> {
@@ -100,9 +103,12 @@ impl<DB: Backend> Batches<'_, DB> {
 }
 
 impl<DB: Backend> SqlxExecutor<DB> {
-    /// The connection for a stream, which entered the read slot already, so
-    /// it does not check it, with what the connection owes sent.
+    /// The connection for a stream, which entered the gate already, with
+    /// what the connection owes sent. It waits for the statements that
+    /// passed their busy check first, without holding the connection.
     async fn ready(&self) -> Result<MutexGuard<'_, DB::Connection>, SqlxError> {
+        self.gate.idle().await;
+
         let mut conn = self.conn.lock().await;
 
         self.clean_on(&mut conn).await?;
@@ -183,7 +189,7 @@ impl<DB: Backend> Portal for SqlxExecutor<DB> {
         #[cfg(feature = "migrations")]
         crate::migrations::Engine::outside_run(&self.migration)?;
 
-        let reading = self.reading.enter()?;
+        let reading = self.gate.read()?;
         let server = server_batch(self.dialect().id(), &statement, batch, self.slot.is_open());
         let rows: Rows<'c, DB> = match server {
             None => Box::pin(self.lazy(statement).try_flatten_stream()),
@@ -191,9 +197,9 @@ impl<DB: Backend> Portal for SqlxExecutor<DB> {
         };
 
         Ok(SqlxCursor {
-            _reading: reading,
             rows,
             current: None,
+            _reading: reading,
         })
     }
 }

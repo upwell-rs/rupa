@@ -99,7 +99,8 @@ impl Executor for AsyncMemoryDb {
         statement: &Statement,
         _expect: Expect,
     ) -> Result<Outcome, MemoryError> {
-        self.0.reading.check()?;
+        let _running = self.0.gate.statement()?;
+
         self.0.locks.usable()?;
 
         let Statement::Lock(lock) = statement else {

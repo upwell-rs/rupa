@@ -43,8 +43,9 @@ Streamed queries (`select::<E>().streamed()`, `.batches(size)`,
 `.batched::<N>()`) run through each mode's `Portal::rows`, which reads the
 result lazily as an `Iterator` or an `Unpin` `Stream` borrowing the
 executor. Drivers implement `Portal::cursor` and hold the connection's
-`tx::ReadSlot` while a cursor lives, so other statements on it fail with
-`TxError::Busy`. Connections, transactions and checked-out connections
+`tx::Gate` reading guard while a cursor lives, so other statements on it
+fail with `TxError::Busy` at once; a statement that already passed its
+check finishes before the cursor sends anything. Connections, transactions and checked-out connections
 stream; pools, `Database` and `BoxExecutor` do not.
 
 Upserts are built as

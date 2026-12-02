@@ -11,11 +11,10 @@ use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
-use rupa_core::tx::{PendingRollback, TxOptions, TxSlot};
+use rupa_core::tx::{Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, Postgres};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 
-use crate::gate::Gate;
 use crate::shared::{Param, PgError, PgRows, StatementCache, lock_timed_out};
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Dropped while open, it
@@ -54,7 +53,7 @@ impl PgExecutor {
             rolling_back: Mutex::new(()),
             locks: LockState::new(DialectId::Postgres),
             slot: TxSlot::default(),
-            gate: Gate::default(),
+            gate: Gate::new(),
             cursor_ids: CursorIds::default(),
             open_cursor: OpenCursor::default(),
             statements: StatementCache::default(),

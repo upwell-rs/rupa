@@ -41,18 +41,21 @@ pub trait Portal: Executor {
         Self: 'c;
 
     /// Runs `statement` and returns its rows as a cursor, marking the
-    /// connection busy ([`ReadSlot::enter`](crate::tx::ReadSlot::enter))
-    /// until the cursor is dropped. `batch` is the batch size when the items
+    /// connection busy ([`Gate::read`](crate::tx::Gate::read)) until the
+    /// cursor is dropped. `batch` is the batch size when the items
     /// are batches: a hint for how many rows to fetch at a time.
     ///
     /// Dropped before its last row, the cursor leaves the connection ready
     /// for its next statement; if it cannot, it poisons the connection.
     ///
-    /// Take `enter`, send the statement and read under the connection lock
-    /// that every other statement runs under after
-    /// [`ReadSlot::check`](crate::tx::ReadSlot::check), so a statement either
-    /// sees the connection busy or finishes before the cursor opens; see
-    /// [`ReadSlot`](crate::tx::ReadSlot).
+    /// Take `read`, then wait for the statements that passed their busy
+    /// check ([`Gate::wait_idle`](crate::tx::Gate::wait_idle)) without
+    /// holding the connection, and only then take it, send the statement
+    /// and read. Every other statement holds its
+    /// [`Running`](crate::tx::Running) guard from before its check until it
+    /// released the connection. So a statement either fails with `Busy` at
+    /// once or finishes before the cursor sends anything, and never waits
+    /// for a cursor; see [`Gate`](crate::tx::Gate).
     fn cursor<'c>(
         &'c self,
         statement: Statement,

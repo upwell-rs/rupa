@@ -10,6 +10,7 @@
 //! run theirs on a [`SyncHarness`] ([`run_rows_sync`]) next to the async
 //! [`run_rows`].
 
+pub mod busy;
 pub mod cancelled_tx;
 pub mod concurrent;
 pub mod database;
@@ -36,6 +37,7 @@ use rupa::core::{Capability, DialectId, DslError, ResultError, Value};
 use rupa::prelude::*;
 use rupa::{IsolationLevel, TxOptions};
 
+pub use busy::{SyncPause, busy_sync};
 pub use cancelled_tx::{cancelled_pooled_begin, cancelled_pooled_row_lock, cancelled_tx_control};
 pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};

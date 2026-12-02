@@ -61,7 +61,8 @@
 //! [`SqlxExecutor`] is an asynchronous `Portal`: `rows` reads a result as
 //! it is polled ([`SqlxCursor`]), holding the connection until the stream
 //! is dropped, while the executor's other statements fail with
-//! `TxError::Busy`. Batches of a `select` inside a transaction on
+//! `TxError::Busy` without waiting; statements that passed their busy check
+//! before the stream opened finish first. Batches of a `select` inside a transaction on
 //! PostgreSQL come from a server-side cursor; everything else is read as
 //! sqlx reads it and grouped into batches on the client.
 
@@ -100,7 +101,7 @@ use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
-use rupa_core::tx::{PendingRollback, ReadSlot, TxOptions, TxSlot};
+use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{Dialect, RowError, SqlType, Value};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 use sqlx::{Arguments as _, Connection as _};
@@ -345,7 +346,7 @@ pub struct SqlxExecutor<DB: Backend> {
     pending: PendingRollback,
     locks: LockState,
     slot: TxSlot,
-    reading: ReadSlot,
+    gate: Gate,
     cursor_ids: CursorIds,
     open_cursor: OpenCursor,
     broken: AtomicBool,
@@ -364,7 +365,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
             dialect,
             pending: PendingRollback::default(),
             slot: TxSlot::default(),
-            reading: ReadSlot::new(),
+            gate: Gate::new(),
             cursor_ids: CursorIds::default(),
             open_cursor: OpenCursor::default(),
             broken: AtomicBool::new(false),
@@ -421,20 +422,25 @@ impl<DB: Backend> SqlxExecutor<DB> {
         result.map_err(|e| self.failed(e))
     }
 
+    /// The busy gate statements and streams share. Not part of the stable
+    /// API: for tests that pin down the busy contract.
+    #[doc(hidden)]
+    pub fn gate(&self) -> &Gate {
+        &self.gate
+    }
+
     /// The connection, for one statement; `Err(TxError::Busy)` while a
-    /// streamed result holds it.
+    /// streamed result is open.
     ///
-    /// Checked before waiting, so the task reading the stream fails rather
-    /// than waiting for itself, and again once locked: a stream opened
-    /// meanwhile took the lock first and released it, or waits for it now.
-    async fn lock(&self) -> Result<MutexGuard<'_, DB::Connection>, SqlxError> {
-        self.reading.check()?;
+    /// The statement counts itself running before its busy check and until
+    /// the connection is released (or its future is dropped), so a stream
+    /// that opens meanwhile waits for it before taking the lock (see
+    /// `Gate`): a statement either fails at once or finishes first, and
+    /// never waits for a stream.
+    async fn lock(&self) -> Result<Admitted<'_, MutexGuard<'_, DB::Connection>>, SqlxError> {
+        let running = self.gate.statement()?;
 
-        let conn = self.conn.lock().await;
-
-        self.reading.check()?;
-
-        Ok(conn)
+        Ok(running.hold(self.conn.lock().await))
     }
 
     /// Sends what the connection owes on the locked `conn`: a dropped
@@ -650,7 +656,7 @@ impl<DB: Backend> TxConnection for SqlxExecutor<DB> {
     fn is_dirty(&self) -> bool {
         self.pending.is_pending()
             || self.locks.is_pending()
-            || (self.open_cursor.is_open() && !self.reading.is_reading())
+            || (self.open_cursor.is_open() && !self.gate.is_reading())
     }
 
     fn owes_lock_release(&self) -> bool {

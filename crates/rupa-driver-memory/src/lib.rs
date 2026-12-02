@@ -77,7 +77,7 @@ use rupa_core::exec::Outcome;
 use rupa_core::ir::{LockAction, LockStatement, LockWait, Statement, TableRef, TxStatement};
 use rupa_core::lock::{LockState, Sending};
 use rupa_core::row::ValueRows;
-use rupa_core::tx::{ReadSlot, TxSlot};
+use rupa_core::tx::{Gate, TxSlot};
 use rupa_core::{Entity, UniqueKey, Value};
 
 #[cfg(feature = "async")]
@@ -104,7 +104,7 @@ pub struct MemoryDb {
     store: Mutex<Store>,
     dialect: Memory,
     slot: TxSlot,
-    reading: ReadSlot,
+    gate: Gate,
     session: Session,
     locks: LockState,
 }
@@ -127,7 +127,7 @@ impl MemoryDb {
             store: Mutex::new(store),
             dialect: Memory,
             slot: TxSlot::default(),
-            reading: ReadSlot::new(),
+            gate: Gate::new(),
             session: Session::new(table),
             locks: LockState::new(DialectId::Memory),
         }
@@ -263,7 +263,8 @@ impl MemoryDb {
     /// Runs a transaction-control statement, unless the connection is
     /// poisoned or reading a streamed result.
     fn run_control(&self, statement: TxStatement) -> Result<(), MemoryError> {
-        self.reading.check()?;
+        let _running = self.gate.statement()?;
+
         self.locks.usable()?;
         self.control_now(statement);
 

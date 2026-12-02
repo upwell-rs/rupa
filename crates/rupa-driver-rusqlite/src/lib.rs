@@ -100,7 +100,7 @@ use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
 use rupa_core::query::Expect;
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
-use rupa_core::tx::{PendingRollback, ReadSlot, TxOptions, TxSlot};
+use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rusqlite::types::Value as SqlValue;
 
 #[cfg(feature = "dynamic")]
@@ -126,7 +126,7 @@ pub struct SqliteExecutor {
     dialect: Sqlite,
     pending: PendingRollback,
     slot: TxSlot,
-    reading: ReadSlot,
+    gate: Gate,
     #[cfg(feature = "migrations")]
     migration: rupa_migrate::protocol::sqlite::State,
 }
@@ -141,7 +141,7 @@ impl SqliteExecutor {
             dialect: Sqlite,
             pending: PendingRollback::default(),
             slot: TxSlot::default(),
-            reading: ReadSlot::new(),
+            gate: Gate::new(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::sqlite::State::default(),
         })
@@ -177,25 +177,34 @@ impl SqliteExecutor {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The connection, for one statement or a streamed result;
-    /// `Err(TxError::Busy)` while a streamed result is open.
+    /// The busy gate statements and streams share. Not part of the stable
+    /// API: for tests that pin down the busy contract.
+    #[doc(hidden)]
+    pub fn gate(&self) -> &Gate {
+        &self.gate
+    }
+
+    /// The connection, for one statement; `Err(TxError::Busy)` while a
+    /// streamed result is open.
     ///
-    /// A streamed result holds the lock while it lives, so the check comes
-    /// first, too: a statement on the thread that reads the result fails
-    /// instead of waiting for it, which would deadlock. The check under the
-    /// lock is the one that counts (see `ReadSlot`).
+    /// The statement counts itself running before its busy check and until
+    /// the connection is released, so a stream that opens meanwhile waits
+    /// for it before taking the lock (see `Gate`): a statement either fails
+    /// at once or finishes first, and never waits for a stream.
+    fn lock(&self) -> Result<Admitted<'_, MutexGuard<'_, rusqlite::Connection>>, SqliteError> {
+        let running = self.gate.statement()?;
+
+        Ok(running.hold(self.raw_lock()))
+    }
+
+    /// The connection's lock, for a statement that passed its busy check
+    /// or a stream that waited for those.
     ///
     /// A statement that panicked leaves no state behind the lock (a
     /// transaction it was in rolls back when unwinding drops it), so a
     /// poisoned lock is still usable.
-    fn lock(&self) -> Result<MutexGuard<'_, rusqlite::Connection>, SqliteError> {
-        self.reading.check()?;
-
-        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
-
-        self.reading.check()?;
-
-        Ok(conn)
+    fn raw_lock(&self) -> MutexGuard<'_, rusqlite::Connection> {
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Rendered SQL is cached by statement shape, prepared statements by

@@ -41,9 +41,9 @@ type Rows<'c> = Pin<Box<dyn Stream<Item = Result<Row, PgError>> + Send + 'c>>;
 /// The statement is sent on the first poll. The cursor allocates once,
 /// for the future that opens it and the rows it reads.
 pub struct PgCursor<'c> {
-    _reading: Reading<'c>,
     rows: Rows<'c>,
     current: Option<PgRow>,
+    _reading: Reading<'c>,
 }
 
 impl AsyncRowCursor for PgCursor<'_> {
@@ -210,9 +210,9 @@ impl Portal for PgExecutor {
             };
 
         Ok(PgCursor {
-            _reading: reading,
             rows,
             current: None,
+            _reading: reading,
         })
     }
 }
