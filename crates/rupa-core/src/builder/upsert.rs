@@ -8,7 +8,7 @@
 use std::marker::PhantomData;
 
 use super::InsertRows;
-use crate::capability::Insertable;
+use crate::capability::{CanUpdateColumns, Insertable};
 use crate::column::{Column, Scalar};
 use crate::entity::{Entity, Relation};
 use crate::expr::{Expr, IntoExpr};
@@ -16,7 +16,6 @@ use crate::ir::{
     ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, Insert, KeyProof,
     OnConflict, Statement,
 };
-use crate::permission::CanUpdateColumns;
 use crate::query::{AffectedResult, Expect, Query, RowsResult, Upserted};
 use crate::value::ScalarColumn;
 
@@ -165,7 +164,7 @@ impl<E: Relation, V> OnConflictBuilder<E, V> {
 
     /// On a conflict, overwrites `columns` of the existing row with the
     /// values proposed for them. Every column must be one the insert sets.
-    /// Requires the table's `update_columns` permission ([`CanUpdateColumns`]).
+    /// Requires the table's `update_columns` capability ([`CanUpdateColumns`]).
     pub fn do_update(self, columns: impl ColumnSet<E>) -> Upsert<E, V>
     where
         E: CanUpdateColumns,
@@ -182,7 +181,7 @@ impl<E: Relation, V> OnConflictBuilder<E, V> {
     /// On a conflict, applies `assignments` (`E::FIELD.to(value)`) to the
     /// existing row. Each sees the row as it was before the update; read the
     /// proposed row with [`excluded`]. Requires the table's `update_columns`
-    /// permission ([`CanUpdateColumns`]).
+    /// capability ([`CanUpdateColumns`]).
     pub fn do_update_set(self, assignments: impl IntoAssignments<E>) -> Upsert<E, V>
     where
         E: CanUpdateColumns,

@@ -276,7 +276,7 @@ writes through input structs like an entity does: an `Insertable`
 .apply(..)` and a filter. Keyed writes, `update::<T>().one(..)` with an
 `#[id]` patch, `delete::<T>().one(..)` and `by_id(..)`, key on the entity's
 `Id` type, so they stay on entities. The marker has the `insert`, `update_columns` and `delete`
-table permissions, so it also writes through `set`, `set_expr` and filters. `Table::of::<Accounts>()` equals the literal
+capabilities, so it also writes through `set`, `set_expr` and filters. `Table::of::<Accounts>()` equals the literal
 `Table::named(..)` and `ColumnDef::new(..)` definitions, and so does its
 checksum.
 
@@ -294,7 +294,7 @@ update::<Accounts>().one(&AccountRow { nick: Some("anon".into()), ..row })
 ```
 
 The macro then emits a struct `AccountRow` with the fields, the derives
-`Entity` with every table permission (`get`, `insert`, `update_columns`, `delete`), the
+`Entity` with every capability (`get`, `insert`, `update_columns`, `delete`), the
 `Insertable` and `Updatable` derives on the row itself, the field
 attributes and docs, and `type Accounts = AccountRow;`. Other derives are the
 row's to choose: a `#[derive(..)]` on the table (`Debug`, `Clone`, `Serialize`,

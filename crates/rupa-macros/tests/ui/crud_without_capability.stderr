@@ -1,11 +1,11 @@
 error[E0277]: `Note` cannot be fetched by id
-  --> tests/ui/crud_without_permission.rs:14:46
+  --> tests/ui/crud_without_capability.rs:14:46
    |
 14 |     fn find(&self, id: i64) -> Result<Option<Note>, DatabaseError>;
-   |                                              ^^^^ `Note` has no `get` permission
+   |                                              ^^^^ `Note` has no `get` capability
    |
 help: the trait `CanGet` is not implemented for `Note`
-  --> tests/ui/crud_without_permission.rs:6:1
+  --> tests/ui/crud_without_capability.rs:6:1
    |
  6 | pub struct Note { #[id(generated)] id: i64, title: String }
    | ^^^^^^^^^^^^^^^
@@ -17,13 +17,13 @@ note: required by a bound in `rupa::get`
    |                        ^^^^^^ required by this bound in `get`
 
 error[E0277]: `Note` cannot be inserted into
-  --> tests/ui/crud_without_permission.rs:16:13
+  --> tests/ui/crud_without_capability.rs:16:13
    |
 16 |     #[query(insert)]
-   |             ^^^^^^ `Note` has no `insert` permission
+   |             ^^^^^^ `Note` has no `insert` capability
    |
 help: the trait `CanInsert` is not implemented for `Note`
-  --> tests/ui/crud_without_permission.rs:6:1
+  --> tests/ui/crud_without_capability.rs:6:1
    |
  6 | pub struct Note { #[id(generated)] id: i64, title: String }
    | ^^^^^^^^^^^^^^^
@@ -35,13 +35,13 @@ note: required by a bound in `insert`
    |                             ^^^^^^^^^ required by this bound in `insert`
 
 error[E0277]: rows of `Note` cannot be deleted
-  --> tests/ui/crud_without_permission.rs:19:30
+  --> tests/ui/crud_without_capability.rs:19:30
    |
 19 |     #[query(delete, entity = Note)]
-   |                              ^^^^ `Note` has no `delete` permission
+   |                              ^^^^ `Note` has no `delete` capability
    |
 help: the trait `CanDelete` is not implemented for `Note`
-  --> tests/ui/crud_without_permission.rs:6:1
+  --> tests/ui/crud_without_capability.rs:6:1
    |
  6 | pub struct Note { #[id(generated)] id: i64, title: String }
    | ^^^^^^^^^^^^^^^
@@ -53,13 +53,13 @@ note: required by a bound in `delete`
    |                             ^^^^^^^^^ required by this bound in `delete`
 
 error[E0277]: rows of `Note` cannot be deleted
-  --> tests/ui/crud_without_permission.rs:22:13
+  --> tests/ui/crud_without_capability.rs:22:13
    |
 22 |     #[query(delete)]
-   |             ^^^^^^ `Note` has no `delete` permission
+   |             ^^^^^^ `Note` has no `delete` capability
    |
 help: the trait `CanDelete` is not implemented for `Note`
-  --> tests/ui/crud_without_permission.rs:6:1
+  --> tests/ui/crud_without_capability.rs:6:1
    |
  6 | pub struct Note { #[id(generated)] id: i64, title: String }
    | ^^^^^^^^^^^^^^^
@@ -71,13 +71,13 @@ note: required by a bound in `delete`
    |                             ^^^^^^^^^ required by this bound in `delete`
 
 error[E0277]: rows of `Note` cannot be deleted
-  --> tests/ui/crud_without_permission.rs:25:30
+  --> tests/ui/crud_without_capability.rs:25:30
    |
 25 |     #[query(delete, entity = Note, filter = title == $title)]
-   |                              ^^^^ `Note` has no `delete` permission
+   |                              ^^^^ `Note` has no `delete` capability
    |
 help: the trait `CanDelete` is not implemented for `Note`
-  --> tests/ui/crud_without_permission.rs:6:1
+  --> tests/ui/crud_without_capability.rs:6:1
    |
  6 | pub struct Note { #[id(generated)] id: i64, title: String }
    | ^^^^^^^^^^^^^^^

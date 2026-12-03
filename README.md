@@ -11,7 +11,7 @@ and any driver.
   functions.
 - **Nothing is generated that you didn't opt into.** An entity has no
   read-by-id, insert, update or delete surface until its `#[entity(..)]`
-  grants the table permission, and writes go through the shapes you declare.
+  grants the capability, and writes go through the shapes you declare.
 - **A query means the same thing on every backend.** Where engines differ,
   RUPA writes SQL that reproduces Postgres' semantics. A shared conformance
   suite checks this on every backend.
@@ -20,7 +20,7 @@ and any driver.
 use rupa::prelude::*;
 
 #[derive(Entity)]
-#[entity(table = "users", schema = "app", get, insert, delete)]   // the table permissions
+#[entity(table = "users", schema = "app", get, insert, delete)]   // the entity's capabilities
 struct User {
     #[id(generated)] id: i64,
     email: String,
@@ -180,7 +180,7 @@ no database server, Docker, or database file.
 | Example | What it shows | Run |
 |---|---|---|
 | [SQL/Rust migrations](examples/migrations) | `db` crate with numbered and timestamped migration streams; an `app` crate embedding the operator command line | `cargo run -p rupa-example-app -- primary apply` |
-| [CRUD and transactions](crates/rupa/examples/sqlite_crud.rs) | Table permissions, typed insert and patch values, select, get, rollback, commit, delete | `cargo run -p rupa --example sqlite_crud --features sqlite` |
+| [CRUD and transactions](crates/rupa/examples/sqlite_crud.rs) | Entity capabilities, typed insert and patch values, select, get, rollback, commit, delete | `cargo run -p rupa --example sqlite_crud --features sqlite` |
 | [Joins](crates/rupa/examples/sqlite_joins.rs) | Declared relations, inner and left joins, `Joined`, `#[query]`, bound SQL | `cargo run -p rupa --example sqlite_joins --features sqlite` |
 | [Repositories](crates/rupa/examples/sqlite_repository.rs) | `#[repository]` with a statically typed SQLite pool | `cargo run -p rupa --example sqlite_repository --features sqlite` |
 | [Repository CRUD](crates/rupa/examples/sqlite_repository_crud.rs) | Inserts with and without `returning`, one and many, get, patch, delete and a filtered select through subset shapes | `cargo run -p rupa --example sqlite_repository_crud --features sqlite` |

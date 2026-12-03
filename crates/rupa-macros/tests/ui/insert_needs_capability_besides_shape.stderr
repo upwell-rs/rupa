@@ -1,11 +1,11 @@
 error[E0277]: `Audit` cannot be inserted into
- --> tests/ui/insert_needs_permission_besides_shape.rs:9:22
+ --> tests/ui/insert_needs_capability_besides_shape.rs:9:22
   |
 9 |     let _ = insert::<Audit>().value(&a);
-  |                      ^^^^^ `Audit` has no `insert` permission
+  |                      ^^^^^ `Audit` has no `insert` capability
   |
 help: the trait `CanInsert` is not implemented for `Audit`
- --> tests/ui/insert_needs_permission_besides_shape.rs:6:1
+ --> tests/ui/insert_needs_capability_besides_shape.rs:6:1
   |
 6 | struct Audit { #[id] id: i64, message: String }
   | ^^^^^^^^^^^^

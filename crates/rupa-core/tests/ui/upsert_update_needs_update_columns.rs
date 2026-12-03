@@ -3,7 +3,7 @@ use rupa_core::ir::TableRef;
 use rupa_core::prelude::*;
 use rupa_core::{CanInsert, Value};
 
-/// Insertable, without the `update_columns` permission.
+/// Insertable, without the `update_columns` capability.
 struct Event;
 
 impl Event {

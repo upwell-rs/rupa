@@ -1,4 +1,4 @@
-//! Derived entities, table permissions and write shapes, end to end on the
+//! Derived entities, entity capabilities and write shapes, end to end on the
 //! memory backend.
 
 use chrono::{DateTime, Utc};
@@ -57,7 +57,7 @@ struct Rename {
     email: Option<String>,
 }
 
-/// An entity with no table permissions: readable, never fetched by id or
+/// An entity with no capabilities: readable, never fetched by id or
 /// written.
 #[derive(Debug, Entity)]
 #[entity(table = "audit")]
@@ -272,7 +272,7 @@ fn update_values_follow_the_patch() {
 }
 
 #[test]
-fn each_entity_option_grants_its_permission() {
+fn each_entity_option_grants_its_capability() {
     fn granted<E: CanGet + CanInsert + CanDelete>() {}
 
     fn columns<E: CanUpdateColumns>() {}
@@ -283,7 +283,7 @@ fn each_entity_option_grants_its_permission() {
 }
 
 #[test]
-fn entities_without_permissions_are_readable() {
+fn entities_without_capabilities_are_readable() {
     let mut db = MemoryDb::new();
     db.register::<Audit>();
     assert_eq!(select::<Audit>().all().execute(&db).unwrap().len(), 0);

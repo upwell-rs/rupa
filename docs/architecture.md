@@ -86,13 +86,18 @@ nullable JSON for `Option` of a serde type, JSON for any other serde type.
 handles for a unit marker with no row type; schema builders and the `update`
 and `delete` statements need only a `Relation`.
 
-#### Table permissions and write shapes
+#### Entity capabilities and write shapes
 
-An entity is readable with `select` and nothing more until it opts in. What
-may be done to the table is a *table permission*, an option on
-`#[entity(..)]` that implements one marker trait (`rupa-core/src/permission.rs`).
-What a write looks like is a *write shape*, a derive on an input struct
-(`rupa-core/src/capability.rs`). Each has exactly one meaning:
+An entity is readable with `select` and nothing more until it opts in. Which
+statements its table supports, for every caller, are its *capabilities*
+(`rupa-core/src/capability.rs`). They are not permissions: there is no
+authorization system, only what the application may build against the table.
+Most are options on `#[entity(..)]`, each implementing one marker trait. The
+rest are *write shapes*: a derive on a separate value (an input struct or a
+patch) that says what a write looks like, the capability that value brings
+for the entity. Entity capabilities are unrelated to dialect capabilities
+(`dialect::Capability`, `Supports<..>`), which say what a database supports.
+Each has exactly one meaning:
 
 | declared | trait | means |
 |---|---|---|
@@ -111,7 +116,7 @@ through a shape (`update::<E>().one(&patch)`, `.apply(&patch)`,
 `#[query(update)]`) needs only the shape: declaring it is the opt-in to the
 columns it writes. `#[repository]` methods expand to the same builder calls,
 so `#[query(get / insert / update / delete / upsert)]` check the same
-permissions. A missing one fails to compile with a note naming the option to
+capabilities. A missing one fails to compile with a note naming the option to
 add. Writes are meant to go through subset shapes (`NewBook`, `BookPatch`);
 deriving `Insertable` or `Updatable` on the entity itself is for when the
 whole row really is the input. A `table!` marker has `insert`,

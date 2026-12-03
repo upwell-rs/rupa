@@ -27,7 +27,7 @@ error[E0277]: `NewNote` cannot be inserted into
   --> tests/ui/upsert_companion_without_entity.rs:15:23
    |
 15 |     fn put(&self, n: &NewNote) -> Result<u64, DatabaseError>;
-   |                       ^^^^^^^ `NewNote` has no `insert` permission
+   |                       ^^^^^^^ `NewNote` has no `insert` capability
    |
 help: the trait `CanInsert` is not implemented for `NewNote`
   --> tests/ui/upsert_companion_without_entity.rs:10:1

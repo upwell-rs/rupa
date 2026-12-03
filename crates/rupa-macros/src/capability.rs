@@ -1,7 +1,13 @@
-//! Write-shape derives, `Insertable` and `Updatable`. Each emits exactly one
-//! trait impl (plus, on companion structs, compile-time checks against the
-//! entity's fields). A shape says what a write looks like, never whether the
-//! table may be written: that is a table permission on `#[entity(..)]`.
+//! Entity capabilities: which statements an entity's table supports.
+//!
+//! The `get`, `insert`, `update_columns` and `delete` options of
+//! `#[entity(..)]` each emit one marker trait impl on the entity
+//! ([`EntityCapabilities`]). The write-shape derives, `Insertable` and
+//! `Updatable`, are the capabilities a separate value brings for an entity:
+//! each emits exactly one trait impl (plus, on companion structs,
+//! compile-time checks against the entity's fields). A shape says what a
+//! write looks like; inserting through one also needs the entity's `insert`
+//! capability.
 //!
 //! On a companion struct (`#[insertable(entity = User)] struct NewUser`) the
 //! impl is `Insertable<User> for NewUser`, and every field is checked to
@@ -9,11 +15,92 @@
 //! (`#[derive(Entity, Insertable)] struct User`), it is
 //! `Insertable<User> for User`: the whole row.
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
-use syn::{DeriveInput, Path};
+use syn::meta::ParseNestedMeta;
+use syn::spanned::Spanned;
+use syn::{DeriveInput, Ident, Path};
 
 use crate::model::{self, Field, column_path, option_inner};
+
+/// One entity capability: its `#[entity(..)]` option and its trait.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntityCapability {
+    Get,
+    Insert,
+    UpdateColumns,
+    Delete,
+}
+
+impl EntityCapability {
+    const ALL: [Self; 4] = [Self::Get, Self::Insert, Self::UpdateColumns, Self::Delete];
+
+    fn option(self) -> &'static str {
+        match self {
+            Self::Get => "get",
+            Self::Insert => "insert",
+            Self::UpdateColumns => "update_columns",
+            Self::Delete => "delete",
+        }
+    }
+
+    fn trait_name(self) -> &'static str {
+        match self {
+            Self::Get => "CanGet",
+            Self::Insert => "CanInsert",
+            Self::UpdateColumns => "CanUpdateColumns",
+            Self::Delete => "CanDelete",
+        }
+    }
+}
+
+/// The capabilities an entity grants, each with the span of its option.
+#[derive(Default)]
+pub(crate) struct EntityCapabilities(Vec<(EntityCapability, Span)>);
+
+impl EntityCapabilities {
+    /// Records `m` if it is a capability option; `false` leaves it to the
+    /// caller. A capability is a bare flag, given at most once.
+    pub(crate) fn parse(&mut self, m: &ParseNestedMeta<'_>) -> syn::Result<bool> {
+        let Some(capability) = EntityCapability::ALL
+            .into_iter()
+            .find(|c| m.path.is_ident(c.option()))
+        else {
+            return Ok(false);
+        };
+
+        if !m.input.is_empty() && !m.input.peek(syn::Token![,]) {
+            return Err(m.error(format!(
+                "`{}` is a flag and takes no value",
+                capability.option()
+            )));
+        }
+
+        if self.0.iter().any(|(c, _)| *c == capability) {
+            return Err(m.error(format!("`{}` is given twice", capability.option())));
+        }
+
+        self.0.push((capability, m.path.span()));
+
+        Ok(true)
+    }
+
+    /// One `impl Can* for #ident {}` per granted capability, spanned at its
+    /// option.
+    pub(crate) fn impls(&self, ms: &TokenStream, ident: &Ident) -> TokenStream {
+        self.0
+            .iter()
+            .map(|(c, span)| {
+                let name = Ident::new(c.trait_name(), *span);
+
+                quote_spanned!(*span=> impl #ms::#name for #ident {})
+            })
+            .collect()
+    }
+}
+
+/// The capability options, for `#[entity(..)]`'s unknown-option error.
+pub(crate) const OPTIONS: &str = "`get`, `insert`, `update_columns`, `delete`";
 
 /// A field's `(column name, encoded value)` pair, for entity `entity`.
 fn assignment(entity: &TokenStream, f: &Field, value: TokenStream) -> TokenStream {

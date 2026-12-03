@@ -2,18 +2,17 @@
 
 use std::marker::PhantomData;
 
-use crate::capability::key_of;
+use crate::capability::{CanDelete, key_of};
 use crate::entity::{Entity, Relation};
 use crate::expr::IntoExpr;
 use crate::ir::{Delete, Statement};
 use crate::key::{IdArg, KeyError};
-use crate::permission::CanDelete;
 use crate::query::{AffectedResult, Expect, Query};
 
 use super::{and_filter, id_filter, key_filter};
 
 /// Starts a delete from `E`, an entity or a `rupa::table!` relation.
-/// Requires the table's `delete` permission ([`CanDelete`]).
+/// Requires the table's `delete` capability ([`CanDelete`]).
 pub fn delete<E: Relation + CanDelete>() -> DeleteBuilder<E> {
     DeleteBuilder {
         delete: Delete {
@@ -27,7 +26,7 @@ pub fn delete<E: Relation + CanDelete>() -> DeleteBuilder<E> {
 
 #[derive(Debug, Clone)]
 /// A delete being built. Only [`delete`] starts one, so every builder is of a
-/// table with the `delete` permission.
+/// table with the `delete` capability.
 pub struct DeleteBuilder<E> {
     delete: Delete,
     refused: Option<KeyError>,

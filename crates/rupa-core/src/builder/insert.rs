@@ -2,13 +2,12 @@
 
 use std::marker::PhantomData;
 
-use crate::capability::Insertable;
+use crate::capability::{CanInsert, Insertable};
 use crate::entity::{Entity, Relation};
 use crate::ir::{ColumnRef, ExprNode, Insert, Statement};
-use crate::permission::CanInsert;
 use crate::query::{AffectedResult, Expect, Query, RowsResult};
 
-/// Starts an insert into `E`. Requires the table's `insert` permission
+/// Starts an insert into `E`. Requires the table's `insert` capability
 /// ([`CanInsert`]). Rows are added with values implementing
 /// [`Insertable<E>`]: an input struct with the columns to set, or the entity
 /// itself for whole rows.

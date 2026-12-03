@@ -2,7 +2,7 @@ error[E0277]: `Audit` cannot be fetched by id
   --> tests/ui/no_write_surface.rs:11:19
    |
 11 |     let _ = get::<Audit>(&1);
-   |                   ^^^^^ `Audit` has no `get` permission
+   |                   ^^^^^ `Audit` has no `get` capability
    |
 help: the trait `CanGet` is not implemented for `Audit`
   --> tests/ui/no_write_surface.rs:4:1
@@ -20,7 +20,7 @@ error[E0277]: `Audit` cannot be inserted into
   --> tests/ui/no_write_surface.rs:12:22
    |
 12 |     let _ = insert::<Audit>().value(&NewAudit { id: 1, message: String::new() });
-   |                      ^^^^^ `Audit` has no `insert` permission
+   |                      ^^^^^ `Audit` has no `insert` capability
    |
 help: the trait `CanInsert` is not implemented for `Audit`
   --> tests/ui/no_write_surface.rs:4:1
@@ -38,7 +38,7 @@ error[E0277]: columns of `Audit` cannot be set directly
   --> tests/ui/no_write_surface.rs:13:31
    |
 13 |     let _ = update::<Audit>().set(Audit::MESSAGE, &String::new());
-   |                               ^^^ `Audit` has no `update_columns` permission
+   |                               ^^^ `Audit` has no `update_columns` capability
    |
 help: the trait `CanUpdateColumns` is not implemented for `Audit`
   --> tests/ui/no_write_surface.rs:4:1
@@ -46,7 +46,7 @@ help: the trait `CanUpdateColumns` is not implemented for `Audit`
  4 | struct Audit { #[id] id: i64, message: String }
    | ^^^^^^^^^^^^
    = note: add `update_columns` to the entity's options: `#[entity(table = "..", update_columns)]`
-   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no permission
+   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no capability
 note: required by a bound in `UpdateBuilder::<E>::set`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |
@@ -61,7 +61,7 @@ error[E0277]: columns of `Audit` cannot be set directly
   --> tests/ui/no_write_surface.rs:14:31
    |
 14 |     let _ = update::<Audit>().set_expr(Audit::ID, Audit::ID);
-   |                               ^^^^^^^^ `Audit` has no `update_columns` permission
+   |                               ^^^^^^^^ `Audit` has no `update_columns` capability
    |
 help: the trait `CanUpdateColumns` is not implemented for `Audit`
   --> tests/ui/no_write_surface.rs:4:1
@@ -69,7 +69,7 @@ help: the trait `CanUpdateColumns` is not implemented for `Audit`
  4 | struct Audit { #[id] id: i64, message: String }
    | ^^^^^^^^^^^^
    = note: add `update_columns` to the entity's options: `#[entity(table = "..", update_columns)]`
-   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no permission
+   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no capability
 note: required by a bound in `UpdateBuilder::<E>::set_expr`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |
@@ -84,7 +84,7 @@ error[E0277]: rows of `Audit` cannot be deleted
   --> tests/ui/no_write_surface.rs:15:22
    |
 15 |     let _ = delete::<Audit>().one(&a);
-   |                      ^^^^^ `Audit` has no `delete` permission
+   |                      ^^^^^ `Audit` has no `delete` capability
    |
 help: the trait `CanDelete` is not implemented for `Audit`
   --> tests/ui/no_write_surface.rs:4:1

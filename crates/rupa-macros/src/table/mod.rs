@@ -11,7 +11,7 @@
 //! });
 //! ```
 //!
-//! The marker has every table permission but `get`: it writes through
+//! The marker has every entity capability but `get`: it writes through
 //! `update` and `delete` with explicit `set` calls and filters, and takes
 //! inserts of an `Insertable` input struct (`#[insertable(entity = Marker)]`);
 //! it has no row to read or look up by id.

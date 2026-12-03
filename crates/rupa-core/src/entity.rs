@@ -105,7 +105,7 @@ impl UniqueKey {
 
 /// A table-backed type with rows to read. Implementing `Entity` grants no
 /// read-by-id, insert, update or delete surface; those are the separate
-/// [table permissions](crate::permission).
+/// [entity capabilities](crate::capability).
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an entity",
     note = "derive or implement `Entity` for it; a `rupa::table!` relation is one when declared `as Row`"

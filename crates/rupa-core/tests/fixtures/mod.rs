@@ -110,7 +110,7 @@ impl Entity for User {
     }
 }
 
-// Table permissions and whole-row write shapes, written by hand.
+// Entity capabilities and whole-row write shapes, written by hand.
 
 impl CanGet for User {}
 

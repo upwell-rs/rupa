@@ -2,7 +2,7 @@ error[E0277]: columns of `Event` cannot be set directly
   --> tests/ui/upsert_update_needs_update_columns.rs:32:10
    |
 32 |         .do_update(Event::ID);
-   |          ^^^^^^^^^ `Event` has no `update_columns` permission
+   |          ^^^^^^^^^ `Event` has no `update_columns` capability
    |
 help: the trait `CanUpdateColumns` is not implemented for `Event`
   --> tests/ui/upsert_update_needs_update_columns.rs:7:1
@@ -10,7 +10,7 @@ help: the trait `CanUpdateColumns` is not implemented for `Event`
  7 | struct Event;
    | ^^^^^^^^^^^^
    = note: add `update_columns` to the entity's options: `#[entity(table = "..", update_columns)]`
-   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no permission
+   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no capability
 note: required by a bound in `OnConflictBuilder::<E, V>::do_update`
   --> src/builder/upsert.rs
    |

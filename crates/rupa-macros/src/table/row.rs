@@ -26,8 +26,8 @@ pub(super) struct RowForm<'a> {
     pub(super) raw: Vec<Vec<Attribute>>,
 }
 
-/// The derives every row type carries: the entity, with every table
-/// permission, and itself as a whole-row insert and update shape.
+/// The derives every row type carries: the entity, with every entity
+/// capability, and itself as a whole-row insert and update shape.
 const DERIVES: [fn(DeriveInput) -> syn::Result<TokenStream>; 3] = [
     entity::derive,
     capability::insertable,

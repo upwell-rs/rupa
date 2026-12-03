@@ -1,10 +1,10 @@
 //! Derive macros for RUPA. Use them through the `rupa` crate.
 //!
-//! - `#[derive(Entity)]`: table mapping (`Entity`, `FromRow`), and the table
-//!   permissions named in `#[entity(..)]`. No read-by-id or write surface
+//! - `#[derive(Entity)]`: table mapping (`Entity`, `FromRow`), and the
+//!   capabilities named in `#[entity(..)]`. No read-by-id or write surface
 //!   without them.
 //! - `#[derive(Insertable)]`, `#[derive(Updatable)]`: write shapes, one trait
-//!   impl each. Inserting needs a shape and the entity's `insert` permission.
+//!   impl each. Inserting needs a shape and the entity's `insert` capability.
 //!
 //! - `table!`: a typed table snapshot with no row type (`Relation`).
 //!
@@ -25,7 +25,6 @@ mod foreign_key;
 mod joined;
 mod model;
 mod on;
-mod permission;
 mod query;
 mod repository;
 mod table;
@@ -54,10 +53,10 @@ fn run(
 /// ```
 ///
 /// - `#[entity(table = "..", schema = "..")]`: the table is required, never inferred.
-/// - `#[entity(get, insert, update_columns, delete)]`: the table permissions,
-///   each a flag implementing one marker trait on the entity (table below).
-///   Without them the entity can be selected, but not fetched by id or
-///   written.
+/// - `#[entity(get, insert, update_columns, delete)]`: the entity
+///   capabilities, each a flag implementing one marker trait on the entity
+///   (table below). Without them the entity can be selected, but not
+///   fetched by id or written.
 /// - `#[id]` / `#[id(generated)]`: the id field. Several `#[id]` fields (up
 ///   to four) make a composite key, `Entity::Id = (A, B, ..)` in field order;
 ///   a composite key is never generated.
@@ -71,7 +70,7 @@ fn run(
 /// - `#[column(generated)]`: the database supplies the value; skipped by
 ///   entity-level inserts and updates.
 ///
-/// Each table permission and each write-shape derive has one meaning:
+/// Each entity capability and each write-shape derive has one meaning:
 ///
 /// | declared | means |
 /// |---|---|
@@ -111,7 +110,7 @@ pub fn derive_insertable(input: TokenStream) -> TokenStream {
 /// it applies to a filter. On an entity: `impl Updatable<Self> for Self`, the
 /// whole row written back by id.
 ///
-/// Updating through a shape needs no table permission; setting columns
+/// Updating through a shape needs no entity capability; setting columns
 /// without one (`set`, `set_expr`) needs `#[entity(update_columns)]`.
 #[proc_macro_derive(Updatable, attributes(updatable, id, column, rupa))]
 pub fn derive_updatable(input: TokenStream) -> TokenStream {
@@ -322,7 +321,7 @@ pub fn on(input: TokenStream) -> TokenStream {
 /// `#[rupa(crate = path)]` before the marker names the crate root generated
 /// code uses, as on the derives.
 ///
-/// The marker has the `insert`, `update_columns` and `delete` permissions:
+/// The marker has the `insert`, `update_columns` and `delete` capabilities:
 /// `update::<Accounts>()` and `delete::<Accounts>()` write through `set`
 /// calls and filters, and `#[derive(Insertable)]` input structs can target
 /// it. It has no row to read, so selects, `get`,
@@ -330,7 +329,7 @@ pub fn on(input: TokenStream) -> TokenStream {
 /// `references` target must have exactly one id of the field's SQL type.
 ///
 /// With `as Row` the macro instead emits a struct `Row` with the fields (at
-/// the table's visibility), the `Entity` derive with every table permission,
+/// the table's visibility), the `Entity` derive with every capability,
 /// the `Insertable` and `Updatable` derives on the row itself, and
 /// `type Marker = Row;`: one type, with selects,
 /// `get` and keyed writes. Use it to read rows in a data-shifting migration;

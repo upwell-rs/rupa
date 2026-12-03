@@ -3,7 +3,7 @@
 //! `on!`, `Joined` and the write-shape derives resolve columns.
 //!
 //! It grants no read-by-id or write surface unless `#[entity(..)]` names a
-//! table permission (`get`, `insert`, `update_columns`, `delete`).
+//! capability (`get`, `insert`, `update_columns`, `delete`).
 
 use std::collections::BTreeSet;
 
@@ -14,10 +14,10 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Ident, LitStr};
 
+use crate::capability::{self, EntityCapabilities};
 use crate::column;
 use crate::foreign_key::ForeignKeyDecl;
 use crate::model::{self, const_ident};
-use crate::permission::{self, Permissions};
 
 pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     model::reject_generics(&input, "Entity")?;
@@ -25,7 +25,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let fields = model::fields(&input, "Entity")?;
     let ident = &input.ident;
     let vis = &input.vis;
-    let (table, schema, unique_keys, foreign_keys, permissions) = table(&input)?;
+    let (table, schema, unique_keys, foreign_keys, capabilities) = table(&input)?;
 
     let ids: Vec<_> = fields.iter().filter(|f| f.id).collect();
     let id = Id::of(ident, &ids)?;
@@ -75,7 +75,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         }
     });
     let key_items = key_relations.iter().map(|key| &key.items);
-    let permissions = permissions.impls(&ms, ident);
+    let capabilities = capabilities.impls(&ms, ident);
 
     Ok(quote! {
         #(#relations)*
@@ -115,7 +115,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
             }
         }
 
-        #permissions
+        #capabilities
     })
 }
 
@@ -183,13 +183,13 @@ impl Id {
 
 /// The parts of `#[entity(..)]`: the table name, the schema expression
 /// (`Option<&str>`), the declared unique keys, the composite foreign keys and
-/// the table permissions.
+/// the entity capabilities.
 type TableAttr = (
     LitStr,
     TokenStream,
     Option<UniqueKeys>,
     Vec<ForeignKeyDecl>,
-    Permissions,
+    EntityCapabilities,
 );
 
 /// `#[entity(table = "..", schema = "..", unique_keys(..), foreign_key(..),
@@ -199,7 +199,7 @@ fn table(input: &DeriveInput) -> syn::Result<TableAttr> {
     let (mut table, mut schema): (Option<LitStr>, Option<LitStr>) = (None, None);
     let mut unique_keys: Option<UniqueKeys> = None;
     let mut foreign_keys = Vec::new();
-    let mut permissions = Permissions::default();
+    let mut capabilities = EntityCapabilities::default();
 
     for attr in &input.attrs {
         if attr.path().is_ident("entity") {
@@ -220,11 +220,11 @@ fn table(input: &DeriveInput) -> syn::Result<TableAttr> {
                     ));
                 } else if m.path.is_ident("foreign_key") {
                     foreign_keys.push(ForeignKeyDecl::parse(&m)?);
-                } else if !permissions.parse(&m)? {
+                } else if !capabilities.parse(&m)? {
                     return Err(m.error(format!(
                         "unknown `entity` option; expected `table = \"..\"`, `schema = \"..\"`, \
-                         `unique_keys(..)`, `foreign_key(..)` or a table permission: {}",
-                        permission::OPTIONS
+                         `unique_keys(..)`, `foreign_key(..)` or a capability: {}",
+                        capability::OPTIONS
                     )));
                 }
 
@@ -244,7 +244,7 @@ fn table(input: &DeriveInput) -> syn::Result<TableAttr> {
         None => quote!(#ms::Option::None),
     };
 
-    Ok((table, schema, unique_keys, foreign_keys, permissions))
+    Ok((table, schema, unique_keys, foreign_keys, capabilities))
 }
 
 /// `unique_keys(field, (a, b), "name" = (a, b))`: every unique key besides

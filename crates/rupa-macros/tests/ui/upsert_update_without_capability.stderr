@@ -1,19 +1,19 @@
 error[E0277]: columns of `Note` cannot be set directly
-  --> tests/ui/upsert_update_without_permission.rs:8:1
+  --> tests/ui/upsert_update_without_capability.rs:8:1
    |
  8 | #[repository]
-   | ^^^^^^^^^^^^^ `Note` has no `update_columns` permission
+   | ^^^^^^^^^^^^^ `Note` has no `update_columns` capability
  9 | pub trait R {
 10 |     #[query(upsert, on = title, update = title)]
    |                                 ------ required by a bound introduced by this call
    |
 help: the trait `CanUpdateColumns` is not implemented for `Note`
-  --> tests/ui/upsert_update_without_permission.rs:6:1
+  --> tests/ui/upsert_update_without_capability.rs:6:1
    |
  6 | pub struct Note { #[id(generated)] id: i64, title: String }
    | ^^^^^^^^^^^^^^^
    = note: add `update_columns` to the entity's options: `#[entity(table = "..", update_columns)]`
-   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no permission
+   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no capability
 note: required by a bound in `OnConflictBuilder::<E, V>::do_update`
   --> $WORKSPACE/crates/rupa-core/src/builder/upsert.rs
    |

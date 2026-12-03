@@ -1,21 +1,98 @@
-//! Write shapes: the values that say which columns a write sets.
+//! Entity capabilities: which statements an entity's table supports, for
+//! every caller.
 //!
-//! Each trait is generic over the target relation `E` and implemented by the
-//! *value* that takes part in the operation:
+//! A capability is not a permission: there is no authorization here. It is
+//! a property of the table, declared once and checked at compile time
+//! wherever a statement is built. Most are granted by an option on the
+//! entity attribute and implemented by the entity (or `table!` marker)
+//! itself:
 //!
-//! - `NewUser: Insertable<User>` is a typed input struct with the columns an
-//!   insert sets; `User: Insertable<User>` inserts the whole row.
-//! - `UserPatch: Updatable<User>` is a partial update; `User: Updatable<User>`
-//!   writes the whole row back by id.
+//! | `#[entity(..)]` option | trait | allows |
+//! |---|---|---|
+//! | `get` | [`CanGet`] | `get::<E>(&id)`, `#[query(get)]` |
+//! | `insert` | [`CanInsert`] | `insert::<E>()` with any `Insertable<E>` shape, upserts, `#[query(insert)]`, `#[query(upsert)]` |
+//! | `update_columns` | [`CanUpdateColumns`] | `update::<E>().set(..)` / `.set_expr(..)`, an upsert's `do_update` / `do_update_set`, `#[query(upsert, update = ..)]` |
+//! | `delete` | [`CanDelete`] | `delete::<E>()`: by id, by entity value or filtered; `#[query(delete)]` |
 //!
-//! A shape says only what a write looks like. Whether the table may be
-//! written at all is a [table permission](crate::permission): inserting
-//! through any shape also needs [`CanInsert`](crate::permission::CanInsert)
-//! on `E`. Updating through a shape needs only the shape.
+//! The rest are brought by a separate value, a *write shape*: an input
+//! struct or patch that says which columns a write sets. Each shape trait is
+//! generic over the target relation `E` and implemented by the value that
+//! takes part in the statement:
+//!
+//! | derive | trait | allows |
+//! |---|---|---|
+//! | `Insertable` + `#[insertable(entity = E)]` | [`Insertable<E>`] | inserting the struct's columns, with `CanInsert` on `E` |
+//! | `Insertable` on `E` | [`Insertable<E>`] | inserting whole rows of `E`, with `CanInsert` on `E` |
+//! | `Updatable` + `#[updatable(entity = E)]` | [`Updatable<E>`] | `update::<E>().one(&patch)` (keyed by its `#[id]` fields) or `.apply(&patch)`, `#[query(update)]` |
+//! | `Updatable` on `E` | [`Updatable<E>`] | writing whole rows of `E` back by id |
+//!
+//! A shape says what a write looks like. Inserting through any shape also
+//! needs the entity's `insert` capability, so an append-only table filled by
+//! triggers stays read-only to the application. Updating through a shape
+//! needs only the shape: declaring it is the opt-in to the columns it
+//! writes. An update shape's [`Keyed`] / [`NoKey`] key, checked by
+//! [`RowKey`], says whether it targets one row or a filter.
+//!
+//! An entity with no options can be read with `select` and has no read-by-id
+//! or write surface at all.
+//!
+//! These are *entity* capabilities. What a database dialect supports is the
+//! separate [dialect capability](crate::dialect::Capability).
+//!
+//! ```ignore
+//! #[derive(Entity)]
+//! #[entity(table = "books", get, insert, delete)]
+//! struct Book { #[id(generated)] id: i64, title: String }
+//!
+//! #[derive(Insertable)]
+//! #[insertable(entity = Book)]
+//! struct NewBook<'a> { title: &'a str }
+//! ```
 
 use crate::entity::{Entity, IdValues, Relation};
 use crate::key::key_values;
 use crate::value::Value;
+
+/// Rows of the entity may be fetched by id: `get::<E>(&id)` and
+/// `#[query(get)]`. Granted by `#[entity(get)]`.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be fetched by id",
+    label = "`{Self}` has no `get` capability",
+    note = "add `get` to the entity's options: `#[entity(table = \"..\", get)]`"
+)]
+pub trait CanGet: Entity {}
+
+/// The table may be inserted into from the application, through any
+/// [`Insertable`] shape. Granted by `#[entity(insert)]`.
+///
+/// Without it, an `Insertable` shape for the entity does not make it
+/// writable: an append-only table filled by triggers stays read-only.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be inserted into",
+    label = "`{Self}` has no `insert` capability",
+    note = "add `insert` to the entity's options: `#[entity(table = \"..\", insert)]`"
+)]
+pub trait CanInsert: Relation {}
+
+/// Columns of the table may be set directly, without an [`Updatable`]
+/// shape: `update::<E>().set(..)` and `.set_expr(..)`, and an upsert's
+/// `do_update` / `do_update_set`. Granted by `#[entity(update_columns)]`.
+#[diagnostic::on_unimplemented(
+    message = "columns of `{Self}` cannot be set directly",
+    label = "`{Self}` has no `update_columns` capability",
+    note = "add `update_columns` to the entity's options: `#[entity(table = \"..\", update_columns)]`",
+    note = "an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no capability"
+)]
+pub trait CanUpdateColumns: Relation {}
+
+/// Rows of the table may be deleted: by id, by entity value, or by filter.
+/// Granted by `#[entity(delete)]`.
+#[diagnostic::on_unimplemented(
+    message = "rows of `{Self}` cannot be deleted",
+    label = "`{Self}` has no `delete` capability",
+    note = "add `delete` to the entity's options: `#[entity(table = \"..\", delete)]`"
+)]
+pub trait CanDelete: Relation {}
 
 /// A value that can be inserted as one row of `E`: an insert shape.
 #[diagnostic::on_unimplemented(
