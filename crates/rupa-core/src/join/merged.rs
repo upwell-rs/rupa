@@ -6,10 +6,11 @@ use std::marker::PhantomData;
 use crate::At;
 use crate::JoinBuilder;
 use crate::Sources;
-use crate::builder::paged;
+use crate::builder::{cursor_page, paged};
+use crate::cursor::{CursorError, CursorPage, Keyset, Position, SourceKeys};
 use crate::entity::FromRow;
 use crate::ir::{ExprNode, Select, SourceId, Statement};
-use crate::page::Paged;
+use crate::page::{Paged, PagedError};
 use crate::query::{Query, RowsResult};
 
 /// Slot kind for [`PartOf`]: the entity is inner-joined (or the first source).
@@ -146,6 +147,8 @@ pub trait Joined<R, M>: FromRow {
 /// [`all`](Self::all), [`optional`](Self::optional) or [`one`](Self::one).
 pub struct IntoJoined<R, V> {
     pub(super) select: Select,
+    pub(super) after: Option<Result<Position, CursorError>>,
+    pub(super) keys: &'static [SourceKeys],
     pub(super) _p: PhantomData<fn() -> (R, V)>,
 }
 
@@ -168,6 +171,8 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     pub fn into<V: FromRow>(self) -> IntoJoined<R, V> {
         IntoJoined {
             select: self.select,
+            after: self.after,
+            keys: S::KEYS,
             _p: PhantomData,
         }
     }
@@ -180,8 +185,24 @@ impl<R, V: FromRow> IntoJoined<R, V> {
     where
         V: Joined<R, M>,
     {
+        let after = self.after.is_some().then_some(PagedError::AfterCursor);
+
         self.select.projection = V::projection();
-        paged(self.select, None)
+        paged(self.select, after)
+    }
+
+    /// One keyset page of `V`s after the cursor the join was given. See
+    /// [`JoinBuilder::cursor_page`]. `V` needn't read the sort keys: a key
+    /// it lacks is selected after its fields, which it doesn't decode.
+    pub fn cursor_page<M>(mut self) -> Query<CursorPage<V>>
+    where
+        V: Joined<R, M>,
+    {
+        self.select.projection = V::projection();
+
+        let keyset = Keyset::of_sources(&mut self.select, self.keys);
+
+        cursor_page(self.select, self.after, keyset)
     }
 
     /// Builds with the result shape taken from `Res`.

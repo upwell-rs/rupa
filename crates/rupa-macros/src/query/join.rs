@@ -16,6 +16,7 @@ use super::finish;
 use super::order_key;
 use super::paged;
 use super::path_key;
+use super::signature::single_generic;
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::{Ident, Type};
@@ -191,11 +192,18 @@ pub(crate) fn join_body(
         b = quote!(#b.page(#p));
     }
 
+    let cursor_page = single_generic(result, "CursorPage").is_some();
+
     if let Some(after) = &attr.after {
-        return Err(syn::Error::new(
-            after.span(),
-            "cursor pages read one entity; a joined query pages with `page` or `limit` and `offset`",
-        ));
+        if !cursor_page {
+            return Err(syn::Error::new(
+                sig.result_span,
+                "a query with `after` returns one page: `CursorPage<T>`",
+            ));
+        }
+
+        let c = ctx.param(after)?;
+        b = quote!(#b.after(#c));
     }
 
     check_all_used(&ctx.used, sig)?;
@@ -204,7 +212,14 @@ pub(crate) fn join_body(
 
     Ok(match (shape, struct_row) {
         (Shape::Bool, _) => quote!(#b.exists()),
+        (_, Some(row)) if cursor_page => quote_spanned! {sig.result_span=>
+            {
+                let query: #ms::Query<#result> = #ms::FinishRows::<#row, _>::finish_cursor(#b);
+                query
+            }
+        },
         (_, Some(row)) => finish(ms, &row, sig, &b, paged),
+        (_, None) if cursor_page => quote_spanned!(sig.result_span=> #b.cursor_page()),
         (_, None) if paged => quote_spanned!(sig.result_span=> #b.paged()),
         (_, None) => quote_spanned!(sig.result_span=> #b.build::<#result>()),
     })

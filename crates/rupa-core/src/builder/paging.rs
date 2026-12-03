@@ -1,7 +1,7 @@
 //! Pages of a select: [`Page`] (limit and offset), [`Paged`] (a page and
 //! its total) and keyset pages after a [`Cursor`].
 
-use crate::cursor::{Cursor, CursorPage, Keyset};
+use crate::cursor::{Cursor, CursorError, CursorPage, Keyset, Position};
 use crate::entity::{Entity, FromRow};
 use crate::ir::{Aggregate, ExprNode, Select, Statement, Window};
 use crate::page::{Page, Paged, PagedError};
@@ -52,32 +52,51 @@ impl<E: Entity> SelectBuilder<E> {
     /// not one of this query, the query fails with
     /// [`ResultError::Cursor`](crate::ResultError::Cursor) before it runs.
     pub fn cursor_page(mut self) -> Query<CursorPage<E>> {
-        let limit = match &self.select.limit {
-            Some(ExprNode::Param(Value::I64(n))) => usize::try_from(*n).ok(),
-            _ => None,
-        };
-        let after = self.after.take();
-        let keyset = Keyset::of::<E>(&self.select).and_then(|keyset| {
-            if let Some(position) = after {
-                and_filter(&mut self.select.filter, keyset.after(position?)?);
-            }
+        let keyset = Keyset::of::<E>(&mut self.select);
 
-            Ok(keyset.limited(limit))
-        });
+        cursor_page(self.select, self.after, keyset)
+    }
+}
 
-        if let Some(limit) = limit {
-            self.select.limit = Some(count_param(limit as u64 + 1));
+/// `select` as one keyset page of `keyset`'s keys, after `after`: the
+/// condition on the position goes in `WHERE`, or in `HAVING` when a key
+/// reads an aggregate. A refused keyset or cursor refuses the query, which
+/// filters on `FALSE`.
+pub(crate) fn cursor_page<T: FromRow>(
+    mut select: Select,
+    after: Option<Result<Position, CursorError>>,
+    keyset: Result<Keyset, CursorError>,
+) -> Query<CursorPage<T>> {
+    let limit = match &select.limit {
+        Some(ExprNode::Param(Value::I64(n))) => usize::try_from(*n).ok(),
+        _ => None,
+    };
+    let keyset = keyset.and_then(|keyset| {
+        if let Some(position) = after {
+            let condition = keyset.after(position?)?;
+            let clause = match keyset.reads_aggregates() {
+                true => &mut select.having,
+                false => &mut select.filter,
+            };
+
+            and_filter(clause, condition);
         }
 
-        let query = |select| Query::new(Statement::Select(select), Expect::Many);
+        Ok(keyset.limited(limit))
+    });
 
-        match keyset {
-            Ok(keyset) => query(self.select).paginated(Some(keyset), None),
-            Err(error) => {
-                self.select.filter = Some(ExprNode::Param(Value::Bool(false)));
+    if let Some(limit) = limit {
+        select.limit = Some(count_param(limit as u64 + 1));
+    }
 
-                query(self.select).paginated(None, Some(error))
-            }
+    let query = |select| Query::new(Statement::Select(select), Expect::Many);
+
+    match keyset {
+        Ok(keyset) => query(select).paginated(Some(keyset), None),
+        Err(error) => {
+            select.filter = Some(ExprNode::Param(Value::Bool(false)));
+
+            query(select).paginated(None, Some(error))
         }
     }
 }

@@ -102,7 +102,7 @@ pub mod __macro_support {
     pub use crate::connection::{
         Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd, complete,
     };
-    pub use crate::cursor::unique_order;
+    pub use crate::cursor::{CursorRows, FieldKey, SourceKeys, unique_order};
     pub use crate::dialect::{
         Capability, CapabilityMarker, Dialect, DslAvailable, DynDialect, Supports, caps,
     };

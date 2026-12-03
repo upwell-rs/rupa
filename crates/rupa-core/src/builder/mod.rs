@@ -17,7 +17,7 @@ use crate::value::Value;
 pub use delete::{DeleteBuilder, delete};
 pub(crate) use group::{counting, single};
 pub use insert::{InsertBuilder, InsertRows, insert};
-pub(crate) use paging::paged;
+pub(crate) use paging::{cursor_page, paged};
 pub use raw::{RawBuilder, raw};
 pub use select::{SelectBuilder, get, select};
 pub use update::{UpdateBuilder, update};

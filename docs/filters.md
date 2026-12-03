@@ -233,9 +233,34 @@ encodes the sort-key values of a row. Those values are always bound as
 parameters, never written into SQL.
 
 The `order_by` keys must hold the primary key or a unique key whose columns
-are `NOT NULL`, so no two rows share a position. In `#[query]` that is a
-compile error; a builder refuses the query with `CursorError::NotUnique`.
-JSON columns cannot be sort keys of a cursor.
+are `NOT NULL`, so no two rows share a position. In `#[query]` over one
+entity that is a compile error; otherwise the query is refused before it
+runs with `CursorError::NotUnique`. JSON columns cannot be sort keys of a
+cursor.
+
+A join pages by cursor too. Its keys are columns of any source, and must
+hold such a key of every source: a joined row is one row of each (or
+`NULL`s where a left join found none), so together those keys tell any two
+apart. A left-joined key is nullable. A `#[derive(Joined)]` struct needn't
+read its keys: a key it lacks is selected after its fields.
+
+```rust
+let page = select::<Item>()
+    .join::<Review>()
+    .left()
+    .order_by(|(_, review)| review.col(Review::STARS).desc())
+    .order_by(|(item, _)| item.col(Item::ID).asc())
+    .order_by(|(_, review)| review.col(Review::ID).asc())
+    .after(cursor.as_ref())
+    .limit(20)
+    .cursor_page();
+```
+
+Groups page by cursor over the fields of their `#[derive(Aggregate)]`
+struct. The keys must hold every grouping key, as the groups' values of
+those are what tells them apart. A key may be an aggregate; then the
+condition after the cursor reads it, and goes in `HAVING` with the query's
+own `having`, instead of `WHERE`.
 
 The condition after a cursor is a row-value comparison (`(a, b) > ($1, $2)`)
 when every key sorts in the same direction and none is nullable. Otherwise
@@ -243,7 +268,8 @@ it expands to `a > $1 OR (a = $1 AND b > $2)`. A nullable key follows the
 PostgreSQL order on every backend: `NULL`s last ascending and first
 descending.
 
-A cursor carries a fingerprint of its table and sort keys, and a checksum.
+A cursor carries a fingerprint of its tables, how they are joined (or the
+fields of its groups) and its sort keys, and a checksum.
 Running it with another order, or after it was altered or truncated, fails
 before anything runs with `ResultError::Cursor`: `OtherQuery`, `Malformed`,
 or a key count or type that does not match. The checksum catches mistakes,
@@ -251,5 +277,4 @@ not forgery; a cursor is a position, not a credential, so filter by what the
 caller may see. The fingerprint does not cover the filter, so a cursor can
 continue a search whose criteria changed.
 
-Cursor pages read one entity. A join pages with `page`, or `limit` and
-`offset`. A cursor page has no total; a `Paged<T>` is an offset page.
+A cursor page has no total; a `Paged<T>` is an offset page.

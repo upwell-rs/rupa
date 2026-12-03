@@ -17,16 +17,24 @@
 //!     .execute(&db)?;
 //! ```
 //!
-//! The sort keys must be columns of the entity and must end in a unique
+//! The sort keys must be columns of the entity and must hold a unique
 //! key: every column of the primary key, or of a declared unique key whose
 //! columns are all `NOT NULL`. Otherwise two rows could tie and a page
 //! boundary could skip or repeat one. `#[query]` checks this at compile
 //! time; the builder refuses the query with [`CursorError::NotUnique`].
 //!
+//! A join pages the same way, its sort keys being columns of any of its
+//! sources: they must hold a unique key of every source, which makes them
+//! unique over the joined rows (each is one row of each source, or `NULL`s
+//! where a left join found none). Groups of a `#[derive(Aggregate)]`
+//! struct sort by its fields, which must hold every grouping key, and may
+//! sort by aggregates too: the condition on the position then goes in
+//! `HAVING`.
+//!
 //! A [`Cursor`] is opaque text that holds the last row's key values and a
-//! fingerprint of the table and sort keys. The values are always bound as
-//! parameters. A cursor of another query or sort order is refused with
-//! [`CursorError::OtherQuery`], and an altered one with
+//! fingerprint of the tables, joins and sort keys. The values are always
+//! bound as parameters. A cursor of another query or sort order is refused
+//! with [`CursorError::OtherQuery`], and an altered one with
 //! [`CursorError::Malformed`]. A cursor is not signed: it is a position,
 //! and anyone may write one for any position.
 //!
@@ -44,13 +52,13 @@ use std::str::FromStr;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::column::{ColumnMeta, StorageKind};
-use crate::entity::{FromRow, Relation, UniqueKey};
+use crate::column::{Column, ColumnMeta, KindMarker, StorageKind};
+use crate::entity::{Entity, FromRow, Relation, UniqueKey};
 use crate::error::{ResultError, RowError};
-use crate::ir::{BinOp, ColumnRef, Direction, ExprNode, Select, UnOp};
+use crate::ir::{BinOp, Direction, ExprNode, FromClause, JoinKind, Select, SourceId, UnOp};
 use crate::query::{Output, Query, QueryResult};
 use crate::row::{Row, RowCursor};
-use crate::value::{SqlType, Value};
+use crate::value::{ScalarColumn, SqlType, Value};
 
 use codec::{Fnv, type_code};
 
@@ -164,8 +172,11 @@ pub enum CursorError {
         /// The sort key's column.
         column: &'static str,
     },
-    /// A sort key is not a column of the entity.
-    #[error("sort key {position} is not a column of the entity; a cursor reads columns only")]
+    /// A sort key is not a column of the entity or a join's sources, or,
+    /// over groups, not a field of the `#[derive(Aggregate)]` struct.
+    #[error(
+        "sort key {position} is not a column of the rows, or a field of the groups; a cursor reads those only"
+    )]
     NotAColumn {
         /// The key's position among the sort keys, from 0.
         position: usize,
@@ -174,10 +185,11 @@ pub enum CursorError {
     /// shares.
     #[error("a JSON column cannot be a cursor's sort key")]
     JsonKey,
-    /// The sort keys do not end in a unique key, so a page boundary could
+    /// The sort keys do not hold a unique key (of every source, in a
+    /// join) or, over groups, every grouping key, so a page boundary could
     /// fall between two rows that tie.
     #[error(
-        "a cursor needs sort keys that hold the primary key or a unique key of NOT NULL columns"
+        "a cursor needs sort keys that hold the primary key or a unique key of NOT NULL columns of every source, or every grouping key of groups"
     )]
     NotUnique,
     /// More than 255 sort keys, or a value over 4 GiB.
@@ -206,7 +218,11 @@ impl<T> CursorPage<T> {
 /// A sort key, read from the rows by position.
 #[derive(Debug, Clone, PartialEq)]
 struct Key {
-    column: ColumnRef,
+    /// The column, or over groups the field's expression. Cloned into each
+    /// condition on a position: an aggregate's is boxed, a column's isn't.
+    expr: ExprNode,
+    /// The column's or field's name, for messages.
+    name: &'static str,
     position: usize,
     ty: SqlType,
     nullable: bool,
@@ -217,7 +233,7 @@ impl Key {
     /// Rows strictly after `value` on this key, with PostgreSQL's `NULL`
     /// order; `None` when there are none (after a `NULL` ascending).
     fn after(&self, value: Value) -> Option<ExprNode> {
-        let column = || Box::new(ExprNode::Column(self.column));
+        let column = || Box::new(self.expr.clone());
         let is_null = |op| ExprNode::Unary(op, column());
 
         match (self.direction, value.is_null()) {
@@ -243,7 +259,7 @@ impl Key {
 
     /// Rows that tie with `value` on this key.
     fn tie(&self, value: Value) -> ExprNode {
-        let column = Box::new(ExprNode::Column(self.column));
+        let column = Box::new(self.expr.clone());
 
         if value.is_null() {
             ExprNode::Unary(UnOp::IsNull, column)
@@ -271,62 +287,268 @@ pub struct Keyset {
     keys: Vec<Key>,
     limit: Option<usize>,
     fingerprint: u64,
+    /// Whether a key reads an aggregate, so the condition on a position
+    /// goes in `HAVING`.
+    aggregates: bool,
+}
+
+/// What a cursor reads of one source's table: its columns and unique
+/// keys. Generated code's; not public API.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct SourceKeys {
+    columns: &'static [ColumnMeta],
+    id: &'static [&'static str],
+    unique: Option<&'static [UniqueKey]>,
+}
+
+impl SourceKeys {
+    /// The columns and keys of `R`.
+    pub const fn of<R: Relation>() -> Self {
+        Self {
+            columns: R::COLUMNS,
+            id: R::ID_COLUMNS,
+            unique: R::UNIQUE_KEYS,
+        }
+    }
+
+    /// Whether sort keys `fields`, field names, hold a unique key of the
+    /// table.
+    pub const fn unique_fields(&self, fields: &[&str]) -> bool {
+        unique_order(self.columns, self.id, self.unique, fields, true)
+    }
+}
+
+/// The rows a `#[query]` cursor page reads, checked at compile time: an
+/// entity's sort keys must hold one of its unique keys
+/// ([`SourceKeys::unique_fields`]); a `#[derive(Aggregate)]` struct's, none
+/// known here, are checked when the query is built. Generated code's; not
+/// public API.
+#[doc(hidden)]
+pub trait CursorRows {
+    /// The entity's keys; `None` for groups.
+    const KEYS: Option<SourceKeys>;
+}
+
+impl<E: Entity> CursorRows for E {
+    const KEYS: Option<SourceKeys> = Some(SourceKeys::of::<E>());
+}
+
+/// What a cursor reads of a field of a `#[derive(Aggregate)]` struct: its
+/// type, and whether it may be `NULL`. Generated code's; not public API.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct FieldKey {
+    ty: SqlType,
+    json: bool,
+    nullable: bool,
+}
+
+impl FieldKey {
+    /// A field read from `column`: a grouping key, or a column a grouped
+    /// primary key determines; `nullable` when the field is an `Option`.
+    pub const fn column<E, T, K: KindMarker>(column: &Column<E, T, K>, nullable: bool) -> Self {
+        Self {
+            ty: column.sql_type(),
+            json: matches!(K::KIND, StorageKind::Json),
+            nullable,
+        }
+    }
+
+    /// A field of scalar type `T`: an aggregate.
+    pub const fn scalar<T: ScalarColumn>() -> Self {
+        Self {
+            ty: T::SQL_TYPE,
+            json: false,
+            nullable: T::NULLABLE,
+        }
+    }
+}
+
+/// Hashes the tables `from` reads and how they are joined. A select of one
+/// table hashes as before joins could be paged, so its cursors stay valid.
+fn shape(from: &FromClause) -> Fnv {
+    let mut hash = Fnv::new();
+    let (base, joins) = match from {
+        FromClause::Table(table) => (table, &[][..]),
+        FromClause::Join { base, joins } => (base, &joins[..]),
+    };
+
+    hash.write(base.schema.unwrap_or_default().as_bytes());
+    hash.write(&[0]);
+    hash.write(base.name.as_bytes());
+    for join in joins {
+        hash.write(&[1, join.kind as u8]);
+        hash.write(join.table.schema.unwrap_or_default().as_bytes());
+        hash.write(&[0]);
+        hash.write(join.table.name.as_bytes());
+    }
+
+    hash
+}
+
+/// Whether source `source` of `from` is left-joined, its columns `NULL`
+/// where nothing matched.
+fn outer(from: &FromClause, source: SourceId) -> bool {
+    match from {
+        FromClause::Table(_) => false,
+        FromClause::Join { joins, .. } => usize::from(source.0)
+            .checked_sub(1)
+            .and_then(|n| joins.get(n))
+            .is_some_and(|join| join.kind == JoinKind::Left),
+    }
 }
 
 impl Keyset {
     /// The sort keys of `select`, over the columns of `R`.
-    pub(crate) fn of<R: Relation>(select: &Select) -> Result<Self, CursorError> {
-        let mut keys = Vec::with_capacity(select.order_by.len());
-        let mut hash = Fnv::new();
+    pub(crate) fn of<R: Relation>(select: &mut Select) -> Result<Self, CursorError> {
+        Self::of_sources(select, &[SourceKeys::of::<R>()])
+    }
 
-        hash.write(R::TABLE.schema.unwrap_or_default().as_bytes());
-        hash.write(&[0]);
-        hash.write(R::TABLE.name.as_bytes());
+    /// The sort keys of `select`, a select or join whose source `n` has the
+    /// columns and keys `sources[n]`: columns of the sources, holding a
+    /// unique key of each. A key the projection lacks (a column a
+    /// `#[derive(Joined)]` struct doesn't read) is selected after it, where
+    /// the rows' decoding doesn't look.
+    pub(crate) fn of_sources(
+        select: &mut Select,
+        sources: &[SourceKeys],
+    ) -> Result<Self, CursorError> {
+        let mut keys = Vec::with_capacity(select.order_by.len());
+        let mut hash = shape(&select.from);
+        let joined = matches!(select.from, FromClause::Join { .. });
 
         for (position, order) in select.order_by.iter().enumerate() {
             let ExprNode::Column(column) = &order.expr else {
                 return Err(CursorError::NotAColumn { position });
             };
-            let meta = R::COLUMNS
-                .iter()
-                .find(|c| c.name == column.name)
+            let meta = sources
+                .get(usize::from(column.source.0))
+                .and_then(|source| source.columns.iter().find(|c| c.name == column.name))
                 .ok_or(CursorError::NotAColumn { position })?;
             let code = match meta.kind {
                 StorageKind::Scalar => type_code(meta.sql_type),
                 StorageKind::Json => None,
             }
             .ok_or(CursorError::JsonKey)?;
-            let index = select
-                .projection
-                .iter()
-                .position(|p| {
-                    matches!(p, ExprNode::Column(c) if c.source == column.source && c.name == column.name)
-                })
-                .ok_or(CursorError::NotAColumn { position })?;
+            let projected = select.projection.iter().position(|p| {
+                matches!(p, ExprNode::Column(c) if c.source == column.source && c.name == column.name)
+            });
+            let index = match projected {
+                Some(index) => index,
+                None => {
+                    select.projection.push(ExprNode::Column(*column));
+                    select.projection.len() - 1
+                }
+            };
+
+            if joined {
+                hash.write(&column.source.0.to_le_bytes());
+            }
 
             hash.write(&[0]);
             hash.write(meta.name.as_bytes());
             hash.write(&[code, order.direction as u8]);
             keys.push(Key {
-                column: *column,
+                expr: ExprNode::Column(*column),
+                name: meta.name,
                 position: index,
                 ty: meta.sql_type,
-                nullable: meta.nullable,
+                nullable: meta.nullable || outer(&select.from, column.source),
                 direction: order.direction,
             });
         }
 
-        let names: Vec<&str> = keys.iter().map(|k| k.column.name).collect();
+        let mut names = Vec::with_capacity(keys.len());
 
-        if !unique_order(R::COLUMNS, R::ID_COLUMNS, R::UNIQUE_KEYS, &names, false) {
-            return Err(CursorError::NotUnique);
+        for (n, source) in sources.iter().enumerate() {
+            names.clear();
+            names.extend(
+                keys.iter()
+                    .filter(
+                        |k| matches!(k.expr, ExprNode::Column(c) if usize::from(c.source.0) == n),
+                    )
+                    .map(|k| k.name),
+            );
+
+            if !unique_order(source.columns, source.id, source.unique, &names, false) {
+                return Err(CursorError::NotUnique);
+            }
         }
 
         Ok(Self {
             keys,
             limit: None,
             fingerprint: hash.finish(),
+            aggregates: false,
         })
+    }
+
+    /// The sort keys of `select`, grouped into a `#[derive(Aggregate)]`
+    /// struct whose fields are named `fields` and read as `types`, in
+    /// projection order: fields, holding every grouping key.
+    pub(crate) fn of_groups(
+        select: &Select,
+        fields: &[&'static str],
+        types: &[FieldKey],
+    ) -> Result<Self, CursorError> {
+        let mut keys = Vec::with_capacity(select.order_by.len());
+        let mut hash = shape(&select.from);
+
+        hash.write(&[2]);
+        for field in fields {
+            hash.write(field.as_bytes());
+            hash.write(&[0]);
+        }
+
+        for (position, order) in select.order_by.iter().enumerate() {
+            let index = select
+                .projection
+                .iter()
+                .position(|p| *p == order.expr)
+                .ok_or(CursorError::NotAColumn { position })?;
+            let (Some(name), Some(field)) = (fields.get(index), types.get(index)) else {
+                return Err(CursorError::NotAColumn { position });
+            };
+            let code = match field.json {
+                false => type_code(field.ty),
+                true => None,
+            }
+            .ok_or(CursorError::JsonKey)?;
+
+            hash.write(&[0]);
+            hash.write(name.as_bytes());
+            hash.write(&[code, order.direction as u8]);
+            keys.push(Key {
+                expr: order.expr.clone(),
+                name,
+                position: index,
+                ty: field.ty,
+                nullable: field.nullable,
+                direction: order.direction,
+            });
+        }
+
+        if !select
+            .group_by
+            .iter()
+            .all(|key| keys.iter().any(|k| k.expr == *key))
+        {
+            return Err(CursorError::NotUnique);
+        }
+
+        Ok(Self {
+            aggregates: keys.iter().any(|k| k.expr.has_group_aggregate()),
+            keys,
+            limit: None,
+            fingerprint: hash.finish(),
+        })
+    }
+
+    /// Whether the condition on a position reads an aggregate, and goes in
+    /// `HAVING` rather than `WHERE`.
+    pub(crate) fn reads_aggregates(&self) -> bool {
+        self.aggregates
     }
 
     /// Pages of at most `limit` rows.
@@ -357,14 +579,12 @@ impl Keyset {
         for (key, value) in self.keys.iter().zip(&values) {
             match value {
                 Value::Null(_) if !key.nullable => {
-                    return Err(CursorError::UnexpectedNull {
-                        column: key.column.name,
-                    });
+                    return Err(CursorError::UnexpectedNull { column: key.name });
                 }
                 Value::Null(_) => {}
                 value if value.sql_type() != key.ty => {
                     return Err(CursorError::KeyType {
-                        column: key.column.name,
+                        column: key.name,
                         expected: key.ty,
                         found: value.sql_type(),
                     });
@@ -393,11 +613,7 @@ impl Keyset {
                     Some(Direction::Desc) => BinOp::Lt,
                     _ => BinOp::Gt,
                 },
-                left: self
-                    .keys
-                    .iter()
-                    .map(|k| ExprNode::Column(k.column))
-                    .collect(),
+                left: self.keys.iter().map(|k| k.expr.clone()).collect(),
                 right: values.into_iter().map(ExprNode::Param).collect(),
             };
         }

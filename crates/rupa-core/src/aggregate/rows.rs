@@ -6,6 +6,7 @@
 use std::marker::PhantomData;
 
 use crate::builder::SelectBuilder;
+use crate::cursor::CursorPage;
 use crate::entity::{Entity, FromRow, Relation};
 use crate::join::{JoinBuilder, Joined, Sources, Src};
 use crate::order::Order;
@@ -161,6 +162,9 @@ pub trait FinishRows<V, M> {
 
     /// One page of `V`s and their total.
     fn finish_paged(self) -> Query<Paged<V>>;
+
+    /// One keyset page of `V`s.
+    fn finish_cursor(self) -> Query<CursorPage<V>>;
 }
 
 impl<E: Entity> FinishRows<E, AsRows<()>> for SelectBuilder<E> {
@@ -171,6 +175,10 @@ impl<E: Entity> FinishRows<E, AsRows<()>> for SelectBuilder<E> {
     fn finish_paged(self) -> Query<Paged<E>> {
         self.paged()
     }
+
+    fn finish_cursor(self) -> Query<CursorPage<E>> {
+        self.cursor_page()
+    }
 }
 
 impl<S: Sources, R: FromRow, V: Joined<R, M>, M> FinishRows<V, AsRows<M>> for JoinBuilder<S, R> {
@@ -180,6 +188,10 @@ impl<S: Sources, R: FromRow, V: Joined<R, M>, M> FinishRows<V, AsRows<M>> for Jo
 
     fn finish_paged(self) -> Query<Paged<V>> {
         self.into::<V>().paged::<M>()
+    }
+
+    fn finish_cursor(self) -> Query<CursorPage<V>> {
+        self.into::<V>().cursor_page::<M>()
     }
 }
 
@@ -192,5 +204,9 @@ impl<V: Aggregated<R, M>, R, S: Sources, M> FinishRows<V, AsGroups<M>>
 
     fn finish_paged(self) -> Query<Paged<V>> {
         self.paged::<M>()
+    }
+
+    fn finish_cursor(self) -> Query<CursorPage<V>> {
+        self.cursor_page::<M>()
     }
 }

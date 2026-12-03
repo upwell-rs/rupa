@@ -151,10 +151,11 @@ used as a whole condition is such a filter, borrowed. See `docs/filters.md`.
 
 `#[query]` pages with `page = $p` (a `Page`: limit and offset) or with
 `after = $cursor` and `limit` on a `CursorPage<T>` result. A cursor page's
-`order_by` must hold the primary key or a unique key of `NOT NULL` columns;
-otherwise it is a compile error. `after` takes no `offset` or `page`, and a
-join pages with `page`. A `Paged<T>` result is the page and the total of
-every page, read from `COUNT(*) OVER ()`: of rows, or of groups for an
+`order_by` must hold the primary key or a unique key of `NOT NULL` columns
+(over one entity a compile error otherwise), of every source of a join, or
+every grouping key of an aggregate struct, where a key may be an aggregate
+read in `HAVING`. `after` takes no `offset` or `page`. A `Paged<T>` result
+is the page and the total of every page, read from `COUNT(*) OVER ()`: of rows, or of groups for an
 aggregate struct; without a limit it is every row from the offset on. It
 takes no `after` or `count`.
 

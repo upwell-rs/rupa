@@ -6,14 +6,15 @@ use std::marker::PhantomData;
 use crate::JoinPart;
 use crate::Source;
 use crate::Src;
-use crate::builder::{SelectBuilder, and_filter, count_param, paged};
+use crate::builder::{SelectBuilder, and_filter, count_param, cursor_page, paged};
 use crate::column::Column;
+use crate::cursor::{Cursor, CursorError, CursorPage, Keyset, Position, SourceKeys};
 use crate::entity::{Entity, FromRow};
 use crate::expr::Expr;
 use crate::filter::JoinFilter;
 use crate::ir::{ColumnRef, ExprNode, FromClause, Join, JoinKind, Select, SourceId, Statement};
 use crate::order::Order;
-use crate::page::{Page, Paged};
+use crate::page::{Page, Paged, PagedError};
 use crate::query::{Expect, Query, RowsResult};
 use crate::scope::{InJoin, ProjectedInJoin, WithinJoin};
 
@@ -23,6 +24,10 @@ pub trait Sources: Copy {
     /// The entity of the first source, which a plain column names.
     type First: Entity;
 
+    /// The columns and keys of each source's entity, in join order, for
+    /// cursor pages.
+    const KEYS: &'static [SourceKeys];
+
     /// The handles.
     fn handles() -> Self;
 }
@@ -31,6 +36,11 @@ macro_rules! sources {
     ($S0:ident $(, $S:ident)*) => {
         impl<$S0: Source, $($S: Source),*> Sources for ($S0, $($S,)*) {
             type First = $S0::Entity;
+
+            const KEYS: &'static [SourceKeys] = &[
+                SourceKeys::of::<$S0::Entity>(),
+                $(SourceKeys::of::<$S::Entity>(),)*
+            ];
 
             fn handles() -> Self {
                 ($S0::handle(), $($S::handle(),)*)
@@ -165,12 +175,17 @@ where
 /// `exists`.
 pub struct JoinBuilder<S, R> {
     pub(crate) select: Select,
+    pub(crate) after: Option<Result<Position, CursorError>>,
     pub(super) _p: PhantomData<fn() -> (S, R)>,
 }
 
 impl<S, R> Clone for JoinBuilder<S, R> {
     fn clone(&self) -> Self {
-        Self::from_select(self.select.clone())
+        Self {
+            select: self.select.clone(),
+            after: self.after.clone(),
+            _p: PhantomData,
+        }
     }
 }
 
@@ -187,6 +202,7 @@ impl<S, R> JoinBuilder<S, R> {
     pub(super) fn from_select(select: Select) -> Self {
         Self {
             select,
+            after: None,
             _p: PhantomData,
         }
     }
@@ -311,7 +327,34 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     /// page: a [`Paged`]. See
     /// [`SelectBuilder::paged`](crate::builder::SelectBuilder::paged).
     pub fn paged(self) -> Query<Paged<R>> {
-        paged(self.select, None)
+        let after = self.after.is_some().then_some(PagedError::AfterCursor);
+
+        paged(self.select, after)
+    }
+
+    /// Starts after `cursor`, a [`CursorPage::next`] of this same query;
+    /// `None` starts at the first row. Takes effect in
+    /// [`cursor_page`](Self::cursor_page), and carries over to
+    /// [`into`](Self::into) and [`aggregate`](Self::aggregate).
+    pub fn after<'c>(mut self, cursor: impl Into<Option<&'c Cursor>>) -> Self {
+        self.after = cursor.into().map(Cursor::position);
+        self
+    }
+
+    /// One keyset page of joined rows: at most `limit` after the
+    /// [`after`](Self::after) cursor, and the cursor of the next page. See
+    /// [`cursor`](crate::cursor).
+    ///
+    /// The sort keys are columns of any source, and must hold the primary
+    /// key, or a unique key of `NOT NULL` columns, of every source: a
+    /// joined row is one row of each source (or `NULL`s where a left join
+    /// found none), so those keys tell any two apart. If they don't, or the
+    /// cursor is not one of this query, the query fails with
+    /// [`ResultError::Cursor`](crate::ResultError::Cursor) before it runs.
+    pub fn cursor_page(mut self) -> Query<CursorPage<R>> {
+        let keyset = Keyset::of_sources(&mut self.select, S::KEYS);
+
+        cursor_page(self.select, self.after, keyset)
     }
 
     /// Builds with the result shape taken from `Res`.
