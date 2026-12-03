@@ -3,7 +3,7 @@
 //! rendering depends on is recorded.
 
 use rupa_core::Dialect;
-use rupa_core::ir::{BinOp, ColumnRef, DslCall, ExprNode, PathSeg, UnOp};
+use rupa_core::ir::{AggregateArg, BinOp, ColumnRef, DslCall, ExprNode, PathSeg, UnOp};
 use rupa_core::schema::{DdlExpr, Index, IndexPart};
 use rupa_sql::MAX_LOWERING_DEPTH;
 
@@ -163,6 +163,28 @@ impl Encoder<'_> {
             ExprNode::Excluded(column) => {
                 self.str("excluded");
                 self.str(column);
+            }
+            ExprNode::Aggregate(aggregate) => {
+                self.str("aggregate");
+                self.str(aggregate.function.name());
+                self.str(sql_type_name(aggregate.ty));
+
+                match &aggregate.arg {
+                    AggregateArg::Rows => self.str("rows"),
+                    AggregateArg::Value(arg) => {
+                        self.str("value");
+                        self.node(arg, depth);
+                    }
+                    AggregateArg::Distinct(arg) => {
+                        self.str("distinct");
+                        self.node(arg, depth);
+                    }
+                }
+
+                match aggregate.window {
+                    None => self.str("no-window"),
+                    Some(window) => self.str(window.sql()),
+                }
             }
         }
     }

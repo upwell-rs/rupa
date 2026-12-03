@@ -1,12 +1,12 @@
-//! Joins evaluated from hand-built IR (the typed join builder comes later).
+//! Joins and grouping evaluated from hand-built IR.
 
 use rupa_core::column::{ColumnMeta, StorageKind};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::{
-    BinOp, ColumnRef, Delete, Direction, ExprNode, FromClause, Insert, Join, JoinKind, OrderBy,
-    Select, SourceId, Statement, TableRef,
+    Aggregate, AggregateFn, BinOp, ColumnRef, Delete, Direction, ExprNode, FromClause, Insert,
+    Join, JoinKind, OrderBy, Select, SourceId, Statement, TableRef,
 };
-use rupa_core::{SqlType, Value};
+use rupa_core::{SourceError, SqlType, Value};
 
 use crate::{MemoryDb, MemoryError};
 
@@ -106,8 +106,10 @@ fn users_orders(kind: JoinKind) -> FromClause {
 fn select(from: FromClause, projection: Vec<ColumnRef>) -> Select {
     Select {
         from,
-        projection,
+        projection: projection.into_iter().map(ExprNode::Column).collect(),
         filter: None,
+        group_by: vec![],
+        having: None,
         order_by: vec![],
         limit: None,
         offset: None,
@@ -294,4 +296,131 @@ fn a_condition_on_a_later_source_is_an_error() {
     };
     let err = rows(&mut db(), select(from, vec![col(0, "id")])).unwrap_err();
     assert!(matches!(err, MemoryError::NoSuchSource(SourceId(2))));
+}
+
+fn agg(aggregate: Aggregate) -> ExprNode {
+    ExprNode::Aggregate(Box::new(aggregate))
+}
+
+fn grouped(from: FromClause, keys: Vec<ExprNode>, projection: Vec<ExprNode>) -> Select {
+    Select {
+        group_by: keys,
+        projection,
+        ..select(from, vec![])
+    }
+}
+
+#[test]
+fn null_keys_form_one_group() {
+    let s = grouped(
+        FromClause::Table(USERS),
+        vec![c(0, "manager_id")],
+        vec![c(0, "manager_id"), agg(Aggregate::count_rows())],
+    );
+
+    let got = rows(&mut db(), s).expect("grouped select");
+
+    assert_eq!(ids(&got), [[None, Some(1)], [Some(1), Some(2)]]);
+}
+
+#[test]
+fn a_grouped_left_join_counts_no_matches_as_zero_and_sums_them_to_null() {
+    let s = grouped(
+        users_orders(JoinKind::Left),
+        vec![c(0, "id")],
+        vec![
+            c(0, "id"),
+            agg(Aggregate::count(c(1, "id"), false)),
+            agg(Aggregate::sum(c(1, "total"), SqlType::I64)),
+        ],
+    );
+
+    let got = rows(&mut db(), s).expect("grouped join");
+
+    assert_eq!(
+        ids(&got),
+        [
+            [Some(1), Some(2), Some(12)],
+            [Some(2), Some(1), Some(3)],
+            [Some(3), Some(0), None]
+        ]
+    );
+}
+
+#[test]
+fn having_keeps_the_groups_it_passes_and_no_keys_make_one_group() {
+    let mut db = db();
+    let having = Select {
+        having: Some(ExprNode::Binary(
+            BinOp::Gt,
+            Box::new(agg(Aggregate::count_rows())),
+            Box::new(ExprNode::Param(Value::I64(1))),
+        )),
+        ..grouped(
+            FromClause::Table(ORDERS),
+            vec![c(0, "user_id")],
+            vec![c(0, "user_id")],
+        )
+    };
+    let empty = Select {
+        filter: Some(eq(c(0, "id"), ExprNode::Param(Value::I64(99)))),
+        ..grouped(
+            FromClause::Table(ORDERS),
+            vec![],
+            vec![
+                agg(Aggregate::count_rows()),
+                agg(Aggregate::max(c(0, "total"), SqlType::I64)),
+            ],
+        )
+    };
+
+    let kept = rows(&mut db, having).expect("having");
+    let none = rows(&mut db, empty).expect("aggregate of no rows");
+
+    assert_eq!(ids(&kept), [[Some(1)]]);
+    assert_eq!(ids(&none), [[Some(0), None]]);
+}
+
+#[test]
+fn an_integer_sum_past_i64_is_an_error() {
+    let mut db = db();
+    insert(
+        &mut db,
+        ORDERS,
+        &["id", "user_id", "total"],
+        vec![vec![Value::I64(13), Value::I64(3), Value::I64(i64::MAX)]],
+    );
+    let s = grouped(
+        FromClause::Table(ORDERS),
+        vec![],
+        vec![agg(Aggregate::sum(c(0, "total"), SqlType::I64))],
+    );
+
+    let error = rows(&mut db, s).expect_err("the sum overflows");
+
+    assert!(
+        matches!(
+            error,
+            MemoryError::AggregateOverflow {
+                function: AggregateFn::Sum
+            }
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn an_ungrouped_column_is_refused() {
+    let s = grouped(
+        FromClause::Table(USERS),
+        vec![c(0, "manager_id")],
+        vec![c(0, "name")],
+    );
+
+    let error = rows(&mut db(), s).expect_err("name is not a grouping key");
+
+    assert!(
+        matches!(&error, MemoryError::Source(e) if matches!(**e, SourceError::UngroupedColumn { column: "name", .. })),
+        "{error:?}"
+    );
 }

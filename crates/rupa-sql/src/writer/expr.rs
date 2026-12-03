@@ -1,6 +1,7 @@
 //! Expressions: operator precedence and rendering.
 
-use rupa_core::ir::{BinOp, ExprNode, UnOp};
+use rupa_core::SqlType;
+use rupa_core::ir::{Aggregate, AggregateArg, AggregateFn, BinOp, ExprNode, UnOp};
 
 use crate::RenderError;
 
@@ -41,6 +42,7 @@ fn precedence(node: &ExprNode) -> u8 {
         | ExprNode::VarCharCast(..)
         | ExprNode::Call(..)
         | ExprNode::Excluded(_)
+        | ExprNode::Aggregate(_)
         | ExprNode::Dsl(_) => prec::ATOM,
     }
 }
@@ -186,14 +188,7 @@ impl Writer<'_> {
                 self.write_column(*column, &mut col)?;
                 self.syntax.json_path(&col, path, *as_text, &mut self.sql)?;
             }
-            ExprNode::Cast(e, ty) => {
-                let outer = std::mem::take(&mut self.sql);
-                let inner = self
-                    .expr(e, prec::ANY)
-                    .map(|()| std::mem::replace(&mut self.sql, outer))?;
-                let cast = self.syntax.cast(&inner, *ty)?;
-                self.sql.push_str(&cast);
-            }
+            ExprNode::Cast(e, ty) => self.cast(*ty, |w| w.expr(e, prec::ANY))?,
             ExprNode::VarCharCast(e, len) => {
                 self.syntax.varchar_cast_open(&mut self.sql);
                 self.expr(e, prec::ANY)?;
@@ -221,12 +216,72 @@ impl Writer<'_> {
                 self.list(args)?;
             }
             ExprNode::Excluded(column) => self.excluded(column)?,
+            ExprNode::Aggregate(aggregate) => self.aggregate(aggregate)?,
             ExprNode::Dsl(_) => unreachable!("lowered above"),
         }
 
         if wrap {
             self.sql.push(')');
         }
+
+        Ok(())
+    }
+
+    /// `operand` as rendered by `render`, cast to `ty` the dialect's way.
+    fn cast(
+        &mut self,
+        ty: SqlType,
+        render: impl FnOnce(&mut Self) -> Result<(), RenderError>,
+    ) -> Result<(), RenderError> {
+        let outer = std::mem::take(&mut self.sql);
+        let inner = render(self).map(|()| std::mem::replace(&mut self.sql, outer))?;
+        let cast = self.syntax.cast(&inner, ty)?;
+        self.sql.push_str(&cast);
+
+        Ok(())
+    }
+
+    /// `COUNT(*)`, `SUM(x)`, `AVG(CAST(x AS double))`, .., then
+    /// `OVER ()` for a window aggregate. An integer sum is cast back to a
+    /// `bigint` where the dialect widens it ([`Syntax::casts_integer_sum`]);
+    /// an average reads its values as doubles, so every dialect divides
+    /// in floating point (MySQL's `AVG` of integers is a `DECIMAL` with
+    /// four more digits). DDL holds no aggregate.
+    ///
+    /// [`Syntax::casts_integer_sum`]: super::Syntax::casts_integer_sum
+    fn aggregate(&mut self, aggregate: &Aggregate) -> Result<(), RenderError> {
+        self.check_aggregate(aggregate.function)?;
+
+        if aggregate.is_integer_sum() && self.syntax.casts_integer_sum() {
+            self.cast(SqlType::I64, |w| w.aggregate_call(aggregate))?;
+        } else {
+            self.aggregate_call(aggregate)?;
+        }
+
+        if let Some(window) = aggregate.window {
+            self.sql.push(' ');
+            self.sql.push_str(window.sql());
+        }
+
+        Ok(())
+    }
+
+    fn aggregate_call(&mut self, aggregate: &Aggregate) -> Result<(), RenderError> {
+        self.sql.push_str(aggregate.function.name());
+        self.sql.push('(');
+        match &aggregate.arg {
+            AggregateArg::Rows => self.sql.push('*'),
+            AggregateArg::Value(x) if aggregate.function == AggregateFn::Avg => {
+                self.cast(SqlType::F64, |w| w.expr(x, prec::ANY))?;
+            }
+            AggregateArg::Value(x) => self.expr(x, prec::ANY)?,
+            AggregateArg::Distinct(x) => {
+                self.sql.push_str("DISTINCT ");
+                self.expr(x, prec::ANY)?;
+            }
+        }
+
+        self.sql.push(')');
 
         Ok(())
     }

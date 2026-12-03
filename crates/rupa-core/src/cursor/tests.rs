@@ -40,9 +40,11 @@ fn select(keys: &[(&'static str, Direction)]) -> Select {
         from: FromClause::Table(Book::TABLE),
         projection: Book::COLUMNS
             .iter()
-            .map(|c| ColumnRef::new(c.name))
+            .map(|c| ExprNode::Column(ColumnRef::new(c.name)))
             .collect(),
         filter: None,
+        group_by: Vec::new(),
+        having: None,
         order_by: keys
             .iter()
             .map(|(name, direction)| OrderBy {

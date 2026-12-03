@@ -1,6 +1,7 @@
 //! The run-time source check: no statement names a column of a table it
 //! does not read.
 
+use super::grouping::no_aggregate_in_write;
 use super::{
     ColumnRef, ConflictAction, ExprNode, FromClause, Insert, OnConflict, Select, SourceId,
     Statement, TableRef,
@@ -32,6 +33,12 @@ impl Statement {
     /// column of the insert's own row and records no table. Raw SQL,
     /// security and lock statements name no columns of the IR and pass.
     ///
+    /// Aggregates are checked in the same walk: none in a condition on rows
+    /// (`WHERE`, `ON`), a `GROUP BY` key, paging, another aggregate or a
+    /// write ([`SourceError::MisplacedAggregate`]), and a grouped select
+    /// ([`Select::is_grouped`]) reads a column only through a `GROUP BY` key
+    /// or an aggregate ([`SourceError::UngroupedColumn`]).
+    ///
     /// Allocates nothing unless it fails.
     pub fn check_sources(&self) -> Result<(), SourceError> {
         match self {
@@ -40,6 +47,8 @@ impl Statement {
             Statement::Update(update) => {
                 let sources = Sources::Target(&update.table);
 
+                no_aggregate_in_write(update.set.iter().map(|(_, value)| value))?;
+                no_aggregate_in_write(&update.filter)?;
                 for (_, value) in &update.set {
                     sources.expr(value)?;
                 }
@@ -47,6 +56,7 @@ impl Statement {
                 sources.optional(update.filter.as_ref())
             }
             Statement::Delete(delete) => {
+                no_aggregate_in_write(&delete.filter)?;
                 Sources::Target(&delete.table).optional(delete.filter.as_ref())
             }
             Statement::Raw(_) | Statement::ApplySecurity(_) | Statement::Lock(_) => Ok(()),
@@ -58,8 +68,8 @@ impl Select {
     fn check_sources(&self) -> Result<(), SourceError> {
         let sources = Sources::From(&self.from);
 
-        for column in &self.projection {
-            sources.column(*column)?;
+        for node in &self.projection {
+            sources.expr(node)?;
         }
 
         if let FromClause::Join { joins, .. } = &self.from {
@@ -70,18 +80,33 @@ impl Select {
 
         sources.optional(self.filter.as_ref())?;
 
+        for key in &self.group_by {
+            sources.expr(key)?;
+        }
+
+        sources.optional(self.having.as_ref())?;
         for order in &self.order_by {
             sources.expr(&order.expr)?;
         }
 
         sources.optional(self.limit.as_ref())?;
-        sources.optional(self.offset.as_ref())
+        sources.optional(self.offset.as_ref())?;
+        self.check_grouping()
     }
 }
 
 impl Insert {
     fn check_sources(&self) -> Result<(), SourceError> {
         let sources = Sources::Target(&self.table);
+
+        no_aggregate_in_write(self.rows.iter().flatten())?;
+        if let Some(OnConflict {
+            action: ConflictAction::Update(set),
+            ..
+        }) = &self.on_conflict
+        {
+            no_aggregate_in_write(set.iter().map(|(_, value)| value))?;
+        }
 
         for value in self.rows.iter().flatten() {
             sources.expr(value)?;
@@ -174,6 +199,7 @@ impl Sources<'_> {
                 .try_for_each(|item| self.expr(item)),
             ExprNode::Call(_, args) => args.iter().try_for_each(|arg| self.expr(arg)),
             ExprNode::Dsl(call) => call.args.iter().try_for_each(|arg| self.expr(arg)),
+            ExprNode::Aggregate(aggregate) => self.optional(aggregate.arg.expr()),
         }
     }
 }

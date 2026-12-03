@@ -92,7 +92,7 @@ help: the following other types implement trait `WithinJoin<E>`
    |
    | impl<E: Relation> WithinJoin<E> for Unscoped {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
-   = note: required for `{closure@$DIR/tests/ui/join_plain_column_of_joined_entity.rs:45:52: 45:55}` to implement `JoinCondition<(Src<User, 0>, Src<Post, 1>), User>`
+   = note: required for `{closure@$DIR/tests/ui/join_plain_column_of_joined_entity.rs:45:52: 45:55}` to implement `rupa_core::JoinCondition<(Src<User, 0>, Src<Post, 1>), User>`
 note: required by a bound in `join::build::<impl SelectBuilder<E>>::inner_join_on`
   --> src/join/build.rs
    |

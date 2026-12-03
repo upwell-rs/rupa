@@ -66,6 +66,8 @@ fn select_without_schema_and_empty_projection() {
         from: FromClause::Table(TableRef::new("plain")),
         projection: vec![],
         filter: None,
+        group_by: Vec::new(),
+        having: None,
         order_by: vec![],
         limit: None,
         offset: None,

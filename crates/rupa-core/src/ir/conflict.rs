@@ -65,27 +65,7 @@ impl Insert {
             ExprNode::Excluded(column) if !self.columns.contains(column) => {
                 Err(ConflictError::NotInserted { column })
             }
-            ExprNode::Excluded(_)
-            | ExprNode::Column(_)
-            | ExprNode::Param(_)
-            | ExprNode::JsonPath { .. } => Ok(()),
-            ExprNode::Unary(_, inner)
-            | ExprNode::Cast(inner, _)
-            | ExprNode::VarCharCast(inner, _) => self.check_excluded(inner),
-            ExprNode::Binary(_, l, r) | ExprNode::RawOp(_, l, r) => {
-                self.check_excluded(l)?;
-                self.check_excluded(r)
-            }
-            ExprNode::In { expr, list, .. } => {
-                self.check_excluded(expr)?;
-                list.iter().try_for_each(|e| self.check_excluded(e))
-            }
-            ExprNode::RowCompare { left, right, .. } => left
-                .iter()
-                .chain(right)
-                .try_for_each(|e| self.check_excluded(e)),
-            ExprNode::Call(_, args) => args.iter().try_for_each(|e| self.check_excluded(e)),
-            ExprNode::Dsl(call) => call.args.iter().try_for_each(|e| self.check_excluded(e)),
+            _ => node.try_children(|child| self.check_excluded(child)),
         }
     }
 }

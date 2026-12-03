@@ -8,7 +8,7 @@ use crate::cursor::{CursorError, Position};
 use crate::entity::Entity;
 use crate::expr::IntoExpr;
 use crate::fetch::{Batch, Rows};
-use crate::ir::{ColumnRef, FromClause, Select, Statement};
+use crate::ir::{ColumnRef, ExprNode, FromClause, Select, Statement};
 use crate::key::IdArg;
 use crate::order::Order;
 use crate::query::{Expect, Query, RowsResult};
@@ -21,8 +21,13 @@ pub fn select<E: Entity>() -> SelectBuilder<E> {
     SelectBuilder {
         select: Select {
             from: FromClause::Table(E::TABLE),
-            projection: E::COLUMNS.iter().map(|c| ColumnRef::new(c.name)).collect(),
+            projection: E::COLUMNS
+                .iter()
+                .map(|c| ExprNode::Column(ColumnRef::new(c.name)))
+                .collect(),
             filter: None,
+            group_by: Vec::new(),
+            having: None,
             order_by: Vec::new(),
             limit: None,
             offset: None,
@@ -127,8 +132,10 @@ impl<E: Entity> SelectBuilder<E> {
         self.all().batched()
     }
 
-    /// Whether any row matches. Ordering, limit and offset are discarded.
+    /// Whether any row (or, grouped, any group) matches. The projection,
+    /// ordering, limit and offset are discarded.
     pub fn exists(mut self) -> Query<bool> {
+        self.select.projection.clear();
         self.select.order_by.clear();
         self.select.limit = None;
         self.select.offset = None;

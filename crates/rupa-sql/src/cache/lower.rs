@@ -22,7 +22,12 @@ pub(super) fn lower_statement(
                 }
             }
 
+            for e in s.projection.iter_mut().chain(&mut s.group_by) {
+                lower(e)?;
+            }
+
             lower_opt(&mut s.filter)?;
+            lower_opt(&mut s.having)?;
             lower_opt(&mut s.limit)?;
             lower_opt(&mut s.offset)?;
             for o in &mut s.order_by {
@@ -93,6 +98,11 @@ fn lower_expr(e: &mut ExprNode, dialect: &dyn Dialect, depth: usize) -> Result<(
         }
         ExprNode::Call(_, args) => {
             for arg in args {
+                lower_expr(arg, dialect, depth)?;
+            }
+        }
+        ExprNode::Aggregate(aggregate) => {
+            if let Some(arg) = aggregate.arg.expr_mut() {
                 lower_expr(arg, dialect, depth)?;
             }
         }

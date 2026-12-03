@@ -193,8 +193,10 @@ fn a_parameter_rendered_twice_is_bound_twice() {
     let order = |n: i64| {
         Statement::Select(Select {
             from: FromClause::Table(TableRef::new("t")),
-            projection: vec![ColumnRef::new("a")],
+            projection: vec![ExprNode::Column(ColumnRef::new("a"))],
             filter: None,
+            group_by: Vec::new(),
+            having: None,
             order_by: vec![OrderBy {
                 expr: ExprNode::Binary(
                     BinOp::Eq,
@@ -235,7 +237,7 @@ fn value_dependent_lowerings_get_separate_shapes() {
     let q = |v: &str| {
         Statement::Select(Select {
             from: FromClause::Table(TableRef::new("t")),
-            projection: vec![ColumnRef::new("a")],
+            projection: vec![ExprNode::Column(ColumnRef::new("a"))],
             filter: Some(ExprNode::Dsl(DslCall {
                 def: &EQ_OR_ANY,
                 args: vec![
@@ -243,6 +245,8 @@ fn value_dependent_lowerings_get_separate_shapes() {
                     ExprNode::Param(Value::Text(v.into())),
                 ],
             })),
+            group_by: Vec::new(),
+            having: None,
             order_by: vec![],
             limit: None,
             offset: None,

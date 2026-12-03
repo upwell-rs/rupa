@@ -7,7 +7,7 @@
 //! like a written one. The IR has no subquery node, so none can be written.
 
 use rupa_core::column::ColumnMeta;
-use rupa_core::ir::{ColumnRef, ExprNode, TableRef};
+use rupa_core::ir::{AggregateFn, ColumnRef, ExprNode, TableRef};
 use rupa_core::schema::ColumnDef;
 use rupa_core::{Dialect, Value};
 
@@ -108,6 +108,16 @@ impl<'a> Writer<'a> {
             Some(Builtin::Aggregate) => Err(self.refuse(ExprRefusal::Aggregate { function: name })),
             Some(Builtin::Window) => Err(self.refuse(ExprRefusal::Window { function: name })),
             Some(Builtin::Volatile) => Err(self.refuse(ExprRefusal::Volatile { function: name })),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses an aggregate in DDL.
+    pub(super) fn check_aggregate(&self, function: AggregateFn) -> Result<(), RenderError> {
+        match self.ddl {
+            Some(_) => Err(self.refuse(ExprRefusal::Aggregate {
+                function: function.name(),
+            })),
             None => Ok(()),
         }
     }

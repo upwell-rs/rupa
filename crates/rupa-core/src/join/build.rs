@@ -211,9 +211,11 @@ pub(super) fn add_join<J: Entity>(mut select: Select, kind: JoinKind, on: ExprNo
             FromClause::Join { base, joins }
         }
     };
-    select
-        .projection
-        .extend(J::COLUMNS.iter().map(|c| ColumnRef::of(source, c.name)));
+    select.projection.extend(
+        J::COLUMNS
+            .iter()
+            .map(|c| ExprNode::Column(ColumnRef::of(source, c.name))),
+    );
     select
 }
 
@@ -322,8 +324,10 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
         self.build()
     }
 
-    /// Whether any row matches. Ordering, limit and offset are discarded.
+    /// Whether any row (or, grouped, any group) matches. The projection,
+    /// ordering, limit and offset are discarded.
     pub fn exists(mut self) -> Query<bool> {
+        self.select.projection.clear();
         self.select.order_by.clear();
         self.select.limit = None;
         self.select.offset = None;

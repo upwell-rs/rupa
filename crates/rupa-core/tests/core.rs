@@ -30,7 +30,14 @@ fn select_projects_entity_columns_in_order() {
         panic!()
     };
     assert_eq!(s.from, FromClause::Table(User::TABLE));
-    let names: Vec<_> = s.projection.iter().map(|c| c.name).collect();
+    let names: Vec<_> = s
+        .projection
+        .iter()
+        .map(|c| match c {
+            ExprNode::Column(c) => c.name,
+            other => panic!("expected a column, got {other:?}"),
+        })
+        .collect();
     assert_eq!(
         names,
         [
@@ -289,10 +296,10 @@ fn join_numbers_sources_and_qualifies_columns() {
     assert_eq!(joins[0].kind, rupa_core::ir::JoinKind::Left);
     // Both sources' columns, in order, each naming its source.
     assert_eq!(s.projection.len(), 2 * User::COLUMNS.len());
-    assert_eq!(s.projection[0], ColumnRef::new("id"));
+    assert_eq!(s.projection[0], ExprNode::Column(ColumnRef::new("id")));
     assert_eq!(
         s.projection[User::COLUMNS.len()],
-        ColumnRef::of(SourceId(1), "id")
+        ExprNode::Column(ColumnRef::of(SourceId(1), "id"))
     );
     // The filter before the join (plain columns) is on source 0.
     let Some(ExprNode::Binary(BinOp::And, first, second)) = &s.filter else {

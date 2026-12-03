@@ -104,6 +104,10 @@ impl Syntax for Postgres {
 
         Ok(())
     }
+
+    fn casts_integer_sum(&self) -> bool {
+        true
+    }
 }
 
 /// A string literal that means the same regardless of
