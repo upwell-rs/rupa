@@ -189,7 +189,9 @@ default of `Expr<T>`. Operators merge their operands' scopes (`Merge`):
 and two tables don't combine, so `User::ID.eq(Post::ID)` fails to compile.
 The builders take conditions `Within<E>` of their relation (select, update
 and delete filters, `set_expr`, upsert assignments, index parts and filters,
-checks) and join conditions `WithinJoin` of the first source. A
+checks) and join conditions `WithinJoin` of the first source. Sort keys
+are scoped the same way: `asc()` and `desc()` build an `Order<S>`
+(`order.rs`), which a select takes `Within<E>` and a join `WithinJoin`. A
 `#[dsl::function]` call takes the merged scope of its arguments; the
 function body works on unscoped expressions. `.unscoped()` opts an
 expression out (how a dynamic column reaches a typed statement), leaving

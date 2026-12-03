@@ -84,7 +84,9 @@ fn render_everywhere<R>(query: &Query<R>) -> Result<(), SourceError> {
 fn a_select_filtered_on_another_tables_column_is_refused() {
     let own = select::<User>().filter(User::ID.eq(5)).all();
     let foreign = select::<User>().filter(Account::ID.eq(5).unscoped()).all();
-    let ordered = select::<User>().order_by(Account::ID.asc()).all();
+    let ordered = select::<User>()
+        .order_by(Account::ID.asc().unscoped())
+        .all();
     let exists = select::<User>()
         .filter(Account::EMAIL.eq("a").unscoped())
         .exists();

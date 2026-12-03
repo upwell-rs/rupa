@@ -12,7 +12,8 @@ use std::marker::PhantomData;
 use std::ops::Not;
 
 use crate::column::{Column, IsJson, JsonKind, Scalar};
-use crate::ir::{BinOp, ColumnRef, DslCall, DslFnDef, ExprNode, OrderBy, PathSeg, UnOp};
+use crate::ir::{BinOp, ColumnRef, Direction, DslCall, DslFnDef, ExprNode, PathSeg, UnOp};
+use crate::order::Order;
 use crate::scope::{Free, Merge, Merged, Unscoped};
 use crate::value::{Comparable, ScalarColumn, SqlType, Text};
 
@@ -397,25 +398,19 @@ pub trait ExprOps: Sized {
         ))
     }
 
-    /// Ascending order (`NULL`s last).
-    fn asc(self) -> OrderBy
+    /// Ascending order (`NULL`s last), over this operand's scope.
+    fn asc(self) -> Order<Self::Scope>
     where
         Base<Self::Ty>: Comparable,
     {
-        OrderBy {
-            expr: self.into_expr_node(),
-            direction: crate::ir::Direction::Asc,
-        }
+        Order::new(self.into_expr_node(), Direction::Asc)
     }
-    /// Descending order (`NULL`s first).
-    fn desc(self) -> OrderBy
+    /// Descending order (`NULL`s first), over this operand's scope.
+    fn desc(self) -> Order<Self::Scope>
     where
         Base<Self::Ty>: Comparable,
     {
-        OrderBy {
-            expr: self.into_expr_node(),
-            direction: crate::ir::Direction::Desc,
-        }
+        Order::new(self.into_expr_node(), Direction::Desc)
     }
 
     /// This operand as an expression whose scope is not tracked: see

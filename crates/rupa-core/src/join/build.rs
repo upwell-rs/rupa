@@ -10,9 +10,8 @@ use crate::builder::{SelectBuilder, and_filter, count_param};
 use crate::column::Column;
 use crate::entity::{Entity, FromRow};
 use crate::expr::Expr;
-use crate::ir::{
-    ColumnRef, ExprNode, FromClause, Join, JoinKind, OrderBy, Select, SourceId, Statement,
-};
+use crate::ir::{ColumnRef, ExprNode, FromClause, Join, JoinKind, Select, SourceId, Statement};
+use crate::order::Order;
 use crate::query::{Expect, Query, RowsResult};
 use crate::scope::{InJoin, WithinJoin};
 
@@ -256,8 +255,10 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     }
 
     /// Adds a sort key over the sources; repeated calls sort by each in turn.
-    pub fn order_by(mut self, order: impl FnOnce(S) -> OrderBy) -> Self {
-        self.select.order_by.push(order(S::handles()));
+    /// Like a condition, the key reads columns through the source handles,
+    /// or plain columns of the first source.
+    pub fn order_by<K: WithinJoin<S::First>>(mut self, order: impl FnOnce(S) -> Order<K>) -> Self {
+        self.select.order_by.push(order(S::handles()).into_ir());
         self
     }
 

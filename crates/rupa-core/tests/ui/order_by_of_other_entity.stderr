@@ -1,0 +1,60 @@
+error[E0277]: this expression reads columns of `Post`, but the statement works on `User`
+  --> tests/ui/order_by_of_other_entity.rs:42:39
+   |
+42 |     let _ = select::<User>().order_by(Post::ID.asc());
+   |                              -------- ^^^^^^^^^^^^^^ an expression over `Post`, where one over `User` is expected
+   |                              |
+   |                              required by a bound introduced by this call
+   |
+help: the trait `Within<User>` is not implemented for `Post`
+  --> tests/ui/order_by_of_other_entity.rs:8:1
+   |
+ 8 | struct Post {
+   | ^^^^^^^^^^^
+   = note: use columns of `User` only; a column of a table known only by name (`Column::dynamic`) is accepted after `.unscoped()`, which leaves its table to the run-time check
+help: the following other types implement trait `Within<E>`
+  --> src/scope.rs
+   |
+   | impl<E: Relation> Within<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+   |
+   | impl<E: Relation> Within<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+note: required by a bound in `SelectBuilder::<E>::order_by`
+  --> src/builder/select.rs
+   |
+   | impl<E: Entity> SelectBuilder<E> {
+...
+   |     pub fn order_by<S: Within<E>>(mut self, order: Order<S>) -> Self {
+   |                        ^^^^^^^^^ required by this bound in `SelectBuilder::<E>::order_by`
+
+error[E0277]: this join condition reads columns of `Post` without a source handle
+  --> tests/ui/order_by_of_other_entity.rs:45:10
+   |
+45 |         .order_by(|_| Post::ID.desc());
+   |          ^^^^^^^^ an expression over `Post`
+   |
+help: the trait `WithinJoin<User>` is not implemented for `Post`
+  --> tests/ui/order_by_of_other_entity.rs:8:1
+   |
+ 8 | struct Post {
+   | ^^^^^^^^^^^
+   = note: take the columns of a join through its source handles (`|(a, b)| b.col(..)`); a plain column names the first source, `User`
+help: the following other types implement trait `WithinJoin<E>`
+  --> src/scope.rs
+   |
+   | impl<E: Relation> WithinJoin<E> for InJoin {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoin`
+   |
+   | impl<E: Relation> WithinJoin<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+   |
+   | impl<E: Relation> WithinJoin<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+note: required by a bound in `JoinBuilder::<S, R>::order_by`
+  --> src/join/build.rs
+   |
+   | impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
+...
+   |     pub fn order_by<K: WithinJoin<S::First>>(mut self, order: impl FnOnce(S) -> Order<K>) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^^^ required by this bound in `JoinBuilder::<S, R>::order_by`

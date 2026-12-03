@@ -36,6 +36,7 @@ pub mod ir;
 pub mod join;
 pub mod key;
 pub mod lock;
+pub mod order;
 pub mod pool;
 #[cfg(any(feature = "sync", feature = "async"))]
 mod portal;
@@ -180,6 +181,7 @@ pub use join::{
     Rev, Source, Sources, Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
+pub use order::Order;
 pub use pool::{PoolStatus, Pooled};
 pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult, Upserted};
 #[cfg(all(feature = "dynamic", feature = "async"))]

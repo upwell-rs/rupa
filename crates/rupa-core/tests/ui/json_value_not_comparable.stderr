@@ -77,7 +77,7 @@ note: required by a bound in `asc`
    |
    | pub trait ExprOps: Sized {
 ...
-   |     fn asc(self) -> OrderBy
+   |     fn asc(self) -> Order<Self::Scope>
    |     where
    |         Base<Self::Ty>: Comparable,
    |                         ^^^^^^^^^^ required by this bound in `ExprOps::asc`
