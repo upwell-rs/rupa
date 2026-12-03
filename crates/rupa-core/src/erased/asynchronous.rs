@@ -25,6 +25,8 @@ pub trait DynExecutor: Send + Sync {
         statement: &'a Statement,
         expect: Expect,
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>>;
+    /// [`Executor::portal`].
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>>;
     /// [`Transactional::begin_with`].
     fn begin_dyn(&self, options: TxOptions) -> BoxFuture<'_, Result<BoxTx<'_>, DatabaseError>>;
 }
@@ -32,6 +34,10 @@ pub trait DynExecutor: Send + Sync {
 impl<E: Transactional + Sync> DynExecutor for E {
     fn dialect_id(&self) -> DialectId {
         self.dialect().id()
+    }
+
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.portal()
     }
 
     fn execute_dyn<'a>(
@@ -61,8 +67,6 @@ pub trait DynTransaction<'t>: DynExecutor + 't {
     fn commit_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>>;
     /// [`Transaction::rollback`].
     fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>>;
-    /// [`Executor::portal`].
-    fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>>;
 }
 
 impl<'t, T: Transaction + Transactional + Sync + 't> DynTransaction<'t> for T {
@@ -72,10 +76,6 @@ impl<'t, T: Transaction + Transactional + Sync + 't> DynTransaction<'t> for T {
 
     fn rollback_dyn(self: Box<Self>) -> BoxFuture<'t, Result<(), DatabaseError>> {
         Box::pin(async move { (*self).rollback().await.map_err(DatabaseError::new) })
-    }
-
-    fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>> {
-        self.portal()
     }
 }
 
@@ -124,6 +124,10 @@ impl Executor for BoxExecutor {
         expect: Expect,
     ) -> Result<Outcome, DatabaseError> {
         self.inner.execute_dyn(statement, expect).await
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.inner.portal_dyn()
     }
 }
 
@@ -211,6 +215,28 @@ impl Transactional for BoxTx<'_> {
         options: TxOptions,
     ) -> impl Future<Output = Result<BoxTx<'_>, DatabaseError>> + Send {
         self.inner.begin_dyn(options)
+    }
+}
+
+/// Streams through the executor it erases, a pool included, with a boxed
+/// cursor: the one allocation erasing a streamed result needs. One that
+/// doesn't stream, such as `Blocking`, fails with [`TxError::CannotStream`].
+impl Portal for BoxExecutor {
+    type Cursor<'c>
+        = Box<dyn AsyncRowCursor<Error = DatabaseError> + 'c>
+    where
+        Self: 'c;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, DatabaseError> {
+        self.inner
+            .portal_dyn()
+            .ok_or(TxError::CannotStream)?
+            .cursor_dyn(statement, expect, batch)
     }
 }
 

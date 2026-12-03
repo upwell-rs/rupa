@@ -7,12 +7,12 @@ use std::thread;
 use std::time::Duration;
 
 use mysql::prelude::Queryable;
-use rupa::TxError;
 use rupa::core::{ResultError, Row, SqlType, Value};
 use rupa::prelude::*;
-use rupa::sync::{Executor, Transaction, Transactional, TxConnection};
+use rupa::sync::{Executor, Pool, Transaction, Transactional, TxConnection};
+use rupa::{DbConfig, TxError};
 use rupa_conformance::{MYSQL_DDL, NewNote, Note, SyncHarness, SyncPause};
-use rupa_driver_mysql::{MySqlError, MySqlExecutor};
+use rupa_driver_mysql::{MySqlError, MySqlExecutor, MySqlPool};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
@@ -111,6 +111,16 @@ fn rows() {
 
     rupa_conformance::busy_sync(&h.0, h.0.gate(), &pause, |e| {
         matches!(e, MySqlError::Tx(TxError::Busy))
+    });
+    rupa_conformance::run_pool_rows_sync(|size| {
+        let pool = MySqlPool::connect(&DbConfig::new(&url).max_connections(size)).expect("pool");
+
+        pool.get()
+            .expect("checkout")
+            .script(MYSQL_DDL)
+            .expect("reset schema");
+
+        pool
     });
 }
 

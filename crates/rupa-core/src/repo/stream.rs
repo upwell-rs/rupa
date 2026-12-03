@@ -13,8 +13,6 @@ use std::task::{Context, Poll};
 use futures_util::stream::Stream;
 
 #[cfg(feature = "async")]
-use crate::asynchronous;
-#[cfg(feature = "async")]
 use crate::connection::PortalConnection;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::connection::{DynMode, DynPortal};
@@ -24,7 +22,7 @@ use crate::error::TxError;
 #[cfg(feature = "async")]
 use crate::exec::Awaited;
 use crate::exec::ExecError;
-#[cfg(any(feature = "sync", feature = "async"))]
+#[cfg(feature = "sync")]
 use crate::exec::ExecuteRows;
 #[cfg(feature = "sync")]
 use crate::exec::Immediate;
@@ -202,21 +200,6 @@ where
     ErrInto::new(query.execute(connection))
 }
 
-/// Streams `query` on an async portal: what an async repository trait's
-/// streamed method runs, boxed into a `Send` [`RepoStream`]. Not public API.
-#[cfg(feature = "async")]
-#[doc(hidden)]
-pub fn rows_async<'c, C, T, E>(
-    connection: &'c C,
-    query: Query<Rows<T>>,
-) -> ErrInto<DecodeStream<C::Cursor<'c>, T, C::Error>, E>
-where
-    C: asynchronous::Portal + ?Sized,
-    T: Fetch + 'c,
-{
-    ErrInto::new(query.execute(connection))
-}
-
 /// Streams `query` on a connection of either mode: what an async
 /// repository's streamed method runs. Not public API.
 #[cfg(feature = "async")]
@@ -243,9 +226,9 @@ fn open<'c, M: DynMode, T: Fetch>(
 }
 
 /// Streams `query` on a borrowed sync portal: what a sync repository
-/// trait's streamed method runs through the trait. Without a portal (on a
-/// pool, `Database` or `BoxExecutor`) the iterator yields one
-/// [`TxError::CannotStream`] error and ends. Not public API.
+/// trait's streamed method runs through the trait. Without a portal the
+/// iterator yields one [`TxError::CannotStream`] error and ends. Not public
+/// API.
 #[cfg(feature = "sync")]
 #[doc(hidden)]
 pub fn rows_dyn<'c, T, E>(
@@ -261,10 +244,9 @@ where
 }
 
 /// Streams `query` on a borrowed async portal: what an async repository
-/// trait's streamed method runs through the trait. Without a portal (on a
-/// pool, `Database`, `BoxExecutor`, `Blocking` or a sync connection) the
-/// stream yields one [`TxError::CannotStream`] error and ends. Not public
-/// API.
+/// trait's streamed method runs through the trait. Without a portal (on
+/// `Blocking`, a `SingleConnection` or a sync connection) the stream
+/// yields one [`TxError::CannotStream`] error and ends. Not public API.
 #[cfg(feature = "async")]
 #[doc(hidden)]
 pub fn stream_dyn<'c, T, E>(

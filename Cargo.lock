@@ -2759,6 +2759,7 @@ dependencies = [
  "r2d2",
  "rupa-core",
  "rust_decimal",
+ "self_cell",
  "serde",
  "serde_json",
  "thiserror",

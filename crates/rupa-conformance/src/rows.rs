@@ -1,6 +1,8 @@
 //! The streamed-result cases (`rows_*`), written once and emitted for both
 //! modes by `rows_cases!`: `sync` runs them on a [`SyncHarness`], since
-//! `Blocking` does not stream, and `asynchronous` on a [`Harness`].
+//! `Blocking` does not stream, and `asynchronous` on a [`Harness`]. The
+//! ones that need no transaction run on pools too
+//! ([`run_pool_rows`](crate::run_pool_rows)).
 //!
 //! [`SyncHarness`]: crate::SyncHarness
 //! [`Harness`]: crate::Harness
@@ -259,6 +261,25 @@ macro_rules! rows_cases {
                 assert_eq!(six.iter().map(|b| b.len()).collect::<Vec<_>>(), [3, 3]);
                 tx.commit()$($await)*.expect("commit after the batches are gone");
                 assert_eq!(collect(every_note().execute(&e))$($await)*.len(), 6);
+            }
+
+            /// On a pool each result checks out a connection of its own:
+            /// a statement runs beside an open result instead of failing
+            /// with `Busy`, and two results read side by side.
+            pub $($async)* fn rows_side_by_side_on_a_pool<E: Portal>(pool: &E) {
+                add(pool, 3)$($await)*;
+
+                let mut one = every_note().execute(&pool);
+                let first = next(&mut one)$($await)*.expect("a first row").expect("it reads");
+                let all = select::<Note>().all().execute(pool)$($await)*.expect("runs beside it");
+                let mut two = notes_in_twos().execute(&pool);
+                let pair = next(&mut two)$($await)*.expect("a first batch").expect("it reads");
+
+                assert_eq!(first.title, "n1");
+                assert_eq!(all.len(), 3);
+                assert_eq!(titles(pair), numbered(2));
+                assert_eq!(titles(ok(collect(one)$($await)*)), ["n2", "n3"]);
+                assert_eq!(titles(ok(collect(two)$($await)*).into_iter().flatten()), ["n3"]);
             }
         }
     };

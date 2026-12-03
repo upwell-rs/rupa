@@ -13,6 +13,12 @@
 //! - **owned transactions** (`pool.begin()?`): an `OwnedTx` that holds its
 //!   pooled connection, so it is `'static` and can live in a request scope.
 //!   Dropping one returns the connection to the pool;
+//! - **streamed results** (`query.execute(&pool)` on a streamed query): the
+//!   result checks a connection out on its first read and owns it, so it is
+//!   never `Busy`; a stream holds its pool connection until it's dropped.
+//!   It reads as it would on that connection outside a transaction (on
+//!   PostgreSQL, lazily, with batches grouped on the client); for one
+//!   consistent snapshot, stream in a transaction;
 //! - `begin_with_security`, statically gated like every transactional
 //!   executor's;
 //! - type erasure, through `Database::new` (feature `dynamic`).
@@ -81,12 +87,18 @@ impl PoolStatus {
 
 /// Implements the executor traits of a pool type through its `sync::Pool` or
 /// `asynchronous::Pool` implementation: statements run on a checked-out connection,
-/// transactions own one. The pool type holds its dialect at `$dialect`.
+/// transactions own one, and streamed results check one out for as long as
+/// they live (the mode's `PoolCursor`), so the pool is a `Portal`. The pool
+/// type holds its dialect at `$dialect`.
 ///
 /// ```ignore
 /// rupa_core::pool_executor!(sync, [] SqlitePool, |pool| &pool.dialect);
 /// rupa_core::pool_executor!(async, [DB: Backend] SqlxPool<DB>, |pool| &pool.dialect);
 /// ```
+///
+/// An async pool whose connections don't stream, such as a
+/// `SingleConnection` of any executor, is declared `async, unstreamed`: it
+/// is no `Portal`, and its `Executor::portal` is `None`.
 #[macro_export]
 macro_rules! pool_executor {
     (sync, [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr) => {
@@ -111,6 +123,12 @@ macro_rules! pool_executor {
             ) -> ::core::result::Result<$crate::exec::Outcome, Self::Error> {
                 $crate::pool::execute(self, statement, expect)
             }
+
+            fn portal(
+                &self,
+            ) -> ::core::option::Option<&dyn $crate::connection::DynPortal<$crate::exec::Immediate>> {
+                ::core::option::Option::Some(self)
+            }
         }
 
         impl<$($generics)*> $crate::sync::Transactional for $pool {
@@ -123,8 +141,52 @@ macro_rules! pool_executor {
                 $crate::pool::begin(self, options)
             }
         }
+
+        impl<$($generics)*> $crate::sync::Portal for $pool {
+            type Cursor<'c>
+                = $crate::sync::PoolCursor<'c, $pool>
+            where
+                Self: 'c;
+
+            fn cursor<'c>(
+                &'c self,
+                statement: $crate::ir::Statement,
+                expect: $crate::query::Expect,
+                batch: ::core::option::Option<::core::num::NonZeroUsize>,
+            ) -> ::core::result::Result<Self::Cursor<'c>, Self::Error> {
+                ::core::result::Result::Ok($crate::sync::PoolCursor::new(self, statement, expect, batch))
+            }
+        }
+    };
+    (async, unstreamed, [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr) => {
+        $crate::pool_executor!(@async [$($generics)*] $pool, |$this| $dialect, {});
     };
     (async, [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr) => {
+        $crate::pool_executor!(@async [$($generics)*] $pool, |$this| $dialect, {
+            fn portal(
+                &self,
+            ) -> ::core::option::Option<&dyn $crate::connection::DynPortal<$crate::exec::Awaited>> {
+                ::core::option::Option::Some(self)
+            }
+        });
+
+        impl<$($generics)*> $crate::asynchronous::Portal for $pool {
+            type Cursor<'c>
+                = $crate::asynchronous::PoolCursor<'c, $pool>
+            where
+                Self: 'c;
+
+            fn cursor<'c>(
+                &'c self,
+                statement: $crate::ir::Statement,
+                expect: $crate::query::Expect,
+                batch: ::core::option::Option<::core::num::NonZeroUsize>,
+            ) -> ::core::result::Result<Self::Cursor<'c>, Self::Error> {
+                ::core::result::Result::Ok($crate::asynchronous::PoolCursor::new(self, statement, expect, batch))
+            }
+        }
+    };
+    (@async [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr, {$($portal:tt)*}) => {
         impl<$($generics)*> $crate::exec::Engine for $pool {
             type Completion = $crate::exec::Awaited;
         }
@@ -148,6 +210,8 @@ macro_rules! pool_executor {
             > + ::core::marker::Send {
                 $crate::pool::execute_async(self, statement, expect)
             }
+
+            $($portal)*
         }
 
         impl<$($generics)*> $crate::asynchronous::Transactional for $pool {

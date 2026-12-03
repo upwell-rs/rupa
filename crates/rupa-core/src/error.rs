@@ -149,16 +149,15 @@ pub enum TxError {
     /// a connection of its own.
     #[error("the connection is reading a streamed result")]
     Busy,
-    /// A streamed result was asked of a connection that doesn't stream, at
-    /// run time: a repository trait's streamed method (through
-    /// `Arc<dyn Trait>` or generic code) on a pool, `Database`,
-    /// `BoxExecutor` or `Blocking`, an async repository's on a sync
-    /// connection, or an erased transaction (`BoxTx`) wrapping one that
-    /// doesn't stream. Stream on a transaction or a checked-out connection
-    /// of the repository's mode: `pool.begin()`, `repo.tx(&tx)`.
+    /// A streamed result was asked, at run time, of a connection that
+    /// doesn't stream: `Blocking` or a `SingleConnection` behind an erased
+    /// handle (`Database`, `BoxExecutor`, `BoxTx`) or a repository trait
+    /// (`Arc<dyn Trait>`, generic code), or a sync connection under an async
+    /// repository's trait. Stream on a pool, connection or transaction of
+    /// the repository's mode.
     #[error(
-        "this connection can't stream rows: only a transaction or a checked-out connection \
-         streams, in its own mode (not a pool, `Database`, `BoxExecutor` or `Blocking`)"
+        "this connection can't stream rows: pools, connections and transactions stream, \
+         in their own mode (`Blocking` doesn't)"
     )]
     CannotStream,
     /// A transaction or savepoint is already open at this depth on the

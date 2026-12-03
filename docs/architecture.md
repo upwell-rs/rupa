@@ -337,12 +337,17 @@ flowchart LR
   Dropping the cursor frees the connection; a driver whose cursor cannot
   finish in `Drop` (async) records the cleanup on the connection, like a
   dropped async `Tx`.
-- **Only what holds a connection streams.** Connections, `Tx`, `SecureTx`
-  and a checked-out `Pooled` implement `Portal`, and so do `&`, `Box`,
-  `Arc` and `Rc` of them (`forward!`). Pools, `Database`, `BoxExecutor` and
-  `Blocking` do not: a stream must keep one connection for its whole life,
-  so call `pool.begin()` first. The `#[diagnostic::on_unimplemented]` note
-  on `Portal` says so at compile time.
+- **A stream keeps one connection.** Connections, `Tx`, `SecureTx` and a
+  checked-out `Pooled` implement `Portal`, and so do `&`, `Box`, `Arc` and
+  `Rc` of them (`forward!`). A pool does too (`pool_executor!`): its
+  `PoolCursor` checks a connection out on its first read and owns it, with
+  the cursor that borrows it, in a `self_cell`; it can't be generic, so the
+  connection and cursor are boxed trait objects and the connection's error
+  is downcast back. A stream holds its pool connection until it's dropped,
+  and is never `Busy`: the pool's other statements use other connections.
+  `Database` and `BoxExecutor` stream through what they erase
+  (`Executor::portal`); `Blocking` doesn't, and an erased handle over it
+  fails with `TxError::CannotStream`.
 
 The memory backend streams a snapshot (`rupa-driver-memory/src/portal.rs`):
 it evaluates the statement under its table lock, releases the lock and

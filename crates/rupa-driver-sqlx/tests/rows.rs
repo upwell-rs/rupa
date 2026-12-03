@@ -11,10 +11,10 @@ use std::task::Poll;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use rupa::TxError;
 use rupa::asynchronous::{Executor, Pool, Portal, Transaction, Transactional, TxConnection};
 use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
+use rupa::{DbConfig, PoolConfig, TxError};
 use rupa_conformance::{
     Harness, MYSQL_DDL, NewNote, Note, POSTGRES_DDL, SQLITE_ATTACH, SQLITE_DDL,
 };
@@ -22,7 +22,7 @@ use rupa_driver_sqlx::mysql::MySqlExecutor;
 use rupa_driver_sqlx::postgres::PgExecutor;
 use rupa_driver_sqlx::sqlite::{SqliteExecutor, SqliteManager, SqlitePool};
 use rupa_driver_sqlx::sqlx::{Connection as _, PgConnection};
-use rupa_driver_sqlx::{Backend, SqlxError, SqlxExecutor};
+use rupa_driver_sqlx::{Backend, PoolBackend, SqlxError, SqlxExecutor, SqlxPool, sqlx};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
@@ -329,6 +329,8 @@ async fn postgres() {
         exec: PgExecutor::connect(&url).await.expect("connect"),
         ddl: POSTGRES_DDL,
     };
+
+    on_pools::<sqlx::Postgres>(&url, POSTGRES_DDL).await;
     let pid: i32 = sqlx_scalar(h.exec.connection(), "SELECT pg_backend_pid()").await;
     let mut observer = Observer {
         conn: PgConnection::connect(&url).await.expect("connect"),
@@ -579,6 +581,7 @@ async fn mysql() {
         .await
         .expect("deep recursion");
     shared(&mut h, RECURSIVE_MANY, MYSQL_FAILS).await;
+    on_pools::<sqlx::MySql>(&url, MYSQL_DDL).await;
 }
 
 #[tokio::test]
@@ -595,6 +598,59 @@ async fn sqlite() {
     };
 
     shared(&mut h, RECURSIVE_MANY, SQLITE_FAILS).await;
+}
+
+/// The pool cases on a file: an in-memory database is one connection's
+/// own, and the pool cases need two that share it.
+#[tokio::test]
+async fn sqlite_pools() {
+    let dir = std::env::temp_dir().join(format!("rupa-sqlx-pool-rows-{}", std::process::id()));
+    let main = dir.join("app.db");
+    let attach = format!(
+        "ATTACH DATABASE '{}' AS conformance;",
+        dir.join("conformance.db").display()
+    );
+    let url = format!("sqlite://{}?mode=rwc", main.display());
+
+    std::fs::create_dir_all(&dir).expect("a temporary directory");
+    rupa_conformance::run_pool_rows(async |size| {
+        let manager = SqliteManager::from_config(&DbConfig::new(&url))
+            .expect("a manager")
+            .init([attach.as_str().into()]);
+        let pool = SqlitePool::new(manager, &PoolConfig::default().max_size(size))
+            .await
+            .expect("pool");
+
+        pool.get()
+            .await
+            .expect("checkout")
+            .script(SQLITE_DDL)
+            .await
+            .expect("reset schema");
+
+        pool
+    })
+    .await;
+    std::fs::remove_dir_all(&dir).expect("removed");
+}
+
+/// The streamed-result cases on pools of `url`, reset with `ddl`.
+async fn on_pools<DB: PoolBackend>(url: &str, ddl: &'static str) {
+    rupa_conformance::run_pool_rows(async |size| {
+        let pool = SqlxPool::<DB>::connect(&DbConfig::new(url).max_connections(size))
+            .await
+            .expect("pool");
+
+        pool.get()
+            .await
+            .expect("checkout")
+            .script(ddl)
+            .await
+            .expect("reset schema");
+
+        pool
+    })
+    .await;
 }
 
 /// Dropping a stream ends its read once sqlx's worker has reset the

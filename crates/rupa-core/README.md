@@ -46,17 +46,23 @@ executor. Drivers implement `Portal::cursor` and hold the connection's
 `tx::Gate` reading guard while a cursor lives, so other statements on it
 fail with `TxError::Busy` at once; a statement that already passed its
 check finishes before the cursor sends anything. Connections, transactions and checked-out connections
-stream; pools, `Database` and `BoxExecutor` do not.
+stream, and so do pools: a pool's result (`sync::PoolCursor`,
+`asynchronous::PoolCursor`) checks a connection out on its first read and
+owns it, in a `self_cell` with the cursor that borrows it, so it never
+fails with `Busy`. A stream holds its pool connection until it's dropped.
+`Database` and `BoxExecutor` stream through what they erase.
 
 A repository's streamed methods return `RepoIter` or `RepoStream`
 through the trait, boxed, and read the connection through `DynPortal`, a
 `Portal` behind `&dyn` whose cursor is boxed once. Every executor lends
 its own with `Executor::portal` (`Connection::sync_portal` and
 `async_portal` in generic code): a driver's connection answers
-`Some(self)`, transactions, checked-out connections, `SecureTx` and
-references forward their connection's answer, and pools, `Database`,
-`BoxExecutor` and `Blocking` answer `None`. Without one, a streamed
-result fails at run time with `TxError::CannotStream`, as its only item.
+`Some(self)`, and so does a pool; transactions, checked-out connections,
+`SecureTx`, references, `Database` and `BoxExecutor` forward the answer of
+what they hold, and `Blocking` answers `None`. Without one (`Blocking`, a
+`SingleConnection` behind `&dyn`, or a sync connection under an async
+repository), a streamed result fails at run time with
+`TxError::CannotStream`, as its only item.
 An erased `BoxTx` streams through the transaction it wraps the same way.
 `PortalConnection` streams on a connection of either mode as a `Stream`,
 which is how an async repository streams on a sync transaction.

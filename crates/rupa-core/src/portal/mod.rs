@@ -3,12 +3,13 @@
 //! forwarding through transactions, secured transactions and pooled
 //! connections.
 //!
-//! Pools, `Database` and the erased `BoxExecutor` do not stream: a pool's
-//! result would have to own the connection it borrows from. Open a
-//! transaction or check a connection out, and stream on that.
+//! A pool streams on a connection it checks out for the result (each
+//! mode's `PoolCursor`, in [`checkout`]): the result owns the connection
+//! until it is dropped.
 
 #[cfg(feature = "async")]
 pub(crate) mod asynchronous;
+pub(crate) mod checkout;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
 

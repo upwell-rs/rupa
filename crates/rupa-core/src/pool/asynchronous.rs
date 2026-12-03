@@ -3,13 +3,14 @@
 
 use std::fmt;
 use std::future::Future;
+use std::num::NonZeroUsize;
 use std::ops::Deref;
 use std::sync::Arc;
 
 use super::{PoolStatus, Pooled};
 #[cfg(feature = "sync")]
 use crate::asynchronous::Blocking;
-use crate::asynchronous::{Executor, Transactional, Tx, TxConnection};
+use crate::asynchronous::{Executor, PoolCursor, Portal, Transactional, Tx, TxConnection};
 use crate::config::DbConfig;
 use crate::connection::DynPortal;
 use crate::error::{ConnectError, TxError};
@@ -177,6 +178,12 @@ impl<G: Deref<Target: TxConnection> + Send + Sync> Transactional for Pooled<G> {
 /// every later `get()` fails with
 /// [`TxError::Poisoned`](crate::error::TxError::Poisoned): build a new
 /// `SingleConnection` on a fresh connection.
+///
+/// It streams when its connection does, holding the connection until the
+/// stream is dropped, so `get` waits for the stream too. That is known only
+/// where `E` is named: behind `&dyn` (a `Database::single`, a repository
+/// trait object) its `Executor::portal` is `None`, and a streamed result
+/// fails with `TxError::CannotStream`.
 pub struct SingleConnection<E: Executor> {
     conn: Arc<futures_util::lock::Mutex<E>>,
     dialect: E::Dialect,
@@ -206,6 +213,7 @@ impl<E: Executor> fmt::Debug for SingleConnection<E> {
 
 crate::pool_executor!(
     async,
+    unstreamed,
     [E: TxConnection + Sync + 'static]
     SingleConnection<E>,
     |pool| &pool.dialect
@@ -229,5 +237,24 @@ where
             size: 1,
             idle: u32::from(self.conn.try_lock().is_some()),
         }
+    }
+}
+
+impl<E> Portal for SingleConnection<E>
+where
+    E: TxConnection + Portal + Sync + 'static,
+{
+    type Cursor<'c>
+        = PoolCursor<'c, Self>
+    where
+        Self: 'c;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, E::Error> {
+        Ok(PoolCursor::new(self, statement, expect, batch))
     }
 }

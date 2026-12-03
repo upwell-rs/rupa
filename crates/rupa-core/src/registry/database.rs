@@ -2,19 +2,22 @@
 
 use std::fmt;
 use std::future::Future;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 #[cfg(feature = "sync")]
 use crate::asynchronous::Blocking;
 use crate::asynchronous::{
-    BoxExecutor, BoxTx, Executor, Pool, SingleConnection, Transactional, TxConnection,
+    BoxExecutor, BoxTx, Executor, Pool, Portal, SingleConnection, Transactional, TxConnection,
 };
+use crate::connection::DynPortal;
 use crate::dialect::{Dialect, DynDialect};
-use crate::error::DatabaseError;
+use crate::error::{DatabaseError, TxError};
 use crate::exec::{Awaited, BoxFuture, Engine, ExecError, Outcome};
 use crate::ir::Statement;
 use crate::pool::PoolStatus;
 use crate::query::Expect;
+use crate::row::AsyncRowCursor;
 #[cfg(feature = "sync")]
 use crate::sync::TxConnection as SyncTxConnection;
 use crate::tx::TxOptions;
@@ -31,6 +34,7 @@ trait DynPool: Send + Sync {
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>>;
     fn begin_dyn(&self, options: TxOptions)
     -> BoxFuture<'_, Result<BoxTx<'static>, DatabaseError>>;
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>>;
 }
 
 impl<P> DynPool for P
@@ -71,6 +75,10 @@ where
                 .map_err(ExecError::into_error)?;
             Ok(BoxTx::new(tx))
         })
+    }
+
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Executor::portal(self)
     }
 }
 
@@ -177,6 +185,10 @@ impl Executor for Database {
     ) -> Result<Outcome, DatabaseError> {
         self.pool.execute_dyn(statement, expect).await
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.pool.portal_dyn()
+    }
 }
 
 /// A transaction owns its pooled connection, so it is `'static` (e.g. for a
@@ -190,5 +202,28 @@ impl Transactional for Database {
         options: TxOptions,
     ) -> impl Future<Output = Result<BoxTx<'static>, DatabaseError>> + Send {
         self.pool.begin_dyn(options)
+    }
+}
+
+/// A streamed result checks a connection out of the erased pool and holds
+/// it until it is dropped, read through a boxed cursor. A pool that doesn't
+/// stream (a `SingleConnection` or `Blocking` one) fails with
+/// [`TxError::CannotStream`].
+impl Portal for Database {
+    type Cursor<'c>
+        = Box<dyn AsyncRowCursor<Error = DatabaseError> + 'c>
+    where
+        Self: 'c;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, DatabaseError> {
+        self.pool
+            .portal_dyn()
+            .ok_or(TxError::CannotStream)?
+            .cursor_dyn(statement, expect, batch)
     }
 }

@@ -93,18 +93,18 @@ pub trait Connection {
         options: TxOptions,
     ) -> impl Future<Output = Result<Self::Tx<'_>, Self::Error>> + Send;
 
-    /// This connection as a sync [`DynPortal`]: `Some` for a sync
-    /// transaction or checked-out connection (its `sync::Executor::portal`),
-    /// `None` for a pool, `Database`, `BoxExecutor` and every async
-    /// connection. What a sync repository trait's streamed methods read.
+    /// This connection as a sync [`DynPortal`] (its
+    /// `sync::Executor::portal`): `Some` for a sync connection, pool or
+    /// transaction, `None` for every async connection. What a sync
+    /// repository trait's streamed methods read.
     #[cfg(feature = "sync")]
     fn sync_portal(&self) -> Option<&dyn DynPortal<Immediate>>;
 
-    /// This connection as an async [`DynPortal`]: `Some` for an async
-    /// transaction or checked-out connection (its
-    /// `asynchronous::Executor::portal`), `None` for a pool, `Database`,
-    /// `BoxExecutor`, `Blocking` and every sync connection, whose cursor is
-    /// not `Send`. What an async repository trait's streamed methods read.
+    /// This connection as an async [`DynPortal`] (its
+    /// `asynchronous::Executor::portal`): `Some` for an async connection,
+    /// pool or transaction that streams, `None` for `Blocking`, a
+    /// `SingleConnection` and every sync connection, whose cursor is not
+    /// `Send`. What an async repository trait's streamed methods read.
     #[cfg(feature = "async")]
     fn async_portal(&self) -> Option<&dyn DynPortal<Awaited>>;
 }

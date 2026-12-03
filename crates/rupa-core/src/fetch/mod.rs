@@ -36,8 +36,12 @@
 //! result, so nothing deadlocks. A statement that had already started on
 //! another thread or task finishes first: the result waits for it before it
 //! sends anything. A connection shared between threads fails their statements
-//! too, so stream on a transaction or a checked-out connection. Pools do not
-//! stream themselves (`query.execute(&pool.begin()?)` does).
+//! too, so stream on a transaction or a checked-out connection.
+//!
+//! A pool streams on a connection it checks out for the result, on its first
+//! read, so its results are never busy: each has its own connection, and the
+//! pool's other statements run on others. A stream holds its pool connection
+//! until it's dropped.
 //!
 //! # Errors are items
 //!
