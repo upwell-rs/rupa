@@ -149,6 +149,11 @@ pub(crate) fn join_body(
         b = quote!(#b.offset(#o));
     }
 
+    if let Some(p) = &attr.page {
+        let p = ctx.param(p)?;
+        b = quote!(#b.page(#p));
+    }
+
     check_all_used(&ctx.used, sig)?;
     Ok(match (shape, tuple, row) {
         (Shape::Bool, ..) => quote!(#b.exists()),

@@ -126,7 +126,7 @@ pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{
     BytesTooLong, CanDelete, CanGet, CanInsert, CanUpdateColumns, CastTarget, Column, Connection,
     DynRepository, Dynamic, Entity, Expr, ExprOps, Filter, FromRow, IdArg, Insertable, JoinFilter,
-    Json, JsonKind, KeyError, KeyReference, Keyed, NoKey, Order, Query, Reference, Relation,
+    Json, JsonKind, KeyError, KeyReference, Keyed, NoKey, Order, Page, Query, Reference, Relation,
     Scalar, SqlType, Text, TooLong, UniqueKey, Updatable, Upserted, Value, VarBinary, VarChar,
     bind, delete, excluded, get, insert, json, raw, select, update,
 };

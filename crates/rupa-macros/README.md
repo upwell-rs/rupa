@@ -147,6 +147,9 @@ match_none`, `is_null`, `with = path`, `flatten`); an unset field adds no
 condition, and a filter with none set is `TRUE`. In `#[query]`, a `$param`
 used as a whole condition is such a filter, borrowed. See `docs/filters.md`.
 
+`#[query]` pages with `page = $p`, a `Page`: its limit and offset together,
+so it takes no `limit` or `offset`.
+
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes
 and comments. Backslashes immediately before a closing or escaped quote are
 rejected because their meaning depends on the database and session settings.

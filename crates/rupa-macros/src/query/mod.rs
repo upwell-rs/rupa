@@ -5,6 +5,7 @@
 //!
 //! ```text
 //! #[query(filter = <expr>, order_by = field [asc|desc], .., limit = n|$p, offset = n|$p)]
+//! #[query(order_by = .., page = $page)]               // Page: limit and offset
 //! #[query(sql = "SELECT .. WHERE email = $email")]
 //! #[query(entity = Type, filter = ..)]        // when R does not name the entity (bool)
 //! #[query(left_join = Order on Order::user_id == User::id, filter = User::active)]
@@ -194,6 +195,11 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
         if let Some(o) = &attr.offset {
             let o = count(&mut ctx, o)?;
             b = quote!(#b.offset(#o));
+        }
+
+        if let Some(p) = &attr.page {
+            let p = ctx.param(p)?;
+            b = quote!(#b.page(#p));
         }
 
         check_all_used(&ctx.used, sig)?;

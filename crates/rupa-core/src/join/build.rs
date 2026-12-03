@@ -13,6 +13,7 @@ use crate::expr::Expr;
 use crate::filter::JoinFilter;
 use crate::ir::{ColumnRef, ExprNode, FromClause, Join, JoinKind, Select, SourceId, Statement};
 use crate::order::Order;
+use crate::page::Page;
 use crate::query::{Expect, Query, RowsResult};
 use crate::scope::{InJoin, WithinJoin};
 
@@ -293,6 +294,11 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     pub fn offset(mut self, n: u64) -> Self {
         self.select.offset = Some(count_param(n));
         self
+    }
+
+    /// Returns one [`Page`]: its `limit` rows after its `offset`.
+    pub fn page(self, page: Page) -> Self {
+        self.limit(page.limit).offset(page.offset)
     }
 
     /// Builds with the result shape taken from `Res`.

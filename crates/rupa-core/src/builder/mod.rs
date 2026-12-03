@@ -2,6 +2,7 @@
 
 mod delete;
 mod insert;
+mod paging;
 mod raw;
 mod select;
 mod update;

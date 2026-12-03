@@ -283,6 +283,7 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_a_column_of_another_table_is_refused,
         case_filter_struct_fields,
         case_filter_struct_over_a_join,
+        case_offset_pages,
     );
     cases!(
         joins:

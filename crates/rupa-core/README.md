@@ -88,6 +88,7 @@ typed `ConflictError` before any backend sees the statement. See
 - `filter` holds `Filter` and `JoinFilter`, what `#[derive(Filter)]`
   implements: a struct of optional criteria as one condition, `TRUE` when
   none is set, which the builders leave out of `WHERE`.
+- `page` holds `Page`, an offset page: a limit and an offset.
 - `key` holds `IdArg`, the keys by-id lookups accept: the id, or a borrowed
   form of it (`&str`, `&[u8]`, a tuple of keys). A key its id cannot hold
   refuses the query with `ResultError::Key` before it runs.

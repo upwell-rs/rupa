@@ -184,6 +184,9 @@ pub struct UserFilter {
 
 #[query(filter = $filter && active == true, order_by = id)]
 fn search(filter: &UserFilter) -> Vec<User>;
+
+#[query(filter = $filter, order_by = id, page = $page)]
+fn users_page(filter: &UserFilter, page: Page) -> Vec<User>;
 ```
 
 See [rupa, Diesel and SeaORM](docs/comparison.md) for the same tasks side by

@@ -38,6 +38,7 @@ pub mod join;
 pub mod key;
 pub mod lock;
 pub mod order;
+pub mod page;
 pub mod pool;
 #[cfg(any(feature = "sync", feature = "async"))]
 mod portal;
@@ -186,6 +187,7 @@ pub use join::{
 };
 pub use key::{IdArg, KeyError, KeyWriter};
 pub use order::Order;
+pub use page::Page;
 pub use pool::{PoolStatus, Pooled};
 pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult, Upserted};
 #[cfg(all(feature = "dynamic", feature = "async"))]
@@ -204,7 +206,7 @@ pub use varchar::{TooLong, VarChar};
 pub mod prelude {
     pub use crate::exec::ExecuteRows as _;
     pub use crate::{
-        Column, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr, Json, JsonKind,
+        Column, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr, Json, JsonKind, Page,
         Query, Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get, insert, raw,
         select, update,
     };

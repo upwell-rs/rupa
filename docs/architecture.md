@@ -714,6 +714,11 @@ let `join::<B>()` infer the condition (`join/relation.rs`). A derived
 `JoinFilter` (`filter.rs`) reads each column through the source of its
 entity, found by type (`Has<E, At<P>>`), the way `on!` does.
 
+## Pages
+
+`Page` (`page.rs`) is a limit and an offset; `.page(page)` on the select and
+join builders sets both.
+
 ## Upserts
 
 `insert::<E>().value(&row).on_conflict(..)` (`builder/upsert.rs`) sets

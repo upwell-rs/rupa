@@ -123,3 +123,23 @@ A `with` function's condition reads its entity's columns without a source, so
 a filter with a `with` field works in a join only when its entity is the
 join's first source. A plain filter cannot flatten a join filter; derive the
 outer filter with the joined field instead.
+
+## Offset pages
+
+`Page { limit, offset }` is a `LIMIT` and an `OFFSET` taken together.
+`Page::first(20)`, `Page::number(3, 20)` (pages count from 1) and
+`page.next()` build them; `.page(page)` on a builder and `page = $p` in
+`#[query]` apply one.
+
+```rust
+let rows = select::<Book>().order_by(Book::ID.asc()).page(Page::number(3, 20)).all();
+
+#[query(filter = $filter, order_by = id, page = $page)]
+fn search(filter: &BookFilter, page: Page) -> Vec<Book>;
+```
+
+Offset pages are only stable over an `order_by` that ends in a unique key,
+and the database still reads every skipped row. `page` replaces `limit` and
+`offset`; `#[query]` refuses them together. A page with the total row count
+(`Paged<T>`) needs window functions and comes later.
+
