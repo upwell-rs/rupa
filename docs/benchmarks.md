@@ -4,6 +4,10 @@ Criterion benchmarks live in [`crates/rupa-bench`](../crates/rupa-bench)
 (not published). They measure rupa's own cost: building and rendering
 queries, the executor and repository layers, pools, and type erasure.
 
+What the numbers are aiming for, and the rules a hot-path change follows,
+are in [`design/performance.md`](design/performance.md): the default path
+does no more work than hand-written driver code.
+
 ```sh
 cargo bench -p rupa-bench                               # everything except Postgres
 cargo bench -p rupa-bench --bench execute -- sqlite     # one group (a regex filter)
