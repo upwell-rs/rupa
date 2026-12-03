@@ -1,5 +1,6 @@
 //! `#[derive(Aggregate)]`: a struct a grouped select decodes into, one per
-//! group, with each field a grouping key or an aggregate.
+//! group, with each field a grouping key, a column the grouped primary key
+//! of its table determines (`#[from(..)]`), or an aggregate.
 //!
 //! ```ignore
 //! #[derive(Aggregate)]
@@ -18,7 +19,8 @@
 //! from the source of its entity in `R` (`PartOf`), as `#[derive(Joined)]`
 //! finds it; and a handle per field (`BooksPerAuthor::BOOKS`) for
 //! `having` and `order_by`. A field whose type isn't the expression's
-//! fails to compile; a key of a left-joined entity must be an `Option`.
+//! fails to compile; a key or column of a left-joined entity must be an
+//! `Option`.
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
@@ -33,6 +35,9 @@ use crate::model::{self, column_path, const_ident, option_inner};
 enum Kind {
     /// `#[group_by(Entity::COLUMN)]`
     Key,
+    /// `#[from(Entity::COLUMN)]`: read as is, not grouped by; valid when
+    /// its table's primary key is grouped.
+    Column,
     /// `#[count]`: `COUNT(*)`.
     Rows,
     /// `#[count(..)]`, `#[sum(..)]`, ..: the function building it.
@@ -55,8 +60,9 @@ struct Part<'input> {
     target: Option<Target>,
 }
 
-const FUNCTIONS: [&str; 7] = [
+const FUNCTIONS: [&str; 8] = [
     "group_by",
+    "from",
     "count",
     "count_distinct",
     "sum",
@@ -110,6 +116,7 @@ fn part(field: &syn::Field) -> syn::Result<Part<'_>> {
                 ));
             }
             "group_by" => (Kind::Key, Some(attr.parse_args_with(target)?)),
+            "from" => (Kind::Column, Some(attr.parse_args_with(target)?)),
             _ => (
                 Kind::Aggregate(Ident::new(name, attr.path().span())),
                 Some(attr.parse_args_with(target)?),
@@ -119,7 +126,7 @@ fn part(field: &syn::Field) -> syn::Result<Part<'_>> {
         if found.replace((kind, target)).is_some() {
             return Err(syn::Error::new_spanned(
                 attr,
-                "a field is one grouping key or one aggregate",
+                "a field is one grouping key, one column or one aggregate",
             ));
         }
     }
@@ -127,7 +134,7 @@ fn part(field: &syn::Field) -> syn::Result<Part<'_>> {
     let (kind, target) = found.ok_or_else(|| {
         syn::Error::new(
             ident.span(),
-            "say what this field holds: `#[group_by(Entity::COLUMN)]`, or an aggregate (`#[count]`, `#[count(..)]`, `#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`, `#[min(..)]`, `#[max(..)]`)",
+            "say what this field holds: `#[group_by(Entity::COLUMN)]`, `#[from(Entity::COLUMN)]` (a column its grouped primary key determines), or an aggregate (`#[count]`, `#[count(..)]`, `#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`, `#[min(..)]`, `#[max(..)]`)",
         )
     })?;
 
@@ -195,7 +202,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
                 let entity = &target.entity;
 
                 bounds.push(quote_spanned!(entity.span()=> #row: #ms::PartOf<#entity, #at, #kind>));
-                if matches!(part.kind, Kind::Key) {
+                if matches!(part.kind, Kind::Key | Kind::Column) {
                     let shape = if option_inner(ty).is_some() {
                         quote!(#ms::Opt)
                     } else {
@@ -226,10 +233,13 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
                 #ms::output_field::<#ty, Self>(#name);
         });
         match &part.kind {
-            Kind::Key => {
+            Kind::Key | Kind::Column => {
                 let key = quote_spanned!(ty.span()=> #ms::group_key(#column, #source));
 
-                keys.push(key.clone());
+                if matches!(part.kind, Kind::Key) {
+                    keys.push(key.clone());
+                }
+
                 projection.push(key);
                 reads.push(quote_spanned! {ty.span()=>
                     let #fi: #ty = #ms::ReadAs::<#ty>::read_as(&#column, row, index)?;

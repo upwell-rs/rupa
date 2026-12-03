@@ -54,6 +54,10 @@ pub(crate) struct Writer<'a> {
     /// the existing row's columns (the target's alias, or MySQL's table
     /// name), which would otherwise be ambiguous with the proposed row's.
     existing: Option<&'static str>,
+    /// Set while writing a `HAVING` outside its aggregates, where the
+    /// dialect doesn't read determined columns as they are: the columns to
+    /// write as `MIN(..)`.
+    determined: Vec<ColumnRef>,
 }
 
 impl<'a> Writer<'a> {
@@ -70,6 +74,7 @@ impl<'a> Writer<'a> {
             ddl: None,
             excluded: None,
             existing: None,
+            determined: Vec::new(),
         }
     }
 
@@ -200,7 +205,14 @@ impl<'a> Writer<'a> {
 
         if let Some(having) = &s.having {
             self.sql.push_str(" HAVING ");
-            self.expr(having, prec::ANY)?;
+            if !self.syntax.having_reads_determined_columns() {
+                self.determined = s.determined_in_having();
+            }
+
+            let written = self.expr(having, prec::ANY);
+
+            self.determined.clear();
+            written?;
         }
 
         for (i, o) in s.order_by.iter().enumerate() {
@@ -417,6 +429,12 @@ impl<'a> Writer<'a> {
             return Err(RenderError::UnknownSource(c.source));
         }
 
+        let determined = self.determined.contains(&c);
+
+        if determined {
+            out.push_str("MIN(");
+        }
+
         if let Some(table) = self.existing {
             self.syntax.quote_ident(table, out);
             out.push('.');
@@ -426,6 +444,10 @@ impl<'a> Writer<'a> {
         }
 
         self.syntax.quote_ident(c.name, out);
+        if determined {
+            out.push(')');
+        }
+
         Ok(())
     }
 

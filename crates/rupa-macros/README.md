@@ -159,7 +159,9 @@ aggregate struct; without a limit it is every row from the offset on. It
 takes no `after` or `count`.
 
 `#[derive(Aggregate)]` declares one row per group: each field is a
-grouping key (`#[group_by(Author::NAME)]`) or an aggregate (`#[count]`,
+grouping key (`#[group_by(Author::NAME)]`), a column its table's grouped
+primary key determines (`#[from(Author::NAME)]` beside
+`#[group_by(Author::ID)]`), or an aggregate (`#[count]`,
 `#[count(E::COL)]`, `#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`,
 `#[min(..)]`, `#[max(..)]`), and a field whose type is not the expression's
 fails to compile. Each field gets a handle (`BooksPerAuthor::BOOKS`) that

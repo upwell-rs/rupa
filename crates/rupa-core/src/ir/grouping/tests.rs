@@ -182,3 +182,84 @@ fn writes_refuse_aggregates() {
         misplaced(AggregateFn::Count, Clause::Write)
     );
 }
+
+#[test]
+fn a_grouped_primary_key_determines_its_tables_columns() {
+    const ID: &[&str] = &["id"];
+    const A_B: &[&str] = &["a", "b"];
+    const BOOKS_BY_ID: TableRef = TableRef::new("books").with_primary_key(&ID);
+    const AUTHORS: TableRef = TableRef::new("authors").with_primary_key(&ID);
+    const PAIRS: TableRef = TableRef::new("pairs").with_primary_key(&A_B);
+    let at = |source, name| ExprNode::Column(ColumnRef::of(SourceId(source), name));
+    let joined = |group_by, projection| Select {
+        from: FromClause::Join {
+            base: BOOKS_BY_ID,
+            joins: vec![Join {
+                kind: JoinKind::Left,
+                table: AUTHORS,
+                on: ExprNode::Binary(
+                    BinOp::Eq,
+                    Box::new(at(1, "id")),
+                    Box::new(at(0, "author_id")),
+                ),
+            }],
+        },
+        group_by,
+        ..select(projection)
+    };
+    let ungrouped = |column, source| {
+        Err(SourceError::UngroupedColumn {
+            column,
+            row_source: SourceId(source),
+        })
+    };
+    let by_id = Select {
+        from: FromClause::Table(BOOKS_BY_ID),
+        group_by: vec![col("id")],
+        having: Some(gt(col("pages"), 1)),
+        order_by: vec![OrderBy {
+            expr: col("title"),
+            direction: Direction::Asc,
+        }],
+        ..select(vec![col("title"), count(col("id"))])
+    };
+    let unknown_key = Select {
+        group_by: vec![col("id")],
+        ..select(vec![col("title")])
+    };
+    let pair = |group_by| Select {
+        from: FromClause::Table(PAIRS),
+        group_by,
+        ..select(vec![col("label")])
+    };
+
+    assert_eq!(check(by_id), Ok(()));
+    assert_eq!(check(unknown_key), ungrouped("title", 0));
+    assert_eq!(check(pair(vec![col("a")])), ungrouped("label", 0));
+    assert_eq!(check(pair(vec![col("b"), col("a")])), Ok(()));
+    assert_eq!(
+        check(joined(
+            vec![at(1, "id")],
+            vec![at(1, "name"), count(at(0, "id"))]
+        )),
+        Ok(())
+    );
+    assert_eq!(
+        check(joined(vec![at(1, "id")], vec![at(0, "title")])),
+        ungrouped("title", 0)
+    );
+    assert_eq!(
+        check(joined(
+            vec![at(0, "id")],
+            vec![at(0, "title"), at(1, "name")]
+        )),
+        ungrouped("name", 1)
+    );
+    assert_eq!(
+        check(joined(
+            vec![at(0, "id"), at(1, "id")],
+            vec![at(0, "title"), at(1, "name")]
+        )),
+        Ok(())
+    );
+}

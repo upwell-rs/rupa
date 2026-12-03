@@ -2,7 +2,7 @@
 //! with the sources ([`Statement::check_sources`](super::Statement::check_sources)),
 //! the same way for every backend.
 
-use super::{AggregateArg, ExprNode, FromClause, Select};
+use super::{AggregateArg, ColumnRef, ExprNode, FromClause, Select, SourceId};
 use crate::error::{Clause, SourceError};
 
 impl ExprNode {
@@ -162,13 +162,67 @@ impl Select {
             .try_for_each(|node| self.grouped(node))
     }
 
-    /// Refuses a column `node` reads outside an aggregate and a key.
+    /// Whether the keys hold every column of `source`'s primary key, so
+    /// that each group has one row of that source's table and reads any of
+    /// its columns: PostgreSQL's functional dependence on a primary key.
+    fn keyed(&self, source: SourceId) -> bool {
+        let Some(table) = self.from.source(source) else {
+            return false;
+        };
+
+        !table.primary_key.is_empty()
+            && table.primary_key.iter().all(|name| {
+                self.group_by.iter().any(|key| {
+                    matches!(key, ExprNode::Column(column) if column.source == source && column.name == *name)
+                })
+            })
+    }
+
+    /// The columns `HAVING` reads outside its aggregates and grouping
+    /// keys: those a grouped primary key determines. MySQL resolves a
+    /// `HAVING` column outside an aggregate against the select list and the
+    /// keys only, so it reads these as `MIN(..)`: every row of the group
+    /// holds the same value of each.
+    pub fn determined_in_having(&self) -> Vec<ColumnRef> {
+        let mut columns = Vec::new();
+
+        if let Some(having) = &self.having {
+            self.determined(having, &mut columns);
+        }
+
+        columns
+    }
+
+    fn determined(&self, node: &ExprNode, columns: &mut Vec<ColumnRef>) {
+        if self.group_by.contains(node) {
+            return;
+        }
+
+        match node {
+            ExprNode::Column(column) | ExprNode::JsonPath { column, .. } => columns.push(*column),
+            ExprNode::Aggregate(_) => {}
+            _ => {
+                let _ = node.try_children(|child| {
+                    self.determined(child, columns);
+                    Ok::<(), ()>(())
+                });
+            }
+        }
+    }
+
+    /// Refuses a column `node` reads outside an aggregate, a key, and a
+    /// table whose primary key is grouped.
     fn grouped(&self, node: &ExprNode) -> Result<(), SourceError> {
         if self.group_by.contains(node) {
             return Ok(());
         }
 
         match node {
+            ExprNode::Column(column) | ExprNode::JsonPath { column, .. }
+                if self.keyed(column.source) =>
+            {
+                Ok(())
+            }
             ExprNode::Column(column) | ExprNode::JsonPath { column, .. } => {
                 Err(SourceError::UngroupedColumn {
                     column: column.name,

@@ -56,3 +56,5 @@ $1 = I64(3)
 ---
 SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" HAVING COUNT(DISTINCT "t1"."id") > $1) AS "counted"
 $1 = I64(1)
+---
+SELECT "t1"."id", "t1"."name", COUNT("t0"."id") FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" GROUP BY "t1"."id" ORDER BY "t1"."name" DESC

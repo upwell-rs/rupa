@@ -33,8 +33,9 @@ pub(crate) struct UnitScope<'s, 'a> {
 }
 
 impl Scope for UnitScope<'_, '_> {
-    /// A group's column is a grouping key's, the same on every row of the
-    /// group ([`Statement::check_sources`] refuses any other), so the first
+    /// A group's column is a grouping key's, or one of a table whose
+    /// primary key is grouped, the same on every row of the group
+    /// ([`Statement::check_sources`] refuses any other), so the first
     /// row's.
     ///
     /// [`Statement::check_sources`]: rupa_core::ir::Statement::check_sources

@@ -95,7 +95,11 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         }
 
         impl #ms::Relation for #ident {
-            const TABLE: #ms::TableRef = #ms::TableRef { schema: #schema, name: #table };
+            const TABLE: #ms::TableRef = #ms::TableRef {
+                schema: #schema,
+                name: #table,
+                primary_key: &<Self as #ms::Relation>::ID_COLUMNS,
+            };
             const ID_COLUMNS: &'static [&'static str] = &[#(#id_columns),*];
             const COLUMNS: &'static [#ms::ColumnMeta] = &[#(#metas),*];
             #unique_keys
