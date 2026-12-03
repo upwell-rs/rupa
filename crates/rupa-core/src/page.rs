@@ -1,4 +1,7 @@
 //! Offset pagination: [`Page`], a `LIMIT` and an `OFFSET` taken together.
+//!
+//! For long or changing result sets, keyset pagination
+//! ([`cursor`](crate::cursor)) is cheaper and stable under inserts.
 
 /// One page of an ordered result: at most [`limit`](Self::limit) rows,
 /// after skipping [`offset`](Self::offset). Pages are only stable over an

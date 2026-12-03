@@ -15,6 +15,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
+use crate::cursor::{CursorError, Keyset};
 use crate::entity::FromRow;
 use crate::error::{ResultError, RowError};
 use crate::fetch::{Batch, Rows};
@@ -109,6 +110,8 @@ pub struct Query<R> {
     expect: Expect,
     refused: Option<KeyError>,
     batch: Option<NonZeroUsize>,
+    keyset: Option<Box<Keyset>>,
+    cursor_refused: Option<CursorError>,
     _r: PhantomData<fn() -> R>,
 }
 
@@ -116,6 +119,8 @@ impl<R> Clone for Query<R> {
     fn clone(&self) -> Self {
         Self {
             batch: self.batch,
+            keyset: self.keyset.clone(),
+            cursor_refused: self.cursor_refused.clone(),
             ..Self::new(self.statement.clone(), self.expect).refusing(self.refused.clone())
         }
     }
@@ -129,6 +134,8 @@ impl<R> fmt::Debug for Query<R> {
             .field("statement", &self.statement)
             .field("refused", &self.refused)
             .field("batch", &self.batch)
+            .field("keyset", &self.keyset)
+            .field("cursor_refused", &self.cursor_refused)
             .finish()
     }
 }
@@ -140,8 +147,29 @@ impl<R> Query<R> {
             expect,
             refused: None,
             batch: None,
+            keyset: None,
+            cursor_refused: None,
             _r: PhantomData,
         }
+    }
+
+    /// A keyset-paginated query: its pages decode with `keyset`, or it is
+    /// refused with `refused`.
+    pub(crate) fn paginated(
+        mut self,
+        keyset: Option<Keyset>,
+        refused: Option<CursorError>,
+    ) -> Self {
+        self.keyset = keyset.map(Box::new);
+        self.cursor_refused = refused;
+        self
+    }
+
+    /// The sort keys a [`CursorPage`](crate::cursor::CursorPage) decodes
+    /// with. Not public API.
+    #[doc(hidden)]
+    pub fn keyset(&self) -> Option<&Keyset> {
+        self.keyset.as_deref()
     }
 
     /// The same statement, labelled with another result type, streamed in
@@ -152,6 +180,8 @@ impl<R> Query<R> {
             expect: Expect::Many,
             refused: self.refused,
             batch,
+            keyset: None,
+            cursor_refused: self.cursor_refused,
             _r: PhantomData,
         }
     }
@@ -169,14 +199,19 @@ impl<R> Query<R> {
         self.refused.as_ref()
     }
 
-    /// Fails with [`ResultError::Key`] if the query is [refused](Self::refused).
+    /// Fails with [`ResultError::Key`] if the query is [refused](Self::refused),
+    /// and with [`ResultError::Cursor`] if its cursor or sort keys were.
     /// [`Query::execute`] and every runner in rupa check it before they send
     /// the statement; code that runs [`statement`](Self::statement) itself
     /// should too.
     pub fn ensure_runnable(&self) -> Result<(), ResultError> {
-        match &self.refused {
+        if let Some(error) = &self.refused {
+            return Err(ResultError::Key(error.clone()));
+        }
+
+        match &self.cursor_refused {
             None => Ok(()),
-            Some(error) => Err(ResultError::Key(error.clone())),
+            Some(error) => Err(ResultError::Cursor(error.clone())),
         }
     }
 
@@ -250,7 +285,7 @@ impl<T: FromRow + Send> Query<Vec<T>> {
 impl<R: QueryResult> Query<R> {
     /// Shapes executor output into `R`.
     pub fn decode(&self, output: Output<'_>) -> Result<R, ResultError> {
-        R::from_output(output)
+        R::from_output_in(output, self.keyset())
     }
 }
 
@@ -270,6 +305,16 @@ pub enum Output<'a> {
 pub trait QueryResult: Sized {
     /// Shapes executor output into `Self`.
     fn from_output(output: Output<'_>) -> Result<Self, ResultError>;
+
+    /// Shapes executor output into `Self`, given the sort keys of a
+    /// keyset-paginated query. Only a [`CursorPage`](crate::cursor::CursorPage)
+    /// reads them. Not public API.
+    #[doc(hidden)]
+    fn from_output_in(output: Output<'_>, keyset: Option<&Keyset>) -> Result<Self, ResultError> {
+        let _ = keyset;
+
+        Self::from_output(output)
+    }
 }
 
 /// Result types for row-returning statements.

@@ -4,6 +4,7 @@ use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
 use crate::capability::CanGet;
+use crate::cursor::{CursorError, Position};
 use crate::entity::Entity;
 use crate::expr::IntoExpr;
 use crate::fetch::{Batch, Rows};
@@ -26,6 +27,7 @@ pub fn select<E: Entity>() -> SelectBuilder<E> {
             limit: None,
             offset: None,
         },
+        after: None,
         _e: PhantomData,
     }
 }
@@ -37,6 +39,7 @@ pub fn select<E: Entity>() -> SelectBuilder<E> {
 /// [`batched`](Self::batched).
 pub struct SelectBuilder<E> {
     pub(crate) select: Select,
+    pub(crate) after: Option<Result<Position, CursorError>>,
     _e: PhantomData<fn() -> E>,
 }
 

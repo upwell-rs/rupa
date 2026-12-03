@@ -154,6 +154,13 @@ pub(crate) fn join_body(
         b = quote!(#b.page(#p));
     }
 
+    if let Some(after) = &attr.after {
+        return Err(syn::Error::new(
+            after.span(),
+            "cursor pages read one entity; a joined query pages with `page` or `limit` and `offset`",
+        ));
+    }
+
     check_all_used(&ctx.used, sig)?;
     Ok(match (shape, tuple, row) {
         (Shape::Bool, ..) => quote!(#b.exists()),

@@ -65,7 +65,7 @@ pub async fn complete_unboxed<E: Executor + ?Sized, R: QueryResult>(
 
     let outcome = engine.execute(query.statement(), query.expect()).await?;
 
-    Ok(outcome.decode()?)
+    Ok(outcome.decode_for(&query)?)
 }
 
 /// Completes queries through a future: `execute` returns a boxed future of

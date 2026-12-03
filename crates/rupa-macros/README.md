@@ -149,8 +149,11 @@ its condition, an unset `Option` field adds none, and a filter that adds none
 is `TRUE`. In `#[query]`, a `$param`
 used as a whole condition is such a filter, borrowed. See `docs/filters.md`.
 
-`#[query]` pages with `page = $p`, a `Page`: its limit and offset together,
-so it takes no `limit` or `offset`.
+`#[query]` pages with `page = $p` (a `Page`: limit and offset) or with
+`after = $cursor` and `limit` on a `CursorPage<T>` result. A cursor page's
+`order_by` must hold the primary key or a unique key of `NOT NULL` columns;
+otherwise it is a compile error. `after` takes no `offset` or `page`, and a
+join pages with `page`.
 
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes
 and comments. Backslashes immediately before a closing or escaped quote are

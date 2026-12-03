@@ -320,5 +320,5 @@ where
 
     let outcome = connection.run(query.statement(), query.expect()).await?;
 
-    Ok(outcome.decode()?)
+    Ok(outcome.decode_for(&query)?)
 }
