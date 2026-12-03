@@ -86,6 +86,37 @@ nullable JSON for `Option` of a serde type, JSON for any other serde type.
 handles for a unit marker with no row type; schema builders and the `update`
 and `delete` statements need only a `Relation`.
 
+#### Table permissions and write shapes
+
+An entity is readable with `select` and nothing more until it opts in. What
+may be done to the table is a *table permission*, an option on
+`#[entity(..)]` that implements one marker trait (`rupa-core/src/permission.rs`).
+What a write looks like is a *write shape*, a derive on an input struct
+(`rupa-core/src/capability.rs`). Each has exactly one meaning:
+
+| declared | trait | means |
+|---|---|---|
+| `#[entity(get)]` | `CanGet` | rows may be fetched by id: `get::<E>(&id)`, `#[query(get)]` |
+| `#[entity(insert)]` | `CanInsert` | the table may be inserted into, through any `Insertable<E>` shape: `insert::<E>()`, upserts, `#[query(insert)]`, `#[query(upsert)]` |
+| `#[entity(update_columns)]` | `CanUpdateColumns` | columns may be set without a shape: `update::<E>().set(..)` / `.set_expr(..)`, an upsert's `do_update` / `do_update_set` |
+| `#[entity(delete)]` | `CanDelete` | rows may be deleted: by id, by entity value or filtered; `#[query(delete)]` |
+| `#[derive(Insertable)]` + `#[insertable(entity = E)]` | `Insertable<E>` | the struct is an insert shape for `E` |
+| `#[derive(Insertable)]` on `E` | `Insertable<E>` | `E` is an insert shape for itself: whole rows |
+| `#[derive(Updatable)]` + `#[updatable(entity = E)]` | `Updatable<E>` | the struct is a patch for `E`: keyed by its `#[id]` fields, or applied to a filter |
+| `#[derive(Updatable)]` on `E` | `Updatable<E>` | `E` is an update shape for itself: whole rows written back by id |
+
+Inserting needs both a shape and `insert`, so an append-only table filled by
+triggers stays read-only even when an `Insertable` exists for it. Updating
+through a shape (`update::<E>().one(&patch)`, `.apply(&patch)`,
+`#[query(update)]`) needs only the shape: declaring it is the opt-in to the
+columns it writes. `#[repository]` methods expand to the same builder calls,
+so `#[query(get / insert / update / delete / upsert)]` check the same
+permissions. A missing one fails to compile with a note naming the option to
+add. Writes are meant to go through subset shapes (`NewBook`, `BookPatch`);
+deriving `Insertable` or `Updatable` on the entity itself is for when the
+whole row really is the input. A `table!` marker has `insert`,
+`update_columns` and `delete`; its `as Row` form has all four.
+
 `#[repository]` (`rupa-macros/src/repository.rs`) emits the trait and one
 repository type, `UsersRepo<C>`, which holds a `Connection` `C`: here
 `&SqlitePool`, but equally a single connection, a transaction, or an `Arc`,

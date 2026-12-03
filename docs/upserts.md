@@ -53,7 +53,8 @@ insert::<Setting>().value(&row).on_conflict(Setting::KEY).do_nothing().returning
   **`do_update_set(..)`** takes assignments (`E::FIELD.to(value)`). The value
   can be another column (the existing row), `excluded(E::FIELD)` (the
   proposed row) or a bound value. Each assignment sees the row as it was
-  before the update. Both need `E: Updatable<E>`.
+  before the update. Both need the table's `update_columns` permission
+  (`#[entity(update_columns)]`); every upsert needs `insert`.
 - **`do_nothing()`** keeps the existing row.
 - `excluded(..)` is accepted only in an upsert's update, and only for a column
   the insert sets. Any other use fails with a typed `ConflictError`.
