@@ -29,7 +29,7 @@
 //!
 //! Tables must be registered (the moral equivalent of a migration) before use.
 //!
-//! Streamed results (`Portal::rows`, in both modes) read a snapshot: the
+//! Streamed results (`query.execute(&db)`, in both modes) read a snapshot: the
 //! statement is evaluated in full when the result opens, then decoded one
 //! row or batch at a time as the caller reads ([`SnapshotCursor`]). Unlike
 //! a real driver's, a memory result therefore does not bound memory use by

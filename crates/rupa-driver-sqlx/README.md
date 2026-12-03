@@ -16,7 +16,7 @@ With `migrations`, every enabled database's executor is a `rupa_migrate::asynchr
 
 ## Streaming
 
-`SqlxExecutor` (and its transactions and pooled connections) implements the async `Portal`: `rows` reads a result as it is polled, holding the connection until the stream is dropped; meanwhile other statements on it fail with `TxError::Busy`. On PostgreSQL, a `select` read in batches inside a transaction is fetched through a server-side cursor (`DECLARE`, `FETCH n`, `CLOSE`, shared with the native drivers in `rupa_sql::cursor`); everything else is read as sqlx reads it and grouped on the client. A stream dropped early owes nothing, except a declared cursor's `CLOSE`, which is sent before the next statement (see `SqlxCursor`).
+`SqlxExecutor` (and its transactions and pooled connections) implements the async `Portal`: a streamed query's `execute` reads a result as it is polled, holding the connection until the stream is dropped; meanwhile other statements on it fail with `TxError::Busy`. On PostgreSQL, a `select` read in batches inside a transaction is fetched through a server-side cursor (`DECLARE`, `FETCH n`, `CLOSE`, shared with the native drivers in `rupa_sql::cursor`); everything else is read as sqlx reads it and grouped on the client. A stream dropped early owes nothing, except a declared cursor's `CLOSE`, which is sent before the next statement (see `SqlxCursor`).
 
 ## Feature flags
 

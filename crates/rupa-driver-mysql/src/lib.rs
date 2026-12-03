@@ -107,7 +107,7 @@ pub fn found_rows(opts: impl Into<mysql::Opts>) -> mysql::OptsBuilder {
 
 /// Executes queries on a `mysql::Conn`, one statement at a time.
 ///
-/// It streams results too (`Portal::rows`, see [`MySqlCursor`]).
+/// It streams results too (`query.execute(&tx)` on a streamed query, see [`MySqlCursor`]).
 pub struct MySqlExecutor {
     conn: Mutex<mysql::Conn>,
     dialect: MySql,

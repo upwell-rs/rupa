@@ -10,7 +10,7 @@ Async Postgres executor and pool on tokio-postgres and deadpool.
 
 ## Streaming
 
-`PgExecutor` and its transactions stream query results (`tx.rows(query)`) through `PgCursor`; while one is open, other statements on the executor fail with `TxError::Busy` (statements already sent finish first).
+`PgExecutor` and its transactions stream query results (`query.execute(&tx)`) through `PgCursor`; while one is open, other statements on the executor fail with `TxError::Busy` (statements already sent finish first).
 
 | context | rows arrive |
 |---|---|

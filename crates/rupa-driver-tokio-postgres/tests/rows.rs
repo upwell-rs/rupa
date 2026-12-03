@@ -167,7 +167,11 @@ impl FromRow for Small {
 /// Postgres type, not the value.
 async fn a_column_read_failure_is_a_structured_row_error(exec: &PgExecutor) {
     async fn first(exec: &PgExecutor, sql: &'static str) -> Result<Small, PgError> {
-        let mut items = exec.rows(raw().sql(sql).rows::<Vec<Small>>().streamed());
+        let mut items = raw()
+            .sql(sql)
+            .rows::<Vec<Small>>()
+            .streamed()
+            .execute(&exec);
 
         items.next().await.expect("an item")
     }
@@ -210,7 +214,7 @@ async fn batches_in_a_transaction_use_a_server_cursor(exec: &PgExecutor, observe
     let tx = exec.begin().await.expect("begin");
 
     {
-        let mut open = tx.rows(notes_in_twos());
+        let mut open = notes_in_twos().execute(&tx);
         let first = open.next().await.expect("a first batch").expect("it reads");
 
         assert_eq!(first.len(), 2);
@@ -228,14 +232,14 @@ async fn batches_in_a_transaction_use_a_server_cursor(exec: &PgExecutor, observe
 
     assert_eq!(open_cursors(&tx).await, 0, "closed before the count");
 
-    let batches: Vec<_> = tx.rows(notes_in_twos()).collect().await;
+    let batches: Vec<_> = notes_in_twos().execute(&tx).collect().await;
 
     assert_eq!(batches.len(), 3);
     assert!(!exec.is_dirty(), "the last batch closed the cursor");
     assert_eq!(open_cursors(&tx).await, 0);
 
     {
-        let mut open = tx.rows(every_note());
+        let mut open = every_note().execute(&tx);
 
         open.next().await.expect("a first row").expect("it reads");
         assert!(
@@ -248,7 +252,7 @@ async fn batches_in_a_transaction_use_a_server_cursor(exec: &PgExecutor, observe
     tx.commit().await.expect("commit");
 
     {
-        let mut open = exec.rows(notes_in_twos());
+        let mut open = notes_in_twos().execute(&exec);
 
         open.next().await.expect("a first batch").expect("it reads");
         assert!(
@@ -263,7 +267,7 @@ async fn batches_in_a_transaction_use_a_server_cursor(exec: &PgExecutor, observe
 /// or rollback makes it unnecessary.
 async fn a_dropped_cursor_is_closed_by_the_next_statement(exec: &PgExecutor) {
     async fn drop_after_one_batch(e: &impl Portal) {
-        let mut open = e.rows(notes_in_twos());
+        let mut open = notes_in_twos().execute(&e);
 
         open.next().await.expect("a first batch").expect("it reads");
     }
@@ -329,7 +333,7 @@ async fn a_lazy_result_dropped_early_leaves_the_connection_clean(exec: &PgExecut
     };
 
     {
-        let mut open = exec.rows(many());
+        let mut open = many().execute(&exec);
 
         assert_eq!(
             open.next().await.expect("a row").expect("it reads"),
@@ -343,7 +347,7 @@ async fn a_lazy_result_dropped_early_leaves_the_connection_clean(exec: &PgExecut
         0,
         "the next statement reads its own answer"
     );
-    assert_eq!(exec.rows(many()).count().await, 100_000);
+    assert_eq!(many().execute(&exec).count().await, 100_000);
 }
 
 /// Five rows, the third of which divides by zero: Postgres fails while it
@@ -367,7 +371,7 @@ fn divided_by_zero<T>(item: &Result<T, PgError>) -> bool {
 async fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
     let query = || raw().sql(DIVIDES_BY_ZERO).rows::<Vec<Count>>();
     let buffered = query().execute(exec).await;
-    let lazy: Vec<_> = exec.rows(query().streamed()).collect().await;
+    let lazy: Vec<_> = query().streamed().execute(&exec).collect().await;
 
     assert!(divided_by_zero(&buffered), "{buffered:?}");
     assert!(lazy.last().is_some_and(divided_by_zero), "{lazy:?}");
@@ -378,7 +382,7 @@ async fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
     assert!(!exec.is_dirty(), "the failed result owes nothing");
 
     let tx = exec.begin().await.expect("begin");
-    let declared: Vec<_> = tx.rows(query().batches(TWO)).collect().await;
+    let declared: Vec<_> = query().batches(TWO).execute(&tx).collect().await;
 
     assert_eq!(declared.len(), 2, "one batch, then the error: {declared:?}");
     assert!(
@@ -417,7 +421,7 @@ async fn a_failed_fetch_is_the_drivers_error(exec: &PgExecutor, observer: &Obser
         .expect("create the view");
 
     let tx = exec.begin().await.expect("begin");
-    let mut open = tx.rows(select::<Quotient>().batches(TWO));
+    let mut open = select::<Quotient>().batches(TWO).execute(&tx);
     let first = open.next().await.expect("a first batch");
     let first_from = last_statement(observer).await;
     let failed = open.next().await.expect("the error is an item");

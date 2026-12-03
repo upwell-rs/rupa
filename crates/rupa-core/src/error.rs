@@ -143,7 +143,7 @@ pub enum TxError {
     /// transaction; nested transactions are savepoints.
     #[error("transaction options (isolation, read-only) cannot be set on a nested transaction")]
     OptionsOnNested,
-    /// A streamed result (`Portal::rows`) is still open on the connection,
+    /// A streamed result (`query.execute(&tx)` on a `Portal`) is still open on the connection,
     /// and nothing else runs on it until that result is dropped or read to
     /// the end. Not retryable as such: drop the result first, or stream on
     /// a connection of its own.

@@ -204,10 +204,11 @@ impl<R> Query<R> {
 }
 
 /// Streaming: the rows of a `Query<Vec<T>>` read one at a time or in
-/// batches while borrowing the connection, with a `Portal`'s `rows`. See
+/// batches while borrowing the connection, with `query.execute(&tx)` on a
+/// `Portal`. See
 /// [`fetch`](crate::fetch).
 impl<T: FromRow + Send> Query<Vec<T>> {
-    /// Streams the rows one at a time: run it with a `Portal`'s `rows` and get an
+    /// Streams the rows one at a time: run it with `query.execute(&tx)` and get an
     /// iterator (sync) or a stream (async) of `T`. Return it as
     /// `Query<impl Iterator<Item = T>>` or `Query<impl Stream<Item = T>>`.
     pub fn streamed(self) -> Query<Rows<T>> {

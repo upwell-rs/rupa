@@ -39,8 +39,8 @@ fn every_note() -> Query<impl Iterator<Item = Note> + Stream<Item = Note>> {
 }
 
 fn count<P: Portal>(portal: &P) -> usize {
-    portal
-        .rows(every_note())
+    every_note()
+        .execute(&portal)
         .collect::<Result<Vec<_>, _>>()
         .expect("every row reads")
         .len()
@@ -67,7 +67,7 @@ fn a_secured_transaction_streams_on_its_transaction() {
 #[test]
 fn the_busy_database_refuses_through_every_handle() {
     let db = db(2);
-    let mut open = db.rows(every_note());
+    let mut open = every_note().execute(&db);
 
     open.next().expect("a first row").expect("it reads");
 
@@ -89,7 +89,7 @@ fn a_checked_out_connection_streams() {
 
     pollster::block_on(async {
         let conn = pool.get().await.expect("checkout");
-        let mut notes = conn.rows(every_note());
+        let mut notes = every_note().execute(&conn);
         let mut titles = Vec::new();
 
         while let Some(note) = poll_fn(|cx| Pin::new(&mut notes).poll_next(cx)).await {
@@ -116,8 +116,8 @@ fn a_streamed_insert_returns_its_rows() {
         ])
         .returning::<Vec<Note>>()
         .batches(std::num::NonZeroUsize::MIN);
-    let batches: Vec<Vec<Note>> = db
-        .rows(inserted)
+    let batches: Vec<Vec<Note>> = inserted
+        .execute(&db)
         .collect::<Result<_, _>>()
         .expect("both rows insert");
 

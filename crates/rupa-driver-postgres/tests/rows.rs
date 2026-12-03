@@ -11,7 +11,7 @@ use postgres::error::SqlState;
 use rupa::TxError;
 use rupa::core::{ResultError, Row, SqlType, Value};
 use rupa::prelude::*;
-use rupa::sync::{Executor, Portal, Transaction, Transactional, TxConnection};
+use rupa::sync::{Executor, Transaction, Transactional, TxConnection};
 use rupa_conformance::{NewNote, Note, POSTGRES_DDL, SyncHarness, SyncPause};
 use rupa_driver_postgres::{PgError, PgExecutor};
 use testcontainers_modules::postgres::Postgres;
@@ -207,7 +207,7 @@ fn batches_in_a_transaction_use_a_server_cursor(
     let tx = exec.begin().expect("begin");
 
     {
-        let mut open = tx.rows(notes_in_twos());
+        let mut open = notes_in_twos().execute(&tx);
         let first = open.next().expect("a first batch").expect("it reads");
 
         assert_eq!(first.len(), 2);
@@ -227,8 +227,8 @@ fn batches_in_a_transaction_use_a_server_cursor(
         "dropping the stream closed its cursor"
     );
 
-    let batches: Vec<Vec<Note>> = tx
-        .rows(notes_in_twos())
+    let batches: Vec<Vec<Note>> = notes_in_twos()
+        .execute(&tx)
         .map(|b| b.expect("reads"))
         .collect();
 
@@ -236,7 +236,7 @@ fn batches_in_a_transaction_use_a_server_cursor(
     assert_eq!(open_cursors(&tx), 0, "the last batch closed the cursor");
 
     {
-        let mut open = tx.rows(every_note());
+        let mut open = every_note().execute(&tx);
 
         open.next().expect("a first row").expect("it reads");
         assert!(
@@ -249,7 +249,7 @@ fn batches_in_a_transaction_use_a_server_cursor(
     tx.commit().expect("the transaction stays usable");
 
     {
-        let mut open = exec.rows(notes_in_twos());
+        let mut open = notes_in_twos().execute(&exec);
 
         open.next().expect("a first batch").expect("it reads");
         assert!(
@@ -272,7 +272,7 @@ fn a_lazy_result_dropped_early_leaves_the_connection_clean(exec: &PgExecutor) {
     };
 
     {
-        let mut open = exec.rows(many());
+        let mut open = many().execute(&exec);
 
         assert_eq!(open.next().expect("a row").expect("it reads"), Count(1));
     }
@@ -283,7 +283,7 @@ fn a_lazy_result_dropped_early_leaves_the_connection_clean(exec: &PgExecutor) {
         "the next statement reads its own answer"
     );
     assert!(!exec.is_dirty());
-    assert_eq!(exec.rows(many()).count(), 100_000);
+    assert_eq!(many().execute(&exec).count(), 100_000);
 }
 
 /// Five rows, the third of which divides by zero: Postgres fails while it
@@ -307,7 +307,7 @@ fn divided_by_zero<T>(item: &Result<T, PgError>) -> bool {
 fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
     let query = || raw().sql(DIVIDES_BY_ZERO).rows::<Vec<Count>>();
     let buffered = query().execute(exec);
-    let lazy: Vec<_> = exec.rows(query().streamed()).collect();
+    let lazy: Vec<_> = query().streamed().execute(&exec).collect();
 
     assert!(divided_by_zero(&buffered), "{buffered:?}");
     assert!(lazy.last().is_some_and(divided_by_zero), "{lazy:?}");
@@ -318,7 +318,7 @@ fn a_failure_mid_stream_is_the_drivers_error(exec: &PgExecutor) {
     assert!(!exec.is_dirty(), "the failed result owes nothing");
 
     let tx = exec.begin().expect("begin");
-    let declared: Vec<_> = tx.rows(query().batches(TWO)).collect();
+    let declared: Vec<_> = query().batches(TWO).execute(&tx).collect();
 
     assert_eq!(declared.len(), 2, "one batch, then the error: {declared:?}");
     assert!(
@@ -356,7 +356,7 @@ fn a_failed_fetch_is_the_drivers_error(
     observer.batch_execute(QUOTIENTS).expect("create the view");
 
     let tx = exec.begin().expect("begin");
-    let mut open = tx.rows(select::<Quotient>().batches(TWO));
+    let mut open = select::<Quotient>().batches(TWO).execute(&tx);
     let first = open.next().expect("a first batch");
     let first_from = last_statement(observer, pid);
     let failed = open.next().expect("the error is an item");

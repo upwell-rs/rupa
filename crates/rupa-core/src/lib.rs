@@ -143,7 +143,9 @@ pub use error::{
 };
 #[cfg(feature = "async")]
 pub use exec::Awaited;
-pub use exec::{Completion, Engine, ExecError, Executed, Outcome};
+pub use exec::{
+    Completion, Engine, ExecError, ExecuteRows, Executed, Outcome, StreamCompletion, Streamed,
+};
 #[cfg(feature = "sync")]
 pub use exec::{Immediate, now};
 pub use expr::{
@@ -171,6 +173,7 @@ pub use varchar::{TooLong, VarChar};
 
 /// The names most code needs: `use rupa_core::prelude::*`.
 pub mod prelude {
+    pub use crate::exec::ExecuteRows as _;
     pub use crate::{
         Column, Deletable, Entity, Expr, ExprOps, FromRow, Gettable, Insertable, IntoExpr, Json,
         JsonKind, Query, Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get,

@@ -167,7 +167,11 @@ async fn a_column_read_failure_is_a_structured_row_error<DB: Backend>(exec: &Sql
         exec: &SqlxExecutor<DB>,
         sql: &'static str,
     ) -> Result<Small, SqlxError> {
-        let mut items = exec.rows(raw().sql(sql).rows::<Vec<Small>>().streamed());
+        let mut items = raw()
+            .sql(sql)
+            .rows::<Vec<Small>>()
+            .streamed()
+            .execute(&exec);
 
         items.next().await.expect("an item")
     }
@@ -209,7 +213,7 @@ async fn a_failure_mid_stream_is_the_drivers_error<DB: Backend>(
 ) {
     let query = || raw().sql(fails.sql).rows::<Vec<Count>>();
     let buffered = query().execute(exec).await;
-    let streamed: Vec<_> = exec.rows(query().streamed()).collect().await;
+    let streamed: Vec<_> = query().streamed().execute(&exec).collect().await;
 
     assert_eq!(
         database_code(&buffered).as_deref(),
@@ -243,7 +247,7 @@ async fn a_failure_mid_stream_is_the_drivers_error<DB: Backend>(
 async fn statements_are_refused_while_a_stream_is_open<DB: Backend>(exec: &SqlxExecutor<DB>) {
     add(exec, 2).await;
 
-    let mut open = exec.rows(every_note());
+    let mut open = every_note().execute(&exec);
 
     open.next().await.expect("a first row").expect("it reads");
     assert!(
@@ -254,7 +258,8 @@ async fn statements_are_refused_while_a_stream_is_open<DB: Backend>(exec: &SqlxE
     assert!(is_busy(exec.begin().await), "begin");
     assert!(
         is_busy(
-            exec.rows(every_note())
+            every_note()
+                .execute(&exec)
                 .next()
                 .await
                 .expect("the failure is an item")
@@ -281,7 +286,7 @@ async fn a_large_result_dropped_after_one_row_leaves_the_connection_clean<DB: Ba
     sql: &'static str,
 ) {
     {
-        let mut open = exec.rows(many(sql));
+        let mut open = many(sql).execute(&exec);
 
         assert_eq!(
             open.next().await.expect("a row").expect("it reads"),
@@ -290,12 +295,12 @@ async fn a_large_result_dropped_after_one_row_leaves_the_connection_clean<DB: Ba
     }
 
     assert!(!exec.is_dirty());
-    assert_eq!(exec.rows(many(sql)).count().await, MANY);
+    assert_eq!(many(sql).execute(&exec).count().await, MANY);
 
     let tx = exec.begin().await.expect("begin");
 
     {
-        let mut open = tx.rows(many(sql));
+        let mut open = many(sql).execute(&tx);
 
         assert_eq!(
             open.next().await.expect("a row").expect("it reads"),
@@ -306,7 +311,7 @@ async fn a_large_result_dropped_after_one_row_leaves_the_connection_clean<DB: Ba
     assert!(!exec.is_dirty());
     add(&tx, 1).await;
     tx.commit().await.expect("commit after the dropped stream");
-    assert_eq!(exec.rows(every_note()).count().await, 1);
+    assert_eq!(every_note().execute(&exec).count().await, 1);
 }
 
 #[tokio::test]
@@ -426,7 +431,7 @@ async fn a_stream_waits_for_the_statements_that_passed_their_check(
     let reader = async {
         until(|| gate.running() == 2).await;
 
-        let mut open = exec.rows(every_note());
+        let mut open = every_note().execute(&exec);
         let first = open.next().await;
 
         let waited_for = poll_fn(|cx| match answer.take() {
@@ -504,7 +509,7 @@ async fn a_failed_fetch_is_the_drivers_error(exec: &PgExecutor, observer: &mut O
     exec.script(QUOTIENTS).await.expect("create the view");
 
     let tx = exec.begin().await.expect("begin");
-    let mut open = tx.rows(select::<Quotient>().batches(TWO));
+    let mut open = select::<Quotient>().batches(TWO).execute(&tx);
     let first = open.next().await.expect("a first batch");
     let first_from = observer.last_statement().await;
     let failed = open.next().await.expect("the error is an item");
@@ -621,7 +626,7 @@ async fn sqlite_a_dropped_stream_ends_its_read() {
         .expect("schema");
 
     {
-        let mut open = exec.rows(numbers());
+        let mut open = numbers().execute(&exec);
 
         assert_eq!(
             open.next().await.expect("a row").expect("it reads"),
@@ -638,7 +643,7 @@ async fn sqlite_a_dropped_stream_ends_its_read() {
         .await
         .expect("the dropped stream's read is over")
         .expect("written");
-    assert_eq!(exec.rows(numbers()).count().await, 1002);
+    assert_eq!(numbers().execute(&exec).count().await, 1002);
 }
 
 /// A checked-out connection and a pool's owned transaction stream on their
@@ -656,13 +661,13 @@ async fn sqlite_pooled_connections_stream() {
         let conn = pool.get().await.expect("checkout");
 
         add(&conn, 2).await;
-        assert_eq!(conn.rows(every_note()).count().await, 2);
+        assert_eq!(every_note().execute(&conn).count().await, 2);
     }
 
     let tx = pool.begin().await.expect("begin");
 
     add(&tx, 1).await;
-    assert_eq!(tx.rows(every_note()).count().await, 3);
+    assert_eq!(every_note().execute(&tx).count().await, 3);
     tx.commit().await.expect("commit");
 }
 
@@ -730,7 +735,7 @@ async fn batches_in_a_transaction_use_a_server_cursor(exec: &PgExecutor, observe
     let tx = exec.begin().await.expect("begin");
 
     {
-        let mut open = tx.rows(notes_in_twos());
+        let mut open = notes_in_twos().execute(&tx);
         let first = open.next().await.expect("a first batch").expect("it reads");
 
         assert_eq!(first.len(), 2);
@@ -749,14 +754,14 @@ async fn batches_in_a_transaction_use_a_server_cursor(exec: &PgExecutor, observe
 
     assert_eq!(open_cursors(&tx).await, 0, "closed before the count");
 
-    let batches: Vec<_> = tx.rows(notes_in_twos()).collect().await;
+    let batches: Vec<_> = notes_in_twos().execute(&tx).collect().await;
 
     assert_eq!(batches.len(), 3);
     assert!(!exec.is_dirty(), "the last batch closed the cursor");
     assert_eq!(open_cursors(&tx).await, 0);
 
     {
-        let mut open = tx.rows(every_note());
+        let mut open = every_note().execute(&tx);
 
         open.next().await.expect("a first row").expect("it reads");
         assert!(
@@ -769,7 +774,7 @@ async fn batches_in_a_transaction_use_a_server_cursor(exec: &PgExecutor, observe
     tx.commit().await.expect("commit");
 
     {
-        let mut open = exec.rows(notes_in_twos());
+        let mut open = notes_in_twos().execute(&exec);
 
         open.next().await.expect("a first batch").expect("it reads");
         assert!(
@@ -784,7 +789,7 @@ async fn batches_in_a_transaction_use_a_server_cursor(exec: &PgExecutor, observe
 /// or rollback makes it unnecessary.
 async fn a_dropped_cursor_is_closed_by_the_next_statement(exec: &PgExecutor) {
     async fn drop_after_one_batch(e: &impl Portal) {
-        let mut open = e.rows(notes_in_twos());
+        let mut open = notes_in_twos().execute(&e);
 
         open.next().await.expect("a first batch").expect("it reads");
     }

@@ -10,7 +10,7 @@ Sync SQLite (3.38+) executor and pool on rusqlite and r2d2.
 
 ## Streaming
 
-`SqliteExecutor` and its transactions stream query results (`tx.rows(query)`) through `SqliteCursor`, which holds the connection's lock while it lives; other statements on the executor fail with `TxError::Busy` instead of waiting. SQLite runs in process, so the statement is stepped one row at a time as the caller reads and batches are grouped on the client. A dropped stream resets its statement, which ends its read. Outside a transaction an open stream is a read transaction of its own, so in rollback-journal mode other connections' writers wait for it.
+`SqliteExecutor` and its transactions stream query results (`query.execute(&tx)`) through `SqliteCursor`, which holds the connection's lock while it lives; other statements on the executor fail with `TxError::Busy` instead of waiting. SQLite runs in process, so the statement is stepped one row at a time as the caller reads and batches are grouped on the client. A dropped stream resets its statement, which ends its read. Outside a transaction an open stream is a read transaction of its own, so in rollback-journal mode other connections' writers wait for it.
 
 ## Internal role
 

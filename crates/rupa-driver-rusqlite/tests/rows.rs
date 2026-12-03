@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
-use rupa::sync::{Pool, Portal, Transaction, Transactional, TxConnection};
+use rupa::sync::{Pool, Transaction, Transactional, TxConnection};
 use rupa::{PoolConfig, TxError};
 use rupa_conformance::{NewNote, Note, SQLITE_ATTACH, SQLITE_DDL, SyncHarness, SyncPause};
 use rupa_driver_rusqlite::{SqliteError, SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
@@ -103,7 +103,7 @@ fn another_thread_is_refused_while_a_stream_is_open() {
 
     add(&exec, 2);
 
-    let mut open = exec.rows(every_note());
+    let mut open = every_note().execute(&exec);
 
     open.next().expect("a first row").expect("it reads");
 
@@ -224,25 +224,25 @@ fn a_large_result_dropped_after_one_row_leaves_the_connection_clean() {
     let exec = executor();
 
     {
-        let mut open = exec.rows(many());
+        let mut open = many().execute(&exec);
 
         assert_eq!(open.next().expect("a row").expect("it reads"), Count(1));
     }
 
     assert!(!exec.is_dirty());
-    assert_eq!(exec.rows(many()).count(), MANY as usize);
+    assert_eq!(many().execute(&exec).count(), MANY as usize);
 
     let tx = exec.begin().expect("begin");
 
     {
-        let mut open = tx.rows(many());
+        let mut open = many().execute(&tx);
 
         assert_eq!(open.next().expect("a row").expect("it reads"), Count(1));
     }
 
     add(&tx, 1);
     tx.commit().expect("commit after the dropped stream");
-    assert_eq!(exec.rows(every_note()).count(), 1);
+    assert_eq!(every_note().execute(&exec).count(), 1);
 }
 
 /// Dropping a stream ends its read: in shared-cache mode another
@@ -270,14 +270,14 @@ fn a_dropped_stream_ends_its_read() {
         .expect("schema");
 
     {
-        let mut open = exec.rows(stream());
+        let mut open = stream().execute(&exec);
 
         assert_eq!(open.next().expect("a row").expect("it reads"), Count(1));
         assert!(write().is_err(), "the open stream still reads the table");
     }
 
     write().expect("the dropped stream's read is over");
-    assert_eq!(exec.rows(stream()).count(), 3);
+    assert_eq!(stream().execute(&exec).count(), 3);
 }
 
 /// A checked-out connection and a pool's owned transaction stream on their
@@ -294,13 +294,13 @@ fn pooled_connections_stream() {
         let conn = pool.get().expect("checkout");
 
         add(&conn, 2);
-        assert_eq!(conn.rows(every_note()).count(), 2);
+        assert_eq!(every_note().execute(&conn).count(), 2);
     }
 
     let tx = pool.begin().expect("begin");
 
     add(&tx, 1);
-    assert_eq!(tx.rows(every_note()).count(), 3);
+    assert_eq!(every_note().execute(&tx).count(), 3);
     tx.commit().expect("commit");
 }
 
@@ -316,7 +316,7 @@ const FAILS_ON_THE_THIRD_ROW: &str = "WITH RECURSIVE c(n) AS \
 fn a_failure_mid_stream_is_the_drivers_error() {
     let exec = executor();
     let query = || raw().sql(FAILS_ON_THE_THIRD_ROW).rows::<Vec<Count>>();
-    let items: Vec<_> = exec.rows(query().streamed()).collect();
+    let items: Vec<_> = query().streamed().execute(&exec).collect();
     let buffered = query()
         .execute(&exec)
         .expect_err("the buffered read fails too");
@@ -356,13 +356,20 @@ impl FromRow for Small {
 fn a_column_read_failure_is_a_structured_row_error() {
     let exec = executor();
     let read = |sql: &'static str| -> SqliteError {
-        let mut items = exec.rows(raw().sql(sql).rows::<Vec<Small>>().streamed());
+        let mut items = raw()
+            .sql(sql)
+            .rows::<Vec<Small>>()
+            .streamed()
+            .execute(&exec);
 
         items.next().expect("an item").expect_err("refused")
     };
 
-    let fits = exec
-        .rows(raw().sql("SELECT 5").rows::<Vec<Small>>().streamed())
+    let fits = raw()
+        .sql("SELECT 5")
+        .rows::<Vec<Small>>()
+        .streamed()
+        .execute(&exec)
         .next();
     let text = read("SELECT 'not a number'");
     let large = read("SELECT 70000");

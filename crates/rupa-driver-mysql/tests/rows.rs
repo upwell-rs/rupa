@@ -10,7 +10,7 @@ use mysql::prelude::Queryable;
 use rupa::TxError;
 use rupa::core::{ResultError, Row, SqlType, Value};
 use rupa::prelude::*;
-use rupa::sync::{Executor, Portal, Transaction, Transactional, TxConnection};
+use rupa::sync::{Executor, Transaction, Transactional, TxConnection};
 use rupa_conformance::{MYSQL_DDL, NewNote, Note, SyncHarness, SyncPause};
 use rupa_driver_mysql::{MySqlError, MySqlExecutor};
 use testcontainers_modules::mysql::Mysql;
@@ -179,7 +179,7 @@ impl SyncPause<MySqlExecutor> for UserLock {
 fn another_thread_is_refused_while_a_stream_is_open(exec: &MySqlExecutor) {
     add(exec, 2);
 
-    let mut open = exec.rows(every_note());
+    let mut open = every_note().execute(&exec);
 
     open.next().expect("a first row").expect("it reads");
 
@@ -202,7 +202,7 @@ fn another_thread_is_refused_while_a_stream_is_open(exec: &MySqlExecutor) {
 /// its own, in and out of a transaction.
 fn a_large_result_dropped_after_one_row_leaves_the_connection_clean(exec: &MySqlExecutor) {
     {
-        let mut open = exec.rows(many());
+        let mut open = many().execute(&exec);
 
         assert_eq!(open.next().expect("a row").expect("it reads"), Count(1));
     }
@@ -215,19 +215,19 @@ fn a_large_result_dropped_after_one_row_leaves_the_connection_clean(exec: &MySql
             .expect("its own answer")
             .is_empty()
     );
-    assert_eq!(exec.rows(many()).count(), MANY);
+    assert_eq!(many().execute(&exec).count(), MANY);
 
     let tx = exec.begin().expect("begin");
 
     {
-        let mut open = tx.rows(many());
+        let mut open = many().execute(&tx);
 
         assert_eq!(open.next().expect("a row").expect("it reads"), Count(1));
     }
 
     add(&tx, 1);
     tx.commit().expect("commit after the dropped stream");
-    assert_eq!(exec.rows(every_note()).count(), 1);
+    assert_eq!(every_note().execute(&exec).count(), 1);
 }
 
 /// Five rows, the third of which MySQL fails to compute (`'{'` is not
@@ -249,7 +249,7 @@ fn server_code<T>(item: &Result<T, MySqlError>) -> Option<u16> {
 fn a_failure_mid_stream_is_the_drivers_error(exec: &MySqlExecutor) {
     let query = || raw().sql(FAILS_ON_THE_THIRD_ROW).rows::<Vec<Count>>();
     let buffered = query().execute(exec);
-    let streamed: Vec<_> = exec.rows(query().streamed()).collect();
+    let streamed: Vec<_> = query().streamed().execute(&exec).collect();
     let code = server_code(&buffered).expect("the buffered read fails with MySQL's error");
 
     assert_eq!(code, 3141, "ER_INVALID_JSON_TEXT_IN_PARAM: {buffered:?}");

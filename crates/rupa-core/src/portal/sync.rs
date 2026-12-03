@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 use std::ops::Deref;
 
 use super::parts;
+use crate::exec::{Immediate, StreamCompletion};
 use crate::fetch::{Decode, Fetch};
 use crate::ir::Statement;
 use crate::pool::Pooled;
@@ -13,9 +14,9 @@ use crate::row::RowCursor;
 use crate::security::SecureTx;
 use crate::sync::{Executor, Tx, TxConnection};
 
-/// A sync executor that streams: [`rows`](Self::rows) reads a streamed
-/// query's result lazily, as the caller iterates, while borrowing the
-/// executor. Connections and transactions stream; pools, `Database` and
+/// A sync executor that streams: `query.execute(&executor)` reads a
+/// streamed query's result lazily, as the caller iterates, while borrowing
+/// the executor. Connections and transactions stream; pools, `Database` and
 /// `BoxExecutor` do not.
 ///
 /// While a result is open, every other statement on the same connection
@@ -27,7 +28,7 @@ use crate::sync::{Executor, Tx, TxConnection};
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't stream rows",
     label = "pools, `Database` and `BoxExecutor` don't stream",
-    note = "stream from a transaction or a checked-out connection: `pool.begin()?.rows(query)`"
+    note = "stream from a transaction or a checked-out connection: `query.execute(&pool.begin()?)`"
 )]
 pub trait Portal: Executor {
     /// The driver's lazy result. It holds what it reads from (a lock guard,
@@ -35,7 +36,7 @@ pub trait Portal: Executor {
     /// [`Reading`](crate::tx::Reading) guard for `'c`. A row it fails to
     /// read (a lost connection, a failed `FETCH`, an error the server
     /// raises mid-result) is the executor's own error, as the buffered
-    /// path would return it; [`rows`](Self::rows) yields it unchanged.
+    /// path would return it; the streamed result yields it unchanged.
     type Cursor<'c>: RowCursor<Error = Self::Error> + 'c
     where
         Self: 'c;
@@ -62,27 +63,29 @@ pub trait Portal: Executor {
         expect: Expect,
         batch: Option<NonZeroUsize>,
     ) -> Result<Self::Cursor<'c>, Self::Error>;
+}
 
-    /// Streams `query`'s result as an iterator that borrows this executor
-    /// for `'c`. Every failure, opening the result included, is an `Err`
-    /// item and the last one.
-    ///
-    /// ```ignore
-    /// let tx = db.begin()?;
-    /// for batch in tx.rows(select::<Note>().batched::<500>()) {
-    ///     export(&batch?)?;
-    /// }
-    /// ```
-    fn rows<'c, R>(
-        &'c self,
-        query: Query<R>,
-    ) -> impl Iterator<Item = Result<R::Item, Self::Error>> + use<'c, Self, R>
+/// A sync streamed query: an `Iterator` of rows or batches, read through the
+/// executor's [`Portal::cursor`]. What `query.execute(&tx)` returns for a
+/// streamed query ([`ExecuteRows`](crate::exec::ExecuteRows)).
+impl<E, R> StreamCompletion<E, R> for Immediate
+where
+    E: Portal + ?Sized,
+    R: Iterator<Item: Fetch>,
+{
+    type Output<'e>
+        = Decode<E::Cursor<'e>, R::Item, E::Error>
     where
-        R: Iterator<Item: Fetch>,
+        E: 'e,
+        R: 'e;
+
+    fn stream<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
+    where
+        R: 'e,
     {
         let batch = query.batch();
         let opened = parts(query)
-            .and_then(|(statement, expect, batch)| self.cursor(statement, expect, batch));
+            .and_then(|(statement, expect, batch)| engine.cursor(statement, expect, batch));
 
         Decode::new(opened, batch)
     }

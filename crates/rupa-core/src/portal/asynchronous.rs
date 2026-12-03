@@ -6,6 +6,7 @@ use std::ops::Deref;
 
 use super::parts;
 use crate::asynchronous::{Executor, Tx, TxConnection};
+use crate::exec::{Awaited, StreamCompletion};
 use crate::fetch::{DecodeStream, Fetch, Stream};
 use crate::ir::Statement;
 use crate::pool::Pooled;
@@ -13,8 +14,9 @@ use crate::query::{Expect, Query};
 use crate::row::AsyncRowCursor;
 use crate::security::SecureTx;
 
-/// An async executor that streams: [`rows`](Self::rows) reads a streamed
-/// query's result as the caller polls it, while borrowing the executor.
+/// An async executor that streams: `query.execute(&executor)` reads a
+/// streamed query's result as the caller polls it, while borrowing the
+/// executor.
 /// Connections and transactions stream; pools, `Database`, `BoxExecutor`
 /// and `Blocking` do not.
 ///
@@ -27,12 +29,12 @@ use crate::security::SecureTx;
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't stream rows",
     label = "pools, `Database`, `BoxExecutor` and `Blocking` don't stream",
-    note = "stream from a transaction or a checked-out connection: `pool.begin().await?.rows(query)`"
+    note = "stream from a transaction or a checked-out connection: `query.execute(&pool.begin().await?)`"
 )]
 pub trait Portal: Executor {
     /// The driver's lazy result; see `sync::Portal::Cursor`. `Send` and
     /// `Unpin` through [`AsyncRowCursor`]. It fails with the executor's own
-    /// error, which [`rows`](Self::rows) yields unchanged.
+    /// error, which the streamed result yields unchanged.
     type Cursor<'c>: AsyncRowCursor<Error = Self::Error> + 'c
     where
         Self: 'c;
@@ -60,29 +62,31 @@ pub trait Portal: Executor {
         expect: Expect,
         batch: Option<NonZeroUsize>,
     ) -> Result<Self::Cursor<'c>, Self::Error>;
+}
 
-    /// Streams `query`'s result as a stream that borrows this executor for
-    /// `'c`. Every failure, opening the result included, is an `Err` item
-    /// and the last one. The stream is `Unpin`, so `StreamExt::next` works
-    /// on it without pinning.
-    ///
-    /// ```ignore
-    /// let tx = db.begin().await?;
-    /// let mut notes = tx.rows(select::<Note>().streamed());
-    /// while let Some(note) = notes.next().await {
-    ///     let note = note?;
-    /// }
-    /// ```
-    fn rows<'c, R>(
-        &'c self,
-        query: Query<R>,
-    ) -> impl Stream<Item = Result<R::Item, Self::Error>> + Send + Unpin + use<'c, Self, R>
+/// An async streamed query: a `Stream` of rows or batches, read through the
+/// executor's [`Portal::cursor`]. What `query.execute(&tx)` returns for a
+/// streamed query ([`ExecuteRows`](crate::exec::ExecuteRows)), with no
+/// `.await`: the statement is sent on its first poll. The stream is `Send`
+/// and `Unpin`, so `StreamExt::next` works on it without pinning.
+impl<E, R> StreamCompletion<E, R> for Awaited
+where
+    E: Portal + ?Sized,
+    R: Stream<Item: Fetch>,
+{
+    type Output<'e>
+        = DecodeStream<E::Cursor<'e>, R::Item, E::Error>
     where
-        R: Stream<Item: Fetch>,
+        E: 'e,
+        R: 'e;
+
+    fn stream<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
+    where
+        R: 'e,
     {
         let batch = query.batch();
         let opened = parts(query)
-            .and_then(|(statement, expect, batch)| self.cursor(statement, expect, batch));
+            .and_then(|(statement, expect, batch)| engine.cursor(statement, expect, batch));
 
         DecodeStream::new(opened, batch)
     }

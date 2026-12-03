@@ -1,0 +1,36 @@
+error[E0277]: the trait bound `impl Iterator<Item = User>: Stream` is not satisfied
+  --> tests/ui/streamed_query_in_the_wrong_mode.rs:18:22
+   |
+18 |     let _ = lazily().execute(tx);
+   |                      ^^^^^^^ the trait `Stream` is not implemented for `impl Iterator<Item = User>`
+   |
+   = help: the following other types implement trait `Stream`:
+             &mut S
+             AssertUnwindSafe<S>
+             Box<S>
+             DecodeStream<C, T, E>
+             Pin<P>
+             futures_util::abortable::Abortable<St>
+             futures_util::future::either::Either<A, B>
+             futures_util::future::future::FlattenStream<F>
+           and $N others
+   = note: required for `Awaited` to implement `StreamCompletion<P, impl Iterator<Item = User>>`
+
+error[E0277]: `impl Stream<Item = User>` is not an iterator
+  --> tests/ui/streamed_query_in_the_wrong_mode.rs:22:22
+   |
+22 |     let _ = polled().execute(tx);
+   |                      ^^^^^^^ `impl Stream<Item = User>` is not an iterator
+   |
+   = help: the trait `Iterator` is not implemented for `impl Stream<Item = User>`
+help: the trait `StreamCompletion<E, R>` is conditionally implemented for `Immediate`
+  --> src/portal/sync.rs
+   |
+   | / impl<E, R> StreamCompletion<E, R> for Immediate
+   | | where
+   | |     E: Portal + ?Sized,
+   | |     R: Iterator<Item: Fetch>,
+   | |________---------------------^
+   |          |
+   |          unsatisfied requirement introduced here: `impl Stream<Item = User>: Iterator`
+   = note: required for `Immediate` to implement `StreamCompletion<P, impl Stream<Item = User>>`

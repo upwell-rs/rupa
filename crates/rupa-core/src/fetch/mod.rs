@@ -10,10 +10,11 @@
 //! | `… Item = Vec<T> …` | batches of a size chosen at run time, from [`batches(n)`](crate::query::Query::batches) |
 //! | `… Item = Batch<N, T> …` | batches of `N` rows, from [`batched`](crate::query::Query::batched) |
 //!
-//! Only the last batch is shorter. The iterator form runs on a sync
-//! `Portal` (`sync::Portal::rows`), the stream form on an async one
-//! (`asynchronous::Portal::rows`); the two have the same name in both
-//! modes.
+//! Only the last batch is shorter. A streamed query runs with
+//! `query.execute(&tx)`, like any other ([`ExecuteRows`](crate::exec::ExecuteRows)),
+//! on a `Portal`: a transaction or a checked-out connection. The iterator
+//! form runs on a sync one and the stream form on an async one; the
+//! `Query<Rows<T>>` that the builders return runs on both.
 //!
 //! ```ignore
 //! fn pinned() -> Query<impl Iterator<Item = Note>> {
@@ -21,7 +22,7 @@
 //! }
 //!
 //! let tx = db.begin()?;
-//! for note in tx.rows(pinned()) {
+//! for note in pinned().execute(&tx) {
 //!     let note = note?;
 //! }
 //! ```
@@ -36,7 +37,7 @@
 //! another thread or task finishes first: the result waits for it before it
 //! sends anything. A connection shared between threads fails their statements
 //! too, so stream on a transaction or a checked-out connection. Pools do not
-//! stream themselves (`pool.begin()?.rows(query)` does).
+//! stream themselves (`query.execute(&pool.begin()?)` does).
 //!
 //! # Errors are items
 //!

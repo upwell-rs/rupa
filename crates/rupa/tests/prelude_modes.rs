@@ -3,7 +3,7 @@
 //! imported, every method call below must resolve to exactly one mode's
 //! trait: on executors, on `&E` and `Arc<E>` of them (whose forwarding impls
 //! exist in both modes), on transactions and inside generic functions,
-//! streaming with `.rows(..)` included.
+//! streaming with `.execute(..)` included.
 #![cfg(all(feature = "sync", feature = "async", feature = "memory"))]
 
 use std::fmt::Debug;
@@ -248,19 +248,23 @@ fn rows_resolve_to_each_modes_portal() {
     let sync_shared = Arc::new(sync.clone());
     let sync_tx = sync.begin().expect("sync begin");
 
-    assert_eq!(streamed_ids(sync.rows(streamed())), [1], "sync executor");
     assert_eq!(
-        streamed_ids((&&sync).rows(streamed())),
+        streamed_ids(streamed().execute(&sync)),
+        [1],
+        "sync executor"
+    );
+    assert_eq!(
+        streamed_ids(streamed().execute(&(&&sync))),
         [1],
         "&E of a sync executor"
     );
     assert_eq!(
-        streamed_ids(sync_shared.rows(streamed())),
+        streamed_ids(streamed().execute(&sync_shared)),
         [1],
         "Arc<E> of a sync executor"
     );
     assert_eq!(
-        streamed_ids(sync_tx.rows(streamed())),
+        streamed_ids(streamed().execute(&sync_tx)),
         [1],
         "sync transaction"
     );
@@ -271,22 +275,22 @@ fn rows_resolve_to_each_modes_portal() {
         let async_tx = asynchronous.begin().await.expect("async begin");
 
         assert_eq!(
-            polled_ids(asynchronous.rows(streamed())).await,
+            polled_ids(streamed().execute(&asynchronous)).await,
             [1],
             "async executor"
         );
         assert_eq!(
-            polled_ids((&&asynchronous).rows(streamed())).await,
+            polled_ids(streamed().execute(&(&&asynchronous))).await,
             [1],
             "&E of an async executor"
         );
         assert_eq!(
-            polled_ids(async_shared.rows(streamed())).await,
+            polled_ids(streamed().execute(&async_shared)).await,
             [1],
             "Arc<E> of an async executor"
         );
         assert_eq!(
-            polled_ids(async_tx.rows(streamed())).await,
+            polled_ids(streamed().execute(&async_tx)).await,
             [1],
             "async transaction"
         );

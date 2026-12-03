@@ -58,7 +58,8 @@
 //!
 //! # Streaming
 //!
-//! [`SqlxExecutor`] is an asynchronous `Portal`: `rows` reads a result as
+//! [`SqlxExecutor`] is an asynchronous `Portal`: a streamed query's
+//! `execute` reads a result as
 //! it is polled ([`SqlxCursor`]), holding the connection until the stream
 //! is dropped, while the executor's other statements fail with
 //! `TxError::Busy` without waiting; statements that passed their busy check

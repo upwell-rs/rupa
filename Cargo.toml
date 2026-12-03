@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "examples/migrations/*"]
+members = ["crates/*", "examples/execution", "examples/migrations/*"]
 
 [workspace.package]
 # Lockstep versioning: every published member shares this version, and a
