@@ -3,6 +3,7 @@
 use std::ops::Deref;
 
 use super::{TxConn, TxOptions, TxSlot, finish_statement, open_statement};
+use crate::connection::DynPortal;
 use crate::error::TxError;
 use crate::exec::{Engine, Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
@@ -16,6 +17,15 @@ pub trait Transaction: Executor + Sized {
     fn commit(self) -> Result<(), Self::Error>;
     /// Rolls the transaction (or savepoint) back.
     fn rollback(self) -> Result<(), Self::Error>;
+
+    /// The transaction as a [`DynPortal`], when its connection streams:
+    /// what an erased transaction (`BoxTx`) streams through.
+    ///
+    /// Defaults to `None`; a [`Tx`] answers with its connection's
+    /// [`TxConnection::portal`].
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        None
+    }
 }
 
 /// An executor that can open transactions: a connection, a pool (whose
@@ -115,6 +125,16 @@ pub trait TxConnection: Executor<Error: From<TxError>> + Send {
 
     /// The connection's top-level transaction slot.
     fn slot(&self) -> &TxSlot;
+
+    /// The connection as a [`DynPortal`], when it streams: what lets an
+    /// erased transaction (`BoxTx`) on it stream. A driver whose connection
+    /// is a `Portal` answers `Some(self)`.
+    ///
+    /// Defaults to `None`: a connection that doesn't stream, such as
+    /// `Blocking`.
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        None
+    }
 }
 
 /// An open sync transaction (`depth == 0`) or savepoint (`depth > 0`) on the
@@ -223,6 +243,10 @@ where
 
     fn rollback(mut self) -> Result<(), Self::Error> {
         self.finish(false)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.connection().portal()
     }
 }
 

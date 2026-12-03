@@ -48,6 +48,15 @@ fail with `TxError::Busy` at once; a statement that already passed its
 check finishes before the cursor sends anything. Connections, transactions and checked-out connections
 stream; pools, `Database` and `BoxExecutor` do not.
 
+A repository's streamed methods return `RepoIter` or `RepoStream`
+through the trait, boxed, and read a borrowed transaction through
+`DynPortal`, a `Portal` behind `&dyn` whose cursor is boxed once. An
+erased `BoxTx` streams through the same trait: `Transaction::portal`
+hands out the driver connection it wraps, and a `BoxTx` over one that
+doesn't stream (`Blocking`'s) fails with `TxError::CannotStream`.
+`PortalConnection` streams on a connection of either mode as a `Stream`,
+which is how an async repository streams on a sync transaction.
+
 Upserts are built as
 `insert::<E>().value(&row).on_conflict(cols).do_update(cols)` (or
 `do_update_set`, `do_nothing`). They produce one atomic statement, never a
@@ -66,7 +75,9 @@ typed `ConflictError` before any backend sees the statement. See
   that migration plans hold, with builders from literals or entity metadata.
 - `fetch` holds the streamed item shapes (`Fetch`, `Batch`, `Rows`) and
   the decoders (`Decode`, `DecodeStream`) every streamed result shares;
-  `portal` holds the two `Portal` traits and their forwarding.
+  `portal` holds the two `Portal` traits and their forwarding; `repo`
+  holds `RepoFuture`, `RepoIter` and `RepoStream`, what repository traits
+  return.
 - `exec`, `tx`, `pool`, `security` are the runtime contracts. Each keeps its
   sync half in a `sync` submodule and its async half in an `asynchronous`
   one; the `sync` and `asynchronous` modules at the root re-export them

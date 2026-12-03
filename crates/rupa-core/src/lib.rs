@@ -71,6 +71,8 @@ pub mod __deps {
 #[doc(hidden)]
 pub mod __macro_support {
     pub use crate::__private::*;
+    #[cfg(feature = "async")]
+    pub use crate::asynchronous::Portal as AsyncPortal;
     pub use crate::builder::upsert_entity;
     pub use crate::builder::{delete, get, insert, raw, select, update};
     pub use crate::capability::{Deletable, Gettable, Insertable, Keyed, NoKey, Updatable, key_of};
@@ -79,14 +81,18 @@ pub mod __macro_support {
         Column, ColumnMeta, Encoding, Generated, JsonCodec, JsonKind, Kinded, NullableJsonCodec,
         Reference, Scalar, ScalarCodec, StorageKind, Stored,
     };
+    #[cfg(feature = "async")]
+    pub use crate::connection::PortalConnection;
     #[cfg(feature = "sync")]
     pub use crate::connection::complete_dyn;
     #[cfg(feature = "async")]
     pub use crate::connection::complete_dyn_awaited;
     pub use crate::connection::{
-        Connection, DynConnection, OpenTransaction, RepoOn, TxEnd, complete,
+        Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd, complete,
     };
-    pub use crate::dialect::{Capability, CapabilityMarker, Dialect, DslAvailable, Supports, caps};
+    pub use crate::dialect::{
+        Capability, CapabilityMarker, Dialect, DslAvailable, DynDialect, Supports, caps,
+    };
     pub use crate::entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
     pub use crate::error::ResultError;
     pub use crate::error::{DatabaseError, DslError};
@@ -97,6 +103,9 @@ pub mod __macro_support {
     pub use crate::exec::{Immediate, now};
     pub use crate::expr::{Expr, IntoExpr};
     pub use crate::expr::{ExprOps, IntoCondition};
+    #[cfg(feature = "async")]
+    pub use crate::fetch::Stream;
+    pub use crate::fetch::{Batch, Rows};
     pub use crate::ir::{BinOp, DslFnDef, ExprNode, TableRef};
     pub use crate::ir::{ColumnRef, SourceId};
     pub use crate::join::{
@@ -104,10 +113,14 @@ pub mod __macro_support {
         RefersToKey, Rel, Rev, key_relation_on, relation_on, source_col,
     };
     pub use crate::query::Query;
-    pub use crate::repo::DynRepository;
+    pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
-    pub use crate::repo::RepoFuture;
+    pub use crate::repo::{RepoFuture, RepoStream, rows_async, stream, stream_dyn};
+    #[cfg(feature = "sync")]
+    pub use crate::repo::{rows, rows_dyn};
     pub use crate::row::Row;
+    #[cfg(feature = "sync")]
+    pub use crate::sync::Portal as SyncPortal;
     pub use crate::tx::TxOptions;
     pub use crate::value::Value;
     pub use ::std::boxed::Box;
@@ -128,7 +141,9 @@ pub use column::{
     Column, ColumnMeta, Dynamic, Generated, JsonKind, ReadAs, Reference, Scalar, StorageKind,
 };
 pub use config::{DbConfig, PoolConfig};
-pub use connection::{Connection, DynConnection, OpenTransaction, RepoOn, TxEnd};
+#[cfg(feature = "async")]
+pub use connection::PortalConnection;
+pub use connection::{Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd};
 #[cfg(feature = "decimal")]
 pub use decimal::{Decimal, DecimalError};
 pub use dialect::{
@@ -162,9 +177,9 @@ pub use pool::{PoolStatus, Pooled};
 pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult, Upserted};
 #[cfg(all(feature = "dynamic", feature = "async"))]
 pub use registry::{Database, Driver, Registry};
-pub use repo::DynRepository;
+pub use repo::{DynRepository, RepoIter};
 #[cfg(feature = "async")]
-pub use repo::RepoFuture;
+pub use repo::{RepoFuture, RepoStream};
 pub use row::{Row, RowCursor};
 pub use security::{SecureTx, SecurityContext};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};

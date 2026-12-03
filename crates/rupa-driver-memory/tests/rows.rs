@@ -7,7 +7,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rupa::asynchronous::{Pool as _, SingleConnection};
+use rupa::asynchronous::{Blocking, Pool as _, SingleConnection};
 use rupa::fetch::Stream;
 use rupa::prelude::*;
 use rupa::sync::Portal;
@@ -123,4 +123,60 @@ fn a_streamed_insert_returns_its_rows() {
 
     assert_eq!(batches.len(), 2);
     assert_eq!(count(&db), 2);
+}
+
+#[test]
+fn an_erased_transaction_streams_through_the_one_it_wraps() {
+    let erased = rupa::sync::BoxExecutor::new(db(3));
+    let tx = erased.begin().expect("begin");
+
+    assert_eq!(count(&tx), 3);
+
+    {
+        let mut open = every_note().execute(&tx);
+
+        open.next().expect("a first row").expect("it reads");
+
+        let error = select::<Note>()
+            .all()
+            .execute(&tx)
+            .expect_err("busy while a result is open");
+
+        assert!(format!("{error:?}").contains("Busy"), "{error:?}");
+    }
+
+    tx.commit().expect("commit once the result is gone");
+}
+
+#[test]
+fn an_erased_async_transaction_streams_unless_it_wraps_a_blocking_one() {
+    pollster::block_on(async {
+        let erased = rupa::asynchronous::BoxExecutor::new(AsyncMemoryDb::from(db(2)));
+        let tx = erased.begin().await.expect("begin");
+        let mut notes = every_note().execute(&tx);
+        let mut titles = Vec::new();
+
+        while let Some(note) = poll_fn(|cx| Pin::new(&mut notes).poll_next(cx)).await {
+            titles.push(note.expect("every row reads").title);
+        }
+
+        assert_eq!(titles, ["n1", "n2"]);
+
+        let blocking = rupa::asynchronous::BoxExecutor::new(Blocking(db(2)));
+        let tx = blocking.begin().await.expect("begin");
+        let mut refused = every_note().execute(&tx);
+        let first = poll_fn(|cx| Pin::new(&mut refused).poll_next(cx))
+            .await
+            .expect("the failure is the one item");
+
+        assert!(
+            format!("{:?}", first.expect_err("refused")).contains("CannotStream"),
+            "a blocking transaction doesn't stream"
+        );
+        assert!(
+            poll_fn(|cx| Pin::new(&mut refused).poll_next(cx))
+                .await
+                .is_none()
+        );
+    });
 }

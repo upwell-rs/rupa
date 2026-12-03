@@ -77,7 +77,7 @@ use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
-use rupa_core::{DialectId, MySql};
+use rupa_core::{DialectId, DynPortal, MySql};
 use rupa_sql::script::{Backslash, Grammar, Script};
 
 #[cfg(feature = "dynamic")]
@@ -369,6 +369,10 @@ impl TxConnection for MySqlExecutor {
 
     fn slot(&self) -> &TxSlot {
         &self.slot
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        Some(self)
     }
 }
 

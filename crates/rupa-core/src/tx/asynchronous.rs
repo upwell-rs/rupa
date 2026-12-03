@@ -6,6 +6,7 @@ use std::ops::Deref;
 
 use super::{TxConn, TxOptions, TxSlot, finish_statement, open_statement};
 use crate::asynchronous::Executor;
+use crate::connection::DynPortal;
 use crate::error::TxError;
 use crate::exec::{Awaited, Engine, Outcome};
 use crate::ir::{Statement, TxStatement};
@@ -18,6 +19,15 @@ pub trait Transaction: Executor + Sized {
     fn commit(self) -> impl Future<Output = Result<(), Self::Error>> + Send;
     /// Rolls the transaction (or savepoint) back.
     fn rollback(self) -> impl Future<Output = Result<(), Self::Error>> + Send;
+
+    /// The transaction as a [`DynPortal`], when its connection streams:
+    /// what an erased transaction (`BoxTx`) streams through.
+    ///
+    /// Defaults to `None`; a [`Tx`] answers with its connection's
+    /// [`TxConnection::portal`].
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        None
+    }
 }
 
 /// An async executor that can open transactions: a connection, a pool or a
@@ -141,6 +151,16 @@ pub trait TxConnection: Executor<Error: From<TxError>> {
     /// The connection's top-level transaction slot; see
     /// `sync::TxConnection::slot`.
     fn slot(&self) -> &TxSlot;
+
+    /// The connection as a [`DynPortal`], when it streams: what lets an
+    /// erased transaction (`BoxTx`) on it stream. A driver whose connection
+    /// is a `Portal` answers `Some(self)`.
+    ///
+    /// Defaults to `None`: a connection that doesn't stream, such as
+    /// `Blocking`.
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        None
+    }
 }
 
 /// An open async transaction (`depth == 0`) or savepoint (`depth > 0`) on
@@ -298,6 +318,10 @@ where
 
     fn rollback(self) -> impl Future<Output = Result<(), Self::Error>> + Send {
         self.finish(false)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.connection().portal()
     }
 }
 

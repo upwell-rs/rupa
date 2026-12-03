@@ -149,6 +149,12 @@ pub enum TxError {
     /// a connection of its own.
     #[error("the connection is reading a streamed result")]
     Busy,
+    /// An erased transaction (`BoxTx`) was asked to stream, but the
+    /// transaction it erases does not: a `Blocking` one, or one whose
+    /// connection is not a `Portal`. Stream on an async driver's
+    /// transaction instead.
+    #[error("this erased transaction can't stream rows: the transaction it wraps doesn't")]
+    CannotStream,
     /// A transaction or savepoint is already open at this depth on the
     /// connection; open a nested one on the innermost transaction instead.
     #[error("a transaction is already open at this depth; nest inside the innermost one")]

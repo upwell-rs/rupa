@@ -1,6 +1,7 @@
 //! Async pools: the [`Pool`] trait, [`Connect`], pooled connections as async
 //! executors, sync pools used from async code, and one connection as a pool.
 
+use crate::connection::DynPortal;
 use std::fmt;
 use std::future::Future;
 use std::ops::Deref;
@@ -12,7 +13,7 @@ use crate::asynchronous::Blocking;
 use crate::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use crate::config::DbConfig;
 use crate::error::{ConnectError, TxError};
-use crate::exec::Outcome;
+use crate::exec::{Awaited, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::query::Expect;
@@ -141,6 +142,10 @@ impl<G: Deref<Target: TxConnection> + Send + Sync> TxConnection for Pooled<G> {
 
     fn slot(&self) -> &TxSlot {
         self.0.slot()
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.0.portal()
     }
 }
 

@@ -1,13 +1,16 @@
 //! Sync executors and transactions chosen at run time.
 
 use std::fmt;
+use std::num::NonZeroUsize;
 
+use crate::connection::DynPortal;
 use crate::dialect::{Dialect, DialectId, DynDialect};
-use crate::error::DatabaseError;
+use crate::error::{DatabaseError, TxError};
 use crate::exec::{Engine, Immediate, Outcome};
 use crate::ir::Statement;
 use crate::query::Expect;
-use crate::sync::{Executor, Transaction, Transactional};
+use crate::row::RowCursor;
+use crate::sync::{Executor, Portal, Transaction, Transactional};
 use crate::tx::TxOptions;
 
 /// Dyn-compatible form of a transactional [`Executor`]; implemented for every
@@ -43,6 +46,8 @@ pub trait DynTransaction<'t>: DynExecutor + 't {
     fn commit_dyn(self: Box<Self>) -> Result<(), DatabaseError>;
     /// [`Transaction::rollback`].
     fn rollback_dyn(self: Box<Self>) -> Result<(), DatabaseError>;
+    /// [`Transaction::portal`].
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<Immediate>>;
 }
 
 impl<'t, T: Transaction + Transactional + Send + Sync + 't> DynTransaction<'t> for T {
@@ -52,6 +57,10 @@ impl<'t, T: Transaction + Transactional + Send + Sync + 't> DynTransaction<'t> f
 
     fn rollback_dyn(self: Box<Self>) -> Result<(), DatabaseError> {
         (*self).rollback().map_err(DatabaseError::new)
+    }
+
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.portal()
     }
 }
 
@@ -156,6 +165,10 @@ impl Transaction for BoxTx<'_> {
     fn rollback(self) -> Result<(), DatabaseError> {
         self.inner.rollback_dyn()
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.inner.portal_dyn()
+    }
 }
 
 impl Transactional for BoxTx<'_> {
@@ -166,5 +179,27 @@ impl Transactional for BoxTx<'_> {
 
     fn begin_with(&self, options: TxOptions) -> Result<BoxTx<'_>, DatabaseError> {
         self.inner.begin_dyn(options)
+    }
+}
+
+/// Streams through the transaction it erases, with a boxed cursor: the one
+/// allocation erasing a streamed result needs. A transaction that doesn't
+/// stream, such as `Blocking`'s, fails with [`TxError::CannotStream`].
+impl Portal for BoxTx<'_> {
+    type Cursor<'c>
+        = Box<dyn RowCursor<Error = DatabaseError> + 'c>
+    where
+        Self: 'c;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, DatabaseError> {
+        self.inner
+            .portal_dyn()
+            .ok_or(TxError::CannotStream)?
+            .cursor_dyn(statement, expect, batch)
     }
 }

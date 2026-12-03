@@ -9,6 +9,7 @@ use std::task::{Context, Poll, Waker};
 use std::thread;
 use std::time::Duration;
 
+use rupa_core::DynPortal;
 use rupa_core::Entity;
 use rupa_core::asynchronous::{Executor, Portal, Transactional, Tx, TxConnection};
 use rupa_core::dialect::Memory;
@@ -253,6 +254,10 @@ impl TxConnection for AsyncMemoryDb {
 
     fn slot(&self) -> &TxSlot {
         &self.0.slot
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Some(self)
     }
 }
 

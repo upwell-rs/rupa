@@ -55,6 +55,25 @@ pub trait AsyncRowCursor: Send + Unpin {
     ) -> Poll<Option<Result<&dyn Row, Self::Error>>>;
 }
 
+/// A boxed cursor, as an erased `Portal` returns one.
+impl<C: RowCursor + ?Sized> RowCursor for Box<C> {
+    type Error = C::Error;
+
+    fn next_row(&mut self) -> Option<Result<&dyn Row, C::Error>> {
+        (**self).next_row()
+    }
+}
+
+/// A boxed cursor, as an erased async `Portal` returns one.
+#[cfg(feature = "async")]
+impl<C: AsyncRowCursor + ?Sized> AsyncRowCursor for Box<C> {
+    type Error = C::Error;
+
+    fn poll_next_row(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<&dyn Row, C::Error>>> {
+        (**self).poll_next_row(cx)
+    }
+}
+
 /// Rows that are already [`Value`]s, e.g. from the memory backend or a
 /// driver that buffers. The type hint is ignored.
 impl Row for [Value] {

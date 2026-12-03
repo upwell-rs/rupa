@@ -2,6 +2,7 @@
 
 use std::num::NonZeroUsize;
 
+use rupa_core::DynPortal;
 use rupa_core::Expect;
 use rupa_core::dialect::Memory;
 use rupa_core::exec::{Engine, Immediate, Outcome};
@@ -84,6 +85,10 @@ impl TxConnection for MemoryDb {
 
     fn slot(&self) -> &TxSlot {
         &self.slot
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        Some(self)
     }
 }
 

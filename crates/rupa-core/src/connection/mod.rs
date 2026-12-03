@@ -10,6 +10,10 @@
 //! A transaction a connection opened is an [`OpenTransaction`] too: it
 //! ends with [`end_tx`](OpenTransaction::end_tx), committed or rolled back.
 //!
+//! A transaction or a checked-out connection streams too: in code generic
+//! over both modes it is a `PortalConnection` (feature `async`), whose
+//! streamed results are `Stream`s, and behind `&dyn` a [`DynPortal`].
+//!
 //! These methods return a future. A sync connection (`Mode = Immediate`)
 //! returns futures that are already complete, so sync code takes their
 //! value with `now` and no runtime; an async one (`Mode = Awaited`) returns
@@ -21,6 +25,9 @@
 //! those directly: `pool.begin()?`, `tx.commit().await?`.
 
 mod borrowed;
+mod portal;
+#[cfg(feature = "async")]
+mod stream;
 
 use std::future::Future;
 #[cfg(feature = "sync")]
@@ -46,7 +53,13 @@ pub use borrowed::complete_dyn;
 #[cfg(feature = "async")]
 #[doc(hidden)]
 pub use borrowed::complete_dyn_awaited;
-pub use borrowed::{DynConnection, DynMode, RepoOn};
+pub use borrowed::{Borrowed, DynConnection, DynMode, RepoOn};
+pub use portal::DynPortal;
+#[cfg(feature = "async")]
+pub use stream::PortalConnection;
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub use stream::StreamMode;
 
 /// Anything statements run on: a pool, a connection, a transaction, or a
 /// reference or smart pointer to one.

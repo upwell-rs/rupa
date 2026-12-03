@@ -20,11 +20,11 @@ use crate::query::{Expect, Query};
 
 /// What a portal's cursor opens: the statement, its expected shape and the
 /// batch size.
-type Parts = (Statement, Expect, Option<NonZeroUsize>);
+pub(crate) type Parts = (Statement, Expect, Option<NonZeroUsize>);
 
 /// The parts of `query` a portal's cursor opens with, once it is known to
 /// be runnable.
-fn parts<R, E: From<ResultError>>(query: Query<R>) -> Result<Parts, E> {
+pub(crate) fn parts<R, E: From<ResultError>>(query: Query<R>) -> Result<Parts, E> {
     query.ensure_runnable()?;
 
     let (expect, batch) = (query.expect(), query.batch());

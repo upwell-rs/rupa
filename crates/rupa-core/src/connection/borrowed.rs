@@ -1,11 +1,14 @@
 //! A connection behind `&dyn`, for repository trait objects: what
-//! `repo.tx(&tx)` runs on when `repo` is an `Arc<dyn Trait>`.
+//! `repo.tx(&tx)` runs on when `repo` is an `Arc<dyn Trait>`. A repository
+//! trait with streamed methods borrows a [`DynPortal`](super::DynPortal)
+//! instead.
 
 use std::fmt;
 use std::marker::PhantomData;
 
 #[cfg(any(feature = "sync", feature = "async"))]
 use super::Connection;
+use super::DynPortal;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::error::DatabaseError;
 #[cfg(feature = "async")]
@@ -18,21 +21,31 @@ use crate::ir::Statement;
 use crate::query::Expect;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::query::{Query, QueryResult};
+#[cfg(feature = "async")]
+use crate::row::AsyncRowCursor;
+#[cfg(feature = "sync")]
+use crate::row::RowCursor;
 
-/// How a [`DynConnection`] of one mode returns a statement's outcome.
+/// How a [`DynConnection`] of one mode returns a statement's outcome, and
+/// a [`DynPortal`](super::DynPortal) a streamed result.
 pub trait DynMode {
     /// What [`DynConnection::run_dyn`] returns.
     type Run<'a>;
+    /// The boxed cursor [`DynPortal::cursor_dyn`](super::DynPortal::cursor_dyn)
+    /// returns: it fails with a [`DatabaseError`].
+    type Cursor<'a>;
 }
 
 #[cfg(feature = "sync")]
 impl DynMode for Immediate {
     type Run<'a> = Result<Outcome, DatabaseError>;
+    type Cursor<'a> = Box<dyn RowCursor<Error = DatabaseError> + 'a>;
 }
 
 #[cfg(feature = "async")]
 impl DynMode for Awaited {
     type Run<'a> = BoxFuture<'a, Result<Outcome, DatabaseError>>;
+    type Cursor<'a> = Box<dyn AsyncRowCursor<Error = DatabaseError> + 'a>;
 }
 
 /// A [`Connection`] borrowed as a trait object, in mode `M`: every
@@ -71,6 +84,26 @@ impl<C: Connection + Sync + ?Sized> DynConnection<Awaited> for C {
     }
 }
 
+/// A borrowed connection trait object a [`RepoOn`] runs on:
+/// `dyn DynConnection<M>`, or `dyn DynPortal<M>` for a repository trait
+/// with streamed methods.
+pub trait Borrowed<M: DynMode> {
+    /// The connection, for the statements that are not streamed.
+    fn as_connection(&self) -> &dyn DynConnection<M>;
+}
+
+impl<M: DynMode> Borrowed<M> for dyn DynConnection<M> + '_ {
+    fn as_connection(&self) -> &dyn DynConnection<M> {
+        self
+    }
+}
+
+impl<M: DynMode> Borrowed<M> for dyn DynPortal<M> + '_ {
+    fn as_connection(&self) -> &dyn DynConnection<M> {
+        self
+    }
+}
+
 /// A repository trait object's queries on a borrowed connection: what
 /// `repo.tx(&tx)` returns when `repo` is an `Arc<dyn Trait>`. It holds only
 /// the reference; `#[repository]` implements the trait for it, so the
@@ -79,15 +112,27 @@ impl<C: Connection + Sync + ?Sized> DynConnection<Awaited> for C {
 /// `R` is the repository trait object, `M` the repository's mode
 /// (`Immediate` or `Awaited`) and `D` the dialect statically gated query
 /// functions are checked against: the connection's is only known at run
-/// time.
-pub struct RepoOn<'a, R: ?Sized, M: DynMode, D = crate::dialect::DynDialect> {
-    connection: &'a dyn DynConnection<M>,
-    repository: PhantomData<fn() -> (*const R, D)>,
+/// time. `K` is the borrowed trait object: `dyn DynConnection<M>`, or, for
+/// a repository trait with streamed methods, `dyn DynPortal<M>`, which only
+/// a transaction or a checked-out connection is.
+pub struct RepoOn<
+    'a,
+    R: ?Sized,
+    M: DynMode,
+    D = crate::dialect::DynDialect,
+    K: ?Sized + 'a = dyn DynConnection<M> + 'a,
+> {
+    connection: &'a K,
+    repository: Types<R, D, M>,
 }
 
-impl<'a, R: ?Sized, M: DynMode, D> RepoOn<'a, R, M, D> {
+/// What [`RepoOn`] holds of the types it is generic over and doesn't
+/// store: the repository trait object, the dialect and the mode.
+type Types<R, D, M> = PhantomData<fn() -> (*const R, D, M)>;
+
+impl<'a, R: ?Sized, M: DynMode, D, K: ?Sized + Borrowed<M>> RepoOn<'a, R, M, D, K> {
     /// The repository's queries on `connection`.
-    pub fn new(connection: &'a dyn DynConnection<M>) -> Self {
+    pub fn new(connection: &'a K) -> Self {
         Self {
             connection,
             repository: PhantomData,
@@ -96,19 +141,27 @@ impl<'a, R: ?Sized, M: DynMode, D> RepoOn<'a, R, M, D> {
 
     /// The connection the queries run on.
     pub fn connection(&self) -> &'a dyn DynConnection<M> {
+        self.connection.as_connection()
+    }
+}
+
+impl<'a, R: ?Sized, M: DynMode, D> RepoOn<'a, R, M, D, dyn DynPortal<M> + 'a> {
+    /// The transaction or checked-out connection the queries, streamed
+    /// ones included, run on.
+    pub fn portal(&self) -> &'a dyn DynPortal<M> {
         self.connection
     }
 }
 
-impl<R: ?Sized, M: DynMode, D> Clone for RepoOn<'_, R, M, D> {
+impl<R: ?Sized, M: DynMode, D, K: ?Sized> Clone for RepoOn<'_, R, M, D, K> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<R: ?Sized, M: DynMode, D> Copy for RepoOn<'_, R, M, D> {}
+impl<R: ?Sized, M: DynMode, D, K: ?Sized> Copy for RepoOn<'_, R, M, D, K> {}
 
-impl<R: ?Sized, M: DynMode, D> fmt::Debug for RepoOn<'_, R, M, D> {
+impl<R: ?Sized, M: DynMode, D, K: ?Sized> fmt::Debug for RepoOn<'_, R, M, D, K> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RepoOn").finish_non_exhaustive()
     }

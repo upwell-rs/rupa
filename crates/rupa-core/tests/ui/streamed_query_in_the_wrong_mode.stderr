@@ -10,9 +10,9 @@ error[E0277]: the trait bound `impl Iterator<Item = User>: Stream` is not satisf
              Box<S>
              DecodeStream<C, T, E>
              Pin<P>
+             RepoStream<'_, T>
+             SyncStream<I>
              futures_util::abortable::Abortable<St>
-             futures_util::future::either::Either<A, B>
-             futures_util::future::future::FlattenStream<F>
            and $N others
    = note: required for `Awaited` to implement `StreamCompletion<P, impl Iterator<Item = User>>`
 
