@@ -1,0 +1,89 @@
+error[E0277]: `Note` cannot be fetched by id
+  --> tests/ui/crud_without_permission.rs:14:46
+   |
+14 |     fn find(&self, id: i64) -> Result<Option<Note>, DatabaseError>;
+   |                                              ^^^^ `Note` has no `get` permission
+   |
+help: the trait `CanGet` is not implemented for `Note`
+  --> tests/ui/crud_without_permission.rs:6:1
+   |
+ 6 | pub struct Note { #[id(generated)] id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: add `get` to the entity's options: `#[entity(table = "..", get)]`
+note: required by a bound in `rupa::get`
+  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+   |
+   | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+   |                        ^^^^^^ required by this bound in `get`
+
+error[E0277]: `Note` cannot be inserted into
+  --> tests/ui/crud_without_permission.rs:16:13
+   |
+16 |     #[query(insert)]
+   |             ^^^^^^ `Note` has no `insert` permission
+   |
+help: the trait `CanInsert` is not implemented for `Note`
+  --> tests/ui/crud_without_permission.rs:6:1
+   |
+ 6 | pub struct Note { #[id(generated)] id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: add `insert` to the entity's options: `#[entity(table = "..", insert)]`
+note: required by a bound in `insert`
+  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   |
+   | pub fn insert<E: Relation + CanInsert>() -> InsertBuilder<E> {
+   |                             ^^^^^^^^^ required by this bound in `insert`
+
+error[E0277]: rows of `Note` cannot be deleted
+  --> tests/ui/crud_without_permission.rs:19:30
+   |
+19 |     #[query(delete, entity = Note)]
+   |                              ^^^^ `Note` has no `delete` permission
+   |
+help: the trait `CanDelete` is not implemented for `Note`
+  --> tests/ui/crud_without_permission.rs:6:1
+   |
+ 6 | pub struct Note { #[id(generated)] id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: add `delete` to the entity's options: `#[entity(table = "..", delete)]`
+note: required by a bound in `delete`
+  --> $WORKSPACE/crates/rupa-core/src/builder/delete.rs
+   |
+   | pub fn delete<E: Relation + CanDelete>() -> DeleteBuilder<E> {
+   |                             ^^^^^^^^^ required by this bound in `delete`
+
+error[E0277]: rows of `Note` cannot be deleted
+  --> tests/ui/crud_without_permission.rs:22:13
+   |
+22 |     #[query(delete)]
+   |             ^^^^^^ `Note` has no `delete` permission
+   |
+help: the trait `CanDelete` is not implemented for `Note`
+  --> tests/ui/crud_without_permission.rs:6:1
+   |
+ 6 | pub struct Note { #[id(generated)] id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: add `delete` to the entity's options: `#[entity(table = "..", delete)]`
+note: required by a bound in `delete`
+  --> $WORKSPACE/crates/rupa-core/src/builder/delete.rs
+   |
+   | pub fn delete<E: Relation + CanDelete>() -> DeleteBuilder<E> {
+   |                             ^^^^^^^^^ required by this bound in `delete`
+
+error[E0277]: rows of `Note` cannot be deleted
+  --> tests/ui/crud_without_permission.rs:25:30
+   |
+25 |     #[query(delete, entity = Note, filter = title == $title)]
+   |                              ^^^^ `Note` has no `delete` permission
+   |
+help: the trait `CanDelete` is not implemented for `Note`
+  --> tests/ui/crud_without_permission.rs:6:1
+   |
+ 6 | pub struct Note { #[id(generated)] id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: add `delete` to the entity's options: `#[entity(table = "..", delete)]`
+note: required by a bound in `delete`
+  --> $WORKSPACE/crates/rupa-core/src/builder/delete.rs
+   |
+   | pub fn delete<E: Relation + CanDelete>() -> DeleteBuilder<E> {
+   |                             ^^^^^^^^^ required by this bound in `delete`

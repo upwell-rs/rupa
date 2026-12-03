@@ -17,8 +17,8 @@ use rupa::drivers::memory::MemoryDb;
 use rupa::prelude::*;
 use rupa::{ConstraintKind, ErrorKind};
 
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable)]
-#[entity(table = "accounts", unique_keys(email))]
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "accounts", unique_keys(email), get, insert)]
 struct Account {
     #[id(generated)]
     id: i64,

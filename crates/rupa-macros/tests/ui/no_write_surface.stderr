@@ -1,57 +1,99 @@
-error[E0277]: `Audit` cannot be inserted into `Audit`
- --> tests/ui/no_write_surface.rs:7:37
-  |
-7 |     let _ = insert::<Audit>().value(&a);
-  |                               ----- ^^ unsatisfied trait bound
-  |                               |
-  |                               required by a bound introduced by this call
-  |
-help: the trait `Insertable<Audit>` is not implemented for `Audit`
- --> tests/ui/no_write_surface.rs:4:1
-  |
-4 | struct Audit { #[id] id: i64, message: String }
-  | ^^^^^^^^^^^^
-  = note: derive `Insertable` on `Audit`, or on an input struct with `#[insertable(entity = Audit)]`
-note: required by a bound in `InsertBuilder::<E>::value`
- --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
-  |
-  | impl<E: Relation> InsertBuilder<E> {
-  |     /// Inserts `value`.
-  |     pub fn value<V: Insertable<E>>(self, value: &V) -> InsertRows<E, V> {
-  |                     ^^^^^^^^^^^^^ required by this bound in `InsertBuilder::<E>::value`
-
-error[E0277]: `Audit` cannot be used to delete from `Audit`
- --> tests/ui/no_write_surface.rs:8:22
-  |
-8 |     let _ = delete::<Audit>();
-  |                      ^^^^^ unsatisfied trait bound
-  |
-help: the trait `Deletable<Audit>` is not implemented for `Audit`
- --> tests/ui/no_write_surface.rs:4:1
-  |
-4 | struct Audit { #[id] id: i64, message: String }
-  | ^^^^^^^^^^^^
-  = note: derive `Deletable` on `Audit` to allow it
-note: required by a bound in `rupa::delete`
- --> $WORKSPACE/crates/rupa-core/src/builder/delete.rs
-  |
-  | pub fn delete<E: Relation + Deletable<E>>() -> DeleteBuilder<E> {
-  |                             ^^^^^^^^^^^^ required by this bound in `delete`
-
-error[E0277]: `Audit` cannot be fetched by id from `Audit`
- --> tests/ui/no_write_surface.rs:9:19
-  |
-9 |     let _ = get::<Audit>(&1);
-  |                   ^^^^^ unsatisfied trait bound
-  |
-help: the trait `Gettable<Audit>` is not implemented for `Audit`
- --> tests/ui/no_write_surface.rs:4:1
-  |
-4 | struct Audit { #[id] id: i64, message: String }
-  | ^^^^^^^^^^^^
-  = note: derive `Gettable` on `Audit` to allow it
+error[E0277]: `Audit` cannot be fetched by id
+  --> tests/ui/no_write_surface.rs:11:19
+   |
+11 |     let _ = get::<Audit>(&1);
+   |                   ^^^^^ `Audit` has no `get` permission
+   |
+help: the trait `CanGet` is not implemented for `Audit`
+  --> tests/ui/no_write_surface.rs:4:1
+   |
+ 4 | struct Audit { #[id] id: i64, message: String }
+   | ^^^^^^^^^^^^
+   = note: add `get` to the entity's options: `#[entity(table = "..", get)]`
 note: required by a bound in `rupa::get`
- --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
-  |
-  | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
-  |                        ^^^^^^^^^^^ required by this bound in `get`
+  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+   |
+   | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+   |                        ^^^^^^ required by this bound in `get`
+
+error[E0277]: `Audit` cannot be inserted into
+  --> tests/ui/no_write_surface.rs:12:22
+   |
+12 |     let _ = insert::<Audit>().value(&NewAudit { id: 1, message: String::new() });
+   |                      ^^^^^ `Audit` has no `insert` permission
+   |
+help: the trait `CanInsert` is not implemented for `Audit`
+  --> tests/ui/no_write_surface.rs:4:1
+   |
+ 4 | struct Audit { #[id] id: i64, message: String }
+   | ^^^^^^^^^^^^
+   = note: add `insert` to the entity's options: `#[entity(table = "..", insert)]`
+note: required by a bound in `rupa::insert`
+  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   |
+   | pub fn insert<E: Relation + CanInsert>() -> InsertBuilder<E> {
+   |                             ^^^^^^^^^ required by this bound in `insert`
+
+error[E0277]: columns of `Audit` cannot be set directly
+  --> tests/ui/no_write_surface.rs:13:31
+   |
+13 |     let _ = update::<Audit>().set(Audit::MESSAGE, &String::new());
+   |                               ^^^ `Audit` has no `update_columns` permission
+   |
+help: the trait `CanUpdateColumns` is not implemented for `Audit`
+  --> tests/ui/no_write_surface.rs:4:1
+   |
+ 4 | struct Audit { #[id] id: i64, message: String }
+   | ^^^^^^^^^^^^
+   = note: add `update_columns` to the entity's options: `#[entity(table = "..", update_columns)]`
+   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no permission
+note: required by a bound in `UpdateBuilder::<E>::set`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   | impl<E: Relation> UpdateBuilder<E> {
+...
+   |     pub fn set<T, K>(mut self, column: Column<E, T, K>, value: &T) -> Self
+   |     where
+   |         E: CanUpdateColumns,
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set`
+
+error[E0277]: columns of `Audit` cannot be set directly
+  --> tests/ui/no_write_surface.rs:14:31
+   |
+14 |     let _ = update::<Audit>().set_expr(Audit::ID, Audit::ID);
+   |                               ^^^^^^^^ `Audit` has no `update_columns` permission
+   |
+help: the trait `CanUpdateColumns` is not implemented for `Audit`
+  --> tests/ui/no_write_surface.rs:4:1
+   |
+ 4 | struct Audit { #[id] id: i64, message: String }
+   | ^^^^^^^^^^^^
+   = note: add `update_columns` to the entity's options: `#[entity(table = "..", update_columns)]`
+   = note: an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no permission
+note: required by a bound in `UpdateBuilder::<E>::set_expr`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   | impl<E: Relation> UpdateBuilder<E> {
+...
+   |     pub fn set_expr<T: ScalarColumn>(
+...
+   |         E: CanUpdateColumns,
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
+
+error[E0277]: rows of `Audit` cannot be deleted
+  --> tests/ui/no_write_surface.rs:15:22
+   |
+15 |     let _ = delete::<Audit>().one(&a);
+   |                      ^^^^^ `Audit` has no `delete` permission
+   |
+help: the trait `CanDelete` is not implemented for `Audit`
+  --> tests/ui/no_write_surface.rs:4:1
+   |
+ 4 | struct Audit { #[id] id: i64, message: String }
+   | ^^^^^^^^^^^^
+   = note: add `delete` to the entity's options: `#[entity(table = "..", delete)]`
+note: required by a bound in `rupa::delete`
+  --> $WORKSPACE/crates/rupa-core/src/builder/delete.rs
+   |
+   | pub fn delete<E: Relation + CanDelete>() -> DeleteBuilder<E> {
+   |                             ^^^^^^^^^ required by this bound in `delete`

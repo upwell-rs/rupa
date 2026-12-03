@@ -140,7 +140,7 @@ pub(crate) fn crud_body(
                     .entity
                     .as_ref()
                     .map(|e| quote!(#e))
-                    .unwrap_or(quote!(_));
+                    .unwrap_or(quote_spanned!(span=> _));
                 let rows = if is_many(param_ty) {
                     quote_spanned!(span=> #ms::insert::<#entity>().values(#value))
                 } else {

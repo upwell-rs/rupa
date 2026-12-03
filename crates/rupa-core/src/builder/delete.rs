@@ -2,18 +2,19 @@
 
 use std::marker::PhantomData;
 
-use crate::capability::Deletable;
+use crate::capability::key_of;
 use crate::entity::{Entity, Relation};
 use crate::expr::IntoExpr;
 use crate::ir::{Delete, Statement};
 use crate::key::{IdArg, KeyError};
+use crate::permission::CanDelete;
 use crate::query::{AffectedResult, Expect, Query};
 
 use super::{and_filter, id_filter, key_filter};
 
 /// Starts a delete from `E`, an entity or a `rupa::table!` relation.
-/// Requires `E: Deletable<E>`.
-pub fn delete<E: Relation + Deletable<E>>() -> DeleteBuilder<E> {
+/// Requires the table's `delete` permission ([`CanDelete`]).
+pub fn delete<E: Relation + CanDelete>() -> DeleteBuilder<E> {
     DeleteBuilder {
         delete: Delete {
             table: E::TABLE,
@@ -25,19 +26,20 @@ pub fn delete<E: Relation + Deletable<E>>() -> DeleteBuilder<E> {
 }
 
 #[derive(Debug, Clone)]
-/// A delete being built.
+/// A delete being built. Only [`delete`] starts one, so every builder is of a
+/// table with the `delete` permission.
 pub struct DeleteBuilder<E> {
     delete: Delete,
     refused: Option<KeyError>,
     _e: PhantomData<fn() -> E>,
 }
 
-impl<E: Entity + Deletable<E>> DeleteBuilder<E> {
-    /// Deletes the row `value` identifies.
-    pub fn one<V: Deletable<E>>(mut self, value: &V) -> Self {
+impl<E: Entity> DeleteBuilder<E> {
+    /// Deletes the row of `entity`, identified by its id.
+    pub fn one(mut self, entity: &E) -> Self {
         and_filter(
             &mut self.delete.filter,
-            key_filter(E::ID_COLUMNS, value.delete_key()),
+            key_filter(E::ID_COLUMNS, key_of(entity)),
         );
         self
     }
@@ -55,7 +57,7 @@ impl<E: Entity + Deletable<E>> DeleteBuilder<E> {
     }
 }
 
-impl<E: Relation + Deletable<E>> DeleteBuilder<E> {
+impl<E: Relation> DeleteBuilder<E> {
     /// Adds a condition; repeated calls are ANDed. Without one, every row is
     /// deleted.
     pub fn filter(mut self, cond: impl IntoExpr<bool>) -> Self {

@@ -210,8 +210,10 @@ fn a_marker_applies_a_derived_patch() {
 }
 
 #[test]
-fn applying_the_marker_itself_leaves_an_update_rendering_refuses() {
-    let update = update::<Accounts>().apply(&Accounts).affected();
+fn a_patch_that_sets_nothing_leaves_an_update_rendering_refuses() {
+    let update = update::<Accounts>()
+        .apply(&Rename { email: None })
+        .affected();
 
     assert_eq!(
         rupa_sql::render_query(&update, &Postgres).map(|rendered| rendered.sql),

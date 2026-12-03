@@ -15,8 +15,8 @@ help: the trait `IdArg<String>` is implemented for `str`
 note: required by a bound in `rupa::get`
  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
   |
-  | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
-  |                                                ^^^^^^^^^^^^ required by this bound in `get`
+  | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+  |                                           ^^^^^^^^^^^^ required by this bound in `get`
   = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `str` is not a key for an id of type `i64`
@@ -46,8 +46,8 @@ help: the following other types implement trait `IdArg<Id>`
 note: required by a bound in `rupa::get`
  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
   |
-  | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
-  |                                                ^^^^^^^^^^^^ required by this bound in `get`
+  | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+  |                                           ^^^^^^^^^^^^ required by this bound in `get`
   = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `str` is not a key for an id of type `i64`
@@ -79,8 +79,8 @@ help: the following other types implement trait `IdArg<Id>`
 note: required by a bound in `rupa::get`
   --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
    |
-   | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
-   |                                                ^^^^^^^^^^^^ required by this bound in `get`
+   | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+   |                                           ^^^^^^^^^^^^ required by this bound in `get`
 
 error[E0277]: `str` is not a key for an id of type `(String, i64)`
   --> tests/ui/composite_key_wrong_type.rs:16:27
@@ -109,5 +109,5 @@ help: the following other types implement trait `IdArg<Id>`
 note: required by a bound in `rupa::get`
   --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
    |
-   | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
-   |                                                ^^^^^^^^^^^^ required by this bound in `get`
+   | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+   |                                           ^^^^^^^^^^^^ required by this bound in `get`

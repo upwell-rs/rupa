@@ -20,8 +20,15 @@ pub struct Nested {
 }
 
 /// Scalar, nullable, timestamp and JSON columns; ids chosen by the caller.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
-#[entity(table = "items", schema = "conformance")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(
+    table = "items",
+    schema = "conformance",
+    get,
+    insert,
+    update_columns,
+    delete
+)]
 pub struct Item {
     #[id]
     pub id: i64,
@@ -60,9 +67,11 @@ rupa::table!(
     }
 );
 
-/// An entity whose id the database generates.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
-#[entity(table = "notes", schema = "conformance")]
+/// An entity whose id the database generates. It is its own insert and
+/// update shape too, to cover whole-row writes; [`NewNote`] and
+/// [`NotePatch`] are the subset shapes.
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(table = "notes", schema = "conformance", get, insert, delete)]
 pub struct Note {
     #[id(generated)]
     pub id: i64,
@@ -98,7 +107,7 @@ pub struct SetPinned {
 
 /// A review of an [`Item`], for joins.
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "reviews", schema = "conformance")]
+#[entity(table = "reviews", schema = "conformance", insert)]
 pub struct Review {
     #[id]
     pub id: i64,
@@ -112,8 +121,14 @@ pub struct Review {
 /// memory backend enforces it once told to), for constraint errors. The SQL
 /// schemas also check that the name is not empty
 /// (`labels_name_not_empty`), which the memory backend does not.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable, Deletable)]
-#[entity(table = "labels", schema = "conformance")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(
+    table = "labels",
+    schema = "conformance",
+    insert,
+    update_columns,
+    delete
+)]
 pub struct Label {
     #[id]
     pub id: i64,
@@ -125,7 +140,7 @@ pub struct Label {
 /// Bounded text, bounded bytes and fixed-length bytes; ids chosen by the
 /// caller.
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "tokens", schema = "conformance")]
+#[entity(table = "tokens", schema = "conformance", insert)]
 pub struct Token {
     #[id]
     pub id: i64,
@@ -138,7 +153,7 @@ pub struct Token {
 /// Typed JSON documents: `Json<T>` scalar columns, one nullable and one
 /// whose document may be JSON `null`.
 #[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
-#[entity(table = "documents", schema = "conformance")]
+#[entity(table = "documents", schema = "conformance", insert, update_columns)]
 pub struct Document {
     #[id]
     pub id: i64,
@@ -148,8 +163,8 @@ pub struct Document {
 }
 
 /// Exact decimals of three shapes: SQLite stores them as scaled integers.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable, Deletable)]
-#[entity(table = "prices", schema = "conformance")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "prices", schema = "conformance", insert, delete)]
 pub struct Price {
     #[id]
     pub id: i64,
@@ -160,11 +175,14 @@ pub struct Price {
 
 /// A setting, for upserts: a generated id and a named unique key over
 /// `(stack, key)`, declared complete so MySQL can upsert on it.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(
     table = "settings",
     schema = "conformance",
-    unique_keys("settings_stack_key" = (stack, key))
+    unique_keys("settings_stack_key" = (stack, key)),
+    get,
+    insert,
+    update_columns
 )]
 pub struct Setting {
     #[id(generated)]
@@ -198,8 +216,8 @@ impl NewSetting {
 }
 
 /// A stack, keyed by its name: a text id, looked up with `&str`.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
-#[entity(table = "stacks", schema = "conformance")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "stacks", schema = "conformance", get, insert, delete)]
 pub struct Stack {
     #[id]
     pub name: String,
@@ -207,8 +225,8 @@ pub struct Stack {
 }
 
 /// A blob, keyed by bounded bytes: a byte id, looked up with `&[u8]`.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
-#[entity(table = "blobs", schema = "conformance")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "blobs", schema = "conformance", get, insert, delete)]
 pub struct Blob {
     #[id]
     pub digest: VarBinary<8>,
@@ -217,8 +235,16 @@ pub struct Blob {
 
 /// A setting keyed by its stack and its own key: a composite id, looked up
 /// with `(&str, &str)`.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
-#[entity(table = "entries", schema = "conformance", unique_keys())]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(
+    table = "entries",
+    schema = "conformance",
+    unique_keys(),
+    get,
+    insert,
+    update_columns,
+    delete
+)]
 pub struct Entry {
     #[id]
     pub stack: VarChar<64>,

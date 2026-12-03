@@ -7,8 +7,8 @@ use rupa_core::exec::ExecError;
 use rupa_driver_memory::{MemoryDb, MemoryError};
 
 /// A shelf, keyed by its stack and its own key.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable, Deletable)]
-#[entity(table = "shelves")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(table = "shelves", insert, delete)]
 struct Shelf {
     #[id]
     stack: String,
@@ -18,10 +18,12 @@ struct Shelf {
 
 /// A book on a shelf, which it may not be on yet, and by an author it may
 /// not have.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable, Deletable)]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
 #[entity(
     table = "books",
-    foreign_key(fields = (shelf_stack, shelf_key), references = Shelf, relation = shelf)
+    foreign_key(fields = (shelf_stack, shelf_key), references = Shelf, relation = shelf),
+    insert,
+    delete
 )]
 struct Book {
     #[id]
@@ -33,8 +35,8 @@ struct Book {
 }
 
 /// An author.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable, Deletable)]
-#[entity(table = "authors")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(table = "authors", insert, update_columns, delete)]
 struct Author {
     #[id]
     id: i64,

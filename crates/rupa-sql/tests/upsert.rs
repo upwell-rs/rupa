@@ -8,8 +8,8 @@ use rupa_core::column::{ColumnMeta, Generated, ScalarCodec, column_meta};
 use rupa_core::ir::{ExprNode, Statement, TableRef};
 use rupa_core::prelude::*;
 use rupa_core::{
-    ConflictError, Dialect, Keyed, MySql, Postgres, ResultError, Row, Sqlite, UniqueKey, Value,
-    excluded,
+    CanInsert, CanUpdateColumns, ConflictError, Dialect, MySql, Postgres, ResultError, Row, Sqlite,
+    UniqueKey, Value, excluded,
 };
 use rupa_sql::{RenderError, render, render_cached, render_query};
 
@@ -82,22 +82,9 @@ impl Entity for Setting {
     }
 }
 
-impl Updatable<Setting> for Setting {
-    type Key = Keyed<i64>;
+impl CanInsert for Setting {}
 
-    fn key(&self) -> Keyed<i64> {
-        Keyed(self.id)
-    }
-
-    fn update_values(&self) -> Vec<(&'static str, Value)> {
-        Setting::COLUMNS
-            .iter()
-            .map(|c| c.name)
-            .zip(self.to_values())
-            .skip(1)
-            .collect()
-    }
-}
+impl CanUpdateColumns for Setting {}
 
 /// A setting to write: everything but the generated id.
 struct NewSetting {
@@ -131,6 +118,8 @@ impl Relation for Undeclared {
     const ID_COLUMNS: &'static [&'static str] = Setting::ID_COLUMNS;
     const COLUMNS: &'static [ColumnMeta] = Setting::COLUMNS;
 }
+
+impl CanInsert for Undeclared {}
 
 impl Insertable<Undeclared> for NewSetting {
     fn insert_values(&self) -> Vec<(&'static str, Value)> {
@@ -182,17 +171,9 @@ macro_rules! renamed {
             }
         }
 
-        impl Updatable<$name> for $name {
-            type Key = Keyed<i64>;
+        impl CanInsert for $name {}
 
-            fn key(&self) -> Keyed<i64> {
-                self.0.key()
-            }
-
-            fn update_values(&self) -> Vec<(&'static str, Value)> {
-                self.0.update_values()
-            }
-        }
+        impl CanUpdateColumns for $name {}
 
         impl Insertable<$name> for NewSetting {
             fn insert_values(&self) -> Vec<(&'static str, Value)> {

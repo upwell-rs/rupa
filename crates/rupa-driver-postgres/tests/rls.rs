@@ -22,7 +22,7 @@ INSERT INTO rls.docs (tenant_id, title) VALUES (1, 'a1'), (2, 'b1');
 "#;
 
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "docs", schema = "rls")]
+#[entity(table = "docs", schema = "rls", insert)]
 pub struct Doc {
     #[id]
     id: i64,

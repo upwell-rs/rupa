@@ -7,14 +7,16 @@ use crate::column::{Column, Scalar};
 use crate::entity::Relation;
 use crate::expr::IntoExpr;
 use crate::ir::{ExprNode, Statement, Update};
+use crate::permission::CanUpdateColumns;
 use crate::query::{AffectedResult, Expect, Query};
 use crate::value::ScalarColumn;
 
 use super::{and_filter, key_filter};
 
 /// Starts an update of `E` rows, an entity or a `rupa::table!` relation;
-/// set columns with `one`, `apply`, `set` or `set_expr`, and restrict it
-/// with `filter`.
+/// set columns with `one` or `apply` (an [`Updatable<E>`] shape), or with
+/// `set` or `set_expr` (the table's `update_columns` permission), and
+/// restrict it with `filter`.
 pub fn update<E: Relation>() -> UpdateBuilder<E> {
     UpdateBuilder {
         update: Update {
@@ -48,8 +50,8 @@ impl<E: Relation> UpdateBuilder<E> {
     }
 
     /// Adds `value`'s assignments without restricting rows; combine with
-    /// `filter`. A value with no assignments (a `table!` marker itself)
-    /// leaves the update empty, which rendering refuses.
+    /// `filter`. A value with no assignments leaves the update empty, which
+    /// rendering refuses.
     pub fn apply<V: Updatable<E>>(mut self, value: &V) -> Self {
         self.push_values(value);
         self
@@ -65,10 +67,11 @@ impl<E: Relation> UpdateBuilder<E> {
     }
 
     /// Sets a column of `E` to a field value, encoded as the entity stores it
-    /// (scalar or JSON). Requires `E: Updatable<E>`.
+    /// (scalar or JSON). Requires the table's `update_columns` permission
+    /// ([`CanUpdateColumns`]).
     pub fn set<T, K>(mut self, column: Column<E, T, K>, value: &T) -> Self
     where
-        E: Updatable<E>,
+        E: CanUpdateColumns,
     {
         self.update
             .set
@@ -77,14 +80,14 @@ impl<E: Relation> UpdateBuilder<E> {
     }
 
     /// Sets a scalar column of `E` to an expression, e.g. another column.
-    /// Requires `E: Updatable<E>`.
+    /// Requires the table's `update_columns` permission ([`CanUpdateColumns`]).
     pub fn set_expr<T: ScalarColumn>(
         mut self,
         column: Column<E, T, Scalar>,
         expr: impl IntoExpr<T::Base>,
     ) -> Self
     where
-        E: Updatable<E>,
+        E: CanUpdateColumns,
     {
         self.update.set.push((column.name(), expr.into_node()));
         self

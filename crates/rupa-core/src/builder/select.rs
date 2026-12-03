@@ -3,12 +3,12 @@
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
-use crate::capability::Gettable;
 use crate::entity::Entity;
 use crate::expr::IntoExpr;
 use crate::fetch::{Batch, Rows};
 use crate::ir::{ColumnRef, FromClause, OrderBy, Select, Statement};
 use crate::key::IdArg;
+use crate::permission::CanGet;
 use crate::query::{Expect, Query, RowsResult};
 
 use super::{and_filter, count_param, id_filter};
@@ -119,7 +119,8 @@ impl<E: Entity> SelectBuilder<E> {
     }
 }
 
-/// The row of `E` with the given id, if any. Requires `E: Gettable<E>`.
+/// The row of `E` with the given id, if any. Requires the table's `get`
+/// permission ([`CanGet`]).
 ///
 /// `id` is any [key](crate::key) of `E::Id`: the id (`&E::Id`), or a
 /// borrowed form such as `&str` for a `String` id, so a caller holding a
@@ -132,7 +133,7 @@ impl<E: Entity> SelectBuilder<E> {
 /// get::<User>(&42).execute(&db)?;
 /// get::<Item>(&("main", "a.b")).execute(&db)?;   // composite id, borrowed parts
 /// ```
-pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
     let mut builder = select::<E>();
     let (filter, refused) = id_filter::<E, _>(id);
 

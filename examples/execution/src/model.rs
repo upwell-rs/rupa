@@ -5,7 +5,7 @@ use rupa::prelude::*;
 
 /// A note: the only entity in the example.
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "notes")]
+#[entity(table = "notes", insert)]
 pub struct Note {
     #[id]
     pub id: i64,

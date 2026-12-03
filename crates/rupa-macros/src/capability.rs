@@ -1,11 +1,13 @@
-//! Capability derives. Each emits exactly one trait impl (plus, on companion
-//! structs, compile-time checks against the entity's fields).
+//! Write-shape derives, `Insertable` and `Updatable`. Each emits exactly one
+//! trait impl (plus, on companion structs, compile-time checks against the
+//! entity's fields). A shape says what a write looks like, never whether the
+//! table may be written: that is a table permission on `#[entity(..)]`.
 //!
-//! On an entity (`#[derive(Entity, Insertable)] struct User`), the impl is
-//! `Insertable<User> for User`. On a companion struct
-//! (`#[insertable(entity = User)] struct NewUser`) it is
-//! `Insertable<User> for NewUser`, and every field is checked to exist on
-//! `User` with the same type.
+//! On a companion struct (`#[insertable(entity = User)] struct NewUser`) the
+//! impl is `Insertable<User> for NewUser`, and every field is checked to
+//! exist on `User` with the same type. On an entity
+//! (`#[derive(Entity, Insertable)] struct User`), it is
+//! `Insertable<User> for User`: the whole row.
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
@@ -39,40 +41,6 @@ fn checked_assignment(
 fn field_check(ms: &TokenStream, entity: &Path, f: &Field, ty: &syn::Type) -> TokenStream {
     let c = column_path(&quote!(#entity), &f.ident);
     quote_spanned!(f.span()=> #ms::assert_field_type::<#ty, _>(&#c);)
-}
-
-pub fn gettable(input: DeriveInput) -> syn::Result<TokenStream> {
-    model::reject_generics(&input, "Gettable")?;
-    let ms = model::support_path(&input)?;
-    if let Some(p) = model::companion_entity(&input, "gettable")? {
-        return Err(syn::Error::new_spanned(
-            p,
-            "Gettable projections (`entity = ..`) are not supported yet",
-        ));
-    }
-
-    let ident = &input.ident;
-    Ok(quote!(impl #ms::Gettable<#ident> for #ident {}))
-}
-
-pub fn deletable(input: DeriveInput) -> syn::Result<TokenStream> {
-    model::reject_generics(&input, "Deletable")?;
-    let ms = model::support_path(&input)?;
-    if let Some(p) = model::companion_entity(&input, "deletable")? {
-        return Err(syn::Error::new_spanned(
-            p,
-            "Deletable on companion structs (`entity = ..`) is not supported yet",
-        ));
-    }
-
-    let ident = &input.ident;
-    Ok(quote! {
-        impl #ms::Deletable<#ident> for #ident {
-            fn delete_key(&self) -> #ms::Vec<#ms::Value> {
-                #ms::key_of(self)
-            }
-        }
-    })
 }
 
 /// The entity inserts itself; generated columns are left to the database.

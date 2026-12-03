@@ -1,8 +1,10 @@
-//! Derived entities and capabilities, end to end on the memory backend.
+//! Derived entities, table permissions and write shapes, end to end on the
+//! memory backend.
 
 use chrono::{DateTime, Utc};
 use rupa::core::{Generated, SqlType, StorageKind, Value};
 use rupa::prelude::*;
+use rupa::{CanDelete, CanGet, CanInsert, CanUpdateColumns};
 use rupa_driver_memory::MemoryDb;
 use serde::{Deserialize, Serialize};
 
@@ -11,8 +13,8 @@ struct Prefs {
     theme: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
-#[entity(table = "users", schema = "app")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(table = "users", schema = "app", get, insert, delete)]
 struct User {
     #[id(generated)]
     id: i64,
@@ -55,7 +57,8 @@ struct Rename {
     email: Option<String>,
 }
 
-/// An entity with no capabilities: readable, never writable.
+/// An entity with no table permissions: readable, never fetched by id or
+/// written.
 #[derive(Debug, Entity)]
 #[entity(table = "audit")]
 struct Audit {
@@ -269,7 +272,18 @@ fn update_values_follow_the_patch() {
 }
 
 #[test]
-fn entities_without_capabilities_are_readable() {
+fn each_entity_option_grants_its_permission() {
+    fn granted<E: CanGet + CanInsert + CanDelete>() {}
+
+    fn columns<E: CanUpdateColumns>() {}
+
+    granted::<User>();
+    granted::<SlugRow>();
+    columns::<SlugRow>();
+}
+
+#[test]
+fn entities_without_permissions_are_readable() {
     let mut db = MemoryDb::new();
     db.register::<Audit>();
     assert_eq!(select::<Audit>().all().execute(&db).unwrap().len(), 0);
@@ -287,7 +301,14 @@ struct Tag {
 /// Direct use of `rupa-core`, with no facade in the generated paths.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[rupa(crate = rupa::core)]
-#[entity(table = "slugs", unique_keys(slug, "slugs_owner_rank" = (owner, rank)))]
+#[entity(
+    table = "slugs",
+    unique_keys(slug, "slugs_owner_rank" = (owner, rank)),
+    get,
+    insert,
+    update_columns,
+    delete
+)]
 struct SlugRow {
     #[id(generated)]
     id: i64,

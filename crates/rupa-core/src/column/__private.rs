@@ -1,5 +1,5 @@
 //! Compile-time codec selection for `#[derive(Entity)]`, plus checks used by
-//! the capability derives.
+//! the write-shape derives.
 //!
 //! For each field type `T` the derive evaluates, in a constant:
 //! 1. `<ScalarSelect<T>>::ENCODING`: `Some` when `T: ScalarColumn`;

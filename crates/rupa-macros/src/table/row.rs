@@ -26,13 +26,12 @@ pub(super) struct RowForm<'a> {
     pub(super) raw: Vec<Vec<Attribute>>,
 }
 
-/// The entity derives every row type carries.
-const DERIVES: [fn(DeriveInput) -> syn::Result<TokenStream>; 5] = [
+/// The derives every row type carries: the entity, with every table
+/// permission, and itself as a whole-row insert and update shape.
+const DERIVES: [fn(DeriveInput) -> syn::Result<TokenStream>; 3] = [
     entity::derive,
-    capability::gettable,
     capability::insertable,
     capability::updatable,
-    capability::deletable,
 ];
 
 impl RowForm<'_> {
@@ -50,8 +49,10 @@ impl RowForm<'_> {
             raw,
         } = self;
         let entity_attr = match schema {
-            Some(schema) => quote!(#[entity(table = #name, schema = #schema)]),
-            None => quote!(#[entity(table = #name)]),
+            Some(schema) => quote!(
+                #[entity(table = #name, schema = #schema, get, insert, update_columns, delete)]
+            ),
+            None => quote!(#[entity(table = #name, get, insert, update_columns, delete)]),
         };
         let members: Vec<TokenStream> = fields
             .iter()

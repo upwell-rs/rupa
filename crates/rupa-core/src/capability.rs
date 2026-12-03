@@ -1,33 +1,26 @@
-//! Capability traits: what may be done with an entity's table.
+//! Write shapes: the values that say which columns a write sets.
 //!
 //! Each trait is generic over the target relation `E` and implemented by the
 //! *value* that takes part in the operation:
 //!
-//! - `User: Insertable<User>`: the entity inserts itself (one model), and
-//!   `NewUser: Insertable<User>` is a separate, typed input struct.
-//! - `User: Updatable<User>` is a full update by id; `UserPatch: Updatable<User>`
-//!   is a partial one.
+//! - `NewUser: Insertable<User>` is a typed input struct with the columns an
+//!   insert sets; `User: Insertable<User>` inserts the whole row.
+//! - `UserPatch: Updatable<User>` is a partial update; `User: Updatable<User>`
+//!   writes the whole row back by id.
 //!
-//! An entity with no capability impls has no write surface at all: the
-//! builders that write require these traits. A `rupa::table!` marker
-//! implements [`Updatable`] and [`Deletable`] for itself, with no value to
-//! apply or key to delete: it writes through explicit `set` calls and filters.
+//! A shape says only what a write looks like. Whether the table may be
+//! written at all is a [table permission](crate::permission): inserting
+//! through any shape also needs [`CanInsert`](crate::permission::CanInsert)
+//! on `E`. Updating through a shape needs only the shape.
 
 use crate::entity::{Entity, IdValues, Relation};
 use crate::key::key_values;
 use crate::value::Value;
 
-/// Marks rows of `E` as readable by id (`get`). Implemented by `E` itself.
+/// A value that can be inserted as one row of `E`: an insert shape.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` cannot be fetched by id from `{E}`",
-    note = "derive `Gettable` on `{E}` to allow it"
-)]
-pub trait Gettable<E: Entity> {}
-
-/// A value that can be inserted as one row of `E`.
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` cannot be inserted into `{E}`",
-    note = "derive `Insertable` on `{E}`, or on an input struct with `#[insertable(entity = {E})]`"
+    message = "`{Self}` is not an insert shape for `{E}`",
+    note = "derive `Insertable` on an input struct with `#[insertable(entity = {E})]`, or on `{E}` to insert whole rows"
 )]
 pub trait Insertable<E: Relation> {
     /// Column names and values to write. The same type always yields the
@@ -60,10 +53,10 @@ impl<I: IdValues> RowKey for Keyed<I> {
     }
 }
 
-/// A value that describes an update to rows of `E`.
+/// A value that describes an update to rows of `E`: an update shape.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` cannot be used to update `{E}`",
-    note = "derive `Updatable` on `{E}`, or on a patch struct with `#[updatable(entity = {E})]`"
+    message = "`{Self}` is not an update shape for `{E}`",
+    note = "derive `Updatable` on a patch struct with `#[updatable(entity = {E})]`, or on `{E}` to write whole rows back by id"
 )]
 pub trait Updatable<E: Relation> {
     /// [`Keyed`] over the entity's id type (`Keyed<<E as Entity>::Id>`) when
@@ -76,16 +69,6 @@ pub trait Updatable<E: Relation> {
 
     /// Columns to set. Fields a patch leaves as `None` are omitted.
     fn update_values(&self) -> Vec<(&'static str, Value)>;
-}
-
-/// A value that identifies a row of `E` to delete.
-#[diagnostic::on_unimplemented(
-    message = "`{Self}` cannot be used to delete from `{E}`",
-    note = "derive `Deletable` on `{E}` to allow it"
-)]
-pub trait Deletable<E: Relation> {
-    /// The id values of the row to delete.
-    fn delete_key(&self) -> Vec<Value>;
 }
 
 /// Convenience for hand-written impls: the id values of an entity, one per

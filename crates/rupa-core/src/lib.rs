@@ -36,6 +36,7 @@ pub mod ir;
 pub mod join;
 pub mod key;
 pub mod lock;
+pub mod permission;
 pub mod pool;
 #[cfg(any(feature = "sync", feature = "async"))]
 mod portal;
@@ -74,7 +75,7 @@ pub mod __macro_support {
     #[cfg(feature = "async")]
     pub use crate::builder::upsert_entity;
     pub use crate::builder::{delete, get, insert, raw, select, update};
-    pub use crate::capability::{Deletable, Gettable, Insertable, Keyed, NoKey, Updatable, key_of};
+    pub use crate::capability::{Insertable, Keyed, NoKey, Updatable};
     pub use crate::column::ReadAs;
     pub use crate::column::{
         Column, ColumnMeta, Encoding, Generated, JsonCodec, JsonKind, Kinded, NullableJsonCodec,
@@ -111,6 +112,7 @@ pub mod __macro_support {
         Admits, At, Fwd, JoinPart, JoinTo, Joined, Opt, PartOf, Plain, Referenced, RefersTo,
         RefersToKey, Rel, Rev, key_relation_on, relation_on, source_col,
     };
+    pub use crate::permission::{CanDelete, CanGet, CanInsert, CanUpdateColumns};
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
@@ -137,7 +139,7 @@ pub mod __macro_support {
 
 pub use binary::{BytesTooLong, VarBinary};
 pub use builder::{delete, excluded, get, insert, raw, select, update};
-pub use capability::{Deletable, Gettable, Insertable, Keyed, NoKey, RowKey, Updatable};
+pub use capability::{Insertable, Keyed, NoKey, RowKey, Updatable};
 pub use column::{
     Column, ColumnMeta, Dynamic, Generated, JsonKind, ReadAs, Reference, Scalar, StorageKind,
 };
@@ -174,6 +176,7 @@ pub use join::{
     Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
+pub use permission::{CanDelete, CanGet, CanInsert, CanUpdateColumns};
 pub use pool::{PoolStatus, Pooled};
 pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult, Upserted};
 #[cfg(all(feature = "dynamic", feature = "async"))]
@@ -191,8 +194,8 @@ pub use varchar::{TooLong, VarChar};
 pub mod prelude {
     pub use crate::exec::ExecuteRows as _;
     pub use crate::{
-        Column, Deletable, Entity, Expr, ExprOps, FromRow, Gettable, Insertable, IntoExpr, Json,
-        JsonKind, Query, Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get,
-        insert, raw, select, update,
+        Column, Entity, Expr, ExprOps, FromRow, Insertable, IntoExpr, Json, JsonKind, Query,
+        Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get, insert, raw, select,
+        update,
     };
 }

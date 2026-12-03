@@ -11,9 +11,10 @@
 //! });
 //! ```
 //!
-//! The marker may write through `update` and `delete` with explicit `set`
-//! calls and filters, and takes inserts of an `Insertable` input struct
-//! (`#[insertable(entity = Marker)]`); it has no row to read or look up by id.
+//! The marker has every table permission but `get`: it writes through
+//! `update` and `delete` with explicit `set` calls and filters, and takes
+//! inserts of an `Insertable` input struct (`#[insertable(entity = Marker)]`);
+//! it has no row to read or look up by id.
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
@@ -277,23 +278,11 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
 
         #referenced
 
-        impl #ms::Updatable<#ident> for #ident {
-            type Key = #ms::NoKey;
+        impl #ms::CanInsert for #ident {}
 
-            fn key(&self) -> #ms::NoKey {
-                #ms::NoKey
-            }
+        impl #ms::CanUpdateColumns for #ident {}
 
-            fn update_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
-                #ms::Vec::new()
-            }
-        }
-
-        impl #ms::Deletable<#ident> for #ident {
-            fn delete_key(&self) -> #ms::Vec<#ms::Value> {
-                #ms::Vec::new()
-            }
-        }
+        impl #ms::CanDelete for #ident {}
 
         #(#references)*
     })
