@@ -1,7 +1,14 @@
-//! Offset pagination: [`Page`], a `LIMIT` and an `OFFSET` taken together.
+//! Offset pagination: [`Page`], a `LIMIT` and an `OFFSET` taken together,
+//! and [`Paged`], a page with the number of rows on every page.
 //!
 //! For long or changing result sets, keyset pagination
 //! ([`cursor`](crate::cursor)) is cheaper and stable under inserts.
+
+mod paged;
+#[cfg(test)]
+mod tests;
+
+pub use paged::{Paged, PagedError};
 
 /// One page of an ordered result: at most [`limit`](Self::limit) rows,
 /// after skipping [`offset`](Self::offset). Pages are only stable over an

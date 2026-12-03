@@ -40,7 +40,7 @@ use crate::dialect::Dialect;
 use crate::exec::Awaited;
 #[cfg(feature = "sync")]
 use crate::exec::Immediate;
-use crate::exec::{Engine, ExecError, Outcome};
+use crate::exec::{Engine, ExecError, Outcome, Step};
 use crate::ir::Statement;
 use crate::query::Expect;
 #[cfg(feature = "sync")]
@@ -320,5 +320,13 @@ where
 
     let outcome = connection.run(query.statement(), query.expect()).await?;
 
-    Ok(outcome.decode_for(&query)?)
+    match query.finish(outcome)? {
+        Step::Done(result) => Ok(result),
+        Step::Then(pending) => {
+            let count = pending.query();
+            let outcome = connection.run(count.statement(), count.expect()).await?;
+
+            Ok(pending.resume(outcome)?)
+        }
+    }
 }

@@ -4,7 +4,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use super::{Completion, Engine, ExecError, Outcome};
+use super::{Completion, Engine, ExecError, Outcome, Step};
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::ir::Statement;
@@ -65,7 +65,15 @@ pub async fn complete_unboxed<E: Executor + ?Sized, R: QueryResult>(
 
     let outcome = engine.execute(query.statement(), query.expect()).await?;
 
-    Ok(outcome.decode_for(&query)?)
+    match query.finish(outcome)? {
+        Step::Done(result) => Ok(result),
+        Step::Then(pending) => {
+            let count = pending.query();
+            let outcome = engine.execute(count.statement(), count.expect()).await?;
+
+            Ok(pending.resume(outcome)?)
+        }
+    }
 }
 
 /// Completes queries through a future: `execute` returns a boxed future of

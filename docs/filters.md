@@ -149,6 +149,56 @@ Offset pages are only stable over an `order_by` that ends in a unique key,
 and the database still reads every skipped row. `page` replaces `limit` and
 `offset`; `#[query]` refuses them together.
 
+## Pages with a total
+
+`Paged<T> { items, total, page }` is one page and the number of rows the
+query matches over every page, for a "page 3 of 12" display. A builder ends
+with `.paged()` after `.page(page)` (or `.limit(n)`); in `#[query]`, a
+`Paged<T>` result takes `page = $p` (or `limit` and `offset`).
+
+```rust
+#[query(filter = $filter, order_by = id, page = $page)]
+fn search(filter: &BookFilter, page: Page) -> Paged<Book>;
+
+let found = select::<Book>()
+    .filter(&filter)
+    .order_by(Book::ID.asc())
+    .page(Page::number(3, 20))
+    .paged()
+    .execute(&db)?;
+let more = found.has_next();
+```
+
+The total is a window column, `COUNT(*) OVER ()`, selected after the page's
+columns, so it counts the rows the page was cut from in the same statement
+and the same snapshot:
+
+```sql
+SELECT "id", "title", COUNT(*) OVER () FROM "books" WHERE .. ORDER BY "id" LIMIT $1 OFFSET $2
+```
+
+A page past the end has no row to carry the total. Then `execute` runs a
+second statement, `SELECT COUNT(*)` with the same filter and joins and no
+order, limit or offset, on the same executor: inside a transaction, on the
+same transaction. On a pool the two statements can run on two connections,
+so a write between them can make the total differ from the rows by what it
+changed. The first page of a positive limit needs no second statement: if
+it is empty, nothing matches.
+
+`total` is an `i64`, like every `COUNT` in rupa (`count()`, `#[count]`
+fields). Joins page with a total too (`Paged<(Book, Author)>`, or a
+`#[derive(Joined)]` struct). A `Paged` query takes no cursor and no
+grouping: `#[query]` refuses `after`, `aggregate`, `having` and `count` with
+a `Paged<T>` result at compile time, an aggregate builder has no `paged`,
+and a select builder with `after` or `group_by` fails before it runs with
+`ResultError::Paged` (`AfterCursor`, `Grouped`, or `NoLimit` without a
+limit).
+
+Code that runs statements itself, rather than through `execute`, finishes a
+query with `Query::finish`: it returns the result, or the count statement to
+run next (`Step::Then`). `Query::decode` alone refuses a page it cannot
+count with `PagedError::Uncounted`.
+
 ## Cursor pages
 
 A keyset cursor starts the next page after the last row of this one, so a
@@ -194,5 +244,4 @@ caller may see. The fingerprint does not cover the filter, so a cursor can
 continue a search whose criteria changed.
 
 Cursor pages read one entity. A join pages with `page`, or `limit` and
-`offset`. A page with the total row count (`Paged<T>`) needs window
-functions and comes later.
+`offset`. A cursor page has no total; a `Paged<T>` is an offset page.

@@ -28,6 +28,7 @@ pub(crate) mod asynchronous;
 pub(crate) mod blocking;
 mod engine;
 mod forward;
+mod step;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
 
@@ -41,6 +42,7 @@ use crate::row::RowCursor;
 #[cfg(feature = "async")]
 pub use asynchronous::{Awaited, BoxFuture, complete_unboxed};
 pub use engine::{Completion, Engine, ExecuteRows, Executed, StreamCompletion, Streamed};
+pub use step::{Pending, Step};
 #[cfg(feature = "sync")]
 pub use sync::{Immediate, now};
 
@@ -63,7 +65,9 @@ impl Outcome {
     }
 
     /// Shapes the outcome of `query` into its result type `R`, with what
-    /// the query knows about its result (a cursor page's sort keys).
+    /// the query knows about its result (a cursor page's sort keys, a
+    /// paged query's page). A [`Paged`](crate::page::Paged) page past the
+    /// end needs a second statement: see [`Query::finish`].
     pub fn decode_for<R: QueryResult>(self, query: &Query<R>) -> Result<R, ResultError> {
         match self {
             Outcome::Rows(mut cursor) => query.decode(Output::Rows(&mut *cursor)),

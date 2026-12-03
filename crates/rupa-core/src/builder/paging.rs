@@ -1,10 +1,10 @@
-//! Pages of a select: [`Page`] (limit and offset) and keyset pages after a
-//! [`Cursor`].
+//! Pages of a select: [`Page`] (limit and offset), [`Paged`] (a page and
+//! its total) and keyset pages after a [`Cursor`].
 
 use crate::cursor::{Cursor, CursorPage, Keyset};
-use crate::entity::Entity;
-use crate::ir::{ExprNode, Statement};
-use crate::page::Page;
+use crate::entity::{Entity, FromRow};
+use crate::ir::{Aggregate, ExprNode, Select, Statement, Window};
+use crate::page::{Page, Paged, PagedError};
 use crate::query::{Expect, Query};
 use crate::value::Value;
 
@@ -14,6 +14,23 @@ impl<E: Entity> SelectBuilder<E> {
     /// Returns one [`Page`]: its `limit` rows after its `offset`.
     pub fn page(self, page: Page) -> Self {
         self.limit(page.limit).offset(page.offset)
+    }
+
+    /// The [`page`](Self::page) and how many rows match over every page:
+    /// a [`Paged`]. The total is `COUNT(*) OVER ()`, selected next to the
+    /// rows, so it counts the rows the page was cut from. A page past the
+    /// end has no row to carry it, and `execute` then runs a second
+    /// statement, `SELECT COUNT(*)` with the same filter, on the same
+    /// executor.
+    ///
+    /// The query needs a limit ([`page`](Self::page) or
+    /// [`limit`](Self::limit)), and takes no cursor
+    /// ([`after`](Self::after)) and no grouping. Otherwise it fails with
+    /// [`ResultError::Paged`](crate::ResultError::Paged) before it runs.
+    pub fn paged(self) -> Query<Paged<E>> {
+        let after = self.after.is_some().then_some(PagedError::AfterCursor);
+
+        paged(self.select, after)
     }
 
     /// Starts after `cursor`, a [`CursorPage::next`] of this same query;
@@ -61,4 +78,40 @@ impl<E: Entity> SelectBuilder<E> {
             }
         }
     }
+}
+
+/// `select` as a [`Paged`] query: its projection, then `COUNT(*) OVER ()`.
+/// Refused with `refused`, or when it has no limit or is grouped; a
+/// refused query filters on `FALSE`.
+pub(crate) fn paged<T: FromRow>(
+    mut select: Select,
+    refused: Option<PagedError>,
+) -> Query<Paged<T>> {
+    let page = page_of(&select);
+    let refused = refused
+        .or_else(|| page.is_none().then_some(PagedError::NoLimit))
+        .or_else(|| select.is_grouped().then_some(PagedError::Grouped));
+
+    if refused.is_some() {
+        select.filter = Some(ExprNode::Param(Value::Bool(false)));
+    }
+
+    select.projection.push(ExprNode::Aggregate(Box::new(
+        Aggregate::count_rows().over(Window::Whole),
+    )));
+
+    Query::new(Statement::Select(select), Expect::Many).counting(page, refused)
+}
+
+/// The page `select`'s limit and offset cut, if it has a limit.
+fn page_of(select: &Select) -> Option<Page> {
+    let count = |node: &Option<ExprNode>| match node {
+        Some(ExprNode::Param(Value::I64(n))) => u64::try_from(*n).ok(),
+        _ => None,
+    };
+
+    Some(Page::new(
+        count(&select.limit)?,
+        count(&select.offset).unwrap_or(0),
+    ))
 }

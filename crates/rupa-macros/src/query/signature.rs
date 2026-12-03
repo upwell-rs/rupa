@@ -7,7 +7,8 @@ use syn::{FnArg, GenericArgument, Ident, Pat, PathArguments, ReturnType, Type, T
 
 /// What the declared result type asks for.
 pub(crate) enum Shape {
-    /// `Vec<T>`, `Option<T>`, `T`: rows of entity `T`.
+    /// `Vec<T>`, `Option<T>`, `T`, `CursorPage<T>`, `Paged<T>`: rows of
+    /// entity `T`.
     Rows {
         entity: Box<Type>,
     },
@@ -44,6 +45,7 @@ pub(crate) fn shape_of(ret: &Type) -> Shape {
         let entity = single_generic(ret, "Vec")
             .or_else(|| single_generic(ret, "Option"))
             .or_else(|| single_generic(ret, "CursorPage"))
+            .or_else(|| single_generic(ret, "Paged"))
             .unwrap_or(ret)
             .clone();
         Shape::Rows {

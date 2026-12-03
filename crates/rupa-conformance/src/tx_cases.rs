@@ -28,6 +28,34 @@ async fn add<E: Executor>(e: &E, title: &str) {
         .expect("insert");
 }
 
+/// The total of a page past the end is counted on the transaction, which
+/// sees its own uncommitted rows: both statements run on its connection.
+pub async fn tx_paged_counts_on_the_transaction<E: Transactional>(e: &E) {
+    async fn past_the_end<X: Executor>(x: &X) -> Paged<Note> {
+        select::<Note>()
+            .order_by(Note::ID.asc())
+            .page(Page::new(2, 10))
+            .paged()
+            .execute(x)
+            .await
+            .expect("a page")
+    }
+
+    add(e, "kept").await;
+
+    let tx = e.begin().await.unwrap();
+
+    add(&tx, "a").await;
+    add(&tx, "b").await;
+
+    let inside = past_the_end(&tx).await;
+
+    assert!(inside.items.is_empty());
+    assert_eq!(inside.total, 3, "counted on the transaction");
+    tx.rollback().await.unwrap();
+    assert_eq!(past_the_end(e).await.total, 1);
+}
+
 /// An error type for closure transactions: a database error, or a
 /// deliberate abort.
 #[derive(Debug)]

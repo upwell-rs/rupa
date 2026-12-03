@@ -6,14 +6,14 @@ use std::marker::PhantomData;
 use crate::JoinPart;
 use crate::Source;
 use crate::Src;
-use crate::builder::{SelectBuilder, and_filter, count_param};
+use crate::builder::{SelectBuilder, and_filter, count_param, paged};
 use crate::column::Column;
 use crate::entity::{Entity, FromRow};
 use crate::expr::Expr;
 use crate::filter::JoinFilter;
 use crate::ir::{ColumnRef, ExprNode, FromClause, Join, JoinKind, Select, SourceId, Statement};
 use crate::order::Order;
-use crate::page::Page;
+use crate::page::{Page, Paged};
 use crate::query::{Expect, Query, RowsResult};
 use crate::scope::{InJoin, ProjectedInJoin, WithinJoin};
 
@@ -305,6 +305,13 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     /// Returns one [`Page`]: its `limit` rows after its `offset`.
     pub fn page(self, page: Page) -> Self {
         self.limit(page.limit).offset(page.offset)
+    }
+
+    /// The [`page`](Self::page) and how many joined rows match over every
+    /// page: a [`Paged`]. See
+    /// [`SelectBuilder::paged`](crate::builder::SelectBuilder::paged).
+    pub fn paged(self) -> Query<Paged<R>> {
+        paged(self.select, None)
     }
 
     /// Builds with the result shape taken from `Res`.

@@ -1,0 +1,23 @@
+---
+source: crates/rupa-macros/tests/paged.rs
+expression: "all.join(\"\\n---\\n\")"
+---
+SELECT "id", "score", COUNT(*) OVER () FROM "posts" WHERE "score" > $1 ORDER BY "id" ASC LIMIT $2 OFFSET $3
+$1 = I32(1)
+$2 = I64(2)
+$3 = I64(2)
+---
+SELECT "id", "score", COUNT(*) OVER () FROM "posts" ORDER BY "id" ASC LIMIT $1 OFFSET $2
+$1 = I64(3)
+$2 = I64(5)
+---
+SELECT "t0"."id", "t0"."score", "t1"."id", "t1"."post_id", COUNT(*) OVER () FROM "posts" AS "t0" INNER JOIN "votes" AS "t1" ON "t1"."post_id" = "t0"."id" WHERE "t0"."score" > $1 ORDER BY "t1"."id" ASC LIMIT $2 OFFSET $3
+$1 = I32(1)
+$2 = I64(2)
+$3 = I64(0)
+---
+SELECT COUNT(*) FROM "posts" WHERE "score" > $1
+$1 = I32(1)
+---
+SELECT "id", "score", COUNT(*) OVER () FROM "posts" WHERE $1 ORDER BY "id" ASC
+$1 = Bool(false)

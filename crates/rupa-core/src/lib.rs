@@ -183,7 +183,8 @@ pub use error::{
 #[cfg(feature = "async")]
 pub use exec::Awaited;
 pub use exec::{
-    Completion, Engine, ExecError, ExecuteRows, Executed, Outcome, StreamCompletion, Streamed,
+    Completion, Engine, ExecError, ExecuteRows, Executed, Outcome, Pending, Step, StreamCompletion,
+    Streamed,
 };
 #[cfg(feature = "sync")]
 pub use exec::{Immediate, now};
@@ -199,7 +200,7 @@ pub use join::{
 };
 pub use key::{IdArg, KeyError, KeyWriter};
 pub use order::Order;
-pub use page::Page;
+pub use page::{Page, Paged, PagedError};
 pub use pool::{PoolStatus, Pooled};
 pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult, Upserted};
 #[cfg(all(feature = "dynamic", feature = "async"))]
@@ -222,8 +223,8 @@ pub mod prelude {
     pub use crate::exec::ExecuteRows as _;
     pub use crate::{
         Column, Cursor, CursorPage, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr,
-        Json, JsonKind, Page, Query, Relation, Scalar, Updatable, Upserted, avg, bind, count,
-        count_all, count_distinct, delete, excluded, get, insert, max, min, raw, select, sum,
-        update,
+        Json, JsonKind, Page, Paged, Query, Relation, Scalar, Updatable, Upserted, avg, bind,
+        count, count_all, count_distinct, delete, excluded, get, insert, max, min, raw, select,
+        sum, update,
     };
 }

@@ -5,9 +5,12 @@
 //! raw `Outcome`) and `begin_tx`; transactions end with
 //! `OpenTransaction::end_tx`. It has no typed `execute(query)`: that is
 //! `rupa::core::complete`, which is `#[doc(hidden)]` and meant for macros.
-//! So generic code has to write [`fetch`] itself, from public pieces.
+//! So generic code has to write [`fetch`] itself, from public pieces: run the
+//! statement, then `Query::finish`, which asks for one more statement when a
+//! `Paged` page past the end needs its rows counted.
 
 use rupa::core::TxEnd;
+use rupa::core::exec::Step;
 use rupa::core::now;
 use rupa::core::query::QueryResult;
 use rupa::drivers::sqlite::SqlitePool as SyncSqlitePool;
@@ -29,7 +32,15 @@ where
 
     let outcome = conn.run(query.statement(), query.expect()).await?;
 
-    Ok(outcome.decode()?)
+    match query.finish(outcome)? {
+        Step::Done(result) => Ok(result),
+        Step::Then(pending) => {
+            let count = pending.query();
+            let outcome = conn.run(count.statement(), count.expect()).await?;
+
+            Ok(pending.resume(outcome)?)
+        }
+    }
 }
 
 /// Adds `note` in a transaction opened with `begin_tx` and committed with

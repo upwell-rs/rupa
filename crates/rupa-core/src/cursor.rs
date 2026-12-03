@@ -48,7 +48,7 @@ use crate::column::{ColumnMeta, StorageKind};
 use crate::entity::{FromRow, Relation, UniqueKey};
 use crate::error::{ResultError, RowError};
 use crate::ir::{BinOp, ColumnRef, Direction, ExprNode, Select, UnOp};
-use crate::query::{Output, QueryResult};
+use crate::query::{Output, Query, QueryResult};
 use crate::row::{Row, RowCursor};
 use crate::value::{SqlType, Value};
 
@@ -543,8 +543,8 @@ impl<T: FromRow> QueryResult for CursorPage<T> {
         Err(ResultError::ShapeMismatch)
     }
 
-    fn from_output_in(output: Output<'_>, keyset: Option<&Keyset>) -> Result<Self, ResultError> {
-        let Some(keyset) = keyset else {
+    fn from_output_in(output: Output<'_>, query: &Query<Self>) -> Result<Self, ResultError> {
+        let Some(keyset) = query.keyset() else {
             return Self::from_output(output);
         };
         let Output::Rows(rows) = output else {

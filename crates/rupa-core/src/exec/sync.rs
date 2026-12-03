@@ -5,7 +5,7 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use super::{Completion, Engine, ExecError, Outcome};
+use super::{Completion, Engine, ExecError, Outcome, Step};
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::ir::Statement;
@@ -65,7 +65,15 @@ impl<E: Executor + ?Sized, R: QueryResult> Completion<E, R> for Immediate {
 
         let outcome = engine.execute(query.statement(), query.expect())?;
 
-        Ok(outcome.decode_for(&query)?)
+        match query.finish(outcome)? {
+            Step::Done(result) => Ok(result),
+            Step::Then(pending) => {
+                let count = pending.query();
+                let outcome = engine.execute(count.statement(), count.expect())?;
+
+                Ok(pending.resume(outcome)?)
+            }
+        }
     }
 }
 

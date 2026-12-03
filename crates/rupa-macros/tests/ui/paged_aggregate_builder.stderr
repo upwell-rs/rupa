@@ -1,0 +1,13 @@
+error[E0599]: no method named `paged` found for struct `AggregateBuilder<V, R, S>` in the current scope
+  --> tests/ui/paged_aggregate_builder.rs:10:76
+   |
+10 |     let _ = select::<Book>().aggregate::<PerAuthor>().page(Page::first(2)).paged();
+   |             ----------------                                               ^^^^^
+   |             |
+   |             method `paged` is available on `SelectBuilder<Book>`
+   |
+help: there is a method `page` with a similar name, but with different arguments
+  --> $WORKSPACE/crates/rupa-core/src/aggregate/output.rs
+   |
+   |     pub fn page(self, page: Page) -> Self {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

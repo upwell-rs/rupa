@@ -6,8 +6,10 @@ use std::marker::PhantomData;
 use crate::At;
 use crate::JoinBuilder;
 use crate::Sources;
+use crate::builder::paged;
 use crate::entity::FromRow;
 use crate::ir::{ExprNode, Select, SourceId, Statement};
+use crate::page::Paged;
 use crate::query::{Query, RowsResult};
 
 /// Slot kind for [`PartOf`]: the entity is inner-joined (or the first source).
@@ -172,6 +174,16 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
 }
 
 impl<R, V: FromRow> IntoJoined<R, V> {
+    /// One page of `V`s and how many match over every page: a [`Paged`].
+    /// See [`SelectBuilder::paged`](crate::builder::SelectBuilder::paged).
+    pub fn paged<M>(mut self) -> Query<Paged<V>>
+    where
+        V: Joined<R, M>,
+    {
+        self.select.projection = V::projection();
+        paged(self.select, None)
+    }
+
     /// Builds with the result shape taken from `Res`.
     pub fn build<Res: RowsResult<Item = V>, M>(mut self) -> Query<Res>
     where

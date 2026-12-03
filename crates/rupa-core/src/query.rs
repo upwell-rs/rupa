@@ -21,6 +21,7 @@ use crate::error::{ResultError, RowError};
 use crate::fetch::{Batch, Rows};
 use crate::ir::Statement;
 use crate::key::KeyError;
+use crate::page::{Page, PagedError};
 use crate::row::RowCursor;
 use crate::value::{ScalarColumn, SqlType};
 
@@ -111,7 +112,8 @@ pub struct Query<R> {
     refused: Option<KeyError>,
     batch: Option<NonZeroUsize>,
     keyset: Option<Box<Keyset>>,
-    cursor_refused: Option<CursorError>,
+    counted: Option<Page>,
+    page_refused: Option<ResultError>,
     _r: PhantomData<fn() -> R>,
 }
 
@@ -120,7 +122,8 @@ impl<R> Clone for Query<R> {
         Self {
             batch: self.batch,
             keyset: self.keyset.clone(),
-            cursor_refused: self.cursor_refused.clone(),
+            counted: self.counted,
+            page_refused: self.page_refused.clone(),
             ..Self::new(self.statement.clone(), self.expect).refusing(self.refused.clone())
         }
     }
@@ -135,7 +138,8 @@ impl<R> fmt::Debug for Query<R> {
             .field("refused", &self.refused)
             .field("batch", &self.batch)
             .field("keyset", &self.keyset)
-            .field("cursor_refused", &self.cursor_refused)
+            .field("counted", &self.counted)
+            .field("page_refused", &self.page_refused)
             .finish()
     }
 }
@@ -148,7 +152,8 @@ impl<R> Query<R> {
             refused: None,
             batch: None,
             keyset: None,
-            cursor_refused: None,
+            counted: None,
+            page_refused: None,
             _r: PhantomData,
         }
     }
@@ -161,8 +166,21 @@ impl<R> Query<R> {
         refused: Option<CursorError>,
     ) -> Self {
         self.keyset = keyset.map(Box::new);
-        self.cursor_refused = refused;
+        self.page_refused = refused.map(ResultError::Cursor);
         self
+    }
+
+    /// A query of one [`Paged`](crate::page::Paged) page: its rows decode
+    /// with `page`, or it is refused with `refused`.
+    pub(crate) fn counting(mut self, page: Option<Page>, refused: Option<PagedError>) -> Self {
+        self.counted = page;
+        self.page_refused = refused.map(ResultError::Paged);
+        self
+    }
+
+    /// The page a [`Paged`](crate::page::Paged) result decodes with.
+    pub(crate) fn counted(&self) -> Option<Page> {
+        self.counted
     }
 
     /// The sort keys a [`CursorPage`](crate::cursor::CursorPage) decodes
@@ -181,7 +199,8 @@ impl<R> Query<R> {
             refused: self.refused,
             batch,
             keyset: None,
-            cursor_refused: self.cursor_refused,
+            counted: None,
+            page_refused: self.page_refused,
             _r: PhantomData,
         }
     }
@@ -200,7 +219,8 @@ impl<R> Query<R> {
     }
 
     /// Fails with [`ResultError::Key`] if the query is [refused](Self::refused),
-    /// and with [`ResultError::Cursor`] if its cursor or sort keys were.
+    /// with [`ResultError::Cursor`] if its cursor or sort keys were, and
+    /// with [`ResultError::Paged`] if its page was.
     /// [`Query::execute`] and every runner in rupa check it before they send
     /// the statement; code that runs [`statement`](Self::statement) itself
     /// should too.
@@ -209,9 +229,9 @@ impl<R> Query<R> {
             return Err(ResultError::Key(error.clone()));
         }
 
-        match &self.cursor_refused {
+        match &self.page_refused {
             None => Ok(()),
-            Some(error) => Err(ResultError::Cursor(error.clone())),
+            Some(error) => Err(error.clone()),
         }
     }
 
@@ -284,8 +304,17 @@ impl<T: FromRow + Send> Query<Vec<T>> {
 
 impl<R: QueryResult> Query<R> {
     /// Shapes executor output into `R`.
+    ///
+    /// A [`Paged`](crate::page::Paged) page past the end has no row to
+    /// read its total from and fails with [`PagedError::Uncounted`]:
+    /// [`finish`](Self::finish) counts it with a second statement.
     pub fn decode(&self, output: Output<'_>) -> Result<R, ResultError> {
-        R::from_output_in(output, self.keyset())
+        let mut result = R::from_output_in(output, self)?;
+
+        match result.uncounted() {
+            None => Ok(result),
+            Some(_) => Err(PagedError::Uncounted.into()),
+        }
     }
 }
 
@@ -306,14 +335,22 @@ pub trait QueryResult: Sized {
     /// Shapes executor output into `Self`.
     fn from_output(output: Output<'_>) -> Result<Self, ResultError>;
 
-    /// Shapes executor output into `Self`, given the sort keys of a
-    /// keyset-paginated query. Only a [`CursorPage`](crate::cursor::CursorPage)
-    /// reads them. Not public API.
+    /// Shapes executor output into `Self`, given the query that produced
+    /// it. Only a [`CursorPage`](crate::cursor::CursorPage) (its sort keys)
+    /// and a [`Paged`](crate::page::Paged) (its page) read the query. Not
+    /// public API.
     #[doc(hidden)]
-    fn from_output_in(output: Output<'_>, keyset: Option<&Keyset>) -> Result<Self, ResultError> {
-        let _ = keyset;
+    fn from_output_in(output: Output<'_>, query: &Query<Self>) -> Result<Self, ResultError> {
+        let _ = query;
 
         Self::from_output(output)
+    }
+
+    /// The total this result still needs counted by a second statement: a
+    /// [`Paged`](crate::page::Paged) page past the end. Not public API.
+    #[doc(hidden)]
+    fn uncounted(&mut self) -> Option<&mut i64> {
+        None
     }
 }
 

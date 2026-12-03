@@ -51,12 +51,18 @@ impl<E: Entity> SelectBuilder<E> {
     /// Ordering, limit and offset are discarded. A grouped select counts
     /// each group's rows, which is more than the one row an `i64` decodes
     /// from: there, select `column(count_all())` instead.
-    pub fn count(mut self) -> Query<i64> {
-        self.select.order_by.clear();
-        self.select.limit = None;
-        self.select.offset = None;
-        single(self.select, count_all(), Expect::ExactlyOne)
+    pub fn count(self) -> Query<i64> {
+        counting(self.select)
     }
+}
+
+/// `SELECT COUNT(*)` of the rows `select` filters, its ordering, limit and
+/// offset discarded.
+pub(crate) fn counting(mut select: Select) -> Query<i64> {
+    select.order_by.clear();
+    select.limit = None;
+    select.offset = None;
+    single(select, count_all(), Expect::ExactlyOne)
 }
 
 /// `select` projecting `x` alone, decoded as `R`: every row (`Many`), or
