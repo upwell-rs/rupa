@@ -175,10 +175,26 @@ now(complete(&self.0, __query)).map_err(|e| E::from(ExecError::into_error(e)))
 
 `select::<User>()` (`rupa-core/src/builder.rs`) starts an
 `ir::Select` with the entity's table and projection. `User::EMAIL
-.eq(email)` builds an `Expr<bool>` (`expr.rs`) whose node is
+.eq(email)` builds an `Expr<bool, User>` (`expr.rs`) whose node is
 `ExprNode::Binary(Eq, Column(email), Param(Value::Text(..)))`. Values only
 ever enter the IR as `ExprNode::Param`, so they are always bound, never
 spliced into SQL.
+
+The second parameter of `Expr<T, S>` is the expression's *scope*, the table
+it reads, as a type (`rupa-core/src/scope.rs`). A column handle of `E` has
+scope `E`, values and literals `Free`, a join's source handle (`src.col(..)`)
+`InJoin`, a dynamic column `Dynamic`; `Unscoped` is not tracked and is the
+default of `Expr<T>`. Operators merge their operands' scopes (`Merge`):
+`Free` takes the other's, an `Unscoped` operand makes the result unscoped,
+and two tables don't combine, so `User::ID.eq(Post::ID)` fails to compile.
+The builders take conditions `Within<E>` of their relation (select, update
+and delete filters, `set_expr`, upsert assignments, index parts and filters,
+checks) and join conditions `WithinJoin` of the first source. A
+`#[dsl::function]` call takes the merged scope of its arguments; the
+function body works on unscoped expressions. `.unscoped()` opts an
+expression out (how a dynamic column reaches a typed statement), leaving
+its table to the run-time check below. Scopes type the builder only: the
+IR, the SQL and the cache keys don't depend on them.
 
 `.optional()` finishes it as `Query<Option<User>>` (`query.rs`): the
 statement plus `Expect::AtMostOne`, so the driver can stop after two rows.
@@ -225,8 +241,8 @@ its future unboxed, and a call through the trait boxes only its own future
    - `Statement::check_sources` (`rupa-core/src/ir/sources.rs`) refuses a
      column whose recorded table is not the table of the row source it
      names (`SourceError::ForeignColumn`), so
-     `select::<User>().filter(Post::ID.eq(5))` never runs as `users.id =
-     $1`. It runs on every call, since the shape leaves the table out, and
+     `select::<User>().filter(Post::ID.eq(5).unscoped())` never runs as
+     `users.id = $1` (without `.unscoped()` it does not compile). It runs on every call, since the shape leaves the table out, and
      allocates nothing unless it fails. The memory backend runs the same
      check before evaluating. A column that records no table (the builders'
      own, `ColumnRef::new`) is taken to belong to its source.

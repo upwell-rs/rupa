@@ -1,5 +1,6 @@
 //! Index conditions and expressions built from another entity's columns are
-//! refused, also when that entity has a column of the same name.
+//! refused, also when that entity has a column of the same name. The
+//! compiler refuses them first; these go past it with `.unscoped()`.
 
 #[path = "../../rupa-core/tests/fixtures/mod.rs"]
 mod fixtures;
@@ -52,7 +53,8 @@ fn refused(index: &'static str, dialect: DialectId) -> RenderError {
 
 #[test]
 fn a_filter_over_another_tables_same_named_column_is_refused() {
-    let index = BTree::on("users_active", User::ACTIVE).filter(Account::EMAIL.eq("a@b.c"));
+    let index =
+        BTree::on("users_active", User::ACTIVE).filter(Account::EMAIL.eq("a@b.c").unscoped());
     let op = SchemaOp::CreateIndex(index.into());
 
     assert_eq!(
@@ -81,7 +83,7 @@ fn an_expression_over_another_tables_same_named_column_is_refused() {
 
 #[test]
 fn the_message_names_both_tables() {
-    let index = BTree::on("users_active", User::ACTIVE).filter(Account::EMAIL.eq("x"));
+    let index = BTree::on("users_active", User::ACTIVE).filter(Account::EMAIL.eq("x").unscoped());
     let error = render_schema(&SchemaOp::CreateIndex(index.into()), &Postgres)
         .expect_err("refused")
         .to_string();
@@ -104,14 +106,15 @@ fn the_entitys_own_columns_render() {
 
 #[test]
 fn a_handle_without_a_table_is_checked_by_name_only() {
-    let index = BTree::on("users_active", User::ACTIVE).filter(Anonymous::EMAIL.eq("a@b.c"));
+    let index =
+        BTree::on("users_active", User::ACTIVE).filter(Anonymous::EMAIL.eq("a@b.c").unscoped());
 
     assert!(render_schema(&SchemaOp::CreateIndex(index.into()), &Postgres).is_ok());
 }
 
 #[test]
 fn mysql_still_refuses_the_partial_index_first() {
-    let index = BTree::on("users_active", User::ACTIVE).filter(Account::EMAIL.eq("x"));
+    let index = BTree::on("users_active", User::ACTIVE).filter(Account::EMAIL.eq("x").unscoped());
 
     assert!(matches!(
         render_schema(&SchemaOp::CreateIndex(index.into()), &MySql),

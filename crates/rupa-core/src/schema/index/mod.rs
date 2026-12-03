@@ -20,6 +20,7 @@ use crate::dialect::DialectId;
 use crate::entity::Relation;
 use crate::expr::IntoCondition;
 use crate::ir::TableRef;
+use crate::scope::Within;
 
 pub use class::{
     ClassSupport, IndexableColumnWith, IndexableWith, JsonOpClass, OpClass, OperatorClass,
@@ -203,11 +204,12 @@ pub trait IndexKind: Sized + 'static {
     }
 
     /// An index of this kind over one expression of entity `E`, which must
-    /// evaluate to a type the kind accepts. The entity is named explicitly,
-    /// since an expression does not carry it: `BTree::on_expr::<User>(..)`.
+    /// evaluate to a type the kind accepts. The expression names its entity
+    /// through its columns: `BTree::on_expr("users_email", lower(User::EMAIL))`.
+    /// One over another entity's columns fails to compile.
     fn on_expr<E: Relation>(
         name: &'static str,
-        expr: impl IndexableExpr<Self>,
+        expr: impl IndexableExpr<Self, Scope: Within<E>>,
     ) -> IndexBuilder<Self, E> {
         IndexBuilder {
             index: Index {
@@ -313,7 +315,10 @@ impl Index {
     }
 
     /// A B-tree index named `name` over one expression of entity `E`.
-    pub fn on_expr<E: Relation>(name: &'static str, expr: impl IndexableExpr<BTree>) -> Self {
+    pub fn on_expr<E: Relation>(
+        name: &'static str,
+        expr: impl IndexableExpr<BTree, Scope: Within<E>>,
+    ) -> Self {
         BTree::on_expr::<E>(name, expr).into()
     }
 
@@ -374,17 +379,18 @@ impl<K: IndexKind, E: Relation> IndexBuilder<K, E> {
     }
 
     /// Adds an expression over the entity's columns that the kind accepts.
-    pub fn and_expr(mut self, expr: impl IndexableExpr<K>) -> Self {
+    /// One over another entity's columns fails to compile.
+    pub fn and_expr(mut self, expr: impl IndexableExpr<K, Scope: Within<E>>) -> Self {
         self.index.parts.push(expr.into_part::<E>().into());
 
         self
     }
 
     /// Indexes only the rows meeting `condition`, which may name the
-    /// entity's columns only. Repeated calls are ANDed, as in queries.
-    /// Dialects without partial indexes (MySQL) refuse the index when it is
-    /// rendered.
-    pub fn filter(mut self, condition: impl IntoCondition) -> Self {
+    /// entity's columns only: one over another entity's columns fails to
+    /// compile. Repeated calls are ANDed, as in queries. Dialects without
+    /// partial indexes (MySQL) refuse the index when it is rendered.
+    pub fn filter(mut self, condition: impl IntoCondition<Scope: Within<E>>) -> Self {
         self.index = self
             .index
             .filter(DdlExpr::of::<E, bool>(condition.into_condition()));

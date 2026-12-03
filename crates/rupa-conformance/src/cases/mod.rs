@@ -37,7 +37,7 @@ pub(super) async fn seed<E: Executor>(e: &E) {
     assert_eq!(n, all.len() as u64);
 }
 
-pub(super) async fn ids<E: Executor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
+pub(super) async fn ids<E: Executor>(e: &E, cond: Expr<bool, Item>) -> Vec<i64> {
     let rows = select::<Item>()
         .filter(cond)
         .order_by(Item::ID.asc())

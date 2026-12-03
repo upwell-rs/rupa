@@ -19,5 +19,20 @@ note: required by a bound in `rupa::ExprOps::eq`
   |
   | pub trait ExprOps: Sized {
 ...
-  |     fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
-  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprOps::eq`
+  |     fn eq<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprOps::eq`
+
+error[E0277]: `i64` cannot be used as an expression of type `String`
+ --> tests/ui/query_wrong_param_type.rs:8:1
+  |
+8 | #[query(filter = email == $n)]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected a `String` value, column or expression
+  |
+  = help: the trait `IntoExpr<String>` is not implemented for `i64`
+help: the trait `IntoExpr<String>` is implemented for `&str`
+ --> $WORKSPACE/crates/rupa-core/src/expr.rs
+  |
+  | impl IntoExpr<String> for &str {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `i64` to implement `IntoOperand<String>`
+  = note: this error originates in the attribute macro `query` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -20,7 +20,7 @@ note: required by a bound in `rupa_core::ExprOps::cast`
   |
   | pub trait ExprOps: Sized {
 ...
-  |     fn cast<C: CastTarget>(self) -> Expr<C>
+  |     fn cast<C: CastTarget>(self) -> Expr<C, Self::Scope>
   |     where
   |         Base<Self::Ty>: Text,
   |                         ^^^^ required by this bound in `ExprOps::cast`

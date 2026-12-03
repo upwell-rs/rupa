@@ -1,0 +1,32 @@
+error[E0277]: this expression reads columns of `Dynamic`, but the statement works on `User`
+ --> tests/ui/dynamic_column_needs_unscoped.rs:9:37
+  |
+9 |     let _ = select::<User>().filter(id.eq(5));
+  |                              ------ ^^^^^^^^ an expression over `Dynamic`, where one over `User` is expected
+  |                              |
+  |                              required by a bound introduced by this call
+  |
+  = help: the trait `Within<User>` is not implemented for `Dynamic`
+  = note: use columns of `User` only; a column of a table known only by name (`Column::dynamic`) is accepted after `.unscoped()`, which leaves its table to the run-time check
+help: the following other types implement trait `Within<E>`
+ --> src/scope.rs
+  |
+  | impl<E: Relation> Within<E> for Free {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+  |
+  | impl<E: Relation> Within<E> for Unscoped {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+note: the method call chain might not have had the expected associated types
+ --> tests/ui/dynamic_column_needs_unscoped.rs:9:40
+  |
+8 |     let id = Column::dynamic::<i64>(User::TABLE, "id");
+  |              ----------------------------------------- this expression has type `Column<Dynamic, i64, Scalar>`
+9 |     let _ = select::<User>().filter(id.eq(5));
+  |                                        ^^^^^ `IntoExpr::Scope` is `Dynamic` here
+note: required by a bound in `SelectBuilder::<E>::filter`
+ --> src/builder/select.rs
+  |
+  | impl<E: Entity> SelectBuilder<E> {
+...
+  |     pub fn filter(mut self, cond: impl IntoExpr<bool, Scope: Within<E>>) -> Self {
+  |                                                              ^^^^^^^^^ required by this bound in `SelectBuilder::<E>::filter`

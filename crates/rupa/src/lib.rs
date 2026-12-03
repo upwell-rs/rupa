@@ -157,7 +157,10 @@ pub mod asynchronous {
     pub use rupa_core::asynchronous::*;
 }
 
-/// DSL functions: the built-ins, and the macro to write your own.
+/// DSL functions: the built-ins, and the macro to write your own. The body
+/// works on plain `Expr<T>`; a call takes the scope of its arguments, so
+/// `starts_with_ci(User::EMAIL, "a")` is an `Expr<bool, User>` that only a
+/// statement on `User` accepts.
 ///
 /// ```ignore
 /// use rupa::dsl::{self, Dialect, DialectId, DslError, Expr};

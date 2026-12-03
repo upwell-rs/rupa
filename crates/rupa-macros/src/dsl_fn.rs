@@ -33,7 +33,10 @@
 //! runs at the defaults: a lowering sees nodes, never Rust types.
 //!
 //! Generated, all under the function's name:
-//! - `fn name<..>(args: impl IntoExpr<T>..) -> Expr<R>`: builds the (un-lowered) call;
+//! - `fn name<.., A0: IntoExpr<T0>, ..>(args: A0, ..) -> Expr<R, S>`: builds
+//!   the (un-lowered) call, of scope `S` merged from its arguments' scopes, so
+//!   a call over one table's columns stays an expression over that table. The
+//!   body works with `Expr<T>` (unscoped) and does not change;
 //! - `struct name {}`: a marker type (types and values live in separate
 //!   namespaces, so `use path::name` imports both). It implements
 //!   `DslAvailable<D>` for the dialects the function supports: every dialect,
@@ -245,12 +248,29 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
         quote!(impl<D: #ms::Dialect #(+ #ms::Supports<#ms::caps::#requires>)*> #ms::DslAvailable<D> for #fname {})
     };
     let lower_fn = format_ident!("__rupa_lower");
+    let arg_types: Vec<Ident> = (0..arity).map(|i| format_ident!("__RupaArg{i}")).collect();
     let builder_args = params
         .iter()
-        .map(|(n, t)| quote!(#n: impl #ms::IntoExpr<#t>));
+        .zip(&arg_types)
+        .map(|((n, _), a)| quote!(#n: #a));
     let builder_nodes = params
         .iter()
-        .map(|(n, t)| quote!(<_ as #ms::IntoExpr<#t>>::into_node(#n)));
+        .zip(&arg_types)
+        .map(|((n, t), a)| quote!(<#a as #ms::IntoExpr<#t>>::into_node(#n)));
+    let mut scope = quote!(#ms::Free);
+    let mut scope_bounds = Vec::with_capacity(arity);
+    for ((_, t), a) in params.iter().zip(&arg_types) {
+        let arg_scope = quote!(<#a as #ms::IntoExpr<#t>>::Scope);
+        scope_bounds.push(quote!(#scope: #ms::Merge<#arg_scope>));
+        scope = quote!(#ms::Merged<#scope, #arg_scope>);
+    }
+
+    let arg_params = params
+        .iter()
+        .zip(&arg_types)
+        .map(|((_, t), a)| quote!(#a: #ms::IntoExpr<#t>));
+    let builder_generics = generics.params.iter();
+    let builder_predicates = where_clause.into_iter().flat_map(|w| &w.predicates);
 
     Ok(quote! {
         #[doc = concat!("Marker type of the DSL function [`", stringify!(#fname), "()`]; see `DslAvailable`.")]
@@ -289,7 +309,11 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
         #available
 
         #(#attrs)*
-        #vis fn #fname #type_params (#(#builder_args),*) -> #ms::Expr<#out> #where_clause {
+        #vis fn #fname <#(#builder_generics,)* #(#arg_params),*> (#(#builder_args),*) -> #ms::Expr<#out, #scope>
+        where
+            #(#builder_predicates,)*
+            #(#scope_bounds,)*
+        {
             #ms::Expr::dsl(#fname::__rupa_def(), ::std::vec![#(#builder_nodes),*])
         }
     })

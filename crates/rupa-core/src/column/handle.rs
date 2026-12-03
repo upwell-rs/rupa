@@ -12,6 +12,7 @@ use crate::error::{DecodeError, ResultError};
 use crate::ir::{ColumnRef, SourceId, TableRef};
 use crate::row::Row;
 use crate::schema::ColumnType;
+use crate::scope::InJoin;
 use crate::value::{ScalarColumn, SqlType, Value};
 
 /// Typed handle to column `T` of entity `E`, with kind `K` ([`Scalar`] or [`JsonKind`]).
@@ -102,6 +103,22 @@ impl<E, T, K> Column<E, T, K> {
     pub const fn of_source(mut self, source: SourceId) -> Self {
         self.source = source;
         self
+    }
+
+    /// The same column, as a handle of a join's source: scope
+    /// [`InJoin`]. The column keeps its table.
+    pub(crate) const fn in_join(self) -> Column<InJoin, T, K> {
+        Column {
+            name: self.name,
+            table: self.table,
+            source: self.source,
+            sql_type: self.sql_type,
+            column_type: self.column_type,
+            nullable: self.nullable,
+            encode: self.encode,
+            decode: self.decode,
+            _p: PhantomData,
+        }
     }
 
     /// The same column, recorded as belonging to `table`.

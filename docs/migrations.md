@@ -313,7 +313,10 @@ one another migration owns) is reachable through a dynamic column:
 `Column::dynamic::<i64>(table, "age")`. The value type is checked by the
 compiler; the table is recorded in the handle, and a dynamic column of table
 `X` used in an index filter, index expression or check on table `Y` is refused
-before the target is touched (`ExprRefusal::Column`). `Index::on_dynamic`,
+before the target is touched (`ExprRefusal::Column`). Its expressions have
+the scope `Dynamic`, which a typed index or check does not accept: call
+`.unscoped()` on one to hand its table to that run-time check (an index
+started with `on_dynamic` takes it as is). `Index::on_dynamic`,
 `IndexKind::on_dynamic` and `Unique::on_dynamic` start a typed index or
 constraint from one; a column of another table added with `and` is refused when the index or
 constraint is rendered (`SchemaError::ForeignColumn`), like any typed handle
@@ -673,10 +676,12 @@ not `Comparable`, and `Doc::BODY.eq(..)` does not compile.
 ### Expression and partial indexes
 
 An index part is a column or an expression over the entity's columns, written
-with the query DSL. `Kind::on_expr::<Entity>(name, expr)` starts an index over
+with the query DSL. `Kind::on_expr(name, expr)` starts an index over
 one expression and `.and_expr(expr)` adds another; they can be mixed with
-columns in any order. The entity is named explicitly because an expression does
-not carry it. The expression's result type must be accepted by the kind exactly
+columns in any order. The entity is inferred from the expression's scope
+(`lower(Account::NICK)` reads `Account`); an expression that reads no
+columns, or one built unscoped by hand, names it: `on_expr::<Account>`. An
+expression over another entity's columns does not compile. The expression's result type must be accepted by the kind exactly
 as a column of that type would be (`IndexableBy<Kind>` for scalars, a
 `JsonIndexKind` for JSON results), so `Gin::on_expr` over an integer
 expression does not compile. `.filter(condition)` makes the index partial: only
@@ -692,7 +697,7 @@ use rupa::dsl_std::lower;
 Plan::new()
     .create_table(Table::of::<Account>())
     // CREATE UNIQUE INDEX .. ((lower("nick")))
-    .create_index(BTree::on_expr::<Account>("accounts_nick_lower", lower(Account::NICK)).unique())
+    .create_index(BTree::on_expr("accounts_nick_lower", lower(Account::NICK)).unique())
     // CREATE UNIQUE INDEX .. ("bucket") WHERE "closed_at" IS NULL
     .create_index(
         BTree::on("accounts_open_bucket", Account::BUCKET)

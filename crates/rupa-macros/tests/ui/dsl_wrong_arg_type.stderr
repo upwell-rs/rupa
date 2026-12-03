@@ -19,3 +19,16 @@ note: required by a bound in `ilike`
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ilike`
    | pub fn ilike(
    = note: this error originates in the attribute macro `function` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `i64` cannot be used as an expression of type `std::string::String`
+  --> tests/ui/dsl_wrong_arg_type.rs:10:18
+   |
+10 | #[query(filter = dsl::ilike(email, $n))]
+   |                  ^^^^^^^^^^ expected a `std::string::String` value, column or expression
+   |
+   = help: the trait `IntoExpr<std::string::String>` is not implemented for `i64`
+help: the trait `IntoExpr<std::string::String>` is implemented for `&str`
+  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+   |
+   | impl IntoExpr<String> for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

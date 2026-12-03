@@ -13,7 +13,7 @@ use rupa_core::ir::{
     TableRef, UnOp,
 };
 use rupa_core::prelude::*;
-use rupa_core::{Dialect, DslError, Value};
+use rupa_core::{Dialect, DslError, Value, Within};
 use rupa_sql::{RenderError, render, render_query};
 
 fn pg<R>(q: &Query<R>) -> String {
@@ -33,7 +33,7 @@ fn show(r: rupa_sql::Rendered) -> String {
     out
 }
 
-fn where_(cond: Expr<bool>) -> Query<Vec<User>> {
+fn where_<S: Within<User>>(cond: Expr<bool, S>) -> Query<Vec<User>> {
     select::<User>().filter(cond).all()
 }
 

@@ -1,0 +1,98 @@
+error[E0277]: this expression reads columns of `Post`, but the statement works on `User`
+  --> tests/ui/index_filter_of_other_entity.rs:22:60
+   |
+22 |     let _ = BTree::on("users_active", User::ACTIVE).filter(Post::ID.eq(5));
+   |                                                     ------ ^^^^^^^^^^^^^^ an expression over `Post`, where one over `User` is expected
+   |                                                     |
+   |                                                     required by a bound introduced by this call
+   |
+help: the trait `Within<User>` is not implemented for `Post`
+  --> tests/ui/index_filter_of_other_entity.rs:9:1
+   |
+ 9 | struct Post;
+   | ^^^^^^^^^^^
+   = note: use columns of `User` only; a column of a table known only by name (`Column::dynamic`) is accepted after `.unscoped()`, which leaves its table to the run-time check
+help: the following other types implement trait `Within<E>`
+  --> src/scope.rs
+   |
+   | impl<E: Relation> Within<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+   |
+   | impl<E: Relation> Within<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+note: the method call chain might not have had the expected associated types
+  --> tests/ui/index_filter_of_other_entity.rs:22:69
+   |
+22 |     let _ = BTree::on("users_active", User::ACTIVE).filter(Post::ID.eq(5));
+   |                                                            -------- ^^^^^ `IntoCondition::Scope` is `Post` here
+   |                                                            |
+   |                                                            this expression has type `Column<Post, i64, Scalar>`
+note: required by a bound in `IndexBuilder::<K, E>::filter`
+  --> src/schema/index/mod.rs
+   |
+   | impl<K: IndexKind, E: Relation> IndexBuilder<K, E> {
+...
+   |     pub fn filter(mut self, condition: impl IntoCondition<Scope: Within<E>>) -> Self {
+   |                                                                  ^^^^^^^^^ required by this bound in `IndexBuilder::<K, E>::filter`
+
+error[E0277]: this expression reads columns of `Post`, but the statement works on `User`
+  --> tests/ui/index_filter_of_other_entity.rs:23:62
+   |
+23 | ...", User::ACTIVE).and_expr(Expr::<i64, Post>::call("abs", [Expr::from_node(Post::ID.into_expr_node())]));
+   |                     -------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an expression over `Post`, where one over `User` is expected
+   |                     |
+   |                     required by a bound introduced by this call
+   |
+help: the trait `Within<User>` is not implemented for `Post`
+  --> tests/ui/index_filter_of_other_entity.rs:9:1
+   |
+ 9 | struct Post;
+   | ^^^^^^^^^^^
+   = note: use columns of `User` only; a column of a table known only by name (`Column::dynamic`) is accepted after `.unscoped()`, which leaves its table to the run-time check
+help: the following other types implement trait `Within<E>`
+  --> src/scope.rs
+   |
+   | impl<E: Relation> Within<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+   |
+   | impl<E: Relation> Within<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+note: required by a bound in `IndexBuilder::<K, E>::and_expr`
+  --> src/schema/index/mod.rs
+   |
+   | impl<K: IndexKind, E: Relation> IndexBuilder<K, E> {
+...
+   |     pub fn and_expr(mut self, expr: impl IndexableExpr<K, Scope: Within<E>>) -> Self {
+   |                                                                  ^^^^^^^^^ required by this bound in `IndexBuilder::<K, E>::and_expr`
+
+error[E0277]: this expression reads columns of `Post`, but the statement works on `User`
+  --> tests/ui/index_filter_of_other_entity.rs:24:45
+   |
+24 |     let _ = Check::on::<User>("users_post", Post::ID.gt(0));
+   |             -----------------               ^^^^^^^^^^^^^^ an expression over `Post`, where one over `User` is expected
+   |             |
+   |             required by a bound introduced by this call
+   |
+help: the trait `Within<User>` is not implemented for `Post`
+  --> tests/ui/index_filter_of_other_entity.rs:9:1
+   |
+ 9 | struct Post;
+   | ^^^^^^^^^^^
+   = note: use columns of `User` only; a column of a table known only by name (`Column::dynamic`) is accepted after `.unscoped()`, which leaves its table to the run-time check
+help: the following other types implement trait `Within<E>`
+  --> src/scope.rs
+   |
+   | impl<E: Relation> Within<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+   |
+   | impl<E: Relation> Within<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+note: required by a bound in `rupa_core::schema::Check::on`
+  --> src/schema/constraint/mod.rs
+   |
+   | impl Check {
+...
+   |     pub fn on<E: Relation>(
+   |         name: &'static str,
+   |         condition: impl IntoCondition<Scope: Within<E>>,
+   |                                              ^^^^^^^^^ required by this bound in `Check::on`

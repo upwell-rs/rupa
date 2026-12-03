@@ -31,7 +31,7 @@ fn create_members() -> Plan {
 /// keeps its `VarChar<64>` type and so builds on every dialect.
 pub fn create_members_with_unique_lower_nick() -> Plan {
     create_members()
-        .create_index(BTree::on_expr::<Member>("members_nick_lower", lower(Member::NICK)).unique())
+        .create_index(BTree::on_expr("members_nick_lower", lower(Member::NICK)).unique())
 }
 
 /// Members with a unique index over the lowercased unbounded display name
@@ -39,7 +39,7 @@ pub fn create_members_with_unique_lower_nick() -> Plan {
 /// eight characters.
 pub fn create_members_with_unique_cast_display() -> Plan {
     create_members().create_index(
-        BTree::on_expr::<Member>(
+        BTree::on_expr(
             "members_display_lower",
             lower(Member::DISPLAY).cast::<VarChar<8>>(),
         )

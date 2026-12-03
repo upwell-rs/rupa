@@ -38,7 +38,7 @@ fn column(name: &str) -> ColumnDef {
 }
 
 /// The operator and bound value of `cond`, if it compares with a parameter.
-fn operand(cond: &Expr<bool>) -> Option<(BinOp, &Value)> {
+fn operand<S>(cond: &Expr<bool, S>) -> Option<(BinOp, &Value)> {
     match cond.node() {
         ExprNode::Binary(op, _, rhs) => match &**rhs {
             ExprNode::Param(value) => Some((*op, value)),

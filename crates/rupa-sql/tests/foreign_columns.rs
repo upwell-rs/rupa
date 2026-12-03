@@ -1,6 +1,8 @@
 //! A statement that names a column of a table it does not read is refused
 //! before it is rendered, on every dialect and through the render cache,
-//! also when that table has a column of the same name.
+//! also when that table has a column of the same name. The compiler refuses
+//! such a column first; `.unscoped()` opts out of that check, leaving the
+//! run-time one these tests cover.
 
 #[path = "../../rupa-core/tests/fixtures/mod.rs"]
 mod fixtures;
@@ -81,9 +83,11 @@ fn render_everywhere<R>(query: &Query<R>) -> Result<(), SourceError> {
 #[test]
 fn a_select_filtered_on_another_tables_column_is_refused() {
     let own = select::<User>().filter(User::ID.eq(5)).all();
-    let foreign = select::<User>().filter(Account::ID.eq(5)).all();
+    let foreign = select::<User>().filter(Account::ID.eq(5).unscoped()).all();
     let ordered = select::<User>().order_by(Account::ID.asc()).all();
-    let exists = select::<User>().filter(Account::EMAIL.eq("a")).exists();
+    let exists = select::<User>()
+        .filter(Account::EMAIL.eq("a").unscoped())
+        .exists();
 
     assert_eq!(render_everywhere(&own), Ok(()));
     assert_eq!(render_everywhere(&foreign), Err(account("id")));
@@ -98,12 +102,12 @@ fn an_update_with_another_tables_column_is_refused() {
         .filter(User::ID.eq(5))
         .affected();
     let assigned = update::<User>()
-        .set_expr(User::EMAIL, Account::EMAIL)
+        .set_expr(User::EMAIL, Account::EMAIL.unscoped())
         .filter(User::ID.eq(5))
         .affected();
     let filtered = update::<User>()
         .set(User::ACTIVE, &false)
-        .filter(Account::ID.eq(5))
+        .filter(Account::ID.eq(5).unscoped())
         .affected();
 
     assert_eq!(render_everywhere(&own), Ok(()));
@@ -114,7 +118,9 @@ fn an_update_with_another_tables_column_is_refused() {
 #[test]
 fn a_delete_filtered_on_another_tables_column_is_refused() {
     let own = delete::<User>().filter(User::ID.eq(5)).affected();
-    let foreign = delete::<User>().filter(Account::ID.eq(5)).affected();
+    let foreign = delete::<User>()
+        .filter(Account::ID.eq(5).unscoped())
+        .affected();
 
     assert_eq!(render_everywhere(&own), Ok(()));
     assert_eq!(render_everywhere(&foreign), Err(account("id")));
@@ -131,7 +137,7 @@ fn an_upsert_assigning_another_tables_column_is_refused() {
             .affected()
     };
     let own = upsert(User::EMAIL.to(excluded(User::EMAIL)));
-    let foreign = upsert(User::EMAIL.to(Account::EMAIL));
+    let foreign = upsert(User::EMAIL.to(Account::EMAIL.unscoped()));
 
     assert_eq!(render_query(&own, &Postgres).map(drop), Ok(()));
     assert_eq!(
@@ -143,10 +149,10 @@ fn an_upsert_assigning_another_tables_column_is_refused() {
 #[test]
 fn a_dynamic_column_is_checked_by_the_table_it_records() {
     let own = select::<User>()
-        .filter(Column::dynamic::<i64>(User::TABLE, "id").eq(5))
+        .filter(Column::dynamic::<i64>(User::TABLE, "id").eq(5).unscoped())
         .all();
     let foreign = select::<User>()
-        .filter(Column::dynamic::<i64>(ACCOUNTS, "id").eq(5))
+        .filter(Column::dynamic::<i64>(ACCOUNTS, "id").eq(5).unscoped())
         .all();
 
     assert_eq!(render_everywhere(&own), Ok(()));
@@ -155,7 +161,9 @@ fn a_dynamic_column_is_checked_by_the_table_it_records() {
 
 #[test]
 fn a_column_that_records_no_table_belongs_to_the_source_it_names() {
-    let query = select::<User>().filter(Anonymous::ID.eq(5)).all();
+    let query = select::<User>()
+        .filter(Anonymous::ID.eq(5).unscoped())
+        .all();
 
     assert_eq!(render_everywhere(&query), Ok(()));
 }
@@ -163,7 +171,7 @@ fn a_column_that_records_no_table_belongs_to_the_source_it_names() {
 #[test]
 fn a_refused_statement_leaves_the_cache_untouched() {
     let cache = RenderCache::new(8);
-    let foreign = select::<User>().filter(Account::ID.eq(5)).all();
+    let foreign = select::<User>().filter(Account::ID.eq(5).unscoped()).all();
     let refused = cache.render(foreign.statement(), &Postgres);
     let stats = cache.stats();
 

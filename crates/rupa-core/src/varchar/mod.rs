@@ -11,6 +11,7 @@ use crate::error::DecodeError;
 use crate::expr::{CastTarget, IntoOperand};
 use crate::ir::ExprNode;
 use crate::schema::ColumnType;
+use crate::scope::Free;
 use crate::value::{Comparable, ScalarColumn, SqlType, Text, Value};
 
 /// Text of at most `N` characters, stored as `VARCHAR(N)`.
@@ -151,6 +152,8 @@ impl<'de, const N: usize> Deserialize<'de> for VarChar<N> {
 /// Compares a `VarChar<N>` column with a text literal, which needs no length
 /// check because it is never stored.
 impl<const N: usize> IntoOperand<VarChar<N>> for &str {
+    type Scope = Free;
+
     fn into_operand(self) -> ExprNode {
         ExprNode::Param(Value::Text(self.to_owned()))
     }
@@ -158,6 +161,8 @@ impl<const N: usize> IntoOperand<VarChar<N>> for &str {
 
 /// Compares a `VarChar<N>` column with owned text.
 impl<const N: usize> IntoOperand<VarChar<N>> for String {
+    type Scope = Free;
+
     fn into_operand(self) -> ExprNode {
         ExprNode::Param(Value::Text(self))
     }

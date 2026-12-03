@@ -17,7 +17,7 @@ async fn seed_prices<E: Executor>(e: &E) {
     assert_eq!(n, all.len() as u64);
 }
 
-async fn price_ids<E: Executor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
+async fn price_ids<E: Executor>(e: &E, cond: Expr<bool, Price>) -> Vec<i64> {
     let rows = select::<Price>()
         .filter(cond)
         .order_by(Price::ID.asc())

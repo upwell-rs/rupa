@@ -1,0 +1,72 @@
+error[E0277]: an expression cannot combine columns of `User` with columns of `Post`
+  --> tests/ui/expr_mixes_two_entities.rs:22:25
+   |
+22 |     let _ = User::ID.eq(Post::ID);
+   |                      -- ^^^^^^^^ columns of `User` and `Post` in one expression
+   |                      |
+   |                      required by a bound introduced by this call
+   |
+help: the trait `Merge<Post>` is not implemented for `User`
+  --> tests/ui/../fixtures/mod.rs
+   |
+   | pub struct User {
+   | ^^^^^^^^^^^^^^^
+   = note: an expression over one table reads that table's columns only; in a join, take every column through its source handle (`src.col(..)`), and a dynamic column (`Column::dynamic`) needs `.unscoped()` to mix with typed ones
+   = help: the following other types implement trait `Merge<Rhs>`:
+             `Dynamic` implements `Merge<Dynamic>`
+             `Dynamic` implements `Merge<Free>`
+             `Dynamic` implements `Merge<Unscoped>`
+             `Free` implements `Merge<S>`
+             `InJoin` implements `Merge<Free>`
+             `InJoin` implements `Merge<InJoin>`
+             `InJoin` implements `Merge<Unscoped>`
+             `Unscoped` implements `Merge<S>`
+note: required by a bound in `rupa_core::ExprOps::eq`
+  --> src/expr.rs
+   |
+   | pub trait ExprOps: Sized {
+...
+   |     fn eq<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
+...
+   |         Self::Scope: Merge<R::Scope>,
+   |                      ^^^^^^^^^^^^^^^ required by this bound in `ExprOps::eq`
+
+error[E0277]: an expression cannot combine columns of `User` with columns of `Post`
+  --> tests/ui/expr_mixes_two_entities.rs:23:39
+   |
+23 |     let _ = User::ACTIVE.eq(true).and(Post::ID.eq(1));
+   |                                   --- ^^^^^^^^^^^^^^ columns of `User` and `Post` in one expression
+   |                                   |
+   |                                   required by a bound introduced by this call
+   |
+help: the trait `Merge<Post>` is not implemented for `User`
+  --> tests/ui/../fixtures/mod.rs
+   |
+   | pub struct User {
+   | ^^^^^^^^^^^^^^^
+   = note: an expression over one table reads that table's columns only; in a join, take every column through its source handle (`src.col(..)`), and a dynamic column (`Column::dynamic`) needs `.unscoped()` to mix with typed ones
+   = help: the following other types implement trait `Merge<Rhs>`:
+             `Dynamic` implements `Merge<Dynamic>`
+             `Dynamic` implements `Merge<Free>`
+             `Dynamic` implements `Merge<Unscoped>`
+             `Free` implements `Merge<S>`
+             `InJoin` implements `Merge<Free>`
+             `InJoin` implements `Merge<InJoin>`
+             `InJoin` implements `Merge<Unscoped>`
+             `Unscoped` implements `Merge<S>`
+note: the method call chain might not have had the expected associated types
+  --> tests/ui/expr_mixes_two_entities.rs:23:48
+   |
+23 |     let _ = User::ACTIVE.eq(true).and(Post::ID.eq(1));
+   |                                       -------- ^^^^^ `IntoExpr::Scope` is `Post` here
+   |                                       |
+   |                                       this expression has type `Column<Post, i64, Scalar>`
+note: required by a bound in `rupa_core::Expr::<T, S>::and`
+  --> src/expr.rs
+   |
+   | impl<T: ScalarColumn<Base = bool>, S> Expr<T, S> {
+   |     /// `self AND rhs`.
+   |     pub fn and<R: IntoExpr<bool>>(self, rhs: R) -> Expr<bool, Merged<S, R::Scope>>
+   |     where
+   |         S: Merge<R::Scope>,
+   |            ^^^^^^^^^^^^^^^ required by this bound in `Expr::<T, S>::and`

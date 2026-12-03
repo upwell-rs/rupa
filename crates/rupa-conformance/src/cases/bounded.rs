@@ -3,7 +3,7 @@
 use super::*;
 use crate::fixture::{Token, tokens};
 
-async fn tokens_where<E: Executor>(e: &E, cond: Expr<bool>) -> Vec<i64> {
+async fn tokens_where<E: Executor>(e: &E, cond: Expr<bool, Token>) -> Vec<i64> {
     let rows = select::<Token>()
         .filter(cond)
         .order_by(Token::ID.asc())
