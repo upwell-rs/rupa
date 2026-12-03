@@ -33,7 +33,7 @@ pub struct ItemsPerFlag {
     least: Option<i32>,
 }
 
-#[query(entity = Item, left_join = Review, aggregate, order_by = name)]
+#[query(entity = Item, left_join = Review, order_by = name)]
 fn reviews_per_item() -> Vec<ReviewsPerItem>;
 
 #[query(entity = Item, left_join = Review, having = reviews >= $min, order_by = stars desc)]

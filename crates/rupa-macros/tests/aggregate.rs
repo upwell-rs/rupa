@@ -69,16 +69,16 @@ fn prolific_by_expression(min: i64, pages: i64) -> Vec<BooksPerAuthor>;
 #[query(entity = Book, inner_join = Author, having = books > $min && sum(Book::pages) >= $pages, order_by = books desc)]
 fn prolific_and_long(min: i64, pages: i64) -> Vec<BooksPerAuthor>;
 
-#[query(entity = Book, aggregate, filter = id > $after, order_by = count() desc, order_by = author_id)]
+#[query(entity = Book, filter = id > $after, order_by = count() desc, order_by = author_id)]
 fn per_author_id_after(after: i64) -> Vec<PerAuthorId>;
 
 #[query(entity = Book, having = min(Book::pages) < 200, order_by = shortest asc)]
 fn short_shelves() -> Vec<PerAuthorId>;
 
-#[query(entity = Book, aggregate)]
+#[query(entity = Book)]
 fn book_totals() -> Totals;
 
-#[query(entity = Book, aggregate, order_by = author_id, page = $page)]
+#[query(entity = Book, order_by = author_id, page = $page)]
 fn per_author_page(page: Page) -> Vec<PerAuthorId>;
 
 #[query(entity = Book, count, filter = pages is_null)]
@@ -86,6 +86,15 @@ fn without_pages() -> i64;
 
 #[query(entity = Book, inner_join = Author, count, filter = Author::name == $name)]
 fn books_by(name: &str) -> i64;
+
+#[query(entity = Book, count, having = count() > $min)]
+fn groups_over(min: i64) -> i64;
+
+#[query(entity = Book, having = count() > $min)]
+fn any_group_over(min: i64) -> bool;
+
+#[query(entity = Book, inner_join = Author, count, having = count_distinct(Author::id) > $min)]
+fn joined_groups_over(min: i64) -> i64;
 
 fn pg<R>(q: &Query<R>) -> String {
     let r = rupa::sql::render_query(q, &Postgres).expect("render");
@@ -162,6 +171,9 @@ fn rendered_sql() {
         pg(&per_author_page(Page::new(1, 1))),
         pg(&without_pages()),
         pg(&books_by("ann")),
+        pg(&groups_over(3)),
+        pg(&any_group_over(3)),
+        pg(&joined_groups_over(1)),
     ];
 
     insta::assert_snapshot!(all.join("\n---\n"));
@@ -300,6 +312,19 @@ fn aggregate_queries_run() {
     assert_eq!(totals.books, 4);
     assert_eq!((without, by_ann), (1, 3));
     assert_eq!(second.iter().map(|r| r.author_id).collect::<Vec<_>>(), [2]);
+}
+
+#[test]
+fn a_having_without_keys_makes_one_group_or_none() {
+    let db = db();
+
+    let counted = [3, 4].map(|min| groups_over(min).execute(&db).expect("count"));
+    let exist = [3, 4].map(|min| any_group_over(min).execute(&db).expect("exists"));
+    let joined = [1, 2].map(|min| joined_groups_over(min).execute(&db).expect("joined"));
+
+    assert_eq!(counted, [1, 0]);
+    assert_eq!(exist, [true, false]);
+    assert_eq!(joined, [1, 0]);
 }
 
 #[test]

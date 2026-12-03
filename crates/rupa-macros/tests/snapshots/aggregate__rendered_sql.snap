@@ -47,3 +47,12 @@ SELECT COUNT(*) FROM "books" WHERE "pages" IS NULL
 ---
 SELECT COUNT(*) FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" WHERE "t1"."name" = $1
 $1 = Text("ann")
+---
+SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "books" HAVING COUNT(*) > $1) AS "counted"
+$1 = I64(3)
+---
+SELECT EXISTS (SELECT COUNT(*) FROM "books" HAVING COUNT(*) > $1)
+$1 = I64(3)
+---
+SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" HAVING COUNT(DISTINCT "t1"."id") > $1) AS "counted"
+$1 = I64(1)

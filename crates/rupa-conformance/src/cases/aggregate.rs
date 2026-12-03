@@ -268,6 +268,12 @@ pub async fn case_an_integer_sum_past_i64_is_refused<E: Executor>(e: &E) {
 /// `count()` of a grouped select counts its groups, `HAVING` applied and
 /// ordering and paging ignored: around the select on SQL, over its units in
 /// memory. No group is 0; a `HAVING` without keys is one group or none.
+#[query(entity = Item, count, having = count() > $min)]
+fn groups_over(min: i64) -> i64;
+
+#[query(entity = Item, having = count() > $min)]
+fn any_group_over(min: i64) -> bool;
+
 pub async fn case_grouped_counts_count_groups<E: Executor>(e: &E) {
     seed(e).await;
 
@@ -315,6 +321,14 @@ pub async fn case_grouped_counts_count_groups<E: Executor>(e: &E) {
     )
     .await;
 
+    let declared = (
+        run(e, groups_over(3), "declared count").await,
+        run(e, groups_over(4), "declared count of none").await,
+        run(e, any_group_over(3), "declared exists").await,
+        run(e, any_group_over(4), "declared exists of none").await,
+    );
+
     assert_eq!((by_label, crowded, none), (3, 1, 0));
     assert_eq!((one, dropped, joined), (1, 0, 2));
+    assert_eq!(declared, (1, 0, true, false));
 }

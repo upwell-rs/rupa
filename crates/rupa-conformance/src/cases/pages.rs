@@ -27,7 +27,7 @@ pub struct ItemsPerLabel {
     items: i64,
 }
 
-#[query(entity = Item, aggregate, order_by = label, page = $page)]
+#[query(entity = Item, order_by = label, page = $page)]
 fn labels(page: Page) -> Paged<ItemsPerLabel>;
 
 #[query(entity = Item, having = items > 1 || max(Item::qty) > $qty, order_by = label, page = $page)]

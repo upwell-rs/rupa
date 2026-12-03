@@ -51,7 +51,7 @@ struct VotesPerPost {
     votes: i64,
 }
 
-#[query(entity = Vote, aggregate, order_by = post_id, page = $page)]
+#[query(entity = Vote, order_by = post_id, page = $page)]
 fn votes_per_post(page: Page) -> Paged<VotesPerPost>;
 
 #[query(entity = Vote, having = votes > 1, order_by = post_id, page = $page)]

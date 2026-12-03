@@ -153,24 +153,34 @@ fn prolific(min: i64) -> Vec<BooksPerAuthor>;
 #[query(entity = Book, inner_join = Author, having = count(Book::id) > $min)]
 fn prolific_by_count(min: i64) -> Vec<BooksPerAuthor>;
 
-#[query(entity = Book, aggregate, order_by = count() desc)]
+#[query(entity = Book, order_by = count() desc)]
 fn per_author() -> Vec<PerAuthorId>;
 
 #[query(entity = Book, count, filter = pages is_null)]
 fn without_pages() -> i64;
 ```
 
-A query is an aggregate query when it has `having = ..` or the `aggregate`
-flag. It returns its `#[derive(Aggregate)]` struct (`Vec<V>`, `Option<V>` or
-`V`) and names its entity with `entity = T`. In its `having` and `order_by`,
+A query is an aggregate query when it returns a `#[derive(Aggregate)]`
+struct (`Vec<V>`, `Option<V>`, `V` or `Paged<V>`), or when it has
+`having = ..`; it names its entity with `entity = T`. No flag says so: the
+result type decides, through the `Aggregated` trait the derive implements,
+so a query returning the entity stays a select of rows, and one with
+`having` that returns no aggregate struct does not compile. In its `having` and `order_by`,
 the same rule as `filter` holds: **a bare name is a field of the struct, and
 a call is an expression**, and one condition may hold both
 (`having = books > $min && sum(Book::pages) >= $pages`). `count()`,
 `count(E::field)`, `count_distinct`, `sum`, `avg`, `min` and `max` build
 aggregates; `E::field` inside them names a column of any source. A
-`Paged<V>` result pages the groups. `count` returns the number of matching
-rows as an `i64` and cannot be combined with `order_by`, `limit` or
-`offset`, which would not change it.
+`Paged<V>` result pages the groups. Rows of the entity sort by their
+columns only: an aggregate sort key there would group them, and does not
+compile.
+
+`count` returns the number of matching rows as an `i64`, and with `having`
+the number of groups: without grouping keys, `having` makes one group of
+every row, or none (`#[query(entity = Book, count, having = count() > $n)]`
+is 1 or 0). A `bool` query with `having` says whether that group exists.
+`count` cannot be combined with `order_by`, `limit` or `offset`, which would
+not change it.
 
 ## The rules a grouped select follows
 

@@ -90,17 +90,30 @@ impl<'a> Writer<'a> {
             .map(|(rendered, sources)| (rendered, sources.unwrap_or_default()))
     }
 
+    /// `SELECT EXISTS (SELECT 1 ..)`. A `HAVING` without grouping keys
+    /// makes one group of every row, but SQLite takes such a select for an
+    /// aggregate one only when it selects an aggregate, and refuses its
+    /// `HAVING` otherwise; that one selects `COUNT(*)` instead of `1`.
+    fn exists(&mut self, s: &Select) -> Result<(), RenderError> {
+        if s.group_by.is_empty() && s.having.is_some() {
+            self.sql.push_str("SELECT EXISTS (SELECT COUNT(*)");
+        } else {
+            self.sql.push_str("SELECT EXISTS (SELECT 1");
+        }
+
+        self.select_tail(s)?;
+        self.sql.push(')');
+
+        Ok(())
+    }
+
     fn render(
         mut self,
         stmt: &Statement,
     ) -> Result<(Rendered, Option<Vec<*const Value>>), RenderError> {
         match stmt {
             Statement::Select(s) => self.select(s)?,
-            Statement::Exists(s) => {
-                self.sql.push_str("SELECT EXISTS (SELECT 1");
-                self.select_tail(s)?;
-                self.sql.push(')');
-            }
+            Statement::Exists(s) => self.exists(s)?,
             Statement::Count(s) => {
                 self.sql.push_str("SELECT COUNT(*) FROM (");
                 self.select(s)?;

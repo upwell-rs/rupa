@@ -163,10 +163,12 @@ grouping key (`#[group_by(Author::NAME)]`) or an aggregate (`#[count]`,
 `#[count(E::COL)]`, `#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`,
 `#[min(..)]`, `#[max(..)]`), and a field whose type is not the expression's
 fails to compile. Each field gets a handle (`BooksPerAuthor::BOOKS`) that
-renders as its expression. `#[query]` takes `having = ..` (or the
-`aggregate` flag) for a query returning such a struct; there, a bare name in
-`having` or `order_by` is a field and a call (`count(Book::id)`) an
-aggregate, and one expression may mix both. `#[query(count, filter = ..)]` returns an `i64`. See
+renders as its expression. A `#[query]` returning such a struct groups by
+it, decided by its `Aggregated` impl rather than a flag, and rows of a
+query with `having = ..` must be one; there, a bare name in `having` or
+`order_by` is a field and a call (`count(Book::id)`) an aggregate, and one
+expression may mix both. `#[query(count, filter = ..)]` returns an `i64`,
+the number of groups with `having`. See
 `docs/aggregates.md`.
 
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes

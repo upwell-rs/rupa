@@ -151,6 +151,10 @@ fn cases(d: &dyn Dialect) -> String {
                 d,
             ),
         ),
+        (
+            "exists of the one group a having makes",
+            show(&select::<User>().having(count_all().gt(1)).exists(), d),
+        ),
     ];
 
     let mut out = String::new();

@@ -12,6 +12,7 @@ use super::Shape;
 use super::Signature;
 use super::check_all_used;
 use super::count;
+use super::finish;
 use super::order_key;
 use super::paged;
 use super::path_key;
@@ -126,24 +127,25 @@ pub(crate) fn join_body(
         b = quote!(#b.filter(#closure));
     }
 
-    if let Some(span) = attr.count {
-        check_all_used(&ctx.used, sig)?;
-        return Ok(quote_spanned!(span=> #b.count()));
-    }
+    let row = row.filter(|_| attr.count.is_none());
+    let struct_row = row
+        .filter(|_| tuple.is_none() || attr.having.is_some())
+        .map(|row| quote!(#row));
+    ctx.output = Some(match (&struct_row, tuple) {
+        (Some(row), None) => row.clone(),
+        _ => base.clone(),
+    });
 
-    let (having, order_by) = if attr.aggregate {
-        let Some(row) = row.filter(|_| tuple.is_none()) else {
-            return Err(syn::Error::new(
-                sig.result_span,
-                "an aggregate query returns its `#[derive(Aggregate)]` struct: `Vec<V>`, `Option<V>` or `V`",
-            ));
-        };
-
-        ctx.output = Some(quote!(#row));
-        b = quote!(#b.aggregate::<#row>());
-        (quote!(having_with), quote!(order_by_with))
-    } else {
-        (quote!(having), quote!(order_by))
+    let having = match (&attr.having, &struct_row) {
+        (Some(_), Some(row)) => {
+            b = quote!(#b.aggregate::<#row>());
+            quote!(having_with)
+        }
+        (None, Some(row)) => {
+            b = quote!(<#row as #ms::RowsOf<_, _>>::rows(#b));
+            quote!(having)
+        }
+        (_, None) => quote!(having),
     };
 
     if let Some(h) = &attr.having {
@@ -151,8 +153,13 @@ pub(crate) fn join_body(
         b = quote!(#b.#having(#closure));
     }
 
+    if let Some(span) = attr.count {
+        check_all_used(&ctx.used, sig)?;
+        return Ok(quote_spanned!(span=> #b.count()));
+    }
+
     for key in &attr.order_by {
-        if key.entity.is_none() && !attr.aggregate {
+        if key.entity.is_none() && key.call.is_none() && (struct_row.is_none() || tuple.is_some()) {
             return Err(syn::Error::new(
                 key.field.span(),
                 format!("name the field's entity: `Entity::{}`", key.field),
@@ -161,7 +168,7 @@ pub(crate) fn join_body(
 
         let column = order_key(&mut ctx, key)?;
         let dir = if key.desc { quote!(desc) } else { quote!(asc) };
-        b = quote!(#b.#order_by(|#sources| {
+        b = quote_spanned!(key.field.span()=> #ms::SortBy::sort_by(#b, |#sources| {
             let _ = &#sources;
             #[allow(unused_imports)]
             use #ms::ExprOps as _;
@@ -195,28 +202,10 @@ pub(crate) fn join_body(
 
     let paged = paged(attr, sig)?;
 
-    Ok(match (shape, tuple, row) {
-        (Shape::Bool, ..) if attr.aggregate => {
-            return Err(syn::Error::new(
-                sig.result_span,
-                "an aggregate query returns its `#[derive(Aggregate)]` struct, not `bool`",
-            ));
-        }
-        (Shape::Bool, ..) => quote!(#b.exists()),
-        (_, None, Some(_)) if attr.aggregate && paged => {
-            quote_spanned!(sig.result_span=> #b.paged())
-        }
-        (_, None, Some(_)) if attr.aggregate => {
-            quote_spanned!(sig.result_span=> #b.build::<#result, _>())
-        }
-        (_, Some(_), _) if paged => quote_spanned!(sig.result_span=> #b.paged()),
-        (_, Some(_), _) => quote_spanned!(sig.result_span=> #b.build::<#result>()),
-        (_, None, Some(row)) if paged => {
-            quote_spanned!(sig.result_span=> #b.into::<#row>().paged())
-        }
-        (_, None, Some(row)) => {
-            quote_spanned!(sig.result_span=> #b.into::<#row>().build::<#result, _>())
-        }
-        (_, None, None) => unreachable!("rows have a row type"),
+    Ok(match (shape, struct_row) {
+        (Shape::Bool, _) => quote!(#b.exists()),
+        (_, Some(row)) => finish(ms, &row, sig, &b, paged),
+        (_, None) if paged => quote_spanned!(sig.result_span=> #b.paged()),
+        (_, None) => quote_spanned!(sig.result_span=> #b.build::<#result>()),
     })
 }

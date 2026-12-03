@@ -164,7 +164,7 @@ where
 /// [`JoinPart`]s). Finish with [`all`](Self::all), `optional`, `one` or
 /// `exists`.
 pub struct JoinBuilder<S, R> {
-    pub(super) select: Select,
+    pub(crate) select: Select,
     pub(super) _p: PhantomData<fn() -> (S, R)>,
 }
 

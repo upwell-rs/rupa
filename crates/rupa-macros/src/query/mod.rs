@@ -165,10 +165,10 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
     } else {
         let entity = match (&attr.entity, &shape) {
             (Some(e), _) => e.clone(),
-            (None, _) if attr.aggregate || attr.count.is_some() => {
+            (None, _) if attr.having.is_some() || attr.count.is_some() => {
                 return Err(syn::Error::new(
                     sig.result_span,
-                    "an aggregate or `count` query names the entity it reads with `entity = Type`",
+                    "a query with `having` or `count` names the entity it reads with `entity = Type`",
                 ));
             }
             (None, Shape::Rows { entity }) => (**entity).clone(),
@@ -204,31 +204,33 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
             b = quote!(#b.filter(#c));
         }
 
+        let row = match &shape {
+            Shape::Rows { entity: row } if attr.count.is_none() => quote!(#row),
+            _ => quote!(#entity),
+        };
+        ctx.output = Some(row.clone());
+        let grouped = matches!(shape, Shape::Rows { .. }) && attr.count.is_none();
+
+        b = match (&attr.having, grouped) {
+            (Some(_), true) => quote!(#b.aggregate::<#row>()),
+            (None, true) => quote!(<#row as #ms::RowsOf<_, _>>::rows(#b)),
+            (_, false) => b,
+        };
+
+        if let Some(h) = &attr.having {
+            let c = ctx.cond(h)?;
+            b = quote!(#b.having(#c));
+        }
+
         if let Some(span) = attr.count {
             check_all_used(&ctx.used, sig)?;
             return Ok(quote_spanned!(span=> #b.count()));
         }
 
-        if attr.aggregate {
-            let Shape::Rows { entity: row } = &shape else {
-                return Err(syn::Error::new(
-                    sig.result_span,
-                    "an aggregate query returns its `#[derive(Aggregate)]` struct: `Vec<V>`, `Option<V>` or `V`",
-                ));
-            };
-
-            ctx.output = Some(quote!(#row));
-            b = quote!(#b.aggregate::<#row>());
-            if let Some(h) = &attr.having {
-                let c = ctx.cond(h)?;
-                b = quote!(#b.having(#c));
-            }
-        }
-
         for key in &attr.order_by {
             let column = order_key(&mut ctx, key)?;
             let dir = if key.desc { quote!(desc) } else { quote!(asc) };
-            b = quote!(#b.order_by({
+            b = quote_spanned!(key.field.span()=> #ms::SortRows::sort_rows(#b, {
                 #[allow(unused_imports)]
                 use #ms::ExprOps as _;
                 #column.#dir()
@@ -266,23 +268,36 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
 
         check_all_used(&ctx.used, sig)?;
         match shape {
-            Shape::Bool if attr.aggregate => {
-                return Err(syn::Error::new(
-                    sig.result_span,
-                    "an aggregate query returns its `#[derive(Aggregate)]` struct, not `bool`",
-                ));
-            }
             Shape::Bool => quote!(#b.exists()),
-            _ if attr.aggregate && paged => quote_spanned!(sig.result_span=> #b.paged()),
-            _ if attr.aggregate => {
-                quote_spanned!(sig.result_span=> #b.build::<#result, _>())
-            }
             _ if cursor_page => cursor_page_body(ms, &entity, attr, sig, &b),
-            _ if paged => quote_spanned!(sig.result_span=> #b.paged()),
-            _ => quote_spanned!(sig.result_span=> #b.build::<#result>()),
+            _ => finish(ms, &row, sig, &b, paged),
         }
     };
     Ok(body)
+}
+
+/// Finishes `builder`, the builder `RowsOf` gave for `row`, into the
+/// declared result: rows, or a `Paged` of them.
+pub(crate) fn finish(
+    ms: &TokenStream,
+    row: &TokenStream,
+    sig: &Signature,
+    builder: &TokenStream,
+    paged: bool,
+) -> TokenStream {
+    let result = &sig.result;
+    let method = if paged {
+        quote!(finish_paged)
+    } else {
+        quote!(finish)
+    };
+
+    quote_spanned! {sig.result_span=>
+        {
+            let query: #ms::Query<#result> = #ms::FinishRows::<#row, _>::#method(#builder);
+            query
+        }
+    }
 }
 
 /// Finishes `builder` as a cursor page, asserting at compile time that the
@@ -314,8 +329,8 @@ fn cursor_page_body(
     }
 }
 
-/// A sort key: a field (of the entity, or of an aggregate query's struct),
-/// `Entity::field`, or an aggregate call.
+/// A sort key: a field (of the rows: the entity, or an aggregate struct),
+/// `Entity::field`, or a call, such as an aggregate.
 pub(crate) fn order_key(ctx: &mut Ctx, key: &OrderKey) -> syn::Result<TokenStream> {
     match (&key.call, &key.entity) {
         (Some(call), _) => ctx.lower(call).map(|generated| match generated {

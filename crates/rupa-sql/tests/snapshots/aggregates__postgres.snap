@@ -47,5 +47,9 @@ SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "app"."users" AS "t0" LEFT JOIN "app"
 SELECT EXISTS (SELECT 1 FROM "app"."users" GROUP BY "email" HAVING COUNT(*) > $1)
   1 = I64(1)
 
+-- exists of the one group a having makes
+SELECT EXISTS (SELECT COUNT(*) FROM "app"."users" HAVING COUNT(*) > $1)
+  1 = I64(1)
+
 -- decimal sum
 SELECT SUM("amount") FROM "prices"

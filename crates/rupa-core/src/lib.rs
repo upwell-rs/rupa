@@ -77,6 +77,7 @@ pub mod __deps {
 #[doc(hidden)]
 pub mod __macro_support {
     pub use crate::__private::*;
+    pub use crate::aggregate::rows::{FinishRows, RowsOf, SortBy, SortRows};
     pub use crate::aggregate::{
         Aggregated, avg, count, count_all, count_distinct, field_at, group_key, max, min,
         output_field, sum,
