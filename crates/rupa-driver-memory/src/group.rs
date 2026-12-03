@@ -62,7 +62,8 @@ impl Scope for UnitScope<'_, '_> {
     }
 }
 
-fn count(n: usize) -> Result<Value, MemoryError> {
+/// `n` as a `COUNT`: an `i64`.
+pub(crate) fn count(n: usize) -> Result<Value, MemoryError> {
     i64::try_from(n)
         .map(Value::I64)
         .map_err(|_| MemoryError::AggregateOverflow {

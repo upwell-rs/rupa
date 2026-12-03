@@ -66,6 +66,9 @@ fn prolific(min: i64) -> Vec<BooksPerAuthor>;
 #[query(entity = Book, inner_join = Author, having = count(Book::id) > $min && sum(Book::pages) >= $pages)]
 fn prolific_by_expression(min: i64, pages: i64) -> Vec<BooksPerAuthor>;
 
+#[query(entity = Book, inner_join = Author, having = books > $min && sum(Book::pages) >= $pages, order_by = books desc)]
+fn prolific_and_long(min: i64, pages: i64) -> Vec<BooksPerAuthor>;
+
 #[query(entity = Book, aggregate, filter = id > $after, order_by = count() desc, order_by = author_id)]
 fn per_author_id_after(after: i64) -> Vec<PerAuthorId>;
 
@@ -115,6 +118,29 @@ fn per_author_id() -> Query<Vec<PerAuthorId>> {
         .all()
 }
 
+/// A field handle and an aggregate in one `having` condition and in one
+/// sort key, and the same over a join's source handles.
+fn mixed() -> Query<Vec<PerAuthorId>> {
+    select::<Book>()
+        .aggregate::<PerAuthorId>()
+        .having(PerAuthorId::ROWS.gt(1).and(max(Book::PAGES).lt(400)))
+        .order_by(PerAuthorId::ROWS.gt(count_distinct(Book::PAGES)).desc())
+        .all()
+}
+
+fn mixed_over_a_join() -> Query<Vec<BooksPerAuthor>> {
+    select::<Book>()
+        .join::<Author>()
+        .inner()
+        .aggregate::<BooksPerAuthor>()
+        .having_with(|(_, author)| {
+            BooksPerAuthor::BOOKS
+                .gt(1)
+                .and(count_distinct(author.col(Author::ID)).eq(1))
+        })
+        .all()
+}
+
 fn totals() -> Query<Totals> {
     select::<Book>().aggregate::<Totals>().one()
 }
@@ -127,6 +153,9 @@ fn rendered_sql() {
         pg(&totals()),
         pg(&prolific(1)),
         pg(&prolific_by_expression(1, 10)),
+        pg(&prolific_and_long(1, 400)),
+        pg(&mixed()),
+        pg(&mixed_over_a_join()),
         pg(&per_author_id_after(0)),
         pg(&short_shelves()),
         pg(&book_totals()),
@@ -223,6 +252,10 @@ fn aggregate_queries_run() {
     let by_expression = prolific_by_expression(2, 500)
         .execute(&db)
         .expect("by expression");
+    let long = prolific_and_long(1, 400).execute(&db).expect("long");
+    let too_long = prolific_and_long(1, 500).execute(&db).expect("too long");
+    let mixed = mixed().execute(&db).expect("mixed");
+    let joined = mixed_over_a_join().execute(&db).expect("mixed over a join");
     let after = per_author_id_after(10).execute(&db).expect("after");
     let short = short_shelves().execute(&db).expect("short");
     let totals = book_totals().execute(&db).expect("totals");
@@ -240,6 +273,19 @@ fn aggregate_queries_run() {
         [("ann", 3)]
     );
     assert!(by_expression.is_empty(), "{by_expression:?}");
+    assert_eq!(long.iter().map(|r| &*r.author).collect::<Vec<_>>(), ["ann"]);
+    assert!(too_long.is_empty(), "{too_long:?}");
+    assert_eq!(
+        mixed
+            .iter()
+            .map(|r| (r.author_id, r.rows))
+            .collect::<Vec<_>>(),
+        [(1, 3)]
+    );
+    assert_eq!(
+        joined.iter().map(|r| &*r.author).collect::<Vec<_>>(),
+        ["ann"]
+    );
     assert_eq!(
         after
             .iter()

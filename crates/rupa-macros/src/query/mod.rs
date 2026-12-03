@@ -22,7 +22,7 @@
 //! (which needs `entity = First`).
 //!
 //! Result types: `Vec<T>`, `Option<T>`, `T` (rows of entity `T`),
-//! `CursorPage<T>` (with `after`), `Paged<T>` (with `page` or `limit`), `bool`
+//! `CursorPage<T>` (with `after`), `Paged<T>` (of rows or, grouped, of groups), `bool`
 //! (whether any row matches; needs `entity`). Raw SQL also takes `u64` and
 //! `bool` as affected-row results.
 
@@ -57,24 +57,18 @@ pub(crate) fn count(ctx: &mut Ctx, c: &Count) -> syn::Result<TokenStream> {
     }
 }
 
-/// Whether the declared result is a `Paged<T>`, refusing what such a
-/// result cannot take: aggregates, `count`, and a missing limit.
+/// Whether the declared result is a `Paged<T>`, refusing `count`, whose
+/// one number is not a page of rows. A grouped query pages its groups, and
+/// one without a limit has every row from its offset on.
 pub(crate) fn paged(attr: &QueryAttr, sig: &Signature) -> syn::Result<bool> {
     if single_generic(&sig.result, "Paged").is_none() {
         return Ok(false);
     }
 
-    if attr.aggregate || attr.count.is_some() {
+    if attr.count.is_some() {
         return Err(syn::Error::new(
             sig.result_span,
-            "a `Paged<T>` result pages rows of the entity; an aggregate or `count` query cannot return one",
-        ));
-    }
-
-    if attr.page.is_none() && attr.limit.is_none() {
-        return Err(syn::Error::new(
-            sig.result_span,
-            "a `Paged<T>` result needs a page: `page = $p`, or `limit`",
+            "a `count` query returns one `i64`, not a `Paged<T>`; page the rows themselves without `count`",
         ));
     }
 
@@ -279,6 +273,7 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
                 ));
             }
             Shape::Bool => quote!(#b.exists()),
+            _ if attr.aggregate && paged => quote_spanned!(sig.result_span=> #b.paged()),
             _ if attr.aggregate => {
                 quote_spanned!(sig.result_span=> #b.build::<#result, _>())
             }

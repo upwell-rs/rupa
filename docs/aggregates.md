@@ -72,6 +72,20 @@ select::<Item>()
 `count_all().over()` is `COUNT(*) OVER ()`: on every row, the number of rows
 (or groups) before `LIMIT` and `OFFSET`, for pagination.
 
+**`count()` of a grouped select counts its groups.** A grouped select yields
+a row per group, so `count()` wraps it and counts those rows, `HAVING`
+applied, ordering and paging dropped:
+
+```sql
+SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "items" GROUP BY "label" HAVING COUNT(*) > $1) AS "counted"
+```
+
+The inner select projects `COUNT(*)`, so it stays grouped when it has no
+keys (a `HAVING` alone makes one group or none) and the derived table has
+one column on every dialect. No group counts 0. To count each group's rows
+instead, select `column(count_all())`. An aggregate struct counts its groups
+the same way: `.aggregate::<V>().having(..).count()`.
+
 ## Aggregate structs
 
 For several columns per group, derive `Aggregate` on a struct whose fields
@@ -118,6 +132,18 @@ made `.unscoped()` there is refused before the statement runs
 (`SourceError::OutputField`). For an aggregate of a joined entity that is not
 a field, `having_with` and `order_by_with` take the source handles.
 
+Handles and aggregate expressions mix in one condition or sort key; each
+handle is replaced by its expression wherever it stands:
+
+```rust
+select::<Book>()
+    .aggregate::<BooksPerAuthor>()
+    .having(BooksPerAuthor::BOOKS.gt(2).and(count_distinct(Book::PAGES).lt(10)))
+```
+
+An aggregate struct pages like rows: `.page(page).paged()` returns a
+`Paged<V>` whose total counts groups (see `docs/filters.md`).
+
 ## `#[query]`
 
 ```rust
@@ -138,10 +164,13 @@ A query is an aggregate query when it has `having = ..` or the `aggregate`
 flag. It returns its `#[derive(Aggregate)]` struct (`Vec<V>`, `Option<V>` or
 `V`) and names its entity with `entity = T`. In its `having` and `order_by`,
 the same rule as `filter` holds: **a bare name is a field of the struct, and
-a call is an expression**. `count()`, `count(E::field)`, `count_distinct`,
-`sum`, `avg`, `min` and `max` build aggregates; `E::field` inside them names
-a column of any source. `count` returns the number of matching rows as an
-`i64` and cannot be combined with `order_by`, `limit` or `offset`.
+a call is an expression**, and one condition may hold both
+(`having = books > $min && sum(Book::pages) >= $pages`). `count()`,
+`count(E::field)`, `count_distinct`, `sum`, `avg`, `min` and `max` build
+aggregates; `E::field` inside them names a column of any source. A
+`Paged<V>` result pages the groups. `count` returns the number of matching
+rows as an `i64` and cannot be combined with `order_by`, `limit` or
+`offset`, which would not change it.
 
 ## The rules a grouped select follows
 

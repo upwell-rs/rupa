@@ -30,10 +30,11 @@ use super::Page;
 pub struct Paged<T> {
     /// The page's rows, in order.
     pub items: Vec<T>,
-    /// The rows the query matches without its limit and offset: a
-    /// `COUNT(*)`, typed like every count.
+    /// The rows (or groups, when grouped) the query yields without its
+    /// limit and offset: a `COUNT(*)`, typed like every count.
     pub total: i64,
-    /// The page these are the rows of.
+    /// The page these are the rows of. A query without a limit has every
+    /// row from its offset on, a page whose limit is `u64::MAX`.
     pub page: Page,
 }
 
@@ -56,17 +57,10 @@ impl<T> Paged<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum PagedError {
-    /// The query has no limit, so it has no page.
-    #[error("a paged query needs a limit: give it a `page` or a `limit`")]
-    NoLimit,
     /// The query starts after a cursor. A keyset page has no total: read
     /// it with `cursor_page`.
     #[error("a paged query cannot start after a cursor; a cursor page has no total")]
     AfterCursor,
-    /// The query is grouped or aggregated, so its rows are not the rows a
-    /// `COUNT(*)` counts.
-    #[error("a grouped or aggregate query cannot be paged with a total")]
-    Grouped,
     /// The page is past the end and its total needs a second statement,
     /// which [`Query::decode`] does not run: run the query with `execute`,
     /// or finish it with [`Query::finish`].

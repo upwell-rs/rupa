@@ -162,19 +162,22 @@ impl<E: Relation> WithinJoinGroup<E> for Unscoped {}
 
 impl<E: Relation, S: WithinJoin<E>> WithinJoinGroup<E> for Agg<S> {}
 
-/// The scope of a `#[derive(Aggregate)]` struct's field handle
-/// (`BooksPerAuthor::BOOKS`): the field's expression, which
-/// `.aggregate::<V>()` puts in place. Only its builder's `having` and
-/// `order_by` take it ([`WithinAggregate`]).
-pub struct Out<V>(PhantomData<fn() -> V>);
+/// The scope of an expression over the field handles of a
+/// `#[derive(Aggregate)]` struct `V` (`BooksPerAuthor::BOOKS`), whose other
+/// operands have scope `S`: [`Free`] for a handle alone, an aggregate's
+/// [`Agg`] in `BOOKS.gt(2).and(count(Book::ID).lt(10))`. `.aggregate::<V>()`
+/// puts each field's expression in place of its handle; only its builder's
+/// `having` and `order_by` take this scope ([`WithinAggregate`]).
+pub struct Out<V, S = Free>(PhantomData<fn() -> (V, S)>);
 
 /// The scopes the `HAVING` condition and sort keys of `.aggregate::<V>()`
 /// on a select or join whose first source is `E` accept: those of
-/// [`WithinJoinGroup`] and the field handles of `V` ([`Out<V>`](Out)).
+/// [`WithinJoinGroup`] and the field handles of `V`, alone or mixed with
+/// those ([`Out<V, S>`](Out)).
 #[diagnostic::on_unimplemented(
     message = "this expression cannot stand in the HAVING or ORDER BY of `.aggregate::<{V}>()`",
     label = "an expression of scope `{Self}`",
-    note = "these read the fields of `{V}` (`{V}::FIELD`), or aggregates over the select's tables; take a field handle and an aggregate in two `having` calls"
+    note = "these read the fields of `{V}` (`{V}::FIELD`), aggregates over the select's tables, and grouped columns"
 )]
 pub trait WithinAggregate<V, E> {}
 
@@ -188,7 +191,7 @@ impl<V, E: Relation> WithinAggregate<V, E> for Unscoped {}
 
 impl<V, E: Relation, S: WithinJoin<E>> WithinAggregate<V, E> for Agg<S> {}
 
-impl<V, E: Relation> WithinAggregate<V, E> for Out<V> {}
+impl<V, E: Relation, S: WithinAggregate<V, E>> WithinAggregate<V, E> for Out<V, S> {}
 
 /// The scopes a single projected expression or a sort key of a select on
 /// relation `E` accepts: those of [`WithinGroup`] and window aggregates
@@ -337,17 +340,47 @@ impl Merge<Unscoped> for Over {
     type Out = Unscoped;
 }
 
-#[cfg(test)]
-mod tests;
-
-impl<V> Merge<Out<V>> for Out<V> {
-    type Out = Out<V>;
+impl<V, S: Merge<T>, T> Merge<Out<V, T>> for Out<V, S> {
+    type Out = Out<V, Merged<S, T>>;
 }
 
-impl<V> Merge<Free> for Out<V> {
-    type Out = Out<V>;
+impl<V, S> Merge<Free> for Out<V, S> {
+    type Out = Out<V, S>;
 }
 
-impl<V> Merge<Unscoped> for Out<V> {
+impl<V, S> Merge<Unscoped> for Out<V, S> {
     type Out = Unscoped;
 }
+
+impl<V, S: Merge<Agg<T>>, T> Merge<Agg<T>> for Out<V, S> {
+    type Out = Out<V, Merged<S, Agg<T>>>;
+}
+
+impl<V, S: Merge<E>, E: Relation> Merge<E> for Out<V, S> {
+    type Out = Out<V, Merged<S, E>>;
+}
+
+impl<V, S: Merge<InJoin>> Merge<InJoin> for Out<V, S> {
+    type Out = Out<V, Merged<S, InJoin>>;
+}
+
+impl<V, S, T> Merge<Out<V, S>> for Agg<T>
+where
+    Agg<T>: Merge<S>,
+{
+    type Out = Out<V, Merged<Agg<T>, S>>;
+}
+
+impl<V, S, E: Relation + Merge<S>> Merge<Out<V, S>> for E {
+    type Out = Out<V, Merged<E, S>>;
+}
+
+impl<V, S> Merge<Out<V, S>> for InJoin
+where
+    InJoin: Merge<S>,
+{
+    type Out = Out<V, Merged<InJoin, S>>;
+}
+
+#[cfg(test)]
+mod tests;

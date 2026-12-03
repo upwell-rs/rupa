@@ -15,6 +15,24 @@ fn items_page(page: Page) -> Vec<Item>;
 #[query(filter = qty > 0, order_by = id, page = $page)]
 fn stocked(page: Page) -> Paged<Item>;
 
+#[query(filter = qty > 0, order_by = id, offset = $skip)]
+fn stocked_from(skip: u64) -> Paged<Item>;
+
+/// Items per label; the unlabelled items make one group.
+#[derive(Debug, PartialEq, rupa::Aggregate)]
+pub struct ItemsPerLabel {
+    #[group_by(Item::LABEL)]
+    label: Option<String>,
+    #[count]
+    items: i64,
+}
+
+#[query(entity = Item, aggregate, order_by = label, page = $page)]
+fn labels(page: Page) -> Paged<ItemsPerLabel>;
+
+#[query(entity = Item, having = items > 1 || max(Item::qty) > $qty, order_by = label, page = $page)]
+fn crowded_or_stocked_labels(qty: i32, page: Page) -> Paged<ItemsPerLabel>;
+
 #[query(order_by = id, after = $after, limit = 2)]
 fn by_id(after: Option<&Cursor>) -> CursorPage<Item>;
 
@@ -108,6 +126,81 @@ pub async fn case_paged_totals<E: Executor>(e: &E) {
 
     assert_eq!(joined.items.len(), 1);
     assert_eq!(joined.total, 4);
+}
+
+/// Without a limit, a `Paged` page is every row from its offset on, and
+/// its total still comes from the window.
+pub async fn case_paged_without_a_limit<E: Executor>(e: &E) {
+    seed(e).await;
+
+    let cases = [(0, vec![1, 2, 3]), (1, vec![2, 3]), (5, vec![])];
+
+    for (skip, expected) in cases {
+        let paged = stocked_from(skip).execute(e).await.expect("a page");
+
+        assert_eq!(
+            paged.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            expected,
+            "{skip}"
+        );
+        assert_eq!(paged.total, 3, "{skip}");
+        assert_eq!(paged.page, Page::new(u64::MAX, skip));
+        assert!(!paged.has_next());
+    }
+}
+
+/// A grouped query pages its groups, and `COUNT(*) OVER ()` counts groups
+/// because windows run after `GROUP BY` and `HAVING`; a page past the end
+/// counts them with a second statement. Labels sort `dark_red`, `red`,
+/// then the unlabelled group.
+pub async fn case_paged_groups<E: Executor>(e: &E) {
+    seed(e).await;
+
+    let labelled = |paged: &Paged<ItemsPerLabel>| {
+        paged
+            .items
+            .iter()
+            .map(|g| (g.label.clone(), g.items))
+            .collect::<Vec<_>>()
+    };
+    let label = |l: &str| Some(l.to_owned());
+    let cases = [
+        (
+            Page::first(2),
+            vec![(label("dark_red"), 1), (label("red"), 1)],
+        ),
+        (Page::new(2, 2), vec![(None, 2)]),
+        (Page::new(2, 10), vec![]),
+    ];
+
+    for (page, expected) in cases {
+        let declared = labels(page).execute(e).await.expect("a page");
+        let built = select::<Item>()
+            .aggregate::<ItemsPerLabel>()
+            .order_by(ItemsPerLabel::LABEL.asc())
+            .page(page)
+            .paged()
+            .execute(e)
+            .await
+            .expect("a page");
+
+        assert_eq!(labelled(&declared), expected, "{page:?}");
+        assert_eq!(declared.total, 3, "{page:?}");
+        assert_eq!(built, declared, "{page:?}");
+    }
+
+    let kept = crowded_or_stocked_labels(5, Page::first(1))
+        .execute(e)
+        .await
+        .expect("a page");
+    let past = crowded_or_stocked_labels(5, Page::new(1, 4))
+        .execute(e)
+        .await
+        .expect("a page past the end");
+
+    assert_eq!(labelled(&kept), [(label("dark_red"), 1)]);
+    assert_eq!((kept.total, past.total), (2, 2));
+    assert!(past.items.is_empty());
 }
 
 /// Cursors walk every row once, in order: ascending, descending, mixed

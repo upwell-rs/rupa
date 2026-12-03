@@ -114,6 +114,34 @@ fn cases(d: &dyn Dialect) -> String {
             ),
         ),
         (
+            "grouped count counts groups",
+            show(
+                &select::<User>()
+                    .filter(User::ACTIVE.eq(true))
+                    .group_by(User::EMAIL)
+                    .having(count(User::ID).gt(5))
+                    .order_by(count(User::ID).desc())
+                    .limit(10)
+                    .offset(2)
+                    .count(),
+                d,
+            ),
+        ),
+        (
+            "count of the one group a having makes",
+            show(&select::<User>().having(count_all().gt(1)).count(), d),
+        ),
+        (
+            "joined grouped count",
+            show(
+                &select::<User>()
+                    .left_join_on::<User>(|(a, b)| b.col(User::ID).eq(a.col(User::ID)))
+                    .group_by(|(a, _)| a.col(User::EMAIL))
+                    .count(),
+                d,
+            ),
+        ),
+        (
             "grouped exists",
             show(
                 &select::<User>()

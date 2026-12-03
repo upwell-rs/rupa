@@ -99,7 +99,39 @@ fn a_paged_select_selects_the_window_count_last() {
 }
 
 #[test]
-fn a_paged_select_without_a_limit_or_with_groups_is_refused() {
+fn a_paged_select_after_a_cursor_is_refused() {
+    let query = paged::<i64>(books(Some(Page::first(2))), Some(PagedError::AfterCursor));
+
+    assert_eq!(refusal(&query), Some(PagedError::AfterCursor));
+    assert_eq!(
+        select_of(&query).filter,
+        Some(ExprNode::Param(Value::Bool(false))),
+        "a refused page matches nothing"
+    );
+}
+
+#[test]
+fn a_paged_select_without_a_limit_pages_every_row_from_its_offset() {
+    let mut skipped = books(None);
+
+    skipped.offset = Some(count_param(3));
+
+    let cases = [
+        (books(None), Page::new(u64::MAX, 0)),
+        (skipped, Page::new(u64::MAX, 3)),
+    ];
+
+    for (select, page) in cases {
+        let query = paged::<i64>(select, None);
+
+        assert_eq!(refusal(&query), None);
+        assert_eq!(query.counted(), Some(page));
+        assert_eq!(select_of(&query).limit, None);
+    }
+}
+
+#[test]
+fn a_grouped_paged_select_counts_its_groups_with_the_window() {
     let mut grouped = books(Some(Page::first(2)));
     let mut having = books(Some(Page::first(2)));
 
@@ -108,27 +140,52 @@ fn a_paged_select_without_a_limit_or_with_groups_is_refused() {
         .push(ExprNode::Column(ColumnRef::new("id")));
     having.having = Some(ExprNode::Param(Value::Bool(true)));
 
-    let cases = [
-        (books(None), None, PagedError::NoLimit),
-        (grouped, None, PagedError::Grouped),
-        (having, None, PagedError::Grouped),
-        (
-            books(Some(Page::first(2))),
-            Some(PagedError::AfterCursor),
-            PagedError::AfterCursor,
-        ),
-    ];
+    for select in [grouped, having] {
+        let query = paged::<i64>(select.clone(), None);
+        let window = ExprNode::Aggregate(Box::new(Aggregate::count_rows().over(Window::Whole)));
 
-    for (select, given, expected) in cases {
-        let query = paged::<i64>(select, given);
-
-        assert_eq!(refusal(&query), Some(expected));
-        assert_eq!(
-            select_of(&query).filter,
-            Some(ExprNode::Param(Value::Bool(false))),
-            "a refused page matches nothing"
-        );
+        assert_eq!(refusal(&query), None);
+        assert_eq!(select_of(&query).projection.last(), Some(&window));
+        assert_eq!(select_of(&query).filter, select.filter);
     }
+}
+
+#[test]
+fn a_grouped_page_past_the_end_counts_groups() {
+    let mut grouped = books(Some(Page::new(2, 10)));
+
+    grouped
+        .group_by
+        .push(ExprNode::Column(ColumnRef::new("id")));
+
+    let query = paged::<i64>(grouped, None);
+    let Step::Then(pending) = query.finish(outcome(Vec::new())).expect("decodes") else {
+        panic!("a page past the end is counted");
+    };
+    let Statement::Count(counted) = pending.query().statement() else {
+        panic!("groups are counted around the grouped select");
+    };
+
+    assert_eq!(
+        counted.projection,
+        [ExprNode::Aggregate(Box::new(Aggregate::count_rows()))]
+    );
+    assert_eq!(counted.group_by, [ExprNode::Column(ColumnRef::new("id"))]);
+    assert!(counted.order_by.is_empty());
+    assert_eq!((&counted.limit, &counted.offset), (&None, &None));
+}
+
+#[test]
+fn an_unlimited_page_has_no_next_page() {
+    let page = Page::new(u64::MAX, 2);
+    let result = done(
+        paged::<Width>(books(None), None),
+        vec![vec![Value::I64(3), Value::I64(4)]],
+    );
+
+    assert!(!Paged::new(vec![1, 2], 4, page).has_next());
+    assert_eq!(result.page, Page::new(u64::MAX, 0));
+    assert_eq!(result.total, 4);
 }
 
 #[test]

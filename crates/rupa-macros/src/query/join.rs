@@ -203,6 +203,9 @@ pub(crate) fn join_body(
             ));
         }
         (Shape::Bool, ..) => quote!(#b.exists()),
+        (_, None, Some(_)) if attr.aggregate && paged => {
+            quote_spanned!(sig.result_span=> #b.paged())
+        }
         (_, None, Some(_)) if attr.aggregate => {
             quote_spanned!(sig.result_span=> #b.build::<#result, _>())
         }

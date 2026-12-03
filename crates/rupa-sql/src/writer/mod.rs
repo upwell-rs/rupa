@@ -101,6 +101,12 @@ impl<'a> Writer<'a> {
                 self.select_tail(s)?;
                 self.sql.push(')');
             }
+            Statement::Count(s) => {
+                self.sql.push_str("SELECT COUNT(*) FROM (");
+                self.select(s)?;
+                self.sql.push_str(") AS ");
+                self.ident("counted");
+            }
             Statement::Insert(i) => self.insert(i)?,
             Statement::Update(u) => self.update(u)?,
             Statement::Delete(d) => self.delete(d)?,

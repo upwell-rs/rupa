@@ -1,23 +1,11 @@
-error: a `Paged<T>` result needs a page: `page = $p`, or `limit`
+error: a query with `after` returns one page: `CursorPage<T>`
+ --> tests/ui/query_paged_refusals.rs:7:44
+  |
+7 | fn after_cursor(after: Option<&Cursor>) -> Paged<Book>;
+  |                                            ^^^^^
+
+error: a `count` query returns one `i64`, not a `Paged<T>`; page the rows themselves without `count`
   --> tests/ui/query_paged_refusals.rs:10:17
    |
-10 | fn no_page() -> Paged<Book>;
-   |                 ^^^^^
-
-error: a query with `after` returns one page: `CursorPage<T>`
-  --> tests/ui/query_paged_refusals.rs:13:44
-   |
-13 | fn after_cursor(after: Option<&Cursor>) -> Paged<Book>;
-   |                                            ^^^^^
-
-error: a `Paged<T>` result pages rows of the entity; an aggregate or `count` query cannot return one
-  --> tests/ui/query_paged_refusals.rs:16:30
-   |
-16 | fn aggregated(page: Page) -> Paged<PerAuthor>;
-   |                              ^^^^^
-
-error: a `Paged<T>` result pages rows of the entity; an aggregate or `count` query cannot return one
-  --> tests/ui/query_paged_refusals.rs:19:17
-   |
-19 | fn counted() -> Paged<Book>;
+10 | fn counted() -> Paged<Book>;
    |                 ^^^^^

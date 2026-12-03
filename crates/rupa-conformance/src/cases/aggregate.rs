@@ -264,3 +264,57 @@ pub async fn case_an_integer_sum_past_i64_is_refused<E: Executor>(e: &E) {
         "an overflow is reported: {error}"
     );
 }
+
+/// `count()` of a grouped select counts its groups, `HAVING` applied and
+/// ordering and paging ignored: around the select on SQL, over its units in
+/// memory. No group is 0; a `HAVING` without keys is one group or none.
+pub async fn case_grouped_counts_count_groups<E: Executor>(e: &E) {
+    seed(e).await;
+
+    let by_label = run(e, select::<Item>().group_by(Item::LABEL).count(), "keys").await;
+    let crowded = run(
+        e,
+        select::<Item>()
+            .group_by(Item::LABEL)
+            .having(count_all().gt(1))
+            .order_by(Item::LABEL.asc())
+            .limit(1)
+            .offset(1)
+            .count(),
+        "having",
+    )
+    .await;
+    let none = run(
+        e,
+        select::<Item>()
+            .filter(Item::QTY.gt(100))
+            .group_by(Item::LABEL)
+            .count(),
+        "no groups",
+    )
+    .await;
+    let one = run(
+        e,
+        select::<Item>().having(count_all().gt(3)).count(),
+        "one group",
+    )
+    .await;
+    let dropped = run(
+        e,
+        select::<Item>().having(count_all().gt(4)).count(),
+        "no group",
+    )
+    .await;
+    let joined = run(
+        e,
+        select::<Item>()
+            .inner_join_on::<Item>(|(a, b)| b.col(Item::ACTIVE).eq(a.col(Item::ACTIVE)))
+            .group_by(|(a, _)| a.col(Item::ACTIVE))
+            .count(),
+        "joined",
+    )
+    .await;
+
+    assert_eq!((by_label, crowded, none), (3, 1, 0));
+    assert_eq!((one, dropped, joined), (1, 0, 2));
+}

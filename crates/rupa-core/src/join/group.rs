@@ -57,8 +57,8 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
         single(self.select, x(S::handles()), Expect::Many)
     }
 
-    /// The number of joined rows, as `SELECT COUNT(*)`. Ordering, limit and
-    /// offset are discarded; see
+    /// The number of joined rows, as `SELECT COUNT(*)`, or of groups when
+    /// grouped. Ordering, limit and offset are discarded; see
     /// [`SelectBuilder::count`](crate::builder::SelectBuilder::count).
     pub fn count(self) -> Query<i64> {
         counting(self.select)

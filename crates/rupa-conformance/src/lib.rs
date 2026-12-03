@@ -285,6 +285,8 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_filter_struct_over_a_join,
         case_offset_pages,
         case_paged_totals,
+        case_paged_without_a_limit,
+        case_paged_groups,
         case_cursor_pages,
         case_foreign_and_altered_cursors_are_refused,
         case_count_rows_and_values,
@@ -292,9 +294,11 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_aggregates_of_no_rows_and_nulls,
         case_aggregates_over_a_join,
         case_window_count,
+        case_grouped_counts_count_groups,
         case_decimal_sums_are_exact,
         case_an_integer_sum_past_i64_is_refused,
         case_aggregate_structs,
+        case_having_mixes_fields_and_aggregates,
     );
     cases!(
         joins:

@@ -42,6 +42,9 @@ fn reviewed(min: i64) -> Vec<ReviewsPerItem>;
 #[query(entity = Item, having = count() > 1)]
 fn crowded_flags() -> Vec<ItemsPerFlag>;
 
+#[query(entity = Item, left_join = Review, having = reviews >= 1 && max(Review::stars) < $below, order_by = name)]
+fn reviewed_below(below: i32) -> Vec<ReviewsPerItem>;
+
 #[query(entity = Item, count, filter = active == true)]
 fn active_items() -> i64;
 
@@ -115,4 +118,52 @@ pub async fn case_aggregate_structs<E: Executor>(e: &E) {
     );
     assert_eq!(crowded, flags[1..]);
     assert_eq!(active, 3);
+}
+
+/// A field handle and an aggregate in one condition: through the builder,
+/// over a join's source handles and in `#[query]`; and the groups they
+/// keep, counted.
+pub async fn case_having_mixes_fields_and_aggregates<E: Executor>(e: &E) {
+    crate::joins::seed(e).await;
+
+    let built = select::<Item>()
+        .join::<Review>()
+        .left()
+        .aggregate::<ReviewsPerItem>()
+        .having(ReviewsPerItem::REVIEWS.ge(1).and(min(Item::QTY).gt(5)))
+        .order_by(ReviewsPerItem::NAME.asc())
+        .all()
+        .execute(e)
+        .await
+        .expect("built");
+    let handles = select::<Item>()
+        .join::<Review>()
+        .left()
+        .aggregate::<ReviewsPerItem>()
+        .having_with(|(_, review)| {
+            ReviewsPerItem::REVIEWS
+                .ge(1)
+                .and(max(review.col(Review::STARS)).lt(5))
+        })
+        .order_by(ReviewsPerItem::NAME.asc())
+        .all()
+        .execute(e)
+        .await
+        .expect("over source handles");
+    let declared = reviewed_below(5).execute(e).await.expect("declared");
+    let counted = select::<Item>()
+        .aggregate::<ItemsPerFlag>()
+        .having(ItemsPerFlag::ITEMS.gt(1).or(min(Item::QTY).gt(10)))
+        .count()
+        .execute(e)
+        .await
+        .expect("counted");
+
+    assert_eq!(
+        built.iter().map(summary).collect::<Vec<_>>(),
+        [("cherry", 1, Some(4), Some(4))]
+    );
+    assert_eq!(handles, built);
+    assert_eq!(declared, built);
+    assert_eq!(counted, 2);
 }

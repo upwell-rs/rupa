@@ -31,6 +31,18 @@ SELECT COUNT(*) OVER () FROM "app"."users" ORDER BY "id" ASC LIMIT $1
 SELECT "t0"."email" FROM "app"."users" AS "t0" LEFT JOIN "app"."users" AS "t1" ON "t1"."id" = "t0"."id" GROUP BY "t0"."email" HAVING COUNT("t1"."id") >= $1
   1 = I64(2)
 
+-- grouped count counts groups
+SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "app"."users" WHERE "active" = $1 GROUP BY "email" HAVING COUNT("id") > $2) AS "counted"
+  1 = Bool(true)
+  2 = I64(5)
+
+-- count of the one group a having makes
+SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "app"."users" HAVING COUNT(*) > $1) AS "counted"
+  1 = I64(1)
+
+-- joined grouped count
+SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "app"."users" AS "t0" LEFT JOIN "app"."users" AS "t1" ON "t1"."id" = "t0"."id" GROUP BY "t0"."email") AS "counted"
+
 -- grouped exists
 SELECT EXISTS (SELECT 1 FROM "app"."users" GROUP BY "email" HAVING COUNT(*) > $1)
   1 = I64(1)
