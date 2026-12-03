@@ -347,7 +347,15 @@ flowchart LR
   and is never `Busy`: the pool's other statements use other connections.
   `Database` and `BoxExecutor` stream through what they erase
   (`Executor::portal`); `Blocking` doesn't, and an erased handle over it
-  fails with `TxError::CannotStream`.
+  fails with `TxError::CannotStream`. A `SingleConnection` streams
+  statically through `PoolCursor` when its connection's type is a
+  `Portal`; behind `&dyn` it lends a `DynPortal` that checks the connection
+  out (its `futures_util` owned mutex guard) and opens the connection's own
+  `DynPortal` on it, the guard and cursor again in a `self_cell`
+  (`portal/checkout/lent.rs`). Whether the connection lends one is asked
+  once, when it is wrapped. Its streams hold the one connection, so other
+  statements wait for them, as they wait for a transaction, instead of
+  failing with `Busy`.
 
 The memory backend streams a snapshot (`rupa-driver-memory/src/portal.rs`):
 it evaluates the statement under its table lock, releases the lock and
@@ -453,11 +461,12 @@ The expansion (`repository/streamed.rs`):
 
 | where | what a streamed method returns | on which connections |
 |---|---|---|
-| the trait | `RepoIter<'rupa, Result<T, E>>` / `RepoStream<'rupa, ..>` (`repo/stream.rs`): boxed, borrowing the receiver, so the trait stays dyn-compatible | every connection: it reads `Connection::sync_portal` / `async_portal`, and one without (`Blocking`, a `SingleConnection`, a sync connection under an async trait) yields one `TxError::CannotStream` |
+| the trait | `RepoIter<'rupa, Result<T, E>>` / `RepoStream<'rupa, ..>` (`repo/stream.rs`): boxed, borrowing the receiver, so the trait stays dyn-compatible | every connection: it reads `Connection::sync_portal` / `async_portal`, and one without (`Blocking`, a sync connection under an async trait) yields one `TxError::CannotStream` |
 | `{Trait}Repo<C>`'s own method of the same name | the declared `impl Iterator` / `impl Stream`, unboxed | a method-level `where C: Portal` (sync) or `C: PortalConnection` (async), so `Blocking` gets the "can't stream rows" error at the call |
 | `RepoOn`, `repo.tx(&tx)` | boxed, read through `&dyn DynPortal<M>` (`connection/portal.rs`) | any portal of the mode |
 
-Pools, `Database` and `BoxExecutor` lend a portal (`Executor::portal`), so
+Pools, `SingleConnection`, `Database` and `BoxExecutor` lend a portal
+(`Executor::portal`), so
 a repository over a pool streams through the trait and unboxed alike; the
 stream checks a connection out on its first read and holds it until it's
 dropped. On an `impl Trait for Type` block, `#[repository]` boxes a

@@ -206,9 +206,10 @@ impl Transactional for Database {
 }
 
 /// A streamed result checks a connection out of the erased pool and holds
-/// it until it is dropped, read through a boxed cursor. A pool that doesn't
-/// stream (a `SingleConnection` or `Blocking` one) fails with
-/// [`TxError::CannotStream`].
+/// it until it is dropped, read through a boxed cursor; on
+/// [`single`](Database::single), the stream holds the one connection, and
+/// other statements wait for it. A pool that doesn't stream (a `Blocking`
+/// one, or `single_blocking`) fails with [`TxError::CannotStream`].
 impl Portal for Database {
     type Cursor<'c>
         = Box<dyn AsyncRowCursor<Error = DatabaseError> + 'c>

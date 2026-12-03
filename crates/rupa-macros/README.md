@@ -66,8 +66,10 @@ or `RepoStream` borrowing the receiver; `{Trait}Repo<C>`'s own method
 returns the unboxed iterator or stream. Connections, transactions and
 pools stream; on a pool the stream checks a connection out on its first
 read, and a stream holds its pool connection until it's dropped. Through
-the trait, a connection that can't lend its portal (`Blocking`, a
-`SingleConnection`) yields one `TxError::CannotStream`; `Blocking` gets a
+the trait, a connection that can't lend its portal (`Blocking`, or a sync
+connection under an async repository) yields one `TxError::CannotStream`;
+a `SingleConnection` and `Database::single` stream, holding the connection
+until the stream is dropped; `Blocking` gets a
 "can't stream rows" error from the unboxed method. A free `#[query]` function streams the
 same way: `fn open() -> impl Iterator<Item = Task>;` becomes
 `fn open() -> Query<impl Iterator<Item = Task>>`.

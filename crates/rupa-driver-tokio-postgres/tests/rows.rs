@@ -6,10 +6,10 @@
 use std::num::NonZeroUsize;
 
 use futures_util::StreamExt;
-use rupa::DbConfig;
 use rupa::asynchronous::{Executor, Pool, Portal, Transaction, Transactional, TxConnection};
 use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
+use rupa::{Database, DbConfig};
 use rupa_conformance::{Harness, NewNote, Note, POSTGRES_DDL};
 use rupa_driver_tokio_postgres::{PgError, PgExecutor, PgPool};
 use testcontainers_modules::postgres::Postgres;
@@ -161,6 +161,17 @@ async fn rows() {
             .expect("reset schema");
 
         pool
+    })
+    .await;
+    rupa_conformance::run_single_rows(async || {
+        let conn = PgExecutor::new(connect(&url).await);
+
+        conn.client()
+            .batch_execute(POSTGRES_DDL)
+            .await
+            .expect("reset schema");
+
+        Database::single(conn)
     })
     .await;
 }

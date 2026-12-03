@@ -58,8 +58,8 @@ pub trait DynConnection<M: DynMode>: Sync {
 
     /// The connection as a [`DynPortal`] of mode `M`, when it streams in
     /// that mode: what a repository trait object's streamed methods read.
-    /// `None` for `Blocking` or a `SingleConnection`, and for a sync
-    /// connection serving an async repository.
+    /// `None` for `Blocking` (and a `SingleConnection` over it), and for a
+    /// sync connection serving an async repository.
     fn portal_dyn(&self) -> Option<&dyn DynPortal<M>>;
 }
 

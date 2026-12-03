@@ -59,10 +59,12 @@ its own with `Executor::portal` (`Connection::sync_portal` and
 `async_portal` in generic code): a driver's connection answers
 `Some(self)`, and so does a pool; transactions, checked-out connections,
 `SecureTx`, references, `Database` and `BoxExecutor` forward the answer of
-what they hold, and `Blocking` answers `None`. Without one (`Blocking`, a
-`SingleConnection` behind `&dyn`, or a sync connection under an async
-repository), a streamed result fails at run time with
-`TxError::CannotStream`, as its only item.
+what they hold, and `Blocking` answers `None`. A `SingleConnection` (and so
+`Database::single`) lends its connection's: the cursor waits for the
+connection and holds it until it is dropped, so other statements on it wait
+too. Without one (`Blocking`, or a sync connection under an async
+repository, whose cursor isn't `Send`), a streamed result fails at run time
+with `TxError::CannotStream`, as its only item.
 An erased `BoxTx` streams through the transaction it wraps the same way.
 `PortalConnection` streams on a connection of either mode as a `Stream`,
 which is how an async repository streams on a sync transaction.

@@ -14,7 +14,7 @@ use futures_util::StreamExt;
 use rupa::asynchronous::{Executor, Pool, Portal, Transaction, Transactional, TxConnection};
 use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
-use rupa::{DbConfig, PoolConfig, TxError};
+use rupa::{Database, DbConfig, PoolConfig, TxError};
 use rupa_conformance::{
     Harness, MYSQL_DDL, NewNote, Note, POSTGRES_DDL, SQLITE_ATTACH, SQLITE_DDL,
 };
@@ -331,6 +331,7 @@ async fn postgres() {
     };
 
     on_pools::<sqlx::Postgres>(&url, POSTGRES_DDL).await;
+    on_single::<sqlx::Postgres>(&url, &[POSTGRES_DDL]).await;
     let pid: i32 = sqlx_scalar(h.exec.connection(), "SELECT pg_backend_pid()").await;
     let mut observer = Observer {
         conn: PgConnection::connect(&url).await.expect("connect"),
@@ -582,6 +583,7 @@ async fn mysql() {
         .expect("deep recursion");
     shared(&mut h, RECURSIVE_MANY, MYSQL_FAILS).await;
     on_pools::<sqlx::MySql>(&url, MYSQL_DDL).await;
+    on_single::<sqlx::MySql>(&url, &[MYSQL_DDL]).await;
 }
 
 #[tokio::test]
@@ -598,6 +600,7 @@ async fn sqlite() {
     };
 
     shared(&mut h, RECURSIVE_MANY, SQLITE_FAILS).await;
+    on_single::<sqlx::Sqlite>("sqlite::memory:", &[SQLITE_ATTACH, SQLITE_DDL]).await;
 }
 
 /// The pool cases on a file: an in-memory database is one connection's
@@ -649,6 +652,21 @@ async fn on_pools<DB: PoolBackend>(url: &str, ddl: &'static str) {
             .expect("reset schema");
 
         pool
+    })
+    .await;
+}
+
+/// The streamed-result cases on one connection of `url` shared through
+/// `Database::single`, set up with `scripts`.
+async fn on_single<DB: Backend>(url: &str, scripts: &[&str]) {
+    rupa_conformance::run_single_rows(async || {
+        let exec = SqlxExecutor::<DB>::connect(url).await.expect("connect");
+
+        for script in scripts {
+            exec.script(script).await.expect("set up the schema");
+        }
+
+        Database::single(exec)
     })
     .await;
 }

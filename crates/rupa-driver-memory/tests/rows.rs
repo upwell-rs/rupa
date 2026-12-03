@@ -190,6 +190,7 @@ fn every_executor_that_streams_lends_its_portal() {
     let blocking = Blocking(db(1));
     let awaited = AsyncMemoryDb::from(db(1));
     let single = SingleConnection::new(AsyncMemoryDb::from(db(1)));
+    let single_blocking = SingleConnection::new(Blocking(db(1)));
 
     assert!(memory.sync_portal().is_some(), "the database is a portal");
     assert!(shared.sync_portal().is_some(), "smart pointers forward it");
@@ -200,7 +201,11 @@ fn every_executor_that_streams_lends_its_portal() {
     assert!(blocking.async_portal().is_none(), "Blocking doesn't stream");
     assert!(blocking.sync_portal().is_none());
     assert!(
-        single.async_portal().is_none(),
-        "a SingleConnection can't name its connection's portal"
+        single.async_portal().is_some(),
+        "a SingleConnection lends its connection's portal"
+    );
+    assert!(
+        single_blocking.async_portal().is_none(),
+        "but not one its connection doesn't have"
     );
 }
