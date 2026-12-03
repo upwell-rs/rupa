@@ -74,6 +74,20 @@ pub struct Ctx<'a> {
     /// `on!`, where `$name` is any variable in scope.
     pub params: Option<&'a [(Ident, Type)]>,
     pub used: BTreeSet<String>,
+    /// In the `having` and `order_by` of an aggregate query: the
+    /// `#[derive(Aggregate)]` struct, whose fields bare names are, and whose
+    /// aggregate calls (`count(..)`, ..) build expressions.
+    pub output: Option<TokenStream>,
+}
+
+/// The aggregate functions an aggregate query's `having` and `order_by`
+/// call.
+const AGGREGATES: [&str; 6] = ["count", "count_distinct", "sum", "avg", "min", "max"];
+
+/// Whether `path` names an aggregate function.
+pub(crate) fn is_aggregate(path: &syn::Path) -> bool {
+    path.get_ident()
+        .is_some_and(|ident| AGGREGATES.iter().any(|name| ident == name))
 }
 
 impl Ctx<'_> {
@@ -96,6 +110,10 @@ impl Ctx<'_> {
 
     /// A plain field: a column of the query's entity.
     pub(crate) fn column(&self, field: &Ident) -> syn::Result<TokenStream> {
+        if let Some(output) = &self.output {
+            return Ok(column_path(output, field));
+        }
+
         match &self.fields {
             Fields::Entity(entity) => Ok(column_path(&quote!(#entity), field)),
             Fields::Sources(_) | Fields::Known(..) => Err(syn::Error::new(
@@ -111,6 +129,8 @@ impl Ctx<'_> {
     ///
     /// Spelled differently from its join: find it by type.
     pub(crate) fn qualified(&self, entity: &syn::Path, field: &Ident) -> syn::Result<TokenStream> {
+        let entity_path = entity;
+
         match &self.fields {
             Fields::Sources(sources) => {
                 let ms = respan(self.ms, field.span());
@@ -166,6 +186,19 @@ impl Ctx<'_> {
                 let index = syn::Index::from(at);
                 let column = column_path(&source.entity, field);
                 Ok(quote_spanned!(field.span()=> #sources.#index.col(#column)))
+            }
+            Fields::Entity(entity) if self.output.is_some() => {
+                if path_key(&quote!(#entity)) != path_key(&quote!(#entity_path)) {
+                    return Err(syn::Error::new(
+                        field.span(),
+                        format!(
+                            "`{}` is not the query's entity",
+                            path_key(&quote!(#entity_path))
+                        ),
+                    ));
+                }
+
+                Ok(column_path(&quote!(#entity), field))
             }
             Fields::Entity(_) => Err(syn::Error::new(
                 field.span(),
@@ -317,7 +350,20 @@ impl Ctx<'_> {
                     });
                 }
 
-                Gen::Cond(quote_spanned!(path.segments[0].ident.span()=> #path(#(#lowered),*)))
+                let span = path.segments[0].ident.span();
+
+                if self.output.is_some() && is_aggregate(path) {
+                    let ms = respan(&ms, span);
+
+                    return Ok(Gen::Cond(
+                        match (path.is_ident("count"), lowered.is_empty()) {
+                            (true, true) => quote_spanned!(span=> #ms::count_all()),
+                            _ => quote_spanned!(span=> #ms::#path(#(#lowered),*)),
+                        },
+                    ));
+                }
+
+                Gen::Cond(quote_spanned!(span=> #path(#(#lowered),*)))
             }
         })
     }

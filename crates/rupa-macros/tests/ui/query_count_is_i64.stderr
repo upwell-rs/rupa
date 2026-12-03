@@ -1,0 +1,12 @@
+error[E0308]: mismatched types
+ --> tests/ui/query_count_is_i64.rs:6:1
+  |
+6 | #[query(entity = Book, count)]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | |
+  | expected `Query<u64>`, found `Query<i64>`
+  | expected `Query<u64>` because of return type
+  |
+  = note: expected struct `Query<u64>`
+             found struct `Query<i64>`
+  = note: this error originates in the attribute macro `query` (in Nightly builds, run with -Z macro-backtrace for more info)

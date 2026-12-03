@@ -16,6 +16,11 @@ PostgreSQL and SQLite. On MySQL (8.0.19+, the minimum) they use the row-alias fo
 the builder proved to be the sole unique key; any other target fails with
 `ConflictError::AmbiguousTarget` (see `docs/upserts.md`).
 
+Aggregates render with one result type on every dialect: an integer `SUM`
+is cast back to `bigint` on PostgreSQL (MySQL's `DECIMAL` sum is checked
+when read), and `AVG` casts its values to `double precision`. See
+`docs/aggregates.md`.
+
 ## Internal role
 
 - `writer` is the dialect-neutral renderer, parameterized by a `Syntax` per

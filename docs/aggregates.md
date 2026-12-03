@@ -1,0 +1,160 @@
+# Aggregates
+
+`COUNT`, `SUM`, `AVG`, `MIN` and `MAX`, with `GROUP BY` and `HAVING`, are
+typed like every other expression: each aggregate has one result type on
+every backend, an aggregate stands only where SQL allows one, and a grouped
+select reads only its grouping keys and aggregates. Everything here is
+checked before a statement reaches a database, the same way for every
+backend, the memory backend included.
+
+## Result types
+
+| aggregate | Rust type | notes |
+|---|---|---|
+| `count_all()` (`COUNT(*)`), `count(x)`, `count_distinct(x)` | `i64` | `count(x)` skips `NULL`s; 0 over no rows |
+| `sum(x)` of an integer column | `Option<i64>` | `NULL` over no rows or only `NULL`s |
+| `sum(x)` of a `Decimal<P, S>` column | `Option<Decimal<P, S>>` | the column's own precision |
+| `avg(x)` | `Option<f64>` | of integers and floats; see below |
+| `min(x)`, `max(x)` | `Option<T>` | `T` is the column's type |
+
+`SUM`, `AVG`, `MIN` and `MAX` are `Option` even over a `NOT NULL` column,
+because over no rows they are `NULL`. A field or `column` of another type
+does not compile.
+
+**Counts are `i64`, affected rows `u64`.** `select::<E>().count()` and
+`#[query(count, ..)]` return an `i64`, the type of SQL's `COUNT`. The number
+of rows a write changed (`.affected()`, a write `#[query]` returning `u64`)
+stays a `u64`. The two are kept apart on purpose: one is a value computed by
+the database, the other a count the driver reports.
+
+**Never approximate (#79).** An integer `SUM` is an `i64` on every backend.
+PostgreSQL widens it to `numeric`, so it is cast back to `bigint`, and a sum
+past `i64` fails there with an out-of-range error. MySQL widens it to
+`DECIMAL`, which rupa reads back and refuses when it does not fit an `i64`,
+rather than trusting a cast to `SIGNED` with an out-of-range value. SQLite fails with
+`integer overflow`. A decimal `SUM` keeps the column's decimal and is
+refused when it exceeds `Decimal<P, S>`; it is never rounded or read as a
+float. `AVG` is the one floating-point aggregate: its values are cast to
+`double precision` first, so every backend divides the same way (MySQL's
+`AVG` of integers would otherwise be a `DECIMAL` with four more digits).
+
+The memory backend follows PostgreSQL's `NULL` semantics: `COUNT(x)` skips
+`NULL`s, and the other aggregates of no rows or only `NULL`s are `NULL`.
+
+## The builder
+
+```rust
+use rupa::prelude::*;
+
+let per_flag: Vec<i64> = select::<Item>()
+    .group_by(Item::ACTIVE)
+    .having(count(Item::ID).gt(1))
+    .order_by(Item::ACTIVE.asc())
+    .column(count_all())
+    .execute(&db)?;
+
+let items: i64 = select::<Item>().filter(Item::ACTIVE.eq(true)).count().execute(&db)?;
+```
+
+`group_by` takes grouping keys; repeated calls add keys. `having` takes a
+condition over the groups and is ANDed when repeated. `column` selects one
+expression: a grouping key or an aggregate. On a join, each takes a closure
+over the source handles, as `filter` does:
+
+```rust
+select::<Item>()
+    .left_join_on::<Review>(|(i, r)| r.col(Review::ITEM_ID).eq(i.col(Item::ID)))
+    .group_by(|(i, _)| i.col(Item::ID))
+    .having(|(_, r)| count(r.col(Review::ID)).ge(1))
+    .column(|(_, r)| sum(r.col(Review::STARS)))
+```
+
+`count_all().over()` is `COUNT(*) OVER ()`: on every row, the number of rows
+(or groups) before `LIMIT` and `OFFSET`, for pagination.
+
+## Aggregate structs
+
+For several columns per group, derive `Aggregate` on a struct whose fields
+are grouping keys and aggregates, in projection order:
+
+```rust
+#[derive(Debug, Aggregate)]
+struct BooksPerAuthor {
+    #[group_by(Author::NAME)]
+    author: String,
+    #[count(Book::ID)]
+    books: i64,
+    #[sum(Book::PAGES)]
+    pages: Option<i64>,
+    #[avg(Book::PAGES)]
+    avg_pages: Option<f64>,
+    #[max(Book::TITLE)]
+    last_title: Option<String>,
+}
+
+let prolific = select::<Book>()
+    .join::<Author>()
+    .inner()
+    .aggregate::<BooksPerAuthor>()
+    .having(BooksPerAuthor::BOOKS.gt(5))
+    .order_by(BooksPerAuthor::BOOKS.desc())
+    .all()
+    .execute(&db)?;
+```
+
+The attributes are `#[group_by(E::COL)]`, `#[count]` (`COUNT(*)`),
+`#[count(E::COL)]`, `#[count_distinct(E::COL)]`, `#[sum(E::COL)]`,
+`#[avg(E::COL)]`, `#[min(E::COL)]` and `#[max(E::COL)]`. Each column is
+read from its entity's source in the join, as `#[derive(Joined)]` finds it.
+Add `, source = N` when an entity is joined twice. A grouping key of a
+left-joined entity must be an `Option`.
+
+Every field gets a handle (`BooksPerAuthor::BOOKS`) for `having` and
+`order_by`. **A handle renders as the field's full expression, never as an
+output alias**: `HAVING COUNT("t0"."id") > $1`, because PostgreSQL accepts no
+alias in `HAVING`, and a struct's field names are not columns of the query.
+A handle used outside `.aggregate` of its own struct does not compile; one
+made `.unscoped()` there is refused before the statement runs
+(`SourceError::OutputField`). For an aggregate of a joined entity that is not
+a field, `having_with` and `order_by_with` take the source handles.
+
+## `#[query]`
+
+```rust
+#[query(entity = Book, inner_join = Author, having = books > $min, order_by = books desc)]
+fn prolific(min: i64) -> Vec<BooksPerAuthor>;
+
+#[query(entity = Book, inner_join = Author, having = count(Book::id) > $min)]
+fn prolific_by_count(min: i64) -> Vec<BooksPerAuthor>;
+
+#[query(entity = Book, aggregate, order_by = count() desc)]
+fn per_author() -> Vec<PerAuthorId>;
+
+#[query(entity = Book, count, filter = pages is_null)]
+fn without_pages() -> i64;
+```
+
+A query is an aggregate query when it has `having = ..` or the `aggregate`
+flag. It returns its `#[derive(Aggregate)]` struct (`Vec<V>`, `Option<V>` or
+`V`) and names its entity with `entity = T`. In its `having` and `order_by`,
+the same rule as `filter` holds: **a bare name is a field of the struct, and
+a call is an expression**. `count()`, `count(E::field)`, `count_distinct`,
+`sum`, `avg`, `min` and `max` build aggregates; `E::field` inside them names
+a column of any source. `count` returns the number of matching rows as an
+`i64` and cannot be combined with `order_by`, `limit` or `offset`.
+
+## The rules a grouped select follows
+
+- An aggregate stands only in the projection, `HAVING` and `ORDER BY`; in
+  `WHERE`, `ON`, `GROUP BY`, a `SET` or a conflict target it is refused
+  (`SourceError::MisplacedAggregate`, naming the clause). Aggregates do not
+  nest: the argument of an aggregate is a row expression, checked at compile
+  time.
+- A grouped select (one with keys, or one whose projection, `HAVING` or
+  `ORDER BY` holds an aggregate) reads columns only as grouping keys or
+  inside aggregates (`SourceError::UngroupedColumn`). This is stricter than
+  PostgreSQL, which also accepts columns functionally dependent on a primary
+  key; the same rule then holds on MySQL and SQLite, which would otherwise
+  pick an arbitrary row.
+- `HAVING` reads the same sources as `WHERE`: a column of an entity that is
+  not a source does not compile there either.

@@ -1,0 +1,5 @@
+error: `order_by` takes a function call in an aggregate query (`aggregate`, or `having = ..`) only
+ --> tests/ui/query_order_by_call_without_aggregate.rs:6:35
+  |
+6 | #[query(entity = Book, order_by = count() desc)]
+  |                                   ^^^^^

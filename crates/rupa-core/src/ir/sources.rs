@@ -159,6 +159,10 @@ impl Sources<'_> {
     }
 
     fn column(self, column: ColumnRef) -> Result<(), SourceError> {
+        if column.source == SourceId::OUTPUT {
+            return Err(SourceError::OutputField { field: column.name });
+        }
+
         let Some(table) = column.table else {
             return Ok(());
         };

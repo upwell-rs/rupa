@@ -24,8 +24,13 @@
 //! condition takes it, a `WHERE` condition and another aggregate's
 //! argument don't.
 
+mod output;
 #[cfg(test)]
 mod tests;
+
+pub use output::{AggregateBuilder, Aggregated};
+#[doc(hidden)]
+pub use output::{field_at, group_key, output_field};
 
 use crate::expr::{Expr, ExprOps, IntoExpr};
 use crate::ir::{Aggregate, ExprNode, Window};

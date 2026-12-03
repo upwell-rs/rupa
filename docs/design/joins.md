@@ -62,7 +62,8 @@ Out of scope for v1:
 - `UPDATE`/`DELETE` with joins (the syntax differs per dialect).
 - Grouping one-to-many results into nested `Vec`s. That is relation loading;
   users group the flat rows themselves.
-- Aggregates, `GROUP BY` and subqueries.
+- Subqueries. (Aggregates, `GROUP BY` and `HAVING` came later, over joins
+  too: see [`docs/aggregates.md`](../aggregates.md).)
 
 ## No inference from names
 

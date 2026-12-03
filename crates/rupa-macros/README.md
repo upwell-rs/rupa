@@ -155,6 +155,17 @@ used as a whole condition is such a filter, borrowed. See `docs/filters.md`.
 otherwise it is a compile error. `after` takes no `offset` or `page`, and a
 join pages with `page`.
 
+`#[derive(Aggregate)]` declares one row per group: each field is a
+grouping key (`#[group_by(Author::NAME)]`) or an aggregate (`#[count]`,
+`#[count(E::COL)]`, `#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`,
+`#[min(..)]`, `#[max(..)]`), and a field whose type is not the expression's
+fails to compile. Each field gets a handle (`BooksPerAuthor::BOOKS`) that
+renders as its expression. `#[query]` takes `having = ..` (or the
+`aggregate` flag) for a query returning such a struct; there, a bare name in
+`having` or `order_by` is a field and a call (`count(Book::id)`) an
+aggregate. `#[query(count, filter = ..)]` returns an `i64`. See
+`docs/aggregates.md`.
+
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes
 and comments. Backslashes immediately before a closing or escaped quote are
 rejected because their meaning depends on the database and session settings.

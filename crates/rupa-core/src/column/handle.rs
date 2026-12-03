@@ -258,7 +258,7 @@ impl<E: Relation, T: JsonColumn> Column<E, Option<T>, JsonKind> {
 /// Used by `#[derive(Joined)]`.
 #[diagnostic::on_unimplemented(
     message = "this field can't hold the column `{Self}`",
-    note = "a `#[from(..)]` field has its column's type, or an `Option` of it"
+    note = "a `#[from(..)]` or `#[group_by(..)]` field has its column's type, or an `Option` of it"
 )]
 pub trait ReadAs<F> {
     /// Reads and decodes position `index` of `row`.

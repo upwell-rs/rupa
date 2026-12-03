@@ -79,6 +79,16 @@ read followed by a write. `Insert::check_conflict` refuses misuse with a
 typed `ConflictError` before any backend sees the statement. See
 `docs/upserts.md`.
 
+Aggregates (`count`, `count_distinct`, `count_all`, `sum`, `avg`, `min`,
+`max`) are typed expressions with one result type on every backend: counts
+are `i64` (distinct from the `u64` of affected rows), integer sums
+`Option<i64>`, decimal sums `Option<Decimal<P, S>>`, averages
+`Option<f64>`. `group_by`, `having` and `column` group a select or a join;
+`.aggregate::<V>()` groups by the keys of a `#[derive(Aggregate)]` struct
+and decodes one `V` per group. `Statement::check_sources` refuses an
+aggregate outside the projection, `HAVING` and `ORDER BY`, and a column a
+grouped select neither groups by nor aggregates. See `docs/aggregates.md`.
+
 ## Internal role
 
 - `builder`, `expr`, `column`, `join` build `Query<R>` values; `ir` is what
@@ -91,6 +101,9 @@ typed `ConflictError` before any backend sees the statement. See
 - `page` holds `Page`, an offset page. `cursor` holds `Cursor`,
   `CursorPage` and `CursorError`: a keyset page and the opaque position after
   its last row, checked against the query's sort keys before it runs.
+- `aggregate` holds the typed aggregate functions and `AggregateBuilder`;
+  `ir::grouping` checks where aggregates stand and what a grouped select
+  reads.
 - `key` holds `IdArg`, the keys by-id lookups accept: the id, or a borrowed
   form of it (`&str`, `&[u8]`, a tuple of keys). A key its id cannot hold
   refuses the query with `ResultError::Key` before it runs.

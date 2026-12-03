@@ -52,6 +52,7 @@ macro_rules! part_of {
 }
 
 part_of! {
+    () 0 ();
     () 0 (R1);
     (R0) 1 ();
     () 0 (R1, R2);

@@ -78,6 +78,7 @@ pub(crate) fn crud_body(
             fields: Fields::Entity(entity),
             params: Some(&sig.params),
             used: BTreeSet::new(),
+            output: None,
         };
         let c = ctx.cond(filter)?;
         check_all_used(&ctx.used, sig)?;

@@ -1,0 +1,5 @@
+error: say what this field holds: `#[group_by(Entity::COLUMN)]`, or an aggregate (`#[count]`, `#[count(..)]`, `#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`, `#[min(..)]`, `#[max(..)]`)
+ --> tests/ui/aggregate_field_without_attribute.rs:7:64
+  |
+7 | pub struct Bare { #[group_by(Book::AUTHOR_ID)] author_id: i64, books: i64 }
+  |                                                                ^^^^^

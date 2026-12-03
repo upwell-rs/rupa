@@ -162,6 +162,34 @@ impl<E: Relation> WithinJoinGroup<E> for Unscoped {}
 
 impl<E: Relation, S: WithinJoin<E>> WithinJoinGroup<E> for Agg<S> {}
 
+/// The scope of a `#[derive(Aggregate)]` struct's field handle
+/// (`BooksPerAuthor::BOOKS`): the field's expression, which
+/// `.aggregate::<V>()` puts in place. Only its builder's `having` and
+/// `order_by` take it ([`WithinAggregate`]).
+pub struct Out<V>(PhantomData<fn() -> V>);
+
+/// The scopes the `HAVING` condition and sort keys of `.aggregate::<V>()`
+/// on a select or join whose first source is `E` accept: those of
+/// [`WithinJoinGroup`] and the field handles of `V` ([`Out<V>`](Out)).
+#[diagnostic::on_unimplemented(
+    message = "this expression cannot stand in the HAVING or ORDER BY of `.aggregate::<{V}>()`",
+    label = "an expression of scope `{Self}`",
+    note = "these read the fields of `{V}` (`{V}::FIELD`), or aggregates over the select's tables; take a field handle and an aggregate in two `having` calls"
+)]
+pub trait WithinAggregate<V, E> {}
+
+impl<V, E: Relation> WithinAggregate<V, E> for E {}
+
+impl<V, E: Relation> WithinAggregate<V, E> for InJoin {}
+
+impl<V, E: Relation> WithinAggregate<V, E> for Free {}
+
+impl<V, E: Relation> WithinAggregate<V, E> for Unscoped {}
+
+impl<V, E: Relation, S: WithinJoin<E>> WithinAggregate<V, E> for Agg<S> {}
+
+impl<V, E: Relation> WithinAggregate<V, E> for Out<V> {}
+
 /// The scopes a single projected expression or a sort key of a select on
 /// relation `E` accepts: those of [`WithinGroup`] and window aggregates
 /// ([`Over`]).
@@ -311,3 +339,15 @@ impl Merge<Unscoped> for Over {
 
 #[cfg(test)]
 mod tests;
+
+impl<V> Merge<Out<V>> for Out<V> {
+    type Out = Out<V>;
+}
+
+impl<V> Merge<Free> for Out<V> {
+    type Out = Out<V>;
+}
+
+impl<V> Merge<Unscoped> for Out<V> {
+    type Out = Unscoped;
+}

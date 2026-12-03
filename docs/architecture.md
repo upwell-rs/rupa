@@ -730,6 +730,21 @@ query (`cursor/codec.rs` checks its checksum, then its fingerprint, count and
 types) leaves the query refused with `ResultError::Cursor`, as a refused key
 does.
 
+## Aggregates
+
+`count`, `sum`, `avg`, `min` and `max` (`aggregate/mod.rs`) build
+`ExprNode::Aggregate` (`ir/aggregate.rs`) with a result type fixed per
+function. Their scope (`Agg<S>`) keeps them out of `filter` and out of
+another aggregate's argument at compile time. `group_by` and `having`
+(`builder/group.rs`, `join/group.rs`) fill `Select::group_by` and
+`Select::having`. `.aggregate::<V>()` (`aggregate/output.rs`) takes the keys
+and projection from a `#[derive(Aggregate)]` struct and substitutes its
+field handles (`SourceId::OUTPUT` placeholders) with the field's expression.
+`Statement::check_sources` (`ir/grouping.rs`) refuses misplaced aggregates
+and ungrouped columns for every backend. `rupa-sql` renders the fixed
+types (`writer/expr.rs`), and the memory backend groups in
+`rupa-driver-memory/src/group.rs`. See [aggregates.md](aggregates.md).
+
 ## Upserts
 
 `insert::<E>().value(&row).on_conflict(..)` (`builder/upsert.rs`) sets

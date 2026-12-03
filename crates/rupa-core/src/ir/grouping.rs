@@ -35,6 +35,37 @@ impl ExprNode {
         }
     }
 
+    /// Calls `f` on each direct operand, in order, mutably.
+    pub(crate) fn children_mut(&mut self, mut f: impl FnMut(&mut ExprNode)) {
+        match self {
+            ExprNode::Column(_)
+            | ExprNode::Param(_)
+            | ExprNode::JsonPath { .. }
+            | ExprNode::Excluded(_) => {}
+            ExprNode::Unary(_, inner)
+            | ExprNode::Cast(inner, _)
+            | ExprNode::VarCharCast(inner, _) => f(inner),
+            ExprNode::Binary(_, left, right) | ExprNode::RawOp(_, left, right) => {
+                f(left);
+                f(right);
+            }
+            ExprNode::In { expr, list, .. } => {
+                f(expr);
+                list.iter_mut().for_each(f);
+            }
+            ExprNode::RowCompare { left, right, .. } => {
+                left.iter_mut().chain(right).for_each(f);
+            }
+            ExprNode::Call(_, args) => args.iter_mut().for_each(f),
+            ExprNode::Dsl(call) => call.args.iter_mut().for_each(f),
+            ExprNode::Aggregate(aggregate) => {
+                if let Some(arg) = aggregate.arg.expr_mut() {
+                    f(arg);
+                }
+            }
+        }
+    }
+
     /// Whether this expression contains an aggregate outside a window.
     pub fn has_group_aggregate(&self) -> bool {
         match self {

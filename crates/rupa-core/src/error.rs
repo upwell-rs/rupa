@@ -375,6 +375,14 @@ pub enum SourceError {
         /// The row source it names.
         row_source: SourceId,
     },
+    /// The handle of a `#[derive(Aggregate)]` struct's field
+    /// (`BooksPerAuthor::BOOKS`) outside the `.aggregate::<V>()` of its
+    /// struct, which is what replaces it by the field's expression.
+    #[error("the aggregate field `{field}` is used outside `.aggregate::<..>()` of its struct")]
+    OutputField {
+        /// The field.
+        field: &'static str,
+    },
 }
 
 /// Where in a statement an expression is, for

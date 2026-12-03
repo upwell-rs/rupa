@@ -18,6 +18,9 @@ pub struct OrderKey {
     /// `Entity` of `Entity::field`, in joins.
     pub(crate) entity: Option<syn::Path>,
     pub(crate) field: Ident,
+    /// `count(Book::id)`: an aggregate call, in an aggregate query; `field`
+    /// is then the function's name.
+    pub(crate) call: Option<Expr>,
     pub(crate) desc: bool,
 }
 
@@ -114,6 +117,13 @@ pub struct QueryAttr {
     pub crud: Option<(Crud, Span)>,
     pub returning: bool,
     pub filter: Option<Expr>,
+    /// `having = ..`: a condition on the groups of an aggregate query.
+    pub having: Option<Expr>,
+    /// `aggregate`: the rows are a `#[derive(Aggregate)]` struct, one per
+    /// group; implied by `having`.
+    pub aggregate: bool,
+    /// `count`: the query returns the number of matching rows, an `i64`.
+    pub count: Option<Span>,
     pub order_by: Vec<OrderKey>,
     pub limit: Option<Count>,
     pub offset: Option<Count>,
@@ -208,6 +218,21 @@ impl Parse for QueryAttr {
                     "update" => Some(Crud::Update),
                     "delete" => Some(Crud::Delete),
                     "upsert" => Some(Crud::Upsert),
+                    "aggregate" => {
+                        if attr.aggregate {
+                            return Err(syn::Error::new(key.span(), "`aggregate` given twice"));
+                        }
+
+                        attr.aggregate = true;
+                        None
+                    }
+                    "count" => {
+                        if attr.count.replace(key.span()).is_some() {
+                            return Err(syn::Error::new(key.span(), "`count` given twice"));
+                        }
+
+                        None
+                    }
                     "returning" => {
                         if attr.returning {
                             return Err(syn::Error::new(key.span(), "`returning` given twice"));
@@ -240,7 +265,7 @@ impl Parse for QueryAttr {
                         return Err(syn::Error::new(
                             key.span(),
                             "unknown `query` flag; expected `get`, `insert`, `update`, `delete`, `upsert`, \
-                             `returning` or `do_nothing` (or a `key = value`)",
+                             `returning`, `do_nothing`, `aggregate` or `count` (or a `key = value`)",
                         ));
                     }
                 };
@@ -270,6 +295,7 @@ impl Parse for QueryAttr {
 
             match name.as_str() {
                 "filter" => attr.filter = Some(dsl::parse_expr(input)?),
+                "having" => attr.having = Some(dsl::parse_expr(input)?),
                 "inner_join" | "left_join" => {
                     let kind = if name == "inner_join" {
                         JoinKind::Inner
@@ -295,10 +321,17 @@ impl Parse for QueryAttr {
                     });
                 }
                 "order_by" => {
-                    let mut path = input.call(syn::Path::parse_mod_style)?;
+                    let fork = input.fork();
+                    let mut path = fork.call(syn::Path::parse_mod_style)?;
+                    let call = if fork.peek(syn::token::Paren) {
+                        Some(dsl::parse_expr(input)?)
+                    } else {
+                        input.call(syn::Path::parse_mod_style)?;
+                        None
+                    };
                     let field = path.segments.pop().expect("a path").into_value().ident;
                     path.segments.pop_punct();
-                    let entity = (!path.segments.is_empty()).then_some(path);
+                    let entity = (!path.segments.is_empty() && call.is_none()).then_some(path);
                     let desc = if input.peek(Ident) && !input.peek2(Token![=]) {
                         let dir: Ident = input.parse()?;
                         match dir.to_string().as_str() {
@@ -317,6 +350,7 @@ impl Parse for QueryAttr {
                     attr.order_by.push(OrderKey {
                         entity,
                         field,
+                        call,
                         desc,
                     });
                 }
@@ -359,8 +393,8 @@ impl Parse for QueryAttr {
                 _ => {
                     return Err(syn::Error::new(
                         key.span(),
-                        "unknown `query` key; expected `filter`, `inner_join`, `left_join`, `order_by`, `limit`, \
-                         `offset`, `page`, `after`, `batches`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
+                        "unknown `query` key; expected `filter`, `having`, `inner_join`, `left_join`, `order_by`, \
+                         `limit`, `offset`, `page`, `after`, `batches`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
                     ));
                 }
             }
@@ -370,8 +404,43 @@ impl Parse for QueryAttr {
             }
         }
 
+        attr.aggregate |= attr.having.is_some();
+        if let Some(span) = attr.count
+            && (attr.aggregate
+                || !attr.order_by.is_empty()
+                || attr.limit.is_some()
+                || attr.offset.is_some()
+                || attr.page.is_some()
+                || attr.after.is_some())
+        {
+            return Err(syn::Error::new(
+                span,
+                "`count` returns the number of matching rows; it cannot be combined with `aggregate`, `having`, `order_by`, `limit`, `offset`, `page` or `after`",
+            ));
+        }
+
+        if let Some(after) = &attr.after
+            && attr.aggregate
+        {
+            return Err(syn::Error::new(
+                after.span(),
+                "a cursor page reads rows of the entity; an aggregate query pages with `page`, or `limit` and `offset`",
+            ));
+        }
+
+        if let Some(call) = attr.order_by.iter().find_map(|k| k.call.as_ref())
+            && !attr.aggregate
+        {
+            return Err(syn::Error::new(
+                call.span(),
+                "`order_by` takes a function call in an aggregate query (`aggregate`, or `having = ..`) only",
+            ));
+        }
+
         if attr.sql.is_some()
             && (attr.filter.is_some()
+                || attr.aggregate
+                || attr.count.is_some()
                 || !attr.order_by.is_empty()
                 || attr.limit.is_some()
                 || attr.offset.is_some()
@@ -381,7 +450,7 @@ impl Parse for QueryAttr {
         {
             return Err(syn::Error::new(
                 attr.span.unwrap(),
-                "`sql` is a complete query; it cannot be combined with `filter`, joins, `order_by`, `limit` or `offset`",
+                "`sql` is a complete query; it cannot be combined with `filter`, `having`, `aggregate`, `count`, joins, `order_by`, `limit` or `offset`",
             ));
         }
         if let Some(page) = &attr.page
@@ -424,6 +493,8 @@ impl Parse for QueryAttr {
 pub(crate) fn validate_crud(attr: &QueryAttr) -> syn::Result<()> {
     let span = attr.span.unwrap();
     let has_select_keys = !attr.order_by.is_empty()
+        || attr.aggregate
+        || attr.count.is_some()
         || attr.limit.is_some()
         || attr.offset.is_some()
         || attr.page.is_some()

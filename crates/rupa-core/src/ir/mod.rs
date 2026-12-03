@@ -92,6 +92,15 @@ impl fmt::Display for TableRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct SourceId(pub u16);
 
+impl SourceId {
+    /// Not a row source: a column of it names a field of a
+    /// `#[derive(Aggregate)]` struct (its handle, `BooksPerAuthor::BOOKS`),
+    /// which `.aggregate::<V>()` replaces by the field's expression. A
+    /// statement that still holds one is refused
+    /// ([`SourceError::OutputField`](crate::error::SourceError::OutputField)).
+    pub const OUTPUT: SourceId = SourceId(u16::MAX);
+}
+
 /// Deliberately exhaustive: a new kind of row source must break every
 /// renderer's match.
 #[derive(Debug, Clone, PartialEq)]
