@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-pre.4](https://github.com/upwell-rs/rupa/compare/v0.1.0-pre.3...v0.1.0-pre.4) - 2026-12-03
+
+### Added
+
+- *(core)* [**breaking**] run streamed queries with execute ([#67](https://github.com/upwell-rs/rupa/pull/67)) ([#185](https://github.com/upwell-rs/rupa/pull/185))
+
 ## [0.1.0-pre.3](https://github.com/upwell-rs/rupa/compare/v0.1.0-pre.2...v0.1.0-pre.3) - 2026-12-03
 
 ### Added
