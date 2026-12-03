@@ -1,11 +1,11 @@
-//! Reusable optional filters: a struct of `Option` fields, each of which
-//! adds a condition when it is set.
+//! Reusable filters: a struct of criteria, each adding a condition.
 //!
 //! `#[derive(Filter)]` (in `rupa`) implements the traits here for a struct
-//! of `Option` fields, each mapped to a column with an explicit operator.
-//! A set field adds its condition and an unset one adds nothing; the
-//! conditions are ANDed, and a filter with no field set is no condition at
-//! all: `TRUE`, which every builder leaves out of the `WHERE` clause.
+//! whose fields are each mapped to a column with an explicit operator. A
+//! plain field is required and always adds its condition; an `Option`
+//! field adds it when set and nothing when `None`. The conditions are
+//! ANDed, and a filter that adds none is no condition at all: `TRUE`,
+//! which every builder leaves out of the `WHERE` clause.
 //!
 //! - [`Filter`]: a filter over one entity's columns. It is a boolean
 //!   expression ([`IntoExpr<bool>`]), so it composes with other conditions
@@ -24,19 +24,20 @@ use crate::scope::{InJoin, Within, WithinJoin};
 use crate::value::Value;
 
 /// A reusable filter over the columns of one table, its [`Scope`](Self::Scope):
-/// usually `#[derive(Filter)]` on a struct of `Option` fields.
+/// usually `#[derive(Filter)]` on a struct of criteria.
 ///
 /// `&F` is an [`IntoExpr<bool>`] of the same scope, so a statement on that
 /// table takes it as a condition.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a filter over one table",
-    note = "derive `Filter` for a struct of `Option` fields; a filter with fields of joined entities works only in a query with those joins"
+    note = "derive `Filter` for a struct of criteria; a filter with fields of joined entities works only in a query with those joins"
 )]
 pub trait Filter {
     /// The table the filter reads.
     type Scope;
 
-    /// The conditions of the set fields, ANDed; `TRUE` when none is set.
+    /// The conditions of the required and set fields, ANDed; `TRUE` when
+    /// there are none.
     fn condition(&self) -> Expr<bool, Self::Scope>;
 }
 

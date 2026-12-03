@@ -1,8 +1,10 @@
 # Filters and pagination
 
-Search screens take a handful of optional criteria. Each set criterion adds a
-condition and each unset one adds nothing. `#[derive(Filter)]` turns a struct
-of `Option` fields into that condition, typed against the entity's columns.
+Search screens take a handful of criteria, most of them optional. Each set
+criterion adds a condition and each unset one adds nothing. `#[derive(Filter)]`
+turns a struct of criteria into that condition, typed against the entity's
+columns. An `Option` field is optional; a plain field is required and always
+adds its condition, for criteria every search has, such as the tenant.
 
 ## Deriving a filter
 
@@ -12,6 +14,8 @@ use rupa::prelude::*;
 #[derive(Debug, Default, Filter)]
 #[filter(entity = Book)]
 pub struct BookFilter {
+    #[filter(eq = Book::shelf_id)]                // required: always applied
+    pub shelf: i64,
     #[filter(eq = Book::author_id)]
     pub author: Option<i64>,
     #[filter(ilike = title)]                      // a field of `Book`
@@ -38,30 +42,33 @@ Nothing is inferred from field names.
 
 | Operator | Condition | Field type |
 |---|---|---|
-| `eq`, `ne`, `lt`, `lte`, `gt`, `gte` | `column op value` | `Option<T>`, `T` comparable with the column |
-| `like`, `ilike` | `column LIKE value`, case-insensitive for `ilike` | `Option<String>` |
-| `is_in` | `column IN (..)` | `Option<impl IntoIterator>` of comparable values |
-| `is_null` | `IS NULL` when `true`, `IS NOT NULL` when `false` | `Option<bool>` |
-| `with = path::to::fn` | what `fn(&T) -> impl IntoExpr<bool>` returns | `Option<T>` |
+| `eq`, `ne`, `lt`, `lte`, `gt`, `gte` | `column op value` | `T` comparable with the column, or `Option<T>` |
+| `like`, `ilike` | `column LIKE value`, case-insensitive for `ilike` | `String`, or `Option<String>` |
+| `is_in` | `column IN (..)` | `impl IntoIterator` of comparable values, or an `Option` of one |
+| `is_null` | `IS NULL` when `true`, `IS NOT NULL` when `false` | `bool`, or `Option<bool>` |
+| `with = path::to::fn` | what `fn(&T) -> impl IntoExpr<bool>` returns | `T`, or `Option<T>` |
 | `flatten` | the nested filter's condition | a filter, or an `Option` of one |
 
 The column is written `Entity::field`, or just `field` for a field of the
-filter's entity. A value of the wrong type, an unknown column, a missing
-operator and a field that is not an `Option` are compile errors. `ilike` is
+filter's entity. A plain field always adds its condition; an `Option` field
+adds it only when set. A value of the wrong type, an unknown column and a
+missing operator are compile errors. `ilike` is
 `rupa-dsl-std`'s `ilike`: native `ILIKE` on PostgreSQL, `LOWER(..) LIKE
 LOWER(..)` elsewhere.
 
 ### Empty lists
 
-An empty `is_in` list is treated as absent by default, so a search form with
-no status ticked shows every status. `empty = match_none` makes it match no
-row instead (`IN ()` is rendered as `FALSE`), for lists that restrict, such as
-the ids a user may see.
+An empty `is_in` list on an `Option` field is treated as absent by default, so
+a search form with no status ticked shows every status. On a required (plain)
+field an empty list matches no row by default (`IN ()` is rendered as
+`FALSE`), as a list that restricts should, such as the ids a user may see.
+`empty = match_none` and `empty = absent` choose either rule explicitly on
+either kind of field.
 
 ### What an empty filter is
 
-The set fields' conditions are ANDed in field order. A filter with no field
-set is no condition: `TRUE`, which every builder leaves out of the `WHERE`
+The conditions of the required and set fields are ANDed in field order. A
+filter with no required field and no field set is no condition: `TRUE`, which every builder leaves out of the `WHERE`
 clause. `AND` treats it as its identity and `OR` with it is `TRUE`, so an
 empty filter ORed with another condition matches every row. That is the same
 as an empty `AND`. An empty filter in a `delete` or `update` matches every

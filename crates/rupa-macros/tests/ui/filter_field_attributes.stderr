@@ -9,9 +9,3 @@ error: every field of a filter names its operator: `#[filter(eq = Entity::field)
    |
 13 |     title: Option<String>,
    |     ^^^^^
-
-error: a filter field is an `Option`: `None` leaves its condition out
-  --> tests/ui/filter_field_attributes.rs:19:12
-   |
-19 |     title: String,
-   |            ^^^^^^

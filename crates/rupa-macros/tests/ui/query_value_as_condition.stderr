@@ -4,7 +4,7 @@ error[E0277]: `bool` is not a filter over one table
 8 | #[query(filter = $flag)]
   |                   ^^^^ the trait `rupa::Filter` is not implemented for `bool`
   |
-  = note: derive `Filter` for a struct of `Option` fields; a filter with fields of joined entities works only in a query with those joins
+  = note: derive `Filter` for a struct of criteria; a filter with fields of joined entities works only in a query with those joins
 help: the trait `rupa::Filter` is implemented for `&F`
  --> $WORKSPACE/crates/rupa-core/src/filter.rs
   |

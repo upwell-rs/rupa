@@ -66,6 +66,22 @@ pub struct ByAuthor {
     book: Option<BookFilter>,
 }
 
+/// One author's books: the author is required, the rest optional.
+#[derive(Debug, Filter)]
+#[filter(entity = Book)]
+pub struct AuthorShelf {
+    #[filter(eq = author_id)]
+    author: i64,
+    #[filter(is_in = status)]
+    statuses: Vec<String>,
+    #[filter(is_in = tag, empty = absent)]
+    tags: Vec<String>,
+    #[filter(is_null = retired)]
+    in_print: bool,
+    #[filter(gte = year)]
+    from: Option<i32>,
+}
+
 fn title_starts_with(prefix: &String) -> Expr<bool, Book> {
     Book::TITLE.like(format!("{prefix}%"))
 }
@@ -281,6 +297,70 @@ fn filters_run_on_memory() {
             .execute(&db)
             .expect("published")),
         [1, 3]
+    );
+}
+
+#[test]
+fn required_fields_always_add_their_condition() {
+    let db = seeded();
+    let statuses = || vec!["published".into(), "draft".into(), "archived".into()];
+    let shelf = |author, from| AuthorShelf {
+        author,
+        statuses: statuses(),
+        tags: Vec::new(),
+        in_print: true,
+        from,
+    };
+    let run = |filter: AuthorShelf| {
+        ids(select::<Book>()
+            .filter(&filter)
+            .order_by(Book::ID.asc())
+            .all()
+            .execute(&db)
+            .expect("shelf"))
+    };
+    let mut sql = String::new();
+
+    write!(
+        sql,
+        "{}",
+        pg(&select::<Book>().filter(shelf(2, None)).all())
+    )
+    .expect("sql");
+
+    assert!(sql.contains(r#""author_id" = $1"#), "{sql}");
+    assert!(sql.contains(r#""retired" IS NULL"#), "{sql}");
+    assert!(sql.contains(r#""status" IN ("#), "{sql}");
+    assert!(
+        !sql.contains(r#""tag" IN"#),
+        "an empty `absent` list adds nothing: {sql}"
+    );
+
+    assert_eq!(run(shelf(1, None)), [1, 2]);
+    assert_eq!(run(shelf(2, None)), [3]);
+    assert_eq!(run(shelf(1, Some(2010))), [1]);
+    assert_eq!(
+        run(AuthorShelf {
+            statuses: Vec::new(),
+            ..shelf(1, None)
+        }),
+        Vec::<i64>::new(),
+        "an empty required list matches no row"
+    );
+    assert_eq!(
+        run(AuthorShelf {
+            tags: vec!["db".into()],
+            ..shelf(1, None)
+        }),
+        [1]
+    );
+    assert_eq!(
+        run(AuthorShelf {
+            statuses: vec!["archived".into()],
+            in_print: false,
+            ..shelf(2, None)
+        }),
+        [4]
     );
 }
 

@@ -113,7 +113,6 @@ fn malformed_fields_are_refused() {
             "a: Option<i64>",
             "every field of a filter names its operator",
         ),
-        ("#[filter(eq = id)] a: i64", "a filter field is an `Option`"),
         (
             "#[filter(eq = id, ne = id)] a: Option<i64>",
             "a filter field has one operator",

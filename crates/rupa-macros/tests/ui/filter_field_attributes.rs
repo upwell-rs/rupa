@@ -12,10 +12,4 @@ struct NoEntity {
 struct NoOperator {
     title: Option<String>,
 }
-#[derive(Filter)]
-#[filter(entity = Book)]
-struct NotOptional {
-    #[filter(eq = title)]
-    title: String,
-}
 fn main() {}

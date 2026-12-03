@@ -9,7 +9,7 @@ help: the trait `rupa::Filter` is not implemented for `ByAuthor`
    |
 10 | pub struct ByAuthor {
    | ^^^^^^^^^^^^^^^^^^^
-   = note: derive `Filter` for a struct of `Option` fields; a filter with fields of joined entities works only in a query with those joins
+   = note: derive `Filter` for a struct of criteria; a filter with fields of joined entities works only in a query with those joins
 help: the trait `rupa::Filter` is implemented for `&F`
   --> $WORKSPACE/crates/rupa-core/src/filter.rs
    |

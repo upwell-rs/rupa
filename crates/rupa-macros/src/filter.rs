@@ -1,4 +1,6 @@
-//! `#[derive(Filter)]`: a struct of `Option` fields as a reusable filter.
+//! `#[derive(Filter)]`: a struct of criteria as a reusable filter. A plain
+//! field is required and always adds its condition; an `Option` field adds
+//! it only when set.
 //!
 //! ```text
 //! #[derive(Filter)]
@@ -70,7 +72,8 @@ pub(crate) enum Spec {
         /// The entity, as written, or the filter's.
         entity: TokenStream,
         field: Ident,
-        /// `empty = match_none` on `is_in`.
+        /// An empty `is_in` list matches no row: `empty = match_none`, or by
+        /// default on a required field.
         match_none: bool,
     },
     /// `with = path::to::fn`: the function builds the condition.
@@ -190,6 +193,20 @@ pub(crate) fn parse_field<'input>(
         return Err(syn::Error::new(ident.span(), message));
     };
 
+    let required = single_generic(&field.ty, "Option").is_none();
+
+    if let (
+        None,
+        Spec::Column {
+            op: Op::IsIn,
+            match_none,
+            ..
+        },
+    ) = (empty, &mut spec)
+    {
+        *match_none = required;
+    }
+
     if let Some((match_none, span)) = empty {
         match &mut spec {
             Spec::Column {
@@ -199,13 +216,6 @@ pub(crate) fn parse_field<'input>(
             } => *m = match_none,
             _ => return Err(syn::Error::new(span, "`empty` applies to `is_in`")),
         }
-    }
-
-    if !matches!(spec, Spec::Flatten) && single_generic(&field.ty, "Option").is_none() {
-        return Err(syn::Error::new(
-            field.ty.span(),
-            "a filter field is an `Option`: `None` leaves its condition out",
-        ));
     }
 
     Ok(FilterField {

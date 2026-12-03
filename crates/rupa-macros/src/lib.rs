@@ -253,13 +253,15 @@ pub fn repository(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-/// A reusable optional filter: a struct of `Option` fields, each adding a
-/// condition when it is `Some`.
+/// A reusable filter: a struct of criteria, each adding a condition. A plain
+/// field is required and always adds it; an `Option` field adds it only when
+/// it is `Some`.
 ///
 /// ```ignore
 /// #[derive(Filter)]
 /// #[filter(entity = Book)]
 /// struct BookFilter {
+///     #[filter(eq = Book::shelf_id)] shelf: i64,                 // required
 ///     #[filter(eq = Book::author_id)] author: Option<i64>,
 ///     #[filter(ilike = title)] title: Option<String>,             // a field of `Book`
 ///     #[filter(gte = published)] published_from: Option<NaiveDate>,
