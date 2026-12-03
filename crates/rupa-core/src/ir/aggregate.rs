@@ -80,7 +80,7 @@ impl Window {
     }
 }
 
-/// An aggregate call. Built by the typed `count` and its
+/// An aggregate call. Built by [`count`](crate::aggregate::count) and its
 /// siblings, which fix its result type; read here.
 ///
 /// Every aggregate has one result type on every dialect: `COUNT` is a

@@ -94,6 +94,10 @@ pub use rupa_sql as sql;
 
 #[cfg(feature = "dynamic")]
 pub use registry::{connect, registry};
+/// Typed aggregates (`count`, `sum`, `avg`, `min`, `max`) and their result
+/// types.
+pub use rupa_core::aggregate;
+pub use rupa_core::aggregate::{avg, count, count_all, count_distinct, max, min, sum};
 pub use rupa_core::config::{
     DbConfig, DriverConfig, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
 };

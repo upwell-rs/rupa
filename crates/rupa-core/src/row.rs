@@ -2,6 +2,8 @@
 //! result sets to [`RowCursor`] (or, read as they arrive in async code,
 //! `AsyncRowCursor`); decoding into Rust types happens here.
 
+mod scalar;
+
 #[cfg(feature = "async")]
 use std::task::{Context, Poll};
 

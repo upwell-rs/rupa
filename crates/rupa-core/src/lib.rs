@@ -10,6 +10,7 @@
 
 #![warn(missing_docs)]
 
+pub mod aggregate;
 #[cfg(feature = "async")]
 pub mod asynchronous;
 pub mod binary;
@@ -146,6 +147,9 @@ pub mod __macro_support {
     pub use ::std::vec::Vec;
 }
 
+pub use aggregate::{
+    Averageable, CountAll, MinMax, Summable, avg, count, count_all, count_distinct, max, min, sum,
+};
 pub use binary::{BytesTooLong, VarBinary};
 pub use builder::{delete, excluded, get, insert, raw, select, update};
 pub use capability::{
@@ -184,9 +188,9 @@ pub use expr::{
 pub use fetch::Batch;
 pub use filter::{Filter, JoinFilter};
 pub use join::{
-    Admits, At, Fwd, Has, Inner, IntoJoined, JoinBuilder, JoinCondition, JoinOnto, JoinPart,
-    JoinTo, Joined, Left, OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced, RefersTo, Rel,
-    Rev, Source, Sources, Src, source_col,
+    Admits, At, Fwd, Has, Inner, IntoJoined, JoinBuilder, JoinCondition, JoinHaving, JoinOnto,
+    JoinPart, JoinTo, Joined, Left, OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced,
+    RefersTo, Rel, Rev, Source, Sources, Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
 pub use order::Order;
@@ -199,7 +203,10 @@ pub use repo::{DynRepository, RepoIter};
 #[cfg(feature = "async")]
 pub use repo::{RepoFuture, RepoStream};
 pub use row::{Row, RowCursor};
-pub use scope::{Free, InJoin, Merge, Merged, Unscoped, Within, WithinJoin};
+pub use scope::{
+    Agg, Free, InJoin, Merge, Merged, Over, Projected, ProjectedInJoin, RowScope, Unscoped, Within,
+    WithinGroup, WithinJoin, WithinJoinGroup,
+};
 pub use security::{SecureTx, SecurityContext};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};
 pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value};
@@ -210,7 +217,8 @@ pub mod prelude {
     pub use crate::exec::ExecuteRows as _;
     pub use crate::{
         Column, Cursor, CursorPage, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr,
-        Json, JsonKind, Page, Query, Relation, Scalar, Updatable, Upserted, bind, delete, excluded,
-        get, insert, raw, select, update,
+        Json, JsonKind, Page, Query, Relation, Scalar, Updatable, Upserted, avg, bind, count,
+        count_all, count_distinct, delete, excluded, get, insert, max, min, raw, select, sum,
+        update,
     };
 }

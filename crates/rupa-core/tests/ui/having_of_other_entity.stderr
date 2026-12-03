@@ -1,0 +1,67 @@
+error[E0277]: this expression reads columns of `Post`, but the statement works on `User`
+  --> tests/ui/having_of_other_entity.rs:24:17
+   |
+24 |         .having(count(Post::ID).gt(1));
+   |          ------ ^^^^^^^^^^^^^^^^^^^^^ an expression over `Post`, where one over `User` is expected
+   |          |
+   |          required by a bound introduced by this call
+   |
+help: the trait `Within<User>` is not implemented for `Post`
+  --> tests/ui/having_of_other_entity.rs:8:1
+   |
+ 8 | struct Post;
+   | ^^^^^^^^^^^
+   = note: use columns of `User` only; a column of a table known only by name (`Column::dynamic`) is accepted after `.unscoped()`, which leaves its table to the run-time check
+help: the following other types implement trait `Within<E>`
+  --> src/scope.rs
+   |
+   | impl<E: Relation> Within<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+   |
+   | impl<E: Relation> Within<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+   = note: required for `Agg<Post>` to implement `WithinGroup<User>`
+note: required by a bound in `builder::group::<impl SelectBuilder<E>>::having`
+  --> src/builder/group.rs
+   |
+   | impl<E: Entity> SelectBuilder<E> {
+...
+   |     pub fn having(mut self, cond: impl IntoExpr<bool, Scope: WithinGroup<E>>) -> Self {
+   |                                                              ^^^^^^^^^^^^^^ required by this bound in `builder::group::<impl SelectBuilder<E>>::having`
+
+error[E0277]: this expression cannot stand in a grouped select on `User`
+  --> tests/ui/having_of_other_entity.rs:25:37
+   |
+25 |     let _ = select::<User>().having(count_all().over().gt(1));
+   |                              ------ ^^^^^^^^^^^^^^^^^^^^^^^^ an expression of scope `Over`
+   |                              |
+   |                              required by a bound introduced by this call
+   |
+   = help: the trait `WithinGroup<User>` is not implemented for `Over`
+   = note: a HAVING condition reads aggregates over `User` (`count(..)`, `sum(..)`, ..) and grouped columns of `User`; a window aggregate (`.over()`) is not allowed there
+help: the following other types implement trait `WithinGroup<E>`
+  --> src/scope.rs
+   |
+   | impl<E: Relation> WithinGroup<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+   |
+   | impl<E: Relation> WithinGroup<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+   |
+   | impl<E: Relation, S: Within<E>> WithinGroup<E> for Agg<S> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Agg<S>`
+note: the method call chain might not have had the expected associated types
+  --> tests/ui/having_of_other_entity.rs:25:49
+   |
+25 |     let _ = select::<User>().having(count_all().over().gt(1));
+   |                                     ----------- ^^^^^^ ----- `IntoExpr::Scope` remains `Over` here
+   |                                     |           |
+   |                                     |           `IntoExpr::Scope` is `Over` here
+   |                                     this expression has type `CountAll`
+note: required by a bound in `builder::group::<impl SelectBuilder<E>>::having`
+  --> src/builder/group.rs
+   |
+   | impl<E: Entity> SelectBuilder<E> {
+...
+   |     pub fn having(mut self, cond: impl IntoExpr<bool, Scope: WithinGroup<E>>) -> Self {
+   |                                                              ^^^^^^^^^^^^^^ required by this bound in `builder::group::<impl SelectBuilder<E>>::having`

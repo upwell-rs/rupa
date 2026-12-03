@@ -23,12 +23,20 @@
 //! conditions whose scope is [`Within<E>`]; a join takes those whose scope
 //! is [`WithinJoin`] of its first source.
 //!
+//! Aggregates have scopes of their own: `count(Book::ID)` has scope
+//! [`Agg<Book>`](Agg), which no condition on rows accepts ([`Within`]) and
+//! a `HAVING` condition does ([`WithinGroup`]); a window aggregate
+//! (`count_all().over()`) has scope [`Over`], which only a projection
+//! takes ([`Projected`]).
+//!
 //! Scopes only type the builder. The IR, the rendered SQL and the
 //! statement-cache keys don't depend on them, and every column still
 //! records its table, so a statement given a column of a table it doesn't
 //! read is refused before it runs
 //! ([`Statement::check_sources`](crate::ir::Statement::check_sources)),
 //! whatever the scope said.
+
+use std::marker::PhantomData;
 
 use crate::column::Dynamic;
 use crate::entity::Relation;
@@ -103,6 +111,117 @@ impl<E: Relation> WithinJoin<E> for Free {}
 
 impl<E: Relation> WithinJoin<E> for Unscoped {}
 
+/// The scope of an aggregate over expressions of scope `S`
+/// ([`count`](crate::aggregate::count) and its siblings): one value per
+/// group. A `HAVING` condition accepts it ([`WithinGroup`]); a condition on
+/// rows does not, and neither does another aggregate's argument.
+#[derive(Debug, Clone, Copy)]
+pub struct Agg<S>(PhantomData<fn() -> S>);
+
+/// The scope of a window aggregate (`count_all().over()`): one value per
+/// row of the result. A projection takes it ([`Projected`]); a condition,
+/// `HAVING` included, does not.
+#[derive(Debug, Clone, Copy)]
+pub struct Over;
+
+/// The scopes a `HAVING` condition on relation `E` accepts: aggregates
+/// over `E` ([`Agg`]), plain columns of `E` (grouping keys only, checked
+/// when the statement runs), [`Free`] and [`Unscoped`].
+#[diagnostic::on_unimplemented(
+    message = "this expression cannot stand in a grouped select on `{E}`",
+    label = "an expression of scope `{Self}`",
+    note = "a HAVING condition reads aggregates over `{E}` (`count(..)`, `sum(..)`, ..) and grouped columns of `{E}`; a window aggregate (`.over()`) is not allowed there"
+)]
+pub trait WithinGroup<E> {}
+
+impl<E: Relation> WithinGroup<E> for E {}
+
+impl<E: Relation> WithinGroup<E> for Free {}
+
+impl<E: Relation> WithinGroup<E> for Unscoped {}
+
+impl<E: Relation, S: Within<E>> WithinGroup<E> for Agg<S> {}
+
+/// [`WithinGroup`] for a join whose first source is `E`: aggregates over
+/// the join's sources, grouped columns taken through source handles or of
+/// `E`, [`Free`] and [`Unscoped`].
+#[diagnostic::on_unimplemented(
+    message = "this expression cannot stand in a grouped join",
+    label = "an expression of scope `{Self}`",
+    note = "take the columns of a join through its source handles (`|(a, b)| count(b.col(..))`); a window aggregate (`.over()`) is not allowed in HAVING"
+)]
+pub trait WithinJoinGroup<E> {}
+
+impl<E: Relation> WithinJoinGroup<E> for E {}
+
+impl<E: Relation> WithinJoinGroup<E> for InJoin {}
+
+impl<E: Relation> WithinJoinGroup<E> for Free {}
+
+impl<E: Relation> WithinJoinGroup<E> for Unscoped {}
+
+impl<E: Relation, S: WithinJoin<E>> WithinJoinGroup<E> for Agg<S> {}
+
+/// The scopes a single projected expression or a sort key of a select on
+/// relation `E` accepts: those of [`WithinGroup`] and window aggregates
+/// ([`Over`]).
+#[diagnostic::on_unimplemented(
+    message = "this expression cannot be selected from or sort a select on `{E}`",
+    label = "an expression of scope `{Self}`",
+    note = "a select on `{E}` projects and sorts by its columns, aggregates over them and window aggregates; use columns of `{E}` only"
+)]
+pub trait Projected<E> {}
+
+impl<E: Relation> Projected<E> for E {}
+
+impl<E: Relation> Projected<E> for Over {}
+
+impl<E: Relation> Projected<E> for Free {}
+
+impl<E: Relation> Projected<E> for Unscoped {}
+
+impl<E: Relation, S: Within<E>> Projected<E> for Agg<S> {}
+
+/// [`Projected`] for a join whose first source is `E`: the scopes of
+/// [`WithinJoinGroup`] and window aggregates ([`Over`]).
+#[diagnostic::on_unimplemented(
+    message = "this expression cannot be selected from or sort the join",
+    label = "an expression of scope `{Self}`",
+    note = "take the columns of a join through its source handles (`|(a, b)| b.col(..)`); a plain column names the first source, `{E}`"
+)]
+pub trait ProjectedInJoin<E> {}
+
+impl<E: Relation> ProjectedInJoin<E> for E {}
+
+impl<E: Relation> ProjectedInJoin<E> for InJoin {}
+
+impl<E: Relation> ProjectedInJoin<E> for Over {}
+
+impl<E: Relation> ProjectedInJoin<E> for Free {}
+
+impl<E: Relation> ProjectedInJoin<E> for Unscoped {}
+
+impl<E: Relation, S: WithinJoin<E>> ProjectedInJoin<E> for Agg<S> {}
+
+/// The scopes an aggregate's argument may have: anything but another
+/// aggregate, so aggregates don't nest.
+#[diagnostic::on_unimplemented(
+    message = "an aggregate cannot read an expression of scope `{Self}`",
+    label = "an aggregate (or a window aggregate) inside an aggregate",
+    note = "aggregates do not nest: `count(sum(..))` has no meaning in one SELECT"
+)]
+pub trait RowScope {}
+
+impl<E: Relation> RowScope for E {}
+
+impl RowScope for Free {}
+
+impl RowScope for Unscoped {}
+
+impl RowScope for InJoin {}
+
+impl RowScope for Dynamic {}
+
 impl<S> Merge<S> for Free {
     type Out = S;
 }
@@ -144,6 +263,49 @@ impl Merge<Free> for Dynamic {
 }
 
 impl Merge<Unscoped> for Dynamic {
+    type Out = Unscoped;
+}
+
+impl<S: Merge<T>, T> Merge<Agg<T>> for Agg<S> {
+    type Out = Agg<Merged<S, T>>;
+}
+
+impl<S> Merge<Free> for Agg<S> {
+    type Out = Agg<S>;
+}
+
+impl<S> Merge<Unscoped> for Agg<S> {
+    type Out = Unscoped;
+}
+
+impl<S: Merge<E>, E: Relation> Merge<E> for Agg<S> {
+    type Out = Agg<Merged<S, E>>;
+}
+
+impl<S: Merge<InJoin>> Merge<InJoin> for Agg<S> {
+    type Out = Agg<Merged<S, InJoin>>;
+}
+
+impl<E: Relation + Merge<S>, S> Merge<Agg<S>> for E {
+    type Out = Agg<Merged<E, S>>;
+}
+
+impl<S> Merge<Agg<S>> for InJoin
+where
+    InJoin: Merge<S>,
+{
+    type Out = Agg<Merged<InJoin, S>>;
+}
+
+impl Merge<Over> for Over {
+    type Out = Over;
+}
+
+impl Merge<Free> for Over {
+    type Out = Over;
+}
+
+impl Merge<Unscoped> for Over {
     type Out = Unscoped;
 }
 

@@ -1,0 +1,45 @@
+error[E0277]: an aggregate cannot read an expression of scope `Agg<User>`
+ --> tests/ui/aggregate_nested.rs:8:19
+  |
+8 |     let _ = count(count(User::ID));
+  |             ----- ^^^^^^^^^^^^^^^ an aggregate (or a window aggregate) inside an aggregate
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = help: the trait `Relation` is not implemented for `Agg<User>`
+  = note: aggregates do not nest: `count(sum(..))` has no meaning in one SELECT
+help: the trait `Relation` is implemented for `User`
+ --> tests/ui/../fixtures/mod.rs
+  |
+  | impl Relation for User {
+  | ^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `Agg<User>` to implement `RowScope`
+note: required by a bound in `rupa_core::count`
+ --> src/aggregate/mod.rs
+  |
+  | pub fn count<X: ExprOps<Scope: RowScope>>(x: X) -> Expr<i64, Of<X>> {
+  |                                ^^^^^^^^ required by this bound in `count`
+
+error[E0277]: an aggregate cannot read an expression of scope `Over`
+ --> tests/ui/aggregate_nested.rs:9:17
+  |
+9 |     let _ = max(count_all().over());
+  |             --- ^^^^^^^^^^^^^^^^^^ an aggregate (or a window aggregate) inside an aggregate
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = help: the trait `Relation` is not implemented for `Over`
+  = note: aggregates do not nest: `count(sum(..))` has no meaning in one SELECT
+help: the trait `Relation` is implemented for `User`
+ --> tests/ui/../fixtures/mod.rs
+  |
+  | impl Relation for User {
+  | ^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `Over` to implement `RowScope`
+note: required by a bound in `rupa_core::max`
+ --> src/aggregate/mod.rs
+  |
+  | pub fn max<X>(x: X) -> Expr<Option<BaseOf<X>>, Of<X>>
+  | where
+  |     X: ExprOps<Scope: RowScope>,
+  |                       ^^^^^^^^ required by this bound in `max`
