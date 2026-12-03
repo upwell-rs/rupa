@@ -1,10 +1,10 @@
 //! Row-level security for async transactions.
 
-use crate::connection::DynPortal;
 use std::future::Future;
 
 use super::{SecureTx, SecurityContext, check_native_rls};
 use crate::asynchronous::{Executor, Transaction, Transactional};
+use crate::connection::DynPortal;
 use crate::dialect::{Supports, caps};
 use crate::error::TxError;
 use crate::exec::{Awaited, Outcome};
@@ -27,6 +27,10 @@ impl<T: Executor> Executor for SecureTx<T> {
     ) -> impl Future<Output = Result<Outcome, T::Error>> + Send {
         self.tx.execute(statement, expect)
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.tx.portal()
+    }
 }
 
 impl<T: Transaction> Transaction for SecureTx<T> {
@@ -36,10 +40,6 @@ impl<T: Transaction> Transaction for SecureTx<T> {
 
     fn rollback(self) -> impl Future<Output = Result<(), T::Error>> + Send {
         self.tx.rollback()
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
-        self.tx.portal()
     }
 }
 

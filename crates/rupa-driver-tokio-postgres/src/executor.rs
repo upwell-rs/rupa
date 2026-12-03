@@ -268,6 +268,10 @@ impl Executor for PgExecutor {
 
         self.dispatch(statement, expect).await
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Some(self)
+    }
 }
 
 impl TxConnection for PgExecutor {
@@ -343,10 +347,6 @@ impl TxConnection for PgExecutor {
 
     fn slot(&self) -> &TxSlot {
         &self.slot
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
-        Some(self)
     }
 }
 

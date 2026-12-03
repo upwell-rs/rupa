@@ -5,6 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use super::{Completion, Engine, ExecError, Outcome};
+use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::ir::Statement;
 use crate::query::{Expect, Query, QueryResult};
@@ -37,6 +38,18 @@ pub trait Executor: Send + Sync + Engine<Completion = Awaited> {
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
+
+    /// This executor as a [`DynPortal`], when it streams: what a repository
+    /// trait's streamed methods, an erased transaction (`BoxTx`) and
+    /// `Connection::async_portal` stream through.
+    ///
+    /// Defaults to `None`: pools, `Database`, `BoxExecutor` and `Blocking`
+    /// don't stream. A driver's connection, which is a `Portal`, answers
+    /// `Some(self)`; transactions, checked-out connections, `SecureTx` and
+    /// references and smart pointers forward their connection's answer.
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        None
+    }
 }
 
 /// Runs `query` on `engine` without boxing: the future [`Awaited`] boxes.

@@ -46,7 +46,7 @@ pub trait DynTransaction<'t>: DynExecutor + 't {
     fn commit_dyn(self: Box<Self>) -> Result<(), DatabaseError>;
     /// [`Transaction::rollback`].
     fn rollback_dyn(self: Box<Self>) -> Result<(), DatabaseError>;
-    /// [`Transaction::portal`].
+    /// [`Executor::portal`].
     fn portal_dyn(&self) -> Option<&dyn DynPortal<Immediate>>;
 }
 
@@ -155,6 +155,10 @@ impl Executor for BoxTx<'_> {
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, DatabaseError> {
         self.inner.execute_dyn(statement, expect)
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.inner.portal_dyn()
+    }
 }
 
 impl Transaction for BoxTx<'_> {
@@ -164,10 +168,6 @@ impl Transaction for BoxTx<'_> {
 
     fn rollback(self) -> Result<(), DatabaseError> {
         self.inner.rollback_dyn()
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
-        self.inner.portal_dyn()
     }
 }
 

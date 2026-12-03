@@ -142,6 +142,10 @@ impl Executor for AsyncMemoryDb {
 
         self.0.finish_lock(sending, answer)
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Some(self)
+    }
 }
 
 /// Streams a snapshot of the result; see [`SnapshotCursor`]. Every poll is
@@ -254,10 +258,6 @@ impl TxConnection for AsyncMemoryDb {
 
     fn slot(&self) -> &TxSlot {
         &self.0.slot
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
-        Some(self)
     }
 }
 

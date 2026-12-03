@@ -21,6 +21,10 @@ impl<T: Executor> Executor for SecureTx<T> {
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, T::Error> {
         self.tx.execute(statement, expect)
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.tx.portal()
+    }
 }
 
 impl<T: Transaction> Transaction for SecureTx<T> {
@@ -30,10 +34,6 @@ impl<T: Transaction> Transaction for SecureTx<T> {
 
     fn rollback(self) -> Result<(), T::Error> {
         self.tx.rollback()
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
-        self.tx.portal()
     }
 }
 

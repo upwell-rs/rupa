@@ -19,6 +19,8 @@ use crate::connection::PortalConnection;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::connection::{DynMode, DynPortal};
 use crate::error::DatabaseError;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::error::TxError;
 #[cfg(feature = "async")]
 use crate::exec::Awaited;
 use crate::exec::ExecError;
@@ -227,38 +229,52 @@ where
     ErrInto::new(connection.stream(query))
 }
 
-/// Streams `query` on a borrowed sync portal: what a sync repository trait
-/// object's streamed method runs. Not public API.
+/// Opens `query` on `portal`; without one, fails with
+/// [`TxError::CannotStream`].
+#[cfg(any(feature = "sync", feature = "async"))]
+fn open<'c, M: DynMode, T: Fetch>(
+    portal: Option<&'c dyn DynPortal<M>>,
+    query: Query<Rows<T>>,
+) -> Result<M::Cursor<'c>, DatabaseError> {
+    let portal = portal.ok_or(TxError::CannotStream)?;
+    let (statement, expect, batch) = parts::<_, DatabaseError>(query)?;
+
+    portal.cursor_dyn(statement, expect, batch)
+}
+
+/// Streams `query` on a borrowed sync portal: what a sync repository
+/// trait's streamed method runs through the trait. Without a portal (on a
+/// pool, `Database` or `BoxExecutor`) the iterator yields one
+/// [`TxError::CannotStream`] error and ends. Not public API.
 #[cfg(feature = "sync")]
 #[doc(hidden)]
 pub fn rows_dyn<'c, T, E>(
-    portal: &'c dyn DynPortal<Immediate>,
+    portal: Option<&'c dyn DynPortal<Immediate>>,
     query: Query<Rows<T>>,
 ) -> ErrInto<Decode<<Immediate as DynMode>::Cursor<'c>, T, DatabaseError>, E>
 where
     T: Fetch + 'c,
 {
     let batch = query.batch();
-    let opened = parts(query)
-        .and_then(|(statement, expect, batch)| portal.cursor_dyn(statement, expect, batch));
 
-    ErrInto::new(Decode::new(opened, batch))
+    ErrInto::new(Decode::new(open(portal, query), batch))
 }
 
 /// Streams `query` on a borrowed async portal: what an async repository
-/// trait object's streamed method runs. Not public API.
+/// trait's streamed method runs through the trait. Without a portal (on a
+/// pool, `Database`, `BoxExecutor`, `Blocking` or a sync connection) the
+/// stream yields one [`TxError::CannotStream`] error and ends. Not public
+/// API.
 #[cfg(feature = "async")]
 #[doc(hidden)]
 pub fn stream_dyn<'c, T, E>(
-    portal: &'c dyn DynPortal<Awaited>,
+    portal: Option<&'c dyn DynPortal<Awaited>>,
     query: Query<Rows<T>>,
 ) -> ErrInto<DecodeStream<<Awaited as DynMode>::Cursor<'c>, T, DatabaseError>, E>
 where
     T: Fetch + 'c,
 {
     let batch = query.batch();
-    let opened = parts(query)
-        .and_then(|(statement, expect, batch)| portal.cursor_dyn(statement, expect, batch));
 
-    ErrInto::new(DecodeStream::new(opened, batch))
+    ErrInto::new(DecodeStream::new(open(portal, query), batch))
 }

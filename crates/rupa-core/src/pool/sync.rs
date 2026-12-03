@@ -1,11 +1,11 @@
 //! Sync pools: the [`Pool`] trait, [`Connect`], and pooled connections as
 //! sync executors.
 
-use crate::connection::DynPortal;
 use std::ops::Deref;
 
 use super::{PoolStatus, Pooled};
 use crate::config::DbConfig;
+use crate::connection::DynPortal;
 use crate::error::{ConnectError, TxError};
 use crate::exec::{Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
@@ -86,6 +86,10 @@ impl<G: Deref<Target: Executor>> Executor for Pooled<G> {
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
         self.0.execute(statement, expect)
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.0.portal()
+    }
 }
 
 impl<G: Deref<Target: TxConnection> + Send> TxConnection for Pooled<G> {
@@ -115,10 +119,6 @@ impl<G: Deref<Target: TxConnection> + Send> TxConnection for Pooled<G> {
 
     fn slot(&self) -> &TxSlot {
         self.0.slot()
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
-        self.0.portal()
     }
 }
 

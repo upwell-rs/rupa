@@ -6,6 +6,7 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
 use super::{Completion, Engine, ExecError, Outcome};
+use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::ir::Statement;
 use crate::query::{Expect, Query, QueryResult};
@@ -31,6 +32,18 @@ pub trait Executor: Engine<Completion = Immediate> {
     /// Runs one statement. `expect` says what result shape the caller
     /// wants, so drivers can stop fetching early.
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error>;
+
+    /// This executor as a [`DynPortal`], when it streams: what a repository
+    /// trait's streamed methods, an erased transaction (`BoxTx`) and
+    /// `Connection::sync_portal` stream through.
+    ///
+    /// Defaults to `None`: pools, `Database` and `BoxExecutor` don't
+    /// stream. A driver's connection, which is a `Portal`, answers
+    /// `Some(self)`; transactions, checked-out connections, `SecureTx` and
+    /// references and smart pointers forward their connection's answer.
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        None
+    }
 }
 
 /// Completes queries synchronously: `execute` returns `Result<R, E::Error>`.

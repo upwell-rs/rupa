@@ -283,6 +283,10 @@ impl Executor for SqliteExecutor {
 
         self.dispatch(statement, expect)
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        Some(self)
+    }
 }
 
 impl TxConnection for SqliteExecutor {
@@ -321,10 +325,6 @@ impl TxConnection for SqliteExecutor {
 
     fn slot(&self) -> &TxSlot {
         &self.slot
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
-        Some(self)
     }
 }
 

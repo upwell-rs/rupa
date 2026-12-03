@@ -608,6 +608,10 @@ impl<DB: Backend> Executor for SqlxExecutor<DB> {
 
         self.dispatch(statement, expect).await
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Some(self)
+    }
 }
 
 impl<DB: Backend> TxConnection for SqlxExecutor<DB> {
@@ -685,10 +689,6 @@ impl<DB: Backend> TxConnection for SqlxExecutor<DB> {
 
     fn slot(&self) -> &TxSlot {
         &self.slot
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
-        Some(self)
     }
 }
 

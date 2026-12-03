@@ -320,6 +320,10 @@ impl Executor for MySqlExecutor {
 
         self.dispatch(statement, expect)
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        Some(self)
+    }
 }
 
 impl TxConnection for MySqlExecutor {
@@ -369,10 +373,6 @@ impl TxConnection for MySqlExecutor {
 
     fn slot(&self) -> &TxSlot {
         &self.slot
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
-        Some(self)
     }
 }
 

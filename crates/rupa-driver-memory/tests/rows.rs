@@ -180,3 +180,22 @@ fn an_erased_async_transaction_streams_unless_it_wraps_a_blocking_one() {
         );
     });
 }
+
+#[test]
+fn only_a_connection_that_streams_lends_its_portal() {
+    let sync = rupa::sync::BoxExecutor::new(db(1));
+    let tx = sync.begin().expect("begin");
+    let memory = db(1);
+    let shared = Arc::new(db(1));
+    let blocking = Blocking(db(1));
+    let awaited = AsyncMemoryDb::from(db(1));
+
+    assert!(memory.sync_portal().is_some(), "the database is a portal");
+    assert!(shared.sync_portal().is_some(), "smart pointers forward it");
+    assert!(tx.sync_portal().is_some(), "a BoxTx lends the one it wraps");
+    assert!(sync.sync_portal().is_none(), "a BoxExecutor doesn't stream");
+    assert!(memory.async_portal().is_none(), "a sync cursor isn't Send");
+    assert!(awaited.async_portal().is_some());
+    assert!(blocking.async_portal().is_none(), "Blocking doesn't stream");
+    assert!(blocking.sync_portal().is_none());
+}

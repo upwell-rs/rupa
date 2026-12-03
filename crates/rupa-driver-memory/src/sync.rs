@@ -49,6 +49,10 @@ impl Executor for MemoryDb {
 
         self.finish_lock(sending, answer)
     }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        Some(self)
+    }
 }
 
 /// A transaction (or, nested, a savepoint) on a [`MemoryDb`]. Rolled back
@@ -85,10 +89,6 @@ impl TxConnection for MemoryDb {
 
     fn slot(&self) -> &TxSlot {
         &self.slot
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
-        Some(self)
     }
 }
 

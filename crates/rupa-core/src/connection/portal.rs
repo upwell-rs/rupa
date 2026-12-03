@@ -33,13 +33,16 @@ use crate::sync;
 /// mode. Its cursor is boxed and fails with a [`DatabaseError`]: the one
 /// allocation erasing a streamed result needs.
 ///
-/// A repository trait with streamed methods borrows one in `repo.tx(&tx)`,
-/// and an erased transaction (`BoxTx`) streams through one. Async
-/// repositories need an async portal, whose cursor is `Send`.
+/// Executors lend theirs through `Executor::portal` (and
+/// `Connection::sync_portal` / `async_portal`, `DynConnection::portal_dyn`):
+/// a repository trait's streamed methods and an erased transaction
+/// (`BoxTx`) stream through it, and fail with `TxError::CannotStream` on a
+/// connection that has none. Async repositories need an async portal,
+/// whose cursor is `Send`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't stream rows",
     label = "only a transaction or a checked-out connection streams, in its own mode",
-    note = "stream from a transaction or a checked-out connection: `repo.tx(&pool.begin()?)`; \
+    note = "stream from a transaction or a checked-out connection: `pool.begin()?`; \
             an async repository streams on an async one"
 )]
 pub trait DynPortal<M: DynMode>: DynConnection<M> {

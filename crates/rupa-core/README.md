@@ -49,11 +49,15 @@ check finishes before the cursor sends anything. Connections, transactions and c
 stream; pools, `Database` and `BoxExecutor` do not.
 
 A repository's streamed methods return `RepoIter` or `RepoStream`
-through the trait, boxed, and read a borrowed transaction through
-`DynPortal`, a `Portal` behind `&dyn` whose cursor is boxed once. An
-erased `BoxTx` streams through the same trait: `Transaction::portal`
-hands out the driver connection it wraps, and a `BoxTx` over one that
-doesn't stream (`Blocking`'s) fails with `TxError::CannotStream`.
+through the trait, boxed, and read the connection through `DynPortal`, a
+`Portal` behind `&dyn` whose cursor is boxed once. Every executor lends
+its own with `Executor::portal` (`Connection::sync_portal` and
+`async_portal` in generic code): a driver's connection answers
+`Some(self)`, transactions, checked-out connections, `SecureTx` and
+references forward their connection's answer, and pools, `Database`,
+`BoxExecutor` and `Blocking` answer `None`. Without one, a streamed
+result fails at run time with `TxError::CannotStream`, as its only item.
+An erased `BoxTx` streams through the transaction it wraps the same way.
 `PortalConnection` streams on a connection of either mode as a `Stream`,
 which is how an async repository streams on a sync transaction.
 
