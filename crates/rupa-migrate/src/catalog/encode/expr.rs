@@ -102,6 +102,12 @@ impl Encoder<'_> {
                 self.node(expr, depth);
                 self.nodes(list, depth);
             }
+            ExprNode::RowCompare { op, left, right } => {
+                self.str("row-compare");
+                self.str(binary_name(*op));
+                self.nodes(left, depth);
+                self.nodes(right, depth);
+            }
             ExprNode::JsonPath {
                 column,
                 path,

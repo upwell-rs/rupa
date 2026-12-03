@@ -343,6 +343,17 @@ pub enum ExprNode {
         /// `NOT IN` when set.
         negated: bool,
     },
+    /// A row-value comparison, `(a, b) > ($1, $2)`: lexicographic, `NULL`
+    /// when a `NULL` decides it. Keyset pagination renders its position
+    /// with it when every key sorts the same way and none is nullable.
+    RowCompare {
+        /// `<`, `<=`, `>`, `>=`, `=` or `<>`.
+        op: BinOp,
+        /// The left row.
+        left: Vec<ExprNode>,
+        /// The right row, as long as the left one.
+        right: Vec<ExprNode>,
+    },
     /// Path into a JSON column. `as_text` selects a text result (`->>`) over JSON (`->`).
     JsonPath {
         /// The JSON column.

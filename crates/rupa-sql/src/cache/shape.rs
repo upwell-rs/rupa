@@ -46,6 +46,7 @@ mod tag {
     pub const KEY: u64 = 30;
     pub const INDEX: u64 = 31;
     pub const VARCHAR_CAST: u64 = 32;
+    pub const ROW_COMPARE: u64 = 33;
     /// Starts a join's sources; a single table starts with its schema token
     /// (`NONE`/`SOME`) instead, so the two never share a shape.
     pub const JOIN: u64 = 40;
@@ -322,6 +323,12 @@ impl<'a, 'b> Shape<'a, 'b> {
                 self.push(u64::from(*negated));
                 self.expr(expr);
                 self.exprs(list);
+            }
+            ExprNode::RowCompare { op, left, right } => {
+                self.push(tag::ROW_COMPARE);
+                self.push(*op as u64);
+                self.exprs(left);
+                self.exprs(right);
             }
             ExprNode::JsonPath {
                 column,

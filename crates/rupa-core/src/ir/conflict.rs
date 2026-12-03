@@ -80,6 +80,10 @@ impl Insert {
                 self.check_excluded(expr)?;
                 list.iter().try_for_each(|e| self.check_excluded(e))
             }
+            ExprNode::RowCompare { left, right, .. } => left
+                .iter()
+                .chain(right)
+                .try_for_each(|e| self.check_excluded(e)),
             ExprNode::Call(_, args) => args.iter().try_for_each(|e| self.check_excluded(e)),
             ExprNode::Dsl(call) => call.args.iter().try_for_each(|e| self.check_excluded(e)),
         }

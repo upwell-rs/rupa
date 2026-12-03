@@ -29,9 +29,11 @@ fn precedence(node: &ExprNode) -> u8 {
         ExprNode::Binary(BinOp::And, ..) => prec::AND,
         ExprNode::Unary(UnOp::Not, _) => prec::NOT,
         ExprNode::In { list, .. } if list.is_empty() => prec::ATOM,
-        ExprNode::Binary(..) | ExprNode::Unary(..) | ExprNode::In { .. } | ExprNode::RawOp(..) => {
-            prec::CMP
-        }
+        ExprNode::Binary(..)
+        | ExprNode::Unary(..)
+        | ExprNode::In { .. }
+        | ExprNode::RowCompare { .. }
+        | ExprNode::RawOp(..) => prec::CMP,
         ExprNode::JsonPath { .. } => prec::JSON_OP,
         ExprNode::Column(_)
         | ExprNode::Param(_)
@@ -167,6 +169,13 @@ impl Writer<'_> {
                 self.sql
                     .push_str(if *negated { " NOT IN " } else { " IN " });
                 self.list(list)?;
+            }
+            ExprNode::RowCompare { op, left, right } => {
+                self.list(left)?;
+                self.sql.push(' ');
+                self.sql.push_str(binop(*op));
+                self.sql.push(' ');
+                self.list(right)?;
             }
             ExprNode::JsonPath {
                 column,
