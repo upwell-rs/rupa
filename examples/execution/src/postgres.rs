@@ -37,6 +37,7 @@ pub fn run_if_configured() -> Result<()> {
     security(&conn)?;
     locks(&conn, &other)?;
     cursor_batches(&conn)?;
+    crate::repositories::on_postgres(&conn)?;
 
     Ok(())
 }

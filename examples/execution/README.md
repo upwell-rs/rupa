@@ -20,6 +20,7 @@ temporary directory, which is removed at exit.
 | `async_mode` | `rupa::asynchronous` on sqlx: the same steps with `.await`, streams as `Stream`s, and `Blocking`, which puts a sync driver behind the async traits |
 | `erased` | Handles chosen at run time: `sync::BoxExecutor` / `BoxTx`, `asynchronous::BoxExecutor` / `BoxTx`, `Database` (`new`, `single_blocking`, `rupa::connect`), `Arc<dyn AsyncNotes>` |
 | `generic` | One function over `C: Connection`, run on a sync pool, a sync `BoxExecutor`, an async pool and a `Database` |
+| `repositories` | One `#[repository]` with every kind of method (`insert, returning` for one and many rows, `get`, filters with `==` and `like`, a `bool` existence check, an `update` patch, `delete`, raw `sql`), driven by one generic function on a rusqlite pool, a sqlx pool and a PostgreSQL connection, with transactions committed and rolled back |
 | `postgres` | `begin_with_security` (`SecureTx`), transaction and session advisory locks, and batches read through `DECLARE` / `FETCH` |
 
 Every statement runs with `query.execute(&handle)`: buffered results

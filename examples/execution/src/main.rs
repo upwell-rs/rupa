@@ -10,6 +10,8 @@
 //! - [`erased`]: executors chosen at run time: `BoxExecutor`, `BoxTx` and
 //!   `Database`.
 //! - [`generic`]: one function over `C: Connection` for all of the above.
+//! - [`repositories`]: one `#[repository]` with every kind of method, run
+//!   on rusqlite, sqlx and (when configured) the sync PostgreSQL driver.
 //! - [`postgres`]: `SecureTx`, advisory locks and cursor batches, when
 //!   `RUPA_EXAMPLE_POSTGRES_URL` is set.
 //!
@@ -20,6 +22,7 @@ mod erased;
 mod generic;
 mod model;
 mod postgres;
+mod repositories;
 mod sync_mode;
 
 use std::path::PathBuf;
@@ -37,6 +40,8 @@ fn main() -> Result<()> {
         erased::run(&scratch).await?;
         generic::run(&scratch).await
     })?;
+    repositories::on_rusqlite(&scratch.url("tasks-rusqlite"))?;
+    runtime.block_on(repositories::on_sqlx(&scratch.url("tasks-sqlx")))?;
     postgres::run_if_configured()?;
 
     Ok(())
