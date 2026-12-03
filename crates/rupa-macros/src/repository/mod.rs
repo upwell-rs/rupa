@@ -18,6 +18,13 @@
 //!   Mixing the two is a compile error: an async repository never blocks.
 //! - **Errors.** Methods return `Result<R, E>`; the implementation requires
 //!   `E: From<rupa::DatabaseError>`.
+//! - **Streams.** A plain `fn` returning `impl Iterator<Item = Result<T, E>>`
+//!   (sync repositories) or `impl Stream<Item = Result<T, E>>` (async ones)
+//!   reads its rows as the caller goes, borrowing the connection; `Vec<T>`
+//!   items take `batches = ..`, `Batch<N, T>` items their `N`. Only a
+//!   transaction or a checked-out connection streams: on any other, the
+//!   unboxed inherent method doesn't compile, and the trait's yields one
+//!   `CannotStream` error (see `streamed`).
 //!
 //! Every repository trait is dyn-compatible: an `async fn` is declared as
 //! `fn m<'rupa>(&'rupa self, ..) -> RepoFuture<'rupa, Result<R, E>>`, with
@@ -40,6 +47,7 @@
 mod generic;
 mod implementation;
 mod lifetimes;
+mod streamed;
 #[cfg(test)]
 mod tests;
 
@@ -51,14 +59,16 @@ use syn::{
     TypeParamBound,
 };
 
-use crate::query::{QueryAttr, Signature, called_functions, query_body};
+use crate::query::{QueryAttr, Reader, Signature, called_functions, query_body};
 
 /// One `#[query]` method of the trait.
 struct Method {
     item: TraitItemFn,
     attr: QueryAttr,
     is_async: bool,
-    /// `R` and `E` of `Result<R, E>`.
+    /// How a streamed method's result is read; `None` for the rest.
+    stream: Option<Reader>,
+    /// `R` and `E` of `Result<R, E>`: of the items, for a streamed method.
     ok: Type,
     err: Type,
 }
@@ -132,8 +142,16 @@ impl Mode {
         }
     }
 
+    /// Async when a method is `async fn`, or when every method returns
+    /// `impl Stream`; sync otherwise (`check_methods` and
+    /// `streamed::check_reader` reject the mixtures).
     fn of(methods: &[Method]) -> Self {
-        match methods.iter().any(|m| m.is_async) {
+        let awaits = methods.iter().any(|m| m.is_async);
+        let blocks = methods
+            .iter()
+            .any(|m| !m.is_async && m.stream != Some(Reader::Stream));
+
+        match awaits || !blocks {
             true => Self::Async,
             false => Self::Sync,
         }
@@ -250,6 +268,18 @@ fn take_method(f: &mut TraitItemFn) -> syn::Result<Option<Method>> {
             "a repository method returns `Result<R, E>`",
         ));
     };
+
+    if let Some((reader, ok, err)) = streamed::parts(f, ret)? {
+        return Ok(Some(Method {
+            is_async: false,
+            stream: Some(reader),
+            ok,
+            err,
+            attr,
+            item: f.clone(),
+        }));
+    }
+
     let (ok, err) = result_parts(ret).ok_or_else(|| {
         syn::Error::new_spanned(
             ret,
@@ -259,6 +289,7 @@ fn take_method(f: &mut TraitItemFn) -> syn::Result<Option<Method>> {
 
     Ok(Some(Method {
         is_async: f.sig.asyncness.is_some(),
+        stream: None,
         ok,
         err,
         attr,
@@ -281,9 +312,10 @@ fn collect_methods(tr: &mut ItemTrait) -> syn::Result<Vec<Method>> {
 
 /// Rejects plain `fn` methods without the `sync` feature, async methods
 /// without the `async` feature, and a plain `fn` beside an `async fn`: an
-/// async repository never blocks.
-fn check_methods(ident: &syn::Ident, methods: &[Method]) -> syn::Result<()> {
-    let Some(asyncness) = methods.iter().find_map(|m| m.item.sig.asyncness) else {
+/// async repository never blocks. A streamed method is a plain `fn` in
+/// either mode.
+fn check_methods(ident: &syn::Ident, methods: &[Method], mode: Mode) -> syn::Result<()> {
+    if mode == Mode::Sync {
         if !cfg!(feature = "sync") {
             return Err(syn::Error::new_spanned(
                 ident,
@@ -292,16 +324,21 @@ fn check_methods(ident: &syn::Ident, methods: &[Method]) -> syn::Result<()> {
         }
 
         return Ok(());
-    };
+    }
 
     if !cfg!(feature = "async") {
-        return Err(syn::Error::new_spanned(
-            asyncness,
+        let span = methods
+            .iter()
+            .find_map(|m| m.item.sig.asyncness.map(|a| a.span))
+            .unwrap_or_else(|| ident.span());
+
+        return Err(syn::Error::new(
+            span,
             "async fn repositories need rupa's `async` feature",
         ));
     }
 
-    match methods.iter().find(|m| !m.is_async) {
+    match methods.iter().find(|m| !m.is_async && m.stream.is_none()) {
         Some(m) => Err(syn::Error::new_spanned(
             m.item.sig.fn_token,
             "an async repository takes only `async fn` methods: write `async fn`, \
@@ -454,16 +491,20 @@ impl Target {
 
 /// The query-building block of `m`: its `#[query]` turned into builder calls.
 fn query(m: &Method, ms: &TokenStream) -> syn::Result<TokenStream> {
-    let mut sig = Signature::from_sig(&m.item.sig)?;
+    let mut sig = Signature::from_sig(&m.item.sig, &m.attr)?;
 
-    sig.result = m.ok.clone();
+    match m.stream {
+        Some(_) => sig.stream(&m.ok),
+        None => sig.result = m.ok.clone(),
+    }
 
     query_body(ms, &m.attr, &sig)
 }
 
 /// The implementation of one trait method: build the query, then run it on
 /// the target's connection. On the repository type, an async method boxes
-/// the future of its unboxed inherent twin (`inherent_fn`) instead.
+/// the future of its unboxed inherent twin (`inherent_fn`) instead. A
+/// streamed method reads the target's portal (`streamed::trait_body`).
 fn method_impl(
     tr: &ItemTrait,
     m: &Method,
@@ -475,16 +516,28 @@ fn method_impl(
     let emitted = emitted_signature(tr, m);
     let span = m.item.sig.span();
 
+    if let Some(reader) = m.stream {
+        let body = streamed::trait_body(m, reader, target, ms)?;
+
+        return Ok(quote_spanned! {span=>
+            #[allow(clippy::clone_on_copy)]
+            #emitted {
+                #body
+            }
+        });
+    }
+
     if (mode, target) == (Mode::Async, Target::Repo) {
         let name = &emitted.ident;
-        let args = Signature::from_sig(&m.item.sig)?
+        let args = Signature::from_sig(&m.item.sig, &m.attr)?
             .params
             .into_iter()
             .map(|(arg, _)| arg);
+        let body = quote!(#ms::RepoFuture::new(#repo::#name(self, #(#args),*)));
 
         return Ok(quote_spanned! {span=>
             #emitted {
-                #ms::RepoFuture::new(#repo::#name(self, #(#args),*))
+                #body
             }
         });
     }
@@ -499,10 +552,14 @@ fn method_impl(
         }
     };
 
+    let body = quote! {
+        let __query = { #query };
+        #body
+    };
+
     Ok(quote_spanned! {span=>
         #[allow(clippy::clone_on_copy)]
         #emitted {
-            let __query = { #query };
             #body
         }
     })
@@ -536,12 +593,16 @@ fn inherent_fn(
             + use<#rupa, __C>
     };
 
+    let body = quote! {
+        let __query = { #query };
+        async move { #complete.await.map_err(#error) }
+    };
+
     Ok(quote_spanned! {span=>
         #[doc = #doc]
         #[allow(clippy::clone_on_copy)]
         #visibility #sig {
-            let __query = { #query };
-            async move { #complete.await.map_err(#error) }
+            #body
         }
     })
 }
@@ -581,13 +642,14 @@ fn repository_trait(mut tr: ItemTrait, ms: &TokenStream) -> syn::Result<TokenStr
         return Ok(quote!(#tr));
     }
 
-    check_methods(&tr.ident, &methods)?;
+    let mode = Mode::of(&methods);
+
+    check_methods(&tr.ident, &methods, mode)?;
+    streamed::check_reader(&methods, mode)?;
     check_reserved(&tr.ident, &methods)?;
     generic::refuse(&methods)?;
     rewrite_async_methods(&mut tr, &methods, ms);
-
-    let mode = Mode::of(&methods);
-
+    streamed::rewrite(&mut tr, &methods, ms);
     add_borrowed_tx(&mut tr, mode, ms);
 
     let bound = mode.bound(ms);
@@ -606,13 +668,14 @@ fn repository_trait(mut tr: ItemTrait, ms: &TokenStream) -> syn::Result<TokenStr
         .iter()
         .map(|m| method_impl(&tr, m, mode, Target::Repo, ms, &repo))
         .collect::<syn::Result<Vec<_>>>()?;
-    let inherent_fns = match mode {
-        Mode::Sync => Vec::new(),
-        Mode::Async => methods
-            .iter()
-            .map(|m| inherent_fn(&tr, m, ms, visibility))
-            .collect::<syn::Result<Vec<_>>>()?,
-    };
+    let inherent_fns = methods
+        .iter()
+        .filter_map(|m| match (m.stream, mode) {
+            (Some(reader), _) => Some(streamed::inherent_fn(&tr, m, reader, ms, visibility)),
+            (None, Mode::Async) => Some(inherent_fn(&tr, m, ms, visibility)),
+            (None, Mode::Sync) => None,
+        })
+        .collect::<syn::Result<Vec<_>>>()?;
     let inherent = (!inherent_fns.is_empty()).then(|| {
         quote! {
             #[allow(dead_code)]

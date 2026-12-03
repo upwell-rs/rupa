@@ -101,11 +101,34 @@ mod iterate {
 }
 
 macro_rules! rows_cases {
-    ($mode:ident, $read:ident, [$($async:tt)*], [$($await:tt)*]) => {
+    ($mode:ident, $read:ident, $reader:ident, [$($async:tt)*], [$($await:tt)*]) => {
         pub mod $mode {
             use super::*;
             use super::$read::{collect, next};
             use rupa::$mode::{Executor, Portal, Transactional};
+
+            /// Notes read through a repository: buffered, and streamed as
+            /// rows, runtime batches and fixed batches.
+            #[repository]
+            pub trait NoteRows {
+                #[query(order_by = id)]
+                $($async)* fn every(&self) -> Result<Vec<Note>, DatabaseError>;
+
+                #[query(order_by = id)]
+                fn each(&self) -> impl $reader<Item = Result<Note, DatabaseError>>;
+
+                #[query(order_by = id, batches = $size)]
+                fn in_batches(
+                    &self,
+                    size: NonZeroUsize,
+                ) -> impl $reader<Item = Result<Vec<Note>, DatabaseError>>;
+
+                #[query(filter = pinned == $pinned, order_by = id)]
+                fn in_pairs(
+                    &self,
+                    pinned: bool,
+                ) -> impl $reader<Item = Result<Batch<2, Note>, DatabaseError>>;
+            }
 
             $($async)* fn add<E: Executor>(e: &E, count: usize) {
                 for title in numbered(count) {
@@ -281,9 +304,82 @@ macro_rules! rows_cases {
                 assert_eq!(titles(ok(collect(one)$($await)*)), ["n2", "n3"]);
                 assert_eq!(titles(ok(collect(two)$($await)*).into_iter().flatten()), ["n3"]);
             }
+
+            /// A repository's streamed methods read rows, runtime batches
+            /// and fixed batches, on the concrete repository and, boxed,
+            /// through `&dyn`.
+            pub $($async)* fn rows_through_a_repository<E: Portal + Transactional>(e: &E) {
+                add(e, 5)$($await)*;
+
+                let repo = NoteRowsRepo::new(e);
+                let dynamic: &dyn NoteRows = &repo;
+                let rows = ok(collect(repo.each())$($await)*);
+                let batches = ok(collect(repo.in_batches(TWO))$($await)*);
+                let pairs = ok(collect(repo.in_pairs(false))$($await)*);
+                let boxed = ok(collect(dynamic.each())$($await)*);
+                let boxed_pairs = ok(collect(dynamic.in_pairs(false))$($await)*);
+
+                assert_eq!(titles(rows), numbered(5));
+                assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 1]);
+                assert_eq!(pairs.iter().map(|b| b.len()).collect::<Vec<_>>(), [2, 2, 1]);
+                assert_eq!(titles(batches.into_iter().flatten()), numbered(5));
+                assert_eq!(titles(boxed), numbered(5));
+                assert_eq!(boxed_pairs.len(), 3);
+            }
+
+            /// While a repository's stream is open, its other methods fail
+            /// with `TxError::Busy`; dropped early, it frees the connection.
+            pub $($async)* fn rows_make_the_repository_busy<E: Portal + Transactional>(e: &E) {
+                add(e, 3)$($await)*;
+
+                let repo = NoteRowsRepo::new(e);
+
+                {
+                    let mut open = repo.each();
+                    let first = next(&mut open)$($await)*.expect("a first row");
+
+                    assert_eq!(first.expect("it reads").title, "n1");
+                    assert_busy(repo.every()$($await)*, "a method while a stream is open");
+                }
+
+                let all = repo.every()$($await)*.expect("runs after the drop");
+
+                assert_eq!(titles(all), numbered(3));
+            }
+
+            /// A repository trait object streams on a borrowed transaction,
+            /// `repo.tx(&tx)`, which sees the transaction's own writes.
+            pub $($async)* fn rows_through_a_borrowed_transaction<'e, E>(e: &'e E)
+            where
+                E: Portal + Transactional,
+                E::Tx<'e>: Portal,
+            {
+                add(e, 2)$($await)*;
+
+                let repo = NoteRowsRepo::new(e);
+                let dynamic: &dyn NoteRows = &repo;
+                let tx = e.begin()$($await)*.expect("begin");
+
+                add(&tx, 1)$($await)*;
+
+                {
+                    let on = dynamic.tx(&tx);
+                    let rows = ok(collect(on.each())$($await)*);
+                    let batches = ok(collect(on.in_batches(TWO))$($await)*);
+                    let mut open = on.each();
+
+                    next(&mut open)$($await)*.expect("a first row").expect("it reads");
+                    assert_busy(on.every()$($await)*, "a borrowed method while a stream is open");
+                    assert_eq!(rows.len(), 3, "the transaction sees its own write");
+                    assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [2, 1]);
+                }
+
+                tx.commit()$($await)*.expect("commit after the stream is gone");
+                assert_eq!(ok(collect(repo.each())$($await)*).len(), 3);
+            }
         }
     };
 }
 
-rows_cases!(sync, iterate, [], []);
-rows_cases!(asynchronous, poll, [async], [.await]);
+rows_cases!(sync, iterate, Iterator, [], []);
+rows_cases!(asynchronous, poll, Stream, [async], [.await]);

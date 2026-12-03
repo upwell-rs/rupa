@@ -56,15 +56,32 @@ unboxed `impl Future + Send`, so calls on a concrete repository don't box;
 only calls through the trait do. `repo.open_tx(options)` branches the
 repository into a transaction and `repo.tx(&tx)` puts it on an open one. The
 trait also gains `tx`, returning a `RepoOn` that borrows the connection, so
-`Arc<dyn Trait>` runs on a transaction without allocating a repository. A
-query method can't be named like one of the repository type's own methods:
+`Arc<dyn Trait>` runs on a transaction without allocating a repository.
+
+A plain `fn` returning `impl Iterator<Item = Result<T, E>>` (in a sync
+repository) or `impl Stream<Item = Result<T, E>>` (in an async one)
+streams its rows: `Vec<T>` items take `batches = $param` or `batches = n`,
+`Batch<N, T>` items their `N`. In the trait it returns a boxed `RepoIter`
+or `RepoStream` borrowing the receiver; `{Trait}Repo<C>`'s own method
+returns the unboxed iterator or stream. Connections, transactions and
+pools stream; on a pool the stream checks a connection out on its first
+read, and a stream holds its pool connection until it's dropped. Through
+the trait, a connection that can't lend its portal (`Blocking`, a
+`SingleConnection`) yields one `TxError::CannotStream`; `Blocking` gets a
+"can't stream rows" error from the unboxed method. A free `#[query]` function streams the
+same way: `fn open() -> impl Iterator<Item = Task>;` becomes
+`fn open() -> Query<impl Iterator<Item = Task>>`.
+
+A query method can't be named like one of the repository type's own methods:
 `new`, `connection`, `into_connection`, `tx`, `open_tx`, `commit` or
 `rollback`.
 
 On an `impl Trait for Type` block, `#[repository]` rewrites each `async fn`
-into the trait's `RepoFuture` signature, so hand-written implementations and
-mocks write `async fn`; without it, they return `RepoFuture::new(async move
-{ .. })`. There it takes no option except `crate = path`.
+into the trait's `RepoFuture` signature, and each `fn` returning
+`impl Iterator` or `impl Stream` into its `RepoIter` or `RepoStream`, so
+hand-written implementations and mocks write `async fn` and return any
+iterator or stream (a mock's `Vec`, say); without it, they return
+`RepoFuture::new(async move { .. })` and `RepoIter::new(..)`. There it takes no option except `crate = path`.
 
 Generated code names `::rupa`. Every macro takes `crate = path` to name
 `path` instead: `rupa::core` for a crate that depends on `rupa-core` directly,

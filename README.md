@@ -98,6 +98,27 @@ impl UserRepository for FakeUsers {
 }
 ```
 
+Large results stream instead of buffering. A `#[query]` function or
+repository method that returns `impl Iterator` (sync) or `impl Stream`
+(async) reads its rows as the caller goes, borrowing the connection; while
+it is open, other statements on that connection fail with `TxError::Busy`.
+On a pool it checks a connection out on its first read, and a stream holds
+its pool connection until it's dropped:
+
+```rust
+#[query(filter = done == $done, order_by = id)]
+fn open(done: bool) -> impl Stream<Item = Task>;          // fn open(done: bool) -> Query<impl Stream<..>>
+
+#[repository]
+pub trait TaskRows: Send + Sync {
+    #[query(order_by = id, batches = $size)]
+    fn in_batches(&self, size: NonZeroUsize) -> impl Stream<Item = Result<Vec<Task>, rupa::DatabaseError>>;
+}
+
+let mut tasks = open(false).execute(&pool);                  // one row per item, no `.await`
+let mut batches = TaskRowsRepo::new(&pool).in_batches(size); // `Vec<Task>`s of up to `size`
+```
+
 Repositories are tested without a database: the in-memory backend evaluates
 the same queries with Postgres semantics, so application code that depends on
 the trait runs unchanged in a unit test. Custom DSL functions need a memory

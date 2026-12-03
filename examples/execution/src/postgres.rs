@@ -28,7 +28,7 @@ pub fn run_if_configured() -> Result<()> {
 
         return Ok(());
     };
-    let pool = PgPool::connect(&DbConfig::new(url).max_connections(2))?;
+    let pool = PgPool::connect(&DbConfig::new(&url).max_connections(2))?;
     let conn = pool.get()?;
     let other = pool.get()?;
 
@@ -37,7 +37,7 @@ pub fn run_if_configured() -> Result<()> {
     security(&conn)?;
     locks(&conn, &other)?;
     cursor_batches(&conn)?;
-    crate::repositories::on_postgres(&conn)?;
+    crate::repositories::on_postgres(&url)?;
 
     Ok(())
 }

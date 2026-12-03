@@ -1,10 +1,12 @@
 //! `#[query]` on free functions: rendered SQL, and execution on the memory backend.
 
 use std::fmt::Write as _;
+use std::num::NonZeroUsize;
 
 use chrono::{DateTime, Utc};
-use rupa::Postgres;
+use rupa::fetch::Stream;
 use rupa::prelude::*;
+use rupa::{Batch, Postgres};
 use rupa_driver_memory::MemoryDb;
 use serde::{Deserialize, Serialize};
 
@@ -60,6 +62,29 @@ fn exactly(id: i64) -> User;
 #[query(sql = "UPDATE app.users SET active = false WHERE id = $id")]
 fn deactivate(id: i64) -> u64;
 
+// Streamed results: the entity comes from the items.
+
+#[query(filter = active == $active, order_by = id)]
+fn active_rows(active: bool) -> impl Iterator<Item = User>;
+
+#[query(filter = active == $active, order_by = id)]
+fn active_stream(active: bool) -> impl Stream<Item = User>;
+
+#[query(filter = active == $active, order_by = id, batches = $n)]
+fn active_batches(active: bool, n: NonZeroUsize) -> impl Iterator<Item = Vec<User>>;
+
+#[query(order_by = id, batches = 3)]
+fn batches_of_three() -> Query<impl Iterator<Item = Vec<User>>>;
+
+#[query(filter = email like $pattern, order_by = id)]
+fn fixed_batches(pattern: &str) -> impl Iterator<Item = Batch<2, User>>;
+
+#[query(
+    sql = "SELECT id, email, nickname, active, created, prefs FROM app.users WHERE active = $active",
+    batches = $n
+)]
+fn raw_batches(active: bool, n: NonZeroUsize) -> impl Stream<Item = Vec<User>>;
+
 fn pg<R>(q: &Query<R>) -> String {
     let r = rupa::sql::render_query(q, &Postgres).expect("render");
     let mut out = r.sql;
@@ -84,6 +109,25 @@ fn rendered_sql() {
         pg(&deactivate(1)),
     ];
     insta::assert_snapshot!(all.join("\n---\n"));
+}
+
+#[test]
+fn streamed_functions_render_their_select_and_batch_size() {
+    let two = NonZeroUsize::new(2).expect("2 is nonzero");
+    let rendered = [
+        (pg(&active_rows(true)), active_rows(true).batch()),
+        (pg(&active_stream(true)), active_stream(true).batch()),
+        (
+            pg(&active_batches(true, two)),
+            active_batches(true, two).batch(),
+        ),
+        (pg(&batches_of_three()), batches_of_three().batch()),
+        (pg(&fixed_batches("%@x")), fixed_batches("%@x").batch()),
+        (pg(&raw_batches(true, two)), raw_batches(true, two).batch()),
+    ]
+    .map(|(sql, batch)| format!("{sql}\nbatch = {batch:?}"));
+
+    insta::assert_snapshot!(rendered.join("\n---\n"));
 }
 
 fn user(id: i64, email: &str, nickname: Option<&str>, active: bool, theme: &str) -> User {
@@ -131,4 +175,41 @@ fn queries_run_on_memory() {
     assert!(email_taken("di@x").execute(&db).unwrap());
     assert!(!email_taken("zed@x").execute(&db).unwrap());
     assert_eq!(exactly(3).execute(&db).unwrap().email, "cy@y");
+}
+
+#[test]
+fn streamed_functions_run_on_a_memory_transaction() {
+    let mut db = MemoryDb::new();
+    db.register::<User>();
+    let users = [
+        user(1, "ada@x", Some("ada"), true, "dark"),
+        user(2, "bob@x", None, true, "dark"),
+        user(3, "cy@y", None, false, "light"),
+        user(4, "di@x", Some("di"), true, "light"),
+        user(5, "ed@x", None, true, "dark"),
+    ];
+    insert::<User>()
+        .values(&users)
+        .affected()
+        .execute(&db)
+        .unwrap();
+    let tx = db.begin().expect("begin");
+    let three = NonZeroUsize::new(3).expect("3 is nonzero");
+
+    let rows: Vec<i64> = active_rows(true)
+        .execute(&tx)
+        .map(|u| u.expect("row").id)
+        .collect();
+    let batches: Vec<Vec<i64>> = active_batches(true, three)
+        .execute(&tx)
+        .map(|b| b.expect("batch").into_iter().map(|u| u.id).collect())
+        .collect();
+    let fixed: Vec<usize> = fixed_batches("%@x")
+        .execute(&tx)
+        .map(|b| b.expect("batch").len())
+        .collect();
+
+    assert_eq!(rows, [1, 2, 4, 5]);
+    assert_eq!(batches, [vec![1, 2, 4], vec![5]]);
+    assert_eq!(fixed, [2, 2]);
 }

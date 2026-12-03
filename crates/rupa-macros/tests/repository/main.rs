@@ -6,6 +6,7 @@ mod crud;
 mod dispatch;
 mod joins;
 mod keys;
+mod streams;
 mod upsert;
 
 use rupa::prelude::*;

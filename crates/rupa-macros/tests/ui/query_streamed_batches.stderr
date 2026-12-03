@@ -1,0 +1,41 @@
+error: `Vec<T>` items are batches of a size given at run time: add `batches = $param` (a `NonZeroUsize` argument) or `batches = n`; for a fixed size use `Batch<N, T>`
+  --> tests/ui/query_streamed_batches.rs:11:50
+   |
+11 | fn vec_without_batches() -> impl Iterator<Item = Vec<User>>;
+   |                                                  ^^^
+
+error: `batches` sizes `Vec<T>` items; this result's items are rows or `Batch<N, T>`
+  --> tests/ui/query_streamed_batches.rs:13:24
+   |
+13 | #[query(order_by = id, batches = $n)]
+   |                        ^^^^^^^
+
+error: `batches` sizes `Vec<T>` items; this result's items are rows or `Batch<N, T>`
+  --> tests/ui/query_streamed_batches.rs:16:24
+   |
+16 | #[query(order_by = id, batches = 2)]
+   |                        ^^^^^^^
+
+error: `batches = 0` holds no rows; it must be at least 1
+  --> tests/ui/query_streamed_batches.rs:19:34
+   |
+19 | #[query(order_by = id, batches = 0)]
+   |                                  ^
+
+error: unknown parameter `$missing`: it must be an argument of this function
+  --> tests/ui/query_streamed_batches.rs:22:35
+   |
+22 | #[query(order_by = id, batches = $missing)]
+   |                                   ^^^^^^^
+
+error: `batches` sizes a streamed result's batches; declare `-> impl Iterator<Item = Vec<T>>` or `-> impl Stream<Item = Vec<T>>`
+  --> tests/ui/query_streamed_batches.rs:25:24
+   |
+25 | #[query(order_by = id, batches = 2)]
+   |                        ^^^^^^^
+
+error: `get`, `insert`, `update`, `delete` and `upsert` return one result; a streamed result is for selects and `sql` queries
+  --> tests/ui/query_streamed_batches.rs:28:9
+   |
+28 | #[query(get)]
+   |         ^^^

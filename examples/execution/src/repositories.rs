@@ -1,17 +1,19 @@
 //! One `#[repository]` on three drivers: rusqlite (sync), sqlx (async) and
-//! the sync PostgreSQL driver. The trait is written once, with `async fn`s,
-//! so it runs on every connection; [`tour`] drives it the same way on each.
+//! the sync PostgreSQL driver. The trait is written once, with `async fn`s
+//! and one streamed `fn`, so it runs on every connection; [`tour`] drives it
+//! the same way on each.
 //!
 //! On a sync connection every future it returns is already complete, so
 //! sync code reads it with `rupa::core::now(..)`, without a runtime; the
 //! sync PostgreSQL driver must, because it can't run inside a tokio runtime.
 
-use rupa::OpenTransaction;
+use futures_util::{Stream, TryStreamExt};
 use rupa::core::now;
-use rupa::drivers::postgres_sync::PgConn;
+use rupa::drivers::postgres_sync::PgPool;
 use rupa::drivers::sqlite::SqlitePool as SyncSqlitePool;
 use rupa::drivers::sqlx::sqlite::SqlitePool;
 use rupa::prelude::*;
+use rupa::{DbConfig, OpenTransaction, PortalConnection};
 
 use crate::{Result, section};
 
@@ -54,9 +56,11 @@ const POSTGRES_SCHEMA: &str = "CREATE TEMPORARY TABLE tasks \
     done BOOLEAN NOT NULL)";
 
 /// Every kind of repository method: inserts that return the stored rows,
-/// a lookup by id, filters, an existence check, a partial update, a delete
-/// and a raw SQL statement. `TasksRepo<C>` implements it on any
-/// `C: Connection`.
+/// a lookup by id, filters, an existence check, a partial update, a delete,
+/// a raw SQL statement and a streamed select. `TasksRepo<C>` implements it
+/// on any `C: Connection`, pools included: on a pool, `each_titled` checks
+/// a connection out on its first read, and a stream holds its pool
+/// connection until it's dropped.
 #[repository]
 pub trait Tasks: Send + Sync {
     #[query(insert, returning)]
@@ -85,6 +89,9 @@ pub trait Tasks: Send + Sync {
 
     #[query(sql = "UPDATE tasks SET done = TRUE WHERE title LIKE $pattern")]
     async fn finish_matching(&self, pattern: &str) -> Result<u64, rupa::DatabaseError>;
+
+    #[query(filter = title like $pattern, order_by = id)]
+    fn each_titled(&self, pattern: &str) -> impl Stream<Item = Result<Task, rupa::DatabaseError>>;
 }
 
 /// A new, open task.
@@ -99,10 +106,13 @@ fn new_task(title: &str) -> NewTask {
 /// prints what each step returned. The same body runs on all three drivers.
 ///
 /// The transaction bounds name `'c`, the borrow `open_tx` takes: written
-/// `for<'t>`, they would demand a `'static` connection.
+/// `for<'t>`, they would demand a `'static` connection. `each_titled` is
+/// `TasksRepo`'s own unboxed method, which streams on a connection of
+/// either mode, a `PortalConnection`: through the async trait, a sync
+/// pool's cursor, which isn't `Send`, can't be lent.
 pub async fn tour<'c, C>(driver: &str, tasks: &'c TasksRepo<C>) -> Result<()>
 where
-    C: Connection + Sync,
+    C: PortalConnection + Sync,
     TasksRepo<C>: Tasks,
     C::Tx<'c>: OpenTransaction + Sync,
     TasksRepo<C::Tx<'c>>: Tasks,
@@ -134,6 +144,12 @@ where
 
     tx.commit().await?;
 
+    let streamed: Vec<String> = tasks
+        .each_titled("%e%")
+        .map_ok(|t| t.title)
+        .try_collect()
+        .await?;
+
     let done: Vec<String> = tasks
         .by_done(true)
         .await?
@@ -156,6 +172,7 @@ where
     println!(
         "    raw SQL finished {finished}; rolled-back create gone: {rolled_back}; removed in a committed tx: {removed}"
     );
+    println!("    streamed from the pool, one row at a time: {streamed:?}");
     println!(
         "    done {done:?}, open {open:?}, any open: {}",
         tasks.any_open().await?
@@ -185,9 +202,12 @@ pub async fn on_sqlx(url: &str) -> Result<()> {
     tour("sqlx pool, .await", &TasksRepo::new(&pool)).await
 }
 
-/// The repository on one checked-out PostgreSQL connection (the table is
-/// temporary, so it exists only there), read with `now(..)`.
-pub fn on_postgres(conn: &PgConn) -> Result<()> {
-    raw().sql(POSTGRES_SCHEMA).execute::<u64>().execute(conn)?;
-    now(tour("postgres connection, now(..)", &TasksRepo::new(conn)))
+/// The repository on a PostgreSQL pool of one connection, read with
+/// `now(..)`: the table is temporary, so it exists only on that connection,
+/// which every checkout returns.
+pub fn on_postgres(url: &str) -> Result<()> {
+    let pool = PgPool::connect(&DbConfig::new(url).max_connections(1))?;
+
+    raw().sql(POSTGRES_SCHEMA).execute::<u64>().execute(&pool)?;
+    now(tour("postgres pool, now(..)", &TasksRepo::new(&pool)))
 }
