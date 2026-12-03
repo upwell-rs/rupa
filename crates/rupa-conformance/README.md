@@ -14,7 +14,7 @@ then run the same cases on the async contracts with
 `migrations::asynchronous::run(&mut Blocked(harness))`. The harness must be
 `Sync`: the concurrency case shares it across threads.
 
-Streamed results (`rows`) are the exception to running sync drivers through
+Streamed results (the `rows` cases) are the exception to running sync drivers through
 `Blocking`, which does not stream: a driver calls `run_rows` on its async
 `Harness` and `run_rows_sync` on a `SyncHarness` over its sync executor.
 

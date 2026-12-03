@@ -120,7 +120,7 @@ pub type SqliteTx<'t> = Tx<&'t SqliteExecutor>;
 
 /// Executes queries on a `rusqlite::Connection`, one statement at a time.
 ///
-/// It streams results too (`Portal::rows`, see [`SqliteCursor`]).
+/// It streams results too (`query.execute(&tx)` on a streamed query, see [`SqliteCursor`]).
 pub struct SqliteExecutor {
     conn: Mutex<rusqlite::Connection>,
     dialect: Sqlite,

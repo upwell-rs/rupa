@@ -10,7 +10,7 @@ Sync MySQL (8.0.19+) executor and pool on the `mysql` crate and r2d2.
 
 ## Streaming
 
-`MySqlExecutor` and its transactions stream query results (`tx.rows(query)`) through `MySqlCursor`, which holds the connection's lock while it lives; other statements on the executor fail with `TxError::Busy` instead of waiting. Rows are read from the wire as the caller iterates and batches are grouped on the client: the server sends the whole result, since its server-side cursors aren't reachable through the `mysql` crate. A stream dropped early reads the rest of the result and discards it before the connection is used again.
+`MySqlExecutor` and its transactions stream query results (`query.execute(&tx)`) through `MySqlCursor`, which holds the connection's lock while it lives; other statements on the executor fail with `TxError::Busy` instead of waiting. Rows are read from the wire as the caller iterates and batches are grouped on the client: the server sends the whole result, since its server-side cursors aren't reachable through the `mysql` crate. A stream dropped early reads the rest of the result and discards it before the connection is used again.
 
 ## Internal role
 

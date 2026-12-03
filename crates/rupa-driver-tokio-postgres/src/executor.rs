@@ -26,7 +26,7 @@ pub type PgTx<'t> = Tx<&'t PgExecutor>;
 /// is shared by reference without a lock; only an owed rollback is sent
 /// under one, so concurrent statements send it once.
 ///
-/// It streams results too (`Portal::rows`, see [`PgCursor`](crate::PgCursor)).
+/// It streams results too (`query.execute(&tx)` on a streamed query, see [`PgCursor`](crate::PgCursor)).
 pub struct PgExecutor {
     pub(crate) client: tokio_postgres::Client,
     pub(crate) dialect: Postgres,

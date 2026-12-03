@@ -1,0 +1,13 @@
+[package]
+name = "rupa-example-execution"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Every rupa execution mode, handle and trait in one runnable walk-through"
+
+[dependencies]
+rupa = { path = "../../crates/rupa", default-features = false, features = ["sqlite", "sqlx-sqlite", "postgres-sync", "dynamic"] }
+futures-util.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }

@@ -294,20 +294,28 @@ repository boxes only its own method's future. The box goes away once
 caller goes: `select::<Note>().streamed()` (one row per item),
 `.batches(size)` (`Vec<Note>` items) or `.batched::<N>()`
 (`Batch<N, Note>` items) build a `Query<Rows<I>>` (`query.rs`,
-`fetch/item.rs`), and `Portal::rows(&tx, query)` runs it. The sync `rows`
-returns an `Iterator`, the async one an `Unpin` `Stream`; both borrow the
-executor for as long as they live.
+`fetch/item.rs`), and `query.execute(&tx)` runs it, the same call as a
+buffered query. `Query::execute` only exists for a `QueryResult`; for any
+other result the prelude trait `ExecuteRows` supplies an `execute`, which
+dispatches through the engine's `StreamCompletion` as buffered queries go
+through `Completion`. On `Immediate` it takes a sync `Portal` and an
+`Iterator` result and returns an `Iterator`; on `Awaited` an async `Portal`
+and a `Stream` result, and returns an `Unpin` `Stream`. Both borrow the
+executor for as long as they live. So `Query<impl Iterator<Item = T>>`
+streams on sync executors, `Query<impl Stream<Item = T>>` on async ones,
+and the concrete `Query<Rows<T>>` on both; streaming from a pool or another
+mode's executor does not compile.
 
 ```mermaid
 flowchart LR
-    Q["Query&lt;Rows&lt;I&gt;&gt;"] --> R["Portal::rows (provided)"] --> C["driver: Portal::cursor"] --> CUR["Cursor&lt;'c&gt;: RowCursor / AsyncRowCursor"]
+    Q["Query&lt;Rows&lt;I&gt;&gt;"] --> R["query.execute (StreamCompletion)"] --> C["driver: Portal::cursor"] --> CUR["Cursor&lt;'c&gt;: RowCursor / AsyncRowCursor"]
     CUR --> D["fetch::Decode / DecodeStream"] --> I["Result&lt;I, E&gt; items"]
 ```
 
 - **One driver hook.** A driver implements `Portal::cursor`, returning its
   lazy cursor as the GAT `Cursor<'c>`; decoding (`FromRow`), batching and
   error handling live once in `fetch/decode.rs`. The async `cursor` does no
-  I/O: the statement is sent on the first poll, so `rows` needs no
+  I/O: the statement is sent on the first poll, so a stream needs no
   `.await`. `batch` reaches the driver as a fetch-size hint.
 - **Errors are items.** Opening, reading and decoding failures arrive as an
   `Err` item, always the last; a batch an error interrupts is discarded.

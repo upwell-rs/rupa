@@ -112,7 +112,8 @@ impl<T: Fetch> Group<T> {
 }
 
 /// A sync streamed result: the items `T` decoded from the driver's cursor
-/// `C`, with `E` the executor's error. What `sync::Portal::rows` returns.
+/// `C`, with `E` the executor's error. What `query.execute(&tx)` returns
+/// for a streamed query on a sync executor.
 ///
 /// It ends after the last row or the first error, and drops the cursor
 /// then, which releases the connection before the iterator itself is
@@ -169,8 +170,8 @@ where
 }
 
 /// An async streamed result: the items `T` decoded from the driver's cursor
-/// `C`, with `E` the executor's error. What `asynchronous::Portal::rows`
-/// returns; it ends as `Decode` does.
+/// `C`, with `E` the executor's error. What `query.execute(&tx)` returns
+/// for a streamed query on an async executor; it ends as `Decode` does.
 #[cfg(feature = "async")]
 pub struct DecodeStream<C, T: Fetch, E> {
     state: State<C, E>,

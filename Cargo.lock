@@ -2926,6 +2926,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rupa-example-execution"
+version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "rupa",
+ "tokio",
+]
+
+[[package]]
 name = "rupa-macros"
 version = "0.1.0-pre.3"
 dependencies = [

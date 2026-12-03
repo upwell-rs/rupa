@@ -40,7 +40,7 @@ use crate::row::RowCursor;
 
 #[cfg(feature = "async")]
 pub use asynchronous::{Awaited, BoxFuture, complete_unboxed};
-pub use engine::{Completion, Engine, Executed};
+pub use engine::{Completion, Engine, ExecuteRows, Executed, StreamCompletion, Streamed};
 #[cfg(feature = "sync")]
 pub use sync::{Immediate, now};
 

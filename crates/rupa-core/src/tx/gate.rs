@@ -17,7 +17,7 @@ use crate::error::TxError;
 mod tests;
 
 /// Whether a streamed result is reading on a connection, and how many
-/// statements are running on it: the busy contract of `Portal::rows`. While
+/// statements are running on it: the busy contract of a streamed result. While
 /// a result is open, every other statement on the connection fails at once
 /// with [`TxError::Busy`] instead of waiting for the result, which would
 /// deadlock when the thread or task holding the result waits for that

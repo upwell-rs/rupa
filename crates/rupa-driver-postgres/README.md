@@ -10,7 +10,7 @@ Sync Postgres executor and pool on the `postgres` crate and r2d2. Cannot run ins
 
 ## Streaming
 
-`PgExecutor` and its transactions stream query results (`tx.rows(query)`) through `PgCursor`, which holds the client's lock while it lives; other statements on the executor fail with `TxError::Busy` instead of waiting.
+`PgExecutor` and its transactions stream query results (`query.execute(&tx)`) through `PgCursor`, which holds the client's lock while it lives; other statements on the executor fail with `TxError::Busy` instead of waiting.
 
 | context | rows arrive |
 |---|---|

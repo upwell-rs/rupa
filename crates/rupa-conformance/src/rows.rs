@@ -120,7 +120,7 @@ macro_rules! rows_cases {
             pub $($async)* fn rows_read_every_row_in_order<E: Portal>(e: &E) {
                 add(e, 3)$($await)*;
 
-                let notes = ok(collect(e.rows(every_note()))$($await)*);
+                let notes = ok(collect(every_note().execute(&e))$($await)*);
 
                 assert_eq!(titles(notes), numbered(3));
             }
@@ -129,24 +129,24 @@ macro_rules! rows_cases {
             pub $($async)* fn rows_in_batches<E: Portal>(e: &E) {
                 add(e, 5)$($await)*;
 
-                let batches = ok(collect(e.rows(notes_in_twos()))$($await)*);
-                let fixed = ok(collect(e.rows(notes_by::<2>()))$($await)*);
+                let batches = ok(collect(notes_in_twos().execute(&e))$($await)*);
+                let fixed = ok(collect(notes_by::<2>().execute(&e))$($await)*);
 
                 assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 1]);
                 assert_eq!(fixed.iter().map(|b| b.len()).collect::<Vec<_>>(), [2, 2, 1]);
                 assert_eq!(titles(batches.into_iter().flatten()), numbered(5));
                 assert_eq!(titles(fixed.into_iter().flatten()), numbered(5));
 
-                let exact = ok(collect(e.rows(notes_by::<5>()))$($await)*);
+                let exact = ok(collect(notes_by::<5>().execute(&e))$($await)*);
 
                 assert_eq!(exact.len(), 1, "five rows make one batch of five");
             }
 
             /// An empty result has no items, not an empty batch.
             pub $($async)* fn rows_of_an_empty_result<E: Portal>(e: &E) {
-                assert!(collect(e.rows(every_note()))$($await)*.is_empty());
-                assert!(collect(e.rows(notes_in_twos()))$($await)*.is_empty());
-                assert!(collect(e.rows(notes_by::<3>()))$($await)*.is_empty());
+                assert!(collect(every_note().execute(&e))$($await)*.is_empty());
+                assert!(collect(notes_in_twos().execute(&e))$($await)*.is_empty());
+                assert!(collect(notes_by::<3>().execute(&e))$($await)*.is_empty());
             }
 
             /// While a result is open, other statements on the executor fail
@@ -154,7 +154,7 @@ macro_rules! rows_cases {
             pub $($async)* fn rows_make_the_executor_busy<E: Portal + Transactional>(e: &E) {
                 add(e, 3)$($await)*;
 
-                let mut open = e.rows(every_note());
+                let mut open = every_note().execute(&e);
                 let first = next(&mut open)$($await)*.expect("a first row");
 
                 assert_eq!(first.expect("it reads").title, "n1");
@@ -164,7 +164,7 @@ macro_rules! rows_cases {
                 );
                 assert_busy(e.begin()$($await)*.map(|_| ()), "begin while a result is open");
 
-                let second = collect(e.rows(every_note()))$($await)*;
+                let second = collect(every_note().execute(&e))$($await)*;
 
                 assert_eq!(second.len(), 1, "a second result fails as its one item");
                 assert_busy(second.into_iter().next().expect("one item"), "a second result");
@@ -176,7 +176,7 @@ macro_rules! rows_cases {
                 add(e, 3)$($await)*;
 
                 {
-                    let mut open = e.rows(every_note());
+                    let mut open = every_note().execute(&e);
 
                     next(&mut open)$($await)*.expect("a first row").expect("it reads");
                 }
@@ -184,7 +184,7 @@ macro_rules! rows_cases {
                 let all = select::<Note>().all().execute(e)$($await)*.expect("runs after the drop");
 
                 assert_eq!(all.len(), 3);
-                assert_eq!(titles(ok(collect(e.rows(every_note()))$($await)*)), numbered(3));
+                assert_eq!(titles(ok(collect(every_note().execute(&e))$($await)*)), numbered(3));
             }
 
             /// A transaction streams its own writes; a result dropped inside
@@ -201,7 +201,7 @@ macro_rules! rows_cases {
                 add(&tx, 1)$($await)*;
 
                 {
-                    let mut open = tx.rows(every_note());
+                    let mut open = every_note().execute(&tx);
 
                     next(&mut open)$($await)*.expect("a first row").expect("it reads");
                     assert_busy(
@@ -210,13 +210,13 @@ macro_rules! rows_cases {
                     );
                 }
 
-                let seen = ok(collect(tx.rows(every_note()))$($await)*);
+                let seen = ok(collect(every_note().execute(&tx))$($await)*);
 
                 assert_eq!(seen.len(), 2, "the transaction sees its own write");
 
                 tx.commit()$($await)*.expect("commit after the result is gone");
 
-                assert_eq!(collect(e.rows(every_note()))$($await)*.len(), 2);
+                assert_eq!(collect(every_note().execute(&e))$($await)*.len(), 2);
             }
 
             /// Batches read inside a transaction (where PostgreSQL fetches
@@ -230,11 +230,11 @@ macro_rules! rows_cases {
             {
                 add(e, 5)$($await)*;
 
-                let outside = ok(collect(e.rows(notes_in_twos()))$($await)*);
+                let outside = ok(collect(notes_in_twos().execute(&e))$($await)*);
                 let tx = e.begin()$($await)*.expect("begin");
-                let inside = ok(collect(tx.rows(notes_in_twos()))$($await)*);
-                let fixed = ok(collect(tx.rows(notes_by::<2>()))$($await)*);
-                let exact = ok(collect(tx.rows(notes_by::<5>()))$($await)*);
+                let inside = ok(collect(notes_in_twos().execute(&tx))$($await)*);
+                let fixed = ok(collect(notes_by::<2>().execute(&tx))$($await)*);
+                let exact = ok(collect(notes_by::<5>().execute(&tx))$($await)*);
 
                 assert_eq!(inside, outside, "the same batches in and out of a transaction");
                 assert_eq!(fixed.iter().map(|b| b.len()).collect::<Vec<_>>(), [2, 2, 1]);
@@ -242,7 +242,7 @@ macro_rules! rows_cases {
                 assert_eq!(exact.len(), 1, "five rows make one batch of five");
 
                 {
-                    let mut open = tx.rows(notes_in_twos());
+                    let mut open = notes_in_twos().execute(&tx);
                     let first = next(&mut open)$($await)*.expect("a first batch");
 
                     assert_eq!(titles(first.expect("it reads")), numbered(2));
@@ -254,11 +254,11 @@ macro_rules! rows_cases {
 
                 add(&tx, 1)$($await)*;
 
-                let six = ok(collect(tx.rows(notes_by::<3>()))$($await)*);
+                let six = ok(collect(notes_by::<3>().execute(&tx))$($await)*);
 
                 assert_eq!(six.iter().map(|b| b.len()).collect::<Vec<_>>(), [3, 3]);
                 tx.commit()$($await)*.expect("commit after the batches are gone");
-                assert_eq!(collect(e.rows(every_note()))$($await)*.len(), 6);
+                assert_eq!(collect(every_note().execute(&e))$($await)*.len(), 6);
             }
         }
     };

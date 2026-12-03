@@ -40,8 +40,8 @@ methods called on a concrete repository stay unboxed: they call
 in a `RepoFuture`.
 
 Streamed queries (`select::<E>().streamed()`, `.batches(size)`,
-`.batched::<N>()`) run through each mode's `Portal::rows`, which reads the
-result lazily as an `Iterator` or an `Unpin` `Stream` borrowing the
+`.batched::<N>()`) run with the same `query.execute(&tx)` as any other query
+(the prelude's `ExecuteRows`), on a `Portal`, which reads the result lazily as an `Iterator` or an `Unpin` `Stream` borrowing the
 executor. Drivers implement `Portal::cursor` and hold the connection's
 `tx::Gate` reading guard while a cursor lives, so other statements on it
 fail with `TxError::Busy` at once; a statement that already passed its
@@ -65,7 +65,7 @@ typed `ConflictError` before any backend sees the statement. See
 - `schema` is the dialect-free DDL model (tables, columns, keys, indexes)
   that migration plans hold, with builders from literals or entity metadata.
 - `fetch` holds the streamed item shapes (`Fetch`, `Batch`, `Rows`) and
-  the decoders (`Decode`, `DecodeStream`) every `Portal::rows` shares;
+  the decoders (`Decode`, `DecodeStream`) every streamed result shares;
   `portal` holds the two `Portal` traits and their forwarding.
 - `exec`, `tx`, `pool`, `security` are the runtime contracts. Each keeps its
   sync half in a `sync` submodule and its async half in an `asynchronous`

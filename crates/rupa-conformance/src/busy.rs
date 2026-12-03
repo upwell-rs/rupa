@@ -140,7 +140,7 @@ where
         until(|| gate.running() == 2);
 
         let reader = s.spawn(move || {
-            let mut open = exec.rows(notes());
+            let mut open = notes().execute(&exec);
             let first = open.next();
             let waited_for = answered
                 .recv_timeout(LOCK_DEADLINE)
