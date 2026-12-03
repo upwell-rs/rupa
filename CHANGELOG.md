@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-pre.3](https://github.com/upwell-rs/rupa/compare/v0.1.0-pre.2...v0.1.0-pre.3) - 2026-12-03
+
+### Added
+
+- *(core)* [**breaking**] typed row and stream errors ([#67](https://github.com/upwell-rs/rupa/pull/67)) ([#180](https://github.com/upwell-rs/rupa/pull/180))
+- *(query)* [**breaking**] stream query results through Portal::rows ([#67](https://github.com/upwell-rs/rupa/pull/67)) ([#173](https://github.com/upwell-rs/rupa/pull/173))
+- *(repo)* [**breaking**] RepoFuture, one dyn-compatible repository mode ([#33](https://github.com/upwell-rs/rupa/pull/33)) ([#172](https://github.com/upwell-rs/rupa/pull/172))
+- *(sqlx)* stream query results lazily, with DECLARE/FETCH batches on PostgreSQL ([#67](https://github.com/upwell-rs/rupa/pull/67)) ([#178](https://github.com/upwell-rs/rupa/pull/178))
+- *(sqlite,mysql)* stream query results lazily ([#67](https://github.com/upwell-rs/rupa/pull/67)) ([#177](https://github.com/upwell-rs/rupa/pull/177))
+- *(postgres)* stream query results lazily, with DECLARE/FETCH batches in transactions ([#67](https://github.com/upwell-rs/rupa/pull/67)) ([#176](https://github.com/upwell-rs/rupa/pull/176))
+
+### Fixed
+
+- *(query)* [**breaking**] refuse columns of a table a statement does not read ([#94](https://github.com/upwell-rs/rupa/pull/94)) ([#159](https://github.com/upwell-rs/rupa/pull/159))
+- *(drivers)* [**breaking**] statements fail Busy instead of waiting behind a stream ([#67](https://github.com/upwell-rs/rupa/pull/67))
+
+### Other
+
+- *(repo)* #26 leftovers: sync RLS through repositories, shared async transactions ([#171](https://github.com/upwell-rs/rupa/pull/171))
+- [**breaking**] drivers, facade and tools on the mode modules ([#46](https://github.com/upwell-rs/rupa/pull/46)) ([#169](https://github.com/upwell-rs/rupa/pull/169))
+- *(core)* [**breaking**] sync and asynchronous mode modules ([#46](https://github.com/upwell-rs/rupa/pull/46)) ([#167](https://github.com/upwell-rs/rupa/pull/167))
+
 ## [0.1.0-pre.2](https://github.com/upwell-rs/rupa/compare/v0.1.0-pre.1...v0.1.0-pre.2) - 2026-12-02
 
 ### Added

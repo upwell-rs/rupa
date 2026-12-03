@@ -6,7 +6,7 @@ members = ["crates/*", "examples/migrations/*"]
 # Lockstep versioning: every published member shares this version, and a
 # release PR moves it and the `=x.y.z` pins below together (release-plz.toml).
 # 0.0.0 means never released; the first release PR sets the first version.
-version = "0.1.0-pre.2"
+version = "0.1.0-pre.3"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -16,21 +16,21 @@ keywords = ["database", "sql", "orm", "repository", "persistence"]
 categories = ["database"]
 
 [workspace.dependencies]
-rupa-migrate = { path = "crates/rupa-migrate", version = "=0.1.0-pre.2" }
-rupa-build = { path = "crates/rupa-build", version = "=0.1.0-pre.2" }
+rupa-migrate = { path = "crates/rupa-migrate", version = "=0.1.0-pre.3" }
+rupa-build = { path = "crates/rupa-build", version = "=0.1.0-pre.3" }
 sha2 = "0.11"
 # Intra-workspace crates are pinned exactly: macros emit paths into rupa-core's
 # hidden API, so mismatched versions must be impossible to resolve.
-rupa-core = { path = "crates/rupa-core", version = "=0.1.0-pre.2", default-features = false }
-rupa-macros = { path = "crates/rupa-macros", version = "=0.1.0-pre.2" }
-rupa-sql = { path = "crates/rupa-sql", version = "=0.1.0-pre.2" }
-rupa-dsl-std = { path = "crates/rupa-dsl-std", version = "=0.1.0-pre.2" }
-rupa-driver-tokio-postgres = { path = "crates/rupa-driver-tokio-postgres", version = "=0.1.0-pre.2", default-features = false }
-rupa-driver-postgres = { path = "crates/rupa-driver-postgres", version = "=0.1.0-pre.2", default-features = false }
-rupa-driver-rusqlite = { path = "crates/rupa-driver-rusqlite", version = "=0.1.0-pre.2", default-features = false }
-rupa-driver-mysql = { path = "crates/rupa-driver-mysql", version = "=0.1.0-pre.2", default-features = false }
-rupa-driver-sqlx = { path = "crates/rupa-driver-sqlx", version = "=0.1.0-pre.2", default-features = false }
-rupa-driver-memory = { path = "crates/rupa-driver-memory", version = "=0.1.0-pre.2", default-features = false }
+rupa-core = { path = "crates/rupa-core", version = "=0.1.0-pre.3", default-features = false }
+rupa-macros = { path = "crates/rupa-macros", version = "=0.1.0-pre.3" }
+rupa-sql = { path = "crates/rupa-sql", version = "=0.1.0-pre.3" }
+rupa-dsl-std = { path = "crates/rupa-dsl-std", version = "=0.1.0-pre.3" }
+rupa-driver-tokio-postgres = { path = "crates/rupa-driver-tokio-postgres", version = "=0.1.0-pre.3", default-features = false }
+rupa-driver-postgres = { path = "crates/rupa-driver-postgres", version = "=0.1.0-pre.3", default-features = false }
+rupa-driver-rusqlite = { path = "crates/rupa-driver-rusqlite", version = "=0.1.0-pre.3", default-features = false }
+rupa-driver-mysql = { path = "crates/rupa-driver-mysql", version = "=0.1.0-pre.3", default-features = false }
+rupa-driver-sqlx = { path = "crates/rupa-driver-sqlx", version = "=0.1.0-pre.3", default-features = false }
+rupa-driver-memory = { path = "crates/rupa-driver-memory", version = "=0.1.0-pre.3", default-features = false }
 
 proc-macro2 = "1"
 quote = "1"
