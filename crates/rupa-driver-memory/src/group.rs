@@ -12,12 +12,17 @@ use crate::eval::{Scope, compare, eval, keeps};
 use crate::table::{JoinScope, JoinedRow, Sources};
 
 /// What a select yields a row for: a source row, or a group of them.
+///
+/// A group is boxed so a unit is the size of a row: an ungrouped select's
+/// rows then become units in place, without allocating.
 pub(crate) enum Unit<'a> {
     /// A row of an ungrouped select.
     Row(JoinedRow<'a>),
     /// A group of a grouped select.
-    Group(Vec<JoinedRow<'a>>),
+    Group(Box<[JoinedRow<'a>]>),
 }
+
+const _: () = assert!(size_of::<Unit<'_>>() == size_of::<JoinedRow<'_>>());
 
 /// The expressions of a unit, with the window aggregates' row count.
 pub(crate) struct UnitScope<'s, 'a> {
@@ -105,7 +110,7 @@ pub(crate) fn units<'a>(
 
     let mut kept = Vec::with_capacity(groups.len());
     for (_, rows) in groups {
-        let unit = Unit::Group(rows);
+        let unit = Unit::Group(rows.into_boxed_slice());
         let scope = UnitScope {
             sources,
             unit: &unit,
