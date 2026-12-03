@@ -322,10 +322,30 @@ impl Ctx<'_> {
         })
     }
 
-    /// A node used as a boolean condition.
+    /// A `$param` used as a whole condition: a filter (`#[derive(Filter)]`),
+    /// borrowed. In a join it reads every entity's columns from that
+    /// entity's source.
+    fn filter_param(&mut self, p: &Ident) -> syn::Result<TokenStream> {
+        let ms = respan(self.ms, p.span());
+
+        self.param(p)?;
+
+        Ok(match &self.fields {
+            Fields::Entity(_) => quote_spanned!(p.span()=> #ms::Filter::condition(&#p)),
+            Fields::Known(sources, _) | Fields::Sources(sources) => {
+                quote_spanned!(p.span()=> #ms::JoinFilter::condition_over(&#p, &#sources))
+            }
+        })
+    }
+
+    /// A node used as a boolean condition. A `$param` is a filter.
     pub fn cond(&mut self, e: &Expr) -> syn::Result<TokenStream> {
         let span = e.span();
         let ms = self.ms.clone();
+        if let Expr::Param(p) = e {
+            return self.filter_param(p);
+        }
+
         match self.lower(e)? {
             Gen::Cond(t) | Gen::Column(t) => {
                 Ok(quote_spanned!(span=> #ms::IntoCondition::into_condition(#t)))

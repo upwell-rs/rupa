@@ -12,6 +12,7 @@ use std::marker::PhantomData;
 use std::ops::Not;
 
 use crate::column::{Column, IsJson, JsonKind, Scalar};
+use crate::filter::{always, is_always};
 use crate::ir::{BinOp, ColumnRef, Direction, DslCall, DslFnDef, ExprNode, PathSeg, UnOp};
 use crate::order::Order;
 use crate::scope::{Free, Merge, Merged, Unscoped};
@@ -458,19 +459,33 @@ impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
 }
 
 impl<T: ScalarColumn<Base = bool>, S> Expr<T, S> {
-    /// `self AND rhs`.
+    /// `self AND rhs`. An empty [filter](crate::filter)'s `TRUE` on either
+    /// side leaves the other.
     pub fn and<R: IntoExpr<bool>>(self, rhs: R) -> Expr<bool, Merged<S, R::Scope>>
     where
         S: Merge<R::Scope>,
     {
-        binary(BinOp::And, self.node, rhs.into_node())
+        let rhs = rhs.into_node();
+
+        match (is_always(&self.node), is_always(&rhs)) {
+            (true, _) => Expr::from_node(rhs),
+            (_, true) => Expr::from_node(self.node),
+            _ => binary(BinOp::And, self.node, rhs),
+        }
     }
-    /// `self OR rhs`.
+    /// `self OR rhs`. An empty [filter](crate::filter)'s `TRUE` on either
+    /// side makes the whole condition `TRUE`.
     pub fn or<R: IntoExpr<bool>>(self, rhs: R) -> Expr<bool, Merged<S, R::Scope>>
     where
         S: Merge<R::Scope>,
     {
-        binary(BinOp::Or, self.node, rhs.into_node())
+        let rhs = rhs.into_node();
+
+        if is_always(&self.node) || is_always(&rhs) {
+            return Expr::from_node(always());
+        }
+
+        binary(BinOp::Or, self.node, rhs)
     }
 }
 

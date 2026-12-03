@@ -65,7 +65,7 @@ note: required by a bound in `rupa_core::Expr::<T, S>::and`
   --> src/expr.rs
    |
    | impl<T: ScalarColumn<Base = bool>, S> Expr<T, S> {
-   |     /// `self AND rhs`.
+...
    |     pub fn and<R: IntoExpr<bool>>(self, rhs: R) -> Expr<bool, Merged<S, R::Scope>>
    |     where
    |         S: Merge<R::Scope>,

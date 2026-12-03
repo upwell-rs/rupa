@@ -168,6 +168,24 @@ the group (`ErrorKind::Constraint(_)`) unless you need the exact cause. The
 constraint, table and column the database named come from `constraint()`,
 `table()` and `column()`.
 
+Search screens with optional criteria derive a filter: each set field adds
+its condition, each unset one adds nothing, and the struct goes straight into
+a query. See [filters and pagination](docs/filters.md).
+
+```rust
+#[derive(Default, Filter)]
+#[filter(entity = User)]
+pub struct UserFilter {
+    #[filter(ilike = email)]
+    pub email: Option<String>,
+    #[filter(is_in = id)]
+    pub ids: Option<Vec<i64>>,
+}
+
+#[query(filter = $filter && active == true, order_by = id)]
+fn search(filter: &UserFilter) -> Vec<User>;
+```
+
 See [rupa, Diesel and SeaORM](docs/comparison.md) for the same tasks side by
 side, with what each does better.
 

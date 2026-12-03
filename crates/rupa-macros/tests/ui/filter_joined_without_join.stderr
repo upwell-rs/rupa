@@ -1,0 +1,45 @@
+error[E0277]: `ByAuthor` is not a filter over one table
+  --> tests/ui/filter_joined_without_join.rs:14:19
+   |
+14 | #[query(filter = $filter)]
+   |                   ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `rupa::Filter` is not implemented for `ByAuthor`
+  --> tests/ui/filter_joined_without_join.rs:10:1
+   |
+10 | pub struct ByAuthor {
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: derive `Filter` for a struct of `Option` fields; a filter with fields of joined entities works only in a query with those joins
+help: the trait `rupa::Filter` is implemented for `&F`
+  --> $WORKSPACE/crates/rupa-core/src/filter.rs
+   |
+   | impl<F: Filter + ?Sized> Filter for &F {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `&ByAuthor` to implement `rupa::Filter`
+
+error[E0277]: `&ByAuthor` cannot be used as an expression of type `bool`
+  --> tests/ui/filter_joined_without_join.rs:18:38
+   |
+18 |     let _ = select::<Book>().filter(&filter);
+   |                              ------  ^^^^^^ expected a `bool` value, column or expression
+   |                              |
+   |                              required by a bound introduced by this call
+   |
+help: the trait `rupa::Filter` is not implemented for `ByAuthor`
+  --> tests/ui/filter_joined_without_join.rs:10:1
+   |
+10 | pub struct ByAuthor {
+   | ^^^^^^^^^^^^^^^^^^^
+help: the trait `rupa::Filter` is implemented for `&F`
+  --> $WORKSPACE/crates/rupa-core/src/filter.rs
+   |
+   | impl<F: Filter + ?Sized> Filter for &F {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `&ByAuthor` to implement `IntoExpr<bool>`
+note: required by a bound in `SelectBuilder::<E>::filter`
+  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+   |
+   | impl<E: Entity> SelectBuilder<E> {
+...
+   |     pub fn filter(mut self, cond: impl IntoExpr<bool, Scope: Within<E>>) -> Self {
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SelectBuilder::<E>::filter`

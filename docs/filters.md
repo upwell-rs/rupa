@@ -1,0 +1,125 @@
+# Filters and pagination
+
+Search screens take a handful of optional criteria. Each set criterion adds a
+condition and each unset one adds nothing. `#[derive(Filter)]` turns a struct
+of `Option` fields into that condition, typed against the entity's columns.
+
+## Deriving a filter
+
+```rust
+use rupa::prelude::*;
+
+#[derive(Debug, Default, Filter)]
+#[filter(entity = Book)]
+pub struct BookFilter {
+    #[filter(eq = Book::author_id)]
+    pub author: Option<i64>,
+    #[filter(ilike = title)]                      // a field of `Book`
+    pub title: Option<String>,
+    #[filter(is_in = status)]                     // empty list: no condition
+    pub statuses: Option<Vec<Status>>,
+    #[filter(is_in = tag, empty = match_none)]    // empty list: no row
+    pub tags: Option<Vec<String>>,
+    #[filter(is_null = retired_at)]               // Some(true): IS NULL
+    pub in_print: Option<bool>,
+    #[filter(with = published_in)]                // any condition
+    pub year: Option<i32>,
+    #[filter(flatten)]                            // a nested filter
+    pub pages: PageRange,
+}
+
+fn published_in(year: &i32) -> Expr<bool, Book> {
+    Book::YEAR.eq(*year)
+}
+```
+
+`#[filter(entity = E)]` names the entity, and every field names its operator.
+Nothing is inferred from field names.
+
+| Operator | Condition | Field type |
+|---|---|---|
+| `eq`, `ne`, `lt`, `lte`, `gt`, `gte` | `column op value` | `Option<T>`, `T` comparable with the column |
+| `like`, `ilike` | `column LIKE value`, case-insensitive for `ilike` | `Option<String>` |
+| `is_in` | `column IN (..)` | `Option<impl IntoIterator>` of comparable values |
+| `is_null` | `IS NULL` when `true`, `IS NOT NULL` when `false` | `Option<bool>` |
+| `with = path::to::fn` | what `fn(&T) -> impl IntoExpr<bool>` returns | `Option<T>` |
+| `flatten` | the nested filter's condition | a filter, or an `Option` of one |
+
+The column is written `Entity::field`, or just `field` for a field of the
+filter's entity. A value of the wrong type, an unknown column, a missing
+operator and a field that is not an `Option` are compile errors. `ilike` is
+`rupa-dsl-std`'s `ilike`: native `ILIKE` on PostgreSQL, `LOWER(..) LIKE
+LOWER(..)` elsewhere.
+
+### Empty lists
+
+An empty `is_in` list is treated as absent by default, so a search form with
+no status ticked shows every status. `empty = match_none` makes it match no
+row instead (`IN ()` is rendered as `FALSE`), for lists that restrict, such as
+the ids a user may see.
+
+### What an empty filter is
+
+The set fields' conditions are ANDed in field order. A filter with no field
+set is no condition: `TRUE`, which every builder leaves out of the `WHERE`
+clause. `AND` treats it as its identity and `OR` with it is `TRUE`, so an
+empty filter ORed with another condition matches every row. That is the same
+as an empty `AND`. An empty filter in a `delete` or `update` matches every
+row.
+
+## Using a filter
+
+A filter over one entity is a boolean expression of that entity
+(`&BookFilter: IntoExpr<bool>`), so every statement takes it:
+
+```rust
+let books = select::<Book>().filter(&filter).order_by(Book::ID.asc()).all();
+let either = select::<Book>().filter(filter.condition().or(Book::FEATURED.eq(true)));
+let maybe = select::<Book>().filter_opt(search.then(|| Book::TITLE.like(pattern)));
+```
+
+`filter_opt(None)` adds nothing, and `filter_opt(Some(c))` is `filter(c)`.
+
+In `#[query]`, a `$parameter` used as a whole condition is a filter. It is
+borrowed and ANDed with the rest:
+
+```rust
+#[query(filter = $filter && published == true, order_by = id)]
+fn search(filter: &BookFilter) -> Vec<Book>;
+```
+
+## Filters over joins
+
+A field may read a joined entity's column (`#[filter(eq = Author::name)]`).
+Such a filter is a join filter: it implements only `JoinFilter`, and it works
+only where every entity it reads is joined. A filter used without the join it
+needs is a compile error.
+
+```rust
+#[derive(Debug, Default, Filter)]
+#[filter(entity = Book)]
+pub struct ByAuthor {
+    #[filter(eq = Author::name)]
+    pub author_name: Option<String>,
+    #[filter(flatten)]
+    pub book: Option<BookFilter>,
+}
+
+let rows = select::<Book>()
+    .inner_join_on::<Author>(rupa::on!(Author::id == Book::author_id))
+    .filter_by(&by_author)
+    .all();
+
+#[query(inner_join = Author on Author::id == Book::author_id, filter = $filter)]
+fn by_author(filter: &ByAuthor) -> Vec<(Book, Author)>;
+```
+
+Each column is read from its entity's source in the join, found by type.
+Every derived filter is also a join filter, so a plain `BookFilter` works in a
+join of `Book` too. An entity joined twice (a self-join) is ambiguous; filter
+such a join with conditions over the source handles instead.
+
+A `with` function's condition reads its entity's columns without a source, so
+a filter with a `with` field works in a join only when its entity is the
+join's first source. A plain filter cannot flatten a join filter; derive the
+outer filter with the joined field instead.

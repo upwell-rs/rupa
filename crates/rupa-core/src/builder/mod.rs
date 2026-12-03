@@ -21,7 +21,13 @@ pub use upsert::{Assignment, ColumnSet, IntoAssignments, OnConflictBuilder, Upse
 #[doc(hidden)]
 pub use upsert::{UpsertEntity, upsert_entity};
 
+/// ANDs `cond` onto `filter`. An empty [filter](crate::filter)'s `TRUE`
+/// adds nothing.
 pub(crate) fn and_filter(filter: &mut Option<ExprNode>, cond: ExprNode) {
+    if crate::filter::is_always(&cond) {
+        return;
+    }
+
     *filter = Some(match filter.take() {
         None => cond,
         Some(prev) => ExprNode::Binary(BinOp::And, Box::new(prev), Box::new(cond)),

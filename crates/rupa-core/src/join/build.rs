@@ -10,6 +10,7 @@ use crate::builder::{SelectBuilder, and_filter, count_param};
 use crate::column::Column;
 use crate::entity::{Entity, FromRow};
 use crate::expr::Expr;
+use crate::filter::JoinFilter;
 use crate::ir::{ColumnRef, ExprNode, FromClause, Join, JoinKind, Select, SourceId, Statement};
 use crate::order::Order;
 use crate::query::{Expect, Query, RowsResult};
@@ -251,6 +252,26 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     /// Adds a condition over the sources; repeated calls are ANDed.
     pub fn filter(mut self, cond: impl JoinCondition<S, S::First>) -> Self {
         and_filter(&mut self.select.filter, cond(S::handles()).into_node());
+        self
+    }
+
+    /// Adds `cond` when it is `Some`, like [`filter`](Self::filter); `None`
+    /// adds nothing.
+    pub fn filter_opt(self, cond: Option<impl JoinCondition<S, S::First>>) -> Self {
+        match cond {
+            Some(cond) => self.filter(cond),
+            None => self,
+        }
+    }
+
+    /// Adds a reusable [`JoinFilter`] (a `#[derive(Filter)]` struct): its
+    /// set fields' conditions over the sources, ANDed with the others. Each
+    /// field reads the one source of its entity.
+    pub fn filter_by<I>(mut self, filter: impl JoinFilter<S, I>) -> Self {
+        and_filter(
+            &mut self.select.filter,
+            filter.condition_over(&S::handles()).into_node(),
+        );
         self
     }
 

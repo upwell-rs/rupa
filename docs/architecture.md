@@ -710,7 +710,9 @@ source. A plain handle names the first source, so a joined entity's column
 used without its source handle is refused before the query runs (see
 `Statement::check_sources` above). Rows decode into tuples (`join/decode.rs`) or a `#[derive(Joined)]`
 struct (`join/merged.rs`). Declared relations (`#[column(references = ..)]`)
-let `join::<B>()` infer the condition (`join/relation.rs`).
+let `join::<B>()` infer the condition (`join/relation.rs`). A derived
+`JoinFilter` (`filter.rs`) reads each column through the source of its
+entity, found by type (`Has<E, At<P>>`), the way `on!` does.
 
 ## Upserts
 

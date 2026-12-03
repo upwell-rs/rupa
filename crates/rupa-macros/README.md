@@ -4,7 +4,7 @@
 
 Derive and attribute macros: `#[derive(Entity)]` with its entity capabilities,
 the write-shape derives `#[derive(Insertable)]` and `#[derive(Updatable)]`,
-`#[derive(Joined)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
+`#[derive(Joined)]`, `#[derive(Filter)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
 `#[rupa::dsl::function]`. A DSL function may take type parameters with
 defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
 builder, and its one lowering runs at the defaults. The generated builder
@@ -137,6 +137,16 @@ declares an upsert method, with at most 8 distinct fields in `on` or
 unless `entity = T` names it, as a companion struct must. See
 `docs/upserts.md`.
 
+`#[derive(Filter)]` on a struct of `Option` fields, with
+`#[filter(entity = E)]`, implements `Filter` and `IntoExpr<bool>` (for `&T`)
+in `E`'s scope, and `JoinFilter` for any join whose sources hold every entity
+its fields read. A field with a joined entity's column (`eq = Author::name`)
+makes it a join filter only. Each field names its operator (`eq`, `ne`, `lt`,
+`lte`, `gt`, `gte`, `like`, `ilike`, `is_in` with `empty = absent |
+match_none`, `is_null`, `with = path`, `flatten`); an unset field adds no
+condition, and a filter with none set is `TRUE`. In `#[query]`, a `$param`
+used as a whole condition is such a filter, borrowed. See `docs/filters.md`.
+
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes
 and comments. Backslashes immediately before a closing or escaped quote are
 rejected because their meaning depends on the database and session settings.
@@ -145,7 +155,7 @@ Bind such values as parameters, or use SQL's doubled quotes for literal quotes.
 ## Internal role
 
 - `model` reads entity attributes; `entity`, `capability` (the write
-  shapes) and `joined` emit the derives; `capability` also parses and emits
+  shapes), `joined` and `filter` emit the derives; `capability` also parses and emits
   the entity capabilities named in `#[entity(..)]`.
 - `dsl` parses the filter grammar shared by `#[query]` and `on!`.
 - `query` turns a declared signature into a `Query<R>` builder expression
