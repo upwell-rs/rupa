@@ -27,7 +27,12 @@ fn a_decimal_too_precise_for_rust_decimal_is_refused_with_the_reason() {
         reason.is::<rupa_core::decimal::DecimalError>(),
         "the reason is the decimal parser's own error: {reason:?}"
     );
-    assert!(refused.source().is_some(), "the reason is the source");
+    assert!(
+        refused
+            .source()
+            .is_some_and(|source| source.is::<rupa_core::decimal::DecimalError>()),
+        "the parser's own error is the source"
+    );
     assert_eq!(
         refused.to_string(),
         format!(

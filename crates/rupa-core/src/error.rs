@@ -12,6 +12,7 @@ mod boxed;
 mod decode;
 mod kind;
 mod row;
+mod shared;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +20,7 @@ pub use boxed::DatabaseError;
 pub use decode::{DecodeError, DecodeReason};
 pub use kind::{ConflictKind, ConnectionKind, ConstraintKind, ErrorKind, TimeoutKind};
 pub use row::{RowError, RowSource};
+pub use shared::Shared;
 
 /// Rows or an affected-row count could not be shaped into the query's result
 /// type, or the query was refused before it ran ([`ResultError::Key`]).

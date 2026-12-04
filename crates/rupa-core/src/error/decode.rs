@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 use std::error::Error as StdError;
 use std::fmt;
-use std::sync::Arc;
 
+use super::Shared;
 use crate::binary::BytesTooLong;
 #[cfg(feature = "decimal")]
 use crate::decimal::DecimalError;
@@ -26,12 +26,13 @@ pub struct DecodeError {
 /// Why a value could not be decoded, as [`DecodeError::reason`] returns it.
 ///
 /// A variant that holds an error has it as its
-/// [`source`](StdError::source), the error itself rather than the `Arc`
-/// that keeps the reason `Clone`.
-#[derive(Debug, Clone)]
+/// [`source`](StdError::source): the error itself, not the [`Shared`] that
+/// keeps the reason `Clone`.
+#[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum DecodeReason {
     /// The value is of another SQL type than the field reads.
+    #[error("expected {expected:?}, got {found:?}")]
     Mismatch {
         /// The type the field reads.
         expected: SqlType,
@@ -39,16 +40,20 @@ pub enum DecodeReason {
         found: SqlType,
     },
     /// `NULL` for a field that is not optional.
+    #[error("expected {expected:?}, got NULL")]
     Null {
         /// The type the field reads.
         expected: SqlType,
     },
     /// Text longer than its [`VarChar`](crate::varchar::VarChar) allows.
-    TextTooLong(TooLong),
+    #[error("{0}")]
+    TextTooLong(#[source] TooLong),
     /// Bytes longer than their [`VarBinary`](crate::binary::VarBinary)
     /// allows.
-    BytesTooLong(BytesTooLong),
+    #[error("{0}")]
+    BytesTooLong(#[source] BytesTooLong),
     /// Bytes of another length than an `[u8; N]` field holds.
+    #[error("expected exactly {expected} bytes, got {len}")]
     BytesLength {
         /// The field's length, `N`.
         expected: usize,
@@ -59,14 +64,18 @@ pub enum DecodeReason {
     /// [`Decimal<P, S>`](crate::decimal::Decimal): too many digits before
     /// or after the point.
     #[cfg(feature = "decimal")]
-    Decimal(DecimalError),
+    #[error("{0}")]
+    Decimal(#[source] DecimalError),
     /// A JSON document that does not deserialize into the field's type.
-    Json(Arc<serde_json::Error>),
+    #[error("{0}")]
+    Json(#[source] Shared<serde_json::Error>),
     /// A [`ScalarColumn`](crate::value::ScalarColumn) implementation refused
     /// the value with its own error ([`DecodeError::other`]).
-    Other(Arc<dyn StdError + Send + Sync>),
+    #[error("{0}")]
+    Other(#[source] Shared<dyn StdError + Send + Sync>),
     /// A [`ScalarColumn`](crate::value::ScalarColumn) implementation refused
     /// the value with a message ([`DecodeError::new`]).
+    #[error("{0}")]
     Message(Cow<'static, str>),
 }
 
@@ -80,7 +89,7 @@ impl DecodeError {
     /// The value was refused with `source`, which
     /// [`source`](StdError::source) returns.
     pub fn other(source: impl StdError + Send + Sync + 'static) -> Self {
-        Self::from(DecodeReason::Other(Arc::new(source)))
+        Self::from(DecodeReason::Other(Shared::erase(source)))
     }
 
     /// `got` is not a value of the `expected` type. Only `got`'s type is
@@ -149,7 +158,7 @@ impl From<DecimalError> for DecodeError {
 
 impl From<serde_json::Error> for DecodeError {
     fn from(error: serde_json::Error) -> Self {
-        Self::from(DecodeReason::Json(Arc::new(error)))
+        Self::from(DecodeReason::Json(Shared::new(error)))
     }
 }
 
@@ -167,45 +176,6 @@ impl fmt::Display for DecodeError {
 impl StdError for DecodeError {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         self.reason.source()
-    }
-}
-
-impl fmt::Display for DecodeReason {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            DecodeReason::Mismatch { expected, found } => {
-                write!(f, "expected {expected:?}, got {found:?}")
-            }
-            DecodeReason::Null { expected } => write!(f, "expected {expected:?}, got NULL"),
-            DecodeReason::TextTooLong(error) => fmt::Display::fmt(error, f),
-            DecodeReason::BytesTooLong(error) => fmt::Display::fmt(error, f),
-            DecodeReason::BytesLength { expected, len } => {
-                write!(f, "expected exactly {expected} bytes, got {len}")
-            }
-            #[cfg(feature = "decimal")]
-            DecodeReason::Decimal(error) => fmt::Display::fmt(error, f),
-            DecodeReason::Json(error) => fmt::Display::fmt(error, f),
-            DecodeReason::Other(error) => fmt::Display::fmt(error, f),
-            DecodeReason::Message(message) => f.write_str(message),
-        }
-    }
-}
-
-/// The error the reason holds, unwrapped from its `Arc`.
-impl StdError for DecodeReason {
-    fn source(&self) -> Option<&(dyn StdError + 'static)> {
-        match self {
-            DecodeReason::TextTooLong(error) => Some(error),
-            DecodeReason::BytesTooLong(error) => Some(error),
-            #[cfg(feature = "decimal")]
-            DecodeReason::Decimal(error) => Some(error),
-            DecodeReason::Json(error) => Some(&**error),
-            DecodeReason::Other(error) => Some(&**error),
-            DecodeReason::Mismatch { .. }
-            | DecodeReason::Null { .. }
-            | DecodeReason::BytesLength { .. }
-            | DecodeReason::Message(_) => None,
-        }
     }
 }
 
