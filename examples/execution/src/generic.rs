@@ -40,12 +40,8 @@ pub async fn run(dir: &crate::Scratch) -> Result<()> {
     let database = Database::new(async_pool.clone());
 
     section("generic code over C: Connection");
-    raw().sql(SCHEMA).execute::<u64>().execute(&sync_pool)?;
-    raw()
-        .sql(SCHEMA)
-        .execute::<u64>()
-        .execute(&async_pool)
-        .await?;
+    raw().sql(SCHEMA).affected().execute(&sync_pool)?;
+    raw().sql(SCHEMA).affected().execute(&async_pool).await?;
     println!(
         "  sync pool (now(..)):        {} note(s)",
         now(add_and_count(&sync_pool, &note(1, "sync")))?

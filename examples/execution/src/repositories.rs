@@ -186,7 +186,7 @@ pub fn on_rusqlite(url: &str) -> Result<()> {
     let pool = SyncSqlitePool::connect(&rupa::DbConfig::new(url))?;
 
     section("one #[repository] on three drivers");
-    raw().sql(SQLITE_SCHEMA).execute::<u64>().execute(&pool)?;
+    raw().sql(SQLITE_SCHEMA).affected().execute(&pool)?;
     now(tour("rusqlite pool, now(..)", &TasksRepo::new(&pool)))
 }
 
@@ -194,11 +194,7 @@ pub fn on_rusqlite(url: &str) -> Result<()> {
 pub async fn on_sqlx(url: &str) -> Result<()> {
     let pool = SqlitePool::connect(&rupa::DbConfig::new(url)).await?;
 
-    raw()
-        .sql(SQLITE_SCHEMA)
-        .execute::<u64>()
-        .execute(&pool)
-        .await?;
+    raw().sql(SQLITE_SCHEMA).affected().execute(&pool).await?;
     tour("sqlx pool, .await", &TasksRepo::new(&pool)).await
 }
 
@@ -208,6 +204,6 @@ pub async fn on_sqlx(url: &str) -> Result<()> {
 pub fn on_postgres(url: &str) -> Result<()> {
     let pool = PgPool::connect(&DbConfig::new(url).max_connections(1))?;
 
-    raw().sql(POSTGRES_SCHEMA).execute::<u64>().execute(&pool)?;
+    raw().sql(POSTGRES_SCHEMA).affected().execute(&pool)?;
     now(tour("postgres pool, now(..)", &TasksRepo::new(&pool)))
 }

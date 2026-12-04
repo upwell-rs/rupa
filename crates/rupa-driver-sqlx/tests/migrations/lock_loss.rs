@@ -33,12 +33,7 @@ pub(crate) fn run<DB: Backend>(
 
     let mut session = target.connect();
     let applied = target.block_on(session.apply(&catalog));
-    let reused = target.block_on(
-        rupa::raw()
-            .sql("SELECT 1")
-            .execute::<u64>()
-            .execute(&session),
-    );
+    let reused = target.block_on(rupa::raw().sql("SELECT 1").affected().execute(&session));
 
     assert!(
         applied.is_err(),

@@ -39,7 +39,7 @@ pub async fn run_script<E: Executor>(e: &E, script: &'static str) {
     for statement in script.statements() {
         raw()
             .sql(statement)
-            .execute::<u64>()
+            .affected()
             .execute(e)
             .await
             .unwrap_or_else(|err| panic!("DDL `{statement}` failed: {err}"));

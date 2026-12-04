@@ -411,7 +411,7 @@ fn registry_builds_a_pool_from_config() {
     pollster::block_on(
         raw()
             .sql("CREATE TABLE t (x INTEGER)")
-            .execute::<u64>()
+            .affected()
             .execute(&db),
     )
     .unwrap();

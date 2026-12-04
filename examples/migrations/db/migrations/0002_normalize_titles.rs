@@ -31,7 +31,7 @@ impl<S: Session> Migration<S> for NormalizeTitles {
                 .bind(title)
                 .sql(" WHERE id = ")
                 .bind(note.id)
-                .execute::<u64>()
+                .affected()
                 .execute(context)?;
         }
 

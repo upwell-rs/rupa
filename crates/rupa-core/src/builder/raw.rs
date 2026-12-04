@@ -56,11 +56,16 @@ impl RawBuilder {
         Query::new(Statement::Raw(self.raw), R::EXPECT)
     }
 
-    /// Finishes as a row-modifying query.
+    /// Finishes as an affected-row result (`u64` or `bool`).
     ///
-    /// Name `R` here (`.execute::<u64>()`) or in the query's own type:
+    /// Name `R` here (`.build::<bool>()`) or in the query's own type:
     /// `query.execute` can't infer it from how its result is used.
-    pub fn execute<R: AffectedResult>(self) -> Query<R> {
+    pub fn build<R: AffectedResult>(self) -> Query<R> {
         Query::new(Statement::Raw(self.raw), Expect::Affected)
+    }
+
+    /// Finishes, returning the number of affected rows.
+    pub fn affected(self) -> Query<u64> {
+        self.build()
     }
 }

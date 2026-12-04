@@ -93,7 +93,7 @@ async fn seed(db: &Database, ddl: &'static str, grammar: Grammar) {
     for statement in Script::parse(ddl, grammar).unwrap().statements() {
         raw()
             .sql(statement)
-            .execute::<u64>()
+            .affected()
             .execute(&conn)
             .await
             .unwrap();

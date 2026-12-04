@@ -33,7 +33,7 @@ impl<S: Session> Migration<S> for AddSlugs {
                 .bind(slug::slugify(&note.title))
                 .sql(" WHERE id = ")
                 .bind(note.id)
-                .execute::<u64>()
+                .affected()
                 .execute(context)?;
         }
 

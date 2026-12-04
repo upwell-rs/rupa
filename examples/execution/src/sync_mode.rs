@@ -36,7 +36,7 @@ pub fn run(url: &str) -> Result<()> {
 /// it and returns it. `query.execute(&pool)` is the typed entry point, and returns
 /// the result directly in sync mode.
 fn pool_runs_queries(pool: &SqlitePool) -> Result<()> {
-    raw().sql(SCHEMA).execute::<u64>().execute(pool)?;
+    raw().sql(SCHEMA).affected().execute(pool)?;
 
     let added = insert::<Note>()
         .value(&note(1, "from the pool"))

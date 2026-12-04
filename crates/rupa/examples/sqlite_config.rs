@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let db = rupa::connect(&config).await?;
         raw()
             .sql("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
-            .execute::<u64>()
+            .affected()
             .execute(&db)
             .await?;
         insert::<Note>()

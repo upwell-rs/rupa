@@ -358,8 +358,8 @@ mode is inferred in generic code too, once the result type is known. It
 must be known before `execute`: with `R` still open, a buffered and the
 streamed impl both fit, and a `let n: u64` on the result doesn't choose
 between them (E0283). A builder whose result type is generic
-(`raw().execute()`, `.rows()`, `.returning()`, `.build()`) takes it named:
-`.execute::<u64>()`. The inherent `execute` this replaced inferred it,
+(`.rows()`, `.returning()`, `.build()`) takes it named:
+`.rows::<Vec<T>>()`. The inherent `execute` this replaced inferred it,
 because an inherent method wins method lookup before the result type is
 known. The erased executors
 (`BoxExecutor`, `Database`) and a dyn-compatible repository's `RepoFuture`

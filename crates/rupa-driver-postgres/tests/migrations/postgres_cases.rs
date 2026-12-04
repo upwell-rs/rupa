@@ -183,10 +183,7 @@ fn lost_advisory_lock_poisons_instead_of_committing(pg: &mut Pg) {
         "opaque bodies pass the grammar, the lock check refuses completion"
     );
     assert!(matches!(
-        rupa::raw()
-            .sql("SELECT 1")
-            .execute::<u64>()
-            .execute(&session),
+        rupa::raw().sql("SELECT 1").affected().execute(&session),
         Err(PgError::Migration(StateError::Poisoned))
     ));
     assert!(!pg.table_exists("marker"));
@@ -297,7 +294,7 @@ fn an_abandoned_pooled_session_is_discarded(pg: &mut Pg) {
     assert!(
         rupa::raw()
             .sql("SELECT 1")
-            .execute::<u64>()
+            .affected()
             .execute(&*replacement)
             .is_ok(),
         "the pool replaced the abandoned connection"

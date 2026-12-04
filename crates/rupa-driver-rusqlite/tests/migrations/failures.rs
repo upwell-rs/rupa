@@ -47,10 +47,7 @@ fn failed_commit_releases_sqlite_writer_lock_before_returning() {
     );
     assert!(
         matches!(
-            rupa::raw()
-                .sql("SELECT 1")
-                .execute::<u64>()
-                .execute(&connection),
+            rupa::raw().sql("SELECT 1").affected().execute(&connection),
             Err(SqliteError::Migration(StateError::Poisoned))
         ),
         "a poisoned migration connection refuses statements with a typed state error"
@@ -154,10 +151,7 @@ fn a_panicking_run_poisons_a_retained_session() {
     assert!(interrupted.is_err());
     assert!(
         matches!(
-            rupa::raw()
-                .sql("SELECT 1")
-                .execute::<u64>()
-                .execute(&session),
+            rupa::raw().sql("SELECT 1").affected().execute(&session),
             Err(SqliteError::Migration(StateError::Poisoned))
         ),
         "a retained session refuses use after a run unwound"

@@ -935,7 +935,7 @@ raw()
     .sql("INSERT INTO docs (terms) VALUES (CAST(CAST(")
     .bind(text)
     .sql(" AS text) AS tsvector))")
-    .execute::<u64>()
+    .affected()
     .execute(&conn)?;
 ```
 

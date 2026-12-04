@@ -186,7 +186,7 @@ crate::pool_executor!(sync, [] Shared, |_pool| &Postgres);
 
 /// A statement that affects one row on the fake.
 fn update() -> Query<u64> {
-    raw().sql("UPDATE notes SET pinned = TRUE").execute()
+    raw().sql("UPDATE notes SET pinned = TRUE").affected()
 }
 
 /// Page 6 of notes, two to a page: past the end, since the fake has none.
