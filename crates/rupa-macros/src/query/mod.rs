@@ -6,6 +6,7 @@
 //! ```text
 //! #[query(filter = <expr>, order_by = field [asc|desc], .., limit = n|$p, offset = n|$p)]
 //! #[query(order_by = .., page = $page)]               // Page: limit and offset
+//! #[query(order_by = .., after = $cursor, limit = n)]  // -> CursorPage<T>
 //! #[query(sql = "SELECT .. WHERE email = $email")]
 //! #[query(entity = Type, filter = ..)]        // when R does not name the entity (bool)
 //! #[query(left_join = Order on Order::user_id == User::id, filter = User::active)]
@@ -19,7 +20,8 @@
 //! whose first element is the first source) or a `#[derive(Joined)]` struct
 //! (which needs `entity = First`).
 //!
-//! Result types: `Vec<T>`, `Option<T>`, `T` (rows of entity `T`), `bool`
+//! Result types: `Vec<T>`, `Option<T>`, `T` (rows of entity `T`),
+//! `CursorPage<T>` (with `after`), `bool`
 //! (whether any row matches; needs `entity`). Raw SQL also takes `u64` and
 //! `bool` as affected-row results.
 
@@ -202,13 +204,57 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
             b = quote!(#b.page(#p));
         }
 
+        let cursor_page = single_generic(result, "CursorPage").is_some();
+
+        if let Some(after) = &attr.after {
+            if !cursor_page {
+                return Err(syn::Error::new(
+                    sig.result_span,
+                    "a query with `after` returns one page: `CursorPage<T>`",
+                ));
+            }
+
+            let c = ctx.param(after)?;
+            b = quote!(#b.after(#c));
+        }
+
         check_all_used(&ctx.used, sig)?;
         match shape {
             Shape::Bool => quote!(#b.exists()),
+            _ if cursor_page => cursor_page_body(ms, &entity, attr, sig, &b),
             _ => quote_spanned!(sig.result_span=> #b.build::<#result>()),
         }
     };
     Ok(body)
+}
+
+/// Finishes `builder` as a cursor page, asserting at compile time that the
+/// sort keys hold a unique key of `entity`.
+fn cursor_page_body(
+    ms: &TokenStream,
+    entity: &syn::Type,
+    attr: &QueryAttr,
+    sig: &Signature,
+    builder: &TokenStream,
+) -> TokenStream {
+    let fields = attr.order_by.iter().map(|k| k.field.to_string());
+
+    quote_spanned! {sig.result_span=>
+        {
+            const _: () = ::core::assert!(
+                #ms::unique_order(
+                    <#entity as #ms::Relation>::COLUMNS,
+                    <#entity as #ms::Relation>::ID_COLUMNS,
+                    <#entity as #ms::Relation>::UNIQUE_KEYS,
+                    &[#(#fields),*],
+                    true,
+                ),
+                "a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns",
+            );
+
+            #builder.cursor_page()
+        }
+    }
 }
 
 pub(crate) fn check_all_used(used: &BTreeSet<String>, sig: &Signature) -> syn::Result<()> {

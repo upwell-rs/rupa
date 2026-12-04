@@ -122,6 +122,8 @@ pub struct QueryAttr {
     /// `batches = n|$p`: the size of a streamed result's `Vec<T>` batches,
     /// with the key's span.
     pub batches: Option<(Count, Span)>,
+    /// `after = $cursor`: where a `CursorPage` starts.
+    pub after: Option<Ident>,
     pub sql: Option<LitStr>,
     pub entity: Option<Type>,
     /// `entity = T as name`: an alias for the first source of a join.
@@ -322,6 +324,7 @@ impl Parse for QueryAttr {
                 "offset" => attr.offset = Some(parse_count(input)?),
                 "page" => attr.page = Some(parse_param(input, "page")?),
                 "batches" => attr.batches = Some((parse_count(input)?, key.span())),
+                "after" => attr.after = Some(parse_param(input, "after")?),
                 "sql" => attr.sql = Some(input.parse()?),
                 "entity" => {
                     attr.entity = Some(input.parse()?);
@@ -357,7 +360,7 @@ impl Parse for QueryAttr {
                     return Err(syn::Error::new(
                         key.span(),
                         "unknown `query` key; expected `filter`, `inner_join`, `left_join`, `order_by`, `limit`, \
-                         `offset`, `page`, `batches`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
+                         `offset`, `page`, `after`, `batches`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
                     ));
                 }
             }
@@ -373,6 +376,7 @@ impl Parse for QueryAttr {
                 || attr.limit.is_some()
                 || attr.offset.is_some()
                 || attr.page.is_some()
+                || attr.after.is_some()
                 || !attr.joins.is_empty())
         {
             return Err(syn::Error::new(
@@ -386,6 +390,15 @@ impl Parse for QueryAttr {
             return Err(syn::Error::new(
                 page.span(),
                 "`page` gives the limit and the offset; drop `limit` and `offset`",
+            ));
+        }
+
+        if let Some(after) = &attr.after
+            && (attr.offset.is_some() || attr.page.is_some())
+        {
+            return Err(syn::Error::new(
+                after.span(),
+                "a cursor page starts after its cursor; it takes `limit`, not `offset` or `page`",
             ));
         }
 
@@ -414,6 +427,7 @@ pub(crate) fn validate_crud(attr: &QueryAttr) -> syn::Result<()> {
         || attr.limit.is_some()
         || attr.offset.is_some()
         || attr.page.is_some()
+        || attr.after.is_some()
         || attr.sql.is_some();
     let upsert = matches!(attr.crud, Some((Crud::Upsert, _)));
     if !upsert {

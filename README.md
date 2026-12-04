@@ -185,9 +185,13 @@ pub struct UserFilter {
 #[query(filter = $filter && active == true, order_by = id)]
 fn search(filter: &UserFilter) -> Vec<User>;
 
-#[query(filter = $filter, order_by = id, page = $page)]
-fn users_page(filter: &UserFilter, page: Page) -> Vec<User>;
+#[query(filter = $filter, order_by = id, after = $after, limit = 50)]
+fn next_users(filter: &UserFilter, after: Option<&Cursor>) -> CursorPage<User>;
 ```
+
+Pages come as `Page { limit, offset }` (`page = $p`), or as keyset cursors:
+a `CursorPage<T>` holds the rows and the opaque `Cursor` that starts the next
+page.
 
 See [rupa, Diesel and SeaORM](docs/comparison.md) for the same tasks side by
 side, with what each does better.

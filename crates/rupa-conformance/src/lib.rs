@@ -284,6 +284,8 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_filter_struct_fields,
         case_filter_struct_over_a_join,
         case_offset_pages,
+        case_cursor_pages,
+        case_foreign_and_altered_cursors_are_refused,
     );
     cases!(
         joins:

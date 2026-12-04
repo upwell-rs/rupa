@@ -43,6 +43,7 @@ pub(crate) fn shape_of(ret: &Type) -> Shape {
     } else {
         let entity = single_generic(ret, "Vec")
             .or_else(|| single_generic(ret, "Option"))
+            .or_else(|| single_generic(ret, "CursorPage"))
             .unwrap_or(ret)
             .clone();
         Shape::Rows {

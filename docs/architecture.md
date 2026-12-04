@@ -268,8 +268,11 @@ its future unboxed, and a call through the trait boxes only its own future
 
 ### 5. Decoding: rows to `R`
 
-`Outcome::decode` (`exec/mod.rs`) hands the cursor to
-`<Option<User> as QueryResult>::from_output` (`query.rs`), which takes at
+`Outcome::decode_for` (`exec/mod.rs`) hands the cursor to
+`<Option<User> as QueryResult>::from_output_in` (`query.rs`), which by default
+is `from_output`. A `CursorPage<T>` overrides it to read the query's keyset
+(`cursor.rs`), the sort keys whose values become the next cursor. `from_output`
+takes at
 most one row, errors on a second (`ResultError::TooManyRows`), and calls
 `User::from_row`. That reads each column by position as its `SqlType`
 (`Row::get`), and the driver converts its own value into a `Value`
@@ -716,8 +719,16 @@ entity, found by type (`Has<E, At<P>>`), the way `on!` does.
 
 ## Pages
 
-`Page` (`page.rs`) is a limit and an offset; `.page(page)` on the select and
-join builders sets both.
+`Page` (`page.rs`) is a limit and an offset. `.after(cursor)` and
+`.cursor_page()` (`builder/paging.rs`) resolve the `order_by` keys against
+the entity's columns (`Keyset` in `cursor.rs`), refuse an order without a
+unique key, and add the condition after the cursor's position: a row-value
+comparison (`ExprNode::RowCompare`) when every key shares a direction and none
+is nullable, otherwise an expanded `OR` chain that orders `NULL`s like
+PostgreSQL. The limit becomes `limit + 1`. A cursor that does not fit the
+query (`cursor/codec.rs` checks its checksum, then its fingerprint, count and
+types) leaves the query refused with `ResultError::Cursor`, as a refused key
+does.
 
 ## Upserts
 

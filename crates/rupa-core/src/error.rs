@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::cursor::CursorError;
 use crate::dialect::{Capability, DialectId};
 use crate::ir::{SourceId, TableRef};
 use crate::key::KeyError;
@@ -85,6 +86,10 @@ pub enum ResultError {
     /// `VarChar<N>` id), so the query was refused before it ran.
     #[error(transparent)]
     Key(#[from] KeyError),
+    /// A keyset-paginated query's cursor or sort keys were refused before
+    /// it ran, or a page's cursor could not be written.
+    #[error(transparent)]
+    Cursor(#[from] CursorError),
 }
 
 impl ResultError {

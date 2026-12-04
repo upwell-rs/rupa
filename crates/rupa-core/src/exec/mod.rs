@@ -35,7 +35,7 @@ use std::error::Error as StdError;
 use std::fmt;
 
 use crate::error::{DatabaseError, ErrorKind, ResultError, RowError};
-use crate::query::{Output, QueryResult};
+use crate::query::{Output, Query, QueryResult};
 use crate::row::RowCursor;
 
 #[cfg(feature = "async")]
@@ -59,6 +59,15 @@ impl Outcome {
         match self {
             Outcome::Rows(mut cursor) => R::from_output(Output::Rows(&mut *cursor)),
             Outcome::Affected(n) => R::from_output(Output::Affected(n)),
+        }
+    }
+
+    /// Shapes the outcome of `query` into its result type `R`, with what
+    /// the query knows about its result (a cursor page's sort keys).
+    pub fn decode_for<R: QueryResult>(self, query: &Query<R>) -> Result<R, ResultError> {
+        match self {
+            Outcome::Rows(mut cursor) => query.decode(Output::Rows(&mut *cursor)),
+            Outcome::Affected(n) => query.decode(Output::Affected(n)),
         }
     }
 }

@@ -20,6 +20,7 @@ pub mod chrono_text;
 pub mod column;
 pub mod config;
 pub mod connection;
+pub mod cursor;
 #[cfg(feature = "decimal")]
 pub mod decimal;
 pub mod dialect;
@@ -95,6 +96,7 @@ pub mod __macro_support {
     pub use crate::connection::{
         Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd, complete,
     };
+    pub use crate::cursor::unique_order;
     pub use crate::dialect::{
         Capability, CapabilityMarker, Dialect, DslAvailable, DynDialect, Supports, caps,
     };
@@ -156,6 +158,7 @@ pub use config::{DbConfig, PoolConfig};
 #[cfg(feature = "async")]
 pub use connection::PortalConnection;
 pub use connection::{Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd};
+pub use cursor::{Cursor, CursorError, CursorPage};
 #[cfg(feature = "decimal")]
 pub use decimal::{Decimal, DecimalError};
 pub use dialect::{
@@ -206,8 +209,8 @@ pub use varchar::{TooLong, VarChar};
 pub mod prelude {
     pub use crate::exec::ExecuteRows as _;
     pub use crate::{
-        Column, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr, Json, JsonKind, Page,
-        Query, Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get, insert, raw,
-        select, update,
+        Column, Cursor, CursorPage, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr,
+        Json, JsonKind, Page, Query, Relation, Scalar, Updatable, Upserted, bind, delete, excluded,
+        get, insert, raw, select, update,
     };
 }

@@ -65,7 +65,7 @@ impl<E: Executor + ?Sized, R: QueryResult> Completion<E, R> for Immediate {
 
         let outcome = engine.execute(query.statement(), query.expect())?;
 
-        Ok(outcome.decode()?)
+        Ok(outcome.decode_for(&query)?)
     }
 }
 

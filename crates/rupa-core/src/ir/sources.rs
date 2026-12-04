@@ -168,6 +168,10 @@ impl Sources<'_> {
                 self.expr(expr)?;
                 list.iter().try_for_each(|item| self.expr(item))
             }
+            ExprNode::RowCompare { left, right, .. } => left
+                .iter()
+                .chain(right)
+                .try_for_each(|item| self.expr(item)),
             ExprNode::Call(_, args) => args.iter().try_for_each(|arg| self.expr(arg)),
             ExprNode::Dsl(call) => call.args.iter().try_for_each(|arg| self.expr(arg)),
         }

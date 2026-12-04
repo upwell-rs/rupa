@@ -152,7 +152,7 @@ pub fn complete_dyn<R: QueryResult>(
 
     let outcome = connection.run_dyn(query.statement(), query.expect())?;
 
-    Ok(outcome.decode()?)
+    Ok(outcome.decode_for(&query)?)
 }
 
 /// Runs `query` on a borrowed connection, awaited. What generated repository
@@ -169,5 +169,5 @@ pub async fn complete_dyn_awaited<R: QueryResult>(
         .run_dyn(query.statement(), query.expect())
         .await?;
 
-    Ok(outcome.decode()?)
+    Ok(outcome.decode_for(&query)?)
 }

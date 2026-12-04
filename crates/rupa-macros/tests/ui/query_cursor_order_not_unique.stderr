@@ -1,0 +1,23 @@
+error: a cursor page starts after its cursor; it takes `limit`, not `offset` or `page`
+  --> tests/ui/query_cursor_order_not_unique.rs:12:51
+   |
+12 | #[query(order_by = score, order_by = id, after = $after, offset = 5)]
+   |                                                   ^^^^^
+
+error: a query with `after` returns one page: `CursorPage<T>`
+  --> tests/ui/query_cursor_order_not_unique.rs:16:42
+   |
+16 | fn not_a_page(after: Option<&Cursor>) -> Vec<Post>;
+   |                                          ^^^
+
+error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns
+ --> tests/ui/query_cursor_order_not_unique.rs:7:40
+  |
+7 | fn by_score(after: Option<&Cursor>) -> CursorPage<Post>;
+  |                                        ^^^^^^^^^^ evaluation of `by_score::_` failed here
+
+error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns
+  --> tests/ui/query_cursor_order_not_unique.rs:10:39
+   |
+10 | fn by_slug(after: Option<&Cursor>) -> CursorPage<Post>;
+   |                                       ^^^^^^^^^^ evaluation of `by_slug::_` failed here

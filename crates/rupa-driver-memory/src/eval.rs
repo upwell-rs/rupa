@@ -115,6 +115,7 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
 
             from_truth(if *negated { result.map(|b| !b) } else { result })
         }
+        ExprNode::RowCompare { op, left, right } => row_compare(scope, *op, left, right)?,
         ExprNode::JsonPath {
             column,
             path,
@@ -167,6 +168,51 @@ fn num(v: &Value) -> Option<Num> {
 /// Postgres orders NaN above all other values; total_cmp does too.
 ///
 /// Byte order, i.e. the "C" collation; see the crate docs.
+/// `(l1, l2, ..) op (r1, r2, ..)`: the first pair that differs decides, and
+/// a `NULL` met before one does makes the result `NULL`, as in SQL.
+fn row_compare(
+    scope: &dyn Scope,
+    op: BinOp,
+    left: &[ExprNode],
+    right: &[ExprNode],
+) -> Result<Value, MemoryError> {
+    if left.len() != right.len() {
+        return Err(MemoryError::Type(format!(
+            "a row of {} values compared with one of {}",
+            left.len(),
+            right.len()
+        )));
+    }
+
+    let mut ord = Ordering::Equal;
+
+    for (l, r) in left.iter().zip(right) {
+        let (a, b) = (eval(scope, l)?, eval(scope, r)?);
+
+        if a.is_null() || b.is_null() {
+            return Ok(null_bool());
+        }
+
+        ord = compare(&a, &b)?;
+
+        if ord != Ordering::Equal {
+            break;
+        }
+    }
+
+    Ok(Value::Bool(match op {
+        BinOp::Eq => ord == Ordering::Equal,
+        BinOp::Ne => ord != Ordering::Equal,
+        BinOp::Lt => ord == Ordering::Less,
+        BinOp::Le => ord != Ordering::Greater,
+        BinOp::Gt => ord == Ordering::Greater,
+        BinOp::Ge => ord != Ordering::Less,
+        BinOp::And | BinOp::Or | BinOp::Like => {
+            return Err(MemoryError::Type(format!("{op:?} on rows")));
+        }
+    }))
+}
+
 pub(crate) fn compare(a: &Value, b: &Value) -> Result<Ordering, MemoryError> {
     if let (Some(x), Some(y)) = (num(a), num(b)) {
         return Ok(match (x, y) {

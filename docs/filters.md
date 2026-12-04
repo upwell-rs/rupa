@@ -147,6 +147,52 @@ fn search(filter: &BookFilter, page: Page) -> Vec<Book>;
 
 Offset pages are only stable over an `order_by` that ends in a unique key,
 and the database still reads every skipped row. `page` replaces `limit` and
-`offset`; `#[query]` refuses them together. A page with the total row count
-(`Paged<T>`) needs window functions and comes later.
+`offset`; `#[query]` refuses them together.
 
+## Cursor pages
+
+A keyset cursor starts the next page after the last row of this one, so a
+deep page costs the same as the first and rows inserted meanwhile neither
+repeat nor go missing. `.after(cursor)` and `.limit(n)` on a builder, then
+`.cursor_page()`, give a `Query<CursorPage<T>>`; in `#[query]`, `after =
+$cursor` with `limit` and a `CursorPage<T>` result.
+
+```rust
+#[query(order_by = published desc, order_by = id, after = $after, limit = 20)]
+fn newest(after: Option<&Cursor>) -> CursorPage<Book>;
+
+let page = newest(None).execute(&db)?;
+let more = match &page.next {
+    Some(next) => newest(Some(next)).execute(&db)?.items,
+    None => Vec::new(),
+};
+```
+
+`CursorPage { items, next }` holds at most `limit` rows and, when more rows
+follow, the cursor of the last one. The query fetches `limit + 1` rows to
+know. A `Cursor` is opaque URL-safe text (`Display`, `FromStr`, serde) that
+encodes the sort-key values of a row. Those values are always bound as
+parameters, never written into SQL.
+
+The `order_by` keys must hold the primary key or a unique key whose columns
+are `NOT NULL`, so no two rows share a position. In `#[query]` that is a
+compile error; a builder refuses the query with `CursorError::NotUnique`.
+JSON columns cannot be sort keys of a cursor.
+
+The condition after a cursor is a row-value comparison (`(a, b) > ($1, $2)`)
+when every key sorts in the same direction and none is nullable. Otherwise
+it expands to `a > $1 OR (a = $1 AND b > $2)`. A nullable key follows the
+PostgreSQL order on every backend: `NULL`s last ascending and first
+descending.
+
+A cursor carries a fingerprint of its table and sort keys, and a checksum.
+Running it with another order, or after it was altered or truncated, fails
+before anything runs with `ResultError::Cursor`: `OtherQuery`, `Malformed`,
+or a key count or type that does not match. The checksum catches mistakes,
+not forgery; a cursor is a position, not a credential, so filter by what the
+caller may see. The fingerprint does not cover the filter, so a cursor can
+continue a search whose criteria changed.
+
+Cursor pages read one entity. A join pages with `page`, or `limit` and
+`offset`. A page with the total row count (`Paged<T>`) needs window
+functions and comes later.
