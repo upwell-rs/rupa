@@ -750,6 +750,39 @@ let `join::<B>()` infer the condition (`join/relation.rs`). A derived
 `JoinFilter` (`filter.rs`) reads each column through the source of its
 entity, found by type (`Has<E, At<P>>`), the way `on!` does.
 
+## Models
+
+`select::<M>()` is `M::select()` (`builder/select.rs`): `M: Model`
+(`model/traits.rs`), which every entity is through a blanket impl returning
+its `SelectBuilder`. `#[derive(Model)]` (`rupa-macros/src/read_model`)
+implements it with a `ModelSelect<M>` (`model/select.rs`) and implements
+the hidden `Part`, which nests: an entity is a part, a model is a part
+made of its columns and its joined parts.
+
+The derive writes code, not data. `Part::plan` builds the select at run
+time into a `Plan` (`model/plan.rs`): the model's sources are numbered from
+its own base, `0`, then its global joins, then each joined field's sources
+in field order. `Plan::join` shifts a nested part's join condition by the
+base it is joined at, so one model's code serves it read alone and nested.
+Every join inside a left-joined part becomes a left join, and the part
+first projects its presence columns: the key (or else the first `NOT NULL`
+column) of its base and of each table it joins inner. A part is `None` when
+any of them is `NULL`. `Part::read` decodes by position; `WIDTH` and
+`PRESENCE` are constants, so offsets fold at compile time.
+
+Relations resolve through the existing `JoinOnto` over the earlier sources
+(`onto` and `onto_via`); a joined field fixes the direction to `Rev`, so
+the earlier table holds the reference and the field is to-one. A column
+field reads through `<Table as Handles>::FIELDS.column`, the entity's
+generated handle struct (`{Entity}Fields`, from `column::handles`), so a
+misspelled column is rustc's `no field` error at the user's span, and
+`#[from(Table::column)]` finds its source with `PartOf` and `Admits`, as
+`Joined` does. The closures of `ModelSelect::filter` and `order_by`
+receive the model's handle struct of `ModelColumn`s and nested handles,
+all in the `InJoin` scope with their source set. `ModelSelect` keeps one
+`SourceKeys` per source for `cursor_page`, so a keyset over a model that
+joins to-many needs that table's key, as over any join.
+
 ## Pages
 
 `Page` (`page.rs`) is a limit and an offset. `.after(cursor)` and

@@ -1,0 +1,5 @@
+error: a field reads one thing: a column (`#[from(..)]`) or a join (`#[inner_join]`, `#[left_join]`)
+ --> tests/ui/model_two_kinds.rs:9:43
+  |
+9 | pub struct Brief { id: i64, #[from(name)] #[inner_join] name: String }
+  |                                           ^^^^^^^^^^^^^

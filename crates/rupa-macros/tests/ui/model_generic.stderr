@@ -1,0 +1,5 @@
+error: Model cannot be derived for generic types: column kinds are resolved per concrete field type
+ --> tests/ui/model_generic.rs:9:17
+  |
+9 | pub struct Brief<T> { id: i64, name: T }
+  |                 ^^^

@@ -4,7 +4,7 @@
 
 Derive and attribute macros: `#[derive(Entity)]` with its entity capabilities,
 the write-shape derives `#[derive(Insertable)]` and `#[derive(Updatable)]`,
-`#[derive(Joined)]`, `#[derive(Filter)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
+`#[derive(Joined)]`, `#[derive(Model)]`, `#[derive(Filter)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
 `#[rupa::dsl::function]`. A DSL function may take type parameters with
 defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
 builder, and its one lowering runs at the defaults. The generated builder
@@ -37,6 +37,15 @@ marker trait impl (`CanGet`, `CanInsert`, `CanUpdateColumns`, `CanDelete`).
 `#[derive(Insertable)]` and `#[derive(Updatable)]` only declare write shapes,
 usually on input structs (`#[insertable(entity = Book)]`); inserting through
 one also needs `insert`. The `Entity` derive's docs hold the full table.
+
+`#[derive(Entity)]` and `table!` also emit a hidden handle struct,
+`{Entity}Fields`, with one field per column, which `#[derive(Model)]`
+resolves its field names through: a misspelled column is rustc's own
+`no field` error. A model (see the derive's docs and
+[docs/design/joins.md](../../docs/design/joins.md)) reads columns of its
+base and of global joins, and whole entities or nested models joined to
+one of its fields, in one `SELECT`; `select::<Model>()` builds it, and its
+closures read the model's handles (`|o| o.customer.name.eq("Ada")`).
 
 Several `#[id]` fields (up to four) make a composite key: `Entity::Id` is the
 tuple of their types in field order, and `get`, keyed writes and by-id

@@ -1,0 +1,429 @@
+//! `#[derive(Model)]` output: the handle struct, `Part`, `FromRow` and
+//! `Model`.
+//!
+//! Sources are numbered from the model's base, `0`: the global joins are
+//! `1..=g`, then each joined field takes its part's sources, in field
+//! order. Every number is relative to the `base` the generated functions
+//! receive, so the same code serves a model read on its own and one nested
+//! in another.
+
+use proc_macro2::{Literal, TokenStream};
+use quote::{format_ident, quote, quote_spanned};
+use syn::spanned::Spanned;
+use syn::{Path, Type};
+
+use crate::model::option_inner;
+use crate::query::{JoinKind, JoinOn, JoinSpec};
+
+use super::parse::{FieldKind, ModelField, ReadModel};
+
+/// What one field adds to each generated item.
+#[derive(Default)]
+struct Emitted {
+    members: Vec<TokenStream>,
+    inits: Vec<TokenStream>,
+    plans: Vec<TokenStream>,
+    reads: Vec<TokenStream>,
+    sources: Vec<TokenStream>,
+    widths: Vec<TokenStream>,
+    presence: Vec<TokenStream>,
+}
+
+impl ReadModel {
+    pub(super) fn expand(&self) -> TokenStream {
+        let Self {
+            ident,
+            vis,
+            ms,
+            base,
+            ..
+        } = self;
+        let handles = format_ident!("{ident}Fields", span = ident.span());
+        let doc = format!(
+            "The handles of `{ident}`'s fields, for its select's closures. Generated code's; not public API."
+        );
+        let mut out = Emitted::default();
+
+        self.globals(&mut out);
+
+        let first = Literal::u16_unsuffixed(self.first_field_source());
+        let mut offset = quote!(0usize);
+        let mut start = quote!(#first);
+
+        for field in &self.fields {
+            let width = self.field(field, &offset, &start, &mut out);
+
+            offset = quote!(#offset + #width);
+            out.widths.push(width);
+
+            if let FieldKind::Join { .. } = field.kind {
+                let part = part_type(field);
+
+                start = quote!(#start + <#part as #ms::Part>::SOURCES);
+            }
+        }
+
+        let Emitted {
+            members,
+            inits,
+            plans,
+            reads,
+            sources,
+            widths,
+            presence,
+        } = out;
+        let globals = Literal::u16_unsuffixed(self.joins.len() as u16);
+        let (presence_plan, present) = self.presence();
+
+        quote! {
+            #[doc = #doc]
+            #[doc(hidden)]
+            #[allow(dead_code, reason = "generated for every model, used or not")]
+            #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
+            #vis struct #handles {
+                #(#members,)*
+            }
+
+            impl #ms::Part for #ident {
+                type Base = #base;
+                type Fields = #handles;
+
+                const SOURCES: u16 = 1 + #globals #(+ #sources)*;
+                const WIDTH: usize = 0 #(+ #widths)*;
+                const PRESENCE: usize = 1 #(+ #presence)*;
+
+                #[allow(unused_variables, reason = "a model without fields reads no source")]
+                fn fields(base: #ms::SourceId) -> #handles {
+                    #handles { #(#inits,)* }
+                }
+
+                #[allow(unused_variables, reason = "a model without joins has no join to make left")]
+                fn plan(plan: &mut #ms::Plan, base: #ms::SourceId, left: bool) {
+                    #(#plans)*
+                }
+
+                fn presence(plan: &mut #ms::Plan, base: #ms::SourceId) {
+                    #presence_plan
+                }
+
+                fn present(
+                    row: &dyn #ms::Row,
+                    at: usize,
+                ) -> #ms::Result<bool, #ms::ResultError> {
+                    #present
+                }
+
+                #[allow(unused_variables, reason = "a model without fields reads no column")]
+                fn read(row: &dyn #ms::Row, at: usize) -> #ms::Result<Self, #ms::ResultError> {
+                    #ms::Result::Ok(Self { #(#reads,)* })
+                }
+            }
+
+            impl #ms::FromRow for #ident {
+                fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
+                    <Self as #ms::Part>::read(row, 0)
+                }
+            }
+
+            impl #ms::Model for #ident {
+                type Select = #ms::ModelSelect<Self>;
+
+                fn select() -> #ms::ModelSelect<Self> {
+                    #ms::ModelSelect::new()
+                }
+            }
+        }
+    }
+
+    /// The first source of the joined fields: after the base and the
+    /// global joins.
+    fn first_field_source(&self) -> u16 {
+        1 + self.joins.len() as u16
+    }
+
+    /// The type of the earlier sources' handles, `Src<_, N>`, up to (not
+    /// including) global join `n`, to find a declared relation onto them.
+    fn sources_before(&self, n: usize) -> TokenStream {
+        let ms = &self.ms;
+        let base = &self.base;
+        let joins = self.joins[..n - 1].iter().enumerate().map(|(i, join)| {
+            let (entity, at) = (&join.entity, Literal::u16_unsuffixed(i as u16 + 1));
+
+            quote!(#ms::Src<#entity, #at>)
+        });
+
+        quote!((#ms::Src<#base, 0>, #(#joins,)*))
+    }
+
+    /// The rows of the base and the global joins, an `Option` for a left
+    /// join: where `#[from(Table::column)]` finds its table.
+    fn rows(&self) -> TokenStream {
+        let ms = &self.ms;
+        let base = &self.base;
+        let joins = self.joins.iter().map(|join| {
+            let entity = &join.entity;
+
+            match join.kind {
+                JoinKind::Inner => quote!(#entity),
+                JoinKind::Left => quote!(#ms::Option<#entity>),
+            }
+        });
+
+        quote!((#base, #(#joins,)*))
+    }
+
+    /// The global joins: each one's join, and a handle field for an alias.
+    fn globals(&self, out: &mut Emitted) {
+        let ms = &self.ms;
+
+        for (i, join) in self.joins.iter().enumerate() {
+            let JoinSpec {
+                kind,
+                entity,
+                alias,
+                on,
+            } = join;
+            let n = Literal::u16_unsuffixed(i as u16 + 1);
+            let earlier = self.sources_before(i + 1);
+            let via = match on {
+                JoinOn::Via(rel) => Some(rel),
+                _ => None,
+            };
+            let on = relation_on(ms, &earlier, &quote!(#entity), &quote!(_), &quote!(#n), via);
+            let kind_tokens = join_kind(ms, *kind);
+
+            out.plans.push(quote_spanned! {entity.span()=>
+                plan.join::<#entity>(base, #n, #kind_tokens, left, #on);
+            });
+
+            if *kind == JoinKind::Inner {
+                out.presence.push(quote!(1));
+            }
+
+            if let Some(alias) = alias {
+                out.members.push(quote_spanned! {alias.span()=>
+                    pub #alias: <#entity as #ms::Handles>::Fields
+                });
+                out.inits.push(quote_spanned! {alias.span()=>
+                    #alias: <#entity as #ms::Handles>::fields(#ms::SourceId(base.0 + #n))
+                });
+            }
+        }
+    }
+
+    /// One field's handle, columns and decoding; returns its width.
+    fn field(
+        &self,
+        field: &ModelField,
+        offset: &TokenStream,
+        start: &TokenStream,
+        out: &mut Emitted,
+    ) -> TokenStream {
+        let ms = &self.ms;
+        let ModelField {
+            vis,
+            ident,
+            ty,
+            kind,
+        } = field;
+
+        match kind {
+            FieldKind::Base { column } => {
+                let base = &self.base;
+
+                self.column(field, &quote!(#base), column, &quote!(base), offset, out);
+
+                quote!(1)
+            }
+            FieldKind::From {
+                table,
+                column,
+                source,
+            } => {
+                let rows = self.rows();
+                let at = match source {
+                    Some(n) => quote_spanned!(n.span()=> #ms::At<#n>),
+                    None => quote!(_),
+                };
+                let admits = match field.optional() {
+                    true => quote!(#ms::Opt),
+                    false => quote!(#ms::Plain),
+                };
+                let source = quote_spanned! {table.span()=>
+                    #ms::SourceId(base.0 + const { #ms::from_source::<#rows, #table, #at, _, #admits>() })
+                };
+
+                self.column(field, &quote!(#table), column, &source, offset, out);
+
+                quote!(1)
+            }
+            FieldKind::Join { kind, via } => {
+                let part = part_type(field);
+                let optional = *kind == JoinKind::Left || field.optional();
+                let at = quote!(#ms::SourceId(base.0 + (#start)));
+                let earlier = self.sources_before(self.joins.len() + 1);
+                let on = relation_on(
+                    ms,
+                    &earlier,
+                    &quote!(<#part as #ms::Part>::Base),
+                    &quote!(#ms::Rev),
+                    start,
+                    via.as_ref(),
+                );
+                let kind_tokens = join_kind(ms, *kind);
+                let is_left = *kind == JoinKind::Left;
+                let presence = optional.then(|| quote!(<#part as #ms::Part>::presence(plan, #at);));
+
+                out.members.push(quote_spanned! {ident.span()=>
+                    #vis #ident: <#part as #ms::Part>::Fields
+                });
+                out.inits.push(quote_spanned! {ident.span()=>
+                    #ident: <#part as #ms::Part>::fields(#at)
+                });
+                out.plans.push(quote_spanned! {ty.span()=>
+                    plan.join::<<#part as #ms::Part>::Base>(base, #start, #kind_tokens, left, #on);
+                    #presence
+                    <#part as #ms::Part>::plan(plan, #at, left || #is_left);
+                });
+                out.sources.push(quote!(<#part as #ms::Part>::SOURCES));
+
+                if optional {
+                    out.reads.push(quote_spanned! {ty.span()=>
+                        #ident: match <#part as #ms::Part>::present(row, at + #offset)? {
+                            true => #ms::Option::Some(<#part as #ms::Part>::read(
+                                row,
+                                at + #offset + <#part as #ms::Part>::PRESENCE,
+                            )?),
+                            false => #ms::Option::None,
+                        }
+                    });
+
+                    quote!((<#part as #ms::Part>::PRESENCE + <#part as #ms::Part>::WIDTH))
+                } else {
+                    out.reads.push(quote_spanned! {ty.span()=>
+                        #ident: <#part as #ms::Part>::read(row, at + #offset)?
+                    });
+                    out.presence.push(quote!(<#part as #ms::Part>::PRESENCE));
+
+                    quote!(<#part as #ms::Part>::WIDTH)
+                }
+            }
+        }
+    }
+
+    /// A column field: `column` of `table`, source `source`.
+    fn column(
+        &self,
+        field: &ModelField,
+        table: &TokenStream,
+        column: &syn::Ident,
+        source: &TokenStream,
+        offset: &TokenStream,
+        out: &mut Emitted,
+    ) {
+        let ms = &self.ms;
+        let ModelField { vis, ident, ty, .. } = field;
+        let handle = quote_spanned!(column.span()=> <#table as #ms::Handles>::FIELDS.#column);
+
+        out.members.push(quote_spanned! {ident.span()=>
+            #vis #ident: #ms::ModelColumn<#ty>
+        });
+        out.inits.push(quote_spanned! {ident.span()=>
+            #ident: #ms::ModelColumn::new(#source, #handle.column_ref())
+        });
+        out.plans.push(quote! {
+            plan.column(#source, #handle.column_ref());
+        });
+        out.reads.push(quote_spanned! {ty.span()=>
+            #ident: #ms::ReadAs::<#ty>::read_as(&#handle, row, at + #offset)?
+        });
+    }
+
+    /// The presence columns: the base's key, then those of each source
+    /// joined inner (the global joins, then the joined fields that are not
+    /// `Option`), and the check that they are all there.
+    fn presence(&self) -> (TokenStream, TokenStream) {
+        let ms = &self.ms;
+        let base = &self.base;
+        let mut plans = vec![quote!(plan.presence::<#base>(base);)];
+        let mut checks = vec![quote!(#ms::present::<#base>(row, at))];
+        let mut offset = quote!(1usize);
+        let mut start = {
+            let first = Literal::u16_unsuffixed(self.first_field_source());
+
+            quote!(#first)
+        };
+
+        for (i, join) in self.joins.iter().enumerate() {
+            let (entity, n) = (&join.entity, Literal::u16_unsuffixed(i as u16 + 1));
+
+            if join.kind == JoinKind::Inner {
+                plans.push(quote!(plan.presence::<#entity>(#ms::SourceId(base.0 + #n));));
+                checks.push(quote!(#ms::present::<#entity>(row, at + #offset)));
+                offset = quote!(#offset + 1);
+            }
+        }
+
+        for field in &self.fields {
+            let FieldKind::Join { kind, .. } = &field.kind else {
+                continue;
+            };
+            let part = part_type(field);
+
+            if *kind == JoinKind::Inner && !field.optional() {
+                let at = quote!(#ms::SourceId(base.0 + (#start)));
+
+                plans.push(quote!(<#part as #ms::Part>::presence(plan, #at);));
+                checks.push(quote!(<#part as #ms::Part>::present(row, at + #offset)));
+                offset = quote!(#offset + <#part as #ms::Part>::PRESENCE);
+            }
+
+            start = quote!(#start + <#part as #ms::Part>::SOURCES);
+        }
+
+        let present = match checks.len() {
+            1 => checks.swap_remove(0),
+            _ => quote!(#ms::Result::Ok(#(#checks?)&&*)),
+        };
+
+        (quote!(#(#plans)*), present)
+    }
+}
+
+/// The entity or model a joined field holds: the field's type, or what
+/// its `Option` holds.
+fn part_type(field: &ModelField) -> TokenStream {
+    let ty: &Type = &field.ty;
+
+    match option_inner(ty) {
+        Some(inner) => quote!(#inner),
+        None => quote!(#ty),
+    }
+}
+
+fn join_kind(ms: &TokenStream, kind: JoinKind) -> TokenStream {
+    match kind {
+        JoinKind::Inner => quote!(#ms::JoinKind::Inner),
+        JoinKind::Left => quote!(#ms::JoinKind::Left),
+    }
+}
+
+/// The condition joining `entity`, source `n`, onto the `earlier` sources:
+/// through the one declared relation, or the one `via` names. `direction`
+/// is `Rev` for a joined field, which is to-one: the earlier source holds
+/// the reference. A global join takes either (`_`).
+fn relation_on(
+    ms: &TokenStream,
+    earlier: &TokenStream,
+    entity: &TokenStream,
+    direction: &TokenStream,
+    n: &TokenStream,
+    via: Option<&Path>,
+) -> TokenStream {
+    match via {
+        Some(rel) => {
+            quote_spanned!(rel.span()=> #ms::onto_via::<#earlier, #entity, _, #direction, _>(#rel(), #n))
+        }
+        None => quote!(#ms::onto::<#earlier, #entity, _, #direction, _>(#n)),
+    }
+}

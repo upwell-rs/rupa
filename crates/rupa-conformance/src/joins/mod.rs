@@ -2,10 +2,12 @@
 //! items 2 and 4 have none.
 
 mod declared;
+mod models;
 
 use super::*;
 
 pub use declared::*;
+pub use models::*;
 
 pub(super) async fn seed<E: Executor>(e: &E) {
     insert::<Item>()

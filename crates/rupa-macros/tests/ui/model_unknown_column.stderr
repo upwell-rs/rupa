@@ -1,0 +1,11 @@
+error[E0609]: no field `nmae` on type `UserFields`
+ --> tests/ui/model_unknown_column.rs:9:29
+  |
+9 | pub struct Brief { id: i64, nmae: String }
+  |                             ^^^^ unknown field
+  |
+help: a field with a similar name exists
+  |
+9 - pub struct Brief { id: i64, nmae: String }
+9 + pub struct Brief { id: i64, name: String }
+  |

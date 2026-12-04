@@ -103,6 +103,11 @@ its table's whole primary key (`TableRef::primary_key`). See
 
 - `builder`, `expr`, `column`, `join` build `Query<R>` values; `ir` is what
   they produce and what renderers and the memory backend consume.
+- `model` holds `Model`, what `select::<M>()` takes (every entity is one),
+  and `ModelSelect`, the select of a `#[derive(Model)]` struct. Its hidden
+  `Part` and `Plan` build that select at run time from the derive's code:
+  sources numbered from each part's base, nested parts' joins shifted onto
+  it, presence columns ahead of a left-joined part.
 - `order` holds `Order<S>`, a sort key typed by the table it reads, so a
   statement refuses another entity's column at compile time.
 - `filter` holds `Filter` and `JoinFilter`, what `#[derive(Filter)]`

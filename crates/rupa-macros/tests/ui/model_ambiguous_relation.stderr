@@ -1,0 +1,22 @@
+error[E0283]: type annotations needed
+  --> tests/ui/model_ambiguous_relation.rs:15:10
+   |
+15 | #[derive(Model)]
+   |          ^^^^^ cannot infer type
+   |
+note: multiple `impl`s satisfying `User: JoinTo<Order, rupa::rupa_core::Rev, _>` found
+  --> tests/ui/model_ambiguous_relation.rs:11:27
+   |
+11 |     #[column(references = User, relation = buyer)] buyer_id: i64,
+   |                           ^^^^
+12 |     #[column(references = User, relation = seller)] seller_id: i64,
+   |                           ^^^^
+   = note: required for `(Src<Order, 0>,)` to implement `JoinOnto<User, At<0>, rupa::rupa_core::Rev, _>`
+note: required by a bound in `rupa::__macro_support::onto`
+  --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
+   |
+   | pub fn onto<S, J, P, D, R>(new: u16) -> ExprNode
+   | where
+   |     S: JoinOnto<J, P, D, R>,
+   |        ^^^^^^^^^^^^^^^^^^^^ required by this bound in `onto`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
