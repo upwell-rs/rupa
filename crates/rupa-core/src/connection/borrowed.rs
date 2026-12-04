@@ -1,11 +1,13 @@
 //! A connection behind `&dyn`, for repository trait objects: what
-//! `repo.tx(&tx)` runs on when `repo` is an `Arc<dyn Trait>`.
+//! `repo.tx(&tx)` runs on when `repo` is an `Arc<dyn Trait>`. Its streamed
+//! methods read through the connection's [`DynPortal`], when it has one.
 
 use std::fmt;
 use std::marker::PhantomData;
 
 #[cfg(any(feature = "sync", feature = "async"))]
 use super::Connection;
+use super::DynPortal;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::error::DatabaseError;
 #[cfg(feature = "async")]
@@ -18,21 +20,31 @@ use crate::ir::Statement;
 use crate::query::Expect;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::query::{Query, QueryResult};
+#[cfg(feature = "async")]
+use crate::row::AsyncRowCursor;
+#[cfg(feature = "sync")]
+use crate::row::RowCursor;
 
-/// How a [`DynConnection`] of one mode returns a statement's outcome.
+/// How a [`DynConnection`] of one mode returns a statement's outcome, and
+/// a [`DynPortal`] a streamed result.
 pub trait DynMode {
     /// What [`DynConnection::run_dyn`] returns.
     type Run<'a>;
+    /// The boxed cursor [`DynPortal::cursor_dyn`] returns: it fails with a
+    /// [`DatabaseError`](crate::error::DatabaseError).
+    type Cursor<'a>;
 }
 
 #[cfg(feature = "sync")]
 impl DynMode for Immediate {
     type Run<'a> = Result<Outcome, DatabaseError>;
+    type Cursor<'a> = Box<dyn RowCursor<Error = DatabaseError> + 'a>;
 }
 
 #[cfg(feature = "async")]
 impl DynMode for Awaited {
     type Run<'a> = BoxFuture<'a, Result<Outcome, DatabaseError>>;
+    type Cursor<'a> = Box<dyn AsyncRowCursor<Error = DatabaseError> + 'a>;
 }
 
 /// A [`Connection`] borrowed as a trait object, in mode `M`: every
@@ -43,6 +55,12 @@ impl DynMode for Awaited {
 pub trait DynConnection<M: DynMode>: Sync {
     /// Runs one statement.
     fn run_dyn<'a>(&'a self, statement: &'a Statement, expect: Expect) -> M::Run<'a>;
+
+    /// The connection as a [`DynPortal`] of mode `M`, when it streams in
+    /// that mode: what a repository trait object's streamed methods read.
+    /// `None` for a pool, `Database`, `BoxExecutor` or `Blocking`, and for a
+    /// sync connection serving an async repository.
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<M>>;
 }
 
 #[cfg(feature = "sync")]
@@ -53,6 +71,10 @@ impl<C: Connection<Mode = Immediate> + Sync + ?Sized> DynConnection<Immediate> f
         expect: Expect,
     ) -> Result<Outcome, DatabaseError> {
         now(self.run(statement, expect)).map_err(ExecError::into_error)
+    }
+
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.sync_portal()
     }
 }
 
@@ -68,6 +90,10 @@ impl<C: Connection + Sync + ?Sized> DynConnection<Awaited> for C {
                 .await
                 .map_err(ExecError::into_error)
         })
+    }
+
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.async_portal()
     }
 }
 

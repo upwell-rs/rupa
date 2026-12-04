@@ -222,3 +222,36 @@ where
         }
     }
 }
+
+/// A sync streamed result read as a `Stream`: each poll reads the next item
+/// at once, so it is always ready. What a sync connection's
+/// [`PortalConnection::stream`](crate::connection::PortalConnection::stream)
+/// returns, for code (an async repository) written for both modes.
+#[cfg(all(feature = "sync", feature = "async"))]
+#[derive(Debug)]
+pub struct SyncStream<I>(I);
+
+#[cfg(all(feature = "sync", feature = "async"))]
+impl<I> SyncStream<I> {
+    /// Reads `items` as a stream.
+    pub(crate) fn new(items: I) -> Self {
+        Self(items)
+    }
+}
+
+/// The iterator is never pinned: it is only reached through `&mut`.
+#[cfg(all(feature = "sync", feature = "async"))]
+impl<I> Unpin for SyncStream<I> {}
+
+#[cfg(all(feature = "sync", feature = "async"))]
+impl<I: Iterator> futures_util::stream::Stream for SyncStream<I> {
+    type Item = I::Item;
+
+    fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<I::Item>> {
+        Poll::Ready(self.get_mut().0.next())
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}

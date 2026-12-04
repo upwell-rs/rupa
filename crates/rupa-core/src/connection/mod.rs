@@ -10,6 +10,10 @@
 //! A transaction a connection opened is an [`OpenTransaction`] too: it
 //! ends with [`end_tx`](OpenTransaction::end_tx), committed or rolled back.
 //!
+//! A transaction or a checked-out connection streams too: in code generic
+//! over both modes it is a `PortalConnection` (feature `async`), whose
+//! streamed results are `Stream`s, and behind `&dyn` a [`DynPortal`].
+//!
 //! These methods return a future. A sync connection (`Mode = Immediate`)
 //! returns futures that are already complete, so sync code takes their
 //! value with `now` and no runtime; an async one (`Mode = Awaited`) returns
@@ -21,6 +25,9 @@
 //! those directly: `pool.begin()?`, `tx.commit().await?`.
 
 mod borrowed;
+mod portal;
+#[cfg(feature = "async")]
+mod stream;
 
 use std::future::Future;
 #[cfg(feature = "sync")]
@@ -47,6 +54,12 @@ pub use borrowed::complete_dyn;
 #[doc(hidden)]
 pub use borrowed::complete_dyn_awaited;
 pub use borrowed::{DynConnection, DynMode, RepoOn};
+pub use portal::DynPortal;
+#[cfg(feature = "async")]
+pub use stream::PortalConnection;
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub use stream::StreamMode;
 
 /// Anything statements run on: a pool, a connection, a transaction, or a
 /// reference or smart pointer to one.
@@ -79,6 +92,21 @@ pub trait Connection {
         &self,
         options: TxOptions,
     ) -> impl Future<Output = Result<Self::Tx<'_>, Self::Error>> + Send;
+
+    /// This connection as a sync [`DynPortal`]: `Some` for a sync
+    /// transaction or checked-out connection (its `sync::Executor::portal`),
+    /// `None` for a pool, `Database`, `BoxExecutor` and every async
+    /// connection. What a sync repository trait's streamed methods read.
+    #[cfg(feature = "sync")]
+    fn sync_portal(&self) -> Option<&dyn DynPortal<Immediate>>;
+
+    /// This connection as an async [`DynPortal`]: `Some` for an async
+    /// transaction or checked-out connection (its
+    /// `asynchronous::Executor::portal`), `None` for a pool, `Database`,
+    /// `BoxExecutor`, `Blocking` and every sync connection, whose cursor is
+    /// not `Send`. What an async repository trait's streamed methods read.
+    #[cfg(feature = "async")]
+    fn async_portal(&self) -> Option<&dyn DynPortal<Awaited>>;
 }
 
 /// How engines of one mode are connections. Implemented by `Immediate` for
@@ -107,6 +135,14 @@ pub trait Mode<E: ?Sized>: Sized {
         engine: &E,
         options: TxOptions,
     ) -> impl Future<Output = Result<Self::Tx<'_>, Self::Error>> + Send;
+
+    /// [`Connection::sync_portal`] on `engine`.
+    #[cfg(feature = "sync")]
+    fn sync_portal(engine: &E) -> Option<&dyn DynPortal<Immediate>>;
+
+    /// [`Connection::async_portal`] on `engine`.
+    #[cfg(feature = "async")]
+    fn async_portal(engine: &E) -> Option<&dyn DynPortal<Awaited>>;
 }
 
 #[cfg(feature = "sync")]
@@ -132,6 +168,15 @@ impl<E: sync::Transactional + ?Sized> Mode<E> for Immediate {
     ) -> impl Future<Output = Result<E::Tx<'_>, E::Error>> + Send {
         ready(engine.begin_with(options))
     }
+
+    fn sync_portal(engine: &E) -> Option<&dyn DynPortal<Immediate>> {
+        engine.portal()
+    }
+
+    #[cfg(feature = "async")]
+    fn async_portal(_: &E) -> Option<&dyn DynPortal<Awaited>> {
+        None
+    }
 }
 
 #[cfg(feature = "async")]
@@ -156,6 +201,15 @@ impl<E: asynchronous::Transactional + ?Sized> Mode<E> for Awaited {
         options: TxOptions,
     ) -> impl Future<Output = Result<E::Tx<'_>, Self::Error>> + Send {
         asynchronous::Transactional::begin_with(engine, options)
+    }
+
+    #[cfg(feature = "sync")]
+    fn sync_portal(_: &E) -> Option<&dyn DynPortal<Immediate>> {
+        None
+    }
+
+    fn async_portal(engine: &E) -> Option<&dyn DynPortal<Awaited>> {
+        asynchronous::Executor::portal(engine)
     }
 }
 
@@ -185,6 +239,16 @@ where
         options: TxOptions,
     ) -> impl Future<Output = Result<Self::Tx<'_>, Self::Error>> + Send {
         <E::Completion as Mode<E>>::begin_tx(self, options)
+    }
+
+    #[cfg(feature = "sync")]
+    fn sync_portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        <E::Completion as Mode<E>>::sync_portal(self)
+    }
+
+    #[cfg(feature = "async")]
+    fn async_portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        <E::Completion as Mode<E>>::async_portal(self)
     }
 }
 

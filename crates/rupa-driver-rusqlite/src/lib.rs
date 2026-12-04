@@ -94,6 +94,7 @@ mod value;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use rupa_core::DynPortal;
 use rupa_core::Sqlite;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
@@ -281,6 +282,10 @@ impl Executor for SqliteExecutor {
         self.migration.outside_run()?;
 
         self.dispatch(statement, expect)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        Some(self)
     }
 }
 

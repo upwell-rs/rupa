@@ -9,11 +9,17 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[cfg(feature = "async")]
+use super::Awaited;
 use super::Engine;
+#[cfg(feature = "sync")]
+use super::Immediate;
 #[cfg(any(feature = "sync", feature = "async"))]
 use super::Outcome;
 #[cfg(feature = "async")]
 use crate::asynchronous;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::connection::DynPortal;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::ir::Statement;
 #[cfg(any(feature = "sync", feature = "async"))]
@@ -40,6 +46,10 @@ macro_rules! forward {
 
             fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, E::Error> {
                 (**self).execute(statement, expect)
+            }
+
+            fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+                (**self).portal()
             }
         }
 
@@ -90,6 +100,10 @@ macro_rules! forward {
                 expect: Expect,
             ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
                 (**self).execute(statement, expect)
+            }
+
+            fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+                (**self).portal()
             }
         }
 

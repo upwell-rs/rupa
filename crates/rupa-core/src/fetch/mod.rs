@@ -79,6 +79,8 @@ mod tests;
 pub use decode::Decode;
 #[cfg(feature = "async")]
 pub use decode::DecodeStream;
+#[cfg(all(feature = "sync", feature = "async"))]
+pub use decode::SyncStream;
 #[cfg(feature = "async")]
 pub use futures_util::stream::Stream;
 pub use item::{Batch, Batching, Fetch, Rows};

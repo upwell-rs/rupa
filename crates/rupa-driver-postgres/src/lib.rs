@@ -79,7 +79,7 @@ use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
-use rupa_core::{DialectId, Postgres};
+use rupa_core::{DialectId, DynPortal, Postgres};
 use rupa_driver_tokio_postgres::shared::{Param, PgRows, lock_timed_out};
 use rupa_sql::cursor::CursorIds;
 
@@ -317,6 +317,10 @@ impl Executor for PgExecutor {
         self.migration.outside_run()?;
 
         self.dispatch(statement, expect)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        Some(self)
     }
 }
 

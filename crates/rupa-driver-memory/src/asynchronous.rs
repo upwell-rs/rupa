@@ -9,6 +9,7 @@ use std::task::{Context, Poll, Waker};
 use std::thread;
 use std::time::Duration;
 
+use rupa_core::DynPortal;
 use rupa_core::Entity;
 use rupa_core::asynchronous::{Executor, Portal, Transactional, Tx, TxConnection};
 use rupa_core::dialect::Memory;
@@ -140,6 +141,10 @@ impl Executor for AsyncMemoryDb {
         };
 
         self.0.finish_lock(sending, answer)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Some(self)
     }
 }
 

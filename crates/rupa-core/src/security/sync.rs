@@ -1,9 +1,10 @@
 //! Row-level security for sync transactions.
 
 use super::{SecureTx, SecurityContext, check_native_rls};
+use crate::connection::DynPortal;
 use crate::dialect::{Supports, caps};
 use crate::error::TxError;
-use crate::exec::Outcome;
+use crate::exec::{Immediate, Outcome};
 use crate::ir::Statement;
 use crate::query::Expect;
 use crate::sync::{Executor, Transaction, Transactional};
@@ -19,6 +20,10 @@ impl<T: Executor> Executor for SecureTx<T> {
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, T::Error> {
         self.tx.execute(statement, expect)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.tx.portal()
     }
 }
 

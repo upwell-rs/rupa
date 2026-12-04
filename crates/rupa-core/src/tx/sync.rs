@@ -3,6 +3,7 @@
 use std::ops::Deref;
 
 use super::{TxConn, TxOptions, TxSlot, finish_statement, open_statement};
+use crate::connection::DynPortal;
 use crate::error::TxError;
 use crate::exec::{Engine, Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
@@ -210,6 +211,10 @@ where
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
         self.conn.execute(statement, expect)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.conn.portal()
     }
 }
 

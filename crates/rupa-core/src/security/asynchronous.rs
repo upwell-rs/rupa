@@ -4,9 +4,10 @@ use std::future::Future;
 
 use super::{SecureTx, SecurityContext, check_native_rls};
 use crate::asynchronous::{Executor, Transaction, Transactional};
+use crate::connection::DynPortal;
 use crate::dialect::{Supports, caps};
 use crate::error::TxError;
-use crate::exec::Outcome;
+use crate::exec::{Awaited, Outcome};
 use crate::ir::Statement;
 use crate::query::Expect;
 use crate::tx::TxOptions;
@@ -25,6 +26,10 @@ impl<T: Executor> Executor for SecureTx<T> {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, T::Error>> + Send {
         self.tx.execute(statement, expect)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.tx.portal()
     }
 }
 

@@ -11,8 +11,9 @@ use super::{PoolStatus, Pooled};
 use crate::asynchronous::Blocking;
 use crate::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use crate::config::DbConfig;
+use crate::connection::DynPortal;
 use crate::error::{ConnectError, TxError};
-use crate::exec::Outcome;
+use crate::exec::{Awaited, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::query::Expect;
@@ -100,6 +101,10 @@ impl<G: Deref<Target: Executor> + Send + Sync> Executor for Pooled<G> {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
         self.0.execute(statement, expect)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.0.portal()
     }
 }
 

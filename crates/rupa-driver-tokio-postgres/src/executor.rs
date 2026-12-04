@@ -12,7 +12,7 @@ use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::tx::{Gate, PendingRollback, TxOptions, TxSlot};
-use rupa_core::{DialectId, Postgres};
+use rupa_core::{DialectId, DynPortal, Postgres};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 
 use crate::shared::{Param, PgError, PgRows, StatementCache, lock_timed_out};
@@ -267,6 +267,10 @@ impl Executor for PgExecutor {
         self.migration.outside_run()?;
 
         self.dispatch(statement, expect).await
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Some(self)
     }
 }
 

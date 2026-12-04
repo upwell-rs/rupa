@@ -97,7 +97,9 @@ pub use registry::{connect, registry};
 pub use rupa_core::config::{
     DbConfig, DriverConfig, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
 };
-pub use rupa_core::connection::OpenTransaction;
+#[cfg(feature = "async")]
+pub use rupa_core::connection::PortalConnection;
+pub use rupa_core::connection::{DynPortal, OpenTransaction};
 /// Exact decimals (feature `decimal`): [`Decimal<P, S>`](rupa_core::Decimal).
 #[cfg(feature = "decimal")]
 pub use rupa_core::decimal;
@@ -116,8 +118,9 @@ pub use rupa_core::lock;
 pub use rupa_core::pool::PoolStatus;
 #[cfg(feature = "dynamic")]
 pub use rupa_core::registry::{Database, Driver, Registry};
+pub use rupa_core::repo::RepoIter;
 #[cfg(feature = "async")]
-pub use rupa_core::repo::RepoFuture;
+pub use rupa_core::repo::{RepoFuture, RepoStream};
 pub use rupa_core::security::{SecureTx, SecurityContext};
 pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{

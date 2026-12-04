@@ -103,7 +103,7 @@ use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::Expect;
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
-use rupa_core::{Dialect, RowError, SqlType, Value};
+use rupa_core::{Dialect, DynPortal, RowError, SqlType, Value};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 use sqlx::{Arguments as _, Connection as _};
 
@@ -607,6 +607,10 @@ impl<DB: Backend> Executor for SqlxExecutor<DB> {
         migrations::Engine::outside_run(&self.migration)?;
 
         self.dispatch(statement, expect).await
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Some(self)
     }
 }
 

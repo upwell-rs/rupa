@@ -6,6 +6,7 @@ use std::ops::Deref;
 
 use super::{TxConn, TxOptions, TxSlot, finish_statement, open_statement};
 use crate::asynchronous::Executor;
+use crate::connection::DynPortal;
 use crate::error::TxError;
 use crate::exec::{Awaited, Engine, Outcome};
 use crate::ir::{Statement, TxStatement};
@@ -285,6 +286,10 @@ where
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
         self.conn.execute(statement, expect)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        self.conn.portal()
     }
 }
 

@@ -5,8 +5,9 @@ use std::ops::Deref;
 
 use super::{PoolStatus, Pooled};
 use crate::config::DbConfig;
+use crate::connection::DynPortal;
 use crate::error::{ConnectError, TxError};
-use crate::exec::Outcome;
+use crate::exec::{Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::query::Expect;
@@ -84,6 +85,10 @@ impl<G: Deref<Target: Executor>> Executor for Pooled<G> {
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
         self.0.execute(statement, expect)
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        self.0.portal()
     }
 }
 
