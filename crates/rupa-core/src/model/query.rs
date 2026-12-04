@@ -14,6 +14,8 @@ use crate::page::Paged;
 use crate::query::{Query, RowsResult};
 use crate::scope::{InJoin, ProjectedInJoin, Within, WithinGroup, WithinJoin, WithinJoinGroup};
 
+use super::aggregate::ModelAggregate;
+use super::column::ModelColumn;
 use super::select::ModelSelect;
 use super::traits::Part;
 
@@ -40,6 +42,48 @@ impl<M: Part> FinishRows<M> for ModelSelect<M> {
 
     fn finish_cursor(self) -> Query<CursorPage<M>> {
         self.cursor_page()
+    }
+}
+
+/// A `#[query]`'s plain name on its rows `R`: a field of `R`'s handles
+/// (`<R as Part>::fields`), in the scope the select of `R` reads it in. An
+/// entity's column is read as the entity's own; a model's field as it is.
+/// Generated code's; not public API.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a column of the rows of `{R}`",
+    label = "a joined field or an alias, not a column",
+    note = "a `#[query]` reads a plain name as a column or an aggregate field of its rows; walk into a joined field or an alias with a path (`alias::column`)"
+)]
+pub trait RowField<R> {
+    /// The field, as the select reads it.
+    type Field;
+
+    /// The field.
+    fn row_field(self) -> Self::Field;
+}
+
+impl<R: Part, T, K> RowField<R> for Column<InJoin, T, K> {
+    type Field = Column<R::Scope, T, K>;
+
+    fn row_field(self) -> Column<R::Scope, T, K> {
+        self.rescoped()
+    }
+}
+
+impl<R, T> RowField<R> for ModelColumn<T> {
+    type Field = Self;
+
+    fn row_field(self) -> Self {
+        self
+    }
+}
+
+impl<R, T> RowField<R> for ModelAggregate<T> {
+    type Field = Self;
+
+    fn row_field(self) -> Self {
+        self
     }
 }
 

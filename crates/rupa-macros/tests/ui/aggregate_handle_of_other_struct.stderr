@@ -1,0 +1,25 @@
+error[E0609]: no field `books` on type `TotalsFields`
+  --> tests/ui/aggregate_handle_of_other_struct.rs:15:18
+   |
+15 | #[query(having = books > 1)]
+   |                  ^^^^^ unknown field
+   |
+   = note: available field is: `copies`
+
+error[E0599]: no associated function or constant named `BOOKS` found for struct `PerAuthor` in the current scope
+  --> tests/ui/aggregate_handle_of_other_struct.rs:19:50
+   |
+ 8 | pub struct PerAuthor { #[group_by(author_id)] author_id: i64, #[count] books: i64 }
+   | -------------------- associated function or constant `BOOKS` not found for this struct
+...
+19 |     let _ = select::<Book>().order_by(PerAuthor::BOOKS.desc());
+   |                                                  ^^^^^ associated function or constant not found in `PerAuthor`
+
+error[E0599]: no associated function or constant named `BOOKS` found for struct `PerAuthor` in the current scope
+  --> tests/ui/aggregate_handle_of_other_struct.rs:20:54
+   |
+ 8 | pub struct PerAuthor { #[group_by(author_id)] author_id: i64, #[count] books: i64 }
+   | -------------------- associated function or constant `BOOKS` not found for this struct
+...
+20 |     let _ = select::<Totals>().having(|_| PerAuthor::BOOKS.gt(1));
+   |                                                      ^^^^^ associated function or constant not found in `PerAuthor`

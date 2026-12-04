@@ -118,9 +118,10 @@ pub struct Ctx<'a> {
     /// fields bare names are, and whose aggregate calls (`count(..)`, ..)
     /// build expressions.
     pub output: Option<TokenStream>,
-    /// A `#[query]` that names no entity, whose rows (an entity or a
-    /// `#[derive(Model)]`) are its return type's: `a::b::field` is a path
-    /// through the rows' handles (`customer::manager::name`), lowered to
+    /// A `#[query]` on the select of its rows (an entity or a
+    /// `#[derive(Model)]`): a plain name is a field of the rows' handles,
+    /// `a::b::field` a path through them (`customer::manager::name`), and
+    /// `Table::field` a table of the rows found by type, all lowered to
     /// field accesses that rustc checks.
     pub paths: bool,
 }
@@ -163,10 +164,14 @@ impl Ctx<'_> {
     /// A plain field: a column of the query's entity.
     pub(crate) fn column(&self, field: &Ident) -> syn::Result<TokenStream> {
         if let Some(output) = &self.output {
-            return Ok(column_path(output, field));
+            return Ok(match self.paths {
+                true => self.row_field(output, field),
+                false => column_path(output, field),
+            });
         }
 
         match &self.fields {
+            Fields::Entity(rows) if self.paths => Ok(self.row_field(&quote!(#rows), field)),
             Fields::Entity(entity) => Ok(column_path(&quote!(#entity), field)),
             Fields::Model(scope) => {
                 let (ms, base) = (respan(self.ms, field.span()), scope.base);
@@ -179,6 +184,16 @@ impl Ctx<'_> {
                 field.span(),
                 format!("name the field's entity: `Entity::{field}`"),
             )),
+        }
+    }
+
+    /// A plain name on `rows`: the field of their handles, which rustc
+    /// checks, in the scope their select reads it in.
+    fn row_field(&self, rows: &TokenStream, field: &Ident) -> TokenStream {
+        let ms = respan(self.ms, field.span());
+
+        quote_spanned! {field.span()=>
+            #ms::RowField::<#rows>::row_field(<#rows as #ms::Part>::fields(#ms::SourceId(0)).#field)
         }
     }
 
