@@ -5,7 +5,7 @@
 use std::cmp::Ordering;
 
 use rupa_core::Value;
-use rupa_core::ir::{Aggregate, AggregateArg, AggregateFn, ColumnRef, ExprNode, Select};
+use rupa_core::ir::{Aggregate, AggregateArg, AggregateFn, ColumnRef, ExprNode, Select, Statement};
 
 use crate::MemoryError;
 use crate::eval::{Scope, compare, eval, keeps};
@@ -60,6 +60,10 @@ impl Scope for UnitScope<'_, '_> {
                 "an aggregate in an ungrouped select".into(),
             )),
         }
+    }
+
+    fn subquery(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
+        self.sources.1.query_rows(query)
     }
 }
 

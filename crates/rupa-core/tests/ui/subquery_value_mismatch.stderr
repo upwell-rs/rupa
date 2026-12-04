@@ -1,0 +1,78 @@
+error[E0277]: `Query<Vec<String>>` cannot be the list of an `IN` over `i64`
+ --> tests/ui/subquery_value_mismatch.rs:9:26
+  |
+9 |     let _ = User::ID.in_(emails);
+  |                      --- ^^^^^^ expected a list of `i64` values, or a query of one `i64` column
+  |                      |
+  |                      required by a bound introduced by this call
+  |
+  = note: a subquery selects one column of the tested type: `select::<E>().column(E::FIELD)`
+help: the trait `InList<i64>` is not implemented for `Query<Vec<String>>`
+      but trait `InList<String>` is implemented for it
+ --> src/expr.rs
+  |
+  | impl<T: ScalarColumn> InList<T::Base> for Query<Vec<T>> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: for that trait implementation, expected `String`, found `i64`
+note: required by a bound in `in_`
+ --> src/expr.rs
+  |
+  | pub trait ExprOps: Sized {
+...
+  |     fn in_<L>(self, items: L) -> Expr<bool, Merged<Self::Scope, L::Scope>>
+  |     where
+  |         L: InList<Base<Self::Ty>>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprOps::in_`
+
+error[E0271]: type mismatch resolving `<Option<String> as ScalarColumn>::Base == i64`
+  --> tests/ui/subquery_value_mismatch.rs:12:22
+   |
+12 |     let _ = User::ID.eq(scalar(select::<User>().column(User::EMAIL)));
+   |                      ^^ expected `i64`, found `String`
+
+error[E0277]: `rupa_core::Column<User, i64, rupa_core::Scalar>` cannot be used in `EXISTS`
+  --> tests/ui/subquery_value_mismatch.rs:15:20
+   |
+15 |     let _ = exists(User::ID);
+   |             ------ ^^^^^^^^ expected a select
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = help: the trait `ExistsQuery` is not implemented for `rupa_core::Column<User, i64, rupa_core::Scalar>`
+   = note: `exists` takes a select builder (`select::<E>().filter(..)`) or a query of rows
+help: the following other types implement trait `ExistsQuery`
+  --> src/subquery.rs
+   |
+   | impl<E: Entity> ExistsQuery for SelectBuilder<E> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SelectBuilder<E>`
+...
+   | impl<S, R> ExistsQuery for JoinBuilder<S, R> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `JoinBuilder<S, R>`
+...
+   | impl<T> ExistsQuery for Query<Vec<T>> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Query<Vec<T>>`
+note: required by a bound in `rupa_core::exists`
+  --> src/subquery.rs
+   |
+   | pub fn exists<Q: ExistsQuery>(query: Q) -> Expr<bool, Q::Scope> {
+   |                  ^^^^^^^^^^^ required by this bound in `exists`
+
+error[E0277]: `rupa_core::Column<User, i64, rupa_core::Scalar>` cannot be used in `EXISTS`
+  --> tests/ui/subquery_value_mismatch.rs:15:13
+   |
+15 |     let _ = exists(User::ID);
+   |             ^^^^^^^^^^^^^^^^ expected a select
+   |
+   = help: the trait `ExistsQuery` is not implemented for `rupa_core::Column<User, i64, rupa_core::Scalar>`
+   = note: `exists` takes a select builder (`select::<E>().filter(..)`) or a query of rows
+help: the following other types implement trait `ExistsQuery`
+  --> src/subquery.rs
+   |
+   | impl<E: Entity> ExistsQuery for SelectBuilder<E> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SelectBuilder<E>`
+...
+   | impl<S, R> ExistsQuery for JoinBuilder<S, R> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `JoinBuilder<S, R>`
+...
+   | impl<T> ExistsQuery for Query<Vec<T>> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Query<Vec<T>>`

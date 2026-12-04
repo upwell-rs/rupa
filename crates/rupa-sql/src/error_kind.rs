@@ -13,7 +13,8 @@ mod tests;
 
 /// The kind of a PostgreSQL error, by SQLSTATE. `message` is read only for
 /// `57014`, the one code PostgreSQL shares between a statement timeout and
-/// a cancel request.
+/// a cancel request, and for `21000`, which it shares between a scalar
+/// subquery's extra rows and an upsert updating a row twice.
 ///
 /// | SQLSTATE | kind |
 /// |---|---|
@@ -38,6 +39,7 @@ mod tests;
 /// | `25P04` transaction_timeout (PostgreSQL 17) | `Timeout(Transaction)` |
 /// | `25P03` idle_in_transaction_session_timeout | `Timeout(IdleInTransaction)` |
 /// | `57P05` idle_session_timeout | `Timeout(IdleSession)` |
+/// | `21000` "more than one row returned by a subquery used as an expression" | `TooManyRows` |
 /// | anything else, including `40003` statement_completion_unknown | `Other` |
 ///
 /// `40003` is left out of `Conflict` because running a statement whose
@@ -63,6 +65,9 @@ pub fn postgres(sqlstate: &str, message: &str) -> ErrorKind {
         "25P04" => ErrorKind::Timeout(TimeoutKind::Transaction),
         "25P03" => ErrorKind::Timeout(TimeoutKind::IdleInTransaction),
         "57P05" => ErrorKind::Timeout(TimeoutKind::IdleSession),
+        "21000" if message == "more than one row returned by a subquery used as an expression" => {
+            ErrorKind::TooManyRows
+        }
         _ => match sqlstate.get(..2) {
             Some("23") => ErrorKind::Constraint(ConstraintKind::Any),
             Some("40") => ErrorKind::Conflict(ConflictKind::Any),
@@ -107,6 +112,7 @@ fn query_canceled(message: &str) -> ErrorKind {
 /// | 3024 (MySQL) and 1969 (MariaDB) statement timeout | `Timeout(Statement)` |
 /// | 1205 lock wait timeout, 3572 lock `NOWAIT` | `Timeout(Lock)` |
 /// | 4031 disconnected for inactivity (MySQL) | `Timeout(IdleSession)` |
+/// | 1242 subquery returns more than one row | `TooManyRows` |
 /// | anything else | `Other` |
 ///
 /// MariaDB uses 4031 for a missing referenced trigger, with the same
@@ -131,6 +137,7 @@ pub fn mysql(code: u16, sqlstate: &str) -> ErrorKind {
         1969 | 3024 => ErrorKind::Timeout(TimeoutKind::Statement),
         1205 | 3572 => ErrorKind::Timeout(TimeoutKind::Lock),
         4031 => ErrorKind::Timeout(TimeoutKind::IdleSession),
+        1242 => ErrorKind::TooManyRows,
         _ => match sqlstate.get(..2) {
             Some("40") => ErrorKind::Conflict(ConflictKind::Any),
             Some("08") => ErrorKind::Connection(ConnectionKind::Any),

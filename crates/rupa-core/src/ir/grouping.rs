@@ -7,7 +7,8 @@ use crate::error::{Clause, SourceError};
 
 impl ExprNode {
     /// Calls `f` on each direct operand, in order, stopping at the first
-    /// error.
+    /// error. A subquery's operand is the expression its `IN` tests; its
+    /// statement is not an operand, it has sources of its own.
     pub(crate) fn try_children<E>(
         &self,
         mut f: impl FnMut(&ExprNode) -> Result<(), E>,
@@ -32,6 +33,7 @@ impl ExprNode {
             ExprNode::Call(_, args) => args.iter().try_for_each(f),
             ExprNode::Dsl(call) => call.args.iter().try_for_each(f),
             ExprNode::Aggregate(aggregate) => aggregate.arg.expr().map_or(Ok(()), f),
+            ExprNode::Subquery(subquery) => subquery.kind().tested().map_or(Ok(()), f),
         }
     }
 
@@ -61,6 +63,11 @@ impl ExprNode {
             ExprNode::Aggregate(aggregate) => {
                 if let Some(arg) = aggregate.arg.expr_mut() {
                     f(arg);
+                }
+            }
+            ExprNode::Subquery(subquery) => {
+                if let Some(tested) = subquery.kind_mut().tested_mut() {
+                    f(tested);
                 }
             }
         }

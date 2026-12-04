@@ -65,7 +65,8 @@ Out of scope for v1:
 - Grouping one-to-many results into nested `Vec`s. That is relation loading;
   users group the flat rows themselves.
 - Subqueries. (Aggregates, `GROUP BY` and `HAVING` came later, over joins
-  too: see [`docs/aggregates.md`](../aggregates.md).)
+  too: see [`docs/aggregates.md`](../aggregates.md). Subqueries came later
+  as well: see [`docs/subqueries.md`](../subqueries.md).)
 
 ## No inference from names
 

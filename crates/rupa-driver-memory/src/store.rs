@@ -154,24 +154,9 @@ impl Store {
         }
 
         match statement {
-            Statement::Select(s) => {
-                let (sources, units, total) = self.select_units(s)?;
-                let projected = units
-                    .iter()
-                    .map(|unit| {
-                        let scope = UnitScope {
-                            sources: &sources,
-                            unit,
-                            total,
-                        };
-                        s.projection
-                            .iter()
-                            .map(|node| eval(&scope, node))
-                            .collect::<Result<Vec<_>, _>>()
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(Outcome::Rows(Box::new(ValueRows::new(projected))))
-            }
+            Statement::Select(s) => Ok(Outcome::Rows(Box::new(ValueRows::new(
+                self.select_rows(s)?,
+            )))),
             Statement::Exists(s) => {
                 let (_, units, _) = self.select_units(s)?;
                 Ok(Outcome::Rows(Box::new(ValueRows::new(vec![vec![
@@ -196,6 +181,38 @@ impl Store {
                 "advisory locks outside the database's session".into(),
             )),
         }
+    }
+
+    /// The rows of a subquery's statement: a select's projected rows.
+    pub(crate) fn query_rows(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
+        match query {
+            Statement::Select(s) => self.select_rows(s),
+            Statement::Raw(_) => Err(MemoryError::Unsupported("raw SQL".into())),
+            _ => Err(MemoryError::Unsupported(
+                "a subquery that is not a select".into(),
+            )),
+        }
+    }
+
+    /// The projected rows a select yields.
+    fn select_rows(&self, s: &Select) -> Result<Vec<Vec<Value>>, MemoryError> {
+        let (sources, units, total) = self.select_units(s)?;
+
+        units
+            .iter()
+            .map(|unit| {
+                let scope = UnitScope {
+                    sources: &sources,
+                    unit,
+                    total,
+                };
+
+                s.projection
+                    .iter()
+                    .map(|node| eval(&scope, node))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .collect()
     }
 
     /// The units (rows, or groups) a select yields, ordered and paged, and
@@ -321,7 +338,11 @@ impl Store {
             .collect::<Result<Vec<_>, MemoryError>>()?;
         let mut changes = Vec::new();
         for (i, row) in table.rows.iter().enumerate() {
-            let scope = RowScope { table, row };
+            let scope = RowScope {
+                store: self,
+                table,
+                row,
+            };
             if keeps(&scope, u.filter.as_ref())? {
                 let mut new = row.clone();
                 for (col, e) in &set {
@@ -350,7 +371,13 @@ impl Store {
         let table = self.table(d.table)?;
         let mut keep = Vec::with_capacity(table.rows.len());
         for row in &table.rows {
-            keep.push(!keeps(&RowScope { table, row }, d.filter.as_ref())?);
+            let scope = RowScope {
+                store: self,
+                table,
+                row,
+            };
+
+            keep.push(!keeps(&scope, d.filter.as_ref())?);
         }
 
         let before = table.rows.len();

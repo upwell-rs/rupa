@@ -1,7 +1,9 @@
-use rupa_core::ir::{BinOp, ExprNode, UnOp};
+use rupa_core::ir::{
+    BinOp, ExprNode, FromClause, Select, Statement, Subquery, SubqueryKind, TableRef, UnOp,
+};
 use rupa_core::schema::DdlExpr;
 
-use super::expressions::{SCOPE, binary, column, param, partial, refused};
+use super::expressions::{DIALECTS, SCOPE, binary, column, on_expression, param, partial, refused};
 use super::*;
 use crate::ExprRefusal;
 
@@ -62,4 +64,28 @@ fn a_checked_filter_is_checked_against_its_own_scope() {
             }
         )
     );
+}
+
+#[test]
+fn a_subquery_is_refused_in_an_index_expression() {
+    let query = Statement::Select(Select {
+        from: FromClause::Table(TableRef::new("tags")),
+        projection: vec![column("note_id")],
+        filter: None,
+        group_by: Vec::new(),
+        having: None,
+        order_by: Vec::new(),
+        limit: None,
+        offset: None,
+    });
+    let subquery = ExprNode::Subquery(Box::new(Subquery::new(SubqueryKind::Exists, query)));
+    let index = on_expression(subquery);
+
+    for (dialect, rendered) in DIALECTS.into_iter().zip(all(&SchemaOp::CreateIndex(index))) {
+        assert_eq!(
+            rendered,
+            refused("notes_expr", dialect, ExprRefusal::Subquery),
+            "{dialect:?}"
+        );
+    }
 }

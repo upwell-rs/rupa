@@ -49,7 +49,7 @@ note: required by a bound in `in_`
    |
    | pub trait ExprOps: Sized {
 ...
-   |     fn in_<I>(self, items: I) -> Expr<bool, InScope<Self, I>>
+   |     fn in_<L>(self, items: L) -> Expr<bool, Merged<Self::Scope, L::Scope>>
 ...
    |         Base<Self::Ty>: Comparable,
    |                         ^^^^^^^^^^ required by this bound in `ExprOps::in_`

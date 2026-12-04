@@ -4,8 +4,10 @@ use rupa_core::Value;
 use rupa_core::dialect::{Capability, Dialect};
 use rupa_core::ir::{
     AggregateArg, ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, FromClause,
-    OnConflict, OrderBy, PathSeg, RawPart, Select, Statement, TableRef,
+    OnConflict, OrderBy, PathSeg, RawPart, Select, Statement, Subquery, SubqueryKind, TableRef,
 };
+
+use crate::writer::single_row;
 
 /// Builds the token stream of a statement into a borrowed buffer, cloning
 /// its parameter values in token order (a hit binds exactly those).
@@ -61,6 +63,7 @@ mod tag {
     pub const DO_NOTHING: u64 = 53;
     pub const DO_UPDATE: u64 = 54;
     pub const EXCLUDED: u64 = 55;
+    pub const SUBQUERY: u64 = 60;
 }
 
 const CAPABILITIES: [Capability; 7] = [
@@ -418,6 +421,33 @@ impl<'a, 'b> Shape<'a, 'b> {
                 self.push(std::ptr::from_ref(call.def) as u64);
                 self.exprs(&call.args);
             }
+            ExprNode::Subquery(subquery) => self.subquery(subquery),
         }
+    }
+
+    /// The kind, the tested expression, then the nested statement. A
+    /// scalar subquery also records whether its select yields one row at
+    /// most by its shape, which decides whether SQLite renders it at all and
+    /// may depend on its limit's value.
+    fn subquery(&mut self, subquery: &'a Subquery) {
+        self.push(tag::SUBQUERY);
+        match subquery.kind() {
+            SubqueryKind::Exists => self.push(0),
+            SubqueryKind::NotExists => self.push(1),
+            SubqueryKind::Scalar(_) => {
+                self.push(2);
+                self.push(u64::from(single_row(subquery.query())));
+            }
+            SubqueryKind::In(tested) => {
+                self.push(3);
+                self.expr(tested);
+            }
+            SubqueryKind::NotIn(tested) => {
+                self.push(4);
+                self.expr(tested);
+            }
+        }
+
+        self.statement(subquery.query());
     }
 }

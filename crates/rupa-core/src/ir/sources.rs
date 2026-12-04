@@ -202,6 +202,10 @@ impl Sources<'_> {
             ExprNode::Call(_, args) => args.iter().try_for_each(|arg| self.expr(arg)),
             ExprNode::Dsl(call) => call.args.iter().try_for_each(|arg| self.expr(arg)),
             ExprNode::Aggregate(aggregate) => self.optional(aggregate.arg.expr()),
+            ExprNode::Subquery(subquery) => {
+                self.optional(subquery.kind().tested())?;
+                subquery.query().check_sources()
+            }
         }
     }
 }

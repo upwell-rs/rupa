@@ -186,6 +186,7 @@ impl Encoder<'_> {
                     Some(window) => self.str(window.sql()),
                 }
             }
+            ExprNode::Subquery(_) => self.str("subquery"),
         }
     }
 

@@ -1,7 +1,7 @@
 //! Expressions: operator precedence and rendering.
 
 use rupa_core::SqlType;
-use rupa_core::ir::{Aggregate, AggregateArg, AggregateFn, BinOp, ExprNode, UnOp};
+use rupa_core::ir::{Aggregate, AggregateArg, AggregateFn, BinOp, ExprNode, SubqueryKind, UnOp};
 
 use crate::RenderError;
 
@@ -29,6 +29,11 @@ fn precedence(node: &ExprNode) -> u8 {
         ExprNode::Binary(BinOp::Or, ..) => prec::OR,
         ExprNode::Binary(BinOp::And, ..) => prec::AND,
         ExprNode::Unary(UnOp::Not, _) => prec::NOT,
+        ExprNode::Subquery(subquery) => match subquery.kind() {
+            SubqueryKind::NotExists => prec::NOT,
+            SubqueryKind::In(_) | SubqueryKind::NotIn(_) => prec::CMP,
+            SubqueryKind::Exists | SubqueryKind::Scalar(_) => prec::ATOM,
+        },
         ExprNode::In { list, .. } if list.is_empty() => prec::ATOM,
         ExprNode::Binary(..)
         | ExprNode::Unary(..)
@@ -217,6 +222,7 @@ impl Writer<'_> {
             }
             ExprNode::Excluded(column) => self.excluded(column)?,
             ExprNode::Aggregate(aggregate) => self.aggregate(aggregate)?,
+            ExprNode::Subquery(subquery) => self.subquery(subquery)?,
             ExprNode::Dsl(_) => unreachable!("lowered above"),
         }
 

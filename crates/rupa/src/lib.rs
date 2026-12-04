@@ -126,6 +126,8 @@ pub use rupa_core::repo::RepoIter;
 #[cfg(feature = "async")]
 pub use rupa_core::repo::{RepoFuture, RepoStream};
 pub use rupa_core::security::{SecureTx, SecurityContext};
+pub use rupa_core::subquery;
+pub use rupa_core::subquery::{exists, not_exists, scalar};
 pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{
     BytesTooLong, CanDelete, CanGet, CanInsert, CanUpdateColumns, CastTarget, Column, Connection,

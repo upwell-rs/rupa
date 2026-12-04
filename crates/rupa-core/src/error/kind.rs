@@ -41,7 +41,8 @@ pub enum ErrorKind {
     /// ([`ResultError::NotFound`](super::ResultError::NotFound)).
     NotFound,
     /// A query that expects at most one row matched more
-    /// ([`ResultError::TooManyRows`](super::ResultError::TooManyRows)).
+    /// ([`ResultError::TooManyRows`](super::ResultError::TooManyRows)), or a
+    /// scalar subquery yielded more than one row (the database's error).
     TooManyRows,
     /// A write would break an integrity constraint. Retrying the same write
     /// fails the same way.

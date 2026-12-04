@@ -724,8 +724,8 @@ and well-known volatile functions (`now`, `random`, `uuid`,
 function built on one is refused too. A schema-qualified name
 (`billing.total`) is a user function, except `pg_catalog.*` on PostgreSQL.
 User-defined aggregates and volatile functions aren't known to rupa; the
-database refuses them when the migration runs. The query IR has no subquery node, so
-none can be written. These fail at preflight with
+database refuses them when the migration runs. A subquery is refused
+(`ExprRefusal::Subquery`). These fail at preflight with
 `SchemaError::Expression { object, dialect, reason: ExprRefusal }`. The same
 renderer backs [CHECK constraints](#constraints).
 

@@ -8,13 +8,14 @@ mod builtins;
 mod ddl;
 mod expr;
 mod lock;
+mod subquery;
 mod syntax;
 mod upsert;
 
 use rupa_core::Value;
 use rupa_core::ir::{
-    ColumnRef, ConflictReport, Delete, Direction, ExprNode, FromClause, Insert, JoinKind, RawPart,
-    Select, SourceId, Statement, TableRef, Update,
+    ColumnRef, ConflictReport, Delete, Direction, ExprNode, FromClause, Insert, JoinKind, Select,
+    SourceId, Statement, TableRef, Update,
 };
 use rupa_core::{Capability, Dialect, SecurityContext};
 
@@ -22,6 +23,7 @@ use crate::{RenderError, Rendered};
 
 pub(crate) use ddl::Mode as DdlMode;
 use expr::prec;
+pub(crate) use subquery::single_row;
 pub(crate) use syntax::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql};
 
 /// Maximum nesting of DSL lowerings (a lowering may produce further DSL
@@ -60,6 +62,14 @@ pub(crate) struct Writer<'a> {
     determined: Vec<ColumnRef>,
 }
 
+/// The column rendering of a statement a subquery is nested in.
+struct Frame {
+    source_count: usize,
+    qualify: bool,
+    existing: Option<&'static str>,
+    determined: Vec<ColumnRef>,
+}
+
 impl<'a> Writer<'a> {
     pub(crate) fn new(dialect: &'a dyn Dialect, syntax: &'a dyn Syntax) -> Self {
         Self {
@@ -95,21 +105,29 @@ impl<'a> Writer<'a> {
             .map(|(rendered, sources)| (rendered, sources.unwrap_or_default()))
     }
 
-    /// `SELECT EXISTS (SELECT 1 ..)`. A `HAVING` without grouping keys
-    /// makes one group of every row, but SQLite takes such a select for an
-    /// aggregate one only when it selects an aggregate, and refuses its
-    /// `HAVING` otherwise; that one selects `COUNT(*)` instead of `1`.
+    /// `SELECT EXISTS (SELECT 1 ..)`.
     fn exists(&mut self, s: &Select) -> Result<(), RenderError> {
-        if s.group_by.is_empty() && s.is_grouped() {
-            self.sql.push_str("SELECT EXISTS (SELECT COUNT(*)");
-        } else {
-            self.sql.push_str("SELECT EXISTS (SELECT 1");
-        }
-
-        self.select_tail(s)?;
+        self.sql.push_str("SELECT EXISTS (");
+        self.exists_select(s)?;
         self.sql.push(')');
 
         Ok(())
+    }
+
+    /// `SELECT 1 ..`: a select whose rows only count. A select grouped
+    /// without keys (a `HAVING`, or aggregates only) makes one group of every
+    /// row, even over no rows; `SELECT 1` would drop that grouping, and
+    /// SQLite takes such a select for an aggregate one only when it selects
+    /// an aggregate, refusing its `HAVING` otherwise. That one selects
+    /// `COUNT(*)` instead of `1`.
+    fn exists_select(&mut self, s: &Select) -> Result<(), RenderError> {
+        if s.group_by.is_empty() && s.is_grouped() {
+            self.sql.push_str("SELECT COUNT(*)");
+        } else {
+            self.sql.push_str("SELECT 1");
+        }
+
+        self.select_tail(s)
     }
 
     fn render(
@@ -130,14 +148,7 @@ impl<'a> Writer<'a> {
             Statement::Delete(d) => self.delete(d)?,
             Statement::ApplySecurity(ctx) => self.apply_security(ctx)?,
             Statement::Lock(lock) => self.lock(lock)?,
-            Statement::Raw(raw) => {
-                for part in &raw.parts {
-                    match part {
-                        RawPart::Sql(s) => self.sql.push_str(s),
-                        RawPart::Param(v) => self.param(v),
-                    }
-                }
-            }
+            Statement::Raw(raw) => self.raw(raw),
         }
 
         let rendered = Rendered {
@@ -406,6 +417,26 @@ impl<'a> Writer<'a> {
     fn enter_from(&mut self, from: &FromClause) {
         self.source_count = from.source_count();
         self.qualify = matches!(from, FromClause::Join { .. });
+    }
+
+    /// Puts the enclosing statement's sources aside for a subquery's own:
+    /// what [`leave_subquery`](Self::leave_subquery) restores. An upsert's
+    /// existing-row qualifier and a `HAVING`'s determined columns belong
+    /// to the enclosing statement.
+    fn enter_subquery(&mut self) -> Frame {
+        Frame {
+            source_count: self.source_count,
+            qualify: self.qualify,
+            existing: self.existing.take(),
+            determined: std::mem::take(&mut self.determined),
+        }
+    }
+
+    fn leave_subquery(&mut self, frame: Frame) {
+        self.source_count = frame.source_count;
+        self.qualify = frame.qualify;
+        self.existing = frame.existing;
+        self.determined = frame.determined;
     }
 
     /// ` AS "t<n>"`: aliases come from the source's position, never from data.

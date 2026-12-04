@@ -15,7 +15,9 @@ use crate::column::{Column, IsJson, JsonKind, Scalar};
 use crate::filter::{always, is_always};
 use crate::ir::{BinOp, ColumnRef, Direction, DslCall, DslFnDef, ExprNode, PathSeg, UnOp};
 use crate::order::Order;
+use crate::query::Query;
 use crate::scope::{Free, Merge, Merged, Unscoped};
+use crate::subquery::in_query;
 use crate::value::{Comparable, ScalarColumn, SqlType, Text};
 
 /// A typed expression: an IR node that evaluates to `T`, over the columns of
@@ -345,26 +347,30 @@ pub trait ExprOps: Sized {
         binary(BinOp::Like, self.into_expr_node(), pattern.into_node())
     }
 
-    /// `self IN (items..)`. An empty list matches nothing.
-    fn in_<I>(self, items: I) -> Expr<bool, InScope<Self, I>>
+    /// `self IN (items..)`, or `self IN (query)`. An empty list matches
+    /// nothing. A query ([`ColumnQuery`](crate::subquery::ColumnQuery))
+    /// yields one column of the operand's type:
+    /// `Book::AUTHOR_ID.in_(select::<Author>().column(Author::ID))`.
+    fn in_<L>(self, items: L) -> Expr<bool, Merged<Self::Scope, L::Scope>>
     where
-        I: IntoIterator,
-        I::Item: IntoOperand<Base<Self::Ty>>,
+        L: InList<Base<Self::Ty>>,
         Base<Self::Ty>: Comparable,
-        Self::Scope: Merge<ItemScope<I, Self::Ty>>,
+        Self::Scope: Merge<L::Scope>,
     {
-        in_list(self.into_expr_node(), items, false)
+        Expr::from_node(items.into_in(self.into_expr_node(), false))
     }
 
-    /// `self NOT IN (items..)`. An empty list matches everything.
-    fn not_in<I>(self, items: I) -> Expr<bool, InScope<Self, I>>
+    /// `self NOT IN (items..)`, or `self NOT IN (query)`. An empty list
+    /// matches everything. SQL's `NULL` semantics hold on every dialect: a
+    /// `NULL` item (or row) and no match make the test `NULL`, which no
+    /// filter keeps.
+    fn not_in<L>(self, items: L) -> Expr<bool, Merged<Self::Scope, L::Scope>>
     where
-        I: IntoIterator,
-        I::Item: IntoOperand<Base<Self::Ty>>,
+        L: InList<Base<Self::Ty>>,
         Base<Self::Ty>: Comparable,
-        Self::Scope: Merge<ItemScope<I, Self::Ty>>,
+        Self::Scope: Merge<L::Scope>,
     {
-        in_list(self.into_expr_node(), items, true)
+        Expr::from_node(items.into_in(self.into_expr_node(), true))
     }
 
     /// `self` cast to bounded text: `.cast::<VarChar<N>>()`.
@@ -421,11 +427,59 @@ pub trait ExprOps: Sized {
     }
 }
 
-/// The scope of the items of an `IN` list `I` over a `T` operand.
-type ItemScope<I, T> = <<I as IntoIterator>::Item as IntoOperand<Base<T>>>::Scope;
+/// The right-hand side of `IN` for an operand of base type `B`: a list of
+/// operands (any [`IntoIterator`] of [`IntoOperand<B>`]), or a query of one
+/// column of `B` values ([`ColumnQuery`](crate::subquery::ColumnQuery)).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be the list of an `IN` over `{B}`",
+    label = "expected a list of `{B}` values, or a query of one `{B}` column",
+    note = "a subquery selects one column of the tested type: `select::<E>().column(E::FIELD)`"
+)]
+pub trait InList<B> {
+    /// What the list reads: its items' scope, or the query's.
+    type Scope;
 
-/// The scope of `X IN I`: the operand's scope merged with its items'.
-type InScope<X, I> = Merged<<X as ExprOps>::Scope, ItemScope<I, <X as ExprOps>::Ty>>;
+    /// `expr IN (..)` over this list, `NOT IN` when `negated`.
+    fn into_in(self, expr: ExprNode, negated: bool) -> ExprNode;
+}
+
+impl<B, I> InList<B> for I
+where
+    I: IntoIterator,
+    I::Item: IntoOperand<B>,
+{
+    type Scope = <I::Item as IntoOperand<B>>::Scope;
+
+    fn into_in(self, expr: ExprNode, negated: bool) -> ExprNode {
+        in_list::<B, I, ()>(expr, self, negated).node
+    }
+}
+
+impl<T: ScalarColumn> InList<T::Base> for Query<Vec<T>> {
+    type Scope = Free;
+
+    fn into_in(self, expr: ExprNode, negated: bool) -> ExprNode {
+        in_query(expr, self.into_statement(), negated)
+    }
+}
+
+/// The scope of an `IN` list's items, tested against `X`.
+type ItemScope<I, X> = <<I as IntoIterator>::Item as IntoOperand<Base<<X as ExprOps>::Ty>>>::Scope;
+
+/// `expr IN (items..)` over a list only: what `#[derive(Filter)]`'s
+/// `is_in` generates, so an item of the wrong type is reported at the
+/// field rather than through [`InList`]. Not public API.
+#[doc(hidden)]
+pub fn in_items<X, I>(expr: X, items: I) -> Expr<bool, Merged<X::Scope, ItemScope<I, X>>>
+where
+    X: ExprOps,
+    I: IntoIterator,
+    I::Item: IntoOperand<Base<X::Ty>>,
+    Base<X::Ty>: Comparable,
+    X::Scope: Merge<ItemScope<I, X>>,
+{
+    in_list::<Base<X::Ty>, I, _>(expr.into_expr_node(), items, false)
+}
 
 fn in_list<B, I, S>(expr: ExprNode, items: I, negated: bool) -> Expr<bool, S>
 where

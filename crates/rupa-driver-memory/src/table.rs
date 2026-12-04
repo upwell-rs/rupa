@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use rupa_core::column::ColumnMeta;
-use rupa_core::ir::{ColumnRef, ConflictTarget, FromClause, SourceId, TableRef};
+use rupa_core::ir::{ColumnRef, ConflictTarget, FromClause, SourceId, Statement, TableRef};
 use rupa_core::{ConflictError, Value};
 
 use crate::MemoryError;
@@ -148,9 +148,16 @@ impl Scope for ConflictScope<'_> {
     fn excluded(&self, column: &'static str) -> Result<Value, MemoryError> {
         Ok(self.proposed[self.existing.table.index(column)?].clone())
     }
+
+    fn subquery(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
+        self.existing.subquery(query)
+    }
 }
 
+/// A row of the target table of an update, a delete or an upsert, read
+/// with the store its subqueries run against.
 pub(crate) struct RowScope<'a> {
+    pub(crate) store: &'a Store,
     pub(crate) table: &'a Table,
     pub(crate) row: &'a [Value],
 }
@@ -163,14 +170,19 @@ impl Scope for RowScope<'_> {
 
         Ok(self.row[self.table.index(col.name)?].clone())
     }
+
+    fn subquery(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
+        self.store.query_rows(query)
+    }
 }
 
 /// One row of a select's sources: a row per source, `None` where a left
 /// join found no match.
 pub(crate) type JoinedRow<'a> = Vec<Option<&'a Vec<Value>>>;
 
-/// The tables a select reads, by source.
-pub(crate) struct Sources<'a>(pub(crate) Vec<&'a Table>);
+/// The tables a select reads, by source, and the store its subqueries run
+/// against.
+pub(crate) struct Sources<'a>(pub(crate) Vec<&'a Table>, pub(crate) &'a Store);
 
 impl<'a> Sources<'a> {
     pub(crate) fn new(db: &'a Store, from: &FromClause) -> Result<Self, MemoryError> {
@@ -181,7 +193,7 @@ impl<'a> Sources<'a> {
                 .map(|t| db.table(t))
                 .collect::<Result<_, _>>()?,
         };
-        Ok(Self(tables))
+        Ok(Self(tables, db))
     }
 
     /// Where `col` lives: its source and its index in that source's rows.
@@ -219,6 +231,10 @@ pub(crate) struct JoinScope<'s, 'a> {
 impl Scope for JoinScope<'_, '_> {
     fn column(&self, col: ColumnRef) -> Result<Value, MemoryError> {
         self.sources.value(self.row, col)
+    }
+
+    fn subquery(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
+        self.sources.1.query_rows(query)
     }
 }
 

@@ -293,6 +293,10 @@ pub enum ExprRefusal {
         /// The value's type.
         ty: SqlType,
     },
+    /// A subquery: a schema object reads its own row only, and no dialect
+    /// accepts a query in an index or a check.
+    #[error("a subquery is not allowed")]
+    Subquery,
 }
 
 /// Why a dialect cannot build an index.

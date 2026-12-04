@@ -262,7 +262,7 @@ fn condition(
                 #ms::ExprOps::is_not_null(#column)
             });
         }
-        Op::IsIn => quote!(in_),
+        Op::IsIn => return quote_spanned!(span=> #ms::in_items(#column, #value)),
     };
 
     quote_spanned!(span=> #ms::ExprOps::#method(#column, #value))
