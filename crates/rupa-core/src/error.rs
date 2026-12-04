@@ -6,6 +6,7 @@ use crate::dialect::{Capability, DialectId};
 use crate::ir::{AggregateFn, SourceId, TableRef};
 use crate::key::KeyError;
 use crate::lock::LockKey;
+use crate::model::LoadError;
 use crate::page::PagedError;
 
 mod boxed;
@@ -57,6 +58,9 @@ pub enum ResultError {
     /// its total was not counted.
     #[error(transparent)]
     Paged(#[from] PagedError),
+    /// A model's `#[loaded]` fields could not load.
+    #[error(transparent)]
+    Load(#[from] LoadError),
 }
 
 impl ResultError {

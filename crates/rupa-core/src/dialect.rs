@@ -36,6 +36,21 @@ impl DialectId {
             Self::Memory => "memory",
         }
     }
+
+    /// The most parameters one statement may bind: SQLite's default
+    /// `SQLITE_MAX_VARIABLE_NUMBER` (32766 since 3.32), the 16-bit count
+    /// of PostgreSQL's and MySQL's wire protocols (65535). The in-memory
+    /// engine binds nothing and takes PostgreSQL's.
+    pub const fn max_params(self) -> usize {
+        match self {
+            Self::Sqlite => 32_766,
+            Self::Postgres | Self::MySql | Self::Memory => 65_535,
+        }
+    }
+
+    /// The lowest [`max_params`](Self::max_params) of every dialect: what a
+    /// statement built before its dialect is known stays under.
+    pub const MIN_MAX_PARAMS: usize = 32_766;
 }
 
 #[non_exhaustive]

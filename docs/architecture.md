@@ -801,6 +801,24 @@ accepts through functional dependence. `Keyset::of_sources` over such a
 select takes aggregate sort keys from the projection and requires every
 grouping key fixed, so a page of groups resumes after the last group.
 
+`#[loaded]` fields (`model/load/`) are `Part::LOADS`, a static list of
+`LoadField`s, empty for an entity. `ModelSelect::build`, `paged` and
+`cursor_page` project the fields' parent-side link columns after the rest
+and give the `Query` a `Hook`: `Query::finish` records each row's link
+values as it decodes (a cursor wrapper), then starts a `Sequence` of
+`Level`s, a field at a time. Each level deduplicates the keys, builds the
+child select the derive wrote (with `#[query]`'s hidden traits), adds the
+link columns, the order and `IN` (or `ExprNode::RowIn`) over a chunk of
+keys, and returns it from `Pending::statement`. `Pending::resume` decodes
+the children, each once per parent holding its key, records their own
+link values, runs the children's own sequence over them, then hands each
+parent its children. Every executor's completion loop runs `Step::Then`
+until `Step::Done` on the executor it was given: one connection, or a
+transaction, runs them all; a pool still checks a connection out per
+statement, and the one-connection snapshot a pool needs waits on
+`Executor::run` (#166). Streaming and `Query::decode`, which run no other
+statement, refuse a query with a hook (`LoadError`).
+
 ## Pages
 
 `Page` (`page.rs`) is a limit and an offset. `.after(cursor)` and

@@ -30,6 +30,7 @@
 
 mod aggregate;
 mod column;
+mod load;
 mod plan;
 mod query;
 mod select;
@@ -41,6 +42,10 @@ pub use aggregate::ModelAggregate;
 #[doc(hidden)]
 pub use aggregate::aggregate_field;
 pub use column::ModelColumn;
+pub use load::LoadError;
+pub(crate) use load::{Chain, Hook};
+#[doc(hidden)]
+pub use load::{Keys, Level, LoadField, Loaded, link, link_via, one_child};
 #[doc(hidden)]
 pub use plan::{Plan, from_source, join_on, onto, onto_via, presence_check, present};
 #[doc(hidden)]

@@ -7,6 +7,8 @@ use crate::ir::SourceId;
 use crate::join::OffsetRow;
 use crate::row::Row;
 
+use super::load::LoadField;
+
 use super::plan::{Plan, presence_check, present};
 
 /// What a query reads: an [`Entity`] (every column of its table), or a
@@ -64,7 +66,7 @@ pub trait Handles: Relation {
     label = "neither an entity nor a model",
     note = "a `#[inner_join]` or `#[left_join]` field holds a `#[derive(Entity)]` or a `#[derive(Model)]` type"
 )]
-pub trait Part: FromRow {
+pub trait Part: FromRow + 'static {
     /// The base table.
     type Base: Handles;
 
@@ -97,6 +99,9 @@ pub trait Part: FromRow {
     /// NULL` column fails to compile: see
     /// [`presence_check`].
     const PRESENT: ();
+
+    /// Its `#[loaded]` fields, in declaration order; none for an entity.
+    const LOADS: &'static [&'static dyn LoadField<Self>] = &[];
 
     /// The handles of the part whose base is source `base`.
     fn fields(base: SourceId) -> Self::Fields;
