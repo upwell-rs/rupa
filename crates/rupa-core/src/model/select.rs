@@ -4,7 +4,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
-use crate::builder::{and_filter, count_param, cursor_page, paged};
+use crate::builder::{and_filter, count_param, counting, cursor_page, paged};
 use crate::cursor::{Cursor, CursorError, CursorPage, Keyset, Position, SourceKeys};
 use crate::expr::Expr;
 use crate::fetch::{Batch, Rows};
@@ -208,6 +208,16 @@ impl<M: Part> ModelSelect<M> {
         M: Send,
     {
         self.all().batched()
+    }
+
+    /// The number of rows [`all`](Self::all) returns over every page: one
+    /// per group for a grouped model, after [`having`](Self::having), as
+    /// `SELECT COUNT(*) FROM (.. GROUP BY .. HAVING ..) AS counted`.
+    /// Ordering, limit and offset are discarded, as in
+    /// [`SelectBuilder::count`](crate::builder::SelectBuilder::count), so it
+    /// is the total for a page of the same select.
+    pub fn count(self) -> Query<i64> {
+        counting(self.grouped())
     }
 
     /// Whether any row matches. The ordering, limit and offset are

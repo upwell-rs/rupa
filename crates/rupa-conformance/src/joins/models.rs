@@ -265,8 +265,8 @@ pub async fn case_model_filters_through_handles<E: Executor>(e: &E) {
     assert!(missing);
 }
 
-/// Offset pages with their total and keyset pages count model rows; a
-/// keyset over a model that joins to-many needs the joined key.
+/// Offset pages with their total, `count` and keyset pages count model
+/// rows; a keyset over a model that joins to-many needs the joined key.
 pub async fn case_model_pages<E: Executor>(e: &E) {
     seed(e).await;
 
@@ -280,6 +280,18 @@ pub async fn case_model_pages<E: Executor>(e: &E) {
     let ids: Vec<_> = page.items.iter().map(|r| r.id).collect();
 
     assert_eq!((ids, page.total), (vec![10, 11], 3));
+
+    let all = select::<ReviewView>().count().execute(e).await.unwrap();
+    let starred = select::<ReviewView>()
+        .filter(|r| r.score.ge(4))
+        .order_by(|r| r.id.asc())
+        .page(Page::new(1, 0))
+        .count()
+        .execute(e)
+        .await
+        .unwrap();
+
+    assert_eq!((all, starred), (page.total, 2));
 
     let by_id = |after: Option<&Cursor>| {
         select::<ReviewOf>()
@@ -406,8 +418,8 @@ pub async fn case_model_aggregates<E: Executor>(e: &E) {
     );
 }
 
-/// Pages of groups: the total counts groups, and a keyset may sort by an
-/// aggregate when the keys fix every grouping key.
+/// Pages of groups: the total and `count` count groups, and a keyset may
+/// sort by an aggregate when the keys fix every grouping key.
 pub async fn case_model_aggregate_pages<E: Executor>(e: &E) {
     seed(e).await;
 
@@ -421,6 +433,17 @@ pub async fn case_model_aggregate_pages<E: Executor>(e: &E) {
     let ids: Vec<_> = page.items.iter().map(|i| i.id).collect();
 
     assert_eq!((ids, page.total), (vec![1, 2], 4));
+
+    let groups = select::<ItemReviews>().count().execute(e).await.unwrap();
+    let reviewed = select::<ItemReviews>()
+        .having(|i| i.reviews.gt(0))
+        .count()
+        .execute(e)
+        .await
+        .unwrap();
+    let totals = select::<ReviewTotals>().count().execute(e).await.unwrap();
+
+    assert_eq!((groups, reviewed, totals), (page.total, 2, 1));
 
     let busiest = |after: Option<&Cursor>| {
         select::<ItemReviews>()
