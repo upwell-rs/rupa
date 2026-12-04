@@ -1,4 +1,5 @@
 use crate::column::{ColumnMeta, Reference};
+use crate::cursor::RowKind;
 use crate::error::ResultError;
 use crate::ir::TableRef;
 use crate::key::IdArg;
@@ -7,6 +8,11 @@ use crate::value::{ScalarColumn, Value};
 
 /// Decodes one row, by position, into `Self`.
 pub trait FromRow: Sized {
+    /// What `#[query]` checks a cursor over these rows against at compile
+    /// time; written by the derives. Generated code's; not public API.
+    #[doc(hidden)]
+    const ROW_KIND: RowKind = RowKind::Unknown;
+
     /// Decodes `row`, whose columns are in projection order.
     fn from_row(row: &dyn Row) -> Result<Self, ResultError>;
 }

@@ -29,6 +29,7 @@
 mod attr;
 mod crud;
 mod ctx;
+mod cursor;
 mod join;
 mod raw;
 mod signature;
@@ -46,6 +47,7 @@ use crate::dsl::Expr;
 pub(crate) use attr::*;
 pub(crate) use crud::*;
 pub(crate) use ctx::*;
+pub(crate) use cursor::*;
 pub(crate) use join::*;
 pub(crate) use raw::*;
 pub(crate) use signature::*;
@@ -269,7 +271,7 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
         check_all_used(&ctx.used, sig)?;
         match shape {
             Shape::Bool => quote!(#b.exists()),
-            _ if cursor_page => cursor_page_body(ms, &row, attr, sig, &b),
+            _ if cursor_page => cursor_page_body(ms, &row, &entity, attr, sig, &b),
             _ => finish(ms, &row, sig, &b, paged),
         }
     };
@@ -302,17 +304,26 @@ pub(crate) fn finish(
 
 /// Finishes `builder`, the builder `RowsOf` gave for `row`, as a cursor
 /// page. Rows of the entity are asserted at compile time to sort by keys
-/// that hold one of its unique keys; groups, whose keys `CursorRows` doesn't
-/// know, are checked when the query is built.
+/// that hold one of its unique keys, and groups by keys that fix every
+/// grouping key.
 fn cursor_page_body(
     ms: &TokenStream,
     row: &TokenStream,
+    entity: &syn::Type,
     attr: &QueryAttr,
     sig: &Signature,
     builder: &TokenStream,
 ) -> TokenStream {
     let fields = attr.order_by.iter().map(|k| k.field.to_string());
     let result = &sig.result;
+    let groups = cursor_check(
+        ms,
+        &Scope::One(entity),
+        &[],
+        &quote!(<#row as #ms::FromRow>::ROW_KIND),
+        &attr.order_by,
+        sig.result_span,
+    );
 
     quote_spanned! {sig.result_span=>
         {
@@ -323,6 +334,7 @@ fn cursor_page_body(
                 },
                 "a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns",
             );
+            #groups
 
             let query: #ms::Query<#result> = #ms::FinishRows::<#row, _>::finish_cursor(#builder);
             query

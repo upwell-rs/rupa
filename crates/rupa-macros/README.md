@@ -152,7 +152,7 @@ used as a whole condition is such a filter, borrowed. See `docs/filters.md`.
 `#[query]` pages with `page = $p` (a `Page`: limit and offset) or with
 `after = $cursor` and `limit` on a `CursorPage<T>` result. A cursor page's
 `order_by` must hold the primary key or a unique key of `NOT NULL` columns
-(over one entity a compile error otherwise). Over a join it must fix every
+(a compile error otherwise). Over a join it must fix every
 source, holding such a key or reaching it through a join condition: a
 child's key alone fixes the parent its foreign key references. Over an
 aggregate struct it must fix every grouping key, where a key may be an

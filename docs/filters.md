@@ -233,10 +233,11 @@ encodes the sort-key values of a row. Those values are always bound as
 parameters, never written into SQL.
 
 The `order_by` keys must hold the primary key or a unique key whose columns
-are `NOT NULL`, so no two rows share a position. In `#[query]` over one
-entity that is a compile error. Otherwise, as with joins and groups below,
-the query is refused when it is built, before it runs, with
-`CursorError::NotUnique`. JSON columns cannot be sort keys of a
+are `NOT NULL`, so no two rows share a position. In `#[query]` that is a
+compile error, over joins and groups below as well. A builder's query is
+refused when it is built, before it runs, with `CursorError::NotUnique`,
+and so is a `#[query]` one whose join compile time cannot see: a condition
+that is a `$param` filter, or an entity spelled differently from its join. JSON columns cannot be sort keys of a
 cursor.
 
 A join pages by cursor too. Its keys are columns of any source, and must

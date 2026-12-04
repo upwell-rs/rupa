@@ -204,6 +204,8 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
 
     Ok(quote! {
         impl #ms::FromRow for #ident {
+            const ROW_KIND: #ms::RowKind = #ms::RowKind::Sources;
+
             #[allow(unused_assignments, reason = "the last field's width is not needed")]
             fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
                 let mut base = 0usize;

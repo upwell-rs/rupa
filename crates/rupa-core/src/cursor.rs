@@ -20,10 +20,12 @@
 //! The sort keys must be columns of the entity and must hold a unique
 //! key: every column of the primary key, or of a declared unique key whose
 //! columns are all `NOT NULL`. Otherwise two rows could tie and a page
-//! boundary could skip or repeat one. `#[query]` over one entity checks
-//! this at compile time; the builders, and `#[query]` over joins and
-//! groups, refuse the query with [`CursorError::NotUnique`] when it is
-//! built, before it runs.
+//! boundary could skip or repeat one. `#[query]` checks this at compile
+//! time, over joins and groups as well; the builders refuse the query with
+//! [`CursorError::NotUnique`] when it is built, before it runs. What
+//! compile time cannot see (a join condition through a `$param` filter, an
+//! entity spelled differently from its join, a hand-written row type) is
+//! left to that check, which runs for `#[query]` too.
 //!
 //! A join pages the same way, its sort keys being columns of any of its
 //! sources. A joined row is one row of each source (or `NULL`s where a left
@@ -85,10 +87,10 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::column::{Column, ColumnMeta, KindMarker, StorageKind};
-use crate::entity::{Entity, FromRow, Relation, UniqueKey};
+use crate::entity::{Entity, FromRow, KeyReference, Relation, UniqueKey};
 use crate::error::{ResultError, RowError};
 use crate::ir::{
-    BinOp, ColumnRef, Direction, ExprNode, FromClause, JoinKind, Select, SourceId, UnOp,
+    BinOp, ColumnRef, Direction, ExprNode, FromClause, JoinKind, Select, SourceId, TableRef, UnOp,
 };
 use crate::query::{Output, Query, QueryResult};
 use crate::row::{Row, RowCursor};
@@ -96,6 +98,11 @@ use crate::value::{ScalarColumn, SqlType, Value};
 
 use codec::{Fnv, type_code};
 use dependence::{fixed_by, same, source_column};
+
+pub use dependence::{
+    FixedColumn, GroupField, GroupKey, JoinShape, RelationEdge, RelationKey, RowKind, Side,
+    SourceColumn, cursor_unique, fixed_width,
+};
 
 /// A position in a keyset-paginated query: where the next page starts.
 ///
@@ -332,18 +339,22 @@ pub struct Keyset {
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy)]
 pub struct SourceKeys {
+    table: TableRef,
     columns: &'static [ColumnMeta],
     id: &'static [&'static str],
     unique: Option<&'static [UniqueKey]>,
+    references: &'static [KeyReference],
 }
 
 impl SourceKeys {
     /// The columns and keys of `R`.
     pub const fn of<R: Relation>() -> Self {
         Self {
+            table: R::TABLE,
             columns: R::COLUMNS,
             id: R::ID_COLUMNS,
             unique: R::UNIQUE_KEYS,
+            references: R::KEY_REFERENCES,
         }
     }
 
@@ -356,12 +367,12 @@ impl SourceKeys {
 
 /// The rows a `#[query]` cursor page reads, checked at compile time: an
 /// entity's sort keys must hold one of its unique keys
-/// ([`SourceKeys::unique_fields`]); a `#[derive(Aggregate)]` struct's, none
-/// known here, are checked when the query is built. Generated code's; not
-/// public API.
+/// ([`SourceKeys::unique_fields`]); a struct's are checked by
+/// [`cursor_unique`], as its [`FromRow::ROW_KIND`] describes it.
+/// Generated code's; not public API.
 #[doc(hidden)]
 pub trait CursorRows {
-    /// The entity's keys; `None` for groups.
+    /// The entity's keys; `None` for a struct.
     const KEYS: Option<SourceKeys>;
 }
 

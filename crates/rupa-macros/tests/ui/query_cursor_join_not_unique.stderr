@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key; over groups, every grouping key
+  --> tests/ui/query_cursor_join_not_unique.rs:38:50
+   |
+38 | fn authors_with_books(after: Option<&Cursor>) -> CursorPage<(Author, Book)>;
+   |                                                  ^^^^^^^^^^ evaluation of `authors_with_books::_` failed here
+
+error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key; over groups, every grouping key
+  --> tests/ui/query_cursor_join_not_unique.rs:41:43
+   |
+41 | fn authors_via(after: Option<&Cursor>) -> CursorPage<(Author, Option<Book>)>;
+   |                                           ^^^^^^^^^^ evaluation of `authors_via::_` failed here
+
+error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key; over groups, every grouping key
+  --> tests/ui/query_cursor_join_not_unique.rs:50:40
+   |
+50 | fn per_name(after: Option<&Cursor>) -> CursorPage<BooksPerAuthor>;
+   |                                        ^^^^^^^^^^ evaluation of `per_name::_` failed here
+
+error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key; over groups, every grouping key
+  --> tests/ui/query_cursor_join_not_unique.rs:53:39
+   |
+53 | fn per_seq(after: Option<&Cursor>) -> CursorPage<BooksPerSeq>;
+   |                                       ^^^^^^^^^^ evaluation of `per_seq::_` failed here

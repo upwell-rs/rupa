@@ -8,10 +8,12 @@ use super::JoinKind;
 use super::JoinOn;
 use super::KnownSource;
 use super::QueryAttr;
+use super::Scope;
 use super::Shape;
 use super::Signature;
 use super::check_all_used;
 use super::count;
+use super::cursor_check;
 use super::finish;
 use super::order_key;
 use super::paged;
@@ -209,17 +211,48 @@ pub(crate) fn join_body(
     check_all_used(&ctx.used, sig)?;
 
     let paged = paged(attr, sig)?;
+    let check = |kind: TokenStream| {
+        let Fields::Known(_, known) = &ctx.fields else {
+            return TokenStream::new();
+        };
+
+        cursor_check(
+            ms,
+            &Scope::Joined(known),
+            &attr.joins,
+            &kind,
+            &attr.order_by,
+            sig.result_span,
+        )
+    };
 
     Ok(match (shape, struct_row) {
         (Shape::Bool, _) => quote!(#b.exists()),
-        (_, Some(row)) if cursor_page => quote_spanned! {sig.result_span=>
-            {
-                let query: #ms::Query<#result> = #ms::FinishRows::<#row, _>::finish_cursor(#b);
-                query
+        (_, Some(row)) if cursor_page => {
+            let check = match tuple {
+                Some(_) => TokenStream::new(),
+                None => check(quote!(<#row as #ms::FromRow>::ROW_KIND)),
+            };
+
+            quote_spanned! {sig.result_span=>
+                {
+                    #check
+                    let query: #ms::Query<#result> = #ms::FinishRows::<#row, _>::finish_cursor(#b);
+                    query
+                }
             }
-        },
+        }
         (_, Some(row)) => finish(ms, &row, sig, &b, paged),
-        (_, None) if cursor_page => quote_spanned!(sig.result_span=> #b.cursor_page()),
+        (_, None) if cursor_page => {
+            let check = check(quote!(#ms::RowKind::Sources));
+
+            quote_spanned! {sig.result_span=>
+                {
+                    #check
+                    #b.cursor_page()
+                }
+            }
+        }
         (_, None) if paged => quote_spanned!(sig.result_span=> #b.paged()),
         (_, None) => quote_spanned!(sig.result_span=> #b.build::<#result>()),
     })
