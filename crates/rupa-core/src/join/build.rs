@@ -345,10 +345,13 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     /// [`after`](Self::after) cursor, and the cursor of the next page. See
     /// [`cursor`](crate::cursor).
     ///
-    /// The sort keys are columns of any source, and must hold the primary
-    /// key, or a unique key of `NOT NULL` columns, of every source: a
-    /// joined row is one row of each source (or `NULL`s where a left join
-    /// found none), so those keys tell any two apart. If they don't, or the
+    /// The sort keys are columns of any source, and must fix the row of
+    /// every source: hold its primary key or a unique key of `NOT NULL`
+    /// columns, or reach it through a join that equates such a key with
+    /// fixed values. A joined row is one row of each source (or `NULL`s
+    /// where a left join found none), so those keys tell any two apart. A
+    /// child's key alone fixes the parent its foreign key references, but
+    /// a parent's key fixes none of its children. If they don't, or the
     /// cursor is not one of this query, the query fails with
     /// [`ResultError::Cursor`](crate::ResultError::Cursor) before it runs.
     pub fn cursor_page(mut self) -> Query<CursorPage<R>> {

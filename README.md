@@ -192,7 +192,8 @@ fn next_users(filter: &UserFilter, after: Option<&Cursor>) -> CursorPage<User>;
 Pages come as `Page { limit, offset }` (`page = $p`), as `Paged<T>` (the
 page and the total over every page, from `COUNT(*) OVER ()` in the same
 statement; of rows or, for an aggregate struct, of groups), or as keyset cursors: a `CursorPage<T>` holds the rows and the
-opaque `Cursor` that starts the next page.
+opaque `Cursor` that starts the next page. Cursors page joins and groups too; a child joined to the parent it references
+pages by the child's key alone.
 
 See [rupa, Diesel and SeaORM](docs/comparison.md) for the same tasks side by
 side, with what each does better.

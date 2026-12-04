@@ -20,14 +20,45 @@
 //! The sort keys must be columns of the entity and must hold a unique
 //! key: every column of the primary key, or of a declared unique key whose
 //! columns are all `NOT NULL`. Otherwise two rows could tie and a page
-//! boundary could skip or repeat one. `#[query]` checks this at compile
-//! time; the builder refuses the query with [`CursorError::NotUnique`].
+//! boundary could skip or repeat one. `#[query]` over one entity checks
+//! this at compile time; the builders, and `#[query]` over joins and
+//! groups, refuse the query with [`CursorError::NotUnique`] when it is
+//! built, before it runs.
 //!
 //! A join pages the same way, its sort keys being columns of any of its
-//! sources: they must hold a unique key of every source, which makes them
-//! unique over the joined rows (each is one row of each source, or `NULL`s
-//! where a left join found none). Groups of a `#[derive(Aggregate)]`
-//! struct sort by its fields, which must hold every grouping key, and may
+//! sources. A joined row is one row of each source (or `NULL`s where a left
+//! join found none), so the keys must fix the row of every source: hold a
+//! unique key of it, or reach it through a join condition. A join that
+//! equates a source's primary key, or one of its unique keys, with fixed
+//! values matches at most one of its rows, so that source needs no key of
+//! its own (functional dependence). That is the parent a child's foreign
+//! key references:
+//!
+//! ```ignore
+//! select::<Review>()
+//!     .join::<Item>()
+//!     .inner()
+//!     .order_by(|(review, _)| review.col(Review::ID).asc())
+//!     .limit(20)
+//!     .cursor_page()
+//! ```
+//!
+//! - It holds for an `INNER JOIN` and for a `LEFT JOIN` alike: a left join
+//!   adds one row of `NULL`s where nothing matches, never a second row.
+//!   A left join's condition must read only fixed columns of the other
+//!   sources, so whether it matches is fixed too.
+//! - It follows chains: a chapter's key fixes its book, which fixes the
+//!   book's author.
+//! - It never goes from parent to children: an item's key leaves its
+//!   reviews open, so `Item ⋈ Review` sorted by the item's key alone is
+//!   refused. The item's key with a key of the review within its item
+//!   (a unique `(item_id, n)`) is enough.
+//! - An inner join equating a nullable unique key counts too, since `NULL`
+//!   never equals anything.
+//!
+//! Groups of a `#[derive(Aggregate)]` struct sort by its fields, which must
+//! fix every grouping key: hold it, or a key that determines it the same
+//! way (a grouped primary key, or a joined parent's reference). They may
 //! sort by aggregates too: the condition on the position then goes in
 //! `HAVING`.
 //!
@@ -43,6 +74,7 @@
 //! ascending, first descending.
 
 mod codec;
+mod dependence;
 #[cfg(test)]
 mod tests;
 
@@ -55,12 +87,15 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::column::{Column, ColumnMeta, KindMarker, StorageKind};
 use crate::entity::{Entity, FromRow, Relation, UniqueKey};
 use crate::error::{ResultError, RowError};
-use crate::ir::{BinOp, Direction, ExprNode, FromClause, JoinKind, Select, SourceId, UnOp};
+use crate::ir::{
+    BinOp, ColumnRef, Direction, ExprNode, FromClause, JoinKind, Select, SourceId, UnOp,
+};
 use crate::query::{Output, Query, QueryResult};
 use crate::row::{Row, RowCursor};
 use crate::value::{ScalarColumn, SqlType, Value};
 
 use codec::{Fnv, type_code};
+use dependence::Fixed;
 
 /// A position in a keyset-paginated query: where the next page starts.
 ///
@@ -185,11 +220,11 @@ pub enum CursorError {
     /// shares.
     #[error("a JSON column cannot be a cursor's sort key")]
     JsonKey,
-    /// The sort keys do not hold a unique key (of every source, in a
-    /// join) or, over groups, every grouping key, so a page boundary could
-    /// fall between two rows that tie.
+    /// The sort keys do not fix a unique key of every source (by holding
+    /// it, or through a join condition) or, over groups, every grouping
+    /// key, so a page boundary could fall between two rows that tie.
     #[error(
-        "a cursor needs sort keys that hold the primary key or a unique key of NOT NULL columns of every source, or every grouping key of groups"
+        "a cursor needs sort keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key; over groups, every grouping key"
     )]
     NotUnique,
     /// More than 255 sort keys, or a value over 4 GiB.
@@ -365,6 +400,14 @@ impl FieldKey {
     }
 }
 
+/// The columns among `keys`.
+fn columns(keys: &[Key]) -> impl Iterator<Item = &ColumnRef> {
+    keys.iter().filter_map(|key| match &key.expr {
+        ExprNode::Column(column) => Some(column),
+        _ => None,
+    })
+}
+
 /// Hashes the tables `from` reads and how they are joined. A select of one
 /// table hashes as before joins could be paged, so its cursors stay valid.
 fn shape(from: &FromClause) -> Fnv {
@@ -406,8 +449,8 @@ impl Keyset {
     }
 
     /// The sort keys of `select`, a select or join whose source `n` has the
-    /// columns and keys `sources[n]`: columns of the sources, holding a
-    /// unique key of each. A key the projection lacks (a column a
+    /// columns and keys `sources[n]`: columns of the sources that fix a
+    /// unique key of each, held or reached through a join condition. A key the projection lacks (a column a
     /// `#[derive(Joined)]` struct doesn't read) is selected after it, where
     /// the rows' decoding doesn't look.
     pub(crate) fn of_sources(
@@ -459,21 +502,8 @@ impl Keyset {
             });
         }
 
-        let mut names = Vec::with_capacity(keys.len());
-
-        for (n, source) in sources.iter().enumerate() {
-            names.clear();
-            names.extend(
-                keys.iter()
-                    .filter(
-                        |k| matches!(k.expr, ExprNode::Column(c) if usize::from(c.source.0) == n),
-                    )
-                    .map(|k| k.name),
-            );
-
-            if !unique_order(source.columns, source.id, source.unique, &names, false) {
-                return Err(CursorError::NotUnique);
-            }
+        if !Fixed::new(&select.from, sources, columns(&keys)).every_source() {
+            return Err(CursorError::NotUnique);
         }
 
         Ok(Self {
@@ -484,11 +514,13 @@ impl Keyset {
         })
     }
 
-    /// The sort keys of `select`, grouped into a `#[derive(Aggregate)]`
-    /// struct whose fields are named `fields` and read as `types`, in
-    /// projection order: fields, holding every grouping key.
+    /// The sort keys of `select`, over `sources`, grouped into a
+    /// `#[derive(Aggregate)]` struct whose fields are named `fields` and
+    /// read as `types`, in projection order: fields that hold every
+    /// grouping key, or fix it as a column of a source they fix.
     pub(crate) fn of_groups(
         select: &Select,
+        sources: &[SourceKeys],
         fields: &[&'static str],
         types: &[FieldKey],
     ) -> Result<Self, CursorError> {
@@ -529,11 +561,12 @@ impl Keyset {
             });
         }
 
-        if !select
-            .group_by
-            .iter()
-            .all(|key| keys.iter().any(|k| k.expr == *key))
-        {
+        let fixed = Fixed::new(&select.from, sources, columns(&keys));
+
+        if !select.group_by.iter().all(|group| {
+            keys.iter().any(|k| k.expr == *group)
+                || matches!(group, ExprNode::Column(column) if fixed.column(column))
+        }) {
             return Err(CursorError::NotUnique);
         }
 
