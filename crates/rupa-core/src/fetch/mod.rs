@@ -30,10 +30,13 @@
 //! # The connection is busy while a result is open
 //!
 //! A streamed result borrows its connection until it is dropped or read to
-//! the end. Meanwhile every other statement on that connection, a second
-//! stream included, fails at once with
+//! the end. Meanwhile a statement on that connection that the driver can't
+//! run beside the result, a second stream included, fails at once with
 //! [`TxError::Busy`](crate::error::TxError::Busy): nothing waits for the
-//! result, so nothing deadlocks. A statement that had already started on
+//! result, so nothing deadlocks. Today every driver refuses all of them. A
+//! driver whose backend can interleave a statement with an open result (a
+//! PostgreSQL cursor inside a transaction, SQLite) may run it in a later
+//! release, so don't rely on `Busy` to tell that a result is open. A statement that had already started on
 //! another thread or task finishes first: the result waits for it before it
 //! sends anything. A connection shared between threads fails their statements
 //! too, so stream on a transaction or a checked-out connection.

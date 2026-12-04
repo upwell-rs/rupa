@@ -109,7 +109,8 @@ impl UserRepository for FakeUsers {
 Large results stream instead of buffering. A `#[query]` function or
 repository method that returns `impl Iterator` (sync) or `impl Stream`
 (async) reads its rows as the caller goes, borrowing the connection; while
-it is open, other statements on that connection fail with `TxError::Busy`.
+it is open, a statement on that connection that the driver can't run beside
+it fails with `TxError::Busy` (today every driver refuses them all).
 On a pool it checks a connection out on its first read, and a stream holds
 its pool connection until it's dropped:
 
