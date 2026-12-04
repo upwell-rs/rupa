@@ -10,7 +10,7 @@ mod update;
 mod upsert;
 
 use crate::entity::Entity;
-use crate::ir::{BinOp, ColumnRef, ExprNode};
+use crate::ir::{BinOp, ColumnRef, ExprNode, Slot};
 use crate::key::{IdArg, KeyError, key_values};
 use crate::value::Value;
 
@@ -19,6 +19,8 @@ pub(crate) use group::{counting, single};
 pub use insert::{InsertBuilder, InsertRows, insert};
 pub(crate) use paging::{cursor_page, paged};
 pub use raw::{RawBuilder, raw};
+#[doc(hidden)]
+pub use select::get_slots;
 pub use select::{SelectBuilder, get, select};
 pub use update::{UpdateBuilder, update};
 pub use upsert::{Assignment, ColumnSet, IntoAssignments, OnConflictBuilder, Upsert, excluded};
@@ -50,14 +52,32 @@ pub(crate) fn key_filter(columns: &[&'static str], values: Vec<Value>) -> ExprNo
         values.len(),
         "key arity must match ID_COLUMNS"
     );
+
+    columns_equal(columns, values.into_iter().map(ExprNode::Value))
+}
+
+/// [`key_filter`] with slot `n` for id column `n`: a lookup by id built
+/// once, whose call binds the key.
+pub(crate) fn slot_filter(columns: &[&'static str]) -> ExprNode {
+    let slots = (0..columns.len()).map(|n| {
+        let n = u16::try_from(n).expect("an entity has fewer than 65536 id columns");
+
+        ExprNode::Param(Slot(n))
+    });
+
+    columns_equal(columns, slots)
+}
+
+/// Each of `columns` equal to its node, ANDed.
+fn columns_equal(columns: &[&'static str], nodes: impl Iterator<Item = ExprNode>) -> ExprNode {
     columns
         .iter()
-        .zip(values)
-        .map(|(c, v)| {
+        .zip(nodes)
+        .map(|(c, node)| {
             ExprNode::Binary(
                 BinOp::Eq,
                 Box::new(ExprNode::Column(ColumnRef::new(c))),
-                Box::new(ExprNode::Value(v)),
+                Box::new(node),
             )
         })
         .reduce(|a, b| ExprNode::Binary(BinOp::And, Box::new(a), Box::new(b)))

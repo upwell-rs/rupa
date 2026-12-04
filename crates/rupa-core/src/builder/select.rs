@@ -15,7 +15,7 @@ use crate::order::Order;
 use crate::query::{Expect, Query, RowsResult};
 use crate::scope::{Projected, Within};
 
-use super::{and_filter, count_param, id_filter};
+use super::{and_filter, count_param, id_filter, slot_filter};
 
 /// Starts a select of `M` rows: for an [`Entity`], every column of its
 /// table in `E::COLUMNS` order (a [`SelectBuilder`]); for a
@@ -181,4 +181,16 @@ pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Optio
     and_filter(&mut builder.select.filter, filter);
 
     builder.optional().refusing(refused)
+}
+
+/// [`get`] built once: the row of `E` whose id columns equal slots `0..`,
+/// which a call binds to the key's values
+/// ([`get_key`](crate::key::get_key)). Not public API.
+#[doc(hidden)]
+pub fn get_slots<E: Entity + CanGet>() -> Query<Option<E>> {
+    let mut builder = select::<E>();
+
+    and_filter(&mut builder.select.filter, slot_filter(E::ID_COLUMNS));
+
+    builder.optional()
 }

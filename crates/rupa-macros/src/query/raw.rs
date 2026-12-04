@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use super::Shape;
 use super::Signature;
 use super::check_all_used;
+use super::placeholder;
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::LitStr;
@@ -109,14 +110,20 @@ pub(crate) fn raw_body(
         match part {
             SqlPart::Text(t) => b = quote!(#b.sql(#t)),
             SqlPart::Param(name) => {
-                let Some((ident, _)) = sig.params.iter().find(|(p, _)| *p == name) else {
+                let Some(slot) = sig.params.iter().position(|(p, _)| *p == name) else {
                     return Err(syn::Error::new(
                         sql.span(),
                         format!("unknown parameter `${name}` in SQL"),
                     ));
                 };
+                let (ident, ty) = &sig.params[slot];
+                let value = match sig.slots {
+                    true => placeholder(ms, ident, ty, slot),
+                    false => quote!(#ms::Clone::clone(&#ident)),
+                };
+
                 ctx_used.insert(name);
-                b = quote!(#b.bind_param(#ms::Clone::clone(&#ident)));
+                b = quote!(#b.bind_param(#value));
             }
         }
     }

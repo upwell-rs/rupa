@@ -7,6 +7,7 @@ use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Ident, Type};
 
+use super::placeholder;
 use crate::dsl::{CmpOp, Expr};
 use crate::model::column_path;
 
@@ -113,6 +114,9 @@ pub struct Ctx<'a> {
     /// The function's parameters, which `$name` must be one of; `None` in
     /// `on!`, where `$name` is any variable in scope.
     pub params: Option<&'a [(Ident, Type)]>,
+    /// Whether the statement is built once: each `$name` is then a
+    /// `Placeholder` of its slot instead of the argument.
+    pub slots: bool,
     pub used: BTreeSet<String>,
     /// In the `having` and `order_by` of a grouped query: the rows, whose
     /// fields bare names are, and whose aggregate calls (`count(..)`, ..)
@@ -156,15 +160,20 @@ impl Ctx<'_> {
             let ms = respan(self.ms, p.span());
             return Ok(quote_spanned!(p.span()=> #ms::Clone::clone(&#p)));
         };
-        if !params.iter().any(|(name, _)| name == p) {
+        let Some(slot) = params.iter().position(|(name, _)| name == p) else {
             return Err(syn::Error::new(
                 p.span(),
                 format!("unknown parameter `${p}`: it must be an argument of this function"),
             ));
-        }
+        };
 
         self.used.insert(p.to_string());
         let ms = respan(self.ms, p.span());
+
+        if self.slots {
+            return Ok(placeholder(&ms, p, &params[slot].1, slot));
+        }
+
         Ok(quote_spanned!(p.span()=> #ms::Clone::clone(&#p)))
     }
 

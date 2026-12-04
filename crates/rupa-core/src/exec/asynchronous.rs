@@ -55,8 +55,8 @@ pub trait Executor: Send + Sync + Engine<Mode = Awaited> {
     /// ([`Bound::prepared`]) and binds the call's values borrowed. An
     /// override must make the checks `execute` makes.
     ///
-    /// Wrappers forward it to the executor they hold; erased handles run
-    /// the default.
+    /// Wrappers and erased handles (`Database`, `BoxExecutor`, `BoxTx`)
+    /// forward it to the executor they hold.
     fn execute_bound(
         &self,
         bound: Bound<'_>,

@@ -94,6 +94,15 @@ impl ValueRef<'_> {
         }
     }
 
+    /// The value as an owned [`Value`]: one made for the call is moved, a
+    /// borrowed one copied.
+    pub fn into_value(self) -> Value {
+        match self {
+            ValueRef::Owned(value) => value,
+            other => other.to_value(),
+        }
+    }
+
     /// The [`Value`] this holds, if it holds one: what a driver binds for
     /// the variants it has no direct binding of.
     pub fn as_value(&self) -> Option<&Value> {

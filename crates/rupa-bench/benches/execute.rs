@@ -21,6 +21,8 @@ use rupa::prelude::*;
 use rupa::sync::Pool as _;
 use rupa::{Database, PoolConfig};
 use rupa_bench::allocs::ready;
+use rupa_bench::allocs::{Lookups, Members as _, MembersRepo};
+use rupa_bench::allocs::{ids as member_ids, seeded_pool as seeded_members};
 use rupa_bench::{NewUser, SQLITE_DDL, User, Users, UsersRepo, new_users};
 use rupa_driver_memory::MemoryDb;
 use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
@@ -127,6 +129,25 @@ fn sqlite(c: &mut Criterion) {
     g.finish();
 }
 
+/// The allocation cases' sync repository over the SQLite pool, timed: a
+/// lookup by id and one by two text columns, each a statement built once.
+fn sqlite_repository(c: &mut Criterion) {
+    let mut g = c.benchmark_group("sqlite_repository");
+    let repo = MembersRepo::new(seeded_members());
+    let mut next = member_ids();
+    let mut lookups = Lookups::new();
+
+    g.bench_function("by_id", |b| b.iter(|| repo.by_id(next()).unwrap().unwrap()));
+    g.bench_function("email_and_nick", |b| {
+        b.iter(|| {
+            let (email, nick) = lookups.next_pair();
+
+            repo.by_email_nick(email, nick).unwrap().unwrap()
+        })
+    });
+    g.finish();
+}
+
 fn pool(c: &mut Criterion) {
     let mut g = c.benchmark_group("pool");
     let pool = seeded_pool();
@@ -188,5 +209,5 @@ fn memory(c: &mut Criterion) {
     g.finish();
 }
 
-criterion_group!(benches, sqlite, pool, memory);
+criterion_group!(benches, sqlite, sqlite_repository, pool, memory);
 criterion_main!(benches);

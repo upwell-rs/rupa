@@ -71,6 +71,13 @@ fn eval_ends_with(args: &[Value]) -> Result<Value, DslError> {
     }
 }
 
+/// A statement built once that only some dialects render.
+#[repository]
+pub trait Reversed: Send + Sync {
+    #[query(filter = reversed(email) == $reversed, order_by = id)]
+    async fn by_reversed(&self, reversed: &str) -> Result<Vec<User>, rupa::DatabaseError>;
+}
+
 #[repository]
 pub trait Users: Send + Sync {
     #[query(filter = dsl::ilike(email, $pattern) && longer_than(email, $n), order_by = id)]
@@ -251,4 +258,26 @@ fn runtime_checked_functions_work_with_a_dynamic_dialect() {
     let repo: Arc<dyn Search> = Arc::new(SearchRepo::new(boxed));
     let found = pollster::block_on(repo.search("%EXAMPLE%")).unwrap();
     assert_eq!(found.iter().map(|u| u.id).collect::<Vec<_>>(), [1, 3]);
+}
+
+#[test]
+fn a_statement_built_once_runs_its_dsl_call_with_each_value() {
+    let repo: Arc<dyn Reversed> = Arc::new(ReversedRepo::new(db()));
+
+    let found = pollster::block_on(repo.by_reversed("oi.x@bob")).expect("runs");
+    let none = pollster::block_on(repo.by_reversed("bob@x.io")).expect("runs");
+
+    assert_eq!(found.iter().map(|user| user.id).collect::<Vec<_>>(), [2]);
+    assert!(none.is_empty());
+}
+
+#[test]
+fn verify_renders_for_the_dialects_named() {
+    rupa::verify!(Reversed; dialects = [rupa::Postgres, rupa::MySql]);
+}
+
+#[test]
+#[should_panic(expected = "Reversed::by_reversed on sqlite")]
+fn verify_names_each_statement_a_dialect_cant_render() {
+    rupa::verify!(Reversed);
 }

@@ -33,6 +33,7 @@ mod cursor;
 mod join;
 mod raw;
 mod signature;
+mod slots;
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +52,7 @@ pub(crate) use cursor::*;
 pub(crate) use join::*;
 pub(crate) use raw::*;
 pub(crate) use signature::*;
+pub(crate) use slots::*;
 
 pub(crate) fn count(ctx: &mut Ctx, c: &Count) -> syn::Result<TokenStream> {
     match c {
@@ -207,6 +209,7 @@ fn rows_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Result
             ms,
             fields: Fields::Entity(&entity),
             params: Some(&sig.params),
+            slots: sig.slots,
             used: BTreeSet::new(),
             output: None,
             paths: true,

@@ -147,3 +147,56 @@ fn a_key_must_write_one_value_per_id_column() {
         })
     );
 }
+
+/// The text values `refs` holds, in order.
+fn written<'k>(refs: &KeyRefs<'k>) -> Vec<&'k str> {
+    refs.as_slice()
+        .iter()
+        .map(|value| match value {
+            ValueRef::Text(part) => *part,
+            other => panic!("only text was written, got {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn key_refs_hold_four_values_inline_and_spill_the_rest_in_order() {
+    let texts = ["a", "b", "c", "d", "e", "f"];
+    let mut inline = KeyRefs::new();
+    let mut spilled = KeyRefs::new();
+
+    for part in &texts[..4] {
+        inline.push(ValueRef::Text(part));
+    }
+
+    for part in texts {
+        spilled.push(ValueRef::Text(part));
+    }
+
+    assert_eq!(written(&inline), texts[..4]);
+    assert_eq!(written(&spilled), texts);
+    assert_eq!(spilled.len(), 6);
+    assert_eq!(
+        spilled.into_owned(),
+        texts.map(text).to_vec(),
+        "owned in the same order"
+    );
+}
+
+#[test]
+fn a_refused_key_slices_into_its_error() {
+    let refused: Result<KeyRefs<'_>, KeyError> = Err(KeyError::Arity {
+        expected: 2,
+        found: 1,
+    });
+    let accepted = key_refs::<i64, _>(&7_i64, 1);
+
+    assert_eq!(
+        KeyRefs::slice(&refused),
+        Err(KeyError::Arity {
+            expected: 2,
+            found: 1
+        })
+    );
+    assert!(matches!(KeyRefs::slice(&accepted), Ok([ValueRef::I64(7)])));
+}

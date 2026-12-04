@@ -47,8 +47,8 @@ pub trait Executor: Engine<Mode = Immediate> {
     /// ([`Bound::prepared`]) and binds the call's values borrowed. An
     /// override must make the checks `execute` makes.
     ///
-    /// Wrappers forward it to the executor they hold; erased handles run
-    /// the default.
+    /// Wrappers and erased handles (`Database`, `BoxExecutor`, `BoxTx`)
+    /// forward it to the executor they hold.
     fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, Self::Error> {
         let statement = bound.to_statement().map_err(ResultError::from)?;
 

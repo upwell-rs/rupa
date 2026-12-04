@@ -141,14 +141,59 @@ call. `rupa_core::prepared` holds it once (#36):
 
 `Executor::execute_bound` runs one. Its default binds the values into a
 copy of the statement (`Bound::to_statement`) and calls `execute`, so every
-executor runs statements built once unchanged. Wrappers, pools and
-transactions forward it; erased handles run the default. A call with fewer
+executor runs statements built once unchanged. Wrappers, pools,
+transactions and erased handles (`Database`, `BoxExecutor`, `BoxTx`)
+forward it. A call with fewer
 values than the statement has slots fails with `ResultError::Unbound`
 before anything is sent.
 
 The prepared-statement caches above stay keyed by SQL text: a statement
 built once renders its SQL once, as an `Arc<str>`, so the lookup costs a
 hash of the text and no rendering or copy.
+
+### Repositories
+
+`#[repository]` gives each method whose statement doesn't depend on its
+values a `static __rupa_{Trait}_{method}: StaticQuery<R>` beside the trait.
+The concrete repository, its inherent async methods and the borrowed
+`RepoOn` view (`repo.tx(&tx)`) share it. A call collects its arguments as
+`ValueRef`s on the stack (`Bind::bind`; a lookup's key through `KeyRefs`,
+which holds up to four parts inline) and runs `execute_bound`. A key its id
+can't hold still fails with `ResultError::Key`, before anything is sent.
+
+A method is built per call, as before, when a `$param` shapes the statement
+or the statement can't live in a `static`:
+
+- a `$param` that is a whole condition (`filter = $f`), an `in $list`, or a
+  direct argument of a DSL function (which may be a constant its lowering
+  reads);
+- `limit = $n` or `offset = $n`, `page`, `after` and `batches`;
+- streams, writes (every CRUD method but `get`), and `Paged` or
+  `CursorPage` results, which run more than one statement;
+- type or const generics, a parameter type that names `impl`, `Self` or
+  `_`, or a result type with a lifetime other than `'static`.
+
+Free `#[query]` functions still return a `Query<R>` built per call: the
+caller owns it and may change it before running it.
+
+### Checking them in CI
+
+A statement built once renders on its first call, so a lowering that fails
+for one dialect would otherwise fail in production. `rupa::verify!` builds
+every statement built once of the repositories it names and renders each
+for every SQL dialect, or for the dialects given:
+
+```rust,ignore
+#[test]
+fn statements_render() {
+    rupa::verify!(Users, Orders);
+    rupa::verify!(Search; dialects = [rupa::Postgres]);
+}
+```
+
+It panics listing each method and dialect that can't render, with the
+error its first call would return. The list comes from
+`<dyn Trait>::__rupa_statics()`, which `#[repository]` emits (hidden).
 
 ## Numbers
 

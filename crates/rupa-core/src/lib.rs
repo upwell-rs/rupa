@@ -84,7 +84,7 @@ pub mod __macro_support {
     pub use crate::aggregate::{avg, count, count_all, count_distinct, max, min, sum};
     #[cfg(feature = "async")]
     pub use crate::builder::upsert_entity;
-    pub use crate::builder::{delete, get, insert, raw, select, update};
+    pub use crate::builder::{delete, get, get_slots, insert, raw, select, update};
     pub use crate::capability::{
         CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, Updatable,
     };
@@ -133,11 +133,13 @@ pub mod __macro_support {
         Rel, Rev, key_relation_on, relation_on, source_col,
     };
     pub use crate::join::{Has, Sources, Src};
+    pub use crate::key::{KeyRefs, get_key};
     pub use crate::model::{
         Aliased, GroupsHaving, Handles, LoadField, Loaded, Model, ModelAggregate, ModelColumn,
         ModelSelect, Part, Plan, QueryFilter, QueryHaving, Reach, RowField, aggregate_field,
         from_source, join_on, link, link_via, one_child, onto, onto_via, presence_check, present,
     };
+    pub use crate::prepared::{Bind, Placeholder, StaticQuery, StaticStatement};
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
@@ -152,7 +154,7 @@ pub mod __macro_support {
     #[cfg(feature = "sync")]
     pub use crate::sync::Portal as SyncPortal;
     pub use crate::tx::TxOptions;
-    pub use crate::value::{ScalarColumn, Value};
+    pub use crate::value::{ScalarColumn, Value, ValueRef};
     pub use ::std::boxed::Box;
     pub use ::std::clone::Clone;
     pub use ::std::future::Future;

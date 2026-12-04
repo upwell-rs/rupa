@@ -22,11 +22,11 @@ help: the following other types implement trait `IdArg<Id>`
    | | where
    | |     str: IdArg<Id>,
    | |___________________^ `&str` implements `IdArg<Id>`
-note: required by a bound in `rupa::get`
-  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+note: required by a bound in `rupa::rupa_core::key::get_key`
+  --> $WORKSPACE/crates/rupa-core/src/key/mod.rs
    |
-   | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
-   |                                           ^^^^^^^^^^^^ required by this bound in `get`
+   | pub fn get_key<E: Entity>(key: &(impl IdArg<E::Id> + ?Sized)) -> Result<KeyRefs<'_>, KeyError> {
+   |                                       ^^^^^^^^^^^^ required by this bound in `get_key`
 
 error[E0277]: `[u8]` is not a key for an id of type `i64`
   --> tests/ui/crud_get_wrong_key_type.rs:14:22

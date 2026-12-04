@@ -86,3 +86,120 @@ fn rejects_unsupported_placeholders() {
     assert!(split_sql("WHERE a = $").is_err());
     assert!(split_sql("WHERE a = 'open").is_err());
 }
+
+/// Whether `#[query(<attr>)] <item>;` is built once.
+fn once(attr: &str, item: &str) -> bool {
+    let attr: QueryAttr = syn::parse_str(attr).expect("the attribute parses");
+    let item: syn::TraitItemFn = syn::parse_str(item).expect("the method parses");
+    let sig = Signature::from_sig(&item.sig, &attr).expect("the signature reads");
+
+    built_once(&attr, &sig, &item.sig.generics)
+}
+
+#[test]
+fn statements_whose_params_only_stand_for_values_are_built_once() {
+    let cases = [
+        ("get", "fn f(id: i64) -> Option<User>;"),
+        ("get", "fn f(key: (&str, &'a str)) -> Option<User>;"),
+        ("filter = email == $e", "fn f(e: &str) -> Option<User>;"),
+        (
+            "filter = a == $a && (b > $b || !(c == $c))",
+            "fn f(a: i64, b: i64, c: bool) -> Vec<User>;",
+        ),
+        (
+            "filter = active == true, order_by = id, limit = 10",
+            "fn f() -> Vec<User>;",
+        ),
+        (
+            "filter = email is_null || dsl::lower(email) == $n",
+            "fn f(n: &str) -> Vec<User>;",
+        ),
+        (
+            "filter = dsl::lower(email) == dsl::lower(nick)",
+            "fn f() -> Vec<User>;",
+        ),
+        (
+            "sql = \"SELECT * FROM t WHERE a = $a\"",
+            "fn f(a: String) -> Vec<User>;",
+        ),
+        ("filter = id == $id", "fn f(id: i64) -> Vec<Row<'static>>;"),
+    ];
+
+    for (attr, item) in cases {
+        assert!(once(attr, item), "{attr} / {item}");
+    }
+}
+
+#[test]
+fn statements_shaped_by_a_param_or_unnameable_in_a_static_are_built_per_call() {
+    let cases = [
+        ("filter = $f", "fn f(f: Expr<bool>) -> Vec<User>;"),
+        (
+            "filter = a == $a && $f",
+            "fn f(a: i64, f: Expr<bool>) -> Vec<User>;",
+        ),
+        ("filter = !$f", "fn f(f: Expr<bool>) -> Vec<User>;"),
+        ("filter = id in $ids", "fn f(ids: &[i64]) -> Vec<User>;"),
+        (
+            "filter = dsl::ilike(email, $p)",
+            "fn f(p: &str) -> Vec<User>;",
+        ),
+        (
+            "filter = active == true, limit = $n",
+            "fn f(n: u64) -> Vec<User>;",
+        ),
+        (
+            "filter = active == true, offset = $n",
+            "fn f(n: u64) -> Vec<User>;",
+        ),
+        (
+            "filter = active == true, page = $p",
+            "fn f(p: Page) -> Vec<User>;",
+        ),
+        (
+            "filter = id == $id",
+            "fn f<T: Into<i64>>(id: T) -> Vec<User>;",
+        ),
+        (
+            "filter = id == $id",
+            "fn f<const N: usize>(id: i64) -> Vec<User>;",
+        ),
+        (
+            "filter = id == $id",
+            "fn f(id: impl Into<i64>) -> Vec<User>;",
+        ),
+        ("filter = id == $id", "fn f(id: Self) -> Vec<User>;"),
+        ("filter = id == $id", "fn f(id: i64) -> Vec<Row<'a>>;"),
+        ("insert", "fn f(user: &User) -> u64;"),
+        ("delete, entity = User", "fn f(id: i64) -> bool;"),
+        (
+            "filter = active == true",
+            "fn f() -> impl Iterator<Item = User>;",
+        ),
+        ("filter = active == true", "fn f() -> Paged<User>;"),
+    ];
+
+    for (attr, item) in cases {
+        assert!(!once(attr, item), "{attr} / {item}");
+    }
+}
+
+#[test]
+fn a_placeholder_names_its_argument_with_every_lifetime_inferred() {
+    let named = |ty: &str| {
+        placeholder_type(&syn::parse_str(ty).expect("the type parses")).map(|t| t.to_string())
+    };
+
+    assert_eq!(named("&'a str").as_deref(), Some("& '_ str"));
+    assert_eq!(
+        named("(&str, &'k [u8])").as_deref(),
+        Some("(& str , & '_ [u8])")
+    );
+    assert_eq!(named("&'static str").as_deref(), Some("& 'static str"));
+    assert_eq!(
+        named("Option<&'a str>").as_deref(),
+        Some("Option < & '_ str >")
+    );
+    assert_eq!(named("impl AsRef<str>"), None);
+    assert_eq!(named("Vec<_>"), None);
+}

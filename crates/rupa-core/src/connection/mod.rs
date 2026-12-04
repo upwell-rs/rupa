@@ -39,12 +39,14 @@ use std::future::ready;
 #[cfg(feature = "async")]
 use crate::asynchronous;
 use crate::dialect::Dialect;
+use crate::error::ResultError;
 #[cfg(feature = "async")]
 use crate::exec::Awaited;
 #[cfg(feature = "sync")]
 use crate::exec::Immediate;
 use crate::exec::{Engine, ExecError, Outcome};
 use crate::ir::Statement;
+use crate::key::KeyError;
 use crate::prepared::{Bound, StaticQuery};
 use crate::query::{Expect, Query, QueryResult};
 #[cfg(feature = "sync")]
@@ -475,13 +477,15 @@ where
 
 /// Runs the statement built once in `query` with `values` on a sync
 /// `connection` and decodes its result: what sync repository methods whose
-/// statement doesn't depend on their values do; not public API.
+/// statement doesn't depend on their values do; not public API. `values`
+/// is a lookup's key, which may identify no row ([`ResultError::Key`]);
+/// other methods' values are always `Ok`.
 #[doc(hidden)]
 #[cfg(feature = "sync")]
 pub fn complete_static_now<C, R>(
     connection: &C,
     query: &StaticQuery<R>,
-    values: &[ValueRef<'_>],
+    values: Result<&[ValueRef<'_>], KeyError>,
 ) -> Result<R, C::Error>
 where
     C: Connection<Mode = Immediate> + ?Sized,
@@ -491,6 +495,7 @@ where
 
     built.ensure_runnable()?;
 
+    let values = values.map_err(ResultError::Key)?;
     let outcome = crate::exec::now(connection.run_bound(query.bind(values), built.expect()))?;
 
     Ok(outcome.decode_for(built)?)
@@ -503,7 +508,7 @@ where
 pub fn complete_static<'a, C, R>(
     connection: &'a C,
     query: &'a StaticQuery<R>,
-    values: &'a [ValueRef<'a>],
+    values: Result<&'a [ValueRef<'a>], KeyError>,
 ) -> impl Future<Output = Result<R, C::Error>> + Send + 'a
 where
     C: Connection + ?Sized,
@@ -512,7 +517,8 @@ where
     let built = query.query();
     let run = built
         .ensure_runnable()
-        .map(|()| connection.run_bound(query.bind(values), built.expect()));
+        .and_then(|()| values.map_err(ResultError::Key))
+        .map(|values| connection.run_bound(query.bind(values), built.expect()));
 
     async move {
         let outcome = run?.await?;

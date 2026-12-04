@@ -20,19 +20,20 @@
 //!
 //! # Copies
 //!
-//! A borrowed key saves the caller's copy (`&str` needs no `String`). The
-//! query still owns its parameter values, so [`KeyWriter`] copies the key
-//! once into a [`Value`]. Borrowed binding (upwell-rs/rupa#36) removes that
-//! copy without changing [`IdArg`]: implementations hand the writer borrows
-//! tied to `&'k self`, which it may then keep instead of copying.
+//! A borrowed key saves the caller's copy (`&str` needs no `String`).
+//! [`KeyWriter`] keeps the borrows the key hands it ([`KeyRefs`]). A query
+//! built per call copies them once into [`Value`]s; a repository's lookup
+//! by id, built once (upwell-rs/rupa#36), binds them as they are.
 
 mod impls;
-
-use std::marker::PhantomData;
+mod refs;
 
 use crate::binary::BytesTooLong;
-use crate::value::{ScalarColumn, Value};
+use crate::entity::Entity;
+use crate::value::{ScalarColumn, Value, ValueRef};
 use crate::varchar::TooLong;
+
+pub use refs::KeyRefs;
 
 /// A key that identifies one row by the id `Id`: the id itself, or a
 /// borrowed form of it. See the [module docs](self) for the implementations.
@@ -69,38 +70,35 @@ pub trait IdArg<Id> {
 /// Receives the id column values of a key ([`IdArg::write_key`]), in
 /// `Relation::ID_COLUMNS` order.
 ///
-/// Each method borrows its value for `'k`, the lifetime of the key. Today
-/// the writer copies it into an owned [`Value`]; with borrowed binding
-/// (upwell-rs/rupa#36) it can keep the borrow, so implementations stay as
-/// they are.
+/// Each method borrows its value for `'k`, the lifetime of the key, and
+/// keeps the borrow: nothing is copied until a query built per call needs
+/// owned values.
 #[derive(Debug)]
 pub struct KeyWriter<'k> {
-    values: Vec<Value>,
-    _key: PhantomData<&'k ()>,
+    values: KeyRefs<'k>,
 }
 
 impl<'k> KeyWriter<'k> {
-    /// A writer for a key of `columns` id columns.
-    pub(crate) fn new(columns: usize) -> Self {
+    /// A writer with no values yet.
+    pub(crate) fn new() -> Self {
         Self {
-            values: Vec::with_capacity(columns),
-            _key: PhantomData,
+            values: KeyRefs::new(),
         }
     }
 
     /// The next column's value: a scalar of the id's own type.
     pub fn scalar<T: ScalarColumn>(&mut self, value: &'k T) {
-        self.values.push(value.to_value());
+        self.values.push(value.to_value_ref());
     }
 
     /// The next column's value: text.
     pub fn text(&mut self, text: &'k str) {
-        self.values.push(Value::Text(text.to_owned()));
+        self.values.push(ValueRef::Text(text));
     }
 
     /// The next column's value: bytes.
     pub fn bytes(&mut self, bytes: &'k [u8]) {
-        self.values.push(Value::Bytes(bytes.to_vec()));
+        self.values.push(ValueRef::Bytes(bytes));
     }
 }
 
@@ -134,12 +132,9 @@ pub enum KeyError {
     },
 }
 
-/// The values of `key` for `columns` id columns.
-pub(crate) fn key_values<Id, K: IdArg<Id> + ?Sized>(
-    key: &K,
-    columns: usize,
-) -> Result<Vec<Value>, KeyError> {
-    let mut writer = KeyWriter::new(columns);
+/// The values of `key` for `columns` id columns, borrowed from it.
+fn key_refs<Id, K: IdArg<Id> + ?Sized>(key: &K, columns: usize) -> Result<KeyRefs<'_>, KeyError> {
+    let mut writer = KeyWriter::new();
 
     key.write_key(&mut writer)?;
 
@@ -151,6 +146,22 @@ pub(crate) fn key_values<Id, K: IdArg<Id> + ?Sized>(
     }
 
     Ok(writer.values)
+}
+
+/// The values of `key` for `columns` id columns, owned.
+pub(crate) fn key_values<Id, K: IdArg<Id> + ?Sized>(
+    key: &K,
+    columns: usize,
+) -> Result<Vec<Value>, KeyError> {
+    key_refs(key, columns).map(KeyRefs::into_owned)
+}
+
+/// The values `key` binds to a lookup of `E` by id built once
+/// ([`get_slots`](crate::builder::get_slots), which requires `CanGet`),
+/// borrowed from it, or why it identifies no row. Not public API.
+#[doc(hidden)]
+pub fn get_key<E: Entity>(key: &(impl IdArg<E::Id> + ?Sized)) -> Result<KeyRefs<'_>, KeyError> {
+    key_refs(key, E::ID_COLUMNS.len())
 }
 
 #[cfg(test)]

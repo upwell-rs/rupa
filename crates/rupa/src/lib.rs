@@ -84,6 +84,66 @@
 pub mod __macro_support;
 #[cfg(feature = "dynamic")]
 mod registry;
+mod verify;
+
+/// Builds and renders every statement the named `#[repository]` traits
+/// build once, for every SQL dialect, failing the test with each one that
+/// can't run and why: what its first call would fail with.
+///
+/// A repository method whose statement doesn't depend on its values (each
+/// argument stands where a value goes) keeps it in a `static`, built on its
+/// first call and rendered once per dialect; `verify!` makes that happen in
+/// a test instead. Name the dialects to check when the repository uses
+/// functions only some dialects have.
+///
+/// ```
+/// # #[cfg(feature = "sync")] {
+/// use rupa::{Entity, repository, verify};
+///
+/// #[derive(Entity, Debug)]
+/// #[entity(table = "users", get)]
+/// struct User {
+///     #[id]
+///     id: i64,
+///     email: String,
+/// }
+///
+/// #[repository]
+/// trait Users {
+///     #[query(get)]
+///     fn by_id(&self, id: i64) -> Result<Option<User>, rupa::DatabaseError>;
+///
+///     #[query(filter = email == $email)]
+///     fn by_email(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
+/// }
+///
+/// verify!(Users);
+/// verify!(Users; dialects = [rupa::Postgres, rupa::Sqlite]);
+/// # }
+/// ```
+#[macro_export]
+macro_rules! verify {
+    ($($repository:path),+ $(,)?) => {
+        $(
+            $crate::__macro_support::verify(
+                ::core::stringify!($repository),
+                &<dyn $repository>::__rupa_statics(),
+                &$crate::__macro_support::SQL_DIALECTS,
+            );
+        )+
+    };
+    ($($repository:path),+ ; dialects = [$($dialect:expr),+ $(,)?]) => {{
+        let dialects: &[&dyn $crate::Dialect] = &[$(&$dialect),+];
+
+        $(
+            $crate::__macro_support::verify(
+                ::core::stringify!($repository),
+                &<dyn $repository>::__rupa_statics(),
+                dialects,
+            );
+        )+
+    }};
+}
 
 pub use rupa_core as core;
 pub use rupa_dsl_std as dsl_std;

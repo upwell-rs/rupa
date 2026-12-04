@@ -168,6 +168,9 @@ pub struct Signature {
     pub streamed: Option<Streamed>,
     /// The parameter `batches = $p` names: used outside the statement.
     pub batches: Option<Ident>,
+    /// Whether the statement is built once: each `$param` is then a
+    /// `Placeholder` of its slot, its position among `params`.
+    pub slots: bool,
 }
 
 impl Signature {
@@ -207,6 +210,7 @@ impl Signature {
                 Some((Count::Param(p), _)) => Some(p.clone()),
                 _ => None,
             },
+            slots: false,
         };
         if let Some((_, item)) = streamed_return(result) {
             signature.stream(item);

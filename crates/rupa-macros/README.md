@@ -95,6 +95,15 @@ repository into a transaction and `repo.tx(&tx)` puts it on an open one. The
 trait also gains `tx`, returning a `RepoOn` that borrows the connection, so
 `Arc<dyn Trait>` runs on a transaction without allocating a repository.
 
+A method whose statement doesn't depend on its values builds it once, in a
+`static` beside the trait, and renders it once per dialect; each call binds
+its arguments, borrowed. A `$param` that shapes the statement (a whole
+filter, an `in` list, a DSL function's argument, `limit`/`offset`, `page`,
+`after`, `batches`) keeps it built per call, as do streams, writes, `Paged`
+and `CursorPage` results and generic methods. `rupa::verify!(Trait)` in a
+test renders every statement built once for every SQL dialect; see
+[docs/design/caching.md](../../docs/design/caching.md#statements-built-once).
+
 A plain `fn` returning `impl Iterator<Item = Result<T, E>>` (in a sync
 repository) or `impl Stream<Item = Result<T, E>>` (in an async one)
 streams its rows: `Vec<T>` items take `batches = $param` or `batches = n`,

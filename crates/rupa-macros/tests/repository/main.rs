@@ -7,6 +7,7 @@ mod dispatch;
 mod joins;
 mod keys;
 mod paged;
+mod statics;
 mod streams;
 mod upsert;
 

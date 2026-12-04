@@ -7,9 +7,10 @@ use std::num::NonZeroUsize;
 use crate::asynchronous::{Executor, Portal, Transaction, Transactional};
 use crate::connection::DynPortal;
 use crate::dialect::{Dialect, DialectId, DynDialect};
-use crate::error::{DatabaseError, TxError};
+use crate::error::{DatabaseError, ResultError, TxError};
 use crate::exec::{Awaited, BoxFuture, Engine, Outcome};
 use crate::ir::Statement;
+use crate::prepared::Bound;
 use crate::query::Expect;
 use crate::row::AsyncRowCursor;
 use crate::tx::TxOptions;
@@ -25,6 +26,20 @@ pub trait DynExecutor: Send + Sync {
         statement: &'a Statement,
         expect: Expect,
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>>;
+    /// [`Executor::execute_bound`]. The default binds the values into a
+    /// copy of the statement and runs it with
+    /// [`execute_dyn`](Self::execute_dyn).
+    fn execute_bound_dyn<'a>(
+        &'a self,
+        bound: Bound<'a>,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
+        Box::pin(async move {
+            let statement = bound.to_statement().map_err(ResultError::from)?;
+
+            self.execute_dyn(&statement, expect).await
+        })
+    }
     /// [`Executor::portal`].
     fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>>;
     /// [`Transactional::begin_with`].
@@ -47,6 +62,18 @@ impl<E: Transactional + Sync> DynExecutor for E {
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
         Box::pin(async move {
             self.execute(statement, expect)
+                .await
+                .map_err(DatabaseError::new)
+        })
+    }
+
+    fn execute_bound_dyn<'a>(
+        &'a self,
+        bound: Bound<'a>,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
+        Box::pin(async move {
+            self.execute_bound(bound, expect)
                 .await
                 .map_err(DatabaseError::new)
         })
@@ -126,6 +153,14 @@ impl Executor for BoxExecutor {
         self.inner.execute_dyn(statement, expect).await
     }
 
+    async fn execute_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> Result<Outcome, DatabaseError> {
+        self.inner.execute_bound_dyn(bound, expect).await
+    }
+
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
         self.inner.portal_dyn()
     }
@@ -187,6 +222,14 @@ impl Executor for BoxTx<'_> {
         expect: Expect,
     ) -> Result<Outcome, DatabaseError> {
         self.inner.execute_dyn(statement, expect).await
+    }
+
+    async fn execute_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> Result<Outcome, DatabaseError> {
+        self.inner.execute_bound_dyn(bound, expect).await
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {

@@ -638,6 +638,7 @@ impl ReadModel {
                     ms,
                     fields: Fields::Model(scope),
                     params: None,
+                    slots: false,
                     used: BTreeSet::new(),
                     output: None,
                     paths: false,

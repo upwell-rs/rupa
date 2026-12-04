@@ -10,6 +10,8 @@ use super::Connection;
 use super::DynPortal;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::error::DatabaseError;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::error::ResultError;
 #[cfg(feature = "async")]
 use crate::exec::{Awaited, BoxFuture};
 #[cfg(any(feature = "sync", feature = "async"))]
@@ -17,6 +19,8 @@ use crate::exec::{ExecError, Outcome, Step};
 #[cfg(feature = "sync")]
 use crate::exec::{Immediate, now};
 use crate::ir::Statement;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::key::KeyError;
 use crate::prepared::Bound;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::prepared::StaticQuery;
@@ -232,11 +236,13 @@ pub async fn complete_dyn_awaited<R: QueryResult>(
 pub fn complete_static_dyn<R: QueryResult>(
     connection: &dyn DynConnection<Immediate>,
     query: &StaticQuery<R>,
-    values: &[ValueRef<'_>],
+    values: Result<&[ValueRef<'_>], KeyError>,
 ) -> Result<R, DatabaseError> {
     let built = query.query();
 
     built.ensure_runnable()?;
+
+    let values = values.map_err(ResultError::Key)?;
 
     let outcome = connection.run_bound_dyn(query.bind(values), built.expect())?;
 
@@ -249,11 +255,13 @@ pub fn complete_static_dyn<R: QueryResult>(
 pub async fn complete_static_dyn_awaited<R: QueryResult>(
     connection: &dyn DynConnection<Awaited>,
     query: &StaticQuery<R>,
-    values: &[ValueRef<'_>],
+    values: Result<&[ValueRef<'_>], KeyError>,
 ) -> Result<R, DatabaseError> {
     let built = query.query();
 
     built.ensure_runnable()?;
+
+    let values = values.map_err(ResultError::Key)?;
 
     let outcome = connection
         .run_bound_dyn(query.bind(values), built.expect())
