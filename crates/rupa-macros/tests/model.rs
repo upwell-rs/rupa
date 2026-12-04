@@ -520,6 +520,22 @@ pub struct Boss {
     boss: Option<Brief>,
 }
 
+/// A DSL function named as a parameter of the generated `Part::plan`.
+#[rupa::dsl::function]
+pub fn left(s: rupa::dsl::Expr<String>) -> rupa::dsl::Expr<String> {
+    rupa::dsl::Expr::call("lower", [s])
+}
+
+/// A user with a manager of the same name, joined on a condition that
+/// calls `left`: the user's function, not the generated parameter.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = User)]
+pub struct Namesake {
+    name: String,
+    #[left_join(on = boss::id == manager_id && left(boss::name) == left(name))]
+    boss: Option<Brief>,
+}
+
 #[query(filter = buyer::name == $name)]
 fn bought_by(name: &str) -> Vec<Bought>;
 
@@ -562,5 +578,17 @@ fn a_type_named_as_the_handle_struct_is_not_shadowed() {
     assert_eq!(
         sql(&select::<Form>().filter(Form::FIELDS.is_null()).all()),
         r#"SELECT "id", "fields" FROM "forms" WHERE "fields" IS NULL"#
+    );
+}
+
+#[test]
+fn a_join_condition_calls_a_function_named_as_a_generated_parameter() {
+    assert_eq!(
+        sql(&select::<Namesake>().all()),
+        concat!(
+            r#"SELECT "t0"."name", "t1"."id", "t1"."id", "t1"."name" FROM "users" AS "t0" "#,
+            r#"LEFT JOIN "users" AS "t1" ON "t1"."id" = "t0"."manager_id" "#,
+            r#"AND lower("t1"."name") = lower("t0"."name")"#
+        )
     );
 }
