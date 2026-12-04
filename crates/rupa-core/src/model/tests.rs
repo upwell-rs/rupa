@@ -1,7 +1,9 @@
-use super::plan::{presence_column, shift};
+use super::plan::{Plan, presence_column, present, shift};
 use crate::column::{ColumnMeta, StorageKind};
 use crate::entity::Relation;
+use crate::error::ResultError;
 use crate::ir::{BinOp, ColumnRef, ExprNode, PathSeg, SourceId, TableRef};
+use crate::row::Row;
 use crate::value::{SqlType, Value};
 
 const fn meta(name: &'static str, nullable: bool) -> ColumnMeta {
@@ -20,6 +22,14 @@ impl Relation for Keyed {
     ];
 }
 
+struct Nullable;
+
+impl Relation for Nullable {
+    const TABLE: TableRef = TableRef::new("nullable");
+    const ID_COLUMNS: &'static [&'static str] = &[];
+    const COLUMNS: &'static [ColumnMeta] = &[meta("note", true)];
+}
+
 struct Keyless;
 
 impl Relation for Keyless {
@@ -34,8 +44,17 @@ fn column(source: u16, name: &'static str) -> ExprNode {
 
 #[test]
 fn presence_is_the_id_or_else_the_first_not_null_column() {
-    assert_eq!(presence_column::<Keyed>(), 2);
-    assert_eq!(presence_column::<Keyless>(), 1);
+    assert_eq!(presence_column::<Keyed>(), Some(2));
+    assert_eq!(presence_column::<Keyless>(), Some(1));
+    assert_eq!(presence_column::<Nullable>(), None);
+}
+
+#[test]
+fn a_table_without_a_presence_column_still_builds_its_plan_code() {
+    let presence: fn(&mut Plan, SourceId) = Plan::presence::<Nullable>;
+    let present: fn(&dyn Row, usize) -> Result<bool, ResultError> = present::<Nullable>;
+
+    let _ = (presence, present);
 }
 
 #[test]

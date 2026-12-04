@@ -81,7 +81,7 @@ impl Plan {
     /// Reads the column of `R`, source `source`, that is never `NULL` in
     /// a row of `R`: see [`presence_column`].
     pub fn presence<R: Relation>(&mut self, source: SourceId) {
-        let column = R::COLUMNS[const { presence_column::<R>() }].name;
+        let column = R::COLUMNS[presence_of::<R>()].name;
 
         self.projection
             .push(ExprNode::Column(ColumnRef::of(source, column)));
@@ -128,12 +128,9 @@ pub(crate) fn shift(node: &mut ExprNode, by: u16) {
 /// The position in `R::COLUMNS` of a column that a row of `R` never
 /// leaves `NULL`, which tells a left-joined row that is there from one
 /// that is not: the first id column, or else the first `NOT NULL` column.
-///
-/// # Panics
-///
-/// At compile time, when `R` has neither: such a table can't be the base
-/// of a left-joined field.
-pub(crate) const fn presence_column<R: Relation>() -> usize {
+/// `None` when `R` has neither: such a table can't be the base of a
+/// left-joined field, but is any other model's base.
+pub(crate) const fn presence_column<R: Relation>() -> Option<usize> {
     let columns = R::COLUMNS;
     let mut first = None;
     let mut i = 0;
@@ -142,7 +139,7 @@ pub(crate) const fn presence_column<R: Relation>() -> usize {
         let column = &columns[i];
 
         if column.primary_key && !column.nullable {
-            return i;
+            return Some(i);
         }
 
         if first.is_none() && !column.nullable {
@@ -152,19 +149,26 @@ pub(crate) const fn presence_column<R: Relation>() -> usize {
         i += 1;
     }
 
-    match first {
-        Some(i) => i,
-        None => panic!(
-            "a left-joined table needs an `#[id]` or a non-`Option` column to tell a missing row"
-        ),
-    }
+    first
+}
+
+/// [`presence_column`] of `R`, evaluated once per `R`.
+///
+/// # Panics
+///
+/// When `R` has no presence column. Only a left-joined part reads one,
+/// and a model with no left join never calls this.
+fn presence_of<R: Relation>() -> usize {
+    const { presence_column::<R>() }.expect(
+        "a left-joined table needs an `#[id]` or a non-`Option` column to tell a missing row",
+    )
 }
 
 /// Whether the presence column of `R` (see [`presence_column`]) at `at` is
 /// non-`NULL`. Generated code's; not public API.
 #[doc(hidden)]
 pub fn present<R: Relation>(row: &dyn Row, at: usize) -> Result<bool, ResultError> {
-    let column = &R::COLUMNS[const { presence_column::<R>() }];
+    let column = &R::COLUMNS[presence_of::<R>()];
 
     Ok(!row.get(at, column.sql_type)?.is_null())
 }
