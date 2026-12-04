@@ -3,7 +3,7 @@
 
 use std::cmp::Ordering;
 
-use rupa_core::ir::{BinOp, ColumnRef, ExprNode, PathSeg, UnOp};
+use rupa_core::ir::{Aggregate, BinOp, ColumnRef, ExprNode, PathSeg, UnOp};
 use rupa_core::{ConflictError, SqlType, Value};
 
 use crate::MemoryError;
@@ -16,6 +16,16 @@ pub(crate) trait Scope {
     /// has one.
     fn excluded(&self, column: &'static str) -> Result<Value, MemoryError> {
         Err(ConflictError::ExcludedOutsideUpsert { column }.into())
+    }
+
+    /// The value of `aggregate`; only a select's row or group has one
+    /// ([`UnitScope`](crate::group::UnitScope)), and the source check
+    /// refuses an aggregate anywhere else.
+    fn aggregate(&self, aggregate: &Aggregate) -> Result<Value, MemoryError> {
+        Err(MemoryError::Unsupported(format!(
+            "`{}` outside a select's projection, HAVING or ordering",
+            aggregate.function.name()
+        )))
     }
 }
 
@@ -139,6 +149,7 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
             return Err(MemoryError::Unsupported(format!("raw SQL operator `{op}`")));
         }
         ExprNode::Excluded(column) => scope.excluded(column)?,
+        ExprNode::Aggregate(aggregate) => scope.aggregate(aggregate)?,
         ExprNode::Call(name, _) => {
             return Err(MemoryError::Unsupported(format!(
                 "raw SQL function `{name}`"

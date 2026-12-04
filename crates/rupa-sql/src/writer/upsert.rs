@@ -217,5 +217,6 @@ fn reads(node: &ExprNode, column: &str) -> bool {
         }
         ExprNode::Call(_, args) => args.iter().any(|e| reads(e, column)),
         ExprNode::Dsl(call) => call.args.iter().any(|e| reads(e, column)),
+        ExprNode::Aggregate(aggregate) => aggregate.arg.expr().is_some_and(|e| reads(e, column)),
     }
 }

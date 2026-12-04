@@ -130,18 +130,19 @@ impl<'a> Writer<'a> {
             self.sql.push('1');
         }
 
-        for (i, col) in s.projection.iter().enumerate() {
+        for (i, node) in s.projection.iter().enumerate() {
             if i > 0 {
                 self.sql.push_str(", ");
             }
 
-            self.column(*col)?;
+            self.expr(node, prec::ANY)?;
         }
 
         self.select_tail(s)
     }
 
-    /// `FROM ... [WHERE ...] [ORDER BY ...] [LIMIT ...] [OFFSET ...]`
+    /// `FROM ... [WHERE ...] [GROUP BY ...] [HAVING ...] [ORDER BY ...]
+    /// [LIMIT ...] [OFFSET ...]`
     ///
     /// A condition may use this source and earlier ones only:
     /// a later alias isn't in scope yet.
@@ -173,6 +174,16 @@ impl<'a> Writer<'a> {
         }
 
         self.where_clause(s.filter.as_ref())?;
+        for (i, key) in s.group_by.iter().enumerate() {
+            self.sql.push_str(if i == 0 { " GROUP BY " } else { ", " });
+            self.expr(key, prec::ANY)?;
+        }
+
+        if let Some(having) = &s.having {
+            self.sql.push_str(" HAVING ");
+            self.expr(having, prec::ANY)?;
+        }
+
         for (i, o) in s.order_by.iter().enumerate() {
             self.sql.push_str(if i == 0 { " ORDER BY " } else { ", " });
             let dir = match o.direction {

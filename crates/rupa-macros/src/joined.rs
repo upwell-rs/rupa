@@ -176,7 +176,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
             Source::Column { entity, field } => {
                 let column = column_path(&quote!(#entity), field);
                 projection.push(quote! {
-                    columns.push(#ms::ColumnRef::of(#part_of::ID, #column.name()));
+                    columns.push(#ms::ExprNode::Column(#ms::ColumnRef::of(#part_of::ID, #column.name())));
                 });
                 reads.push(quote_spanned! {ty.span()=>
                     let #fi: #ty = #ms::ReadAs::<#ty>::read_as(&#column, row, base)?;
@@ -189,7 +189,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
                     columns.extend(
                         <#entity as #ms::Relation>::COLUMNS
                             .iter()
-                            .map(|c| #ms::ColumnRef::of(source, c.name)),
+                            .map(|c| #ms::ExprNode::Column(#ms::ColumnRef::of(source, c.name))),
                     );
                 });
                 reads.push(quote_spanned! {ty.span()=>
@@ -216,7 +216,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         where
             #(#bounds,)*
         {
-            fn projection() -> #ms::Vec<#ms::ColumnRef> {
+            fn projection() -> #ms::Vec<#ms::ExprNode> {
                 let mut columns = #ms::Vec::new();
                 #(#projection)*
                 columns

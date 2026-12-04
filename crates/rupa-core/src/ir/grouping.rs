@@ -1,0 +1,167 @@
+//! Where aggregates may stand, and what a grouped select may read: checked
+//! with the sources ([`Statement::check_sources`](super::Statement::check_sources)),
+//! the same way for every backend.
+
+use super::{AggregateArg, ExprNode, FromClause, Select};
+use crate::error::{Clause, SourceError};
+
+impl ExprNode {
+    /// Calls `f` on each direct operand, in order, stopping at the first
+    /// error.
+    pub(crate) fn try_children<E>(
+        &self,
+        mut f: impl FnMut(&ExprNode) -> Result<(), E>,
+    ) -> Result<(), E> {
+        match self {
+            ExprNode::Column(_)
+            | ExprNode::Param(_)
+            | ExprNode::JsonPath { .. }
+            | ExprNode::Excluded(_) => Ok(()),
+            ExprNode::Unary(_, inner)
+            | ExprNode::Cast(inner, _)
+            | ExprNode::VarCharCast(inner, _) => f(inner),
+            ExprNode::Binary(_, left, right) | ExprNode::RawOp(_, left, right) => {
+                f(left)?;
+                f(right)
+            }
+            ExprNode::In { expr, list, .. } => {
+                f(expr)?;
+                list.iter().try_for_each(f)
+            }
+            ExprNode::RowCompare { left, right, .. } => left.iter().chain(right).try_for_each(f),
+            ExprNode::Call(_, args) => args.iter().try_for_each(f),
+            ExprNode::Dsl(call) => call.args.iter().try_for_each(f),
+            ExprNode::Aggregate(aggregate) => aggregate.arg.expr().map_or(Ok(()), f),
+        }
+    }
+
+    /// Whether this expression contains an aggregate outside a window.
+    pub fn has_group_aggregate(&self) -> bool {
+        match self {
+            ExprNode::Aggregate(aggregate) if aggregate.window.is_none() => true,
+            _ => self
+                .try_children(|child| match child.has_group_aggregate() {
+                    true => Err(()),
+                    false => Ok(()),
+                })
+                .is_err(),
+        }
+    }
+}
+
+/// Refuses any aggregate in `node`, which stands in `clause`.
+pub(super) fn no_aggregate(node: &ExprNode, clause: Clause) -> Result<(), SourceError> {
+    match node {
+        ExprNode::Aggregate(aggregate) => Err(SourceError::MisplacedAggregate {
+            function: aggregate.function,
+            clause,
+        }),
+        _ => node.try_children(|child| no_aggregate(child, clause)),
+    }
+}
+
+/// Refuses an aggregate inside another, and a window aggregate unless
+/// `windows`.
+fn nested(node: &ExprNode, windows: bool, clause: Clause) -> Result<(), SourceError> {
+    match node {
+        ExprNode::Aggregate(aggregate) if aggregate.window.is_some() && !windows => {
+            Err(SourceError::MisplacedAggregate {
+                function: aggregate.function,
+                clause,
+            })
+        }
+        ExprNode::Aggregate(aggregate) => aggregate
+            .arg
+            .expr()
+            .map_or(Ok(()), |arg| no_aggregate(arg, Clause::Aggregate)),
+        _ => node.try_children(|child| nested(child, windows, clause)),
+    }
+}
+
+impl Select {
+    /// Whether this select yields a row per group rather than per row: it
+    /// has `GROUP BY` keys, a `HAVING` condition, or an aggregate outside a
+    /// window in its projection or ordering.
+    pub fn is_grouped(&self) -> bool {
+        !self.group_by.is_empty()
+            || self.having.is_some()
+            || self.projection.iter().any(ExprNode::has_group_aggregate)
+            || self.order_by.iter().any(|o| o.expr.has_group_aggregate())
+    }
+
+    pub(super) fn check_grouping(&self) -> Result<(), SourceError> {
+        if let FromClause::Join { joins, .. } = &self.from {
+            for join in joins {
+                no_aggregate(&join.on, Clause::JoinCondition)?;
+            }
+        }
+
+        if let Some(filter) = &self.filter {
+            no_aggregate(filter, Clause::Filter)?;
+        }
+
+        for key in &self.group_by {
+            no_aggregate(key, Clause::GroupBy)?;
+        }
+
+        for paging in self.limit.iter().chain(&self.offset) {
+            no_aggregate(paging, Clause::Paging)?;
+        }
+
+        if let Some(having) = &self.having {
+            nested(having, false, Clause::Having)?;
+        }
+
+        for node in self
+            .projection
+            .iter()
+            .chain(self.order_by.iter().map(|o| &o.expr))
+        {
+            nested(node, true, Clause::Aggregate)?;
+        }
+
+        if !self.is_grouped() {
+            return Ok(());
+        }
+
+        self.projection
+            .iter()
+            .chain(&self.having)
+            .chain(self.order_by.iter().map(|o| &o.expr))
+            .try_for_each(|node| self.grouped(node))
+    }
+
+    /// Refuses a column `node` reads outside an aggregate and a key.
+    fn grouped(&self, node: &ExprNode) -> Result<(), SourceError> {
+        if self.group_by.contains(node) {
+            return Ok(());
+        }
+
+        match node {
+            ExprNode::Column(column) | ExprNode::JsonPath { column, .. } => {
+                Err(SourceError::UngroupedColumn {
+                    column: column.name,
+                    row_source: column.source,
+                })
+            }
+            ExprNode::Aggregate(aggregate) if aggregate.window.is_none() => Ok(()),
+            ExprNode::Aggregate(aggregate) => match &aggregate.arg {
+                AggregateArg::Rows => Ok(()),
+                AggregateArg::Value(arg) | AggregateArg::Distinct(arg) => self.grouped(arg),
+            },
+            _ => node.try_children(|child| self.grouped(child)),
+        }
+    }
+}
+
+/// Refuses any aggregate in a write's expressions.
+pub(super) fn no_aggregate_in_write<'a>(
+    nodes: impl IntoIterator<Item = &'a ExprNode>,
+) -> Result<(), SourceError> {
+    nodes
+        .into_iter()
+        .try_for_each(|node| no_aggregate(node, Clause::Write))
+}
+
+#[cfg(test)]
+mod tests;

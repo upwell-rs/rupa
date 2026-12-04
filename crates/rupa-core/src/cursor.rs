@@ -299,7 +299,9 @@ impl Keyset {
             let index = select
                 .projection
                 .iter()
-                .position(|p| p.source == column.source && p.name == column.name)
+                .position(|p| {
+                    matches!(p, ExprNode::Column(c) if c.source == column.source && c.name == column.name)
+                })
                 .ok_or(CursorError::NotAColumn { position })?;
 
             hash.write(&[0]);

@@ -35,8 +35,10 @@ fn five() -> ExprNode {
 fn select(from: FromClause, filter: ExprNode) -> Statement {
     Statement::Select(Select {
         from,
-        projection: vec![ColumnRef::new("id")],
+        projection: vec![node(ColumnRef::new("id"))],
         filter: Some(filter),
+        group_by: Vec::new(),
+        having: None,
         order_by: Vec::new(),
         limit: None,
         offset: None,
@@ -167,15 +169,21 @@ fn check_sources_finds_foreign_columns_inside_every_expression_kind() {
 fn check_sources_covers_projection_order_and_paging() {
     let base = || Select {
         from: FromClause::Table(USERS),
-        projection: vec![ColumnRef::new("id")],
+        projection: vec![node(ColumnRef::new("id"))],
         filter: None,
+        group_by: Vec::new(),
+        having: None,
         order_by: Vec::new(),
         limit: None,
         offset: None,
     };
     let expected = Err(foreign("id", POSTS, 0, &[USERS]));
     let projected = Select {
-        projection: vec![col(0, POSTS, "id")],
+        projection: vec![node(col(0, POSTS, "id"))],
+        ..base()
+    };
+    let grouped = Select {
+        group_by: vec![node(col(0, POSTS, "id"))],
         ..base()
     };
     let ordered = Select {
@@ -196,7 +204,7 @@ fn check_sources_covers_projection_order_and_paging() {
 
     assert_eq!(Statement::Select(base()).check_sources(), Ok(()));
 
-    for statement in [projected, ordered, limited, offset] {
+    for statement in [projected, grouped, ordered, limited, offset] {
         assert_eq!(
             Statement::Select(statement.clone()).check_sources(),
             expected

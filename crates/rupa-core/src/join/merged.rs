@@ -7,7 +7,7 @@ use crate::At;
 use crate::JoinBuilder;
 use crate::Sources;
 use crate::entity::FromRow;
-use crate::ir::{ColumnRef, Select, SourceId, Statement};
+use crate::ir::{ExprNode, Select, SourceId, Statement};
 use crate::query::{Query, RowsResult};
 
 /// Slot kind for [`PartOf`]: the entity is inner-joined (or the first source).
@@ -136,7 +136,7 @@ impl Admits<Opt> for NoSlot {}
 /// in [`projection`](Self::projection) order.
 pub trait Joined<R, M>: FromRow {
     /// The columns to select, each from its entity's source.
-    fn projection() -> Vec<ColumnRef>;
+    fn projection() -> Vec<ExprNode>;
 }
 
 /// A join whose rows decode into the `Joined` struct `V`; finish with

@@ -16,12 +16,14 @@ const USERS: TableRef = TableRef::new("users");
 fn by_email(column: ColumnRef, email: &str) -> Statement {
     Statement::Select(Select {
         from: FromClause::Table(USERS),
-        projection: vec![ColumnRef::new("id")],
+        projection: vec![ExprNode::Column(ColumnRef::new("id"))],
         filter: Some(ExprNode::Binary(
             BinOp::Eq,
             Box::new(ExprNode::Column(column)),
             Box::new(ExprNode::Param(Value::Text(email.into()))),
         )),
+        group_by: Vec::new(),
+        having: None,
         order_by: Vec::new(),
         limit: None,
         offset: None,

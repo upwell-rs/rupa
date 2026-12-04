@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::cursor::CursorError;
 use crate::dialect::{Capability, DialectId};
-use crate::ir::{SourceId, TableRef};
+use crate::ir::{AggregateFn, SourceId, TableRef};
 use crate::key::KeyError;
 use crate::lock::LockKey;
 use crate::value::{SqlType, Value};
@@ -350,6 +350,66 @@ pub enum SourceError {
         /// update or delete; a select's base table, then its joins.
         sources: Box<[TableRef]>,
     },
+    /// An aggregate where none is allowed: in a condition on rows, a
+    /// grouping key, paging, another aggregate or a write; or a window
+    /// aggregate (`COUNT(*) OVER ()`) in `HAVING`.
+    #[error("`{}` is not allowed in {clause}", function.name())]
+    MisplacedAggregate {
+        /// The aggregate's function.
+        function: AggregateFn,
+        /// Where it is.
+        clause: Clause,
+    },
+    /// A grouped select that reads a column outside an aggregate, where the
+    /// column is not a `GROUP BY` key: a group has no one value for it.
+    /// Stricter than PostgreSQL, which also accepts a column the key
+    /// determines; SQLite and some MySQL modes would return an arbitrary
+    /// row's value.
+    #[error(
+        "column `{column}` of row source {} is read outside an aggregate in a grouped select, but is not grouped by",
+        row_source.0
+    )]
+    UngroupedColumn {
+        /// The column.
+        column: &'static str,
+        /// The row source it names.
+        row_source: SourceId,
+    },
+}
+
+/// Where in a statement an expression is, for
+/// [`SourceError::MisplacedAggregate`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Clause {
+    /// A select's `WHERE` condition.
+    Filter,
+    /// A join's `ON` condition.
+    JoinCondition,
+    /// A `GROUP BY` key.
+    GroupBy,
+    /// A `HAVING` condition.
+    Having,
+    /// `LIMIT` or `OFFSET`.
+    Paging,
+    /// The argument of another aggregate.
+    Aggregate,
+    /// An insert, update or delete.
+    Write,
+}
+
+impl fmt::Display for Clause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Clause::Filter => "a WHERE condition",
+            Clause::JoinCondition => "a join condition",
+            Clause::GroupBy => "a GROUP BY key",
+            Clause::Having => "a HAVING condition",
+            Clause::Paging => "LIMIT or OFFSET",
+            Clause::Aggregate => "another aggregate",
+            Clause::Write => "an insert, update or delete",
+        })
+    }
 }
 
 /// A table in backticks, or the absence of one.

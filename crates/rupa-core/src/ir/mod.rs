@@ -12,8 +12,10 @@
 //!   table, and [`Statement::check_sources`] refuses one whose table is not
 //!   its source's before any backend runs the statement.
 
+mod aggregate;
 mod conflict;
 mod dsl;
+mod grouping;
 mod lock;
 mod sources;
 mod tx;
@@ -22,6 +24,7 @@ use std::fmt;
 
 use crate::value::{SqlType, Value};
 
+pub use aggregate::{Aggregate, AggregateArg, AggregateFn, Window};
 pub(crate) use conflict::KeyProof;
 pub use conflict::{ConflictAction, ConflictReport, ConflictTarget, OnConflict};
 pub use dsl::{DslCall, DslFnDef, EvalFn, LowerFn};
@@ -195,10 +198,18 @@ impl ColumnRef {
 pub struct Select {
     /// The rows' source.
     pub from: FromClause,
-    /// Rows are decoded by position against this list.
-    pub projection: Vec<ColumnRef>,
+    /// Rows are decoded by position against this list: columns, and in a
+    /// grouped select, grouped expressions and aggregates.
+    pub projection: Vec<ExprNode>,
     /// The `WHERE` condition.
     pub filter: Option<ExprNode>,
+    /// `GROUP BY` keys. A select with keys, a `HAVING` condition or an
+    /// aggregate outside a window is grouped: it yields a row per group
+    /// (one group over every row when there are no keys), and reads a column
+    /// only through a key or an aggregate.
+    pub group_by: Vec<ExprNode>,
+    /// The `HAVING` condition, over each group.
+    pub having: Option<ExprNode>,
     /// Sort keys, in order.
     pub order_by: Vec<OrderBy>,
     /// `LIMIT` (a bound integer).
@@ -378,4 +389,8 @@ pub enum ExprNode {
     /// A column of the row an upsert proposed for insertion (`EXCLUDED.col`).
     /// Only valid in a [`ConflictAction::Update`] assignment.
     Excluded(&'static str),
+    /// An aggregate call: in a grouped select's projection, `HAVING` and
+    /// ordering only, or a window aggregate in a select's projection and
+    /// ordering.
+    Aggregate(Box<Aggregate>),
 }

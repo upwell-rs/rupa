@@ -49,9 +49,9 @@ fn joined(min: i64) -> Select {
             ],
         },
         projection: vec![
-            ColumnRef::of(SourceId(0), "id"),
-            ColumnRef::of(SourceId(1), "id"),
-            ColumnRef::of(SourceId(2), "name"),
+            ExprNode::Column(ColumnRef::of(SourceId(0), "id")),
+            ExprNode::Column(ColumnRef::of(SourceId(1), "id")),
+            ExprNode::Column(ColumnRef::of(SourceId(2), "name")),
         ],
         filter: Some(bin(
             BinOp::Eq,
@@ -62,6 +62,8 @@ fn joined(min: i64) -> Select {
             },
             ExprNode::Param(Value::Text("dark".into())),
         )),
+        group_by: Vec::new(),
+        having: None,
         order_by: vec![OrderBy {
             expr: c(2, "name"),
             direction: Direction::Asc,
@@ -88,8 +90,10 @@ fn show(s: &Statement, d: &dyn Dialect) -> String {
 fn cases(d: &dyn Dialect) -> String {
     let single = Select {
         from: FromClause::Table(USERS),
-        projection: vec![ColumnRef::new("id")],
+        projection: vec![ExprNode::Column(ColumnRef::new("id"))],
         filter: None,
+        group_by: Vec::new(),
+        having: None,
         order_by: vec![],
         limit: None,
         offset: None,
@@ -105,7 +109,7 @@ fn cases(d: &dyn Dialect) -> String {
             "unknown source in a single-table select",
             show(
                 &Statement::Select(Select {
-                    projection: vec![ColumnRef::of(SourceId(1), "id")],
+                    projection: vec![ExprNode::Column(ColumnRef::of(SourceId(1), "id"))],
                     ..single
                 }),
                 d,

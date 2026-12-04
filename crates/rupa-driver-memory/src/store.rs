@@ -13,6 +13,7 @@ use rupa_core::{UniqueKey, Value};
 
 use crate::MemoryError;
 use crate::eval::{eval, keeps, sort_cmp};
+use crate::group::{Unit, UnitScope, units};
 use crate::table::{ForeignKey, JoinScope, JoinedRow, NoRow, RowScope, Sources, Table};
 
 /// The tables and the snapshots of the open transaction levels.
@@ -154,22 +155,27 @@ impl Store {
 
         match statement {
             Statement::Select(s) => {
-                let (sources, rows) = self.select_rows(s)?;
-                let projected = rows
+                let (sources, units, total) = self.select_units(s)?;
+                let projected = units
                     .iter()
-                    .map(|r| {
+                    .map(|unit| {
+                        let scope = UnitScope {
+                            sources: &sources,
+                            unit,
+                            total,
+                        };
                         s.projection
                             .iter()
-                            .map(|c| sources.value(r, *c))
+                            .map(|node| eval(&scope, node))
                             .collect::<Result<Vec<_>, _>>()
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Outcome::Rows(Box::new(ValueRows::new(projected))))
             }
             Statement::Exists(s) => {
-                let (_, rows) = self.select_rows(s)?;
+                let (_, units, _) = self.select_units(s)?;
                 Ok(Outcome::Rows(Box::new(ValueRows::new(vec![vec![
-                    Value::Bool(!rows.is_empty()),
+                    Value::Bool(!units.is_empty()),
                 ]]))))
             }
             Statement::Insert(i) => self.run_insert(i),
@@ -185,10 +191,12 @@ impl Store {
         }
     }
 
-    /// The source rows a select keeps, ordered and paged. Joins are nested
-    /// loops: each row of the earlier sources pairs with every matching row of
-    /// the joined table, in table order (or one unmatched row for a left join).
-    fn select_rows(&self, s: &Select) -> Result<(Sources<'_>, Vec<JoinedRow<'_>>), MemoryError> {
+    /// The units (rows, or groups) a select yields, ordered and paged, and
+    /// how many there were before paging (what `COUNT(*) OVER ()` reads).
+    /// Joins are nested loops: each row of the earlier sources pairs with
+    /// every matching row of the joined table, in table order (or one
+    /// unmatched row for a left join).
+    fn select_units(&self, s: &Select) -> Result<(Sources<'_>, Vec<Unit<'_>>, usize), MemoryError> {
         let sources = Sources::new(self, &s.from)?;
         let mut joined: Vec<JoinedRow<'_>> =
             sources.0[0].rows.iter().map(|r| vec![Some(r)]).collect();
@@ -234,24 +242,23 @@ impl Store {
             }
         }
 
+        let mut units = units(&sources, s, rows)?;
+        let total = units.len();
         if !s.order_by.is_empty() {
-            let mut keyed = rows
+            let mut keyed = units
                 .into_iter()
-                .map(|row| {
+                .map(|unit| {
+                    let scope = UnitScope {
+                        sources: &sources,
+                        unit: &unit,
+                        total,
+                    };
                     let keys = s
                         .order_by
                         .iter()
-                        .map(|o| {
-                            eval(
-                                &JoinScope {
-                                    sources: &sources,
-                                    row: &row,
-                                },
-                                &o.expr,
-                            )
-                        })
+                        .map(|o| eval(&scope, &o.expr))
                         .collect::<Result<Vec<_>, _>>()?;
-                    Ok((keys, row))
+                    Ok((keys, unit))
                 })
                 .collect::<Result<Vec<_>, MemoryError>>()?;
             let mut err = None;
@@ -276,7 +283,7 @@ impl Store {
                 return Err(e);
             }
 
-            rows = keyed.into_iter().map(|(_, r)| r).collect();
+            units = keyed.into_iter().map(|(_, unit)| unit).collect();
         }
 
         let count = |e: &Option<rupa_core::ir::ExprNode>| -> Result<Option<usize>, MemoryError> {
@@ -293,8 +300,8 @@ impl Store {
         };
         let offset = count(&s.offset)?.unwrap_or(0);
         let limit = count(&s.limit)?.unwrap_or(usize::MAX);
-        let rows = rows.into_iter().skip(offset).take(limit).collect();
-        Ok((sources, rows))
+        let units = units.into_iter().skip(offset).take(limit).collect();
+        Ok((sources, units, total))
     }
 
     /// Every SET expression sees the row as it was before the update.

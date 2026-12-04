@@ -93,6 +93,16 @@ pub(crate) trait Syntax {
         None
     }
 
+    /// Whether `SUM` of integers is cast back to a 64-bit integer.
+    /// PostgreSQL sums a `bigint` into a `numeric`, and its cast refuses a
+    /// sum out of range. MySQL sums into a `DECIMAL` too, but its cast to
+    /// `SIGNED` clamps a sum out of range instead of refusing it, so there
+    /// the sum's digits are decoded as an `i64`, which refuses it. SQLite
+    /// sums integers into an integer, refusing an overflow.
+    fn casts_integer_sum(&self) -> bool {
+        false
+    }
+
     /// Written after a `LIKE` pattern, making `\` the escape character.
     fn like_escape(&self) -> &'static str {
         ""

@@ -3,8 +3,8 @@
 use rupa_core::Value;
 use rupa_core::dialect::{Capability, Dialect};
 use rupa_core::ir::{
-    ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, FromClause, OnConflict,
-    OrderBy, PathSeg, RawPart, Select, Statement, TableRef,
+    AggregateArg, ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, FromClause,
+    OnConflict, OrderBy, PathSeg, RawPart, Select, Statement, TableRef,
 };
 
 /// Builds the token stream of a statement into a borrowed buffer, cloning
@@ -47,6 +47,10 @@ mod tag {
     pub const INDEX: u64 = 31;
     pub const VARCHAR_CAST: u64 = 32;
     pub const ROW_COMPARE: u64 = 33;
+    pub const AGGREGATE: u64 = 34;
+    pub const ROWS: u64 = 35;
+    pub const VALUE: u64 = 36;
+    pub const DISTINCT: u64 = 37;
     /// Starts a join's sources; a single table starts with its schema token
     /// (`NONE`/`SOME`) instead, so the two never share a shape.
     pub const JOIN: u64 = 40;
@@ -241,8 +245,10 @@ impl<'a, 'b> Shape<'a, 'b> {
             }
         }
 
-        self.columns(&s.projection);
+        self.exprs(&s.projection);
         self.opt_expr(s.filter.as_ref());
+        self.exprs(&s.group_by);
+        self.opt_expr(s.having.as_ref());
         self.len(s.order_by.len());
         for OrderBy { expr, direction } in &s.order_by {
             self.push(*direction as u64);
@@ -376,6 +382,30 @@ impl<'a, 'b> Shape<'a, 'b> {
             ExprNode::Excluded(column) => {
                 self.push(tag::EXCLUDED);
                 self.text(column);
+            }
+            ExprNode::Aggregate(aggregate) => {
+                self.push(tag::AGGREGATE);
+                self.text(aggregate.function.name());
+                self.push(aggregate.ty as u64);
+                match &aggregate.arg {
+                    AggregateArg::Rows => self.push(tag::ROWS),
+                    AggregateArg::Value(e) => {
+                        self.push(tag::VALUE);
+                        self.expr(e);
+                    }
+                    AggregateArg::Distinct(e) => {
+                        self.push(tag::DISTINCT);
+                        self.expr(e);
+                    }
+                }
+
+                match aggregate.window {
+                    None => self.push(tag::NONE),
+                    Some(window) => {
+                        self.push(tag::SOME);
+                        self.text(window.sql());
+                    }
+                }
             }
             ExprNode::Dsl(call) => {
                 self.saw_dsl = true;

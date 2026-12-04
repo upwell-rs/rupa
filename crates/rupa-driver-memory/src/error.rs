@@ -1,7 +1,7 @@
 //! The backend's error type.
 
 use rupa_core::exec::ExecError;
-use rupa_core::ir::{SourceId, TableRef};
+use rupa_core::ir::{AggregateFn, SourceId, TableRef};
 use rupa_core::{
     ConflictError, ConstraintKind, DslError, ErrorKind, ResultError, SourceError, TxError,
 };
@@ -44,6 +44,13 @@ pub enum MemoryError {
     /// `NULL` in a `NOT NULL` column.
     #[error("NULL in NOT NULL column `{0}`")]
     NotNull(&'static str),
+    /// An aggregate's result does not fit its type: a `SUM` of integers
+    /// past `i64`, or of decimals past `rust_decimal`'s range.
+    #[error("`{}` overflowed its result type", function.name())]
+    AggregateOverflow {
+        /// The aggregate's function.
+        function: AggregateFn,
+    },
     /// A value has the wrong type for an operation.
     #[error("type error: {0}")]
     Type(String),

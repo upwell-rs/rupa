@@ -55,6 +55,7 @@ mod asynchronous;
 mod driver;
 mod error;
 mod eval;
+mod group;
 mod insert;
 #[cfg(test)]
 mod join_tests;

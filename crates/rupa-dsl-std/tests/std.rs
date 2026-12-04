@@ -15,6 +15,8 @@ fn select<T>(e: Expr<T>) -> Statement {
         from: FromClause::Table(TableRef::new("t")),
         projection: vec![],
         filter: Some(e.into_node()),
+        group_by: Vec::new(),
+        having: None,
         order_by: vec![],
         limit: None,
         offset: None,
