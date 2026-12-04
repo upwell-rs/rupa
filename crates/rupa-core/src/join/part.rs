@@ -1,17 +1,9 @@
-//! `#[derive(Joined)]` support: merged entities.
-
-use std::fmt;
-use std::marker::PhantomData;
+//! Where a model's column field finds its table among the rows: the
+//! position of an entity in a row tuple ([`PartOf`]), and whether a field
+//! of its shape may read it ([`Admits`]).
 
 use crate::At;
-use crate::JoinBuilder;
-use crate::Sources;
-use crate::builder::{cursor_page, paged};
-use crate::cursor::{CursorError, CursorPage, Keyset, Position, SourceKeys};
-use crate::entity::FromRow;
-use crate::ir::{ExprNode, Select, SourceId, Statement};
-use crate::page::{Paged, PagedError};
-use crate::query::{Query, RowsResult};
+use crate::ir::SourceId;
 
 /// Slot kind for [`PartOf`]: the entity is inner-joined (or the first source).
 #[derive(Debug, Clone, Copy)]
@@ -133,111 +125,3 @@ impl Admits<Opt> for Left {}
 pub enum NoSlot {}
 impl Admits<Plain> for NoSlot {}
 impl Admits<Opt> for NoSlot {}
-
-/// A struct that joined rows decode into, with fields taken from several
-/// entities (`#[derive(Joined)]`). `R` is the join's row type; `M` the
-/// inferred positions of the struct's fields. Rows decode through `FromRow`,
-/// in [`projection`](Self::projection) order.
-pub trait Joined<R, M>: FromRow {
-    /// The columns to select, each from its entity's source.
-    fn projection() -> Vec<ExprNode>;
-}
-
-/// A join whose rows decode into the `Joined` struct `V`; finish with
-/// [`all`](Self::all), [`optional`](Self::optional) or [`one`](Self::one).
-pub struct IntoJoined<R, V> {
-    pub(super) select: Select,
-    pub(super) after: Option<Result<Position, CursorError>>,
-    pub(super) keys: &'static [SourceKeys],
-    pub(super) _p: PhantomData<fn() -> (R, V)>,
-}
-
-impl<R, V> fmt::Debug for IntoJoined<R, V> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("IntoJoined")
-            .field("into", &std::any::type_name::<V>())
-            .field("select", &self.select)
-            .finish()
-    }
-}
-
-impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
-    /// Decodes rows into `V`, a `#[derive(Joined)]` struct, instead of a
-    /// tuple. Only `V`'s columns are selected.
-    #[allow(
-        clippy::should_implement_trait,
-        reason = "a builder step, not a conversion"
-    )]
-    pub fn into<V: FromRow>(self) -> IntoJoined<R, V> {
-        IntoJoined {
-            select: self.select,
-            after: self.after,
-            keys: S::KEYS,
-            _p: PhantomData,
-        }
-    }
-}
-
-impl<R, V: FromRow> IntoJoined<R, V> {
-    /// One page of `V`s and how many match over every page: a [`Paged`].
-    /// See [`SelectBuilder::paged`](crate::builder::SelectBuilder::paged).
-    pub fn paged<M>(mut self) -> Query<Paged<V>>
-    where
-        V: Joined<R, M>,
-    {
-        let after = self.after.is_some().then_some(PagedError::AfterCursor);
-
-        self.select.projection = V::projection();
-        paged(self.select, after)
-    }
-
-    /// One keyset page of `V`s after the cursor the join was given. See
-    /// [`JoinBuilder::cursor_page`]. `V` needn't read the sort keys: a key
-    /// it lacks is selected after its fields, which it doesn't decode.
-    pub fn cursor_page<M>(mut self) -> Query<CursorPage<V>>
-    where
-        V: Joined<R, M>,
-    {
-        self.select.projection = V::projection();
-
-        let keyset = Keyset::of_sources(&mut self.select, self.keys);
-
-        cursor_page(self.select, self.after, keyset)
-    }
-
-    /// Builds with the result shape taken from `Res`.
-    ///
-    /// Name `Res` here (`.build::<Vec<V>, _>()`) or in the query's own type:
-    /// `query.execute` can't infer it from how its result is used.
-    pub fn build<Res: RowsResult<Item = V>, M>(mut self) -> Query<Res>
-    where
-        V: Joined<R, M>,
-    {
-        self.select.projection = V::projection();
-        Query::new(Statement::Select(self.select), Res::EXPECT)
-    }
-
-    /// Every matching row.
-    pub fn all<M>(self) -> Query<Vec<V>>
-    where
-        V: Joined<R, M>,
-    {
-        self.build::<_, M>()
-    }
-
-    /// At most one row; more is [`ResultError::TooManyRows`](crate::error::ResultError::TooManyRows).
-    pub fn optional<M>(self) -> Query<Option<V>>
-    where
-        V: Joined<R, M>,
-    {
-        self.build::<_, M>()
-    }
-
-    /// Exactly one row.
-    pub fn one<M>(self) -> Query<V>
-    where
-        V: Joined<R, M>,
-    {
-        self.build::<_, M>()
-    }
-}

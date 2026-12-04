@@ -220,16 +220,14 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
         ctx.output = Some(row.clone());
         let grouped = matches!(shape, Shape::Rows { .. }) && attr.count.is_none();
 
-        b = match (&attr.having, grouped) {
-            (Some(_), true) if !rows_named => quote!(#b.aggregate::<#row>()),
-            (_, true) => quote!(<#row as #ms::RowsOf<_, _>>::rows(#b)),
-            (_, false) => b,
-        };
+        if grouped {
+            b = quote!(<#row as #ms::RowsOf<_>>::rows(#b));
+        }
 
         if let Some(h) = &attr.having {
             let c = ctx.cond(h)?;
 
-            b = match rows_named {
+            b = match rows_named || grouped {
                 true => quote_spanned!(h.span()=> #ms::QueryHaving::query_having(#b, #c)),
                 false => quote!(#b.having(#c)),
             };
@@ -282,7 +280,7 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
         check_all_used(&ctx.used, sig)?;
         match shape {
             Shape::Bool => quote!(#b.exists()),
-            _ if cursor_page => cursor_page_body(ms, &row, &entity, attr, sig, &b),
+            _ if cursor_page => cursor_page_body(ms, &row, attr, sig, &b),
             _ => finish(ms, &row, sig, &b, paged),
         }
     };
@@ -291,7 +289,7 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
 
 /// Finishes `builder`, the builder `RowsOf` gave for `row`, into the
 /// declared result: rows, or a `Paged` of them.
-pub(crate) fn finish(
+fn finish(
     ms: &TokenStream,
     row: &TokenStream,
     sig: &Signature,
@@ -307,39 +305,25 @@ pub(crate) fn finish(
 
     quote_spanned! {sig.result_span=>
         {
-            let query: #ms::Query<#result> = #ms::FinishRows::<#row, _>::#method(#builder);
+            let query: #ms::Query<#result> = #ms::FinishRows::<#row>::#method(#builder);
             query
         }
     }
 }
 
 /// Finishes `builder`, the builder `RowsOf` gave for `row`, as a cursor
-/// page. Rows of the entity are asserted at compile time to sort by keys
-/// that hold one of its unique keys, and groups by keys that fix every
-/// grouping key. Rows the return type names without `entity =` are an
-/// entity, checked by its own keys, or a model, whose sort keys its select
-/// checks before the query runs.
+/// page. Rows of an entity are asserted at compile time to sort by keys
+/// that hold one of its unique keys; a model's select checks its sort keys
+/// before the query runs.
 fn cursor_page_body(
     ms: &TokenStream,
     row: &TokenStream,
-    entity: &syn::Type,
     attr: &QueryAttr,
     sig: &Signature,
     builder: &TokenStream,
 ) -> TokenStream {
     let fields = attr.order_by.iter().map(|k| k.field.to_string());
     let result = &sig.result;
-    let groups = match attr.entity {
-        Some(_) => cursor_check(
-            ms,
-            &Scope::One(entity),
-            &[],
-            &quote!(<#row as #ms::FromRow>::ROW_KIND),
-            &attr.order_by,
-            sig.result_span,
-        ),
-        None => TokenStream::new(),
-    };
 
     quote_spanned! {sig.result_span=>
         {
@@ -350,15 +334,14 @@ fn cursor_page_body(
                 },
                 "a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns",
             );
-            #groups
 
-            let query: #ms::Query<#result> = #ms::FinishRows::<#row, _>::finish_cursor(#builder);
+            let query: #ms::Query<#result> = #ms::FinishRows::<#row>::finish_cursor(#builder);
             query
         }
     }
 }
 
-/// A sort key: a field (of the rows: the entity, or an aggregate struct),
+/// A sort key: a field of the rows (an entity's or a model's),
 /// `Entity::field`, or a call, such as an aggregate.
 pub(crate) fn order_key(ctx: &mut Ctx, key: &OrderKey) -> syn::Result<TokenStream> {
     match (&key.call, &key.entity) {

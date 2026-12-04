@@ -833,11 +833,7 @@ function. Their scope (`Agg<S>`) keeps them out of `filter` and out of
 another aggregate's argument at compile time. `group_by` and `having`
 (`builder/group.rs`, `join/group.rs`) fill `Select::group_by` and
 `Select::having`. A model with aggregate fields (`model/aggregate.rs`)
-projects each field's expression and groups by what it reads. The older
-`.aggregate::<V>()` path (`aggregate/output.rs`), whose derive is no longer
-public, takes the keys and projection from a grouped struct and substitutes
-its field handles (`SourceId::OUTPUT` placeholders) with the field's
-expression.
+projects each field's expression and groups by what it reads.
 `Statement::check_sources` (`ir/grouping.rs`) refuses misplaced aggregates
 and ungrouped columns for every backend. `rupa-sql` renders the fixed
 types (`writer/expr.rs`), and the memory backend groups in

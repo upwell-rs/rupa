@@ -1,10 +1,10 @@
-error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key; over groups, every grouping key
+error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key
   --> tests/ui/query_cursor_join_not_unique.rs:18:50
    |
 18 | fn authors_with_books(after: Option<&Cursor>) -> CursorPage<(Author, Book)>;
    |                                                  ^^^^^^^^^^ evaluation of `authors_with_books::_` failed here
 
-error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key; over groups, every grouping key
+error[E0080]: evaluation panicked: a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key
   --> tests/ui/query_cursor_join_not_unique.rs:21:43
    |
 21 | fn authors_via(after: Option<&Cursor>) -> CursorPage<(Author, Option<Book>)>;

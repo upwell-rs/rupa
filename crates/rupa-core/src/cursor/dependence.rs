@@ -21,8 +21,8 @@ mod shape;
 #[cfg(test)]
 mod tests;
 
-pub use check::{RowKind, cursor_unique, fixed_width};
-pub use declared::{GroupField, GroupKey, RelationEdge, RelationKey};
+pub use check::{cursor_unique, fixed_width};
+pub use declared::{GroupKey, RelationEdge, RelationKey};
 pub use fixed::FixedColumn;
 pub(super) use ir::{fixed_by, source_column};
 pub(super) use shape::same;

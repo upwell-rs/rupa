@@ -1,5 +1,5 @@
 use super::*;
-use crate::cursor::{CursorError, FieldKey, Keyset};
+use crate::cursor::{CursorError, Keyset};
 use crate::ir::{Aggregate, Direction, OrderBy, Select};
 use crate::value::Value;
 
@@ -169,19 +169,11 @@ fn grouped(from: FromClause, group_by: Vec<ExprNode>, keys: &[ExprNode]) -> Sele
 
 #[test]
 fn groups_sort_by_the_keys_that_determine_the_others() {
-    const FIELDS: &[&str] = &["author_id", "name", "books"];
-    const TYPES: &[FieldKey] = &[
-        FieldKey::scalar::<i64>(),
-        FieldKey::scalar::<String>(),
-        FieldKey::scalar::<i64>(),
-    ];
     let group_by = || vec![col(0, "author_id"), col(1, "name")];
     let keyset = |keys: &[ExprNode]| {
-        Keyset::of_groups(
-            &grouped(books_to_authors(JoinKind::Inner), group_by(), keys),
+        Keyset::of_sources(
+            &mut grouped(books_to_authors(JoinKind::Inner), group_by(), keys),
             BOOK_AUTHOR,
-            FIELDS,
-            TYPES,
         )
         .map(|_| ())
     };

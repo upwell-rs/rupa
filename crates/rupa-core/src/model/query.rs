@@ -2,7 +2,7 @@
 //! the return type picks the builder (`select::<T>()`), and these traits
 //! give an entity's and a model's builder the same calls. Not public API.
 
-use crate::aggregate::rows::{AsRows, FinishRows, RowsOf, SortRows};
+use crate::aggregate::rows::{FinishRows, RowsOf, SortRows};
 use crate::builder::SelectBuilder;
 use crate::column::Column;
 use crate::cursor::CursorPage;
@@ -17,9 +17,7 @@ use crate::scope::{InJoin, ProjectedInJoin, Within, WithinJoin, WithinJoinGroup}
 use super::select::ModelSelect;
 use super::traits::Part;
 
-impl<M: Part> RowsOf<ModelSelect<M>, AsRows<()>> for M {
-    type Builder = ModelSelect<M>;
-
+impl<M: Part> RowsOf<ModelSelect<M>> for M {
     fn rows(builder: ModelSelect<M>) -> ModelSelect<M> {
         builder
     }
@@ -31,7 +29,7 @@ impl<M: Part, K: ProjectedInJoin<M::Base>> SortRows<K> for ModelSelect<M> {
     }
 }
 
-impl<M: Part> FinishRows<M, AsRows<()>> for ModelSelect<M> {
+impl<M: Part> FinishRows<M> for ModelSelect<M> {
     fn finish<Res: RowsResult<Item = M>>(self) -> Query<Res> {
         self.build()
     }

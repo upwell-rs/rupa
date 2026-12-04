@@ -1,7 +1,6 @@
 //! Grouping and aggregates on a join: `GROUP BY` and `HAVING` over the
 //! sources, a single projected expression and `COUNT(*)`.
 
-use crate::aggregate::AggregateBuilder;
 use crate::builder::{and_filter, counting, single};
 use crate::entity::FromRow;
 use crate::expr::{Expr, ExprOps};
@@ -62,15 +61,5 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     /// [`SelectBuilder::count`](crate::builder::SelectBuilder::count).
     pub fn count(self) -> Query<i64> {
         counting(self.select)
-    }
-}
-
-impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
-    /// Groups the joined rows by the keys of `V`, a `#[derive(Aggregate)]`
-    /// struct whose fields name columns of the joined entities, and
-    /// selects its fields: one `V` per group. See
-    /// [`SelectBuilder::aggregate`](crate::builder::SelectBuilder::aggregate).
-    pub fn aggregate<V: FromRow>(self) -> AggregateBuilder<V, R, S> {
-        AggregateBuilder::new(self.select, self.after)
     }
 }
