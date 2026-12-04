@@ -96,9 +96,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rupa_core::DynPortal;
 use rupa_core::Sqlite;
+use rupa_core::dialect::DialectId;
+use rupa_core::error::ResultError;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
+use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
@@ -110,7 +113,7 @@ pub use error::SqliteError;
 #[cfg(feature = "pool")]
 pub use pool::{OpenMode, SqliteConn, SqliteManager, SqlitePool, SqlitePoolTx, SqliteTarget};
 pub use portal::SqliteCursor;
-use value::{Param, SqliteRows};
+use value::{Param, ParamRef, SqliteRows};
 
 /// Prepared statements cached per connection.
 pub const STATEMENT_CACHE_CAPACITY: usize = 128;
@@ -216,26 +219,27 @@ impl SqliteExecutor {
         self.clean_on(&conn)?;
 
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
-        let mut stmt = conn.prepare_cached(&rendered.sql)?;
-        if expect == Expect::Affected {
-            return Ok(Outcome::Affected(stmt.execute(params)? as u64));
-        }
 
-        let limit = expect.fetch_limit().unwrap_or(usize::MAX);
-        let width = stmt.column_count();
-        let mut rows = stmt.query(params)?;
-        let mut out = Vec::new();
-        while out.len() < limit {
-            let Some(row) = rows.next()? else { break };
-            out.push(
-                (0..width)
-                    .map(|i| row.get::<_, SqlValue>(i))
-                    .collect::<Result<Vec<_>, _>>()?,
-            );
-        }
+        run(
+            &conn,
+            &rendered.sql,
+            rendered.params.iter().map(Param),
+            expect,
+        )
+    }
 
-        Ok(Outcome::Rows(Box::new(SqliteRows::new(out))))
+    /// A statement built once, rendered once and prepared by its SQL text,
+    /// with the call's values bound borrowed.
+    fn dispatch_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, SqliteError> {
+        let prepared = bound.prepared(DialectId::Sqlite, |statement| {
+            rupa_sql::prepare(statement, &self.dialect)
+        })?;
+        let values = prepared.values(bound.values()).map_err(ResultError::from)?;
+        let conn = self.lock()?;
+
+        self.clean_on(&conn)?;
+
+        run(&conn, prepared.sql(), values.map(ParamRef), expect)
     }
 
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.
@@ -247,6 +251,36 @@ impl SqliteExecutor {
 
         Ok(())
     }
+}
+
+/// Runs `sql` with `params` on `conn`, prepared through its statement cache,
+/// and buffers what `expect` asks for.
+fn run<P: rusqlite::ToSql>(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    params: impl IntoIterator<Item = P>,
+    expect: Expect,
+) -> Result<Outcome, SqliteError> {
+    let params = rusqlite::params_from_iter(params);
+    let mut stmt = conn.prepare_cached(sql)?;
+    if expect == Expect::Affected {
+        return Ok(Outcome::Affected(stmt.execute(params)? as u64));
+    }
+
+    let limit = expect.fetch_limit().unwrap_or(usize::MAX);
+    let width = stmt.column_count();
+    let mut rows = stmt.query(params)?;
+    let mut out = Vec::new();
+    while out.len() < limit {
+        let Some(row) = rows.next()? else { break };
+        out.push(
+            (0..width)
+                .map(|i| row.get::<_, SqlValue>(i))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
+    }
+
+    Ok(Outcome::Rows(Box::new(SqliteRows::new(out))))
 }
 
 /// The path is left out while a statement holds the connection.
@@ -288,6 +322,13 @@ impl Executor for SqliteExecutor {
         self.migration.outside_run()?;
 
         self.dispatch(statement, expect)
+    }
+
+    fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, SqliteError> {
+        #[cfg(feature = "migrations")]
+        self.migration.outside_run()?;
+
+        self.dispatch_bound(bound, expect)
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {

@@ -7,15 +7,17 @@ use futures_util::lock::Mutex;
 use futures_util::{StreamExt, TryStreamExt, pin_mut};
 use postgres_types::ToSql;
 use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
+use rupa_core::error::ResultError;
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
+use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, DynPortal, Postgres};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 
-use crate::shared::{Param, PgError, PgRows, StatementCache, lock_timed_out};
+use crate::shared::{Param, ParamRef, PgError, PgRows, StatementCache, lock_timed_out};
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Dropped while open, it
 /// leaves the rollback to the executor (see the crate docs).
@@ -126,10 +128,41 @@ impl PgExecutor {
         sending.after(result)
     }
 
-    async fn query(
+    /// A statement built once, rendered once and prepared by its SQL text,
+    /// with the call's values bound borrowed.
+    pub(crate) async fn dispatch_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> Result<Outcome, PgError> {
+        let _running = self.gate.statement()?;
+
+        self.clean_owed().await?;
+        let rendered = bound.prepared(DialectId::Postgres, |statement| {
+            rupa_sql::prepare(statement, &self.dialect)
+        })?;
+        let params: Vec<ParamRef<'_>> = rendered
+            .values(bound.values())
+            .map_err(ResultError::from)?
+            .map(ParamRef)
+            .collect();
+        let prepared = self.prepare(rendered.sql()).await?;
+        let sending = self.locks.before(bound.statement());
+        let result = lock_timed_out(
+            bound.statement(),
+            self.query(&prepared, &params, expect).await,
+        );
+        if result.is_err() {
+            self.statements.evict(rendered.sql());
+        }
+
+        sending.after(result)
+    }
+
+    async fn query<P: ToSql + Sync>(
         &self,
         statement: &tokio_postgres::Statement,
-        params: &[Param<'_>],
+        params: &[P],
         expect: Expect,
     ) -> Result<Outcome, PgError> {
         let refs: Vec<&(dyn ToSql + Sync)> =
@@ -276,6 +309,13 @@ impl Executor for PgExecutor {
         self.migration.outside_run()?;
 
         self.dispatch(statement, expect).await
+    }
+
+    async fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, PgError> {
+        #[cfg(feature = "migrations")]
+        self.migration.outside_run()?;
+
+        self.dispatch_bound(bound, expect).await
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
