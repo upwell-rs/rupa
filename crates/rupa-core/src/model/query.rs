@@ -12,7 +12,7 @@ use crate::join::PartOf;
 use crate::order::Order;
 use crate::page::Paged;
 use crate::query::{Query, RowsResult};
-use crate::scope::{InJoin, ProjectedInJoin, Within, WithinJoin, WithinJoinGroup};
+use crate::scope::{InJoin, ProjectedInJoin, Within, WithinGroup, WithinJoin, WithinJoinGroup};
 
 use super::select::ModelSelect;
 use super::traits::Part;
@@ -79,6 +79,27 @@ pub trait QueryHaving<C>: Sized {
 
 impl<M: Part, S: WithinJoinGroup<M::Base>> QueryHaving<Expr<bool, S>> for ModelSelect<M> {
     fn query_having(self, cond: Expr<bool, S>) -> Self {
+        self.having(|_| cond)
+    }
+}
+
+/// A `#[query]`'s `having` when it counts the groups (`count`) or checks
+/// that one exists (`bool`): on an entity's select, over its aggregates,
+/// as on a model's. Generated code's; not public API.
+#[doc(hidden)]
+pub trait GroupsHaving<C>: Sized {
+    /// Adds the condition on the groups.
+    fn groups_having(self, cond: C) -> Self;
+}
+
+impl<E: Entity, C: IntoExpr<bool, Scope: WithinGroup<E>>> GroupsHaving<C> for SelectBuilder<E> {
+    fn groups_having(self, cond: C) -> Self {
+        self.having(cond)
+    }
+}
+
+impl<M: Part, S: WithinJoinGroup<M::Base>> GroupsHaving<Expr<bool, S>> for ModelSelect<M> {
+    fn groups_having(self, cond: Expr<bool, S>) -> Self {
         self.having(|_| cond)
     }
 }

@@ -199,18 +199,14 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
             params: Some(&sig.params),
             used: BTreeSet::new(),
             output: None,
-            paths: attr.entity.is_none(),
+            paths: true,
         };
         let mut b = quote!(#ms::select::<#entity>());
-        let rows_named = attr.entity.is_none();
 
         if let Some(f) = &attr.filter {
             let c = ctx.cond(f)?;
 
-            b = match rows_named {
-                true => quote!(#ms::QueryFilter::query_filter(#b, #c)),
-                false => quote!(#b.filter(#c)),
-            };
+            b = quote!(#ms::QueryFilter::query_filter(#b, #c));
         }
 
         let row = match &shape {
@@ -227,9 +223,9 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
         if let Some(h) = &attr.having {
             let c = ctx.cond(h)?;
 
-            b = match rows_named || grouped {
+            b = match grouped {
                 true => quote_spanned!(h.span()=> #ms::QueryHaving::query_having(#b, #c)),
-                false => quote!(#b.having(#c)),
+                false => quote_spanned!(h.span()=> #ms::GroupsHaving::groups_having(#b, #c)),
             };
         }
 

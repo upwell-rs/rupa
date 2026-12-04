@@ -129,9 +129,9 @@ pub mod __macro_support {
     };
     pub use crate::join::{Has, Sources, Src};
     pub use crate::model::{
-        Aliased, Handles, Model, ModelAggregate, ModelColumn, ModelSelect, Part, Plan, QueryFilter,
-        QueryHaving, Reach, aggregate_field, from_source, join_on, onto, onto_via, presence_check,
-        present,
+        Aliased, GroupsHaving, Handles, Model, ModelAggregate, ModelColumn, ModelSelect, Part,
+        Plan, QueryFilter, QueryHaving, Reach, aggregate_field, from_source, join_on, onto,
+        onto_via, presence_check, present,
     };
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};

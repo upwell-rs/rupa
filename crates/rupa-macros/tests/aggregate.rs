@@ -135,6 +135,15 @@ fn any_group_over(min: i64) -> bool;
 #[query(entity = Book, inner_join = Author, count, having = count_distinct(Author::id) > $min)]
 fn joined_groups_over(min: i64) -> i64;
 
+/// A model named as the entity: its groups counted, over a filter and a
+/// `having` on its fields.
+#[query(entity = PerAuthorId, count, filter = Book::pages > 100, having = rows > 1)]
+fn per_author_ids_counted() -> i64;
+
+/// A model named as the entity: whether it has a row.
+#[query(entity = PerAuthorId, filter = Book::pages > 100)]
+fn any_per_author_id() -> bool;
+
 fn pg<R>(q: &Query<R>) -> String {
     let r = rupa::sql::render_query(q, &Postgres).expect("render");
     let mut out = r.sql;
@@ -379,4 +388,15 @@ fn a_having_without_keys_makes_one_group_or_none() {
     assert_eq!(counted, [1, 0]);
     assert_eq!(exist, [true, false]);
     assert_eq!(joined, [1, 0]);
+}
+
+#[test]
+fn a_query_counts_and_checks_the_model_it_names() {
+    let filtered = || select::<PerAuthorId>().filter(|_| Book::PAGES.gt(100));
+
+    assert_eq!(
+        pg(&per_author_ids_counted()),
+        pg(&filtered().having(|r| r.rows.gt(1)).count())
+    );
+    assert_eq!(pg(&any_per_author_id()), pg(&filtered().exists()));
 }

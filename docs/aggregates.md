@@ -171,7 +171,9 @@ fn without_pages() -> i64;
 
 A query returning a model with aggregate fields (`Vec<M>`, `Option<M>`,
 `M`, `Paged<M>` or `CursorPage<M>`) is grouped as the model is; it names no
-`entity =` and no joins, which the model declares. In its `filter`,
+joins, which the model declares, and names the model as `entity = M` only
+to count its groups or check one exists (`#[query(entity = M, count, ..)]`,
+a `bool` result). In its `filter`,
 `having` and `order_by`, **a bare name is a field of the model, `alias::name`
 a field of a joined part or a join under an alias, `Entity::col` a column of
 the base or of a global join, and a call is an expression**. A path is read
