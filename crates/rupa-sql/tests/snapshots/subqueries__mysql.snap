@@ -58,10 +58,10 @@ SELECT `id`, `email`, `nickname`, `active`, `created`, `prefs`, `old_prefs` FROM
   1 = Bool(true)
 
 -- in a delete
-DELETE FROM `app`.`users` WHERE `id` NOT IN (SELECT `id` FROM `app`.`users` WHERE `active` = ?)
+DELETE FROM `app`.`users` WHERE `id` NOT IN (SELECT * FROM (SELECT `id` FROM `app`.`users` WHERE `active` = ?) AS `t0`)
   1 = Bool(true)
 
 -- in an update
-UPDATE `app`.`users` SET `active` = ? WHERE EXISTS (SELECT 1 FROM `app`.`users` WHERE `id` = ?)
+UPDATE `app`.`users` SET `active` = ? WHERE EXISTS (SELECT * FROM (SELECT 1 FROM `app`.`users` WHERE `id` = ?) AS `t0`)
   1 = Bool(false)
   2 = I64(1)

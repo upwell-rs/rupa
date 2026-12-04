@@ -12,7 +12,7 @@ use rupa_core::row::ValueRows;
 use rupa_core::{UniqueKey, Value};
 
 use crate::MemoryError;
-use crate::eval::{eval, keeps, sort_cmp};
+use crate::eval::{Scope, eval, keeps, sort_cmp};
 use crate::group::{Unit, UnitScope, units};
 use crate::table::{ForeignKey, JoinScope, JoinedRow, NoRow, RowScope, Sources, Table};
 
@@ -155,16 +155,16 @@ impl Store {
 
         match statement {
             Statement::Select(s) => Ok(Outcome::Rows(Box::new(ValueRows::new(
-                self.select_rows(s)?,
+                self.select_rows(s, None)?,
             )))),
             Statement::Exists(s) => {
-                let (_, units, _) = self.select_units(s)?;
+                let (_, units, _) = self.select_units(s, None)?;
                 Ok(Outcome::Rows(Box::new(ValueRows::new(vec![vec![
                     Value::Bool(!units.is_empty()),
                 ]]))))
             }
             Statement::Count(s) => {
-                let (_, units, _) = self.select_units(s)?;
+                let (_, units, _) = self.select_units(s, None)?;
 
                 Ok(Outcome::Rows(Box::new(ValueRows::new(vec![vec![
                     crate::group::count(units.len())?,
@@ -183,10 +183,16 @@ impl Store {
         }
     }
 
-    /// The rows of a subquery's statement: a select's projected rows.
-    pub(crate) fn query_rows(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
+    /// The rows of a subquery's statement: a select's projected rows, its
+    /// columns of the enclosing statement read from `outer`, that
+    /// statement's row.
+    pub(crate) fn query_rows(
+        &self,
+        query: &Statement,
+        outer: &dyn Scope,
+    ) -> Result<Vec<Vec<Value>>, MemoryError> {
         match query {
-            Statement::Select(s) => self.select_rows(s),
+            Statement::Select(s) => self.select_rows(s, Some(outer)),
             Statement::Raw(_) => Err(MemoryError::Unsupported("raw SQL".into())),
             _ => Err(MemoryError::Unsupported(
                 "a subquery that is not a select".into(),
@@ -195,8 +201,12 @@ impl Store {
     }
 
     /// The projected rows a select yields.
-    fn select_rows(&self, s: &Select) -> Result<Vec<Vec<Value>>, MemoryError> {
-        let (sources, units, total) = self.select_units(s)?;
+    fn select_rows(
+        &self,
+        s: &Select,
+        outer: Option<&dyn Scope>,
+    ) -> Result<Vec<Vec<Value>>, MemoryError> {
+        let (sources, units, total) = self.select_units(s, outer)?;
 
         units
             .iter()
@@ -220,8 +230,12 @@ impl Store {
     /// Joins are nested loops: each row of the earlier sources pairs with
     /// every matching row of the joined table, in table order (or one
     /// unmatched row for a left join).
-    fn select_units(&self, s: &Select) -> Result<(Sources<'_>, Vec<Unit<'_>>, usize), MemoryError> {
-        let sources = Sources::new(self, &s.from)?;
+    fn select_units<'a>(
+        &'a self,
+        s: &Select,
+        outer: Option<&'a dyn Scope>,
+    ) -> Result<(Sources<'a>, Vec<Unit<'a>>, usize), MemoryError> {
+        let sources = Sources::new(self, &s.from, outer)?;
         let mut joined: Vec<JoinedRow<'_>> =
             sources.0[0].rows.iter().map(|r| vec![Some(r)]).collect();
         if let FromClause::Join { joins, .. } = &s.from {

@@ -85,3 +85,65 @@ fn a_plain_column_joins_the_source_handles_as_the_first_source() {
         TypeId::of::<Unscoped>()
     );
 }
+
+struct Note;
+
+impl Relation for Note {
+    const TABLE: TableRef = TableRef::new("notes");
+    const ID_COLUMNS: &'static [&'static str] = &["id"];
+    const COLUMNS: &'static [ColumnMeta] = &[];
+}
+
+fn within_correlated<X: WithinCorrelated<E, S>, E, S>() {}
+
+fn projected_correlated<X: ProjectedCorrelated<E, S>, E, S>() {}
+
+fn correlates<X: CorrelatesWith<E, S>, E: Relation, S>() {}
+
+#[test]
+fn an_outer_column_beside_an_inner_one_is_correlated() {
+    assert_eq!(
+        merged::<Doc, Outer<Note>>(),
+        TypeId::of::<Correlated<Doc, Note>>()
+    );
+    assert_eq!(
+        merged::<Outer<Note>, Doc>(),
+        TypeId::of::<Correlated<Doc, Note>>()
+    );
+    assert_eq!(
+        merged::<Correlated<Doc, Note>, Doc>(),
+        TypeId::of::<Correlated<Doc, Note>>()
+    );
+    assert_eq!(
+        merged::<Correlated<Doc, Note>, Outer<Note>>(),
+        TypeId::of::<Correlated<Doc, Note>>()
+    );
+    assert_eq!(
+        merged::<Correlated<Doc, Note>, Correlated<Doc, Note>>(),
+        TypeId::of::<Correlated<Doc, Note>>()
+    );
+    assert_eq!(
+        merged::<Outer<Note>, Outer<Note>>(),
+        TypeId::of::<Outer<Note>>()
+    );
+    assert_eq!(merged::<Outer<Note>, Free>(), TypeId::of::<Outer<Note>>());
+    assert_eq!(merged::<Outer<Note>, Unscoped>(), TypeId::of::<Unscoped>());
+    assert_eq!(
+        merged::<Agg<Doc>, Outer<Note>>(),
+        TypeId::of::<Agg<Correlated<Doc, Note>>>()
+    );
+}
+
+#[test]
+fn a_correlated_subquery_reads_its_table_and_the_enclosing_one() {
+    correlates::<Outer<Note>, Doc, Note>();
+    correlates::<Correlated<Doc, Note>, Doc, Note>();
+
+    within_correlated::<Doc, Doc, Note>();
+    within_correlated::<Free, Doc, Note>();
+    within_correlated::<Outer<Note>, Doc, Note>();
+    within_correlated::<Correlated<Doc, Note>, Doc, Note>();
+
+    projected_correlated::<Agg<Correlated<Doc, Note>>, Doc, Note>();
+    projected_correlated::<Outer<Note>, Doc, Note>();
+}

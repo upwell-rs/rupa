@@ -70,6 +70,18 @@ impl Syntax for MySql {
         out.push('?');
     }
 
+    /// "This version of MySQL doesn't yet support 'LIMIT & IN/ALL/ANY/SOME
+    /// subquery'" (error 1235).
+    fn limits_in_subqueries(&self) -> bool {
+        false
+    }
+
+    /// "You can't specify target table .. for update in FROM clause"
+    /// (error 1093).
+    fn subqueries_read_write_target(&self) -> bool {
+        false
+    }
+
     fn quote_ident(&self, ident: &str, out: &mut String) {
         out.push('`');
         for c in ident.chars() {

@@ -216,11 +216,14 @@ pub use repo::{DynRepository, RepoIter};
 pub use repo::{RepoFuture, RepoStream};
 pub use row::{Row, RowCursor};
 pub use scope::{
-    Agg, Free, InJoin, InJoinWith, Merge, Merged, Over, Projected, ProjectedInJoin, RowScope,
-    Unscoped, Within, WithinGroup, WithinJoin, WithinJoinGroup,
+    Agg, Correlated, CorrelatesWith, Free, InJoin, InJoinWith, Merge, Merged, Outer, Over,
+    Projected, ProjectedCorrelated, ProjectedInJoin, RowScope, Unscoped, Within, WithinCorrelated,
+    WithinCorrelatedGroup, WithinGroup, WithinJoin, WithinJoinGroup,
 };
 pub use security::{SecureTx, SecurityContext};
-pub use subquery::{ColumnQuery, ExistsQuery, exists, not_exists, scalar};
+pub use subquery::{
+    ColumnQuery, CorrelatedColumn, CorrelatedSelect, ExistsQuery, exists, not_exists, scalar,
+};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};
 pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value};
 pub use varchar::{TooLong, VarChar};

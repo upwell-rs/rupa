@@ -272,3 +272,40 @@ fn connect_errors_keep_the_parsers_error_as_their_source() {
         matches!(&option, ConnectError::InvalidOptionValue { key, .. } if key == "busy_timeout")
     );
 }
+
+/// A driver error the database classified as too many rows, without a
+/// result error of rupa's own: a scalar subquery's extra rows.
+#[derive(Debug, thiserror::Error)]
+enum SubqueryRows {
+    #[error("more than one row returned by a subquery used as an expression")]
+    Database,
+    #[error(transparent)]
+    Result(#[from] ResultError),
+}
+
+impl ExecError for SubqueryRows {
+    fn result_error(&self) -> Option<&ResultError> {
+        match self {
+            SubqueryRows::Database => None,
+            SubqueryRows::Result(e) => Some(e),
+        }
+    }
+
+    fn kind(&self) -> ErrorKind {
+        ErrorKind::TooManyRows
+    }
+}
+
+#[test]
+fn is_too_many_rows_agrees_with_the_kind() {
+    let database = DatabaseError::new(SubqueryRows::Database);
+    let rupa = DatabaseError::from(ResultError::TooManyRows);
+
+    assert_eq!(database.kind(), ErrorKind::TooManyRows);
+    assert!(
+        database.is_too_many_rows(),
+        "the database's cardinality error"
+    );
+    assert!(database.result_error().is_none());
+    assert!(rupa.is_too_many_rows(), "rupa's own row-count check");
+}

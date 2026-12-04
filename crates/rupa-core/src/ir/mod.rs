@@ -14,6 +14,7 @@
 
 mod aggregate;
 mod conflict;
+mod correlation;
 mod dsl;
 mod grouping;
 mod lock;
@@ -225,6 +226,13 @@ pub struct ColumnRef {
     ///
     /// [`Column::dynamic`]: crate::column::Column::dynamic
     pub table: Option<TableRef>,
+    /// How many statements out the column's source is: 0 for the statement
+    /// the column is in, 1 for the statement a subquery is nested in
+    /// ([`Column::outer`]), and so on. A column of an enclosing statement
+    /// makes its subquery correlated.
+    ///
+    /// [`Column::outer`]: crate::column::Column::outer
+    pub depth: u8,
 }
 
 impl ColumnRef {
@@ -239,7 +247,32 @@ impl ColumnRef {
             source,
             name,
             table: None,
+            depth: 0,
         }
+    }
+
+    /// The same column, of the statement one further out: what a subquery
+    /// reads of the statement it is nested in.
+    ///
+    /// # Panics
+    ///
+    /// Past 255 statements out.
+    pub const fn outer(mut self) -> Self {
+        assert!(
+            self.depth < u8::MAX,
+            "a column more than 255 statements out"
+        );
+        self.depth += 1;
+
+        self
+    }
+
+    /// The same column, one statement further in: as the enclosing
+    /// statement reads it, for a column with a `depth` above 0.
+    pub const fn inward(mut self) -> Self {
+        self.depth = self.depth.saturating_sub(1);
+
+        self
     }
 
     /// The same column, recorded as belonging to `table`.

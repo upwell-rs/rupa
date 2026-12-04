@@ -1,0 +1,57 @@
+---
+source: crates/rupa-sql/tests/correlated.rs
+expression: cases(&Postgres)
+---
+-- exists
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" AS "t0" WHERE EXISTS (SELECT 1 FROM "app"."posts" WHERE "user_id" = "t0"."id")
+
+-- not exists, with parameters numbered around and inside it
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" AS "t0" WHERE "active" = $1 AND NOT EXISTS (SELECT 1 FROM "app"."posts" WHERE "user_id" = "t0"."id" AND "title" <> $2) AND "id" < $3
+  1 = Bool(true)
+  2 = Text("draft")
+  3 = I64(100)
+
+-- a projected scalar of an aggregate
+SELECT (SELECT COUNT(*) FROM "app"."posts" WHERE "user_id" = "t0"."id") FROM "app"."users" AS "t0"
+
+-- in
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" AS "t0" WHERE "email" IN (SELECT "title" FROM "app"."posts" WHERE "user_id" = "t0"."id")
+
+-- in with a limit: a derived table on MySQL
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" AS "t0" WHERE "email" NOT IN (SELECT "title" FROM "app"."posts" WHERE "user_id" = "t0"."id" ORDER BY "id" DESC LIMIT $1)
+  1 = I64(1)
+
+-- a table correlated with itself
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" AS "t0" WHERE EXISTS (SELECT 1 FROM "app"."users" WHERE "email" = "t0"."email" AND "id" <> "t0"."id")
+
+-- a scalar on the primary key, correlated
+SELECT "id", "user_id", "title" FROM "app"."posts" AS "t0" WHERE "title" = (SELECT "email" FROM "app"."users" WHERE "id" = "t0"."user_id")
+
+-- two levels: the innermost reads both enclosing statements
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" AS "t0" WHERE EXISTS (SELECT 1 FROM "app"."posts" AS "t1" WHERE "user_id" = "t0"."id" AND EXISTS (SELECT 1 FROM "app"."posts" WHERE "title" = "t1"."title" AND "user_id" <> "t0"."id"))
+
+-- in a join, through a source handle
+SELECT "t0"."id", "t0"."email", "t0"."nickname", "t0"."active", "t0"."created", "t0"."prefs", "t0"."old_prefs", "t1"."id", "t1"."user_id", "t1"."title" FROM "app"."users" AS "t0" INNER JOIN "app"."posts" AS "t1" ON "t1"."user_id" = "t0"."id" WHERE EXISTS (SELECT 1 FROM "app"."posts" WHERE "title" = "t1"."title" AND "id" <> $1)
+  1 = I64(5)
+
+-- a grouped subquery with a correlated having
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" AS "t0" WHERE EXISTS (SELECT 1 FROM "app"."posts" WHERE "user_id" = "t0"."id" GROUP BY "user_id" HAVING COUNT(*) > $1)
+  1 = I64(1)
+
+-- delete
+DELETE FROM "app"."users" AS "t0" WHERE NOT EXISTS (SELECT 1 FROM "app"."posts" WHERE "user_id" = "t0"."id")
+
+-- update from a correlated scalar
+UPDATE "app"."posts" AS "t0" SET "title" = (SELECT "email" FROM "app"."users" WHERE "id" = "t0"."user_id")
+
+-- delete reading its target, uncorrelated: a derived table on MySQL
+DELETE FROM "app"."users" WHERE "id" IN (SELECT "id" FROM "app"."users" WHERE "active" = $1)
+  1 = Bool(false)
+
+-- update reading its target in a nested subquery
+UPDATE "app"."users" AS "t0" SET "active" = $1 WHERE EXISTS (SELECT 1 FROM "app"."posts" WHERE "user_id" = "t0"."id" AND "id" IN (SELECT "id" FROM "app"."users" WHERE "active" = $2))
+  1 = Bool(false)
+  2 = Bool(true)
+
+-- delete reading its target, correlated: refused on MySQL
+DELETE FROM "app"."users" AS "t0" WHERE EXISTS (SELECT 1 FROM "app"."users" WHERE "email" = "t0"."email" AND "id" < "t0"."id")

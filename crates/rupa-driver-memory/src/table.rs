@@ -164,7 +164,7 @@ pub(crate) struct RowScope<'a> {
 
 impl Scope for RowScope<'_> {
     fn column(&self, col: ColumnRef) -> Result<Value, MemoryError> {
-        if col.source != SourceId(0) {
+        if col.source != SourceId(0) || col.depth > 0 {
             return Err(MemoryError::NoSuchSource(col.source));
         }
 
@@ -172,7 +172,7 @@ impl Scope for RowScope<'_> {
     }
 
     fn subquery(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
-        self.store.query_rows(query)
+        self.store.query_rows(query, self)
     }
 }
 
@@ -180,12 +180,21 @@ impl Scope for RowScope<'_> {
 /// join found no match.
 pub(crate) type JoinedRow<'a> = Vec<Option<&'a Vec<Value>>>;
 
-/// The tables a select reads, by source, and the store its subqueries run
-/// against.
-pub(crate) struct Sources<'a>(pub(crate) Vec<&'a Table>, pub(crate) &'a Store);
+/// The tables a select reads, by source, the store its subqueries run
+/// against, and the row of the statement it is nested in, if it is a
+/// subquery: what its columns of an enclosing statement read.
+pub(crate) struct Sources<'a>(
+    pub(crate) Vec<&'a Table>,
+    pub(crate) &'a Store,
+    pub(crate) Option<&'a dyn Scope>,
+);
 
 impl<'a> Sources<'a> {
-    pub(crate) fn new(db: &'a Store, from: &FromClause) -> Result<Self, MemoryError> {
+    pub(crate) fn new(
+        db: &'a Store,
+        from: &FromClause,
+        outer: Option<&'a dyn Scope>,
+    ) -> Result<Self, MemoryError> {
         let tables = match from {
             FromClause::Table(t) => vec![db.table(*t)?],
             FromClause::Join { base, joins } => std::iter::once(*base)
@@ -193,7 +202,7 @@ impl<'a> Sources<'a> {
                 .map(|t| db.table(t))
                 .collect::<Result<_, _>>()?,
         };
-        Ok(Self(tables, db))
+        Ok(Self(tables, db, outer))
     }
 
     /// Where `col` lives: its source and its index in that source's rows.
@@ -208,12 +217,20 @@ impl<'a> Sources<'a> {
 
     /// `col` of `row`; typed `NULL` for a source a left join left unmatched.
     /// While a join's `ON` is evaluated, `row` holds only the sources joined so
-    /// far, so a later source is `NoSuchSource` too.
+    /// far, so a later source is `NoSuchSource` too. A column of an
+    /// enclosing statement is read from that statement's row.
     pub(crate) fn value(
         &self,
         row: &[Option<&Vec<Value>>],
         col: ColumnRef,
     ) -> Result<Value, MemoryError> {
+        if col.depth > 0 {
+            return match self.2 {
+                Some(outer) => outer.column(col.inward()),
+                None => Err(MemoryError::NoSuchSource(col.source)),
+            };
+        }
+
         let (source, index) = self.locate(col)?;
         match row.get(source) {
             None => Err(MemoryError::NoSuchSource(col.source)),
@@ -234,7 +251,7 @@ impl Scope for JoinScope<'_, '_> {
     }
 
     fn subquery(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
-        self.sources.1.query_rows(query)
+        self.sources.1.query_rows(query, self)
     }
 }
 

@@ -31,6 +31,13 @@
 //! (`count_all().over()`) has scope [`Over`], which only a projection
 //! takes ([`Projected`]).
 //!
+//! A subquery reads columns of the statement it is nested in through
+//! [`Column::outer`](crate::Column::outer), of scope [`Outer<S>`](Outer);
+//! mixed with the subquery's own columns of `E`, they make
+//! [`Correlated<E, S>`](Correlated). A correlated subquery takes them in
+//! its own clauses ([`WithinCorrelated`] and its siblings) and has scope
+//! `S` itself, which the enclosing statement checks as usual.
+//!
 //! Scopes only type the builder. The IR, the rendered SQL and the
 //! statement-cache keys don't depend on them, and every column still
 //! records its table, so a statement given a column of a table it doesn't
@@ -42,6 +49,12 @@ use std::marker::PhantomData;
 
 use crate::column::Dynamic;
 use crate::entity::Relation;
+
+mod correlated;
+
+pub use correlated::{
+    Correlated, CorrelatesWith, Outer, ProjectedCorrelated, WithinCorrelated, WithinCorrelatedGroup,
+};
 
 /// The scope of an expression that reads no table: bound values and
 /// literals. It merges into any other scope, and any statement accepts it.

@@ -372,3 +372,95 @@ fn check_sources_checks_a_subquery_against_its_own_sources() {
         "the tested expression belongs to the enclosing statement"
     );
 }
+
+/// `kind` over a select of posts filtered by `filter`.
+fn posts_subquery(kind: SubqueryKind, filter: ExprNode) -> ExprNode {
+    ExprNode::Subquery(Box::new(Subquery::new(
+        kind,
+        select(FromClause::Table(POSTS), filter),
+    )))
+}
+
+#[test]
+fn check_sources_checks_an_outer_column_against_the_statement_it_reads() {
+    let correlated = |outer: ColumnRef| {
+        let filter = eq(node(col(0, POSTS, "user_id")), node(outer));
+
+        select(
+            FromClause::Table(USERS),
+            posts_subquery(SubqueryKind::Exists, filter),
+        )
+    };
+
+    assert_eq!(
+        correlated(col(0, USERS, "id").outer()).check_sources(),
+        Ok(()),
+        "a column of the enclosing statement's table"
+    );
+    assert_eq!(
+        correlated(col(0, POSTS, "id").outer()).check_sources(),
+        Err(foreign("id", POSTS, 0, &[USERS])),
+        "an outer column of a table the enclosing statement does not read"
+    );
+    assert_eq!(
+        correlated(col(0, USERS, "id").outer().outer()).check_sources(),
+        Err(SourceError::NoEnclosingStatement {
+            column: "id",
+            depth: 2,
+        }),
+        "an outer column past the outermost statement"
+    );
+}
+
+#[test]
+fn check_sources_reads_two_levels_out_from_a_nested_subquery() {
+    let innermost = |outer: ColumnRef| eq(node(col(0, POSTS, "id")), node(outer));
+    let statement = |outer| {
+        let middle = ExprNode::Binary(
+            BinOp::And,
+            Box::new(eq(node(col(0, POSTS, "id")), five())),
+            Box::new(posts_subquery(SubqueryKind::Exists, innermost(outer))),
+        );
+
+        select(
+            FromClause::Table(USERS),
+            posts_subquery(SubqueryKind::Exists, middle),
+        )
+    };
+
+    assert_eq!(
+        statement(col(0, USERS, "id").outer().outer()).check_sources(),
+        Ok(()),
+        "two levels out is the users select"
+    );
+    assert_eq!(
+        statement(col(0, USERS, "id").outer()).check_sources(),
+        Err(foreign("id", USERS, 0, &[POSTS])),
+        "one level out is the posts subquery"
+    );
+}
+
+#[test]
+fn check_sources_refuses_an_outer_column_at_the_top_and_in_an_insert() {
+    let top = select(
+        FromClause::Table(USERS),
+        eq(node(col(0, USERS, "id").outer()), five()),
+    );
+    let reads_the_row = eq(node(col(0, POSTS, "id")), node(col(0, USERS, "id").outer()));
+    let upsert = upsert_setting(posts_subquery(
+        SubqueryKind::Scalar(SqlType::Text),
+        reads_the_row,
+    ));
+
+    assert_eq!(
+        top.check_sources(),
+        Err(SourceError::NoEnclosingStatement {
+            column: "id",
+            depth: 1,
+        })
+    );
+    assert_eq!(
+        upsert.check_sources(),
+        Err(SourceError::InsertCorrelation { column: "id" })
+    );
+}

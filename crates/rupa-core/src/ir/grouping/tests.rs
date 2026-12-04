@@ -1,7 +1,7 @@
 use super::*;
 use crate::ir::{
     Aggregate, AggregateFn, BinOp, ColumnRef, Delete, Direction, Join, JoinKind, OrderBy, SourceId,
-    Statement, TableRef, Update, Window,
+    Statement, Subquery, SubqueryKind, TableRef, Update, Window,
 };
 use crate::value::{SqlType, Value};
 
@@ -261,5 +261,44 @@ fn a_grouped_primary_key_determines_its_tables_columns() {
             vec![at(0, "title"), at(1, "name")]
         )),
         Ok(())
+    );
+}
+
+/// A grouped select of books projecting an `EXISTS` over books whose
+/// filter reads the enclosing statement's column `outer`.
+fn grouped_with_correlated(outer: &'static str) -> Select {
+    let correlated = Select {
+        filter: Some(ExprNode::Binary(
+            BinOp::Eq,
+            Box::new(col("id")),
+            Box::new(ExprNode::Column(ColumnRef::new(outer).outer())),
+        )),
+        ..select(vec![col("id")])
+    };
+    let exists = ExprNode::Subquery(Box::new(Subquery::new(
+        SubqueryKind::Exists,
+        Statement::Select(correlated),
+    )));
+
+    Select {
+        group_by: vec![col("author_id")],
+        ..select(vec![col("author_id"), exists])
+    }
+}
+
+#[test]
+fn a_correlated_subquery_reads_only_the_groups_keys() {
+    assert_eq!(
+        check(grouped_with_correlated("author_id")),
+        Ok(()),
+        "a key of the enclosing group"
+    );
+    assert_eq!(
+        check(grouped_with_correlated("title")),
+        Err(SourceError::UngroupedColumn {
+            column: "title",
+            row_source: SourceId(0),
+        }),
+        "a column the enclosing group does not determine"
     );
 }

@@ -12,7 +12,7 @@ use crate::error::{DecodeError, ResultError};
 use crate::ir::{ColumnRef, SourceId, TableRef};
 use crate::row::Row;
 use crate::schema::ColumnType;
-use crate::scope::InJoin;
+use crate::scope::{InJoin, Outer};
 use crate::value::{ScalarColumn, SqlType, Value};
 
 /// Typed handle to column `T` of entity `E`, with kind `K` ([`Scalar`] or [`JsonKind`]).
@@ -27,6 +27,7 @@ pub struct Column<E, T, K> {
     name: &'static str,
     table: Option<TableRef>,
     source: SourceId,
+    depth: u8,
     sql_type: SqlType,
     column_type: ColumnType,
     nullable: bool,
@@ -58,6 +59,7 @@ impl<E, T, K> Column<E, T, K> {
             name,
             table: None,
             source: SourceId(0),
+            depth: 0,
             sql_type: C::SQL_TYPE,
             column_type: C::COLUMN_TYPE,
             nullable: C::NULLABLE,
@@ -126,6 +128,44 @@ impl<E, T, K> Column<E, T, K> {
             name: self.name,
             table: self.table,
             source: self.source,
+            depth: self.depth,
+            sql_type: self.sql_type,
+            column_type: self.column_type,
+            nullable: self.nullable,
+            encode: self.encode,
+            decode: self.decode,
+            _p: PhantomData,
+        }
+    }
+
+    /// The same column, of the statement a subquery is nested in: scope
+    /// [`Outer<E>`](Outer). A subquery takes it through
+    /// [`SelectBuilder::correlate`](crate::builder::SelectBuilder::correlate),
+    /// which makes the subquery correlated:
+    ///
+    /// ```ignore
+    /// select::<Author>().filter(exists(
+    ///     select::<Book>().correlate(Book::AUTHOR_ID.eq(Author::ID.outer())),
+    /// ))
+    /// ```
+    ///
+    /// A join's source handle works too (`a.col(Author::ID).outer()`), and
+    /// `.outer().outer()` reads the statement two out.
+    ///
+    /// # Panics
+    ///
+    /// Past 255 statements out.
+    pub const fn outer(self) -> Column<Outer<E>, T, K> {
+        assert!(
+            self.depth < u8::MAX,
+            "a column more than 255 statements out"
+        );
+
+        Column {
+            name: self.name,
+            table: self.table,
+            source: self.source,
+            depth: self.depth + 1,
             sql_type: self.sql_type,
             column_type: self.column_type,
             nullable: self.nullable,
@@ -145,7 +185,9 @@ impl<E, T, K> Column<E, T, K> {
     /// The column as an IR reference, carrying its table when the handle has
     /// one.
     pub const fn column_ref(&self) -> ColumnRef {
-        let column = ColumnRef::of(self.source, self.name);
+        let mut column = ColumnRef::of(self.source, self.name);
+
+        column.depth = self.depth;
 
         match self.table {
             Some(table) => column.in_table(table),
@@ -205,6 +247,7 @@ impl<E, T, K: KindMarker> Column<E, T, K> {
             name,
             table: None,
             source: SourceId(0),
+            depth: 0,
             sql_type: encoding.sql_type,
             column_type: encoding.column_type,
             nullable: encoding.nullable,

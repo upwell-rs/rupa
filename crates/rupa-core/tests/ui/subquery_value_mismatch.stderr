@@ -51,6 +51,11 @@ help: the following other types implement trait `ExistsQuery`
 ...
    | impl<T> ExistsQuery for Query<Vec<T>> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Query<Vec<T>>`
+   |
+  ::: src/subquery/correlated.rs
+   |
+   | impl<E: Entity, S> ExistsQuery for CorrelatedSelect<E, S> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `CorrelatedSelect<E, S>`
 note: required by a bound in `rupa_core::exists`
   --> src/subquery.rs
    |
@@ -76,3 +81,8 @@ help: the following other types implement trait `ExistsQuery`
 ...
    | impl<T> ExistsQuery for Query<Vec<T>> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Query<Vec<T>>`
+   |
+  ::: src/subquery/correlated.rs
+   |
+   | impl<E: Entity, S> ExistsQuery for CorrelatedSelect<E, S> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `CorrelatedSelect<E, S>`

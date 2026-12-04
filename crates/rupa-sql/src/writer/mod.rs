@@ -17,7 +17,7 @@ use rupa_core::ir::{
     ColumnRef, ConflictReport, Delete, Direction, ExprNode, FromClause, Insert, JoinKind, Select,
     SourceId, Statement, TableRef, Update,
 };
-use rupa_core::{Capability, Dialect, SecurityContext};
+use rupa_core::{Capability, Dialect, SecurityContext, SourceError};
 
 use crate::{RenderError, Rendered};
 
@@ -46,6 +46,19 @@ pub(crate) struct Writer<'a> {
     source_count: usize,
     /// Whether columns are qualified by their source's alias (joins).
     qualify: bool,
+    /// The alias number of the statement's first source, when its sources
+    /// have aliases (`"t<n>"`): a join, or a statement a correlated
+    /// subquery reads.
+    alias: Option<u16>,
+    /// The alias number the next statement given aliases starts at: one
+    /// counter per render, so every alias in the tree is distinct.
+    next_alias: u16,
+    /// The statements a subquery being written is nested in, innermost
+    /// last: what a column with a `depth` above 0 reads.
+    enclosing: Vec<Enclosing>,
+    /// Set while writing an update or delete on a dialect whose subqueries
+    /// may not read the statement's target table (MySQL): that table.
+    write_target: Option<TableRef>,
     /// Set when rendering an expression of a schema object: values are
     /// written inline and the expression is restricted.
     ddl: Option<DdlMode<'a>>,
@@ -66,8 +79,16 @@ pub(crate) struct Writer<'a> {
 struct Frame {
     source_count: usize,
     qualify: bool,
+    alias: Option<u16>,
     existing: Option<&'static str>,
     determined: Vec<ColumnRef>,
+}
+
+/// A statement a subquery is nested in, as its outer columns read it.
+#[derive(Clone, Copy)]
+struct Enclosing {
+    alias: Option<u16>,
+    source_count: usize,
 }
 
 impl<'a> Writer<'a> {
@@ -81,6 +102,10 @@ impl<'a> Writer<'a> {
             lowering_depth: 0,
             source_count: 1,
             qualify: false,
+            alias: None,
+            next_alias: 0,
+            enclosing: Vec::new(),
+            write_target: None,
             ddl: None,
             excluded: None,
             existing: None,
@@ -121,6 +146,7 @@ impl<'a> Writer<'a> {
     /// an aggregate, refusing its `HAVING` otherwise. That one selects
     /// `COUNT(*)` instead of `1`.
     fn exists_select(&mut self, s: &Select) -> Result<(), RenderError> {
+        self.enter_select(s)?;
         if s.group_by.is_empty() && s.is_grouped() {
             self.sql.push_str("SELECT COUNT(*)");
         } else {
@@ -159,7 +185,7 @@ impl<'a> Writer<'a> {
     }
 
     fn select(&mut self, s: &Select) -> Result<(), RenderError> {
-        self.enter_from(&s.from);
+        self.enter_select(s)?;
         self.sql.push_str("SELECT ");
         if s.projection.is_empty() {
             self.sql.push('1');
@@ -184,10 +210,12 @@ impl<'a> Writer<'a> {
     ///
     /// `(x IS NULL) ASC` puts NULLs last; DESC puts them first.
     fn select_tail(&mut self, s: &Select) -> Result<(), RenderError> {
-        self.enter_from(&s.from);
         self.sql.push_str(" FROM ");
         match &s.from {
-            FromClause::Table(t) => self.table(*t),
+            FromClause::Table(t) => {
+                self.table(*t);
+                self.alias(SourceId(0));
+            }
             FromClause::Join { base, joins } => {
                 self.table(*base);
                 self.alias(SourceId(0));
@@ -368,8 +396,10 @@ impl<'a> Writer<'a> {
             return Err(RenderError::EmptyUpdate);
         }
 
+        self.enter_write(u.table, u.is_correlation_target())?;
         self.sql.push_str("UPDATE ");
         self.table(u.table);
+        self.alias(SourceId(0));
         self.sql.push_str(" SET ");
         for (n, (col, value)) in u.set.iter().enumerate() {
             if n > 0 {
@@ -385,8 +415,10 @@ impl<'a> Writer<'a> {
     }
 
     fn delete(&mut self, d: &Delete) -> Result<(), RenderError> {
+        self.enter_write(d.table, d.is_correlation_target())?;
         self.sql.push_str("DELETE FROM ");
         self.table(d.table);
+        self.alias(SourceId(0));
         self.where_clause(d.filter.as_ref())
     }
 
@@ -412,11 +444,50 @@ impl<'a> Writer<'a> {
         self.syntax.quote_ident(ident, &mut self.sql);
     }
 
-    /// Sets up column rendering for a select's sources. Every other statement
-    /// has one source and unqualified columns.
-    fn enter_from(&mut self, from: &FromClause) {
-        self.source_count = from.source_count();
-        self.qualify = matches!(from, FromClause::Join { .. });
+    /// Sets up column rendering for a select's sources: a join's columns
+    /// are qualified by their aliases, and a join or a select a correlated
+    /// subquery reads gets aliases.
+    fn enter_select(&mut self, s: &Select) -> Result<(), RenderError> {
+        let join = matches!(s.from, FromClause::Join { .. });
+
+        self.source_count = s.from.source_count();
+        self.qualify = join;
+        self.alias = match join || s.is_correlation_target() {
+            true => Some(self.take_aliases(self.source_count)?),
+            false => None,
+        };
+
+        Ok(())
+    }
+
+    /// Sets up column rendering for an update's or delete's one source,
+    /// aliased when a correlated subquery reads it, and notes the target
+    /// for a dialect whose subqueries may not read it.
+    fn enter_write(&mut self, table: TableRef, aliased: bool) -> Result<(), RenderError> {
+        self.source_count = 1;
+        self.qualify = false;
+        self.alias = match aliased {
+            true => Some(self.take_aliases(1)?),
+            false => None,
+        };
+
+        if !self.syntax.subqueries_read_write_target() {
+            self.write_target = Some(table);
+        }
+
+        Ok(())
+    }
+
+    /// The first of `count` fresh alias numbers.
+    fn take_aliases(&mut self, count: usize) -> Result<u16, RenderError> {
+        let first = self.next_alias;
+        let count = u16::try_from(count).map_err(|_| RenderError::TooManySources)?;
+
+        self.next_alias = first
+            .checked_add(count)
+            .ok_or(RenderError::TooManySources)?;
+
+        Ok(first)
     }
 
     /// Puts the enclosing statement's sources aside for a subquery's own:
@@ -424,25 +495,51 @@ impl<'a> Writer<'a> {
     /// existing-row qualifier and a `HAVING`'s determined columns belong
     /// to the enclosing statement.
     fn enter_subquery(&mut self) -> Frame {
+        self.enclosing.push(Enclosing {
+            alias: self.alias,
+            source_count: self.source_count,
+        });
+
         Frame {
             source_count: self.source_count,
             qualify: self.qualify,
+            alias: self.alias,
             existing: self.existing.take(),
             determined: std::mem::take(&mut self.determined),
         }
     }
 
     fn leave_subquery(&mut self, frame: Frame) {
+        self.enclosing.pop();
         self.source_count = frame.source_count;
         self.qualify = frame.qualify;
+        self.alias = frame.alias;
         self.existing = frame.existing;
         self.determined = frame.determined;
     }
 
-    /// ` AS "t<n>"`: aliases come from the source's position, never from data.
+    /// ` AS "t<n>"` for source `id`, when the statement's sources have
+    /// aliases: they come from the sources' positions, never from data.
     fn alias(&mut self, id: SourceId) {
-        self.sql.push_str(" AS ");
-        self.ident(&format!("t{}", id.0));
+        if let Some(first) = self.alias {
+            self.sql.push_str(" AS ");
+            self.alias_ident(first, id);
+        }
+    }
+
+    /// `"t<n>"`, the alias of source `id` of a statement whose first source
+    /// has alias number `first`.
+    fn alias_ident(&mut self, first: u16, id: SourceId) {
+        let mut out = std::mem::take(&mut self.sql);
+
+        self.write_alias(first, id, &mut out);
+        self.sql = out;
+    }
+
+    fn write_alias(&self, first: u16, id: SourceId, out: &mut String) {
+        let number = u32::from(first) + u32::from(id.0);
+
+        self.syntax.quote_ident(&format!("t{number}"), out);
     }
 
     fn column(&mut self, c: ColumnRef) -> Result<(), RenderError> {
@@ -452,9 +549,15 @@ impl<'a> Writer<'a> {
         r
     }
 
-    /// Writes `c`, qualified by its source's alias in a join.
+    /// Writes `c`, qualified by its source's alias in a join, or by the
+    /// alias of an enclosing statement's source for a column of that
+    /// statement.
     fn write_column(&self, c: ColumnRef, out: &mut String) -> Result<(), RenderError> {
         self.check_column(c)?;
+
+        if c.depth > 0 {
+            return self.write_outer_column(c, out);
+        }
 
         if usize::from(c.source.0) >= self.source_count {
             return Err(RenderError::UnknownSource(c.source));
@@ -469,8 +572,8 @@ impl<'a> Writer<'a> {
         if let Some(table) = self.existing {
             self.syntax.quote_ident(table, out);
             out.push('.');
-        } else if self.qualify {
-            self.syntax.quote_ident(&format!("t{}", c.source.0), out);
+        } else if let (true, Some(first)) = (self.qualify, self.alias) {
+            self.write_alias(first, c.source, out);
             out.push('.');
         }
 
@@ -478,6 +581,37 @@ impl<'a> Writer<'a> {
         if determined {
             out.push(')');
         }
+
+        Ok(())
+    }
+
+    /// Writes `c`, a column of the statement `c.depth` out, qualified by
+    /// the alias of that statement's source.
+    fn write_outer_column(&self, c: ColumnRef, out: &mut String) -> Result<(), RenderError> {
+        let enclosing = self
+            .enclosing
+            .len()
+            .checked_sub(usize::from(c.depth))
+            .map(|at| self.enclosing[at]);
+        let Some(Enclosing {
+            alias: Some(first),
+            source_count,
+        }) = enclosing
+        else {
+            return Err(SourceError::NoEnclosingStatement {
+                column: c.name,
+                depth: c.depth,
+            }
+            .into());
+        };
+
+        if usize::from(c.source.0) >= source_count {
+            return Err(RenderError::UnknownSource(c.source));
+        }
+
+        self.write_alias(first, c.source, out);
+        out.push('.');
+        self.syntax.quote_ident(c.name, out);
 
         Ok(())
     }
