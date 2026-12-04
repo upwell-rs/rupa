@@ -35,7 +35,10 @@ Executors are forwarded through `&`, `&mut`, `Box`, `Rc` and `Arc`.
 Queries run with `query.execute(&connection)`, the prelude trait `Execute`.
 That returns `Result<R, E>` on a sync connection and the executor's own
 unboxed future of it on an async one: both modes call `Executor::run(query)`,
-which a driver may override and every wrapper forwards. Repository methods
+which a driver may override. References, transactions, pools, `SecureTx` and
+`Blocking` forward it; erased handles (`Database`, `BoxExecutor`, `BoxTx`, a
+`dyn` repository) run the default, and so does a wrapper of your own that
+doesn't forward it. Repository methods
 called on a concrete repository stay unboxed too. A call through the
 repository trait boxes once, in a `RepoFuture`.
 

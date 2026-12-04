@@ -9,8 +9,9 @@
 //! the executor's `run` and decodes the outcome into `R`:
 //! `query.execute(&conn)?` on a sync engine,
 //! `query.execute(&conn).await?` on an async one. `run` has a default; a
-//! driver may override it to decode its rows in place, and every wrapper
-//! (references, pools, transactions) forwards it.
+//! driver may override it to decode its rows in place. References, pools,
+//! transactions and `SecureTx` forward it; erased handles (`Database`,
+//! `BoxExecutor`, `BoxTx`) run the default. See `sync::Executor::run`.
 //!
 //! The executor traits themselves are mode items: `sync::Executor` (feature
 //! `sync`) and `asynchronous::Executor` (feature `async`), with the same

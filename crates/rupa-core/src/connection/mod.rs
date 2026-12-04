@@ -92,10 +92,9 @@ pub trait Connection {
     /// Runs `query` and decodes its result: what `query.execute` does on
     /// the executor behind this connection, for code generic over
     /// `C: Connection`. It goes through the executor's own `run`
-    /// (`sync::Executor::run` or `asynchronous::Executor::run`), so a
-    /// [`Paged`](crate::page::Paged) page past the end counts its rows on
-    /// the same connection, and a driver that decodes its rows in place does
-    /// so here too.
+    /// (`sync::Executor::run` or `asynchronous::Executor::run`), so a driver
+    /// that decodes its rows in place does so here too, behind the wrappers
+    /// that forward `run`; an erased handle runs the default (see `run`).
     ///
     /// The future is `Send` in both modes, so `R` must be too; a sync
     /// connection's future is already complete (take it with `now`). Code

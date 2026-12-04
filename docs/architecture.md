@@ -352,8 +352,16 @@ without a runtime.
 type without `impl Trait` in associated types. That is why `execute` is a
 trait in the prelude rather than an inherent method: an inherent method
 can't name the async future on stable Rust. The engine's `Engine::Mode`
-(`Immediate` or `Awaited`) and the result type pick one of four impls, so
-the mode is inferred in generic code too. The erased executors
+(`Immediate` or `Awaited`) and the result type pick one of three impls
+(buffered sync, buffered async, streamed in the engine's mode), so the
+mode is inferred in generic code too, once the result type is known. It
+must be known before `execute`: with `R` still open, a buffered and the
+streamed impl both fit, and a `let n: u64` on the result doesn't choose
+between them (E0283). A builder whose result type is generic
+(`raw().execute()`, `.rows()`, `.returning()`, `.build()`) takes it named:
+`.execute::<u64>()`. The inherent `execute` this replaced inferred it,
+because an inherent method wins method lookup before the result type is
+known. The erased executors
 (`BoxExecutor`, `Database`) and a dyn-compatible repository's `RepoFuture`
 keep their box.
 

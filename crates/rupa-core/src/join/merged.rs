@@ -206,6 +206,9 @@ impl<R, V: FromRow> IntoJoined<R, V> {
     }
 
     /// Builds with the result shape taken from `Res`.
+    ///
+    /// Name `Res` here (`.build::<Vec<V>, _>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn build<Res: RowsResult<Item = V>, M>(mut self) -> Query<Res>
     where
         V: Joined<R, M>,

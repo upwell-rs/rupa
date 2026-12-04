@@ -148,6 +148,9 @@ impl<V, R, S: Sources> AggregateBuilder<V, R, S> {
     }
 
     /// Builds with the result shape taken from `Res`.
+    ///
+    /// Name `Res` here (`.build::<Vec<V>, _>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn build<Res: RowsResult<Item = V>, M>(self) -> Query<Res>
     where
         V: Aggregated<R, M>,

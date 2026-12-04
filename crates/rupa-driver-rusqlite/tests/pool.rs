@@ -10,7 +10,7 @@ use std::future::Future;
 use rupa::asynchronous::{self, Blocking};
 use rupa::core::exec::{Awaited, Engine, Outcome};
 use rupa::core::ir::Statement;
-use rupa::core::query::Expect;
+use rupa::core::query::{Expect, QueryResult};
 use rupa::core::{Dialect, DialectId};
 use rupa::prelude::*;
 use rupa::sync::{Executor, Pool, TxConnection};
@@ -103,6 +103,13 @@ impl asynchronous::Executor for TransactionsDisabled {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, SqliteError>> + Send {
         asynchronous::Executor::execute(&self.0, statement, expect)
+    }
+
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, SqliteError>> + Send {
+        asynchronous::Executor::run(&self.0, query)
     }
 }
 

@@ -103,6 +103,9 @@ impl<E: Relation> UpdateBuilder<E> {
     }
 
     /// Finishes as an affected-row result (`u64` or `bool`).
+    ///
+    /// Name `R` here (`.build::<u64>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn build<R: AffectedResult>(self) -> Query<R> {
         Query::new(Statement::Update(self.update), Expect::Affected)
     }

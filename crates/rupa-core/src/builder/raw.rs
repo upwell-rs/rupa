@@ -49,11 +49,17 @@ impl RawBuilder {
     }
 
     /// Finishes as a row-returning query.
+    ///
+    /// Name `R` here (`.rows::<Vec<T>>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn rows<R: RowsResult>(self) -> Query<R> {
         Query::new(Statement::Raw(self.raw), R::EXPECT)
     }
 
     /// Finishes as a row-modifying query.
+    ///
+    /// Name `R` here (`.execute::<u64>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn execute<R: AffectedResult>(self) -> Query<R> {
         Query::new(Statement::Raw(self.raw), Expect::Affected)
     }

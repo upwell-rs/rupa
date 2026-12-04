@@ -36,7 +36,7 @@ pub(super) fn imperative(
     }
 
     format!(
-        "//! {description}\n\nuse rupa::migrate::Error;\nuse rupa::migrate::{module}::{{Context, Migration, Session}};\n\n/// {description}\n#[derive(Debug)]\npub struct {name};\n\nimpl<S: Session> Migration<S> for {name} {{\n    type Error = Error<S::Error>;\n\n{methods}}}\n"
+        "//! {description}\n//!\n//! Typed queries run on the migration's transaction with\n//! `query.execute(context)`, once `rupa::prelude::*` (or\n//! `rupa::Execute as _`) is imported.\n\nuse rupa::migrate::Error;\nuse rupa::migrate::{module}::{{Context, Migration, Session}};\n\n/// {description}\n#[derive(Debug)]\npub struct {name};\n\nimpl<S: Session> Migration<S> for {name} {{\n    type Error = Error<S::Error>;\n\n{methods}}}\n"
     )
 }
 

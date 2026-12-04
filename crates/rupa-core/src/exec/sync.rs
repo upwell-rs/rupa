@@ -33,15 +33,26 @@ pub trait Executor: Engine<Mode = Immediate> {
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error>;
 
     /// Runs `query` and decodes its result: what `query.execute(&executor)`
-    /// does for a buffered query. A [`Paged`](crate::page::Paged) page past
-    /// the end runs its count on this executor too.
+    /// does for a buffered query.
     ///
     /// The default checks [`Query::ensure_runnable`], runs the statement
     /// with [`execute`](Self::execute) and decodes the [`Outcome`] with
-    /// [`Query::finish`]. A driver may override it to decode its rows where
-    /// they are, without buffering them; wrappers (references, pools,
-    /// transactions, checked-out connections, `SecureTx`) forward it to the
-    /// executor they hold, so an override reaches every one of them.
+    /// [`Query::finish`]; a [`Paged`](crate::page::Paged) page past the end
+    /// runs its count with `execute` too.
+    ///
+    /// A driver may override it to decode its rows where they are, without
+    /// buffering them. An override must return what the default returns and
+    /// make the same checks: `Query::ensure_runnable`, and whatever its
+    /// `execute` refuses (a busy connection, a migration session's guard).
+    ///
+    /// References, smart pointers, transactions, checked-out connections
+    /// and `SecureTx` forward `run` to the executor they hold, and a pool runs
+    /// it on one checked-out connection, so a page's count runs where its
+    /// page did. A wrapper or pool of your own should forward it too, or it
+    /// runs the default. Erased handles (`Database`, `BoxExecutor`, `BoxTx`
+    /// and a repository called through `dyn`) run the default over the
+    /// erased `execute`: they reach no override, and over a pool each
+    /// statement checks out a connection of its own.
     fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {
         run_buffered(self, query)
     }
