@@ -16,6 +16,7 @@ use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
 use crate::cursor::{CursorError, Keyset};
+#[cfg(any(feature = "sync", feature = "async"))]
 use crate::dialect::DialectId;
 use crate::entity::FromRow;
 use crate::error::{ResultError, RowError};
@@ -198,11 +199,13 @@ impl<R> Query<R> {
 
     /// Whether running this query outside a transaction opens a snapshot
     /// first: see [`snapshot`](Self::snapshot).
+    #[cfg(any(feature = "sync", feature = "async"))]
     pub(crate) fn wants_snapshot(&self) -> bool {
         self.loads.is_some_and(|hook| hook.snapshot())
     }
 
     /// The query, with its keys chunked under `dialect`'s parameter limit.
+    #[cfg(any(feature = "sync", feature = "async"))]
     pub(crate) fn in_dialect(mut self, dialect: DialectId) -> Self {
         self.loads = self.loads.map(|hook| hook.in_dialect(dialect));
         self

@@ -17,6 +17,10 @@ use crate::model::traits::Part;
 /// snapshot, and how many parameters one statement may bind.
 pub(crate) struct Hook<R> {
     at: usize,
+    #[cfg_attr(
+        not(any(feature = "sync", feature = "async")),
+        expect(dead_code, reason = "read by the executors only")
+    )]
     snapshot: bool,
     max_params: usize,
     types: fn() -> Vec<SqlType>,
@@ -58,6 +62,7 @@ impl<R> Hook<R> {
     }
 
     /// Whether the statements run in one snapshot, outside a transaction.
+    #[cfg(any(feature = "sync", feature = "async"))]
     pub(crate) fn snapshot(&self) -> bool {
         self.snapshot
     }
@@ -68,6 +73,7 @@ impl<R> Hook<R> {
     }
 
     /// The hook, chunking its keys under `dialect`'s parameter limit.
+    #[cfg(any(feature = "sync", feature = "async"))]
     pub(crate) fn in_dialect(self, dialect: DialectId) -> Self {
         Self {
             max_params: dialect.max_params(),
