@@ -479,7 +479,9 @@ where
 /// `connection` and decodes its result: what sync repository methods whose
 /// statement doesn't depend on their values do; not public API. `values`
 /// is a lookup's key, which may identify no row ([`ResultError::Key`]);
-/// other methods' values are always `Ok`.
+/// other methods' values are always `Ok`. Rows with `#[loaded]` fields run
+/// more statements: the call's values are put in place of the slots and the
+/// query runs as any query does ([`Connection::complete_now`]).
 #[doc(hidden)]
 #[cfg(feature = "sync")]
 pub fn complete_static_now<C, R>(
@@ -496,6 +498,13 @@ where
     built.ensure_runnable()?;
 
     let values = values.map_err(ResultError::Key)?;
+
+    if built.loads().is_some() {
+        let owned = built.bind_slots(values).map_err(ResultError::from)?;
+
+        return connection.complete_now(owned, ());
+    }
+
     let outcome = crate::exec::now(connection.run_bound(query.bind(values), built.expect()))?;
 
     Ok(outcome.decode_for(built)?)
@@ -512,17 +521,32 @@ pub fn complete_static<'a, C, R>(
 ) -> impl Future<Output = Result<R, C::Error>> + Send + 'a
 where
     C: Connection + ?Sized,
-    R: QueryResult,
+    R: QueryResult + Send,
 {
     let built = query.query();
-    let run = built
+    let start = built
         .ensure_runnable()
         .and_then(|()| values.map_err(ResultError::Key))
-        .map(|values| connection.run_bound(query.bind(values), built.expect()));
+        .and_then(|values| match built.loads() {
+            None => Ok(Start::Bound(
+                connection.run_bound(query.bind(values), built.expect()),
+            )),
+            Some(_) => Ok(Start::Owned(connection.complete(built.bind_slots(values)?))),
+        });
 
     async move {
-        let outcome = run?.await?;
-
-        Ok(outcome.decode_for(built)?)
+        match start? {
+            Start::Bound(run) => Ok(run.await?.decode_for(built)?),
+            Start::Owned(complete) => complete.await,
+        }
     }
+}
+
+/// How [`complete_static`] runs a call: the statement built once with the
+/// call's values bound to it, or, for rows with `#[loaded]` fields, a query
+/// of its own ([`Query::bind_slots`]). Both futures are made before the
+/// returned one, which then holds no `&C` across an await.
+enum Start<B, O> {
+    Bound(B),
+    Owned(O),
 }

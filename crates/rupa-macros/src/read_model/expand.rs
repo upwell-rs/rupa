@@ -477,6 +477,7 @@ impl ReadModel {
             params_refused: Some(
                 "a `#[loaded]` filter takes no parameters: compare the columns with literals",
             ),
+            slots: false,
         };
         let mut rows = quote_spanned!(child.span()=> #ms::select::<#child>());
 

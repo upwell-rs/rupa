@@ -244,6 +244,13 @@ pub fn complete_static_dyn<R: QueryResult>(
 
     let values = values.map_err(ResultError::Key)?;
 
+    if built.loads().is_some() {
+        return complete_dyn(
+            connection,
+            built.bind_slots(values).map_err(ResultError::from)?,
+        );
+    }
+
     let outcome = connection.run_bound_dyn(query.bind(values), built.expect())?;
 
     Ok(outcome.decode_for(built)?)
@@ -262,6 +269,12 @@ pub async fn complete_static_dyn_awaited<R: QueryResult>(
     built.ensure_runnable()?;
 
     let values = values.map_err(ResultError::Key)?;
+
+    if built.loads().is_some() {
+        let owned = built.bind_slots(values).map_err(ResultError::from)?;
+
+        return complete_dyn_awaited(connection, owned).await;
+    }
 
     let outcome = connection
         .run_bound_dyn(query.bind(values), built.expect())
