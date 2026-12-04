@@ -18,7 +18,7 @@ pub struct Post {
 
 /// A comment on a [`Post`], for cursors over joins and groups.
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "comments")]
+#[entity(table = "comments", insert)]
 pub struct Comment {
     #[id]
     id: i64,
