@@ -72,6 +72,20 @@ select::<Item>()
 `count_all().over()` is `COUNT(*) OVER ()`: on every row, the number of rows
 (or groups) before `LIMIT` and `OFFSET`, for pagination.
 
+**`count()` of a grouped select counts its groups.** A grouped select yields
+a row per group, so `count()` wraps it and counts those rows, `HAVING`
+applied, ordering and paging dropped:
+
+```sql
+SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "items" GROUP BY "label" HAVING COUNT(*) > $1) AS "counted"
+```
+
+The inner select projects `COUNT(*)`, so it stays grouped when it has no
+keys (a `HAVING` alone makes one group or none) and the derived table has
+one column on every dialect. No group counts 0. To count each group's rows
+instead, select `column(count_all())`. An aggregate struct counts its groups
+the same way: `.aggregate::<V>().having(..).count()`.
+
 ## Aggregate structs
 
 For several columns per group, derive `Aggregate` on a struct whose fields
@@ -118,6 +132,18 @@ made `.unscoped()` there is refused before the statement runs
 (`SourceError::OutputField`). For an aggregate of a joined entity that is not
 a field, `having_with` and `order_by_with` take the source handles.
 
+Handles and aggregate expressions mix in one condition or sort key; each
+handle is replaced by its expression wherever it stands:
+
+```rust
+select::<Book>()
+    .aggregate::<BooksPerAuthor>()
+    .having(BooksPerAuthor::BOOKS.gt(2).and(count_distinct(Book::PAGES).lt(10)))
+```
+
+An aggregate struct pages like rows: `.page(page).paged()` returns a
+`Paged<V>` whose total counts groups (see `docs/filters.md`).
+
 ## `#[query]`
 
 ```rust
@@ -127,21 +153,34 @@ fn prolific(min: i64) -> Vec<BooksPerAuthor>;
 #[query(entity = Book, inner_join = Author, having = count(Book::id) > $min)]
 fn prolific_by_count(min: i64) -> Vec<BooksPerAuthor>;
 
-#[query(entity = Book, aggregate, order_by = count() desc)]
+#[query(entity = Book, order_by = count() desc)]
 fn per_author() -> Vec<PerAuthorId>;
 
 #[query(entity = Book, count, filter = pages is_null)]
 fn without_pages() -> i64;
 ```
 
-A query is an aggregate query when it has `having = ..` or the `aggregate`
-flag. It returns its `#[derive(Aggregate)]` struct (`Vec<V>`, `Option<V>` or
-`V`) and names its entity with `entity = T`. In its `having` and `order_by`,
+A query is an aggregate query when it returns a `#[derive(Aggregate)]`
+struct (`Vec<V>`, `Option<V>`, `V` or `Paged<V>`), or when it has
+`having = ..`; it names its entity with `entity = T`. No flag says so: the
+result type decides, through the `Aggregated` trait the derive implements,
+so a query returning the entity stays a select of rows, and one with
+`having` that returns no aggregate struct does not compile. In its `having` and `order_by`,
 the same rule as `filter` holds: **a bare name is a field of the struct, and
-a call is an expression**. `count()`, `count(E::field)`, `count_distinct`,
-`sum`, `avg`, `min` and `max` build aggregates; `E::field` inside them names
-a column of any source. `count` returns the number of matching rows as an
-`i64` and cannot be combined with `order_by`, `limit` or `offset`.
+a call is an expression**, and one condition may hold both
+(`having = books > $min && sum(Book::pages) >= $pages`). `count()`,
+`count(E::field)`, `count_distinct`, `sum`, `avg`, `min` and `max` build
+aggregates; `E::field` inside them names a column of any source. A
+`Paged<V>` result pages the groups. Rows of the entity sort by their
+columns only: an aggregate sort key there would group them, and does not
+compile.
+
+`count` returns the number of matching rows as an `i64`, and with `having`
+the number of groups: without grouping keys, `having` makes one group of
+every row, or none (`#[query(entity = Book, count, having = count() > $n)]`
+is 1 or 0). A `bool` query with `having` says whether that group exists.
+`count` cannot be combined with `order_by`, `limit` or `offset`, which would
+not change it.
 
 ## The rules a grouped select follows
 

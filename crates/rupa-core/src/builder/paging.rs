@@ -23,9 +23,11 @@ impl<E: Entity> SelectBuilder<E> {
     /// statement, `SELECT COUNT(*)` with the same filter, on the same
     /// executor.
     ///
-    /// The query needs a limit ([`page`](Self::page) or
-    /// [`limit`](Self::limit)), and takes no cursor
-    /// ([`after`](Self::after)) and no grouping. Otherwise it fails with
+    /// Without a limit the page is every row from the offset on, and its
+    /// [`Page::limit`] is `u64::MAX`. A grouped select pages its groups,
+    /// and the total counts groups: the window runs after `GROUP BY` and
+    /// `HAVING`. The query takes no cursor ([`after`](Self::after));
+    /// with one it fails with
     /// [`ResultError::Paged`](crate::ResultError::Paged) before it runs.
     pub fn paged(self) -> Query<Paged<E>> {
         let after = self.after.is_some().then_some(PagedError::AfterCursor);
@@ -80,17 +82,14 @@ impl<E: Entity> SelectBuilder<E> {
     }
 }
 
-/// `select` as a [`Paged`] query: its projection, then `COUNT(*) OVER ()`.
-/// Refused with `refused`, or when it has no limit or is grouped; a
+/// `select` as a [`Paged`] query: its projection, then `COUNT(*) OVER ()`,
+/// which counts its groups when it is grouped. Refused with `refused`; a
 /// refused query filters on `FALSE`.
 pub(crate) fn paged<T: FromRow>(
     mut select: Select,
     refused: Option<PagedError>,
 ) -> Query<Paged<T>> {
     let page = page_of(&select);
-    let refused = refused
-        .or_else(|| page.is_none().then_some(PagedError::NoLimit))
-        .or_else(|| select.is_grouped().then_some(PagedError::Grouped));
 
     if refused.is_some() {
         select.filter = Some(ExprNode::Param(Value::Bool(false)));
@@ -100,18 +99,19 @@ pub(crate) fn paged<T: FromRow>(
         Aggregate::count_rows().over(Window::Whole),
     )));
 
-    Query::new(Statement::Select(select), Expect::Many).counting(page, refused)
+    Query::new(Statement::Select(select), Expect::Many).counting(Some(page), refused)
 }
 
-/// The page `select`'s limit and offset cut, if it has a limit.
-fn page_of(select: &Select) -> Option<Page> {
+/// The page `select`'s limit and offset cut; without a limit, every row
+/// from the offset on (a limit of `u64::MAX`, which renders as none).
+fn page_of(select: &Select) -> Page {
     let count = |node: &Option<ExprNode>| match node {
         Some(ExprNode::Param(Value::I64(n))) => u64::try_from(*n).ok(),
         _ => None,
     };
 
-    Some(Page::new(
-        count(&select.limit)?,
+    Page::new(
+        count(&select.limit).unwrap_or(u64::MAX),
         count(&select.offset).unwrap_or(0),
-    ))
+    )
 }

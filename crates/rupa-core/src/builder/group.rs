@@ -47,22 +47,36 @@ impl<E: Entity> SelectBuilder<E> {
         single(self.select, x, Expect::Many)
     }
 
-    /// The number of rows the filter accepts, as `SELECT COUNT(*)`.
+    /// The number of rows the select yields, as `SELECT COUNT(*)`.
     /// Ordering, limit and offset are discarded. A grouped select counts
-    /// each group's rows, which is more than the one row an `i64` decodes
-    /// from: there, select `column(count_all())` instead.
+    /// its groups: `SELECT COUNT(*) FROM (SELECT COUNT(*) .. GROUP BY ..
+    /// HAVING ..) AS counted`. To count each group's rows instead, select
+    /// `column(count_all())`.
     pub fn count(self) -> Query<i64> {
         counting(self.select)
     }
 }
 
-/// `SELECT COUNT(*)` of the rows `select` filters, its ordering, limit and
-/// offset discarded.
+/// `SELECT COUNT(*)` of the rows `select` yields, its ordering, limit and
+/// offset discarded. A grouped select yields a row per group, so its groups
+/// are counted around it ([`Statement::Count`]); its own projection becomes
+/// `COUNT(*)`, which keeps it grouped when it has no keys and gives the
+/// derived table one named column on every dialect.
 pub(crate) fn counting(mut select: Select) -> Query<i64> {
+    let grouped = select.is_grouped();
+
     select.order_by.clear();
     select.limit = None;
     select.offset = None;
-    single(select, count_all(), Expect::ExactlyOne)
+
+    if !grouped {
+        return single(select, count_all(), Expect::ExactlyOne);
+    }
+
+    select.projection.clear();
+    select.projection.push(count_all().into_expr_node());
+
+    Query::new(Statement::Count(select), Expect::ExactlyOne)
 }
 
 /// `select` projecting `x` alone, decoded as `R`: every row (`Many`), or

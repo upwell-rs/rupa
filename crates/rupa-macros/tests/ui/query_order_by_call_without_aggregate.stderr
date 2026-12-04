@@ -1,5 +1,18 @@
-error: `order_by` takes a function call in an aggregate query (`aggregate`, or `having = ..`) only
- --> tests/ui/query_order_by_call_without_aggregate.rs:6:35
+error[E0277]: rows of `Book` sort by their columns, not by an expression of scope `Agg<rupa::rupa_core::Free>`
+ --> tests/ui/query_order_by_call_without_aggregate.rs:6:1
   |
 6 | #[query(entity = Book, order_by = count() desc)]
-  |                                   ^^^^^
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a sort key of scope `Agg<rupa::rupa_core::Free>`
+  |
+  = help: the trait `rupa::aggregate::rows::RowKey<Book>` is not implemented for `Agg<rupa::rupa_core::Free>`
+  = note: an aggregate groups the rows; to sort groups by one, return a `#[derive(Aggregate)]` struct
+help: the following other types implement trait `rupa::aggregate::rows::RowKey<E>`
+ --> $WORKSPACE/crates/rupa-core/src/aggregate/rows.rs
+  |
+  | impl<E: Relation> RowKey<E> for Free {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::rupa_core::Free`
+  |
+  | impl<E: Relation> RowKey<E> for Unscoped {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+  = note: required for `SelectBuilder<Book>` to implement `rupa::__macro_support::SortRows<Agg<rupa::rupa_core::Free>>`
+  = note: this error originates in the attribute macro `query` (in Nightly builds, run with -Z macro-backtrace for more info)

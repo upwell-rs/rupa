@@ -18,8 +18,9 @@ the builder proved to be the sole unique key; any other target fails with
 
 Aggregates render with one result type on every dialect: an integer `SUM`
 is cast back to `bigint` on PostgreSQL (MySQL's `DECIMAL` sum is checked
-when read), and `AVG` casts its values to `double precision`. See
-`docs/aggregates.md`.
+when read), and `AVG` casts its values to `double precision`. A
+`Statement::Count` (the count of a grouped select's groups) renders as
+`SELECT COUNT(*) FROM (..) AS "counted"`. See `docs/aggregates.md`.
 
 ## Internal role
 

@@ -42,7 +42,9 @@ impl Statement {
     /// Allocates nothing unless it fails.
     pub fn check_sources(&self) -> Result<(), SourceError> {
         match self {
-            Statement::Select(select) | Statement::Exists(select) => select.check_sources(),
+            Statement::Select(select) | Statement::Exists(select) | Statement::Count(select) => {
+                select.check_sources()
+            }
             Statement::Insert(insert) => insert.check_sources(),
             Statement::Update(update) => {
                 let sources = Sources::Target(&update.table);

@@ -25,6 +25,8 @@
 //! argument don't.
 
 mod output;
+#[doc(hidden)]
+pub mod rows;
 #[cfg(test)]
 mod tests;
 

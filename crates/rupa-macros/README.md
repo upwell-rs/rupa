@@ -153,19 +153,22 @@ used as a whole condition is such a filter, borrowed. See `docs/filters.md`.
 `after = $cursor` and `limit` on a `CursorPage<T>` result. A cursor page's
 `order_by` must hold the primary key or a unique key of `NOT NULL` columns;
 otherwise it is a compile error. `after` takes no `offset` or `page`, and a
-join pages with `page`. A `Paged<T>` result (with `page`, or `limit`) is the
-page and the total of every page, read from `COUNT(*) OVER ()`; it takes no
-`after`, `aggregate`, `having` or `count`.
+join pages with `page`. A `Paged<T>` result is the page and the total of
+every page, read from `COUNT(*) OVER ()`: of rows, or of groups for an
+aggregate struct; without a limit it is every row from the offset on. It
+takes no `after` or `count`.
 
 `#[derive(Aggregate)]` declares one row per group: each field is a
 grouping key (`#[group_by(Author::NAME)]`) or an aggregate (`#[count]`,
 `#[count(E::COL)]`, `#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`,
 `#[min(..)]`, `#[max(..)]`), and a field whose type is not the expression's
 fails to compile. Each field gets a handle (`BooksPerAuthor::BOOKS`) that
-renders as its expression. `#[query]` takes `having = ..` (or the
-`aggregate` flag) for a query returning such a struct; there, a bare name in
-`having` or `order_by` is a field and a call (`count(Book::id)`) an
-aggregate. `#[query(count, filter = ..)]` returns an `i64`. See
+renders as its expression. A `#[query]` returning such a struct groups by
+it, decided by its `Aggregated` impl rather than a flag, and rows of a
+query with `having = ..` must be one; there, a bare name in `having` or
+`order_by` is a field and a call (`count(Book::id)`) an aggregate, and one
+expression may mix both. `#[query(count, filter = ..)]` returns an `i64`,
+the number of groups with `having`. See
 `docs/aggregates.md`.
 
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes

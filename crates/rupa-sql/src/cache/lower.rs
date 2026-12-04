@@ -15,7 +15,7 @@ pub(super) fn lower_statement(
     let lower = |e: &mut ExprNode| lower_expr(e, dialect, 0);
     let lower_opt = |e: &mut Option<ExprNode>| e.as_mut().map_or(Ok(()), lower);
     match &mut statement {
-        Statement::Select(s) | Statement::Exists(s) => {
+        Statement::Select(s) | Statement::Exists(s) | Statement::Count(s) => {
             if let FromClause::Join { joins, .. } = &mut s.from {
                 for join in joins {
                     lower(&mut join.on)?;

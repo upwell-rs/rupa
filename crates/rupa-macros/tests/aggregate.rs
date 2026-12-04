@@ -66,16 +66,19 @@ fn prolific(min: i64) -> Vec<BooksPerAuthor>;
 #[query(entity = Book, inner_join = Author, having = count(Book::id) > $min && sum(Book::pages) >= $pages)]
 fn prolific_by_expression(min: i64, pages: i64) -> Vec<BooksPerAuthor>;
 
-#[query(entity = Book, aggregate, filter = id > $after, order_by = count() desc, order_by = author_id)]
+#[query(entity = Book, inner_join = Author, having = books > $min && sum(Book::pages) >= $pages, order_by = books desc)]
+fn prolific_and_long(min: i64, pages: i64) -> Vec<BooksPerAuthor>;
+
+#[query(entity = Book, filter = id > $after, order_by = count() desc, order_by = author_id)]
 fn per_author_id_after(after: i64) -> Vec<PerAuthorId>;
 
 #[query(entity = Book, having = min(Book::pages) < 200, order_by = shortest asc)]
 fn short_shelves() -> Vec<PerAuthorId>;
 
-#[query(entity = Book, aggregate)]
+#[query(entity = Book)]
 fn book_totals() -> Totals;
 
-#[query(entity = Book, aggregate, order_by = author_id, page = $page)]
+#[query(entity = Book, order_by = author_id, page = $page)]
 fn per_author_page(page: Page) -> Vec<PerAuthorId>;
 
 #[query(entity = Book, count, filter = pages is_null)]
@@ -83,6 +86,15 @@ fn without_pages() -> i64;
 
 #[query(entity = Book, inner_join = Author, count, filter = Author::name == $name)]
 fn books_by(name: &str) -> i64;
+
+#[query(entity = Book, count, having = count() > $min)]
+fn groups_over(min: i64) -> i64;
+
+#[query(entity = Book, having = count() > $min)]
+fn any_group_over(min: i64) -> bool;
+
+#[query(entity = Book, inner_join = Author, count, having = count_distinct(Author::id) > $min)]
+fn joined_groups_over(min: i64) -> i64;
 
 fn pg<R>(q: &Query<R>) -> String {
     let r = rupa::sql::render_query(q, &Postgres).expect("render");
@@ -115,6 +127,29 @@ fn per_author_id() -> Query<Vec<PerAuthorId>> {
         .all()
 }
 
+/// A field handle and an aggregate in one `having` condition and in one
+/// sort key, and the same over a join's source handles.
+fn mixed() -> Query<Vec<PerAuthorId>> {
+    select::<Book>()
+        .aggregate::<PerAuthorId>()
+        .having(PerAuthorId::ROWS.gt(1).and(max(Book::PAGES).lt(400)))
+        .order_by(PerAuthorId::ROWS.gt(count_distinct(Book::PAGES)).desc())
+        .all()
+}
+
+fn mixed_over_a_join() -> Query<Vec<BooksPerAuthor>> {
+    select::<Book>()
+        .join::<Author>()
+        .inner()
+        .aggregate::<BooksPerAuthor>()
+        .having_with(|(_, author)| {
+            BooksPerAuthor::BOOKS
+                .gt(1)
+                .and(count_distinct(author.col(Author::ID)).eq(1))
+        })
+        .all()
+}
+
 fn totals() -> Query<Totals> {
     select::<Book>().aggregate::<Totals>().one()
 }
@@ -127,12 +162,18 @@ fn rendered_sql() {
         pg(&totals()),
         pg(&prolific(1)),
         pg(&prolific_by_expression(1, 10)),
+        pg(&prolific_and_long(1, 400)),
+        pg(&mixed()),
+        pg(&mixed_over_a_join()),
         pg(&per_author_id_after(0)),
         pg(&short_shelves()),
         pg(&book_totals()),
         pg(&per_author_page(Page::new(1, 1))),
         pg(&without_pages()),
         pg(&books_by("ann")),
+        pg(&groups_over(3)),
+        pg(&any_group_over(3)),
+        pg(&joined_groups_over(1)),
     ];
 
     insta::assert_snapshot!(all.join("\n---\n"));
@@ -223,6 +264,10 @@ fn aggregate_queries_run() {
     let by_expression = prolific_by_expression(2, 500)
         .execute(&db)
         .expect("by expression");
+    let long = prolific_and_long(1, 400).execute(&db).expect("long");
+    let too_long = prolific_and_long(1, 500).execute(&db).expect("too long");
+    let mixed = mixed().execute(&db).expect("mixed");
+    let joined = mixed_over_a_join().execute(&db).expect("mixed over a join");
     let after = per_author_id_after(10).execute(&db).expect("after");
     let short = short_shelves().execute(&db).expect("short");
     let totals = book_totals().execute(&db).expect("totals");
@@ -240,6 +285,19 @@ fn aggregate_queries_run() {
         [("ann", 3)]
     );
     assert!(by_expression.is_empty(), "{by_expression:?}");
+    assert_eq!(long.iter().map(|r| &*r.author).collect::<Vec<_>>(), ["ann"]);
+    assert!(too_long.is_empty(), "{too_long:?}");
+    assert_eq!(
+        mixed
+            .iter()
+            .map(|r| (r.author_id, r.rows))
+            .collect::<Vec<_>>(),
+        [(1, 3)]
+    );
+    assert_eq!(
+        joined.iter().map(|r| &*r.author).collect::<Vec<_>>(),
+        ["ann"]
+    );
     assert_eq!(
         after
             .iter()
@@ -254,6 +312,19 @@ fn aggregate_queries_run() {
     assert_eq!(totals.books, 4);
     assert_eq!((without, by_ann), (1, 3));
     assert_eq!(second.iter().map(|r| r.author_id).collect::<Vec<_>>(), [2]);
+}
+
+#[test]
+fn a_having_without_keys_makes_one_group_or_none() {
+    let db = db();
+
+    let counted = [3, 4].map(|min| groups_over(min).execute(&db).expect("count"));
+    let exist = [3, 4].map(|min| any_group_over(min).execute(&db).expect("exists"));
+    let joined = [1, 2].map(|min| joined_groups_over(min).execute(&db).expect("joined"));
+
+    assert_eq!(counted, [1, 0]);
+    assert_eq!(exist, [true, false]);
+    assert_eq!(joined, [1, 0]);
 }
 
 #[test]

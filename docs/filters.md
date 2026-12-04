@@ -153,8 +153,11 @@ and the database still reads every skipped row. `page` replaces `limit` and
 
 `Paged<T> { items, total, page }` is one page and the number of rows the
 query matches over every page, for a "page 3 of 12" display. A builder ends
-with `.paged()` after `.page(page)` (or `.limit(n)`); in `#[query]`, a
-`Paged<T>` result takes `page = $p` (or `limit` and `offset`).
+with `.paged()`, usually after `.page(page)` (or `.limit(n)`); in `#[query]`,
+a `Paged<T>` result usually takes `page = $p` (or `limit` and `offset`).
+Without a limit the page is every row from the offset on, with the same
+total, and its `page.limit` is `u64::MAX` (a limit past `i64::MAX` already
+means no bound).
 
 ```rust
 #[query(filter = $filter, order_by = id, page = $page)]
@@ -187,12 +190,17 @@ it is empty, nothing matches.
 
 `total` is an `i64`, like every `COUNT` in rupa (`count()`, `#[count]`
 fields). Joins page with a total too (`Paged<(Book, Author)>`, or a
-`#[derive(Joined)]` struct). A `Paged` query takes no cursor and no
-grouping: `#[query]` refuses `after`, `aggregate`, `having` and `count` with
-a `Paged<T>` result at compile time, an aggregate builder has no `paged`,
-and a select builder with `after` or `group_by` fails before it runs with
-`ResultError::Paged` (`AfterCursor`, `Grouped`, or `NoLimit` without a
-limit).
+`#[derive(Joined)]` struct), and so do grouped queries: a
+`#[derive(Aggregate)]` struct (`.aggregate::<V>().page(page).paged()`, or a
+`Paged<V>` result in `#[query]`) pages its groups. Windows run after
+`GROUP BY` and `HAVING`, so `COUNT(*) OVER ()` counts the groups, and the
+count past the end wraps the grouped select (`SELECT COUNT(*) FROM (..) AS
+"counted"`).
+
+A `Paged` query takes no cursor: a cursor page has no offset, so a page and
+total of it mean nothing. `#[query]` refuses `after` with a `Paged<T>`
+result, and so `count`, whose one number is not a page; a builder with
+`after` fails before it runs with `ResultError::Paged(PagedError::AfterCursor)`.
 
 Code that runs statements itself, rather than through `execute`, finishes a
 query with `Query::finish`: it returns the result, or the count statement to

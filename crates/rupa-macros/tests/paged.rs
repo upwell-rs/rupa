@@ -1,5 +1,5 @@
 //! `Paged<T>`, a page and its total: rendered SQL, and execution on the
-//! memory backend, past the end included.
+//! memory backend, past the end, of groups and without a limit included.
 
 use std::fmt::Write as _;
 
@@ -38,6 +38,24 @@ fn window(n: u64, skip: u64) -> Paged<Post>;
     page = $page
 )]
 fn votes(page: Page) -> Paged<(Post, Vote)>;
+
+#[query(order_by = id, offset = $skip)]
+fn from_offset(skip: u64) -> Paged<Post>;
+
+/// Votes per post.
+#[derive(Debug, Clone, PartialEq, Aggregate)]
+struct VotesPerPost {
+    #[group_by(Vote::POST_ID)]
+    post_id: i64,
+    #[count]
+    votes: i64,
+}
+
+#[query(entity = Vote, order_by = post_id, page = $page)]
+fn votes_per_post(page: Page) -> Paged<VotesPerPost>;
+
+#[query(entity = Vote, having = votes > 1, order_by = post_id, page = $page)]
+fn busy_posts(page: Page) -> Paged<VotesPerPost>;
 
 fn pg<R>(q: &Query<R>) -> String {
     let r = rupa::sql::render_query(q, &Postgres).expect("render");
@@ -159,7 +177,86 @@ fn builders_page_with_a_total() {
 }
 
 #[test]
-fn builders_refuse_a_page_they_cannot_count() {
+fn a_page_without_a_limit_has_every_row_from_its_offset() {
+    let db = seeded();
+    let built = select::<Post>()
+        .filter(Post::SCORE.gt(1))
+        .order_by(Post::ID.asc())
+        .paged()
+        .execute(&db)
+        .expect("a page");
+    let cases = [(0, vec![1, 2, 3, 4, 5, 6, 7]), (5, vec![6, 7]), (9, vec![])];
+
+    for (skip, items) in cases {
+        let paged = from_offset(skip).execute(&db).expect("a page");
+
+        assert_eq!(ids(&paged, |p| p.id), (items, 7), "{skip}");
+        assert_eq!(paged.page, Page::new(u64::MAX, skip));
+        assert!(!paged.has_next());
+    }
+
+    assert_eq!(ids(&built, |p| p.id), (vec![1, 3, 4, 5, 7], 5));
+}
+
+#[test]
+fn grouped_queries_page_their_groups() {
+    let db = seeded();
+    let post_ids = |paged: Paged<VotesPerPost>| ids(&paged, |v| v.post_id);
+    let cases = [
+        (Page::first(3), vec![1, 2, 3]),
+        (Page::number(2, 3), vec![4]),
+        (Page::new(2, 10), vec![]),
+    ];
+
+    for (page, items) in cases {
+        let declared = votes_per_post(page).execute(&db).expect("a page");
+        let built = select::<Vote>()
+            .aggregate::<VotesPerPost>()
+            .order_by(VotesPerPost::POST_ID.asc())
+            .page(page)
+            .paged()
+            .execute(&db)
+            .expect("a page");
+
+        assert_eq!(declared.page, page);
+        assert_eq!(post_ids(declared), (items.clone(), 4), "{page:?}");
+        assert_eq!(post_ids(built), (items, 4), "{page:?}");
+    }
+
+    assert_eq!(
+        post_ids(busy_posts(Page::first(1)).execute(&db).expect("a page")),
+        (vec![1], 2)
+    );
+    assert_eq!(
+        post_ids(busy_posts(Page::new(1, 5)).execute(&db).expect("a page")),
+        (vec![], 2)
+    );
+}
+
+#[test]
+fn grouped_counts_count_groups() {
+    let db = seeded();
+    let keyed = select::<Vote>().group_by(Vote::POST_ID).count();
+    let having = select::<Vote>()
+        .group_by(Vote::POST_ID)
+        .having(count_all().gt(1))
+        .order_by(Vote::POST_ID.asc())
+        .limit(1)
+        .count();
+    let aggregated = select::<Vote>()
+        .aggregate::<VotesPerPost>()
+        .having(VotesPerPost::VOTES.gt(1))
+        .count();
+    let one_group = select::<Vote>().having(count_all().gt(1)).count();
+
+    assert_eq!(keyed.execute(&db).expect("groups"), 4);
+    assert_eq!(having.execute(&db).expect("groups"), 2);
+    assert_eq!(aggregated.execute(&db).expect("groups"), 2);
+    assert_eq!(one_group.execute(&db).expect("groups"), 1);
+}
+
+#[test]
+fn builders_refuse_a_page_after_a_cursor() {
     let db = seeded();
     let cursor = select::<Post>()
         .order_by(Post::ID.asc())
@@ -169,36 +266,21 @@ fn builders_refuse_a_page_they_cannot_count() {
         .expect("a cursor page")
         .next
         .expect("more");
-    let cases = [
-        (
-            select::<Post>()
-                .order_by(Post::ID.asc())
-                .after(&cursor)
-                .limit(2)
-                .paged(),
-            PagedError::AfterCursor,
-        ),
-        (
-            select::<Post>()
-                .group_by(Post::ID)
-                .page(Page::first(2))
-                .paged(),
-            PagedError::Grouped,
-        ),
-        (
-            select::<Post>().order_by(Post::ID.asc()).paged(),
-            PagedError::NoLimit,
-        ),
-    ];
+    let error = select::<Post>()
+        .order_by(Post::ID.asc())
+        .after(&cursor)
+        .limit(2)
+        .paged()
+        .execute(&db)
+        .expect_err("refused");
 
-    for (query, expected) in cases {
-        let error = query.execute(&db).expect_err("refused");
-
-        assert!(
-            matches!(error.result_error(), Some(ResultError::Paged(e)) if *e == expected),
-            "{error:?}"
-        );
-    }
+    assert!(
+        matches!(
+            error.result_error(),
+            Some(ResultError::Paged(PagedError::AfterCursor))
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -208,12 +290,20 @@ fn rendered_sql() {
     let Step::Then(count) = past_the_end.finish(none).expect("decodes") else {
         panic!("a page past the end is counted");
     };
+    let none = Outcome::Rows(Box::new(ValueRows::new(Vec::new())));
+    let Step::Then(grouped_count) = busy_posts(Page::new(2, 10)).finish(none).expect("decodes")
+    else {
+        panic!("a page of groups past the end is counted");
+    };
     let all = [
         pg(&scored(Page::number(2, 2))),
         pg(&window(3, 5)),
         pg(&votes(Page::first(2))),
         pg(count.query()),
         pg(&select::<Post>().order_by(Post::ID.asc()).paged()),
+        pg(&from_offset(5)),
+        pg(&busy_posts(Page::number(2, 2))),
+        pg(grouped_count.query()),
     ];
 
     insta::assert_snapshot!(all.join("\n---\n"));

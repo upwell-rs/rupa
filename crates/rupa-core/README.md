@@ -85,7 +85,8 @@ are `i64` (distinct from the `u64` of affected rows), integer sums
 `Option<i64>`, decimal sums `Option<Decimal<P, S>>`, averages
 `Option<f64>`. `group_by`, `having` and `column` group a select or a join;
 `.aggregate::<V>()` groups by the keys of a `#[derive(Aggregate)]` struct
-and decodes one `V` per group. `Statement::check_sources` refuses an
+and decodes one `V` per group; `count()` of a grouped select counts its
+groups, and `Paged` pages them. `Statement::check_sources` refuses an
 aggregate outside the projection, `HAVING` and `ORDER BY`, and a column a
 grouped select neither groups by nor aggregates. See `docs/aggregates.md`.
 

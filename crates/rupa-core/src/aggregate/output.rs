@@ -5,13 +5,13 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::builder::{SelectBuilder, and_filter, count_param};
+use crate::builder::{SelectBuilder, and_filter, count_param, counting, paged};
 use crate::entity::{Entity, FromRow};
 use crate::expr::{Expr, ExprOps, IntoExpr};
 use crate::ir::{ColumnRef, ExprNode, Select, SourceId, Statement};
 use crate::join::{Sources, Src};
 use crate::order::Order;
-use crate::page::Page;
+use crate::page::{Page, Paged};
 use crate::query::{Query, RowsResult};
 use crate::scope::{Out, WithinAggregate};
 
@@ -23,6 +23,11 @@ use crate::scope::{Out, WithinAggregate};
 /// (`#[group_by(Author::NAME)]`) and aggregates (`#[count(Book::ID)]`,
 /// `#[sum(..)]`, ..). Each field has a handle (`BooksPerAuthor::BOOKS`)
 /// that `having` and `order_by` take, rendered as the field's expression.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a `#[derive(Aggregate)]` struct over rows of `{R}`",
+    label = "groups decode into `{Self}`",
+    note = "a grouped query (`.aggregate::<V>()`, or `having` in `#[query]`) returns one `#[derive(Aggregate)]` struct per group, whose fields are its grouping keys and aggregates"
+)]
 pub trait Aggregated<R, M>: FromRow {
     /// The field names, in projection order; a handle names one.
     const FIELDS: &'static [&'static str];
@@ -39,7 +44,8 @@ pub trait Aggregated<R, M>: FromRow {
 /// handles (`(Src<E, 0>,)` for a select of `E`). Add conditions on the
 /// groups with [`having`](Self::having), sort with
 /// [`order_by`](Self::order_by), and finish with [`all`](Self::all),
-/// [`optional`](Self::optional) or [`one`](Self::one).
+/// [`optional`](Self::optional), [`one`](Self::one), [`paged`](Self::paged)
+/// or [`count`](Self::count).
 pub struct AggregateBuilder<V, R, S> {
     select: Select,
     _p: Marker<V, R, S>,
@@ -136,7 +142,41 @@ impl<V, R, S: Sources> AggregateBuilder<V, R, S> {
     }
 
     /// Builds with the result shape taken from `Res`.
-    pub fn build<Res: RowsResult<Item = V>, M>(mut self) -> Query<Res>
+    pub fn build<Res: RowsResult<Item = V>, M>(self) -> Query<Res>
+    where
+        V: Aggregated<R, M>,
+    {
+        Query::new(Statement::Select(self.grouped::<M>()), Res::EXPECT)
+    }
+
+    /// The [`page`](Self::page) of groups and how many groups there are
+    /// over every page: a [`Paged`]. The total is `COUNT(*) OVER ()`, which
+    /// runs after `GROUP BY` and `HAVING`, so it counts groups; a page past
+    /// the end counts them with a second statement, as
+    /// [`count`](Self::count) does. Without a limit the page is every group
+    /// from the offset on. See
+    /// [`SelectBuilder::paged`](crate::builder::SelectBuilder::paged).
+    pub fn paged<M>(self) -> Query<Paged<V>>
+    where
+        V: Aggregated<R, M>,
+    {
+        paged(self.grouped::<M>(), None)
+    }
+
+    /// The number of groups, after `having`: `SELECT COUNT(*) FROM (..
+    /// GROUP BY .. HAVING ..) AS counted`. Ordering, limit and offset are
+    /// discarded.
+    pub fn count<M>(self) -> Query<i64>
+    where
+        V: Aggregated<R, M>,
+    {
+        counting(self.grouped::<M>())
+    }
+
+    /// The select grouped by `V`'s keys and projecting its fields, with
+    /// every field handle in `having` and `order_by` replaced by the
+    /// field's expression.
+    fn grouped<M>(mut self) -> Select
     where
         V: Aggregated<R, M>,
     {
@@ -153,7 +193,7 @@ impl<V, R, S: Sources> AggregateBuilder<V, R, S> {
         self.select.group_by.extend(V::group_by());
         self.select.projection = projection;
 
-        Query::new(Statement::Select(self.select), Res::EXPECT)
+        self.select
     }
 
     /// Every group.

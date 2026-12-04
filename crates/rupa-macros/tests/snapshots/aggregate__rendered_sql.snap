@@ -19,6 +19,18 @@ SELECT "t1"."name", COUNT("t0"."id"), CAST(SUM("t0"."pages") AS bigint), AVG(CAS
 $1 = I64(1)
 $2 = I64(10)
 ---
+SELECT "t1"."name", COUNT("t0"."id"), CAST(SUM("t0"."pages") AS bigint), AVG(CAST("t0"."pages" AS double precision)), MAX("t0"."title") FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" GROUP BY "t1"."name" HAVING COUNT("t0"."id") > $1 AND CAST(SUM("t0"."pages") AS bigint) >= $2 ORDER BY COUNT("t0"."id") DESC
+$1 = I64(1)
+$2 = I64(400)
+---
+SELECT "author_id", COUNT(*), COUNT(DISTINCT "pages"), MIN("pages") FROM "books" GROUP BY "author_id" HAVING COUNT(*) > $1 AND MAX("pages") < $2 ORDER BY COUNT(*) > COUNT(DISTINCT "pages") DESC
+$1 = I64(1)
+$2 = I32(400)
+---
+SELECT "t1"."name", COUNT("t0"."id"), CAST(SUM("t0"."pages") AS bigint), AVG(CAST("t0"."pages" AS double precision)), MAX("t0"."title") FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" GROUP BY "t1"."name" HAVING COUNT("t0"."id") > $1 AND COUNT(DISTINCT "t1"."id") = $2
+$1 = I64(1)
+$2 = I64(1)
+---
 SELECT "author_id", COUNT(*), COUNT(DISTINCT "pages"), MIN("pages") FROM "books" WHERE "id" > $1 GROUP BY "author_id" ORDER BY COUNT(*) DESC, "author_id" ASC
 $1 = I64(0)
 ---
@@ -35,3 +47,12 @@ SELECT COUNT(*) FROM "books" WHERE "pages" IS NULL
 ---
 SELECT COUNT(*) FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" WHERE "t1"."name" = $1
 $1 = Text("ann")
+---
+SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "books" HAVING COUNT(*) > $1) AS "counted"
+$1 = I64(3)
+---
+SELECT EXISTS (SELECT COUNT(*) FROM "books" HAVING COUNT(*) > $1)
+$1 = I64(3)
+---
+SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" HAVING COUNT(DISTINCT "t1"."id") > $1) AS "counted"
+$1 = I64(1)

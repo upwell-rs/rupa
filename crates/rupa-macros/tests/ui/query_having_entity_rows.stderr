@@ -1,0 +1,45 @@
+error[E0277]: `Book` is not a `#[derive(Aggregate)]` struct over rows of `(Book,)`
+  --> tests/ui/query_having_entity_rows.rs:10:1
+   |
+10 | #[query(entity = Book, having = count() > 1)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ groups decode into `Book`
+   |
+help: the trait `Aggregated<(Book,), _>` is not implemented for `Book`
+  --> tests/ui/query_having_entity_rows.rs:8:1
+   |
+ 8 | pub struct Book { #[id] id: i64, author_id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: a grouped query (`.aggregate::<V>()`, or `having` in `#[query]`) returns one `#[derive(Aggregate)]` struct per group, whose fields are its grouping keys and aggregates
+help: the trait `rupa::__macro_support::FinishRows<V, rupa::aggregate::rows::AsGroups<M>>` is conditionally implemented for `AggregateBuilder<V, R, S>`
+  --> $WORKSPACE/crates/rupa-core/src/aggregate/rows.rs
+   |
+   |   impl<V: Aggregated<R, M>, R, S: Sources, M> FinishRows<V, AsGroups<M>>
+   |   ^       ---------------- unsatisfied requirement introduced here: `Book: Aggregated<(Book,), _>`
+   |  _|
+   | |
+   | |     for AggregateBuilder<V, R, S>
+   | |_________________________________^
+   = note: required for `AggregateBuilder<Book, (Book,), (Src<Book, 0>,)>` to implement `rupa::__macro_support::FinishRows<Book, rupa::aggregate::rows::AsGroups<_>>`
+   = note: this error originates in the attribute macro `query` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: joined rows sort by their sources' columns, not by an expression of scope `Agg<rupa::rupa_core::Free>`
+  --> tests/ui/query_having_entity_rows.rs:13:1
+   |
+13 | #[query(inner_join = Author on Author::id == Book::author_id, order_by = count() desc)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a sort key of scope `Agg<rupa::rupa_core::Free>`
+   |
+   = help: the trait `rupa::aggregate::rows::JoinRowKey<Book>` is not implemented for `Agg<rupa::rupa_core::Free>`
+   = note: an aggregate groups the rows; to sort groups by one, return a `#[derive(Aggregate)]` struct
+help: the following other types implement trait `rupa::aggregate::rows::JoinRowKey<E>`
+  --> $WORKSPACE/crates/rupa-core/src/aggregate/rows.rs
+   |
+   | impl<E: Relation> JoinRowKey<E> for InJoin {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoin`
+   |
+   | impl<E: Relation> JoinRowKey<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::rupa_core::Free`
+   |
+   | impl<E: Relation> JoinRowKey<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+   = note: required for `JoinBuilder<(Src<Book, 0>, Src<Author, 1>), (Book, Author)>` to implement `rupa::__macro_support::SortBy<Agg<rupa::rupa_core::Free>>`
+   = note: this error originates in the attribute macro `query` (in Nightly builds, run with -Z macro-backtrace for more info)

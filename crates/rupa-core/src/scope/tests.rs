@@ -66,3 +66,39 @@ fn statements_accept_their_table_free_and_unscoped() {
     within_join::<Free, Doc>();
     within_join::<Unscoped, Doc>();
 }
+
+/// The `#[derive(Aggregate)]` struct field handles are read from.
+struct Fields;
+
+fn within_aggregate<S: WithinAggregate<Fields, Doc>>() {}
+
+#[test]
+fn field_handles_mix_with_aggregates_and_keys() {
+    assert_eq!(
+        merged::<Out<Fields>, Agg<Doc>>(),
+        TypeId::of::<Out<Fields, Agg<Doc>>>()
+    );
+    assert_eq!(
+        merged::<Agg<Doc>, Out<Fields>>(),
+        TypeId::of::<Out<Fields, Agg<Doc>>>()
+    );
+    assert_eq!(
+        merged::<Out<Fields, Agg<Doc>>, Out<Fields>>(),
+        TypeId::of::<Out<Fields, Agg<Doc>>>()
+    );
+    assert_eq!(
+        merged::<Out<Fields>, Doc>(),
+        TypeId::of::<Out<Fields, Doc>>()
+    );
+    assert_eq!(
+        merged::<InJoin, Out<Fields>>(),
+        TypeId::of::<Out<Fields, InJoin>>()
+    );
+    assert_eq!(merged::<Out<Fields>, Free>(), TypeId::of::<Out<Fields>>());
+    assert_eq!(merged::<Out<Fields>, Unscoped>(), TypeId::of::<Unscoped>());
+
+    within_aggregate::<Out<Fields>>();
+    within_aggregate::<Out<Fields, Agg<Doc>>>();
+    within_aggregate::<Out<Fields, Agg<InJoin>>>();
+    within_aggregate::<Out<Fields, Doc>>();
+}

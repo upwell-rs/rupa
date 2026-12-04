@@ -178,6 +178,13 @@ impl Store {
                     Value::Bool(!units.is_empty()),
                 ]]))))
             }
+            Statement::Count(s) => {
+                let (_, units, _) = self.select_units(s)?;
+
+                Ok(Outcome::Rows(Box::new(ValueRows::new(vec![vec![
+                    crate::group::count(units.len())?,
+                ]]))))
+            }
             Statement::Insert(i) => self.run_insert(i),
             Statement::Update(u) => self.update(u).map(Outcome::Affected),
             Statement::Delete(d) => self.delete(d).map(Outcome::Affected),

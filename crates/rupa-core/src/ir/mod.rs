@@ -38,6 +38,9 @@ pub enum Statement {
     Select(Select),
     /// `SELECT EXISTS (SELECT 1 FROM .. WHERE ..)`; yields one boolean row.
     Exists(Select),
+    /// `SELECT COUNT(*) FROM (<select>) AS ..`: how many rows the select
+    /// yields, one per group when it is grouped; yields one integer row.
+    Count(Select),
     /// `INSERT`.
     Insert(Insert),
     /// `UPDATE`.
