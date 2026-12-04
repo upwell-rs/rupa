@@ -13,6 +13,7 @@ use rupa_core::DynPortal;
 use rupa_core::Entity;
 use rupa_core::asynchronous::{Executor, Portal, Transactional, Tx, TxConnection};
 use rupa_core::dialect::Memory;
+use rupa_core::error::Shared;
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
@@ -192,7 +193,7 @@ impl Timer {
                     waker.into_iter().for_each(Waker::wake);
                 }
             })
-            .map_err(|e| MemoryError::LockTimer(e.to_string()))?;
+            .map_err(|e| MemoryError::LockTimer(Shared::new(e)))?;
 
         Ok(Self {
             expired,
