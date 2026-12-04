@@ -259,14 +259,14 @@ pub(super) fn chunk_select(
         1 => ExprNode::In {
             expr: Box::new(columns().next().expect("a relation has a column")),
             list: keys
-                .flat_map(|Key(values)| values.into_iter().map(ExprNode::Param))
+                .flat_map(|Key(values)| values.into_iter().map(ExprNode::Value))
                 .collect(),
             negated: false,
         },
         _ => ExprNode::RowIn {
             left: columns().collect(),
             rows: keys
-                .map(|Key(values)| values.into_iter().map(ExprNode::Param).collect())
+                .map(|Key(values)| values.into_iter().map(ExprNode::Value).collect())
                 .collect(),
         },
     };
@@ -359,7 +359,10 @@ pub(super) fn params(select: &Select) -> usize {
 
 /// The parameters `node` binds.
 fn count_params(node: &ExprNode) -> usize {
-    let mut count = usize::from(matches!(node, ExprNode::Param(_)));
+    let mut count = usize::from(matches!(
+        node,
+        ExprNode::Param(_) | ExprNode::Value(_) | ExprNode::Const(_)
+    ));
     let _ = node.try_children(|child| {
         count += count_params(child);
 

@@ -31,7 +31,7 @@ fn comparisons_take_text_of_any_length() {
     assert!(matches!(
         compared.node(),
         ExprNode::Binary(BinOp::Eq, _, rhs)
-            if **rhs == ExprNode::Param(Value::Text("longer than two".into()))
+            if **rhs == ExprNode::Value(Value::Text("longer than two".into()))
     ));
 }
 

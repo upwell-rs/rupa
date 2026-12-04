@@ -57,6 +57,20 @@ fn eval_reversed(args: &[Value]) -> Result<Value, DslError> {
     }
 }
 
+/// A user-defined function with a constant argument: its lowering reads the
+/// suffix, which it couldn't with a bound value, and makes a pattern of it.
+#[dsl::function(eval = eval_ends_with)]
+pub fn ends_with(s: Expr<String>, suffix: &str) -> Expr<bool> {
+    Expr::raw_op("LIKE", s, Expr::<String>::constant(format!("%{suffix}")))
+}
+
+fn eval_ends_with(args: &[Value]) -> Result<Value, DslError> {
+    match args {
+        [Value::Text(s), Value::Text(suffix)] => Ok(Value::Bool(s.ends_with(suffix.as_str()))),
+        _ => Ok(Value::Null(rupa::SqlType::Bool)),
+    }
+}
+
 #[repository]
 pub trait Users: Send + Sync {
     #[query(filter = dsl::ilike(email, $pattern) && longer_than(email, $n), order_by = id)]
@@ -68,6 +82,12 @@ pub trait Users: Send + Sync {
 
     #[query(filter = dsl::lower(email) == $email)]
     async fn by_email_ci(&self, email: &str) -> Result<Option<User>, rupa::DatabaseError>;
+
+    #[query(filter = ends_with(email, ".io"), order_by = id)]
+    async fn dot_io(&self) -> Result<Vec<User>, rupa::DatabaseError>;
+
+    #[query(filter = ends_with(email, $suffix), order_by = id)]
+    async fn by_suffix(&self, suffix: &str) -> Result<Vec<User>, rupa::DatabaseError>;
 }
 
 fn db() -> MemoryDb {
@@ -127,6 +147,30 @@ fn dsl_functions_render_for_postgres() {
         r.sql,
         r#"SELECT "id", "email", "prefs" FROM "users" WHERE "email" ILIKE $1 AND char_length("email") > $2"#
     );
+}
+
+#[test]
+fn constant_arguments_reach_the_lowering() {
+    let repo = UsersRepo::new(db());
+    let ids = |v: Vec<User>| v.into_iter().map(|u| u.id).collect::<Vec<_>>();
+    let rendered = rupa::sql::render_query(
+        &select::<User>()
+            .filter(ends_with(User::EMAIL, ".org"))
+            .all(),
+        &rupa::Postgres,
+    )
+    .expect("renders");
+
+    assert_eq!(ids(pollster::block_on(repo.dot_io()).unwrap()), [2]);
+    assert_eq!(
+        ids(pollster::block_on(repo.by_suffix(".org")).unwrap()),
+        [3]
+    );
+    assert_eq!(
+        rendered.sql,
+        r#"SELECT "id", "email", "prefs" FROM "users" WHERE "email" LIKE $1"#
+    );
+    assert_eq!(rendered.params, [Value::Text("%.org".into())]);
 }
 
 /// A generic function's call over bounded text is typed by its input, and

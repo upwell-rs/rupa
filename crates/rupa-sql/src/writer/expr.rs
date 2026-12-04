@@ -45,6 +45,8 @@ fn precedence(node: &ExprNode) -> u8 {
         ExprNode::JsonPath { .. } => prec::JSON_OP,
         ExprNode::Column(_)
         | ExprNode::Param(_)
+        | ExprNode::Value(_)
+        | ExprNode::Const(_)
         | ExprNode::Cast(..)
         | ExprNode::VarCharCast(..)
         | ExprNode::Call(..)
@@ -142,7 +144,8 @@ impl Writer<'_> {
 
         match node {
             ExprNode::Column(c) => self.column(*c)?,
-            ExprNode::Param(v) => self.value(v)?,
+            ExprNode::Value(v) | ExprNode::Const(v) => self.value(v)?,
+            ExprNode::Param(slot) => self.slot(*slot)?,
             ExprNode::Unary(UnOp::Not, e) => {
                 self.sql.push_str("NOT ");
                 self.expr(e, prec::ABOVE_CMP)?;

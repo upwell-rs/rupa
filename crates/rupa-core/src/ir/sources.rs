@@ -245,7 +245,10 @@ impl<'statement> Sources<'statement> {
     fn expr(self, node: &ExprNode) -> Result<(), SourceError> {
         match node {
             ExprNode::Column(column) | ExprNode::JsonPath { column, .. } => self.own(*column),
-            ExprNode::Param(_) | ExprNode::Excluded(_) => Ok(()),
+            ExprNode::Param(_)
+            | ExprNode::Value(_)
+            | ExprNode::Const(_)
+            | ExprNode::Excluded(_) => Ok(()),
             ExprNode::Unary(_, inner)
             | ExprNode::Cast(inner, _)
             | ExprNode::VarCharCast(inner, _) => self.expr(inner),

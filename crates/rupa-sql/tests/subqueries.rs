@@ -262,7 +262,7 @@ fn nested(query: Statement) -> Statement {
 
     Statement::Select(Select {
         from: FromClause::Table(TableRef::new("users")),
-        projection: vec![ExprNode::Param(rupa_core::Value::I64(1))],
+        projection: vec![ExprNode::Value(rupa_core::Value::I64(1))],
         filter: Some(tested),
         group_by: Vec::new(),
         having: None,

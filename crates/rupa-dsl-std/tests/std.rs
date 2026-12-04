@@ -201,20 +201,26 @@ fn ilike_branches_per_dialect_at_runtime() {
         );
     }
 
-    assert_eq!(
+    assert!(matches!(
         lowered(&e, DialectId::Memory),
-        Err(DslError::unsupported("ilike", DialectId::Memory))
-    );
+        Err(DslError::Unsupported {
+            function: "ilike",
+            dialect: DialectId::Memory
+        })
+    ));
 }
 
 #[test]
 fn static_gate_is_rechecked_when_lowering() {
     let e = json_contains(col::<serde_json::Value>("prefs"), json!({}));
     // Sqlite does not declare JsonContainment: refused before the body runs.
-    assert_eq!(
+    assert!(matches!(
         lowered(&e, DialectId::Sqlite),
-        Err(DslError::unsupported("json_contains", DialectId::Sqlite))
-    );
+        Err(DslError::Unsupported {
+            function: "json_contains",
+            dialect: DialectId::Sqlite
+        })
+    ));
 }
 
 #[test]
@@ -228,8 +234,9 @@ fn evals() {
         eval(
             &e,
             &[Value::Text("Ada@X".into()), Value::Text("%@x".into())]
-        ),
-        Ok(Value::Bool(true))
+        )
+        .unwrap(),
+        Value::Bool(true)
     );
     assert_eq!(
         eval(
@@ -238,8 +245,9 @@ fn evals() {
                 Value::Null(rupa_core::SqlType::Text),
                 Value::Text("%".into())
             ]
-        ),
-        Ok(Value::Null(rupa_core::SqlType::Bool))
+        )
+        .unwrap(),
+        Value::Null(rupa_core::SqlType::Bool)
     );
     let c = json_contains(col::<serde_json::Value>("p"), json!({}));
     assert_eq!(
@@ -249,19 +257,21 @@ fn evals() {
                 Value::Json(json!({"a": [1, 2]})),
                 Value::Json(json!({"a": [2]}))
             ]
-        ),
-        Ok(Value::Bool(true))
+        )
+        .unwrap(),
+        Value::Bool(true)
     );
     let k = json_has_key(col::<serde_json::Value>("p"), "a");
     assert_eq!(
         eval(
             &k,
             &[Value::Json(json!({"a": null})), Value::Text("a".into())]
-        ),
-        Ok(Value::Bool(true))
+        )
+        .unwrap(),
+        Value::Bool(true)
     );
     assert_eq!(
-        eval(&k, &[Value::Json(json!([1])), Value::Text("a".into())]),
-        Ok(Value::Bool(false))
+        eval(&k, &[Value::Json(json!([1])), Value::Text("a".into())]).unwrap(),
+        Value::Bool(false)
     );
 }

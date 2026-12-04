@@ -75,7 +75,7 @@ fn column(name: &'static str) -> Box<ExprNode> {
 }
 
 fn param(value: Value) -> Box<ExprNode> {
-    Box::new(ExprNode::Param(value))
+    Box::new(ExprNode::Value(value))
 }
 
 #[test]

@@ -76,7 +76,8 @@ impl ResultError {
 }
 
 /// Errors raised by a DSL function's lowering or evaluation.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
+#[non_exhaustive]
 pub enum DslError {
     /// The function has no lowering for the dialect.
     #[error("`{function}` is not supported on dialect {dialect:?}")]
@@ -95,6 +96,24 @@ pub enum DslError {
         expected: usize,
         /// The number it was given.
         got: usize,
+    },
+    /// A constant argument's node is not a constant
+    /// ([`ExprNode::Const`](crate::ir::ExprNode::Const)): the call was built
+    /// by hand with something else in its place.
+    #[error("`{function}` takes a constant argument where the call has an expression")]
+    NotConstant {
+        /// The function's name.
+        function: &'static str,
+    },
+    /// A constant argument holds a value of another type than the
+    /// function's parameter.
+    #[error("`{function}` was given a constant of the wrong type")]
+    Constant {
+        /// The function's name.
+        function: &'static str,
+        /// Why the value isn't the parameter's type.
+        #[source]
+        source: DecodeError,
     },
     /// Any other failure.
     #[error("{0}")]

@@ -11,7 +11,11 @@ builder, and its one lowering runs at the defaults. The generated builder
 takes any argument convertible to each parameter's type and returns an
 expression of the merged scope of its arguments (`lower(User::EMAIL)` reads
 `User`), so calls fit the statements and joins their arguments fit; the
-function body works on unscoped expressions and needs no change.
+function body works on unscoped expressions and needs no change. The body
+never sees a bound value: an `Expr<T>` argument's values reach it as
+parameter slots. A parameter that isn't an `Expr<T>` (`&str`, `&[u8]`, or a
+column type such as `i64`) is a constant of the statement, which the body
+reads to choose its SQL.
 
 ## Usage
 

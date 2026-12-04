@@ -133,8 +133,8 @@ fn what_a_dialect_cannot_express_is_rejected() {
 
     for (op, dialect, expected) in cases {
         assert_eq!(
-            render_schema(&op, dialect),
-            Err(RenderError::Schema(Box::new(expected))),
+            schema_error(render_schema(&op, dialect)),
+            expected,
             "{op:?}"
         );
     }
@@ -153,10 +153,8 @@ fn sqlite_foreign_keys_stay_within_their_database() {
         ));
 
     assert_eq!(
-        render_schema(&SchemaOp::CreateTable(table), &Sqlite),
-        Err(RenderError::Schema(Box::new(
-            SchemaError::CrossSchemaReference("notes")
-        )))
+        schema_error(render_schema(&SchemaOp::CreateTable(table), &Sqlite)),
+        SchemaError::CrossSchemaReference("notes")
     );
 }
 

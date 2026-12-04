@@ -99,6 +99,26 @@ impl<T, S> Expr<T, S> {
     }
 }
 
+impl<T: ScalarColumn, S> Expr<T, S> {
+    /// A constant of the statement, bound as a parameter: what a DSL
+    /// lowering writes for a value of its own, such as a JSON path prefix.
+    /// Unlike a value bound from a call, a lowering may read it, and it is
+    /// part of the statement rendered once per dialect. It reads no column,
+    /// so it fits every scope.
+    ///
+    /// ```
+    /// use rupa_core::Expr;
+    /// use rupa_core::ir::ExprNode;
+    ///
+    /// let prefix = Expr::<String>::constant("$.".to_owned());
+    ///
+    /// assert!(matches!(prefix.node(), ExprNode::Const(_)));
+    /// ```
+    pub fn constant(value: T) -> Self {
+        Self::from_node(ExprNode::Const(value.to_value()))
+    }
+}
+
 /// Anything usable where an expression of type `T` is expected: expressions,
 /// scalar column handles, and plain Rust values (bound as parameters).
 ///
@@ -137,7 +157,7 @@ impl<T: ScalarColumn> IntoExpr<T> for T {
     type Scope = Free;
 
     fn into_node(self) -> ExprNode {
-        ExprNode::Param(self.to_value())
+        ExprNode::Value(self.to_value())
     }
 }
 
@@ -145,7 +165,7 @@ impl<T: ScalarColumn> IntoExpr<T> for &T {
     type Scope = Free;
 
     fn into_node(self) -> ExprNode {
-        ExprNode::Param(self.to_value())
+        ExprNode::Value(self.to_value())
     }
 }
 
@@ -153,7 +173,7 @@ impl IntoExpr<String> for &str {
     type Scope = Free;
 
     fn into_node(self) -> ExprNode {
-        ExprNode::Param(crate::value::Value::Text(self.to_owned()))
+        ExprNode::Value(crate::value::Value::Text(self.to_owned()))
     }
 }
 
@@ -193,7 +213,7 @@ impl IntoExpr<serde_json::Value> for serde_json::Value {
     type Scope = Free;
 
     fn into_node(self) -> ExprNode {
-        ExprNode::Param(crate::value::Value::Json(self))
+        ExprNode::Value(crate::value::Value::Json(self))
     }
 }
 
@@ -201,7 +221,7 @@ impl IntoExpr<serde_json::Value> for &serde_json::Value {
     type Scope = Free;
 
     fn into_node(self) -> ExprNode {
-        ExprNode::Param(crate::value::Value::Json(self.clone()))
+        ExprNode::Value(crate::value::Value::Json(self.clone()))
     }
 }
 
@@ -250,14 +270,14 @@ pub trait CastTarget: Text {
 
 /// Binds any serializable value as a JSON parameter.
 pub fn json<T: serde::Serialize>(value: &T) -> Expr<serde_json::Value, Free> {
-    Expr::from_node(ExprNode::Param(crate::value::Value::Json(
+    Expr::from_node(ExprNode::Value(crate::value::Value::Json(
         serde_json::to_value(value).expect("JSON parameter failed to serialize"),
     )))
 }
 
 /// Binds a value as a parameter expression.
 pub fn bind<T: ScalarColumn>(v: T) -> Expr<T, Free> {
-    Expr::from_node(ExprNode::Param(v.to_value()))
+    Expr::from_node(ExprNode::Value(v.to_value()))
 }
 
 type Base<T> = <T as ScalarColumn>::Base;

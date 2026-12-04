@@ -62,7 +62,7 @@ impl<E: Relation> UpdateBuilder<E> {
             value
                 .update_values()
                 .into_iter()
-                .map(|(c, v)| (c, ExprNode::Param(v))),
+                .map(|(c, v)| (c, ExprNode::Value(v))),
         );
     }
 
@@ -75,7 +75,7 @@ impl<E: Relation> UpdateBuilder<E> {
     {
         self.update
             .set
-            .push((column.name(), ExprNode::Param(column.encode(value))));
+            .push((column.name(), ExprNode::Value(column.encode(value))));
         self
     }
 

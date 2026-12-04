@@ -22,7 +22,6 @@
 
 #![warn(missing_docs)]
 
-use rupa_core::ir::ExprNode;
 use rupa_core::sem;
 use rupa_core::{Dialect, DialectId, DslError, Expr, ExprOps, SqlType, Text, Value};
 use rupa_macros::function;
@@ -159,7 +158,7 @@ pub fn json_has_key(
     doc: Expr<Json>,
     key: Expr<String>,
 ) -> Result<Expr<bool>, DslError> {
-    let text = |s: &str| Expr::<String>::from_node(ExprNode::Param(Value::Text(s.into())));
+    let text = |s: &str| Expr::<String>::constant(s.to_owned());
     let any = |e: Expr<Json>| Expr::<String>::from_node(e.into_node());
     match dialect.id() {
         DialectId::Postgres => Ok(Expr::call("jsonb_exists", [any(doc), key])),

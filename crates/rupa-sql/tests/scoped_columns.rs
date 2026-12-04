@@ -39,8 +39,8 @@ impl Anonymous {
     const EMAIL: Column<Anonymous, String, Scalar> = Column::scalar("email");
 }
 
-fn refused(index: &'static str, dialect: DialectId) -> RenderError {
-    RenderError::Schema(Box::new(SchemaError::Expression {
+fn refused(index: &'static str, dialect: DialectId) -> SchemaError {
+    SchemaError::Expression {
         object: index,
         dialect,
         reason: ExprRefusal::Column {
@@ -48,7 +48,7 @@ fn refused(index: &'static str, dialect: DialectId) -> RenderError {
             table: Some(ACCOUNTS),
             expected: User::TABLE,
         },
-    }))
+    }
 }
 
 #[test]
@@ -58,12 +58,12 @@ fn a_filter_over_another_tables_same_named_column_is_refused() {
     let op = SchemaOp::CreateIndex(index.into());
 
     assert_eq!(
-        render_schema(&op, &Postgres),
-        Err(refused("users_active", DialectId::Postgres))
+        schema_error(render_schema(&op, &Postgres)),
+        refused("users_active", DialectId::Postgres)
     );
     assert_eq!(
-        render_schema(&op, &Sqlite),
-        Err(refused("users_active", DialectId::Sqlite))
+        schema_error(render_schema(&op, &Sqlite)),
+        refused("users_active", DialectId::Sqlite)
     );
 }
 
@@ -76,8 +76,11 @@ fn an_expression_over_another_tables_same_named_column_is_refused() {
     let index = BTree::on("users_active", User::ACTIVE).and_expr(foreign);
 
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(index.into()), &Postgres),
-        Err(refused("users_active", DialectId::Postgres))
+        schema_error(render_schema(
+            &SchemaOp::CreateIndex(index.into()),
+            &Postgres
+        )),
+        refused("users_active", DialectId::Postgres)
     );
 }
 
@@ -99,8 +102,8 @@ fn the_entitys_own_columns_render() {
     let rendered = render_schema(&SchemaOp::CreateIndex(index.into()), &Postgres);
 
     assert_eq!(
-        rendered.as_deref(),
-        Ok(r#"CREATE INDEX "users_active" ON "app"."users" ("active") WHERE "email" = 'a@b.c'"#)
+        rendered.as_deref().unwrap(),
+        r#"CREATE INDEX "users_active" ON "app"."users" ("active") WHERE "email" = 'a@b.c'"#
     );
 }
 
@@ -122,13 +125,13 @@ fn mysql_still_refuses_the_partial_index_first() {
     ));
 }
 
-fn foreign(object: &'static str) -> RenderError {
-    RenderError::Schema(Box::new(SchemaError::ForeignColumn {
+fn foreign(object: &'static str) -> SchemaError {
+    SchemaError::ForeignColumn {
         object,
         column: "email",
         recorded: ACCOUNTS,
         expected: User::TABLE,
-    }))
+    }
 }
 
 #[test]
@@ -140,8 +143,8 @@ fn an_index_over_another_tables_handle_is_refused() {
     );
 
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(index), &Postgres),
-        Err(foreign("users_email"))
+        schema_error(render_schema(&SchemaOp::CreateIndex(index), &Postgres)),
+        foreign("users_email")
     );
 }
 
@@ -155,10 +158,13 @@ fn a_unique_over_another_tables_handle_is_refused_in_both_forms() {
     };
 
     assert_eq!(
-        render_schema(&create, &Postgres),
-        Err(foreign("users_email"))
+        schema_error(render_schema(&create, &Postgres)),
+        foreign("users_email")
     );
-    assert_eq!(render_schema(&add, &Postgres), Err(foreign("users_email")));
+    assert_eq!(
+        schema_error(render_schema(&add, &Postgres)),
+        foreign("users_email")
+    );
 }
 
 #[test]
@@ -166,14 +172,15 @@ fn a_table_less_handle_of_another_relation_in_a_unique_is_refused() {
     let unique = Unique::on("users_email", Anonymous::EMAIL).build();
     let op = SchemaOp::CreateTable(Table::of::<User>().unique(unique));
 
-    assert_eq!(
-        render_schema(&op, &Postgres),
-        Err(RenderError::Schema(Box::new(SchemaError::ForeignColumn {
+    let rendered = render_schema(&op, &Postgres);
+    assert!(
+        matches!(&rendered, Err(RenderError::Schema(e)) if *e == Box::new(SchemaError::ForeignColumn {
             object: "users_email",
             column: "email",
             recorded: Anonymous::TABLE,
             expected: User::TABLE,
-        })))
+        })),
+        "{rendered:?}"
     );
 }
 
@@ -196,4 +203,12 @@ fn index_and_unique_columns_of_the_same_table_or_of_none_are_accepted() {
         )
         .is_ok()
     );
+}
+
+/// The schema refusal `rendered` failed with; panics on anything else.
+fn schema_error<T: std::fmt::Debug>(rendered: Result<T, RenderError>) -> SchemaError {
+    match rendered {
+        Err(RenderError::Schema(error)) => *error,
+        other => panic!("expected a schema refusal, got {other:?}"),
+    }
 }

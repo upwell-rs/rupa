@@ -1,5 +1,19 @@
-error: DSL function parameters are expressions: `Expr<T>` (the dialect, if needed, comes first as `&dyn Dialect`)
+error[E0277]: `PathBuf` can't be a parameter of a DSL function
   --> tests/ui/dsl_param_not_expr.rs:11:9
    |
-11 | fn f(a: String) -> Expr<bool> { todo!() }
-   |         ^^^^^^
+11 | fn f(a: std::path::PathBuf) -> Expr<bool> { todo!() }
+   |         ^^^^^^^^^^^^^^^^^^ neither an `Expr<T>` nor a constant
+   |
+   = help: the trait `ScalarColumn` is not implemented for `PathBuf`
+   = note: a parameter is an expression, `Expr<T>`, or a constant of the statement: `&str`, `&[u8]` or a column type such as `i64` or `String`
+   = help: the following other types implement trait `ScalarColumn`:
+             Option<T>
+             Vec<u8>
+             [u8; N]
+             bool
+             f32
+             f64
+             i16
+             i32
+           and $N others
+   = note: required for `PathBuf` to implement `rupa::rupa_core::ir::DslConstant<'_>`

@@ -20,7 +20,7 @@ fn meta(name: &'static str, sql_type: SqlType, nullable: bool) -> ColumnMeta {
 fn insert(db: &mut MemoryDb, table: TableRef, columns: &[&'static str], rows: Vec<Vec<Value>>) {
     let rows = rows
         .into_iter()
-        .map(|r| r.into_iter().map(ExprNode::Param).collect())
+        .map(|r| r.into_iter().map(ExprNode::Value).collect())
         .collect();
     db.store_mut()
         .run_statement(&Statement::Insert(Insert {
@@ -201,7 +201,7 @@ fn filter_and_order_by_on_joined_columns() {
     s.filter = Some(ExprNode::Binary(
         BinOp::Ne,
         Box::new(c(1, "total")),
-        Box::new(ExprNode::Param(Value::I64(7))),
+        Box::new(ExprNode::Value(Value::I64(7))),
     ));
     let got = rows(&mut db(), s).unwrap();
     // `NULL <> 7` is NULL, so the left join's unmatched row is filtered out too.
@@ -245,7 +245,7 @@ fn three_way_join_may_refer_to_any_earlier_source() {
 #[test]
 fn exists_over_a_join() {
     let mut s = select(users_orders(JoinKind::Inner), vec![]);
-    s.filter = Some(eq(c(0, "id"), ExprNode::Param(Value::I64(3))));
+    s.filter = Some(eq(c(0, "id"), ExprNode::Value(Value::I64(3))));
     let Outcome::Rows(mut cursor) = db()
         .store_mut()
         .run_statement(&Statement::Exists(s))
@@ -268,7 +268,7 @@ fn unknown_sources_are_errors() {
         .store_mut()
         .run_statement(&Statement::Delete(Delete {
             table: USERS,
-            filter: Some(eq(c(1, "id"), ExprNode::Param(Value::I64(1)))),
+            filter: Some(eq(c(1, "id"), ExprNode::Value(Value::I64(1)))),
         }))
         .err()
         .unwrap();
@@ -354,7 +354,7 @@ fn having_keeps_the_groups_it_passes_and_no_keys_make_one_group() {
         having: Some(ExprNode::Binary(
             BinOp::Gt,
             Box::new(agg(Aggregate::count_rows())),
-            Box::new(ExprNode::Param(Value::I64(1))),
+            Box::new(ExprNode::Value(Value::I64(1))),
         )),
         ..grouped(
             FromClause::Table(ORDERS),
@@ -363,7 +363,7 @@ fn having_keeps_the_groups_it_passes_and_no_keys_make_one_group() {
         )
     };
     let empty = Select {
-        filter: Some(eq(c(0, "id"), ExprNode::Param(Value::I64(99)))),
+        filter: Some(eq(c(0, "id"), ExprNode::Value(Value::I64(99)))),
         ..grouped(
             FromClause::Table(ORDERS),
             vec![],

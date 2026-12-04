@@ -27,10 +27,10 @@ fn repeated_filters_are_parenthesized_and_anded_in_order() {
     let index = partial(legacy_is_null()).filter(DdlExpr::new(small()));
 
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(index), &Sqlite).as_deref(),
-        Ok(
-            r#"CREATE INDEX "app"."notes_partial" ON "notes" ("title") WHERE ("legacy_flag" IS NULL) AND ("n" < 10)"#
-        )
+        render_schema(&SchemaOp::CreateIndex(index), &Sqlite)
+            .as_deref()
+            .unwrap(),
+        r#"CREATE INDEX "app"."notes_partial" ON "notes" ("title") WHERE ("legacy_flag" IS NULL) AND ("n" < 10)"#
     );
 }
 
@@ -53,7 +53,7 @@ fn a_checked_filter_is_checked_against_its_own_scope() {
     )));
 
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(index), &Postgres),
+        schema_error(render_schema(&SchemaOp::CreateIndex(index), &Postgres)),
         refused(
             "notes_partial",
             DialectId::Postgres,
@@ -83,7 +83,7 @@ fn a_subquery_is_refused_in_an_index_expression() {
 
     for (dialect, rendered) in DIALECTS.into_iter().zip(all(&SchemaOp::CreateIndex(index))) {
         assert_eq!(
-            rendered,
+            schema_error(rendered),
             refused("notes_expr", dialect, ExprRefusal::Subquery),
             "{dialect:?}"
         );

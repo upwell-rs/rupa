@@ -92,24 +92,16 @@ fn adding_a_constraint_renders_on_postgres_and_mysql() {
 
     assert_eq!(
         [
-            render_schema(&check, &Postgres).as_deref(),
-            render_schema(&check, &MySql).as_deref(),
-            render_schema(&unique, &Postgres).as_deref(),
-            render_schema(&unique, &MySql).as_deref(),
+            render_schema(&check, &Postgres).unwrap(),
+            render_schema(&check, &MySql).unwrap(),
+            render_schema(&unique, &Postgres).unwrap(),
+            render_schema(&unique, &MySql).unwrap(),
         ],
         [
-            Ok(
-                r#"ALTER TABLE "app"."notes" ADD CONSTRAINT "notes_author_positive" CHECK ("author_id" > CAST(0 AS BIGINT))"#
-            ),
-            Ok(
-                "ALTER TABLE `app`.`notes` ADD CONSTRAINT `notes_author_positive` CHECK (`author_id` > 0)"
-            ),
-            Ok(
-                r#"ALTER TABLE "app"."notes" ADD CONSTRAINT "notes_title_author" UNIQUE ("title", "author_id")"#
-            ),
-            Ok(
-                "ALTER TABLE `app`.`notes` ADD CONSTRAINT `notes_title_author` UNIQUE (`title`, `author_id`)"
-            ),
+            r#"ALTER TABLE "app"."notes" ADD CONSTRAINT "notes_author_positive" CHECK ("author_id" > CAST(0 AS BIGINT))"#,
+            "ALTER TABLE `app`.`notes` ADD CONSTRAINT `notes_author_positive` CHECK (`author_id` > 0)",
+            r#"ALTER TABLE "app"."notes" ADD CONSTRAINT "notes_title_author" UNIQUE ("title", "author_id")"#,
+            "ALTER TABLE `app`.`notes` ADD CONSTRAINT `notes_title_author` UNIQUE (`title`, `author_id`)",
         ]
     );
 }
@@ -173,14 +165,14 @@ fn mysql_refuses_unbounded_columns_in_a_unique_constraint() {
         constraint: body_unique().into(),
     };
     let create = SchemaOp::CreateTable(notes().unique(body_unique()));
-    let expected = RenderError::Schema(Box::new(SchemaError::Unindexable {
+    let expected = SchemaError::Unindexable {
         column: "body",
         ty: ColumnType::Text,
         dialect: DialectId::MySql,
-    }));
+    };
 
-    assert_eq!(render_schema(&add, &MySql), Err(expected.clone()));
-    assert_eq!(render_schema(&create, &MySql), Err(expected));
+    assert_eq!(schema_error(render_schema(&add, &MySql)), expected);
+    assert_eq!(schema_error(render_schema(&create, &MySql)), expected);
     assert!(render_schema(&add, &Postgres).is_ok());
     assert!(render_schema(&create, &Sqlite).is_ok());
 }
@@ -203,11 +195,11 @@ fn a_unique_over_a_missing_column_is_refused_in_create_table() {
 
     for result in all(&SchemaOp::CreateTable(table)) {
         assert_eq!(
-            result,
-            Err(RenderError::Schema(Box::new(SchemaError::UnknownColumn {
+            schema_error(result),
+            SchemaError::UnknownColumn {
                 table: "notes",
                 column: "ghost",
-            })))
+            }
         );
     }
 }
@@ -220,10 +212,8 @@ fn a_unique_without_columns_is_refused() {
     };
 
     assert_eq!(
-        render_schema(&op, &Postgres),
-        Err(RenderError::Schema(Box::new(SchemaError::EmptyConstraint(
-            "notes_none"
-        ))))
+        schema_error(render_schema(&op, &Postgres)),
+        SchemaError::EmptyConstraint("notes_none")
     );
 }
 
@@ -241,7 +231,7 @@ fn a_check_refuses_what_ddl_cannot_hold_naming_the_constraint() {
 
     for (dialect, result) in DIALECTS.into_iter().zip(all(&SchemaOp::CreateTable(table))) {
         assert_eq!(
-            result,
+            schema_error(result),
             refused(
                 "notes_counted",
                 dialect,
@@ -266,7 +256,7 @@ fn a_typed_check_refuses_a_column_outside_its_scope() {
     };
 
     assert_eq!(
-        render_schema(&op, &Postgres),
+        schema_error(render_schema(&op, &Postgres)),
         refused(
             "notes_foreign",
             DialectId::Postgres,
@@ -318,14 +308,11 @@ fn a_unique_column_recorded_for_another_table_is_refused_everywhere() {
     };
 
     for result in all(&create) {
-        assert_eq!(result, Err(RenderError::Schema(Box::new(wrong_table()))));
+        assert_eq!(schema_error(result), wrong_table());
     }
 
     for dialect in [&Postgres as &dyn Dialect, &MySql] {
-        assert_eq!(
-            render_schema(&add, dialect),
-            Err(RenderError::Schema(Box::new(wrong_table())))
-        );
+        assert_eq!(schema_error(render_schema(&add, dialect)), wrong_table());
     }
 }
 
@@ -358,7 +345,7 @@ fn a_check_over_a_column_the_table_lacks_is_refused_in_create_table() {
 
         for (dialect, rendered) in DIALECTS.into_iter().zip(all(&SchemaOp::CreateTable(table))) {
             assert_eq!(
-                rendered,
+                schema_error(rendered),
                 refused(
                     name,
                     dialect,

@@ -77,22 +77,18 @@ fn named_classes_follow_their_column_as_quoted_identifiers() {
     );
 
     assert_eq!(
-        render_schema(&create(trigram), &Postgres).as_deref(),
-        Ok(
-            r#"CREATE INDEX "notes_title_trgm" ON "app"."notes" USING gin ("title" "gin_trgm_ops")"#
-        )
+        render_schema(&create(trigram), &Postgres)
+            .as_deref()
+            .unwrap(),
+        r#"CREATE INDEX "notes_title_trgm" ON "app"."notes" USING gin ("title" "gin_trgm_ops")"#
     );
     assert_eq!(
-        render_schema(&create(gist), &Postgres).as_deref(),
-        Ok(
-            r#"CREATE INDEX "notes_title_gist" ON "app"."notes" USING gist ("title" "gist_trgm_ops")"#
-        )
+        render_schema(&create(gist), &Postgres).as_deref().unwrap(),
+        r#"CREATE INDEX "notes_title_gist" ON "app"."notes" USING gist ("title" "gist_trgm_ops")"#
     );
     assert_eq!(
-        render_schema(&create(path), &Postgres).as_deref(),
-        Ok(
-            r#"CREATE INDEX "notes_doc_path" ON "app"."notes" USING gin ("doc" "jsonb_path_ops", "extra")"#
-        )
+        render_schema(&create(path), &Postgres).as_deref().unwrap(),
+        r#"CREATE INDEX "notes_doc_path" ON "app"."notes" USING gin ("doc" "jsonb_path_ops", "extra")"#
     );
 }
 
@@ -108,10 +104,10 @@ fn a_default_class_writes_nothing() {
     );
 
     assert_eq!(
-        render_schema(&create(scalar), &Postgres).as_deref(),
-        Ok(
-            r#"CREATE INDEX "notes_author_title" ON "app"."notes" USING gist ("author_id", "title" "gist_trgm_ops")"#
-        )
+        render_schema(&create(scalar), &Postgres)
+            .as_deref()
+            .unwrap(),
+        r#"CREATE INDEX "notes_author_title" ON "app"."notes" USING gist ("author_id", "title" "gist_trgm_ops")"#
     );
 }
 
@@ -132,15 +128,15 @@ fn dialects_without_the_kind_refuse_it_before_the_class() {
         (&Sqlite, DialectId::Sqlite, "SQLite has no GIN indexes"),
     ] {
         assert_eq!(
-            render_schema(&create(trigram.clone()), dialect),
-            Err(refusal(
+            schema_error(render_schema(&create(trigram.clone()), dialect)),
+            refusal(
                 "notes_title_trgm",
                 id,
                 IndexRefusal::Kind {
                     kind: "gin",
                     reason
                 }
-            ))
+            )
         );
     }
 }
@@ -156,11 +152,13 @@ fn a_class_the_dialect_lacks_is_refused_naming_its_extension() {
         render_schema(&create(pattern.clone()), &Sqlite).expect_err("SQLite has no classes");
 
     assert_eq!(
-        render_schema(&create(pattern.clone()), &Postgres).as_deref(),
-        Ok(r#"CREATE INDEX "notes_title_pattern" ON "app"."notes" ("title" "text_pattern_ops")"#)
+        render_schema(&create(pattern.clone()), &Postgres)
+            .as_deref()
+            .unwrap(),
+        r#"CREATE INDEX "notes_title_pattern" ON "app"."notes" ("title" "text_pattern_ops")"#
     );
     assert_eq!(
-        error,
+        schema_of(error.clone()),
         refusal(
             "notes_title_pattern",
             DialectId::Sqlite,
@@ -193,8 +191,8 @@ fn a_class_of_another_kind_is_refused() {
     );
 
     assert_eq!(
-        render_schema(&create(mismatched), &Postgres),
-        Err(refusal(
+        schema_error(render_schema(&create(mismatched), &Postgres)),
+        refusal(
             "notes_title_trgm",
             DialectId::Postgres,
             IndexRefusal::ClassKind {
@@ -202,7 +200,7 @@ fn a_class_of_another_kind_is_refused() {
                 class_kind: "gin",
                 kind: "gist",
             }
-        ))
+        )
     );
 }
 
@@ -212,28 +210,26 @@ fn a_unique_constraint_cannot_name_a_class() {
         "notes_title_unique",
         [IndexColumn::new("title", ColumnType::VarChar(80)).class(PATTERN)],
     );
-    let expected = Err(RenderError::Schema(Box::new(
-        SchemaError::ConstraintClass {
-            constraint: "notes_title_unique",
-            column: "title",
-        },
-    )));
+    let expected = SchemaError::ConstraintClass {
+        constraint: "notes_title_unique",
+        column: "title",
+    };
 
     assert_eq!(
-        render_schema(
+        schema_error(render_schema(
             &SchemaOp::AddConstraint {
                 table: NOTES,
                 constraint: Constraint::Unique(unique.clone()),
             },
             &Postgres,
-        ),
+        )),
         expected
     );
     assert_eq!(
-        render_schema(
+        schema_error(render_schema(
             &SchemaOp::CreateTable(notes().constraint(unique)),
             &Postgres
-        ),
+        )),
         expected
     );
 }

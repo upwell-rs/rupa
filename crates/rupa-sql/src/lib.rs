@@ -46,7 +46,7 @@ pub struct Rendered {
 }
 
 /// Why a statement could not be rendered.
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
 pub enum RenderError {
     /// No renderer exists yet for this dialect.
@@ -116,6 +116,10 @@ pub enum RenderError {
         /// Why.
         refusal: SubqueryRefusal,
     },
+    /// A parameter slot ([`ExprNode::Param`](rupa_core::ir::ExprNode::Param))
+    /// in a statement rendered without the values bound to it.
+    #[error("parameter slot {} has no value bound to it", .0.0)]
+    UnboundSlot(rupa_core::ir::Slot),
     /// A column of a table other than the row source it names
     /// ([`Statement::check_sources`]); nothing was rendered or sent. Boxed
     /// like [`Schema`](Self::Schema).

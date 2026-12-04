@@ -96,7 +96,7 @@ fn shift_by_zero_leaves_the_condition() {
     let mut on = ExprNode::Binary(
         BinOp::Eq,
         Box::new(column(1, "id")),
-        Box::new(ExprNode::Param(Value::I64(1))),
+        Box::new(ExprNode::Value(Value::I64(1))),
     );
     let expected = on.clone();
 

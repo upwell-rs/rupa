@@ -22,7 +22,7 @@ fn bin(op: BinOp, l: ExprNode, r: ExprNode) -> ExprNode {
 }
 
 fn param(n: i64) -> ExprNode {
-    ExprNode::Param(Value::I64(n))
+    ExprNode::Value(Value::I64(n))
 }
 
 /// `users t0 INNER JOIN orders t1 ON t1.user_id = t0.id AND t1.total > $min
@@ -60,7 +60,7 @@ fn joined(min: i64) -> Select {
                 path: vec![PathSeg::Key("theme")],
                 as_text: true,
             },
-            ExprNode::Param(Value::Text("dark".into())),
+            ExprNode::Value(Value::Text("dark".into())),
         )),
         group_by: Vec::new(),
         having: None,
@@ -120,7 +120,7 @@ fn cases(d: &dyn Dialect) -> String {
             show(
                 &Statement::Update(Update {
                     table: USERS,
-                    set: vec![("name", ExprNode::Param(Value::Text("x".into())))],
+                    set: vec![("name", ExprNode::Value(Value::Text("x".into())))],
                     filter: Some(bin(BinOp::Eq, c(1, "id"), param(1))),
                 }),
                 d,
@@ -184,7 +184,10 @@ fn unknown_source_error_names_the_source() {
         &Postgres,
     )
     .unwrap_err();
-    assert_eq!(err, RenderError::UnknownSource(SourceId(2)));
+    assert!(
+        matches!(err, RenderError::UnknownSource(SourceId(2))),
+        "{err:?}"
+    );
 }
 
 fn lower_same(_: &dyn Dialect, mut args: Vec<ExprNode>) -> Result<ExprNode, DslError> {
@@ -192,11 +195,7 @@ fn lower_same(_: &dyn Dialect, mut args: Vec<ExprNode>) -> Result<ExprNode, DslE
     let l = args.pop().unwrap();
     Ok(bin(BinOp::Eq, l, r))
 }
-static SAME: DslFnDef = DslFnDef {
-    name: "same",
-    lower: lower_same,
-    eval: None,
-};
+static SAME: DslFnDef = DslFnDef::new("same", lower_same);
 
 /// DSL calls in `ON` are lowered before the shape is taken, like everywhere else.
 #[test]
@@ -232,5 +231,8 @@ fn a_condition_on_a_later_source_is_a_render_error() {
     }
 
     let err = render(&Statement::Select(s), &Postgres).unwrap_err();
-    assert_eq!(err, RenderError::UnknownSource(SourceId(2)));
+    assert!(
+        matches!(err, RenderError::UnknownSource(SourceId(2))),
+        "{err:?}"
+    );
 }

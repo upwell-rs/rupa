@@ -9,11 +9,7 @@ const USERS: TableRef = TableRef::with_schema("app", "users");
 const POSTS: TableRef = TableRef::new("posts");
 const UNQUALIFIED_USERS: TableRef = TableRef::new("users");
 
-static IDENTITY: DslFnDef = DslFnDef {
-    name: "identity",
-    lower: |_, mut args| Ok(args.remove(0)),
-    eval: None,
-};
+static IDENTITY: DslFnDef = DslFnDef::new("identity", |_, mut args| Ok(args.remove(0)));
 
 /// Column `name` of source `source`, recorded as belonging to `table`.
 fn col(source: u16, table: TableRef, name: &'static str) -> ColumnRef {
@@ -29,7 +25,7 @@ fn eq(left: ExprNode, right: ExprNode) -> ExprNode {
 }
 
 fn five() -> ExprNode {
-    ExprNode::Param(Value::I64(5))
+    ExprNode::Value(Value::I64(5))
 }
 
 fn select(from: FromClause, filter: ExprNode) -> Statement {
@@ -74,7 +70,7 @@ fn insert(on_conflict: Option<OnConflict>, returning: Option<Vec<ColumnRef>>) ->
     Insert {
         table: USERS,
         columns: vec!["id", "email"],
-        rows: vec![vec![five(), ExprNode::Param(Value::Text("a".into()))]],
+        rows: vec![vec![five(), ExprNode::Value(Value::Text("a".into()))]],
         returning,
         on_conflict,
     }

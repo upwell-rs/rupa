@@ -10,13 +10,13 @@ fn tokens() -> Table {
         .primary_key(["digest"])
 }
 
-fn length(column: &'static str, ty: ColumnType, max: u32) -> RenderError {
-    RenderError::Schema(Box::new(SchemaError::TypeLength {
+fn length(column: &'static str, ty: ColumnType, max: u32) -> SchemaError {
+    SchemaError::TypeLength {
         column,
         ty,
         dialect: DialectId::MySql,
         max,
-    }))
+    }
 }
 
 #[test]
@@ -75,11 +75,8 @@ fn zero_lengths_are_invalid_everywhere() {
 
         for result in all(&op) {
             assert_eq!(
-                result,
-                Err(RenderError::Schema(Box::new(SchemaError::InvalidType {
-                    column: "c",
-                    ty,
-                })))
+                schema_error(result),
+                SchemaError::InvalidType { column: "c", ty }
             );
         }
     }
@@ -94,21 +91,21 @@ fn mysql_refuses_lengths_beyond_varbinary() {
     let [_, my_widest_varbinary, _] = all(&at_most(ColumnType::VarBinary(65_535)));
 
     assert_eq!(
-        my_binary,
-        Err(length("c", ColumnType::Binary(65_536), 65_535))
+        schema_error(my_binary),
+        length("c", ColumnType::Binary(65_536), 65_535)
     );
     assert_eq!(
-        my_varbinary,
-        Err(length("c", ColumnType::VarBinary(65_536), 65_535))
+        schema_error(my_varbinary),
+        length("c", ColumnType::VarBinary(65_536), 65_535)
     );
     assert!(pg_binary.is_ok() && lite_binary.is_ok());
     assert_eq!(
-        my_widest_binary.as_deref(),
-        Ok("CREATE TABLE `t` (`c` VARBINARY(65535) NOT NULL CHECK (length(`c`) = 65535))")
+        my_widest_binary.as_deref().unwrap(),
+        "CREATE TABLE `t` (`c` VARBINARY(65535) NOT NULL CHECK (length(`c`) = 65535))"
     );
     assert_eq!(
-        my_widest_varbinary.as_deref(),
-        Ok("CREATE TABLE `t` (`c` VARBINARY(65535) NOT NULL)")
+        my_widest_varbinary.as_deref().unwrap(),
+        "CREATE TABLE `t` (`c` VARBINARY(65535) NOT NULL)"
     );
 }
 
@@ -132,19 +129,19 @@ fn mysql_indexes_bounded_bytes_but_not_unbounded_bytes() {
     ));
 
     assert_eq!(
-        render_schema(&bounded, &MySql).as_deref(),
-        Ok("CREATE UNIQUE INDEX `notes_tokens` ON `app`.`notes` (`digest`, `key`)")
+        render_schema(&bounded, &MySql).as_deref().unwrap(),
+        "CREATE UNIQUE INDEX `notes_tokens` ON `app`.`notes` (`digest`, `key`)"
     );
     assert_eq!(
-        render_schema(&unbounded, &MySql),
-        Err(refusal(
+        schema_error(render_schema(&unbounded, &MySql)),
+        refusal(
             "notes_blob",
             DialectId::MySql,
             IndexRefusal::Unbounded {
                 column: "blob",
                 ty: ColumnType::Bytes,
             },
-        ))
+        )
     );
 }
 
@@ -161,12 +158,12 @@ fn mysql_keys_bounded_bytes_but_not_unbounded_bytes() {
     assert!(render_schema(&keyed(ColumnType::Binary(32)), &MySql).is_ok());
     assert!(render_schema(&keyed(ColumnType::VarBinary(32)), &MySql).is_ok());
     assert_eq!(
-        render_schema(&keyed(ColumnType::Bytes), &MySql),
-        Err(RenderError::Schema(Box::new(SchemaError::Unindexable {
+        schema_error(render_schema(&keyed(ColumnType::Bytes), &MySql)),
+        SchemaError::Unindexable {
             column: "c",
             ty: ColumnType::Bytes,
             dialect: DialectId::MySql,
-        })))
+        }
     );
 }
 
@@ -194,14 +191,12 @@ fn mysql_refuses_a_fixed_length_column_in_a_foreign_key_with_a_referential_actio
         let [pg, my, lite] = all(&SchemaOp::CreateTable(sessions(action)));
 
         assert_eq!(
-            my,
-            Err(RenderError::Schema(Box::new(
-                SchemaError::LengthCheckedKey {
-                    column: "digest",
-                    ty: ColumnType::Binary(32),
-                    dialect: DialectId::MySql,
-                }
-            ))),
+            schema_error(my),
+            SchemaError::LengthCheckedKey {
+                column: "digest",
+                ty: ColumnType::Binary(32),
+                dialect: DialectId::MySql,
+            },
             "{action:?}"
         );
         assert!(pg.is_ok() && lite.is_ok(), "{action:?}");

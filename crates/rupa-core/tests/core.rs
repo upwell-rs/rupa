@@ -69,14 +69,14 @@ fn repeated_filters_are_anded_and_values_become_params() {
             Box::new(ExprNode::Column(
                 ColumnRef::new("email").in_table(User::TABLE),
             )),
-            Box::new(ExprNode::Param(Value::Text("a@b.c".into()))),
+            Box::new(ExprNode::Value(Value::Text("a@b.c".into()))),
         )),
         Box::new(ExprNode::Binary(
             BinOp::Eq,
             Box::new(ExprNode::Column(
                 ColumnRef::new("active").in_table(User::TABLE),
             )),
-            Box::new(ExprNode::Param(Value::Bool(true))),
+            Box::new(ExprNode::Value(Value::Bool(true))),
         )),
     );
     assert_eq!(s.filter.as_ref(), Some(&expected));
@@ -108,16 +108,16 @@ fn insert_encodes_entity_as_stored() {
         panic!()
     };
     let row = &i.rows[0];
-    assert_eq!(row[2], ExprNode::Param(Value::Null(SqlType::Text)));
+    assert_eq!(row[2], ExprNode::Value(Value::Null(SqlType::Text)));
     assert_eq!(
         row[5],
-        ExprNode::Param(Value::Json(
+        ExprNode::Value(Value::Json(
             serde_json::json!({"theme": "dark", "beta": true})
         ))
     );
     assert_eq!(
         row[6],
-        ExprNode::Param(Value::Null(SqlType::Json)),
+        ExprNode::Value(Value::Null(SqlType::Json)),
         "None JSON is SQL NULL"
     );
 }
@@ -139,7 +139,7 @@ fn update_set_uses_column_codec() {
         u.set[0],
         (
             "prefs",
-            ExprNode::Param(Value::Json(
+            ExprNode::Value(Value::Json(
                 serde_json::json!({"theme": "light", "beta": false})
             ))
         )
@@ -312,7 +312,7 @@ fn join_numbers_sources_and_qualifies_columns() {
             Box::new(ExprNode::Column(
                 ColumnRef::new("active").in_table(User::TABLE)
             )),
-            Box::new(ExprNode::Param(Value::Bool(true)))
+            Box::new(ExprNode::Value(Value::Bool(true)))
         )
     );
     assert!(matches!(&**second, ExprNode::Binary(BinOp::Eq, l, _)

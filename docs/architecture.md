@@ -177,9 +177,11 @@ now(complete(&self.0, __query)).map_err(|e| E::from(ExecError::into_error(e)))
 `select::<User>()` (`rupa-core/src/builder.rs`) starts an
 `ir::Select` with the entity's table and projection. `User::EMAIL
 .eq(email)` builds an `Expr<bool, User>` (`expr.rs`) whose node is
-`ExprNode::Binary(Eq, Column(email), Param(Value::Text(..)))`. Values only
-ever enter the IR as `ExprNode::Param`, so they are always bound, never
-spliced into SQL.
+`ExprNode::Binary(Eq, Column(email), Value(Value::Text(..)))`. Values only
+ever enter the IR as parameter nodes (`ExprNode::Value`, a value carried in
+the tree; `ExprNode::Param`, a slot bound per call; `ExprNode::Const`, a
+constant of the statement), so they are always bound, never spliced into
+SQL. A DSL lowering sees slots and constants, never a bound value.
 
 The second parameter of `Expr<T, S>` is the expression's *scope*, the table
 it reads, as a type (`rupa-core/src/scope.rs`). A column handle of `E` has

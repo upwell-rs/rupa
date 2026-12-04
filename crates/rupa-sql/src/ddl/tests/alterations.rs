@@ -136,16 +136,16 @@ fn defaults_are_checked_literals_or_parenthesized_expressions() {
         "PostgreSQL backslashes mean the same whatever standard_conforming_strings is"
     );
     assert_eq!(
-        render_schema(
+        schema_error(render_schema(
             &column(
                 ColumnType::Text,
                 ColumnDefault::Value(Value::Text("a\\b".into()))
             ),
             &MySql
-        ),
-        Err(RenderError::Schema(Box::new(SchemaError::Default {
+        )),
+        SchemaError::Default {
             column: "c",
             dialect: DialectId::MySql
-        })))
+        }
     );
 }

@@ -6,12 +6,16 @@ fn index_kinds_render_their_method_where_supported() {
     let hash = index("notes_slug", Hash::METHOD, [("slug", ColumnType::Text)]);
 
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(gin), &Postgres).as_deref(),
-        Ok(r#"CREATE INDEX "notes_doc" ON "app"."notes" USING gin ("doc")"#)
+        render_schema(&SchemaOp::CreateIndex(gin), &Postgres)
+            .as_deref()
+            .unwrap(),
+        r#"CREATE INDEX "notes_doc" ON "app"."notes" USING gin ("doc")"#
     );
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(hash), &Postgres).as_deref(),
-        Ok(r#"CREATE INDEX "notes_slug" ON "app"."notes" USING hash ("slug")"#)
+        render_schema(&SchemaOp::CreateIndex(hash), &Postgres)
+            .as_deref()
+            .unwrap(),
+        r#"CREATE INDEX "notes_slug" ON "app"."notes" USING hash ("slug")"#
     );
 }
 
@@ -44,8 +48,11 @@ fn unsupported_kinds_are_refused_with_a_typed_error() {
         ),
     ] {
         assert_eq!(
-            render_schema(&SchemaOp::CreateIndex(index.clone()), dialect),
-            Err(refusal(index.name, id, IndexRefusal::Kind { kind, reason }))
+            schema_error(render_schema(
+                &SchemaOp::CreateIndex(index.clone()),
+                dialect
+            )),
+            refusal(index.name, id, IndexRefusal::Kind { kind, reason })
         );
     }
 }
@@ -60,20 +67,20 @@ fn kind_limits_are_checked_at_render() {
     );
 
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(unique_gin), &Postgres),
-        Err(refusal(
+        schema_error(render_schema(&SchemaOp::CreateIndex(unique_gin), &Postgres)),
+        refusal(
             "a",
             DialectId::Postgres,
             IndexRefusal::Unique { kind: "gin" }
-        ))
+        )
     );
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(wide_hash), &Postgres),
-        Err(refusal(
+        schema_error(render_schema(&SchemaOp::CreateIndex(wide_hash), &Postgres)),
+        refusal(
             "b",
             DialectId::Postgres,
             IndexRefusal::MultiColumn { kind: "hash" }
-        ))
+        )
     );
 }
 
@@ -87,12 +94,12 @@ fn mysql_refuses_unbounded_index_columns_but_others_accept_them() {
         ));
 
         assert_eq!(
-            render_schema(&op, &MySql),
-            Err(refusal(
+            schema_error(render_schema(&op, &MySql)),
+            refusal(
                 "notes_body",
                 DialectId::MySql,
                 IndexRefusal::Unbounded { column: "body", ty }
-            ))
+            )
         );
         assert!(render_schema(&op, &Postgres).is_ok());
         assert!(render_schema(&op, &Sqlite).is_ok());
@@ -105,8 +112,8 @@ fn mysql_refuses_unbounded_index_columns_but_others_accept_them() {
     ));
 
     assert_eq!(
-        render_schema(&bounded, &MySql).as_deref(),
-        Ok("CREATE INDEX `notes_body` ON `app`.`notes` (`body`)")
+        render_schema(&bounded, &MySql).as_deref().unwrap(),
+        "CREATE INDEX `notes_body` ON `app`.`notes` (`body`)"
     );
 }
 
@@ -121,22 +128,22 @@ fn the_method_clause_follows_each_dialects_syntax() {
     let op = SchemaOp::CreateIndex(index("notes_id", kind, [("id", ColumnType::BigInt)]));
 
     assert_eq!(
-        render_schema(&op, &Postgres).as_deref(),
-        Ok(r#"CREATE INDEX "notes_id" ON "app"."notes" USING hash ("id")"#)
+        render_schema(&op, &Postgres).as_deref().unwrap(),
+        r#"CREATE INDEX "notes_id" ON "app"."notes" USING hash ("id")"#
     );
     assert_eq!(
-        render_schema(&op, &MySql).as_deref(),
-        Ok("CREATE INDEX `notes_id` USING BTREE ON `app`.`notes` (`id`)")
+        render_schema(&op, &MySql).as_deref().unwrap(),
+        "CREATE INDEX `notes_id` USING BTREE ON `app`.`notes` (`id`)"
     );
     assert_eq!(
-        render_schema(&op, &Sqlite),
-        Err(refusal(
+        schema_error(render_schema(&op, &Sqlite)),
+        refusal(
             "notes_id",
             DialectId::Sqlite,
             IndexRefusal::Kind {
                 kind: "custom",
                 reason: "SQLite has no index methods"
             }
-        ))
+        )
     );
 }

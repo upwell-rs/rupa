@@ -20,7 +20,7 @@ fn by_email(column: ColumnRef, email: &str) -> Statement {
         filter: Some(ExprNode::Binary(
             BinOp::Eq,
             Box::new(ExprNode::Column(column)),
-            Box::new(ExprNode::Param(Value::Text(email.into()))),
+            Box::new(ExprNode::Value(Value::Text(email.into()))),
         )),
         group_by: Vec::new(),
         having: None,

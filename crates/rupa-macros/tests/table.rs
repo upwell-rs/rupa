@@ -215,8 +215,8 @@ fn a_patch_that_sets_nothing_leaves_an_update_rendering_refuses() {
         .apply(&Rename { email: None })
         .affected();
 
-    assert_eq!(
+    assert!(matches!(
         rupa_sql::render_query(&update, &Postgres).map(|rendered| rendered.sql),
         Err(rupa_sql::RenderError::EmptyUpdate)
-    );
+    ));
 }

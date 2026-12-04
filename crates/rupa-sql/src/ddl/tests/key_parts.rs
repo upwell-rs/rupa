@@ -8,11 +8,7 @@ fn as_is(_: &dyn Dialect, mut args: Vec<ExprNode>) -> Result<ExprNode, DslError>
     Ok(args.remove(0))
 }
 
-static AS_IS: DslFnDef = DslFnDef {
-    name: "as_is",
-    lower: as_is,
-    eval: None,
-};
+static AS_IS: DslFnDef = DslFnDef::new("as_is", as_is);
 
 #[test]
 fn bare_column_expressions_render_as_plain_key_parts() {

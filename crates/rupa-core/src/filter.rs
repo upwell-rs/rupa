@@ -82,12 +82,12 @@ impl<F: JoinFilter<S, I> + ?Sized, S, I> JoinFilter<S, I> for &F {
 
 /// The condition that holds for every row: what an empty filter is.
 pub(crate) fn always() -> ExprNode {
-    ExprNode::Param(Value::Bool(true))
+    ExprNode::Value(Value::Bool(true))
 }
 
 /// Whether `node` is [`always`]: no condition at all.
 pub(crate) fn is_always(node: &ExprNode) -> bool {
-    matches!(node, ExprNode::Param(Value::Bool(true)))
+    matches!(node, ExprNode::Value(Value::Bool(true)))
 }
 
 /// The conditions of a filter's set fields, ANDed as they are added. Used

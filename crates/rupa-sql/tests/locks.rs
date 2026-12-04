@@ -87,11 +87,13 @@ fn mysql() {
 #[test]
 fn sqlite_refuses_advisory_locks() {
     for (name, statement) in statements() {
-        assert_eq!(
-            render(&Statement::Lock(statement), &Sqlite).map(|r| r.sql),
-            Err(RenderError::UnsupportedCapability(
-                Capability::AdvisoryLocks
-            )),
+        assert!(
+            matches!(
+                render(&Statement::Lock(statement), &Sqlite),
+                Err(RenderError::UnsupportedCapability(
+                    Capability::AdvisoryLocks
+                ))
+            ),
             "{name}"
         );
     }

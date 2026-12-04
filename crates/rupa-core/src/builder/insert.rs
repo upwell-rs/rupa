@@ -76,7 +76,7 @@ impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
         );
         self.insert
             .rows
-            .push(pairs.into_iter().map(|(_, v)| ExprNode::Param(v)).collect());
+            .push(pairs.into_iter().map(|(_, v)| ExprNode::Value(v)).collect());
         self
     }
 

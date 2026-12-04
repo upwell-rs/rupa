@@ -25,13 +25,13 @@ fn create(spec: &'static ColumnSpec) -> SchemaOp {
     )
 }
 
-fn unsupported(kind: &'static str, dialect: DialectId, reason: &'static str) -> RenderError {
-    RenderError::Schema(Box::new(SchemaError::UnsupportedType {
+fn unsupported(kind: &'static str, dialect: DialectId, reason: &'static str) -> SchemaError {
+    SchemaError::UnsupportedType {
         column: "c",
         kind,
         dialect,
         reason,
-    }))
+    }
 }
 
 #[test]
@@ -40,16 +40,16 @@ fn kinds_render_their_name_with_or_without_arguments() {
     let [vector_pg, ..] = all(&create(&VECTOR));
 
     assert_eq!(
-        citext_pg.as_deref(),
-        Ok(r#"CREATE TABLE "t" ("c" CITEXT NOT NULL UNIQUE)"#)
+        citext_pg.as_deref().unwrap(),
+        r#"CREATE TABLE "t" ("c" CITEXT NOT NULL UNIQUE)"#
     );
     assert_eq!(
-        citext_my.as_deref(),
-        Ok("CREATE TABLE `t` (`c` VARCHAR(255) NOT NULL UNIQUE)")
+        citext_my.as_deref().unwrap(),
+        "CREATE TABLE `t` (`c` VARCHAR(255) NOT NULL UNIQUE)"
     );
     assert_eq!(
-        vector_pg.as_deref(),
-        Ok(r#"CREATE TABLE "t" ("c" vector(3, 4) NOT NULL UNIQUE)"#)
+        vector_pg.as_deref().unwrap(),
+        r#"CREATE TABLE "t" ("c" vector(3, 4) NOT NULL UNIQUE)"#
     );
 }
 
@@ -63,36 +63,20 @@ fn a_dialect_without_the_kind_refuses_with_its_reason() {
     };
 
     assert_eq!(
-        citext_sqlite,
-        Err(unsupported(
-            "citext",
-            DialectId::Sqlite,
-            "SQLite has no citext type"
-        ))
+        schema_error(citext_sqlite),
+        unsupported("citext", DialectId::Sqlite, "SQLite has no citext type")
     );
     assert_eq!(
-        vector_mysql,
-        Err(unsupported(
-            "vector",
-            DialectId::MySql,
-            "MySQL has no vector type"
-        ))
+        schema_error(vector_mysql),
+        unsupported("vector", DialectId::MySql, "MySQL has no vector type")
     );
     assert_eq!(
-        vector_sqlite,
-        Err(unsupported(
-            "vector",
-            DialectId::Sqlite,
-            "SQLite has no vector type"
-        ))
+        schema_error(vector_sqlite),
+        unsupported("vector", DialectId::Sqlite, "SQLite has no vector type")
     );
     assert_eq!(
-        render_schema(&add, &Sqlite),
-        Err(unsupported(
-            "vector",
-            DialectId::Sqlite,
-            "SQLite has no vector type"
-        ))
+        schema_error(render_schema(&add, &Sqlite)),
+        unsupported("vector", DialectId::Sqlite, "SQLite has no vector type")
     );
 }
 
@@ -126,22 +110,22 @@ fn mysql_keys_and_indexes_need_a_bounded_kind() {
     assert!(render_schema(&table(bounded), &MySql).is_ok());
     assert!(render_schema(&indexed(bounded), &MySql).is_ok());
     assert_eq!(
-        render_schema(&table(unbounded), &MySql),
-        Err(RenderError::Schema(Box::new(SchemaError::Unindexable {
+        schema_error(render_schema(&table(unbounded), &MySql)),
+        SchemaError::Unindexable {
             column: "c",
             ty: unbounded,
             dialect: DialectId::MySql,
-        })))
+        }
     );
     assert_eq!(
-        render_schema(&indexed(unbounded), &MySql),
-        Err(refusal(
+        schema_error(render_schema(&indexed(unbounded), &MySql)),
+        refusal(
             "i",
             DialectId::MySql,
             IndexRefusal::Unbounded {
                 column: "c",
                 ty: unbounded
             }
-        ))
+        )
     );
 }

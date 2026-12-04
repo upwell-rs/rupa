@@ -35,7 +35,7 @@ fn mysql_refuses_a_check_over_the_auto_increment_column() {
     let results = all(&SchemaOp::CreateTable(table));
 
     assert_eq!(
-        results[1],
+        schema_error(results[1].clone()),
         refused(
             "notes_id_positive",
             DialectId::MySql,
@@ -51,7 +51,7 @@ fn mysql_refuses_a_check_over_a_cascading_foreign_key_column() {
         let table = with_author_key(action);
 
         assert_eq!(
-            render_schema(&SchemaOp::CreateTable(table), &MySql),
+            schema_error(render_schema(&SchemaOp::CreateTable(table), &MySql)),
             refused(
                 "notes_author_positive",
                 DialectId::MySql,
