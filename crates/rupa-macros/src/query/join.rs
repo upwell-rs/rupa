@@ -17,13 +17,14 @@ use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::{Ident, Type};
 
-/// `|sources| -> Expr<bool> { cond }`: a condition over a join's sources, as
-/// `on!` and joined `#[query]`s write it.
+/// `|sources| -> Expr<bool, _> { cond }`: a condition over a join's sources,
+/// as `on!` and joined `#[query]`s write it. Its scope is inferred, so the
+/// join checks it.
 ///
 /// `$name` clones its value, which may be `Copy`.
 pub fn condition_closure(ms: &TokenStream, sources: &Ident, cond: &TokenStream) -> TokenStream {
     quote! {
-        |#sources| -> #ms::Expr<bool> {
+        |#sources| -> #ms::Expr<bool, _> {
             let _ = &#sources;
             #[allow(clippy::clone_on_copy)]
             let condition = #cond;

@@ -36,7 +36,8 @@ fn refused(object: &'static str) -> Result<String, RenderError> {
 
 #[test]
 fn an_index_filter_over_a_dynamic_column_of_another_table_is_refused() {
-    let index = BTree::on("users_active", User::ACTIVE).filter(account_email().eq("a@b.c"));
+    let index =
+        BTree::on("users_active", User::ACTIVE).filter(account_email().eq("a@b.c").unscoped());
     let op = SchemaOp::CreateIndex(index.into());
 
     assert_eq!(render_schema(&op, &Postgres), refused("users_active"));
@@ -56,7 +57,7 @@ fn an_index_expression_over_a_dynamic_column_of_another_table_is_refused() {
 
 #[test]
 fn a_check_over_a_dynamic_column_of_another_table_is_refused() {
-    let check = Check::on::<User>("users_email_known", account_email().ne("x"));
+    let check = Check::on::<User>("users_email_known", account_email().ne("x").unscoped());
     let op = SchemaOp::CreateTable(Table::of::<User>().check(check));
 
     assert_eq!(render_schema(&op, &Postgres), refused("users_email_known"));
@@ -64,7 +65,7 @@ fn a_check_over_a_dynamic_column_of_another_table_is_refused() {
 
 #[test]
 fn a_dynamic_column_of_the_same_table_renders() {
-    let index = BTree::on("users_active", User::ACTIVE).filter(user_email().eq("a@b.c"));
+    let index = BTree::on("users_active", User::ACTIVE).filter(user_email().eq("a@b.c").unscoped());
     let rendered = render_schema(&SchemaOp::CreateIndex(index.into()), &Postgres);
 
     assert_eq!(

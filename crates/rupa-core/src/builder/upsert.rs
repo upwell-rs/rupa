@@ -17,6 +17,7 @@ use crate::ir::{
     OnConflict, Statement,
 };
 use crate::query::{AffectedResult, Expect, Query, RowsResult, Upserted};
+use crate::scope::Within;
 use crate::value::ScalarColumn;
 
 /// One column of `E`, or a tuple or array of them: a conflict target or the
@@ -70,7 +71,7 @@ column_set_tuples!(A, B, C, D, F, G, H, I);
 /// PostgreSQL and SQLite, the inserted row's alias in MySQL. Only valid in
 /// [`OnConflictBuilder::do_update_set`], and only for a column the insert
 /// sets.
-pub fn excluded<E, T: ScalarColumn>(column: Column<E, T, Scalar>) -> Expr<T> {
+pub fn excluded<E, T: ScalarColumn>(column: Column<E, T, Scalar>) -> Expr<T, E> {
     Expr::from_node(ExprNode::Excluded(column.name()))
 }
 
@@ -84,9 +85,9 @@ pub struct Assignment<E> {
 }
 
 impl<E, T: ScalarColumn> Column<E, T, Scalar> {
-    /// Assigns `value` to this column in an upsert's update: another column,
-    /// [`excluded`] or a bound value.
-    pub fn to(self, value: impl IntoExpr<T::Base>) -> Assignment<E> {
+    /// Assigns `value` to this column in an upsert's update: another column
+    /// of `E`, [`excluded`] or a bound value.
+    pub fn to(self, value: impl IntoExpr<T::Base, Scope: Within<E>>) -> Assignment<E> {
         Assignment {
             column: self.name(),
             value: value.into_node(),

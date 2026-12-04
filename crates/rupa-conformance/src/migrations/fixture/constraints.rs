@@ -68,11 +68,12 @@ pub fn create_accounts_with_a_unique_nickname() -> Plan {
         .create_table(Table::of::<Account>().unique(Unique::on("accounts_nick", Account::NICK)))
 }
 
-/// A check over a column of another table.
+/// A check over a column of another table, past the compiler's check with
+/// `.unscoped()`, so rendering refuses it.
 pub fn create_accounts_checked_by_a_foreign_column() -> Plan {
     Plan::new().create_table(Table::of::<Account>().check(Check::on::<Account>(
         "accounts_foreign",
-        Author::NAME.eq("ada".to_owned()),
+        Author::NAME.eq("ada".to_owned()).unscoped(),
     )))
 }
 

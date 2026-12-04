@@ -8,6 +8,7 @@ use crate::expr::IntoExpr;
 use crate::ir::{Delete, Statement};
 use crate::key::{IdArg, KeyError};
 use crate::query::{AffectedResult, Expect, Query};
+use crate::scope::Within;
 
 use super::{and_filter, id_filter, key_filter};
 
@@ -57,9 +58,10 @@ impl<E: Entity> DeleteBuilder<E> {
 }
 
 impl<E: Relation> DeleteBuilder<E> {
-    /// Adds a condition; repeated calls are ANDed. Without one, every row is
-    /// deleted.
-    pub fn filter(mut self, cond: impl IntoExpr<bool>) -> Self {
+    /// Adds a condition over the columns of `E`; repeated calls are ANDed.
+    /// Without one, every row is deleted. A condition over another table's
+    /// columns fails to compile.
+    pub fn filter(mut self, cond: impl IntoExpr<bool, Scope: Within<E>>) -> Self {
         and_filter(&mut self.delete.filter, cond.into_node());
         self
     }

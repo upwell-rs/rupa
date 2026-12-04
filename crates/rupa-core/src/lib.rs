@@ -45,6 +45,7 @@ pub mod registry;
 pub mod repo;
 pub mod row;
 pub mod schema;
+pub mod scope;
 pub mod security;
 pub mod sem;
 #[cfg(feature = "sync")]
@@ -122,6 +123,7 @@ pub mod __macro_support {
     #[cfg(feature = "sync")]
     pub use crate::repo::{rows, rows_dyn};
     pub use crate::row::Row;
+    pub use crate::scope::{Free, Merge, Merged};
     #[cfg(feature = "sync")]
     pub use crate::sync::Portal as SyncPortal;
     pub use crate::tx::TxOptions;
@@ -173,9 +175,9 @@ pub use expr::{
 };
 pub use fetch::Batch;
 pub use join::{
-    Admits, At, Fwd, Has, Inner, IntoJoined, JoinBuilder, JoinOnto, JoinPart, JoinTo, Joined, Left,
-    OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced, RefersTo, Rel, Rev, Source, Sources,
-    Src, source_col,
+    Admits, At, Fwd, Has, Inner, IntoJoined, JoinBuilder, JoinCondition, JoinOnto, JoinPart,
+    JoinTo, Joined, Left, OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced, RefersTo, Rel,
+    Rev, Source, Sources, Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
 pub use pool::{PoolStatus, Pooled};
@@ -186,6 +188,7 @@ pub use repo::{DynRepository, RepoIter};
 #[cfg(feature = "async")]
 pub use repo::{RepoFuture, RepoStream};
 pub use row::{Row, RowCursor};
+pub use scope::{Free, InJoin, Merge, Merged, Unscoped, Within, WithinJoin};
 pub use security::{SecureTx, SecurityContext};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};
 pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value};

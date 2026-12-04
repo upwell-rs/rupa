@@ -8,6 +8,7 @@ use crate::entity::Relation;
 use crate::expr::IntoExpr;
 use crate::ir::{ExprNode, Statement, Update};
 use crate::query::{AffectedResult, Expect, Query};
+use crate::scope::Within;
 use crate::value::ScalarColumn;
 
 use super::{and_filter, key_filter};
@@ -78,12 +79,13 @@ impl<E: Relation> UpdateBuilder<E> {
         self
     }
 
-    /// Sets a scalar column of `E` to an expression, e.g. another column.
-    /// Requires the table's `update_columns` capability ([`CanUpdateColumns`]).
+    /// Sets a scalar column of `E` to an expression over the columns of
+    /// `E`, e.g. another column. Requires the table's `update_columns`
+    /// capability ([`CanUpdateColumns`]).
     pub fn set_expr<T: ScalarColumn>(
         mut self,
         column: Column<E, T, Scalar>,
-        expr: impl IntoExpr<T::Base>,
+        expr: impl IntoExpr<T::Base, Scope: Within<E>>,
     ) -> Self
     where
         E: CanUpdateColumns,
@@ -92,9 +94,10 @@ impl<E: Relation> UpdateBuilder<E> {
         self
     }
 
-    /// Adds a condition; repeated calls are ANDed. Without one, every row is
-    /// updated.
-    pub fn filter(mut self, cond: impl IntoExpr<bool>) -> Self {
+    /// Adds a condition over the columns of `E`; repeated calls are ANDed.
+    /// Without one, every row is updated. A condition over another table's
+    /// columns fails to compile.
+    pub fn filter(mut self, cond: impl IntoExpr<bool, Scope: Within<E>>) -> Self {
         and_filter(&mut self.update.filter, cond.into_node());
         self
     }

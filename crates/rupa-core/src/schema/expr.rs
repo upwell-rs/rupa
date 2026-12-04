@@ -6,6 +6,7 @@ use crate::column::ColumnMeta;
 use crate::entity::Relation;
 use crate::expr::Expr;
 use crate::ir::ExprNode;
+use crate::scope::Within;
 
 /// A query expression used in a schema object. It carries the columns of the
 /// entity it was written for, so rendering can refuse a column the table does
@@ -26,7 +27,7 @@ impl DdlExpr {
     }
 
     /// An expression over the columns of entity `E`.
-    pub fn of<E: Relation, T>(expr: Expr<T>) -> Self {
+    pub fn of<E: Relation, T>(expr: Expr<T, impl Within<E>>) -> Self {
         Self {
             node: expr.into_node(),
             scope: Some(E::COLUMNS),

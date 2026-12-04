@@ -4,6 +4,7 @@ use crate::entity::Relation;
 use crate::expr::Expr;
 use crate::ir::TableRef;
 use crate::schema::{ColumnDef, ColumnType, DdlExpr};
+use crate::scope::Within;
 use crate::value::ScalarColumn;
 
 /// The type an expression evaluates to, as an index part: the kind of column
@@ -42,15 +43,25 @@ impl ExprResult for Option<serde_json::Value> {
     note = "scalar types need `IndexableBy<{K}>`; JSON results need `{K}: JsonIndexKind`"
 )]
 pub trait IndexableExpr<K: IndexKind> {
+    /// The table the expression reads.
+    type Scope;
+
     /// The index part, scoped to the columns of entity `E`.
-    fn into_part<E: Relation>(self) -> IndexExpr;
+    fn into_part<E: Relation>(self) -> IndexExpr
+    where
+        Self::Scope: Within<E>;
 }
 
-impl<K: IndexKind, T: ExprResult> IndexableExpr<K> for Expr<T>
+impl<K: IndexKind, T: ExprResult, S> IndexableExpr<K> for Expr<T, S>
 where
     T::Kind: IndexableColumn<K, T>,
 {
-    fn into_part<E: Relation>(self) -> IndexExpr {
+    type Scope = S;
+
+    fn into_part<E: Relation>(self) -> IndexExpr
+    where
+        S: Within<E>,
+    {
         IndexExpr {
             expr: DdlExpr::of::<E, T>(self),
             ty: T::COLUMN_TYPE,

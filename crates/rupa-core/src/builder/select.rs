@@ -10,6 +10,7 @@ use crate::fetch::{Batch, Rows};
 use crate::ir::{ColumnRef, FromClause, OrderBy, Select, Statement};
 use crate::key::IdArg;
 use crate::query::{Expect, Query, RowsResult};
+use crate::scope::Within;
 
 use super::{and_filter, count_param, id_filter};
 
@@ -39,8 +40,9 @@ pub struct SelectBuilder<E> {
 }
 
 impl<E: Entity> SelectBuilder<E> {
-    /// Adds a condition; repeated calls are ANDed.
-    pub fn filter(mut self, cond: impl IntoExpr<bool>) -> Self {
+    /// Adds a condition over the columns of `E`; repeated calls are ANDed.
+    /// A condition over another table's columns fails to compile.
+    pub fn filter(mut self, cond: impl IntoExpr<bool, Scope: Within<E>>) -> Self {
         and_filter(&mut self.select.filter, cond.into_node());
         self
     }

@@ -38,7 +38,7 @@ fn a_dynamic_unique_keeps_a_column_of_another_table_for_rendering_to_refuse() {
 #[test]
 fn a_check_over_a_dynamic_handle_keeps_the_handles_table_in_its_node() {
     let age = Column::dynamic::<i64>(LEDGER, "age");
-    let check = Check::on::<Doc>("ledger_age_positive", age.gt(0_i64));
+    let check = Check::on::<Doc>("ledger_age_positive", age.gt(0_i64).unscoped());
     let ExprNode::Binary(_, lhs, _) = &check.condition.node else {
         panic!("a comparison, got {:?}", check.condition.node);
     };

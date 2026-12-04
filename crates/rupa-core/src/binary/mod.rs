@@ -11,6 +11,7 @@ use crate::error::DecodeError;
 use crate::expr::IntoOperand;
 use crate::ir::ExprNode;
 use crate::schema::ColumnType;
+use crate::scope::Free;
 use crate::value::{Comparable, ScalarColumn, SqlType, Value};
 
 /// At most `N` bytes, stored as `VARBINARY(N)` on MySQL and as `BYTEA` with a
@@ -150,6 +151,8 @@ impl<'de, const N: usize> Deserialize<'de> for VarBinary<N> {
 /// Compares a `VarBinary<N>` column with a byte slice, which needs no length
 /// check because it is never stored.
 impl<const N: usize> IntoOperand<VarBinary<N>> for &[u8] {
+    type Scope = Free;
+
     fn into_operand(self) -> ExprNode {
         ExprNode::Param(Value::Bytes(self.to_vec()))
     }
@@ -157,6 +160,8 @@ impl<const N: usize> IntoOperand<VarBinary<N>> for &[u8] {
 
 /// Compares a `VarBinary<N>` column with owned bytes.
 impl<const N: usize> IntoOperand<VarBinary<N>> for Vec<u8> {
+    type Scope = Free;
+
     fn into_operand(self) -> ExprNode {
         ExprNode::Param(Value::Bytes(self))
     }
@@ -165,6 +170,8 @@ impl<const N: usize> IntoOperand<VarBinary<N>> for Vec<u8> {
 /// Compares a `[u8; N]` column with a byte slice of any length; one of
 /// another length matches nothing.
 impl<const N: usize> IntoOperand<[u8; N]> for &[u8] {
+    type Scope = Free;
+
     fn into_operand(self) -> ExprNode {
         ExprNode::Param(Value::Bytes(self.to_vec()))
     }
@@ -172,6 +179,8 @@ impl<const N: usize> IntoOperand<[u8; N]> for &[u8] {
 
 /// Compares a `[u8; N]` column with owned bytes.
 impl<const N: usize> IntoOperand<[u8; N]> for Vec<u8> {
+    type Scope = Free;
+
     fn into_operand(self) -> ExprNode {
         ExprNode::Param(Value::Bytes(self))
     }

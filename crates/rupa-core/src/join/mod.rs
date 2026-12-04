@@ -35,6 +35,7 @@ use std::marker::PhantomData;
 use crate::column::Column;
 use crate::entity::Entity;
 use crate::ir::SourceId;
+use crate::scope::InJoin;
 
 pub use build::*;
 pub use decode::*;
@@ -67,9 +68,11 @@ impl<E, const N: u16> Src<E, N> {
     }
 
     /// `column`, of this source. Only columns of `E` are accepted, so a
-    /// column can't be read from the wrong table.
-    pub const fn col<T, K>(&self, column: Column<E, T, K>) -> Column<E, T, K> {
-        column.of_source(SourceId(N))
+    /// column can't be read from the wrong table. The handle's scope is
+    /// [`InJoin`]: it names its source, so the join's conditions accept it
+    /// next to the other sources' columns.
+    pub const fn col<T, K>(&self, column: Column<E, T, K>) -> Column<InJoin, T, K> {
+        column.of_source(SourceId(N)).in_join()
     }
 }
 

@@ -11,5 +11,5 @@ error[E0308]: mismatched types
 note: method defined here
   --> src/join/mod.rs
    |
-   |     pub const fn col<T, K>(&self, column: Column<E, T, K>) -> Column<E, T, K> {
+   |     pub const fn col<T, K>(&self, column: Column<E, T, K>) -> Column<InJoin, T, K> {
    |                  ^^^

@@ -1,5 +1,5 @@
 use super::*;
-use crate::column::{Column, Scalar};
+use crate::column::{Column, ColumnMeta, Scalar};
 use crate::expr::{Expr, ExprOps, IntoExpr};
 use crate::ir::{ColumnRef, ExprNode, TableRef};
 use crate::schema::{DdlExpr, IndexExpr};
@@ -117,6 +117,12 @@ fn repeated_filters_keep_their_order_and_their_own_scope() {
 
 struct Other;
 
+impl Relation for Other {
+    const TABLE: TableRef = TableRef::new("others");
+    const ID_COLUMNS: &'static [&'static str] = &["title"];
+    const COLUMNS: &'static [ColumnMeta] = &[];
+}
+
 impl Other {
     const TITLE: Column<Other, String, Scalar> =
         Column::scalar_in(TableRef::new("others"), "title");
@@ -139,7 +145,7 @@ fn handles_record_their_entitys_table_in_conditions_and_expressions() {
         .filter(Doc::TITLE.eq("a"))
         .into();
     let foreign: Index = BTree::on("docs_slug", Doc::SLUG)
-        .filter(Other::TITLE.eq("a"))
+        .filter(Other::TITLE.eq("a").unscoped())
         .into();
     let expression = BTree::on_expr::<Doc>(
         "docs_other_title",

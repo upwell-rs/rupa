@@ -462,7 +462,7 @@ fn upsert_checks_see_through_a_bounded_cast() {
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update_set([
             Setting::VALUE.to("changed"),
-            Setting::HITS.to(Expr::<i64>::call(
+            Setting::HITS.to(Expr::<i64, Setting>::call(
                 "length",
                 [Setting::VALUE.cast::<rupa_core::VarChar<8>>()],
             )),

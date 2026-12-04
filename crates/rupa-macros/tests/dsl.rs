@@ -133,11 +133,12 @@ fn dsl_functions_render_for_postgres() {
 /// lowers through the same definition as one over unbounded text.
 #[test]
 fn generic_functions_type_their_result_by_their_input() {
-    let bounded: Expr<rupa::VarChar<8>> =
-        reversed(Expr::<rupa::VarChar<8>>::from_node(User::EMAIL.into_node()));
-    let unbounded: Expr<String> = reversed(User::EMAIL);
+    let bounded: Expr<rupa::VarChar<8>, User> = reversed(
+        Expr::<rupa::VarChar<8>, User>::from_node(User::EMAIL.into_node()),
+    );
+    let unbounded: Expr<String, User> = reversed(User::EMAIL);
 
-    let render = |e: Expr<bool>| {
+    let render = |e: Expr<bool, User>| {
         rupa::sql::render_query(
             &select::<User>().filter(e).build::<Vec<User>>(),
             &rupa::Postgres,
@@ -162,6 +163,34 @@ fn generic_functions_type_their_result_by_their_input() {
             &rupa::Sqlite
         )
         .is_err()
+    );
+}
+
+/// A function call reads what its arguments read: over a join's source
+/// handles it fits the join's condition, over the entity's own columns its
+/// filter.
+#[test]
+fn function_calls_take_the_scope_of_their_arguments() {
+    let joined = select::<User>()
+        .inner_join_on::<User>(|(a, b)| reversed(a.col(User::EMAIL)).eq(b.col(User::EMAIL)))
+        .filter(|(a, _)| longer_than(a.col(User::EMAIL), 3))
+        .all();
+    let single = select::<User>()
+        .filter(longer_than(reversed(User::EMAIL), 3))
+        .all();
+    let joined = rupa::sql::render_query(&joined, &rupa::Postgres).expect("renders");
+    let single = rupa::sql::render_query(&single, &rupa::Postgres).expect("renders");
+
+    assert!(
+        joined.sql.ends_with(
+            r#"ON reverse("t0"."email") = "t1"."email" WHERE char_length("t0"."email") > $1"#
+        ),
+        "{}",
+        joined.sql
+    );
+    assert_eq!(
+        single.sql,
+        r#"SELECT "id", "email", "prefs" FROM "users" WHERE char_length(reverse("email")) > $1"#
     );
 }
 

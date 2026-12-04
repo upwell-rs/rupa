@@ -14,6 +14,7 @@ use super::{DdlExpr, IndexColumn};
 use crate::column::{Column, Dynamic};
 use crate::entity::Relation;
 use crate::expr::IntoCondition;
+use crate::scope::Within;
 
 /// A named `CHECK (<condition>)` constraint.
 ///
@@ -41,8 +42,12 @@ impl Check {
     }
 
     /// A check over `condition`, which may name the columns of entity `E`
-    /// only: rendering refuses a column of another table.
-    pub fn on<E: Relation>(name: &'static str, condition: impl IntoCondition) -> Self {
+    /// only: one over another entity's columns fails to compile, and
+    /// rendering refuses a column of another table it could not see.
+    pub fn on<E: Relation>(
+        name: &'static str,
+        condition: impl IntoCondition<Scope: Within<E>>,
+    ) -> Self {
         Self::new(name, DdlExpr::of::<E, bool>(condition.into_condition()))
     }
 }

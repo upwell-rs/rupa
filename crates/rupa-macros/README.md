@@ -7,7 +7,11 @@ the write-shape derives `#[derive(Insertable)]` and `#[derive(Updatable)]`,
 `#[derive(Joined)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
 `#[rupa::dsl::function]`. A DSL function may take type parameters with
 defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
-builder, and its one lowering runs at the defaults.
+builder, and its one lowering runs at the defaults. The generated builder
+takes any argument convertible to each parameter's type and returns an
+expression of the merged scope of its arguments (`lower(User::EMAIL)` reads
+`User`), so calls fit the statements and joins their arguments fit; the
+function body works on unscoped expressions and needs no change.
 
 ## Usage
 

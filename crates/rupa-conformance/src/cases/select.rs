@@ -103,7 +103,9 @@ pub async fn case_in_lists<E: Executor>(e: &E) {
         ids(e, Item::ID.not_in(Vec::<i64>::new())).await,
         [1, 2, 3, 4]
     );
-    let null = Expr::<Option<i64>>::from_node(ExprNode::Param(Value::Null(rupa::SqlType::I64)));
+    let null = Expr::<Option<i64>, rupa::core::Free>::from_node(ExprNode::Param(Value::Null(
+        rupa::SqlType::I64,
+    )));
     assert_eq!(
         ids(
             e,
@@ -230,7 +232,7 @@ pub async fn case_json_paths<E: Executor>(e: &E) {
         ids(e, Item::META.path("nested").key("k").text().is_null()).await,
         [1, 4]
     );
-    let note_json = Expr::<bool>::from_node(ExprNode::Unary(
+    let note_json = Expr::<bool, Item>::from_node(ExprNode::Unary(
         rupa::core::ir::UnOp::IsNull,
         Box::new(Item::META.path("note").json().into_node()),
     ));

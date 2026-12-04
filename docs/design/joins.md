@@ -31,9 +31,10 @@ From the original core design:
   `let FromClause::Table(t) = ..`, which is the intent.
 - Projection is positional (`Vec<ColumnRef>`), and rows are decoded by
   position.
-- A known gap of that design: `Expr<T>` doesn't check which entity a column
-  belongs to, so `select::<User>().filter(Other::COL.eq(..))` compiles. The
-  core design deferred the fix to joins, so this design includes it.
+- A known gap of that design: `Expr<T>` didn't check which entity a column
+  belongs to, so `select::<User>().filter(Other::COL.eq(..))` compiled. The
+  core design deferred the fix to joins; #94 closed it with the expression
+  scope (`Expr<T, S>`, below).
 
 ## Scope of v1
 
@@ -143,11 +144,16 @@ As built (step 2):
   read the wrong table. Since #94 every handle records its table and rupa
   refuses a column whose table isn't its source's before anything is sent
   (`Statement::check_sources`, `SourceError::ForeignColumn`). So the mistake
-  fails loudly on every backend, but still only at run time; the
-  compile-time check is the rest of #94 (`Expr<T, S>`).
-- **Closures return `Expr<bool>`,** not `impl IntoExpr<bool>`. With a generic
-  return type the turbofish would have to be `::<Order, _>`. With `Expr<bool>`
-  it is just `::<Order>`.
+  fails loudly on every backend. Since the rest of #94 it also fails to
+  compile: a handle's column has scope `InJoin`, a plain column of `E` has
+  scope `E`, and the two don't merge, so `o.col(Order::ID).eq(Order::TOTAL)`
+  is refused, and a condition over a plain column of a joined entity is not
+  `WithinJoin` of the first source. A plain column of the first source alone
+  (a filter written before the join) is still accepted.
+- **Closures return `Expr<bool, S>`,** not `impl IntoExpr<bool>`. The join
+  methods take `impl JoinCondition<Sources, First>`, whose supertrait is
+  `FnOnce(Sources) -> Expr<bool, Self::Scope>`, so the closure's argument is
+  still deduced and the turbofish is still just `::<Order>`.
 - **Closures take one tuple of handles,** `|(u, o)|`, not one argument per
   source, which is what `on!` needs (step 3). A macro can't write a closure
   whose arity it doesn't know, but it can write `|sources| ..` over a tuple.
@@ -172,7 +178,7 @@ select::<User>()
 - **How it works.** `on!` uses the same grammar as `#[query]` (`==`, `!=`,
   `<`, `&&`, `||`, `!`, `in`, `like`, `is_null`, JSON paths and DSL calls),
   with fields written `Entity::field`. It expands to
-  `|sources| -> Expr<bool> { .. }`. Each field becomes
+  `|sources| -> Expr<bool, _> { .. }`. Each field becomes
   `source_col(&sources, column)`, and `Has<E, At<N>>` (one impl per tuple
   position) infers where `E` sits in the tuple.
 - **`$name` binds a variable in scope** by cloning it, so the variable can

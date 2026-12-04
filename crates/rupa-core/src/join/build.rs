@@ -14,19 +14,25 @@ use crate::ir::{
     ColumnRef, ExprNode, FromClause, Join, JoinKind, OrderBy, Select, SourceId, Statement,
 };
 use crate::query::{Expect, Query, RowsResult};
+use crate::scope::{InJoin, WithinJoin};
 
 /// The source handles of a join, as a tuple in join order. Join closures
 /// receive it: `|(user, order)| ..`.
 pub trait Sources: Copy {
+    /// The entity of the first source, which a plain column names.
+    type First: Entity;
+
     /// The handles.
     fn handles() -> Self;
 }
 
 macro_rules! sources {
-    ($($S:ident),+) => {
-        impl<$($S: Source),+> Sources for ($($S,)+) {
+    ($S0:ident $(, $S:ident)*) => {
+        impl<$S0: Source, $($S: Source),*> Sources for ($S0, $($S,)*) {
+            type First = $S0::Entity;
+
             fn handles() -> Self {
-                ($($S::handle(),)+)
+                ($S0::handle(), $($S::handle(),)*)
             }
         }
     };
@@ -123,13 +129,32 @@ has! {
     (S0, S1, S2, S3, S4, S5, S6, S7, S8) 9 ();
 }
 
-/// `column`, of the one `E` source among `sources`. This is how `on!` finds a
-/// field's source; a join with two `E` sources must use the handles instead.
-pub fn source_col<S, E, I, T, K>(_sources: &S, column: Column<E, T, K>) -> Column<E, T, K>
+/// `column`, of the one `E` source among `sources`, of scope [`InJoin`] as
+/// through its source handle. This is how `on!` finds a field's source; a
+/// join with two `E` sources must use the handles instead.
+pub fn source_col<S, E, I, T, K>(_sources: &S, column: Column<E, T, K>) -> Column<InJoin, T, K>
 where
     S: Has<E, I>,
 {
-    column.of_source(S::ID)
+    column.of_source(S::ID).in_join()
+}
+
+/// A join condition: a closure over the source handles `A` returning a
+/// boolean expression a join whose first source is `E` accepts (see
+/// [`WithinJoin`]). Every `FnOnce(A) -> Expr<bool, S>` with such a scope `S`
+/// is one.
+pub trait JoinCondition<A, E>:
+    FnOnce(A) -> Expr<bool, <Self as JoinCondition<A, E>>::Scope>
+{
+    /// The table the condition reads.
+    type Scope: WithinJoin<E>;
+}
+
+impl<F, A, E, S: WithinJoin<E>> JoinCondition<A, E> for F
+where
+    F: FnOnce(A) -> Expr<bool, S>,
+{
+    type Scope = S;
 }
 
 /// A select over joined sources being built. `S` is the tuple of source
@@ -201,7 +226,7 @@ impl<E: Entity> SelectBuilder<E> {
     /// `(E, J)`.
     pub fn inner_join_on<J: Entity>(
         self,
-        on: impl FnOnce((Src<E, 0>, Src<J, 1>)) -> Expr<bool>,
+        on: impl JoinCondition<(Src<E, 0>, Src<J, 1>), E>,
     ) -> JoinBuilder<(Src<E, 0>, Src<J, 1>), (E, J)> {
         let on = on(Sources::handles()).into_node();
         JoinBuilder::from_select(add_join::<J>(self.select, JoinKind::Inner, on))
@@ -216,7 +241,7 @@ impl<E: Entity> SelectBuilder<E> {
     /// kept, with `None` for `J`. Rows decode as `(E, Option<J>)`.
     pub fn left_join_on<J: Entity>(
         self,
-        on: impl FnOnce((Src<E, 0>, Src<J, 1>)) -> Expr<bool>,
+        on: impl JoinCondition<(Src<E, 0>, Src<J, 1>), E>,
     ) -> JoinBuilder<(Src<E, 0>, Src<J, 1>), (E, Option<J>)> {
         let on = on(Sources::handles()).into_node();
         JoinBuilder::from_select(add_join::<J>(self.select, JoinKind::Left, on))
@@ -225,7 +250,7 @@ impl<E: Entity> SelectBuilder<E> {
 
 impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     /// Adds a condition over the sources; repeated calls are ANDed.
-    pub fn filter(mut self, cond: impl FnOnce(S) -> Expr<bool>) -> Self {
+    pub fn filter(mut self, cond: impl JoinCondition<S, S::First>) -> Self {
         and_filter(&mut self.select.filter, cond(S::handles()).into_node());
         self
     }
@@ -279,14 +304,14 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
 }
 
 macro_rules! join_next {
-    ($($S:ident $R:ident),+ => $N:literal) => {
-        impl<$($S: Source,)+ $($R: JoinPart,)+> JoinBuilder<($($S,)+), ($($R,)+)> {
+    ($S0:ident $R0:ident $(, $S:ident $R:ident)+ => $N:literal) => {
+        impl<$S0: Source, $($S: Source,)+ $R0: JoinPart, $($R: JoinPart,)+> JoinBuilder<($S0, $($S,)+), ($R0, $($R,)+)> {
             /// `INNER JOIN`s `J` as the next source; `on` may use every source.
             #[allow(clippy::type_complexity, reason = "the sources and the row, by position")]
             pub fn inner_join_on<J: Entity>(
                 self,
-                on: impl FnOnce(($($S,)+ Src<J, $N>)) -> Expr<bool>,
-            ) -> JoinBuilder<($($S,)+ Src<J, $N>), ($($R,)+ J)> {
+                on: impl JoinCondition<($S0, $($S,)+ Src<J, $N>), $S0::Entity>,
+            ) -> JoinBuilder<($S0, $($S,)+ Src<J, $N>), ($R0, $($R,)+ J)> {
                 let on = on(Sources::handles()).into_node();
                 JoinBuilder::from_select(add_join::<J>(self.select, JoinKind::Inner, on))
             }
@@ -296,8 +321,8 @@ macro_rules! join_next {
             #[allow(clippy::type_complexity, reason = "the sources and the row, by position")]
             pub fn left_join_on<J: Entity>(
                 self,
-                on: impl FnOnce(($($S,)+ Src<J, $N>)) -> Expr<bool>,
-            ) -> JoinBuilder<($($S,)+ Src<J, $N>), ($($R,)+ Option<J>)> {
+                on: impl JoinCondition<($S0, $($S,)+ Src<J, $N>), $S0::Entity>,
+            ) -> JoinBuilder<($S0, $($S,)+ Src<J, $N>), ($R0, $($R,)+ Option<J>)> {
                 let on = on(Sources::handles()).into_node();
                 JoinBuilder::from_select(add_join::<J>(self.select, JoinKind::Left, on))
             }

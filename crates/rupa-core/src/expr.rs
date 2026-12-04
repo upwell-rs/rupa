@@ -1,9 +1,11 @@
 //! Typed expressions over the untyped IR.
 //!
-//! `Expr<T>` is an [`ExprNode`] tagged with the Rust type it evaluates to.
-//! Comparisons take `impl IntoExpr<Base>` where `Base` is the column type with
-//! nullability stripped (`i64` for both `i64` and `Option<i64>`). That way a
-//! parameter's type is checked against its column by the compiler.
+//! `Expr<T, S>` is an [`ExprNode`] tagged with the Rust type it evaluates to
+//! and the table it reads, its [scope](crate::scope). Comparisons take
+//! `impl IntoExpr<Base>` where `Base` is the column type with nullability
+//! stripped (`i64` for both `i64` and `Option<i64>`). That way a parameter's
+//! type is checked against its column by the compiler, and the operands'
+//! scopes are [merged](Merge), so one expression can't mix two tables.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -11,30 +13,37 @@ use std::ops::Not;
 
 use crate::column::{Column, IsJson, JsonKind, Scalar};
 use crate::ir::{BinOp, ColumnRef, DslCall, DslFnDef, ExprNode, OrderBy, PathSeg, UnOp};
+use crate::scope::{Free, Merge, Merged, Unscoped};
 use crate::value::{Comparable, ScalarColumn, SqlType, Text};
 
-/// A typed expression: an IR node that evaluates to `T`. Built from
-/// columns, bound values and operators; it never contains SQL text.
-pub struct Expr<T> {
+/// A typed expression: an IR node that evaluates to `T`, over the columns of
+/// scope `S` (see [`scope`](crate::scope)). Built from columns, bound values
+/// and operators; it never contains SQL text.
+///
+/// `S` defaults to [`Unscoped`], which every statement accepts. An
+/// expression built from columns names its table instead:
+/// `User::ACTIVE.eq(true)` is an `Expr<bool, User>`.
+pub struct Expr<T, S = Unscoped> {
     node: ExprNode,
-    _t: PhantomData<fn() -> T>,
+    _t: PhantomData<fn() -> (T, S)>,
 }
 
-impl<T> Clone for Expr<T> {
+impl<T, S> Clone for Expr<T, S> {
     fn clone(&self) -> Self {
         Self::from_node(self.node.clone())
     }
 }
 
-impl<T> fmt::Debug for Expr<T> {
+impl<T, S> fmt::Debug for Expr<T, S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.node.fmt(f)
     }
 }
 
-impl<T> Expr<T> {
-    /// Wraps an untyped node. The caller asserts it evaluates to `T`; intended
-    /// for DSL function authors and generated code.
+impl<T, S> Expr<T, S> {
+    /// Wraps an untyped node. The caller asserts it evaluates to `T` and
+    /// reads only columns of scope `S`; intended for DSL function authors
+    /// and generated code.
     pub fn from_node(node: ExprNode) -> Self {
         Self {
             node,
@@ -52,14 +61,28 @@ impl<T> Expr<T> {
         self.node
     }
 
+    /// The same expression, its scope no longer tracked: every statement
+    /// accepts it, and the columns it names are checked against the
+    /// statement's tables before it runs. The explicit way to use a dynamic
+    /// column ([`Column::dynamic`](crate::Column::dynamic)) where a scoped
+    /// expression is expected.
+    pub fn unscoped(self) -> Expr<T, Unscoped> {
+        Expr::from_node(self.node)
+    }
+
     /// Infix operator. `op` is static source text; operands are expressions
-    /// (and therefore bound parameters when they carry data).
-    pub fn raw_op<A, B>(op: &'static str, lhs: Expr<A>, rhs: Expr<B>) -> Self {
+    /// (and therefore bound parameters when they carry data). The result
+    /// reads what its operands read: their scopes [merged](Merge).
+    pub fn raw_op<A, B, L, R>(op: &'static str, lhs: Expr<A, L>, rhs: Expr<B, R>) -> Self
+    where
+        L: Merge<R, Out = S>,
+    {
         Self::from_node(ExprNode::RawOp(op, Box::new(lhs.node), Box::new(rhs.node)))
     }
 
-    /// SQL function call by static name.
-    pub fn call<A, const N: usize>(name: &'static str, args: [Expr<A>; N]) -> Self {
+    /// SQL function call by static name. The arguments share the result's
+    /// scope; call [`unscoped`](Self::unscoped) on them to mix scopes.
+    pub fn call<A, const N: usize>(name: &'static str, args: [Expr<A, S>; N]) -> Self {
         Self::from_node(ExprNode::Call(
             name,
             args.into_iter().map(Expr::into_node).collect(),
@@ -74,41 +97,57 @@ impl<T> Expr<T> {
 
 /// Anything usable where an expression of type `T` is expected: expressions,
 /// scalar column handles, and plain Rust values (bound as parameters).
+///
+/// Each carries its [scope](crate::scope): a column its relation, a value
+/// [`Free`], an expression its own.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be used as an expression of type `{T}`",
     label = "expected a `{T}` value, column or expression"
 )]
 pub trait IntoExpr<T> {
+    /// The table the expression reads.
+    type Scope;
+
     /// The IR node: a column, an expression, or the value bound as a
     /// parameter.
     fn into_node(self) -> ExprNode;
 }
 
-impl<T: ScalarColumn> IntoExpr<T::Base> for Expr<T> {
+impl<T: ScalarColumn, S> IntoExpr<T::Base> for Expr<T, S> {
+    type Scope = S;
+
     fn into_node(self) -> ExprNode {
         self.node
     }
 }
 
 impl<E, T: ScalarColumn> IntoExpr<T::Base> for Column<E, T, Scalar> {
+    type Scope = E;
+
     fn into_node(self) -> ExprNode {
         ExprNode::Column(self.column_ref())
     }
 }
 
 impl<T: ScalarColumn> IntoExpr<T> for T {
+    type Scope = Free;
+
     fn into_node(self) -> ExprNode {
         ExprNode::Param(self.to_value())
     }
 }
 
 impl<T: ScalarColumn> IntoExpr<T> for &T {
+    type Scope = Free;
+
     fn into_node(self) -> ExprNode {
         ExprNode::Param(self.to_value())
     }
 }
 
 impl IntoExpr<String> for &str {
+    type Scope = Free;
+
     fn into_node(self) -> ExprNode {
         ExprNode::Param(crate::value::Value::Text(self.to_owned()))
     }
@@ -127,11 +166,16 @@ impl IntoExpr<String> for &str {
     label = "expected a `{T}` value, column or expression"
 )]
 pub trait IntoOperand<T> {
+    /// The table the operand reads.
+    type Scope;
+
     /// The IR node of the operand.
     fn into_operand(self) -> ExprNode;
 }
 
 impl<T, X: IntoExpr<T>> IntoOperand<T> for X {
+    type Scope = X::Scope;
+
     fn into_operand(self) -> ExprNode {
         self.into_node()
     }
@@ -142,36 +186,48 @@ impl<T, X: IntoExpr<T>> IntoOperand<T> for X {
 // (containment, key tests) take `impl IntoExpr<serde_json::Value>`.
 
 impl IntoExpr<serde_json::Value> for serde_json::Value {
+    type Scope = Free;
+
     fn into_node(self) -> ExprNode {
         ExprNode::Param(crate::value::Value::Json(self))
     }
 }
 
 impl IntoExpr<serde_json::Value> for &serde_json::Value {
+    type Scope = Free;
+
     fn into_node(self) -> ExprNode {
         ExprNode::Param(crate::value::Value::Json(self.clone()))
     }
 }
 
-impl IntoExpr<serde_json::Value> for Expr<serde_json::Value> {
+impl<S> IntoExpr<serde_json::Value> for Expr<serde_json::Value, S> {
+    type Scope = S;
+
     fn into_node(self) -> ExprNode {
         self.node
     }
 }
 
-impl IntoExpr<serde_json::Value> for Expr<Option<serde_json::Value>> {
+impl<S> IntoExpr<serde_json::Value> for Expr<Option<serde_json::Value>, S> {
+    type Scope = S;
+
     fn into_node(self) -> ExprNode {
         self.node
     }
 }
 
 impl<E, T> IntoExpr<serde_json::Value> for Column<E, T, JsonKind> {
+    type Scope = E;
+
     fn into_node(self) -> ExprNode {
         ExprNode::Column(self.column_ref())
     }
 }
 
-impl IntoExpr<serde_json::Value> for JsonPath {
+impl<S> IntoExpr<serde_json::Value> for JsonPath<S> {
+    type Scope = S;
+
     fn into_node(self) -> ExprNode {
         self.node(false)
     }
@@ -189,20 +245,20 @@ pub trait CastTarget: Text {
 }
 
 /// Binds any serializable value as a JSON parameter.
-pub fn json<T: serde::Serialize>(value: &T) -> Expr<serde_json::Value> {
+pub fn json<T: serde::Serialize>(value: &T) -> Expr<serde_json::Value, Free> {
     Expr::from_node(ExprNode::Param(crate::value::Value::Json(
         serde_json::to_value(value).expect("JSON parameter failed to serialize"),
     )))
 }
 
 /// Binds a value as a parameter expression.
-pub fn bind<T: ScalarColumn>(v: T) -> Expr<T> {
+pub fn bind<T: ScalarColumn>(v: T) -> Expr<T, Free> {
     Expr::from_node(ExprNode::Param(v.to_value()))
 }
 
 type Base<T> = <T as ScalarColumn>::Base;
 
-fn binary(op: BinOp, lhs: ExprNode, rhs: ExprNode) -> Expr<bool> {
+fn binary<S>(op: BinOp, lhs: ExprNode, rhs: ExprNode) -> Expr<bool, S> {
     Expr::from_node(ExprNode::Binary(op, Box::new(lhs), Box::new(rhs)))
 }
 
@@ -222,77 +278,89 @@ pub trait ExprOps: Sized {
     /// The value type; comparisons accept its base type (`T` for `Option<T>`).
     type Ty: ScalarColumn;
 
+    /// The table the operand reads.
+    type Scope;
+
     /// The IR node of this operand.
     fn into_expr_node(self) -> ExprNode;
 
     /// `self = rhs`.
-    fn eq(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    fn eq<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
         Base<Self::Ty>: Comparable,
+        Self::Scope: Merge<R::Scope>,
     {
         binary(BinOp::Eq, self.into_expr_node(), rhs.into_operand())
     }
     /// `self <> rhs`.
-    fn ne(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    fn ne<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
         Base<Self::Ty>: Comparable,
+        Self::Scope: Merge<R::Scope>,
     {
         binary(BinOp::Ne, self.into_expr_node(), rhs.into_operand())
     }
     /// `self < rhs`.
-    fn lt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    fn lt<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
         Base<Self::Ty>: Comparable,
+        Self::Scope: Merge<R::Scope>,
     {
         binary(BinOp::Lt, self.into_expr_node(), rhs.into_operand())
     }
     /// `self <= rhs`.
-    fn le(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    fn le<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
         Base<Self::Ty>: Comparable,
+        Self::Scope: Merge<R::Scope>,
     {
         binary(BinOp::Le, self.into_expr_node(), rhs.into_operand())
     }
     /// `self > rhs`.
-    fn gt(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    fn gt<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
         Base<Self::Ty>: Comparable,
+        Self::Scope: Merge<R::Scope>,
     {
         binary(BinOp::Gt, self.into_expr_node(), rhs.into_operand())
     }
     /// `self >= rhs`.
-    fn ge(self, rhs: impl IntoOperand<Base<Self::Ty>>) -> Expr<bool>
+    fn ge<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
         Base<Self::Ty>: Comparable,
+        Self::Scope: Merge<R::Scope>,
     {
         binary(BinOp::Ge, self.into_expr_node(), rhs.into_operand())
     }
 
     /// `self LIKE pattern` (case-sensitive, `\` escapes, on every dialect).
-    fn like(self, pattern: impl IntoExpr<String>) -> Expr<bool>
+    fn like<P: IntoExpr<String>>(self, pattern: P) -> Expr<bool, Merged<Self::Scope, P::Scope>>
     where
         Self::Ty: ScalarColumn<Base = String>,
         Base<Self::Ty>: Comparable,
+        Self::Scope: Merge<P::Scope>,
     {
         binary(BinOp::Like, self.into_expr_node(), pattern.into_node())
     }
 
     /// `self IN (items..)`. An empty list matches nothing.
-    fn in_<I>(self, items: I) -> Expr<bool>
+    fn in_<I>(self, items: I) -> Expr<bool, InScope<Self, I>>
     where
         I: IntoIterator,
         I::Item: IntoOperand<Base<Self::Ty>>,
         Base<Self::Ty>: Comparable,
+        Self::Scope: Merge<ItemScope<I, Self::Ty>>,
     {
         in_list(self.into_expr_node(), items, false)
     }
 
     /// `self NOT IN (items..)`. An empty list matches everything.
-    fn not_in<I>(self, items: I) -> Expr<bool>
+    fn not_in<I>(self, items: I) -> Expr<bool, InScope<Self, I>>
     where
         I: IntoIterator,
         I::Item: IntoOperand<Base<Self::Ty>>,
         Base<Self::Ty>: Comparable,
+        Self::Scope: Merge<ItemScope<I, Self::Ty>>,
     {
         in_list(self.into_expr_node(), items, true)
     }
@@ -307,7 +375,7 @@ pub trait ExprOps: Sized {
     /// ignores the length). So a unique index over a cast enforces
     /// uniqueness of the first `N` characters: two values sharing them
     /// collide even when they differ later.
-    fn cast<C: CastTarget>(self) -> Expr<C>
+    fn cast<C: CastTarget>(self) -> Expr<C, Self::Scope>
     where
         Base<Self::Ty>: Text,
     {
@@ -315,14 +383,14 @@ pub trait ExprOps: Sized {
     }
 
     /// `self IS NULL`.
-    fn is_null(self) -> Expr<bool> {
+    fn is_null(self) -> Expr<bool, Self::Scope> {
         Expr::from_node(ExprNode::Unary(
             UnOp::IsNull,
             Box::new(self.into_expr_node()),
         ))
     }
     /// `self IS NOT NULL`.
-    fn is_not_null(self) -> Expr<bool> {
+    fn is_not_null(self) -> Expr<bool, Self::Scope> {
         Expr::from_node(ExprNode::Unary(
             UnOp::IsNotNull,
             Box::new(self.into_expr_node()),
@@ -349,9 +417,21 @@ pub trait ExprOps: Sized {
             direction: crate::ir::Direction::Desc,
         }
     }
+
+    /// This operand as an expression whose scope is not tracked: see
+    /// [`Expr::unscoped`].
+    fn unscoped(self) -> Expr<Self::Ty, Unscoped> {
+        Expr::from_node(self.into_expr_node())
+    }
 }
 
-fn in_list<B, I>(expr: ExprNode, items: I, negated: bool) -> Expr<bool>
+/// The scope of the items of an `IN` list `I` over a `T` operand.
+type ItemScope<I, T> = <<I as IntoIterator>::Item as IntoOperand<Base<T>>>::Scope;
+
+/// The scope of `X IN I`: the operand's scope merged with its items'.
+type InScope<X, I> = Merged<<X as ExprOps>::Scope, ItemScope<I, <X as ExprOps>::Ty>>;
+
+fn in_list<B, I, S>(expr: ExprNode, items: I, negated: bool) -> Expr<bool, S>
 where
     I: IntoIterator,
     I::Item: IntoOperand<B>,
@@ -364,8 +444,10 @@ where
     })
 }
 
-impl<T: ScalarColumn> ExprOps for Expr<T> {
+impl<T: ScalarColumn, S> ExprOps for Expr<T, S> {
     type Ty = T;
+    type Scope = S;
+
     fn into_expr_node(self) -> ExprNode {
         self.node
     }
@@ -373,25 +455,33 @@ impl<T: ScalarColumn> ExprOps for Expr<T> {
 
 impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
     type Ty = T;
+    type Scope = E;
+
     fn into_expr_node(self) -> ExprNode {
         ExprNode::Column(self.column_ref())
     }
 }
 
-impl<T: ScalarColumn<Base = bool>> Expr<T> {
+impl<T: ScalarColumn<Base = bool>, S> Expr<T, S> {
     /// `self AND rhs`.
-    pub fn and(self, rhs: impl IntoExpr<bool>) -> Expr<bool> {
+    pub fn and<R: IntoExpr<bool>>(self, rhs: R) -> Expr<bool, Merged<S, R::Scope>>
+    where
+        S: Merge<R::Scope>,
+    {
         binary(BinOp::And, self.node, rhs.into_node())
     }
     /// `self OR rhs`.
-    pub fn or(self, rhs: impl IntoExpr<bool>) -> Expr<bool> {
+    pub fn or<R: IntoExpr<bool>>(self, rhs: R) -> Expr<bool, Merged<S, R::Scope>>
+    where
+        S: Merge<R::Scope>,
+    {
         binary(BinOp::Or, self.node, rhs.into_node())
     }
 }
 
-impl<T: ScalarColumn<Base = bool>> Not for Expr<T> {
-    type Output = Expr<bool>;
-    fn not(self) -> Expr<bool> {
+impl<T: ScalarColumn<Base = bool>, S> Not for Expr<T, S> {
+    type Output = Expr<bool, S>;
+    fn not(self) -> Expr<bool, S> {
         Expr::from_node(ExprNode::Unary(UnOp::Not, Box::new(self.node)))
     }
 }
@@ -402,13 +492,14 @@ impl<T: ScalarColumn<Base = bool>> Not for Expr<T> {
 
 impl<E, T, K> Column<E, T, K> {
     /// Starts a JSON path at key `key`. Only available on JSON columns.
-    pub fn path(self, key: &'static str) -> JsonPath
+    pub fn path(self, key: &'static str) -> JsonPath<E>
     where
         K: IsJson,
     {
         JsonPath {
             column: self.column_ref(),
             path: vec![PathSeg::Key(key)],
+            _s: PhantomData,
         }
     }
 }
@@ -416,7 +507,7 @@ impl<E, T, K> Column<E, T, K> {
 // A separate impl so these don't shadow `ExprOps` on scalar columns.
 impl<E, T> Column<E, T, JsonKind> {
     /// SQL `NULL` test (not JSON `null`).
-    pub fn is_null(self) -> Expr<bool> {
+    pub fn is_null(self) -> Expr<bool, E> {
         Expr::from_node(ExprNode::Unary(
             UnOp::IsNull,
             Box::new(ExprNode::Column(self.column_ref())),
@@ -424,7 +515,7 @@ impl<E, T> Column<E, T, JsonKind> {
     }
 
     /// SQL `NOT NULL` test (JSON `null` is not SQL `NULL`).
-    pub fn is_not_null(self) -> Expr<bool> {
+    pub fn is_not_null(self) -> Expr<bool, E> {
         Expr::from_node(ExprNode::Unary(
             UnOp::IsNotNull,
             Box::new(ExprNode::Column(self.column_ref())),
@@ -432,15 +523,40 @@ impl<E, T> Column<E, T, JsonKind> {
     }
 }
 
-/// A path into a JSON column. Missing keys yield SQL `NULL`, so every
-/// projection out of a path is nullable.
-#[derive(Debug, Clone, PartialEq)]
-pub struct JsonPath {
+/// A path into a JSON column of scope `S`. Missing keys yield SQL `NULL`,
+/// so every projection out of a path is nullable.
+pub struct JsonPath<S = Unscoped> {
     column: ColumnRef,
     path: Vec<PathSeg>,
+    _s: PhantomData<fn() -> S>,
 }
 
-impl JsonPath {
+impl<S> Clone for JsonPath<S> {
+    fn clone(&self) -> Self {
+        Self {
+            column: self.column,
+            path: self.path.clone(),
+            _s: PhantomData,
+        }
+    }
+}
+
+impl<S> fmt::Debug for JsonPath<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JsonPath")
+            .field("column", &self.column)
+            .field("path", &self.path)
+            .finish()
+    }
+}
+
+impl<S> PartialEq for JsonPath<S> {
+    fn eq(&self, other: &Self) -> bool {
+        self.column == other.column && self.path == other.path
+    }
+}
+
+impl<S> JsonPath<S> {
     /// Descends into object key `key`.
     pub fn key(mut self, key: &'static str) -> Self {
         self.path.push(PathSeg::Key(key));
@@ -454,17 +570,17 @@ impl JsonPath {
     }
 
     /// The value at this path as text.
-    pub fn text(self) -> Expr<Option<String>> {
+    pub fn text(self) -> Expr<Option<String>, S> {
         Expr::from_node(self.node(true))
     }
 
     /// The value at this path as JSON.
-    pub fn json(self) -> Expr<Option<serde_json::Value>> {
+    pub fn json(self) -> Expr<Option<serde_json::Value>, S> {
         Expr::from_node(self.node(false))
     }
 
     /// The value at this path, cast to a scalar SQL type.
-    pub fn cast<T: ScalarColumn>(self) -> Expr<Option<T::Base>> {
+    pub fn cast<T: ScalarColumn>(self) -> Expr<Option<T::Base>, S> {
         Expr::from_node(ExprNode::Cast(Box::new(self.node(true)), T::SQL_TYPE))
     }
 
@@ -489,26 +605,40 @@ impl JsonPath {
     /// `path <op> value`, reading the path as the value's type. The value's
     /// type decides (via `IntoExpr<B>`), not a guess: `&str` compares as text,
     /// `bool` as a boolean cast, and so on.
-    pub fn compare<B: ScalarColumn>(self, op: BinOp, value: impl IntoExpr<B>) -> Expr<bool> {
+    pub fn compare<B: ScalarColumn, V: IntoExpr<B>>(
+        self,
+        op: BinOp,
+        value: V,
+    ) -> Expr<bool, Merged<S, V::Scope>>
+    where
+        S: Merge<V::Scope>,
+    {
         binary(op, self.scalar_node::<B>(), value.into_node())
     }
 
     /// `path IN (..)`, reading the path as the items' type.
-    pub fn is_in<B: ScalarColumn, I>(self, items: I) -> Expr<bool>
+    pub fn is_in<B: ScalarColumn, I>(
+        self,
+        items: I,
+    ) -> Expr<bool, Merged<S, <I::Item as IntoExpr<B>>::Scope>>
     where
         I: IntoIterator,
         I::Item: IntoExpr<B>,
+        S: Merge<<I::Item as IntoExpr<B>>::Scope>,
     {
         in_list(self.scalar_node::<B>(), items, false)
     }
 
     /// `path ->> .. LIKE pattern`.
-    pub fn like(self, pattern: impl IntoExpr<String>) -> Expr<bool> {
+    pub fn like<P: IntoExpr<String>>(self, pattern: P) -> Expr<bool, Merged<S, P::Scope>>
+    where
+        S: Merge<P::Scope>,
+    {
         binary(BinOp::Like, self.node(true), pattern.into_node())
     }
 
     /// Whether the path is missing or JSON `null` (SQL `NULL` under `->>`).
-    pub fn is_null(self) -> Expr<bool> {
+    pub fn is_null(self) -> Expr<bool, S> {
         Expr::from_node(ExprNode::Unary(UnOp::IsNull, Box::new(self.node(true))))
     }
 }
@@ -520,18 +650,25 @@ impl JsonPath {
     note = "conditions are comparisons, `&&`/`||`/`!` of conditions, or boolean columns"
 )]
 pub trait IntoCondition {
+    /// The table the condition reads.
+    type Scope;
+
     /// The condition as a boolean expression.
-    fn into_condition(self) -> Expr<bool>;
+    fn into_condition(self) -> Expr<bool, Self::Scope>;
 }
 
-impl<T: ScalarColumn<Base = bool>> IntoCondition for Expr<T> {
-    fn into_condition(self) -> Expr<bool> {
+impl<T: ScalarColumn<Base = bool>, S> IntoCondition for Expr<T, S> {
+    type Scope = S;
+
+    fn into_condition(self) -> Expr<bool, S> {
         Expr::from_node(self.node)
     }
 }
 
 impl<E, T: ScalarColumn<Base = bool>> IntoCondition for Column<E, T, Scalar> {
-    fn into_condition(self) -> Expr<bool> {
+    type Scope = E;
+
+    fn into_condition(self) -> Expr<bool, E> {
         Expr::from_node(ExprNode::Column(self.column_ref()))
     }
 }

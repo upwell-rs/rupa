@@ -28,30 +28,32 @@ fn assert_refused<T: Debug, Er: ExecError>(
 /// `items`, so it returned item 2, and the update and delete wrote to it.
 /// Every backend now refuses such a statement before running anything, and
 /// a plain handle of a joined entity, which names the first source, too.
+/// The compiler refuses them first; `.unscoped()` opts out of that, so the
+/// run-time check is what stands here.
 pub async fn case_a_column_of_another_table_is_refused<E: Executor>(e: &E) {
     crate::joins::seed(e).await;
 
     let items_only = [Item::TABLE];
     let joined = [Item::TABLE, Review::TABLE];
     let selected = select::<Item>()
-        .filter(Review::ID.eq(2))
+        .filter(Review::ID.eq(2).unscoped())
         .all()
         .execute(e)
         .await;
     let updated = update::<Item>()
         .set(Item::QTY, &0)
-        .filter(Review::ID.eq(2))
+        .filter(Review::ID.eq(2).unscoped())
         .affected()
         .execute(e)
         .await;
     let deleted = delete::<Item>()
-        .filter(Review::ID.eq(2))
+        .filter(Review::ID.eq(2).unscoped())
         .affected()
         .execute(e)
         .await;
     let plain_in_join = select::<Item>()
         .inner_join_on::<Review>(rupa::on!(Review::item_id == Item::id))
-        .filter(|_| Review::ID.eq(2))
+        .filter(|_| Review::ID.eq(2).unscoped())
         .all()
         .execute(e)
         .await;

@@ -25,5 +25,5 @@ note: required by a bound in `on_expr`
 ...
    |     fn on_expr<E: Relation>(
    |         name: &'static str,
-   |         expr: impl IndexableExpr<Self>,
-   |                    ^^^^^^^^^^^^^^^^^^^ required by this bound in `IndexKind::on_expr`
+   |         expr: impl IndexableExpr<Self, Scope: Within<E>>,
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `IndexKind::on_expr`

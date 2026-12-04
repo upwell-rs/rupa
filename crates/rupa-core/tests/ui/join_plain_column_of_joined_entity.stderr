@@ -1,0 +1,104 @@
+error[E0277]: an expression cannot combine columns of `Post` with columns of `InJoin`
+  --> tests/ui/join_plain_column_of_joined_entity.rs:43:73
+   |
+43 |     let _ = select::<User>().inner_join_on::<Post>(|(_, b)| Post::ID.eq(b.col(Post::ID)));
+   |                                                                      -- ^^^^^^^^^^^^^^^ columns of `Post` and `InJoin` in one expression
+   |                                                                      |
+   |                                                                      required by a bound introduced by this call
+   |
+help: the trait `Merge<InJoin>` is not implemented for `Post`
+  --> tests/ui/join_plain_column_of_joined_entity.rs:8:1
+   |
+ 8 | struct Post {
+   | ^^^^^^^^^^^
+   = note: an expression over one table reads that table's columns only; in a join, take every column through its source handle (`src.col(..)`), and a dynamic column (`Column::dynamic`) needs `.unscoped()` to mix with typed ones
+help: the trait `Merge<InJoin>` is implemented for `InJoin`
+  --> src/scope.rs
+   |
+   | impl Merge<InJoin> for InJoin {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: the method call chain might not have had the expected associated types
+  --> tests/ui/join_plain_column_of_joined_entity.rs:43:75
+   |
+43 |     let _ = select::<User>().inner_join_on::<Post>(|(_, b)| Post::ID.eq(b.col(Post::ID)));
+   |                                                                         - ^^^^^^^^^^^^^
+   |                                                                         | |
+   |                                                                         | `ExprOps::Scope` is `InJoin` here
+   |                                                                         | `IntoOperand::Scope` is `InJoin` here
+   |                                                                         this expression has type `Src<Post, 1>`
+note: required by a bound in `rupa_core::ExprOps::eq`
+  --> src/expr.rs
+   |
+   | pub trait ExprOps: Sized {
+...
+   |     fn eq<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
+...
+   |         Self::Scope: Merge<R::Scope>,
+   |                      ^^^^^^^^^^^^^^^ required by this bound in `ExprOps::eq`
+
+error[E0277]: an expression cannot combine columns of `InJoin` with columns of `Post`
+  --> tests/ui/join_plain_column_of_joined_entity.rs:44:80
+   |
+44 |     let _ = select::<User>().inner_join_on::<Post>(|(a, _)| a.col(User::ID).eq(Post::ID));
+   |                                                                             -- ^^^^^^^^ columns of `InJoin` and `Post` in one expression
+   |                                                                             |
+   |                                                                             required by a bound introduced by this call
+   |
+   = help: the trait `Merge<Post>` is not implemented for `InJoin`
+   = note: an expression over one table reads that table's columns only; in a join, take every column through its source handle (`src.col(..)`), and a dynamic column (`Column::dynamic`) needs `.unscoped()` to mix with typed ones
+help: `InJoin` implements trait `Merge<Rhs>`
+  --> src/scope.rs
+   |
+   | impl Merge<InJoin> for InJoin {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Merge<InJoin>`
+...
+   | impl Merge<Free> for InJoin {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Merge<Free>`
+...
+   | impl Merge<Unscoped> for InJoin {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Merge<Unscoped>`
+note: required by a bound in `rupa_core::ExprOps::eq`
+  --> src/expr.rs
+   |
+   | pub trait ExprOps: Sized {
+...
+   |     fn eq<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
+...
+   |         Self::Scope: Merge<R::Scope>,
+   |                      ^^^^^^^^^^^^^^^ required by this bound in `ExprOps::eq`
+
+error[E0277]: this join condition reads columns of `Post` without a source handle
+  --> tests/ui/join_plain_column_of_joined_entity.rs:45:52
+   |
+45 |     let _ = select::<User>().inner_join_on::<Post>(|_| Post::ID.eq(1));
+   |                              -------------         ^^^^^^^^^^^^^^^^^^ an expression over `Post`
+   |                              |
+   |                              required by a bound introduced by this call
+   |
+help: the trait `WithinJoin<User>` is not implemented for `Post`
+  --> tests/ui/join_plain_column_of_joined_entity.rs:8:1
+   |
+ 8 | struct Post {
+   | ^^^^^^^^^^^
+   = note: take the columns of a join through its source handles (`|(a, b)| b.col(..)`); a plain column names the first source, `User`
+help: the following other types implement trait `WithinJoin<E>`
+  --> src/scope.rs
+   |
+   | impl<E: Relation> WithinJoin<E> for InJoin {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoin`
+   |
+   | impl<E: Relation> WithinJoin<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+   |
+   | impl<E: Relation> WithinJoin<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+   = note: required for `{closure@$DIR/tests/ui/join_plain_column_of_joined_entity.rs:45:52: 45:55}` to implement `JoinCondition<(Src<User, 0>, Src<Post, 1>), User>`
+note: required by a bound in `join::build::<impl SelectBuilder<E>>::inner_join_on`
+  --> src/join/build.rs
+   |
+   | impl<E: Entity> SelectBuilder<E> {
+...
+   |     pub fn inner_join_on<J: Entity>(
+   |         self,
+   |         on: impl JoinCondition<(Src<E, 0>, Src<J, 1>), E>,
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `join::build::<impl SelectBuilder<E>>::inner_join_on`

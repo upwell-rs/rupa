@@ -36,17 +36,19 @@ pub(super) fn create_accounts() -> Plan {
     Plan::new().create_table(Table::of::<Account>())
 }
 
-fn lower_email() -> Expr<VarChar<120>> {
-    Expr::<VarChar<120>>::call(
+fn lower_email() -> Expr<VarChar<120>, Account> {
+    Expr::call(
         "lower",
-        [Expr::<VarChar<120>>::from_node(Account::EMAIL.into_node())],
+        [Expr::<VarChar<120>, Account>::from_node(
+            Account::EMAIL.into_node(),
+        )],
     )
 }
 
-fn bucket_of_ten() -> Expr<i32> {
-    Expr::<i32>::raw_op(
+fn bucket_of_ten() -> Expr<i32, Account> {
+    Expr::raw_op(
         "%",
-        Expr::<i32>::from_node(Account::BUCKET.into_node()),
+        Expr::<i32, Account>::from_node(Account::BUCKET.into_node()),
         bind(10_i32),
     )
 }
@@ -55,16 +57,15 @@ fn bucket_of_ten() -> Expr<i32> {
 /// over the bucket modulo ten, which every dialect builds and enforces.
 pub fn create_accounts_with_expression_indexes() -> Plan {
     create_accounts()
-        .create_index(BTree::on_expr::<Account>("accounts_email_lower", lower_email()).unique())
-        .create_index(BTree::on_expr::<Account>("accounts_bucket_ten", bucket_of_ten()).unique())
+        .create_index(BTree::on_expr("accounts_email_lower", lower_email()).unique())
+        .create_index(BTree::on_expr("accounts_bucket_ten", bucket_of_ten()).unique())
 }
 
 /// Accounts with a unique index over the lowercased unbounded nickname,
 /// which PostgreSQL and SQLite build and MySQL refuses.
 pub fn create_accounts_with_text_expression() -> Plan {
-    create_accounts().create_index(
-        BTree::on_expr::<Account>("accounts_nick_lower", lower(Account::NICK)).unique(),
-    )
+    create_accounts()
+        .create_index(BTree::on_expr("accounts_nick_lower", lower(Account::NICK)).unique())
 }
 
 /// Accounts with a unique index over the bucket of the accounts not yet
@@ -112,11 +113,11 @@ pub fn create_accounts_indexed_by_a_foreign_column() -> Plan {
 /// SQLite and PostgreSQL.
 pub fn create_accounts_with_float_expression() -> Plan {
     create_accounts().create_index(
-        BTree::on_expr::<Account>(
+        BTree::on_expr(
             "accounts_half_bucket",
-            Expr::<f64>::raw_op(
+            Expr::<f64, Account>::raw_op(
                 "/",
-                Expr::<i32>::from_node(Account::BUCKET.into_node()),
+                Expr::<i32, Account>::from_node(Account::BUCKET.into_node()),
                 bind(2.0_f64),
             ),
         )
