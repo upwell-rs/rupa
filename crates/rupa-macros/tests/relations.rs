@@ -98,29 +98,25 @@ fn a_self_reference_needs_its_relation_and_direction() {
     assert!(from(&q).ends_with(r#"ON "t1"."id" = "t0"."manager_id""#));
 }
 
-#[derive(Debug, PartialEq, Joined)]
+/// A line, its order and the order's customer.
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Line, inner_join = Order, inner_join = User via Order::user)]
 pub struct LineView {
-    #[from(Line::id)]
+    #[from(id)]
     line: i64,
     #[from(User::id)]
     customer: i64,
-    #[flatten]
+    #[inner_join(on = order::id == order_id)]
     order: Order,
 }
 
 #[test]
-fn a_joined_struct_selects_only_its_columns() {
-    let q = select::<Line>()
-        .join::<Order>()
-        .inner()
-        .join::<User>()
-        .inner_via(Order::user())
-        .into::<LineView>()
-        .all();
-    let sql = sql(&q);
+fn a_model_selects_only_its_columns() {
+    let sql = sql(&select::<LineView>().all());
+
     assert!(
         sql.starts_with(
-            r#"SELECT "t0"."id", "t2"."id", "t1"."id", "t1"."user_id", "t1"."reviewer" FROM "lines" AS "t0""#
+            r#"SELECT "t0"."id", "t2"."id", "t3"."id", "t3"."user_id", "t3"."reviewer" FROM "lines" AS "t0""#
         ),
         "{sql}"
     );
@@ -139,7 +135,7 @@ fn with_orders(min: i64) -> Vec<(User, Option<Order>)>;
 #[query(inner_join = Order via Order::reviewer, inner_join = Line, order_by = Line::id)]
 fn reviewed_lines() -> Vec<(User, Order, Line)>;
 
-#[query(entity = Line, inner_join = Order, inner_join = User via Order::user)]
+#[query(order_by = Line::id)]
 fn line_views() -> Vec<LineView>;
 
 #[query(entity = User, inner_join = Order via Order::user, filter = Order::id == $id)]
@@ -162,7 +158,7 @@ fn queries_with_joins() {
         )
     );
     assert!(
-        sql(&line_views()).starts_with(r#"SELECT "t0"."id", "t2"."id", "t1"."id""#),
+        sql(&line_views()).starts_with(r#"SELECT "t0"."id", "t2"."id", "t3"."id""#),
         "{}",
         sql(&line_views())
     );
@@ -175,7 +171,7 @@ fn queries_with_joins() {
     );
 }
 
-// Self-joins: aliases in `#[query]`, pinned sources in `Joined`.
+// Self-joins: aliases in `#[query]` and in models.
 
 #[query(
     entity = User as employee,
@@ -189,15 +185,17 @@ fn with_managers() -> Vec<(User, Option<User>)>;
 #[query(inner_join = User as manager on manager::id == User::manager_id)]
 fn managed() -> Vec<(User, User)>;
 
-#[derive(Debug, PartialEq, Joined)]
+/// An employee's id and their manager's, through a self-join.
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = User, left_join = User as boss on boss::id == manager_id)]
 pub struct Reporting {
-    #[from(User::id, source = 0)]
+    #[from(id)]
     employee: i64,
-    #[from(User::id, source = 1)]
+    #[from(boss::id)]
     manager: Option<i64>,
 }
 
-#[query(entity = User, left_join = User as boss on boss::id == User::manager_id)]
+#[query]
 fn reporting() -> Vec<Reporting>;
 
 #[test]

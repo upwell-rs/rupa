@@ -1,4 +1,4 @@
-//! Joins from declarations: relations, `#[derive(Joined)]` and `#[query]`.
+//! Joins from declarations: relations, `#[derive(Model)]` and `#[query]`.
 
 use super::*;
 
@@ -82,11 +82,11 @@ pub async fn case_join_declared_relations<E: Executor>(e: &E) {
 }
 
 /// One merged row per item and review, instead of a tuple.
-#[derive(Debug, PartialEq, rupa::Joined)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Item, left_join = Review)]
 pub struct ItemReview {
-    #[from(Item::name)]
+    #[from(name)]
     item: String,
-    #[from(Item::meta)]
     meta: crate::fixture::Meta,
     /// Left-joined, so an `Option` even though `stars` is `NOT NULL`.
     #[from(Review::stars)]
@@ -94,27 +94,34 @@ pub struct ItemReview {
     /// A nullable column of a left-joined entity: `NULL` either way.
     #[from(Review::comment)]
     comment: Option<String>,
-    #[flatten]
+    #[left_join(on = review::id == Review::id)]
+    review: Option<Review>,
+}
+
+/// Each item with its review without a comment, if any.
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Item)]
+pub struct Uncommented {
+    #[from(name)]
+    item: String,
+    #[left_join(on = review::item_id == id && review::comment is_null)]
     review: Option<Review>,
 }
 
 /// Inner-joined fields can be plain.
-#[derive(Debug, PartialEq, rupa::Joined)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Review)]
 pub struct Reviewed {
-    #[flatten]
+    #[inner_join]
     item: Item,
-    #[from(Review::stars)]
     stars: i32,
 }
 
 pub async fn case_join_into_merged_struct<E: Executor>(e: &E) {
     seed(e).await;
-    let rows = select::<Item>()
-        .join::<Review>()
-        .left()
-        .order_by(|(i, _)| i.col(Item::ID).asc())
-        .order_by(|(_, r)| r.col(Review::ID).asc())
-        .into::<ItemReview>()
+    let rows = select::<ItemReview>()
+        .order_by(|_| Item::ID.asc())
+        .order_by(|r| r.review.id.asc())
         .all()
         .execute(e)
         .await
@@ -140,11 +147,8 @@ pub async fn case_join_into_merged_struct<E: Executor>(e: &E) {
         ]
     );
 
-    let one = select::<Item>()
-        .join::<Review>()
-        .inner()
-        .filter(rupa::on!(Review::id == 12))
-        .into::<Reviewed>()
+    let one = select::<Reviewed>()
+        .filter(|_| Review::ID.eq(12))
         .one()
         .execute(e)
         .await
@@ -161,12 +165,8 @@ pub async fn case_join_into_merged_struct<E: Executor>(e: &E) {
 #[rupa::query(inner_join = Review, filter = Review::stars >= $min, order_by = Review::id)]
 fn reviewed(min: i32) -> Vec<(Item, Review)>;
 
-#[rupa::query(
-    entity = Item,
-    left_join = Review on Review::item_id == Item::id && Review::comment is_null,
-    order_by = Item::id,
-)]
-fn uncommented() -> Vec<ItemReview>;
+#[rupa::query(order_by = Item::id)]
+fn uncommented() -> Vec<Uncommented>;
 
 /// Joins declared with `#[query]`.
 pub async fn case_join_query_attribute<E: Executor>(e: &E) {
@@ -198,21 +198,16 @@ pub async fn case_join_query_attribute<E: Executor>(e: &E) {
 )]
 fn more_stock() -> Vec<(Item, Option<Item>)>;
 
-/// A self-join into a struct: fields pinned to their source.
-#[derive(Debug, PartialEq, rupa::Joined)]
+/// A self-join into a model: the joined name read through its alias.
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Item, left_join = Item as b on b::qty > qty && !(b::label is_null))]
 pub struct StockPair {
-    #[from(Item::name, source = 0)]
     name: String,
-    #[from(Item::name, source = 1)]
+    #[from(b::name)]
     more: Option<String>,
 }
 
-#[rupa::query(
-    entity = Item,
-    left_join = Item as b on b::qty > Item::qty && !(b::label is_null),
-    order_by = Item::id,
-    order_by = b::id,
-)]
+#[rupa::query(order_by = Item::id, order_by = b::id)]
 fn stock_pairs() -> Vec<StockPair>;
 
 /// The self-join of `case_join_self_left_join_decodes_none`, through aliases.

@@ -71,7 +71,7 @@ pub(crate) fn join_body(
         _ => {
             return Err(syn::Error::new(
                 sig.result_span,
-                "name the first source with `entity = Type` (the rows aren't a tuple starting with it)",
+                "name the first source with `entity = Type` (the rows aren't a tuple starting with it); a `#[derive(Model)]` declares its own joins, so its query names none",
             ));
         }
     };

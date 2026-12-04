@@ -16,3 +16,22 @@ help: `rupa::Column<E, T, K>` implements trait `ReadAs<F>`
 ...
   | impl<E, T, K> ReadAs<Option<T>> for Column<E, T, K> {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ReadAs<Option<T>>`
+
+error[E0277]: this field can't hold the column `rupa::Column<InJoin, String, rupa::Scalar>`
+  --> tests/ui/model_wrong_field_type.rs:13:29
+   |
+11 | #[derive(Model)]
+   |          ----- required by a bound introduced by this call
+12 | #[model(entity = User)]
+13 | pub struct Key { #[group_by(name)] name: i64, #[count] users: i64 }
+   |                             ^^^^^^^^^^^^^^^^ the trait `ReadAs<i64>` is not implemented for `rupa::Column<InJoin, String, rupa::Scalar>`
+   |
+   = note: a `#[from(..)]` or `#[group_by(..)]` field has its column's type, or an `Option` of it
+help: `rupa::Column<E, T, K>` implements trait `ReadAs<F>`
+  --> $WORKSPACE/crates/rupa-core/src/column/handle.rs
+   |
+   | impl<E, T, K> ReadAs<T> for Column<E, T, K> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ReadAs<T>`
+...
+   | impl<E, T, K> ReadAs<Option<T>> for Column<E, T, K> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ReadAs<Option<T>>`

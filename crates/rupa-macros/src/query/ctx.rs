@@ -114,9 +114,9 @@ pub struct Ctx<'a> {
     /// `on!`, where `$name` is any variable in scope.
     pub params: Option<&'a [(Ident, Type)]>,
     pub used: BTreeSet<String>,
-    /// In the `having` and `order_by` of an aggregate query: the
-    /// `#[derive(Aggregate)]` struct, whose fields bare names are, and whose
-    /// aggregate calls (`count(..)`, ..) build expressions.
+    /// In the `having` and `order_by` of a grouped query: the rows, whose
+    /// fields bare names are, and whose aggregate calls (`count(..)`, ..)
+    /// build expressions.
     pub output: Option<TokenStream>,
     /// A `#[query]` that names no entity, whose rows (an entity or a
     /// `#[derive(Model)]`) are its return type's: `a::b::field` is a path

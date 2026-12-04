@@ -83,106 +83,100 @@ SELECT COUNT(*) FROM (SELECT COUNT(*) FROM "items" GROUP BY "label" HAVING COUNT
 The inner select projects `COUNT(*)`, so it stays grouped when it has no
 keys (a `HAVING` alone makes one group or none) and the derived table has
 one column on every dialect. No group counts 0. To count each group's rows
-instead, select `column(count_all())`. An aggregate struct counts its groups
-the same way: `.aggregate::<V>().having(..).count()`.
+instead, select `column(count_all())`. A `Paged` model with aggregate
+fields counts its groups the same way.
 
-## Aggregate structs
+## Models with aggregate fields
 
-For several columns per group, derive `Aggregate` on a struct whose fields
-are grouping keys and aggregates, in projection order:
+For several columns per group, derive `Model` on a struct whose fields are
+grouping keys, columns and aggregates, in projection order. The model names
+its base and the tables it joins:
 
 ```rust
-#[derive(Debug, Aggregate)]
+#[derive(Debug, Model)]
+#[model(entity = Book, inner_join = Author)]
 struct BooksPerAuthor {
-    #[group_by(Author::NAME)]
+    #[group_by(Author::name)]
     author: String,
-    #[count(Book::ID)]
+    #[count(id)]
     books: i64,
-    #[sum(Book::PAGES)]
+    #[sum(pages)]
     pages: Option<i64>,
-    #[avg(Book::PAGES)]
+    #[avg(pages)]
     avg_pages: Option<f64>,
-    #[max(Book::TITLE)]
+    #[max(title)]
     last_title: Option<String>,
 }
 
-let prolific = select::<Book>()
-    .join::<Author>()
-    .inner()
-    .aggregate::<BooksPerAuthor>()
-    .having(BooksPerAuthor::BOOKS.gt(5))
-    .order_by(BooksPerAuthor::BOOKS.desc())
+let prolific = select::<BooksPerAuthor>()
+    .having(|r| r.books.gt(5))
+    .order_by(|r| r.books.desc())
     .all()
     .execute(&db)?;
 ```
 
-The attributes are `#[group_by(E::COL)]`, `#[from(E::COL)]` (a column read
-as is, not grouped by, which needs its table's primary key among the
-keys), `#[count]` (`COUNT(*)`),
-`#[count(E::COL)]`, `#[count_distinct(E::COL)]`, `#[sum(E::COL)]`,
-`#[avg(E::COL)]`, `#[min(E::COL)]` and `#[max(E::COL)]`. Each column is
-read from its entity's source in the join, as `#[derive(Joined)]` finds it.
-Add `, source = N` when an entity is joined twice. A grouping key or
-`#[from]` column of a left-joined entity must be an `Option`.
+The aggregate attributes are `#[count]` (`COUNT(*)`), `#[count(col)]`,
+`#[count_distinct(col)]`, `#[sum(col)]`, `#[avg(col)]`, `#[min(col)]` and
+`#[max(col)]`; `#[group_by(col)]` makes a column field a grouping key. A
+plain name is a column of the base, `Entity::col` one of a global join
+(`inner_join = ..` or `left_join = ..` in `#[model]`) and `alias::col` one of
+a join under an alias. With a `#[group_by]` field, the model groups by its
+`#[group_by]` fields only; without one, by the keys of what it reads: the
+base's primary key when it reads a column of the base, and each joined
+part's key. A column read as is, not grouped by, needs its table's primary
+key among the keys. A field of a left-joined table must be an `Option`.
 
-Every field gets a handle (`BooksPerAuthor::BOOKS`) for `having` and
-`order_by`. **A handle renders as the field's full expression, never as an
-output alias**: `HAVING COUNT("t0"."id") > $1`, because PostgreSQL accepts no
-alias in `HAVING`, and a struct's field names are not columns of the query.
-A handle used outside `.aggregate` of its own struct does not compile; one
-made `.unscoped()` there is refused before the statement runs
-(`SourceError::OutputField`). For an aggregate of a joined entity that is not
-a field, `having_with` and `order_by_with` take the source handles.
-
-Handles and aggregate expressions mix in one condition or sort key; each
-handle is replaced by its expression wherever it stands:
+The closures of `having` and `order_by` take the model's field handles. **A
+handle renders as the field's full expression, never as an output alias**:
+`HAVING COUNT("t0"."id") > $1`, because PostgreSQL accepts no alias in
+`HAVING`. Handles of one model mix in one condition or sort key, and an
+aggregate of a base column stands beside them:
 
 ```rust
-select::<Book>()
-    .aggregate::<BooksPerAuthor>()
-    .having(BooksPerAuthor::BOOKS.gt(2).and(count_distinct(Book::PAGES).lt(10)))
+select::<PerAuthorId>()
+    .having(|r| r.rows.gt(1))
+    .having(|_| max(Book::PAGES).lt(400))
+    .order_by(|r| r.rows.gt(r.lengths).desc())
 ```
 
-An aggregate struct pages like rows: `.page(page).paged()` returns a
-`Paged<V>` whose total counts groups, and
+A model with aggregate fields pages like rows: `.page(page).paged()`
+returns a `Paged<M>` whose total counts groups, and
 `.after(cursor).limit(n).cursor_page()` a keyset page of groups, sorted by
 keys that fix every grouping key. A key fixes a grouping key by being it,
 or by determining it: a grouped primary key fixes the other columns of its
 table, and a child's reference fixes the parent it joins. A sort key may be
-an aggregate, read in `HAVING` (see `docs/filters.md`). In `#[query]` keys
-that don't are a compile error; a builder's query is refused with
-`CursorError::NotUnique` when it is built.
+an aggregate, read in `HAVING` (see `docs/filters.md`). Keys that don't
+are refused with `CursorError::NotUnique` when the query is built, before
+it runs.
 
 ## `#[query]`
 
 ```rust
-#[query(entity = Book, inner_join = Author, having = books > $min, order_by = books desc)]
+#[query(having = books > $min, order_by = books desc)]
 fn prolific(min: i64) -> Vec<BooksPerAuthor>;
 
-#[query(entity = Book, inner_join = Author, having = count(Book::id) > $min)]
-fn prolific_by_count(min: i64) -> Vec<BooksPerAuthor>;
+#[query(having = count(Book::id) > $min && sum(Book::pages) >= $pages)]
+fn prolific_by_count(min: i64, pages: i64) -> Vec<BooksPerAuthor>;
 
-#[query(entity = Book, order_by = count() desc)]
-fn per_author() -> Vec<PerAuthorId>;
+#[query(filter = Book::id > $after, order_by = count() desc)]
+fn per_author(after: i64) -> Vec<PerAuthorId>;
 
 #[query(entity = Book, count, filter = pages is_null)]
 fn without_pages() -> i64;
 ```
 
-A query is an aggregate query when it returns a `#[derive(Aggregate)]`
-struct (`Vec<V>`, `Option<V>`, `V` or `Paged<V>`), or when it has
-`having = ..`; it names its entity with `entity = T`. No flag says so: the
-result type decides, through the `Aggregated` trait the derive implements,
-so a query returning the entity stays a select of rows, and one with
-`having` that returns no aggregate struct does not compile. In its `having` and `order_by`,
-the same rule as `filter` holds: **a bare name is a field of the struct, and
-a call is an expression**, and one condition may hold both
-(`having = books > $min && sum(Book::pages) >= $pages`). `count()`,
-`count(E::field)`, `count_distinct`, `sum`, `avg`, `min` and `max` build
-aggregates; `E::field` inside them names a column of any source. A
-`Paged<V>` result pages the groups. Rows of the entity sort by their
-columns only: an aggregate sort key there would group them, and does not
-compile.
+A query returning a model with aggregate fields (`Vec<M>`, `Option<M>`,
+`M`, `Paged<M>` or `CursorPage<M>`) is grouped as the model is; it names no
+`entity =` and no joins, which the model declares. In its `filter`,
+`having` and `order_by`, **a bare name is a field of the model, `alias::name`
+a field of a joined part or a join under an alias, `Entity::col` a column of
+the base or of a global join, and a call is an expression**; one condition
+may hold all of them (`having = books > $min && sum(Book::pages) >= $pages`).
+`count()`, `count(col)`, `count_distinct`, `sum`, `avg`, `min` and `max`
+build aggregates. A `Paged<M>` result pages the groups. A query returning
+an entity groups only with `having` and `count` (below); rows of the entity
+sort by their columns only: an aggregate sort key there would group them,
+and does not compile.
 
 `count` returns the number of matching rows as an `i64`, and with `having`
 the number of groups: without grouping keys, `having` makes one group of

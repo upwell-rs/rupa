@@ -1,4 +1,4 @@
-error[E0277]: `Book` is not a `#[derive(Aggregate)]` struct over rows of `(Book,)`
+error[E0277]: `Book` is not a grouped struct over rows of `(Book,)`
   --> tests/ui/query_having_entity_rows.rs:10:1
    |
 10 | #[query(entity = Book, having = count() > 1)]
@@ -9,7 +9,7 @@ help: the trait `Aggregated<(Book,), _>` is not implemented for `Book`
    |
  8 | pub struct Book { #[id] id: i64, author_id: i64, title: String }
    | ^^^^^^^^^^^^^^^
-   = note: a grouped query (`.aggregate::<V>()`, or `having` in `#[query]`) returns one `#[derive(Aggregate)]` struct per group, whose fields are its grouping keys and aggregates
+   = note: a grouped query returns a `#[derive(Model)]` struct with aggregate fields (`#[count]`, `#[sum(..)]`, ..), one per group
 help: the trait `rupa::__macro_support::FinishRows<V, rupa::aggregate::rows::AsGroups<M>>` is conditionally implemented for `AggregateBuilder<V, R, S>`
   --> $WORKSPACE/crates/rupa-core/src/aggregate/rows.rs
    |
@@ -29,7 +29,7 @@ error[E0277]: joined rows sort by their sources' columns, not by an expression o
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a sort key of scope `Agg<rupa::rupa_core::Free>`
    |
    = help: the trait `rupa::aggregate::rows::JoinRowKey<Book>` is not implemented for `Agg<rupa::rupa_core::Free>`
-   = note: an aggregate groups the rows; to sort groups by one, return a `#[derive(Aggregate)]` struct
+   = note: an aggregate groups the rows; to sort groups by one, return a `#[derive(Model)]` struct with aggregate fields
 help: the following other types implement trait `rupa::aggregate::rows::JoinRowKey<E>`
   --> $WORKSPACE/crates/rupa-core/src/aggregate/rows.rs
    |

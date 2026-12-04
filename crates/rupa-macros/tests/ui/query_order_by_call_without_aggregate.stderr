@@ -5,7 +5,7 @@ error[E0277]: rows of `Book` sort by their columns, not by an expression of scop
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a sort key of scope `Agg<rupa::rupa_core::Free>`
   |
   = help: the trait `rupa::aggregate::rows::RowKey<Book>` is not implemented for `Agg<rupa::rupa_core::Free>`
-  = note: an aggregate groups the rows; to sort groups by one, return a `#[derive(Aggregate)]` struct
+  = note: an aggregate groups the rows; to sort groups by one, return a `#[derive(Model)]` struct with aggregate fields
 help: the following other types implement trait `rupa::aggregate::rows::RowKey<E>`
  --> $WORKSPACE/crates/rupa-core/src/aggregate/rows.rs
   |

@@ -28,21 +28,22 @@ pub struct Comment {
 }
 
 /// Comments per post.
-#[derive(Debug, PartialEq, rupa::Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Post, left_join = Comment)]
 pub struct CommentsPerPost {
-    #[group_by(Post::ID)]
+    #[group_by(id)]
     post: i64,
-    #[count(Comment::ID)]
+    #[count(Comment::id)]
     comments: i64,
 }
 
 /// A post's score and a comment's likes, merged: neither key the pages
 /// sort by is one of its fields.
-#[derive(Debug, PartialEq, rupa::Joined)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Post, left_join = Comment)]
 pub struct ScoreAndLikes {
-    #[from(Post::SCORE)]
     score: i32,
-    #[from(Comment::LIKES)]
+    #[from(Comment::likes)]
     likes: Option<i32>,
 }
 
@@ -61,8 +62,6 @@ fn paged(page: Page) -> Vec<Post>;
 fn by_likes(after: Option<&Cursor>) -> CursorPage<(Post, Option<Comment>)>;
 
 #[query(
-    entity = Post,
-    left_join = Comment,
     having = comments > 0,
     order_by = comments desc,
     order_by = post,
@@ -70,6 +69,13 @@ fn by_likes(after: Option<&Cursor>) -> CursorPage<(Post, Option<Comment>)>;
     limit = 1
 )]
 fn busiest(after: Option<&Cursor>) -> CursorPage<CommentsPerPost>;
+
+#[query(order_by = Post::id desc, order_by = Comment::id, after = $after, limit = 2)]
+fn merged(after: Option<&Cursor>) -> CursorPage<ScoreAndLikes>;
+
+/// Sorted by an aggregate alone, which misses the grouping key.
+#[query(order_by = comments desc, after = $after, limit = 1)]
+fn by_comments(after: Option<&Cursor>) -> CursorPage<CommentsPerPost>;
 
 #[query(order_by = id, after = $after, limit = $n)]
 fn by_id(after: Option<&Cursor>, n: u64) -> CursorPage<Post>;
@@ -231,6 +237,22 @@ fn a_page_ends_where_the_rows_do() {
     assert!(first.next.is_some());
 }
 
+/// A model's sort keys are checked by its select: groups sorted without
+/// every grouping key are refused before the query runs.
+#[test]
+fn groups_without_their_key_are_refused() {
+    let db = seeded();
+    let refused = by_comments(None).execute(&db).expect_err("no grouping key");
+
+    assert!(
+        matches!(
+            refused.result_error(),
+            Some(rupa::core::ResultError::Cursor(CursorError::NotUnique))
+        ),
+        "{refused:?}"
+    );
+}
+
 #[test]
 fn foreign_and_altered_cursors_are_refused() {
     let db = seeded();
@@ -352,17 +374,6 @@ fn rendered_sql_over_joins_and_groups() {
         .execute(&db)
         .expect("seed comments");
 
-    let merged = |after: Option<&Cursor>| {
-        select::<Post>()
-            .join::<Comment>()
-            .left()
-            .order_by(|(post, _)| post.col(Post::ID).desc())
-            .order_by(|(_, comment)| comment.col(Comment::ID).asc())
-            .after(after)
-            .limit(2)
-            .into::<ScoreAndLikes>()
-            .cursor_page()
-    };
     let after_likes = by_likes(None).execute(&db).expect("a page");
     let after_busiest = busiest(None).execute(&db).expect("a page");
     let after_merged = merged(None).execute(&db).expect("a page");

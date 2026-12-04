@@ -7,7 +7,6 @@ use syn::spanned::Spanned;
 use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, Path, Token, Type, Visibility};
 
 use crate::dsl;
-use crate::joined::parse_source;
 use crate::model::{self, option_inner};
 use crate::query::{JoinKind, JoinOn, JoinSpec};
 
@@ -358,4 +357,17 @@ fn field_join(attr: &Attribute, kind: JoinKind) -> syn::Result<FieldKind> {
     }
 
     Ok(FieldKind::Join { kind, on })
+}
+
+/// `source = N`: the source position, when the table is a source twice.
+fn parse_source(input: ParseStream) -> syn::Result<LitInt> {
+    let key: Ident = input.parse()?;
+
+    if key != "source" {
+        return Err(syn::Error::new(key.span(), "expected `source = N`"));
+    }
+
+    input.parse::<Token![=]>()?;
+
+    input.parse()
 }

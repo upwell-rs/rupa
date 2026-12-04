@@ -10,9 +10,9 @@ build order are done:
 2. `Src` handles, the join builder for up to 10 sources, and tuple decoding;
 3. `on!`;
 4. declared relations and inferred joins (`join::<J>().inner()`);
-5. `#[derive(Joined)]` merged entities;
+5. merged entities, now read models (`#[derive(Model)]`);
 6. joins in `#[query]` (and so in repositories);
-7. self-joins: aliases in `#[query]`, pinned sources in `Joined`.
+7. self-joins: aliases in `#[query]` and in models.
 
 They are covered by join conformance cases on every backend.
 
@@ -48,7 +48,7 @@ In scope:
 - Results as tuples: `(User, Order)`, and `(User, Option<Order>)` for a left
   join.
 - **Merged entities.** Instead of a tuple, the rows can decode into one new
-  struct whose fields come from several entities (`#[derive(Joined)]`, see
+  struct whose fields come from several entities (`#[derive(Model)]`, see
   below).
 - **Declared relations** (`#[column(references = User)]`). With these, a join
   can leave out its `ON` condition.
@@ -277,68 +277,33 @@ struct Order {
   `Option<E>`. The builder fixes the row type, so the user can't write
   `(User, Order)` for a left join.
 
-## Merged entities: `#[derive(Joined)]`
+## Merged entities
 
-A user who doesn't want a tuple declares one struct that combines columns from
-several entities:
+The first design of merged entities was `#[derive(Joined)]`: a struct of
+`#[from(Entity::field)]` and `#[flatten]` fields, decoded from a join built
+elsewhere (`.into::<V>()`), with `source = N` to tell a self-join's sources
+apart. Its sibling `#[derive(Aggregate)]` declared one row per group. Both
+were folded into read models (#214) and are no longer public derives: a
+model declares the join it reads, so it can't be decoded from the wrong one,
+and its aggregate fields group it.
 
-```rust
-#[derive(Joined)]
-struct OrderLine {
-    #[from(Order::id)]       order_id: i64,
-    #[from(User::name)]      customer: String,
-    #[from(Order::total)]    total: i64,
-    #[from(Coupon::code)]    coupon: Option<String>,   // left-joined
-    #[flatten]               user: User,               // a whole entity
-}
-
-let lines: Vec<OrderLine> = select::<Order>()
-    .join::<User>().inner()
-    .join::<Coupon>().left()
-    .filter(on!(Order::total > 100))
-    .into::<OrderLine>()
-    .all()
-    .execute(&mut db)?;
-```
-
-- **Read-only.** A `Joined` struct belongs to the repository side. It isn't an
+- **Read-only.** A model belongs to the repository side. It isn't an
   `Entity`: it has no table and no id, and no capabilities such as
   `Insertable` or `Updatable`. It is only something rows decode into.
 - **It selects only what it needs.** The projection becomes exactly its
   fields, so a join doesn't fetch columns nobody reads.
-- **Every field says where it comes from.** It uses `#[from(Entity::field)]`,
-  or `#[flatten]` for a whole entity, which is decoded with `JoinPart` as an
-  `Option` when left-joined. There is no matching by field name (hard rule 1).
-- **Checked against the query.** The derive generates
-  `impl<R, ..> Joined<R, M> for OrderLine`. Its bounds require each field's
-  entity to be a part of the join's row type `R`
-  (`R: PartOf<Coupon, At<P>, Left>`), and a left-joined part admits only
-  `Option` fields (`Left: Admits<Opt>`). The row type already records the
-  join kind: a left-joined entity appears as `Option<Coupon>`. So
-  `coupon: String` above fails to compile with "a field from a left-joined
-  entity must be an `Option`".
-- **As built (step 5).**
-  - `.into::<V>()` takes only `V`. The markers `M` are inferred on
-    `.all()` / `.optional()` / `.one()` / `.build::<Res, _>()`, which avoids
-    the partial-turbofish problem of step 4.
-  - Decoding is the derive's own `FromRow` impl, reading fields in order by
-    position. A `#[from]` field reads through `ReadAs<F>`: the column's type
-    `T`, or `Option<T>` (`NULL` is `None`). A `#[flatten]` field decodes as
-    a `JoinPart` (`E`, or `Option<E>`).
-  - Whether a field is "an `Option`" is decided from the field type as
-    written. A type alias for `Option` counts as plain, which is the
-    conservative choice.
-- **Self-joins (step 7).** With the same entity twice, finding a field's
-  source by type is ambiguous (E0283). So such fields name their source
-  position: `#[from(User::name, source = 1)]`, `#[flatten(source = 1)]`. The
-  struct is generic over the join, so it can't use a query's aliases;
-  positions are what it has.
-- **In repositories.** `#[query]` can return `Vec<OrderLine>` the same way it
-  returns tuples.
+- **Checked against its joins.** A field's table must be the base or one of
+  the model's joins (`PartOf`), and a left-joined part admits only `Option`
+  fields (`Admits<Opt>`), so a non-`Option` field of a left-joined table
+  fails to compile with "a field from a left-joined entity must be an
+  `Option`".
+- **Self-joins.** The same table twice is told apart by an alias
+  (`left_join = User as boss`, `#[from(boss::id)]`); by type, it is
+  ambiguous (E0283).
 
 ## Read models: `#[derive(Model)]` (#214)
 
-A `Joined` struct is decoded from a join someone else built. A model says
+A merged struct was decoded from a join someone else built. A model says
 what it reads itself, joins included, and `select::<Model>()` builds that
 join:
 
@@ -459,10 +424,11 @@ fn with_orders(&self) -> Result<Vec<(User, Option<Order>)>, Error>;
   - `via Entity::relation`, a declared relation picked by its accessor;
   - nothing, in which case the one declared relation decides it
     (`inner_join = Order`).
-- **The first source.** It is the tuple's first element. With a `Joined`
-  struct result (or `bool`), name it with `entity = Type`.
-- **Merged entities.** The return type may be a `Joined` struct instead of a
-  tuple; the generated code is `.into::<V>().build::<R, _>()`.
+- **The first source.** It is the tuple's first element. With a `bool`
+  result, name it with `entity = Type`.
+- **Models.** The return type may be a `#[derive(Model)]` instead of a
+  tuple. The query then names no `entity =` and no joins: the model declares
+  them, and the query reads its fields.
 - **Fields need a prefix on joins.** Without joins, a field resolves against
   the single entity, as `field`. With joins, every field, including
   `order_by` keys, is written `Entity::field`. Plain fields are an error
@@ -511,8 +477,8 @@ backend (memory, Postgres, MySQL, SQLite, each through every driver):
 - `on!` with JSON paths, a DSL call and `$variables`;
 - declared relations in both directions, through `via`, and onto a non-first
   source;
-- `#[derive(Joined)]` structs;
-- `#[query]` joins, and self-joins through aliases and pinned sources.
+- models over joins (`#[derive(Model)]`);
+- `#[query]` joins, and self-joins through aliases in queries and models.
 
 Native RLS is Postgres-only (`Capability::NativeRls`), so joins under RLS are
 tested in `rupa-driver-tokio-postgres/tests/rls.rs` instead. That test checks
@@ -531,7 +497,7 @@ doesn't have, or of a source joined after the condition that uses it, is
 3. **Declared relations are part of this milestone,** so that joins can infer
    their `ON` from the types.
 4. **No DTOs.** Those belong to the transport layer, not the repository. What
-   is supported instead are merged entities, `#[derive(Joined)]`.
+   is supported instead are merged entities, now `#[derive(Model)]`.
 
 ## Build order
 
@@ -540,6 +506,6 @@ doesn't have, or of a source joined after the condition that uses it, is
    and conformance cases.
 3. `on!`.
 4. `#[column(references)]` and inferred joins.
-5. `#[derive(Joined)]`.
+5. `#[derive(Joined)]`, since replaced by `#[derive(Model)]` (#214).
 6. `#[query]` joins.
-7. Self-join aliases in `#[query]` and `Joined`.
+7. Self-join aliases in `#[query]` and `Joined` (now models).

@@ -19,18 +19,19 @@ fn stocked(page: Page) -> Paged<Item>;
 fn stocked_from(skip: u64) -> Paged<Item>;
 
 /// Items per label; the unlabelled items make one group.
-#[derive(Debug, PartialEq, rupa::Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Item)]
 pub struct ItemsPerLabel {
-    #[group_by(Item::LABEL)]
+    #[group_by(label)]
     label: Option<String>,
     #[count]
     items: i64,
 }
 
-#[query(entity = Item, order_by = label, page = $page)]
+#[query(order_by = label, page = $page)]
 fn labels(page: Page) -> Paged<ItemsPerLabel>;
 
-#[query(entity = Item, having = items > 1 || max(Item::qty) > $qty, order_by = label, page = $page)]
+#[query(having = items > 1 || max(Item::qty) > $qty, order_by = label, page = $page)]
 fn crowded_or_stocked_labels(qty: i32, page: Page) -> Paged<ItemsPerLabel>;
 
 #[query(order_by = id, after = $after, limit = 2)]
@@ -175,9 +176,8 @@ pub async fn case_paged_groups<E: Executor>(e: &E) {
 
     for (page, expected) in cases {
         let declared = labels(page).execute(e).await.expect("a page");
-        let built = select::<Item>()
-            .aggregate::<ItemsPerLabel>()
-            .order_by(ItemsPerLabel::LABEL.asc())
+        let built = select::<ItemsPerLabel>()
+            .order_by(|g| g.label.asc())
             .page(page)
             .paged()
             .execute(e)

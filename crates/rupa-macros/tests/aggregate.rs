@@ -1,5 +1,5 @@
-//! `#[derive(Aggregate)]` and grouped `#[query]`s: the SQL they render and
-//! their results on the memory backend.
+//! Models with aggregate fields and grouped `#[query]`s: the SQL they render
+//! and their results on the memory backend.
 
 use std::fmt::Write as _;
 
@@ -26,82 +26,98 @@ pub struct Book {
     title: String,
 }
 
-#[derive(Debug, PartialEq, Aggregate)]
+/// Books per author name, over the books joined to their authors.
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Book, inner_join = Author)]
 struct BooksPerAuthor {
-    #[group_by(Author::NAME)]
+    #[group_by(Author::name)]
     author: String,
-    #[count(Book::ID)]
+    #[count(id)]
     books: i64,
-    #[sum(Book::PAGES)]
+    #[sum(pages)]
     pages: Option<i64>,
-    #[avg(Book::PAGES)]
+    #[avg(pages)]
     avg_pages: Option<f64>,
-    #[max(Book::TITLE)]
+    #[max(title)]
     last_title: Option<String>,
 }
 
-#[derive(Debug, PartialEq, Aggregate)]
+/// Books per author id, without the authors.
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Book)]
 struct PerAuthorId {
-    #[group_by(Book::AUTHOR_ID)]
+    #[group_by(author_id)]
     author_id: i64,
     #[count]
     rows: i64,
-    #[count_distinct(Book::PAGES)]
+    #[count_distinct(pages)]
     lengths: i64,
-    #[min(Book::PAGES)]
+    #[min(pages)]
     shortest: Option<i32>,
 }
 
-#[derive(Debug, PartialEq, Aggregate)]
+/// Every book in one row.
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Book)]
 struct Totals {
     #[count]
     books: i64,
-    #[sum(Book::PAGES)]
+    #[sum(pages)]
     pages: Option<i64>,
 }
 
 /// Grouped by the author's primary key, so its name reads as is.
-#[derive(Debug, PartialEq, Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Book, inner_join = Author)]
 struct NamedAuthor {
-    #[group_by(Author::ID)]
+    #[group_by(Author::id)]
     id: i64,
-    #[from(Author::NAME)]
+    #[from(Author::name)]
     name: String,
-    #[count(Book::ID)]
+    #[count(id)]
     books: i64,
 }
 
 /// Grouped by a name, which determines no id.
-#[derive(Debug, PartialEq, Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Author)]
 struct IdPerName {
-    #[group_by(Author::NAME)]
+    #[group_by(name)]
     name: String,
-    #[from(Author::ID)]
+    #[from(id)]
     id: i64,
 }
 
-#[query(entity = Book, inner_join = Author, order_by = name desc)]
+#[query(order_by = name desc)]
 fn named_authors() -> Vec<NamedAuthor>;
 
-#[query(entity = Book, inner_join = Author, having = books > $min, order_by = books desc)]
+#[query(having = books > $min, order_by = books desc)]
 fn prolific(min: i64) -> Vec<BooksPerAuthor>;
 
-#[query(entity = Book, inner_join = Author, having = count(Book::id) > $min && sum(Book::pages) >= $pages)]
+#[query(having = count(Book::id) > $min && sum(Book::pages) >= $pages)]
 fn prolific_by_expression(min: i64, pages: i64) -> Vec<BooksPerAuthor>;
 
-#[query(entity = Book, inner_join = Author, having = books > $min && sum(Book::pages) >= $pages, order_by = books desc)]
+#[query(having = books > $min && sum(Book::pages) >= $pages, order_by = books desc)]
 fn prolific_and_long(min: i64, pages: i64) -> Vec<BooksPerAuthor>;
 
-#[query(entity = Book, filter = id > $after, order_by = count() desc, order_by = author_id)]
+#[query(filter = Book::id > $after, order_by = count() desc, order_by = author_id)]
 fn per_author_id_after(after: i64) -> Vec<PerAuthorId>;
 
-#[query(entity = Book, having = min(Book::pages) < 200, order_by = shortest asc)]
+#[query(having = min(Book::pages) < 200, order_by = shortest asc)]
 fn short_shelves() -> Vec<PerAuthorId>;
 
-#[query(entity = Book)]
+/// A field and an aggregate of the base in one `having` condition.
+#[query(having = rows > 1 && max(Book::pages) < 400, order_by = rows desc)]
+fn mixed() -> Vec<PerAuthorId>;
+
+/// A field and an aggregate of the joined table in one `having` condition.
+#[query(having = books > 1 && count_distinct(Author::id) == 1)]
+fn mixed_over_a_join() -> Vec<BooksPerAuthor>;
+
+#[query]
 fn book_totals() -> Totals;
 
-#[query(entity = Book, order_by = author_id, page = $page)]
+#[query(order_by = author_id, page = $page)]
 fn per_author_page(page: Page) -> Vec<PerAuthorId>;
 
 #[query(entity = Book, count, filter = pages is_null)]
@@ -131,50 +147,30 @@ fn pg<R>(q: &Query<R>) -> String {
 }
 
 fn per_author() -> Query<Vec<BooksPerAuthor>> {
-    select::<Book>()
-        .join::<Author>()
-        .inner()
-        .aggregate::<BooksPerAuthor>()
-        .having(BooksPerAuthor::BOOKS.gt(1))
-        .order_by(BooksPerAuthor::BOOKS.desc())
+    select::<BooksPerAuthor>()
+        .having(|r| r.books.gt(1))
+        .order_by(|r| r.books.desc())
         .all()
 }
 
 fn per_author_id() -> Query<Vec<PerAuthorId>> {
-    select::<Book>()
-        .filter(Book::ID.gt(0))
-        .aggregate::<PerAuthorId>()
-        .having(count(Book::ID).ge(1))
-        .having(PerAuthorId::SHORTEST.lt(500))
-        .order_by(PerAuthorId::AUTHOR_ID.asc())
+    select::<PerAuthorId>()
+        .filter(|_| Book::ID.gt(0))
+        .having(|_| count(Book::ID).ge(1))
+        .having(|r| r.shortest.lt(500))
+        .order_by(|r| r.author_id.asc())
         .all()
 }
 
-/// A field handle and an aggregate in one `having` condition and in one
-/// sort key, and the same over a join's source handles.
-fn mixed() -> Query<Vec<PerAuthorId>> {
-    select::<Book>()
-        .aggregate::<PerAuthorId>()
-        .having(PerAuthorId::ROWS.gt(1).and(max(Book::PAGES).lt(400)))
-        .order_by(PerAuthorId::ROWS.gt(count_distinct(Book::PAGES)).desc())
-        .all()
-}
-
-fn mixed_over_a_join() -> Query<Vec<BooksPerAuthor>> {
-    select::<Book>()
-        .join::<Author>()
-        .inner()
-        .aggregate::<BooksPerAuthor>()
-        .having_with(|(_, author)| {
-            BooksPerAuthor::BOOKS
-                .gt(1)
-                .and(count_distinct(author.col(Author::ID)).eq(1))
-        })
+/// A field and an aggregate in one sort key.
+fn sorted_by_an_expression() -> Query<Vec<PerAuthorId>> {
+    select::<PerAuthorId>()
+        .order_by(|r| r.rows.gt(r.lengths).desc())
         .all()
 }
 
 fn totals() -> Query<Totals> {
-    select::<Book>().aggregate::<Totals>().one()
+    select::<Totals>().one()
 }
 
 #[test]
@@ -188,6 +184,7 @@ fn rendered_sql() {
         pg(&prolific_and_long(1, 400)),
         pg(&mixed()),
         pg(&mixed_over_a_join()),
+        pg(&sorted_by_an_expression()),
         pg(&per_author_id_after(0)),
         pg(&short_shelves()),
         pg(&book_totals()),
@@ -340,12 +337,7 @@ fn aggregate_queries_run() {
 
 #[test]
 fn mysql_reads_a_determined_column_in_having_as_its_minimum() {
-    let query = select::<Book>()
-        .join::<Author>()
-        .inner_via(Book::author())
-        .aggregate::<NamedAuthor>()
-        .having_with(|(_, author)| author.col(Author::NAME).ne("x"))
-        .all();
+    let query = select::<NamedAuthor>().having(|r| r.name.ne("x")).all();
     let sql = rupa::sql::render_query(&query, &rupa::MySql)
         .expect("render")
         .sql;
@@ -358,7 +350,7 @@ fn a_grouped_primary_key_determines_its_columns() {
     let db = db();
 
     let named = named_authors().execute(&db).expect("named");
-    let undetermined = select::<Author>().aggregate::<IdPerName>().all();
+    let undetermined = select::<IdPerName>().all();
 
     assert_eq!(
         named
@@ -387,32 +379,4 @@ fn a_having_without_keys_makes_one_group_or_none() {
     assert_eq!(counted, [1, 0]);
     assert_eq!(exist, [true, false]);
     assert_eq!(joined, [1, 0]);
-}
-
-#[test]
-fn an_unscoped_handle_outside_its_struct_is_refused() {
-    let plain = select::<Book>()
-        .order_by(PerAuthorId::ROWS.desc().unscoped())
-        .all();
-    let other = select::<Book>()
-        .aggregate::<Totals>()
-        .order_by(PerAuthorId::ROWS.desc().unscoped())
-        .one();
-    let own = select::<Book>()
-        .aggregate::<PerAuthorId>()
-        .order_by(PerAuthorId::ROWS.desc())
-        .all();
-
-    for refused in [plain.statement(), other.statement()] {
-        assert!(
-            matches!(
-                refused.check_sources(),
-                Err(rupa::SourceError::OutputField { field: "rows" })
-            ),
-            "{refused:?}"
-        );
-    }
-
-    assert!(own.statement().check_sources().is_ok());
-    assert!(plain.execute(&db()).is_err());
 }

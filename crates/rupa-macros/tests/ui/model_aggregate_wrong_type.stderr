@@ -14,3 +14,35 @@ note: required by a bound in `rupa::__macro_support::aggregate_field`
   |
   | pub fn aggregate_field<F, X: ExprOps<Ty = F>>(x: X) -> Expr<F, Agg<InJoin>> {
   |                                      ^^^^^^ required by this bound in `aggregate_field`
+
+error[E0271]: type mismatch resolving `<Expr<i64, Agg<InJoin>> as ExprOps>::Ty == i32`
+  --> tests/ui/model_aggregate_wrong_type.rs:13:56
+   |
+13 | pub struct Counted { #[group_by(name)] name: String, #[count(id)] users: i32 }
+   |                                                        ^^^^^^^^^^^^^^^^^^---
+   |                                                        |                 |
+   |                                                        |                 required by a bound introduced by this call
+   |                                                        expected `i32`, found `i64`
+   |
+note: required by a bound in `rupa::__macro_support::aggregate_field`
+  --> $WORKSPACE/crates/rupa-core/src/model/aggregate.rs
+   |
+   | pub fn aggregate_field<F, X: ExprOps<Ty = F>>(x: X) -> Expr<F, Agg<InJoin>> {
+   |                                      ^^^^^^ required by this bound in `aggregate_field`
+
+error[E0271]: type mismatch resolving `<Expr<Option<i64>, Agg<InJoin>> as ExprOps>::Ty == i64`
+  --> tests/ui/model_aggregate_wrong_type.rs:17:55
+   |
+17 | pub struct Summed { #[group_by(name)] name: String, #[sum(id)] ids: i64 }
+   |                                                       ^^^^^^^^^^^^^^---
+   |                                                       |             |
+   |                                                       |             required by a bound introduced by this call
+   |                                                       expected `i64`, found `Option<i64>`
+   |
+   = note: expected type `i64`
+              found enum `Option<i64>`
+note: required by a bound in `rupa::__macro_support::aggregate_field`
+  --> $WORKSPACE/crates/rupa-core/src/model/aggregate.rs
+   |
+   | pub fn aggregate_field<F, X: ExprOps<Ty = F>>(x: X) -> Expr<F, Agg<InJoin>> {
+   |                                      ^^^^^^ required by this bound in `aggregate_field`
