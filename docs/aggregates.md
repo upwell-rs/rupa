@@ -174,7 +174,11 @@ A query returning a model with aggregate fields (`Vec<M>`, `Option<M>`,
 `entity =` and no joins, which the model declares. In its `filter`,
 `having` and `order_by`, **a bare name is a field of the model, `alias::name`
 a field of a joined part or a join under an alias, `Entity::col` a column of
-the base or of a global join, and a call is an expression**; one condition
+the base or of a global join, and a call is an expression**. A path is read
+by its spelling: when every segment before the column is in lower case, it
+walks the model's handles (`customer::manager::name`); when one is a type
+(a capital, `crate::`, `self::`, `super::`, a leading `::`), it names a
+table, found by type among the base and the global joins; one condition
 may hold all of them (`having = books > $min && sum(Book::pages) >= $pages`).
 `count()`, `count(col)`, `count_distinct`, `sum`, `avg`, `min` and `max`
 build aggregates. A `Paged<M>` result pages the groups. A query returning
