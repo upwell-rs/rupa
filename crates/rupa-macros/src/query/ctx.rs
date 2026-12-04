@@ -52,6 +52,24 @@ pub enum Fields<'a> {
     /// entity that is a source once resolve to a position. Other spellings of
     /// an entity fall back to the lookup by type.
     Known(Ident, Vec<KnownSource>),
+    /// A `#[derive(Model)]`'s join condition.
+    Model(ModelScope<'a>),
+}
+
+/// The names a `#[derive(Model)]`'s join condition reads: a plain field is
+/// a column of the base, a path that starts with one of the model's
+/// aliases walks its handles (`boss::id`, `customer::manager::id`), and
+/// another path is a table among the base and the global joins, found by
+/// type.
+pub struct ModelScope<'a> {
+    /// The model.
+    pub model: &'a Ident,
+    /// Its base table.
+    pub base: &'a syn::Path,
+    /// The rows of the base and the global joins, where a table is found.
+    pub rows: TokenStream,
+    /// The global joins' aliases and the joined fields' names.
+    pub aliases: Vec<&'a Ident>,
 }
 
 /// A source of a joined `#[query]`, in join order.
@@ -78,6 +96,11 @@ pub struct Ctx<'a> {
     /// `#[derive(Aggregate)]` struct, whose fields bare names are, and whose
     /// aggregate calls (`count(..)`, ..) build expressions.
     pub output: Option<TokenStream>,
+    /// A `#[query]` that names no entity, whose rows (an entity or a
+    /// `#[derive(Model)]`) are its return type's: `a::b::field` is a path
+    /// through the rows' handles (`customer::manager::name`), lowered to
+    /// field accesses that rustc checks.
+    pub paths: bool,
 }
 
 /// The aggregate functions an aggregate query's `having` and `order_by`
@@ -92,6 +115,13 @@ pub(crate) fn is_aggregate(path: &syn::Path) -> bool {
 
 impl Ctx<'_> {
     pub(crate) fn param(&mut self, p: &Ident) -> syn::Result<TokenStream> {
+        if let Fields::Model(_) = self.fields {
+            return Err(syn::Error::new(
+                p.span(),
+                "a model's join condition takes no parameters; compare columns, or columns with literals",
+            ));
+        }
+
         let Some(params) = self.params else {
             let ms = respan(self.ms, p.span());
             return Ok(quote_spanned!(p.span()=> #ms::Clone::clone(&#p)));
@@ -116,6 +146,13 @@ impl Ctx<'_> {
 
         match &self.fields {
             Fields::Entity(entity) => Ok(column_path(&quote!(#entity), field)),
+            Fields::Model(scope) => {
+                let (ms, base) = (respan(self.ms, field.span()), scope.base);
+
+                Ok(quote_spanned! {field.span()=>
+                    <#base as #ms::Handles>::fields(#ms::SourceId(0)).#field
+                })
+            }
             Fields::Sources(_) | Fields::Known(..) => Err(syn::Error::new(
                 field.span(),
                 format!("name the field's entity: `Entity::{field}`"),
@@ -186,6 +223,42 @@ impl Ctx<'_> {
                 let index = syn::Index::from(at);
                 let column = column_path(&source.entity, field);
                 Ok(quote_spanned!(field.span()=> #sources.#index.col(#column)))
+            }
+            Fields::Model(scope) => {
+                let ms = respan(self.ms, field.span());
+                let aliased = entity_path.leading_colon.is_none()
+                    && entity_path
+                        .segments
+                        .first()
+                        .is_some_and(|s| scope.aliases.contains(&&s.ident));
+
+                if aliased {
+                    let model = scope.model;
+                    let steps = entity_path.segments.iter().map(|s| &s.ident);
+
+                    return Ok(quote_spanned! {field.span()=>
+                        <#model as #ms::Part>::fields(#ms::SourceId(0)) #(.#steps)* .#field
+                    });
+                }
+
+                let rows = &scope.rows;
+
+                Ok(quote_spanned! {field.span()=>
+                    <#entity_path as #ms::Handles>::fields(#ms::SourceId(const {
+                        #ms::from_source::<#rows, #entity_path, _, _, #ms::Opt>()
+                    }))
+                    .#field
+                })
+            }
+            Fields::Entity(rows)
+                if self.paths && path_key(&quote!(#rows)) != path_key(&quote!(#entity_path)) =>
+            {
+                let ms = respan(self.ms, field.span());
+                let steps = entity_path.segments.iter().map(|s| &s.ident);
+
+                Ok(quote_spanned! {field.span()=>
+                    <#rows as #ms::Part>::fields(#ms::SourceId(0)) #(.#steps)* .#field
+                })
             }
             Fields::Entity(entity) if self.output.is_some() => {
                 if path_key(&quote!(#entity)) != path_key(&quote!(#entity_path)) {
@@ -377,7 +450,9 @@ impl Ctx<'_> {
         self.param(p)?;
 
         Ok(match &self.fields {
-            Fields::Entity(_) => quote_spanned!(p.span()=> #ms::Filter::condition(&#p)),
+            Fields::Entity(_) | Fields::Model(_) => {
+                quote_spanned!(p.span()=> #ms::Filter::condition(&#p))
+            }
             Fields::Known(sources, _) | Fields::Sources(sources) => {
                 quote_spanned!(p.span()=> #ms::JoinFilter::condition_over(&#p, &#sources))
             }

@@ -3,9 +3,11 @@
 use crate::cursor::SourceKeys;
 use crate::entity::Relation;
 use crate::error::ResultError;
+use crate::expr::IntoExpr;
 use crate::ir::{ColumnRef, ExprNode, FromClause, Join, JoinKind, Select, SourceId, TableRef};
 use crate::join::{Admits, JoinOnto, PartOf, Rel};
 use crate::row::Row;
+use crate::scope::WithinJoin;
 
 use super::traits::Part;
 
@@ -207,6 +209,18 @@ where
     let _ = rel;
 
     S::on(SourceId(new))
+}
+
+/// A join condition written in a model (`on <condition>`), over its
+/// sources numbered from its base; never an aggregate. Generated code's;
+/// not public API.
+#[doc(hidden)]
+pub fn join_on<M, C>(cond: C) -> ExprNode
+where
+    M: Part,
+    C: IntoExpr<bool, Scope: WithinJoin<M::Base>>,
+{
+    cond.into_node()
 }
 
 /// The source, of the rows `T` (the base and the global joins, an `Option`

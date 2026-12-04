@@ -52,6 +52,7 @@ pub fn on(input: TokenStream) -> syn::Result<TokenStream> {
         params: None,
         used: BTreeSet::new(),
         output: None,
+        paths: false,
     };
     let cond = ctx.cond(&expr)?;
     Ok(condition_closure(&ms, &sources, &cond))

@@ -1,0 +1,28 @@
+error[E0609]: no field `nmae` on type `BriefFields`
+  --> tests/ui/query_model_no_field.rs:15:27
+   |
+15 | #[query(filter = manager::nmae == $name)]
+   |                           ^^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+15 - #[query(filter = manager::nmae == $name)]
+15 + #[query(filter = manager::name == $name)]
+   |
+
+error[E0609]: no field `manger` on type `ManagedFields`
+  --> tests/ui/query_model_no_field.rs:18:18
+   |
+18 | #[query(filter = manger::name == $name)]
+   |                  ^^^^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+18 | #[query(filter = manager::name == $name)]
+   |                     +
+
+error[E0609]: no field `first` on type `ModelColumn<String>`
+  --> tests/ui/query_model_no_field.rs:21:35
+   |
+21 | #[query(order_by = manager::name::first)]
+   |                                   ^^^^^ unknown field

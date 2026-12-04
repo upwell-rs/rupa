@@ -1,0 +1,33 @@
+error[E0609]: no field `idd` on type `BriefFields`
+  --> tests/ui/model_on_no_field.rs:13:56
+   |
+13 | pub struct Boss { name: String, #[left_join(on = boss::idd == manager_id)] boss: Option<Brief> }
+   |                                                        ^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+13 - pub struct Boss { name: String, #[left_join(on = boss::idd == manager_id)] boss: Option<Brief> }
+13 + pub struct Boss { name: String, #[left_join(on = boss::id == manager_id)] boss: Option<Brief> }
+   |
+
+error[E0609]: no field `nam` on type `UserFields`
+  --> tests/ui/model_on_no_field.rs:17:32
+   |
+17 | pub struct Peer { #[from(peer::nam)] peer_name: String }
+   |                                ^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+17 | pub struct Peer { #[from(peer::name)] peer_name: String }
+   |                                   +
+
+error[E0609]: no field `nme` on type `UserFields`
+  --> tests/ui/model_on_no_field.rs:16:59
+   |
+16 | #[model(entity = User, inner_join = User as peer on peer::nme == name)]
+   |                                                           ^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+16 | #[model(entity = User, inner_join = User as peer on peer::name == name)]
+   |                                                            +

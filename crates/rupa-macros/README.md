@@ -38,17 +38,25 @@ marker trait impl (`CanGet`, `CanInsert`, `CanUpdateColumns`, `CanDelete`).
 usually on input structs (`#[insertable(entity = Book)]`); inserting through
 one also needs `insert`. The `Entity` derive's docs hold the full table.
 
-`#[derive(Entity)]` and `table!` also emit a hidden handle struct,
+`#[derive(Entity)]` and `table!` also emit a handle struct,
 `{Entity}Fields`, with one field per column, which `#[derive(Model)]`
 resolves its field names through: a misspelled column is rustc's own
-`no field` error. A model (see the derive's docs and
+`no field` error. It sits in an anonymous `const _` block, so it adds no
+name to the module and is reached only as `<Entity as Handles>::Fields`;
+a model's own handle struct is emitted the same way. A model (see the derive's docs and
 [docs/design/joins.md](../../docs/design/joins.md)) reads columns of its
 base and of global joins, and whole entities or nested models joined to
 one of its fields, in one `SELECT`; `select::<Model>()` builds it, and its
 closures read the model's handles (`|o| o.customer.name.eq("Ada")`).
 Aggregate fields (`#[count]`, `#[sum(Line::qty)]`, ..) group the select by
 the keys of the tables its other fields read, or by its `#[group_by]`
-fields, and `having` takes them.
+fields, and `having` takes them. A join may be `on` a condition, whose
+paths walk the model's aliases (`boss::id`) or name a table by type, and
+`#[from(alias::column)]` reads a global join's alias. A `#[query]` without `entity = ..`
+reads the model its return type names (`-> Vec<Summary>`): a path through
+its joins (`customer::manager::name`) lowers to field accesses on the
+handle structs, so rustc reports a misspelled step, and `having` takes the
+model's aggregate fields.
 
 Several `#[id]` fields (up to four) make a composite key: `Entity::Id` is the
 tuple of their types in field order, and `get`, keyed writes and by-id

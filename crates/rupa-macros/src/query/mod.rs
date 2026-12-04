@@ -167,10 +167,10 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
     } else {
         let entity = match (&attr.entity, &shape) {
             (Some(e), _) => e.clone(),
-            (None, _) if attr.having.is_some() || attr.count.is_some() => {
+            (None, _) if attr.count.is_some() => {
                 return Err(syn::Error::new(
                     sig.result_span,
-                    "a query with `having` or `count` names the entity it reads with `entity = Type`",
+                    "a query with `count` names the entity it reads with `entity = Type`",
                 ));
             }
             (None, Shape::Rows { entity }) => (**entity).clone(),
@@ -199,11 +199,18 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
             params: Some(&sig.params),
             used: BTreeSet::new(),
             output: None,
+            paths: attr.entity.is_none(),
         };
         let mut b = quote!(#ms::select::<#entity>());
+        let rows_named = attr.entity.is_none();
+
         if let Some(f) = &attr.filter {
             let c = ctx.cond(f)?;
-            b = quote!(#b.filter(#c));
+
+            b = match rows_named {
+                true => quote!(#ms::QueryFilter::query_filter(#b, #c)),
+                false => quote!(#b.filter(#c)),
+            };
         }
 
         let row = match &shape {
@@ -214,14 +221,18 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
         let grouped = matches!(shape, Shape::Rows { .. }) && attr.count.is_none();
 
         b = match (&attr.having, grouped) {
-            (Some(_), true) => quote!(#b.aggregate::<#row>()),
-            (None, true) => quote!(<#row as #ms::RowsOf<_, _>>::rows(#b)),
+            (Some(_), true) if !rows_named => quote!(#b.aggregate::<#row>()),
+            (_, true) => quote!(<#row as #ms::RowsOf<_, _>>::rows(#b)),
             (_, false) => b,
         };
 
         if let Some(h) = &attr.having {
             let c = ctx.cond(h)?;
-            b = quote!(#b.having(#c));
+
+            b = match rows_named {
+                true => quote_spanned!(h.span()=> #ms::QueryHaving::query_having(#b, #c)),
+                false => quote!(#b.having(#c)),
+            };
         }
 
         if let Some(span) = attr.count {

@@ -135,6 +135,20 @@ pub fn derive_updatable(input: TokenStream) -> TokenStream {
 /// fn raw_by_email(email: &str) -> Vec<User>;
 /// ```
 ///
+/// Without `entity = Type`, the rows are the return type's: an entity, or
+/// a `#[derive(Model)]` struct, whose joins and aggregates the query reads
+/// as `select::<Model>()` does. A path names a field through the model's
+/// joins (`customer::manager::name`), and rustc checks each step as a
+/// field access; `having` takes the model's aggregate fields:
+///
+/// ```ignore
+/// #[query(filter = customer::manager::name == $boss, order_by = when desc)]
+/// fn under(boss: &str) -> Vec<Summary>;
+///
+/// #[query(having = lines > 2, order_by = lines desc)]
+/// fn busy() -> Vec<OrderTotals>;
+/// ```
+///
 /// A function returning `impl Iterator` or `impl Stream` streams: its
 /// result is `Query<impl Iterator<Item = ..>>` (or `Stream`), and
 /// `.execute(&tx)` reads it as the caller goes. The entity is the item
@@ -380,9 +394,10 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 ///
 /// - `#[model(entity = Base)]` names the table the rows come from: an
 ///   `Entity` or a `rupa::table!` marker. `inner_join = Table [as alias]
-///   [via Entity::relation]` and `left_join = ..` join further tables, as
-///   `#[query]` does; they bring columns into reach of `#[from(..)]` and
-///   never become fields. An alias makes a handle field of that name.
+///   [via Entity::relation | on <condition>]` and `left_join = ..` join
+///   further tables, as `#[query]` does; they bring columns into reach of
+///   `#[from(..)]` and never become fields. An alias makes a handle field
+///   of that name, which `#[from(alias::column)]` reads.
 /// - A field without an attribute is the base's column of the same name,
 ///   `#[from(column)]` another of its columns. `#[from(Table::column)]`
 ///   reads a column of the base or a global join, found by type;
@@ -390,9 +405,10 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 ///   left-joined table is an `Option`.
 /// - `#[inner_join]` and `#[left_join]` fill the field with a whole entity
 ///   or a nested model joined to the base or a global join, through the
-///   one declared relation or `via = Entity::relation`. The join is
-///   to-one: the earlier table holds the reference, so a field is one row,
-///   and a self-relation (`via = User::manager`) has one direction. A
+///   one declared relation, `via = Entity::relation`, or `on = <condition>`.
+///   The join is to-one: the earlier table holds the reference, so a field
+///   is one row, and a self-relation (`via = User::manager`) has one
+///   direction. A
 ///   left-joined field is an `Option`: `None` when the join finds no match,
 ///   or when a table the nested model joins inner is missing.
 /// - `#[count]` (every row), `#[count(column)]`, `#[count_distinct(..)]`,
@@ -415,6 +431,21 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 ///
 ///   `#[group_by(column)]` reads a column and groups by it; with one, the
 ///   model groups by its `#[group_by]` fields only.
+/// - A join condition (`on`) reads a plain field as a column of the base,
+///   a path that starts with an alias (a global join's, or a joined
+///   field's name) through the model's handles (`boss::id`), and another
+///   path as a table among the base and the global joins, found by type
+///   (`Order::id`). It takes no `$param` and no aggregate:
+///
+///   ```ignore
+///   #[derive(Model)]
+///   #[model(entity = Order, inner_join = User as buyer on buyer::id == user_id)]
+///   struct Bought {
+///       id: i64,
+///       #[from(buyer::name)] buyer_name: String,
+///       #[left_join(on = boss::id == reviewer)] boss: Option<Brief>,
+///   }
+///   ```
 /// - `select::<Model>()` returns a `ModelSelect`, whose `filter`, `having`
 ///   and `order_by` closures receive the model's handles: `o.when`,
 ///   `o.customer.name`, an alias's `o.order.id`, an aggregate's `o.lines`.

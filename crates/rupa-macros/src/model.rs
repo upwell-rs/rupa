@@ -1,7 +1,7 @@
 //! Parsing shared by all derives: the struct, its fields, and the attributes
 //! `#[id]`, `#[column(..)]` and `#[rupa(crate = ..)]`.
 
-use proc_macro2::{Span, TokenStream};
+use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{
@@ -291,6 +291,32 @@ pub fn const_ident(field: &Ident) -> Ident {
     let name = field.to_string();
 
     Ident::new(&name.trim_start_matches("r#").to_uppercase(), field.span())
+}
+
+/// The name of `owner`'s handle struct, which an entity's and a model's
+/// derive both emit inside an anonymous `const _` block: the one place it
+/// is spelled. Code outside that block reaches it only through
+/// `<Owner as Handles>::Fields` or `<Owner as Part>::Fields`.
+///
+/// It is `{Owner}Fields`, unless `user`, the user's tokens the block
+/// holds (field types, joined tables), name a `{Owner}Fields`: the struct
+/// would shadow that type, so it takes the reserved `__{Owner}Fields`.
+pub fn handles_ident(owner: &Ident, user: TokenStream) -> Ident {
+    let name = quote::format_ident!("{owner}Fields", span = owner.span());
+
+    match mentions(user, &name) {
+        true => quote::format_ident!("__{owner}Fields", span = owner.span()),
+        false => name,
+    }
+}
+
+/// Whether `tokens` contain the identifier `name`, at any depth.
+fn mentions(tokens: TokenStream, name: &Ident) -> bool {
+    tokens.into_iter().any(|tree| match tree {
+        TokenTree::Ident(ident) => ident == *name,
+        TokenTree::Group(group) => mentions(group.stream(), name),
+        TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+    })
 }
 
 /// The typed `Column` handle of `entity`'s field `field`: its constant.

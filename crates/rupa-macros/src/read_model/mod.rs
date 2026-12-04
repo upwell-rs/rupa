@@ -10,5 +10,5 @@ use syn::DeriveInput;
 use parse::ReadModel;
 
 pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
-    Ok(ReadModel::parse(input)?.expand())
+    ReadModel::parse(input)?.expand()
 }
