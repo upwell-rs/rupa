@@ -436,7 +436,11 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
 ///   }
 ///   ```
 ///   A condition reads the sources joined up to its own: a table or an
-///   alias joined later fails to compile.
+///   alias joined later fails to compile. A joined field's condition that
+///   walks into the field's own nested joins (`boss::manager::id` in
+///   `boss`'s) reads a source joined after it, and fails at run time,
+///   before the query reaches the database, with
+///   `RenderError::UnknownSource`.
 /// - `select::<Model>()` returns a `ModelSelect`, whose `filter`, `having`
 ///   and `order_by` closures receive the model's handles: `o.when`,
 ///   `o.customer.name`, an alias's `o.order.id`, an aggregate's `o.lines`.

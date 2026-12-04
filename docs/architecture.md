@@ -799,7 +799,7 @@ the primary key of every source the projection reads outside an aggregate,
 or the column itself for a table without one, which `check_sources`
 accepts through functional dependence. `Keyset::of_sources` over such a
 select takes aggregate sort keys from the projection and requires every
-grouping key fixed, as `of_groups` does for a grouped struct.
+grouping key fixed, so a page of groups resumes after the last group.
 
 ## Pages
 

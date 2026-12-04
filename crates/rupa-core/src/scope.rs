@@ -66,6 +66,7 @@ pub struct InJoin;
 /// (`r.rows.gt(2).and(Order::STATUS.eq(..))` in a model's closure). A join
 /// whose first source is `E` accepts it ([`WithinJoin<E>`](WithinJoin)); a
 /// join from another table refuses it, as it refuses the plain column.
+#[derive(Debug, Clone, Copy)]
 pub struct InJoinWith<E>(PhantomData<fn() -> E>);
 
 /// Combines two scopes: the scope of an expression with operands of scopes
