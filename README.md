@@ -360,6 +360,9 @@ RUPA_TEST_POSTGRES=15-alpine RUPA_TEST_MYSQL=8.0 cargo nextest run --workspace -
 ## Benchmarks
 
 `cargo bench -p rupa-bench`; see [`docs/benchmarks.md`](docs/benchmarks.md).
+The performance goal (no more work than hand-written driver code, without
+giving up API usability) is in
+[`docs/design/performance.md`](docs/design/performance.md).
 
 ## Status
 
