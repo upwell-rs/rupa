@@ -1,17 +1,106 @@
-//! Capability derives. Each emits exactly one trait impl (plus, on companion
-//! structs, compile-time checks against the entity's fields).
+//! Entity capabilities: which statements an entity's table supports.
 //!
-//! On an entity (`#[derive(Entity, Insertable)] struct User`), the impl is
-//! `Insertable<User> for User`. On a companion struct
-//! (`#[insertable(entity = User)] struct NewUser`) it is
-//! `Insertable<User> for NewUser`, and every field is checked to exist on
-//! `User` with the same type.
+//! The `get`, `insert`, `update_columns` and `delete` options of
+//! `#[entity(..)]` each emit one marker trait impl on the entity
+//! ([`EntityCapabilities`]). The write-shape derives, `Insertable` and
+//! `Updatable`, are the capabilities a separate value brings for an entity:
+//! each emits exactly one trait impl (plus, on companion structs,
+//! compile-time checks against the entity's fields). A shape says what a
+//! write looks like; inserting through one also needs the entity's `insert`
+//! capability.
+//!
+//! On a companion struct (`#[insertable(entity = User)] struct NewUser`) the
+//! impl is `Insertable<User> for NewUser`, and every field is checked to
+//! exist on `User` with the same type. On an entity
+//! (`#[derive(Entity, Insertable)] struct User`), it is
+//! `Insertable<User> for User`: the whole row.
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
-use syn::{DeriveInput, Path};
+use syn::meta::ParseNestedMeta;
+use syn::spanned::Spanned;
+use syn::{DeriveInput, Ident, Path};
 
 use crate::model::{self, Field, column_path, option_inner};
+
+/// One entity capability: its `#[entity(..)]` option and its trait.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntityCapability {
+    Get,
+    Insert,
+    UpdateColumns,
+    Delete,
+}
+
+impl EntityCapability {
+    const ALL: [Self; 4] = [Self::Get, Self::Insert, Self::UpdateColumns, Self::Delete];
+
+    fn option(self) -> &'static str {
+        match self {
+            Self::Get => "get",
+            Self::Insert => "insert",
+            Self::UpdateColumns => "update_columns",
+            Self::Delete => "delete",
+        }
+    }
+
+    fn trait_name(self) -> &'static str {
+        match self {
+            Self::Get => "CanGet",
+            Self::Insert => "CanInsert",
+            Self::UpdateColumns => "CanUpdateColumns",
+            Self::Delete => "CanDelete",
+        }
+    }
+}
+
+/// The capabilities an entity grants, each with the span of its option.
+#[derive(Default)]
+pub(crate) struct EntityCapabilities(Vec<(EntityCapability, Span)>);
+
+impl EntityCapabilities {
+    /// Records `m` if it is a capability option; `false` leaves it to the
+    /// caller. A capability is a bare flag, given at most once.
+    pub(crate) fn parse(&mut self, m: &ParseNestedMeta<'_>) -> syn::Result<bool> {
+        let Some(capability) = EntityCapability::ALL
+            .into_iter()
+            .find(|c| m.path.is_ident(c.option()))
+        else {
+            return Ok(false);
+        };
+
+        if !m.input.is_empty() && !m.input.peek(syn::Token![,]) {
+            return Err(m.error(format!(
+                "`{}` is a flag and takes no value",
+                capability.option()
+            )));
+        }
+
+        if self.0.iter().any(|(c, _)| *c == capability) {
+            return Err(m.error(format!("`{}` is given twice", capability.option())));
+        }
+
+        self.0.push((capability, m.path.span()));
+
+        Ok(true)
+    }
+
+    /// One `impl Can* for #ident {}` per granted capability, spanned at its
+    /// option.
+    pub(crate) fn impls(&self, ms: &TokenStream, ident: &Ident) -> TokenStream {
+        self.0
+            .iter()
+            .map(|(c, span)| {
+                let name = Ident::new(c.trait_name(), *span);
+
+                quote_spanned!(*span=> impl #ms::#name for #ident {})
+            })
+            .collect()
+    }
+}
+
+/// The capability options, for `#[entity(..)]`'s unknown-option error.
+pub(crate) const OPTIONS: &str = "`get`, `insert`, `update_columns`, `delete`";
 
 /// A field's `(column name, encoded value)` pair, for entity `entity`.
 fn assignment(entity: &TokenStream, f: &Field, value: TokenStream) -> TokenStream {
@@ -39,40 +128,6 @@ fn checked_assignment(
 fn field_check(ms: &TokenStream, entity: &Path, f: &Field, ty: &syn::Type) -> TokenStream {
     let c = column_path(&quote!(#entity), &f.ident);
     quote_spanned!(f.span()=> #ms::assert_field_type::<#ty, _>(&#c);)
-}
-
-pub fn gettable(input: DeriveInput) -> syn::Result<TokenStream> {
-    model::reject_generics(&input, "Gettable")?;
-    let ms = model::support_path(&input)?;
-    if let Some(p) = model::companion_entity(&input, "gettable")? {
-        return Err(syn::Error::new_spanned(
-            p,
-            "Gettable projections (`entity = ..`) are not supported yet",
-        ));
-    }
-
-    let ident = &input.ident;
-    Ok(quote!(impl #ms::Gettable<#ident> for #ident {}))
-}
-
-pub fn deletable(input: DeriveInput) -> syn::Result<TokenStream> {
-    model::reject_generics(&input, "Deletable")?;
-    let ms = model::support_path(&input)?;
-    if let Some(p) = model::companion_entity(&input, "deletable")? {
-        return Err(syn::Error::new_spanned(
-            p,
-            "Deletable on companion structs (`entity = ..`) is not supported yet",
-        ));
-    }
-
-    let ident = &input.ident;
-    Ok(quote! {
-        impl #ms::Deletable<#ident> for #ident {
-            fn delete_key(&self) -> #ms::Vec<#ms::Value> {
-                #ms::key_of(self)
-            }
-        }
-    })
 }
 
 /// The entity inserts itself; generated columns are left to the database.

@@ -275,9 +275,8 @@ writes through input structs like an entity does: an `Insertable`
 (`#[updatable(entity = Accounts)]`) is applied with `update::<Accounts>()
 .apply(..)` and a filter. Keyed writes, `update::<T>().one(..)` with an
 `#[id]` patch, `delete::<T>().one(..)` and `by_id(..)`, key on the entity's
-`Id` type, so they stay on entities. It implements `Updatable` and `Deletable` for itself, so it
-writes through `set`, `set_expr` and filters; applying the marker itself
-assigns nothing, and rendering refuses the empty update. `Table::of::<Accounts>()` equals the literal
+`Id` type, so they stay on entities. The marker has the `insert`, `update_columns` and `delete`
+capabilities, so it also writes through `set`, `set_expr` and filters. `Table::of::<Accounts>()` equals the literal
 `Table::named(..)` and `ColumnDef::new(..)` definitions, and so does its
 checksum.
 
@@ -295,7 +294,8 @@ update::<Accounts>().one(&AccountRow { nick: Some("anon".into()), ..row })
 ```
 
 The macro then emits a struct `AccountRow` with the fields, the derives
-`Entity`, `Gettable`, `Insertable`, `Updatable` and `Deletable`, the field
+`Entity` with every capability (`get`, `insert`, `update_columns`, `delete`), the
+`Insertable` and `Updatable` derives on the row itself, the field
 attributes and docs, and `type Accounts = AccountRow;`. Other derives are the
 row's to choose: a `#[derive(..)]` on the table (`Debug`, `Clone`, `Serialize`,
 ..) is forwarded to the row, and the plain form refuses one.

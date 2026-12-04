@@ -1,8 +1,10 @@
 //! Derive macros for RUPA. Use them through the `rupa` crate.
 //!
-//! - `#[derive(Entity)]`: table mapping (`Entity`, `FromRow`). No write surface.
-//! - `#[derive(Gettable)]`, `#[derive(Insertable)]`, `#[derive(Updatable)]`,
-//!   `#[derive(Deletable)]`: one capability impl each, opted into per entity.
+//! - `#[derive(Entity)]`: table mapping (`Entity`, `FromRow`), and the
+//!   capabilities named in `#[entity(..)]`. No read-by-id or write surface
+//!   without them.
+//! - `#[derive(Insertable)]`, `#[derive(Updatable)]`: write shapes, one trait
+//!   impl each. Inserting needs a shape and the entity's `insert` capability.
 //!
 //! - `table!`: a typed table snapshot with no row type (`Relation`).
 //!
@@ -51,6 +53,10 @@ fn run(
 /// ```
 ///
 /// - `#[entity(table = "..", schema = "..")]`: the table is required, never inferred.
+/// - `#[entity(get, insert, update_columns, delete)]`: the entity
+///   capabilities, each a flag implementing one marker trait on the entity
+///   (table below). Without them the entity can be selected, but not
+///   fetched by id or written.
 /// - `#[id]` / `#[id(generated)]`: the id field. Several `#[id]` fields (up
 ///   to four) make a composite key, `Entity::Id = (A, B, ..)` in field order;
 ///   a composite key is never generated.
@@ -63,39 +69,52 @@ fn run(
 /// - `#[column(scalar)]` / `#[column(json)]`: override the inferred column kind.
 /// - `#[column(generated)]`: the database supplies the value; skipped by
 ///   entity-level inserts and updates.
+///
+/// Each entity capability and each write-shape derive has one meaning:
+///
+/// | declared | means |
+/// |---|---|
+/// | `#[entity(get)]` (`CanGet`) | rows may be fetched by id: `get::<E>(&id)`, `#[query(get)]` |
+/// | `#[entity(insert)]` (`CanInsert`) | the table may be inserted into, through any `Insertable<E>` shape: `insert::<E>()`, upserts, `#[query(insert)]`, `#[query(upsert)]` |
+/// | `#[entity(update_columns)]` (`CanUpdateColumns`) | columns may be set without a shape: `update::<E>().set(..)` / `.set_expr(..)`, an upsert's `do_update` / `do_update_set` |
+/// | `#[entity(delete)]` (`CanDelete`) | rows may be deleted: by id, by entity value or filtered; `#[query(delete)]` |
+/// | `#[derive(Insertable)]` + `#[insertable(entity = E)]` | the struct is an insert shape for `E` |
+/// | `#[derive(Insertable)]` on `E` | `E` is an insert shape for itself: whole rows, id included unless generated |
+/// | `#[derive(Updatable)]` + `#[updatable(entity = E)]` | the struct is a patch for `E`: by its `#[id]` fields, or applied to a filter |
+/// | `#[derive(Updatable)]` on `E` | `E` is an update shape for itself: whole rows written back by id |
+///
+/// Inserting needs both a shape and `insert`. Updating through a shape
+/// (`update::<E>().one(&patch)`, `.apply(&patch)`, `#[query(update)]`) needs
+/// only the shape: declaring it is the opt-in to the columns it writes.
 #[proc_macro_derive(Entity, attributes(entity, id, column, rupa))]
 pub fn derive_entity(input: TokenStream) -> TokenStream {
     run(input, entity::derive)
 }
 
-/// `impl Gettable<Self> for Self`: allows `get::<Self>(&id)`.
-#[proc_macro_derive(Gettable, attributes(gettable, id, column, rupa))]
-pub fn derive_gettable(input: TokenStream) -> TokenStream {
-    run(input, capability::gettable)
-}
-
-/// On an entity: `impl Insertable<Self> for Self` (generated columns skipped).
-/// On a struct with `#[insertable(entity = E)]`: `impl Insertable<E> for Self`,
-/// checking that each field exists on `E` with the same type, and that every
-/// non-nullable, non-generated field of `E` is present.
+/// An insert shape. On a struct with `#[insertable(entity = E)]`:
+/// `impl Insertable<E> for Self`, checking that each field exists on `E` with
+/// the same type, and that every non-nullable, non-generated field of `E` is
+/// present. On an entity: `impl Insertable<Self> for Self`, the whole row
+/// (generated columns skipped).
+///
+/// A shape does not make the table writable: inserting through it also needs
+/// `#[entity(insert)]` on `E`.
 #[proc_macro_derive(Insertable, attributes(insertable, id, column, rupa))]
 pub fn derive_insertable(input: TokenStream) -> TokenStream {
     run(input, capability::insertable)
 }
 
-/// On an entity: `impl Updatable<Self> for Self`, a full update by id.
-/// On a patch struct with `#[updatable(entity = E)]`: `impl Updatable<E> for Self`.
-/// Patch fields are `Option<_>` (`None` = unchanged); an `#[id]` field makes
-/// the patch target one row, without one it applies to a filter.
+/// An update shape. On a patch struct with `#[updatable(entity = E)]`:
+/// `impl Updatable<E> for Self`. Patch fields are `Option<_>` (`None` =
+/// unchanged); an `#[id]` field makes the patch target one row, without one
+/// it applies to a filter. On an entity: `impl Updatable<Self> for Self`, the
+/// whole row written back by id.
+///
+/// Updating through a shape needs no entity capability; setting columns
+/// without one (`set`, `set_expr`) needs `#[entity(update_columns)]`.
 #[proc_macro_derive(Updatable, attributes(updatable, id, column, rupa))]
 pub fn derive_updatable(input: TokenStream) -> TokenStream {
     run(input, capability::updatable)
-}
-
-/// `impl Deletable<Self> for Self`: allows deleting rows of this entity.
-#[proc_macro_derive(Deletable, attributes(deletable, id, column, rupa))]
-pub fn derive_deletable(input: TokenStream) -> TokenStream {
-    run(input, capability::deletable)
 }
 
 /// A sans-IO query from a declared signature: `fn f(args) -> R;` becomes
@@ -302,16 +321,17 @@ pub fn on(input: TokenStream) -> TokenStream {
 /// `#[rupa(crate = path)]` before the marker names the crate root generated
 /// code uses, as on the derives.
 ///
-/// The marker implements `Updatable` and `Deletable` for itself, with nothing
-/// to apply and no row key: `update::<Accounts>()` and `delete::<Accounts>()`
-/// write through `set` calls and filters, and `#[derive(Insertable)]` input
-/// structs can target it. It has no row to read, so selects, `get`,
+/// The marker has the `insert`, `update_columns` and `delete` capabilities:
+/// `update::<Accounts>()` and `delete::<Accounts>()` write through `set`
+/// calls and filters, and `#[derive(Insertable)]` input structs can target
+/// it. It has no row to read, so selects, `get`,
 /// `update(..).one(..)` and `delete(..).one(..)` need an `Entity`. A
 /// `references` target must have exactly one id of the field's SQL type.
 ///
 /// With `as Row` the macro instead emits a struct `Row` with the fields (at
-/// the table's visibility), the `Entity`, `Gettable`, `Insertable`, `Updatable`
-/// and `Deletable` derives, and `type Marker = Row;`: one type, with selects,
+/// the table's visibility), the `Entity` derive with every capability,
+/// the `Insertable` and `Updatable` derives on the row itself, and
+/// `type Marker = Row;`: one type, with selects,
 /// `get` and keyed writes. Use it to read rows in a data-shifting migration;
 /// plain snapshots stay a zero-sized marker. It needs at least one `#[id]`;
 /// several make a composite key, as on the derive. `references` accepts a

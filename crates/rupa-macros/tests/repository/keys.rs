@@ -7,16 +7,16 @@ use rupa::{BytesTooLong, KeyError, TooLong, VarBinary, VarChar};
 
 use super::*;
 
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
-#[entity(table = "stacks")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "stacks", get, insert, delete)]
 pub struct Stack {
     #[id]
     name: String,
     title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
-#[entity(table = "blobs")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "blobs", get, insert, delete)]
 pub struct Blob {
     #[id]
     digest: VarBinary<4>,
@@ -24,9 +24,9 @@ pub struct Blob {
 }
 
 /// Direct use of `rupa-core`, with no facade in the generated paths.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
 #[rupa(crate = rupa::core)]
-#[entity(table = "handles")]
+#[entity(table = "handles", get, insert, delete)]
 pub struct Handle {
     #[id]
     name: VarChar<8>,
@@ -184,8 +184,8 @@ fn core_lookups_take_borrowed_keys_without_the_facade() {
 }
 
 /// A setting keyed by its stack and its own key.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Deletable)]
-#[entity(table = "entries")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "entries", get, insert, delete)]
 pub struct Entry {
     #[id]
     stack: VarChar<8>,

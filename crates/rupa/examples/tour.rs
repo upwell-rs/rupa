@@ -2,7 +2,7 @@
 //!
 //! Run with: `cargo run -p rupa --example tour`
 //!
-//! - Entities and capabilities, derived; typed insert and patch structs.
+//! - Entities with their capabilities; typed insert and patch structs.
 //! - Queries built with the typed builder: plain values, no IO.
 //! - The same query rendered to Postgres SQL with bound parameters...
 //! - ...and executed by the in-memory backend, which never sees SQL.
@@ -27,10 +27,11 @@ struct Prefs {
     beta: bool,
 }
 
-/// Each capability is opted into: this entity can be fetched by id,
-/// inserted, updated and deleted.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
-#[entity(table = "users", schema = "app")]
+/// Each entity capability is opted into: rows can be fetched by id, inserted
+/// and deleted. Writes go through the shapes below; `Updatable` on the
+/// entity itself also lets a whole row be written back by id.
+#[derive(Debug, Clone, PartialEq, Entity, Updatable)]
+#[entity(table = "users", schema = "app", get, insert, delete)]
 struct User {
     #[id(generated)] // the database assigns it; inserts leave it out
     id: i64,
@@ -90,7 +91,8 @@ trait UserRepository: Send + Sync {
     ) -> Result<Vec<User>, rupa::DatabaseError>;
 }
 
-/// An entity with no capabilities: `insert::<AuditLog>()` would not compile.
+/// An entity with no capabilities: `get::<AuditLog>(..)`,
+/// `insert::<AuditLog>()` and `delete::<AuditLog>()` would not compile.
 #[derive(Debug, Entity)]
 #[entity(table = "audit_log")]
 #[allow(dead_code)]

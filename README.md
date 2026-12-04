@@ -10,7 +10,8 @@ and any driver.
 - **Values are always bound parameters**, including inside your own DSL
   functions.
 - **Nothing is generated that you didn't opt into.** An entity has no
-  insert, update or delete surface until you derive it.
+  read-by-id, insert, update or delete surface until its `#[entity(..)]`
+  grants the capability, and writes go through the shapes you declare.
 - **A query means the same thing on every backend.** Where engines differ,
   RUPA writes SQL that reproduces Postgres' semantics. A shared conformance
   suite checks this on every backend.
@@ -18,8 +19,8 @@ and any driver.
 ```rust
 use rupa::prelude::*;
 
-#[derive(Entity, Gettable, Insertable, Updatable, Deletable)]
-#[entity(table = "users", schema = "app")]
+#[derive(Entity)]
+#[entity(table = "users", schema = "app", get, insert, delete)]   // the entity's capabilities
 struct User {
     #[id(generated)] id: i64,
     email: String,
@@ -27,9 +28,13 @@ struct User {
     prefs: Prefs,                       // Serialize + Deserialize: a JSON column
 }
 
-#[derive(Insertable)]
+#[derive(Insertable)]                   // a write shape: what an insert sets
 #[insertable(entity = User)]
 struct NewUser { email: String, prefs: Prefs }
+
+#[derive(Updatable)]                    // a patch: `None` leaves a column as it is
+#[updatable(entity = User)]
+struct UserPatch { #[id] id: i64, nickname: Option<Option<String>> }
 
 #[repository]                           // dyn-compatible: inject Arc<dyn UserRepository>
 pub trait UserRepository: Send + Sync {
@@ -41,6 +46,9 @@ pub trait UserRepository: Send + Sync {
 
     #[query(insert, returning)]
     async fn create(&self, user: &NewUser) -> Result<User, rupa::DatabaseError>;
+
+    #[query(update)]
+    async fn rename(&self, patch: &UserPatch) -> Result<bool, rupa::DatabaseError>;
 }
 
 let db = PgPool::connect(&DbConfig::new("postgres://app@localhost/app")).await?;   // a pool
@@ -94,7 +102,7 @@ impl UserRepository for FakeUsers {
         Ok(self.0.iter().find(|u| u.email == email).cloned())
     }
 
-    // `search` and `create` alike
+    // `search`, `create` and `rename` alike
 }
 ```
 

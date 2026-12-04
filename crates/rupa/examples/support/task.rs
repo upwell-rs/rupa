@@ -3,8 +3,8 @@ use rupa::prelude::*;
 pub const SCHEMA: &str =
     "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, done BOOLEAN NOT NULL)";
 
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
-#[entity(table = "tasks")]
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "tasks", get, insert, delete)]
 pub struct Task {
     #[id(generated)]
     pub id: i64,

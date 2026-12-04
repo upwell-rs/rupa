@@ -18,8 +18,8 @@ use rupa::{DbConfig, OpenTransaction, PortalConnection};
 use crate::{Result, section};
 
 /// A task: the database generates its id.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Deletable)]
-#[entity(table = "tasks")]
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "tasks", get, insert, delete)]
 pub struct Task {
     #[id(generated)]
     pub id: i64,

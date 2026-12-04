@@ -5,13 +5,12 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use rupa_core::capability::key_of;
 use rupa_core::column::{ScalarCodec, column_meta};
 use rupa_core::ir::{BinOp, ColumnRef, ExprNode, Statement, TableRef};
 use rupa_core::sync::Executor;
 use rupa_core::{
-    Column, ColumnMeta, DatabaseError, Deletable, Engine, Entity, ExecError, Expect, FromRow,
-    Gettable, Immediate, KeyError, Outcome, Postgres, Query, Relation, ResultError, Row, Scalar,
+    CanDelete, CanGet, Column, ColumnMeta, DatabaseError, Engine, Entity, ExecError, Expect,
+    FromRow, Immediate, KeyError, Outcome, Postgres, Query, Relation, ResultError, Row, Scalar,
     TooLong, Value, VarChar, delete, get,
 };
 
@@ -101,13 +100,9 @@ impl Entity for Stack {
     }
 }
 
-impl Gettable<Stack> for Stack {}
+impl CanGet for Stack {}
 
-impl Deletable<Stack> for Stack {
-    fn delete_key(&self) -> Vec<Value> {
-        key_of(self)
-    }
-}
+impl CanDelete for Stack {}
 
 /// A setting of a stack, keyed by the stack and its own key.
 #[derive(Debug, Clone, PartialEq)]
@@ -155,13 +150,9 @@ impl Entity for Entry {
     }
 }
 
-impl Gettable<Entry> for Entry {}
+impl CanGet for Entry {}
 
-impl Deletable<Entry> for Entry {
-    fn delete_key(&self) -> Vec<Value> {
-        key_of(self)
-    }
-}
+impl CanDelete for Entry {}
 
 /// An executor that must never be reached: a refused query fails before it.
 struct NeverRuns;

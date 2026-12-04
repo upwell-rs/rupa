@@ -19,7 +19,7 @@ use rupa::prelude::*;
 use rupa::{Dialect, DialectId, SecurityContext, Supports};
 
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "notes")]
+#[entity(table = "notes", insert)]
 struct Note {
     #[id]
     id: i64,

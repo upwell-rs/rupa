@@ -4,8 +4,8 @@
 use rupa::prelude::*;
 
 /// A member: an id and two text columns.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable)]
-#[entity(table = "members")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "members", get, insert)]
 pub struct Member {
     #[id]
     pub id: i64,
@@ -49,8 +49,8 @@ pub trait StaticMembers {
 
 /// A member's handle, keyed by text: looked up by `&str`, so a caller holding
 /// one allocates no `String`.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable)]
-#[entity(table = "handles")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "handles", get, insert)]
 pub struct Handle {
     #[id]
     pub name: String,
@@ -89,8 +89,8 @@ pub fn handles() -> Vec<Handle> {
 
 /// A member's place on a team, keyed by the team and the handle together: a
 /// composite id, looked up by `(i64, &str)` without a `String`.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable)]
-#[entity(table = "seats")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "seats", get, insert)]
 pub struct Seat {
     #[id]
     pub team: i64,

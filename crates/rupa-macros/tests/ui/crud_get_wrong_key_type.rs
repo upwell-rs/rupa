@@ -1,8 +1,8 @@
 use rupa::prelude::*;
 #[allow(unused_imports)]
 use rupa::DatabaseError;
-#[derive(Debug, Entity, Gettable, Deletable)]
-#[entity(table = "t")]
+#[derive(Debug, Entity)]
+#[entity(table = "t", get, delete)]
 pub struct Note { #[id] id: i64, title: String }
 
 #[repository]

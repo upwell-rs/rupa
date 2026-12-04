@@ -9,7 +9,7 @@ use rupa_driver_memory::MemoryDb;
 /// A row whose derives name `rupa-core` directly.
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
 #[rupa(crate = rupa::core)]
-#[entity(table = "labels")]
+#[entity(table = "labels", insert)]
 pub struct Label {
     #[id]
     id: i64,

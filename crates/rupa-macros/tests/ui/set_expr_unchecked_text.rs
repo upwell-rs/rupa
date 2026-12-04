@@ -1,8 +1,8 @@
 use rupa::prelude::*;
 use rupa::VarChar;
 
-#[derive(Debug, Entity, Updatable)]
-#[entity(table = "posts")]
+#[derive(Debug, Entity)]
+#[entity(table = "posts", update_columns)]
 pub struct Post {
     #[id]
     id: i64,

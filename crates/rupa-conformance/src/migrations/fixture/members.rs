@@ -7,7 +7,7 @@ use rupa::{ExprOps, VarChar};
 
 /// A member: a bounded nickname and an unbounded display name.
 #[derive(Debug, rupa::Entity)]
-#[entity(table = "members")]
+#[entity(table = "members", insert)]
 pub struct Member {
     #[id(generated)]
     pub id: i64,

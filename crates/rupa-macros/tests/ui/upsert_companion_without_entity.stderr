@@ -13,7 +13,7 @@ help: the trait `Relation` is not implemented for `NewNote`
 help: the trait `Relation` is implemented for `Note`
   --> tests/ui/upsert_companion_without_entity.rs:4:17
    |
- 4 | #[derive(Debug, Entity, Gettable, Insertable, Updatable)]
+ 4 | #[derive(Debug, Entity, Insertable, Updatable)]
    |                 ^^^^^^
    = note: required for `NewNote` to implement `rupa::rupa_core::builder::UpsertEntity`
 note: required by a bound in `rupa::__macro_support::upsert_entity`
@@ -22,6 +22,29 @@ note: required by a bound in `rupa::__macro_support::upsert_entity`
    | pub fn upsert_entity<T: UpsertEntity>() {}
    |                         ^^^^^^^^^^^^ required by this bound in `upsert_entity`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `NewNote` cannot be inserted into
+  --> tests/ui/upsert_companion_without_entity.rs:15:23
+   |
+15 |     fn put(&self, n: &NewNote) -> Result<u64, DatabaseError>;
+   |                       ^^^^^^^ `NewNote` has no `insert` capability
+   |
+help: the trait `CanInsert` is not implemented for `NewNote`
+  --> tests/ui/upsert_companion_without_entity.rs:10:1
+   |
+10 | pub struct NewNote { title: String, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64 }
+   | ^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the entity's options: `#[entity(table = "..", insert)]`
+help: the trait `CanInsert` is implemented for `Note`
+  --> tests/ui/upsert_companion_without_entity.rs:5:28
+   |
+ 5 | #[entity(table = "t", get, insert)]
+   |                            ^^^^^^
+note: required by a bound in `insert`
+  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   |
+   | pub fn insert<E: Relation + CanInsert>() -> InsertBuilder<E> {
+   |                             ^^^^^^^^^ required by this bound in `insert`
 
 error[E0599]: the method `value` exists for struct `InsertBuilder<NewNote>`, but its trait bounds were not satisfied
   --> tests/ui/upsert_companion_without_entity.rs:14:13

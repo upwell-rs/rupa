@@ -1,9 +1,9 @@
 use rupa_core::column::{ColumnMeta, ScalarCodec, column_meta};
 use rupa_core::ir::TableRef;
 use rupa_core::prelude::*;
-use rupa_core::Value;
+use rupa_core::{CanInsert, Value};
 
-/// Insertable, but not updatable.
+/// Insertable, without the `update_columns` capability.
 struct Event;
 
 impl Event {
@@ -16,6 +16,8 @@ impl Relation for Event {
     const COLUMNS: &'static [ColumnMeta] =
         &[column_meta::<i64, ScalarCodec<i64>>("id", "id").primary_key()];
 }
+
+impl CanInsert for Event {}
 
 impl Insertable<Event> for Event {
     fn insert_values(&self) -> Vec<(&'static str, Value)> {

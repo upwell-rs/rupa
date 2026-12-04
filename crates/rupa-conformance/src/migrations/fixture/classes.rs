@@ -12,7 +12,7 @@ use super::Meta;
 /// An article with text for trigram search, a typed JSON document and a
 /// JSON tag list.
 #[derive(Debug, Clone, PartialEq, rupa::Entity)]
-#[entity(table = "articles")]
+#[entity(table = "articles", insert)]
 pub struct Article {
     #[id(generated)]
     pub id: i64,

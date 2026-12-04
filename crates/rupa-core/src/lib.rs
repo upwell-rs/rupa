@@ -74,7 +74,9 @@ pub mod __macro_support {
     #[cfg(feature = "async")]
     pub use crate::builder::upsert_entity;
     pub use crate::builder::{delete, get, insert, raw, select, update};
-    pub use crate::capability::{Deletable, Gettable, Insertable, Keyed, NoKey, Updatable, key_of};
+    pub use crate::capability::{
+        CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, Updatable,
+    };
     pub use crate::column::ReadAs;
     pub use crate::column::{
         Column, ColumnMeta, Encoding, Generated, JsonCodec, JsonKind, Kinded, NullableJsonCodec,
@@ -137,7 +139,9 @@ pub mod __macro_support {
 
 pub use binary::{BytesTooLong, VarBinary};
 pub use builder::{delete, excluded, get, insert, raw, select, update};
-pub use capability::{Deletable, Gettable, Insertable, Keyed, NoKey, RowKey, Updatable};
+pub use capability::{
+    CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, RowKey, Updatable,
+};
 pub use column::{
     Column, ColumnMeta, Dynamic, Generated, JsonKind, ReadAs, Reference, Scalar, StorageKind,
 };
@@ -191,8 +195,8 @@ pub use varchar::{TooLong, VarChar};
 pub mod prelude {
     pub use crate::exec::ExecuteRows as _;
     pub use crate::{
-        Column, Deletable, Entity, Expr, ExprOps, FromRow, Gettable, Insertable, IntoExpr, Json,
-        JsonKind, Query, Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get,
-        insert, raw, select, update,
+        Column, Entity, Expr, ExprOps, FromRow, Insertable, IntoExpr, Json, JsonKind, Query,
+        Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get, insert, raw, select,
+        update,
     };
 }

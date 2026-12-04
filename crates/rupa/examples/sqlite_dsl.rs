@@ -15,7 +15,7 @@ struct Settings {
 }
 
 #[derive(Debug, Clone, Entity, Insertable)]
-#[entity(table = "profiles")]
+#[entity(table = "profiles", insert)]
 struct Profile {
     #[id]
     id: i64,

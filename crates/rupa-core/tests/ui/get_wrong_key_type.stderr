@@ -24,8 +24,8 @@ help: the following other types implement trait `IdArg<Id>`
 note: required by a bound in `rupa_core::get`
  --> src/builder/select.rs
   |
-  | pub fn get<E: Entity + Gettable<E>>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
-  |                                                ^^^^^^^^^^^^ required by this bound in `get`
+  | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
+  |                                           ^^^^^^^^^^^^ required by this bound in `get`
 
 error[E0277]: `i32` is not a key for an id of type `i64`
  --> tests/ui/get_wrong_key_type.rs:8:36
@@ -50,7 +50,7 @@ error[E0277]: `i32` is not a key for an id of type `i64`
 note: required by a bound in `DeleteBuilder::<E>::by_id`
  --> src/builder/delete.rs
   |
-  | impl<E: Entity + Deletable<E>> DeleteBuilder<E> {
+  | impl<E: Entity> DeleteBuilder<E> {
 ...
   |     pub fn by_id(mut self, id: &(impl IdArg<E::Id> + ?Sized)) -> Self {
   |                                       ^^^^^^^^^^^^ required by this bound in `DeleteBuilder::<E>::by_id`

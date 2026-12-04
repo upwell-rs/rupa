@@ -8,7 +8,7 @@ mod sqlite;
 use rupa::prelude::*;
 
 #[derive(Debug, Clone, Entity, Insertable)]
-#[entity(table = "messages")]
+#[entity(table = "messages", insert)]
 struct Message {
     #[id]
     id: i64,

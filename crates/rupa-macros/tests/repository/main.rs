@@ -13,7 +13,7 @@ use rupa::prelude::*;
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "users")]
+#[entity(table = "users", insert)]
 pub struct User {
     #[id]
     id: i64,

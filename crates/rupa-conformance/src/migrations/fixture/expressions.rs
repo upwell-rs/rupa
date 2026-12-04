@@ -12,7 +12,7 @@ use super::Author;
 /// An account: a bounded email, an unbounded nickname, a score bucket and
 /// the time it was closed, if it was.
 #[derive(Debug, rupa::Entity)]
-#[entity(table = "accounts")]
+#[entity(table = "accounts", insert)]
 pub struct Account {
     #[id(generated)]
     pub id: i64,

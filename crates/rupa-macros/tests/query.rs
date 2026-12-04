@@ -17,7 +17,7 @@ pub struct Prefs {
 }
 
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "users", schema = "app")]
+#[entity(table = "users", schema = "app", insert)]
 pub struct User {
     #[id]
     id: i64,

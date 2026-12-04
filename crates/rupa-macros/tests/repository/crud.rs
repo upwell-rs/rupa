@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::*;
 
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
-#[entity(table = "notes")]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
+#[entity(table = "notes", get, insert, delete)]
 pub struct Note {
     #[id(generated)]
     id: i64,

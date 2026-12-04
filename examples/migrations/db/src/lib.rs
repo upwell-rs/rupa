@@ -9,7 +9,7 @@
 /// Planned migrations may use it, because their checksum covers the plan it
 /// produces: a change that alters an applied plan is reported, not applied.
 #[derive(Debug, rupa::Entity, rupa::Insertable)]
-#[entity(table = "notes")]
+#[entity(table = "notes", insert)]
 pub struct Note {
     /// Primary key.
     #[id]

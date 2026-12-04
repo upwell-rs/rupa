@@ -6,7 +6,7 @@ use rupa::DbConfig;
 use rupa::prelude::*;
 
 #[derive(Debug, Clone, Entity, Insertable)]
-#[entity(table = "notes")]
+#[entity(table = "notes", insert)]
 struct Note {
     #[id]
     id: i64,

@@ -10,8 +10,8 @@ mod sqlite;
 
 use rupa::prelude::*;
 
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
-#[entity(table = "books")]
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "books", get, insert, delete)]
 struct Book {
     #[id(generated)]
     id: i64,

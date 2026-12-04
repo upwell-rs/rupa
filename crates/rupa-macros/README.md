@@ -2,7 +2,8 @@
 
 ## Role
 
-Derive and attribute macros: `#[derive(Entity)]` and the capability derives,
+Derive and attribute macros: `#[derive(Entity)]` with its entity capabilities,
+the write-shape derives `#[derive(Insertable)]` and `#[derive(Updatable)]`,
 `#[derive(Joined)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
 `#[rupa::dsl::function]`. A DSL function may take type parameters with
 defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
@@ -25,6 +26,13 @@ editors resolve their handles exactly; other types are selected by evaluating
 a constant (`__RUPA_<FIELD>_ENCODING`). `Uuid` and the chrono types therefore
 need rupa's `uuid`/`chrono` features (on by default); without them, such a
 field fails as "not a scalar column type" unless marked `#[column(json)]`.
+
+An entity has no read-by-id or write surface until `#[entity(..)]` names a
+capability: `get`, `insert`, `update_columns` or `delete`, each one
+marker trait impl (`CanGet`, `CanInsert`, `CanUpdateColumns`, `CanDelete`).
+`#[derive(Insertable)]` and `#[derive(Updatable)]` only declare write shapes,
+usually on input structs (`#[insertable(entity = Book)]`); inserting through
+one also needs `insert`. The `Entity` derive's docs hold the full table.
 
 Several `#[id]` fields (up to four) make a composite key: `Entity::Id` is the
 tuple of their types in field order, and `get`, keyed writes and by-id
@@ -132,8 +140,9 @@ Bind such values as parameters, or use SQL's doubled quotes for literal quotes.
 
 ## Internal role
 
-- `model` reads entity attributes; `entity`, `capability`, `joined` emit the
-  derives.
+- `model` reads entity attributes; `entity`, `capability` (the write
+  shapes) and `joined` emit the derives; `capability` also parses and emits
+  the entity capabilities named in `#[entity(..)]`.
 - `dsl` parses the filter grammar shared by `#[query]` and `on!`.
 - `query` turns a declared signature into a `Query<R>` builder expression
   (`attr` grammar, `ctx` filter codegen, `join`, `crud`, `raw` SQL).

@@ -56,7 +56,7 @@ impl Comparable for BigText {}
 
 /// A note whose body is a [`BigText`] column.
 #[derive(Debug, PartialEq, rupa::Entity)]
-#[entity(table = "kind_notes")]
+#[entity(table = "kind_notes", insert)]
 pub struct KindNote {
     #[id(generated)]
     pub id: i64,

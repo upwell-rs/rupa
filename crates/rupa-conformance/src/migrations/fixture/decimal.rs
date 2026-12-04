@@ -7,7 +7,7 @@ use rupa::migrate::schema::Table;
 /// A ledger line whose amounts every dialect stores exactly: SQLite as a
 /// scaled integer, so at most 18 digits.
 #[derive(Debug, PartialEq, rupa::Entity)]
-#[entity(table = "ledger_lines")]
+#[entity(table = "ledger_lines", insert)]
 pub struct LedgerLine {
     #[id(generated)]
     pub id: i64,

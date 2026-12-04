@@ -8,9 +8,16 @@ use rupa::core::{DatabaseError, DynRepository, Upserted};
 use super::*;
 
 /// A row whose derives name `rupa-core` directly too.
-#[derive(Debug, Clone, PartialEq, Entity, Gettable, Insertable, Updatable, Deletable)]
+#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
 #[rupa(crate = rupa::core)]
-#[entity(table = "labels", unique_keys(name))]
+#[entity(
+    table = "labels",
+    unique_keys(name),
+    get,
+    insert,
+    update_columns,
+    delete
+)]
 pub struct Label {
     #[id]
     id: i64,

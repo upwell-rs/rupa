@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "posts")]
+#[entity(table = "posts", insert)]
 pub struct Post {
     #[id]
     id: i64,

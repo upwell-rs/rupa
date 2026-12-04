@@ -3,12 +3,11 @@
 #![allow(dead_code)]
 
 use chrono::{DateTime, Utc};
-use rupa_core::capability::key_of;
 use rupa_core::column::{JsonCodec, NullableJsonCodec, ScalarCodec, column_meta};
 use rupa_core::ir::TableRef;
 use rupa_core::{
-    Column, ColumnMeta, Deletable, Entity, FromRow, Gettable, Insertable, JsonKind, Keyed,
-    Relation, ResultError, Row, Scalar, Updatable, Value,
+    CanDelete, CanGet, CanInsert, CanUpdateColumns, Column, ColumnMeta, Entity, FromRow,
+    Insertable, JsonKind, Keyed, Relation, ResultError, Row, Scalar, Updatable, Value,
 };
 use serde::{Deserialize, Serialize};
 
@@ -111,9 +110,15 @@ impl Entity for User {
     }
 }
 
-// Capabilities, written by hand.
+// Entity capabilities and whole-row write shapes, written by hand.
 
-impl Gettable<User> for User {}
+impl CanGet for User {}
+
+impl CanInsert for User {}
+
+impl CanUpdateColumns for User {}
+
+impl CanDelete for User {}
 
 impl Insertable<User> for User {
     fn insert_values(&self) -> Vec<(&'static str, Value)> {
@@ -134,11 +139,5 @@ impl Updatable<User> for User {
 
     fn update_values(&self) -> Vec<(&'static str, Value)> {
         self.insert_values().into_iter().skip(1).collect()
-    }
-}
-
-impl Deletable<User> for User {
-    fn delete_key(&self) -> Vec<Value> {
-        key_of(self)
     }
 }

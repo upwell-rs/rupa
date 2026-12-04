@@ -308,7 +308,7 @@ pub fn column_path(entity: &TokenStream, field: &Ident) -> TokenStream {
     quote_spanned!(field.span()=> { <#entity>::#handle })
 }
 
-/// Reads `#[<name>(entity = Path)]`, used by capability derives on companion structs.
+/// Reads `#[<name>(entity = Path)]`, used by the write-shape derives on companion structs.
 pub fn companion_entity(input: &DeriveInput, name: &str) -> syn::Result<Option<Path>> {
     let mut entity = None;
     for attr in &input.attrs {
