@@ -1,6 +1,7 @@
 //! A body that releases the server lock the runner holds: the check before
 //! completion refuses to record it, and the session is poisoned.
 
+use rupa::Execute as _;
 use rupa::migrate::asynchronous::{Migration, Session};
 use rupa::migrate::{Catalog, Policy, StateError, VersionScheme};
 use rupa_conformance::migrations::asynchronous::{Harness, Target};

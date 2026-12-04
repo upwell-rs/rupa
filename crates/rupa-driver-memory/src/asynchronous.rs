@@ -82,7 +82,7 @@ impl MemoryDb {
 }
 
 impl Engine for AsyncMemoryDb {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 impl Executor for AsyncMemoryDb {

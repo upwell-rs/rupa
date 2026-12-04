@@ -1,5 +1,5 @@
 use rupa::migrate::Planned;
-use rupa::{VarChar, insert};
+use rupa::{Execute as _, VarChar, insert};
 
 use super::support::planned;
 use super::{Harness, Session, catalog};

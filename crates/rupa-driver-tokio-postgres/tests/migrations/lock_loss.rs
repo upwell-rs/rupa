@@ -1,6 +1,7 @@
 //! A body that releases the advisory lock the runner holds: the check
 //! before commit refuses to record it, and the session is poisoned.
 
+use rupa::Execute as _;
 use rupa::migrate::asynchronous::Session;
 use rupa::migrate::{Catalog, StateError, VersionScheme};
 use rupa_conformance::migrations::asynchronous::{Harness, Target};

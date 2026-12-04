@@ -24,24 +24,24 @@ fail every statement and `clean` with `TxError::Poisoned` once
 outcome is unknown. A PostgreSQL driver maps its `lock_timeout` error
 for a timed wait through `LockState::timed_out`.
 
-Every executor is an `Engine` naming its `Completion`: `sync::Executor`
+Every executor is an `Engine` naming its `Mode`: `sync::Executor`
 requires `Immediate`, and `asynchronous::Executor` requires `Awaited`. From those, every
 transactional engine is a `Connection`, the one trait repositories and
-generic code use: `run` a statement and `begin_tx` a transaction, both
-returning futures. An `Immediate` connection's futures are already complete,
+generic code use: `complete` a query, `run_statement` a rendered statement
+and `begin_tx` a transaction, all returning futures. An `Immediate` connection's futures are already complete,
 so sync code takes their value with `now`, without a runtime or boxing.
 Executors are forwarded through `&`, `&mut`, `Box`, `Rc` and `Arc`.
 
-Queries run with `query.execute(&connection)`. That returns `Result<R, E>` on
-a sync connection and a boxed future of it on an async one, because stable
-Rust cannot yet name an `async fn`'s future in an associated type. Repository
-methods called on a concrete repository stay unboxed: they call
-`Connection::run` directly. A call through the repository trait boxes once,
-in a `RepoFuture`.
+Queries run with `query.execute(&connection)`, the prelude trait `Execute`.
+That returns `Result<R, E>` on a sync connection and the executor's own
+unboxed future of it on an async one: both modes call `Executor::run(query)`,
+which a driver may override and every wrapper forwards. Repository methods
+called on a concrete repository stay unboxed too. A call through the
+repository trait boxes once, in a `RepoFuture`.
 
 Streamed queries (`select::<E>().streamed()`, `.batches(size)`,
 `.batched::<N>()`) run with the same `query.execute(&tx)` as any other query
-(the prelude's `ExecuteRows`), on a `Portal`, which reads the result lazily as an `Iterator` or an `Unpin` `Stream` borrowing the
+(the prelude's `Execute`), on a `Portal`, which reads the result lazily as an `Iterator` or an `Unpin` `Stream` borrowing the
 executor. Drivers implement `Portal::cursor` and hold the connection's
 `tx::Gate` reading guard while a cursor lives, so other statements on it
 fail with `TxError::Busy` at once (every driver today; one whose backend

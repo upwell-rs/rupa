@@ -6,7 +6,7 @@ use super::{Awaited, Engine, ExecError, Outcome};
 use crate::asynchronous::{Executor, Transaction, Transactional, TxConnection};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::{LockKey, LockState};
-use crate::query::Expect;
+use crate::query::{Expect, Query, QueryResult};
 use crate::sync::{
     Executor as SyncExecutor, Transaction as SyncTransaction, Transactional as SyncTransactional,
     TxConnection as SyncTxConnection,
@@ -39,10 +39,17 @@ impl<E: SyncExecutor + Send + Sync> Executor for Blocking<E> {
     ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
         std::future::ready(self.0.execute(statement, expect))
     }
+
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, E::Error>> + Send {
+        std::future::ready(self.0.run(query))
+    }
 }
 
 impl<E: SyncExecutor + Send + Sync> Engine for Blocking<E> {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 /// A sync connection's transactions, driven from async code. Dropping an open

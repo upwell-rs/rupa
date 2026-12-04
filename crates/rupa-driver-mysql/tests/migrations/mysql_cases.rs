@@ -1,4 +1,5 @@
 use mysql::prelude::Queryable;
+use rupa::Execute as _;
 use rupa::migrate::sync::{Context, Migration, Session};
 use rupa::migrate::{
     ArtifactInput, Catalog, Engine, Error, Metadata, MigrationInfo, MigrationKind, Policy,

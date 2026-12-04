@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use rupa::Execute as _;
 use rupa::migrate::sync::{Apply, Session};
 use rupa::migrate::{
     Catalog, Engine, Error, MigrationInfo, RunError, StateError, Target, VersionScheme,

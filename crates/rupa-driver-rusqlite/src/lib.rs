@@ -266,7 +266,7 @@ impl std::fmt::Debug for SqliteExecutor {
 }
 
 impl Engine for SqliteExecutor {
-    type Completion = Immediate;
+    type Mode = Immediate;
 }
 
 impl Executor for SqliteExecutor {

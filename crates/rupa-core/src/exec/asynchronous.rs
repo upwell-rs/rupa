@@ -1,10 +1,10 @@
-//! Asynchronous executors: the [`Executor`] trait, and [`Awaited`], how
-//! queries complete on one.
+//! Asynchronous executors: the [`Executor`] trait, [`Awaited`], their
+//! mode, and how `query.execute` runs a buffered query on one.
 
 use std::future::Future;
 use std::pin::Pin;
 
-use super::{Completion, Engine, ExecError, Outcome, Step};
+use super::{Buffered, Engine, ExecError, Execute, Outcome, Step};
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::ir::Statement;
@@ -18,11 +18,12 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
     note = "synchronous executors implement `sync::Executor`"
 )]
 /// An asynchronous executor: runs statements on a pool, a connection or a
-/// transaction, through `&self`. Queries run on it with [`Query::execute`],
-/// which returns a future of their result.
+/// transaction, through `&self`. Queries run on it with
+/// [`query.execute(&executor)`](Execute::execute), which returns a future
+/// of their result.
 ///
 /// `Sync`, because the futures that run on it borrow it across `.await`.
-pub trait Executor: Send + Sync + Engine<Completion = Awaited> {
+pub trait Executor: Send + Sync + Engine<Mode = Awaited> {
     /// The SQL dialect statements are rendered in.
     type Dialect: Dialect;
     /// The driver's error type.
@@ -39,6 +40,26 @@ pub trait Executor: Send + Sync + Engine<Completion = Awaited> {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
 
+    /// Runs `query` and decodes its result: the future
+    /// `query.execute(&executor)` returns for a buffered query. A
+    /// [`Paged`](crate::page::Paged) page past the end runs its count on
+    /// this executor too.
+    ///
+    /// The future is the executor's own, not boxed. The default checks
+    /// [`Query::ensure_runnable`], runs the statement with
+    /// [`execute`](Self::execute) and decodes the [`Outcome`] with
+    /// [`Query::finish`]. A driver may override it to decode its rows where
+    /// they are, without buffering them; wrappers (references, pools,
+    /// transactions, checked-out connections, `SecureTx`, `Blocking`)
+    /// forward it to the executor they hold, so an override reaches every
+    /// one of them.
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, Self::Error>> + Send {
+        run_buffered(self, query)
+    }
+
     /// This executor as a [`DynPortal`], when it streams: what a repository
     /// trait's streamed methods, an erased transaction (`BoxTx`) and
     /// `Connection::async_portal` stream through.
@@ -54,10 +75,9 @@ pub trait Executor: Send + Sync + Engine<Completion = Awaited> {
     }
 }
 
-/// Runs `query` on `engine` without boxing: the future [`Awaited`] boxes.
-/// Not public API: use [`Query::execute`].
-#[doc(hidden)]
-pub async fn complete_unboxed<E: Executor + ?Sized, R: QueryResult>(
+/// [`Executor::run`]'s default: runs the statement, then decodes its
+/// buffered [`Outcome`].
+async fn run_buffered<E: Executor + ?Sized, R: QueryResult + Send>(
     engine: &E,
     query: Query<R>,
 ) -> Result<R, E::Error> {
@@ -76,31 +96,16 @@ pub async fn complete_unboxed<E: Executor + ?Sized, R: QueryResult>(
     }
 }
 
-/// Completes queries through a future: `execute` returns a boxed future of
-/// `Result<R, E::Error>`, to `.await`.
-///
-/// [`Query::execute`] on an async engine therefore allocates one boxed
-/// future per call: [`Completion::Output`](super::Completion::Output) has
-/// to name the executor's `async` future, which needs `impl Trait` in
-/// associated types, still unstable. Generated repository methods do not
-/// pay it: they run through the hidden `rupa_core::connection::complete`,
-/// whose future stays unboxed (a call through the repository trait then
-/// boxes only its own method's future, in a `RepoFuture`). The box goes away once `impl Trait` in
-/// associated types is stable.
+/// The async mode: statements return a future to `.await`. `query.execute`
+/// on an async executor returns the executor's [`run`](Executor::run)
+/// future, unboxed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Awaited {}
 
-impl<E: Executor + ?Sized, R: QueryResult + Send> Completion<E, R> for Awaited {
-    type Output<'e>
-        = BoxFuture<'e, Result<R, E::Error>>
-    where
-        E: 'e,
-        R: 'e;
-
-    fn complete<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
-    where
-        R: 'e,
-    {
-        Box::pin(complete_unboxed(engine, query))
+/// A buffered query on an async executor: its [`run`](Executor::run).
+impl<E: Executor + ?Sized, R: QueryResult + Send> Execute<E, Buffered<Awaited>> for Query<R> {
+    #[allow(refining_impl_trait)]
+    fn execute(self, engine: &E) -> impl Future<Output = Result<R, E::Error>> + Send {
+        engine.run(self)
     }
 }

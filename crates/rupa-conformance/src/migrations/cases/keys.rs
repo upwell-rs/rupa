@@ -1,5 +1,5 @@
 use rupa::migrate::Planned;
-use rupa::{DialectId, VarChar, get, insert, raw, select};
+use rupa::{DialectId, Execute as _, VarChar, get, insert, raw, select};
 
 use super::support::{dialect, planned};
 use super::{Harness, Session, catalog};

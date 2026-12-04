@@ -591,7 +591,7 @@ impl<DB: Backend> fmt::Debug for SqlxExecutor<DB> {
 }
 
 impl<DB: Backend> Engine for SqlxExecutor<DB> {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 impl<DB: Backend> Executor for SqlxExecutor<DB> {

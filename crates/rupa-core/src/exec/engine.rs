@@ -1,131 +1,107 @@
-//! Running a query on an engine with `execute`. A buffered query
-//! ([`Query::execute`]) goes through the engine's [`Completion`], which
-//! decides whether the result comes back directly or as a future. A streamed
-//! query ([`ExecuteRows::execute`]) goes through its [`StreamCompletion`],
-//! which returns an iterator or a stream that borrows the engine.
+//! Running a query on an engine with `execute`: [`Execute`]. A buffered
+//! query goes to the executor's `run`, which returns the result on a sync
+//! executor and a future of it on an async one. A streamed query goes to
+//! the executor's `Portal`, which returns an iterator or a stream that
+//! borrows the engine.
 
-use crate::query::{Query, QueryResult};
+use std::marker::PhantomData;
 
-/// Something queries run on through [`Query::execute`].
+use crate::query::Query;
+
+/// The mode an executor runs in: `Immediate` for a `sync::Executor`, whose
+/// statements return their result, or `Awaited` for an
+/// `asynchronous::Executor`, whose statements return a future to `.await`.
 ///
-/// It names its [`Completion`]: `Immediate` for a `sync::Executor`, whose
-/// `execute` returns the result, or `Awaited` for an `asynchronous::Executor`,
-/// whose `execute` returns a future to `.await`. Both decode the engine's raw
-/// [`Outcome`](super::Outcome) into the query's result type the same way.
-/// Every executor is an engine; a migration body's context is one too.
+/// Every executor is an engine. Its mode is what makes it a
+/// [`Connection`](crate::connection::Connection) of that mode.
 pub trait Engine {
-    /// How this engine completes a query.
-    type Completion;
+    /// `Immediate` or `Awaited`.
+    type Mode;
 }
 
-/// How an engine `E` completes a query yielding `R`.
-pub trait Completion<E: ?Sized, R> {
-    /// What [`Query::execute`] returns.
-    type Output<'e>
-    where
-        E: 'e,
-        R: 'e;
+/// Selects [`Execute`]'s implementation for a buffered query (`T`,
+/// `Option<T>`, `Vec<T>`, `u64`, ..) in mode `M`. It is inferred and never
+/// written.
+#[derive(Debug)]
+pub struct Buffered<M>(PhantomData<fn() -> M>);
 
-    /// Runs `query` on `engine`.
-    fn complete<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
-    where
-        R: 'e;
+/// Selects [`Execute`]'s implementation for a streamed query (`Rows<T>`,
+/// `impl Iterator`, `impl Stream`) in mode `M`. It is inferred and never
+/// written.
+#[derive(Debug)]
+pub struct Streamed<M>(PhantomData<fn() -> M>);
+
+/// `execute`, in the prelude: runs a query on an engine, buffered or
+/// streamed, sync or async, with the same `query.execute(&engine)`.
+///
+/// - A **buffered** query runs through the executor's `run`. A sync
+///   executor returns `Result<R, E::Error>`, and an async one returns a
+///   future of it, unboxed: the executor's own future type.
+/// - A **streamed** query (`streamed`, `batches`, `batched`, or a
+///   `Query<impl Iterator>` / `Query<impl Stream>`) is read lazily through
+///   the executor's `Portal`. A sync engine returns an `Iterator`, and an
+///   async one an `Unpin` `Stream`. Neither needs an `.await`: an async
+///   stream sends the statement on its first poll. Every failure, opening
+///   the result included, is an `Err` item and the last one.
+///
+/// `M` selects the implementation ([`Buffered`] or [`Streamed`], each in its
+/// mode). It is inferred from the query and the engine, so code never names
+/// it.
+///
+/// ```ignore
+/// let open = select::<Task>().filter(Task::DONE.eq(false)).all().execute(&pool)?;
+/// let open = select::<Task>().filter(Task::DONE.eq(false)).all().execute(&tx).await?;
+///
+/// for batch in select::<Note>().batched::<500>().execute(&tx) {
+///     export(&batch?)?;
+/// }
+/// ```
+///
+/// While a streamed result is open, every other statement on the same
+/// connection fails at once with
+/// [`TxError::Busy`](crate::error::TxError::Busy). On a pool the result
+/// checks a connection out on its first read and holds it until it is
+/// dropped; `Blocking` doesn't stream. `Query<impl Iterator>` streams on a
+/// sync engine only, `Query<impl Stream>` on an async one, and
+/// `Query<Rows<T>>` on both.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't run on `{E}`",
+    label = "not an executor for this query",
+    note = "buffered results (`T`, `Option<T>`, `Vec<T>`, `u64`, `bool`, ..) run on a `sync::Executor` or an `asynchronous::Executor`",
+    note = "`Query<impl Iterator>` streams on a `sync::Portal`, `Query<impl Stream>` on an `asynchronous::Portal`, `Query<Rows<T>>` on both; `Blocking` and `BoxExecutor` don't stream"
+)]
+pub trait Execute<E: ?Sized, M> {
+    /// Runs this query on `engine`: the result or a future of it for a
+    /// buffered query, an iterator or a stream borrowing `engine` for a
+    /// streamed one. Each implementation names its own return type.
+    fn execute(self, engine: &E) -> impl Sized;
 }
 
-/// What [`Query::execute`] returns on engine `E` for a query yielding `R`.
-pub type Executed<'e, E, R> = <<E as Engine>::Completion as Completion<E, R>>::Output<'e>;
-
-/// How an engine `E` streams a query whose result `R` is read lazily: an
-/// `Iterator` on an `Immediate` engine, a `Stream` on an `Awaited` one, of
-/// rows or batches ([`Fetch`](crate::fetch::Fetch)). Only engines that hold
-/// one connection, a `Portal`, stream.
-pub trait StreamCompletion<E: ?Sized, R> {
-    /// What [`ExecuteRows::execute`] returns: an iterator or a stream that
-    /// borrows the engine for `'e`.
+/// How an engine whose mode is `Self` streams a query whose result `R` is
+/// read lazily: `Immediate` from a `sync::Portal` into an `Iterator`,
+/// `Awaited` from an `asynchronous::Portal` into a `Stream`. Not public
+/// API: streamed queries run with [`Execute::execute`].
+#[doc(hidden)]
+pub trait Streams<E: ?Sized, R> {
+    /// The iterator or stream, borrowing the engine for `'e`.
     type Output<'e>
     where
-        E: 'e,
-        R: 'e;
+        E: 'e;
 
     /// Opens `query`'s result on `engine`.
-    fn stream<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
-    where
-        R: 'e;
+    fn stream(engine: &E, query: Query<R>) -> Self::Output<'_>;
 }
 
-/// What [`ExecuteRows::execute`] returns on engine `E` for a streamed query
-/// `R`.
-pub type Streamed<'e, E, R> = <<E as Engine>::Completion as StreamCompletion<E, R>>::Output<'e>;
-
-impl<R: QueryResult> Query<R> {
-    /// Runs this query on `engine`: a sync engine returns the result, an
-    /// async engine a future of it.
-    ///
-    /// On an async engine that future is boxed, one allocation per call,
-    /// until `impl Trait` in associated types is stable; generated
-    /// repository methods stay unboxed. See `Awaited`.
-    ///
-    /// A streamed query (`streamed`, `batches`, `batched`, or a
-    /// `Query<impl Iterator>` / `Query<impl Stream>`) runs through
-    /// [`ExecuteRows::execute`], under the same name.
-    ///
-    /// ```ignore
-    /// let open = select::<Task>().filter(Task::DONE.eq(false)).all().execute(&pool)?;
-    /// let open = select::<Task>().filter(Task::DONE.eq(false)).all().execute(&tx).await?;
-    /// ```
-    pub fn execute<'e, E>(self, engine: &'e E) -> Executed<'e, E, R>
-    where
-        E: Engine + ?Sized,
-        E::Completion: Completion<E, R>,
-        R: 'e,
-    {
-        <E::Completion as Completion<E, R>>::complete(engine, self)
-    }
-}
-
-/// `execute` for streamed queries, in the prelude: a query whose result is
-/// read lazily (`Query<impl Iterator<Item = T>>`, `Query<impl Stream<Item =
-/// T>>`, or the `Query<Rows<T>>` that `streamed`, `batches` and `batched`
-/// build) runs with the same `query.execute(&engine)` as any other.
-///
-/// It applies where [`Query::execute`] doesn't, to results that are not a
-/// [`QueryResult`], so the one name covers both.
-pub trait ExecuteRows<R> {
-    /// Streams this query's result from `engine`, borrowing it for `'e`: a
-    /// sync engine returns an `Iterator`, an async engine a `Stream` (with
-    /// no `.await`: the statement is sent on its first poll). Every
-    /// failure, opening the result included, is an `Err` item and the last
-    /// one.
-    ///
-    /// While the result is open, every other statement on the same
-    /// connection fails at once with
-    /// [`TxError::Busy`](crate::error::TxError::Busy). On a pool the result
-    /// checks a connection out on its first read and holds it until it is
-    /// dropped; `Blocking` doesn't stream.
-    ///
-    /// `Query<impl Iterator>` streams on a sync engine only, and
-    /// `Query<impl Stream>` on an async one; `Query<Rows<T>>` on both.
-    ///
-    /// ```ignore
-    /// let tx = db.begin()?;
-    /// for batch in select::<Note>().batched::<500>().execute(&tx) {
-    ///     export(&batch?)?;
-    /// }
-    /// ```
-    fn execute<'e, E>(self, engine: &'e E) -> Streamed<'e, E, R>
-    where
-        E: Engine + ?Sized,
-        E::Completion: StreamCompletion<E, R>,
-        R: 'e;
-}
-
-impl<R> ExecuteRows<R> for Query<R> {
-    fn execute<'e, E>(self, engine: &'e E) -> Streamed<'e, E, R>
-    where
-        E: Engine + ?Sized,
-        E::Completion: StreamCompletion<E, R>,
-        R: 'e,
-    {
-        <E::Completion as StreamCompletion<E, R>>::stream(engine, self)
+/// A streamed query, in the engine's own mode. Keying it on that mode
+/// leaves one streamed candidate per engine, so a handle that can't stream
+/// is reported with its `Portal`'s own message.
+impl<E, R> Execute<E, Streamed<E::Mode>> for Query<R>
+where
+    E: Engine + ?Sized,
+    E::Mode: Streams<E, R>,
+{
+    #[allow(refining_impl_trait)]
+    fn execute(self, engine: &E) -> <E::Mode as Streams<E, R>>::Output<'_> {
+        <E::Mode as Streams<E, R>>::stream(engine, self)
     }
 }

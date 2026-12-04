@@ -76,7 +76,7 @@ impl FakeConn {
 }
 
 impl crate::exec::Engine for FakeConn {
-    type Completion = Immediate;
+    type Mode = Immediate;
 }
 
 impl Executor for FakeConn {
@@ -160,7 +160,7 @@ mod asynchronous {
     struct AsyncFake(FakeConn);
 
     impl crate::exec::Engine for AsyncFake {
-        type Completion = Awaited;
+        type Mode = Awaited;
     }
 
     impl Executor for AsyncFake {

@@ -4,7 +4,7 @@ mod slug;
 
 use rupa::migrate::Error;
 use rupa::migrate::sync::{Context, Migration, Session};
-use rupa::{raw, select};
+use rupa::{Execute as _, raw, select};
 
 /// The note shape as of version 3, frozen with this migration.
 #[derive(rupa::Entity)]

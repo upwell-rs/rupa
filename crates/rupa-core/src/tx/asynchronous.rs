@@ -11,7 +11,7 @@ use crate::error::TxError;
 use crate::exec::{Awaited, Engine, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
-use crate::query::Expect;
+use crate::query::{Expect, Query, QueryResult};
 
 /// An open async transaction.
 pub trait Transaction: Executor + Sized {
@@ -266,7 +266,7 @@ impl<C> Engine for Tx<C>
 where
     C: Deref<Target: TxConnection> + Send + Sync,
 {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 impl<C> Executor for Tx<C>
@@ -286,6 +286,13 @@ where
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
         self.conn.execute(statement, expect)
+    }
+
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, Self::Error>> + Send {
+        self.conn.run(query)
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {

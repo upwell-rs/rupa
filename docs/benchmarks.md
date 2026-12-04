@@ -291,3 +291,45 @@ What they say:
   0.04 per call is amortized: about one allocation every 25 calls, likely
   the connection's buffers growing. So those counts are means, and that is
   another reason they aren't pinned.
+
+## `Executor::run` (#166)
+
+2026-12-04, Linux, Rust 1.100, release profile, the same machine before and
+after. upwell-rs/rupa#166 replaced the `Completion` dispatch behind
+`query.execute(&handle)` with `Executor::run` on the mode traits. A concrete
+async executor now returns its own future, so the static async path no
+longer boxes one per call. Two cases were added first, to measure that path
+on an executor rather than through a repository:
+
+| case | allocations before | after | bytes before | after |
+|---|---|---|---|---|
+| `sqlite/blocking_executor_by_id`: `get(..).execute(&Blocking(SqliteExecutor))` | 14 | 13 | 2572 | 1052 |
+| `memory/async_executor_by_id`: `get(..).execute(&AsyncMemoryDb)` | 16 | 15 | 2560 | 976 |
+| `sqlite/dyn_repo_by_id`: `Arc<dyn Trait>` over the pool | 14 | 14 | 3260 | 1820 |
+
+Every other count and byte total is unchanged.
+
+- **The async executor path costs what the sync one does.** `Blocking`
+  over `SqliteExecutor` now allocates exactly as `SqliteExecutor` itself
+  (13, 1052 B), and the memory backend's executor exactly as its concrete
+  repository (15, 976 B). The one allocation removed is the boxed future.
+- **A boxed repository future got smaller.** A sync connection behind an
+  `Arc<dyn Trait>` repository completes into `std::future::ready(..)` now,
+  not into an async state machine that held the query. `RepoFuture` still
+  boxes it (1 allocation), but the box is 1440 B smaller.
+
+Criterion, `execute` bench, `sqlite/get_by_id`, compared with
+`--baseline` against a run on the base. The machine was loaded (load average
+5–7, another build running), so changes of 2–3% are within its noise:
+
+| benchmark | before | after |
+|---|---|---|
+| `executor` | 1.96 µs | 1.99–2.01 µs |
+| `executor_render_uncached` | 2.12 µs | 2.13–2.17 µs |
+| `blocking_executor` | 2.07 µs | 2.02–2.03 µs (−2.2%) |
+| `repo_shared` | 2.07 µs | 2.05 µs (−0.6 to −0.8%) |
+| `repo_database` | 2.47 µs | 2.43–2.50 µs |
+
+`repo_shared` runs the same sync `Executor::run` as `executor` and didn't
+slow down, so the `executor` row reads as noise rather than a cost of the
+new path.

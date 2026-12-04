@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use rupa::migrate::{Error, Recovery, RecoveryAction, RunError};
-use rupa::{DialectId, ErrorKind, ExecError, TimeoutKind, raw};
+use rupa::{DialectId, ErrorKind, ExecError, Execute as _, TimeoutKind, raw};
 
 use super::support::{dialect, history, script};
 use super::{Harness, Recover, Session, catalog, versions};

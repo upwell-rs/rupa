@@ -1,11 +1,11 @@
-//! Synchronous executors: the [`Executor`] trait, and [`Immediate`], how
-//! queries complete on one.
+//! Synchronous executors: the [`Executor`] trait, [`Immediate`], their
+//! mode, and how `query.execute` runs a buffered query on one.
 
 use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use super::{Completion, Engine, ExecError, Outcome, Step};
+use super::{Buffered, Engine, ExecError, Execute, Outcome, Step};
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::ir::Statement;
@@ -16,11 +16,10 @@ use crate::query::{Expect, Query, QueryResult};
     note = "async executors implement `asynchronous::Executor`; `query.execute(&engine).await` runs on those"
 )]
 /// A synchronous executor: runs statements on a pool, a connection or a
-/// transaction, through `&self`. Queries run on it with [`Query::execute`],
-/// which returns their result.
-///
-/// [`Query::execute`]: crate::query::Query::execute
-pub trait Executor: Engine<Completion = Immediate> {
+/// transaction, through `&self`. Queries run on it with
+/// [`query.execute(&executor)`](Execute::execute), which returns their
+/// result.
+pub trait Executor: Engine<Mode = Immediate> {
     /// The SQL dialect statements are rendered in.
     type Dialect: Dialect;
     /// The driver's error type.
@@ -32,6 +31,20 @@ pub trait Executor: Engine<Completion = Immediate> {
     /// Runs one statement. `expect` says what result shape the caller
     /// wants, so drivers can stop fetching early.
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error>;
+
+    /// Runs `query` and decodes its result: what `query.execute(&executor)`
+    /// does for a buffered query. A [`Paged`](crate::page::Paged) page past
+    /// the end runs its count on this executor too.
+    ///
+    /// The default checks [`Query::ensure_runnable`], runs the statement
+    /// with [`execute`](Self::execute) and decodes the [`Outcome`] with
+    /// [`Query::finish`]. A driver may override it to decode its rows where
+    /// they are, without buffering them; wrappers (references, pools,
+    /// transactions, checked-out connections, `SecureTx`) forward it to the
+    /// executor they hold, so an override reaches every one of them.
+    fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {
+        run_buffered(self, query)
+    }
 
     /// This executor as a [`DynPortal`], when it streams: what a repository
     /// trait's streamed methods, an erased transaction (`BoxTx`) and
@@ -46,33 +59,36 @@ pub trait Executor: Engine<Completion = Immediate> {
     }
 }
 
-/// Completes queries synchronously: `execute` returns `Result<R, E::Error>`.
+/// The sync mode: statements return their result. `query.execute` on a
+/// sync executor returns `Result<R, E::Error>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Immediate {}
 
-impl<E: Executor + ?Sized, R: QueryResult> Completion<E, R> for Immediate {
-    type Output<'e>
-        = Result<R, E::Error>
-    where
-        E: 'e,
-        R: 'e;
+/// A buffered query on a sync executor: its [`run`](Executor::run).
+impl<E: Executor + ?Sized, R: QueryResult> Execute<E, Buffered<Immediate>> for Query<R> {
+    #[allow(refining_impl_trait)]
+    fn execute(self, engine: &E) -> Result<R, E::Error> {
+        engine.run(self)
+    }
+}
 
-    fn complete<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
-    where
-        R: 'e,
-    {
-        query.ensure_runnable()?;
+/// [`Executor::run`]'s default: runs the statement, then decodes its
+/// buffered [`Outcome`].
+fn run_buffered<E: Executor + ?Sized, R: QueryResult>(
+    engine: &E,
+    query: Query<R>,
+) -> Result<R, E::Error> {
+    query.ensure_runnable()?;
 
-        let outcome = engine.execute(query.statement(), query.expect())?;
+    let outcome = engine.execute(query.statement(), query.expect())?;
 
-        match query.finish(outcome)? {
-            Step::Done(result) => Ok(result),
-            Step::Then(pending) => {
-                let count = pending.query();
-                let outcome = engine.execute(count.statement(), count.expect())?;
+    match query.finish(outcome)? {
+        Step::Done(result) => Ok(result),
+        Step::Then(pending) => {
+            let count = pending.query();
+            let outcome = engine.execute(count.statement(), count.expect())?;
 
-                Ok(pending.resume(outcome)?)
-            }
+            Ok(pending.resume(outcome)?)
         }
     }
 }

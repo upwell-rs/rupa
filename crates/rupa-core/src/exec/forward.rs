@@ -23,7 +23,7 @@ use crate::connection::DynPortal;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::ir::Statement;
 #[cfg(any(feature = "sync", feature = "async"))]
-use crate::query::Expect;
+use crate::query::{Expect, Query, QueryResult};
 #[cfg(feature = "sync")]
 use crate::sync;
 #[cfg(any(feature = "sync", feature = "async"))]
@@ -32,7 +32,7 @@ use crate::tx::TxOptions;
 macro_rules! forward {
     ($($wrapper:ty),* $(,)?) => {$(
         impl<E: Engine + ?Sized> Engine for $wrapper {
-            type Completion = E::Completion;
+            type Mode = E::Mode;
         }
 
         #[cfg(feature = "sync")]
@@ -46,6 +46,10 @@ macro_rules! forward {
 
             fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, E::Error> {
                 (**self).execute(statement, expect)
+            }
+
+            fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, E::Error> {
+                (**self).run(query)
             }
 
             fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
@@ -100,6 +104,13 @@ macro_rules! forward {
                 expect: Expect,
             ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
                 (**self).execute(statement, expect)
+            }
+
+            fn run<R: QueryResult + Send>(
+                &self,
+                query: Query<R>,
+            ) -> impl Future<Output = Result<R, E::Error>> + Send {
+                (**self).run(query)
             }
 
             fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {

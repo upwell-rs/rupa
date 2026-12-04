@@ -221,7 +221,7 @@ impl<R> Query<R> {
     /// Fails with [`ResultError::Key`] if the query is [refused](Self::refused),
     /// with [`ResultError::Cursor`] if its cursor or sort keys were, and
     /// with [`ResultError::Paged`] if its page was.
-    /// [`Query::execute`] and every runner in rupa check it before they send
+    /// `query.execute` and every runner in rupa check it before they send
     /// the statement; code that runs [`statement`](Self::statement) itself
     /// should too.
     pub fn ensure_runnable(&self) -> Result<(), ResultError> {

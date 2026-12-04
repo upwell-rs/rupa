@@ -165,7 +165,7 @@ impl fmt::Debug for Database {
 }
 
 impl Engine for Database {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 /// Each statement runs on a connection checked out for it, inside one boxed

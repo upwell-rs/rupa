@@ -9,9 +9,9 @@ use rupa_core::column::{ScalarCodec, column_meta};
 use rupa_core::ir::{BinOp, ColumnRef, ExprNode, Statement, TableRef};
 use rupa_core::sync::Executor;
 use rupa_core::{
-    CanDelete, CanGet, Column, ColumnMeta, DatabaseError, Engine, Entity, ExecError, Expect,
-    FromRow, Immediate, KeyError, Outcome, Postgres, Query, Relation, ResultError, Row, Scalar,
-    TooLong, Value, VarChar, delete, get,
+    CanDelete, CanGet, Column, ColumnMeta, DatabaseError, Engine, Entity, ExecError, Execute,
+    Expect, FromRow, Immediate, KeyError, Outcome, Postgres, Query, Relation, ResultError, Row,
+    Scalar, TooLong, Value, VarChar, delete, get,
 };
 
 /// The system allocator, counting the allocations of each thread.
@@ -158,7 +158,7 @@ impl CanDelete for Entry {}
 struct NeverRuns;
 
 impl Engine for NeverRuns {
-    type Completion = Immediate;
+    type Mode = Immediate;
 }
 
 impl Executor for NeverRuns {

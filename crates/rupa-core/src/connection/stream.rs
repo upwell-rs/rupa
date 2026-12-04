@@ -7,7 +7,7 @@ use super::{Connection, Mode};
 use crate::asynchronous;
 #[cfg(feature = "sync")]
 use crate::exec::Immediate;
-use crate::exec::{Awaited, Engine, ExecuteRows};
+use crate::exec::{Awaited, Engine, Execute};
 #[cfg(feature = "sync")]
 use crate::fetch::{Decode, SyncStream};
 use crate::fetch::{DecodeStream, Fetch, Peek, Rows};
@@ -96,14 +96,14 @@ impl<E: asynchronous::Portal + asynchronous::Transactional + ?Sized> StreamMode<
 impl<E> PortalConnection for E
 where
     E: Engine + ?Sized,
-    E::Completion: StreamMode<E>,
+    <E as Engine>::Mode: StreamMode<E>,
 {
     type Items<'c, T: Fetch + 'c>
-        = <E::Completion as StreamMode<E>>::Items<'c, T>
+        = <<E as Engine>::Mode as StreamMode<E>>::Items<'c, T>
     where
         Self: 'c;
 
     fn stream<'c, T: Fetch + 'c>(&'c self, query: Query<Rows<T>>) -> Self::Items<'c, T> {
-        <E::Completion as StreamMode<E>>::stream(self, query)
+        <<E as Engine>::Mode as StreamMode<E>>::stream(self, query)
     }
 }

@@ -47,7 +47,7 @@ struct Conn {
 }
 
 impl Engine for Conn {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 impl Executor for Conn {

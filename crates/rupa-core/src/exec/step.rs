@@ -51,16 +51,16 @@ impl<R: QueryResult> Pending<R> {
 
 impl<R: QueryResult> Query<R> {
     /// Shapes the outcome of this query's statement into `R`, or into the
-    /// statement still to run. What [`execute`](Self::execute) does on
+    /// statement still to run. What [`execute`](crate::exec::Execute::execute) does on
     /// every executor:
     ///
     /// ```ignore
-    /// let outcome = conn.run(query.statement(), query.expect()).await?;
+    /// let outcome = conn.run_statement(query.statement(), query.expect()).await?;
     /// let result = match query.finish(outcome)? {
     ///     Step::Done(result) => result,
     ///     Step::Then(pending) => {
     ///         let count = pending.query();
-    ///         let outcome = conn.run(count.statement(), count.expect()).await?;
+    ///         let outcome = conn.run_statement(count.statement(), count.expect()).await?;
     ///         pending.resume(outcome)?
     ///     }
     /// };

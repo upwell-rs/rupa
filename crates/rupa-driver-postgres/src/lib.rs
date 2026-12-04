@@ -301,7 +301,7 @@ impl std::fmt::Debug for PgExecutor {
 }
 
 impl Engine for PgExecutor {
-    type Completion = Immediate;
+    type Mode = Immediate;
 }
 
 impl Executor for PgExecutor {

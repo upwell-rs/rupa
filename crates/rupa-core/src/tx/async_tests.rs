@@ -112,7 +112,7 @@ impl Future for Control<'_> {
 }
 
 impl crate::exec::Engine for HeldConn {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 impl Executor for HeldConn {

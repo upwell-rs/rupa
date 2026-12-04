@@ -5,7 +5,7 @@ use rupa::migrate::{
     ArtifactInput, Error, Metadata, MigrationInfo, MigrationKind, Plan, Planned, PlannedMigration,
     Policy, Reversal,
 };
-use rupa::{raw, select};
+use rupa::{Execute as _, raw, select};
 
 mod bounded;
 mod classes;

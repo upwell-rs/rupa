@@ -6,7 +6,7 @@ use std::ops::Deref;
 
 use super::parts;
 use crate::asynchronous::{Executor, Tx, TxConnection};
-use crate::exec::{Awaited, StreamCompletion};
+use crate::exec::{Awaited, Streams};
 use crate::fetch::{DecodeStream, Fetch, Stream};
 use crate::ir::Statement;
 use crate::pool::Pooled;
@@ -67,10 +67,10 @@ pub trait Portal: Executor {
 
 /// An async streamed query: a `Stream` of rows or batches, read through the
 /// executor's [`Portal::cursor`]. What `query.execute(&tx)` returns for a
-/// streamed query ([`ExecuteRows`](crate::exec::ExecuteRows)), with no
-/// `.await`: the statement is sent on its first poll. The stream is `Send`
-/// and `Unpin`, so `StreamExt::next` works on it without pinning.
-impl<E, R> StreamCompletion<E, R> for Awaited
+/// streamed query ([`Execute`](crate::exec::Execute)), with no `.await`:
+/// the statement is sent on its first poll. The stream is `Send` and
+/// `Unpin`, so `StreamExt::next` works on it without pinning.
+impl<E, R> Streams<E, R> for Awaited
 where
     E: Portal + ?Sized,
     R: Stream<Item: Fetch>,
@@ -78,13 +78,9 @@ where
     type Output<'e>
         = DecodeStream<E::Cursor<'e>, R::Item, E::Error>
     where
-        E: 'e,
-        R: 'e;
+        E: 'e;
 
-    fn stream<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
-    where
-        R: 'e,
-    {
+    fn stream(engine: &E, query: Query<R>) -> DecodeStream<E::Cursor<'_>, R::Item, E::Error> {
         let batch = query.batch();
         let opened = parts(query)
             .and_then(|(statement, expect, batch)| engine.cursor(statement, expect, batch));

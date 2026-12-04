@@ -251,7 +251,7 @@ impl std::fmt::Debug for PgExecutor {
 }
 
 impl Engine for PgExecutor {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 impl Executor for PgExecutor {

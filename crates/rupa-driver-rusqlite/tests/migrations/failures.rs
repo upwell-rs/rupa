@@ -1,3 +1,4 @@
+use rupa::Execute as _;
 use rupa::migrate::sync::Session;
 use rupa::migrate::{Catalog, Error, Policy, RunError, StateError, VersionScheme};
 use rupa_conformance::migrations::fixture::{Interrupted, body};

@@ -8,7 +8,7 @@ use crate::error::TxError;
 use crate::exec::{Engine, Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
-use crate::query::Expect;
+use crate::query::{Expect, Query, QueryResult};
 use crate::sync::Executor;
 
 /// A transaction that is still open.
@@ -195,7 +195,7 @@ impl<C> Engine for Tx<C>
 where
     C: Deref<Target: TxConnection>,
 {
-    type Completion = Immediate;
+    type Mode = Immediate;
 }
 
 impl<C> Executor for Tx<C>
@@ -211,6 +211,10 @@ where
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
         self.conn.execute(statement, expect)
+    }
+
+    fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {
+        self.conn.run(query)
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {

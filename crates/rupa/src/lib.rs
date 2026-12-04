@@ -129,11 +129,11 @@ pub use rupa_core::security::{SecureTx, SecurityContext};
 pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{
     BytesTooLong, CanDelete, CanGet, CanInsert, CanUpdateColumns, CastTarget, Column, Connection,
-    Cursor, CursorError, CursorPage, DynRepository, Dynamic, Entity, Expr, ExprOps, Filter,
-    FromRow, IdArg, Insertable, JoinFilter, Json, JsonKind, KeyError, KeyReference, Keyed, NoKey,
-    Order, Page, Paged, PagedError, Query, Reference, Relation, Scalar, SqlType, Text, TooLong,
-    UniqueKey, Updatable, Upserted, Value, VarBinary, VarChar, bind, delete, excluded, get, insert,
-    json, raw, select, update,
+    Cursor, CursorError, CursorPage, DynRepository, Dynamic, Entity, Execute, Expr, ExprOps,
+    Filter, FromRow, IdArg, Insertable, JoinFilter, Json, JsonKind, KeyError, KeyReference, Keyed,
+    NoKey, Order, Page, Paged, PagedError, Query, Reference, Relation, Scalar, SqlType, Text,
+    TooLong, UniqueKey, Updatable, Upserted, Value, VarBinary, VarChar, bind, delete, excluded,
+    get, insert, json, raw, select, update,
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};
@@ -206,7 +206,7 @@ pub mod drivers {
 /// The names most code needs: `use rupa::prelude::*`.
 ///
 /// It also brings each enabled mode's `Executor`, `Transaction`,
-/// `Transactional` and `SecureTransactional`, and `ExecuteRows`, into scope
+/// `Transactional` and `SecureTransactional`, and `Execute`, into scope
 /// anonymously, so `.begin()`, `.execute(..)` (streamed queries too) and
 /// `.commit()` work on sync and async executors alike, whichever modes the
 /// build turns on. The names stay

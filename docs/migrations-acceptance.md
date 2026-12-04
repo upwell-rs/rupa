@@ -168,11 +168,10 @@ The owner resolved these at acceptance (2026-11-29).
    migration engine and run-time selection stay out, and the CI step above
    checks that. Pure sync with no async traits at all is true for SQLite and
    MySQL only. **Accepted.**
-3. **Typed queries in an async migration body box once per query.** Async
-   `Context` queries complete through rupa-core's `Awaited`, a `BoxFuture`
-   (`crates/rupa-migrate/src/runner/mod.rs`). The migration protocol itself
-   is unboxed. **Accepted** until `impl Trait` in associated types is stable;
-   tracked in upwell-rs/rupa#127.
+3. **Typed queries in an async migration body don't box.** Async
+   `Context` queries return an unboxed future from their `Execute` impl
+   (`crates/rupa-migrate/src/runner/mod.rs`), since upwell-rs/rupa#166.
+   They used to box once per query (upwell-rs/rupa#127).
 4. **A timeout on SQLite's writer lock is reported as `Busy`.** A
    competitor that times out on `BEGIN IMMEDIATE`, while another connection
    holds the writer lock, used to get `Error::Database(SQLITE_BUSY)`. The

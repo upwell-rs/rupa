@@ -10,7 +10,7 @@ use crate::error::{ConnectError, TxError};
 use crate::exec::{Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
-use crate::query::Expect;
+use crate::query::{Expect, Query, QueryResult};
 use crate::sync::{Executor, Transactional, Tx, TxConnection};
 use crate::tx::{TxOptions, TxSlot};
 
@@ -51,6 +51,15 @@ pub fn execute<P: Pool>(
     pool.get()?.execute(statement, expect)
 }
 
+/// Runs `query` on a connection checked out of `pool`, which runs its
+/// second statement too, if it has one. Not public API.
+#[doc(hidden)]
+pub fn run<P: Pool, R: QueryResult>(pool: &P, query: Query<R>) -> Result<R, P::Error> {
+    query.ensure_runnable()?;
+
+    pool.get()?.run(query)
+}
+
 /// Opens a transaction that owns a connection checked out of `pool`. Not
 /// public API.
 #[doc(hidden)]
@@ -85,6 +94,10 @@ impl<G: Deref<Target: Executor>> Executor for Pooled<G> {
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
         self.0.execute(statement, expect)
+    }
+
+    fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {
+        self.0.run(query)
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {

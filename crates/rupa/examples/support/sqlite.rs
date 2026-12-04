@@ -1,6 +1,6 @@
 use rupa::drivers::sqlite::SqlitePool;
 use rupa::sql::script::{Grammar, Script};
-use rupa::{DbConfig, raw};
+use rupa::{DbConfig, Execute as _, raw};
 
 /// An in-memory SQLite pool with `schema`, `;`-separated statements without
 /// triggers, applied.

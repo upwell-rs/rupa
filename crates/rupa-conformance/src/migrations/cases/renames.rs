@@ -1,5 +1,5 @@
 use rupa::migrate::{Error, Planned, Recovery, RecoveryAction, RunError, ValidationError};
-use rupa::{DialectId, raw};
+use rupa::{DialectId, Execute as _, raw};
 
 use super::support::{dialect, history, planned};
 use super::{Harness, Recover, Session, catalog, versions};

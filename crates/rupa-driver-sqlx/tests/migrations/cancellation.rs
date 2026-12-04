@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use rupa::Execute as _;
 use rupa::migrate::asynchronous::{Apply, Migration, Session};
 use rupa::migrate::{Catalog, Error, RunError, StateError, VersionScheme};
 use rupa_conformance::migrations::asynchronous::{Harness, Target};

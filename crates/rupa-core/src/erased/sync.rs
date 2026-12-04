@@ -92,7 +92,7 @@ impl fmt::Debug for BoxExecutor {
 }
 
 impl Engine for BoxExecutor {
-    type Completion = Immediate;
+    type Mode = Immediate;
 }
 
 impl Executor for BoxExecutor {
@@ -145,7 +145,7 @@ impl fmt::Debug for BoxTx<'_> {
 }
 
 impl Engine for BoxTx<'_> {
-    type Completion = Immediate;
+    type Mode = Immediate;
 }
 
 impl Executor for BoxTx<'_> {
