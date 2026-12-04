@@ -1,6 +1,6 @@
 use super::*;
 use crate::column::{ScalarCodec, column_meta};
-use crate::ir::{FromClause, OrderBy, TableRef};
+use crate::ir::{ColumnRef, FromClause, OrderBy, TableRef};
 use crate::row::ValueRows;
 
 /// Books keyed by `id`, with a unique `isbn` and a nullable unique `slug`.
@@ -58,7 +58,7 @@ fn select(keys: &[(&'static str, Direction)]) -> Select {
 }
 
 fn keyset(keys: &[(&'static str, Direction)]) -> Keyset {
-    match Keyset::of::<Book>(&select(keys)) {
+    match Keyset::of::<Book>(&mut select(keys)) {
         Ok(keyset) => keyset,
         Err(e) => panic!("{keys:?} should be a keyset: {e}"),
     }
@@ -161,7 +161,7 @@ fn sort_keys_must_hold_a_unique_key() {
 
     for (keys, expected) in cases {
         assert_eq!(
-            Keyset::of::<Book>(&select(keys)).map(|_| ()),
+            Keyset::of::<Book>(&mut select(keys)).map(|_| ()),
             expected,
             "{keys:?}"
         );

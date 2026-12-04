@@ -16,8 +16,60 @@ pub struct Post {
     topic: Option<String>,
 }
 
+/// A comment on a [`Post`], for cursors over joins and groups.
+#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[entity(table = "comments", insert)]
+pub struct Comment {
+    #[id]
+    id: i64,
+    #[column(references = Post)]
+    post_id: i64,
+    likes: i32,
+}
+
+/// Comments per post.
+#[derive(Debug, PartialEq, rupa::Aggregate)]
+pub struct CommentsPerPost {
+    #[group_by(Post::ID)]
+    post: i64,
+    #[count(Comment::ID)]
+    comments: i64,
+}
+
+/// A post's score and a comment's likes, merged: neither key the pages
+/// sort by is one of its fields.
+#[derive(Debug, PartialEq, rupa::Joined)]
+pub struct ScoreAndLikes {
+    #[from(Post::SCORE)]
+    score: i32,
+    #[from(Comment::LIKES)]
+    likes: Option<i32>,
+}
+
 #[query(order_by = id, page = $page)]
 fn paged(page: Page) -> Vec<Post>;
+
+#[query(
+    entity = Post,
+    left_join = Comment,
+    order_by = Comment::likes desc,
+    order_by = Post::id,
+    order_by = Comment::id,
+    after = $after,
+    limit = 2
+)]
+fn by_likes(after: Option<&Cursor>) -> CursorPage<(Post, Option<Comment>)>;
+
+#[query(
+    entity = Post,
+    left_join = Comment,
+    having = comments > 0,
+    order_by = comments desc,
+    order_by = post,
+    after = $after,
+    limit = 1
+)]
+fn busiest(after: Option<&Cursor>) -> CursorPage<CommentsPerPost>;
 
 #[query(order_by = id, after = $after, limit = $n)]
 fn by_id(after: Option<&Cursor>, n: u64) -> CursorPage<Post>;
@@ -270,5 +322,75 @@ fn rendered_sql() {
         pg(&select::<Post>().order_by(Post::SCORE.asc()).cursor_page()),
     ];
 
+    insta::assert_snapshot!(all.join("\n---\n"));
+}
+
+#[test]
+fn rendered_sql_over_joins_and_groups() {
+    let mut db = seeded();
+
+    db.register::<Comment>();
+    insert::<Comment>()
+        .values(&[
+            Comment {
+                id: 1,
+                post_id: 1,
+                likes: 4,
+            },
+            Comment {
+                id: 2,
+                post_id: 1,
+                likes: 1,
+            },
+            Comment {
+                id: 3,
+                post_id: 3,
+                likes: 4,
+            },
+        ])
+        .affected()
+        .execute(&db)
+        .expect("seed comments");
+
+    let merged = |after: Option<&Cursor>| {
+        select::<Post>()
+            .join::<Comment>()
+            .left()
+            .order_by(|(post, _)| post.col(Post::ID).desc())
+            .order_by(|(_, comment)| comment.col(Comment::ID).asc())
+            .after(after)
+            .limit(2)
+            .into::<ScoreAndLikes>()
+            .cursor_page()
+    };
+    let after_likes = by_likes(None).execute(&db).expect("a page");
+    let after_busiest = busiest(None).execute(&db).expect("a page");
+    let after_merged = merged(None).execute(&db).expect("a page");
+    let all = [
+        pg(&by_likes(after_likes.next.as_ref())),
+        pg(&busiest(after_busiest.next.as_ref())),
+        pg(&merged(after_merged.next.as_ref())),
+    ];
+
+    assert_eq!(
+        after_busiest.items,
+        [CommentsPerPost {
+            post: 1,
+            comments: 2
+        }]
+    );
+    assert_eq!(
+        after_merged.items,
+        [
+            ScoreAndLikes {
+                score: 2,
+                likes: None
+            },
+            ScoreAndLikes {
+                score: 1,
+                likes: None
+            }
+        ]
+    );
     insta::assert_snapshot!(all.join("\n---\n"));
 }

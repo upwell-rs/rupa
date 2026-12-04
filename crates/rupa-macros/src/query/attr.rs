@@ -407,15 +407,6 @@ impl Parse for QueryAttr {
             ));
         }
 
-        if let Some(after) = &attr.after
-            && attr.having.is_some()
-        {
-            return Err(syn::Error::new(
-                after.span(),
-                "a cursor page reads rows of the entity; a query with `having` pages with `page`, or `limit` and `offset`",
-            ));
-        }
-
         if attr.sql.is_some()
             && (attr.filter.is_some()
                 || attr.having.is_some()

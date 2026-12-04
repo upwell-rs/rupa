@@ -71,6 +71,6 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     /// selects its fields: one `V` per group. See
     /// [`SelectBuilder::aggregate`](crate::builder::SelectBuilder::aggregate).
     pub fn aggregate<V: FromRow>(self) -> AggregateBuilder<V, R, S> {
-        AggregateBuilder::new(self.select)
+        AggregateBuilder::new(self.select, self.after)
     }
 }

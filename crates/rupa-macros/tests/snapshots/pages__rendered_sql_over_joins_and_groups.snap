@@ -1,0 +1,18 @@
+---
+source: crates/rupa-macros/tests/pages.rs
+expression: "all.join(\"\\n---\\n\")"
+---
+SELECT "t0"."id", "t0"."score", "t0"."topic", "t1"."id", "t1"."post_id", "t1"."likes" FROM "posts" AS "t0" LEFT JOIN "comments" AS "t1" ON "t1"."post_id" = "t0"."id" WHERE "t1"."likes" IS NOT NULL OR "t1"."likes" IS NULL AND "t0"."id" > $1 ORDER BY "t1"."likes" DESC, "t0"."id" ASC, "t1"."id" ASC LIMIT $2
+$1 = I64(4)
+$2 = I64(3)
+---
+SELECT "t0"."id", COUNT("t1"."id") FROM "posts" AS "t0" LEFT JOIN "comments" AS "t1" ON "t1"."post_id" = "t0"."id" GROUP BY "t0"."id" HAVING COUNT("t1"."id") > $1 AND (COUNT("t1"."id") < $2 OR COUNT("t1"."id") = $3 AND "t0"."id" > $4) ORDER BY COUNT("t1"."id") DESC, "t0"."id" ASC LIMIT $5
+$1 = I64(0)
+$2 = I64(2)
+$3 = I64(2)
+$4 = I64(1)
+$5 = I64(2)
+---
+SELECT "t0"."score", "t1"."likes", "t0"."id", "t1"."id" FROM "posts" AS "t0" LEFT JOIN "comments" AS "t1" ON "t1"."post_id" = "t0"."id" WHERE "t0"."id" < $1 ORDER BY "t0"."id" DESC, "t1"."id" ASC LIMIT $2
+$1 = I64(6)
+$2 = I64(3)

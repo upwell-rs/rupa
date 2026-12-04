@@ -179,6 +179,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let mut projection = Vec::new();
     let mut reads = Vec::new();
     let mut handles = Vec::new();
+    let mut field_keys = Vec::new();
 
     for (k, part) in parts.iter().enumerate() {
         let fi = part.ident;
@@ -235,6 +236,9 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         match &part.kind {
             Kind::Key | Kind::Column => {
                 let key = quote_spanned!(ty.span()=> #ms::group_key(#column, #source));
+                let nullable = option_inner(ty).is_some();
+
+                field_keys.push(quote!(#ms::FieldKey::column(&#column, #nullable)));
 
                 if matches!(part.kind, Kind::Key) {
                     keys.push(key.clone());
@@ -247,6 +251,8 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
                 });
             }
             Kind::Rows | Kind::Aggregate(_) => {
+                field_keys.push(quote_spanned!(ty.span()=> #ms::FieldKey::scalar::<#ty>()));
+
                 let expr = match &part.kind {
                     Kind::Aggregate(function) => quote!(#ms::#function(#column)),
                     _ => quote!(#ms::count_all()),
@@ -283,11 +289,16 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
             }
         }
 
+        impl #ms::CursorRows for #ident {
+            const KEYS: #ms::Option<#ms::SourceKeys> = #ms::Option::None;
+        }
+
         impl<#row, #(#params),*> #ms::Aggregated<#row, (#(#markers,)*)> for #ident
         where
             #(#bounds,)*
         {
             const FIELDS: &'static [&'static str] = &[#(#names),*];
+            const FIELD_KEYS: &'static [#ms::FieldKey] = &[#(#field_keys),*];
 
             fn group_by() -> #ms::Vec<#ms::ExprNode> {
                 #ms::Vec::from([#(#keys),*])

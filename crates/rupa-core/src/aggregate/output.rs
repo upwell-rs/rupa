@@ -5,13 +5,14 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::builder::{SelectBuilder, and_filter, count_param, counting, paged};
+use crate::builder::{SelectBuilder, and_filter, count_param, counting, cursor_page, paged};
+use crate::cursor::{Cursor, CursorError, CursorPage, FieldKey, Keyset, Position};
 use crate::entity::{Entity, FromRow};
 use crate::expr::{Expr, ExprOps, IntoExpr};
 use crate::ir::{ColumnRef, ExprNode, Select, SourceId, Statement};
 use crate::join::{Sources, Src};
 use crate::order::Order;
-use crate::page::{Page, Paged};
+use crate::page::{Page, Paged, PagedError};
 use crate::query::{Query, RowsResult};
 use crate::scope::{Out, WithinAggregate};
 
@@ -32,6 +33,9 @@ pub trait Aggregated<R, M>: FromRow {
     /// The field names, in projection order; a handle names one.
     const FIELDS: &'static [&'static str];
 
+    /// How a cursor reads each field, in projection order.
+    const FIELD_KEYS: &'static [FieldKey];
+
     /// The grouping keys.
     fn group_by() -> Vec<ExprNode>;
 
@@ -48,6 +52,7 @@ pub trait Aggregated<R, M>: FromRow {
 /// or [`count`](Self::count).
 pub struct AggregateBuilder<V, R, S> {
     select: Select,
+    after: Option<Result<Position, CursorError>>,
     _p: Marker<V, R, S>,
 }
 
@@ -74,14 +79,15 @@ impl<E: Entity> SelectBuilder<E> {
     ///     .all()
     /// ```
     pub fn aggregate<V: FromRow>(self) -> AggregateBuilder<V, (E,), (Src<E, 0>,)> {
-        AggregateBuilder::new(self.select)
+        AggregateBuilder::new(self.select, self.after)
     }
 }
 
 impl<V, R, S: Sources> AggregateBuilder<V, R, S> {
-    pub(crate) fn new(select: Select) -> Self {
+    pub(crate) fn new(select: Select, after: Option<Result<Position, CursorError>>) -> Self {
         Self {
             select,
+            after,
             _p: PhantomData,
         }
     }
@@ -160,7 +166,37 @@ impl<V, R, S: Sources> AggregateBuilder<V, R, S> {
     where
         V: Aggregated<R, M>,
     {
-        paged(self.grouped::<M>(), None)
+        let after = self.after.is_some().then_some(PagedError::AfterCursor);
+
+        paged(self.grouped::<M>(), after)
+    }
+
+    /// Starts after `cursor`, a [`CursorPage::next`] of this same query;
+    /// `None` starts at the first group. Takes effect in
+    /// [`cursor_page`](Self::cursor_page).
+    pub fn after<'c>(mut self, cursor: impl Into<Option<&'c Cursor>>) -> Self {
+        self.after = cursor.into().map(Cursor::position);
+        self
+    }
+
+    /// One keyset page of groups: at most `limit` after the
+    /// [`after`](Self::after) cursor, and the cursor of the next page. See
+    /// [`cursor`](crate::cursor).
+    ///
+    /// The sort keys are fields of `V` and must hold every grouping key,
+    /// which tells any two groups apart; they may sort by aggregates too,
+    /// and the condition on the position then goes in `HAVING`. If they
+    /// don't, or the cursor is not one of this query, the query fails with
+    /// [`ResultError::Cursor`](crate::ResultError::Cursor) before it runs.
+    pub fn cursor_page<M>(mut self) -> Query<CursorPage<V>>
+    where
+        V: Aggregated<R, M>,
+    {
+        let after = self.after.take();
+        let select = self.grouped::<M>();
+        let keyset = Keyset::of_groups(&select, V::FIELDS, V::FIELD_KEYS);
+
+        cursor_page(select, after, keyset)
     }
 
     /// The number of groups, after `having`: `SELECT COUNT(*) FROM (..

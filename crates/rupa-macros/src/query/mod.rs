@@ -269,7 +269,7 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
         check_all_used(&ctx.used, sig)?;
         match shape {
             Shape::Bool => quote!(#b.exists()),
-            _ if cursor_page => cursor_page_body(ms, &entity, attr, sig, &b),
+            _ if cursor_page => cursor_page_body(ms, &row, attr, sig, &b),
             _ => finish(ms, &row, sig, &b, paged),
         }
     };
@@ -300,31 +300,32 @@ pub(crate) fn finish(
     }
 }
 
-/// Finishes `builder` as a cursor page, asserting at compile time that the
-/// sort keys hold a unique key of `entity`.
+/// Finishes `builder`, the builder `RowsOf` gave for `row`, as a cursor
+/// page. Rows of the entity are asserted at compile time to sort by keys
+/// that hold one of its unique keys; groups, whose keys `CursorRows` doesn't
+/// know, are checked when the query is built.
 fn cursor_page_body(
     ms: &TokenStream,
-    entity: &syn::Type,
+    row: &TokenStream,
     attr: &QueryAttr,
     sig: &Signature,
     builder: &TokenStream,
 ) -> TokenStream {
     let fields = attr.order_by.iter().map(|k| k.field.to_string());
+    let result = &sig.result;
 
     quote_spanned! {sig.result_span=>
         {
             const _: () = ::core::assert!(
-                #ms::unique_order(
-                    <#entity as #ms::Relation>::COLUMNS,
-                    <#entity as #ms::Relation>::ID_COLUMNS,
-                    <#entity as #ms::Relation>::UNIQUE_KEYS,
-                    &[#(#fields),*],
-                    true,
-                ),
+                match <#row as #ms::CursorRows>::KEYS {
+                    #ms::Option::Some(keys) => keys.unique_fields(&[#(#fields),*]),
+                    #ms::Option::None => true,
+                },
                 "a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns",
             );
 
-            #builder.cursor_page()
+            let query: #ms::Query<#result> = #ms::FinishRows::<#row, _>::finish_cursor(#builder);
+            query
         }
     }
 }
