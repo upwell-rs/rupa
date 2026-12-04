@@ -293,6 +293,14 @@ pub fn const_ident(field: &Ident) -> Ident {
     Ident::new(&name.trim_start_matches("r#").to_uppercase(), field.span())
 }
 
+/// The name of `owner`'s handle struct, which an entity's and a model's
+/// derive both emit inside an anonymous `const _` block: the one place it
+/// is spelled. Code outside that block reaches it only through
+/// `<Owner as Handles>::Fields` or `<Owner as Part>::Fields`.
+pub fn handles_ident(owner: &Ident) -> Ident {
+    quote::format_ident!("{owner}Fields", span = owner.span())
+}
+
 /// The typed `Column` handle of `entity`'s field `field`: its constant.
 ///
 /// The constant's name resolves with macro hygiene but keeps the field's

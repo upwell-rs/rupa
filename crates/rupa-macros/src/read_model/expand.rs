@@ -8,11 +8,11 @@
 //! in another.
 
 use proc_macro2::{Literal, TokenStream};
-use quote::{format_ident, quote, quote_spanned};
+use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Path, Type};
 
-use crate::model::option_inner;
+use crate::model::{handles_ident, option_inner};
 use crate::query::{JoinKind, JoinOn, JoinSpec, respan};
 
 use super::parse::{FieldKind, ModelField, ReadModel};
@@ -38,7 +38,7 @@ impl ReadModel {
             base,
             ..
         } = self;
-        let handles = format_ident!("{ident}Fields", span = ident.span());
+        let handles = handles_ident(ident);
         let doc = format!(
             "The handles of `{ident}`'s fields, for its select's closures. Generated code's; not public API."
         );
@@ -76,62 +76,64 @@ impl ReadModel {
         let (presence_plan, present) = self.presence();
 
         quote! {
-            #[doc = #doc]
-            #[doc(hidden)]
-            #[allow(dead_code, reason = "generated for every model, used or not")]
-            #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
-            #vis struct #handles {
-                #(#members,)*
-            }
-
-            impl #ms::Part for #ident {
-                type Base = #base;
-                type Fields = #handles;
-
-                const SOURCES: u16 = 1 + #globals #(+ #sources)*;
-                const WIDTH: usize = 0 #(+ #widths)*;
-                const PRESENCE: usize = 1 #(+ #presence)*;
-
-                #[allow(unused_variables, reason = "a model without fields reads no source")]
-                fn fields(base: #ms::SourceId) -> #handles {
-                    #handles { #(#inits,)* }
+            const _: () = {
+                #[doc = #doc]
+                #[doc(hidden)]
+                #[allow(dead_code, reason = "generated for every model, used or not")]
+                #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
+                #vis struct #handles {
+                    #(#members,)*
                 }
 
-                #[allow(unused_variables, reason = "a model without joins has no join to make left")]
-                fn plan(plan: &mut #ms::Plan, base: #ms::SourceId, left: bool) {
-                    #(#plans)*
+                impl #ms::Part for #ident {
+                    type Base = #base;
+                    type Fields = #handles;
+
+                    const SOURCES: u16 = 1 + #globals #(+ #sources)*;
+                    const WIDTH: usize = 0 #(+ #widths)*;
+                    const PRESENCE: usize = 1 #(+ #presence)*;
+
+                    #[allow(unused_variables, reason = "a model without fields reads no source")]
+                    fn fields(base: #ms::SourceId) -> #handles {
+                        #handles { #(#inits,)* }
+                    }
+
+                    #[allow(unused_variables, reason = "a model without joins has no join to make left")]
+                    fn plan(plan: &mut #ms::Plan, base: #ms::SourceId, left: bool) {
+                        #(#plans)*
+                    }
+
+                    fn presence(plan: &mut #ms::Plan, base: #ms::SourceId) {
+                        #presence_plan
+                    }
+
+                    fn present(
+                        row: &dyn #ms::Row,
+                        at: usize,
+                    ) -> #ms::Result<bool, #ms::ResultError> {
+                        #present
+                    }
+
+                    #[allow(unused_variables, reason = "a model without fields reads no column")]
+                    fn read(row: &dyn #ms::Row, at: usize) -> #ms::Result<Self, #ms::ResultError> {
+                        #ms::Result::Ok(Self { #(#reads,)* })
+                    }
                 }
 
-                fn presence(plan: &mut #ms::Plan, base: #ms::SourceId) {
-                    #presence_plan
+                impl #ms::FromRow for #ident {
+                    fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
+                        <Self as #ms::Part>::read(row, 0)
+                    }
                 }
 
-                fn present(
-                    row: &dyn #ms::Row,
-                    at: usize,
-                ) -> #ms::Result<bool, #ms::ResultError> {
-                    #present
-                }
+                impl #ms::Model for #ident {
+                    type Select = #ms::ModelSelect<Self>;
 
-                #[allow(unused_variables, reason = "a model without fields reads no column")]
-                fn read(row: &dyn #ms::Row, at: usize) -> #ms::Result<Self, #ms::ResultError> {
-                    #ms::Result::Ok(Self { #(#reads,)* })
+                    fn select() -> #ms::ModelSelect<Self> {
+                        #ms::ModelSelect::new()
+                    }
                 }
-            }
-
-            impl #ms::FromRow for #ident {
-                fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
-                    <Self as #ms::Part>::read(row, 0)
-                }
-            }
-
-            impl #ms::Model for #ident {
-                type Select = #ms::ModelSelect<Self>;
-
-                fn select() -> #ms::ModelSelect<Self> {
-                    #ms::ModelSelect::new()
-                }
-            }
+            };
         }
     }
 

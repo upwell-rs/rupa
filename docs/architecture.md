@@ -774,7 +774,8 @@ Relations resolve through the existing `JoinOnto` over the earlier sources
 (`onto` and `onto_via`); a joined field fixes the direction to `Rev`, so
 the earlier table holds the reference and the field is to-one. A column
 field reads through `<Table as Handles>::FIELDS.column`, the entity's
-generated handle struct (`{Entity}Fields`, from `column::handles`), so a
+generated handle struct (`{Entity}Fields`, from `column::handles`, in an
+anonymous `const _` block and so reached only as `<Table as Handles>::Fields`), so a
 misspelled column is rustc's `no field` error at the user's span, and
 `#[from(Table::column)]` finds its source with `PartOf` and `Admits`, as
 `Joined` does. The closures of `ModelSelect::filter` and `order_by`

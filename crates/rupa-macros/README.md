@@ -38,10 +38,12 @@ marker trait impl (`CanGet`, `CanInsert`, `CanUpdateColumns`, `CanDelete`).
 usually on input structs (`#[insertable(entity = Book)]`); inserting through
 one also needs `insert`. The `Entity` derive's docs hold the full table.
 
-`#[derive(Entity)]` and `table!` also emit a hidden handle struct,
+`#[derive(Entity)]` and `table!` also emit a handle struct,
 `{Entity}Fields`, with one field per column, which `#[derive(Model)]`
 resolves its field names through: a misspelled column is rustc's own
-`no field` error. A model (see the derive's docs and
+`no field` error. It sits in an anonymous `const _` block, so it adds no
+name to the module and is reached only as `<Entity as Handles>::Fields`;
+a model's own handle struct is emitted the same way. A model (see the derive's docs and
 [docs/design/joins.md](../../docs/design/joins.md)) reads columns of its
 base and of global joins, and whole entities or nested models joined to
 one of its fields, in one `SELECT`; `select::<Model>()` builds it, and its
