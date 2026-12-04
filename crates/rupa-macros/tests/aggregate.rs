@@ -8,7 +8,7 @@ use rupa::prelude::*;
 use rupa_driver_memory::MemoryDb;
 
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "authors")]
+#[entity(table = "authors", insert)]
 pub struct Author {
     #[id]
     id: i64,
@@ -16,7 +16,7 @@ pub struct Author {
 }
 
 #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
-#[entity(table = "books")]
+#[entity(table = "books", insert)]
 pub struct Book {
     #[id]
     id: i64,
