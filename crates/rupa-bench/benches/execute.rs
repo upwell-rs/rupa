@@ -6,6 +6,8 @@
 //! overhead:
 //!
 //! - `executor`: a `SqliteExecutor`, statically dispatched;
+//! - `blocking_executor`: the same executor as an async one (`Blocking`),
+//!   so `query.execute` returns a future, polled once;
 //! - `repo_shared`: an `Arc<dyn Users>` repository over one shared executor;
 //! - `repo_database`: the same repository over a type-erased, pooled
 //!   `Database` (what `rupa::connect` returns).
@@ -18,6 +20,7 @@ use rupa::asynchronous::Blocking;
 use rupa::prelude::*;
 use rupa::sync::Pool as _;
 use rupa::{Database, PoolConfig};
+use rupa_bench::allocs::ready;
 use rupa_bench::{NewUser, SQLITE_DDL, User, Users, UsersRepo, new_users};
 use rupa_driver_memory::MemoryDb;
 use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
@@ -99,6 +102,16 @@ fn sqlite(c: &mut Criterion) {
         b.iter(|| get::<User>(&next()).execute(&exec).unwrap().unwrap())
     });
     rupa::sql::render_cache().set_capacity(rupa::sql::cache::DEFAULT_CAPACITY);
+
+    let blocking = Blocking(seeded_sqlite());
+    let mut next = ids();
+    g.bench_function("get_by_id/blocking_executor", |b| {
+        b.iter(|| {
+            ready(get::<User>(&next()).execute(&blocking))
+                .unwrap()
+                .unwrap()
+        })
+    });
 
     let shared: Arc<dyn Users> = Arc::new(UsersRepo::new(seeded_sqlite()));
     let mut next = ids();

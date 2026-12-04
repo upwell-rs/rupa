@@ -205,7 +205,8 @@ pub fn sans_io() -> Vec<Case> {
     ]
 }
 
-/// SQLite, in memory: the pool, the executor and each repository layer.
+/// SQLite, in memory: the pool, the executor (sync, and async through
+/// `Blocking`) and each repository layer.
 pub fn sqlite() -> Vec<Case> {
     let pool = seeded_pool();
     let database = Database::new(Blocking(seeded_pool()));
@@ -238,6 +239,14 @@ pub fn sqlite() -> Vec<Case> {
     };
     let seat_keys: Vec<(i64, String)> = seats().into_iter().map(|s| (s.team, s.handle)).collect();
     let mut next_seat = 0;
+    let blocking = {
+        let mut exec = SqliteExecutor::open_in_memory().expect("SQLite opens");
+
+        seed(&mut exec);
+
+        Blocking(exec)
+    };
+    let mut blocking_id = ids();
 
     vec![
         Case::new("pool/checkout_return", Some(0), move || {
@@ -265,6 +274,11 @@ pub fn sqlite() -> Vec<Case> {
                     .execute(&seat_exec)
                     .expect("runs"),
             );
+        }),
+        Case::new("sqlite/blocking_executor_by_id", None, move || {
+            let id = blocking_id();
+
+            black_box(ready(get::<Member>(&id).execute(&blocking)).expect("runs"));
         }),
         Case::new("sqlite/repo_by_id", Some(12), move || {
             black_box(repo.by_id(repo_id()).expect("runs"));
@@ -310,9 +324,9 @@ fn memory_db(rows: usize) -> MemoryDb {
     db
 }
 
-/// The memory backend through an async repository: the concrete
-/// repository's inherent, unboxed futures against an `Arc<dyn Trait>`'s
-/// `RepoFuture`. The backend scans the table, so it
+/// The memory backend through an async executor (`query.execute`) and an
+/// async repository: the concrete repository's inherent, unboxed futures
+/// against an `Arc<dyn Trait>`'s `RepoFuture`. The backend scans the table, so it
 /// runs on one row, plus once on every seeded row to show what a scan costs.
 pub fn memory() -> Vec<Case> {
     let static_repo = StaticMembersRepo::new(memory_db(1).into_async());
@@ -322,8 +336,12 @@ pub fn memory() -> Vec<Case> {
         memory_db(MEMBERS as usize).into_async(),
     ));
     let mut scanned_id = ids();
+    let async_db = memory_db(1).into_async();
 
     vec![
+        Case::new("memory/async_executor_by_id", None, move || {
+            black_box(ready(get::<Member>(&1).execute(&async_db)).expect("runs"));
+        }),
         Case::new("memory/static_repo_by_id", Some(12), move || {
             black_box(ready(static_repo.by_id(1)).expect("runs"));
         }),
