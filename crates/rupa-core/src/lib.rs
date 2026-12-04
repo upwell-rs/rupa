@@ -215,8 +215,8 @@ pub use repo::{DynRepository, RepoIter};
 pub use repo::{RepoFuture, RepoStream};
 pub use row::{Row, RowCursor};
 pub use scope::{
-    Agg, Free, InJoin, Merge, Merged, Over, Projected, ProjectedInJoin, RowScope, Unscoped, Within,
-    WithinGroup, WithinJoin, WithinJoinGroup,
+    Agg, Free, InJoin, InJoinWith, Merge, Merged, Over, Projected, ProjectedInJoin, RowScope,
+    Unscoped, Within, WithinGroup, WithinJoin, WithinJoinGroup,
 };
 pub use security::{SecureTx, SecurityContext};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};

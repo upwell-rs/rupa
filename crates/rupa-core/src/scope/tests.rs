@@ -63,6 +63,25 @@ fn statements_accept_their_table_free_and_unscoped() {
 
     within_join::<Doc, Doc>();
     within_join::<InJoin, Doc>();
+    within_join::<InJoinWith<Doc>, Doc>();
     within_join::<Free, Doc>();
     within_join::<Unscoped, Doc>();
+}
+
+#[test]
+fn a_plain_column_joins_the_source_handles_as_the_first_source() {
+    let with = TypeId::of::<InJoinWith<Doc>>();
+    let aggregate = TypeId::of::<Agg<InJoinWith<Doc>>>();
+
+    assert_eq!(merged::<Doc, InJoin>(), with);
+    assert_eq!(merged::<InJoin, Doc>(), with);
+    assert_eq!(merged::<InJoinWith<Doc>, Doc>(), with);
+    assert_eq!(merged::<InJoin, InJoinWith<Doc>>(), with);
+    assert_eq!(merged::<InJoinWith<Doc>, Free>(), with);
+    assert_eq!(merged::<Agg<InJoin>, Doc>(), aggregate);
+    assert_eq!(merged::<InJoinWith<Doc>, Agg<InJoin>>(), aggregate);
+    assert_eq!(
+        merged::<InJoinWith<Doc>, Unscoped>(),
+        TypeId::of::<Unscoped>()
+    );
 }

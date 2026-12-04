@@ -188,6 +188,9 @@ scope `E`, values and literals `Free`, a join's source handle (`src.col(..)`)
 default of `Expr<T>`. Operators merge their operands' scopes (`Merge`):
 `Free` takes the other's, an `Unscoped` operand makes the result unscoped,
 and two tables don't combine, so `User::ID.eq(Post::ID)` fails to compile.
+A plain column of `E` beside source handles merges to `InJoinWith<E>`,
+which a join from `E` accepts (the plain column names its first source)
+and any other join refuses.
 The builders take conditions `Within<E>` of their relation (select, update
 and delete filters, `set_expr`, upsert assignments, index parts and filters,
 checks) and join conditions `WithinJoin` of the first source. Sort keys

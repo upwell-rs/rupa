@@ -330,7 +330,7 @@ pub async fn case_model_pages<E: Executor>(e: &E) {
 
 /// Aggregate fields: grouped by the keys of the tables the other fields
 /// read, by `#[group_by]` fields, or not at all; `having` on an aggregate
-/// field.
+/// field, and handles beside plain base columns.
 pub async fn case_model_aggregates<E: Executor>(e: &E) {
     let one_row = select::<ReviewTotals>().exists().execute(e).await.unwrap();
 
@@ -366,6 +366,18 @@ pub async fn case_model_aggregates<E: Executor>(e: &E) {
     let reviewed = select::<ItemReviews>()
         .having(|i| i.reviews.gt(0))
         .order_by(|i| i.reviews.desc())
+        .all()
+        .execute(e)
+        .await
+        .unwrap();
+    let ids: Vec<_> = reviewed.iter().map(|i| i.id).collect();
+
+    assert_eq!(ids, [1, 3]);
+
+    let reviewed = select::<ItemReviews>()
+        .filter(|i| i.name.ne("date").and(Item::ID.lt(4)))
+        .having(|i| i.reviews.ge(0).and(Item::NAME.ne("banana")))
+        .order_by(|i| i.id.asc())
         .all()
         .execute(e)
         .await

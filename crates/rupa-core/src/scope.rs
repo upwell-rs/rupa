@@ -8,7 +8,9 @@
 //! - bound values and literals (`bind(5)`, `"x"`) have scope [`Free`]: they
 //!   read no table;
 //! - a column taken through a join's source handle
-//!   ([`Src::col`](crate::Src::col)) has scope [`InJoin`];
+//!   ([`Src::col`](crate::Src::col)) has scope [`InJoin`], and one mixed
+//!   with plain columns of `E`, which name the first source, has scope
+//!   [`InJoinWith<E>`](InJoinWith);
 //! - a column of a table known only by name
 //!   ([`Column::dynamic`](crate::Column::dynamic)) has scope
 //!   [`Dynamic`]: its table is checked at run time only;
@@ -59,6 +61,13 @@ pub struct Unscoped;
 #[derive(Debug, Clone, Copy)]
 pub struct InJoin;
 
+/// The scope of an expression over a join's source handles ([`InJoin`])
+/// and plain columns of `E`, which name the join's first source
+/// (`r.rows.gt(2).and(Order::STATUS.eq(..))` in a model's closure). A join
+/// whose first source is `E` accepts it ([`WithinJoin<E>`](WithinJoin)); a
+/// join from another table refuses it, as it refuses the plain column.
+pub struct InJoinWith<E>(PhantomData<fn() -> E>);
+
 /// Combines two scopes: the scope of an expression with operands of scopes
 /// `Self` and `Rhs`. [`Free`] takes the other's scope; [`Unscoped`] makes
 /// the result unscoped; equal scopes stay; two different tables do not
@@ -106,6 +115,8 @@ pub trait WithinJoin<E> {}
 impl<E: Relation> WithinJoin<E> for E {}
 
 impl<E: Relation> WithinJoin<E> for InJoin {}
+
+impl<E: Relation> WithinJoin<E> for InJoinWith<E> {}
 
 impl<E: Relation> WithinJoin<E> for Free {}
 
@@ -156,6 +167,8 @@ impl<E: Relation> WithinJoinGroup<E> for E {}
 
 impl<E: Relation> WithinJoinGroup<E> for InJoin {}
 
+impl<E: Relation> WithinJoinGroup<E> for InJoinWith<E> {}
+
 impl<E: Relation> WithinJoinGroup<E> for Free {}
 
 impl<E: Relation> WithinJoinGroup<E> for Unscoped {}
@@ -195,6 +208,8 @@ impl<E: Relation> ProjectedInJoin<E> for E {}
 
 impl<E: Relation> ProjectedInJoin<E> for InJoin {}
 
+impl<E: Relation> ProjectedInJoin<E> for InJoinWith<E> {}
+
 impl<E: Relation> ProjectedInJoin<E> for Over {}
 
 impl<E: Relation> ProjectedInJoin<E> for Free {}
@@ -219,6 +234,8 @@ impl RowScope for Free {}
 impl RowScope for Unscoped {}
 
 impl RowScope for InJoin {}
+
+impl<E> RowScope for InJoinWith<E> {}
 
 impl RowScope for Dynamic {}
 
@@ -252,6 +269,53 @@ impl Merge<Free> for InJoin {
 
 impl Merge<Unscoped> for InJoin {
     type Out = Unscoped;
+}
+
+impl<E: Relation> Merge<InJoin> for E {
+    type Out = InJoinWith<E>;
+}
+
+impl<E: Relation> Merge<E> for InJoin {
+    type Out = InJoinWith<E>;
+}
+
+impl<E: Relation> Merge<InJoinWith<E>> for E {
+    type Out = InJoinWith<E>;
+}
+
+impl<E: Relation> Merge<E> for InJoinWith<E> {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<InJoinWith<E>> for InJoin {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<InJoin> for InJoinWith<E> {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<InJoinWith<E>> for InJoinWith<E> {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<Free> for InJoinWith<E> {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<Unscoped> for InJoinWith<E> {
+    type Out = Unscoped;
+}
+
+impl<S: Merge<InJoinWith<E>>, E> Merge<InJoinWith<E>> for Agg<S> {
+    type Out = Agg<Merged<S, InJoinWith<E>>>;
+}
+
+impl<E, S> Merge<Agg<S>> for InJoinWith<E>
+where
+    InJoinWith<E>: Merge<S>,
+{
+    type Out = Agg<Merged<InJoinWith<E>, S>>;
 }
 
 impl Merge<Dynamic> for Dynamic {

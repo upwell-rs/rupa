@@ -395,6 +395,22 @@ fn having_and_order_by_take_aggregate_fields() {
         "{text}"
     );
 
+    let q = select::<OrderTotals>()
+        .filter(|o| o.id.gt(1_i64).and(Order::PLACED.lt(5_i64)))
+        .having(|o| o.rows.gt(2).and(Order::USER_ID.eq(3_i64)))
+        .order_by(|o| o.items.asc())
+        .all();
+    let text = sql(&q);
+
+    assert!(
+        text.ends_with(concat!(
+            r#"WHERE "t0"."id" > $1 AND "t0"."placed" < $2 GROUP BY "t0"."id" "#,
+            r#"HAVING COUNT(*) > $3 AND "t0"."user_id" = $4 "#,
+            r#"ORDER BY CAST(SUM("t1"."qty") AS bigint) ASC"#
+        )),
+        "{text}"
+    );
+
     let q = select::<Brief>().having(|_| count_all().gt(1)).all();
 
     assert_eq!(

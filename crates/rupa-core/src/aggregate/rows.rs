@@ -10,7 +10,7 @@ use crate::join::{JoinBuilder, Sources};
 use crate::order::Order;
 use crate::page::Paged;
 use crate::query::{Query, RowsResult};
-use crate::scope::{Free, InJoin, Unscoped};
+use crate::scope::{Free, InJoin, InJoinWith, Unscoped};
 
 /// `Self`, a query's row type, checked against `B`, the builder of the
 /// select `entity =` or the return type names: rows of an entity are its
@@ -58,6 +58,8 @@ pub trait JoinRowKey<E> {}
 impl<E: Relation> JoinRowKey<E> for E {}
 
 impl<E: Relation> JoinRowKey<E> for InJoin {}
+
+impl<E: Relation> JoinRowKey<E> for InJoinWith<E> {}
 
 impl<E: Relation> JoinRowKey<E> for Free {}
 

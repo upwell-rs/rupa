@@ -129,15 +129,19 @@ key among the keys. A field of a left-joined table must be an `Option`.
 The closures of `having` and `order_by` take the model's field handles. **A
 handle renders as the field's full expression, never as an output alias**:
 `HAVING COUNT("t0"."id") > $1`, because PostgreSQL accepts no alias in
-`HAVING`. Handles of one model mix in one condition or sort key, and an
-aggregate of a base column stands beside them:
+`HAVING`. Handles of one model mix in one condition or sort key, and a base
+column, or an aggregate of one, stands beside them: a plain column of the
+base names source 0, as in `filter`.
 
 ```rust
 select::<PerAuthorId>()
-    .having(|r| r.rows.gt(1))
+    .having(|r| r.rows.gt(1).and(Book::AUTHOR_ID.ne(7)))
     .having(|_| max(Book::PAGES).lt(400))
     .order_by(|r| r.rows.gt(r.lengths).desc())
 ```
+
+A model's `count()` is the number of groups (after `having`), the total a
+page of the same select has.
 
 A model with aggregate fields pages like rows: `.page(page).paged()`
 returns a `Paged<M>` whose total counts groups, and

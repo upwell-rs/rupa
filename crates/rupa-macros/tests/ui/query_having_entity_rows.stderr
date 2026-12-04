@@ -33,6 +33,9 @@ help: the following other types implement trait `rupa::aggregate::rows::JoinRowK
    | impl<E: Relation> JoinRowKey<E> for InJoin {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoin`
    |
+   | impl<E: Relation> JoinRowKey<E> for InJoinWith<E> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoinWith<E>`
+   |
    | impl<E: Relation> JoinRowKey<E> for Free {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::rupa_core::Free`
    |
