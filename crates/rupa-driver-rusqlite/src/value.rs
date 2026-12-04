@@ -1,6 +1,7 @@
 //! Conversions between rupa [`Value`]s and SQLite storage values; see the
 //! storage table in the crate docs.
 
+use rupa_core::ValueRef as Arg;
 #[cfg(feature = "chrono")]
 use rupa_core::chrono_text;
 use rupa_core::{RowCursor, RowError, SqlType, Value};
@@ -16,40 +17,73 @@ pub(crate) struct Param<'a>(pub(crate) &'a Value);
 
 impl ToSql for Param<'_> {
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+        bind(self.0)
+    }
+}
+
+/// A call's value bound as a SQLite parameter, for a statement prepared once.
+/// Text and blobs are borrowed, not copied.
+pub(crate) struct ParamRef<'a>(pub(crate) Arg<'a>);
+
+impl ToSql for ParamRef<'_> {
+    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         let owned = |v: SqlValue| Ok(ToSqlOutput::Owned(v));
 
-        match self.0 {
-            Value::Null(_) => owned(SqlValue::Null),
-            Value::Bool(b) => owned(SqlValue::Integer(i64::from(*b))),
-            Value::I16(n) => owned(SqlValue::Integer(i64::from(*n))),
-            Value::I32(n) => owned(SqlValue::Integer(i64::from(*n))),
-            Value::I64(n) => owned(SqlValue::Integer(*n)),
-            Value::F32(n) => owned(SqlValue::Real(f64::from(*n))),
-            Value::F64(n) => owned(SqlValue::Real(*n)),
-            Value::Text(s) => Ok(ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes()))),
-            Value::Bytes(b) => Ok(ToSqlOutput::Borrowed(ValueRef::Blob(b))),
-            #[cfg(feature = "uuid")]
-            Value::Uuid(u) => owned(SqlValue::Text(u.hyphenated().to_string())),
-            #[cfg(feature = "chrono")]
-            Value::Date(d) => owned(SqlValue::Text(chrono_text::format_date(d))),
-            #[cfg(feature = "chrono")]
-            Value::Time(t) => owned(SqlValue::Text(chrono_text::format_time(t))),
-            #[cfg(feature = "chrono")]
-            Value::Timestamp(t) => owned(SqlValue::Text(chrono_text::format_timestamp(t))),
-            #[cfg(feature = "chrono")]
-            Value::TimestampTz(t) => owned(SqlValue::Text(chrono_text::format_timestamp_tz(t))),
-            Value::Json(j) => owned(SqlValue::Text(j.to_string())),
-            #[cfg(feature = "decimal")]
-            Value::Decimal(d) => match i64::try_from(d.mantissa()) {
-                Ok(scaled) => owned(SqlValue::Integer(scaled)),
-                Err(_) => Err(rusqlite::Error::ToSqlConversionFailure(
-                    format!("{d} has more digits than SQLite's scaled integer holds").into(),
-                )),
-            },
+        match &self.0 {
+            Arg::Null(_) => owned(SqlValue::Null),
+            Arg::Bool(b) => owned(SqlValue::Integer(i64::from(*b))),
+            Arg::I16(n) => owned(SqlValue::Integer(i64::from(*n))),
+            Arg::I32(n) => owned(SqlValue::Integer(i64::from(*n))),
+            Arg::I64(n) => owned(SqlValue::Integer(*n)),
+            Arg::F32(n) => owned(SqlValue::Real(f64::from(*n))),
+            Arg::F64(n) => owned(SqlValue::Real(*n)),
+            Arg::Text(s) => Ok(ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes()))),
+            Arg::Bytes(b) => Ok(ToSqlOutput::Borrowed(ValueRef::Blob(b))),
+            Arg::Json(j) => owned(SqlValue::Text(j.to_string())),
+            Arg::Value(value) => bind(value),
+            Arg::Owned(value) => bind(value),
             other => Err(rusqlite::Error::ToSqlConversionFailure(
-                format!("cannot bind {other:?}: enable the driver's matching feature").into(),
+                format!("cannot bind {other:?}: this driver predates it").into(),
             )),
         }
+    }
+}
+
+/// `value` as a SQLite parameter, borrowing its text and bytes.
+fn bind(value: &Value) -> rusqlite::Result<ToSqlOutput<'_>> {
+    let owned = |v: SqlValue| Ok(ToSqlOutput::Owned(v));
+
+    match value {
+        Value::Null(_) => owned(SqlValue::Null),
+        Value::Bool(b) => owned(SqlValue::Integer(i64::from(*b))),
+        Value::I16(n) => owned(SqlValue::Integer(i64::from(*n))),
+        Value::I32(n) => owned(SqlValue::Integer(i64::from(*n))),
+        Value::I64(n) => owned(SqlValue::Integer(*n)),
+        Value::F32(n) => owned(SqlValue::Real(f64::from(*n))),
+        Value::F64(n) => owned(SqlValue::Real(*n)),
+        Value::Text(s) => Ok(ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes()))),
+        Value::Bytes(b) => Ok(ToSqlOutput::Borrowed(ValueRef::Blob(b))),
+        #[cfg(feature = "uuid")]
+        Value::Uuid(u) => owned(SqlValue::Text(u.hyphenated().to_string())),
+        #[cfg(feature = "chrono")]
+        Value::Date(d) => owned(SqlValue::Text(chrono_text::format_date(d))),
+        #[cfg(feature = "chrono")]
+        Value::Time(t) => owned(SqlValue::Text(chrono_text::format_time(t))),
+        #[cfg(feature = "chrono")]
+        Value::Timestamp(t) => owned(SqlValue::Text(chrono_text::format_timestamp(t))),
+        #[cfg(feature = "chrono")]
+        Value::TimestampTz(t) => owned(SqlValue::Text(chrono_text::format_timestamp_tz(t))),
+        Value::Json(j) => owned(SqlValue::Text(j.to_string())),
+        #[cfg(feature = "decimal")]
+        Value::Decimal(d) => match i64::try_from(d.mantissa()) {
+            Ok(scaled) => owned(SqlValue::Integer(scaled)),
+            Err(_) => Err(rusqlite::Error::ToSqlConversionFailure(
+                format!("{d} has more digits than SQLite's scaled integer holds").into(),
+            )),
+        },
+        other => Err(rusqlite::Error::ToSqlConversionFailure(
+            format!("cannot bind {other:?}: enable the driver's matching feature").into(),
+        )),
     }
 }
 

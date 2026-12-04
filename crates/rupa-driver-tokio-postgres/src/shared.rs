@@ -12,7 +12,7 @@ use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::lock::LockState;
 use rupa_core::row::RowCursor;
-use rupa_core::{ConnectionKind, ErrorKind, RowError, SqlType, Value};
+use rupa_core::{ConnectionKind, ErrorKind, RowError, SqlType, Value, ValueRef};
 use tokio_postgres::error::SqlState;
 
 rupa_sql::driver_error! {
@@ -113,6 +113,39 @@ impl ToSql for Param<'_> {
             Value::Json(v) => v.to_sql_checked(ty, out),
             #[cfg(feature = "decimal")]
             Value::Decimal(v) => v.to_sql_checked(ty, out),
+            other => Err(format!("unsupported parameter value {other:?}").into()),
+        }
+    }
+
+    /// Per-value checks happen in `to_sql`.
+    fn accepts(_: &Type) -> bool {
+        true
+    }
+
+    to_sql_checked!();
+}
+
+/// A call's value bound as a Postgres parameter, for a statement prepared
+/// once: text, bytes and JSON are written from the caller's own.
+#[derive(Debug)]
+pub struct ParamRef<'a>(pub ValueRef<'a>);
+
+impl ToSql for ParamRef<'_> {
+    fn to_sql(&self, ty: &Type, out: &mut BytesMut) -> Result<IsNull, BoxError> {
+        match &self.0 {
+            ValueRef::Null(_) => Ok(IsNull::Yes),
+            ValueRef::Bool(v) => v.to_sql_checked(ty, out),
+            ValueRef::I16(v) => int(i64::from(*v), ty, out),
+            ValueRef::I32(v) => int(i64::from(*v), ty, out),
+            ValueRef::I64(v) => int(*v, ty, out),
+            ValueRef::F32(v) if *ty == Type::FLOAT8 => f64::from(*v).to_sql(ty, out),
+            ValueRef::F32(v) => v.to_sql_checked(ty, out),
+            ValueRef::F64(v) => v.to_sql_checked(ty, out),
+            ValueRef::Text(v) => v.to_sql_checked(ty, out),
+            ValueRef::Bytes(v) => v.to_sql_checked(ty, out),
+            ValueRef::Json(v) => v.to_sql_checked(ty, out),
+            ValueRef::Value(v) => Param(v).to_sql(ty, out),
+            ValueRef::Owned(v) => Param(v).to_sql(ty, out),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }

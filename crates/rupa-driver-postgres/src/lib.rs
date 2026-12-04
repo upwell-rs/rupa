@@ -73,14 +73,16 @@ use postgres::fallible_iterator::FallibleIterator;
 use postgres::types::ToSql;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use rupa_core::error::ResultError;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
+use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, DynPortal, Postgres};
-use rupa_driver_tokio_postgres::shared::{Param, PgRows, lock_timed_out};
+use rupa_driver_tokio_postgres::shared::{Param, ParamRef, PgRows, lock_timed_out};
 use rupa_sql::cursor::CursorIds;
 
 #[cfg(feature = "dynamic")]
@@ -229,6 +231,34 @@ impl PgExecutor {
         result
     }
 
+    /// A statement built once, rendered once and prepared by its SQL text,
+    /// with the call's values bound borrowed.
+    fn dispatch_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, PgError> {
+        let rendered = bound.prepared(DialectId::Postgres, |statement| {
+            rupa_sql::prepare(statement, &self.dialect)
+        })?;
+        let params: Vec<ParamRef<'_>> = rendered
+            .values(bound.values())
+            .map_err(ResultError::from)?
+            .map(ParamRef)
+            .collect();
+        let mut client = self.lock()?;
+
+        self.clean_on(&mut client)?;
+
+        let prepared = self.prepare(&mut client, rendered.sql())?;
+        let result = lock_timed_out(
+            bound.statement(),
+            query(&mut client, &prepared, &params, expect),
+        );
+
+        if result.is_err() {
+            self.statements.evict(rendered.sql());
+        }
+
+        result
+    }
+
     /// Sends the rollback a dropped transaction owes, then the lock
     /// releases, on the locked `client`. Fails on a poisoned connection.
     fn clean_on(&self, client: &mut postgres::Client) -> Result<(), PgError> {
@@ -267,10 +297,10 @@ impl PgExecutor {
 }
 
 /// Runs a prepared `statement` with `params` on `client`.
-fn query(
+fn query<P: ToSql + Sync>(
     client: &mut postgres::Client,
     statement: &postgres::Statement,
-    params: &[Param<'_>],
+    params: &[P],
     expect: Expect,
 ) -> Result<Outcome, PgError> {
     let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
@@ -323,6 +353,13 @@ impl Executor for PgExecutor {
         self.migration.outside_run()?;
 
         self.dispatch(statement, expect)
+    }
+
+    fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, PgError> {
+        #[cfg(feature = "migrations")]
+        self.migration.outside_run()?;
+
+        self.dispatch_bound(bound, expect)
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
