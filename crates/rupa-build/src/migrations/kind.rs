@@ -20,9 +20,9 @@ pub(super) struct Kind {
 
 /// How the migration root's type `name` executes, from its top-level impls.
 pub(super) fn kind(logical: &str, source: &str, name: &str) -> Result<Kind, Error> {
-    let file = syn::parse_file(source).map_err(|e| Error::Parse {
+    let file = syn::parse_file(source).map_err(|error| Error::Parse {
         path: logical.to_owned(),
-        message: e.to_string(),
+        source: error,
     })?;
     let mut kind = Kind::default();
     let mut scripted = false;

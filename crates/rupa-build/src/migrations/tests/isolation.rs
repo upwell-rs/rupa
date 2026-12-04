@@ -311,4 +311,8 @@ fn unparsable_sources_report_their_logical_path() {
         matches!(error, Error::Parse { ref path, .. } if path == "2_broken.rs"),
         "{error}"
     );
+    assert!(
+        std::error::Error::source(&error).is_some_and(|source| source.is::<syn::Error>()),
+        "the parser's own error is the source"
+    );
 }

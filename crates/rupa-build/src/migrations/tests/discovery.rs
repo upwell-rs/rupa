@@ -342,7 +342,7 @@ fn frontmatter_must_be_known_and_declared_by_the_root() {
 
     assert!(matches!(
         unknown.discover(VersionScheme::Numbered),
-        Err(Error::Frontmatter { message, .. }) if message.contains("autocommit")
+        Err(Error::Frontmatter { source, .. }) if source.to_string().contains("autocommit")
     ));
     assert!(matches!(
         helper.discover(VersionScheme::Numbered),
