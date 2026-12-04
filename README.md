@@ -127,9 +127,13 @@ let mut tasks = open(false).execute(&pool);                  // one row per item
 let mut batches = TaskRowsRepo::new(&pool).in_batches(size); // `Vec<Task>`s of up to `size`
 ```
 
-An async repository's `async fn` returning `Result<impl Stream<..>, E>`
-opens the result when awaited, so an error opening it (a statement error,
-`Busy`) comes back from the `.await` instead of as the first item.
+A repository method can open the result before it's read, so an error
+opening it (a statement error, `Busy`, a pool checkout) comes back from the
+call instead of as the first item: a sync `fn` returning
+`Result<impl Iterator<..>, E>` opens it when called, and an async
+repository's `async fn` returning `Result<impl Stream<..>, E>` when
+awaited. An `async fn` returning a bare `impl Stream<..>` opens it when
+awaited too, with the error as the stream's only item.
 
 Repositories are tested without a database: the in-memory backend evaluates
 the same queries with Postgres semantics, so application code that depends on

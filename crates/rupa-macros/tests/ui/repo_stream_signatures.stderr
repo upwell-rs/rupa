@@ -1,29 +1,35 @@
-error: a streamed `async fn` returns `Result<impl Stream<Item = Result<T, E>>, E>`, opened when awaited; a plain `fn` returns the `impl Stream` at once
-  --> tests/ui/repo_stream_signatures.rs:14:5
-   |
-14 |     async fn each(&self) -> impl Stream<Item = Result<User, rupa::DatabaseError>>;
-   |     ^^^^^
-
 error: an async repository streams with `impl Stream`: `impl Iterator` would block while it reads rows
-  --> tests/ui/repo_stream_signatures.rs:22:7
+  --> tests/ui/repo_stream_signatures.rs:16:7
    |
-22 |     ) -> Result<impl Iterator<Item = Result<User, rupa::DatabaseError>>, rupa::DatabaseError>;
+16 |     ) -> Result<impl Iterator<Item = Result<User, rupa::DatabaseError>>, rupa::DatabaseError>;
    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: a streamed method yields `Result<T, E>` items, with `E: From<rupa::DatabaseError>`: `impl Iterator<Item = Result<T, E>>`
-  --> tests/ui/repo_stream_signatures.rs:28:44
+  --> tests/ui/repo_stream_signatures.rs:22:44
    |
-28 |     fn each(&self) -> impl Iterator<Item = User>;
+22 |     fn each(&self) -> impl Iterator<Item = User>;
    |                                            ^^^^
 
 error: an async repository streams with `impl Stream`: `impl Iterator` would block while it reads rows
-  --> tests/ui/repo_stream_signatures.rs:37:20
+  --> tests/ui/repo_stream_signatures.rs:31:20
    |
-37 |     fn each(&self) -> impl Iterator<Item = Result<User, rupa::DatabaseError>>;
+31 |     fn each(&self) -> impl Iterator<Item = Result<User, rupa::DatabaseError>>;
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: `impl Stream` is for async repositories, whose methods are `async fn`; a sync repository streams with `impl Iterator`
-  --> tests/ui/repo_stream_signatures.rs:46:20
+  --> tests/ui/repo_stream_signatures.rs:40:20
    |
-46 |     fn each(&self) -> impl Stream<Item = Result<User, rupa::DatabaseError>>;
+40 |     fn each(&self) -> impl Stream<Item = Result<User, rupa::DatabaseError>>;
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: an async repository streams with `impl Stream`: `impl Iterator` would block while it reads rows
+  --> tests/ui/repo_stream_signatures.rs:46:26
+   |
+46 |     async fn each(&self) -> impl Iterator<Item = Result<User, rupa::DatabaseError>>;
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a plain `fn` can't open a `Stream`: opening it reads the first row, which awaits. In an async repository, write `async fn` to open it when awaited, or return the bare `impl Stream`, opened when it is first polled
+  --> tests/ui/repo_stream_signatures.rs:57:7
+   |
+57 |     ) -> Result<impl Stream<Item = Result<User, rupa::DatabaseError>>, rupa::DatabaseError>;
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

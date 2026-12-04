@@ -86,14 +86,22 @@ until the stream is dropped; `Blocking` gets a
 same way: `fn open() -> impl Iterator<Item = Task>;` becomes
 `fn open() -> Query<impl Iterator<Item = Task>>`.
 
-An async repository can open its result when it's awaited instead:
-`async fn m(&self, ..) -> Result<impl Stream<Item = Result<T, E>>, O>`.
-The `.await` sends the statement and reads the first row, so what fails
-to open the result (a statement error, `TxError::Busy`, a pool's checkout,
-`TxError::CannotStream`) is its `Err`, and an empty result is an empty
-stream. The first row is decoded then and yielded first; a decode error
-stays an item. In the trait it returns
-`RepoFuture<'rupa, Result<RepoStream<'rupa, Result<T, E>>, O>>`.
+A streamed method can open its result before it's read instead: it sends
+the statement and reads the first row, which is decoded then and yielded
+first (a decode error stays an item), and an empty result is an empty
+iterator or stream.
+
+| form | opens | an error opening it (a statement error, `TxError::Busy`, a pool's checkout, `TxError::CannotStream`) | in the trait |
+|---|---|---|---|
+| sync `fn m(&self, ..) -> Result<impl Iterator<Item = Result<T, E>>, O>` | when called | the `Err` | `Result<RepoIter<'rupa, Result<T, E>>, O>` |
+| `async fn m(&self, ..) -> Result<impl Stream<Item = Result<T, E>>, O>` | when awaited | the `.await`'s `Err` | `RepoFuture<'rupa, Result<RepoStream<'rupa, Result<T, E>>, O>>` |
+| `async fn m(&self, ..) -> impl Stream<Item = Result<T, E>>` | when awaited | the stream's only item | `RepoFuture<'rupa, RepoStream<'rupa, Result<T, E>>>` |
+
+An async repository never returns `impl Iterator`, awaited or not, since
+reading it would block, and a plain `fn` can't return
+`Result<impl Stream, O>`: opening a stream awaits its first row. A free
+`#[query]` function runs nothing, so it has no result to open, and
+`Result<impl Iterator, E>` is refused there.
 
 A query method can't be named like one of the repository type's own methods:
 `new`, `connection`, `into_connection`, `tx`, `open_tx`, `commit` or
@@ -102,7 +110,8 @@ A query method can't be named like one of the repository type's own methods:
 On an `impl Trait for Type` block, `#[repository]` rewrites each `async fn`
 into the trait's `RepoFuture` signature, and each `fn` returning
 `impl Iterator` or `impl Stream` into its `RepoIter` or `RepoStream`
-(an awaited one's `Result<impl Stream, O>` into the `RepoFuture`), so
+(in a `Result` for `Result<impl Iterator, O>`, in a `RepoFuture` for an
+`async fn`), so
 hand-written implementations and mocks write `async fn` and return any
 iterator or stream (a mock's `Vec`, say); without it, they return
 `RepoFuture::new(async move { .. })` and `RepoIter::new(..)`. There it takes no option except `crate = path`.

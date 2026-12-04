@@ -9,12 +9,6 @@ struct User {
 }
 
 #[repository]
-trait AsyncFn {
-    #[query(order_by = id)]
-    async fn each(&self) -> impl Stream<Item = Result<User, rupa::DatabaseError>>;
-}
-
-#[repository]
 trait AwaitedIterator {
     #[query(order_by = id)]
     async fn each(
@@ -44,6 +38,23 @@ trait StreamInSync {
 
     #[query(order_by = id)]
     fn each(&self) -> impl Stream<Item = Result<User, rupa::DatabaseError>>;
+}
+
+#[repository]
+trait AwaitedBareIterator {
+    #[query(order_by = id)]
+    async fn each(&self) -> impl Iterator<Item = Result<User, rupa::DatabaseError>>;
+}
+
+#[repository]
+trait OpenedStreamFromPlainFn {
+    #[query(order_by = id)]
+    async fn all(&self) -> Result<Vec<User>, rupa::DatabaseError>;
+
+    #[query(order_by = id)]
+    fn each(
+        &self,
+    ) -> Result<impl Stream<Item = Result<User, rupa::DatabaseError>>, rupa::DatabaseError>;
 }
 
 fn main() {}

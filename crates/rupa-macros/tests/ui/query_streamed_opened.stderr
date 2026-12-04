@@ -1,0 +1,11 @@
+error: a `#[query]` function builds a `Query` and runs nothing, so it has no result to open: return the bare `impl Iterator`, or open it from a repository method
+  --> tests/ui/query_streamed_opened.rs:11:21
+   |
+11 | fn opened_rows() -> Result<impl Iterator<Item = User>, rupa::DatabaseError>;
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: a `#[query]` function builds a `Query` and runs nothing, so it has no result to open: return the bare `impl Stream`, or open it from a repository method
+  --> tests/ui/query_streamed_opened.rs:14:23
+   |
+14 | fn opened_stream() -> Result<impl rupa::fetch::Stream<Item = User>, rupa::DatabaseError>;
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

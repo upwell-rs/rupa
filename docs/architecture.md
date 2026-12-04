@@ -510,9 +510,10 @@ size from `N`. The macro emits the builder's `streamed()`, `batches(n)` or
 `Query<impl Iterator>` does not run on an async transaction
 (`query/signature.rs`, `streamed_return`, shared with `#[repository]`).
 
-In a `#[repository]` trait, a streamed method is a plain `fn` returning
+In a `#[repository]` trait, a streamed method returns
 `impl Iterator<Item = Result<T, E>>` (sync repositories) or
-`impl Stream<Item = Result<T, E>>` (async ones), with
+`impl Stream<Item = Result<T, E>>` (async ones), opened on its first read
+(or before, below), with
 `E: From<DatabaseError>`. Async repositories keep running on every
 connection: their streamed methods read a sync transaction through
 `PortalConnection` (`connection/stream.rs`), whose stream is always ready.
@@ -524,26 +525,35 @@ The expansion (`repository/streamed.rs`):
 | `{Trait}Repo<C>`'s own method of the same name | the declared `impl Iterator` / `impl Stream`, unboxed | a method-level `where C: Portal` (sync) or `C: PortalConnection` (async), so `Blocking` gets the "can't stream rows" error at the call |
 | `RepoOn`, `repo.tx(&tx)` | boxed, read through `&dyn DynPortal<M>` (`connection/portal.rs`) | any portal of the mode |
 
-An async repository's `async fn` returning
-`Result<impl Stream<Item = Result<T, E>>, O>` opens its result when
-awaited: the trait returns `RepoFuture<'rupa, Result<RepoStream<'rupa,
-..>, O>>`, the unboxed twin an `impl Future` of the declared stream. The
-await reads the first row (`repo/stream.rs`, `open_stream` and
-`open_stream_dyn`, through `fetch::Peek`, which `PortalConnection::Items`
-implements), so an error opening the result (`Busy`, a statement error, a
-pool's checkout, `CannotStream`) is the `Err`, and the result
-(`fetch::Peeked`) yields that row's item first. A lending cursor can't hand
-a row back later, so the row is decoded at the await; a decode error stays
-an item.
+A streamed method can also open its result before it's read, by reading
+the first row; the result (`fetch::Peeked`) yields that row's item first.
+A lending cursor can't hand a row back later, so the row is decoded when
+it is read; a decode error stays an item. Three forms open it
+(`repo/stream.rs`):
+
+| declared | opens | an error opening it (`Busy`, a statement error, a pool's checkout, `CannotStream`) | the trait returns | read by |
+|---|---|---|---|---|
+| sync `fn` → `Result<impl Iterator<Item = Result<T, E>>, O>` | when called | the `Err` | `Result<RepoIter<'rupa, ..>, O>` | `open_rows`, `open_rows_dyn`, through `Decode::first` |
+| `async fn` → `Result<impl Stream<Item = Result<T, E>>, O>` | when awaited | the `Err` | `RepoFuture<'rupa, Result<RepoStream<'rupa, ..>, O>>` | `open_stream`, `open_stream_dyn`, through `fetch::Peek` (which `PortalConnection::Items` implements) |
+| `async fn` → `impl Stream<Item = Result<T, E>>` | when awaited | the stream's only item | `RepoFuture<'rupa, RepoStream<'rupa, ..>>` | `open_stream_inline`, `open_stream_inline_dyn` |
+
+The unboxed twins return the declared form unboxed (an `impl Future` of
+it, for an `async fn`). Two forms stay refused: an async repository's
+`impl Iterator`, awaited or not, which would block while it reads, and a
+plain `fn` returning `Result<impl Stream, O>`, which can't read the first
+row without awaiting. A free `#[query]` function returning
+`Result<impl Iterator, E>` is refused too: it builds a `Query` and runs
+nothing, so there is nothing to open.
 
 Pools, `SingleConnection`, `Database` and `BoxExecutor` lend a portal
 (`Executor::portal`), so
 a repository over a pool streams through the trait and unboxed alike; the
 stream checks a connection out on its first read and holds it until it's
 dropped. On an `impl Trait for Type` block, `#[repository]` boxes a
-streamed `fn`'s body into `RepoIter` / `RepoStream`, and an awaited one's
-into the `RepoFuture` of a `RepoStream`, so a mock returns any iterator or
-stream.
+streamed `fn`'s body into `RepoIter` / `RepoStream` (the `Ok` of one
+returning `Result<impl Iterator, O>`, its body run in a closure so `return`
+and `?` keep their meaning), and an `async fn`'s into the `RepoFuture` of
+a `RepoStream`, so a mock returns any iterator or stream.
 
 Erasure boxes the cursor, once. `DynPortal<M>` is a `Portal` behind
 `&dyn`: its `cursor_dyn` returns `M::Cursor<'_>`, a

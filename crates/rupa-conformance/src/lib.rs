@@ -136,6 +136,15 @@ where
         rows_make_the_repository_busy,
         rows_through_a_borrowed_transaction,
     );
+
+    macro_rules! opened {
+        ($($case:ident),* $(,)?) => {$(
+            h.reset();
+            eprintln!("conformance {}", stringify!($case));
+            rows::opened::sync::$case(h.exec());
+        )*};
+    }
+    opened!(rows_opened_when_called, rows_opened_fail_to_open_when_busy);
 }
 
 /// Runs the streamed-result cases that need no transaction on async pools.
@@ -168,7 +177,8 @@ where
     rows::opened::rows_opened_by_awaiting(&pool(1).await).await;
 }
 
-/// [`run_pool_rows`] on sync pools.
+/// [`run_pool_rows`] on sync pools, with a repository's iterators opened
+/// when called on a pool of one.
 pub fn run_pool_rows_sync<P>(mut pool: impl FnMut(u32) -> P)
 where
     P: rupa::sync::Portal + rupa::sync::Transactional,
@@ -187,6 +197,9 @@ where
         2: rows_side_by_side_on_a_pool,
         2: rows_through_a_repository,
     );
+
+    eprintln!("conformance rows_opened_when_called on a pool of 1");
+    rows::opened::sync::rows_opened_when_called(&pool(1));
 }
 
 /// Runs the streamed-result cases on one connection shared as a pool of

@@ -6,10 +6,12 @@
 //! `open_tx` and joins an open one with `tx`, staying the same repository.
 //!
 //! A repository method can return a streamed result: `impl Iterator` in a
-//! sync repository, `impl Stream` in an async one, which an async
-//! repository can also open by awaiting it (`async fn` returning
-//! `Result<impl Stream, E>`). It borrows the repository; see
-//! `#[repository]`.
+//! sync repository, `impl Stream` in an async one. It can also open the
+//! result before it is read: a sync method returning
+//! `Result<impl Iterator, E>` opens it when called, and an async
+//! repository's `async fn` returning `impl Stream` or
+//! `Result<impl Stream, E>` opens it when awaited. It borrows the
+//! repository; see `#[repository]`.
 
 #[cfg(feature = "async")]
 mod future;
@@ -21,9 +23,12 @@ mod tests;
 pub use future::RepoFuture;
 pub use stream::{ErrInto, RepoIter};
 #[cfg(feature = "async")]
-pub use stream::{RepoStream, open_stream, open_stream_dyn, stream, stream_dyn};
+pub use stream::{
+    RepoStream, open_stream, open_stream_dyn, open_stream_inline, open_stream_inline_dyn, stream,
+    stream_dyn,
+};
 #[cfg(feature = "sync")]
-pub use stream::{rows, rows_dyn};
+pub use stream::{open_rows, open_rows_dyn, rows, rows_dyn};
 
 /// A repository trait object that can be built over a connection `C`.
 ///

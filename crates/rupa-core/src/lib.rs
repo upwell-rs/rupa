@@ -135,10 +135,11 @@ pub mod __macro_support {
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
     pub use crate::repo::{
-        RepoFuture, RepoStream, open_stream, open_stream_dyn, stream, stream_dyn,
+        RepoFuture, RepoStream, open_stream, open_stream_dyn, open_stream_inline,
+        open_stream_inline_dyn, stream, stream_dyn,
     };
     #[cfg(feature = "sync")]
-    pub use crate::repo::{rows, rows_dyn};
+    pub use crate::repo::{open_rows, open_rows_dyn, rows, rows_dyn};
     pub use crate::row::Row;
     pub use crate::scope::{Free, InJoin, Merge, Merged, Out};
     #[cfg(feature = "sync")]

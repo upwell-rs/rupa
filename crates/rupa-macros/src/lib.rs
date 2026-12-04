@@ -152,6 +152,10 @@ pub fn derive_updatable(input: TokenStream) -> TokenStream {
 /// fn in_pairs() -> impl Iterator<Item = Batch<2, User>>;
 /// ```
 ///
+/// A query function runs nothing, so it has no result to open: unlike a
+/// repository method, it can't return `Result<impl Iterator, E>` or
+/// `Result<impl Stream, E>`.
+///
 /// Generated code refers to `::rupa` (the facade crate); `crate = path` in
 /// the attribute names another root, e.g. `#[query(crate = rupa::core, ..)]`.
 /// In a repository, set it on `#[repository]` instead.
@@ -198,12 +202,27 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// connection under an async repository) yields one
 /// `TxError::CannotStream`.
 ///
-/// An async repository's `async fn` returning `Result<impl Stream<Item =
-/// Result<T, E>>, O>` opens its result when awaited: the `.await` sends the
-/// statement and reads the first row, so an error opening the result is
-/// its `Err`, and an empty result is an empty stream. The first row is
-/// decoded then and yielded first; a decode error stays an item. In the
-/// trait it returns `RepoFuture<'rupa, Result<RepoStream<'rupa, ..>, O>>`.
+/// A streamed method can open its result before it is read: it sends the
+/// statement and reads the first row, which is decoded then and yielded
+/// first (a decode error stays an item). An empty result is an empty
+/// iterator or stream.
+///
+/// - A sync repository's `fn` returning `Result<impl Iterator<Item =
+///   Result<T, E>>, O>` opens it when called: an error opening the result
+///   (a statement error, `Busy`, a pool checkout) is its `Err`. In the
+///   trait it returns `Result<RepoIter<'rupa, ..>, O>`.
+/// - An async repository's `async fn` returning `Result<impl Stream<Item =
+///   Result<T, E>>, O>` opens it when awaited, with the error opening it
+///   the `.await`'s `Err`. In the trait it returns `RepoFuture<'rupa,
+///   Result<RepoStream<'rupa, ..>, O>>`.
+/// - An async repository's `async fn` returning a bare `impl Stream<Item =
+///   Result<T, E>>` opens it when awaited too; with no `Result` to carry
+///   it, the error opening the result is the stream's only item. In the
+///   trait it returns `RepoFuture<'rupa, RepoStream<'rupa, ..>>`.
+///
+/// An async repository never returns an `impl Iterator`, which would block
+/// while it reads, and a plain `fn` can't return `Result<impl Stream, O>`:
+/// opening a stream awaits its first row.
 ///
 /// ```ignore
 /// #[repository]
@@ -215,17 +234,31 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///     async fn opened(
 ///         &self,
 ///     ) -> Result<impl Stream<Item = Result<User, rupa::DatabaseError>>, rupa::DatabaseError>;
+///
+///     #[query(order_by = id)]
+///     async fn opened_inline(&self) -> impl Stream<Item = Result<User, rupa::DatabaseError>>;
 /// }
 ///
 /// let users: Vec<User> = UserRowsRepo::new(&pool).each().try_collect().await?;
 /// let rows = UserRowsRepo::new(&pool).opened().await?;
+/// let rows = UserRowsRepo::new(&pool).opened_inline().await;
+///
+/// #[repository]
+/// pub trait SyncUserRows {
+///     #[query(order_by = id)]
+///     fn opened(
+///         &self,
+///     ) -> Result<impl Iterator<Item = Result<User, rupa::DatabaseError>>, rupa::DatabaseError>;
+/// }
+///
+/// let rows = SyncUserRowsRepo::new(&tx).opened()?;
 /// ```
 ///
 /// On an `impl Trait for Type` block, `#[repository]` turns each `async fn`
 /// into the trait's `RepoFuture` signature, and each `fn` returning
-/// `impl Iterator` or `impl Stream` into its `RepoIter` or `RepoStream` (an
-/// awaited one's into the `RepoFuture` of a `RepoStream`), for hand-written
-/// implementations and mocks:
+/// `impl Iterator` or `impl Stream` into its `RepoIter` or `RepoStream` (in
+/// a `Result` for a `Result<impl Iterator, O>`, and in a `RepoFuture` for an
+/// `async fn`), for hand-written implementations and mocks:
 ///
 /// ```ignore
 /// #[repository]
