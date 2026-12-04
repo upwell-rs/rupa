@@ -142,7 +142,7 @@ impl<'a> Writer<'a> {
                 .is_none_or(|columns| columns.iter().any(|c| c.name == column.name));
         let owned = column.table.is_none_or(|table| table == mode.table);
 
-        if column.source.0 != 0 || !known || !owned {
+        if column.source.0 != 0 || column.depth != 0 || !known || !owned {
             return Err(self.refuse(ExprRefusal::Column {
                 column: column.name,
                 table: column.table,

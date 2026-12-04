@@ -120,6 +120,21 @@ pub(crate) trait Syntax {
         true
     }
 
+    /// Whether an `IN` subquery may hold `LIMIT` (or `OFFSET`). MySQL
+    /// refuses one (error 1235), so there it is written as a derived table,
+    /// which MySQL runs.
+    fn limits_in_subqueries(&self) -> bool {
+        true
+    }
+
+    /// Whether a subquery of an `UPDATE` or `DELETE` may read the target
+    /// table. MySQL refuses one (error 1093), so there an uncorrelated one
+    /// is written as a derived table, which MySQL materializes before the
+    /// write, and a correlated one is refused.
+    fn subqueries_read_write_target(&self) -> bool {
+        true
+    }
+
     /// Written after a `LIKE` pattern, making `\` the escape character.
     fn like_escape(&self) -> &'static str {
         ""

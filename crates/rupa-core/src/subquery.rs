@@ -20,14 +20,27 @@
 //!   next to lists. The query's value type must match the tested
 //!   expression's, as a list's items must.
 //! - [`scalar`] takes a single-column query and is its one value: an
-//!   `Expr<Option<T>>`, `NULL` when the query yields no row. More than one
-//!   row is an error of the database
-//!   ([`ErrorKind::TooManyRows`](crate::ErrorKind::TooManyRows)).
+//!   `Expr<Option<T>>`, `NULL` when the query yields no row. It expects at
+//!   most one row; what more do is up to the driver (see [`scalar`]).
 //!
 //! A subquery has sources of its own: its columns were checked against its
-//! own entity by its builder, and it reads nothing of the statement it is
-//! used in, so it has scope [`Free`]. Parameters are numbered in writing
-//! order, nested statements included, on every dialect.
+//! own entity by its builder. One that reads nothing of the statement it is
+//! used in has scope [`Free`]. A correlated one reads that statement's
+//! columns through [`Column::outer`](crate::Column::outer), taken by
+//! [`SelectBuilder::correlate`]: it has the scope of the statement it reads
+//! ([`CorrelatedSelect`]), so it compiles only nested in one of that scope.
+//!
+//! ```ignore
+//! let books = select::<Book>().correlate(Book::AUTHOR_ID.eq(Author::ID.outer()));
+//! delete::<Author>().filter(not_exists(books));
+//! ```
+//!
+//! Parameters are numbered in writing order, nested statements included, on
+//! every dialect.
+
+mod correlated;
+
+pub use correlated::{CorrelatedColumn, CorrelatedSelect};
 
 use crate::builder::SelectBuilder;
 use crate::entity::Entity;
@@ -73,7 +86,7 @@ impl<S, R> ExistsQuery for JoinBuilder<S, R> {
 /// `select` without what `EXISTS` ignores: its projection, which a grouped
 /// select could not hold, and its ordering. Paging stays, as it changes
 /// whether a row is left.
-fn rows_only(mut select: Select) -> Statement {
+pub(crate) fn rows_only(mut select: Select) -> Statement {
     select.projection.clear();
     select.order_by.clear();
 
@@ -128,14 +141,23 @@ pub fn not_exists<Q: ExistsQuery>(query: Q) -> Expr<bool, Q::Scope> {
 }
 
 /// `(query)`: the one value `query` yields, `NULL` when it yields no row.
-/// More than one row fails the statement: the database's error, of kind
-/// [`ErrorKind::TooManyRows`](crate::ErrorKind::TooManyRows).
 ///
-/// SQLite takes the first row where the other databases fail, so on SQLite
-/// a scalar subquery renders only when it yields at most one row by its
-/// shape: an aggregate without grouping, a filter on its whole primary key,
-/// or a limit of one; otherwise rendering fails. Add `.limit(1)` to take
-/// the first row on every dialect.
+/// A scalar subquery expects at most one row. What more rows do is up to
+/// each driver: it either fails the statement as usual, with
+/// [`ErrorKind::TooManyRows`](crate::ErrorKind::TooManyRows) like a
+/// `.one()` that matched several rows, or takes the first row. rupa's
+/// drivers:
+///
+/// - PostgreSQL, MySQL and the memory backend fail the statement.
+/// - SQLite would take the first row, so rupa refuses to render on SQLite
+///   a scalar subquery it cannot prove yields at most one row: one other
+///   than an aggregate without grouping, a filter on its table's whole
+///   primary key (against values or columns of an enclosing statement), or
+///   a limit of one. The refusal is
+///   `SubqueryRefusal::ScalarRows` of `rupa-sql`.
+///
+/// Add `.limit(1)` to the subquery to accept its first row explicitly, the
+/// same on every driver; with an `order_by`, that row is defined.
 pub fn scalar<Q: ColumnQuery>(
     query: Q,
 ) -> Expr<Option<<Q::Value as ScalarColumn>::Base>, Q::Scope> {

@@ -8,11 +8,14 @@ error[E0277]: an aggregate cannot read an expression of scope `Agg<User>`
   |
   = help: the trait `Relation` is not implemented for `Agg<User>`
   = note: aggregates do not nest: `count(sum(..))` has no meaning in one SELECT
-help: the trait `Relation` is implemented for `User`
+help: the following other types implement trait `Relation`
  --> tests/ui/../fixtures/mod.rs
   |
   | impl Relation for User {
-  | ^^^^^^^^^^^^^^^^^^^^^^
+  | ^^^^^^^^^^^^^^^^^^^^^^ `User`
+...
+  | impl Relation for Post {
+  | ^^^^^^^^^^^^^^^^^^^^^^ `Post`
   = note: required for `Agg<User>` to implement `RowScope`
 note: required by a bound in `rupa_core::count`
  --> src/aggregate/mod.rs
@@ -30,11 +33,14 @@ error[E0277]: an aggregate cannot read an expression of scope `Over`
   |
   = help: the trait `Relation` is not implemented for `Over`
   = note: aggregates do not nest: `count(sum(..))` has no meaning in one SELECT
-help: the trait `Relation` is implemented for `User`
+help: the following other types implement trait `Relation`
  --> tests/ui/../fixtures/mod.rs
   |
   | impl Relation for User {
-  | ^^^^^^^^^^^^^^^^^^^^^^
+  | ^^^^^^^^^^^^^^^^^^^^^^ `User`
+...
+  | impl Relation for Post {
+  | ^^^^^^^^^^^^^^^^^^^^^^ `Post`
   = note: required for `Over` to implement `RowScope`
 note: required by a bound in `rupa_core::max`
  --> src/aggregate/mod.rs

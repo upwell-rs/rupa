@@ -63,7 +63,7 @@ impl Scope for UnitScope<'_, '_> {
     }
 
     fn subquery(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
-        self.sources.1.query_rows(query)
+        self.sources.1.query_rows(query, self)
     }
 }
 

@@ -323,6 +323,11 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_subquery_exists,
         case_scalar_subquery,
         case_a_scalar_subquery_of_several_rows_fails,
+        case_correlated_exists_and_in,
+        case_correlated_scalar_subquery,
+        case_correlated_update_and_delete,
+        case_a_write_reading_its_target,
+        case_a_correlated_write_reading_its_target,
     );
     cases!(
         joins:

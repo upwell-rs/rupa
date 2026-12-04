@@ -280,7 +280,7 @@ impl<'a, 'b> Shape<'a, 'b> {
     }
 
     fn column(&mut self, c: ColumnRef) {
-        self.push(u64::from(c.source.0));
+        self.push(u64::from(c.source.0) | (u64::from(c.depth) << 16));
         self.text(c.name);
     }
 

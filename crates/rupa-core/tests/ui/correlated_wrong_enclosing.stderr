@@ -1,0 +1,55 @@
+error[E0277]: this expression reads columns of `User`, but the statement works on `Post`
+ --> tests/ui/correlated_wrong_enclosing.rs:9:37
+  |
+9 |     let _ = select::<Post>().filter(exists(posts_of_user));
+  |                              ------ ^^^^^^^^^^^^^^^^^^^^^ an expression over `User`, where one over `Post` is expected
+  |                              |
+  |                              required by a bound introduced by this call
+  |
+help: the trait `Within<Post>` is not implemented for `User`
+ --> tests/ui/../fixtures/mod.rs
+  |
+  | pub struct User {
+  | ^^^^^^^^^^^^^^^
+  = note: use columns of `Post` only; a column of a table known only by name (`Column::dynamic`) is accepted after `.unscoped()`, which leaves its table to the run-time check
+help: the following other types implement trait `Within<E>`
+ --> src/scope.rs
+  |
+  | impl<E: Relation> Within<E> for Free {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+  |
+  | impl<E: Relation> Within<E> for Unscoped {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+note: required by a bound in `SelectBuilder::<E>::filter`
+ --> src/builder/select.rs
+  |
+  | impl<E: Entity> SelectBuilder<E> {
+...
+  |     pub fn filter(mut self, cond: impl IntoExpr<bool, Scope: Within<E>>) -> Self {
+  |                                                              ^^^^^^^^^ required by this bound in `SelectBuilder::<E>::filter`
+
+error[E0277]: `CorrelatedColumn<String, User>` cannot be the list of an `IN` over `i64`
+  --> tests/ui/correlated_wrong_enclosing.rs:15:50
+   |
+15 |     let _ = select::<User>().filter(User::ID.in_(titles));
+   |                                              --- ^^^^^^ expected a list of `i64` values, or a query of one `i64` column
+   |                                              |
+   |                                              required by a bound introduced by this call
+   |
+   = note: a subquery selects one column of the tested type: `select::<E>().column(E::FIELD)`
+help: the trait `InList<i64>` is not implemented for `CorrelatedColumn<String, User>`
+      but trait `InList<String>` is implemented for it
+  --> src/subquery/correlated.rs
+   |
+   | impl<T: ScalarColumn, S> InList<T::Base> for CorrelatedColumn<T, S> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `String`, found `i64`
+note: required by a bound in `in_`
+  --> src/expr.rs
+   |
+   | pub trait ExprOps: Sized {
+...
+   |     fn in_<L>(self, items: L) -> Expr<bool, Merged<Self::Scope, L::Scope>>
+   |     where
+   |         L: InList<Base<Self::Ty>>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprOps::in_`

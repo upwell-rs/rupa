@@ -1,6 +1,7 @@
 //! The run-time source check: no statement names a column of a table it
 //! does not read.
 
+use super::correlation::nested_columns;
 use super::grouping::no_aggregate_in_write;
 use super::{
     ColumnRef, ConflictAction, ExprNode, FromClause, Insert, OnConflict, Select, SourceId,
@@ -39,15 +40,28 @@ impl Statement {
     /// ([`Select::is_grouped`]) reads a column only through a `GROUP BY` key
     /// or an aggregate ([`SourceError::UngroupedColumn`]).
     ///
+    /// A subquery is checked against its own sources, and a column of an
+    /// enclosing statement ([`ColumnRef::depth`]) against that statement's:
+    /// one naming a source of another table is refused the same way
+    /// ([`SourceError::ForeignColumn`]), one with no such statement
+    /// ([`SourceError::NoEnclosingStatement`]), and one reading an insert
+    /// ([`SourceError::InsertCorrelation`]).
+    ///
     /// Allocates nothing unless it fails.
     pub fn check_sources(&self) -> Result<(), SourceError> {
+        self.check_level(0)
+    }
+
+    /// [`check_sources`](Self::check_sources) of a statement nested `level`
+    /// statements deep.
+    fn check_level(&self, level: u8) -> Result<(), SourceError> {
         match self {
             Statement::Select(select) | Statement::Exists(select) | Statement::Count(select) => {
-                select.check_sources()
+                select.check_sources(level)
             }
-            Statement::Insert(insert) => insert.check_sources(),
+            Statement::Insert(insert) => insert.check_sources(level),
             Statement::Update(update) => {
-                let sources = Sources::Target(&update.table);
+                let sources = Sources::new(Kind::Target(&update.table), level);
 
                 no_aggregate_in_write(update.set.iter().map(|(_, value)| value))?;
                 no_aggregate_in_write(&update.filter)?;
@@ -59,7 +73,7 @@ impl Statement {
             }
             Statement::Delete(delete) => {
                 no_aggregate_in_write(&delete.filter)?;
-                Sources::Target(&delete.table).optional(delete.filter.as_ref())
+                Sources::new(Kind::Target(&delete.table), level).optional(delete.filter.as_ref())
             }
             Statement::Raw(_) | Statement::ApplySecurity(_) | Statement::Lock(_) => Ok(()),
         }
@@ -67,8 +81,8 @@ impl Statement {
 }
 
 impl Select {
-    fn check_sources(&self) -> Result<(), SourceError> {
-        let sources = Sources::From(&self.from);
+    fn check_sources(&self, level: u8) -> Result<(), SourceError> {
+        let sources = Sources::new(Kind::From(&self.from), level);
 
         for node in &self.projection {
             sources.expr(node)?;
@@ -98,8 +112,8 @@ impl Select {
 }
 
 impl Insert {
-    fn check_sources(&self) -> Result<(), SourceError> {
-        let sources = Sources::Target(&self.table);
+    fn check_sources(&self, level: u8) -> Result<(), SourceError> {
+        let sources = Sources::new(Kind::Insert(&self.table), level);
 
         no_aggregate_in_write(self.rows.iter().flatten())?;
         if let Some(OnConflict {
@@ -132,32 +146,80 @@ impl Insert {
     }
 }
 
-/// The row sources of one statement, borrowed from it.
+/// The row sources of one statement, borrowed from it, and how deep it is
+/// nested.
 #[derive(Clone, Copy)]
-enum Sources<'statement> {
-    /// The target table of an insert, update or delete: source 0.
+struct Sources<'statement> {
+    kind: Kind<'statement>,
+    level: u8,
+}
+
+/// The kind of statement whose row sources [`Sources`] holds.
+#[derive(Clone, Copy)]
+enum Kind<'statement> {
+    /// The target table of an update or delete: source 0.
     Target(&'statement TableRef),
+    /// The target table of an insert: source 0, which a subquery cannot
+    /// read.
+    Insert(&'statement TableRef),
     /// A select's sources.
     From(&'statement FromClause),
 }
 
-impl Sources<'_> {
+impl<'statement> Sources<'statement> {
+    fn new(kind: Kind<'statement>, level: u8) -> Self {
+        Self { kind, level }
+    }
+
     fn table(self, id: SourceId) -> Option<TableRef> {
-        match self {
-            Sources::Target(table) => (id.0 == 0).then_some(*table),
-            Sources::From(from) => from.source(id),
+        match self.kind {
+            Kind::Target(table) | Kind::Insert(table) => (id.0 == 0).then_some(*table),
+            Kind::From(from) => from.source(id),
         }
     }
 
     /// Every source's table, in order; built only for the error.
     fn tables(self) -> Box<[TableRef]> {
-        match self {
-            Sources::Target(table) => Box::new([*table]),
-            Sources::From(FromClause::Table(table)) => Box::new([*table]),
-            Sources::From(FromClause::Join { base, joins }) => std::iter::once(*base)
+        match self.kind {
+            Kind::Target(table) | Kind::Insert(table) => Box::new([*table]),
+            Kind::From(FromClause::Table(table)) => Box::new([*table]),
+            Kind::From(FromClause::Join { base, joins }) => std::iter::once(*base)
                 .chain(joins.iter().map(|join| join.table))
                 .collect(),
         }
+    }
+
+    /// Checks a column of this statement's own: one reading a statement
+    /// further out is checked by that statement
+    /// ([`nested`](Self::nested)), or refused when there is none.
+    fn own(self, column: ColumnRef) -> Result<(), SourceError> {
+        match column.depth {
+            0 => self.column(column),
+            depth if depth > self.level => Err(SourceError::NoEnclosingStatement {
+                column: column.name,
+                depth,
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// Checks the columns of `query`, a subquery's statement, that read
+    /// this statement: against this statement's sources.
+    fn nested(self, query: &Statement) -> Result<(), SourceError> {
+        query.try_exprs(|node| {
+            nested_columns(node, 1, &mut |column, level| {
+                if column.depth != level {
+                    return Ok(());
+                }
+
+                match self.kind {
+                    Kind::Insert(_) => Err(SourceError::InsertCorrelation {
+                        column: column.name,
+                    }),
+                    Kind::Target(_) | Kind::From(_) => self.column(column),
+                }
+            })
+        })
     }
 
     fn column(self, column: ColumnRef) -> Result<(), SourceError> {
@@ -182,7 +244,7 @@ impl Sources<'_> {
 
     fn expr(self, node: &ExprNode) -> Result<(), SourceError> {
         match node {
-            ExprNode::Column(column) | ExprNode::JsonPath { column, .. } => self.column(*column),
+            ExprNode::Column(column) | ExprNode::JsonPath { column, .. } => self.own(*column),
             ExprNode::Param(_) | ExprNode::Excluded(_) => Ok(()),
             ExprNode::Unary(_, inner)
             | ExprNode::Cast(inner, _)
@@ -204,7 +266,8 @@ impl Sources<'_> {
             ExprNode::Aggregate(aggregate) => self.optional(aggregate.arg.expr()),
             ExprNode::Subquery(subquery) => {
                 self.optional(subquery.kind().tested())?;
-                subquery.query().check_sources()
+                self.nested(subquery.query())?;
+                subquery.query().check_level(self.level.saturating_add(1))
             }
         }
     }

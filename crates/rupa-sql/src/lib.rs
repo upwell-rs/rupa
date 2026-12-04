@@ -15,7 +15,7 @@
 
 #![warn(missing_docs)]
 
-use rupa_core::ir::{SourceId, Statement, TxStatement};
+use rupa_core::ir::{SourceId, Statement, TableRef, TxStatement};
 use rupa_core::{
     ConflictError, Dialect, DialectId, DslError, KeyError, Query, SourceError, SqlType, Value,
 };
@@ -133,6 +133,17 @@ pub enum SubqueryRefusal {
         "a scalar subquery may yield more than one row, and SQLite would read the first instead of failing; select an aggregate, filter on the whole primary key, or limit it to one row"
     )]
     ScalarRows,
+    /// A correlated subquery of an `UPDATE` or `DELETE` that reads the
+    /// target table, on MySQL: MySQL refuses it as written (error 1093), and
+    /// as a derived table it yields wrong rows, so it has no form MySQL
+    /// runs correctly. An uncorrelated one is written as a derived table.
+    #[error(
+        "a correlated subquery of an UPDATE or DELETE reads its target table `{table}`, which MySQL cannot run (error 1093)"
+    )]
+    CorrelatedWriteTarget {
+        /// The target table.
+        table: TableRef,
+    },
     /// A nested statement other than a select or raw SQL.
     #[error("a subquery is a select or raw SQL, not {statement}")]
     Statement {

@@ -110,10 +110,13 @@ impl DatabaseError {
         matches!(self.result, Some(ResultError::NotFound))
     }
 
-    /// Whether a query that expects at most one row matched more
-    /// ([`ResultError::TooManyRows`]).
+    /// Whether more rows came back than the statement allows: a query that
+    /// expects at most one row matched more ([`ResultError::TooManyRows`]),
+    /// or the database refused a scalar subquery that yielded several
+    /// (PostgreSQL's and MySQL's cardinality error, the memory backend's
+    /// too). The same as `kind() == ErrorKind::TooManyRows`.
     pub fn is_too_many_rows(&self) -> bool {
-        matches!(self.result, Some(ResultError::TooManyRows))
+        matches!(self.kind, ErrorKind::TooManyRows)
     }
 
     /// Whether running the transaction again may succeed: the kind is an

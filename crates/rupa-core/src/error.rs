@@ -344,6 +344,29 @@ pub enum SourceError {
         /// The row source it names.
         row_source: SourceId,
     },
+    /// A column of an enclosing statement (`.outer()`, a
+    /// [`ColumnRef::depth`](crate::ir::ColumnRef::depth) above 0) where
+    /// the statement is not nested that deep: a correlated subquery used as
+    /// a statement of its own, or `.outer()` once too often.
+    #[error(
+        "column `{column}` reads the statement {depth} out, but there is no such enclosing statement"
+    )]
+    NoEnclosingStatement {
+        /// The column.
+        column: &'static str,
+        /// How many statements out it reads.
+        depth: u8,
+    },
+    /// A subquery in an insert's values or conflict assignments that reads
+    /// a column of the insert: the inserted rows are not a source a
+    /// subquery can read.
+    #[error(
+        "column `{column}` of an insert is read by a subquery in it; an insert has no row a subquery can read"
+    )]
+    InsertCorrelation {
+        /// The column.
+        column: &'static str,
+    },
 }
 
 /// Where in a statement an expression is, for

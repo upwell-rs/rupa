@@ -142,3 +142,64 @@ impl Updatable<User> for User {
         self.insert_values().into_iter().skip(1).collect()
     }
 }
+
+/// A second hand-written entity: a post of a user, for subqueries over
+/// two tables.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Post {
+    pub id: i64,
+    pub user_id: i64,
+    pub title: String,
+}
+
+impl Post {
+    pub const ID: Column<Post, i64, Scalar> = Column::scalar_in(<Post as Relation>::TABLE, "id");
+    pub const USER_ID: Column<Post, i64, Scalar> =
+        Column::scalar_in(<Post as Relation>::TABLE, "user_id");
+    pub const TITLE: Column<Post, String, Scalar> =
+        Column::scalar_in(<Post as Relation>::TABLE, "title");
+}
+
+const POST_COLUMNS: [ColumnMeta; 3] = [
+    column_meta::<i64, ScalarCodec<i64>>("id", "id").primary_key(),
+    column_meta::<i64, ScalarCodec<i64>>("user_id", "user_id"),
+    column_meta::<String, ScalarCodec<String>>("title", "title"),
+];
+
+impl FromRow for Post {
+    fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
+        Ok(Post {
+            id: Self::ID.read(row, 0)?,
+            user_id: Self::USER_ID.read(row, 1)?,
+            title: Self::TITLE.read(row, 2)?,
+        })
+    }
+}
+
+impl Relation for Post {
+    const TABLE: TableRef =
+        TableRef::with_schema("app", "posts").with_primary_key(&<Post as Relation>::ID_COLUMNS);
+    const ID_COLUMNS: &'static [&'static str] = &["id"];
+    const COLUMNS: &'static [ColumnMeta] = &POST_COLUMNS;
+}
+
+impl Entity for Post {
+    type Id = i64;
+    type IdRef<'a> = &'a i64;
+
+    fn id(&self) -> &i64 {
+        &self.id
+    }
+
+    fn to_values(&self) -> Vec<Value> {
+        vec![
+            Self::ID.encode(&self.id),
+            Self::USER_ID.encode(&self.user_id),
+            Self::TITLE.encode(&self.title),
+        ]
+    }
+}
+
+impl CanDelete for Post {}
+
+impl CanUpdateColumns for Post {}

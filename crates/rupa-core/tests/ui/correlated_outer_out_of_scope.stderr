@@ -1,0 +1,96 @@
+error[E0277]: this expression reads columns of `Correlated<User, Post>`, but the statement works on `User`
+ --> tests/ui/correlated_outer_out_of_scope.rs:8:37
+  |
+8 |     let _ = select::<User>().filter(User::ID.eq(Post::USER_ID.outer()));
+  |                              ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an expression over `Correlated<User, Post>`, where one over `User` is expected
+  |                              |
+  |                              required by a bound introduced by this call
+  |
+  = help: the trait `Within<User>` is not implemented for `Correlated<User, Post>`
+  = note: use columns of `User` only; a column of a table known only by name (`Column::dynamic`) is accepted after `.unscoped()`, which leaves its table to the run-time check
+help: the following other types implement trait `Within<E>`
+ --> src/scope.rs
+  |
+  | impl<E: Relation> Within<E> for Free {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Free`
+  |
+  | impl<E: Relation> Within<E> for Unscoped {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+note: the method call chain might not have had the expected associated types
+ --> tests/ui/correlated_outer_out_of_scope.rs:8:46
+  |
+8 |     let _ = select::<User>().filter(User::ID.eq(Post::USER_ID.outer()));
+  |                                     -------- ^^^^^^^^^^^^^^^^^^^^^^^^^ `IntoExpr::Scope` is `Correlated<User, Post>` here
+  |                                     |
+  |                                     this expression has type `Column<User, i64, Scalar>`
+note: required by a bound in `SelectBuilder::<E>::filter`
+ --> src/builder/select.rs
+  |
+  | impl<E: Entity> SelectBuilder<E> {
+...
+  |     pub fn filter(mut self, cond: impl IntoExpr<bool, Scope: Within<E>>) -> Self {
+  |                                                              ^^^^^^^^^ required by this bound in `SelectBuilder::<E>::filter`
+
+error[E0277]: an aggregate cannot read an expression of scope `Outer<User>`
+  --> tests/ui/correlated_outer_out_of_scope.rs:12:19
+   |
+12 |     let _ = count(User::ID.outer());
+   |             ----- ^^^^^^^^^^^^^^^^ an aggregate (or a window aggregate) inside an aggregate
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = help: the trait `Relation` is not implemented for `Outer<User>`
+   = note: aggregates do not nest: `count(sum(..))` has no meaning in one SELECT
+help: the following other types implement trait `Relation`
+  --> tests/ui/../fixtures/mod.rs
+   |
+   | impl Relation for User {
+   | ^^^^^^^^^^^^^^^^^^^^^^ `User`
+...
+   | impl Relation for Post {
+   | ^^^^^^^^^^^^^^^^^^^^^^ `Post`
+   = note: required for `Outer<User>` to implement `RowScope`
+note: required by a bound in `rupa_core::count`
+  --> src/aggregate/mod.rs
+   |
+   | pub fn count<X: ExprOps<Scope: RowScope>>(x: X) -> Expr<i64, Of<X>> {
+   |                                ^^^^^^^^ required by this bound in `count`
+
+error[E0277]: `correlate` takes a condition that reads the enclosing statement, not one of scope `Post`
+  --> tests/ui/correlated_outer_out_of_scope.rs:15:40
+   |
+15 |     let _ = select::<Post>().correlate(Post::USER_ID.eq(1));
+   |                              --------- ^^^^^^^^^^^^^^^^^^^ a condition that reads no column of the enclosing statement
+   |                              |
+   |                              required by a bound introduced by this call
+   |
+help: the trait `CorrelatesWith<Post, _>` is not implemented for `Post`
+  --> tests/ui/../fixtures/mod.rs
+   |
+   | pub struct Post {
+   | ^^^^^^^^^^^^^^^
+   = note: take the enclosing statement's columns with `.outer()`: `Book::AUTHOR_ID.eq(Author::ID.outer())`; a condition on `Post` alone goes in `filter`
+help: the following other types implement trait `CorrelatesWith<E, S>`
+  --> src/scope/correlated.rs
+   |
+   | impl<E: Relation, S> CorrelatesWith<E, S> for Outer<S> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Outer<S>`
+   |
+   | impl<E: Relation, S> CorrelatesWith<E, S> for Correlated<E, S> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Correlated<E, S>`
+note: the method call chain might not have had the expected associated types
+  --> tests/ui/correlated_outer_out_of_scope.rs:15:54
+   |
+15 |     let _ = select::<Post>().correlate(Post::USER_ID.eq(1));
+   |                                        ------------- ^^^^^ `IntoExpr::Scope` is `Post` here
+   |                                        |
+   |                                        this expression has type `Column<Post, i64, Scalar>`
+note: required by a bound in `subquery::correlated::<impl SelectBuilder<E>>::correlate`
+  --> src/subquery/correlated.rs
+   |
+   | impl<E: Entity> SelectBuilder<E> {
+...
+   |     pub fn correlate<S>(
+   |         mut self,
+   |         cond: impl IntoExpr<bool, Scope: CorrelatesWith<E, S>>,
+   |                                          ^^^^^^^^^^^^^^^^^^^^ required by this bound in `subquery::correlated::<impl SelectBuilder<E>>::correlate`

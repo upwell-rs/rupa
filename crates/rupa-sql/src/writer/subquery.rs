@@ -2,7 +2,8 @@
 
 use rupa_core::Value;
 use rupa_core::ir::{
-    BinOp, ExprNode, FromClause, RawPart, RawSql, Select, Statement, Subquery, SubqueryKind,
+    BinOp, ExprNode, FromClause, RawPart, RawSql, Select, SourceId, Statement, Subquery,
+    SubqueryKind, TableRef,
 };
 
 use crate::{RenderError, SubqueryRefusal};
@@ -13,10 +14,17 @@ use super::expr::prec;
 impl Writer<'_> {
     /// `EXISTS (..)`, `NOT EXISTS (..)`, `(..)`, `x IN (..)` or
     /// `x NOT IN (..)`. The nested statement has its own sources: the
-    /// enclosing statement's are put aside while it is written, and its
-    /// parameters number on from the enclosing ones.
+    /// enclosing statement's are put aside while it is written, its
+    /// parameters number on from the enclosing ones, and its columns of an
+    /// enclosing statement are qualified by that statement's aliases.
+    ///
+    /// Where the dialect refuses the subquery as written but runs the same
+    /// query as a derived table (MySQL: see [`materialized`](Self::materialized)),
+    /// it is written as `(SELECT * FROM (..) AS "t<n>")`.
     pub(super) fn subquery(&mut self, subquery: &Subquery) -> Result<(), RenderError> {
         self.check_subquery()?;
+
+        let materialized = self.materialized(subquery)?;
 
         match subquery.kind() {
             SubqueryKind::Exists => self.sql.push_str("EXISTS "),
@@ -33,13 +41,58 @@ impl Writer<'_> {
         }
 
         let frame = self.enter_subquery();
+        let target = self.write_target;
 
         self.sql.push('(');
-        let written = self.nested(subquery);
+        let written = match materialized {
+            Some(alias) => {
+                self.write_target = None;
+                self.sql.push_str("SELECT * FROM (");
+
+                let written = self.nested(subquery);
+
+                self.sql.push_str(") AS ");
+                self.alias_ident(alias, SourceId(0));
+                written
+            }
+            None => self.nested(subquery),
+        };
         self.sql.push(')');
+        self.write_target = target;
         self.leave_subquery(frame);
 
         written
+    }
+
+    /// The alias of the derived table `subquery` is written in, when the
+    /// dialect refuses it as written but runs the same query materialized:
+    /// on MySQL, an `IN` subquery with a `LIMIT` (error 1235), and an
+    /// update's or delete's subquery that reads the target table (error
+    /// 1093). A correlated subquery reading the target has no such form (a
+    /// derived table reading the target and the enclosing row yields wrong
+    /// rows) and is refused.
+    fn materialized(&mut self, subquery: &Subquery) -> Result<Option<u16>, RenderError> {
+        let Statement::Select(s) = subquery.query() else {
+            return Ok(None);
+        };
+        let tested = subquery.kind().tested().is_some();
+        let paged = s.limit.is_some() || s.offset.is_some();
+        let limited = tested && paged && !self.syntax.limits_in_subqueries();
+        let target = self.write_target.filter(|target| reads(s, *target));
+
+        if let Some(table) = target
+            && subquery.is_correlated()
+        {
+            return Err(RenderError::Subquery {
+                dialect: self.dialect.id(),
+                refusal: SubqueryRefusal::CorrelatedWriteTarget { table },
+            });
+        }
+
+        match limited || target.is_some() {
+            true => self.take_aliases(1).map(Some),
+            false => Ok(None),
+        }
     }
 
     fn nested(&mut self, subquery: &Subquery) -> Result<(), RenderError> {
@@ -88,6 +141,18 @@ impl Writer<'_> {
     }
 }
 
+/// Whether `s` reads `table`, as its base table or a joined one.
+fn reads(s: &Select, table: TableRef) -> bool {
+    let same = |other: &TableRef| other.schema == table.schema && other.name == table.name;
+
+    match &s.from {
+        FromClause::Table(base) => same(base),
+        FromClause::Join { base, joins } => {
+            same(base) || joins.iter().any(|join| same(&join.table))
+        }
+    }
+}
+
 /// Whether `query` yields at most one row by its shape, whatever the data:
 /// a select grouped into one group (an aggregate or `HAVING` without
 /// `GROUP BY` keys), one filtered on every column of its table's primary
@@ -104,7 +169,9 @@ pub(crate) fn single_row(query: &Statement) -> bool {
 }
 
 /// Whether the filter of `s`, a select of one table, pins every column of
-/// that table's primary key to a value with `=` in its top-level `AND`.
+/// that table's primary key to a value with `=` in its top-level `AND`: a
+/// bound value, or a column of an enclosing statement, which is one value
+/// each time the subquery runs.
 fn keyed(s: &Select) -> bool {
     let FromClause::Table(table) = &s.from else {
         return false;
@@ -127,15 +194,24 @@ fn conjuncts(node: &ExprNode, pinned: &mut Vec<&'static str>) {
             conjuncts(r, pinned);
         }
         ExprNode::Binary(BinOp::Eq, l, r) => match (&**l, &**r) {
-            (ExprNode::Column(c), ExprNode::Param(_))
-            | (ExprNode::Param(_), ExprNode::Column(c))
-                if c.source.0 == 0 =>
+            (ExprNode::Column(c), value) | (value, ExprNode::Column(c))
+                if c.source.0 == 0 && c.depth == 0 && is_value(value) =>
             {
                 pinned.push(c.name);
             }
             _ => {}
         },
         _ => {}
+    }
+}
+
+/// Whether `node` is one value each time its statement runs: a bound
+/// value, or a column of an enclosing statement.
+fn is_value(node: &ExprNode) -> bool {
+    match node {
+        ExprNode::Param(_) => true,
+        ExprNode::Column(c) => c.depth > 0,
+        _ => false,
     }
 }
 

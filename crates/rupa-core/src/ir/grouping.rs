@@ -2,6 +2,7 @@
 //! with the sources ([`Statement::check_sources`](super::Statement::check_sources)),
 //! the same way for every backend.
 
+use super::correlation::nested_columns;
 use super::{AggregateArg, ColumnRef, ExprNode, FromClause, Select, SourceId};
 use crate::error::{Clause, SourceError};
 
@@ -180,7 +181,7 @@ impl Select {
         !table.primary_key.is_empty()
             && table.primary_key.iter().all(|name| {
                 self.group_by.iter().any(|key| {
-                    matches!(key, ExprNode::Column(column) if column.source == source && column.name == *name)
+                    matches!(key, ExprNode::Column(column) if column.depth == 0 && column.source == source && column.name == *name)
                 })
             })
     }
@@ -206,8 +207,10 @@ impl Select {
         }
 
         match node {
-            ExprNode::Column(column) | ExprNode::JsonPath { column, .. } => columns.push(*column),
-            ExprNode::Aggregate(_) => {}
+            ExprNode::Column(column) | ExprNode::JsonPath { column, .. } if column.depth == 0 => {
+                columns.push(*column);
+            }
+            ExprNode::Column(_) | ExprNode::JsonPath { .. } | ExprNode::Aggregate(_) => {}
             _ => {
                 let _ = node.try_children(|child| {
                     self.determined(child, columns);
@@ -218,7 +221,10 @@ impl Select {
     }
 
     /// Refuses a column `node` reads outside an aggregate, a key, and a
-    /// table whose primary key is grouped.
+    /// table whose primary key is grouped, a subquery's columns of this
+    /// select included: a correlated subquery runs once per group. A
+    /// column of a statement further out is one value for the whole
+    /// select.
     fn grouped(&self, node: &ExprNode) -> Result<(), SourceError> {
         if self.group_by.contains(node) {
             return Ok(());
@@ -226,7 +232,7 @@ impl Select {
 
         match node {
             ExprNode::Column(column) | ExprNode::JsonPath { column, .. }
-                if self.keyed(column.source) =>
+                if column.depth > 0 || self.keyed(column.source) =>
             {
                 Ok(())
             }
@@ -237,6 +243,18 @@ impl Select {
                 })
             }
             ExprNode::Aggregate(aggregate) if aggregate.window.is_none() => Ok(()),
+            ExprNode::Subquery(subquery) => {
+                if let Some(tested) = subquery.kind().tested() {
+                    self.grouped(tested)?;
+                }
+
+                subquery.query().try_exprs(|inner| {
+                    nested_columns(inner, 1, &mut |column, level| match column.depth == level {
+                        true => self.grouped(&ExprNode::Column(ColumnRef { depth: 0, ..column })),
+                        false => Ok(()),
+                    })
+                })
+            }
             ExprNode::Aggregate(aggregate) => match &aggregate.arg {
                 AggregateArg::Rows => Ok(()),
                 AggregateArg::Value(arg) | AggregateArg::Distinct(arg) => self.grouped(arg),
