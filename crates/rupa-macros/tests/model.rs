@@ -119,6 +119,54 @@ pub struct LineOrder {
     order: Order,
 }
 
+/// Each order with its lines counted and summed, through a global join.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = Order, left_join = Line)]
+pub struct OrderTotals {
+    id: i64,
+    #[count(Line::id)]
+    lines: i64,
+    #[sum(Line::qty)]
+    items: Option<i64>,
+    #[count]
+    rows: i64,
+}
+
+/// Lines per customer: grouped by the joined customer's key, as no column
+/// of the order is read.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = Order, left_join = Line)]
+pub struct PerCustomer {
+    #[inner_join(via = Order::user)]
+    customer: Brief,
+    #[count_distinct(Line::order_id)]
+    orders: i64,
+}
+
+/// Orders per `placed` value, grouped by the `#[group_by]` field only.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = Order)]
+pub struct PerPlaced {
+    #[group_by(placed)]
+    placed: i64,
+    #[count]
+    orders: i64,
+    #[min(id)]
+    first: Option<i64>,
+}
+
+/// Every line in one row.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = Line)]
+pub struct LineTotals {
+    #[count]
+    lines: i64,
+    #[avg(qty)]
+    mean: Option<f64>,
+    #[max(qty)]
+    most: Option<i32>,
+}
+
 fn sql<R>(q: &Query<R>) -> String {
     rupa_sql::render_query(q, &Postgres).expect("render").sql
 }
@@ -256,4 +304,89 @@ fn a_model_of_a_table_without_a_presence_column_builds() {
         sql(&select::<NoteText>().all()),
         r#"SELECT "note" FROM "notes""#
     );
+}
+
+#[test]
+fn aggregate_fields_group_by_the_keys_of_what_the_model_reads() {
+    assert_eq!(
+        sql(&select::<OrderTotals>().all()),
+        concat!(
+            r#"SELECT "t0"."id", COUNT("t1"."id"), CAST(SUM("t1"."qty") AS bigint), COUNT(*) "#,
+            r#"FROM "orders" AS "t0" LEFT JOIN "lines" AS "t1" ON "t1"."order_id" = "t0"."id" "#,
+            r#"GROUP BY "t0"."id""#
+        )
+    );
+    assert_eq!(
+        sql(&select::<PerCustomer>().all()),
+        concat!(
+            r#"SELECT "t2"."id", "t2"."name", COUNT(DISTINCT "t1"."order_id") "#,
+            r#"FROM "orders" AS "t0" LEFT JOIN "lines" AS "t1" ON "t1"."order_id" = "t0"."id" "#,
+            r#"INNER JOIN "users" AS "t2" ON "t0"."user_id" = "t2"."id" "#,
+            r#"GROUP BY "t2"."id""#
+        )
+    );
+    assert_eq!(
+        sql(&select::<PerPlaced>().all()),
+        r#"SELECT "placed", COUNT(*), MIN("id") FROM "orders" GROUP BY "placed""#
+    );
+    assert_eq!(
+        sql(&select::<LineTotals>().all()),
+        r#"SELECT COUNT(*), AVG(CAST("qty" AS double precision)), MAX("qty") FROM "lines""#
+    );
+}
+
+#[test]
+fn a_model_of_aggregates_only_exists_over_no_rows() {
+    assert_eq!(
+        sql(&select::<LineTotals>().exists()),
+        r#"SELECT EXISTS (SELECT COUNT(*) FROM "lines")"#
+    );
+    assert_eq!(
+        sql(&select::<Brief>().exists()),
+        r#"SELECT EXISTS (SELECT 1 FROM "users")"#
+    );
+}
+
+#[test]
+fn having_and_order_by_take_aggregate_fields() {
+    let q = select::<OrderTotals>()
+        .filter(|o| o.id.gt(1_i64))
+        .having(|o| o.lines.gt(2).and(o.items.is_not_null()))
+        .order_by(|o| o.lines.desc())
+        .all();
+    let text = sql(&q);
+
+    assert!(
+        text.ends_with(concat!(
+            r#"WHERE "t0"."id" > $1 GROUP BY "t0"."id" "#,
+            r#"HAVING COUNT("t1"."id") > $2 AND CAST(SUM("t1"."qty") AS bigint) IS NOT NULL "#,
+            r#"ORDER BY COUNT("t1"."id") DESC"#
+        )),
+        "{text}"
+    );
+
+    let q = select::<Brief>().having(|_| count_all().gt(1)).all();
+
+    assert_eq!(
+        sql(&q),
+        r#"SELECT "id", "name" FROM "users" GROUP BY "id" HAVING COUNT(*) > $1"#
+    );
+}
+
+#[test]
+fn an_aggregate_row_decodes_by_position() {
+    let row: Vec<Value> = vec![
+        Value::I64(3),
+        Value::I64(2),
+        Value::Null(SqlType::I64),
+        Value::I64(2),
+    ];
+    let expected = OrderTotals {
+        id: 3,
+        lines: 2,
+        items: None,
+        rows: 2,
+    };
+
+    assert_eq!(OrderTotals::from_row(&row).expect("totals"), expected);
 }

@@ -395,15 +395,56 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 ///   and a self-relation (`via = User::manager`) has one direction. A
 ///   left-joined field is an `Option`: `None` when the join finds no match,
 ///   or when a table the nested model joins inner is missing.
-/// - `select::<Model>()` returns a `ModelSelect`, whose `filter` and
-///   `order_by` closures receive the model's handles: `o.when`,
-///   `o.customer.name`, an alias's `o.order.id`.
+/// - `#[count]` (every row), `#[count(column)]`, `#[count_distinct(..)]`,
+///   `#[sum(..)]`, `#[avg(..)]`, `#[min(..)]` and `#[max(..)]` are
+///   aggregates, over a column named as in `#[from(..)]`; the field has the
+///   aggregate's type (`i64` for a count, an `Option` for the others). A
+///   model with one yields a row per group: grouped by the primary key of
+///   every table its other fields read (the base and the joined fields), so
+///   the aggregates run over the rows a global join adds:
+///
+///   ```ignore
+///   #[derive(Model)]
+///   #[model(entity = Order, left_join = Line)]
+///   struct OrderTotals {
+///       id: i64,
+///       #[count(Line::id)] lines: i64,
+///       #[sum(Line::qty)] items: Option<i64>,
+///   }
+///   ```
+///
+///   `#[group_by(column)]` reads a column and groups by it; with one, the
+///   model groups by its `#[group_by]` fields only.
+/// - `select::<Model>()` returns a `ModelSelect`, whose `filter`, `having`
+///   and `order_by` closures receive the model's handles: `o.when`,
+///   `o.customer.name`, an alias's `o.order.id`, an aggregate's `o.lines`.
+///   `filter` refuses an aggregate; `having` takes it.
 ///
 /// Every name resolves through the types: a misspelled column is rustc's
 /// `no field` error, a field of the wrong type a type mismatch, a missing
-/// or ambiguous relation an unsatisfied `JoinTo`. A model is not generic,
-/// and a `#[left_join]` field that is not an `Option` is refused.
-#[proc_macro_derive(Model, attributes(model, from, inner_join, left_join, rupa))]
+/// or ambiguous relation an unsatisfied `JoinTo`, an aggregate field of
+/// another type than the aggregate's a type mismatch. A model is not
+/// generic, and a `#[left_join]` field that is not an `Option` is refused.
+/// A plain field neither grouped nor determined by a grouped key (beside a
+/// `#[group_by]` field) is refused when the query runs, as
+/// `SourceError::UngroupedColumn`.
+#[proc_macro_derive(
+    Model,
+    attributes(
+        model,
+        from,
+        group_by,
+        count,
+        count_distinct,
+        sum,
+        avg,
+        min,
+        max,
+        inner_join,
+        left_join,
+        rupa
+    )
+)]
 pub fn derive_model(input: TokenStream) -> TokenStream {
     run(input, read_model::derive)
 }

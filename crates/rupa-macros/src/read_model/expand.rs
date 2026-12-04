@@ -13,7 +13,7 @@ use syn::spanned::Spanned;
 use syn::{Path, Type};
 
 use crate::model::option_inner;
-use crate::query::{JoinKind, JoinOn, JoinSpec};
+use crate::query::{JoinKind, JoinOn, JoinSpec, respan};
 
 use super::parse::{FieldKind, ModelField, ReadModel};
 
@@ -225,35 +225,48 @@ impl ReadModel {
             ident,
             ty,
             kind,
+            ..
         } = field;
 
         match kind {
-            FieldKind::Base { column } => {
-                let base = &self.base;
-
-                self.column(field, &quote!(#base), column, &quote!(base), offset, out);
-
-                quote!(1)
-            }
-            FieldKind::From {
-                table,
-                column,
-                source,
-            } => {
-                let rows = self.rows();
-                let at = match source {
-                    Some(n) => quote_spanned!(n.span()=> #ms::At<#n>),
-                    None => quote!(_),
-                };
+            FieldKind::Base { .. } | FieldKind::From { .. } => {
                 let admits = match field.optional() {
                     true => quote!(#ms::Opt),
                     false => quote!(#ms::Plain),
                 };
-                let source = quote_spanned! {table.span()=>
-                    #ms::SourceId(base.0 + const { #ms::from_source::<#rows, #table, #at, _, #admits>() })
+                let (table, column, source) = self.column_of(kind, &admits);
+
+                self.column(field, &table, column, &source, offset, out);
+
+                quote!(1)
+            }
+            FieldKind::Aggregate { function, arg } => {
+                let arg = arg.as_deref().map(|arg| {
+                    let (table, column, source) = self.column_of(arg, &quote!(#ms::Opt));
+
+                    quote_spanned!(column.span()=> <#table as #ms::Handles>::fields(#source).#column)
+                });
+                let checked = respan(ms, ty.span());
+                let expr = quote_spanned! {ty.span()=>
+                    |base: #ms::SourceId| -> #ms::ExprNode {
+                        #checked::aggregate_field::<#ty, _>(#checked::#function(#arg)).into_node()
+                    }
                 };
 
-                self.column(field, &quote!(#table), column, &source, offset, out);
+                out.members.push(quote_spanned! {ident.span()=>
+                    #vis #ident: #ms::ModelAggregate<#ty>
+                });
+                out.inits.push(quote_spanned! {ident.span()=>
+                    #ident: #ms::ModelAggregate::new(base, #expr)
+                });
+                out.plans.push(quote! {
+                    plan.expr((#expr)(base));
+                });
+                out.reads.push(quote_spanned! {ty.span()=>
+                    #ident: <#ty as #ms::ScalarColumn>::from_value(
+                        row.get(at + #offset, <#ty as #ms::ScalarColumn>::SQL_TYPE)?,
+                    )?
+                });
 
                 quote!(1)
             }
@@ -311,6 +324,43 @@ impl ReadModel {
         }
     }
 
+    /// The table, column and source of a `Base` or `From` kind; `admits`
+    /// (`Plain` or `Opt`) is what reading it needs of a left join.
+    fn column_of<'k>(
+        &self,
+        kind: &'k FieldKind,
+        admits: &TokenStream,
+    ) -> (TokenStream, &'k syn::Ident, TokenStream) {
+        let ms = &self.ms;
+
+        match kind {
+            FieldKind::From {
+                table,
+                column,
+                source,
+            } => {
+                let rows = self.rows();
+                let at = match source {
+                    Some(n) => quote_spanned!(n.span()=> #ms::At<#n>),
+                    None => quote!(_),
+                };
+                let source = quote_spanned! {table.span()=>
+                    #ms::SourceId(base.0 + const { #ms::from_source::<#rows, #table, #at, _, #admits>() })
+                };
+
+                (quote!(#table), column, source)
+            }
+            FieldKind::Base { column } => {
+                let base = &self.base;
+
+                (quote!(#base), column, quote!(base))
+            }
+            FieldKind::Join { .. } | FieldKind::Aggregate { .. } => {
+                unreachable!("only a column field names a column")
+            }
+        }
+    }
+
     /// A column field: `column` of `table`, source `source`.
     fn column(
         &self,
@@ -322,8 +372,20 @@ impl ReadModel {
         out: &mut Emitted,
     ) {
         let ms = &self.ms;
-        let ModelField { vis, ident, ty, .. } = field;
+        let ModelField {
+            vis,
+            ident,
+            ty,
+            group,
+            ..
+        } = field;
         let handle = quote_spanned!(column.span()=> <#table as #ms::Handles>::FIELDS.#column);
+
+        if *group {
+            out.plans.push(quote! {
+                plan.group(#source, #handle.column_ref());
+            });
+        }
 
         out.members.push(quote_spanned! {ident.span()=>
             #vis #ident: #ms::ModelColumn<#ty>

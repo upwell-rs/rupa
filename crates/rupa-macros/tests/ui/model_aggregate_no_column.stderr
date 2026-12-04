@@ -1,0 +1,5 @@
+error: name the column: `#[sum(column)]` of the base, or `#[sum(Table::column)]`
+ --> tests/ui/model_aggregate_no_column.rs:9:20
+  |
+9 | pub struct Total { #[sum] ids: Option<i64> }
+  |                    ^^^^^^

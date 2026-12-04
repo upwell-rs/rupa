@@ -60,6 +60,55 @@ pub struct ItemStars {
     stars: Option<i32>,
 }
 
+/// Each item with its reviews counted, summed and their best, through a
+/// global left join: grouped by the item's key, so an item without
+/// reviews counts none.
+#[derive(Debug, Clone, PartialEq, rupa::Model)]
+#[model(entity = Item, left_join = Review)]
+pub struct ItemReviews {
+    id: i64,
+    name: String,
+    #[count(Review::id)]
+    reviews: i64,
+    #[sum(Review::stars)]
+    stars: Option<i64>,
+    #[max(Review::stars)]
+    best: Option<i32>,
+}
+
+/// The reviews of each reviewed item: grouped by the joined item's key, as
+/// the model reads no column of the review itself.
+#[derive(Debug, Clone, PartialEq, rupa::Model)]
+#[model(entity = Review)]
+pub struct StarsPerItem {
+    #[inner_join]
+    item: ItemBrief,
+    #[count]
+    reviews: i64,
+    #[avg(stars)]
+    mean: Option<f64>,
+}
+
+/// Reviews per item id, grouped by the `#[group_by]` field only.
+#[derive(Debug, Clone, PartialEq, rupa::Model)]
+#[model(entity = Review)]
+pub struct ReviewsPerItemId {
+    #[group_by(item_id)]
+    item: i64,
+    #[count]
+    reviews: i64,
+}
+
+/// Every review in one row: aggregates only, no grouping key.
+#[derive(Debug, Clone, PartialEq, rupa::Model)]
+#[model(entity = Review)]
+pub struct ReviewTotals {
+    #[count]
+    reviews: i64,
+    #[min(stars)]
+    worst: Option<i32>,
+}
+
 fn brief(id: i64) -> ItemBrief {
     let item = item(id);
 
@@ -229,6 +278,148 @@ pub async fn case_model_pages<E: Executor>(e: &E) {
         .execute(e)
         .await
         .expect_err("a label is joined to-many: a review's id fixes none");
+
+    assert!(
+        matches!(
+            error.result_error(),
+            Some(ResultError::Cursor(CursorError::NotUnique))
+        ),
+        "{error:?}"
+    );
+}
+
+/// Aggregate fields: grouped by the keys of the tables the other fields
+/// read, by `#[group_by]` fields, or not at all; `having` on an aggregate
+/// field.
+pub async fn case_model_aggregates<E: Executor>(e: &E) {
+    let one_row = select::<ReviewTotals>().exists().execute(e).await.unwrap();
+
+    assert!(
+        one_row,
+        "a model of aggregates only is one row, even over no rows"
+    );
+
+    seed(e).await;
+
+    let rows = select::<ItemReviews>()
+        .order_by(|i| i.id.asc())
+        .all()
+        .execute(e)
+        .await
+        .unwrap();
+    let counts: Vec<_> = rows
+        .iter()
+        .map(|i| (i.id, i.reviews, i.stars, i.best))
+        .collect();
+
+    assert_eq!(
+        counts,
+        [
+            (1, 2, Some(7), Some(5)),
+            (2, 0, None, None),
+            (3, 1, Some(4), Some(4)),
+            (4, 0, None, None),
+        ]
+    );
+    assert_eq!(rows[0].name, "apple");
+
+    let reviewed = select::<ItemReviews>()
+        .having(|i| i.reviews.gt(0))
+        .order_by(|i| i.reviews.desc())
+        .all()
+        .execute(e)
+        .await
+        .unwrap();
+    let ids: Vec<_> = reviewed.iter().map(|i| i.id).collect();
+
+    assert_eq!(ids, [1, 3]);
+
+    let rows = select::<StarsPerItem>()
+        .order_by(|s| s.item.id.asc())
+        .all()
+        .execute(e)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        rows,
+        [
+            StarsPerItem {
+                item: brief(1),
+                reviews: 2,
+                mean: Some(3.5),
+            },
+            StarsPerItem {
+                item: brief(3),
+                reviews: 1,
+                mean: Some(4.0),
+            },
+        ]
+    );
+
+    let rows = select::<ReviewsPerItemId>()
+        .order_by(|r| r.item.asc())
+        .all()
+        .execute(e)
+        .await
+        .unwrap();
+    let counts: Vec<_> = rows.iter().map(|r| (r.item, r.reviews)).collect();
+
+    assert_eq!(counts, [(1, 2), (3, 1)]);
+
+    let totals = select::<ReviewTotals>().one().execute(e).await.unwrap();
+
+    assert_eq!(
+        totals,
+        ReviewTotals {
+            reviews: 3,
+            worst: Some(2)
+        }
+    );
+}
+
+/// Pages of groups: the total counts groups, and a keyset may sort by an
+/// aggregate when the keys fix every grouping key.
+pub async fn case_model_aggregate_pages<E: Executor>(e: &E) {
+    seed(e).await;
+
+    let page = select::<ItemReviews>()
+        .order_by(|i| i.id.asc())
+        .page(Page::new(2, 0))
+        .paged()
+        .execute(e)
+        .await
+        .unwrap();
+    let ids: Vec<_> = page.items.iter().map(|i| i.id).collect();
+
+    assert_eq!((ids, page.total), (vec![1, 2], 4));
+
+    let busiest = |after: Option<&Cursor>| {
+        select::<ItemReviews>()
+            .order_by(|i| i.reviews.desc())
+            .order_by(|i| i.id.asc())
+            .after(after)
+            .limit(2)
+            .cursor_page()
+    };
+    let first: CursorPage<ItemReviews> = busiest(None).execute(e).await.unwrap();
+    let next = first.next.as_ref().expect("a second page");
+    let second = busiest(Some(next)).execute(e).await.unwrap();
+    let pages: Vec<Vec<(i64, i64)>> = [&first, &second]
+        .iter()
+        .map(|p| p.items.iter().map(|i| (i.id, i.reviews)).collect())
+        .collect();
+
+    assert_eq!(pages, [vec![(1, 2), (3, 1)], vec![(2, 0), (4, 0)]]);
+    assert!(second.next.is_none());
+
+    let error = select::<ItemReviews>()
+        .order_by(|i| i.reviews.desc())
+        .limit(2)
+        .cursor_page()
+        .execute(e)
+        .await
+        .expect_err("a count tells no two items apart");
 
     assert!(
         matches!(

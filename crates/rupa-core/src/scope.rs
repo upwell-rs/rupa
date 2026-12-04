@@ -99,7 +99,7 @@ impl<E: Relation> Within<E> for Unscoped {}
 #[diagnostic::on_unimplemented(
     message = "this join condition reads columns of `{Self}` without a source handle",
     label = "an expression over `{Self}`",
-    note = "take the columns of a join through its source handles (`|(a, b)| b.col(..)`); a plain column names the first source, `{E}`"
+    note = "take the columns of a join through its source handles (`|(a, b)| b.col(..)`); a plain column names the first source, `{E}`; an aggregate (`Agg<..>`) is a condition on groups, which `having` takes"
 )]
 pub trait WithinJoin<E> {}
 

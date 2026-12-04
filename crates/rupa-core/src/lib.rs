@@ -133,7 +133,8 @@ pub mod __macro_support {
     };
     pub use crate::join::{Has, Sources, Src};
     pub use crate::model::{
-        Handles, Model, ModelColumn, ModelSelect, Part, Plan, from_source, onto, onto_via, present,
+        Handles, Model, ModelAggregate, ModelColumn, ModelSelect, Part, Plan, aggregate_field,
+        from_source, onto, onto_via, present,
     };
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
@@ -206,7 +207,7 @@ pub use join::{
     RefersTo, Rel, Rev, Source, Sources, Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
-pub use model::{Model, ModelColumn, ModelSelect};
+pub use model::{Model, ModelAggregate, ModelColumn, ModelSelect};
 pub use order::Order;
 pub use page::{Page, Paged, PagedError};
 pub use pool::{PoolStatus, Pooled};

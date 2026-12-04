@@ -46,6 +46,9 @@ resolves its field names through: a misspelled column is rustc's own
 base and of global joins, and whole entities or nested models joined to
 one of its fields, in one `SELECT`; `select::<Model>()` builds it, and its
 closures read the model's handles (`|o| o.customer.name.eq("Ada")`).
+Aggregate fields (`#[count]`, `#[sum(Line::qty)]`, ..) group the select by
+the keys of the tables its other fields read, or by its `#[group_by]`
+fields, and `having` takes them.
 
 Several `#[id]` fields (up to four) make a composite key: `Entity::Id` is the
 tuple of their types in field order, and `get`, keyed writes and by-id

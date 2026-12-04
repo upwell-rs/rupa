@@ -90,7 +90,8 @@ use crate::column::{Column, ColumnMeta, KindMarker, StorageKind};
 use crate::entity::{Entity, FromRow, KeyReference, Relation, UniqueKey};
 use crate::error::{ResultError, RowError};
 use crate::ir::{
-    BinOp, ColumnRef, Direction, ExprNode, FromClause, JoinKind, Select, SourceId, TableRef, UnOp,
+    Aggregate, AggregateFn, BinOp, ColumnRef, Direction, ExprNode, FromClause, JoinKind, Select,
+    SourceId, TableRef, UnOp,
 };
 use crate::query::{Output, Query, QueryResult};
 use crate::row::{Row, RowCursor};
@@ -419,6 +420,89 @@ fn columns(keys: &[Key]) -> impl Iterator<Item = &ColumnRef> + Clone {
     })
 }
 
+/// Where a sort key is read and how: its projection index, type, type code
+/// and nullability.
+struct KeySpot {
+    position: usize,
+    ty: SqlType,
+    code: u8,
+    nullable: bool,
+}
+
+/// The sort key `column`, at `position`, of a source's columns; projected
+/// after the rest when the projection lacks it.
+fn source_key(
+    projection: &mut Vec<ExprNode>,
+    from: &FromClause,
+    sources: &[SourceKeys],
+    column: &ColumnRef,
+    position: usize,
+    hash: &mut Fnv,
+) -> Result<(KeySpot, &'static str), CursorError> {
+    let meta = sources
+        .get(usize::from(column.source.0))
+        .and_then(|source| source.columns.iter().find(|c| c.name == column.name))
+        .ok_or(CursorError::NotAColumn { position })?;
+    let code = match meta.kind {
+        StorageKind::Scalar => type_code(meta.sql_type),
+        StorageKind::Json => None,
+    }
+    .ok_or(CursorError::JsonKey)?;
+    let projected = projection.iter().position(
+        |p| matches!(p, ExprNode::Column(c) if c.source == column.source && c.name == column.name),
+    );
+    let index = match projected {
+        Some(index) => index,
+        None => {
+            projection.push(ExprNode::Column(*column));
+            projection.len() - 1
+        }
+    };
+
+    if matches!(from, FromClause::Join { .. }) {
+        hash.write(&column.source.0.to_le_bytes());
+    }
+
+    let spot = KeySpot {
+        position: index,
+        ty: meta.sql_type,
+        code,
+        nullable: meta.nullable || outer(from, column.source),
+    };
+
+    Ok((spot, meta.name))
+}
+
+/// The sort key `aggregate`, at `position`, of a grouped select: one its
+/// projection reads. Named by its function; its argument's column goes in
+/// the hash.
+fn aggregate_key(
+    projection: &[ExprNode],
+    aggregate: &Aggregate,
+    position: usize,
+    hash: &mut Fnv,
+) -> Result<(KeySpot, &'static str), CursorError> {
+    let index = projection
+        .iter()
+        .position(|p| matches!(p, ExprNode::Aggregate(a) if **a == *aggregate))
+        .ok_or(CursorError::NotAColumn { position })?;
+    let code = type_code(aggregate.ty).ok_or(CursorError::JsonKey)?;
+
+    if let Some(ExprNode::Column(column)) = aggregate.arg.expr() {
+        hash.write(&column.source.0.to_le_bytes());
+        hash.write(column.name.as_bytes());
+    }
+
+    let spot = KeySpot {
+        position: index,
+        ty: aggregate.ty,
+        code,
+        nullable: aggregate.function != AggregateFn::Count,
+    };
+
+    Ok((spot, aggregate.function.name()))
+}
+
 /// Hashes the tables `from` reads and how they are joined. A select of one
 /// table hashes as before joins could be paged, so its cursors stay valid.
 fn shape(from: &FromClause) -> Fnv {
@@ -461,69 +545,73 @@ impl Keyset {
 
     /// The sort keys of `select`, a select or join whose source `n` has the
     /// columns and keys `sources[n]`: columns of the sources that fix a
-    /// unique key of each, held or reached through a join condition. A key the projection lacks (a column a
-    /// `#[derive(Joined)]` struct doesn't read) is selected after it, where
-    /// the rows' decoding doesn't look.
+    /// unique key of each, held or reached through a join condition. A key
+    /// the projection lacks (a column a `#[derive(Joined)]` struct doesn't
+    /// read) is selected after it, where the rows' decoding doesn't look.
+    ///
+    /// Over groups (a model's grouped select) they fix every grouping key
+    /// instead, and may be aggregates the projection reads; the condition
+    /// on a position then goes in `HAVING`.
     pub(crate) fn of_sources(
         select: &mut Select,
         sources: &[SourceKeys],
     ) -> Result<Self, CursorError> {
         let mut keys = Vec::with_capacity(select.order_by.len());
         let mut hash = shape(&select.from);
-        let joined = matches!(select.from, FromClause::Join { .. });
+        let grouped = select.is_grouped();
+
+        if grouped {
+            hash.write(&[2]);
+        }
 
         for (position, order) in select.order_by.iter().enumerate() {
-            let ExprNode::Column(column) = &order.expr else {
-                return Err(CursorError::NotAColumn { position });
-            };
-            let meta = sources
-                .get(usize::from(column.source.0))
-                .and_then(|source| source.columns.iter().find(|c| c.name == column.name))
-                .ok_or(CursorError::NotAColumn { position })?;
-            let code = match meta.kind {
-                StorageKind::Scalar => type_code(meta.sql_type),
-                StorageKind::Json => None,
-            }
-            .ok_or(CursorError::JsonKey)?;
-            let projected = select.projection.iter().position(|p| {
-                matches!(p, ExprNode::Column(c) if c.source == column.source && c.name == column.name)
-            });
-            let index = match projected {
-                Some(index) => index,
-                None => {
-                    select.projection.push(ExprNode::Column(*column));
-                    select.projection.len() - 1
-                }
-            };
+            let (key, name) = match &order.expr {
+                ExprNode::Column(column) => {
+                    let (projection, from) = (&mut select.projection, &select.from);
 
-            if joined {
-                hash.write(&column.source.0.to_le_bytes());
-            }
+                    source_key(projection, from, sources, column, position, &mut hash)?
+                }
+                ExprNode::Aggregate(aggregate) if grouped && aggregate.window.is_none() => {
+                    aggregate_key(&select.projection, aggregate, position, &mut hash)?
+                }
+                _ => return Err(CursorError::NotAColumn { position }),
+            };
 
             hash.write(&[0]);
-            hash.write(meta.name.as_bytes());
-            hash.write(&[code, order.direction as u8]);
+            hash.write(name.as_bytes());
+            hash.write(&[key.code, order.direction as u8]);
             keys.push(Key {
-                expr: ExprNode::Column(*column),
-                name: meta.name,
-                position: index,
-                ty: meta.sql_type,
-                nullable: meta.nullable || outer(&select.from, column.source),
+                expr: order.expr.clone(),
+                name,
+                position: key.position,
+                ty: key.ty,
+                nullable: key.nullable,
                 direction: order.direction,
             });
         }
 
-        if !fixed_by(&select.from, sources, columns(&keys), |fixed| {
-            fixed.every_source()
-        }) {
+        let unique = fixed_by(
+            &select.from,
+            sources,
+            columns(&keys),
+            |fixed| match grouped {
+                true => select.group_by.iter().all(|group| {
+                    keys.iter().any(|k| k.expr == *group)
+                        || matches!(group, ExprNode::Column(c) if fixed.column(&source_column(c)))
+                }),
+                false => fixed.every_source(),
+            },
+        );
+
+        if !unique {
             return Err(CursorError::NotUnique);
         }
 
         Ok(Self {
+            aggregates: keys.iter().any(|k| k.expr.has_group_aggregate()),
             keys,
             limit: None,
             fingerprint: hash.finish(),
-            aggregates: false,
         })
     }
 
