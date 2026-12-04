@@ -11,6 +11,7 @@ use crate::error::TxError;
 use crate::exec::{Awaited, Engine, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
+use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 
 /// An open async transaction.
@@ -286,6 +287,14 @@ where
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
         self.conn.execute(statement, expect)
+    }
+
+    fn execute_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
+        self.conn.execute_bound(bound, expect)
     }
 
     fn run<R: QueryResult + Send>(

@@ -12,7 +12,7 @@ use crate::expr::IntoOperand;
 use crate::ir::ExprNode;
 use crate::schema::ColumnType;
 use crate::scope::Free;
-use crate::value::{Comparable, ScalarColumn, SqlType, Value};
+use crate::value::{Comparable, ScalarColumn, SqlType, Value, ValueRef};
 
 /// At most `N` bytes, stored as `VARBINARY(N)` on MySQL and as `BYTEA` with a
 /// length check on PostgreSQL.
@@ -197,6 +197,10 @@ impl<const N: usize> ScalarColumn for VarBinary<N> {
         Value::Bytes(self.0.clone())
     }
 
+    fn to_value_ref(&self) -> ValueRef<'_> {
+        ValueRef::Bytes(&self.0)
+    }
+
     fn from_value(v: Value) -> Result<Self, DecodeError> {
         match v {
             Value::Bytes(bytes) => Self::new(bytes).map_err(DecodeError::from),
@@ -217,6 +221,10 @@ impl<const N: usize> ScalarColumn for [u8; N] {
 
     fn to_value(&self) -> Value {
         Value::Bytes(self.to_vec())
+    }
+
+    fn to_value_ref(&self) -> ValueRef<'_> {
+        ValueRef::Bytes(self)
     }
 
     fn from_value(v: Value) -> Result<Self, DecodeError> {

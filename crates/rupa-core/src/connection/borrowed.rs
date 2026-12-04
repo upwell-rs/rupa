@@ -17,6 +17,9 @@ use crate::exec::{ExecError, Outcome, Step};
 #[cfg(feature = "sync")]
 use crate::exec::{Immediate, now};
 use crate::ir::Statement;
+use crate::prepared::Bound;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::prepared::StaticQuery;
 use crate::query::Expect;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::query::{Query, QueryResult};
@@ -24,6 +27,8 @@ use crate::query::{Query, QueryResult};
 use crate::row::AsyncRowCursor;
 #[cfg(feature = "sync")]
 use crate::row::RowCursor;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::value::ValueRef;
 
 /// How a [`DynConnection`] of one mode returns a statement's outcome, and
 /// a [`DynPortal`] a streamed result.
@@ -56,6 +61,9 @@ pub trait DynConnection<M: DynMode>: Sync {
     /// Runs one statement.
     fn run_dyn<'a>(&'a self, statement: &'a Statement, expect: Expect) -> M::Run<'a>;
 
+    /// Runs a statement built once with the values of one call.
+    fn run_bound_dyn<'a>(&'a self, bound: Bound<'a>, expect: Expect) -> M::Run<'a>;
+
     /// The connection as a [`DynPortal`] of mode `M`, when it streams in
     /// that mode: what a repository trait object's streamed methods read.
     /// `None` for `Blocking` (and a `SingleConnection` over it), and for a
@@ -73,6 +81,14 @@ impl<C: Connection<Mode = Immediate> + Sync + ?Sized> DynConnection<Immediate> f
         now(self.run_statement(statement, expect)).map_err(ExecError::into_error)
     }
 
+    fn run_bound_dyn<'a>(
+        &'a self,
+        bound: Bound<'a>,
+        expect: Expect,
+    ) -> Result<Outcome, DatabaseError> {
+        now(self.run_bound(bound, expect)).map_err(ExecError::into_error)
+    }
+
     fn portal_dyn(&self) -> Option<&dyn DynPortal<Immediate>> {
         self.sync_portal()
     }
@@ -87,6 +103,18 @@ impl<C: Connection + Sync + ?Sized> DynConnection<Awaited> for C {
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
         Box::pin(async move {
             self.run_statement(statement, expect)
+                .await
+                .map_err(ExecError::into_error)
+        })
+    }
+
+    fn run_bound_dyn<'a>(
+        &'a self,
+        bound: Bound<'a>,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
+        Box::pin(async move {
+            self.run_bound(bound, expect)
                 .await
                 .map_err(ExecError::into_error)
         })
@@ -194,4 +222,42 @@ pub async fn complete_dyn_awaited<R: QueryResult>(
             }
         }
     }
+}
+
+/// Runs the statement built once in `query` with `values` on a borrowed
+/// sync connection: what a sync repository trait object's methods whose
+/// statement doesn't depend on their values do.
+#[cfg(feature = "sync")]
+#[doc(hidden)]
+pub fn complete_static_dyn<R: QueryResult>(
+    connection: &dyn DynConnection<Immediate>,
+    query: &StaticQuery<R>,
+    values: &[ValueRef<'_>],
+) -> Result<R, DatabaseError> {
+    let built = query.query();
+
+    built.ensure_runnable()?;
+
+    let outcome = connection.run_bound_dyn(query.bind(values), built.expect())?;
+
+    Ok(outcome.decode_for(built)?)
+}
+
+/// [`complete_static_dyn`] on a borrowed async connection.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub async fn complete_static_dyn_awaited<R: QueryResult>(
+    connection: &dyn DynConnection<Awaited>,
+    query: &StaticQuery<R>,
+    values: &[ValueRef<'_>],
+) -> Result<R, DatabaseError> {
+    let built = query.query();
+
+    built.ensure_runnable()?;
+
+    let outcome = connection
+        .run_bound_dyn(query.bind(values), built.expect())
+        .await?;
+
+    Ok(outcome.decode_for(built)?)
 }

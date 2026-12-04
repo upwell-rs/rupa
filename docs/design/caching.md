@@ -117,6 +117,39 @@ Postgres may then switch to a generic plan after a few executions; see
 `0` turns the cache off for that driver. The key is the render cache's
 `Arc<str>`, so the Postgres caches store it without copying the text.
 
+## Statements built once
+
+The render cache still builds the statement, walks it for its shape and
+copies every value into the IR and the parameter list. A statement whose
+structure doesn't depend on its values needs none of that after its first
+call. `rupa_core::prepared` holds it once (#36):
+
+- **`StaticQuery<R>`** builds its `Query<R>` on first use, from a `fn`,
+  with an `ExprNode::Param(slot)` wherever a call's value goes
+  (`Placeholder<A>` stands where an argument of type `A` would, so the
+  statement type-checks as if built with the argument). It keeps one
+  `Prepared` rendering per dialect, in a `OnceLock`.
+- **`Prepared`** is the SQL and what each placeholder binds, in order: a
+  slot (the call's value) or a value of the statement (a constant, or a
+  value written in it, such as `active = true`). `rupa_sql::prepare`
+  renders it. The SQL is exactly what `render` writes for the statement
+  with the call's values in place, and the values bind in the same order
+  (`rupa-sql/tests/prepare.rs`).
+- **`Bound<'a>`** is one call: the statement, the call's values as
+  `ValueRef`s (text, bytes and JSON borrowed from the caller), and the
+  statement's identity, `StatementId`.
+
+`Executor::execute_bound` runs one. Its default binds the values into a
+copy of the statement (`Bound::to_statement`) and calls `execute`, so every
+executor runs statements built once unchanged. Wrappers, pools and
+transactions forward it; erased handles run the default. A call with fewer
+values than the statement has slots fails with `ResultError::Unbound`
+before anything is sent.
+
+The prepared-statement caches above stay keyed by SQL text: a statement
+built once renders its SQL once, as an `Arc<str>`, so the lookup costs a
+hash of the text and no rendering or copy.
+
 ## Numbers
 
 `--quick`, same machine and run (Windows 11, Rust 1.99):

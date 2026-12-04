@@ -25,6 +25,7 @@ mod correlation;
 mod dsl;
 mod grouping;
 mod lock;
+mod slots;
 mod sources;
 mod subquery;
 mod tx;
@@ -39,6 +40,7 @@ pub(crate) use conflict::KeyProof;
 pub use conflict::{ConflictAction, ConflictReport, ConflictTarget, OnConflict};
 pub use dsl::{DslCall, DslConstant, DslFnDef, EvalFn, LowerFn};
 pub use lock::{LockAction, LockScope, LockStatement, LockWait};
+pub use slots::{Binding, UnboundSlot};
 pub use subquery::{Subquery, SubqueryKind};
 pub use tx::{IsolationLevel, TxAccess, TxOptions, TxStatement};
 

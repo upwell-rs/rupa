@@ -23,6 +23,8 @@ use crate::connection::DynPortal;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::ir::Statement;
 #[cfg(any(feature = "sync", feature = "async"))]
+use crate::prepared::Bound;
+#[cfg(any(feature = "sync", feature = "async"))]
 use crate::query::{Expect, Query, QueryResult};
 #[cfg(feature = "sync")]
 use crate::sync;
@@ -46,6 +48,10 @@ macro_rules! forward {
 
             fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, E::Error> {
                 (**self).execute(statement, expect)
+            }
+
+            fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, E::Error> {
+                (**self).execute_bound(bound, expect)
             }
 
             fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, E::Error> {
@@ -104,6 +110,14 @@ macro_rules! forward {
                 expect: Expect,
             ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
                 (**self).execute(statement, expect)
+            }
+
+            fn execute_bound(
+                &self,
+                bound: Bound<'_>,
+                expect: Expect,
+            ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
+                (**self).execute_bound(bound, expect)
             }
 
             fn run<R: QueryResult + Send>(

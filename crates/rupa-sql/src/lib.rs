@@ -16,6 +16,7 @@
 #![warn(missing_docs)]
 
 use rupa_core::ir::{SourceId, Statement, TableRef, TxStatement};
+use rupa_core::prepared::Prepared;
 use rupa_core::{
     ConflictError, Dialect, DialectId, DslError, KeyError, Query, SourceError, SqlType, Value,
 };
@@ -189,6 +190,19 @@ pub fn render(statement: &Statement, dialect: &dyn Dialect) -> Result<Rendered, 
 /// [`render`] of a statement whose sources were checked already.
 fn render_checked(statement: &Statement, dialect: &dyn Dialect) -> Result<Rendered, RenderError> {
     writer::Writer::new(dialect, syntax_for(dialect)?).statement(statement)
+}
+
+/// Renders a statement built once ([`StaticQuery`](rupa_core::prepared::StaticQuery))
+/// for `dialect`, for every call of it: each parameter slot becomes a
+/// placeholder, and [`Prepared::values`] binds a call's values to them,
+/// borrowed. What drivers that bind values separately render
+/// [`Bound`](rupa_core::prepared::Bound) statements with, once per dialect.
+pub fn prepare(statement: &Statement, dialect: &dyn Dialect) -> Result<Prepared, RenderError> {
+    statement.check_sources()?;
+
+    let (sql, bindings) = writer::Writer::new(dialect, syntax_for(dialect)?).prepare(statement)?;
+
+    Ok(Prepared::new(sql, bindings))
 }
 
 /// Renders a query's statement for `dialect`. A [refused](Query::refused)

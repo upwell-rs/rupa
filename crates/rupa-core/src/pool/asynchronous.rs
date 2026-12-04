@@ -18,6 +18,7 @@ use crate::exec::{Awaited, BoxFuture, ExecError, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::portal::checkout::lent::LentCursor;
+use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 use crate::row::AsyncRowCursor;
 #[cfg(feature = "sync")]
@@ -49,6 +50,17 @@ pub async fn execute_async<P: Pool>(
     expect: Expect,
 ) -> Result<Outcome, P::Error> {
     pool.get().await?.execute(statement, expect).await
+}
+
+/// [`Executor::execute_bound`] on a connection checked out of `pool`: what
+/// the pools' `execute_bound` does; not public API.
+#[doc(hidden)]
+pub async fn execute_bound_async<P: Pool>(
+    pool: &P,
+    bound: Bound<'_>,
+    expect: Expect,
+) -> Result<Outcome, P::Error> {
+    pool.get().await?.execute_bound(bound, expect).await
 }
 
 /// Runs `query` on a connection checked out of `pool`, which runs its
@@ -116,6 +128,14 @@ impl<G: Deref<Target: Executor> + Send + Sync> Executor for Pooled<G> {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
         self.0.execute(statement, expect)
+    }
+
+    fn execute_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
+        self.0.execute_bound(bound, expect)
     }
 
     fn run<R: QueryResult + Send>(
@@ -326,6 +346,20 @@ where
             let conn = self.get().await.map_err(ExecError::into_error)?;
 
             conn.execute(statement, expect)
+                .await
+                .map_err(ExecError::into_error)
+        })
+    }
+
+    fn run_bound_dyn<'a>(
+        &'a self,
+        bound: Bound<'a>,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
+        Box::pin(async move {
+            let conn = self.get().await.map_err(ExecError::into_error)?;
+
+            conn.execute_bound(bound, expect)
                 .await
                 .map_err(ExecError::into_error)
         })

@@ -332,6 +332,8 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_correlated_update_and_delete,
         case_a_write_reading_its_target,
         case_a_correlated_write_reading_its_target,
+        case_statements_built_once_bind_each_call,
+        case_a_call_missing_a_value_is_refused,
     );
     cases!(
         joins:

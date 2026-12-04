@@ -12,7 +12,7 @@ use crate::expr::{CastTarget, IntoOperand};
 use crate::ir::ExprNode;
 use crate::schema::ColumnType;
 use crate::scope::Free;
-use crate::value::{Comparable, ScalarColumn, SqlType, Text, Value};
+use crate::value::{Comparable, ScalarColumn, SqlType, Text, Value, ValueRef};
 
 /// Text of at most `N` characters, stored as `VARCHAR(N)`.
 ///
@@ -185,6 +185,10 @@ impl<const N: usize> ScalarColumn for VarChar<N> {
 
     fn to_value(&self) -> Value {
         Value::Text(self.0.clone())
+    }
+
+    fn to_value_ref(&self) -> ValueRef<'_> {
+        ValueRef::Text(&self.0)
     }
 
     fn from_value(v: Value) -> Result<Self, DecodeError> {

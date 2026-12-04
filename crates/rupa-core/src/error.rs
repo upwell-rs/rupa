@@ -3,7 +3,7 @@ use std::fmt;
 
 use crate::cursor::CursorError;
 use crate::dialect::{Capability, DialectId};
-use crate::ir::{AggregateFn, SourceId, TableRef};
+use crate::ir::{AggregateFn, SourceId, TableRef, UnboundSlot};
 use crate::key::KeyError;
 use crate::lock::LockKey;
 use crate::model::LoadError;
@@ -61,6 +61,9 @@ pub enum ResultError {
     /// A model's `#[loaded]` fields could not load.
     #[error(transparent)]
     Load(#[from] LoadError),
+    /// A prepared statement was run with fewer values than it has slots.
+    #[error(transparent)]
+    Unbound(#[from] UnboundSlot),
 }
 
 impl ResultError {
