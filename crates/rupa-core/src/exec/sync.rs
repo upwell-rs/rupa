@@ -94,7 +94,10 @@ impl<E: Executor + ?Sized, R: QueryResult> Execute<E, Buffered<Immediate>> for Q
 /// one read-only snapshot ([`TxOptions::snapshot`]) committed after the
 /// last statement, when `query` runs more statements that want one
 /// ([`Query::snapshot`]) and no transaction is open on `conn`. Inside a
-/// transaction the statements run in it.
+/// transaction the statements run in it. A connection that refuses the
+/// first statement (a migration session's guard) does so after the
+/// snapshot began: the dropped transaction rolls it back, one round trip
+/// later.
 ///
 /// ```ignore
 /// fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {

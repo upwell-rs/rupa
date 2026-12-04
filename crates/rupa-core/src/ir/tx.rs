@@ -39,10 +39,12 @@ pub enum TxAccess {
     /// database: what a model's query with `#[loaded]` fields runs its
     /// statements in.
     ///
-    /// PostgreSQL begins it `ISOLATION LEVEL REPEATABLE READ READ ONLY`
-    /// (unless another level is given), MySQL `WITH CONSISTENT SNAPSHOT,
-    /// READ ONLY`, and SQLite with a plain (deferred) `BEGIN`, whose first
-    /// read takes the snapshot the transaction keeps.
+    /// PostgreSQL begins it `ISOLATION LEVEL REPEATABLE READ READ ONLY`,
+    /// MySQL with `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ` (for
+    /// that transaction only, whatever the session's level) then `START
+    /// TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY`; on both, a level
+    /// that is given wins. SQLite begins it with a plain (deferred)
+    /// `BEGIN`, whose first read takes the snapshot the transaction keeps.
     Snapshot,
 }
 

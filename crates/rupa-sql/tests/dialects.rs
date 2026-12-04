@@ -161,6 +161,14 @@ fn cases(d: &dyn Dialect) -> String {
             "begin snapshot",
             TxStatement::Begin(TxOptions::default().snapshot()),
         ),
+        (
+            "begin snapshot read committed",
+            TxStatement::Begin(
+                TxOptions::default()
+                    .snapshot()
+                    .isolation(IsolationLevel::ReadCommitted),
+            ),
+        ),
         ("savepoint", TxStatement::Savepoint(1)),
         ("rollback to savepoint", TxStatement::RollbackToSavepoint(1)),
         ("commit", TxStatement::Commit),

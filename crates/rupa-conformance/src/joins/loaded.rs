@@ -137,7 +137,9 @@ where
 /// a transaction, the query's statements share one read-only snapshot, so
 /// a review another connection commits between them is not loaded. With
 /// `snapshot(false)` it is. For a backend whose writers don't wait for an
-/// open reader (PostgreSQL, MySQL).
+/// open reader (PostgreSQL, MySQL, SQLite in WAL mode). MySQL runs it again
+/// with `conn`'s session at `READ COMMITTED`, under which a snapshot must
+/// still ask for `REPEATABLE READ`.
 pub async fn loads_read_one_snapshot<C: TxConnection, W: Executor>(conn: &C, other: &W) {
     seed(conn).await;
 

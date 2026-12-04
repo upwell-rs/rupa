@@ -423,7 +423,9 @@ let rows = select::<OrderSummary>()
   for the whole query. Outside a transaction a driver's connection
   (`run_connection`) runs them in one read-only snapshot
   (`TxAccess::Snapshot`: PostgreSQL `REPEATABLE READ READ ONLY`, MySQL
-  `WITH CONSISTENT SNAPSHOT, READ ONLY`, SQLite a deferred `BEGIN`) and
+  `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ` then `WITH CONSISTENT
+  SNAPSHOT, READ ONLY`, so a session at `READ COMMITTED` still gets one;
+  SQLite a deferred `BEGIN`; a level given in `TxOptions` wins) and
   commits it, so a write committed between them isn't half-seen; inside
   a transaction they run in it, unnested. `snapshot = false` on the model
   or the `#[query]`, or `Query::snapshot(false)`, runs them without it

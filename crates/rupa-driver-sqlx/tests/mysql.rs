@@ -57,6 +57,14 @@ async fn conformance() {
     rupa_conformance::run_locks(&h.0, &other).await;
     h.reset().await;
     rupa_conformance::loads_read_one_snapshot(&h.0, &other).await;
+    h.0.script("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        .await
+        .expect("read committed");
+    h.reset().await;
+    rupa_conformance::loads_read_one_snapshot(&h.0, &other).await;
+    h.0.script("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .await
+        .expect("repeatable read");
     rupa_conformance::lock_waits(&h.0, &other, || {
         tokio::time::sleep(std::time::Duration::from_millis(200))
     })
