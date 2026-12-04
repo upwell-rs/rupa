@@ -39,6 +39,7 @@ macro_rules! sources {
     };
 }
 
+sources!(S0);
 sources!(S0, S1);
 sources!(S0, S1, S2);
 sources!(S0, S1, S2, S3);

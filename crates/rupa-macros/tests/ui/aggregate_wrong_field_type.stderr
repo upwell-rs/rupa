@@ -1,0 +1,12 @@
+error[E0271]: type mismatch resolving `<Expr<i64, Agg<Book>> as ExprOps>::Ty == i32`
+ --> tests/ui/aggregate_wrong_field_type.rs:6:10
+  |
+6 | #[derive(Aggregate)]
+  |          ^^^^^^^^^ expected `i32`, found `i64`
+  |
+note: required by a bound in `rupa::__macro_support::field_at`
+ --> $WORKSPACE/crates/rupa-core/src/aggregate/output.rs
+  |
+  | pub fn field_at<F, X: ExprOps<Ty = F>>(x: X, source: SourceId) -> ExprNode {
+  |                               ^^^^^^ required by this bound in `field_at`
+  = note: this error originates in the derive macro `Aggregate` (in Nightly builds, run with -Z macro-backtrace for more info)

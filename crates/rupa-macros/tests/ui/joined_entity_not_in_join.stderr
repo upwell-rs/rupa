@@ -6,14 +6,14 @@ error[E0277]: `Coupon` is not a source of this join
    |
    = note: a `#[derive(Joined)]` struct can only take fields from the join's sources
    = help: the following other types implement trait `PartOf<E, I, N>`:
+             `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
              `(E, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
              `(Option<E>, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
              `(R0, E)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
              `(R0, Option<E>)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
              `(E, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
              `(Option<E>, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
-             `(R0, E, R2)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
-             `(R0, Option<E>, R2)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
            and $N others
 note: required for `View` to implement `rupa::rupa_core::Joined<(User, Order), ((At<0>, rupa::rupa_core::Inner), (_, _))>`
   --> tests/ui/joined_entity_not_in_join.rs:13:12

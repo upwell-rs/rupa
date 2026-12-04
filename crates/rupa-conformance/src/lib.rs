@@ -293,6 +293,7 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_window_count,
         case_decimal_sums_are_exact,
         case_an_integer_sum_past_i64_is_refused,
+        case_aggregate_structs,
     );
     cases!(
         joins:

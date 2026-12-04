@@ -12,6 +12,7 @@ use super::Shape;
 use super::Signature;
 use super::check_all_used;
 use super::count;
+use super::order_key;
 use super::path_key;
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
@@ -100,6 +101,7 @@ pub(crate) fn join_body(
         fields: Fields::Known(sources.clone(), known),
         params: Some(&sig.params),
         used: BTreeSet::new(),
+        output: None,
     };
     let mut b = quote!(#ms::select::<#base>());
     for join in &attr.joins {
@@ -123,16 +125,43 @@ pub(crate) fn join_body(
         b = quote!(#b.filter(#closure));
     }
 
+    if let Some(span) = attr.count {
+        check_all_used(&ctx.used, sig)?;
+        return Ok(quote_spanned!(span=> #b.count()));
+    }
+
+    let (having, order_by) = if attr.aggregate {
+        let Some(row) = row.filter(|_| tuple.is_none()) else {
+            return Err(syn::Error::new(
+                sig.result_span,
+                "an aggregate query returns its `#[derive(Aggregate)]` struct: `Vec<V>`, `Option<V>` or `V`",
+            ));
+        };
+
+        ctx.output = Some(quote!(#row));
+        b = quote!(#b.aggregate::<#row>());
+        (quote!(having_with), quote!(order_by_with))
+    } else {
+        (quote!(having), quote!(order_by))
+    };
+
+    if let Some(h) = &attr.having {
+        let closure = condition_closure(ms, &sources, &ctx.cond(h)?);
+        b = quote!(#b.#having(#closure));
+    }
+
     for key in &attr.order_by {
-        let Some(entity) = &key.entity else {
+        if key.entity.is_none() && !attr.aggregate {
             return Err(syn::Error::new(
                 key.field.span(),
                 format!("name the field's entity: `Entity::{}`", key.field),
             ));
-        };
-        let column = ctx.qualified(entity, &key.field)?;
+        }
+
+        let column = order_key(&mut ctx, key)?;
         let dir = if key.desc { quote!(desc) } else { quote!(asc) };
-        b = quote!(#b.order_by(|#sources| {
+        b = quote!(#b.#order_by(|#sources| {
+            let _ = &#sources;
             #[allow(unused_imports)]
             use #ms::ExprOps as _;
             #column.#dir()
@@ -163,7 +192,16 @@ pub(crate) fn join_body(
 
     check_all_used(&ctx.used, sig)?;
     Ok(match (shape, tuple, row) {
+        (Shape::Bool, ..) if attr.aggregate => {
+            return Err(syn::Error::new(
+                sig.result_span,
+                "an aggregate query returns its `#[derive(Aggregate)]` struct, not `bool`",
+            ));
+        }
         (Shape::Bool, ..) => quote!(#b.exists()),
+        (_, None, Some(_)) if attr.aggregate => {
+            quote_spanned!(sig.result_span=> #b.build::<#result, _>())
+        }
         (_, Some(_), _) => quote_spanned!(sig.result_span=> #b.build::<#result>()),
         (_, None, Some(row)) => {
             quote_spanned!(sig.result_span=> #b.into::<#row>().build::<#result, _>())

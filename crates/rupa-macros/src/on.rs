@@ -51,6 +51,7 @@ pub fn on(input: TokenStream) -> syn::Result<TokenStream> {
         fields: Fields::Sources(sources.clone()),
         params: None,
         used: BTreeSet::new(),
+        output: None,
     };
     let cond = ctx.cond(&expr)?;
     Ok(condition_closure(&ms, &sources, &cond))

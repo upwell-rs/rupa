@@ -37,7 +37,7 @@ enum Source {
 }
 
 /// `source = N`: the source position, when the entity is a source twice.
-fn parse_source(input: ParseStream) -> syn::Result<LitInt> {
+pub(crate) fn parse_source(input: ParseStream) -> syn::Result<LitInt> {
     let key: Ident = input.parse()?;
     if key != "source" {
         return Err(syn::Error::new(key.span(), "expected `source = N`"));

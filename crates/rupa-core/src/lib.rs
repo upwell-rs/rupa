@@ -77,6 +77,10 @@ pub mod __deps {
 #[doc(hidden)]
 pub mod __macro_support {
     pub use crate::__private::*;
+    pub use crate::aggregate::{
+        Aggregated, avg, count, count_all, count_distinct, field_at, group_key, max, min,
+        output_field, sum,
+    };
     #[cfg(feature = "async")]
     pub use crate::builder::upsert_entity;
     pub use crate::builder::{delete, get, insert, raw, select, update};
@@ -131,11 +135,11 @@ pub mod __macro_support {
     #[cfg(feature = "sync")]
     pub use crate::repo::{rows, rows_dyn};
     pub use crate::row::Row;
-    pub use crate::scope::{Free, InJoin, Merge, Merged};
+    pub use crate::scope::{Free, InJoin, Merge, Merged, Out};
     #[cfg(feature = "sync")]
     pub use crate::sync::Portal as SyncPortal;
     pub use crate::tx::TxOptions;
-    pub use crate::value::Value;
+    pub use crate::value::{ScalarColumn, Value};
     pub use ::std::boxed::Box;
     pub use ::std::clone::Clone;
     pub use ::std::future::Future;
@@ -148,7 +152,8 @@ pub mod __macro_support {
 }
 
 pub use aggregate::{
-    Averageable, CountAll, MinMax, Summable, avg, count, count_all, count_distinct, max, min, sum,
+    AggregateBuilder, Aggregated, Averageable, CountAll, MinMax, Summable, avg, count, count_all,
+    count_distinct, max, min, sum,
 };
 pub use binary::{BytesTooLong, VarBinary};
 pub use builder::{delete, excluded, get, insert, raw, select, update};
@@ -204,8 +209,8 @@ pub use repo::{DynRepository, RepoIter};
 pub use repo::{RepoFuture, RepoStream};
 pub use row::{Row, RowCursor};
 pub use scope::{
-    Agg, Free, InJoin, Merge, Merged, Over, Projected, ProjectedInJoin, RowScope, Unscoped, Within,
-    WithinGroup, WithinJoin, WithinJoinGroup,
+    Agg, Free, InJoin, Merge, Merged, Out, Over, Projected, ProjectedInJoin, RowScope, Unscoped,
+    Within, WithinAggregate, WithinGroup, WithinJoin, WithinJoinGroup,
 };
 pub use security::{SecureTx, SecurityContext};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};

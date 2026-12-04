@@ -17,7 +17,7 @@ and the conformance suite, and for quick tests of code built on rupa.
 
 ## Internal role
 
-`eval` evaluates expressions with Postgres semantics; `table` holds rows and row scopes; transactions snapshot the tables.
+`eval` evaluates expressions with Postgres semantics; `group` groups rows and computes aggregates with PostgreSQL's `NULL` semantics; `table` holds rows and row scopes; transactions snapshot the tables.
 
 ## Feature flags
 

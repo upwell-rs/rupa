@@ -146,6 +146,12 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
     } else {
         let entity = match (&attr.entity, &shape) {
             (Some(e), _) => e.clone(),
+            (None, _) if attr.aggregate || attr.count.is_some() => {
+                return Err(syn::Error::new(
+                    sig.result_span,
+                    "an aggregate or `count` query names the entity it reads with `entity = Type`",
+                ));
+            }
             (None, Shape::Rows { entity }) => (**entity).clone(),
             (None, Shape::Bool) => {
                 return Err(syn::Error::new(
@@ -169,6 +175,7 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
             fields: Fields::Entity(&entity),
             params: Some(&sig.params),
             used: BTreeSet::new(),
+            output: None,
         };
         let mut b = quote!(#ms::select::<#entity>());
         if let Some(f) = &attr.filter {
@@ -176,11 +183,29 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
             b = quote!(#b.filter(#c));
         }
 
-        for key in &attr.order_by {
-            let column = match &key.entity {
-                None => ctx.column(&key.field)?,
-                Some(entity) => ctx.qualified(entity, &key.field)?,
+        if let Some(span) = attr.count {
+            check_all_used(&ctx.used, sig)?;
+            return Ok(quote_spanned!(span=> #b.count()));
+        }
+
+        if attr.aggregate {
+            let Shape::Rows { entity: row } = &shape else {
+                return Err(syn::Error::new(
+                    sig.result_span,
+                    "an aggregate query returns its `#[derive(Aggregate)]` struct: `Vec<V>`, `Option<V>` or `V`",
+                ));
             };
+
+            ctx.output = Some(quote!(#row));
+            b = quote!(#b.aggregate::<#row>());
+            if let Some(h) = &attr.having {
+                let c = ctx.cond(h)?;
+                b = quote!(#b.having(#c));
+            }
+        }
+
+        for key in &attr.order_by {
+            let column = order_key(&mut ctx, key)?;
             let dir = if key.desc { quote!(desc) } else { quote!(asc) };
             b = quote!(#b.order_by({
                 #[allow(unused_imports)]
@@ -220,7 +245,16 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
 
         check_all_used(&ctx.used, sig)?;
         match shape {
+            Shape::Bool if attr.aggregate => {
+                return Err(syn::Error::new(
+                    sig.result_span,
+                    "an aggregate query returns its `#[derive(Aggregate)]` struct, not `bool`",
+                ));
+            }
             Shape::Bool => quote!(#b.exists()),
+            _ if attr.aggregate => {
+                quote_spanned!(sig.result_span=> #b.build::<#result, _>())
+            }
             _ if cursor_page => cursor_page_body(ms, &entity, attr, sig, &b),
             _ => quote_spanned!(sig.result_span=> #b.build::<#result>()),
         }
@@ -254,6 +288,18 @@ fn cursor_page_body(
 
             #builder.cursor_page()
         }
+    }
+}
+
+/// A sort key: a field (of the entity, or of an aggregate query's struct),
+/// `Entity::field`, or an aggregate call.
+pub(crate) fn order_key(ctx: &mut Ctx, key: &OrderKey) -> syn::Result<TokenStream> {
+    match (&key.call, &key.entity) {
+        (Some(call), _) => ctx.lower(call).map(|generated| match generated {
+            Gen::Cond(t) | Gen::Column(t) | Gen::Json(t) | Gen::Value(t) => t,
+        }),
+        (None, None) => ctx.column(&key.field),
+        (None, Some(entity)) => ctx.qualified(entity, &key.field),
     }
 }
 
@@ -348,5 +394,14 @@ pub fn called_functions(attr: &QueryAttr) -> Vec<syn::Path> {
         walk(f, &mut out);
     }
 
+    if let Some(h) = &attr.having {
+        walk(h, &mut out);
+    }
+
+    for call in attr.order_by.iter().filter_map(|k| k.call.as_ref()) {
+        walk(call, &mut out);
+    }
+
+    out.retain(|path| !is_aggregate(path));
     out
 }

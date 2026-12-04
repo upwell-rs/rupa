@@ -1,0 +1,37 @@
+---
+source: crates/rupa-macros/tests/aggregate.rs
+expression: "all.join(\"\\n---\\n\")"
+---
+SELECT "t1"."name", COUNT("t0"."id"), CAST(SUM("t0"."pages") AS bigint), AVG(CAST("t0"."pages" AS double precision)), MAX("t0"."title") FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" GROUP BY "t1"."name" HAVING COUNT("t0"."id") > $1 ORDER BY COUNT("t0"."id") DESC
+$1 = I64(1)
+---
+SELECT "author_id", COUNT(*), COUNT(DISTINCT "pages"), MIN("pages") FROM "books" WHERE "id" > $1 GROUP BY "author_id" HAVING COUNT("id") >= $2 AND MIN("pages") < $3 ORDER BY "author_id" ASC
+$1 = I64(0)
+$2 = I64(1)
+$3 = I32(500)
+---
+SELECT COUNT(*), CAST(SUM("pages") AS bigint) FROM "books"
+---
+SELECT "t1"."name", COUNT("t0"."id"), CAST(SUM("t0"."pages") AS bigint), AVG(CAST("t0"."pages" AS double precision)), MAX("t0"."title") FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" GROUP BY "t1"."name" HAVING COUNT("t0"."id") > $1 ORDER BY COUNT("t0"."id") DESC
+$1 = I64(1)
+---
+SELECT "t1"."name", COUNT("t0"."id"), CAST(SUM("t0"."pages") AS bigint), AVG(CAST("t0"."pages" AS double precision)), MAX("t0"."title") FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" GROUP BY "t1"."name" HAVING COUNT("t0"."id") > $1 AND CAST(SUM("t0"."pages") AS bigint) >= $2
+$1 = I64(1)
+$2 = I64(10)
+---
+SELECT "author_id", COUNT(*), COUNT(DISTINCT "pages"), MIN("pages") FROM "books" WHERE "id" > $1 GROUP BY "author_id" ORDER BY COUNT(*) DESC, "author_id" ASC
+$1 = I64(0)
+---
+SELECT "author_id", COUNT(*), COUNT(DISTINCT "pages"), MIN("pages") FROM "books" GROUP BY "author_id" HAVING MIN("pages") < $1 ORDER BY MIN("pages") ASC
+$1 = I32(200)
+---
+SELECT COUNT(*), CAST(SUM("pages") AS bigint) FROM "books"
+---
+SELECT "author_id", COUNT(*), COUNT(DISTINCT "pages"), MIN("pages") FROM "books" GROUP BY "author_id" ORDER BY "author_id" ASC LIMIT $1 OFFSET $2
+$1 = I64(1)
+$2 = I64(1)
+---
+SELECT COUNT(*) FROM "books" WHERE "pages" IS NULL
+---
+SELECT COUNT(*) FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t0"."author_id" = "t1"."id" WHERE "t1"."name" = $1
+$1 = Text("ann")

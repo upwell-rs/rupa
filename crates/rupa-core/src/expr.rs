@@ -46,7 +46,7 @@ impl<T, S> Expr<T, S> {
     /// Wraps an untyped node. The caller asserts it evaluates to `T` and
     /// reads only columns of scope `S`; intended for DSL function authors
     /// and generated code.
-    pub fn from_node(node: ExprNode) -> Self {
+    pub const fn from_node(node: ExprNode) -> Self {
         Self {
             node,
             _t: PhantomData,

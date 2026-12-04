@@ -16,6 +16,7 @@
 use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
 
+mod aggregate;
 mod capability;
 mod column;
 mod dsl;
@@ -317,6 +318,44 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(Joined, attributes(from, flatten, rupa))]
 pub fn derive_joined(input: TokenStream) -> TokenStream {
     run(input, joined::derive)
+}
+
+/// A struct a grouped select decodes into: one per group, each field a
+/// grouping key or an aggregate.
+///
+/// ```ignore
+/// #[derive(Aggregate)]
+/// struct BooksPerAuthor {
+///     #[group_by(Author::NAME)] author: String,
+///     #[count(Book::ID)] books: i64,
+///     #[sum(Book::PAGES)] pages: Option<i64>,
+/// }
+///
+/// let rows: Vec<BooksPerAuthor> = select::<Book>()
+///     .join::<Author>().inner()
+///     .aggregate::<BooksPerAuthor>()
+///     .having(BooksPerAuthor::BOOKS.gt(5))
+///     .order_by(BooksPerAuthor::BOOKS.desc())
+///     .all()
+///     .execute(&db)?;
+/// ```
+///
+/// Field attributes: `#[group_by(Entity::COLUMN)]`, `#[count]`
+/// (`COUNT(*)`), `#[count(..)]`, `#[count_distinct(..)]`, `#[sum(..)]`,
+/// `#[avg(..)]`, `#[min(..)]` and `#[max(..)]`, each naming a column
+/// constant; `source = N` pins a self-joined entity's source, as on
+/// `#[derive(Joined)]`. A field's type is the aggregate's (`i64` for a
+/// count, `Option<i64>` for a sum of integers, `Option<f64>` for an
+/// average, `Option<T>` for a minimum or maximum), or the key's; another
+/// type fails to compile. Each field has a handle, its name in capitals
+/// (`BooksPerAuthor::BOOKS`), which `having` and `order_by` render as the
+/// field's expression.
+#[proc_macro_derive(
+    Aggregate,
+    attributes(group_by, count, count_distinct, sum, avg, min, max, rupa)
+)]
+pub fn derive_aggregate(input: TokenStream) -> TokenStream {
+    run(input, aggregate::derive)
 }
 
 /// A join condition: `on!(Order::user_id == User::id)`.
