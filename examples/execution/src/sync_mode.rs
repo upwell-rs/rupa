@@ -33,7 +33,7 @@ pub fn run(url: &str) -> Result<()> {
 }
 
 /// A pool is an `Executor`: each statement checks a connection out, runs on
-/// it and returns it. `Query::execute` is the typed entry point, and returns
+/// it and returns it. `query.execute(&pool)` is the typed entry point, and returns
 /// the result directly in sync mode.
 fn pool_runs_queries(pool: &SqlitePool) -> Result<()> {
     raw().sql(SCHEMA).execute::<u64>().execute(pool)?;

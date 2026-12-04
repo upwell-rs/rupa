@@ -1,4 +1,4 @@
-//! `Query::execute`: the engine decides whether the result comes back
+//! `query.execute(&engine)` (the prelude's `Execute`): the engine decides whether the result comes back
 //! directly or as a future to `.await`.
 
 use rupa::prelude::*;

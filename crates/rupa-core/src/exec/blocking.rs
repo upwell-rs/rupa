@@ -14,7 +14,9 @@ use crate::sync::{
 use crate::tx::{TxOptions, TxSlot, rollback_to};
 
 /// A sync executor used as an async [`Executor`]: each call runs the
-/// statement synchronously and returns a future that is already complete.
+/// statement synchronously and returns a future with no await point.
+/// `query.execute` (its `run`) runs when that future is first polled;
+/// `execute` runs before it returns.
 ///
 /// For code written against the async traits, such as an async migration
 /// runner, over a sync driver. Repositories need no adapter: every
@@ -40,11 +42,8 @@ impl<E: SyncExecutor + Send + Sync> Executor for Blocking<E> {
         std::future::ready(self.0.execute(statement, expect))
     }
 
-    fn run<R: QueryResult + Send>(
-        &self,
-        query: Query<R>,
-    ) -> impl Future<Output = Result<R, E::Error>> + Send {
-        std::future::ready(self.0.run(query))
+    async fn run<R: QueryResult + Send>(&self, query: Query<R>) -> Result<R, E::Error> {
+        self.0.run(query)
     }
 }
 

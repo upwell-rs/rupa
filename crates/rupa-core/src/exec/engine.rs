@@ -68,7 +68,7 @@ pub struct Streamed<M>(PhantomData<fn() -> M>);
     message = "`{Self}` can't run on `{E}`",
     label = "not an executor for this query",
     note = "buffered results (`T`, `Option<T>`, `Vec<T>`, `u64`, `bool`, ..) run on a `sync::Executor` or an `asynchronous::Executor`",
-    note = "`Query<impl Iterator>` streams on a `sync::Portal`, `Query<impl Stream>` on an `asynchronous::Portal`, `Query<Rows<T>>` on both; `Blocking` and `BoxExecutor` don't stream"
+    note = "`Query<impl Iterator>` streams on a `sync::Portal`, `Query<impl Stream>` on an `asynchronous::Portal`, `Query<Rows<T>>` on both; `Blocking` doesn't stream"
 )]
 pub trait Execute<E: ?Sized, M> {
     /// Runs this query on `engine`: the result or a future of it for a

@@ -167,13 +167,13 @@ macro_rules! mode {
             }]);
     };
     (@emit [$($async:tt)*] [$($await:tt)*] [$($bound:tt)*] [$($send:tt)*]
-        [$completion:ident] [$context:ident $query:ident] [$($output:tt)*] [$($complete:tt)*]) => {
+        [$mode:ident] [$context:ident $query:ident] [$($output:tt)*] [$($complete:tt)*]) => {
         /// Typed queries run on the runner-owned transaction with
         /// `query.execute(context)`; failures are [`Error::Database`](crate::Error::Database).
         impl<'c, S: Session, R: rupa_core::query::QueryResult $($send)*>
             rupa_core::exec::Execute<
                 Context<'c, S>,
-                rupa_core::exec::Buffered<rupa_core::exec::$completion>,
+                rupa_core::exec::Buffered<rupa_core::exec::$mode>,
             > for rupa_core::query::Query<R>
         {
             #[allow(refining_impl_trait)]
