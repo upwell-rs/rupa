@@ -520,6 +520,26 @@ pub struct Boss {
     boss: Option<Brief>,
 }
 
+/// A user and their manager's name: `User` is the base and a global
+/// join, so each field pins the source it reads.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = User, left_join = User as boss on boss::id == manager_id)]
+pub struct Reports {
+    #[from(User::name, source = 0)]
+    name: String,
+    #[from(User::name, source = 1)]
+    boss_name: Option<String>,
+}
+
+/// [`Reports`], reading the join through its alias.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = User, left_join = User as boss on boss::id == manager_id)]
+pub struct ReportsByAlias {
+    name: String,
+    #[from(boss::name)]
+    boss_name: Option<String>,
+}
+
 /// A DSL function named as a parameter of the generated `Part::plan`.
 #[rupa::dsl::function]
 pub fn left(s: rupa::dsl::Expr<String>) -> rupa::dsl::Expr<String> {
@@ -643,4 +663,18 @@ fn a_join_condition_on_a_later_source_fails_before_it_runs() {
             .contains("refers to row source 2 the statement doesn't have"),
         "{error}"
     );
+}
+
+#[test]
+fn a_field_pins_the_source_of_a_table_joined_twice() {
+    let pinned = sql(&select::<Reports>().all());
+
+    assert_eq!(
+        pinned,
+        concat!(
+            r#"SELECT "t0"."name", "t1"."name" FROM "users" AS "t0" "#,
+            r#"LEFT JOIN "users" AS "t1" ON "t1"."id" = "t0"."manager_id""#
+        )
+    );
+    assert_eq!(pinned, sql(&select::<ReportsByAlias>().all()));
 }
