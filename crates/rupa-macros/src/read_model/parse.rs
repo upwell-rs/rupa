@@ -2,6 +2,7 @@
 
 use proc_macro2::TokenStream;
 use syn::parse::ParseStream;
+use syn::spanned::Spanned;
 use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, Path, Token, Type, Visibility};
 
 use crate::joined::parse_source;
@@ -26,6 +27,8 @@ pub(super) struct ModelField {
     pub(super) ident: Ident,
     pub(super) ty: Type,
     pub(super) kind: FieldKind,
+    /// `#[group_by(..)]`: a column field that is a grouping key.
+    pub(super) group: bool,
 }
 
 /// Where a field's value comes from.
@@ -41,7 +44,17 @@ pub(super) enum FieldKind {
     },
     /// `#[inner_join]` / `#[left_join]`: a whole entity or nested model.
     Join { kind: JoinKind, via: Option<Path> },
+    /// `#[count]`, `#[sum(column)]`, ..: an aggregate over the rows of the
+    /// group, `function` of the column `arg` reads (a `Base` or a `From`),
+    /// or of every row (`#[count]`, as `count_all`).
+    Aggregate {
+        function: Ident,
+        arg: Option<Box<FieldKind>>,
+    },
 }
+
+/// The aggregate attributes, each the function it calls.
+const AGGREGATES: [&str; 6] = ["count", "count_distinct", "sum", "avg", "min", "max"];
 
 impl ReadModel {
     pub(super) fn parse(input: DeriveInput) -> syn::Result<Self> {
@@ -69,7 +82,7 @@ impl ReadModel {
             .into_iter()
             .map(|f| {
                 let ident = f.ident.expect("a named field");
-                let kind = field_kind(&ident, &f.attrs)?;
+                let (kind, group) = field_kind(&ident, &f.attrs)?;
 
                 if matches!(kind, FieldKind::Join { kind: JoinKind::Left, .. })
                     && option_inner(&f.ty).is_none()
@@ -85,6 +98,7 @@ impl ReadModel {
                     ident,
                     ty: f.ty,
                     kind,
+                    group,
                 })
             })
             .collect::<syn::Result<_>>()?;
@@ -174,17 +188,45 @@ fn join(input: ParseStream, kind: JoinKind) -> syn::Result<JoinSpec> {
     Ok(spec)
 }
 
-/// What the field's attributes make it.
-fn field_kind(ident: &Ident, attrs: &[Attribute]) -> syn::Result<FieldKind> {
+/// What the field's attributes make it, and whether it is a grouping key.
+fn field_kind(ident: &Ident, attrs: &[Attribute]) -> syn::Result<(FieldKind, bool)> {
     let mut kind = None;
 
     for attr in attrs {
-        let parsed = if attr.path().is_ident("from") {
-            attr.parse_args_with(from)?
-        } else if attr.path().is_ident("inner_join") {
-            field_join(attr, JoinKind::Inner)?
-        } else if attr.path().is_ident("left_join") {
-            field_join(attr, JoinKind::Left)?
+        let path = attr.path();
+        let bare = matches!(attr.meta, syn::Meta::Path(_));
+        let parsed = if path.is_ident("from") {
+            (attr.parse_args_with(from)?, false)
+        } else if path.is_ident("group_by") {
+            (attr.parse_args_with(from)?, true)
+        } else if path.is_ident("inner_join") {
+            (field_join(attr, JoinKind::Inner)?, false)
+        } else if path.is_ident("left_join") {
+            (field_join(attr, JoinKind::Left)?, false)
+        } else if path.is_ident("count") && bare {
+            let function = Ident::new("count_all", path.span());
+
+            (
+                FieldKind::Aggregate {
+                    function,
+                    arg: None,
+                },
+                false,
+            )
+        } else if let Some(name) = AGGREGATES.iter().find(|name| path.is_ident(name)) {
+            if bare {
+                return Err(syn::Error::new_spanned(
+                    attr,
+                    format!(
+                        "name the column: `#[{name}(column)]` of the base, or `#[{name}(Table::column)]`"
+                    ),
+                ));
+            }
+
+            let function = Ident::new(name, path.span());
+            let arg = Some(Box::new(attr.parse_args_with(from)?));
+
+            (FieldKind::Aggregate { function, arg }, false)
         } else {
             continue;
         };
@@ -192,15 +234,18 @@ fn field_kind(ident: &Ident, attrs: &[Attribute]) -> syn::Result<FieldKind> {
         if kind.is_some() {
             return Err(syn::Error::new_spanned(
                 attr,
-                "a field reads one thing: a column (`#[from(..)]`) or a join (`#[inner_join]`, `#[left_join]`)",
+                "a field reads one thing: a column (`#[from(..)]`, `#[group_by(..)]`), an aggregate \
+                 (`#[count]`, `#[sum(..)]`, ..) or a join (`#[inner_join]`, `#[left_join]`)",
             ));
         }
 
         kind = Some(parsed);
     }
 
-    Ok(kind.unwrap_or_else(|| FieldKind::Base {
-        column: ident.clone(),
+    Ok(kind.unwrap_or_else(|| {
+        let column = ident.clone();
+
+        (FieldKind::Base { column }, false)
     }))
 }
 

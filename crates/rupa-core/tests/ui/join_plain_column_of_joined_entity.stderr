@@ -81,7 +81,7 @@ help: the trait `WithinJoin<User>` is not implemented for `Post`
    |
  8 | struct Post {
    | ^^^^^^^^^^^
-   = note: take the columns of a join through its source handles (`|(a, b)| b.col(..)`); a plain column names the first source, `User`
+   = note: take the columns of a join through its source handles (`|(a, b)| b.col(..)`); a plain column names the first source, `User`; an aggregate (`Agg<..>`) is a condition on groups, which `having` takes
 help: the following other types implement trait `WithinJoin<E>`
   --> src/scope.rs
    |

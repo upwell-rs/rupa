@@ -783,6 +783,20 @@ all in the `InJoin` scope with their source set. `ModelSelect` keeps one
 `SourceKeys` per source for `cursor_page`, so a keyset over a model that
 joins to-many needs that table's key, as over any join.
 
+Aggregate fields (`#[count]`, `#[sum(..)]`, ..; `model/aggregate.rs`)
+project their aggregate through `Plan::expr`, and their handle,
+`ModelAggregate<T>`, is a `Copy` pair of the base source and a
+`fn(SourceId) -> ExprNode` that rebuilds the expression, in the
+`Agg<InJoin>` scope: `filter` refuses it (`WithinJoin`), `having` and
+`order_by` take it. A `#[group_by]` field adds its column through
+`Plan::group`. Without one, a select that is grouped when built (an
+aggregate field, `having`, an aggregate sort key) is grouped by `group`:
+the primary key of every source the projection reads outside an aggregate,
+or the column itself for a table without one, which `check_sources`
+accepts through functional dependence. `Keyset::of_sources` over such a
+select takes aggregate sort keys from the projection and requires every
+grouping key fixed, as `of_groups` does for `Aggregate` structs.
+
 ## Pages
 
 `Page` (`page.rs`) is a limit and an offset. `.after(cursor)` and

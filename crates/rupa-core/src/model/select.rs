@@ -6,14 +6,16 @@ use std::num::NonZeroUsize;
 
 use crate::builder::{and_filter, count_param, cursor_page, paged};
 use crate::cursor::{Cursor, CursorError, CursorPage, Keyset, Position, SourceKeys};
+use crate::expr::Expr;
 use crate::fetch::{Batch, Rows};
 use crate::ir::{Select, SourceId, Statement};
 use crate::join::JoinCondition;
 use crate::order::Order;
 use crate::page::{Page, Paged, PagedError};
 use crate::query::{Expect, Query, RowsResult};
-use crate::scope::ProjectedInJoin;
+use crate::scope::{ProjectedInJoin, WithinJoinGroup};
 
+use super::aggregate::group;
 use super::plan::Plan;
 use super::traits::Part;
 
@@ -22,9 +24,15 @@ use super::traits::Part;
 /// here. [`select::<M>()`](crate::select) starts one.
 ///
 /// The closures receive the model's handle struct, one field per column
-/// field, joined field and aliased join (`|o| o.customer.name.eq("Ada")`).
-/// Paging counts base rows: a model joins only to-one relations, so each
-/// row is one base row.
+/// field, aggregate field, joined field and aliased join
+/// (`|o| o.customer.name.eq("Ada")`).
+///
+/// A model with aggregate fields, or a select given [`having`](Self::having)
+/// or an aggregate sort key, yields one row per group. Without a
+/// `#[group_by]` field it groups by the primary key of every table whose
+/// columns it reads outside an aggregate (the base and the joined fields,
+/// usually), which determines those columns; the aggregates run over the
+/// rows the global joins add to each group.
 pub struct ModelSelect<M> {
     select: Select,
     keys: Vec<SourceKeys>,
@@ -80,7 +88,22 @@ impl<M: Part> ModelSelect<M> {
         }
     }
 
-    /// Adds a sort key, after the earlier ones.
+    /// Adds a condition over each group (`AND`ed with the others): over the
+    /// model's aggregate fields (`|o| o.lines.gt(2)`), aggregates of its
+    /// handles, and its grouped columns. It makes the select grouped.
+    pub fn having<C: WithinJoinGroup<M::Base>>(
+        mut self,
+        cond: impl FnOnce(M::Fields) -> Expr<bool, C>,
+    ) -> Self {
+        and_filter(
+            &mut self.select.having,
+            cond(M::fields(SourceId(0))).into_node(),
+        );
+        self
+    }
+
+    /// Adds a sort key, after the earlier ones: a column, or an aggregate
+    /// (which makes the select grouped).
     pub fn order_by<K: ProjectedInJoin<M::Base>>(
         mut self,
         order: impl FnOnce(M::Fields) -> Order<K>,
@@ -114,7 +137,7 @@ impl<M: Part> ModelSelect<M> {
     pub fn paged(self) -> Query<Paged<M>> {
         let after = self.after.is_some().then_some(PagedError::AfterCursor);
 
-        paged(self.select, after)
+        paged(self.grouped(), after)
     }
 
     /// Starts after `cursor`, a [`CursorPage::next`] of this same query;
@@ -128,10 +151,13 @@ impl<M: Part> ModelSelect<M> {
     /// One keyset page: at most `limit` rows after the
     /// [`after`](Self::after) cursor, and the cursor of the next page. The
     /// sort keys must fix a unique key of every source, held or reached
-    /// through a join condition, as for a join. If they don't, or the
+    /// through a join condition, as for a join; over groups, every grouping
+    /// key, and they may sort by aggregates. If they don't, or the
     /// cursor is not one of this query, the query fails with
     /// [`ResultError::Cursor`](crate::ResultError::Cursor) before it runs.
     pub fn cursor_page(mut self) -> Query<CursorPage<M>> {
+        group(&mut self.select);
+
         let keyset = Keyset::of_sources(&mut self.select, &self.keys);
 
         cursor_page(self.select, self.after, keyset)
@@ -140,7 +166,7 @@ impl<M: Part> ModelSelect<M> {
     /// Builds with the result shape taken from `R`; used by generated code,
     /// which reads `R` off the method's return type.
     pub fn build<R: RowsResult<Item = M>>(self) -> Query<R> {
-        Query::new(Statement::Select(self.select), R::EXPECT)
+        Query::new(Statement::Select(self.grouped()), R::EXPECT)
     }
 
     /// Every matching row.
@@ -186,11 +212,21 @@ impl<M: Part> ModelSelect<M> {
 
     /// Whether any row matches. The projection, ordering, limit and offset
     /// are discarded.
-    pub fn exists(mut self) -> Query<bool> {
-        self.select.projection.clear();
-        self.select.order_by.clear();
-        self.select.limit = None;
-        self.select.offset = None;
-        Query::new(Statement::Exists(self.select), Expect::Exists)
+    pub fn exists(self) -> Query<bool> {
+        let mut select = self.grouped();
+
+        select.projection.clear();
+        select.order_by.clear();
+        select.limit = None;
+        select.offset = None;
+        Query::new(Statement::Exists(select), Expect::Exists)
+    }
+
+    /// The select, grouped when it yields a row per group: see
+    /// [`ModelSelect`].
+    fn grouped(mut self) -> Select {
+        group(&mut self.select);
+
+        self.select
     }
 }

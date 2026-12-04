@@ -1,0 +1,16 @@
+error[E0271]: type mismatch resolving `<CountAll as ExprOps>::Ty == Option<i64>`
+ --> tests/ui/model_aggregate_wrong_type.rs:9:22
+  |
+9 | pub struct Users { #[count] users: Option<i64> }
+  |                      ^^^^^^^^^^^^^^------
+  |                      |             |
+  |                      |             required by a bound introduced by this call
+  |                      expected `Option<i64>`, found `i64`
+  |
+  = note: expected enum `Option<i64>`
+             found type `i64`
+note: required by a bound in `rupa::__macro_support::aggregate_field`
+ --> $WORKSPACE/crates/rupa-core/src/model/aggregate.rs
+  |
+  | pub fn aggregate_field<F, X: ExprOps<Ty = F>>(x: X) -> Expr<F, Agg<InJoin>> {
+  |                                      ^^^^^^ required by this bound in `aggregate_field`

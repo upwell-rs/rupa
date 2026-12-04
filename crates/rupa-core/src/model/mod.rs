@@ -28,6 +28,7 @@
 //! Each model has a hidden handle struct with one field per column field,
 //! joined field and aliased join, which the builder's closures receive.
 
+mod aggregate;
 mod column;
 mod plan;
 mod select;
@@ -35,6 +36,9 @@ mod select;
 mod tests;
 mod traits;
 
+pub use aggregate::ModelAggregate;
+#[doc(hidden)]
+pub use aggregate::aggregate_field;
 pub use column::ModelColumn;
 #[doc(hidden)]
 pub use plan::{Plan, from_source, onto, onto_via, present};

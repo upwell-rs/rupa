@@ -107,7 +107,9 @@ its table's whole primary key (`TableRef::primary_key`). See
   and `ModelSelect`, the select of a `#[derive(Model)]` struct. Its hidden
   `Part` and `Plan` build that select at run time from the derive's code:
   sources numbered from each part's base, nested parts' joins shifted onto
-  it, presence columns ahead of a left-joined part.
+  it, presence columns ahead of a left-joined part. Aggregate fields are
+  `ModelAggregate` handles, and a grouped model select is grouped by the
+  keys of the tables it reads unless a `#[group_by]` field names its keys.
 - `order` holds `Order<S>`, a sort key typed by the table it reads, so a
   statement refuses another entity's column at compile time.
 - `filter` holds `Filter` and `JoinFilter`, what `#[derive(Filter)]`

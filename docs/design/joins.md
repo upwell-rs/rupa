@@ -375,6 +375,26 @@ let rows = select::<OrderSummary>()
   column of that nested source.
 - **Entities are models.** `Model` has a blanket impl for every entity,
   so `select::<User>()` is unchanged.
+- **Aggregates group by what the model reads.** `#[count]`,
+  `#[count(Line::id)]`, `#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`,
+  `#[min(..)]` and `#[max(..)]` fields make the select grouped, by the
+  primary key of every table the other fields read: the base key and the
+  joined fields' keys, which determine their columns. The aggregates then
+  run over the rows the global joins add. `#[group_by(column)]` fields
+  replace that grouping; a model of aggregates only is one row.
+  `having(|m| m.lines.gt(2))` takes the aggregate fields, `filter` refuses
+  them at compile time, and a keyset may sort by them once it fixes every
+  grouping key.
+
+  ```rust
+  #[derive(Model)]
+  #[model(entity = Order, left_join = Line)]
+  struct OrderTotals {
+      id: i64,
+      #[count(Line::id)] lines: i64,
+      #[sum(Line::qty)] items: Option<i64>,
+  }
+  ```
 
 ## `#[query]` (phase 2)
 

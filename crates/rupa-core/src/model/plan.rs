@@ -18,6 +18,7 @@ pub struct Plan {
     joins: Vec<Join>,
     keys: Vec<SourceKeys>,
     projection: Vec<ExprNode>,
+    group_by: Vec<ExprNode>,
 }
 
 impl Plan {
@@ -29,6 +30,7 @@ impl Plan {
             joins: Vec::with_capacity(sources - 1),
             keys: Vec::with_capacity(sources),
             projection: Vec::with_capacity(M::WIDTH),
+            group_by: Vec::new(),
         };
 
         plan.keys.push(SourceKeys::of::<M::Base>());
@@ -69,6 +71,17 @@ impl Plan {
             .push(ExprNode::Column(ColumnRef { source, ..column }));
     }
 
+    /// Reads `expr`: an aggregate field's.
+    pub fn expr(&mut self, expr: ExprNode) {
+        self.projection.push(expr);
+    }
+
+    /// Groups by `column` of source `source`: a `#[group_by]` field's.
+    pub fn group(&mut self, source: SourceId, column: ColumnRef) {
+        self.group_by
+            .push(ExprNode::Column(ColumnRef { source, ..column }));
+    }
+
     /// Reads every column of `R`, source `source`, in `R::COLUMNS` order.
     pub fn columns<R: Relation>(&mut self, source: SourceId) {
         self.projection.extend(
@@ -102,7 +115,7 @@ impl Plan {
                 from,
                 projection: self.projection,
                 filter: None,
-                group_by: Vec::new(),
+                group_by: self.group_by,
                 having: None,
                 order_by: Vec::new(),
                 limit: None,
