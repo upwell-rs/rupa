@@ -4,7 +4,8 @@
 //! ones that need no transaction run on pools too
 //! ([`run_pool_rows`](crate::run_pool_rows)), and most run on one shared
 //! connection ([`run_single_rows`](crate::run_single_rows)), with the
-//! [`single`] case.
+//! [`single`] case. [`opened`] holds the async cases for repository
+//! streams opened by awaiting them.
 //!
 //! [`SyncHarness`]: crate::SyncHarness
 //! [`Harness`]: crate::Harness
@@ -17,6 +18,8 @@ use rupa::fetch::Stream;
 use rupa::prelude::*;
 
 use crate::fixture::{NewNote, Note};
+
+pub mod opened;
 
 const TWO: NonZeroUsize = NonZeroUsize::new(2).expect("two is not zero");
 

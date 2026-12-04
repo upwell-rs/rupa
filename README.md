@@ -119,6 +119,10 @@ let mut tasks = open(false).execute(&pool);                  // one row per item
 let mut batches = TaskRowsRepo::new(&pool).in_batches(size); // `Vec<Task>`s of up to `size`
 ```
 
+An async repository's `async fn` returning `Result<impl Stream<..>, E>`
+opens the result when awaited, so an error opening it (a statement error,
+`Busy`) comes back from the `.await` instead of as the first item.
+
 Repositories are tested without a database: the in-memory backend evaluates
 the same queries with Postgres semantics, so application code that depends on
 the trait runs unchanged in a unit test. Custom DSL functions need a memory

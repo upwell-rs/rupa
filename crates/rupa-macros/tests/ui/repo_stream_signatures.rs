@@ -15,6 +15,14 @@ trait AsyncFn {
 }
 
 #[repository]
+trait AwaitedIterator {
+    #[query(order_by = id)]
+    async fn each(
+        &self,
+    ) -> Result<impl Iterator<Item = Result<User, rupa::DatabaseError>>, rupa::DatabaseError>;
+}
+
+#[repository]
 trait NotResults {
     #[query(order_by = id)]
     fn each(&self) -> impl Iterator<Item = User>;

@@ -101,6 +101,15 @@ where
         rows_make_the_repository_busy,
         rows_through_a_borrowed_transaction,
     );
+
+    macro_rules! opened {
+        ($($case:ident),* $(,)?) => {$(
+            h.reset().await;
+            eprintln!("conformance {}", stringify!($case));
+            rows::opened::$case(h.exec()).await;
+        )*};
+    }
+    opened!(rows_opened_by_awaiting, rows_opened_fail_to_open_when_busy);
 }
 
 /// Runs the streamed-result cases (`rows_*`) on a sync executor.
@@ -134,7 +143,8 @@ where
 /// conformance schema. Rows and both batch shapes read on a pool of two; a
 /// result dropped early on a pool of one must return its connection, or
 /// the next statement waits for a checkout until it times out; a
-/// repository's streamed methods read on a pool of two.
+/// repository's streamed methods read on a pool of two, and its awaited
+/// ones on a pool of one, whose every open checks the connection out.
 pub async fn run_pool_rows<P>(mut pool: impl AsyncFnMut(u32) -> P)
 where
     P: rupa::asynchronous::Portal + rupa::asynchronous::Transactional,
@@ -153,6 +163,9 @@ where
         2: rows_side_by_side_on_a_pool,
         2: rows_through_a_repository,
     );
+
+    eprintln!("conformance rows_opened_by_awaiting on a pool of 1");
+    rows::opened::rows_opened_by_awaiting(&pool(1).await).await;
 }
 
 /// [`run_pool_rows`] on sync pools.
@@ -181,7 +194,8 @@ where
 /// schema. A stream holds the connection until it's dropped, and other
 /// statements wait for it, so the cases that expect `Busy` or two streams
 /// side by side don't apply; transactions, repositories through `&dyn`
-/// and [`rows_hold_a_single_connection`](rows::single) do.
+/// and [`rows_hold_a_single_connection`](rows::single) do, as do
+/// repository streams opened by awaiting them ([`rows::opened`]).
 pub async fn run_single_rows(mut single: impl AsyncFnMut() -> rupa::Database) {
     macro_rules! cases {
         ($($module:ident::$case:ident),* $(,)?) => {$(
@@ -199,6 +213,7 @@ pub async fn run_single_rows(mut single: impl AsyncFnMut() -> rupa::Database) {
         asynchronous::rows_through_a_repository,
         asynchronous::rows_through_a_borrowed_transaction,
         single::rows_hold_a_single_connection,
+        opened::rows_opened_by_awaiting,
     );
 }
 

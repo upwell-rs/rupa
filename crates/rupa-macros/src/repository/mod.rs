@@ -21,7 +21,10 @@
 //! - **Streams.** A plain `fn` returning `impl Iterator<Item = Result<T, E>>`
 //!   (sync repositories) or `impl Stream<Item = Result<T, E>>` (async ones)
 //!   reads its rows as the caller goes, borrowing the connection; `Vec<T>`
-//!   items take `batches = ..`, `Batch<N, T>` items their `N`. On a
+//!   items take `batches = ..`, `Batch<N, T>` items their `N`. An async
+//!   repository's `async fn` returning `Result<impl Stream<..>, E>` opens
+//!   the result when awaited, so errors opening it come back from the
+//!   `.await`. On a
 //!   connection that doesn't stream (`Blocking`), the unboxed inherent
 //!   method doesn't compile, and the trait's yields one `CannotStream`
 //!   error (see `streamed`).
@@ -71,6 +74,9 @@ struct Method {
     /// `R` and `E` of `Result<R, E>`: of the items, for a streamed method.
     ok: Type,
     err: Type,
+    /// `O` of a streamed `async fn`'s `Result<impl Stream<..>, O>`: what
+    /// awaiting it fails with when the result can't be opened.
+    opens: Option<Type>,
 }
 
 /// Whether the repository is sync or async: its methods are all `async fn`
@@ -269,12 +275,19 @@ fn take_method(f: &mut TraitItemFn) -> syn::Result<Option<Method>> {
         ));
     };
 
-    if let Some((reader, ok, err)) = streamed::parts(f, ret)? {
+    if let Some(streamed::Parts {
+        reader,
+        ok,
+        err,
+        opens,
+    }) = streamed::parts(f, ret)?
+    {
         return Ok(Some(Method {
-            is_async: false,
+            is_async: opens.is_some(),
             stream: Some(reader),
             ok,
             err,
+            opens,
             attr,
             item: f.clone(),
         }));
@@ -292,6 +305,7 @@ fn take_method(f: &mut TraitItemFn) -> syn::Result<Option<Method>> {
         stream: None,
         ok,
         err,
+        opens: None,
         attr,
         item: f.clone(),
     }))
@@ -387,7 +401,7 @@ fn rewrite_async_methods(tr: &mut ItemTrait, methods: &[Method], ms: &TokenStrea
         let TraitItem::Fn(f) = it else { continue };
         let Some(m) = methods
             .iter()
-            .find(|m| m.is_async && m.item.sig.ident == f.sig.ident)
+            .find(|m| m.is_async && m.stream.is_none() && m.item.sig.ident == f.sig.ident)
         else {
             continue;
         };
@@ -428,9 +442,14 @@ fn impl_bounds(
     impl_type: &TokenStream,
     dialect: &TokenStream,
 ) -> Vec<TokenStream> {
-    let errors = distinct(methods.iter().map(|m| &m.err))
-        .into_iter()
-        .map(|e| quote!(#e: ::core::convert::From<#ms::DatabaseError>));
+    let errors = distinct(
+        methods
+            .iter()
+            .flat_map(|m| [Some(&m.err), m.opens.as_ref()])
+            .flatten(),
+    )
+    .into_iter()
+    .map(|e| quote!(#e: ::core::convert::From<#ms::DatabaseError>));
     let functions = distinct(methods.iter().flat_map(|m| called_functions(&m.attr)))
         .into_iter()
         .map(|p| quote!(#p: #ms::DslAvailable<#dialect>));

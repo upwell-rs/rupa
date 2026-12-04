@@ -114,7 +114,9 @@ pub mod __macro_support {
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
-    pub use crate::repo::{RepoFuture, RepoStream, stream, stream_dyn};
+    pub use crate::repo::{
+        RepoFuture, RepoStream, open_stream, open_stream_dyn, stream, stream_dyn,
+    };
     #[cfg(feature = "sync")]
     pub use crate::repo::{rows, rows_dyn};
     pub use crate::row::Row;

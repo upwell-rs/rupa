@@ -46,6 +46,30 @@ impl<C, E> State<C, E> {
         }
     }
 
+    /// [`end`](Self::end) for a result opened by awaiting it: the error it
+    /// failed to open with is the `Err`.
+    #[cfg(feature = "async")]
+    fn end_opened<T>(&mut self) -> Result<Option<Result<T, E>>, E> {
+        match self.end() {
+            Some(Err(error)) => Err(error),
+            item => Ok(item),
+        }
+    }
+
+    /// The first read of a result opened by awaiting it: a failure to read
+    /// the first row is the `Err`, and ends the result; otherwise the item
+    /// that row completed is kept, decode error included (`None` when it
+    /// completed none, or the result is empty).
+    #[cfg(feature = "async")]
+    fn opened<T>(&mut self, read: Result<Read<T, E>, E>) -> Result<Option<Result<T, E>>, E> {
+        let read = read.inspect_err(|_| *self = State::Done)?;
+
+        match self.after(read) {
+            ControlFlow::Continue(()) => Ok(None),
+            ControlFlow::Break(item) => Ok(item),
+        }
+    }
+
     /// Ends the result after its last item or its error; reads on after a
     /// row that completed no item.
     fn after<T>(&mut self, read: Read<T, E>) -> ControlFlow<Option<Result<T, E>>> {
@@ -85,6 +109,20 @@ impl<T: Fetch> Group<T> {
         Self {
             pending: Vec::new(),
             size: batch.map_or(1, NonZeroUsize::get),
+        }
+    }
+
+    /// [`read`](Self::read) for the first row of a result opened by
+    /// awaiting it: a failure to read that row is the `Err`, apart from a
+    /// failure to decode it.
+    #[cfg(feature = "async")]
+    fn read_first<C, E>(&mut self, next: Option<Result<&dyn Row, C>>) -> Result<Read<T, E>, E>
+    where
+        E: From<C> + From<ResultError>,
+    {
+        match next {
+            Some(Err(error)) => Err(E::from(error)),
+            next => Ok(self.read(next)),
         }
     }
 
@@ -160,6 +198,24 @@ where
     }
 }
 
+#[cfg(all(feature = "sync", feature = "async"))]
+impl<C, T, E> Decode<C, T, E>
+where
+    C: RowCursor,
+    T: Fetch,
+    E: From<C::Error> + From<ResultError>,
+{
+    /// Reads the first row now; see [`DecodeStream::poll_first`].
+    pub(crate) fn first(&mut self) -> Result<Option<Result<T, E>>, E> {
+        let State::Open(cursor) = &mut self.state else {
+            return self.state.end_opened();
+        };
+        let read = self.group.read_first(cursor.next_row());
+
+        self.state.opened(read)
+    }
+}
+
 #[cfg(feature = "sync")]
 impl<C, T, E> FusedIterator for Decode<C, T, E>
 where
@@ -187,6 +243,34 @@ impl<C, T: Fetch, E> DecodeStream<C, T, E> {
             state: opened.map_or_else(State::Failed, State::Open),
             group: Group::new(batch),
         }
+    }
+}
+
+#[cfg(feature = "async")]
+impl<C, T, E> DecodeStream<C, T, E>
+where
+    C: AsyncRowCursor,
+    T: Fetch,
+    E: From<C::Error> + From<ResultError>,
+{
+    /// Reads the first row: what awaiting a result opens. An error opening
+    /// the result or reading its first row is the `Err`, and the result
+    /// ends; otherwise the item the row completed is kept, decoded, as the
+    /// one to yield first (a decode error included), or `None` when it
+    /// completed none (the first row of a batch) or there are no rows.
+    pub(crate) fn poll_first(
+        &mut self,
+        cx: &mut Context<'_>,
+    ) -> Poll<Result<Option<Result<T, E>>, E>> {
+        let State::Open(cursor) = &mut self.state else {
+            return Poll::Ready(self.state.end_opened());
+        };
+        let read = match cursor.poll_next_row(cx) {
+            Poll::Pending => return Poll::Pending,
+            Poll::Ready(next) => self.group.read_first(next),
+        };
+
+        Poll::Ready(self.state.opened(read))
     }
 }
 
@@ -236,6 +320,11 @@ impl<I> SyncStream<I> {
     /// Reads `items` as a stream.
     pub(crate) fn new(items: I) -> Self {
         Self(items)
+    }
+
+    /// The iterator read as a stream.
+    pub(crate) fn inner_mut(&mut self) -> &mut I {
+        &mut self.0
     }
 }
 

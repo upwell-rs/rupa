@@ -10,6 +10,15 @@
 //! under an async repository) yields a single `TxError::CannotStream` and
 //! ends.
 //!
+//! An async repository's `async fn m(&self, ..) -> Result<impl Stream<Item =
+//! Result<X, E>>, O>` opens its result when awaited: the trait declares it
+//! `fn m<'rupa>(..) -> RepoFuture<'rupa, Result<RepoStream<'rupa, ..>, O>>`
+//! (every input lifetime `'rupa`, as for other `async fn`s), and the await
+//! reads the first row (`open_stream`, `open_stream_dyn`), so an error
+//! opening the result (`Busy`, a statement or checkout error,
+//! `CannotStream`) is the `Err`. The row is decoded then and yielded
+//! first; a decode error stays an item.
+//!
 //! `{Trait}Repo<C>` also has unboxed inherent twins, which exist only where
 //! `C` streams: a method-level `where C: Portal` (sync) or
 //! `C: PortalConnection` (async, sync connections included) gives
@@ -23,19 +32,41 @@ use syn::{ItemTrait, ReturnType, Signature as FnSignature, TraitItem, Type};
 use super::{Method, Mode, Target, emitted_signature, lifetimes, query};
 use crate::query::{Reader, streamed_return};
 
-/// `Some` for a streamed method's return type `ret`: the reader, and `X`
-/// and `E` of its `Result<X, E>` items.
-pub(super) fn parts(f: &syn::TraitItemFn, ret: &Type) -> syn::Result<Option<(Reader, Type, Type)>> {
+/// What a streamed method's signature says.
+pub(super) struct Parts {
+    /// How its result is read.
+    pub(super) reader: Reader,
+    /// `X` of its `Result<X, E>` items.
+    pub(super) ok: Type,
+    /// `E` of its `Result<X, E>` items.
+    pub(super) err: Type,
+    /// `O` of an `async fn`'s `Result<impl Stream<..>, O>`, which opens the
+    /// result when awaited.
+    pub(super) opens: Option<Type>,
+}
+
+/// `Some` for a streamed method's return type `ret`: an `impl Iterator` or
+/// `impl Stream`, or an `async fn`'s `Result<impl Stream, O>`.
+pub(super) fn parts(f: &syn::TraitItemFn, ret: &Type) -> syn::Result<Option<Parts>> {
+    let awaited = f
+        .sig
+        .asyncness
+        .and_then(|_| super::result_parts(ret))
+        .filter(|(stream, _)| streamed_return(stream).is_some());
+    let (ret, opens) = match &awaited {
+        Some((stream, opens)) => (stream, Some(opens.clone())),
+        None => (ret, None),
+    };
     let Some((reader, item)) = streamed_return(ret) else {
         return Ok(None);
     };
 
-    if let Some(asyncness) = f.sig.asyncness {
+    if let (Some(asyncness), None) = (f.sig.asyncness, &opens) {
         return Err(syn::Error::new_spanned(
             asyncness,
             format!(
-                "a streamed method is a plain `fn`: it returns the `impl {}` at once, \
-                 and reads rows while it is polled",
+                "a streamed `async fn` returns `Result<impl {0}<Item = Result<T, E>>, E>`, \
+                 opened when awaited; a plain `fn` returns the `impl {0}` at once",
                 reader.name()
             ),
         ));
@@ -52,7 +83,12 @@ pub(super) fn parts(f: &syn::TraitItemFn, ret: &Type) -> syn::Result<Option<(Rea
         ));
     };
 
-    Ok(Some((reader, ok, err)))
+    Ok(Some(Parts {
+        reader,
+        ok,
+        err,
+        opens,
+    }))
 }
 
 /// Rejects a streamed method whose reader doesn't match the repository's
@@ -100,9 +136,20 @@ pub(super) fn rewrite(tr: &mut ItemTrait, methods: &[Method], ms: &TokenStream) 
             Reader::Iterator => quote!(#ms::RepoIter),
             Reader::Stream => quote!(#ms::RepoStream),
         };
+        let items = quote!(#boxed<#rupa, ::core::result::Result<#ok, #err>>);
+
+        if let Some(opens) = &m.opens {
+            f.sig.asyncness = None;
+            lifetimes::unify(&mut f.sig);
+            f.sig.output = syn::parse_quote! {
+                -> #ms::RepoFuture<#rupa, ::core::result::Result<#items, #opens>>
+            };
+
+            continue;
+        }
 
         receiver(&mut f.sig);
-        f.sig.output = syn::parse_quote!(-> #boxed<#rupa, ::core::result::Result<#ok, #err>>);
+        f.sig.output = syn::parse_quote!(-> #items);
     }
 }
 
@@ -145,20 +192,41 @@ pub(super) fn inherent_fn(
         unreachable!("a streamed method declares its `impl Iterator` or `impl Stream`");
     };
     let doc = format!(
-        "[`{}::{}`], returning an unboxed {what}. Only a repository on a transaction or a checked-out connection streams.",
+        "[`{}::{}`], returning an unboxed {what}.",
         tr.ident, sig.ident
     );
+    let body = match &m.opens {
+        Some(opens) => {
+            let stream = super::result_parts(declared)
+                .map(|(stream, _)| stream)
+                .expect("an awaited streamed method returns `Result<impl Stream, O>`");
+            let err = &m.err;
 
-    sig.output = syn::parse_quote!(-> #declared + use<#rupa, __C>);
+            sig.output = syn::parse_quote! {
+                -> impl #ms::Future<
+                    Output = ::core::result::Result<#stream + use<#rupa, __C>, #opens>,
+                > + use<#rupa, __C>
+            };
+
+            quote! {
+                let __query = { #query };
+                #ms::open_stream::<_, _, #err, #opens>(&self.0, __query)
+            }
+        }
+        None => {
+            sig.output = syn::parse_quote!(-> #declared + use<#rupa, __C>);
+
+            quote! {
+                let __query = { #query };
+                #run(&self.0, __query)
+            }
+        }
+    };
+
     sig.generics
         .make_where_clause()
         .predicates
         .push(syn::parse_quote!(__C: #streams));
-
-    let body = quote! {
-        let __query = { #query };
-        #run(&self.0, __query)
-    };
 
     Ok(quote_spanned! {span=>
         #[doc = #doc]
@@ -171,7 +239,7 @@ pub(super) fn inherent_fn(
 
 /// The body of streamed method `m` in a trait implementation: the
 /// target connection's `DynPortal` streams the query, boxed. Without a
-/// portal the result is one `CannotStream` error.
+/// portal the result is one `CannotStream` error, or, awaited, the `Err`.
 pub(super) fn trait_body(
     m: &Method,
     reader: Reader,
@@ -186,9 +254,24 @@ pub(super) fn trait_body(
             quote!(#ms::DynConnection::portal_dyn(#ms::RepoOn::connection(self)))
         }
     };
-    let run = match reader {
-        Reader::Iterator => quote!(#ms::RepoIter::new(#ms::rows_dyn(#portal, __query))),
-        Reader::Stream => quote!(#ms::RepoStream::new(#ms::stream_dyn(#portal, __query))),
+    let run = match (reader, &m.opens) {
+        (Reader::Stream, Some(opens)) => {
+            let err = &m.err;
+
+            quote! {
+                let __portal = #portal;
+
+                #ms::RepoFuture::new(async move {
+                    #ms::open_stream_dyn::<_, #err, #opens>(__portal, __query)
+                        .await
+                        .map(#ms::RepoStream::new)
+                })
+            }
+        }
+        (Reader::Iterator, _) => quote!(#ms::RepoIter::new(#ms::rows_dyn(#portal, __query))),
+        (Reader::Stream, None) => {
+            quote!(#ms::RepoStream::new(#ms::stream_dyn(#portal, __query)))
+        }
     };
 
     Ok(quote! {

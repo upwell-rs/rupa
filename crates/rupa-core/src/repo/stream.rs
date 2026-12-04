@@ -29,7 +29,7 @@ use crate::exec::Immediate;
 #[cfg(feature = "sync")]
 use crate::fetch::Decode;
 #[cfg(feature = "async")]
-use crate::fetch::DecodeStream;
+use crate::fetch::{DecodeStream, Peek, Peeked};
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::fetch::{Fetch, Rows};
 #[cfg(any(feature = "sync", feature = "async"))]
@@ -210,6 +210,63 @@ where
     T: Fetch + 'c,
 {
     ErrInto::new(connection.stream(query))
+}
+
+/// Opens `query` on a connection of either mode by reading its first
+/// row: what an async repository's `async fn` streamed method awaits. An
+/// error opening the result is the `Err`, as `O`. Not public API.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub async fn open_stream<'c, C, T, E, O>(
+    connection: &'c C,
+    query: Query<Rows<T>>,
+) -> Result<ErrInto<Peeked<C::Items<'c, T>, Result<T, C::Error>>, E>, O>
+where
+    C: PortalConnection + ?Sized,
+    T: Fetch + 'c,
+    O: From<DatabaseError>,
+{
+    opened(connection.stream(query)).await
+}
+
+/// Opens `query` on a borrowed async portal by reading its first row: what
+/// an async repository trait's `async fn` streamed method awaits through
+/// the trait. Without a portal it fails with [`TxError::CannotStream`]. Not
+/// public API.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub async fn open_stream_dyn<'c, T, E, O>(
+    portal: Option<&'c dyn DynPortal<Awaited>>,
+    query: Query<Rows<T>>,
+) -> Result<ErrInto<DynOpened<'c, T>, E>, O>
+where
+    T: Fetch + 'c,
+    O: From<DatabaseError>,
+{
+    let batch = query.batch();
+
+    opened(DecodeStream::new(open(portal, query), batch)).await
+}
+
+/// What [`open_stream_dyn`] reads.
+#[cfg(feature = "async")]
+type DynOpened<'c, T> = Peeked<
+    DecodeStream<<Awaited as DynMode>::Cursor<'c>, T, DatabaseError>,
+    Result<T, DatabaseError>,
+>;
+
+/// Opens `items`, converting the error it fails to open with into `O`.
+#[cfg(feature = "async")]
+async fn opened<S, T, F, E, O>(items: S) -> Result<ErrInto<Peeked<S, Result<T, F>>, E>, O>
+where
+    S: Peek<T, F>,
+    F: ExecError,
+    O: From<DatabaseError>,
+{
+    Peeked::open(items)
+        .await
+        .map(ErrInto::new)
+        .map_err(|e| O::from(e.into_error()))
 }
 
 /// Opens `query` on `portal`; without one, fails with

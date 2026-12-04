@@ -38,6 +38,12 @@ pub trait AsyncUserRows: Send + Sync {
 
     #[query(filter = email like $pattern, order_by = id)]
     fn matching(&self, pattern: &str) -> impl Stream<Item = Result<User, AppError>>;
+
+    #[query(filter = email like $pattern, order_by = id)]
+    async fn opened(
+        &self,
+        pattern: &str,
+    ) -> Result<impl Stream<Item = Result<User, AppError>>, AppError>;
 }
 
 fn ids(users: impl IntoIterator<Item = Result<User, AppError>>) -> Vec<i64> {
@@ -125,6 +131,13 @@ impl AsyncUserRows for FakeRows {
             .collect();
 
         Ready(hits.into_iter().map(Ok))
+    }
+
+    async fn opened(
+        &self,
+        pattern: &str,
+    ) -> Result<impl Stream<Item = Result<User, AppError>>, AppError> {
+        Ok(self.matching(pattern))
     }
 }
 
@@ -249,6 +262,51 @@ fn an_async_trait_object_over_a_sync_connection_yields_one_error() {
     });
 }
 
+/// An awaited streamed method opens its result at the `.await`: on an async
+/// connection, a sync one and through the trait, with an empty result
+/// `Ok` and empty.
+#[test]
+fn an_awaited_stream_opens_unboxed_and_through_the_trait() {
+    let awaited = async_user_db();
+    let sync = user_db();
+    let on_awaited = AsyncUserRowsRepo::new(&awaited);
+    let on_sync = AsyncUserRowsRepo::new(&sync);
+    let injected: Arc<dyn AsyncUserRows> =
+        <dyn AsyncUserRows>::over(Arc::new(Database::single(async_user_db())));
+
+    pollster::block_on(async {
+        let unboxed = on_awaited.opened("%@x").await.expect("opens");
+        let on_a_sync_connection = on_sync.opened("%@x").await.expect("opens");
+        let boxed = injected.opened("%@x").await.expect("opens");
+
+        assert_eq!(stream_ids(unboxed).await, [1, 2, 3]);
+        assert_eq!(stream_ids(on_a_sync_connection).await, [1, 2, 3]);
+        assert_eq!(stream_ids(boxed).await, [1, 2, 3]);
+
+        let empty = injected.opened("%z%").await.expect("an empty result opens");
+
+        assert!(stream_ids(empty).await.is_empty());
+    });
+}
+
+/// Opening fails at the `.await`, not as an item: a sync connection's
+/// cursor isn't `Send`, so through the trait it can't stream.
+#[test]
+fn an_awaited_stream_that_cannot_open_fails_at_the_await() {
+    let sync: Arc<dyn AsyncUserRows> = <dyn AsyncUserRows>::over(Arc::new(user_db()));
+
+    pollster::block_on(async {
+        let Err(AppError::Db(error)) = sync.opened("%").await else {
+            panic!("expected the open error from the .await");
+        };
+
+        assert!(
+            matches!(error.downcast_ref::<TxError>(), Some(TxError::CannotStream)),
+            "{error:?}"
+        );
+    });
+}
+
 #[test]
 fn a_mock_streams_from_a_vec() {
     let fake = FakeRows(vec![
@@ -277,6 +335,10 @@ fn a_mock_streams_from_a_vec() {
     assert_eq!(users.in_pairs().count(), 0);
     pollster::block_on(async {
         assert_eq!(stream_ids(async_users.matching("%@y")).await, [2]);
+        assert_eq!(
+            stream_ids(async_users.opened("%@y").await.expect("opens")).await,
+            [2]
+        );
         assert_eq!(
             async_users.by_id(1).await.expect("by_id").map(|u| u.id),
             Some(1)

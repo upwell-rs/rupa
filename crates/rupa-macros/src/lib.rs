@@ -177,20 +177,34 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// connection under an async repository) yields one
 /// `TxError::CannotStream`.
 ///
+/// An async repository's `async fn` returning `Result<impl Stream<Item =
+/// Result<T, E>>, O>` opens its result when awaited: the `.await` sends the
+/// statement and reads the first row, so an error opening the result is
+/// its `Err`, and an empty result is an empty stream. The first row is
+/// decoded then and yielded first; a decode error stays an item. In the
+/// trait it returns `RepoFuture<'rupa, Result<RepoStream<'rupa, ..>, O>>`.
+///
 /// ```ignore
 /// #[repository]
 /// pub trait UserRows: Send + Sync {
 ///     #[query(order_by = id)]
 ///     fn each(&self) -> impl Stream<Item = Result<User, rupa::DatabaseError>>;
+///
+///     #[query(order_by = id)]
+///     async fn opened(
+///         &self,
+///     ) -> Result<impl Stream<Item = Result<User, rupa::DatabaseError>>, rupa::DatabaseError>;
 /// }
 ///
 /// let users: Vec<User> = UserRowsRepo::new(&pool).each().try_collect().await?;
+/// let rows = UserRowsRepo::new(&pool).opened().await?;
 /// ```
 ///
 /// On an `impl Trait for Type` block, `#[repository]` turns each `async fn`
 /// into the trait's `RepoFuture` signature, and each `fn` returning
-/// `impl Iterator` or `impl Stream` into its `RepoIter` or `RepoStream`, for
-/// hand-written implementations and mocks:
+/// `impl Iterator` or `impl Stream` into its `RepoIter` or `RepoStream` (an
+/// awaited one's into the `RepoFuture` of a `RepoStream`), for hand-written
+/// implementations and mocks:
 ///
 /// ```ignore
 /// #[repository]

@@ -67,7 +67,10 @@ repository, whose cursor isn't `Send`), a streamed result fails at run time
 with `TxError::CannotStream`, as its only item.
 An erased `BoxTx` streams through the transaction it wraps the same way.
 `PortalConnection` streams on a connection of either mode as a `Stream`,
-which is how an async repository streams on a sync transaction.
+which is how an async repository streams on a sync transaction. An
+awaited streamed method (`async fn` returning `Result<impl Stream, E>`)
+opens its result at the `.await` by reading the first row, so an error
+opening it is the `Err` instead of the first item.
 
 Upserts are built as
 `insert::<E>().value(&row).on_conflict(cols).do_update(cols)` (or

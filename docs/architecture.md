@@ -465,13 +465,26 @@ The expansion (`repository/streamed.rs`):
 | `{Trait}Repo<C>`'s own method of the same name | the declared `impl Iterator` / `impl Stream`, unboxed | a method-level `where C: Portal` (sync) or `C: PortalConnection` (async), so `Blocking` gets the "can't stream rows" error at the call |
 | `RepoOn`, `repo.tx(&tx)` | boxed, read through `&dyn DynPortal<M>` (`connection/portal.rs`) | any portal of the mode |
 
+An async repository's `async fn` returning
+`Result<impl Stream<Item = Result<T, E>>, O>` opens its result when
+awaited: the trait returns `RepoFuture<'rupa, Result<RepoStream<'rupa,
+..>, O>>`, the unboxed twin an `impl Future` of the declared stream. The
+await reads the first row (`repo/stream.rs`, `open_stream` and
+`open_stream_dyn`, through `fetch::Peek`, which `PortalConnection::Items`
+implements), so an error opening the result (`Busy`, a statement error, a
+pool's checkout, `CannotStream`) is the `Err`, and the result
+(`fetch::Peeked`) yields that row's item first. A lending cursor can't hand
+a row back later, so the row is decoded at the await; a decode error stays
+an item.
+
 Pools, `SingleConnection`, `Database` and `BoxExecutor` lend a portal
 (`Executor::portal`), so
 a repository over a pool streams through the trait and unboxed alike; the
 stream checks a connection out on its first read and holds it until it's
 dropped. On an `impl Trait for Type` block, `#[repository]` boxes a
-streamed `fn`'s body into `RepoIter` / `RepoStream`, so a mock returns any
-iterator or stream.
+streamed `fn`'s body into `RepoIter` / `RepoStream`, and an awaited one's
+into the `RepoFuture` of a `RepoStream`, so a mock returns any iterator or
+stream.
 
 Erasure boxes the cursor, once. `DynPortal<M>` is a `Portal` behind
 `&dyn`: its `cursor_dyn` returns `M::Cursor<'_>`, a

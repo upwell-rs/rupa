@@ -10,7 +10,7 @@ use crate::exec::Immediate;
 use crate::exec::{Awaited, Engine, ExecuteRows};
 #[cfg(feature = "sync")]
 use crate::fetch::{Decode, SyncStream};
-use crate::fetch::{DecodeStream, Fetch, Rows};
+use crate::fetch::{DecodeStream, Fetch, Peek, Rows};
 use crate::query::Query;
 #[cfg(feature = "sync")]
 use crate::sync;
@@ -34,8 +34,13 @@ use crate::sync;
     note = "stream from a pool, a transaction or a checked-out connection of the repository's mode"
 )]
 pub trait PortalConnection: Connection {
-    /// The stream of `T` that [`stream`](Self::stream) returns.
-    type Items<'c, T: Fetch + 'c>: Stream<Item = Result<T, Self::Error>> + Unpin + 'c
+    /// The stream of `T` that [`stream`](Self::stream) returns. It can be
+    /// opened before it is read ([`Peek`]): what an async repository's
+    /// `async fn` streamed methods await.
+    type Items<'c, T: Fetch + 'c>: Stream<Item = Result<T, Self::Error>>
+        + Peek<T, Self::Error>
+        + Unpin
+        + 'c
     where
         Self: 'c;
 
@@ -54,7 +59,10 @@ pub trait PortalConnection: Connection {
 )]
 pub trait StreamMode<E: ?Sized>: Mode<E> {
     /// [`PortalConnection::Items`].
-    type Items<'c, T: Fetch + 'c>: Stream<Item = Result<T, Self::Error>> + Unpin + 'c
+    type Items<'c, T: Fetch + 'c>: Stream<Item = Result<T, Self::Error>>
+        + Peek<T, Self::Error>
+        + Unpin
+        + 'c
     where
         E: 'c;
 

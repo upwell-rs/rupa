@@ -76,6 +76,8 @@
 #[cfg(any(feature = "sync", feature = "async"))]
 mod decode;
 mod item;
+#[cfg(feature = "async")]
+mod peek;
 #[cfg(all(test, feature = "sync"))]
 mod tests;
 
@@ -88,3 +90,6 @@ pub use decode::SyncStream;
 #[cfg(feature = "async")]
 pub use futures_util::stream::Stream;
 pub use item::{Batch, Batching, Fetch, Rows};
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub use peek::{Peek, Peeked};
