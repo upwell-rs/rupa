@@ -292,6 +292,13 @@ pub async fn case_model_pages<E: Executor>(e: &E) {
 /// read, by `#[group_by]` fields, or not at all; `having` on an aggregate
 /// field.
 pub async fn case_model_aggregates<E: Executor>(e: &E) {
+    let one_row = select::<ReviewTotals>().exists().execute(e).await.unwrap();
+
+    assert!(
+        one_row,
+        "a model of aggregates only is one row, even over no rows"
+    );
+
     seed(e).await;
 
     let rows = select::<ItemReviews>()

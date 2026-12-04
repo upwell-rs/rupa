@@ -100,7 +100,7 @@ impl<'a> Writer<'a> {
     /// aggregate one only when it selects an aggregate, and refuses its
     /// `HAVING` otherwise; that one selects `COUNT(*)` instead of `1`.
     fn exists(&mut self, s: &Select) -> Result<(), RenderError> {
-        if s.group_by.is_empty() && s.having.is_some() {
+        if s.group_by.is_empty() && s.is_grouped() {
             self.sql.push_str("SELECT EXISTS (SELECT COUNT(*)");
         } else {
             self.sql.push_str("SELECT EXISTS (SELECT 1");

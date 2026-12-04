@@ -210,12 +210,16 @@ impl<M: Part> ModelSelect<M> {
         self.all().batched()
     }
 
-    /// Whether any row matches. The projection, ordering, limit and offset
-    /// are discarded.
+    /// Whether any row matches. The ordering, limit and offset are
+    /// discarded, and so is the projection unless it groups the rows: a
+    /// model of aggregates only is one row, even over no rows.
     pub fn exists(self) -> Query<bool> {
         let mut select = self.grouped();
 
-        select.projection.clear();
+        if !select.is_grouped() {
+            select.projection.clear();
+        }
+
         select.order_by.clear();
         select.limit = None;
         select.offset = None;

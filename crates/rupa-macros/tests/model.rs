@@ -336,6 +336,18 @@ fn aggregate_fields_group_by_the_keys_of_what_the_model_reads() {
 }
 
 #[test]
+fn a_model_of_aggregates_only_exists_over_no_rows() {
+    assert_eq!(
+        sql(&select::<LineTotals>().exists()),
+        r#"SELECT EXISTS (SELECT COUNT(*) FROM "lines")"#
+    );
+    assert_eq!(
+        sql(&select::<Brief>().exists()),
+        r#"SELECT EXISTS (SELECT 1 FROM "users")"#
+    );
+}
+
+#[test]
 fn having_and_order_by_take_aggregate_fields() {
     let q = select::<OrderTotals>()
         .filter(|o| o.id.gt(1_i64))
