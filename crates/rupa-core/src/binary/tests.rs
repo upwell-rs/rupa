@@ -79,8 +79,21 @@ fn fixed_values_round_trip_and_other_lengths_fail_to_decode() {
     let short = <[u8; 4]>::from_value(Value::Bytes(vec![7; 3])).expect_err("too short");
     let long = <[u8; 4]>::from_value(Value::Bytes(vec![7; 5])).expect_err("too long");
 
-    assert_eq!(short.message, "expected exactly 4 bytes, got 3");
-    assert_eq!(long.message, "expected exactly 4 bytes, got 5");
+    assert!(matches!(
+        short.reason(),
+        DecodeReason::BytesLength {
+            expected: 4,
+            len: 3
+        }
+    ));
+    assert!(matches!(
+        long.reason(),
+        DecodeReason::BytesLength {
+            expected: 4,
+            len: 5
+        }
+    ));
+    assert_eq!(short.to_string(), "expected exactly 4 bytes, got 3");
     assert!(<[u8; 4]>::from_value(Value::I64(1)).is_err());
 }
 

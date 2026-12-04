@@ -6,59 +6,18 @@ use crate::ir::{AggregateFn, SourceId, TableRef};
 use crate::key::KeyError;
 use crate::lock::LockKey;
 use crate::page::PagedError;
-use crate::value::{SqlType, Value};
 
 mod boxed;
+mod decode;
 mod kind;
 mod row;
 #[cfg(test)]
 mod tests;
 
 pub use boxed::DatabaseError;
+pub use decode::{DecodeError, DecodeReason};
 pub use kind::{ConflictKind, ConnectionKind, ConstraintKind, ErrorKind, TimeoutKind};
 pub use row::{RowError, RowSource};
-
-/// A value could not be decoded into the requested Rust type.
-#[derive(Debug, Clone, PartialEq)]
-pub struct DecodeError {
-    /// The column being decoded, when known.
-    pub column: Option<&'static str>,
-    /// What went wrong.
-    pub message: String,
-}
-
-impl DecodeError {
-    /// An error with `message` and no column yet.
-    pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            column: None,
-            message: message.into(),
-        }
-    }
-
-    /// `got` is not a value of the `expected` type.
-    pub fn type_mismatch(expected: SqlType, got: &Value) -> Self {
-        Self::new(format!("expected {expected:?}, got {got:?}"))
-    }
-
-    /// Attributes the error to `column`, unless it already names one.
-    pub fn in_column(mut self, column: &'static str) -> Self {
-        self.column.get_or_insert(column);
-        self
-    }
-}
-
-impl fmt::Display for DecodeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(column) = self.column {
-            write!(f, "column `{column}`: ")?;
-        }
-
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for DecodeError {}
 
 /// Rows or an affected-row count could not be shaped into the query's result
 /// type, or the query was refused before it ran ([`ResultError::Key`]).

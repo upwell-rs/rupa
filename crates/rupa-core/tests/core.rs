@@ -238,7 +238,7 @@ fn decode_errors_name_the_column() {
     let Err(ResultError::Decode(e)) = decode(&select::<User>().one(), rows(vec![row])) else {
         panic!()
     };
-    assert_eq!(e.column, Some("email"));
+    assert_eq!(e.column(), Some("email"));
 }
 
 // --- hand-written JSON handles (kind inference is tested on derived entities) --

@@ -113,8 +113,8 @@ pub use rupa_core::dialect::{
 pub use rupa_core::error;
 pub use rupa_core::error::{
     Clause, ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind,
-    DatabaseError, DecodeError, DslError, ErrorKind, ResultError, RowError, RowSource, SourceError,
-    TimeoutKind, TxError,
+    DatabaseError, DecodeError, DecodeReason, DslError, ErrorKind, ResultError, RowError,
+    RowSource, SourceError, TimeoutKind, TxError,
 };
 pub use rupa_core::exec::{ExecError, Outcome, Pending, Step};
 pub use rupa_core::fetch::{self, Batch};

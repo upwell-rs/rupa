@@ -294,7 +294,7 @@ where
             other => return Err(DecodeError::type_mismatch(SqlType::Decimal, &other)),
         };
 
-        decoded.map_err(|e| DecodeError::new(e.to_string()))
+        decoded.map_err(DecodeError::from)
     }
 }
 

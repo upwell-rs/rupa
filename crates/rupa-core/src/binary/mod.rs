@@ -7,7 +7,7 @@ use std::ops::Deref;
 use serde::de::{Deserialize, Deserializer, Error as _};
 use serde::{Serialize, Serializer};
 
-use crate::error::DecodeError;
+use crate::error::{DecodeError, DecodeReason};
 use crate::expr::IntoOperand;
 use crate::ir::ExprNode;
 use crate::schema::ColumnType;
@@ -199,7 +199,7 @@ impl<const N: usize> ScalarColumn for VarBinary<N> {
 
     fn from_value(v: Value) -> Result<Self, DecodeError> {
         match v {
-            Value::Bytes(bytes) => Self::new(bytes).map_err(|e| DecodeError::new(e.to_string())),
+            Value::Bytes(bytes) => Self::new(bytes).map_err(DecodeError::from),
             other => Err(DecodeError::type_mismatch(SqlType::Bytes, &other)),
         }
     }
@@ -222,7 +222,10 @@ impl<const N: usize> ScalarColumn for [u8; N] {
     fn from_value(v: Value) -> Result<Self, DecodeError> {
         match v {
             Value::Bytes(bytes) => <[u8; N]>::try_from(bytes).map_err(|bytes| {
-                DecodeError::new(format!("expected exactly {N} bytes, got {}", bytes.len()))
+                DecodeError::from(DecodeReason::BytesLength {
+                    expected: N,
+                    len: bytes.len(),
+                })
             }),
             other => Err(DecodeError::type_mismatch(SqlType::Bytes, &other)),
         }
