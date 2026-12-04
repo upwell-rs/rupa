@@ -26,6 +26,9 @@ help: the following other types implement trait `WithinJoin<E>`
    | impl<E: Relation> WithinJoin<E> for InJoin {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoin`
    |
+   | impl<E: Relation> WithinJoin<E> for InJoinWith<E> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoinWith<E>`
+   |
    | impl<E: Relation> WithinJoin<E> for Free {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::rupa_core::Free`
    |

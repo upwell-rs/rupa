@@ -17,8 +17,8 @@ help: the trait `Merge<Post>` is not implemented for `User`
              `Agg<S>` implements `Merge<E>`
              `Agg<S>` implements `Merge<Free>`
              `Agg<S>` implements `Merge<InJoin>`
+             `Agg<S>` implements `Merge<InJoinWith<E>>`
              `Agg<S>` implements `Merge<Unscoped>`
-             `Agg<T>` implements `Merge<Out<V, S>>`
              `Dynamic` implements `Merge<Dynamic>`
              `Dynamic` implements `Merge<Free>`
            and $N others
@@ -51,8 +51,8 @@ help: the trait `Merge<Post>` is not implemented for `User`
              `Agg<S>` implements `Merge<E>`
              `Agg<S>` implements `Merge<Free>`
              `Agg<S>` implements `Merge<InJoin>`
+             `Agg<S>` implements `Merge<InJoinWith<E>>`
              `Agg<S>` implements `Merge<Unscoped>`
-             `Agg<T>` implements `Merge<Out<V, S>>`
              `Dynamic` implements `Merge<Dynamic>`
              `Dynamic` implements `Merge<Free>`
            and $N others

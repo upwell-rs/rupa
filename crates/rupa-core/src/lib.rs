@@ -79,10 +79,7 @@ pub mod __deps {
 pub mod __macro_support {
     pub use crate::__private::*;
     pub use crate::aggregate::rows::{FinishRows, RowsOf, SortBy, SortRows};
-    pub use crate::aggregate::{
-        Aggregated, avg, count, count_all, count_distinct, field_at, group_key, max, min,
-        output_field, sum,
-    };
+    pub use crate::aggregate::{avg, count, count_all, count_distinct, max, min, sum};
     #[cfg(feature = "async")]
     pub use crate::builder::upsert_entity;
     pub use crate::builder::{delete, get, insert, raw, select, update};
@@ -104,9 +101,8 @@ pub mod __macro_support {
     #[cfg(feature = "sync")]
     pub use crate::connection::{complete_dyn, complete_now};
     pub use crate::cursor::{
-        CursorRows, FieldKey, FixedColumn, GroupField, GroupKey, JoinShape, RelationEdge,
-        RelationKey, RowKind, Side, SourceColumn, SourceKeys, cursor_unique, fixed_width,
-        unique_order,
+        CursorRows, FixedColumn, GroupKey, JoinShape, RelationEdge, RelationKey, Side,
+        SourceColumn, SourceKeys, cursor_unique, fixed_width, unique_order,
     };
     pub use crate::dialect::{
         Capability, CapabilityMarker, Dialect, DslAvailable, DynDialect, Supports, caps,
@@ -128,14 +124,14 @@ pub mod __macro_support {
     pub use crate::ir::{BinOp, DslFnDef, ExprNode, JoinKind, TableRef};
     pub use crate::ir::{ColumnRef, SourceId};
     pub use crate::join::{
-        Admits, At, Fwd, JoinPart, JoinTo, Joined, Opt, PartOf, Plain, Referenced, RefersTo,
-        RefersToKey, Rel, Rev, key_relation_on, relation_on, source_col,
+        Admits, At, Fwd, JoinPart, JoinTo, Opt, PartOf, Plain, Referenced, RefersTo, RefersToKey,
+        Rel, Rev, key_relation_on, relation_on, source_col,
     };
     pub use crate::join::{Has, Sources, Src};
     pub use crate::model::{
-        Aliased, Handles, Model, ModelAggregate, ModelColumn, ModelSelect, Part, Plan, QueryFilter,
-        QueryHaving, Reach, aggregate_field, from_source, join_on, onto, onto_via, presence_check,
-        present,
+        Aliased, GroupsHaving, Handles, Model, ModelAggregate, ModelColumn, ModelSelect, Part,
+        Plan, QueryFilter, QueryHaving, Reach, RowField, aggregate_field, from_source, join_on,
+        onto, onto_via, presence_check, present,
     };
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
@@ -147,7 +143,7 @@ pub mod __macro_support {
     #[cfg(feature = "sync")]
     pub use crate::repo::{open_rows, open_rows_dyn, rows, rows_dyn};
     pub use crate::row::Row;
-    pub use crate::scope::{Free, InJoin, Merge, Merged, Out};
+    pub use crate::scope::{Free, InJoin, Merge, Merged};
     #[cfg(feature = "sync")]
     pub use crate::sync::Portal as SyncPortal;
     pub use crate::tx::TxOptions;
@@ -164,8 +160,7 @@ pub mod __macro_support {
 }
 
 pub use aggregate::{
-    AggregateBuilder, Aggregated, Averageable, CountAll, MinMax, Summable, avg, count, count_all,
-    count_distinct, max, min, sum,
+    Averageable, CountAll, MinMax, Summable, avg, count, count_all, count_distinct, max, min, sum,
 };
 pub use binary::{BytesTooLong, VarBinary};
 pub use builder::{delete, excluded, get, insert, raw, select, update};
@@ -203,9 +198,9 @@ pub use expr::{
 pub use fetch::Batch;
 pub use filter::{Filter, JoinFilter};
 pub use join::{
-    Admits, At, Fwd, Has, Inner, IntoJoined, JoinBuilder, JoinCondition, JoinHaving, JoinOnto,
-    JoinPart, JoinTo, Joined, Left, OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced,
-    RefersTo, Rel, Rev, Source, Sources, Src, source_col,
+    Admits, At, Fwd, Has, Inner, JoinBuilder, JoinCondition, JoinHaving, JoinOnto, JoinPart,
+    JoinTo, Left, OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced, RefersTo, Rel, Rev,
+    Source, Sources, Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
 pub use model::{Model, ModelAggregate, ModelColumn, ModelSelect};
@@ -220,8 +215,8 @@ pub use repo::{DynRepository, RepoIter};
 pub use repo::{RepoFuture, RepoStream};
 pub use row::{Row, RowCursor};
 pub use scope::{
-    Agg, Free, InJoin, Merge, Merged, Out, Over, Projected, ProjectedInJoin, RowScope, Unscoped,
-    Within, WithinAggregate, WithinGroup, WithinJoin, WithinJoinGroup,
+    Agg, Free, InJoin, InJoinWith, Merge, Merged, Over, Projected, ProjectedInJoin, RowScope,
+    Unscoped, Within, WithinGroup, WithinJoin, WithinJoinGroup,
 };
 pub use security::{SecureTx, SecurityContext};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};

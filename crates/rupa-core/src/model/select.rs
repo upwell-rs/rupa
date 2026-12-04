@@ -4,7 +4,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
-use crate::builder::{and_filter, count_param, cursor_page, paged};
+use crate::builder::{and_filter, count_param, counting, cursor_page, paged};
 use crate::cursor::{Cursor, CursorError, CursorPage, Keyset, Position, SourceKeys};
 use crate::expr::Expr;
 use crate::fetch::{Batch, Rows};
@@ -70,7 +70,8 @@ impl<M: Part> ModelSelect<M> {
     }
 
     /// Adds a condition (`AND`ed with the others) over the model's
-    /// handles, or plain columns of its base table.
+    /// handles and plain columns of its base table, which name source 0,
+    /// alone or together (`|o| o.customer.name.eq("Ada").and(Order::PAID)`).
     pub fn filter(mut self, cond: impl JoinCondition<M::Fields, M::Base>) -> Self {
         and_filter(
             &mut self.select.filter,
@@ -90,7 +91,9 @@ impl<M: Part> ModelSelect<M> {
 
     /// Adds a condition over each group (`AND`ed with the others): over the
     /// model's aggregate fields (`|o| o.lines.gt(2)`), aggregates of its
-    /// handles, and its grouped columns. It makes the select grouped.
+    /// handles, and its grouped columns, plain base columns among them
+    /// (`|o| o.lines.gt(2).and(Order::STATUS.eq("open"))`). It makes the
+    /// select grouped.
     pub fn having<C: WithinJoinGroup<M::Base>>(
         mut self,
         cond: impl FnOnce(M::Fields) -> Expr<bool, C>,
@@ -208,6 +211,16 @@ impl<M: Part> ModelSelect<M> {
         M: Send,
     {
         self.all().batched()
+    }
+
+    /// The number of rows [`all`](Self::all) returns over every page: one
+    /// per group for a grouped model, after [`having`](Self::having), as
+    /// `SELECT COUNT(*) FROM (.. GROUP BY .. HAVING ..) AS counted`.
+    /// Ordering, limit and offset are discarded, as in
+    /// [`SelectBuilder::count`](crate::builder::SelectBuilder::count), so it
+    /// is the total for a page of the same select.
+    pub fn count(self) -> Query<i64> {
+        counting(self.grouped())
     }
 
     /// Whether any row matches. The ordering, limit and offset are

@@ -188,6 +188,9 @@ scope `E`, values and literals `Free`, a join's source handle (`src.col(..)`)
 default of `Expr<T>`. Operators merge their operands' scopes (`Merge`):
 `Free` takes the other's, an `Unscoped` operand makes the result unscoped,
 and two tables don't combine, so `User::ID.eq(Post::ID)` fails to compile.
+A plain column of `E` beside source handles merges to `InJoinWith<E>`,
+which a join from `E` accepts (the plain column names its first source)
+and any other join refuses.
 The builders take conditions `Within<E>` of their relation (select, update
 and delete filters, `set_expr`, upsert assignments, index parts and filters,
 checks) and join conditions `WithinJoin` of the first source. Sort keys
@@ -796,7 +799,7 @@ the primary key of every source the projection reads outside an aggregate,
 or the column itself for a table without one, which `check_sources`
 accepts through functional dependence. `Keyset::of_sources` over such a
 select takes aggregate sort keys from the projection and requires every
-grouping key fixed, as `of_groups` does for a grouped struct.
+grouping key fixed, so a page of groups resumes after the last group.
 
 ## Pages
 
@@ -833,11 +836,7 @@ function. Their scope (`Agg<S>`) keeps them out of `filter` and out of
 another aggregate's argument at compile time. `group_by` and `having`
 (`builder/group.rs`, `join/group.rs`) fill `Select::group_by` and
 `Select::having`. A model with aggregate fields (`model/aggregate.rs`)
-projects each field's expression and groups by what it reads. The older
-`.aggregate::<V>()` path (`aggregate/output.rs`), whose derive is no longer
-public, takes the keys and projection from a grouped struct and substitutes
-its field handles (`SourceId::OUTPUT` placeholders) with the field's
-expression.
+projects each field's expression and groups by what it reads.
 `Statement::check_sources` (`ir/grouping.rs`) refuses misplaced aggregates
 and ungrouped columns for every backend. `rupa-sql` renders the fixed
 types (`writer/expr.rs`), and the memory backend groups in

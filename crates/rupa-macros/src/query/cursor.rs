@@ -1,10 +1,10 @@
-//! The compile-time check of a cursor page over joins or groups: what the
-//! sort keys and join conditions say, as constants `cursor_unique` reads.
+//! The compile-time check of a cursor page over joins: what the sort keys
+//! and join conditions say, as constants `cursor_unique` reads.
 //! Whatever this cannot see is left to the check when the query is built.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned};
-use syn::{Ident, Type};
+use syn::Ident;
 
 use super::JoinKind;
 use super::JoinOn;
@@ -15,13 +15,9 @@ use super::path_key;
 use crate::dsl::{CmpOp, Expr};
 use crate::model::column_path;
 
-/// The sources of a `#[query]`, as `Entity::field` finds them.
-pub(crate) enum Scope<'a> {
-    /// One entity.
-    One(&'a Type),
-    /// Joined sources, in join order.
-    Joined(&'a [KnownSource]),
-}
+/// The sources of a joined `#[query]`, in join order, as `Entity::field`
+/// finds them.
+pub(crate) struct Scope<'a>(pub(crate) &'a [KnownSource]);
 
 /// A condition's equalities and the columns it reads, as tokens.
 #[derive(Default)]
@@ -35,25 +31,20 @@ impl Scope<'_> {
     /// the one source of that entity without one.
     fn source(&self, entity: &syn::Path) -> Option<(usize, TokenStream)> {
         let key = path_key(&quote!(#entity));
+        let known = self.0;
+        let by_alias = known
+            .iter()
+            .position(|s| s.alias.as_ref().is_some_and(|a| *a == key));
+        let mut by_entity = known
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.alias.is_none() && s.key == key);
+        let at = match (by_alias, by_entity.next(), by_entity.next()) {
+            (Some(n), ..) | (None, Some((n, _)), None) => n,
+            _ => return None,
+        };
 
-        match self {
-            Scope::One(ty) => (path_key(&quote!(#ty)) == key).then(|| (0, quote!(#ty))),
-            Scope::Joined(known) => {
-                let by_alias = known
-                    .iter()
-                    .position(|s| s.alias.as_ref().is_some_and(|a| *a == key));
-                let mut by_entity = known
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, s)| s.alias.is_none() && s.key == key);
-                let at = match (by_alias, by_entity.next(), by_entity.next()) {
-                    (Some(n), ..) | (None, Some((n, _)), None) => n,
-                    _ => return None,
-                };
-
-                Some((at, known[at].entity.clone()))
-            }
-        }
+        Some((at, known[at].entity.clone()))
     }
 
     /// `SourceColumn` of `entity::field`.
@@ -65,7 +56,8 @@ impl Scope<'_> {
         Some(quote!(#ms::SourceColumn::new(#at, #column.name())))
     }
 
-    /// The `GroupKey` of a sort key.
+    /// The `GroupKey` of a sort key; `None` for a bare field, which a
+    /// join refuses.
     fn key(&self, ms: &TokenStream, key: &OrderKey) -> Option<TokenStream> {
         match (&key.call, &key.entity) {
             (Some(_), _) => Some(quote!(#ms::GroupKey::Aggregate)),
@@ -74,12 +66,7 @@ impl Scope<'_> {
 
                 Some(quote!(#ms::GroupKey::Column(#column)))
             }
-            (None, None) => {
-                let name = key.field.to_string();
-                let name = name.trim_start_matches("r#");
-
-                Some(quote!(#ms::GroupKey::Field(#name)))
-            }
+            (None, None) => None,
         }
     }
 
@@ -151,21 +138,17 @@ impl Scope<'_> {
 
     /// The source entities.
     fn entities(&self) -> Vec<TokenStream> {
-        match self {
-            Scope::One(ty) => vec![quote!(#ty)],
-            Scope::Joined(known) => known.iter().map(|s| s.entity.clone()).collect(),
-        }
+        self.0.iter().map(|s| s.entity.clone()).collect()
     }
 }
 
 /// `const _: () = ..`: a compile error unless sort keys `keys` tell any two
-/// rows of `kind` apart over the sources of `scope`, joined by `joins`.
+/// joined rows apart over the sources of `scope`, joined by `joins`.
 /// Nothing when a sort key is out of sight.
 pub(crate) fn cursor_check(
     ms: &TokenStream,
     scope: &Scope<'_>,
     joins: &[JoinSpec],
-    kind: &TokenStream,
     keys: &[OrderKey],
     span: Span,
 ) -> TokenStream {
@@ -218,8 +201,8 @@ pub(crate) fn cursor_check(
             let mut rows = [false; #width];
             let mut pins = [#ms::FixedColumn::EMPTY; #ms::fixed_width(JOINS, KEYS.len())];
             ::core::assert!(
-                #ms::cursor_unique(SOURCES, JOINS, #kind, KEYS, &mut rows, &mut pins),
-                "a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key; over groups, every grouping key",
+                #ms::cursor_unique(SOURCES, JOINS, KEYS, &mut rows, &mut pins),
+                "a cursor page needs `order_by` keys that hold the primary key or a unique key of NOT NULL columns of every source, or reach it through a join on that key",
             );
         };
     }

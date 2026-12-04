@@ -334,8 +334,7 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
 
     /// Starts after `cursor`, a [`CursorPage::next`] of this same query;
     /// `None` starts at the first row. Takes effect in
-    /// [`cursor_page`](Self::cursor_page), and carries over to
-    /// [`into`](Self::into) and [`aggregate`](Self::aggregate).
+    /// [`cursor_page`](Self::cursor_page).
     pub fn after<'c>(mut self, cursor: impl Into<Option<&'c Cursor>>) -> Self {
         self.after = cursor.into().map(Cursor::position);
         self

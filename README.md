@@ -196,9 +196,10 @@ fn next_users(filter: &UserFilter, after: Option<&Cursor>) -> CursorPage<User>;
 
 Pages come as `Page { limit, offset }` (`page = $p`), as `Paged<T>` (the
 page and the total over every page, from `COUNT(*) OVER ()` in the same
-statement; of rows or, for an aggregate struct, of groups), or as keyset cursors: a `CursorPage<T>` holds the rows and the
+statement; of rows or, for a model with aggregate fields, of groups), or as keyset cursors: a `CursorPage<T>` holds the rows and the
 opaque `Cursor` that starts the next page. Cursors page joins and groups too; a child joined to the parent it references
-pages by the child's key alone, and `#[query]` refuses sort keys that could tie at compile time.
+pages by the child's key alone. Sort keys that could tie are refused: by `#[query]` at compile time for an entity's rows,
+and for a model's when the query runs, before it reaches the database (`ResultError::Cursor`).
 
 See [rupa, Diesel and SeaORM](docs/comparison.md) for the same tasks side by
 side, with what each does better.

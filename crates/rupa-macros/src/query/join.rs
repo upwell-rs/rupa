@@ -14,7 +14,6 @@ use super::Signature;
 use super::check_all_used;
 use super::count;
 use super::cursor_check;
-use super::finish;
 use super::order_key;
 use super::paged;
 use super::path_key;
@@ -131,30 +130,20 @@ pub(crate) fn join_body(
         b = quote!(#b.filter(#closure));
     }
 
-    let row = row.filter(|_| attr.count.is_none());
-    let struct_row = row
-        .filter(|_| tuple.is_none() || attr.having.is_some())
-        .map(|row| quote!(#row));
-    ctx.output = Some(match (&struct_row, tuple) {
-        (Some(row), None) => row.clone(),
-        _ => base.clone(),
-    });
-
-    let having = match (&attr.having, &struct_row) {
-        (Some(_), Some(row)) => {
-            b = quote!(#b.aggregate::<#row>());
-            quote!(having_with)
-        }
-        (None, Some(row)) => {
-            b = quote!(<#row as #ms::RowsOf<_, _>>::rows(#b));
-            quote!(having)
-        }
-        (_, None) => quote!(having),
-    };
+    ctx.output = Some(base.clone());
 
     if let Some(h) = &attr.having {
+        if row.is_some() && attr.count.is_none() {
+            return Err(syn::Error::new(
+                h.span(),
+                "`having` groups the rows, and joined rows are a tuple of the sources; \
+                 return a `#[derive(Model)]` struct with aggregate fields, which declares its joins, \
+                 or count the groups with `count`",
+            ));
+        }
+
         let closure = condition_closure(ms, &sources, &ctx.cond(h)?);
-        b = quote!(#b.#having(#closure));
+        b = quote!(#b.having(#closure));
     }
 
     if let Some(span) = attr.count {
@@ -163,7 +152,7 @@ pub(crate) fn join_body(
     }
 
     for key in &attr.order_by {
-        if key.entity.is_none() && key.call.is_none() && (struct_row.is_none() || tuple.is_some()) {
+        if key.entity.is_none() && key.call.is_none() {
             return Err(syn::Error::new(
                 key.field.span(),
                 format!("name the field's entity: `Entity::{}`", key.field),
@@ -212,40 +201,24 @@ pub(crate) fn join_body(
     check_all_used(&ctx.used, sig)?;
 
     let paged = paged(attr, sig)?;
-    let check = |kind: TokenStream| {
+    let check = || {
         let Fields::Known(_, known) = &ctx.fields else {
             return TokenStream::new();
         };
 
         cursor_check(
             ms,
-            &Scope::Joined(known),
+            &Scope(known),
             &attr.joins,
-            &kind,
             &attr.order_by,
             sig.result_span,
         )
     };
 
-    Ok(match (shape, struct_row) {
-        (Shape::Bool, _) => quote!(#b.exists()),
-        (_, Some(row)) if cursor_page => {
-            let check = match tuple {
-                Some(_) => TokenStream::new(),
-                None => check(quote!(<#row as #ms::FromRow>::ROW_KIND)),
-            };
-
-            quote_spanned! {sig.result_span=>
-                {
-                    #check
-                    let query: #ms::Query<#result> = #ms::FinishRows::<#row, _>::finish_cursor(#b);
-                    query
-                }
-            }
-        }
-        (_, Some(row)) => finish(ms, &row, sig, &b, paged),
-        (_, None) if cursor_page => {
-            let check = check(quote!(#ms::RowKind::Sources));
+    Ok(match shape {
+        Shape::Bool => quote!(#b.exists()),
+        _ if cursor_page => {
+            let check = check();
 
             quote_spanned! {sig.result_span=>
                 {
@@ -254,7 +227,7 @@ pub(crate) fn join_body(
                 }
             }
         }
-        (_, None) if paged => quote_spanned!(sig.result_span=> #b.paged()),
-        (_, None) => quote_spanned!(sig.result_span=> #b.build::<#result>()),
+        _ if paged => quote_spanned!(sig.result_span=> #b.paged()),
+        _ => quote_spanned!(sig.result_span=> #b.build::<#result>()),
     })
 }

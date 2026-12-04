@@ -129,15 +129,19 @@ key among the keys. A field of a left-joined table must be an `Option`.
 The closures of `having` and `order_by` take the model's field handles. **A
 handle renders as the field's full expression, never as an output alias**:
 `HAVING COUNT("t0"."id") > $1`, because PostgreSQL accepts no alias in
-`HAVING`. Handles of one model mix in one condition or sort key, and an
-aggregate of a base column stands beside them:
+`HAVING`. Handles of one model mix in one condition or sort key, and a base
+column, or an aggregate of one, stands beside them: a plain column of the
+base names source 0, as in `filter`.
 
 ```rust
 select::<PerAuthorId>()
-    .having(|r| r.rows.gt(1))
+    .having(|r| r.rows.gt(1).and(Book::AUTHOR_ID.ne(7)))
     .having(|_| max(Book::PAGES).lt(400))
     .order_by(|r| r.rows.gt(r.lengths).desc())
 ```
+
+A model's `count()` is the number of groups (after `having`), the total a
+page of the same select has.
 
 A model with aggregate fields pages like rows: `.page(page).paged()`
 returns a `Paged<M>` whose total counts groups, and
@@ -167,10 +171,16 @@ fn without_pages() -> i64;
 
 A query returning a model with aggregate fields (`Vec<M>`, `Option<M>`,
 `M`, `Paged<M>` or `CursorPage<M>`) is grouped as the model is; it names no
-`entity =` and no joins, which the model declares. In its `filter`,
+joins, which the model declares, and names the model as `entity = M` only
+to count its groups or check one exists (`#[query(entity = M, count, ..)]`,
+a `bool` result). In its `filter`,
 `having` and `order_by`, **a bare name is a field of the model, `alias::name`
 a field of a joined part or a join under an alias, `Entity::col` a column of
-the base or of a global join, and a call is an expression**; one condition
+the base or of a global join, and a call is an expression**. A path is read
+by its spelling: when every segment before the column is in lower case, it
+walks the model's handles (`customer::manager::name`); when one is a type
+(a capital, `crate::`, `self::`, `super::`, a leading `::`), it names a
+table, found by type among the base and the global joins; one condition
 may hold all of them (`having = books > $min && sum(Book::pages) >= $pages`).
 `count()`, `count(col)`, `count_distinct`, `sum`, `avg`, `min` and `max`
 build aggregates. A `Paged<M>` result pages the groups. A query returning

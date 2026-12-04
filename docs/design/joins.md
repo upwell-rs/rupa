@@ -283,8 +283,8 @@ The first design of merged entities was `#[derive(Joined)]`: a struct of
 `#[from(Entity::field)]` and `#[flatten]` fields, decoded from a join built
 elsewhere (`.into::<V>()`), with `source = N` to tell a self-join's sources
 apart. Its sibling `#[derive(Aggregate)]` declared one row per group. Both
-were folded into read models (#214) and are no longer public derives: a
-model declares the join it reads, so it can't be decoded from the wrong one,
+were folded into read models (#214), and their builders (`.into::<V>()`,
+`.aggregate::<V>()`) were removed: a model declares the join it reads, so it can't be decoded from the wrong one,
 and its aggregate fields group it.
 
 - **Read-only.** A model belongs to the repository side. It isn't an

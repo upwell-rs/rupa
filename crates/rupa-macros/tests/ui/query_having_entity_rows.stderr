@@ -1,25 +1,22 @@
-error[E0277]: `Book` is not a grouped struct over rows of `(Book,)`
+error: `having` groups the rows, and joined rows are a tuple of the sources; return a `#[derive(Model)]` struct with aggregate fields, which declares its joins, or count the groups with `count`
+  --> tests/ui/query_having_entity_rows.rs:16:80
+   |
+16 | #[query(inner_join = Author on Author::id == Book::author_id, having = count() > 1)]
+   |                                                                                ^
+
+error[E0277]: `having` groups the rows, and `SelectBuilder<Book>` reads rows of an entity
   --> tests/ui/query_having_entity_rows.rs:10:1
    |
 10 | #[query(entity = Book, having = count() > 1)]
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ groups decode into `Book`
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a `having` condition without groups
    |
-help: the trait `Aggregated<(Book,), _>` is not implemented for `Book`
-  --> tests/ui/query_having_entity_rows.rs:8:1
+   = help: the trait `rupa::__macro_support::QueryHaving<_>` is not implemented for `SelectBuilder<Book>`
+   = note: return a `#[derive(Model)]` struct with aggregate fields (`#[count]`, `#[sum(..)]`, ..), whose `having` reads them
+help: the trait `rupa::__macro_support::QueryHaving<rupa::Expr<bool, S>>` is implemented for `ModelSelect<M>`
+  --> $WORKSPACE/crates/rupa-core/src/model/query.rs
    |
- 8 | pub struct Book { #[id] id: i64, author_id: i64, title: String }
-   | ^^^^^^^^^^^^^^^
-   = note: a grouped query returns a `#[derive(Model)]` struct with aggregate fields (`#[count]`, `#[sum(..)]`, ..), one per group
-help: the trait `rupa::__macro_support::FinishRows<V, rupa::aggregate::rows::AsGroups<M>>` is conditionally implemented for `AggregateBuilder<V, R, S>`
-  --> $WORKSPACE/crates/rupa-core/src/aggregate/rows.rs
-   |
-   |   impl<V: Aggregated<R, M>, R, S: Sources, M> FinishRows<V, AsGroups<M>>
-   |   ^       ---------------- unsatisfied requirement introduced here: `Book: Aggregated<(Book,), _>`
-   |  _|
-   | |
-   | |     for AggregateBuilder<V, R, S>
-   | |_________________________________^
-   = note: required for `AggregateBuilder<Book, (Book,), (Src<Book, 0>,)>` to implement `rupa::__macro_support::FinishRows<Book, rupa::aggregate::rows::AsGroups<_>>`
+   | impl<M: Part, S: WithinJoinGroup<M::Base>> QueryHaving<Expr<bool, S>> for ModelSelect<M> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: this error originates in the attribute macro `query` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: joined rows sort by their sources' columns, not by an expression of scope `Agg<rupa::rupa_core::Free>`
@@ -35,6 +32,9 @@ help: the following other types implement trait `rupa::aggregate::rows::JoinRowK
    |
    | impl<E: Relation> JoinRowKey<E> for InJoin {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoin`
+   |
+   | impl<E: Relation> JoinRowKey<E> for InJoinWith<E> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoinWith<E>`
    |
    | impl<E: Relation> JoinRowKey<E> for Free {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::rupa_core::Free`

@@ -1,10 +1,7 @@
-error[E0599]: no associated function or constant named `PAGES` found for struct `PerAuthor` in the current scope
+error[E0609]: no field `pages` on type `PerAuthorFields`
   --> tests/ui/query_having_unknown_output.rs:10:18
    |
- 8 | pub struct PerAuthor { #[group_by(author_id)] author_id: i64, #[count] books: i64 }
-   | -------------------- associated function or constant `PAGES` not found for this struct
- 9 |
 10 | #[query(having = pages > 1)]
-   |                  ^^^^^ associated function or constant not found in `PerAuthor`
+   |                  ^^^^^ unknown field
    |
-   = note: this error originates in the attribute macro `query` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: available fields are: `author_id`, `books`

@@ -124,7 +124,7 @@ its table's whole primary key (`TableRef::primary_key`). See
   condition equates with fixed values (a child's referenced parent) needs no
   key of its own. The analysis is `const`, so `#[query]` runs it at compile
   time too.
-- `aggregate` holds the typed aggregate functions and `AggregateBuilder`;
+- `aggregate` holds the typed aggregate functions;
   `ir::grouping` checks where aggregates stand and what a grouped select
   reads.
 - `key` holds `IdArg`, the keys by-id lookups accept: the id, or a borrowed

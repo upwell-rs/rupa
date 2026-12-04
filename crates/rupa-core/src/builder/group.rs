@@ -14,7 +14,7 @@ use super::and_filter;
 impl<E: Entity> SelectBuilder<E> {
     /// Groups the rows by `key`; repeated calls add keys. The select then
     /// yields a row per group, and reads a column only through a key or an
-    /// aggregate ([`column`](Self::column), and `#[derive(Aggregate)]`).
+    /// aggregate ([`column`](Self::column)).
     /// A key over another table, or an aggregate, fails to compile.
     pub fn group_by(mut self, key: impl ExprOps<Scope: Within<E>>) -> Self {
         self.select.group_by.push(key.into_expr_node());

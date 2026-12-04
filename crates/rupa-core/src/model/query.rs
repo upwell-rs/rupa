@@ -2,7 +2,7 @@
 //! the return type picks the builder (`select::<T>()`), and these traits
 //! give an entity's and a model's builder the same calls. Not public API.
 
-use crate::aggregate::rows::{AsRows, FinishRows, RowsOf, SortRows};
+use crate::aggregate::rows::{FinishRows, RowsOf, SortRows};
 use crate::builder::SelectBuilder;
 use crate::column::Column;
 use crate::cursor::CursorPage;
@@ -12,14 +12,14 @@ use crate::join::PartOf;
 use crate::order::Order;
 use crate::page::Paged;
 use crate::query::{Query, RowsResult};
-use crate::scope::{InJoin, ProjectedInJoin, Within, WithinJoin, WithinJoinGroup};
+use crate::scope::{InJoin, ProjectedInJoin, Within, WithinGroup, WithinJoin, WithinJoinGroup};
 
+use super::aggregate::ModelAggregate;
+use super::column::ModelColumn;
 use super::select::ModelSelect;
 use super::traits::Part;
 
-impl<M: Part> RowsOf<ModelSelect<M>, AsRows<()>> for M {
-    type Builder = ModelSelect<M>;
-
+impl<M: Part> RowsOf<ModelSelect<M>> for M {
     fn rows(builder: ModelSelect<M>) -> ModelSelect<M> {
         builder
     }
@@ -31,7 +31,7 @@ impl<M: Part, K: ProjectedInJoin<M::Base>> SortRows<K> for ModelSelect<M> {
     }
 }
 
-impl<M: Part> FinishRows<M, AsRows<()>> for ModelSelect<M> {
+impl<M: Part> FinishRows<M> for ModelSelect<M> {
     fn finish<Res: RowsResult<Item = M>>(self) -> Query<Res> {
         self.build()
     }
@@ -42,6 +42,48 @@ impl<M: Part> FinishRows<M, AsRows<()>> for ModelSelect<M> {
 
     fn finish_cursor(self) -> Query<CursorPage<M>> {
         self.cursor_page()
+    }
+}
+
+/// A `#[query]`'s plain name on its rows `R`: a field of `R`'s handles
+/// (`<R as Part>::fields`), in the scope the select of `R` reads it in. An
+/// entity's column is read as the entity's own; a model's field as it is.
+/// Generated code's; not public API.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a column of the rows of `{R}`",
+    label = "a joined field or an alias, not a column",
+    note = "a `#[query]` reads a plain name as a column or an aggregate field of its rows; walk into a joined field or an alias with a path (`alias::column`)"
+)]
+pub trait RowField<R> {
+    /// The field, as the select reads it.
+    type Field;
+
+    /// The field.
+    fn row_field(self) -> Self::Field;
+}
+
+impl<R: Part, T, K> RowField<R> for Column<InJoin, T, K> {
+    type Field = Column<R::Scope, T, K>;
+
+    fn row_field(self) -> Column<R::Scope, T, K> {
+        self.rescoped()
+    }
+}
+
+impl<R, T> RowField<R> for ModelColumn<T> {
+    type Field = Self;
+
+    fn row_field(self) -> Self {
+        self
+    }
+}
+
+impl<R, T> RowField<R> for ModelAggregate<T> {
+    type Field = Self;
+
+    fn row_field(self) -> Self {
+        self
     }
 }
 
@@ -81,6 +123,27 @@ pub trait QueryHaving<C>: Sized {
 
 impl<M: Part, S: WithinJoinGroup<M::Base>> QueryHaving<Expr<bool, S>> for ModelSelect<M> {
     fn query_having(self, cond: Expr<bool, S>) -> Self {
+        self.having(|_| cond)
+    }
+}
+
+/// A `#[query]`'s `having` when it counts the groups (`count`) or checks
+/// that one exists (`bool`): on an entity's select, over its aggregates,
+/// as on a model's. Generated code's; not public API.
+#[doc(hidden)]
+pub trait GroupsHaving<C>: Sized {
+    /// Adds the condition on the groups.
+    fn groups_having(self, cond: C) -> Self;
+}
+
+impl<E: Entity, C: IntoExpr<bool, Scope: WithinGroup<E>>> GroupsHaving<C> for SelectBuilder<E> {
+    fn groups_having(self, cond: C) -> Self {
+        self.having(cond)
+    }
+}
+
+impl<M: Part, S: WithinJoinGroup<M::Base>> GroupsHaving<Expr<bool, S>> for ModelSelect<M> {
+    fn groups_having(self, cond: Expr<bool, S>) -> Self {
         self.having(|_| cond)
     }
 }

@@ -63,42 +63,25 @@ fn statements_accept_their_table_free_and_unscoped() {
 
     within_join::<Doc, Doc>();
     within_join::<InJoin, Doc>();
+    within_join::<InJoinWith<Doc>, Doc>();
     within_join::<Free, Doc>();
     within_join::<Unscoped, Doc>();
 }
 
-/// The `#[derive(Aggregate)]` struct field handles are read from.
-struct Fields;
-
-fn within_aggregate<S: WithinAggregate<Fields, Doc>>() {}
-
 #[test]
-fn field_handles_mix_with_aggregates_and_keys() {
-    assert_eq!(
-        merged::<Out<Fields>, Agg<Doc>>(),
-        TypeId::of::<Out<Fields, Agg<Doc>>>()
-    );
-    assert_eq!(
-        merged::<Agg<Doc>, Out<Fields>>(),
-        TypeId::of::<Out<Fields, Agg<Doc>>>()
-    );
-    assert_eq!(
-        merged::<Out<Fields, Agg<Doc>>, Out<Fields>>(),
-        TypeId::of::<Out<Fields, Agg<Doc>>>()
-    );
-    assert_eq!(
-        merged::<Out<Fields>, Doc>(),
-        TypeId::of::<Out<Fields, Doc>>()
-    );
-    assert_eq!(
-        merged::<InJoin, Out<Fields>>(),
-        TypeId::of::<Out<Fields, InJoin>>()
-    );
-    assert_eq!(merged::<Out<Fields>, Free>(), TypeId::of::<Out<Fields>>());
-    assert_eq!(merged::<Out<Fields>, Unscoped>(), TypeId::of::<Unscoped>());
+fn a_plain_column_joins_the_source_handles_as_the_first_source() {
+    let with = TypeId::of::<InJoinWith<Doc>>();
+    let aggregate = TypeId::of::<Agg<InJoinWith<Doc>>>();
 
-    within_aggregate::<Out<Fields>>();
-    within_aggregate::<Out<Fields, Agg<Doc>>>();
-    within_aggregate::<Out<Fields, Agg<InJoin>>>();
-    within_aggregate::<Out<Fields, Doc>>();
+    assert_eq!(merged::<Doc, InJoin>(), with);
+    assert_eq!(merged::<InJoin, Doc>(), with);
+    assert_eq!(merged::<InJoinWith<Doc>, Doc>(), with);
+    assert_eq!(merged::<InJoin, InJoinWith<Doc>>(), with);
+    assert_eq!(merged::<InJoinWith<Doc>, Free>(), with);
+    assert_eq!(merged::<Agg<InJoin>, Doc>(), aggregate);
+    assert_eq!(merged::<InJoinWith<Doc>, Agg<InJoin>>(), aggregate);
+    assert_eq!(
+        merged::<InJoinWith<Doc>, Unscoped>(),
+        TypeId::of::<Unscoped>()
+    );
 }

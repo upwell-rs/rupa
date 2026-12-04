@@ -27,7 +27,7 @@
 mod build;
 mod decode;
 mod group;
-mod merged;
+mod part;
 mod relation;
 
 use std::fmt;
@@ -41,7 +41,7 @@ use crate::scope::InJoin;
 pub use build::*;
 pub use decode::*;
 pub use group::JoinHaving;
-pub use merged::*;
+pub use part::*;
 pub use relation::*;
 
 /// Handle to row source `N` of a join, an `E` table. Join closures receive

@@ -7,7 +7,7 @@ error[E0277]: a field from a left-joined entity must be an `Option`
    = note: the entity's columns are `NULL` when the left join finds no match
 help: the trait `Admits<Plain>` is not implemented for `rupa::rupa_core::Left`
       but trait `Admits<Opt>` is implemented for it
-  --> $WORKSPACE/crates/rupa-core/src/join/merged.rs
+  --> $WORKSPACE/crates/rupa-core/src/join/part.rs
    |
    | impl Admits<Opt> for Left {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^

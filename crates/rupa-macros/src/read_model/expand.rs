@@ -14,7 +14,7 @@ use quote::{quote, quote_spanned};
 use syn::Type;
 use syn::spanned::Spanned;
 
-use crate::model::{const_ident, option_inner};
+use crate::model::option_inner;
 use crate::query::{Ctx, Fields, JoinKind, JoinOn, JoinSpec, ModelScope, respan};
 
 use super::parse::{FieldKind, ModelField, ReadModel};
@@ -55,7 +55,6 @@ struct Emitted {
     sources: Vec<TokenStream>,
     widths: Vec<TokenStream>,
     presence: Vec<TokenStream>,
-    consts: Vec<TokenStream>,
     checks: Vec<TokenStream>,
 }
 
@@ -108,7 +107,6 @@ impl ReadModel {
             sources,
             widths,
             presence,
-            consts,
             checks,
         } = out;
         let globals = Literal::u16_unsuffixed(self.joins.len() as u16);
@@ -123,11 +121,6 @@ impl ReadModel {
                 #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
                 #vis struct #handles {
                     #(#members,)*
-                }
-
-                #[allow(dead_code, reason = "generated for every field, used or not")]
-                impl #ident {
-                    #(#consts)*
                 }
 
                 #(#checks)*
@@ -348,13 +341,6 @@ impl ReadModel {
                     }
                 };
 
-                let name = const_ident(ident);
-
-                out.consts.push(quote_spanned! {ident.span()=>
-                    #[doc(hidden)]
-                    #vis const #name: #ms::ModelAggregate<#ty> =
-                        #ms::ModelAggregate::new(#ms::SourceId(0), #expr);
-                });
                 out.members.push(quote_spanned! {ident.span()=>
                     #vis #ident: #ms::ModelAggregate<#ty>
                 });
@@ -489,13 +475,7 @@ impl ReadModel {
             ..
         } = field;
         let handle = quote_spanned!(column.span()=> <#table as #ms::Handles>::FIELDS.#column);
-        let Locals {
-            plan,
-            base,
-            row,
-            at,
-            ..
-        } = Locals::new();
+        let Locals { plan, row, at, .. } = Locals::new();
 
         if *group {
             out.plans.push(quote! {
@@ -503,16 +483,6 @@ impl ReadModel {
             });
         }
 
-        let name = const_ident(ident);
-
-        out.consts.push(quote_spanned! {ident.span()=>
-            #[doc(hidden)]
-            #vis const #name: #ms::ModelColumn<#ty> = {
-                let #base = #ms::SourceId(0);
-
-                #ms::ModelColumn::new(#source, #handle.column_ref())
-            };
-        });
         out.members.push(quote_spanned! {ident.span()=>
             #vis #ident: #ms::ModelColumn<#ty>
         });

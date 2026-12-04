@@ -269,7 +269,7 @@ impl<E: Relation, T: JsonColumn> Column<E, Option<T>, JsonKind> {
 
 /// Reads a column into a field of type `F`: the column's own type `T`, or
 /// `Option<T>`, where `NULL` is `None` (a column of a left-joined entity).
-/// Used by `#[derive(Joined)]`.
+/// Used by `#[derive(Model)]`.
 #[diagnostic::on_unimplemented(
     message = "this field can't hold the column `{Self}`",
     note = "a `#[from(..)]` or `#[group_by(..)]` field has its column's type, or an `Option` of it"

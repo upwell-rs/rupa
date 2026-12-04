@@ -215,8 +215,9 @@ Bind such values as parameters, or use SQL's doubled quotes for literal quotes.
 ## Internal role
 
 - `model` reads entity attributes; `entity`, `capability` (the write
-  shapes), `joined` and `filter` emit the derives; `capability` also parses and emits
-  the entity capabilities named in `#[entity(..)]`.
+  shapes), `read_model` (`#[derive(Model)]`) and `filter` emit the derives;
+  `capability` also parses and emits the entity capabilities named in
+  `#[entity(..)]`.
 - `dsl` parses the filter grammar shared by `#[query]` and `on!`.
 - `query` turns a declared signature into a `Query<R>` builder expression
   (`attr` grammar, `ctx` filter codegen, `join`, `crud`, `raw` SQL).

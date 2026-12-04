@@ -58,7 +58,7 @@
 //! - An inner join equating a nullable unique key counts too, since `NULL`
 //!   never equals anything.
 //!
-//! Groups of a `#[derive(Aggregate)]` struct sort by its fields, which must
+//! Groups (a model with aggregate fields) sort by keys that must
 //! fix every grouping key: hold it, or a key that determines it the same
 //! way (a grouped primary key, or a joined parent's reference). They may
 //! sort by aggregates too: the condition on the position then goes in
@@ -86,7 +86,7 @@ use std::str::FromStr;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::column::{Column, ColumnMeta, KindMarker, StorageKind};
+use crate::column::{ColumnMeta, StorageKind};
 use crate::entity::{Entity, FromRow, KeyReference, Relation, UniqueKey};
 use crate::error::{ResultError, RowError};
 use crate::ir::{
@@ -95,14 +95,14 @@ use crate::ir::{
 };
 use crate::query::{Output, Query, QueryResult};
 use crate::row::{Row, RowCursor};
-use crate::value::{ScalarColumn, SqlType, Value};
+use crate::value::{SqlType, Value};
 
 use codec::{Fnv, type_code};
 use dependence::{fixed_by, same, source_column};
 
 pub use dependence::{
-    FixedColumn, GroupField, GroupKey, JoinShape, RelationEdge, RelationKey, RowKind, Side,
-    SourceColumn, cursor_unique, fixed_width,
+    FixedColumn, GroupKey, JoinShape, RelationEdge, RelationKey, Side, SourceColumn, cursor_unique,
+    fixed_width,
 };
 
 /// A position in a keyset-paginated query: where the next page starts.
@@ -216,7 +216,7 @@ pub enum CursorError {
         column: &'static str,
     },
     /// A sort key is not a column of the entity or a join's sources, or,
-    /// over groups, not a field of the `#[derive(Aggregate)]` struct.
+    /// over groups, not an aggregate the select reads.
     #[error(
         "sort key {position} is not a column of the rows, or a field of the groups; a cursor reads those only"
     )]
@@ -368,8 +368,8 @@ impl SourceKeys {
 
 /// The rows a `#[query]` cursor page reads, checked at compile time: an
 /// entity's sort keys must hold one of its unique keys
-/// ([`SourceKeys::unique_fields`]); a struct's are checked by
-/// [`cursor_unique`], as its [`FromRow::ROW_KIND`] describes it.
+/// ([`SourceKeys::unique_fields`]); a model's are checked when the query
+/// is built.
 /// Generated code's; not public API.
 #[doc(hidden)]
 pub trait CursorRows {
@@ -379,37 +379,6 @@ pub trait CursorRows {
 
 impl<E: Entity> CursorRows for E {
     const KEYS: Option<SourceKeys> = Some(SourceKeys::of::<E>());
-}
-
-/// What a cursor reads of a field of a `#[derive(Aggregate)]` struct: its
-/// type, and whether it may be `NULL`. Generated code's; not public API.
-#[doc(hidden)]
-#[derive(Debug, Clone, Copy)]
-pub struct FieldKey {
-    ty: SqlType,
-    json: bool,
-    nullable: bool,
-}
-
-impl FieldKey {
-    /// A field read from `column`: a grouping key, or a column a grouped
-    /// primary key determines; `nullable` when the field is an `Option`.
-    pub const fn column<E, T, K: KindMarker>(column: &Column<E, T, K>, nullable: bool) -> Self {
-        Self {
-            ty: column.sql_type(),
-            json: matches!(K::KIND, StorageKind::Json),
-            nullable,
-        }
-    }
-
-    /// A field of scalar type `T`: an aggregate.
-    pub const fn scalar<T: ScalarColumn>() -> Self {
-        Self {
-            ty: T::SQL_TYPE,
-            json: false,
-            nullable: T::NULLABLE,
-        }
-    }
 }
 
 /// The columns among `keys`.
@@ -546,8 +515,8 @@ impl Keyset {
     /// The sort keys of `select`, a select or join whose source `n` has the
     /// columns and keys `sources[n]`: columns of the sources that fix a
     /// unique key of each, held or reached through a join condition. A key
-    /// the projection lacks (a column a `#[derive(Joined)]` struct doesn't
-    /// read) is selected after it, where the rows' decoding doesn't look.
+    /// the projection lacks (a column the model doesn't read) is selected
+    /// after it, where the rows' decoding doesn't look.
     ///
     /// Over groups (a model's grouped select) they fix every grouping key
     /// instead, and may be aggregates the projection reads; the condition
@@ -602,72 +571,6 @@ impl Keyset {
                 false => fixed.every_source(),
             },
         );
-
-        if !unique {
-            return Err(CursorError::NotUnique);
-        }
-
-        Ok(Self {
-            aggregates: keys.iter().any(|k| k.expr.has_group_aggregate()),
-            keys,
-            limit: None,
-            fingerprint: hash.finish(),
-        })
-    }
-
-    /// The sort keys of `select`, over `sources`, grouped into a
-    /// `#[derive(Aggregate)]` struct whose fields are named `fields` and
-    /// read as `types`, in projection order: fields that hold every
-    /// grouping key, or fix it as a column of a source they fix.
-    pub(crate) fn of_groups(
-        select: &Select,
-        sources: &[SourceKeys],
-        fields: &[&'static str],
-        types: &[FieldKey],
-    ) -> Result<Self, CursorError> {
-        let mut keys = Vec::with_capacity(select.order_by.len());
-        let mut hash = shape(&select.from);
-
-        hash.write(&[2]);
-        for field in fields {
-            hash.write(field.as_bytes());
-            hash.write(&[0]);
-        }
-
-        for (position, order) in select.order_by.iter().enumerate() {
-            let index = select
-                .projection
-                .iter()
-                .position(|p| *p == order.expr)
-                .ok_or(CursorError::NotAColumn { position })?;
-            let (Some(name), Some(field)) = (fields.get(index), types.get(index)) else {
-                return Err(CursorError::NotAColumn { position });
-            };
-            let code = match field.json {
-                false => type_code(field.ty),
-                true => None,
-            }
-            .ok_or(CursorError::JsonKey)?;
-
-            hash.write(&[0]);
-            hash.write(name.as_bytes());
-            hash.write(&[code, order.direction as u8]);
-            keys.push(Key {
-                expr: order.expr.clone(),
-                name,
-                position: index,
-                ty: field.ty,
-                nullable: field.nullable,
-                direction: order.direction,
-            });
-        }
-
-        let unique = fixed_by(&select.from, sources, columns(&keys), |fixed| {
-            select.group_by.iter().all(|group| {
-                keys.iter().any(|k| k.expr == *group)
-                    || matches!(group, ExprNode::Column(c) if fixed.column(&source_column(c)))
-            })
-        });
 
         if !unique {
             return Err(CursorError::NotUnique);

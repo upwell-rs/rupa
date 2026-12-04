@@ -8,7 +8,9 @@
 //! - bound values and literals (`bind(5)`, `"x"`) have scope [`Free`]: they
 //!   read no table;
 //! - a column taken through a join's source handle
-//!   ([`Src::col`](crate::Src::col)) has scope [`InJoin`];
+//!   ([`Src::col`](crate::Src::col)) has scope [`InJoin`], and one mixed
+//!   with plain columns of `E`, which name the first source, has scope
+//!   [`InJoinWith<E>`](InJoinWith);
 //! - a column of a table known only by name
 //!   ([`Column::dynamic`](crate::Column::dynamic)) has scope
 //!   [`Dynamic`]: its table is checked at run time only;
@@ -59,6 +61,14 @@ pub struct Unscoped;
 #[derive(Debug, Clone, Copy)]
 pub struct InJoin;
 
+/// The scope of an expression over a join's source handles ([`InJoin`])
+/// and plain columns of `E`, which name the join's first source
+/// (`r.rows.gt(2).and(Order::STATUS.eq(..))` in a model's closure). A join
+/// whose first source is `E` accepts it ([`WithinJoin<E>`](WithinJoin)); a
+/// join from another table refuses it, as it refuses the plain column.
+#[derive(Debug, Clone, Copy)]
+pub struct InJoinWith<E>(PhantomData<fn() -> E>);
+
 /// Combines two scopes: the scope of an expression with operands of scopes
 /// `Self` and `Rhs`. [`Free`] takes the other's scope; [`Unscoped`] makes
 /// the result unscoped; equal scopes stay; two different tables do not
@@ -106,6 +116,8 @@ pub trait WithinJoin<E> {}
 impl<E: Relation> WithinJoin<E> for E {}
 
 impl<E: Relation> WithinJoin<E> for InJoin {}
+
+impl<E: Relation> WithinJoin<E> for InJoinWith<E> {}
 
 impl<E: Relation> WithinJoin<E> for Free {}
 
@@ -156,42 +168,13 @@ impl<E: Relation> WithinJoinGroup<E> for E {}
 
 impl<E: Relation> WithinJoinGroup<E> for InJoin {}
 
+impl<E: Relation> WithinJoinGroup<E> for InJoinWith<E> {}
+
 impl<E: Relation> WithinJoinGroup<E> for Free {}
 
 impl<E: Relation> WithinJoinGroup<E> for Unscoped {}
 
 impl<E: Relation, S: WithinJoin<E>> WithinJoinGroup<E> for Agg<S> {}
-
-/// The scope of an expression over the field handles of a
-/// `#[derive(Aggregate)]` struct `V` (`BooksPerAuthor::BOOKS`), whose other
-/// operands have scope `S`: [`Free`] for a handle alone, an aggregate's
-/// [`Agg`] in `BOOKS.gt(2).and(count(Book::ID).lt(10))`. `.aggregate::<V>()`
-/// puts each field's expression in place of its handle; only its builder's
-/// `having` and `order_by` take this scope ([`WithinAggregate`]).
-pub struct Out<V, S = Free>(PhantomData<fn() -> (V, S)>);
-
-/// The scopes the `HAVING` condition and sort keys of `.aggregate::<V>()`
-/// on a select or join whose first source is `E` accept: those of
-/// [`WithinJoinGroup`] and the field handles of `V`, alone or mixed with
-/// those ([`Out<V, S>`](Out)).
-#[diagnostic::on_unimplemented(
-    message = "this expression cannot stand in the HAVING or ORDER BY of `.aggregate::<{V}>()`",
-    label = "an expression of scope `{Self}`",
-    note = "these read the fields of `{V}` (`{V}::FIELD`), aggregates over the select's tables, and grouped columns"
-)]
-pub trait WithinAggregate<V, E> {}
-
-impl<V, E: Relation> WithinAggregate<V, E> for E {}
-
-impl<V, E: Relation> WithinAggregate<V, E> for InJoin {}
-
-impl<V, E: Relation> WithinAggregate<V, E> for Free {}
-
-impl<V, E: Relation> WithinAggregate<V, E> for Unscoped {}
-
-impl<V, E: Relation, S: WithinJoin<E>> WithinAggregate<V, E> for Agg<S> {}
-
-impl<V, E: Relation, S: WithinAggregate<V, E>> WithinAggregate<V, E> for Out<V, S> {}
 
 /// The scopes a single projected expression or a sort key of a select on
 /// relation `E` accepts: those of [`WithinGroup`] and window aggregates
@@ -226,6 +209,8 @@ impl<E: Relation> ProjectedInJoin<E> for E {}
 
 impl<E: Relation> ProjectedInJoin<E> for InJoin {}
 
+impl<E: Relation> ProjectedInJoin<E> for InJoinWith<E> {}
+
 impl<E: Relation> ProjectedInJoin<E> for Over {}
 
 impl<E: Relation> ProjectedInJoin<E> for Free {}
@@ -250,6 +235,8 @@ impl RowScope for Free {}
 impl RowScope for Unscoped {}
 
 impl RowScope for InJoin {}
+
+impl<E> RowScope for InJoinWith<E> {}
 
 impl RowScope for Dynamic {}
 
@@ -283,6 +270,53 @@ impl Merge<Free> for InJoin {
 
 impl Merge<Unscoped> for InJoin {
     type Out = Unscoped;
+}
+
+impl<E: Relation> Merge<InJoin> for E {
+    type Out = InJoinWith<E>;
+}
+
+impl<E: Relation> Merge<E> for InJoin {
+    type Out = InJoinWith<E>;
+}
+
+impl<E: Relation> Merge<InJoinWith<E>> for E {
+    type Out = InJoinWith<E>;
+}
+
+impl<E: Relation> Merge<E> for InJoinWith<E> {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<InJoinWith<E>> for InJoin {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<InJoin> for InJoinWith<E> {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<InJoinWith<E>> for InJoinWith<E> {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<Free> for InJoinWith<E> {
+    type Out = InJoinWith<E>;
+}
+
+impl<E> Merge<Unscoped> for InJoinWith<E> {
+    type Out = Unscoped;
+}
+
+impl<S: Merge<InJoinWith<E>>, E> Merge<InJoinWith<E>> for Agg<S> {
+    type Out = Agg<Merged<S, InJoinWith<E>>>;
+}
+
+impl<E, S> Merge<Agg<S>> for InJoinWith<E>
+where
+    InJoinWith<E>: Merge<S>,
+{
+    type Out = Agg<Merged<InJoinWith<E>, S>>;
 }
 
 impl Merge<Dynamic> for Dynamic {
@@ -338,48 +372,6 @@ impl Merge<Free> for Over {
 
 impl Merge<Unscoped> for Over {
     type Out = Unscoped;
-}
-
-impl<V, S: Merge<T>, T> Merge<Out<V, T>> for Out<V, S> {
-    type Out = Out<V, Merged<S, T>>;
-}
-
-impl<V, S> Merge<Free> for Out<V, S> {
-    type Out = Out<V, S>;
-}
-
-impl<V, S> Merge<Unscoped> for Out<V, S> {
-    type Out = Unscoped;
-}
-
-impl<V, S: Merge<Agg<T>>, T> Merge<Agg<T>> for Out<V, S> {
-    type Out = Out<V, Merged<S, Agg<T>>>;
-}
-
-impl<V, S: Merge<E>, E: Relation> Merge<E> for Out<V, S> {
-    type Out = Out<V, Merged<S, E>>;
-}
-
-impl<V, S: Merge<InJoin>> Merge<InJoin> for Out<V, S> {
-    type Out = Out<V, Merged<S, InJoin>>;
-}
-
-impl<V, S, T> Merge<Out<V, S>> for Agg<T>
-where
-    Agg<T>: Merge<S>,
-{
-    type Out = Out<V, Merged<Agg<T>, S>>;
-}
-
-impl<V, S, E: Relation + Merge<S>> Merge<Out<V, S>> for E {
-    type Out = Out<V, Merged<E, S>>;
-}
-
-impl<V, S> Merge<Out<V, S>> for InJoin
-where
-    InJoin: Merge<S>,
-{
-    type Out = Out<V, Merged<InJoin, S>>;
 }
 
 #[cfg(test)]

@@ -135,12 +135,22 @@ pub fn derive_updatable(input: TokenStream) -> TokenStream {
 ///
 /// Without `entity = Type`, the rows are the return type's: an entity, or
 /// a `#[derive(Model)]` struct, whose joins and aggregates the query reads
-/// as `select::<Model>()` does. A path names a field through the model's
-/// joins (`customer::manager::name`), and rustc checks each step as a
-/// field access. A path with a type in it names a table: the base or a
-/// global join without an alias, found by type (`Order::placed`, also a
-/// column the model has no field for; on an entity's rows, the entity's
-/// own `User::email`). `having` takes the model's aggregate fields:
+/// as `select::<Model>()` does. The qualifier of `path::column` is read by
+/// its spelling, as Rust spells fields and types:
+///
+/// - **every segment in lower case** (or starting with `_`): a walk
+///   through the model's handles, one joined field or alias per step
+///   (`customer::manager::name`), lowered to field accesses that rustc
+///   checks;
+/// - **anything else**, a segment that starts with a capital, `crate::`,
+///   `self::`, `super::` or a leading `::`: a type, naming a table, the base
+///   or a global join without an alias, found by type (`Order::placed`,
+///   `crate::schema::Order::placed`; also a column the model has no field
+///   for; on an entity's rows, the entity's own `User::email`).
+///
+/// A table spelled in lower case, or a field in upper case, is read the
+/// other way, and rustc reports the field or the type it can't find.
+/// `having` takes the model's aggregate fields:
 ///
 /// ```ignore
 /// #[query(filter = customer::manager::name == $boss, order_by = when desc)]
@@ -426,7 +436,11 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
 ///   }
 ///   ```
 ///   A condition reads the sources joined up to its own: a table or an
-///   alias joined later fails to compile.
+///   alias joined later fails to compile. A joined field's condition that
+///   walks into the field's own nested joins (`boss::manager::id` in
+///   `boss`'s) reads a source joined after it, and fails at run time,
+///   before the query reaches the database, with
+///   `RenderError::UnknownSource`.
 /// - `select::<Model>()` returns a `ModelSelect`, whose `filter`, `having`
 ///   and `order_by` closures receive the model's handles: `o.when`,
 ///   `o.customer.name`, an alias's `o.order.id`, an aggregate's `o.lines`.

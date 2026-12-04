@@ -13,4 +13,7 @@ fn crowded() -> Vec<Book>;
 #[query(inner_join = Author on Author::id == Book::author_id, order_by = count() desc)]
 fn by_count() -> Vec<(Book, Author)>;
 
+#[query(inner_join = Author on Author::id == Book::author_id, having = count() > 1)]
+fn crowded_pairs() -> Vec<(Book, Author)>;
+
 fn main() {}
