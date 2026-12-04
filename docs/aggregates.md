@@ -149,7 +149,9 @@ An aggregate struct pages like rows: `.page(page).paged()` returns a
 keys that fix every grouping key. A key fixes a grouping key by being it,
 or by determining it: a grouped primary key fixes the other columns of its
 table, and a child's reference fixes the parent it joins. A sort key may be
-an aggregate, read in `HAVING` (see `docs/filters.md`).
+an aggregate, read in `HAVING` (see `docs/filters.md`). In `#[query]` keys
+that don't are a compile error; a builder's query is refused with
+`CursorError::NotUnique` when it is built.
 
 ## `#[query]`
 

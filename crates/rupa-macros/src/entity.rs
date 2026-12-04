@@ -426,6 +426,7 @@ fn relation(
             name: &name,
             through: &f.name,
             target,
+            columns: quote!(&[#column]),
             check: quote_spanned! {span=>
                 fn check<F: #ms::RefersTo<<#target as #ms::Referenced>::Id>>() {}
                 let _ = check::<#ty>;
@@ -449,13 +450,14 @@ fn relation(
 }
 
 /// A declared relation of an entity onto `target`: its accessor `name`, the
-/// fields it goes `through` (for the docs), the type check of those fields,
-/// and the `ON` conditions joining forward (`new` holds the reference) and in
-/// reverse (`earlier` holds it).
+/// fields it goes `through` (for the docs) and their `columns`, the type
+/// check of those fields, and the `ON` conditions joining forward (`new`
+/// holds the reference) and in reverse (`earlier` holds it).
 pub(crate) struct Relation<'a> {
     pub(crate) name: &'a Ident,
     pub(crate) through: &'a str,
     pub(crate) target: &'a syn::Path,
+    pub(crate) columns: TokenStream,
     pub(crate) check: TokenStream,
     pub(crate) forward: TokenStream,
     pub(crate) reverse: TokenStream,
@@ -474,6 +476,7 @@ pub(crate) fn relation_items(
         name,
         through,
         target,
+        columns,
         check,
         forward,
         reverse,
@@ -490,6 +493,15 @@ pub(crate) fn relation_items(
         const _: () = {
             #check
         };
+
+        impl #ms::RelationKey for #marker {
+            const EDGE: #ms::RelationEdge = #ms::RelationEdge::new(
+                <#ident as #ms::Relation>::TABLE,
+                #columns,
+                <#target as #ms::Relation>::TABLE,
+                <#target as #ms::Relation>::ID_COLUMNS,
+            );
+        }
 
         impl #ms::JoinTo<#target, #ms::Fwd, #marker> for #ident {
             fn on(new: #ms::SourceId, earlier: #ms::SourceId) -> #ms::ExprNode {

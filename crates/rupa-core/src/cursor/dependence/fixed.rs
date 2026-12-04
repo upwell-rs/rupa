@@ -1,7 +1,7 @@
 //! The closure of what sort keys fix under a select's join conditions,
 //! in `const` code over buffers its caller owns.
 
-use super::shape::{JoinShape, Side, SourceColumn, same};
+use super::shape::{JoinShape, On, Side, SourceColumn, same};
 use crate::cursor::SourceKeys;
 
 /// A fixed column, in [`Fixed`]'s buffer. Generated code's; not public
@@ -32,7 +32,8 @@ pub(crate) struct Fixed<'a, 'b> {
     rows: &'b mut [bool],
     pins: &'b mut [FixedColumn<'a>],
     len: usize,
-    /// Whether the outcome is known: the buffers were large enough.
+    /// Whether the outcome is known: no join is [`JoinShape::unknown`]
+    /// and the buffers were large enough.
     complete: bool,
 }
 
@@ -45,7 +46,13 @@ impl<'a, 'b> Fixed<'a, 'b> {
         rows: &'b mut [bool],
         pins: &'b mut [FixedColumn<'a>],
     ) -> Self {
-        let complete = rows.len() == joins.len() + 1;
+        let mut complete = rows.len() == joins.len() + 1;
+        let mut j = 0;
+
+        while j < joins.len() {
+            complete &= !matches!(joins[j].on, On::Unknown);
+            j += 1;
+        }
 
         Self {
             sources,
@@ -217,7 +224,10 @@ impl<'a, 'b> Fixed<'a, 'b> {
 
         let join = &self.joins[n - 1];
 
-        join.left && self.reads_fixed(n, join) && self.keyed(n, Some(join))
+        join.left
+            && !matches!(join.on, On::Unknown)
+            && self.reads_fixed(n, join)
+            && self.keyed(n, Some(join))
     }
 
     /// Whether every column `join`'s condition reads of a source other

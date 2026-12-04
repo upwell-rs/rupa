@@ -180,6 +180,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let mut reads = Vec::new();
     let mut handles = Vec::new();
     let mut field_keys = Vec::new();
+    let mut kinds = Vec::new();
 
     for (k, part) in parts.iter().enumerate() {
         let fi = part.ident;
@@ -228,6 +229,27 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
             })
             .unwrap_or_default();
 
+        kinds.push(match (&part.kind, &part.target) {
+            (Kind::Key | Kind::Column, Some(target)) => {
+                let entity = &target.entity;
+                let at = match &target.at {
+                    Some(n) => quote!(#ms::Option::Some(#n)),
+                    None => quote!(#ms::Option::None),
+                };
+                let make = match part.kind {
+                    Kind::Key => quote!(grouped),
+                    _ => quote!(determined),
+                };
+
+                quote!(#ms::GroupField::#make(
+                    #name,
+                    <#entity as #ms::Relation>::TABLE,
+                    #column.name(),
+                    #at,
+                ))
+            }
+            _ => quote!(#ms::GroupField::aggregate(#name)),
+        });
         handles.push(quote! {
             #[doc = #doc]
             #vis const #handle: #ms::Expr<#ty, #ms::Out<Self>> =
@@ -281,6 +303,8 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         }
 
         impl #ms::FromRow for #ident {
+            const ROW_KIND: #ms::RowKind = #ms::RowKind::Groups(&[#(#kinds),*]);
+
             #[allow(unused_assignments, reason = "the last field's width is not needed")]
             fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
                 let mut index = 0usize;

@@ -52,6 +52,16 @@ pub(super) enum On<'a> {
         equalities: &'a [(Side<'a>, Side<'a>)],
         reads: &'a [SourceColumn<'a>],
     },
+    /// A declared relation: `columns` of source `holder` equal `keys` of
+    /// source `target`, pairwise.
+    Relation {
+        holder: u16,
+        columns: &'a [&'a str],
+        target: u16,
+        keys: &'a [&'a str],
+    },
+    /// A condition compile time cannot see.
+    Unknown,
 }
 
 impl<'a> JoinShape<'a> {
@@ -68,11 +78,29 @@ impl<'a> JoinShape<'a> {
         }
     }
 
+    /// A join whose condition compile time cannot see: a cursor over it is
+    /// checked when the query is built.
+    pub const fn unknown(left: bool) -> Self {
+        Self {
+            left,
+            on: On::Unknown,
+        }
+    }
+
     /// The `i`-th equality the condition requires.
     pub(super) const fn equality(&self, i: usize) -> Option<(Side<'a>, Side<'a>)> {
         match self.on {
             On::Condition { equalities, .. } if i < equalities.len() => Some(equalities[i]),
-            On::Condition { .. } => None,
+            On::Relation {
+                holder,
+                columns,
+                target,
+                keys,
+            } if i < columns.len() && i < keys.len() => Some((
+                Side::Column(SourceColumn::new(holder, columns[i])),
+                Side::Column(SourceColumn::new(target, keys[i])),
+            )),
+            _ => None,
         }
     }
 
@@ -80,7 +108,12 @@ impl<'a> JoinShape<'a> {
     pub(super) const fn read(&self, i: usize) -> Option<SourceColumn<'a>> {
         match self.on {
             On::Condition { reads, .. } if i < reads.len() => Some(reads[i]),
-            On::Condition { .. } => None,
+            On::Relation { .. } => match self.equality(i / 2) {
+                Some((Side::Column(column), _)) if i.is_multiple_of(2) => Some(column),
+                Some((_, Side::Column(key))) => Some(key),
+                _ => None,
+            },
+            _ => None,
         }
     }
 }
