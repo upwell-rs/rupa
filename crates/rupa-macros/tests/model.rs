@@ -75,6 +75,20 @@ pub struct Summary {
     reviewer: Option<User>,
 }
 
+rupa::table!(
+    /// A table whose every column may be `NULL`: no presence column.
+    pub Notes = "notes" {
+        note: Option<String>,
+    }
+);
+
+/// A public model of a table with no presence column, never left-joined.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = Notes)]
+pub struct NoteText {
+    note: Option<String>,
+}
+
 /// A model of a `table!` marker.
 #[derive(Debug, Clone, PartialEq, Model)]
 #[model(entity = Accounts)]
@@ -228,4 +242,18 @@ fn a_row_decodes_into_nested_parts() {
     };
 
     assert_eq!(Summary::from_row(&row).expect("a summary"), expected);
+}
+
+#[test]
+fn a_model_of_a_table_without_a_presence_column_builds() {
+    use rupa::__macro_support::{Part, Plan, ResultError, Row, SourceId};
+
+    let presence: fn(&mut Plan, SourceId) = <NoteText as Part>::presence;
+    let present: fn(&dyn Row, usize) -> Result<bool, ResultError> = <NoteText as Part>::present;
+
+    let _ = (presence, present);
+    assert_eq!(
+        sql(&select::<NoteText>().all()),
+        r#"SELECT "note" FROM "notes""#
+    );
 }
