@@ -183,8 +183,10 @@ impl<V, R, S: Sources> AggregateBuilder<V, R, S> {
     /// [`after`](Self::after) cursor, and the cursor of the next page. See
     /// [`cursor`](crate::cursor).
     ///
-    /// The sort keys are fields of `V` and must hold every grouping key,
-    /// which tells any two groups apart; they may sort by aggregates too,
+    /// The sort keys are fields of `V` and must fix every grouping key,
+    /// which tells any two groups apart: hold it, or determine it as a
+    /// column of a source whose key they hold or reach through a join (see
+    /// [`cursor`](crate::cursor)). They may sort by aggregates too,
     /// and the condition on the position then goes in `HAVING`. If they
     /// don't, or the cursor is not one of this query, the query fails with
     /// [`ResultError::Cursor`](crate::ResultError::Cursor) before it runs.
@@ -194,7 +196,7 @@ impl<V, R, S: Sources> AggregateBuilder<V, R, S> {
     {
         let after = self.after.take();
         let select = self.grouped::<M>();
-        let keyset = Keyset::of_groups(&select, V::FIELDS, V::FIELD_KEYS);
+        let keyset = Keyset::of_groups(&select, S::KEYS, V::FIELDS, V::FIELD_KEYS);
 
         cursor_page(select, after, keyset)
     }

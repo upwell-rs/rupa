@@ -105,7 +105,10 @@ its table's whole primary key (`TableRef::primary_key`). See
   `COUNT(*) OVER ()` reads, counted by a second statement past the end
   (`Query::finish`, `exec::Step`). `cursor` holds `Cursor`,
   `CursorPage` and `CursorError`: a keyset page and the opaque position after
-  its last row, checked against the query's sort keys before it runs.
+  its last row, checked against the query's sort keys before it runs. Sort
+  keys must tell rows apart; over a join, a source whose unique key a join
+  condition equates with fixed values (a child's referenced parent) needs no
+  key of its own.
 - `aggregate` holds the typed aggregate functions and `AggregateBuilder`;
   `ir::grouping` checks where aggregates stand and what a grouped select
   reads.

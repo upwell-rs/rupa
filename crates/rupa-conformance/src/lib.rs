@@ -292,6 +292,8 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_cursor_pages_over_a_join,
         case_cursor_pages_of_a_merged_struct,
         case_cursor_pages_over_groups,
+        case_cursor_pages_of_a_child_by_its_key_alone,
+        case_child_key_pages_are_stable_under_inserts,
         case_cursors_without_every_key_are_refused,
         case_count_rows_and_values,
         case_grouped_aggregates_and_having,

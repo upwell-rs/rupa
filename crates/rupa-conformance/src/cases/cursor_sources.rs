@@ -1,6 +1,7 @@
 //! Keyset cursor pages over joins and groups: sort keys from any source, a
-//! left join's `NULL`s, a merged struct that doesn't read its keys, and
-//! groups sorted by an aggregate, whose cursor condition goes in `HAVING`.
+//! left join's `NULL`s, a merged struct that doesn't read its keys, groups
+//! sorted by an aggregate, whose cursor condition goes in `HAVING`, and a
+//! child's key alone paging it joined with the parent it references.
 //!
 //! Items 1 apple, 2 banana, 3 cherry, 4 date; reviews 10 (apple, 5 stars),
 //! 11 (apple, 2 stars) and 12 (cherry, 4 stars).
@@ -38,6 +39,27 @@ pub struct ReviewsPerName {
     limit = 2
 )]
 fn reviewed_items(after: Option<&Cursor>) -> CursorPage<(Item, Review)>;
+
+/// Reviews per item, grouped by the review's reference and the item's
+/// name, which the reference determines through the join.
+#[derive(Debug, PartialEq, rupa::Aggregate)]
+pub struct ReviewsPerItem {
+    #[group_by(Review::ITEM_ID)]
+    item: i64,
+    #[group_by(Item::NAME)]
+    name: String,
+    #[count(Review::ID)]
+    reviews: i64,
+}
+
+#[query(
+    entity = Review,
+    inner_join = Item,
+    order_by = Review::id desc,
+    after = $after,
+    limit = 2
+)]
+fn reviews_of_items(after: Option<&Cursor>) -> CursorPage<(Review, Item)>;
 
 #[query(
     entity = Item,
@@ -217,8 +239,114 @@ pub async fn case_cursor_pages_over_groups<E: Executor>(e: &E) {
     );
 }
 
-/// Sort keys that miss a source's key, or a grouping key, don't tell every
-/// row apart, so the query is refused before it runs.
+/// A review's key fixes the item it references, so a review joined with
+/// its item pages by the review's key alone, inner or left, from the
+/// builder, a declared query and a group whose item name the review's
+/// reference determines.
+pub async fn case_cursor_pages_of_a_child_by_its_key_alone<E: Executor>(e: &E) {
+    crate::joins::seed(e).await;
+
+    let inner = |after: Option<&Cursor>| {
+        select::<Review>()
+            .join::<Item>()
+            .inner()
+            .order_by(|(review, _)| review.col(Review::ID).asc())
+            .after(after)
+            .limit(2)
+            .cursor_page()
+    };
+    let left = |after: Option<&Cursor>| {
+        select::<Review>()
+            .join::<Item>()
+            .left()
+            .order_by(|(review, _)| review.col(Review::STARS).desc())
+            .order_by(|(review, _)| review.col(Review::ID).asc())
+            .after(after)
+            .limit(2)
+            .cursor_page()
+    };
+    let per_item = |after: Option<&Cursor>| {
+        select::<Review>()
+            .join::<Item>()
+            .inner()
+            .aggregate::<ReviewsPerItem>()
+            .order_by(ReviewsPerItem::ITEM.desc())
+            .after(after)
+            .limit(1)
+            .cursor_page()
+    };
+
+    assert_eq!(
+        walk(e, inner, |(review, item)| (review.id, item.id)).await,
+        [vec![(10, 1), (11, 1)], vec![(12, 3)]]
+    );
+    assert_eq!(
+        walk(e, left, |row: &(Review, Option<Item>)| (
+            row.0.id,
+            row.1.as_ref().map(|item| item.id)
+        ))
+        .await,
+        [vec![(10, Some(1)), (12, Some(3))], vec![(11, Some(1))]]
+    );
+    assert_eq!(
+        walk(e, reviews_of_items, |(review, item)| (review.id, item.id)).await,
+        [vec![(12, 3), (11, 1)], vec![(10, 1)]]
+    );
+    assert_eq!(
+        walk(e, per_item, |row| (row.item, row.name.clone(), row.reviews)).await,
+        [[(3, "cherry".to_owned(), 1)], [(1, "apple".to_owned(), 2)]]
+    );
+}
+
+/// Pages by a child's key alone stay put when rows are inserted on both
+/// sides of the cursor: the next page starts after the last row read,
+/// skips the new row before it and reads the one after it.
+pub async fn case_child_key_pages_are_stable_under_inserts<E: Executor>(e: &E) {
+    crate::joins::seed(e).await;
+
+    let page = |after: Option<&Cursor>| {
+        select::<Review>()
+            .join::<Item>()
+            .inner()
+            .order_by(|(review, _)| review.col(Review::ID).asc())
+            .after(after)
+            .limit(2)
+            .cursor_page()
+    };
+    let ids = |page: &CursorPage<(Review, Item)>| -> Vec<(i64, i64)> {
+        page.items
+            .iter()
+            .map(|(review, item)| (review.id, item.id))
+            .collect()
+    };
+    let review = |id, item_id| Review {
+        id,
+        item_id,
+        stars: 3,
+        comment: None,
+    };
+    let first = page(None).execute(e).await.expect("the first page");
+
+    insert::<Review>()
+        .values(&[review(5, 2), review(13, 4)])
+        .affected()
+        .execute(e)
+        .await
+        .expect("insert around the cursor");
+
+    let second = page(first.next.as_ref())
+        .execute(e)
+        .await
+        .expect("the second page");
+
+    assert_eq!(ids(&first), [(10, 1), (11, 1)]);
+    assert_eq!(ids(&second), [(12, 3), (13, 4)]);
+    assert_eq!(second.next, None);
+}
+
+/// Sort keys that miss a source's key, or a grouping key, and that the
+/// joins don't make up for, don't tell every row apart, so the query is
+/// refused before it runs. An item's key fixes none of its reviews.
 pub async fn case_cursors_without_every_key_are_refused<E: Executor>(e: &E) {
     crate::joins::seed(e).await;
 
@@ -231,6 +359,15 @@ pub async fn case_cursors_without_every_key_are_refused<E: Executor>(e: &E) {
         .execute(e)
         .await
         .expect_err("the reviews' key is missing");
+    let inner = select::<Item>()
+        .join::<Review>()
+        .inner()
+        .order_by(|(item, _)| item.col(Item::ID).asc())
+        .limit(2)
+        .cursor_page()
+        .execute(e)
+        .await
+        .expect_err("an item's key fixes none of its reviews");
     let grouped = select::<Item>()
         .join::<Review>()
         .left()
@@ -242,7 +379,7 @@ pub async fn case_cursors_without_every_key_are_refused<E: Executor>(e: &E) {
         .await
         .expect_err("the grouping key is missing");
 
-    for error in [joined, grouped] {
+    for error in [joined, inner, grouped] {
         assert!(
             matches!(
                 error.result_error(),

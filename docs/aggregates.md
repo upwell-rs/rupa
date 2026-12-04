@@ -146,8 +146,10 @@ select::<Book>()
 An aggregate struct pages like rows: `.page(page).paged()` returns a
 `Paged<V>` whose total counts groups, and
 `.after(cursor).limit(n).cursor_page()` a keyset page of groups, sorted by
-keys that hold every grouping key; a sort key may be an aggregate, read in
-`HAVING` (see `docs/filters.md`).
+keys that fix every grouping key. A key fixes a grouping key by being it,
+or by determining it: a grouped primary key fixes the other columns of its
+table, and a child's reference fixes the parent it joins. A sort key may be
+an aggregate, read in `HAVING` (see `docs/filters.md`).
 
 ## `#[query]`
 

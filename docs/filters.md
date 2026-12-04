@@ -234,15 +234,47 @@ parameters, never written into SQL.
 
 The `order_by` keys must hold the primary key or a unique key whose columns
 are `NOT NULL`, so no two rows share a position. In `#[query]` over one
-entity that is a compile error; otherwise the query is refused before it
-runs with `CursorError::NotUnique`. JSON columns cannot be sort keys of a
+entity that is a compile error. Otherwise, as with joins and groups below,
+the query is refused when it is built, before it runs, with
+`CursorError::NotUnique`. JSON columns cannot be sort keys of a
 cursor.
 
 A join pages by cursor too. Its keys are columns of any source, and must
-hold such a key of every source: a joined row is one row of each (or
-`NULL`s where a left join found none), so together those keys tell any two
-apart. A left-joined key is nullable. A `#[derive(Joined)]` struct needn't
-read its keys: a key it lacks is selected after its fields.
+fix the row of every source: a joined row is one row of each (or `NULL`s
+where a left join found none), so together those rows tell any two apart.
+A left-joined key is nullable. A `#[derive(Joined)]` struct needn't read
+its keys: a key it lacks is selected after its fields.
+
+The keys fix a source's row when they hold its primary key or a unique key
+of `NOT NULL` columns, or when a join condition equates such a key with
+values that are fixed (functional dependence). A child joined to the parent
+its foreign key references, through a declared relation or an `on` that
+equates the reference with the parent's key, therefore pages by the
+child's key alone:
+
+```rust
+let page = select::<Review>()
+    .join::<Item>()
+    .inner()
+    .order_by(|(review, _)| review.col(Review::ID).asc())
+    .after(cursor.as_ref())
+    .limit(20)
+    .cursor_page();
+```
+
+- An `INNER JOIN` and a `LEFT JOIN` both qualify. Each child row meets at
+  most one parent row, because the parent's key is unique. A left join
+  then adds a single row of `NULL`s where nothing matches, never a second
+  row. A left join's condition must read only fixed columns of the earlier
+  sources, so whether it matches is fixed as well.
+- Dependence follows chains: a chapter's key fixes its book, and the
+  book's reference fixes its author.
+- It never runs from a parent to its children. `Item ⋈ Review` sorted by
+  the item's key alone is refused, as an item has many reviews. The item's
+  key with a review's key, or with a key unique within the item (a unique
+  `(item_id, n)`), is enough.
+- An inner join that equates a nullable unique key counts too, since
+  `NULL` never equals anything.
 
 ```rust
 let page = select::<Item>()
@@ -257,8 +289,11 @@ let page = select::<Item>()
 ```
 
 Groups page by cursor over the fields of their `#[derive(Aggregate)]`
-struct. The keys must hold every grouping key, as the groups' values of
-those are what tells them apart. A key may be an aggregate; then the
+struct. The keys must fix every grouping key, as the groups' values of
+those are what tells them apart. A grouping key is fixed when it is a sort
+key, or a column of a source the sort keys fix as above. For example,
+groups by a review's `item_id` and the joined item's name sort by
+`item_id` alone. A key may be an aggregate; then the
 condition after the cursor reads it, and goes in `HAVING` with the query's
 own `having`, instead of `WHERE`.
 
