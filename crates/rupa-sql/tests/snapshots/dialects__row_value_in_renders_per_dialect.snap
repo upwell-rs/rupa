@@ -1,0 +1,10 @@
+---
+source: crates/rupa-sql/tests/dialects.rs
+expression: "out.join(\"\\n\")"
+---
+SELECT "id" FROM "app"."users" WHERE ("id", "email") IN (($1, $2), ($3, $4))
+SELECT "id" FROM "app"."users" WHERE FALSE
+SELECT `id` FROM `app`.`users` WHERE (`id`, `email`) IN ((?, ?), (?, ?))
+SELECT `id` FROM `app`.`users` WHERE FALSE
+SELECT "id" FROM "app"."users" WHERE ("id", "email") IN (VALUES (?, ?), (?, ?))
+SELECT "id" FROM "app"."users" WHERE FALSE

@@ -215,6 +215,10 @@ fn reads(node: &ExprNode, column: &str) -> bool {
         ExprNode::RowCompare { left, right, .. } => {
             left.iter().chain(right).any(|e| reads(e, column))
         }
+        ExprNode::RowIn { left, rows } => left
+            .iter()
+            .chain(rows.iter().flatten())
+            .any(|e| reads(e, column)),
         ExprNode::Call(_, args) => args.iter().any(|e| reads(e, column)),
         ExprNode::Dsl(call) => call.args.iter().any(|e| reads(e, column)),
         ExprNode::Aggregate(aggregate) => aggregate.arg.expr().is_some_and(|e| reads(e, column)),

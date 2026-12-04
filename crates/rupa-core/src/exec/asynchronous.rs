@@ -94,13 +94,18 @@ async fn run_buffered<E: Executor + ?Sized, R: QueryResult + Send>(
 
     let outcome = engine.execute(query.statement(), query.expect()).await?;
 
-    match query.finish(outcome)? {
-        Step::Done(result) => Ok(result),
-        Step::Then(pending) => {
-            let count = pending.query();
-            let outcome = engine.execute(count.statement(), count.expect()).await?;
+    let mut step = query.finish(outcome)?;
 
-            Ok(pending.resume(outcome)?)
+    loop {
+        match step {
+            Step::Done(result) => return Ok(result),
+            Step::Then(pending) => {
+                let outcome = engine
+                    .execute(pending.statement(), pending.expect())
+                    .await?;
+
+                step = pending.resume(outcome)?;
+            }
         }
     }
 }

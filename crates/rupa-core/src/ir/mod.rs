@@ -455,6 +455,16 @@ pub enum ExprNode {
         /// The right row, as long as the left one.
         right: Vec<ExprNode>,
     },
+    /// A row-value `IN`, `(a, b) IN ((1, 2), (3, 4))`: whether the row
+    /// `left` equals one of `rows`, each as long as it; `FALSE` when there
+    /// is none. SQLite writes the rows as a `VALUES` list. What loading a
+    /// relation over a composite key filters its rows with.
+    RowIn {
+        /// The tested row.
+        left: Vec<ExprNode>,
+        /// The candidate rows.
+        rows: Vec<Vec<ExprNode>>,
+    },
     /// Path into a JSON column. `as_text` selects a text result (`->>`) over JSON (`->`).
     JsonPath {
         /// The JSON column.

@@ -108,6 +108,15 @@ impl Encoder<'_> {
                 self.nodes(left, depth);
                 self.nodes(right, depth);
             }
+            ExprNode::RowIn { left, rows } => {
+                self.str("row-in");
+                self.nodes(left, depth);
+                self.len(rows.len());
+
+                for row in rows {
+                    self.nodes(row, depth);
+                }
+            }
             ExprNode::JsonPath {
                 column,
                 path,

@@ -250,3 +250,41 @@ fn bounded_text_casts_render_per_dialect() {
 
     insta::assert_snapshot!(out.join("\n\n"));
 }
+
+/// A row-value `IN`: a list of rows on PostgreSQL and MySQL, a `VALUES`
+/// list on SQLite, and `FALSE` over no rows.
+#[test]
+fn row_value_in_renders_per_dialect() {
+    use rupa_core::ir::{ColumnRef, ExprNode, SourceId, Statement};
+    use rupa_core::value::Value;
+
+    let column = |name| ExprNode::Column(ColumnRef::of(SourceId(0), name));
+    let row = |a, b| {
+        vec![
+            ExprNode::Param(Value::I64(a)),
+            ExprNode::Param(Value::I64(b)),
+        ]
+    };
+    let filtered = |rows: Vec<Vec<ExprNode>>| {
+        let Statement::Select(mut select) = select::<User>().all().into_statement() else {
+            unreachable!("a select");
+        };
+
+        select.projection.truncate(1);
+        select.filter = Some(ExprNode::RowIn {
+            left: vec![column("id"), column("email")],
+            rows,
+        });
+        Statement::Select(select)
+    };
+    let full = filtered(vec![row(1, 2), row(3, 4)]);
+    let empty = filtered(Vec::new());
+    let dialects: [&dyn Dialect; 3] = [&rupa_core::Postgres, &MySql, &Sqlite];
+
+    let out: Vec<String> = dialects
+        .iter()
+        .flat_map(|d| [&full, &empty].map(|s| rupa_sql::render(s, *d).expect("renders").sql))
+        .collect();
+
+    insta::assert_snapshot!(out.join("\n"));
+}

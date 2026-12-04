@@ -35,10 +35,12 @@ fn precedence(node: &ExprNode) -> u8 {
             SubqueryKind::Exists | SubqueryKind::Scalar(_) => prec::ATOM,
         },
         ExprNode::In { list, .. } if list.is_empty() => prec::ATOM,
+        ExprNode::RowIn { rows, .. } if rows.is_empty() => prec::ATOM,
         ExprNode::Binary(..)
         | ExprNode::Unary(..)
         | ExprNode::In { .. }
         | ExprNode::RowCompare { .. }
+        | ExprNode::RowIn { .. }
         | ExprNode::RawOp(..) => prec::CMP,
         ExprNode::JsonPath { .. } => prec::JSON_OP,
         ExprNode::Column(_)
@@ -176,6 +178,22 @@ impl Writer<'_> {
                 self.sql
                     .push_str(if *negated { " NOT IN " } else { " IN " });
                 self.list(list)?;
+            }
+            ExprNode::RowIn { rows, .. } if rows.is_empty() => self.sql.push_str("FALSE"),
+            ExprNode::RowIn { left, rows } => {
+                self.list(left)?;
+                self.sql.push_str(" IN (");
+                self.syntax.row_list_open(&mut self.sql);
+
+                for (n, row) in rows.iter().enumerate() {
+                    if n > 0 {
+                        self.sql.push_str(", ");
+                    }
+
+                    self.list(row)?;
+                }
+
+                self.sql.push(')');
             }
             ExprNode::RowCompare { op, left, right } => {
                 self.list(left)?;
