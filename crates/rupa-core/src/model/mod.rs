@@ -1,0 +1,44 @@
+//! Models: what a query reads.
+//!
+//! An [`Entity`](crate::Entity) is a table you work with; a [`Model`] is
+//! what you read. Every entity is the trivial model (all its own columns),
+//! so `select::<User>()` starts a [`SelectBuilder`](crate::builder::SelectBuilder).
+//! A `#[derive(Model)]` struct reads columns of its base table, columns of
+//! tables joined for it, and whole entities or nested models joined to
+//! one of its fields, in one `SELECT`; `select::<Summary>()` starts a
+//! [`ModelSelect`].
+//!
+//! ```ignore
+//! #[derive(Model)]
+//! #[model(entity = Order, left_join = Coupon)]
+//! struct OrderSummary {
+//!     id: i64,                                       // Order's `id` column
+//!     #[from(Coupon::code)] coupon: Option<String>,  // a column of the global join
+//!     #[inner_join] customer: CustomerBrief,         // a nested model, by the declared relation
+//!     #[left_join(via = Order::reviewer)] reviewer: Option<User>,
+//! }
+//!
+//! let rows = select::<OrderSummary>()
+//!     .filter(|o| o.customer.name.eq("Ada"))
+//!     .order_by(|o| o.id.desc())
+//!     .all()
+//!     .execute(&db)?;
+//! ```
+//!
+//! Each model has a hidden handle struct with one field per column field,
+//! joined field and aliased join, which the builder's closures receive.
+
+mod column;
+mod plan;
+mod select;
+#[cfg(test)]
+mod tests;
+mod traits;
+
+pub use column::ModelColumn;
+#[doc(hidden)]
+pub use plan::{Plan, from_source, onto, onto_via, present};
+pub use select::ModelSelect;
+pub use traits::Model;
+#[doc(hidden)]
+pub use traits::{Handles, Part};

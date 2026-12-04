@@ -33,6 +33,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     column::check_handles(ident, &fields, "#[derive(Entity)]")?;
 
     let consts = fields.iter().map(|f| column::handle(&ms, ident, vis, f));
+    let handles = column::handles(&ms, ident, vis, &fields);
     let metas = fields.iter().map(|f| column::meta(&ms, f));
     let reads = fields.iter().enumerate().map(|(i, f)| {
         let (fi, handle) = (&f.ident, const_ident(&f.ident));
@@ -87,6 +88,8 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
 
             #required
         }
+
+        #handles
 
         impl #ms::FromRow for #ident {
             fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {

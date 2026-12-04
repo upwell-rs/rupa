@@ -5,6 +5,12 @@ error[E0080]: evaluation panicked: field `blob` of `T` can't be stored in a colu
   |                                 ^^^^^^ evaluation of `T::BLOB` failed here
 
 note: erroneous constant encountered
+ --> tests/ui/unstorable_field.rs:5:8
+  |
+5 | struct T { #[id] id: i64, blob: Opaque }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
  --> tests/ui/unstorable_field.rs:5:27
   |
 5 | struct T { #[id] id: i64, blob: Opaque }
