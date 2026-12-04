@@ -74,10 +74,11 @@ A plain `fn` returning `impl Iterator<Item = Result<T, E>>` (in a sync
 repository) or `impl Stream<Item = Result<T, E>>` (in an async one)
 streams its rows: `Vec<T>` items take `batches = $param` or `batches = n`,
 `Batch<N, T>` items their `N`. In the trait it returns a boxed `RepoIter`
-or `RepoStream` borrowing the receiver; `{Trait}Repo<C>`'s own method
-returns the unboxed iterator or stream. Connections, transactions and
-pools stream; on a pool the stream checks a connection out on its first
-read, and a stream holds its pool connection until it's dropped. Through
+or `RepoStream` borrowing `'rupa`, which every input lifetime of the
+method becomes (as an `async fn`'s do), so a mock's iterator may borrow
+its arguments; `{Trait}Repo<C>`'s own method returns the unboxed
+iterator or stream. Connections, transactions and pools stream; on a pool
+the stream checks a connection out on its first read, and a stream holds its pool connection until it's dropped. Through
 the trait, a connection that can't lend its portal (`Blocking`, or a sync
 connection under an async repository) yields one `TxError::CannotStream`;
 a `SingleConnection` and `Database::single` stream, holding the connection

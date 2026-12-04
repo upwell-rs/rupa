@@ -98,7 +98,8 @@ impl<I: Iterator + Unpin> Stream for Ready<I> {
 
 /// A hand-written `UserRows` and `AsyncUserRows` over a `Vec`: its streamed
 /// methods return `impl Iterator` and `impl Stream`, which `#[repository]`
-/// boxes into the trait's `RepoIter` and `RepoStream`.
+/// boxes into the trait's `RepoIter` and `RepoStream`. `opened` and
+/// `matching` filter by a borrow of their `pattern` argument.
 struct FakeRows(Vec<User>);
 
 #[repository]
@@ -134,14 +135,12 @@ impl UserRows for FakeRows {
             return Err(AppError::Db(TxError::CannotStream.into()));
         }
 
-        let hits: Vec<User> = self
+        Ok(self
             .0
             .iter()
-            .filter(|u| u.email.ends_with(suffix))
+            .filter(move |u| u.email.ends_with(suffix))
             .cloned()
-            .collect();
-
-        Ok(hits.into_iter().map(Ok))
+            .map(Ok))
     }
 }
 
@@ -153,14 +152,14 @@ impl AsyncUserRows for FakeRows {
 
     fn matching(&self, pattern: &str) -> impl Stream<Item = Result<User, AppError>> {
         let suffix = pattern.trim_start_matches('%');
-        let hits: Vec<User> = self
-            .0
-            .iter()
-            .filter(|u| u.email.ends_with(suffix))
-            .cloned()
-            .collect();
 
-        Ready(hits.into_iter().map(Ok))
+        Ready(
+            self.0
+                .iter()
+                .filter(move |u| u.email.ends_with(suffix))
+                .cloned()
+                .map(Ok),
+        )
     }
 
     async fn opened(
@@ -439,6 +438,42 @@ fn a_mock_streams_from_a_vec() {
         assert_eq!(
             async_users.by_id(1).await.expect("by_id").map(|u| u.id),
             Some(1)
+        );
+    });
+}
+
+#[test]
+fn a_mock_iterator_borrows_its_str_argument() {
+    let fake = FakeRows(vec![
+        User {
+            id: 1,
+            email: "a@x".into(),
+            active: true,
+        },
+        User {
+            id: 2,
+            email: "b@y".into(),
+            active: false,
+        },
+        User {
+            id: 3,
+            email: "c@y".into(),
+            active: true,
+        },
+    ]);
+    let users: &dyn UserRows = &fake;
+    let async_users: &dyn AsyncUserRows = &fake;
+    let pattern = format!("%@{}", "y");
+
+    let opened = users.opened(&pattern).expect("opens");
+    let matching = async_users.matching(&pattern);
+
+    assert_eq!(ids(opened), [2, 3]);
+    pollster::block_on(async {
+        assert_eq!(stream_ids(matching).await, [2, 3]);
+        assert_eq!(
+            stream_ids(async_users.opened_inline(&pattern).await).await,
+            [2, 3]
         );
     });
 }

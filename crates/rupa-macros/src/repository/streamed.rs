@@ -2,13 +2,13 @@
 //! Result<X, E>>` in a sync repository, `impl Stream` in an async one.
 //!
 //! The trait declares them boxed (`RepoIter` / `RepoStream` borrowing
-//! `'rupa`, the receiver's lifetime), so it stays dyn-compatible, and it is
-//! implemented on every connection. Through the trait (`Arc<dyn Trait>`,
-//! generic code, `repo.tx(&tx)`) a streamed method reads the connection's
-//! `DynPortal`, which pools, `SingleConnection`, `Database` and
-//! `BoxExecutor` lend too; one without (`Blocking`, or a sync connection
-//! under an async repository) yields a single `TxError::CannotStream` and
-//! ends.
+//! `'rupa`, which every input lifetime is tied to), so it stays
+//! dyn-compatible, and it is implemented on every connection. Through the
+//! trait (`Arc<dyn Trait>`, generic code, `repo.tx(&tx)`) a streamed method
+//! reads the connection's `DynPortal`, which pools, `SingleConnection`,
+//! `Database` and `BoxExecutor` lend too; one without (`Blocking`, or a
+//! sync connection under an async repository) yields a single
+//! `TxError::CannotStream` and ends.
 //!
 //! A streamed method can open its result before it is read, by reading
 //! the first row; the row is decoded then and yielded first, so a decode
@@ -40,7 +40,7 @@
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{ItemTrait, ReturnType, Signature as FnSignature, TraitItem, Type};
+use syn::{ItemTrait, ReturnType, TraitItem, Type};
 
 use super::{Method, Mode, Target, emitted_signature, lifetimes, query};
 use crate::query::{Reader, streamed_return};
@@ -130,9 +130,10 @@ pub(super) fn check_reader(methods: &[Method], mode: Mode) -> syn::Result<()> {
 /// Declares each streamed method of `tr` as `fn m<'rupa>(&'rupa self, ..)
 /// -> RepoIter<'rupa, Result<X, E>>` (or `RepoStream`), wrapped in
 /// `Result<_, O>` when it opens its result, and in a `RepoFuture` when it
-/// is an `async fn`. Only the receiver of a plain `fn` is tied to
-/// `'rupa`, since the query owns its arguments once built; an `async fn`
-/// ties every input lifetime, as other `async fn`s do.
+/// is an `async fn`. Every input lifetime is tied to `'rupa`, as for an
+/// `async fn`, and as a 2024-edition `impl Trait` return captures them: a
+/// generated method's query owns its arguments, but a mock's result may
+/// borrow them.
 pub(super) fn rewrite(tr: &mut ItemTrait, methods: &[Method], ms: &TokenStream) {
     let rupa = lifetimes::rupa();
 
@@ -153,35 +154,12 @@ pub(super) fn rewrite(tr: &mut ItemTrait, methods: &[Method], ms: &TokenStream) 
             None => items,
         };
 
-        if m.is_async {
-            f.sig.asyncness = None;
-            lifetimes::unify(&mut f.sig);
-            f.sig.output = syn::parse_quote!(-> #ms::RepoFuture<#rupa, #items>);
-
-            continue;
-        }
-
-        receiver(&mut f.sig);
-        f.sig.output = syn::parse_quote!(-> #items);
+        lifetimes::unify(&mut f.sig);
+        f.sig.output = match f.sig.asyncness.take() {
+            Some(_) => syn::parse_quote!(-> #ms::RepoFuture<#rupa, #items>),
+            None => syn::parse_quote!(-> #items),
+        };
     }
-}
-
-/// Declares `'rupa` first on `sig` and borrows the receiver for it.
-pub(super) fn receiver(sig: &mut FnSignature) {
-    let rupa = lifetimes::rupa();
-
-    if let Some(syn::FnArg::Receiver(r)) = sig.inputs.first_mut() {
-        if let Some((_, lifetime)) = &mut r.reference {
-            *lifetime = Some(rupa.clone());
-        }
-
-        *r.ty = syn::parse_quote!(&#rupa Self);
-    }
-
-    sig.generics.params.insert(
-        0,
-        syn::GenericParam::Lifetime(syn::LifetimeParam::new(rupa)),
-    );
 }
 
 /// The inherent twin of streamed method `m` on `{Trait}Repo<__C>`: the

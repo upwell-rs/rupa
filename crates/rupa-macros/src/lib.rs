@@ -195,7 +195,9 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// A plain `fn` returning `impl Iterator<Item = Result<T, E>>` (sync
 /// repositories) or `impl Stream<Item = Result<T, E>>` (async ones) streams
 /// its rows, borrowing the connection; in the trait it returns a boxed
-/// `RepoIter` or `RepoStream`. Connections, transactions and pools stream:
+/// `RepoIter` or `RepoStream` borrowing `'rupa`, which every input lifetime
+/// becomes, as for an `async fn`, so a mock's iterator may borrow its
+/// arguments. Connections, transactions and pools stream:
 /// on a pool the stream checks a connection out on its first read, and a
 /// stream holds its pool connection until it's dropped. Through the trait,
 /// a connection that can't lend its portal (`Blocking`, or a sync

@@ -46,11 +46,12 @@ use crate::row::RowCursor;
 use crate::sync;
 
 /// What a sync repository trait's streamed method returns: an `Iterator`
-/// borrowing the repository for `'a`, boxed so the trait stays
-/// dyn-compatible.
+/// borrowing the repository and the arguments for `'a`, boxed so the trait
+/// stays dyn-compatible.
 ///
 /// `#[repository]` declares `fn m(&self, ..) -> impl Iterator<Item = T>`
-/// in a trait as `fn m<'rupa>(&'rupa self, ..) -> RepoIter<'rupa, T>`. A
+/// in a trait as `fn m<'rupa>(&'rupa self, ..) -> RepoIter<'rupa, T>`, with
+/// every input lifetime tied to `'rupa`. A
 /// concrete `{Trait}Repo<C>` returns the unboxed iterator from its own
 /// method of the same name instead; only calls through the trait box.
 /// Hand-written implementations and mocks declare the trait's signature and
@@ -88,7 +89,7 @@ impl<T> fmt::Debug for RepoIter<'_, T> {
 }
 
 /// What an async repository trait's streamed method returns: a `Send`
-/// `Stream` borrowing the repository for `'a`, boxed so the trait stays
+/// `Stream` borrowing the repository and the arguments for `'a`, boxed so the trait stays
 /// dyn-compatible. It is `Unpin`, so `StreamExt::next` reads it without
 /// pinning.
 ///

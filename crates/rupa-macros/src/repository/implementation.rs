@@ -10,7 +10,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Block, ImplItem, ImplItemFn, ItemImpl, ReturnType, Type};
 
-use super::{lifetimes, result_parts, streamed};
+use super::{lifetimes, result_parts};
 use crate::query::{Reader, streamed_return};
 
 /// Rewrites every `async fn` of `item` into
@@ -89,9 +89,10 @@ fn streamed(output: &ReturnType) -> Option<(Reader, Type, Option<Type>)> {
 }
 
 /// Boxes the `impl Iterator` or `impl Stream` streamed method `f` returns,
-/// as the trait declares it: only the receiver borrows for `'rupa`. One
-/// returning `Result<impl Iterator, O>` boxes the `Ok`; its body runs in a
-/// closure, so `return` and `?` keep their meaning.
+/// as the trait declares it: every input lifetime is `'rupa`, so the result
+/// may borrow the arguments as well as the receiver. One returning
+/// `Result<impl Iterator, O>` boxes the `Ok`; its body runs in a closure, so
+/// `return` and `?` keep their meaning.
 fn stream(f: &mut ImplItemFn, ms: &TokenStream) {
     let rupa = lifetimes::rupa();
     let Some((reader, item, opens)) = streamed(&f.sig.output) else {
@@ -118,5 +119,5 @@ fn stream(f: &mut ImplItemFn, ms: &TokenStream) {
             syn::parse_quote!({ #boxed::new(#block) }),
         ),
     };
-    streamed::receiver(&mut f.sig);
+    lifetimes::unify(&mut f.sig);
 }

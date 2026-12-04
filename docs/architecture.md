@@ -521,7 +521,7 @@ The expansion (`repository/streamed.rs`):
 
 | where | what a streamed method returns | on which connections |
 |---|---|---|
-| the trait | `RepoIter<'rupa, Result<T, E>>` / `RepoStream<'rupa, ..>` (`repo/stream.rs`): boxed, borrowing the receiver, so the trait stays dyn-compatible | every connection: it reads `Connection::sync_portal` / `async_portal`, and one without (`Blocking`, a sync connection under an async trait) yields one `TxError::CannotStream` |
+| the trait | `RepoIter<'rupa, Result<T, E>>` / `RepoStream<'rupa, ..>` (`repo/stream.rs`): boxed, so the trait stays dyn-compatible, and borrowing `'rupa`, which every input lifetime is tied to (as for an `async fn`, and as a 2024-edition `impl Trait` return captures them), so a mock's result may borrow its arguments | every connection: it reads `Connection::sync_portal` / `async_portal`, and one without (`Blocking`, a sync connection under an async trait) yields one `TxError::CannotStream` |
 | `{Trait}Repo<C>`'s own method of the same name | the declared `impl Iterator` / `impl Stream`, unboxed | a method-level `where C: Portal` (sync) or `C: PortalConnection` (async), so `Blocking` gets the "can't stream rows" error at the call |
 | `RepoOn`, `repo.tx(&tx)` | boxed, read through `&dyn DynPortal<M>` (`connection/portal.rs`) | any portal of the mode |
 
