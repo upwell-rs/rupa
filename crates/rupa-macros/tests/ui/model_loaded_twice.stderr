@@ -1,0 +1,5 @@
+error: `limit` given twice
+  --> tests/ui/model_loaded_twice.rs:13:50
+   |
+13 | pub struct Author { id: i64, #[loaded(limit = 2, limit = 3)] posts: Vec<Post> }
+   |                                                  ^^^^^

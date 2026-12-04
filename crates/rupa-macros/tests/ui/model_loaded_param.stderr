@@ -1,0 +1,5 @@
+error: a `#[loaded]` filter takes no parameters: compare the columns with literals
+  --> tests/ui/model_loaded_param.rs:13:58
+   |
+13 | pub struct Author { id: i64, #[loaded(filter = title == $title)] posts: Vec<Post> }
+   |                                                          ^^^^^

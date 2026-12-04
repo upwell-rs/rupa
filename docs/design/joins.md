@@ -338,7 +338,7 @@ let rows = select::<OrderSummary>()
   relation or names one with `via`.
 - **Joined fields are to-one.** The earlier table holds the reference
   (`Rev`), which also settles a self-relation's direction. Lists of
-  children are `#[loaded]` (a later slice), not joins.
+  children are `#[loaded]`, not joins.
 - **Presence.** A left-joined part is `None` when its base's key is
   `NULL`, or a table it joins inner is missing. Every join inside it
   becomes left, so a missing inner table doesn't drop the outer row.
@@ -388,6 +388,38 @@ let rows = select::<OrderSummary>()
   fails before any SQL is sent: rendering numbers the sources as it
   writes the joins, and refuses a column of one not written yet
   (`RenderError::UnknownSource`).
+- **Children are `#[loaded]`.** A `Vec<M>` field holds the rows of `M`
+  (an entity or a model) that refer to the row, an `Option<M>` field the
+  one that does (a reverse to-one): the child holds the reference
+  (`Fwd`), through the one declared relation or `via = Child::relation`.
+  They are read after the rows, one statement per field and nesting
+  level: `WHERE fk IN (..)` over the distinct keys of the rows read (a
+  row-value `IN` for a composite key; SQLite takes the rows as `VALUES`),
+  in chunks under the lowest parameter limit of every dialect. The rows'
+  select projects each field's parent-side columns after the model's own,
+  and the child's projects its link columns after its own, so neither
+  needs a field for them. Children are ordered by link, then the field's
+  `order_by`, then their key (their groups when grouped); `filter` reads
+  the child's fields and takes no `$param`; `limit = n` keeps the first
+  `n` per parent as the rows are decoded (no window function). A parent
+  without children keeps its empty `Vec` or `None`; more than one child
+  of an `Option` field is `LoadError::TooManyChildren`. Paging and keyset
+  pages apply to the rows; a cursor page's lookahead row loads nothing.
+
+  ```rust
+  #[derive(Model)]
+  #[model(entity = User)]
+  struct Author {
+      id: i64,
+      #[loaded(via = Post::author, order_by = id desc, limit = 3)]
+      latest: Vec<PostView>,           // PostView loads its own comments
+      #[loaded] profile: Option<Profile>,
+  }
+  ```
+
+  A model with loaded fields can't be streamed yet (the stream is refused
+  with `LoadError::Streamed`), nor nested in a joined field (a compile-time
+  assertion): its loads would need the keys of every joined part.
 - **`#[query]` takes the model from its return type.** Without
   `entity = ..`, `select::<T>()` is built for the return type, entity or
   model. Hidden traits (`QueryFilter`, `QueryHaving`, and the row traits

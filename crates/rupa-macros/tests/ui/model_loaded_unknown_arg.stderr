@@ -1,0 +1,5 @@
+error: expected `via = Child::relation`, `filter = <condition>`, `order_by = key` or `limit = n`
+  --> tests/ui/model_loaded_unknown_arg.rs:13:39
+   |
+13 | pub struct Author { id: i64, #[loaded(first = 1)] posts: Vec<Post> }
+   |                                       ^^^^^

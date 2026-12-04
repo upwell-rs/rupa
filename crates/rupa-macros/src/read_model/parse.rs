@@ -8,7 +8,7 @@ use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, Path, Token, Type
 
 use crate::dsl;
 use crate::model::{self, option_inner};
-use crate::query::{JoinKind, JoinOn, JoinSpec};
+use crate::query::{JoinKind, JoinOn, JoinSpec, OrderKey, parse_order_key, single_generic};
 
 /// A parsed `#[derive(Model)]` struct.
 pub(super) struct ReadModel {
@@ -56,6 +56,28 @@ pub(super) enum FieldKind {
         function: Ident,
         arg: Option<Box<FieldKind>>,
     },
+    /// `#[loaded]`: the rows of an entity or model that refer to the row,
+    /// read by one more statement.
+    Loaded(Box<Loaded>),
+}
+
+/// A `#[loaded(via = .., filter = .., order_by = .., limit = ..)]` field.
+pub(super) struct Loaded {
+    /// The attribute's path, for errors about the field.
+    pub(super) span: proc_macro2::Span,
+    /// `via = Child::relation`: the relation, when the child has several
+    /// to the model's base.
+    pub(super) via: Option<Path>,
+    /// `filter = <condition>`, over the child's fields.
+    pub(super) filter: Option<dsl::Expr>,
+    /// `order_by = key [asc|desc]`, repeatable.
+    pub(super) order_by: Vec<OrderKey>,
+    /// `limit = n`: at most `n` children per parent.
+    pub(super) limit: Option<LitInt>,
+    /// The child: the field's `Vec` or `Option` element.
+    pub(super) child: Type,
+    /// Whether the field is an `Option` (a reverse to-one).
+    pub(super) one: bool,
 }
 
 /// The aggregate attributes, each the function it calls.
@@ -88,7 +110,7 @@ impl ReadModel {
             .into_iter()
             .map(|f| {
                 let ident = f.ident.expect("a named field");
-                let (mut kind, group) = field_kind(&ident, &f.attrs)?;
+                let (mut kind, group) = field_kind(&ident, &f.attrs, &f.ty)?;
 
                 aliased(&mut kind, &joins)?;
 
@@ -216,7 +238,7 @@ fn aliased(kind: &mut FieldKind, joins: &[JoinSpec]) -> syn::Result<()> {
 }
 
 /// What the field's attributes make it, and whether it is a grouping key.
-fn field_kind(ident: &Ident, attrs: &[Attribute]) -> syn::Result<(FieldKind, bool)> {
+fn field_kind(ident: &Ident, attrs: &[Attribute], ty: &Type) -> syn::Result<(FieldKind, bool)> {
     let mut kind = None;
 
     for attr in attrs {
@@ -230,6 +252,8 @@ fn field_kind(ident: &Ident, attrs: &[Attribute]) -> syn::Result<(FieldKind, boo
             (field_join(attr, JoinKind::Inner)?, false)
         } else if path.is_ident("left_join") {
             (field_join(attr, JoinKind::Left)?, false)
+        } else if path.is_ident("loaded") {
+            (FieldKind::Loaded(Box::new(loaded(attr, ty)?)), false)
         } else if path.is_ident("count") && bare {
             let function = Ident::new("count_all", path.span());
 
@@ -262,7 +286,8 @@ fn field_kind(ident: &Ident, attrs: &[Attribute]) -> syn::Result<(FieldKind, boo
             return Err(syn::Error::new_spanned(
                 attr,
                 "a field reads one thing: a column (`#[from(..)]`, `#[group_by(..)]`), an aggregate \
-                 (`#[count]`, `#[sum(..)]`, ..) or a join (`#[inner_join]`, `#[left_join]`)",
+                 (`#[count]`, `#[sum(..)]`, ..), a join (`#[inner_join]`, `#[left_join]`) or \
+                 related rows (`#[loaded]`)",
             ));
         }
 
@@ -357,6 +382,76 @@ fn field_join(attr: &Attribute, kind: JoinKind) -> syn::Result<FieldKind> {
     }
 
     Ok(FieldKind::Join { kind, on })
+}
+
+/// `#[loaded]`, with `(via = Child::relation, filter = <condition>,
+/// order_by = key [asc|desc], limit = n)`, on a `Vec<M>` or `Option<M>`.
+fn loaded(attr: &Attribute, ty: &Type) -> syn::Result<Loaded> {
+    let (child, one) = match (single_generic(ty, "Vec"), option_inner(ty)) {
+        (Some(child), _) => (child.clone(), false),
+        (None, Some(child)) => (child.clone(), true),
+        (None, None) => {
+            return Err(syn::Error::new_spanned(
+                ty,
+                "a `#[loaded]` field holds the rows that refer to this one: `Vec<M>`, or \
+                 `Option<M>` when at most one does",
+            ));
+        }
+    };
+    let mut spec = Loaded {
+        span: attr.path().span(),
+        via: None,
+        filter: None,
+        order_by: Vec::new(),
+        limit: None,
+        child,
+        one,
+    };
+
+    if matches!(attr.meta, syn::Meta::Path(_)) {
+        return Ok(spec);
+    }
+
+    attr.parse_args_with(|input: ParseStream| {
+        while !input.is_empty() {
+            let key: Ident = input.parse()?;
+
+            input.parse::<Token![=]>()?;
+
+            let twice = match key.to_string().as_str() {
+                "via" => spec
+                    .via
+                    .replace(input.call(Path::parse_mod_style)?)
+                    .is_some(),
+                "filter" => spec.filter.replace(dsl::parse_expr(input)?).is_some(),
+                "order_by" => {
+                    spec.order_by.push(parse_order_key(input)?);
+
+                    false
+                }
+                "limit" => spec.limit.replace(input.parse()?).is_some(),
+                _ => {
+                    return Err(syn::Error::new(
+                        key.span(),
+                        "expected `via = Child::relation`, `filter = <condition>`, \
+                         `order_by = key` or `limit = n`",
+                    ));
+                }
+            };
+
+            if twice {
+                return Err(syn::Error::new(key.span(), format!("`{key}` given twice")));
+            }
+
+            if !input.is_empty() {
+                input.parse::<Token![,]>()?;
+            }
+        }
+
+        Ok(())
+    })?;
+
+    Ok(spec)
 }
 
 /// `source = N`: the source position, when the table is a source twice.

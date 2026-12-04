@@ -9,7 +9,7 @@ help: the trait `JoinTo<User, _, _>` is not implemented for `Order`
    |
  7 | pub struct Order { #[id] id: i64, user_id: i64 }
    | ^^^^^^^^^^^^^^^^
-   = note: declare one with `#[column(references = ..)]`, or give the condition: `inner_join_on` / `left_join_on`
+   = note: declare one with `#[column(references = ..)]` on the referring column; a join can give its condition instead: `inner_join_on` / `left_join_on`, or `on = ..` on a model's joined field
    = help: the following other types implement trait `JoinOnto<J, P, D, R>`:
              `(Src<E, 0>,)` implements `JoinOnto<J, At<0>, D, R>`
              `(S0, Src<E, 1>)` implements `JoinOnto<J, At<1>, D, R>`

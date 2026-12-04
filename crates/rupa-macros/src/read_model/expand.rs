@@ -15,9 +15,9 @@ use syn::Type;
 use syn::spanned::Spanned;
 
 use crate::model::option_inner;
-use crate::query::{Ctx, Fields, JoinKind, JoinOn, JoinSpec, ModelScope, respan};
+use crate::query::{Ctx, Fields, JoinKind, JoinOn, JoinSpec, ModelScope, order_key, respan};
 
-use super::parse::{FieldKind, ModelField, ReadModel};
+use super::parse::{FieldKind, Loaded, ModelField, ReadModel};
 
 /// The parameters of the generated functions, and the one local they
 /// bind, all `Span::mixed_site()`: a join condition, written by the user
@@ -56,6 +56,7 @@ struct Emitted {
     widths: Vec<TokenStream>,
     presence: Vec<TokenStream>,
     checks: Vec<TokenStream>,
+    loads: Vec<TokenStream>,
 }
 
 impl ReadModel {
@@ -108,10 +109,16 @@ impl ReadModel {
             widths,
             presence,
             checks,
+            loads,
         } = out;
         let globals = Literal::u16_unsuffixed(self.joins.len() as u16);
         let (presence_plan, present, present_const) = self.presence();
         let tables = self.tables();
+        let loads = (!loads.is_empty()).then(|| {
+            quote! {
+                const LOADS: &'static [&'static dyn #ms::LoadField<Self>] = &[#(#loads,)*];
+            }
+        });
 
         Ok(quote! {
             const _: () = {
@@ -139,6 +146,7 @@ impl ReadModel {
                     const WIDTH: usize = 0 #(+ #widths)*;
                     const PRESENCE: usize = 1 #(+ #presence)*;
                     const PRESENT: () = #present_const;
+                    #loads
 
                     #[allow(unused_variables, reason = "a model without fields reads no source")]
                     fn fields(#base: #ms::SourceId) -> #handles {
@@ -382,6 +390,13 @@ impl ReadModel {
                     });
                 }
 
+                out.checks.push(quote_spanned! {ty.span()=>
+                    const _: () = ::core::assert!(
+                        <#part as #ms::Part>::LOADS.is_empty(),
+                        "a joined field's model has `#[loaded]` fields, which load only for the rows a query returns",
+                    );
+                });
+
                 out.members.push(quote_spanned! {ident.span()=>
                     #vis #ident: <#part as #ms::Part>::Fields
                 });
@@ -416,7 +431,105 @@ impl ReadModel {
                     quote!(<#part as #ms::Part>::WIDTH)
                 }
             }
+            FieldKind::Loaded(spec) => {
+                self.loaded(field, spec, out)?;
+
+                quote!(0)
+            }
         })
+    }
+
+    /// A `#[loaded]` field: decoded empty, then filled by [`Part::LOADS`]
+    /// with the children its relation, filter and order select.
+    fn loaded(&self, field: &ModelField, spec: &Loaded, out: &mut Emitted) -> syn::Result<()> {
+        let ms = &self.ms;
+        let base = &self.base;
+        let ident = &field.ident;
+        let Loaded {
+            span,
+            via,
+            filter,
+            order_by,
+            limit,
+            child,
+            one,
+        } = spec;
+        let link = match via {
+            Some(rel) => quote_spanned! {rel.span()=>
+                #ms::link_via::<<#child as #ms::Part>::Base, #base, _>(#rel())
+            },
+            None => quote_spanned! {*span=>
+                #ms::link::<<#child as #ms::Part>::Base, #base, _>()
+            },
+        };
+        let mut ctx = Ctx {
+            ms,
+            fields: Fields::Entity(child),
+            params: None,
+            used: BTreeSet::new(),
+            output: None,
+            paths: true,
+            params_refused: Some(
+                "a `#[loaded]` filter takes no parameters: compare the columns with literals",
+            ),
+        };
+        let mut rows = quote_spanned!(child.span()=> #ms::select::<#child>());
+
+        if let Some(filter) = filter {
+            let cond = ctx.cond(filter)?;
+
+            rows = quote!(#ms::QueryFilter::query_filter(#rows, #cond));
+        }
+
+        ctx.output = Some(quote!(#child));
+        rows = quote!(<#child as #ms::RowsOf<_>>::rows(#rows));
+
+        for key in order_by {
+            let column = order_key(&mut ctx, key)?;
+            let dir = match key.desc {
+                true => quote!(desc),
+                false => quote!(asc),
+            };
+
+            rows = quote_spanned! {key.field.span()=>
+                #ms::SortRows::sort_rows(#rows, {
+                    #[allow(unused_imports)]
+                    use #ms::ExprOps as _;
+                    #column.#dir()
+                })
+            };
+        }
+
+        let limit = match limit {
+            Some(n) => quote_spanned!(n.span()=> #ms::Option::Some(#n)),
+            None => quote!(#ms::Option::None),
+        };
+        let (parent, children) = (
+            Ident::new("parent", Span::mixed_site()),
+            Ident::new("children", Span::mixed_site()),
+        );
+        let place = match one {
+            true => quote!(#ms::one_child(#children)?),
+            false => quote!(#children),
+        };
+
+        out.reads.push(quote_spanned! {ident.span()=>
+            #ident: ::core::default::Default::default()
+        });
+        out.loads.push(quote_spanned! {*span=>
+            &#ms::Loaded::<Self, #child>::new(
+                || #link,
+                || -> #ms::Query<#ms::Vec<#child>> { #ms::FinishRows::<#child>::finish(#rows) },
+                #limit,
+                |#parent: &mut Self, #children: #ms::Vec<#child>| {
+                    #parent.#ident = #place;
+
+                    #ms::Result::Ok(())
+                },
+            )
+        });
+
+        Ok(())
     }
 
     /// The table, column and source of a `Base` or `From` kind; `admits`
@@ -450,7 +563,7 @@ impl ReadModel {
 
                 (quote!(#table), column, quote!(#base))
             }
-            FieldKind::Join { .. } | FieldKind::Aggregate { .. } => {
+            FieldKind::Join { .. } | FieldKind::Aggregate { .. } | FieldKind::Loaded(_) => {
                 unreachable!("only a column field names a column")
             }
         }
@@ -523,6 +636,7 @@ impl ReadModel {
                     used: BTreeSet::new(),
                     output: None,
                     paths: false,
+                    params_refused: None,
                 };
                 let span = cond.span();
                 let cond = ctx.cond(cond)?;

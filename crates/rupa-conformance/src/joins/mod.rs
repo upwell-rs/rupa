@@ -2,6 +2,7 @@
 //! items 2 and 4 have none.
 
 mod declared;
+mod loaded;
 mod models;
 
 use rupa::core::{InJoin, Src};
@@ -9,6 +10,7 @@ use rupa::core::{InJoin, Src};
 use super::*;
 
 pub use declared::*;
+pub use loaded::*;
 pub use models::*;
 
 pub(super) async fn seed<E: Executor>(e: &E) {

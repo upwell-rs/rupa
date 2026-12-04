@@ -1,0 +1,13 @@
+---
+source: crates/rupa-macros/tests/loaded.rs
+expression: "[all, none, pg, sqlite].concat().join(\"\\n\")"
+---
+SELECT "id", "name", "id", "id", "id" FROM "users" ORDER BY "id" ASC -- []
+SELECT "id", "title", "id", "author_id" FROM "posts" WHERE "author_id" IN ($1, $2) ORDER BY "author_id" ASC, "id" DESC -- [I64(1), I64(2)]
+SELECT "id", "author_id", "editor_id", "title", "editor_id" FROM "posts" WHERE "title" <> $1 AND "editor_id" IN ($2, $3) ORDER BY "editor_id" ASC, "id" ASC -- [Text("draft"), I64(1), I64(2)]
+SELECT "id", "user_id", "bio", "user_id" FROM "profiles" WHERE "user_id" IN ($1, $2) ORDER BY "user_id" ASC, "id" ASC -- [I64(1), I64(2)]
+SELECT "id", "name", "id", "id", "id" FROM "users" ORDER BY "id" ASC -- []
+SELECT "stack", "key", "stack", "key" FROM "items" -- []
+SELECT "id", "item_stack", "item_key", "item_stack", "item_key" FROM "revisions" WHERE ("item_stack", "item_key") IN (($1, $2)) ORDER BY "item_stack" ASC, "item_key" ASC, "id" ASC -- [I64(1), I64(2)]
+SELECT "stack", "key", "stack", "key" FROM "items" -- []
+SELECT "id", "item_stack", "item_key", "item_stack", "item_key" FROM "revisions" WHERE ("item_stack", "item_key") IN (VALUES (?, ?)) ORDER BY "item_stack" ASC NULLS LAST, "item_key" ASC NULLS LAST, "id" ASC NULLS LAST -- [I64(1), I64(2)]

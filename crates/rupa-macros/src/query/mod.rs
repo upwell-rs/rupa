@@ -200,6 +200,7 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
             used: BTreeSet::new(),
             output: None,
             paths: true,
+            params_refused: None,
         };
         let mut b = quote!(#ms::select::<#entity>());
 
