@@ -17,6 +17,8 @@ use crate::connection::PortalConnection;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::connection::{DynMode, DynPortal};
 use crate::error::DatabaseError;
+#[cfg(feature = "sync")]
+use crate::error::ResultError;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::error::TxError;
 #[cfg(feature = "async")]
@@ -28,8 +30,10 @@ use crate::exec::ExecuteRows;
 use crate::exec::Immediate;
 #[cfg(feature = "sync")]
 use crate::fetch::Decode;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::fetch::Peeked;
 #[cfg(feature = "async")]
-use crate::fetch::{DecodeStream, Peek, Peeked};
+use crate::fetch::{DecodeStream, Peek};
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::fetch::{Fetch, Rows};
 #[cfg(any(feature = "sync", feature = "async"))]
@@ -37,14 +41,17 @@ use crate::portal::parts;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::query::Query;
 #[cfg(feature = "sync")]
+use crate::row::RowCursor;
+#[cfg(feature = "sync")]
 use crate::sync;
 
 /// What a sync repository trait's streamed method returns: an `Iterator`
-/// borrowing the repository for `'a`, boxed so the trait stays
-/// dyn-compatible.
+/// borrowing the repository and the arguments for `'a`, boxed so the trait
+/// stays dyn-compatible.
 ///
 /// `#[repository]` declares `fn m(&self, ..) -> impl Iterator<Item = T>`
-/// in a trait as `fn m<'rupa>(&'rupa self, ..) -> RepoIter<'rupa, T>`. A
+/// in a trait as `fn m<'rupa>(&'rupa self, ..) -> RepoIter<'rupa, T>`, with
+/// every input lifetime tied to `'rupa`. A
 /// concrete `{Trait}Repo<C>` returns the unboxed iterator from its own
 /// method of the same name instead; only calls through the trait box.
 /// Hand-written implementations and mocks declare the trait's signature and
@@ -82,7 +89,7 @@ impl<T> fmt::Debug for RepoIter<'_, T> {
 }
 
 /// What an async repository trait's streamed method returns: a `Send`
-/// `Stream` borrowing the repository for `'a`, boxed so the trait stays
+/// `Stream` borrowing the repository and the arguments for `'a`, boxed so the trait stays
 /// dyn-compatible. It is `Unpin`, so `StreamExt::next` reads it without
 /// pinning.
 ///
@@ -229,6 +236,40 @@ where
     opened(connection.stream(query)).await
 }
 
+/// Opens `query` on a connection of either mode by reading its first
+/// row: what an async repository's `async fn` returning a bare
+/// `impl Stream` awaits. An error opening the result is its only item. Not
+/// public API.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub async fn open_stream_inline<'c, C, T, E>(
+    connection: &'c C,
+    query: Query<Rows<T>>,
+) -> ErrInto<Peeked<C::Items<'c, T>, Result<T, C::Error>>, E>
+where
+    C: PortalConnection + ?Sized,
+    T: Fetch + 'c,
+{
+    ErrInto::new(Peeked::open_inline(connection.stream(query)).await)
+}
+
+/// [`open_stream_inline`] on a borrowed async portal, through the trait.
+/// Without a portal the only item is [`TxError::CannotStream`]. Not public
+/// API.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub async fn open_stream_inline_dyn<'c, T, E>(
+    portal: Option<&'c dyn DynPortal<Awaited>>,
+    query: Query<Rows<T>>,
+) -> ErrInto<DynOpened<'c, T>, E>
+where
+    T: Fetch + 'c,
+{
+    let batch = query.batch();
+
+    ErrInto::new(Peeked::open_inline(DecodeStream::new(open(portal, query), batch)).await)
+}
+
 /// Opens `query` on a borrowed async portal by reading its first row: what
 /// an async repository trait's `async fn` streamed method awaits through
 /// the trait. Without a portal it fails with [`TxError::CannotStream`]. Not
@@ -298,6 +339,60 @@ where
     let batch = query.batch();
 
     ErrInto::new(Decode::new(open(portal, query), batch))
+}
+
+/// Opens `query` on a sync portal at once, by reading its first row: what a
+/// sync repository's streamed method returning `Result<impl Iterator, O>`
+/// runs. An error opening the result is the `Err`, as `O`. Not public API.
+#[cfg(feature = "sync")]
+#[doc(hidden)]
+pub fn open_rows<'c, C, T, E, O>(
+    connection: &'c C,
+    query: Query<Rows<T>>,
+) -> Result<OpenedRows<C::Cursor<'c>, T, C::Error, E>, O>
+where
+    C: sync::Portal + ?Sized,
+    T: Fetch + 'c,
+    O: From<DatabaseError>,
+{
+    opened_now(query.execute(connection))
+}
+
+/// [`open_rows`] on a borrowed sync portal, through the trait. Without a
+/// portal it fails with [`TxError::CannotStream`]. Not public API.
+#[cfg(feature = "sync")]
+#[doc(hidden)]
+pub fn open_rows_dyn<'c, T, E, O>(
+    portal: Option<&'c dyn DynPortal<Immediate>>,
+    query: Query<Rows<T>>,
+) -> Result<OpenedRows<<Immediate as DynMode>::Cursor<'c>, T, DatabaseError, E>, O>
+where
+    T: Fetch + 'c,
+    O: From<DatabaseError>,
+{
+    let batch = query.batch();
+
+    opened_now(Decode::new(open(portal, query), batch))
+}
+
+/// What [`open_rows`] returns: the rows of cursor `C`, decoded into `T`,
+/// the first of them already read, with errors `F` converted into `E`.
+#[cfg(feature = "sync")]
+type OpenedRows<C, T, F, E> = ErrInto<Peeked<Decode<C, T, F>, Result<T, F>>, E>;
+
+/// Opens `items` at once, converting the error it fails to open with into
+/// `O`.
+#[cfg(feature = "sync")]
+fn opened_now<C, T, F, E, O>(items: Decode<C, T, F>) -> Result<OpenedRows<C, T, F, E>, O>
+where
+    C: RowCursor,
+    T: Fetch,
+    F: ExecError + From<C::Error> + From<ResultError>,
+    O: From<DatabaseError>,
+{
+    Peeked::open_now(items)
+        .map(ErrInto::new)
+        .map_err(|e| O::from(e.into_error()))
 }
 
 /// Streams `query` on a borrowed async portal: what an async repository

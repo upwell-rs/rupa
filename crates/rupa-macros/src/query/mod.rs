@@ -382,6 +382,8 @@ pub fn query_fn(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream
             "`#[query]` applies to a function declaration without a body: `fn name(args) -> R;`",
         )
     })?;
+    refuse_opened(&item.sig.output)?;
+
     let sig_info = Signature::from_sig(&item.sig, &attr)?;
     let body = query_body(&ms, &attr, &sig_info)?;
     let syn::ForeignItemFn {
@@ -404,6 +406,30 @@ pub fn query_fn(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream
             #body
         }
     })
+}
+
+/// Refuses a free query function returning `Result<impl Iterator, E>` or
+/// `Result<impl Stream, E>`: it builds a `Query` and runs nothing, so it
+/// has no result to open.
+fn refuse_opened(output: &ReturnType) -> syn::Result<()> {
+    let ReturnType::Type(_, ret) = output else {
+        return Ok(());
+    };
+    let Some((items, _)) = crate::repository::result_parts(ret) else {
+        return Ok(());
+    };
+    let Some((reader, _)) = streamed_return(&items) else {
+        return Ok(());
+    };
+
+    Err(syn::Error::new_spanned(
+        ret,
+        format!(
+            "a `#[query]` function builds a `Query` and runs nothing, so it has no result \
+             to open: return the bare `impl {}`, or open it from a repository method",
+            reader.name()
+        ),
+    ))
 }
 
 /// The DSL function paths called in `attr`, for availability bounds.

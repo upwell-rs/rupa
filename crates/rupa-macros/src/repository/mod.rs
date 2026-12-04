@@ -21,13 +21,14 @@
 //! - **Streams.** A plain `fn` returning `impl Iterator<Item = Result<T, E>>`
 //!   (sync repositories) or `impl Stream<Item = Result<T, E>>` (async ones)
 //!   reads its rows as the caller goes, borrowing the connection; `Vec<T>`
-//!   items take `batches = ..`, `Batch<N, T>` items their `N`. An async
-//!   repository's `async fn` returning `Result<impl Stream<..>, E>` opens
-//!   the result when awaited, so errors opening it come back from the
-//!   `.await`. On a
-//!   connection that doesn't stream (`Blocking`), the unboxed inherent
-//!   method doesn't compile, and the trait's yields one `CannotStream`
-//!   error (see `streamed`).
+//!   items take `batches = ..`, `Batch<N, T>` items their `N`. A method
+//!   can open the result before it is read: a sync `fn` returning
+//!   `Result<impl Iterator<..>, E>` when called, an async repository's
+//!   `async fn` returning `Result<impl Stream<..>, E>` or a bare
+//!   `impl Stream<..>` when awaited, so errors opening it are the `Err`
+//!   (or, bare, the first item). On a connection that doesn't stream
+//!   (`Blocking`), the unboxed inherent method doesn't compile, and the
+//!   trait's yields one `CannotStream` error (see `streamed`).
 //!
 //! Every repository trait is dyn-compatible: an `async fn` is declared as
 //! `fn m<'rupa>(&'rupa self, ..) -> RepoFuture<'rupa, Result<R, E>>`, with
@@ -74,8 +75,9 @@ struct Method {
     /// `R` and `E` of `Result<R, E>`: of the items, for a streamed method.
     ok: Type,
     err: Type,
-    /// `O` of a streamed `async fn`'s `Result<impl Stream<..>, O>`: what
-    /// awaiting it fails with when the result can't be opened.
+    /// `O` of a streamed method's `Result<impl Iterator<..>, O>` or
+    /// `Result<impl Stream<..>, O>`: what calling or awaiting it fails with
+    /// when the result can't be opened.
     opens: Option<Type>,
 }
 
@@ -175,7 +177,7 @@ impl Mode {
 }
 
 /// `R` and `E` of a `Result<R, E>` type.
-fn result_parts(ty: &Type) -> Option<(Type, Type)> {
+pub(crate) fn result_parts(ty: &Type) -> Option<(Type, Type)> {
     let Type::Path(p) = ty else { return None };
     let last = p.path.segments.last()?;
 
@@ -283,7 +285,7 @@ fn take_method(f: &mut TraitItemFn) -> syn::Result<Option<Method>> {
     }) = streamed::parts(f, ret)?
     {
         return Ok(Some(Method {
-            is_async: opens.is_some(),
+            is_async: f.sig.asyncness.is_some(),
             stream: Some(reader),
             ok,
             err,
@@ -326,8 +328,8 @@ fn collect_methods(tr: &mut ItemTrait) -> syn::Result<Vec<Method>> {
 
 /// Rejects plain `fn` methods without the `sync` feature, async methods
 /// without the `async` feature, and a plain `fn` beside an `async fn`: an
-/// async repository never blocks. A streamed method is a plain `fn` in
-/// either mode.
+/// async repository never blocks. A streamed method may be a plain `fn`
+/// in either mode (`streamed::check_reader` checks its reader).
 fn check_methods(ident: &syn::Ident, methods: &[Method], mode: Mode) -> syn::Result<()> {
     if mode == Mode::Sync {
         if !cfg!(feature = "sync") {

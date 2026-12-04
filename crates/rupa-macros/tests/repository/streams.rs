@@ -1,7 +1,8 @@
 //! Streamed repository methods: the unboxed twins on a concrete repository,
 //! the boxed trait methods, erased executors, single connections, a sync
 //! connection under an async trait (one `CannotStream` error through the
-//! trait), and mocks.
+//! trait), methods that open their result when called or awaited, and
+//! mocks.
 
 use std::future::poll_fn;
 use std::iter;
@@ -29,6 +30,12 @@ pub trait UserRows {
 
     #[query(order_by = id)]
     fn in_pairs(&self) -> impl Iterator<Item = Result<Batch<2, User>, AppError>>;
+
+    #[query(filter = email like $pattern, order_by = id)]
+    fn opened(
+        &self,
+        pattern: &str,
+    ) -> Result<impl Iterator<Item = Result<User, AppError>>, AppError>;
 }
 
 #[repository]
@@ -44,6 +51,9 @@ pub trait AsyncUserRows: Send + Sync {
         &self,
         pattern: &str,
     ) -> Result<impl Stream<Item = Result<User, AppError>>, AppError>;
+
+    #[query(filter = email like $pattern, order_by = id)]
+    async fn opened_inline(&self, pattern: &str) -> impl Stream<Item = Result<User, AppError>>;
 }
 
 fn ids(users: impl IntoIterator<Item = Result<User, AppError>>) -> Vec<i64> {
@@ -88,7 +98,8 @@ impl<I: Iterator + Unpin> Stream for Ready<I> {
 
 /// A hand-written `UserRows` and `AsyncUserRows` over a `Vec`: its streamed
 /// methods return `impl Iterator` and `impl Stream`, which `#[repository]`
-/// boxes into the trait's `RepoIter` and `RepoStream`.
+/// boxes into the trait's `RepoIter` and `RepoStream`. `opened` and
+/// `matching` filter by a borrow of their `pattern` argument.
 struct FakeRows(Vec<User>);
 
 #[repository]
@@ -113,6 +124,24 @@ impl UserRows for FakeRows {
     fn in_pairs(&self) -> impl Iterator<Item = Result<Batch<2, User>, AppError>> {
         iter::empty()
     }
+
+    fn opened(
+        &self,
+        pattern: &str,
+    ) -> Result<impl Iterator<Item = Result<User, AppError>>, AppError> {
+        let suffix = pattern.trim_start_matches('%');
+
+        if suffix.is_empty() {
+            return Err(AppError::Db(TxError::CannotStream.into()));
+        }
+
+        Ok(self
+            .0
+            .iter()
+            .filter(move |u| u.email.ends_with(suffix))
+            .cloned()
+            .map(Ok))
+    }
 }
 
 #[repository]
@@ -123,14 +152,14 @@ impl AsyncUserRows for FakeRows {
 
     fn matching(&self, pattern: &str) -> impl Stream<Item = Result<User, AppError>> {
         let suffix = pattern.trim_start_matches('%');
-        let hits: Vec<User> = self
-            .0
-            .iter()
-            .filter(|u| u.email.ends_with(suffix))
-            .cloned()
-            .collect();
 
-        Ready(hits.into_iter().map(Ok))
+        Ready(
+            self.0
+                .iter()
+                .filter(move |u| u.email.ends_with(suffix))
+                .cloned()
+                .map(Ok),
+        )
     }
 
     async fn opened(
@@ -138,6 +167,10 @@ impl AsyncUserRows for FakeRows {
         pattern: &str,
     ) -> Result<impl Stream<Item = Result<User, AppError>>, AppError> {
         Ok(self.matching(pattern))
+    }
+
+    async fn opened_inline(&self, pattern: &str) -> impl Stream<Item = Result<User, AppError>> {
+        self.matching(pattern)
     }
 }
 
@@ -307,6 +340,63 @@ fn an_awaited_stream_that_cannot_open_fails_at_the_await() {
     });
 }
 
+/// A sync streamed method returning `Result<impl Iterator, E>` opens its
+/// result when called: unboxed and through the trait, with an empty result
+/// `Ok` and empty, and an error opening it (`Busy`, beside an open result)
+/// the `Err`.
+#[test]
+fn an_opened_iterator_opens_when_called() {
+    let db = user_db();
+    let users = UserRowsRepo::new(&db);
+    let dynamic: &dyn UserRows = &users;
+
+    assert_eq!(ids(users.opened("%@x").expect("opens")), [1, 2, 3]);
+    assert_eq!(ids(dynamic.opened("%@x").expect("opens")), [1, 2, 3]);
+    assert!(ids(dynamic.opened("%z%").expect("an empty result opens")).is_empty());
+
+    let mut open = users.opened("%@x").expect("opens");
+
+    assert_eq!(open.next().map(|u| u.expect("a row").id), Some(1));
+
+    let Err(AppError::Db(error)) = dynamic.opened("%@x") else {
+        panic!("expected the open error from the call");
+    };
+
+    assert!(format!("{error:?}").contains("Busy"), "{error:?}");
+    assert_eq!(ids(open), [2, 3]);
+}
+
+/// An `async fn` returning a bare `impl Stream` opens its result at the
+/// `.await`; with no `Result`, an error opening it is the only item.
+#[test]
+fn an_awaited_bare_stream_yields_its_open_error_as_its_only_item() {
+    let awaited = async_user_db();
+    let on_awaited = AsyncUserRowsRepo::new(&awaited);
+    let injected: Arc<dyn AsyncUserRows> =
+        <dyn AsyncUserRows>::over(Arc::new(Database::single(async_user_db())));
+    let sync: Arc<dyn AsyncUserRows> = <dyn AsyncUserRows>::over(Arc::new(user_db()));
+
+    pollster::block_on(async {
+        assert_eq!(
+            stream_ids(on_awaited.opened_inline("%@x").await).await,
+            [1, 2, 3]
+        );
+        assert_eq!(
+            stream_ids(injected.opened_inline("%@x").await).await,
+            [1, 2, 3]
+        );
+        assert!(
+            stream_ids(injected.opened_inline("%z%").await)
+                .await
+                .is_empty()
+        );
+
+        let cannot = drain(sync.opened_inline("%").await).await;
+
+        assert!(refused(&cannot), "{cannot:?}");
+    });
+}
+
 #[test]
 fn a_mock_streams_from_a_vec() {
     let fake = FakeRows(vec![
@@ -333,6 +423,8 @@ fn a_mock_streams_from_a_vec() {
     assert_eq!(ids(users.each()), [1, 2]);
     assert_eq!(batches, [2]);
     assert_eq!(users.in_pairs().count(), 0);
+    assert_eq!(ids(users.opened("%@y").expect("opens")), [2]);
+    assert!(matches!(users.opened("%"), Err(AppError::Db(_))));
     pollster::block_on(async {
         assert_eq!(stream_ids(async_users.matching("%@y")).await, [2]);
         assert_eq!(
@@ -340,8 +432,48 @@ fn a_mock_streams_from_a_vec() {
             [2]
         );
         assert_eq!(
+            stream_ids(async_users.opened_inline("%@y").await).await,
+            [2]
+        );
+        assert_eq!(
             async_users.by_id(1).await.expect("by_id").map(|u| u.id),
             Some(1)
+        );
+    });
+}
+
+#[test]
+fn a_mock_iterator_borrows_its_str_argument() {
+    let fake = FakeRows(vec![
+        User {
+            id: 1,
+            email: "a@x".into(),
+            active: true,
+        },
+        User {
+            id: 2,
+            email: "b@y".into(),
+            active: false,
+        },
+        User {
+            id: 3,
+            email: "c@y".into(),
+            active: true,
+        },
+    ]);
+    let users: &dyn UserRows = &fake;
+    let async_users: &dyn AsyncUserRows = &fake;
+    let pattern = format!("%@{}", "y");
+
+    let opened = users.opened(&pattern).expect("opens");
+    let matching = async_users.matching(&pattern);
+
+    assert_eq!(ids(opened), [2, 3]);
+    pollster::block_on(async {
+        assert_eq!(stream_ids(matching).await, [2, 3]);
+        assert_eq!(
+            stream_ids(async_users.opened_inline(&pattern).await).await,
+            [2, 3]
         );
     });
 }

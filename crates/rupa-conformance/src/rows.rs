@@ -4,8 +4,9 @@
 //! ones that need no transaction run on pools too
 //! ([`run_pool_rows`](crate::run_pool_rows)), and most run on one shared
 //! connection ([`run_single_rows`](crate::run_single_rows)), with the
-//! [`single`] case. [`opened`] holds the async cases for repository
-//! streams opened by awaiting them.
+//! [`single`] case. [`opened`] holds the cases for repository streams
+//! opened before they are read: by awaiting them, or, in a sync
+//! repository, by calling them.
 //!
 //! [`SyncHarness`]: crate::SyncHarness
 //! [`Harness`]: crate::Harness

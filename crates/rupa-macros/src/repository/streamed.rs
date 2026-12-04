@@ -2,22 +2,35 @@
 //! Result<X, E>>` in a sync repository, `impl Stream` in an async one.
 //!
 //! The trait declares them boxed (`RepoIter` / `RepoStream` borrowing
-//! `'rupa`, the receiver's lifetime), so it stays dyn-compatible, and it is
-//! implemented on every connection. Through the trait (`Arc<dyn Trait>`,
-//! generic code, `repo.tx(&tx)`) a streamed method reads the connection's
-//! `DynPortal`, which pools, `SingleConnection`, `Database` and
-//! `BoxExecutor` lend too; one without (`Blocking`, or a sync connection
-//! under an async repository) yields a single `TxError::CannotStream` and
-//! ends.
+//! `'rupa`, which every input lifetime is tied to), so it stays
+//! dyn-compatible, and it is implemented on every connection. Through the
+//! trait (`Arc<dyn Trait>`, generic code, `repo.tx(&tx)`) a streamed method
+//! reads the connection's `DynPortal`, which pools, `SingleConnection`,
+//! `Database` and `BoxExecutor` lend too; one without (`Blocking`, or a
+//! sync connection under an async repository) yields a single
+//! `TxError::CannotStream` and ends.
 //!
-//! An async repository's `async fn m(&self, ..) -> Result<impl Stream<Item =
-//! Result<X, E>>, O>` opens its result when awaited: the trait declares it
-//! `fn m<'rupa>(..) -> RepoFuture<'rupa, Result<RepoStream<'rupa, ..>, O>>`
-//! (every input lifetime `'rupa`, as for other `async fn`s), and the await
-//! reads the first row (`open_stream`, `open_stream_dyn`), so an error
-//! opening the result (`Busy`, a statement or checkout error,
-//! `CannotStream`) is the `Err`. The row is decoded then and yielded
-//! first; a decode error stays an item.
+//! A streamed method can open its result before it is read, by reading
+//! the first row; the row is decoded then and yielded first, so a decode
+//! error stays an item:
+//!
+//! - An async repository's `async fn m(&self, ..) -> Result<impl
+//!   Stream<Item = Result<X, E>>, O>` opens it when awaited: the trait
+//!   declares `fn m<'rupa>(..) -> RepoFuture<'rupa, Result<RepoStream<'rupa,
+//!   ..>, O>>` (every input lifetime `'rupa`, as for other `async fn`s),
+//!   and an error opening the result (`Busy`, a statement or checkout
+//!   error, `CannotStream`) is the `Err` (`open_stream`, `open_stream_dyn`).
+//! - `async fn m(&self, ..) -> impl Stream<Item = Result<X, E>>` opens it
+//!   when awaited too, as `RepoFuture<'rupa, RepoStream<'rupa, ..>>`; with
+//!   no `Result` to carry it, an error opening the result is the stream's
+//!   only item (`open_stream_inline`, `open_stream_inline_dyn`).
+//! - A sync repository's `fn m(&self, ..) -> Result<impl Iterator<Item =
+//!   Result<X, E>>, O>` opens it when called, as `Result<RepoIter<'rupa,
+//!   ..>, O>`, with the error opening it the `Err` (`open_rows`,
+//!   `open_rows_dyn`).
+//!
+//! A plain `fn` returning `Result<impl Stream, O>` is refused: it can't
+//! read the first row without awaiting.
 //!
 //! `{Trait}Repo<C>` also has unboxed inherent twins, which exist only where
 //! `C` streams: a method-level `where C: Portal` (sync) or
@@ -27,7 +40,7 @@
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{ItemTrait, ReturnType, Signature as FnSignature, TraitItem, Type};
+use syn::{ItemTrait, ReturnType, TraitItem, Type};
 
 use super::{Method, Mode, Target, emitted_signature, lifetimes, query};
 use crate::query::{Reader, streamed_return};
@@ -40,35 +53,30 @@ pub(super) struct Parts {
     pub(super) ok: Type,
     /// `E` of its `Result<X, E>` items.
     pub(super) err: Type,
-    /// `O` of an `async fn`'s `Result<impl Stream<..>, O>`, which opens the
-    /// result when awaited.
+    /// `O` of a `Result<impl Iterator<..>, O>` or `Result<impl Stream<..>,
+    /// O>`, which opens the result when called or awaited.
     pub(super) opens: Option<Type>,
 }
 
 /// `Some` for a streamed method's return type `ret`: an `impl Iterator` or
-/// `impl Stream`, or an `async fn`'s `Result<impl Stream, O>`.
+/// `impl Stream`, or a `Result<impl Iterator, O>` / `Result<impl Stream,
+/// O>`, which opens the result before it is read.
 pub(super) fn parts(f: &syn::TraitItemFn, ret: &Type) -> syn::Result<Option<Parts>> {
-    let awaited = f
-        .sig
-        .asyncness
-        .and_then(|_| super::result_parts(ret))
-        .filter(|(stream, _)| streamed_return(stream).is_some());
-    let (ret, opens) = match &awaited {
-        Some((stream, opens)) => (stream, Some(opens.clone())),
+    let opened = super::result_parts(ret).filter(|(items, _)| streamed_return(items).is_some());
+    let (ret, opens) = match &opened {
+        Some((items, opens)) => (items, Some(opens.clone())),
         None => (ret, None),
     };
     let Some((reader, item)) = streamed_return(ret) else {
         return Ok(None);
     };
 
-    if let (Some(asyncness), None) = (f.sig.asyncness, &opens) {
+    if let (None, Some(_), Reader::Stream) = (f.sig.asyncness, &opens, reader) {
         return Err(syn::Error::new_spanned(
-            asyncness,
-            format!(
-                "a streamed `async fn` returns `Result<impl {0}<Item = Result<T, E>>, E>`, \
-                 opened when awaited; a plain `fn` returns the `impl {0}` at once",
-                reader.name()
-            ),
+            &f.sig.output,
+            "a plain `fn` can't open a `Stream`: opening it reads the first row, which awaits. \
+             In an async repository, write `async fn` to open it when awaited, or return the \
+             bare `impl Stream`, opened when it is first polled",
         ));
     }
 
@@ -120,8 +128,12 @@ pub(super) fn check_reader(methods: &[Method], mode: Mode) -> syn::Result<()> {
 }
 
 /// Declares each streamed method of `tr` as `fn m<'rupa>(&'rupa self, ..)
-/// -> RepoIter<'rupa, Result<X, E>>` (or `RepoStream`). Only the receiver
-/// is tied to `'rupa`: the query owns its arguments once built.
+/// -> RepoIter<'rupa, Result<X, E>>` (or `RepoStream`), wrapped in
+/// `Result<_, O>` when it opens its result, and in a `RepoFuture` when it
+/// is an `async fn`. Every input lifetime is tied to `'rupa`, as for an
+/// `async fn`, and as a 2024-edition `impl Trait` return captures them: a
+/// generated method's query owns its arguments, but a mock's result may
+/// borrow them.
 pub(super) fn rewrite(tr: &mut ItemTrait, methods: &[Method], ms: &TokenStream) {
     let rupa = lifetimes::rupa();
 
@@ -137,38 +149,17 @@ pub(super) fn rewrite(tr: &mut ItemTrait, methods: &[Method], ms: &TokenStream) 
             Reader::Stream => quote!(#ms::RepoStream),
         };
         let items = quote!(#boxed<#rupa, ::core::result::Result<#ok, #err>>);
+        let items = match &m.opens {
+            Some(opens) => quote!(::core::result::Result<#items, #opens>),
+            None => items,
+        };
 
-        if let Some(opens) = &m.opens {
-            f.sig.asyncness = None;
-            lifetimes::unify(&mut f.sig);
-            f.sig.output = syn::parse_quote! {
-                -> #ms::RepoFuture<#rupa, ::core::result::Result<#items, #opens>>
-            };
-
-            continue;
-        }
-
-        receiver(&mut f.sig);
-        f.sig.output = syn::parse_quote!(-> #items);
+        lifetimes::unify(&mut f.sig);
+        f.sig.output = match f.sig.asyncness.take() {
+            Some(_) => syn::parse_quote!(-> #ms::RepoFuture<#rupa, #items>),
+            None => syn::parse_quote!(-> #items),
+        };
     }
-}
-
-/// Declares `'rupa` first on `sig` and borrows the receiver for it.
-pub(super) fn receiver(sig: &mut FnSignature) {
-    let rupa = lifetimes::rupa();
-
-    if let Some(syn::FnArg::Receiver(r)) = sig.inputs.first_mut() {
-        if let Some((_, lifetime)) = &mut r.reference {
-            *lifetime = Some(rupa.clone());
-        }
-
-        *r.ty = syn::parse_quote!(&#rupa Self);
-    }
-
-    sig.generics.params.insert(
-        0,
-        syn::GenericParam::Lifetime(syn::LifetimeParam::new(rupa)),
-    );
 }
 
 /// The inherent twin of streamed method `m` on `{Trait}Repo<__C>`: the
@@ -195,34 +186,36 @@ pub(super) fn inherent_fn(
         "[`{}::{}`], returning an unboxed {what}.",
         tr.ident, sig.ident
     );
-    let body = match &m.opens {
-        Some(opens) => {
-            let stream = super::result_parts(declared)
-                .map(|(stream, _)| stream)
-                .expect("an awaited streamed method returns `Result<impl Stream, O>`");
-            let err = &m.err;
-
-            sig.output = syn::parse_quote! {
-                -> impl #ms::Future<
-                    Output = ::core::result::Result<#stream + use<#rupa, __C>, #opens>,
-                > + use<#rupa, __C>
-            };
-
-            quote! {
-                let __query = { #query };
-                #ms::open_stream::<_, _, #err, #opens>(&self.0, __query)
-            }
-        }
-        None => {
-            sig.output = syn::parse_quote!(-> #declared + use<#rupa, __C>);
-
-            quote! {
-                let __query = { #query };
-                #run(&self.0, __query)
-            }
-        }
+    let err = &m.err;
+    let items = m
+        .opens
+        .as_ref()
+        .and_then(|_| super::result_parts(declared))
+        .map_or_else(|| (**declared).clone(), |(items, _)| items);
+    let items = quote!(#items + use<#rupa, __C>);
+    let (output, open): (Type, TokenStream) = match (m.is_async, &m.opens) {
+        (true, Some(opens)) => (
+            syn::parse_quote! {
+                impl #ms::Future<Output = ::core::result::Result<#items, #opens>> + use<#rupa, __C>
+            },
+            quote!(#ms::open_stream::<_, _, #err, #opens>(&self.0, __query)),
+        ),
+        (true, None) => (
+            syn::parse_quote!(impl #ms::Future<Output = #items> + use<#rupa, __C>),
+            quote!(#ms::open_stream_inline::<_, _, #err>(&self.0, __query)),
+        ),
+        (false, Some(opens)) => (
+            syn::parse_quote!(::core::result::Result<#items, #opens>),
+            quote!(#ms::open_rows::<_, _, #err, #opens>(&self.0, __query)),
+        ),
+        (false, None) => (syn::parse_quote!(#items), quote!(#run(&self.0, __query))),
+    };
+    let body = quote! {
+        let __query = { #query };
+        #open
     };
 
+    sig.output = syn::parse_quote!(-> #output);
     sig.generics
         .make_where_clause()
         .predicates
@@ -239,7 +232,8 @@ pub(super) fn inherent_fn(
 
 /// The body of streamed method `m` in a trait implementation: the
 /// target connection's `DynPortal` streams the query, boxed. Without a
-/// portal the result is one `CannotStream` error, or, awaited, the `Err`.
+/// portal the result is one `CannotStream` error, or the `Err` of a method
+/// returning `Result<impl Iterator, O>` or `Result<impl Stream, O>`.
 pub(super) fn trait_body(
     m: &Method,
     reader: Reader,
@@ -254,24 +248,29 @@ pub(super) fn trait_body(
             quote!(#ms::DynConnection::portal_dyn(#ms::RepoOn::connection(self)))
         }
     };
-    let run = match (reader, &m.opens) {
-        (Reader::Stream, Some(opens)) => {
-            let err = &m.err;
+    let err = &m.err;
+    let run = match (reader, m.is_async, &m.opens) {
+        (Reader::Stream, true, Some(opens)) => quote! {
+            let __portal = #portal;
 
-            quote! {
-                let __portal = #portal;
+            #ms::RepoFuture::new(async move {
+                #ms::open_stream_dyn::<_, #err, #opens>(__portal, __query)
+                    .await
+                    .map(#ms::RepoStream::new)
+            })
+        },
+        (Reader::Stream, true, None) => quote! {
+            let __portal = #portal;
 
-                #ms::RepoFuture::new(async move {
-                    #ms::open_stream_dyn::<_, #err, #opens>(__portal, __query)
-                        .await
-                        .map(#ms::RepoStream::new)
-                })
-            }
-        }
-        (Reader::Iterator, _) => quote!(#ms::RepoIter::new(#ms::rows_dyn(#portal, __query))),
-        (Reader::Stream, None) => {
-            quote!(#ms::RepoStream::new(#ms::stream_dyn(#portal, __query)))
-        }
+            #ms::RepoFuture::new(async move {
+                #ms::RepoStream::new(#ms::open_stream_inline_dyn::<_, #err>(__portal, __query).await)
+            })
+        },
+        (Reader::Iterator, false, Some(opens)) => quote! {
+            #ms::open_rows_dyn::<_, #err, #opens>(#portal, __query).map(#ms::RepoIter::new)
+        },
+        (Reader::Iterator, ..) => quote!(#ms::RepoIter::new(#ms::rows_dyn(#portal, __query))),
+        (Reader::Stream, ..) => quote!(#ms::RepoStream::new(#ms::stream_dyn(#portal, __query))),
     };
 
     Ok(quote! {
