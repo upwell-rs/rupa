@@ -1,106 +1,7 @@
 use super::*;
-use crate::column::{ColumnMeta, ScalarCodec, column_meta};
 use crate::cursor::{CursorError, FieldKey, Keyset};
-use crate::entity::{Relation, UniqueKey};
-use crate::ir::{Aggregate, Direction, OrderBy, Select, TableRef};
+use crate::ir::{Aggregate, Direction, OrderBy, Select};
 use crate::value::Value;
-
-/// Authors: the parents.
-struct Author;
-
-impl Relation for Author {
-    const TABLE: TableRef = TableRef::new("authors");
-    const ID_COLUMNS: &'static [&'static str] = &["id"];
-    const COLUMNS: &'static [ColumnMeta] = &[
-        column_meta::<i64, ScalarCodec<i64>>("id", "id").primary_key(),
-        column_meta::<String, ScalarCodec<String>>("name", "name"),
-        column_meta::<Option<String>, ScalarCodec<Option<String>>>("code", "code"),
-    ];
-}
-
-/// Books: children of an author, numbered within it (unique
-/// `(author_id, seq)`), with a nullable unique `slug`.
-struct Book;
-
-impl Relation for Book {
-    const TABLE: TableRef = TableRef::new("books");
-    const ID_COLUMNS: &'static [&'static str] = &["id"];
-    const COLUMNS: &'static [ColumnMeta] = &[
-        column_meta::<i64, ScalarCodec<i64>>("id", "id").primary_key(),
-        column_meta::<i64, ScalarCodec<i64>>("author_id", "author_id"),
-        column_meta::<i32, ScalarCodec<i32>>("seq", "seq"),
-        column_meta::<Option<String>, ScalarCodec<Option<String>>>("slug", "slug"),
-    ];
-    const UNIQUE_KEYS: Option<&'static [UniqueKey]> = Some(&[
-        UniqueKey::new(&["author_id", "seq"]),
-        UniqueKey::new(&["slug"]),
-    ]);
-}
-
-/// Chapters: children of a book.
-struct Chapter;
-
-impl Relation for Chapter {
-    const TABLE: TableRef = TableRef::new("chapters");
-    const ID_COLUMNS: &'static [&'static str] = &["id"];
-    const COLUMNS: &'static [ColumnMeta] = &[
-        column_meta::<i64, ScalarCodec<i64>>("id", "id").primary_key(),
-        column_meta::<i64, ScalarCodec<i64>>("book_id", "book_id"),
-        column_meta::<Option<String>, ScalarCodec<Option<String>>>("code", "code"),
-    ];
-}
-
-fn col(source: u16, name: &'static str) -> ExprNode {
-    ExprNode::Column(ColumnRef::of(SourceId(source), name))
-}
-
-fn eq(l: ExprNode, r: ExprNode) -> ExprNode {
-    ExprNode::Binary(BinOp::Eq, Box::new(l), Box::new(r))
-}
-
-fn and(l: ExprNode, r: ExprNode) -> ExprNode {
-    ExprNode::Binary(BinOp::And, Box::new(l), Box::new(r))
-}
-
-/// `base` joined with `joins`: (kind, table, condition).
-fn from(base: TableRef, joins: Vec<(JoinKind, TableRef, ExprNode)>) -> FromClause {
-    FromClause::Join {
-        base,
-        joins: joins
-            .into_iter()
-            .map(|(kind, table, on)| Join { kind, table, on })
-            .collect(),
-    }
-}
-
-/// Whether sort keys `keys` fix every source of `from`.
-fn unique(from: &FromClause, sources: &[SourceKeys], keys: &[(u16, &'static str)]) -> bool {
-    let keys: Vec<_> = keys
-        .iter()
-        .map(|(source, name)| ColumnRef::of(SourceId(*source), name))
-        .collect();
-
-    Fixed::new(from, sources, keys.iter()).every_source()
-}
-
-/// Books joined to their author, `kind`.
-fn books_to_authors(kind: JoinKind) -> FromClause {
-    from(
-        Book::TABLE,
-        vec![(kind, Author::TABLE, eq(col(0, "author_id"), col(1, "id")))],
-    )
-}
-
-/// Authors joined to their books, `kind`.
-fn authors_to_books(kind: JoinKind) -> FromClause {
-    from(
-        Author::TABLE,
-        vec![(kind, Book::TABLE, eq(col(1, "author_id"), col(0, "id")))],
-    )
-}
-
-const BOOK_AUTHOR: &[SourceKeys] = &[SourceKeys::of::<Book>(), SourceKeys::of::<Author>()];
-const AUTHOR_BOOK: &[SourceKeys] = &[SourceKeys::of::<Author>(), SourceKeys::of::<Book>()];
 
 #[test]
 fn a_child_key_fixes_the_parent_it_references() {
@@ -233,12 +134,13 @@ fn a_left_join_reading_an_open_source_is_not_fixed() {
         SourceKeys::of::<Chapter>(),
     ];
     let keys = [ColumnRef::of(SourceId(0), "id")];
-    let fixed = Fixed::new(&open, &sources, keys.iter());
+    let rows = fixed_by(&open, &sources, keys.iter(), |fixed| {
+        [fixed.row(0), fixed.row(1), fixed.row(2)]
+    });
 
-    assert!(fixed.row(SourceId(0)));
-    assert!(!fixed.row(SourceId(1)));
-    assert!(
-        !fixed.row(SourceId(2)),
+    assert_eq!(
+        rows,
+        [true, false, false],
         "whether a chapter matches depends on the book"
     );
 }
