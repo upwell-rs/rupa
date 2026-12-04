@@ -408,48 +408,54 @@ fn refusals_are_typed() {
         .do_update_set(Setting::HITS.to(excluded(Setting::ID)))
         .affected();
 
-    assert_eq!(
-        render_query(&partial, &MySql),
-        Err(RenderError::Conflict(ConflictError::AmbiguousTarget {
+    let rendered = render_query(&partial, &MySql);
+    assert!(
+        matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::AmbiguousTarget {
             dialect: MySql.id()
-        }))
+        }),
+        "{rendered:?}"
     );
     assert!(render_query(&partial, &Postgres).is_ok());
-    assert_eq!(
-        render_query(&constraint, &Sqlite),
-        Err(RenderError::Conflict(ConflictError::ConstraintTarget {
+    let rendered = render_query(&constraint, &Sqlite);
+    assert!(
+        matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::ConstraintTarget {
             dialect: Sqlite.id()
-        }))
+        }),
+        "{rendered:?}"
     );
-    assert_eq!(
-        render_query(&outcome_of_update, &Sqlite),
-        Err(RenderError::Conflict(ConflictError::OutcomeUnknown {
+    let rendered = render_query(&outcome_of_update, &Sqlite);
+    assert!(
+        matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::OutcomeUnknown {
             dialect: Sqlite.id()
-        }))
+        }),
+        "{rendered:?}"
     );
     assert!(render_query(&outcome_of_update, &Postgres).is_ok());
     assert!(render_query(&outcome_of_nothing, &Sqlite).is_ok());
     for outcome in [&outcome_of_update, &outcome_of_nothing] {
-        assert_eq!(
-            render_query(outcome, &MySql),
-            Err(RenderError::Conflict(ConflictError::OutcomeUnknown {
+        let rendered = render_query(outcome, &MySql);
+        assert!(
+            matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::OutcomeUnknown {
                 dialect: MySql.id()
-            }))
+            }),
+            "{rendered:?}"
         );
     }
-    assert_eq!(
-        render_query(&reordered, &MySql),
-        Err(RenderError::Conflict(ConflictError::AssignmentOrder {
+    let rendered = render_query(&reordered, &MySql);
+    assert!(
+        matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::AssignmentOrder {
             column: "value"
-        }))
+        }),
+        "{rendered:?}"
     );
     assert!(render_query(&reordered, &Postgres).is_ok());
     assert!(render_query(&outside, &Postgres).is_ok());
-    assert_eq!(
-        render_query(&excluded_unset, &Postgres),
-        Err(RenderError::Conflict(ConflictError::NotInserted {
+    let rendered = render_query(&excluded_unset, &Postgres);
+    assert!(
+        matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::NotInserted {
             column: "id"
-        }))
+        }),
+        "{rendered:?}"
     );
 }
 
@@ -469,11 +475,12 @@ fn upsert_checks_see_through_a_bounded_cast() {
         ])
         .affected();
 
-    assert_eq!(
-        render_query(&reordered, &MySql),
-        Err(RenderError::Conflict(ConflictError::AssignmentOrder {
+    let rendered = render_query(&reordered, &MySql);
+    assert!(
+        matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::AssignmentOrder {
             column: "value"
-        }))
+        }),
+        "{rendered:?}"
     );
     assert!(render_query(&reordered, &Postgres).is_ok());
 }
@@ -495,11 +502,12 @@ fn a_bool_of_do_nothing_is_refused_on_mysql() {
         .do_update(Setting::VALUE)
         .build::<bool>();
 
-    assert_eq!(
-        render_query(&written, &MySql),
-        Err(RenderError::Conflict(ConflictError::OutcomeUnknown {
+    let rendered = render_query(&written, &MySql);
+    assert!(
+        matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::OutcomeUnknown {
             dialect: MySql.id()
-        }))
+        }),
+        "{rendered:?}"
     );
     assert!(render_query(&nothing().affected(), &MySql).is_ok());
     assert!(
@@ -521,12 +529,13 @@ fn mysql_refuses_a_table_named_like_its_row_alias() {
         .do_update(RupaExcluded::VALUE)
         .affected();
 
-    assert_eq!(
-        render_query(&q, &MySql),
-        Err(RenderError::Conflict(ConflictError::ReservedTable {
+    let rendered = render_query(&q, &MySql);
+    assert!(
+        matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::ReservedTable {
             dialect: MySql.id(),
             table: "rupa_excluded",
-        }))
+        }),
+        "{rendered:?}"
     );
     assert!(render_query(&q, &Postgres).is_ok());
 }
@@ -538,11 +547,10 @@ fn excluded_outside_an_upsert_is_refused() {
         .filter(Setting::ID.eq(1))
         .build::<u64>();
 
-    assert_eq!(
-        render_query(&q, &Postgres),
-        Err(RenderError::Conflict(
-            ConflictError::ExcludedOutsideUpsert { column: "value" }
-        ))
+    let rendered = render_query(&q, &Postgres);
+    assert!(
+        matches!(&rendered, Err(RenderError::Conflict(e)) if *e == ConflictError::ExcludedOutsideUpsert { column: "value" }),
+        "{rendered:?}"
     );
 }
 
@@ -612,14 +620,14 @@ fn a_sole_key_proof_is_bound_to_its_insert() {
     else {
         panic!("an upsert is an insert");
     };
-    let refused = Err(RenderError::Conflict(ConflictError::AmbiguousTarget {
+    let refused = ConflictError::AmbiguousTarget {
         dialect: MySql.id(),
-    }));
+    };
     let mut with_id = built.clone();
     let mut moved = built.clone();
 
     with_id.columns.insert(0, "id");
-    with_id.rows[0].insert(0, ExprNode::Param(Value::I64(7)));
+    with_id.rows[0].insert(0, ExprNode::Value(Value::I64(7)));
     moved.table = TableRef::new("other_settings");
 
     assert!(
@@ -630,8 +638,15 @@ fn a_sole_key_proof_is_bound_to_its_insert() {
     for altered in [with_id, moved] {
         let statement = Statement::Insert(altered);
 
-        assert_eq!(render(&statement, &MySql).map(drop), refused);
-        assert_eq!(render_cached(&statement, &MySql).map(drop), refused);
+        for rendered in [
+            render(&statement, &MySql).map(drop),
+            render_cached(&statement, &MySql).map(drop),
+        ] {
+            assert!(
+                matches!(&rendered, Err(RenderError::Conflict(e)) if *e == refused),
+                "{rendered:?}"
+            );
+        }
         assert!(render(&statement, &Postgres).is_ok());
     }
 }

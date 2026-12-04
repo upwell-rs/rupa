@@ -177,7 +177,7 @@ fn plans_are_validated_for_the_session_dialect() {
     assert!(matches!(
         catalog.check(DialectId::Memory, &[Policy::TransactionalRequired]),
         Err(ValidationError::Schema(error))
-            if *error == RenderError::UnsupportedDialect(DialectId::Memory)
+            if matches!(*error, RenderError::UnsupportedDialect(DialectId::Memory))
     ));
 }
 

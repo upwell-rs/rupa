@@ -55,26 +55,10 @@ fn fold_changed_on_sqlite(
     fold_changed_on(DialectId::Sqlite, dialect, args)
 }
 
-static FOLD: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: fold,
-    eval: None,
-};
-static FOLD_CHANGED_ON_POSTGRES: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: fold_changed_on_postgres,
-    eval: None,
-};
-static FOLD_CHANGED_ON_MYSQL: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: fold_changed_on_mysql,
-    eval: None,
-};
-static FOLD_CHANGED_ON_SQLITE: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: fold_changed_on_sqlite,
-    eval: None,
-};
+static FOLD: DslFnDef = DslFnDef::new("fold", fold);
+static FOLD_CHANGED_ON_POSTGRES: DslFnDef = DslFnDef::new("fold", fold_changed_on_postgres);
+static FOLD_CHANGED_ON_MYSQL: DslFnDef = DslFnDef::new("fold", fold_changed_on_mysql);
+static FOLD_CHANGED_ON_SQLITE: DslFnDef = DslFnDef::new("fold", fold_changed_on_sqlite);
 
 /// Accounts with a unique index over `def` of the bounded email.
 fn create_accounts_folded_by(def: &'static DslFnDef) -> Plan {
@@ -135,21 +119,9 @@ fn fold_panicking_on_sqlite(
     fold_panicking_on(DialectId::Sqlite, dialect, args)
 }
 
-static FOLD_PANICKING_ON_POSTGRES: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: fold_panicking_on_postgres,
-    eval: None,
-};
-static FOLD_PANICKING_ON_MYSQL: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: fold_panicking_on_mysql,
-    eval: None,
-};
-static FOLD_PANICKING_ON_SQLITE: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: fold_panicking_on_sqlite,
-    eval: None,
-};
+static FOLD_PANICKING_ON_POSTGRES: DslFnDef = DslFnDef::new("fold", fold_panicking_on_postgres);
+static FOLD_PANICKING_ON_MYSQL: DslFnDef = DslFnDef::new("fold", fold_panicking_on_mysql);
+static FOLD_PANICKING_ON_SQLITE: DslFnDef = DslFnDef::new("fold", fold_panicking_on_sqlite);
 
 /// [`create_accounts_folded`], with `fold`'s lowering for `dialect`
 /// panicking and every other dialect's left as it was.

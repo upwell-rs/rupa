@@ -126,7 +126,7 @@ fn sole_key_accepts_the_primary_key_alone() {
 fn upsert(columns: &[&'static str], rows: usize, conflict: OnConflict) -> Insert {
     let row = columns
         .iter()
-        .map(|_| ExprNode::Param(Value::I64(1)))
+        .map(|_| ExprNode::Value(Value::I64(1)))
         .collect::<Vec<_>>();
 
     Insert {
@@ -226,7 +226,7 @@ fn check_conflict_finds_excluded_inside_expressions() {
     let nested = [
         ExprNode::Binary(
             crate::ir::BinOp::And,
-            Box::new(ExprNode::Param(Value::Bool(true))),
+            Box::new(ExprNode::Value(Value::Bool(true))),
             Box::new(ExprNode::Excluded("value")),
         ),
         ExprNode::VarCharCast(Box::new(ExprNode::Excluded("value")), 8),

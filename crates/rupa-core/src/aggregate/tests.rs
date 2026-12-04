@@ -108,7 +108,7 @@ fn having_takes_aggregates_values_and_keys_of_the_relation() {
         panic!("expected a comparison");
     };
     assert!(matches!(*left, ExprNode::Aggregate(_)));
-    assert_eq!(*right, ExprNode::Param(Value::I64(5)));
+    assert_eq!(*right, ExprNode::Value(Value::I64(5)));
     assert!(mixed.has_group_aggregate());
     assert!(rows.has_group_aggregate());
 }

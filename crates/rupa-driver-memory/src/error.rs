@@ -44,6 +44,9 @@ pub enum MemoryError {
     /// evaluated. Boxed to keep the error small.
     #[error(transparent)]
     Source(Box<SourceError>),
+    /// A parameter slot without a value bound to it.
+    #[error("parameter slot {} has no value bound to it", .0.0)]
+    UnboundSlot(rupa_core::ir::Slot),
     /// `NULL` in a `NOT NULL` column.
     #[error("NULL in NOT NULL column `{0}`")]
     NotNull(&'static str),

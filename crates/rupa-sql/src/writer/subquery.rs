@@ -117,7 +117,7 @@ impl Writer<'_> {
                 self.select(s)
             }
             Statement::Raw(raw) => {
-                self.raw(raw);
+                self.raw(raw)?;
 
                 Ok(())
             }
@@ -131,13 +131,16 @@ impl Writer<'_> {
     }
 
     /// Static fragments as they are, parameters as placeholders.
-    pub(super) fn raw(&mut self, raw: &RawSql) {
+    pub(super) fn raw(&mut self, raw: &RawSql) -> Result<(), RenderError> {
         for part in &raw.parts {
             match part {
                 RawPart::Sql(s) => self.sql.push_str(s),
-                RawPart::Param(v) => self.param(v),
+                RawPart::Value(v) => self.param(v),
+                RawPart::Param(slot) => self.slot(*slot)?,
             }
         }
+
+        Ok(())
     }
 }
 
@@ -163,7 +166,10 @@ pub(crate) fn single_row(query: &Statement) -> bool {
     };
 
     let one_group = s.group_by.is_empty() && s.is_grouped();
-    let limited = matches!(&s.limit, Some(ExprNode::Param(Value::I64(0 | 1))));
+    let limited = matches!(
+        &s.limit,
+        Some(ExprNode::Value(Value::I64(0 | 1)) | ExprNode::Const(Value::I64(0 | 1)))
+    );
 
     one_group || limited || keyed(s)
 }
@@ -206,10 +212,11 @@ fn conjuncts(node: &ExprNode, pinned: &mut Vec<&'static str>) {
 }
 
 /// Whether `node` is one value each time its statement runs: a bound
-/// value, or a column of an enclosing statement.
+/// value, a slot bound per call, a constant, or a column of an enclosing
+/// statement.
 fn is_value(node: &ExprNode) -> bool {
     match node {
-        ExprNode::Param(_) => true,
+        ExprNode::Param(_) | ExprNode::Value(_) | ExprNode::Const(_) => true,
         ExprNode::Column(c) => c.depth > 0,
         _ => false,
     }

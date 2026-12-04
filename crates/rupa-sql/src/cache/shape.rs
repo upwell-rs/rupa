@@ -4,7 +4,8 @@ use rupa_core::Value;
 use rupa_core::dialect::{Capability, Dialect};
 use rupa_core::ir::{
     AggregateArg, ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, FromClause,
-    OnConflict, OrderBy, PathSeg, RawPart, Select, Statement, Subquery, SubqueryKind, TableRef,
+    OnConflict, OrderBy, PathSeg, RawPart, Select, Slot, Statement, Subquery, SubqueryKind,
+    TableRef,
 };
 
 use crate::writer::single_row;
@@ -55,6 +56,7 @@ mod tag {
     pub const VALUE: u64 = 36;
     pub const DISTINCT: u64 = 37;
     pub const ROW_IN: u64 = 38;
+    pub const SLOT: u64 = 39;
     /// Starts a join's sources; a single table starts with its schema token
     /// (`NONE`/`SOME`) instead, so the two never share a shape.
     pub const JOIN: u64 = 40;
@@ -122,6 +124,13 @@ impl<'a, 'b> Shape<'a, 'b> {
         }
     }
 
+    /// A slot, which a statement rendered through the cache has no value
+    /// for: rendering it fails, and errors aren't cached.
+    fn slot(&mut self, slot: Slot) {
+        self.push(tag::SLOT);
+        self.push(u64::from(slot.0));
+    }
+
     /// Never cached (see the module docs); a tag keeps this total.
     pub(super) fn statement(&mut self, statement: &'a Statement) {
         match statement {
@@ -185,7 +194,8 @@ impl<'a, 'b> Shape<'a, 'b> {
                             self.push(tag::RAW_SQL);
                             self.text(s);
                         }
-                        RawPart::Param(v) => self.param(v),
+                        RawPart::Value(v) => self.param(v),
+                        RawPart::Param(slot) => self.slot(*slot),
                     }
                 }
             }
@@ -317,7 +327,8 @@ impl<'a, 'b> Shape<'a, 'b> {
                 self.push(tag::COLUMN);
                 self.column(*c);
             }
-            ExprNode::Param(v) => self.param(v),
+            ExprNode::Value(v) | ExprNode::Const(v) => self.param(v),
+            ExprNode::Param(slot) => self.slot(*slot),
             ExprNode::Unary(op, e) => {
                 self.push(tag::UNARY);
                 self.push(*op as u64);

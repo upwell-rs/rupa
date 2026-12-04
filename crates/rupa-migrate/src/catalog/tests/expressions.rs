@@ -1,4 +1,4 @@
-use rupa_core::ir::{BinOp, ColumnRef, ExprNode, PathSeg, TableRef, UnOp};
+use rupa_core::ir::{BinOp, ColumnRef, ExprNode, PathSeg, Slot, TableRef, UnOp};
 use rupa_core::schema::{ColumnType, DdlExpr, Index, IndexColumn, IndexExpr, IndexPart};
 use rupa_core::{SqlType, Value};
 
@@ -44,7 +44,7 @@ fn equals(value: Value) -> ExprNode {
     ExprNode::Binary(
         BinOp::Eq,
         Box::new(column("title")),
-        Box::new(ExprNode::Param(value)),
+        Box::new(ExprNode::Value(value)),
     )
 }
 
@@ -115,12 +115,37 @@ fn expressions_and_predicates_are_checksummed() {
             Plan::new().create_index(filtered(ExprNode::RawOp(
                 "ILIKE",
                 Box::new(column("title")),
-                Box::new(ExprNode::Param(Value::Text("a".into()))),
+                Box::new(ExprNode::Value(Value::Text("a".into()))),
             )))
         },
     ];
 
     assert_distinct_digests(&variants, "every expression detail is part of the identity");
+}
+
+/// A constant checksums as the bound value a plan held before slots and
+/// constants were told apart, so plans applied then keep their checksums; a
+/// slot is a different node.
+#[test]
+fn constants_checksum_as_values_did() {
+    let value = plan_digest(|| Plan::new().create_index(filtered(equals(Value::Text("a".into())))));
+    let constant = plan_digest(|| {
+        Plan::new().create_index(filtered(ExprNode::Binary(
+            BinOp::Eq,
+            Box::new(column("title")),
+            Box::new(ExprNode::Const(Value::Text("a".into()))),
+        )))
+    });
+    let slot = plan_digest(|| {
+        Plan::new().create_index(filtered(ExprNode::Binary(
+            BinOp::Eq,
+            Box::new(column("title")),
+            Box::new(ExprNode::Param(Slot(0))),
+        )))
+    });
+
+    assert_eq!(value, constant);
+    assert_ne!(value, slot);
 }
 
 #[test]

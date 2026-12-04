@@ -33,16 +33,14 @@ fn sqlite_refuses_more_digits_than_an_integer_holds() {
 
     assert!(postgres.is_ok() && mysql.is_ok(), "{postgres:?} {mysql:?}");
     assert_eq!(
-        sqlite,
-        Err(RenderError::Schema(Box::new(
-            SchemaError::DecimalPrecision {
-                column: "amount",
-                precision: 19,
-                scale: 2,
-                dialect: DialectId::Sqlite,
-                max: 18,
-            }
-        )))
+        schema_error(sqlite),
+        SchemaError::DecimalPrecision {
+            column: "amount",
+            precision: 19,
+            scale: 2,
+            dialect: DialectId::Sqlite,
+            max: 18,
+        }
     );
     assert!(ok(&decimal(18, 18))[2].contains("INTEGER"));
 }
@@ -50,14 +48,14 @@ fn sqlite_refuses_more_digits_than_an_integer_holds() {
 #[test]
 fn impossible_decimals_are_invalid_everywhere() {
     for (precision, scale) in [(4, 6), (66, 2)] {
-        let expected = RenderError::Schema(Box::new(SchemaError::InvalidType {
+        let expected = SchemaError::InvalidType {
             column: "amount",
             ty: ColumnType::Decimal { precision, scale },
-        }));
+        };
 
         assert_eq!(
-            all(&decimal(precision, scale)),
-            [Err(expected.clone()), Err(expected.clone()), Err(expected)],
+            schema_errors(all(&decimal(precision, scale))),
+            [expected.clone(), expected.clone(), expected],
             "NUMERIC({precision},{scale})"
         );
     }
@@ -69,13 +67,11 @@ fn a_decimal_from_its_sql_type_alone_is_undeclared_everywhere() {
     let undeclared = ColumnType::from(SqlType::Decimal);
     let table =
         SchemaOp::CreateTable(Table::named("prices").column(ColumnDef::new("amount", undeclared)));
-    let expected = RenderError::Schema(Box::new(SchemaError::UndeclaredDecimal {
-        column: "amount",
-    }));
+    let expected = SchemaError::UndeclaredDecimal { column: "amount" };
 
     assert_eq!(
-        all(&table),
-        [Err(expected.clone()), Err(expected.clone()), Err(expected)]
+        schema_errors(all(&table)),
+        [expected.clone(), expected.clone(), expected]
     );
     assert_eq!(
         SchemaError::UndeclaredDecimal { column: "amount" }.to_string(),
@@ -103,11 +99,11 @@ fn a_decimal_default_has_no_literal_form_yet() {
         .zip(all(&SchemaOp::CreateTable(table)))
     {
         assert_eq!(
-            sql,
-            Err(RenderError::Schema(Box::new(SchemaError::Default {
+            schema_error(sql),
+            SchemaError::Default {
                 column: "amount",
                 dialect,
-            })))
+            }
         );
     }
 }
@@ -115,12 +111,14 @@ fn a_decimal_default_has_no_literal_form_yet() {
 #[test]
 fn decimal_casts_never_round_and_sqlite_refuses_them() {
     assert_eq!(
-        crate::postgres::Postgres.cast("x", SqlType::Decimal),
-        Ok("CAST(x AS numeric)".into())
+        crate::postgres::Postgres
+            .cast("x", SqlType::Decimal)
+            .unwrap(),
+        "CAST(x AS numeric)"
     );
     assert_eq!(
-        crate::mysql::MySql.cast("x", SqlType::Decimal),
-        Ok("CAST(x AS DECIMAL(65, 30))".into())
+        crate::mysql::MySql.cast("x", SqlType::Decimal).unwrap(),
+        "CAST(x AS DECIMAL(65, 30))"
     );
     assert!(matches!(
         crate::sqlite::Sqlite.cast("x", SqlType::Decimal),

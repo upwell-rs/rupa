@@ -174,12 +174,13 @@ fn core_lookups_take_borrowed_keys_without_the_facade() {
     let refused = rupa::core::get::<Handle>("much-too-long");
 
     assert_eq!(found.map(|h| h.owner), Some(1));
-    assert_eq!(
-        rupa_sql::render_query(&refused, &rupa::Postgres).map(|r| r.sql),
-        Err(rupa_sql::RenderError::Key(KeyError::Text(TooLong {
+    let rendered = rupa_sql::render_query(&refused, &rupa::Postgres).map(|r| r.sql);
+    assert!(
+        matches!(&rendered, Err(rupa_sql::RenderError::Key(e)) if *e == KeyError::Text(TooLong {
             max: 8,
             len: 13
-        })))
+        })),
+        "{rendered:?}"
     );
 }
 

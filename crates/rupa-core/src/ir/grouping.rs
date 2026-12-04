@@ -17,6 +17,8 @@ impl ExprNode {
         match self {
             ExprNode::Column(_)
             | ExprNode::Param(_)
+            | ExprNode::Value(_)
+            | ExprNode::Const(_)
             | ExprNode::JsonPath { .. }
             | ExprNode::Excluded(_) => Ok(()),
             ExprNode::Unary(_, inner)
@@ -46,6 +48,8 @@ impl ExprNode {
         match self {
             ExprNode::Column(_)
             | ExprNode::Param(_)
+            | ExprNode::Value(_)
+            | ExprNode::Const(_)
             | ExprNode::JsonPath { .. }
             | ExprNode::Excluded(_) => {}
             ExprNode::Unary(_, inner)

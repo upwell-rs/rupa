@@ -85,7 +85,7 @@ fn equalities(condition: &ExprNode) -> Vec<(Side<'static>, Side<'static>)> {
 fn side(expr: &ExprNode) -> Side<'static> {
     match expr {
         ExprNode::Column(column) => Side::Column(source_column(column)),
-        ExprNode::Param(_) => Side::Value,
+        ExprNode::Param(_) | ExprNode::Value(_) | ExprNode::Const(_) => Side::Value,
         _ => Side::Other,
     }
 }

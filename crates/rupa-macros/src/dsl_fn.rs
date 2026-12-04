@@ -14,9 +14,18 @@
 //! ```
 //!
 //! The body is the function's *lowering*: it runs when a query is rendered,
-//! with the target dialect, turning the call into SQL-level IR. Its
-//! parameters are expressions (bound parameters when they carry data), so it
-//! cannot interpolate values.
+//! with the target dialect, turning the call into SQL-level IR. An `Expr<T>`
+//! parameter is an expression whose bound values the lowering never sees: a
+//! statement is rendered once per dialect and bound many times. Any other
+//! parameter (`&str`, `&[u8]`, a column type such as `i64` or `String`) is a
+//! constant of the statement, which the lowering reads:
+//!
+//! ```ignore
+//! #[dsl::function]
+//! fn ends_with(s: Expr<String>, suffix: &str) -> Expr<bool> {
+//!     Expr::raw_op("LIKE", s, Expr::<String>::constant(format!("%{suffix}")))
+//! }
+//! ```
 //!
 //! A function may take type parameters, each with a default, to give back
 //! a type that follows its inputs:
@@ -99,6 +108,37 @@ fn type_parameters(generics: &Generics) -> syn::Result<(Generics, Vec<Type>)> {
     Ok((builder, defaults))
 }
 
+/// A parameter of the function.
+struct Param {
+    name: Ident,
+    kind: Kind,
+}
+
+/// What a parameter of the function is.
+enum Kind {
+    /// `Expr<T>`: an expression, bound values hidden from the lowering.
+    Expr(Type),
+    /// Any other type: a constant of the statement, which the lowering reads
+    /// (`DslConstant`).
+    Constant(Type),
+}
+
+/// `ty` with the lifetime of a reference left to inference: the lowering
+/// lends a constant out of the call's node, so `&'static str` becomes `&str`
+/// there.
+fn unbound(ty: &Type) -> Type {
+    match ty {
+        Type::Reference(r) => {
+            let mut r = r.clone();
+
+            r.lifetime = None;
+
+            Type::Reference(r)
+        }
+        other => other.clone(),
+    }
+}
+
 fn is_dyn_dialect(ty: &Type) -> bool {
     let Type::Reference(r) = ty else { return false };
     matches!(&*r.elem, Type::TraitObject(t) if t.bounds.iter().any(|b| matches!(
@@ -106,7 +146,8 @@ fn is_dyn_dialect(ty: &Type) -> bool {
     )))
 }
 
-/// Parameters: optional leading `dialect: &dyn Dialect`, then `name: Expr<T>`.
+/// Parameters: optional leading `dialect: &dyn Dialect`, then `name: Expr<T>`
+/// or a constant, `name: C` with `C: DslConstant`.
 ///
 /// Return: `Expr<R>` or `Result<Expr<R>, DslError>`.
 ///
@@ -170,7 +211,7 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
         inputs.next();
     }
 
-    let mut params: Vec<(Ident, Type)> = Vec::new();
+    let mut params: Vec<Param> = Vec::new();
     for arg in inputs {
         let FnArg::Typed(pt) = arg else {
             return Err(syn::Error::new_spanned(
@@ -184,13 +225,15 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
                 "parameters must be plain names",
             ));
         };
-        let Some(inner) = generic_arg(&pt.ty, "Expr") else {
-            return Err(syn::Error::new_spanned(
-                &pt.ty,
-                "DSL function parameters are expressions: `Expr<T>` (the dialect, if needed, comes first as `&dyn Dialect`)",
-            ));
+        let kind = match generic_arg(&pt.ty, "Expr") {
+            Some(inner) => Kind::Expr(inner.clone()),
+            None => Kind::Constant((*pt.ty).clone()),
         };
-        params.push((pi.ident.clone(), inner.clone()));
+
+        params.push(Param {
+            name: pi.ident.clone(),
+            kind,
+        });
     }
 
     let ReturnType::Type(_, ret) = &sig.output else {
@@ -211,10 +254,34 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
     };
 
     let body = &func.block;
-    let inner_inputs = &sig.inputs;
+    let inner_inputs = sig.inputs.iter().map(|arg| match arg {
+        FnArg::Typed(pt) if !is_dyn_dialect(&pt.ty) && generic_arg(&pt.ty, "Expr").is_none() => {
+            let mut pt = pt.clone();
+
+            *pt.ty = unbound(&pt.ty);
+
+            FnArg::Typed(pt)
+        }
+        other => other.clone(),
+    });
     let inner_output = &sig.output;
     let arity = params.len();
-    let arg_names: Vec<_> = params.iter().map(|(n, _)| n).collect();
+    let arg_names: Vec<_> = params.iter().map(|p| &p.name).collect();
+    let nodes: Vec<Ident> = (0..arity)
+        .map(|i| format_ident!("__rupa_node{i}"))
+        .collect();
+    let bind_args = params.iter().zip(&nodes).map(|(p, node)| {
+        let name = &p.name;
+
+        match &p.kind {
+            Kind::Expr(_) => quote!(let #name = #ms::Expr::from_node(#node);),
+            Kind::Constant(ty) => {
+                let ty = unbound(ty);
+
+                quote!(let #name = <#ty as #ms::DslConstant<'_>>::from_constant(&#node, #display)?;)
+            }
+        }
+    });
     let dialect_arg = if takes_dialect {
         quote!(dialect,)
     } else {
@@ -238,34 +305,70 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
             }
         }
     });
-    let eval_field = match &eval {
-        Some(p) => quote!(::core::option::Option::Some(#p)),
-        None => quote!(::core::option::Option::None),
-    };
+    let with_eval = eval.as_ref().map(|p| quote!(.with_eval(#p)));
     let available = if requires.is_empty() {
         quote!(impl<D: #ms::Dialect> #ms::DslAvailable<D> for #fname {})
     } else {
         quote!(impl<D: #ms::Dialect #(+ #ms::Supports<#ms::caps::#requires>)*> #ms::DslAvailable<D> for #fname {})
     };
     let lower_fn = format_ident!("__rupa_lower");
-    let arg_types: Vec<Ident> = (0..arity).map(|i| format_ident!("__RupaArg{i}")).collect();
-    let builder_args = params
+    let expr_params: Vec<(&Ident, &Type)> = params
         .iter()
-        .zip(&arg_types)
-        .map(|((n, _), a)| quote!(#n: #a));
-    let builder_nodes = params
+        .filter_map(|p| match &p.kind {
+            Kind::Expr(t) => Some((&p.name, t)),
+            Kind::Constant(_) => None,
+        })
+        .collect();
+    let arg_types: Vec<Ident> = (0..expr_params.len())
+        .map(|i| format_ident!("__RupaArg{i}"))
+        .collect();
+    let mut expr_types = arg_types.iter();
+    let builder_args: Vec<TokenStream> = params
         .iter()
-        .zip(&arg_types)
-        .map(|((n, t), a)| quote!(<#a as #ms::IntoExpr<#t>>::into_node(#n)));
+        .map(|p| {
+            let name = &p.name;
+
+            match &p.kind {
+                Kind::Expr(_) => {
+                    let a = expr_types
+                        .next()
+                        .expect("one type per expression parameter");
+
+                    quote!(#name: #a)
+                }
+                Kind::Constant(ty) => quote!(#name: #ty),
+            }
+        })
+        .collect();
+    let mut expr_types = arg_types.iter();
+    let builder_nodes: Vec<TokenStream> = params
+        .iter()
+        .map(|p| {
+            let name = &p.name;
+
+            match &p.kind {
+                Kind::Expr(t) => {
+                    let a = expr_types
+                        .next()
+                        .expect("one type per expression parameter");
+
+                    quote!(<#a as #ms::IntoExpr<#t>>::into_node(#name))
+                }
+                Kind::Constant(ty) => quote!(#ms::ExprNode::Const(
+                    <#ty as #ms::DslConstant<'_>>::to_constant(&#name)
+                )),
+            }
+        })
+        .collect();
     let mut scope = quote!(#ms::Free);
-    let mut scope_bounds = Vec::with_capacity(arity);
-    for ((_, t), a) in params.iter().zip(&arg_types) {
+    let mut scope_bounds = Vec::with_capacity(arg_types.len());
+    for ((_, t), a) in expr_params.iter().zip(&arg_types) {
         let arg_scope = quote!(<#a as #ms::IntoExpr<#t>>::Scope);
         scope_bounds.push(quote!(#scope: #ms::Merge<#arg_scope>));
         scope = quote!(#ms::Merged<#scope, #arg_scope>);
     }
 
-    let arg_params = params
+    let arg_params = expr_params
         .iter()
         .zip(&arg_types)
         .map(|((_, t), a)| quote!(#a: #ms::IntoExpr<#t>));
@@ -286,7 +389,7 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
                     args: ::std::vec::Vec<#ms::ExprNode>,
                 ) -> ::core::result::Result<#ms::ExprNode, #ms::DslError> {
                     #[allow(unused_variables)]
-                    fn __rupa_body #type_params (#inner_inputs) #inner_output #where_clause #body
+                    fn __rupa_body #type_params (#(#inner_inputs),*) #inner_output #where_clause #body
 
                     #(#capability_check)*
                     if args.len() != #arity {
@@ -298,10 +401,11 @@ pub fn function(args: TokenStream, item: TokenStream) -> syn::Result<TokenStream
                     }
 
                     let mut args = args.into_iter();
-                    #(let #arg_names = #ms::Expr::from_node(args.next().unwrap());)*
+                    #(let #nodes = args.next().unwrap();)*
+                    #(#bind_args)*
                     #lowered
                 }
-                static DEF: #ms::DslFnDef = #ms::DslFnDef { name: #display, lower: #lower_fn, eval: #eval_field };
+                static DEF: #ms::DslFnDef = #ms::DslFnDef::new(#display, #lower_fn) #with_eval;
                 &DEF
             }
         }

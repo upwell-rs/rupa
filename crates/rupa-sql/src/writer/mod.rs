@@ -15,7 +15,7 @@ mod upsert;
 use rupa_core::Value;
 use rupa_core::ir::{
     ColumnRef, ConflictReport, Delete, Direction, ExprNode, FromClause, Insert, JoinKind, Select,
-    SourceId, Statement, TableRef, Update,
+    Slot, SourceId, Statement, TableRef, Update,
 };
 use rupa_core::{Capability, Dialect, SecurityContext, SourceError};
 
@@ -174,7 +174,7 @@ impl<'a> Writer<'a> {
             Statement::Delete(d) => self.delete(d)?,
             Statement::ApplySecurity(ctx) => self.apply_security(ctx)?,
             Statement::Lock(lock) => self.lock(lock)?,
-            Statement::Raw(raw) => self.raw(raw),
+            Statement::Raw(raw) => self.raw(raw)?,
         }
 
         let rendered = Rendered {
@@ -623,6 +623,12 @@ impl<'a> Writer<'a> {
 
         self.params.push(v.clone());
         self.syntax.placeholder(self.params.len(), &mut self.sql);
+    }
+
+    /// A parameter slot: its value comes with the call, and a statement
+    /// rendered without values has none to bind.
+    fn slot(&mut self, slot: Slot) -> Result<(), RenderError> {
+        Err(RenderError::UnboundSlot(slot))
     }
 
     /// Binds a value the writer made itself, without copying it. Such

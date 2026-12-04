@@ -73,7 +73,7 @@ fn a_join_on_a_parameter_fixes_the_row() {
         vec![(
             JoinKind::Inner,
             Author::TABLE,
-            eq(col(1, "id"), ExprNode::Param(Value::I64(7))),
+            eq(col(1, "id"), ExprNode::Value(Value::I64(7))),
         )],
     );
 

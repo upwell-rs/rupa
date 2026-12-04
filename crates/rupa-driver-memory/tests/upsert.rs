@@ -70,7 +70,7 @@ fn a_proposed_row_breaking_not_null_is_refused_on_a_conflict() {
             .position(|c| *c == "value")
             .expect("the insert sets the value");
 
-        proposed.rows[0][at] = ExprNode::Param(Value::Null(SqlType::Text));
+        proposed.rows[0][at] = ExprNode::Value(Value::Null(SqlType::Text));
 
         let result = db.execute(&Statement::Insert(proposed), Expect::Affected);
 

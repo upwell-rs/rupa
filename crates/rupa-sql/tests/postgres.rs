@@ -296,7 +296,7 @@ fn identifier_quoting() {
 
 #[test]
 fn raw_op_and_call() {
-    let json_param = Expr::<serde_json::Value>::from_node(ExprNode::Param(Value::Json(
+    let json_param = Expr::<serde_json::Value>::from_node(ExprNode::Value(Value::Json(
         serde_json::json!({"x": 1}),
     )));
     let raw = Expr::<bool>::raw_op("@>", User::PREFS.path("a").json(), json_param);
@@ -307,7 +307,7 @@ fn raw_op_and_call() {
 
 #[test]
 fn json_path_as_raw_op_operand_is_parenthesized() {
-    let json_param = Expr::<serde_json::Value>::from_node(ExprNode::Param(Value::Json(
+    let json_param = Expr::<serde_json::Value>::from_node(ExprNode::Value(Value::Json(
         serde_json::json!({"x": 1}),
     )));
     let raw = Expr::<bool>::raw_op("<@", json_param, User::PREFS.path("a").json());
@@ -333,11 +333,7 @@ fn lower_ilike(d: &dyn Dialect, mut args: Vec<ExprNode>) -> Result<ExprNode, Dsl
         other => Err(DslError::unsupported("ilike", other)),
     }
 }
-static ILIKE: DslFnDef = DslFnDef {
-    name: "ilike",
-    lower: lower_ilike,
-    eval: None,
-};
+static ILIKE: DslFnDef = DslFnDef::new("ilike", lower_ilike);
 
 fn lower_ci_like(_: &dyn Dialect, mut args: Vec<ExprNode>) -> Result<ExprNode, DslError> {
     let (r, l) = (args.pop().unwrap(), args.pop().unwrap());
@@ -347,36 +343,24 @@ fn lower_ci_like(_: &dyn Dialect, mut args: Vec<ExprNode>) -> Result<ExprNode, D
         Box::new(ExprNode::Call("LOWER", vec![r])),
     ))
 }
-static CI_LIKE: DslFnDef = DslFnDef {
-    name: "ci_like",
-    lower: lower_ci_like,
-    eval: None,
-};
+static CI_LIKE: DslFnDef = DslFnDef::new("ci_like", lower_ci_like);
 
 fn lower_never(d: &dyn Dialect, _: Vec<ExprNode>) -> Result<ExprNode, DslError> {
     Err(DslError::unsupported("never", d.id()))
 }
-static NEVER: DslFnDef = DslFnDef {
-    name: "never",
-    lower: lower_never,
-    eval: None,
-};
+static NEVER: DslFnDef = DslFnDef::new("never", lower_never);
 
 fn lower_cycle(_: &dyn Dialect, args: Vec<ExprNode>) -> Result<ExprNode, DslError> {
     Ok(Expr::<bool>::dsl(&CYCLE, args).into_node())
 }
-static CYCLE: DslFnDef = DslFnDef {
-    name: "cycle",
-    lower: lower_cycle,
-    eval: None,
-};
+static CYCLE: DslFnDef = DslFnDef::new("cycle", lower_cycle);
 
 fn dsl(def: &'static DslFnDef) -> Expr<bool> {
     Expr::dsl(
         def,
         vec![
             ExprNode::Column(ColumnRef::new("email")),
-            ExprNode::Param(Value::Text("%A%".into())),
+            ExprNode::Value(Value::Text("%A%".into())),
         ],
     )
 }
@@ -398,17 +382,17 @@ fn dsl_lowered_to_calls() {
 
 #[test]
 fn dsl_errors_surface_at_render() {
-    assert_eq!(
+    assert!(matches!(
         render_query(&where_(dsl(&NEVER)), &Postgres),
-        Err(RenderError::Dsl(DslError::unsupported(
-            "never",
-            DialectId::Postgres
-        )))
-    );
-    assert_eq!(
+        Err(RenderError::Dsl(DslError::Unsupported {
+            function: "never",
+            dialect: DialectId::Postgres
+        }))
+    ));
+    assert!(matches!(
         render_query(&where_(dsl(&CYCLE)), &Postgres),
         Err(RenderError::TooDeep)
-    );
+    ));
 }
 
 // --- errors and dialect selection -------------------------------------------
@@ -417,48 +401,53 @@ fn dsl_errors_surface_at_render() {
 fn render_errors() {
     let bad_op = bool_expr(ExprNode::RawOp(
         "= 1; --",
-        Box::new(ExprNode::Param(Value::I64(1))),
-        Box::new(ExprNode::Param(Value::I64(1))),
+        Box::new(ExprNode::Value(Value::I64(1))),
+        Box::new(ExprNode::Value(Value::I64(1))),
     ));
-    assert_eq!(
-        render_query(&where_(bad_op), &Postgres),
-        Err(RenderError::InvalidToken("= 1; --"))
+    let rendered = render_query(&where_(bad_op), &Postgres);
+    assert!(
+        matches!(&rendered, Err(RenderError::InvalidToken(e)) if *e == "= 1; --"),
+        "{rendered:?}"
     );
     let bad_fn = bool_expr(ExprNode::Call("f(); DROP", vec![]));
-    assert_eq!(
-        render_query(&where_(bad_fn), &Postgres),
-        Err(RenderError::InvalidToken("f(); DROP"))
+    let rendered = render_query(&where_(bad_fn), &Postgres);
+    assert!(
+        matches!(&rendered, Err(RenderError::InvalidToken(e)) if *e == "f(); DROP"),
+        "{rendered:?}"
     );
     let bad_key = bool_expr(ExprNode::JsonPath {
         column: ColumnRef::new("prefs"),
         path: vec![PathSeg::Key("a\0")],
         as_text: true,
     });
-    assert_eq!(
-        render_query(&where_(bad_key), &Postgres),
-        Err(RenderError::InvalidJsonKey("a\0"))
+    let rendered = render_query(&where_(bad_key), &Postgres);
+    assert!(
+        matches!(&rendered, Err(RenderError::InvalidJsonKey(e)) if *e == "a\0"),
+        "{rendered:?}"
     );
-    assert_eq!(
+    assert!(matches!(
         render_query(
             &insert::<User>().values(&[] as &[User]).affected(),
             &Postgres
         ),
         Err(RenderError::EmptyInsert)
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         render_query(&update::<User>().affected(), &Postgres),
         Err(RenderError::EmptyUpdate)
+    ));
+    let rendered = render_query(
+        &insert::<User>().value(&User::sample()).returning_one(),
+        &rupa_core::Memory,
     );
-    assert_eq!(
-        render_query(
-            &insert::<User>().value(&User::sample()).returning_one(),
-            &rupa_core::Memory
-        ),
-        Err(RenderError::UnsupportedDialect(DialectId::Memory))
+    assert!(
+        matches!(&rendered, Err(RenderError::UnsupportedDialect(e)) if *e == DialectId::Memory),
+        "{rendered:?}"
     );
-    assert_eq!(
-        render_query(&select::<User>().all(), &DynDialect::new(DialectId::Memory)),
-        Err(RenderError::UnsupportedDialect(DialectId::Memory))
+    let rendered = render_query(&select::<User>().all(), &DynDialect::new(DialectId::Memory));
+    assert!(
+        matches!(&rendered, Err(RenderError::UnsupportedDialect(e)) if *e == DialectId::Memory),
+        "{rendered:?}"
     );
 }
 
@@ -466,15 +455,15 @@ fn render_errors() {
 fn dyn_dialect_renders_like_static() {
     let q = where_(dsl(&ILIKE));
     assert_eq!(
-        render_query(&q, &DynDialect::new(DialectId::Postgres)),
-        render_query(&q, &Postgres)
+        render_query(&q, &DynDialect::new(DialectId::Postgres)).unwrap(),
+        render_query(&q, &Postgres).unwrap()
     );
 }
 
 #[test]
 fn raw_statement_ir() {
     let s = Statement::Raw(RawSql {
-        parts: vec![RawPart::Sql("SELECT "), RawPart::Param(Value::I32(1))],
+        parts: vec![RawPart::Sql("SELECT "), RawPart::Value(Value::I32(1))],
     });
     insta::assert_snapshot!(pg_stmt(&s));
 }

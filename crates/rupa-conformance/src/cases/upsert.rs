@@ -325,7 +325,7 @@ pub async fn case_upsert_checks_not_null_before_the_conflict<E: Executor>(e: &E)
             .position(|c| *c == "value")
             .expect("the insert sets the value");
 
-        proposed.rows[0][at] = ExprNode::Param(Value::Null(SqlType::Text));
+        proposed.rows[0][at] = ExprNode::Value(Value::Null(SqlType::Text));
 
         let result = e
             .execute(&Statement::Insert(proposed), Expect::Affected)

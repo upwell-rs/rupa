@@ -156,7 +156,7 @@ pub async fn case_a_missing_reference_is_a_foreign_key_violation<E: Executor>(e:
 pub async fn case_a_null_in_a_not_null_column_is_a_not_null_violation<E: Executor>(e: &E) {
     first_label(e).await;
 
-    let null = || ExprNode::Param(Value::Null(SqlType::Text));
+    let null = || ExprNode::Value(Value::Null(SqlType::Text));
     let Statement::Insert(mut inserted) = insert::<Label>()
         .value(&label(2, 1))
         .affected()

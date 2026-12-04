@@ -86,66 +86,18 @@ fn nested(dialect: &dyn Dialect, args: Vec<ExprNode>) -> Result<ExprNode, DslErr
     }))
 }
 
-static FOLD: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: plain,
-    eval: None,
-};
-static FOLD_TRIMMED: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: trimmed,
-    eval: None,
-};
-static RENAMED: DslFnDef = DslFnDef {
-    name: "renamed",
-    lower: plain,
-    eval: None,
-};
-static NO_SQLITE: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: without_sqlite,
-    eval: None,
-};
-static NO_SQLITE_REWORDED: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: without_sqlite_reworded,
-    eval: None,
-};
-static SQLITE_TRIMMED: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: trimmed_on_sqlite,
-    eval: None,
-};
-static POSTGRES_TRIMMED: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: trimmed_on_postgres,
-    eval: None,
-};
-static SQLITE_PANICS: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: panicking_on_sqlite,
-    eval: None,
-};
-static COUNTED: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: counted,
-    eval: None,
-};
-static COUNTED_PANIC: DslFnDef = DslFnDef {
-    name: "fold",
-    lower: counted_panic,
-    eval: None,
-};
-static TRIMMING: DslFnDef = DslFnDef {
-    name: "trimming",
-    lower: trimmed,
-    eval: None,
-};
-static NESTED: DslFnDef = DslFnDef {
-    name: "nested",
-    lower: nested,
-    eval: None,
-};
+static FOLD: DslFnDef = DslFnDef::new("fold", plain);
+static FOLD_TRIMMED: DslFnDef = DslFnDef::new("fold", trimmed);
+static RENAMED: DslFnDef = DslFnDef::new("renamed", plain);
+static NO_SQLITE: DslFnDef = DslFnDef::new("fold", without_sqlite);
+static NO_SQLITE_REWORDED: DslFnDef = DslFnDef::new("fold", without_sqlite_reworded);
+static SQLITE_TRIMMED: DslFnDef = DslFnDef::new("fold", trimmed_on_sqlite);
+static POSTGRES_TRIMMED: DslFnDef = DslFnDef::new("fold", trimmed_on_postgres);
+static SQLITE_PANICS: DslFnDef = DslFnDef::new("fold", panicking_on_sqlite);
+static COUNTED: DslFnDef = DslFnDef::new("fold", counted);
+static COUNTED_PANIC: DslFnDef = DslFnDef::new("fold", counted_panic);
+static TRIMMING: DslFnDef = DslFnDef::new("trimming", trimmed);
+static NESTED: DslFnDef = DslFnDef::new("nested", nested);
 
 fn dsl(def: &'static DslFnDef) -> ExprNode {
     ExprNode::Dsl(DslCall {

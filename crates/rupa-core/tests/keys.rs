@@ -178,7 +178,7 @@ fn eq(column: &'static str, value: Value) -> ExprNode {
     ExprNode::Binary(
         BinOp::Eq,
         Box::new(ExprNode::Column(ColumnRef::new(column))),
-        Box::new(ExprNode::Param(value)),
+        Box::new(ExprNode::Value(value)),
     )
 }
 
@@ -256,7 +256,7 @@ fn an_oversized_key_is_refused_before_the_query_runs() {
 
 #[test]
 fn a_refused_key_matches_no_row_even_if_its_statement_runs() {
-    let never = ExprNode::Param(Value::Bool(false));
+    let never = ExprNode::Value(Value::Bool(false));
 
     assert_eq!(filter(&get::<Stack>("main-long")), &never);
     assert_eq!(

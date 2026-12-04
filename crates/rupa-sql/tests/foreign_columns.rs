@@ -66,6 +66,15 @@ fn render_everywhere<R>(query: &Query<R>) -> Result<(), SourceError> {
         outcomes.push(cache.render(query.statement(), dialect).map(drop));
     }
 
+    let outcomes: Vec<Result<(), SourceError>> = outcomes
+        .into_iter()
+        .map(|outcome| {
+            outcome.map_err(|error| match error {
+                RenderError::Source(error) => *error,
+                other => panic!("expected a source refusal, got {other:?}"),
+            })
+        })
+        .collect();
     let first = outcomes[0].clone();
 
     assert!(
@@ -73,11 +82,7 @@ fn render_everywhere<R>(query: &Query<R>) -> Result<(), SourceError> {
         "{outcomes:?}"
     );
 
-    match first {
-        Ok(()) => Ok(()),
-        Err(RenderError::Source(error)) => Err(*error),
-        Err(other) => panic!("expected a source refusal, got {other:?}"),
-    }
+    first
 }
 
 #[test]
@@ -141,10 +146,11 @@ fn an_upsert_assigning_another_tables_column_is_refused() {
     let own = upsert(User::EMAIL.to(excluded(User::EMAIL)));
     let foreign = upsert(User::EMAIL.to(Account::EMAIL.unscoped()));
 
-    assert_eq!(render_query(&own, &Postgres).map(drop), Ok(()));
-    assert_eq!(
-        render_query(&foreign, &Postgres).map(drop),
-        Err(RenderError::Source(Box::new(account("email"))))
+    assert_eq!(render_query(&own, &Postgres).map(drop).unwrap(), ());
+    let rendered = render_query(&foreign, &Postgres).map(drop);
+    assert!(
+        matches!(&rendered, Err(RenderError::Source(e)) if *e == Box::new(account("email"))),
+        "{rendered:?}"
     );
 }
 

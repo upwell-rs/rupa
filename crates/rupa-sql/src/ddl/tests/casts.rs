@@ -60,7 +60,7 @@ fn a_cast_operand_goes_through_the_ddl_checks() {
 
         for (dialect, rendered) in DIALECTS.into_iter().zip(all(&SchemaOp::CreateIndex(index))) {
             assert_eq!(
-                rendered,
+                schema_error(rendered),
                 refused("notes_cast", dialect, reason),
                 "{dialect:?}"
             );
@@ -81,7 +81,7 @@ fn mysql_indexes_a_bounded_cast_and_refuses_unbounded_text_naming_both_remedies(
 
     assert!(render_schema(&SchemaOp::CreateIndex(bounded), &MySql).is_ok());
     assert_eq!(
-        refusal_of_unbounded,
+        schema_of(refusal_of_unbounded),
         refusal(
             "notes_cast",
             DialectId::MySql,

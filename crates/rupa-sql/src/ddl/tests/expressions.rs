@@ -23,7 +23,7 @@ pub(super) fn call(name: &'static str, args: Vec<ExprNode>) -> ExprNode {
 }
 
 pub(super) fn param(value: Value) -> ExprNode {
-    ExprNode::Param(value)
+    ExprNode::Value(value)
 }
 
 pub(super) fn binary(op: BinOp, lhs: ExprNode, rhs: ExprNode) -> ExprNode {
@@ -58,12 +58,12 @@ pub(super) fn refused(
     object: &'static str,
     dialect: DialectId,
     reason: ExprRefusal,
-) -> Result<String, RenderError> {
-    Err(RenderError::Schema(Box::new(SchemaError::Expression {
+) -> SchemaError {
+    SchemaError::Expression {
         object,
         dialect,
         reason,
-    })))
+    }
 }
 
 #[test]
@@ -100,20 +100,16 @@ fn partial_indexes_render_where_on_postgres_and_sqlite() {
     let [postgres, mysql, sqlite] = all(&SchemaOp::CreateIndex(index));
 
     assert_eq!(
-        postgres.as_deref(),
-        Ok(r#"CREATE INDEX "notes_partial" ON "app"."notes" ("title") WHERE "body" IS NULL"#)
+        postgres.as_deref().unwrap(),
+        r#"CREATE INDEX "notes_partial" ON "app"."notes" ("title") WHERE "body" IS NULL"#
     );
     assert_eq!(
-        sqlite.as_deref(),
-        Ok(r#"CREATE INDEX "app"."notes_partial" ON "notes" ("title") WHERE "body" IS NULL"#)
+        sqlite.as_deref().unwrap(),
+        r#"CREATE INDEX "app"."notes_partial" ON "notes" ("title") WHERE "body" IS NULL"#
     );
     assert_eq!(
-        mysql,
-        Err(refusal(
-            "notes_partial",
-            DialectId::MySql,
-            IndexRefusal::Partial
-        ))
+        schema_error(mysql),
+        refusal("notes_partial", DialectId::MySql, IndexRefusal::Partial)
     );
 }
 
@@ -131,16 +127,12 @@ fn literals_are_inlined_as_checked_literals() {
     let [postgres, _, sqlite] = all(&SchemaOp::CreateIndex(partial(node)));
 
     assert_eq!(
-        postgres.as_deref(),
-        Ok(
-            r#"CREATE INDEX "notes_partial" ON "app"."notes" ("title") WHERE "title" = 'it''s' AND "n" > CAST(-3 AS BIGINT)"#
-        )
+        postgres.as_deref().unwrap(),
+        r#"CREATE INDEX "notes_partial" ON "app"."notes" ("title") WHERE "title" = 'it''s' AND "n" > CAST(-3 AS BIGINT)"#
     );
     assert_eq!(
-        sqlite.as_deref(),
-        Ok(
-            r#"CREATE INDEX "app"."notes_partial" ON "notes" ("title") WHERE "title" = 'it''s' AND "n" > -3"#
-        )
+        sqlite.as_deref().unwrap(),
+        r#"CREATE INDEX "app"."notes_partial" ON "notes" ("title") WHERE "title" = 'it''s' AND "n" > -3"#
     );
 }
 
@@ -178,15 +170,15 @@ fn backslashes_follow_each_dialects_literal_rules() {
     let [postgres, mysql, sqlite] = all(&SchemaOp::CreateIndex(on_expression(node)));
 
     assert_eq!(
-        postgres.as_deref(),
-        Ok(r#"CREATE INDEX "notes_expr" ON "app"."notes" (("title" = E'a\\b'))"#)
+        postgres.as_deref().unwrap(),
+        r#"CREATE INDEX "notes_expr" ON "app"."notes" (("title" = E'a\\b'))"#
     );
     assert_eq!(
-        sqlite.as_deref(),
-        Ok(r#"CREATE INDEX "app"."notes_expr" ON "notes" (("title" = 'a\b'))"#)
+        sqlite.as_deref().unwrap(),
+        r#"CREATE INDEX "app"."notes_expr" ON "notes" (("title" = 'a\b'))"#
     );
     assert_eq!(
-        mysql,
+        schema_error(mysql),
         refused(
             "notes_expr",
             DialectId::MySql,
@@ -209,10 +201,10 @@ fn values_without_a_safe_literal_are_refused() {
             let expected = if dialect == DialectId::MySql {
                 refusal("notes_partial", dialect, IndexRefusal::Partial)
             } else {
-                refused("notes_partial", dialect, ExprRefusal::Literal { ty }).expect_err("refused")
+                refused("notes_partial", dialect, ExprRefusal::Literal { ty })
             };
 
-            assert_eq!(rendered, Err(expected));
+            assert_eq!(schema_error(rendered), expected);
         }
     }
 }
@@ -250,7 +242,11 @@ fn calls_ddl_cannot_hold_are_refused_with_their_kind() {
         let rendered = all(&SchemaOp::CreateIndex(on_expression(node.clone())));
 
         for (dialect, rendered) in DIALECTS.into_iter().zip(rendered) {
-            assert_eq!(rendered, refused("notes_expr", dialect, reason), "{node:?}");
+            assert_eq!(
+                schema_error(rendered),
+                refused("notes_expr", dialect, reason),
+                "{node:?}"
+            );
         }
     }
 }
@@ -264,7 +260,7 @@ fn predicates_are_checked_like_index_expressions() {
     ))));
 
     assert_eq!(
-        postgres,
+        schema_error(postgres),
         refused(
             "notes_partial",
             DialectId::Postgres,
@@ -272,7 +268,7 @@ fn predicates_are_checked_like_index_expressions() {
         )
     );
     assert_eq!(
-        sqlite,
+        schema_error(sqlite),
         refused(
             "notes_partial",
             DialectId::Sqlite,
@@ -312,7 +308,10 @@ fn columns_outside_the_table_are_refused() {
         };
 
         assert_eq!(
-            render_schema(&SchemaOp::CreateIndex(scoped(node)), &Postgres),
+            schema_error(render_schema(
+                &SchemaOp::CreateIndex(scoped(node)),
+                &Postgres
+            )),
             refused(
                 "notes_expr",
                 DialectId::Postgres,
@@ -337,12 +336,12 @@ fn mysql_refuses_expressions_of_unbounded_type() {
 
         assert!(postgres.is_ok() && sqlite.is_ok());
         assert_eq!(
-            mysql,
-            Err(refusal(
+            schema_error(mysql),
+            refusal(
                 "notes_expr",
                 DialectId::MySql,
                 IndexRefusal::UnboundedExpr { ty }
-            ))
+            )
         );
     }
 }
@@ -358,8 +357,10 @@ fn mysql_accepts_expressions_of_bounded_type() {
     };
 
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(index), &MySql).as_deref(),
-        Ok("CREATE INDEX `notes_expr` ON `app`.`notes` ((abs(`n`)))")
+        render_schema(&SchemaOp::CreateIndex(index), &MySql)
+            .as_deref()
+            .unwrap(),
+        "CREATE INDEX `notes_expr` ON `app`.`notes` ((abs(`n`)))"
     );
 }
 
@@ -374,7 +375,9 @@ fn expressions_follow_the_kinds_limits() {
     };
 
     assert_eq!(
-        render_schema(&SchemaOp::CreateIndex(hash), &Postgres).as_deref(),
-        Ok(r#"CREATE INDEX "notes_hash" ON "app"."notes" USING hash ((lower("title")))"#)
+        render_schema(&SchemaOp::CreateIndex(hash), &Postgres)
+            .as_deref()
+            .unwrap(),
+        r#"CREATE INDEX "notes_hash" ON "app"."notes" USING hash ((lower("title")))"#
     );
 }

@@ -27,7 +27,7 @@ fn gt(left: ExprNode, right: i64) -> ExprNode {
     ExprNode::Binary(
         BinOp::Gt,
         Box::new(left),
-        Box::new(ExprNode::Param(Value::I64(right))),
+        Box::new(ExprNode::Value(Value::I64(right))),
     )
 }
 
@@ -89,7 +89,7 @@ fn a_grouped_select_refuses_an_ungrouped_column() {
         having: Some(ExprNode::Binary(
             BinOp::Eq,
             Box::new(col("title")),
-            Box::new(ExprNode::Param(Value::Text("x".into()))),
+            Box::new(ExprNode::Value(Value::Text("x".into()))),
         )),
         ..select(vec![count(col("id"))])
     };

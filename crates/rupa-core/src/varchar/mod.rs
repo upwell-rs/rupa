@@ -155,7 +155,7 @@ impl<const N: usize> IntoOperand<VarChar<N>> for &str {
     type Scope = Free;
 
     fn into_operand(self) -> ExprNode {
-        ExprNode::Param(Value::Text(self.to_owned()))
+        ExprNode::Value(Value::Text(self.to_owned()))
     }
 }
 
@@ -164,7 +164,7 @@ impl<const N: usize> IntoOperand<VarChar<N>> for String {
     type Scope = Free;
 
     fn into_operand(self) -> ExprNode {
-        ExprNode::Param(Value::Text(self))
+        ExprNode::Value(Value::Text(self))
     }
 }
 

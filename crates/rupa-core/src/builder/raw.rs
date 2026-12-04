@@ -26,13 +26,13 @@ impl RawBuilder {
 
     /// Appends a bound parameter.
     pub fn bind<T: ScalarColumn>(mut self, value: T) -> Self {
-        self.raw.parts.push(RawPart::Param(value.to_value()));
+        self.raw.parts.push(RawPart::Value(value.to_value()));
         self
     }
 
     /// Appends a bound parameter, as an untyped [`Value`].
     pub fn bind_value(mut self, value: Value) -> Self {
-        self.raw.parts.push(RawPart::Param(value));
+        self.raw.parts.push(RawPart::Value(value));
         self
     }
 
@@ -41,9 +41,13 @@ impl RawBuilder {
     /// # Panics
     /// If `value` is an expression rather than a value (a column, say): raw
     /// SQL fragments are opaque, so only values can be bound into them.
-    pub fn bind_param<B, V: IntoExpr<B>>(self, value: V) -> Self {
+    pub fn bind_param<B, V: IntoExpr<B>>(mut self, value: V) -> Self {
         match value.into_node() {
-            ExprNode::Param(v) => self.bind_value(v),
+            ExprNode::Value(v) => self.bind_value(v),
+            ExprNode::Param(slot) => {
+                self.raw.parts.push(RawPart::Param(slot));
+                self
+            }
             other => panic!("raw SQL can only bind values, not expressions ({other:?})"),
         }
     }

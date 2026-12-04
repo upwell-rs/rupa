@@ -284,7 +284,7 @@ impl Key {
             (Direction::Desc, true) => Some(is_null(UnOp::IsNotNull)),
             (Direction::Asc, false) => {
                 let greater =
-                    ExprNode::Binary(BinOp::Gt, column(), Box::new(ExprNode::Param(value)));
+                    ExprNode::Binary(BinOp::Gt, column(), Box::new(ExprNode::Value(value)));
 
                 Some(if self.nullable {
                     or(greater, is_null(UnOp::IsNull))
@@ -295,7 +295,7 @@ impl Key {
             (Direction::Desc, false) => Some(ExprNode::Binary(
                 BinOp::Lt,
                 column(),
-                Box::new(ExprNode::Param(value)),
+                Box::new(ExprNode::Value(value)),
             )),
         }
     }
@@ -307,7 +307,7 @@ impl Key {
         if value.is_null() {
             ExprNode::Unary(UnOp::IsNull, column)
         } else {
-            ExprNode::Binary(BinOp::Eq, column, Box::new(ExprNode::Param(value)))
+            ExprNode::Binary(BinOp::Eq, column, Box::new(ExprNode::Value(value)))
         }
     }
 }
@@ -653,7 +653,7 @@ impl Keyset {
                     _ => BinOp::Gt,
                 },
                 left: self.keys.iter().map(|k| k.expr.clone()).collect(),
-                right: values.into_iter().map(ExprNode::Param).collect(),
+                right: values.into_iter().map(ExprNode::Value).collect(),
             };
         }
 
@@ -684,7 +684,7 @@ impl Keyset {
             }
         }
 
-        any.unwrap_or(ExprNode::Param(Value::Bool(false)))
+        any.unwrap_or(ExprNode::Value(Value::Bool(false)))
     }
 
     /// The cursor of `row`, the last of a full page.

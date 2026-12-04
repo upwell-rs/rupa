@@ -30,7 +30,7 @@ fn books(page: Option<Page>) -> Select {
         filter: Some(ExprNode::Binary(
             BinOp::Gt,
             Box::new(id()),
-            Box::new(ExprNode::Param(Value::I64(1))),
+            Box::new(ExprNode::Value(Value::I64(1))),
         )),
         group_by: Vec::new(),
         having: None,
@@ -105,7 +105,7 @@ fn a_paged_select_after_a_cursor_is_refused() {
     assert_eq!(refusal(&query), Some(PagedError::AfterCursor));
     assert_eq!(
         select_of(&query).filter,
-        Some(ExprNode::Param(Value::Bool(false))),
+        Some(ExprNode::Value(Value::Bool(false))),
         "a refused page matches nothing"
     );
 }
@@ -138,7 +138,7 @@ fn a_grouped_paged_select_counts_its_groups_with_the_window() {
     grouped
         .group_by
         .push(ExprNode::Column(ColumnRef::new("id")));
-    having.having = Some(ExprNode::Param(Value::Bool(true)));
+    having.having = Some(ExprNode::Value(Value::Bool(true)));
 
     for select in [grouped, having] {
         let query = paged::<i64>(select.clone(), None);

@@ -66,7 +66,11 @@ impl Encoder<'_> {
                 self.str("column");
                 self.column_ref(*column);
             }
-            ExprNode::Param(value) => {
+            ExprNode::Param(slot) => {
+                self.str("slot");
+                self.len(slot.index());
+            }
+            ExprNode::Value(value) | ExprNode::Const(value) => {
                 self.str("param");
 
                 match value {

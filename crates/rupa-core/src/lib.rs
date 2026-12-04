@@ -122,7 +122,7 @@ pub mod __macro_support {
     pub use crate::fetch::Stream;
     pub use crate::fetch::{Batch, Rows};
     pub use crate::filter::{Conditions, Filter, JoinFilter, within, within_join};
-    pub use crate::ir::{BinOp, DslFnDef, ExprNode, JoinKind, TableRef};
+    pub use crate::ir::{BinOp, DslConstant, DslFnDef, ExprNode, JoinKind, TableRef};
     pub use crate::ir::{ColumnRef, SourceId};
     pub use crate::join::{
         Admits, At, Fwd, JoinPart, JoinTo, Opt, PartOf, Plain, Referenced, RefersTo, RefersToKey,

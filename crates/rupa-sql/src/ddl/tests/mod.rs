@@ -72,10 +72,28 @@ fn index<const N: usize>(
     .method(kind)
 }
 
-fn refusal(index: &'static str, dialect: DialectId, reason: IndexRefusal) -> RenderError {
-    RenderError::Schema(Box::new(SchemaError::Index {
+fn refusal(index: &'static str, dialect: DialectId, reason: IndexRefusal) -> SchemaError {
+    SchemaError::Index {
         index,
         dialect,
         reason,
-    }))
+    }
+}
+
+/// The schema refusal `rendered` failed with; panics on anything else.
+fn schema_error<T: std::fmt::Debug>(rendered: Result<T, RenderError>) -> SchemaError {
+    schema_of(rendered.expect_err("expected a schema refusal"))
+}
+
+/// The schema refusal inside `error`; panics on any other error.
+fn schema_of(error: RenderError) -> SchemaError {
+    match error {
+        RenderError::Schema(error) => *error,
+        other => panic!("expected a schema refusal, got {other:?}"),
+    }
+}
+
+/// The schema refusal of each of `rendered`.
+fn schema_errors<T: std::fmt::Debug>(rendered: [Result<T, RenderError>; 3]) -> [SchemaError; 3] {
+    rendered.map(schema_error)
 }

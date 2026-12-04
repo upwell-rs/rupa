@@ -12,7 +12,7 @@ fn longer_than(column_name: &'static str, n: i64) -> DdlExpr {
     DdlExpr::new(ExprNode::Binary(
         BinOp::Gt,
         Box::new(column(column_name)),
-        Box::new(ExprNode::Param(Value::I64(n))),
+        Box::new(ExprNode::Value(Value::I64(n))),
     ))
 }
 

@@ -88,7 +88,7 @@ fn keys_match_across_integer_widths_and_never_on_null() {
 fn a_chunk_filters_by_in_or_by_a_row_value_in_after_the_declared_filter() {
     let declared = eq(
         column(0, "title"),
-        ExprNode::Param(Value::Text("x".to_owned())),
+        ExprNode::Value(Value::Text("x".to_owned())),
     );
     let keys = [Key(vec![Value::I64(1)]), Key(vec![Value::I64(2)])];
     let pairs = [Key(vec![Value::I64(1), Value::I64(2)])];
@@ -105,8 +105,8 @@ fn a_chunk_filters_by_in_or_by_a_row_value_in_after_the_declared_filter() {
         &ExprNode::In {
             expr: Box::new(column(0, "user_id")),
             list: vec![
-                ExprNode::Param(Value::I64(1)),
-                ExprNode::Param(Value::I64(2))
+                ExprNode::Value(Value::I64(1)),
+                ExprNode::Value(Value::I64(2))
             ],
             negated: false,
         }
@@ -119,8 +119,8 @@ fn a_chunk_filters_by_in_or_by_a_row_value_in_after_the_declared_filter() {
             Box::new(ExprNode::RowIn {
                 left: vec![column(0, "stack"), column(0, "key")],
                 rows: vec![vec![
-                    ExprNode::Param(Value::I64(1)),
-                    ExprNode::Param(Value::I64(2))
+                    ExprNode::Value(Value::I64(1)),
+                    ExprNode::Value(Value::I64(2))
                 ]],
             }),
         )
@@ -131,7 +131,7 @@ fn a_chunk_filters_by_in_or_by_a_row_value_in_after_the_declared_filter() {
 fn chunks_stay_under_the_dialects_limit_beside_the_other_parameters() {
     let filtered = children(Some(eq(
         column(0, "title"),
-        ExprNode::Param(Value::Text("x".to_owned())),
+        ExprNode::Value(Value::Text("x".to_owned())),
     )));
     let limit = DialectId::MIN_MAX_PARAMS;
     let dialects = [

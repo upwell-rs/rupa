@@ -154,7 +154,7 @@ impl<const N: usize> IntoOperand<VarBinary<N>> for &[u8] {
     type Scope = Free;
 
     fn into_operand(self) -> ExprNode {
-        ExprNode::Param(Value::Bytes(self.to_vec()))
+        ExprNode::Value(Value::Bytes(self.to_vec()))
     }
 }
 
@@ -163,7 +163,7 @@ impl<const N: usize> IntoOperand<VarBinary<N>> for Vec<u8> {
     type Scope = Free;
 
     fn into_operand(self) -> ExprNode {
-        ExprNode::Param(Value::Bytes(self))
+        ExprNode::Value(Value::Bytes(self))
     }
 }
 
@@ -173,7 +173,7 @@ impl<const N: usize> IntoOperand<[u8; N]> for &[u8] {
     type Scope = Free;
 
     fn into_operand(self) -> ExprNode {
-        ExprNode::Param(Value::Bytes(self.to_vec()))
+        ExprNode::Value(Value::Bytes(self.to_vec()))
     }
 }
 
@@ -182,7 +182,7 @@ impl<const N: usize> IntoOperand<[u8; N]> for Vec<u8> {
     type Scope = Free;
 
     fn into_operand(self) -> ExprNode {
-        ExprNode::Param(Value::Bytes(self))
+        ExprNode::Value(Value::Bytes(self))
     }
 }
 

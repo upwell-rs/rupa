@@ -202,7 +202,9 @@ fn reads(node: &ExprNode, column: &str) -> bool {
     match node {
         ExprNode::Column(c) => c.name == column,
         ExprNode::JsonPath { column: c, .. } => c.name == column,
-        ExprNode::Param(_) | ExprNode::Excluded(_) => false,
+        ExprNode::Param(_) | ExprNode::Value(_) | ExprNode::Const(_) | ExprNode::Excluded(_) => {
+            false
+        }
         ExprNode::Unary(_, inner) | ExprNode::Cast(inner, _) | ExprNode::VarCharCast(inner, _) => {
             reads(inner, column)
         }

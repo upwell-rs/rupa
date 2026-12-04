@@ -288,14 +288,15 @@ fn an_outer_column_without_an_enclosing_statement_is_refused() {
     let outer = ExprNode::Column(ColumnRef::of(SourceId(0), "id").outer());
     let statement = users_where(outer);
 
-    assert_eq!(
-        render(&statement, &Postgres).map(|_| ()),
-        Err(RenderError::Source(Box::new(
+    let rendered = render(&statement, &Postgres).map(|_| ());
+    assert!(
+        matches!(&rendered, Err(RenderError::Source(e)) if *e == Box::new(
             SourceError::NoEnclosingStatement {
                 column: "id",
                 depth: 1,
             }
-        )))
+        )),
+        "{rendered:?}"
     );
 }
 

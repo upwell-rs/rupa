@@ -103,13 +103,13 @@ pub async fn case_in_lists<E: Executor>(e: &E) {
         ids(e, Item::ID.not_in(Vec::<i64>::new())).await,
         [1, 2, 3, 4]
     );
-    let null = Expr::<Option<i64>, rupa::core::Free>::from_node(ExprNode::Param(Value::Null(
+    let null = Expr::<Option<i64>, rupa::core::Free>::from_node(ExprNode::Value(Value::Null(
         rupa::SqlType::I64,
     )));
     assert_eq!(
         ids(
             e,
-            Item::ID.not_in([Expr::from_node(ExprNode::Param(Value::I64(1))), null])
+            Item::ID.not_in([Expr::from_node(ExprNode::Value(Value::I64(1))), null])
         )
         .await,
         Vec::<i64>::new()

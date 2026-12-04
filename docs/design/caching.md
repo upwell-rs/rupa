@@ -50,12 +50,34 @@ uncacheable.
 
 ### DSL functions
 
-DSL calls are lowered at render time by user code, which can inspect its
-arguments. A lowering that picks different SQL depending on a value would
-make a shape taken *before* lowering unsafe. So when the shape pass meets a
-DSL call, the statement is lowered first and the *lowered* statement is
-shaped. The cost is one clone of statements that use DSL functions. A
-value-dependent lowering then simply yields two shapes (tested).
+DSL calls are lowered at render time by user code. A lowering sees the
+statement's structure and its constants, never a bound value:
+`DslCall::lower` hands it each `ExprNode::Value` as an `ExprNode::Param`
+slot and puts the values back into what it returns. So a statement lowers
+the same way for every value it is run with, which is what lets a
+repository statement be rendered once per dialect (#36). Constants
+(`ExprNode::Const`: a `#[dsl::function]` parameter that isn't an `Expr<T>`,
+or `Expr::constant` inside a lowering) are part of the statement and may
+choose its SQL.
+
+The shape pass still lowers first and shapes the *lowered* statement, so a
+lowering that picks its SQL by a constant yields one shape per constant
+(tested). The cost is one clone of statements that use DSL functions.
+
+#### Migrating a lowering that matched on a value
+
+Before 0.1 a lowering could match on `ExprNode::Param(Value)`. Now the value
+reaches it as a slot, so that match never fires. Such a lowering takes a
+constant argument instead (`fn f(s: Expr<String>, mode: &str)`), or the
+choice moves into Rust before the query is built (call one of two
+functions). `ExprNode::Param` holds a `Slot`; builder values are
+`ExprNode::Value`; a `DslFnDef` is built with `DslFnDef::new(name, lower)`
+and `.with_eval(eval)`.
+
+Migration checksums don't change: the encoder writes `Value` and `Const`
+nodes as the `param` record it wrote for the old `Param(Value)`, and
+`json_has_key` lowers to the same nodes as before, so plans that use DSL
+calls keep their checksums.
 
 ### What bypasses the cache
 

@@ -68,7 +68,7 @@ pub(crate) fn cursor_page<T: FromRow>(
     keyset: Result<Keyset, CursorError>,
 ) -> Query<CursorPage<T>> {
     let limit = match &select.limit {
-        Some(ExprNode::Param(Value::I64(n))) => usize::try_from(*n).ok(),
+        Some(ExprNode::Value(Value::I64(n))) => usize::try_from(*n).ok(),
         _ => None,
     };
     let keyset = keyset.and_then(|keyset| {
@@ -94,7 +94,7 @@ pub(crate) fn cursor_page<T: FromRow>(
     match keyset {
         Ok(keyset) => query(select).paginated(Some(keyset), None),
         Err(error) => {
-            select.filter = Some(ExprNode::Param(Value::Bool(false)));
+            select.filter = Some(ExprNode::Value(Value::Bool(false)));
 
             query(select).paginated(None, Some(error))
         }
@@ -111,7 +111,7 @@ pub(crate) fn paged<T: FromRow>(
     let page = page_of(&select);
 
     if refused.is_some() {
-        select.filter = Some(ExprNode::Param(Value::Bool(false)));
+        select.filter = Some(ExprNode::Value(Value::Bool(false)));
     }
 
     select.projection.push(ExprNode::Aggregate(Box::new(
@@ -125,7 +125,7 @@ pub(crate) fn paged<T: FromRow>(
 /// from the offset on (a limit of `u64::MAX`, which renders as none).
 fn page_of(select: &Select) -> Page {
     let count = |node: &Option<ExprNode>| match node {
-        Some(ExprNode::Param(Value::I64(n))) => u64::try_from(*n).ok(),
+        Some(ExprNode::Value(Value::I64(n))) => u64::try_from(*n).ok(),
         _ => None,
     };
 

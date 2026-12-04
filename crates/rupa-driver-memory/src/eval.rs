@@ -74,7 +74,8 @@ pub(crate) fn keeps(scope: &dyn Scope, filter: Option<&ExprNode>) -> Result<bool
 pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryError> {
     Ok(match node {
         ExprNode::Column(c) => scope.column(*c)?,
-        ExprNode::Param(v) => v.clone(),
+        ExprNode::Value(v) | ExprNode::Const(v) => v.clone(),
+        ExprNode::Param(slot) => return Err(MemoryError::UnboundSlot(*slot)),
         ExprNode::Unary(UnOp::Not, e) => from_truth(truth(&eval(scope, e)?)?.map(|b| !b)),
         ExprNode::Unary(UnOp::IsNull, e) => Value::Bool(eval(scope, e)?.is_null()),
         ExprNode::Unary(UnOp::IsNotNull, e) => Value::Bool(!eval(scope, e)?.is_null()),

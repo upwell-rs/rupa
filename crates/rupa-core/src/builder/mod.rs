@@ -40,7 +40,7 @@ pub(crate) fn and_filter(filter: &mut Option<ExprNode>, cond: ExprNode) {
 
 /// SQL LIMIT/OFFSET are signed 64-bit; anything larger means "no bound".
 pub(crate) fn count_param(n: u64) -> ExprNode {
-    ExprNode::Param(Value::I64(i64::try_from(n).unwrap_or(i64::MAX)))
+    ExprNode::Value(Value::I64(i64::try_from(n).unwrap_or(i64::MAX)))
 }
 
 /// `id_col_1 = $1 AND id_col_2 = $2 ...`
@@ -57,7 +57,7 @@ pub(crate) fn key_filter(columns: &[&'static str], values: Vec<Value>) -> ExprNo
             ExprNode::Binary(
                 BinOp::Eq,
                 Box::new(ExprNode::Column(ColumnRef::new(c))),
-                Box::new(ExprNode::Param(v)),
+                Box::new(ExprNode::Value(v)),
             )
         })
         .reduce(|a, b| ExprNode::Binary(BinOp::And, Box::new(a), Box::new(b)))
@@ -72,6 +72,6 @@ pub(crate) fn id_filter<E: Entity, K: IdArg<E::Id> + ?Sized>(
 ) -> (ExprNode, Option<KeyError>) {
     match key_values(key, E::ID_COLUMNS.len()) {
         Ok(values) => (key_filter(E::ID_COLUMNS, values), None),
-        Err(error) => (ExprNode::Param(Value::Bool(false)), Some(error)),
+        Err(error) => (ExprNode::Value(Value::Bool(false)), Some(error)),
     }
 }

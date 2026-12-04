@@ -8,5 +8,5 @@ use rupa::DatabaseError;
 pub struct User { #[id] id: i64, email: String, prefs: serde_json::Value }
 
 #[dsl::function]
-fn f(a: String) -> Expr<bool> { todo!() }
+fn f(a: std::path::PathBuf) -> Expr<bool> { todo!() }
 fn main() {}

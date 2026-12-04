@@ -1,9 +1,16 @@
 //! Untyped, dialect-free query IR.
 //!
 //! Invariants:
-//! - Data enters only through [`ExprNode::Param`]. Every other string in the IR
-//!   (identifiers, operators, function names, JSON keys, raw SQL fragments) is
-//!   `&'static str`: author-controlled source text, never runtime input.
+//! - Data enters only through the three parameter leaves: [`ExprNode::Param`]
+//!   (a slot of the values bound with the statement), [`ExprNode::Value`] (a
+//!   value carried in the tree) and [`ExprNode::Const`] (a constant of the
+//!   statement). All three render as bound parameters. Every other string in
+//!   the IR (identifiers, operators, function names, JSON keys, raw SQL
+//!   fragments) is `&'static str`: author-controlled source text, never
+//!   runtime input.
+//! - A DSL lowering sees the statement's structure and its constants, never a
+//!   bound value: [`DslCall::lower`] hands it every [`ExprNode::Value`] as a
+//!   [`ExprNode::Param`] slot.
 //! - DSL function calls stay un-lowered ([`ExprNode::Dsl`]) until rendering, so a
 //!   statement can be rendered for any dialect or evaluated by the memory backend.
 //! - Column references name their source by [`SourceId`], not by table, and
@@ -30,7 +37,7 @@ use crate::value::{SqlType, Value};
 pub use aggregate::{Aggregate, AggregateArg, AggregateFn, Window};
 pub(crate) use conflict::KeyProof;
 pub use conflict::{ConflictAction, ConflictReport, ConflictTarget, OnConflict};
-pub use dsl::{DslCall, DslFnDef, EvalFn, LowerFn};
+pub use dsl::{DslCall, DslConstant, DslFnDef, EvalFn, LowerFn};
 pub use lock::{LockAction, LockScope, LockStatement, LockWait};
 pub use subquery::{Subquery, SubqueryKind};
 pub use tx::{IsolationLevel, TxAccess, TxOptions, TxStatement};
@@ -359,8 +366,25 @@ pub struct RawSql {
 pub enum RawPart {
     /// Static SQL text.
     Sql(&'static str),
-    /// A bound parameter.
-    Param(Value),
+    /// A bound parameter: slot `n` of the values bound with the statement.
+    Param(Slot),
+    /// A bound parameter whose value the statement carries.
+    Value(Value),
+}
+
+/// A parameter slot: the position of a value among those bound with a
+/// statement ([`ExprNode::Param`], [`RawPart::Param`]).
+///
+/// A statement built once and run many times (a repository method's) holds
+/// slots, and each call binds its own values to them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Slot(pub u16);
+
+impl Slot {
+    /// The slot's position, as an index into the bound values.
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -429,8 +453,17 @@ pub enum PathSeg {
 pub enum ExprNode {
     /// A column.
     Column(ColumnRef),
-    /// A bound parameter: the only way data enters the IR.
-    Param(Value),
+    /// A bound parameter: slot `n` of the values bound with the statement.
+    Param(Slot),
+    /// A bound parameter whose value the tree carries: what a query built
+    /// at run time holds (`User::EMAIL.eq(email)`). A DSL lowering never
+    /// sees one; [`DslCall::lower`] hands it over as a [`Param`](Self::Param).
+    Value(Value),
+    /// A constant of the statement, bound as a parameter (inlined only in
+    /// DDL, which can't bind): a DSL function's constant argument, or a
+    /// constant a lowering made ([`Expr::constant`](crate::Expr::constant)).
+    /// A lowering may read it.
+    Const(Value),
     /// A unary operator applied to an operand.
     Unary(UnOp, Box<ExprNode>),
     /// A binary operator applied to two operands.

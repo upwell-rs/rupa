@@ -1,6 +1,7 @@
 //! Runtime values. A [`Value`] is the only way data enters a query: the IR
-//! holds values only inside [`ExprNode::Param`](crate::ir::ExprNode::Param),
-//! and renderers always emit them as bound parameters.
+//! holds values only in its parameter nodes (such as
+//! [`ExprNode::Value`](crate::ir::ExprNode::Value)), and renderers always
+//! emit them as bound parameters.
 
 mod json;
 

@@ -192,19 +192,19 @@ fn sqlite() {
 #[test]
 fn capabilities_are_enforced() {
     let returning = insert::<User>().value(&User::sample()).returning_one();
-    assert_eq!(
-        render_query(&returning, &MySql),
-        Err(RenderError::UnsupportedCapability(Capability::Returning))
+    let rendered = render_query(&returning, &MySql);
+    assert!(
+        matches!(&rendered, Err(RenderError::UnsupportedCapability(e)) if *e == Capability::Returning),
+        "{rendered:?}"
     );
     assert!(render_query(&returning, &Sqlite).is_ok());
-    assert_eq!(
-        render_tx(
-            &TxStatement::Begin(TxOptions::default().read_only()),
-            &Sqlite
-        ),
-        Err(RenderError::UnsupportedCapability(
-            Capability::ReadOnlyTransactions
-        ))
+    let rendered = render_tx(
+        &TxStatement::Begin(TxOptions::default().read_only()),
+        &Sqlite,
+    );
+    assert!(
+        matches!(&rendered, Err(RenderError::UnsupportedCapability(e)) if *e == Capability::ReadOnlyTransactions),
+        "{rendered:?}"
     );
 }
 
@@ -234,16 +234,18 @@ fn security_context_rendering() {
         ]
     );
     for d in [&MySql as &dyn Dialect, &Sqlite] {
-        assert_eq!(
-            rupa_sql::render(&Statement::ApplySecurity(ctx.clone()), d),
-            Err(RenderError::UnsupportedCapability(Capability::NativeRls))
+        let rendered = rupa_sql::render(&Statement::ApplySecurity(ctx.clone()), d);
+        assert!(
+            matches!(&rendered, Err(RenderError::UnsupportedCapability(e)) if *e == Capability::NativeRls),
+            "{rendered:?}"
         );
     }
 
     let bad = SecurityContext::new().set("tenant-id", "1");
-    assert_eq!(
-        rupa_sql::render(&Statement::ApplySecurity(bad), &rupa_core::Postgres),
-        Err(RenderError::InvalidSecurityKey("tenant-id".into()))
+    let rendered = rupa_sql::render(&Statement::ApplySecurity(bad), &rupa_core::Postgres);
+    assert!(
+        matches!(&rendered, Err(RenderError::InvalidSecurityKey(e)) if e == "tenant-id"),
+        "{rendered:?}"
     );
 }
 
@@ -273,8 +275,8 @@ fn row_value_in_renders_per_dialect() {
     let column = |name| ExprNode::Column(ColumnRef::of(SourceId(0), name));
     let row = |a, b| {
         vec![
-            ExprNode::Param(Value::I64(a)),
-            ExprNode::Param(Value::I64(b)),
+            ExprNode::Value(Value::I64(a)),
+            ExprNode::Value(Value::I64(b)),
         ]
     };
     let filtered = |rows: Vec<Vec<ExprNode>>| {

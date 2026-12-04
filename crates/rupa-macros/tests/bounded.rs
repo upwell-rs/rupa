@@ -41,7 +41,7 @@ fn column(name: &str) -> ColumnDef {
 fn operand<S>(cond: &Expr<bool, S>) -> Option<(BinOp, &Value)> {
     match cond.node() {
         ExprNode::Binary(op, _, rhs) => match &**rhs {
-            ExprNode::Param(value) => Some((*op, value)),
+            ExprNode::Value(value) => Some((*op, value)),
             _ => None,
         },
         _ => None,
