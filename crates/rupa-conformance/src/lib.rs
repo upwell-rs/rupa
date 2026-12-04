@@ -97,6 +97,9 @@ where
         rows_dropped_early_free_the_executor,
         rows_in_a_transaction,
         rows_in_batches_in_a_transaction,
+        rows_through_a_repository,
+        rows_make_the_repository_busy,
+        rows_through_a_borrowed_transaction,
     );
 }
 
@@ -120,6 +123,9 @@ where
         rows_dropped_early_free_the_executor,
         rows_in_a_transaction,
         rows_in_batches_in_a_transaction,
+        rows_through_a_repository,
+        rows_make_the_repository_busy,
+        rows_through_a_borrowed_transaction,
     );
 }
 
@@ -127,10 +133,11 @@ where
 /// `pool(size)` opens a pool of at most `size` connections over an empty
 /// conformance schema. Rows and both batch shapes read on a pool of two; a
 /// result dropped early on a pool of one must return its connection, or
-/// the next statement waits for a checkout until it times out.
+/// the next statement waits for a checkout until it times out; a
+/// repository's streamed methods read on a pool of two.
 pub async fn run_pool_rows<P>(mut pool: impl AsyncFnMut(u32) -> P)
 where
-    P: rupa::asynchronous::Portal,
+    P: rupa::asynchronous::Portal + rupa::asynchronous::Transactional,
 {
     macro_rules! cases {
         ($($size:literal: $case:ident),* $(,)?) => {$(
@@ -144,13 +151,14 @@ where
         2: rows_of_an_empty_result,
         1: rows_dropped_early_free_the_executor,
         2: rows_side_by_side_on_a_pool,
+        2: rows_through_a_repository,
     );
 }
 
 /// [`run_pool_rows`] on sync pools.
 pub fn run_pool_rows_sync<P>(mut pool: impl FnMut(u32) -> P)
 where
-    P: rupa::sync::Portal,
+    P: rupa::sync::Portal + rupa::sync::Transactional,
 {
     macro_rules! cases {
         ($($size:literal: $case:ident),* $(,)?) => {$(
@@ -164,6 +172,7 @@ where
         2: rows_of_an_empty_result,
         1: rows_dropped_early_free_the_executor,
         2: rows_side_by_side_on_a_pool,
+        2: rows_through_a_repository,
     );
 }
 

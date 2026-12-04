@@ -1,0 +1,29 @@
+error[E0277]: `&Blocking<MemoryDb>` can't stream rows
+  --> tests/ui/repo_stream_on_blocking.rs:24:19
+   |
+24 |     let _ = users.each();
+   |                   ^^^^ `Blocking` doesn't stream, and a `SingleConnection` streams only when its connection does
+   |
+   = help: the trait `rupa::asynchronous::Portal` is not implemented for `Blocking<MemoryDb>`
+   = note: stream from a pool, a transaction or a checked-out connection of the repository's mode
+   = help: the following other types implement trait `rupa::asynchronous::Portal`:
+             &E
+             &mut E
+             Arc<E>
+             AsyncMemoryDb
+             Box<E>
+             Pooled<G>
+             Rc<E>
+             SecureTx<T>
+           and $N others
+   = note: required for `&Blocking<MemoryDb>` to implement `rupa::asynchronous::Portal`
+   = note: required for `Awaited` to implement `rupa::rupa_core::connection::StreamMode<&Blocking<MemoryDb>>`
+   = note: required for `&Blocking<MemoryDb>` to implement `PortalConnection`
+note: required by a bound in `UsersRepo::<__C>::each`
+  --> tests/ui/repo_stream_on_blocking.rs:11:1
+   |
+11 | #[repository]
+   | ^^^^^^^^^^^^^ required by this bound in `UsersRepo::<__C>::each`
+...
+17 |     fn each(&self) -> impl Stream<Item = Result<User, rupa::DatabaseError>>;
+   = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -8,7 +8,7 @@ use rupa::drivers::sqlite::{SqliteError, SqlitePool};
 use rupa::lock::LockNamespace;
 use rupa::prelude::*;
 use rupa::sync::{Locking as _, Pool as _, TxConnection as _};
-use rupa::{DbConfig, SecurityContext, TxError};
+use rupa::{Batch, DbConfig, SecurityContext, TxError};
 
 use crate::model::{Note, Notes as _, NotesRepo, SCHEMA, note};
 use crate::{Result, section, show};
@@ -127,10 +127,25 @@ fn transactions(pool: &SqlitePool) -> Result<()> {
 }
 
 /// A query function that streams: users write the familiar
-/// `impl Iterator`, and `execute` returns one.
-fn titled() -> Query<impl Iterator<Item = Note>> {
+/// `impl Iterator`, `#[query]` builds the query (the entity is the item
+/// type), and `execute` returns the iterator.
+#[query(filter = title != "")]
+fn titled() -> impl Iterator<Item = Note>;
+
+/// The same query by hand: the builder's `streamed()` is what `#[query]`
+/// emits.
+fn titled_by_hand() -> Query<impl Iterator<Item = Note>> {
     select::<Note>().filter(Note::TITLE.ne("")).streamed()
 }
+
+/// Notes in `Vec`s of up to `size`: `Vec<T>` items take their size from
+/// `batches`, a parameter here.
+#[query(order_by = id, batches = $size)]
+fn notes_in_batches(size: NonZeroUsize) -> impl Iterator<Item = Vec<Note>>;
+
+/// Notes in fixed-size `Batch`es of two.
+#[query(order_by = id)]
+fn notes_in_pairs() -> impl Iterator<Item = Batch<2, Note>>;
 
 /// A streamed query runs with the same `execute` as a buffered one, and
 /// returns an iterator that borrows the transaction: one note at a time
@@ -145,15 +160,15 @@ fn streaming(pool: &SqlitePool) -> Result<()> {
         titles.push(note?.title);
     }
 
-    let sizes = select::<Note>()
-        .batches(TWO)
+    let by_hand = titled_by_hand().execute(&tx).count();
+    let sizes = notes_in_batches(TWO)
         .execute(&tx)
         .map(|batch| batch.map(|b| b.len()))
         .collect::<std::result::Result<Vec<_>, SqliteError>>()?;
-    let fixed = select::<Note>().batched::<2>().execute(&tx).count();
+    let fixed = notes_in_pairs().execute(&tx).count();
 
-    println!("  titled().execute(&tx), a Query<impl Iterator>: {titles:?}");
-    println!("  ..batches(2).execute(&tx): sizes {sizes:?}; batched::<2>(): {fixed} batch(es)");
+    println!("  titled().execute(&tx), a Query<impl Iterator>: {titles:?} ({by_hand} by hand)");
+    println!("  notes_in_batches(2): sizes {sizes:?}; notes_in_pairs(): {fixed} batch(es)");
 
     let mut open = select::<Note>().streamed().execute(&tx);
     let first = open.next().transpose()?;

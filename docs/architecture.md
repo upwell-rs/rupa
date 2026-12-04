@@ -430,9 +430,57 @@ unless a commit or rollback closes it first. Its `DECLARE` and `FETCH`
 are prepared per run (sqlx's `persistent(false)`), since their texts name
 one cursor each.
 
-Repository streams come in a later slice of #67. The `rows_*` conformance
-cases run on both modes: `Blocking` does not stream, so a sync driver runs
-them on its own executor (`SyncHarness`).
+### Streamed functions and repository methods
+
+`#[query]` streams when the function returns a stream:
+`fn open(done: bool) -> impl Iterator<Item = Task>` becomes
+`fn open(done: bool) -> Query<impl Iterator<Item = Task>>`, and the same
+goes for `impl Stream`. The entity is the item type, or the `T` of a
+`Vec<T>` or `Batch<N, T>` item. `Vec<T>` items need `batches = $param` (a
+`NonZeroUsize` argument) or `batches = n`; `Batch<N, T>` items take their
+size from `N`. The macro emits the builder's `streamed()`, `batches(n)` or
+`batched::<N>()`, so the mode check is `execute`'s: a
+`Query<impl Iterator>` does not run on an async transaction
+(`query/signature.rs`, `streamed_return`, shared with `#[repository]`).
+
+In a `#[repository]` trait, a streamed method is a plain `fn` returning
+`impl Iterator<Item = Result<T, E>>` (sync repositories) or
+`impl Stream<Item = Result<T, E>>` (async ones), with
+`E: From<DatabaseError>`. Async repositories keep running on every
+connection: their streamed methods read a sync transaction through
+`PortalConnection` (`connection/stream.rs`), whose stream is always ready.
+The expansion (`repository/streamed.rs`):
+
+| where | what a streamed method returns | on which connections |
+|---|---|---|
+| the trait | `RepoIter<'rupa, Result<T, E>>` / `RepoStream<'rupa, ..>` (`repo/stream.rs`): boxed, borrowing the receiver, so the trait stays dyn-compatible | every connection: it reads `Connection::sync_portal` / `async_portal`, and one without (`Blocking`, a `SingleConnection`, a sync connection under an async trait) yields one `TxError::CannotStream` |
+| `{Trait}Repo<C>`'s own method of the same name | the declared `impl Iterator` / `impl Stream`, unboxed | a method-level `where C: Portal` (sync) or `C: PortalConnection` (async), so `Blocking` gets the "can't stream rows" error at the call |
+| `RepoOn`, `repo.tx(&tx)` | boxed, read through `&dyn DynPortal<M>` (`connection/portal.rs`) | any portal of the mode |
+
+Pools, `Database` and `BoxExecutor` lend a portal (`Executor::portal`), so
+a repository over a pool streams through the trait and unboxed alike; the
+stream checks a connection out on its first read and holds it until it's
+dropped. On an `impl Trait for Type` block, `#[repository]` boxes a
+streamed `fn`'s body into `RepoIter` / `RepoStream`, so a mock returns any
+iterator or stream.
+
+Erasure boxes the cursor, once. `DynPortal<M>` is a `Portal` behind
+`&dyn`: its `cursor_dyn` returns `M::Cursor<'_>`, a
+`Box<dyn RowCursor<Error = DatabaseError>>` (or `AsyncRowCursor`, `Send`),
+and the decoding stays in `Decode`/`DecodeStream`. `BoxTx` implements
+`Portal` through it: `Transaction::portal` (and `TxConnection::portal`)
+returns the driver's connection as a `&dyn DynPortal<M>`, forwarded by
+`Tx`, `SecureTx` and `Pooled`. A `BoxTx` over a transaction that does not
+stream (`Blocking`'s) fails the first item with `TxError::CannotStream`;
+the check is at run time so `Blocking` stays erasable.
+
+The `rows_*` conformance cases run on both modes, through the builder and
+through a `#[repository]` (rows, `Vec` and `Batch` items, the busy
+contract, `repo.tx(&tx)`): `Blocking` does not stream, so a sync driver
+runs them on its own executor (`SyncHarness`). `run_pool_rows` and
+`run_pool_rows_sync` run the ones that need no transaction on each
+driver's pool, with an early drop on a pool of one and two results side
+by side.
 
 ## Transactions
 
@@ -636,6 +684,7 @@ of that refusal runs on the old server.
 | a driver's value mapping | `<driver>/src/value.rs` (sqlx: `<db>/mod.rs`) |
 | pools | `rupa-core/src/pool/` (traits and r2d2/deadpool glue), `<driver>/src/pool.rs` |
 | streamed results | `rupa-core/src/fetch/`, `rupa-core/src/portal/`, `<driver>/src/portal.rs` |
+| streamed repository methods | `rupa-macros/src/repository/streamed.rs`, `rupa-core/src/repo/stream.rs`, `rupa-core/src/connection/{portal,stream}.rs` |
 | configuration | `rupa-core/src/config/` |
 | run-time driver selection | `rupa-core/src/registry/`, `rupa/src/registry.rs` |
 | advisory locks | `rupa-core/src/lock/`, `rupa-sql/src/writer/lock.rs`, `<driver>` `LockState` calls |

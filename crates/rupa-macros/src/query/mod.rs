@@ -35,6 +35,7 @@ use std::collections::BTreeSet;
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
+use syn::ReturnType;
 
 use crate::dsl::Expr;
 
@@ -52,8 +53,84 @@ pub(crate) fn count(ctx: &mut Ctx, c: &Count) -> syn::Result<TokenStream> {
     }
 }
 
-/// The expression building `Query<R>` for a declared query.
+/// The expression building `Query<R>` for a declared query: a streamed one
+/// (`Query<Rows<X>>`) when the signature returns `impl Iterator` or
+/// `impl Stream`.
 pub fn query_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Result<TokenStream> {
+    match &sig.streamed {
+        Some(streamed) => stream_body(ms, attr, sig, streamed),
+        None => match &attr.batches {
+            Some((_, span)) => Err(syn::Error::new(
+                *span,
+                "`batches` sizes a streamed result's batches; declare `-> impl Iterator<Item = Vec<T>>` \
+                 or `-> impl Stream<Item = Vec<T>>`",
+            )),
+            None => buffered_body(ms, attr, sig),
+        },
+    }
+}
+
+/// A streamed query: the `Vec<T>` query, then `streamed`, `batches` or
+/// `batched` for the items' grouping.
+fn stream_body(
+    ms: &TokenStream,
+    attr: &QueryAttr,
+    sig: &Signature,
+    streamed: &Streamed,
+) -> syn::Result<TokenStream> {
+    if let Some((_, span)) = &attr.crud {
+        return Err(syn::Error::new(
+            *span,
+            "`get`, `insert`, `update`, `delete` and `upsert` return one result; \
+             a streamed result is for selects and `sql` queries",
+        ));
+    }
+
+    let query = buffered_body(ms, attr, sig)?;
+    let span = streamed.span;
+
+    match (&streamed.grouping, &attr.batches) {
+        (Grouping::Row, None) => Ok(quote_spanned!(span=> (#query).streamed())),
+        (Grouping::Fixed(n), None) => Ok(quote_spanned!(span=> (#query).batched::<#n>())),
+        (Grouping::Runtime, Some((Count::Param(p), _))) => {
+            if !sig.params.iter().any(|(name, _)| name == p) {
+                return Err(syn::Error::new(
+                    p.span(),
+                    format!("unknown parameter `${p}`: it must be an argument of this function"),
+                ));
+            }
+
+            Ok(quote_spanned!(span=> (#query).batches(#p)))
+        }
+        (Grouping::Runtime, Some((Count::Lit(n), _))) => {
+            if n.base10_parse::<usize>()? == 0 {
+                return Err(syn::Error::new(
+                    n.span(),
+                    "`batches = 0` holds no rows; it must be at least 1",
+                ));
+            }
+
+            Ok(quote_spanned!(span=> (#query).batches(const {
+                match ::core::num::NonZeroUsize::new(#n) {
+                    ::core::option::Option::Some(n) => n,
+                    ::core::option::Option::None => ::core::unreachable!(),
+                }
+            })))
+        }
+        (Grouping::Runtime, None) => Err(syn::Error::new(
+            span,
+            "`Vec<T>` items are batches of a size given at run time: add `batches = $param` \
+             (a `NonZeroUsize` argument) or `batches = n`; for a fixed size use `Batch<N, T>`",
+        )),
+        (Grouping::Row | Grouping::Fixed(_), Some((_, key))) => Err(syn::Error::new(
+            *key,
+            "`batches` sizes `Vec<T>` items; this result's items are rows or `Batch<N, T>`",
+        )),
+    }
+}
+
+/// The expression building a buffered `Query<R>`.
+fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Result<TokenStream> {
     if attr.crud.is_some() {
         return crud_body(ms, attr, sig);
     }
@@ -132,7 +209,7 @@ pub(crate) fn check_all_used(used: &BTreeSet<String>, sig: &Signature) -> syn::R
     match sig
         .params
         .iter()
-        .find(|(name, _)| !used.contains(&name.to_string()))
+        .find(|(name, _)| !used.contains(&name.to_string()) && sig.batches.as_ref() != Some(name))
     {
         Some((name, _)) => Err(syn::Error::new(
             name.span(),
@@ -156,7 +233,7 @@ pub fn query_fn(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream
             "`#[query]` applies to a function declaration without a body: `fn name(args) -> R;`",
         )
     })?;
-    let sig_info = Signature::from_sig(&item.sig)?;
+    let sig_info = Signature::from_sig(&item.sig, &attr)?;
     let body = query_body(&ms, &attr, &sig_info)?;
     let syn::ForeignItemFn {
         attrs,
@@ -164,7 +241,12 @@ pub fn query_fn(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream
         mut sig,
         ..
     } = item;
-    let result = &sig_info.result;
+    let result = match &sig.output {
+        ReturnType::Type(_, ret) if sig_info.streamed.is_some() => {
+            single_generic(ret, "Query").unwrap_or(ret).clone()
+        }
+        _ => sig_info.result.clone(),
+    };
     sig.output = syn::parse_quote!(-> #ms::Query<#result>);
     Ok(quote! {
         #(#attrs)*

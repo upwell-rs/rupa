@@ -98,10 +98,10 @@ async fn transactions(pool: &SqlitePool) -> Result<()> {
 
 /// A query function that streams in async mode: `impl Stream`. A
 /// `Query<impl Iterator>` doesn't compile on an async transaction; the
-/// `Query<Rows<Note>>` that `streamed()` builds runs in both modes.
-fn titled() -> Query<impl Stream<Item = Note>> {
-    select::<Note>().filter(Note::TITLE.ne("")).streamed()
-}
+/// `Query<Rows<Note>>` that `#[query]` (or the builder's `streamed()`)
+/// builds runs in both modes.
+#[query(filter = title != "")]
+fn titled() -> impl Stream<Item = Note>;
 
 /// A streamed query in async mode returns a `Stream`, with no `.await`. The
 /// busy contract is the same.

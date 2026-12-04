@@ -1,0 +1,26 @@
+---
+source: crates/rupa-macros/tests/query.rs
+expression: "rendered.join(\"\\n---\\n\")"
+---
+SELECT "id", "email", "nickname", "active", "created", "prefs" FROM "app"."users" WHERE "active" = $1 ORDER BY "id" ASC
+$1 = Bool(true)
+batch = None
+---
+SELECT "id", "email", "nickname", "active", "created", "prefs" FROM "app"."users" WHERE "active" = $1 ORDER BY "id" ASC
+$1 = Bool(true)
+batch = None
+---
+SELECT "id", "email", "nickname", "active", "created", "prefs" FROM "app"."users" WHERE "active" = $1 ORDER BY "id" ASC
+$1 = Bool(true)
+batch = Some(2)
+---
+SELECT "id", "email", "nickname", "active", "created", "prefs" FROM "app"."users" ORDER BY "id" ASC
+batch = Some(3)
+---
+SELECT "id", "email", "nickname", "active", "created", "prefs" FROM "app"."users" WHERE "email" LIKE $1 ORDER BY "id" ASC
+$1 = Text("%@x")
+batch = Some(2)
+---
+SELECT id, email, nickname, active, created, prefs FROM app.users WHERE active = $1
+$1 = Bool(true)
+batch = Some(2)

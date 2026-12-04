@@ -117,6 +117,9 @@ pub struct QueryAttr {
     pub order_by: Vec<OrderKey>,
     pub limit: Option<Count>,
     pub offset: Option<Count>,
+    /// `batches = n|$p`: the size of a streamed result's `Vec<T>` batches,
+    /// with the key's span.
+    pub batches: Option<(Count, Span)>,
     pub sql: Option<LitStr>,
     pub entity: Option<Type>,
     /// `entity = T as name`: an alias for the first source of a join.
@@ -303,6 +306,7 @@ impl Parse for QueryAttr {
                 }
                 "limit" => attr.limit = Some(parse_count(input)?),
                 "offset" => attr.offset = Some(parse_count(input)?),
+                "batches" => attr.batches = Some((parse_count(input)?, key.span())),
                 "sql" => attr.sql = Some(input.parse()?),
                 "entity" => {
                     attr.entity = Some(input.parse()?);
@@ -338,7 +342,7 @@ impl Parse for QueryAttr {
                     return Err(syn::Error::new(
                         key.span(),
                         "unknown `query` key; expected `filter`, `inner_join`, `left_join`, `order_by`, `limit`, \
-                         `offset`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
+                         `offset`, `batches`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
                     ));
                 }
             }

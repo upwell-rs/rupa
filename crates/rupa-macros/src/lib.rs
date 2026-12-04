@@ -113,6 +113,24 @@ pub fn derive_deletable(input: TokenStream) -> TokenStream {
 /// fn raw_by_email(email: &str) -> Vec<User>;
 /// ```
 ///
+/// A function returning `impl Iterator` or `impl Stream` streams: its
+/// result is `Query<impl Iterator<Item = ..>>` (or `Stream`), and
+/// `.execute(&tx)` reads it as the caller goes. The entity is the item
+/// type; `Vec<T>` items are batches sized by `batches = $param` (a
+/// `NonZeroUsize` argument) or `batches = n`, and `Batch<N, T>` items
+/// batches of `N`:
+///
+/// ```ignore
+/// #[query(filter = active == true, order_by = id)]
+/// fn active() -> impl Iterator<Item = User>;
+///
+/// #[query(order_by = id, batches = $size)]
+/// fn in_batches(size: NonZeroUsize) -> impl Stream<Item = Vec<User>>;
+///
+/// #[query(order_by = id)]
+/// fn in_pairs() -> impl Iterator<Item = Batch<2, User>>;
+/// ```
+///
 /// Generated code refers to `::rupa` (the facade crate); `crate = path` in
 /// the attribute names another root, e.g. `#[query(crate = rupa::core, ..)]`.
 /// In a repository, set it on `#[repository]` instead.
@@ -149,9 +167,29 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// repository type's own methods (`new`, `connection`, `into_connection`,
 /// `tx`, `open_tx`, `commit`, `rollback`).
 ///
+/// A plain `fn` returning `impl Iterator<Item = Result<T, E>>` (sync
+/// repositories) or `impl Stream<Item = Result<T, E>>` (async ones) streams
+/// its rows, borrowing the connection; in the trait it returns a boxed
+/// `RepoIter` or `RepoStream`. Connections, transactions and pools stream:
+/// on a pool the stream checks a connection out on its first read, and a
+/// stream holds its pool connection until it's dropped. Through the trait,
+/// a connection that can't lend its portal (`Blocking`, a
+/// `SingleConnection`) yields one `TxError::CannotStream`.
+///
+/// ```ignore
+/// #[repository]
+/// pub trait UserRows: Send + Sync {
+///     #[query(order_by = id)]
+///     fn each(&self) -> impl Stream<Item = Result<User, rupa::DatabaseError>>;
+/// }
+///
+/// let users: Vec<User> = UserRowsRepo::new(&pool).each().try_collect().await?;
+/// ```
+///
 /// On an `impl Trait for Type` block, `#[repository]` turns each `async fn`
-/// into the trait's `RepoFuture` signature, for hand-written implementations
-/// and mocks:
+/// into the trait's `RepoFuture` signature, and each `fn` returning
+/// `impl Iterator` or `impl Stream` into its `RepoIter` or `RepoStream`, for
+/// hand-written implementations and mocks:
 ///
 /// ```ignore
 /// #[repository]
