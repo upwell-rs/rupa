@@ -7,6 +7,10 @@
 //! borrowed ([`ValueRef`]), and runs: no statement is built, no SQL
 //! rendered or looked up by shape, no value copied into a [`Value`].
 //!
+//! [`ExprNode::Param`]: crate::ir::ExprNode::Param
+//! [`ValueRef`]: crate::ValueRef
+//! [`Value`]: crate::Value
+//!
 //! `#[repository]` and `#[query]` write a `StaticQuery` for each method whose
 //! statement doesn't depend on the values it is called with; `rupa::verify!`
 //! renders all of them for every dialect in a test.
