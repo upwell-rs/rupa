@@ -167,6 +167,36 @@ pub struct LineTotals {
     most: Option<i32>,
 }
 
+/// The fields of a form, a JSON document: the name a handle struct of
+/// `Form` would take.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FormFields {
+    labels: Vec<String>,
+}
+
+/// An entity whose column's type is named `{Entity}Fields`.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "forms")]
+pub struct Form {
+    #[id]
+    id: i64,
+    fields: Option<FormFields>,
+}
+
+/// A model, also `Form`, whose field's type is named `{Model}Fields`.
+mod form {
+    use rupa::prelude::*;
+
+    use super::FormFields;
+
+    /// A form's fields.
+    #[derive(Debug, Clone, PartialEq, Model)]
+    #[model(entity = super::Form)]
+    pub struct Form {
+        pub fields: Option<FormFields>,
+    }
+}
+
 fn sql<R>(q: &Query<R>) -> String {
     rupa_sql::render_query(q, &Postgres).expect("render").sql
 }
@@ -520,5 +550,17 @@ fn joins_on_a_condition() {
     assert_eq!(
         sql(&bought_by("Ada")),
         sql(&select::<Bought>().filter(|b| b.buyer.name.eq("Ada")).all())
+    );
+}
+
+#[test]
+fn a_type_named_as_the_handle_struct_is_not_shadowed() {
+    assert_eq!(
+        sql(&select::<form::Form>().all()),
+        r#"SELECT "fields" FROM "forms""#
+    );
+    assert_eq!(
+        sql(&select::<Form>().filter(Form::FIELDS.is_null()).all()),
+        r#"SELECT "id", "fields" FROM "forms" WHERE "fields" IS NULL"#
     );
 }

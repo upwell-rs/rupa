@@ -14,7 +14,7 @@ use quote::{quote, quote_spanned};
 use syn::Type;
 use syn::spanned::Spanned;
 
-use crate::model::{const_ident, handles_ident, option_inner};
+use crate::model::{const_ident, option_inner};
 use crate::query::{Ctx, Fields, JoinKind, JoinOn, JoinSpec, ModelScope, respan};
 
 use super::parse::{FieldKind, ModelField, ReadModel};
@@ -36,12 +36,12 @@ impl ReadModel {
     pub(super) fn expand(&self) -> syn::Result<TokenStream> {
         let Self {
             ident,
+            handles,
             vis,
             ms,
             base,
             ..
         } = self;
-        let handles = handles_ident(ident);
         let doc = format!(
             "The handles of `{ident}`'s fields, for its select's closures. Generated code's; not public API."
         );

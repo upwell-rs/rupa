@@ -1,6 +1,7 @@
 //! `#[derive(Model)]` input: the base, the global joins and the fields.
 
 use proc_macro2::TokenStream;
+use quote::ToTokens;
 use syn::parse::ParseStream;
 use syn::spanned::Spanned;
 use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, Path, Token, Type, Visibility};
@@ -13,6 +14,8 @@ use crate::query::{JoinKind, JoinOn, JoinSpec};
 /// A parsed `#[derive(Model)]` struct.
 pub(super) struct ReadModel {
     pub(super) ident: Ident,
+    /// The name of its handle struct: see [`model::handles_ident`].
+    pub(super) handles: Ident,
     pub(super) vis: Visibility,
     pub(super) ms: TokenStream,
     /// `entity = Base`: the table the rows are read from.
@@ -65,6 +68,7 @@ impl ReadModel {
 
         let ms = model::support_path(&input)?;
         let (base, joins) = model_attr(&input)?;
+        let handles = model::handles_ident(&input.ident, input.to_token_stream());
         let DeriveInput {
             ident, vis, data, ..
         } = input;
@@ -110,6 +114,7 @@ impl ReadModel {
 
         Ok(Self {
             ident,
+            handles,
             vis,
             ms,
             base,

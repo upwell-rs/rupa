@@ -187,7 +187,8 @@ pub fn handles(
     vis: &syn::Visibility,
     fields: &[model::Field],
 ) -> TokenStream {
-    let name = model::handles_ident(owner);
+    let types = fields.iter().map(|f| &f.ty);
+    let name = model::handles_ident(owner, quote!(#vis #(#types)*));
     let doc = format!(
         "The column handles of `{owner}` as one source of a join or a model. Generated code's; not public API."
     );
