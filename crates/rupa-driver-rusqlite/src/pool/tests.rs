@@ -27,7 +27,21 @@ fn urls() {
         SqliteTarget::parse("sqlite:///var/app.db?mode=rw"),
         Ok(file("/var/app.db", OpenMode::ReadWrite))
     );
-    assert!(SqliteTarget::parse("sqlite://").is_err());
-    assert!(SqliteTarget::parse("sqlite://x.db?cache=shared").is_err());
-    assert!(SqliteTarget::parse("postgres://x").is_err());
+    assert_eq!(
+        SqliteTarget::parse("sqlite://"),
+        Err(SqliteUrlError::MissingPath)
+    );
+    assert_eq!(
+        SqliteTarget::parse("sqlite://x.db?cache=shared"),
+        Err(SqliteUrlError::UnsupportedParameter {
+            parameter: "cache=shared".into()
+        })
+    );
+    assert_eq!(
+        SqliteTarget::parse("postgres://app:hunter2@db/app"),
+        Err(SqliteUrlError::NotSqlite {
+            url: "postgres://app:***@db/app".into()
+        }),
+        "the URL is kept without its password"
+    );
 }

@@ -26,10 +26,10 @@ impl PoolBackend for sqlx::Sqlite {
             journal_mode,
             statement_cache_size,
         } = config.driver.sqlite()?;
-        let target = SqliteTarget::parse(&config.url).map_err(ConnectError::InvalidUrl)?;
+        let target = SqliteTarget::parse(&config.url).map_err(ConnectError::invalid_url)?;
         let mut options = match &target {
             SqliteTarget::Memory => SqliteConnectOptions::from_str("sqlite::memory:")
-                .map_err(|e| ConnectError::InvalidUrl(e.to_string()))?,
+                .map_err(ConnectError::invalid_url)?,
             SqliteTarget::File { path, mode } => SqliteConnectOptions::new()
                 .filename(path)
                 .read_only(*mode == OpenMode::ReadOnly)
@@ -39,11 +39,8 @@ impl PoolBackend for sqlx::Sqlite {
             .busy_timeout(busy_timeout.unwrap_or_default())
             .foreign_keys(foreign_keys);
         if let Some(mode) = &journal_mode {
-            let mode =
-                SqliteJournalMode::from_str(mode).map_err(|e| ConnectError::InvalidOption {
-                    key: "journal_mode".into(),
-                    message: e.to_string(),
-                })?;
+            let mode = SqliteJournalMode::from_str(mode)
+                .map_err(|e| ConnectError::invalid_option_value("journal_mode", e))?;
             options = options.journal_mode(mode);
         }
 

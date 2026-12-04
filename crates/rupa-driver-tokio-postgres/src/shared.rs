@@ -315,7 +315,7 @@ pub fn pg_config(
     let mut pg = config
         .url
         .parse::<tokio_postgres::Config>()
-        .map_err(|e| rupa_core::ConnectError::InvalidUrl(e.to_string()))?;
+        .map_err(rupa_core::ConnectError::invalid_url)?;
     let options = config.driver.postgres()?;
 
     if let Some(name) = &options.application_name {

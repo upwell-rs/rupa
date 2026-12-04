@@ -6,6 +6,28 @@ use super::{MySqlOptions, PostgresOptions, SqliteOptions};
 use crate::DialectId;
 use crate::error::ConnectError;
 
+/// Options [`DriverConfig::from_parts`] cannot build a driver's
+/// configuration from.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum DriverOptionsError {
+    /// The options do not deserialize into the driver's typed options.
+    #[error("invalid options for driver `{driver}`: {source}")]
+    Invalid {
+        /// The driver's name.
+        driver: String,
+        /// The deserializer's error.
+        #[source]
+        source: serde_json::Error,
+    },
+    /// An option for the memory driver, which takes none.
+    #[error("the memory driver has no option `{key}`")]
+    MemoryOption {
+        /// The first option given.
+        key: String,
+    },
+}
+
 /// Which driver to use, with its options. See the [module docs](crate::config).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -88,14 +110,19 @@ impl DriverConfig {
     pub fn from_parts(
         name: &str,
         options: serde_json::Map<String, serde_json::Value>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, DriverOptionsError> {
         fn typed<T: serde::de::DeserializeOwned>(
             name: &str,
             options: serde_json::Map<String, serde_json::Value>,
-        ) -> Result<T, String> {
-            serde_json::from_value(serde_json::Value::Object(options))
-                .map_err(|e| format!("invalid options for driver `{name}`: {e}"))
+        ) -> Result<T, DriverOptionsError> {
+            serde_json::from_value(serde_json::Value::Object(options)).map_err(|source| {
+                DriverOptionsError::Invalid {
+                    driver: name.to_owned(),
+                    source,
+                }
+            })
         }
+
         Ok(match name {
             "postgres" => DriverConfig::Postgres(typed(name, options)?),
             "postgres-sync" => DriverConfig::PostgresSync(typed(name, options)?),
@@ -104,9 +131,9 @@ impl DriverConfig {
             "sqlx-postgres" => DriverConfig::SqlxPostgres(typed(name, options)?),
             "sqlx-sqlite" => DriverConfig::SqlxSqlite(typed(name, options)?),
             "sqlx-mysql" => DriverConfig::SqlxMySql(typed(name, options)?),
-            "memory" => match options.keys().next() {
+            "memory" => match options.into_iter().next() {
                 None => DriverConfig::Memory,
-                Some(key) => return Err(format!("the memory driver has no option `{key}`")),
+                Some((key, _)) => return Err(DriverOptionsError::MemoryOption { key }),
             },
             other => DriverConfig::Other {
                 name: other.to_owned(),

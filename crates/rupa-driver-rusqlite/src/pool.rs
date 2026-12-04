@@ -26,7 +26,7 @@ mod tests;
 
 use rupa_core::Sqlite;
 use rupa_core::config::{DbConfig, PoolConfig, SqliteOptions};
-pub use rupa_core::config::{OpenMode, SqliteTarget};
+pub use rupa_core::config::{OpenMode, SqliteTarget, SqliteUrlError};
 use rupa_core::error::{ConnectError, DatabaseError};
 use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
@@ -232,7 +232,7 @@ impl Connect for SqlitePool {
 
 /// The connection manager `config` describes.
 fn manager(config: &DbConfig) -> Result<SqliteManager, ConnectError> {
-    let target = SqliteTarget::parse(&config.url).map_err(ConnectError::InvalidUrl)?;
+    let target = SqliteTarget::parse(&config.url).map_err(ConnectError::invalid_url)?;
 
     Ok(SqliteManager::with_options(target, config.driver.sqlite()?))
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::{DriverConfig, DurationError};
 
 #[test]
 fn a_url_without_a_scheme_is_reported_without_its_password() {
@@ -9,7 +10,46 @@ fn a_url_without_a_scheme_is_reported_without_its_password() {
     };
     let message = error.to_string();
 
-    assert!(matches!(error, ConnectError::InvalidUrl(_)), "{message}");
+    assert!(
+        matches!(error, ConnectError::MissingScheme { .. }),
+        "{message}"
+    );
     assert!(!message.contains("hunter2"), "{message}");
     assert!(message.contains("password = ***"), "{message}");
+}
+
+#[test]
+fn a_refused_option_value_keeps_the_parsers_error() {
+    let driver = DriverConfig::Other {
+        name: "third-party".into(),
+        options: [
+            ("busy_timeout".to_owned(), "5 parsecs".to_owned()),
+            ("strict".to_owned(), "maybe".to_owned()),
+            ("verbose".to_owned(), " ON ".to_owned()),
+        ]
+        .into(),
+    };
+    let mut options = DriverOptions::new(&driver);
+
+    let Err(timeout) = options.duration("busy_timeout") else {
+        panic!("`5 parsecs` is no duration");
+    };
+    let Err(strict) = options.bool("strict") else {
+        panic!("`maybe` is no boolean");
+    };
+
+    let ConnectError::InvalidOptionValue { key, source } = &timeout else {
+        panic!("expected the duration parser's error, got {timeout:?}");
+    };
+    assert_eq!(key, "busy_timeout");
+    assert!(matches!(
+        source.downcast_ref::<DurationError>(),
+        Some(DurationError::Unit { unit, .. }) if unit == "parsecs"
+    ));
+    assert!(
+        matches!(&strict, ConnectError::InvalidOption { key, .. } if key == "strict"),
+        "{strict:?}"
+    );
+    assert_eq!(options.bool("verbose").expect("a boolean"), Some(true));
+    options.finish().expect("every option was taken");
 }

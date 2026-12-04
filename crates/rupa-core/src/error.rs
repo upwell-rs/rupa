@@ -1,3 +1,4 @@
+use std::error::Error as StdError;
 use std::fmt;
 
 use crate::cursor::CursorError;
@@ -434,9 +435,29 @@ pub enum ConnectError {
         /// Registered drivers, as `name (schemes)`.
         available: Vec<String>,
     },
-    /// The URL is malformed or doesn't fit the driver.
+    /// The URL has no scheme, so no driver can be chosen for it.
+    #[error("`{url}` has no scheme (expected e.g. `postgres://..` or `sqlite:..`)")]
+    MissingScheme {
+        /// The URL, its password redacted.
+        url: String,
+    },
+    /// The configured driver does not accept the URL's scheme.
+    #[error(
+        "driver `{driver}` does not accept `{scheme}:` URLs (it accepts: {})",
+        accepted.join(", ")
+    )]
+    SchemeNotAccepted {
+        /// The configured driver.
+        driver: String,
+        /// The URL's scheme.
+        scheme: String,
+        /// The schemes the driver accepts.
+        accepted: &'static [&'static str],
+    },
+    /// The driver's URL parser refused the URL; its error is the
+    /// [`source`](StdError::source) ([`ConnectError::invalid_url`]).
     #[error("invalid database URL: {0}")]
-    InvalidUrl(String),
+    InvalidUrl(#[source] Box<dyn StdError + Send + Sync>),
     /// A pool setting or driver option is invalid or unknown.
     #[error("invalid database option `{key}`: {message}")]
     InvalidOption {
@@ -445,9 +466,37 @@ pub enum ConnectError {
         /// What is wrong with it.
         message: String,
     },
+    /// The parser of an option refused its value; the parser's error is the
+    /// source ([`ConnectError::invalid_option_value`]).
+    #[error("invalid database option `{key}`: {source}")]
+    InvalidOptionValue {
+        /// The option's key.
+        key: String,
+        /// The parser's error.
+        #[source]
+        source: Box<dyn StdError + Send + Sync>,
+    },
     /// The driver could not open its first connection.
     #[error("could not connect: {0}")]
     Connect(#[source] DatabaseError),
+}
+
+impl ConnectError {
+    /// The driver's URL parser refused the URL with `source`.
+    pub fn invalid_url(source: impl StdError + Send + Sync + 'static) -> Self {
+        ConnectError::InvalidUrl(Box::new(source))
+    }
+
+    /// The parser of option `key` refused its value with `source`.
+    pub fn invalid_option_value(
+        key: impl Into<String>,
+        source: impl StdError + Send + Sync + 'static,
+    ) -> Self {
+        ConnectError::InvalidOptionValue {
+            key: key.into(),
+            source: Box::new(source),
+        }
+    }
 }
 
 fn registered(available: &[String]) -> String {

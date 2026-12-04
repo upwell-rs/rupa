@@ -72,8 +72,57 @@ fn durations() {
         assert_eq!(parse_duration(text), Ok(d), "{text}");
         assert_eq!(parse_duration(&format_duration(d)), Ok(d));
     }
-    assert!(parse_duration("5 parsecs").is_err());
-    assert!(parse_duration("").is_err());
+    assert_eq!(
+        parse_duration("5 parsecs"),
+        Err(DurationError::Unit {
+            text: "5 parsecs".into(),
+            unit: "parsecs".into(),
+        })
+    );
+}
+
+#[test]
+fn refused_driver_options_carry_the_deserializers_error() {
+    let options = |value: serde_json::Value| match value {
+        serde_json::Value::Object(map) => map,
+        other => panic!("options are an object, got {other}"),
+    };
+
+    let invalid = DriverConfig::from_parts("sqlite", options(json!({ "foreign_keys": "yes" })))
+        .expect_err("`foreign_keys` is a boolean");
+    let memory = DriverConfig::from_parts("memory", options(json!({ "size": 1 })))
+        .expect_err("the memory driver takes no options");
+
+    let DriverOptionsError::Invalid { driver, source } = &invalid else {
+        panic!("expected the deserializer's error, got {invalid:?}");
+    };
+    assert_eq!(driver, "sqlite");
+    assert!(source.is_data(), "{source}");
+    assert!(matches!(memory, DriverOptionsError::MemoryOption { ref key } if key == "size"));
+}
+
+#[test]
+fn refused_durations_carry_the_parsers_error() {
+    let empty = parse_duration(" ").expect_err("no number");
+    let huge = parse_duration("1e400").expect_err("not a plain number");
+    let overflow = parse_duration("99999999999999999999999h").expect_err("too long");
+
+    let DurationError::Number { text, source } = &empty else {
+        panic!("expected a number error, got {empty:?}");
+    };
+    assert_eq!(text, "");
+    assert_eq!(Some(source), "".parse::<f64>().err().as_ref());
+    assert!(matches!(huge, DurationError::Unit { ref unit, .. } if unit == "e400"));
+
+    let DurationError::Range { text, .. } = &overflow else {
+        panic!("expected a range error, got {overflow:?}");
+    };
+    assert_eq!(text, "99999999999999999999999h");
+    assert!(
+        std::error::Error::source(&overflow)
+            .is_some_and(|source| source.is::<std::time::TryFromFloatSecsError>()),
+        "the source is the standard library's own error"
+    );
 }
 
 #[test]

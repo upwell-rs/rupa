@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::duration;
+use super::secret::redact_url;
 
 /// Options of both Postgres drivers. Most connection settings go in the URL
 /// (`?sslmode=..&options=..`); these are the ones worth naming.
@@ -85,14 +86,37 @@ pub enum OpenMode {
     ReadWriteCreate,
 }
 
+/// A URL [`SqliteTarget::parse`] cannot read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SqliteUrlError {
+    /// The URL's scheme is not `sqlite:`.
+    #[error("`{url}` is not a sqlite: URL")]
+    NotSqlite {
+        /// The URL, its password redacted.
+        url: String,
+    },
+    /// The URL names no database.
+    #[error("missing database path (use `sqlite::memory:` for memory)")]
+    MissingPath,
+    /// A query parameter other than `mode=ro`, `mode=rw` or `mode=rwc`.
+    #[error("unsupported URL parameter `{parameter}`")]
+    UnsupportedParameter {
+        /// The parameter, as written.
+        parameter: String,
+    },
+}
+
 impl SqliteTarget {
     /// Parses a `sqlite:` URL; see the [type docs](Self).
-    pub fn parse(url: &str) -> Result<Self, String> {
+    pub fn parse(url: &str) -> Result<Self, SqliteUrlError> {
         let rest = url
             .get(..7)
             .filter(|s| s.eq_ignore_ascii_case("sqlite:"))
             .map(|_| &url[7..])
-            .ok_or_else(|| format!("`{url}` is not a sqlite: URL"))?;
+            .ok_or_else(|| SqliteUrlError::NotSqlite {
+                url: redact_url(url).into_owned(),
+            })?;
         let rest = rest.strip_prefix("//").unwrap_or(rest);
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         if path == ":memory:" {
@@ -100,7 +124,7 @@ impl SqliteTarget {
         }
 
         if path.is_empty() {
-            return Err("missing database path (use `sqlite::memory:` for memory)".into());
+            return Err(SqliteUrlError::MissingPath);
         }
 
         let mut mode = OpenMode::default();
@@ -109,7 +133,11 @@ impl SqliteTarget {
                 "mode=ro" => OpenMode::ReadOnly,
                 "mode=rw" => OpenMode::ReadWrite,
                 "mode=rwc" => OpenMode::ReadWriteCreate,
-                other => return Err(format!("unsupported URL parameter `{other}`")),
+                other => {
+                    return Err(SqliteUrlError::UnsupportedParameter {
+                        parameter: other.to_owned(),
+                    });
+                }
             };
         }
 

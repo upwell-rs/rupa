@@ -123,8 +123,7 @@ impl Connect for MySqlPool {
 
 /// The connection manager `config` describes.
 fn manager(config: &DbConfig) -> Result<MySqlManager, ConnectError> {
-    let opts =
-        mysql::Opts::from_url(&config.url).map_err(|e| ConnectError::InvalidUrl(e.to_string()))?;
+    let opts = mysql::Opts::from_url(&config.url).map_err(ConnectError::invalid_url)?;
 
     Ok(MySqlManager::with_options(opts, config.driver.mysql()?))
 }
