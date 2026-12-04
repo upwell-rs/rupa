@@ -95,7 +95,7 @@ use crate::row::{Row, RowCursor};
 use crate::value::{ScalarColumn, SqlType, Value};
 
 use codec::{Fnv, type_code};
-use dependence::Fixed;
+use dependence::{fixed_by, same, source_column};
 
 /// A position in a keyset-paginated query: where the next page starts.
 ///
@@ -401,7 +401,7 @@ impl FieldKey {
 }
 
 /// The columns among `keys`.
-fn columns(keys: &[Key]) -> impl Iterator<Item = &ColumnRef> {
+fn columns(keys: &[Key]) -> impl Iterator<Item = &ColumnRef> + Clone {
     keys.iter().filter_map(|key| match &key.expr {
         ExprNode::Column(column) => Some(column),
         _ => None,
@@ -502,7 +502,9 @@ impl Keyset {
             });
         }
 
-        if !Fixed::new(&select.from, sources, columns(&keys)).every_source() {
+        if !fixed_by(&select.from, sources, columns(&keys), |fixed| {
+            fixed.every_source()
+        }) {
             return Err(CursorError::NotUnique);
         }
 
@@ -561,12 +563,14 @@ impl Keyset {
             });
         }
 
-        let fixed = Fixed::new(&select.from, sources, columns(&keys));
+        let unique = fixed_by(&select.from, sources, columns(&keys), |fixed| {
+            select.group_by.iter().all(|group| {
+                keys.iter().any(|k| k.expr == *group)
+                    || matches!(group, ExprNode::Column(c) if fixed.column(&source_column(c)))
+            })
+        });
 
-        if !select.group_by.iter().all(|group| {
-            keys.iter().any(|k| k.expr == *group)
-                || matches!(group, ExprNode::Column(column) if fixed.column(column))
-        }) {
+        if !unique {
             return Err(CursorError::NotUnique);
         }
 
@@ -761,26 +765,6 @@ const fn holds_all(
         }
 
         k += 1;
-    }
-
-    true
-}
-
-const fn same(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-
-    if a.len() != b.len() {
-        return false;
-    }
-
-    let mut i = 0;
-
-    while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
-
-        i += 1;
     }
 
     true
