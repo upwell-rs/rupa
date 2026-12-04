@@ -4,13 +4,15 @@
 
 use crate::aggregate::rows::{AsRows, FinishRows, RowsOf, SortRows};
 use crate::builder::SelectBuilder;
+use crate::column::Column;
 use crate::cursor::CursorPage;
 use crate::entity::Entity;
 use crate::expr::{Expr, IntoExpr};
+use crate::join::PartOf;
 use crate::order::Order;
 use crate::page::Paged;
 use crate::query::{Query, RowsResult};
-use crate::scope::{ProjectedInJoin, Within, WithinJoin, WithinJoinGroup};
+use crate::scope::{InJoin, ProjectedInJoin, Within, WithinJoin, WithinJoinGroup};
 
 use super::select::ModelSelect;
 use super::traits::Part;
@@ -80,5 +82,38 @@ pub trait QueryHaving<C>: Sized {
 impl<M: Part, S: WithinJoinGroup<M::Base>> QueryHaving<Expr<bool, S>> for ModelSelect<M> {
     fn query_having(self, cond: Expr<bool, S>) -> Self {
         self.having(|_| cond)
+    }
+}
+
+/// A `#[query]`'s `Table::column` on the rows `Self`: `E` is the base or a
+/// global join without an alias, found by type among the rows'
+/// [`Tables`](Part::Tables) at position `I`. On an entity's rows that is
+/// the entity itself; a table there twice is ambiguous. Generated code's;
+/// not public API.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{E}` is not a table of the rows of `{Self}`",
+    label = "not the base or a global join without an alias",
+    note = "a `#[query]` reads `Table::column` of its rows' base or of a global join found by type; read an aliased join, or a joined field, through its name (`alias::column`)"
+)]
+pub trait Reach<E, I> {
+    /// The scope the column is read in.
+    type Scope;
+
+    /// `column` of source 0 (a table's handle) as the column of the source
+    /// `E` is.
+    fn reach<T, K>(column: Column<InJoin, T, K>) -> Column<Self::Scope, T, K>;
+}
+
+impl<M: Part, E, I, N> Reach<E, (I, N)> for M
+where
+    M::Tables: PartOf<E, I, N>,
+{
+    type Scope = M::Scope;
+
+    fn reach<T, K>(column: Column<InJoin, T, K>) -> Column<M::Scope, T, K> {
+        column
+            .of_source(<M::Tables as PartOf<E, I, N>>::ID)
+            .rescoped()
     }
 }

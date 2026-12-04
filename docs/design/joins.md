@@ -405,6 +405,17 @@ let rows = select::<OrderSummary>()
   macro compares a path only with the aliases its own input declares,
   never with other items. `#[from(alias::col)]` reads the global join of
   that alias.
+- **A join condition reads what is joined before it.** A global join's
+  condition finds tables by type among the base and the global joins up
+  to its own, and reads only the aliases joined so far; a joined field's
+  reads every global join and the joined fields up to its own. A table
+  joined later is not among the rows the lookup searches (rustc: "`Line`
+  is not a source here"), and an alias joined later is refused by the
+  macro, which declared it. A condition that still names a later source
+  (a joined field walking into its own nested join, `boss::manager::id`)
+  fails before any SQL is sent: rendering numbers the sources as it
+  writes the joins, and refuses a column of one not written yet
+  (`RenderError::UnknownSource`).
 - **`#[query]` takes the model from its return type.** Without
   `entity = ..`, `select::<T>()` is built for the return type, entity or
   model. Hidden traits (`QueryFilter`, `QueryHaving`, and the row traits
@@ -413,6 +424,18 @@ let rows = select::<OrderSummary>()
   (`customer::manager::name`) lowers to field accesses on the model's
   handles, and `having` takes its aggregate fields; on an entity's rows
   `having` is an unsatisfied `QueryHaving`.
+- **Tables by type in a `#[query]`.** A qualifier spelled in lower case
+  (`customer::manager`) walks the handles: every step is a field. One with
+  a type in it (`Order`, `crate::schema::Order`) is a table, found by type
+  among the rows' `Part::Tables`: an entity's own table, or a model's base
+  and its global joins without an alias (an aliased join's place holds
+  `Aliased`, so it is reached through its alias only). `Order::status`
+  reads the base's column even when the model has no field for it, as
+  `Order::STATUS` does in the builder's closures; on an entity's rows,
+  `User::email` is `User::EMAIL`. The hidden `Reach` trait gives the
+  column the rows' scope (the entity's own, or `InJoin` at the found
+  source); a table that is not there is an unsatisfied `PartOf`, and one
+  joined twice is rustc's "type annotations needed".
 
 ## `#[query]` (phase 2)
 

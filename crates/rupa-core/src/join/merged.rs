@@ -33,8 +33,8 @@ pub struct Opt;
 /// The row type `Self` (a tuple of [`JoinPart`](crate::join::JoinPart)s) has an `E` part at position
 /// `I`, of kind `N`: [`Inner`] for `E`, [`Left`] for `Option<E>`. Inferred.
 #[diagnostic::on_unimplemented(
-    message = "`{E}` is not a source of this join",
-    note = "a `#[derive(Joined)]` struct can only take fields from the join's sources"
+    message = "`{E}` is not a source here",
+    note = "a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)"
 )]
 pub trait PartOf<E, I, N> {
     /// The source of the `E` part.

@@ -7,7 +7,7 @@ use crate::ir::SourceId;
 use crate::join::OffsetRow;
 use crate::row::Row;
 
-use super::plan::{Plan, present};
+use super::plan::{Plan, presence_check, present};
 
 /// What a query reads: an [`Entity`] (every column of its table), or a
 /// `#[derive(Model)]` struct. [`select`](crate::select) starts the builder
@@ -71,6 +71,17 @@ pub trait Part: FromRow {
     /// The handle struct the builder's closures receive.
     type Fields: Copy;
 
+    /// The tables a `#[query]` on these rows finds by type, in source
+    /// order: the base, then each global join (an `Option` for a left
+    /// join, [`Aliased`] for one with an alias, which is reached through
+    /// it instead).
+    type Tables;
+
+    /// The scope of a column of one of the [`Tables`](Self::Tables): the
+    /// entity's own for an entity's rows, [`InJoin`](crate::scope::InJoin) for a
+    /// model's.
+    type Scope;
+
     /// How many sources the part reads: its base and every join.
     const SOURCES: u16;
 
@@ -80,6 +91,12 @@ pub trait Part: FromRow {
     /// How many columns tell that a left-joined part is there: see
     /// [`presence`](Self::presence).
     const PRESENCE: usize;
+
+    /// Evaluated where the part is left-joined, so that a table among its
+    /// [`presence`](Self::presence) sources with neither an id nor a `NOT
+    /// NULL` column fails to compile: see
+    /// [`presence_check`].
+    const PRESENT: ();
 
     /// The handles of the part whose base is source `base`.
     fn fields(base: SourceId) -> Self::Fields;
@@ -103,10 +120,13 @@ pub trait Part: FromRow {
 impl<E: Entity + Handles> Part for E {
     type Base = E;
     type Fields = E::Fields;
+    type Tables = (E,);
+    type Scope = E;
 
     const SOURCES: u16 = 1;
     const WIDTH: usize = E::COLUMNS.len();
     const PRESENCE: usize = 1;
+    const PRESENT: () = presence_check::<E>();
 
     fn fields(base: SourceId) -> E::Fields {
         E::fields(base)
@@ -131,3 +151,10 @@ impl<E: Entity + Handles> Part for E {
         }
     }
 }
+
+/// The place of a global join with an alias among a model's
+/// [`Tables`](Part::Tables): never a table found by type, since the alias
+/// names it. Generated code's; not public API.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct Aliased;

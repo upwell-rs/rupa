@@ -55,8 +55,9 @@ paths walk the model's aliases (`boss::id`) or name a table by type, and
 `#[from(alias::column)]` reads a global join's alias. A `#[query]` without `entity = ..`
 reads the model its return type names (`-> Vec<Summary>`): a path through
 its joins (`customer::manager::name`) lowers to field accesses on the
-handle structs, so rustc reports a misspelled step, and `having` takes the
-model's aggregate fields.
+handle structs, so rustc reports a misspelled step, a table path
+(`Order::placed`, `Line::qty`) reads the base or a global join without an
+alias, found by type, and `having` takes the model's aggregate fields.
 
 Several `#[id]` fields (up to four) make a composite key: `Entity::Id` is the
 tuple of their types in field order, and `get`, keyed writes and by-id

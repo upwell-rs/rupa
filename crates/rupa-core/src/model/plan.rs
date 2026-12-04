@@ -179,6 +179,18 @@ fn presence_of<R: Relation>() -> usize {
     )
 }
 
+/// Fails at compile time when `R` has no [`presence_column`], the
+/// column that tells a missing left-joined row; a model evaluates it for
+/// each table of a left-joined field. Generated code's; not public API.
+#[doc(hidden)]
+pub const fn presence_check<R: Relation>() {
+    if presence_column::<R>().is_none() {
+        panic!(
+            "a left-joined table needs an `#[id]` or a non-`Option` column to tell a missing row"
+        );
+    }
+}
+
 /// Whether the presence column of `R` (see [`presence_column`]) at `at` is
 /// non-`NULL`. Generated code's; not public API.
 #[doc(hidden)]

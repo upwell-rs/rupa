@@ -1,10 +1,10 @@
-error[E0277]: `Coupon` is not a source of this join
+error[E0277]: `Coupon` is not a source here
   --> tests/ui/joined_entity_not_in_join.rs:16:69
    |
 16 |     let _ = select::<User>().join::<Order>().inner().into::<View>().all();
    |                                                                     ^^^ the trait `PartOf<Coupon, _, _>` is not implemented for `(User, Order)`
    |
-   = note: a `#[derive(Joined)]` struct can only take fields from the join's sources
+   = note: a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)
    = help: the following other types implement trait `PartOf<E, I, N>`:
              `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
              `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`

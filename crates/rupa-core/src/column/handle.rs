@@ -116,6 +116,12 @@ impl<E, T, K> Column<E, T, K> {
     /// The same column, as a handle of a join's source: scope
     /// [`InJoin`]. The column keeps its table.
     pub(crate) const fn in_join(self) -> Column<InJoin, T, K> {
+        self.rescoped()
+    }
+
+    /// The same column, of scope `S`: the caller says which scope its
+    /// source is read in. The column keeps its table and source.
+    pub(crate) const fn rescoped<S>(self) -> Column<S, T, K> {
         Column {
             name: self.name,
             table: self.table,

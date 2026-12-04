@@ -139,11 +139,17 @@ pub fn derive_updatable(input: TokenStream) -> TokenStream {
 /// a `#[derive(Model)]` struct, whose joins and aggregates the query reads
 /// as `select::<Model>()` does. A path names a field through the model's
 /// joins (`customer::manager::name`), and rustc checks each step as a
-/// field access; `having` takes the model's aggregate fields:
+/// field access. A path with a type in it names a table: the base or a
+/// global join without an alias, found by type (`Order::placed`, also a
+/// column the model has no field for; on an entity's rows, the entity's
+/// own `User::email`). `having` takes the model's aggregate fields:
 ///
 /// ```ignore
 /// #[query(filter = customer::manager::name == $boss, order_by = when desc)]
 /// fn under(boss: &str) -> Vec<Summary>;
+///
+/// #[query(filter = Order::reviewed_by is_null && Line::qty > 1)]
+/// fn unreviewed() -> Vec<Summary>;
 ///
 /// #[query(having = lines > 2, order_by = lines desc)]
 /// fn busy() -> Vec<OrderTotals>;
@@ -446,6 +452,8 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 ///       #[left_join(on = boss::id == reviewer)] boss: Option<Brief>,
 ///   }
 ///   ```
+///   A condition reads the sources joined up to its own: a table or an
+///   alias joined later fails to compile.
 /// - `select::<Model>()` returns a `ModelSelect`, whose `filter`, `having`
 ///   and `order_by` closures receive the model's handles: `o.when`,
 ///   `o.customer.name`, an alias's `o.order.id`, an aggregate's `o.lines`.
