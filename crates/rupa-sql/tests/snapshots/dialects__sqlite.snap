@@ -102,6 +102,12 @@ error: UnsupportedCapability(ReadOnlyTransactions)
 -- tx: begin write
 BEGIN IMMEDIATE
 
+-- tx: begin snapshot
+BEGIN
+
+-- tx: begin snapshot read committed
+BEGIN
+
 -- tx: savepoint
 SAVEPOINT rupa_sp_1
 

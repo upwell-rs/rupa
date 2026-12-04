@@ -9,6 +9,8 @@ use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::ir::Statement;
 use crate::query::{Expect, Query, QueryResult};
+use crate::tx::TxOptions;
+use crate::tx::asynchronous::{Transaction, Tx, TxConnection};
 
 /// A boxed, `Send` future.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -46,8 +48,12 @@ pub trait Executor: Send + Sync + Engine<Mode = Awaited> {
     /// The future is the executor's own, not boxed. The default checks
     /// [`Query::ensure_runnable`], runs the statement with
     /// [`execute`](Self::execute) and decodes the [`Outcome`] with
-    /// [`Query::finish`]; a [`Paged`](crate::page::Paged) page past the end
-    /// runs its count with `execute` too.
+    /// [`Query::finish`], then runs every statement the result still needs
+    /// with `execute` too: a model's `#[loaded]` fields, a
+    /// [`Paged`](crate::page::Paged) page past the end's count. A driver's
+    /// connection answers it with [`run_connection`], which runs a query
+    /// with `#[loaded]` fields in one read-only snapshot when no
+    /// transaction is open on it ([`Query::snapshot`]).
     ///
     /// A driver may override it to decode its rows where they are, without
     /// buffering them. An override must return what the default returns and
@@ -61,7 +67,8 @@ pub trait Executor: Send + Sync + Engine<Mode = Awaited> {
     /// runs the default. Erased handles (`Database`, `BoxExecutor`, `BoxTx`
     /// and a repository called through `dyn`) run the default over the
     /// erased `execute`: they reach no override, and over a pool each
-    /// statement checks out a connection of its own.
+    /// statement checks out a connection of its own, so the statements of a
+    /// query with `#[loaded]` fields run without a snapshot (#242).
     fn run<R: QueryResult + Send>(
         &self,
         query: Query<R>,
@@ -84,13 +91,63 @@ pub trait Executor: Send + Sync + Engine<Mode = Awaited> {
     }
 }
 
+/// [`Executor::run`] for a driver's connection, `conn`: the default, in
+/// one read-only snapshot ([`TxOptions::snapshot`]) committed after the
+/// last statement, when `query` runs more statements that want one
+/// ([`Query::snapshot`]) and no transaction is open on `conn`. Inside a
+/// transaction the statements run in it. A connection that refuses the
+/// first statement (a migration session's guard) does so after the
+/// snapshot began: the dropped transaction rolls it back, one round trip
+/// later.
+///
+/// ```ignore
+/// fn run<R: QueryResult + Send>(
+///     &self,
+///     query: Query<R>,
+/// ) -> impl Future<Output = Result<R, Self::Error>> + Send {
+///     rupa_core::asynchronous::run_connection(self, query)
+/// }
+/// ```
+///
+/// The snapshot's future is boxed, so every other query's future stays
+/// the size of a plain run's and allocates nothing more.
+pub async fn run_connection<C: TxConnection, R: QueryResult + Send>(
+    conn: &C,
+    query: Query<R>,
+) -> Result<R, C::Error> {
+    if !query.wants_snapshot() || conn.slot().is_open() {
+        return run_buffered(conn, query).await;
+    }
+
+    Box::pin(run_in_snapshot(conn, query)).await
+}
+
+/// Runs `query` on `conn` in one read-only snapshot, committed after its
+/// last statement.
+async fn run_in_snapshot<C: TxConnection, R: QueryResult + Send>(
+    conn: &C,
+    query: Query<R>,
+) -> Result<R, C::Error> {
+    query.ensure_runnable()?;
+
+    let tx = Tx::begin(conn, TxOptions::default().snapshot()).await?;
+    let result = run_buffered(&tx, query).await?;
+
+    tx.commit().await?;
+
+    Ok(result)
+}
+
 /// [`Executor::run`]'s default: runs the statement, then decodes its
-/// buffered [`Outcome`].
+/// buffered [`Outcome`], running whatever statements the result still
+/// needs.
 async fn run_buffered<E: Executor + ?Sized, R: QueryResult + Send>(
     engine: &E,
     query: Query<R>,
 ) -> Result<R, E::Error> {
     query.ensure_runnable()?;
+
+    let query = query.in_dialect(engine.dialect().id());
 
     let outcome = engine.execute(query.statement(), query.expect()).await?;
 

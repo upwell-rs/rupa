@@ -395,7 +395,9 @@ let rows = select::<OrderSummary>()
   They are read after the rows, one statement per field and nesting
   level: `WHERE fk IN (..)` over the distinct keys of the rows read (a
   row-value `IN` for a composite key; SQLite takes the rows as `VALUES`),
-  in chunks under the lowest parameter limit of every dialect. The rows'
+  in chunks under the dialect's parameter limit (`DialectId::max_params`,
+  which `Executor::run` knows; the lowest of every dialect for a query
+  finished by hand). The rows'
   select projects each field's parent-side columns after the model's own,
   and the child's projects its link columns after its own, so neither
   needs a field for them. Children are ordered by link, then the field's
@@ -416,6 +418,20 @@ let rows = select::<OrderSummary>()
       #[loaded] profile: Option<Profile>,
   }
   ```
+
+  The statements run on one connection: a pool's `run` checks one out
+  for the whole query. Outside a transaction a driver's connection
+  (`run_connection`) runs them in one read-only snapshot
+  (`TxAccess::Snapshot`: PostgreSQL `REPEATABLE READ READ ONLY`, MySQL
+  `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ` then `WITH CONSISTENT
+  SNAPSHOT, READ ONLY`, so a session at `READ COMMITTED` still gets one;
+  SQLite a deferred `BEGIN`; a level given in `TxOptions` wins) and
+  commits it, so a write committed between them isn't half-seen; inside
+  a transaction they run in it, unnested. `snapshot = false` on the model
+  or the `#[query]`, or `Query::snapshot(false)`, runs them without it
+  (the query's choice over the model's). Erased handles (`Database`,
+  `BoxExecutor`) run the default `run` over their erased `execute`: one
+  statement at a time, a checkout each, without a snapshot (#242).
 
   A model with loaded fields can't be streamed yet (the stream is refused
   with `LoadError::Streamed`), nor nested in a joined field (a compile-time

@@ -1,0 +1,11 @@
+error: `snapshot` is for a query of a model's rows, whose `#[loaded]` fields load with more statements
+ --> tests/ui/query_snapshot_without_loads.rs:6:57
+  |
+6 | #[query(sql = "SELECT id, title FROM books", snapshot = false)]
+  |                                                         ^^^^^
+
+error: `snapshot` is for a query of a model's rows, whose `#[loaded]` fields load with more statements
+ --> tests/ui/query_snapshot_without_loads.rs:9:25
+  |
+9 | #[query(get, snapshot = false)]
+  |                         ^^^^^

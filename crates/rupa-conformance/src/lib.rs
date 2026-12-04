@@ -46,6 +46,7 @@ pub use fixture::{
     POSTGRES_DDL, Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, Stack, Token,
     items, prices, reviews, tokens,
 };
+pub use joins::{loads_on_one_checkout, loads_read_one_snapshot};
 pub use locks::{
     cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
     dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,
@@ -232,12 +233,15 @@ pub async fn run_single_rows(mut single: impl AsyncFnMut() -> rupa::Database) {
 
 /// Runs every case, each on a freshly reset schema. The case name is printed
 /// before it runs, so a failure's captured output says which case it was.
+///
+/// Each case's future is boxed: held inline, one future spanning every case
+/// outgrows a test thread's stack in a debug build.
 pub async fn run<H: Harness>(h: &mut H) {
     macro_rules! cases {
         ($module:ident: $($case:ident),* $(,)?) => {$(
             h.reset().await;
             eprintln!("conformance {}", stringify!($case));
-            $module::$case(h.exec()).await;
+            Box::pin($module::$case(h.exec())).await;
         )*};
     }
     cases!(
@@ -362,7 +366,7 @@ where
         ($($case:ident),* $(,)?) => {$(
             h.reset().await;
             eprintln!("conformance {}", stringify!($case));
-            tx_cases::$case(h.exec()).await;
+            Box::pin(tx_cases::$case(h.exec())).await;
         )*};
     }
     cases!(

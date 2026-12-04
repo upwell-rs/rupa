@@ -155,6 +155,16 @@ fn stream_body(
 
 /// The expression building a buffered `Query<R>`.
 fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Result<TokenStream> {
+    let body = rows_body(ms, attr, sig)?;
+
+    Ok(match &attr.snapshot {
+        Some(snapshot) => quote_spanned!(snapshot.span()=> #ms::Query::snapshot(#body, #snapshot)),
+        None => body,
+    })
+}
+
+/// [`buffered_body`] without `snapshot`.
+fn rows_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Result<TokenStream> {
     if attr.crud.is_some() {
         return crud_body(ms, attr, sig);
     }

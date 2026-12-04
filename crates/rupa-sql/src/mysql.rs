@@ -22,7 +22,7 @@
 use std::fmt::Write as _;
 
 use rupa_core::SqlType;
-use rupa_core::ir::{PathSeg, TxAccess, TxStatement};
+use rupa_core::ir::{IsolationLevel, PathSeg, TxAccess, TxStatement};
 
 use crate::RenderError;
 use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql};
@@ -158,7 +158,10 @@ impl Syntax for MySql {
         false
     }
 
-    /// Applies to the next transaction only.
+    /// Applies to the next transaction only. A snapshot without a given
+    /// level asks for `REPEATABLE READ`: under any other level the server
+    /// ignores `WITH CONSISTENT SNAPSHOT`. The drivers send the `SET` and
+    /// the `START` as two statements.
     fn tx(&self, statement: &TxStatement) -> Result<String, RenderError> {
         if let Some(sql) = common_tx(statement) {
             return Ok(sql);
@@ -168,7 +171,12 @@ impl Syntax for MySql {
             unreachable!()
         };
         let mut sql = String::new();
-        if let Some(level) = options.isolation {
+        let isolation = match options.access {
+            TxAccess::Snapshot => options.isolation.or(Some(IsolationLevel::RepeatableRead)),
+            _ => options.isolation,
+        };
+
+        if let Some(level) = isolation {
             let _ = write!(
                 sql,
                 "SET TRANSACTION ISOLATION LEVEL {}; ",
@@ -180,6 +188,7 @@ impl Syntax for MySql {
         match options.access {
             TxAccess::ReadWrite | TxAccess::Write => {}
             TxAccess::ReadOnly => sql.push_str(" READ ONLY"),
+            TxAccess::Snapshot => sql.push_str(" WITH CONSISTENT SNAPSHOT, READ ONLY"),
             access => return Err(RenderError::UnsupportedTxAccess(access)),
         }
 

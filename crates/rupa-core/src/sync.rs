@@ -5,7 +5,7 @@
 //! async execution. Code that executes imports one mode's names:
 //! `use rupa_core::sync::*;`.
 
-pub use crate::exec::sync::Executor;
+pub use crate::exec::sync::{Executor, run_connection};
 pub use crate::lock::sync::{Locking, SessionLock, SessionLocking};
 pub use crate::pool::sync::{Connect, OwnedTx, Pool};
 pub use crate::portal::checkout::sync::PoolCursor;

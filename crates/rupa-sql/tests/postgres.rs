@@ -491,6 +491,12 @@ fn transaction_control() {
         ),
         TxStatement::Begin(TxOptions::default().isolation(IsolationLevel::ReadCommitted)),
         TxStatement::Begin(TxOptions::default().write()),
+        TxStatement::Begin(TxOptions::default().snapshot()),
+        TxStatement::Begin(
+            TxOptions::default()
+                .isolation(IsolationLevel::Serializable)
+                .snapshot(),
+        ),
         TxStatement::Savepoint(1),
         TxStatement::ReleaseSavepoint(1),
         TxStatement::RollbackToSavepoint(2),

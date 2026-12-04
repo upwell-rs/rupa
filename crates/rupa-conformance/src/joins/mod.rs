@@ -1,6 +1,7 @@
 //! Join cases. Items 1 and 3 have reviews (10 and 11 on item 1, 12 on item 3);
 //! items 2 and 4 have none.
 
+mod between;
 mod declared;
 mod loaded;
 mod models;

@@ -99,7 +99,7 @@ use rupa_core::Sqlite;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
-use rupa_core::query::Expect;
+use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rusqlite::types::Value as SqlValue;
@@ -275,6 +275,12 @@ impl Executor for SqliteExecutor {
 
     fn dialect(&self) -> &Sqlite {
         &self.dialect
+    }
+
+    /// A query with `#[loaded]` fields runs in one read-only snapshot,
+    /// outside a transaction.
+    fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, SqliteError> {
+        rupa_core::sync::run_connection(self, query)
     }
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, SqliteError> {

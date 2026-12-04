@@ -8,6 +8,7 @@ use rupa_core::dialect::Memory;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
+use rupa_core::query::{Query, QueryResult};
 use rupa_core::sync::{Executor, Portal, Transactional, Tx, TxConnection};
 use rupa_core::tx::{TxOptions, TxSlot};
 
@@ -23,6 +24,12 @@ impl Executor for MemoryDb {
 
     fn dialect(&self) -> &Memory {
         &self.dialect
+    }
+
+    /// A query with `#[loaded]` fields runs in one read-only snapshot,
+    /// outside a transaction.
+    fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, MemoryError> {
+        rupa_core::sync::run_connection(self, query)
     }
 
     /// A blocking advisory lock blocks the thread while another session

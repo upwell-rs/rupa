@@ -35,6 +35,17 @@ pub enum TxAccess {
     /// without waiting. Postgres and MySQL lock rows as statements touch
     /// them, so they begin it like [`TxAccess::ReadWrite`].
     Write,
+    /// Only reads, every one of them from the same snapshot of the
+    /// database: what a model's query with `#[loaded]` fields runs its
+    /// statements in.
+    ///
+    /// PostgreSQL begins it `ISOLATION LEVEL REPEATABLE READ READ ONLY`,
+    /// MySQL with `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ` (for
+    /// that transaction only, whatever the session's level) then `START
+    /// TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY`; on both, a level
+    /// that is given wins. SQLite begins it with a plain (deferred)
+    /// `BEGIN`, whose first read takes the snapshot the transaction keeps.
+    Snapshot,
 }
 
 /// Options for starting a top-level transaction.
@@ -71,6 +82,12 @@ impl TxOptions {
     /// Makes the transaction read-only ([`TxAccess::ReadOnly`]).
     pub fn read_only(mut self) -> Self {
         self.access = TxAccess::ReadOnly;
+        self
+    }
+
+    /// Reads every statement from one snapshot ([`TxAccess::Snapshot`]).
+    pub fn snapshot(mut self) -> Self {
+        self.access = TxAccess::Snapshot;
         self
     }
 
