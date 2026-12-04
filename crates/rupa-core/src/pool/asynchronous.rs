@@ -12,12 +12,14 @@ use super::{PoolStatus, Pooled};
 use crate::asynchronous::Blocking;
 use crate::asynchronous::{Executor, PoolCursor, Portal, Transactional, Tx, TxConnection};
 use crate::config::DbConfig;
-use crate::connection::DynPortal;
-use crate::error::{ConnectError, TxError};
-use crate::exec::{Awaited, Outcome};
+use crate::connection::{DynConnection, DynPortal};
+use crate::error::{ConnectError, DatabaseError, TxError};
+use crate::exec::{Awaited, BoxFuture, ExecError, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
+use crate::portal::checkout::lent::LentCursor;
 use crate::query::Expect;
+use crate::row::AsyncRowCursor;
 #[cfg(feature = "sync")]
 use crate::sync::Pool as SyncPool;
 use crate::tx::{TxOptions, TxSlot};
@@ -179,12 +181,21 @@ impl<G: Deref<Target: TxConnection> + Send + Sync> Transactional for Pooled<G> {
 /// [`TxError::Poisoned`](crate::error::TxError::Poisoned): build a new
 /// `SingleConnection` on a fresh connection.
 ///
-/// It streams when its connection does, holding the connection until the
-/// stream is dropped, so `get` waits for the stream too. That is known only
-/// where `E` is named: behind `&dyn` (a `Database::single`, a repository
-/// trait object) its `Executor::portal` is `None`, and a streamed result
-/// fails with `TxError::CannotStream`.
+/// It streams when its connection does, on the concrete type and behind
+/// `&dyn` (a `Database::single`, a repository trait object) alike. A
+/// stream holds the connection until it is dropped, as a pool's stream
+/// holds its checkout, so every other statement, transaction and stream
+/// waits for it, as they wait for a transaction: nothing fails with
+/// `Busy`. Don't run a statement on it in the task that holds the stream
+/// open; drop the stream first.
 pub struct SingleConnection<E: Executor> {
+    shared: Shared<E>,
+    streams: bool,
+}
+
+/// The connection a [`SingleConnection`] shares: what it checks out, and
+/// the [`DynPortal`] it lends when its connection streams.
+struct Shared<E: Executor> {
     conn: Arc<futures_util::lock::Mutex<E>>,
     dialect: E::Dialect,
 }
@@ -193,30 +204,55 @@ impl<E: Executor> SingleConnection<E>
 where
     E::Dialect: Clone,
 {
-    /// Wraps `executor`.
+    /// Wraps `executor`. It streams behind `&dyn` when `executor` lends a
+    /// portal ([`Executor::portal`]) now.
     pub fn new(executor: E) -> Self {
         let dialect = executor.dialect().clone();
+        let streams = executor.portal().is_some();
+
         Self {
-            conn: Arc::new(futures_util::lock::Mutex::new(executor)),
-            dialect,
+            shared: Shared {
+                conn: Arc::new(futures_util::lock::Mutex::new(executor)),
+                dialect,
+            },
+            streams,
         }
+    }
+}
+
+impl<E: TxConnection> Shared<E> {
+    /// Waits for the connection and cleans it.
+    async fn get(&self) -> Result<Pooled<futures_util::lock::OwnedMutexGuard<E>>, E::Error> {
+        let conn = self.conn.clone().lock_owned().await;
+
+        conn.clean().await?;
+
+        Ok(Pooled(conn))
     }
 }
 
 impl<E: Executor> fmt::Debug for SingleConnection<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SingleConnection")
-            .field("dialect", &self.dialect)
+            .field("dialect", &self.shared.dialect)
             .finish_non_exhaustive()
     }
 }
 
 crate::pool_executor!(
-    async,
-    unstreamed,
+    @async
     [E: TxConnection + Sync + 'static]
     SingleConnection<E>,
-    |pool| &pool.dialect
+    |pool| &pool.shared.dialect,
+    {
+        fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+            if self.streams {
+                Some(&self.shared)
+            } else {
+                None
+            }
+        }
+    }
 );
 
 impl<E> Pool for SingleConnection<E>
@@ -225,17 +261,15 @@ where
 {
     type Conn = Pooled<futures_util::lock::OwnedMutexGuard<E>>;
 
-    async fn get(&self) -> Result<Self::Conn, E::Error> {
-        let conn = self.conn.clone().lock_owned().await;
-        conn.clean().await?;
-        Ok(Pooled(conn))
+    fn get(&self) -> impl Future<Output = Result<Self::Conn, E::Error>> + Send {
+        self.shared.get()
     }
 
     fn status(&self) -> PoolStatus {
         PoolStatus {
             max_size: 1,
             size: 1,
-            idle: u32::from(self.conn.try_lock().is_some()),
+            idle: u32::from(self.shared.conn.try_lock().is_some()),
         }
     }
 }
@@ -256,5 +290,50 @@ where
         batch: Option<NonZeroUsize>,
     ) -> Result<Self::Cursor<'c>, E::Error> {
         Ok(PoolCursor::new(self, statement, expect, batch))
+    }
+}
+
+/// Runs a statement on the shared connection, waiting for it.
+impl<E> DynConnection<Awaited> for Shared<E>
+where
+    E: TxConnection + Sync + 'static,
+{
+    fn run_dyn<'a>(
+        &'a self,
+        statement: &'a Statement,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
+        Box::pin(async move {
+            let conn = self.get().await.map_err(ExecError::into_error)?;
+
+            conn.execute(statement, expect)
+                .await
+                .map_err(ExecError::into_error)
+        })
+    }
+
+    fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Some(self)
+    }
+}
+
+/// Streams on the shared connection's own portal: the cursor waits for the
+/// connection on its first poll and holds it until it is dropped.
+impl<E> DynPortal<Awaited> for Shared<E>
+where
+    E: TxConnection + Sync + 'static,
+{
+    fn cursor_dyn(
+        &self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Box<dyn AsyncRowCursor<Error = DatabaseError> + '_>, DatabaseError> {
+        let checkout = async { self.get().await.map_err(ExecError::into_error) };
+
+        Ok(Box::new(LentCursor::new(
+            checkout,
+            (statement, expect, batch),
+        )))
     }
 }

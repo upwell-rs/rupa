@@ -176,6 +176,32 @@ where
     );
 }
 
+/// Runs the streamed-result cases on one connection shared as a pool of
+/// one, `Database::single`: `single()` opens one over an empty conformance
+/// schema. A stream holds the connection until it's dropped, and other
+/// statements wait for it, so the cases that expect `Busy` or two streams
+/// side by side don't apply; transactions, repositories through `&dyn`
+/// and [`rows_hold_a_single_connection`](rows::single) do.
+pub async fn run_single_rows(mut single: impl AsyncFnMut() -> rupa::Database) {
+    macro_rules! cases {
+        ($($module:ident::$case:ident),* $(,)?) => {$(
+            eprintln!("conformance {} on a single connection", stringify!($case));
+            rows::$module::$case(&single().await).await;
+        )*};
+    }
+    cases!(
+        asynchronous::rows_read_every_row_in_order,
+        asynchronous::rows_in_batches,
+        asynchronous::rows_of_an_empty_result,
+        asynchronous::rows_dropped_early_free_the_executor,
+        asynchronous::rows_in_a_transaction,
+        asynchronous::rows_in_batches_in_a_transaction,
+        asynchronous::rows_through_a_repository,
+        asynchronous::rows_through_a_borrowed_transaction,
+        single::rows_hold_a_single_connection,
+    );
+}
+
 /// Runs every case, each on a freshly reset schema. The case name is printed
 /// before it runs, so a failure's captured output says which case it was.
 pub async fn run<H: Harness>(h: &mut H) {

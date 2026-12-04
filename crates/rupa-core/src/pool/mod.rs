@@ -95,10 +95,6 @@ impl PoolStatus {
 /// rupa_core::pool_executor!(sync, [] SqlitePool, |pool| &pool.dialect);
 /// rupa_core::pool_executor!(async, [DB: Backend] SqlxPool<DB>, |pool| &pool.dialect);
 /// ```
-///
-/// An async pool whose connections don't stream, such as a
-/// `SingleConnection` of any executor, is declared `async, unstreamed`: it
-/// is no `Portal`, and its `Executor::portal` is `None`.
 #[macro_export]
 macro_rules! pool_executor {
     (sync, [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr) => {
@@ -157,9 +153,6 @@ macro_rules! pool_executor {
                 ::core::result::Result::Ok($crate::sync::PoolCursor::new(self, statement, expect, batch))
             }
         }
-    };
-    (async, unstreamed, [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr) => {
-        $crate::pool_executor!(@async [$($generics)*] $pool, |$this| $dialect, {});
     };
     (async, [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr) => {
         $crate::pool_executor!(@async [$($generics)*] $pool, |$this| $dialect, {

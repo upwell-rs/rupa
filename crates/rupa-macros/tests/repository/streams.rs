@@ -1,6 +1,7 @@
 //! Streamed repository methods: the unboxed twins on a concrete repository,
-//! the boxed trait methods, erased executors, a connection that can't lend
-//! its portal (one `CannotStream` error through the trait), and mocks.
+//! the boxed trait methods, erased executors, single connections, a sync
+//! connection under an async trait (one `CannotStream` error through the
+//! trait), and mocks.
 
 use std::future::poll_fn;
 use std::iter;
@@ -11,7 +12,7 @@ use std::task::{Context, Poll};
 
 use rupa::asynchronous::SingleConnection;
 use rupa::fetch::Stream;
-use rupa::{Batch, DynRepository, TxError};
+use rupa::{Batch, Database, DynRepository, TxError};
 
 use super::*;
 
@@ -201,30 +202,47 @@ fn an_async_trait_object_over_an_erased_executor_streams() {
     });
 }
 
-/// A `SingleConnection` streams on its connection, but can't lend its
-/// portal through the trait; a sync connection's cursor isn't `Send`.
+/// A `SingleConnection` lends its portal through the trait, as itself and
+/// erased in a `Database::single`: the stream holds the connection, and a
+/// method after it runs once it is dropped.
 #[test]
-fn an_async_trait_object_that_cannot_lend_a_portal_yields_one_error() {
+fn an_async_trait_object_over_a_single_connection_streams() {
     let single = SingleConnection::new(async_user_db());
     let concrete = AsyncUserRowsRepo::new(&single);
-    let pool: Arc<dyn AsyncUserRows> =
+    let shared: Arc<dyn AsyncUserRows> =
         <dyn AsyncUserRows>::over(Arc::new(SingleConnection::new(async_user_db())));
+    let database: Arc<dyn AsyncUserRows> =
+        <dyn AsyncUserRows>::over(Arc::new(Database::single(async_user_db())));
+
+    pollster::block_on(async {
+        assert_eq!(stream_ids(concrete.matching("%@x")).await, [1, 2, 3]);
+        assert_eq!(stream_ids(shared.matching("%@x")).await, [1, 2, 3]);
+        assert_eq!(stream_ids(database.matching("%@x")).await, [1, 2, 3]);
+        assert_eq!(
+            database
+                .by_id(2)
+                .await
+                .expect("by_id runs once the stream is gone")
+                .map(|u| u.id),
+            Some(2)
+        );
+    });
+}
+
+/// A sync connection's cursor isn't `Send`, so an async trait object over
+/// one yields one `CannotStream` error.
+#[test]
+fn an_async_trait_object_over_a_sync_connection_yields_one_error() {
     let sync: Arc<dyn AsyncUserRows> = <dyn AsyncUserRows>::over(Arc::new(user_db()));
 
     pollster::block_on(async {
-        let on_the_pool = drain(pool.matching("%")).await;
         let on_a_sync_connection = drain(sync.matching("%")).await;
 
-        assert_eq!(stream_ids(concrete.matching("%@x")).await, [1, 2, 3]);
-        assert!(refused(&on_the_pool), "{on_the_pool:?}");
-        assert!(
-            refused(&on_a_sync_connection),
-            "a sync cursor isn't Send: {on_a_sync_connection:?}"
-        );
+        assert!(refused(&on_a_sync_connection), "{on_a_sync_connection:?}");
         assert_eq!(
-            pool.by_id(2)
+            sync.by_id(2)
                 .await
-                .expect("by_id runs on the pool")
+                .expect("by_id runs on the sync connection")
                 .map(|u| u.id),
             Some(2)
         );

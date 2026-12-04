@@ -173,8 +173,9 @@ pub fn query(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// `RepoIter` or `RepoStream`. Connections, transactions and pools stream:
 /// on a pool the stream checks a connection out on its first read, and a
 /// stream holds its pool connection until it's dropped. Through the trait,
-/// a connection that can't lend its portal (`Blocking`, a
-/// `SingleConnection`) yields one `TxError::CannotStream`.
+/// a connection that can't lend its portal (`Blocking`, or a sync
+/// connection under an async repository) yields one
+/// `TxError::CannotStream`.
 ///
 /// ```ignore
 /// #[repository]

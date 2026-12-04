@@ -21,10 +21,10 @@
 //! - **Streams.** A plain `fn` returning `impl Iterator<Item = Result<T, E>>`
 //!   (sync repositories) or `impl Stream<Item = Result<T, E>>` (async ones)
 //!   reads its rows as the caller goes, borrowing the connection; `Vec<T>`
-//!   items take `batches = ..`, `Batch<N, T>` items their `N`. Only a
-//!   transaction or a checked-out connection streams: on any other, the
-//!   unboxed inherent method doesn't compile, and the trait's yields one
-//!   `CannotStream` error (see `streamed`).
+//!   items take `batches = ..`, `Batch<N, T>` items their `N`. On a
+//!   connection that doesn't stream (`Blocking`), the unboxed inherent
+//!   method doesn't compile, and the trait's yields one `CannotStream`
+//!   error (see `streamed`).
 //!
 //! Every repository trait is dyn-compatible: an `async fn` is declared as
 //! `fn m<'rupa>(&'rupa self, ..) -> RepoFuture<'rupa, Result<R, E>>`, with

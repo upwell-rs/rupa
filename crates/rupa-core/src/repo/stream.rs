@@ -245,8 +245,8 @@ where
 
 /// Streams `query` on a borrowed async portal: what an async repository
 /// trait's streamed method runs through the trait. Without a portal (on
-/// `Blocking`, a `SingleConnection` or a sync connection) the stream
-/// yields one [`TxError::CannotStream`] error and ends. Not public API.
+/// `Blocking` or a sync connection) the stream yields one
+/// [`TxError::CannotStream`] error and ends. Not public API.
 #[cfg(feature = "async")]
 #[doc(hidden)]
 pub fn stream_dyn<'c, T, E>(

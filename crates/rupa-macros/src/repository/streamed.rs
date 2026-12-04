@@ -5,9 +5,10 @@
 //! `'rupa`, the receiver's lifetime), so it stays dyn-compatible, and it is
 //! implemented on every connection. Through the trait (`Arc<dyn Trait>`,
 //! generic code, `repo.tx(&tx)`) a streamed method reads the connection's
-//! `DynPortal`, which pools, `Database` and `BoxExecutor` lend too; one
-//! without (`Blocking`, a `SingleConnection`, or a sync connection under an
-//! async repository) yields a single `TxError::CannotStream` and ends.
+//! `DynPortal`, which pools, `SingleConnection`, `Database` and
+//! `BoxExecutor` lend too; one without (`Blocking`, or a sync connection
+//! under an async repository) yields a single `TxError::CannotStream` and
+//! ends.
 //!
 //! `{Trait}Repo<C>` also has unboxed inherent twins, which exist only where
 //! `C` streams: a method-level `where C: Portal` (sync) or

@@ -102,9 +102,9 @@ pub trait Connection {
 
     /// This connection as an async [`DynPortal`] (its
     /// `asynchronous::Executor::portal`): `Some` for an async connection,
-    /// pool or transaction that streams, `None` for `Blocking`, a
-    /// `SingleConnection` and every sync connection, whose cursor is not
-    /// `Send`. What an async repository trait's streamed methods read.
+    /// pool, `SingleConnection` or transaction that streams, `None` for
+    /// `Blocking` and every sync connection, whose cursor is not `Send`.
+    /// What an async repository trait's streamed methods read.
     #[cfg(feature = "async")]
     fn async_portal(&self) -> Option<&dyn DynPortal<Awaited>>;
 }

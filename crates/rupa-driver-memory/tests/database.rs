@@ -24,6 +24,17 @@ fn pool_cases() {
     }));
 }
 
+/// The memory driver's `Database` is one shared connection: it streams.
+#[test]
+fn single_rows() {
+    pollster::block_on(rupa_conformance::run_single_rows(async || {
+        registry()
+            .connect(&DbConfig::new("memory:"))
+            .await
+            .expect("connect")
+    }));
+}
+
 #[test]
 fn options_for_another_driver_are_refused() {
     let config = DbConfig::new("memory:").driver(rupa::SqliteOptions::default());

@@ -43,12 +43,12 @@ pub trait Executor: Send + Sync + Engine<Completion = Awaited> {
     /// trait's streamed methods, an erased transaction (`BoxTx`) and
     /// `Connection::async_portal` stream through.
     ///
-    /// Defaults to `None`, for an executor that doesn't stream: `Blocking`,
-    /// and a `SingleConnection`, whose connection's type it can't name. A
-    /// driver's connection and a pool, which are `Portal`s, answer
-    /// `Some(self)`; transactions, checked-out connections, `SecureTx`,
-    /// `Database`, `BoxExecutor` and references and smart pointers forward
-    /// the answer of what they hold.
+    /// Defaults to `None`, for an executor that doesn't stream: `Blocking`.
+    /// A driver's connection and a pool, which are `Portal`s, answer
+    /// `Some(self)`; a `SingleConnection` lends one that waits for its
+    /// connection, when the connection lends one; transactions,
+    /// checked-out connections, `SecureTx`, `Database`, `BoxExecutor` and
+    /// references and smart pointers forward the answer of what they hold.
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
         None
     }

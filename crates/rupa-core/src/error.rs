@@ -150,11 +150,12 @@ pub enum TxError {
     #[error("the connection is reading a streamed result")]
     Busy,
     /// A streamed result was asked, at run time, of a connection that
-    /// doesn't stream: `Blocking` or a `SingleConnection` behind an erased
-    /// handle (`Database`, `BoxExecutor`, `BoxTx`) or a repository trait
-    /// (`Arc<dyn Trait>`, generic code), or a sync connection under an async
-    /// repository's trait. Stream on a pool, connection or transaction of
-    /// the repository's mode.
+    /// doesn't stream: `Blocking` (or a `SingleConnection` over it) behind
+    /// an erased handle (`Database`, `BoxExecutor`, `BoxTx`) or a
+    /// repository trait (`Arc<dyn Trait>`, generic code), or a sync
+    /// connection under an async repository's trait, whose cursor isn't
+    /// `Send`. Stream on a pool, connection or transaction of the
+    /// repository's mode.
     #[error(
         "this connection can't stream rows: pools, connections and transactions stream, \
          in their own mode (`Blocking` doesn't)"
