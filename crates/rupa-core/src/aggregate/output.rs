@@ -267,8 +267,9 @@ fn at_source(node: &mut ExprNode, source: SourceId) {
     }
 }
 
-/// A grouping key's expression, reading source `source`; the field's
-/// type is checked where it is read (`ReadAs`). Generated code's.
+/// A grouping key's expression, or a column a grouped primary key
+/// determines, reading source `source`; the field's type is checked where
+/// it is read (`ReadAs`). Generated code's.
 #[doc(hidden)]
 pub fn group_key<X: ExprOps>(x: X, source: SourceId) -> ExprNode {
     let mut node = x.into_expr_node();

@@ -88,7 +88,9 @@ are `i64` (distinct from the `u64` of affected rows), integer sums
 and decodes one `V` per group; `count()` of a grouped select counts its
 groups, and `Paged` pages them. `Statement::check_sources` refuses an
 aggregate outside the projection, `HAVING` and `ORDER BY`, and a column a
-grouped select neither groups by nor aggregates. See `docs/aggregates.md`.
+grouped select neither groups by, aggregates, nor determines by grouping
+its table's whole primary key (`TableRef::primary_key`). See
+`docs/aggregates.md`.
 
 ## Internal role
 

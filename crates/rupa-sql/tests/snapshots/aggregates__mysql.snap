@@ -47,6 +47,11 @@ SELECT COUNT(*) FROM (SELECT COUNT(*) FROM `app`.`users` AS `t0` LEFT JOIN `app`
 SELECT EXISTS (SELECT 1 FROM `app`.`users` GROUP BY `email` HAVING COUNT(*) > ?)
   1 = I64(1)
 
+-- columns a grouped primary key determines, in and out of aggregates
+SELECT `email` FROM `app`.`users` GROUP BY `id` HAVING MIN(`email`) <> ? AND COUNT(`email`) > ? ORDER BY (`nickname` IS NULL) ASC, `nickname` ASC
+  1 = Text("root")
+  2 = I64(0)
+
 -- exists of the one group a having makes
 SELECT EXISTS (SELECT COUNT(*) FROM `app`.`users` HAVING COUNT(*) > ?)
   1 = I64(1)

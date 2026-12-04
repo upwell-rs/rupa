@@ -321,7 +321,8 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 }
 
 /// A struct a grouped select decodes into: one per group, each field a
-/// grouping key or an aggregate.
+/// grouping key, an aggregate, or a column the grouped primary key of its
+/// table determines.
 ///
 /// ```ignore
 /// #[derive(Aggregate)]
@@ -340,7 +341,9 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 ///     .execute(&db)?;
 /// ```
 ///
-/// Field attributes: `#[group_by(Entity::COLUMN)]`, `#[count]`
+/// Field attributes: `#[group_by(Entity::COLUMN)]`, `#[from(Entity::COLUMN)]`
+/// (read as is, not grouped by: grouping by every primary key column of its
+/// table gives each group one value of it, as PostgreSQL accepts), `#[count]`
 /// (`COUNT(*)`), `#[count(..)]`, `#[count_distinct(..)]`, `#[sum(..)]`,
 /// `#[avg(..)]`, `#[min(..)]` and `#[max(..)]`, each naming a column
 /// constant; `source = N` pins a self-joined entity's source, as on
@@ -352,7 +355,7 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 /// field's expression.
 #[proc_macro_derive(
     Aggregate,
-    attributes(group_by, count, count_distinct, sum, avg, min, max, rupa)
+    attributes(group_by, from, count, count_distinct, sum, avg, min, max, rupa)
 )]
 pub fn derive_aggregate(input: TokenStream) -> TokenStream {
     run(input, aggregate::derive)

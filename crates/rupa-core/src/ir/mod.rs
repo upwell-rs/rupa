@@ -21,6 +21,7 @@ mod sources;
 mod tx;
 
 use std::fmt;
+use std::hash::{Hash, Hasher};
 
 use crate::value::{SqlType, Value};
 
@@ -56,26 +57,77 @@ pub enum Statement {
     Lock(LockStatement),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-/// A table, optionally schema-qualified.
+#[derive(Debug, Clone, Copy)]
+/// A table, optionally schema-qualified, and its primary key when known.
+///
+/// Two references to the same schema and name are equal whatever keys they
+/// know: the key describes the table, it doesn't name another one.
 pub struct TableRef {
     /// The schema (`None`: the connection's default).
     pub schema: Option<&'static str>,
     /// The table name.
     pub name: &'static str,
+    /// The primary key's columns, empty when unknown (a table known only by
+    /// name). A select grouped by every one of them reads any column of
+    /// this table, which the key determines (functional dependence).
+    ///
+    /// A reference to the slice keeps a `TableRef` (held by every column
+    /// reference of the IR) one pointer wider, not two.
+    pub primary_key: &'static &'static [&'static str],
 }
 
 impl TableRef {
     /// A table in the default schema.
     pub const fn new(name: &'static str) -> Self {
-        Self { schema: None, name }
+        Self {
+            schema: None,
+            name,
+            primary_key: &NO_KEY,
+        }
     }
+
     /// A table in `schema`.
     pub const fn with_schema(schema: &'static str, name: &'static str) -> Self {
         Self {
             schema: Some(schema),
             name,
+            primary_key: &NO_KEY,
         }
+    }
+
+    /// This table, whose primary key is `columns`:
+    ///
+    /// ```
+    /// use rupa_core::ir::TableRef;
+    ///
+    /// const KEY: &[&str] = &["tenant", "id"];
+    /// const ACCOUNTS: TableRef = TableRef::new("accounts").with_primary_key(&KEY);
+    ///
+    /// assert_eq!(*ACCOUNTS.primary_key, ["tenant", "id"]);
+    /// ```
+    pub const fn with_primary_key(self, columns: &'static &'static [&'static str]) -> Self {
+        Self {
+            primary_key: columns,
+            ..self
+        }
+    }
+}
+
+/// The key of a table known only by name.
+const NO_KEY: &[&str] = &[];
+
+impl PartialEq for TableRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.schema == other.schema && self.name == other.name
+    }
+}
+
+impl Eq for TableRef {}
+
+impl Hash for TableRef {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.schema.hash(state);
+        self.name.hash(state);
     }
 }
 

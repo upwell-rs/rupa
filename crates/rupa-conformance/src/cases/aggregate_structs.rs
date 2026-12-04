@@ -33,8 +33,37 @@ pub struct ItemsPerFlag {
     least: Option<i32>,
 }
 
+/// Reviews per item, grouped by the item's primary key: its name and label
+/// are read as is, as the key determines them.
+#[derive(Debug, PartialEq, rupa::Aggregate)]
+pub struct ReviewsPerItemId {
+    #[group_by(Item::ID)]
+    id: i64,
+    #[from(Item::NAME)]
+    name: String,
+    #[from(Item::LABEL)]
+    label: Option<String>,
+    #[count(Review::ID)]
+    reviews: i64,
+}
+
+/// Stars per reviewed item, from the reviews: grouped by the joined item's
+/// primary key, whose name it reads as is.
+#[derive(Debug, PartialEq, rupa::Aggregate)]
+pub struct StarsPerReviewedItem {
+    #[group_by(Item::ID)]
+    item: i64,
+    #[from(Item::NAME)]
+    name: String,
+    #[sum(Review::STARS)]
+    stars: Option<i64>,
+}
+
 #[query(entity = Item, left_join = Review, order_by = name)]
 fn reviews_per_item() -> Vec<ReviewsPerItem>;
+
+#[query(entity = Item, left_join = Review, having = reviews >= 1, order_by = name desc)]
+fn reviewed_by_id() -> Vec<ReviewsPerItemId>;
 
 #[query(entity = Item, left_join = Review, having = reviews >= $min, order_by = stars desc)]
 fn reviewed(min: i64) -> Vec<ReviewsPerItem>;
@@ -166,4 +195,89 @@ pub async fn case_having_mixes_fields_and_aggregates<E: Executor>(e: &E) {
     assert_eq!(handles, built);
     assert_eq!(declared, built);
     assert_eq!(counted, 2);
+}
+
+/// Grouping by a table's whole primary key reads any column of that table,
+/// as PostgreSQL accepts: each group has one row of it.
+pub async fn case_a_grouped_primary_key_determines_columns<E: Executor>(e: &E) {
+    crate::joins::seed(e).await;
+
+    let built = select::<Item>()
+        .join::<Review>()
+        .left()
+        .aggregate::<ReviewsPerItemId>()
+        .order_by(ReviewsPerItemId::NAME.asc())
+        .all()
+        .execute(e)
+        .await
+        .expect("built");
+    let declared = reviewed_by_id().execute(e).await.expect("declared");
+    let joined_side = select::<Review>()
+        .join::<Item>()
+        .inner_via(Review::item())
+        .aggregate::<StarsPerReviewedItem>()
+        .order_by(StarsPerReviewedItem::NAME.desc())
+        .all()
+        .execute(e)
+        .await
+        .expect("joined side");
+    let stocked_side = select::<Review>()
+        .join::<Item>()
+        .inner_via(Review::item())
+        .aggregate::<StarsPerReviewedItem>()
+        .having_with(|(_, item)| item.col(Item::QTY).gt(3))
+        .all()
+        .execute(e)
+        .await
+        .expect("having on the joined side");
+    let names = select::<Item>()
+        .group_by(Item::ID)
+        .having(Item::QTY.gt(0))
+        .order_by(Item::LABEL.asc())
+        .order_by(Item::NAME.desc())
+        .column(Item::NAME)
+        .execute(e)
+        .await
+        .expect("plain");
+    let label = |id| crate::joins::item(id).label;
+
+    assert_eq!(
+        built
+            .iter()
+            .map(|r| (r.id, &*r.name, r.label.clone(), r.reviews))
+            .collect::<Vec<_>>(),
+        [
+            (1, "apple", label(1), 2),
+            (2, "banana", label(2), 0),
+            (3, "cherry", label(3), 1),
+            (4, "date", label(4), 0),
+        ]
+    );
+    assert_eq!(
+        declared.iter().map(|r| &*r.name).collect::<Vec<_>>(),
+        ["cherry", "apple"]
+    );
+    assert_eq!(
+        joined_side,
+        [
+            StarsPerReviewedItem {
+                item: 3,
+                name: "cherry".into(),
+                stars: Some(4),
+            },
+            StarsPerReviewedItem {
+                item: 1,
+                name: "apple".into(),
+                stars: Some(7),
+            },
+        ]
+    );
+    assert_eq!(
+        stocked_side
+            .iter()
+            .map(|r| (r.item, &*r.name))
+            .collect::<Vec<_>>(),
+        [(3, "cherry")]
+    );
+    assert_eq!(names, ["cherry", "apple", "banana"]);
 }

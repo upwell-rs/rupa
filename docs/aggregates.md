@@ -116,12 +116,14 @@ let prolific = select::<Book>()
     .execute(&db)?;
 ```
 
-The attributes are `#[group_by(E::COL)]`, `#[count]` (`COUNT(*)`),
+The attributes are `#[group_by(E::COL)]`, `#[from(E::COL)]` (a column read
+as is, not grouped by, which needs its table's primary key among the
+keys), `#[count]` (`COUNT(*)`),
 `#[count(E::COL)]`, `#[count_distinct(E::COL)]`, `#[sum(E::COL)]`,
 `#[avg(E::COL)]`, `#[min(E::COL)]` and `#[max(E::COL)]`. Each column is
 read from its entity's source in the join, as `#[derive(Joined)]` finds it.
-Add `, source = N` when an entity is joined twice. A grouping key of a
-left-joined entity must be an `Option`.
+Add `, source = N` when an entity is joined twice. A grouping key or
+`#[from]` column of a left-joined entity must be an `Option`.
 
 Every field gets a handle (`BooksPerAuthor::BOOKS`) for `having` and
 `order_by`. **A handle renders as the field's full expression, never as an
@@ -190,10 +192,17 @@ not change it.
   nest: the argument of an aggregate is a row expression, checked at compile
   time.
 - A grouped select (one with keys, or one whose projection, `HAVING` or
-  `ORDER BY` holds an aggregate) reads columns only as grouping keys or
-  inside aggregates (`SourceError::UngroupedColumn`). This is stricter than
-  PostgreSQL, which also accepts columns functionally dependent on a primary
-  key; the same rule then holds on MySQL and SQLite, which would otherwise
-  pick an arbitrary row.
+  `ORDER BY` holds an aggregate) reads columns as grouping keys, inside
+  aggregates, or from a table whose whole primary key it groups by
+  (`SourceError::UngroupedColumn` otherwise). That last is PostgreSQL's
+  rule of functional dependence: each group then has one row of that
+  table, so `GROUP BY books.id` reads `books.title`, on either side of a
+  join. MySQL (with `ONLY_FULL_GROUP_BY`) accepts the same in the select
+  list and `ORDER BY`, but resolves a `HAVING` column outside an aggregate
+  against the select list and the keys only (`ANY_VALUE(..)` included), so
+  there rupa reads such a column in `HAVING` as `MIN(..)`: every row of
+  the group holds its one value. SQLite and the memory backend
+  read the group's first row, which is that one row. The rule holds on
+  every backend, so none of them picks an arbitrary row.
 - `HAVING` reads the same sources as `WHERE`: a column of an entity that is
   not a source does not compile there either.

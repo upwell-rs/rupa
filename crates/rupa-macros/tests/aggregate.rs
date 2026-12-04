@@ -60,6 +60,29 @@ struct Totals {
     pages: Option<i64>,
 }
 
+/// Grouped by the author's primary key, so its name reads as is.
+#[derive(Debug, PartialEq, Aggregate)]
+struct NamedAuthor {
+    #[group_by(Author::ID)]
+    id: i64,
+    #[from(Author::NAME)]
+    name: String,
+    #[count(Book::ID)]
+    books: i64,
+}
+
+/// Grouped by a name, which determines no id.
+#[derive(Debug, PartialEq, Aggregate)]
+struct IdPerName {
+    #[group_by(Author::NAME)]
+    name: String,
+    #[from(Author::ID)]
+    id: i64,
+}
+
+#[query(entity = Book, inner_join = Author, order_by = name desc)]
+fn named_authors() -> Vec<NamedAuthor>;
+
 #[query(entity = Book, inner_join = Author, having = books > $min, order_by = books desc)]
 fn prolific(min: i64) -> Vec<BooksPerAuthor>;
 
@@ -174,6 +197,7 @@ fn rendered_sql() {
         pg(&groups_over(3)),
         pg(&any_group_over(3)),
         pg(&joined_groups_over(1)),
+        pg(&named_authors()),
     ];
 
     insta::assert_snapshot!(all.join("\n---\n"));
@@ -312,6 +336,44 @@ fn aggregate_queries_run() {
     assert_eq!(totals.books, 4);
     assert_eq!((without, by_ann), (1, 3));
     assert_eq!(second.iter().map(|r| r.author_id).collect::<Vec<_>>(), [2]);
+}
+
+#[test]
+fn mysql_reads_a_determined_column_in_having_as_its_minimum() {
+    let query = select::<Book>()
+        .join::<Author>()
+        .inner_via(Book::author())
+        .aggregate::<NamedAuthor>()
+        .having_with(|(_, author)| author.col(Author::NAME).ne("x"))
+        .all();
+    let sql = rupa::sql::render_query(&query, &rupa::MySql)
+        .expect("render")
+        .sql;
+
+    assert!(sql.contains("HAVING MIN(`t1`.`name`) <> ?"), "{sql}");
+}
+
+#[test]
+fn a_grouped_primary_key_determines_its_columns() {
+    let db = db();
+
+    let named = named_authors().execute(&db).expect("named");
+    let undetermined = select::<Author>().aggregate::<IdPerName>().all();
+
+    assert_eq!(
+        named
+            .iter()
+            .map(|r| (r.id, &*r.name, r.books))
+            .collect::<Vec<_>>(),
+        [(2, "bo", 1), (1, "ann", 3)]
+    );
+    assert!(
+        matches!(
+            undetermined.statement().check_sources(),
+            Err(rupa::SourceError::UngroupedColumn { column: "id", .. })
+        ),
+        "{undetermined:?}"
+    );
 }
 
 #[test]

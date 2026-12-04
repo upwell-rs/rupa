@@ -103,6 +103,15 @@ pub(crate) trait Syntax {
         false
     }
 
+    /// Whether `HAVING` reads a column a grouped primary key determines as
+    /// it is. MySQL resolves a `HAVING` column outside an aggregate against
+    /// the select list and the keys only (error 1054), `ANY_VALUE(..)`
+    /// included, so there such a column is read as `MIN(..)`: every row of
+    /// the group holds the same value of it, which `MIN` returns.
+    fn having_reads_determined_columns(&self) -> bool {
+        true
+    }
+
     /// Written after a `LIKE` pattern, making `\` the escape character.
     fn like_escape(&self) -> &'static str {
         ""

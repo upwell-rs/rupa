@@ -142,6 +142,10 @@ impl Syntax for MySql {
         Some("18446744073709551615")
     }
 
+    fn having_reads_determined_columns(&self) -> bool {
+        false
+    }
+
     /// Applies to the next transaction only.
     fn tx(&self, statement: &TxStatement) -> Result<String, RenderError> {
         if let Some(sql) = common_tx(statement) {

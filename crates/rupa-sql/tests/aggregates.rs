@@ -152,6 +152,18 @@ fn cases(d: &dyn Dialect) -> String {
             ),
         ),
         (
+            "columns a grouped primary key determines, in and out of aggregates",
+            show(
+                &select::<User>()
+                    .group_by(User::ID)
+                    .having(User::EMAIL.ne("root"))
+                    .having(count(User::EMAIL).gt(0))
+                    .order_by(User::NICKNAME.asc())
+                    .column(User::EMAIL),
+                d,
+            ),
+        ),
+        (
             "exists of the one group a having makes",
             show(&select::<User>().having(count_all().gt(1)).exists(), d),
         ),

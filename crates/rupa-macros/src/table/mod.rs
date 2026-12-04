@@ -271,7 +271,11 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
         }
 
         impl #ms::Relation for #ident {
-            const TABLE: #ms::TableRef = #ms::TableRef { schema: #schema, name: #name };
+            const TABLE: #ms::TableRef = #ms::TableRef {
+                schema: #schema,
+                name: #name,
+                primary_key: &<Self as #ms::Relation>::ID_COLUMNS,
+            };
             const ID_COLUMNS: &'static [&'static str] = &[#(#ids),*];
             const COLUMNS: &'static [#ms::ColumnMeta] = &[#(#metas),*];
         }

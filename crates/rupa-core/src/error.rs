@@ -366,12 +366,12 @@ pub enum SourceError {
         clause: Clause,
     },
     /// A grouped select that reads a column outside an aggregate, where the
-    /// column is not a `GROUP BY` key: a group has no one value for it.
-    /// Stricter than PostgreSQL, which also accepts a column the key
-    /// determines; SQLite and some MySQL modes would return an arbitrary
-    /// row's value.
+    /// column is not a `GROUP BY` key and its table's primary key is not
+    /// grouped either: a group has no one value for it. This is
+    /// PostgreSQL's rule; SQLite and some MySQL modes would return an
+    /// arbitrary row's value.
     #[error(
-        "column `{column}` of row source {} is read outside an aggregate in a grouped select, but is not grouped by",
+        "column `{column}` of row source {} is read outside an aggregate in a grouped select, but neither it nor its table's primary key is grouped by",
         row_source.0
     )]
     UngroupedColumn {

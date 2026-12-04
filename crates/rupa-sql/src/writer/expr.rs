@@ -252,11 +252,15 @@ impl Writer<'_> {
     fn aggregate(&mut self, aggregate: &Aggregate) -> Result<(), RenderError> {
         self.check_aggregate(aggregate.function)?;
 
-        if aggregate.is_integer_sum() && self.syntax.casts_integer_sum() {
-            self.cast(SqlType::I64, |w| w.aggregate_call(aggregate))?;
+        let outer = std::mem::take(&mut self.determined);
+        let called = if aggregate.is_integer_sum() && self.syntax.casts_integer_sum() {
+            self.cast(SqlType::I64, |w| w.aggregate_call(aggregate))
         } else {
-            self.aggregate_call(aggregate)?;
-        }
+            self.aggregate_call(aggregate)
+        };
+
+        self.determined = outer;
+        called?;
 
         if let Some(window) = aggregate.window {
             self.sql.push(' ');

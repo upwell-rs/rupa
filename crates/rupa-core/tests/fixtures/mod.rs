@@ -84,7 +84,8 @@ impl FromRow for User {
 }
 
 impl Relation for User {
-    const TABLE: TableRef = TableRef::with_schema("app", "users");
+    const TABLE: TableRef =
+        TableRef::with_schema("app", "users").with_primary_key(&<User as Relation>::ID_COLUMNS);
     const ID_COLUMNS: &'static [&'static str] = &["id"];
     const COLUMNS: &'static [ColumnMeta] = &USER_COLUMNS;
 }
