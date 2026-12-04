@@ -8,7 +8,9 @@ use std::task::{Context, Poll, Waker};
 use super::{Buffered, Engine, ExecError, Execute, Outcome, Step};
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
+use crate::error::ResultError;
 use crate::ir::Statement;
+use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 use crate::tx::TxOptions;
 use crate::tx::sync::{Transaction, Tx, TxConnection};
@@ -33,6 +35,25 @@ pub trait Executor: Engine<Mode = Immediate> {
     /// Runs one statement. `expect` says what result shape the caller
     /// wants, so drivers can stop fetching early.
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error>;
+
+    /// Runs a statement built once ([`StaticQuery`](crate::prepared::StaticQuery))
+    /// with the values of one call: what repository methods whose statement
+    /// doesn't depend on their values run.
+    ///
+    /// The default binds the values into a copy of the statement
+    /// ([`Bound::to_statement`]) and runs it with
+    /// [`execute`](Self::execute). A driver that binds values separately
+    /// overrides it: it renders the statement once per dialect
+    /// ([`Bound::prepared`]) and binds the call's values borrowed. An
+    /// override must make the checks `execute` makes.
+    ///
+    /// Wrappers forward it to the executor they hold; erased handles run
+    /// the default.
+    fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, Self::Error> {
+        let statement = bound.to_statement().map_err(ResultError::from)?;
+
+        self.execute(&statement, expect)
+    }
 
     /// Runs `query` and decodes its result: what `query.execute(&executor)`
     /// does for a buffered query.

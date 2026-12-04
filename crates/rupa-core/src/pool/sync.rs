@@ -10,6 +10,7 @@ use crate::error::{ConnectError, TxError};
 use crate::exec::{Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
+use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 use crate::sync::{Executor, Transactional, Tx, TxConnection};
 use crate::tx::{TxOptions, TxSlot};
@@ -49,6 +50,17 @@ pub fn execute<P: Pool>(
     expect: Expect,
 ) -> Result<Outcome, P::Error> {
     pool.get()?.execute(statement, expect)
+}
+
+/// [`Executor::execute_bound`] on a connection checked out of `pool`: what
+/// the pools' `execute_bound` does; not public API.
+#[doc(hidden)]
+pub fn execute_bound<P: Pool>(
+    pool: &P,
+    bound: Bound<'_>,
+    expect: Expect,
+) -> Result<Outcome, P::Error> {
+    pool.get()?.execute_bound(bound, expect)
 }
 
 /// Runs `query` on a connection checked out of `pool`, which runs its
@@ -94,6 +106,10 @@ impl<G: Deref<Target: Executor>> Executor for Pooled<G> {
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
         self.0.execute(statement, expect)
+    }
+
+    fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, Self::Error> {
+        self.0.execute_bound(bound, expect)
     }
 
     fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {

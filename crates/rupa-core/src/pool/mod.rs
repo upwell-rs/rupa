@@ -61,11 +61,11 @@ use crate::exec::Engine;
 
 #[cfg(feature = "async")]
 #[doc(hidden)]
-pub use asynchronous::{begin_async, execute_async, run_async};
+pub use asynchronous::{begin_async, execute_async, execute_bound_async, run_async};
 pub use checkout::CheckoutError;
 #[cfg(feature = "sync")]
 #[doc(hidden)]
-pub use sync::{begin, execute, run};
+pub use sync::{begin, execute, execute_bound, run};
 
 /// A snapshot of a pool's occupancy.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -118,6 +118,14 @@ macro_rules! pool_executor {
                 expect: $crate::query::Expect,
             ) -> ::core::result::Result<$crate::exec::Outcome, Self::Error> {
                 $crate::pool::execute(self, statement, expect)
+            }
+
+            fn execute_bound(
+                &self,
+                bound: $crate::prepared::Bound<'_>,
+                expect: $crate::query::Expect,
+            ) -> ::core::result::Result<$crate::exec::Outcome, Self::Error> {
+                $crate::pool::execute_bound(self, bound, expect)
             }
 
             fn run<R: $crate::query::QueryResult>(
@@ -209,6 +217,16 @@ macro_rules! pool_executor {
                 Output = ::core::result::Result<$crate::exec::Outcome, Self::Error>,
             > + ::core::marker::Send {
                 $crate::pool::execute_async(self, statement, expect)
+            }
+
+            fn execute_bound(
+                &self,
+                bound: $crate::prepared::Bound<'_>,
+                expect: $crate::query::Expect,
+            ) -> impl ::core::future::Future<
+                Output = ::core::result::Result<$crate::exec::Outcome, Self::Error>,
+            > + ::core::marker::Send {
+                $crate::pool::execute_bound_async(self, bound, expect)
             }
 
             fn run<R: $crate::query::QueryResult + ::core::marker::Send>(

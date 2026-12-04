@@ -7,7 +7,9 @@ use std::pin::Pin;
 use super::{Buffered, Engine, ExecError, Execute, Outcome, Step};
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
+use crate::error::ResultError;
 use crate::ir::Statement;
+use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 use crate::tx::TxOptions;
 use crate::tx::asynchronous::{Transaction, Tx, TxConnection};
@@ -41,6 +43,31 @@ pub trait Executor: Send + Sync + Engine<Mode = Awaited> {
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
+
+    /// Runs a statement built once ([`StaticQuery`](crate::prepared::StaticQuery))
+    /// with the values of one call: what repository methods whose statement
+    /// doesn't depend on their values run.
+    ///
+    /// The default binds the values into a copy of the statement
+    /// ([`Bound::to_statement`]) and runs it with
+    /// [`execute`](Self::execute). A driver that binds values separately
+    /// overrides it: it renders the statement once per dialect
+    /// ([`Bound::prepared`]) and binds the call's values borrowed. An
+    /// override must make the checks `execute` makes.
+    ///
+    /// Wrappers forward it to the executor they hold; erased handles run
+    /// the default.
+    fn execute_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
+        async move {
+            let statement = bound.to_statement().map_err(ResultError::from)?;
+
+            self.execute(&statement, expect).await
+        }
+    }
 
     /// Runs `query` and decodes its result: the future
     /// `query.execute(&executor)` returns for a buffered query.

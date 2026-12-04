@@ -45,6 +45,7 @@ pub mod page;
 pub mod pool;
 #[cfg(any(feature = "sync", feature = "async"))]
 mod portal;
+pub mod prepared;
 pub mod query;
 #[cfg(all(feature = "dynamic", feature = "async"))]
 pub mod registry;
@@ -94,13 +95,16 @@ pub mod __macro_support {
     };
     #[cfg(feature = "async")]
     pub use crate::connection::PortalConnection;
-    #[cfg(feature = "async")]
-    pub use crate::connection::complete_dyn_awaited;
+    pub use crate::connection::complete_static;
     pub use crate::connection::{
         Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd,
     };
     #[cfg(feature = "sync")]
-    pub use crate::connection::{complete_dyn, complete_now};
+    pub use crate::connection::{
+        complete_dyn, complete_now, complete_static_dyn, complete_static_now,
+    };
+    #[cfg(feature = "async")]
+    pub use crate::connection::{complete_dyn_awaited, complete_static_dyn_awaited};
     pub use crate::cursor::{
         CursorRows, FixedColumn, GroupKey, JoinShape, RelationEdge, RelationKey, Side,
         SourceColumn, SourceKeys, cursor_unique, fixed_width, unique_order,
@@ -225,7 +229,7 @@ pub use subquery::{
     ColumnQuery, CorrelatedColumn, CorrelatedSelect, ExistsQuery, exists, not_exists, scalar,
 };
 pub use tx::{IsolationLevel, TxAccess, TxOptions};
-pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value};
+pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value, ValueRef};
 pub use varchar::{TooLong, VarChar};
 
 /// The names most code needs: `use rupa_core::prelude::*`.

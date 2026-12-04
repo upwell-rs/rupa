@@ -9,6 +9,7 @@ use crate::dialect::{Supports, caps};
 use crate::error::TxError;
 use crate::exec::{Awaited, Outcome};
 use crate::ir::Statement;
+use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 use crate::tx::TxOptions;
 
@@ -26,6 +27,14 @@ impl<T: Executor> Executor for SecureTx<T> {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, T::Error>> + Send {
         self.tx.execute(statement, expect)
+    }
+
+    fn execute_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, T::Error>> + Send {
+        self.tx.execute_bound(bound, expect)
     }
 
     fn run<R: QueryResult + Send>(

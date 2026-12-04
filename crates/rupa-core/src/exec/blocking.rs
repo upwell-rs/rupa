@@ -6,6 +6,7 @@ use super::{Awaited, Engine, ExecError, Outcome};
 use crate::asynchronous::{Executor, Transaction, Transactional, TxConnection};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::{LockKey, LockState};
+use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 use crate::sync::{
     Executor as SyncExecutor, Transaction as SyncTransaction, Transactional as SyncTransactional,
@@ -40,6 +41,14 @@ impl<E: SyncExecutor + Send + Sync> Executor for Blocking<E> {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
         std::future::ready(self.0.execute(statement, expect))
+    }
+
+    fn execute_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
+        std::future::ready(self.0.execute_bound(bound, expect))
     }
 
     async fn run<R: QueryResult + Send>(&self, query: Query<R>) -> Result<R, E::Error> {

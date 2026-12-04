@@ -45,18 +45,20 @@ use crate::exec::Awaited;
 use crate::exec::Immediate;
 use crate::exec::{Engine, ExecError, Outcome};
 use crate::ir::Statement;
+use crate::prepared::{Bound, StaticQuery};
 use crate::query::{Expect, Query, QueryResult};
 #[cfg(feature = "sync")]
 use crate::sync;
 use crate::tx::TxOptions;
+use crate::value::ValueRef;
 
+pub use borrowed::{DynConnection, DynMode, RepoOn};
 #[cfg(feature = "sync")]
 #[doc(hidden)]
-pub use borrowed::complete_dyn;
+pub use borrowed::{complete_dyn, complete_static_dyn};
 #[cfg(feature = "async")]
 #[doc(hidden)]
-pub use borrowed::complete_dyn_awaited;
-pub use borrowed::{DynConnection, DynMode, RepoOn};
+pub use borrowed::{complete_dyn_awaited, complete_static_dyn_awaited};
 pub use portal::DynPortal;
 #[cfg(feature = "async")]
 pub use stream::PortalConnection;
@@ -86,6 +88,14 @@ pub trait Connection {
     fn run_statement(
         &self,
         statement: &Statement,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
+
+    /// Runs a statement built once with the values of one call: the
+    /// executor's `execute_bound`.
+    fn run_bound(
+        &self,
+        bound: Bound<'_>,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
 
@@ -189,6 +199,13 @@ pub trait Mode<E: ?Sized>: Token + Sized {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
 
+    /// [`Connection::run_bound`] on `engine`.
+    fn run_bound(
+        engine: &E,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
+
     /// [`Connection::complete`] on `engine`.
     fn complete<R: QueryResult + Send>(
         engine: &E,
@@ -235,6 +252,14 @@ impl<E: sync::Transactional + ?Sized> Mode<E> for Immediate {
         ready(engine.execute(statement, expect))
     }
 
+    fn run_bound(
+        engine: &E,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
+        ready(engine.execute_bound(bound, expect))
+    }
+
     fn complete<R: QueryResult + Send>(
         engine: &E,
         query: Query<R>,
@@ -278,6 +303,14 @@ impl<E: asynchronous::Transactional + ?Sized> Mode<E> for Awaited {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
         asynchronous::Executor::execute(engine, statement, expect)
+    }
+
+    fn run_bound(
+        engine: &E,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
+        asynchronous::Executor::execute_bound(engine, bound, expect)
     }
 
     fn complete<R: QueryResult + Send>(
@@ -328,6 +361,14 @@ where
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
         <<E as Engine>::Mode as Mode<E>>::run_statement(self, statement, expect)
+    }
+
+    fn run_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
+        <<E as Engine>::Mode as Mode<E>>::run_bound(self, bound, expect)
     }
 
     fn complete<R: QueryResult + Send>(
@@ -430,4 +471,52 @@ where
     R: QueryResult,
 {
     connection.complete_now(query, ())
+}
+
+/// Runs the statement built once in `query` with `values` on a sync
+/// `connection` and decodes its result: what sync repository methods whose
+/// statement doesn't depend on their values do; not public API.
+#[doc(hidden)]
+#[cfg(feature = "sync")]
+pub fn complete_static_now<C, R>(
+    connection: &C,
+    query: &StaticQuery<R>,
+    values: &[ValueRef<'_>],
+) -> Result<R, C::Error>
+where
+    C: Connection<Mode = Immediate> + ?Sized,
+    R: QueryResult,
+{
+    let built = query.query();
+
+    built.ensure_runnable()?;
+
+    let outcome = crate::exec::now(connection.run_bound(query.bind(values), built.expect()))?;
+
+    Ok(outcome.decode_for(built)?)
+}
+
+/// [`complete_static_now`] on a connection of either mode: what async
+/// repository methods whose statement doesn't depend on their values do;
+/// not public API.
+#[doc(hidden)]
+pub fn complete_static<'a, C, R>(
+    connection: &'a C,
+    query: &'a StaticQuery<R>,
+    values: &'a [ValueRef<'a>],
+) -> impl Future<Output = Result<R, C::Error>> + Send + 'a
+where
+    C: Connection + ?Sized,
+    R: QueryResult,
+{
+    let built = query.query();
+    let run = built
+        .ensure_runnable()
+        .map(|()| connection.run_bound(query.bind(values), built.expect()));
+
+    async move {
+        let outcome = run?.await?;
+
+        Ok(outcome.decode_for(built)?)
+    }
 }

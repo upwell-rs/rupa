@@ -14,8 +14,8 @@ mod upsert;
 
 use rupa_core::Value;
 use rupa_core::ir::{
-    ColumnRef, ConflictReport, Delete, Direction, ExprNode, FromClause, Insert, JoinKind, Select,
-    Slot, SourceId, Statement, TableRef, Update,
+    Binding, ColumnRef, ConflictReport, Delete, Direction, ExprNode, FromClause, Insert, JoinKind,
+    Select, Slot, SourceId, Statement, TableRef, Update,
 };
 use rupa_core::{Capability, Dialect, SecurityContext, SourceError};
 
@@ -40,6 +40,9 @@ pub(crate) struct Writer<'a> {
     /// When recording: the address of the IR value behind each placeholder,
     /// so the render cache can rebind fresh values to cached SQL.
     sources: Option<Vec<*const Value>>,
+    /// When preparing a statement built once: what each placeholder binds,
+    /// a slot or a value of the statement, in place of `params`.
+    bindings: Option<Vec<Binding>>,
     lowering_depth: usize,
     /// Row sources of the statement being rendered; a column naming any
     /// other source is an error.
@@ -99,6 +102,7 @@ impl<'a> Writer<'a> {
             sql: String::new(),
             params: Vec::new(),
             sources: None,
+            bindings: None,
             lowering_depth: 0,
             source_count: 1,
             qualify: false,
@@ -114,7 +118,7 @@ impl<'a> Writer<'a> {
     }
 
     pub(crate) fn statement(self, stmt: &Statement) -> Result<Rendered, RenderError> {
-        self.render(stmt).map(|(rendered, _)| rendered)
+        self.render(stmt).map(|(rendered, _, _)| rendered)
     }
 
     /// Renders `stmt`, also returning the address of the IR value behind each
@@ -127,7 +131,18 @@ impl<'a> Writer<'a> {
     ) -> Result<(Rendered, Vec<*const Value>), RenderError> {
         self.sources = Some(Vec::new());
         self.render(stmt)
-            .map(|(rendered, sources)| (rendered, sources.unwrap_or_default()))
+            .map(|(rendered, sources, _)| (rendered, sources.unwrap_or_default()))
+    }
+
+    /// Renders `stmt` once for many calls: its slots become placeholders,
+    /// and what each placeholder binds is returned in their order.
+    pub(crate) fn prepare(
+        mut self,
+        stmt: &Statement,
+    ) -> Result<(String, Vec<Binding>), RenderError> {
+        self.bindings = Some(Vec::new());
+        self.render(stmt)
+            .map(|(rendered, _, bindings)| (rendered.sql, bindings.unwrap_or_default()))
     }
 
     /// `SELECT EXISTS (SELECT 1 ..)`.
@@ -156,10 +171,11 @@ impl<'a> Writer<'a> {
         self.select_tail(s)
     }
 
+    #[allow(clippy::type_complexity)]
     fn render(
         mut self,
         stmt: &Statement,
-    ) -> Result<(Rendered, Option<Vec<*const Value>>), RenderError> {
+    ) -> Result<(Rendered, Option<Vec<*const Value>>, Option<Vec<Binding>>), RenderError> {
         match stmt {
             Statement::Select(s) => self.select(s)?,
             Statement::Exists(s) => self.exists(s)?,
@@ -181,7 +197,7 @@ impl<'a> Writer<'a> {
             sql: self.sql,
             params: self.params,
         };
-        Ok((rendered, self.sources))
+        Ok((rendered, self.sources, self.bindings))
     }
 
     fn select(&mut self, s: &Select) -> Result<(), RenderError> {
@@ -621,14 +637,33 @@ impl<'a> Writer<'a> {
             sources.push(std::ptr::from_ref(v));
         }
 
-        self.params.push(v.clone());
-        self.syntax.placeholder(self.params.len(), &mut self.sql);
+        match &mut self.bindings {
+            Some(bindings) => bindings.push(Binding::Value(v.clone())),
+            None => self.params.push(v.clone()),
+        }
+
+        self.placeholder();
     }
 
-    /// A parameter slot: its value comes with the call, and a statement
-    /// rendered without values has none to bind.
+    /// A parameter slot: its value comes with the call. A statement
+    /// prepared for many calls binds it; one rendered with its values has
+    /// none to bind.
     fn slot(&mut self, slot: Slot) -> Result<(), RenderError> {
-        Err(RenderError::UnboundSlot(slot))
+        let Some(bindings) = &mut self.bindings else {
+            return Err(RenderError::UnboundSlot(slot));
+        };
+
+        bindings.push(Binding::Slot(slot));
+        self.placeholder();
+
+        Ok(())
+    }
+
+    /// The next placeholder.
+    fn placeholder(&mut self) {
+        let count = self.params.len() + self.bindings.as_ref().map_or(0, Vec::len);
+
+        self.syntax.placeholder(count, &mut self.sql);
     }
 
     /// Binds a value the writer made itself, without copying it. Such
@@ -639,7 +674,11 @@ impl<'a> Writer<'a> {
             "a statement with writer-made values is never cached"
         );
 
-        self.params.push(v);
-        self.syntax.placeholder(self.params.len(), &mut self.sql);
+        match &mut self.bindings {
+            Some(bindings) => bindings.push(Binding::Value(v)),
+            None => self.params.push(v),
+        }
+
+        self.placeholder();
     }
 }

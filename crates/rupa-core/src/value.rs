@@ -3,11 +3,13 @@
 //! [`ExprNode::Value`](crate::ir::ExprNode::Value)), and renderers always
 //! emit them as bound parameters.
 
+mod borrowed;
 mod json;
 
 use crate::error::DecodeError;
 use crate::schema::ColumnType;
 
+pub use borrowed::ValueRef;
 pub use json::Json;
 
 /// SQL-level type tag. Used for typed nulls, casts and as a decode hint for drivers.
@@ -166,6 +168,13 @@ pub trait ScalarColumn: Sized + 'static {
     fn to_value(&self) -> Value;
     /// Decodes a column value.
     fn from_value(v: Value) -> Result<Self, DecodeError>;
+
+    /// The value to bind, borrowed where it can be: what a prepared
+    /// statement binds per call. Defaults to [`to_value`](Self::to_value)'s
+    /// value; text and byte types lend theirs.
+    fn to_value_ref(&self) -> ValueRef<'_> {
+        ValueRef::Owned(self.to_value())
+    }
 }
 
 /// A scalar type whose bound values compare and order the same way on
@@ -202,7 +211,16 @@ pub trait Text: ScalarColumn<Base = Self> + Comparable {}
 impl Text for String {}
 
 macro_rules! scalar {
-    ($($(#[$m:meta])* $t:ty => $variant:ident),* $(,)?) => {$(
+    (@ref $value:ident, $variant:ident) => {
+        ValueRef::Owned(Value::$variant($value.clone()))
+    };
+    (@ref $value:ident, $variant:ident, copy) => {
+        ValueRef::$variant(*$value)
+    };
+    (@ref $value:ident, $variant:ident, lend) => {
+        ValueRef::$variant($value)
+    };
+    ($($(#[$m:meta])* $t:ty => $variant:ident $(by $how:ident)?),* $(,)?) => {$(
         $(#[$m])*
         impl Comparable for $t {}
 
@@ -219,19 +237,24 @@ macro_rules! scalar {
                     other => Err(DecodeError::type_mismatch(SqlType::$variant, &other)),
                 }
             }
+            fn to_value_ref(&self) -> ValueRef<'_> {
+                let value = self;
+
+                scalar!(@ref value, $variant $(, $how)?)
+            }
         }
     )*};
 }
 
 scalar! {
-    bool => Bool,
-    i16 => I16,
-    i32 => I32,
-    i64 => I64,
-    f32 => F32,
-    f64 => F64,
-    String => Text,
-    Vec<u8> => Bytes,
+    bool => Bool by copy,
+    i16 => I16 by copy,
+    i32 => I32 by copy,
+    i64 => I64 by copy,
+    f32 => F32 by copy,
+    f64 => F64 by copy,
+    String => Text by lend,
+    Vec<u8> => Bytes by lend,
     #[cfg(feature = "uuid")] uuid::Uuid => Uuid,
     #[cfg(feature = "chrono")] chrono::NaiveDate => Date,
     #[cfg(feature = "chrono")] chrono::NaiveTime => Time,
@@ -254,6 +277,12 @@ impl<T: ScalarColumn> ScalarColumn for Option<T> {
         match v {
             Value::Null(_) => Ok(None),
             v => T::from_value(v).map(Some),
+        }
+    }
+    fn to_value_ref(&self) -> ValueRef<'_> {
+        match self {
+            Some(v) => v.to_value_ref(),
+            None => ValueRef::Null(T::SQL_TYPE),
         }
     }
 }

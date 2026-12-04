@@ -8,6 +8,7 @@ use crate::error::TxError;
 use crate::exec::{Engine, Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
+use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 use crate::sync::Executor;
 
@@ -211,6 +212,10 @@ where
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
         self.conn.execute(statement, expect)
+    }
+
+    fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, Self::Error> {
+        self.conn.execute_bound(bound, expect)
     }
 
     fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {
