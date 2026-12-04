@@ -216,31 +216,37 @@ sync driver, 10k warm calls. The "1.99" column is the baseline from
 upwell-rs/rupa#37 (Rust 1.99; that harness isn't in the repository, so its
 model and setup may differ). Re-run 2026-12-01 for upwell-rs/rupa#26: every count is
 unchanged, and the `Arc<dyn>` rows' bytes had grown since the first run
-(72 B more per call on SQLite, 152 B on memory):
+(72 B more per call on SQLite, 152 B on memory). Re-run 2026-12-04 for
+upwell-rs/rupa#166, which added the two executor cases (`Blocking` and
+`AsyncMemoryDb`); the bytes below are from that run. Every count is as
+pinned in `tests/allocs.rs`. Most rows' bytes had grown again before #166;
+what #166 itself changed is in [its section](#executorrun-166):
 
 | case | allocations | bytes | 1.99 |
 |---|---|---|---|
-| build `get::<Member>(&id)` (1 int param) | 4 | 376 | 3 |
-| build `get::<Handle>("handle42")` (`String` id, `&str` key) | 5 | 328 | - |
-| build `get::<Handle>(&"handle42".to_owned())` (the caller's `String` before #85) | 6 | 336 | - |
-| build `get::<Seat>(&(2, "handle42"))` (composite id, `(i64, &str)` key) | 9 | 768 | - |
-| build `email == $e && nick == $n` (2 text params) | 9 | 722 | 9 |
+| build `get::<Member>(&id)` (1 int param) | 4 | 512 | 3 |
+| build `get::<Handle>("handle42")` (`String` id, `&str` key) | 5 | 424 | - |
+| build `get::<Handle>(&"handle42".to_owned())` (the caller's `String` before #85) | 6 | 432 | - |
+| build `get::<Seat>(&(2, "handle42"))` (composite id, `(i64, &str)` key) | 9 | 936 | - |
+| build `email == $e && nick == $n` (2 text params) | 9 | 890 | 9 |
 | render, uncached: `get_by_id` / `email_and_nick` | 5 / 8 | 248 / 402 | 8 |
 | render, through the render cache: `get_by_id` / `email_and_nick` | 1 / 3 | 128 / 154 | - |
 | decode a `Member` row (2 `String`s) | 2 | 26 | 2 |
 | pool checkout + return: `SqlitePool` | 0 | 0 | 0 |
-| pool checkout + return: `Database` over `Blocking(SqlitePool)` | 2 | 800 | - |
-| `begin` + `rollback` on that `Database` | 6 | 581 | - |
-| SQLite `get_by_id`, `SqliteExecutor` | 13 | 916 | - |
-| SQLite `get` by a composite id, `SqliteExecutor` | 17 | 1296 | - |
-| SQLite sync repository `by_id` (over the pool) | 13 | 916 | 12 |
-| SQLite sync repository `by_name(&str)` (`String` id) | 13 | 832 | - |
-| SQLite sync repository `email == $e && nick == $n` | 20 | 1303 | 20 |
-| SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 2236 / 2300 | - |
-| SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 2687 | - |
-| memory, async repository, inherent `impl Future` on the concrete type (1 row) | 15 | 840 | 12 |
-| memory, async repository, `Arc<dyn>` + `RepoFuture` (1 row) | 16 | 2224 | 13 |
-| memory, `Arc<dyn>`, `by_id` over 100 rows | 115 | 5396 | - |
+| pool checkout + return: `Database` over `Blocking(SqlitePool)` | 2 | 936 | - |
+| `begin` + `rollback` on that `Database` | 6 | 677 | - |
+| SQLite `get_by_id`, `SqliteExecutor` | 13 | 1052 | - |
+| SQLite `get_by_id`, `Blocking(SqliteExecutor)` (async) | 13 | 1052 | - |
+| SQLite `get` by a composite id, `SqliteExecutor` | 17 | 1464 | - |
+| SQLite sync repository `by_id` (over the pool) | 13 | 1052 | 12 |
+| SQLite sync repository `by_name(&str)` (`String` id) | 13 | 928 | - |
+| SQLite sync repository `email == $e && nick == $n` | 20 | 1471 | 20 |
+| SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 1820 / 3340 | - |
+| SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 3759 | - |
+| memory, `get_by_id` on the async executor `AsyncMemoryDb` | 15 | 976 | - |
+| memory, async repository, inherent `impl Future` on the concrete type (1 row) | 15 | 976 | 12 |
+| memory, async repository, `Arc<dyn>` + `RepoFuture` (1 row) | 16 | 3248 | 13 |
+| memory, `Arc<dyn>`, `by_id` over 100 rows | 115 | 6420 | - |
 
 The same cases on Postgres 17 (`postgres:17-alpine` in rootless podman on
 the same machine, tokio-postgres, a pool of 2). These aren't pinned in CI:
