@@ -1,14 +1,15 @@
 //! Finishing a query after its statement ran: [`Step`]. Most results decode
-//! from that one outcome; a [`Paged`](crate::page::Paged) page past the end
-//! needs a second statement that counts its rows.
+//! from that one outcome. A result that needs more statements asks for them
+//! one at a time, each built from the outcomes before it: a
+//! [`Paged`](crate::page::Paged) page past the end counts its rows.
 
 use super::Outcome;
 use crate::builder::counting;
 use crate::error::ResultError;
 use crate::ir::Statement;
-use crate::query::{Output, Query, QueryResult};
+use crate::query::{Expect, Output, Query, QueryResult};
 
-/// What is left of a query after its statement ran: its result, or one
+/// What is left of a query after a statement ran: its result, or one
 /// more statement to run.
 #[derive(Debug)]
 pub enum Step<R> {
@@ -19,12 +20,12 @@ pub enum Step<R> {
 }
 
 /// A result that needs the outcome of one more statement: run
-/// [`query`](Self::query) on the same executor (inside a transaction, the
-/// same transaction) and pass its outcome to [`resume`](Self::resume).
+/// [`statement`](Self::statement) on the same executor (inside a
+/// transaction, the same transaction) and pass its outcome to
+/// [`resume`](Self::resume), which may ask for another one.
 ///
-/// The only one so far is a [`Paged`](crate::page::Paged) page past the
-/// end, whose total is counted with `SELECT COUNT(*)` and the page's
-/// filter.
+/// A [`Paged`](crate::page::Paged) page past the end counts its total
+/// with `SELECT COUNT(*)` and the page's filter.
 #[derive(Debug)]
 pub struct Pending<R> {
     result: R,
@@ -33,19 +34,25 @@ pub struct Pending<R> {
 
 impl<R: QueryResult> Pending<R> {
     /// The statement to run next.
-    pub fn query(&self) -> &Query<i64> {
-        &self.count
+    pub fn statement(&self) -> &Statement {
+        self.count.statement()
     }
 
-    /// The result, completed with the outcome of [`query`](Self::query).
-    pub fn resume(mut self, outcome: Outcome) -> Result<R, ResultError> {
+    /// The result shape [`statement`](Self::statement) yields.
+    pub fn expect(&self) -> Expect {
+        self.count.expect()
+    }
+
+    /// Reads the outcome of [`statement`](Self::statement): the result, or
+    /// the statement still to run.
+    pub fn resume(mut self, outcome: Outcome) -> Result<Step<R>, ResultError> {
         let total = outcome.decode_for(&self.count)?;
 
         if let Some(uncounted) = self.result.uncounted() {
             *uncounted = total;
         }
 
-        Ok(self.result)
+        Ok(Step::Done(self.result))
     }
 }
 
@@ -56,12 +63,14 @@ impl<R: QueryResult> Query<R> {
     ///
     /// ```ignore
     /// let outcome = conn.run_statement(query.statement(), query.expect()).await?;
-    /// let result = match query.finish(outcome)? {
-    ///     Step::Done(result) => result,
-    ///     Step::Then(pending) => {
-    ///         let count = pending.query();
-    ///         let outcome = conn.run_statement(count.statement(), count.expect()).await?;
-    ///         pending.resume(outcome)?
+    /// let mut step = query.finish(outcome)?;
+    /// let result = loop {
+    ///     match step {
+    ///         Step::Done(result) => break result,
+    ///         Step::Then(pending) => {
+    ///             let outcome = conn.run_statement(pending.statement(), pending.expect()).await?;
+    ///             step = pending.resume(outcome)?;
+    ///         }
     ///     }
     /// };
     /// ```

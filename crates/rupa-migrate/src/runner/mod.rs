@@ -118,17 +118,20 @@ macro_rules! mode {
                     .user_statement(query.statement(), query.expect())
                     .map_err(crate::Error::Database)?;
 
-                match query.finish(outcome).map_err(|e| crate::Error::Database(e.into()))? {
-                    rupa_core::exec::Step::Done(result) => Ok(result),
-                    rupa_core::exec::Step::Then(pending) => {
-                        let count = pending.query();
-                        let outcome = context
-                            .session
-                            .borrow_mut()
-                            .user_statement(count.statement(), count.expect())
-                            .map_err(crate::Error::Database)?;
+                let mut step = query.finish(outcome).map_err(|e| crate::Error::Database(e.into()))?;
 
-                        pending.resume(outcome).map_err(|e| crate::Error::Database(e.into()))
+                loop {
+                    match step {
+                        rupa_core::exec::Step::Done(result) => return Ok(result),
+                        rupa_core::exec::Step::Then(pending) => {
+                            let outcome = context
+                                .session
+                                .borrow_mut()
+                                .user_statement(pending.statement(), pending.expect())
+                                .map_err(crate::Error::Database)?;
+
+                            step = pending.resume(outcome).map_err(|e| crate::Error::Database(e.into()))?;
+                        }
                     }
                 }
             }]);
@@ -149,19 +152,22 @@ macro_rules! mode {
                     .await
                     .map_err(crate::Error::Database)?;
 
-                match query.finish(outcome).map_err(|e| crate::Error::Database(e.into()))? {
-                    rupa_core::exec::Step::Done(result) => Ok(result),
-                    rupa_core::exec::Step::Then(pending) => {
-                        let count = pending.query();
-                        let outcome = context
-                            .session
-                            .lock()
-                            .await
-                            .user_statement(count.statement(), count.expect())
-                            .await
-                            .map_err(crate::Error::Database)?;
+                let mut step = query.finish(outcome).map_err(|e| crate::Error::Database(e.into()))?;
 
-                        pending.resume(outcome).map_err(|e| crate::Error::Database(e.into()))
+                loop {
+                    match step {
+                        rupa_core::exec::Step::Done(result) => return Ok(result),
+                        rupa_core::exec::Step::Then(pending) => {
+                            let outcome = context
+                                .session
+                                .lock()
+                                .await
+                                .user_statement(pending.statement(), pending.expect())
+                                .await
+                                .map_err(crate::Error::Database)?;
+
+                            step = pending.resume(outcome).map_err(|e| crate::Error::Database(e.into()))?;
+                        }
                     }
                 }
             }]);

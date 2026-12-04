@@ -152,13 +152,16 @@ pub fn complete_dyn<R: QueryResult>(
 
     let outcome = connection.run_dyn(query.statement(), query.expect())?;
 
-    match query.finish(outcome)? {
-        Step::Done(result) => Ok(result),
-        Step::Then(pending) => {
-            let count = pending.query();
-            let outcome = connection.run_dyn(count.statement(), count.expect())?;
+    let mut step = query.finish(outcome)?;
 
-            Ok(pending.resume(outcome)?)
+    loop {
+        match step {
+            Step::Done(result) => return Ok(result),
+            Step::Then(pending) => {
+                let outcome = connection.run_dyn(pending.statement(), pending.expect())?;
+
+                step = pending.resume(outcome)?;
+            }
         }
     }
 }
@@ -177,15 +180,18 @@ pub async fn complete_dyn_awaited<R: QueryResult>(
         .run_dyn(query.statement(), query.expect())
         .await?;
 
-    match query.finish(outcome)? {
-        Step::Done(result) => Ok(result),
-        Step::Then(pending) => {
-            let count = pending.query();
-            let outcome = connection
-                .run_dyn(count.statement(), count.expect())
-                .await?;
+    let mut step = query.finish(outcome)?;
 
-            Ok(pending.resume(outcome)?)
+    loop {
+        match step {
+            Step::Done(result) => return Ok(result),
+            Step::Then(pending) => {
+                let outcome = connection
+                    .run_dyn(pending.statement(), pending.expect())
+                    .await?;
+
+                step = pending.resume(outcome)?;
+            }
         }
     }
 }

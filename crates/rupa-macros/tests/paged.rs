@@ -59,7 +59,13 @@ fn votes_per_post(page: Page) -> Paged<VotesPerPost>;
 fn busy_posts(page: Page) -> Paged<VotesPerPost>;
 
 fn pg<R>(q: &Query<R>) -> String {
-    let r = rupa::sql::render_query(q, &Postgres).expect("render");
+    assert!(q.refused().is_none(), "the query renders");
+
+    pg_statement(q.statement())
+}
+
+fn pg_statement(statement: &rupa::core::ir::Statement) -> String {
+    let r = rupa::sql::render(statement, &Postgres).expect("render");
     let mut out = r.sql;
 
     for (i, p) in r.params.iter().enumerate() {
@@ -294,11 +300,11 @@ fn rendered_sql() {
         pg(&scored(Page::number(2, 2))),
         pg(&window(3, 5)),
         pg(&votes(Page::first(2))),
-        pg(count.query()),
+        pg_statement(count.statement()),
         pg(&select::<Post>().order_by(Post::ID.asc()).paged()),
         pg(&from_offset(5)),
         pg(&busy_posts(Page::number(2, 2))),
-        pg(grouped_count.query()),
+        pg_statement(grouped_count.statement()),
     ];
 
     insta::assert_snapshot!(all.join("\n---\n"));

@@ -162,7 +162,7 @@ fn a_grouped_page_past_the_end_counts_groups() {
     let Step::Then(pending) = query.finish(outcome(Vec::new())).expect("decodes") else {
         panic!("a page past the end is counted");
     };
-    let Statement::Count(counted) = pending.query().statement() else {
+    let Statement::Count(counted) = pending.statement() else {
         panic!("groups are counted around the grouped select");
     };
 
@@ -217,15 +217,17 @@ fn a_page_past_the_end_is_counted_by_a_second_statement() {
         let Step::Then(pending) = query.finish(outcome(Vec::new())).expect("decodes") else {
             panic!("{page:?} has no row to carry its total");
         };
-        let count = select_of(pending.query());
         let expected = crate::builder::counting(books(None));
 
-        assert_eq!(count, select_of(&expected), "{page:?}");
-        assert_eq!(pending.query().expect(), expected.expect());
+        assert_eq!(pending.statement(), expected.statement(), "{page:?}");
+        assert_eq!(pending.expect(), expected.expect());
 
-        let result = pending
+        let Step::Done(result) = pending
             .resume(outcome(vec![vec![Value::I64(7)]]))
-            .expect("a count");
+            .expect("a count")
+        else {
+            panic!("a count finishes the page");
+        };
 
         assert_eq!(result, Paged::new(Vec::new(), 7, page));
     }
