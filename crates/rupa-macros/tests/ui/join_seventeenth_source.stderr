@@ -1,0 +1,25 @@
+error[E0277]: a join has at most 16 sources
+  --> tests/ui/join_seventeenth_source.rs:23:25
+   |
+23 |         .left_join_on::<Item>(|(a, .., b)| b.col(Item::ID).eq(a.col(Item::ID)));
+   |          ------------   ^^^^ `Item` would be the 17th source
+   |          |
+   |          required by a bound introduced by this call
+   |
+help: the trait `rupa::rupa_core::join::TooManySources` is not implemented for `Item`
+  --> tests/ui/join_seventeenth_source.rs:4:1
+   |
+ 4 | pub struct Item { #[id] id: i64 }
+   | ^^^^^^^^^^^^^^^
+   = note: the sources and rows of a join are tuples, implemented up to 16 elements; split the query, or load the remaining rows with a second one
+note: required by a bound in `JoinBuilder::<(S0, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13, S14, S15), (R0, R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15)>::left_join_on`
+  --> $WORKSPACE/crates/rupa-core/src/join/build.rs
+   |
+   |         impl<$S0: Source, $($S,)+ $R0, $($R,)+> JoinBuilder<($S0, $($S,)+), ($R0, $($R,)+)> {
+...
+   |             pub fn left_join_on<J: TooManySources>(
+   |                                    ^^^^^^^^^^^^^^ required by this bound in `JoinBuilder::<(S0, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13, S14, S15), (R0, R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, R11, R12, R13, R14, R15)>::left_join_on`
+...
+   | join_limit!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12, S13 R13, S14 R14, S15 R15 => 16);
+   | --------------------------------------------------------------------------------------------------------------------------------------------- in this macro invocation
+   = note: this error originates in the macro `join_limit` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,9 +1,11 @@
 //! Building joins: the join builder and source lookup.
 
+use std::convert::Infallible;
 use std::fmt;
 use std::marker::PhantomData;
 
 use crate::JoinPart;
+use crate::PendingJoin;
 use crate::Source;
 use crate::Src;
 use crate::builder::{SelectBuilder, and_filter, count_param, cursor_page, paged};
@@ -59,6 +61,16 @@ sources!(S0, S1, S2, S3, S4, S5, S6);
 sources!(S0, S1, S2, S3, S4, S5, S6, S7);
 sources!(S0, S1, S2, S3, S4, S5, S6, S7, S8);
 sources!(S0, S1, S2, S3, S4, S5, S6, S7, S8, S9);
+sources!(S0, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10);
+sources!(S0, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11);
+sources!(S0, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12);
+sources!(S0, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13);
+sources!(
+    S0, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13, S14
+);
+sources!(
+    S0, S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13, S14, S15
+);
 
 /// Position marker for [`Has`].
 #[derive(Debug, Clone, Copy)]
@@ -84,62 +96,7 @@ macro_rules! has {
     )*};
 }
 
-has! {
-    () 0 (S1);
-    (S0) 1 ();
-    () 0 (S1, S2);
-    (S0) 1 (S2);
-    (S0, S1) 2 ();
-    () 0 (S1, S2, S3);
-    (S0) 1 (S2, S3);
-    (S0, S1) 2 (S3);
-    (S0, S1, S2) 3 ();
-    () 0 (S1, S2, S3, S4);
-    (S0) 1 (S2, S3, S4);
-    (S0, S1) 2 (S3, S4);
-    (S0, S1, S2) 3 (S4);
-    (S0, S1, S2, S3) 4 ();
-    () 0 (S1, S2, S3, S4, S5);
-    (S0) 1 (S2, S3, S4, S5);
-    (S0, S1) 2 (S3, S4, S5);
-    (S0, S1, S2) 3 (S4, S5);
-    (S0, S1, S2, S3) 4 (S5);
-    (S0, S1, S2, S3, S4) 5 ();
-    () 0 (S1, S2, S3, S4, S5, S6);
-    (S0) 1 (S2, S3, S4, S5, S6);
-    (S0, S1) 2 (S3, S4, S5, S6);
-    (S0, S1, S2) 3 (S4, S5, S6);
-    (S0, S1, S2, S3) 4 (S5, S6);
-    (S0, S1, S2, S3, S4) 5 (S6);
-    (S0, S1, S2, S3, S4, S5) 6 ();
-    () 0 (S1, S2, S3, S4, S5, S6, S7);
-    (S0) 1 (S2, S3, S4, S5, S6, S7);
-    (S0, S1) 2 (S3, S4, S5, S6, S7);
-    (S0, S1, S2) 3 (S4, S5, S6, S7);
-    (S0, S1, S2, S3) 4 (S5, S6, S7);
-    (S0, S1, S2, S3, S4) 5 (S6, S7);
-    (S0, S1, S2, S3, S4, S5) 6 (S7);
-    (S0, S1, S2, S3, S4, S5, S6) 7 ();
-    () 0 (S1, S2, S3, S4, S5, S6, S7, S8);
-    (S0) 1 (S2, S3, S4, S5, S6, S7, S8);
-    (S0, S1) 2 (S3, S4, S5, S6, S7, S8);
-    (S0, S1, S2) 3 (S4, S5, S6, S7, S8);
-    (S0, S1, S2, S3) 4 (S5, S6, S7, S8);
-    (S0, S1, S2, S3, S4) 5 (S6, S7, S8);
-    (S0, S1, S2, S3, S4, S5) 6 (S7, S8);
-    (S0, S1, S2, S3, S4, S5, S6) 7 (S8);
-    (S0, S1, S2, S3, S4, S5, S6, S7) 8 ();
-    () 0 (S1, S2, S3, S4, S5, S6, S7, S8, S9);
-    (S0) 1 (S2, S3, S4, S5, S6, S7, S8, S9);
-    (S0, S1) 2 (S3, S4, S5, S6, S7, S8, S9);
-    (S0, S1, S2) 3 (S4, S5, S6, S7, S8, S9);
-    (S0, S1, S2, S3) 4 (S5, S6, S7, S8, S9);
-    (S0, S1, S2, S3, S4) 5 (S6, S7, S8, S9);
-    (S0, S1, S2, S3, S4, S5) 6 (S7, S8, S9);
-    (S0, S1, S2, S3, S4, S5, S6) 7 (S8, S9);
-    (S0, S1, S2, S3, S4, S5, S6, S7) 8 (S9);
-    (S0, S1, S2, S3, S4, S5, S6, S7, S8) 9 ();
-}
+each_position!(has; [S0 0] [S1 1 S2 2 S3 3 S4 4 S5 5 S6 6 S7 7 S8 8 S9 9 S10 10 S11 11 S12 12 S13 13 S14 14 S15 15]);
 
 /// `column`, of the one `E` source among `sources`, of scope [`InJoin`] as
 /// through its source handle. This is how `on!` finds a field's source; a
@@ -429,3 +386,62 @@ join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5 => 6);
 join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6 => 7);
 join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7 => 8);
 join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8 => 9);
+join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9 => 10);
+join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10 => 11);
+join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11 => 12);
+join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12 => 13);
+join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12, S13 R13 => 14);
+join_next!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12, S13 R13, S14 R14 => 15);
+
+/// The bound on joining a 17th source, which no type implements: a join's
+/// sources and rows are tuples whose impls stop at 16 elements.
+#[diagnostic::on_unimplemented(
+    message = "a join has at most 16 sources",
+    label = "`{Self}` would be the 17th source",
+    note = "the sources and rows of a join are tuples, implemented up to 16 elements; split the query, or load the remaining rows with a second one"
+)]
+pub trait TooManySources: limit::Sealed {
+    /// Never called: no type implements the trait.
+    fn unreachable() -> Infallible;
+}
+
+/// Seals [`TooManySources`], so it stays unimplemented.
+mod limit {
+    /// Implemented by no type.
+    pub trait Sealed {}
+}
+
+macro_rules! join_limit {
+    ($S0:ident $R0:ident $(, $S:ident $R:ident)+ => $N:literal) => {
+        #[doc(hidden)]
+        impl<$S0: Source, $($S,)+ $R0, $($R,)+> JoinBuilder<($S0, $($S,)+), ($R0, $($R,)+)> {
+            /// A 17th source, refused at compile time: see [`TooManySources`].
+            #[allow(clippy::type_complexity, reason = "the sources and the row, by position")]
+            pub fn inner_join_on<J: TooManySources>(
+                self,
+                on: impl JoinCondition<($S0, $($S,)+ Src<J, $N>), $S0::Entity>,
+            ) -> JoinBuilder<($S0, $($S,)+ Src<J, $N>), ($R0, $($R,)+ J)> {
+                let _ = (self, on);
+                match J::unreachable() {}
+            }
+
+            /// A 17th source, refused at compile time: see [`TooManySources`].
+            #[allow(clippy::type_complexity, reason = "the sources and the row, by position")]
+            pub fn left_join_on<J: TooManySources>(
+                self,
+                on: impl JoinCondition<($S0, $($S,)+ Src<J, $N>), $S0::Entity>,
+            ) -> JoinBuilder<($S0, $($S,)+ Src<J, $N>), ($R0, $($R,)+ Option<J>)> {
+                let _ = (self, on);
+                match J::unreachable() {}
+            }
+
+            /// A 17th source, refused at compile time: see [`TooManySources`].
+            pub fn join<J: TooManySources>(self) -> PendingJoin<($S0, $($S,)+), ($R0, $($R,)+), J> {
+                let _ = self;
+                match J::unreachable() {}
+            }
+        }
+    };
+}
+
+join_limit!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12, S13 R13, S14 R14, S15 R15 => 16);

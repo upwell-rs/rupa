@@ -21,8 +21,35 @@
 //! a handle refers to the first source (the entity `select` started from).
 //!
 //! Rows decode into tuples: each element is an entity, or `Option<E>` for a
-//! left-joined one, which is `None` when the join found no match. A join has
-//! at most 10 sources.
+//! left-joined one, which is `None` when the join found no match. Rows of
+//! more than 12 sources are tuples std gives no `Debug` or `PartialEq`;
+//! decode wide joins into a `#[derive(Joined)]` struct instead.
+//!
+//! A join has at most 16 sources: the first table and 15 joins. Rust has no
+//! variadic generics, so the source and row tuples get impls per length,
+//! generated here by `macro_rules!`; the IR and the renderers take any
+//! number. A 17th join fails to compile ([`TooManySources`]).
+
+/// Invokes `$m! { (before) p (after) }` once for every position `p` of every
+/// tuple length, with `before` and `after` the type parameters around `p`:
+/// the per-position impls (`Has`, `PartOf`, `JoinOnto`) of every arity from
+/// one list. The first list holds positions of tuple lengths that get no
+/// impls; tuple lengths run from one past it to the end of the second.
+macro_rules! each_position {
+    (@arity $m:ident; [$($done:ident $dp:literal)*] []) => {};
+    (@arity $m:ident; [$($done:ident $dp:literal)*] [$S:ident $p:literal $($rest:ident $rp:literal)*]) => {
+        each_position!(@position $m; [] [$($done $dp)* $S $p]);
+        each_position!(@arity $m; [$($done $dp)* $S $p] [$($rest $rp)*]);
+    };
+    (@position $m:ident; [$($before:ident)*] []) => {};
+    (@position $m:ident; [$($before:ident)*] [$S:ident $p:literal $($after:ident $ap:literal)*]) => {
+        $m! { ($($before),*) $p ($($after),*) }
+        each_position!(@position $m; [$($before)* $S] [$($after $ap)*]);
+    };
+    ($m:ident; [$($skip:ident $sp:literal)*] [$($S:ident $p:literal)*]) => {
+        each_position!(@arity $m; [$($skip $sp)*] [$($S $p)*]);
+    };
+}
 
 mod build;
 mod decode;

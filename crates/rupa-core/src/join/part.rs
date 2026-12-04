@@ -46,63 +46,7 @@ macro_rules! part_of {
     )*};
 }
 
-part_of! {
-    () 0 ();
-    () 0 (R1);
-    (R0) 1 ();
-    () 0 (R1, R2);
-    (R0) 1 (R2);
-    (R0, R1) 2 ();
-    () 0 (R1, R2, R3);
-    (R0) 1 (R2, R3);
-    (R0, R1) 2 (R3);
-    (R0, R1, R2) 3 ();
-    () 0 (R1, R2, R3, R4);
-    (R0) 1 (R2, R3, R4);
-    (R0, R1) 2 (R3, R4);
-    (R0, R1, R2) 3 (R4);
-    (R0, R1, R2, R3) 4 ();
-    () 0 (R1, R2, R3, R4, R5);
-    (R0) 1 (R2, R3, R4, R5);
-    (R0, R1) 2 (R3, R4, R5);
-    (R0, R1, R2) 3 (R4, R5);
-    (R0, R1, R2, R3) 4 (R5);
-    (R0, R1, R2, R3, R4) 5 ();
-    () 0 (R1, R2, R3, R4, R5, R6);
-    (R0) 1 (R2, R3, R4, R5, R6);
-    (R0, R1) 2 (R3, R4, R5, R6);
-    (R0, R1, R2) 3 (R4, R5, R6);
-    (R0, R1, R2, R3) 4 (R5, R6);
-    (R0, R1, R2, R3, R4) 5 (R6);
-    (R0, R1, R2, R3, R4, R5) 6 ();
-    () 0 (R1, R2, R3, R4, R5, R6, R7);
-    (R0) 1 (R2, R3, R4, R5, R6, R7);
-    (R0, R1) 2 (R3, R4, R5, R6, R7);
-    (R0, R1, R2) 3 (R4, R5, R6, R7);
-    (R0, R1, R2, R3) 4 (R5, R6, R7);
-    (R0, R1, R2, R3, R4) 5 (R6, R7);
-    (R0, R1, R2, R3, R4, R5) 6 (R7);
-    (R0, R1, R2, R3, R4, R5, R6) 7 ();
-    () 0 (R1, R2, R3, R4, R5, R6, R7, R8);
-    (R0) 1 (R2, R3, R4, R5, R6, R7, R8);
-    (R0, R1) 2 (R3, R4, R5, R6, R7, R8);
-    (R0, R1, R2) 3 (R4, R5, R6, R7, R8);
-    (R0, R1, R2, R3) 4 (R5, R6, R7, R8);
-    (R0, R1, R2, R3, R4) 5 (R6, R7, R8);
-    (R0, R1, R2, R3, R4, R5) 6 (R7, R8);
-    (R0, R1, R2, R3, R4, R5, R6) 7 (R8);
-    (R0, R1, R2, R3, R4, R5, R6, R7) 8 ();
-    () 0 (R1, R2, R3, R4, R5, R6, R7, R8, R9);
-    (R0) 1 (R2, R3, R4, R5, R6, R7, R8, R9);
-    (R0, R1) 2 (R3, R4, R5, R6, R7, R8, R9);
-    (R0, R1, R2) 3 (R4, R5, R6, R7, R8, R9);
-    (R0, R1, R2, R3) 4 (R5, R6, R7, R8, R9);
-    (R0, R1, R2, R3, R4) 5 (R6, R7, R8, R9);
-    (R0, R1, R2, R3, R4, R5) 6 (R7, R8, R9);
-    (R0, R1, R2, R3, R4, R5, R6) 7 (R8, R9);
-    (R0, R1, R2, R3, R4, R5, R6, R7) 8 (R9);
-    (R0, R1, R2, R3, R4, R5, R6, R7, R8) 9 ();
-}
+each_position!(part_of; [] [R0 0 R1 1 R2 2 R3 3 R4 4 R5 5 R6 6 R7 7 R8 8 R9 9 R10 10 R11 11 R12 12 R13 13 R14 14 R15 15]);
 
 /// A slot kind `Self` that can fill a field of shape `F`: anything fits an
 /// `Option` field, but only an inner-joined entity fits a plain one.
