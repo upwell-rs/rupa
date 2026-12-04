@@ -261,6 +261,10 @@ impl<'statement> Sources<'statement> {
                 .iter()
                 .chain(right)
                 .try_for_each(|item| self.expr(item)),
+            ExprNode::RowIn { left, rows } => left
+                .iter()
+                .chain(rows.iter().flatten())
+                .try_for_each(|item| self.expr(item)),
             ExprNode::Call(_, args) => args.iter().try_for_each(|arg| self.expr(arg)),
             ExprNode::Dsl(call) => call.args.iter().try_for_each(|arg| self.expr(arg)),
             ExprNode::Aggregate(aggregate) => self.optional(aggregate.arg.expr()),

@@ -124,6 +124,7 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
             is_in(&x, list.iter().map(|item| eval(scope, item)), *negated)?
         }
         ExprNode::RowCompare { op, left, right } => row_compare(scope, *op, left, right)?,
+        ExprNode::RowIn { left, rows } => row_in(scope, left, rows)?,
         ExprNode::JsonPath {
             column,
             path,
@@ -235,6 +236,52 @@ fn num(v: &Value) -> Option<Num> {
 /// Byte order, i.e. the "C" collation; see the crate docs.
 /// `(l1, l2, ..) op (r1, r2, ..)`: the first pair that differs decides, and
 /// a `NULL` met before one does makes the result `NULL`, as in SQL.
+/// `left IN (rows..)` over rows: `TRUE` when a row equals `left`, else
+/// `NULL` when a `NULL` left one undecided, else `FALSE`.
+fn row_in(
+    scope: &dyn Scope,
+    left: &[ExprNode],
+    rows: &[Vec<ExprNode>],
+) -> Result<Value, MemoryError> {
+    let left = left
+        .iter()
+        .map(|e| eval(scope, e))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut result = Some(false);
+
+    for row in rows {
+        if row.len() != left.len() {
+            return Err(MemoryError::Type(format!(
+                "a row of {} values tested against one of {}",
+                left.len(),
+                row.len()
+            )));
+        }
+
+        let mut eq = Some(true);
+
+        for (a, e) in left.iter().zip(row) {
+            let b = eval(scope, e)?;
+
+            if a.is_null() || b.is_null() {
+                eq = eq.and(None);
+            } else if compare(a, &b)? != Ordering::Equal {
+                eq = Some(false);
+
+                break;
+            }
+        }
+
+        result = match (result, eq) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (Some(false), Some(false)) => Some(false),
+            _ => None,
+        };
+    }
+
+    Ok(from_truth(result))
+}
+
 fn row_compare(
     scope: &dyn Scope,
     op: BinOp,

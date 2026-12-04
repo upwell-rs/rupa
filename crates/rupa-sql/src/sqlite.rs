@@ -55,6 +55,11 @@ impl Syntax for Sqlite {
         false
     }
 
+    /// SQLite takes the rows of a row-value `IN` only from a subquery.
+    fn row_list_open(&self, out: &mut String) {
+        out.push_str("VALUES ");
+    }
+
     fn cast(&self, inner: &str, ty: SqlType) -> Result<String, RenderError> {
         let target = match ty {
             SqlType::Bool | SqlType::I16 | SqlType::I32 | SqlType::I64 => "INTEGER",

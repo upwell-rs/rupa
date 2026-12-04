@@ -49,6 +49,13 @@ pub(crate) trait Syntax {
     /// Writes the placeholder for 1-based parameter `n`.
     fn placeholder(&self, n: usize, out: &mut String);
 
+    /// Written in front of the rows of a row-value `IN`: nothing where
+    /// `(a, b) IN ((1, 2))` is accepted, `VALUES ` where only a subquery
+    /// is (SQLite).
+    fn row_list_open(&self, out: &mut String) {
+        let _ = out;
+    }
+
     fn quote_ident(&self, ident: &str, out: &mut String) {
         out.push('"');
         for c in ident.chars() {

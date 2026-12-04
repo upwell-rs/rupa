@@ -104,6 +104,11 @@ fn lower_expr(e: &mut ExprNode, dialect: &dyn Dialect, depth: usize) -> Result<(
                 lower_expr(item, dialect, depth)?;
             }
         }
+        ExprNode::RowIn { left, rows } => {
+            for item in left.iter_mut().chain(rows.iter_mut().flatten()) {
+                lower_expr(item, dialect, depth)?;
+            }
+        }
         ExprNode::Call(_, args) => {
             for arg in args {
                 lower_expr(arg, dialect, depth)?;

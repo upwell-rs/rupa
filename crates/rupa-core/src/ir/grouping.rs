@@ -31,6 +31,9 @@ impl ExprNode {
                 list.iter().try_for_each(f)
             }
             ExprNode::RowCompare { left, right, .. } => left.iter().chain(right).try_for_each(f),
+            ExprNode::RowIn { left, rows } => {
+                left.iter().chain(rows.iter().flatten()).try_for_each(f)
+            }
             ExprNode::Call(_, args) => args.iter().try_for_each(f),
             ExprNode::Dsl(call) => call.args.iter().try_for_each(f),
             ExprNode::Aggregate(aggregate) => aggregate.arg.expr().map_or(Ok(()), f),
@@ -58,6 +61,9 @@ impl ExprNode {
             }
             ExprNode::RowCompare { left, right, .. } => {
                 left.iter_mut().chain(right).for_each(f);
+            }
+            ExprNode::RowIn { left, rows } => {
+                left.iter_mut().chain(rows.iter_mut().flatten()).for_each(f);
             }
             ExprNode::Call(_, args) => args.iter_mut().for_each(f),
             ExprNode::Dsl(call) => call.args.iter_mut().for_each(f),

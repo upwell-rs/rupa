@@ -54,6 +54,7 @@ mod tag {
     pub const ROWS: u64 = 35;
     pub const VALUE: u64 = 36;
     pub const DISTINCT: u64 = 37;
+    pub const ROW_IN: u64 = 38;
     /// Starts a join's sources; a single table starts with its schema token
     /// (`NONE`/`SOME`) instead, so the two never share a shape.
     pub const JOIN: u64 = 40;
@@ -343,6 +344,14 @@ impl<'a, 'b> Shape<'a, 'b> {
                 self.push(*op as u64);
                 self.exprs(left);
                 self.exprs(right);
+            }
+            ExprNode::RowIn { left, rows } => {
+                self.push(tag::ROW_IN);
+                self.exprs(left);
+                self.len(rows.len());
+                for row in rows {
+                    self.exprs(row);
+                }
             }
             ExprNode::JsonPath {
                 column,
