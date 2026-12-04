@@ -1,0 +1,35 @@
+---
+source: crates/rupa-macros/tests/filters.rs
+expression: "all.join(\"\\n---\\n\")"
+---
+SELECT "id", "author_id", "title", "year", "status", "tag", "retired" FROM "books" ORDER BY "id" ASC
+---
+SELECT "id", "author_id", "title", "year", "status", "tag", "retired" FROM "books" WHERE "author_id" = $1 AND "title" ILIKE $2 AND "status" <> $3 AND "status" IN ($4, $5) AND "tag" IN ($6) AND "retired" IS NULL AND "title" LIKE $7 AND "year" >= $8 AND "year" < $9 ORDER BY "id" ASC
+$1 = I64(1)
+$2 = Text("%RUST%")
+$3 = Text("draft")
+$4 = Text("published")
+$5 = Text("archived")
+$6 = Text("db")
+$7 = Text("The%")
+$8 = I32(2000)
+$9 = I32(2030)
+---
+SELECT "id", "author_id", "title", "year", "status", "tag", "retired" FROM "books" WHERE FALSE ORDER BY "id" ASC
+---
+SELECT "id", "author_id", "title", "year", "status", "tag", "retired" FROM "books" WHERE "status" = $1 ORDER BY "id" ASC
+$1 = Text("published")
+---
+SELECT "id", "author_id", "title", "year", "status", "tag", "retired" FROM "books" WHERE "author_id" = $1 AND "status" = $2 ORDER BY "id" ASC
+$1 = I64(2)
+$2 = Text("published")
+---
+SELECT "t0"."id", "t0"."author_id", "t0"."title", "t0"."year", "t0"."status", "t0"."tag", "t0"."retired", "t1"."id", "t1"."name" FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t1"."id" = "t0"."author_id" WHERE "t1"."name" <> $1 ORDER BY "t0"."id" ASC
+$1 = Text("x")
+---
+SELECT "t0"."id", "t0"."author_id", "t0"."title", "t0"."year", "t0"."status", "t0"."tag", "t0"."retired", "t1"."id", "t1"."name" FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t1"."id" = "t0"."author_id" WHERE "t1"."name" = $1 AND "t0"."retired" IS NULL AND "t1"."name" <> $2 ORDER BY "t0"."id" ASC
+$1 = Text("Ada")
+$2 = Text("x")
+---
+SELECT "t0"."id", "t0"."author_id", "t0"."title", "t0"."year", "t0"."status", "t0"."tag", "t0"."retired", "t1"."id", "t1"."name" FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t1"."id" = "t0"."author_id" WHERE "t0"."author_id" = $1 ORDER BY "t0"."id" ASC
+$1 = I64(1)

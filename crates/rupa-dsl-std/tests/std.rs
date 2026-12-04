@@ -133,7 +133,10 @@ fn text_functions_keep_their_input_text_type() {
         rendered(raised.eq("ADA"), &MySql),
         "SELECT 1 FROM `t` WHERE upper(lower(`nick`)) = ?  -- Text(\"ADA\")"
     );
-    assert_eq!(lowered.asc().expr, lower(col::<String>("nick")).into_node());
+    assert_eq!(
+        lowered.asc().ir().expr,
+        lower(col::<String>("nick")).into_node()
+    );
     assert_eq!(
         unbounded.into_node(),
         lower(col::<String>("email")).into_node()

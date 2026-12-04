@@ -117,6 +117,8 @@ pub struct QueryAttr {
     pub order_by: Vec<OrderKey>,
     pub limit: Option<Count>,
     pub offset: Option<Count>,
+    /// `page = $p`: a `Page`, its limit and offset.
+    pub page: Option<Ident>,
     /// `batches = n|$p`: the size of a streamed result's `Vec<T>` batches,
     /// with the key's span.
     pub batches: Option<(Count, Span)>,
@@ -143,6 +145,18 @@ pub(crate) fn parse_alias(input: ParseStream) -> syn::Result<Option<Ident>> {
     } else {
         Ok(None)
     }
+}
+
+/// `$param`.
+fn parse_param(input: ParseStream, key: &str) -> syn::Result<Ident> {
+    input.parse::<Token![$]>().map_err(|e| {
+        syn::Error::new(
+            e.span(),
+            format!("`{key}` takes a parameter: `{key} = $param`"),
+        )
+    })?;
+
+    input.parse()
 }
 
 pub(crate) fn parse_count(input: ParseStream) -> syn::Result<Count> {
@@ -306,6 +320,7 @@ impl Parse for QueryAttr {
                 }
                 "limit" => attr.limit = Some(parse_count(input)?),
                 "offset" => attr.offset = Some(parse_count(input)?),
+                "page" => attr.page = Some(parse_param(input, "page")?),
                 "batches" => attr.batches = Some((parse_count(input)?, key.span())),
                 "sql" => attr.sql = Some(input.parse()?),
                 "entity" => {
@@ -342,7 +357,7 @@ impl Parse for QueryAttr {
                     return Err(syn::Error::new(
                         key.span(),
                         "unknown `query` key; expected `filter`, `inner_join`, `left_join`, `order_by`, `limit`, \
-                         `offset`, `batches`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
+                         `offset`, `page`, `batches`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
                     ));
                 }
             }
@@ -357,6 +372,7 @@ impl Parse for QueryAttr {
                 || !attr.order_by.is_empty()
                 || attr.limit.is_some()
                 || attr.offset.is_some()
+                || attr.page.is_some()
                 || !attr.joins.is_empty())
         {
             return Err(syn::Error::new(
@@ -364,6 +380,15 @@ impl Parse for QueryAttr {
                 "`sql` is a complete query; it cannot be combined with `filter`, joins, `order_by`, `limit` or `offset`",
             ));
         }
+        if let Some(page) = &attr.page
+            && (attr.limit.is_some() || attr.offset.is_some())
+        {
+            return Err(syn::Error::new(
+                page.span(),
+                "`page` gives the limit and the offset; drop `limit` and `offset`",
+            ));
+        }
+
         if let (Some(alias), true) = (&attr.entity_alias, attr.joins.is_empty()) {
             return Err(syn::Error::new(
                 alias.span(),
@@ -388,6 +413,7 @@ pub(crate) fn validate_crud(attr: &QueryAttr) -> syn::Result<()> {
     let has_select_keys = !attr.order_by.is_empty()
         || attr.limit.is_some()
         || attr.offset.is_some()
+        || attr.page.is_some()
         || attr.sql.is_some();
     let upsert = matches!(attr.crud, Some((Crud::Upsert, _)));
     if !upsert {

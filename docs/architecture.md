@@ -189,7 +189,9 @@ default of `Expr<T>`. Operators merge their operands' scopes (`Merge`):
 and two tables don't combine, so `User::ID.eq(Post::ID)` fails to compile.
 The builders take conditions `Within<E>` of their relation (select, update
 and delete filters, `set_expr`, upsert assignments, index parts and filters,
-checks) and join conditions `WithinJoin` of the first source. A
+checks) and join conditions `WithinJoin` of the first source. Sort keys
+are scoped the same way: `asc()` and `desc()` build an `Order<S>`
+(`order.rs`), which a select takes `Within<E>` and a join `WithinJoin`. A
 `#[dsl::function]` call takes the merged scope of its arguments; the
 function body works on unscoped expressions. `.unscoped()` opts an
 expression out (how a dynamic column reaches a typed statement), leaving
@@ -708,7 +710,14 @@ source. A plain handle names the first source, so a joined entity's column
 used without its source handle is refused before the query runs (see
 `Statement::check_sources` above). Rows decode into tuples (`join/decode.rs`) or a `#[derive(Joined)]`
 struct (`join/merged.rs`). Declared relations (`#[column(references = ..)]`)
-let `join::<B>()` infer the condition (`join/relation.rs`).
+let `join::<B>()` infer the condition (`join/relation.rs`). A derived
+`JoinFilter` (`filter.rs`) reads each column through the source of its
+entity, found by type (`Has<E, At<P>>`), the way `on!` does.
+
+## Pages
+
+`Page` (`page.rs`) is a limit and an offset; `.page(page)` on the select and
+join builders sets both.
 
 ## Upserts
 

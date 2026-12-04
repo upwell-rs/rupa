@@ -1,0 +1,18 @@
+---
+source: crates/rupa-macros/tests/filters.rs
+expression: "[pg(&by_ref), pg(&composed), pg(&empty), pg(&optional),\npg(&joined)].join(\"\\n---\\n\")"
+---
+SELECT "id", "author_id", "title", "year", "status", "tag", "retired" FROM "books" WHERE "author_id" = $1
+$1 = I64(1)
+---
+SELECT "id", "author_id", "title", "year", "status", "tag", "retired" FROM "books" WHERE "author_id" = $1 OR "year" > $2
+$1 = I64(1)
+$2 = I32(2020)
+---
+SELECT "id", "author_id", "title", "year", "status", "tag", "retired" FROM "books"
+---
+SELECT "id", "author_id", "title", "year", "status", "tag", "retired" FROM "books" WHERE "year" < $1
+$1 = I32(2000)
+---
+SELECT "t0"."id", "t0"."author_id", "t0"."title", "t0"."year", "t0"."status", "t0"."tag", "t0"."retired", "t1"."id", "t1"."name" FROM "books" AS "t0" INNER JOIN "authors" AS "t1" ON "t1"."id" = "t0"."author_id" WHERE "t1"."name" = $1
+$1 = Text("Ada")

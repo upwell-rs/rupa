@@ -55,8 +55,17 @@ fn every_macro_names_its_crate_root() {
             id: i64,
         }
     };
+    let filter: DeriveInput = syn::parse_quote! {
+        #[rupa(crate = my::root)]
+        #[filter(entity = Label)]
+        struct LabelFilter {
+            #[filter(eq = name)]
+            name: Option<String>,
+        }
+    };
     let expansions = [
         ("Entity", crate::entity::derive(entity.clone())),
+        ("Filter", crate::filter::derive(filter)),
         ("Insertable", crate::capability::insertable(entity.clone())),
         ("Updatable", crate::capability::updatable(entity)),
         ("Joined", crate::joined::derive(joined)),

@@ -10,9 +10,10 @@ use crate::builder::{SelectBuilder, and_filter, count_param};
 use crate::column::Column;
 use crate::entity::{Entity, FromRow};
 use crate::expr::Expr;
-use crate::ir::{
-    ColumnRef, ExprNode, FromClause, Join, JoinKind, OrderBy, Select, SourceId, Statement,
-};
+use crate::filter::JoinFilter;
+use crate::ir::{ColumnRef, ExprNode, FromClause, Join, JoinKind, Select, SourceId, Statement};
+use crate::order::Order;
+use crate::page::Page;
 use crate::query::{Expect, Query, RowsResult};
 use crate::scope::{InJoin, WithinJoin};
 
@@ -255,9 +256,31 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
         self
     }
 
+    /// Adds `cond` when it is `Some`, like [`filter`](Self::filter); `None`
+    /// adds nothing.
+    pub fn filter_opt(self, cond: Option<impl JoinCondition<S, S::First>>) -> Self {
+        match cond {
+            Some(cond) => self.filter(cond),
+            None => self,
+        }
+    }
+
+    /// Adds a reusable [`JoinFilter`] (a `#[derive(Filter)]` struct): its
+    /// set fields' conditions over the sources, ANDed with the others. Each
+    /// field reads the one source of its entity.
+    pub fn filter_by<I>(mut self, filter: impl JoinFilter<S, I>) -> Self {
+        and_filter(
+            &mut self.select.filter,
+            filter.condition_over(&S::handles()).into_node(),
+        );
+        self
+    }
+
     /// Adds a sort key over the sources; repeated calls sort by each in turn.
-    pub fn order_by(mut self, order: impl FnOnce(S) -> OrderBy) -> Self {
-        self.select.order_by.push(order(S::handles()));
+    /// Like a condition, the key reads columns through the source handles,
+    /// or plain columns of the first source.
+    pub fn order_by<K: WithinJoin<S::First>>(mut self, order: impl FnOnce(S) -> Order<K>) -> Self {
+        self.select.order_by.push(order(S::handles()).into_ir());
         self
     }
 
@@ -271,6 +294,11 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     pub fn offset(mut self, n: u64) -> Self {
         self.select.offset = Some(count_param(n));
         self
+    }
+
+    /// Returns one [`Page`]: its `limit` rows after its `offset`.
+    pub fn page(self, page: Page) -> Self {
+        self.limit(page.limit).offset(page.offset)
     }
 
     /// Builds with the result shape taken from `Res`.

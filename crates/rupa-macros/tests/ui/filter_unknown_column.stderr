@@ -1,0 +1,25 @@
+error[E0599]: no associated function or constant named `AUTHR` found for struct `Book` in the current scope
+ --> tests/ui/filter_unknown_column.rs:8:25
+  |
+4 | struct Book { #[id] id: i64, title: String }
+  | ----------- associated function or constant `AUTHR` not found for this struct
+5 | #[derive(Filter)]
+  |          ------ in this derive macro expansion
+...
+8 |     #[filter(eq = Book::authr)]
+  |                         ^^^^^ associated function or constant not found in `Book`
+  |
+  = note: this error originates in the derive macro `Filter` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: no associated function or constant named `TITEL` found for struct `Book` in the current scope
+  --> tests/ui/filter_unknown_column.rs:10:21
+   |
+ 4 | struct Book { #[id] id: i64, title: String }
+   | ----------- associated function or constant `TITEL` not found for this struct
+ 5 | #[derive(Filter)]
+   |          ------ in this derive macro expansion
+...
+10 |     #[filter(like = titel)]
+   |                     ^^^^^ associated function or constant not found in `Book`
+   |
+   = note: this error originates in the derive macro `Filter` (in Nightly builds, run with -Z macro-backtrace for more info)

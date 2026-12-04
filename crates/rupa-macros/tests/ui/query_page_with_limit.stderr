@@ -1,0 +1,11 @@
+error: `page` gives the limit and the offset; drop `limit` and `offset`
+ --> tests/ui/query_page_with_limit.rs:6:32
+  |
+6 | #[query(order_by = id, page = $page, limit = 10)]
+  |                                ^^^^
+
+error: `page` takes a parameter: `page = $param`
+ --> tests/ui/query_page_with_limit.rs:9:31
+  |
+9 | #[query(order_by = id, page = 2)]
+  |                               ^

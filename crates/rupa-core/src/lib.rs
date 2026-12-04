@@ -32,10 +32,13 @@ pub mod error;
 pub mod exec;
 pub mod expr;
 pub mod fetch;
+pub mod filter;
 pub mod ir;
 pub mod join;
 pub mod key;
 pub mod lock;
+pub mod order;
+pub mod page;
 pub mod pool;
 #[cfg(any(feature = "sync", feature = "async"))]
 mod portal;
@@ -108,12 +111,14 @@ pub mod __macro_support {
     #[cfg(feature = "async")]
     pub use crate::fetch::Stream;
     pub use crate::fetch::{Batch, Rows};
+    pub use crate::filter::{Conditions, Filter, JoinFilter, within, within_join};
     pub use crate::ir::{BinOp, DslFnDef, ExprNode, TableRef};
     pub use crate::ir::{ColumnRef, SourceId};
     pub use crate::join::{
         Admits, At, Fwd, JoinPart, JoinTo, Joined, Opt, PartOf, Plain, Referenced, RefersTo,
         RefersToKey, Rel, Rev, key_relation_on, relation_on, source_col,
     };
+    pub use crate::join::{Has, Sources};
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
@@ -123,7 +128,7 @@ pub mod __macro_support {
     #[cfg(feature = "sync")]
     pub use crate::repo::{rows, rows_dyn};
     pub use crate::row::Row;
-    pub use crate::scope::{Free, Merge, Merged};
+    pub use crate::scope::{Free, InJoin, Merge, Merged};
     #[cfg(feature = "sync")]
     pub use crate::sync::Portal as SyncPortal;
     pub use crate::tx::TxOptions;
@@ -174,12 +179,15 @@ pub use expr::{
     CastTarget, Expr, ExprOps, IntoCondition, IntoExpr, IntoOperand, JsonPath, bind, json,
 };
 pub use fetch::Batch;
+pub use filter::{Filter, JoinFilter};
 pub use join::{
     Admits, At, Fwd, Has, Inner, IntoJoined, JoinBuilder, JoinCondition, JoinOnto, JoinPart,
     JoinTo, Joined, Left, OffsetRow, Opt, PartOf, PendingJoin, Plain, Referenced, RefersTo, Rel,
     Rev, Source, Sources, Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
+pub use order::Order;
+pub use page::Page;
 pub use pool::{PoolStatus, Pooled};
 pub use query::{AffectedResult, Expect, Output, Query, QueryResult, RowsResult, Upserted};
 #[cfg(all(feature = "dynamic", feature = "async"))]
@@ -198,8 +206,8 @@ pub use varchar::{TooLong, VarChar};
 pub mod prelude {
     pub use crate::exec::ExecuteRows as _;
     pub use crate::{
-        Column, Entity, Expr, ExprOps, FromRow, Insertable, IntoExpr, Json, JsonKind, Query,
-        Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get, insert, raw, select,
-        update,
+        Column, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr, Json, JsonKind, Page,
+        Query, Relation, Scalar, Updatable, Upserted, bind, delete, excluded, get, insert, raw,
+        select, update,
     };
 }

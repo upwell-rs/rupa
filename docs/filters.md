@@ -1,0 +1,152 @@
+# Filters and pagination
+
+Search screens take a handful of criteria, most of them optional. Each set
+criterion adds a condition and each unset one adds nothing. `#[derive(Filter)]`
+turns a struct of criteria into that condition, typed against the entity's
+columns. An `Option` field is optional; a plain field is required and always
+adds its condition, for criteria every search has, such as the tenant.
+
+## Deriving a filter
+
+```rust
+use rupa::prelude::*;
+
+#[derive(Debug, Default, Filter)]
+#[filter(entity = Book)]
+pub struct BookFilter {
+    #[filter(eq = Book::shelf_id)]                // required: always applied
+    pub shelf: i64,
+    #[filter(eq = Book::author_id)]
+    pub author: Option<i64>,
+    #[filter(ilike = title)]                      // a field of `Book`
+    pub title: Option<String>,
+    #[filter(is_in = status)]                     // empty list: no condition
+    pub statuses: Option<Vec<Status>>,
+    #[filter(is_in = tag, empty = match_none)]    // empty list: no row
+    pub tags: Option<Vec<String>>,
+    #[filter(is_null = retired_at)]               // Some(true): IS NULL
+    pub in_print: Option<bool>,
+    #[filter(with = published_in)]                // any condition
+    pub year: Option<i32>,
+    #[filter(flatten)]                            // a nested filter
+    pub pages: PageRange,
+}
+
+fn published_in(year: &i32) -> Expr<bool, Book> {
+    Book::YEAR.eq(*year)
+}
+```
+
+`#[filter(entity = E)]` names the entity, and every field names its operator.
+Nothing is inferred from field names.
+
+| Operator | Condition | Field type |
+|---|---|---|
+| `eq`, `ne`, `lt`, `lte`, `gt`, `gte` | `column op value` | `T` comparable with the column, or `Option<T>` |
+| `like`, `ilike` | `column LIKE value`, case-insensitive for `ilike` | `String`, or `Option<String>` |
+| `is_in` | `column IN (..)` | `impl IntoIterator` of comparable values, or an `Option` of one |
+| `is_null` | `IS NULL` when `true`, `IS NOT NULL` when `false` | `bool`, or `Option<bool>` |
+| `with = path::to::fn` | what `fn(&T) -> impl IntoExpr<bool>` returns | `T`, or `Option<T>` |
+| `flatten` | the nested filter's condition | a filter, or an `Option` of one |
+
+The column is written `Entity::field`, or just `field` for a field of the
+filter's entity. A plain field always adds its condition; an `Option` field
+adds it only when set. A value of the wrong type, an unknown column and a
+missing operator are compile errors. `ilike` is
+`rupa-dsl-std`'s `ilike`: native `ILIKE` on PostgreSQL, `LOWER(..) LIKE
+LOWER(..)` elsewhere.
+
+### Empty lists
+
+An empty `is_in` list on an `Option` field is treated as absent by default, so
+a search form with no status ticked shows every status. On a required (plain)
+field an empty list matches no row by default (`IN ()` is rendered as
+`FALSE`), as a list that restricts should, such as the ids a user may see.
+`empty = match_none` and `empty = absent` choose either rule explicitly on
+either kind of field.
+
+### What an empty filter is
+
+The conditions of the required and set fields are ANDed in field order. A
+filter with no required field and no field set is no condition: `TRUE`, which every builder leaves out of the `WHERE`
+clause. `AND` treats it as its identity and `OR` with it is `TRUE`, so an
+empty filter ORed with another condition matches every row. That is the same
+as an empty `AND`. An empty filter in a `delete` or `update` matches every
+row.
+
+## Using a filter
+
+A filter over one entity is a boolean expression of that entity
+(`&BookFilter: IntoExpr<bool>`), so every statement takes it:
+
+```rust
+let books = select::<Book>().filter(&filter).order_by(Book::ID.asc()).all();
+let either = select::<Book>().filter(filter.condition().or(Book::FEATURED.eq(true)));
+let maybe = select::<Book>().filter_opt(search.then(|| Book::TITLE.like(pattern)));
+```
+
+`filter_opt(None)` adds nothing, and `filter_opt(Some(c))` is `filter(c)`.
+
+In `#[query]`, a `$parameter` used as a whole condition is a filter. It is
+borrowed and ANDed with the rest:
+
+```rust
+#[query(filter = $filter && published == true, order_by = id)]
+fn search(filter: &BookFilter) -> Vec<Book>;
+```
+
+## Filters over joins
+
+A field may read a joined entity's column (`#[filter(eq = Author::name)]`).
+Such a filter is a join filter: it implements only `JoinFilter`, and it works
+only where every entity it reads is joined. A filter used without the join it
+needs is a compile error.
+
+```rust
+#[derive(Debug, Default, Filter)]
+#[filter(entity = Book)]
+pub struct ByAuthor {
+    #[filter(eq = Author::name)]
+    pub author_name: Option<String>,
+    #[filter(flatten)]
+    pub book: Option<BookFilter>,
+}
+
+let rows = select::<Book>()
+    .inner_join_on::<Author>(rupa::on!(Author::id == Book::author_id))
+    .filter_by(&by_author)
+    .all();
+
+#[query(inner_join = Author on Author::id == Book::author_id, filter = $filter)]
+fn by_author(filter: &ByAuthor) -> Vec<(Book, Author)>;
+```
+
+Each column is read from its entity's source in the join, found by type.
+Every derived filter is also a join filter, so a plain `BookFilter` works in a
+join of `Book` too. An entity joined twice (a self-join) is ambiguous; filter
+such a join with conditions over the source handles instead.
+
+A `with` function's condition reads its entity's columns without a source, so
+a filter with a `with` field works in a join only when its entity is the
+join's first source. A plain filter cannot flatten a join filter; derive the
+outer filter with the joined field instead.
+
+## Offset pages
+
+`Page { limit, offset }` is a `LIMIT` and an `OFFSET` taken together.
+`Page::first(20)`, `Page::number(3, 20)` (pages count from 1) and
+`page.next()` build them; `.page(page)` on a builder and `page = $p` in
+`#[query]` apply one.
+
+```rust
+let rows = select::<Book>().order_by(Book::ID.asc()).page(Page::number(3, 20)).all();
+
+#[query(filter = $filter, order_by = id, page = $page)]
+fn search(filter: &BookFilter, page: Page) -> Vec<Book>;
+```
+
+Offset pages are only stable over an `order_by` that ends in a unique key,
+and the database still reads every skipped row. `page` replaces `limit` and
+`offset`; `#[query]` refuses them together. A page with the total row count
+(`Paged<T>`) needs window functions and comes later.
+

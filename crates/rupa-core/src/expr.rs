@@ -12,7 +12,9 @@ use std::marker::PhantomData;
 use std::ops::Not;
 
 use crate::column::{Column, IsJson, JsonKind, Scalar};
-use crate::ir::{BinOp, ColumnRef, DslCall, DslFnDef, ExprNode, OrderBy, PathSeg, UnOp};
+use crate::filter::{always, is_always};
+use crate::ir::{BinOp, ColumnRef, Direction, DslCall, DslFnDef, ExprNode, PathSeg, UnOp};
+use crate::order::Order;
 use crate::scope::{Free, Merge, Merged, Unscoped};
 use crate::value::{Comparable, ScalarColumn, SqlType, Text};
 
@@ -397,25 +399,19 @@ pub trait ExprOps: Sized {
         ))
     }
 
-    /// Ascending order (`NULL`s last).
-    fn asc(self) -> OrderBy
+    /// Ascending order (`NULL`s last), over this operand's scope.
+    fn asc(self) -> Order<Self::Scope>
     where
         Base<Self::Ty>: Comparable,
     {
-        OrderBy {
-            expr: self.into_expr_node(),
-            direction: crate::ir::Direction::Asc,
-        }
+        Order::new(self.into_expr_node(), Direction::Asc)
     }
-    /// Descending order (`NULL`s first).
-    fn desc(self) -> OrderBy
+    /// Descending order (`NULL`s first), over this operand's scope.
+    fn desc(self) -> Order<Self::Scope>
     where
         Base<Self::Ty>: Comparable,
     {
-        OrderBy {
-            expr: self.into_expr_node(),
-            direction: crate::ir::Direction::Desc,
-        }
+        Order::new(self.into_expr_node(), Direction::Desc)
     }
 
     /// This operand as an expression whose scope is not tracked: see
@@ -463,19 +459,33 @@ impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
 }
 
 impl<T: ScalarColumn<Base = bool>, S> Expr<T, S> {
-    /// `self AND rhs`.
+    /// `self AND rhs`. An empty [filter](crate::filter)'s `TRUE` on either
+    /// side leaves the other.
     pub fn and<R: IntoExpr<bool>>(self, rhs: R) -> Expr<bool, Merged<S, R::Scope>>
     where
         S: Merge<R::Scope>,
     {
-        binary(BinOp::And, self.node, rhs.into_node())
+        let rhs = rhs.into_node();
+
+        match (is_always(&self.node), is_always(&rhs)) {
+            (true, _) => Expr::from_node(rhs),
+            (_, true) => Expr::from_node(self.node),
+            _ => binary(BinOp::And, self.node, rhs),
+        }
     }
-    /// `self OR rhs`.
+    /// `self OR rhs`. An empty [filter](crate::filter)'s `TRUE` on either
+    /// side makes the whole condition `TRUE`.
     pub fn or<R: IntoExpr<bool>>(self, rhs: R) -> Expr<bool, Merged<S, R::Scope>>
     where
         S: Merge<R::Scope>,
     {
-        binary(BinOp::Or, self.node, rhs.into_node())
+        let rhs = rhs.into_node();
+
+        if is_always(&self.node) || is_always(&rhs) {
+            return Expr::from_node(always());
+        }
+
+        binary(BinOp::Or, self.node, rhs)
     }
 }
 

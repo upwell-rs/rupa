@@ -83,6 +83,12 @@ typed `ConflictError` before any backend sees the statement. See
 
 - `builder`, `expr`, `column`, `join` build `Query<R>` values; `ir` is what
   they produce and what renderers and the memory backend consume.
+- `order` holds `Order<S>`, a sort key typed by the table it reads, so a
+  statement refuses another entity's column at compile time.
+- `filter` holds `Filter` and `JoinFilter`, what `#[derive(Filter)]`
+  implements: a struct of optional criteria as one condition, `TRUE` when
+  none is set, which the builders leave out of `WHERE`.
+- `page` holds `Page`, an offset page: a limit and an offset.
 - `key` holds `IdArg`, the keys by-id lookups accept: the id, or a borrowed
   form of it (`&str`, `&[u8]`, a tuple of keys). A key its id cannot hold
   refuses the query with `ResultError::Key` before it runs.

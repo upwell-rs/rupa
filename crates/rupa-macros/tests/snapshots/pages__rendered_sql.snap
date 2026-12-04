@@ -1,0 +1,7 @@
+---
+source: crates/rupa-macros/tests/pages.rs
+expression: "all.join(\"\\n---\\n\")"
+---
+SELECT "id", "score", "topic" FROM "posts" ORDER BY "id" ASC LIMIT $1 OFFSET $2
+$1 = I64(20)
+$2 = I64(20)

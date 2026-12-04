@@ -7,8 +7,9 @@ use crate::capability::CanGet;
 use crate::entity::Entity;
 use crate::expr::IntoExpr;
 use crate::fetch::{Batch, Rows};
-use crate::ir::{ColumnRef, FromClause, OrderBy, Select, Statement};
+use crate::ir::{ColumnRef, FromClause, Select, Statement};
 use crate::key::IdArg;
+use crate::order::Order;
 use crate::query::{Expect, Query, RowsResult};
 use crate::scope::Within;
 
@@ -47,9 +48,20 @@ impl<E: Entity> SelectBuilder<E> {
         self
     }
 
-    /// Adds a sort key; repeated calls sort by each in turn.
-    pub fn order_by(mut self, order: OrderBy) -> Self {
-        self.select.order_by.push(order);
+    /// Adds `cond` when it is `Some`, like [`filter`](Self::filter); `None`
+    /// adds nothing. For a condition that depends on an optional input:
+    /// `.filter_opt(title.map(|t| Book::TITLE.eq(t)))`.
+    pub fn filter_opt(self, cond: Option<impl IntoExpr<bool, Scope: Within<E>>>) -> Self {
+        match cond {
+            Some(cond) => self.filter(cond),
+            None => self,
+        }
+    }
+
+    /// Adds a sort key over the columns of `E`; repeated calls sort by each
+    /// in turn. A sort key over another table's columns fails to compile.
+    pub fn order_by<S: Within<E>>(mut self, order: Order<S>) -> Self {
+        self.select.order_by.push(order.into_ir());
         self
     }
 

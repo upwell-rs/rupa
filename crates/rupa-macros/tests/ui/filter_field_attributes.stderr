@@ -1,0 +1,11 @@
+error: name the entity the filter is for: `#[filter(entity = Type)]`
+ --> tests/ui/filter_field_attributes.rs:6:8
+  |
+6 | struct NoEntity {
+  |        ^^^^^^^^
+
+error: every field of a filter names its operator: `#[filter(eq = Entity::field)]`, or `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `like`, `ilike`, `is_in`, `is_null`, `with` or `flatten`
+  --> tests/ui/filter_field_attributes.rs:13:5
+   |
+13 |     title: Option<String>,
+   |     ^^^^^

@@ -125,14 +125,16 @@ pub use rupa_core::security::{SecureTx, SecurityContext};
 pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{
     BytesTooLong, CanDelete, CanGet, CanInsert, CanUpdateColumns, CastTarget, Column, Connection,
-    DynRepository, Dynamic, Entity, Expr, ExprOps, FromRow, IdArg, Insertable, Json, JsonKind,
-    KeyError, KeyReference, Keyed, NoKey, Query, Reference, Relation, Scalar, SqlType, Text,
-    TooLong, UniqueKey, Updatable, Upserted, Value, VarBinary, VarChar, bind, delete, excluded,
-    get, insert, json, raw, select, update,
+    DynRepository, Dynamic, Entity, Expr, ExprOps, Filter, FromRow, IdArg, Insertable, JoinFilter,
+    Json, JsonKind, KeyError, KeyReference, Keyed, NoKey, Order, Page, Query, Reference, Relation,
+    Scalar, SqlType, Text, TooLong, UniqueKey, Updatable, Upserted, Value, VarBinary, VarChar,
+    bind, delete, excluded, get, insert, json, raw, select, update,
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};
-pub use rupa_macros::{Entity, Insertable, Joined, Updatable, on, query, repository, table};
+pub use rupa_macros::{
+    Entity, Filter, Insertable, Joined, Updatable, on, query, repository, table,
+};
 
 /// Blocking execution (feature `sync`): executors, transactions, pools and
 /// advisory locks whose methods return their result directly.
@@ -218,7 +220,7 @@ pub mod prelude {
     pub use rupa_core::prelude::*;
     pub use rupa_core::tx::TxOptions;
     pub use rupa_core::{Connection, DbConfig};
-    pub use rupa_macros::{Entity, Insertable, Joined, Updatable, on, query, repository};
+    pub use rupa_macros::{Entity, Filter, Insertable, Joined, Updatable, on, query, repository};
     #[cfg(feature = "migrations")]
     #[allow(
         unused_imports,
