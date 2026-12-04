@@ -1,32 +1,75 @@
 //! Durations in configuration: a number of milliseconds, or `"500ms"`,
 //! `"5s"`, `"2m"`, `"1h"`; `"off"` (or null) for none.
 
-use std::time::Duration;
+use std::num::ParseFloatError;
+use std::time::{Duration, TryFromFloatSecsError};
 
 use serde::{Deserialize, Deserializer, Serializer, de};
 
 // Durations
 // ---------------------------------------------------------------------------
 
+/// Text [`parse_duration`] cannot read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum DurationError {
+    /// The text does not start with a number.
+    #[error("invalid duration `{text}`: {source}")]
+    Number {
+        /// The text, trimmed.
+        text: String,
+        /// Why the number was refused.
+        #[source]
+        source: ParseFloatError,
+    },
+    /// The unit is not `ms`, `s`, `m`, `min` or `h`.
+    #[error("unknown duration unit `{unit}` in `{text}`")]
+    Unit {
+        /// The text, trimmed.
+        text: String,
+        /// The unit, as written.
+        unit: String,
+    },
+    /// The number is negative, or too large for a [`Duration`].
+    #[error("invalid duration `{text}`: {source}")]
+    Range {
+        /// The text, trimmed.
+        text: String,
+        /// Why the number does not fit.
+        #[source]
+        source: TryFromFloatSecsError,
+    },
+}
+
 /// Parses a duration: a number of milliseconds, or a number with a unit
 /// (`ms`, `s`, `m`, `h`), e.g. `"250ms"`, `"30s"`, `"1.5s"`, `"10m"`.
-pub fn parse_duration(s: &str) -> Result<Duration, String> {
+pub fn parse_duration(s: &str) -> Result<Duration, DurationError> {
     let s = s.trim();
     let split = s
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(s.len());
     let (number, unit) = s.split_at(split);
-    let number: f64 = number
-        .parse()
-        .map_err(|_| format!("invalid duration `{s}`"))?;
+    let number: f64 = number.parse().map_err(|source| DurationError::Number {
+        text: s.to_owned(),
+        source,
+    })?;
     let seconds = match unit.trim() {
         "" | "ms" => number / 1000.0,
         "s" => number,
         "m" | "min" => number * 60.0,
         "h" => number * 3600.0,
-        other => return Err(format!("unknown duration unit `{other}` in `{s}`")),
+        other => {
+            return Err(DurationError::Unit {
+                text: s.to_owned(),
+                unit: other.to_owned(),
+            });
+        }
     };
-    Duration::try_from_secs_f64(seconds).map_err(|e| format!("invalid duration `{s}`: {e}"))
+
+    Duration::try_from_secs_f64(seconds).map_err(|source| DurationError::Range {
+        text: s.to_owned(),
+        source,
+    })
 }
 
 /// Formats a duration the way [`parse_duration`] reads it.

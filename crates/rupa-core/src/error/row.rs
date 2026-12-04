@@ -3,13 +3,14 @@
 use std::borrow::Cow;
 use std::error::Error as StdError;
 use std::fmt;
-use std::sync::Arc;
 
+use super::Shared;
 use crate::value::SqlType;
 
 /// The error a driver's library read a column with, shared so that
-/// [`RowError`] stays `Clone`.
-pub type RowSource = Arc<dyn StdError + Send + Sync>;
+/// [`RowError`] stays `Clone`; [`source`](StdError::source) returns that
+/// error itself.
+pub type RowSource = Shared<dyn StdError + Send + Sync>;
 
 /// A driver could not produce a value from a row.
 ///
@@ -127,7 +128,7 @@ impl RowError {
             index,
             want,
             found: found.into(),
-            source: Some(Arc::new(source)),
+            source: Some(RowSource::erase(source)),
         }
     }
 
@@ -141,7 +142,7 @@ impl RowError {
         RowError::Read {
             index,
             want,
-            source: Arc::new(source),
+            source: RowSource::erase(source),
         }
     }
 

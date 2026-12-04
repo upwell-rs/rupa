@@ -87,7 +87,12 @@ fn malformed_bytes_are_invalid_with_the_parsers_reason() {
             if reason.is::<serde_json::Error>()),
         "{not_json:?}"
     );
-    assert!(not_json.source().is_some(), "the reason is the source");
+    assert!(
+        not_json
+            .source()
+            .is_some_and(|source| source.is::<serde_json::Error>()),
+        "the parser's own error is the source"
+    );
 }
 
 /// A date the protocol sends that the calendar has no day for is invalid,

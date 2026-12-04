@@ -1,5 +1,8 @@
 //! The backend's error type.
 
+use std::io;
+
+use rupa_core::error::Shared;
 use rupa_core::exec::ExecError;
 use rupa_core::ir::{AggregateFn, SourceId, TableRef};
 use rupa_core::{
@@ -65,9 +68,10 @@ pub enum MemoryError {
     #[error(transparent)]
     Result(#[from] ResultError),
     /// A timed advisory-lock wait could not start its timer thread (the
-    /// OS refused one); nothing was taken.
+    /// OS refused one); nothing was taken. The OS error is the source,
+    /// shared so that the error stays `Clone`.
     #[error("could not start the advisory-lock timer thread: {0}")]
-    LockTimer(String),
+    LockTimer(#[source] Shared<io::Error>),
     /// A write inside a read-only transaction.
     #[error("cannot write in a read-only transaction")]
     ReadOnly,

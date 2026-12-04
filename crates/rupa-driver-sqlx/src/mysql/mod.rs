@@ -18,8 +18,6 @@
 #[cfg(feature = "pool")]
 mod pool;
 
-use std::sync::Arc;
-
 #[cfg(feature = "chrono")]
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use rupa_core::{RowError, RowSource, SqlType, Value};
@@ -279,7 +277,7 @@ fn scalar(cell: Cell, want: SqlType) -> Result<Option<Value>, RowSource> {
 
 /// `e`, as the reason a value was refused.
 fn reason(e: impl std::error::Error + Send + Sync + 'static) -> RowSource {
-    Arc::new(e)
+    RowSource::erase(e)
 }
 
 #[cfg(test)]

@@ -27,9 +27,9 @@ pub(super) enum Layout<'a> {
 /// Dependencies on other crates remain allowed: they are explicit Cargo
 /// dependencies rather than evolving application modules reached by accident.
 pub(super) fn check(logical: &str, source: &str, layout: Layout<'_>) -> Result<(), Error> {
-    let file = syn::parse_file(source).map_err(|e| Error::Parse {
+    let file = syn::parse_file(source).map_err(|error| Error::Parse {
         path: logical.to_owned(),
-        message: e.to_string(),
+        source: error,
     })?;
     let depth = match layout {
         Layout::File => 0,

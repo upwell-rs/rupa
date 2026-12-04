@@ -189,7 +189,7 @@ impl<const N: usize> ScalarColumn for VarChar<N> {
 
     fn from_value(v: Value) -> Result<Self, DecodeError> {
         match v {
-            Value::Text(text) => Self::new(text).map_err(|e| DecodeError::new(e.to_string())),
+            Value::Text(text) => Self::new(text).map_err(DecodeError::from),
             other => Err(DecodeError::type_mismatch(SqlType::Text, &other)),
         }
     }

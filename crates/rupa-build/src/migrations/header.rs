@@ -28,9 +28,9 @@ impl Split<'_> {
             .frontmatter
             .map(|yaml| Frontmatter::parse(&yaml))
             .transpose()
-            .map_err(|error| Error::Frontmatter {
+            .map_err(|source| Error::Frontmatter {
                 path: path.to_path_buf(),
-                message: error.to_string(),
+                source: Box::new(source),
             })?;
 
         Ok(Header {

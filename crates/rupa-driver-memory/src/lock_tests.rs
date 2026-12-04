@@ -443,3 +443,19 @@ mod asynchronous {
         pollster::block_on(held.unlock()).expect("released");
     }
 }
+
+#[test]
+fn a_timer_thread_failure_keeps_the_os_error() {
+    let refused = std::io::Error::from(std::io::ErrorKind::OutOfMemory);
+
+    let error = MemoryError::LockTimer(rupa_core::error::Shared::new(refused));
+    let source = std::error::Error::source(&error)
+        .and_then(|source| source.downcast_ref::<std::io::Error>())
+        .map(std::io::Error::kind);
+
+    assert_eq!(source, Some(std::io::ErrorKind::OutOfMemory));
+    assert_eq!(
+        error.to_string(),
+        "could not start the advisory-lock timer thread: out of memory"
+    );
+}

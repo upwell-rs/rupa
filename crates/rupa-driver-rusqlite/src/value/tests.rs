@@ -65,7 +65,12 @@ fn malformed_text_is_invalid_with_the_parsers_reason() {
             if reason.is::<serde_json::Error>()),
         "{not_json:?}"
     );
-    assert!(not_json.source().is_some(), "the reason is the source");
+    assert!(
+        not_json
+            .source()
+            .is_some_and(|source| source.is::<serde_json::Error>()),
+        "the parser's own error is the source"
+    );
 }
 
 /// Text that is no date is invalid, without a reason.

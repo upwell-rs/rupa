@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::SqliteUrlError;
 use crate::exec::ExecError;
 
 /// A driver error that classifies itself, as drivers do.
@@ -135,7 +136,7 @@ fn connect_and_dsl_errors_convert() {
             key: crate::lock::LockNamespace::new("connect").key(1),
         },
     )));
-    let bad_url = DatabaseError::from(ConnectError::InvalidUrl("nope".into()));
+    let bad_url = DatabaseError::from(ConnectError::invalid_url(SqliteUrlError::MissingPath));
     let dsl = DatabaseError::from(DslError::Other("no lowering".into()));
 
     assert_eq!(refused.kind(), ErrorKind::Connection(ConnectionKind::Any));
@@ -162,7 +163,7 @@ fn connect_errors_have_a_known_outcome() {
             scheme: "oracle".into(),
             available: vec!["sqlite (sqlite)".into()],
         },
-        ConnectError::InvalidUrl("nope".into()),
+        ConnectError::invalid_url(SqliteUrlError::MissingPath),
         ConnectError::InvalidOption {
             key: "max_size".into(),
             message: "not a number".into(),
@@ -249,5 +250,25 @@ fn a_pool_checkout_error_says_why_it_failed() {
     assert_eq!(
         crate::pool::CheckoutError::kind_of(&unknown),
         ErrorKind::Connection(ConnectionKind::Any)
+    );
+}
+
+#[test]
+fn connect_errors_keep_the_parsers_error_as_their_source() {
+    let url = ConnectError::invalid_url(SqliteUrlError::MissingPath);
+    let option = ConnectError::invalid_option_value("busy_timeout", SqliteUrlError::MissingPath);
+
+    for error in [&url, &option] {
+        let source = StdError::source(error).and_then(|s| s.downcast_ref::<SqliteUrlError>());
+
+        assert_eq!(source, Some(&SqliteUrlError::MissingPath), "{error}");
+    }
+
+    assert_eq!(
+        url.to_string(),
+        "invalid database URL: missing database path (use `sqlite::memory:` for memory)"
+    );
+    assert!(
+        matches!(&option, ConnectError::InvalidOptionValue { key, .. } if key == "busy_timeout")
     );
 }

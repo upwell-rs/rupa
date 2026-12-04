@@ -128,23 +128,19 @@ impl Registry {
                     name: name.to_owned(),
                     available: self.available(),
                 })?;
-            if let Some(scheme) = &scheme
-                && !driver.schemes().contains(&scheme.as_str())
-            {
-                return Err(ConnectError::InvalidUrl(format!(
-                    "driver `{name}` does not accept `{scheme}:` URLs (it accepts: {})",
-                    driver.schemes().join(", ")
-                )));
+            if let Some(scheme) = scheme.filter(|s| !driver.schemes().contains(&s.as_str())) {
+                return Err(ConnectError::SchemeNotAccepted {
+                    driver: name.to_owned(),
+                    scheme,
+                    accepted: driver.schemes(),
+                });
             }
 
             return Ok(driver);
         }
 
-        let scheme = scheme.ok_or_else(|| {
-            ConnectError::InvalidUrl(format!(
-                "`{}` has no scheme (expected e.g. `postgres://..` or `sqlite:..`)",
-                config.redacted_url()
-            ))
+        let scheme = scheme.ok_or_else(|| ConnectError::MissingScheme {
+            url: config.redacted_url(),
         })?;
         self.drivers()
             .find(|d| d.schemes().contains(&scheme.as_str()))

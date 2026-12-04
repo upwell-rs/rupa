@@ -1,6 +1,7 @@
 //! Untyped options of third-party drivers.
 
 use std::collections::BTreeMap;
+use std::error::Error as StdError;
 use std::time::Duration;
 
 use crate::config::{DriverConfig, parse_duration};
@@ -46,26 +47,38 @@ impl<'a> DriverOptions<'a> {
 
     /// Takes a boolean option (`true`/`false`/`on`/`off`/`1`/`0`).
     pub fn bool(&mut self, key: &str) -> Result<Option<bool>, ConnectError> {
-        self.parse(key, |v| match v.trim().to_ascii_lowercase().as_str() {
-            "true" | "on" | "1" | "yes" => Ok(true),
-            "false" | "off" | "0" | "no" => Ok(false),
-            other => Err(format!("expected a boolean, got `{other}`")),
+        let Some(value) = self.string(key) else {
+            return Ok(None);
+        };
+        let value = value.trim();
+        let is_one_of = |words: [&str; 4]| words.iter().any(|w| value.eq_ignore_ascii_case(w));
+
+        if is_one_of(["true", "on", "1", "yes"]) {
+            return Ok(Some(true));
+        }
+
+        if is_one_of(["false", "off", "0", "no"]) {
+            return Ok(Some(false));
+        }
+
+        Err(ConnectError::InvalidOption {
+            key: key.to_owned(),
+            message: format!("expected a boolean, got `{value}`"),
         })
     }
 
-    /// Takes an option and parses it with `parse`.
-    pub fn parse<T>(
+    /// Takes an option and parses it with `parse`, whose error becomes the
+    /// [`ConnectError::InvalidOptionValue`] source.
+    pub fn parse<T, E>(
         &mut self,
         key: &str,
-        parse: impl FnOnce(&str) -> Result<T, String>,
-    ) -> Result<Option<T>, ConnectError> {
+        parse: impl FnOnce(&str) -> Result<T, E>,
+    ) -> Result<Option<T>, ConnectError>
+    where
+        E: StdError + Send + Sync + 'static,
+    {
         self.string(key)
-            .map(|v| {
-                parse(v).map_err(|message| ConnectError::InvalidOption {
-                    key: key.to_owned(),
-                    message,
-                })
-            })
+            .map(|v| parse(v).map_err(|source| ConnectError::invalid_option_value(key, source)))
             .transpose()
     }
 

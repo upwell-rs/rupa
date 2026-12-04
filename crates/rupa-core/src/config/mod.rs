@@ -73,9 +73,11 @@ use serde::de::{self, Deserializer};
 use serde::ser::{SerializeMap, Serializer};
 use serde::{Deserialize, Serialize};
 
-pub use driver::DriverConfig;
-pub use duration::{format_duration, parse_duration};
-pub use options::{MySqlOptions, OpenMode, PostgresOptions, SqliteOptions, SqliteTarget};
+pub use driver::{DriverConfig, DriverOptionsError};
+pub use duration::{DurationError, format_duration, parse_duration};
+pub use options::{
+    MySqlOptions, OpenMode, PostgresOptions, SqliteOptions, SqliteTarget, SqliteUrlError,
+};
 pub use pool::PoolConfig;
 pub use secret::{redact_url, url_passwords};
 

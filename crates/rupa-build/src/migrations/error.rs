@@ -39,12 +39,13 @@ pub enum Error {
     )]
     MixedKinds(String),
     /// The `rupa:` frontmatter is not valid YAML for the known settings.
-    #[error("{path}: invalid `rupa:` frontmatter: {message}")]
+    #[error("{path}: invalid `rupa:` frontmatter: {source}")]
     Frontmatter {
         /// The offending source.
         path: PathBuf,
-        /// The YAML parser's message.
-        message: String,
+        /// The YAML parser's error, boxed to keep the error small.
+        #[source]
+        source: Box<serde_saphyr::Error>,
     },
     /// A helper file of a directory migration declares frontmatter, which
     /// only the migration root (`mod.rs`) may do.
@@ -97,12 +98,13 @@ pub enum Error {
     #[error("{0} contains no migrations")]
     Empty(PathBuf),
     /// A Rust migration does not parse.
-    #[error("{path}: {message}")]
+    #[error("{path}: {source}")]
     Parse {
         /// Logical path of the source.
         path: String,
-        /// The parser's message.
-        message: String,
+        /// The parser's error.
+        #[source]
+        source: syn::Error,
     },
     /// A Rust migration reaches outside its own files.
     #[error("{path}: {violation}")]

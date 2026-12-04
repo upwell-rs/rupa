@@ -249,9 +249,7 @@ impl<T: JsonColumn> Codec<T> for JsonCodec<T> {
     }
     fn decode(v: Value) -> Result<T, DecodeError> {
         match v {
-            Value::Json(j) => {
-                serde_json::from_value(j).map_err(|e| DecodeError::new(e.to_string()))
-            }
+            Value::Json(j) => serde_json::from_value(j).map_err(DecodeError::from),
             other => Err(DecodeError::type_mismatch(SqlType::Json, &other)),
         }
     }

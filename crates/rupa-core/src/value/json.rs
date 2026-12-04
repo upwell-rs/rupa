@@ -83,7 +83,7 @@ impl<T: JsonColumn> ScalarColumn for Json<T> {
         match v {
             Value::Json(json) => serde_json::from_value(json)
                 .map(Self)
-                .map_err(|e| DecodeError::new(e.to_string())),
+                .map_err(DecodeError::from),
             other => Err(DecodeError::type_mismatch(SqlType::Json, &other)),
         }
     }
