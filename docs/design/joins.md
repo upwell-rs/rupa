@@ -126,7 +126,7 @@ let rows: Vec<(User, Option<Order>)> = select::<User>()
   position (`Has`, `PartOf`, `JoinOnto`) grow with N²: `Has` went from 54
   impls at 10 sources to 135 at 16. Row tuples longer than 12 elements get
   no `Debug` or `PartialEq` from std, so a wide join reads better into a
-  `#[derive(Joined)]` struct.
+  `#[derive(Model)]`.
 - **Closures.** The `on`/`filter`/`order_by` closures receive the source
   handles. A self-join gets two different handles of the same entity
   (`Src<User, 0>`, `Src<User, 1>`), so `manager.col(..)` and

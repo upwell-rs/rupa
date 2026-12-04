@@ -1,5 +1,5 @@
 //! Joins at the limit: 16 sources, through declared relations, `on!` and a
-//! `#[derive(Joined)]` struct, rendered and run on the memory backend.
+//! `#[derive(Model)]`, rendered and run on the memory backend.
 
 use rupa::Postgres;
 use rupa::prelude::*;
@@ -45,8 +45,27 @@ links! {
     L15 "l15" -> L14;
 }
 
-/// Fields of the first and the last two sources of a 16-source join.
-#[derive(Debug, PartialEq, Joined)]
+/// Fields of the first and the last two sources of a 16-source join: every
+/// link but the last through its declared relation, the last on a condition.
+#[derive(Debug, PartialEq, Model)]
+#[model(
+    entity = L0,
+    inner_join = L1,
+    inner_join = L2,
+    inner_join = L3,
+    inner_join = L4,
+    inner_join = L5,
+    inner_join = L6,
+    inner_join = L7,
+    inner_join = L8,
+    inner_join = L9,
+    inner_join = L10,
+    inner_join = L11,
+    inner_join = L12,
+    inner_join = L13,
+    inner_join = L14,
+    left_join = L15 on L15::prev_id == L14::id,
+)]
 pub struct Ends {
     #[from(L0::id)]
     first: i64,
@@ -206,18 +225,16 @@ fn a_sixteen_source_join_decodes_tuples() {
 }
 
 #[test]
-fn a_sixteen_source_join_decodes_a_joined_struct_and_filters_the_last_source() {
+fn a_sixteen_source_model_decodes_and_filters_the_last_source() {
     let db = db();
 
-    let all = chain()
-        .order_by(|(first, ..)| first.col(L0::ID).asc())
-        .into::<Ends>()
+    let all = select::<Ends>()
+        .order_by(|e| e.first.asc())
         .all()
         .execute(&db)
         .expect("run");
-    let last = chain()
-        .filter(|(.., last)| last.col(L15::ID).eq(1))
-        .into::<Ends>()
+    let last = select::<Ends>()
+        .filter(|e| e.last.eq(1))
         .one()
         .execute(&db)
         .expect("run");

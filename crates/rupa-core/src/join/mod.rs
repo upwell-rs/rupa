@@ -23,7 +23,7 @@
 //! Rows decode into tuples: each element is an entity, or `Option<E>` for a
 //! left-joined one, which is `None` when the join found no match. Rows of
 //! more than 12 sources are tuples std gives no `Debug` or `PartialEq`;
-//! decode wide joins into a `#[derive(Joined)]` struct instead.
+//! read wide joins through a `#[derive(Model)]` instead.
 //!
 //! A join has at most 16 sources: the first table and 15 joins. Rust has no
 //! variadic generics, so the source and row tuples get impls per length,
