@@ -109,6 +109,34 @@ pub struct ReviewTotals {
     worst: Option<i32>,
 }
 
+/// A review with its item's name, through a global join on a condition
+/// and its alias, and the item again, joined on a condition through the
+/// field.
+#[derive(Debug, Clone, PartialEq, rupa::Model)]
+#[model(entity = Review, inner_join = Item as product on product::id == item_id)]
+pub struct ReviewOn {
+    id: i64,
+    #[from(product::name)]
+    product_name: String,
+    #[inner_join(on = item::id == item_id && !(item::name is_null))]
+    item: ItemBrief,
+}
+
+#[rupa::query(filter = product::name == $name && item::id > 0, order_by = id desc)]
+fn reviews_named(name: &str) -> Vec<ReviewOn>;
+
+#[rupa::query(having = reviews > 0, order_by = reviews desc)]
+fn reviewed_items() -> Vec<ItemReviews>;
+
+#[rupa::query(
+    filter = item::name != "cherry",
+    order_by = item::id,
+    order_by = id,
+    after = $after,
+    limit = 1
+)]
+fn good_reviews(after: Option<&Cursor>) -> CursorPage<ReviewOf>;
+
 fn brief(id: i64) -> ItemBrief {
     let item = item(id);
 
@@ -428,4 +456,38 @@ pub async fn case_model_aggregate_pages<E: Executor>(e: &E) {
         ),
         "{error:?}"
     );
+}
+
+/// Joins on conditions, and `#[query]`s that take the model from their
+/// return type: filters through alias paths, `having` over aggregate
+/// fields, and a cursor page.
+pub async fn case_model_queries<E: Executor>(e: &E) {
+    seed(e).await;
+
+    let rows = reviews_named("apple").execute(e).await.unwrap();
+
+    assert_eq!(
+        rows,
+        [11, 10].map(|id| ReviewOn {
+            id,
+            product_name: "apple".into(),
+            item: brief(1),
+        })
+    );
+
+    let rows = reviewed_items().execute(e).await.unwrap();
+    let counts: Vec<_> = rows.iter().map(|i| (i.id, i.reviews)).collect();
+
+    assert_eq!(counts, [(1, 2), (3, 1)]);
+
+    let first = good_reviews(None).execute(e).await.unwrap();
+    let ids: Vec<_> = first.items.iter().map(|r| r.id).collect();
+
+    assert_eq!(ids, [10]);
+
+    let cursor = first.next.expect("a next page");
+    let second = good_reviews(Some(&cursor)).execute(e).await.unwrap();
+    let ids: Vec<_> = second.items.iter().map(|r| r.id).collect();
+
+    assert_eq!(ids, [11]);
 }

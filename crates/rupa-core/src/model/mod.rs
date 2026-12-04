@@ -31,6 +31,7 @@
 mod aggregate;
 mod column;
 mod plan;
+mod query;
 mod select;
 #[cfg(test)]
 mod tests;
@@ -41,7 +42,9 @@ pub use aggregate::ModelAggregate;
 pub use aggregate::aggregate_field;
 pub use column::ModelColumn;
 #[doc(hidden)]
-pub use plan::{Plan, from_source, onto, onto_via, present};
+pub use plan::{Plan, from_source, join_on, onto, onto_via, present};
+#[doc(hidden)]
+pub use query::{QueryFilter, QueryHaving};
 pub use select::ModelSelect;
 pub use traits::Model;
 #[doc(hidden)]

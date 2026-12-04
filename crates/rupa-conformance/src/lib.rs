@@ -338,6 +338,7 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_model_pages,
         case_model_aggregates,
         case_model_aggregate_pages,
+        case_model_queries,
     );
 }
 

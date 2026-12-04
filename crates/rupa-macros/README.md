@@ -50,7 +50,13 @@ one of its fields, in one `SELECT`; `select::<Model>()` builds it, and its
 closures read the model's handles (`|o| o.customer.name.eq("Ada")`).
 Aggregate fields (`#[count]`, `#[sum(Line::qty)]`, ..) group the select by
 the keys of the tables its other fields read, or by its `#[group_by]`
-fields, and `having` takes them.
+fields, and `having` takes them. A join may be `on` a condition, whose
+paths walk the model's aliases (`boss::id`) or name a table by type, and
+`#[from(alias::column)]` reads a global join's alias. A `#[query]` without `entity = ..`
+reads the model its return type names (`-> Vec<Summary>`): a path through
+its joins (`customer::manager::name`) lowers to field accesses on the
+handle structs, so rustc reports a misspelled step, and `having` takes the
+model's aggregate fields.
 
 Several `#[id]` fields (up to four) make a composite key: `Entity::Id` is the
 tuple of their types in field order, and `get`, keyed writes and by-id

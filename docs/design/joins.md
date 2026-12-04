@@ -395,6 +395,24 @@ let rows = select::<OrderSummary>()
       #[sum(Line::qty)] items: Option<i64>,
   }
   ```
+- **Join conditions lower to field accesses.** `on <condition>` on a
+  global join and `on = <condition>` on a joined field read a plain field
+  as a base column. A path whose first segment is one of the model's
+  aliases (a global join's `as name`, or a joined field's name) walks the
+  model's handles, so `boss::id` is `<Model as Part>::fields(..).boss.id`,
+  which rustc checks. Any other path is a table among the base and the
+  global joins, found by type as `#[from(Table::col)]` finds it. The
+  macro compares a path only with the aliases its own input declares,
+  never with other items. `#[from(alias::col)]` reads the global join of
+  that alias.
+- **`#[query]` takes the model from its return type.** Without
+  `entity = ..`, `select::<T>()` is built for the return type, entity or
+  model. Hidden traits (`QueryFilter`, `QueryHaving`, and the row traits
+  `RowsOf`, `SortRows`, `FinishRows`) give both builders the same calls,
+  so the macro doesn't need to know which it has. A path
+  (`customer::manager::name`) lowers to field accesses on the model's
+  handles, and `having` takes its aggregate fields; on an entity's rows
+  `having` is an unsatisfied `QueryHaving`.
 
 ## `#[query]` (phase 2)
 

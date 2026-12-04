@@ -1,0 +1,14 @@
+error[E0277]: `having` groups the rows, and `SelectBuilder<User>` reads rows of an entity
+ --> tests/ui/query_having_unnamed_entity_rows.rs:7:1
+  |
+7 | #[query(having = id > 1)]
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^ a `having` condition without groups
+  |
+  = help: the trait `rupa::__macro_support::QueryHaving<_>` is not implemented for `SelectBuilder<User>`
+  = note: return a `#[derive(Model)]` struct with aggregate fields (`#[count]`, `#[sum(..)]`, ..), whose `having` reads them
+help: the trait `rupa::__macro_support::QueryHaving<rupa::Expr<bool, S>>` is implemented for `ModelSelect<M>`
+ --> $WORKSPACE/crates/rupa-core/src/model/query.rs
+  |
+  | impl<M: Part, S: WithinJoinGroup<M::Base>> QueryHaving<Expr<bool, S>> for ModelSelect<M> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: this error originates in the attribute macro `query` (in Nightly builds, run with -Z macro-backtrace for more info)

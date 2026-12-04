@@ -1,0 +1,40 @@
+error: a model's join condition takes no parameters; compare columns, or columns with literals
+  --> tests/ui/model_on_refused.rs:13:66
+   |
+13 | pub struct Named { name: String, #[left_join(on = boss::name == $name)] boss: Option<Brief> }
+   |                                                                  ^^^^
+
+error: a field joins `via = Entity::relation` or `on = <condition>`, not both
+  --> tests/ui/model_on_refused.rs:21:67
+   |
+21 | pub struct Both { name: String, #[inner_join(via = User::manager, on = boss::id == manager_id)] boss: Brief }
+   |                                                                   ^^
+
+error[E0277]: this join condition reads columns of `Agg<InJoin>` without a source handle
+  --> tests/ui/model_on_refused.rs:15:10
+   |
+15 | #[derive(Model)]
+   |          ^^^^^ an expression over `Agg<InJoin>`
+16 | #[model(entity = User, inner_join = User as peer on count(peer::id) > 1)]
+   |                                                                     - required by a bound introduced by this call
+   |
+   = help: the trait `WithinJoin<User>` is not implemented for `Agg<InJoin>`
+   = note: take the columns of a join through its source handles (`|(a, b)| b.col(..)`); a plain column names the first source, `User`; an aggregate (`Agg<..>`) is a condition on groups, which `having` takes
+help: the following other types implement trait `WithinJoin<E>`
+  --> $WORKSPACE/crates/rupa-core/src/scope.rs
+   |
+   | impl<E: Relation> WithinJoin<E> for InJoin {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoin`
+   |
+   | impl<E: Relation> WithinJoin<E> for Free {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::rupa_core::Free`
+   |
+   | impl<E: Relation> WithinJoin<E> for Unscoped {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Unscoped`
+note: required by a bound in `rupa::__macro_support::join_on`
+  --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
+   |
+   | pub fn join_on<M, C>(cond: C) -> ExprNode
+...
+   |     C: IntoExpr<bool, Scope: WithinJoin<M::Base>>,
+   |                              ^^^^^^^^^^^^^^^^^^^ required by this bound in `join_on`

@@ -390,3 +390,135 @@ fn an_aggregate_row_decodes_by_position() {
 
     assert_eq!(OrderTotals::from_row(&row).expect("totals"), expected);
 }
+
+#[query(
+    filter = customer::manager::name == $boss && qty > 2,
+    order_by = customer::name,
+    order_by = when desc,
+    limit = 10
+)]
+fn summaries_under(boss: &str) -> Vec<Summary>;
+
+#[query(filter = order::id == $order)]
+fn lines_of(order: i64) -> Vec<LineOf>;
+
+#[query(filter = id > 1, having = lines > 2 && !(items is_null), order_by = lines desc)]
+fn busy_orders() -> Vec<OrderTotals>;
+
+#[test]
+fn a_query_reads_the_model_its_return_type_names() {
+    assert_eq!(
+        sql(&summaries_under("Ada")),
+        sql(&select::<Summary>()
+            .filter(|s| s.customer.manager.name.eq("Ada").and(s.qty.gt(2)))
+            .order_by(|s| s.customer.name.asc())
+            .order_by(|s| s.when.desc())
+            .limit(10)
+            .all())
+    );
+    assert_eq!(
+        sql(&lines_of(7)),
+        sql(&select::<LineOf>().filter(|l| l.order.id.eq(7_i64)).all())
+    );
+}
+
+#[test]
+fn a_query_groups_a_model_with_aggregates() {
+    let text = sql(&busy_orders());
+
+    assert!(
+        text.ends_with(concat!(
+            r#"WHERE "t0"."id" > $1 GROUP BY "t0"."id" "#,
+            r#"HAVING COUNT("t1"."id") > $2 AND NOT (CAST(SUM("t1"."qty") AS bigint) IS NULL) "#,
+            r#"ORDER BY COUNT("t1"."id") DESC"#
+        )),
+        "{text}"
+    );
+}
+
+#[query(order_by = customer::name, order_by = id, page = $page)]
+fn summary_pages(page: Page) -> Paged<Summary>;
+
+#[query(order_by = customer::name, order_by = id, after = $after, limit = 2)]
+fn summaries_after(after: Option<&Cursor>) -> CursorPage<Summary>;
+
+#[test]
+fn a_query_pages_a_model() {
+    assert_eq!(
+        sql(&summary_pages(Page::new(2, 10))),
+        sql(&select::<Summary>()
+            .order_by(|s| s.customer.name.asc())
+            .order_by(|s| s.id.asc())
+            .page(Page::new(2, 10))
+            .paged())
+    );
+    assert_eq!(
+        sql(&summaries_after(None)),
+        sql(&select::<Summary>()
+            .order_by(|s| s.customer.name.asc())
+            .order_by(|s| s.id.asc())
+            .limit(2)
+            .cursor_page())
+    );
+}
+
+/// An order with its buyer, joined on a condition through the alias that
+/// `#[from(buyer::name)]` reads.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = Order, inner_join = User as buyer on buyer::id == user_id)]
+pub struct Bought {
+    id: i64,
+    #[from(buyer::name)]
+    buyer_name: String,
+}
+
+/// A line with its order, joined on a condition naming the order's table.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = Line, left_join = Order on Order::id == order_id && Order::placed > 0)]
+pub struct LineAt {
+    qty: i32,
+    #[max(Order::placed)]
+    latest: Option<i64>,
+}
+
+/// A user with their manager, joined on a condition through the field.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = User)]
+pub struct Boss {
+    name: String,
+    #[left_join(on = boss::id == manager_id)]
+    boss: Option<Brief>,
+}
+
+#[query(filter = buyer::name == $name)]
+fn bought_by(name: &str) -> Vec<Bought>;
+
+#[test]
+fn joins_on_a_condition() {
+    assert_eq!(
+        sql(&select::<Bought>().all()),
+        concat!(
+            r#"SELECT "t0"."id", "t1"."name" FROM "orders" AS "t0" "#,
+            r#"INNER JOIN "users" AS "t1" ON "t1"."id" = "t0"."user_id""#
+        )
+    );
+    assert_eq!(
+        sql(&select::<LineAt>().all()),
+        concat!(
+            r#"SELECT "t0"."qty", MAX("t1"."placed") FROM "lines" AS "t0" "#,
+            r#"LEFT JOIN "orders" AS "t1" ON "t1"."id" = "t0"."order_id" AND "t1"."placed" > $1 "#,
+            r#"GROUP BY "t0"."id""#
+        )
+    );
+    assert_eq!(
+        sql(&select::<Boss>().all()),
+        concat!(
+            r#"SELECT "t0"."name", "t1"."id", "t1"."id", "t1"."name" FROM "users" AS "t0" "#,
+            r#"LEFT JOIN "users" AS "t1" ON "t1"."id" = "t0"."manager_id""#
+        )
+    );
+    assert_eq!(
+        sql(&bought_by("Ada")),
+        sql(&select::<Bought>().filter(|b| b.buyer.name.eq("Ada")).all())
+    );
+}

@@ -7,13 +7,15 @@
 //! receive, so the same code serves a model read on its own and one nested
 //! in another.
 
+use std::collections::BTreeSet;
+
 use proc_macro2::{Literal, TokenStream};
 use quote::{quote, quote_spanned};
+use syn::Type;
 use syn::spanned::Spanned;
-use syn::{Path, Type};
 
-use crate::model::{handles_ident, option_inner};
-use crate::query::{JoinKind, JoinOn, JoinSpec, respan};
+use crate::model::{const_ident, handles_ident, option_inner};
+use crate::query::{Ctx, Fields, JoinKind, JoinOn, JoinSpec, ModelScope, respan};
 
 use super::parse::{FieldKind, ModelField, ReadModel};
 
@@ -27,10 +29,11 @@ struct Emitted {
     sources: Vec<TokenStream>,
     widths: Vec<TokenStream>,
     presence: Vec<TokenStream>,
+    consts: Vec<TokenStream>,
 }
 
 impl ReadModel {
-    pub(super) fn expand(&self) -> TokenStream {
+    pub(super) fn expand(&self) -> syn::Result<TokenStream> {
         let Self {
             ident,
             vis,
@@ -44,14 +47,14 @@ impl ReadModel {
         );
         let mut out = Emitted::default();
 
-        self.globals(&mut out);
+        self.globals(&mut out)?;
 
         let first = Literal::u16_unsuffixed(self.first_field_source());
         let mut offset = quote!(0usize);
         let mut start = quote!(#first);
 
         for field in &self.fields {
-            let width = self.field(field, &offset, &start, &mut out);
+            let width = self.field(field, &offset, &start, &mut out)?;
 
             offset = quote!(#offset + #width);
             out.widths.push(width);
@@ -71,11 +74,12 @@ impl ReadModel {
             sources,
             widths,
             presence,
+            consts,
         } = out;
         let globals = Literal::u16_unsuffixed(self.joins.len() as u16);
         let (presence_plan, present) = self.presence();
 
-        quote! {
+        Ok(quote! {
             const _: () = {
                 #[doc = #doc]
                 #[doc(hidden)]
@@ -83,6 +87,15 @@ impl ReadModel {
                 #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
                 #vis struct #handles {
                     #(#members,)*
+                }
+
+                #[allow(dead_code, reason = "generated for every field, used or not")]
+                impl #ident {
+                    #(#consts)*
+                }
+
+                impl #ms::CursorRows for #ident {
+                    const KEYS: #ms::Option<#ms::SourceKeys> = #ms::Option::None;
                 }
 
                 impl #ms::Part for #ident {
@@ -134,7 +147,7 @@ impl ReadModel {
                     }
                 }
             };
-        }
+        })
     }
 
     /// The first source of the joined fields: after the base and the
@@ -175,7 +188,7 @@ impl ReadModel {
     }
 
     /// The global joins: each one's join, and a handle field for an alias.
-    fn globals(&self, out: &mut Emitted) {
+    fn globals(&self, out: &mut Emitted) -> syn::Result<()> {
         let ms = &self.ms;
 
         for (i, join) in self.joins.iter().enumerate() {
@@ -187,11 +200,7 @@ impl ReadModel {
             } = join;
             let n = Literal::u16_unsuffixed(i as u16 + 1);
             let earlier = self.sources_before(i + 1);
-            let via = match on {
-                JoinOn::Via(rel) => Some(rel),
-                _ => None,
-            };
-            let on = relation_on(ms, &earlier, &quote!(#entity), &quote!(_), &quote!(#n), via);
+            let on = self.on(on, &earlier, &quote!(#entity), &quote!(_), &quote!(#n))?;
             let kind_tokens = join_kind(ms, *kind);
 
             out.plans.push(quote_spanned! {entity.span()=>
@@ -211,6 +220,8 @@ impl ReadModel {
                 });
             }
         }
+
+        Ok(())
     }
 
     /// One field's handle, columns and decoding; returns its width.
@@ -220,7 +231,7 @@ impl ReadModel {
         offset: &TokenStream,
         start: &TokenStream,
         out: &mut Emitted,
-    ) -> TokenStream {
+    ) -> syn::Result<TokenStream> {
         let ms = &self.ms;
         let ModelField {
             vis,
@@ -230,7 +241,7 @@ impl ReadModel {
             ..
         } = field;
 
-        match kind {
+        Ok(match kind {
             FieldKind::Base { .. } | FieldKind::From { .. } => {
                 let admits = match field.optional() {
                     true => quote!(#ms::Opt),
@@ -249,12 +260,23 @@ impl ReadModel {
                     quote_spanned!(column.span()=> <#table as #ms::Handles>::fields(#source).#column)
                 });
                 let checked = respan(ms, ty.span());
+                let base = match arg {
+                    Some(_) => quote!(base),
+                    None => quote!(_),
+                };
                 let expr = quote_spanned! {ty.span()=>
-                    |base: #ms::SourceId| -> #ms::ExprNode {
+                    |#base: #ms::SourceId| -> #ms::ExprNode {
                         #checked::aggregate_field::<#ty, _>(#checked::#function(#arg)).into_node()
                     }
                 };
 
+                let name = const_ident(ident);
+
+                out.consts.push(quote_spanned! {ident.span()=>
+                    #[doc(hidden)]
+                    #vis const #name: #ms::ModelAggregate<#ty> =
+                        #ms::ModelAggregate::new(#ms::SourceId(0), #expr);
+                });
                 out.members.push(quote_spanned! {ident.span()=>
                     #vis #ident: #ms::ModelAggregate<#ty>
                 });
@@ -272,19 +294,18 @@ impl ReadModel {
 
                 quote!(1)
             }
-            FieldKind::Join { kind, via } => {
+            FieldKind::Join { kind, on } => {
                 let part = part_type(field);
                 let optional = *kind == JoinKind::Left || field.optional();
                 let at = quote!(#ms::SourceId(base.0 + (#start)));
                 let earlier = self.sources_before(self.joins.len() + 1);
-                let on = relation_on(
-                    ms,
+                let on = self.on(
+                    on,
                     &earlier,
                     &quote!(<#part as #ms::Part>::Base),
                     &quote!(#ms::Rev),
                     start,
-                    via.as_ref(),
-                );
+                )?;
                 let kind_tokens = join_kind(ms, *kind);
                 let is_left = *kind == JoinKind::Left;
                 let presence = optional.then(|| quote!(<#part as #ms::Part>::presence(plan, #at);));
@@ -323,7 +344,7 @@ impl ReadModel {
                     quote!(<#part as #ms::Part>::WIDTH)
                 }
             }
-        }
+        })
     }
 
     /// The table, column and source of a `Base` or `From` kind; `admits`
@@ -389,6 +410,16 @@ impl ReadModel {
             });
         }
 
+        let name = const_ident(ident);
+
+        out.consts.push(quote_spanned! {ident.span()=>
+            #[doc(hidden)]
+            #vis const #name: #ms::ModelColumn<#ty> = {
+                let base = #ms::SourceId(0);
+
+                #ms::ModelColumn::new(#source, #handle.column_ref())
+            };
+        });
         out.members.push(quote_spanned! {ident.span()=>
             #vis #ident: #ms::ModelColumn<#ty>
         });
@@ -401,6 +432,63 @@ impl ReadModel {
         out.reads.push(quote_spanned! {ty.span()=>
             #ident: #ms::ReadAs::<#ty>::read_as(&#handle, row, at + #offset)?
         });
+    }
+
+    /// The condition joining `entity`, source `n`, onto the `earlier`
+    /// sources: the one written (`on`), or through the one declared
+    /// relation, or the one `via` names. `direction` is `Rev` for a joined
+    /// field, which is to-one: the earlier source holds the reference. A
+    /// global join takes either (`_`).
+    fn on(
+        &self,
+        on: &JoinOn,
+        earlier: &TokenStream,
+        entity: &TokenStream,
+        direction: &TokenStream,
+        n: &TokenStream,
+    ) -> syn::Result<TokenStream> {
+        let ms = &self.ms;
+
+        Ok(match on {
+            JoinOn::Expr(cond) => {
+                let ident = &self.ident;
+                let mut ctx = Ctx {
+                    ms,
+                    fields: Fields::Model(self.scope()),
+                    params: None,
+                    used: BTreeSet::new(),
+                    output: None,
+                    paths: false,
+                };
+                let span = cond.span();
+                let cond = ctx.cond(cond)?;
+                let checked = respan(ms, span);
+
+                quote_spanned!(span=> #checked::join_on::<#ident, _>(#cond))
+            }
+            JoinOn::Via(rel) => quote_spanned! {rel.span()=>
+                #ms::onto_via::<#earlier, #entity, _, #direction, _>(#rel(), #n)
+            },
+            JoinOn::Inferred => quote!(#ms::onto::<#earlier, #entity, _, #direction, _>(#n)),
+        })
+    }
+
+    /// What a join condition's names read: the base, the global joins,
+    /// and the aliases (the global joins' and the joined fields').
+    fn scope(&self) -> ModelScope<'_> {
+        let globals = self.joins.iter().filter_map(|join| join.alias.as_ref());
+        let fields = self
+            .fields
+            .iter()
+            .filter(|field| matches!(field.kind, FieldKind::Join { .. }))
+            .map(|field| &field.ident);
+
+        ModelScope {
+            model: &self.ident,
+            base: &self.base,
+            rows: self.rows(),
+            aliases: globals.chain(fields).collect(),
+        }
     }
 
     /// The presence columns: the base's key, then those of each source
@@ -469,25 +557,5 @@ fn join_kind(ms: &TokenStream, kind: JoinKind) -> TokenStream {
     match kind {
         JoinKind::Inner => quote!(#ms::JoinKind::Inner),
         JoinKind::Left => quote!(#ms::JoinKind::Left),
-    }
-}
-
-/// The condition joining `entity`, source `n`, onto the `earlier` sources:
-/// through the one declared relation, or the one `via` names. `direction`
-/// is `Rev` for a joined field, which is to-one: the earlier source holds
-/// the reference. A global join takes either (`_`).
-fn relation_on(
-    ms: &TokenStream,
-    earlier: &TokenStream,
-    entity: &TokenStream,
-    direction: &TokenStream,
-    n: &TokenStream,
-    via: Option<&Path>,
-) -> TokenStream {
-    match via {
-        Some(rel) => {
-            quote_spanned!(rel.span()=> #ms::onto_via::<#earlier, #entity, _, #direction, _>(#rel(), #n))
-        }
-        None => quote!(#ms::onto::<#earlier, #entity, _, #direction, _>(#n)),
     }
 }
