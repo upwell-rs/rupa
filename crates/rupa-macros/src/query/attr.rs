@@ -143,7 +143,8 @@ pub struct QueryAttr {
     pub returning: bool,
     pub filter: Option<Expr>,
     /// `having = ..`: a condition on the groups; the rows are then a
-    /// `#[derive(Aggregate)]` struct, one per group.
+    /// `#[derive(Model)]` with aggregate fields, one per group, or groups
+    /// counted (`count`) or tested (`bool`).
     pub having: Option<Expr>,
     /// `count`: the query returns the number of matching rows, an `i64`.
     pub count: Option<Span>,

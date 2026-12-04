@@ -1,0 +1,82 @@
+error[E0283]: type annotations needed
+  --> tests/ui/model_from_source.rs:10:30
+   |
+10 | pub struct Unpinned { #[from(User::name)] name: String }
+   |                              ^^^^ cannot infer type
+   |
+   = note: multiple `impl`s satisfying `_: Admits<Plain>` found in the `rupa_core` crate:
+           - impl Admits<Plain> for rupa::rupa_core::Inner;
+           - impl Admits<Plain> for rupa::rupa_core::join::NoSlot;
+note: required by a bound in `rupa::__macro_support::from_source`
+  --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
+   |
+   | pub const fn from_source<T, E, I, N, F>() -> u16
+...
+   |     N: Admits<F>,
+   |        ^^^^^^^^^ required by this bound in `from_source`
+
+error[E0283]: type annotations needed
+ --> tests/ui/model_from_source.rs:8:10
+  |
+8 | #[derive(Model)]
+  |          ^^^^^ cannot infer type
+  |
+  = note: multiple `impl`s satisfying `(User, Option<User>): PartOf<User, _, _>` found in the `rupa_core` crate:
+          - impl<E, R0> PartOf<E, At<1>, rupa::rupa_core::Left> for (R0, Option<E>);
+          - impl<E, R1> PartOf<E, At<0>, rupa::rupa_core::Inner> for (E, R1);
+note: required by a bound in `rupa::__macro_support::from_source`
+ --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
+  |
+  | pub const fn from_source<T, E, I, N, F>() -> u16
+  | where
+  |     T: PartOf<E, I, N>,
+  |        ^^^^^^^^^^^^^^^ required by this bound in `from_source`
+  = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: a field from a left-joined entity must be an `Option`
+  --> tests/ui/model_from_source.rs:15:31
+   |
+15 | pub struct NotOption { #[from(User::name, source = 1)] boss_name: String }
+   |                               ^^^^ the trait `Admits<Plain>` is not implemented for `rupa::rupa_core::Left`
+   |
+   = note: the entity's columns are `NULL` when the left join finds no match
+help: the trait `Admits<Plain>` is not implemented for `rupa::rupa_core::Left`
+      but trait `Admits<Opt>` is implemented for it
+  --> $WORKSPACE/crates/rupa-core/src/join/merged.rs
+   |
+   | impl Admits<Opt> for Left {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Opt`, found `Plain`
+note: required by a bound in `rupa::__macro_support::from_source`
+  --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
+   |
+   | pub const fn from_source<T, E, I, N, F>() -> u16
+...
+   |     N: Admits<F>,
+   |        ^^^^^^^^^ required by this bound in `from_source`
+
+error[E0277]: `User` is not a source here
+  --> tests/ui/model_from_source.rs:18:10
+   |
+18 | #[derive(Model)]
+   |          ^^^^^ the trait `PartOf<User, At<2>, _>` is not implemented for `(User, Option<User>)`
+   |
+   = note: a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)
+   = help: the following other types implement trait `PartOf<E, I, N>`:
+             `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(E, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(R0, E)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
+             `(R0, Option<E>)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
+             `(E, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+           and $N others
+note: required by a bound in `rupa::__macro_support::from_source`
+  --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
+   |
+   | pub const fn from_source<T, E, I, N, F>() -> u16
+   | where
+   |     T: PartOf<E, I, N>,
+   |        ^^^^^^^^^^^^^^^ required by this bound in `from_source`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)

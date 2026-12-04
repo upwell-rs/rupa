@@ -520,6 +520,26 @@ pub struct Boss {
     boss: Option<Brief>,
 }
 
+/// A user and their manager's name: `User` is the base and a global
+/// join, so each field pins the source it reads.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = User, left_join = User as boss on boss::id == manager_id)]
+pub struct Reports {
+    #[from(User::name, source = 0)]
+    name: String,
+    #[from(User::name, source = 1)]
+    boss_name: Option<String>,
+}
+
+/// [`Reports`], reading the join through its alias.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = User, left_join = User as boss on boss::id == manager_id)]
+pub struct ReportsByAlias {
+    name: String,
+    #[from(boss::name)]
+    boss_name: Option<String>,
+}
+
 /// A DSL function named as a parameter of the generated `Part::plan`.
 #[rupa::dsl::function]
 pub fn left(s: rupa::dsl::Expr<String>) -> rupa::dsl::Expr<String> {
@@ -591,4 +611,70 @@ fn a_join_condition_calls_a_function_named_as_a_generated_parameter() {
             r#"AND lower("t1"."name") = lower("t0"."name")"#
         )
     );
+}
+
+#[query(
+    filter = Order::reviewed_by is_null && Order::placed > $after && Line::qty > 1,
+    order_by = Order::placed desc
+)]
+fn unreviewed_after(after: i64) -> Vec<Summary>;
+
+#[query(filter = User::name == $name, order_by = User::id)]
+fn users_named(name: &str) -> Vec<User>;
+
+#[test]
+fn a_query_reaches_the_base_and_the_global_joins_by_type() {
+    let text = sql(&unreviewed_after(5));
+
+    assert!(
+        text.ends_with(concat!(
+            r#"WHERE "t0"."reviewer" IS NULL AND "t0"."placed" > $1 AND "t1"."qty" > $2 "#,
+            r#"ORDER BY "t0"."placed" DESC"#
+        )),
+        "{text}"
+    );
+    assert_eq!(
+        sql(&users_named("Ada")),
+        sql(&select::<User>()
+            .filter(User::NAME.eq("Ada"))
+            .order_by(User::ID.asc())
+            .all())
+    );
+}
+
+/// A user with a manager joined on a condition that walks into the
+/// manager's own join, which comes after the manager's base.
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = User)]
+pub struct ReachesAhead {
+    name: String,
+    #[inner_join(on = boss::manager::id == manager_id)]
+    boss: Managed,
+}
+
+#[test]
+fn a_join_condition_on_a_later_source_fails_before_it_runs() {
+    let error = rupa_sql::render_query(&select::<ReachesAhead>().all(), &Postgres)
+        .expect_err("a condition on a source joined later");
+
+    assert!(
+        error
+            .to_string()
+            .contains("refers to row source 2 the statement doesn't have"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_field_pins_the_source_of_a_table_joined_twice() {
+    let pinned = sql(&select::<Reports>().all());
+
+    assert_eq!(
+        pinned,
+        concat!(
+            r#"SELECT "t0"."name", "t1"."name" FROM "users" AS "t0" "#,
+            r#"LEFT JOIN "users" AS "t1" ON "t1"."id" = "t0"."manager_id""#
+        )
+    );
+    assert_eq!(pinned, sql(&select::<ReportsByAlias>().all()));
 }

@@ -43,18 +43,19 @@ fn votes(page: Page) -> Paged<(Post, Vote)>;
 fn from_offset(skip: u64) -> Paged<Post>;
 
 /// Votes per post.
-#[derive(Debug, Clone, PartialEq, Aggregate)]
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = Vote)]
 struct VotesPerPost {
-    #[group_by(Vote::POST_ID)]
+    #[group_by(post_id)]
     post_id: i64,
     #[count]
     votes: i64,
 }
 
-#[query(entity = Vote, order_by = post_id, page = $page)]
+#[query(order_by = post_id, page = $page)]
 fn votes_per_post(page: Page) -> Paged<VotesPerPost>;
 
-#[query(entity = Vote, having = votes > 1, order_by = post_id, page = $page)]
+#[query(having = votes > 1, order_by = post_id, page = $page)]
 fn busy_posts(page: Page) -> Paged<VotesPerPost>;
 
 fn pg<R>(q: &Query<R>) -> String {
@@ -210,9 +211,8 @@ fn grouped_queries_page_their_groups() {
 
     for (page, items) in cases {
         let declared = votes_per_post(page).execute(&db).expect("a page");
-        let built = select::<Vote>()
-            .aggregate::<VotesPerPost>()
-            .order_by(VotesPerPost::POST_ID.asc())
+        let built = select::<VotesPerPost>()
+            .order_by(|v| v.post_id.asc())
             .page(page)
             .paged()
             .execute(&db)
@@ -243,15 +243,10 @@ fn grouped_counts_count_groups() {
         .order_by(Vote::POST_ID.asc())
         .limit(1)
         .count();
-    let aggregated = select::<Vote>()
-        .aggregate::<VotesPerPost>()
-        .having(VotesPerPost::VOTES.gt(1))
-        .count();
     let one_group = select::<Vote>().having(count_all().gt(1)).count();
 
     assert_eq!(keyed.execute(&db).expect("groups"), 4);
     assert_eq!(having.execute(&db).expect("groups"), 2);
-    assert_eq!(aggregated.execute(&db).expect("groups"), 2);
     assert_eq!(one_group.execute(&db).expect("groups"), 1);
 }
 

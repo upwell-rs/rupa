@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: a left-joined table needs an `#[id]` or a non-`Option` column to tell a missing row
+  --> tests/ui/model_left_join_no_presence.rs:15:10
+   |
+15 | #[derive(Model)]
+   |          ^^^^^ evaluation of `_::<impl rupa::__macro_support::Part for Note>::PRESENT` failed inside this call
+   |
+note: inside `rupa::__macro_support::presence_check::<Notes>`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: $WORKSPACE/crates/rupa-core/src/model/plan.rs
+   |
+   | /         panic!(
+   | |             "a left-joined table needs an `#[id]` or a non-`Option` column to tell a missing row"
+   | |         );
+   | |_________- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/ui/model_left_join_no_presence.rs:24:11
+   |
+24 |     note: Option<Note>,
+   |           ^^^^^^

@@ -1,5 +1,5 @@
-//! `#[derive(Aggregate)]` structs, through the builder and `#[query]`: one
-//! struct per group, `having` and `order_by` on its fields, and `count`.
+//! Models with aggregate fields, through the builder and `#[query]`: one
+//! row per group, `having` and `order_by` on its fields, and `count`.
 //!
 //! Items 1 apple, 2 banana, 3 cherry, 4 date; apple has reviews of 5 and 2
 //! stars, cherry one of 4.
@@ -8,71 +8,82 @@ use super::*;
 
 /// Reviews per item, over a left join: an item without reviews counts
 /// none and sums to `NULL`.
-#[derive(Debug, PartialEq, rupa::Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Item, left_join = Review)]
 pub struct ReviewsPerItem {
-    #[group_by(Item::NAME)]
+    #[group_by(name)]
     name: String,
-    #[count(Review::ID)]
+    #[count(Review::id)]
     reviews: i64,
-    #[sum(Review::STARS)]
+    #[sum(Review::stars)]
     stars: Option<i64>,
-    #[avg(Review::STARS)]
+    #[avg(Review::stars)]
     mean: Option<f64>,
-    #[max(Review::STARS)]
+    #[max(Review::stars)]
     best: Option<i32>,
 }
 
 /// Items per `active` flag.
-#[derive(Debug, PartialEq, rupa::Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Item)]
 pub struct ItemsPerFlag {
-    #[group_by(Item::ACTIVE)]
+    #[group_by(active)]
     active: bool,
     #[count]
     items: i64,
-    #[min(Item::QTY)]
+    #[min(qty)]
     least: Option<i32>,
 }
 
 /// Reviews per item, grouped by the item's primary key: its name and label
 /// are read as is, as the key determines them.
-#[derive(Debug, PartialEq, rupa::Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Item, left_join = Review)]
 pub struct ReviewsPerItemId {
-    #[group_by(Item::ID)]
+    #[group_by(id)]
     id: i64,
-    #[from(Item::NAME)]
     name: String,
-    #[from(Item::LABEL)]
     label: Option<String>,
-    #[count(Review::ID)]
+    #[count(Review::id)]
     reviews: i64,
 }
 
 /// Stars per reviewed item, from the reviews: grouped by the joined item's
 /// primary key, whose name it reads as is.
-#[derive(Debug, PartialEq, rupa::Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Review, inner_join = Item via Review::item)]
 pub struct StarsPerReviewedItem {
-    #[group_by(Item::ID)]
+    #[group_by(Item::id)]
     item: i64,
-    #[from(Item::NAME)]
+    #[from(Item::name)]
     name: String,
-    #[sum(Review::STARS)]
+    #[sum(stars)]
     stars: Option<i64>,
 }
 
-#[query(entity = Item, left_join = Review, order_by = name)]
+#[query(order_by = name)]
 fn reviews_per_item() -> Vec<ReviewsPerItem>;
 
-#[query(entity = Item, left_join = Review, having = reviews >= 1, order_by = name desc)]
+#[query(having = reviews >= 1, order_by = name desc)]
 fn reviewed_by_id() -> Vec<ReviewsPerItemId>;
 
-#[query(entity = Item, left_join = Review, having = reviews >= $min, order_by = stars desc)]
+#[query(having = reviews >= $min, order_by = stars desc)]
 fn reviewed(min: i64) -> Vec<ReviewsPerItem>;
 
-#[query(entity = Item, having = count() > 1)]
+#[query(having = count() > 1)]
 fn crowded_flags() -> Vec<ItemsPerFlag>;
 
-#[query(entity = Item, left_join = Review, having = reviews >= 1 && max(Review::stars) < $below, order_by = name)]
+#[query(having = reviews >= 1 && max(Review::stars) < $below, order_by = name)]
 fn reviewed_below(below: i32) -> Vec<ReviewsPerItem>;
+
+#[query(having = reviews >= 1 && min(Item::qty) > 5, order_by = name)]
+fn reviewed_and_stocked() -> Vec<ReviewsPerItem>;
+
+#[query(having = items > 1 || min(Item::qty) > 10)]
+fn crowded_or_stocked() -> Vec<ItemsPerFlag>;
+
+#[query(having = Item::qty > 3)]
+fn stocked_reviewed() -> Vec<StarsPerReviewedItem>;
 
 #[query(entity = Item, count, filter = active == true)]
 fn active_items() -> i64;
@@ -87,21 +98,17 @@ fn summary(row: &ReviewsPerItem) -> (&str, i64, Option<i64>, Option<i32>) {
 pub async fn case_aggregate_structs<E: Executor>(e: &E) {
     crate::joins::seed(e).await;
 
-    let built = select::<Item>()
-        .join::<Review>()
-        .left()
-        .aggregate::<ReviewsPerItem>()
-        .having(ReviewsPerItem::REVIEWS.ge(1))
-        .order_by(ReviewsPerItem::STARS.desc())
+    let built = select::<ReviewsPerItem>()
+        .having(|r| r.reviews.ge(1))
+        .order_by(|r| r.stars.desc())
         .all()
         .execute(e)
         .await
         .expect("built");
     let all = reviews_per_item().execute(e).await.expect("per item");
     let declared = reviewed(1).execute(e).await.expect("declared");
-    let flags = select::<Item>()
-        .aggregate::<ItemsPerFlag>()
-        .order_by(ItemsPerFlag::ACTIVE.asc())
+    let flags = select::<ItemsPerFlag>()
+        .order_by(|r| r.active.asc())
         .all()
         .execute(e)
         .await
@@ -149,44 +156,22 @@ pub async fn case_aggregate_structs<E: Executor>(e: &E) {
     assert_eq!(active, 3);
 }
 
-/// A field handle and an aggregate in one condition: through the builder,
-/// over a join's source handles and in `#[query]`; and the groups they
-/// keep, counted.
+/// Fields and aggregates in one condition: two field handles through the
+/// builder, a field and an aggregate of either table in `#[query]`; and the
+/// groups they keep.
 pub async fn case_having_mixes_fields_and_aggregates<E: Executor>(e: &E) {
     crate::joins::seed(e).await;
 
-    let built = select::<Item>()
-        .join::<Review>()
-        .left()
-        .aggregate::<ReviewsPerItem>()
-        .having(ReviewsPerItem::REVIEWS.ge(1).and(min(Item::QTY).gt(5)))
-        .order_by(ReviewsPerItem::NAME.asc())
+    let built = reviewed_and_stocked().execute(e).await.expect("built");
+    let handles = select::<ReviewsPerItem>()
+        .having(|r| r.reviews.ge(1).and(r.best.lt(5)))
+        .order_by(|r| r.name.asc())
         .all()
         .execute(e)
         .await
-        .expect("built");
-    let handles = select::<Item>()
-        .join::<Review>()
-        .left()
-        .aggregate::<ReviewsPerItem>()
-        .having_with(|(_, review)| {
-            ReviewsPerItem::REVIEWS
-                .ge(1)
-                .and(max(review.col(Review::STARS)).lt(5))
-        })
-        .order_by(ReviewsPerItem::NAME.asc())
-        .all()
-        .execute(e)
-        .await
-        .expect("over source handles");
+        .expect("over field handles");
     let declared = reviewed_below(5).execute(e).await.expect("declared");
-    let counted = select::<Item>()
-        .aggregate::<ItemsPerFlag>()
-        .having(ItemsPerFlag::ITEMS.gt(1).or(min(Item::QTY).gt(10)))
-        .count()
-        .execute(e)
-        .await
-        .expect("counted");
+    let kept = crowded_or_stocked().execute(e).await.expect("kept");
 
     assert_eq!(
         built.iter().map(summary).collect::<Vec<_>>(),
@@ -194,7 +179,7 @@ pub async fn case_having_mixes_fields_and_aggregates<E: Executor>(e: &E) {
     );
     assert_eq!(handles, built);
     assert_eq!(declared, built);
-    assert_eq!(counted, 2);
+    assert_eq!(kept.len(), 2, "{kept:?}");
 }
 
 /// Grouping by a table's whole primary key reads any column of that table,
@@ -202,31 +187,20 @@ pub async fn case_having_mixes_fields_and_aggregates<E: Executor>(e: &E) {
 pub async fn case_a_grouped_primary_key_determines_columns<E: Executor>(e: &E) {
     crate::joins::seed(e).await;
 
-    let built = select::<Item>()
-        .join::<Review>()
-        .left()
-        .aggregate::<ReviewsPerItemId>()
-        .order_by(ReviewsPerItemId::NAME.asc())
+    let built = select::<ReviewsPerItemId>()
+        .order_by(|r| r.name.asc())
         .all()
         .execute(e)
         .await
         .expect("built");
     let declared = reviewed_by_id().execute(e).await.expect("declared");
-    let joined_side = select::<Review>()
-        .join::<Item>()
-        .inner_via(Review::item())
-        .aggregate::<StarsPerReviewedItem>()
-        .order_by(StarsPerReviewedItem::NAME.desc())
+    let joined_side = select::<StarsPerReviewedItem>()
+        .order_by(|r| r.name.desc())
         .all()
         .execute(e)
         .await
         .expect("joined side");
-    let stocked_side = select::<Review>()
-        .join::<Item>()
-        .inner_via(Review::item())
-        .aggregate::<StarsPerReviewedItem>()
-        .having_with(|(_, item)| item.col(Item::QTY).gt(3))
-        .all()
+    let stocked_side = stocked_reviewed()
         .execute(e)
         .await
         .expect("having on the joined side");

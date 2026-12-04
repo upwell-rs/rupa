@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
+use syn::spanned::Spanned;
 use syn::{Ident, Type};
 
 use crate::dsl::{CmpOp, Expr};
@@ -68,8 +69,29 @@ pub struct ModelScope<'a> {
     pub base: &'a syn::Path,
     /// The rows of the base and the global joins, where a table is found.
     pub rows: TokenStream,
-    /// The global joins' aliases and the joined fields' names.
+    /// The aliases the condition reads: of the global joins and the joined
+    /// fields joined before it, and its own.
     pub aliases: Vec<&'a Ident>,
+    /// The aliases joined after it, which it can't read.
+    pub later: Vec<&'a Ident>,
+}
+
+/// Whether `path`, the qualifier of `path::column` in a `#[query]` that
+/// names no entity, walks the rows' handles (`customer::manager`): every
+/// step is a field name, which Rust spells in lower case. Otherwise it is a
+/// table (`Order`, `crate::schema::Order`), found by type among the rows'
+/// tables. Either way rustc resolves the user's tokens: a field access, or
+/// a type path.
+fn is_alias_path(path: &syn::Path) -> bool {
+    path.leading_colon.is_none()
+        && path.segments.iter().all(|segment| {
+            let name = segment.ident.to_string();
+            let name = name.strip_prefix("r#").unwrap_or(&name);
+
+            segment.arguments.is_none()
+                && !matches!(name, "crate" | "self" | "super")
+                && name.starts_with(|c: char| c.is_lowercase() || c == '_')
+        })
 }
 
 /// A source of a joined `#[query]`, in join order.
@@ -92,9 +114,9 @@ pub struct Ctx<'a> {
     /// `on!`, where `$name` is any variable in scope.
     pub params: Option<&'a [(Ident, Type)]>,
     pub used: BTreeSet<String>,
-    /// In the `having` and `order_by` of an aggregate query: the
-    /// `#[derive(Aggregate)]` struct, whose fields bare names are, and whose
-    /// aggregate calls (`count(..)`, ..) build expressions.
+    /// In the `having` and `order_by` of a grouped query: the rows, whose
+    /// fields bare names are, and whose aggregate calls (`count(..)`, ..)
+    /// build expressions.
     pub output: Option<TokenStream>,
     /// A `#[query]` that names no entity, whose rows (an entity or a
     /// `#[derive(Model)]`) are its return type's: `a::b::field` is a path
@@ -226,11 +248,22 @@ impl Ctx<'_> {
             }
             Fields::Model(scope) => {
                 let ms = respan(self.ms, field.span());
-                let aliased = entity_path.leading_colon.is_none()
-                    && entity_path
-                        .segments
-                        .first()
-                        .is_some_and(|s| scope.aliases.contains(&&s.ident));
+                let first = entity_path
+                    .segments
+                    .first()
+                    .filter(|_| entity_path.leading_colon.is_none())
+                    .map(|s| &s.ident);
+                let aliased = first.is_some_and(|first| scope.aliases.contains(&first));
+
+                if let Some(later) = first.filter(|first| scope.later.contains(first)) {
+                    return Err(syn::Error::new(
+                        later.span(),
+                        format!(
+                            "`{later}` is joined after this join; a join condition reads the base, \
+                             the sources joined before it and the one it joins"
+                        ),
+                    ));
+                }
 
                 if aliased {
                     let model = scope.model;
@@ -241,7 +274,7 @@ impl Ctx<'_> {
                     });
                 }
 
-                let rows = &scope.rows;
+                let rows = respan(&scope.rows, entity_path.span());
 
                 Ok(quote_spanned! {field.span()=>
                     <#entity_path as #ms::Handles>::fields(#ms::SourceId(const {
@@ -250,14 +283,21 @@ impl Ctx<'_> {
                     .#field
                 })
             }
-            Fields::Entity(rows)
-                if self.paths && path_key(&quote!(#rows)) != path_key(&quote!(#entity_path)) =>
-            {
+            Fields::Entity(rows) if self.paths && is_alias_path(entity_path) => {
                 let ms = respan(self.ms, field.span());
                 let steps = entity_path.segments.iter().map(|s| &s.ident);
 
                 Ok(quote_spanned! {field.span()=>
                     <#rows as #ms::Part>::fields(#ms::SourceId(0)) #(.#steps)* .#field
+                })
+            }
+            Fields::Entity(rows) if self.paths => {
+                let ms = respan(self.ms, field.span());
+
+                Ok(quote_spanned! {field.span()=>
+                    <#rows as #ms::Reach<#entity_path, _>>::reach(
+                        <#entity_path as #ms::Handles>::FIELDS.#field,
+                    )
                 })
             }
             Fields::Entity(entity) if self.output.is_some() => {

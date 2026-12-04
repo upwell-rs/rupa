@@ -190,9 +190,9 @@ it is empty, nothing matches.
 
 `total` is an `i64`, like every `COUNT` in rupa (`count()`, `#[count]`
 fields). Joins page with a total too (`Paged<(Book, Author)>`, or a
-`#[derive(Joined)]` struct), and so do grouped queries: a
-`#[derive(Aggregate)]` struct (`.aggregate::<V>().page(page).paged()`, or a
-`Paged<V>` result in `#[query]`) pages its groups. Windows run after
+`#[derive(Model)]` over a join), and so do grouped queries: a model with
+aggregate fields (`select::<M>().page(page).paged()`, or a `Paged<M>`
+result in `#[query]`) pages its groups. Windows run after
 `GROUP BY` and `HAVING`, so `COUNT(*) OVER ()` counts the groups, and the
 count past the end wraps the grouped select (`SELECT COUNT(*) FROM (..) AS
 "counted"`).
@@ -243,8 +243,8 @@ cursor.
 A join pages by cursor too. Its keys are columns of any source, and must
 fix the row of every source: a joined row is one row of each (or `NULL`s
 where a left join found none), so together those rows tell any two apart.
-A left-joined key is nullable. A `#[derive(Joined)]` struct needn't read
-its keys: a key it lacks is selected after its fields.
+A left-joined key is nullable. A `#[derive(Model)]` needn't read its keys:
+a key it lacks is selected after its fields.
 
 The keys fix a source's row when they hold its primary key or a unique key
 of `NOT NULL` columns, or when a join condition equates such a key with
@@ -289,8 +289,8 @@ let page = select::<Item>()
     .cursor_page();
 ```
 
-Groups page by cursor over the fields of their `#[derive(Aggregate)]`
-struct. The keys must fix every grouping key, as the groups' values of
+Groups page by cursor over the fields of their model, a
+`#[derive(Model)]` with aggregate fields. The keys must fix every grouping key, as the groups' values of
 those are what tells them apart. A grouping key is fixed when it is a sort
 key, or a column of a source the sort keys fix as above. For example,
 groups by a review's `item_id` and the joined item's name sort by

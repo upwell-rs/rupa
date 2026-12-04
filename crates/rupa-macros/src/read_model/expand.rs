@@ -56,6 +56,7 @@ struct Emitted {
     widths: Vec<TokenStream>,
     presence: Vec<TokenStream>,
     consts: Vec<TokenStream>,
+    checks: Vec<TokenStream>,
 }
 
 impl ReadModel {
@@ -108,9 +109,11 @@ impl ReadModel {
             widths,
             presence,
             consts,
+            checks,
         } = out;
         let globals = Literal::u16_unsuffixed(self.joins.len() as u16);
-        let (presence_plan, present) = self.presence();
+        let (presence_plan, present, present_const) = self.presence();
+        let tables = self.tables();
 
         Ok(quote! {
             const _: () = {
@@ -127,6 +130,8 @@ impl ReadModel {
                     #(#consts)*
                 }
 
+                #(#checks)*
+
                 impl #ms::CursorRows for #ident {
                     const KEYS: #ms::Option<#ms::SourceKeys> = #ms::Option::None;
                 }
@@ -134,10 +139,13 @@ impl ReadModel {
                 impl #ms::Part for #ident {
                     type Base = #table;
                     type Fields = #handles;
+                    type Tables = #tables;
+                    type Scope = #ms::InJoin;
 
                     const SOURCES: u16 = 1 + #globals #(+ #sources)*;
                     const WIDTH: usize = 0 #(+ #widths)*;
                     const PRESENCE: usize = 1 #(+ #presence)*;
+                    const PRESENT: () = #present_const;
 
                     #[allow(unused_variables, reason = "a model without fields reads no source")]
                     fn fields(#base: #ms::SourceId) -> #handles {
@@ -203,17 +211,37 @@ impl ReadModel {
         quote!((#ms::Src<#base, 0>, #(#joins,)*))
     }
 
-    /// The rows of the base and the global joins, an `Option` for a left
-    /// join: where `#[from(Table::column)]` finds its table.
-    fn rows(&self) -> TokenStream {
+    /// The rows of the base and the first `globals` global joins, an
+    /// `Option` for a left join: where `#[from(Table::column)]` (with every
+    /// global join) and a join condition find a table.
+    fn rows(&self, globals: usize) -> TokenStream {
         let ms = &self.ms;
         let base = &self.base;
-        let joins = self.joins.iter().map(|join| {
+        let joins = self.joins[..globals].iter().map(|join| {
             let entity = &join.entity;
 
             match join.kind {
                 JoinKind::Inner => quote!(#entity),
                 JoinKind::Left => quote!(#ms::Option<#entity>),
+            }
+        });
+
+        quote!((#base, #(#joins,)*))
+    }
+
+    /// The tables a `#[query]` on the model finds by type: the rows of
+    /// every global join, as [`rows`](Self::rows) has them, with `Aliased` for a global join that has an
+    /// alias, reached through it instead.
+    fn tables(&self) -> TokenStream {
+        let ms = &self.ms;
+        let base = &self.base;
+        let joins = self.joins.iter().map(|join| {
+            let entity = &join.entity;
+
+            match (&join.alias, join.kind) {
+                (Some(_), _) => quote!(#ms::Aliased),
+                (None, JoinKind::Inner) => quote!(#entity),
+                (None, JoinKind::Left) => quote!(#ms::Option<#entity>),
             }
         });
 
@@ -236,7 +264,14 @@ impl ReadModel {
             } = join;
             let n = Literal::u16_unsuffixed(i as u16 + 1);
             let earlier = self.sources_before(i + 1);
-            let on = self.on(on, &earlier, &quote!(#entity), &quote!(_), &quote!(#n))?;
+            let on = self.on(
+                on,
+                self.scope(Joining::Global(i)),
+                &earlier,
+                &quote!(#entity),
+                &quote!(_),
+                &quote!(#n),
+            )?;
             let kind_tokens = join_kind(ms, *kind);
 
             out.plans.push(quote_spanned! {entity.span()=>
@@ -344,6 +379,7 @@ impl ReadModel {
                 let earlier = self.sources_before(self.joins.len() + 1);
                 let on = self.on(
                     on,
+                    self.scope(Joining::Field(ident)),
                     &earlier,
                     &quote!(<#part as #ms::Part>::Base),
                     &quote!(#ms::Rev),
@@ -353,6 +389,12 @@ impl ReadModel {
                 let is_left = *kind == JoinKind::Left;
                 let presence =
                     optional.then(|| quote!(<#part as #ms::Part>::presence(#plan, #source);));
+
+                if optional {
+                    out.checks.push(quote_spanned! {ty.span()=>
+                        const _: () = <#part as #ms::Part>::PRESENT;
+                    });
+                }
 
                 out.members.push(quote_spanned! {ident.span()=>
                     #vis #ident: <#part as #ms::Part>::Fields
@@ -406,7 +448,7 @@ impl ReadModel {
                 column,
                 source,
             } => {
-                let (rows, base) = (self.rows(), Locals::new().base);
+                let (rows, base) = (self.rows(self.joins.len()), Locals::new().base);
                 let pin = match source {
                     Some(n) => quote_spanned!(n.span()=> #ms::At<#n>),
                     None => quote!(_),
@@ -493,6 +535,7 @@ impl ReadModel {
     fn on(
         &self,
         on: &JoinOn,
+        scope: ModelScope<'_>,
         earlier: &TokenStream,
         entity: &TokenStream,
         direction: &TokenStream,
@@ -505,7 +548,7 @@ impl ReadModel {
                 let ident = &self.ident;
                 let mut ctx = Ctx {
                     ms,
-                    fields: Fields::Model(self.scope()),
+                    fields: Fields::Model(scope),
                     params: None,
                     used: BTreeSet::new(),
                     output: None,
@@ -524,28 +567,55 @@ impl ReadModel {
         })
     }
 
-    /// What a join condition's names read: the base, the global joins,
-    /// and the aliases (the global joins' and the joined fields').
-    fn scope(&self) -> ModelScope<'_> {
-        let globals = self.joins.iter().filter_map(|join| join.alias.as_ref());
-        let fields = self
-            .fields
+    /// What the condition of the join `joining` reads: the base and the
+    /// sources joined before it, and the one it joins. A global join's
+    /// condition finds tables by type among the base and the global joins
+    /// up to its own, and reads the aliases of those; a joined field's
+    /// reads every global join, and the aliases of the global joins, the
+    /// joined fields before it and its own. The aliases joined later are
+    /// refused by name, rather than read before their join.
+    fn scope(&self, joining: Joining<'_>) -> ModelScope<'_> {
+        let (globals, fields) = match joining {
+            Joining::Global(i) => (i + 1, 0),
+            Joining::Field(ident) => (
+                self.joins.len(),
+                self.joined_fields()
+                    .position(|field| field == ident)
+                    .map_or(0, |n| n + 1),
+            ),
+        };
+        let aliases = self.joins[..globals]
             .iter()
-            .filter(|field| matches!(field.kind, FieldKind::Join { .. }))
-            .map(|field| &field.ident);
+            .filter_map(|join| join.alias.as_ref())
+            .chain(self.joined_fields().take(fields));
+        let later = self.joins[globals..]
+            .iter()
+            .filter_map(|join| join.alias.as_ref())
+            .chain(self.joined_fields().skip(fields));
 
         ModelScope {
             model: &self.ident,
             base: &self.base,
-            rows: self.rows(),
-            aliases: globals.chain(fields).collect(),
+            rows: self.rows(globals),
+            aliases: aliases.collect(),
+            later: later.collect(),
         }
+    }
+
+    /// The names of the joined fields, in field order.
+    fn joined_fields(&self) -> impl Iterator<Item = &Ident> {
+        self.fields
+            .iter()
+            .filter(|field| matches!(field.kind, FieldKind::Join { .. }))
+            .map(|field| &field.ident)
     }
 
     /// The presence columns: the base's key, then those of each source
     /// joined inner (the global joins, then the joined fields that are not
-    /// `Option`), and the check that they are all there.
-    fn presence(&self) -> (TokenStream, TokenStream) {
+    /// `Option`), the check that they are all there, and the value of
+    /// `Part::PRESENT`, which checks at compile time that each has a
+    /// presence column.
+    fn presence(&self) -> (TokenStream, TokenStream, TokenStream) {
         let ms = &self.ms;
         let table = &self.base;
         let Locals {
@@ -557,6 +627,7 @@ impl ReadModel {
         } = Locals::new();
         let mut plans = vec![quote!(#plan.presence::<#table>(#base);)];
         let mut checks = vec![quote!(#ms::present::<#table>(#row, #at))];
+        let mut evaluated = vec![quote!(#ms::presence_check::<#table>();)];
         let mut offset = quote!(1usize);
         let mut start = {
             let first = Literal::u16_unsuffixed(self.first_field_source());
@@ -570,6 +641,7 @@ impl ReadModel {
             if join.kind == JoinKind::Inner {
                 plans.push(quote!(#plan.presence::<#entity>(#ms::SourceId(#base.0 + #n));));
                 checks.push(quote!(#ms::present::<#entity>(#row, #at + #offset)));
+                evaluated.push(quote!(#ms::presence_check::<#entity>();));
                 offset = quote!(#offset + 1);
             }
         }
@@ -585,6 +657,7 @@ impl ReadModel {
 
                 plans.push(quote!(<#part as #ms::Part>::presence(#plan, #source);));
                 checks.push(quote!(<#part as #ms::Part>::present(#row, #at + #offset)));
+                evaluated.push(quote!(let () = <#part as #ms::Part>::PRESENT;));
                 offset = quote!(#offset + <#part as #ms::Part>::PRESENCE);
             }
 
@@ -596,8 +669,17 @@ impl ReadModel {
             _ => quote!(#ms::Result::Ok(#(#checks?)&&*)),
         };
 
-        (quote!(#(#plans)*), present)
+        (quote!(#(#plans)*), present, quote!({ #(#evaluated)* }))
     }
+}
+
+/// The join whose condition is being lowered.
+#[derive(Clone, Copy)]
+enum Joining<'a> {
+    /// The global join at this index, source `index + 1`.
+    Global(usize),
+    /// The joined field of this name.
+    Field(&'a Ident),
 }
 
 /// The entity or model a joined field holds: the field's type, or what

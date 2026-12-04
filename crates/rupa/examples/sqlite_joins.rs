@@ -1,4 +1,4 @@
-//! Declared relations, left joins, merged rows and SQL parameters.
+//! Declared relations, left joins, models over joins and SQL parameters.
 //!
 //! Run: `cargo run -p rupa --example sqlite_joins --features sqlite`
 
@@ -25,15 +25,16 @@ struct Book {
     title: String,
 }
 
-#[derive(Debug, PartialEq, Joined)]
+/// A book's title and its author's name: a model over the join.
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Book, inner_join = Author)]
 struct BookWithAuthor {
-    #[from(Book::title)]
     title: String,
     #[from(Author::name)]
     author: String,
 }
 
-#[rupa::query(entity = Book, inner_join = Author, filter = Author::name == $name)]
+#[rupa::query(filter = Author::name == $name)]
 fn books_by(name: &str) -> Vec<BookWithAuthor>;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -1,0 +1,42 @@
+error: `boss` is joined after this join; a join condition reads the base, the sources joined before it and the one it joins
+  --> tests/ui/model_on_later_source.rs:24:68
+   |
+24 | #[model(entity = Order, inner_join = User as buyer on buyer::id == boss::id, left_join = User as boss on boss::id == reviewer)]
+   |                                                                    ^^^^
+
+error: `second` is joined after this join; a join condition reads the base, the sources joined before it and the one it joins
+  --> tests/ui/model_on_later_source.rs:31:35
+   |
+31 |     #[left_join(on = first::id == second::id)]
+   |                                   ^^^^^^
+
+error: `early` is joined after this join; a join condition reads the base, the sources joined before it and the one it joins
+  --> tests/ui/model_on_later_source.rs:38:70
+   |
+38 | #[model(entity = User, inner_join = Order as placed on placed::id == early::id)]
+   |                                                                      ^^^^^
+
+error[E0277]: `Line` is not a source here
+  --> tests/ui/model_on_later_source.rs:20:75
+   |
+20 | #[model(entity = Order, inner_join = User on User::id == user_id && id == Line::order_id, left_join = Line)]
+   |                                                                           ^^^^ the trait `PartOf<Line, _, _>` is not implemented for `(Order, User)`
+   |
+   = note: a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)
+   = help: the following other types implement trait `PartOf<E, I, N>`:
+             `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(E, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(R0, E)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
+             `(R0, Option<E>)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
+             `(E, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+           and $N others
+note: required by a bound in `rupa::__macro_support::from_source`
+  --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
+   |
+   | pub const fn from_source<T, E, I, N, F>() -> u16
+   | where
+   |     T: PartOf<E, I, N>,
+   |        ^^^^^^^^^^^^^^^ required by this bound in `from_source`

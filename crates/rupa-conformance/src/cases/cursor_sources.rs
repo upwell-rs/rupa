@@ -1,5 +1,5 @@
 //! Keyset cursor pages over joins and groups: sort keys from any source, a
-//! left join's `NULL`s, a merged struct that doesn't read its keys, groups
+//! left join's `NULL`s, a model that doesn't read its keys, groups
 //! sorted by an aggregate, whose cursor condition goes in `HAVING`, and a
 //! child's key alone paging it joined with the parent it references.
 //!
@@ -12,22 +12,26 @@ use super::*;
 
 /// Item names and review stars, merged: neither key the pages sort by is
 /// one of its fields.
-#[derive(Debug, PartialEq, rupa::Joined)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Item, left_join = Review)]
 pub struct NamedStars {
-    #[from(Item::NAME)]
     name: String,
-    #[from(Review::STARS)]
+    #[from(Review::stars)]
     stars: Option<i32>,
 }
 
 /// Reviews per item name, over a left join.
-#[derive(Debug, PartialEq, rupa::Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Item, left_join = Review)]
 pub struct ReviewsPerName {
-    #[group_by(Item::NAME)]
+    #[group_by(name)]
     name: String,
-    #[count(Review::ID)]
+    #[count(Review::id)]
     reviews: i64,
 }
+
+#[query(order_by = Item::id desc, order_by = Review::id desc, after = $after, limit = 3)]
+fn named_stars(after: Option<&Cursor>) -> CursorPage<NamedStars>;
 
 #[query(
     entity = Item,
@@ -42,13 +46,14 @@ fn reviewed_items(after: Option<&Cursor>) -> CursorPage<(Item, Review)>;
 
 /// Reviews per item, grouped by the review's reference and the item's
 /// name, which the reference determines through the join.
-#[derive(Debug, PartialEq, rupa::Aggregate)]
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Review, inner_join = Item)]
 pub struct ReviewsPerItem {
-    #[group_by(Review::ITEM_ID)]
+    #[group_by(item_id)]
     item: i64,
-    #[group_by(Item::NAME)]
+    #[group_by(Item::name)]
     name: String,
-    #[count(Review::ID)]
+    #[count(id)]
     reviews: i64,
 }
 
@@ -62,8 +67,6 @@ pub struct ReviewsPerItem {
 fn reviews_of_items(after: Option<&Cursor>) -> CursorPage<(Review, Item)>;
 
 #[query(
-    entity = Item,
-    left_join = Review,
     having = reviews < 2,
     order_by = reviews desc,
     order_by = name,
@@ -150,25 +153,13 @@ pub async fn case_cursor_pages_over_a_join<E: Executor>(e: &E) {
     );
 }
 
-/// A merged struct pages by keys it doesn't read: they're selected after
-/// its fields.
+/// A model pages by keys it doesn't read: they're selected after its
+/// fields.
 pub async fn case_cursor_pages_of_a_merged_struct<E: Executor>(e: &E) {
     crate::joins::seed(e).await;
 
-    let named = |after: Option<&Cursor>| {
-        select::<Item>()
-            .join::<Review>()
-            .left()
-            .order_by(|(item, _)| item.col(Item::ID).desc())
-            .order_by(|(_, review)| review.col(Review::ID).desc())
-            .after(after)
-            .limit(3)
-            .into::<NamedStars>()
-            .cursor_page()
-    };
-
     assert_eq!(
-        walk(e, named, |row| (row.name.clone(), row.stars)).await,
+        walk(e, named_stars, |row| (row.name.clone(), row.stars)).await,
         [
             vec![
                 ("date".to_owned(), None),
@@ -187,22 +178,16 @@ pub async fn case_cursor_pages_over_groups<E: Executor>(e: &E) {
     crate::joins::seed(e).await;
 
     let by_reviews = |after: Option<&Cursor>| {
-        select::<Item>()
-            .join::<Review>()
-            .left()
-            .aggregate::<ReviewsPerName>()
-            .order_by(ReviewsPerName::REVIEWS.desc())
-            .order_by(ReviewsPerName::NAME.asc())
+        select::<ReviewsPerName>()
+            .order_by(|r| r.reviews.desc())
+            .order_by(|r| r.name.asc())
             .after(after)
             .limit(1)
             .cursor_page()
     };
     let by_name = |after: Option<&Cursor>| {
-        select::<Item>()
-            .join::<Review>()
-            .left()
-            .aggregate::<ReviewsPerName>()
-            .order_by(ReviewsPerName::NAME.desc())
+        select::<ReviewsPerName>()
+            .order_by(|r| r.name.desc())
             .after(after)
             .limit(3)
             .cursor_page()
@@ -266,11 +251,8 @@ pub async fn case_cursor_pages_of_a_child_by_its_key_alone<E: Executor>(e: &E) {
             .cursor_page()
     };
     let per_item = |after: Option<&Cursor>| {
-        select::<Review>()
-            .join::<Item>()
-            .inner()
-            .aggregate::<ReviewsPerItem>()
-            .order_by(ReviewsPerItem::ITEM.desc())
+        select::<ReviewsPerItem>()
+            .order_by(|r| r.item.desc())
             .after(after)
             .limit(1)
             .cursor_page()
@@ -368,11 +350,8 @@ pub async fn case_cursors_without_every_key_are_refused<E: Executor>(e: &E) {
         .execute(e)
         .await
         .expect_err("an item's key fixes none of its reviews");
-    let grouped = select::<Item>()
-        .join::<Review>()
-        .left()
-        .aggregate::<ReviewsPerName>()
-        .order_by(ReviewsPerName::REVIEWS.desc())
+    let grouped = select::<ReviewsPerName>()
+        .order_by(|r| r.reviews.desc())
         .limit(2)
         .cursor_page()
         .execute(e)

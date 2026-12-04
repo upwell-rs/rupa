@@ -90,9 +90,9 @@ Aggregates (`count`, `count_distinct`, `count_all`, `sum`, `avg`, `min`,
 `max`) are typed expressions with one result type on every backend: counts
 are `i64` (distinct from the `u64` of affected rows), integer sums
 `Option<i64>`, decimal sums `Option<Decimal<P, S>>`, averages
-`Option<f64>`. `group_by`, `having` and `column` group a select or a join;
-`.aggregate::<V>()` groups by the keys of a `#[derive(Aggregate)]` struct
-and decodes one `V` per group; `count()` of a grouped select counts its
+`Option<f64>`. `group_by`, `having` and `column` group a select or a join; a model
+with aggregate fields (`ModelSelect`) groups by the keys of what it reads
+and decodes one row per group; `count()` of a grouped select counts its
 groups, and `Paged` pages them. `Statement::check_sources` refuses an
 aggregate outside the projection, `HAVING` and `ORDER BY`, and a column a
 grouped select neither groups by, aggregates, nor determines by grouping

@@ -1,5 +1,5 @@
-error: name the first source with `entity = Type` (the rows aren't a tuple starting with it)
-  --> tests/ui/query_join_struct_needs_entity.rs:11:11
+error: name the first source with `entity = Type` (the rows aren't a tuple starting with it); a `#[derive(Model)]` declares its own joins, so its query names none
+  --> tests/ui/query_join_struct_needs_entity.rs:13:11
    |
-11 | fn f() -> Vec<V>;
+13 | fn f() -> Vec<V>;
    |           ^^^

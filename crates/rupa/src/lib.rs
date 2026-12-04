@@ -137,9 +137,7 @@ pub use rupa_core::{
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};
-pub use rupa_macros::{
-    Aggregate, Entity, Filter, Insertable, Joined, Model, Updatable, on, query, repository, table,
-};
+pub use rupa_macros::{Entity, Filter, Insertable, Model, Updatable, on, query, repository, table};
 
 /// Blocking execution (feature `sync`): executors, transactions, pools and
 /// advisory locks whose methods return their result directly.
@@ -225,9 +223,7 @@ pub mod prelude {
     pub use rupa_core::prelude::*;
     pub use rupa_core::tx::TxOptions;
     pub use rupa_core::{Connection, DbConfig};
-    pub use rupa_macros::{
-        Aggregate, Entity, Filter, Insertable, Joined, Model, Updatable, on, query, repository,
-    };
+    pub use rupa_macros::{Entity, Filter, Insertable, Model, Updatable, on, query, repository};
     #[cfg(feature = "migrations")]
     #[allow(
         unused_imports,

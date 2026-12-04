@@ -1,0 +1,134 @@
+error[E0277]: `Line` is not a source here
+  --> tests/ui/query_model_table_by_type.rs:24:24
+   |
+24 | fn not_joined() -> Vec<Bought>;
+   |                        ^^^^^^ the trait `PartOf<Line, _, _>` is not implemented for `(Order, rupa::__macro_support::Aliased)`
+   |
+   = note: a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)
+   = help: the following other types implement trait `PartOf<E, I, N>`:
+             `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(E, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(R0, E)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
+             `(R0, Option<E>)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
+             `(E, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+           and $N others
+   = note: required for `Bought` to implement `rupa::__macro_support::Reach<Line, (_, _)>`
+
+error[E0277]: `Line` is not a source here
+  --> tests/ui/query_model_table_by_type.rs:23:24
+   |
+23 | #[query(filter = Line::id == 1)]
+   |                        ^^ the trait `PartOf<Line, _, _>` is not implemented for `(Order, rupa::__macro_support::Aliased)`
+   |
+   = note: a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)
+   = help: the following other types implement trait `PartOf<E, I, N>`:
+             `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(E, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(R0, E)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
+             `(R0, Option<E>)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
+             `(E, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+           and $N others
+   = note: required for `Bought` to implement `rupa::__macro_support::Reach<Line, (_, _)>`
+
+error[E0277]: `User` is not a source here
+  --> tests/ui/query_model_table_by_type.rs:27:21
+   |
+27 | fn aliased() -> Vec<Bought>;
+   |                     ^^^^^^ the trait `PartOf<User, _, _>` is not implemented for `(Order, rupa::__macro_support::Aliased)`
+   |
+   = note: a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)
+   = help: the following other types implement trait `PartOf<E, I, N>`:
+             `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(E, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(R0, E)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
+             `(R0, Option<E>)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
+             `(E, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+           and $N others
+   = note: required for `Bought` to implement `rupa::__macro_support::Reach<User, (_, _)>`
+
+error[E0277]: `User` is not a source here
+  --> tests/ui/query_model_table_by_type.rs:26:24
+   |
+26 | #[query(filter = User::name == "Ada")]
+   |                        ^^^^ the trait `PartOf<User, _, _>` is not implemented for `(Order, rupa::__macro_support::Aliased)`
+   |
+   = note: a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)
+   = help: the following other types implement trait `PartOf<E, I, N>`:
+             `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(E, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(R0, E)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
+             `(R0, Option<E>)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
+             `(E, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+           and $N others
+   = note: required for `Bought` to implement `rupa::__macro_support::Reach<User, (_, _)>`
+
+error[E0609]: no field `naem` on type `OrderFields`
+  --> tests/ui/query_model_table_by_type.rs:29:25
+   |
+29 | #[query(filter = Order::naem == "Ada")]
+   |                         ^^^^ unknown field
+   |
+   = note: available fields are: `id`, `user_id`
+
+error[E0283]: type annotations needed
+  --> tests/ui/query_model_table_by_type.rs:32:24
+   |
+32 | #[query(filter = User::name == "Ada")]
+   |                        ^^^^ cannot infer type of the type parameter `I` declared on the trait `Reach`
+33 | fn ambiguous() -> Vec<Twice>;
+   |                       ----- type must be known at this point
+   |
+   = note: multiple `impl`s satisfying `(Order, Option<User>, User): PartOf<User, _, _>` found in the `rupa_core` crate:
+           - impl<E, R0, R1> PartOf<E, At<2>, rupa::rupa_core::Inner> for (R0, R1, E);
+           - impl<E, R0, R2> PartOf<E, At<1>, rupa::rupa_core::Left> for (R0, Option<E>, R2);
+   = note: required for `Twice` to implement `rupa::__macro_support::Reach<User, (_, _)>`
+
+error[E0277]: `Order` is not a source here
+  --> tests/ui/query_model_table_by_type.rs:36:26
+   |
+36 | fn other_entity() -> Vec<User>;
+   |                          ^^^^ the trait `PartOf<Order, _, _>` is not implemented for `(User,)`
+   |
+   = note: a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)
+   = help: the following other types implement trait `PartOf<E, I, N>`:
+             `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(E, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(R0, E)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
+             `(R0, Option<E>)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
+             `(E, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+           and $N others
+   = note: required for `User` to implement `rupa::__macro_support::Reach<Order, (_, _)>`
+
+error[E0277]: `Order` is not a source here
+  --> tests/ui/query_model_table_by_type.rs:35:25
+   |
+35 | #[query(filter = Order::id == 1)]
+   |                         ^^ the trait `PartOf<Order, _, _>` is not implemented for `(User,)`
+   |
+   = note: a table named by type is the base or a table joined before it (in a model, a global join); a table joined under an alias is read through the alias (`alias::column`)
+   = help: the following other types implement trait `PartOf<E, I, N>`:
+             `(E,)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>,)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(E, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+             `(R0, E)` implements `PartOf<E, At<1>, rupa::rupa_core::Inner>`
+             `(R0, Option<E>)` implements `PartOf<E, At<1>, rupa::rupa_core::Left>`
+             `(E, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Inner>`
+             `(Option<E>, R1, R2)` implements `PartOf<E, At<0>, rupa::rupa_core::Left>`
+           and $N others
+   = note: required for `User` to implement `rupa::__macro_support::Reach<Order, (_, _)>`

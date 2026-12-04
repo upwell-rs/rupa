@@ -32,7 +32,7 @@ pub struct AsGroups<M>(PhantomData<M>);
 /// `M` is inferred.
 #[diagnostic::on_unimplemented(
     message = "a query cannot return `{Self}` rows",
-    note = "a query returns its entity, a `#[derive(Joined)]` struct over a join's sources, or a `#[derive(Aggregate)]` struct over them"
+    note = "a query returns its entity, a `#[derive(Model)]` struct, or a tuple of a join's sources"
 )]
 pub trait RowsOf<B, M> {
     /// The builder reading `Self` rows.
@@ -79,7 +79,7 @@ impl<S: Sources, R: FromRow, V: Aggregated<R, M>, M> RowsOf<JoinBuilder<S, R>, A
 #[diagnostic::on_unimplemented(
     message = "rows of `{E}` sort by their columns, not by an expression of scope `{Self}`",
     label = "a sort key of scope `{Self}`",
-    note = "an aggregate groups the rows; to sort groups by one, return a `#[derive(Aggregate)]` struct"
+    note = "an aggregate groups the rows; to sort groups by one, return a `#[derive(Model)]` struct with aggregate fields"
 )]
 pub trait RowKey<E> {}
 
@@ -94,7 +94,7 @@ impl<E: Relation> RowKey<E> for Unscoped {}
 #[diagnostic::on_unimplemented(
     message = "joined rows sort by their sources' columns, not by an expression of scope `{Self}`",
     label = "a sort key of scope `{Self}`",
-    note = "an aggregate groups the rows; to sort groups by one, return a `#[derive(Aggregate)]` struct"
+    note = "an aggregate groups the rows; to sort groups by one, return a `#[derive(Model)]` struct with aggregate fields"
 )]
 pub trait JoinRowKey<E> {}
 

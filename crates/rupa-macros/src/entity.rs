@@ -1,6 +1,6 @@
 //! `#[derive(Entity)]`: the `Relation`, `Entity` and `FromRow` impls, plus one typed
 //! column handle constant per field (`User::EMAIL`), through which `#[query]`,
-//! `on!`, `Joined` and the write-shape derives resolve columns.
+//! `on!`, `Model` and the write-shape derives resolve columns.
 //!
 //! It grants no read-by-id or write surface unless `#[entity(..)]` names a
 //! capability (`get`, `insert`, `update_columns`, `delete`).

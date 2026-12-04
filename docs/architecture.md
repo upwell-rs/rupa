@@ -744,8 +744,8 @@ cross-process mutual exclusion on PostgreSQL, MySQL and the memory backend:
 is a handle that columns are taken through, so every column names its
 source. A plain handle names the first source, so a joined entity's column
 used without its source handle is refused before the query runs (see
-`Statement::check_sources` above). Rows decode into tuples (`join/decode.rs`) or a `#[derive(Joined)]`
-struct (`join/merged.rs`). Declared relations (`#[column(references = ..)]`)
+`Statement::check_sources` above). Rows decode into tuples (`join/decode.rs`) or a
+`#[derive(Model)]` (`model/`). Declared relations (`#[column(references = ..)]`)
 let `join::<B>()` infer the condition (`join/relation.rs`). A derived
 `JoinFilter` (`filter.rs`) reads each column through the source of its
 entity, found by type (`Has<E, At<P>>`), the way `on!` does.
@@ -777,8 +777,8 @@ field reads through `<Table as Handles>::FIELDS.column`, the entity's
 generated handle struct (`{Entity}Fields`, from `column::handles`, in an
 anonymous `const _` block and so reached only as `<Table as Handles>::Fields`), so a
 misspelled column is rustc's `no field` error at the user's span, and
-`#[from(Table::column)]` finds its source with `PartOf` and `Admits`, as
-`Joined` does. The closures of `ModelSelect::filter` and `order_by`
+`#[from(Table::column)]` finds its source with `PartOf` and `Admits`
+(`join/merged.rs`). The closures of `ModelSelect::filter` and `order_by`
 receive the model's handle struct of `ModelColumn`s and nested handles,
 all in the `InJoin` scope with their source set. `ModelSelect` keeps one
 `SourceKeys` per source for `cursor_page`, so a keyset over a model that
@@ -796,7 +796,7 @@ the primary key of every source the projection reads outside an aggregate,
 or the column itself for a table without one, which `check_sources`
 accepts through functional dependence. `Keyset::of_sources` over such a
 select takes aggregate sort keys from the projection and requires every
-grouping key fixed, as `of_groups` does for `Aggregate` structs.
+grouping key fixed, as `of_groups` does for a grouped struct.
 
 ## Pages
 
@@ -832,9 +832,12 @@ migration `Context`.
 function. Their scope (`Agg<S>`) keeps them out of `filter` and out of
 another aggregate's argument at compile time. `group_by` and `having`
 (`builder/group.rs`, `join/group.rs`) fill `Select::group_by` and
-`Select::having`. `.aggregate::<V>()` (`aggregate/output.rs`) takes the keys
-and projection from a `#[derive(Aggregate)]` struct and substitutes its
-field handles (`SourceId::OUTPUT` placeholders) with the field's expression.
+`Select::having`. A model with aggregate fields (`model/aggregate.rs`)
+projects each field's expression and groups by what it reads. The older
+`.aggregate::<V>()` path (`aggregate/output.rs`), whose derive is no longer
+public, takes the keys and projection from a grouped struct and substitutes
+its field handles (`SourceId::OUTPUT` placeholders) with the field's
+expression.
 `Statement::check_sources` (`ir/grouping.rs`) refuses misplaced aggregates
 and ungrouped columns for every backend. `rupa-sql` renders the fixed
 types (`writer/expr.rs`), and the memory backend groups in

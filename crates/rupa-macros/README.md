@@ -4,7 +4,7 @@
 
 Derive and attribute macros: `#[derive(Entity)]` with its entity capabilities,
 the write-shape derives `#[derive(Insertable)]` and `#[derive(Updatable)]`,
-`#[derive(Joined)]`, `#[derive(Model)]`, `#[derive(Filter)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
+`#[derive(Model)]`, `#[derive(Filter)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
 `#[rupa::dsl::function]`. A DSL function may take type parameters with
 defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
 builder, and its one lowering runs at the defaults. The generated builder
@@ -55,8 +55,9 @@ paths walk the model's aliases (`boss::id`) or name a table by type, and
 `#[from(alias::column)]` reads a global join's alias. A `#[query]` without `entity = ..`
 reads the model its return type names (`-> Vec<Summary>`): a path through
 its joins (`customer::manager::name`) lowers to field accesses on the
-handle structs, so rustc reports a misspelled step, and `having` takes the
-model's aggregate fields.
+handle structs, so rustc reports a misspelled step, a table path
+(`Order::placed`, `Line::qty`) reads the base or a global join without an
+alias, found by type, and `having` takes the model's aggregate fields.
 
 Several `#[id]` fields (up to four) make a composite key: `Entity::Id` is the
 tuple of their types in field order, and `get`, keyed writes and by-id
@@ -184,26 +185,26 @@ used as a whole condition is such a filter, borrowed. See `docs/filters.md`.
 `order_by` must hold the primary key or a unique key of `NOT NULL` columns
 (a compile error otherwise). Over a join it must fix every
 source, holding such a key or reaching it through a join condition: a
-child's key alone fixes the parent its foreign key references. Over an
-aggregate struct it must fix every grouping key, where a key may be an
-aggregate read in `HAVING`. `after` takes no `offset` or `page`. A `Paged<T>` result
-is the page and the total of every page, read from `COUNT(*) OVER ()`: of rows, or of groups for an
-aggregate struct; without a limit it is every row from the offset on. It
-takes no `after` or `count`.
+child's key alone fixes the parent its foreign key references. Over a model
+with aggregate fields it must fix every grouping key, where a key may be an
+aggregate read in `HAVING`; a model's keys are checked when the query is
+built, before it runs. `after` takes no `offset` or `page`. A `Paged<T>`
+result is the page and the total of every page, read from
+`COUNT(*) OVER ()`: of rows, or of groups for a model with aggregate
+fields; without a limit it is every row from the offset on. It takes no
+`after` or `count`.
 
-`#[derive(Aggregate)]` declares one row per group: each field is a
-grouping key (`#[group_by(Author::NAME)]`), a column its table's grouped
-primary key determines (`#[from(Author::NAME)]` beside
-`#[group_by(Author::ID)]`), or an aggregate (`#[count]`,
-`#[count(E::COL)]`, `#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`,
-`#[min(..)]`, `#[max(..)]`), and a field whose type is not the expression's
-fails to compile. Each field gets a handle (`BooksPerAuthor::BOOKS`) that
-renders as its expression. A `#[query]` returning such a struct groups by
-it, decided by its `Aggregated` impl rather than a flag, and rows of a
-query with `having = ..` must be one; there, a bare name in `having` or
-`order_by` is a field and a call (`count(Book::id)`) an aggregate, and one
-expression may mix both. `#[query(count, filter = ..)]` returns an `i64`,
-the number of groups with `having`. See
+A `#[derive(Model)]` with aggregate fields declares one row per group:
+each field is a grouping key (`#[group_by(Author::name)]`), a column its
+table's grouped primary key determines (`#[from(Author::name)]` beside
+`#[group_by(Author::id)]`), or an aggregate (`#[count]`, `#[count(col)]`,
+`#[count_distinct(..)]`, `#[sum(..)]`, `#[avg(..)]`, `#[min(..)]`,
+`#[max(..)]`), and a field whose type is not the expression's fails to
+compile. Each field's handle renders as its expression. A `#[query]`
+returning such a model groups as the model does; there, a bare name in
+`having` or `order_by` is a field and a call (`count(Book::id)`) an
+aggregate, and one expression may mix both. `#[query(count, filter = ..)]`
+returns an `i64`, the number of groups with `having`. See
 `docs/aggregates.md`.
 
 Raw `#[query(sql = "...")]` statements use `$name` parameters outside quotes

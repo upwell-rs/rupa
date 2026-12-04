@@ -18,8 +18,8 @@
 //! (`on <expr>`), a relation (`via Entity::relation`), or neither: then the one
 //! declared relation to an earlier source. With joins, every field is written
 //! `Entity::field`, and the result is a tuple (`Vec<(User, Option<Order>)>`,
-//! whose first element is the first source) or a `#[derive(Joined)]` struct
-//! (which needs `entity = First`).
+//! whose first element is the first source). A `#[derive(Model)]` declares
+//! its own joins: its query names none, nor `entity =`.
 //!
 //! Result types: `Vec<T>`, `Option<T>`, `T` (rows of entity `T`),
 //! `CursorPage<T>` (with `after`), `Paged<T>` (of rows or, grouped, of groups), `bool`
@@ -316,7 +316,9 @@ pub(crate) fn finish(
 /// Finishes `builder`, the builder `RowsOf` gave for `row`, as a cursor
 /// page. Rows of the entity are asserted at compile time to sort by keys
 /// that hold one of its unique keys, and groups by keys that fix every
-/// grouping key.
+/// grouping key. Rows the return type names without `entity =` are an
+/// entity, checked by its own keys, or a model, whose sort keys its select
+/// checks before the query runs.
 fn cursor_page_body(
     ms: &TokenStream,
     row: &TokenStream,
@@ -327,14 +329,17 @@ fn cursor_page_body(
 ) -> TokenStream {
     let fields = attr.order_by.iter().map(|k| k.field.to_string());
     let result = &sig.result;
-    let groups = cursor_check(
-        ms,
-        &Scope::One(entity),
-        &[],
-        &quote!(<#row as #ms::FromRow>::ROW_KIND),
-        &attr.order_by,
-        sig.result_span,
-    );
+    let groups = match attr.entity {
+        Some(_) => cursor_check(
+            ms,
+            &Scope::One(entity),
+            &[],
+            &quote!(<#row as #ms::FromRow>::ROW_KIND),
+            &attr.order_by,
+            sig.result_span,
+        ),
+        None => TokenStream::new(),
+    };
 
     quote_spanned! {sig.result_span=>
         {

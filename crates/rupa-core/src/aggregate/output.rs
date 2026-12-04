@@ -25,9 +25,9 @@ use crate::scope::{Out, WithinAggregate};
 /// `#[sum(..)]`, ..). Each field has a handle (`BooksPerAuthor::BOOKS`)
 /// that `having` and `order_by` take, rendered as the field's expression.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is not a `#[derive(Aggregate)]` struct over rows of `{R}`",
+    message = "`{Self}` is not a grouped struct over rows of `{R}`",
     label = "groups decode into `{Self}`",
-    note = "a grouped query (`.aggregate::<V>()`, or `having` in `#[query]`) returns one `#[derive(Aggregate)]` struct per group, whose fields are its grouping keys and aggregates"
+    note = "a grouped query returns a `#[derive(Model)]` struct with aggregate fields (`#[count]`, `#[sum(..)]`, ..), one per group"
 )]
 pub trait Aggregated<R, M>: FromRow {
     /// The field names, in projection order; a handle names one.

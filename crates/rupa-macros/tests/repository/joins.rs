@@ -14,9 +14,10 @@ pub struct Post {
     title: String,
 }
 
-#[derive(Debug, PartialEq, Joined)]
+/// A post's title and its author's email.
+#[derive(Debug, PartialEq, Model)]
+#[model(entity = Post, inner_join = User on User::id == user_id)]
 pub struct Byline {
-    #[from(Post::title)]
     title: String,
     #[from(User::email)]
     author: String,
@@ -30,7 +31,7 @@ pub trait PostRepository: Send + Sync {
         active: bool,
     ) -> Result<Vec<(User, Option<Post>)>, rupa::DatabaseError>;
 
-    #[query(entity = Post, inner_join = User on User::id == Post::user_id, order_by = Post::id desc)]
+    #[query(order_by = Post::id desc)]
     async fn bylines(&self) -> Result<Vec<Byline>, rupa::DatabaseError>;
 }
 

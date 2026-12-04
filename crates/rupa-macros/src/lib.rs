@@ -16,7 +16,6 @@
 use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
 
-mod aggregate;
 mod capability;
 mod column;
 mod dsl;
@@ -24,7 +23,6 @@ mod dsl_fn;
 mod entity;
 mod filter;
 mod foreign_key;
-mod joined;
 mod model;
 mod on;
 mod query;
@@ -139,11 +137,17 @@ pub fn derive_updatable(input: TokenStream) -> TokenStream {
 /// a `#[derive(Model)]` struct, whose joins and aggregates the query reads
 /// as `select::<Model>()` does. A path names a field through the model's
 /// joins (`customer::manager::name`), and rustc checks each step as a
-/// field access; `having` takes the model's aggregate fields:
+/// field access. A path with a type in it names a table: the base or a
+/// global join without an alias, found by type (`Order::placed`, also a
+/// column the model has no field for; on an entity's rows, the entity's
+/// own `User::email`). `having` takes the model's aggregate fields:
 ///
 /// ```ignore
 /// #[query(filter = customer::manager::name == $boss, order_by = when desc)]
 /// fn under(boss: &str) -> Vec<Summary>;
+///
+/// #[query(filter = Order::reviewed_by is_null && Line::qty > 1)]
+/// fn unreviewed() -> Vec<Summary>;
 ///
 /// #[query(having = lines > 2, order_by = lines desc)]
 /// fn busy() -> Vec<OrderTotals>;
@@ -345,31 +349,6 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
     run(input, filter::derive)
 }
 
-/// A struct that joined rows decode into, with fields from several entities.
-///
-/// ```ignore
-/// #[derive(Joined)]
-/// struct OrderLine {
-///     #[from(Order::id)] order_id: i64,
-///     #[from(Coupon::code)] coupon: Option<String>, // left-joined: an Option
-///     #[flatten] user: User,                         // a whole entity
-/// }
-///
-/// let lines: Vec<OrderLine> = select::<Order>()
-///     .join::<User>().inner()
-///     .join::<Coupon>().left()
-///     .into::<OrderLine>()
-///     .all()
-///     .execute(&db)?;
-/// ```
-///
-/// Every field says where it comes from; nothing is matched by name. Only
-/// these columns are selected. It is read-only: not an `Entity`.
-#[proc_macro_derive(Joined, attributes(from, flatten, rupa))]
-pub fn derive_joined(input: TokenStream) -> TokenStream {
-    run(input, joined::derive)
-}
-
 /// What a query reads: a struct of columns of a base table, columns of
 /// tables joined for it, and whole entities or nested models joined to one
 /// of its fields, read in one `SELECT`.
@@ -446,6 +425,8 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 ///       #[left_join(on = boss::id == reviewer)] boss: Option<Brief>,
 ///   }
 ///   ```
+///   A condition reads the sources joined up to its own: a table or an
+///   alias joined later fails to compile.
 /// - `select::<Model>()` returns a `ModelSelect`, whose `filter`, `having`
 ///   and `order_by` closures receive the model's handles: `o.when`,
 ///   `o.customer.name`, an alias's `o.order.id`, an aggregate's `o.lines`.
@@ -478,47 +459,6 @@ pub fn derive_joined(input: TokenStream) -> TokenStream {
 )]
 pub fn derive_model(input: TokenStream) -> TokenStream {
     run(input, read_model::derive)
-}
-
-/// A struct a grouped select decodes into: one per group, each field a
-/// grouping key, an aggregate, or a column the grouped primary key of its
-/// table determines.
-///
-/// ```ignore
-/// #[derive(Aggregate)]
-/// struct BooksPerAuthor {
-///     #[group_by(Author::NAME)] author: String,
-///     #[count(Book::ID)] books: i64,
-///     #[sum(Book::PAGES)] pages: Option<i64>,
-/// }
-///
-/// let rows: Vec<BooksPerAuthor> = select::<Book>()
-///     .join::<Author>().inner()
-///     .aggregate::<BooksPerAuthor>()
-///     .having(BooksPerAuthor::BOOKS.gt(5))
-///     .order_by(BooksPerAuthor::BOOKS.desc())
-///     .all()
-///     .execute(&db)?;
-/// ```
-///
-/// Field attributes: `#[group_by(Entity::COLUMN)]`, `#[from(Entity::COLUMN)]`
-/// (read as is, not grouped by: grouping by every primary key column of its
-/// table gives each group one value of it, as PostgreSQL accepts), `#[count]`
-/// (`COUNT(*)`), `#[count(..)]`, `#[count_distinct(..)]`, `#[sum(..)]`,
-/// `#[avg(..)]`, `#[min(..)]` and `#[max(..)]`, each naming a column
-/// constant; `source = N` pins a self-joined entity's source, as on
-/// `#[derive(Joined)]`. A field's type is the aggregate's (`i64` for a
-/// count, `Option<i64>` for a sum of integers, `Option<f64>` for an
-/// average, `Option<T>` for a minimum or maximum), or the key's; another
-/// type fails to compile. Each field has a handle, its name in capitals
-/// (`BooksPerAuthor::BOOKS`), which `having` and `order_by` render as the
-/// field's expression.
-#[proc_macro_derive(
-    Aggregate,
-    attributes(group_by, from, count, count_distinct, sum, avg, min, max, rupa)
-)]
-pub fn derive_aggregate(input: TokenStream) -> TokenStream {
-    run(input, aggregate::derive)
 }
 
 /// A join condition: `on!(Order::user_id == User::id)`.

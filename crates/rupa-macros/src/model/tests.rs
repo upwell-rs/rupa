@@ -48,11 +48,14 @@ fn every_macro_names_its_crate_root() {
             name: String,
         }
     };
-    let joined: DeriveInput = syn::parse_quote! {
+    let model: DeriveInput = syn::parse_quote! {
         #[rupa(crate = my::root)]
+        #[model(entity = Label)]
         struct Line {
             #[from(Label::id)]
             id: i64,
+            #[count]
+            labels: i64,
         }
     };
     let filter: DeriveInput = syn::parse_quote! {
@@ -68,7 +71,7 @@ fn every_macro_names_its_crate_root() {
         ("Filter", crate::filter::derive(filter)),
         ("Insertable", crate::capability::insertable(entity.clone())),
         ("Updatable", crate::capability::updatable(entity)),
-        ("Joined", crate::joined::derive(joined)),
+        ("Model", crate::read_model::derive(model)),
         (
             "query",
             crate::query::query_fn(

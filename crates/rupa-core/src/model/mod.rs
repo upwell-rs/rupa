@@ -42,10 +42,10 @@ pub use aggregate::ModelAggregate;
 pub use aggregate::aggregate_field;
 pub use column::ModelColumn;
 #[doc(hidden)]
-pub use plan::{Plan, from_source, join_on, onto, onto_via, present};
+pub use plan::{Plan, from_source, join_on, onto, onto_via, presence_check, present};
 #[doc(hidden)]
-pub use query::{QueryFilter, QueryHaving};
+pub use query::{QueryFilter, QueryHaving, Reach};
 pub use select::ModelSelect;
 pub use traits::Model;
 #[doc(hidden)]
-pub use traits::{Handles, Part};
+pub use traits::{Aliased, Handles, Part};
