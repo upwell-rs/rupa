@@ -39,6 +39,7 @@ pub mod ir;
 pub mod join;
 pub mod key;
 pub mod lock;
+pub mod model;
 pub mod order;
 pub mod page;
 pub mod pool;
@@ -124,13 +125,16 @@ pub mod __macro_support {
     pub use crate::fetch::Stream;
     pub use crate::fetch::{Batch, Rows};
     pub use crate::filter::{Conditions, Filter, JoinFilter, within, within_join};
-    pub use crate::ir::{BinOp, DslFnDef, ExprNode, TableRef};
+    pub use crate::ir::{BinOp, DslFnDef, ExprNode, JoinKind, TableRef};
     pub use crate::ir::{ColumnRef, SourceId};
     pub use crate::join::{
         Admits, At, Fwd, JoinPart, JoinTo, Joined, Opt, PartOf, Plain, Referenced, RefersTo,
         RefersToKey, Rel, Rev, key_relation_on, relation_on, source_col,
     };
-    pub use crate::join::{Has, Sources};
+    pub use crate::join::{Has, Sources, Src};
+    pub use crate::model::{
+        Handles, Model, ModelColumn, ModelSelect, Part, Plan, from_source, onto, onto_via, present,
+    };
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
@@ -202,6 +206,7 @@ pub use join::{
     RefersTo, Rel, Rev, Source, Sources, Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
+pub use model::{Model, ModelColumn, ModelSelect};
 pub use order::Order;
 pub use page::{Page, Paged, PagedError};
 pub use pool::{PoolStatus, Pooled};
@@ -226,8 +231,8 @@ pub mod prelude {
     pub use crate::exec::Execute as _;
     pub use crate::{
         Column, Cursor, CursorPage, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr,
-        Json, JsonKind, Page, Paged, Query, Relation, Scalar, Updatable, Upserted, avg, bind,
-        count, count_all, count_distinct, delete, excluded, get, insert, max, min, raw, select,
-        sum, update,
+        Json, JsonKind, Model, Page, Paged, Query, Relation, Scalar, Updatable, Upserted, avg,
+        bind, count, count_all, count_distinct, delete, excluded, get, insert, max, min, raw,
+        select, sum, update,
     };
 }

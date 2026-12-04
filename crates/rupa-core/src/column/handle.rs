@@ -105,6 +105,14 @@ impl<E, T, K> Column<E, T, K> {
         self
     }
 
+    /// The same column as a handle of source `source` of a join or a
+    /// model: scope [`InJoin`]. The column keeps its table. Generated
+    /// code's; not public API.
+    #[doc(hidden)]
+    pub const fn in_source(self, source: SourceId) -> Column<InJoin, T, K> {
+        self.of_source(source).in_join()
+    }
+
     /// The same column, as a handle of a join's source: scope
     /// [`InJoin`]. The column keeps its table.
     pub(crate) const fn in_join(self) -> Column<InJoin, T, K> {

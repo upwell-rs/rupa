@@ -10,30 +10,42 @@ use crate::expr::IntoExpr;
 use crate::fetch::{Batch, Rows};
 use crate::ir::{ColumnRef, ExprNode, FromClause, Select, Statement};
 use crate::key::IdArg;
+use crate::model::Model;
 use crate::order::Order;
 use crate::query::{Expect, Query, RowsResult};
 use crate::scope::{Projected, Within};
 
 use super::{and_filter, count_param, id_filter};
 
-/// Starts a select of `E` rows (every column, in `E::COLUMNS` order).
-pub fn select<E: Entity>() -> SelectBuilder<E> {
-    SelectBuilder {
-        select: Select {
-            from: FromClause::Table(E::TABLE),
-            projection: E::COLUMNS
-                .iter()
-                .map(|c| ExprNode::Column(ColumnRef::new(c.name)))
-                .collect(),
-            filter: None,
-            group_by: Vec::new(),
-            having: None,
-            order_by: Vec::new(),
-            limit: None,
-            offset: None,
-        },
-        after: None,
-        _e: PhantomData,
+/// Starts a select of `M` rows: for an [`Entity`], every column of its
+/// table in `E::COLUMNS` order (a [`SelectBuilder`]); for a
+/// `#[derive(Model)]` struct, its columns and joins (a
+/// [`ModelSelect`](crate::model::ModelSelect)).
+pub fn select<M: Model>() -> M::Select {
+    M::select()
+}
+
+impl<E: Entity> SelectBuilder<E> {
+    /// Every row of `E`, every column in `E::COLUMNS` order: what
+    /// [`select`] starts.
+    pub(crate) fn new() -> Self {
+        Self {
+            select: Select {
+                from: FromClause::Table(E::TABLE),
+                projection: E::COLUMNS
+                    .iter()
+                    .map(|c| ExprNode::Column(ColumnRef::new(c.name)))
+                    .collect(),
+                filter: None,
+                group_by: Vec::new(),
+                having: None,
+                order_by: Vec::new(),
+                limit: None,
+                offset: None,
+            },
+            after: None,
+            _e: PhantomData,
+        }
     }
 }
 

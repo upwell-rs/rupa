@@ -89,6 +89,33 @@ pub fn handle(
     let handle = const_ident(&f.ident);
     let doc = format!("The `{name}` column.");
     let docs = &f.docs;
+    let Stored {
+        kind,
+        encoding,
+        selection,
+    } = stored(ms, owner, vis, f);
+
+    quote_spanned! {f.ident.span()=>
+        #selection
+
+        #[doc = #doc]
+        #(#docs)*
+        #[allow(dead_code, reason = "a derived handle exists for every field, used or not")]
+        #vis const #handle: #ms::Column<#owner, #ty, #kind> = #ms::Column::with_encoding_in(<#owner as #ms::Relation>::TABLE, #column, #encoding);
+    }
+}
+
+/// How a field is stored: its handle's kind, its encoding, and the
+/// constant that selects the encoding when the type alone can't tell.
+struct Stored {
+    kind: TokenStream,
+    encoding: TokenStream,
+    selection: TokenStream,
+}
+
+fn stored(ms: &TokenStream, owner: &Ident, vis: &syn::Visibility, f: &model::Field) -> Stored {
+    let (ty, name) = (&f.ty, &f.name);
+    let handle = const_ident(&f.ident);
     let scalar = (
         quote!(#ms::Scalar),
         quote!(#ms::Encoding::of::<#ms::ScalarCodec<#ty>>()),
@@ -139,13 +166,69 @@ pub fn handle(
         }
     };
 
-    quote_spanned! {f.ident.span()=>
-        #selection
+    Stored {
+        kind,
+        encoding,
+        selection,
+    }
+}
 
+/// The handle struct of `owner` (`{Owner}Fields`): one field per column,
+/// with the field's own name and span, holding the column as a source of
+/// a join or a model; and `owner`'s `Handles` impl. Emitted next to the
+/// handle constants of [`handle`], whose encoding selections it reads.
+pub fn handles(
+    ms: &TokenStream,
+    owner: &Ident,
+    vis: &syn::Visibility,
+    fields: &[model::Field],
+) -> TokenStream {
+    let name = format_ident!("{owner}Fields", span = owner.span());
+    let doc = format!(
+        "The column handles of `{owner}` as one source of a join or a model. Generated code's; not public API."
+    );
+    let members = fields.iter().map(|f| {
+        let (ident, ty) = (&f.ident, &f.ty);
+        let kind = stored(ms, owner, vis, f).kind;
+        let doc = format!("The `{}` column.", f.name);
+
+        quote_spanned! {ident.span()=>
+            #[doc = #doc]
+            pub #ident: #ms::Column<#ms::InJoin, #ty, #kind>
+        }
+    });
+    let inits = fields.iter().map(|f| {
+        let (ident, handle) = (&f.ident, const_ident(&f.ident));
+
+        quote_spanned!(ident.span()=> #ident: #owner::#handle.in_source(source))
+    });
+
+    quote! {
         #[doc = #doc]
-        #(#docs)*
-        #[allow(dead_code, reason = "a derived handle exists for every field, used or not")]
-        #vis const #handle: #ms::Column<#owner, #ty, #kind> = #ms::Column::with_encoding_in(<#owner as #ms::Relation>::TABLE, #column, #encoding);
+        #[doc(hidden)]
+        #[allow(dead_code, reason = "generated for every table, used or not")]
+        #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
+        #vis struct #name {
+            #(#members,)*
+        }
+
+        impl #name {
+            /// The handles of source `source`.
+            #[allow(dead_code, reason = "generated for every table, used or not")]
+            #vis const fn at(source: #ms::SourceId) -> Self {
+                Self { #(#inits,)* }
+            }
+        }
+
+        impl #ms::Handles for #owner {
+            type Fields = #name;
+
+            const FIELDS: #name = #name::at(#ms::SourceId(0));
+
+            fn fields(source: #ms::SourceId) -> #name {
+                #name::at(source)
+            }
+        }
     }
 }
 

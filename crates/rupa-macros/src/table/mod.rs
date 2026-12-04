@@ -229,6 +229,7 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
     }
 
     let consts = fields.iter().map(|f| column::handle(&ms, &ident, &vis, f));
+    let handles = column::handles(&ms, &ident, &vis, &fields);
     let metas = fields.iter().map(|f| column::meta(&ms, f));
     let required = column::insert_required(&ident, &vis, &fields);
     let ids = id_fields.iter().map(|f| &f.column);
@@ -269,6 +270,8 @@ pub fn table(input: TokenStream) -> syn::Result<TokenStream> {
 
             #required
         }
+
+        #handles
 
         impl #ms::Relation for #ident {
             const TABLE: #ms::TableRef = #ms::TableRef {
