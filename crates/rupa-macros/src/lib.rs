@@ -441,6 +441,35 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
 ///   `boss`'s) reads a source joined after it, and fails at run time,
 ///   before the query reaches the database, with
 ///   `RenderError::UnknownSource`.
+/// - `#[loaded]` fills a `Vec<M>` with the rows of an entity or model `M`
+///   that refer to the row (to-many), or an `Option<M>` with the one that
+///   does (a reverse to-one; more than one fails with
+///   `LoadError::TooManyChildren`). They are read by one more statement
+///   per field, after the rows: `WHERE fk IN (..)` over the distinct keys
+///   of the rows read (a row-value `IN` for a composite key), in chunks
+///   under every dialect's parameter limit. `M`'s own `#[loaded]` fields
+///   load the same way, a level at a time. Arguments: `via =
+///   Child::relation` when `M` refers to the base more than one way,
+///   `filter = <condition>` over `M`'s fields (no `$param`), `order_by =
+///   key [asc|desc]` (repeatable) and `limit = n`, at most `n` rows per
+///   parent, kept as the rows are read. The rows come in order of the
+///   relation's key, then `order_by`, then their own key; a row without
+///   any gets an empty `Vec`. Paging applies to the base rows. A model with
+///   `#[loaded]` fields can't be streamed yet, nor nested in a joined
+///   field:
+///
+///   ```ignore
+///   #[derive(Model)]
+///   #[model(entity = User)]
+///   struct Author {
+///       id: i64,
+///       name: String,
+///       #[loaded(order_by = id desc, limit = 3)]
+///       latest: Vec<Post>,
+///       #[loaded]
+///       profile: Option<Profile>,
+///   }
+///   ```
 /// - `select::<Model>()` returns a `ModelSelect`, whose `filter`, `having`
 ///   and `order_by` closures receive the model's handles: `o.when`,
 ///   `o.customer.name`, an alias's `o.order.id`, an aggregate's `o.lines`.
@@ -468,6 +497,7 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
         max,
         inner_join,
         left_join,
+        loaded,
         rupa
     )
 )]

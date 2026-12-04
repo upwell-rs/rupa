@@ -27,7 +27,7 @@ pub struct Rev;
 #[diagnostic::on_unimplemented(
     message = "`{Self}` has no declared relation to `{E}`",
     label = "no `#[column(references = ..)]` between them",
-    note = "declare one with `#[column(references = ..)]`, or give the condition: `inner_join_on` / `left_join_on`"
+    note = "declare one with `#[column(references = ..)]` on the referring column; a join can give its condition instead: `inner_join_on` / `left_join_on`, or `on = ..` on a model's joined field"
 )]
 pub trait JoinTo<E, D, R> {
     /// The `ON` condition, with `Self` as source `new` and `E` as `earlier`.

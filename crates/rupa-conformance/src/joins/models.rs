@@ -147,7 +147,7 @@ fn brief(id: i64) -> ItemBrief {
     }
 }
 
-async fn seed_labels<E: Executor>(e: &E) {
+pub(super) async fn seed_labels<E: Executor>(e: &E) {
     let label = Label {
         id: 100,
         item_id: 1,

@@ -1,0 +1,5 @@
+error: a `#[loaded]` field holds the rows that refer to this one: `Vec<M>`, or `Option<M>` when at most one does
+  --> tests/ui/model_loaded_not_vec.rs:13:47
+   |
+13 | pub struct Author { id: i64, #[loaded] posts: Post }
+   |                                               ^^^^

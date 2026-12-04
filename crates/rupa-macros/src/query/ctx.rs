@@ -124,6 +124,9 @@ pub struct Ctx<'a> {
     /// `Table::field` a table of the rows found by type, all lowered to
     /// field accesses that rustc checks.
     pub paths: bool,
+    /// Why `$name` is refused here, where nothing binds it: a model's
+    /// `#[loaded]` filter.
+    pub params_refused: Option<&'static str>,
 }
 
 /// The aggregate functions an aggregate query's `having` and `order_by`
@@ -138,6 +141,10 @@ pub(crate) fn is_aggregate(path: &syn::Path) -> bool {
 
 impl Ctx<'_> {
     pub(crate) fn param(&mut self, p: &Ident) -> syn::Result<TokenStream> {
+        if let Some(reason) = self.params_refused {
+            return Err(syn::Error::new(p.span(), reason));
+        }
+
         if let Fields::Model(_) = self.fields {
             return Err(syn::Error::new(
                 p.span(),

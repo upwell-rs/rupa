@@ -314,40 +314,7 @@ impl Parse for QueryAttr {
                 "having" => attr.having = Some(dsl::parse_expr(input)?),
                 "inner_join" => attr.joins.push(JoinSpec::parse(input, JoinKind::Inner)?),
                 "left_join" => attr.joins.push(JoinSpec::parse(input, JoinKind::Left)?),
-                "order_by" => {
-                    let fork = input.fork();
-                    let mut path = fork.call(syn::Path::parse_mod_style)?;
-                    let call = if fork.peek(syn::token::Paren) {
-                        Some(dsl::parse_expr(input)?)
-                    } else {
-                        input.call(syn::Path::parse_mod_style)?;
-                        None
-                    };
-                    let field = path.segments.pop().expect("a path").into_value().ident;
-                    path.segments.pop_punct();
-                    let entity = (!path.segments.is_empty() && call.is_none()).then_some(path);
-                    let desc = if input.peek(Ident) && !input.peek2(Token![=]) {
-                        let dir: Ident = input.parse()?;
-                        match dir.to_string().as_str() {
-                            "asc" => false,
-                            "desc" => true,
-                            _ => {
-                                return Err(syn::Error::new(
-                                    dir.span(),
-                                    "expected `asc` or `desc`",
-                                ));
-                            }
-                        }
-                    } else {
-                        false
-                    };
-                    attr.order_by.push(OrderKey {
-                        entity,
-                        field,
-                        call,
-                        desc,
-                    });
-                }
+                "order_by" => attr.order_by.push(parse_order_key(input)?),
                 "limit" => attr.limit = Some(parse_count(input)?),
                 "offset" => attr.offset = Some(parse_count(input)?),
                 "page" => attr.page = Some(parse_param(input, "page")?),
@@ -558,4 +525,40 @@ pub(crate) fn validate_crud(attr: &QueryAttr) -> syn::Result<()> {
             }
         }
     }
+}
+
+/// One `order_by` key: `field`, `Entity::field`, `alias::path::field` or a
+/// call (`count(Book::id)`), then `asc` or `desc`.
+pub(crate) fn parse_order_key(input: ParseStream) -> syn::Result<OrderKey> {
+    let fork = input.fork();
+    let mut path = fork.call(syn::Path::parse_mod_style)?;
+    let call = if fork.peek(syn::token::Paren) {
+        Some(dsl::parse_expr(input)?)
+    } else {
+        input.call(syn::Path::parse_mod_style)?;
+        None
+    };
+    let field = path.segments.pop().expect("a path").into_value().ident;
+
+    path.segments.pop_punct();
+
+    let entity = (!path.segments.is_empty() && call.is_none()).then_some(path);
+    let desc = if input.peek(Ident) && !input.peek2(Token![=]) {
+        let dir: Ident = input.parse()?;
+
+        match dir.to_string().as_str() {
+            "asc" => false,
+            "desc" => true,
+            _ => return Err(syn::Error::new(dir.span(), "expected `asc` or `desc`")),
+        }
+    } else {
+        false
+    };
+
+    Ok(OrderKey {
+        entity,
+        field,
+        call,
+        desc,
+    })
 }

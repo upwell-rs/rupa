@@ -107,6 +107,7 @@ pub(crate) fn join_body(
         used: BTreeSet::new(),
         output: None,
         paths: false,
+        params_refused: None,
     };
     let mut b = quote!(#ms::select::<#base>());
     for join in &attr.joins {

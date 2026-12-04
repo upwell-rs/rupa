@@ -4,7 +4,7 @@ error[E0277]: `Order` has no declared relation to `User`
 11 | #[derive(Model)]
    |          ^^^^^ no `#[column(references = ..)]` between them
    |
-   = note: declare one with `#[column(references = ..)]`, or give the condition: `inner_join_on` / `left_join_on`
+   = note: declare one with `#[column(references = ..)]` on the referring column; a join can give its condition instead: `inner_join_on` / `left_join_on`, or `on = ..` on a model's joined field
 help: the trait `JoinTo<User, rupa::rupa_core::Rev, _>` is not implemented for `Order`
       but trait `JoinTo<User, Fwd, __RupaRelOrder_user>` is implemented for it
   --> tests/ui/model_no_relation.rs:9:57

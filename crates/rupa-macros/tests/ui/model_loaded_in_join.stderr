@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a joined field's model has `#[loaded]` fields, which load only for the rows a query returns
+  --> tests/ui/model_loaded_in_join.rs:17:52
+   |
+17 | pub struct PostBy { id: i64, #[inner_join] author: Author }
+   |                                                    ^^^^^^ evaluation of `_::_` failed here
