@@ -50,6 +50,7 @@ pub fn on(input: TokenStream) -> syn::Result<TokenStream> {
         ms: &ms,
         fields: Fields::Sources(sources.clone()),
         params: None,
+        slots: false,
         used: BTreeSet::new(),
         output: None,
         paths: false,

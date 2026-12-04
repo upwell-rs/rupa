@@ -27,7 +27,7 @@ mod statement;
 
 pub use bind::Bind;
 pub use placeholder::Placeholder;
-pub use statement::{Bound, Prepared, StatementId, StaticQuery};
+pub use statement::{Bound, Prepared, StatementId, StaticQuery, StaticStatement};
 
 #[cfg(test)]
 mod tests;

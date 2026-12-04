@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use crate::dialect::DialectId;
+use crate::error::ResultError;
 use crate::ir::{Binding, Statement, UnboundSlot};
 use crate::query::Query;
 use crate::value::ValueRef;
@@ -167,6 +168,31 @@ impl<R> StaticQuery<R> {
             self.query().statement(),
             prepare,
         )
+    }
+}
+
+/// A [`StaticQuery`] of any result: what `rupa::verify!` builds and renders
+/// for every dialect, so a statement that can't run fails a test instead of
+/// its first call.
+pub trait StaticStatement: Sync {
+    /// The statement, built now if it wasn't yet.
+    ///
+    /// # Errors
+    ///
+    /// Why the query refuses to run, as its first call would fail.
+    fn statement(&self) -> Result<&Statement, ResultError>;
+}
+
+impl<R> StaticStatement for StaticQuery<R>
+where
+    Self: Sync,
+{
+    fn statement(&self) -> Result<&Statement, ResultError> {
+        let query = self.query();
+
+        query.ensure_runnable()?;
+
+        Ok(query.statement())
     }
 }
 

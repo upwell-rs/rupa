@@ -220,7 +220,9 @@ unchanged, and the `Arc<dyn>` rows' bytes had grown since the first run
 upwell-rs/rupa#166, which added the two executor cases (`Blocking` and
 `AsyncMemoryDb`); the bytes below are from that run. Every count is as
 pinned in `tests/allocs.rs`. Most rows' bytes had grown again before #166;
-what #166 itself changed is in [its section](#executorrun-166):
+what #166 itself changed is in [its section](#executorrun-166). The
+repository rows are from the re-run for upwell-rs/rupa#36, whose changes
+are in [their own section](#statements-built-once-36):
 
 | case | allocations | bytes | 1.99 |
 |---|---|---|---|
@@ -238,15 +240,15 @@ what #166 itself changed is in [its section](#executorrun-166):
 | SQLite `get_by_id`, `SqliteExecutor` | 13 | 1052 | - |
 | SQLite `get_by_id`, `Blocking(SqliteExecutor)` (async) | 13 | 1052 | - |
 | SQLite `get` by a composite id, `SqliteExecutor` | 17 | 1464 | - |
-| SQLite sync repository `by_id` (over the pool) | 13 | 1052 | 12 |
-| SQLite sync repository `by_name(&str)` (`String` id) | 13 | 928 | - |
-| SQLite sync repository `email == $e && nick == $n` | 20 | 1471 | 20 |
-| SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 1820 / 3340 | - |
-| SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 3759 | - |
+| SQLite sync repository `by_id` (over the pool) | 8 | 412 | 12 |
+| SQLite sync repository `by_name(&str)` (`String` id) | 6 | 368 | - |
+| SQLite sync repository `email == $e && nick == $n` | 8 | 428 | 20 |
+| SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 9 / 10 | 748 / 892 | - |
+| SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 10 | 860 | - |
 | memory, `get_by_id` on the async executor `AsyncMemoryDb` | 15 | 976 | - |
-| memory, async repository, inherent `impl Future` on the concrete type (1 row) | 15 | 976 | 12 |
-| memory, async repository, `Arc<dyn>` + `RepoFuture` (1 row) | 16 | 3248 | 13 |
-| memory, `Arc<dyn>`, `by_id` over 100 rows | 115 | 6420 | - |
+| memory, async repository, inherent `impl Future` on the concrete type (1 row) | 14 | 944 | 12 |
+| memory, async repository, `Arc<dyn>` + `RepoFuture` (1 row) | 15 | 2576 | 13 |
+| memory, `Arc<dyn>`, `by_id` over 100 rows | 114 | 5748 | - |
 
 The same cases on Postgres 17 (`postgres:17-alpine` in rootless podman on
 the same machine, tokio-postgres, a pool of 2). These aren't pinned in CI:
@@ -270,9 +272,10 @@ What they say:
 - **A `&str` key spares the caller's `String`** (upwell-rs/rupa#85):
   building a lookup of a `String` id costs 5 with `get::<Handle>("..")`,
   where a caller that had to pass `&String` paid 6. The 5 are the int-id
-  lookup's 4 plus the key's one copy into `Value::Text`, which stays until
-  borrowed binding (upwell-rs/rupa#36). A repository method declared with
-  `name: &str` allocates as often as one over an `i64` id (13 either way).
+  lookup's 4 plus the key's one copy into `Value::Text`. A repository
+  method built once (upwell-rs/rupa#36) binds the `&str` as it is, so
+  `by_name(&str)` allocates 6 times, fewer than `by_id` (8), whose `Member`
+  row is wider and decodes two `String`s.
 - **A composite key costs its parts, not a copy of the key**
   (upwell-rs/rupa#82): `get::<Seat>(&(2, "handle42"))` builds with 9, the
   text key's 5 plus 4 boxed filter nodes: the second comparison's two
@@ -282,16 +285,18 @@ What they say:
 - **Rendering got cheaper than the baseline (8 → 5),** and a render-cache
   hit costs 1 allocation for `get_by_id` (the `params` vector it returns) and
   3 for two text parameters (the vector and the two cloned strings).
-- **A SQLite lookup allocates 13 times, one more than the baseline.** The
-  repository adds nothing over the executor. An `Arc<dyn Trait>` repository
-  adds one (the boxed future), and type erasure through `Database` adds one
-  more. A checkout through `Database` costs 2 where `SqlitePool` costs 0.
+- **A SQLite lookup through the executor allocates 13 times; through a
+  repository, 8** (the baseline: 12). A repository builds its statement
+  once (#36), so a call pays for no IR, no render-cache lookup and no copy
+  of its values. An `Arc<dyn Trait>` repository adds one (the boxed
+  future), and type erasure through `Database` adds one more. A checkout
+  through `Database` costs 2 where `SqlitePool` costs 0.
 - **Boxing the future costs exactly one allocation.** The memory backend
-  shows it as 15 against 16, as the baseline showed 12 against 13: a
+  shows it as 14 against 15, as the baseline showed 12 against 13: a
   concrete repository's inherent methods return unboxed futures, and a call
   through `Arc<dyn Trait>` boxes one `RepoFuture` (upwell-rs/rupa#33 kept
   both counts). The
-  memory backend allocates about once per row it scans (115 over 100 rows),
+  memory backend allocates about once per row it scans (114 over 100 rows),
   so measure it on small tables.
 - **Postgres adds about 9 allocations per lookup over SQLite.** The extra
   0.04 per call is amortized: about one allocation every 25 calls, likely
@@ -339,3 +344,54 @@ Criterion, `execute` bench, `sqlite/get_by_id`, compared with
 `repo_shared` runs the same sync `Executor::run` as `executor` and didn't
 slow down, so the `executor` row reads as noise rather than a cost of the
 new path.
+
+## Statements built once (#36)
+
+2026-12-04, Linux, Rust 1.100, release profile, the same machine and
+session, the base (`000fa98b`) against the change. upwell-rs/rupa#36 builds
+a repository method's statement once, renders it once per dialect, and
+binds each call's arguments as borrowed `ValueRef`s; rusqlite and Postgres
+bind them without copying. Allocations per call:
+
+| case | allocations before | after | bytes before | after |
+|---|---|---|---|---|
+| `sqlite/repo_by_id`: sync repository over the pool | 13 | 8 | 1052 | 412 |
+| `sqlite/repo_by_str_id`: `by_name(&str)` | 13 | 6 | 928 | 368 |
+| `sqlite/repo_email_and_nick`: two `&str` params | 20 | 8 | 1471 | 428 |
+| `sqlite/dyn_repo_by_id`: `Arc<dyn Trait>` over the pool | 14 | 9 | 1820 | 748 |
+| `sqlite/dyn_repo_database_by_id`: `Arc<dyn Trait>` over `Database` | 15 | 10 | 3340 | 892 |
+| `sqlite/dyn_repo_database_email_and_nick` | 22 | 10 | 3759 | 860 |
+| `memory/static_repo_by_id` | 15 | 14 | 976 | 944 |
+| `memory/dyn_repo_by_id` | 16 | 15 | 3248 | 2576 |
+| `memory/dyn_repo_by_id/100_rows` | 115 | 114 | 6420 | 5748 |
+
+Every other count and byte total is unchanged: the executor cases run a
+`Query` built per call, as before.
+
+- **A lookup by id drops from 13 allocations to 8, two text params from
+  20 to 8.** What is left is the driver's: SQLite's row, the decoded
+  `String`s and the result. Two text params now cost what one int does,
+  since neither is copied.
+- **Erasure no longer copies the values.** `Database` forwards
+  `execute_bound` to the driver, so `Arc<dyn Trait>` over `Database`
+  costs one more than over the pool (the erased checkout), as before.
+- **The memory backend saves one.** It runs the default `execute_bound`,
+  which copies the statement with the call's values in place, as do MySQL
+  and sqlx.
+
+Criterion, `execute` bench, each tree saved as its own baseline
+(`--save-baseline before` / `after`), run one after the other on an idle
+machine. `sqlite_repository` is new: the allocation cases' sync repository
+over the pool, timed.
+
+| benchmark | before | after | change |
+|---|---|---|---|
+| `sqlite_repository/by_id` | 1.64 µs | 1.11 µs | −33% |
+| `sqlite_repository/email_and_nick` | 2.09 µs | 1.38 µs | −34% |
+| `sqlite/get_by_id/repo_shared` (`Arc<dyn>` over the executor) | 2.00 µs | 1.56 µs | −22% |
+| `sqlite/get_by_id/repo_database` (`Arc<dyn>` over `Database`) | 2.45 µs | 1.81 µs | −26% |
+| `sqlite/get_by_id/executor` (unchanged path) | 1.98 µs | 2.06 µs | +4% |
+
+The executor path's code is the same in both trees, so its +4% is the
+run-to-run spread on this machine, and a bound on how far the other rows
+can be trusted.

@@ -16,6 +16,7 @@ use crate::error::{DatabaseError, TxError};
 use crate::exec::{Awaited, BoxFuture, Engine, ExecError, Outcome};
 use crate::ir::Statement;
 use crate::pool::PoolStatus;
+use crate::prepared::Bound;
 use crate::query::Expect;
 use crate::row::AsyncRowCursor;
 #[cfg(feature = "sync")]
@@ -30,6 +31,11 @@ trait DynPool: Send + Sync {
     fn execute_dyn<'a>(
         &'a self,
         statement: &'a Statement,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>>;
+    fn execute_bound_dyn<'a>(
+        &'a self,
+        bound: Bound<'a>,
         expect: Expect,
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>>;
     fn begin_dyn(&self, options: TxOptions)
@@ -60,6 +66,18 @@ where
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
         Box::pin(async move {
             Executor::execute(self, statement, expect)
+                .await
+                .map_err(ExecError::into_error)
+        })
+    }
+
+    fn execute_bound_dyn<'a>(
+        &'a self,
+        bound: Bound<'a>,
+        expect: Expect,
+    ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
+        Box::pin(async move {
+            Executor::execute_bound(self, bound, expect)
                 .await
                 .map_err(ExecError::into_error)
         })
@@ -184,6 +202,14 @@ impl Executor for Database {
         expect: Expect,
     ) -> Result<Outcome, DatabaseError> {
         self.pool.execute_dyn(statement, expect).await
+    }
+
+    async fn execute_bound(
+        &self,
+        bound: Bound<'_>,
+        expect: Expect,
+    ) -> Result<Outcome, DatabaseError> {
+        self.pool.execute_bound_dyn(bound, expect).await
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {

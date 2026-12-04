@@ -12,11 +12,11 @@ help: the trait `IdArg<String>` is implemented for `str`
   | impl IdArg<String> for str {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
   = note: required for `(i64, &str)` to implement `IdArg<(String, i64)>`
-note: required by a bound in `rupa::get`
- --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+note: required by a bound in `rupa::rupa_core::key::get_key`
+ --> $WORKSPACE/crates/rupa-core/src/key/mod.rs
   |
-  | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
-  |                                           ^^^^^^^^^^^^ required by this bound in `get`
+  | pub fn get_key<E: Entity>(key: &(impl IdArg<E::Id> + ?Sized)) -> Result<KeyRefs<'_>, KeyError> {
+  |                                       ^^^^^^^^^^^^ required by this bound in `get_key`
   = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `str` is not a key for an id of type `i64`
@@ -43,11 +43,11 @@ help: the following other types implement trait `IdArg<Id>`
   = note: required for `&str` to implement `IdArg<i64>`
   = note: 1 redundant requirement hidden
   = note: required for `(i64, &str)` to implement `IdArg<(String, i64)>`
-note: required by a bound in `rupa::get`
- --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+note: required by a bound in `rupa::rupa_core::key::get_key`
+ --> $WORKSPACE/crates/rupa-core/src/key/mod.rs
   |
-  | pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Option<E>> {
-  |                                           ^^^^^^^^^^^^ required by this bound in `get`
+  | pub fn get_key<E: Entity>(key: &(impl IdArg<E::Id> + ?Sized)) -> Result<KeyRefs<'_>, KeyError> {
+  |                                       ^^^^^^^^^^^^ required by this bound in `get_key`
   = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `str` is not a key for an id of type `i64`

@@ -21,12 +21,12 @@ use crate::dialect::DialectId;
 use crate::entity::FromRow;
 use crate::error::{ResultError, RowError};
 use crate::fetch::{Batch, Rows};
-use crate::ir::Statement;
+use crate::ir::{Statement, UnboundSlot};
 use crate::key::KeyError;
 use crate::model::{Hook, LoadError};
 use crate::page::{Page, PagedError};
 use crate::row::RowCursor;
-use crate::value::{ScalarColumn, SqlType};
+use crate::value::{ScalarColumn, SqlType, ValueRef};
 
 /// What the executor should expect back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,6 +202,22 @@ impl<R> Query<R> {
     #[cfg(any(feature = "sync", feature = "async"))]
     pub(crate) fn wants_snapshot(&self) -> bool {
         self.loads.is_some_and(|hook| hook.snapshot())
+    }
+
+    /// This query with `values` in place of its slots, as a query of its
+    /// own. A query built once runs this way when its rows have `#[loaded]`
+    /// fields: the statements loading them bind no slots, and the query runs
+    /// them, in a snapshot, as any query does.
+    pub(crate) fn bind_slots(&self, values: &[ValueRef<'_>]) -> Result<Self, UnboundSlot> {
+        Ok(Self {
+            batch: self.batch,
+            keyset: self.keyset.clone(),
+            counted: self.counted,
+            page_refused: self.page_refused.clone(),
+            loads: self.loads,
+            ..Self::new(self.statement.bind_slots(values)?, self.expect)
+                .refusing(self.refused.clone())
+        })
     }
 
     /// The query, with its keys chunked under `dialect`'s parameter limit.

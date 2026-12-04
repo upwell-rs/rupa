@@ -77,6 +77,7 @@ pub(crate) fn crud_body(
             ms,
             fields: Fields::Entity(entity),
             params: Some(&sig.params),
+            slots: sig.slots,
             used: BTreeSet::new(),
             output: None,
             paths: false,
@@ -114,7 +115,10 @@ pub(crate) fn crud_body(
                     "a `get` returns `Option<T>`",
                 ));
             };
-            quote_spanned!(span=> #ms::get::<#entity>(#value))
+            match sig.slots {
+                true => quote_spanned!(span=> #ms::get_slots::<#entity>()),
+                false => quote_spanned!(span=> #ms::get::<#entity>(#value)),
+            }
         }
         Crud::Insert => {
             let rows = if is_many(param_ty) {

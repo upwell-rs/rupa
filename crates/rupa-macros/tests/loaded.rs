@@ -405,3 +405,56 @@ fn a_loaded_model_is_refused_where_nothing_runs_its_loads() {
         Err(ResultError::Load(LoadError::Unloaded))
     ));
 }
+
+/// An author by id through a repository: a statement built once, whose
+/// rows load their `#[loaded]` fields as any query's do.
+#[repository]
+pub trait Authors {
+    #[query(filter = id == $id)]
+    fn author(&self, id: i64) -> Result<Option<Author>, rupa::DatabaseError>;
+}
+
+/// [`Authors`], async.
+#[repository]
+pub trait AsyncAuthors: Send + Sync {
+    #[query(filter = id == $id)]
+    async fn author(&self, id: i64) -> Result<Option<Author>, rupa::DatabaseError>;
+}
+
+fn loaded_bob(author: Result<Option<Author>, rupa::DatabaseError>) -> (usize, bool) {
+    let bob = author.expect("runs").expect("bob is there");
+
+    (bob.latest.len(), bob.profile.is_some())
+}
+
+#[test]
+fn a_repository_lookup_built_once_loads_on_every_path() {
+    let db = seeded();
+    let repo: &dyn Authors = &AuthorsRepo::new(&db);
+    let tx = db.begin().expect("begins");
+
+    let owned = loaded_bob(repo.author(2));
+    let borrowed = loaded_bob(repo.tx(&tx).author(2));
+
+    tx.rollback().expect("rolls back");
+
+    assert_eq!(owned, (1, true));
+    assert_eq!(borrowed, (1, true));
+}
+
+#[test]
+fn an_async_repository_lookup_built_once_loads_on_every_path() {
+    let db = seeded().into_async();
+    let repo: &dyn AsyncAuthors = &AsyncAuthorsRepo::new(&db);
+
+    pollster::block_on(async {
+        let tx = db.begin().await.expect("begins");
+        let owned = loaded_bob(repo.author(2).await);
+        let borrowed = loaded_bob(repo.tx(&tx).author(2).await);
+
+        tx.rollback().await.expect("rolls back");
+
+        assert_eq!(owned, (1, true));
+        assert_eq!(borrowed, (1, true));
+    });
+}

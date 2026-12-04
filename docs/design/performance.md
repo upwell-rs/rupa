@@ -78,20 +78,21 @@ PostgreSQL picks for that SQL on a realistically sized table.
 ## Where we stand
 
 Measured against hand-written rusqlite, a repository `by_id` on SQLite
-allocates 13 times; the hand-written code allocates about 2 (the two decoded
-`String`s). The gaps and what removes them:
+allocates 8 times (13 before #36); the hand-written code allocates about 2
+(the two decoded `String`s). The gaps and what removes them:
 
 | gap | removed by |
 |---|---|
-| the statement's IR is rebuilt on every call | #36: one static statement per method |
-| the rendered SQL is found through the shape cache | #36: a per-dialect slot (array index); a bitmask table for #25 filters |
-| text parameters are copied into `Value::Text` | #36: borrowed binding |
+| the statement's IR is rebuilt on every call | removed by #36: one static statement per method |
+| the rendered SQL is found through the shape cache | removed by #36: a per-dialect slot (array index); a bitmask table for #25 filters is still open |
+| text parameters are copied into `Value::Text` | removed by #36 on rusqlite and Postgres: borrowed binding |
 | every driver buffers rows into `Box<dyn RowCursor>` before decoding | a driver's own `Executor::run` (#166 added the seam; the overrides are additive) |
 | one boxed future per async call | removed on the static path by #166 (`Executor::run`); #174 (`RepoFuture` on `Arc<dyn>`) |
 
 On PostgreSQL and MySQL a round trip dominates all of these, so there the
-prepared-statement cache matters most, and #36 keys it by statement id
-rather than SQL text.
+prepared-statement cache matters most. It stays keyed by SQL text: a
+statement built once renders its text once, so a lookup costs a hash of an
+`Arc<str>` it already holds.
 
 ## Costs we accept, on purpose
 
@@ -101,8 +102,9 @@ rather than SQL text.
 - **The first call of a statement renders it**, about 0.3–1 µs once per
   process and dialect. SQL built at compile time would remove only that.
 - **Builder queries assembled at run time go through the render cache.**
-  They have no compile-time identity. #36 revisits the cache once real usage
-  is measured.
+  They have no compile-time identity. Repository methods whose statement
+  doesn't depend on their values are built once instead (#36), and free
+  `#[query]` functions return a query the caller owns.
 
 ## What we don't do: SQL built in the type system
 

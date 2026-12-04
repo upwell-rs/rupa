@@ -104,6 +104,7 @@ pub(crate) fn join_body(
         ms,
         fields: Fields::Known(sources.clone(), known),
         params: Some(&sig.params),
+        slots: sig.slots,
         used: BTreeSet::new(),
         output: None,
         paths: false,
