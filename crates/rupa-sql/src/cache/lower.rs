@@ -12,9 +12,17 @@ pub(super) fn lower_statement(
     dialect: &dyn Dialect,
 ) -> Result<Statement, RenderError> {
     let mut statement = statement.clone();
+
+    lower_in_place(&mut statement, dialect)?;
+
+    Ok(statement)
+}
+
+/// Lowers every DSL call of `statement`, its subqueries' included.
+fn lower_in_place(statement: &mut Statement, dialect: &dyn Dialect) -> Result<(), RenderError> {
     let lower = |e: &mut ExprNode| lower_expr(e, dialect, 0);
     let lower_opt = |e: &mut Option<ExprNode>| e.as_mut().map_or(Ok(()), lower);
-    match &mut statement {
+    match statement {
         Statement::Select(s) | Statement::Exists(s) | Statement::Count(s) => {
             if let FromClause::Join { joins, .. } = &mut s.from {
                 for join in joins {
@@ -60,7 +68,7 @@ pub(super) fn lower_statement(
         Statement::Raw(_) | Statement::ApplySecurity(_) | Statement::Lock(_) => {}
     }
 
-    Ok(statement)
+    Ok(())
 }
 
 fn lower_expr(e: &mut ExprNode, dialect: &dyn Dialect, depth: usize) -> Result<(), RenderError> {
@@ -105,6 +113,13 @@ fn lower_expr(e: &mut ExprNode, dialect: &dyn Dialect, depth: usize) -> Result<(
             if let Some(arg) = aggregate.arg.expr_mut() {
                 lower_expr(arg, dialect, depth)?;
             }
+        }
+        ExprNode::Subquery(subquery) => {
+            if let Some(tested) = subquery.kind_mut().tested_mut() {
+                lower_expr(tested, dialect, depth)?;
+            }
+
+            lower_in_place(subquery.query_mut(), dialect)?;
         }
     }
 

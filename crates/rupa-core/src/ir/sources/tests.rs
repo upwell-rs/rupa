@@ -1,7 +1,7 @@
 use super::*;
 use crate::ir::{
     BinOp, ConflictTarget, Delete, Direction, DslCall, DslFnDef, Join, JoinKind, OrderBy, PathSeg,
-    RawPart, RawSql, UnOp, Update,
+    RawPart, RawSql, Subquery, SubqueryKind, UnOp, Update,
 };
 use crate::value::{SqlType, Value};
 
@@ -342,5 +342,33 @@ fn a_foreign_column_names_the_column_its_table_and_the_sources() {
     assert_eq!(
         missing.to_string(),
         "column `id` of table `posts` is used on row source 4 (no such source); the statement reads `app.users`"
+    );
+}
+
+#[test]
+fn check_sources_checks_a_subquery_against_its_own_sources() {
+    let nested = |filter| select(FromClause::Table(POSTS), filter);
+    let within = |kind, filter| {
+        let subquery = ExprNode::Subquery(Box::new(Subquery::new(kind, nested(filter))));
+
+        select(FromClause::Table(USERS), subquery)
+    };
+    let posts_id = || eq(node(col(0, POSTS, "id")), five());
+    let users_id = || eq(node(col(0, USERS, "id")), five());
+
+    assert_eq!(
+        within(SubqueryKind::Exists, posts_id()).check_sources(),
+        Ok(()),
+        "a column of the subquery's own table"
+    );
+    assert_eq!(
+        within(SubqueryKind::Exists, users_id()).check_sources(),
+        Err(foreign("id", USERS, 0, &[POSTS])),
+        "a column of the enclosing statement's table"
+    );
+    assert_eq!(
+        within(SubqueryKind::In(node(col(0, POSTS, "id"))), posts_id()).check_sources(),
+        Err(foreign("id", POSTS, 0, &[USERS])),
+        "the tested expression belongs to the enclosing statement"
     );
 }

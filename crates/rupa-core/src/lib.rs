@@ -54,6 +54,7 @@ pub mod schema;
 pub mod scope;
 pub mod security;
 pub mod sem;
+pub mod subquery;
 #[cfg(feature = "sync")]
 pub mod sync;
 pub mod tx;
@@ -116,7 +117,7 @@ pub mod __macro_support {
     #[cfg(feature = "sync")]
     pub use crate::exec::{Immediate, now};
     pub use crate::expr::{Expr, IntoExpr};
-    pub use crate::expr::{ExprOps, IntoCondition};
+    pub use crate::expr::{ExprOps, IntoCondition, in_items};
     #[cfg(feature = "async")]
     pub use crate::fetch::Stream;
     pub use crate::fetch::{Batch, Rows};
@@ -193,7 +194,7 @@ pub use exec::{Buffered, Engine, ExecError, Execute, Outcome, Pending, Step, Str
 #[cfg(feature = "sync")]
 pub use exec::{Immediate, now};
 pub use expr::{
-    CastTarget, Expr, ExprOps, IntoCondition, IntoExpr, IntoOperand, JsonPath, bind, json,
+    CastTarget, Expr, ExprOps, InList, IntoCondition, IntoExpr, IntoOperand, JsonPath, bind, json,
 };
 pub use fetch::Batch;
 pub use filter::{Filter, JoinFilter};
@@ -219,6 +220,7 @@ pub use scope::{
     Unscoped, Within, WithinGroup, WithinJoin, WithinJoinGroup,
 };
 pub use security::{SecureTx, SecurityContext};
+pub use subquery::{ColumnQuery, ExistsQuery, exists, not_exists, scalar};
 pub use tx::{IsolationLevel, TxAccess, TxOptions};
 pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value};
 pub use varchar::{TooLong, VarChar};
@@ -229,7 +231,7 @@ pub mod prelude {
     pub use crate::{
         Column, Cursor, CursorPage, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr,
         Json, JsonKind, Model, Page, Paged, Query, Relation, Scalar, Updatable, Upserted, avg,
-        bind, count, count_all, count_distinct, delete, excluded, get, insert, max, min, raw,
-        select, sum, update,
+        bind, count, count_all, count_distinct, delete, excluded, exists, get, insert, max, min,
+        not_exists, raw, scalar, select, sum, update,
     };
 }

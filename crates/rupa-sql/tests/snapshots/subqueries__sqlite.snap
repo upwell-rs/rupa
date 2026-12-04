@@ -1,0 +1,67 @@
+---
+source: crates/rupa-sql/tests/subqueries.rs
+expression: cases(&Sqlite)
+---
+-- in, with parameters numbered around the subquery
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE "email" <> ? AND "id" IN (SELECT "id" FROM "app"."users" WHERE "active" = ?) AND "id" < ?
+  1 = Text("root")
+  2 = Bool(true)
+  3 = I64(100)
+
+-- not in over a nullable column
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE "nickname" NOT IN (SELECT "nickname" FROM "app"."users" WHERE "id" > ?)
+  1 = I64(10)
+
+-- exists
+SELECT COUNT(*) FROM "app"."users" WHERE EXISTS (SELECT 1 FROM "app"."users" WHERE "active" = ?)
+  1 = Bool(false)
+
+-- not exists, negated
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE NOT (NOT EXISTS (SELECT 1 FROM "app"."users" WHERE "id" = ?))
+  1 = I64(7)
+
+-- exists of a grouped select
+SELECT EXISTS (SELECT 1 FROM "app"."users" WHERE EXISTS (SELECT 1 FROM "app"."users" GROUP BY "email" HAVING COUNT(*) > ?))
+  1 = I64(1)
+
+-- exists of the one group a having makes
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE EXISTS (SELECT COUNT(*) FROM "app"."users" HAVING COUNT(*) > ?)
+  1 = I64(1)
+
+-- scalar of an aggregate
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE "id" = (SELECT MAX("id") FROM "app"."users")
+
+-- scalar on the primary key
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE "email" = (SELECT "email" FROM "app"."users" WHERE "id" = ?)
+  1 = I64(1)
+
+-- scalar limited to one row
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE "email" = (SELECT "email" FROM "app"."users" ORDER BY "id" ASC NULLS LAST LIMIT ?)
+  1 = I64(1)
+
+-- scalar of many rows
+error: Subquery { dialect: Sqlite, refusal: ScalarRows }
+
+-- scalar projected
+SELECT (SELECT COUNT(*) FROM "app"."users") FROM "app"."users"
+
+-- nested subqueries
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE "id" IN (SELECT "id" FROM "app"."users" WHERE "id" NOT IN (SELECT "id" FROM "app"."users" WHERE "active" = ?))
+  1 = Bool(true)
+
+-- in a join: the subquery is not qualified by the join's aliases
+SELECT "t1"."email" FROM "app"."users" AS "t0" INNER JOIN "app"."users" AS "t1" ON "t1"."id" = "t0"."id" WHERE "t0"."id" IN (SELECT "id" FROM "app"."users" WHERE "active" = ?)
+  1 = Bool(true)
+
+-- a join in a subquery
+SELECT "id", "email", "nickname", "active", "created", "prefs", "old_prefs" FROM "app"."users" WHERE "id" IN (SELECT "t0"."id" FROM "app"."users" AS "t0" INNER JOIN "app"."users" AS "t1" ON "t1"."id" = "t0"."id" WHERE "t1"."active" = ?)
+  1 = Bool(true)
+
+-- in a delete
+DELETE FROM "app"."users" WHERE "id" NOT IN (SELECT "id" FROM "app"."users" WHERE "active" = ?)
+  1 = Bool(true)
+
+-- in an update
+UPDATE "app"."users" SET "active" = ? WHERE EXISTS (SELECT 1 FROM "app"."users" WHERE "id" = ?)
+  1 = Bool(false)
+  2 = I64(1)

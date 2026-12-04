@@ -50,6 +50,11 @@ impl Syntax for Sqlite {
         out.push('?');
     }
 
+    /// SQLite reads the first row of a scalar subquery that yields several.
+    fn scalar_subquery_checks_rows(&self) -> bool {
+        false
+    }
+
     fn cast(&self, inner: &str, ty: SqlType) -> Result<String, RenderError> {
         let target = match ty {
             SqlType::Bool | SqlType::I16 | SqlType::I32 | SqlType::I64 => "INTEGER",

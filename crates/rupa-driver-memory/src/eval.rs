@@ -3,7 +3,9 @@
 
 use std::cmp::Ordering;
 
-use rupa_core::ir::{Aggregate, BinOp, ColumnRef, ExprNode, PathSeg, UnOp};
+use rupa_core::ir::{
+    Aggregate, BinOp, ColumnRef, ExprNode, PathSeg, Statement, SubqueryKind, UnOp,
+};
 use rupa_core::{ConflictError, SqlType, Value};
 
 use crate::MemoryError;
@@ -26,6 +28,16 @@ pub(crate) trait Scope {
             "`{}` outside a select's projection, HAVING or ordering",
             aggregate.function.name()
         )))
+    }
+
+    /// The rows `query`, a subquery's statement, yields against the store;
+    /// only the scope of a statement's rows has a store.
+    fn subquery(&self, query: &Statement) -> Result<Vec<Vec<Value>>, MemoryError> {
+        let _ = query;
+
+        Err(MemoryError::Unsupported(
+            "a subquery outside a statement's rows (a limit, an offset or inserted values)".into(),
+        ))
     }
 }
 
@@ -108,22 +120,8 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
             negated,
         } => {
             let x = eval(scope, expr)?;
-            let mut result = Some(false);
-            for item in list {
-                let v = eval(scope, item)?;
-                let eq = if x.is_null() || v.is_null() {
-                    None
-                } else {
-                    Some(compare(&x, &v)? == Ordering::Equal)
-                };
-                result = match (result, eq) {
-                    (Some(true), _) | (_, Some(true)) => Some(true),
-                    (Some(false), Some(false)) => Some(false),
-                    _ => None,
-                };
-            }
 
-            from_truth(if *negated { result.map(|b| !b) } else { result })
+            is_in(&x, list.iter().map(|item| eval(scope, item)), *negated)?
         }
         ExprNode::RowCompare { op, left, right } => row_compare(scope, *op, left, right)?,
         ExprNode::JsonPath {
@@ -155,7 +153,63 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
                 "raw SQL function `{name}`"
             )));
         }
+        ExprNode::Subquery(subquery) => {
+            let rows = scope.subquery(subquery.query())?;
+
+            match subquery.kind() {
+                SubqueryKind::Exists => Value::Bool(!rows.is_empty()),
+                SubqueryKind::NotExists => Value::Bool(rows.is_empty()),
+                SubqueryKind::Scalar(ty) => match <[_; 1]>::try_from(rows) {
+                    Ok([row]) => first(row)?,
+                    Err(rows) if rows.is_empty() => Value::Null(*ty),
+                    Err(_) => return Err(MemoryError::ScalarSubqueryRows),
+                },
+                SubqueryKind::In(tested) | SubqueryKind::NotIn(tested) => {
+                    let x = eval(scope, tested)?;
+                    let negated = matches!(subquery.kind(), SubqueryKind::NotIn(_));
+
+                    is_in(&x, rows.into_iter().map(first), negated)?
+                }
+            }
+        }
     })
+}
+
+/// The value of a subquery's one-column row.
+fn first(row: Vec<Value>) -> Result<Value, MemoryError> {
+    row.into_iter().next().ok_or(MemoryError::Unsupported(
+        "a subquery that selects no column".into(),
+    ))
+}
+
+/// `x [NOT] IN (items..)`: `x = item OR ..`, with the usual `NULL` rules.
+fn is_in(
+    x: &Value,
+    items: impl Iterator<Item = Result<Value, MemoryError>>,
+    negated: bool,
+) -> Result<Value, MemoryError> {
+    let mut result = Some(false);
+
+    for item in items {
+        let v = item?;
+        let eq = if x.is_null() || v.is_null() {
+            None
+        } else {
+            Some(compare(x, &v)? == Ordering::Equal)
+        };
+
+        result = match (result, eq) {
+            (Some(true), _) | (_, Some(true)) => Some(true),
+            (Some(false), Some(false)) => Some(false),
+            _ => None,
+        };
+    }
+
+    Ok(from_truth(if negated {
+        result.map(|b| !b)
+    } else {
+        result
+    }))
 }
 
 enum Num {

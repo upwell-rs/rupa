@@ -108,11 +108,37 @@ pub enum RenderError {
     /// which embed render errors, stay small.
     #[error(transparent)]
     Schema(Box<SchemaError>),
+    /// A subquery the dialect cannot run as written; nothing was rendered.
+    #[error("{dialect:?} cannot run this subquery: {refusal}")]
+    Subquery {
+        /// The dialect.
+        dialect: DialectId,
+        /// Why.
+        refusal: SubqueryRefusal,
+    },
     /// A column of a table other than the row source it names
     /// ([`Statement::check_sources`]); nothing was rendered or sent. Boxed
     /// like [`Schema`](Self::Schema).
     #[error(transparent)]
     Source(Box<SourceError>),
+}
+
+/// Why a dialect cannot run a subquery ([`RenderError::Subquery`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SubqueryRefusal {
+    /// A scalar subquery that may yield more than one row, on SQLite: it
+    /// reads the first row where the standard, PostgreSQL and MySQL fail.
+    #[error(
+        "a scalar subquery may yield more than one row, and SQLite would read the first instead of failing; select an aggregate, filter on the whole primary key, or limit it to one row"
+    )]
+    ScalarRows,
+    /// A nested statement other than a select or raw SQL.
+    #[error("a subquery is a select or raw SQL, not {statement}")]
+    Statement {
+        /// The statement's kind.
+        statement: &'static str,
+    },
 }
 
 impl From<SchemaError> for RenderError {

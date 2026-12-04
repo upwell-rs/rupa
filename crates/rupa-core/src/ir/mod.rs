@@ -18,6 +18,7 @@ mod dsl;
 mod grouping;
 mod lock;
 mod sources;
+mod subquery;
 mod tx;
 
 use std::fmt;
@@ -30,6 +31,7 @@ pub(crate) use conflict::KeyProof;
 pub use conflict::{ConflictAction, ConflictReport, ConflictTarget, OnConflict};
 pub use dsl::{DslCall, DslFnDef, EvalFn, LowerFn};
 pub use lock::{LockAction, LockScope, LockStatement, LockWait};
+pub use subquery::{Subquery, SubqueryKind};
 pub use tx::{IsolationLevel, TxAccess, TxOptions, TxStatement};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -448,4 +450,7 @@ pub enum ExprNode {
     /// ordering only, or a window aggregate in a select's projection and
     /// ordering.
     Aggregate(Box<Aggregate>),
+    /// A query used as an expression: `EXISTS`, `IN` or a scalar value.
+    /// Its statement has sources of its own.
+    Subquery(Box<Subquery>),
 }

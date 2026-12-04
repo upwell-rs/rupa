@@ -14,6 +14,7 @@ mod pages;
 mod relation;
 mod select;
 mod sources;
+mod subqueries;
 mod upsert;
 mod write;
 
@@ -33,6 +34,7 @@ pub use pages::*;
 pub use relation::*;
 pub use select::*;
 pub use sources::*;
+pub use subqueries::*;
 pub use upsert::*;
 pub use write::*;
 

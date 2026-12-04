@@ -103,6 +103,7 @@ impl Store {
 
                     let scope = ConflictScope {
                         existing: RowScope {
+                            store: self,
                             table: &next,
                             row: &next.rows[at],
                         },

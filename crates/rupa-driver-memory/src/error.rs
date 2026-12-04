@@ -54,6 +54,10 @@ pub enum MemoryError {
         /// The aggregate's function.
         function: AggregateFn,
     },
+    /// A scalar subquery yielded more than one row, which the databases
+    /// refuse too ([`ErrorKind::TooManyRows`]).
+    #[error("more than one row returned by a subquery used as an expression")]
+    ScalarSubqueryRows,
     /// A value has the wrong type for an operation.
     #[error("type error: {0}")]
     Type(String),
@@ -100,6 +104,7 @@ impl ExecError for MemoryError {
                 ErrorKind::Constraint(ConstraintKind::ForeignKey)
             }
             MemoryError::NotNull(_) => ErrorKind::Constraint(ConstraintKind::NotNull),
+            MemoryError::ScalarSubqueryRows => ErrorKind::TooManyRows,
             MemoryError::Result(e) => e.kind(),
             MemoryError::Tx(e) => e.kind(),
             _ => ErrorKind::Other,

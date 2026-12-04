@@ -122,6 +122,13 @@ impl<'a> Writer<'a> {
         }
     }
 
+    pub(super) fn check_subquery(&self) -> Result<(), RenderError> {
+        match self.ddl {
+            Some(_) => Err(self.refuse(ExprRefusal::Subquery)),
+            None => Ok(()),
+        }
+    }
+
     pub(super) fn check_column(&self, column: ColumnRef) -> Result<(), RenderError> {
         let Some(mode) = &self.ddl else {
             return Ok(());

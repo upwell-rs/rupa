@@ -112,6 +112,14 @@ pub(crate) trait Syntax {
         true
     }
 
+    /// Whether a scalar subquery that yields more than one row fails, as
+    /// the standard asks. SQLite takes its first row instead, so there a
+    /// scalar subquery renders only when it yields one row at most by its
+    /// shape ([`single_row`](super::single_row)).
+    fn scalar_subquery_checks_rows(&self) -> bool {
+        true
+    }
+
     /// Written after a `LIKE` pattern, making `\` the escape character.
     fn like_escape(&self) -> &'static str {
         ""

@@ -319,6 +319,10 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_aggregate_structs,
         case_having_mixes_fields_and_aggregates,
         case_a_grouped_primary_key_determines_columns,
+        case_subquery_in_and_not_in,
+        case_subquery_exists,
+        case_scalar_subquery,
+        case_a_scalar_subquery_of_several_rows_fails,
     );
     cases!(
         joins:

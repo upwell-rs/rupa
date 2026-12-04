@@ -376,7 +376,8 @@ are in [`docs/design`](docs/design).
   async on sqlx), native
   row-level security, connection pools, configuration-driven drivers,
   caching of rendered SQL and prepared statements, typed aggregates with
-  `GROUP BY` and `HAVING` ([guide](docs/aggregates.md)), and explicit SQL
+  `GROUP BY` and `HAVING` ([guide](docs/aggregates.md)), uncorrelated
+  `IN`, `EXISTS` and scalar subqueries ([guide](docs/subqueries.md)), and explicit SQL
   and Rust migrations with operator commands.
 
 Requires Rust 1.100. Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

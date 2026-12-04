@@ -89,8 +89,27 @@ fn postgres_query_canceled_is_told_apart_by_its_message() {
     assert_eq!(
         postgres("23505", "canceling statement due to user request"),
         UNIQUE,
-        "only 57014 reads its message"
+        "only 57014 and 21000 read their message"
     );
+}
+
+#[test]
+fn postgres_cardinality_violation_is_told_apart_by_its_message() {
+    let cases = [
+        (
+            "more than one row returned by a subquery used as an expression",
+            ErrorKind::TooManyRows,
+        ),
+        (
+            "ON CONFLICT DO UPDATE command cannot affect row a second time",
+            ErrorKind::Other,
+        ),
+        ("", ErrorKind::Other),
+    ];
+
+    for (message, kind) in cases {
+        assert_eq!(postgres("21000", message), kind, "{message:?}");
+    }
 }
 
 #[test]
@@ -140,6 +159,7 @@ fn mysql_error_numbers_map_to_their_kinds() {
         (1205, "HY000", LOCK),
         (3572, "HY000", LOCK),
         (4031, "HY000", ErrorKind::Timeout(TimeoutKind::IdleSession)),
+        (1242, "21000", ErrorKind::TooManyRows),
         (1146, "42S02", ErrorKind::Other),
         (1052, "23000", ErrorKind::Other),
     ];

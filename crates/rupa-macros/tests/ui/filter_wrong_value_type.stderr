@@ -45,15 +45,13 @@ help: the trait `rupa::prelude::IntoExpr<String>` is implemented for `&str`
    | impl IntoExpr<String> for &str {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: required for `&i64` to implement `IntoOperand<String>`
-note: required by a bound in `in_`
+note: required by a bound in `rupa::rupa_core::expr::in_items`
   --> $WORKSPACE/crates/rupa-core/src/expr.rs
    |
-   | pub trait ExprOps: Sized {
+   | pub fn in_items<X, I>(expr: X, items: I) -> Expr<bool, Merged<X::Scope, ItemScope<I, X>>>
 ...
-   |     fn in_<I>(self, items: I) -> Expr<bool, InScope<Self, I>>
-...
-   |         I::Item: IntoOperand<Base<Self::Ty>>,
-   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ExprOps::in_`
+   |     I::Item: IntoOperand<Base<X::Ty>>,
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `in_items`
    = note: this error originates in the derive macro `Filter` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `&String` cannot be used as an expression of type `i32`
