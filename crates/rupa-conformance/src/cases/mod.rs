@@ -1,5 +1,6 @@
 //! The query, write and DSL cases every driver must pass.
 
+mod aggregate;
 mod bounded;
 mod composite;
 mod decimal;
@@ -16,6 +17,7 @@ mod write;
 
 use super::*;
 
+pub use aggregate::*;
 pub use bounded::*;
 pub use composite::*;
 pub use decimal::*;

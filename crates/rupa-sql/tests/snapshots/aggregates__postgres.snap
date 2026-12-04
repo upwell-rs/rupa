@@ -1,0 +1,39 @@
+---
+source: crates/rupa-sql/tests/aggregates.rs
+expression: cases(&Postgres)
+---
+-- count
+SELECT COUNT(*) FROM "app"."users" WHERE "active" = $1
+  1 = Bool(true)
+
+-- count of a column, distinct
+SELECT COUNT(DISTINCT "nickname") FROM "app"."users"
+
+-- grouped, with having and an aggregate ordering
+SELECT "email" FROM "app"."users" WHERE "active" = $1 GROUP BY "email" HAVING COUNT("id") > $2 ORDER BY COUNT("id") DESC LIMIT $3
+  1 = Bool(true)
+  2 = I64(5)
+  3 = I64(10)
+
+-- integer sum
+SELECT COUNT(*) FROM "app"."users" HAVING CAST(SUM("id") AS bigint) > $1
+  1 = I64(0)
+
+-- average, minimum and maximum
+SELECT COUNT(*) FROM "app"."users" HAVING AVG(CAST("id" AS double precision)) > $1 AND MIN("created") < MAX("created")
+  1 = F64(1.5)
+
+-- window count
+SELECT COUNT(*) OVER () FROM "app"."users" ORDER BY "id" ASC LIMIT $1
+  1 = I64(2)
+
+-- joined and grouped
+SELECT "t0"."email" FROM "app"."users" AS "t0" LEFT JOIN "app"."users" AS "t1" ON "t1"."id" = "t0"."id" GROUP BY "t0"."email" HAVING COUNT("t1"."id") >= $1
+  1 = I64(2)
+
+-- grouped exists
+SELECT EXISTS (SELECT 1 FROM "app"."users" GROUP BY "email" HAVING COUNT(*) > $1)
+  1 = I64(1)
+
+-- decimal sum
+SELECT SUM("amount") FROM "prices"

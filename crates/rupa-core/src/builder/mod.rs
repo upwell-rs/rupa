@@ -1,6 +1,7 @@
 //! Typed statement builders. Each produces a dialect-free [`Query<R>`](crate::query::Query); no IO.
 
 mod delete;
+mod group;
 mod insert;
 mod paging;
 mod raw;
@@ -14,6 +15,7 @@ use crate::key::{IdArg, KeyError, key_values};
 use crate::value::Value;
 
 pub use delete::{DeleteBuilder, delete};
+pub(crate) use group::single;
 pub use insert::{InsertBuilder, InsertRows, insert};
 pub use raw::{RawBuilder, raw};
 pub use select::{SelectBuilder, get, select};

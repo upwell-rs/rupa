@@ -403,6 +403,21 @@ impl<T: FromRow> RowsResult for Vec<T> {
     const EXPECT: Expect = Expect::Many;
 }
 
+/// One nullable value per row, from a single projected expression
+/// ([`SelectBuilder::column`](crate::builder::SelectBuilder::column) of a
+/// nullable column or of `sum`, `min`, ..): `NULL` is `None`.
+impl<T: ScalarColumn> QueryResult for Vec<Option<T>> {
+    fn from_output(output: Output<'_>) -> Result<Self, ResultError> {
+        let cursor = rows(output)?;
+        let mut out = Vec::new();
+        while let Some(row) = cursor.next_row() {
+            out.push(Option::<T>::from_value(row?.get(0, T::SQL_TYPE)?)?);
+        }
+
+        Ok(out)
+    }
+}
+
 impl QueryResult for u64 {
     fn from_output(output: Output<'_>) -> Result<Self, ResultError> {
         match output {

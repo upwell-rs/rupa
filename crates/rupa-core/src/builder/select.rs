@@ -12,7 +12,7 @@ use crate::ir::{ColumnRef, ExprNode, FromClause, Select, Statement};
 use crate::key::IdArg;
 use crate::order::Order;
 use crate::query::{Expect, Query, RowsResult};
-use crate::scope::Within;
+use crate::scope::{Projected, Within};
 
 use super::{and_filter, count_param, id_filter};
 
@@ -66,9 +66,11 @@ impl<E: Entity> SelectBuilder<E> {
         }
     }
 
-    /// Adds a sort key over the columns of `E`; repeated calls sort by each
-    /// in turn. A sort key over another table's columns fails to compile.
-    pub fn order_by<S: Within<E>>(mut self, order: Order<S>) -> Self {
+    /// Adds a sort key over the columns of `E`, or an aggregate of them
+    /// (`count(Book::ID).desc()`, sorting groups); repeated calls sort by
+    /// each in turn. A sort key over another table's columns fails to
+    /// compile.
+    pub fn order_by<S: Projected<E>>(mut self, order: Order<S>) -> Self {
         self.select.order_by.push(order.into_ir());
         self
     }

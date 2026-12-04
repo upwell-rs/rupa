@@ -26,6 +26,7 @@
 
 mod build;
 mod decode;
+mod group;
 mod merged;
 mod relation;
 
@@ -39,6 +40,7 @@ use crate::scope::InJoin;
 
 pub use build::*;
 pub use decode::*;
+pub use group::JoinHaving;
 pub use merged::*;
 pub use relation::*;
 

@@ -1,0 +1,118 @@
+error[E0277]: `sum` does not take `String`
+ --> tests/ui/aggregate_wrong_value_type.rs:8:17
+  |
+8 |     let _ = sum(User::EMAIL);
+  |             --- ^^^^^^^^^^^ the trait `Summable` is not implemented for `String`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = note: `sum` takes `i16`, `i32` and `i64` (summed as `i64`) and `Decimal<P, S>`
+help: the following other types implement trait `Summable`
+ --> src/aggregate/mod.rs
+  |
+  |           impl Summable for $t {
+  |           ^^^^^^^^^^^^^^^^^^^^
+  |           |
+  |           `i16`
+  |           `i32`
+  |           `i64`
+...
+  |   summable!(i16, i32, i64);
+  |   ------------------------ in this macro invocation
+...
+  | /     impl<const P: u8, const S: u8> Summable for Decimal<P, S>
+  | |     where
+  | |         Digits<P, S>: Supported,
+  | |________________________________^ `rupa_core::Decimal<P, S>`
+note: required by a bound in `rupa_core::sum`
+ --> src/aggregate/mod.rs
+  |
+  | pub fn sum<X>(x: X) -> Expr<Option<<BaseOf<X> as Summable>::Sum>, Of<X>>
+...
+  |     BaseOf<X>: Summable,
+  |                ^^^^^^^^ required by this bound in `sum`
+  = note: this error originates in the macro `summable` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `avg` does not take `String`
+ --> tests/ui/aggregate_wrong_value_type.rs:9:17
+  |
+9 |     let _ = avg(User::EMAIL);
+  |             --- ^^^^^^^^^^^ the trait `Averageable` is not implemented for `String`
+  |             |
+  |             required by a bound introduced by this call
+  |
+  = note: `avg` takes integers and floats; for a `Decimal`, take `sum` and `count` and divide exactly in Rust
+  = help: the following other types implement trait `Averageable`:
+            f32
+            f64
+            i16
+            i32
+            i64
+note: required by a bound in `rupa_core::avg`
+ --> src/aggregate/mod.rs
+  |
+  | pub fn avg<X>(x: X) -> Expr<Option<f64>, Of<X>>
+...
+  |     BaseOf<X>: Averageable,
+  |                ^^^^^^^^^^^ required by this bound in `avg`
+
+error[E0277]: `rupa_core::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
+  --> tests/ui/aggregate_wrong_value_type.rs:10:17
+   |
+10 |     let _ = min(User::PREFS);
+   |             --- ^^^^^^^^^^^ the trait `ExprOps` is not implemented for `rupa_core::Column<User, Prefs, JsonKind>`
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)
+help: the trait `ExprOps` is implemented for `rupa_core::Column<E, T, rupa_core::Scalar>`
+  --> src/expr.rs
+   |
+   | impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `rupa_core::min`
+  --> src/aggregate/mod.rs
+   |
+   | pub fn min<X>(x: X) -> Expr<Option<BaseOf<X>>, Of<X>>
+   | where
+   |     X: ExprOps<Scope: RowScope>,
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `min`
+
+error[E0277]: `sum` does not take `String`
+ --> tests/ui/aggregate_wrong_value_type.rs:8:13
+  |
+8 |     let _ = sum(User::EMAIL);
+  |             ^^^^^^^^^^^^^^^^ the trait `Summable` is not implemented for `String`
+  |
+  = note: `sum` takes `i16`, `i32` and `i64` (summed as `i64`) and `Decimal<P, S>`
+help: the following other types implement trait `Summable`
+ --> src/aggregate/mod.rs
+  |
+  |           impl Summable for $t {
+  |           ^^^^^^^^^^^^^^^^^^^^
+  |           |
+  |           `i16`
+  |           `i32`
+  |           `i64`
+...
+  |   summable!(i16, i32, i64);
+  |   ------------------------ in this macro invocation
+...
+  | /     impl<const P: u8, const S: u8> Summable for Decimal<P, S>
+  | |     where
+  | |         Digits<P, S>: Supported,
+  | |________________________________^ `rupa_core::Decimal<P, S>`
+  = note: this error originates in the macro `summable` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `rupa_core::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
+  --> tests/ui/aggregate_wrong_value_type.rs:10:13
+   |
+10 |     let _ = min(User::PREFS);
+   |             ^^^^^^^^^^^^^^^^ the trait `ExprOps` is not implemented for `rupa_core::Column<User, Prefs, JsonKind>`
+   |
+   = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)
+help: the trait `ExprOps` is implemented for `rupa_core::Column<E, T, rupa_core::Scalar>`
+  --> src/expr.rs
+   |
+   | impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

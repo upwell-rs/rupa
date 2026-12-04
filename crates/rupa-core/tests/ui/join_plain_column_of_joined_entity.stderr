@@ -12,11 +12,14 @@ help: the trait `Merge<InJoin>` is not implemented for `Post`
  8 | struct Post {
    | ^^^^^^^^^^^
    = note: an expression over one table reads that table's columns only; in a join, take every column through its source handle (`src.col(..)`), and a dynamic column (`Column::dynamic`) needs `.unscoped()` to mix with typed ones
-help: the trait `Merge<InJoin>` is implemented for `InJoin`
+help: the following other types implement trait `Merge<Rhs>`
   --> src/scope.rs
    |
    | impl Merge<InJoin> for InJoin {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `InJoin`
+...
+   | impl<S: Merge<InJoin>> Merge<InJoin> for Agg<S> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Agg<S>`
 note: the method call chain might not have had the expected associated types
   --> tests/ui/join_plain_column_of_joined_entity.rs:43:75
    |
@@ -49,14 +52,19 @@ error[E0277]: an expression cannot combine columns of `InJoin` with columns of `
 help: `InJoin` implements trait `Merge<Rhs>`
   --> src/scope.rs
    |
-   | impl Merge<InJoin> for InJoin {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Merge<InJoin>`
+   |   impl Merge<InJoin> for InJoin {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Merge<InJoin>`
 ...
-   | impl Merge<Free> for InJoin {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Merge<Free>`
+   |   impl Merge<Free> for InJoin {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Merge<Free>`
 ...
-   | impl Merge<Unscoped> for InJoin {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Merge<Unscoped>`
+   |   impl Merge<Unscoped> for InJoin {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Merge<Unscoped>`
+...
+   | / impl<S> Merge<Agg<S>> for InJoin
+   | | where
+   | |     InJoin: Merge<S>,
+   | |_____________________^ `Merge<Agg<S>>`
 note: required by a bound in `rupa_core::ExprOps::eq`
   --> src/expr.rs
    |

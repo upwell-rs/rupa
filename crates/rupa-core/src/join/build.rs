@@ -15,7 +15,7 @@ use crate::ir::{ColumnRef, ExprNode, FromClause, Join, JoinKind, Select, SourceI
 use crate::order::Order;
 use crate::page::Page;
 use crate::query::{Expect, Query, RowsResult};
-use crate::scope::{InJoin, WithinJoin};
+use crate::scope::{InJoin, ProjectedInJoin, WithinJoin};
 
 /// The source handles of a join, as a tuple in join order. Join closures
 /// receive it: `|(user, order)| ..`.
@@ -278,10 +278,13 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
         self
     }
 
-    /// Adds a sort key over the sources; repeated calls sort by each in turn.
-    /// Like a condition, the key reads columns through the source handles,
-    /// or plain columns of the first source.
-    pub fn order_by<K: WithinJoin<S::First>>(mut self, order: impl FnOnce(S) -> Order<K>) -> Self {
+    /// Adds a sort key over the sources, or an aggregate of them; repeated
+    /// calls sort by each in turn. Like a condition, the key reads columns
+    /// through the source handles, or plain columns of the first source.
+    pub fn order_by<K: ProjectedInJoin<S::First>>(
+        mut self,
+        order: impl FnOnce(S) -> Order<K>,
+    ) -> Self {
         self.select.order_by.push(order(S::handles()).into_ir());
         self
     }
