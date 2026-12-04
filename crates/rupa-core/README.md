@@ -44,7 +44,8 @@ Streamed queries (`select::<E>().streamed()`, `.batches(size)`,
 (the prelude's `ExecuteRows`), on a `Portal`, which reads the result lazily as an `Iterator` or an `Unpin` `Stream` borrowing the
 executor. Drivers implement `Portal::cursor` and hold the connection's
 `tx::Gate` reading guard while a cursor lives, so other statements on it
-fail with `TxError::Busy` at once; a statement that already passed its
+fail with `TxError::Busy` at once (every driver today; one whose backend
+can run a statement beside an open result may allow it later, #221); a statement that already passed its
 check finishes before the cursor sends anything. Connections, transactions and checked-out connections
 stream, and so do pools: a pool's result (`sync::PoolCursor`,
 `asynchronous::PoolCursor`) checks a connection out on its first read and

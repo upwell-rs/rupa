@@ -455,7 +455,10 @@ count of running statements.
 
 Each side writes its own atomic and then reads the other's, with a
 sequentially consistent fence between, so at least one sees the other: the
-statement fails with `Busy` at once, or the cursor waits for it. The
+statement fails with `Busy` at once, or the cursor waits for it. (Every
+driver uses the gate for every stream today; letting a statement run beside
+a stream where the backend can interleave them, as a PostgreSQL cursor
+inside a transaction or SQLite can, is planned in #221.) The
 cursor waits only for statements that passed their check, which wait for
 nothing the cursor holds, so they always finish. A check made before
 waiting for the lock and again under it would not be enough: a statement

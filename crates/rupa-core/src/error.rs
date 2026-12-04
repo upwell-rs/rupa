@@ -154,8 +154,10 @@ pub enum TxError {
     #[error("transaction options (isolation, read-only) cannot be set on a nested transaction")]
     OptionsOnNested,
     /// A streamed result (`query.execute(&tx)` on a `Portal`) is still open on the connection,
-    /// and nothing else runs on it until that result is dropped or read to
-    /// the end. Not retryable as such: drop the result first, or stream on
+    /// and the driver can't run this statement beside it until that result
+    /// is dropped or read to the end. Today every driver refuses every
+    /// statement there; one whose backend can interleave them may allow
+    /// some later. Not retryable as such: drop the result first, or stream on
     /// a connection of its own.
     #[error("the connection is reading a streamed result")]
     Busy,
