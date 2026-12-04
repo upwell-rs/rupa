@@ -528,3 +528,19 @@ fn streamed_results_on_the_pool() {
 
     rupa_conformance::run_pool_rows_sync(|size| file.pool(size));
 }
+
+#[test]
+fn loads_on_the_pool() {
+    let file = TempDb::new("loads");
+    pollster::block_on(rupa_conformance::loads_on_one_checkout(Blocking(
+        file.pool(2),
+    )));
+
+    let pool = file.pool(2);
+    let (conn, other) = (
+        Blocking(pool.get().expect("checkout")),
+        Blocking(pool.get().expect("checkout")),
+    );
+
+    pollster::block_on(rupa_conformance::loads_read_one_snapshot(&conn, &other));
+}

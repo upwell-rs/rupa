@@ -157,6 +157,10 @@ fn cases(d: &dyn Dialect) -> String {
             "begin write",
             TxStatement::Begin(TxOptions::default().write()),
         ),
+        (
+            "begin snapshot",
+            TxStatement::Begin(TxOptions::default().snapshot()),
+        ),
         ("savepoint", TxStatement::Savepoint(1)),
         ("rollback to savepoint", TxStatement::RollbackToSavepoint(1)),
         ("commit", TxStatement::Commit),

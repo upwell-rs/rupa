@@ -112,7 +112,7 @@ fn rows() {
     rupa_conformance::busy_sync(&h.0, h.0.gate(), &pause, |e| {
         matches!(e, MySqlError::Tx(TxError::Busy))
     });
-    rupa_conformance::run_pool_rows_sync(|size| {
+    let pool = |size| {
         let pool = MySqlPool::connect(&DbConfig::new(&url).max_connections(size)).expect("pool");
 
         pool.get()
@@ -121,7 +121,12 @@ fn rows() {
             .expect("reset schema");
 
         pool
-    });
+    };
+
+    rupa_conformance::run_pool_rows_sync(pool);
+    pollster::block_on(rupa_conformance::loads_on_one_checkout(
+        rupa_conformance::Blocking(pool(2)),
+    ));
 }
 
 /// A row whose columns are not read.

@@ -10,6 +10,8 @@ use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::ir::Statement;
 use crate::query::{Expect, Query, QueryResult};
+use crate::tx::TxOptions;
+use crate::tx::sync::{Transaction, Tx, TxConnection};
 
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a synchronous executor",
@@ -37,8 +39,12 @@ pub trait Executor: Engine<Mode = Immediate> {
     ///
     /// The default checks [`Query::ensure_runnable`], runs the statement
     /// with [`execute`](Self::execute) and decodes the [`Outcome`] with
-    /// [`Query::finish`]; a [`Paged`](crate::page::Paged) page past the end
-    /// runs its count with `execute` too.
+    /// [`Query::finish`], then runs every statement the result still needs
+    /// with `execute` too: a model's `#[loaded]` fields, a
+    /// [`Paged`](crate::page::Paged) page past the end's count. A driver's
+    /// connection answers it with [`run_connection`], which runs a query
+    /// with `#[loaded]` fields in one read-only snapshot when no
+    /// transaction is open on it ([`Query::snapshot`]).
     ///
     /// A driver may override it to decode its rows where they are, without
     /// buffering them. An override must return what the default returns and
@@ -52,7 +58,8 @@ pub trait Executor: Engine<Mode = Immediate> {
     /// runs the default. Erased handles (`Database`, `BoxExecutor`, `BoxTx`
     /// and a repository called through `dyn`) run the default over the
     /// erased `execute`: they reach no override, and over a pool each
-    /// statement checks out a connection of its own.
+    /// statement checks out a connection of its own, so the statements of a
+    /// query with `#[loaded]` fields run without a snapshot (#242).
     fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {
         run_buffered(self, query)
     }
@@ -83,13 +90,45 @@ impl<E: Executor + ?Sized, R: QueryResult> Execute<E, Buffered<Immediate>> for Q
     }
 }
 
+/// [`Executor::run`] for a driver's connection, `conn`: the default, in
+/// one read-only snapshot ([`TxOptions::snapshot`]) committed after the
+/// last statement, when `query` runs more statements that want one
+/// ([`Query::snapshot`]) and no transaction is open on `conn`. Inside a
+/// transaction the statements run in it.
+///
+/// ```ignore
+/// fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {
+///     rupa_core::sync::run_connection(self, query)
+/// }
+/// ```
+pub fn run_connection<C: TxConnection, R: QueryResult>(
+    conn: &C,
+    query: Query<R>,
+) -> Result<R, C::Error> {
+    if !query.wants_snapshot() || conn.slot().is_open() {
+        return run_buffered(conn, query);
+    }
+
+    query.ensure_runnable()?;
+
+    let tx = Tx::begin(conn, TxOptions::default().snapshot())?;
+    let result = run_buffered(&tx, query)?;
+
+    tx.commit()?;
+
+    Ok(result)
+}
+
 /// [`Executor::run`]'s default: runs the statement, then decodes its
-/// buffered [`Outcome`].
+/// buffered [`Outcome`], running whatever statements the result still
+/// needs.
 fn run_buffered<E: Executor + ?Sized, R: QueryResult>(
     engine: &E,
     query: Query<R>,
 ) -> Result<R, E::Error> {
     query.ensure_runnable()?;
+
+    let query = query.in_dialect(engine.dialect().id());
 
     let outcome = engine.execute(query.statement(), query.expect())?;
 

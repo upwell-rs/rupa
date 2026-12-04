@@ -422,7 +422,7 @@ impl Store {
     pub(crate) fn control_now(&mut self, statement: TxStatement) {
         match statement {
             TxStatement::Begin(options) => {
-                self.read_only = options.access == TxAccess::ReadOnly;
+                self.read_only = matches!(options.access, TxAccess::ReadOnly | TxAccess::Snapshot);
                 self.snapshots.push(self.tables.clone());
             }
             TxStatement::Savepoint(_) => self.snapshots.push(self.tables.clone()),

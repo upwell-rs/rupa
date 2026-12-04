@@ -56,6 +56,8 @@ fn conformance() {
 
     let other = Blocking(MySqlExecutor::connect(opts.clone()).expect("connect"));
     pollster::block_on(rupa_conformance::run_locks(&h.0, &other));
+    pollster::block_on(h.reset());
+    pollster::block_on(rupa_conformance::loads_read_one_snapshot(&h.0, &other));
     rupa_conformance::lock_waits_sync(&h.0.0, &other.0);
     pollster::block_on(h.reset());
     rupa_conformance::concurrent_read_then_write_sync(&h.0.0, &other.0);

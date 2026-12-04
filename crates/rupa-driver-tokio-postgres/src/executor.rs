@@ -10,7 +10,7 @@ use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
-use rupa_core::query::Expect;
+use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, DynPortal, Postgres};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
@@ -260,6 +260,15 @@ impl Executor for PgExecutor {
 
     fn dialect(&self) -> &Postgres {
         &self.dialect
+    }
+
+    /// A query with `#[loaded]` fields runs in one read-only snapshot,
+    /// outside a transaction.
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, PgError>> + Send {
+        rupa_core::asynchronous::run_connection(self, query)
     }
 
     async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, PgError> {

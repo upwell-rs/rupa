@@ -180,6 +180,7 @@ impl Syntax for MySql {
         match options.access {
             TxAccess::ReadWrite | TxAccess::Write => {}
             TxAccess::ReadOnly => sql.push_str(" READ ONLY"),
+            TxAccess::Snapshot => sql.push_str(" WITH CONSISTENT SNAPSHOT, READ ONLY"),
             access => return Err(RenderError::UnsupportedTxAccess(access)),
         }
 

@@ -55,6 +55,8 @@ async fn conformance() {
 
     let other = MySqlExecutor::connect(&url).await.expect("connect");
     rupa_conformance::run_locks(&h.0, &other).await;
+    h.reset().await;
+    rupa_conformance::loads_read_one_snapshot(&h.0, &other).await;
     rupa_conformance::lock_waits(&h.0, &other, || {
         tokio::time::sleep(std::time::Duration::from_millis(200))
     })

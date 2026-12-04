@@ -76,7 +76,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
-use rupa_core::query::Expect;
+use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, DynPortal, Postgres};
@@ -310,6 +310,12 @@ impl Executor for PgExecutor {
 
     fn dialect(&self) -> &Postgres {
         &self.dialect
+    }
+
+    /// A query with `#[loaded]` fields runs in one read-only snapshot,
+    /// outside a transaction.
+    fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, PgError> {
+        rupa_core::sync::run_connection(self, query)
     }
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, PgError> {

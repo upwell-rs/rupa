@@ -1,6 +1,7 @@
 //! The statements that load `#[loaded]` fields, one at a time: each built
 //! from the rows the one before it read.
 
+use crate::dialect::DialectId;
 use crate::error::{ResultError, RowError};
 use crate::exec::Outcome;
 use crate::ir::Statement;
@@ -12,12 +13,19 @@ use super::{Keys, link_types};
 use crate::model::traits::Part;
 
 /// How a query's rows load their `#[loaded]` fields: where their link
-/// columns start, and the model the rows are.
+/// columns start, the model the rows are, whether the statements share a
+/// snapshot, and how many parameters one statement may bind.
 pub(crate) struct Hook<R> {
     at: usize,
+    snapshot: bool,
+    max_params: usize,
     types: fn() -> Vec<SqlType>,
-    start: fn(&mut R, Vec<Value>) -> Result<Next<R>, ResultError>,
+    start: Start<R>,
 }
+
+/// Starts loading the rows of a result `R` from their link values,
+/// binding at most the given number of parameters a statement.
+type Start<R> = fn(&mut R, Vec<Value>, usize) -> Result<Next<R>, ResultError>;
 
 impl<R> Clone for Hook<R> {
     fn clone(&self) -> Self {
@@ -37,6 +45,8 @@ impl<R> Hook<R> {
     {
         Self {
             at,
+            snapshot: M::SNAPSHOT,
+            max_params: DialectId::MIN_MAX_PARAMS,
             types: link_types::<M>,
             start: start::<M, R>,
         }
@@ -45,6 +55,24 @@ impl<R> Hook<R> {
     /// Where the link columns start.
     pub(crate) fn at(&self) -> usize {
         self.at
+    }
+
+    /// Whether the statements run in one snapshot, outside a transaction.
+    pub(crate) fn snapshot(&self) -> bool {
+        self.snapshot
+    }
+
+    /// The hook, with the statements in one snapshot or not.
+    pub(crate) fn with_snapshot(self, snapshot: bool) -> Self {
+        Self { snapshot, ..self }
+    }
+
+    /// The hook, chunking its keys under `dialect`'s parameter limit.
+    pub(crate) fn in_dialect(self, dialect: DialectId) -> Self {
+        Self {
+            max_params: dialect.max_params(),
+            ..self
+        }
     }
 
     /// Decodes rows with `decode` from `cursor`, recording their link
@@ -62,7 +90,7 @@ impl<R> Hook<R> {
             keys: Vec::new(),
         };
         let mut result = decode(&mut keyed)?;
-        let chain = (self.start)(&mut result, keyed.keys)?;
+        let chain = (self.start)(&mut result, keyed.keys, self.max_params)?;
 
         Ok((result, chain))
     }
@@ -70,8 +98,13 @@ impl<R> Hook<R> {
 
 /// Starts loading the `#[loaded]` fields of the `M` rows `result` holds,
 /// whose link values are `keys`: those of the rows it kept, when a page
-/// read one row more than it holds.
-fn start<M, R>(result: &mut R, mut keys: Vec<Value>) -> Result<Next<R>, ResultError>
+/// read one row more than it holds. One statement binds at most
+/// `max_params` parameters.
+fn start<M, R>(
+    result: &mut R,
+    mut keys: Vec<Value>,
+    max_params: usize,
+) -> Result<Next<R>, ResultError>
 where
     M: Part,
     R: RowsOrPage<M>,
@@ -80,7 +113,7 @@ where
 
     keys.truncate(result.rows().len() * stride);
 
-    let sequence = Sequence::<M>::start(keys, stride)?;
+    let sequence = Sequence::<M>::start(keys, stride, max_params)?;
 
     Ok(sequence.map(|sequence| Box::new(sequence) as Box<dyn Chain<R>>))
 }
@@ -160,6 +193,7 @@ pub trait Level<P>: Send {
 pub(crate) struct Sequence<M: 'static> {
     keys: Vec<Value>,
     stride: usize,
+    max_params: usize,
     offset: usize,
     next: usize,
     current: Option<Box<dyn Level<M>>>,
@@ -167,11 +201,17 @@ pub(crate) struct Sequence<M: 'static> {
 
 impl<M: Part> Sequence<M> {
     /// The sequence loading rows whose link values are `keys`, `stride`
-    /// per row; `None` when none of them has anything to load.
-    pub(super) fn start(keys: Vec<Value>, stride: usize) -> Result<Option<Self>, ResultError> {
+    /// per row, binding at most `max_params` parameters a statement;
+    /// `None` when none of them has anything to load.
+    pub(super) fn start(
+        keys: Vec<Value>,
+        stride: usize,
+        max_params: usize,
+    ) -> Result<Option<Self>, ResultError> {
         let mut sequence = Self {
             keys,
             stride,
+            max_params,
             offset: 0,
             next: 0,
             current: None,
@@ -194,6 +234,7 @@ impl<M: Part> Sequence<M> {
                 stride: self.stride,
                 offset: self.offset,
                 len,
+                max_params: self.max_params,
             };
 
             self.current = field.begin(keys)?;

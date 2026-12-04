@@ -148,7 +148,7 @@ async fn rows() {
     a_failure_mid_stream_is_the_drivers_error(&h.0).await;
     a_failed_fetch_is_the_drivers_error(&h.0, &observer).await;
     a_column_read_failure_is_a_structured_row_error(&h.0).await;
-    rupa_conformance::run_pool_rows(async |size| {
+    let pool = async |size| {
         let config = DbConfig::new(&url).max_connections(size);
         let pool = PgPool::connect(&config).await.expect("pool");
 
@@ -161,8 +161,10 @@ async fn rows() {
             .expect("reset schema");
 
         pool
-    })
-    .await;
+    };
+
+    rupa_conformance::run_pool_rows(pool).await;
+    rupa_conformance::loads_on_one_checkout(pool(2).await).await;
     rupa_conformance::run_single_rows(async || {
         let conn = PgExecutor::new(connect(&url).await);
 

@@ -103,6 +103,12 @@ pub trait Part: FromRow + 'static {
     /// Its `#[loaded]` fields, in declaration order; none for an entity.
     const LOADS: &'static [&'static dyn LoadField<Self>] = &[];
 
+    /// Whether a query of these rows that loads `#[loaded]` fields runs
+    /// its statements in one read-only snapshot, outside a transaction:
+    /// `#[model(snapshot = false)]` turns it off, and
+    /// [`Query::snapshot`](crate::query::Query::snapshot) overrides it.
+    const SNAPSHOT: bool = true;
+
     /// The handles of the part whose base is source `base`.
     fn fields(base: SourceId) -> Self::Fields;
 

@@ -119,6 +119,10 @@ impl ReadModel {
                 const LOADS: &'static [&'static dyn #ms::LoadField<Self>] = &[#(#loads,)*];
             }
         });
+        let snapshot = self
+            .snapshot
+            .as_ref()
+            .map(|snapshot| quote_spanned!(snapshot.span()=> const SNAPSHOT: bool = #snapshot;));
 
         Ok(quote! {
             const _: () = {
@@ -147,6 +151,7 @@ impl ReadModel {
                     const PRESENCE: usize = 1 #(+ #presence)*;
                     const PRESENT: () = #present_const;
                     #loads
+                    #snapshot
 
                     #[allow(unused_variables, reason = "a model without fields reads no source")]
                     fn fields(#base: #ms::SourceId) -> #handles {

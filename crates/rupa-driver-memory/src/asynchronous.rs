@@ -17,7 +17,7 @@ use rupa_core::error::Shared;
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
-use rupa_core::query::Expect;
+use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{TxOptions, TxSlot};
 
 use crate::{LockTable, MemoryDb, MemoryError, SnapshotCursor, Step};
@@ -92,6 +92,15 @@ impl Executor for AsyncMemoryDb {
 
     fn dialect(&self) -> &Memory {
         &self.0.dialect
+    }
+
+    /// A query with `#[loaded]` fields runs in one read-only snapshot,
+    /// outside a transaction.
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, MemoryError>> + Send {
+        rupa_core::asynchronous::run_connection(self, query)
     }
 
     /// A blocking advisory lock waits, without blocking the thread, while

@@ -128,7 +128,7 @@ fn a_chunk_filters_by_in_or_by_a_row_value_in_after_the_declared_filter() {
 }
 
 #[test]
-fn chunks_stay_under_every_dialects_limit_beside_the_other_parameters() {
+fn chunks_stay_under_the_dialects_limit_beside_the_other_parameters() {
     let filtered = children(Some(eq(
         column(0, "title"),
         ExprNode::Param(Value::Text("x".to_owned())),
@@ -143,10 +143,15 @@ fn chunks_stay_under_every_dialects_limit_beside_the_other_parameters() {
 
     assert_eq!(params(&children(None)), 0);
     assert_eq!(params(&filtered), 1);
-    assert_eq!(chunk_len(0, 1), limit);
-    assert_eq!(chunk_len(1, 1), limit - 1);
-    assert_eq!(chunk_len(1, 2), (limit - 1) / 2);
-    assert_eq!(chunk_len(limit + 5, 1), 1);
+    assert_eq!(chunk_len(limit, 0, 1), limit);
+    assert_eq!(chunk_len(limit, 1, 1), limit - 1);
+    assert_eq!(chunk_len(limit, 1, 2), (limit - 1) / 2);
+    assert_eq!(chunk_len(limit, limit + 5, 1), 1);
+    assert_eq!(
+        chunk_len(DialectId::Postgres.max_params(), 1, 1),
+        65_534,
+        "a known dialect's own limit"
+    );
     assert!(dialects.iter().all(|dialect| dialect.max_params() >= limit));
     assert_eq!(
         dialects.map(DialectId::max_params).into_iter().min(),

@@ -331,6 +331,7 @@ async fn postgres() {
     };
 
     on_pools::<sqlx::Postgres>(&url, POSTGRES_DDL).await;
+    loads_on_a_pool::<sqlx::Postgres>(&url, POSTGRES_DDL).await;
     on_single::<sqlx::Postgres>(&url, &[POSTGRES_DDL]).await;
     let pid: i32 = sqlx_scalar(h.exec.connection(), "SELECT pg_backend_pid()").await;
     let mut observer = Observer {
@@ -583,6 +584,7 @@ async fn mysql() {
         .expect("deep recursion");
     shared(&mut h, RECURSIVE_MANY, MYSQL_FAILS).await;
     on_pools::<sqlx::MySql>(&url, MYSQL_DDL).await;
+    loads_on_a_pool::<sqlx::MySql>(&url, MYSQL_DDL).await;
     on_single::<sqlx::MySql>(&url, &[MYSQL_DDL]).await;
 }
 
@@ -635,6 +637,21 @@ async fn sqlite_pools() {
     })
     .await;
     std::fs::remove_dir_all(&dir).expect("removed");
+}
+
+/// A query with `#[loaded]` fields on a pool of `url`, reset with `ddl`.
+async fn loads_on_a_pool<DB: PoolBackend>(url: &str, ddl: &'static str) {
+    let pool = SqlxPool::<DB>::connect(&DbConfig::new(url).max_connections(2))
+        .await
+        .expect("pool");
+
+    pool.get()
+        .await
+        .expect("checkout")
+        .script(ddl)
+        .await
+        .expect("reset schema");
+    rupa_conformance::loads_on_one_checkout(pool).await;
 }
 
 /// The streamed-result cases on pools of `url`, reset with `ddl`.

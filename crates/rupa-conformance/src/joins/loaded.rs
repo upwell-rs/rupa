@@ -1,6 +1,9 @@
 //! `#[loaded]` fields: the rows that refer to a model's rows, read by one
 //! more statement per field, the same on every backend.
 
+use rupa::asynchronous::{Pool, TxConnection};
+
+use super::between::{Between, Counting};
 use super::models::seed_labels;
 use super::*;
 
@@ -35,6 +38,15 @@ fn stars(id: i64) -> Stars {
     }
 }
 
+/// Item 1's label, as `seed_labels` adds it.
+fn fruit() -> Label {
+    Label {
+        id: 100,
+        item_id: 1,
+        name: "fruit".into(),
+    }
+}
+
 fn loaded(id: i64, reviews: &[i64], best: &[i64], label: Option<Label>) -> ItemLoaded {
     ItemLoaded {
         id,
@@ -50,11 +62,7 @@ pub async fn case_model_loaded<E: Executor>(e: &E) {
     seed(e).await;
     seed_labels(e).await;
 
-    let fruit = Label {
-        id: 100,
-        item_id: 1,
-        name: "fruit".into(),
-    };
+    let fruit = fruit();
     let rows = select::<ItemLoaded>()
         .order_by(|i| i.id.asc())
         .all()
@@ -84,5 +92,105 @@ pub async fn case_model_loaded<E: Executor>(e: &E) {
     assert_eq!(
         page.items,
         [loaded(4, &[], &[], None), loaded(3, &[12], &[12], None)]
+    );
+}
+
+/// How many reviews item 1 has, as a query of the items on `conn` loads
+/// them while `other` adds review `id` to it after the query's first
+/// statement, in one snapshot (`snapshot`) or not.
+async fn reviews_while_writing<C, W>(conn: &C, other: &W, id: i64, snapshot: bool) -> usize
+where
+    C: TxConnection,
+    W: Executor,
+{
+    let late = Review {
+        id,
+        item_id: 1,
+        stars: 1,
+        comment: None,
+    };
+    let between = Between::new(
+        conn,
+        Box::pin(async move {
+            insert::<Review>()
+                .value(&late)
+                .affected()
+                .execute(other)
+                .await
+                .expect("a write between the statements");
+        }),
+    );
+    let rows = select::<ItemLoaded>()
+        .order_by(|i| i.id.asc())
+        .all()
+        .snapshot(snapshot)
+        .execute(&between)
+        .await
+        .unwrap();
+
+    assert!(!conn.slot().is_open(), "the snapshot ended");
+
+    rows[0].reviews.len()
+}
+
+/// A query's `#[loaded]` fields read the database as its rows did: outside
+/// a transaction, the query's statements share one read-only snapshot, so
+/// a review another connection commits between them is not loaded. With
+/// `snapshot(false)` it is. For a backend whose writers don't wait for an
+/// open reader (PostgreSQL, MySQL).
+pub async fn loads_read_one_snapshot<C: TxConnection, W: Executor>(conn: &C, other: &W) {
+    seed(conn).await;
+
+    assert_eq!(
+        reviews_while_writing(conn, other, 20, true).await,
+        2,
+        "the reviews of the snapshot"
+    );
+    assert_eq!(
+        reviews_while_writing(conn, other, 21, false).await,
+        4,
+        "every review committed by then"
+    );
+}
+
+/// A query with `#[loaded]` fields runs its rows' statement and every
+/// load on one checkout of a pool, and so does a page of it. `pool` has
+/// empty conformance tables.
+pub async fn loads_on_one_checkout<P: Pool>(pool: P) {
+    let pool = Counting::new(pool);
+
+    seed(&pool).await;
+    seed_labels(&pool).await;
+    pool.take_gets();
+
+    let rows = select::<ItemLoaded>()
+        .order_by(|i| i.id.asc())
+        .all()
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0], loaded(1, &[10, 11], &[10], Some(fruit())));
+    assert_eq!(
+        pool.take_gets(),
+        1,
+        "one checkout for the rows and their loads"
+    );
+
+    let page = select::<ItemLoaded>()
+        .order_by(|i| i.id.asc())
+        .page(Page::first(2))
+        .paged()
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(page.total, 4);
+    assert_eq!(page.items[0], loaded(1, &[10, 11], &[10], Some(fruit())));
+    assert_eq!(
+        pool.take_gets(),
+        1,
+        "one checkout for the page and its loads"
     );
 }

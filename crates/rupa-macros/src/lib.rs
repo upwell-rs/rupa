@@ -447,7 +447,12 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
 ///   `LoadError::TooManyChildren`). They are read by one more statement
 ///   per field, after the rows: `WHERE fk IN (..)` over the distinct keys
 ///   of the rows read (a row-value `IN` for a composite key), in chunks
-///   under every dialect's parameter limit. `M`'s own `#[loaded]` fields
+///   under the dialect's parameter limit. Outside a transaction a driver's
+///   connection runs them all in one read-only snapshot, so every load
+///   sees the database as the rows did; `#[model(snapshot = false)]`,
+///   `#[query(snapshot = false)]` or `.snapshot(false)` turn that off (the
+///   query's choice wins), and inside a transaction they run in it. A pool
+///   runs them on one connection. `M`'s own `#[loaded]` fields
 ///   load the same way, a level at a time. Arguments: `via =
 ///   Child::relation` when `M` refers to the base more than one way,
 ///   `filter = <condition>` over `M`'s fields (no `$param`), `order_by =

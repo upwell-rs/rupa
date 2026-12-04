@@ -129,7 +129,7 @@ impl Syntax for Sqlite {
             unreachable!()
         };
         match options.access {
-            TxAccess::ReadWrite => Ok("BEGIN".into()),
+            TxAccess::ReadWrite | TxAccess::Snapshot => Ok("BEGIN".into()),
             TxAccess::Write => Ok("BEGIN IMMEDIATE".into()),
             TxAccess::ReadOnly => Err(RenderError::UnsupportedCapability(
                 Capability::ReadOnlyTransactions,

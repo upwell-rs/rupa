@@ -101,7 +101,7 @@ use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
-use rupa_core::query::Expect;
+use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{Dialect, DynPortal, RowError, SqlType, Value};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
@@ -600,6 +600,15 @@ impl<DB: Backend> Executor for SqlxExecutor<DB> {
 
     fn dialect(&self) -> &DB::Dialect {
         &self.dialect
+    }
+
+    /// A query with `#[loaded]` fields runs in one read-only snapshot,
+    /// outside a transaction.
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, SqlxError>> + Send {
+        rupa_core::asynchronous::run_connection(self, query)
     }
 
     async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, SqlxError> {

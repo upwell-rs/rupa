@@ -16,6 +16,7 @@ use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
 use crate::cursor::{CursorError, Keyset};
+use crate::dialect::DialectId;
 use crate::entity::FromRow;
 use crate::error::{ResultError, RowError};
 use crate::fetch::{Batch, Rows};
@@ -173,6 +174,38 @@ impl<R> Query<R> {
     /// How the rows' `#[loaded]` fields load, if they have any.
     pub(crate) fn loads(&self) -> Option<Hook<R>> {
         self.loads
+    }
+
+    /// Whether this query's statements run in one read-only snapshot
+    /// ([`TxAccess::Snapshot`](crate::ir::TxAccess::Snapshot)) when it
+    /// runs outside a transaction. A query of a model with `#[loaded]`
+    /// fields reads its rows, then their related rows, with more
+    /// statements; in a snapshot every one of them sees the database as
+    /// the first one did. It defaults to the model's `#[model(snapshot =
+    /// ..)]`, which defaults to `true`, and means nothing for a query of
+    /// one statement.
+    ///
+    /// Inside a transaction the statements run in the transaction, as
+    /// they are. Without a snapshot they run one after another on the same
+    /// connection, each seeing what was committed before it ran. Erased
+    /// handles (`Database`, `BoxExecutor`) run them one by one without a
+    /// snapshot, a pooled connection each.
+    #[must_use]
+    pub fn snapshot(mut self, snapshot: bool) -> Self {
+        self.loads = self.loads.map(|hook| hook.with_snapshot(snapshot));
+        self
+    }
+
+    /// Whether running this query outside a transaction opens a snapshot
+    /// first: see [`snapshot`](Self::snapshot).
+    pub(crate) fn wants_snapshot(&self) -> bool {
+        self.loads.is_some_and(|hook| hook.snapshot())
+    }
+
+    /// The query, with its keys chunked under `dialect`'s parameter limit.
+    pub(crate) fn in_dialect(mut self, dialect: DialectId) -> Self {
+        self.loads = self.loads.map(|hook| hook.in_dialect(dialect));
+        self
     }
 
     /// A keyset-paginated query: its pages decode with `keyset`, or it is

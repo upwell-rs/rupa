@@ -95,6 +95,9 @@ START TRANSACTION READ ONLY
 -- tx: begin write
 START TRANSACTION
 
+-- tx: begin snapshot
+START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY
+
 -- tx: savepoint
 SAVEPOINT rupa_sp_1
 

@@ -66,7 +66,7 @@ pub trait LoadField<P>: Sync {
 
 /// The link values of a model's rows, as the rows' query recorded them:
 /// one run of `stride` values per row, of which a field reads `len` from
-/// `offset` on.
+/// `offset` on; and how many parameters one statement may bind.
 #[derive(Debug, Clone, Copy)]
 #[doc(hidden)]
 pub struct Keys<'a> {
@@ -74,6 +74,7 @@ pub struct Keys<'a> {
     stride: usize,
     offset: usize,
     len: usize,
+    max_params: usize,
 }
 
 impl<'a> Keys<'a> {

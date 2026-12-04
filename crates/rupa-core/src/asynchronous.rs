@@ -6,7 +6,7 @@
 //! execution. Code that executes imports one mode's names:
 //! `use rupa_core::asynchronous::*;`.
 
-pub use crate::exec::asynchronous::Executor;
+pub use crate::exec::asynchronous::{Executor, run_connection};
 #[cfg(feature = "sync")]
 pub use crate::exec::blocking::Blocking;
 pub use crate::lock::asynchronous::{Locking, SessionLock, SessionLocking};

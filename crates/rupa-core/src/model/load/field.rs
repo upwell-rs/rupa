@@ -6,7 +6,6 @@ use std::collections::hash_map::Entry;
 use std::mem;
 use std::vec;
 
-use crate::dialect::DialectId;
 use crate::entity::Relation;
 use crate::error::ResultError;
 use crate::exec::Outcome;
@@ -32,6 +31,7 @@ pub(super) struct Field<P: 'static, C: Part + 'static> {
     keys: vec::IntoIter<Key>,
     owners: Vec<Vec<usize>>,
     index: HashMap<Key, usize>,
+    max_params: usize,
     chunk: usize,
     statement: Statement,
     children: Vec<C>,
@@ -88,7 +88,8 @@ where
 
         order::<C::Base>(&mut select, &link);
 
-        let chunk = chunk_len(params(&select), link.len());
+        let max_params = keys.max_params;
+        let chunk = chunk_len(max_params, params(&select), link.len());
         let mut keys = distinct.into_iter();
         let statement = chunk_select(&select, &link, keys.by_ref().take(chunk));
 
@@ -102,6 +103,7 @@ where
             keys,
             owners,
             index,
+            max_params,
             chunk,
             statement,
             children: Vec::new(),
@@ -222,7 +224,8 @@ where
         if self.nested.is_some() {
             let stride = link_types::<C>().len();
 
-            self.loading = Sequence::start(mem::take(&mut self.child_keys), stride)?;
+            self.loading =
+                Sequence::start(mem::take(&mut self.child_keys), stride, self.max_params)?;
 
             if self.loading.is_some() {
                 return Ok(false);
@@ -236,9 +239,9 @@ where
 }
 
 /// How many keys of `width` values one statement binds, beside the
-/// `params` it binds already, under every dialect's limit; at least one.
-pub(super) fn chunk_len(params: usize, width: usize) -> usize {
-    (DialectId::MIN_MAX_PARAMS.saturating_sub(params) / width).max(1)
+/// `params` it binds already, under `max_params`; at least one.
+pub(super) fn chunk_len(max_params: usize, params: usize, width: usize) -> usize {
+    (max_params.saturating_sub(params) / width).max(1)
 }
 
 /// `select` over the children of `keys`, whose values it binds.

@@ -5,7 +5,7 @@ use rupa_core::ir::PathSeg;
 
 use crate::RenderError;
 use crate::writer::{Syntax, UpsertSyntax, common_tx, isolation_sql};
-use rupa_core::ir::{TxAccess, TxStatement};
+use rupa_core::ir::{IsolationLevel, TxAccess, TxStatement};
 
 pub(crate) struct Postgres;
 
@@ -66,14 +66,19 @@ impl Syntax for Postgres {
             unreachable!()
         };
         let mut sql = String::from("BEGIN");
-        if let Some(level) = options.isolation {
+        let isolation = match options.access {
+            TxAccess::Snapshot => Some(options.isolation.unwrap_or(IsolationLevel::RepeatableRead)),
+            _ => options.isolation,
+        };
+
+        if let Some(level) = isolation {
             sql.push_str(" ISOLATION LEVEL ");
             sql.push_str(isolation_sql(level));
         }
 
         match options.access {
             TxAccess::ReadWrite | TxAccess::Write => {}
-            TxAccess::ReadOnly => sql.push_str(" READ ONLY"),
+            TxAccess::ReadOnly | TxAccess::Snapshot => sql.push_str(" READ ONLY"),
             access => return Err(RenderError::UnsupportedTxAccess(access)),
         }
 

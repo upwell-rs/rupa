@@ -4,7 +4,9 @@ use proc_macro2::TokenStream;
 use quote::ToTokens;
 use syn::parse::ParseStream;
 use syn::spanned::Spanned;
-use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, Path, Token, Type, Visibility};
+use syn::{
+    Attribute, Data, DeriveInput, Fields, Ident, LitBool, LitInt, Path, Token, Type, Visibility,
+};
 
 use crate::dsl;
 use crate::model::{self, option_inner};
@@ -21,6 +23,9 @@ pub(super) struct ReadModel {
     pub(super) base: Path,
     /// `inner_join = ..` and `left_join = ..`, in order: sources `1..`.
     pub(super) joins: Vec<JoinSpec>,
+    /// `snapshot = false`: whether a query of the rows that loads their
+    /// `#[loaded]` fields runs in one snapshot.
+    pub(super) snapshot: Option<LitBool>,
     pub(super) fields: Vec<ModelField>,
 }
 
@@ -88,7 +93,7 @@ impl ReadModel {
         model::reject_generics(&input, "Model")?;
 
         let ms = model::support_path(&input)?;
-        let (base, joins) = model_attr(&input)?;
+        let (base, joins, snapshot) = model_attr(&input)?;
         let handles = model::handles_ident(&input.ident, input.to_token_stream());
         let DeriveInput {
             ident, vis, data, ..
@@ -140,6 +145,7 @@ impl ReadModel {
             ms,
             base,
             joins,
+            snapshot,
             fields,
         })
     }
@@ -153,10 +159,11 @@ impl ModelField {
     }
 }
 
-/// `#[model(entity = Base, inner_join = .., left_join = ..)]`.
-fn model_attr(input: &DeriveInput) -> syn::Result<(Path, Vec<JoinSpec>)> {
+/// `#[model(entity = Base, inner_join = .., left_join = .., snapshot = ..)]`.
+fn model_attr(input: &DeriveInput) -> syn::Result<(Path, Vec<JoinSpec>, Option<LitBool>)> {
     let mut base = None;
     let mut joins = Vec::new();
+    let mut snapshot = None;
     let attrs: Vec<&Attribute> = input
         .attrs
         .iter()
@@ -177,10 +184,14 @@ fn model_attr(input: &DeriveInput) -> syn::Result<(Path, Vec<JoinSpec>)> {
                     "entity" => base = Some(input.call(Path::parse_mod_style)?),
                     "inner_join" => joins.push(JoinSpec::parse(input, JoinKind::Inner)?),
                     "left_join" => joins.push(JoinSpec::parse(input, JoinKind::Left)?),
+                    "snapshot" if snapshot.is_some() => {
+                        return Err(syn::Error::new(key.span(), "`snapshot` given twice"));
+                    }
+                    "snapshot" => snapshot = Some(input.parse()?),
                     _ => {
                         return Err(syn::Error::new(
                             key.span(),
-                            "unknown `model` option; expected `entity`, `inner_join` or `left_join`",
+                            "unknown `model` option; expected `entity`, `inner_join`, `left_join` or `snapshot`",
                         ));
                     }
                 }
@@ -201,7 +212,7 @@ fn model_attr(input: &DeriveInput) -> syn::Result<(Path, Vec<JoinSpec>)> {
         )
     })?;
 
-    Ok((base, joins))
+    Ok((base, joins, snapshot))
 }
 
 /// `#[from(alias::column)]`, in a column field or an aggregate's column:

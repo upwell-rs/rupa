@@ -171,6 +171,10 @@ pub struct QueryAttr {
     pub span: Option<Span>,
     /// `crate = path`: the crate root of a free `#[query]` function.
     pub krate: Option<syn::Path>,
+    /// `snapshot = false`: whether a query of a model's rows that loads
+    /// their `#[loaded]` fields runs in one snapshot; the model's own
+    /// `snapshot` otherwise.
+    pub snapshot: Option<syn::LitBool>,
 }
 
 /// `as name`, if present.
@@ -321,6 +325,7 @@ impl Parse for QueryAttr {
                 "batches" => attr.batches = Some((parse_count(input)?, key.span())),
                 "after" => attr.after = Some(parse_param(input, "after")?),
                 "sql" => attr.sql = Some(input.parse()?),
+                "snapshot" => attr.snapshot = Some(input.parse()?),
                 "entity" => {
                     attr.entity = Some(input.parse()?);
                     attr.entity_alias = parse_alias(input)?;
@@ -355,7 +360,7 @@ impl Parse for QueryAttr {
                     return Err(syn::Error::new(
                         key.span(),
                         "unknown `query` key; expected `filter`, `having`, `inner_join`, `left_join`, `order_by`, \
-                         `limit`, `offset`, `page`, `after`, `batches`, `sql`, `entity`, `on`, `on_constraint`, `update` or `crate`",
+                         `limit`, `offset`, `page`, `after`, `batches`, `sql`, `entity`, `snapshot`, `on`, `on_constraint`, `update` or `crate`",
                     ));
                 }
             }
@@ -416,6 +421,15 @@ impl Parse for QueryAttr {
             return Err(syn::Error::new(
                 alias.span(),
                 "an alias names a source of a join; this query has no joins",
+            ));
+        }
+
+        if let Some(snapshot) = &attr.snapshot
+            && (attr.crud.is_some() || attr.sql.is_some() || !attr.joins.is_empty())
+        {
+            return Err(syn::Error::new(
+                snapshot.span(),
+                "`snapshot` is for a query of a model's rows, whose `#[loaded]` fields load with more statements",
             ));
         }
 
