@@ -34,6 +34,8 @@ mod forward;
 mod step;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
+#[cfg(all(test, feature = "sync", feature = "async"))]
+mod tests;
 
 use std::error::Error as StdError;
 use std::fmt;
