@@ -5,22 +5,15 @@ error[E0080]: evaluation panicked: a left-joined table needs an `#[id]` or a non
    |          ^^^^^ evaluation of `_::<impl rupa::__macro_support::Part for Note>::PRESENT` failed inside this call
    |
 note: inside `rupa::__macro_support::presence_check::<Notes>`
-  --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
-   |
-   |     presence_column::<R>();
-   |     ^^^^^^^^^^^^^^^^^^^^^^
-note: inside `model::plan::presence_column::<Notes>`
   --> $RUST/core/src/panic.rs
    |
-   |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
-   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+   = note: the failure occurred here
    |
   ::: $WORKSPACE/crates/rupa-core/src/model/plan.rs
    |
-   |           None => panic!(
-   |  _________________-
+   | /         panic!(
    | |             "a left-joined table needs an `#[id]` or a non-`Option` column to tell a missing row"
-   | |         ),
+   | |         );
    | |_________- in this macro invocation
 
 note: erroneous constant encountered
