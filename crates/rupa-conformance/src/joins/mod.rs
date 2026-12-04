@@ -4,6 +4,8 @@
 mod declared;
 mod models;
 
+use rupa::core::{InJoin, Src};
+
 use super::*;
 
 pub use declared::*;
@@ -298,4 +300,51 @@ pub async fn case_join_single_row_shapes_and_exists<E: Executor>(e: &E) {
         .await
         .unwrap();
     assert!(!reviewed);
+}
+
+/// The most sources a join takes, 16: apple and banana joined to themselves
+/// seven times, then left-joined to review 10 eight times. Only apple has
+/// review 10, so banana's eight review parts decode as `None`.
+pub async fn case_join_sixteen_sources<E: Executor>(e: &E) {
+    seed(e).await;
+    let rows = select::<Item>()
+        .inner_join_on::<Item>(|(a, b)| b.col(Item::ID).eq(a.col(Item::ID)))
+        .inner_join_on::<Item>(|(a, .., b)| b.col(Item::ID).eq(a.col(Item::ID)))
+        .inner_join_on::<Item>(|(a, .., b)| b.col(Item::ID).eq(a.col(Item::ID)))
+        .inner_join_on::<Item>(|(a, .., b)| b.col(Item::ID).eq(a.col(Item::ID)))
+        .inner_join_on::<Item>(|(a, .., b)| b.col(Item::ID).eq(a.col(Item::ID)))
+        .inner_join_on::<Item>(|(a, .., b)| b.col(Item::ID).eq(a.col(Item::ID)))
+        .inner_join_on::<Item>(|(a, .., b)| b.col(Item::ID).eq(a.col(Item::ID)))
+        .left_join_on::<Review>(|(a, .., r)| review_of(a, r))
+        .left_join_on::<Review>(|(a, .., r)| review_of(a, r))
+        .left_join_on::<Review>(|(a, .., r)| review_of(a, r))
+        .left_join_on::<Review>(|(a, .., r)| review_of(a, r))
+        .left_join_on::<Review>(|(a, .., r)| review_of(a, r))
+        .left_join_on::<Review>(|(a, .., r)| review_of(a, r))
+        .left_join_on::<Review>(|(a, .., r)| review_of(a, r))
+        .left_join_on::<Review>(|(a, .., r)| review_of(a, r))
+        .filter(|(a, ..)| a.col(Item::ID).le(2))
+        .order_by(|(a, ..)| a.col(Item::ID).asc())
+        .all()
+        .execute(e)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, (id, review)) in rows.iter().zip([(1, Some(review(10))), (2, None)]) {
+        let (i0, i1, i2, i3, i4, i5, i6, i7, r8, r9, r10, r11, r12, r13, r14, r15) = row;
+        for i in [i0, i1, i2, i3, i4, i5, i6, i7] {
+            assert_eq!(i, &item(id));
+        }
+
+        for r in [r8, r9, r10, r11, r12, r13, r14, r15] {
+            assert_eq!(r, &review);
+        }
+    }
+}
+
+/// `r` is review 10 of item `a`.
+fn review_of<const A: u16, const R: u16>(a: Src<Item, A>, r: Src<Review, R>) -> Expr<bool, InJoin> {
+    r.col(Review::ITEM_ID)
+        .eq(a.col(Item::ID))
+        .and(r.col(Review::ID).eq(10))
 }

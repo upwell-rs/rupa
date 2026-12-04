@@ -181,53 +181,7 @@ macro_rules! join_onto {
     )*};
 }
 
-join_onto! {
-    () 0 ();
-    () 0 (S1);
-    (S0) 1 ();
-    () 0 (S1, S2);
-    (S0) 1 (S2);
-    (S0, S1) 2 ();
-    () 0 (S1, S2, S3);
-    (S0) 1 (S2, S3);
-    (S0, S1) 2 (S3);
-    (S0, S1, S2) 3 ();
-    () 0 (S1, S2, S3, S4);
-    (S0) 1 (S2, S3, S4);
-    (S0, S1) 2 (S3, S4);
-    (S0, S1, S2) 3 (S4);
-    (S0, S1, S2, S3) 4 ();
-    () 0 (S1, S2, S3, S4, S5);
-    (S0) 1 (S2, S3, S4, S5);
-    (S0, S1) 2 (S3, S4, S5);
-    (S0, S1, S2) 3 (S4, S5);
-    (S0, S1, S2, S3) 4 (S5);
-    (S0, S1, S2, S3, S4) 5 ();
-    () 0 (S1, S2, S3, S4, S5, S6);
-    (S0) 1 (S2, S3, S4, S5, S6);
-    (S0, S1) 2 (S3, S4, S5, S6);
-    (S0, S1, S2) 3 (S4, S5, S6);
-    (S0, S1, S2, S3) 4 (S5, S6);
-    (S0, S1, S2, S3, S4) 5 (S6);
-    (S0, S1, S2, S3, S4, S5) 6 ();
-    () 0 (S1, S2, S3, S4, S5, S6, S7);
-    (S0) 1 (S2, S3, S4, S5, S6, S7);
-    (S0, S1) 2 (S3, S4, S5, S6, S7);
-    (S0, S1, S2) 3 (S4, S5, S6, S7);
-    (S0, S1, S2, S3) 4 (S5, S6, S7);
-    (S0, S1, S2, S3, S4) 5 (S6, S7);
-    (S0, S1, S2, S3, S4, S5) 6 (S7);
-    (S0, S1, S2, S3, S4, S5, S6) 7 ();
-    () 0 (S1, S2, S3, S4, S5, S6, S7, S8);
-    (S0) 1 (S2, S3, S4, S5, S6, S7, S8);
-    (S0, S1) 2 (S3, S4, S5, S6, S7, S8);
-    (S0, S1, S2) 3 (S4, S5, S6, S7, S8);
-    (S0, S1, S2, S3) 4 (S5, S6, S7, S8);
-    (S0, S1, S2, S3, S4) 5 (S6, S7, S8);
-    (S0, S1, S2, S3, S4, S5) 6 (S7, S8);
-    (S0, S1, S2, S3, S4, S5, S6) 7 (S8);
-    (S0, S1, S2, S3, S4, S5, S6, S7) 8 ();
-}
+each_position!(join_onto; [] [S0 0 S1 1 S2 2 S3 3 S4 4 S5 5 S6 6 S7 7 S8 8 S9 9 S10 10 S11 11 S12 12 S13 13 S14 14]);
 
 /// A join of `J` whose condition comes from a declared relation; finish it
 /// with [`inner`](Self::inner) / [`left`](Self::left), or pick a relation
@@ -283,6 +237,12 @@ join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5);
 join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6);
 join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7);
 join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8);
+join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9);
+join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10);
+join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11);
+join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12);
+join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12, S13 R13);
+join_method!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12, S13 R13, S14 R14);
 
 macro_rules! pending {
     ($($S:ident $R:ident),+ => $N:literal) => {
@@ -349,3 +309,9 @@ pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5 => 6);
 pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6 => 7);
 pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7 => 8);
 pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8 => 9);
+pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9 => 10);
+pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10 => 11);
+pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11 => 12);
+pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12 => 13);
+pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12, S13 R13 => 14);
+pending!(S0 R0, S1 R1, S2 R2, S3 R3, S4 R4, S5 R5, S6 R6, S7 R7, S8 R8, S9 R9, S10 R10, S11 R11, S12 R12, S13 R13, S14 R14 => 15);

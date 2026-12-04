@@ -332,6 +332,7 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_join_filter_and_order_on_joined_columns,
         case_join_self_left_join_decodes_none,
         case_join_three_sources,
+        case_join_sixteen_sources,
         case_join_single_row_shapes_and_exists,
         case_model_fields_and_joins,
         case_model_filters_through_handles,
