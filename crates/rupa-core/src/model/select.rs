@@ -16,6 +16,7 @@ use crate::query::{Expect, Query, RowsResult};
 use crate::scope::{ProjectedInJoin, WithinJoinGroup};
 
 use super::aggregate::group;
+use super::load::{Hook, prepare};
 use super::plan::Plan;
 use super::traits::Part;
 
@@ -139,8 +140,10 @@ impl<M: Part> ModelSelect<M> {
     /// counts them.
     pub fn paged(self) -> Query<Paged<M>> {
         let after = self.after.is_some().then_some(PagedError::AfterCursor);
+        let mut select = self.grouped();
+        let hook = prepare::<M>(&mut select).map(Hook::of::<M>);
 
-        paged(self.grouped(), after)
+        paged(select, after).loading(hook)
     }
 
     /// Starts after `cursor`, a [`CursorPage::next`] of this same query;
@@ -161,15 +164,19 @@ impl<M: Part> ModelSelect<M> {
     pub fn cursor_page(mut self) -> Query<CursorPage<M>> {
         group(&mut self.select);
 
+        let hook = prepare::<M>(&mut self.select).map(Hook::of::<M>);
         let keyset = Keyset::of_sources(&mut self.select, &self.keys);
 
-        cursor_page(self.select, self.after, keyset)
+        cursor_page(self.select, self.after, keyset).loading(hook)
     }
 
     /// Builds with the result shape taken from `R`; used by generated code,
     /// which reads `R` off the method's return type.
     pub fn build<R: RowsResult<Item = M>>(self) -> Query<R> {
-        Query::new(Statement::Select(self.grouped()), R::EXPECT)
+        let mut select = self.grouped();
+        let hook = prepare::<M>(&mut select).map(Hook::of::<M>);
+
+        Query::new(Statement::Select(select), R::EXPECT).loading(hook)
     }
 
     /// Every matching row.

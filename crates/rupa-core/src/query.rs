@@ -21,6 +21,7 @@ use crate::error::{ResultError, RowError};
 use crate::fetch::{Batch, Rows};
 use crate::ir::Statement;
 use crate::key::KeyError;
+use crate::model::{Hook, LoadError};
 use crate::page::{Page, PagedError};
 use crate::row::RowCursor;
 use crate::value::{ScalarColumn, SqlType};
@@ -114,6 +115,7 @@ pub struct Query<R> {
     keyset: Option<Box<Keyset>>,
     counted: Option<Page>,
     page_refused: Option<ResultError>,
+    loads: Option<Hook<R>>,
     _r: PhantomData<fn() -> R>,
 }
 
@@ -124,6 +126,7 @@ impl<R> Clone for Query<R> {
             keyset: self.keyset.clone(),
             counted: self.counted,
             page_refused: self.page_refused.clone(),
+            loads: self.loads,
             ..Self::new(self.statement.clone(), self.expect).refusing(self.refused.clone())
         }
     }
@@ -140,6 +143,7 @@ impl<R> fmt::Debug for Query<R> {
             .field("keyset", &self.keyset)
             .field("counted", &self.counted)
             .field("page_refused", &self.page_refused)
+            .field("loads", &self.loads.is_some())
             .finish()
     }
 }
@@ -154,8 +158,21 @@ impl<R> Query<R> {
             keyset: None,
             counted: None,
             page_refused: None,
+            loads: None,
             _r: PhantomData,
         }
+    }
+
+    /// Loads the `#[loaded]` fields of the rows this query decodes, with
+    /// `hook`; `None` when the rows have none.
+    pub(crate) fn loading(mut self, hook: Option<Hook<R>>) -> Self {
+        self.loads = hook;
+        self
+    }
+
+    /// How the rows' `#[loaded]` fields load, if they have any.
+    pub(crate) fn loads(&self) -> Option<Hook<R>> {
+        self.loads
     }
 
     /// A keyset-paginated query: its pages decode with `keyset`, or it is
@@ -200,7 +217,11 @@ impl<R> Query<R> {
             batch,
             keyset: None,
             counted: None,
-            page_refused: self.page_refused,
+            page_refused: match self.loads {
+                Some(_) => Some(LoadError::Streamed.into()),
+                None => self.page_refused,
+            },
+            loads: None,
             _r: PhantomData,
         }
     }
@@ -309,6 +330,10 @@ impl<R: QueryResult> Query<R> {
     /// read its total from and fails with [`PagedError::Uncounted`]:
     /// [`finish`](Self::finish) counts it with a second statement.
     pub fn decode(&self, output: Output<'_>) -> Result<R, ResultError> {
+        if self.loads.is_some() {
+            return Err(LoadError::Unloaded.into());
+        }
+
         let mut result = R::from_output_in(output, self)?;
 
         match result.uncounted() {
@@ -364,6 +389,11 @@ pub trait RowsResult: QueryResult {
     type Item: FromRow;
     /// The result shape this type needs.
     const EXPECT: Expect;
+
+    /// The decoded rows, in order: what loading a model's `#[loaded]`
+    /// fields fills in.
+    #[doc(hidden)]
+    fn items(&mut self) -> &mut [Self::Item];
 }
 
 /// Result types for row-modifying statements.
@@ -407,6 +437,10 @@ impl<T: FromRow> QueryResult for T {
 impl<T: FromRow> RowsResult for T {
     type Item = T;
     const EXPECT: Expect = Expect::ExactlyOne;
+
+    fn items(&mut self) -> &mut [T] {
+        std::slice::from_mut(self)
+    }
 }
 
 impl<T: FromRow> QueryResult for Option<T> {
@@ -422,6 +456,10 @@ impl<T: FromRow> QueryResult for Option<T> {
 impl<T: FromRow> RowsResult for Option<T> {
     type Item = T;
     const EXPECT: Expect = Expect::AtMostOne;
+
+    fn items(&mut self) -> &mut [T] {
+        self.as_mut_slice()
+    }
 }
 
 impl<T: FromRow> QueryResult for Vec<T> {
@@ -438,6 +476,10 @@ impl<T: FromRow> QueryResult for Vec<T> {
 impl<T: FromRow> RowsResult for Vec<T> {
     type Item = T;
     const EXPECT: Expect = Expect::Many;
+
+    fn items(&mut self) -> &mut [T] {
+        self
+    }
 }
 
 /// One nullable value per row, from a single projected expression
