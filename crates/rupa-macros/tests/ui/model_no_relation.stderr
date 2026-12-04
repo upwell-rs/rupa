@@ -1,0 +1,23 @@
+error[E0277]: `Order` has no declared relation to `User`
+  --> tests/ui/model_no_relation.rs:11:10
+   |
+11 | #[derive(Model)]
+   |          ^^^^^ no `#[column(references = ..)]` between them
+   |
+   = note: declare one with `#[column(references = ..)]`, or give the condition: `inner_join_on` / `left_join_on`
+help: the trait `JoinTo<User, rupa::rupa_core::Rev, _>` is not implemented for `Order`
+      but trait `JoinTo<User, Fwd, __RupaRelOrder_user>` is implemented for it
+  --> tests/ui/model_no_relation.rs:9:57
+   |
+ 9 | pub struct Order { #[id] id: i64, #[column(references = User)] user_id: i64 }
+   |                                                         ^^^^
+   = help: for that trait implementation, expected `Fwd`, found `rupa::rupa_core::Rev`
+   = note: required for `(Src<User, 0>,)` to implement `JoinOnto<Order, At<0>, rupa::rupa_core::Rev, _>`
+note: required by a bound in `rupa::__macro_support::onto`
+  --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
+   |
+   | pub fn onto<S, J, P, D, R>(new: u16) -> ExprNode
+   | where
+   |     S: JoinOnto<J, P, D, R>,
+   |        ^^^^^^^^^^^^^^^^^^^^ required by this bound in `onto`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)

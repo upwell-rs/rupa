@@ -1,0 +1,21 @@
+error[E0277]: a field from a left-joined entity must be an `Option`
+  --> tests/ui/model_from_left_join_not_option.rs:13:36
+   |
+13 | pub struct Buyer { id: i64, #[from(Order::id)] order: i64 }
+   |                                    ^^^^^ the trait `Admits<Plain>` is not implemented for `rupa::rupa_core::Left`
+   |
+   = note: the entity's columns are `NULL` when the left join finds no match
+help: the trait `Admits<Plain>` is not implemented for `rupa::rupa_core::Left`
+      but trait `Admits<Opt>` is implemented for it
+  --> $WORKSPACE/crates/rupa-core/src/join/merged.rs
+   |
+   | impl Admits<Opt> for Left {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Opt`, found `Plain`
+note: required by a bound in `rupa::__macro_support::from_source`
+  --> $WORKSPACE/crates/rupa-core/src/model/plan.rs
+   |
+   | pub const fn from_source<T, E, I, N, F>() -> u16
+...
+   |     N: Admits<F>,
+   |        ^^^^^^^^^ required by this bound in `from_source`

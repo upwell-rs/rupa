@@ -28,6 +28,7 @@ mod joined;
 mod model;
 mod on;
 mod query;
+mod read_model;
 mod repository;
 mod table;
 
@@ -353,6 +354,58 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(Joined, attributes(from, flatten, rupa))]
 pub fn derive_joined(input: TokenStream) -> TokenStream {
     run(input, joined::derive)
+}
+
+/// What a query reads: a struct of columns of a base table, columns of
+/// tables joined for it, and whole entities or nested models joined to one
+/// of its fields, read in one `SELECT`.
+///
+/// ```ignore
+/// #[derive(Model)]
+/// #[model(entity = Order, left_join = Coupon)]     // global join: a source, not a field
+/// struct OrderSummary {
+///     id: i64,                                     // Order's `id` column, by name
+///     #[from(placed_at)] placed: Timestamp,        // Order's `placed_at`, renamed
+///     #[from(Coupon::code)] coupon: Option<String>,// a column of a global join
+///     #[inner_join] customer: CustomerBrief,       // a nested model, by the declared relation
+///     #[left_join(via = Order::reviewer)]
+///     reviewer: Option<User>,                      // a whole entity; a left join is an `Option`
+/// }
+///
+/// let rows = select::<OrderSummary>()
+///     .filter(|o| o.customer.name.eq("Ada"))
+///     .all()
+///     .execute(&db)?;
+/// ```
+///
+/// - `#[model(entity = Base)]` names the table the rows come from: an
+///   `Entity` or a `rupa::table!` marker. `inner_join = Table [as alias]
+///   [via Entity::relation]` and `left_join = ..` join further tables, as
+///   `#[query]` does; they bring columns into reach of `#[from(..)]` and
+///   never become fields. An alias makes a handle field of that name.
+/// - A field without an attribute is the base's column of the same name,
+///   `#[from(column)]` another of its columns. `#[from(Table::column)]`
+///   reads a column of the base or a global join, found by type;
+///   `source = N` picks one of a table joined twice. A column of a
+///   left-joined table is an `Option`.
+/// - `#[inner_join]` and `#[left_join]` fill the field with a whole entity
+///   or a nested model joined to the base or a global join, through the
+///   one declared relation or `via = Entity::relation`. The join is
+///   to-one: the earlier table holds the reference, so a field is one row,
+///   and a self-relation (`via = User::manager`) has one direction. A
+///   left-joined field is an `Option`: `None` when the join finds no match,
+///   or when a table the nested model joins inner is missing.
+/// - `select::<Model>()` returns a `ModelSelect`, whose `filter` and
+///   `order_by` closures receive the model's handles: `o.when`,
+///   `o.customer.name`, an alias's `o.order.id`.
+///
+/// Every name resolves through the types: a misspelled column is rustc's
+/// `no field` error, a field of the wrong type a type mismatch, a missing
+/// or ambiguous relation an unsatisfied `JoinTo`. A model is not generic,
+/// and a `#[left_join]` field that is not an `Option` is refused.
+#[proc_macro_derive(Model, attributes(model, from, inner_join, left_join, rupa))]
+pub fn derive_model(input: TokenStream) -> TokenStream {
+    run(input, read_model::derive)
 }
 
 /// A struct a grouped select decodes into: one per group, each field a

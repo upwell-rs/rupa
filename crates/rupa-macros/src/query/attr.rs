@@ -48,6 +48,31 @@ pub struct JoinSpec {
     pub(crate) on: JoinOn,
 }
 
+impl JoinSpec {
+    /// `Entity [as alias] [on <expr> | via Entity::relation]`, after
+    /// `inner_join =` or `left_join =`.
+    pub(crate) fn parse(input: ParseStream, kind: JoinKind) -> syn::Result<Self> {
+        let entity = input.call(syn::Path::parse_mod_style)?;
+        let alias = parse_alias(input)?;
+        let on = if dsl::peek_keyword(input, "on") {
+            input.call(Ident::parse_any)?;
+            JoinOn::Expr(dsl::parse_expr(input)?)
+        } else if dsl::peek_keyword(input, "via") {
+            input.call(Ident::parse_any)?;
+            JoinOn::Via(input.call(syn::Path::parse_mod_style)?)
+        } else {
+            JoinOn::Inferred
+        };
+
+        Ok(Self {
+            kind,
+            entity,
+            alias,
+            on,
+        })
+    }
+}
+
 /// A CRUD operation declared with a flag: `#[query(get)]`, `#[query(insert)]` ..
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Crud {
@@ -286,30 +311,8 @@ impl Parse for QueryAttr {
             match name.as_str() {
                 "filter" => attr.filter = Some(dsl::parse_expr(input)?),
                 "having" => attr.having = Some(dsl::parse_expr(input)?),
-                "inner_join" | "left_join" => {
-                    let kind = if name == "inner_join" {
-                        JoinKind::Inner
-                    } else {
-                        JoinKind::Left
-                    };
-                    let entity = input.call(syn::Path::parse_mod_style)?;
-                    let alias = parse_alias(input)?;
-                    let on = if dsl::peek_keyword(input, "on") {
-                        input.call(Ident::parse_any)?;
-                        JoinOn::Expr(dsl::parse_expr(input)?)
-                    } else if dsl::peek_keyword(input, "via") {
-                        input.call(Ident::parse_any)?;
-                        JoinOn::Via(input.call(syn::Path::parse_mod_style)?)
-                    } else {
-                        JoinOn::Inferred
-                    };
-                    attr.joins.push(JoinSpec {
-                        kind,
-                        entity,
-                        alias,
-                        on,
-                    });
-                }
+                "inner_join" => attr.joins.push(JoinSpec::parse(input, JoinKind::Inner)?),
+                "left_join" => attr.joins.push(JoinSpec::parse(input, JoinKind::Left)?),
                 "order_by" => {
                     let fork = input.fork();
                     let mut path = fork.call(syn::Path::parse_mod_style)?;

@@ -336,6 +336,46 @@ let lines: Vec<OrderLine> = select::<Order>()
 - **In repositories.** `#[query]` can return `Vec<OrderLine>` the same way it
   returns tuples.
 
+## Read models: `#[derive(Model)]` (#214)
+
+A `Joined` struct is decoded from a join someone else built. A model says
+what it reads itself, joins included, and `select::<Model>()` builds that
+join:
+
+```rust
+#[derive(Model)]
+#[model(entity = Order, left_join = Coupon)]
+struct OrderSummary {
+    id: i64,
+    #[from(placed_at)] placed: Timestamp,
+    #[from(Coupon::code)] coupon: Option<String>,
+    #[inner_join(via = Order::customer)] customer: CustomerBrief, // a nested model
+    #[left_join(via = Order::reviewer)] reviewer: Option<User>,
+}
+
+let rows = select::<OrderSummary>()
+    .filter(|o| o.customer.name.eq("Ada"))
+    .order_by(|o| o.placed.desc())
+    .all();
+```
+
+- **Names come from the struct, matched only to base columns.** A plain
+  field is the base's column of its name, through
+  `<Base as Handles>::FIELDS.name`, so rustc checks it. A relation is
+  never inferred from a field name. A joined field uses the one declared
+  relation or names one with `via`.
+- **Joined fields are to-one.** The earlier table holds the reference
+  (`Rev`), which also settles a self-relation's direction. Lists of
+  children are `#[loaded]` (a later slice), not joins.
+- **Presence.** A left-joined part is `None` when its base's key is
+  `NULL`, or a table it joins inner is missing. Every join inside it
+  becomes left, so a missing inner table doesn't drop the outer row.
+- **The closures read the struct.** `filter` and `order_by` take
+  `|m| ..` over the model's handles: `m.customer.manager.name` is a
+  column of that nested source.
+- **Entities are models.** `Model` has a blanket impl for every entity,
+  so `select::<User>()` is unchanged.
+
 ## `#[query]` (phase 2)
 
 ```rust

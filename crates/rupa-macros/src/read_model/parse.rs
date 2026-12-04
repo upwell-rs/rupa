@@ -1,0 +1,283 @@
+//! `#[derive(Model)]` input: the base, the global joins and the fields.
+
+use proc_macro2::TokenStream;
+use syn::parse::ParseStream;
+use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, Path, Token, Type, Visibility};
+
+use crate::joined::parse_source;
+use crate::model::{self, option_inner};
+use crate::query::{JoinKind, JoinOn, JoinSpec};
+
+/// A parsed `#[derive(Model)]` struct.
+pub(super) struct ReadModel {
+    pub(super) ident: Ident,
+    pub(super) vis: Visibility,
+    pub(super) ms: TokenStream,
+    /// `entity = Base`: the table the rows are read from.
+    pub(super) base: Path,
+    /// `inner_join = ..` and `left_join = ..`, in order: sources `1..`.
+    pub(super) joins: Vec<JoinSpec>,
+    pub(super) fields: Vec<ModelField>,
+}
+
+/// One field of the struct.
+pub(super) struct ModelField {
+    pub(super) vis: Visibility,
+    pub(super) ident: Ident,
+    pub(super) ty: Type,
+    pub(super) kind: FieldKind,
+}
+
+/// Where a field's value comes from.
+pub(super) enum FieldKind {
+    /// No attribute, or `#[from(column)]`: a column of the base.
+    Base { column: Ident },
+    /// `#[from(Table::column[, source = N])]`: a column of the base or a
+    /// global join, found by type.
+    From {
+        table: Path,
+        column: Ident,
+        source: Option<LitInt>,
+    },
+    /// `#[inner_join]` / `#[left_join]`: a whole entity or nested model.
+    Join { kind: JoinKind, via: Option<Path> },
+}
+
+impl ReadModel {
+    pub(super) fn parse(input: DeriveInput) -> syn::Result<Self> {
+        model::reject_generics(&input, "Model")?;
+
+        let ms = model::support_path(&input)?;
+        let (base, joins) = model_attr(&input)?;
+        let DeriveInput {
+            ident, vis, data, ..
+        } = input;
+        let Data::Struct(data) = data else {
+            return Err(syn::Error::new_spanned(
+                &ident,
+                "Model can only be derived for structs",
+            ));
+        };
+        let Fields::Named(named) = data.fields else {
+            return Err(syn::Error::new_spanned(
+                &ident,
+                "Model needs a struct with named fields: each field's name is its column or alias",
+            ));
+        };
+        let fields = named
+            .named
+            .into_iter()
+            .map(|f| {
+                let ident = f.ident.expect("a named field");
+                let kind = field_kind(&ident, &f.attrs)?;
+
+                if matches!(kind, FieldKind::Join { kind: JoinKind::Left, .. })
+                    && option_inner(&f.ty).is_none()
+                {
+                    return Err(syn::Error::new_spanned(
+                        &f.ty,
+                        "a `#[left_join]` field must be an `Option`: the join may find no match for a row",
+                    ));
+                }
+
+                Ok(ModelField {
+                    vis: f.vis,
+                    ident,
+                    ty: f.ty,
+                    kind,
+                })
+            })
+            .collect::<syn::Result<_>>()?;
+
+        Ok(Self {
+            ident,
+            vis,
+            ms,
+            base,
+            joins,
+            fields,
+        })
+    }
+}
+
+impl ModelField {
+    /// Whether the field is `Option<..>` as written: a field of a
+    /// left-joined column, or a joined field that may be missing.
+    pub(super) fn optional(&self) -> bool {
+        option_inner(&self.ty).is_some()
+    }
+}
+
+/// `#[model(entity = Base, inner_join = .., left_join = ..)]`.
+fn model_attr(input: &DeriveInput) -> syn::Result<(Path, Vec<JoinSpec>)> {
+    let mut base = None;
+    let mut joins = Vec::new();
+    let attrs: Vec<&Attribute> = input
+        .attrs
+        .iter()
+        .filter(|a| a.path().is_ident("model"))
+        .collect();
+
+    for attr in &attrs {
+        attr.parse_args_with(|input: ParseStream| {
+            while !input.is_empty() {
+                let key: Ident = input.parse()?;
+
+                input.parse::<Token![=]>()?;
+
+                match key.to_string().as_str() {
+                    "entity" if base.is_some() => {
+                        return Err(syn::Error::new(key.span(), "`entity` given twice"));
+                    }
+                    "entity" => base = Some(input.call(Path::parse_mod_style)?),
+                    "inner_join" => joins.push(join(input, JoinKind::Inner)?),
+                    "left_join" => joins.push(join(input, JoinKind::Left)?),
+                    _ => {
+                        return Err(syn::Error::new(
+                            key.span(),
+                            "unknown `model` option; expected `entity`, `inner_join` or `left_join`",
+                        ));
+                    }
+                }
+
+                if !input.is_empty() {
+                    input.parse::<Token![,]>()?;
+                }
+            }
+
+            Ok(())
+        })?;
+    }
+
+    let base = base.ok_or_else(|| {
+        syn::Error::new_spanned(
+            &input.ident,
+            "a model names the table it reads: `#[model(entity = Base)]`",
+        )
+    })?;
+
+    Ok((base, joins))
+}
+
+/// A global join. `on <expr>` comes with the DSL's alias paths.
+fn join(input: ParseStream, kind: JoinKind) -> syn::Result<JoinSpec> {
+    let spec = JoinSpec::parse(input, kind)?;
+
+    if let JoinOn::Expr(expr) = &spec.on {
+        return Err(syn::Error::new(
+            expr.span(),
+            "`on <condition>` in `#[model]` is not supported yet; join through a declared relation \
+             (`via Entity::relation`, or none for the one declared relation)",
+        ));
+    }
+
+    Ok(spec)
+}
+
+/// What the field's attributes make it.
+fn field_kind(ident: &Ident, attrs: &[Attribute]) -> syn::Result<FieldKind> {
+    let mut kind = None;
+
+    for attr in attrs {
+        let parsed = if attr.path().is_ident("from") {
+            attr.parse_args_with(from)?
+        } else if attr.path().is_ident("inner_join") {
+            field_join(attr, JoinKind::Inner)?
+        } else if attr.path().is_ident("left_join") {
+            field_join(attr, JoinKind::Left)?
+        } else {
+            continue;
+        };
+
+        if kind.is_some() {
+            return Err(syn::Error::new_spanned(
+                attr,
+                "a field reads one thing: a column (`#[from(..)]`) or a join (`#[inner_join]`, `#[left_join]`)",
+            ));
+        }
+
+        kind = Some(parsed);
+    }
+
+    Ok(kind.unwrap_or_else(|| FieldKind::Base {
+        column: ident.clone(),
+    }))
+}
+
+/// `#[from(column)]` or `#[from(Table::column[, source = N])]`.
+fn from(input: ParseStream) -> syn::Result<FieldKind> {
+    let mut table = input.call(Path::parse_mod_style)?;
+    let column = table
+        .segments
+        .pop()
+        .expect("a parsed path has a segment")
+        .into_value()
+        .ident;
+    let source = if input.peek(Token![,]) {
+        input.parse::<Token![,]>()?;
+
+        Some(parse_source(input)?)
+    } else {
+        None
+    };
+
+    table.segments.pop_punct();
+
+    if table.segments.is_empty() {
+        if let Some(source) = source {
+            return Err(syn::Error::new(
+                source.span(),
+                "`source = N` picks a table that is joined more than once: `#[from(Table::column, source = N)]`",
+            ));
+        }
+
+        return Ok(FieldKind::Base { column });
+    }
+
+    Ok(FieldKind::From {
+        table,
+        column,
+        source,
+    })
+}
+
+/// `#[inner_join]`, `#[left_join]`, with `(via = Entity::relation)`.
+/// `on = <condition>` comes with the DSL's alias paths.
+fn field_join(attr: &Attribute, kind: JoinKind) -> syn::Result<FieldKind> {
+    let mut via = None;
+
+    if !matches!(attr.meta, syn::Meta::Path(_)) {
+        let parser = |input: ParseStream| {
+            let key: Ident = input.parse()?;
+
+            input.parse::<Token![=]>()?;
+
+            match key.to_string().as_str() {
+                "via" => via = Some(input.call(Path::parse_mod_style)?),
+                "on" => {
+                    return Err(syn::Error::new(
+                        key.span(),
+                        "`on = <condition>` on a joined field is not supported yet; join through a \
+                         declared relation (`via = Entity::relation`, or none for the one declared relation)",
+                    ));
+                }
+                _ => {
+                    return Err(syn::Error::new(
+                        key.span(),
+                        "expected `via = Entity::relation`",
+                    ));
+                }
+            }
+
+            if input.peek(Token![,]) {
+                input.parse::<Token![,]>()?;
+            }
+
+            Ok(())
+        };
+
+        attr.parse_args_with(parser)?;
+    }
+
+    Ok(FieldKind::Join { kind, via })
+}
