@@ -30,8 +30,8 @@ use crate::sync;
 /// `Portal`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't stream rows",
-    label = "pools, `Database`, `BoxExecutor` and `Blocking` don't stream",
-    note = "stream from a transaction or a checked-out connection: `repo.open_tx(None)`, `pool.begin()` or `pool.get()`"
+    label = "`Blocking` doesn't stream, and a `SingleConnection` streams only when its connection does",
+    note = "stream from a pool, a transaction or a checked-out connection of the repository's mode"
 )]
 pub trait PortalConnection: Connection {
     /// The stream of `T` that [`stream`](Self::stream) returns.
@@ -49,8 +49,8 @@ pub trait PortalConnection: Connection {
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "`{E}` can't stream rows",
-    label = "pools, `Database`, `BoxExecutor` and `Blocking` don't stream",
-    note = "stream from a transaction or a checked-out connection: `repo.open_tx(None)`, `pool.begin()` or `pool.get()`"
+    label = "`Blocking` doesn't stream, and a `SingleConnection` streams only when its connection does",
+    note = "stream from a pool, a transaction or a checked-out connection of the repository's mode"
 )]
 pub trait StreamMode<E: ?Sized>: Mode<E> {
     /// [`PortalConnection::Items`].

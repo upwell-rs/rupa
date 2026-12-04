@@ -6,11 +6,12 @@
 use std::num::NonZeroUsize;
 
 use futures_util::StreamExt;
-use rupa::asynchronous::{Executor, Portal, Transaction, Transactional, TxConnection};
+use rupa::DbConfig;
+use rupa::asynchronous::{Executor, Pool, Portal, Transaction, Transactional, TxConnection};
 use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
 use rupa_conformance::{Harness, NewNote, Note, POSTGRES_DDL};
-use rupa_driver_tokio_postgres::{PgError, PgExecutor};
+use rupa_driver_tokio_postgres::{PgError, PgExecutor, PgPool};
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use tokio_postgres::error::SqlState;
@@ -147,6 +148,21 @@ async fn rows() {
     a_failure_mid_stream_is_the_drivers_error(&h.0).await;
     a_failed_fetch_is_the_drivers_error(&h.0, &observer).await;
     a_column_read_failure_is_a_structured_row_error(&h.0).await;
+    rupa_conformance::run_pool_rows(async |size| {
+        let config = DbConfig::new(&url).max_connections(size);
+        let pool = PgPool::connect(&config).await.expect("pool");
+
+        pool.get()
+            .await
+            .expect("checkout")
+            .client()
+            .batch_execute(POSTGRES_DDL)
+            .await
+            .expect("reset schema");
+
+        pool
+    })
+    .await;
 }
 
 /// A row with one `int2` column.

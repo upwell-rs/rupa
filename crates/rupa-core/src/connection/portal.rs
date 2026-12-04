@@ -41,9 +41,8 @@ use crate::sync;
 /// whose cursor is `Send`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't stream rows",
-    label = "only a transaction or a checked-out connection streams, in its own mode",
-    note = "stream from a transaction or a checked-out connection: `pool.begin()?`; \
-            an async repository streams on an async one"
+    label = "pools, transactions and checked-out connections stream, in their own mode",
+    note = "`Blocking` doesn't stream; an async repository streams on an async connection"
 )]
 pub trait DynPortal<M: DynMode>: DynConnection<M> {
     /// The portal's `cursor`, boxed: the result of `statement`, marking the

@@ -1,0 +1,32 @@
+error[E0277]: `Blocking<E>` can't stream rows
+  --> tests/ui/rows_on_blocking_or_a_single_connection.rs:13:41
+   |
+13 |     let _ = select::<User>().streamed().execute(executor);
+   |                                         ^^^^^^^ `Blocking` doesn't stream, and a `SingleConnection` streams only when its connection does
+   |
+   = help: the trait `rupa_core::asynchronous::Portal` is not implemented for `Blocking<E>`
+   = note: stream from an async pool, transaction or connection
+   = help: the following other types implement trait `rupa_core::asynchronous::Portal`:
+             &E
+             &mut E
+             Arc<E>
+             Box<E>
+             Pooled<G>
+             Rc<E>
+             SecureTx<T>
+             SingleConnection<E>
+           and $N others
+   = note: required for `Awaited` to implement `StreamCompletion<Blocking<E>, rupa_core::fetch::Rows<User>>`
+
+error[E0277]: `E` can't stream rows
+  --> tests/ui/rows_on_blocking_or_a_single_connection.rs:17:41
+   |
+17 |     let _ = select::<User>().streamed().execute(pool);
+   |                                         ^^^^^^^ `Blocking` doesn't stream, and a `SingleConnection` streams only when its connection does
+   |
+   = note: stream from an async pool, transaction or connection
+   = note: required for `SingleConnection<E>` to implement `rupa_core::asynchronous::Portal`
+help: consider further restricting type parameter `E` with trait `Portal`
+   |
+16 | fn from_a_single_connection<E: TxConnection + Sync + 'static + rupa_core::asynchronous::Portal>(pool: &SingleConnection<E>) {
+   |                                                              +++++++++++++++++++++++++++++++++

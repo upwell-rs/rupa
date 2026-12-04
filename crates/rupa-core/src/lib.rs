@@ -72,7 +72,6 @@ pub mod __deps {
 pub mod __macro_support {
     pub use crate::__private::*;
     #[cfg(feature = "async")]
-    pub use crate::asynchronous::Portal as AsyncPortal;
     pub use crate::builder::upsert_entity;
     pub use crate::builder::{delete, get, insert, raw, select, update};
     pub use crate::capability::{Deletable, Gettable, Insertable, Keyed, NoKey, Updatable, key_of};
@@ -115,7 +114,7 @@ pub mod __macro_support {
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
-    pub use crate::repo::{RepoFuture, RepoStream, rows_async, stream, stream_dyn};
+    pub use crate::repo::{RepoFuture, RepoStream, stream, stream_dyn};
     #[cfg(feature = "sync")]
     pub use crate::repo::{rows, rows_dyn};
     pub use crate::row::Row;

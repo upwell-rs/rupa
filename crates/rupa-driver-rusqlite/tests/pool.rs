@@ -460,3 +460,10 @@ fn an_injected_repository_runs_on_a_borrowed_pooled_transaction() {
     tx.commit().expect("commit transaction");
     assert_eq!(notes.all().expect("read committed").len(), 1);
 }
+
+#[test]
+fn streamed_results_on_the_pool() {
+    let file = TempDb::new("rows");
+
+    rupa_conformance::run_pool_rows_sync(|size| file.pool(size));
+}

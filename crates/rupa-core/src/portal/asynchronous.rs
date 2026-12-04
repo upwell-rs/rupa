@@ -17,8 +17,9 @@ use crate::security::SecureTx;
 /// An async executor that streams: `query.execute(&executor)` reads a
 /// streamed query's result as the caller polls it, while borrowing the
 /// executor.
-/// Connections and transactions stream; pools, `Database`, `BoxExecutor`
-/// and `Blocking` do not.
+/// Connections, transactions and pools stream: a pool's result checks a
+/// connection out on its first poll and holds it until it is dropped
+/// ([`PoolCursor`](crate::asynchronous::PoolCursor)). `Blocking` does not.
 ///
 /// While a result is open, every other statement on the same connection
 /// fails at once with [`TxError::Busy`](crate::error::TxError::Busy),
@@ -28,8 +29,8 @@ use crate::security::SecureTx;
 /// done once, here.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't stream rows",
-    label = "pools, `Database`, `BoxExecutor` and `Blocking` don't stream",
-    note = "stream from a transaction or a checked-out connection: `query.execute(&pool.begin().await?)`"
+    label = "`Blocking` doesn't stream, and a `SingleConnection` streams only when its connection does",
+    note = "stream from an async pool, transaction or connection"
 )]
 pub trait Portal: Executor {
     /// The driver's lazy result; see `sync::Portal::Cursor`. `Send` and
@@ -128,8 +129,7 @@ impl<T: Portal> Portal for SecureTx<T> {
     }
 }
 
-/// A checked-out connection streams on itself; the pool it came from does
-/// not.
+/// A checked-out connection streams on itself.
 impl<G: Deref<Target: Portal> + Send + Sync> Portal for Pooled<G> {
     type Cursor<'c>
         = <G::Target as Portal>::Cursor<'c>

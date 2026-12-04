@@ -20,7 +20,7 @@ mod tests;
 pub use future::RepoFuture;
 pub use stream::{ErrInto, RepoIter};
 #[cfg(feature = "async")]
-pub use stream::{RepoStream, rows_async, stream, stream_dyn};
+pub use stream::{RepoStream, stream, stream_dyn};
 #[cfg(feature = "sync")]
 pub use stream::{rows, rows_dyn};
 

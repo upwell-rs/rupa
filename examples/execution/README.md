@@ -30,5 +30,6 @@ Every statement runs with `query.execute(&handle)`: buffered results
 not awaited: the statement is sent on the stream's first poll. Write query
 functions as `Query<impl Iterator<Item = T>>` (sync) or
 `Query<impl Stream<Item = T>>` (async), or as `Query<Rows<T>>` to use one
-function in both modes. Only transactions and checked-out connections
-stream; streaming from a pool, `Database` or `BoxExecutor` doesn't compile.
+function in both modes. Pools stream too: the result checks a connection
+out on its first read, and a stream holds its pool connection until it's
+dropped.

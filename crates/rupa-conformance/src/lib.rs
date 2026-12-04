@@ -123,6 +123,50 @@ where
     );
 }
 
+/// Runs the streamed-result cases that need no transaction on async pools.
+/// `pool(size)` opens a pool of at most `size` connections over an empty
+/// conformance schema. Rows and both batch shapes read on a pool of two; a
+/// result dropped early on a pool of one must return its connection, or
+/// the next statement waits for a checkout until it times out.
+pub async fn run_pool_rows<P>(mut pool: impl AsyncFnMut(u32) -> P)
+where
+    P: rupa::asynchronous::Portal,
+{
+    macro_rules! cases {
+        ($($size:literal: $case:ident),* $(,)?) => {$(
+            eprintln!("conformance {} on a pool of {}", stringify!($case), $size);
+            rows::asynchronous::$case(&pool($size).await).await;
+        )*};
+    }
+    cases!(
+        2: rows_read_every_row_in_order,
+        2: rows_in_batches,
+        2: rows_of_an_empty_result,
+        1: rows_dropped_early_free_the_executor,
+        2: rows_side_by_side_on_a_pool,
+    );
+}
+
+/// [`run_pool_rows`] on sync pools.
+pub fn run_pool_rows_sync<P>(mut pool: impl FnMut(u32) -> P)
+where
+    P: rupa::sync::Portal,
+{
+    macro_rules! cases {
+        ($($size:literal: $case:ident),* $(,)?) => {$(
+            eprintln!("conformance {} on a pool of {}", stringify!($case), $size);
+            rows::sync::$case(&pool($size));
+        )*};
+    }
+    cases!(
+        2: rows_read_every_row_in_order,
+        2: rows_in_batches,
+        2: rows_of_an_empty_result,
+        1: rows_dropped_early_free_the_executor,
+        2: rows_side_by_side_on_a_pool,
+    );
+}
+
 /// Runs every case, each on a freshly reset schema. The case name is printed
 /// before it runs, so a failure's captured output says which case it was.
 pub async fn run<H: Harness>(h: &mut H) {

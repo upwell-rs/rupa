@@ -8,12 +8,12 @@ use std::sync::Mutex;
 use std::thread;
 
 use postgres::error::SqlState;
-use rupa::TxError;
 use rupa::core::{ResultError, Row, SqlType, Value};
 use rupa::prelude::*;
-use rupa::sync::{Executor, Transaction, Transactional, TxConnection};
+use rupa::sync::{Executor, Pool, Transaction, Transactional, TxConnection};
+use rupa::{DbConfig, TxError};
 use rupa_conformance::{NewNote, Note, POSTGRES_DDL, SyncHarness, SyncPause};
-use rupa_driver_postgres::{PgError, PgExecutor};
+use rupa_driver_postgres::{PgError, PgExecutor, PgPool};
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
@@ -131,6 +131,17 @@ fn rows() {
 
     rupa_conformance::busy_sync(&h.0, h.0.gate(), &pause, |e| {
         matches!(e, PgError::Tx(TxError::Busy))
+    });
+    rupa_conformance::run_pool_rows_sync(|size| {
+        let pool = PgPool::connect(&DbConfig::new(&url).max_connections(size)).expect("pool");
+
+        pool.get()
+            .expect("checkout")
+            .client()
+            .batch_execute(POSTGRES_DDL)
+            .expect("reset schema");
+
+        pool
     });
 }
 

@@ -99,9 +99,9 @@ pub trait ExecuteRows<R> {
     ///
     /// While the result is open, every other statement on the same
     /// connection fails at once with
-    /// [`TxError::Busy`](crate::error::TxError::Busy). Only a transaction
-    /// or a checked-out connection streams: a pool, `Database` or
-    /// `BoxExecutor` doesn't compile.
+    /// [`TxError::Busy`](crate::error::TxError::Busy). On a pool the result
+    /// checks a connection out on its first read and holds it until it is
+    /// dropped; `Blocking` doesn't stream.
     ///
     /// `Query<impl Iterator>` streams on a sync engine only, and
     /// `Query<impl Stream>` on an async one; `Query<Rows<T>>` on both.

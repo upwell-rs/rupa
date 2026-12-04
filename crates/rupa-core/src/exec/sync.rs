@@ -37,10 +37,10 @@ pub trait Executor: Engine<Completion = Immediate> {
     /// trait's streamed methods, an erased transaction (`BoxTx`) and
     /// `Connection::sync_portal` stream through.
     ///
-    /// Defaults to `None`: pools, `Database` and `BoxExecutor` don't
-    /// stream. A driver's connection, which is a `Portal`, answers
-    /// `Some(self)`; transactions, checked-out connections, `SecureTx` and
-    /// references and smart pointers forward their connection's answer.
+    /// Defaults to `None`, for an executor that doesn't stream. A driver's
+    /// connection and a pool, which are `Portal`s, answer `Some(self)`;
+    /// transactions, checked-out connections, `SecureTx`, `BoxExecutor` and
+    /// references and smart pointers forward the answer of what they hold.
     fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
         None
     }
