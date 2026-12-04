@@ -1,7 +1,8 @@
 # Releases follow retrokiller543/release-flow (see .github/workflows/release.yaml): running the
 # Release workflow on a branch opens a release PR into that branch, with the version release-plz
 # proposes (or the given X.Y.Z) and an optional -<pre>.<n> suffix; merging it publishes a
-# pre-release. A stable version publishes when it reaches master, which never holds a pre-release.
+# pre-release. A stable version publishes when the release branch is merged into master, which
+# sets it there from the last pre-release.
 # The actions set `release_always` and a per-branch `pr_branch_prefix` in a copy of this file.
 #
 # rupa is a workspace released in lockstep: every published crate shares

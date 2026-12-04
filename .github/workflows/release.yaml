@@ -8,14 +8,17 @@ name: Release
 #   sections into its own. Nothing new to release fails the run.
 # - Merging a release PR changes the version, and that push publishes: a pre-release from a
 #   release branch, as a GitHub pre-release; a stable version only from master. So 0.1 collects on
-#   `release/stable-api`, its pre-releases publish from there, and `0.1.0` publishes when that
-#   branch is squash-merged into master. master never holds a pre-release (the CI `version` job),
-#   and its 0.0.0 means never released.
+#   `release/stable-api` and its pre-releases publish from there. Squash-merging the branch into
+#   master at its last pre-release releases `0.1.0`: `publish` writes the changelog of the commits
+#   since that pre-release, sets the stable version, folds the pre-releases' sections in, commits
+#   `chore: release v0.1.0` to master with the GITHUB_TOKEN and publishes it. master's 0.0.0 means
+#   never released.
 # - Nothing else starts a job. Pushes to other branches don't start this workflow, so changing
 #   Cargo.toml there (a new dependency, say) doesn't either. On a release branch, `publish` runs
 #   only for a release PR's squash commit: release-flow always titles the PR
 #   `chore: release <version>`. master only receives release branches, so every Cargo.toml push
-#   there runs it. publish still checks that the push changed the version before it publishes.
+#   there runs it. publish still checks that the push changed the version before it publishes. Its
+#   own release commit on master is pushed with the GITHUB_TOKEN, so it starts no other run (nor CI).
 #
 # Toolchain: stable, not the MSRV (1.100). cargo-semver-checks reads the rustdoc JSON of the
 # toolchain it runs on, and each of its releases supports only a window of recent rustdoc formats,
