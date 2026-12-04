@@ -2,13 +2,16 @@
 //! [`Query<R>`](crate::query::Query) and produces `R`.
 //!
 //! Drivers implement one method, `execute`, which runs a statement through
-//! `&self` and returns an [`Outcome`], and name their [`Engine::Completion`].
+//! `&self` and returns an [`Outcome`], and name their [`Engine::Mode`].
 //! A driver whose native API needs exclusive access serializes inside its
 //! executor; one whose client is shareable needs nothing. Queries run with
-//! [`Query::execute`](crate::query::Query::execute), which decodes the
-//! outcome into `R`:
+//! [`Execute::execute`] (in the prelude), which hands a buffered query to
+//! the executor's `run` and decodes the outcome into `R`:
 //! `query.execute(&conn)?` on a sync engine,
-//! `query.execute(&conn).await?` on an async one.
+//! `query.execute(&conn).await?` on an async one. `run` has a default; a
+//! driver may override it to decode its rows in place. References, pools,
+//! transactions and `SecureTx` forward it; erased handles (`Database`,
+//! `BoxExecutor`, `BoxTx`) run the default. See `sync::Executor::run`.
 //!
 //! The executor traits themselves are mode items: `sync::Executor` (feature
 //! `sync`) and `asynchronous::Executor` (feature `async`), with the same
@@ -31,6 +34,8 @@ mod forward;
 mod step;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
+#[cfg(all(test, feature = "sync", feature = "async"))]
+mod tests;
 
 use std::error::Error as StdError;
 use std::fmt;
@@ -40,8 +45,8 @@ use crate::query::{Output, Query, QueryResult};
 use crate::row::RowCursor;
 
 #[cfg(feature = "async")]
-pub use asynchronous::{Awaited, BoxFuture, complete_unboxed};
-pub use engine::{Completion, Engine, ExecuteRows, Executed, StreamCompletion, Streamed};
+pub use asynchronous::{Awaited, BoxFuture};
+pub use engine::{Buffered, Engine, Execute, Streamed, Streams};
 pub use step::{Pending, Step};
 #[cfg(feature = "sync")]
 pub use sync::{Immediate, now};

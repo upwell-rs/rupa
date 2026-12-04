@@ -320,7 +320,7 @@ fn typed_nulls() {
         .bind(None::<i64>)
         .sql(", ")
         .bind_value(Value::Null(rupa_core::SqlType::Json))
-        .execute::<u64>();
+        .affected();
     insta::assert_snapshot!(pg(&q));
 }
 

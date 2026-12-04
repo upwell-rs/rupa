@@ -33,7 +33,7 @@ pub fn run_if_configured() -> Result<()> {
     let other = pool.get()?;
 
     section("PostgreSQL: security, advisory locks, cursor batches (sync driver)");
-    raw().sql(SCHEMA).execute::<u64>().execute(&conn)?;
+    raw().sql(SCHEMA).affected().execute(&conn)?;
     security(&conn)?;
     locks(&conn, &other)?;
     cursor_batches(&conn)?;

@@ -70,7 +70,7 @@ impl<C: Connection<Mode = Immediate> + Sync + ?Sized> DynConnection<Immediate> f
         statement: &'a Statement,
         expect: Expect,
     ) -> Result<Outcome, DatabaseError> {
-        now(self.run(statement, expect)).map_err(ExecError::into_error)
+        now(self.run_statement(statement, expect)).map_err(ExecError::into_error)
     }
 
     fn portal_dyn(&self) -> Option<&dyn DynPortal<Immediate>> {
@@ -86,7 +86,7 @@ impl<C: Connection + Sync + ?Sized> DynConnection<Awaited> for C {
         expect: Expect,
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
         Box::pin(async move {
-            self.run(statement, expect)
+            self.run_statement(statement, expect)
                 .await
                 .map_err(ExecError::into_error)
         })

@@ -1,5 +1,5 @@
 use rupa::migrate::{Error, Planned, Recovery, RecoveryAction, RunError, ValidationError};
-use rupa::{DialectId, raw};
+use rupa::{DialectId, Execute as _, raw};
 
 use super::support::{dialect, history, planned};
 use super::{Harness, Recover, Session, catalog, versions};
@@ -28,7 +28,7 @@ fn add_tagged<H: Harness>(h: &H, key: u8, column: &'static str, tag: &[u8]) -> b
             .sql(", 'tagged', ")
             .bind(tag.to_vec())
             .sql(")")
-            .execute::<u64>()
+            .affected()
             .execute(&session)
     )
     .is_ok()
@@ -116,7 +116,7 @@ pub(super) fn case_a_user_check_on_a_renamed_column_is_never_rewritten<H: Harnes
                 .sql(", ")
                 .bind(qty)
                 .sql(")")
-                .execute::<u64>()
+                .affected()
                 .execute(&session)
         )
         .is_ok()

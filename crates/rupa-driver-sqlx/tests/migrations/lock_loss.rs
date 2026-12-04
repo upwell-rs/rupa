@@ -1,6 +1,7 @@
 //! A body that releases the server lock the runner holds: the check before
 //! completion refuses to record it, and the session is poisoned.
 
+use rupa::Execute as _;
 use rupa::migrate::asynchronous::{Migration, Session};
 use rupa::migrate::{Catalog, Policy, StateError, VersionScheme};
 use rupa_conformance::migrations::asynchronous::{Harness, Target};
@@ -32,12 +33,7 @@ pub(crate) fn run<DB: Backend>(
 
     let mut session = target.connect();
     let applied = target.block_on(session.apply(&catalog));
-    let reused = target.block_on(
-        rupa::raw()
-            .sql("SELECT 1")
-            .execute::<u64>()
-            .execute(&session),
-    );
+    let reused = target.block_on(rupa::raw().sql("SELECT 1").affected().execute(&session));
 
     assert!(
         applied.is_err(),

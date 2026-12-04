@@ -216,31 +216,37 @@ sync driver, 10k warm calls. The "1.99" column is the baseline from
 upwell-rs/rupa#37 (Rust 1.99; that harness isn't in the repository, so its
 model and setup may differ). Re-run 2026-12-01 for upwell-rs/rupa#26: every count is
 unchanged, and the `Arc<dyn>` rows' bytes had grown since the first run
-(72 B more per call on SQLite, 152 B on memory):
+(72 B more per call on SQLite, 152 B on memory). Re-run 2026-12-04 for
+upwell-rs/rupa#166, which added the two executor cases (`Blocking` and
+`AsyncMemoryDb`); the bytes below are from that run. Every count is as
+pinned in `tests/allocs.rs`. Most rows' bytes had grown again before #166;
+what #166 itself changed is in [its section](#executorrun-166):
 
 | case | allocations | bytes | 1.99 |
 |---|---|---|---|
-| build `get::<Member>(&id)` (1 int param) | 4 | 376 | 3 |
-| build `get::<Handle>("handle42")` (`String` id, `&str` key) | 5 | 328 | - |
-| build `get::<Handle>(&"handle42".to_owned())` (the caller's `String` before #85) | 6 | 336 | - |
-| build `get::<Seat>(&(2, "handle42"))` (composite id, `(i64, &str)` key) | 9 | 768 | - |
-| build `email == $e && nick == $n` (2 text params) | 9 | 722 | 9 |
+| build `get::<Member>(&id)` (1 int param) | 4 | 512 | 3 |
+| build `get::<Handle>("handle42")` (`String` id, `&str` key) | 5 | 424 | - |
+| build `get::<Handle>(&"handle42".to_owned())` (the caller's `String` before #85) | 6 | 432 | - |
+| build `get::<Seat>(&(2, "handle42"))` (composite id, `(i64, &str)` key) | 9 | 936 | - |
+| build `email == $e && nick == $n` (2 text params) | 9 | 890 | 9 |
 | render, uncached: `get_by_id` / `email_and_nick` | 5 / 8 | 248 / 402 | 8 |
 | render, through the render cache: `get_by_id` / `email_and_nick` | 1 / 3 | 128 / 154 | - |
 | decode a `Member` row (2 `String`s) | 2 | 26 | 2 |
 | pool checkout + return: `SqlitePool` | 0 | 0 | 0 |
-| pool checkout + return: `Database` over `Blocking(SqlitePool)` | 2 | 800 | - |
-| `begin` + `rollback` on that `Database` | 6 | 581 | - |
-| SQLite `get_by_id`, `SqliteExecutor` | 13 | 916 | - |
-| SQLite `get` by a composite id, `SqliteExecutor` | 17 | 1296 | - |
-| SQLite sync repository `by_id` (over the pool) | 13 | 916 | 12 |
-| SQLite sync repository `by_name(&str)` (`String` id) | 13 | 832 | - |
-| SQLite sync repository `email == $e && nick == $n` | 20 | 1303 | 20 |
-| SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 2236 / 2300 | - |
-| SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 2687 | - |
-| memory, async repository, inherent `impl Future` on the concrete type (1 row) | 15 | 840 | 12 |
-| memory, async repository, `Arc<dyn>` + `RepoFuture` (1 row) | 16 | 2224 | 13 |
-| memory, `Arc<dyn>`, `by_id` over 100 rows | 115 | 5396 | - |
+| pool checkout + return: `Database` over `Blocking(SqlitePool)` | 2 | 936 | - |
+| `begin` + `rollback` on that `Database` | 6 | 677 | - |
+| SQLite `get_by_id`, `SqliteExecutor` | 13 | 1052 | - |
+| SQLite `get_by_id`, `Blocking(SqliteExecutor)` (async) | 13 | 1052 | - |
+| SQLite `get` by a composite id, `SqliteExecutor` | 17 | 1464 | - |
+| SQLite sync repository `by_id` (over the pool) | 13 | 1052 | 12 |
+| SQLite sync repository `by_name(&str)` (`String` id) | 13 | 928 | - |
+| SQLite sync repository `email == $e && nick == $n` | 20 | 1471 | 20 |
+| SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 14 / 15 | 1820 / 3340 | - |
+| SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 22 | 3759 | - |
+| memory, `get_by_id` on the async executor `AsyncMemoryDb` | 15 | 976 | - |
+| memory, async repository, inherent `impl Future` on the concrete type (1 row) | 15 | 976 | 12 |
+| memory, async repository, `Arc<dyn>` + `RepoFuture` (1 row) | 16 | 3248 | 13 |
+| memory, `Arc<dyn>`, `by_id` over 100 rows | 115 | 6420 | - |
 
 The same cases on Postgres 17 (`postgres:17-alpine` in rootless podman on
 the same machine, tokio-postgres, a pool of 2). These aren't pinned in CI:
@@ -291,3 +297,45 @@ What they say:
   0.04 per call is amortized: about one allocation every 25 calls, likely
   the connection's buffers growing. So those counts are means, and that is
   another reason they aren't pinned.
+
+## `Executor::run` (#166)
+
+2026-12-04, Linux, Rust 1.100, release profile, the same machine before and
+after. upwell-rs/rupa#166 replaced the `Completion` dispatch behind
+`query.execute(&handle)` with `Executor::run` on the mode traits. A concrete
+async executor now returns its own future, so the static async path no
+longer boxes one per call. Two cases were added first, to measure that path
+on an executor rather than through a repository:
+
+| case | allocations before | after | bytes before | after |
+|---|---|---|---|---|
+| `sqlite/blocking_executor_by_id`: `get(..).execute(&Blocking(SqliteExecutor))` | 14 | 13 | 2572 | 1052 |
+| `memory/async_executor_by_id`: `get(..).execute(&AsyncMemoryDb)` | 16 | 15 | 2560 | 976 |
+| `sqlite/dyn_repo_by_id`: `Arc<dyn Trait>` over the pool | 14 | 14 | 3260 | 1820 |
+
+Every other count and byte total is unchanged.
+
+- **The async executor path costs what the sync one does.** `Blocking`
+  over `SqliteExecutor` now allocates exactly as `SqliteExecutor` itself
+  (13, 1052 B), and the memory backend's executor exactly as its concrete
+  repository (15, 976 B). The one allocation removed is the boxed future.
+- **A boxed repository future got smaller.** A sync connection behind an
+  `Arc<dyn Trait>` repository completes into `std::future::ready(..)` now,
+  not into an async state machine that held the query. `RepoFuture` still
+  boxes it (1 allocation), but the box is 1440 B smaller.
+
+Criterion, `execute` bench, `sqlite/get_by_id`, compared with
+`--baseline` against a run on the base. The machine was loaded (load average
+5–7, another build running), so changes of 2–3% are within its noise:
+
+| benchmark | before | after |
+|---|---|---|
+| `executor` | 1.96 µs | 1.99–2.01 µs |
+| `executor_render_uncached` | 2.12 µs | 2.13–2.17 µs |
+| `blocking_executor` | 2.07 µs | 2.02–2.03 µs (−2.2%) |
+| `repo_shared` | 2.07 µs | 2.05 µs (−0.6 to −0.8%) |
+| `repo_database` | 2.47 µs | 2.43–2.50 µs |
+
+`repo_shared` runs the same sync `Executor::run` as `executor` and didn't
+slow down, so the `executor` row reads as noise rather than a cost of the
+new path.

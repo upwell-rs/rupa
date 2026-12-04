@@ -61,11 +61,11 @@ use crate::exec::Engine;
 
 #[cfg(feature = "async")]
 #[doc(hidden)]
-pub use asynchronous::{begin_async, execute_async};
+pub use asynchronous::{begin_async, execute_async, run_async};
 pub use checkout::CheckoutError;
 #[cfg(feature = "sync")]
 #[doc(hidden)]
-pub use sync::{begin, execute};
+pub use sync::{begin, execute, run};
 
 /// A snapshot of a pool's occupancy.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -99,7 +99,7 @@ impl PoolStatus {
 macro_rules! pool_executor {
     (sync, [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr) => {
         impl<$($generics)*> $crate::exec::Engine for $pool {
-            type Completion = $crate::exec::Immediate;
+            type Mode = $crate::exec::Immediate;
         }
 
         impl<$($generics)*> $crate::sync::Executor for $pool {
@@ -118,6 +118,13 @@ macro_rules! pool_executor {
                 expect: $crate::query::Expect,
             ) -> ::core::result::Result<$crate::exec::Outcome, Self::Error> {
                 $crate::pool::execute(self, statement, expect)
+            }
+
+            fn run<R: $crate::query::QueryResult>(
+                &self,
+                query: $crate::query::Query<R>,
+            ) -> ::core::result::Result<R, Self::Error> {
+                $crate::pool::run(self, query)
             }
 
             fn portal(
@@ -181,7 +188,7 @@ macro_rules! pool_executor {
     };
     (@async [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr, {$($portal:tt)*}) => {
         impl<$($generics)*> $crate::exec::Engine for $pool {
-            type Completion = $crate::exec::Awaited;
+            type Mode = $crate::exec::Awaited;
         }
 
         impl<$($generics)*> $crate::asynchronous::Executor for $pool {
@@ -202,6 +209,15 @@ macro_rules! pool_executor {
                 Output = ::core::result::Result<$crate::exec::Outcome, Self::Error>,
             > + ::core::marker::Send {
                 $crate::pool::execute_async(self, statement, expect)
+            }
+
+            fn run<R: $crate::query::QueryResult + ::core::marker::Send>(
+                &self,
+                query: $crate::query::Query<R>,
+            ) -> impl ::core::future::Future<
+                Output = ::core::result::Result<R, Self::Error>,
+            > + ::core::marker::Send {
+                $crate::pool::run_async(self, query)
             }
 
             $($portal)*
@@ -262,5 +278,5 @@ impl<G: Deref<Target: fmt::Debug>> fmt::Debug for Pooled<G> {
 
 /// A pooled connection runs queries in its connection's mode.
 impl<G: Deref<Target: Engine>> Engine for Pooled<G> {
-    type Completion = <G::Target as Engine>::Completion;
+    type Mode = <G::Target as Engine>::Mode;
 }

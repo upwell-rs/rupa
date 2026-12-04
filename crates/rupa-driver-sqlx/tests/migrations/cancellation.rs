@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use rupa::Execute as _;
 use rupa::migrate::asynchronous::{Apply, Migration, Session};
 use rupa::migrate::{Catalog, Error, RunError, StateError, VersionScheme};
 use rupa_conformance::migrations::asynchronous::{Harness, Target};
@@ -91,12 +92,7 @@ fn a_dropped_apply_poisons_a_retained_session<DB: Backend>(
     let mut session = target.connect();
     let abandoned =
         target.block_on(async { tokio::time::timeout(GIVE_UP, session.apply(catalog)).await });
-    let reused = target.block_on(
-        rupa::raw()
-            .sql("SELECT 1")
-            .execute::<u64>()
-            .execute(&session),
-    );
+    let reused = target.block_on(rupa::raw().sql("SELECT 1").affected().execute(&session));
 
     assert!(abandoned.is_err(), "the caller gave up mid-body");
     assert!(

@@ -2,7 +2,7 @@
 
 use rupa::migrate::Error;
 use rupa::migrate::sync::{Context, Migration, Session};
-use rupa::{raw, select};
+use rupa::{Execute as _, raw, select};
 
 /// The note shape as of version 2, frozen with this migration.
 #[derive(rupa::Entity)]
@@ -31,7 +31,7 @@ impl<S: Session> Migration<S> for NormalizeTitles {
                 .bind(title)
                 .sql(" WHERE id = ")
                 .bind(note.id)
-                .execute::<u64>()
+                .affected()
                 .execute(context)?;
         }
 

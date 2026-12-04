@@ -25,7 +25,7 @@ use crate::error::TxError;
 use crate::exec::Awaited;
 use crate::exec::ExecError;
 #[cfg(feature = "sync")]
-use crate::exec::ExecuteRows;
+use crate::exec::Execute;
 #[cfg(feature = "sync")]
 use crate::exec::Immediate;
 #[cfg(feature = "sync")]

@@ -89,6 +89,9 @@ impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
     }
 
     /// Finishes as an affected-row result (`u64` or `bool`).
+    ///
+    /// Name `R` here (`.build::<u64>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn build<R: AffectedResult>(self) -> Query<R> {
         Query::new(Statement::Insert(self.insert), Expect::Affected)
     }
@@ -100,6 +103,9 @@ impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
 
     /// Returns the inserted rows as `E`, including database-generated values.
     /// Requires a dialect with `RETURNING`; others fail when rendered.
+    ///
+    /// Name `R` here (`.returning::<Vec<E>>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn returning<R: RowsResult<Item = E>>(mut self) -> Query<R> {
         self.insert.returning = Some(E::COLUMNS.iter().map(|c| ColumnRef::new(c.name)).collect());
         Query::new(Statement::Insert(self.insert), R::EXPECT)

@@ -140,8 +140,9 @@ rewrites a hand-written implementation's `async fn`s into the `RepoFuture`
 signature.
 
 `Connection` (`rupa-core/src/connection.rs`) is implemented for every
-transactional engine through its mode, never by drivers: `run` a statement and
-`begin_tx` a transaction, both returning futures. A sync engine's futures are
+transactional engine through its mode, never by drivers: `complete` a query,
+`run_statement` a rendered statement and `begin_tx` a transaction, all
+returning futures. A sync engine's futures are
 `ready`, and `now` takes their value. Drivers implement the mode's own traits
 through `&self` (`Executor`, `TxConnection`, `Transactional`, or their async
 twins); a driver whose native API needs `&mut` serializes inside its executor.
@@ -215,7 +216,7 @@ it once into a `Value`, a copy borrowed binding (upwell-rs/rupa#36) can
 drop without changing the trait. A key its id type cannot hold (text longer
 than `VarChar<N>`, bytes of another length than `[u8; N]`) is never
 truncated: the query is marked refused, its statement filters on `FALSE`,
-and `Query::execute` (and every runner in rupa) fails with
+and `query.execute` (and every runner in rupa) fails with
 `ResultError::Key` before sending anything.
 
 ### 3. Checking out a connection
@@ -228,12 +229,17 @@ returns the connection to the pool when dropped.
 
 ### 4. Executing: render (cached), prepare (cached), run
 
-`Query::execute` (`rupa-core/src/exec/engine.rs`) hands the query to the
-engine's `Completion`, which calls the driver's `execute(statement, expect)`
-and decodes the `Outcome`. Repository methods call `Connection::run` through
-`complete` instead: a call on a concrete repository's inherent method keeps
-its future unboxed, and a call through the trait boxes only its own future
-(`RepoFuture`).
+`query.execute(&handle)` is the prelude trait `Execute`
+(`rupa-core/src/exec/engine.rs`). For a buffered result it calls the mode
+trait's `Executor::run(query)`, whose provided body calls the driver's
+`execute(statement, expect)` and decodes the `Outcome`; wrappers (`&E`,
+`Tx`, pools, `SecureTx`, `Blocking`) forward `run` to the executor inside,
+so a driver that overrides it is reached through all of them. Repository
+methods run through `Connection::complete`, which calls the same `run`: a
+call on a concrete repository's inherent method keeps its future unboxed,
+and a call through the trait boxes only its own future (`RepoFuture`). A
+sync repository takes the result without a future (the hidden
+`complete_now`), so its result type needn't be `Send`.
 `SqliteExecutor::dispatch` (`rupa-driver-rusqlite/src/lib.rs`):
 
 1. `clean()`: sends a rollback still owed by a transaction dropped earlier
@@ -338,28 +344,40 @@ blocking inside a current-thread runtime can deadlock.
 that are already complete. That is how async repositories run on SQLite
 without a runtime.
 
-`Query::execute` on an async engine boxes one future per call
-(`exec::Awaited`): its `Completion::Output` must name the executor's
-`async` future, which needs `impl Trait` in associated types, still
-unstable. There is deliberately one way to run a query, so no unboxed
-alternative sits beside it. Generated repository methods stay unboxed:
-they run through the hidden `connection::complete`, and a dyn-compatible
-repository boxes only its own method's future. The box goes away once
-`impl Trait` in associated types stabilizes.
+`query.execute` on an async executor returns the executor's own
+`run` future, unboxed (upwell-rs/rupa#166). `Execute::execute` returns
+`impl Sized` in the trait and each impl refines it to its concrete type
+(`Result<R, E::Error>` for sync, `impl Future` for async, the decoding
+`Iterator` or `Stream` for a streamed query), so the caller sees the real
+type without `impl Trait` in associated types. That is why `execute` is a
+trait in the prelude rather than an inherent method: an inherent method
+can't name the async future on stable Rust. The engine's `Engine::Mode`
+(`Immediate` or `Awaited`) and the result type pick one of three impls
+(buffered sync, buffered async, streamed in the engine's mode), so the
+mode is inferred in generic code too, once the result type is known. It
+must be known before `execute`: with `R` still open, a buffered and the
+streamed impl both fit, and a `let n: u64` on the result doesn't choose
+between them (E0283). A builder whose result type is generic
+(`.rows()`, `.returning()`, `.build()`) takes it named:
+`.rows::<Vec<T>>()`. The inherent `execute` this replaced inferred it,
+because an inherent method wins method lookup before the result type is
+known. The erased executors
+(`BoxExecutor`, `Database`) and a dyn-compatible repository's `RepoFuture`
+keep their box.
 
 ## Streaming
 
-`Query::execute` buffers its whole result. A streamed query reads it as the
+A buffered query reads its whole result. A streamed query reads it as the
 caller goes: `select::<Note>().streamed()` (one row per item),
 `.batches(size)` (`Vec<Note>` items) or `.batched::<N>()`
 (`Batch<N, Note>` items) build a `Query<Rows<I>>` (`query.rs`,
 `fetch/item.rs`), and `query.execute(&tx)` runs it, the same call as a
-buffered query. `Query::execute` only exists for a `QueryResult`; for any
-other result the prelude trait `ExecuteRows` supplies an `execute`, which
-dispatches through the engine's `StreamCompletion` as buffered queries go
-through `Completion`. On `Immediate` it takes a sync `Portal` and an
-`Iterator` result and returns an `Iterator`; on `Awaited` an async `Portal`
-and a `Stream` result, and returns an `Unpin` `Stream`. Both borrow the
+buffered query. `Execute` has one streamed impl beside the buffered
+ones, keyed on the engine's own mode through the hidden `Streams` trait: on
+`Immediate` it takes a sync `Portal` and an `Iterator` result and returns
+an `Iterator`; on `Awaited` an async `Portal` and a `Stream` result, and
+returns an `Unpin` `Stream`. With one streamed candidate per engine, a
+handle that can't stream is reported with its `Portal`'s own message. Both borrow the
 executor for as long as they live. So `Query<impl Iterator<Item = T>>`
 streams on sync executors, `Query<impl Stream<Item = T>>` on async ones,
 and the concrete `Query<Rows<T>>` on both; streaming from a pool or another
@@ -367,7 +385,7 @@ mode's executor does not compile.
 
 ```mermaid
 flowchart LR
-    Q["Query&lt;Rows&lt;I&gt;&gt;"] --> R["query.execute (StreamCompletion)"] --> C["driver: Portal::cursor"] --> CUR["Cursor&lt;'c&gt;: RowCursor / AsyncRowCursor"]
+    Q["Query&lt;Rows&lt;I&gt;&gt;"] --> R["query.execute (Execute, Streamed)"] --> C["driver: Portal::cursor"] --> CUR["Cursor&lt;'c&gt;: RowCursor / AsyncRowCursor"]
     CUR --> D["fetch::Decode / DecodeStream"] --> I["Result&lt;I, E&gt; items"]
 ```
 
@@ -755,8 +773,9 @@ that column. A page past the end has no row, so its total is unknown
 (`QueryResult::uncounted`): `Query::finish` (`exec/step.rs`) then returns
 `Step::Then` with the select turned into `SELECT COUNT(*)` (the same
 `counting` that `count()` uses), and every completion runs it on the same
-engine and resumes. That is `Immediate`, `complete_unboxed`, the
-repository's `complete` and `complete_dyn*`, and the migration `Context`.
+engine and resumes. That is the provided `Executor::run` of both modes,
+the pools' `run` (on one checked-out connection), `complete_dyn*` and the
+migration `Context`.
 
 ## Aggregates
 

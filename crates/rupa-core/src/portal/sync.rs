@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use std::ops::Deref;
 
 use super::parts;
-use crate::exec::{Immediate, StreamCompletion};
+use crate::exec::{Immediate, Streams};
 use crate::fetch::{Decode, Fetch};
 use crate::ir::Statement;
 use crate::pool::Pooled;
@@ -68,8 +68,8 @@ pub trait Portal: Executor {
 
 /// A sync streamed query: an `Iterator` of rows or batches, read through the
 /// executor's [`Portal::cursor`]. What `query.execute(&tx)` returns for a
-/// streamed query ([`ExecuteRows`](crate::exec::ExecuteRows)).
-impl<E, R> StreamCompletion<E, R> for Immediate
+/// streamed query ([`Execute`](crate::exec::Execute)).
+impl<E, R> Streams<E, R> for Immediate
 where
     E: Portal + ?Sized,
     R: Iterator<Item: Fetch>,
@@ -77,13 +77,9 @@ where
     type Output<'e>
         = Decode<E::Cursor<'e>, R::Item, E::Error>
     where
-        E: 'e,
-        R: 'e;
+        E: 'e;
 
-    fn stream<'e>(engine: &'e E, query: Query<R>) -> Self::Output<'e>
-    where
-        R: 'e,
-    {
+    fn stream(engine: &E, query: Query<R>) -> Decode<E::Cursor<'_>, R::Item, E::Error> {
         let batch = query.batch();
         let opened = parts(query)
             .and_then(|(statement, expect, batch)| engine.cursor(statement, expect, batch));

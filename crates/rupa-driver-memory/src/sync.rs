@@ -14,7 +14,7 @@ use rupa_core::tx::{TxOptions, TxSlot};
 use crate::{MemoryDb, MemoryError, SnapshotCursor, Step};
 
 impl Engine for MemoryDb {
-    type Completion = Immediate;
+    type Mode = Immediate;
 }
 
 impl Executor for MemoryDb {

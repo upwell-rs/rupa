@@ -9,7 +9,7 @@ use crate::dialect::{Supports, caps};
 use crate::error::TxError;
 use crate::exec::{Awaited, Outcome};
 use crate::ir::Statement;
-use crate::query::Expect;
+use crate::query::{Expect, Query, QueryResult};
 use crate::tx::TxOptions;
 
 impl<T: Executor> Executor for SecureTx<T> {
@@ -26,6 +26,13 @@ impl<T: Executor> Executor for SecureTx<T> {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, T::Error>> + Send {
         self.tx.execute(statement, expect)
+    }
+
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, T::Error>> + Send {
+        self.tx.run(query)
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {

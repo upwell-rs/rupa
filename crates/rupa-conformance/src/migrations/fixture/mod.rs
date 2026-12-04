@@ -5,7 +5,7 @@ use rupa::migrate::{
     ArtifactInput, Error, Metadata, MigrationInfo, MigrationKind, Plan, Planned, PlannedMigration,
     Policy, Reversal,
 };
-use rupa::{raw, select};
+use rupa::{Execute as _, raw, select};
 
 mod bounded;
 mod classes;
@@ -417,7 +417,7 @@ macro_rules! bodies {
                         .bind(title)
                         .sql(" WHERE id = ")
                         .bind(note.id)
-                        .execute::<u64>()
+                        .affected()
                         .execute(context) $($await)*?;
                 }
 
@@ -438,7 +438,7 @@ macro_rules! bodies {
 
             $($async)* fn up(&self, context: &mut Context<'_, S>) -> Result<(), Self::Error> {
                 context.script("CREATE TABLE marker(id INTEGER)") $($await)*?;
-                raw().sql("COMMIT").execute::<u64>().execute(context) $($await)*?;
+                raw().sql("COMMIT").affected().execute(context) $($await)*?;
 
                 Ok(())
             }

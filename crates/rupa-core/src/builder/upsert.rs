@@ -222,6 +222,9 @@ impl<E: Relation, V> Upsert<E, V> {
     /// any row was written; MySQL cannot tell for `do_nothing`, which it
     /// refuses with [`ConflictError::OutcomeUnknown`](crate::ConflictError::OutcomeUnknown)
     /// before running.
+    ///
+    /// Name `R` here (`.build::<u64>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn build<R: AffectedResult>(mut self) -> Query<R> {
         if let Some(conflict) = &mut self.insert.on_conflict {
             conflict.report = if R::ANY_ROW {
@@ -254,6 +257,9 @@ impl<E: Relation, V> Upsert<E, V> {
     /// Returns the stored rows as `E`: inserted or updated, but not those
     /// `do_nothing` skipped. Requires a dialect with `RETURNING`; others
     /// fail when rendered.
+    ///
+    /// Name `R` here (`.returning::<Vec<E>>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn returning<R: RowsResult<Item = E>>(mut self) -> Query<R> {
         self.insert.returning = Some(E::COLUMNS.iter().map(|c| ColumnRef::new(c.name)).collect());
 

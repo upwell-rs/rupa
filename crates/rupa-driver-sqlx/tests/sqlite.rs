@@ -1,6 +1,7 @@
 //! The conformance suite on SQLite in memory (no Docker): on one executor,
 //! then through a pooled, type-erased `Database`.
 
+use rupa::Execute as _;
 use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::{DbConfig, DriverConfig, PoolConfig, Registry, SqliteOptions};
 use rupa_conformance::{Harness, SQLITE_ATTACH, SQLITE_DDL};
@@ -216,6 +217,7 @@ mod write_intent {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
+    use rupa::Execute as _;
     use rupa::asynchronous::Transaction;
     use rupa::core::asynchronous::Executor;
     use rupa::core::{insert, select};

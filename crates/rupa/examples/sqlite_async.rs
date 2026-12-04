@@ -31,11 +31,7 @@ trait Progress {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = SqlitePool::connect(&DbConfig::new("sqlite::memory:")).await?;
-    raw()
-        .sql(task::SCHEMA)
-        .execute::<u64>()
-        .execute(&pool)
-        .await?;
+    raw().sql(task::SCHEMA).affected().execute(&pool).await?;
     let tasks = TasksRepo::new(&pool);
     let progress = ProgressRepo::new(&pool);
     let tx = tasks.open_tx(None).await?;

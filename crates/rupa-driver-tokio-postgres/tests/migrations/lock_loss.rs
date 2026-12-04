@@ -1,6 +1,7 @@
 //! A body that releases the advisory lock the runner holds: the check
 //! before commit refuses to record it, and the session is poisoned.
 
+use rupa::Execute as _;
 use rupa::migrate::asynchronous::Session;
 use rupa::migrate::{Catalog, StateError, VersionScheme};
 use rupa_conformance::migrations::asynchronous::{Harness, Target};
@@ -25,12 +26,7 @@ fn lost_advisory_lock_poisons_instead_of_committing(pg: &mut Pg) {
 
     let mut session = pg.connect();
     let applied = pg.block_on(session.apply(&catalog));
-    let reused = pg.block_on(
-        rupa::raw()
-            .sql("SELECT 1")
-            .execute::<u64>()
-            .execute(&session),
-    );
+    let reused = pg.block_on(rupa::raw().sql("SELECT 1").affected().execute(&session));
 
     assert!(
         applied.is_err(),

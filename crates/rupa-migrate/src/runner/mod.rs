@@ -135,8 +135,8 @@ macro_rules! mode {
     };
     (async) => {
         mode!(@emit [async] [.await] [+ Send + Sync] [+ Send] [Awaited] [context query]
-            [rupa_core::exec::BoxFuture<'e, Result<R, crate::Error<S::Error>>>]
-            [Box::pin(async move {
+            [impl ::core::future::Future<Output = Result<R, crate::Error<S::Error>>> + Send]
+            [async move {
                 query
                     .ensure_runnable()
                     .map_err(|e| crate::Error::Database(e.into()))?;
@@ -164,32 +164,22 @@ macro_rules! mode {
                         pending.resume(outcome).map_err(|e| crate::Error::Database(e.into()))
                     }
                 }
-            })]);
+            }]);
     };
     (@emit [$($async:tt)*] [$($await:tt)*] [$($bound:tt)*] [$($send:tt)*]
-        [$completion:ident] [$context:ident $query:ident] [$($output:tt)*] [$($complete:tt)*]) => {
+        [$mode:ident] [$context:ident $query:ident] [$($output:tt)*] [$($complete:tt)*]) => {
         /// Typed queries run on the runner-owned transaction with
         /// `query.execute(context)`; failures are [`Error::Database`](crate::Error::Database).
-        impl<S: Session> rupa_core::exec::Engine for Context<'_, S> {
-            type Completion = rupa_core::exec::$completion;
-        }
-
         impl<'c, S: Session, R: rupa_core::query::QueryResult $($send)*>
-            rupa_core::exec::Completion<Context<'c, S>, R> for rupa_core::exec::$completion
+            rupa_core::exec::Execute<
+                Context<'c, S>,
+                rupa_core::exec::Buffered<rupa_core::exec::$mode>,
+            > for rupa_core::query::Query<R>
         {
-            type Output<'e>
-                = $($output)*
-            where
-                Context<'c, S>: 'e,
-                R: 'e;
+            #[allow(refining_impl_trait)]
+            fn execute(self, $context: &Context<'c, S>) -> $($output)* {
+                let $query = self;
 
-            fn complete<'e>(
-                $context: &'e Context<'c, S>,
-                $query: rupa_core::query::Query<R>,
-            ) -> Self::Output<'e>
-            where
-                R: 'e,
-            {
                 $($complete)*
             }
         }

@@ -30,7 +30,7 @@ pub async fn run(url: &str) -> Result<()> {
 
 /// The pool and a checked-out connection, as in sync mode, with `.await`.
 async fn pool_and_connection(pool: &SqlitePool) -> Result<()> {
-    raw().sql(SCHEMA).execute::<u64>().execute(pool).await?;
+    raw().sql(SCHEMA).affected().execute(pool).await?;
     insert::<Note>()
         .value(&note(1, "from the async pool"))
         .affected()
@@ -150,11 +150,7 @@ async fn blocking() -> Result<()> {
     let blocking = Blocking(SqliteExecutor::open_in_memory()?);
 
     show("Blocking(SqliteExecutor::open_in_memory()?)", &blocking);
-    raw()
-        .sql(SCHEMA)
-        .execute::<u64>()
-        .execute(&blocking)
-        .await?;
+    raw().sql(SCHEMA).affected().execute(&blocking).await?;
 
     let tx = blocking.begin().await?;
 

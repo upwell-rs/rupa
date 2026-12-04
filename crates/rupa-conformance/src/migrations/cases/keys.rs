@@ -1,5 +1,5 @@
 use rupa::migrate::Planned;
-use rupa::{DialectId, VarChar, get, insert, raw, select};
+use rupa::{DialectId, Execute as _, VarChar, get, insert, raw, select};
 
 use super::support::{dialect, planned};
 use super::{Harness, Session, catalog};
@@ -56,7 +56,7 @@ pub(super) fn case_composite_keys_apply_and_enforce_on_every_dialect<H: Harness>
             h,
             raw()
                 .sql("PRAGMA foreign_keys = ON")
-                .execute::<u64>()
+                .affected()
                 .execute(&session)
         )
         .expect("SQLite enforces foreign keys per connection");

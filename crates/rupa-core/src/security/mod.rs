@@ -151,7 +151,7 @@ impl<T> SecureTx<T> {
 
 /// A secured transaction runs queries in its transaction's mode.
 impl<T: Engine> Engine for SecureTx<T> {
-    type Completion = T::Completion;
+    type Mode = T::Mode;
 }
 
 /// `Ok` if `dialect` enforces row-level security natively.

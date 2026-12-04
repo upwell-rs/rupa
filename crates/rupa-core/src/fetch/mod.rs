@@ -11,7 +11,7 @@
 //! | `… Item = Batch<N, T> …` | batches of `N` rows, from [`batched`](crate::query::Query::batched) |
 //!
 //! Only the last batch is shorter. A streamed query runs with
-//! `query.execute(&tx)`, like any other ([`ExecuteRows`](crate::exec::ExecuteRows)),
+//! `query.execute(&tx)`, like any other ([`Execute`](crate::exec::Execute)),
 //! on a `Portal`: a transaction or a checked-out connection. The iterator
 //! form runs on a sync one and the stream form on an async one; the
 //! `Query<Rows<T>>` that the builders return runs on both.

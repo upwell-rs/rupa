@@ -361,6 +361,9 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     }
 
     /// Builds with the result shape taken from `Res`.
+    ///
+    /// Name `Res` here (`.build::<Vec<R>>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn build<Res: RowsResult<Item = R>>(self) -> Query<Res> {
         Query::new(Statement::Select(self.select), Res::EXPECT)
     }

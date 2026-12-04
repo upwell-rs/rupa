@@ -95,13 +95,13 @@ pub mod __macro_support {
     };
     #[cfg(feature = "async")]
     pub use crate::connection::PortalConnection;
-    #[cfg(feature = "sync")]
-    pub use crate::connection::complete_dyn;
     #[cfg(feature = "async")]
     pub use crate::connection::complete_dyn_awaited;
     pub use crate::connection::{
-        Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd, complete,
+        Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd,
     };
+    #[cfg(feature = "sync")]
+    pub use crate::connection::{complete_dyn, complete_now};
     pub use crate::cursor::{
         CursorRows, FieldKey, FixedColumn, GroupField, GroupKey, JoinShape, RelationEdge,
         RelationKey, RowKind, Side, SourceColumn, SourceKeys, cursor_unique, fixed_width,
@@ -188,10 +188,7 @@ pub use error::{
 };
 #[cfg(feature = "async")]
 pub use exec::Awaited;
-pub use exec::{
-    Completion, Engine, ExecError, ExecuteRows, Executed, Outcome, Pending, Step, StreamCompletion,
-    Streamed,
-};
+pub use exec::{Buffered, Engine, ExecError, Execute, Outcome, Pending, Step, Streamed};
 #[cfg(feature = "sync")]
 pub use exec::{Immediate, now};
 pub use expr::{
@@ -226,7 +223,7 @@ pub use varchar::{TooLong, VarChar};
 
 /// The names most code needs: `use rupa_core::prelude::*`.
 pub mod prelude {
-    pub use crate::exec::ExecuteRows as _;
+    pub use crate::exec::Execute as _;
     pub use crate::{
         Column, Cursor, CursorPage, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr,
         Json, JsonKind, Page, Paged, Query, Relation, Scalar, Updatable, Upserted, avg, bind,

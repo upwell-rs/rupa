@@ -30,7 +30,7 @@ fn sync_erased(url: &str) -> Result<()> {
     let boxed = sync::BoxExecutor::new(SyncSqlitePool::connect(&DbConfig::new(url))?);
 
     show("sync::BoxExecutor::new(pool)", &boxed);
-    raw().sql(SCHEMA).execute::<u64>().execute(&boxed)?;
+    raw().sql(SCHEMA).affected().execute(&boxed)?;
 
     let tx = boxed.begin()?;
 
@@ -55,7 +55,7 @@ async fn async_erased(url: &str) -> Result<()> {
     let boxed = asynchronous::BoxExecutor::new(pool);
 
     show("asynchronous::BoxExecutor::new(pool)", &boxed);
-    raw().sql(SCHEMA).execute::<u64>().execute(&boxed).await?;
+    raw().sql(SCHEMA).affected().execute(&boxed).await?;
 
     let tx = boxed.begin().await?;
 
@@ -84,11 +84,7 @@ async fn databases(url: &str) -> Result<()> {
     show("Database::new(pool)", &from_pool);
     show("Database::single_blocking(executor)", &single);
     show("rupa::connect(&config).await", &connected);
-    raw()
-        .sql(SCHEMA)
-        .execute::<u64>()
-        .execute(&from_pool)
-        .await?;
+    raw().sql(SCHEMA).affected().execute(&from_pool).await?;
 
     let conn = from_pool.get().await?;
     let tx = from_pool.begin().await?;

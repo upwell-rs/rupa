@@ -107,7 +107,7 @@ impl fmt::Debug for BoxExecutor {
 }
 
 impl Engine for BoxExecutor {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 impl Executor for BoxExecutor {
@@ -170,7 +170,7 @@ impl fmt::Debug for BoxTx<'_> {
 }
 
 impl Engine for BoxTx<'_> {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 impl Executor for BoxTx<'_> {

@@ -1,47 +1,19 @@
 //! Code written once over `C: Connection`, the one trait that every pool,
 //! connection and transaction implements in both modes, static or erased.
 //!
-//! The trait's public methods are `run` (a rendered `Statement`, returning a
-//! raw `Outcome`) and `begin_tx`; transactions end with
-//! `OpenTransaction::end_tx`. It has no typed `execute(query)`: that is
-//! `rupa::core::complete`, which is `#[doc(hidden)]` and meant for macros.
-//! So generic code has to write [`fetch`] itself, from public pieces: run the
-//! statement, then `Query::finish`, which asks for one more statement when a
-//! `Paged` page past the end needs its rows counted.
+//! Typed queries run with `complete`, the generic form of
+//! `query.execute(&executor)`, and rendered statements with `run_statement`;
+//! `begin_tx` opens a transaction, which ends with `OpenTransaction::end_tx`.
 
 use rupa::core::TxEnd;
-use rupa::core::exec::Step;
 use rupa::core::now;
-use rupa::core::query::QueryResult;
 use rupa::drivers::sqlite::SqlitePool as SyncSqlitePool;
 use rupa::drivers::sqlx::sqlite::SqlitePool;
 use rupa::prelude::*;
-use rupa::{Database, DbConfig, OpenTransaction as _, Query, sync};
+use rupa::{Database, DbConfig, OpenTransaction as _, sync};
 
 use crate::model::{AsyncNotesRepo, Note, SCHEMA, note};
 use crate::{Result, section};
-
-/// Runs `query` on any connection and decodes its result: what
-/// `query.execute(&executor)` does for a concrete executor, written by hand.
-pub async fn fetch<C, R>(conn: &C, query: Query<R>) -> std::result::Result<R, C::Error>
-where
-    C: Connection + ?Sized,
-    R: QueryResult,
-{
-    query.ensure_runnable()?;
-
-    let outcome = conn.run(query.statement(), query.expect()).await?;
-
-    match query.finish(outcome)? {
-        Step::Done(result) => Ok(result),
-        Step::Then(pending) => {
-            let count = pending.query();
-            let outcome = conn.run(count.statement(), count.expect()).await?;
-
-            Ok(pending.resume(outcome)?)
-        }
-    }
-}
 
 /// Adds `note` in a transaction opened with `begin_tx` and committed with
 /// `end_tx`, then counts the notes: one body for every connection.
@@ -51,10 +23,10 @@ where
 {
     let tx = conn.begin_tx(TxOptions::default()).await?;
 
-    fetch(&tx, insert::<Note>().value(note).affected()).await?;
+    tx.complete(insert::<Note>().value(note).affected()).await?;
     tx.end_tx(TxEnd::Commit).await?;
 
-    Ok(fetch(conn, select::<Note>().all()).await?.len())
+    Ok(conn.complete(select::<Note>().all()).await?.len())
 }
 
 /// Runs [`add_and_count`] on a sync pool, its erased form, an async pool and
@@ -68,12 +40,8 @@ pub async fn run(dir: &crate::Scratch) -> Result<()> {
     let database = Database::new(async_pool.clone());
 
     section("generic code over C: Connection");
-    raw().sql(SCHEMA).execute::<u64>().execute(&sync_pool)?;
-    raw()
-        .sql(SCHEMA)
-        .execute::<u64>()
-        .execute(&async_pool)
-        .await?;
+    raw().sql(SCHEMA).affected().execute(&sync_pool)?;
+    raw().sql(SCHEMA).affected().execute(&async_pool).await?;
     println!(
         "  sync pool (now(..)):        {} note(s)",
         now(add_and_count(&sync_pool, &note(1, "sync")))?

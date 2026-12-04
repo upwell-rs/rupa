@@ -6,7 +6,7 @@ use super::{Awaited, Engine, ExecError, Outcome};
 use crate::asynchronous::{Executor, Transaction, Transactional, TxConnection};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::{LockKey, LockState};
-use crate::query::Expect;
+use crate::query::{Expect, Query, QueryResult};
 use crate::sync::{
     Executor as SyncExecutor, Transaction as SyncTransaction, Transactional as SyncTransactional,
     TxConnection as SyncTxConnection,
@@ -14,7 +14,9 @@ use crate::sync::{
 use crate::tx::{TxOptions, TxSlot, rollback_to};
 
 /// A sync executor used as an async [`Executor`]: each call runs the
-/// statement synchronously and returns a future that is already complete.
+/// statement synchronously and returns a future with no await point.
+/// `query.execute` (its `run`) runs when that future is first polled;
+/// `execute` runs before it returns.
 ///
 /// For code written against the async traits, such as an async migration
 /// runner, over a sync driver. Repositories need no adapter: every
@@ -39,10 +41,14 @@ impl<E: SyncExecutor + Send + Sync> Executor for Blocking<E> {
     ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
         std::future::ready(self.0.execute(statement, expect))
     }
+
+    async fn run<R: QueryResult + Send>(&self, query: Query<R>) -> Result<R, E::Error> {
+        self.0.run(query)
+    }
 }
 
 impl<E: SyncExecutor + Send + Sync> Engine for Blocking<E> {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 /// A sync connection's transactions, driven from async code. Dropping an open

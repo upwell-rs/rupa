@@ -14,7 +14,8 @@ error[E0277]: the trait bound `impl Iterator<Item = User>: Stream` is not satisf
              SyncStream<I>
              futures_util::abortable::Abortable<St>
            and $N others
-   = note: required for `Awaited` to implement `StreamCompletion<P, impl Iterator<Item = User>>`
+   = note: required for `Awaited` to implement `rupa_core::exec::Streams<P, impl Iterator<Item = User>>`
+   = note: required for `rupa_core::Query<impl Iterator<Item = User>>` to implement `Execute<P, Streamed<Awaited>>`
 
 error[E0277]: `impl Stream<Item = User>` is not an iterator
   --> tests/ui/streamed_query_in_the_wrong_mode.rs:22:22
@@ -23,14 +24,23 @@ error[E0277]: `impl Stream<Item = User>` is not an iterator
    |                      ^^^^^^^ `impl Stream<Item = User>` is not an iterator
    |
    = help: the trait `Iterator` is not implemented for `impl Stream<Item = User>`
-help: the trait `StreamCompletion<E, R>` is conditionally implemented for `Immediate`
-  --> src/portal/sync.rs
+help: `rupa_core::Query<R>` implements trait `Execute<E, M>`
+  --> src/exec/asynchronous.rs
    |
-   | / impl<E, R> StreamCompletion<E, R> for Immediate
+   |   impl<E: Executor + ?Sized, R: QueryResult + Send> Execute<E, Buffered<Awaited>> for Query<R> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Execute<E, Buffered<Awaited>>`
+   |
+  ::: src/exec/sync.rs
+   |
+   |   impl<E: Executor + ?Sized, R: QueryResult> Execute<E, Buffered<Immediate>> for Query<R> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Execute<E, Buffered<Immediate>>`
+   |
+  ::: src/exec/engine.rs
+   |
+   | / impl<E, R> Execute<E, Streamed<E::Mode>> for Query<R>
    | | where
-   | |     E: Portal + ?Sized,
-   | |     R: Iterator<Item: Fetch>,
-   | |________---------------------^
-   |          |
-   |          unsatisfied requirement introduced here: `impl Stream<Item = User>: Iterator`
-   = note: required for `Immediate` to implement `StreamCompletion<P, impl Stream<Item = User>>`
+   | |     E: Engine + ?Sized,
+   | |     E::Mode: Streams<E, R>,
+   | |___________________________^ `Execute<E, Streamed<<E as Engine>::Mode>>`
+   = note: required for `Immediate` to implement `rupa_core::exec::Streams<P, impl Stream<Item = User>>`
+   = note: required for `rupa_core::Query<impl Stream<Item = User>>` to implement `Execute<P, Streamed<Immediate>>`

@@ -57,7 +57,7 @@ fn an_open_cursor_is_taken_once() {
 #[test]
 fn only_postgres_selects_in_a_transaction_batch_on_the_server() {
     let select: Statement = select::<User>().all().into_statement();
-    let raw: Statement = raw().sql("SELECT 1").execute::<u64>().into_statement();
+    let raw: Statement = raw().sql("SELECT 1").affected().into_statement();
     let cases = [
         (DialectId::Postgres, &select, batch(10), true, batch(10)),
         (DialectId::Postgres, &select, None, true, None),

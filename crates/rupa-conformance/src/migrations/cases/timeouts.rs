@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use rupa::migrate::{Error, Recovery, RecoveryAction, RunError};
-use rupa::{DialectId, ErrorKind, ExecError, TimeoutKind, raw};
+use rupa::{DialectId, ErrorKind, ExecError, Execute as _, TimeoutKind, raw};
 
 use super::support::{dialect, history, script};
 use super::{Harness, Recover, Session, catalog, versions};
@@ -127,11 +127,11 @@ pub(super) fn case_session_timeouts_bound_the_run_and_are_restored<H: Harness>(h
     let catalog = catalog(&entries);
 
     wait!(h, h.connect().apply(&first)).expect("the seen table");
-    wait!(h, raw().sql(own[0]).execute::<u64>().execute(&session)).expect("the connection's own");
+    wait!(h, raw().sql(own[0]).affected().execute(&session)).expect("the connection's own");
 
     let report = wait!(h, session.apply(&catalog)).expect("a bounded run");
 
-    wait!(h, raw().sql(own[1]).execute::<u64>().execute(&session)).expect("after the run");
+    wait!(h, raw().sql(own[1]).affected().execute(&session)).expect("after the run");
 
     assert_eq!(versions(&report), ["2"]);
     assert_eq!(

@@ -1,5 +1,6 @@
 //! Runs the shared conformance suite against a real Postgres in Docker.
 
+use rupa::Execute as _;
 use rupa::TxError;
 use rupa::asynchronous::TxConnection;
 use rupa::{DbConfig, Registry};

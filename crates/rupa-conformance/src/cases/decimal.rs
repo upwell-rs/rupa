@@ -179,7 +179,7 @@ pub async fn case_a_decimal_too_wide_for_its_type_fails_to_decode<E: Executor>(e
         .sql(
             "INSERT INTO conformance.prices (id, amount, wide, ratio) VALUES (9, 1234567, 0, NULL)",
         )
-        .execute::<u64>()
+        .affected()
         .execute(e)
         .await
         .expect("SQLite stores any integer");

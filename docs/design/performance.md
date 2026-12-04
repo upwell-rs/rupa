@@ -86,8 +86,8 @@ allocates 13 times; the hand-written code allocates about 2 (the two decoded
 | the statement's IR is rebuilt on every call | #36: one static statement per method |
 | the rendered SQL is found through the shape cache | #36: a per-dialect slot (array index); a bitmask table for #25 filters |
 | text parameters are copied into `Value::Text` | #36: borrowed binding |
-| every driver buffers rows into `Box<dyn RowCursor>` before decoding | #166, widened: run and decode in one executor call |
-| one boxed future per async call | #166 (`Awaited`) and #174 (`RepoFuture` on `Arc<dyn>`) |
+| every driver buffers rows into `Box<dyn RowCursor>` before decoding | a driver's own `Executor::run` (#166 added the seam; the overrides are additive) |
+| one boxed future per async call | removed on the static path by #166 (`Executor::run`); #174 (`RepoFuture` on `Arc<dyn>`) |
 
 On PostgreSQL and MySQL a round trip dominates all of these, so there the
 prepared-statement cache matters most, and #36 keys it by statement id

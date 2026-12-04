@@ -488,8 +488,8 @@ impl Target {
     /// future of it in async mode.
     fn complete(self, mode: Mode, ms: &TokenStream) -> TokenStream {
         match (self, mode) {
-            (Self::Repo, Mode::Sync) => quote!(#ms::now(#ms::complete(&self.0, __query))),
-            (Self::Repo, Mode::Async) => quote!(#ms::complete(&self.0, __query)),
+            (Self::Repo, Mode::Sync) => quote!(#ms::complete_now(&self.0, __query)),
+            (Self::Repo, Mode::Async) => quote!(#ms::Connection::complete(&self.0, __query)),
             (Self::Borrowed, Mode::Sync) => {
                 quote!(#ms::complete_dyn(#ms::RepoOn::connection(self), __query))
             }

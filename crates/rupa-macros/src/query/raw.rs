@@ -125,6 +125,6 @@ pub(crate) fn raw_body(
     let result = &sig.result;
     Ok(match shape {
         Shape::Rows { .. } => quote_spanned!(sig.result_span=> #b.rows::<#result>()),
-        Shape::Bool | Shape::U64 => quote_spanned!(sig.result_span=> #b.execute::<#result>()),
+        Shape::Bool | Shape::U64 => quote_spanned!(sig.result_span=> #b.build::<#result>()),
     })
 }

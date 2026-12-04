@@ -18,7 +18,7 @@ use crate::exec::{Awaited, BoxFuture, ExecError, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::portal::checkout::lent::LentCursor;
-use crate::query::Expect;
+use crate::query::{Expect, Query, QueryResult};
 use crate::row::AsyncRowCursor;
 #[cfg(feature = "sync")]
 use crate::sync::Pool as SyncPool;
@@ -49,6 +49,18 @@ pub async fn execute_async<P: Pool>(
     expect: Expect,
 ) -> Result<Outcome, P::Error> {
     pool.get().await?.execute(statement, expect).await
+}
+
+/// Runs `query` on a connection checked out of `pool`, which runs its
+/// second statement too, if it has one. Not public API.
+#[doc(hidden)]
+pub async fn run_async<P: Pool, R: QueryResult + Send>(
+    pool: &P,
+    query: Query<R>,
+) -> Result<R, P::Error> {
+    query.ensure_runnable()?;
+
+    pool.get().await?.run(query).await
 }
 
 /// Opens a transaction that owns a connection checked out of `pool`. Not
@@ -104,6 +116,13 @@ impl<G: Deref<Target: Executor> + Send + Sync> Executor for Pooled<G> {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
         self.0.execute(statement, expect)
+    }
+
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, Self::Error>> + Send {
+        self.0.run(query)
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {

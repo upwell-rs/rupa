@@ -1,6 +1,7 @@
 //! `SqlitePool`, owned transactions, and SQLite through the registry.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use std::future::Future;
 use rupa::asynchronous::{self, Blocking};
 use rupa::core::exec::{Awaited, Engine, Outcome};
 use rupa::core::ir::Statement;
-use rupa::core::query::Expect;
+use rupa::core::query::{Expect, QueryResult};
 use rupa::core::{Dialect, DialectId};
 use rupa::prelude::*;
 use rupa::sync::{Executor, Pool, TxConnection};
@@ -36,6 +37,44 @@ trait AsyncNotes {
     async fn all(&self) -> Result<Vec<Note>, rupa::DatabaseError>;
 }
 
+/// Text held in an `Rc`: a column type that isn't `Send`.
+#[derive(Debug, Clone, PartialEq)]
+struct Shared(Rc<str>);
+
+impl rupa::core::ScalarColumn for Shared {
+    type Base = Self;
+    const SQL_TYPE: rupa::core::SqlType = rupa::core::SqlType::Text;
+
+    fn to_value(&self) -> rupa::core::Value {
+        rupa::core::Value::Text(self.0.as_ref().into())
+    }
+
+    fn from_value(v: rupa::core::Value) -> Result<Self, rupa::DecodeError> {
+        match v {
+            rupa::core::Value::Text(text) => Ok(Self(text.into())),
+            other => Err(rupa::DecodeError::type_mismatch(
+                rupa::core::SqlType::Text,
+                &other,
+            )),
+        }
+    }
+}
+
+/// A note read into a value that isn't `Send`.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "notes", schema = "conformance")]
+struct SharedNote {
+    #[id(generated)]
+    id: i64,
+    title: Shared,
+}
+
+#[repository]
+trait SharedNotes {
+    #[query(order_by = id)]
+    fn all(&self) -> Result<Vec<SharedNote>, rupa::DatabaseError>;
+}
+
 fn note(title: &str) -> NewNote {
     NewNote {
         title: title.into(),
@@ -47,7 +86,7 @@ fn note(title: &str) -> NewNote {
 struct TransactionsDisabled(Blocking<SqlitePool>);
 
 impl Engine for TransactionsDisabled {
-    type Completion = Awaited;
+    type Mode = Awaited;
 }
 
 impl asynchronous::Executor for TransactionsDisabled {
@@ -64,6 +103,13 @@ impl asynchronous::Executor for TransactionsDisabled {
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, SqliteError>> + Send {
         asynchronous::Executor::execute(&self.0, statement, expect)
+    }
+
+    fn run<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, SqliteError>> + Send {
+        asynchronous::Executor::run(&self.0, query)
     }
 }
 
@@ -106,6 +152,21 @@ fn erased_database_preserves_native_pool_transaction_policy() {
         assert!(native_error.to_string().contains("transactions disabled"));
         assert_eq!(dynamic_error.to_string(), native_error.to_string());
     });
+}
+
+/// A sync repository has no future to send, so its results needn't be
+/// `Send`.
+#[test]
+fn a_sync_repository_returns_values_that_are_not_send() {
+    let file = TempDb::new("repo-not-send");
+    let pool = file.pool(1);
+
+    add(&pool, "shared");
+
+    let notes = SharedNotesRepo::new(&pool).all().expect("read notes");
+
+    assert_eq!(notes.len(), 1);
+    assert_eq!(&*notes[0].title.0, "shared");
 }
 
 #[test]
@@ -350,7 +411,7 @@ fn registry_builds_a_pool_from_config() {
     pollster::block_on(
         raw()
             .sql("CREATE TABLE t (x INTEGER)")
-            .execute::<u64>()
+            .affected()
             .execute(&db),
     )
     .unwrap();

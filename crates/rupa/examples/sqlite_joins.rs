@@ -38,7 +38,7 @@ fn books_by(name: &str) -> Vec<BookWithAuthor>;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = sqlite::open("CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")?;
-    raw().sql("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER NOT NULL, title TEXT NOT NULL)").execute::<u64>().execute(&pool)?;
+    raw().sql("CREATE TABLE books (id INTEGER PRIMARY KEY, author_id INTEGER NOT NULL, title TEXT NOT NULL)").affected().execute(&pool)?;
     insert::<Author>()
         .values(&[
             Author {

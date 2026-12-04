@@ -167,6 +167,7 @@ fn rust_sources_name_the_type_rupa_build_expects() {
     assert!(sources[0].contains("impl PlannedMigration for PlanTags {"));
     assert!(sources[0].contains("fn down(&self) -> Option<Plan>"));
     assert!(sources[1].contains("use rupa::migrate::sync::{Context, Migration, Session};"));
+    assert!(sources[1].contains("`rupa::Execute as _`"));
     assert!(sources[1].contains("impl<S: Session> Migration<S> for SyncTags {"));
     assert!(sources[1].contains("    fn down(&self, context"));
     assert!(sources[2].contains("use rupa::migrate::asynchronous::"));

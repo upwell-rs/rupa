@@ -89,6 +89,9 @@ impl<E: Entity> SelectBuilder<E> {
 
     /// Builds with the result shape taken from `R`; used by generated code,
     /// which reads `R` off the method's return type.
+    ///
+    /// Name `R` here (`.build::<Vec<E>>()`) or in the query's own type:
+    /// `query.execute` can't infer it from how its result is used.
     pub fn build<R: RowsResult<Item = E>>(self) -> Query<R> {
         Query::new(Statement::Select(self.select), R::EXPECT)
     }

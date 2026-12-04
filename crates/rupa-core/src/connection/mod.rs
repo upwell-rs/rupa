@@ -2,8 +2,9 @@
 //!
 //! A pool, a single connection and a transaction are all connections, and so
 //! is any `&`, `&mut`, `Box`, `Rc` or `Arc` of one. Code generic over
-//! `C: Connection` runs a statement with [`run`](Connection::run) and opens a
-//! transaction (or a savepoint, on a transaction) with
+//! `C: Connection` runs a query with [`complete`](Connection::complete), a
+//! rendered statement with [`run_statement`](Connection::run_statement), and
+//! opens a transaction (or a savepoint, on a transaction) with
 //! [`begin_tx`](Connection::begin_tx), the same way in sync and async code.
 //! Repositories hold one and use nothing else.
 //!
@@ -29,6 +30,8 @@ mod portal;
 #[cfg(feature = "async")]
 mod stream;
 
+#[cfg(feature = "async")]
+use std::convert::Infallible;
 use std::future::Future;
 #[cfg(feature = "sync")]
 use std::future::ready;
@@ -40,9 +43,9 @@ use crate::dialect::Dialect;
 use crate::exec::Awaited;
 #[cfg(feature = "sync")]
 use crate::exec::Immediate;
-use crate::exec::{Engine, ExecError, Outcome, Step};
+use crate::exec::{Engine, ExecError, Outcome};
 use crate::ir::Statement;
-use crate::query::Expect;
+use crate::query::{Expect, Query, QueryResult};
 #[cfg(feature = "sync")]
 use crate::sync;
 use crate::tx::TxOptions;
@@ -80,11 +83,49 @@ pub trait Connection {
         Self: 'a;
 
     /// Runs one statement. `expect` says what result shape the caller wants.
-    fn run(
+    fn run_statement(
         &self,
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
+
+    /// Runs `query` and decodes its result: what `query.execute` does on
+    /// the executor behind this connection, for code generic over
+    /// `C: Connection`. It goes through the executor's own `run`
+    /// (`sync::Executor::run` or `asynchronous::Executor::run`), so a driver
+    /// that decodes its rows in place does so here too, behind the wrappers
+    /// that forward `run`; an erased handle runs the default (see `run`).
+    ///
+    /// The future is `Send` in both modes, so `R` must be too; a sync
+    /// connection's future is already complete (take it with `now`). Code
+    /// that knows its mode runs queries with `query.execute`, which has no
+    /// such bound on a sync executor.
+    ///
+    /// ```ignore
+    /// async fn titles<C: Connection>(conn: &C) -> Result<Vec<String>, C::Error> {
+    ///     let notes = conn.complete(select::<Note>().all()).await?;
+    ///
+    ///     Ok(notes.into_iter().map(|note| note.title).collect())
+    /// }
+    /// ```
+    fn complete<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, Self::Error>> + Send;
+
+    /// [`complete`](Connection::complete) on a sync connection, without a
+    /// future and so without `R: Send`. `now` is `()` on a sync connection
+    /// and uninhabited on an async one, which therefore can't be called.
+    /// What sync repository methods do; not public API.
+    #[doc(hidden)]
+    #[cfg(feature = "sync")]
+    fn complete_now<R: QueryResult>(
+        &self,
+        query: Query<R>,
+        now: <Self::Mode as Token>::Now,
+    ) -> Result<R, Self::Error>
+    where
+        Self::Mode: Token;
 
     /// Opens a transaction with `options`; on a transaction, a savepoint
     /// (whose options must be the default).
@@ -109,11 +150,29 @@ pub trait Connection {
     fn async_portal(&self) -> Option<&dyn DynPortal<Awaited>>;
 }
 
+/// What a mode's results can be taken with, without a future: `()` for
+/// `Immediate`, uninhabited for `Awaited`. Not public API.
+#[doc(hidden)]
+pub trait Token {
+    /// `()`, or a type with no value.
+    type Now;
+}
+
+#[cfg(feature = "sync")]
+impl Token for Immediate {
+    type Now = ();
+}
+
+#[cfg(feature = "async")]
+impl Token for Awaited {
+    type Now = Infallible;
+}
+
 /// How engines of one mode are connections. Implemented by `Immediate` for
 /// transactional sync executors and by `Awaited` for transactional async
 /// ones; not public API.
 #[doc(hidden)]
-pub trait Mode<E: ?Sized>: Sized {
+pub trait Mode<E: ?Sized>: Token + Sized {
     /// The engine's dialect.
     type Dialect: Dialect;
     /// The engine's error type.
@@ -123,12 +182,26 @@ pub trait Mode<E: ?Sized>: Sized {
     where
         E: 'a;
 
-    /// [`Connection::run`] on `engine`.
-    fn run(
+    /// [`Connection::run_statement`] on `engine`.
+    fn run_statement(
         engine: &E,
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send;
+
+    /// [`Connection::complete`] on `engine`.
+    fn complete<R: QueryResult + Send>(
+        engine: &E,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, Self::Error>> + Send;
+
+    /// [`Connection::complete_now`] on `engine`.
+    #[cfg(feature = "sync")]
+    fn complete_now<R: QueryResult>(
+        engine: &E,
+        query: Query<R>,
+        now: Self::Now,
+    ) -> Result<R, Self::Error>;
 
     /// [`Connection::begin_tx`] on `engine`.
     fn begin_tx(
@@ -154,12 +227,23 @@ impl<E: sync::Transactional + ?Sized> Mode<E> for Immediate {
     where
         E: 'a;
 
-    fn run(
+    fn run_statement(
         engine: &E,
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, E::Error>> + Send {
         ready(engine.execute(statement, expect))
+    }
+
+    fn complete<R: QueryResult + Send>(
+        engine: &E,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, E::Error>> + Send {
+        ready(sync::Executor::run(engine, query))
+    }
+
+    fn complete_now<R: QueryResult>(engine: &E, query: Query<R>, (): ()) -> Result<R, E::Error> {
+        sync::Executor::run(engine, query)
     }
 
     fn begin_tx(
@@ -188,12 +272,24 @@ impl<E: asynchronous::Transactional + ?Sized> Mode<E> for Awaited {
     where
         E: 'a;
 
-    fn run(
+    fn run_statement(
         engine: &E,
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
         asynchronous::Executor::execute(engine, statement, expect)
+    }
+
+    fn complete<R: QueryResult + Send>(
+        engine: &E,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, Self::Error>> + Send {
+        asynchronous::Executor::run(engine, query)
+    }
+
+    #[cfg(feature = "sync")]
+    fn complete_now<R: QueryResult>(_: &E, _: Query<R>, now: Infallible) -> Result<R, Self::Error> {
+        match now {}
     }
 
     fn begin_tx(
@@ -216,39 +312,55 @@ impl<E: asynchronous::Transactional + ?Sized> Mode<E> for Awaited {
 impl<E> Connection for E
 where
     E: Engine + ?Sized,
-    E::Completion: Mode<E>,
+    <E as Engine>::Mode: Mode<E>,
 {
-    type Mode = E::Completion;
-    type Dialect = <E::Completion as Mode<E>>::Dialect;
-    type Error = <E::Completion as Mode<E>>::Error;
+    type Mode = <E as Engine>::Mode;
+    type Dialect = <<E as Engine>::Mode as Mode<E>>::Dialect;
+    type Error = <<E as Engine>::Mode as Mode<E>>::Error;
     type Tx<'a>
-        = <E::Completion as Mode<E>>::Tx<'a>
+        = <<E as Engine>::Mode as Mode<E>>::Tx<'a>
     where
         Self: 'a;
 
-    fn run(
+    fn run_statement(
         &self,
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
-        <E::Completion as Mode<E>>::run(self, statement, expect)
+        <<E as Engine>::Mode as Mode<E>>::run_statement(self, statement, expect)
+    }
+
+    fn complete<R: QueryResult + Send>(
+        &self,
+        query: Query<R>,
+    ) -> impl Future<Output = Result<R, Self::Error>> + Send {
+        <<E as Engine>::Mode as Mode<E>>::complete(self, query)
+    }
+
+    #[cfg(feature = "sync")]
+    fn complete_now<R: QueryResult>(
+        &self,
+        query: Query<R>,
+        now: <<E as Engine>::Mode as Token>::Now,
+    ) -> Result<R, Self::Error> {
+        <<E as Engine>::Mode as Mode<E>>::complete_now(self, query, now)
     }
 
     fn begin_tx(
         &self,
         options: TxOptions,
     ) -> impl Future<Output = Result<Self::Tx<'_>, Self::Error>> + Send {
-        <E::Completion as Mode<E>>::begin_tx(self, options)
+        <<E as Engine>::Mode as Mode<E>>::begin_tx(self, options)
     }
 
     #[cfg(feature = "sync")]
     fn sync_portal(&self) -> Option<&dyn DynPortal<Immediate>> {
-        <E::Completion as Mode<E>>::sync_portal(self)
+        <<E as Engine>::Mode as Mode<E>>::sync_portal(self)
     }
 
     #[cfg(feature = "async")]
     fn async_portal(&self) -> Option<&dyn DynPortal<Awaited>> {
-        <E::Completion as Mode<E>>::async_portal(self)
+        <<E as Engine>::Mode as Mode<E>>::async_portal(self)
     }
 }
 
@@ -301,32 +413,21 @@ impl<T: asynchronous::Transaction + asynchronous::Transactional> Ends<T> for Awa
 impl<T> OpenTransaction for T
 where
     T: Engine,
-    T::Completion: Ends<T>,
+    <T as Engine>::Mode: Ends<T>,
 {
     fn end_tx(self, end: TxEnd) -> impl Future<Output = Result<(), Self::Error>> + Send {
-        <T::Completion as Ends<T>>::end_tx(self, end)
+        <<T as Engine>::Mode as Ends<T>>::end_tx(self, end)
     }
 }
 
-/// Runs `query` on `connection` and decodes its result. What repository
-/// methods do; not public API.
+/// Runs `query` on a sync `connection` and decodes its result: what sync
+/// repository methods do; not public API.
 #[doc(hidden)]
-pub async fn complete<C, R>(connection: &C, query: crate::query::Query<R>) -> Result<R, C::Error>
+#[cfg(feature = "sync")]
+pub fn complete_now<C, R>(connection: &C, query: Query<R>) -> Result<R, C::Error>
 where
-    C: Connection + ?Sized,
-    R: crate::query::QueryResult,
+    C: Connection<Mode = Immediate> + ?Sized,
+    R: QueryResult,
 {
-    query.ensure_runnable()?;
-
-    let outcome = connection.run(query.statement(), query.expect()).await?;
-
-    match query.finish(outcome)? {
-        Step::Done(result) => Ok(result),
-        Step::Then(pending) => {
-            let count = pending.query();
-            let outcome = connection.run(count.statement(), count.expect()).await?;
-
-            Ok(pending.resume(outcome)?)
-        }
-    }
+    connection.complete_now(query, ())
 }

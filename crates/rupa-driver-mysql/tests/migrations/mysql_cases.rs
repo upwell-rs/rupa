@@ -1,4 +1,5 @@
 use mysql::prelude::Queryable;
+use rupa::Execute as _;
 use rupa::migrate::sync::{Context, Migration, Session};
 use rupa::migrate::{
     ArtifactInput, Catalog, Engine, Error, Metadata, MigrationInfo, MigrationKind, Policy,
@@ -206,7 +207,7 @@ fn lost_named_lock_poisons_instead_of_completing(my: &mut My) {
         "dynamic SQL in an existing routine passes the grammar, the lock check refuses completion"
     );
     assert!(matches!(
-        raw().sql("SELECT 1").execute::<u64>().execute(&session),
+        raw().sql("SELECT 1").affected().execute(&session),
         Err(MySqlError::Migration(StateError::Poisoned))
     ));
     assert!(my.table_exists("marker"), "autocommit effects persist");
@@ -251,7 +252,7 @@ impl<S: Session> Migration<S> for SeedNotes {
                 .sql("INSERT INTO notes (title) VALUES (")
                 .bind(title.to_uppercase())
                 .sql(")")
-                .execute::<u64>()
+                .affected()
                 .execute(context)?;
         }
 

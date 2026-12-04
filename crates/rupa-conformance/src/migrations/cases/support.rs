@@ -3,7 +3,7 @@ use rupa::migrate::{
     VersionScheme,
 };
 use rupa::sql::{RenderError, SchemaError};
-use rupa::{Dialect, DialectId, VarChar, insert};
+use rupa::{Dialect, DialectId, Execute as _, VarChar, insert};
 
 use super::{Connection, Harness, Session, catalog};
 use crate::migrations::fixture::{

@@ -1,6 +1,7 @@
 //! The conformance suite against a real Postgres in Docker: on one executor,
 //! then through the registry's pooled `Database`.
 
+use rupa::Execute as _;
 use rupa::asynchronous::Pool;
 use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::{DbConfig, PoolConfig, Registry};
