@@ -13,7 +13,7 @@ use crate::error::DatabaseError;
 #[cfg(feature = "async")]
 use crate::exec::{Awaited, BoxFuture};
 #[cfg(any(feature = "sync", feature = "async"))]
-use crate::exec::{ExecError, Outcome};
+use crate::exec::{ExecError, Outcome, Step};
 #[cfg(feature = "sync")]
 use crate::exec::{Immediate, now};
 use crate::ir::Statement;
@@ -152,7 +152,15 @@ pub fn complete_dyn<R: QueryResult>(
 
     let outcome = connection.run_dyn(query.statement(), query.expect())?;
 
-    Ok(outcome.decode_for(&query)?)
+    match query.finish(outcome)? {
+        Step::Done(result) => Ok(result),
+        Step::Then(pending) => {
+            let count = pending.query();
+            let outcome = connection.run_dyn(count.statement(), count.expect())?;
+
+            Ok(pending.resume(outcome)?)
+        }
+    }
 }
 
 /// Runs `query` on a borrowed connection, awaited. What generated repository
@@ -169,5 +177,15 @@ pub async fn complete_dyn_awaited<R: QueryResult>(
         .run_dyn(query.statement(), query.expect())
         .await?;
 
-    Ok(outcome.decode_for(&query)?)
+    match query.finish(outcome)? {
+        Step::Done(result) => Ok(result),
+        Step::Then(pending) => {
+            let count = pending.query();
+            let outcome = connection
+                .run_dyn(count.statement(), count.expect())
+                .await?;
+
+            Ok(pending.resume(outcome)?)
+        }
+    }
 }

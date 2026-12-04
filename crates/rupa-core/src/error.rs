@@ -5,6 +5,7 @@ use crate::dialect::{Capability, DialectId};
 use crate::ir::{AggregateFn, SourceId, TableRef};
 use crate::key::KeyError;
 use crate::lock::LockKey;
+use crate::page::PagedError;
 use crate::value::{SqlType, Value};
 
 mod boxed;
@@ -90,6 +91,10 @@ pub enum ResultError {
     /// it ran, or a page's cursor could not be written.
     #[error(transparent)]
     Cursor(#[from] CursorError),
+    /// A [`Paged`](crate::page::Paged) query was refused before it ran, or
+    /// its total was not counted.
+    #[error(transparent)]
+    Paged(#[from] PagedError),
 }
 
 impl ResultError {

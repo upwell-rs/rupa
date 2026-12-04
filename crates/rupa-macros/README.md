@@ -153,7 +153,9 @@ used as a whole condition is such a filter, borrowed. See `docs/filters.md`.
 `after = $cursor` and `limit` on a `CursorPage<T>` result. A cursor page's
 `order_by` must hold the primary key or a unique key of `NOT NULL` columns;
 otherwise it is a compile error. `after` takes no `offset` or `page`, and a
-join pages with `page`.
+join pages with `page`. A `Paged<T>` result (with `page`, or `limit`) is the
+page and the total of every page, read from `COUNT(*) OVER ()`; it takes no
+`after`, `aggregate`, `having` or `count`.
 
 `#[derive(Aggregate)]` declares one row per group: each field is a
 grouping key (`#[group_by(Author::NAME)]`) or an aggregate (`#[count]`,

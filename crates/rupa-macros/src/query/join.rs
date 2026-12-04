@@ -13,6 +13,7 @@ use super::Signature;
 use super::check_all_used;
 use super::count;
 use super::order_key;
+use super::paged;
 use super::path_key;
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
@@ -191,6 +192,9 @@ pub(crate) fn join_body(
     }
 
     check_all_used(&ctx.used, sig)?;
+
+    let paged = paged(attr, sig)?;
+
     Ok(match (shape, tuple, row) {
         (Shape::Bool, ..) if attr.aggregate => {
             return Err(syn::Error::new(
@@ -202,7 +206,11 @@ pub(crate) fn join_body(
         (_, None, Some(_)) if attr.aggregate => {
             quote_spanned!(sig.result_span=> #b.build::<#result, _>())
         }
+        (_, Some(_), _) if paged => quote_spanned!(sig.result_span=> #b.paged()),
         (_, Some(_), _) => quote_spanned!(sig.result_span=> #b.build::<#result>()),
+        (_, None, Some(row)) if paged => {
+            quote_spanned!(sig.result_span=> #b.into::<#row>().paged())
+        }
         (_, None, Some(row)) => {
             quote_spanned!(sig.result_span=> #b.into::<#row>().build::<#result, _>())
         }

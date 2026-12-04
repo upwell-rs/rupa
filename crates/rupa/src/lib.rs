@@ -116,7 +116,7 @@ pub use rupa_core::error::{
     DatabaseError, DecodeError, DslError, ErrorKind, ResultError, RowError, RowSource, SourceError,
     TimeoutKind, TxError,
 };
-pub use rupa_core::exec::{ExecError, Outcome};
+pub use rupa_core::exec::{ExecError, Outcome, Pending, Step};
 pub use rupa_core::fetch::{self, Batch};
 pub use rupa_core::lock;
 pub use rupa_core::pool::PoolStatus;
@@ -131,9 +131,9 @@ pub use rupa_core::{
     BytesTooLong, CanDelete, CanGet, CanInsert, CanUpdateColumns, CastTarget, Column, Connection,
     Cursor, CursorError, CursorPage, DynRepository, Dynamic, Entity, Expr, ExprOps, Filter,
     FromRow, IdArg, Insertable, JoinFilter, Json, JsonKind, KeyError, KeyReference, Keyed, NoKey,
-    Order, Page, Query, Reference, Relation, Scalar, SqlType, Text, TooLong, UniqueKey, Updatable,
-    Upserted, Value, VarBinary, VarChar, bind, delete, excluded, get, insert, json, raw, select,
-    update,
+    Order, Page, Paged, PagedError, Query, Reference, Relation, Scalar, SqlType, Text, TooLong,
+    UniqueKey, Updatable, Upserted, Value, VarBinary, VarChar, bind, delete, excluded, get, insert,
+    json, raw, select, update,
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};

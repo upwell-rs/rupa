@@ -1,4 +1,4 @@
-//! Offset pages and keyset cursor pages.
+//! Offset pages, offset pages with their total, and keyset cursor pages.
 //!
 //! The items are apple (1, "red", qty 3), banana (2, no label, qty 12,
 //! inactive), cherry (3, "dark_red", qty 7) and date (4, no label, qty 0).
@@ -11,6 +11,9 @@ use super::*;
 
 #[query(order_by = id, page = $page)]
 fn items_page(page: Page) -> Vec<Item>;
+
+#[query(filter = qty > 0, order_by = id, page = $page)]
+fn stocked(page: Page) -> Paged<Item>;
 
 #[query(order_by = id, after = $after, limit = 2)]
 fn by_id(after: Option<&Cursor>) -> CursorPage<Item>;
@@ -68,6 +71,43 @@ pub async fn case_offset_pages<E: Executor>(e: &E) {
             "{page:?}"
         );
     }
+}
+
+/// A `Paged` page carries the total of every page: read from `COUNT(*)
+/// OVER ()` on a full and on a last, partial page, and counted by a second
+/// statement on a page past the end, which has no row to carry it.
+pub async fn case_paged_totals<E: Executor>(e: &E) {
+    seed(e).await;
+
+    let cases = [
+        (Page::first(2), vec![1, 2]),
+        (Page::number(2, 2), vec![3]),
+        (Page::new(2, 10), vec![]),
+    ];
+
+    for (page, expected) in cases {
+        let paged = stocked(page).execute(e).await.expect("a page");
+
+        assert_eq!(
+            paged.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            expected,
+            "{page:?}"
+        );
+        assert_eq!(paged.total, 3, "{page:?}");
+        assert_eq!(paged.page, page);
+    }
+
+    let joined = select::<Item>()
+        .inner_join_on::<Item>(|(a, b)| b.col(Item::ID).eq(a.col(Item::ID)))
+        .order_by(|(a, _)| a.col(Item::ID).asc())
+        .page(Page::new(3, 3))
+        .paged()
+        .execute(e)
+        .await
+        .expect("a joined page");
+
+    assert_eq!(joined.items.len(), 1);
+    assert_eq!(joined.total, 4);
 }
 
 /// Cursors walk every row once, in order: ascending, descending, mixed

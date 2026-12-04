@@ -7,6 +7,7 @@
 //! #[query(filter = <expr>, order_by = field [asc|desc], .., limit = n|$p, offset = n|$p)]
 //! #[query(order_by = .., page = $page)]               // Page: limit and offset
 //! #[query(order_by = .., after = $cursor, limit = n)]  // -> CursorPage<T>
+//! #[query(order_by = .., page = $page)]                // -> Paged<T>: the page and its total
 //! #[query(sql = "SELECT .. WHERE email = $email")]
 //! #[query(entity = Type, filter = ..)]        // when R does not name the entity (bool)
 //! #[query(left_join = Order on Order::user_id == User::id, filter = User::active)]
@@ -21,7 +22,7 @@
 //! (which needs `entity = First`).
 //!
 //! Result types: `Vec<T>`, `Option<T>`, `T` (rows of entity `T`),
-//! `CursorPage<T>` (with `after`), `bool`
+//! `CursorPage<T>` (with `after`), `Paged<T>` (with `page` or `limit`), `bool`
 //! (whether any row matches; needs `entity`). Raw SQL also takes `u64` and
 //! `bool` as affected-row results.
 
@@ -54,6 +55,30 @@ pub(crate) fn count(ctx: &mut Ctx, c: &Count) -> syn::Result<TokenStream> {
         Count::Param(p) => ctx.param(p),
         Count::Lit(l) => Ok(quote!(#l)),
     }
+}
+
+/// Whether the declared result is a `Paged<T>`, refusing what such a
+/// result cannot take: aggregates, `count`, and a missing limit.
+pub(crate) fn paged(attr: &QueryAttr, sig: &Signature) -> syn::Result<bool> {
+    if single_generic(&sig.result, "Paged").is_none() {
+        return Ok(false);
+    }
+
+    if attr.aggregate || attr.count.is_some() {
+        return Err(syn::Error::new(
+            sig.result_span,
+            "a `Paged<T>` result pages rows of the entity; an aggregate or `count` query cannot return one",
+        ));
+    }
+
+    if attr.page.is_none() && attr.limit.is_none() {
+        return Err(syn::Error::new(
+            sig.result_span,
+            "a `Paged<T>` result needs a page: `page = $p`, or `limit`",
+        ));
+    }
+
+    Ok(true)
 }
 
 /// The expression building `Query<R>` for a declared query: a streamed one
@@ -170,6 +195,8 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
             return join_body(ms, attr, sig, &shape, result);
         }
 
+        let paged = paged(attr, sig)?;
+
         let mut ctx = Ctx {
             ms,
             fields: Fields::Entity(&entity),
@@ -256,6 +283,7 @@ fn buffered_body(ms: &TokenStream, attr: &QueryAttr, sig: &Signature) -> syn::Re
                 quote_spanned!(sig.result_span=> #b.build::<#result, _>())
             }
             _ if cursor_page => cursor_page_body(ms, &entity, attr, sig, &b),
+            _ if paged => quote_spanned!(sig.result_span=> #b.paged()),
             _ => quote_spanned!(sig.result_span=> #b.build::<#result>()),
         }
     };

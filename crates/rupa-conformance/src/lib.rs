@@ -284,6 +284,7 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_filter_struct_fields,
         case_filter_struct_over_a_join,
         case_offset_pages,
+        case_paged_totals,
         case_cursor_pages,
         case_foreign_and_altered_cursors_are_refused,
         case_count_rows_and_values,
@@ -338,6 +339,7 @@ where
         tx_isolation_levels,
         tx_sequential_after_drop,
         tx_one_top_level_per_connection,
+        tx_paged_counts_on_the_transaction,
     );
 }
 

@@ -268,10 +268,12 @@ its future unboxed, and a call through the trait boxes only its own future
 
 ### 5. Decoding: rows to `R`
 
-`Outcome::decode_for` (`exec/mod.rs`) hands the cursor to
-`<Option<User> as QueryResult>::from_output_in` (`query.rs`), which by default
-is `from_output`. A `CursorPage<T>` overrides it to read the query's keyset
-(`cursor.rs`), the sort keys whose values become the next cursor. `from_output`
+`Query::finish` (`exec/step.rs`) hands the cursor to
+`<Option<User> as QueryResult>::from_output_in` (`query.rs`), which receives
+the query and by default is `from_output`. A `CursorPage<T>` overrides it to
+read the query's keyset (`cursor.rs`), the sort keys whose values become the
+next cursor; a `Paged<T>` to read its page and the window count (see
+[Pages](#pages)). `from_output`
 takes at
 most one row, errors on a second (`ResultError::TooManyRows`), and calls
 `User::from_row`. That reads each column by position as its `SqlType`
@@ -729,6 +731,19 @@ PostgreSQL. The limit becomes `limit + 1`. A cursor that does not fit the
 query (`cursor/codec.rs` checks its checksum, then its fingerprint, count and
 types) leaves the query refused with `ResultError::Cursor`, as a refused key
 does.
+
+`.paged()` (`builder/paging.rs`, and on joins) reads the `Page` back from
+the select's limit and offset, appends `COUNT(*) OVER ()` to the projection
+and keeps the page on the query (`Query::counted`). A missing limit, a
+cursor or a grouped select leaves the query refused with
+`ResultError::Paged`. `Paged<T>` (`page/paged.rs`) decodes each row without
+its last column (a `Row` view one column narrower) and reads the total from
+that column. A page past the end has no row, so its total is unknown
+(`QueryResult::uncounted`): `Query::finish` (`exec/step.rs`) then returns
+`Step::Then` with the select turned into `SELECT COUNT(*)` (the same
+`counting` that `count()` uses), and every completion runs it on the same
+engine and resumes. That is `Immediate`, `complete_unboxed`, the
+repository's `complete` and `complete_dyn*`, and the migration `Context`.
 
 ## Aggregates
 

@@ -1,8 +1,8 @@
 //! Grouping and aggregates on a join: `GROUP BY` and `HAVING` over the
 //! sources, a single projected expression and `COUNT(*)`.
 
-use crate::aggregate::{AggregateBuilder, count_all};
-use crate::builder::{and_filter, single};
+use crate::aggregate::AggregateBuilder;
+use crate::builder::{and_filter, counting, single};
 use crate::entity::FromRow;
 use crate::expr::{Expr, ExprOps};
 use crate::query::{Expect, Query, QueryResult};
@@ -60,11 +60,8 @@ impl<S: Sources, R: FromRow> JoinBuilder<S, R> {
     /// The number of joined rows, as `SELECT COUNT(*)`. Ordering, limit and
     /// offset are discarded; see
     /// [`SelectBuilder::count`](crate::builder::SelectBuilder::count).
-    pub fn count(mut self) -> Query<i64> {
-        self.select.order_by.clear();
-        self.select.limit = None;
-        self.select.offset = None;
-        single(self.select, count_all(), Expect::ExactlyOne)
+    pub fn count(self) -> Query<i64> {
+        counting(self.select)
     }
 }
 
