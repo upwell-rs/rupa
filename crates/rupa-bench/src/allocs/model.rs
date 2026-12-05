@@ -5,7 +5,7 @@ use rupa::prelude::*;
 
 /// A member: an id and two text columns.
 #[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "members", get, insert)]
+#[entity(table = "members", get, insert, update)]
 pub struct Member {
     #[id]
     pub id: i64,
@@ -155,4 +155,47 @@ pub fn members() -> Vec<Member> {
             Member { id, email, nick }
         })
         .collect()
+}
+
+/// A member's note: appended with a generated id, so an insert never
+/// conflicts and every call writes alike.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "notes", insert)]
+pub struct Note {
+    #[id(generated)]
+    pub id: i64,
+    pub member: i64,
+    pub body: String,
+}
+
+/// A patch of a member's nick.
+#[derive(Debug, Clone, PartialEq, Updatable)]
+#[updatable(entity = Member)]
+pub struct NickPatch {
+    #[id]
+    pub id: i64,
+    pub nick: Option<String>,
+}
+
+/// SQLite schema for [`Note`].
+pub const NOTES_SQLITE_DDL: &str = "
+DROP TABLE IF EXISTS notes;
+CREATE TABLE notes (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    member INTEGER NOT NULL,
+    body   TEXT NOT NULL
+);";
+
+/// Writes of one value as a sync repository: an insert, a whole row
+/// written back by id, and a patch.
+#[repository]
+pub trait Writes {
+    #[query(insert)]
+    fn add_note(&self, note: &Note) -> Result<u64, rupa::DatabaseError>;
+
+    #[query(update)]
+    fn save(&self, member: &Member) -> Result<bool, rupa::DatabaseError>;
+
+    #[query(update)]
+    fn patch(&self, patch: &NickPatch) -> Result<bool, rupa::DatabaseError>;
 }

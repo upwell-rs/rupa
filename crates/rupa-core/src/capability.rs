@@ -63,6 +63,7 @@ use std::marker::PhantomData;
 
 use crate::entity::{Entity, IdValues, Relation};
 use crate::key::{KeyError, KeyRefs, KeyWriter, key_refs_with};
+use crate::prepared::RowRefs;
 use crate::value::ValueRef;
 
 /// Rows of the entity may be fetched by id: `get::<E>(&id)` and
@@ -252,6 +253,38 @@ pub trait Updatable<E: Relation> {
     /// value to set, borrowed from the shape where the column's encoding
     /// allows, or `None` to leave the column as it is.
     fn update_values(&self) -> impl Iterator<Item = Option<ValueRef<'_>>>;
+}
+
+/// The values a call binds to an insert of `value` built once
+/// ([`InsertBuilder::value_slots`](crate::builder::InsertBuilder::value_slots)),
+/// borrowed from it. Never a key error. Not public API.
+#[doc(hidden)]
+pub fn insert_row<E: Relation, V: Insertable<E> + ?Sized>(
+    value: &V,
+) -> Result<RowRefs<'_>, KeyError> {
+    Ok(value.insert_values().collect())
+}
+
+/// The values a call binds to an update of the row `value` identifies,
+/// built once ([`UpdateBuilder::one_slots`](crate::builder::UpdateBuilder::one_slots)):
+/// its assignments, then its key. `None` when it leaves a column
+/// unchanged, which that statement can't express, so the call builds its
+/// own. Not public API.
+#[doc(hidden)]
+pub fn update_row<E: Relation, V: Updatable<E> + ?Sized>(
+    value: &V,
+) -> Option<Result<RowRefs<'_>, KeyError>>
+where
+    V::Key: RowKey,
+{
+    let row: Option<RowRefs<'_>> = value.update_values().collect();
+
+    row.map(|mut row| {
+        shape_key::<E, V>(value).map(|key| {
+            row.extend(key.into_values());
+            row
+        })
+    })
 }
 
 /// The id column values `value` writes for its row, borrowed from it, or why

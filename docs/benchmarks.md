@@ -222,7 +222,8 @@ upwell-rs/rupa#166, which added the two executor cases (`Blocking` and
 pinned in `tests/allocs.rs`. Most rows' bytes had grown again before #166;
 what #166 itself changed is in [its section](#executorrun-166). The
 repository rows are from the re-run for upwell-rs/rupa#36, whose changes
-are in [their own section](#statements-built-once-36):
+are in [their own section](#statements-built-once-36), the write rows
+from upwell-rs/rupa#259 in [theirs](#writes-built-once-259):
 
 | case | allocations | bytes | 1.99 |
 |---|---|---|---|
@@ -243,6 +244,9 @@ are in [their own section](#statements-built-once-36):
 | SQLite sync repository `by_id` (over the pool) | 8 | 412 | 12 |
 | SQLite sync repository `by_name(&str)` (`String` id) | 6 | 368 | - |
 | SQLite sync repository `email == $e && nick == $n` | 8 | 428 | 20 |
+| SQLite sync repository `insert` of one row (`Note`, generated id) | 1 | 72 | - |
+| SQLite sync repository `update` of a whole `Member` row by id | 1 | 80 | - |
+| SQLite sync repository `update` by a patch setting every column | 1 | 64 | - |
 | SQLite `Arc<dyn Trait>` async repository `by_id`: over the pool / over `Database` | 9 / 10 | 748 / 892 | - |
 | SQLite `Arc<dyn Trait>` over `Database`, `email == $e && nick == $n` | 10 | 860 | - |
 | memory, `get_by_id` on the async executor `AsyncMemoryDb` | 15 | 976 | - |
@@ -395,3 +399,26 @@ over the pool, timed.
 The executor path's code is the same in both trees, so its +4% is the
 run-to-run spread on this machine, and a bound on how far the other rows
 can be trusted.
+
+
+## Writes built once (#259)
+
+2026-12-05, Linux, Rust 1.100, release profile, the same machine, the base
+(`6e51d482`) against the change. upwell-rs/rupa#259 builds a repository
+method's write of one value once, as #36 did for lookups: an insert, an
+upsert, an update by id and a delete by entity, by id or by condition.
+Write shapes lend their values (`ValueRef`), so a call binds them without
+copying, from an inline buffer of up to sixteen. An update whose patch
+leaves a column unchanged builds its own statement, as before; a write of
+several rows too. Allocations per call:
+
+| case | allocations before | after | bytes before | after |
+|---|---|---|---|---|
+| `sqlite/repo_insert`: `Note` with a generated id and a `String` | 8 | 1 | 658 | 72 |
+| `sqlite/repo_update`: a whole `Member` row written back by id | 11 | 1 | 1028 | 80 |
+| `sqlite/repo_patch`: `NickPatch { id, nick: Some(..) }` | 9 | 1 | 1068 | 64 |
+
+The before figures are from the same cases run on the base, where the
+three cases didn't exist yet (and `Member` derived `Updatable`). No
+statement is built, rendered or looked up, and no value is copied: one
+allocation per call is left, the same for all three.

@@ -1,10 +1,13 @@
 //! Statements built once: each method whose statement doesn't depend on its
 //! values keeps it in a `static` beside the trait, built on its first call
 //! and rendered once per dialect; a call only binds its arguments, borrowed.
+//! A write of one value binds the values it lends: an insert's row, an
+//! update's assignments and key, a delete's key. An update that leaves a
+//! column unchanged builds its own statement, as its assignments differ.
 //! `<dyn Trait>::__rupa_statics()` lists them for `rupa::verify!`.
 
-use proc_macro2::TokenStream;
-use quote::{format_ident, quote, quote_spanned};
+use proc_macro2::{Span, TokenStream};
+use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Ident, ItemTrait};
 
@@ -18,8 +21,12 @@ pub(super) struct Static {
     /// The `static` item.
     item: TokenStream,
     /// Statements that bind `__values`, the call's values: a
-    /// `Result<&[ValueRef], KeyError>`, which only a lookup's key can fail.
+    /// `Result<&[ValueRef], KeyError>`, which only a key can fail.
     values: TokenStream,
+    /// For an update: its values (`Option<Result<RowRefs, KeyError>>`, `None`
+    /// when it leaves a column unchanged) and the statement such a call
+    /// builds instead.
+    fallback: Option<(TokenStream, TokenStream)>,
 }
 
 impl Static {
@@ -38,6 +45,17 @@ impl Static {
             return Ok(None);
         }
 
+        let fallback = match m.attr.crud {
+            Some((Crud::Update, span)) => {
+                let (param, ty) = &sig.params[0];
+                let value = value_ref(param, ty);
+                let row = quote_spanned!(span=> #ms::update_row::<_, _>(#value));
+
+                Some((row, query_body(ms, &m.attr, &sig)?))
+            }
+            _ => None,
+        };
+
         sig.slots = true;
 
         let query = query_body(ms, &m.attr, &sig)?;
@@ -54,17 +72,47 @@ impl Static {
                 #ms::StaticQuery::new(build)
             };
         };
+        let key = |entity: &dyn ToTokens, span: Span| {
+            let (param, ty) = &sig.params[0];
+            let key = value_ref(param, ty);
+
+            quote_spanned! {span=>
+                let __key = #ms::get_key::<#entity>(#key);
+                let __values = #ms::KeyRefs::slice(&__key);
+            }
+        };
         let values = match m.attr.crud {
-            Some((Crud::Get, span)) => {
-                let entity = single_generic(&m.ok, "Option").expect("checked by `query_body`");
+            Some((Crud::Get, span)) => key(
+                &single_generic(&m.ok, "Option").expect("checked by `query_body`"),
+                span,
+            ),
+            Some((Crud::Insert | Crud::Upsert, span)) => {
                 let (param, ty) = &sig.params[0];
-                let key = value_ref(param, ty);
+                let value = value_ref(param, ty);
+                let entity = match &m.attr.entity {
+                    Some(entity) => quote!(#entity),
+                    None => quote_spanned!(span=> _),
+                };
 
                 quote_spanned! {span=>
-                    let __key = #ms::get_key::<#entity>(#key);
-                    let __values = #ms::KeyRefs::slice(&__key);
+                    let __row = #ms::insert_row::<#entity, _>(#value);
+                    let __values = #ms::RowRefs::slice(&__row);
                 }
             }
+            Some((Crud::Update, _)) => quote!(let __values = #ms::RowRefs::slice(&__row);),
+            Some((Crud::Delete, span)) if m.attr.filter.is_none() => match &m.attr.entity {
+                Some(entity) => key(entity, span),
+                None => {
+                    let (param, ty) = &sig.params[0];
+                    let value = value_ref(param, ty);
+
+                    quote_spanned! {span=>
+                        let __id = #ms::Entity::id(#value);
+                        let __key = #ms::entity_key(#value, &__id);
+                        let __values = #ms::KeyRefs::slice(&__key);
+                    }
+                }
+            },
             _ => {
                 let count = sig.params.len();
                 let values = sig.params.iter().map(|(param, ty)| {
@@ -80,7 +128,12 @@ impl Static {
             }
         };
 
-        Ok(Some(Self { name, item, values }))
+        Ok(Some(Self {
+            name,
+            item,
+            values,
+            fallback,
+        }))
     }
 
     /// The `static` item.
@@ -90,6 +143,7 @@ impl Static {
 
     /// The body of the method on `target`: bind the call's values and run
     /// the statement, its result in sync mode, a future of it in async mode.
+    /// An update that leaves a column unchanged runs its own statement.
     pub(super) fn body(
         &self,
         mode: Mode,
@@ -97,32 +151,53 @@ impl Static {
         ms: &TokenStream,
         error: &TokenStream,
     ) -> TokenStream {
-        let Self { name, values, .. } = self;
-
-        match (target, mode) {
-            (Target::Repo, Mode::Sync) => quote! {
-                #values
-                #ms::complete_static_now(&self.0, &#name, __values).map_err(#error)
-            },
-            (Target::Repo, Mode::Async) => quote! {
-                async move {
-                    #values
-                    #ms::complete_static(&self.0, &#name, __values).await.map_err(#error)
-                }
-            },
+        let Self {
+            name,
+            values,
+            fallback,
+            ..
+        } = self;
+        let awaited = (mode == Mode::Async).then(|| quote!(.await));
+        let run = match (target, mode) {
+            (Target::Repo, Mode::Sync) => {
+                quote!(#ms::complete_static_now(&self.0, &#name, __values))
+            }
+            (Target::Repo, Mode::Async) => quote!(#ms::complete_static(&self.0, &#name, __values)),
             (Target::Borrowed, Mode::Sync) => quote! {
-                #values
                 #ms::complete_static_dyn(#ms::RepoOn::connection(self), &#name, __values)
-                    .map_err(#error)
             },
             (Target::Borrowed, Mode::Async) => quote! {
-                #ms::RepoFuture::new(async move {
-                    #values
-                    #ms::complete_static_dyn_awaited(#ms::RepoOn::connection(self), &#name, __values)
-                        .await
-                        .map_err(#error)
-                })
+                #ms::complete_static_dyn_awaited(#ms::RepoOn::connection(self), &#name, __values)
             },
+        };
+        let body = match fallback {
+            None => quote! {
+                #values
+                #run #awaited .map_err(#error)
+            },
+            Some((row, query)) => {
+                let complete = target.complete(mode, ms);
+
+                quote! {
+                    match #row {
+                        ::core::option::Option::Some(__row) => {
+                            #values
+                            #run #awaited .map_err(#error)
+                        }
+                        ::core::option::Option::None => {
+                            let __query = { #query };
+
+                            #complete #awaited .map_err(#error)
+                        }
+                    }
+                }
+            }
+        };
+
+        match (target, mode) {
+            (_, Mode::Sync) => body,
+            (Target::Repo, Mode::Async) => quote!(async move { #body }),
+            (Target::Borrowed, Mode::Async) => quote!(#ms::RepoFuture::new(async move { #body })),
         }
     }
 }

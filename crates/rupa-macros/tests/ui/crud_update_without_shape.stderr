@@ -1,4 +1,22 @@
 error[E0277]: `Note` is not an update shape for `_`
+  --> tests/ui/crud_update_without_shape.rs:11:13
+   |
+11 |     #[query(update)]
+   |             ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `Updatable<_>` is not implemented for `Note`
+  --> tests/ui/crud_update_without_shape.rs:6:1
+   |
+ 6 | pub struct Note { #[id(generated)] id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
+note: required by a bound in `rupa::rupa_core::capability::update_row`
+  --> $WORKSPACE/crates/rupa-core/src/capability.rs
+   |
+   | pub fn update_row<E: Relation, V: Updatable<E> + ?Sized>(
+   |                                   ^^^^^^^^^^^^ required by this bound in `update_row`
+
+error[E0277]: `Note` is not an update shape for `_`
   --> tests/ui/crud_update_without_shape.rs:12:20
    |
 11 |     #[query(update)]
@@ -33,3 +51,25 @@ help: the trait `Updatable<_>` is not implemented for `Note`
   | ^^^^^^^^^^^^^^^
   = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
   = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Note` is not an update shape for `_`
+  --> tests/ui/crud_update_without_shape.rs:12:24
+   |
+11 |     #[query(update)]
+   |             ------ required by a bound introduced by this call
+12 |     fn save(&self, n: &Note) -> Result<u64, DatabaseError>;
+   |                        ^^^^ unsatisfied trait bound
+   |
+help: the trait `Updatable<_>` is not implemented for `Note`
+  --> tests/ui/crud_update_without_shape.rs:6:1
+   |
+ 6 | pub struct Note { #[id(generated)] id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
+note: required by a bound in `UpdateBuilder::<E>::one_slots`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   | impl<E: Relation> UpdateBuilder<E> {
+...
+   |     pub fn one_slots<V: Updatable<E>>(mut self) -> Self
+   |                         ^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::one_slots`

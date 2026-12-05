@@ -10,7 +10,7 @@ use crate::key::{IdArg, KeyError};
 use crate::query::{AffectedResult, Expect, Query};
 use crate::scope::Within;
 
-use super::{and_filter, id_filter};
+use super::{and_filter, id_filter, slot_filter};
 
 /// Starts a delete from `E`, an entity or a `rupa::table!` relation.
 /// Requires the table's `delete` capability ([`CanDelete`]).
@@ -49,6 +49,15 @@ impl<E: Entity> DeleteBuilder<E> {
 
         and_filter(&mut self.delete.filter, filter);
         self.refused = self.refused.or(refused);
+        self
+    }
+
+    /// [`by_id`](Self::by_id) built once: the id columns equal to slots
+    /// `0..`, which a call binds to the key's values
+    /// ([`get_key`](crate::key::get_key)). Not public API.
+    #[doc(hidden)]
+    pub fn by_id_slots(mut self) -> Self {
+        and_filter(&mut self.delete.filter, slot_filter(E::ID_COLUMNS, 0));
         self
     }
 }

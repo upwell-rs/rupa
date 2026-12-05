@@ -19,8 +19,9 @@ use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarg
 use super::counter::{Measured, measure};
 use super::model::{
     AsyncMembers, AsyncMembersRepo, HANDLES_SQLITE_DDL, Handle, Handles, HandlesRepo, MEMBERS,
-    MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, SEATS_SQLITE_DDL, Seat, StaticMembersRepo,
-    handle_name, handles, member_fields, members, seats,
+    MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, NOTES_SQLITE_DDL, NickPatch, Note,
+    SEATS_SQLITE_DDL, Seat, StaticMembersRepo, Writes, WritesRepo, handle_name, handles,
+    member_fields, members, seats,
 };
 
 /// One measured operation and its state.
@@ -247,6 +248,36 @@ pub fn sqlite() -> Vec<Case> {
         Blocking(exec)
     };
     let mut blocking_id = ids();
+    let writes = {
+        let pool = seeded_pool();
+
+        pool.get()
+            .expect("connection checked out")
+            .connection()
+            .execute_batch(NOTES_SQLITE_DDL)
+            .expect("notes table created");
+
+        WritesRepo::new(pool)
+    };
+    let (saves, patches) = (
+        WritesRepo::new(seeded_pool()),
+        WritesRepo::new(seeded_pool()),
+    );
+    let note = Note {
+        id: 0,
+        member: 42,
+        body: "a note of some length".to_owned(),
+    };
+    let (email, nick) = member_fields(42);
+    let member = Member {
+        id: 42,
+        email,
+        nick,
+    };
+    let patch = NickPatch {
+        id: 42,
+        nick: Some("nick42".to_owned()),
+    };
 
     vec![
         Case::new("pool/checkout_return", Some(0), move || {
@@ -293,6 +324,15 @@ pub fn sqlite() -> Vec<Case> {
             let (email, nick) = repo_lookup.next_pair();
 
             black_box(filter_repo.by_email_nick(email, nick).expect("runs"));
+        }),
+        Case::new("sqlite/repo_insert", None, move || {
+            black_box(writes.add_note(&note).expect("runs"));
+        }),
+        Case::new("sqlite/repo_update", None, move || {
+            black_box(saves.save(&member).expect("runs"));
+        }),
+        Case::new("sqlite/repo_patch", None, move || {
+            black_box(patches.patch(&patch).expect("runs"));
         }),
         Case::new("sqlite/dyn_repo_by_id", None, move || {
             black_box(ready(shared.by_id(shared_id())).expect("runs"));

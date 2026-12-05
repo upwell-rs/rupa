@@ -11,6 +11,7 @@ use super::Signature;
 use super::check_all_used;
 use super::shape_of;
 use super::single_generic;
+use super::value_type;
 use super::{UpsertAction, UpsertTarget};
 use crate::model::column_path;
 use proc_macro2::TokenStream;
@@ -121,11 +122,7 @@ pub(crate) fn crud_body(
             }
         }
         Crud::Insert => {
-            let rows = if is_many(param_ty) {
-                quote_spanned!(span=> #ms::insert::<_>().values(#value))
-            } else {
-                quote_spanned!(span=> #ms::insert::<_>().value(#value))
-            };
+            let rows = insert_rows(ms, sig, param_ty, &value, &quote_spanned!(span=> _), span);
             if attr.returning {
                 if matches!(shape, Shape::U64 | Shape::Bool) {
                     return Err(syn::Error::new(
@@ -148,11 +145,8 @@ pub(crate) fn crud_body(
                     .as_ref()
                     .map(|e| quote!(#e))
                     .unwrap_or(quote_spanned!(span=> _));
-                let rows = if is_many(param_ty) {
-                    quote_spanned!(span=> #ms::insert::<#entity>().values(#value))
-                } else {
-                    quote_spanned!(span=> #ms::insert::<#entity>().value(#value))
-                };
+                let rows = insert_rows(ms, sig, param_ty, &value, &entity, span);
+
                 quote_spanned!(sig.result_span=> #rows.build::<#result>())
             }
         }
@@ -164,7 +158,16 @@ pub(crate) fn crud_body(
                 ));
             }
 
-            quote_spanned!(span=> #ms::update::<_>().one(#value).build::<#result>())
+            let one = match sig.slots {
+                true => {
+                    let shape = value_type(param_ty);
+
+                    quote_spanned!(span=> one_slots::<#shape>())
+                }
+                false => quote_spanned!(span=> one(#value)),
+            };
+
+            quote_spanned!(span=> #ms::update::<_>().#one.build::<#result>())
         }
         Crud::Delete => {
             if !matches!(shape, Shape::U64 | Shape::Bool) {
@@ -174,14 +177,47 @@ pub(crate) fn crud_body(
                 ));
             }
 
-            match &attr.entity {
-                Some(entity) => {
+            match (&attr.entity, sig.slots) {
+                (Some(entity), true) => {
+                    quote_spanned!(span=> #ms::delete::<#entity>().by_id_slots().build::<#result>())
+                }
+                (Some(entity), false) => {
                     quote_spanned!(span=> #ms::delete::<#entity>().by_id(#value).build::<#result>())
                 }
-                None => quote_spanned!(span=> #ms::delete::<_>().one(#value).build::<#result>()),
+                (None, true) => {
+                    let entity = value_type(param_ty);
+
+                    quote_spanned!(span=> #ms::delete::<#entity>().by_id_slots().build::<#result>())
+                }
+                (None, false) => {
+                    quote_spanned!(span=> #ms::delete::<_>().one(#value).build::<#result>())
+                }
             }
         }
     })
+}
+
+/// The rows of an insert into `entity` (`_` to infer it) of the parameter
+/// `value` of type `ty`: one value, every value of a slice or `Vec`, or,
+/// built once, a row of slots.
+fn insert_rows(
+    ms: &TokenStream,
+    sig: &Signature,
+    ty: &Type,
+    value: &TokenStream,
+    entity: &TokenStream,
+    span: proc_macro2::Span,
+) -> TokenStream {
+    if sig.slots {
+        let shape = value_type(ty);
+
+        return quote_spanned!(span=> #ms::insert::<#entity>().value_slots::<#shape>());
+    }
+
+    match is_many(ty) {
+        true => quote_spanned!(span=> #ms::insert::<#entity>().values(#value)),
+        false => quote_spanned!(span=> #ms::insert::<#entity>().value(#value)),
+    }
 }
 
 /// `#[query(upsert, on = .., update = .. | do_nothing)]`: the entity is
@@ -230,11 +266,7 @@ fn upsert(
         quote!((#(#handles,)*))
     };
     let check = inferred.then(|| quote_spanned!(entity.span()=> #ms::upsert_entity::<#entity>();));
-    let rows = if many {
-        quote_spanned!(crud_span=> #ms::insert::<#entity>().values(#value))
-    } else {
-        quote_spanned!(crud_span=> #ms::insert::<#entity>().value(#value))
-    };
+    let rows = insert_rows(ms, sig, param_ty, value, &entity_tokens, crud_span);
     let conflict = match target {
         UpsertTarget::Fields(fields) => {
             let columns = columns(fields);

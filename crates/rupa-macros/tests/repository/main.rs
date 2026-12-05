@@ -10,6 +10,7 @@ mod paged;
 mod statics;
 mod streams;
 mod upsert;
+mod writes;
 
 use rupa::prelude::*;
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};

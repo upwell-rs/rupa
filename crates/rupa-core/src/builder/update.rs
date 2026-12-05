@@ -12,7 +12,7 @@ use crate::query::{AffectedResult, Expect, Query};
 use crate::scope::Within;
 use crate::value::ScalarColumn;
 
-use super::{and_filter, keyed_filter};
+use super::{and_filter, keyed_filter, slot_filter, slots};
 
 /// Starts an update of `E` rows, an entity or a `rupa::table!` relation;
 /// set columns with `one` or `apply` (an [`Updatable<E>`] shape), or with
@@ -56,6 +56,24 @@ impl<E: Relation> UpdateBuilder<E> {
         self.push_values(value);
         and_filter(&mut self.update.filter, filter);
         self.refused = self.refused.or(refused);
+        self
+    }
+
+    /// [`one`](Self::one) built once: each column of `V` set to slot `n`, in
+    /// order, then the id columns equal to the slots after, which a call
+    /// binds to the value's assignments and key
+    /// ([`update_row`](crate::capability::update_row)). Not public API.
+    #[doc(hidden)]
+    pub fn one_slots<V: Updatable<E>>(mut self) -> Self
+    where
+        V::Key: RowKey,
+    {
+        let set = V::SET_COLUMNS.len();
+
+        self.update
+            .set
+            .extend(V::SET_COLUMNS.iter().copied().zip(slots(0, set)));
+        and_filter(&mut self.update.filter, slot_filter(E::ID_COLUMNS, set));
         self
     }
 
