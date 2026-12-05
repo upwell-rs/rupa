@@ -90,8 +90,17 @@ fn columns_equal(columns: &[&'static str], nodes: impl Iterator<Item = ExprNode>
 pub(crate) fn id_filter<E: Entity, K: IdArg<E::Id> + ?Sized>(
     key: &K,
 ) -> (ExprNode, Option<KeyError>) {
-    match key_values(key, E::ID_COLUMNS.len()) {
-        Ok(values) => (key_filter(E::ID_COLUMNS, values), None),
+    keyed_filter(E::ID_COLUMNS, key_values(key, E::ID_COLUMNS.len()))
+}
+
+/// [`id_filter`] of the key values written for `columns`, or of why they
+/// identify no row.
+pub(crate) fn keyed_filter(
+    columns: &[&'static str],
+    values: Result<Vec<Value>, KeyError>,
+) -> (ExprNode, Option<KeyError>) {
+    match values {
+        Ok(values) => (key_filter(columns, values), None),
         Err(error) => (ExprNode::Value(Value::Bool(false)), Some(error)),
     }
 }

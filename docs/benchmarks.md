@@ -265,8 +265,8 @@ delivers bytes. Two runs printed the same table:
 What they say:
 
 - **The caller pays 4 allocations to build a lookup by id.** That is one
-  more than the 1.99 baseline. The projection `Vec`, the id's `Vec<Value>`
-  (`IdValues::id_values`) and the filter's nodes are each allocated per
+  more than the 1.99 baseline. The projection `Vec`, the key's owned values
+  (a `Vec<Value>`) and the filter's nodes are each allocated per
   query. Two text parameters cost 9, because each `&str` becomes an owned
   `Value::Text`.
 - **A `&str` key spares the caller's `String`** (upwell-rs/rupa#85):

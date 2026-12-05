@@ -61,22 +61,21 @@ impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
 
     /// Adds a row.
     pub fn value(mut self, value: &V) -> Self {
-        let pairs = value.insert_values();
+        let row: Vec<ExprNode> = value
+            .insert_values()
+            .map(|v| ExprNode::Value(v.into_value()))
+            .collect();
+
         if self.insert.rows.is_empty() {
-            self.insert.columns = pairs.iter().map(|(c, _)| *c).collect();
+            self.insert.columns = V::INSERT_COLUMNS.to_vec();
         }
 
-        debug_assert!(
-            self.insert
-                .columns
-                .iter()
-                .copied()
-                .eq(pairs.iter().map(|(c, _)| *c)),
-            "Insertable impls must yield the same columns for every value"
+        debug_assert_eq!(
+            row.len(),
+            V::INSERT_COLUMNS.len(),
+            "Insertable impls yield one value per column"
         );
-        self.insert
-            .rows
-            .push(pairs.into_iter().map(|(_, v)| ExprNode::Value(v)).collect());
+        self.insert.rows.push(row);
         self
     }
 

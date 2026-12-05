@@ -1,7 +1,7 @@
 error[E0277]: columns of `Event` cannot be set directly
-  --> tests/ui/upsert_update_needs_update_columns.rs:32:10
+  --> tests/ui/upsert_update_needs_update_columns.rs:34:10
    |
-32 |         .do_update(Event::ID);
+34 |         .do_update(Event::ID);
    |          ^^^^^^^^^ `Event` has no `update_columns` capability
    |
 help: the trait `CanUpdateColumns` is not implemented for `Event`

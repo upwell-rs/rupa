@@ -123,15 +123,24 @@ impl EntityCapabilities {
 /// The capability options, for `#[entity(..)]`'s unknown-option error.
 pub(crate) const OPTIONS: &str = "`get`, `insert`, `update`, `update_columns`, `delete`";
 
-/// A field's `(column name, encoded value)` pair, for entity `entity`.
-fn assignment(entity: &TokenStream, f: &Field, value: TokenStream) -> TokenStream {
+/// The name of `f`'s column of `entity`, as a constant expression.
+fn column_name(entity: &TokenStream, f: &Field) -> TokenStream {
     let c = column_path(entity, &f.ident);
-    quote!({ let column = #c; (column.name(), column.encode(#value)) })
+
+    quote!(#c.name())
 }
 
-/// Like [`assignment`], for a companion struct: the value is checked to have
+/// `f`'s value in `value`, encoded as entity `entity`'s own field stores it,
+/// borrowed where the encoding allows.
+fn own_value(entity: &TokenStream, f: &Field, value: TokenStream) -> TokenStream {
+    let c = column_path(entity, &f.ident);
+
+    quote!(#c.encode_ref(#value))
+}
+
+/// Like [`own_value`], for a companion struct: the value is checked to have
 /// the entity field's type (with a targeted diagnostic) before encoding.
-fn checked_assignment(
+fn checked_value(
     ms: &TokenStream,
     entity: &TokenStream,
     f: &Field,
@@ -139,10 +148,8 @@ fn checked_assignment(
     value: TokenStream,
 ) -> TokenStream {
     let c = column_path(entity, &f.ident);
-    // `T` is given explicitly so a mismatch fails the `FieldIs` bound
-    // (our diagnostic) instead of being inferred from the column's type.
-    let checked = quote_spanned!(f.span()=> #ms::as_field::<#ty, _>(&#c, #value));
-    quote!({ let column = #c; (column.name(), column.encode(#checked)) })
+
+    quote_spanned!(f.span()=> #ms::write_ref::<#ty, _>(&#c, #value))
 }
 
 /// Compile-time check that `f` (of type `ty`) is a field of `entity` with that type.
@@ -151,19 +158,48 @@ fn field_check(ms: &TokenStream, entity: &Path, f: &Field, ty: &syn::Type) -> To
     quote_spanned!(f.span()=> #ms::assert_field_type::<#ty, _>(&#c);)
 }
 
+/// `Updatable::write_key`: each `#[id]` field among `fields`, in field order,
+/// written as a key of `entity`'s id field, borrowed.
+fn write_key(ms: &TokenStream, entity: &TokenStream, fields: &[Field]) -> TokenStream {
+    let parts = fields.iter().filter(|f| f.id).map(|f| {
+        let (fi, c) = (&f.ident, column_path(entity, &f.ident));
+
+        quote!(#ms::write_key_part(&#c, &self.#fi, key)?;)
+    });
+
+    quote! {
+        fn write_key<'k>(
+            &'k self,
+            key: &mut #ms::KeyWriter<'k>,
+        ) -> #ms::Result<(), #ms::KeyError> {
+            #(#parts)*
+
+            #ms::Result::Ok(())
+        }
+    }
+}
+
 /// `#[entity(insert)]`: the entity inserts itself, whole rows; generated
 /// columns are left to the database.
 fn own_insertable(ms: &TokenStream, ident: &Ident, span: Span, fields: &[Field]) -> TokenStream {
     let me = quote!(#ident);
-    let pairs = fields.iter().filter(|f| !f.generated).map(|f| {
+    let written: Vec<_> = fields.iter().filter(|f| !f.generated).collect();
+    let count = written.len();
+    let names = written.iter().map(|f| column_name(&me, f));
+    let values = written.iter().map(|f| {
         let fi = &f.ident;
-        assignment(&me, f, quote!(&self.#fi))
+
+        own_value(&me, f, quote!(&self.#fi))
     });
 
     quote_spanned! {span=>
         impl #ms::Insertable<#ident> for #ident {
-            fn insert_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
-                ::std::vec![#(#pairs),*]
+            const INSERT_COLUMNS: &'static [&'static str] = &[#(#names),*];
+
+            fn insert_values(&self) -> impl ::core::iter::Iterator<Item = #ms::ValueRef<'_>> {
+                let values: [#ms::ValueRef<'_>; #count] = [#(#values),*];
+
+                values.into_iter()
             }
         }
     }
@@ -172,23 +208,32 @@ fn own_insertable(ms: &TokenStream, ident: &Ident, span: Span, fields: &[Field])
 /// `#[entity(update)]`: the entity writes itself back by id, every column
 /// but the id and generated ones.
 fn own_updatable(ms: &TokenStream, ident: &Ident, span: Span, fields: &[Field]) -> TokenStream {
-    let key = key_clone(ms, fields);
     let me = quote!(#ident);
-    let pairs = fields.iter().filter(|f| !f.id && !f.generated).map(|f| {
+    let written: Vec<_> = fields.iter().filter(|f| !f.id && !f.generated).collect();
+    let count = written.len();
+    let names = written.iter().map(|f| column_name(&me, f));
+    let values = written.iter().map(|f| {
         let fi = &f.ident;
-        assignment(&me, f, quote!(&self.#fi))
+        let value = own_value(&me, f, quote!(&self.#fi));
+
+        quote!(#ms::Option::Some(#value))
     });
+    let key = write_key(ms, &me, fields);
 
     quote_spanned! {span=>
         impl #ms::Updatable<#ident> for #ident {
+            const SET_COLUMNS: &'static [&'static str] = &[#(#names),*];
+
             type Key = #ms::Keyed<<#ident as #ms::Entity>::Id>;
 
-            fn key(&self) -> Self::Key {
-                #key
-            }
+            #key
 
-            fn update_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
-                ::std::vec![#(#pairs),*]
+            fn update_values(
+                &self,
+            ) -> impl ::core::iter::Iterator<Item = #ms::Option<#ms::ValueRef<'_>>> {
+                let values: [#ms::Option<#ms::ValueRef<'_>>; #count] = [#(#values),*];
+
+                values.into_iter()
             }
         }
     }
@@ -232,16 +277,22 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
     }
 
     let target = quote!(#entity);
-    let pairs = fields.iter().map(|f| {
+    let count = fields.len();
+    let columns = fields.iter().map(|f| column_name(&target, f));
+    let values = fields.iter().map(|f| {
         let fi = &f.ident;
-        checked_assignment(&ms, &target, f, &f.ty, quote!(&self.#fi))
+        checked_value(&ms, &target, f, &f.ty, quote!(&self.#fi))
     });
     let names = fields.iter().map(|f| &f.name);
 
     Ok(quote! {
         impl #ms::Insertable<#entity> for #ident {
-            fn insert_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
-                ::std::vec![#(#pairs),*]
+            const INSERT_COLUMNS: &'static [&'static str] = &[#(#columns),*];
+
+            fn insert_values(&self) -> impl ::core::iter::Iterator<Item = #ms::ValueRef<'_>> {
+                let values: [#ms::ValueRef<'_>; #count] = [#(#values),*];
+
+                values.into_iter()
             }
         }
 
@@ -250,25 +301,6 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
             ::core::option::Option::None => {}
         };
     })
-}
-
-/// `Keyed(id)` of a value with the `#[id]` fields among `fields`: the field
-/// for a single one, a tuple in field order for several. An update value owns
-/// its key, so each part is cloned.
-fn key_clone(ms: &TokenStream, fields: &[Field]) -> TokenStream {
-    let parts: Vec<_> = fields
-        .iter()
-        .filter(|f| f.id)
-        .map(|f| {
-            let fi = &f.ident;
-            quote!(#ms::Clone::clone(&self.#fi))
-        })
-        .collect();
-
-    match parts.as_slice() {
-        [part] => quote!(#ms::Keyed(#part)),
-        parts => quote!(#ms::Keyed((#(#parts,)*))),
-    }
 }
 
 /// A patch for the entity named by `#[updatable(entity = E)]`.
@@ -282,7 +314,8 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
     model::reject_column_attrs(&fields, "Updatable")?;
     let target = quote!(#entity);
     let mut checks = Vec::new();
-    let mut pushes = Vec::new();
+    let mut columns = Vec::new();
+    let mut values = Vec::new();
     let mut ids = Vec::new();
     for f in &fields {
         let fi = &f.ident;
@@ -299,16 +332,19 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
                  (for a nullable column use `Option<Option<_>>`)",
             ));
         };
-        let pair = checked_assignment(&ms, &target, f, inner, quote!(value));
-        pushes.push(quote! {
-            if let #ms::Option::Some(value) = &self.#fi {
-                values.push(#pair);
+        let value = checked_value(&ms, &target, f, inner, quote!(value));
+        columns.push(column_name(&target, f));
+        values.push(quote! {
+            match &self.#fi {
+                #ms::Option::Some(value) => #ms::Option::Some(#value),
+                #ms::Option::None => #ms::Option::None,
             }
         });
     }
 
-    let (key_ty, key_fn, id_assert) = if ids.is_empty() {
-        (quote!(#ms::NoKey), quote!(#ms::NoKey), quote!())
+    let count = values.len();
+    let (key_ty, key, id_assert) = if ids.is_empty() {
+        (quote!(#ms::NoKey), quote!(), quote!())
     } else {
         let names: Vec<_> = ids.iter().map(|f| &f.name).collect();
         let message = match names.as_slice() {
@@ -321,23 +357,25 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
         };
         (
             quote!(#ms::Keyed<<#entity as #ms::Entity>::Id>),
-            key_clone(&ms, &fields),
+            write_key(&ms, &target, &fields),
             quote!(if !#ms::is_id_fields(<#entity as #ms::Relation>::COLUMNS, &[#(#names),*]) { ::core::panic!(#message) }),
         )
     };
 
     Ok(quote! {
         impl #ms::Updatable<#entity> for #ident {
+            const SET_COLUMNS: &'static [&'static str] = &[#(#columns),*];
+
             type Key = #key_ty;
 
-            fn key(&self) -> Self::Key {
-                #key_fn
-            }
+            #key
 
-            fn update_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
-                let mut values = #ms::Vec::new();
-                #(#pushes)*
-                values
+            fn update_values(
+                &self,
+            ) -> impl ::core::iter::Iterator<Item = #ms::Option<#ms::ValueRef<'_>>> {
+                let values: [#ms::Option<#ms::ValueRef<'_>>; #count] = [#(#values),*];
+
+                values.into_iter()
             }
         }
 
