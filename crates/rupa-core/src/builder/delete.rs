@@ -2,7 +2,7 @@
 
 use std::marker::PhantomData;
 
-use crate::capability::{CanDelete, key_of};
+use crate::capability::CanDelete;
 use crate::entity::{Entity, Relation};
 use crate::expr::IntoExpr;
 use crate::ir::{Delete, Statement};
@@ -10,7 +10,7 @@ use crate::key::{IdArg, KeyError};
 use crate::query::{AffectedResult, Expect, Query};
 use crate::scope::Within;
 
-use super::{and_filter, id_filter, key_filter};
+use super::{and_filter, id_filter};
 
 /// Starts a delete from `E`, an entity or a `rupa::table!` relation.
 /// Requires the table's `delete` capability ([`CanDelete`]).
@@ -35,13 +35,9 @@ pub struct DeleteBuilder<E> {
 }
 
 impl<E: Entity> DeleteBuilder<E> {
-    /// Deletes the row of `entity`, identified by its id.
-    pub fn one(mut self, entity: &E) -> Self {
-        and_filter(
-            &mut self.delete.filter,
-            key_filter(E::ID_COLUMNS, key_of(entity)),
-        );
-        self
+    /// Deletes the row of `entity`, identified by its id ([`Entity::id`]).
+    pub fn one(self, entity: &E) -> Self {
+        self.by_id(&entity.id())
     }
 
     /// Deletes the row with id `id`: any [key](crate::key) of `E::Id`, such

@@ -2,16 +2,17 @@
 
 use std::marker::PhantomData;
 
-use crate::capability::{CanUpdateColumns, RowKey, Updatable};
+use crate::capability::{CanUpdateColumns, RowKey, Updatable, shape_key};
 use crate::column::{Column, Scalar};
 use crate::entity::Relation;
 use crate::expr::IntoExpr;
 use crate::ir::{ExprNode, Statement, Update};
+use crate::key::{KeyError, KeyRefs};
 use crate::query::{AffectedResult, Expect, Query};
 use crate::scope::Within;
 use crate::value::ScalarColumn;
 
-use super::{and_filter, key_filter};
+use super::{and_filter, keyed_filter};
 
 /// Starts an update of `E` rows, an entity or a `rupa::table!` relation;
 /// set columns with `one` or `apply` (an [`Updatable<E>`] shape), or with
@@ -24,6 +25,7 @@ pub fn update<E: Relation>() -> UpdateBuilder<E> {
             set: Vec::new(),
             filter: None,
         },
+        refused: None,
         _e: PhantomData,
     }
 }
@@ -32,20 +34,28 @@ pub fn update<E: Relation>() -> UpdateBuilder<E> {
 /// An update being built.
 pub struct UpdateBuilder<E> {
     update: Update,
+    refused: Option<KeyError>,
     _e: PhantomData<fn() -> E>,
 }
 
 impl<E: Relation> UpdateBuilder<E> {
-    /// Updates the row `value` identifies: a full entity, or a patch with an id.
+    /// Updates the row `value` identifies: a full entity, or a patch with an
+    /// id. A key that cannot identify a row (a hand-written
+    /// [`Updatable::write_key`] refusing it) makes the query fail with
+    /// [`ResultError::Key`](crate::ResultError::Key) before it runs, so
+    /// nothing is updated.
     pub fn one<V: Updatable<E>>(mut self, value: &V) -> Self
     where
         V::Key: RowKey,
     {
-        self.push_values(value);
-        and_filter(
-            &mut self.update.filter,
-            key_filter(E::ID_COLUMNS, value.key().key_values()),
+        let (filter, refused) = keyed_filter(
+            E::ID_COLUMNS,
+            shape_key::<E, V>(value).map(KeyRefs::into_owned),
         );
+
+        self.push_values(value);
+        and_filter(&mut self.update.filter, filter);
+        self.refused = self.refused.or(refused);
         self
     }
 
@@ -58,12 +68,11 @@ impl<E: Relation> UpdateBuilder<E> {
     }
 
     fn push_values<V: Updatable<E>>(&mut self, value: &V) {
-        self.update.set.extend(
-            value
-                .update_values()
-                .into_iter()
-                .map(|(c, v)| (c, ExprNode::Value(v))),
-        );
+        let set = V::SET_COLUMNS.iter().zip(value.update_values());
+
+        self.update
+            .set
+            .extend(set.filter_map(|(c, v)| v.map(|v| (*c, ExprNode::Value(v.into_value())))));
     }
 
     /// Sets a column of `E` to a field value, encoded as the entity stores it
@@ -107,7 +116,7 @@ impl<E: Relation> UpdateBuilder<E> {
     /// Name `R` here (`.build::<u64>()`) or in the query's own type:
     /// `query.execute` can't infer it from how its result is used.
     pub fn build<R: AffectedResult>(self) -> Query<R> {
-        Query::new(Statement::Update(self.update), Expect::Affected)
+        Query::new(Statement::Update(self.update), Expect::Affected).refusing(self.refused)
     }
 
     /// Finishes, returning the number of matched rows.

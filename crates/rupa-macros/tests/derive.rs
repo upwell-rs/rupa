@@ -2,7 +2,7 @@
 //! memory backend.
 
 use chrono::{DateTime, Utc};
-use rupa::core::{Generated, SqlType, StorageKind, Value};
+use rupa::core::{Generated, SqlType, StorageKind, Value, ValueRef};
 use rupa::prelude::*;
 use rupa::{CanDelete, CanGet, CanInsert, CanUpdateColumns};
 use rupa_driver_memory::MemoryDb;
@@ -263,12 +263,16 @@ fn update_values_follow_the_patch() {
         nickname: Some(None),
         prefs: None,
     };
+    let values: Vec<_> = patch.update_values().collect();
+    let key = rupa::__macro_support::shape_key::<User, _>(&patch).expect("an id of its own type");
+
     assert_eq!(
-        patch.update_values(),
-        [("nickname", Value::Null(SqlType::Text))]
+        <UserPatch as Updatable<User>>::SET_COLUMNS,
+        ["nickname", "prefs"]
     );
-    assert_eq!(Updatable::<User>::key(&patch), rupa::Keyed(3));
-    assert_eq!(Rename { email: None }.update_values(), []);
+    assert_eq!(values, [Some(ValueRef::Null(SqlType::Text)), None]);
+    assert_eq!(key.as_slice(), [ValueRef::I64(3)]);
+    assert!(Rename { email: None }.update_values().all(|v| v.is_none()));
 }
 
 #[test]

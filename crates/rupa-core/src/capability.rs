@@ -37,6 +37,11 @@
 //! writes. An update shape's [`Keyed`] / [`NoKey`] key, checked by
 //! [`RowKey`], says whether it targets one row or a filter.
 //!
+//! A shape names its columns once, as a constant, and lends its values as
+//! [`ValueRef`]s borrowed from it, and a keyed update shape writes its key
+//! through a [`KeyWriter`] the same way. A statement built per call copies
+//! them into the query it owns; one built once binds them as they are.
+//!
 //! An entity with no options can be read with `select` and has no read-by-id
 //! or write surface at all.
 //!
@@ -53,9 +58,12 @@
 //! struct NewBook<'a> { title: &'a str }
 //! ```
 
+use std::fmt;
+use std::marker::PhantomData;
+
 use crate::entity::{Entity, IdValues, Relation};
-use crate::key::key_values;
-use crate::value::Value;
+use crate::key::{KeyError, KeyRefs, KeyWriter, key_refs_with};
+use crate::value::ValueRef;
 
 /// Rows of the entity may be fetched by id: `get::<E>(&id)` and
 /// `#[query(get)]`. Granted by `#[entity(get)]`.
@@ -99,14 +107,50 @@ pub trait CanUpdateColumns: Relation {}
 pub trait CanDelete: Relation {}
 
 /// A value that can be inserted as one row of `E`: an insert shape.
+///
+/// It names its columns once, as a constant, and lends one value per column
+/// for each row: text, bytes and JSON documents borrowed from the shape, so
+/// a write built once binds them without copying.
+///
+/// ```
+/// use rupa_core::capability::Insertable;
+/// use rupa_core::prepared::Bind;
+/// use rupa_core::value::ValueRef;
+/// # use rupa_core::ColumnMeta;
+/// # use rupa_core::Relation;
+/// # use rupa_core::ir::TableRef;
+/// # struct Users;
+/// # impl Relation for Users {
+/// #     const TABLE: TableRef = TableRef::new("users");
+/// #     const ID_COLUMNS: &'static [&'static str] = &["id"];
+/// #     const COLUMNS: &'static [ColumnMeta] = &[];
+/// # }
+///
+/// /// A sign-up: its email, borrowed from the request.
+/// struct SignUp<'a> {
+///     email: &'a str,
+/// }
+///
+/// impl Insertable<Users> for SignUp<'_> {
+///     const INSERT_COLUMNS: &'static [&'static str] = &["email"];
+///
+///     fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
+///         [self.email.bind()].into_iter()
+///     }
+/// }
+/// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an insert shape for `{E}`",
     note = "derive `Insertable` on an input struct with `#[insertable(entity = {E})]`, or add `insert` to `{E}`'s `#[entity(..)]` to insert whole rows"
 )]
 pub trait Insertable<E: Relation> {
-    /// Column names and values to write. The same type always yields the
-    /// same columns, in the same order.
-    fn insert_values(&self) -> Vec<(&'static str, Value)>;
+    /// The columns the shape writes, in the order of
+    /// [`insert_values`](Self::insert_values).
+    const INSERT_COLUMNS: &'static [&'static str];
+
+    /// One value per column of [`INSERT_COLUMNS`](Self::INSERT_COLUMNS), in order,
+    /// borrowed from the shape where the column's encoding allows.
+    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>>;
 }
 
 /// Marker for update values that do not identify a row; they apply to the
@@ -114,53 +158,107 @@ pub trait Insertable<E: Relation> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoKey;
 
-/// The id of the row an update value targets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Keyed<I>(pub I);
+/// Marker for update values that identify their row by an id of type `I`:
+/// the shape writes the id's column values with
+/// [`Updatable::write_key`].
+pub struct Keyed<I>(PhantomData<fn() -> I>);
+
+impl<I> fmt::Debug for Keyed<I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Keyed")
+            .field(&std::any::type_name::<I>())
+            .finish()
+    }
+}
 
 /// A key that identifies one row: [`Keyed`], but not [`NoKey`].
 #[diagnostic::on_unimplemented(
     message = "this update value does not identify a row (its key is `{Self}`)",
     note = "give the patch struct an `#[id]` field, or use `.apply(&value).filter(..)` to update the rows a filter matches"
 )]
-pub trait RowKey {
-    /// The values of the key columns, in `Relation::ID_COLUMNS` order.
-    fn key_values(&self) -> Vec<Value>;
-}
+pub trait RowKey {}
 
-impl<I: IdValues> RowKey for Keyed<I> {
-    fn key_values(&self) -> Vec<Value> {
-        self.0.id_values()
-    }
-}
+impl<I: IdValues> RowKey for Keyed<I> {}
 
 /// A value that describes an update to rows of `E`: an update shape.
+///
+/// It names every column it can set once, as a constant, and lends one
+/// entry per column for each value: `Some` to set the column, `None` (a
+/// patch field left out) to keep it.
+///
+/// ```
+/// use rupa_core::capability::{Keyed, Updatable};
+/// use rupa_core::key::{IdArg, KeyError, KeyWriter};
+/// use rupa_core::prepared::Bind;
+/// use rupa_core::value::ValueRef;
+/// # use rupa_core::ColumnMeta;
+/// # use rupa_core::Relation;
+/// # use rupa_core::ir::TableRef;
+/// # struct Users;
+/// # impl Relation for Users {
+/// #     const TABLE: TableRef = TableRef::new("users");
+/// #     const ID_COLUMNS: &'static [&'static str] = &["id"];
+/// #     const COLUMNS: &'static [ColumnMeta] = &[];
+/// # }
+///
+/// /// A user's new nick, if any.
+/// struct Rename<'a> {
+///     id: i64,
+///     nick: Option<&'a str>,
+/// }
+///
+/// impl Updatable<Users> for Rename<'_> {
+///     const SET_COLUMNS: &'static [&'static str] = &["nick"];
+///
+///     type Key = Keyed<i64>;
+///
+///     fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
+///         self.id.write_key(key)
+///     }
+///
+///     fn update_values(&self) -> impl Iterator<Item = Option<ValueRef<'_>>> {
+///         [self.nick.map(Bind::bind)].into_iter()
+///     }
+/// }
+/// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an update shape for `{E}`",
     note = "derive `Updatable` on a patch struct with `#[updatable(entity = {E})]`, or add `update` to `{E}`'s `#[entity(..)]` to write whole rows back by id"
 )]
 pub trait Updatable<E: Relation> {
+    /// Every column the shape can set, in the order of
+    /// [`update_values`](Self::update_values).
+    const SET_COLUMNS: &'static [&'static str];
+
     /// [`Keyed`] over the entity's id type (`Keyed<<E as Entity>::Id>`) when
     /// the value identifies its row (update by id), [`NoKey`] when it must
     /// be combined with a filter.
     type Key;
 
-    /// The row this value targets, or [`NoKey`].
-    fn key(&self) -> Self::Key;
+    /// Writes the id column values of the row this value targets, in
+    /// `Relation::ID_COLUMNS` order, borrowed from it. A [`NoKey`] shape
+    /// writes none, which the default does.
+    ///
+    /// # Errors
+    ///
+    /// The [`KeyError`] of a key that identifies no row of `E`'s id type.
+    fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
+        let _ = key;
 
-    /// Columns to set. Fields a patch leaves as `None` are omitted.
-    fn update_values(&self) -> Vec<(&'static str, Value)>;
+        Ok(())
+    }
+
+    /// One entry per column of [`SET_COLUMNS`](Self::SET_COLUMNS), in order: the
+    /// value to set, borrowed from the shape where the column's encoding
+    /// allows, or `None` to leave the column as it is.
+    fn update_values(&self) -> impl Iterator<Item = Option<ValueRef<'_>>>;
 }
 
-/// Convenience for hand-written impls: the id values of an entity, one per
-/// id column, written from its borrowed id ([`Entity::id`]).
-///
-/// # Panics
-///
-/// When `E`'s [`Entity::IdRef`] breaks its contract: it refuses the entity's
-/// own id, or writes another number of values than `E` has id columns. The
-/// derive's never does.
-pub fn key_of<E: Entity>(entity: &E) -> Vec<Value> {
-    key_values(&entity.id(), E::ID_COLUMNS.len())
-        .expect("an entity's own id is a key of its id type, with one value per id column")
+/// The id column values `value` writes for its row, borrowed from it, or why
+/// they identify no row of `E`: what an update by id binds. Not public API.
+#[doc(hidden)]
+pub fn shape_key<E: Relation, V: Updatable<E> + ?Sized>(
+    value: &V,
+) -> Result<KeyRefs<'_>, KeyError> {
+    key_refs_with(E::ID_COLUMNS.len(), |writer| value.write_key(writer))
 }

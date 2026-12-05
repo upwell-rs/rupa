@@ -13,6 +13,7 @@
 //! concrete types, which is why the derive rejects generic entities.
 
 use super::*;
+use crate::key::{IdArg, KeyError, KeyWriter};
 
 /// Picks the scalar encoding of `T`, if it has one.
 pub struct ScalarSelect<T>(PhantomData<fn() -> T>);
@@ -102,28 +103,37 @@ pub const fn is_id_fields(columns: &[ColumnMeta], fields: &[&str]) -> bool {
     note = "the entity field is `{Self}`"
 )]
 pub trait FieldIs<T> {
-    /// The entity field type (always `T` when implemented).
-    type Field;
-
-    /// `value`, as the entity field type.
-    fn cast(value: &T) -> &Self::Field;
+    /// `value`, encoded as the entity field stores it, borrowed from it
+    /// where the encoding allows.
+    fn write<'v>(&self, value: &'v T) -> ValueRef<'v>;
 }
 
 impl<E, T, K> FieldIs<T> for Column<E, T, K> {
-    type Field = T;
-
-    fn cast(value: &T) -> &T {
-        value
+    fn write<'v>(&self, value: &'v T) -> ValueRef<'v> {
+        self.encode_ref(value)
     }
 }
 
 /// Fails to compile unless `column` handles a field of type `T`.
 pub fn assert_field_type<T, C: FieldIs<T>>(_column: &C) {}
 
-/// `value` as the entity field type, checked by [`FieldIs`]. When the check
-/// fails, only that diagnostic is reported (not a second type mismatch).
-pub fn as_field<'a, T, C: FieldIs<T>>(_column: &C, value: &'a T) -> &'a C::Field {
-    C::cast(value)
+/// `value`, a companion struct's field of type `T`, encoded as `column`'s
+/// entity field stores it and checked by [`FieldIs`]. When the check fails,
+/// only that diagnostic is reported (not a second type mismatch).
+pub fn write_ref<'v, T, C: FieldIs<T>>(column: &C, value: &'v T) -> ValueRef<'v> {
+    column.write(value)
+}
+
+/// Writes `value`, a write shape's `#[id]` field, as the key part of
+/// `column`'s id field: what the derived
+/// [`Updatable::write_key`](crate::capability::Updatable::write_key) does
+/// for each.
+pub fn write_key_part<'k, E, T, K, S: IdArg<T> + ?Sized>(
+    _column: &Column<E, T, K>,
+    value: &'k S,
+    key: &mut KeyWriter<'k>,
+) -> Result<(), KeyError> {
+    value.write_key(key)
 }
 
 /// Whether a foreign key column of `column` can hold the single id of the

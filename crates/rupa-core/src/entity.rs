@@ -20,29 +20,18 @@ pub trait FromRow: Sized {
     }
 }
 
-/// An entity id, as the values of its id columns (in `Relation::ID_COLUMNS`
-/// order): a scalar for one id column, a tuple of scalars (up to 4) for
-/// several. Lookups take any [`IdArg`] of the id instead,
-/// so callers can pass borrowed keys.
-pub trait IdValues {
-    /// The id column values, in `Relation::ID_COLUMNS` order.
-    fn id_values(&self) -> Vec<Value>;
-}
+/// An entity id type: a scalar for one id column, a tuple of scalars (up to
+/// 4) for several. It is a key of itself ([`IdArg<Self>`]), whose values
+/// are written in `Relation::ID_COLUMNS` order and borrowed from the id.
+/// Lookups take any [`IdArg`] of the id, so callers can pass borrowed keys.
+pub trait IdValues: IdArg<Self> + Sized {}
 
-impl<T: ScalarColumn> IdValues for T {
-    fn id_values(&self) -> Vec<Value> {
-        vec![self.to_value()]
-    }
-}
+impl<T: ScalarColumn> IdValues for T {}
 
 /// Composite ids: one scalar per id column, in field order.
 macro_rules! tuple_ids {
     ($(($($part:ident $index:tt),+)),+ $(,)?) => {$(
-        impl<$($part: ScalarColumn),+> IdValues for ($($part,)+) {
-            fn id_values(&self) -> Vec<Value> {
-                vec![$(self.$index.to_value()),+]
-            }
-        }
+        impl<$($part: ScalarColumn),+> IdValues for ($($part,)+) {}
     )+};
 }
 
@@ -129,8 +118,10 @@ pub trait Entity: Relation + FromRow {
     /// a [key](crate::key) of the id, so `get::<E>(&entity.id())` finds the
     /// row again without copying the id.
     ///
-    /// It must write one value per id column, and never refuse itself:
-    /// [`key_of`](crate::capability::key_of) relies on both.
+    /// It must write one value per id column, and never refuse itself: a
+    /// delete of the entity's own row
+    /// ([`DeleteBuilder::one`](crate::builder::DeleteBuilder::one)) relies
+    /// on both, and refuses the query when either breaks.
     type IdRef<'a>: IdArg<Self::Id>
     where
         Self: 'a;

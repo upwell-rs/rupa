@@ -5,6 +5,8 @@
 use chrono::{DateTime, Utc};
 use rupa_core::column::{JsonCodec, NullableJsonCodec, ScalarCodec, column_meta};
 use rupa_core::ir::TableRef;
+use rupa_core::key::{IdArg, KeyError, KeyWriter};
+use rupa_core::value::ValueRef;
 use rupa_core::{
     CanDelete, CanGet, CanInsert, CanUpdateColumns, Column, ColumnMeta, Entity, FromRow,
     Insertable, JsonKind, Keyed, Relation, ResultError, Row, Scalar, Updatable, Value,
@@ -121,25 +123,54 @@ impl CanUpdateColumns for User {}
 
 impl CanDelete for User {}
 
+impl User {
+    /// Every value but the id, borrowed where the column allows.
+    fn row_values(&self) -> [ValueRef<'_>; 6] {
+        [
+            Self::EMAIL.encode_ref(&self.email),
+            Self::NICKNAME.encode_ref(&self.nickname),
+            Self::ACTIVE.encode_ref(&self.active),
+            Self::CREATED_AT.encode_ref(&self.created_at),
+            Self::PREFS.encode_ref(&self.prefs),
+            Self::OLD_PREFS.encode_ref(&self.old_prefs),
+        ]
+    }
+}
+
 impl Insertable<User> for User {
-    fn insert_values(&self) -> Vec<(&'static str, Value)> {
-        User::COLUMNS
-            .iter()
-            .map(|c| c.name)
-            .zip(self.to_values())
-            .collect()
+    const INSERT_COLUMNS: &'static [&'static str] = &[
+        "id",
+        "email",
+        "nickname",
+        "active",
+        "created",
+        "prefs",
+        "old_prefs",
+    ];
+
+    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
+        std::iter::once(Self::ID.encode_ref(&self.id)).chain(self.row_values())
     }
 }
 
 impl Updatable<User> for User {
+    const SET_COLUMNS: &'static [&'static str] = &[
+        "email",
+        "nickname",
+        "active",
+        "created",
+        "prefs",
+        "old_prefs",
+    ];
+
     type Key = Keyed<i64>;
 
-    fn key(&self) -> Keyed<i64> {
-        Keyed(self.id)
+    fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
+        self.id.write_key(key)
     }
 
-    fn update_values(&self) -> Vec<(&'static str, Value)> {
-        self.insert_values().into_iter().skip(1).collect()
+    fn update_values(&self) -> impl Iterator<Item = Option<ValueRef<'_>>> {
+        self.row_values().into_iter().map(Some)
     }
 }
 

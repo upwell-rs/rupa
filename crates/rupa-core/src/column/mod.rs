@@ -19,7 +19,7 @@ use serde::de::DeserializeOwned;
 use crate::error::DecodeError;
 use crate::ir::TableRef;
 use crate::schema::ColumnType;
-use crate::value::{ScalarColumn, SqlType, Value};
+use crate::value::{ScalarColumn, SqlType, Value, ValueRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 /// How a column is stored.
@@ -197,6 +197,13 @@ pub trait Codec<T> {
     const COLUMN_TYPE: ColumnType = ColumnType::from_sql(Self::SQL_TYPE);
     /// Encodes a field value.
     fn encode(v: &T) -> Value;
+    /// Encodes a field value borrowed from it where the encoding allows:
+    /// text and bytes are lent as they are, so a write built once binds
+    /// them without copying. The default lends [`encode`](Self::encode)'s
+    /// owned value.
+    fn encode_ref(v: &T) -> ValueRef<'_> {
+        ValueRef::Owned(Self::encode(v))
+    }
     /// Decodes a field value.
     fn decode(v: Value) -> Result<T, DecodeError>;
 }
@@ -232,6 +239,9 @@ impl<T: ScalarColumn> Codec<T> for ScalarCodec<T> {
     const COLUMN_TYPE: ColumnType = T::COLUMN_TYPE;
     fn encode(v: &T) -> Value {
         v.to_value()
+    }
+    fn encode_ref(v: &T) -> ValueRef<'_> {
+        v.to_value_ref()
     }
     fn decode(v: Value) -> Result<T, DecodeError> {
         T::from_value(v)
@@ -293,6 +303,7 @@ pub struct Encoding<T> {
     column_type: ColumnType,
     nullable: bool,
     encode: fn(&T) -> Value,
+    encode_ref: fn(&T) -> ValueRef<'_>,
     decode: fn(Value) -> Result<T, DecodeError>,
 }
 
@@ -313,6 +324,7 @@ impl<T> Encoding<T> {
             column_type: C::COLUMN_TYPE,
             nullable: C::NULLABLE,
             encode: C::encode,
+            encode_ref: C::encode_ref,
             decode: C::decode,
         }
     }

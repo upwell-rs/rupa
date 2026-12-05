@@ -9,7 +9,7 @@ use rupa_core::ir::{ExprNode, Statement, TableRef};
 use rupa_core::prelude::*;
 use rupa_core::{
     CanInsert, CanUpdateColumns, ConflictError, Dialect, MySql, Postgres, ResultError, Row, Sqlite,
-    UniqueKey, Value, excluded,
+    UniqueKey, Value, ValueRef, excluded,
 };
 use rupa_sql::{RenderError, render, render_cached, render_query};
 
@@ -94,13 +94,16 @@ struct NewSetting {
 }
 
 impl Insertable<Setting> for NewSetting {
-    fn insert_values(&self) -> Vec<(&'static str, Value)> {
-        vec![
-            ("stack", Value::Text(self.stack.into())),
-            ("key", Value::Text(self.key.into())),
-            ("value", Value::Text(self.value.into())),
-            ("hits", Value::I64(1)),
+    const INSERT_COLUMNS: &'static [&'static str] = &["stack", "key", "value", "hits"];
+
+    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
+        [
+            ValueRef::Text(self.stack),
+            ValueRef::Text(self.key),
+            ValueRef::Text(self.value),
+            ValueRef::I64(1),
         ]
+        .into_iter()
     }
 }
 
@@ -122,7 +125,9 @@ impl Relation for Undeclared {
 impl CanInsert for Undeclared {}
 
 impl Insertable<Undeclared> for NewSetting {
-    fn insert_values(&self) -> Vec<(&'static str, Value)> {
+    const INSERT_COLUMNS: &'static [&'static str] = <Self as Insertable<Setting>>::INSERT_COLUMNS;
+
+    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
         <Self as Insertable<Setting>>::insert_values(self)
     }
 }
@@ -176,7 +181,10 @@ macro_rules! renamed {
         impl CanUpdateColumns for $name {}
 
         impl Insertable<$name> for NewSetting {
-            fn insert_values(&self) -> Vec<(&'static str, Value)> {
+            const INSERT_COLUMNS: &'static [&'static str] =
+                <Self as Insertable<Setting>>::INSERT_COLUMNS;
+
+            fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
                 <Self as Insertable<Setting>>::insert_values(self)
             }
         }

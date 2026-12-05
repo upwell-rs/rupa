@@ -10,13 +10,13 @@ error[E0277]: this update value does not identify a row (its key is `NoKey`)
 help: the trait `RowKey` is implemented for `Keyed<I>`
   --> $WORKSPACE/crates/rupa-core/src/capability.rs
    |
-   | impl<I: IdValues> RowKey for Keyed<I> {
+   | impl<I: IdValues> RowKey for Keyed<I> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `UpdateBuilder::<E>::one`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |
    | impl<E: Relation> UpdateBuilder<E> {
-   |     /// Updates the row `value` identifies: a full entity, or a patch with an id.
+...
    |     pub fn one<V: Updatable<E>>(mut self, value: &V) -> Self
    |     where
    |         V::Key: RowKey,

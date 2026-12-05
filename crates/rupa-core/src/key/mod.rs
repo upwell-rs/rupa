@@ -134,9 +134,17 @@ pub enum KeyError {
 
 /// The values of `key` for `columns` id columns, borrowed from it.
 fn key_refs<Id, K: IdArg<Id> + ?Sized>(key: &K, columns: usize) -> Result<KeyRefs<'_>, KeyError> {
+    key_refs_with(columns, |writer| key.write_key(writer))
+}
+
+/// The values `write` writes for `columns` id columns, borrowed for `'k`.
+pub(crate) fn key_refs_with<'k>(
+    columns: usize,
+    write: impl FnOnce(&mut KeyWriter<'k>) -> Result<(), KeyError>,
+) -> Result<KeyRefs<'k>, KeyError> {
     let mut writer = KeyWriter::new();
 
-    key.write_key(&mut writer)?;
+    write(&mut writer)?;
 
     if writer.values.len() != columns {
         return Err(KeyError::Arity {

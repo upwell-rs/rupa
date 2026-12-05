@@ -13,7 +13,7 @@ use crate::ir::{ColumnRef, SourceId, TableRef};
 use crate::row::Row;
 use crate::schema::ColumnType;
 use crate::scope::{InJoin, Outer};
-use crate::value::{ScalarColumn, SqlType, Value};
+use crate::value::{ScalarColumn, SqlType, Value, ValueRef};
 
 /// Typed handle to column `T` of entity `E`, with kind `K` ([`Scalar`] or [`JsonKind`]).
 ///
@@ -32,6 +32,7 @@ pub struct Column<E, T, K> {
     column_type: ColumnType,
     nullable: bool,
     encode: fn(&T) -> Value,
+    encode_ref: fn(&T) -> ValueRef<'_>,
     decode: fn(Value) -> Result<T, DecodeError>,
     _p: PhantomData<fn() -> (E, K)>,
 }
@@ -64,6 +65,7 @@ impl<E, T, K> Column<E, T, K> {
             column_type: C::COLUMN_TYPE,
             nullable: C::NULLABLE,
             encode: C::encode,
+            encode_ref: C::encode_ref,
             decode: C::decode,
             _p: PhantomData,
         }
@@ -133,6 +135,7 @@ impl<E, T, K> Column<E, T, K> {
             column_type: self.column_type,
             nullable: self.nullable,
             encode: self.encode,
+            encode_ref: self.encode_ref,
             decode: self.decode,
             _p: PhantomData,
         }
@@ -170,6 +173,7 @@ impl<E, T, K> Column<E, T, K> {
             column_type: self.column_type,
             nullable: self.nullable,
             encode: self.encode,
+            encode_ref: self.encode_ref,
             decode: self.decode,
             _p: PhantomData,
         }
@@ -198,6 +202,12 @@ impl<E, T, K> Column<E, T, K> {
     /// Encodes a field value exactly as the entity stores it.
     pub fn encode(&self, v: &T) -> Value {
         (self.encode)(v)
+    }
+
+    /// Encodes a field value as the entity stores it, borrowed from it
+    /// where the encoding allows ([`Codec::encode_ref`]).
+    pub fn encode_ref<'v>(&self, v: &'v T) -> ValueRef<'v> {
+        (self.encode_ref)(v)
     }
 
     /// Reads and decodes this column from position `index` of `row`.
@@ -252,6 +262,7 @@ impl<E, T, K: KindMarker> Column<E, T, K> {
             column_type: encoding.column_type,
             nullable: encoding.nullable,
             encode: encoding.encode,
+            encode_ref: encoding.encode_ref,
             decode: encoding.decode,
             _p: PhantomData,
         }
