@@ -297,3 +297,86 @@ pub const fn missing_insert_field(
 
     None
 }
+
+/// A write shape's field taken from its entity's field `F`, borrowed: what
+/// the `From<&'a Entity>` conversion of a `from` shape writes for each
+/// field. Not public API.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't be taken from the entity's `{F}` it borrows",
+    label = "taken from the entity's field",
+    note = "a shape converted from a borrowed entity borrows each field (`&'a T`, `&'a str`, `Option<&'a str>`, `Cow<'a, T>`) or copies it; an owned field needs `From<Entity>`, a shape without lifetimes"
+)]
+pub trait Lend<'a, F: ?Sized>: Sized {
+    /// `field`, lent.
+    fn lend(field: &'a F) -> Self;
+}
+
+/// A copy of the field.
+impl<T: Copy> Lend<'_, T> for T {
+    fn lend(field: &T) -> Self {
+        *field
+    }
+}
+
+/// The field, borrowed.
+impl<'a, T> Lend<'a, T> for &'a T {
+    fn lend(field: &'a T) -> Self {
+        field
+    }
+}
+
+/// Text borrowed from a `String` field.
+impl<'a> Lend<'a, String> for &'a str {
+    fn lend(field: &'a String) -> Self {
+        field
+    }
+}
+
+/// Bytes borrowed from a `Vec<u8>` field.
+impl<'a> Lend<'a, Vec<u8>> for &'a [u8] {
+    fn lend(field: &'a Vec<u8>) -> Self {
+        field
+    }
+}
+
+/// A nullable field, borrowed.
+impl<'a, T> Lend<'a, Option<T>> for Option<&'a T> {
+    fn lend(field: &'a Option<T>) -> Self {
+        field.as_ref()
+    }
+}
+
+/// Nullable text borrowed from an `Option<String>` field.
+impl<'a> Lend<'a, Option<String>> for Option<&'a str> {
+    fn lend(field: &'a Option<String>) -> Self {
+        field.as_deref()
+    }
+}
+
+/// Nullable bytes borrowed from an `Option<Vec<u8>>` field.
+impl<'a> Lend<'a, Option<Vec<u8>>> for Option<&'a [u8]> {
+    fn lend(field: &'a Option<Vec<u8>>) -> Self {
+        field.as_deref()
+    }
+}
+
+/// The field, borrowed into a `Cow`.
+impl<'a, T: Clone> Lend<'a, T> for Cow<'a, T> {
+    fn lend(field: &'a T) -> Self {
+        Cow::Borrowed(field)
+    }
+}
+
+/// Text borrowed from a `String` field into a `Cow`.
+impl<'a> Lend<'a, String> for Cow<'a, str> {
+    fn lend(field: &'a String) -> Self {
+        Cow::Borrowed(field)
+    }
+}
+
+/// Bytes borrowed from a `Vec<u8>` field into a `Cow`.
+impl<'a> Lend<'a, Vec<u8>> for Cow<'a, [u8]> {
+    fn lend(field: &'a Vec<u8>) -> Self {
+        Cow::Borrowed(field)
+    }
+}

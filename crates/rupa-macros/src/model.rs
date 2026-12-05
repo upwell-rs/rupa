@@ -357,22 +357,37 @@ pub fn column_path(entity: &TokenStream, field: &Ident) -> TokenStream {
 }
 
 /// Reads `#[<name>(entity = Path)]`, used by the write-shape derives on companion structs.
-pub fn companion_entity(input: &DeriveInput, name: &str) -> syn::Result<Option<Path>> {
-    let mut entity = None;
+/// A write shape's `#[insertable(..)]` or `#[updatable(..)]`: the entity it
+/// writes, and `from` when it converts from that entity.
+pub struct Companion {
+    pub entity: Option<Path>,
+    pub from: Option<Ident>,
+}
+
+pub fn companion(input: &DeriveInput, name: &str) -> syn::Result<Companion> {
+    let mut companion = Companion {
+        entity: None,
+        from: None,
+    };
     for attr in &input.attrs {
         if attr.path().is_ident(name) {
             attr.parse_nested_meta(|m| {
                 if m.path.is_ident("entity") {
-                    entity = Some(m.value()?.parse()?);
+                    companion.entity = Some(m.value()?.parse()?);
+                    Ok(())
+                } else if m.path.is_ident("from") {
+                    companion.from = m.path.get_ident().cloned();
                     Ok(())
                 } else {
-                    Err(m.error(format!("unknown `{name}` option; expected `entity = Type`")))
+                    Err(m.error(format!(
+                        "unknown `{name}` option; expected `entity = Type` or `from`"
+                    )))
                 }
             })?;
         }
     }
 
-    Ok(entity)
+    Ok(companion)
 }
 
 pub fn reject_column_attrs(fields: &[Field], what: &str) -> syn::Result<()> {

@@ -1,6 +1,7 @@
 //! Write shapes and filters over borrowed fields: `&'a T`, `Cow<'a, T>`,
 //! `Option<&'a T>`. Each has its column kind and writes the same values as
-//! the owned field, lent instead of copied.
+//! the owned field, lent instead of copied. With `from`, a shape converts
+//! from its entity: borrowed from `&'a User`, or moved from a `User`.
 
 use std::borrow::Cow;
 
@@ -36,7 +37,7 @@ struct Handle {
 
 /// Every field borrowed: a reference, a `Cow`, an optional reference.
 #[derive(Insertable)]
-#[insertable(entity = User)]
+#[insertable(entity = User, from)]
 struct NewUser<'a> {
     id: &'a i64,
     email: &'a str,
@@ -47,7 +48,7 @@ struct NewUser<'a> {
 
 /// A patch borrowing what it sets, with a nullable column it may clear.
 #[derive(Updatable)]
-#[updatable(entity = User)]
+#[updatable(entity = User, from)]
 struct Rename<'a> {
     #[id]
     id: i64,
@@ -62,6 +63,14 @@ struct Retitle<'a> {
     #[id]
     name: &'a str,
     title: Option<&'a str>,
+}
+
+/// An owned shape, moved out of an owned entity.
+#[derive(Debug, PartialEq, Insertable)]
+#[insertable(entity = Handle, from)]
+struct NewHandle {
+    name: String,
+    title: String,
 }
 
 /// A filter comparing borrowed text, required and optional.
@@ -181,5 +190,38 @@ fn a_borrowed_filter_compares_like_owned_text() {
     assert_eq!(
         without.condition().into_node(),
         User::EMAIL.eq("ada@example.com").into_node()
+    );
+}
+
+#[test]
+fn a_from_shape_borrows_its_entity_or_takes_it() {
+    let user = User {
+        nickname: Some("ada".into()),
+        ..user()
+    };
+
+    let shape = NewUser::from(&user);
+    let patch = Rename::from(&user);
+    let handle = NewHandle::from(Handle {
+        name: "main".into(),
+        title: "Main".into(),
+    });
+
+    assert!(std::ptr::eq(shape.email, user.email.as_str()));
+    assert_eq!(
+        shape.insert_values().collect::<Vec<_>>(),
+        user.insert_values().collect::<Vec<_>>()
+    );
+    assert_eq!(patch.id, 7);
+    assert!(
+        matches!(patch.email, Some(Cow::Borrowed(email)) if std::ptr::eq(email, user.email.as_str()))
+    );
+    assert_eq!(patch.nickname, Some(Some("ada")));
+    assert_eq!(
+        handle,
+        NewHandle {
+            name: "main".into(),
+            title: "Main".into(),
+        }
     );
 }
