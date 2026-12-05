@@ -3,8 +3,10 @@
 //! - `#[derive(Entity)]`: table mapping (`Entity`, `FromRow`), and the
 //!   capabilities named in `#[entity(..)]`. No read-by-id or write surface
 //!   without them.
-//! - `#[derive(Insertable)]`, `#[derive(Updatable)]`: write shapes, one trait
-//!   impl each. Inserting needs a shape and the entity's `insert` capability.
+//!   `insert` and `update` also make the entity its own whole-row write shape.
+//! - `#[derive(Insertable)]`, `#[derive(Updatable)]`: separate write shapes,
+//!   one trait impl each. Inserting needs a shape and the entity's `insert`
+//!   capability.
 //!
 //! - `table!`: a typed table snapshot with no row type (`Relation`).
 //!
@@ -54,7 +56,7 @@ fn run(
 /// ```
 ///
 /// - `#[entity(table = "..", schema = "..")]`: the table is required, never inferred.
-/// - `#[entity(get, insert, update_columns, delete)]`: the entity
+/// - `#[entity(get, insert, update, update_columns, delete)]`: the entity
 ///   capabilities, each a flag implementing one marker trait on the entity
 ///   (table below). Without them the entity can be selected, but not
 ///   fetched by id or written.
@@ -76,13 +78,15 @@ fn run(
 /// | declared | means |
 /// |---|---|
 /// | `#[entity(get)]` (`CanGet`) | rows may be fetched by id: `get::<E>(&id)`, `#[query(get)]` |
-/// | `#[entity(insert)]` (`CanInsert`) | the table may be inserted into, through any `Insertable<E>` shape: `insert::<E>()`, upserts, `#[query(insert)]`, `#[query(upsert)]` |
+/// | `#[entity(insert)]` (`CanInsert`) | the table may be inserted into, through any `Insertable<E>` shape: `insert::<E>()`, upserts, `#[query(insert)]`, `#[query(upsert)]`; and `E` is an insert shape for itself: whole rows, id included unless generated |
+/// | `#[entity(update)]` | `E` is an update shape for itself: whole rows written back by id (`update::<E>().one(&row)`, `#[query(update)]`) |
 /// | `#[entity(update_columns)]` (`CanUpdateColumns`) | columns may be set without a shape: `update::<E>().set(..)` / `.set_expr(..)`, an upsert's `do_update` / `do_update_set` |
 /// | `#[entity(delete)]` (`CanDelete`) | rows may be deleted: by id, by entity value or filtered; `#[query(delete)]` |
 /// | `#[derive(Insertable)]` + `#[insertable(entity = E)]` | the struct is an insert shape for `E` |
-/// | `#[derive(Insertable)]` on `E` | `E` is an insert shape for itself: whole rows, id included unless generated |
 /// | `#[derive(Updatable)]` + `#[updatable(entity = E)]` | the struct is a patch for `E`: by its `#[id]` fields, or applied to a filter |
-/// | `#[derive(Updatable)]` on `E` | `E` is an update shape for itself: whole rows written back by id |
+///
+/// `#[derive(Insertable)]` or `#[derive(Updatable)]` on the entity itself is
+/// refused: its own shapes are the `insert` and `update` flags.
 ///
 /// Inserting needs both a shape and `insert`. Updating through a shape
 /// (`update::<E>().one(&patch)`, `.apply(&patch)`, `#[query(update)]`) needs
@@ -95,8 +99,8 @@ pub fn derive_entity(input: TokenStream) -> TokenStream {
 /// An insert shape. On a struct with `#[insertable(entity = E)]`:
 /// `impl Insertable<E> for Self`, checking that each field exists on `E` with
 /// the same type, and that every non-nullable, non-generated field of `E` is
-/// present. On an entity: `impl Insertable<Self> for Self`, the whole row
-/// (generated columns skipped).
+/// present. An entity is not derived: `#[entity(insert)]` makes it an insert
+/// shape for itself (the whole row, generated columns skipped).
 ///
 /// A shape does not make the table writable: inserting through it also needs
 /// `#[entity(insert)]` on `E`.
@@ -108,8 +112,8 @@ pub fn derive_insertable(input: TokenStream) -> TokenStream {
 /// An update shape. On a patch struct with `#[updatable(entity = E)]`:
 /// `impl Updatable<E> for Self`. Patch fields are `Option<_>` (`None` =
 /// unchanged); an `#[id]` field makes the patch target one row, without one
-/// it applies to a filter. On an entity: `impl Updatable<Self> for Self`, the
-/// whole row written back by id.
+/// it applies to a filter. An entity is not derived: `#[entity(update)]`
+/// makes it an update shape for itself (the whole row written back by id).
 ///
 /// Updating through a shape needs no entity capability; setting columns
 /// without one (`set`, `set_expr`) needs `#[entity(update_columns)]`.
@@ -563,7 +567,7 @@ pub fn on(input: TokenStream) -> TokenStream {
 ///
 /// With `as Row` the macro instead emits a struct `Row` with the fields (at
 /// the table's visibility), the `Entity` derive with every capability,
-/// the `Insertable` and `Updatable` derives on the row itself, and
+/// so the row is its own whole-row insert and update shape, and
 /// `type Marker = Row;`: one type, with selects,
 /// `get` and keyed writes. Use it to read rows in a data-shifting migration;
 /// plain snapshots stay a zero-sized marker. It needs at least one `#[id]`;

@@ -14,7 +14,7 @@ mod upsert;
 use rupa::prelude::*;
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", insert)]
 pub struct User {
     #[id]

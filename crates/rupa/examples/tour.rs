@@ -30,8 +30,8 @@ struct Prefs {
 /// Each entity capability is opted into: rows can be fetched by id, inserted
 /// and deleted. Writes go through the shapes below; `Updatable` on the
 /// entity itself also lets a whole row be written back by id.
-#[derive(Debug, Clone, PartialEq, Entity, Updatable)]
-#[entity(table = "users", schema = "app", get, insert, delete)]
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "users", schema = "app", get, insert, delete, update)]
 struct User {
     #[id(generated)] // the database assigns it; inserts leave it out
     id: i64,

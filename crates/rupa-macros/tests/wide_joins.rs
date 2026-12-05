@@ -6,7 +6,7 @@ use rupa::prelude::*;
 use rupa_driver_memory::MemoryDb;
 
 /// The first link of the chain.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "l0", insert)]
 pub struct L0 {
     #[id]
@@ -16,7 +16,7 @@ pub struct L0 {
 macro_rules! links {
     ($($link:ident $table:literal -> $prev:ident;)+) => {$(
         /// A link holding a reference to the previous one.
-        #[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+        #[derive(Debug, Clone, PartialEq, Entity)]
         #[entity(table = $table, insert)]
         pub struct $link {
             #[id]

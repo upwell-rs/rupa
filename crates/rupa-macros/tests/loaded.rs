@@ -10,7 +10,7 @@ use rupa::prelude::*;
 use rupa::{LoadError, Postgres, ResultError, Sqlite, Value};
 use rupa_driver_memory::MemoryDb;
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", insert)]
 pub struct User {
     #[id]
@@ -18,7 +18,7 @@ pub struct User {
     name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "posts", insert)]
 pub struct Post {
     #[id]
@@ -30,7 +30,7 @@ pub struct Post {
     title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "comments", insert)]
 pub struct Comment {
     #[id]
@@ -40,7 +40,7 @@ pub struct Comment {
     body: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "profiles", insert)]
 pub struct Profile {
     #[id]
@@ -50,7 +50,7 @@ pub struct Profile {
     bio: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "items", insert)]
 pub struct Item {
     #[id]
@@ -59,7 +59,7 @@ pub struct Item {
     key: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(
     table = "revisions",
     insert,

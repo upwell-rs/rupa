@@ -76,7 +76,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         }
     });
     let key_items = key_relations.iter().map(|key| &key.items);
-    let capabilities = capabilities.impls(&ms, ident);
+    let capabilities = capabilities.impls(&ms, ident, &fields);
 
     Ok(quote! {
         #(#relations)*

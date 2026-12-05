@@ -21,7 +21,7 @@ GRANT SELECT, INSERT ON rls.docs TO app_user;
 INSERT INTO rls.docs (tenant_id, title) VALUES (1, 'a1'), (2, 'b1');
 "#;
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "docs", schema = "rls", insert)]
 pub struct Doc {
     #[id]

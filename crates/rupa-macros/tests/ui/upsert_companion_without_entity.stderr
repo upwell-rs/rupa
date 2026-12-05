@@ -13,7 +13,7 @@ help: the trait `Relation` is not implemented for `NewNote`
 help: the trait `Relation` is implemented for `Note`
   --> tests/ui/upsert_companion_without_entity.rs:4:17
    |
- 4 | #[derive(Debug, Entity, Insertable, Updatable)]
+ 4 | #[derive(Debug, Entity)]
    |                 ^^^^^^
    = note: required for `NewNote` to implement `rupa::rupa_core::builder::UpsertEntity`
 note: required by a bound in `rupa::__macro_support::upsert_entity`
@@ -38,7 +38,7 @@ help: the trait `CanInsert` is not implemented for `NewNote`
 help: the trait `CanInsert` is implemented for `Note`
   --> tests/ui/upsert_companion_without_entity.rs:5:28
    |
- 5 | #[entity(table = "t", get, insert)]
+ 5 | #[entity(table = "t", get, insert, update)]
    |                            ^^^^^^
 note: required by a bound in `insert`
   --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs

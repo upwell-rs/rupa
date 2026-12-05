@@ -10,8 +10,8 @@ error: `delete` is given twice
 6 | #[entity(table = "b", delete, delete)]
   |                               ^^^^^^
 
-error: unknown `entity` option; expected `table = ".."`, `schema = ".."`, `unique_keys(..)`, `foreign_key(..)` or a capability: `get`, `insert`, `update_columns`, `delete`
+error: unknown `entity` option; expected `table = ".."`, `schema = ".."`, `unique_keys(..)`, `foreign_key(..)` or a capability: `get`, `insert`, `update`, `update_columns`, `delete`
  --> tests/ui/entity_capability_misuse.rs:9:23
   |
-9 | #[entity(table = "c", update)]
-  |                       ^^^^^^
+9 | #[entity(table = "c", insert_rows)]
+  |                       ^^^^^^^^^^^

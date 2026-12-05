@@ -11,7 +11,7 @@ help: the trait `Updatable<_>` is not implemented for `Note`
    |
  6 | pub struct Note { #[id(generated)] id: i64, title: String }
    | ^^^^^^^^^^^^^^^
-   = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or on `_` to write whole rows back by id
+   = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
 note: required by a bound in `UpdateBuilder::<E>::one`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |
@@ -31,5 +31,5 @@ help: the trait `Updatable<_>` is not implemented for `Note`
   |
 6 | pub struct Note { #[id(generated)] id: i64, title: String }
   | ^^^^^^^^^^^^^^^
-  = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or on `_` to write whole rows back by id
+  = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
   = note: this error originates in the attribute macro `repository` (in Nightly builds, run with -Z macro-backtrace for more info)

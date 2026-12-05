@@ -5,7 +5,7 @@
 use rupa::DbConfig;
 use rupa::prelude::*;
 
-#[derive(Debug, Clone, Entity, Insertable)]
+#[derive(Debug, Clone, Entity)]
 #[entity(table = "notes", insert)]
 struct Note {
     #[id]

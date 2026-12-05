@@ -17,8 +17,8 @@ pub struct Prefs {
 
 /// The benchmarked entity: a generated id, text, a nullable column, a flag
 /// and a JSON column.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
-#[entity(table = "users", get, insert, delete)]
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "users", get, insert, delete, update)]
 pub struct User {
     #[id(generated)]
     pub id: i64,

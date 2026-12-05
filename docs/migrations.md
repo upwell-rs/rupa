@@ -294,8 +294,8 @@ update::<Accounts>().one(&AccountRow { nick: Some("anon".into()), ..row })
 ```
 
 The macro then emits a struct `AccountRow` with the fields, the derives
-`Entity` with every capability (`get`, `insert`, `update_columns`, `delete`), the
-`Insertable` and `Updatable` derives on the row itself, the field
+`Entity` with every capability (`get`, `insert`, `update`, `update_columns`,
+`delete`), so the row is its own whole-row insert and update shape, the field
 attributes and docs, and `type Accounts = AccountRow;`. Other derives are the
 row's to choose: a `#[derive(..)]` on the table (`Debug`, `Clone`, `Serialize`,
 ..) is forwarded to the row, and the plain form refuses one.

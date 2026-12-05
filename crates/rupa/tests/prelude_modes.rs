@@ -18,7 +18,7 @@ use rupa::fetch::Stream;
 use rupa::prelude::*;
 use rupa::{Dialect, DialectId, SecurityContext, Supports};
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "notes", insert)]
 struct Note {
     #[id]

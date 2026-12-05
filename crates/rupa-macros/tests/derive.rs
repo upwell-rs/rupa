@@ -13,8 +13,8 @@ struct Prefs {
     theme: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
-#[entity(table = "users", schema = "app", get, insert, delete)]
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "users", schema = "app", get, insert, delete, update)]
 struct User {
     #[id(generated)]
     id: i64,

@@ -5,7 +5,7 @@ use rupa::migrate::Plan;
 use rupa::migrate::schema::Table;
 
 /// A shelf, keyed by its stack and its own key.
-#[derive(Debug, Clone, PartialEq, rupa::Entity, rupa::Insertable)]
+#[derive(Debug, Clone, PartialEq, rupa::Entity)]
 #[entity(table = "shelves", get, insert)]
 pub struct Shelf {
     #[id]
@@ -16,7 +16,7 @@ pub struct Shelf {
 }
 
 /// A slot on a shelf, which references the shelf by both parts of its key.
-#[derive(Debug, Clone, PartialEq, rupa::Entity, rupa::Insertable)]
+#[derive(Debug, Clone, PartialEq, rupa::Entity)]
 #[entity(
     table = "slots",
     foreign_key(fields = (shelf_stack, shelf_key), references = Shelf, relation = shelf),

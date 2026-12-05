@@ -1,7 +1,7 @@
 use rupa::prelude::*;
 #[allow(unused_imports)]
 use rupa::DatabaseError;
-#[derive(Debug, Entity, Insertable)]
+#[derive(Debug, Entity)]
 #[entity(table = "t", get, insert)]
 pub struct Note { #[id(generated)] id: i64, title: String }
 pub struct NotInsertable { pub title: String }

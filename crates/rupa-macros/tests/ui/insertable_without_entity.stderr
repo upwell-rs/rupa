@@ -1,0 +1,5 @@
+error: `#[derive(Insertable)]` needs the entity it writes: add `#[insertable(entity = MyEntity)]`
+ --> tests/ui/insertable_without_entity.rs:6:8
+  |
+6 | struct NewUser { email: String }
+  |        ^^^^^^^

@@ -1,6 +1,6 @@
 use rupa::prelude::*;
-#[derive(Entity, Updatable)]
-#[entity(table = "t")]
+#[derive(Entity)]
+#[entity(table = "t", update)]
 struct Entry { #[id] stack: String, #[id] key: String, value: String }
 
 #[derive(Updatable)]

@@ -6,17 +6,17 @@ error[E0277]: `NotInsertable` is not an insert shape for `_`
 12 |     fn create(&self, n: &NotInsertable) -> Result<u64, DatabaseError>;
    |                      ^ unsatisfied trait bound
    |
-help: the trait `rupa::Insertable<_>` is not implemented for `NotInsertable`
+help: the trait `Insertable<_>` is not implemented for `NotInsertable`
   --> tests/ui/crud_value_not_insertable.rs:7:1
    |
  7 | pub struct NotInsertable { pub title: String }
    | ^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: derive `Insertable` on an input struct with `#[insertable(entity = _)]`, or on `_` to insert whole rows
-help: the trait `rupa::Insertable<Note>` is implemented for `Note`
-  --> tests/ui/crud_value_not_insertable.rs:4:25
+   = note: derive `Insertable` on an input struct with `#[insertable(entity = _)]`, or add `insert` to `_`'s `#[entity(..)]` to insert whole rows
+help: the trait `Insertable<Note>` is implemented for `Note`
+  --> tests/ui/crud_value_not_insertable.rs:5:28
    |
- 4 | #[derive(Debug, Entity, Insertable)]
-   |                         ^^^^^^^^^^
+ 5 | #[entity(table = "t", get, insert)]
+   |                            ^^^^^^
 note: required by a bound in `InsertBuilder::<E>::value`
   --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
    |
@@ -24,20 +24,19 @@ note: required by a bound in `InsertBuilder::<E>::value`
    |     /// Inserts `value`.
    |     pub fn value<V: Insertable<E>>(self, value: &V) -> InsertRows<E, V> {
    |                     ^^^^^^^^^^^^^ required by this bound in `InsertBuilder::<E>::value`
-   = note: this error originates in the derive macro `Insertable` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0599]: the method `build` exists for struct `InsertRows<_, NotInsertable>`, but its trait bounds were not satisfied
   --> tests/ui/crud_value_not_insertable.rs:12:44
    |
  7 | pub struct NotInsertable { pub title: String }
-   | ------------------------ doesn't satisfy `NotInsertable: rupa::Insertable<_>`
+   | ------------------------ doesn't satisfy `NotInsertable: Insertable<_>`
 ...
 12 |     fn create(&self, n: &NotInsertable) -> Result<u64, DatabaseError>;
    |                                            ^^^^^^ method cannot be called on `InsertRows<_, NotInsertable>` due to unsatisfied trait bounds
    |
    = note: the following trait bounds were not satisfied:
-           `NotInsertable: rupa::Insertable<_>`
-note: the trait `rupa::Insertable` must be implemented
+           `NotInsertable: Insertable<_>`
+note: the trait `Insertable` must be implemented
   --> $WORKSPACE/crates/rupa-core/src/capability.rs
    |
    | pub trait Insertable<E: Relation> {

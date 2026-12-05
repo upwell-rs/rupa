@@ -1,0 +1,5 @@
+error: `update` is a flag and takes no value
+ --> tests/ui/entity_update_takes_no_value.rs:3:27
+  |
+3 | #[entity(table = "users", update(columns))]
+  |                           ^^^^^^

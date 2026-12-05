@@ -1,0 +1,5 @@
+error: an entity is its own insert shape through the `insert` flag, not `#[derive(Insertable)]`: write `#[entity(.., insert)]` and drop `Insertable` from the derive
+ --> tests/ui/insertable_on_entity.rs:4:8
+  |
+4 | struct User { #[id] id: i64, email: String }
+  |        ^^^^
