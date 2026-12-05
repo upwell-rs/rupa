@@ -1,11 +1,13 @@
 //! The built-in [`IdArg`] implementations.
 //!
 //! Coherence: the blanket `T: IdArg<T>` covers every [`ScalarColumn`]. The
-//! other impls are for `str`, `[u8]`, references to them, owned `String` and
-//! `Vec<u8>` keys of bounded ids, and tuples. None of those can be a
-//! `ScalarColumn`: `str` and `[u8]` are unsized, and no crate but this one
-//! may implement `ScalarColumn` for `&str`, `&[u8]` or a tuple, which it does
-//! not.
+//! other impls are for `str`, `[u8]`, references to them, `Cow`s of keys,
+//! owned `String` and `Vec<u8>` keys of bounded ids, and tuples. None of
+//! those can be a `ScalarColumn`: `str` and `[u8]` are unsized, and no
+//! crate but this one may implement `ScalarColumn` for `&str`, `&[u8]`, a
+//! `Cow` or a tuple, which it does not.
+
+use std::borrow::Cow;
 
 use super::{IdArg, KeyError, KeyWriter};
 use crate::binary::VarBinary;
@@ -122,6 +124,17 @@ where
 {
     fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
         <[u8] as IdArg<Id>>::write_key(self, key)
+    }
+}
+
+/// A key borrowed or owned: `Cow<str>` for a `String` id, a write shape's
+/// `Cow` `#[id]` field.
+impl<Id, B> IdArg<Id> for Cow<'_, B>
+where
+    B: ToOwned + IdArg<Id> + ?Sized,
+{
+    fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
+        B::write_key(self, key)
     }
 }
 

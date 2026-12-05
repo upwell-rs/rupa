@@ -102,6 +102,12 @@ pub fn derive_entity(input: TokenStream) -> TokenStream {
 /// present. An entity is not derived: `#[entity(insert)]` makes it an insert
 /// shape for itself (the whole row, generated columns skipped).
 ///
+/// A field may borrow what it writes, so the struct may take lifetimes:
+/// `&'a T` or `Cow<'a, T>` for a `T` field, `&'a str` or `Cow<'a, str>` for
+/// `String`, `&'a [u8]` or `Cow<'a, [u8]>` for `Vec<u8>`, and `Option<&'a T>`
+/// (or `&'a str`, `&'a [u8]`) for a nullable one. Values are lent to the
+/// statement, not copied. Type and const parameters are refused.
+///
 /// A shape does not make the table writable: inserting through it also needs
 /// `#[entity(insert)]` on `E`.
 #[proc_macro_derive(Insertable, attributes(insertable, id, column, rupa))]
@@ -114,6 +120,11 @@ pub fn derive_insertable(input: TokenStream) -> TokenStream {
 /// unchanged); an `#[id]` field makes the patch target one row, without one
 /// it applies to a filter. An entity is not derived: `#[entity(update)]`
 /// makes it an update shape for itself (the whole row written back by id).
+///
+/// Fields may borrow, as for `Insertable`: `Option<&'a str>` sets a `String`
+/// column, `Option<Option<&'a str>>` sets or clears an `Option<String>` one,
+/// and an `#[id]` field may borrow its id too (`&'a str` for a `String`
+/// id). Type and const parameters are refused.
 ///
 /// Updating through a shape needs no entity capability; setting columns
 /// without one (`set`, `set_expr`) needs `#[entity(update_columns)]`.
@@ -348,7 +359,9 @@ pub fn repository(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   operator: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `like`, `ilike`,
 ///   `is_in` (with `empty = absent`, the default, or `empty = match_none`),
 ///   `is_null` (an `Option<bool>`), `with = path::to::fn` or `flatten`.
-///   The value's type must match its column's.
+///   The value's type must match its column's; a borrowed field (`&'a str`,
+///   `Cow<'a, str>`, `&'a T`) compares as what it borrows, so the filter may
+///   take lifetimes. Type and const parameters are refused.
 /// - The conditions of the set fields are ANDed; a filter with none set is
 ///   no condition (`TRUE`).
 /// - It implements `Filter` and `IntoExpr<bool>` (as does `&Self`), so it

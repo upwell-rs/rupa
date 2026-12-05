@@ -263,10 +263,11 @@ fn shape_entity(input: &DeriveInput, derive: &str, attr: &str, flag: &str) -> sy
 /// An insert shape for the entity named by `#[insertable(entity = E)]`.
 pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
     let entity = shape_entity(&input, "Insertable", "insertable", "insert")?;
-    model::reject_generics(&input, "Insertable")?;
+    model::lifetimes_only(&input, "Insertable")?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Insertable")?;
     let ident = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
     model::reject_column_attrs(&fields, "Insertable")?;
     if let Some(f) = fields.iter().find(|f| f.id) {
@@ -286,7 +287,7 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
     let names = fields.iter().map(|f| &f.name);
 
     Ok(quote! {
-        impl #ms::Insertable<#entity> for #ident {
+        impl #impl_generics #ms::Insertable<#entity> for #ident #ty_generics #where_clause {
             const INSERT_COLUMNS: &'static [&'static str] = &[#(#columns),*];
 
             fn insert_values(&self) -> impl ::core::iter::Iterator<Item = #ms::ValueRef<'_>> {
@@ -306,10 +307,11 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
 /// A patch for the entity named by `#[updatable(entity = E)]`.
 pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
     let entity = shape_entity(&input, "Updatable", "updatable", "update")?;
-    model::reject_generics(&input, "Updatable")?;
+    model::lifetimes_only(&input, "Updatable")?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Updatable")?;
     let ident = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
     model::reject_column_attrs(&fields, "Updatable")?;
     let target = quote!(#entity);
@@ -363,7 +365,7 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
     };
 
     Ok(quote! {
-        impl #ms::Updatable<#entity> for #ident {
+        impl #impl_generics #ms::Updatable<#entity> for #ident #ty_generics #where_clause {
             const SET_COLUMNS: &'static [&'static str] = &[#(#columns),*];
 
             type Key = #key_ty;
@@ -381,7 +383,7 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
 
         const _: () = {
             #[allow(dead_code)]
-            fn __rupa_check_fields() {
+            fn __rupa_check_fields #impl_generics () #where_clause {
                 #(#checks)*
             }
             #id_assert

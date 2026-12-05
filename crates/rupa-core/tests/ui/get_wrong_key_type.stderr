@@ -44,8 +44,8 @@ error[E0277]: `i32` is not a key for an id of type `i64`
             `(KA, KB)` implements `IdArg<(A, B)>`
             `(KA, KB, KC)` implements `IdArg<(A, B, C)>`
             `(KA, KB, KC, KD)` implements `IdArg<(A, B, C, D)>`
+            `Cow<'_, B>` implements `IdArg<Id>`
             `String` implements `IdArg<rupa_core::VarChar<N>>`
-            `Vec<u8>` implements `IdArg<[u8; N]>`
           and $N others
 note: required by a bound in `DeleteBuilder::<E>::by_id`
  --> src/builder/delete.rs
