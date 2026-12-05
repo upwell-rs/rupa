@@ -4,10 +4,11 @@
 use std::num::NonZeroUsize;
 use std::sync::MutexGuard;
 
+use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
-use rupa_core::sync::Portal;
+use rupa_core::sync::{Portal, begin_snapshot};
 use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use rusqlite::fallible_streaming_iterator::FallibleStreamingIterator;
@@ -15,25 +16,33 @@ use rusqlite::{CachedStatement, Connection, Rows};
 use self_cell::{MutBorrow, self_cell};
 
 use crate::value::{Param, from_sql};
-use crate::{SqliteError, SqliteExecutor};
+use crate::{SqliteError, SqliteExecutor, SqliteTx, run};
 
 self_cell!(
-    /// A prepared statement from the connection's cache, which borrows the
-    /// connection from the lock guard owned with it.
-    struct Prepared<'c> {
+    /// The connection's lock guard, and the running statement that borrows
+    /// the connection from it. Dropping it resets the statement, then
+    /// returns it to the cache, then releases the lock.
+    struct Held<'c> {
         owner: MutexGuard<'c, Connection>,
 
-        #[covariant]
-        dependent: CachedStatement,
+        #[not_covariant]
+        dependent: Running,
     }
 );
 
+/// A running statement, and the connection it runs on: SQLite steps
+/// another statement on the same connection while it is open, which is
+/// how the statements loading `#[loaded]` fields run beside its rows.
+struct Running<'conn> {
+    conn: &'conn Connection,
+    rows: Stepping<'conn>,
+}
+
 self_cell!(
-    /// The rows of a running statement, which borrow the statement mutably
-    /// from the [`Prepared`] owned with them. Dropping them resets the
-    /// statement, then returns it to the cache, then releases the lock.
-    struct Stepping<'c> {
-        owner: MutBorrow<Prepared<'c>>,
+    /// The rows of a running statement, which borrow the statement from the
+    /// connection's cache mutably.
+    struct Stepping<'conn> {
+        owner: MutBorrow<CachedStatement<'conn>>,
 
         #[covariant]
         dependent: Rows,
@@ -54,31 +63,69 @@ self_cell!(
 /// The row it lends is SQLite's current row itself: a column is decoded
 /// straight from SQLite's buffer when it is read, without an intermediate
 /// copy.
+///
+/// It runs the statements loading `#[loaded]` fields beside its rows on
+/// the same connection, stepping both at once
+/// ([`run_beside`](RowCursor::run_beside)). Opened for them outside a
+/// transaction ([`snapshot_cursor`](Portal::snapshot_cursor)), it owns a
+/// deferred `BEGIN`, rolled back once it is dropped: a read-only snapshot
+/// its statements share.
 pub struct SqliteCursor<'c> {
-    rows: Stepping<'c>,
+    exec: &'c SqliteExecutor,
+    held: Held<'c>,
     _reading: Reading<'c>,
+    _snapshot: Option<SqliteTx<'c>>,
 }
 
 impl RowCursor for SqliteCursor<'_> {
     type Error = SqliteError;
 
     fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, SqliteError>> {
-        if let Err(e) = self.rows.with_dependent_mut(|_, rows| rows.advance()) {
+        let advanced = self.held.with_dependent_mut(|_, running| {
+            running.rows.with_dependent_mut(|_, rows| rows.advance())
+        });
+
+        if let Err(e) = advanced {
             return Some(Err(e.into()));
         }
 
-        self.rows.borrow_dependent().get()?;
+        self.held
+            .with_dependent(|_, running| running.rows.borrow_dependent().get().is_some())
+            .then_some(Ok(&self.held as &dyn rupa_core::Row))
+    }
 
-        Some(Ok(&self.rows))
+    fn run_beside(
+        &mut self,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Option<Result<Outcome, SqliteError>> {
+        let ran = rupa_sql::render_cached(statement, &self.exec.dialect)
+            .map_err(SqliteError::from)
+            .and_then(|rendered| {
+                self.held.with_dependent(|_, running| {
+                    run(
+                        running.conn,
+                        &rendered.sql,
+                        rendered.params.iter().map(Param),
+                        expect,
+                    )
+                })
+            });
+
+        Some(ran)
     }
 }
 
 /// The current row; only lent while there is one.
-impl rupa_core::Row for Stepping<'_> {
+impl rupa_core::Row for Held<'_> {
     fn len(&self) -> usize {
-        self.borrow_dependent()
-            .get()
-            .map_or(0, |row| row.as_ref().column_count())
+        self.with_dependent(|_, running| {
+            running
+                .rows
+                .borrow_dependent()
+                .get()
+                .map_or(0, |row| row.as_ref().column_count())
+        })
     }
 
     fn get(&self, index: usize, ty: SqlType) -> Result<Value, RowError> {
@@ -86,10 +133,17 @@ impl rupa_core::Row for Stepping<'_> {
             index,
             len: self.len(),
         };
-        let row = self.borrow_dependent().get().ok_or_else(out_of_range)?;
-        let value = row.get_ref(index).map_err(|_| out_of_range())?;
 
-        from_sql(value, ty, index)
+        self.with_dependent(|_, running| {
+            let row = running
+                .rows
+                .borrow_dependent()
+                .get()
+                .ok_or_else(out_of_range)?;
+            let value = row.get_ref(index).map_err(|_| out_of_range())?;
+
+            from_sql(value, ty, index)
+        })
     }
 }
 
@@ -116,18 +170,37 @@ impl Portal for SqliteExecutor {
         self.clean_on(&conn)?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let prepared = Prepared::try_new(conn, |conn| conn.prepare_cached(&rendered.sql))?;
-        let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
-            let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
+        let held = Held::try_new(conn, |conn| {
+            let prepared = conn.prepare_cached(&rendered.sql)?;
+            let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
+                let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
 
-            prepared
-                .borrow_mut()
-                .with_dependent_mut(|_, statement| statement.query(params))
+                prepared.borrow_mut().query(params)
+            })?;
+
+            Ok::<_, rusqlite::Error>(Running { conn, rows })
         })?;
 
         Ok(SqliteCursor {
-            rows,
+            exec: self,
+            held,
             _reading: reading,
+            _snapshot: None,
+        })
+    }
+
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<SqliteCursor<'c>, SqliteError> {
+        let snapshot = begin_snapshot(self)?;
+        let cursor = self.cursor(statement, expect, batch)?;
+
+        Ok(SqliteCursor {
+            _snapshot: snapshot,
+            ..cursor
         })
     }
 }

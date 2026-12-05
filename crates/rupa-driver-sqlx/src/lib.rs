@@ -104,6 +104,7 @@ use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{Dialect, DynPortal, RowError, SqlType, Value};
+use rupa_sql::CachedSql;
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 use sqlx::{Arguments as _, Connection as _};
 
@@ -535,6 +536,17 @@ impl<DB: Backend> SqlxExecutor<DB> {
         expect: Expect,
     ) -> Result<Outcome, SqlxError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
+
+        self.run_rendered(conn, rendered, expect).await
+    }
+
+    /// Runs the `rendered` statement on the locked `conn`.
+    async fn run_rendered(
+        &self,
+        conn: &mut DB::Connection,
+        rendered: CachedSql,
+        expect: Expect,
+    ) -> Result<Outcome, SqlxError> {
         let args = arguments::<DB>(&rendered.params)?;
         let result = if expect == Expect::Affected {
             DB::execute(conn, rendered.sql, args)

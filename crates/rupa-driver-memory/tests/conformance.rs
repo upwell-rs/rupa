@@ -67,7 +67,12 @@ impl SyncHarness for SyncMemoryDb {
 
     fn reset(&mut self) {
         self.0 = MemoryDb::new();
-        self.0.register::<Note>();
+        self.0
+            .register::<Note>()
+            .register::<Item>()
+            .register::<Review>()
+            .register::<Label>()
+            .foreign_keys::<Label>();
     }
 
     fn exec(&mut self) -> &mut MemoryDb {

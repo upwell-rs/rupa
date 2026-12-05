@@ -103,6 +103,20 @@ where
         rows_through_a_borrowed_transaction,
     );
 
+    macro_rules! loaded {
+        ($($case:ident),* $(,)?) => {$(
+            h.reset().await;
+            eprintln!("conformance {}", stringify!($case));
+            rows::loaded::asynchronous::$case(h.exec()).await;
+        )*};
+    }
+    loaded!(
+        rows_load_every_level,
+        rows_load_dropped_early_free_the_executor,
+        rows_load_in_a_transaction,
+        rows_load_through_a_repository,
+    );
+
     macro_rules! opened {
         ($($case:ident),* $(,)?) => {$(
             h.reset().await;
@@ -138,6 +152,20 @@ where
         rows_through_a_borrowed_transaction,
     );
 
+    macro_rules! loaded {
+        ($($case:ident),* $(,)?) => {$(
+            h.reset();
+            eprintln!("conformance {}", stringify!($case));
+            rows::loaded::sync::$case(h.exec());
+        )*};
+    }
+    loaded!(
+        rows_load_every_level,
+        rows_load_dropped_early_free_the_executor,
+        rows_load_in_a_transaction,
+        rows_load_through_a_repository,
+    );
+
     macro_rules! opened {
         ($($case:ident),* $(,)?) => {$(
             h.reset();
@@ -158,6 +186,7 @@ where
 pub async fn run_pool_rows<P>(mut pool: impl AsyncFnMut(u32) -> P)
 where
     P: rupa::asynchronous::Portal + rupa::asynchronous::Transactional,
+    for<'e> P::Tx<'e>: rupa::asynchronous::Portal,
 {
     macro_rules! cases {
         ($($size:literal: $case:ident),* $(,)?) => {$(
@@ -174,6 +203,18 @@ where
         2: rows_through_a_repository,
     );
 
+    macro_rules! loaded {
+        ($($size:literal: $case:ident),* $(,)?) => {$(
+            eprintln!("conformance {} on a pool of {}", stringify!($case), $size);
+            rows::loaded::asynchronous::$case(&pool($size).await).await;
+        )*};
+    }
+    loaded!(
+        2: rows_load_every_level,
+        1: rows_load_dropped_early_free_the_executor,
+        2: rows_load_through_a_repository,
+    );
+
     eprintln!("conformance rows_opened_by_awaiting on a pool of 1");
     rows::opened::rows_opened_by_awaiting(&pool(1).await).await;
 }
@@ -183,6 +224,7 @@ where
 pub fn run_pool_rows_sync<P>(mut pool: impl FnMut(u32) -> P)
 where
     P: rupa::sync::Portal + rupa::sync::Transactional,
+    for<'e> P::Tx<'e>: rupa::sync::Portal,
 {
     macro_rules! cases {
         ($($size:literal: $case:ident),* $(,)?) => {$(
@@ -199,6 +241,18 @@ where
         2: rows_through_a_repository,
     );
 
+    macro_rules! loaded {
+        ($($size:literal: $case:ident),* $(,)?) => {$(
+            eprintln!("conformance {} on a pool of {}", stringify!($case), $size);
+            rows::loaded::sync::$case(&pool($size));
+        )*};
+    }
+    loaded!(
+        2: rows_load_every_level,
+        1: rows_load_dropped_early_free_the_executor,
+        2: rows_load_through_a_repository,
+    );
+
     eprintln!("conformance rows_opened_when_called on a pool of 1");
     rows::opened::sync::rows_opened_when_called(&pool(1));
 }
@@ -212,9 +266,9 @@ where
 /// repository streams opened by awaiting them ([`rows::opened`]).
 pub async fn run_single_rows(mut single: impl AsyncFnMut() -> rupa::Database) {
     macro_rules! cases {
-        ($($module:ident::$case:ident),* $(,)?) => {$(
-            eprintln!("conformance {} on a single connection", stringify!($case));
-            rows::$module::$case(&single().await).await;
+        ($($($path:ident)::+),* $(,)?) => {$(
+            eprintln!("conformance {} on a single connection", stringify!($($path)::+));
+            rows::$($path)::+(&single().await).await;
         )*};
     }
     cases!(
@@ -226,6 +280,10 @@ pub async fn run_single_rows(mut single: impl AsyncFnMut() -> rupa::Database) {
         asynchronous::rows_in_batches_in_a_transaction,
         asynchronous::rows_through_a_repository,
         asynchronous::rows_through_a_borrowed_transaction,
+        loaded::asynchronous::rows_load_every_level,
+        loaded::asynchronous::rows_load_dropped_early_free_the_executor,
+        loaded::asynchronous::rows_load_in_a_transaction,
+        loaded::asynchronous::rows_load_through_a_repository,
         single::rows_hold_a_single_connection,
         opened::rows_opened_by_awaiting,
     );

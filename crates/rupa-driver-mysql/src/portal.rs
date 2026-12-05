@@ -1,21 +1,25 @@
 //! Streamed results on [`MySqlExecutor`]: its sync `Portal`, and the
 //! cursor it reads with.
 
+use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::MutexGuard;
+use std::vec;
 
 use mysql::prelude::Queryable;
 use mysql::{Binary, Conn, QueryResult};
+use rupa_core::error::TxError;
+use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
-use rupa_core::sync::Portal;
+use rupa_core::sync::{Portal, begin_snapshot};
 use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use self_cell::{MutBorrow, self_cell};
 
 use crate::value::{from_mysql, params};
-use crate::{MySqlError, MySqlExecutor};
+use crate::{MySqlError, MySqlExecutor, MySqlTx};
 
 /// A result read from the wire, borrowing its connection for `'a`.
 type Results<'a> = QueryResult<'a, 'a, 'a, Binary>;
@@ -44,10 +48,36 @@ self_cell!(
 /// cursor reads the rest from the wire and discards it before it releases
 /// the connection, so nothing is owed, but the drop takes as long as
 /// reading the rest.
+///
+/// It runs the statements loading `#[loaded]` fields beside its rows
+/// ([`run_beside`](RowCursor::run_beside)) on the same connection, once it
+/// has read the rest of its result, which it then serves from memory:
+/// MySQL answers one statement at a time, and has no cursor a statement
+/// could run between the batches of. Opened for them outside a
+/// transaction ([`snapshot_cursor`](Portal::snapshot_cursor)), it owns a
+/// `REPEATABLE READ READ ONLY` transaction with a consistent snapshot,
+/// rolled back once it is dropped.
 pub struct MySqlCursor<'c> {
-    rows: Lazy<'c>,
+    exec: &'c MySqlExecutor,
+    rows: Rows<'c>,
     current: Option<Lent>,
     _reading: Reading<'c>,
+    _snapshot: Option<MySqlTx<'c>>,
+}
+
+/// How a [`MySqlCursor`] reads its rows.
+enum Rows<'c> {
+    Lazy(Lazy<'c>),
+    Buffered(Buffered<'c>),
+    /// Between `Lazy` and `Buffered`; never read.
+    Spent,
+}
+
+/// The rest of a result, read in full so that another statement could run
+/// on the connection.
+struct Buffered<'c> {
+    conn: MutexGuard<'c, Conn>,
+    rows: vec::IntoIter<mysql::Row>,
 }
 
 /// The row a [`MySqlCursor`] lends, as the `mysql` crate read it.
@@ -72,9 +102,52 @@ impl RowCursor for MySqlCursor<'_> {
     type Error = MySqlError;
 
     fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, MySqlError>> {
-        match self.rows.with_dependent_mut(|_, rows| rows.next())? {
+        let next = match &mut self.rows {
+            Rows::Lazy(lazy) => lazy.with_dependent_mut(|_, rows| rows.next())?,
+            Rows::Buffered(buffered) => Ok(buffered.rows.next()?),
+            Rows::Spent => return None,
+        };
+
+        match next {
             Ok(row) => Some(Ok(self.current.insert(Lent(row)))),
             Err(error) => Some(Err(error.into())),
+        }
+    }
+
+    fn run_beside(
+        &mut self,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Option<Result<Outcome, MySqlError>> {
+        let exec = self.exec;
+
+        Some(
+            self.conn()
+                .and_then(|conn| exec.run_on(conn, statement, expect)),
+        )
+    }
+}
+
+impl MySqlCursor<'_> {
+    /// The connection, free for another statement once the rest of the
+    /// result is read. A failed read leaves no rows.
+    fn conn(&mut self) -> Result<&mut Conn, MySqlError> {
+        self.rows = match mem::replace(&mut self.rows, Rows::Spent) {
+            Rows::Lazy(mut lazy) => {
+                let read = lazy.with_dependent_mut(|_, rows| rows.collect::<Result<Vec<_>, _>>());
+                let conn = lazy.into_owner().into_inner();
+
+                Rows::Buffered(Buffered {
+                    conn,
+                    rows: read?.into_iter(),
+                })
+            }
+            rows => rows,
+        };
+
+        match &mut self.rows {
+            Rows::Buffered(buffered) => Ok(&mut buffered.conn),
+            Rows::Lazy(_) | Rows::Spent => Err(TxError::Busy.into()),
         }
     }
 }
@@ -108,9 +181,26 @@ impl Portal for MySqlExecutor {
         })?;
 
         Ok(MySqlCursor {
-            rows,
+            exec: self,
+            rows: Rows::Lazy(rows),
             current: None,
             _reading: reading,
+            _snapshot: None,
+        })
+    }
+
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<MySqlCursor<'c>, MySqlError> {
+        let snapshot = begin_snapshot(self)?;
+        let cursor = self.cursor(statement, expect, batch)?;
+
+        Ok(MySqlCursor {
+            _snapshot: snapshot,
+            ..cursor
         })
     }
 }
