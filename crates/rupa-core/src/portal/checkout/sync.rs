@@ -6,8 +6,10 @@ use std::num::NonZeroUsize;
 use self_cell::self_cell;
 
 use super::{Erasing, Lost};
+use crate::exec::Outcome;
 use crate::ir::Statement;
 use crate::portal::Parts;
+use crate::portal::sync::Open;
 use crate::query::Expect;
 use crate::row::{Row, RowCursor};
 use crate::sync::{Pool, Portal};
@@ -20,8 +22,8 @@ trait Opens: Send {
 }
 
 impl<C: Portal + Send> Opens for C {
-    fn open(&self, (statement, expect, batch): Parts) -> Result<Cursor<'_>, Lost> {
-        let cursor = self.cursor(statement, expect, batch).map_err(Lost::new)?;
+    fn open(&self, parts: Parts) -> Result<Cursor<'_>, Lost> {
+        let cursor = Open::open(self, parts).map_err(Lost::new)?;
 
         Ok(Box::new(Erasing(cursor)))
     }
@@ -75,9 +77,29 @@ impl<'p, P: Pool<Conn: Portal>> PoolCursor<'p, P> {
         expect: Expect,
         batch: Option<NonZeroUsize>,
     ) -> Self {
+        let parts = Parts {
+            statement,
+            expect,
+            batch,
+            snapshot: false,
+        };
+
         Self {
-            state: State::Waiting(pool, (statement, expect, batch)),
+            state: State::Waiting(pool, parts),
         }
+    }
+
+    /// The cursor, opened on the connection it checks out with
+    /// `snapshot_cursor` rather than `cursor`: its statements share a
+    /// read-only snapshot. Not public API.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn in_snapshot(mut self) -> Self {
+        if let State::Waiting(_, parts) = &mut self.state {
+            parts.snapshot = true;
+        }
+
+        self
     }
 
     /// Checks a connection out of `pool` and opens `parts` on it.
@@ -88,24 +110,48 @@ impl<'p, P: Pool<Conn: Portal>> PoolCursor<'p, P> {
     }
 }
 
+impl<P: Pool<Conn: Portal>> PoolCursor<'_, P> {
+    /// The checked-out connection and its cursor, checked out now if this
+    /// is the first read; `None` once the result ended.
+    fn checked(&mut self) -> Result<Option<&mut Checked>, P::Error> {
+        self.state = match mem::replace(&mut self.state, State::Done) {
+            State::Waiting(pool, parts) => State::Open(Self::open(pool, parts)?),
+            state => state,
+        };
+
+        match &mut self.state {
+            State::Open(checked) => Ok(Some(checked)),
+            State::Waiting(..) | State::Done => Ok(None),
+        }
+    }
+}
+
 impl<P: Pool<Conn: Portal>> RowCursor for PoolCursor<'_, P> {
     type Error = P::Error;
 
     fn next_row(&mut self) -> Option<Result<&dyn Row, P::Error>> {
-        self.state = match mem::replace(&mut self.state, State::Done) {
-            State::Waiting(pool, parts) => match Self::open(pool, parts) {
-                Ok(checked) => State::Open(checked),
-                Err(e) => return Some(Err(e)),
-            },
-            state => state,
-        };
-
-        let State::Open(checked) = &mut self.state else {
-            return None;
+        let checked = match self.checked() {
+            Ok(checked) => checked?,
+            Err(e) => return Some(Err(e)),
         };
 
         checked
             .with_dependent_mut(|_, cursor| cursor.next_row())
             .map(|next| next.map_err(Lost::restore))
+    }
+
+    fn run_beside(
+        &mut self,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Option<Result<Outcome, P::Error>> {
+        let checked = match self.checked() {
+            Ok(checked) => checked?,
+            Err(e) => return Some(Err(e)),
+        };
+
+        checked
+            .with_dependent_mut(|_, cursor| cursor.run_beside(statement, expect))
+            .map(|ran| ran.map_err(Lost::restore))
     }
 }

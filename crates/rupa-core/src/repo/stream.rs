@@ -318,9 +318,8 @@ fn open<'c, M: DynMode, T: Fetch>(
     query: Query<Rows<T>>,
 ) -> Result<M::Cursor<'c>, DatabaseError> {
     let portal = portal.ok_or(TxError::CannotStream)?;
-    let (statement, expect, batch) = parts::<_, DatabaseError>(query)?;
 
-    portal.cursor_dyn(statement, expect, batch)
+    portal.open_dyn(parts::<_, DatabaseError>(query)?)
 }
 
 /// Streams `query` on a borrowed sync portal: what a sync repository

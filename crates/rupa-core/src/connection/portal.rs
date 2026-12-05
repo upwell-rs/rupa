@@ -13,11 +13,13 @@ use crate::asynchronous;
 use crate::error::DatabaseError;
 #[cfg(feature = "async")]
 use crate::exec::Awaited;
-#[cfg(any(feature = "sync", feature = "async"))]
-use crate::exec::ExecError;
 #[cfg(feature = "sync")]
 use crate::exec::Immediate;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::exec::{ExecError, Outcome};
 use crate::ir::Statement;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::portal::Parts;
 use crate::query::Expect;
 #[cfg(feature = "async")]
 use crate::row::AsyncRowCursor;
@@ -53,6 +55,34 @@ pub trait DynPortal<M: DynMode>: DynConnection<M> {
         expect: Expect,
         batch: Option<NonZeroUsize>,
     ) -> Result<M::Cursor<'_>, DatabaseError>;
+
+    /// The portal's `snapshot_cursor`, behind `&dyn`: a cursor whose
+    /// statements beside its rows share a read-only snapshot, outside a
+    /// transaction.
+    fn snapshot_cursor_dyn(
+        &self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<M::Cursor<'_>, DatabaseError>;
+}
+
+impl<M: DynMode> dyn DynPortal<M> + '_ {
+    /// Opens `parts`' cursor, with a snapshot or without.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(crate) fn open_dyn(&self, parts: Parts) -> Result<M::Cursor<'_>, DatabaseError> {
+        let Parts {
+            statement,
+            expect,
+            batch,
+            snapshot,
+        } = parts;
+
+        match snapshot {
+            true => self.snapshot_cursor_dyn(statement, expect, batch),
+            false => self.cursor_dyn(statement, expect, batch),
+        }
+    }
 }
 
 #[cfg(feature = "sync")]
@@ -68,6 +98,19 @@ where
     ) -> Result<Box<dyn RowCursor<Error = DatabaseError> + '_>, DatabaseError> {
         let cursor = self
             .cursor(statement, expect, batch)
+            .map_err(ExecError::into_error)?;
+
+        Ok(Box::new(Erased(cursor)))
+    }
+
+    fn snapshot_cursor_dyn(
+        &self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Box<dyn RowCursor<Error = DatabaseError> + '_>, DatabaseError> {
+        let cursor = self
+            .snapshot_cursor(statement, expect, batch)
             .map_err(ExecError::into_error)?;
 
         Ok(Box::new(Erased(cursor)))
@@ -91,6 +134,19 @@ where
 
         Ok(Box::new(Erased(cursor)))
     }
+
+    fn snapshot_cursor_dyn(
+        &self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Box<dyn AsyncRowCursor<Error = DatabaseError> + '_>, DatabaseError> {
+        let cursor = self
+            .snapshot_cursor(statement, expect, batch)
+            .map_err(ExecError::into_error)?;
+
+        Ok(Box::new(Erased(cursor)))
+    }
 }
 
 /// A driver's cursor whose errors are erased into [`DatabaseError`].
@@ -103,6 +159,18 @@ impl<C: RowCursor<Error: ExecError>> RowCursor for Erased<C> {
 
     fn next_row(&mut self) -> Option<Result<&dyn Row, DatabaseError>> {
         Some(self.0.next_row()?.map_err(ExecError::into_error))
+    }
+
+    fn run_beside(
+        &mut self,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Option<Result<Outcome, DatabaseError>> {
+        Some(
+            self.0
+                .run_beside(statement, expect)?
+                .map_err(ExecError::into_error),
+        )
     }
 }
 
@@ -117,5 +185,22 @@ impl<C: AsyncRowCursor<Error: ExecError>> AsyncRowCursor for Erased<C> {
         self.0
             .poll_next_row(cx)
             .map(|next| Some(next?.map_err(ExecError::into_error)))
+    }
+
+    fn poll_beside(
+        &mut self,
+        cx: &mut Context<'_>,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Poll<Option<Result<Outcome, DatabaseError>>> {
+        self.0
+            .poll_beside(cx, statement, expect)
+            .map(|ran| Some(ran?.map_err(ExecError::into_error)))
+    }
+
+    fn poll_end(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), DatabaseError>> {
+        self.0
+            .poll_end(cx)
+            .map(|ended| ended.map_err(ExecError::into_error))
     }
 }

@@ -4,7 +4,7 @@
 use std::num::NonZeroUsize;
 use std::ops::Deref;
 
-use super::parts;
+use super::{Parts, parts};
 use crate::exec::{Immediate, Streams};
 use crate::fetch::{Decode, Fetch};
 use crate::ir::Statement;
@@ -13,6 +13,7 @@ use crate::query::{Expect, Query};
 use crate::row::RowCursor;
 use crate::security::SecureTx;
 use crate::sync::{Executor, Tx, TxConnection};
+use crate::tx::TxOptions;
 
 /// A sync executor that streams: `query.execute(&executor)` reads a
 /// streamed query's result lazily, as the caller iterates, while borrowing
@@ -64,6 +65,61 @@ pub trait Portal: Executor {
         expect: Expect,
         batch: Option<NonZeroUsize>,
     ) -> Result<Self::Cursor<'c>, Self::Error>;
+
+    /// [`cursor`](Self::cursor), for a result whose rows load `#[loaded]`
+    /// fields with statements run beside it: outside a transaction, the
+    /// cursor owns a read-only snapshot
+    /// ([`TxAccess::Snapshot`](crate::ir::TxAccess::Snapshot)) that its
+    /// statements share, opened before its statement and ended when it is
+    /// dropped. Read-only, so ending it by rolling back loses nothing.
+    ///
+    /// The default opens no snapshot: right for a transaction, whose
+    /// statements run in it. A connection overrides it with
+    /// [`begin_snapshot`](crate::sync::begin_snapshot), kept by its
+    /// cursor; a pool opens it on the connection it checks out.
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, Self::Error> {
+        self.cursor(statement, expect, batch)
+    }
+}
+
+/// Opens a cursor on a portal, with a snapshot or without.
+pub(crate) trait Open: Portal {
+    /// Opens `parts`' cursor.
+    fn open(&self, parts: Parts) -> Result<Self::Cursor<'_>, Self::Error> {
+        let Parts {
+            statement,
+            expect,
+            batch,
+            snapshot,
+        } = parts;
+
+        match snapshot {
+            true => self.snapshot_cursor(statement, expect, batch),
+            false => self.cursor(statement, expect, batch),
+        }
+    }
+}
+
+impl<P: Portal + ?Sized> Open for P {}
+
+/// Opens a read-only snapshot on `conn` for a cursor that loads
+/// `#[loaded]` fields beside its rows
+/// ([`Portal::snapshot_cursor`]): `None` inside a transaction, whose
+/// statements need none. Keep it in the cursor, declared after what reads
+/// the rows and holds the connection's
+/// [`Reading`](crate::tx::Reading) guard, so it ends once they are
+/// dropped.
+pub fn begin_snapshot<C: TxConnection>(conn: &C) -> Result<Option<Tx<&C>>, C::Error> {
+    if conn.slot().is_open() {
+        return Ok(None);
+    }
+
+    Tx::begin(conn, TxOptions::default().snapshot()).map(Some)
 }
 
 /// A sync streamed query: an `Iterator` of rows or batches, read through the
@@ -81,8 +137,7 @@ where
 
     fn stream(engine: &E, query: Query<R>) -> Decode<E::Cursor<'_>, R::Item, E::Error> {
         let batch = query.batch();
-        let opened = parts(query)
-            .and_then(|(statement, expect, batch)| engine.cursor(statement, expect, batch));
+        let opened = parts(query).and_then(|parts| engine.open(parts));
 
         Decode::new(opened, batch)
     }
@@ -122,6 +177,15 @@ impl<T: Portal> Portal for SecureTx<T> {
     ) -> Result<T::Cursor<'c>, T::Error> {
         self.inner().cursor(statement, expect, batch)
     }
+
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<T::Cursor<'c>, T::Error> {
+        self.inner().snapshot_cursor(statement, expect, batch)
+    }
 }
 
 /// A checked-out connection streams on itself.
@@ -138,5 +202,14 @@ impl<G: Deref<Target: Portal>> Portal for Pooled<G> {
         batch: Option<NonZeroUsize>,
     ) -> Result<Self::Cursor<'c>, Self::Error> {
         (**self).cursor(statement, expect, batch)
+    }
+
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, Self::Error> {
+        (**self).snapshot_cursor(statement, expect, batch)
     }
 }

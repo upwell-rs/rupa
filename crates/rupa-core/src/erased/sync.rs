@@ -236,6 +236,18 @@ impl Portal for BoxExecutor {
             .ok_or(TxError::CannotStream)?
             .cursor_dyn(statement, expect, batch)
     }
+
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, DatabaseError> {
+        self.inner
+            .portal_dyn()
+            .ok_or(TxError::CannotStream)?
+            .snapshot_cursor_dyn(statement, expect, batch)
+    }
 }
 
 /// Streams through the transaction it erases, with a boxed cursor: the one
@@ -257,5 +269,17 @@ impl Portal for BoxTx<'_> {
             .portal_dyn()
             .ok_or(TxError::CannotStream)?
             .cursor_dyn(statement, expect, batch)
+    }
+
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, DatabaseError> {
+        self.inner
+            .portal_dyn()
+            .ok_or(TxError::CannotStream)?
+            .snapshot_cursor_dyn(statement, expect, batch)
     }
 }
