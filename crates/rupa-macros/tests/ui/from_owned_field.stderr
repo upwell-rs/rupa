@@ -1,0 +1,21 @@
+error: `from` converts `&'a Entity` into a shape with one lifetime, or an owned entity into a shape with none; this shape has several
+ --> tests/ui/from_owned_field.rs:9:28
+  |
+9 | #[updatable(entity = User, from)]
+  |                            ^^^^
+
+error[E0277]: `String` can't be taken from the entity's `String` it borrows
+ --> tests/ui/from_owned_field.rs:7:38
+  |
+7 | struct NewUser<'a> { id: i64, email: String, nick: &'a str }
+  |                                      ^^^^^^ taken from the entity's field
+  |
+  = note: a shape converted from a borrowed entity borrows each field (`&'a T`, `&'a str`, `Option<&'a str>`, `Cow<'a, T>`) or copies it; an owned field needs `From<Entity>`, a shape without lifetimes
+help: the trait `Lend<'_, _>` is not implemented for `String`
+      but trait `Lend<'_, String>` is implemented for `&str`
+ --> $WORKSPACE/crates/rupa-core/src/column/__private.rs
+  |
+  | impl<'a> Lend<'a, String> for &'a str {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: for that trait implementation, expected `&str`, found `String`
+  = note: required for `String` to implement `rupa::__macro_support::Lend<'_, String>`

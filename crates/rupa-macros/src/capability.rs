@@ -242,9 +242,16 @@ fn own_updatable(ms: &TokenStream, ident: &Ident, span: Span, fields: &[Field]) 
 /// The companion entity of the write-shape derive `derive`, from
 /// `#[<attr>(entity = E)]`. Without one the derive is on an entity, whose
 /// own shape is its `#[entity(..)]` flag `flag` instead.
-fn shape_entity(input: &DeriveInput, derive: &str, attr: &str, flag: &str) -> syn::Result<Path> {
-    if let Some(entity) = model::companion_entity(input, attr)? {
-        return Ok(entity);
+fn shape_entity(
+    input: &DeriveInput,
+    derive: &str,
+    attr: &str,
+    flag: &str,
+) -> syn::Result<(Path, Option<Ident>)> {
+    let companion = model::companion(input, attr)?;
+
+    if let Some(entity) = companion.entity {
+        return Ok((entity, companion.from));
     }
 
     let message = match input.attrs.iter().any(|a| a.path().is_ident("entity")) {
@@ -260,9 +267,63 @@ fn shape_entity(input: &DeriveInput, derive: &str, attr: &str, flag: &str) -> sy
     Err(syn::Error::new_spanned(&input.ident, message))
 }
 
+/// `From<&'a E> for Shape<'a>`, each field lent from the entity's
+/// (`Lend`), for a shape with a lifetime; `From<E> for Shape`, each field
+/// moved, for one without. A patch's fields are each `Some`.
+fn from_entity(
+    ms: &TokenStream,
+    input: &DeriveInput,
+    entity: &Path,
+    from: &Ident,
+    fields: &[Field],
+    patch: bool,
+) -> syn::Result<TokenStream> {
+    let ident = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let lifetimes: Vec<_> = input.generics.lifetimes().collect();
+    let source = Ident::new("__rupa_entity", Span::mixed_site());
+    let lifetime = match lifetimes.as_slice() {
+        [] => None,
+        [lifetime] => Some(&lifetime.lifetime),
+        _ => {
+            return Err(syn::Error::new_spanned(
+                from,
+                "`from` converts `&'a Entity` into a shape with one lifetime, or an owned entity \
+                 into a shape with none; this shape has several",
+            ));
+        }
+    };
+    let from_ty = match lifetime {
+        Some(lifetime) => quote!(&#lifetime #entity),
+        None => quote!(#entity),
+    };
+    let values = fields.iter().map(|f| {
+        let (fi, ty) = (&f.ident, option_inner(&f.ty).filter(|_| patch && !f.id));
+        let ty = ty.unwrap_or(&f.ty);
+        let value = match lifetime {
+            Some(_) => quote_spanned!(ty.span()=> <#ty as #ms::Lend<_>>::lend(&#source.#fi)),
+            None => quote_spanned!(ty.span()=> #source.#fi),
+        };
+
+        match patch && !f.id {
+            true => quote!(#fi: #ms::Option::Some(#value)),
+            false => quote!(#fi: #value),
+        }
+    });
+
+    Ok(quote! {
+        #[automatically_derived]
+        impl #impl_generics ::core::convert::From<#from_ty> for #ident #ty_generics #where_clause {
+            fn from(#source: #from_ty) -> Self {
+                Self { #(#values),* }
+            }
+        }
+    })
+}
+
 /// An insert shape for the entity named by `#[insertable(entity = E)]`.
 pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
-    let entity = shape_entity(&input, "Insertable", "insertable", "insert")?;
+    let (entity, from) = shape_entity(&input, "Insertable", "insertable", "insert")?;
     model::lifetimes_only(&input, "Insertable")?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Insertable")?;
@@ -285,8 +346,14 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
         checked_value(&ms, &target, f, &f.ty, quote!(&self.#fi))
     });
     let names = fields.iter().map(|f| &f.name);
+    let from = match &from {
+        Some(from) => Some(from_entity(&ms, &input, &entity, from, &fields, false)?),
+        None => None,
+    };
 
     Ok(quote! {
+        #from
+
         impl #impl_generics #ms::Insertable<#entity> for #ident #ty_generics #where_clause {
             const INSERT_COLUMNS: &'static [&'static str] = &[#(#columns),*];
 
@@ -306,7 +373,7 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
 
 /// A patch for the entity named by `#[updatable(entity = E)]`.
 pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
-    let entity = shape_entity(&input, "Updatable", "updatable", "update")?;
+    let (entity, from) = shape_entity(&input, "Updatable", "updatable", "update")?;
     model::lifetimes_only(&input, "Updatable")?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Updatable")?;
@@ -364,7 +431,14 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
         )
     };
 
+    let from = match &from {
+        Some(from) => Some(from_entity(&ms, &input, &entity, from, &fields, true)?),
+        None => None,
+    };
+
     Ok(quote! {
+        #from
+
         impl #impl_generics #ms::Updatable<#entity> for #ident #ty_generics #where_clause {
             const SET_COLUMNS: &'static [&'static str] = &[#(#columns),*];
 

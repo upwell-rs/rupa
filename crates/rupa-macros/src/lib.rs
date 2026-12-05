@@ -108,6 +108,12 @@ pub fn derive_entity(input: TokenStream) -> TokenStream {
 /// (or `&'a str`, `&'a [u8]`) for a nullable one. Values are lent to the
 /// statement, not copied. Type and const parameters are refused.
 ///
+/// `#[insertable(entity = User, from)]` also converts from the entity: a
+/// shape with one lifetime gets `From<&'a User>`, each field borrowed from
+/// the entity's (`&'a str` from a `String`, `Option<&'a str>` from an
+/// `Option<String>`, `Cow::Borrowed`) or copied; a shape without lifetimes
+/// gets `From<User>`, each field moved.
+///
 /// A shape does not make the table writable: inserting through it also needs
 /// `#[entity(insert)]` on `E`.
 #[proc_macro_derive(Insertable, attributes(insertable, id, column, rupa))]
@@ -125,6 +131,9 @@ pub fn derive_insertable(input: TokenStream) -> TokenStream {
 /// column, `Option<Option<&'a str>>` sets or clears an `Option<String>` one,
 /// and an `#[id]` field may borrow its id too (`&'a str` for a `String`
 /// id). Type and const parameters are refused.
+///
+/// `#[updatable(entity = User, from)]` converts from the entity as for
+/// `Insertable`, every patch field `Some`: the whole row written back.
 ///
 /// Updating through a shape needs no entity capability; setting columns
 /// without one (`set`, `set_expr`) needs `#[entity(update_columns)]`.
