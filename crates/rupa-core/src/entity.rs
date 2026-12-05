@@ -2,6 +2,7 @@ use crate::column::{ColumnMeta, Reference};
 use crate::error::ResultError;
 use crate::ir::TableRef;
 use crate::key::IdArg;
+use crate::model::BatchLoads;
 use crate::row::Row;
 use crate::value::{ScalarColumn, Value};
 
@@ -9,6 +10,14 @@ use crate::value::{ScalarColumn, Value};
 pub trait FromRow: Sized {
     /// Decodes `row`, whose columns are in projection order.
     fn from_row(row: &dyn Row) -> Result<Self, ResultError>;
+
+    /// How a streamed batch of these rows loads its `#[loaded]` fields:
+    /// `#[derive(Model)]` answers it for a model that has some. Generated
+    /// code's; not public API.
+    #[doc(hidden)]
+    fn batch_loads() -> Option<BatchLoads<Self>> {
+        None
+    }
 }
 
 /// An entity id, as the values of its id columns (in `Relation::ID_COLUMNS`

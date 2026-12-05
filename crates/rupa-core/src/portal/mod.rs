@@ -17,7 +17,11 @@ pub(crate) mod sync;
 use std::num::NonZeroUsize;
 
 #[cfg(any(feature = "sync", feature = "async"))]
+use crate::dialect::DialectId;
+#[cfg(any(feature = "sync", feature = "async"))]
 use crate::error::ResultError;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::fetch::Plan;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::ir::Statement;
 #[cfg(any(feature = "sync", feature = "async"))]
@@ -35,15 +39,26 @@ pub(crate) struct Parts {
 }
 
 /// The parts of `query` a portal's cursor opens with, once it is known to
-/// be runnable.
+/// be runnable, and how its rows decode. Rows that load `#[loaded]` fields
+/// chunk their keys under `dialect`'s parameter limit, or under every
+/// dialect's when it is unknown (`None`, behind `&dyn`).
 #[cfg(any(feature = "sync", feature = "async"))]
-pub(crate) fn parts<R, E: From<ResultError>>(query: Query<R>) -> Result<Parts, E> {
-    query.ensure_runnable()?;
-
-    Ok(Parts {
-        expect: query.expect(),
+pub(crate) fn parts<R>(
+    query: Query<R>,
+    dialect: Option<DialectId>,
+) -> (Result<Parts, ResultError>, Plan) {
+    let plan = Plan {
         batch: query.batch(),
-        snapshot: false,
+        loads: query
+            .streams()
+            .map(|loads| dialect.map_or(loads, |dialect| loads.in_dialect(dialect))),
+    };
+    let opened = query.ensure_runnable().map(|()| Parts {
+        expect: query.expect(),
+        batch: plan.fetch(),
+        snapshot: plan.snapshot(),
         statement: query.into_statement(),
-    })
+    });
+
+    (opened, plan)
 }

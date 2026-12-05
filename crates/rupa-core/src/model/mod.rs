@@ -43,9 +43,11 @@ pub use aggregate::ModelAggregate;
 pub use aggregate::aggregate_field;
 pub use column::ModelColumn;
 pub use load::LoadError;
-pub(crate) use load::{Chain, Hook};
+#[cfg(any(feature = "sync", feature = "async"))]
+pub(crate) use load::read_link;
 #[doc(hidden)]
-pub use load::{Keys, Level, LoadField, Loaded, link, link_via, one_child};
+pub use load::{BatchLoads, Keys, Level, LoadField, Loaded, link, link_via, one_child};
+pub(crate) use load::{Chain, Hook, StreamLoads};
 #[doc(hidden)]
 pub use plan::{Plan, from_source, join_on, onto, onto_via, presence_check, present};
 #[doc(hidden)]

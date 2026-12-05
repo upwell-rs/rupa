@@ -23,7 +23,7 @@ use crate::error::{ResultError, RowError};
 use crate::fetch::{Batch, Rows};
 use crate::ir::{Statement, UnboundSlot};
 use crate::key::KeyError;
-use crate::model::{Hook, LoadError};
+use crate::model::{Hook, LoadError, StreamLoads};
 use crate::page::{Page, PagedError};
 use crate::row::RowCursor;
 use crate::value::{ScalarColumn, SqlType, ValueRef};
@@ -118,6 +118,7 @@ pub struct Query<R> {
     counted: Option<Page>,
     page_refused: Option<ResultError>,
     loads: Option<Hook<R>>,
+    streams: Option<StreamLoads>,
     _r: PhantomData<fn() -> R>,
 }
 
@@ -129,6 +130,7 @@ impl<R> Clone for Query<R> {
             counted: self.counted,
             page_refused: self.page_refused.clone(),
             loads: self.loads,
+            streams: self.streams,
             ..Self::new(self.statement.clone(), self.expect).refusing(self.refused.clone())
         }
     }
@@ -145,7 +147,7 @@ impl<R> fmt::Debug for Query<R> {
             .field("keyset", &self.keyset)
             .field("counted", &self.counted)
             .field("page_refused", &self.page_refused)
-            .field("loads", &self.loads.is_some())
+            .field("loads", &(self.loads.is_some() || self.streams.is_some()))
             .finish()
     }
 }
@@ -161,6 +163,7 @@ impl<R> Query<R> {
             counted: None,
             page_refused: None,
             loads: None,
+            streams: None,
             _r: PhantomData,
         }
     }
@@ -194,6 +197,7 @@ impl<R> Query<R> {
     #[must_use]
     pub fn snapshot(mut self, snapshot: bool) -> Self {
         self.loads = self.loads.map(|hook| hook.with_snapshot(snapshot));
+        self.streams = self.streams.map(|loads| loads.with_snapshot(snapshot));
         self
     }
 
@@ -215,6 +219,7 @@ impl<R> Query<R> {
             counted: self.counted,
             page_refused: self.page_refused.clone(),
             loads: self.loads,
+            streams: self.streams,
             ..Self::new(self.statement.bind_slots(values)?, self.expect)
                 .refusing(self.refused.clone())
         })
@@ -224,6 +229,7 @@ impl<R> Query<R> {
     #[cfg(any(feature = "sync", feature = "async"))]
     pub(crate) fn in_dialect(mut self, dialect: DialectId) -> Self {
         self.loads = self.loads.map(|hook| hook.in_dialect(dialect));
+        self.streams = self.streams.map(|loads| loads.in_dialect(dialect));
         self
     }
 
@@ -269,11 +275,9 @@ impl<R> Query<R> {
             batch,
             keyset: None,
             counted: None,
-            page_refused: match self.loads {
-                Some(_) => Some(LoadError::Streamed.into()),
-                None => self.page_refused,
-            },
+            page_refused: self.page_refused,
             loads: None,
+            streams: self.loads.map(|hook| hook.streamed()).or(self.streams),
             _r: PhantomData,
         }
     }
@@ -306,6 +310,13 @@ impl<R> Query<R> {
             None => Ok(()),
             Some(error) => Err(error.clone()),
         }
+    }
+
+    /// How a streamed query's rows load their `#[loaded]` fields, if they
+    /// have any.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(crate) fn streams(&self) -> Option<StreamLoads> {
+        self.streams
     }
 
     /// The statement, for executors and renderers.

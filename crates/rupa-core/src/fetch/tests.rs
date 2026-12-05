@@ -25,6 +25,10 @@ fn ids(n: i64) -> ValueRows {
     ValueRows::new((1..=n).map(|id| vec![Value::I64(id)]).collect())
 }
 
+fn items<T: Fetch>(rows: Result<ValueRows, ResultError>, batch: Option<NonZeroUsize>) -> Items<T> {
+    Decode::new(rows, Plan { batch, loads: None })
+}
+
 fn size(n: usize) -> Option<NonZeroUsize> {
     NonZeroUsize::new(n)
 }
@@ -43,7 +47,7 @@ impl<const N: usize> AsRef<[Id]> for Batch<N, Id> {
 
 #[test]
 fn rows_arrive_one_at_a_time_in_order() {
-    let items: Vec<Id> = Items::<Id>::new(Ok(ids(3)), None)
+    let items: Vec<Id> = items::<Id>(Ok(ids(3)), None)
         .collect::<Result<_, _>>()
         .expect("every row decodes");
 
@@ -60,7 +64,7 @@ fn batches_hold_their_size_but_the_last() {
     ];
 
     for (rows, batch, expected) in cases {
-        let runtime = Items::<Vec<Id>>::new(Ok(ids(rows)), size(batch));
+        let runtime = items::<Vec<Id>>(Ok(ids(rows)), size(batch));
 
         assert_eq!(
             lengths(runtime),
@@ -70,22 +74,19 @@ fn batches_hold_their_size_but_the_last() {
     }
 
     assert_eq!(
-        lengths(Items::<Batch<2, Id>>::new(Ok(ids(5)), size(2))),
+        lengths(items::<Batch<2, Id>>(Ok(ids(5)), size(2))),
         [2, 2, 1]
     );
+    assert_eq!(lengths(items::<Batch<3, Id>>(Ok(ids(6)), None)), [3, 3]);
     assert_eq!(
-        lengths(Items::<Batch<3, Id>>::new(Ok(ids(6)), None)),
-        [3, 3]
-    );
-    assert_eq!(
-        lengths(Items::<Batch<4, Id>>::new(Ok(ids(0)), size(4))),
+        lengths(items::<Batch<4, Id>>(Ok(ids(0)), size(4))),
         Vec::<usize>::new()
     );
 }
 
 #[test]
 fn a_batch_keeps_its_rows_in_order() {
-    let batches: Vec<Batch<2, Id>> = Items::new(Ok(ids(3)), size(2))
+    let batches: Vec<Batch<2, Id>> = items(Ok(ids(3)), size(2))
         .collect::<Result<_, _>>()
         .expect("every row decodes");
 
@@ -99,7 +100,7 @@ fn a_batch_keeps_its_rows_in_order() {
 
 #[test]
 fn an_error_opening_the_result_is_the_only_item() {
-    let mut items = Items::<Id>::new(Err(ResultError::NotFound), None);
+    let mut items = items::<Id>(Err(ResultError::NotFound), None);
 
     assert!(matches!(items.next(), Some(Err(ResultError::NotFound))));
     assert!(items.next().is_none());
@@ -113,7 +114,7 @@ fn a_row_that_fails_to_decode_ends_the_result() {
         vec![Value::Bool(true)],
         vec![Value::I64(4)],
     ]);
-    let mut batches = Items::<Vec<Id>>::new(Ok(rows), size(3));
+    let mut batches = items::<Vec<Id>>(Ok(rows), size(3));
 
     assert!(
         matches!(batches.next(), Some(Err(ResultError::Row(_)))),

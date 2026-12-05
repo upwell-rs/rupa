@@ -15,7 +15,7 @@ error[E0277]: the trait bound `impl Iterator<Item = User>: Stream` is not satisf
              futures_util::abortable::Abortable<St>
            and $N others
    = note: required for `Awaited` to implement `rupa_core::exec::Streams<P, impl Iterator<Item = User>>`
-   = note: required for `rupa_core::Query<impl Iterator<Item = User>>` to implement `Execute<P, rupa_core::Streamed<Awaited>>`
+   = note: required for `rupa_core::Query<impl Iterator<Item = User>>` to implement `Execute<P, Streamed<Awaited>>`
 
 error[E0277]: `impl Stream<Item = User>` is not an iterator
   --> tests/ui/streamed_query_in_the_wrong_mode.rs:22:22
@@ -41,6 +41,6 @@ help: `rupa_core::Query<R>` implements trait `Execute<E, M>`
    | | where
    | |     E: Engine + ?Sized,
    | |     E::Mode: Streams<E, R>,
-   | |___________________________^ `Execute<E, rupa_core::Streamed<<E as Engine>::Mode>>`
+   | |___________________________^ `Execute<E, Streamed<<E as Engine>::Mode>>`
    = note: required for `Immediate` to implement `rupa_core::exec::Streams<P, impl Stream<Item = User>>`
-   = note: required for `rupa_core::Query<impl Stream<Item = User>>` to implement `Execute<P, rupa_core::Streamed<Immediate>>`
+   = note: required for `rupa_core::Query<impl Stream<Item = User>>` to implement `Execute<P, Streamed<Immediate>>`
