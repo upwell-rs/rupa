@@ -23,10 +23,13 @@
 
 mod bind;
 mod placeholder;
+pub(crate) mod row;
 mod statement;
 
 pub use bind::Bind;
 pub use placeholder::Placeholder;
+#[doc(hidden)]
+pub use row::RowRefs;
 pub use statement::{Bound, Prepared, StatementId, StaticQuery, StaticStatement};
 
 #[cfg(test)]

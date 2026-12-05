@@ -172,5 +172,15 @@ pub fn get_key<E: Entity>(key: &(impl IdArg<E::Id> + ?Sized)) -> Result<KeyRefs<
     key_refs(key, E::ID_COLUMNS.len())
 }
 
+/// The values of `entity`'s id `id` ([`Entity::id`]): what a delete of the
+/// entity built once binds. Not public API.
+#[doc(hidden)]
+pub fn entity_key<'e, 'k, E: Entity>(
+    _entity: &'e E,
+    id: &'k E::IdRef<'e>,
+) -> Result<KeyRefs<'k>, KeyError> {
+    get_key::<E>(id)
+}
+
 #[cfg(test)]
 mod tests;

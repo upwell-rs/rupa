@@ -56,16 +56,20 @@ pub(crate) fn key_filter(columns: &[&'static str], values: Vec<Value>) -> ExprNo
     columns_equal(columns, values.into_iter().map(ExprNode::Value))
 }
 
-/// [`key_filter`] with slot `n` for id column `n`: a lookup by id built
-/// once, whose call binds the key.
-pub(crate) fn slot_filter(columns: &[&'static str]) -> ExprNode {
-    let slots = (0..columns.len()).map(|n| {
-        let n = u16::try_from(n).expect("an entity has fewer than 65536 id columns");
+/// [`key_filter`] with slot `first + n` for id column `n`: a statement by
+/// id built once, whose call binds the key.
+pub(crate) fn slot_filter(columns: &[&'static str], first: usize) -> ExprNode {
+    columns_equal(columns, slots(first, columns.len()))
+}
+
+/// Slots `first..first + count`, where a statement built once takes a
+/// call's values.
+pub(crate) fn slots(first: usize, count: usize) -> impl Iterator<Item = ExprNode> {
+    (first..first + count).map(|n| {
+        let n = u16::try_from(n).expect("a statement binds fewer than 65536 values");
 
         ExprNode::Param(Slot(n))
-    });
-
-    columns_equal(columns, slots)
+    })
 }
 
 /// Each of `columns` equal to its node, ANDed.

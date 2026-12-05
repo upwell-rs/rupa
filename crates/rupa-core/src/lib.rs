@@ -87,7 +87,7 @@ pub mod __macro_support {
     pub use crate::builder::{delete, get, get_slots, insert, raw, select, update};
     pub use crate::capability::{
         CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, Updatable,
-        shape_key,
+        insert_row, shape_key, update_row,
     };
     pub use crate::column::ReadAs;
     pub use crate::column::{
@@ -134,13 +134,14 @@ pub mod __macro_support {
         Rel, Rev, key_relation_on, relation_on, source_col,
     };
     pub use crate::join::{Has, Sources, Src};
-    pub use crate::key::{KeyError, KeyRefs, KeyWriter, get_key};
+    pub use crate::key::{KeyError, KeyRefs, KeyWriter, entity_key, get_key};
     pub use crate::model::{
         Aliased, BatchLoads, GroupsHaving, Handles, LoadField, Loaded, Model, ModelAggregate,
         ModelColumn, ModelSelect, Part, Plan, QueryFilter, QueryHaving, Reach, RowField,
         aggregate_field, from_source, join_on, link, link_via, one_child, onto, onto_via,
         presence_check, present,
     };
+    pub use crate::prepared::RowRefs;
     pub use crate::prepared::{Bind, Placeholder, StaticQuery, StaticStatement};
     pub use crate::query::Query;
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};

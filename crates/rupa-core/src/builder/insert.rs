@@ -7,6 +7,8 @@ use crate::entity::{Entity, Relation};
 use crate::ir::{ColumnRef, ExprNode, Insert, Statement};
 use crate::query::{AffectedResult, Expect, Query, RowsResult};
 
+use super::slots;
+
 /// Starts an insert into `E`. Requires the table's `insert` capability
 /// ([`CanInsert`]). Rows are added with values implementing
 /// [`Insertable<E>`]: an input struct with the columns to set, or the entity
@@ -26,6 +28,20 @@ impl<E: Relation> InsertBuilder<E> {
     /// Inserts `value`.
     pub fn value<V: Insertable<E>>(self, value: &V) -> InsertRows<E, V> {
         InsertRows::new().value(value)
+    }
+
+    /// [`value`](Self::value) built once: a row of slots `0..`, one per
+    /// column of `V`, which a call binds to the value's
+    /// ([`insert_row`](crate::capability::insert_row)). Not public API.
+    #[doc(hidden)]
+    pub fn value_slots<V: Insertable<E>>(self) -> InsertRows<E, V> {
+        let mut rows = InsertRows::new();
+
+        rows.insert.columns = V::INSERT_COLUMNS.to_vec();
+        rows.insert
+            .rows
+            .push(slots(0, V::INSERT_COLUMNS.len()).collect());
+        rows
     }
 
     /// Inserts every value, as one multi-row statement.

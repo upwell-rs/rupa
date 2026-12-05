@@ -6,7 +6,7 @@ use proc_macro2::{Group, Literal, TokenStream, TokenTree};
 use quote::{ToTokens, quote_spanned};
 use syn::{Ident, Type};
 
-use super::{Count, Crud, JoinOn, QueryAttr, Signature, single_generic};
+use super::{Count, Crud, JoinOn, QueryAttr, Signature, deref_type, is_many, single_generic};
 use crate::dsl::Expr;
 
 /// `Placeholder::<A>::new(slot)` for parameter `p` of type `ty`.
@@ -62,6 +62,23 @@ fn erase_lifetimes(input: TokenStream, output: &mut TokenStream) -> Option<usize
     Some(erased)
 }
 
+/// The type of a CRUD method's value parameter `ty` (`&V` or `V`) as its
+/// statement's build function names it: `V` with its lifetimes inferred.
+pub(crate) fn value_type(ty: &Type) -> TokenStream {
+    placeholder_type(deref_type(ty).unwrap_or(ty)).expect("checked by `built_once`")
+}
+
+/// Whether a CRUD method's statement is the same for every call: a lookup,
+/// a delete by condition, or a write of one value. A write of several rows
+/// is built per call, as their count shapes it.
+fn crud_once(attr: &QueryAttr, sig: &Signature) -> bool {
+    match attr.crud {
+        None | Some((Crud::Get, _)) => true,
+        Some((Crud::Delete, _)) if attr.filter.is_some() => true,
+        Some(_) => sig.params.iter().all(|(_, ty)| !is_many(ty)),
+    }
+}
+
 /// Whether `ty` can be the result of a `static`: no lifetime but
 /// `'static`, nothing a module can't name.
 fn static_result(ty: &Type) -> bool {
@@ -72,8 +89,8 @@ fn static_result(ty: &Type) -> bool {
 /// call, so it can be built once with a slot per parameter: every `$param`
 /// stands where a value goes. One that shapes the statement (a limit, an
 /// offset, a page, a cursor, an `in` list, a filter, a DSL function's
-/// argument, which may be a constant) is built per call, as are writes,
-/// streams and results that run more than one statement.
+/// argument, which may be a constant) is built per call, as are writes of
+/// several rows, streams and results that run more than one statement.
 pub(crate) fn built_once(attr: &QueryAttr, sig: &Signature, generics: &syn::Generics) -> bool {
     let counted = |count: &Option<Count>| matches!(count, Some(Count::Param(_)));
     let several = ["Paged", "CursorPage"]
@@ -93,7 +110,7 @@ pub(crate) fn built_once(attr: &QueryAttr, sig: &Signature, generics: &syn::Gene
         .filter_map(|key| key.call.as_ref())
         .any(|call| shapes(call, false));
 
-    !matches!(attr.crud, Some((crud, _)) if crud != Crud::Get)
+    crud_once(attr, sig)
         && sig.streamed.is_none()
         && attr.batches.is_none()
         && attr.page.is_none()

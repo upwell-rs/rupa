@@ -190,7 +190,7 @@ pub fn get<E: Entity + CanGet>(id: &(impl IdArg<E::Id> + ?Sized)) -> Query<Optio
 pub fn get_slots<E: Entity + CanGet>() -> Query<Option<E>> {
     let mut builder = select::<E>();
 
-    and_filter(&mut builder.select.filter, slot_filter(E::ID_COLUMNS));
+    and_filter(&mut builder.select.filter, slot_filter(E::ID_COLUMNS, 0));
 
     builder.optional()
 }

@@ -123,6 +123,19 @@ fn statements_whose_params_only_stand_for_values_are_built_once() {
             "fn f(a: String) -> Vec<User>;",
         ),
         ("filter = id == $id", "fn f(id: i64) -> Vec<Row<'static>>;"),
+        ("insert", "fn f(user: &User) -> u64;"),
+        ("insert, returning", "fn f(user: NewUser<'_>) -> User;"),
+        (
+            "upsert, on = id, update = name",
+            "fn f(user: &User) -> bool;",
+        ),
+        ("update", "fn f(patch: &Rename<'a>) -> bool;"),
+        ("delete", "fn f(user: &User) -> bool;"),
+        ("delete, entity = User", "fn f(id: &str) -> bool;"),
+        (
+            "delete, entity = User, filter = name == $name",
+            "fn f(name: &str) -> u64;",
+        ),
     ];
 
     for (attr, item) in cases {
@@ -170,8 +183,12 @@ fn statements_shaped_by_a_param_or_unnameable_in_a_static_are_built_per_call() {
         ),
         ("filter = id == $id", "fn f(id: Self) -> Vec<User>;"),
         ("filter = id == $id", "fn f(id: i64) -> Vec<Row<'a>>;"),
-        ("insert", "fn f(user: &User) -> u64;"),
-        ("delete, entity = User", "fn f(id: i64) -> bool;"),
+        ("insert", "fn f(users: &[User]) -> u64;"),
+        ("insert", "fn f(users: Vec<NewUser<'_>>) -> u64;"),
+        (
+            "upsert, on = id, update = name",
+            "fn f(users: &Vec<User>) -> u64;",
+        ),
         (
             "filter = active == true",
             "fn f() -> impl Iterator<Item = User>;",
