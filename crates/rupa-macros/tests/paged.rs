@@ -9,7 +9,7 @@ use rupa::prelude::*;
 use rupa::{ExecError as _, PagedError, Postgres, ResultError};
 use rupa_driver_memory::MemoryDb;
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "posts", insert)]
 pub struct Post {
     #[id]
@@ -17,7 +17,7 @@ pub struct Post {
     score: i32,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "votes", insert)]
 pub struct Vote {
     #[id]

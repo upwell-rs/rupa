@@ -15,7 +15,7 @@ use rupa::sync::{Executor, Transaction, Transactional, Tx, TxConnection};
 use rupa::{Memory, TxOptions};
 use rupa_driver_memory::{MemoryDb, MemoryError};
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", insert)]
 pub struct User {
     #[id]
@@ -23,7 +23,7 @@ pub struct User {
     name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "posts", insert)]
 pub struct Post {
     #[id]

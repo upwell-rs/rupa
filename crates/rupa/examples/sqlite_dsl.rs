@@ -14,7 +14,7 @@ struct Settings {
     theme: String,
 }
 
-#[derive(Debug, Clone, Entity, Insertable)]
+#[derive(Debug, Clone, Entity)]
 #[entity(table = "profiles", insert)]
 struct Profile {
     #[id]

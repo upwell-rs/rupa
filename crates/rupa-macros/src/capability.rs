@@ -2,18 +2,18 @@
 //!
 //! The `get`, `insert`, `update_columns` and `delete` options of
 //! `#[entity(..)]` each emit one marker trait impl on the entity
-//! ([`EntityCapabilities`]). The write-shape derives, `Insertable` and
-//! `Updatable`, are the capabilities a separate value brings for an entity:
-//! each emits exactly one trait impl (plus, on companion structs,
-//! compile-time checks against the entity's fields). A shape says what a
-//! write looks like; inserting through one also needs the entity's `insert`
-//! capability.
+//! ([`EntityCapabilities`]); `update` emits none. `insert` also makes the entity an insert shape
+//! for itself (`Insertable<E> for E`: whole rows, generated columns skipped),
+//! and `update` makes it an update shape for itself (`Updatable<E> for E`:
+//! whole rows written back by id).
 //!
-//! On a companion struct (`#[insertable(entity = User)] struct NewUser`) the
-//! impl is `Insertable<User> for NewUser`, and every field is checked to
-//! exist on `User` with the same type. On an entity
-//! (`#[derive(Entity, Insertable)] struct User`), it is
-//! `Insertable<User> for User`: the whole row.
+//! The write-shape derives, `Insertable` and `Updatable`, are the
+//! capabilities a separate value brings for an entity: on a companion struct
+//! (`#[insertable(entity = User)] struct NewUser`) the impl is
+//! `Insertable<User> for NewUser`, and every field is checked to exist on
+//! `User` with the same type. A shape says what a write looks like;
+//! inserting through one also needs the entity's `insert` capability. On an
+//! entity itself, the derives are refused in favour of the flags.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
@@ -23,33 +23,44 @@ use syn::{DeriveInput, Ident, Path};
 
 use crate::model::{self, Field, column_path, option_inner};
 
-/// One entity capability: its `#[entity(..)]` option and its trait.
+/// One entity capability: its `#[entity(..)]` option and what it emits.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EntityCapability {
     Get,
     Insert,
+    Update,
     UpdateColumns,
     Delete,
 }
 
 impl EntityCapability {
-    const ALL: [Self; 4] = [Self::Get, Self::Insert, Self::UpdateColumns, Self::Delete];
+    const ALL: [Self; 5] = [
+        Self::Get,
+        Self::Insert,
+        Self::Update,
+        Self::UpdateColumns,
+        Self::Delete,
+    ];
 
     fn option(self) -> &'static str {
         match self {
             Self::Get => "get",
             Self::Insert => "insert",
+            Self::Update => "update",
             Self::UpdateColumns => "update_columns",
             Self::Delete => "delete",
         }
     }
 
-    fn trait_name(self) -> &'static str {
+    /// Its marker trait; `update` has none, an update shape needing no
+    /// capability.
+    fn trait_name(self) -> Option<&'static str> {
         match self {
-            Self::Get => "CanGet",
-            Self::Insert => "CanInsert",
-            Self::UpdateColumns => "CanUpdateColumns",
-            Self::Delete => "CanDelete",
+            Self::Get => Some("CanGet"),
+            Self::Insert => Some("CanInsert"),
+            Self::Update => None,
+            Self::UpdateColumns => Some("CanUpdateColumns"),
+            Self::Delete => Some("CanDelete"),
         }
     }
 }
@@ -86,21 +97,31 @@ impl EntityCapabilities {
     }
 
     /// One `impl Can* for #ident {}` per granted capability, spanned at its
-    /// option.
-    pub(crate) fn impls(&self, ms: &TokenStream, ident: &Ident) -> TokenStream {
+    /// option, and the entity's own write shapes: `Insertable<Self>` for
+    /// `insert`, `Updatable<Self>` for `update`.
+    pub(crate) fn impls(&self, ms: &TokenStream, ident: &Ident, fields: &[Field]) -> TokenStream {
         self.0
             .iter()
             .map(|(c, span)| {
-                let name = Ident::new(c.trait_name(), *span);
+                let marker = c.trait_name().map(|name| {
+                    let name = Ident::new(name, *span);
 
-                quote_spanned!(*span=> impl #ms::#name for #ident {})
+                    quote_spanned!(*span=> impl #ms::#name for #ident {})
+                });
+                let shape = match c {
+                    EntityCapability::Insert => own_insertable(ms, ident, *span, fields),
+                    EntityCapability::Update => own_updatable(ms, ident, *span, fields),
+                    _ => TokenStream::new(),
+                };
+
+                quote!(#marker #shape)
             })
             .collect()
     }
 }
 
 /// The capability options, for `#[entity(..)]`'s unknown-option error.
-pub(crate) const OPTIONS: &str = "`get`, `insert`, `update_columns`, `delete`";
+pub(crate) const OPTIONS: &str = "`get`, `insert`, `update`, `update_columns`, `delete`";
 
 /// A field's `(column name, encoded value)` pair, for entity `entity`.
 fn assignment(entity: &TokenStream, f: &Field, value: TokenStream) -> TokenStream {
@@ -130,27 +151,77 @@ fn field_check(ms: &TokenStream, entity: &Path, f: &Field, ty: &syn::Type) -> To
     quote_spanned!(f.span()=> #ms::assert_field_type::<#ty, _>(&#c);)
 }
 
-/// The entity inserts itself; generated columns are left to the database.
+/// `#[entity(insert)]`: the entity inserts itself, whole rows; generated
+/// columns are left to the database.
+fn own_insertable(ms: &TokenStream, ident: &Ident, span: Span, fields: &[Field]) -> TokenStream {
+    let me = quote!(#ident);
+    let pairs = fields.iter().filter(|f| !f.generated).map(|f| {
+        let fi = &f.ident;
+        assignment(&me, f, quote!(&self.#fi))
+    });
+
+    quote_spanned! {span=>
+        impl #ms::Insertable<#ident> for #ident {
+            fn insert_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
+                ::std::vec![#(#pairs),*]
+            }
+        }
+    }
+}
+
+/// `#[entity(update)]`: the entity writes itself back by id, every column
+/// but the id and generated ones.
+fn own_updatable(ms: &TokenStream, ident: &Ident, span: Span, fields: &[Field]) -> TokenStream {
+    let key = key_clone(ms, fields);
+    let me = quote!(#ident);
+    let pairs = fields.iter().filter(|f| !f.id && !f.generated).map(|f| {
+        let fi = &f.ident;
+        assignment(&me, f, quote!(&self.#fi))
+    });
+
+    quote_spanned! {span=>
+        impl #ms::Updatable<#ident> for #ident {
+            type Key = #ms::Keyed<<#ident as #ms::Entity>::Id>;
+
+            fn key(&self) -> Self::Key {
+                #key
+            }
+
+            fn update_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
+                ::std::vec![#(#pairs),*]
+            }
+        }
+    }
+}
+
+/// The companion entity of the write-shape derive `derive`, from
+/// `#[<attr>(entity = E)]`. Without one the derive is on an entity, whose
+/// own shape is its `#[entity(..)]` flag `flag` instead.
+fn shape_entity(input: &DeriveInput, derive: &str, attr: &str, flag: &str) -> syn::Result<Path> {
+    if let Some(entity) = model::companion_entity(input, attr)? {
+        return Ok(entity);
+    }
+
+    let message = match input.attrs.iter().any(|a| a.path().is_ident("entity")) {
+        true => format!(
+            "an entity is its own {flag} shape through the `{flag}` flag, not `#[derive({derive})]`: \
+             write `#[entity(.., {flag})]` and drop `{derive}` from the derive"
+        ),
+        false => format!(
+            "`#[derive({derive})]` needs the entity it writes: add `#[{attr}(entity = MyEntity)]`"
+        ),
+    };
+
+    Err(syn::Error::new_spanned(&input.ident, message))
+}
+
+/// An insert shape for the entity named by `#[insertable(entity = E)]`.
 pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
+    let entity = shape_entity(&input, "Insertable", "insertable", "insert")?;
     model::reject_generics(&input, "Insertable")?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Insertable")?;
     let ident = &input.ident;
-
-    let Some(entity) = model::companion_entity(&input, "insertable")? else {
-        let me = quote!(#ident);
-        let pairs = fields.iter().filter(|f| !f.generated).map(|f| {
-            let fi = &f.ident;
-            assignment(&me, f, quote!(&self.#fi))
-        });
-        return Ok(quote! {
-            impl #ms::Insertable<#ident> for #ident {
-                fn insert_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
-                    ::std::vec![#(#pairs),*]
-                }
-            }
-        });
-    };
 
     model::reject_column_attrs(&fields, "Insertable")?;
     if let Some(f) = fields.iter().find(|f| f.id) {
@@ -200,41 +271,13 @@ fn key_clone(ms: &TokenStream, fields: &[Field]) -> TokenStream {
     }
 }
 
-/// Full update by id: every column except the id and generated ones.
+/// A patch for the entity named by `#[updatable(entity = E)]`.
 pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
+    let entity = shape_entity(&input, "Updatable", "updatable", "update")?;
     model::reject_generics(&input, "Updatable")?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Updatable")?;
     let ident = &input.ident;
-
-    let Some(entity) = model::companion_entity(&input, "updatable")? else {
-        if !fields.iter().any(|f| f.id) {
-            return Err(syn::Error::new_spanned(
-                ident,
-                "Updatable on an entity needs its `#[id]` field",
-            ));
-        }
-
-        let key = key_clone(&ms, &fields);
-        let me = quote!(#ident);
-        let pairs = fields.iter().filter(|f| !f.id && !f.generated).map(|f| {
-            let fi = &f.ident;
-            assignment(&me, f, quote!(&self.#fi))
-        });
-        return Ok(quote! {
-            impl #ms::Updatable<#ident> for #ident {
-                type Key = #ms::Keyed<<#ident as #ms::Entity>::Id>;
-
-                fn key(&self) -> Self::Key {
-                    #key
-                }
-
-                fn update_values(&self) -> #ms::Vec<(&'static str, #ms::Value)> {
-                    ::std::vec![#(#pairs),*]
-                }
-            }
-        });
-    };
 
     model::reject_column_attrs(&fields, "Updatable")?;
     let target = quote!(#entity);

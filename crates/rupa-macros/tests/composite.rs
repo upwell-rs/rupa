@@ -8,8 +8,16 @@ use rupa::{ExecError, VarChar};
 use rupa_driver_memory::MemoryDb;
 
 /// A setting, keyed by its stack and its own key.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
-#[entity(table = "entries", unique_keys(), get, insert, update_columns, delete)]
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(
+    table = "entries",
+    unique_keys(),
+    get,
+    insert,
+    update_columns,
+    delete,
+    update
+)]
 struct Entry {
     #[id]
     stack: VarChar<8>,
@@ -31,7 +39,7 @@ struct EntryPatch {
 }
 
 /// Direct use of `rupa-core`, with an id of three parts.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[rupa(crate = rupa::core)]
 #[entity(table = "cells", get, insert, delete)]
 struct Cell {

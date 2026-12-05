@@ -4,8 +4,8 @@ use rupa::Upserted;
 
 use super::*;
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable, Updatable)]
-#[entity(table = "settings", unique_keys("settings_stack_key" = (stack, key)), get, insert, update_columns)]
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "settings", unique_keys("settings_stack_key" = (stack, key)), get, insert, update_columns, update)]
 pub struct Setting {
     #[id(generated)]
     id: i64,

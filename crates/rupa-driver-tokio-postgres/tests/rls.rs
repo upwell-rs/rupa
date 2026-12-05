@@ -48,7 +48,7 @@ INSERT INTO rls.comments (doc_id, tenant_id, body)
     VALUES (1, 1, 'c1'), (1, 2, 'x2'), (3, 2, 'c2');
 "#;
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "docs", schema = "rls", insert)]
 pub struct Doc {
     #[id(generated)]

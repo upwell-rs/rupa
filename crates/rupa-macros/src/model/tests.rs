@@ -41,7 +41,7 @@ fn other_types_keep_the_compile_time_selection() {
 fn every_macro_names_its_crate_root() {
     let entity: DeriveInput = syn::parse_quote! {
         #[rupa(crate = my::root)]
-        #[entity(table = "labels", get, insert, update_columns, delete)]
+        #[entity(table = "labels", get, insert, update, update_columns, delete)]
         struct Label {
             #[id]
             id: i64,
@@ -66,11 +66,27 @@ fn every_macro_names_its_crate_root() {
             name: Option<String>,
         }
     };
+    let new_label: DeriveInput = syn::parse_quote! {
+        #[rupa(crate = my::root)]
+        #[insertable(entity = Label)]
+        struct NewLabel {
+            name: String,
+        }
+    };
+    let rename: DeriveInput = syn::parse_quote! {
+        #[rupa(crate = my::root)]
+        #[updatable(entity = Label)]
+        struct Rename {
+            #[id]
+            id: i64,
+            name: Option<String>,
+        }
+    };
     let expansions = [
-        ("Entity", crate::entity::derive(entity.clone())),
+        ("Entity", crate::entity::derive(entity)),
         ("Filter", crate::filter::derive(filter)),
-        ("Insertable", crate::capability::insertable(entity.clone())),
-        ("Updatable", crate::capability::updatable(entity)),
+        ("Insertable", crate::capability::insertable(new_label)),
+        ("Updatable", crate::capability::updatable(rename)),
         ("Model", crate::read_model::derive(model)),
         (
             "query",

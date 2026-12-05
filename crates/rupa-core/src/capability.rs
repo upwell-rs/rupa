@@ -10,7 +10,8 @@
 //! | `#[entity(..)]` option | trait | allows |
 //! |---|---|---|
 //! | `get` | [`CanGet`] | `get::<E>(&id)`, `#[query(get)]` |
-//! | `insert` | [`CanInsert`] | `insert::<E>()` with any `Insertable<E>` shape, upserts, `#[query(insert)]`, `#[query(upsert)]` |
+//! | `insert` | [`CanInsert`] | `insert::<E>()` with any `Insertable<E>` shape, upserts, `#[query(insert)]`, `#[query(upsert)]`; and `E` is an [`Insertable<E>`] shape for itself: whole rows |
+//! | `update` | [`Updatable<E>`] for `E` | writing whole rows of `E` back by id: `update::<E>().one(&row)`, `#[query(update)]` |
 //! | `update_columns` | [`CanUpdateColumns`] | `update::<E>().set(..)` / `.set_expr(..)`, an upsert's `do_update` / `do_update_set`, `#[query(upsert, update = ..)]` |
 //! | `delete` | [`CanDelete`] | `delete::<E>()`: by id, by entity value or filtered; `#[query(delete)]` |
 //!
@@ -22,9 +23,12 @@
 //! | derive | trait | allows |
 //! |---|---|---|
 //! | `Insertable` + `#[insertable(entity = E)]` | [`Insertable<E>`] | inserting the struct's columns, with `CanInsert` on `E` |
-//! | `Insertable` on `E` | [`Insertable<E>`] | inserting whole rows of `E`, with `CanInsert` on `E` |
 //! | `Updatable` + `#[updatable(entity = E)]` | [`Updatable<E>`] | `update::<E>().one(&patch)` (keyed by its `#[id]` fields) or `.apply(&patch)`, `#[query(update)]` |
-//! | `Updatable` on `E` | [`Updatable<E>`] | writing whole rows of `E` back by id |
+//!
+//! The entity's own shapes come from its flags, not from these derives,
+//! which refuse an entity: `insert` makes it an insert shape for itself
+//! (generated columns skipped), `update` an update shape for itself (every
+//! column but the id and generated ones, keyed by its id).
 //!
 //! A shape says what a write looks like. Inserting through any shape also
 //! needs the entity's `insert` capability, so an append-only table filled by
@@ -97,7 +101,7 @@ pub trait CanDelete: Relation {}
 /// A value that can be inserted as one row of `E`: an insert shape.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an insert shape for `{E}`",
-    note = "derive `Insertable` on an input struct with `#[insertable(entity = {E})]`, or on `{E}` to insert whole rows"
+    note = "derive `Insertable` on an input struct with `#[insertable(entity = {E})]`, or add `insert` to `{E}`'s `#[entity(..)]` to insert whole rows"
 )]
 pub trait Insertable<E: Relation> {
     /// Column names and values to write. The same type always yields the
@@ -133,7 +137,7 @@ impl<I: IdValues> RowKey for Keyed<I> {
 /// A value that describes an update to rows of `E`: an update shape.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an update shape for `{E}`",
-    note = "derive `Updatable` on a patch struct with `#[updatable(entity = {E})]`, or on `{E}` to write whole rows back by id"
+    note = "derive `Updatable` on a patch struct with `#[updatable(entity = {E})]`, or add `update` to `{E}`'s `#[entity(..)]` to write whole rows back by id"
 )]
 pub trait Updatable<E: Relation> {
     /// [`Keyed`] over the entity's id type (`Keyed<<E as Entity>::Id>`) when

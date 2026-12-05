@@ -7,7 +7,7 @@ use rupa::prelude::*;
 use rupa::{CursorError, ExecError as _, Postgres};
 use rupa_driver_memory::MemoryDb;
 
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "posts", insert)]
 pub struct Post {
     #[id]
@@ -17,7 +17,7 @@ pub struct Post {
 }
 
 /// A comment on a [`Post`], for cursors over joins and groups.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "comments", insert)]
 pub struct Comment {
     #[id]

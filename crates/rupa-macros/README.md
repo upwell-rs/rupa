@@ -2,8 +2,8 @@
 
 ## Role
 
-Derive and attribute macros: `#[derive(Entity)]` with its entity capabilities,
-the write-shape derives `#[derive(Insertable)]` and `#[derive(Updatable)]`,
+Derive and attribute macros: `#[derive(Entity)]` with its entity capabilities
+(among them the entity's own write shapes), the write-shape derives `#[derive(Insertable)]` and `#[derive(Updatable)]`,
 `#[derive(Model)]`, `#[derive(Filter)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
 `#[rupa::dsl::function]`. A DSL function may take type parameters with
 defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
@@ -38,9 +38,12 @@ field fails as "not a scalar column type" unless marked `#[column(json)]`.
 An entity has no read-by-id or write surface until `#[entity(..)]` names a
 capability: `get`, `insert`, `update_columns` or `delete`, each one
 marker trait impl (`CanGet`, `CanInsert`, `CanUpdateColumns`, `CanDelete`).
-`#[derive(Insertable)]` and `#[derive(Updatable)]` only declare write shapes,
-usually on input structs (`#[insertable(entity = Book)]`); inserting through
-one also needs `insert`. The `Entity` derive's docs hold the full table.
+`insert` also makes the entity an insert shape for itself (whole rows), and
+`update` makes it an update shape for itself (whole rows written back by id).
+`#[derive(Insertable)]` and `#[derive(Updatable)]` declare the other write
+shapes, on input structs and patches (`#[insertable(entity = Book)]`), and
+refuse an entity, pointing at the flag; inserting through a shape also needs
+`insert`. The `Entity` derive's docs hold the full table.
 
 `#[derive(Entity)]` and `table!` also emit a handle struct,
 `{Entity}Fields`, with one field per column, which `#[derive(Model)]`

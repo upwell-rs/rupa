@@ -6,7 +6,7 @@ use rupa::core::ir::{Binding, Slot};
 use super::*;
 
 /// [`User`] with a lookup by id.
-#[derive(Debug, Clone, PartialEq, Entity, Insertable)]
+#[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "accounts", get, insert)]
 pub struct Account {
     #[id]

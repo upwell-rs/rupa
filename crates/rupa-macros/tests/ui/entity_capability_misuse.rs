@@ -6,6 +6,6 @@ struct A { #[id] id: i64 }
 #[entity(table = "b", delete, delete)]
 struct B { #[id] id: i64 }
 #[derive(Entity)]
-#[entity(table = "c", update)]
+#[entity(table = "c", insert_rows)]
 struct C { #[id] id: i64 }
 fn main() {}

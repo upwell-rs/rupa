@@ -6,7 +6,7 @@ use rupa::{VarBinary, VarChar};
 
 /// A credential keyed by a fixed-length digest, with a unique bounded
 /// secret and a bounded handle.
-#[derive(Debug, Clone, PartialEq, rupa::Entity, rupa::Insertable)]
+#[derive(Debug, Clone, PartialEq, rupa::Entity)]
 #[entity(table = "credentials", insert)]
 pub struct Credential {
     #[id]

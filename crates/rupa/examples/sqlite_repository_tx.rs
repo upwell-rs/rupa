@@ -9,7 +9,7 @@ mod sqlite;
 
 use rupa::prelude::*;
 
-#[derive(Debug, Clone, Entity, Insertable)]
+#[derive(Debug, Clone, Entity)]
 #[entity(table = "notes", insert)]
 struct Note {
     #[id]
@@ -17,7 +17,7 @@ struct Note {
     title: String,
 }
 
-#[derive(Debug, Clone, Entity, Insertable)]
+#[derive(Debug, Clone, Entity)]
 #[entity(table = "tags", insert)]
 struct Tag {
     #[id]
