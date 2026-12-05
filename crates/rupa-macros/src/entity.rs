@@ -215,7 +215,7 @@ fn concrete(input: &DeriveInput) -> syn::Result<()> {
             "an Entity can't have generic parameters: schema generation and migrations snapshot \
              each table with concrete column types. Give `{ident}` concrete field types, through a \
              type alias (`type Payload = Doc<Settings>;`) or a concrete wrapper struct per table; \
-             write shapes and filters over it may be generic"
+             write shapes, filters and models over it may be generic"
         ),
     ))
 }

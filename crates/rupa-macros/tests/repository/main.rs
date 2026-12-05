@@ -4,6 +4,7 @@ mod connections;
 mod crate_path;
 mod crud;
 mod dispatch;
+mod generic_models;
 mod generic_shapes;
 mod joins;
 mod keys;

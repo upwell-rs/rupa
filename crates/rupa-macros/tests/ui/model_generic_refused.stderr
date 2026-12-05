@@ -1,0 +1,11 @@
+error: a Model takes type parameters only: it owns what it decodes from a row, so it borrows nothing, and its fields' types are what its parameters stand for
+ --> tests/ui/model_generic_refused.rs:9:21
+  |
+9 | pub struct Borrowed<'a> { id: i64, name: &'a str }
+  |                     ^^
+
+error: an aggregate field has the aggregate's type, which its column fixes: give it a concrete type
+  --> tests/ui/model_generic_refused.rs:16:12
+   |
+16 |     users: N,
+   |            ^

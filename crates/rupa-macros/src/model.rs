@@ -79,19 +79,6 @@ pub fn macro_support(krate: Option<&Path>) -> TokenStream {
     }
 }
 
-pub fn reject_generics(input: &DeriveInput, what: &str) -> syn::Result<()> {
-    if input.generics.params.is_empty() && input.generics.where_clause.is_none() {
-        Ok(())
-    } else {
-        Err(syn::Error::new_spanned(
-            &input.generics,
-            format!(
-                "{what} cannot be derived for generic types: column kinds are resolved per concrete field type"
-            ),
-        ))
-    }
-}
-
 /// The names of `generics`' type and const parameters, which a field type
 /// may mention.
 pub fn type_params(generics: &Generics) -> Vec<Ident> {
