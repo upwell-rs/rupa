@@ -4,9 +4,10 @@
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
+use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Data, DeriveInput, Fields, GenericArgument, GenericParam, Ident, LitStr, Path,
-    PathArguments, Type,
+    Attribute, Data, DeriveInput, Fields, GenericArgument, GenericParam, Generics, Ident, LitStr,
+    Path, PathArguments, Type,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,25 +92,49 @@ pub fn reject_generics(input: &DeriveInput, what: &str) -> syn::Result<()> {
     }
 }
 
-/// Refuses type and const parameters on `what`'s input; lifetimes are
-/// accepted, since a field borrowing data has the column kind of what it
-/// borrows.
-pub fn lifetimes_only(input: &DeriveInput, what: &str) -> syn::Result<()> {
-    match input
-        .generics
+/// The names of `generics`' type and const parameters, which a field type
+/// may mention.
+pub fn type_params(generics: &Generics) -> Vec<Ident> {
+    generics
         .params
         .iter()
-        .find(|p| !matches!(p, GenericParam::Lifetime(_)))
-    {
-        None => Ok(()),
-        Some(param) => Err(syn::Error::new_spanned(
-            param,
-            format!(
-                "{what} cannot be derived for a type with type or const parameters: column kinds are \
-                 resolved per concrete field type (lifetimes are accepted)"
-            ),
-        )),
+        .filter_map(|p| match p {
+            GenericParam::Type(t) => Some(t.ident.clone()),
+            GenericParam::Const(c) => Some(c.ident.clone()),
+            GenericParam::Lifetime(_) => None,
+        })
+        .collect()
+}
+
+/// Whether `ty` mentions one of the type or const parameters `params`.
+pub fn mentions_param(ty: &Type, params: &[Ident]) -> bool {
+    struct Mentions<'p> {
+        params: &'p [Ident],
+        found: bool,
     }
+
+    impl<'ast> Visit<'ast> for Mentions<'_> {
+        fn visit_path(&mut self, path: &'ast Path) {
+            let first = path.segments.first().map(|s| &s.ident);
+
+            if path.leading_colon.is_none() && first.is_some_and(|i| self.params.contains(i)) {
+                self.found = true;
+            }
+
+            visit::visit_path(self, path);
+        }
+    }
+
+    let mut visitor = Mentions {
+        params,
+        found: false,
+    };
+
+    if !params.is_empty() {
+        visitor.visit_type(ty);
+    }
+
+    visitor.found
 }
 
 pub fn fields(input: &DeriveInput, what: &str) -> syn::Result<Vec<Field>> {

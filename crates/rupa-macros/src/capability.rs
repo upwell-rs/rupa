@@ -14,13 +14,21 @@
 //! `User` with the same type. A shape says what a write looks like;
 //! inserting through one also needs the entity's `insert` capability. On an
 //! entity itself, the derives are refused in favour of the flags.
+//!
+//! A shape may have type and const parameters. A field whose type mentions
+//! one can't be checked where the shape is declared, so the impl bounds it
+//! instead: its type must match the entity field of the same name, named
+//! through the entity's `FieldColumn` projection. `NewUser<String>` and
+//! `NewUser<&str>` are then both insert shapes of `User`, and
+//! `NewUser<i64>` is refused where it is used, at the field.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
-use syn::{DeriveInput, Ident, Path};
+use syn::{DeriveInput, Generics, Ident, Path};
 
+use crate::column;
 use crate::model::{self, Field, column_path, option_inner};
 
 /// One entity capability: its `#[entity(..)]` option and what it emits.
@@ -158,6 +166,49 @@ fn field_check(ms: &TokenStream, entity: &Path, f: &Field, ty: &syn::Type) -> To
     quote_spanned!(f.span()=> #ms::assert_field_type::<#ty, _>(&#c);)
 }
 
+/// `generics`, with each field of `fields` whose type (or `Option`'s inner
+/// type, for a patch's non-id field) mentions a type or const parameter
+/// bounded to match `entity`'s field of that name, through its
+/// `FieldColumn` projection: `FieldIs` for the value it writes, and
+/// `IdArg` for a key field.
+fn bounded(
+    ms: &TokenStream,
+    generics: &Generics,
+    entity: &Path,
+    fields: &[Field],
+    patch: bool,
+) -> Generics {
+    let params = model::type_params(generics);
+    let mut bounded = generics.clone();
+    let target = quote!(#entity);
+
+    for f in fields {
+        let ty = option_inner(&f.ty).filter(|_| patch && !f.id);
+        let ty = ty.unwrap_or(&f.ty);
+
+        if !model::mentions_param(ty, &params) {
+            continue;
+        }
+
+        let projection = column::field_column(ms, &target, &f.ident);
+        let predicates = &mut bounded.make_where_clause().predicates;
+
+        predicates.push(column::bound_at(
+            ty.span(),
+            quote!(#projection::Column: #ms::FieldIs<#ty>),
+        ));
+
+        if f.id {
+            predicates.push(column::bound_at(
+                ty.span(),
+                quote!(#ty: #ms::IdArg<#projection::Value>),
+            ));
+        }
+    }
+
+    bounded
+}
+
 /// `Updatable::write_key`: each `#[id]` field among `fields`, in field order,
 /// written as a key of `entity`'s id field, borrowed.
 fn write_key(ms: &TokenStream, entity: &TokenStream, fields: &[Field]) -> TokenStream {
@@ -273,13 +324,13 @@ fn shape_entity(
 fn from_entity(
     ms: &TokenStream,
     input: &DeriveInput,
+    generics: &Generics,
     entity: &Path,
     from: &Ident,
     fields: &[Field],
     patch: bool,
 ) -> syn::Result<TokenStream> {
     let ident = &input.ident;
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let lifetimes: Vec<_> = input.generics.lifetimes().collect();
     let source = Ident::new("__rupa_entity", Span::mixed_site());
     let lifetime = match lifetimes.as_slice() {
@@ -297,11 +348,38 @@ fn from_entity(
         Some(lifetime) => quote!(&#lifetime #entity),
         None => quote!(#entity),
     };
+    let params = model::type_params(&input.generics);
+    let mut generics = generics.clone();
+    let target = quote!(#entity);
+
+    for f in fields {
+        let ty = option_inner(&f.ty).filter(|_| patch && !f.id);
+        let ty = ty.unwrap_or(&f.ty);
+
+        if !model::mentions_param(ty, &params) {
+            continue;
+        }
+
+        let projection = column::field_column(ms, &target, &f.ident);
+        let bound = match lifetime {
+            Some(lifetime) => quote!(#ty: #ms::Lend<#lifetime, #projection::Value>),
+            None => quote!(#projection::Value: ::core::convert::Into<#ty>),
+        };
+        let bound = column::bound_at(ty.span(), bound);
+
+        generics.make_where_clause().predicates.push(bound);
+    }
+
+    let (impl_generics, _, where_clause) = generics.split_for_impl();
+    let ty_generics = input.generics.split_for_impl().1;
     let values = fields.iter().map(|f| {
         let (fi, ty) = (&f.ident, option_inner(&f.ty).filter(|_| patch && !f.id));
         let ty = ty.unwrap_or(&f.ty);
         let value = match lifetime {
             Some(_) => quote_spanned!(ty.span()=> <#ty as #ms::Lend<_>>::lend(&#source.#fi)),
+            None if model::mentions_param(ty, &params) => {
+                quote_spanned!(ty.span()=> ::core::convert::Into::<#ty>::into(#source.#fi))
+            }
             None => quote_spanned!(ty.span()=> #source.#fi),
         };
 
@@ -324,11 +402,12 @@ fn from_entity(
 /// An insert shape for the entity named by `#[insertable(entity = E)]`.
 pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
     let (entity, from) = shape_entity(&input, "Insertable", "insertable", "insert")?;
-    model::lifetimes_only(&input, "Insertable")?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Insertable")?;
     let ident = &input.ident;
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let generics = bounded(&ms, &input.generics, &entity, &fields, false);
+    let (impl_generics, _, where_clause) = generics.split_for_impl();
+    let ty_generics = input.generics.split_for_impl().1;
 
     model::reject_column_attrs(&fields, "Insertable")?;
     if let Some(f) = fields.iter().find(|f| f.id) {
@@ -347,7 +426,9 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
     });
     let names = fields.iter().map(|f| &f.name);
     let from = match &from {
-        Some(from) => Some(from_entity(&ms, &input, &entity, from, &fields, false)?),
+        Some(from) => Some(from_entity(
+            &ms, &input, &generics, &entity, from, &fields, false,
+        )?),
         None => None,
     };
 
@@ -374,11 +455,12 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
 /// A patch for the entity named by `#[updatable(entity = E)]`.
 pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
     let (entity, from) = shape_entity(&input, "Updatable", "updatable", "update")?;
-    model::lifetimes_only(&input, "Updatable")?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Updatable")?;
     let ident = &input.ident;
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let generics = bounded(&ms, &input.generics, &entity, &fields, true);
+    let (impl_generics, _, where_clause) = generics.split_for_impl();
+    let ty_generics = input.generics.split_for_impl().1;
 
     model::reject_column_attrs(&fields, "Updatable")?;
     let target = quote!(#entity);
@@ -432,7 +514,9 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
     };
 
     let from = match &from {
-        Some(from) => Some(from_entity(&ms, &input, &entity, from, &fields, true)?),
+        Some(from) => Some(from_entity(
+            &ms, &input, &generics, &entity, from, &fields, true,
+        )?),
         None => None,
     };
 
