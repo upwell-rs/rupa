@@ -167,6 +167,17 @@ macro_rules! pool_executor {
             ) -> ::core::result::Result<Self::Cursor<'c>, Self::Error> {
                 ::core::result::Result::Ok($crate::sync::PoolCursor::new(self, statement, expect, batch))
             }
+
+            fn snapshot_cursor<'c>(
+                &'c self,
+                statement: $crate::ir::Statement,
+                expect: $crate::query::Expect,
+                batch: ::core::option::Option<::core::num::NonZeroUsize>,
+            ) -> ::core::result::Result<Self::Cursor<'c>, Self::Error> {
+                ::core::result::Result::Ok(
+                    $crate::sync::PoolCursor::new(self, statement, expect, batch).in_snapshot(),
+                )
+            }
         }
     };
     (async, [$($generics:tt)*] $pool:ty, |$this:ident| $dialect:expr) => {
@@ -191,6 +202,17 @@ macro_rules! pool_executor {
                 batch: ::core::option::Option<::core::num::NonZeroUsize>,
             ) -> ::core::result::Result<Self::Cursor<'c>, Self::Error> {
                 ::core::result::Result::Ok($crate::asynchronous::PoolCursor::new(self, statement, expect, batch))
+            }
+
+            fn snapshot_cursor<'c>(
+                &'c self,
+                statement: $crate::ir::Statement,
+                expect: $crate::query::Expect,
+                batch: ::core::option::Option<::core::num::NonZeroUsize>,
+            ) -> ::core::result::Result<Self::Cursor<'c>, Self::Error> {
+                ::core::result::Result::Ok(
+                    $crate::asynchronous::PoolCursor::new(self, statement, expect, batch).in_snapshot(),
+                )
             }
         }
     };

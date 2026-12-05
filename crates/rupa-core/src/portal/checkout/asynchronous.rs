@@ -8,9 +8,10 @@ use self_cell::self_cell;
 
 use super::{Erasing, Lost};
 use crate::asynchronous::{Pool, Portal};
-use crate::exec::BoxFuture;
+use crate::exec::{BoxFuture, Outcome};
 use crate::ir::Statement;
 use crate::portal::Parts;
+use crate::portal::asynchronous::Open;
 use crate::query::Expect;
 use crate::row::{AsyncRowCursor, Row};
 
@@ -22,8 +23,8 @@ trait Opens: Send + Sync {
 }
 
 impl<C: Portal> Opens for C {
-    fn open(&self, (statement, expect, batch): Parts) -> Result<Cursor<'_>, Lost> {
-        let cursor = self.cursor(statement, expect, batch).map_err(Lost::new)?;
+    fn open(&self, parts: Parts) -> Result<Cursor<'_>, Lost> {
+        let cursor = Open::open(self, parts).map_err(Lost::new)?;
 
         Ok(Box::new(Erasing(cursor)))
     }
@@ -80,9 +81,29 @@ impl<'p, P: Pool<Conn: Portal>> PoolCursor<'p, P> {
         expect: Expect,
         batch: Option<NonZeroUsize>,
     ) -> Self {
+        let parts = Parts {
+            statement,
+            expect,
+            batch,
+            snapshot: false,
+        };
+
         Self {
-            state: State::Waiting(pool, (statement, expect, batch)),
+            state: State::Waiting(pool, parts),
         }
+    }
+
+    /// The cursor, opened on the connection it checks out with
+    /// `snapshot_cursor` rather than `cursor`: its statements share a
+    /// read-only snapshot. Not public API.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn in_snapshot(mut self) -> Self {
+        if let State::Waiting(_, parts) = &mut self.state {
+            parts.snapshot = true;
+        }
+
+        self
     }
 
     /// Opens `parts` on the checked-out `conn`.
@@ -132,5 +153,36 @@ impl<P: Pool<Conn: Portal>> AsyncRowCursor for PoolCursor<'_, P> {
         checked
             .with_dependent_mut(|_, cursor| cursor.poll_next_row(cx))
             .map(|next| Some(next?.map_err(Lost::restore)))
+    }
+
+    fn poll_beside(
+        &mut self,
+        cx: &mut Context<'_>,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Poll<Option<Result<Outcome, P::Error>>> {
+        match self.poll_open(cx) {
+            Poll::Pending => return Poll::Pending,
+            Poll::Ready(Err(e)) => return Poll::Ready(Some(Err(e))),
+            Poll::Ready(Ok(())) => {}
+        }
+
+        let State::Open(checked) = &mut self.state else {
+            return Poll::Ready(None);
+        };
+
+        checked
+            .with_dependent_mut(|_, cursor| cursor.poll_beside(cx, statement, expect))
+            .map(|ran| Some(ran?.map_err(Lost::restore)))
+    }
+
+    fn poll_end(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), P::Error>> {
+        let State::Open(checked) = &mut self.state else {
+            return Poll::Ready(Ok(()));
+        };
+
+        checked
+            .with_dependent_mut(|_, cursor| cursor.poll_end(cx))
+            .map(|ended| ended.map_err(Lost::restore))
     }
 }

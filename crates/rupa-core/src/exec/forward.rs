@@ -78,6 +78,15 @@ macro_rules! forward {
             ) -> Result<E::Cursor<'c>, E::Error> {
                 (**self).cursor(statement, expect, batch)
             }
+
+            fn snapshot_cursor<'c>(
+                &'c self,
+                statement: Statement,
+                expect: Expect,
+                batch: Option<NonZeroUsize>,
+            ) -> Result<E::Cursor<'c>, E::Error> {
+                (**self).snapshot_cursor(statement, expect, batch)
+            }
         }
 
         #[cfg(feature = "sync")]
@@ -149,6 +158,15 @@ macro_rules! forward {
                 batch: Option<NonZeroUsize>,
             ) -> Result<E::Cursor<'c>, E::Error> {
                 (**self).cursor(statement, expect, batch)
+            }
+
+            fn snapshot_cursor<'c>(
+                &'c self,
+                statement: Statement,
+                expect: Expect,
+                batch: Option<NonZeroUsize>,
+            ) -> Result<E::Cursor<'c>, E::Error> {
+                (**self).snapshot_cursor(statement, expect, batch)
             }
         }
 

@@ -17,6 +17,7 @@ use crate::error::{ConnectError, DatabaseError, TxError};
 use crate::exec::{Awaited, BoxFuture, ExecError, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
+use crate::portal::Parts;
 use crate::portal::checkout::lent::LentCursor;
 use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
@@ -330,6 +331,15 @@ where
     ) -> Result<Self::Cursor<'c>, E::Error> {
         Ok(PoolCursor::new(self, statement, expect, batch))
     }
+
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, E::Error> {
+        Ok(PoolCursor::new(self, statement, expect, batch).in_snapshot())
+    }
 }
 
 /// Runs a statement on the shared connection, waiting for it.
@@ -382,11 +392,38 @@ where
         expect: Expect,
         batch: Option<NonZeroUsize>,
     ) -> Result<Box<dyn AsyncRowCursor<Error = DatabaseError> + '_>, DatabaseError> {
+        Ok(self.lend(Parts {
+            statement,
+            expect,
+            batch,
+            snapshot: false,
+        }))
+    }
+
+    fn snapshot_cursor_dyn(
+        &self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Box<dyn AsyncRowCursor<Error = DatabaseError> + '_>, DatabaseError> {
+        Ok(self.lend(Parts {
+            statement,
+            expect,
+            batch,
+            snapshot: true,
+        }))
+    }
+}
+
+impl<E> Shared<E>
+where
+    E: TxConnection + Sync + 'static,
+{
+    /// A cursor that waits for the connection on its first poll and opens
+    /// `parts` on it.
+    fn lend(&self, parts: Parts) -> Box<dyn AsyncRowCursor<Error = DatabaseError> + '_> {
         let checkout = async { self.get().await.map_err(ExecError::into_error) };
 
-        Ok(Box::new(LentCursor::new(
-            checkout,
-            (statement, expect, batch),
-        )))
+        Box::new(LentCursor::new(checkout, parts))
     }
 }

@@ -253,4 +253,16 @@ impl Portal for Database {
             .ok_or(TxError::CannotStream)?
             .cursor_dyn(statement, expect, batch)
     }
+
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<Self::Cursor<'c>, DatabaseError> {
+        self.pool
+            .portal_dyn()
+            .ok_or(TxError::CannotStream)?
+            .snapshot_cursor_dyn(statement, expect, batch)
+    }
 }

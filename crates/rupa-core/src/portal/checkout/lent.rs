@@ -9,8 +9,10 @@ use self_cell::self_cell;
 
 use crate::connection::DynConnection;
 use crate::error::{DatabaseError, TxError};
-use crate::exec::{Awaited, BoxFuture};
+use crate::exec::{Awaited, BoxFuture, Outcome};
+use crate::ir::Statement;
 use crate::portal::Parts;
+use crate::query::Expect;
 use crate::row::{AsyncRowCursor, Row};
 
 /// The erased cursor a [`Held`] reads from its connection.
@@ -50,7 +52,7 @@ impl<'c> LentCursor<'c> {
     /// connection without a portal fails with [`TxError::CannotStream`].
     pub(crate) fn new<C>(
         checkout: impl Future<Output = Result<C, DatabaseError>> + Send + 'c,
-        (statement, expect, batch): Parts,
+        parts: Parts,
     ) -> Self
     where
         C: DynConnection<Awaited> + Send + 'static,
@@ -61,13 +63,34 @@ impl<'c> LentCursor<'c> {
             Held::try_new(conn, |conn| {
                 conn.portal_dyn()
                     .ok_or(TxError::CannotStream)?
-                    .cursor_dyn(statement, expect, batch)
+                    .open_dyn(parts)
             })
         };
 
         Self {
             state: State::Opening(Box::pin(opening)),
         }
+    }
+}
+
+impl LentCursor<'_> {
+    /// Checks the connection out and opens the cursor on it, on the first
+    /// poll.
+    fn poll_open(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), DatabaseError>> {
+        let State::Opening(opening) = &mut self.state else {
+            return Poll::Ready(Ok(()));
+        };
+
+        match ready!(opening.as_mut().poll(cx)) {
+            Ok(held) => self.state = State::Open(held),
+            Err(e) => {
+                self.state = State::Done;
+
+                return Poll::Ready(Err(e));
+            }
+        }
+
+        Poll::Ready(Ok(()))
     }
 }
 
@@ -78,15 +101,8 @@ impl AsyncRowCursor for LentCursor<'_> {
         &mut self,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<&dyn Row, DatabaseError>>> {
-        if let State::Opening(opening) = &mut self.state {
-            match ready!(opening.as_mut().poll(cx)) {
-                Ok(held) => self.state = State::Open(held),
-                Err(e) => {
-                    self.state = State::Done;
-
-                    return Poll::Ready(Some(Err(e)));
-                }
-            }
+        if let Err(e) = ready!(self.poll_open(cx)) {
+            return Poll::Ready(Some(Err(e)));
         }
 
         let State::Open(held) = &mut self.state else {
@@ -94,5 +110,30 @@ impl AsyncRowCursor for LentCursor<'_> {
         };
 
         held.with_dependent_mut(|_, cursor| cursor.poll_next_row(cx))
+    }
+
+    fn poll_beside(
+        &mut self,
+        cx: &mut Context<'_>,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Poll<Option<Result<Outcome, DatabaseError>>> {
+        if let Err(e) = ready!(self.poll_open(cx)) {
+            return Poll::Ready(Some(Err(e)));
+        }
+
+        let State::Open(held) = &mut self.state else {
+            return Poll::Ready(None);
+        };
+
+        held.with_dependent_mut(|_, cursor| cursor.poll_beside(cx, statement, expect))
+    }
+
+    fn poll_end(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), DatabaseError>> {
+        let State::Open(held) = &mut self.state else {
+            return Poll::Ready(Ok(()));
+        };
+
+        held.with_dependent_mut(|_, cursor| cursor.poll_end(cx))
     }
 }
