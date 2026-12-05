@@ -6,7 +6,8 @@
 //! connection ([`run_single_rows`](crate::run_single_rows)), with the
 //! [`single`] case. [`opened`] holds the cases for repository streams
 //! opened before they are read: by awaiting them, or, in a sync
-//! repository, by calling them.
+//! repository, by calling them; [`loaded`] the cases for a model with
+//! `#[loaded]` fields, whose stream loads each batch before yielding it.
 //!
 //! [`SyncHarness`]: crate::SyncHarness
 //! [`Harness`]: crate::Harness
@@ -20,9 +21,10 @@ use rupa::prelude::*;
 
 use crate::fixture::{NewNote, Note};
 
+pub mod loaded;
 pub mod opened;
 
-const TWO: NonZeroUsize = NonZeroUsize::new(2).expect("two is not zero");
+pub(crate) const TWO: NonZeroUsize = NonZeroUsize::new(2).expect("two is not zero");
 
 fn note(title: String) -> NewNote {
     NewNote {
@@ -55,7 +57,7 @@ fn notes_in_twos() -> Query<impl Iterator<Item = Vec<Note>> + Stream<Item = Vec<
     select::<Note>().order_by(Note::ID.asc()).batches(TWO)
 }
 
-fn ok<T, E: Debug>(items: Vec<Result<T, E>>) -> Vec<T> {
+pub(crate) fn ok<T, E: Debug>(items: Vec<Result<T, E>>) -> Vec<T> {
     items
         .into_iter()
         .collect::<Result<_, _>>()

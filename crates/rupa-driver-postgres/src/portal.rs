@@ -1,6 +1,7 @@
 //! Streamed results on [`PgExecutor`]: its sync `Portal`, and the cursor
 //! it reads with.
 
+use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::MutexGuard;
 use std::vec;
@@ -8,17 +9,19 @@ use std::vec;
 use postgres::fallible_iterator::FallibleIterator;
 use postgres::{Client, Row, RowIter};
 use rupa_core::DialectId;
+use rupa_core::error::TxError;
+use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
-use rupa_core::sync::Portal;
+use rupa_core::sync::{Portal, begin_snapshot};
 use rupa_core::tx::Reading;
 use rupa_driver_tokio_postgres::cursor::lend;
 use rupa_driver_tokio_postgres::shared::{Param, PgRow};
 use rupa_sql::cursor::{CursorId, server_batch};
 use self_cell::{MutBorrow, self_cell};
 
-use crate::{PgError, PgExecutor};
+use crate::{PgError, PgExecutor, PgTx, query};
 
 self_cell!(
     /// Rows read from the wire as the caller iterates: `postgres`'s row
@@ -44,16 +47,37 @@ self_cell!(
 ///   into batches on the client. Dropped early, the rest of the result is
 ///   still sent by the server; the client discards it before the next
 ///   statement's answer, so nothing is owed.
+///
+/// It runs the statements loading `#[loaded]` fields beside its rows
+/// ([`run_beside`](RowCursor::run_beside)) on the same client: between two
+/// `FETCH`es of a server-side cursor; after reading the rest of a result
+/// read from the wire, which it then serves from memory, since the
+/// protocol answers one statement at a time. Opened for them outside a
+/// transaction ([`snapshot_cursor`](Portal::snapshot_cursor)), it owns a
+/// `REPEATABLE READ READ ONLY` transaction, which its batches are fetched
+/// in, rolled back once it is dropped.
 pub struct PgCursor<'c> {
+    exec: &'c PgExecutor,
     rows: Rows<'c>,
     current: Option<PgRow>,
     _reading: Reading<'c>,
+    _snapshot: Option<PgTx<'c>>,
 }
 
 /// How a [`PgCursor`] reads its rows.
 enum Rows<'c> {
     Lazy(Lazy<'c>),
     Declared(Declared<'c>),
+    Buffered(Buffered<'c>),
+    /// Between `Lazy` and `Buffered`; never read.
+    Spent,
+}
+
+/// The rest of a result read from the wire, read in full so that another
+/// statement could run on the client.
+struct Buffered<'c> {
+    client: MutexGuard<'c, Client>,
+    rows: vec::IntoIter<Row>,
 }
 
 /// The rows of a server-side cursor, a batch at a time.
@@ -120,13 +144,73 @@ impl RowCursor for PgCursor<'_> {
         let next = match &mut self.rows {
             Rows::Lazy(lazy) => lazy.with_dependent_mut(|_, rows| rows.next().transpose()),
             Rows::Declared(declared) => declared.next(),
+            Rows::Buffered(buffered) => buffered.rows.next().map(Ok),
+            Rows::Spent => None,
         };
 
         lend(&mut self.current, next)
     }
+
+    fn run_beside(
+        &mut self,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Option<Result<Outcome, PgError>> {
+        let exec = self.exec;
+
+        Some(
+            self.client()
+                .and_then(|client| exec.beside(client, statement, expect)),
+        )
+    }
+}
+
+impl PgCursor<'_> {
+    /// The client, free for another statement: a server-side cursor's
+    /// between two `FETCH`es, a result read from the wire's once the rest
+    /// of it is read. A failed read leaves no rows.
+    fn client(&mut self) -> Result<&mut Client, PgError> {
+        self.rows = match mem::replace(&mut self.rows, Rows::Spent) {
+            Rows::Lazy(mut lazy) => {
+                let read = lazy.with_dependent_mut(|_, rows| rows.collect::<Vec<_>>());
+                let client = lazy.into_owner().into_inner();
+
+                Rows::Buffered(Buffered {
+                    client,
+                    rows: read?.into_iter(),
+                })
+            }
+            rows => rows,
+        };
+
+        match &mut self.rows {
+            Rows::Declared(declared) => Ok(&mut declared.client),
+            Rows::Buffered(buffered) => Ok(&mut buffered.client),
+            Rows::Lazy(_) | Rows::Spent => Err(TxError::Busy.into()),
+        }
+    }
 }
 
 impl PgExecutor {
+    /// Runs `statement` on the locked `client` beside an open cursor.
+    fn beside(
+        &self,
+        client: &mut Client,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Result<Outcome, PgError> {
+        let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
+        let prepared = self.prepare(client, &rendered.sql)?;
+        let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
+        let result = query(client, &prepared, &params, expect);
+
+        if result.is_err() {
+            self.statements.evict(&rendered.sql);
+        }
+
+        result
+    }
+
     /// Rows read from the wire as they arrive, on the locked `client`.
     fn lazy<'c>(
         &self,
@@ -207,9 +291,11 @@ impl Portal for PgExecutor {
 
         match rows {
             Ok(rows) => Ok(PgCursor {
+                exec: self,
                 rows,
                 current: None,
                 _reading: reading,
+                _snapshot: None,
             }),
             Err(e) => {
                 self.statements.evict(&rendered.sql);
@@ -217,5 +303,20 @@ impl Portal for PgExecutor {
                 Err(e.into())
             }
         }
+    }
+
+    fn snapshot_cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        batch: Option<NonZeroUsize>,
+    ) -> Result<PgCursor<'c>, PgError> {
+        let snapshot = begin_snapshot(self)?;
+        let cursor = self.cursor(statement, expect, batch)?;
+
+        Ok(PgCursor {
+            _snapshot: snapshot,
+            ..cursor
+        })
     }
 }

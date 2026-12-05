@@ -350,6 +350,11 @@ impl<T: FromRow + Send> Query<Vec<T>> {
     /// Streams the rows one at a time: run it with `query.execute(&tx)` and get an
     /// iterator (sync) or a stream (async) of `T`. Return it as
     /// `Query<impl Iterator<Item = T>>` or `Query<impl Stream<Item = T>>`.
+    ///
+    /// A model with `#[loaded]` fields streams in batches of 256 rows, each
+    /// loaded before it is yielded. On some backends the rest of the base
+    /// result is read into memory first: see
+    /// [Rows with `#[loaded]` fields](crate::fetch#rows-with-loaded-fields).
     pub fn streamed(self) -> Query<Rows<T>> {
         self.stream_with(None)
     }
@@ -357,6 +362,11 @@ impl<T: FromRow + Send> Query<Vec<T>> {
     /// Streams the rows in batches of `size` (`Vec<T>`, the last one
     /// shorter). Return it as `Query<impl Iterator<Item = Vec<T>>>` or the
     /// `Stream` form.
+    ///
+    /// For a model with `#[loaded]` fields, see
+    /// [Rows with `#[loaded]` fields](crate::fetch#rows-with-loaded-fields):
+    /// on some backends the rest of the base result is read into memory
+    /// first.
     pub fn batches(self, size: NonZeroUsize) -> Query<Rows<Vec<T>>> {
         self.stream_with(Some(size))
     }

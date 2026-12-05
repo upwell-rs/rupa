@@ -15,6 +15,7 @@ use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, DynPortal, Postgres};
+use rupa_sql::CachedSql;
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 
 use crate::shared::{Param, ParamRef, PgError, PgRows, StatementCache, lock_timed_out};
@@ -186,6 +187,39 @@ impl PgExecutor {
 }
 
 impl PgExecutor {
+    /// Runs `rendered` beside an open cursor, whose reading guard stands
+    /// in for the busy check.
+    pub(crate) async fn beside(
+        &self,
+        rendered: CachedSql,
+        expect: Expect,
+    ) -> Result<Outcome, PgError> {
+        let prepared = self.prepare(&rendered.sql).await?;
+        let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
+        let result = self.query(&prepared, &params, expect).await;
+
+        if result.is_err() {
+            self.statements.evict(&rendered.sql);
+        }
+
+        result
+    }
+
+    /// Sends the `BEGIN` or `COMMIT` of the snapshot an open cursor owns,
+    /// after what the connection owes; the cursor's reading guard stands
+    /// in for the busy check.
+    pub(crate) async fn snapshot_control(&self, statement: TxStatement) -> Result<(), PgError> {
+        self.gate.idle().await;
+        self.clean_owed().await?;
+
+        let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
+
+        self.client.batch_execute(&sql).await?;
+        self.locks.after_control(&statement);
+
+        Ok(())
+    }
+
     /// Sends what the connection owes: a dropped transaction's rollback, a
     /// dropped stream's `CLOSE`, then the lock releases.
     pub(crate) async fn clean_owed(&self) -> Result<(), PgError> {

@@ -11,7 +11,7 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, rupa::Model)]
 #[model(entity = Review)]
 pub struct Stars {
-    id: i64,
+    pub(crate) id: i64,
     stars: i32,
 }
 
@@ -20,9 +20,9 @@ pub struct Stars {
 #[derive(Debug, Clone, PartialEq, rupa::Model)]
 #[model(entity = Item)]
 pub struct ItemLoaded {
-    id: i64,
+    pub(crate) id: i64,
     #[loaded(order_by = stars desc)]
-    reviews: Vec<Stars>,
+    pub(crate) reviews: Vec<Stars>,
     #[loaded(filter = stars >= 4, order_by = stars desc, limit = 1)]
     best: Vec<Review>,
     #[loaded]
@@ -47,13 +47,23 @@ fn fruit() -> Label {
     }
 }
 
-fn loaded(id: i64, reviews: &[i64], best: &[i64], label: Option<Label>) -> ItemLoaded {
+pub(crate) fn loaded(id: i64, reviews: &[i64], best: &[i64], label: Option<Label>) -> ItemLoaded {
     ItemLoaded {
         id,
         reviews: reviews.iter().copied().map(stars).collect(),
         best: best.iter().copied().map(review).collect(),
         label,
     }
+}
+
+/// Every seeded item with its reviews and label, by id.
+pub(crate) fn every_loaded() -> Vec<ItemLoaded> {
+    vec![
+        loaded(1, &[10, 11], &[10], Some(fruit())),
+        loaded(2, &[], &[], None),
+        loaded(3, &[12], &[12], None),
+        loaded(4, &[], &[], None),
+    ]
 }
 
 /// Every item with its reviews and label, each item with none of them
