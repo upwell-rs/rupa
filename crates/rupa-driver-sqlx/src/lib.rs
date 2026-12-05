@@ -66,6 +66,12 @@
 //! before the stream opened finish first. Batches of a `select` inside a transaction on
 //! PostgreSQL come from a server-side cursor; everything else is read as
 //! sqlx reads it and grouped into batches on the client.
+//!
+//! A model with `#[loaded]` fields streams through a server-side cursor on
+//! PostgreSQL in its snapshot or a transaction. Everywhere else (MySQL,
+//! SQLite, PostgreSQL with `snapshot(false)` outside a transaction) the rest
+//! of the base result is read into memory before the first loads run. See
+//! `rupa::core::fetch`, "Rows with `#[loaded]` fields".
 
 #![warn(missing_docs)]
 // With no database feature there is nothing to instantiate the glue for.

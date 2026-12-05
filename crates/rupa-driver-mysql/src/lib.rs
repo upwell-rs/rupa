@@ -57,6 +57,11 @@
 //! row reads the rest of the result from the wire and discards it before
 //! the lock is released (the protocol has no way to stop a result), so the
 //! connection is clean, but the drop takes as long as reading the rest.
+//!
+//! A model with `#[loaded]` fields reads the rest of its base result into
+//! memory before the first loads run, since MySQL answers one statement at
+//! a time: memory grows with the whole base result. See
+//! `rupa::core::fetch`, "Rows with `#[loaded]` fields".
 
 #[cfg(feature = "dynamic")]
 mod driver;

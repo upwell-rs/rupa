@@ -79,6 +79,10 @@
 //! until it ends or is dropped: in rollback-journal mode, writers on other
 //! connections wait for it (within their busy timeout); in WAL mode they
 //! don't.
+//!
+//! A model with `#[loaded]` fields steps its base statement beside the
+//! statements loading its fields, one batch at a time, without reading
+//! ahead.
 
 #![warn(missing_docs)]
 

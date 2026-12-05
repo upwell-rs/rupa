@@ -75,6 +75,38 @@
 //!   it.
 //! - **The memory backend** evaluates the statement first and hands its
 //!   rows out one at a time.
+//!
+//! # Rows with `#[loaded]` fields
+//!
+//! A stream of a model with `#[loaded]` fields reads a batch of base rows
+//! (its batch size, or 256 rows for [`streamed`](crate::query::Query::streamed)),
+//! runs the statements that load their fields on the same connection, and
+//! yields the batch once every level is attached. Outside a transaction the
+//! stream owns a read-only snapshot that all of them run in; with
+//! `snapshot(false)` they share the connection without one.
+//!
+//! **Some backends read the rest of the base result into memory first.**
+//! Running a load statement means the connection must be free, and not
+//! every backend can pause a result to answer another statement. Where it
+//! can't, the stream reads every remaining base row into memory before the
+//! first batch's loads run, then serves the rows from there. The loaded
+//! children are still read one batch at a time, but memory grows with the
+//! whole base result, as if it had been buffered:
+//!
+//! | backend | base rows |
+//! |---|---|
+//! | SQLite (`rupa-driver-rusqlite`) | stepped beside the loads, one batch at a time |
+//! | PostgreSQL (`postgres`, `tokio-postgres`, sqlx) in the snapshot or a transaction | a server-side cursor, `FETCH`ed one batch at a time |
+//! | PostgreSQL with `snapshot(false)` outside a transaction | **the rest of the result is read into memory first** |
+//! | MySQL (`rupa-driver-mysql`, sqlx) | **the rest of the result is read into memory first** |
+//! | SQLite on sqlx | **the rest of the result is read into memory first** |
+//! | the memory backend | already in memory |
+//!
+//! A stream of rows without `#[loaded]` fields isn't affected: it reads as
+//! described above. To stream a large loaded result with bounded memory on
+//! PostgreSQL, keep the snapshot (the default) or stream inside a
+//! transaction; on MySQL, read it a page at a time with a cursor page
+//! (`after`) instead of streaming it.
 
 #[cfg(any(feature = "sync", feature = "async"))]
 mod decode;

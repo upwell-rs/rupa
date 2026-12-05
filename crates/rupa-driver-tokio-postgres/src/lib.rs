@@ -51,6 +51,12 @@
 //!   never opens one (nor a `WITH HOLD` cursor) for a stream. Dropped
 //!   early, the rest of the result is still sent; the connection task
 //!   discards it, and the next statement's answer follows it.
+//!
+//! A model with `#[loaded]` fields streams through a server-side cursor in
+//! its read-only snapshot (or the caller's transaction), one batch at a
+//! time. With `snapshot(false)` outside a transaction, the rest of the base
+//! result is read into memory before the first loads run: see
+//! `rupa::core::fetch`, "Rows with `#[loaded]` fields".
 
 #![warn(missing_docs)]
 
