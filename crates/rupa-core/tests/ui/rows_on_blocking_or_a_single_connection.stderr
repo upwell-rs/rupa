@@ -17,7 +17,7 @@ error[E0277]: `Blocking<E>` can't stream rows
              SingleConnection<E>
            and $N others
    = note: required for `Awaited` to implement `rupa_core::exec::Streams<Blocking<E>, rupa_core::fetch::Rows<User>>`
-   = note: required for `Query<rupa_core::fetch::Rows<User>>` to implement `Execute<Blocking<E>, rupa_core::Streamed<Awaited>>`
+   = note: required for `Query<rupa_core::fetch::Rows<User>>` to implement `Execute<Blocking<E>, Streamed<Awaited>>`
 
 error[E0277]: `E` can't stream rows
   --> tests/ui/rows_on_blocking_or_a_single_connection.rs:17:41

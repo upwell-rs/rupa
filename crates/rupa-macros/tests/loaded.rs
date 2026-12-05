@@ -3,6 +3,7 @@
 //! composite key, and none at all.
 
 use rupa::core::exec::{Outcome, Step};
+use rupa::core::fetch::{Batch, Stream};
 use rupa::core::ir::Statement;
 use rupa::core::row::ValueRows;
 use rupa::prelude::*;
@@ -393,13 +394,9 @@ fn rendered_sql() {
 
 #[test]
 fn a_loaded_model_is_refused_where_nothing_runs_its_loads() {
-    let streamed = select::<Author>().streamed();
     let decoded = authors().decode(rupa::core::query::Output::Affected(0));
 
-    assert!(matches!(
-        streamed.ensure_runnable(),
-        Err(ResultError::Load(LoadError::Streamed))
-    ));
+    assert!(select::<Author>().streamed().ensure_runnable().is_ok());
     assert!(matches!(
         decoded,
         Err(ResultError::Load(LoadError::Unloaded))
@@ -457,4 +454,193 @@ fn an_async_repository_lookup_built_once_loads_on_every_path() {
         assert_eq!(owned, (1, true));
         assert_eq!(borrowed, (1, true));
     });
+}
+
+/// Authors through a repository's streamed methods.
+#[repository]
+pub trait AuthorRows {
+    #[query(order_by = id)]
+    fn each(&self) -> impl Iterator<Item = Result<Author, rupa::DatabaseError>>;
+
+    #[query(order_by = id, batches = $size)]
+    fn in_batches(
+        &self,
+        size: std::num::NonZeroUsize,
+    ) -> impl Iterator<Item = Result<Vec<Author>, rupa::DatabaseError>>;
+}
+
+/// [`AuthorRows`], async.
+#[repository]
+pub trait AsyncAuthorRows: Send + Sync {
+    #[query(order_by = id)]
+    fn each(&self) -> impl Stream<Item = Result<Author, rupa::DatabaseError>>;
+}
+
+fn two() -> std::num::NonZeroUsize {
+    std::num::NonZeroUsize::new(2).expect("two is not zero")
+}
+
+#[test]
+fn a_stream_loads_every_level_of_a_batch_before_it_yields_it() {
+    let db = seeded();
+    let all = authors().execute(&db).expect("reads every author");
+    let rows = authors()
+        .streamed()
+        .execute(&db)
+        .collect::<Result<Vec<_>, _>>()
+        .expect("streams the authors");
+    let batches = authors()
+        .batches(two())
+        .execute(&db)
+        .collect::<Result<Vec<_>, _>>()
+        .expect("streams them in batches");
+    let fixed = authors()
+        .batched::<1>()
+        .execute(&db)
+        .map(|batch| batch.map(Batch::into_vec))
+        .collect::<Result<Vec<_>, _>>()
+        .expect("streams them in batches of one");
+
+    assert_eq!(all.len(), 3);
+    assert!(all[2].latest.is_empty() && all[2].profile.is_none());
+    assert_eq!(rows, all);
+    assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(batches.concat(), all);
+    assert_eq!(fixed.concat(), all);
+}
+
+#[test]
+fn a_stream_loads_in_a_transaction_and_through_a_repository() {
+    let db = seeded();
+    let all = authors().execute(&db).expect("reads every author");
+    let repo: &dyn AuthorRows = &AuthorRowsRepo::new(&db);
+    let tx = db.begin().expect("begins");
+    let in_tx = authors()
+        .streamed()
+        .execute(&tx)
+        .collect::<Result<Vec<_>, _>>()
+        .expect("streams in the transaction");
+    let borrowed = repo
+        .tx(&tx)
+        .in_batches(two())
+        .collect::<Result<Vec<_>, _>>()
+        .expect("streams through the borrowed repository");
+
+    tx.rollback().expect("rolls back");
+
+    let owned = repo
+        .each()
+        .collect::<Result<Vec<_>, _>>()
+        .expect("streams through the repository");
+
+    assert_eq!(in_tx, all);
+    assert_eq!(borrowed.concat(), all);
+    assert_eq!(owned, all);
+}
+
+/// Reads every item of `items`.
+async fn drain<T, E>(mut items: impl Stream<Item = Result<T, E>> + Unpin) -> Result<Vec<T>, E> {
+    let mut out = Vec::new();
+
+    while let Some(item) =
+        std::future::poll_fn(|cx| std::pin::Pin::new(&mut items).poll_next(cx)).await
+    {
+        out.push(item?);
+    }
+
+    Ok(out)
+}
+
+#[test]
+fn an_async_stream_loads_every_level_too() {
+    let db = seeded().into_async();
+    let repo: &dyn AsyncAuthorRows = &AsyncAuthorRowsRepo::new(&db);
+
+    pollster::block_on(async {
+        let all = authors().execute(&db).await.expect("reads every author");
+        let rows = drain(authors().streamed().execute(&db))
+            .await
+            .expect("streams the authors");
+        let batches = drain(authors().batches(two()).execute(&db))
+            .await
+            .expect("streams them in batches");
+        let tx = db.begin().await.expect("begins");
+        let borrowed = drain(repo.tx(&tx).each())
+            .await
+            .expect("streams through the borrowed repository");
+
+        tx.rollback().await.expect("rolls back");
+
+        let owned = drain(repo.each())
+            .await
+            .expect("streams through the repository");
+
+        assert_eq!(rows, all);
+        assert_eq!(batches.concat(), all);
+        assert_eq!(borrowed, all);
+        assert_eq!(owned, all);
+    });
+}
+
+/// A driver whose cursor runs nothing beside its rows: the memory backend
+/// with every cursor method but `next_row` left to its default.
+struct Plain(MemoryDb);
+
+/// [`Plain`]'s cursor.
+struct PlainCursor<'c>(<MemoryDb as rupa::sync::Portal>::Cursor<'c>);
+
+impl rupa::core::exec::Engine for Plain {
+    type Mode = rupa::core::exec::Immediate;
+}
+
+impl rupa::sync::Executor for Plain {
+    type Dialect = rupa::core::Memory;
+    type Error = rupa_driver_memory::MemoryError;
+
+    fn dialect(&self) -> &rupa::core::Memory {
+        self.0.dialect()
+    }
+
+    fn execute(
+        &self,
+        statement: &Statement,
+        expect: rupa::core::query::Expect,
+    ) -> Result<Outcome, Self::Error> {
+        self.0.execute(statement, expect)
+    }
+}
+
+impl rupa::core::row::RowCursor for PlainCursor<'_> {
+    type Error = rupa_driver_memory::MemoryError;
+
+    fn next_row(&mut self) -> Option<Result<&dyn rupa::core::Row, Self::Error>> {
+        self.0.next_row()
+    }
+}
+
+impl rupa::sync::Portal for Plain {
+    type Cursor<'c> = PlainCursor<'c>;
+
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: rupa::core::query::Expect,
+        batch: Option<std::num::NonZeroUsize>,
+    ) -> Result<PlainCursor<'c>, Self::Error> {
+        self.0.cursor(statement, expect, batch).map(PlainCursor)
+    }
+}
+
+#[test]
+fn a_cursor_that_runs_nothing_beside_its_rows_refuses_to_load() {
+    let db = Plain(seeded());
+    let items = authors().streamed().execute(&db).collect::<Vec<_>>();
+
+    assert_eq!(items.len(), 1, "the refusal is the stream's one item");
+    assert!(matches!(
+        &items[0],
+        Err(rupa_driver_memory::MemoryError::Result(ResultError::Load(
+            LoadError::Beside
+        )))
+    ));
 }

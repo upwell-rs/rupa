@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 use std::ops::Deref;
 
 use super::{Parts, parts};
+use crate::dialect::Dialect;
 use crate::exec::{Immediate, Streams};
 use crate::fetch::{Decode, Fetch};
 use crate::ir::Statement;
@@ -136,10 +137,14 @@ where
         E: 'e;
 
     fn stream(engine: &E, query: Query<R>) -> Decode<E::Cursor<'_>, R::Item, E::Error> {
-        let batch = query.batch();
-        let opened = parts(query).and_then(|parts| engine.open(parts));
+        let (parts, plan) = parts(query, Some(engine.dialect().id()));
 
-        Decode::new(opened, batch)
+        Decode::new(
+            parts
+                .map_err(E::Error::from)
+                .and_then(|parts| engine.open(parts)),
+            plan,
+        )
     }
 }
 

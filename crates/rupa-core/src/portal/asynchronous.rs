@@ -6,6 +6,7 @@ use std::ops::Deref;
 
 use super::{Parts, parts};
 use crate::asynchronous::{Executor, Tx, TxConnection};
+use crate::dialect::Dialect;
 use crate::exec::{Awaited, Streams};
 use crate::fetch::{DecodeStream, Fetch, Stream};
 use crate::ir::Statement;
@@ -223,10 +224,14 @@ where
         E: 'e;
 
     fn stream(engine: &E, query: Query<R>) -> DecodeStream<E::Cursor<'_>, R::Item, E::Error> {
-        let batch = query.batch();
-        let opened = parts(query).and_then(|parts| engine.open(parts));
+        let (parts, plan) = parts(query, Some(engine.dialect().id()));
 
-        DecodeStream::new(opened, batch)
+        DecodeStream::new(
+            parts
+                .map_err(E::Error::from)
+                .and_then(|parts| engine.open(parts)),
+            plan,
+        )
     }
 }
 

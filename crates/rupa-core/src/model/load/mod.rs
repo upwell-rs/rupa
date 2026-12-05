@@ -26,9 +26,11 @@ use crate::value::SqlType;
 
 use super::traits::Part;
 
-pub(crate) use level::{Chain, Hook};
+#[cfg(any(feature = "sync", feature = "async"))]
+pub(crate) use level::read_link;
+pub(crate) use level::{Chain, Hook, StreamLoads};
 
-pub use level::Level;
+pub use level::{BatchLoads, Level};
 
 /// The source the child is in an `on` condition [`link`] reads.
 const CHILD: SourceId = SourceId(1);
@@ -37,10 +39,15 @@ const CHILD: SourceId = SourceId(1);
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum LoadError {
-    /// The rows were streamed. Their `#[loaded]` fields need statements
-    /// that run between the rows, which a stream does not run yet.
-    #[error("a model with `#[loaded]` fields can't be streamed yet; read it with `all`")]
-    Streamed,
+    /// The rows were streamed through a cursor that can't run the
+    /// statements loading their `#[loaded]` fields beside its rows
+    /// ([`RowCursor::run_beside`](crate::row::RowCursor::run_beside)): a
+    /// third-party driver's that doesn't implement it. Every driver rupa
+    /// ships can.
+    #[error(
+        "this driver's cursor can't run the statements loading `#[loaded]` fields; read the rows with `all`"
+    )]
+    Beside,
     /// The rows were decoded with [`Query::decode`], which runs no other
     /// statement: run the query with `execute`, or finish it with
     /// [`Query::finish`].

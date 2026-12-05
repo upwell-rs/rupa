@@ -32,6 +32,8 @@ use crate::exec::Immediate;
 use crate::fetch::Decode;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::fetch::Peeked;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::fetch::Plan;
 #[cfg(feature = "async")]
 use crate::fetch::{DecodeStream, Peek};
 #[cfg(any(feature = "sync", feature = "async"))]
@@ -265,9 +267,9 @@ pub async fn open_stream_inline_dyn<'c, T, E>(
 where
     T: Fetch + 'c,
 {
-    let batch = query.batch();
+    let (cursor, plan) = open(portal, query);
 
-    ErrInto::new(Peeked::open_inline(DecodeStream::new(open(portal, query), batch)).await)
+    ErrInto::new(Peeked::open_inline(DecodeStream::new(cursor, plan)).await)
 }
 
 /// Opens `query` on a borrowed async portal by reading its first row: what
@@ -284,9 +286,9 @@ where
     T: Fetch + 'c,
     O: From<DatabaseError>,
 {
-    let batch = query.batch();
+    let (cursor, plan) = open(portal, query);
 
-    opened(DecodeStream::new(open(portal, query), batch)).await
+    opened(DecodeStream::new(cursor, plan)).await
 }
 
 /// What [`open_stream_dyn`] reads.
@@ -316,10 +318,13 @@ where
 fn open<'c, M: DynMode, T: Fetch>(
     portal: Option<&'c dyn DynPortal<M>>,
     query: Query<Rows<T>>,
-) -> Result<M::Cursor<'c>, DatabaseError> {
-    let portal = portal.ok_or(TxError::CannotStream)?;
+) -> (Result<M::Cursor<'c>, DatabaseError>, Plan) {
+    let (parts, plan) = parts(query, None);
+    let opened = parts
+        .map_err(DatabaseError::from)
+        .and_then(|parts| portal.ok_or(TxError::CannotStream)?.open_dyn(parts));
 
-    portal.open_dyn(parts::<_, DatabaseError>(query)?)
+    (opened, plan)
 }
 
 /// Streams `query` on a borrowed sync portal: what a sync repository
@@ -335,9 +340,9 @@ pub fn rows_dyn<'c, T, E>(
 where
     T: Fetch + 'c,
 {
-    let batch = query.batch();
+    let (cursor, plan) = open(portal, query);
 
-    ErrInto::new(Decode::new(open(portal, query), batch))
+    ErrInto::new(Decode::new(cursor, plan))
 }
 
 /// Opens `query` on a sync portal at once, by reading its first row: what a
@@ -369,9 +374,9 @@ where
     T: Fetch + 'c,
     O: From<DatabaseError>,
 {
-    let batch = query.batch();
+    let (cursor, plan) = open(portal, query);
 
-    opened_now(Decode::new(open(portal, query), batch))
+    opened_now(Decode::new(cursor, plan))
 }
 
 /// What [`open_rows`] returns: the rows of cursor `C`, decoded into `T`,
@@ -407,7 +412,7 @@ pub fn stream_dyn<'c, T, E>(
 where
     T: Fetch + 'c,
 {
-    let batch = query.batch();
+    let (cursor, plan) = open(portal, query);
 
-    ErrInto::new(DecodeStream::new(open(portal, query), batch))
+    ErrInto::new(DecodeStream::new(cursor, plan))
 }

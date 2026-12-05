@@ -114,6 +114,13 @@ impl ReadModel {
         let globals = Literal::u16_unsuffixed(self.joins.len() as u16);
         let (presence_plan, present, present_const) = self.presence();
         let tables = self.tables();
+        let batch_loads = (!loads.is_empty()).then(|| {
+            quote! {
+                fn batch_loads() -> #ms::Option<#ms::BatchLoads<Self>> {
+                    #ms::Option::Some(#ms::BatchLoads::of())
+                }
+            }
+        });
         let loads = (!loads.is_empty()).then(|| {
             quote! {
                 const LOADS: &'static [&'static dyn #ms::LoadField<Self>] = &[#(#loads,)*];
@@ -184,6 +191,8 @@ impl ReadModel {
                     fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
                         <Self as #ms::Part>::read(row, 0)
                     }
+
+                    #batch_loads
                 }
 
                 impl #ms::Model for #ident {

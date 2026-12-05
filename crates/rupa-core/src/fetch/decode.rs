@@ -16,9 +16,10 @@ use std::ops::ControlFlow;
 #[cfg(feature = "async")]
 use std::pin::Pin;
 #[cfg(feature = "async")]
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 
 use super::Fetch;
+use super::load::{Loader, Plan};
 use crate::entity::FromRow;
 use crate::error::ResultError;
 #[cfg(feature = "async")]
@@ -146,6 +147,29 @@ impl<T: Fetch> Group<T> {
     }
 }
 
+/// What [`begin`] returns.
+type Begun<C, T, E> = (State<C, E>, Group<T>, Option<Box<Loader<T>>>);
+
+/// The state, item group and loader a streamed result starts with: a
+/// loader for rows that load `#[loaded]` fields, which fails the result
+/// when the rows can't load them.
+fn begin<C, T, E>(opened: Result<C, E>, plan: Plan) -> Begun<C, T, E>
+where
+    T: Fetch,
+    E: From<ResultError>,
+{
+    let group = Group::new(plan.batch);
+
+    match Loader::new(plan) {
+        Ok(loader) => (
+            opened.map_or_else(State::Failed, State::Open),
+            group,
+            loader,
+        ),
+        Err(e) => (State::Failed(E::from(e)), group, None),
+    }
+}
+
 /// A sync streamed result: the items `T` decoded from the driver's cursor
 /// `C`, with `E` the executor's error. What `query.execute(&tx)` returns
 /// for a streamed query on a sync executor.
@@ -153,21 +177,28 @@ impl<T: Fetch> Group<T> {
 /// It ends after the last row or the first error, and drops the cursor
 /// then, which releases the connection before the iterator itself is
 /// dropped.
+///
+/// Rows with `#[loaded]` fields are read a batch at a time: the stream
+/// runs the statements loading the batch's fields beside its cursor
+/// ([`RowCursor::run_beside`]) before it yields the batch's items.
 #[cfg(feature = "sync")]
 pub struct Decode<C, T: Fetch, E> {
     state: State<C, E>,
     group: Group<T>,
+    loader: Option<Box<Loader<T>>>,
 }
 
 #[cfg(feature = "sync")]
-impl<C, T: Fetch, E> Decode<C, T, E> {
+impl<C, T: Fetch, E: From<ResultError>> Decode<C, T, E> {
     /// Decodes the cursor `opened`, or yields the error opening it failed
-    /// with. `batch` is the batch size, for batches of a size set at run
-    /// time.
-    pub(crate) fn new(opened: Result<C, E>, batch: Option<NonZeroUsize>) -> Self {
+    /// with, as `plan` says.
+    pub(crate) fn new(opened: Result<C, E>, plan: Plan) -> Self {
+        let (state, group, loader) = begin(opened, plan);
+
         Self {
-            state: opened.map_or_else(State::Failed, State::Open),
-            group: Group::new(batch),
+            state,
+            group,
+            loader,
         }
     }
 }
@@ -182,6 +213,10 @@ where
     type Item = Result<T, E>;
 
     fn next(&mut self) -> Option<Result<T, E>> {
+        if let Some(loader) = &mut self.loader {
+            return next_loaded(&mut self.state, loader);
+        }
+
         loop {
             let State::Open(cursor) = &mut self.state else {
                 return self.state.end();
@@ -207,13 +242,49 @@ where
     /// first row is the `Err`, and the result ends; otherwise the item the
     /// row completed is kept to yield first (a decode error included), or
     /// `None` when it completed none or there are no rows.
+    ///
+    /// Rows that load `#[loaded]` fields are read a batch at a time, and a
+    /// failure to load the first batch is the `Err`.
     pub(crate) fn first(&mut self) -> Result<Option<Result<T, E>>, E> {
+        if let Some(loader) = &mut self.loader {
+            return match next_loaded(&mut self.state, loader) {
+                Some(Err(e)) => Err(e),
+                item => Ok(item),
+            };
+        }
+
         let State::Open(cursor) = &mut self.state else {
             return self.state.end_opened();
         };
         let read = self.group.read_first(cursor.next_row());
 
         self.state.opened(read)
+    }
+}
+
+/// The next item of a streamed result whose rows load `#[loaded]` fields:
+/// a loaded batch's next item, or the next batch read and loaded.
+#[cfg(feature = "sync")]
+fn next_loaded<C, T, E>(state: &mut State<C, E>, loader: &mut Loader<T>) -> Option<Result<T, E>>
+where
+    C: RowCursor,
+    T: Fetch,
+    E: From<C::Error> + From<ResultError>,
+{
+    loop {
+        if let Some(item) = loader.pop() {
+            return Some(Ok(item));
+        }
+
+        let State::Open(cursor) = state else {
+            return state.end();
+        };
+
+        match loader.fill(cursor) {
+            Ok(()) if loader.is_done() => *state = State::Done,
+            Ok(()) => {}
+            Err(e) => *state = State::Failed(e),
+        }
     }
 }
 
@@ -229,20 +300,57 @@ where
 /// An async streamed result: the items `T` decoded from the driver's cursor
 /// `C`, with `E` the executor's error. What `query.execute(&tx)` returns
 /// for a streamed query on an async executor; it ends as `Decode` does.
+///
+/// Rows with `#[loaded]` fields load a batch at a time, as in `Decode`,
+/// and the stream ends the snapshot its cursor owns
+/// ([`AsyncRowCursor::poll_end`]) before it yields the last batch.
 #[cfg(feature = "async")]
 pub struct DecodeStream<C, T: Fetch, E> {
     state: State<C, E>,
     group: Group<T>,
+    loader: Option<Box<Loader<T>>>,
 }
 
 #[cfg(feature = "async")]
-impl<C, T: Fetch, E> DecodeStream<C, T, E> {
+impl<C, T: Fetch, E: From<ResultError>> DecodeStream<C, T, E> {
     /// Decodes the cursor `opened`, or yields the error opening it failed
     /// with; see `Decode::new`.
-    pub(crate) fn new(opened: Result<C, E>, batch: Option<NonZeroUsize>) -> Self {
+    pub(crate) fn new(opened: Result<C, E>, plan: Plan) -> Self {
+        let (state, group, loader) = begin(opened, plan);
+
         Self {
-            state: opened.map_or_else(State::Failed, State::Open),
-            group: Group::new(batch),
+            state,
+            group,
+            loader,
+        }
+    }
+}
+
+/// `next_loaded` for an async cursor.
+#[cfg(feature = "async")]
+fn poll_loaded<C, T, E>(
+    state: &mut State<C, E>,
+    loader: &mut Loader<T>,
+    cx: &mut Context<'_>,
+) -> Poll<Option<Result<T, E>>>
+where
+    C: AsyncRowCursor,
+    T: Fetch,
+    E: From<C::Error> + From<ResultError>,
+{
+    loop {
+        if let Some(item) = loader.pop() {
+            return Poll::Ready(Some(Ok(item)));
+        }
+
+        let State::Open(cursor) = state else {
+            return Poll::Ready(state.end());
+        };
+
+        match ready!(loader.poll_fill(cursor, cx)) {
+            Ok(()) if loader.is_done() => *state = State::Done,
+            Ok(()) => {}
+            Err(e) => *state = State::Failed(e),
         }
     }
 }
@@ -263,6 +371,13 @@ where
         &mut self,
         cx: &mut Context<'_>,
     ) -> Poll<Result<Option<Result<T, E>>, E>> {
+        if let Some(loader) = &mut self.loader {
+            return poll_loaded(&mut self.state, loader, cx).map(|item| match item {
+                Some(Err(e)) => Err(e),
+                item => Ok(item),
+            });
+        }
+
         let State::Open(cursor) = &mut self.state else {
             return Poll::Ready(self.state.end_opened());
         };
@@ -291,6 +406,10 @@ where
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<T, E>>> {
         let this = self.get_mut();
+
+        if let Some(loader) = &mut this.loader {
+            return poll_loaded(&mut this.state, loader, cx);
+        }
 
         loop {
             let State::Open(cursor) = &mut this.state else {

@@ -135,9 +135,10 @@ pub mod __macro_support {
     pub use crate::join::{Has, Sources, Src};
     pub use crate::key::{KeyRefs, get_key};
     pub use crate::model::{
-        Aliased, GroupsHaving, Handles, LoadField, Loaded, Model, ModelAggregate, ModelColumn,
-        ModelSelect, Part, Plan, QueryFilter, QueryHaving, Reach, RowField, aggregate_field,
-        from_source, join_on, link, link_via, one_child, onto, onto_via, presence_check, present,
+        Aliased, BatchLoads, GroupsHaving, Handles, LoadField, Loaded, Model, ModelAggregate,
+        ModelColumn, ModelSelect, Part, Plan, QueryFilter, QueryHaving, Reach, RowField,
+        aggregate_field, from_source, join_on, link, link_via, one_child, onto, onto_via,
+        presence_check, present,
     };
     pub use crate::prepared::{Bind, Placeholder, StaticQuery, StaticStatement};
     pub use crate::query::Query;

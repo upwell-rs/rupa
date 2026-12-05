@@ -17,10 +17,6 @@ use crate::model::traits::Part;
 /// snapshot, and how many parameters one statement may bind.
 pub(crate) struct Hook<R> {
     at: usize,
-    #[cfg_attr(
-        not(any(feature = "sync", feature = "async")),
-        expect(dead_code, reason = "read by the executors only")
-    )]
     snapshot: bool,
     max_params: usize,
     types: fn() -> Vec<SqlType>,
@@ -81,6 +77,16 @@ impl<R> Hook<R> {
         }
     }
 
+    /// What a stream of these rows needs to load their fields: everything
+    /// but the result type, which a stream decodes batch by batch.
+    pub(crate) fn streamed(&self) -> StreamLoads {
+        StreamLoads {
+            at: self.at,
+            snapshot: self.snapshot,
+            max_params: self.max_params,
+        }
+    }
+
     /// Decodes rows with `decode` from `cursor`, recording their link
     /// values, and starts loading.
     pub(crate) fn decode(
@@ -99,6 +105,103 @@ impl<R> Hook<R> {
         let chain = (self.start)(&mut result, keyed.keys, self.max_params)?;
 
         Ok((result, chain))
+    }
+}
+
+/// How a streamed query's rows load their `#[loaded]` fields: a [`Hook`]
+/// without its result type. The stream decodes the rows a batch at a time,
+/// and the rows' own [`BatchLoads`] start loading each batch.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    not(any(feature = "sync", feature = "async")),
+    expect(dead_code, reason = "read by the streams only")
+)]
+pub(crate) struct StreamLoads {
+    at: usize,
+    snapshot: bool,
+    max_params: usize,
+}
+
+impl StreamLoads {
+    /// Where the link columns start.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(crate) fn at(&self) -> usize {
+        self.at
+    }
+
+    /// Whether the statements run in one snapshot, outside a transaction.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(crate) fn snapshot(&self) -> bool {
+        self.snapshot
+    }
+
+    /// How many parameters one statement may bind.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(crate) fn max_params(&self) -> usize {
+        self.max_params
+    }
+
+    /// The loads, with the statements in one snapshot or not.
+    pub(crate) fn with_snapshot(self, snapshot: bool) -> Self {
+        Self { snapshot, ..self }
+    }
+
+    /// The loads, chunking their keys under `dialect`'s parameter limit.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(crate) fn in_dialect(self, dialect: DialectId) -> Self {
+        Self {
+            max_params: dialect.max_params(),
+            ..self
+        }
+    }
+}
+
+/// How a batch of streamed `T` rows loads its `#[loaded]` fields: what
+/// [`FromRow::batch_loads`](crate::FromRow::batch_loads) returns for a
+/// model. Generated code's; not public API.
+#[doc(hidden)]
+#[cfg_attr(
+    not(any(feature = "sync", feature = "async")),
+    expect(dead_code, reason = "read by the streams only")
+)]
+pub struct BatchLoads<T> {
+    types: fn() -> Vec<SqlType>,
+    start: Start<Vec<T>>,
+}
+
+impl<T> Clone for BatchLoads<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for BatchLoads<T> {}
+
+impl<M: Part> BatchLoads<M> {
+    /// The loads of the model `M`.
+    pub fn of() -> Self {
+        Self {
+            types: link_types::<M>,
+            start: start::<M, Vec<M>>,
+        }
+    }
+}
+
+#[cfg(any(feature = "sync", feature = "async"))]
+impl<T> BatchLoads<T> {
+    /// The types of the rows' link columns, in order.
+    pub(crate) fn types(&self) -> Vec<SqlType> {
+        (self.types)()
+    }
+
+    /// Starts loading the fields of `rows`, whose link values are `keys`.
+    pub(crate) fn start(
+        &self,
+        rows: &mut Vec<T>,
+        keys: Vec<Value>,
+        max_params: usize,
+    ) -> Result<Next<Vec<T>>, ResultError> {
+        (self.start)(rows, keys, max_params)
     }
 }
 
@@ -156,7 +259,7 @@ impl RowCursor for Keyed<'_, '_> {
 
 /// Appends the values of `row`'s link columns, `types.len()` of them from
 /// `at` on, to `out`.
-pub(super) fn read_link(
+pub(crate) fn read_link(
     row: &dyn Row,
     at: usize,
     types: &[SqlType],
