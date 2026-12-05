@@ -12,6 +12,8 @@
 //! falls back to the `None` of a blanket trait impl. That only decides for
 //! concrete types, which is why the derive rejects generic entities.
 
+use std::borrow::Cow;
+
 use super::*;
 use crate::key::{IdArg, KeyError, KeyWriter};
 
@@ -97,6 +99,13 @@ pub const fn is_id_fields(columns: &[ColumnMeta], fields: &[&str]) -> bool {
 /// Compile-time check that a companion struct's field of type `T` matches
 /// the entity field `Self` handles. Implemented for [`Column`] so a mismatch
 /// reports this diagnostic.
+///
+/// A field of type `T` matches a `T` field, and so do its borrowed forms:
+/// `&T`, `Cow<T>`, `&str` and `Cow<str>` for `String`, `&[u8]` and
+/// `Cow<[u8]>` for `Vec<u8>`, and `Option<&T>`, `Option<&str>` or
+/// `Option<&[u8]>` for the nullable `Option<T>`, `Option<String>` and
+/// `Option<Vec<u8>>`. Each writes its value borrowed where the column's
+/// encoding allows.
 #[diagnostic::on_unimplemented(
     message = "this field's type `{T}` does not match the entity's field",
     label = "expected the entity field's type",
@@ -111,6 +120,88 @@ pub trait FieldIs<T> {
 impl<E, T, K> FieldIs<T> for Column<E, T, K> {
     fn write<'v>(&self, value: &'v T) -> ValueRef<'v> {
         self.encode_ref(value)
+    }
+}
+
+/// A borrowed field value: `&'a T` for a `T` field.
+impl<'a, E, T, K> FieldIs<&'a T> for Column<E, T, K> {
+    fn write<'v>(&self, value: &'v &'a T) -> ValueRef<'v> {
+        self.encode_ref(value)
+    }
+}
+
+/// Borrowed text for a `String` field.
+impl<'a, E> FieldIs<&'a str> for Column<E, String, Scalar> {
+    fn write<'v>(&self, value: &'v &'a str) -> ValueRef<'v> {
+        ValueRef::Text(value)
+    }
+}
+
+/// Borrowed bytes for a `Vec<u8>` field.
+impl<'a, E> FieldIs<&'a [u8]> for Column<E, Vec<u8>, Scalar> {
+    fn write<'v>(&self, value: &'v &'a [u8]) -> ValueRef<'v> {
+        ValueRef::Bytes(value)
+    }
+}
+
+/// A borrowed value, or none, for a nullable scalar field `Option<T>`.
+impl<'a, E, T: ScalarColumn> FieldIs<Option<&'a T>> for Column<E, Option<T>, Scalar> {
+    fn write<'v>(&self, value: &'v Option<&'a T>) -> ValueRef<'v> {
+        match value {
+            Some(value) => value.to_value_ref(),
+            None => ValueRef::Null(self.sql_type()),
+        }
+    }
+}
+
+/// A borrowed document, or none, for a nullable JSON field `Option<T>`.
+impl<'a, E, T: JsonColumn> FieldIs<Option<&'a T>> for Column<E, Option<T>, JsonKind> {
+    fn write<'v>(&self, value: &'v Option<&'a T>) -> ValueRef<'v> {
+        match value {
+            Some(value) => ValueRef::Owned(JsonCodec::<T>::encode(value)),
+            None => ValueRef::Null(self.sql_type()),
+        }
+    }
+}
+
+/// Borrowed text, or none, for an `Option<String>` field.
+impl<'a, E> FieldIs<Option<&'a str>> for Column<E, Option<String>, Scalar> {
+    fn write<'v>(&self, value: &'v Option<&'a str>) -> ValueRef<'v> {
+        match value {
+            Some(value) => ValueRef::Text(value),
+            None => ValueRef::Null(self.sql_type()),
+        }
+    }
+}
+
+/// Borrowed bytes, or none, for an `Option<Vec<u8>>` field.
+impl<'a, E> FieldIs<Option<&'a [u8]>> for Column<E, Option<Vec<u8>>, Scalar> {
+    fn write<'v>(&self, value: &'v Option<&'a [u8]>) -> ValueRef<'v> {
+        match value {
+            Some(value) => ValueRef::Bytes(value),
+            None => ValueRef::Null(self.sql_type()),
+        }
+    }
+}
+
+/// A value borrowed or owned, for a `T` field.
+impl<'a, E, T: Clone, K> FieldIs<Cow<'a, T>> for Column<E, T, K> {
+    fn write<'v>(&self, value: &'v Cow<'a, T>) -> ValueRef<'v> {
+        self.encode_ref(value)
+    }
+}
+
+/// Text borrowed or owned, for a `String` field.
+impl<'a, E> FieldIs<Cow<'a, str>> for Column<E, String, Scalar> {
+    fn write<'v>(&self, value: &'v Cow<'a, str>) -> ValueRef<'v> {
+        ValueRef::Text(value)
+    }
+}
+
+/// Bytes borrowed or owned, for a `Vec<u8>` field.
+impl<'a, E> FieldIs<Cow<'a, [u8]>> for Column<E, Vec<u8>, Scalar> {
+    fn write<'v>(&self, value: &'v Cow<'a, [u8]>) -> ValueRef<'v> {
+        ValueRef::Bytes(value)
     }
 }
 

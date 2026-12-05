@@ -5,7 +5,8 @@ use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{
-    Attribute, Data, DeriveInput, Fields, GenericArgument, Ident, LitStr, Path, PathArguments, Type,
+    Attribute, Data, DeriveInput, Fields, GenericArgument, GenericParam, Ident, LitStr, Path,
+    PathArguments, Type,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -87,6 +88,27 @@ pub fn reject_generics(input: &DeriveInput, what: &str) -> syn::Result<()> {
                 "{what} cannot be derived for generic types: column kinds are resolved per concrete field type"
             ),
         ))
+    }
+}
+
+/// Refuses type and const parameters on `what`'s input; lifetimes are
+/// accepted, since a field borrowing data has the column kind of what it
+/// borrows.
+pub fn lifetimes_only(input: &DeriveInput, what: &str) -> syn::Result<()> {
+    match input
+        .generics
+        .params
+        .iter()
+        .find(|p| !matches!(p, GenericParam::Lifetime(_)))
+    {
+        None => Ok(()),
+        Some(param) => Err(syn::Error::new_spanned(
+            param,
+            format!(
+                "{what} cannot be derived for a type with type or const parameters: column kinds are \
+                 resolved per concrete field type (lifetimes are accepted)"
+            ),
+        )),
     }
 }
 

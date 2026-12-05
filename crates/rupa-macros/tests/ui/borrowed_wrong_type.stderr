@@ -1,0 +1,47 @@
+error[E0277]: this field's type `&'a [u8]` does not match the entity's field
+ --> tests/ui/borrowed_wrong_type.rs:9:29
+  |
+9 | struct NewUser<'a> { email: &'a [u8], age: Cow<'a, str> }
+  |                             ^ expected the entity field's type
+  |
+  = help: the trait `rupa::__macro_support::FieldIs<&'a [u8]>` is not implemented for `rupa::Column<User, String, rupa::Scalar>`
+  = note: the entity field is `rupa::Column<User, String, rupa::Scalar>`
+  = help: the following other types implement trait `rupa::__macro_support::FieldIs<T>`:
+            `rupa::Column<E, Option<String>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&str>>`
+            `rupa::Column<E, Option<T>, JsonKind>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
+            `rupa::Column<E, Option<T>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
+            `rupa::Column<E, Option<Vec<u8>>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&[u8]>>`
+            `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<&str>`
+            `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Cow<'_, str>>`
+            `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<&T>`
+            `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<Cow<'_, T>>`
+          and $N others
+note: required by a bound in `rupa::__macro_support::write_ref`
+ --> $WORKSPACE/crates/rupa-core/src/column/__private.rs
+  |
+  | pub fn write_ref<'v, T, C: FieldIs<T>>(column: &C, value: &'v T) -> ValueRef<'v> {
+  |                            ^^^^^^^^^^ required by this bound in `write_ref`
+
+error[E0277]: this field's type `Cow<'a, str>` does not match the entity's field
+ --> tests/ui/borrowed_wrong_type.rs:9:44
+  |
+9 | struct NewUser<'a> { email: &'a [u8], age: Cow<'a, str> }
+  |                                            ^^^ expected the entity field's type
+  |
+  = help: the trait `rupa::__macro_support::FieldIs<Cow<'a, str>>` is not implemented for `rupa::Column<User, i32, rupa::Scalar>`
+  = note: the entity field is `rupa::Column<User, i32, rupa::Scalar>`
+  = help: the following other types implement trait `rupa::__macro_support::FieldIs<T>`:
+            `rupa::Column<E, Option<String>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&str>>`
+            `rupa::Column<E, Option<T>, JsonKind>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
+            `rupa::Column<E, Option<T>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
+            `rupa::Column<E, Option<Vec<u8>>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&[u8]>>`
+            `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<&str>`
+            `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Cow<'_, str>>`
+            `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<&T>`
+            `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<Cow<'_, T>>`
+          and $N others
+note: required by a bound in `rupa::__macro_support::write_ref`
+ --> $WORKSPACE/crates/rupa-core/src/column/__private.rs
+  |
+  | pub fn write_ref<'v, T, C: FieldIs<T>>(column: &C, value: &'v T) -> ValueRef<'v> {
+  |                            ^^^^^^^^^^ required by this bound in `write_ref`

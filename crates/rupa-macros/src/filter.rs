@@ -28,7 +28,7 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Data, DeriveInput, Fields, Ident, Path, Type};
 
-use crate::model::{column_path, reject_generics, support_path};
+use crate::model::{column_path, lifetimes_only, support_path};
 use crate::query::{path_key, single_generic};
 
 /// An operator that compares a column with the field's value.
@@ -268,6 +268,31 @@ fn condition(
     quote_spanned!(span=> #ms::ExprOps::#method(#column, #value))
 }
 
+/// Rebinds `value`, a reference to a field of type `ty`, to the value the
+/// field lends when `ty` borrows it: `&'a str` compares as `&str`, and
+/// `Cow<'a, str>` as `&str` too. Other types compare as they are.
+fn borrowed(ty: &Type, value: &Ident) -> TokenStream {
+    match ty {
+        Type::Reference(_) => quote!(let #value = *#value;),
+        _ if is_generic_path(ty, "Cow") => {
+            quote!(let #value = ::core::ops::Deref::deref(#value);)
+        }
+        _ => TokenStream::new(),
+    }
+}
+
+/// Whether `ty` is a path type whose last segment is `name`, with generics.
+fn is_generic_path(ty: &Type, name: &str) -> bool {
+    let Type::Path(path) = ty else {
+        return false;
+    };
+
+    path.path
+        .segments
+        .last()
+        .is_some_and(|s| s.ident == name && !s.arguments.is_empty())
+}
+
 /// The statements adding one field's condition to `conditions`.
 fn add_field(
     ms: &TokenStream,
@@ -299,15 +324,18 @@ fn add_field(
                 Mode::Join { sources, .. } => quote!(#ms::source_col(#sources, #handle)),
             };
             let checked = check(condition(ms, field, *op, &handle, &value));
+            let inner = single_generic(field.ty, "Option").unwrap_or(field.ty);
+            let lent = borrowed(inner, &value);
 
             if *op == Op::IsIn && !*match_none {
                 quote! {
+                    #lent
                     if ::core::iter::Iterator::next(&mut ::core::iter::IntoIterator::into_iter(#value)).is_some() {
                         #conditions.and(#checked);
                     }
                 }
             } else {
-                quote!(#conditions.and(#checked);)
+                quote!(#lent #conditions.and(#checked);)
             }
         }
         Spec::With(path) => {
@@ -347,7 +375,7 @@ fn add_field(
 pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let ms = support_path(&input)?;
 
-    reject_generics(&input, "Filter")?;
+    lifetimes_only(&input, "Filter")?;
 
     let entity = entity_of(&input)?;
     let Data::Struct(data) = &input.data else {
@@ -368,6 +396,9 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         .map(|f| parse_field(f, &entity))
         .collect::<syn::Result<Vec<_>>>()?;
     let ident = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let lifetimes = input.generics.lifetimes();
+    let predicates = where_clause.map(|w| &w.predicates);
     let own = path_key(&quote!(#entity));
     let mut entities = BTreeMap::new();
 
@@ -388,7 +419,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
 
         quote! {
             #[automatically_derived]
-            impl #ms::Filter for #ident {
+            impl #impl_generics #ms::Filter for #ident #ty_generics #where_clause {
                 type Scope = #entity;
 
                 fn condition(&self) -> #ms::Expr<bool, #entity> {
@@ -399,7 +430,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
             }
 
             #[automatically_derived]
-            impl #ms::IntoExpr<bool> for #ident {
+            impl #impl_generics #ms::IntoExpr<bool> for #ident #ty_generics #where_clause {
                 type Scope = #entity;
 
                 fn into_node(self) -> #ms::ExprNode {
@@ -449,11 +480,12 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         #plain
 
         #[automatically_derived]
-        impl<#source_type, #(#entity_params,)* #(#flatten_params,)*>
-            #ms::JoinFilter<#source_type, (#(#entity_params,)* #(#flatten_params,)*)> for #ident
+        impl<#(#lifetimes,)* #source_type, #(#entity_params,)* #(#flatten_params,)*>
+            #ms::JoinFilter<#source_type, (#(#entity_params,)* #(#flatten_params,)*)> for #ident #ty_generics
         where
             #source_type: #sources_bound #(+ #ms::Has<#entity_types, #entity_params>)*,
             #(#flatten_bounds,)*
+            #predicates
         {
             fn condition_over(&self, #sources: &#source_type) -> #ms::Expr<bool, #ms::InJoin> {
                 let _ = #sources;
