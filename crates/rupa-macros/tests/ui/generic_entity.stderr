@@ -1,4 +1,4 @@
-error: an Entity can't have generic parameters: schema generation and migrations snapshot each table with concrete column types. Give `T` concrete field types, through a type alias (`type Payload = Doc<Settings>;`) or a concrete wrapper struct per table; write shapes and filters over it may be generic
+error: an Entity can't have generic parameters: schema generation and migrations snapshot each table with concrete column types. Give `T` concrete field types, through a type alias (`type Payload = Doc<Settings>;`) or a concrete wrapper struct per table; write shapes, filters and models over it may be generic
  --> tests/ui/generic_entity.rs:4:9
   |
 4 | struct T<V> { #[id] id: i64, v: V }

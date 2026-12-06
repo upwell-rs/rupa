@@ -523,8 +523,30 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
 /// Every name resolves through the types: a misspelled column is rustc's
 /// `no field` error, a field of the wrong type a type mismatch, a missing
 /// or ambiguous relation an unsatisfied `JoinTo`, an aggregate field of
-/// another type than the aggregate's a type mismatch. A model is not
-/// generic, and a `#[left_join]` field that is not an `Option` is refused.
+/// another type than the aggregate's a type mismatch. A `#[left_join]`
+/// field that is not an `Option` is refused.
+///
+/// A model may take type parameters (not lifetimes: it owns what it
+/// decodes). A column or `#[from]` field of a parameter's type reads as
+/// any type its column decodes into: its own, or an `Option` of it. A
+/// joined or `#[loaded]` field of one is any part, entity or model, whose
+/// table the struct declares (`where W: Part<Base = Writer>`); a generic
+/// `#[loaded]` child's `filter` and `order_by` read that table's columns.
+/// An aggregate field has its aggregate's type and is never generic. The
+/// handles struct takes the same parameters, and a type that doesn't fit
+/// fails where the model is used, on the field:
+///
+/// ```ignore
+/// #[derive(Model)]
+/// #[model(entity = Article)]
+/// struct Credited<T, W: Part<Base = Writer>> {
+///     title: T,
+///     #[inner_join(via = Article::writer)]
+///     writer: W,
+/// }
+///
+/// select::<Credited<String, Pen>>();
+/// ```
 /// A plain field neither grouped nor determined by a grouped key (beside a
 /// `#[group_by]` field) is refused when the query runs, as
 /// `SourceError::UngroupedColumn`.

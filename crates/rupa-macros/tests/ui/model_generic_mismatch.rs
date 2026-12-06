@@ -8,4 +8,6 @@ pub struct User { #[id] id: i64, name: String }
 #[model(entity = User)]
 pub struct Brief<T> { id: i64, name: T }
 
-fn main() {}
+fn main() {
+    let _ = rupa::select::<Brief<i32>>();
+}

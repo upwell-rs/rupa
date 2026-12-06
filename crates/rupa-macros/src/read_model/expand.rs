@@ -14,7 +14,8 @@ use quote::{quote, quote_spanned};
 use syn::Type;
 use syn::spanned::Spanned;
 
-use crate::model::option_inner;
+use crate::column::{bound_at, field_column};
+use crate::model::{column_path, mentions_param, option_inner};
 use crate::query::{Ctx, Fields, JoinKind, JoinOn, JoinSpec, ModelScope, order_key, respan};
 
 use super::parse::{FieldKind, Loaded, ModelField, ReadModel};
@@ -80,6 +81,9 @@ impl ReadModel {
             "The handles of `{ident}`'s fields, for its select's closures. Generated code's; not public API."
         );
         let mut out = Emitted::default();
+        let generics = self.bounded();
+        let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+        let generic = !self.params.is_empty();
 
         self.globals(&mut out)?;
 
@@ -130,26 +134,62 @@ impl ReadModel {
             .snapshot
             .as_ref()
             .map(|snapshot| quote_spanned!(snapshot.span()=> const SNAPSHOT: bool = #snapshot;));
+        let (checks, checked) = match generic {
+            false => (quote!(#(const _: () = #checks;)*), TokenStream::new()),
+            true => (TokenStream::new(), quote!(#(const { #checks };)*)),
+        };
+        let params = &self.params;
+        let (members, inits, handle_impls) = match generic {
+            false => (
+                quote!(#(#members,)*),
+                quote!(#(#inits,)*),
+                quote!(#[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]),
+            ),
+            true => (
+                quote!(#(#members,)* __rupa_types: ::core::marker::PhantomData<fn() -> (#(#params,)*)>,),
+                quote!(#(#inits,)* __rupa_types: ::core::marker::PhantomData,),
+                TokenStream::new(),
+            ),
+        };
+        let handle_impls_after = generic.then(|| {
+            quote! {
+                impl #impl_generics ::core::clone::Clone for #handles #ty_generics #where_clause {
+                    fn clone(&self) -> Self {
+                        *self
+                    }
+                }
+
+                impl #impl_generics ::core::marker::Copy for #handles #ty_generics #where_clause {}
+
+                impl #impl_generics ::core::fmt::Debug for #handles #ty_generics #where_clause {
+                    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                        f.debug_struct(::core::stringify!(#handles)).finish_non_exhaustive()
+                    }
+                }
+            }
+        });
 
         Ok(quote! {
             const _: () = {
                 #[doc = #doc]
                 #[doc(hidden)]
                 #[allow(dead_code, reason = "generated for every model, used or not")]
-                #[derive(::core::clone::Clone, ::core::marker::Copy, ::core::fmt::Debug)]
-                #vis struct #handles {
-                    #(#members,)*
+                #handle_impls
+                #vis struct #handles #impl_generics #where_clause {
+                    #members
                 }
 
-                #(#checks)*
+                #handle_impls_after
 
-                impl #ms::CursorRows for #ident {
+                #checks
+
+                impl #impl_generics #ms::CursorRows for #ident #ty_generics #where_clause {
                     const KEYS: #ms::Option<#ms::SourceKeys> = #ms::Option::None;
                 }
 
-                impl #ms::Part for #ident {
+                impl #impl_generics #ms::Part for #ident #ty_generics #where_clause {
                     type Base = #table;
-                    type Fields = #handles;
+                    type Fields = #handles #ty_generics;
                     type Tables = #tables;
                     type Scope = #ms::InJoin;
 
@@ -161,12 +201,13 @@ impl ReadModel {
                     #snapshot
 
                     #[allow(unused_variables, reason = "a model without fields reads no source")]
-                    fn fields(#base: #ms::SourceId) -> #handles {
-                        #handles { #(#inits,)* }
+                    fn fields(#base: #ms::SourceId) -> #handles #ty_generics {
+                        #handles { #inits }
                     }
 
                     #[allow(unused_variables, reason = "a model without joins has no join to make left")]
                     fn plan(#plan: &mut #ms::Plan, #base: #ms::SourceId, #left: bool) {
+                        #checked
                         #(#plans)*
                     }
 
@@ -187,7 +228,7 @@ impl ReadModel {
                     }
                 }
 
-                impl #ms::FromRow for #ident {
+                impl #impl_generics #ms::FromRow for #ident #ty_generics #where_clause {
                     fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
                         <Self as #ms::Part>::read(row, 0)
                     }
@@ -195,7 +236,7 @@ impl ReadModel {
                     #batch_loads
                 }
 
-                impl #ms::Model for #ident {
+                impl #impl_generics #ms::Model for #ident #ty_generics #where_clause {
                     type Select = #ms::ModelSelect<Self>;
 
                     fn select() -> #ms::ModelSelect<Self> {
@@ -204,6 +245,68 @@ impl ReadModel {
                 }
             };
         })
+    }
+
+    /// The struct's generics, each type parameter `'static` (as a
+    /// [`Part`] is), each column field whose type mentions one bounded to
+    /// read its column (`ReadAs`, through the table's `FieldColumn`
+    /// projection), and each such joined or `#[loaded]` field bounded to be
+    /// a `Part`. The table such a part reads is the struct's to declare
+    /// (`where A: Part<Base = Author>`): a generic `#[loaded]` child's
+    /// `filter` and `order_by` read that table's columns.
+    fn bounded(&self) -> syn::Generics {
+        let ms = &self.ms;
+        let mut generics = self.generics.clone();
+        let mut bounds: Vec<syn::WherePredicate> = self
+            .params
+            .iter()
+            .map(|param| syn::parse_quote!(#param: 'static))
+            .collect();
+
+        for field in &self.fields {
+            let ty = &field.ty;
+
+            if !mentions_param(ty, &self.params) {
+                continue;
+            }
+
+            match &field.kind {
+                FieldKind::Base { column } => {
+                    let base = &self.base;
+                    let projection = field_column(ms, &quote!(#base), column);
+
+                    bounds.push(bound_at(
+                        ty.span(),
+                        quote!(#projection::Column: #ms::ReadAs<#ty>),
+                    ));
+                }
+                FieldKind::From { table, column, .. } => {
+                    let projection = field_column(ms, &quote!(#table), column);
+
+                    bounds.push(bound_at(
+                        ty.span(),
+                        quote!(#projection::Column: #ms::ReadAs<#ty>),
+                    ));
+                }
+                FieldKind::Join { .. } => {
+                    let part = part_type(field);
+
+                    bounds.push(bound_at(ty.span(), quote!(#part: #ms::Part)));
+                }
+                FieldKind::Loaded(spec) => {
+                    let child = &spec.child;
+
+                    bounds.push(bound_at(
+                        ty.span(),
+                        quote!(#child: #ms::Part + ::core::marker::Send),
+                    ));
+                }
+                FieldKind::Aggregate { .. } => {}
+            }
+        }
+
+        generics.make_where_clause().predicates.extend(bounds);
+        generics
     }
 
     /// The first source of the joined fields: after the base and the
@@ -400,15 +503,15 @@ impl ReadModel {
 
                 if optional {
                     out.checks.push(quote_spanned! {ty.span()=>
-                        const _: () = <#part as #ms::Part>::PRESENT;
+                        <#part as #ms::Part>::PRESENT
                     });
                 }
 
                 out.checks.push(quote_spanned! {ty.span()=>
-                    const _: () = ::core::assert!(
+                    ::core::assert!(
                         <#part as #ms::Part>::LOADS.is_empty(),
                         "a joined field's model has `#[loaded]` fields, which load only for the rows a query returns",
-                    );
+                    )
                 });
 
                 out.members.push(quote_spanned! {ident.span()=>
@@ -476,9 +579,14 @@ impl ReadModel {
                 #ms::link::<<#child as #ms::Part>::Base, #base, _>()
             },
         };
+        let generic = mentions_param(child, &self.params);
+        let base_of: Type = syn::parse_quote_spanned!(child.span()=> <#child as #ms::Part>::Base);
         let mut ctx = Ctx {
             ms,
-            fields: Fields::Entity(child),
+            fields: Fields::Entity(match generic {
+                true => &base_of,
+                false => child,
+            }),
             params: None,
             used: BTreeSet::new(),
             output: None,
@@ -488,7 +596,10 @@ impl ReadModel {
             ),
             slots: false,
         };
-        let mut rows = quote_spanned!(child.span()=> #ms::select::<#child>());
+        let mut rows = match generic {
+            true => quote_spanned!(child.span()=> #ms::ModelSelect::<#child>::new()),
+            false => quote_spanned!(child.span()=> #ms::select::<#child>()),
+        };
 
         if let Some(filter) = filter {
             let cond = ctx.cond(filter)?;
@@ -496,7 +607,10 @@ impl ReadModel {
             rows = quote!(#ms::QueryFilter::query_filter(#rows, #cond));
         }
 
-        ctx.output = Some(quote!(#child));
+        ctx.output = Some(match generic {
+            true => quote!(#base_of),
+            false => quote!(#child),
+        });
         rows = quote!(<#child as #ms::RowsOf<_>>::rows(#rows));
 
         for key in order_by {
@@ -620,8 +734,13 @@ impl ReadModel {
         out.plans.push(quote! {
             #plan.column(#source, #handle.column_ref());
         });
+        let read = match mentions_param(ty, &self.params) {
+            true => column_path(table, column),
+            false => handle,
+        };
+
         out.reads.push(quote_spanned! {ty.span()=>
-            #ident: #ms::ReadAs::<#ty>::read_as(&#handle, #row, #at + #offset)?
+            #ident: #ms::ReadAs::<#ty>::read_as(&#read, #row, #at + #offset)?
         });
     }
 
@@ -643,7 +762,7 @@ impl ReadModel {
 
         Ok(match on {
             JoinOn::Expr(cond) => {
-                let ident = &self.ident;
+                let ident = &self.this;
                 let mut ctx = Ctx {
                     ms,
                     fields: Fields::Model(scope),
@@ -694,7 +813,7 @@ impl ReadModel {
             .chain(self.joined_fields().skip(fields));
 
         ModelScope {
-            model: &self.ident,
+            model: &self.this,
             base: &self.base,
             rows: self.rows(globals),
             aliases: aliases.collect(),

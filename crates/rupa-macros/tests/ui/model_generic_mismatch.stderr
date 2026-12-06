@@ -1,0 +1,48 @@
+error[E0277]: `Brief<i32>` is not a model
+  --> tests/ui/model_generic_mismatch.rs:12:28
+   |
+12 |     let _ = rupa::select::<Brief<i32>>();
+   |                            ^^^^^^^^^^ a query reads entities and models
+   |
+help: the trait `rupa::Model` is not implemented for `Brief<i32>`
+  --> tests/ui/model_generic_mismatch.rs:9:1
+   |
+ 9 | pub struct Brief<T> { id: i64, name: T }
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: derive `Entity` on a table's row type, or `Model` on a struct read from one
+help: the trait `rupa::Model` is conditionally implemented for `Brief<T>`
+  --> tests/ui/model_generic_mismatch.rs:7:10
+   |
+ 7 | #[derive(Model)]
+   |          ^^^^^
+ 8 | #[model(entity = User)]
+ 9 | pub struct Brief<T> { id: i64, name: T }
+   |                                      - unsatisfied requirement introduced here: `<User as rupa::__macro_support::FieldColumn<14176396743819860870>>::Column: ReadAs<i32>`
+note: required by a bound in `rupa::select`
+  --> $WORKSPACE/crates/rupa-core/src/builder/select.rs
+   |
+   | pub fn select<M: Model>() -> M::Select {
+   |                  ^^^^^ required by this bound in `select`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Brief<i32>` is not a model
+  --> tests/ui/model_generic_mismatch.rs:12:13
+   |
+12 |     let _ = rupa::select::<Brief<i32>>();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a query reads entities and models
+   |
+help: the trait `rupa::Model` is not implemented for `Brief<i32>`
+  --> tests/ui/model_generic_mismatch.rs:9:1
+   |
+ 9 | pub struct Brief<T> { id: i64, name: T }
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: derive `Entity` on a table's row type, or `Model` on a struct read from one
+help: the trait `rupa::Model` is conditionally implemented for `Brief<T>`
+  --> tests/ui/model_generic_mismatch.rs:7:10
+   |
+ 7 | #[derive(Model)]
+   |          ^^^^^
+ 8 | #[model(entity = User)]
+ 9 | pub struct Brief<T> { id: i64, name: T }
+   |                                      - unsatisfied requirement introduced here: `<User as rupa::__macro_support::FieldColumn<14176396743819860870>>::Column: ReadAs<i32>`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)

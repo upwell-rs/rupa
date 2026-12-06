@@ -5,7 +5,8 @@ use quote::ToTokens;
 use syn::parse::ParseStream;
 use syn::spanned::Spanned;
 use syn::{
-    Attribute, Data, DeriveInput, Fields, Ident, LitBool, LitInt, Path, Token, Type, Visibility,
+    Attribute, Data, DeriveInput, Fields, GenericParam, Generics, Ident, LitBool, LitInt, Path,
+    Token, Type, Visibility,
 };
 
 use crate::dsl;
@@ -15,10 +16,17 @@ use crate::query::{JoinKind, JoinOn, JoinSpec, OrderKey, parse_order_key, single
 /// A parsed `#[derive(Model)]` struct.
 pub(super) struct ReadModel {
     pub(super) ident: Ident,
+    /// How the generated functions name the model: `Self` for a generic
+    /// one, whose name needs its parameters; its name otherwise.
+    pub(super) this: Ident,
     /// The name of its handle struct: see [`model::handles_ident`].
     pub(super) handles: Ident,
     pub(super) vis: Visibility,
     pub(super) ms: TokenStream,
+    /// The struct's type parameters and where clause.
+    pub(super) generics: Generics,
+    /// The names of its type parameters, which a field's type may mention.
+    pub(super) params: Vec<Ident>,
     /// `entity = Base`: the table the rows are read from.
     pub(super) base: Path,
     /// `inner_join = ..` and `left_join = ..`, in order: sources `1..`.
@@ -90,9 +98,11 @@ const AGGREGATES: [&str; 6] = ["count", "count_distinct", "sum", "avg", "min", "
 
 impl ReadModel {
     pub(super) fn parse(input: DeriveInput) -> syn::Result<Self> {
-        model::reject_generics(&input, "Model")?;
+        type_params_only(&input.generics)?;
 
         let ms = model::support_path(&input)?;
+        let generics = input.generics.clone();
+        let params = model::type_params(&generics);
         let (base, joins, snapshot) = model_attr(&input)?;
         let handles = model::handles_ident(&input.ident, input.to_token_stream());
         let DeriveInput {
@@ -119,6 +129,15 @@ impl ReadModel {
 
                 aliased(&mut kind, &joins)?;
 
+                if matches!(kind, FieldKind::Aggregate { .. }) && model::mentions_param(&f.ty, &params)
+                {
+                    return Err(syn::Error::new_spanned(
+                        &f.ty,
+                        "an aggregate field has the aggregate's type, which its column fixes: \
+                         give it a concrete type",
+                    ));
+                }
+
                 if matches!(kind, FieldKind::Join { kind: JoinKind::Left, .. })
                     && option_inner(&f.ty).is_none()
                 {
@@ -138,11 +157,19 @@ impl ReadModel {
             })
             .collect::<syn::Result<_>>()?;
 
+        let this = match params.is_empty() {
+            true => ident.clone(),
+            false => Ident::new("Self", ident.span()),
+        };
+
         Ok(Self {
             ident,
+            this,
             handles,
             vis,
             ms,
+            generics,
+            params,
             base,
             joins,
             snapshot,
@@ -156,6 +183,23 @@ impl ModelField {
     /// left-joined column, or a joined field that may be missing.
     pub(super) fn optional(&self) -> bool {
         option_inner(&self.ty).is_some()
+    }
+}
+
+/// Refuses lifetimes and const parameters: a model owns what it decodes
+/// from a row, and its type parameters are the types of its fields.
+fn type_params_only(generics: &Generics) -> syn::Result<()> {
+    match generics
+        .params
+        .iter()
+        .find(|p| !matches!(p, GenericParam::Type(_)))
+    {
+        None => Ok(()),
+        Some(param) => Err(syn::Error::new_spanned(
+            param,
+            "a Model takes type parameters only: it owns what it decodes from a row, so it borrows \
+             nothing, and its fields' types are what its parameters stand for",
+        )),
     }
 }
 
