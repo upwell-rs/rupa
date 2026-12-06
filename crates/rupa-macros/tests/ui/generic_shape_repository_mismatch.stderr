@@ -1,0 +1,82 @@
+error[E0277]: this field's type `i32` does not match the entity's field
+  --> tests/ui/generic_shape_repository_mismatch.rs:13:13
+   |
+13 |     #[query(insert)]
+   |             ^^^^^^ expected the entity field's type
+   |
+   = help: the trait `rupa::__macro_support::FieldIs<i32>` is not implemented for `rupa::Column<User, String, rupa::Scalar>`
+   = note: the entity field is `rupa::Column<User, String, rupa::Scalar>`
+   = help: the following other types implement trait `rupa::__macro_support::FieldIs<T>`:
+             `rupa::Column<E, Option<String>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&str>>`
+             `rupa::Column<E, Option<T>, JsonKind>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
+             `rupa::Column<E, Option<T>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
+             `rupa::Column<E, Option<Vec<u8>>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&[u8]>>`
+             `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<&str>`
+             `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Cow<'_, str>>`
+             `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<&T>`
+             `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<Cow<'_, T>>`
+           and $N others
+note: required for `NewUser<i32>` to implement `rupa::Insertable<User>`
+  --> tests/ui/generic_shape_repository_mismatch.rs:9:12
+   |
+ 9 | pub struct NewUser<E> { id: i64, email: E }
+   |            ^^^^^^^^^^                   - unsatisfied trait bound
+note: required by a bound in `rupa::rupa_core::capability::insert_row`
+  --> $WORKSPACE/crates/rupa-core/src/capability.rs
+   |
+   | pub fn insert_row<E: Relation, V: Insertable<E> + ?Sized>(
+   |                                   ^^^^^^^^^^^^^ required by this bound in `insert_row`
+
+error[E0277]: this field's type `i32` does not match the entity's field
+  --> tests/ui/generic_shape_repository_mismatch.rs:14:26
+   |
+13 |     #[query(insert)]
+   |             ------ required by a bound introduced by this call
+14 |     fn add(&self, user: &NewUser<i32>) -> Result<u64, DatabaseError>;
+   |                          ^^^^^^^^^^^^ expected the entity field's type
+   |
+   = help: the trait `rupa::__macro_support::FieldIs<i32>` is not implemented for `rupa::Column<User, String, rupa::Scalar>`
+   = note: the entity field is `rupa::Column<User, String, rupa::Scalar>`
+   = help: the following other types implement trait `rupa::__macro_support::FieldIs<T>`:
+             `rupa::Column<E, Option<String>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&str>>`
+             `rupa::Column<E, Option<T>, JsonKind>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
+             `rupa::Column<E, Option<T>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
+             `rupa::Column<E, Option<Vec<u8>>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&[u8]>>`
+             `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<&str>`
+             `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Cow<'_, str>>`
+             `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<&T>`
+             `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<Cow<'_, T>>`
+           and $N others
+note: required for `NewUser<i32>` to implement `rupa::Insertable<User>`
+  --> tests/ui/generic_shape_repository_mismatch.rs:9:12
+   |
+ 9 | pub struct NewUser<E> { id: i64, email: E }
+   |            ^^^^^^^^^^                   - unsatisfied trait bound
+note: required by a bound in `InsertBuilder::<E>::value_slots`
+  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   |
+   | impl<E: Relation> InsertBuilder<E> {
+...
+   |     pub fn value_slots<V: Insertable<E>>(self) -> InsertRows<E, V> {
+   |                           ^^^^^^^^^^^^^ required by this bound in `InsertBuilder::<E>::value_slots`
+
+error[E0599]: the method `build` exists for struct `InsertRows<User, NewUser<i32>>`, but its trait bounds were not satisfied
+  --> tests/ui/generic_shape_repository_mismatch.rs:14:43
+   |
+ 9 | pub struct NewUser<E> { id: i64, email: E }
+   | --------------------- doesn't satisfy `NewUser<i32>: rupa::Insertable<User>`
+...
+14 |     fn add(&self, user: &NewUser<i32>) -> Result<u64, DatabaseError>;
+   |                                           ^^^^^^ method cannot be called on `InsertRows<User, NewUser<i32>>` due to unsatisfied trait bounds
+   |
+  ::: $WORKSPACE/crates/rupa-core/src/column/handle.rs
+   |
+   | pub struct Column<E, T, K> {
+   | -------------------------- doesn't satisfy `_: FieldIs<i32>`
+   |
+note: trait bound `rupa::Column<User, String, rupa::Scalar>: rupa::__macro_support::FieldIs<i32>` was not satisfied
+  --> tests/ui/generic_shape_repository_mismatch.rs:9:41
+   |
+ 9 | pub struct NewUser<E> { id: i64, email: E }
+   |                                         ^ type parameter would need to implement `Insertable`
+   = help: consider manually implementing the trait to avoid undesired bounds

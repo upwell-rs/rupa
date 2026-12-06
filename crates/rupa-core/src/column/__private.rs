@@ -380,3 +380,21 @@ impl<'a> Lend<'a, Vec<u8>> for Cow<'a, [u8]> {
         Cow::Borrowed(field)
     }
 }
+
+/// The type and column handle of entity `Self`'s field whose name hashes
+/// to `H`. `#[derive(Entity)]` and `table!` implement it for each field,
+/// so a write shape or filter with type parameters can bound its generic
+/// fields by the entity field's type, which the derive can't name itself.
+/// Not public API.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no field named like this one",
+    label = "no field of `{Self}` has this name",
+    note = "a write shape's or filter's field is named like the entity field it writes or compares"
+)]
+pub trait FieldColumn<const H: u64> {
+    /// The field's type.
+    type Value;
+
+    /// The field's column handle.
+    type Column;
+}

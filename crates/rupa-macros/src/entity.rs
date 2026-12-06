@@ -20,7 +20,7 @@ use crate::foreign_key::ForeignKeyDecl;
 use crate::model::{self, const_ident};
 
 pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
-    model::reject_generics(&input, "Entity")?;
+    concrete(&input)?;
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Entity")?;
     let ident = &input.ident;
@@ -198,6 +198,27 @@ type TableAttr = (
     Vec<ForeignKeyDecl>,
     EntityCapabilities,
 );
+
+/// Refuses an entity with generic parameters or a where clause: a table
+/// has one set of column types, which schema generation and migrations
+/// snapshot, so an entity is concrete.
+fn concrete(input: &DeriveInput) -> syn::Result<()> {
+    if input.generics.params.is_empty() && input.generics.where_clause.is_none() {
+        return Ok(());
+    }
+
+    let ident = &input.ident;
+
+    Err(syn::Error::new_spanned(
+        &input.generics,
+        format!(
+            "an Entity can't have generic parameters: schema generation and migrations snapshot \
+             each table with concrete column types. Give `{ident}` concrete field types, through a \
+             type alias (`type Payload = Doc<Settings>;`) or a concrete wrapper struct per table; \
+             write shapes and filters over it may be generic"
+        ),
+    ))
+}
 
 /// `#[entity(table = "..", schema = "..", unique_keys(..), foreign_key(..),
 /// get, insert, update_columns, delete)]`.

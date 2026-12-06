@@ -106,13 +106,22 @@ pub fn derive_entity(input: TokenStream) -> TokenStream {
 /// `&'a T` or `Cow<'a, T>` for a `T` field, `&'a str` or `Cow<'a, str>` for
 /// `String`, `&'a [u8]` or `Cow<'a, [u8]>` for `Vec<u8>`, and `Option<&'a T>`
 /// (or `&'a str`, `&'a [u8]`) for a nullable one. Values are lent to the
-/// statement, not copied. Type and const parameters are refused.
+/// statement, not copied.
+///
+/// The struct may take type and const parameters too. A field whose type
+/// mentions one is bounded to match the entity field of its name, in any
+/// of the forms above: `struct NewUser<E> { email: E, .. }` is an insert
+/// shape of `User` as `NewUser<String>`, `NewUser<&str>` or
+/// `NewUser<Cow<str>>`, and `NewUser<i64>` fails to compile where it is
+/// used, at the field. A repository method takes such a shape at a
+/// concrete type, built once like any other.
 ///
 /// `#[insertable(entity = User, from)]` also converts from the entity: a
 /// shape with one lifetime gets `From<&'a User>`, each field borrowed from
 /// the entity's (`&'a str` from a `String`, `Option<&'a str>` from an
 /// `Option<String>`, `Cow::Borrowed`) or copied; a shape without lifetimes
-/// gets `From<User>`, each field moved.
+/// gets `From<User>`, each field moved (a generic field converted with
+/// `Into`).
 ///
 /// A shape does not make the table writable: inserting through it also needs
 /// `#[entity(insert)]` on `E`.
@@ -130,7 +139,8 @@ pub fn derive_insertable(input: TokenStream) -> TokenStream {
 /// Fields may borrow, as for `Insertable`: `Option<&'a str>` sets a `String`
 /// column, `Option<Option<&'a str>>` sets or clears an `Option<String>` one,
 /// and an `#[id]` field may borrow its id too (`&'a str` for a `String`
-/// id). Type and const parameters are refused.
+/// id). Type and const parameters are accepted as for `Insertable`, a
+/// patch field's `Option` inner type bounded to match.
 ///
 /// `#[updatable(entity = User, from)]` converts from the entity as for
 /// `Insertable`, every patch field `Some`: the whole row written back.
@@ -370,7 +380,11 @@ pub fn repository(attr: TokenStream, item: TokenStream) -> TokenStream {
 ///   `is_null` (an `Option<bool>`), `with = path::to::fn` or `flatten`.
 ///   The value's type must match its column's; a borrowed field (`&'a str`,
 ///   `Cow<'a, str>`, `&'a T`) compares as what it borrows, so the filter may
-///   take lifetimes. Type and const parameters are refused.
+///   take lifetimes. A compared field may also mention a type or const
+///   parameter: it is bounded to compare with its column (`ByEmail<&str>`
+///   and `ByEmail<String>` both fit a `String` column) and compares a clone
+///   of its value. `with` and `flatten` fields take the bounds the struct
+///   declares.
 /// - The conditions of the set fields are ANDed; a filter with none set is
 ///   no condition (`TRUE`).
 /// - It implements `Filter` and `IntoExpr<bool>` (as does `&Self`), so it

@@ -121,7 +121,7 @@ pub mod __macro_support {
     pub use crate::exec::ExecError;
     #[cfg(feature = "sync")]
     pub use crate::exec::{Immediate, now};
-    pub use crate::expr::{Expr, IntoExpr};
+    pub use crate::expr::{Expr, IntoExpr, IntoOperand};
     pub use crate::expr::{ExprOps, IntoCondition, in_items};
     #[cfg(feature = "async")]
     pub use crate::fetch::Stream;
@@ -134,7 +134,7 @@ pub mod __macro_support {
         Rel, Rev, key_relation_on, relation_on, source_col,
     };
     pub use crate::join::{Has, Sources, Src};
-    pub use crate::key::{KeyError, KeyRefs, KeyWriter, entity_key, get_key};
+    pub use crate::key::{IdArg, KeyError, KeyRefs, KeyWriter, entity_key, get_key};
     pub use crate::model::{
         Aliased, BatchLoads, GroupsHaving, Handles, LoadField, Loaded, Model, ModelAggregate,
         ModelColumn, ModelSelect, Part, Plan, QueryFilter, QueryHaving, Reach, RowField,
