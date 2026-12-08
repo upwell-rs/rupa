@@ -4,8 +4,10 @@ name: Release
 # - Run this workflow by hand on a branch to open a release PR into that branch. release-plz
 #   proposes the next X.Y.Z from the conventional commits and cargo-semver-checks; `version`
 #   replaces it when the next version is known, and `pre` appends -<pre>.<n>, n counted from the
-#   tags. An empty `pre` is a stable release, which also folds its pre-releases' changelog
-#   sections into its own. Nothing new to release fails the run.
+#   tags. An empty `pre`, the default, is a stable release, which also folds its pre-releases'
+#   changelog sections into its own; type `pre` or `rc` for a pre-release. GitHub replaces an empty
+#   input with its default, so an empty `pre` is only expressible when empty is the default.
+#   Nothing new to release fails the run.
 # - Merging a release PR changes the version, and that push publishes: a pre-release from a
 #   release branch, as a GitHub pre-release; a stable version only from master. So 0.1 collects on
 #   `release/stable-api` and its pre-releases publish from there. Squash-merging the branch into
@@ -13,12 +15,14 @@ name: Release
 #   since that pre-release, sets the stable version, folds the pre-releases' sections in, commits
 #   `chore: release v0.1.0` to master with the GITHUB_TOKEN and publishes it. master's 0.0.0 means
 #   never released.
-# - Nothing else starts a job. Pushes to other branches don't start this workflow, so changing
-#   Cargo.toml there (a new dependency, say) doesn't either. On a release branch, `publish` runs
-#   only for a release PR's squash commit: release-flow always titles the PR
-#   `chore: release <version>`. master only receives release branches, so every Cargo.toml push
-#   there runs it. publish still checks that the push changed the version before it publishes. Its
-#   own release commit on master is pushed with the GITHUB_TOKEN, so it starts no other run (nor CI).
+# - Nothing else publishes or runs a job. The workflow starts only for pushes to master or a
+#   release branch that change CHANGELOG.md, which only release-plz writes: every release PR, and
+#   every release branch landing on master (its pre-releases' sections), changes it, while a PR
+#   that adds a dependency changes Cargo.toml but not the changelog. On a release branch,
+#   `publish` also runs only for the squash commit of a release PR: release-flow always titles it
+#   `chore: release <version>`. publish still checks that the push changed the version before it
+#   publishes. Its own release commit on master is pushed with the GITHUB_TOKEN, so it starts no
+#   other run (nor CI).
 #
 # Toolchain: stable, not the MSRV (1.100). cargo-semver-checks reads the rustdoc JSON of the
 # toolchain it runs on, and each of its releases supports only a window of recent rustdoc formats,
@@ -35,12 +39,12 @@ name: Release
 on:
   push:
     branches: [master, "release/**"]
-    paths: [Cargo.toml] # the workspace version lives here
+    paths: [CHANGELOG.md] # only release-plz writes it, and every release changes it
   workflow_dispatch:
     inputs:
       pre:
         description: "Pre-release label (pre, rc, ...): publishes X.Y.Z-<label>.<n>. Empty for a stable release."
-        default: pre
+        default: ""
         type: string
       version:
         description: "X.Y.Z, when you know it (the first release is 0.1.0); empty lets release-plz choose"
