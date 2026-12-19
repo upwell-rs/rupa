@@ -222,3 +222,9 @@ None
     driver; the memory backend still refuses raw SQL; done when: the conformance suites of all five SQL
     drivers pass
 - [ ] **Review** — `workflow:review` passes on each branch against its base
+
+## Deviations
+
+- **T1:** `DslError::Eval` holds its source in the crate's existing `Shared<dyn Error + Send + Sync>`
+  instead of a bare `Arc`. With a bare `Arc`, `source()` returns the `Arc`, so a caller cannot downcast
+  to the original error.
