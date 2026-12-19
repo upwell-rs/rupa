@@ -1,3 +1,5 @@
+//! Tests of the `ci_eq` evaluation.
+
 use rupa::core::SqlType;
 use rupa::core::ir::ExprNode;
 
@@ -18,10 +20,16 @@ fn text(s: &str) -> Value {
 
 #[test]
 fn ci_eq_compares_ignoring_case_and_is_null_for_null() {
-    assert_eq!(call(&[text("Ab"), text("aB")]).unwrap(), Value::Bool(true));
-    assert_eq!(call(&[text("a"), text("b")]).unwrap(), Value::Bool(false));
     assert_eq!(
-        call(&[Value::Null(SqlType::Text), text("b")]).unwrap(),
+        call(&[text("Ab"), text("aB")]).expect("the function evaluates"),
+        Value::Bool(true)
+    );
+    assert_eq!(
+        call(&[text("a"), text("b")]).expect("the function evaluates"),
+        Value::Bool(false)
+    );
+    assert_eq!(
+        call(&[Value::Null(SqlType::Text), text("b")]).expect("the function evaluates"),
         Value::Null(SqlType::Bool)
     );
 }

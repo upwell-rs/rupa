@@ -1,3 +1,5 @@
+//! Tests of the apply options and their builders.
+
 use super::*;
 use crate::VersionScheme;
 
