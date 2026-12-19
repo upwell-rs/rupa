@@ -4,7 +4,8 @@ use rupa_core::DialectId;
 use rupa_core::ir::{ExprNode, TableRef};
 use rupa_core::schema::{ClassSupport, Index, IndexColumn, IndexPart, IndexSupport};
 
-use super::{Ddl, IndexRefusal, SchemaError, types};
+use super::render::Ddl;
+use super::{IndexRefusal, SchemaError, types};
 use crate::RenderError;
 use crate::writer::MAX_LOWERING_DEPTH;
 

@@ -4,7 +4,8 @@
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, DdlExpr, Index, IndexColumn};
 
-use super::{Ddl, ExprRefusal, SchemaError};
+use super::render::Ddl;
+use super::{ExprRefusal, SchemaError};
 use crate::RenderError;
 use crate::writer::{DdlMode, Writer};
 

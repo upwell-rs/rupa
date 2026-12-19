@@ -10,7 +10,8 @@ use rupa_core::ir::TableRef;
 use rupa_core::schema::ColumnDef;
 
 use super::column::KeyForm;
-use super::{Ddl, SchemaError, literal};
+use super::render::Ddl;
+use super::{SchemaError, literal};
 
 /// The longest table comment MySQL keeps, in characters.
 const MYSQL_TABLE_COMMENT: usize = 2048;

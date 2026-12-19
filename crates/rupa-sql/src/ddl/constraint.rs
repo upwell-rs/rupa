@@ -8,7 +8,8 @@ use rupa_core::schema::{
 use rupa_core::{DialectId, Generated};
 
 use super::error::ConstraintChange;
-use super::{Ddl, ExprRefusal, SchemaError, types};
+use super::render::Ddl;
+use super::{ExprRefusal, SchemaError, types};
 use crate::RenderError;
 
 impl Ddl<'_> {
