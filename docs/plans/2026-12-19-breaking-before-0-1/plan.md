@@ -195,7 +195,7 @@ None
     operations" with the MySQL restatement warning; done when: the migration suites of all five SQL
     drivers pass
 - [ ] **T5 — Run-time text in `raw()`** — done when: the branch checks pass
-  - [ ] **T5.1 — IR, builder, rendering and render cache** — tier: senior; files: `crates/rupa-core/src/ir/`,
+  - [x] **T5.1 — IR, builder, rendering and render cache** — tier: senior; files: `crates/rupa-core/src/ir/`,
     `crates/rupa-core/src/builder/raw.rs`, `crates/rupa-sql/src/cache/`, `crates/rupa-sql/src/writer/`,
     `crates/rupa-sql/src/lib.rs`, `crates/rupa-sql/tests/cache.rs`, `crates/rupa-sql/tests/dialects.rs`,
     `docs/architecture.md`, `docs/design/caching.md`; senior because it changes the injection invariant
@@ -228,3 +228,7 @@ None
 - **T1:** `DslError::Eval` holds its source in the crate's existing `Shared<dyn Error + Send + Sync>`
   instead of a bare `Arc`. With a bare `Arc`, `source()` returns the `Arc`, so a caller cannot downcast
   to the original error.
+- **T5.1:** the cache and dialect tests are in the new `crates/rupa-sql/tests/run_time_text.rs`, since
+  `cache.rs` would have grown well past 400 lines. `CachedSql::reusable` is set by the writer, so it is
+  also right when the render cache is off. A `StaticQuery` built from run-time text is prepared and kept
+  like static SQL: its text is fixed at first use, so it takes one entry per dialect.
