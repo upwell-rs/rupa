@@ -176,7 +176,7 @@ None
   `ApplyOptions::new().init(Init::FullReplay)`; tests: the `const` items in `support.rs` and the example
   compile with the builders; done when: `cargo nextest run -p rupa-migrate --all-features` passes and
   `cargo check --workspace --all-targets --features rupa/full` passes
-- [ ] **T4 — Schema comments** — done when: the branch checks pass, with no pinned digest changed
+- [x] **T4 — Schema comments** — done when: the branch checks pass, with no pinned digest changed
   - [x] **T4.1 — Types, rendering and checksums** — tier: senior; files: `crates/rupa-core/src/schema/`,
     `crates/rupa-sql/src/ddl/`, `crates/rupa-migrate/src/plan.rs`, `crates/rupa-migrate/src/catalog/`;
     senior because the types, the renderer and the encoder only compile together and the encoding is
