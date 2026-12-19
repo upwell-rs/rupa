@@ -152,7 +152,7 @@ None
   pattern ending in `\` → `Eval` whose source downcasts to `LikeError`, a custom eval error keeps its
   source through `DatabaseError`; `lowering.rs` keeps proving that a reworded refusal leaves the
   checksum unchanged; done when: `git grep "DslError::Other"` finds nothing and the branch checks pass
-- [ ] **T2 — Public `complete_now` and sealed `Execute`** — tier: standard;
+- [x] **T2 — Public `complete_now` and sealed `Execute`** — tier: standard;
   files: `crates/rupa-core/src/exec/`, `crates/rupa-core/src/connection/mod.rs`,
   `crates/rupa-core/src/sync.rs`, `crates/rupa/src/lib.rs`, `crates/rupa-migrate/src/runner/mod.rs`,
   `crates/rupa-core/tests/ui/`, `docs/architecture.md`; also re-export `complete_now` from
@@ -160,7 +160,7 @@ None
   a non-`Send` result completes through the public path, a trybuild case shows a foreign `Execute` impl
   fails, existing diagnostics for a wrong mode still lead with the `on_unimplemented` message;
   done when: the branch checks pass, and `cargo check -p rupa` passes with `sync` only and `async` only
-- [ ] **T3 — `ApplyOptions` builders** — tier: junior; files: `crates/rupa-migrate/src/options.rs`,
+- [x] **T3 — `ApplyOptions` builders** — tier: junior; files: `crates/rupa-migrate/src/options.rs`,
   `crates/rupa-migrate/src/commands/tests/cli.rs`, `crates/rupa-migrate/src/status/tests/coverage.rs`,
   `crates/rupa-migrate/src/status/tests/mod.rs`, `crates/rupa-migrate/README.md`,
   `crates/rupa-conformance/src/migrations/cases/support.rs`,
