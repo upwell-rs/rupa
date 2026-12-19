@@ -142,7 +142,7 @@ None
 
 ## Tasks
 
-- [ ] **T1 — Typed `DslError`** — tier: standard; files: `crates/rupa-core/src/error.rs`,
+- [x] **T1 — Typed `DslError`** — tier: standard; files: `crates/rupa-core/src/error.rs`,
   `crates/rupa-core/src/error/tests.rs`, `crates/rupa-core/src/sem.rs`, `crates/rupa-dsl-std/src/lib.rs`,
   `crates/rupa-dsl-std/tests/std.rs`, `crates/rupa-driver-memory/src/error.rs`,
   `crates/rupa-driver-memory/src/eval.rs`, `crates/rupa-conformance/src/lib.rs`,
