@@ -119,7 +119,7 @@ impl<DB: Backend> Io for SqlxExecutor<DB> {
         columns: &[SqlType],
     ) -> Result<Vec<Vec<Value>>, SqlxError> {
         let args = arguments::<DB>(bound)?;
-        let fetched = DB::fetch(self.conn.get_mut(), Arc::from(sql), args, None).await;
+        let fetched = DB::fetch(self.conn.get_mut(), Arc::from(sql), args, true, None).await;
         let rows = fetched.map_err(|e| self.failed(e))?;
 
         rows.iter()
@@ -137,7 +137,7 @@ impl<DB: Backend> Io for SqlxExecutor<DB> {
 
     async fn execute(&mut self, sql: &str, bound: &[Value]) -> Result<u64, SqlxError> {
         let args = arguments::<DB>(bound)?;
-        let result = DB::execute(self.conn.get_mut(), Arc::from(sql), args).await;
+        let result = DB::execute(self.conn.get_mut(), Arc::from(sql), args, true).await;
 
         result.map_err(|e| self.failed(e))
     }

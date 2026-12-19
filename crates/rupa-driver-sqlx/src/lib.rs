@@ -159,20 +159,24 @@ pub trait Backend: sqlx::Database + sqlx::database::HasStatementCache + sealed::
     #[doc(hidden)]
     fn read(row: &Self::Row, index: usize, want: SqlType) -> Result<Value, RowError>;
 
-    /// Runs a prepared, cached statement; returns the affected-row count.
+    /// Runs a prepared statement, kept in the statement cache when
+    /// `persistent`; returns the affected-row count.
     #[doc(hidden)]
     fn execute<'c>(
         conn: &'c mut Self::Connection,
         sql: Arc<str>,
         args: Self::Arguments,
+        persistent: bool,
     ) -> impl Future<Output = Result<u64, sqlx::Error>> + Send + 'c;
 
-    /// Runs a prepared, cached statement and collects up to `limit` rows.
+    /// Runs a prepared statement, kept in the statement cache when
+    /// `persistent`, and collects up to `limit` rows.
     #[doc(hidden)]
     fn fetch<'c>(
         conn: &'c mut Self::Connection,
         sql: Arc<str>,
         args: Self::Arguments,
+        persistent: bool,
         limit: Option<usize>,
     ) -> impl Future<Output = Result<Vec<Self::Row>, sqlx::Error>> + Send + 'c;
 
@@ -182,13 +186,15 @@ pub trait Backend: sqlx::Database + sqlx::database::HasStatementCache + sealed::
     #[doc(hidden)]
     type Lazy<'c>: Stream<Item = Result<Self::Row, sqlx::Error>> + Send + Unpin + 'c;
 
-    /// Runs a prepared, cached statement on the locked `conn`, whose rows
-    /// are read as the stream is polled.
+    /// Runs a prepared statement, kept in the statement cache when
+    /// `persistent`, on the locked `conn`, whose rows are read as the
+    /// stream is polled.
     #[doc(hidden)]
     fn lazy(
         conn: MutexGuard<'_, Self::Connection>,
         sql: Arc<str>,
         args: Self::Arguments,
+        persistent: bool,
     ) -> Self::Lazy<'_>;
 
     /// Runs a statement prepared for this run only and collects its rows:
@@ -227,9 +233,11 @@ macro_rules! sqlx_io {
             conn: &'c mut <$db as sqlx::Database>::Connection,
             sql: std::sync::Arc<str>,
             args: <$db as sqlx::Database>::Arguments,
+            persistent: bool,
         ) -> impl Future<Output = Result<u64, sqlx::Error>> + Send + 'c {
             async move {
                 let result = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                    .persistent(persistent)
                     .execute(&mut *conn)
                     .await?;
                 Ok(result.rows_affected())
@@ -255,9 +263,12 @@ macro_rules! sqlx_io {
             conn: futures_util::lock::MutexGuard<'_, <$db as sqlx::Database>::Connection>,
             sql: std::sync::Arc<str>,
             args: <$db as sqlx::Database>::Arguments,
+            persistent: bool,
         ) -> lazy::Streaming<'_> {
             lazy::Streaming::new(self_cell::MutBorrow::new(conn), |conn| {
-                sqlx::query_with(sqlx::AssertSqlSafe(sql), args).fetch(&mut **conn.borrow_mut())
+                sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                    .persistent(persistent)
+                    .fetch(&mut **conn.borrow_mut())
             })
         }
 
@@ -277,12 +288,13 @@ macro_rules! sqlx_io {
             conn: &'c mut <$db as sqlx::Database>::Connection,
             sql: std::sync::Arc<str>,
             args: <$db as sqlx::Database>::Arguments,
+            persistent: bool,
             limit: Option<usize>,
         ) -> impl Future<Output = Result<Vec<<$db as sqlx::Database>::Row>, sqlx::Error>> + Send + 'c
         {
             use futures_util::{StreamExt as _, TryStreamExt as _};
             async move {
-                let query = sqlx::query_with(sqlx::AssertSqlSafe(sql), args);
+                let query = sqlx::query_with(sqlx::AssertSqlSafe(sql), args).persistent(persistent);
                 match limit {
                     None => query.fetch_all(&mut *conn).await,
                     Some(limit) => query.fetch(&mut *conn).take(limit).try_collect().await,
@@ -555,13 +567,19 @@ impl<DB: Backend> SqlxExecutor<DB> {
     ) -> Result<Outcome, SqlxError> {
         let args = arguments::<DB>(&rendered.params)?;
         let result = if expect == Expect::Affected {
-            DB::execute(conn, rendered.sql, args)
+            DB::execute(conn, rendered.sql, args, rendered.reusable)
                 .await
                 .map(Outcome::Affected)
         } else {
-            DB::fetch(conn, rendered.sql, args, expect.fetch_limit())
-                .await
-                .map(|rows| Outcome::Rows(Box::new(SqlxRows::<DB>::new(rows))))
+            DB::fetch(
+                conn,
+                rendered.sql,
+                args,
+                rendered.reusable,
+                expect.fetch_limit(),
+            )
+            .await
+            .map(|rows| Outcome::Rows(Box::new(SqlxRows::<DB>::new(rows))))
         };
 
         result.map_err(|e| self.failed(e))
