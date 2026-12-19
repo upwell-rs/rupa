@@ -231,4 +231,6 @@ None
 - **T5.1:** the cache and dialect tests are in the new `crates/rupa-sql/tests/run_time_text.rs`, since
   `cache.rs` would have grown well past 400 lines. `CachedSql::reusable` is set by the writer, so it is
   also right when the render cache is off. A `StaticQuery` built from run-time text is prepared and kept
-  like static SQL: its text is fixed at first use, so it takes one entry per dialect.
+  like static SQL by the drivers that implement `execute_bound` (rusqlite, postgres, tokio-postgres): its
+  text is fixed at first use, so it takes one entry per dialect. The sqlx and mysql drivers use the
+  default `execute_bound`, which runs it like any other statement, so there it is prepared for each run.
