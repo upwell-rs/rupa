@@ -273,6 +273,11 @@ implemented beside each impl (buffered sync and async, streamed, and
      feeds each placeholder. That record becomes the binding plan.
    - DSL calls are lowered (`cache/lower.rs`) before shaping, so the shape
      is that of the SQL actually rendered.
+   - SQL text in the IR is `&'static str`, with one exception: raw SQL may
+     hold a name (`raw().ident(..)`, checked and quoted for the dialect) or
+     text (`raw().sql_unchecked(..)`, written as it is) made at run time. A
+     statement holding either, at any depth, is rendered on every call and
+     stored nowhere: the result's `CachedSql::reusable` is `false`.
 3. `conn.prepare_cached(&sql)`: rusqlite's own per-connection statement
    LRU. tokio-postgres keeps a `StatementCache` per connection
    (`rupa-driver-tokio-postgres/src/shared.rs`), sqlx and mysql their own.

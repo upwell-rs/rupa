@@ -30,6 +30,10 @@
 //! - SQL longer than [`MAX_CACHED_SQL_LEN`] (huge multi-row inserts, long `IN`
 //!   lists), so a few large shapes can't crowd out the common ones.
 //! - Statements that fail to render (the error is returned, not cached).
+//! - Raw SQL with a name or text made at run time, in a subquery too
+//!   ([`RawPart::Ident`], [`RawPart::Unchecked`]): each text would take an
+//!   entry. Drivers don't keep its prepared statement either
+//!   ([`CachedSql::reusable`]).
 //!
 //! DSL calls are lowered *before* the shape is taken. So the shape is that of
 //! the SQL actually rendered, even for a function whose lowering depends on
@@ -44,6 +48,9 @@
 //!
 //! The cached SQL is shared (`Arc<str>`), which also suits drivers' own
 //! prepared-statement caches: they are keyed by this text.
+//!
+//! [`RawPart::Ident`]: rupa_core::ir::RawPart::Ident
+//! [`RawPart::Unchecked`]: rupa_core::ir::RawPart::Unchecked
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -55,7 +62,7 @@ use rupa_core::dialect::Dialect;
 use rupa_core::ir::Statement;
 
 use crate::writer::{MAX_LOWERING_DEPTH, Writer};
-use crate::{RenderError, render_checked, syntax_for};
+use crate::{RenderError, Rendered, syntax_for};
 
 mod lower;
 mod shape;
@@ -74,11 +81,19 @@ const SHARDS: usize = 16;
 /// SQL text, shared with the cache, and the values to bind, in placeholder
 /// order.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct CachedSql {
     /// The SQL text, with the dialect's placeholders.
     pub sql: Arc<str>,
     /// The values to bind, in placeholder order.
     pub params: Vec<Value>,
+    /// Whether later calls are likely to send the same text: `false` when it
+    /// holds a name or SQL made at run time
+    /// ([`RawBuilder::ident`](rupa_core::builder::RawBuilder::ident),
+    /// [`RawBuilder::sql_unchecked`](rupa_core::builder::RawBuilder::sql_unchecked)).
+    /// A driver then prepares the statement without keeping it, so such texts
+    /// don't push the others out of its statement cache.
+    pub reusable: bool,
 }
 
 /// Counters of a [`RenderCache`], since it was created or [`cleared`](RenderCache::clear).
@@ -185,7 +200,7 @@ impl RenderCache {
         if self.capacity() == 0
             || matches!(statement, Statement::ApplySecurity(_) | Statement::Lock(_))
         {
-            return Ok(self.bypass(render_checked(statement, dialect)?));
+            return self.render_uncached(statement, dialect);
         }
 
         TOKENS.with(|buffer| match buffer.try_borrow_mut() {
@@ -198,6 +213,9 @@ impl RenderCache {
     /// calls lowered (see the module docs).
     ///
     /// Miss: render, recording which IR value feeds each placeholder.
+    ///
+    /// Text made at run time is not in the shape, so it never reaches the
+    /// lookup.
     fn render_shaped(
         &self,
         statement: &Statement,
@@ -209,6 +227,10 @@ impl RenderCache {
         if shape.saw_dsl {
             let lowered = lower_statement(statement, dialect)?;
             return self.render_shaped(&lowered, dialect, tokens);
+        }
+
+        if shape.run_time_text {
+            return self.render_uncached(statement, dialect);
         }
 
         let values = std::mem::take(&mut shape.values);
@@ -228,6 +250,7 @@ impl RenderCache {
             return Ok(CachedSql {
                 sql: entry.sql.clone(),
                 params,
+                reusable: true,
             });
         }
 
@@ -242,7 +265,7 @@ impl RenderCache {
             })
             .flatten();
         let Some(plan) = plan else {
-            return Ok(self.bypass(rendered));
+            return Ok(self.bypass(rendered, true));
         };
         self.misses.fetch_add(1, Ordering::Relaxed);
         let sql: Arc<str> = rendered.sql.into();
@@ -255,14 +278,28 @@ impl RenderCache {
         Ok(CachedSql {
             sql,
             params: rendered.params,
+            reusable: true,
         })
     }
 
-    fn bypass(&self, rendered: crate::Rendered) -> CachedSql {
+    /// Renders `statement`, whose sources were checked, past the cache.
+    fn render_uncached(
+        &self,
+        statement: &Statement,
+        dialect: &dyn Dialect,
+    ) -> Result<CachedSql, RenderError> {
+        let (rendered, run_time_text) =
+            Writer::new(dialect, syntax_for(dialect)?).statement_with_origin(statement)?;
+
+        Ok(self.bypass(rendered, !run_time_text))
+    }
+
+    fn bypass(&self, rendered: Rendered, reusable: bool) -> CachedSql {
         self.bypassed.fetch_add(1, Ordering::Relaxed);
         CachedSql {
             sql: rendered.sql.into(),
             params: rendered.params,
+            reusable,
         }
     }
 }

@@ -1,10 +1,16 @@
 //! Renders [`rupa_core::ir`] statements to SQL text plus bound parameters.
 //!
 //! Values are never interpolated: every [`Value`] becomes a placeholder and an
-//! entry in [`Rendered::params`]. The only text the renderer writes besides
+//! entry in [`Rendered::params`]. The text the renderer writes besides
 //! keywords is `&'static str` from the IR (identifiers, operators, function
 //! names, JSON keys, raw fragments). Identifiers are quoted, and operator and
 //! function names are checked against a conservative character set.
+//!
+//! Raw SQL is the one exception: it may hold a name chosen at run time
+//! ([`RawBuilder::ident`](rupa_core::builder::RawBuilder::ident)), which is
+//! checked and quoted, and SQL made at run time
+//! ([`RawBuilder::sql_unchecked`](rupa_core::builder::RawBuilder::sql_unchecked)),
+//! which is written as it is. SQL holding either is never cached.
 //!
 //! DSL calls are lowered here, with the target dialect, so a statement stays
 //! dialect-free until this point.
@@ -66,6 +72,10 @@ pub enum RenderError {
     /// A security-context key that is not a valid setting name.
     #[error("invalid security context key {0:?}")]
     InvalidSecurityKey(String),
+    /// A name given to [`RawBuilder::ident`](rupa_core::builder::RawBuilder::ident)
+    /// that no dialect can quote.
+    #[error("invalid identifier {0:?}: a name cannot be empty or contain NUL")]
+    InvalidIdentifier(String),
     /// An `INSERT` with no rows.
     #[error("INSERT without rows")]
     EmptyInsert,
@@ -184,11 +194,6 @@ fn syntax_for(dialect: &dyn Dialect) -> Result<&'static dyn writer::Syntax, Rend
 pub fn render(statement: &Statement, dialect: &dyn Dialect) -> Result<Rendered, RenderError> {
     statement.check_sources()?;
 
-    render_checked(statement, dialect)
-}
-
-/// [`render`] of a statement whose sources were checked already.
-fn render_checked(statement: &Statement, dialect: &dyn Dialect) -> Result<Rendered, RenderError> {
     writer::Writer::new(dialect, syntax_for(dialect)?).statement(statement)
 }
 

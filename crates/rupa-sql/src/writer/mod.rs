@@ -76,6 +76,19 @@ pub(crate) struct Writer<'a> {
     /// dialect doesn't read determined columns as they are: the columns to
     /// write as `MIN(..)`.
     determined: Vec<ColumnRef>,
+    /// Whether the SQL holds text made at run time, at any depth.
+    run_time_text: bool,
+}
+
+/// What rendering a statement yields.
+struct Output {
+    rendered: Rendered,
+    /// [`Writer::sources`], when recorded.
+    sources: Vec<*const Value>,
+    /// [`Writer::bindings`], when preparing.
+    bindings: Vec<Binding>,
+    /// [`Writer::run_time_text`].
+    run_time_text: bool,
 }
 
 /// The column rendering of a statement a subquery is nested in.
@@ -114,11 +127,24 @@ impl<'a> Writer<'a> {
             excluded: None,
             existing: None,
             determined: Vec::new(),
+            run_time_text: false,
         }
     }
 
     pub(crate) fn statement(self, stmt: &Statement) -> Result<Rendered, RenderError> {
-        self.render(stmt).map(|(rendered, _, _)| rendered)
+        self.render(stmt).map(|output| output.rendered)
+    }
+
+    /// Renders `stmt`, also returning whether its SQL holds text made at run
+    /// time ([`RawPart::Ident`](rupa_core::ir::RawPart::Ident),
+    /// [`RawPart::Unchecked`](rupa_core::ir::RawPart::Unchecked)), in a
+    /// subquery or the result of a lowering too.
+    pub(crate) fn statement_with_origin(
+        self,
+        stmt: &Statement,
+    ) -> Result<(Rendered, bool), RenderError> {
+        self.render(stmt)
+            .map(|output| (output.rendered, output.run_time_text))
     }
 
     /// Renders `stmt`, also returning the address of the IR value behind each
@@ -131,7 +157,7 @@ impl<'a> Writer<'a> {
     ) -> Result<(Rendered, Vec<*const Value>), RenderError> {
         self.sources = Some(Vec::new());
         self.render(stmt)
-            .map(|(rendered, sources, _)| (rendered, sources.unwrap_or_default()))
+            .map(|output| (output.rendered, output.sources))
     }
 
     /// Renders `stmt` once for many calls: its slots become placeholders,
@@ -142,7 +168,7 @@ impl<'a> Writer<'a> {
     ) -> Result<(String, Vec<Binding>), RenderError> {
         self.bindings = Some(Vec::new());
         self.render(stmt)
-            .map(|(rendered, _, bindings)| (rendered.sql, bindings.unwrap_or_default()))
+            .map(|output| (output.rendered.sql, output.bindings))
     }
 
     /// `SELECT EXISTS (SELECT 1 ..)`.
@@ -171,11 +197,7 @@ impl<'a> Writer<'a> {
         self.select_tail(s)
     }
 
-    #[allow(clippy::type_complexity)]
-    fn render(
-        mut self,
-        stmt: &Statement,
-    ) -> Result<(Rendered, Option<Vec<*const Value>>, Option<Vec<Binding>>), RenderError> {
+    fn render(mut self, stmt: &Statement) -> Result<Output, RenderError> {
         match stmt {
             Statement::Select(s) => self.select(s)?,
             Statement::Exists(s) => self.exists(s)?,
@@ -193,11 +215,15 @@ impl<'a> Writer<'a> {
             Statement::Raw(raw) => self.raw(raw)?,
         }
 
-        let rendered = Rendered {
-            sql: self.sql,
-            params: self.params,
-        };
-        Ok((rendered, self.sources, self.bindings))
+        Ok(Output {
+            rendered: Rendered {
+                sql: self.sql,
+                params: self.params,
+            },
+            sources: self.sources.unwrap_or_default(),
+            bindings: self.bindings.unwrap_or_default(),
+            run_time_text: self.run_time_text,
+        })
     }
 
     fn select(&mut self, s: &Select) -> Result<(), RenderError> {

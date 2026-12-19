@@ -8,6 +8,10 @@
 //!   the IR (identifiers, operators, function names, JSON keys, raw SQL
 //!   fragments) is `&'static str`: author-controlled source text, never
 //!   runtime input.
+//! - Raw SQL is the one exception. [`RawPart::Ident`] holds a name chosen at
+//!   run time, which renderers check and quote. [`RawPart::Unchecked`] holds
+//!   SQL text made at run time, which nothing checks: it is the only way such
+//!   text enters a statement. SQL holding either is kept in no cache.
 //! - A DSL lowering sees the statement's structure and its constants, never a
 //!   bound value: [`DslCall::lower`] hands it every [`ExprNode::Value`] as a
 //!   [`ExprNode::Param`] slot.
@@ -30,6 +34,7 @@ mod sources;
 mod subquery;
 mod tx;
 
+use std::borrow::Cow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
@@ -60,7 +65,7 @@ pub enum Statement {
     Update(Update),
     /// `DELETE`.
     Delete(Delete),
-    /// Raw SQL: static fragments and bound parameters.
+    /// Raw SQL: fragments, names and bound parameters.
     Raw(RawSql),
     /// Applies a security context inside the current transaction
     /// (transaction-local settings). Requires `Capability::NativeRls`.
@@ -354,12 +359,13 @@ pub struct Delete {
     pub filter: Option<ExprNode>,
 }
 
-/// Raw SQL escape hatch. Fragments are static text; parameters are bound and
-/// rendered with the target dialect's placeholder syntax. Not portable across
-/// dialects: the SQL text itself is the author's responsibility.
+/// Raw SQL escape hatch. Fragments are static text, unless added as
+/// [`RawPart::Unchecked`]; parameters are bound and rendered with the target
+/// dialect's placeholder syntax. Not portable across dialects: the SQL text
+/// itself is the author's responsibility.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct RawSql {
-    /// The fragments and parameters, in order.
+    /// The fragments, names and parameters, in order.
     pub parts: Vec<RawPart>,
 }
 
@@ -368,6 +374,11 @@ pub struct RawSql {
 pub enum RawPart {
     /// Static SQL text.
     Sql(&'static str),
+    /// One name chosen at run time, unquoted: rendered as an identifier quoted
+    /// for the dialect. An empty name, or one holding NUL, doesn't render.
+    Ident(Cow<'static, str>),
+    /// SQL text made at run time, rendered as it is. Never user input.
+    Unchecked(Cow<'static, str>),
     /// A bound parameter: slot `n` of the values bound with the statement.
     Param(Slot),
     /// A bound parameter whose value the statement carries.

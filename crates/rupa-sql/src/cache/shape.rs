@@ -20,6 +20,8 @@ pub(super) struct Shape<'a, 'b> {
     recording: bool,
     /// Whether the statement still contains a DSL call.
     pub(super) saw_dsl: bool,
+    /// Whether raw SQL in the statement holds text made at run time.
+    pub(super) run_time_text: bool,
 }
 
 /// Token tags. Each tag is followed by its node's fields; lists are prefixed
@@ -37,6 +39,9 @@ mod tag {
     pub const NONE: u64 = 10;
     pub const SOME: u64 = 11;
     pub const RAW_SQL: u64 = 12;
+    /// Text made at run time. The text is not a token: such a statement is
+    /// never looked up or stored.
+    pub const RAW_RUN_TIME: u64 = 13;
     pub const PARAM: u64 = 20;
     pub const COLUMN: u64 = 21;
     pub const UNARY: u64 = 22;
@@ -97,6 +102,7 @@ impl<'a, 'b> Shape<'a, 'b> {
             refs: Vec::new(),
             recording,
             saw_dsl: false,
+            run_time_text: false,
         }
     }
 
@@ -193,6 +199,10 @@ impl<'a, 'b> Shape<'a, 'b> {
                         RawPart::Sql(s) => {
                             self.push(tag::RAW_SQL);
                             self.text(s);
+                        }
+                        RawPart::Ident(_) | RawPart::Unchecked(_) => {
+                            self.run_time_text = true;
+                            self.push(tag::RAW_RUN_TIME);
                         }
                         RawPart::Value(v) => self.param(v),
                         RawPart::Param(slot) => self.slot(*slot),
