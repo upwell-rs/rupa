@@ -78,9 +78,14 @@ fn leaked(length: usize) -> &'static str {
 
 /// A vaults table whose table comment is `length` characters long.
 pub fn create_vaults_with_a_table_comment_of(length: usize) -> Plan {
+    create_vaults_with_a_table_comment(leaked(length))
+}
+
+/// A vaults table whose table comment is `text`.
+pub fn create_vaults_with_a_table_comment(text: &'static str) -> Plan {
     Plan::new().create_table(
         Table::at(VAULTS)
-            .comment(leaked(length))
+            .comment(text)
             .column(id())
             .primary_key(["id"]),
     )
@@ -88,10 +93,15 @@ pub fn create_vaults_with_a_table_comment_of(length: usize) -> Plan {
 
 /// A vaults table whose label comment is `length` characters long.
 pub fn create_vaults_with_a_column_comment_of(length: usize) -> Plan {
+    create_vaults_with_a_column_comment(leaked(length))
+}
+
+/// A vaults table whose label comment is `text`.
+pub fn create_vaults_with_a_column_comment(text: &'static str) -> Plan {
     Plan::new().create_table(
         Table::at(VAULTS)
             .column(id())
-            .column(label().comment(leaked(length)))
+            .column(label().comment(text))
             .primary_key(["id"]),
     )
 }

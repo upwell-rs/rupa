@@ -257,56 +257,73 @@ fn limit_of(column: Option<&'static str>) -> usize {
     }
 }
 
-#[test]
-fn mysql_keeps_a_comment_up_to_its_limit() {
+/// An operation that writes a comment of `character` repeated, with the
+/// column it belongs to, the limit of that comment and the MySQL rendering.
+struct AtLimit {
+    op: SchemaOp,
+    column: Option<&'static str>,
+    limit: usize,
+    rendered: Result<String, RenderError>,
+}
+
+/// Every operation that writes a comment of `character` repeated `extra`
+/// characters past the limit of its table or column, rendered on MySQL.
+fn at_limit(character: char, extra: usize) -> Vec<AtLimit> {
+    let mut found = Vec::new();
+
     for column in [None, Some("slug")] {
         let limit = limit_of(column);
-        let text: &'static str = "a".repeat(limit).leak();
+        let text: &'static str = character.to_string().repeat(limit + extra).leak();
 
         for (op, of) in commented_with(text) {
             if of == column {
-                assert!(render_schema(&op, &MySql).is_ok(), "{op:?}");
+                let rendered = render_schema(&op, &MySql);
+
+                found.push(AtLimit {
+                    op,
+                    column,
+                    limit,
+                    rendered,
+                });
             }
         }
+    }
+
+    found
+}
+
+#[test]
+fn mysql_keeps_a_comment_up_to_its_limit() {
+    for at in at_limit('a', 0) {
+        assert!(at.rendered.is_ok(), "{:?}", at.op);
     }
 }
 
 #[test]
 fn mysql_refuses_a_comment_one_character_over_its_limit() {
-    for column in [None, Some("slug")] {
-        let limit = limit_of(column);
-        let text: &'static str = "a".repeat(limit + 1).leak();
-
-        for (op, of) in commented_with(text) {
-            if of == column {
-                assert_eq!(
-                    schema_error(render_schema(&op, &MySql)),
-                    too_long(column, limit),
-                    "{op:?}"
-                );
-            }
-        }
+    for at in at_limit('a', 1) {
+        assert_eq!(
+            schema_error(at.rendered),
+            too_long(at.column, at.limit),
+            "{:?}",
+            at.op
+        );
     }
 }
 
 #[test]
 fn mysql_counts_characters_and_not_bytes() {
-    for column in [None, Some("slug")] {
-        let limit = limit_of(column);
-        let fits: &'static str = "\u{e9}".repeat(limit).leak();
-        let over: &'static str = "\u{e9}".repeat(limit + 1).leak();
+    for at in at_limit('\u{e9}', 0) {
+        assert!(at.rendered.is_ok(), "{:?}", at.op);
+    }
 
-        for ((op, of), (too_many, _)) in commented_with(fits).into_iter().zip(commented_with(over))
-        {
-            if of == column {
-                assert!(render_schema(&op, &MySql).is_ok(), "{op:?}");
-                assert_eq!(
-                    schema_error(render_schema(&too_many, &MySql)),
-                    too_long(column, limit),
-                    "{too_many:?}"
-                );
-            }
-        }
+    for at in at_limit('\u{e9}', 1) {
+        assert_eq!(
+            schema_error(at.rendered),
+            too_long(at.column, at.limit),
+            "{:?}",
+            at.op
+        );
     }
 }
 
@@ -329,5 +346,48 @@ fn a_comment_over_the_limit_names_its_table_and_column() {
     assert_eq!(
         too_long(Some("slug"), 1024).to_string(),
         "the comment of column `slug` of table `app.notes` is longer than the 1024 characters MySQL keeps"
+    );
+}
+
+fn unkept(column: Option<&'static str>, character: char) -> SchemaError {
+    SchemaError::CommentCharacter {
+        table: NOTES,
+        column,
+        character,
+    }
+}
+
+#[test]
+fn mysql_refuses_a_character_above_ffff_in_every_comment() {
+    for (op, column) in commented_with("a\u{10000}b\u{1F511}") {
+        assert_eq!(
+            schema_error(render_schema(&op, &MySql)),
+            unkept(column, '\u{10000}'),
+            "{op:?}"
+        );
+    }
+}
+
+#[test]
+fn mysql_keeps_ffff_and_the_other_dialects_keep_every_character() {
+    for (op, _) in commented_with("\u{FFFF}\u{e9}\u{6F22}") {
+        assert!(render_schema(&op, &MySql).is_ok(), "{op:?}");
+    }
+
+    for (op, _) in commented_with("\u{10000}\u{1F511}") {
+        assert!(render_schema(&op, &Postgres).is_ok(), "{op:?}");
+        assert!(render_schema(&op, &Sqlite).is_ok(), "{op:?}");
+    }
+}
+
+#[test]
+fn a_comment_with_an_unkept_character_names_its_table_or_column_and_code_point() {
+    assert_eq!(
+        unkept(None, '\u{1F511}').to_string(),
+        "the comment of table `app.notes` has U+1F511, which MySQL cannot keep above U+FFFF"
+    );
+    assert_eq!(
+        unkept(Some("slug"), '\u{10000}').to_string(),
+        "the comment of column `slug` of table `app.notes` has U+10000, which MySQL cannot keep above U+FFFF"
     );
 }

@@ -169,6 +169,16 @@ impl Ddl<'_> {
             });
         }
 
+        if self.dialect == DialectId::MySql
+            && let Some(character) = text.chars().find(|character| *character > '\u{FFFF}')
+        {
+            return Err(SchemaError::CommentCharacter {
+                table,
+                column,
+                character,
+            });
+        }
+
         let mut literal = String::new();
 
         literal::quoted(text, self.dialect, &mut literal).ok_or(SchemaError::Comment {

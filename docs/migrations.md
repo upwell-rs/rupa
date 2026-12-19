@@ -910,8 +910,12 @@ PostgreSQL reads only the column's name and comment.
 MySQL caps the length of a comment: 2048 characters for a table's and 1024 for
 a column's. A server outside strict mode cuts longer text and only warns, so
 rupa counts the characters itself and refuses a longer comment on MySQL at
-preflight with `SchemaError::CommentLength`, before anything is sent. The
-other dialects have no limit.
+preflight with `SchemaError::CommentLength`, before anything is sent. MySQL
+also keeps no character above U+FFFF in a comment (an emoji, some CJK): it
+stores comments as `utf8mb3` and replaces such a character with `?`, warning
+only, even in strict mode. rupa refuses a comment with one on MySQL at
+preflight with `SchemaError::CommentCharacter`. The other dialects have no
+limit and keep every character.
 
 The checksum records a comment only where there is one, so tables and columns
 without comments keep their checksums. Changing a comment changes the

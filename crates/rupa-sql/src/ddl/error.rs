@@ -144,6 +144,21 @@ pub enum SchemaError {
         /// The longest comment, in characters.
         limit: usize,
     },
+    /// A comment with a character above U+FFFF, which MySQL stores as
+    /// `utf8mb3` and replaces with `?`, warning only, even in strict mode.
+    #[error(
+        "the comment of {} has U+{:04X}, which MySQL cannot keep above U+FFFF",
+        commented(.table, .column.as_deref()),
+        u32::from(*.character)
+    )]
+    CommentCharacter {
+        /// The table.
+        table: TableRef,
+        /// The commented column, or `None` for the table's own comment.
+        column: Option<&'static str>,
+        /// The first character MySQL cannot keep.
+        character: char,
+    },
     /// A column this dialect cannot add to an existing table.
     #[error("{dialect:?} cannot add column `{column}`: {reason}")]
     AddColumn {

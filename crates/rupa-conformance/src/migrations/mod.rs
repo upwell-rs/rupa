@@ -121,6 +121,7 @@ macro_rules! all_cases {
                 case_comments_are_stored_changed_and_removed,
                 case_comments_are_stored_changed_and_removed_nontransactionally,
                 case_preflight_refuses_comments_that_are_too_long,
+                case_preflight_refuses_comment_characters_mysql_cannot_keep,
             ],
             classes: [
                 case_typed_json_round_trips_through_a_planned_table,
