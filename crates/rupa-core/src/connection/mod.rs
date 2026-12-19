@@ -463,9 +463,29 @@ where
     }
 }
 
-/// Runs `query` on a sync `connection` and decodes its result: what sync
-/// repository methods do; not public API.
-#[doc(hidden)]
+/// Runs `query` on a blocking `connection` and decodes its result, without
+/// a future, so the result type needn't be [`Send`]. What the generated sync
+/// repository methods call; also `rupa::sync::complete_now`.
+///
+/// Unlike [`Execute::execute`](crate::exec::Execute::execute) it takes any
+/// [`Connection`] of the sync mode, including a repository's, and runs the
+/// query as a repository method does, with its `#[loaded]` fields and paging.
+///
+/// ```
+/// # #[cfg(feature = "sync")] {
+/// use rupa_core::connection::Connection;
+/// use rupa_core::query::{Query, QueryResult};
+/// use rupa_core::exec::Immediate;
+///
+/// fn run<C, R>(conn: &C, query: Query<R>) -> Result<R, C::Error>
+/// where
+///     C: Connection<Mode = Immediate>,
+///     R: QueryResult,
+/// {
+///     rupa_core::sync::complete_now(conn, query)
+/// }
+/// # }
+/// ```
 #[cfg(feature = "sync")]
 pub fn complete_now<C, R>(connection: &C, query: Query<R>) -> Result<R, C::Error>
 where

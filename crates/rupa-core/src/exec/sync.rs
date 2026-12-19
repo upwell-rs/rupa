@@ -5,7 +5,7 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-use super::{Buffered, Engine, ExecError, Execute, Outcome, Step};
+use super::{Buffered, Engine, ExecError, Execute, Outcome, Step, sealed};
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::error::ResultError;
@@ -102,6 +102,8 @@ pub trait Executor: Engine<Mode = Immediate> {
 /// sync executor returns `Result<R, E::Error>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Immediate {}
+
+impl<E: Executor + ?Sized, R: QueryResult> sealed::Sealed<E, Buffered<Immediate>> for Query<R> {}
 
 /// A buffered query on a sync executor: its [`run`](Executor::run).
 impl<E: Executor + ?Sized, R: QueryResult> Execute<E, Buffered<Immediate>> for Query<R> {

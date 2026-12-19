@@ -1,0 +1,29 @@
+error[E0277]: `rupa_core::Query<u64>` can't run on `i32`
+ --> tests/ui/execute_on_a_non_executor.rs:8:30
+  |
+8 |     let _ = update().execute(&5i32);
+  |                      ------- ^^^^^ not an executor for this query
+  |                      |
+  |                      required by a bound introduced by this call
+  |
+  = help: the trait `Execute<i32, _>` is not implemented for `rupa_core::Query<u64>`
+  = note: buffered results (`T`, `Option<T>`, `Vec<T>`, `u64`, `bool`, ..) run on a `sync::Executor` or an `asynchronous::Executor`
+  = note: `Query<impl Iterator>` streams on a `sync::Portal`, `Query<impl Stream>` on an `asynchronous::Portal`, `Query<Rows<T>>` on both; `Blocking` doesn't stream
+help: `rupa_core::Query<R>` implements trait `Execute<E, M>`
+ --> src/exec/asynchronous.rs
+  |
+  |   impl<E: Executor + ?Sized, R: QueryResult + Send> Execute<E, Buffered<Awaited>> for Query<R> {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Execute<E, Buffered<Awaited>>`
+  |
+ ::: src/exec/sync.rs
+  |
+  |   impl<E: Executor + ?Sized, R: QueryResult> Execute<E, Buffered<Immediate>> for Query<R> {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Execute<E, Buffered<Immediate>>`
+  |
+ ::: src/exec/engine.rs
+  |
+  | / impl<E, R> Execute<E, Streamed<E::Mode>> for Query<R>
+  | | where
+  | |     E: Engine + ?Sized,
+  | |     E::Mode: Streams<E, R>,
+  | |___________________________^ `Execute<E, Streamed<<E as Engine>::Mode>>`
