@@ -1,6 +1,9 @@
 use rupa_core::dialect::{Dialect, DialectId, DynDialect, MySql, Postgres, Sqlite};
 use rupa_core::ir::{ColumnRef, DslCall, ExprNode, FromClause, Select, Statement, TableRef};
-use rupa_core::{DslError, Expr, ExprOps, Value, VarChar};
+use std::error::Error;
+
+use rupa_core::sem::LikeError;
+use rupa_core::{DslError, Expr, ExprOps, SqlType, Value, VarChar};
 use rupa_dsl_std::*;
 use rupa_sql::RenderCache;
 use serde_json::json;
@@ -273,5 +276,74 @@ fn evals() {
     assert_eq!(
         eval(&k, &[Value::Json(json!([1])), Value::Text("a".into())]).unwrap(),
         Value::Bool(false)
+    );
+}
+
+fn eval_node<T>(e: &Expr<T>, args: &[Value]) -> Result<Value, DslError> {
+    match e.node() {
+        ExprNode::Dsl(call) => (call.def.eval.expect("has eval"))(args),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn a_wrong_argument_type_is_typed_and_hides_the_value() {
+    let e = lower(col::<String>("email"));
+
+    let error = eval_node(&e, &[Value::I64(424242)]).expect_err("an integer is not text");
+
+    assert!(matches!(
+        error,
+        DslError::Argument {
+            function: "lower",
+            index: 0,
+            expected: SqlType::Text,
+            got: SqlType::I64,
+        }
+    ));
+    assert_eq!(
+        error.to_string(),
+        "`lower` expects Text as argument 1, got I64"
+    );
+    assert!(!error.to_string().contains("424242"));
+}
+
+#[test]
+fn a_json_function_names_the_argument_that_has_the_wrong_type() {
+    let k = json_has_key(col::<serde_json::Value>("p"), "a");
+
+    let error = eval_node(&k, &[Value::Json(json!({})), Value::I64(7)]).expect_err("wrong key");
+
+    assert!(matches!(
+        error,
+        DslError::Argument {
+            function: "json_has_key",
+            index: 1,
+            expected: SqlType::Text,
+            got: SqlType::I64,
+        }
+    ));
+}
+
+#[test]
+fn a_like_pattern_ending_in_an_escape_keeps_its_cause() {
+    let e = ilike(col::<String>("email"), "x");
+
+    let error = eval_node(&e, &[Value::Text("a".into()), Value::Text("a\\".into())])
+        .expect_err("the pattern ends in an escape");
+
+    assert!(matches!(
+        error,
+        DslError::Eval {
+            function: "ilike",
+            ..
+        }
+    ));
+    assert_eq!(
+        error
+            .source()
+            .and_then(|s| s.downcast_ref::<LikeError>())
+            .copied(),
+        Some(LikeError::TrailingEscape)
     );
 }

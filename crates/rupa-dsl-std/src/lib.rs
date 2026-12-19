@@ -30,15 +30,11 @@ type Json = serde_json::Value;
 
 fn text_args<'a>(name: &'static str, args: &'a [Value]) -> Result<Option<Vec<&'a str>>, DslError> {
     let mut out = Vec::with_capacity(args.len());
-    for v in args {
+    for (index, v) in args.iter().enumerate() {
         match v {
             Value::Text(s) => out.push(s.as_str()),
             Value::Null(_) => return Ok(None),
-            other => {
-                return Err(DslError::Other(format!(
-                    "`{name}` expects text, got {other:?}"
-                )));
-            }
+            other => return Err(DslError::argument(name, index, SqlType::Text, other)),
         }
     }
 
@@ -71,7 +67,8 @@ pub fn ilike(
 fn eval_ilike(args: &[Value]) -> Result<Value, DslError> {
     Ok(match text_args("ilike", args)? {
         Some(a) => Value::Bool(
-            sem::like(&a[0].to_lowercase(), &a[1].to_lowercase()).map_err(DslError::Other)?,
+            sem::like(&a[0].to_lowercase(), &a[1].to_lowercase())
+                .map_err(|e| DslError::eval("ilike", e))?,
         ),
         None => Value::Null(SqlType::Bool),
     })
@@ -111,15 +108,11 @@ fn eval_upper(args: &[Value]) -> Result<Value, DslError> {
 
 fn json_args<'a>(name: &'static str, args: &'a [Value]) -> Result<Option<Vec<&'a Json>>, DslError> {
     let mut out = Vec::with_capacity(args.len());
-    for v in args {
+    for (index, v) in args.iter().enumerate() {
         match v {
             Value::Json(j) => out.push(j),
             Value::Null(_) => return Ok(None),
-            other => {
-                return Err(DslError::Other(format!(
-                    "`{name}` expects JSON, got {other:?}"
-                )));
-            }
+            other => return Err(DslError::argument(name, index, SqlType::Json, other)),
         }
     }
 
@@ -187,10 +180,18 @@ fn eval_json_has_key(args: &[Value]) -> Result<Value, DslError> {
         [Value::Json(doc), Value::Text(key)] => {
             Value::Bool(doc.as_object().is_some_and(|o| o.contains_key(key)))
         }
-        other => {
-            return Err(DslError::Other(format!(
-                "`json_has_key` expects (JSON, text), got {other:?}"
-            )));
+        [Value::Json(_), other] => {
+            return Err(DslError::argument("json_has_key", 1, SqlType::Text, other));
+        }
+        [other, _] => {
+            return Err(DslError::argument("json_has_key", 0, SqlType::Json, other));
+        }
+        _ => {
+            return Err(DslError::Arity {
+                function: "json_has_key",
+                expected: 2,
+                got: args.len(),
+            });
         }
     })
 }

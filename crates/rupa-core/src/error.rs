@@ -1,5 +1,6 @@
 use std::error::Error as StdError;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::cursor::CursorError;
 use crate::dialect::{Capability, DialectId};
@@ -8,6 +9,7 @@ use crate::key::KeyError;
 use crate::lock::LockKey;
 use crate::model::LoadError;
 use crate::page::PagedError;
+use crate::value::{SqlType, Value};
 
 mod boxed;
 mod decode;
@@ -118,15 +120,62 @@ pub enum DslError {
         #[source]
         source: DecodeError,
     },
-    /// Any other failure.
-    #[error("{0}")]
-    Other(String),
+    /// An argument has another type than the function takes. The message
+    /// names the types, never the value.
+    #[error("`{function}` expects {expected:?} as argument {}, got {got:?}", .index + 1)]
+    Argument {
+        /// The function's name.
+        function: &'static str,
+        /// The argument's position, counted from 0.
+        index: usize,
+        /// The type the function takes.
+        expected: SqlType,
+        /// The type it was given.
+        got: SqlType,
+    },
+    /// The function's evaluation failed.
+    #[error("`{function}` failed")]
+    Eval {
+        /// The function's name.
+        function: &'static str,
+        /// What went wrong, shared so that the error stays `Clone`; `source()` is
+        /// the error itself, so callers downcast to it.
+        #[source]
+        source: Shared<dyn StdError + Send + Sync>,
+    },
 }
 
 impl DslError {
     /// `function` has no lowering for `dialect`.
     pub fn unsupported(function: &'static str, dialect: DialectId) -> Self {
         DslError::Unsupported { function, dialect }
+    }
+
+    /// Argument `index` (from 0) of `function` is a `value` of another type
+    /// than `expected`.
+    pub fn argument(
+        function: &'static str,
+        index: usize,
+        expected: SqlType,
+        value: &Value,
+    ) -> Self {
+        DslError::Argument {
+            function,
+            index,
+            expected,
+            got: value.sql_type(),
+        }
+    }
+
+    /// `function`'s evaluation failed with `source`.
+    pub fn eval(
+        function: &'static str,
+        source: impl Into<Box<dyn StdError + Send + Sync>>,
+    ) -> Self {
+        DslError::Eval {
+            function,
+            source: Shared::from(Arc::from(source.into())),
+        }
     }
 }
 

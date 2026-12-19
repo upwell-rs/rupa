@@ -472,9 +472,13 @@ fn eval_ci_eq(args: &[Value]) -> Result<Value, DslError> {
     match args {
         [Value::Text(a), Value::Text(b)] => Ok(Value::Bool(a.to_uppercase() == b.to_uppercase())),
         [Value::Null(_), _] | [_, Value::Null(_)] => Ok(Value::Null(rupa::SqlType::Bool)),
-        other => Err(DslError::Other(format!(
-            "ci_eq: unexpected arguments {other:?}"
-        ))),
+        [Value::Text(_), other] => Err(DslError::argument("ci_eq", 1, rupa::SqlType::Text, other)),
+        [other, _] => Err(DslError::argument("ci_eq", 0, rupa::SqlType::Text, other)),
+        other => Err(DslError::Arity {
+            function: "ci_eq",
+            expected: 2,
+            got: other.len(),
+        }),
     }
 }
 

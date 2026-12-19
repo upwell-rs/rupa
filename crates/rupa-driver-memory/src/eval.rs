@@ -380,7 +380,7 @@ pub(crate) fn sort_cmp(a: &Value, b: &Value) -> Result<Ordering, MemoryError> {
 }
 
 fn like(s: &str, pattern: &str) -> Result<bool, MemoryError> {
-    rupa_core::sem::like(s, pattern).map_err(MemoryError::Type)
+    rupa_core::sem::like(s, pattern).map_err(MemoryError::Like)
 }
 
 /// `->` / `->>`: a missing key or index, or a path through a non-container,

@@ -20,7 +20,7 @@ fn like_matches_postgres_semantics() {
         assert_eq!(like(s, p).unwrap(), expect, "{s:?} LIKE {p:?}");
     }
 
-    assert!(like("a", "a\\").is_err());
+    assert_eq!(like("a", "a\\"), Err(LikeError::TrailingEscape));
 }
 
 #[test]
