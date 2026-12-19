@@ -84,7 +84,7 @@ None
 
 ## Tasks
 
-- [ ] **T1 — Enforce foreign keys on every executor** (GENERAL-2, GENERAL-18) — tier: junior;
+- [x] **T1 — Enforce foreign keys on every executor** (GENERAL-2, GENERAL-18) — tier: junior;
   files: the first six above; changes: "T1 in detail" below; done when:
   `cargo test -p rupa-driver-rusqlite` passes as is and with `LIBSQLITE3_SYS_USE_PKG_CONFIG=1`
   (its own `CARGO_TARGET_DIR`), `cargo test -p rupa-driver-sqlx --test migrations sqlite` passes,
