@@ -363,7 +363,7 @@ replace), `.without(..)` and `.foreign_key(..)`. `ColumnDef::of(Note::TITLE)`
 builds one column from a field handle. `ForeignKey::new(columns, Reference { .. })`
 writes a foreign key by hand; `Reference`, `ForeignKey` and `ReferentialAction` are
 all in `rupa::migrate::schema`. Operations: create/drop/rename table,
-add/drop/rename column, create/drop index, add/drop constraint. These are
+add/drop/rename column, create/drop index, add/drop constraint, comment table/column. These are
 portable: every dialect either renders them or refuses them with a typed
 error. Dialect-only steps are native operations (below).
 
@@ -852,6 +852,70 @@ surfaces as a database error; a typed error for it is a separate issue.
 The checksum records constraints, in order, only for tables that have them, so
 tables without any keep their checksums. A unique constraint's column types are
 not part of its identity, as for indexes.
+
+### Comments
+
+A table and each of its columns can carry a comment, plain text the database
+stores with it: `Table::comment("..")` and `ColumnDef::comment("..")` set one
+in `create_table` and `add_column_to`, and `Plan::comment_table(table, Some(..))`
+and `Plan::comment_column(table, column)` change one on an existing object.
+`None`, or a column that carries no comment, removes it.
+
+```rust,ignore
+Plan::new()
+    .create_table(
+        Table::named("vaults")
+            .comment("Locked vaults, one per owner")
+            .column(ColumnDef::new("id", ColumnType::BigInt).identity())
+            .column(ColumnDef::new("token", ColumnType::Binary(16)).unique().comment("The vault's token"))
+            .primary_key(["id"]),
+    )
+    .comment_table(TableRef::new("vaults"), Some("Vaults and their tokens"))
+    .comment_column(
+        TableRef::new("vaults"),
+        ColumnDef::new("token", ColumnType::Binary(16)).unique().comment("The token that opens it"),
+    )
+    .comment_table(TableRef::new("vaults"), None)
+```
+
+| | PostgreSQL | MySQL | SQLite |
+|---|---|---|---|
+| Comment in `CREATE TABLE` or `AddColumn` | `COMMENT ON` statements after it | `COMMENT '..'` on a column, `COMMENT = '..'` on the table | stored nowhere, ignored |
+| `CommentTable` | `COMMENT ON TABLE .. IS '..'` | `ALTER TABLE .. COMMENT = '..'` | nothing runs |
+| `CommentColumn` | `COMMENT ON COLUMN .. IS '..'` | `ALTER TABLE .. MODIFY COLUMN ..` | nothing runs |
+| Removing a comment | `IS NULL` | `COMMENT ''` | nothing runs |
+
+SQLite has no comments, so it accepts the plan and stores nothing. A script
+that holds only comment operations runs as an SQL comment, `/* this dialect
+stores no comments */`. The text is a checked literal, never an expression:
+text with a NUL is refused on every dialect and text with a backslash on
+MySQL, before the target is touched.
+
+**MySQL changes a column's comment only by restating the column.** There is no
+statement that sets just the comment, so `comment_column` renders `MODIFY
+COLUMN` from the `ColumnDef` it is given, and the definition must match the
+existing column:
+
+- the type, nullability, default and identity are restated; one that differs
+  from the existing column's is **applied** with the comment, converting the
+  stored values if the type changed;
+- what a `ColumnDef` cannot express, such as a collation or `ON UPDATE
+  CURRENT_TIMESTAMP`, is **lost**;
+- `UNIQUE` and the length check of a `Binary(N)` column are left out of the
+  restatement and stay as they are, since MySQL would add each a second time.
+
+Write the `ALTER TABLE` as native SQL for a column that needs more.
+PostgreSQL reads only the column's name and comment.
+
+MySQL caps the length of a comment: 2048 characters for a table's and 1024 for
+a column's, and the server refuses longer text with errors 1628 and 1629.
+rupa does not check the length: the migration fails when its statement runs,
+as a failed body, after earlier migrations committed.
+
+The checksum records a comment only where there is one, so tables and columns
+without comments keep their checksums. Changing a comment changes the
+checksum of a planned migration that applied it, like any other change to the
+plan.
 
 ### Extending column types
 

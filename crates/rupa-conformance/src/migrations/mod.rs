@@ -117,6 +117,10 @@ macro_rules! all_cases {
                 case_a_unique_of_another_entitys_column_is_refused_before_acquisition,
                 case_checks_over_the_identity_work_or_fail_typed_before_acquisition,
             ],
+            comments: [
+                case_comments_are_stored_changed_and_removed,
+                case_the_server_refuses_comments_that_are_too_long,
+            ],
             classes: [
                 case_typed_json_round_trips_through_a_planned_table,
                 case_operator_class_indexes_apply_and_serve_queries,

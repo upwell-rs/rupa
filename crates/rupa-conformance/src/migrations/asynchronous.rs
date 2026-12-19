@@ -105,6 +105,9 @@ mod classes {
 mod commands_cases {
     include!("cases/commands.rs");
 }
+mod comments {
+    include!("cases/comments.rs");
+}
 mod constraints {
     include!("cases/constraints.rs");
 }
