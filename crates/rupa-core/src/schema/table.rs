@@ -50,7 +50,7 @@ pub enum ColumnType {
     TimestampTz,
     /// A JSON document.
     Json,
-    /// An extensible type: see [`ColumnKind`].
+    /// An extensible type: see [`ColumnKind`](super::ColumnKind).
     Kind(&'static ColumnSpec),
 }
 
