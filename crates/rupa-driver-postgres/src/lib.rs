@@ -198,11 +198,20 @@ impl PgExecutor {
     }
 
     /// The prepared statement for `sql`, from the cache or prepared now.
+    ///
+    /// SQL that is not `reusable` (it holds a name or text made at run time)
+    /// is prepared without a lookup and not kept: dropping the statement
+    /// closes it on the server.
     fn prepare(
         &self,
         client: &mut postgres::Client,
         sql: &Arc<str>,
+        reusable: bool,
     ) -> Result<postgres::Statement, PgError> {
+        if !reusable {
+            return Ok(client.prepare(sql)?);
+        }
+
         if let Some(statement) = self.statements.get(sql) {
             return Ok(statement);
         }
@@ -224,7 +233,7 @@ impl PgExecutor {
         self.clean_on(&mut client)?;
 
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self.prepare(&mut client, &rendered.sql)?;
+        let prepared = self.prepare(&mut client, &rendered.sql, rendered.reusable)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         // A timed lock wait that ran out is an answer, not a failure: the
         // statement is fine, so it stays cached.
@@ -252,7 +261,7 @@ impl PgExecutor {
 
         self.clean_on(&mut client)?;
 
-        let prepared = self.prepare(&mut client, rendered.sql())?;
+        let prepared = self.prepare(&mut client, rendered.sql(), true)?;
         let result = lock_timed_out(
             bound.statement(),
             query(&mut client, &prepared, &params, expect),

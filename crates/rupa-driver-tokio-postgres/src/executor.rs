@@ -90,10 +90,19 @@ impl PgExecutor {
     }
 
     /// The prepared statement for `sql`, from the cache or prepared now.
+    ///
+    /// SQL that is not `reusable` (it holds a name or text made at run time)
+    /// is prepared without a lookup and not kept: dropping the statement
+    /// closes it on the server.
     pub(crate) async fn prepare(
         &self,
         sql: &Arc<str>,
+        reusable: bool,
     ) -> Result<tokio_postgres::Statement, PgError> {
+        if !reusable {
+            return Ok(self.client.prepare(sql).await?);
+        }
+
         if let Some(statement) = self.statements.get(sql) {
             return Ok(statement);
         }
@@ -116,7 +125,7 @@ impl PgExecutor {
 
         self.clean_owed().await?;
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self.prepare(&rendered.sql).await?;
+        let prepared = self.prepare(&rendered.sql, rendered.reusable).await?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let sending = self.locks.before(statement);
         // A timed lock wait that ran out is an answer, not a failure: the
@@ -147,7 +156,7 @@ impl PgExecutor {
             .map_err(ResultError::from)?
             .map(ParamRef)
             .collect();
-        let prepared = self.prepare(rendered.sql()).await?;
+        let prepared = self.prepare(rendered.sql(), true).await?;
         let sending = self.locks.before(bound.statement());
         let result = lock_timed_out(
             bound.statement(),
@@ -194,7 +203,7 @@ impl PgExecutor {
         rendered: CachedSql,
         expect: Expect,
     ) -> Result<Outcome, PgError> {
-        let prepared = self.prepare(&rendered.sql).await?;
+        let prepared = self.prepare(&rendered.sql, rendered.reusable).await?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let result = self.query(&prepared, &params, expect).await;
 
