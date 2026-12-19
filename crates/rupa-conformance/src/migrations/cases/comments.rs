@@ -1,12 +1,12 @@
-use rupa::migrate::Planned;
+use rupa::migrate::{Planned, Policy};
 use rupa::sql::SchemaError;
 use rupa::{DialectId, Execute as _, raw};
 
-use super::support::{dialect, planned, refused_at_preflight};
+use super::support::{dialect, planned, policy, refused_at_preflight, supports, transactional};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{
     Plans, VAULTS, change_and_remove_vault_comments, comment_more_vaults, create_commented_vaults,
-    create_vaults_with_a_column_comment_of, create_vaults_with_a_table_comment_of,
+    create_vaults_with_a_column_comment_of, create_vaults_with_a_table_comment_of, planned_with,
 };
 
 /// A text literal, or `NULL` for no text.
@@ -152,21 +152,28 @@ fn assert_comments<H: Harness>(
 }
 
 /// Commented tables are created, a commented column is added, and comments
-/// are changed and removed, and the catalogs of PostgreSQL and MySQL say so
-/// after each step. SQLite applies the same plans and stores nothing, its
-/// last one a script of only an SQL comment. On MySQL the restated column
-/// keeps its type, nullability and default, and the vault keeps one unique
-/// index and one length check, here and by what the table refuses.
-pub(super) fn case_comments_are_stored_changed_and_removed<H: Harness>(h: &mut H) {
-    let created = [Planned(Plans(planned::<H>("1"), create_commented_vaults))];
+/// are changed and removed under `policy`, and the catalogs of PostgreSQL and
+/// MySQL say so after each step. SQLite applies the same plans and stores
+/// nothing, its last one a script of only an SQL comment. On MySQL the
+/// restated column keeps its type, nullability and default, and the vault
+/// keeps one unique index and one length check, here and by what the table
+/// refuses. The three versions end up recorded as applied.
+fn comments_are_stored_changed_and_removed<H: Harness>(h: &H, policy: Policy) {
+    let created = [Planned(Plans(
+        planned_with("1", policy),
+        create_commented_vaults,
+    ))];
     let commented = [
-        Planned(Plans(planned::<H>("1"), create_commented_vaults)),
-        Planned(Plans(planned::<H>("2"), comment_more_vaults)),
+        Planned(Plans(planned_with("1", policy), create_commented_vaults)),
+        Planned(Plans(planned_with("2", policy), comment_more_vaults)),
     ];
     let changed = [
-        Planned(Plans(planned::<H>("1"), create_commented_vaults)),
-        Planned(Plans(planned::<H>("2"), comment_more_vaults)),
-        Planned(Plans(planned::<H>("3"), change_and_remove_vault_comments)),
+        Planned(Plans(planned_with("1", policy), create_commented_vaults)),
+        Planned(Plans(planned_with("2", policy), comment_more_vaults)),
+        Planned(Plans(
+            planned_with("3", policy),
+            change_and_remove_vault_comments,
+        )),
     ];
     let dialect = dialect(h);
     let stores = dialect != DialectId::Sqlite;
@@ -273,6 +280,28 @@ pub(super) fn case_comments_are_stored_changed_and_removed<H: Harness>(h: &mut H
     }
 
     assert_token_constraints(h, 3, Some(2));
+
+    assert_eq!(
+        h.count("SELECT count(*) FROM _rupa_migrations WHERE kind = 'up' AND status = 'applied'"),
+        3
+    );
+}
+
+/// The steps under the session's first policy.
+pub(super) fn case_comments_are_stored_changed_and_removed<H: Harness>(h: &mut H) {
+    comments_are_stored_changed_and_removed(h, policy::<H>());
+}
+
+/// The same steps with each statement sent on its own, outside a
+/// transaction, on an engine that runs both policies.
+pub(super) fn case_comments_are_stored_changed_and_removed_nontransactionally<H: Harness>(
+    h: &mut H,
+) {
+    if !supports::<H>(Policy::NonTransactional) || !transactional::<H>() {
+        return;
+    }
+
+    comments_are_stored_changed_and_removed(h, Policy::NonTransactional);
 }
 
 /// Applies the plan and expects it to go through.

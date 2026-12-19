@@ -119,6 +119,7 @@ macro_rules! all_cases {
             ],
             comments: [
                 case_comments_are_stored_changed_and_removed,
+                case_comments_are_stored_changed_and_removed_nontransactionally,
                 case_preflight_refuses_comments_that_are_too_long,
             ],
             classes: [
