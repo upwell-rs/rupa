@@ -94,7 +94,7 @@ None
   files: `../rupa.wiki/Driver-rusqlite.md`, `../rupa.wiki/Guide-Testing.md`; changes: "T2 in
   detail" below, left uncommitted until T1 has merged and the owner approves the push; done when:
   `grep -n 'pragma_update(None, "foreign_keys", true)' ../rupa.wiki/*.md` finds nothing
-- [ ] **Review** — `workflow:review` passes on the whole change
+- [x] **Review** — `workflow:review` passes on the whole change
 
 ## T1 in detail
 

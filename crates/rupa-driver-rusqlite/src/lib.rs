@@ -147,7 +147,8 @@ impl SqliteExecutor {
     /// # Errors
     ///
     /// [`SqliteError::ForeignKeys`] when the connection has a transaction
-    /// open and does not already enforce foreign keys.
+    /// open and does not already enforce foreign keys. The connection is
+    /// closed then, which rolls that transaction back.
     pub fn new(conn: rusqlite::Connection) -> Result<Self, SqliteError> {
         Self::wrap(conn)?.foreign_keys(true)
     }
@@ -176,13 +177,14 @@ impl SqliteExecutor {
     }
 
     /// Turns foreign key enforcement on or off, so references are enforced as
-    /// in Postgres. It is on by default, as with [`SqliteManager::foreign_keys`].
+    /// in Postgres. It is on by default, as with `SqliteManager::foreign_keys`.
     ///
     /// # Errors
     ///
     /// [`SqliteError::ForeignKeys`] when the setting differs afterwards,
     /// because SQLite ignores the change while a transaction is open on the
-    /// connection.
+    /// connection. The connection is closed then, which rolls that
+    /// transaction back.
     pub fn foreign_keys(mut self, on: bool) -> Result<Self, SqliteError> {
         self.clean()?;
 
