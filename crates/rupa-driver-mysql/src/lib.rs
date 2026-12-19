@@ -229,7 +229,10 @@ impl MySqlExecutor {
     /// Rendered SQL is cached by statement shape; the `mysql` crate caches
     /// server-side prepared statements by SQL text (`statement_cache_size`).
     ///
-    /// `exec*` prepares through the connection's statement cache.
+    /// `exec*` prepares through the connection's statement cache. A
+    /// statement whose text was made at run time (`raw().ident(..)`,
+    /// `raw().sql_unchecked(..)`) is prepared for the call, run, and closed
+    /// on the server, also after an error.
     ///
     /// Dropping the iterator drains the remaining rows.
     fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, MySqlError> {
@@ -251,23 +254,59 @@ impl MySqlExecutor {
     ) -> Result<Outcome, MySqlError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let params = params(&rendered.params)?;
-        if expect == Expect::Affected {
-            conn.exec_drop(&*rendered.sql, params)?;
-            return Ok(Outcome::Affected(conn.affected_rows()));
+
+        if rendered.reusable {
+            return read(conn, &*rendered.sql, params, expect);
         }
 
-        let limit = expect.fetch_limit().unwrap_or(usize::MAX);
-        let mut rows = Vec::new();
-        for row in conn.exec_iter(&*rendered.sql, params)? {
-            if rows.len() == limit {
-                break;
-            }
-
-            rows.push(row?.unwrap());
-        }
-
-        Ok(Outcome::Rows(Box::new(MyRows::new(rows))))
+        once(conn, &rendered.sql, |conn, prepared| {
+            read(conn, prepared, params, expect)
+        })
     }
+}
+
+/// Runs `body` with `sql` prepared for this call alone, and closes it on the
+/// server afterwards instead of leaving it in the connection's statement
+/// cache. `body` fails first: a failed close is reported only when `body`
+/// succeeded.
+fn once<T>(
+    conn: &mut mysql::Conn,
+    sql: &str,
+    body: impl FnOnce(&mut mysql::Conn, &mysql::Statement) -> Result<T, MySqlError>,
+) -> Result<T, MySqlError> {
+    let prepared = conn.prep(sql)?;
+    let result = body(conn, &prepared);
+    let closed = conn.close(prepared);
+    let value = result?;
+
+    closed?;
+
+    Ok(value)
+}
+
+/// Runs `statement` on `conn` and buffers what `expect` asks for.
+fn read<S: mysql::prelude::AsStatement>(
+    conn: &mut mysql::Conn,
+    statement: S,
+    params: mysql::Params,
+    expect: Expect,
+) -> Result<Outcome, MySqlError> {
+    if expect == Expect::Affected {
+        conn.exec_drop(statement, params)?;
+        return Ok(Outcome::Affected(conn.affected_rows()));
+    }
+
+    let limit = expect.fetch_limit().unwrap_or(usize::MAX);
+    let mut rows = Vec::new();
+    for row in conn.exec_iter(statement, params)? {
+        if rows.len() == limit {
+            break;
+        }
+
+        rows.push(row?.unwrap());
+    }
+
+    Ok(Outcome::Rows(Box::new(MyRows::new(rows))))
 }
 
 /// Runs a script on `conn`, statement by statement, once all of it split.

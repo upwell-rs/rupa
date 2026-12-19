@@ -40,7 +40,10 @@
 //! - rendered SQL, by statement shape, process-wide (`rupa_sql::cache`);
 //! - prepared statements, by SQL text, per connection (rusqlite's
 //!   `prepare_cached`, an LRU of [`STATEMENT_CACHE_CAPACITY`] statements by
-//!   default; see [`SqliteExecutor::set_statement_cache_size`]).
+//!   default; see [`SqliteExecutor::set_statement_cache_size`]). A statement
+//!   whose text was made at run time (`raw().ident(..)`,
+//!   `raw().sql_unchecked(..)`) is prepared for its call alone and never
+//!   enters it.
 //!
 //! # Transactions
 //!
@@ -266,6 +269,7 @@ impl SqliteExecutor {
         run(
             &conn,
             &rendered.sql,
+            rendered.reusable,
             rendered.params.iter().map(Param),
             expect,
         )
@@ -282,7 +286,7 @@ impl SqliteExecutor {
 
         self.clean_on(&conn)?;
 
-        run(&conn, prepared.sql(), values.map(ParamRef), expect)
+        run(&conn, prepared.sql(), true, values.map(ParamRef), expect)
     }
 
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.
@@ -296,16 +300,36 @@ impl SqliteExecutor {
     }
 }
 
-/// Runs `sql` with `params` on `conn`, prepared through its statement cache,
-/// and buffers what `expect` asks for.
+/// Runs `sql` with `params` on `conn` and buffers what `expect` asks for.
+///
+/// A `reusable` statement is prepared through the statement cache. One that
+/// is not, because its text was made at run time, is prepared for this call
+/// alone and finalized after it.
 fn run<P: rusqlite::ToSql>(
     conn: &rusqlite::Connection,
     sql: &str,
+    reusable: bool,
+    params: impl IntoIterator<Item = P>,
+    expect: Expect,
+) -> Result<Outcome, SqliteError> {
+    if reusable {
+        let mut stmt = conn.prepare_cached(sql)?;
+
+        read(&mut stmt, params, expect)
+    } else {
+        let mut stmt = conn.prepare(sql)?;
+
+        read(&mut stmt, params, expect)
+    }
+}
+
+/// Runs the prepared `stmt` with `params` and buffers what `expect` asks for.
+fn read<P: rusqlite::ToSql>(
+    stmt: &mut rusqlite::Statement<'_>,
     params: impl IntoIterator<Item = P>,
     expect: Expect,
 ) -> Result<Outcome, SqliteError> {
     let params = rusqlite::params_from_iter(params);
-    let mut stmt = conn.prepare_cached(sql)?;
     if expect == Expect::Affected {
         return Ok(Outcome::Affected(stmt.execute(params)? as u64));
     }

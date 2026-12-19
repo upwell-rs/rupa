@@ -12,7 +12,7 @@ use rupa_core::sync::{Portal, begin_snapshot};
 use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use rusqlite::fallible_streaming_iterator::FallibleStreamingIterator;
-use rusqlite::{CachedStatement, Connection, Rows};
+use rusqlite::{CachedStatement, Connection, Rows, Statement as Prepared};
 use self_cell::{MutBorrow, self_cell};
 
 use crate::value::{Param, from_sql};
@@ -42,12 +42,39 @@ self_cell!(
     /// The rows of a running statement, which borrow the statement from the
     /// connection's cache mutably.
     struct Stepping<'conn> {
-        owner: MutBorrow<CachedStatement<'conn>>,
+        owner: MutBorrow<Source<'conn>>,
 
         #[covariant]
         dependent: Rows,
     }
 );
+
+/// The statement a stream steps: kept in the connection's cache, or, when its
+/// text was made at run time, prepared for this stream alone.
+enum Source<'conn> {
+    Kept(CachedStatement<'conn>),
+    Once(Prepared<'conn>),
+}
+
+impl<'conn> std::ops::Deref for Source<'conn> {
+    type Target = Prepared<'conn>;
+
+    fn deref(&self) -> &Prepared<'conn> {
+        match self {
+            Source::Kept(kept) => kept,
+            Source::Once(once) => once,
+        }
+    }
+}
+
+impl std::ops::DerefMut for Source<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Source::Kept(kept) => kept,
+            Source::Once(once) => once,
+        }
+    }
+}
 
 /// A streamed result on a [`SqliteExecutor`], stepped as the caller
 /// iterates: SQLite runs in process, so each row is computed when it is
@@ -106,6 +133,7 @@ impl RowCursor for SqliteCursor<'_> {
                     run(
                         running.conn,
                         &rendered.sql,
+                        rendered.reusable,
                         rendered.params.iter().map(Param),
                         expect,
                     )
@@ -171,7 +199,11 @@ impl Portal for SqliteExecutor {
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let held = Held::try_new(conn, |conn| {
-            let prepared = conn.prepare_cached(&rendered.sql)?;
+            let prepared = if rendered.reusable {
+                Source::Kept(conn.prepare_cached(&rendered.sql)?)
+            } else {
+                Source::Once(conn.prepare(&rendered.sql)?)
+            };
             let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
                 let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
 

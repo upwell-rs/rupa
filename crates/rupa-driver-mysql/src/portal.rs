@@ -30,12 +30,44 @@ self_cell!(
     /// it. Dropping it reads the rest of the result and discards it, then
     /// releases the lock.
     struct Lazy<'c> {
-        owner: MutBorrow<MutexGuard<'c, Conn>>,
+        owner: MutBorrow<Held<'c>>,
 
         #[not_covariant]
         dependent: Results,
     }
 );
+
+/// The connection's lock guard, and the statement prepared for one stream
+/// when its SQL text was made at run time: it is closed on the server once
+/// the stream's result is read or dropped, instead of being kept in the
+/// connection's statement cache.
+struct Held<'c> {
+    conn: MutexGuard<'c, Conn>,
+    once: Option<mysql::Statement>,
+}
+
+impl<'c> Held<'c> {
+    fn new(conn: MutexGuard<'c, Conn>) -> Self {
+        Self { conn, once: None }
+    }
+
+    /// Closes the statement prepared for one stream, if there is one.
+    fn close(&mut self) -> Result<(), mysql::Error> {
+        match self.once.take() {
+            Some(statement) => self.conn.close(statement),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A stream dropped early closes its statement here, after its result is
+/// read: `COM_STMT_CLOSE` has no reply, so a failed write is not reported
+/// here but by the next statement on the broken connection.
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
+}
 
 /// A streamed result on a [`MySqlExecutor`], read from the wire as the
 /// caller iterates; batches are grouped on the client. It holds the
@@ -76,7 +108,7 @@ enum Rows<'c> {
 /// The rest of a result, read in full so that another statement could run
 /// on the connection.
 struct Buffered<'c> {
-    conn: MutexGuard<'c, Conn>,
+    conn: Held<'c>,
     rows: vec::IntoIter<mysql::Row>,
 }
 
@@ -135,18 +167,22 @@ impl MySqlCursor<'_> {
         self.rows = match mem::replace(&mut self.rows, Rows::Spent) {
             Rows::Lazy(mut lazy) => {
                 let read = lazy.with_dependent_mut(|_, rows| rows.collect::<Result<Vec<_>, _>>());
-                let conn = lazy.into_owner().into_inner();
+                let mut conn = lazy.into_owner().into_inner();
+                let closed = conn.close();
+
+                let rows = read?;
+                closed?;
 
                 Rows::Buffered(Buffered {
                     conn,
-                    rows: read?.into_iter(),
+                    rows: rows.into_iter(),
                 })
             }
             rows => rows,
         };
 
         match &mut self.rows {
-            Rows::Buffered(buffered) => Ok(&mut buffered.conn),
+            Rows::Buffered(buffered) => Ok(&mut buffered.conn.conn),
             Rows::Lazy(_) | Rows::Spent => Err(TxError::Busy.into()),
         }
     }
@@ -176,8 +212,15 @@ impl Portal for MySqlExecutor {
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let params = params(&rendered.params)?;
-        let rows = Lazy::try_new(MutBorrow::new(conn), |conn| {
-            conn.borrow_mut().exec_iter(&*rendered.sql, params)
+        let rows = Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
+            let Held { conn, once } = held.borrow_mut();
+            if rendered.reusable {
+                return conn.exec_iter(&*rendered.sql, params);
+            }
+
+            let prepared = once.insert(conn.prep(&*rendered.sql)?);
+
+            conn.exec_iter(&*prepared, params)
         })?;
 
         Ok(MySqlCursor {
