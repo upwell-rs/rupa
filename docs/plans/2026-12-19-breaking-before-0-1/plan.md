@@ -204,16 +204,16 @@ None
     leave `entries` unchanged and raise `bypassed` by 100, also when nested in a typed select's subquery
     and beside a DSL call, static raw SQL is still cached; done when:
     `cargo nextest run -p rupa-core -p rupa-sql --all-features` passes
-  - [ ] **T5.2 — PostgreSQL drivers** — tier: standard; depends on: T5.1;
+  - [x] **T5.2 — PostgreSQL drivers** — tier: standard; depends on: T5.1;
     files: `crates/rupa-driver-postgres/`, `crates/rupa-driver-tokio-postgres/`; tests:
     `statement_cache().len()` is unchanged after several run-time statements, buffered and streamed;
     done when: both crates' suites pass
-  - [ ] **T5.3 — SQLite and MySQL drivers** — tier: standard; depends on: T5.1;
+  - [x] **T5.3 — SQLite and MySQL drivers** — tier: standard; depends on: T5.1;
     files: `crates/rupa-driver-rusqlite/`, `crates/rupa-driver-mysql/`; tests: on MySQL, the connection's
     open prepared statements do not grow after run-time statements that succeed, that fail and that are
     streamed and dropped early; rusqlite runs them buffered and streamed, and its unkept path is covered
     by a test; done when: both crates' suites pass
-  - [ ] **T5.4 — sqlx driver** — tier: standard; depends on: T5.1; files: `crates/rupa-driver-sqlx/`;
+  - [x] **T5.4 — sqlx driver** — tier: standard; depends on: T5.1; files: `crates/rupa-driver-sqlx/`;
     tests: `cached_statements_size()` is unchanged on PostgreSQL, MySQL and SQLite, buffered and
     streamed; done when: the crate's suite passes with all features
   - [ ] **T5.5 — Conformance** — tier: standard; depends on: T5.2, T5.3, T5.4;
