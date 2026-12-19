@@ -133,7 +133,7 @@ impl RowCursor for SqliteCursor<'_> {
                     run(
                         running.conn,
                         &rendered.sql,
-                        rendered.reusable,
+                        rendered.reusable.into(),
                         rendered.params.iter().map(Param),
                         expect,
                     )

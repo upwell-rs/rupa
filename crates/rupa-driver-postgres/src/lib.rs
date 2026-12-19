@@ -122,6 +122,22 @@ pub struct PgExecutor {
     migration: rupa_migrate::protocol::postgres::State,
 }
 
+/// Whether a prepared statement stays in the statement cache.
+#[derive(Debug, Clone, Copy)]
+enum Keep {
+    /// Kept for later calls with the same text.
+    Cached,
+    /// Prepared for one call and dropped after it.
+    Once,
+}
+
+impl From<bool> for Keep {
+    /// `CachedSql::reusable` as a choice.
+    fn from(reusable: bool) -> Self {
+        if reusable { Self::Cached } else { Self::Once }
+    }
+}
+
 impl PgExecutor {
     /// Wraps a connected client.
     pub fn new(client: postgres::Client) -> Self {
@@ -199,16 +215,16 @@ impl PgExecutor {
 
     /// The prepared statement for `sql`, from the cache or prepared now.
     ///
-    /// SQL that is not `reusable` (it holds a name or text made at run time)
+    /// SQL to prepare `Keep::Once` (it holds a name or text made at run time)
     /// is prepared without a lookup and not kept: dropping the statement
     /// closes it on the server.
     fn prepare(
         &self,
         client: &mut postgres::Client,
         sql: &Arc<str>,
-        reusable: bool,
+        keep: Keep,
     ) -> Result<postgres::Statement, PgError> {
-        if !reusable {
+        if matches!(keep, Keep::Once) {
             return Ok(client.prepare(sql)?);
         }
 
@@ -233,7 +249,7 @@ impl PgExecutor {
         self.clean_on(&mut client)?;
 
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self.prepare(&mut client, &rendered.sql, rendered.reusable)?;
+        let prepared = self.prepare(&mut client, &rendered.sql, rendered.reusable.into())?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         // A timed lock wait that ran out is an answer, not a failure: the
         // statement is fine, so it stays cached.
@@ -261,7 +277,7 @@ impl PgExecutor {
 
         self.clean_on(&mut client)?;
 
-        let prepared = self.prepare(&mut client, rendered.sql(), true)?;
+        let prepared = self.prepare(&mut client, rendered.sql(), Keep::Cached)?;
         let result = lock_timed_out(
             bound.statement(),
             query(&mut client, &prepared, &params, expect),

@@ -64,9 +64,11 @@ use rupa_core::ir::Statement;
 use crate::writer::{MAX_LOWERING_DEPTH, Writer};
 use crate::{RenderError, Rendered, syntax_for};
 
+mod keep;
 mod lower;
 mod shape;
 
+use keep::Keep;
 use lower::lower_statement;
 use shape::Shape;
 
@@ -265,7 +267,7 @@ impl RenderCache {
             })
             .flatten();
         let Some(plan) = plan else {
-            return Ok(self.bypass(rendered, true));
+            return Ok(self.bypass(rendered, Keep::Cached));
         };
         self.misses.fetch_add(1, Ordering::Relaxed);
         let sql: Arc<str> = rendered.sql.into();
@@ -291,15 +293,21 @@ impl RenderCache {
         let (rendered, run_time_text) =
             Writer::new(dialect, syntax_for(dialect)?).statement_with_origin(statement)?;
 
-        Ok(self.bypass(rendered, !run_time_text))
+        let keep = if run_time_text {
+            Keep::Once
+        } else {
+            Keep::Cached
+        };
+
+        Ok(self.bypass(rendered, keep))
     }
 
-    fn bypass(&self, rendered: Rendered, reusable: bool) -> CachedSql {
+    fn bypass(&self, rendered: Rendered, keep: Keep) -> CachedSql {
         self.bypassed.fetch_add(1, Ordering::Relaxed);
         CachedSql {
             sql: rendered.sql.into(),
             params: rendered.params,
-            reusable,
+            reusable: keep.reusable(),
         }
     }
 }

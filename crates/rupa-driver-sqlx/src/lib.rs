@@ -128,7 +128,31 @@ type BoxDynError = Box<dyn std::error::Error + Send + Sync>;
 
 mod sealed {
     pub trait Sealed {}
+
+    /// Whether a prepared statement stays in the connection's statement cache.
+    #[derive(Debug, Clone, Copy)]
+    pub enum Keep {
+        /// Kept for later calls with the same text.
+        Cached,
+        /// Prepared for one call and dropped after it.
+        Once,
+    }
+
+    impl From<bool> for Keep {
+        /// `CachedSql::reusable` as a choice.
+        fn from(reusable: bool) -> Self {
+            if reusable { Self::Cached } else { Self::Once }
+        }
+    }
+
+    impl From<Keep> for bool {
+        fn from(keep: Keep) -> Self {
+            matches!(keep, Keep::Cached)
+        }
+    }
 }
+
+use sealed::Keep;
 
 /// A sqlx database rupa can drive: [`sqlx::Postgres`], [`sqlx::MySql`] or
 /// [`sqlx::Sqlite`], each behind its cargo feature.
@@ -160,23 +184,23 @@ pub trait Backend: sqlx::Database + sqlx::database::HasStatementCache + sealed::
     fn read(row: &Self::Row, index: usize, want: SqlType) -> Result<Value, RowError>;
 
     /// Runs a prepared statement, kept in the statement cache when
-    /// `persistent`; returns the affected-row count.
+    /// `keep` is `Keep::Cached`; returns the affected-row count.
     #[doc(hidden)]
     fn execute<'c>(
         conn: &'c mut Self::Connection,
         sql: Arc<str>,
         args: Self::Arguments,
-        persistent: bool,
+        keep: Keep,
     ) -> impl Future<Output = Result<u64, sqlx::Error>> + Send + 'c;
 
     /// Runs a prepared statement, kept in the statement cache when
-    /// `persistent`, and collects up to `limit` rows.
+    /// `keep` is `Keep::Cached`, and collects up to `limit` rows.
     #[doc(hidden)]
     fn fetch<'c>(
         conn: &'c mut Self::Connection,
         sql: Arc<str>,
         args: Self::Arguments,
-        persistent: bool,
+        keep: Keep,
         limit: Option<usize>,
     ) -> impl Future<Output = Result<Vec<Self::Row>, sqlx::Error>> + Send + 'c;
 
@@ -187,14 +211,14 @@ pub trait Backend: sqlx::Database + sqlx::database::HasStatementCache + sealed::
     type Lazy<'c>: Stream<Item = Result<Self::Row, sqlx::Error>> + Send + Unpin + 'c;
 
     /// Runs a prepared statement, kept in the statement cache when
-    /// `persistent`, on the locked `conn`, whose rows are read as the
+    /// `keep` is `Keep::Cached`, on the locked `conn`, whose rows are read as the
     /// stream is polled.
     #[doc(hidden)]
     fn lazy(
         conn: MutexGuard<'_, Self::Connection>,
         sql: Arc<str>,
         args: Self::Arguments,
-        persistent: bool,
+        keep: Keep,
     ) -> Self::Lazy<'_>;
 
     /// Runs a statement prepared for this run only and collects its rows:
@@ -233,11 +257,11 @@ macro_rules! sqlx_io {
             conn: &'c mut <$db as sqlx::Database>::Connection,
             sql: std::sync::Arc<str>,
             args: <$db as sqlx::Database>::Arguments,
-            persistent: bool,
+            keep: $crate::Keep,
         ) -> impl Future<Output = Result<u64, sqlx::Error>> + Send + 'c {
             async move {
                 let result = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
-                    .persistent(persistent)
+                    .persistent(keep.into())
                     .execute(&mut *conn)
                     .await?;
                 Ok(result.rows_affected())
@@ -263,11 +287,11 @@ macro_rules! sqlx_io {
             conn: futures_util::lock::MutexGuard<'_, <$db as sqlx::Database>::Connection>,
             sql: std::sync::Arc<str>,
             args: <$db as sqlx::Database>::Arguments,
-            persistent: bool,
+            keep: $crate::Keep,
         ) -> lazy::Streaming<'_> {
             lazy::Streaming::new(self_cell::MutBorrow::new(conn), |conn| {
                 sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
-                    .persistent(persistent)
+                    .persistent(keep.into())
                     .fetch(&mut **conn.borrow_mut())
             })
         }
@@ -288,13 +312,13 @@ macro_rules! sqlx_io {
             conn: &'c mut <$db as sqlx::Database>::Connection,
             sql: std::sync::Arc<str>,
             args: <$db as sqlx::Database>::Arguments,
-            persistent: bool,
+            keep: $crate::Keep,
             limit: Option<usize>,
         ) -> impl Future<Output = Result<Vec<<$db as sqlx::Database>::Row>, sqlx::Error>> + Send + 'c
         {
             use futures_util::{StreamExt as _, TryStreamExt as _};
             async move {
-                let query = sqlx::query_with(sqlx::AssertSqlSafe(sql), args).persistent(persistent);
+                let query = sqlx::query_with(sqlx::AssertSqlSafe(sql), args).persistent(keep.into());
                 match limit {
                     None => query.fetch_all(&mut *conn).await,
                     Some(limit) => query.fetch(&mut *conn).take(limit).try_collect().await,
@@ -567,7 +591,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     ) -> Result<Outcome, SqlxError> {
         let args = arguments::<DB>(&rendered.params)?;
         let result = if expect == Expect::Affected {
-            DB::execute(conn, rendered.sql, args, rendered.reusable)
+            DB::execute(conn, rendered.sql, args, rendered.reusable.into())
                 .await
                 .map(Outcome::Affected)
         } else {
@@ -575,7 +599,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
                 conn,
                 rendered.sql,
                 args,
-                rendered.reusable,
+                rendered.reusable.into(),
                 expect.fetch_limit(),
             )
             .await

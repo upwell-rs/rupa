@@ -269,7 +269,7 @@ impl SqliteExecutor {
         run(
             &conn,
             &rendered.sql,
-            rendered.reusable,
+            rendered.reusable.into(),
             rendered.params.iter().map(Param),
             expect,
         )
@@ -286,7 +286,13 @@ impl SqliteExecutor {
 
         self.clean_on(&conn)?;
 
-        run(&conn, prepared.sql(), true, values.map(ParamRef), expect)
+        run(
+            &conn,
+            prepared.sql(),
+            Keep::Cached,
+            values.map(ParamRef),
+            expect,
+        )
     }
 
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.
@@ -300,26 +306,45 @@ impl SqliteExecutor {
     }
 }
 
+/// Whether a prepared statement stays in the statement cache.
+#[derive(Debug, Clone, Copy)]
+enum Keep {
+    /// Kept for later calls with the same text.
+    Cached,
+    /// Prepared for one call and dropped after it.
+    Once,
+}
+
+impl From<bool> for Keep {
+    /// `CachedSql::reusable` as a choice.
+    fn from(reusable: bool) -> Self {
+        if reusable { Self::Cached } else { Self::Once }
+    }
+}
+
 /// Runs `sql` with `params` on `conn` and buffers what `expect` asks for.
 ///
-/// A `reusable` statement is prepared through the statement cache. One that
-/// is not, because its text was made at run time, is prepared for this call
+/// A `Keep::Cached` statement is prepared through the statement cache. One that
+/// is `Keep::Once`, because its text was made at run time, is prepared for this call
 /// alone and finalized after it.
 fn run<P: rusqlite::ToSql>(
     conn: &rusqlite::Connection,
     sql: &str,
-    reusable: bool,
+    keep: Keep,
     params: impl IntoIterator<Item = P>,
     expect: Expect,
 ) -> Result<Outcome, SqliteError> {
-    if reusable {
-        let mut stmt = conn.prepare_cached(sql)?;
+    match keep {
+        Keep::Cached => {
+            let mut stmt = conn.prepare_cached(sql)?;
 
-        read(&mut stmt, params, expect)
-    } else {
-        let mut stmt = conn.prepare(sql)?;
+            read(&mut stmt, params, expect)
+        }
+        Keep::Once => {
+            let mut stmt = conn.prepare(sql)?;
 
-        read(&mut stmt, params, expect)
+            read(&mut stmt, params, expect)
+        }
     }
 }
 
