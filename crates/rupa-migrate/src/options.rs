@@ -50,6 +50,7 @@ pub enum Init {
 /// Per-run choices shared by an apply and its plan. The default is strict,
 /// applies every pending version and prefers a snapshot on a fresh target.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ApplyOptions {
     /// Whether late artifacts may run.
     pub order: Order,
@@ -67,6 +68,32 @@ impl ApplyOptions {
         through: None,
         init: Init::PreferSnapshot,
     };
+
+    /// The default options, to refine with the builder methods.
+    pub const fn new() -> Self {
+        Self::DEFAULT
+    }
+
+    /// Sets whether late artifacts may run.
+    pub const fn order(mut self, order: Order) -> Self {
+        self.order = order;
+
+        self
+    }
+
+    /// Stops the apply at `version`, leaving later versions pending.
+    pub const fn through(mut self, version: Version) -> Self {
+        self.through = Some(version);
+
+        self
+    }
+
+    /// Sets how a target that records no installation is initialized.
+    pub const fn init(mut self, init: Init) -> Self {
+        self.init = init;
+
+        self
+    }
 }
 
 /// Which installations a revert undoes. Undo always runs newest

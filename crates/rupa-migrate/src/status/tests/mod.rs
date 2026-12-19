@@ -417,10 +417,7 @@ fn late_permission_plans_late_entries_and_keeps_every_other_blocker() {
         ..installed(&catalog, "1", 1)
     };
     let history = vec![changed, installed(&catalog, "3", 2)];
-    let allow_late = ApplyOptions {
-        order: Order::AllowLate,
-        ..ApplyOptions::DEFAULT
-    };
+    let allow_late = ApplyOptions::new().order(Order::AllowLate);
     let plan = |options: &ApplyOptions| {
         let journal = managed(history.clone(), Vec::new());
         let status = catalog.classify(inspection(Exclusion::Free, journal), DialectId::Postgres);

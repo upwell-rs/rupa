@@ -11,10 +11,7 @@ fn version(text: &str) -> Version {
 }
 
 /// Replays every incremental instead of starting from the snapshot.
-const REPLAY: ApplyOptions = ApplyOptions {
-    init: Init::FullReplay,
-    ..ApplyOptions::DEFAULT
-};
+const REPLAY: ApplyOptions = ApplyOptions::new().init(Init::FullReplay);
 
 /// Every note, as `(id, title, slug)`.
 fn notes(connection: &mut SqliteExecutor) -> Vec<(i64, String, String)> {
