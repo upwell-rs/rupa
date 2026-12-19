@@ -137,6 +137,7 @@ fn is_busy<T, E: std::fmt::Display>(result: Result<T, E>) -> bool {
 /// The cases every backend shares, after the conformance suite.
 async fn shared<DB: Backend>(h: &mut Sqlx<DB>, many_sql: &'static str, fails: Fails) {
     rupa_conformance::run_rows(h).await;
+    rupa_conformance::run_run_time_text(h).await;
 
     h.reset().await;
     statements_are_refused_while_a_stream_is_open(&h.exec).await;

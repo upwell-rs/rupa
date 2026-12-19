@@ -107,6 +107,7 @@ fn rows() {
     let mut h = Pg(PgExecutor::new(client));
 
     rupa_conformance::run_rows_sync(&mut h);
+    rupa_conformance::run_run_time_text_sync(&mut h);
 
     h.reset();
 

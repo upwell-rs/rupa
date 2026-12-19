@@ -23,6 +23,7 @@ use crate::fixture::{NewNote, Note};
 
 pub mod loaded;
 pub mod opened;
+pub mod run_time_text;
 
 pub(crate) const TWO: NonZeroUsize = NonZeroUsize::new(2).expect("two is not zero");
 

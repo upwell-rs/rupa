@@ -169,8 +169,8 @@ impl MySqlCursor<'_> {
                 let read = lazy.with_dependent_mut(|_, rows| rows.collect::<Result<Vec<_>, _>>());
                 let mut conn = lazy.into_owner().into_inner();
                 let closed = conn.close();
-
                 let rows = read?;
+
                 closed?;
 
                 Rows::Buffered(Buffered {
@@ -214,6 +214,7 @@ impl Portal for MySqlExecutor {
         let params = params(&rendered.params)?;
         let rows = Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
             let Held { conn, once } = held.borrow_mut();
+
             if rendered.reusable {
                 return conn.exec_iter(&*rendered.sql, params);
             }

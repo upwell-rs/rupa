@@ -178,6 +178,44 @@ where
     opened!(rows_opened_when_called, rows_opened_fail_to_open_when_busy);
 }
 
+/// Runs the run-time text cases ([`rows::run_time_text`]) on an async SQL
+/// executor. The memory backend refuses raw SQL, so it does not run them.
+pub async fn run_run_time_text<H: Harness>(h: &mut H)
+where
+    H::Exec: rupa::asynchronous::Portal + Transactional,
+    for<'e> <H::Exec as Transactional>::Tx<'e>: rupa::asynchronous::Portal,
+{
+    macro_rules! cases {
+        ($($case:ident),* $(,)?) => {$(
+            h.reset().await;
+            eprintln!("conformance {}", stringify!($case));
+            rows::run_time_text::asynchronous::$case(h.exec()).await;
+        )*};
+    }
+    cases!(
+        rows_of_run_time_text,
+        rows_of_run_time_text_in_a_transaction,
+    );
+}
+
+/// [`run_run_time_text`] on a sync SQL executor.
+pub fn run_run_time_text_sync<H: SyncHarness>(h: &mut H)
+where
+    for<'e> <H::Exec as rupa::sync::Transactional>::Tx<'e>: rupa::sync::Portal,
+{
+    macro_rules! cases {
+        ($($case:ident),* $(,)?) => {$(
+            h.reset();
+            eprintln!("conformance {}", stringify!($case));
+            rows::run_time_text::sync::$case(h.exec());
+        )*};
+    }
+    cases!(
+        rows_of_run_time_text,
+        rows_of_run_time_text_in_a_transaction,
+    );
+}
+
 /// Runs the streamed-result cases that need no transaction on async pools.
 /// `pool(size)` opens a pool of at most `size` connections over an empty
 /// conformance schema. Rows and both batch shapes read on a pool of two; a

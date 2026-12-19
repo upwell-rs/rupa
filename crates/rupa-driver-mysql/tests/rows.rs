@@ -93,6 +93,7 @@ fn rows() {
     let mut h = My(exec);
 
     rupa_conformance::run_rows_sync(&mut h);
+    rupa_conformance::run_run_time_text_sync(&mut h);
 
     h.reset();
     another_thread_is_refused_while_a_stream_is_open(&h.0);

@@ -121,9 +121,8 @@ fn a_streamed_run_time_statement_is_closed(exec: &mut MySqlExecutor) {
     early.next().expect("a first row").expect("it reads");
     drop(early);
 
-    let mut never_read = streamed_notes().execute(&*exec);
+    let never_read = streamed_notes().execute(&*exec);
 
-    never_read.next();
     drop(never_read);
 
     assert_eq!(open_statements(exec), before);

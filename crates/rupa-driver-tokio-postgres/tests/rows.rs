@@ -137,6 +137,7 @@ async fn rows() {
     };
 
     rupa_conformance::run_rows(&mut h).await;
+    rupa_conformance::run_run_time_text(&mut h).await;
 
     h.reset().await;
     batches_in_a_transaction_use_a_server_cursor(&h.0, &observer).await;
