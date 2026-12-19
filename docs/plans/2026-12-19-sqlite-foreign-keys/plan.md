@@ -266,3 +266,18 @@ A single executor turns on `case_sensitive_like` and `foreign_keys`, as the pool
 doesn't." and the `pragma_update` line under it.
 
 ## Deviations
+
+The first review found that the planned setter could do harm, so the option changed. The owner
+chose the new shape.
+
+- `set_foreign_keys(&mut self, bool)` is replaced by `SqliteExecutor::foreign_keys(self, bool)
+  -> Result<Self, SqliteError>`, also where the acceptance criteria name the setter. It takes the
+  executor by value, so it cannot be called on a pooled connection, which would have gone back
+  to the pool with enforcement off.
+- It sends an owed rollback first, then reads the pragma back. When a transaction is still open,
+  SQLite ignores the pragma and the call fails with `SqliteError::ForeignKeys` instead of
+  reporting success. This covers `new` too. The approach above said only a hand-written `BEGIN`
+  could leave a transaction open; a rollback deferred by an open stream does as well.
+- `docs/migrations.md` and the wiki text name `foreign_keys(false)` instead of the setter.
+- The commit is marked as breaking, so the changelog states the effect.
+- Splitting `lib.rs`, now just over 400 lines, is left to a follow-up.

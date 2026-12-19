@@ -159,7 +159,7 @@ impl r2d2::ManageConnection for SqliteManager {
     type Error = SqliteError;
 
     fn connect(&self) -> Result<SqliteExecutor, SqliteError> {
-        let mut conn = SqliteExecutor::new(self.open()?)?;
+        let mut conn = SqliteExecutor::wrap(self.open()?)?;
         if let Some(size) = self.statement_cache_size {
             conn.set_statement_cache_size(size);
         }

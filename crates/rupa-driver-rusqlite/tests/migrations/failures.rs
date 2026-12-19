@@ -17,10 +17,6 @@ fn failed_commit_releases_sqlite_writer_lock_before_returning() {
     let catalog = Catalog::new("primary", VersionScheme::Numbered, &entries).expect("catalog");
 
     let mut connection = file.session();
-    connection
-        .connection()
-        .execute_batch("PRAGMA foreign_keys = ON")
-        .expect("enforce deferred constraint");
     let mut independent = file.session();
     independent
         .connection()

@@ -30,7 +30,8 @@
 //! # Semantics
 //!
 //! [`SqliteExecutor::new`] enables `PRAGMA case_sensitive_like`, so `LIKE`
-//! is case-sensitive as in Postgres.
+//! is case-sensitive as in Postgres, and `PRAGMA foreign_keys`, so
+//! references are enforced (see [`SqliteExecutor::foreign_keys`]).
 //!
 //! # Performance
 //!
@@ -113,7 +114,7 @@ use rusqlite::types::Value as SqlValue;
 
 #[cfg(feature = "dynamic")]
 pub use driver::SqliteDriver;
-pub use error::SqliteError;
+pub use error::{ForeignKeysUnchanged, SqliteError};
 #[cfg(feature = "pool")]
 pub use pool::{OpenMode, SqliteConn, SqliteManager, SqlitePool, SqlitePoolTx, SqliteTarget};
 pub use portal::SqliteCursor;
@@ -140,10 +141,22 @@ pub struct SqliteExecutor {
 }
 
 impl SqliteExecutor {
-    /// Wraps a connection, enabling Postgres-compatible `LIKE` semantics.
+    /// Wraps a connection, enabling foreign keys and Postgres-compatible
+    /// `LIKE` semantics.
+    ///
+    /// # Errors
+    ///
+    /// [`SqliteError::ForeignKeys`] when the connection has a transaction
+    /// open and does not already enforce foreign keys.
     pub fn new(conn: rusqlite::Connection) -> Result<Self, SqliteError> {
+        Self::wrap(conn)?.foreign_keys(true)
+    }
+
+    /// Wraps a connection, leaving its `foreign_keys` setting as it is.
+    fn wrap(conn: rusqlite::Connection) -> Result<Self, SqliteError> {
         conn.pragma_update(None, "case_sensitive_like", true)?;
         conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
+
         Ok(Self {
             conn: Mutex::new(conn),
             dialect: Sqlite,
@@ -160,6 +173,30 @@ impl SqliteExecutor {
     pub fn set_statement_cache_size(&mut self, capacity: usize) {
         self.connection()
             .set_prepared_statement_cache_capacity(capacity);
+    }
+
+    /// Turns foreign key enforcement on or off, so references are enforced as
+    /// in Postgres. It is on by default, as with [`SqliteManager::foreign_keys`].
+    ///
+    /// # Errors
+    ///
+    /// [`SqliteError::ForeignKeys`] when the setting differs afterwards,
+    /// because SQLite ignores the change while a transaction is open on the
+    /// connection.
+    pub fn foreign_keys(mut self, on: bool) -> Result<Self, SqliteError> {
+        self.clean()?;
+
+        let conn = self.connection();
+
+        conn.pragma_update(None, "foreign_keys", on)?;
+
+        let now: bool = conn.pragma_query_value(None, "foreign_keys", |row| row.get(0))?;
+
+        if now != on {
+            return Err(SqliteError::ForeignKeys(ForeignKeysUnchanged));
+        }
+
+        Ok(self)
     }
 
     /// Opens a private in-memory database.

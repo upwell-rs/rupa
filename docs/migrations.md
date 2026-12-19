@@ -951,7 +951,11 @@ rendering changes the checksum of the plans that use it; the wording of an
 `apply` renders every planned operation for the session's dialect before it
 acquires the target. Scripted migrations run the same operations through
 `Context::schema`. Changes SQLite can only make by rebuilding a table are not
-offered; write them as SQL.
+offered; write them as SQL. Foreign keys are enforced while they run, so
+dropping a table that others reference deletes its rows first, which fails or
+cascades into them. A script cannot turn that off; with rusqlite, open the
+connection with `SqliteExecutor::open("app.db")?.foreign_keys(false)?` before
+`apply`.
 
 ## Applying a catalog
 

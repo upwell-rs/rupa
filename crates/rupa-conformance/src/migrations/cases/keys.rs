@@ -1,7 +1,7 @@
 use rupa::migrate::Planned;
-use rupa::{DialectId, Execute as _, VarChar, get, insert, raw, select};
+use rupa::{Execute as _, VarChar, get, insert, select};
 
-use super::support::{dialect, planned};
+use super::support::planned;
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{Plans, Shelf, Slot, create_shelves};
 
@@ -50,17 +50,6 @@ pub(super) fn case_composite_keys_apply_and_enforce_on_every_dialect<H: Harness>
     wait!(h, h.connect().apply(&catalog(&entries))).expect("composite keys apply on every dialect");
 
     let session = h.connect();
-
-    if dialect(h) == DialectId::Sqlite {
-        wait!(
-            h,
-            raw()
-                .sql("PRAGMA foreign_keys = ON")
-                .affected()
-                .execute(&session)
-        )
-        .expect("SQLite enforces foreign keys per connection");
-    }
 
     assert!(h.table_exists("shelves") && h.table_exists("slots"));
     assert!(add!(h, &session, &shelf("main", "a")));
