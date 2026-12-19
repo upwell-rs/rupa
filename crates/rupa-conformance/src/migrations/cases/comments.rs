@@ -1,10 +1,11 @@
-use rupa::migrate::{Planned, RunError};
+use rupa::migrate::Planned;
+use rupa::sql::SchemaError;
 use rupa::{DialectId, Execute as _, raw};
 
-use super::support::{dialect, planned};
+use super::support::{dialect, planned, refused_at_preflight};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{
-    Plans, change_and_remove_vault_comments, comment_more_vaults, create_commented_vaults,
+    Plans, VAULTS, change_and_remove_vault_comments, comment_more_vaults, create_commented_vaults,
     create_vaults_with_a_column_comment_of, create_vaults_with_a_table_comment_of,
 };
 
@@ -49,19 +50,32 @@ fn has_column_comment<H: Harness>(h: &H, table: &str, column: &str, comment: Opt
     h.count(&sql) == 1
 }
 
+/// Whether a column accepts `NULL`, as MySQL reports it.
+#[derive(Clone, Copy)]
+enum Nullability {
+    /// `is_nullable` is `YES`.
+    Nullable,
+    /// `is_nullable` is `NO`.
+    NotNull,
+}
+
 /// Whether `column` of `vaults` has the type, nullability and default the
-/// plans declare, as MySQL reports them.
+/// plans declare, as MySQL reports them. No `default` means the column has
+/// none.
 fn mysql_column_is<H: Harness>(
     h: &H,
     column: &str,
     ty: &str,
-    nullable: bool,
-    default: &str,
+    nullability: Nullability,
+    default: Option<&str>,
 ) -> bool {
     h.count(&format!(
         "SELECT count(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'vaults' AND column_name = '{column}' AND column_type = '{ty}' AND is_nullable = '{}' AND column_default <=> {}",
-        if nullable { "YES" } else { "NO" },
-        literal((!default.is_empty()).then_some(default)),
+        match nullability {
+            Nullability::Nullable => "YES",
+            Nullability::NotNull => "NO",
+        },
+        literal(default),
     )) == 1
 }
 
@@ -199,9 +213,27 @@ pub(super) fn case_comments_are_stored_changed_and_removed<H: Harness>(h: &mut H
     }
 
     if is_mysql {
-        assert!(mysql_column_is(h, "token", "varbinary(16)", false, ""));
-        assert!(mysql_column_is(h, "label", "varchar(40)", false, "none"));
-        assert!(mysql_column_is(h, "opened_at", "datetime(6)", true, ""));
+        assert!(mysql_column_is(
+            h,
+            "token",
+            "varbinary(16)",
+            Nullability::NotNull,
+            None
+        ));
+        assert!(mysql_column_is(
+            h,
+            "label",
+            "varchar(40)",
+            Nullability::NotNull,
+            Some("none")
+        ));
+        assert!(mysql_column_is(
+            h,
+            "opened_at",
+            "datetime(6)",
+            Nullability::Nullable,
+            None
+        ));
         assert_eq!(mysql_unique_indexes(h), 1, "MODIFY adds no second index");
         assert_eq!(mysql_checks(h), 1, "MODIFY adds no second check");
     }
@@ -222,8 +254,20 @@ pub(super) fn case_comments_are_stored_changed_and_removed<H: Harness>(h: &mut H
     }
 
     if is_mysql {
-        assert!(mysql_column_is(h, "token", "varbinary(16)", false, ""));
-        assert!(mysql_column_is(h, "label", "varchar(40)", false, "none"));
+        assert!(mysql_column_is(
+            h,
+            "token",
+            "varbinary(16)",
+            Nullability::NotNull,
+            None
+        ));
+        assert!(mysql_column_is(
+            h,
+            "label",
+            "varchar(40)",
+            Nullability::NotNull,
+            Some("none")
+        ));
         assert_eq!(mysql_unique_indexes(h), 1);
         assert_eq!(mysql_checks(h), 1);
     }
@@ -231,40 +275,62 @@ pub(super) fn case_comments_are_stored_changed_and_removed<H: Harness>(h: &mut H
     assert_token_constraints(h, 3, Some(2));
 }
 
-/// Whether the server, not preflight, refused a plan.
-fn refused<H: Harness>(h: &H, plan: fn() -> rupa::migrate::Plan) -> bool {
+/// Applies the plan and expects it to go through.
+fn applies<H: Harness>(h: &H, plan: fn() -> rupa::migrate::Plan) {
     let entries = [Planned(Plans(planned::<H>("1"), plan))];
 
-    match wait!(h, h.connect().apply(&catalog(&entries))) {
-        Err(error @ RunError::Migration { .. }) => {
-            assert!(error.to_string().contains("too long"), "{error}");
+    wait!(h, h.connect().apply(&catalog(&entries))).expect("a comment at the limit applies");
+}
 
-            true
+/// Asserts that preflight refused `plan` for a comment over `limit`, and that
+/// nothing was created.
+fn assert_too_long<H: Harness>(
+    h: &H,
+    plan: fn() -> rupa::migrate::Plan,
+    column: Option<&'static str>,
+    limit: usize,
+) {
+    let error = refused_at_preflight(h, plan);
+
+    assert_eq!(
+        error,
+        SchemaError::CommentLength {
+            table: VAULTS,
+            column,
+            limit,
         }
-        Err(other) => panic!("expected the server to refuse the body, got {other}"),
-        Ok(_) => false,
-    }
+    );
+    assert!(!h.table_exists("vaults"));
 }
 
 /// MySQL caps the length of a comment, 2048 characters for a table's and
-/// 1024 for a column's, and the server refuses a longer one: rupa passes
-/// the text on and does not check its length.
-pub(super) fn case_the_server_refuses_comments_that_are_too_long<H: Harness>(h: &mut H) {
+/// 1024 for a column's. A server outside strict mode would cut longer text
+/// and record the migration anyway, so preflight refuses it before anything
+/// is sent, in any `sql_mode`, and a comment at the limit applies.
+pub(super) fn case_preflight_refuses_comments_that_are_too_long<H: Harness>(h: &mut H) {
     if dialect(h) != DialectId::MySql {
         return;
     }
 
-    assert!(!refused(h, || create_vaults_with_a_table_comment_of(2048)));
+    applies(h, || create_vaults_with_a_table_comment_of(2048));
     assert!(h.table_exists("vaults"));
     h.reset();
 
-    assert!(refused(h, || create_vaults_with_a_table_comment_of(2049)));
-    assert!(!h.table_exists("vaults"));
+    assert_too_long(
+        h,
+        || create_vaults_with_a_table_comment_of(2049),
+        None,
+        2048,
+    );
     h.reset();
 
-    assert!(!refused(h, || create_vaults_with_a_column_comment_of(1024)));
+    applies(h, || create_vaults_with_a_column_comment_of(1024));
     h.reset();
 
-    assert!(refused(h, || create_vaults_with_a_column_comment_of(1025)));
-    assert!(!h.table_exists("vaults"));
+    assert_too_long(
+        h,
+        || create_vaults_with_a_column_comment_of(1025),
+        Some("label"),
+        1024,
+    );
 }

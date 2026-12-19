@@ -120,7 +120,7 @@ pub enum SchemaError {
     /// text with a NUL or, on MySQL, a backslash.
     #[error(
         "the comment of {} cannot be written as a {dialect:?} literal",
-        commented(.table, .column)
+        commented(.table, .column.as_deref())
     )]
     Comment {
         /// The table.
@@ -129,6 +129,20 @@ pub enum SchemaError {
         column: Option<&'static str>,
         /// The dialect.
         dialect: DialectId,
+    },
+    /// A comment longer than MySQL keeps. A server outside strict mode cuts
+    /// such text and only warns, so it is refused before anything is sent.
+    #[error(
+        "the comment of {} is longer than the {limit} characters MySQL keeps",
+        commented(.table, .column.as_deref())
+    )]
+    CommentLength {
+        /// The table.
+        table: TableRef,
+        /// The commented column, or `None` for the table's own comment.
+        column: Option<&'static str>,
+        /// The longest comment, in characters.
+        limit: usize,
     },
     /// A column this dialect cannot add to an existing table.
     #[error("{dialect:?} cannot add column `{column}`: {reason}")]
@@ -392,7 +406,7 @@ fn qualified(table: &TableRef) -> String {
     }
 }
 
-fn commented(table: &TableRef, column: &Option<&'static str>) -> String {
+fn commented(table: &TableRef, column: Option<&str>) -> String {
     let table = qualified(table);
 
     match column {

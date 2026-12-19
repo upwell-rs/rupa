@@ -32,6 +32,8 @@ use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, ForeignKey, ReferentialAction, SchemaOp, Table};
 use rupa_core::{Dialect, DialectId, Generated};
 
+use column::KeyForm;
+
 pub use error::{ConstraintChange, ExprRefusal, IndexRefusal, SchemaError};
 
 use crate::writer::Syntax;
@@ -86,7 +88,7 @@ impl Ddl<'_> {
                 self.addable(column)?;
                 self.alter(*table);
                 self.sql.push_str(" ADD COLUMN ");
-                self.column(*table, column, false)?;
+                self.column(*table, column, KeyForm::Plain)?;
                 self.comments(*table, None, std::slice::from_ref(column))?;
             }
             SchemaOp::DropColumn { table, column } => {
@@ -154,11 +156,13 @@ impl Ddl<'_> {
                 self.sql.push_str(", ");
             }
 
-            self.column(
-                table.table,
-                column,
-                sqlite_identity && identity == Some(column.name),
-            )?;
+            let form = if sqlite_identity && identity == Some(column.name) {
+                KeyForm::SqliteRowid
+            } else {
+                KeyForm::Plain
+            };
+
+            self.column(table.table, column, form)?;
         }
 
         if !table.primary_key.is_empty() && !sqlite_identity {

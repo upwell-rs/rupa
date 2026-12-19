@@ -241,3 +241,93 @@ fn a_refused_comment_names_its_table_and_column() {
         "the comment of column `slug` of table `app.notes` cannot be written as a MySql literal"
     );
 }
+
+fn too_long(column: Option<&'static str>, limit: usize) -> SchemaError {
+    SchemaError::CommentLength {
+        table: NOTES,
+        column,
+        limit,
+    }
+}
+
+fn limit_of(column: Option<&'static str>) -> usize {
+    match column {
+        Some(_) => 1024,
+        None => 2048,
+    }
+}
+
+#[test]
+fn mysql_keeps_a_comment_up_to_its_limit() {
+    for column in [None, Some("slug")] {
+        let limit = limit_of(column);
+        let text: &'static str = "a".repeat(limit).leak();
+
+        for (op, of) in commented_with(text) {
+            if of == column {
+                assert!(render_schema(&op, &MySql).is_ok(), "{op:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn mysql_refuses_a_comment_one_character_over_its_limit() {
+    for column in [None, Some("slug")] {
+        let limit = limit_of(column);
+        let text: &'static str = "a".repeat(limit + 1).leak();
+
+        for (op, of) in commented_with(text) {
+            if of == column {
+                assert_eq!(
+                    schema_error(render_schema(&op, &MySql)),
+                    too_long(column, limit),
+                    "{op:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn mysql_counts_characters_and_not_bytes() {
+    for column in [None, Some("slug")] {
+        let limit = limit_of(column);
+        let fits: &'static str = "\u{e9}".repeat(limit).leak();
+        let over: &'static str = "\u{e9}".repeat(limit + 1).leak();
+
+        for ((op, of), (too_many, _)) in commented_with(fits).into_iter().zip(commented_with(over))
+        {
+            if of == column {
+                assert!(render_schema(&op, &MySql).is_ok(), "{op:?}");
+                assert_eq!(
+                    schema_error(render_schema(&too_many, &MySql)),
+                    too_long(column, limit),
+                    "{too_many:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_other_dialects_keep_a_long_comment() {
+    let text: &'static str = "a".repeat(5000).leak();
+
+    for (op, _) in commented_with(text) {
+        assert!(render_schema(&op, &Postgres).is_ok(), "{op:?}");
+        assert!(render_schema(&op, &Sqlite).is_ok(), "{op:?}");
+    }
+}
+
+#[test]
+fn a_comment_over_the_limit_names_its_table_and_column() {
+    assert_eq!(
+        too_long(None, 2048).to_string(),
+        "the comment of table `app.notes` is longer than the 2048 characters MySQL keeps"
+    );
+    assert_eq!(
+        too_long(Some("slug"), 1024).to_string(),
+        "the comment of column `slug` of table `app.notes` is longer than the 1024 characters MySQL keeps"
+    );
+}

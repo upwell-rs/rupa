@@ -119,7 +119,7 @@ macro_rules! all_cases {
             ],
             comments: [
                 case_comments_are_stored_changed_and_removed,
-                case_the_server_refuses_comments_that_are_too_long,
+                case_preflight_refuses_comments_that_are_too_long,
             ],
             classes: [
                 case_typed_json_round_trips_through_a_planned_table,

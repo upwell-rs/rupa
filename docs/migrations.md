@@ -908,9 +908,10 @@ Write the `ALTER TABLE` as native SQL for a column that needs more.
 PostgreSQL reads only the column's name and comment.
 
 MySQL caps the length of a comment: 2048 characters for a table's and 1024 for
-a column's, and the server refuses longer text with errors 1628 and 1629.
-rupa does not check the length: the migration fails when its statement runs,
-as a failed body, after earlier migrations committed.
+a column's. A server outside strict mode cuts longer text and only warns, so
+rupa counts the characters itself and refuses a longer comment on MySQL at
+preflight with `SchemaError::CommentLength`, before anything is sent. The
+other dialects have no limit.
 
 The checksum records a comment only where there is one, so tables and columns
 without comments keep their checksums. Changing a comment changes the

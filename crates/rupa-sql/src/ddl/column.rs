@@ -9,6 +9,16 @@ use rupa_core::{DialectId, Generated};
 
 use super::{Ddl, SchemaError, types};
 
+/// How a column is keyed in its definition.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum KeyForm {
+    /// The column is written with its type and attributes.
+    Plain,
+    /// SQLite's rowid alias for an identity key, which takes no type and no
+    /// further constraints.
+    SqliteRowid,
+}
+
 impl Ddl<'_> {
     /// `<definition> [UNIQUE] [COMMENT ..] [CHECK (..)]`, or SQLite's rowid
     /// alias for its identity key. Only MySQL writes the comment here. The
@@ -18,15 +28,15 @@ impl Ddl<'_> {
         &mut self,
         table: TableRef,
         column: &ColumnDef,
-        sqlite_identity: bool,
+        form: KeyForm,
     ) -> Result<(), SchemaError> {
-        self.definition(column, sqlite_identity)?;
+        self.definition(column, form)?;
 
         if column.unique && self.dialect == DialectId::MySql && types::mysql_unbounded(column.ty) {
             return Err(self.unindexable(column));
         }
 
-        if sqlite_identity {
+        if form == KeyForm::SqliteRowid {
             return Ok(());
         }
 
@@ -53,7 +63,7 @@ impl Ddl<'_> {
     pub(super) fn definition(
         &mut self,
         column: &ColumnDef,
-        sqlite_identity: bool,
+        form: KeyForm,
     ) -> Result<(), SchemaError> {
         let identity = column.generated == Some(Generated::Identity);
         let type_name = types::type_name(column, self.dialect)?;
@@ -68,7 +78,7 @@ impl Ddl<'_> {
 
         self.ident(column.name);
 
-        if sqlite_identity {
+        if form == KeyForm::SqliteRowid {
             self.sql.push_str(" INTEGER PRIMARY KEY AUTOINCREMENT");
 
             return Ok(());

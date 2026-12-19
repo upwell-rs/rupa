@@ -9,7 +9,14 @@ use rupa_core::DialectId;
 use rupa_core::ir::TableRef;
 use rupa_core::schema::ColumnDef;
 
+use super::column::KeyForm;
 use super::{Ddl, SchemaError, literal};
+
+/// The longest table comment MySQL keeps, in characters.
+const MYSQL_TABLE_COMMENT: usize = 2048;
+
+/// The longest column comment MySQL keeps, in characters.
+const MYSQL_COLUMN_COMMENT: usize = 1024;
 
 /// What a comment-only operation renders as on a dialect without comments.
 const NOTHING: &str = "/* this dialect stores no comments */";
@@ -79,7 +86,7 @@ impl Ddl<'_> {
             DialectId::MySql => {
                 self.alter(table);
                 self.sql.push_str(" MODIFY COLUMN ");
-                self.definition(column, false)?;
+                self.definition(column, KeyForm::Plain)?;
                 self.column_attribute(&literal);
             }
             _ => self.sql.push_str(NOTHING),
@@ -149,6 +156,19 @@ impl Ddl<'_> {
         column: Option<&'static str>,
         text: &'static str,
     ) -> Result<String, SchemaError> {
+        let limit = match column {
+            Some(_) => MYSQL_COLUMN_COMMENT,
+            None => MYSQL_TABLE_COMMENT,
+        };
+
+        if self.dialect == DialectId::MySql && text.chars().count() > limit {
+            return Err(SchemaError::CommentLength {
+                table,
+                column,
+                limit,
+            });
+        }
+
         let mut literal = String::new();
 
         literal::quoted(text, self.dialect, &mut literal).ok_or(SchemaError::Comment {
