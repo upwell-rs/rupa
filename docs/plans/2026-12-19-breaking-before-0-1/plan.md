@@ -216,7 +216,7 @@ None
   - [x] **T5.4 — sqlx driver** — tier: standard; depends on: T5.1; files: `crates/rupa-driver-sqlx/`;
     tests: `cached_statements_size()` is unchanged on PostgreSQL, MySQL and SQLite, buffered and
     streamed; done when: the crate's suite passes with all features
-  - [ ] **T5.5 — Conformance** — tier: standard; depends on: T5.2, T5.3, T5.4;
+  - [x] **T5.5 — Conformance** — tier: standard; depends on: T5.2, T5.3, T5.4;
     files: `crates/rupa-conformance/src/`; tests: one shared case that reads a table named at run time,
     with a quote character in its name, and filters with `sql_unchecked` and a bound value, on every SQL
     driver; the memory backend still refuses raw SQL; done when: the conformance suites of all five SQL
