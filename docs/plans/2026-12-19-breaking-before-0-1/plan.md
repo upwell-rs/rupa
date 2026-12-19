@@ -177,7 +177,7 @@ None
   compile with the builders; done when: `cargo nextest run -p rupa-migrate --all-features` passes and
   `cargo check --workspace --all-targets --features rupa/full` passes
 - [ ] **T4 — Schema comments** — done when: the branch checks pass, with no pinned digest changed
-  - [ ] **T4.1 — Types, rendering and checksums** — tier: senior; files: `crates/rupa-core/src/schema/`,
+  - [x] **T4.1 — Types, rendering and checksums** — tier: senior; files: `crates/rupa-core/src/schema/`,
     `crates/rupa-sql/src/ddl/`, `crates/rupa-migrate/src/plan.rs`, `crates/rupa-migrate/src/catalog/`;
     senior because the types, the renderer and the encoder only compile together and the encoding is
     permanent; tests: every cell of the table above, quotes and backslashes, NUL refused,
@@ -185,7 +185,7 @@ None
     tables, existing pinned digests untouched, new pinned digests for a commented table, column and both
     operations, and different digests for the same text on the table, on column 0 and on column 1;
     done when: `cargo nextest run -p rupa-core -p rupa-sql -p rupa-migrate --all-features` passes
-  - [ ] **T4.2 — Real databases and docs** — tier: standard; depends on: T4.1;
+  - [x] **T4.2 — Real databases and docs** — tier: standard; depends on: T4.1;
     files: `crates/rupa-conformance/src/migrations/`, `crates/rupa-driver-*/tests/migrations/`,
     `docs/migrations.md`; copy: `crates/rupa-conformance/src/migrations/cases/constraints.rs` and its
     fixture; tests: a plan that creates commented tables, adds a commented column, changes and removes
