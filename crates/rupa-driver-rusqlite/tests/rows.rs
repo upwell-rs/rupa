@@ -2,12 +2,15 @@
 //! across threads, what a stream dropped early leaves behind, and the typed
 //! errors a stream fails with.
 
+mod common;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use common::Count;
 use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
 use rupa::sync::{Pool, Transaction, Transactional, TxConnection};
@@ -31,19 +34,6 @@ impl SyncHarness for Sqlite {
 
     fn exec(&mut self) -> &mut SqliteExecutor {
         &mut self.0
-    }
-}
-
-/// The one integer column of a row.
-#[derive(Debug, PartialEq)]
-struct Count(i64);
-
-impl FromRow for Count {
-    fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
-        match row.get(0, SqlType::I64)? {
-            Value::I64(n) => Ok(Count(n)),
-            _ => Err(ResultError::ShapeMismatch),
-        }
     }
 }
 
