@@ -116,6 +116,27 @@ impl Plan {
         self.schema(SchemaOp::DropConstraint { table, name, kind })
     }
 
+    /// Sets the comment of `table`, or removes it with `None`. SQLite stores
+    /// no comments and runs nothing.
+    pub fn comment_table(self, table: TableRef, comment: Option<&'static str>) -> Self {
+        self.schema(SchemaOp::CommentTable { table, comment })
+    }
+
+    /// Sets the comment of a column of `table` to the one `column` carries,
+    /// or removes it when it carries none. SQLite stores no comments and runs
+    /// nothing.
+    ///
+    /// `column` must be the column as it exists. PostgreSQL reads only its
+    /// name and comment, but MySQL restates the column (`MODIFY COLUMN`): a
+    /// type, nullability, default or identity that differs from the existing
+    /// column's is applied too, and what a [`ColumnDef`] cannot express, such
+    /// as a collation or `ON UPDATE CURRENT_TIMESTAMP`, is lost. Its `UNIQUE`
+    /// constraint and length check are left out and stay as they are. See
+    /// [`ColumnDef::comment`].
+    pub fn comment_column(self, table: TableRef, column: ColumnDef) -> Self {
+        self.schema(SchemaOp::CommentColumn { table, column })
+    }
+
     /// Appends a script for `engine` only. The plan knows nothing about it
     /// but its engine: validating or running the plan for another engine is
     /// refused before anything executes. Dialect modules build these, such

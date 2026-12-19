@@ -5,6 +5,7 @@ use rupa_core::{DialectId, SqlType};
 /// A schema operation a dialect cannot express as written. Nothing is
 /// approximated: the operation must be changed, or written as SQL.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[must_use]
 #[non_exhaustive]
 pub enum SchemaError {
     /// `CREATE TABLE` without columns.
@@ -112,6 +113,20 @@ pub enum SchemaError {
     Default {
         /// The column.
         column: &'static str,
+        /// The dialect.
+        dialect: DialectId,
+    },
+    /// A table or column comment with no safe literal form on this dialect:
+    /// text with a NUL or, on MySQL, a backslash.
+    #[error(
+        "the comment of {} cannot be written as a {dialect:?} literal",
+        commented(.table, .column)
+    )]
+    Comment {
+        /// The table.
+        table: TableRef,
+        /// The commented column, or `None` for the table's own comment.
+        column: Option<&'static str>,
         /// The dialect.
         dialect: DialectId,
     },
@@ -374,6 +389,15 @@ fn qualified(table: &TableRef) -> String {
     match table.schema {
         Some(schema) => format!("{schema}.{}", table.name),
         None => table.name.to_owned(),
+    }
+}
+
+fn commented(table: &TableRef, column: &Option<&'static str>) -> String {
+    let table = qualified(table);
+
+    match column {
+        Some(column) => format!("column `{column}` of table `{table}`"),
+        None => format!("table `{table}`"),
     }
 }
 

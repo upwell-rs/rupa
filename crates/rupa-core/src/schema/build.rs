@@ -19,6 +19,7 @@ impl ColumnDef {
             generated: None,
             default: None,
             unique: false,
+            comment: None,
         }
     }
 
@@ -93,6 +94,32 @@ impl ColumnDef {
 
         self
     }
+
+    /// Sets the column's comment, plain text the database stores with it.
+    /// PostgreSQL and MySQL store it; SQLite has no comments and ignores it.
+    /// Text with a NUL is refused on every dialect, and text with a
+    /// backslash on MySQL, when the definition is rendered.
+    ///
+    /// On an existing column, [`SchemaOp::CommentColumn`](super::SchemaOp::CommentColumn)
+    /// sets it. MySQL can change a column's comment only by restating the
+    /// column (`MODIFY COLUMN`), so this definition must match the existing
+    /// column there:
+    ///
+    /// - the type, nullability, default and identity are restated, and one
+    ///   that differs from the existing column's is **applied** with the
+    ///   comment, converting the stored values if the type changed;
+    /// - what a `ColumnDef` cannot express, such as a collation or
+    ///   `ON UPDATE CURRENT_TIMESTAMP`, is **lost**;
+    /// - `UNIQUE` and the length check of a `Binary(N)` column are left out
+    ///   of the restatement and stay as they are, since MySQL would add each
+    ///   a second time.
+    ///
+    /// Write the `ALTER TABLE` as native SQL for a column that needs more.
+    pub const fn comment(mut self, comment: &'static str) -> Self {
+        self.comment = Some(comment);
+
+        self
+    }
 }
 
 /// A column named `name` that stores `T`: [`ColumnDef::typed`].
@@ -148,6 +175,7 @@ impl Table {
             primary_key: Vec::new(),
             foreign_keys: Vec::new(),
             constraints: Vec::new(),
+            comment: None,
         }
     }
 
@@ -242,6 +270,16 @@ impl Table {
     /// Adds a named `UNIQUE` constraint: [`Unique::on`] or [`Unique::new`].
     pub fn unique(self, unique: impl Into<Unique>) -> Self {
         self.constraint(unique.into())
+    }
+
+    /// Sets the table's comment, plain text the database stores with it.
+    /// PostgreSQL and MySQL store it; SQLite has no comments and ignores it.
+    /// Text with a NUL is refused on every dialect, and text with a
+    /// backslash on MySQL, when the table is rendered.
+    pub fn comment(mut self, comment: &'static str) -> Self {
+        self.comment = Some(comment);
+
+        self
     }
 }
 
