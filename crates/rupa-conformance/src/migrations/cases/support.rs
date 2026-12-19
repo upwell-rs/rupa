@@ -204,3 +204,10 @@ pub(super) fn refused_at_preflight<H: Harness>(
 
     error
 }
+
+/// The CHECK constraints MySQL holds on `table`.
+pub(super) fn mysql_checks<H: Harness>(h: &H, table: &str) -> i64 {
+    h.count(&format!(
+        "SELECT count(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND table_name = '{table}' AND constraint_type = 'CHECK'"
+    ))
+}

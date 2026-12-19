@@ -1,13 +1,11 @@
 use rupa::migrate::{Planned, Policy};
-use rupa::sql::SchemaError;
 use rupa::{DialectId, Execute as _, raw};
 
-use super::support::{dialect, planned, policy, refused_at_preflight, supports, transactional};
+use super::support::{dialect, mysql_checks, policy, supports, transactional};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{
-    Plans, VAULTS, change_and_remove_vault_comments, comment_more_vaults, create_commented_vaults,
-    create_vaults_with_a_column_comment, create_vaults_with_a_column_comment_of,
-    create_vaults_with_a_table_comment, create_vaults_with_a_table_comment_of, planned_with,
+    Plans, change_and_remove_vault_comments, comment_more_vaults, create_commented_vaults,
+    planned_with,
 };
 
 /// A text literal, or `NULL` for no text.
@@ -20,7 +18,7 @@ fn literal(text: Option<&str>) -> String {
 
 /// Whether the catalog holds `comment` for `table`, none meaning no comment.
 /// MySQL stores no comment as the empty text.
-fn has_table_comment<H: Harness>(h: &H, table: &str, comment: Option<&str>) -> bool {
+pub(super) fn has_table_comment<H: Harness>(h: &H, table: &str, comment: Option<&str>) -> bool {
     let sql = match dialect(h) {
         DialectId::MySql => format!(
             "SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = '{table}' AND table_comment = {}",
@@ -36,7 +34,12 @@ fn has_table_comment<H: Harness>(h: &H, table: &str, comment: Option<&str>) -> b
 }
 
 /// Whether the catalog holds `comment` for `column` of `table`.
-fn has_column_comment<H: Harness>(h: &H, table: &str, column: &str, comment: Option<&str>) -> bool {
+pub(super) fn has_column_comment<H: Harness>(
+    h: &H,
+    table: &str,
+    column: &str,
+    comment: Option<&str>,
+) -> bool {
     let sql = match dialect(h) {
         DialectId::MySql => format!(
             "SELECT count(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = '{table}' AND column_name = '{column}' AND column_comment = {}",
@@ -87,13 +90,6 @@ fn mysql_unique_indexes<H: Harness>(h: &H) -> i64 {
     )
 }
 
-/// The checks MySQL holds on `vaults`.
-fn mysql_checks<H: Harness>(h: &H) -> i64 {
-    h.count(
-        "SELECT count(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND table_name = 'vaults' AND constraint_type = 'CHECK'",
-    )
-}
-
 /// Inserts a vault with `token` on its own connection, and whether the
 /// database accepted it.
 fn open<H: Harness>(h: &H, token: Vec<u8>) -> bool {
@@ -114,6 +110,11 @@ fn open<H: Harness>(h: &H, token: Vec<u8>) -> bool {
 /// Asserts that the token column still holds one unique index and one length
 /// check, by what they refuse.
 fn assert_token_constraints<H: Harness>(h: &H, fresh: u8, taken: Option<u8>) {
+    if dialect(h) == DialectId::MySql {
+        assert_eq!(mysql_unique_indexes(h), 1, "one unique index remains");
+        assert_eq!(mysql_checks(h, "vaults"), 1, "one length check remains");
+    }
+
     assert!(open(h, vec![fresh; 16]), "a sixteen-byte token fits");
     assert!(!open(h, vec![fresh; 16]), "the token is unique");
 
@@ -160,15 +161,7 @@ fn assert_comments<H: Harness>(
 /// keeps one unique index and one length check, here and by what the table
 /// refuses. The three versions end up recorded as applied.
 fn comments_are_stored_changed_and_removed<H: Harness>(h: &H, policy: Policy) {
-    let created = [Planned(Plans(
-        planned_with("1", policy),
-        create_commented_vaults,
-    ))];
-    let commented = [
-        Planned(Plans(planned_with("1", policy), create_commented_vaults)),
-        Planned(Plans(planned_with("2", policy), comment_more_vaults)),
-    ];
-    let changed = [
+    let entries = [
         Planned(Plans(planned_with("1", policy), create_commented_vaults)),
         Planned(Plans(planned_with("2", policy), comment_more_vaults)),
         Planned(Plans(
@@ -180,7 +173,7 @@ fn comments_are_stored_changed_and_removed<H: Harness>(h: &H, policy: Policy) {
     let stores = dialect != DialectId::Sqlite;
     let is_mysql = dialect == DialectId::MySql;
 
-    wait!(h, h.connect().apply(&catalog(&created))).expect("commented tables apply");
+    wait!(h, h.connect().apply(&catalog(&entries[..1]))).expect("commented tables apply");
 
     if stores {
         assert_comments(
@@ -196,12 +189,7 @@ fn comments_are_stored_changed_and_removed<H: Harness>(h: &H, policy: Policy) {
     assert!(h.table_exists("vaults") && h.table_exists("vault_logs"));
     assert_token_constraints(h, 1, None);
 
-    if is_mysql {
-        assert_eq!(mysql_unique_indexes(h), 1);
-        assert_eq!(mysql_checks(h), 1);
-    }
-
-    wait!(h, h.connect().apply(&catalog(&commented))).expect("comments are added and changed");
+    wait!(h, h.connect().apply(&catalog(&entries[..2]))).expect("comments are added and changed");
 
     if stores {
         assert_comments(
@@ -242,13 +230,11 @@ fn comments_are_stored_changed_and_removed<H: Harness>(h: &H, policy: Policy) {
             Nullability::Nullable,
             None
         ));
-        assert_eq!(mysql_unique_indexes(h), 1, "MODIFY adds no second index");
-        assert_eq!(mysql_checks(h), 1, "MODIFY adds no second check");
     }
 
     assert_token_constraints(h, 2, Some(1));
 
-    wait!(h, h.connect().apply(&catalog(&changed))).expect("comments are changed and removed");
+    wait!(h, h.connect().apply(&catalog(&entries))).expect("comments are changed and removed");
 
     if stores {
         assert_comments(
@@ -276,8 +262,6 @@ fn comments_are_stored_changed_and_removed<H: Harness>(h: &H, policy: Policy) {
             Nullability::NotNull,
             Some("none")
         ));
-        assert_eq!(mysql_unique_indexes(h), 1);
-        assert_eq!(mysql_checks(h), 1);
     }
 
     assert_token_constraints(h, 3, Some(2));
@@ -303,123 +287,4 @@ pub(super) fn case_comments_are_stored_changed_and_removed_nontransactionally<H:
     }
 
     comments_are_stored_changed_and_removed(h, Policy::NonTransactional);
-}
-
-/// Applies the plan and expects it to go through.
-fn applies<H: Harness>(h: &H, plan: fn() -> rupa::migrate::Plan) {
-    let entries = [Planned(Plans(planned::<H>("1"), plan))];
-
-    wait!(h, h.connect().apply(&catalog(&entries))).expect("a comment at the limit applies");
-}
-
-/// Asserts that preflight refused `plan` for a comment over `limit`, and that
-/// nothing was created.
-fn assert_too_long<H: Harness>(
-    h: &H,
-    plan: fn() -> rupa::migrate::Plan,
-    column: Option<&'static str>,
-    limit: usize,
-) {
-    let error = refused_at_preflight(h, plan);
-
-    assert_eq!(
-        error,
-        SchemaError::CommentLength {
-            table: VAULTS,
-            column,
-            limit,
-        }
-    );
-    assert!(!h.table_exists("vaults"));
-}
-
-/// MySQL caps the length of a comment, 2048 characters for a table's and
-/// 1024 for a column's. A server outside strict mode would cut longer text
-/// and record the migration anyway, so preflight refuses it before anything
-/// is sent, in any `sql_mode`, and a comment at the limit applies.
-pub(super) fn case_preflight_refuses_comments_that_are_too_long<H: Harness>(h: &mut H) {
-    if dialect(h) != DialectId::MySql {
-        return;
-    }
-
-    applies(h, || create_vaults_with_a_table_comment_of(2048));
-    assert!(h.table_exists("vaults"));
-    h.reset();
-
-    assert_too_long(
-        h,
-        || create_vaults_with_a_table_comment_of(2049),
-        None,
-        2048,
-    );
-    h.reset();
-
-    applies(h, || create_vaults_with_a_column_comment_of(1024));
-    h.reset();
-
-    assert_too_long(
-        h,
-        || create_vaults_with_a_column_comment_of(1025),
-        Some("label"),
-        1024,
-    );
-}
-
-/// Asserts that preflight refused `plan` for the comment character
-/// `character`, and that nothing was created.
-fn assert_unkept<H: Harness>(
-    h: &H,
-    plan: fn() -> rupa::migrate::Plan,
-    column: Option<&'static str>,
-    character: char,
-) {
-    let error = refused_at_preflight(h, plan);
-
-    assert_eq!(
-        error,
-        SchemaError::CommentCharacter {
-            table: VAULTS,
-            column,
-            character,
-        }
-    );
-    assert!(!h.table_exists("vaults"));
-}
-
-/// MySQL stores comments as `utf8mb3` and replaces a character above U+FFFF
-/// with `?`, warning only, even in strict mode. Preflight refuses such a
-/// comment before anything is sent, while `é` and `漢` apply and are stored
-/// unchanged.
-pub(super) fn case_preflight_refuses_comment_characters_mysql_cannot_keep<H: Harness>(h: &mut H) {
-    if dialect(h) != DialectId::MySql {
-        return;
-    }
-
-    assert_unkept(
-        h,
-        || create_vaults_with_a_table_comment("key \u{1F511}"),
-        None,
-        '\u{1F511}',
-    );
-    h.reset();
-
-    assert_unkept(
-        h,
-        || create_vaults_with_a_column_comment("key \u{1F511}"),
-        Some("label"),
-        '\u{1F511}',
-    );
-    h.reset();
-
-    applies(h, || create_vaults_with_a_table_comment("\u{e9} \u{6F22}"));
-    assert!(has_table_comment(h, "vaults", Some("\u{e9} \u{6F22}")));
-    h.reset();
-
-    applies(h, || create_vaults_with_a_column_comment("\u{e9} \u{6F22}"));
-    assert!(has_column_comment(
-        h,
-        "vaults",
-        "label",
-        Some("\u{e9} \u{6F22}")
-    ));
 }

@@ -1,7 +1,7 @@
 use rupa::migrate::{Error, Planned, Recovery, RecoveryAction, RunError, ValidationError};
 use rupa::{DialectId, Execute as _, raw};
 
-use super::support::{dialect, history, planned};
+use super::support::{dialect, history, mysql_checks, planned};
 use super::{Harness, Recover, Session, catalog, versions};
 use crate::migrations::fixture::{
     Plans, add_credential_tag, create_credentials, create_stock, rename_credential_tag,
@@ -51,13 +51,6 @@ fn assert_two_bytes<H: Harness>(h: &H, key: u8, column: &'static str) {
     );
 }
 
-/// The CHECK constraints MySQL holds in the target database.
-fn mysql_checks<H: Harness>(h: &H) -> i64 {
-    h.count(
-        "SELECT count(*) FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()",
-    )
-}
-
 /// A `[u8; N]` column renames on every dialect and keeps refusing values of
 /// any other length. On MySQL, whose `RENAME COLUMN` a check blocks, the
 /// engine re-creates rupa's length check over the new name, under its old
@@ -76,7 +69,7 @@ pub(super) fn case_a_fixed_length_column_renames_with_its_check<H: Harness>(h: &
 
     wait!(h, h.connect().apply(&catalog(&tagged))).expect("a tagged credential table");
 
-    let checks = is_mysql.then(|| mysql_checks(h));
+    let checks = is_mysql.then(|| mysql_checks(h, "credentials"));
     let report =
         wait!(h, h.connect().apply(&catalog(&renamed))).expect("the checked column renames");
 
@@ -84,7 +77,7 @@ pub(super) fn case_a_fixed_length_column_renames_with_its_check<H: Harness>(h: &
     assert!(!add_tagged(h, 1, "tag", &[1, 2]), "the old name is gone");
     assert_two_bytes(h, 2, "label");
     assert_eq!(
-        is_mysql.then(|| mysql_checks(h)),
+        is_mysql.then(|| mysql_checks(h, "credentials")),
         checks,
         "MySQL keeps one check per checked column"
     );
