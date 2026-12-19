@@ -1,3 +1,5 @@
+//! Tests of the status report: planning, blockers and revert.
+
 mod coverage;
 mod revert;
 

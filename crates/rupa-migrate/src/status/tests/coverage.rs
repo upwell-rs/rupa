@@ -1,3 +1,5 @@
+//! Tests of coverage claims in the status report.
+
 use super::*;
 use crate::{CoverageMember, CoverageSource, Init, RevertTarget};
 

@@ -1,3 +1,5 @@
+//! Tests of the migrate command line: argument parsing and its mapping to runs.
+
 use std::io;
 
 use clap::Parser as _;

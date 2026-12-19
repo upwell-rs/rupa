@@ -1,3 +1,5 @@
+//! The per-run choices of an apply and its plan, and the revert target.
+
 use crate::{Blocker, Version};
 
 /// Whether an apply may run late artifacts: pending versions below the
@@ -70,11 +72,13 @@ impl ApplyOptions {
     };
 
     /// The default options, to refine with the builder methods.
+    #[must_use]
     pub const fn new() -> Self {
         Self::DEFAULT
     }
 
     /// Sets whether late artifacts may run.
+    #[must_use]
     pub const fn order(mut self, order: Order) -> Self {
         self.order = order;
 
@@ -82,6 +86,7 @@ impl ApplyOptions {
     }
 
     /// Stops the apply at `version`, leaving later versions pending.
+    #[must_use]
     pub const fn through(mut self, version: Version) -> Self {
         self.through = Some(version);
 
@@ -89,6 +94,7 @@ impl ApplyOptions {
     }
 
     /// Sets how a target that records no installation is initialized.
+    #[must_use]
     pub const fn init(mut self, init: Init) -> Self {
         self.init = init;
 
@@ -106,3 +112,6 @@ pub enum RevertTarget {
     /// The newest installations, this many, whatever their versions.
     Last(usize),
 }
+
+#[cfg(test)]
+mod tests;

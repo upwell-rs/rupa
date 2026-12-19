@@ -1,3 +1,5 @@
+//! Tests of the example database migrations against in-memory SQLite.
+
 use rupa::drivers::sqlite::SqliteExecutor;
 use rupa::migrate::sync::Session;
 use rupa::migrate::{

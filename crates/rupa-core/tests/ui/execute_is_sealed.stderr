@@ -1,13 +1,13 @@
 error[E0277]: the trait bound `Mine: rupa_core::exec::sealed::Sealed<E, ()>` is not satisfied
- --> tests/ui/execute_is_sealed.rs:6:47
+ --> tests/ui/execute_is_sealed.rs:9:47
   |
-6 | impl<E: Executor + ?Sized> Execute<E, ()> for Mine {
+9 | impl<E: Executor + ?Sized> Execute<E, ()> for Mine {
   |                                               ^^^^ unsatisfied trait bound
   |
 help: the trait `rupa_core::exec::sealed::Sealed<E, ()>` is not implemented for `Mine`
- --> tests/ui/execute_is_sealed.rs:4:1
+ --> tests/ui/execute_is_sealed.rs:7:1
   |
-4 | struct Mine;
+7 | struct Mine;
   | ^^^^^^^^^^^
 help: `Query<R>` implements trait `rupa_core::exec::sealed::Sealed<E, M>`
  --> src/exec/asynchronous.rs
