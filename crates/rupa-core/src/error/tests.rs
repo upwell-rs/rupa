@@ -1,6 +1,7 @@
 use super::*;
 use crate::config::SqliteUrlError;
 use crate::exec::ExecError;
+use crate::value::{SqlType, Value};
 
 /// A driver error that classifies itself, as drivers do.
 #[derive(Debug, thiserror::Error)]
@@ -138,6 +139,10 @@ fn connect_and_dsl_errors_convert() {
     )));
     let bad_url = DatabaseError::from(ConnectError::invalid_url(SqliteUrlError::MissingPath));
     let dsl = DatabaseError::from(DslError::eval("lower", "no lowering"));
+    let source = dsl
+        .downcast_ref::<DslError>()
+        .and_then(StdError::source)
+        .expect("the evaluation error is kept as the source");
 
     assert_eq!(refused.kind(), ErrorKind::Connection(ConnectionKind::Any));
     assert_eq!(
@@ -150,10 +155,6 @@ fn connect_and_dsl_errors_convert() {
     assert_eq!(dsl.kind(), ErrorKind::Other);
     assert!(!dsl.outcome_unknown(), "raised before anything was sent");
     assert_eq!(dsl.to_string(), "`lower` failed");
-    let source = dsl
-        .downcast_ref::<DslError>()
-        .and_then(StdError::source)
-        .expect("the evaluation error is kept as the source");
     assert_eq!(source.to_string(), "no lowering");
 }
 

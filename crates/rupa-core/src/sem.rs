@@ -7,6 +7,7 @@ mod tests;
 /// A `LIKE` pattern that Postgres refuses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum LikeError {
     /// The pattern ends with the escape character `\`.
     #[error("LIKE pattern must not end with escape character")]

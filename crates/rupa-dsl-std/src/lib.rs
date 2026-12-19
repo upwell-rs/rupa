@@ -28,17 +28,51 @@ use rupa_macros::function;
 
 type Json = serde_json::Value;
 
-fn text_args<'a>(name: &'static str, args: &'a [Value]) -> Result<Option<Vec<&'a str>>, DslError> {
-    let mut out = Vec::with_capacity(args.len());
+fn arity<'a, const N: usize>(
+    function: &'static str,
+    args: &'a [Value],
+) -> Result<&'a [Value; N], DslError> {
+    <&[Value; N]>::try_from(args).map_err(|_| DslError::Arity {
+        function,
+        expected: N,
+        got: args.len(),
+    })
+}
+
+fn typed_args<'a, const N: usize, T>(
+    function: &'static str,
+    args: &'a [Value],
+    expected: SqlType,
+    pick: fn(&'a Value) -> Option<T>,
+) -> Result<Option<[T; N]>, DslError> {
+    let args = arity::<N>(function, args)?;
+    let mut out = Vec::with_capacity(N);
+
     for (index, v) in args.iter().enumerate() {
-        match v {
-            Value::Text(s) => out.push(s.as_str()),
-            Value::Null(_) => return Ok(None),
-            other => return Err(DslError::argument(name, index, SqlType::Text, other)),
+        match (pick(v), v) {
+            (Some(t), _) => out.push(t),
+            (None, Value::Null(_)) => return Ok(None),
+            (None, other) => return Err(DslError::argument(function, index, expected, other)),
         }
     }
 
-    Ok(Some(out))
+    out.try_into()
+        .map(Some)
+        .map_err(|v: Vec<T>| DslError::Arity {
+            function,
+            expected: N,
+            got: v.len(),
+        })
+}
+
+fn text_args<'a, const N: usize>(
+    function: &'static str,
+    args: &'a [Value],
+) -> Result<Option<[&'a str; N]>, DslError> {
+    typed_args(function, args, SqlType::Text, |v| match v {
+        Value::Text(s) => Some(s.as_str()),
+        _ => None,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -66,8 +100,8 @@ pub fn ilike(
 
 fn eval_ilike(args: &[Value]) -> Result<Value, DslError> {
     Ok(match text_args("ilike", args)? {
-        Some(a) => Value::Bool(
-            sem::like(&a[0].to_lowercase(), &a[1].to_lowercase())
+        Some([s, pattern]) => Value::Bool(
+            sem::like(&s.to_lowercase(), &pattern.to_lowercase())
                 .map_err(|e| DslError::eval("ilike", e))?,
         ),
         None => Value::Null(SqlType::Bool),
@@ -83,7 +117,7 @@ pub fn lower<T: Text = String>(s: Expr<T>) -> Expr<T> {
 
 fn eval_lower(args: &[Value]) -> Result<Value, DslError> {
     Ok(match text_args("lower", args)? {
-        Some(a) => Value::Text(a[0].to_lowercase()),
+        Some([s]) => Value::Text(s.to_lowercase()),
         None => Value::Null(SqlType::Text),
     })
 }
@@ -97,7 +131,7 @@ pub fn upper<T: Text = String>(s: Expr<T>) -> Expr<T> {
 
 fn eval_upper(args: &[Value]) -> Result<Value, DslError> {
     Ok(match text_args("upper", args)? {
-        Some(a) => Value::Text(a[0].to_uppercase()),
+        Some([s]) => Value::Text(s.to_uppercase()),
         None => Value::Null(SqlType::Text),
     })
 }
@@ -106,17 +140,14 @@ fn eval_upper(args: &[Value]) -> Result<Value, DslError> {
 // JSON
 // ---------------------------------------------------------------------------
 
-fn json_args<'a>(name: &'static str, args: &'a [Value]) -> Result<Option<Vec<&'a Json>>, DslError> {
-    let mut out = Vec::with_capacity(args.len());
-    for (index, v) in args.iter().enumerate() {
-        match v {
-            Value::Json(j) => out.push(j),
-            Value::Null(_) => return Ok(None),
-            other => return Err(DslError::argument(name, index, SqlType::Json, other)),
-        }
-    }
-
-    Ok(Some(out))
+fn json_args<'a, const N: usize>(
+    function: &'static str,
+    args: &'a [Value],
+) -> Result<Option<[&'a Json; N]>, DslError> {
+    typed_args(function, args, SqlType::Json, |v| match v {
+        Value::Json(j) => Some(j),
+        _ => None,
+    })
 }
 
 /// Whether JSON `doc` contains `part` (Postgres `jsonb @>`). Statically gated:
@@ -137,7 +168,7 @@ pub fn json_contains(
 
 fn eval_json_contains(args: &[Value]) -> Result<Value, DslError> {
     Ok(match json_args("json_contains", args)? {
-        Some(a) => Value::Bool(sem::json_contains(a[0], a[1])),
+        Some([doc, part]) => Value::Bool(sem::json_contains(doc, part)),
         None => Value::Null(SqlType::Bool),
     })
 }
@@ -175,7 +206,7 @@ pub fn json_has_key(
 }
 
 fn eval_json_has_key(args: &[Value]) -> Result<Value, DslError> {
-    Ok(match args {
+    Ok(match arity::<2>("json_has_key", args)? {
         [Value::Null(_), _] | [_, Value::Null(_)] => Value::Null(SqlType::Bool),
         [Value::Json(doc), Value::Text(key)] => {
             Value::Bool(doc.as_object().is_some_and(|o| o.contains_key(key)))
@@ -185,13 +216,6 @@ fn eval_json_has_key(args: &[Value]) -> Result<Value, DslError> {
         }
         [other, _] => {
             return Err(DslError::argument("json_has_key", 0, SqlType::Json, other));
-        }
-        _ => {
-            return Err(DslError::Arity {
-                function: "json_has_key",
-                expected: 2,
-                got: args.len(),
-            });
         }
     })
 }

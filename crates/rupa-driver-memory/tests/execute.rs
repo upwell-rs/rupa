@@ -6,8 +6,9 @@ use rupa_conformance::{Item, items};
 use rupa_core::ResultError;
 use rupa_core::asynchronous::{self, Blocking, Pool as _, SingleConnection};
 use rupa_core::exec::ExecError;
+use rupa_core::sem::LikeError;
 use rupa_core::sync::BoxExecutor;
-use rupa_driver_memory::MemoryDb;
+use rupa_driver_memory::{MemoryDb, MemoryError};
 
 fn seeded() -> MemoryDb {
     let mut db = MemoryDb::new();
@@ -41,6 +42,22 @@ fn a_sync_engine_returns_the_result() {
     assert!(matches!(
         missing.result_error(),
         Some(&ResultError::NotFound)
+    ));
+}
+
+#[test]
+fn a_like_pattern_ending_in_an_escape_is_a_like_error() {
+    let db = seeded();
+
+    let error = select::<Item>()
+        .filter(Item::NAME.like("a\\"))
+        .all()
+        .execute(&db)
+        .expect_err("the pattern ends in an escape");
+
+    assert!(matches!(
+        error,
+        MemoryError::Like(LikeError::TrailingEscape)
     ));
 }
 

@@ -16,6 +16,7 @@ use rupa_core::{
 /// variant instead.
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum MemoryError {
     /// The table was never registered.
     #[error("no such table {0:?}")]

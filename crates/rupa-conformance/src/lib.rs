@@ -12,6 +12,7 @@
 
 pub mod busy;
 pub mod cancelled_tx;
+mod case_insensitive;
 pub mod concurrent;
 pub mod database;
 pub mod deadline;
@@ -33,12 +34,13 @@ use rupa::Dialect;
 use rupa::ExecError;
 use rupa::asynchronous::{Executor, Transaction, Transactional};
 use rupa::core::ir::ExprNode;
-use rupa::core::{Capability, DialectId, DslError, ResultError, Value};
+use rupa::core::{Capability, DialectId, ResultError, Value};
 use rupa::prelude::*;
 use rupa::{IsolationLevel, TxOptions};
 
 pub use busy::{SyncPause, busy_sync};
 pub use cancelled_tx::{cancelled_pooled_begin, cancelled_pooled_row_lock, cancelled_tx_control};
+pub use case_insensitive::*;
 pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use fixture::{
@@ -446,40 +448,6 @@ where
         tx_one_top_level_per_connection,
         tx_paged_counts_on_the_transaction,
     );
-}
-
-/// `upper(a) = upper(b)`: lowered for every SQL dialect (standard SQL),
-/// evaluated by the memory backend through `eval`.
-#[rupa::dsl::function(eval = eval_ci_eq)]
-pub fn ci_eq(
-    dialect: &dyn Dialect,
-    a: Expr<String>,
-    b: Expr<String>,
-) -> Result<Expr<bool>, DslError> {
-    match dialect.id() {
-        DialectId::Postgres | DialectId::MySql | DialectId::Sqlite => {
-            let (a, b) = (
-                Expr::<String>::call("upper", [a]),
-                Expr::<String>::call("upper", [b]),
-            );
-            Ok(Expr::raw_op("=", a, b))
-        }
-        other => Err(DslError::unsupported("ci_eq", other)),
-    }
-}
-
-fn eval_ci_eq(args: &[Value]) -> Result<Value, DslError> {
-    match args {
-        [Value::Text(a), Value::Text(b)] => Ok(Value::Bool(a.to_uppercase() == b.to_uppercase())),
-        [Value::Null(_), _] | [_, Value::Null(_)] => Ok(Value::Null(rupa::SqlType::Bool)),
-        [Value::Text(_), other] => Err(DslError::argument("ci_eq", 1, rupa::SqlType::Text, other)),
-        [other, _] => Err(DslError::argument("ci_eq", 0, rupa::SqlType::Text, other)),
-        other => Err(DslError::Arity {
-            function: "ci_eq",
-            expected: 2,
-            got: other.len(),
-        }),
-    }
 }
 
 fn result_error<T: Debug, E: ExecError>(r: Result<T, E>) -> ResultError {
