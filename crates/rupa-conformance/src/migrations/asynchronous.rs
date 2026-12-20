@@ -105,6 +105,7 @@ mod classes {
 mod commands_cases {
     include!("cases/commands.rs");
 }
+/// Preflight refusals of comments the engine would cut or change.
 mod comment_limits {
     include!("cases/comment_limits.rs");
 }
