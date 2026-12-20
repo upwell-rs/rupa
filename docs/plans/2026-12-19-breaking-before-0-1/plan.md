@@ -194,7 +194,7 @@ None
     index and one check; SQLite applies the same plan; docs: a "Comments" section under "Schema
     operations" with the MySQL restatement warning; done when: the migration suites of all five SQL
     drivers pass
-- [ ] **T5 — Run-time text in `raw()`** — done when: the branch checks pass
+- [x] **T5 — Run-time text in `raw()`** — done when: the branch checks pass
   - [x] **T5.1 — IR, builder, rendering and render cache** — tier: senior; files: `crates/rupa-core/src/ir/`,
     `crates/rupa-core/src/builder/raw.rs`, `crates/rupa-sql/src/cache/`, `crates/rupa-sql/src/writer/`,
     `crates/rupa-sql/src/lib.rs`, `crates/rupa-sql/tests/cache.rs`, `crates/rupa-sql/tests/dialects.rs`,
@@ -234,3 +234,13 @@ None
   like static SQL by the drivers that implement `execute_bound` (rusqlite, postgres, tokio-postgres): its
   text is fixed at first use, so it takes one entry per dialect. The sqlx and mysql drivers use the
   default `execute_bound`, which runs it like any other statement, so there it is prepared for each run.
+- **T5.1, after review:** `CachedSql` has `keep: Keep` (`Keep::Cached`, `Keep::Once`) instead of
+  `reusable: bool`. Every driver turned the flag into the same two-way choice, so rupa-sql now exports
+  that type.
+- **T5.1, after review:** names chosen at run time are written in backticks on SQLite. SQLite reads a
+  double-quoted name that matches no column as a string, so a misspelled column in a `DELETE` condition
+  deleted every row. `RawPart` is documented as exhaustive on purpose, like `SchemaOp`.
+- **T5, MySQL:** the `mysql` crate has no prepare that bypasses its statement cache, so a run-time
+  statement takes one slot while it runs and can push one entry out of a full cache. The docs say so.
+- **Tidying pass:** this branch also splits the long modules that the reviews of the stack named, in
+  commits of their own that only move code.
