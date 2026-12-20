@@ -17,8 +17,10 @@ use rupa_core::{RowError, SqlType, Value};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::{Arguments as _, Column as _, Row as _, TypeInfo as _};
 
+use crate::backend::BoxDynError;
+use crate::backend::sealed::Sealed;
 use crate::rows::{driver, int};
-use crate::{Backend, BoxDynError, SqlxError, SqlxExecutor, SqlxTx};
+use crate::{Backend, SqlxError, SqlxExecutor, SqlxTx};
 
 #[cfg(feature = "dynamic")]
 pub use pool::PgDriver;
@@ -36,9 +38,9 @@ pub type PgExecutor = SqlxExecutor<sqlx::Postgres>;
 /// A transaction on a [`PgExecutor`].
 pub type PgTx<'t> = SqlxTx<'t, sqlx::Postgres>;
 
-crate::sqlx_lazy!(sqlx::PgConnection, sqlx::postgres::PgRow);
+crate::backend::sqlx_lazy!(sqlx::PgConnection, sqlx::postgres::PgRow);
 
-impl crate::sealed::Sealed for sqlx::Postgres {}
+impl Sealed for sqlx::Postgres {}
 
 impl Backend for sqlx::Postgres {
     type Dialect = rupa_core::Postgres;
@@ -126,7 +128,7 @@ impl Backend for sqlx::Postgres {
         })
     }
 
-    crate::sqlx_io!(sqlx::Postgres);
+    crate::backend::sqlx_io!(sqlx::Postgres);
 
     /// The simple-query protocol runs several statements in one round trip.
     async fn script(conn: &mut sqlx::PgConnection, sql: &str) -> Result<(), SqlxError> {

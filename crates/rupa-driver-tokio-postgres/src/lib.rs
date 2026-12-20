@@ -78,6 +78,8 @@ mod portal;
 pub mod protocol;
 #[doc(hidden)]
 pub mod shared;
+#[cfg(feature = "async")]
+mod statement;
 
 #[cfg(feature = "dynamic")]
 pub use driver::PgDriver;

@@ -21,7 +21,8 @@ use rupa_driver_tokio_postgres::shared::{Param, PgRow};
 use rupa_sql::cursor::{CursorId, server_batch};
 use self_cell::{MutBorrow, self_cell};
 
-use crate::{PgError, PgExecutor, PgTx, query};
+use crate::executor::query;
+use crate::{PgError, PgExecutor, PgTx};
 
 self_cell!(
     /// Rows read from the wire as the caller iterates: `postgres`'s row

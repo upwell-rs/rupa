@@ -22,8 +22,9 @@ use rupa_core::tx::Reading;
 use rupa_sql::CachedSql;
 use rupa_sql::cursor::server_batch;
 
+use crate::executor::arguments;
 use crate::rows::SqlxRow;
-use crate::{Backend, SqlxError, SqlxExecutor, arguments};
+use crate::{Backend, SqlxError, SqlxExecutor};
 
 type Rows<'c, DB> =
     Pin<Box<dyn Stream<Item = Result<<DB as sqlx::Database>::Row, SqlxError>> + Send + 'c>>;

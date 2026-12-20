@@ -18,8 +18,9 @@ use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use self_cell::{MutBorrow, self_cell};
 
+use crate::statement::prepare_once;
 use crate::value::{from_mysql, params};
-use crate::{MySqlError, MySqlExecutor, MySqlTx, prepare_once};
+use crate::{MySqlError, MySqlExecutor, MySqlTx};
 
 /// A result read from the wire, borrowing its connection for `'a`.
 type Results<'a> = QueryResult<'a, 'a, 'a, Binary>;

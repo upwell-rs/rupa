@@ -25,8 +25,10 @@ use rupa_sql::script::{Backslash, Grammar, Script};
 use sqlx::mysql::{MySqlArguments, MySqlRow};
 use sqlx::{Arguments as _, Row as _, TypeInfo as _, ValueRef as _};
 
+use crate::backend::BoxDynError;
+use crate::backend::sealed::Sealed;
 use crate::rows::{driver, int};
-use crate::{Backend, BoxDynError, SqlxError, SqlxExecutor, SqlxTx};
+use crate::{Backend, SqlxError, SqlxExecutor, SqlxTx};
 
 #[cfg(feature = "dynamic")]
 pub use pool::MySqlDriver;
@@ -38,9 +40,9 @@ pub type MySqlExecutor = SqlxExecutor<sqlx::MySql>;
 /// A transaction on a [`MySqlExecutor`].
 pub type MySqlTx<'t> = SqlxTx<'t, sqlx::MySql>;
 
-crate::sqlx_lazy!(sqlx::MySqlConnection, sqlx::mysql::MySqlRow);
+crate::backend::sqlx_lazy!(sqlx::MySqlConnection, sqlx::mysql::MySqlRow);
 
-impl crate::sealed::Sealed for sqlx::MySql {}
+impl Sealed for sqlx::MySql {}
 
 impl Backend for sqlx::MySql {
     type Dialect = rupa_core::MySql;
@@ -90,7 +92,7 @@ impl Backend for sqlx::MySql {
         decode(cell, want, column_type, index)
     }
 
-    crate::sqlx_io!(sqlx::MySql);
+    crate::backend::sqlx_io!(sqlx::MySql);
 
     /// One statement at a time, split as `rupa-driver-mysql` splits it: the
     /// whole script first, without assuming the session's

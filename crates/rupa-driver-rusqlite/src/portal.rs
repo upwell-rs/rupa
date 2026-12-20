@@ -11,13 +11,13 @@ use rupa_core::row::RowCursor;
 use rupa_core::sync::{Portal, begin_snapshot};
 use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
-use rupa_sql::Keep;
 use rusqlite::fallible_streaming_iterator::FallibleStreamingIterator;
-use rusqlite::{CachedStatement, Connection, Rows, Statement as Prepared};
+use rusqlite::{Connection, Rows};
 use self_cell::{MutBorrow, self_cell};
 
+use crate::statement::{Source, prepare, run};
 use crate::value::{Param, from_sql};
-use crate::{SqliteError, SqliteExecutor, SqliteTx, run};
+use crate::{SqliteError, SqliteExecutor, SqliteTx};
 
 self_cell!(
     /// The connection's lock guard, and the running statement that borrows
@@ -49,47 +49,6 @@ self_cell!(
         dependent: Rows,
     }
 );
-
-/// A prepared statement: kept in the connection's cache, or, when its text was
-/// made at run time, prepared for one call or stream alone.
-pub(crate) enum Source<'conn> {
-    Kept(CachedStatement<'conn>),
-    Once(Prepared<'conn>),
-}
-
-impl<'conn> std::ops::Deref for Source<'conn> {
-    type Target = Prepared<'conn>;
-
-    fn deref(&self) -> &Prepared<'conn> {
-        match self {
-            Source::Kept(kept) => kept,
-            Source::Once(once) => once,
-        }
-    }
-}
-
-impl std::ops::DerefMut for Source<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        match self {
-            Source::Kept(kept) => kept,
-            Source::Once(once) => once,
-        }
-    }
-}
-
-/// Prepares `sql`: through the connection's statement cache, or, unless `keep`
-/// is [`Keep::Cached`], for one call or stream alone, finalized when dropped.
-pub(crate) fn prepare<'conn>(
-    conn: &'conn Connection,
-    sql: &str,
-    keep: Keep,
-) -> rusqlite::Result<Source<'conn>> {
-    Ok(if keep.is_cached() {
-        Source::Kept(conn.prepare_cached(sql)?)
-    } else {
-        Source::Once(conn.prepare(sql)?)
-    })
-}
 
 /// A streamed result on a [`SqliteExecutor`], stepped as the caller
 /// iterates: SQLite runs in process, so each row is computed when it is
