@@ -1,6 +1,9 @@
 //! Native row-level security on a real Postgres: policies read the context
 //! that `begin_with_security` applies inside the transaction.
 
+mod common;
+
+use common::Server;
 use rupa::SecurityContext;
 use rupa::TxOptions;
 use rupa::asynchronous::Executor;
@@ -9,9 +12,6 @@ use rupa::asynchronous::{Transaction, Transactional};
 use rupa::prelude::*;
 use rupa::{Database, DbConfig};
 use rupa_driver_tokio_postgres::{PgExecutor, PgPool};
-use testcontainers_modules::postgres::Postgres;
-use testcontainers_modules::testcontainers::ImageExt;
-use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
 /// Policies use `NULLIF(.., '')`: a custom setting set by an earlier
 /// (finished) transaction reads back as `''`, not NULL.
@@ -107,22 +107,11 @@ async fn titles<E: Executor>(e: &E) -> Vec<String> {
 
 #[tokio::test]
 async fn native_row_level_security() {
-    let node = Postgres::default()
-        .with_tag(rupa_conformance::images::postgres())
-        .start()
-        .await
-        .expect("start postgres container");
-    let url = format!(
-        "postgres://postgres:postgres@{}:{}/postgres",
-        node.get_host().await.unwrap(),
-        node.get_host_port_ipv4(5432).await.unwrap()
-    );
-    let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
-        .await
-        .unwrap();
-    tokio::spawn(connection);
+    let server = Server::start().await;
+    let url = server.url.as_str();
+    let client = server.client().await;
     client.batch_execute(DDL).await.unwrap();
-    let pool = PgPool::connect(&DbConfig::new(&url).max_connections(2))
+    let pool = PgPool::connect(&DbConfig::new(url).max_connections(2))
         .await
         .unwrap();
     let db = PgExecutor::new(client);

@@ -1,14 +1,14 @@
 //! Runs the shared conformance suite against a real Postgres in Docker.
 
+mod common;
+
+use common::Server;
 use rupa::Execute as _;
 use rupa::TxError;
 use rupa::asynchronous::TxConnection;
 use rupa::{DbConfig, Registry};
 use rupa_conformance::{Harness, POSTGRES_DDL};
 use rupa_driver_tokio_postgres::{PgDriver, PgError, PgExecutor, PgPool};
-use testcontainers_modules::postgres::Postgres;
-use testcontainers_modules::testcontainers::ImageExt;
-use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
 struct Pg(PgExecutor);
 
@@ -31,28 +31,14 @@ impl Harness for Pg {
 
 #[tokio::test]
 async fn conformance() {
-    let node = Postgres::default()
-        .with_tag(rupa_conformance::images::postgres())
-        .start()
-        .await
-        .expect("start postgres container");
-    let url = format!(
-        "postgres://postgres:postgres@{}:{}/postgres",
-        node.get_host().await.unwrap(),
-        node.get_host_port_ipv4(5432).await.unwrap()
-    );
-    let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
-        .await
-        .expect("connect");
-    tokio::spawn(connection);
+    let server = Server::start().await;
+    let url = server.url.as_str();
+    let client = server.client().await;
     let mut h = Pg(PgExecutor::new(client));
     rupa_conformance::run(&mut h).await;
     rupa_conformance::run_transactions(&mut h).await;
 
-    let (other, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
-        .await
-        .expect("connect");
-    tokio::spawn(connection);
+    let other = server.client().await;
     let other = PgExecutor::new(other);
     rupa_conformance::run_locks(&h.0, &other).await;
     h.reset().await;
@@ -67,22 +53,13 @@ async fn conformance() {
     })
     .await;
 
-    let (victim, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
-        .await
-        .expect("connect");
-    tokio::spawn(connection);
+    let victim = server.client().await;
     rupa_conformance::cancelled_lock(&h.0, PgExecutor::new(victim)).await;
 
-    let (victim, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
-        .await
-        .expect("connect");
-    tokio::spawn(connection);
+    let victim = server.client().await;
     rupa_conformance::cancelled_unlock(PgExecutor::new(victim)).await;
     rupa_conformance::cancelled_tx_control(async || {
-        let (victim, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
-            .await
-            .expect("connect");
-        tokio::spawn(connection);
+        let victim = server.client().await;
         PgExecutor::new(victim)
     })
     .await;
@@ -91,7 +68,7 @@ async fn conformance() {
     lock_timeout_is_restored_exactly(&h.0, &other).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
 
-    let pool = PgPool::connect(&DbConfig::new(&url).max_connections(1))
+    let pool = PgPool::connect(&DbConfig::new(url).max_connections(1))
         .await
         .expect("pool");
     rupa_conformance::dropped_pooled_lock(&pool, &other).await;
@@ -101,7 +78,7 @@ async fn conformance() {
     rupa_conformance::cancelled_pooled_row_lock(&pool, &other).await;
 
     // Again through the registry: a deadpool pool behind a type-erased `Database`.
-    let config = DbConfig::new(&url).max_connections(3);
+    let config = DbConfig::new(url).max_connections(3);
     let db = Registry::new()
         .with(PgDriver)
         .connect(&config)
