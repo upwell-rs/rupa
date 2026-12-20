@@ -31,7 +31,7 @@ use rupa_core::{Capability, DialectId, SqlType};
 
 use crate::RenderError;
 use crate::mysql::json_path_literal;
-use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx};
+use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, quoted};
 
 pub(crate) struct Sqlite;
 
@@ -48,6 +48,13 @@ impl Syntax for Sqlite {
 
     fn placeholder(&self, _n: usize, out: &mut String) {
         out.push('?');
+    }
+
+    /// In backticks: SQLite reads a double-quoted name that matches no column
+    /// as a string, which turns a condition on a misspelled column into a
+    /// comparison of constants.
+    fn quote_run_time_ident(&self, ident: &str, out: &mut String) {
+        quoted(ident, '`', out);
     }
 
     /// SQLite reads the first row of a scalar subquery that yields several.

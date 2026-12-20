@@ -156,7 +156,7 @@ impl Writer<'_> {
         }
 
         self.run_time_text = true;
-        self.ident(name);
+        self.syntax.quote_run_time_ident(name, &mut self.sql);
 
         Ok(())
     }

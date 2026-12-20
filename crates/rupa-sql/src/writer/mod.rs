@@ -24,7 +24,7 @@ use crate::{RenderError, Rendered};
 pub(crate) use ddl::Mode as DdlMode;
 use expr::prec;
 pub(crate) use subquery::single_row;
-pub(crate) use syntax::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql};
+pub(crate) use syntax::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql, quoted};
 
 /// Maximum nesting of DSL lowerings (a lowering may produce further DSL
 /// calls). Rendering past it fails; checksums of DSL calls stop at the same

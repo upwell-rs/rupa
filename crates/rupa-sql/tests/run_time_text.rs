@@ -9,8 +9,7 @@ use rupa_core::dialect::{MySql, Postgres, Sqlite};
 use rupa_core::ir::{
     BinOp, DslCall, DslFnDef, ExprNode, RawPart, RawSql, Statement, Subquery, SubqueryKind,
 };
-use rupa_core::prelude::*;
-use rupa_core::{Dialect, DslError, Value};
+use rupa_core::{Dialect, DslError, ExprOps as _, Query, Value, raw, select};
 use rupa_sql::{CachedSql, RenderCache, RenderError, prepare, render};
 
 const DIALECTS: [&dyn Dialect; 3] = [&Postgres, &MySql, &Sqlite];
@@ -103,7 +102,7 @@ fn a_run_time_name_is_quoted_for_the_dialect() {
         r#"SELECT id FROM "a""b`c'; DROP TABLE users; --""#
     );
     assert_eq!(mysql, r#"SELECT id FROM `a"b``c'; DROP TABLE users; --`"#);
-    assert_eq!(sqlite, postgres);
+    assert_eq!(sqlite, mysql);
 }
 
 #[test]
@@ -172,6 +171,8 @@ fn values_around_run_time_text_keep_their_order() {
         &*mysql.sql,
         "SELECT 1 WHERE 1 = ? AND `b` = ? OR c IS NULL AND d = ?"
     );
+    assert_eq!(sqlite.sql, mysql.sql);
+
     for rendered in [postgres, mysql, sqlite] {
         assert_eq!(
             rendered.params,

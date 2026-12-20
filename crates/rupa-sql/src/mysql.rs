@@ -25,7 +25,7 @@ use rupa_core::SqlType;
 use rupa_core::ir::{IsolationLevel, PathSeg, TxAccess, TxStatement};
 
 use crate::RenderError;
-use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql};
+use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql, quoted};
 
 pub(crate) struct MySql;
 
@@ -83,16 +83,7 @@ impl Syntax for MySql {
     }
 
     fn quote_ident(&self, ident: &str, out: &mut String) {
-        out.push('`');
-        for c in ident.chars() {
-            if c == '`' {
-                out.push('`');
-            }
-
-            out.push(c);
-        }
-
-        out.push('`');
+        quoted(ident, '`', out);
     }
 
     fn cast(&self, inner: &str, ty: SqlType) -> Result<String, RenderError> {
