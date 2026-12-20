@@ -277,7 +277,7 @@ implemented beside each impl (buffered sync and async, streamed, and
      hold a name (`raw().ident(..)`, checked and quoted for the dialect) or
      text (`raw().sql_unchecked(..)`, written as it is) made at run time. A
      statement holding either, at any depth, is rendered on every call and
-     stored nowhere: the result's `CachedSql::reusable` is `false`.
+     stored nowhere: the result's `CachedSql::keep` is `Keep::Once`.
 3. `conn.prepare_cached(&sql)`: rusqlite's own per-connection statement
    LRU. tokio-postgres keeps a `StatementCache` per connection
    (`rupa-driver-tokio-postgres/src/shared.rs`), sqlx and mysql their own.

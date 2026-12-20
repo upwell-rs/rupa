@@ -110,8 +110,8 @@ use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{Dialect, DynPortal, RowError, SqlType, Value};
-use rupa_sql::CachedSql;
 use rupa_sql::cursor::{CursorIds, OpenCursor};
+use rupa_sql::{CachedSql, Keep};
 use sqlx::{Arguments as _, Connection as _};
 
 #[cfg(feature = "dynamic")]
@@ -128,31 +128,7 @@ type BoxDynError = Box<dyn std::error::Error + Send + Sync>;
 
 mod sealed {
     pub trait Sealed {}
-
-    /// Whether a prepared statement stays in the connection's statement cache.
-    #[derive(Debug, Clone, Copy)]
-    pub enum Keep {
-        /// Kept for later calls with the same text.
-        Cached,
-        /// Prepared for one call and dropped after it.
-        Once,
-    }
-
-    impl From<bool> for Keep {
-        /// `CachedSql::reusable` as a choice.
-        fn from(reusable: bool) -> Self {
-            if reusable { Self::Cached } else { Self::Once }
-        }
-    }
-
-    impl From<Keep> for bool {
-        fn from(keep: Keep) -> Self {
-            matches!(keep, Keep::Cached)
-        }
-    }
 }
-
-use sealed::Keep;
 
 /// A sqlx database rupa can drive: [`sqlx::Postgres`], [`sqlx::MySql`] or
 /// [`sqlx::Sqlite`], each behind its cargo feature.
@@ -261,7 +237,7 @@ macro_rules! sqlx_io {
         ) -> impl Future<Output = Result<u64, sqlx::Error>> + Send + 'c {
             async move {
                 let result = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
-                    .persistent(keep.into())
+                    .persistent(keep.is_cached())
                     .execute(&mut *conn)
                     .await?;
                 Ok(result.rows_affected())
@@ -291,7 +267,7 @@ macro_rules! sqlx_io {
         ) -> lazy::Streaming<'_> {
             lazy::Streaming::new(self_cell::MutBorrow::new(conn), |conn| {
                 sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
-                    .persistent(keep.into())
+                    .persistent(keep.is_cached())
                     .fetch(&mut **conn.borrow_mut())
             })
         }
@@ -318,7 +294,8 @@ macro_rules! sqlx_io {
         {
             use futures_util::{StreamExt as _, TryStreamExt as _};
             async move {
-                let query = sqlx::query_with(sqlx::AssertSqlSafe(sql), args).persistent(keep.into());
+                let query = sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
+                    .persistent(keep.is_cached());
                 match limit {
                     None => query.fetch_all(&mut *conn).await,
                     Some(limit) => query.fetch(&mut *conn).take(limit).try_collect().await,
@@ -591,7 +568,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     ) -> Result<Outcome, SqlxError> {
         let args = arguments::<DB>(&rendered.params)?;
         let result = if expect == Expect::Affected {
-            DB::execute(conn, rendered.sql, args, rendered.reusable.into())
+            DB::execute(conn, rendered.sql, args, rendered.keep)
                 .await
                 .map(Outcome::Affected)
         } else {
@@ -599,7 +576,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
                 conn,
                 rendered.sql,
                 args,
-                rendered.reusable.into(),
+                rendered.keep,
                 expect.fetch_limit(),
             )
             .await

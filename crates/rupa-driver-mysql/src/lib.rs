@@ -256,7 +256,7 @@ impl MySqlExecutor {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let params = params(&rendered.params)?;
 
-        if rendered.reusable {
+        if rendered.keep.is_cached() {
             return read(conn, &*rendered.sql, params, expect);
         }
 

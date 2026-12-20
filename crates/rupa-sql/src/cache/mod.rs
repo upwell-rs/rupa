@@ -33,7 +33,7 @@
 //! - Raw SQL with a name or text made at run time, in a subquery too
 //!   ([`RawPart::Ident`], [`RawPart::Unchecked`]): each text would take an
 //!   entry. Drivers don't keep its prepared statement either
-//!   ([`CachedSql::reusable`]).
+//!   ([`Keep::Once`]).
 //!
 //! DSL calls are lowered *before* the shape is taken. So the shape is that of
 //! the SQL actually rendered, even for a function whose lowering depends on
@@ -68,7 +68,7 @@ mod keep;
 mod lower;
 mod shape;
 
-use keep::Keep;
+pub use keep::Keep;
 use lower::lower_statement;
 use shape::Shape;
 
@@ -89,13 +89,9 @@ pub struct CachedSql {
     pub sql: Arc<str>,
     /// The values to bind, in placeholder order.
     pub params: Vec<Value>,
-    /// Whether later calls are likely to send the same text: `false` when it
-    /// holds a name or SQL made at run time
-    /// ([`RawBuilder::ident`](rupa_core::builder::RawBuilder::ident),
-    /// [`RawBuilder::sql_unchecked`](rupa_core::builder::RawBuilder::sql_unchecked)).
-    /// A driver then prepares the statement without keeping it, so such texts
-    /// don't push the others out of its statement cache.
-    pub reusable: bool,
+    /// Whether a driver keeps the statement it prepares from the text:
+    /// [`Keep::Once`] when the text was made at run time.
+    pub keep: Keep,
 }
 
 /// Counters of a [`RenderCache`], since it was created or [`cleared`](RenderCache::clear).
@@ -252,7 +248,7 @@ impl RenderCache {
             return Ok(CachedSql {
                 sql: entry.sql.clone(),
                 params,
-                reusable: true,
+                keep: Keep::Cached,
             });
         }
 
@@ -277,10 +273,11 @@ impl RenderCache {
             plan,
         });
         lock(shard).insert(hash, entry);
+
         Ok(CachedSql {
             sql,
             params: rendered.params,
-            reusable: true,
+            keep: Keep::Cached,
         })
     }
 
@@ -290,14 +287,8 @@ impl RenderCache {
         statement: &Statement,
         dialect: &dyn Dialect,
     ) -> Result<CachedSql, RenderError> {
-        let (rendered, run_time_text) =
-            Writer::new(dialect, syntax_for(dialect)?).statement_with_origin(statement)?;
-
-        let keep = if run_time_text {
-            Keep::Once
-        } else {
-            Keep::Cached
-        };
+        let (rendered, keep) =
+            Writer::new(dialect, syntax_for(dialect)?).statement_with_keep(statement)?;
 
         Ok(self.bypass(rendered, keep))
     }
@@ -307,7 +298,7 @@ impl RenderCache {
         CachedSql {
             sql: rendered.sql.into(),
             params: rendered.params,
-            reusable: keep.reusable(),
+            keep,
         }
     }
 }

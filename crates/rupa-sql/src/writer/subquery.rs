@@ -6,7 +6,7 @@ use rupa_core::ir::{
     SubqueryKind, TableRef,
 };
 
-use crate::{RenderError, SubqueryRefusal};
+use crate::{Keep, RenderError, SubqueryRefusal};
 
 use super::Writer;
 use super::expr::prec;
@@ -137,7 +137,7 @@ impl Writer<'_> {
                 RawPart::Sql(s) => self.sql.push_str(s),
                 RawPart::Ident(name) => self.run_time_ident(name)?,
                 RawPart::Unchecked(text) => {
-                    self.run_time_text = true;
+                    self.keep = Keep::Once;
                     self.sql.push_str(text);
                 }
                 RawPart::Value(v) => self.param(v),
@@ -155,7 +155,7 @@ impl Writer<'_> {
             return Err(RenderError::InvalidIdentifier(name.to_owned()));
         }
 
-        self.run_time_text = true;
+        self.keep = Keep::Once;
         self.syntax.quote_run_time_ident(name, &mut self.sql);
 
         Ok(())

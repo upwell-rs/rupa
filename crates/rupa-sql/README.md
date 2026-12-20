@@ -10,9 +10,9 @@ to raw SQL at run time.
 ## Usage
 
 Drivers call `render_cached(statement, dialect)` and send the SQL with its
-parameters; `render_tx` renders transaction control. When the result's
-`reusable` is `false`, its text was made at run time: prepare it without keeping
-the statement.
+parameters; `render_tx` renders transaction control. When the result's `keep` is
+`Keep::Once`, its text was made at run time: prepare it without keeping the
+statement.
 
 Upserts render as `ON CONFLICT .. DO UPDATE SET c = EXCLUDED.c` on
 PostgreSQL and SQLite. On MySQL (8.0.19+, the minimum) they use the row-alias form,

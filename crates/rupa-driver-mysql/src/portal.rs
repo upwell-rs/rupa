@@ -215,7 +215,7 @@ impl Portal for MySqlExecutor {
         let rows = Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
             let Held { conn, once } = held.borrow_mut();
 
-            if rendered.reusable {
+            if rendered.keep.is_cached() {
                 return conn.exec_iter(&*rendered.sql, params);
             }
 

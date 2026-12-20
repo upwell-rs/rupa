@@ -15,8 +15,8 @@ use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, DynPortal, Postgres};
-use rupa_sql::CachedSql;
 use rupa_sql::cursor::{CursorIds, OpenCursor};
+use rupa_sql::{CachedSql, Keep};
 
 use crate::shared::{Param, ParamRef, PgError, PgRows, StatementCache, lock_timed_out};
 
@@ -43,22 +43,6 @@ pub struct PgExecutor {
     pub(crate) statements: StatementCache,
     #[cfg(feature = "migrations")]
     pub(crate) migration: rupa_migrate::protocol::postgres::State,
-}
-
-/// Whether a prepared statement stays in the statement cache.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Keep {
-    /// Kept for later calls with the same text.
-    Cached,
-    /// Prepared for one call and dropped after it.
-    Once,
-}
-
-impl From<bool> for Keep {
-    /// `CachedSql::reusable` as a choice.
-    fn from(reusable: bool) -> Self {
-        if reusable { Self::Cached } else { Self::Once }
-    }
 }
 
 impl PgExecutor {
@@ -115,7 +99,7 @@ impl PgExecutor {
         sql: &Arc<str>,
         keep: Keep,
     ) -> Result<tokio_postgres::Statement, PgError> {
-        if matches!(keep, Keep::Once) {
+        if !keep.is_cached() {
             return Ok(self.client.prepare(sql).await?);
         }
 
@@ -141,9 +125,7 @@ impl PgExecutor {
 
         self.clean_owed().await?;
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self
-            .prepare(&rendered.sql, rendered.reusable.into())
-            .await?;
+        let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let sending = self.locks.before(statement);
         // A timed lock wait that ran out is an answer, not a failure: the
@@ -221,9 +203,7 @@ impl PgExecutor {
         rendered: CachedSql,
         expect: Expect,
     ) -> Result<Outcome, PgError> {
-        let prepared = self
-            .prepare(&rendered.sql, rendered.reusable.into())
-            .await?;
+        let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let result = self.query(&prepared, &params, expect).await;
 

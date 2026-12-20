@@ -10,7 +10,7 @@ use rupa_core::ir::{
     BinOp, DslCall, DslFnDef, ExprNode, RawPart, RawSql, Statement, Subquery, SubqueryKind,
 };
 use rupa_core::{Dialect, DslError, ExprOps as _, Query, Value, raw, select};
-use rupa_sql::{CachedSql, RenderCache, RenderError, prepare, render};
+use rupa_sql::{CachedSql, Keep, RenderCache, RenderError, prepare, render};
 
 const DIALECTS: [&dyn Dialect; 3] = [&Postgres, &MySql, &Sqlite];
 
@@ -211,7 +211,7 @@ fn run_time_text_is_never_cached() {
             for n in 0..100 {
                 let rendered = cached(&cache, &statement(format!("t{n}")), dialect);
 
-                assert!(!rendered.reusable, "{case}");
+                assert_eq!(rendered.keep, Keep::Once, "{case}");
             }
 
             let after = cache.stats();
@@ -224,13 +224,13 @@ fn run_time_text_is_never_cached() {
 }
 
 #[test]
-fn run_time_text_is_not_reusable_with_the_cache_off() {
+fn run_time_text_is_not_kept_with_the_cache_off() {
     let cache = RenderCache::new(0);
     let fixed = select::<User>().all().into_statement();
     let run_time = beside_dsl(nested("t".to_owned()), &KEEP);
 
-    assert!(cached(&cache, &fixed, &Postgres).reusable);
-    assert!(!cached(&cache, &run_time, &Postgres).reusable);
+    assert_eq!(cached(&cache, &fixed, &Postgres).keep, Keep::Cached);
+    assert_eq!(cached(&cache, &run_time, &Postgres).keep, Keep::Once);
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn static_raw_sql_is_still_cached() {
     let second = cached(&cache, &statement(2), &Postgres);
     let stats = cache.stats();
 
-    assert!(first.reusable && second.reusable);
+    assert_eq!([first.keep, second.keep], [Keep::Cached; 2]);
     assert_eq!(second.params, [Value::I64(2)]);
     assert_eq!((stats.hits, stats.misses, stats.bypassed), (1, 1, 0));
     assert_eq!(stats.entries, 1);

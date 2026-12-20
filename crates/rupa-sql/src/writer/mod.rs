@@ -19,7 +19,7 @@ use rupa_core::ir::{
 };
 use rupa_core::{Capability, Dialect, SecurityContext, SourceError};
 
-use crate::{RenderError, Rendered};
+use crate::{Keep, RenderError, Rendered};
 
 pub(crate) use ddl::Mode as DdlMode;
 use expr::prec;
@@ -76,8 +76,8 @@ pub(crate) struct Writer<'a> {
     /// dialect doesn't read determined columns as they are: the columns to
     /// write as `MIN(..)`.
     determined: Vec<ColumnRef>,
-    /// Whether the SQL holds text made at run time, at any depth.
-    run_time_text: bool,
+    /// [`Keep::Once`] once the SQL holds text made at run time, at any depth.
+    keep: Keep,
 }
 
 /// What rendering a statement yields.
@@ -87,8 +87,8 @@ struct Output {
     sources: Vec<*const Value>,
     /// [`Writer::bindings`], when preparing.
     bindings: Vec<Binding>,
-    /// [`Writer::run_time_text`].
-    run_time_text: bool,
+    /// [`Writer::keep`].
+    keep: Keep,
 }
 
 /// The column rendering of a statement a subquery is nested in.
@@ -127,7 +127,7 @@ impl<'a> Writer<'a> {
             excluded: None,
             existing: None,
             determined: Vec::new(),
-            run_time_text: false,
+            keep: Keep::Cached,
         }
     }
 
@@ -135,16 +135,17 @@ impl<'a> Writer<'a> {
         self.render(stmt).map(|output| output.rendered)
     }
 
-    /// Renders `stmt`, also returning whether its SQL holds text made at run
-    /// time ([`RawPart::Ident`](rupa_core::ir::RawPart::Ident),
+    /// Renders `stmt`, also returning whether to keep the statement prepared
+    /// from it: [`Keep::Once`] when its SQL holds text made at run time
+    /// ([`RawPart::Ident`](rupa_core::ir::RawPart::Ident),
     /// [`RawPart::Unchecked`](rupa_core::ir::RawPart::Unchecked)), in a
     /// subquery or the result of a lowering too.
-    pub(crate) fn statement_with_origin(
+    pub(crate) fn statement_with_keep(
         self,
         stmt: &Statement,
-    ) -> Result<(Rendered, bool), RenderError> {
+    ) -> Result<(Rendered, Keep), RenderError> {
         self.render(stmt)
-            .map(|output| (output.rendered, output.run_time_text))
+            .map(|output| (output.rendered, output.keep))
     }
 
     /// Renders `stmt`, also returning the address of the IR value behind each
@@ -222,7 +223,7 @@ impl<'a> Writer<'a> {
             },
             sources: self.sources.unwrap_or_default(),
             bindings: self.bindings.unwrap_or_default(),
-            run_time_text: self.run_time_text,
+            keep: self.keep,
         })
     }
 

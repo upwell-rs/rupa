@@ -200,7 +200,7 @@ impl PgExecutor {
         expect: Expect,
     ) -> Result<Outcome, PgError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self.prepare(client, &rendered.sql, rendered.reusable.into())?;
+        let prepared = self.prepare(client, &rendered.sql, rendered.keep)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let result = query(client, &prepared, &params, expect);
 
@@ -280,7 +280,7 @@ impl Portal for PgExecutor {
         self.clean_on(&mut client)?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let prepared = self.prepare(&mut client, &rendered.sql, rendered.reusable.into())?;
+        let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
         let params = &rendered.params;
         let rows = match server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open()) {
             None => self.lazy(client, &prepared, params).map(Rows::Lazy),

@@ -113,6 +113,7 @@ use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
+use rupa_sql::Keep;
 use rusqlite::types::Value as SqlValue;
 
 #[cfg(feature = "dynamic")]
@@ -121,6 +122,7 @@ pub use error::{ForeignKeysUnchanged, SqliteError};
 #[cfg(feature = "pool")]
 pub use pool::{OpenMode, SqliteConn, SqliteManager, SqlitePool, SqlitePoolTx, SqliteTarget};
 pub use portal::SqliteCursor;
+use portal::prepare;
 use value::{Param, ParamRef, SqliteRows};
 
 /// Prepared statements cached per connection.
@@ -269,7 +271,7 @@ impl SqliteExecutor {
         run(
             &conn,
             &rendered.sql,
-            rendered.reusable.into(),
+            rendered.keep,
             rendered.params.iter().map(Param),
             expect,
         )
@@ -306,27 +308,9 @@ impl SqliteExecutor {
     }
 }
 
-/// Whether a prepared statement stays in the statement cache.
-#[derive(Debug, Clone, Copy)]
-enum Keep {
-    /// Kept for later calls with the same text.
-    Cached,
-    /// Prepared for one call and dropped after it.
-    Once,
-}
-
-impl From<bool> for Keep {
-    /// `CachedSql::reusable` as a choice.
-    fn from(reusable: bool) -> Self {
-        if reusable { Self::Cached } else { Self::Once }
-    }
-}
-
 /// Runs `sql` with `params` on `conn` and buffers what `expect` asks for.
 ///
-/// A `Keep::Cached` statement is prepared through the statement cache. One that
-/// is `Keep::Once`, because its text was made at run time, is prepared for this call
-/// alone and finalized after it.
+/// A `Keep::Once` statement is finalized after the call.
 fn run<P: rusqlite::ToSql>(
     conn: &rusqlite::Connection,
     sql: &str,
@@ -334,18 +318,9 @@ fn run<P: rusqlite::ToSql>(
     params: impl IntoIterator<Item = P>,
     expect: Expect,
 ) -> Result<Outcome, SqliteError> {
-    match keep {
-        Keep::Cached => {
-            let mut stmt = conn.prepare_cached(sql)?;
+    let mut stmt = prepare(conn, sql, keep)?;
 
-            read(&mut stmt, params, expect)
-        }
-        Keep::Once => {
-            let mut stmt = conn.prepare(sql)?;
-
-            read(&mut stmt, params, expect)
-        }
-    }
+    read(&mut stmt, params, expect)
 }
 
 /// Runs the prepared `stmt` with `params` and buffers what `expect` asks for.

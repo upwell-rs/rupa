@@ -39,7 +39,7 @@ pub mod script;
 mod sqlite;
 mod writer;
 
-pub use cache::{CacheStats, CachedSql, RenderCache, render_cache, render_cached};
+pub use cache::{CacheStats, CachedSql, Keep, RenderCache, render_cache, render_cached};
 pub use ddl::{ConstraintChange, ExprRefusal, IndexRefusal, SchemaError, render_schema};
 pub use writer::MAX_LOWERING_DEPTH;
 

@@ -89,6 +89,7 @@ use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, DynPortal, Postgres};
 use rupa_driver_tokio_postgres::shared::{Param, ParamRef, PgRows, lock_timed_out};
+use rupa_sql::Keep;
 use rupa_sql::cursor::CursorIds;
 
 #[cfg(feature = "dynamic")]
@@ -120,22 +121,6 @@ pub struct PgExecutor {
     statements: StatementCache,
     #[cfg(feature = "migrations")]
     migration: rupa_migrate::protocol::postgres::State,
-}
-
-/// Whether a prepared statement stays in the statement cache.
-#[derive(Debug, Clone, Copy)]
-enum Keep {
-    /// Kept for later calls with the same text.
-    Cached,
-    /// Prepared for one call and dropped after it.
-    Once,
-}
-
-impl From<bool> for Keep {
-    /// `CachedSql::reusable` as a choice.
-    fn from(reusable: bool) -> Self {
-        if reusable { Self::Cached } else { Self::Once }
-    }
 }
 
 impl PgExecutor {
@@ -224,7 +209,7 @@ impl PgExecutor {
         sql: &Arc<str>,
         keep: Keep,
     ) -> Result<postgres::Statement, PgError> {
-        if matches!(keep, Keep::Once) {
+        if !keep.is_cached() {
             return Ok(client.prepare(sql)?);
         }
 
@@ -249,7 +234,7 @@ impl PgExecutor {
         self.clean_on(&mut client)?;
 
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self.prepare(&mut client, &rendered.sql, rendered.reusable.into())?;
+        let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         // A timed lock wait that ran out is an answer, not a failure: the
         // statement is fine, so it stays cached.

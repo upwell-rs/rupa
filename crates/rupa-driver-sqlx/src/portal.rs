@@ -269,10 +269,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let args = arguments::<DB>(&rendered.params)?;
 
-        Ok(
-            DB::lazy(conn, rendered.sql, args, rendered.reusable.into())
-                .map_err(|e| self.failed(e)),
-        )
+        Ok(DB::lazy(conn, rendered.sql, args, rendered.keep).map_err(|e| self.failed(e)))
     }
 
     /// Rows fetched `size` at a time through a server-side cursor, which
