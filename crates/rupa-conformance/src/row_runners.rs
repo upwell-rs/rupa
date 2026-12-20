@@ -5,54 +5,81 @@ use rupa::asynchronous::Transactional;
 
 use crate::{Harness, SyncHarness, rows};
 
+/// Runs one case of the module `[$($module)::+]` on a freshly reset
+/// harness, printing its name first. `$await` is `[.await]` for the async
+/// mode and `[]` for the sync one.
+macro_rules! run_one {
+    ($h:ident, [$($await:tt)*], [$($module:ident)::+], $case:ident) => {
+        $h.reset()$($await)*;
+        eprintln!("conformance {}", stringify!($case));
+        $($module)::+::$case($h.exec())$($await)*;
+    };
+}
+
+/// Runs each of the cases with [`run_one!`].
+macro_rules! run_each {
+    ($h:ident, $await:tt, $module:tt, $($case:ident),* $(,)?) => {$(
+        run_one!($h, $await, $module, $case);
+    )*};
+}
+
+/// The streamed-result cases (`rows_*`) of `rows::$mode`, in run order.
+macro_rules! rows_cases {
+    ($h:ident, [$($await:tt)*], $mode:ident) => {
+        run_each!(
+            $h,
+            [$($await)*],
+            [rows::$mode],
+            rows_read_every_row_in_order,
+            rows_in_batches,
+            rows_of_an_empty_result,
+            rows_make_the_executor_busy,
+            rows_dropped_early_free_the_executor,
+            rows_in_a_transaction,
+            rows_in_batches_in_a_transaction,
+            rows_through_a_repository,
+            rows_make_the_repository_busy,
+            rows_through_a_borrowed_transaction,
+        );
+        run_each!(
+            $h,
+            [$($await)*],
+            [rows::loaded::$mode],
+            rows_load_every_level,
+            rows_load_dropped_early_free_the_executor,
+            rows_load_in_a_transaction,
+            rows_load_through_a_repository,
+        );
+    };
+}
+
+/// The run-time text cases of `rows::run_time_text::$mode`, in run order.
+macro_rules! run_time_text_cases {
+    ($h:ident, [$($await:tt)*], $mode:ident) => {
+        run_each!(
+            $h,
+            [$($await)*],
+            [rows::run_time_text::$mode],
+            rows_of_run_time_text,
+            rows_of_run_time_text_in_a_transaction,
+        );
+    };
+}
+
 /// Runs the streamed-result cases (`rows_*`) on an async executor.
 pub async fn run_rows<H: Harness>(h: &mut H)
 where
     H::Exec: rupa::asynchronous::Portal + Transactional,
     for<'e> <H::Exec as Transactional>::Tx<'e>: rupa::asynchronous::Portal,
 {
-    macro_rules! cases {
-        ($($case:ident),* $(,)?) => {$(
-            h.reset().await;
-            eprintln!("conformance {}", stringify!($case));
-            rows::asynchronous::$case(h.exec()).await;
-        )*};
-    }
-    cases!(
-        rows_read_every_row_in_order,
-        rows_in_batches,
-        rows_of_an_empty_result,
-        rows_make_the_executor_busy,
-        rows_dropped_early_free_the_executor,
-        rows_in_a_transaction,
-        rows_in_batches_in_a_transaction,
-        rows_through_a_repository,
-        rows_make_the_repository_busy,
-        rows_through_a_borrowed_transaction,
+    rows_cases!(h, [.await], asynchronous);
+    run_each!(
+        h,
+        [.await],
+        [rows::opened],
+        rows_opened_by_awaiting,
+        rows_opened_fail_to_open_when_busy,
     );
-
-    macro_rules! loaded {
-        ($($case:ident),* $(,)?) => {$(
-            h.reset().await;
-            eprintln!("conformance {}", stringify!($case));
-            rows::loaded::asynchronous::$case(h.exec()).await;
-        )*};
-    }
-    loaded!(
-        rows_load_every_level,
-        rows_load_dropped_early_free_the_executor,
-        rows_load_in_a_transaction,
-        rows_load_through_a_repository,
-    );
-
-    macro_rules! opened {
-        ($($case:ident),* $(,)?) => {$(
-            h.reset().await;
-            eprintln!("conformance {}", stringify!($case));
-            rows::opened::$case(h.exec()).await;
-        )*};
-    }
-    opened!(rows_opened_by_awaiting, rows_opened_fail_to_open_when_busy);
 }
 
 /// Runs the streamed-result cases (`rows_*`) on a sync executor.
@@ -60,48 +87,14 @@ pub fn run_rows_sync<H: SyncHarness>(h: &mut H)
 where
     for<'e> <H::Exec as rupa::sync::Transactional>::Tx<'e>: rupa::sync::Portal,
 {
-    macro_rules! cases {
-        ($($case:ident),* $(,)?) => {$(
-            h.reset();
-            eprintln!("conformance {}", stringify!($case));
-            rows::sync::$case(h.exec());
-        )*};
-    }
-    cases!(
-        rows_read_every_row_in_order,
-        rows_in_batches,
-        rows_of_an_empty_result,
-        rows_make_the_executor_busy,
-        rows_dropped_early_free_the_executor,
-        rows_in_a_transaction,
-        rows_in_batches_in_a_transaction,
-        rows_through_a_repository,
-        rows_make_the_repository_busy,
-        rows_through_a_borrowed_transaction,
+    rows_cases!(h, [], sync);
+    run_each!(
+        h,
+        [],
+        [rows::opened::sync],
+        rows_opened_when_called,
+        rows_opened_fail_to_open_when_busy,
     );
-
-    macro_rules! loaded {
-        ($($case:ident),* $(,)?) => {$(
-            h.reset();
-            eprintln!("conformance {}", stringify!($case));
-            rows::loaded::sync::$case(h.exec());
-        )*};
-    }
-    loaded!(
-        rows_load_every_level,
-        rows_load_dropped_early_free_the_executor,
-        rows_load_in_a_transaction,
-        rows_load_through_a_repository,
-    );
-
-    macro_rules! opened {
-        ($($case:ident),* $(,)?) => {$(
-            h.reset();
-            eprintln!("conformance {}", stringify!($case));
-            rows::opened::sync::$case(h.exec());
-        )*};
-    }
-    opened!(rows_opened_when_called, rows_opened_fail_to_open_when_busy);
 }
 
 /// Runs the run-time text cases ([`rows::run_time_text`]) on an async SQL
@@ -111,17 +104,7 @@ where
     H::Exec: rupa::asynchronous::Portal + Transactional,
     for<'e> <H::Exec as Transactional>::Tx<'e>: rupa::asynchronous::Portal,
 {
-    macro_rules! cases {
-        ($($case:ident),* $(,)?) => {$(
-            h.reset().await;
-            eprintln!("conformance {}", stringify!($case));
-            rows::run_time_text::asynchronous::$case(h.exec()).await;
-        )*};
-    }
-    cases!(
-        rows_of_run_time_text,
-        rows_of_run_time_text_in_a_transaction,
-    );
+    run_time_text_cases!(h, [.await], asynchronous);
 }
 
 /// [`run_run_time_text`] on a sync SQL executor.
@@ -129,17 +112,7 @@ pub fn run_run_time_text_sync<H: SyncHarness>(h: &mut H)
 where
     for<'e> <H::Exec as rupa::sync::Transactional>::Tx<'e>: rupa::sync::Portal,
 {
-    macro_rules! cases {
-        ($($case:ident),* $(,)?) => {$(
-            h.reset();
-            eprintln!("conformance {}", stringify!($case));
-            rows::run_time_text::sync::$case(h.exec());
-        )*};
-    }
-    cases!(
-        rows_of_run_time_text,
-        rows_of_run_time_text_in_a_transaction,
-    );
+    run_time_text_cases!(h, [], sync);
 }
 
 /// Runs the streamed-result cases that need no transaction on async pools.
