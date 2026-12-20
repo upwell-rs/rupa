@@ -19,7 +19,7 @@ use rupa_core::{RowError, SqlType, Value};
 use self_cell::{MutBorrow, self_cell};
 
 use crate::value::{from_mysql, params};
-use crate::{MySqlError, MySqlExecutor, MySqlTx};
+use crate::{MySqlError, MySqlExecutor, MySqlTx, prepare_once};
 
 /// A result read from the wire, borrowing its connection for `'a`.
 type Results<'a> = QueryResult<'a, 'a, 'a, Binary>;
@@ -219,7 +219,7 @@ impl Portal for MySqlExecutor {
                 return conn.exec_iter(&*rendered.sql, params);
             }
 
-            let prepared = once.insert(conn.prep(&*rendered.sql)?);
+            let prepared = once.insert(prepare_once(conn, &rendered.sql)?);
 
             conn.exec_iter(&*prepared, params)
         })?;

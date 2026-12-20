@@ -232,7 +232,8 @@ impl MySqlExecutor {
     /// `exec*` prepares through the connection's statement cache. A
     /// statement whose text was made at run time (`raw().ident(..)`,
     /// `raw().sql_unchecked(..)`) is prepared for the call, run, and closed
-    /// on the server, also after an error.
+    /// on the server, also after an error. It takes a slot of that cache
+    /// while it runs ([`prepare_once`]).
     ///
     /// Dropping the iterator drains the remaining rows.
     fn dispatch(&self, statement: &Statement, expect: Expect) -> Result<Outcome, MySqlError> {
@@ -265,23 +266,32 @@ impl MySqlExecutor {
     }
 }
 
-/// Runs `body` with `sql` prepared for this call alone, and closes it on the
-/// server afterwards instead of leaving it in the connection's statement
-/// cache. `body` fails first: a failed close is reported only when `body`
-/// succeeded.
+/// Prepares `sql` for one call, whose caller closes it on the server
+/// afterwards instead of leaving it in the connection's statement cache.
+///
+/// The `mysql` crate has no prepare that bypasses that cache: the statement
+/// takes a slot of it until it is closed, so with a full cache the least
+/// recently used statement is closed to make room, and prepared again when it
+/// is next needed.
+fn prepare_once(conn: &mut mysql::Conn, sql: &str) -> Result<mysql::Statement, mysql::Error> {
+    conn.prep(sql)
+}
+
+/// Runs `body` with `sql` prepared for this call alone ([`prepare_once`]).
+///
+/// A failed close is ignored: `COM_STMT_CLOSE` has no reply, so the next
+/// statement on the broken connection reports the failure, and reporting it
+/// here would make a caller repeat a write that happened.
 fn once<T>(
     conn: &mut mysql::Conn,
     sql: &str,
     body: impl FnOnce(&mut mysql::Conn, &mysql::Statement) -> Result<T, MySqlError>,
 ) -> Result<T, MySqlError> {
-    let prepared = conn.prep(sql)?;
+    let prepared = prepare_once(conn, sql)?;
     let result = body(conn, &prepared);
-    let closed = conn.close(prepared);
-    let value = result?;
+    let _ = conn.close(prepared);
 
-    closed?;
-
-    Ok(value)
+    result
 }
 
 /// Runs `statement` on `conn` and buffers what `expect` asks for.
