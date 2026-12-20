@@ -4,28 +4,12 @@
 //! or are streamed and dropped early. Static statements stay in the
 //! statement cache.
 
-use std::thread;
-use std::time::Duration;
+mod common;
 
+use common::{Count, Server};
 use mysql::prelude::Queryable;
-use rupa::core::{ResultError, Row, SqlType, Value};
-use rupa::prelude::*;
+use rupa::{Execute as _, Query, raw};
 use rupa_driver_mysql::MySqlExecutor;
-use testcontainers_modules::mysql::Mysql;
-use testcontainers_modules::testcontainers::runners::SyncRunner;
-
-/// The one integer column of a row.
-#[derive(Debug, PartialEq)]
-struct Count(i64);
-
-impl FromRow for Count {
-    fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
-        match row.get(0, SqlType::I64)? {
-            Value::I64(n) => Ok(Count(n)),
-            _ => Err(ResultError::ShapeMismatch),
-        }
-    }
-}
 
 const OPEN_STATEMENTS: &str = "SELECT COUNT(*) FROM performance_schema.prepared_statements_instances \
      WHERE OWNER_THREAD_ID = (SELECT THREAD_ID FROM performance_schema.threads \
@@ -49,12 +33,7 @@ fn notes() -> Query<Vec<Count>> {
 }
 
 fn streamed_notes() -> Query<impl Iterator<Item = Count>> {
-    raw()
-        .sql("SELECT id FROM ")
-        .ident("notes")
-        .sql_unchecked(" ORDER BY id")
-        .rows::<Vec<Count>>()
-        .streamed()
+    notes().streamed()
 }
 
 /// A static statement is kept by the statement cache, which is what the
@@ -130,19 +109,8 @@ fn a_streamed_run_time_statement_is_closed(exec: &mut MySqlExecutor) {
 
 #[test]
 fn run_time_statements() {
-    let node = Mysql::default().start().expect("start mysql container");
-    let url = format!(
-        "mysql://root@127.0.0.1:{}/test",
-        node.get_host_port_ipv4(3306).expect("port")
-    );
-    let opts = mysql::Opts::from_url(&url).expect("url");
-    let mut exec = (0..60)
-        .find_map(|_| {
-            MySqlExecutor::connect(opts.clone())
-                .inspect_err(|_| thread::sleep(Duration::from_millis(500)))
-                .ok()
-        })
-        .expect("connect");
+    let server = Server::start();
+    let mut exec = server.connect();
 
     exec.script("CREATE TABLE notes (id INT PRIMARY KEY); INSERT INTO notes VALUES (1), (2), (3)")
         .expect("schema");
