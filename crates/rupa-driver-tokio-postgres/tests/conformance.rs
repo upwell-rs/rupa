@@ -85,7 +85,7 @@ async fn conformance() {
         .await
         .expect("pool");
     rupa_conformance::run_database(&db, POSTGRES_DDL).await;
-    dirty_connections_are_cleaned_on_return(&url).await;
+    dirty_connections_are_cleaned_on_return(url).await;
 }
 
 /// A pooled connection whose transaction was dropped goes back dirty; the
