@@ -1,6 +1,9 @@
 //! The conformance suite against a real MySQL 8 in Docker: on one executor,
 //! then through the registry's pooled `Database`.
 
+mod common;
+
+use common::MySqlServer;
 use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::prelude::*;
 use rupa::{DbConfig, MySqlOptions, Registry};
@@ -8,9 +11,6 @@ use rupa_conformance::scripts::{MYSQL_SCRIPT, REFUSED_MYSQL_SCRIPTS, check_scrip
 use rupa_conformance::{Harness, MYSQL_DDL, NewSetting, Setting};
 use rupa_driver_sqlx::SqlxError;
 use rupa_driver_sqlx::mysql::{MySqlDriver, MySqlExecutor, MySqlPool};
-use testcontainers_modules::mysql::Mysql;
-use testcontainers_modules::testcontainers::ImageExt;
-use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
 struct My(MySqlExecutor);
 
@@ -28,32 +28,13 @@ impl Harness for My {
 
 #[tokio::test]
 async fn conformance() {
-    let node = Mysql::default()
-        .with_tag(rupa_conformance::images::mysql())
-        .start()
-        .await
-        .expect("start mysql container");
-    let url = format!(
-        "mysql://root@127.0.0.1:{}/test",
-        node.get_host_port_ipv4(3306).await.unwrap()
-    );
-    // MySQL restarts once during initialization; retry until it accepts.
-    let mut exec = None;
-    for _ in 0..60 {
-        match MySqlExecutor::connect(&url).await {
-            Ok(e) => {
-                exec = Some(e);
-                break;
-            }
-            Err(_) => tokio::time::sleep(std::time::Duration::from_millis(500)).await,
-        }
-    }
-
-    let mut h = My(exec.expect("connect"));
+    let server = MySqlServer::start().await;
+    let url = server.url.as_str();
+    let mut h = My(server.connect().await);
     rupa_conformance::run(&mut h).await;
     rupa_conformance::run_transactions(&mut h).await;
 
-    let other = MySqlExecutor::connect(&url).await.expect("connect");
+    let other = server.connect().await;
     rupa_conformance::run_locks(&h.0, &other).await;
     h.reset().await;
     rupa_conformance::loads_read_one_snapshot(&h.0, &other).await;
@@ -75,22 +56,19 @@ async fn conformance() {
     })
     .await;
 
-    let victim = MySqlExecutor::connect(&url).await.expect("connect");
+    let victim = server.connect().await;
     rupa_conformance::cancelled_lock(&h.0, victim).await;
 
-    let victim = MySqlExecutor::connect(&url).await.expect("connect");
+    let victim = server.connect().await;
     rupa_conformance::cancelled_unlock(victim).await;
-    rupa_conformance::cancelled_tx_control(async || {
-        MySqlExecutor::connect(&url).await.expect("connect")
-    })
-    .await;
+    rupa_conformance::cancelled_tx_control(async || server.connect().await).await;
     h.reset().await;
     rupa_conformance::concurrent_owed_rollback(&h.0).await;
     scripts_split_like_the_mysql_client(&h.0).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
     unchanged_rows_count_as_found(&h.0).await;
 
-    let pool = MySqlPool::connect(&DbConfig::new(&url).max_connections(1))
+    let pool = MySqlPool::connect(&DbConfig::new(url).max_connections(1))
         .await
         .expect("pool");
     rupa_conformance::dropped_pooled_lock(&pool, &other).await;
@@ -99,7 +77,7 @@ async fn conformance() {
     rupa_conformance::cancelled_pooled_begin(&pool).await;
     rupa_conformance::cancelled_pooled_row_lock(&pool, &other).await;
 
-    let config = DbConfig::new(&url)
+    let config = DbConfig::new(url)
         .max_connections(3)
         .driver(rupa::DriverConfig::SqlxMySql(MySqlOptions {
             statement_cache_size: Some(64),
