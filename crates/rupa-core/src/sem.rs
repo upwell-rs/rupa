@@ -4,11 +4,21 @@
 #[cfg(test)]
 mod tests;
 
+/// A `LIKE` pattern that Postgres refuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+#[must_use]
+pub enum LikeError {
+    /// The pattern ends with the escape character `\`.
+    #[error("LIKE pattern must not end with escape character")]
+    TrailingEscape,
+}
+
 /// Postgres `LIKE`: `%` any run, `_` one character, `\` escapes the next one.
 /// Case-sensitive; callers lowercase both sides for `ILIKE`.
 ///
 /// Iterative wildcard matching with backtracking to the last `%`.
-pub fn like(s: &str, pattern: &str) -> Result<bool, String> {
+pub fn like(s: &str, pattern: &str) -> Result<bool, LikeError> {
     enum Tok {
         Any,
         One,
@@ -20,11 +30,7 @@ pub fn like(s: &str, pattern: &str) -> Result<bool, String> {
         toks.push(match c {
             '%' => Tok::Any,
             '_' => Tok::One,
-            '\\' => Tok::Lit(
-                chars
-                    .next()
-                    .ok_or_else(|| "LIKE pattern must not end with escape character".to_string())?,
-            ),
+            '\\' => Tok::Lit(chars.next().ok_or(LikeError::TrailingEscape)?),
             c => Tok::Lit(c),
         });
     }

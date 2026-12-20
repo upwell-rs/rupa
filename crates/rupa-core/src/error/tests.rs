@@ -1,6 +1,7 @@
 use super::*;
 use crate::config::SqliteUrlError;
 use crate::exec::ExecError;
+use crate::value::{SqlType, Value};
 
 /// A driver error that classifies itself, as drivers do.
 #[derive(Debug, thiserror::Error)]
@@ -137,7 +138,11 @@ fn connect_and_dsl_errors_convert() {
         },
     )));
     let bad_url = DatabaseError::from(ConnectError::invalid_url(SqliteUrlError::MissingPath));
-    let dsl = DatabaseError::from(DslError::Other("no lowering".into()));
+    let dsl = DatabaseError::from(DslError::eval("lower", "no lowering"));
+    let source = dsl
+        .downcast_ref::<DslError>()
+        .and_then(StdError::source)
+        .expect("the evaluation error is kept as the source");
 
     assert_eq!(refused.kind(), ErrorKind::Connection(ConnectionKind::Any));
     assert_eq!(
@@ -149,7 +154,8 @@ fn connect_and_dsl_errors_convert() {
     assert!(bad_url.downcast_ref::<ConnectError>().is_some());
     assert_eq!(dsl.kind(), ErrorKind::Other);
     assert!(!dsl.outcome_unknown(), "raised before anything was sent");
-    assert_eq!(dsl.to_string(), "no lowering");
+    assert_eq!(dsl.to_string(), "`lower` failed");
+    assert_eq!(source.to_string(), "no lowering");
 }
 
 #[test]
@@ -308,4 +314,15 @@ fn is_too_many_rows_agrees_with_the_kind() {
     );
     assert!(database.result_error().is_none());
     assert!(rupa.is_too_many_rows(), "rupa's own row-count check");
+}
+
+#[test]
+fn an_argument_error_counts_from_one_in_its_message_and_hides_the_value() {
+    let error = DslError::argument("lower", 1, SqlType::Text, &Value::I64(424242));
+
+    assert_eq!(
+        error.to_string(),
+        "`lower` expects Text as argument 2, got I64"
+    );
+    assert!(!error.to_string().contains("424242"));
 }

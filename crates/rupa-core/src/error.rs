@@ -11,6 +11,7 @@ use crate::page::PagedError;
 
 mod boxed;
 mod decode;
+mod dsl;
 mod kind;
 mod row;
 mod shared;
@@ -19,6 +20,7 @@ mod tests;
 
 pub use boxed::DatabaseError;
 pub use decode::{DecodeError, DecodeReason};
+pub use dsl::DslError;
 pub use kind::{ConflictKind, ConnectionKind, ConstraintKind, ErrorKind, TimeoutKind};
 pub use row::{RowError, RowSource};
 pub use shared::Shared;
@@ -75,58 +77,6 @@ impl ResultError {
             ResultError::TooManyRows => ErrorKind::TooManyRows,
             _ => ErrorKind::Other,
         }
-    }
-}
-
-/// Errors raised by a DSL function's lowering or evaluation.
-#[derive(Debug, Clone, thiserror::Error)]
-#[non_exhaustive]
-pub enum DslError {
-    /// The function has no lowering for the dialect.
-    #[error("`{function}` is not supported on dialect {dialect:?}")]
-    Unsupported {
-        /// The function's name.
-        function: &'static str,
-        /// The dialect it was rendered for.
-        dialect: DialectId,
-    },
-    /// The function was called with the wrong number of arguments.
-    #[error("`{function}` takes {expected} arguments, got {got}")]
-    Arity {
-        /// The function's name.
-        function: &'static str,
-        /// The number of arguments it takes.
-        expected: usize,
-        /// The number it was given.
-        got: usize,
-    },
-    /// A constant argument's node is not a constant
-    /// ([`ExprNode::Const`](crate::ir::ExprNode::Const)): the call was built
-    /// by hand with something else in its place.
-    #[error("`{function}` takes a constant argument where the call has an expression")]
-    NotConstant {
-        /// The function's name.
-        function: &'static str,
-    },
-    /// A constant argument holds a value of another type than the
-    /// function's parameter.
-    #[error("`{function}` was given a constant of the wrong type")]
-    Constant {
-        /// The function's name.
-        function: &'static str,
-        /// Why the value isn't the parameter's type.
-        #[source]
-        source: DecodeError,
-    },
-    /// Any other failure.
-    #[error("{0}")]
-    Other(String),
-}
-
-impl DslError {
-    /// `function` has no lowering for `dialect`.
-    pub fn unsupported(function: &'static str, dialect: DialectId) -> Self {
-        DslError::Unsupported { function, dialect }
     }
 }
 

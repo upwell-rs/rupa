@@ -35,7 +35,7 @@ fn without_sqlite_reworded(
     args: Vec<ExprNode>,
 ) -> Result<ExprNode, DslError> {
     match dialect.id() {
-        DialectId::Sqlite => Err(DslError::Other("a different explanation".into())),
+        DialectId::Sqlite => Err(DslError::eval("ci_eq", "a different explanation")),
         _ => plain(dialect, args),
     }
 }

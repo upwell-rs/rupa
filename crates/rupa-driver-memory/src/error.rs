@@ -5,6 +5,7 @@ use std::io;
 use rupa_core::error::Shared;
 use rupa_core::exec::ExecError;
 use rupa_core::ir::{AggregateFn, SourceId, TableRef};
+use rupa_core::sem::LikeError;
 use rupa_core::{
     ConflictError, ConstraintKind, DslError, ErrorKind, ResultError, SourceError, TxError,
 };
@@ -15,6 +16,7 @@ use rupa_core::{
 /// variant instead.
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum MemoryError {
     /// The table was never registered.
     #[error("no such table {0:?}")]
@@ -68,6 +70,9 @@ pub enum MemoryError {
     /// a DSL function without `eval`, ..).
     #[error("unsupported by the memory backend: {0}")]
     Unsupported(String),
+    /// A `LIKE` pattern was refused.
+    #[error(transparent)]
+    Like(#[from] LikeError),
     /// A DSL function failed.
     #[error(transparent)]
     Dsl(#[from] DslError),
