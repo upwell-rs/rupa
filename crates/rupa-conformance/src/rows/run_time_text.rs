@@ -6,7 +6,10 @@
 //! other `rows_*` cases; the memory backend refuses raw SQL, so these run on
 //! the SQL drivers only.
 
-use super::*;
+use rupa::fetch::Stream;
+use rupa::{Query, raw};
+
+use super::TWO;
 
 const LABELS: [&str; 4] = ["one", "two", "three", "four"];
 
@@ -67,10 +70,13 @@ fn drop_table(table: String) -> Query<u64> {
 
 macro_rules! run_time_text_cases {
     ($mode:ident, $read:ident, [$($async:tt)*], [$($await:tt)*]) => {
+        /// The run-time text cases of one mode.
         pub mod $mode {
-            use super::*;
+            use super::{LABELS, create, drop_table, expected, in_twos, put, selected, streamed, table};
+            use crate::rows::ok;
+            use rupa::Execute as _;
             use crate::rows::$read::collect;
-            use rupa::$mode::{Executor, Portal, Transactional};
+            use rupa::$mode::{Executor, Portal, Transaction, Transactional};
 
             $($async)* fn setup<E: Executor>(e: &E) {
                 create(table()).execute(e)$($await)*.expect("create the table");
