@@ -99,6 +99,27 @@ pub enum SchemaOp {
         /// The constraint's kind, which MySQL needs to drop it.
         kind: ConstraintKind,
     },
+    /// Sets or removes a table's comment. SQLite stores none, so it runs
+    /// nothing there.
+    CommentTable {
+        /// The table to change.
+        table: TableRef,
+        /// The new comment; `None` removes it.
+        comment: Option<&'static str>,
+    },
+    /// Sets or removes a column's comment, the one `column` carries. SQLite
+    /// stores none, so it runs nothing there.
+    ///
+    /// PostgreSQL reads only the column's name and comment. MySQL restates
+    /// the whole column, so `column` must match the existing one: see
+    /// [`ColumnDef::comment`].
+    CommentColumn {
+        /// The table to change.
+        table: TableRef,
+        /// The column as it exists, with its new comment; a `comment` of
+        /// `None` removes it.
+        column: ColumnDef,
+    },
 }
 
 /// A portable column type. Each dialect renders it as the type its driver
@@ -165,7 +186,8 @@ pub enum ColumnDefault {
     Sql(&'static str),
 }
 
-/// One column of a table.
+/// One column of a table. Deliberately exhaustive: a new field must break
+/// every checksum encoder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColumnDef {
     /// The column name.
@@ -182,9 +204,13 @@ pub struct ColumnDef {
     pub default: Option<ColumnDefault>,
     /// A single-column `UNIQUE` constraint.
     pub unique: bool,
+    /// The comment the database stores with the column, if any.
+    pub comment: Option<&'static str>,
 }
 
-/// `CREATE TABLE`: columns, primary key, foreign keys and constraints.
+/// `CREATE TABLE`: columns, primary key, foreign keys, constraints and a
+/// comment. Deliberately exhaustive: a new field must break every checksum
+/// encoder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Table {
     /// The table, with its schema if any.
@@ -197,6 +223,8 @@ pub struct Table {
     pub foreign_keys: Vec<ForeignKey>,
     /// Named `CHECK` and `UNIQUE` constraints.
     pub constraints: Vec<Constraint>,
+    /// The comment the database stores with the table, if any.
+    pub comment: Option<&'static str>,
 }
 
 /// A foreign key constraint.

@@ -1,4 +1,4 @@
-//! Renders [`rupa_core::schema`] operations to one DDL statement each.
+//! Renders [`rupa_core::schema`] operations to one DDL script each.
 //!
 //! What a dialect cannot express is a [`SchemaError`], never a silent
 //! rewrite: SQLite cannot add a `NOT NULL` column without a default, MySQL
@@ -13,7 +13,14 @@
 //! a schema object may hold ([`ExprRefusal`]). A foreign key into an existing
 //! table names columns without types, so an unknown column is rejected by the
 //! server.
+//!
+//! An operation is one statement, except where PostgreSQL stores a comment:
+//! it has no comment clause, so a `COMMENT ON` statement follows the one that
+//! creates the commented table or column. SQLite stores no comments, so an
+//! operation that only changes one renders as an SQL comment there.
 
+mod column;
+mod comment;
 mod constraint;
 mod error;
 mod expr;
@@ -21,18 +28,23 @@ mod index;
 pub(crate) mod literal;
 mod types;
 
-use std::fmt::Write as _;
-
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, ForeignKey, ReferentialAction, SchemaOp, Table};
 use rupa_core::{Dialect, DialectId, Generated};
+
+use column::KeyForm;
 
 pub use error::{ConstraintChange, ExprRefusal, IndexRefusal, SchemaError};
 
 use crate::writer::Syntax;
 use crate::{RenderError, syntax_for};
 
-/// Renders `op` for `dialect` as one statement, without a trailing `;`.
+/// Renders `op` for `dialect` as one script, without a trailing `;`.
+///
+/// The script is one statement, except for PostgreSQL, where `; COMMENT ON ..`
+/// follows a `CREATE TABLE` or `ADD COLUMN` for each comment, and for a
+/// comment-only operation on SQLite, which is an SQL comment that runs
+/// nothing. Run it as a script, never as a single prepared statement.
 pub fn render_schema(op: &SchemaOp, dialect: &dyn Dialect) -> Result<String, RenderError> {
     let mut ddl = Ddl {
         target: dialect,
@@ -46,7 +58,7 @@ pub fn render_schema(op: &SchemaOp, dialect: &dyn Dialect) -> Result<String, Ren
     Ok(ddl.sql)
 }
 
-/// One statement being written.
+/// One script being written.
 struct Ddl<'a> {
     target: &'a dyn Dialect,
     dialect: DialectId,
@@ -76,7 +88,8 @@ impl Ddl<'_> {
                 self.addable(column)?;
                 self.alter(*table);
                 self.sql.push_str(" ADD COLUMN ");
-                self.column(column, false)?;
+                self.column(*table, column, KeyForm::Plain)?;
+                self.comments(*table, None, std::slice::from_ref(column))?;
             }
             SchemaOp::DropColumn { table, column } => {
                 self.alter(*table);
@@ -108,6 +121,8 @@ impl Ddl<'_> {
             SchemaOp::DropConstraint { table, name, kind } => {
                 self.drop_constraint(*table, name, *kind)?;
             }
+            SchemaOp::CommentTable { table, comment } => self.comment_table(*table, *comment)?,
+            SchemaOp::CommentColumn { table, column } => self.comment_column(*table, column)?,
         }
 
         Ok(())
@@ -141,7 +156,13 @@ impl Ddl<'_> {
                 self.sql.push_str(", ");
             }
 
-            self.column(column, sqlite_identity && identity == Some(column.name))?;
+            let form = if sqlite_identity && identity == Some(column.name) {
+                KeyForm::SqliteRowid
+            } else {
+                KeyForm::Plain
+            };
+
+            self.column(table.table, column, form)?;
         }
 
         if !table.primary_key.is_empty() && !sqlite_identity {
@@ -158,6 +179,7 @@ impl Ddl<'_> {
         self.table_constraints(table)?;
 
         self.sql.push(')');
+        self.comments(table.table, table.comment, &table.columns)?;
 
         Ok(())
     }
@@ -181,92 +203,6 @@ impl Ddl<'_> {
         }
 
         Ok(Some(identity.name))
-    }
-
-    /// `name TYPE [NOT NULL] [DEFAULT ..] [UNIQUE] [CHECK (..)]`, or SQLite's
-    /// rowid alias for its identity key. The check bounds binary columns on
-    /// PostgreSQL; writing it into the `String` cannot fail, so the `write!`
-    /// result is ignored.
-    fn column(&mut self, column: &ColumnDef, sqlite_identity: bool) -> Result<(), SchemaError> {
-        let identity = column.generated == Some(Generated::Identity);
-        let type_name = types::type_name(column, self.dialect)?;
-
-        if identity && (!types::is_integer(column.ty) || column.default.is_some()) {
-            return Err(SchemaError::IdentityType(column.name));
-        }
-
-        if column.generated == Some(Generated::Database) && column.default.is_none() {
-            return Err(SchemaError::MissingDefault(column.name));
-        }
-
-        if column.unique && self.dialect == DialectId::MySql && types::mysql_unbounded(column.ty) {
-            return Err(self.unindexable(column));
-        }
-
-        self.ident(column.name);
-
-        if sqlite_identity {
-            self.sql.push_str(" INTEGER PRIMARY KEY AUTOINCREMENT");
-
-            return Ok(());
-        }
-
-        self.sql.push(' ');
-        self.sql.push_str(&type_name);
-
-        if identity && self.dialect == DialectId::Postgres {
-            self.sql.push_str(" GENERATED BY DEFAULT AS IDENTITY");
-        }
-
-        if !column.nullable || identity {
-            self.sql.push_str(" NOT NULL");
-        }
-
-        if identity && self.dialect == DialectId::MySql {
-            self.sql.push_str(" AUTO_INCREMENT");
-        }
-
-        if let Some(default) = &column.default {
-            self.sql.push_str(" DEFAULT ");
-            self.sql
-                .push_str(&types::default(column, default, self.dialect)?);
-        }
-
-        if column.unique {
-            self.sql.push_str(" UNIQUE");
-        }
-
-        if let Some(check) = types::length_check(column.ty, self.dialect) {
-            self.sql.push_str(" CHECK (");
-            self.sql.push_str(check.open);
-            self.ident(column.name);
-            let _ = write!(self.sql, "{} {} {})", check.close, check.op, check.n);
-        }
-
-        Ok(())
-    }
-
-    /// Restrictions on `ALTER TABLE .. ADD COLUMN`.
-    fn addable(&self, column: &ColumnDef) -> Result<(), SchemaError> {
-        let refuse = |reason| SchemaError::AddColumn {
-            column: column.name,
-            dialect: self.dialect,
-            reason,
-        };
-
-        if column.generated == Some(Generated::Identity) {
-            return Err(refuse("an identity column must be created with its table"));
-        }
-
-        if self.dialect == DialectId::Sqlite && column.unique {
-            return Err(refuse("a UNIQUE column needs an index instead"));
-        }
-
-        if self.dialect == DialectId::Sqlite && !column.nullable && column.default.is_none() {
-            return Err(refuse("a NOT NULL column needs a default"));
-        }
-
-        Ok(())
     }
 
     fn foreign_key(

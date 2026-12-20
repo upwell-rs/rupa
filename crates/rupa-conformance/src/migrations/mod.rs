@@ -117,6 +117,12 @@ macro_rules! all_cases {
                 case_a_unique_of_another_entitys_column_is_refused_before_acquisition,
                 case_checks_over_the_identity_work_or_fail_typed_before_acquisition,
             ],
+            comments: [
+                case_comments_are_stored_changed_and_removed,
+                case_comments_are_stored_changed_and_removed_nontransactionally,
+                case_preflight_refuses_comments_that_are_too_long,
+                case_preflight_refuses_comment_characters_mysql_cannot_keep,
+            ],
             classes: [
                 case_typed_json_round_trips_through_a_planned_table,
                 case_operator_class_indexes_apply_and_serve_queries,

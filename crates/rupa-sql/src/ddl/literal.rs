@@ -62,7 +62,10 @@ fn float(n: f64, dialect: DialectId, out: &mut String) {
     }
 }
 
-fn quoted(text: &str, dialect: DialectId, out: &mut String) -> Option<()> {
+/// Writes `text` as a quoted string literal of `dialect` into `out`, or
+/// returns `None`, writing nothing, when it has no safe form there: see
+/// [`write`].
+pub(super) fn quoted(text: &str, dialect: DialectId, out: &mut String) -> Option<()> {
     if text.contains('\0') || (dialect == DialectId::MySql && text.contains('\\')) {
         return None;
     }

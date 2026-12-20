@@ -5,6 +5,7 @@ use rupa_core::{DialectId, SqlType};
 /// A schema operation a dialect cannot express as written. Nothing is
 /// approximated: the operation must be changed, or written as SQL.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[must_use]
 #[non_exhaustive]
 pub enum SchemaError {
     /// `CREATE TABLE` without columns.
@@ -114,6 +115,49 @@ pub enum SchemaError {
         column: &'static str,
         /// The dialect.
         dialect: DialectId,
+    },
+    /// A table or column comment with no safe literal form on this dialect:
+    /// text with a NUL or, on MySQL, a backslash.
+    #[error(
+        "the comment of {} cannot be written as a {dialect:?} literal",
+        commented(.table, .column.as_deref())
+    )]
+    Comment {
+        /// The table.
+        table: TableRef,
+        /// The commented column, or `None` for the table's own comment.
+        column: Option<&'static str>,
+        /// The dialect.
+        dialect: DialectId,
+    },
+    /// A comment longer than MySQL keeps. A server outside strict mode cuts
+    /// such text and only warns, so it is refused before anything is sent.
+    #[error(
+        "the comment of {} is longer than the {limit} characters MySQL keeps",
+        commented(.table, .column.as_deref())
+    )]
+    CommentLength {
+        /// The table.
+        table: TableRef,
+        /// The commented column, or `None` for the table's own comment.
+        column: Option<&'static str>,
+        /// The longest comment, in characters.
+        limit: usize,
+    },
+    /// A comment with a character above U+FFFF, which MySQL stores as
+    /// `utf8mb3` and replaces with `?`, warning only, even in strict mode.
+    #[error(
+        "the comment of {} has U+{:04X}, which MySQL cannot keep above U+FFFF",
+        commented(.table, .column.as_deref()),
+        u32::from(*.character)
+    )]
+    CommentCharacter {
+        /// The table.
+        table: TableRef,
+        /// The commented column, or `None` for the table's own comment.
+        column: Option<&'static str>,
+        /// The first character MySQL cannot keep.
+        character: char,
     },
     /// A column this dialect cannot add to an existing table.
     #[error("{dialect:?} cannot add column `{column}`: {reason}")]
@@ -374,6 +418,15 @@ fn qualified(table: &TableRef) -> String {
     match table.schema {
         Some(schema) => format!("{schema}.{}", table.name),
         None => table.name.to_owned(),
+    }
+}
+
+fn commented(table: &TableRef, column: Option<&str>) -> String {
+    let table = qualified(table);
+
+    match column {
+        Some(column) => format!("column `{column}` of table `{table}`"),
+        None => format!("table `{table}`"),
     }
 }
 

@@ -136,3 +136,27 @@ fn bounded_text_declares_its_length() {
     assert_eq!(Post::SLUG.meta("slug").column_type, ColumnType::VarChar(40));
     assert_eq!(column::<String>("title").ty, ColumnType::Text);
 }
+
+#[test]
+fn definitions_carry_comments() {
+    const TITLE: ColumnDef = ColumnDef::of(Post::TITLE).comment("The headline");
+
+    let plain = Table::of::<Post>();
+    let commented = Table::of::<Post>().column(TITLE).comment("Blog posts");
+
+    assert_eq!(plain.comment, None);
+    assert!(plain.columns.iter().all(|column| column.comment.is_none()));
+    assert_eq!(commented.comment, Some("Blog posts"));
+    assert_eq!(
+        commented
+            .columns
+            .iter()
+            .map(|column| (column.name, column.comment))
+            .collect::<Vec<_>>(),
+        [
+            ("id", None),
+            ("title", Some("The headline")),
+            ("author_id", None),
+        ]
+    );
+}

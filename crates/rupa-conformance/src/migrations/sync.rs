@@ -50,6 +50,8 @@ mod bounded;
 mod classes;
 #[path = "cases/commands.rs"]
 mod commands_cases;
+#[path = "cases/comments.rs"]
+mod comments;
 #[path = "cases/constraints.rs"]
 mod constraints;
 #[path = "cases/control.rs"]

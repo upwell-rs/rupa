@@ -15,6 +15,7 @@ use rupa_core::schema::{
 use rupa_core::{Dialect, Generated, Value};
 use sha2::Sha256;
 
+mod comments;
 mod constraints;
 mod expr;
 mod kinds;
@@ -67,6 +68,7 @@ impl Encoder<'_> {
                 self.str("add-column");
                 self.table_ref(*table);
                 self.column(column);
+                self.column_comment(column);
             }
             SchemaOp::DropColumn { table, column } => {
                 self.str("drop-column");
@@ -99,38 +101,71 @@ impl Encoder<'_> {
                 self.str(name);
                 self.constraint_kind(*kind);
             }
+            SchemaOp::CommentTable { table, comment } => {
+                self.str("comment-table");
+                self.table_ref(*table);
+                self.opt(*comment);
+            }
+            SchemaOp::CommentColumn { table, column } => {
+                self.str("comment-column");
+                self.table_ref(*table);
+                self.column(column);
+                self.column_comment(column);
+            }
         }
     }
 
-    fn table(&mut self, table: &Table) {
-        self.table_ref(table.table);
-        self.len(table.columns.len());
+    fn table(&mut self, definition: &Table) {
+        let Table {
+            table,
+            columns,
+            primary_key,
+            foreign_keys,
+            constraints,
+            comment,
+        } = definition;
 
-        for column in &table.columns {
+        self.table_ref(*table);
+        self.len(columns.len());
+
+        for column in columns {
             self.column(column);
         }
 
-        self.names(&table.primary_key);
-        self.len(table.foreign_keys.len());
+        self.names(primary_key);
+        self.len(foreign_keys.len());
 
-        for foreign_key in &table.foreign_keys {
+        for foreign_key in foreign_keys {
             self.foreign_key(foreign_key);
         }
 
-        self.table_constraints(&table.constraints);
+        self.table_constraints(constraints);
+        self.table_comments(*comment, columns);
     }
 
+    /// Everything of a column but its comment, which is recorded after the
+    /// whole definition it belongs to.
     fn column(&mut self, column: &ColumnDef) {
-        self.str(column.name);
-        self.ty(column.ty);
-        self.flag(column.nullable);
-        self.str(match column.generated {
+        let ColumnDef {
+            name,
+            ty,
+            nullable,
+            generated,
+            default,
+            unique,
+            comment: _,
+        } = column;
+
+        self.str(name);
+        self.ty(*ty);
+        self.flag(*nullable);
+        self.str(match generated {
             None => "stored",
             Some(Generated::Identity) => "identity",
             Some(Generated::Database) => "database",
         });
 
-        match &column.default {
+        match default {
             None => self.str("no-default"),
             Some(ColumnDefault::Sql(sql)) => {
                 self.str("sql-default");
@@ -142,7 +177,7 @@ impl Encoder<'_> {
             }
         }
 
-        self.flag(column.unique);
+        self.flag(*unique);
     }
 
     fn ty(&mut self, ty: ColumnType) {

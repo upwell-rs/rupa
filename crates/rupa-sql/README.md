@@ -28,8 +28,9 @@ when read), and `AVG` casts its values to `double precision`. A
   dialect (`postgres`, `mysql`, `sqlite`).
 - `cache` caches rendered SQL by statement shape (never by value), in a
   sharded LRU (`hashlink`). See `docs/design/caching.md`.
-- `ddl` renders `rupa_core::schema` operations to one DDL statement per
-  dialect, with typed `SchemaError`s for what a dialect cannot express.
+- `ddl` renders each `rupa_core::schema` operation to one DDL script per
+  dialect, with typed `SchemaError`s for what a dialect cannot express. The
+  script is one statement, plus a `COMMENT ON` per comment on PostgreSQL.
 - `script` tokenizes SQL scripts per dialect and splits them into borrowed
   statement slices (`Script::parse`, then `statements()`), validating the
   whole script first. MySQL drivers split `script` input with it, and

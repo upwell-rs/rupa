@@ -9,6 +9,7 @@ use rupa::{Execute as _, raw, select};
 
 mod bounded;
 mod classes;
+mod comments;
 mod constraints;
 mod decimal;
 mod expressions;
@@ -25,6 +26,12 @@ pub use bounded::{
 pub use classes::{
     Article, NewArticle, create_articles, create_classed_articles,
     create_classed_articles_without_extensions,
+};
+pub use comments::{
+    VAULT_LOGS, VAULTS, change_and_remove_vault_comments, comment_more_vaults,
+    create_commented_vaults, create_vaults_with_a_column_comment,
+    create_vaults_with_a_column_comment_of, create_vaults_with_a_table_comment,
+    create_vaults_with_a_table_comment_of,
 };
 pub use constraints::{
     add_account_constraints, create_accounts_checked_by_a_foreign_column,
