@@ -6,6 +6,8 @@
 mod common;
 
 use common::Count;
+use rupa::core::prepared::StaticQuery;
+use rupa::sync::Executor as _;
 use rupa::{Execute as _, Query, raw};
 use rupa_driver_rusqlite::SqliteExecutor;
 
@@ -112,4 +114,33 @@ fn a_streamed_run_time_statement_is_not_kept() {
 
     assert_eq!(all, 3);
     assert_eq!(open_statements(&mut exec), before);
+}
+
+fn notes_ids() -> Query<Vec<Count>> {
+    ids_of("notes")
+}
+
+static NOTES: StaticQuery<Vec<Count>> = StaticQuery::new(notes_ids);
+
+fn run_built_once(exec: &SqliteExecutor) -> Vec<Count> {
+    let query = NOTES.query();
+
+    exec.execute_bound(NOTES.bind(&[]), query.expect())
+        .expect("runs")
+        .decode_for(query)
+        .expect("decodes")
+}
+
+/// A statement built once keeps its prepared statement whatever its text was
+/// made from: the second call reuses the first's, and both read every row.
+#[test]
+fn a_statement_built_once_from_run_time_text_is_kept() {
+    let mut exec = executor();
+    let before = open_statements(&mut exec);
+    let ids = [Count(1), Count(2), Count(3)];
+
+    assert_eq!(run_built_once(&exec), ids);
+    assert_eq!(open_statements(&mut exec), before + 1);
+    assert_eq!(run_built_once(&exec), ids);
+    assert_eq!(open_statements(&mut exec), before + 1);
 }
