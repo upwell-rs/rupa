@@ -11,7 +11,10 @@ use testcontainers_modules::testcontainers::runners::SyncRunner;
 use testcontainers_modules::testcontainers::{Container, ImageExt};
 
 /// The one integer column of a row.
-#[allow(dead_code, reason = "each test binary uses what it needs of these helpers")]
+#[allow(
+    dead_code,
+    reason = "each test binary uses what it needs of these helpers"
+)]
 #[derive(Debug, PartialEq)]
 pub struct Count(pub i64);
 
@@ -26,7 +29,10 @@ impl FromRow for Count {
 
 /// A running MySQL container, stopped when it is dropped.
 pub struct Server {
-    #[allow(dead_code, reason = "each test binary uses what it needs of these helpers")]
+    #[allow(
+        dead_code,
+        reason = "each test binary uses what it needs of these helpers"
+    )]
     pub url: String,
     pub opts: mysql::Opts,
     _node: Container<Mysql>,
