@@ -3,19 +3,20 @@
 //! the driver's own error a stream fails with, from the query itself or
 //! from a later `FETCH`, and the busy contract across threads.
 
+mod common;
+
 use std::num::NonZeroUsize;
 use std::sync::Mutex;
 use std::thread;
 
+use common::{Count, Server};
 use postgres::error::SqlState;
-use rupa::core::{ResultError, Row, SqlType, Value};
+use rupa::core::{ResultError, Row};
 use rupa::prelude::*;
 use rupa::sync::{Executor, Pool, Transaction, Transactional, TxConnection};
 use rupa::{DbConfig, TxError};
 use rupa_conformance::{NewNote, Note, POSTGRES_DDL, SyncHarness, SyncPause};
 use rupa_driver_postgres::{PgError, PgExecutor, PgPool};
-use testcontainers_modules::postgres::Postgres;
-use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 const TWO: NonZeroUsize = NonZeroUsize::new(2).expect("two is not zero");
 
@@ -34,19 +35,6 @@ impl SyncHarness for Pg {
 
     fn exec(&mut self) -> &mut PgExecutor {
         &mut self.0
-    }
-}
-
-/// The one `int8` column of a row.
-#[derive(Debug, PartialEq)]
-struct Count(i64);
-
-impl FromRow for Count {
-    fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
-        match row.get(0, SqlType::I64)? {
-            Value::I64(n) => Ok(Count(n)),
-            _ => Err(ResultError::ShapeMismatch),
-        }
     }
 }
 
@@ -94,16 +82,10 @@ fn last_statement(observer: &mut postgres::Client, pid: i32) -> String {
 
 #[test]
 fn rows() {
-    let node = Postgres::default()
-        .start()
-        .expect("start postgres container");
-    let url = format!(
-        "postgres://postgres:postgres@{}:{}/postgres",
-        node.get_host().expect("host"),
-        node.get_host_port_ipv4(5432).expect("port")
-    );
-    let client = postgres::Client::connect(&url, postgres::NoTls).expect("connect");
-    let mut observer = postgres::Client::connect(&url, postgres::NoTls).expect("connect");
+    let server = Server::start();
+    let url = server.url.as_str();
+    let client = server.client();
+    let mut observer = server.client();
     let mut h = Pg(PgExecutor::new(client));
 
     rupa_conformance::run_rows_sync(&mut h);
@@ -134,7 +116,7 @@ fn rows() {
         matches!(e, PgError::Tx(TxError::Busy))
     });
     let pool = |size| {
-        let pool = PgPool::connect(&DbConfig::new(&url).max_connections(size)).expect("pool");
+        let pool = PgPool::connect(&DbConfig::new(url).max_connections(size)).expect("pool");
 
         pool.get()
             .expect("checkout")

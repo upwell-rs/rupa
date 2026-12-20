@@ -1,12 +1,12 @@
 //! Native row-level security with the sync driver.
 
+mod common;
+
+use common::Server;
 use rupa::prelude::*;
 use rupa::sync::{BoxExecutor, TxConnection as _};
 use rupa::{DbConfig, SecurityContext, TxOptions};
 use rupa_driver_postgres::{PgExecutor, PgPool};
-use testcontainers_modules::postgres::Postgres;
-use testcontainers_modules::testcontainers::ImageExt;
-use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 const DDL: &str = r#"
 CREATE SCHEMA rls;
@@ -55,16 +55,9 @@ fn titles(docs: &[Doc]) -> Vec<&str> {
 
 #[test]
 fn native_row_level_security_sync() {
-    let node = Postgres::default()
-        .with_tag(rupa_conformance::images::postgres())
-        .start()
-        .expect("start postgres container");
-    let url = format!(
-        "postgres://postgres:postgres@{}:{}/postgres",
-        node.get_host().unwrap(),
-        node.get_host_port_ipv4(5432).unwrap()
-    );
-    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let server = Server::start();
+    let url = server.url.as_str();
+    let mut client = server.client();
     client.batch_execute(DDL).unwrap();
     let db = PgExecutor::new(client);
 
@@ -95,7 +88,7 @@ fn native_row_level_security_sync() {
     assert!(!db.is_dirty());
     assert_eq!(select::<Doc>().all().execute(&db).unwrap().len(), 2);
 
-    repositories_join_secure_transactions(&url);
+    repositories_join_secure_transactions(url);
 }
 
 /// The repository scenario of the async driver's RLS test, on plain-fn
