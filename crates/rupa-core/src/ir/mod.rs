@@ -29,12 +29,12 @@ mod correlation;
 mod dsl;
 mod grouping;
 mod lock;
+mod raw;
 mod slots;
 mod sources;
 mod subquery;
 mod tx;
 
-use std::borrow::Cow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
@@ -45,6 +45,7 @@ pub(crate) use conflict::KeyProof;
 pub use conflict::{ConflictAction, ConflictReport, ConflictTarget, OnConflict};
 pub use dsl::{DslCall, DslConstant, DslFnDef, EvalFn, LowerFn};
 pub use lock::{LockAction, LockScope, LockStatement, LockWait};
+pub use raw::{RawPart, RawSql};
 pub use slots::{Binding, UnboundSlot};
 pub use subquery::{Subquery, SubqueryKind};
 pub use tx::{IsolationLevel, TxAccess, TxOptions, TxStatement};
@@ -357,33 +358,6 @@ pub struct Delete {
     pub table: TableRef,
     /// The `WHERE` condition (`None`: every row).
     pub filter: Option<ExprNode>,
-}
-
-/// Raw SQL escape hatch. Fragments are static text, unless added as
-/// [`RawPart::Unchecked`]; parameters are bound and rendered with the target
-/// dialect's placeholder syntax. Not portable across dialects: the SQL text
-/// itself is the author's responsibility.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct RawSql {
-    /// The fragments, names and parameters, in order.
-    pub parts: Vec<RawPart>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-/// A piece of raw SQL. Deliberately exhaustive: a new part must break every
-/// renderer's match.
-pub enum RawPart {
-    /// Static SQL text.
-    Sql(&'static str),
-    /// One name chosen at run time, unquoted: rendered as an identifier quoted
-    /// for the dialect. An empty name, or one holding NUL, doesn't render.
-    Ident(Cow<'static, str>),
-    /// SQL text made at run time, rendered as it is. Never user input.
-    Unchecked(Cow<'static, str>),
-    /// A bound parameter: slot `n` of the values bound with the statement.
-    Param(Slot),
-    /// A bound parameter whose value the statement carries.
-    Value(Value),
 }
 
 /// A parameter slot: the position of a value among those bound with a
