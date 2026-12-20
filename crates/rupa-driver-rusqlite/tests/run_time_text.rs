@@ -6,11 +6,13 @@
 mod common;
 
 use common::Count;
-use rupa::{Execute as _, raw};
+use rupa::{Execute as _, Query, raw};
 use rupa_driver_rusqlite::SqliteExecutor;
 
 /// The prepared statements the connection has not finalized: the ones its
-/// statement cache keeps, and any a running statement holds.
+/// statement cache keeps, and any a running statement holds. rusqlite has
+/// no safe way to count them (its own walk over them is private), so this
+/// walks SQLite's list of them.
 fn open_statements(exec: &mut SqliteExecutor) -> usize {
     let conn = exec.connection();
     let mut count = 0;
@@ -27,6 +29,13 @@ fn open_statements(exec: &mut SqliteExecutor) -> usize {
     }
 
     count
+}
+
+fn ids_of(table: &'static str) -> Query<Vec<Count>> {
+    raw()
+        .sql("SELECT id FROM ")
+        .ident(table)
+        .rows::<Vec<Count>>()
 }
 
 fn executor() -> SqliteExecutor {
@@ -63,12 +72,7 @@ fn a_buffered_run_time_statement_is_not_kept() {
     let before = open_statements(&mut exec);
 
     for table in ["notes", "notes", "notes"] {
-        let rows = raw()
-            .sql("SELECT id FROM ")
-            .ident(table)
-            .rows::<Vec<Count>>()
-            .execute(&exec)
-            .expect("reads");
+        let rows = ids_of(table).execute(&exec).expect("reads");
 
         assert_eq!(rows.len(), 3);
     }
@@ -90,12 +94,7 @@ fn a_failed_run_time_statement_is_not_kept() {
     let mut exec = executor();
     let before = open_statements(&mut exec);
 
-    raw()
-        .sql("SELECT id FROM ")
-        .ident("missing")
-        .rows::<Vec<Count>>()
-        .execute(&exec)
-        .expect_err("no such table");
+    ids_of("missing").execute(&exec).expect_err("no such table");
 
     assert_eq!(open_statements(&mut exec), before);
 }
@@ -105,19 +104,8 @@ fn a_streamed_run_time_statement_is_not_kept() {
     let mut exec = executor();
     let before = open_statements(&mut exec);
 
-    let all = raw()
-        .sql("SELECT id FROM ")
-        .ident("notes")
-        .rows::<Vec<Count>>()
-        .streamed()
-        .execute(&exec)
-        .count();
-    let mut early = raw()
-        .sql("SELECT id FROM ")
-        .ident("notes")
-        .rows::<Vec<Count>>()
-        .streamed()
-        .execute(&exec);
+    let all = ids_of("notes").streamed().execute(&exec).count();
+    let mut early = ids_of("notes").streamed().execute(&exec);
 
     early.next().expect("a first row").expect("it reads");
     drop(early);

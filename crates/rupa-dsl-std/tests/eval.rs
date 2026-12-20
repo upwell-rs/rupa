@@ -5,7 +5,7 @@ use std::error::Error;
 use rupa_core::ir::ExprNode;
 use rupa_core::sem::LikeError;
 use rupa_core::{DslError, Expr, SqlType, Value};
-use rupa_dsl_std::*;
+use rupa_dsl_std::{ilike, json_contains, json_has_key, lower, upper};
 use serde_json::json;
 
 mod common;
@@ -15,6 +15,9 @@ use common::col;
 #[test]
 fn evals() {
     let e = ilike(col::<String>("email"), "x");
+    let c = json_contains(col::<serde_json::Value>("p"), json!({}));
+    let k = json_has_key(col::<serde_json::Value>("p"), "a");
+
     assert_eq!(
         eval_node(
             &e,
@@ -34,7 +37,7 @@ fn evals() {
         .expect("the evaluation succeeds"),
         Value::Null(rupa_core::SqlType::Bool)
     );
-    let c = json_contains(col::<serde_json::Value>("p"), json!({}));
+
     assert_eq!(
         eval_node(
             &c,
@@ -46,7 +49,7 @@ fn evals() {
         .expect("the evaluation succeeds"),
         Value::Bool(true)
     );
-    let k = json_has_key(col::<serde_json::Value>("p"), "a");
+
     assert_eq!(
         eval_node(
             &k,
