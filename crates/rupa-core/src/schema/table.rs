@@ -6,7 +6,9 @@ use crate::ir::TableRef;
 use crate::value::{SqlType, Value};
 
 /// A portable column type. Each dialect renders it as the type its driver
-/// binds and decodes values of the matching [`SqlType`] with.
+/// binds and decodes values of the matching [`SqlType`] with. Deliberately
+/// exhaustive: a new type must break every renderer's and every checksum
+/// encoder's match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ColumnType {
     /// A boolean.
@@ -60,7 +62,8 @@ impl From<SqlType> for ColumnType {
     }
 }
 
-/// A column's default.
+/// A column's default. Deliberately exhaustive: a new kind must break every
+/// renderer's and every checksum encoder's match.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ColumnDefault {
     /// A literal value (booleans, numbers and text).
@@ -121,7 +124,9 @@ pub struct ForeignKey {
     pub on_delete: ReferentialAction,
 }
 
-/// What deleting a referenced row does to referencing rows.
+/// What deleting a referenced row does to referencing rows. Deliberately
+/// exhaustive: a new action must break every renderer's and every checksum
+/// encoder's match.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum ReferentialAction {
     /// Fail at the end of the statement (every dialect's default).

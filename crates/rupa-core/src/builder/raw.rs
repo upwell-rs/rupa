@@ -23,6 +23,7 @@ pub fn raw() -> RawBuilder {
 }
 
 #[derive(Debug, Clone, Default)]
+#[must_use = "raw SQL does nothing until it is built into a query and executed"]
 /// Raw SQL being built from fragments, names and bound values.
 pub struct RawBuilder {
     raw: RawSql,

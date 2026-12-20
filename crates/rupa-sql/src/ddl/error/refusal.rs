@@ -9,6 +9,7 @@ use super::schema::qualified;
 /// Why an expression cannot be written in DDL. DDL mode binds nothing and
 /// evaluates nowhere, so only what a schema object may hold is accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[must_use]
 #[non_exhaustive]
 pub enum ExprRefusal {
     /// A call of one of the target dialect's built-in aggregate functions.
@@ -35,7 +36,7 @@ pub enum ExprRefusal {
     /// A column the schema object's table does not have: a column of another
     /// table (`table`, when the typed handle recorded it), a column of a
     /// joined source, or a name the entity has no column for.
-    #[error("column `{column}`{} is not a column of table `{}`", of_table(.table), qualified(.expected))]
+    #[error("column `{column}`{} is not a column of table `{}`", of_table(.table.as_ref()), qualified(.expected))]
     Column {
         /// The column.
         column: &'static str,
@@ -76,6 +77,7 @@ pub enum ExprRefusal {
 
 /// Why a dialect cannot build an index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[must_use]
 #[non_exhaustive]
 pub enum IndexRefusal {
     /// The dialect has no such index kind.
@@ -123,7 +125,7 @@ pub enum IndexRefusal {
     /// An operator class the dialect lacks. `extension` names the extension
     /// that provides the class where the class has one, which a dialect with
     /// extensions needs created by the plan.
-    #[error("the operator class {class} is unsupported: {reason}{}", provided_by(.extension))]
+    #[error("the operator class {class} is unsupported: {reason}{}", provided_by(.extension.as_deref()))]
     Class {
         /// The class's name.
         class: &'static str,
@@ -156,14 +158,14 @@ fn bounded_by(ty: &ColumnType) -> &'static str {
     }
 }
 
-fn provided_by(extension: &Option<&'static str>) -> String {
+fn provided_by(extension: Option<&str>) -> String {
     extension.map_or_else(String::new, |extension| {
         format!(" (it is provided by the extension `{extension}`)")
     })
 }
 
-fn of_table(table: &Option<TableRef>) -> String {
-    table.as_ref().map_or_else(String::new, |table| {
+fn of_table(table: Option<&TableRef>) -> String {
+    table.map_or_else(String::new, |table| {
         format!(" of table `{}`", qualified(table))
     })
 }

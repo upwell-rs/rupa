@@ -1,3 +1,5 @@
+//! Tests of the raw SQL builder.
+
 use super::*;
 
 #[test]

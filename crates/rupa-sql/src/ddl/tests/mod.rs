@@ -1,3 +1,5 @@
+//! Tests of the DDL each dialect renders for schema operations.
+
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{
     BTree, ColumnDef, ColumnDefault, ColumnType, ForeignKey, Gin, Hash, Index, IndexColumn,

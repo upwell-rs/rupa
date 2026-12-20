@@ -370,7 +370,8 @@ pub struct RawSql {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-/// A piece of raw SQL.
+/// A piece of raw SQL. Deliberately exhaustive: a new part must break every
+/// renderer's match.
 pub enum RawPart {
     /// Static SQL text.
     Sql(&'static str),

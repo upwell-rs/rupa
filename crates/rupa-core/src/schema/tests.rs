@@ -1,3 +1,5 @@
+//! Tests of the schema data: what an entity's columns, keys and relations become.
+
 use super::*;
 use crate::column::{Column, ColumnMeta, Generated, Scalar, ScalarCodec, StorageKind, column_meta};
 use crate::entity::{Entity, FromRow, Relation};

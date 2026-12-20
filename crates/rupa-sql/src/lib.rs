@@ -54,6 +54,7 @@ pub struct Rendered {
 
 /// Why a statement could not be rendered.
 #[derive(Debug, Clone, thiserror::Error)]
+#[must_use]
 #[non_exhaustive]
 pub enum RenderError {
     /// No renderer exists yet for this dialect.
