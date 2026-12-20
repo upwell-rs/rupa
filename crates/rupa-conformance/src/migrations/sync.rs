@@ -39,6 +39,7 @@ macro_rules! wait {
 }
 
 #[macro_use]
+/// Helpers shared by the migration conformance cases.
 #[path = "cases/support.rs"]
 mod support;
 #[path = "cases/adoption.rs"]

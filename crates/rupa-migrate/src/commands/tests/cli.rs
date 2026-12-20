@@ -1,3 +1,5 @@
+//! Tests of the migrate command line: argument parsing and its mapping to runs.
+
 use std::io;
 
 use clap::Parser as _;
@@ -27,11 +29,10 @@ fn arguments_become_the_typed_commands() {
 
     assert!(matches!(
         apply.command(VersionScheme::Numbered),
-        Ok(Command::Apply(ApplyOptions {
-            order: Order::AllowLate,
-            through: Some(through),
-            init: Init::FullReplay,
-        })) if through == version("2")
+        Ok(Command::Apply(options)) if options == ApplyOptions::new()
+            .order(Order::AllowLate)
+            .through(version("2"))
+            .init(Init::FullReplay)
     ));
     assert!(matches!(
         revert.command(VersionScheme::Numbered),

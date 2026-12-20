@@ -1020,7 +1020,7 @@ both orders are correct can permit it for one run:
 ```rust,ignore
 use rupa::migrate::{ApplyOptions, Order, sync::{Apply, Inspect}};
 
-let options = ApplyOptions { order: Order::AllowLate, ..ApplyOptions::DEFAULT };
+let options = ApplyOptions::new().order(Order::AllowLate);
 
 let plan = catalog.plan_with(connect()?, &options)?;  // plan.late == [101]
 let report = catalog.apply_with(connect()?, &options)?;
@@ -1062,7 +1062,7 @@ assert_eq!(report.snapshot, Some(v3));      // ran snapshot 3
 assert_eq!(report.covered, [v1, v2, v3]);   // recorded, never run
 assert_eq!(report.applied, [v4]);           // the tail
 
-let replay = ApplyOptions { init: Init::FullReplay, ..ApplyOptions::DEFAULT };
+let replay = ApplyOptions::new().init(Init::FullReplay);
 catalog.apply_with(connect()?, &replay)?;   // runs 1, 2, 3 and 4
 ```
 

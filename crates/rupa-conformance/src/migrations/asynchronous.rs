@@ -89,6 +89,7 @@ macro_rules! wait {
 }
 
 #[macro_use]
+/// Helpers shared by the migration conformance cases.
 mod support {
     include!("cases/support.rs");
 }

@@ -1,3 +1,5 @@
+//! The per-run choices of an apply and its plan, and the revert target.
+
 use crate::{Blocker, Version};
 
 /// Whether an apply may run late artifacts: pending versions below the
@@ -50,6 +52,7 @@ pub enum Init {
 /// Per-run choices shared by an apply and its plan. The default is strict,
 /// applies every pending version and prefers a snapshot on a fresh target.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ApplyOptions {
     /// Whether late artifacts may run.
     pub order: Order,
@@ -67,6 +70,36 @@ impl ApplyOptions {
         through: None,
         init: Init::PreferSnapshot,
     };
+
+    /// The default options, to refine with the builder methods.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self::DEFAULT
+    }
+
+    /// Sets whether late artifacts may run.
+    #[must_use]
+    pub const fn order(mut self, order: Order) -> Self {
+        self.order = order;
+
+        self
+    }
+
+    /// Stops the apply at `version`, leaving later versions pending.
+    #[must_use]
+    pub const fn through(mut self, version: Version) -> Self {
+        self.through = Some(version);
+
+        self
+    }
+
+    /// Sets how a target that records no installation is initialized.
+    #[must_use]
+    pub const fn init(mut self, init: Init) -> Self {
+        self.init = init;
+
+        self
+    }
 }
 
 /// Which installations a revert undoes. Undo always runs newest
@@ -79,3 +112,6 @@ pub enum RevertTarget {
     /// The newest installations, this many, whatever their versions.
     Last(usize),
 }
+
+#[cfg(test)]
+mod tests;

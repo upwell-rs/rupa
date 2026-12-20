@@ -11,25 +11,16 @@ use crate::migrations::fixture::{
 };
 
 /// Permission to run late artifacts.
-pub(super) const ALLOW_LATE: ApplyOptions = ApplyOptions {
-    order: Order::AllowLate,
-    ..ApplyOptions::DEFAULT
-};
+pub(super) const ALLOW_LATE: ApplyOptions = ApplyOptions::new().order(Order::AllowLate);
 
 /// An apply through `text`, preferring a snapshot on a fresh target.
 pub(super) fn through(text: &str) -> ApplyOptions {
-    ApplyOptions {
-        through: Some(version(text)),
-        ..ApplyOptions::DEFAULT
-    }
+    ApplyOptions::new().through(version(text))
 }
 
 /// An apply through `text` that replays incrementals, never a snapshot.
 pub(super) fn replay(text: &str) -> ApplyOptions {
-    ApplyOptions {
-        init: Init::FullReplay,
-        ..through(text)
-    }
+    through(text).init(Init::FullReplay)
 }
 
 /// A numbered version.

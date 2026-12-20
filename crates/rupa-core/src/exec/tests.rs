@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::*;
 use crate::asynchronous::{self, Blocking};
 use crate::builder::{count_param, paged};
-use crate::connection::{Connection, complete_now};
+use crate::connection::Connection;
 use crate::dialect::Postgres;
 use crate::error::{ResultError, RowError, TxError};
 use crate::ir::{
@@ -18,7 +18,7 @@ use crate::ir::{
 use crate::lock::LockKey;
 use crate::page::Paged;
 use crate::pool::{PoolStatus, Pooled};
-use crate::query::{Expect, Query, QueryResult};
+use crate::query::{AffectedResult, Expect, Output, Query, QueryResult};
 use crate::raw;
 use crate::row::{Row, RowCursor, ValueRows};
 use crate::security::{SecureTx, SecurityContext};
@@ -187,6 +187,20 @@ impl sync::Pool for Shared {
 
 crate::pool_executor!(sync, [] Shared, |_pool| &Postgres);
 
+/// A result that is not `Send`: the affected-row count behind an `Rc`.
+struct Local(Rc<u64>);
+
+impl QueryResult for Local {
+    fn from_output(output: Output<'_>) -> Result<Self, ResultError> {
+        match output {
+            Output::Affected(n) => Ok(Self(Rc::new(n))),
+            Output::Rows(_) => Err(ResultError::ShapeMismatch),
+        }
+    }
+}
+
+impl AffectedResult for Local {}
+
 /// A statement that affects one row on the fake.
 fn update() -> Query<u64> {
     raw().sql("UPDATE notes SET pinned = TRUE").affected()
@@ -234,7 +248,7 @@ fn sync_handles_reach_the_drivers_run() {
         "complete",
         now(Connection::complete(&conn, update())),
     );
-    assert_ran(&conn, "complete_now", complete_now(&conn, update()));
+    assert_ran(&conn, "complete_now", sync::complete_now(&conn, update()));
 
     let tx = Tx::begin(&conn, TxOptions::default()).expect("begins");
 
@@ -296,4 +310,15 @@ fn a_page_past_the_end_counts_on_the_pages_checkout() {
         "one checkout for the page and its count"
     );
     assert_eq!(pool.conn.take_runs(), 1, "through the driver's `run`");
+}
+
+#[test]
+fn a_result_that_is_not_send_completes_through_the_public_path() {
+    let conn = Conn::default();
+    let query = raw().sql("UPDATE notes SET pinned = TRUE").build::<Local>();
+
+    let result = sync::complete_now(&conn, query).expect("completes");
+
+    assert_eq!(*result.0, 1);
+    assert_eq!(conn.take_runs(), 1, "through the driver's `run`");
 }

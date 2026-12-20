@@ -243,8 +243,11 @@ so a driver that overrides it is reached through all of them. Repository
 methods run through `Connection::complete`, which calls the same `run`: a
 call on a concrete repository's inherent method keeps its future unboxed,
 and a call through the trait boxes only its own future (`RepoFuture`). A
-sync repository takes the result without a future (the hidden
-`complete_now`), so its result type needn't be `Send`.
+sync repository takes the result without a future
+(`rupa::sync::complete_now(&conn, query)`), so its result type needn't be
+`Send`. `Execute` is sealed: its hidden supertrait `exec::sealed::Sealed` is
+implemented beside each impl (buffered sync and async, streamed, and
+`rupa-migrate`'s `Context`), so a foreign type can't implement it.
 `SqliteExecutor::dispatch` (`rupa-driver-rusqlite/src/lib.rs`):
 
 1. `clean()`: sends a rollback still owed by a transaction dropped earlier

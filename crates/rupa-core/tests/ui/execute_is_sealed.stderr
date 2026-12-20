@@ -1,0 +1,35 @@
+error[E0277]: the trait bound `Mine: rupa_core::exec::sealed::Sealed<E, ()>` is not satisfied
+ --> tests/ui/execute_is_sealed.rs:9:47
+  |
+9 | impl<E: Executor + ?Sized> Execute<E, ()> for Mine {
+  |                                               ^^^^ unsatisfied trait bound
+  |
+help: the trait `rupa_core::exec::sealed::Sealed<E, ()>` is not implemented for `Mine`
+ --> tests/ui/execute_is_sealed.rs:7:1
+  |
+7 | struct Mine;
+  | ^^^^^^^^^^^
+help: `Query<R>` implements trait `rupa_core::exec::sealed::Sealed<E, M>`
+ --> src/exec/asynchronous.rs
+  |
+  | / impl<E: Executor + ?Sized, R: QueryResult + Send> sealed::Sealed<E, Buffered<Awaited>>
+  | |     for Query<R>
+  | |________________^ `rupa_core::exec::sealed::Sealed<E, Buffered<Awaited>>`
+  |
+ ::: src/exec/sync.rs
+  |
+  |   impl<E: Executor + ?Sized, R: QueryResult> sealed::Sealed<E, Buffered<Immediate>> for Query<R> {}
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa_core::exec::sealed::Sealed<E, Buffered<Immediate>>`
+  |
+ ::: src/exec/engine.rs
+  |
+  | / impl<E, R> sealed::Sealed<E, Streamed<E::Mode>> for Query<R>
+  | | where
+  | |     E: Engine + ?Sized,
+  | |     E::Mode: Streams<E, R>,
+  | |___________________________^ `rupa_core::exec::sealed::Sealed<E, Streamed<<E as Engine>::Mode>>`
+note: required by a bound in `Execute`
+ --> src/exec/engine.rs
+  |
+  | pub trait Execute<E: ?Sized, M>: sealed::Sealed<E, M> {
+  |                                  ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Execute`

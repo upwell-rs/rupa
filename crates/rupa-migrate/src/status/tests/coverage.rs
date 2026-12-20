@@ -1,3 +1,5 @@
+//! Tests of coverage claims in the status report.
+
 use super::*;
 use crate::{CoverageMember, CoverageSource, Init, RevertTarget};
 
@@ -75,10 +77,7 @@ fn plan<'c>(
 }
 
 fn through(text: &str) -> ApplyOptions {
-    ApplyOptions {
-        through: Some(version(text)),
-        ..ApplyOptions::DEFAULT
-    }
+    ApplyOptions::new().through(version(text))
 }
 
 #[test]
@@ -135,10 +134,7 @@ fn without_an_eligible_snapshot_or_with_full_replay_incrementals_run() {
             DialectId::Postgres,
         )
     };
-    let replay = ApplyOptions {
-        init: Init::FullReplay,
-        ..through("3")
-    };
+    let replay = through("3").init(Init::FullReplay);
 
     let below = plan(&catalog, fresh(), &through("1"));
     let replayed = plan(&catalog, fresh(), &replay);
@@ -241,10 +237,7 @@ fn an_uncovered_incremental_at_or_below_the_boundary_always_blocks() {
         imperative("4"),
     ];
     let catalog = catalog(&entries);
-    let allow_late = ApplyOptions {
-        order: Order::AllowLate,
-        ..ApplyOptions::DEFAULT
-    };
+    let allow_late = ApplyOptions::new().order(Order::AllowLate);
     let gap = adopted(&catalog, "3", &["1", "3"]);
     let at_boundary = adopted(&catalog, "3", &["1", "2"]);
 

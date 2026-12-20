@@ -4,7 +4,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use super::{Buffered, Engine, ExecError, Execute, Outcome, Step};
+use super::{Buffered, Engine, ExecError, Execute, Outcome, Step, sealed};
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::error::ResultError;
@@ -199,6 +199,11 @@ async fn run_buffered<E: Executor + ?Sized, R: QueryResult + Send>(
 /// future, unboxed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Awaited {}
+
+impl<E: Executor + ?Sized, R: QueryResult + Send> sealed::Sealed<E, Buffered<Awaited>>
+    for Query<R>
+{
+}
 
 /// A buffered query on an async executor: its [`run`](Executor::run).
 impl<E: Executor + ?Sized, R: QueryResult + Send> Execute<E, Buffered<Awaited>> for Query<R> {

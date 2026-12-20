@@ -70,11 +70,19 @@ pub struct Streamed<M>(PhantomData<fn() -> M>);
     note = "buffered results (`T`, `Option<T>`, `Vec<T>`, `u64`, `bool`, ..) run on a `sync::Executor` or an `asynchronous::Executor`",
     note = "`Query<impl Iterator>` streams on a `sync::Portal`, `Query<impl Stream>` on an `asynchronous::Portal`, `Query<Rows<T>>` on both; `Blocking` doesn't stream"
 )]
-pub trait Execute<E: ?Sized, M> {
+pub trait Execute<E: ?Sized, M>: sealed::Sealed<E, M> {
     /// Runs this query on `engine`: the result or a future of it for a
     /// buffered query, an iterator or a stream borrowing `engine` for a
     /// streamed one. Each implementation names its own return type.
     fn execute(self, engine: &E) -> impl Sized;
+}
+
+/// The supertrait that seals [`Execute`]: only rupa and `rupa-migrate`
+/// implement it; not public API.
+#[doc(hidden)]
+pub mod sealed {
+    /// Marks the implementations of [`Execute`](super::Execute) that exist.
+    pub trait Sealed<E: ?Sized, M> {}
 }
 
 /// How an engine whose mode is `Self` streams a query whose result `R` is
@@ -90,6 +98,13 @@ pub trait Streams<E: ?Sized, R> {
 
     /// Opens `query`'s result on `engine`.
     fn stream(engine: &E, query: Query<R>) -> Self::Output<'_>;
+}
+
+impl<E, R> sealed::Sealed<E, Streamed<E::Mode>> for Query<R>
+where
+    E: Engine + ?Sized,
+    E::Mode: Streams<E, R>,
+{
 }
 
 /// A streamed query, in the engine's own mode. Keying it on that mode
