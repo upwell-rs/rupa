@@ -22,8 +22,9 @@ use rupa_core::tx::Reading;
 use rupa_sql::CachedSql;
 use rupa_sql::cursor::server_batch;
 
+use crate::executor::arguments;
 use crate::rows::SqlxRow;
-use crate::{Backend, SqlxError, SqlxExecutor, arguments};
+use crate::{Backend, SqlxError, SqlxExecutor};
 
 type Rows<'c, DB> =
     Pin<Box<dyn Stream<Item = Result<<DB as sqlx::Database>::Row, SqlxError>> + Send + 'c>>;
@@ -269,7 +270,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let args = arguments::<DB>(&rendered.params)?;
 
-        Ok(DB::lazy(conn, rendered.sql, args).map_err(|e| self.failed(e)))
+        Ok(DB::lazy(conn, rendered.sql, args, rendered.keep).map_err(|e| self.failed(e)))
     }
 
     /// Rows fetched `size` at a time through a server-side cursor, which

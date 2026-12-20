@@ -1,13 +1,13 @@
 //! A dyn repository over a real Postgres, as DI would hold it: `Arc<dyn Trait>`.
 
+mod common;
+
+use common::Server;
 use std::sync::Arc;
 
 use rupa::prelude::*;
 use rupa_conformance::{NewNote, Note, NotePatch, POSTGRES_DDL};
 use rupa_driver_tokio_postgres::PgExecutor;
-use testcontainers_modules::postgres::Postgres;
-use testcontainers_modules::testcontainers::ImageExt;
-use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
 #[repository]
 pub trait Notes: Send + Sync {
@@ -32,20 +32,8 @@ pub trait Notes: Send + Sync {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn dyn_repository_on_postgres() {
-    let node = Postgres::default()
-        .with_tag(rupa_conformance::images::postgres())
-        .start()
-        .await
-        .expect("start postgres container");
-    let url = format!(
-        "postgres://postgres:postgres@{}:{}/postgres",
-        node.get_host().await.unwrap(),
-        node.get_host_port_ipv4(5432).await.unwrap()
-    );
-    let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
-        .await
-        .unwrap();
-    tokio::spawn(connection);
+    let server = Server::start().await;
+    let client = server.client().await;
     client.batch_execute(POSTGRES_DDL).await.unwrap();
 
     let exec = PgExecutor::new(client);

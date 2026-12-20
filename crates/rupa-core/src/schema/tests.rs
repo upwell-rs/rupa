@@ -1,8 +1,12 @@
+//! Tests of the schema data: what an entity's columns, keys and relations become.
+
 use super::*;
-use crate::column::{Column, ColumnMeta, Scalar, ScalarCodec, StorageKind, column_meta};
+use crate::column::{Column, ColumnMeta, Generated, Scalar, ScalarCodec, StorageKind, column_meta};
 use crate::entity::{Entity, FromRow, Relation};
 use crate::error::ResultError;
+use crate::ir::TableRef;
 use crate::row::Row;
+use crate::value::Value;
 use crate::varchar::VarChar;
 
 /// A hand-written entity with an identity key and a foreign key.

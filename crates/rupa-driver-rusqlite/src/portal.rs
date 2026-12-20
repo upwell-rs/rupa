@@ -12,11 +12,12 @@ use rupa_core::sync::{Portal, begin_snapshot};
 use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use rusqlite::fallible_streaming_iterator::FallibleStreamingIterator;
-use rusqlite::{CachedStatement, Connection, Rows};
+use rusqlite::{Connection, Rows};
 use self_cell::{MutBorrow, self_cell};
 
+use crate::statement::{Source, prepare, run};
 use crate::value::{Param, from_sql};
-use crate::{SqliteError, SqliteExecutor, SqliteTx, run};
+use crate::{SqliteError, SqliteExecutor, SqliteTx};
 
 self_cell!(
     /// The connection's lock guard, and the running statement that borrows
@@ -42,7 +43,7 @@ self_cell!(
     /// The rows of a running statement, which borrow the statement from the
     /// connection's cache mutably.
     struct Stepping<'conn> {
-        owner: MutBorrow<CachedStatement<'conn>>,
+        owner: MutBorrow<Source<'conn>>,
 
         #[covariant]
         dependent: Rows,
@@ -106,6 +107,7 @@ impl RowCursor for SqliteCursor<'_> {
                     run(
                         running.conn,
                         &rendered.sql,
+                        rendered.keep,
                         rendered.params.iter().map(Param),
                         expect,
                     )
@@ -171,7 +173,7 @@ impl Portal for SqliteExecutor {
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let held = Held::try_new(conn, |conn| {
-            let prepared = conn.prepare_cached(&rendered.sql)?;
+            let prepared = prepare(conn, &rendered.sql, rendered.keep)?;
             let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
                 let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
 

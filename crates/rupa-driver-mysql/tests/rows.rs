@@ -2,19 +2,19 @@
 //! the busy contract across threads, what a stream dropped early leaves
 //! behind, and the driver's own error a stream fails with.
 
+mod common;
+
 use std::sync::Mutex;
 use std::thread;
-use std::time::Duration;
 
+use common::{Count, Server};
 use mysql::prelude::Queryable;
-use rupa::core::{ResultError, Row, SqlType, Value};
+use rupa::core::{ResultError, Row};
 use rupa::prelude::*;
 use rupa::sync::{Executor, Pool, Transaction, Transactional, TxConnection};
 use rupa::{DbConfig, TxError};
 use rupa_conformance::{MYSQL_DDL, NewNote, Note, SyncHarness, SyncPause};
 use rupa_driver_mysql::{MySqlError, MySqlExecutor, MySqlPool};
-use testcontainers_modules::mysql::Mysql;
-use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 struct My(MySqlExecutor);
 
@@ -28,19 +28,6 @@ impl SyncHarness for My {
 
     fn exec(&mut self) -> &mut MySqlExecutor {
         &mut self.0
-    }
-}
-
-/// The one integer column of a row.
-#[derive(Debug, PartialEq)]
-struct Count(i64);
-
-impl FromRow for Count {
-    fn from_row(row: &dyn Row) -> Result<Self, ResultError> {
-        match row.get(0, SqlType::I64)? {
-            Value::I64(n) => Ok(Count(n)),
-            _ => Err(ResultError::ShapeMismatch),
-        }
     }
 }
 
@@ -76,23 +63,14 @@ fn add(e: &impl Executor, count: usize) {
 
 #[test]
 fn rows() {
-    let node = Mysql::default().start().expect("start mysql container");
-    let url = format!(
-        "mysql://root@127.0.0.1:{}/test",
-        node.get_host_port_ipv4(3306).expect("port")
-    );
-    let opts = mysql::Opts::from_url(&url).expect("url");
-    // MySQL restarts once during initialization; retry until it accepts.
-    let exec = (0..60)
-        .find_map(|_| {
-            MySqlExecutor::connect(opts.clone())
-                .inspect_err(|_| thread::sleep(Duration::from_millis(500)))
-                .ok()
-        })
-        .expect("connect");
+    let server = Server::start();
+    let exec = server.connect();
+    let url = server.url.as_str();
+    let opts = server.opts.clone();
     let mut h = My(exec);
 
     rupa_conformance::run_rows_sync(&mut h);
+    rupa_conformance::run_run_time_text_sync(&mut h);
 
     h.reset();
     another_thread_is_refused_while_a_stream_is_open(&h.0);
@@ -113,7 +91,7 @@ fn rows() {
         matches!(e, MySqlError::Tx(TxError::Busy))
     });
     let pool = |size| {
-        let pool = MySqlPool::connect(&DbConfig::new(&url).max_connections(size)).expect("pool");
+        let pool = MySqlPool::connect(&DbConfig::new(url).max_connections(size)).expect("pool");
 
         pool.get()
             .expect("checkout")

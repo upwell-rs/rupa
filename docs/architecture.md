@@ -248,12 +248,12 @@ sync repository takes the result without a future
 `Send`. `Execute` is sealed: its hidden supertrait `exec::sealed::Sealed` is
 implemented beside each impl (buffered sync and async, streamed, and
 `rupa-migrate`'s `Context`), so a foreign type can't implement it.
-`SqliteExecutor::dispatch` (`rupa-driver-rusqlite/src/lib.rs`):
+`SqliteExecutor::dispatch` (`rupa-driver-rusqlite/src/executor.rs`):
 
 1. `clean()`: sends a rollback still owed by a transaction dropped earlier
    (see "Transactions").
 2. `rupa_sql::render_cached(statement, dialect)`
-   (`rupa-sql/src/cache/mod.rs`):
+   (`rupa-sql/src/cache/render.rs`):
    - `Statement::check_sources` (`rupa-core/src/ir/sources.rs`) refuses a
      column whose recorded table is not the table of the row source it
      names (`SourceError::ForeignColumn`), so
@@ -273,6 +273,11 @@ implemented beside each impl (buffered sync and async, streamed, and
      feeds each placeholder. That record becomes the binding plan.
    - DSL calls are lowered (`cache/lower.rs`) before shaping, so the shape
      is that of the SQL actually rendered.
+   - SQL text in the IR is `&'static str`, with one exception: raw SQL may
+     hold a name (`raw().ident(..)`, checked and quoted for the dialect) or
+     text (`raw().sql_unchecked(..)`, written as it is) made at run time. A
+     statement holding either, at any depth, is rendered on every call and
+     stored nowhere: the result's `CachedSql::keep` is `Keep::Once`.
 3. `conn.prepare_cached(&sql)`: rusqlite's own per-connection statement
    LRU. tokio-postgres keeps a `StatementCache` per connection
    (`rupa-driver-tokio-postgres/src/shared.rs`), sqlx and mysql their own.

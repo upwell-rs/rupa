@@ -56,17 +56,16 @@ pub(crate) trait Syntax {
         let _ = out;
     }
 
+    /// Writes a name known when the program was written, quoted.
     fn quote_ident(&self, ident: &str, out: &mut String) {
-        out.push('"');
-        for c in ident.chars() {
-            if c == '"' {
-                out.push('"');
-            }
+        quoted(ident, '"', out);
+    }
 
-            out.push(c);
-        }
-
-        out.push('"');
+    /// Writes a name chosen at run time, quoted so that it is never read as
+    /// anything but a name. SQLite reads a double-quoted name that matches
+    /// nothing as a string, so there it needs other quotes.
+    fn quote_run_time_ident(&self, ident: &str, out: &mut String) {
+        self.quote_ident(ident, out);
     }
 
     /// `inner` (already rendered) converted to `ty`.
@@ -149,6 +148,20 @@ pub(crate) trait Syntax {
 
     /// Transaction control; may hold several statements.
     fn tx(&self, statement: &TxStatement) -> Result<String, RenderError>;
+}
+
+/// Writes `ident` between two `quote`s, doubling each one inside it.
+pub(crate) fn quoted(ident: &str, quote: char, out: &mut String) {
+    out.push(quote);
+    for c in ident.chars() {
+        if c == quote {
+            out.push(quote);
+        }
+
+        out.push(c);
+    }
+
+    out.push(quote);
 }
 
 /// Savepoint name for nesting depth `depth`.

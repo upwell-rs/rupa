@@ -87,6 +87,22 @@ calls keep their checksums.
 | SQL longer than 16 KiB | huge multi-row inserts and long `IN` lists would crowd out the common shapes |
 | render errors | returned, never cached |
 | capacity `0` | `rupa_sql::render_cache().set_capacity(0)` turns caching off |
+| raw SQL with `ident` or `sql_unchecked`, in a subquery too | its text is made at run time, so every text would take an entry |
+
+For the last kind of statement `CachedSql::keep` is `Keep::Once`, also with
+the cache turned off. It tells a driver to prepare the statement without
+keeping it, so run-time text doesn't fill the connection's statement cache
+either. Static raw SQL (`raw().sql(..)`, with any bound values) is cached like
+every other statement.
+
+`rupa-driver-mysql` keeps that promise only in part: the `mysql` crate has no
+prepare that bypasses its statement cache. A `Keep::Once` statement takes a
+slot there while it runs and is removed after it, so with a full cache it
+pushes one entry out, which is prepared again when it is next needed.
+
+A statement built once (below) is the exception: its text is made once, when
+it is first used, so it is rendered and prepared like static SQL whatever it
+was made from.
 
 ### Bounds and concurrency
 

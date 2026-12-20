@@ -108,3 +108,25 @@ fn erased_and_pooled_engines_keep_their_mode() {
     assert_eq!(awaited.len(), items().len());
     assert_eq!(through_pool.len(), items().len());
 }
+
+#[test]
+fn raw_sql_holding_run_time_text_is_unsupported() {
+    let db = seeded();
+    let table = String::from("items");
+
+    let named = raw()
+        .sql("SELECT id FROM ")
+        .ident(table)
+        .rows::<Vec<i64>>()
+        .execute(&db)
+        .expect_err("a run-time name is raw SQL");
+    let text = raw()
+        .sql("SELECT id FROM items")
+        .sql_unchecked(String::from(" ORDER BY id"))
+        .rows::<Vec<i64>>()
+        .execute(&db)
+        .expect_err("run-time text is raw SQL");
+
+    assert!(matches!(named, MemoryError::Unsupported(_)), "{named:?}");
+    assert!(matches!(text, MemoryError::Unsupported(_)), "{text:?}");
+}

@@ -194,8 +194,8 @@ None
     index and one check; SQLite applies the same plan; docs: a "Comments" section under "Schema
     operations" with the MySQL restatement warning; done when: the migration suites of all five SQL
     drivers pass
-- [ ] **T5 — Run-time text in `raw()`** — done when: the branch checks pass
-  - [ ] **T5.1 — IR, builder, rendering and render cache** — tier: senior; files: `crates/rupa-core/src/ir/`,
+- [x] **T5 — Run-time text in `raw()`** — done when: the branch checks pass
+  - [x] **T5.1 — IR, builder, rendering and render cache** — tier: senior; files: `crates/rupa-core/src/ir/`,
     `crates/rupa-core/src/builder/raw.rs`, `crates/rupa-sql/src/cache/`, `crates/rupa-sql/src/writer/`,
     `crates/rupa-sql/src/lib.rs`, `crates/rupa-sql/tests/cache.rs`, `crates/rupa-sql/tests/dialects.rs`,
     `docs/architecture.md`, `docs/design/caching.md`; senior because it changes the injection invariant
@@ -204,19 +204,19 @@ None
     leave `entries` unchanged and raise `bypassed` by 100, also when nested in a typed select's subquery
     and beside a DSL call, static raw SQL is still cached; done when:
     `cargo nextest run -p rupa-core -p rupa-sql --all-features` passes
-  - [ ] **T5.2 — PostgreSQL drivers** — tier: standard; depends on: T5.1;
+  - [x] **T5.2 — PostgreSQL drivers** — tier: standard; depends on: T5.1;
     files: `crates/rupa-driver-postgres/`, `crates/rupa-driver-tokio-postgres/`; tests:
     `statement_cache().len()` is unchanged after several run-time statements, buffered and streamed;
     done when: both crates' suites pass
-  - [ ] **T5.3 — SQLite and MySQL drivers** — tier: standard; depends on: T5.1;
+  - [x] **T5.3 — SQLite and MySQL drivers** — tier: standard; depends on: T5.1;
     files: `crates/rupa-driver-rusqlite/`, `crates/rupa-driver-mysql/`; tests: on MySQL, the connection's
     open prepared statements do not grow after run-time statements that succeed, that fail and that are
     streamed and dropped early; rusqlite runs them buffered and streamed, and its unkept path is covered
     by a test; done when: both crates' suites pass
-  - [ ] **T5.4 — sqlx driver** — tier: standard; depends on: T5.1; files: `crates/rupa-driver-sqlx/`;
+  - [x] **T5.4 — sqlx driver** — tier: standard; depends on: T5.1; files: `crates/rupa-driver-sqlx/`;
     tests: `cached_statements_size()` is unchanged on PostgreSQL, MySQL and SQLite, buffered and
     streamed; done when: the crate's suite passes with all features
-  - [ ] **T5.5 — Conformance** — tier: standard; depends on: T5.2, T5.3, T5.4;
+  - [x] **T5.5 — Conformance** — tier: standard; depends on: T5.2, T5.3, T5.4;
     files: `crates/rupa-conformance/src/`; tests: one shared case that reads a table named at run time,
     with a quote character in its name, and filters with `sql_unchecked` and a bound value, on every SQL
     driver; the memory backend still refuses raw SQL; done when: the conformance suites of all five SQL
@@ -228,3 +228,19 @@ None
 - **T1:** `DslError::Eval` holds its source in the crate's existing `Shared<dyn Error + Send + Sync>`
   instead of a bare `Arc`. With a bare `Arc`, `source()` returns the `Arc`, so a caller cannot downcast
   to the original error.
+- **T5.1:** the cache and dialect tests are in the new `crates/rupa-sql/tests/run_time_text.rs`, since
+  `cache.rs` would have grown well past 400 lines. `CachedSql::reusable` is set by the writer, so it is
+  also right when the render cache is off. A `StaticQuery` built from run-time text is prepared and kept
+  like static SQL by the drivers that implement `execute_bound` (rusqlite, postgres, tokio-postgres): its
+  text is fixed at first use, so it takes one entry per dialect. The sqlx and mysql drivers use the
+  default `execute_bound`, which runs it like any other statement, so there it is prepared for each run.
+- **T5.1, after review:** `CachedSql` has `keep: Keep` (`Keep::Cached`, `Keep::Once`) instead of
+  `reusable: bool`. Every driver turned the flag into the same two-way choice, so rupa-sql now exports
+  that type.
+- **T5.1, after review:** names chosen at run time are written in backticks on SQLite. SQLite reads a
+  double-quoted name that matches no column as a string, so a misspelled column in a `DELETE` condition
+  deleted every row. `RawPart` is documented as exhaustive on purpose, like `SchemaOp`.
+- **T5, MySQL:** the `mysql` crate has no prepare that bypasses its statement cache, so a run-time
+  statement takes one slot while it runs and can push one entry out of a full cache. The docs say so.
+- **Tidying pass:** this branch also splits the long modules that the reviews of the stack named, in
+  commits of their own that only move code.

@@ -3,8 +3,8 @@
 use rupa_core::dialect::Dialect;
 use rupa_core::ir::{ConflictAction, ExprNode, FromClause, OnConflict, Statement};
 
-use super::MAX_LOWERING_DEPTH;
 use crate::RenderError;
+use crate::writer::MAX_LOWERING_DEPTH;
 
 /// `statement` with every DSL call lowered for `dialect`, recursively.
 pub(super) fn lower_statement(

@@ -1,15 +1,15 @@
 //! The conformance suite against a real Postgres in Docker: on one executor,
 //! then through the registry's pooled `Database`.
 
+mod common;
+
+use common::PgServer;
 use rupa::Execute as _;
 use rupa::asynchronous::Pool;
 use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::{DbConfig, PoolConfig, Registry};
 use rupa_conformance::{Harness, POSTGRES_DDL};
 use rupa_driver_sqlx::postgres::{PgDriver, PgExecutor, PgPool};
-use testcontainers_modules::postgres::Postgres;
-use testcontainers_modules::testcontainers::ImageExt;
-use testcontainers_modules::testcontainers::runners::AsyncRunner;
 
 struct Pg(PgExecutor);
 
@@ -27,21 +27,13 @@ impl Harness for Pg {
 
 #[tokio::test]
 async fn conformance() {
-    let node = Postgres::default()
-        .with_tag(rupa_conformance::images::postgres())
-        .start()
-        .await
-        .expect("start postgres container");
-    let url = format!(
-        "postgres://postgres:postgres@{}:{}/postgres",
-        node.get_host().await.unwrap(),
-        node.get_host_port_ipv4(5432).await.unwrap()
-    );
-    let mut h = Pg(PgExecutor::connect(&url).await.expect("connect"));
+    let server = PgServer::start().await;
+    let url = server.url.as_str();
+    let mut h = Pg(server.connect().await);
     rupa_conformance::run(&mut h).await;
     rupa_conformance::run_transactions(&mut h).await;
 
-    let other = PgExecutor::connect(&url).await.expect("connect");
+    let other = server.connect().await;
     rupa_conformance::run_locks(&h.0, &other).await;
     h.reset().await;
     rupa_conformance::loads_read_one_snapshot(&h.0, &other).await;
@@ -55,20 +47,17 @@ async fn conformance() {
     })
     .await;
 
-    let victim = PgExecutor::connect(&url).await.expect("connect");
+    let victim = server.connect().await;
     rupa_conformance::cancelled_lock(&h.0, victim).await;
 
-    let victim = PgExecutor::connect(&url).await.expect("connect");
+    let victim = server.connect().await;
     rupa_conformance::cancelled_unlock(victim).await;
-    rupa_conformance::cancelled_tx_control(async || {
-        PgExecutor::connect(&url).await.expect("connect")
-    })
-    .await;
+    rupa_conformance::cancelled_tx_control(async || server.connect().await).await;
     h.reset().await;
     rupa_conformance::concurrent_owed_rollback(&h.0).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
 
-    let pool = PgPool::connect(&DbConfig::new(&url).max_connections(1))
+    let pool = PgPool::connect(&DbConfig::new(url).max_connections(1))
         .await
         .expect("pool");
     rupa_conformance::dropped_pooled_lock(&pool, &other).await;
@@ -92,7 +81,7 @@ async fn conformance() {
         .await
         .expect("pool");
     rupa_conformance::run_database(&db, POSTGRES_DDL).await;
-    pooled_connections(&url).await;
+    pooled_connections(url).await;
 }
 
 /// The async-drop strategy, observed directly: a dropped `PgTx` leaves the

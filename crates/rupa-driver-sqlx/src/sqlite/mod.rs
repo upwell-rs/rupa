@@ -23,8 +23,10 @@ use rupa_core::{RowError, SqlType, Value};
 use sqlx::sqlite::{SqliteArguments, SqliteRow};
 use sqlx::{Arguments as _, Row as _, TypeInfo as _, ValueRef as _};
 
+use crate::backend::BoxDynError;
+use crate::backend::sealed::Sealed;
 use crate::rows::{driver, int};
-use crate::{Backend, BoxDynError, SqlxError, SqlxExecutor, SqlxTx};
+use crate::{Backend, SqlxError, SqlxExecutor, SqlxTx};
 
 #[cfg(feature = "dynamic")]
 pub use pool::SqliteDriver;
@@ -36,9 +38,9 @@ pub type SqliteExecutor = SqlxExecutor<sqlx::Sqlite>;
 /// A transaction on a [`SqliteExecutor`].
 pub type SqliteTx<'t> = SqlxTx<'t, sqlx::Sqlite>;
 
-crate::sqlx_lazy!(sqlx::SqliteConnection, sqlx::sqlite::SqliteRow);
+crate::backend::sqlx_lazy!(sqlx::SqliteConnection, sqlx::sqlite::SqliteRow);
 
-impl crate::sealed::Sealed for sqlx::Sqlite {}
+impl Sealed for sqlx::Sqlite {}
 
 impl Backend for sqlx::Sqlite {
     type Dialect = rupa_core::Sqlite;
@@ -97,7 +99,7 @@ impl Backend for sqlx::Sqlite {
         convert(stored, want, index)
     }
 
-    crate::sqlx_io!(sqlx::Sqlite);
+    crate::backend::sqlx_io!(sqlx::Sqlite);
 
     async fn script(conn: &mut sqlx::SqliteConnection, sql: &str) -> Result<(), SqlxError> {
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql))

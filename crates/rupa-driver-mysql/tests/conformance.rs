@@ -1,15 +1,15 @@
 //! The conformance suite against a real MySQL 8 (Docker): on one executor,
 //! then through the registry's pooled `Database`.
 
+mod common;
+
+use common::Server;
 use rupa::asynchronous::Blocking;
 use rupa::sync::TxConnection;
 use rupa::{DbConfig, MySqlOptions, Registry};
 use rupa_conformance::scripts::{MYSQL_SCRIPT, REFUSED_MYSQL_SCRIPTS, check_script};
 use rupa_conformance::{Harness, MYSQL_DDL};
 use rupa_driver_mysql::{MySqlDriver, MySqlError, MySqlExecutor};
-use testcontainers_modules::mysql::Mysql;
-use testcontainers_modules::testcontainers::ImageExt;
-use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 /// MySQL aborted the statement as a deadlock victim (`ER_LOCK_DEADLOCK`).
 const ER_LOCK_DEADLOCK: u16 = 1213;
@@ -31,23 +31,10 @@ impl Harness for My {
 
 #[test]
 fn conformance() {
-    let node = Mysql::default()
-        .with_tag(rupa_conformance::images::mysql())
-        .start()
-        .expect("start mysql container");
-    let url = format!(
-        "mysql://root@127.0.0.1:{}/test",
-        node.get_host_port_ipv4(3306).unwrap()
-    );
-    let opts = mysql::Opts::from_url(&url).unwrap();
-    // MySQL restarts once during initialization; retry until it accepts.
-    let exec = (0..60)
-        .find_map(|_| {
-            MySqlExecutor::connect(opts.clone())
-                .inspect_err(|_| std::thread::sleep(std::time::Duration::from_millis(500)))
-                .ok()
-        })
-        .expect("connect");
+    let server = Server::start();
+    let url = server.url.as_str();
+    let opts = &server.opts;
+    let exec = server.connect();
     let mut h = My(Blocking(exec));
     pollster::block_on(rupa_conformance::run(&mut h));
     pollster::block_on(rupa_conformance::run_transactions(&mut h));
@@ -80,7 +67,7 @@ fn conformance() {
         |e| matches!(e, MySqlError::Db(mysql::Error::MySqlError(e)) if e.code == ER_LOCK_DEADLOCK),
     );
 
-    let config = DbConfig::new(&url).max_connections(3).driver(MySqlOptions {
+    let config = DbConfig::new(url).max_connections(3).driver(MySqlOptions {
         statement_cache_size: Some(64),
         init: vec!["SET time_zone = '+00:00'".into()],
     });

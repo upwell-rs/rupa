@@ -21,9 +21,11 @@ use rupa_core::{SqlType, Value};
 use rupa_migrate::StateError;
 use rupa_migrate::protocol::SqlState;
 use rupa_migrate::protocol::asynchronous::Io;
+use rupa_sql::Keep;
 use sqlx::Connection as _;
 
-use crate::{Backend, SqlxError, SqlxExecutor, arguments};
+use crate::executor::arguments;
+use crate::{Backend, SqlxError, SqlxExecutor};
 
 /// An engine's migration state on a sqlx connection, and how a typed user
 /// statement runs while a migration owns the connection.
@@ -119,7 +121,14 @@ impl<DB: Backend> Io for SqlxExecutor<DB> {
         columns: &[SqlType],
     ) -> Result<Vec<Vec<Value>>, SqlxError> {
         let args = arguments::<DB>(bound)?;
-        let fetched = DB::fetch(self.conn.get_mut(), Arc::from(sql), args, None).await;
+        let fetched = DB::fetch(
+            self.conn.get_mut(),
+            Arc::from(sql),
+            args,
+            Keep::Cached,
+            None,
+        )
+        .await;
         let rows = fetched.map_err(|e| self.failed(e))?;
 
         rows.iter()
@@ -137,7 +146,7 @@ impl<DB: Backend> Io for SqlxExecutor<DB> {
 
     async fn execute(&mut self, sql: &str, bound: &[Value]) -> Result<u64, SqlxError> {
         let args = arguments::<DB>(bound)?;
-        let result = DB::execute(self.conn.get_mut(), Arc::from(sql), args).await;
+        let result = DB::execute(self.conn.get_mut(), Arc::from(sql), args, Keep::Cached).await;
 
         result.map_err(|e| self.failed(e))
     }

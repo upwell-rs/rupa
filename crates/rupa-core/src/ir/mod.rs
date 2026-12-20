@@ -8,6 +8,10 @@
 //!   the IR (identifiers, operators, function names, JSON keys, raw SQL
 //!   fragments) is `&'static str`: author-controlled source text, never
 //!   runtime input.
+//! - Raw SQL is the one exception. [`RawPart::Ident`] holds a name chosen at
+//!   run time, which renderers check and quote. [`RawPart::Unchecked`] holds
+//!   SQL text made at run time, which nothing checks: it is the only way such
+//!   text enters a statement. SQL holding either is kept in no cache.
 //! - A DSL lowering sees the statement's structure and its constants, never a
 //!   bound value: [`DslCall::lower`] hands it every [`ExprNode::Value`] as a
 //!   [`ExprNode::Param`] slot.
@@ -25,6 +29,7 @@ mod correlation;
 mod dsl;
 mod grouping;
 mod lock;
+mod raw;
 mod slots;
 mod sources;
 mod subquery;
@@ -40,6 +45,7 @@ pub(crate) use conflict::KeyProof;
 pub use conflict::{ConflictAction, ConflictReport, ConflictTarget, OnConflict};
 pub use dsl::{DslCall, DslConstant, DslFnDef, EvalFn, LowerFn};
 pub use lock::{LockAction, LockScope, LockStatement, LockWait};
+pub use raw::{RawPart, RawSql};
 pub use slots::{Binding, UnboundSlot};
 pub use subquery::{Subquery, SubqueryKind};
 pub use tx::{IsolationLevel, TxAccess, TxOptions, TxStatement};
@@ -60,7 +66,7 @@ pub enum Statement {
     Update(Update),
     /// `DELETE`.
     Delete(Delete),
-    /// Raw SQL: static fragments and bound parameters.
+    /// Raw SQL: fragments, names and bound parameters.
     Raw(RawSql),
     /// Applies a security context inside the current transaction
     /// (transaction-local settings). Requires `Capability::NativeRls`.
@@ -352,26 +358,6 @@ pub struct Delete {
     pub table: TableRef,
     /// The `WHERE` condition (`None`: every row).
     pub filter: Option<ExprNode>,
-}
-
-/// Raw SQL escape hatch. Fragments are static text; parameters are bound and
-/// rendered with the target dialect's placeholder syntax. Not portable across
-/// dialects: the SQL text itself is the author's responsibility.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct RawSql {
-    /// The fragments and parameters, in order.
-    pub parts: Vec<RawPart>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-/// A piece of raw SQL.
-pub enum RawPart {
-    /// Static SQL text.
-    Sql(&'static str),
-    /// A bound parameter: slot `n` of the values bound with the statement.
-    Param(Slot),
-    /// A bound parameter whose value the statement carries.
-    Value(Value),
 }
 
 /// A parameter slot: the position of a value among those bound with a

@@ -7,7 +7,8 @@ use rupa_core::ir::TableRef;
 use rupa_core::schema::ColumnDef;
 use rupa_core::{DialectId, Generated};
 
-use super::{Ddl, SchemaError, types};
+use super::render::Ddl;
+use super::{SchemaError, types};
 
 /// How a column is keyed in its definition.
 #[derive(Clone, Copy, PartialEq, Eq)]

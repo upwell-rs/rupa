@@ -3,7 +3,7 @@
 
 use rupa::Dialect;
 use rupa::core::{DialectId, DslError, Value};
-use rupa::prelude::*;
+use rupa::prelude::Expr;
 
 #[cfg(test)]
 mod tests;

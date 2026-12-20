@@ -50,6 +50,9 @@ mod bounded;
 mod classes;
 #[path = "cases/commands.rs"]
 mod commands_cases;
+/// Preflight refusals of comments the engine would cut or change.
+#[path = "cases/comment_limits.rs"]
+mod comment_limits;
 #[path = "cases/comments.rs"]
 mod comments;
 #[path = "cases/constraints.rs"]

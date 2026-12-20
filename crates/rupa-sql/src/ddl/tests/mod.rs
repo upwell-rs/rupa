@@ -1,9 +1,15 @@
+//! Tests of the DDL each dialect renders for schema operations.
+
+use rupa_core::ir::TableRef;
 use rupa_core::schema::{
-    BTree, ColumnDefault, ColumnType, Gin, Hash, Index, IndexColumn, IndexKind, ReferentialAction,
+    BTree, ColumnDef, ColumnDefault, ColumnType, ForeignKey, Gin, Hash, Index, IndexColumn,
+    IndexKind, ReferentialAction, SchemaOp, Table,
 };
-use rupa_core::{MySql, Postgres, Reference, Sqlite, Value};
+use rupa_core::{Dialect, DialectId, Generated, MySql, Postgres, Reference, Sqlite, Value};
 
 use super::*;
+use crate::RenderError;
+use crate::writer::Syntax;
 
 mod alterations;
 mod bounded_bytes;

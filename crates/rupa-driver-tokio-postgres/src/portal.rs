@@ -215,7 +215,7 @@ impl PgExecutor {
         self.ready().await?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let prepared = self.prepare(&rendered.sql).await?;
+        let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
         let params = rendered.params.iter().map(Param);
 
         match self.client.query_raw(&prepared, params).await {
@@ -241,7 +241,7 @@ impl PgExecutor {
         self.ready().await?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let prepared = self.prepare(&rendered.sql).await?;
+        let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
         let id = self.cursor_ids.next();
         let declare = id.declare(&rendered.sql);
         let params = rendered

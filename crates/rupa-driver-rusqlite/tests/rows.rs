@@ -83,6 +83,7 @@ fn conformance() {
     let mut h = Sqlite(executor());
 
     rupa_conformance::run_rows_sync(&mut h);
+    rupa_conformance::run_run_time_text_sync(&mut h);
 }
 
 /// Another thread's statement fails while a stream is open, instead of

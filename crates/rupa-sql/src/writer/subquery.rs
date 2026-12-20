@@ -6,7 +6,7 @@ use rupa_core::ir::{
     SubqueryKind, TableRef,
 };
 
-use crate::{RenderError, SubqueryRefusal};
+use crate::{Keep, RenderError, SubqueryRefusal};
 
 use super::Writer;
 use super::expr::prec;
@@ -130,15 +130,33 @@ impl Writer<'_> {
         }
     }
 
-    /// Static fragments as they are, parameters as placeholders.
+    /// Fragments as they are, names quoted, parameters as placeholders.
     pub(super) fn raw(&mut self, raw: &RawSql) -> Result<(), RenderError> {
         for part in &raw.parts {
             match part {
                 RawPart::Sql(s) => self.sql.push_str(s),
+                RawPart::Ident(name) => self.run_time_ident(name)?,
+                RawPart::Unchecked(text) => {
+                    self.keep = Keep::Once;
+                    self.sql.push_str(text);
+                }
                 RawPart::Value(v) => self.param(v),
                 RawPart::Param(slot) => self.slot(*slot)?,
             }
         }
+
+        Ok(())
+    }
+
+    /// A name chosen at run time, quoted. A quoted name can be neither empty
+    /// nor hold NUL on any dialect.
+    fn run_time_ident(&mut self, name: &str) -> Result<(), RenderError> {
+        if name.is_empty() || name.contains('\0') {
+            return Err(RenderError::InvalidIdentifier(name.to_owned()));
+        }
+
+        self.keep = Keep::Once;
+        self.syntax.quote_run_time_ident(name, &mut self.sql);
 
         Ok(())
     }
