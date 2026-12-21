@@ -1039,3 +1039,15 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - The memory driver has no composite support. Plans don't emit `CREATE TYPE` for composites yet (T9).
 - No breaking footer: the enums that gained variants are `#[non_exhaustive]`, and `Backend` is sealed.
 - The CI feature matrix failed on type ids used only behind features; fixed by gating them (`9b438b6`).
+- After review (F1), the sqlx composite cache lives with the connection (`composites::Connection`) under the
+  executor's own lock; no Mutex, so the poisoned-lock note above no longer holds. It is keyed by Rust type
+  and database oid, and a nested composite is checked against the type its outer field really has (F35:
+  sqlx wrote swapped fields without error before).
+- After review (F7), every `driver_error!` error gains `Fields(Box<FieldMismatch>)`, also on drivers that
+  never produce it; boxed so the errors stay small. New `DecodeReason::MissingField`, `Value::narrowed`
+  and `CustomType::composite_name`.
+- Empty composites (`CREATE TYPE t AS ()`) are supported on both drivers (F36). Reading a composite in
+  sqlx's text format (only through `sqlx::raw_sql`) is a typed error: sqlx gives its fields no type.
+- For the tidying pass, beyond the ledger: the tokio-postgres statement cache and the `PoisonError`
+  recoveries in rupa-core (`lock/state.rs`, `tx/gate.rs`) and rupa-driver-memory predate this stack and
+  still recover from a poisoned lock (RUST-11); rusqlite and mysql could use `Value::narrowed`.
