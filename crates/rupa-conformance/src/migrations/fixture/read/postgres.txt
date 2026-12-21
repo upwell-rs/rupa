@@ -31,6 +31,10 @@ table domains
   base `late_base` Named { schema: None, name: "late_base" } Default
   late `late` Named { schema: None, name: "late" }
   primary []
+table ledger -- Kept in a file
+  entry `integer` Known(Int) not null
+  note `text` Known(Text) Default
+  primary []
 table parts
   id `integer` Known(Int) not null
   primary ["id"]

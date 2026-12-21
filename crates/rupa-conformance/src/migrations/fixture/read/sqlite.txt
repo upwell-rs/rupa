@@ -15,6 +15,10 @@ table people
   unique None ["id", "amount"]
   index people_amount [Column("amount"), Column("id")]
   unique index people_lower [Expression("lower(\"Name\") COLLATE NOCASE"), Column("org"), Expression("substr(\"Name\", 1, 2)")] where amount > 0
+table search
+  title `` Unknown
+  body `` Unknown
+  primary []
 table tags
   name `TEXT` Known(Text) not null
   desc `TEXT` Known(Text)

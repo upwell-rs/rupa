@@ -157,6 +157,9 @@ macro_rules! all_cases {
                 case_reading_leaves_the_history_tables_out,
                 case_a_not_null_that_was_never_checked_does_not_count,
                 case_reading_runs_no_planted_operator,
+                case_a_failed_catalog_query_reports_the_drivers_error,
+                case_a_session_inside_a_run_refuses_to_read,
+                case_a_foreign_key_names_another_database,
             ],
             timeouts: [
                 case_session_timeouts_bound_the_run_and_are_restored,

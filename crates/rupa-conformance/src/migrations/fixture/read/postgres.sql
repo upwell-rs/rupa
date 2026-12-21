@@ -68,3 +68,10 @@ CREATE TABLE domains (
     late late
 );
 CREATE VIEW people_names AS SELECT "Name" FROM people;
+CREATE EXTENSION file_fdw;
+CREATE SERVER files FOREIGN DATA WRAPPER file_fdw;
+CREATE FOREIGN TABLE ledger (entry integer NOT NULL, note text DEFAULT 'none')
+    SERVER files OPTIONS (filename '/dev/null');
+COMMENT ON FOREIGN TABLE ledger IS 'Kept in a file';
+CREATE FOREIGN TABLE owned_ledger (entry integer) SERVER files OPTIONS (filename '/dev/null');
+ALTER EXTENSION file_fdw ADD FOREIGN TABLE owned_ledger;

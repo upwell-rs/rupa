@@ -26,3 +26,4 @@ CREATE TABLE visits (
     FOREIGN KEY (team_org, team_code) REFERENCES teams (ORG, code) ON DELETE SET NULL ON UPDATE SET DEFAULT
 );
 CREATE VIEW people_names AS SELECT "Name" FROM people;
+CREATE VIRTUAL TABLE search USING fts5(title, body);

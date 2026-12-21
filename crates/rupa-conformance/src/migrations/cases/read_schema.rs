@@ -1,5 +1,5 @@
-use rupa::DialectId;
-use rupa::migrate::{DatabaseSchema, Engine};
+use rupa::migrate::{DatabaseSchema, Engine, ReadError, StateError, VersionScheme};
+use rupa::{DialectId, Execute as _, raw};
 
 use super::support::{assert_no_planted_operator_ran, dialect, plant_operators, script};
 use super::{Harness, Session, catalog};
@@ -108,4 +108,93 @@ pub(super) fn case_reading_runs_no_planted_operator<H: Harness>(h: &mut H) {
             .any(|table| table.name == "planted_calls")
     );
     assert_no_planted_operator_ran(h);
+}
+
+/// The driver's error a failed read reports as its source.
+fn refusal<E: std::error::Error + 'static>(result: Result<DatabaseSchema, ReadError<E>>) -> String {
+    let error = result.expect_err("the catalog cannot be read");
+
+    assert!(matches!(error, ReadError::Database(_)), "{error:?}");
+
+    std::error::Error::source(&error)
+        .expect("a failed query has a source")
+        .downcast_ref::<E>()
+        .expect("the source is the driver's error")
+        .to_string()
+}
+
+/// Makes every later catalog query of `session` fail: ends its connection
+/// from within, or damages the schema SQLite reads again. A statement that
+/// ends its own connection reports that as an error, which is ignored.
+fn break_catalog<H: Harness>(h: &H, session: &H::Session) {
+    let end = match dialect(h) {
+        DialectId::Postgres => "SELECT pg_terminate_backend(pg_backend_pid())",
+        DialectId::MySql => "KILL CONNECTION_ID()",
+        _ => {
+            return h.execute(
+                "CREATE TABLE notes (id INTEGER);
+                 PRAGMA writable_schema = ON;
+                 UPDATE sqlite_schema SET sql = 'damaged';
+                 PRAGMA schema_version = 1000;",
+            );
+        }
+    };
+
+    let _ = wait!(h, raw().sql(end).affected().execute(session));
+}
+
+pub(super) fn case_a_failed_catalog_query_reports_the_drivers_error<H: Harness>(h: &mut H) {
+    let mut session = h.connect();
+
+    wait!(h, super::read_schema(&mut session)).expect("the catalog is read before");
+    break_catalog(h, &session);
+
+    let refusal = refusal(wait!(h, super::read_schema(&mut session)));
+
+    assert_ne!(refusal, StateError::InRun.to_string());
+}
+
+pub(super) fn case_a_session_inside_a_run_refuses_to_read<H: Harness>(h: &mut H) {
+    let mut session = h.connect();
+
+    wait!(h, session.acquire("primary", VersionScheme::Numbered)).expect("the run starts");
+
+    let refusal = refusal(wait!(h, super::read_schema(&mut session)));
+
+    assert_eq!(refusal, StateError::InRun.to_string());
+
+    wait!(h, session.release()).expect("the run goes on");
+    wait!(h, super::read_schema(&mut session)).expect("after the run the session reads");
+}
+
+/// MySQL only: a key into another database names it. The process id keeps
+/// that database apart from another suite's on the same server.
+pub(super) fn case_a_foreign_key_names_another_database<H: Harness>(h: &mut H) {
+    if dialect(h) != DialectId::MySql {
+        return;
+    }
+
+    let other = format!("rupa_other_{}", std::process::id());
+
+    h.execute(&format!(
+        "CREATE DATABASE {other};
+         CREATE TABLE {other}.people (id INT PRIMARY KEY);
+         CREATE TABLE visits (visitor INT, FOREIGN KEY (visitor) REFERENCES {other}.people (id));"
+    ));
+
+    let schema = wait!(h, super::read_schema(&mut h.connect()));
+
+    h.execute(&format!("DROP TABLE visits; DROP DATABASE {other};"));
+
+    let schema = schema.expect("the schema is read");
+
+    assert_eq!(schema.tables.len(), 1, "only the selected database is read");
+
+    let [key] = schema.tables[0].foreign_keys.as_slice() else {
+        panic!("one foreign key is read: {schema:?}");
+    };
+
+    assert_eq!(key.schema.as_deref(), Some(other.as_str()));
+    assert_eq!(key.table, "people");
+    assert_eq!(key.references, ["id"]);
 }
