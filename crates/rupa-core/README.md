@@ -103,6 +103,10 @@ its table's whole primary key (`TableRef::primary_key`). See
 
 - `builder`, `expr`, `column`, `join` build `Query<R>` values; `ir` is what
   they produce and what renderers and the memory backend consume.
+- `custom` holds `EnumValue`, the enums stored as labels, and `CustomType`,
+  what such a column is: constant data that `SqlType::Custom` and
+  `ColumnType::Custom` refer to. A bound label is an `EnumLabel`, which names
+  its type and text without copying either.
 - `model` holds `Model`, what `select::<M>()` takes (every entity is one),
   and `ModelSelect`, the select of a `#[derive(Model)]` struct. Its hidden
   `Part` and `Plan` build that select at run time from the derive's code:

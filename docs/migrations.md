@@ -675,6 +675,70 @@ bare `DECIMAL` is `DECIMAL(10, 0)` there and would round. SQLite refuses the
 cast with `RenderError::UnsupportedCast`, because a cast cannot give the
 integer its scale.
 
+#### Enums
+
+An enum without data that derives `EnumValue` is a column of labels:
+
+```rust,ignore
+#[derive(EnumValue, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[enum_value(schema = "sales", name = "order_status", rename_all = "kebab-case")]
+pub enum OrderStatus {
+    New,
+    InProgress,                         // `in-progress`
+    #[enum_value(rename = "on hold")]
+    Paused,
+}
+
+select::<Order>().filter(Order::STATUS.in_([OrderStatus::New, OrderStatus::Paused])).all();
+```
+
+| dialect | column | order |
+|---|---|---|
+| PostgreSQL | the type `name` gives, or `TEXT` without one | by declaration, or by text for `TEXT` |
+| MySQL | `ENUM('new', 'in-progress', 'on hold')` | by declaration |
+| SQLite | `VARCHAR(256)`, whose length SQLite does not check | by text |
+
+A label is the variant's name as written, `rename_all` puts every name in one
+of serde's eight casings, and `rename` on a variant is its label exactly. Two
+variants with one label don't compile. `schema` is optional: without it the
+search path finds the type. Enums work wherever a scalar does: as an id, in
+filters and `in_`, in `set` and upserts, and as arguments of repository
+methods.
+
+- **A plan does not create the PostgreSQL type yet.** Create it before the
+  table with a native step, in the order the variants have:
+  `.native(Engine::Postgres, "CREATE TYPE sales.order_status AS ENUM ('new', 'in-progress', 'on hold')")`.
+  A type created outside the plans makes the target unmanaged until it is
+  adopted.
+- **A label the Rust enum lacks** fails to decode with
+  `DecodeReason::UnknownLabel`, which holds the label and the enum's name. Give
+  the application a variant before anything writes its label.
+- **Sorting is the engine's own**, so a keyset page refuses an enum as a sort
+  key with `CursorError::EnumKey`, and `min` and `max` don't take one.
+- **MySQL** removes the spaces a label ends with, and reads a backslash as its
+  SQL mode says. A plan refuses such labels for MySQL with
+  `SchemaError::EnumLabel`. Outside strict mode, MySQL stores `''` for a label
+  the column lacks. A migration session sets `NO_BACKSLASH_ESCAPES`, in which
+  MySQL refuses a check or expression whose string literal holds a `'`
+  (`ERROR 1064`), labels included.
+- **A PostgreSQL domain** takes the values of the type it is over: a
+  `CREATE DOMAIN` over an enum, text or a number is read, inserted and set like
+  that type. PostgreSQL has no `=` for a domain over an enum, so a filter on
+  such a column fails on the server.
+- **sqlx** looks an enum type up once per connection. After a type is dropped
+  and created again, open new connections.
+- **Changing the labels or the name changes the checksum** of a plan that
+  takes the column from the enum. A recorded migration must keep describing
+  the column as it was applied: write its type there as
+  `ColumnType::Custom(&STATUS)`, with
+  `static STATUS: CustomType = CustomType::enumeration(&["new", "done"]);`.
+
+> **Upgrading matches over types.** `SqlType` and `ColumnType` have a new
+> variant, `Custom`, so a `match` that lists every variant needs an arm for
+> it. `SqlType` now holds data in that variant: `ty as u8` no longer
+> compiles. No recorded checksum, column type or rendered statement changes. An
+> enum stored as JSON stays as it is with `#[column(json)]` on the field.
+
 ### Index kinds
 
 `Index::on(name, column)` is a B-tree; on a JSON column it compares whole
