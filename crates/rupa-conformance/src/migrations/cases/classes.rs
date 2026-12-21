@@ -8,7 +8,7 @@ use super::support::{dialect, planned, refused_at_preflight, validation_refusal}
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{
     Article, Meta, NewArticle, Plans, create_articles, create_classed_articles,
-    create_classed_articles_without_extensions,
+    create_classed_articles_without_extensions, create_hashed_articles,
 };
 
 /// 1 when PostgreSQL plans `query` through the index `index` with
@@ -96,6 +96,50 @@ pub(super) fn case_typed_json_round_trips_through_a_planned_table<H: Harness>(h:
         h.count("SELECT count(*) FROM articles WHERE old_doc IS NULL AND old_tags IS NULL"),
         1
     );
+}
+
+/// PostgreSQL builds a hash index over a JSON column in either form, as its
+/// catalog says. Other engines have no such indexes and refuse them at
+/// preflight, before anything is created.
+pub(super) fn case_hash_indexes_build_on_json_columns_of_either_form<H: Harness>(h: &mut H) {
+    if dialect(h) != DialectId::Postgres {
+        let error = refused_at_preflight(h, create_hashed_articles);
+
+        assert!(
+            matches!(
+                error,
+                SchemaError::Index {
+                    index: "articles_doc_hash",
+                    reason: IndexRefusal::Kind { kind: "hash", .. },
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        assert!(!h.table_exists("articles"));
+
+        return;
+    }
+
+    let entries = [Planned(Plans(planned::<H>("1"), create_hashed_articles))];
+
+    wait!(h, h.connect().apply(&catalog(&entries))).expect("hash indexes apply");
+    insert_articles(h);
+
+    for (index, column) in [("articles_doc_hash", "doc"), ("articles_tags_hash", "tags")] {
+        assert_eq!(
+            h.count(&format!(
+                "SELECT count(*) FROM pg_index i \
+                 JOIN pg_class c ON c.oid = i.indexrelid \
+                 JOIN pg_am m ON m.oid = c.relam \
+                 JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] \
+                 WHERE i.indrelid = 'articles'::regclass AND i.indnatts = 1 AND i.indisvalid \
+                 AND c.relname = '{index}' AND a.attname = '{column}' AND m.amname = 'hash'"
+            )),
+            1,
+            "{index} is a hash index over {column}"
+        );
+    }
 }
 
 /// With `pg_trgm` and `btree_gist` created by the plan's native PostgreSQL

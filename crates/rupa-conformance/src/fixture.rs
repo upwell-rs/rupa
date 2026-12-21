@@ -15,6 +15,19 @@ pub struct Meta {
     pub note: Option<String>,
 }
 
+impl Meta {
+    /// A document with `tags`, flagged when its score is positive.
+    pub fn new(score: i64, tags: &[&str]) -> Self {
+        Self {
+            score,
+            flag: score > 0,
+            tags: tags.iter().map(|tag| tag.to_string()).collect(),
+            nested: Some(Nested { k: "k".into() }),
+            note: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Nested {
     pub k: String,

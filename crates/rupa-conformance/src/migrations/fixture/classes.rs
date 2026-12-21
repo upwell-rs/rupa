@@ -5,7 +5,7 @@ use rupa::Json;
 use rupa::VarChar;
 use rupa::migrate::Plan;
 use rupa::migrate::postgres::{BtreeGist, Extension, JsonbPathOps, PgPlanExt, TrgmOps};
-use rupa::migrate::schema::{Gin, Gist, IndexKind, Table};
+use rupa::migrate::schema::{Gin, Gist, Hash, IndexKind, Table};
 
 use super::Meta;
 
@@ -43,6 +43,14 @@ pub struct NewArticle {
 /// Creates the article table alone, which every dialect stores.
 pub fn create_articles() -> Plan {
     Plan::new().create_table(Table::of::<Article>())
+}
+
+/// The article table with a hash index over a JSON column in each form,
+/// `Json<T>` and `#[column(json)]`.
+pub fn create_hashed_articles() -> Plan {
+    create_articles()
+        .create_index(Hash::on("articles_doc_hash", Article::DOC))
+        .create_index(Hash::on("articles_tags_hash", Article::TAGS))
 }
 
 /// The article table with one index per operator class, without creating

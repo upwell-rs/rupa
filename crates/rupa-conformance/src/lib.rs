@@ -119,6 +119,7 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_json_columns_take_paths_and_containment_in_either_form,
         case_json_columns_are_set_in_either_form,
         case_json_columns_are_upserted_in_either_form,
+        case_a_marked_text_column_stays_a_document,
         case_timestamps,
         case_dsl_lowering_and_eval_agree,
         case_duplicate_key_is_an_error,
