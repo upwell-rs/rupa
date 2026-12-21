@@ -20,11 +20,14 @@ pub enum TaskState {
     Done,
 }
 
-/// The effort of a task, without a PostgreSQL type.
+/// The effort of a task, without a PostgreSQL type, with two labels that
+/// differ only in case.
 #[derive(EnumValue, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effort {
     Low,
     High,
+    #[enum_value(rename = "HIGH")]
+    Urgent,
 }
 
 /// A task with a required, a defaulted and a nullable enum.
@@ -38,35 +41,32 @@ pub struct Task {
     pub previous: Option<TaskState>,
 }
 
-/// [`create_tasks`] after creating the PostgreSQL type of [`TaskState`].
-pub fn create_task_state_and_tasks() -> Plan {
-    tasks(Plan::new().native(Engine::Postgres, CREATE_TASK_STATE))
+/// Creates the PostgreSQL type of [`TaskState`].
+pub fn create_task_state() -> Plan {
+    Plan::new().native(Engine::Postgres, CREATE_TASK_STATE)
 }
 
 /// Creates the table of [`Task`], with defaults, an index on its state and a
 /// check that no task of low effort is in progress.
 pub fn create_tasks() -> Plan {
-    tasks(Plan::new())
-}
-
-/// `plan` followed by the steps of [`create_tasks`].
-fn tasks(plan: Plan) -> Plan {
     let state = TaskState::InProgress.to_value();
     let effort = Effort::High.to_value();
     let high_or_open = Task::EFFORT
         .eq(Effort::High)
         .or(Task::STATE.ne(TaskState::InProgress));
 
-    plan.create_table(
-        Table::of::<Task>()
-            .column(
-                ColumnDef::new("state", TaskState::COLUMN_TYPE)
-                    .default(ColumnDefault::Value(state)),
-            )
-            .column(
-                ColumnDef::new("effort", Effort::COLUMN_TYPE).default(ColumnDefault::Value(effort)),
-            )
-            .check(Check::on::<Task>("tasks_high_or_open", high_or_open)),
-    )
-    .create_index(Index::on("tasks_state", Task::STATE))
+    Plan::new()
+        .create_table(
+            Table::of::<Task>()
+                .column(
+                    ColumnDef::new("state", TaskState::COLUMN_TYPE)
+                        .default(ColumnDefault::Value(state)),
+                )
+                .column(
+                    ColumnDef::new("effort", Effort::COLUMN_TYPE)
+                        .default(ColumnDefault::Value(effort)),
+                )
+                .check(Check::on::<Task>("tasks_high_or_open", high_or_open)),
+        )
+        .create_index(Index::on("tasks_state", Task::STATE))
 }

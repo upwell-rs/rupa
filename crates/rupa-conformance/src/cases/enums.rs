@@ -26,10 +26,10 @@ fn move_from() -> Query<u64> {
 /// The `SQLSTATE` of an operator that does not exist.
 const UNDEFINED_FUNCTION: &str = "42883";
 
-static MOVE_FROM: StaticQuery<u64> = StaticQuery::new(move_from);
+pub(super) static MOVE_FROM: StaticQuery<u64> = StaticQuery::new(move_from);
 
 /// Inserts `rows`.
-async fn seed_rows<E: Executor, R>(e: &E, rows: &[R])
+pub(super) async fn seed_rows<E: Executor, R>(e: &E, rows: &[R])
 where
     R: Entity + CanInsert + Insertable<R>,
 {
@@ -43,7 +43,7 @@ where
     assert_eq!(inserted, rows.len() as u64);
 }
 
-async fn order_ids<E: Executor>(e: &E, condition: Expr<bool, Order>) -> Vec<i64> {
+pub(super) async fn order_ids<E: Executor>(e: &E, condition: Expr<bool, Order>) -> Vec<i64> {
     let found = select::<Order>()
         .filter(condition)
         .order_by(Order::ID.asc())
@@ -63,7 +63,8 @@ async fn order<E: Executor>(e: &E, id: i64) -> Order {
         .expect("the order")
 }
 
-/// Every label and `NULL` read back as they were written.
+/// Every label and `NULL` read back as they were written, in rows and as a
+/// column of its own.
 pub async fn case_enums_round_trip<E: Executor>(e: &E) {
     seed_rows(e, &orders()).await;
 
@@ -73,8 +74,15 @@ pub async fn case_enums_round_trip<E: Executor>(e: &E) {
         .execute(e)
         .await
         .expect("enum labels decode");
+    let statuses = select::<Order>()
+        .order_by(Order::ID.asc())
+        .column(Order::STATUS)
+        .execute(e)
+        .await
+        .expect("a column of labels decodes");
 
     assert_eq!(all, orders());
+    assert_eq!(statuses, Status::ALL);
 }
 
 /// Equality, `IN` and `NULL` compare by label, on a column of the enum's

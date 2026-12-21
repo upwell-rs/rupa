@@ -50,7 +50,7 @@ pub(super) async fn db_repository_takes_enums(db: &Database) {
         .expect("by a list");
     let note = repo.note(Status::New).await.expect("by an enum id");
 
-    assert_eq!(after, [all[2].clone()]);
-    assert_eq!(among, [all[0].clone(), all[3].clone()]);
+    assert_eq!(after, all[2..3]);
+    assert_eq!(among.iter().collect::<Vec<_>>(), [&all[0], &all[3]]);
     assert_eq!(note, None);
 }

@@ -23,6 +23,7 @@ mod joins;
 pub mod locks;
 #[cfg(feature = "migrations")]
 pub mod migrations;
+mod planted;
 mod row_runners;
 pub mod rows;
 pub mod scripts;
@@ -207,6 +208,7 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_an_enum_is_no_cursor_key,
         case_domains_take_their_base_types_values,
         case_a_domain_over_an_enum_compares_where_the_engine_can,
+        case_a_named_enum_never_calls_a_planted_operator,
     );
     cases!(
         joins:
