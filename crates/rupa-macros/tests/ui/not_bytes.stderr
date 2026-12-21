@@ -94,7 +94,7 @@ error[E0277]: a field of type `Vec<u8>` can't be set to a `str`
    |                              required by a bound introduced by this call
    |
    = help: the trait `SetValue<Vec<u8>, rupa::Scalar>` is not implemented for `str`
-   = note: `set` takes a reference to the field's type; `set_expr` takes an expression, or a `&str` for a `String` field
+   = note: `set` takes a reference to the field's type, or plain text for a text field; `set_expr` takes an expression
 note: required by a bound in `UpdateBuilder::<E>::set`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |

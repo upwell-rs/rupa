@@ -28,10 +28,12 @@ impl<T, K> SetValue<T, K> for T {
     }
 }
 
+/// A text value holding a copy of `text`.
 fn text(text: &str) -> Value {
     Value::Text(text.to_owned())
 }
 
+/// Implements [`SetValue`] for each form of text a text column accepts.
 macro_rules! text_forms {
     ($($field:ty { $($form:ty),+ $(,)? })+) => {$($(
         #[diagnostic::do_not_recommend]
