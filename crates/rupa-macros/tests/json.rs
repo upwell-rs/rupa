@@ -6,7 +6,7 @@ use rupa::core::StorageKind;
 use rupa::core::schema::{ColumnDef, ColumnType};
 use rupa::core::{SqlType, Value, ValueRef};
 use rupa::prelude::*;
-use rupa::{Json, JsonKind, count};
+use rupa::{Json, JsonKind, count, excluded};
 use rupa_driver_memory::MemoryDb;
 use serde::{Deserialize, Serialize};
 
@@ -233,29 +233,44 @@ fn a_filter_tests_every_form_for_null() {
 }
 
 #[test]
-fn a_wrapped_column_is_set_from_another_and_counted() {
-    let (db, _) = seeded();
+fn every_form_is_counted_and_set_from_another_column() {
+    macro_rules! check {
+        ($($nullable:ident from $column:ident),+ $(,)?) => {$(
+            let (db, _) = seeded();
+            let counted = || {
+                select::<Account>()
+                    .column(count(Account::$nullable))
+                    .execute(&db)
+                    .expect("documents are counted")
+            };
 
-    assert_eq!(
-        select::<Account>()
-            .column(count(Account::WRAPPED_NULLABLE))
-            .execute(&db)
-            .expect("documents are counted"),
-        [1]
-    );
+            assert_eq!(counted(), [1], stringify!($nullable));
 
-    update::<Account>()
-        .set_expr(Account::WRAPPED_NULLABLE, Account::WRAPPED)
-        .affected()
-        .execute(&db)
-        .expect("a document is copied");
+            update::<Account>()
+                .set_expr(Account::$nullable, Account::$column)
+                .affected()
+                .execute(&db)
+                .expect("a document is copied");
 
-    assert_eq!(ids(&db, Account::WRAPPED_NULLABLE.is_null()), [0; 0]);
-    assert_eq!(
-        ids(
-            &db,
-            Account::WRAPPED_NULLABLE.path("theme").text().eq("dark")
-        ),
-        [1]
-    );
+            let dark = Account::$nullable.path("theme").text().eq("dark");
+
+            assert_eq!(counted(), [2], stringify!($nullable));
+            assert_eq!(ids(&db, dark), [1], stringify!($nullable));
+        )+};
+    }
+
+    check! {
+        WRAPPED_NULLABLE from WRAPPED,
+        MARKED_NULLABLE from MARKED,
+        ALIASED_NULLABLE from ALIASED,
+        MARKED_ALIASED_NULLABLE from MARKED,
+    }
+}
+
+#[test]
+fn every_form_has_expressions_of_its_own_type() {
+    let _: Expr<Json<Prefs>, Account> = excluded(Account::WRAPPED);
+    let _: Expr<Option<Json<Prefs>>, Account> = excluded(Account::WRAPPED_NULLABLE);
+    let _: Expr<Prefs, Account> = excluded(Account::MARKED);
+    let _: Expr<Option<Prefs>, Account> = excluded(Account::MARKED_NULLABLE);
 }

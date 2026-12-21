@@ -1,4 +1,10 @@
 error[E0271]: type mismatch resolving `<String as ScalarColumn>::Base == bool`
+  --> tests/ui/upsert_assignment_wrong_type.rs:11:24
+   |
+11 |         .do_update_set(User::ACTIVE.to(excluded(User::EMAIL)));
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `bool`, found `String`
+
+error[E0271]: type mismatch resolving `<String as ScalarColumn>::Base == bool`
   --> tests/ui/upsert_assignment_wrong_type.rs:11:40
    |
 11 |         .do_update_set(User::ACTIVE.to(excluded(User::EMAIL)));
@@ -6,16 +12,11 @@ error[E0271]: type mismatch resolving `<String as ScalarColumn>::Base == bool`
    |                                     |
    |                                     required by a bound introduced by this call
    |
+   = note: required for `rupa_core::Expr<String, User>` to implement `SetExpr<bool, rupa_core::Scalar>`
 note: required by a bound in `builder::upsert::<impl rupa_core::Column<E, T, K>>::to`
   --> src/builder/upsert.rs
    |
-   | impl<E, T: ScalarColumn, K: Holds<T>> Column<E, T, K> {
+   | impl<E, T, K> Column<E, T, K> {
 ...
-   |     pub fn to(self, value: impl IntoExpr<T::Base, Scope: Within<E>>) -> Assignment<E> {
-   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `builder::upsert::<impl Column<E, T, K>>::to`
-
-error[E0271]: type mismatch resolving `<String as ScalarColumn>::Base == bool`
-  --> tests/ui/upsert_assignment_wrong_type.rs:11:24
-   |
-11 |         .do_update_set(User::ACTIVE.to(excluded(User::EMAIL)));
-   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `bool`, found `String`
+   |     pub fn to(self, value: impl SetExpr<T, K, Scope: Within<E>>) -> Assignment<E> {
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `builder::upsert::<impl Column<E, T, K>>::to`

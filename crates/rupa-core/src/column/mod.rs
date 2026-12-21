@@ -20,7 +20,7 @@ use serde::de::DeserializeOwned;
 use crate::error::DecodeError;
 use crate::ir::TableRef;
 use crate::schema::ColumnType;
-use crate::value::{Json, ScalarColumn, SqlType, Value, ValueRef};
+use crate::value::{ScalarColumn, SqlType, Value, ValueRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 /// How a column is stored.
@@ -187,23 +187,6 @@ impl KindMarker for JsonKind {
 pub trait IsJson {}
 impl IsJson for JsonKind {}
 
-/// Implemented by the column kinds that hold a `T` as the SQL value `T`
-/// itself, so an expression of type `T` can be written to such a column and
-/// read from it: [`Scalar`] for every scalar type, [`JsonKind`] for
-/// [`Json<T>`](Json) and an `Option` of it.
-#[diagnostic::on_unimplemented(
-    message = "a `{T}` column of kind `{Self}` has no expressions of its own type",
-    label = "not a column of an expression type",
-    note = "a JSON column takes and gives expressions when its field's type is `Json<{T}>`"
-)]
-pub trait Holds<T> {}
-
-impl<T: ScalarColumn> Holds<T> for Scalar {}
-
-impl<T: JsonColumn> Holds<Json<T>> for JsonKind {}
-
-impl<T: JsonColumn> Holds<Option<Json<T>>> for JsonKind {}
-
 /// Converts a field's Rust value to and from a [`Value`].
 pub trait Codec<T> {
     /// The column kind this codec stores.
@@ -356,6 +339,7 @@ impl<T> Encoding<T> {
 mod dynamic;
 mod handle;
 mod set;
+mod set_expr;
 
 #[doc(hidden)]
 pub mod __private;
@@ -363,3 +347,4 @@ pub mod __private;
 pub use dynamic::Dynamic;
 pub use handle::{Column, ReadAs};
 pub use set::SetValue;
+pub use set_expr::SetExpr;

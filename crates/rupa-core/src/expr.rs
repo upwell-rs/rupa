@@ -13,6 +13,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Not;
 
+use crate::aggregate::Countable;
 use crate::column::{Column, IsJson, JsonKind, Scalar};
 use crate::filter::{always, is_always};
 use crate::ir::{BinOp, ColumnRef, Direction, DslCall, DslFnDef, ExprNode, PathSeg, UnOp};
@@ -300,7 +301,7 @@ fn binary<S>(op: BinOp, lhs: ExprNode, rhs: ExprNode) -> Expr<bool, S> {
     message = "`{Self}` cannot be compared or ordered directly",
     note = "only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path(\"theme\")`)"
 )]
-pub trait ExprOps: Sized {
+pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
     /// The value type; comparisons accept its base type (`T` for `Option<T>`).
     type Ty: ScalarColumn;
 

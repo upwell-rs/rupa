@@ -9,16 +9,15 @@ use std::marker::PhantomData;
 
 use super::InsertRows;
 use crate::capability::{CanUpdateColumns, Insertable};
-use crate::column::{Column, Holds};
+use crate::column::{Column, SetExpr};
 use crate::entity::{Entity, Relation};
-use crate::expr::{Expr, IntoExpr};
+use crate::expr::Expr;
 use crate::ir::{
     ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, Insert, KeyProof,
     OnConflict, Statement,
 };
 use crate::query::{AffectedResult, Expect, Query, RowsResult, Upserted};
 use crate::scope::Within;
-use crate::value::ScalarColumn;
 
 /// One column of `E`, or a tuple or array of them: a conflict target or the
 /// columns an upsert overwrites.
@@ -70,8 +69,9 @@ column_set_tuples!(A, B, C, D, F, G, H, I);
 /// The value an upsert proposed for `column`: `EXCLUDED.column` in
 /// PostgreSQL and SQLite, the inserted row's alias in MySQL. Only valid in
 /// [`OnConflictBuilder::do_update_set`], and only for a column the insert
-/// sets.
-pub fn excluded<E, T: ScalarColumn, K: Holds<T>>(column: Column<E, T, K>) -> Expr<T, E> {
+/// sets. The expression has the type of the column's field, a JSON document's
+/// type included.
+pub fn excluded<E, T, K>(column: Column<E, T, K>) -> Expr<T, E> {
     Expr::from_node(ExprNode::Excluded(column.name()))
 }
 
@@ -84,13 +84,14 @@ pub struct Assignment<E> {
     _e: PhantomData<fn() -> E>,
 }
 
-impl<E, T: ScalarColumn, K: Holds<T>> Column<E, T, K> {
+impl<E, T, K> Column<E, T, K> {
     /// Assigns `value` to this column in an upsert's update: another column
-    /// of `E`, [`excluded`] or a bound value.
-    pub fn to(self, value: impl IntoExpr<T::Base, Scope: Within<E>>) -> Assignment<E> {
+    /// of `E`, [`excluded`] or a bound value. What fits is what
+    /// [`set_expr`](super::UpdateBuilder::set_expr) takes ([`SetExpr`]).
+    pub fn to(self, value: impl SetExpr<T, K, Scope: Within<E>>) -> Assignment<E> {
         Assignment {
             column: self.name(),
-            value: value.into_node(),
+            value: value.node_for(&self),
             _e: PhantomData,
         }
     }

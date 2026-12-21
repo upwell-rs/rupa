@@ -3,6 +3,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use crate::aggregate::Countable;
 use crate::expr::{Expr, ExprOps, IntoExpr};
 use crate::ir::{ColumnRef, ExprNode, Select, SourceId};
 use crate::scope::{Agg, InJoin};
@@ -46,6 +47,14 @@ impl<T> fmt::Debug for ModelAggregate<T> {
         f.debug_struct("ModelAggregate")
             .field("expr", &(self.expr)(self.base))
             .finish()
+    }
+}
+
+impl<T> Countable for ModelAggregate<T> {
+    type Counted = Agg<InJoin>;
+
+    fn into_counted(self) -> ExprNode {
+        (self.expr)(self.base)
     }
 }
 

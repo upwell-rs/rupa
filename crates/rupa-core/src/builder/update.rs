@@ -3,14 +3,13 @@
 use std::marker::PhantomData;
 
 use crate::capability::{CanUpdateColumns, RowKey, Updatable, shape_key};
-use crate::column::{Column, Holds, SetValue};
+use crate::column::{Column, SetExpr, SetValue};
 use crate::entity::Relation;
 use crate::expr::IntoExpr;
 use crate::ir::{ExprNode, Statement, Update};
 use crate::key::{KeyError, KeyRefs};
 use crate::query::{AffectedResult, Expect, Query};
 use crate::scope::Within;
-use crate::value::ScalarColumn;
 
 use super::{and_filter, keyed_filter, slot_filter, slots};
 
@@ -112,18 +111,21 @@ impl<E: Relation> UpdateBuilder<E> {
         self
     }
 
-    /// Sets a scalar or `Json<T>` column of `E` to an expression over the
-    /// columns of `E`, e.g. another column. Requires the table's `update_columns`
-    /// capability ([`CanUpdateColumns`]).
-    pub fn set_expr<T: ScalarColumn, K: Holds<T>>(
+    /// Sets a column of `E` to an expression over the columns of `E`, e.g.
+    /// another column. A JSON column takes documents of its field's type
+    /// ([`SetExpr`]). Requires the table's `update_columns` capability
+    /// ([`CanUpdateColumns`]).
+    pub fn set_expr<T, K>(
         mut self,
         column: Column<E, T, K>,
-        expr: impl IntoExpr<T::Base, Scope: Within<E>>,
+        expr: impl SetExpr<T, K, Scope: Within<E>>,
     ) -> Self
     where
         E: CanUpdateColumns,
     {
-        self.update.set.push((column.name(), expr.into_node()));
+        self.update
+            .set
+            .push((column.name(), expr.node_for(&column)));
         self
     }
 

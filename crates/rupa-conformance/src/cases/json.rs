@@ -36,17 +36,14 @@ fn marked() -> Vec<MarkedDocument> {
     ]
 }
 
-/// The rows of `marked` with `Json<T>` fields.
-fn wrapped(marked: &[MarkedDocument]) -> Vec<Document> {
-    marked
-        .iter()
-        .map(|row| Document {
-            id: row.id,
-            body: Json(row.body.clone()),
-            previous: row.previous.clone().map(Json),
-            note: Json(Some(row.note.clone())),
-        })
-        .collect()
+/// `row` with `Json<T>` fields.
+fn wrapped_row(row: &MarkedDocument) -> Document {
+    Document {
+        id: row.id,
+        body: Json(row.body.clone()),
+        previous: row.previous.clone().map(Json),
+        note: Json(Some(row.note.clone())),
+    }
 }
 
 /// The ids of the rows of `$entity` that meet a condition.
@@ -62,6 +59,17 @@ macro_rules! matching {
             .into_iter()
             .map(|row| row.id)
             .collect::<Vec<_>>()
+    };
+}
+
+/// `COUNT` of a column of `$entity`, over the whole table.
+macro_rules! counted {
+    ($e:expr, $entity:ident, $column:expr) => {
+        select::<$entity>()
+            .column(count($column))
+            .execute($e)
+            .await
+            .expect("documents are counted")
     };
 }
 
@@ -98,7 +106,7 @@ async fn stored<E: Executor>(e: &E) -> (Vec<MarkedDocument>, Vec<Document>) {
 /// `NULL` in each.
 pub async fn case_json_fields_round_trip_as_either_form<E: Executor>(e: &E) {
     let marked = marked();
-    let wrapped = wrapped(&marked);
+    let wrapped = marked.iter().map(wrapped_row).collect();
     let expected = (marked, wrapped);
 
     insert_marked(e, &expected.0).await;
@@ -129,8 +137,8 @@ pub async fn case_json_fields_round_trip_as_either_form<E: Executor>(e: &E) {
     );
 }
 
-/// Paths, keys, containment and null tests answer alike for either form,
-/// nullable columns included, and `count` skips a `Json<T>` column's `NULL`s.
+/// Paths, keys, containment, null tests and counts answer alike for either
+/// form, nullable columns included, and `count` skips `NULL`s.
 pub async fn case_json_columns_take_paths_and_containment_in_either_form<E: Executor>(e: &E) {
     insert_marked(e, &marked()).await;
 
@@ -147,6 +155,9 @@ pub async fn case_json_columns_take_paths_and_containment_in_either_form<E: Exec
             assert_eq!(matching!(e, $entity, key), [2]);
             assert_eq!(matching!(e, $entity, $entity::PREVIOUS.is_not_null()), [2]);
 
+            assert_eq!(counted!(e, $entity, $entity::BODY), [2]);
+            assert_eq!(counted!(e, $entity, $entity::PREVIOUS), [1]);
+
             if e.dialect().supports(Capability::JsonContainment) {
                 let tags = json_contains($entity::BODY, json!({ "tags": ["b"] }));
                 let old = json_contains($entity::PREVIOUS, json!({ "flag": true }));
@@ -159,64 +170,108 @@ pub async fn case_json_columns_take_paths_and_containment_in_either_form<E: Exec
 
     check!(Document);
     check!(MarkedDocument);
-
-    let counted = select::<Document>()
-        .column(count(Document::PREVIOUS))
-        .execute(e)
-        .await
-        .expect("documents are counted");
-
-    assert_eq!(counted, [1]);
 }
 
-/// A document is replaced by a value, by another column and by an upsert's
-/// proposed row.
-pub async fn case_json_columns_are_set_and_upserted_in_either_form<E: Executor>(e: &E) {
+/// A document is set to a field's value, to another column and to a bound
+/// value, `NULL` included, in either form.
+pub async fn case_json_columns_are_set_in_either_form<E: Executor>(e: &E) {
     let mut expected = marked();
 
     insert_marked(e, &expected).await;
-    update::<MarkedDocument>()
-        .set(MarkedDocument::BODY, &meta(9, &["new"]))
-        .set(MarkedDocument::PREVIOUS, &None)
-        .filter(MarkedDocument::ID.eq(2))
-        .affected()
-        .execute(e)
-        .await
-        .expect("marked fields are set");
-    update::<Document>()
-        .set_expr(Document::PREVIOUS, Document::BODY)
-        .filter(Document::ID.eq(1))
-        .affected()
-        .execute(e)
-        .await
-        .expect("a `Json<T>` column is set from another");
-    expected[0].previous = Some(expected[0].body.clone());
-    expected[1].body = meta(9, &["new"]);
-    expected[1].previous = None;
 
-    assert_eq!(stored(e).await.0, expected);
+    macro_rules! check {
+        ($entity:ident, $document:expr) => {
+            let new = $document(meta(9, &["new"]));
 
-    expected[0].body = meta(5, &["marked"]);
-    insert::<MarkedDocument>()
-        .value(&expected[0])
-        .on_conflict(MarkedDocument::ID)
-        .do_update(MarkedDocument::BODY)
-        .affected()
-        .execute(e)
-        .await
-        .expect("marked fields are upserted");
+            update::<$entity>()
+                .set($entity::BODY, &new)
+                .set($entity::PREVIOUS, &None)
+                .filter($entity::ID.eq(2))
+                .affected()
+                .execute(e)
+                .await
+                .expect("documents are set to values");
+            update::<$entity>()
+                .set_expr($entity::PREVIOUS, $entity::BODY)
+                .set_expr($entity::BODY, &new)
+                .filter($entity::ID.eq(1))
+                .affected()
+                .execute(e)
+                .await
+                .expect("a nullable document is set from another column");
+            expected[0].previous = Some(expected[0].body.clone());
+            expected[0].body = meta(9, &["new"]);
+            expected[1].body = meta(9, &["new"]);
+            expected[1].previous = None;
 
-    assert_eq!(stored(e).await.0, expected);
+            assert_eq!(stored(e).await.0, expected, stringify!($entity));
 
-    expected[0].body = meta(6, &["wrapped"]);
-    insert::<Document>()
-        .value(&wrapped(&expected)[0])
-        .on_conflict(Document::ID)
-        .do_update_set([Document::BODY.to(excluded(Document::BODY))])
-        .affected()
-        .execute(e)
-        .await
-        .expect("`Json<T>` fields are upserted");
+            update::<$entity>()
+                .set_expr($entity::BODY, $entity::PREVIOUS)
+                .filter($entity::ID.eq(1))
+                .affected()
+                .execute(e)
+                .await
+                .expect("a document is set from a nullable column");
+            update::<$entity>()
+                .set_expr($entity::PREVIOUS, $document(meta(4, &["bound"])))
+                .filter($entity::ID.eq(2))
+                .affected()
+                .execute(e)
+                .await
+                .expect("a nullable document is set to a bound value");
+            expected[0].body = meta(3, &["a", "b"]);
+            expected[1].previous = Some(meta(4, &["bound"]));
 
-    assert_eq!(stored(e).await.0, expected);
+            assert_eq!(stored(e).await.0, expected, stringify!($entity));
+        };
+    }
+
+    check!(Document, Json);
+    check!(MarkedDocument, std::convert::identity);
+}
+
+/// An upsert overwrites a document with the proposed one, by naming the
+/// column and by assigning [`excluded`], `NULL` included, in either form.
+pub async fn case_json_columns_are_upserted_in_either_form<E: Executor>(e: &E) {
+    let mut expected = marked();
+
+    insert_marked(e, &expected).await;
+
+    macro_rules! check {
+        ($entity:ident, $row:expr) => {
+            expected[0].body = meta(5, &["named"]);
+            insert::<$entity>()
+                .value(&$row(&expected[0]))
+                .on_conflict($entity::ID)
+                .do_update($entity::BODY)
+                .affected()
+                .execute(e)
+                .await
+                .expect("a document is upserted by name");
+
+            assert_eq!(stored(e).await.0, expected, stringify!($entity));
+
+            for previous in [Some(meta(7, &["proposed"])), None] {
+                expected[0].body = meta(6, &["assigned"]);
+                expected[0].previous = previous;
+                insert::<$entity>()
+                    .value(&$row(&expected[0]))
+                    .on_conflict($entity::ID)
+                    .do_update_set([
+                        $entity::BODY.to(excluded($entity::BODY)),
+                        $entity::PREVIOUS.to(excluded($entity::PREVIOUS)),
+                    ])
+                    .affected()
+                    .execute(e)
+                    .await
+                    .expect("documents are upserted by assignment");
+
+                assert_eq!(stored(e).await.0, expected, stringify!($entity));
+            }
+        };
+    }
+
+    check!(Document, wrapped_row);
+    check!(MarkedDocument, MarkedDocument::clone);
 }

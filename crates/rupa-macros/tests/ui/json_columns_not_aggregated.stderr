@@ -1,0 +1,109 @@
+error[E0277]: `rupa::Json<Prefs>` values cannot be compared or ordered in SQL
+  --> tests/ui/json_columns_not_aggregated.rs:16:28
+   |
+16 |     let _ = count_distinct(User::WRAPPED);
+   |             -------------- ^^^^^^^^^^^^^ the trait `Comparable` is not implemented for `rupa::Json<Prefs>`
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into the document
+   = note: a scalar type of your own opts in with an empty `impl Comparable for ..` block
+   = help: the following other types implement trait `Comparable`:
+             String
+             Vec<u8>
+             [u8; N]
+             bool
+             f32
+             f64
+             i16
+             i32
+           and $N others
+note: required by a bound in `count_distinct`
+  --> $WORKSPACE/crates/rupa-core/src/aggregate/mod.rs
+   |
+   | pub fn count_distinct<X>(x: X) -> Expr<i64, Of<X>>
+...
+   |     BaseOf<X>: Comparable,
+   |                ^^^^^^^^^^ required by this bound in `count_distinct`
+
+error[E0277]: `rupa::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
+  --> tests/ui/json_columns_not_aggregated.rs:17:28
+   |
+17 |     let _ = count_distinct(User::MARKED);
+   |             -------------- ^^^^^^^^^^^^ the trait `ExprOps` is not implemented for `rupa::Column<User, Prefs, JsonKind>`
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)
+help: the trait `ExprOps` is implemented for `rupa::Column<E, T, rupa::Scalar>`
+  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+   |
+   | impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `count_distinct`
+  --> $WORKSPACE/crates/rupa-core/src/aggregate/mod.rs
+   |
+   | pub fn count_distinct<X>(x: X) -> Expr<i64, Of<X>>
+   | where
+   |     X: ExprOps<Scope: RowScope>,
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `count_distinct`
+
+error[E0277]: `min` and `max` do not take `rupa::Json<Prefs>`
+  --> tests/ui/json_columns_not_aggregated.rs:18:17
+   |
+18 |     let _ = min(User::WRAPPED);
+   |             --- ^^^^^^^^^^^^^ the trait `MinMax` is not implemented for `rupa::Json<Prefs>`
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = note: they take integers, floats, text, decimals, and dates and times
+   = help: the following other types implement trait `MinMax`:
+             String
+             f32
+             f64
+             i16
+             i32
+             i64
+             rupa::VarChar<N>
+note: required by a bound in `rupa::min`
+  --> $WORKSPACE/crates/rupa-core/src/aggregate/mod.rs
+   |
+   | pub fn min<X>(x: X) -> Expr<Option<BaseOf<X>>, Of<X>>
+...
+   |     BaseOf<X>: MinMax,
+   |                ^^^^^^ required by this bound in `min`
+
+error[E0277]: `rupa::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
+  --> tests/ui/json_columns_not_aggregated.rs:19:17
+   |
+19 |     let _ = max(User::MARKED);
+   |             --- ^^^^^^^^^^^^ the trait `ExprOps` is not implemented for `rupa::Column<User, Prefs, JsonKind>`
+   |             |
+   |             required by a bound introduced by this call
+   |
+   = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)
+help: the trait `ExprOps` is implemented for `rupa::Column<E, T, rupa::Scalar>`
+  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+   |
+   | impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `rupa::max`
+  --> $WORKSPACE/crates/rupa-core/src/aggregate/mod.rs
+   |
+   | pub fn max<X>(x: X) -> Expr<Option<BaseOf<X>>, Of<X>>
+   | where
+   |     X: ExprOps<Scope: RowScope>,
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `max`
+
+error[E0277]: `rupa::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
+  --> tests/ui/json_columns_not_aggregated.rs:17:13
+   |
+17 |     let _ = count_distinct(User::MARKED);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ExprOps` is not implemented for `rupa::Column<User, Prefs, JsonKind>`
+   |
+   = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)
+help: the trait `ExprOps` is implemented for `rupa::Column<E, T, rupa::Scalar>`
+  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+   |
+   | impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

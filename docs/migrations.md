@@ -483,7 +483,11 @@ database, so every number-like argument is refused.
 > kind or operator class of your own takes such a column through
 > `JsonIndexKind` or `JsonOpClass`, no longer through `IndexableBy` or
 > `IndexableWith`. `Json::into_inner` is an associated function, as on `Box`:
-> write `Json::into_inner(json)` where you had `json.into_inner()`.
+> write `Json::into_inner(json)` where you had `json.into_inner()`. A generic
+> function that passes its argument on to `set_expr` or `.to` of a `Json<T>`
+> column bounds it by `SetExpr<Json<T>, JsonKind>` instead of
+> `IntoExpr<Json<T>>`, and a type of your own that implements `ExprOps`
+> implements its supertrait `Countable` too.
 
 MySQL's `BINARY(N)` pads a shorter value with zero bytes before any `CHECK`
 sees it, so it cannot refuse one. `[u8; N]` is therefore `VARBINARY(N)` with
@@ -704,7 +708,11 @@ prefs: Prefs,
 
 Both make the same column with the same checksum, and it takes the same JSON
 paths (`.path(..)`), index kinds (`Gin`) and operator classes
-(`JsonbPathOps`). An `Option` of either stores `None` as SQL `NULL`;
+(`JsonbPathOps`). `count(column)`, `excluded(column)`, `column.to(..)` and
+`set_expr(column, ..)` work on both as well. The field's type is the type of its
+expressions: a `Json<Prefs>` column is set to `Json<Prefs>` values, columns and
+expressions, a marked `Prefs` column to `Prefs` ones, and a document of another
+type does not compile. An `Option` of either stores `None` as SQL `NULL`;
 `Json<Option<T>>` stores it as JSON `null`. `rupa::Json<T>` (defined at
 `rupa::core::value::Json`) states the storage in the type, so it also works
 where a column type is expected: literal tables
