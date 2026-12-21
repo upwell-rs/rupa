@@ -21,6 +21,21 @@ const RESULTS: &str = "
 /// How many times a planted operator ran.
 pub const PLANTED_CALLS: &str = "SELECT count(*) FROM public.planted_calls";
 
+/// The statements that drop what a plant made, if it is there; inside a
+/// block that declares `kinds`, `l`, `r` and `result`.
+const DROP_PLANTED: &str = r#"FOREACH result IN ARRAY ARRAY['boolean', 'bigint', 'text'] LOOP
+        FOREACH l IN ARRAY kinds LOOP
+            FOREACH r IN ARRAY kinds LOOP
+                EXECUTE pg_catalog.format(
+                    'DROP FUNCTION IF EXISTS public.planted_%s(%s, %s) CASCADE',
+                    result, l, r
+                );
+            END LOOP;
+        END LOOP;
+    END LOOP;
+
+    DROP TABLE IF EXISTS public.planted_calls;"#;
+
 impl Operands<'_> {
     /// The types as a PostgreSQL text array literal.
     fn array(self) -> String {
@@ -53,6 +68,8 @@ DECLARE
     operators text[];
     operator text;
 BEGIN
+    {DROP_PLANTED}
+
     CREATE TABLE public.planted_calls (left_type text, right_type text);
 
     FOR result, answer, operators IN SELECT * FROM (VALUES {RESULTS}) AS planted LOOP
@@ -90,18 +107,7 @@ DECLARE
     r text;
     result text;
 BEGIN
-    FOREACH result IN ARRAY ARRAY['boolean', 'bigint', 'text'] LOOP
-        FOREACH l IN ARRAY kinds LOOP
-            FOREACH r IN ARRAY kinds LOOP
-                EXECUTE pg_catalog.format(
-                    'DROP FUNCTION IF EXISTS public.planted_%s(%s, %s) CASCADE',
-                    result, l, r
-                );
-            END LOOP;
-        END LOOP;
-    END LOOP;
-
-    DROP TABLE IF EXISTS public.planted_calls;
+    {DROP_PLANTED}
 END
 $do$"#,
             kinds = self.array()

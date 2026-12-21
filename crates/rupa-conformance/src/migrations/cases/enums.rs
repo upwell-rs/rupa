@@ -2,13 +2,13 @@ use rupa::migrate::Planned;
 use rupa::prelude::*;
 use rupa::{DialectId, insert, select};
 
-use super::support::{dialect, planned};
+use super::support::{assert_no_planted_operator_ran, dialect, planned};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{Effort, Plans, Task, TaskState, create_task_state, create_tasks};
-use crate::planted::{Operands, PLANTED_CALLS};
+use crate::planted::Operands;
 
 /// A bare comparison of a named enum, which takes a planted operator.
-const BARE: &str = "SELECT count(*) FROM tasks WHERE state = 'new'";
+const BARE: &str = r#"SELECT count(*) FROM tasks WHERE state = 'it''s "done"'"#;
 
 /// Enum columns, their defaults, an index and a check over them apply on every
 /// dialect, and the entity they are planned from reads and writes them,
@@ -94,11 +94,7 @@ pub(super) fn case_enum_columns_apply_and_round_trip_on_every_dialect<H: Harness
     assert_eq!(tasks[1..], written);
 
     if postgres {
-        assert_eq!(h.count(PLANTED_CALLS), 0, "a planted operator ran");
+        assert_no_planted_operator_ran(h, BARE);
         assert_eq!(h.count(BARE), 0, "the planted `=` answers false");
-        assert!(
-            h.count(PLANTED_CALLS) > 0,
-            "a bare `=` calls the planted operator"
-        );
     }
 }

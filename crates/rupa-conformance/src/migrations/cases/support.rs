@@ -231,6 +231,10 @@ pub(super) fn mysql_checks<H: Harness>(h: &H, table: &str) -> i64 {
     ))
 }
 
+/// A statement that compares `oid` with `regclass` by a bare `=`, which
+/// takes a planted operator.
+pub(super) const CATALOG_PROBE: &str = "DO $$ BEGIN PERFORM 0::oid = 0::regclass; END $$;";
+
 /// Plants operators on the PostgreSQL search path that record their calls.
 pub(super) fn plant_operators<H: Harness>(h: &H) {
     h.execute(&CATALOG_OPERANDS.plant());
@@ -241,12 +245,12 @@ pub(super) fn planted_calls<H: Harness>(h: &H) -> i64 {
     h.count(PLANTED_CALLS)
 }
 
-/// Asserts that no planted operator was called, and that a call would have
-/// been recorded.
-pub(super) fn assert_no_planted_operator_ran<H: Harness>(h: &H) {
+/// Asserts that no planted operator was called, and that running `probe`,
+/// a statement that compares with a bare operator, records a call.
+pub(super) fn assert_no_planted_operator_ran<H: Harness>(h: &H, probe: &str) {
     assert_eq!(planted_calls(h), 0, "a planted operator ran");
 
-    h.execute("DO $$ BEGIN PERFORM 0::oid = 0::regclass; END $$;");
+    h.execute(probe);
 
-    assert_eq!(planted_calls(h), 1, "the planted operators run when used");
+    assert!(planted_calls(h) > 0, "the planted operators run when used");
 }

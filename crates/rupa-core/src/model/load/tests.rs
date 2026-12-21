@@ -3,9 +3,12 @@ use std::collections::HashSet;
 use super::field::{chunk_len, chunk_select, params};
 use super::key::Key;
 use super::*;
+use crate::column::{ColumnMeta, StorageKind};
+use crate::custom::CustomType;
 use crate::dialect::DialectId;
 use crate::ir::{FromClause, TableRef};
-use crate::value::Value;
+use crate::join::{key_relation_on, relation_on};
+use crate::value::{SqlType, Value};
 
 fn column(source: u16, name: &'static str) -> ExprNode {
     ExprNode::Column(ColumnRef::of(SourceId(source), name))
@@ -63,6 +66,30 @@ fn link_pairs_put_the_parent_first_whichever_side_it_is_on() {
         link_pairs(&on, &mut pairs);
 
         assert_eq!(pairs, expected, "{on:?}");
+    }
+}
+
+static KIND: CustomType = CustomType::enumeration(&["a", "b"]);
+
+#[test]
+fn link_pairs_see_through_the_type_of_an_enum_foreign_key() {
+    let columns = [ColumnMeta::new(
+        "kind",
+        "kind",
+        StorageKind::Scalar,
+        SqlType::Custom(&KIND),
+        false,
+    )];
+    let fk = ColumnRef::of(SourceId(1), "kind");
+    let single = relation_on(fk, &columns, SourceId(0), &["code"]);
+    let composite = key_relation_on(SourceId(1), &["kind"], &columns, SourceId(0), &["code"]);
+
+    for on in [single, composite] {
+        let mut pairs = Vec::new();
+
+        link_pairs(&on, &mut pairs);
+
+        assert_eq!(pairs, vec![("code", "kind")], "{on:?}");
     }
 }
 

@@ -89,6 +89,7 @@ impl Writer<'_> {
     ) -> Result<(), RenderError> {
         self.expr(l, prec::ATOM)?;
         self.qualified_operator(op);
+
         self.expr(r, prec::ATOM)
     }
 

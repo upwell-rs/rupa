@@ -191,7 +191,7 @@ fn link_pairs(on: &ExprNode, out: &mut Vec<(&'static str, &'static str)>) {
         panic!("a declared relation joins on column equalities");
     };
 
-    match (op, &**left, &**right) {
+    match (op, unmarked(left), unmarked(right)) {
         (BinOp::And, _, _) => {
             link_pairs(left, out);
             link_pairs(right, out);
@@ -201,6 +201,14 @@ fn link_pairs(on: &ExprNode, out: &mut Vec<(&'static str, &'static str)>) {
         }
         (BinOp::Eq, ExprNode::Column(a), ExprNode::Column(b)) => out.push((a.name, b.name)),
         _ => panic!("a declared relation joins on column equalities"),
+    }
+}
+
+/// `node` without the marks of the type of one's own it is compared as.
+fn unmarked(node: &ExprNode) -> &ExprNode {
+    match node {
+        ExprNode::OfType(inner, _) => unmarked(inner),
+        _ => node,
     }
 }
 
