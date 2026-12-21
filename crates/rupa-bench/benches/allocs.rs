@@ -4,15 +4,20 @@
 //! ```text
 //! cargo bench -p rupa-bench --bench allocs              # every case without a server
 //! cargo bench -p rupa-bench --bench allocs -- sqlite    # cases whose name contains "sqlite"
-//! RUPA_BENCH_POSTGRES_URL=postgres://postgres:postgres@localhost/postgres \
-//!     cargo bench -p rupa-bench --bench allocs -- postgres
+//! podman-compose up -d                                  # then the Postgres cases run too
 //! ```
+//!
+//! The Postgres cases use the server `compose.yaml` starts (port 15432), or
+//! the one `RUPA_BENCH_POSTGRES_URL` names, whose `users` table they drop and
+//! recreate. With neither, they are skipped with a note on stderr; stdout is
+//! only the table.
 //!
 //! Prints a Markdown table: allocations and bytes requested per call over
 //! `CALLS` warm calls. The counts are deterministic, so two runs print the
 //! same table; `tests/allocs.rs` pins the key ones.
 
 use rupa_bench::allocs::{self, Case, CountingAlloc};
+use rupa_bench::servers::Server;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -31,9 +36,8 @@ fn main() {
     let filter = std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
     let mut cases = allocs::local();
 
-    match std::env::var("RUPA_BENCH_POSTGRES_URL") {
-        Ok(url) => cases.extend(allocs::postgres(&url)),
-        Err(_) => eprintln!("RUPA_BENCH_POSTGRES_URL is not set; skipping the Postgres cases"),
+    if let Some(url) = Server::Postgres.url_or_skip("the Postgres cases") {
+        cases.extend(allocs::postgres(&url));
     }
 
     println!("| case | allocations/call | bytes/call | 1.99 baseline |");

@@ -1,11 +1,13 @@
 //! Every driver, the same workloads, the same databases: what the registry's
 //! driver order means for performance.
 //!
-//! PostgreSQL and MySQL run in testcontainers, on the versions the tests use
-//! (`rupa-conformance/src/images`, overridable the same way), or set
-//! `RUPA_BENCH_POSTGRES_URL` / `RUPA_BENCH_MYSQL_URL` to use a server of your
-//! own; the benchmark recreates a `users` table there). SQLite uses a WAL file
-//! per driver in the temp directory. Every driver goes through the same
+//! PostgreSQL and MySQL come from, in order: `RUPA_BENCH_POSTGRES_URL` /
+//! `RUPA_BENCH_MYSQL_URL`; the servers `compose.yaml` starts
+//! (`podman-compose up -d`, ports 15432 and 13306); a testcontainer, on the
+//! versions the tests use (`rupa-conformance/src/images`, overridable the same
+//! way). On a server that is not a container of its own the benchmark drops
+//! and recreates a `users` table, so never point it at a database you use.
+//! SQLite uses a WAL file per driver in the temp directory. Every driver goes through the same
 //! `Database` (pool of 8, type-erased) and the same `Arc<dyn Users>`
 //! repository, so the differences between rows are the drivers.
 //!
@@ -22,8 +24,9 @@
 //! `insert_rollback` (begin, insert, rollback), and `concurrent_64`
 //! (64 lookups at once; tasks in `async`, 8 threads × 8 in `sync`).
 //!
-//! `cargo bench -p rupa-bench --bench drivers` (Docker must be running), or
-//! filter: `-- get_by_id`, `-- sqlx`.
+//! `cargo bench -p rupa-bench --bench drivers` (with the compose servers up, or
+//! a container runtime for testcontainers), or filter: `-- get_by_id`,
+//! `-- sqlx`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -33,6 +36,7 @@ use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterio
 use rupa::prelude::*;
 use rupa::sql::script::{Backslash, Grammar, Script};
 use rupa::{Database, DbConfig};
+use rupa_bench::servers::{Endpoint, Server};
 use rupa_bench::{
     MYSQL_DDL, NewUser, POSTGRES_DDL, Prefs, SQLITE_DDL, User, Users, UsersRepo, new_users,
 };
@@ -107,8 +111,31 @@ async fn seed(db: &Database, ddl: &'static str, grammar: Grammar) {
         .unwrap();
 }
 
+/// The URL of a server that is already running, announced on stderr; `None`
+/// when the benchmark must start a container. Panics when the variable is not
+/// valid Unicode.
+fn found(server: Server) -> Option<String> {
+    match server.resolve().unwrap_or_else(|e| panic!("{e}")) {
+        Endpoint::Configured(url) => {
+            eprintln!("{}: using {}", server.name(), server.variable());
+
+            Some(url)
+        }
+        Endpoint::Compose(url) => {
+            eprintln!(
+                "{}: using the compose server on port {}",
+                server.name(),
+                server.compose_port()
+            );
+
+            Some(url)
+        }
+        Endpoint::Absent => None,
+    }
+}
+
 async fn postgres_url(servers: &mut Servers) -> Option<String> {
-    if let Ok(url) = std::env::var("RUPA_BENCH_POSTGRES_URL") {
+    if let Some(url) = found(Server::Postgres) {
         return Some(url);
     }
 
@@ -128,7 +155,7 @@ async fn postgres_url(servers: &mut Servers) -> Option<String> {
 }
 
 async fn mysql_url(servers: &mut Servers) -> Option<String> {
-    if let Ok(url) = std::env::var("RUPA_BENCH_MYSQL_URL") {
+    if let Some(url) = found(Server::Mysql) {
         return Some(url);
     }
 

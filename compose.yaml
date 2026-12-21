@@ -1,0 +1,58 @@
+# Throwaway database servers for the benchmarks in crates/rupa-bench.
+#
+#   podman-compose up -d        (or: docker compose up -d)
+#   podman-compose down -v
+#
+# The benchmarks drop and recreate a `users` table, so these listen on
+# non-standard ports, on the loopback interface only, and keep their data in
+# memory: `down` leaves nothing behind. The image tags repeat the defaults of
+# crates/rupa-conformance/src/images/mod.rs and honour the same variables
+# (RUPA_TEST_POSTGRES, RUPA_TEST_MYSQL); crates/rupa-bench/tests/compose.rs
+# fails when the two drift apart.
+
+name: rupa-bench
+
+services:
+  postgres:
+    image: docker.io/library/postgres:${RUPA_TEST_POSTGRES:-19-alpine}
+    environment:
+      POSTGRES_PASSWORD: postgres
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - max_connections=60
+    ports:
+      - "127.0.0.1:15432:5432"
+    # PostgreSQL 18 and later keep the data in /var/lib/postgresql/<major>/docker,
+    # older majors in /var/lib/postgresql/data; this covers both.
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      # Over TCP: the server that initializes the data directory listens on its
+      # socket only, so a socket check would pass too early.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mysql:
+    image: docker.io/library/mysql:${RUPA_TEST_MYSQL:-8.4}
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: test
+    command:
+      - --innodb-buffer-pool-size=64M
+      - --performance-schema=OFF
+      - --skip-log-bin
+      - --max-connections=60
+    ports:
+      - "127.0.0.1:13306:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--host=127.0.0.1", "--port=3306", "--user=root", "--silent"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
