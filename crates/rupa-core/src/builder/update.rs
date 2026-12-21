@@ -95,7 +95,8 @@ impl<E: Relation> UpdateBuilder<E> {
 
     /// Sets a column of `E` to a field value, encoded as the entity stores it
     /// (scalar or JSON). A byte column takes any form of its bytes
-    /// ([`SetValue`]). Requires the table's `update_columns` capability
+    /// and a text column plain text ([`SetValue`]), so `set(User::NAME, "x")`
+    /// works; a `VarChar<N>` column takes only its own type. Requires the table's `update_columns` capability
     /// ([`CanUpdateColumns`]).
     pub fn set<T, K>(
         mut self,

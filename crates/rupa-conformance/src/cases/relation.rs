@@ -9,7 +9,7 @@ pub async fn case_update_and_delete_through_a_table_marker<E: Executor>(e: &E) {
     let backfilled = update::<ItemRows>()
         .set(ItemRows::QTY, &100)
         .set(ItemRows::LABEL, &Some("backfilled".to_owned()))
-        .set(ItemRows::NAME, &"renamed".to_owned())
+        .set(ItemRows::NAME, "renamed")
         .filter(ItemRows::ACTIVE.eq(true))
         .affected()
         .execute(e)

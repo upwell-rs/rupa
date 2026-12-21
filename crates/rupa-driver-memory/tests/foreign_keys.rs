@@ -198,7 +198,7 @@ fn a_referenced_row_keeps_its_key_until_unreferenced() {
     );
 
     let renamed = update::<Author>()
-        .set(Author::NAME, &"Lovelace".to_owned())
+        .set(Author::NAME, "Lovelace")
         .filter(Author::ID.eq(1))
         .affected()
         .execute(&db)

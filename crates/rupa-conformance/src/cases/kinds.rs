@@ -165,7 +165,7 @@ pub async fn case_a_null_in_a_not_null_column_is_a_not_null_violation<E: Executo
         panic!("an insert is an insert");
     };
     let Statement::Update(mut updated) = update::<Label>()
-        .set(Label::NAME, &"renamed".to_owned())
+        .set(Label::NAME, "renamed")
         .filter(Label::ID.eq(1))
         .affected()
         .into_statement()

@@ -146,6 +146,38 @@ fn update_set_uses_column_codec() {
     );
 }
 
+fn assigned(q: &Query<u64>) -> Vec<ExprNode> {
+    let Statement::Update(u) = q.statement() else {
+        panic!()
+    };
+
+    u.set.iter().map(|(_, value)| value.clone()).collect()
+}
+
+#[test]
+fn update_set_takes_plain_text_for_a_text_column() {
+    let (owned, text): (String, &str) = ("x".to_owned(), "x");
+
+    let q = update::<User>()
+        .set(User::EMAIL, text)
+        .set(User::EMAIL, &text)
+        .set(User::EMAIL, &owned)
+        .set(User::EMAIL, &&owned)
+        .set(User::NICKNAME, text)
+        .set(User::NICKNAME, &text)
+        .set(User::NICKNAME, &owned)
+        .set(User::NICKNAME, &&owned)
+        .set(User::NICKNAME, &Some(owned.clone()))
+        .set(User::NICKNAME, &Some("x".into()))
+        .set(User::NICKNAME, &None)
+        .filter(User::ID.eq(7))
+        .affected();
+    let mut expected = vec![ExprNode::Value(Value::Text("x".into())); 10];
+    expected.push(ExprNode::Value(Value::Null(SqlType::Text)));
+
+    assert_eq!(assigned(&q), expected);
+}
+
 // --- result shapes ----------------------------------------------------------
 
 fn sample_row() -> Vec<Value> {
