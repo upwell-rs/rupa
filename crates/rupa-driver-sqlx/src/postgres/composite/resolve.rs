@@ -102,7 +102,8 @@ async fn check(
         .filter_map(field)
         .collect::<Result<Vec<_>, _>>()?;
 
-    FieldMismatch::check(ty, fields.iter().map(|(name, _)| *name)).map_err(SqlxError::Fields)?;
+    FieldMismatch::check(ty, fields.iter().map(|(name, _)| *name))
+        .map_err(|mismatch| SqlxError::Fields(Box::new(mismatch)))?;
     composites.insert(
         *ty,
         found,

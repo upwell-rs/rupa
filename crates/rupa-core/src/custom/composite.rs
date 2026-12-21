@@ -175,7 +175,7 @@ impl CompositeFields {
         match self.fields.next() {
             Some(value) => T::from_value(value),
             None => Err(DecodeError::from(DecodeReason::MissingField {
-                ty: self.ty.composite_name(),
+                ty: self.ty,
             })),
         }
     }

@@ -54,7 +54,7 @@ fn from_db(e: tokio_postgres::Error) -> PgError {
         .and_then(|source| source.downcast::<FieldMismatch>().ok())
         .expect("a source checked to be a field mismatch");
 
-    PgError::Fields(*mismatch)
+    PgError::Fields(mismatch)
 }
 
 /// The SQLSTATE of an error the server sent back; a closed connection is

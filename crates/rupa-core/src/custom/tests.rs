@@ -201,7 +201,7 @@ fn fields_are_decoded_in_order() {
     assert!(
         matches!(
             past.as_ref().map_err(DecodeError::reason),
-            Err(DecodeReason::MissingField { ty }) if *ty == POINT_NAME
+            Err(DecodeReason::MissingField { ty }) if ty.composite_name() == POINT_NAME
         ),
         "{past:?}"
     );

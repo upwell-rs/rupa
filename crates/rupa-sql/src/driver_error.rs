@@ -100,9 +100,13 @@ macro_rules! driver_error {
             #[error("cannot bind {0}")]
             Bind(::std::string::String),
             /// A composite value whose Rust type declares other fields than
-            /// the database's type has; nothing was sent.
+            /// the database's type has; nothing was sent. Boxed, so the
+            /// error stays small; the source is the box.
             #[error("cannot bind a composite value")]
-            Fields(#[source] $crate::__private::rupa_core::custom::FieldMismatch),
+            Fields(
+                #[source]
+                ::std::boxed::Box<$crate::__private::rupa_core::custom::FieldMismatch>,
+            ),
             /// A script that cannot be split into statements exactly; nothing
             /// of it was sent.
             #[error("{0}")]

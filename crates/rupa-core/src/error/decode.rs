@@ -6,7 +6,7 @@ use std::fmt;
 
 use super::Shared;
 use crate::binary::BytesTooLong;
-use crate::custom::{TypeName, UnknownLabel};
+use crate::custom::{CustomType, UnknownLabel};
 #[cfg(feature = "decimal")]
 use crate::decimal::DecimalError;
 use crate::value::{SqlType, Value};
@@ -73,10 +73,14 @@ pub enum DecodeReason {
     UnknownLabel(#[source] UnknownLabel),
     /// A value of a composite type with fewer fields than the Rust type
     /// decodes.
-    #[error("a value of the composite type {} has fewer fields than its type", .ty.quoted())]
+    #[error(
+        "a value of the composite type {} has fewer fields than its type",
+        .ty.composite_name().quoted()
+    )]
     MissingField {
-        /// The composite type.
-        ty: TypeName,
+        /// The composite type; [`CustomType::composite_name`] names it. A
+        /// reference, so every error that can carry this one stays small.
+        ty: &'static CustomType,
     },
     /// A JSON document that does not deserialize into the field's type.
     #[error("{0}")]

@@ -239,11 +239,14 @@ pub async fn case_a_composite_is_an_id<E: Executor>(e: &E) {
 }
 
 /// The [`FieldMismatch`] among `error`'s sources, if there is one: each
-/// driver's error has it as a variant's source, which a type-erased
+/// driver's error has it boxed as a variant's source, which a type-erased
 /// database error wraps once more.
 fn written_mismatch<'e>(error: &'e (dyn StdError + 'static)) -> Option<&'e FieldMismatch> {
-    std::iter::successors(Some(error), |e| (*e).source())
-        .find_map(|e| e.downcast_ref::<FieldMismatch>())
+    std::iter::successors(Some(error), |e| (*e).source()).find_map(|e| {
+        e.downcast_ref::<Box<FieldMismatch>>()
+            .map(|boxed| &**boxed)
+            .or_else(|| e.downcast_ref::<FieldMismatch>())
+    })
 }
 
 /// The point type's fields, as the database has them.
