@@ -45,9 +45,9 @@ pub use case_insensitive::*;
 pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use fixture::{
-    Blob, Document, Entry, Item, Label, MYSQL_DDL, NewNote, NewSetting, Note, NotePatch,
-    POSTGRES_DDL, Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, Stack, Token,
-    items, prices, reviews, tokens,
+    Blob, Document, Entry, File, Item, Label, MYSQL_DDL, NewFile, NewNote, NewSetting, Note,
+    NotePatch, POSTGRES_DDL, Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting,
+    SharedFile, Stack, Token, items, prices, reviews, tokens,
 };
 pub use joins::{loads_on_one_checkout, loads_read_one_snapshot};
 pub use locks::{
@@ -132,6 +132,8 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_text_casts_keep_the_first_n_characters,
         case_dsl_std_json,
         case_bounded_values_round_trip,
+        case_byte_fields_round_trip_as_either_type,
+        case_byte_fields_take_every_form_of_a_value,
         case_decimals_round_trip_exactly,
         case_decimals_order_and_filter_numerically,
         case_decimal_values_bind_in_every_statement,
