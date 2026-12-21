@@ -343,6 +343,7 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Result<Ordering, MemoryError> {
     Ok(match (a, b) {
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         (Value::Text(x), Value::Text(y)) => x.cmp(y),
+        (Value::Enum(x), Value::Enum(y)) if x.ty() == y.ty() => x.position().cmp(&y.position()),
         (Value::Bytes(x), Value::Bytes(y)) => x.cmp(y),
         #[cfg(feature = "uuid")]
         (Value::Uuid(x), Value::Uuid(y)) => x.cmp(y),
@@ -501,6 +502,11 @@ fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
             Value::Text(s) => Some(Value::Text(s.clone())),
             Value::Bool(b) => Some(Value::Text(b.to_string())),
             other => int(other).map(|i| Value::Text(i.to_string())),
+        },
+        SqlType::Custom(ty) => match &v {
+            Value::Enum(label) if label.ty() == ty => Some(Value::Enum(*label)),
+            Value::Text(label) => Some(ty.read_text(label)),
+            _ => None,
         },
         SqlType::Json => match (&v, text) {
             (Value::Json(j), _) => Some(Value::Json(j.clone())),

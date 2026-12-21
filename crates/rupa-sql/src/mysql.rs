@@ -21,11 +21,13 @@
 
 use std::fmt::Write as _;
 
-use rupa_core::SqlType;
 use rupa_core::ir::{IsolationLevel, PathSeg, TxAccess, TxStatement};
+use rupa_core::{DialectId, SqlType};
 
 use crate::RenderError;
-use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql, quoted};
+use crate::writer::{
+    NullsOrdering, Syntax, UpsertSyntax, common_tx, isolation_sql, quoted, unnamed,
+};
 
 pub(crate) struct MySql;
 
@@ -99,6 +101,7 @@ impl Syntax for MySql {
             SqlType::Timestamp | SqlType::TimestampTz => "DATETIME(6)",
             SqlType::Json => "JSON",
             SqlType::Decimal => "DECIMAL(65, 30)",
+            SqlType::Custom(custom) => unnamed(custom, DialectId::MySql, "CHAR")?,
         };
         Ok(format!("CAST({inner} AS {target})"))
     }

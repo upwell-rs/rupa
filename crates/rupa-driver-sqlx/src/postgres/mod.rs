@@ -10,6 +10,7 @@
 //! `postgresql:` URLs, with [`PostgresOptions`](rupa_core::config::PostgresOptions). TLS is configured in the URL
 //! (`?sslmode=require`) and needs a `tls-*` feature.
 
+mod custom;
 #[cfg(feature = "pool")]
 mod pool;
 
@@ -59,6 +60,7 @@ impl Backend for sqlx::Postgres {
             Value::F32(v) => args.add(*v),
             Value::F64(v) => args.add(*v),
             Value::Text(v) => args.add(v.as_str()),
+            Value::Enum(v) => custom::bind(args, v.ty(), Some(v.as_str())),
             Value::Bytes(v) => args.add(&v[..]),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(*v),
@@ -121,6 +123,9 @@ impl Backend for sqlx::Postgres {
                 get!(chrono::DateTime<chrono::Utc>).map_or(null, Value::TimestampTz)
             }
             SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
+            SqlType::Custom(ty) => {
+                get!(custom::Label<'_>).map_or(null, |label| ty.read_text(label.text))
+            }
             #[cfg(feature = "decimal")]
             SqlType::Decimal => get!(rust_decimal::Decimal).map_or(null, Value::Decimal),
             #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
@@ -161,6 +166,7 @@ fn null(args: &mut PgArguments, ty: SqlType) -> Result<(), BoxDynError> {
         SqlType::Timestamp => args.add(None::<chrono::NaiveDateTime>),
         #[cfg(feature = "chrono")]
         SqlType::TimestampTz => args.add(None::<chrono::DateTime<chrono::Utc>>),
+        SqlType::Custom(ty) => custom::bind(args, ty, None),
         SqlType::Json => args.add(None::<sqlx::types::Json<serde_json::Value>>),
         #[cfg(feature = "decimal")]
         SqlType::Decimal => args.add(None::<rust_decimal::Decimal>),

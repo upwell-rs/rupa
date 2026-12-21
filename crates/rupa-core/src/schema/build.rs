@@ -157,6 +157,7 @@ impl ColumnType {
                 precision: 0,
                 scale: 0,
             },
+            SqlType::Custom(ty) => Self::Custom(ty),
         }
     }
 }

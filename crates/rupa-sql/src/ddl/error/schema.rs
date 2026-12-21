@@ -4,7 +4,7 @@ use rupa_core::DialectId;
 use rupa_core::ir::TableRef;
 use rupa_core::schema::ColumnType;
 
-use super::refusal::{ExprRefusal, IndexRefusal};
+use super::refusal::{ExprRefusal, IndexRefusal, LabelRefusal};
 
 /// A schema operation a dialect cannot express as written. Nothing is
 /// approximated: the operation must be changed, or written as SQL.
@@ -72,6 +72,19 @@ pub enum SchemaError {
         ty: ColumnType,
         /// The dialect.
         dialect: DialectId,
+    },
+    /// A label of an enum column that this dialect would not store as
+    /// written.
+    #[error("{dialect:?} cannot store the label `{label}` of column `{column}`: {reason}")]
+    EnumLabel {
+        /// The column.
+        column: &'static str,
+        /// The label.
+        label: &'static str,
+        /// The dialect.
+        dialect: DialectId,
+        /// What the dialect would do with it.
+        reason: LabelRefusal,
     },
     /// A decimal column without a precision, as `ColumnType::from(SqlType::Decimal)`
     /// makes: only `Decimal<P, S>` declares one.

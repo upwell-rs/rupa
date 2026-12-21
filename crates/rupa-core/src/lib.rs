@@ -23,6 +23,7 @@ pub mod column;
 pub mod config;
 pub mod connection;
 pub mod cursor;
+pub mod custom;
 #[cfg(feature = "decimal")]
 pub mod decimal;
 pub mod dialect;
@@ -112,12 +113,13 @@ pub mod __macro_support {
         CursorRows, FixedColumn, GroupKey, JoinShape, RelationEdge, RelationKey, Side,
         SourceColumn, SourceKeys, cursor_unique, fixed_width, unique_order,
     };
+    pub use crate::custom::{CustomType, EnumLabel, EnumValue, TypeName};
     pub use crate::dialect::{
         Capability, CapabilityMarker, Dialect, DslAvailable, DynDialect, Supports, caps,
     };
     pub use crate::entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
     pub use crate::error::ResultError;
-    pub use crate::error::{DatabaseError, DslError};
+    pub use crate::error::{DatabaseError, DecodeError, DslError};
     #[cfg(feature = "async")]
     pub use crate::exec::Awaited;
     pub use crate::exec::ExecError;
@@ -159,7 +161,7 @@ pub mod __macro_support {
     #[cfg(feature = "sync")]
     pub use crate::sync::Portal as SyncPortal;
     pub use crate::tx::TxOptions;
-    pub use crate::value::{ScalarColumn, Value, ValueRef};
+    pub use crate::value::{Comparable, ScalarColumn, SqlType, Value, ValueRef};
     pub use ::std::boxed::Box;
     pub use ::std::clone::Clone;
     pub use ::std::future::Future;
@@ -189,6 +191,7 @@ pub use config::{DbConfig, PoolConfig};
 pub use connection::PortalConnection;
 pub use connection::{Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd};
 pub use cursor::{Cursor, CursorError, CursorPage};
+pub use custom::{CustomKind, CustomType, EnumLabel, EnumValue, TypeName, UnknownLabel};
 #[cfg(feature = "decimal")]
 pub use decimal::{Decimal, DecimalError};
 pub use dialect::{
@@ -245,9 +248,9 @@ pub use varchar::{TooLong, VarChar};
 pub mod prelude {
     pub use crate::exec::Execute as _;
     pub use crate::{
-        Column, Cursor, CursorPage, Entity, Expr, ExprOps, Filter, FromRow, Insertable, IntoExpr,
-        Json, JsonKind, Model, Page, Paged, Query, Relation, Scalar, Updatable, Upserted, avg,
-        bind, count, count_all, count_distinct, delete, excluded, exists, get, insert, max, min,
-        not_exists, raw, scalar, select, sum, update,
+        Column, Cursor, CursorPage, Entity, EnumValue, Expr, ExprOps, Filter, FromRow, Insertable,
+        IntoExpr, Json, JsonKind, Model, Page, Paged, Query, Relation, Scalar, Updatable, Upserted,
+        avg, bind, count, count_all, count_distinct, delete, excluded, exists, get, insert, max,
+        min, not_exists, raw, scalar, select, sum, update,
     };
 }

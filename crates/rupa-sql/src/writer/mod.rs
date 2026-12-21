@@ -5,6 +5,7 @@
 mod tests;
 
 mod builtins;
+mod custom;
 mod ddl;
 mod expr;
 mod lock;
@@ -19,6 +20,7 @@ mod syntax;
 mod upsert;
 mod write;
 
+pub(crate) use custom::unnamed;
 pub(crate) use ddl::Mode as DdlMode;
 use expr::prec;
 pub use state::MAX_LOWERING_DEPTH;

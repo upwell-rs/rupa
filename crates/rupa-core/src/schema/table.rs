@@ -2,6 +2,7 @@
 
 use super::{ColumnSpec, Constraint, Reference};
 use crate::column::Generated;
+use crate::custom::CustomType;
 use crate::ir::TableRef;
 use crate::value::{SqlType, Value};
 
@@ -54,6 +55,8 @@ pub enum ColumnType {
     Json,
     /// An extensible type: see [`ColumnKind`](super::ColumnKind).
     Kind(&'static ColumnSpec),
+    /// A type of one's own, such as an enum: see [`CustomType`].
+    Custom(&'static CustomType),
 }
 
 impl From<SqlType> for ColumnType {
@@ -66,7 +69,7 @@ impl From<SqlType> for ColumnType {
 /// renderer's and every checksum encoder's match.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ColumnDefault {
-    /// A literal value (booleans, numbers and text).
+    /// A literal value (booleans, numbers, text and enum labels).
     Value(Value),
     /// A static SQL expression, written verbatim (`CURRENT_TIMESTAMP`).
     Sql(&'static str),

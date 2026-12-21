@@ -37,8 +37,9 @@ impl ToSql for ParamRef<'_> {
             Arg::I64(n) => owned(SqlValue::Integer(*n)),
             Arg::F32(n) => owned(SqlValue::Real(f64::from(*n))),
             Arg::F64(n) => owned(SqlValue::Real(*n)),
-            Arg::Text(s) => Ok(ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes()))),
+            Arg::Text(s) => Ok(text(s)),
             Arg::Bytes(b) => Ok(ToSqlOutput::Borrowed(ValueRef::Blob(b))),
+            Arg::Enum(label) => Ok(text(label.as_str())),
             Arg::Json(j) => owned(SqlValue::Text(j.to_string())),
             Arg::Value(value) => bind(value),
             Arg::Owned(value) => bind(value),
@@ -47,6 +48,11 @@ impl ToSql for ParamRef<'_> {
             )),
         }
     }
+}
+
+/// `text` as a SQLite parameter, borrowed.
+fn text(text: &str) -> ToSqlOutput<'_> {
+    ToSqlOutput::Borrowed(ValueRef::Text(text.as_bytes()))
 }
 
 /// `value` as a SQLite parameter, borrowing its text and bytes.
@@ -61,7 +67,8 @@ fn bind(value: &Value) -> rusqlite::Result<ToSqlOutput<'_>> {
         Value::I64(n) => owned(SqlValue::Integer(*n)),
         Value::F32(n) => owned(SqlValue::Real(f64::from(*n))),
         Value::F64(n) => owned(SqlValue::Real(*n)),
-        Value::Text(s) => Ok(ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes()))),
+        Value::Text(s) => Ok(text(s)),
+        Value::Enum(label) => Ok(text(label.as_str())),
         Value::Bytes(b) => Ok(ToSqlOutput::Borrowed(ValueRef::Blob(b))),
         #[cfg(feature = "uuid")]
         Value::Uuid(u) => owned(SqlValue::Text(u.hyphenated().to_string())),
@@ -119,6 +126,7 @@ pub(crate) fn from_sql(v: ValueRef<'_>, want: SqlType, index: usize) -> Result<V
         (SqlType::Text, ValueRef::Text(s)) => Value::Text(text(s)?.to_owned()),
         (SqlType::Text, ValueRef::Integer(n)) => Value::Text(n.to_string()),
         (SqlType::Text, ValueRef::Real(f)) => Value::Text(f.to_string()),
+        (SqlType::Custom(ty), ValueRef::Text(s)) => ty.read_text(text(s)?),
         (SqlType::Bytes, ValueRef::Blob(b)) => Value::Bytes(b.to_vec().into()),
         #[cfg(feature = "uuid")]
         (SqlType::Uuid, ValueRef::Text(s)) => {

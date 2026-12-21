@@ -80,6 +80,7 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         Value::TimestampTz(at) => at.hash(state),
         #[cfg(feature = "decimal")]
         Value::Decimal(decimal) => decimal.normalize().hash(state),
+        Value::Enum(label) => label.hash(state),
         Value::Null(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) | Value::Json(_) => {}
     }
 }

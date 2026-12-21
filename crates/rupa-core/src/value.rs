@@ -9,6 +9,7 @@ mod json;
 use bytes::Bytes;
 
 use crate::column::StorageKind;
+use crate::custom::{CustomType, EnumLabel};
 use crate::error::DecodeError;
 use crate::schema::ColumnType;
 
@@ -50,6 +51,8 @@ pub enum SqlType {
     /// `numeric` / `DECIMAL`: an exact decimal (a scaled `INTEGER` in
     /// SQLite).
     Decimal,
+    /// A type of one's own, such as an enum column's.
+    Custom(&'static CustomType),
 }
 
 impl SqlType {
@@ -63,6 +66,38 @@ impl SqlType {
             }
             SqlType::Decimal => Some("decimal"),
             _ => None,
+        }
+    }
+
+    /// `self == other`, usable in constants.
+    pub(crate) const fn same(self, other: Self) -> bool {
+        match (self, other) {
+            (SqlType::Custom(ty), SqlType::Custom(other)) => ty.same(other),
+            _ => self.tag() == other.tag(),
+        }
+    }
+
+    /// A number for the variant, whatever it holds: a part of a statement
+    /// cache's key. Not public API.
+    #[doc(hidden)]
+    pub const fn tag(self) -> u8 {
+        match self {
+            SqlType::Bool => 0,
+            SqlType::I16 => 1,
+            SqlType::I32 => 2,
+            SqlType::I64 => 3,
+            SqlType::F32 => 4,
+            SqlType::F64 => 5,
+            SqlType::Text => 6,
+            SqlType::Bytes => 7,
+            SqlType::Uuid => 8,
+            SqlType::Date => 9,
+            SqlType::Time => 10,
+            SqlType::Timestamp => 11,
+            SqlType::TimestampTz => 12,
+            SqlType::Json => 13,
+            SqlType::Decimal => 14,
+            SqlType::Custom(_) => 15,
         }
     }
 }
@@ -111,6 +146,8 @@ pub enum Value {
     /// An exact decimal. Its scale is the column's: SQLite stores the
     /// mantissa at that scale as an integer.
     Decimal(rust_decimal::Decimal),
+    /// A label of an enum column.
+    Enum(EnumLabel),
 }
 
 impl Value {
@@ -139,6 +176,7 @@ impl Value {
             Value::Json(_) => SqlType::Json,
             #[cfg(feature = "decimal")]
             Value::Decimal(_) => SqlType::Decimal,
+            Value::Enum(label) => SqlType::Custom(label.ty()),
         }
     }
 
@@ -157,6 +195,7 @@ impl Value {
     message = "`{Self}` is not a column type",
     label = "not a column type",
     note = "to store it as a JSON document, make the type `Json<{Self}>`, or mark the entity's field `#[column(json)]`",
+    note = "to store an enum without data as its label, derive `EnumValue` for it",
     note = "to store it as a value of its own, implement `ScalarColumn` for it"
 )]
 pub trait ScalarColumn: Sized + 'static {

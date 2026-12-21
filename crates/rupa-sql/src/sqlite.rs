@@ -31,7 +31,7 @@ use rupa_core::{Capability, DialectId, SqlType};
 
 use crate::RenderError;
 use crate::mysql::json_path_literal;
-use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, quoted};
+use crate::writer::{NullsOrdering, Syntax, UpsertSyntax, common_tx, quoted, unnamed};
 
 pub(crate) struct Sqlite;
 
@@ -79,6 +79,7 @@ impl Syntax for Sqlite {
             | SqlType::Timestamp
             | SqlType::TimestampTz
             | SqlType::Json => "TEXT",
+            SqlType::Custom(custom) => unnamed(custom, DialectId::Sqlite, "TEXT")?,
             SqlType::Decimal => {
                 return Err(RenderError::UnsupportedCast {
                     ty,

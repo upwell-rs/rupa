@@ -19,6 +19,7 @@ mod classes;
 mod comments;
 mod constraints;
 mod decimals;
+mod enums;
 mod expressions;
 mod indexes;
 mod key_parts;

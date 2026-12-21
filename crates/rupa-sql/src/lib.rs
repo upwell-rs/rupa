@@ -40,7 +40,9 @@ mod sqlite;
 mod writer;
 
 pub use cache::{CacheStats, CachedSql, Keep, RenderCache, render_cache, render_cached};
-pub use ddl::{ConstraintChange, ExprRefusal, IndexRefusal, SchemaError, render_schema};
+pub use ddl::{
+    ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError, render_schema,
+};
 pub use writer::MAX_LOWERING_DEPTH;
 
 /// SQL text and its parameters, in placeholder order.

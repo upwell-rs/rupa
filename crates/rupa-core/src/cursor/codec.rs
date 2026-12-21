@@ -41,10 +41,10 @@ impl Fnv {
     }
 }
 
-/// The type code a cursor writes for `ty`; `None` for JSON, which has no
-/// order every backend shares.
-pub(super) fn type_code(ty: SqlType) -> Option<u8> {
-    Some(match ty {
+/// The type code a cursor writes for `ty`. JSON and enums have none, as they
+/// have no order every backend shares.
+pub(super) fn type_code(ty: SqlType) -> Result<u8, CursorError> {
+    Ok(match ty {
         SqlType::Bool => 1,
         SqlType::I16 => 2,
         SqlType::I32 => 3,
@@ -59,7 +59,8 @@ pub(super) fn type_code(ty: SqlType) -> Option<u8> {
         SqlType::Timestamp => 12,
         SqlType::TimestampTz => 13,
         SqlType::Decimal => 14,
-        SqlType::Json => return None,
+        SqlType::Json => return Err(CursorError::JsonKey),
+        SqlType::Custom(_) => return Err(CursorError::EnumKey),
     })
 }
 
@@ -121,7 +122,7 @@ pub(super) fn decode(text: &str) -> Result<(u64, Vec<Value>), CursorError> {
 fn write_value(out: &mut Vec<u8>, value: &Value) -> Result<(), CursorError> {
     let code = match value {
         Value::Null(_) => NULL,
-        other => type_code(other.sql_type()).ok_or(CursorError::JsonKey)?,
+        other => type_code(other.sql_type())?,
     };
 
     out.push(code);
@@ -154,6 +155,7 @@ fn write_value(out: &mut Vec<u8>, value: &Value) -> Result<(), CursorError> {
         #[cfg(feature = "decimal")]
         Value::Decimal(d) => out.extend_from_slice(&d.serialize()),
         Value::Json(_) => return Err(CursorError::JsonKey),
+        Value::Enum(_) => return Err(CursorError::EnumKey),
     }
 
     Ok(())

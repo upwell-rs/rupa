@@ -8,7 +8,6 @@ use rupa_core::schema::{DdlExpr, Index, IndexPart};
 use rupa_sql::MAX_LOWERING_DEPTH;
 
 use super::Encoder;
-use super::kinds::sql_type_name;
 
 impl Encoder<'_> {
     /// What an index adds to the record of its columns: where its
@@ -76,7 +75,7 @@ impl Encoder<'_> {
                 match value {
                     rupa_core::Value::Null(ty) => {
                         self.str("null");
-                        self.str(sql_type_name(*ty));
+                        self.sql_type(*ty);
                     }
                     value => self.value(value),
                 }
@@ -146,7 +145,7 @@ impl Encoder<'_> {
             }
             ExprNode::Cast(operand, ty) => {
                 self.str("cast");
-                self.str(sql_type_name(*ty));
+                self.sql_type(*ty);
                 self.node(operand, depth);
             }
             ExprNode::VarCharCast(operand, len) => {
@@ -180,7 +179,7 @@ impl Encoder<'_> {
             ExprNode::Aggregate(aggregate) => {
                 self.str("aggregate");
                 self.str(aggregate.function.name());
-                self.str(sql_type_name(aggregate.ty));
+                self.sql_type(aggregate.ty);
 
                 match &aggregate.arg {
                     AggregateArg::Rows => self.str("rows"),

@@ -26,6 +26,10 @@ impl Encoder<'_> {
                 self.str("json");
                 self.json(json);
             }
+            Value::Enum(label) => {
+                self.str("enum");
+                self.str(label.as_str());
+            }
             other => {
                 self.str("other");
                 self.str(&format!("{other:?}"));

@@ -61,6 +61,7 @@ impl Backend for sqlx::MySql {
             Value::F32(v) => args.add(*v),
             Value::F64(v) => args.add(*v),
             Value::Text(v) => args.add(v.as_str()),
+            Value::Enum(v) => args.add(v.as_str()),
             Value::Bytes(v) => args.add(&v[..]),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(v.hyphenated().to_string()),
@@ -83,6 +84,12 @@ impl Backend for sqlx::MySql {
         let raw = row.try_get_raw(index).map_err(driver(index, want))?;
         if raw.is_null() {
             return Ok(Value::Null(want));
+        }
+
+        if let SqlType::Custom(ty) = want {
+            let label: &str = row.try_get(index).map_err(driver(index, want))?;
+
+            return Ok(ty.read_text(label));
         }
 
         let info = raw.type_info();
@@ -116,7 +123,9 @@ fn null(args: &mut MySqlArguments, ty: SqlType) -> Result<(), BoxDynError> {
         SqlType::Bool => args.add(None::<bool>),
         SqlType::I16 | SqlType::I32 | SqlType::I64 => args.add(None::<i64>),
         SqlType::F32 | SqlType::F64 => args.add(None::<f64>),
-        SqlType::Text | SqlType::Uuid | SqlType::Json => args.add(None::<&str>),
+        SqlType::Text | SqlType::Uuid | SqlType::Json | SqlType::Custom(_) => {
+            args.add(None::<&str>)
+        }
         SqlType::Bytes => args.add(None::<&[u8]>),
         #[cfg(feature = "chrono")]
         SqlType::Date => args.add(None::<NaiveDate>),

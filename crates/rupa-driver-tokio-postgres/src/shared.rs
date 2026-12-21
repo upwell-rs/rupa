@@ -15,6 +15,8 @@ use rupa_core::row::RowCursor;
 use rupa_core::{ConnectionKind, ErrorKind, RowError, SqlType, Value, ValueRef};
 use tokio_postgres::error::SqlState;
 
+use crate::custom::{LabelText, base_type, write_label};
+
 rupa_sql::driver_error! {
     /// Everything that can go wrong running a statement on Postgres.
     pub enum PgError {
@@ -72,7 +74,8 @@ pub fn lock_timed_out(
 
 /// A [`Value`] bound as a Postgres parameter. Parameter types are inferred by
 /// the server; integers are narrowed or widened to the inferred width when the
-/// value fits, so an `i64` can be compared with an `integer` column.
+/// value fits, so an `i64` can be compared with an `integer` column. A
+/// parameter of a domain takes the values of the type the domain is over.
 #[derive(Debug)]
 pub struct Param<'a>(pub &'a Value);
 
@@ -89,6 +92,8 @@ fn int(v: i64, ty: &Type, out: &mut BytesMut) -> Result<IsNull, BoxError> {
 
 impl ToSql for Param<'_> {
     fn to_sql(&self, ty: &Type, out: &mut BytesMut) -> Result<IsNull, BoxError> {
+        let ty = base_type(ty);
+
         match self.0 {
             Value::Null(_) => Ok(IsNull::Yes),
             Value::Bool(v) => v.to_sql_checked(ty, out),
@@ -113,6 +118,7 @@ impl ToSql for Param<'_> {
             Value::Json(v) => v.to_sql_checked(ty, out),
             #[cfg(feature = "decimal")]
             Value::Decimal(v) => v.to_sql_checked(ty, out),
+            Value::Enum(v) => write_label(*v, ty, out),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }
@@ -132,6 +138,8 @@ pub struct ParamRef<'a>(pub ValueRef<'a>);
 
 impl ToSql for ParamRef<'_> {
     fn to_sql(&self, ty: &Type, out: &mut BytesMut) -> Result<IsNull, BoxError> {
+        let ty = base_type(ty);
+
         match &self.0 {
             ValueRef::Null(_) => Ok(IsNull::Yes),
             ValueRef::Bool(v) => v.to_sql_checked(ty, out),
@@ -144,6 +152,7 @@ impl ToSql for ParamRef<'_> {
             ValueRef::Text(v) => v.to_sql_checked(ty, out),
             ValueRef::Bytes(v) => v.to_sql_checked(ty, out),
             ValueRef::Json(v) => v.to_sql_checked(ty, out),
+            ValueRef::Enum(v) => write_label(*v, ty, out),
             ValueRef::Value(v) => Param(v).to_sql(ty, out),
             ValueRef::Owned(v) => Param(v).to_sql(ty, out),
             other => Err(format!("unsupported parameter value {other:?}").into()),
@@ -214,6 +223,9 @@ pub fn read(row: &tokio_postgres::Row, index: usize, want: SqlType) -> Result<Va
             get!(chrono::DateTime<chrono::Utc>).map_or(null, Value::TimestampTz)
         }
         SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
+        SqlType::Custom(custom) => {
+            get!(LabelText<'_>).map_or(null, |label| custom.read_text(label.0))
+        }
         #[cfg(feature = "decimal")]
         SqlType::Decimal => get!(rust_decimal::Decimal).map_or(null, Value::Decimal),
         #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]

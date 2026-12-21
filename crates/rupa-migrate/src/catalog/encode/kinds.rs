@@ -2,6 +2,7 @@
 //! their whole rendering configuration.
 
 use rupa_core::SqlType;
+use rupa_core::custom::{CustomKind, CustomType};
 use rupa_core::schema::{
     ClassSupport, ColumnSpec, IndexMethod, IndexSupport, OperatorClass, TypeSupport,
 };
@@ -30,7 +31,7 @@ impl Encoder<'_> {
             }
         }
 
-        self.str(sql_type_name(spec.sql_type));
+        self.sql_type(spec.sql_type);
         self.flag(spec.bounded);
     }
 
@@ -72,24 +73,51 @@ impl Encoder<'_> {
             }
         }
     }
-}
 
-pub(super) fn sql_type_name(ty: SqlType) -> &'static str {
-    match ty {
-        SqlType::Bool => "bool",
-        SqlType::I16 => "i16",
-        SqlType::I32 => "i32",
-        SqlType::I64 => "i64",
-        SqlType::F32 => "f32",
-        SqlType::F64 => "f64",
-        SqlType::Text => "text",
-        SqlType::Bytes => "bytes",
-        SqlType::Uuid => "uuid",
-        SqlType::Date => "date",
-        SqlType::Time => "time",
-        SqlType::Timestamp => "timestamp",
-        SqlType::TimestampTz => "timestamptz",
-        SqlType::Json => "json",
-        SqlType::Decimal => "decimal",
+    /// A value's SQL type, and all of one of the application's own.
+    pub(super) fn sql_type(&mut self, ty: SqlType) {
+        self.str(match ty {
+            SqlType::Bool => "bool",
+            SqlType::I16 => "i16",
+            SqlType::I32 => "i32",
+            SqlType::I64 => "i64",
+            SqlType::F32 => "f32",
+            SqlType::F64 => "f64",
+            SqlType::Text => "text",
+            SqlType::Bytes => "bytes",
+            SqlType::Uuid => "uuid",
+            SqlType::Date => "date",
+            SqlType::Time => "time",
+            SqlType::Timestamp => "timestamp",
+            SqlType::TimestampTz => "timestamptz",
+            SqlType::Json => "json",
+            SqlType::Decimal => "decimal",
+            SqlType::Custom(ty) => return self.custom(ty),
+        });
+    }
+
+    /// A type of one's own: its PostgreSQL name, and what it stores.
+    pub(super) fn custom(&mut self, ty: &CustomType) {
+        self.str("custom");
+
+        match ty.name {
+            None => self.str("unnamed"),
+            Some(name) => {
+                self.str("named");
+                self.opt(name.schema());
+                self.str(name.name());
+            }
+        }
+
+        match ty.kind {
+            CustomKind::Enum { labels } => {
+                self.str("enum");
+                self.names(labels);
+            }
+            other => {
+                self.str("other");
+                self.str(&format!("{other:?}"));
+            }
+        }
     }
 }
