@@ -1,6 +1,6 @@
 //! `compose.yaml` repeats the image tags and ports the benchmarks default to.
 
-use rupa_bench::servers::Server;
+use rupa_bench::servers::{COMPOSE_DATABASE, Server};
 
 /// The image tags the tests use, from the one file that decides them.
 #[allow(dead_code, unused_imports)]
@@ -36,4 +36,32 @@ fn the_published_ports_are_the_ones_the_benchmarks_default_to() {
 
         assert!(COMPOSE.contains(&mapping), "compose.yaml lacks `{mapping}`");
     }
+}
+
+#[test]
+fn only_compose_creates_the_database_the_default_urls_use() {
+    let database = COMPOSE_DATABASE;
+    let expected = [
+        format!("POSTGRES_DB: {database}"),
+        format!("MYSQL_DATABASE: {database}"),
+        format!("\"-d\", \"{database}\""),
+        format!("--database={database}"),
+    ];
+
+    for line in expected {
+        assert!(COMPOSE.contains(&line), "compose.yaml lacks `{line}`");
+    }
+
+    for server in [Server::Postgres, Server::Mysql] {
+        let url = server.compose_url();
+
+        assert!(url.ends_with(&format!("/{database}")), "{url}");
+    }
+}
+
+#[test]
+fn the_postgres_data_stays_on_the_tmpfs_for_every_major() {
+    assert!(COMPOSE.contains("PGDATA: /var/lib/postgresql/bench"));
+    assert!(COMPOSE.contains("- /var/lib/postgresql\n"));
+    assert!(!COMPOSE.contains("- /var/lib/postgresql/data"));
 }

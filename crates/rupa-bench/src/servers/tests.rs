@@ -38,6 +38,108 @@ fn nothing_set_and_nothing_answering_is_absent() {
     }
 }
 
+#[test]
+fn a_blank_variable_counts_as_not_set() {
+    for server in SERVERS {
+        for blank in ["", "  ", "\t\n"] {
+            let endpoint = server.resolve_with(Some(blank.into()), || true);
+
+            assert_eq!(endpoint, Ok(Endpoint::Compose(server.compose_url())));
+            assert_eq!(
+                server.resolve_with(Some(blank.into()), || false),
+                Ok(Endpoint::Absent)
+            );
+        }
+    }
+}
+
+#[test]
+fn the_default_urls_name_the_database_only_compose_creates() {
+    for server in SERVERS {
+        let url = server.compose_url();
+
+        assert!(url.ends_with("/rupa_bench"), "{url}");
+        assert!(
+            url.contains(&format!(":{}/", server.compose_port())),
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn the_url_or_skip_outcome_follows_the_inputs() {
+    for server in SERVERS {
+        let configured = server.url_or_skip_with("x", Some("custom://host/db".into()), || false);
+        let compose = server.url_or_skip_with("x", None, || true);
+        let absent = server.url_or_skip_with("x", None, || false);
+
+        assert_eq!(
+            configured.map(|e| e.url().map(str::to_owned)),
+            Ok(Some("custom://host/db".to_owned()))
+        );
+        assert_eq!(
+            compose.map(|e| e.url().map(str::to_owned)),
+            Ok(Some(server.compose_url()))
+        );
+        assert_eq!(absent.map(|e| e.url().map(str::to_owned)), Ok(None));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn url_or_skip_reports_a_variable_that_is_not_unicode() {
+    use std::os::unix::ffi::OsStringExt;
+
+    for server in SERVERS {
+        let value = OsString::from_vec(vec![0xff]);
+
+        let outcome = server.url_or_skip_with("x", Some(value), || true);
+
+        assert_eq!(
+            outcome,
+            Err(NotUnicode {
+                variable: server.variable()
+            })
+        );
+    }
+}
+
+#[test]
+fn the_origin_follows_the_endpoint() {
+    assert_eq!(
+        Endpoint::Configured("u".into()).origin(),
+        Some(Origin::Configured)
+    );
+    assert_eq!(
+        Endpoint::Compose("u".into()).origin(),
+        Some(Origin::Compose)
+    );
+    assert_eq!(Endpoint::Absent.origin(), None);
+}
+
+#[test]
+fn debug_never_shows_a_password() {
+    let urls = [
+        "postgres://app:s3cret@db/app",
+        "mysql://root:s3cret@127.0.0.1:3306/x",
+    ];
+
+    for url in urls {
+        for endpoint in [
+            Endpoint::Configured(url.to_owned()),
+            Endpoint::Compose(url.to_owned()),
+        ] {
+            let shown = format!("{endpoint:?} {:?}", Some(&endpoint));
+
+            assert!(!shown.contains("s3cret"), "{shown}");
+            assert!(
+                shown.contains("db") || shown.contains("127.0.0.1"),
+                "{shown}"
+            );
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_variable_that_is_not_unicode_is_an_error() {

@@ -2,7 +2,7 @@
 //! (`podman-compose up -d`, port 15432), or the one `RUPA_BENCH_POSTGRES_URL`
 //! names. Either way the benchmark drops and recreates a `users` table, so
 //! never point it at a database you use. Skipped, with a note on stderr, when
-//! neither is there.
+//! neither is there; a server that is still starting is waited for.
 //!
 //! ```text
 //! podman-compose up -d
@@ -19,13 +19,15 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use rupa::asynchronous::Pool as _;
 use rupa::prelude::*;
 use rupa::{Database, DbConfig};
-use rupa_bench::servers::Server;
+use rupa_bench::servers::{Server, exit_with};
 use rupa_bench::{POSTGRES_DDL, User, Users, UsersRepo, new_users};
 use rupa_driver_tokio_postgres::PgPool;
 
 fn postgres(c: &mut Criterion) {
-    let Some(url) = Server::Postgres.url_or_skip("the Postgres benchmarks") else {
-        return;
+    let url = match Server::Postgres.ready_url_or_skip("the Postgres benchmarks") {
+        Ok(Some(url)) => url,
+        Ok(None) => return,
+        Err(e) => exit_with(&e),
     };
     let rt = tokio::runtime::Runtime::new().unwrap();
     let pool = rt.block_on(async {

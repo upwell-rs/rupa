@@ -25,8 +25,13 @@ A bench uses, in order: the URL in `RUPA_BENCH_POSTGRES_URL` /
 `RUPA_BENCH_MYSQL_URL`; the compose server, when something answers on its
 port (PostgreSQL 15432, MySQL 13306, loopback only); for `drivers`, its own
 testcontainer. `allocs` and `postgres` skip, with a note on stderr, when
-there is no server. The benches drop and recreate a `users` table, so never
-point a variable at a database you use.
+there is no server. A server that is still starting is waited for (up to 60
+seconds); one that refuses for good, such as an unknown database or a wrong
+password, stops the bench at once. The compose servers serve a database named
+`rupa_bench`; one started from an older `compose.yaml` needs
+`podman-compose down -v` and `up -d`. The `postgres` and `drivers` benches drop
+and recreate a `users` table and `allocs` a `members` table, so never point a
+variable at a database you use.
 
 ## Internal role
 

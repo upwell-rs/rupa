@@ -36,7 +36,7 @@ use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterio
 use rupa::prelude::*;
 use rupa::sql::script::{Backslash, Grammar, Script};
 use rupa::{Database, DbConfig};
-use rupa_bench::servers::{Endpoint, Server};
+use rupa_bench::servers::{Endpoint, Origin, Server, exit_with};
 use rupa_bench::{
     MYSQL_DDL, NewUser, POSTGRES_DDL, Prefs, SQLITE_DDL, User, Users, UsersRepo, new_users,
 };
@@ -80,16 +80,10 @@ async fn connect(url: &str, driver: &str) -> Database {
         "pool": { "max_size": POOL },
     }))
     .unwrap();
-    // MySQL restarts once while initializing; retry for a while.
-    for _ in 0..120 {
-        match rupa::connect(&config).await {
-            Ok(db) => return db,
-            // A thread sleep, so this also works without a runtime.
-            Err(_) => std::thread::sleep(Duration::from_millis(500)),
-        }
-    }
 
-    panic!("cannot connect {driver} to {url}");
+    rupa::connect(&config)
+        .await
+        .unwrap_or_else(|e| panic!("cannot connect {driver}: {e}"))
 }
 
 async fn seed(db: &Database, ddl: &'static str, grammar: Grammar) {
@@ -111,32 +105,14 @@ async fn seed(db: &Database, ddl: &'static str, grammar: Grammar) {
         .unwrap();
 }
 
-/// The URL of a server that is already running, announced on stderr; `None`
-/// when the benchmark must start a container. Panics when the variable is not
-/// valid Unicode.
-fn found(server: Server) -> Option<String> {
-    match server.resolve().unwrap_or_else(|e| panic!("{e}")) {
-        Endpoint::Configured(url) => {
-            eprintln!("{}: using {}", server.name(), server.variable());
+/// A server's URL, and where it came from.
+type Found = Option<(Origin, String)>;
 
-            Some(url)
-        }
-        Endpoint::Compose(url) => {
-            eprintln!(
-                "{}: using the compose server on port {}",
-                server.name(),
-                server.compose_port()
-            );
-
-            Some(url)
-        }
-        Endpoint::Absent => None,
-    }
-}
-
-async fn postgres_url(servers: &mut Servers) -> Option<String> {
-    if let Some(url) = found(Server::Postgres) {
-        return Some(url);
+/// The server `endpoint` names, or a container started for it; `None` when
+/// there is no container runtime either.
+async fn postgres_url(servers: &mut Servers, endpoint: Endpoint) -> Found {
+    if let (Some(origin), Some(url)) = (endpoint.origin(), endpoint.url()) {
+        return Some((origin, url.to_owned()));
     }
 
     let node = Postgres::default()
@@ -151,12 +127,13 @@ async fn postgres_url(servers: &mut Servers) -> Option<String> {
         node.get_host_port_ipv4(5432).await.unwrap()
     );
     servers._postgres = Some(node);
-    Some(url)
+    Some((Origin::Container, url))
 }
 
-async fn mysql_url(servers: &mut Servers) -> Option<String> {
-    if let Some(url) = found(Server::Mysql) {
-        return Some(url);
+/// As [`postgres_url`], for MySQL.
+async fn mysql_url(servers: &mut Servers, endpoint: Endpoint) -> Found {
+    if let (Some(origin), Some(url)) = (endpoint.origin(), endpoint.url()) {
+        return Some((origin, url.to_owned()));
     }
 
     let node = Mysql::default().with_tag(images::mysql()).start().await;
@@ -168,6 +145,17 @@ async fn mysql_url(servers: &mut Servers) -> Option<String> {
         node.get_host_port_ipv4(3306).await.unwrap()
     );
     servers._mysql = Some(node);
+    Some((Origin::Container, url))
+}
+
+/// Waits, outside the runtime, until the server accepts connections.
+fn ready(server: Server, found: Found) -> Option<String> {
+    let (origin, url) = found?;
+
+    if let Err(e) = server.wait_ready(origin, &url) {
+        exit_with(&e);
+    }
+
     Some(url)
 }
 
@@ -183,12 +171,11 @@ fn target(id: &str, db: Database, in_tokio: bool, sync: bool) -> Target {
 
 /// Connects and seeds every async-capable target; returns the Postgres URL
 /// too, for `postgres-sync`, which must connect outside the runtime.
-async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
+async fn targets(postgres: Option<String>, mysql: Option<String>) -> (Vec<Target>, Option<String>) {
     let mut out = Vec::new();
     let mut add = |id: &str, db: Database, in_tokio: bool, sync: bool| {
         out.push(target(id, db, in_tokio, sync));
     };
-    let postgres = postgres_url(servers).await;
 
     if let Some(url) = &postgres {
         let pg = connect(url, "postgres").await;
@@ -202,7 +189,7 @@ async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
         );
     }
 
-    if let Some(url) = mysql_url(servers).await {
+    if let Some(url) = mysql {
         let my = connect(&url, "mysql").await;
         seed(&my, MYSQL_DDL, Grammar::MySql(Backslash::Unknown)).await;
         add("mysql", my, true, true);
@@ -373,7 +360,15 @@ fn bench_concurrent(g: &mut BenchmarkGroup<'_, WallTime>, rt: &Runtime, t: &Targ
 fn drivers(c: &mut Criterion) {
     let rt = Runtime::new().unwrap();
     let mut servers = Servers::default();
-    let (mut targets, postgres) = rt.block_on(targets(&mut servers));
+    let (postgres, mysql) = match (Server::Postgres.running(), Server::Mysql.running()) {
+        (Ok(postgres), Ok(mysql)) => (postgres, mysql),
+        (Err(e), _) | (_, Err(e)) => exit_with(&e),
+    };
+    let postgres = rt.block_on(postgres_url(&mut servers, postgres));
+    let mysql = rt.block_on(mysql_url(&mut servers, mysql));
+    let postgres = ready(Server::Postgres, postgres);
+    let mysql = ready(Server::Mysql, mysql);
+    let (mut targets, postgres) = rt.block_on(targets(postgres, mysql));
     if let Some(url) = postgres {
         // The `postgres` crate runs its own runtime: connect from a plain thread.
         let db = pollster::block_on(connect(&url, "postgres-sync"));

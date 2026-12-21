@@ -8,7 +8,18 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::process;
 use std::time::Duration;
+
+use rupa::core::config::redact_url;
+
+mod ready;
+
+pub use ready::{Origin, Pace, ReadyError, is_definite};
+
+/// The database only `compose.yaml` creates, so a default URL never reaches
+/// a database someone else uses.
+pub const COMPOSE_DATABASE: &str = "rupa_bench";
 
 /// How long a probe waits for the compose server's port to answer.
 const PROBE: Duration = Duration::from_millis(300);
@@ -23,7 +34,7 @@ pub enum Server {
 }
 
 /// Where a [`Server`] was found.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Endpoint {
     /// The URL the user set in the server's variable.
     Configured(String),
@@ -31,6 +42,35 @@ pub enum Endpoint {
     Compose(String),
     /// Neither: nothing was set and nothing answers.
     Absent,
+}
+
+impl Endpoint {
+    /// The URL, unless the server is absent.
+    pub fn url(&self) -> Option<&str> {
+        match self {
+            Self::Configured(url) | Self::Compose(url) => Some(url),
+            Self::Absent => None,
+        }
+    }
+
+    /// Where the URL came from, unless the server is absent.
+    pub fn origin(&self) -> Option<Origin> {
+        match self {
+            Self::Configured(_) => Some(Origin::Configured),
+            Self::Compose(_) => Some(Origin::Compose),
+            Self::Absent => None,
+        }
+    }
+}
+
+impl fmt::Debug for Endpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Configured(url) => f.debug_tuple("Configured").field(&redact_url(url)).finish(),
+            Self::Compose(url) => f.debug_tuple("Compose").field(&redact_url(url)).finish(),
+            Self::Absent => f.write_str("Absent"),
+        }
+    }
 }
 
 /// The server's variable holds text that is not valid Unicode.
@@ -70,8 +110,10 @@ impl Server {
         let port = self.compose_port();
 
         match self {
-            Self::Postgres => format!("postgres://postgres:postgres@127.0.0.1:{port}/postgres"),
-            Self::Mysql => format!("mysql://root@127.0.0.1:{port}/test"),
+            Self::Postgres => {
+                format!("postgres://postgres:postgres@127.0.0.1:{port}/{COMPOSE_DATABASE}")
+            }
+            Self::Mysql => format!("mysql://root@127.0.0.1:{port}/{COMPOSE_DATABASE}"),
         }
     }
 
@@ -93,6 +135,7 @@ impl Server {
 
     /// [`resolve`](Self::resolve) with the variable's value and the
     /// reachability check passed in. `reachable` runs only when no URL is set.
+    /// A value that is empty or only whitespace counts as not set.
     pub fn resolve_with(
         self,
         configured: Option<OsString>,
@@ -103,7 +146,9 @@ impl Server {
                 variable: self.variable(),
             })?;
 
-            return Ok(Endpoint::Configured(url));
+            if !url.trim().is_empty() {
+                return Ok(Endpoint::Configured(url));
+            }
         }
 
         if reachable() {
@@ -113,19 +158,73 @@ impl Server {
         Ok(Endpoint::Absent)
     }
 
-    /// The URL to benchmark against, or `None` after saying on stderr how to
-    /// start a server. Panics when the variable is not valid Unicode.
-    pub fn url_or_skip(self, what: &str) -> Option<String> {
-        let endpoint = self.resolve().unwrap_or_else(|e| panic!("{e}"));
+    /// [`resolve`](Self::resolve), then says on stderr where the server was
+    /// found. Says nothing for [`Endpoint::Absent`].
+    pub fn running(self) -> Result<Endpoint, NotUnicode> {
+        self.running_with(std::env::var_os(self.variable()), || {
+            probe(self.compose_port())
+        })
+    }
 
-        match endpoint {
-            Endpoint::Configured(url) | Endpoint::Compose(url) => Some(url),
-            Endpoint::Absent => {
-                eprintln!("{}", self.skip_message(what));
+    /// [`running`](Self::running) with the inputs of
+    /// [`resolve_with`](Self::resolve_with).
+    pub fn running_with(
+        self,
+        configured: Option<OsString>,
+        reachable: impl FnOnce() -> bool,
+    ) -> Result<Endpoint, NotUnicode> {
+        let endpoint = self.resolve_with(configured, reachable)?;
 
-                None
-            }
+        match &endpoint {
+            Endpoint::Configured(_) => eprintln!("{}: using {}", self.name(), self.variable()),
+            Endpoint::Compose(_) => eprintln!(
+                "{}: using the compose server on port {}",
+                self.name(),
+                self.compose_port()
+            ),
+            Endpoint::Absent => {}
         }
+
+        Ok(endpoint)
+    }
+
+    /// [`running`](Self::running), and for [`Endpoint::Absent`] says on stderr
+    /// how to start a server and that `what` is skipped.
+    pub fn url_or_skip(self, what: &str) -> Result<Endpoint, NotUnicode> {
+        self.skip_unless(self.running()?, what)
+    }
+
+    /// [`url_or_skip`](Self::url_or_skip) with the inputs of
+    /// [`resolve_with`](Self::resolve_with).
+    pub fn url_or_skip_with(
+        self,
+        what: &str,
+        configured: Option<OsString>,
+        reachable: impl FnOnce() -> bool,
+    ) -> Result<Endpoint, NotUnicode> {
+        self.skip_unless(self.running_with(configured, reachable)?, what)
+    }
+
+    fn skip_unless(self, endpoint: Endpoint, what: &str) -> Result<Endpoint, NotUnicode> {
+        if endpoint == Endpoint::Absent {
+            eprintln!("{}", self.skip_message(what));
+        }
+
+        Ok(endpoint)
+    }
+
+    /// The URL of a server that accepts connections, or `None` after saying
+    /// why `what` is skipped. Waits for a server that is still starting.
+    pub fn ready_url_or_skip(self, what: &str) -> Result<Option<String>, ServerError> {
+        let endpoint = self.url_or_skip(what)?;
+
+        let (Some(origin), Some(url)) = (endpoint.origin(), endpoint.url()) else {
+            return Ok(None);
+        };
+
+        self.wait_ready(origin, url)?;
+
+        Ok(Some(url.to_owned()))
     }
 
     /// The note printed when no server answers and `what` is skipped.
@@ -137,6 +236,54 @@ impl Server {
             self.variable()
         )
     }
+}
+
+/// Why a benchmark has no usable server.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ServerError {
+    /// A variable is not valid Unicode.
+    NotUnicode(NotUnicode),
+    /// The server did not become ready.
+    Ready(ReadyError),
+}
+
+impl fmt::Display for ServerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotUnicode(e) => e.fmt(f),
+            Self::Ready(e) => e.fmt(f),
+        }
+    }
+}
+
+impl Error for ServerError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::NotUnicode(e) => Some(e),
+            Self::Ready(e) => Some(e),
+        }
+    }
+}
+
+impl From<NotUnicode> for ServerError {
+    fn from(error: NotUnicode) -> Self {
+        Self::NotUnicode(error)
+    }
+}
+
+impl From<ReadyError> for ServerError {
+    fn from(error: ReadyError) -> Self {
+        Self::Ready(error)
+    }
+}
+
+/// Prints `error` on stderr and ends the process with a failure code: a
+/// configuration problem is not a bug, so no panic.
+pub fn exit_with(error: &dyn Error) -> ! {
+    eprintln!("error: {error}");
+
+    process::exit(1)
 }
 
 /// Whether something accepts connections on `port` of the loopback interface.

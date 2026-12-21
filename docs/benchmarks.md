@@ -47,9 +47,13 @@ podman-compose down -v
 `compose.yaml` starts PostgreSQL on `127.0.0.1:15432` and MySQL on
 `127.0.0.1:13306`, with the data in memory, on the image versions the tests
 use (`RUPA_TEST_POSTGRES` and `RUPA_TEST_MYSQL` override them, as for the
-tests). The ports are not the standard ones on purpose: **the benches drop and
-recreate a `users` table**, and a default must never reach a database someone
-uses.
+tests). The ports are not the standard ones on purpose, and the database is
+named `rupa_bench`, which only this file creates: **the `postgres` and
+`drivers` benches drop and recreate a `users` table, `allocs` a `members`
+table**, and a default must never reach a database someone uses. A bench waits
+up to 60 seconds for a server that is still starting, but stops at once when
+it answers with an unknown database or a refused login; a server started from
+an older `compose.yaml` needs `podman-compose down -v` and `up -d`.
 
 Each bench picks a server in this order:
 

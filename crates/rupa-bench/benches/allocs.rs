@@ -8,7 +8,7 @@
 //! ```
 //!
 //! The Postgres cases use the server `compose.yaml` starts (port 15432), or
-//! the one `RUPA_BENCH_POSTGRES_URL` names, whose `users` table they drop and
+//! the one `RUPA_BENCH_POSTGRES_URL` names, whose `members` table they drop and
 //! recreate. With neither, they are skipped with a note on stderr; stdout is
 //! only the table.
 //!
@@ -17,7 +17,7 @@
 //! same table; `tests/allocs.rs` pins the key ones.
 
 use rupa_bench::allocs::{self, Case, CountingAlloc};
-use rupa_bench::servers::Server;
+use rupa_bench::servers::{Server, exit_with};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -36,8 +36,10 @@ fn main() {
     let filter = std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
     let mut cases = allocs::local();
 
-    if let Some(url) = Server::Postgres.url_or_skip("the Postgres cases") {
-        cases.extend(allocs::postgres(&url));
+    match Server::Postgres.ready_url_or_skip("the Postgres cases") {
+        Ok(Some(url)) => cases.extend(allocs::postgres(&url)),
+        Ok(None) => {}
+        Err(e) => exit_with(&e),
     }
 
     println!("| case | allocations/call | bytes/call | 1.99 baseline |");
