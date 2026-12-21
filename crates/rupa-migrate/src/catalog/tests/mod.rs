@@ -5,6 +5,7 @@ mod comments;
 mod constraints;
 mod down;
 mod expressions;
+#[cfg(feature = "postgres")]
 mod json_columns;
 mod keys;
 mod lowering;
