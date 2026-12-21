@@ -283,10 +283,9 @@ macro_rules! shapes {
 
             #[test]
             fn a_patch_sets_an_absent_nullable_form_to_null() {
-                let vec = BODY.to_vec();
                 let patch = Patch {
                     id: 1,
-                    vec: Some(vec.clone()),
+                    vec: Some(BODY.to_vec()),
                     bytes: None,
                     vec_ref: None,
                     bytes_ref: None,
