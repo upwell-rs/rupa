@@ -6,7 +6,8 @@ error[E0277]: a column of type `rupa::VarChar<8>` can't be set to a `&str`
    |                              |
    |                              required by a bound introduced by this call
    |
-   = note: a JSON column takes its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 help: the trait `IntoExpr<rupa::VarChar<8>>` is not implemented for `&str`
       but trait `IntoExpr<String>` is implemented for it
   --> $WORKSPACE/crates/rupa-core/src/expr.rs

@@ -284,6 +284,8 @@ scalar! {
     #[cfg(feature = "chrono")] chrono::DateTime<chrono::Utc> => TimestampTz,
 }
 
+/// `None` is SQL `NULL`. A document that is JSON `null` reads as `None` too,
+/// unless `T` itself reads it, as for a field marked `#[column(json)]`.
 impl<T: ScalarColumn> ScalarColumn for Option<T> {
     type Base = T::Base;
     const SQL_TYPE: SqlType = T::SQL_TYPE;
@@ -299,6 +301,9 @@ impl<T: ScalarColumn> ScalarColumn for Option<T> {
     fn from_value(v: Value) -> Result<Self, DecodeError> {
         match v {
             Value::Null(_) => Ok(None),
+            v @ Value::Json(serde_json::Value::Null) if matches!(T::KIND, StorageKind::Json) => {
+                Ok(T::from_value(v).ok())
+            }
             v => T::from_value(v).map(Some),
         }
     }

@@ -1,11 +1,16 @@
+//! A JSON column takes documents of its own type only.
+
 use rupa::prelude::*;
 
+/// A document.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Prefs { theme: String }
 
+/// A document of another type.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Limits { rows: u32 }
 
+/// A table with JSON columns of two types.
 #[derive(Entity)]
 #[entity(table = "users", update_columns)]
 struct User {

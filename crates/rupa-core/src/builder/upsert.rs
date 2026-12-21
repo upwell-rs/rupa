@@ -11,7 +11,6 @@ use super::InsertRows;
 use crate::capability::{CanUpdateColumns, Insertable};
 use crate::column::{Column, SetExpr};
 use crate::entity::{Entity, Relation};
-use crate::expr::Expr;
 use crate::ir::{
     ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, Insert, KeyProof,
     OnConflict, Statement,
@@ -66,18 +65,10 @@ column_set_tuples!(A, B, C, D, F, G);
 column_set_tuples!(A, B, C, D, F, G, H);
 column_set_tuples!(A, B, C, D, F, G, H, I);
 
-/// The value an upsert proposed for `column`: `EXCLUDED.column` in
-/// PostgreSQL and SQLite, the inserted row's alias in MySQL. Only valid in
-/// [`OnConflictBuilder::do_update_set`], and only for a column the insert
-/// sets. The expression has the type of the column's field, a JSON document's
-/// type included.
-pub fn excluded<E, T, K>(column: Column<E, T, K>) -> Expr<T, E> {
-    Expr::from_node(ExprNode::Excluded(column.name()))
-}
-
 /// `column = expression` in an upsert's update, built with
 /// [`Column::to`].
 #[derive(Debug, Clone, PartialEq)]
+#[must_use = "an assignment does nothing until `do_update_set` takes it"]
 pub struct Assignment<E> {
     column: &'static str,
     value: ExprNode,
@@ -86,7 +77,7 @@ pub struct Assignment<E> {
 
 impl<E, T, K> Column<E, T, K> {
     /// Assigns `value` to this column in an upsert's update: another column
-    /// of `E`, [`excluded`] or a bound value. What fits is what
+    /// of `E`, [`excluded`](super::excluded) or a bound value. What fits is what
     /// [`set_expr`](super::UpdateBuilder::set_expr) takes ([`SetExpr`]).
     pub fn to(self, value: impl SetExpr<T, K, Scope: Within<E>>) -> Assignment<E> {
         Assignment {
@@ -182,8 +173,8 @@ impl<E: Relation, V> OnConflictBuilder<E, V> {
 
     /// On a conflict, applies `assignments` (`E::FIELD.to(value)`) to the
     /// existing row. Each sees the row as it was before the update; read the
-    /// proposed row with [`excluded`]. Requires the table's `update_columns`
-    /// capability ([`CanUpdateColumns`]).
+    /// proposed row with [`excluded`](super::excluded). Requires the table's
+    /// `update_columns` capability ([`CanUpdateColumns`]).
     pub fn do_update_set(self, assignments: impl IntoAssignments<E>) -> Upsert<E, V>
     where
         E: CanUpdateColumns,

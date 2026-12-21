@@ -176,7 +176,7 @@ pub use aggregate::{
     min, sum,
 };
 pub use binary::{BytesTooLong, VarBinary};
-pub use builder::{delete, excluded, get, insert, raw, select, update};
+pub use builder::{ExcludedJson, delete, excluded, get, insert, raw, select, update};
 pub use capability::{
     CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, RowKey, Updatable,
 };

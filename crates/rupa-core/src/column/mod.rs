@@ -214,7 +214,9 @@ pub trait Codec<T> {
 pub struct ScalarCodec<T>(PhantomData<fn() -> T>);
 /// Codec for JSON columns: the value is (de)serialized with serde.
 pub struct JsonCodec<T>(PhantomData<fn() -> T>);
-/// JSON codec for `Option<T>`: `None` is SQL `NULL`, not JSON `null`.
+/// JSON codec for `Option<T>`: `None` is SQL `NULL`, not JSON `null`. A
+/// stored JSON `null`, which a `Json<Option<T>>` expression writes, reads as
+/// `None` too, unless `T` itself reads it.
 pub struct NullableJsonCodec<T>(PhantomData<fn() -> T>);
 
 macro_rules! zst_new {
@@ -280,6 +282,7 @@ impl<T: JsonColumn> Codec<Option<T>> for NullableJsonCodec<T> {
     fn decode(v: Value) -> Result<Option<T>, DecodeError> {
         match v {
             Value::Null(_) => Ok(None),
+            v @ Value::Json(serde_json::Value::Null) => Ok(JsonCodec::<T>::decode(v).ok()),
             v => JsonCodec::<T>::decode(v).map(Some),
         }
     }

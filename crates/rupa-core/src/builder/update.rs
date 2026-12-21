@@ -29,8 +29,9 @@ pub fn update<E: Relation>() -> UpdateBuilder<E> {
     }
 }
 
-#[derive(Debug, Clone)]
 /// An update being built.
+#[derive(Debug, Clone)]
+#[must_use = "an update does nothing until it is built into a query and executed"]
 pub struct UpdateBuilder<E> {
     update: Update,
     refused: Option<KeyError>,

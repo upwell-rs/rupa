@@ -13,6 +13,7 @@ struct Prefs {
     theme: String,
 }
 
+/// A user with JSON columns, one of them of a scalar type.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", schema = "app", get, insert, delete, update)]
 struct User {
@@ -365,6 +366,7 @@ impl rupa::core::ScalarColumn for Slug {
 /// An alias hides the scalar name; the type still says its kind.
 type Label = String;
 
+/// A page with fields whose types the macro cannot recognise.
 #[derive(Debug, Entity)]
 #[entity(table = "pages")]
 struct Page {
@@ -388,37 +390,4 @@ fn kinds_resolve_for_named_scalars_user_scalars_aliases_and_json() {
         Value::Text("a".into())
     );
     assert_eq!(Page::PREFS.encode(&None), Value::Null(SqlType::Json));
-}
-
-/// Typed JSON documents.
-#[derive(Debug, Entity)]
-#[entity(table = "documents")]
-struct Document {
-    #[id]
-    id: i64,
-    body: rupa::Json<Prefs>,
-    previous: Option<rupa::Json<Prefs>>,
-}
-
-#[test]
-fn typed_json_fields_are_json_columns() {
-    use rupa::core::schema::{ColumnDef, ColumnType};
-
-    let _: Column<Document, rupa::Json<Prefs>, JsonKind> = Document::BODY;
-    let _: Column<Document, Option<rupa::Json<Prefs>>, JsonKind> = Document::PREVIOUS;
-    let columns: Vec<_> = Document::COLUMNS.iter().map(ColumnDef::from_meta).collect();
-    let body = rupa::Json(Prefs {
-        theme: "dark".into(),
-    });
-
-    assert_eq!(columns[1], ColumnDef::new("body", ColumnType::Json));
-    assert_eq!(
-        columns[2],
-        ColumnDef::new("previous", ColumnType::Json).nullable()
-    );
-    assert_eq!(
-        Document::BODY.encode(&body),
-        Value::Json(serde_json::json!({ "theme": "dark" }))
-    );
-    assert_eq!(Document::PREVIOUS.encode(&None), Value::Null(SqlType::Json));
 }

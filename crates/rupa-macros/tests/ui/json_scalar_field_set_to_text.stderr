@@ -1,0 +1,106 @@
+error[E0277]: a column of type `String` can't be set to a `rupa::Expr<String, rupa::rupa_core::Free>`
+  --> tests/ui/json_scalar_field_set_to_text.rs:18:31
+   |
+18 |     let _ = update::<Draft>().set_expr(Draft::NOTE, bind("ok".to_owned()));
+   |                               ^^^^^^^^              --------------------- `rupa::Expr<String, rupa::rupa_core::Free>` doesn't satisfy the trait bound
+   |                               |
+   |                               expected a `String` value, column or expression
+   |
+   = help: the trait `SetExpr<String, JsonKind>` is not implemented for `rupa::Expr<String, rupa::rupa_core::Free>`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
+note: required by a bound in `UpdateBuilder::<E>::set_expr`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   | impl<E: Relation> UpdateBuilder<E> {
+...
+   |     pub fn set_expr<T, K>(
+...
+   |         expr: impl SetExpr<T, K, Scope: Within<E>>,
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
+
+error[E0277]: a column of type `String` can't be set to a `rupa::Expr<Option<String>, Draft>`
+  --> tests/ui/json_scalar_field_set_to_text.rs:19:31
+   |
+19 |     let _ = update::<Draft>().set_expr(Draft::NOTE, Draft::OLD_NOTE.path("k").text());
+   |                               ^^^^^^^^              -------------------------------- `rupa::Expr<Option<String>, Draft>` doesn't satisfy the trait bound
+   |                               |
+   |                               expected a `String` value, column or expression
+   |
+   = help: the trait `SetExpr<String, JsonKind>` is not implemented for `rupa::Expr<Option<String>, Draft>`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
+note: required by a bound in `UpdateBuilder::<E>::set_expr`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   | impl<E: Relation> UpdateBuilder<E> {
+...
+   |     pub fn set_expr<T, K>(
+...
+   |         expr: impl SetExpr<T, K, Scope: Within<E>>,
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
+
+error[E0277]: a column of type `Option<String>` can't be set to a `Placeholder<String>`
+  --> tests/ui/json_scalar_field_set_to_text.rs:20:31
+   |
+20 |     let _ = update::<Draft>().set_expr(Draft::OLD_NOTE, Placeholder::<String>::new(0));
+   |                               ^^^^^^^^                  ----------------------------- `Placeholder<String>` doesn't satisfy the trait bound
+   |                               |
+   |                               expected a `Option<String>` value, column or expression
+   |
+   = help: the trait `SetExpr<Option<String>, JsonKind>` is not implemented for `Placeholder<String>`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
+note: required by a bound in `UpdateBuilder::<E>::set_expr`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   | impl<E: Relation> UpdateBuilder<E> {
+...
+   |     pub fn set_expr<T, K>(
+...
+   |         expr: impl SetExpr<T, K, Scope: Within<E>>,
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
+
+error[E0277]: a column of type `String` can't be set to a `rupa::Expr<String, Draft>`
+  --> tests/ui/json_scalar_field_set_to_text.rs:21:25
+   |
+21 |     let _ = Draft::NOTE.to(excluded(Draft::NAME));
+   |                         ^^ --------------------- `rupa::Expr<String, Draft>` doesn't satisfy the trait bound
+   |                         |
+   |                         expected a `String` value, column or expression
+   |
+   = help: the trait `SetExpr<String, JsonKind>` is not implemented for `rupa::Expr<String, Draft>`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
+note: required by a bound in `builder::upsert::<impl rupa::Column<E, T, K>>::to`
+  --> $WORKSPACE/crates/rupa-core/src/builder/upsert.rs
+   |
+   | impl<E, T, K> Column<E, T, K> {
+...
+   |     pub fn to(self, value: impl SetExpr<T, K, Scope: Within<E>>) -> Assignment<E> {
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `builder::upsert::<impl Column<E, T, K>>::to`
+
+error[E0277]: a column of type `String` can't be set to a `ExcludedJson<Draft, String>`
+  --> tests/ui/json_scalar_field_set_to_text.rs:22:28
+   |
+22 |     let _ = Draft::NAME.to(excluded(Draft::NOTE));
+   |                         -- ^^^^^^^^^^^^^^^^^^^^^ expected a `String` value, column or expression
+   |                         |
+   |                         required by a bound introduced by this call
+   |
+   = help: the trait `IntoExpr<String>` is not implemented for `ExcludedJson<Draft, String>`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
+help: the trait `IntoExpr<String>` is implemented for `&str`
+  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+   |
+   | impl IntoExpr<String> for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `ExcludedJson<Draft, String>` to implement `SetExpr<String, rupa::Scalar>`
+note: required by a bound in `builder::upsert::<impl rupa::Column<E, T, K>>::to`
+  --> $WORKSPACE/crates/rupa-core/src/builder/upsert.rs
+   |
+   | impl<E, T, K> Column<E, T, K> {
+...
+   |     pub fn to(self, value: impl SetExpr<T, K, Scope: Within<E>>) -> Assignment<E> {
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `builder::upsert::<impl Column<E, T, K>>::to`

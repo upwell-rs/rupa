@@ -9,9 +9,14 @@ use crate::scope::Free;
 use crate::varchar::VarChar;
 
 /// The value of slot `n` of a statement built once, standing where an
-/// argument of type `A` would: it fits wherever `A` fits, so the statement
-/// is type-checked as if built with the argument, and becomes an
-/// [`ExprNode::Param`] slot the call binds.
+/// argument of type `A` would: it fits wherever an expression of `A` fits, so
+/// the statement is type-checked as if built with the argument, and becomes
+/// an [`ExprNode::Param`] slot the call binds.
+///
+/// The slot is bound as `A` alone says ([`Bind`](super::Bind)), whatever
+/// column it goes to. So a JSON column takes the placeholder of a `Json<T>`,
+/// for a `T` field marked `#[column(json)]` too, and none of a plain `T`,
+/// such as a `String` that would be bound as text.
 pub struct Placeholder<A> {
     slot: Slot,
     argument: PhantomData<fn() -> A>,

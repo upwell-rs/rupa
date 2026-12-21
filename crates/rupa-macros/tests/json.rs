@@ -2,9 +2,9 @@
 //! `Option` of both: the columns they make, the values they write and what
 //! those columns take.
 
-use rupa::core::StorageKind;
+use rupa::core::prepared::{Bind, Placeholder, StaticQuery};
 use rupa::core::schema::{ColumnDef, ColumnType};
-use rupa::core::{SqlType, Value, ValueRef};
+use rupa::core::{ExcludedJson, SqlType, StorageKind, Value, ValueRef};
 use rupa::prelude::*;
 use rupa::{Json, JsonKind, count, excluded};
 use rupa_driver_memory::MemoryDb;
@@ -54,6 +54,26 @@ struct Absent {
     marked_nullable: Option<bool>,
 }
 
+/// Scalar types stored as documents, beside a text column.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "drafts", insert, update_columns)]
+struct Draft {
+    #[id]
+    id: i64,
+    name: String,
+    #[column(json)]
+    note: String,
+    #[column(json)]
+    old_note: Option<String>,
+}
+
+/// Whether an account holds its nullable documents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Nullable {
+    Absent,
+    Present,
+}
+
 fn prefs(theme: &str) -> Prefs {
     Prefs {
         theme: theme.into(),
@@ -61,9 +81,9 @@ fn prefs(theme: &str) -> Prefs {
 }
 
 /// An account whose documents all hold `theme`, the nullable ones only if
-/// `nullable`.
-fn account(id: i64, theme: &str, nullable: bool) -> Account {
-    let present = nullable.then(|| prefs(theme));
+/// they are present.
+fn account(id: i64, theme: &str, nullable: Nullable) -> Account {
+    let present = (nullable == Nullable::Present).then(|| prefs(theme));
 
     Account {
         id,
@@ -79,7 +99,10 @@ fn account(id: i64, theme: &str, nullable: bool) -> Account {
 
 /// Account 1 without its nullable documents and account 2 with them.
 fn seeded() -> (MemoryDb, [Account; 2]) {
-    let accounts = [account(1, "dark", false), account(2, "light", true)];
+    let accounts = [
+        account(1, "dark", Nullable::Absent),
+        account(2, "light", Nullable::Present),
+    ];
     let mut db = MemoryDb::new();
 
     db.register::<Account>();
@@ -148,19 +171,19 @@ fn every_form_stores_the_same_value_and_reads_back() {
     let dark = || Value::Json(serde_json::json!({ "theme": "dark" }));
     let light = || Value::Json(serde_json::json!({ "theme": "light" }));
     let null = || Value::Null(SqlType::Json);
-
-    assert_eq!(
-        written(&accounts[0]),
-        [dark(), dark(), null(), null(), dark(), null(), null()]
-    );
-    assert_eq!(written(&accounts[1]), [(); 7].map(|()| light()));
-
     let read = select::<Account>()
         .order_by(Account::ID.asc())
         .all()
         .execute(&db)
         .expect("accounts decode");
 
+    assert_eq!(
+        written(&accounts[0]),
+        [dark(), dark(), null(), null(), dark(), null(), null()]
+    );
+    assert_eq!(written(&accounts[1]), [(); 7].map(|()| light()));
+    assert_eq!(Account::WRAPPED.encode(&accounts[0].wrapped), dark());
+    assert_eq!(Account::WRAPPED_NULLABLE.encode(&None), null());
     assert_eq!(read, accounts);
 }
 
@@ -191,45 +214,25 @@ fn every_form_takes_json_paths_and_null_tests() {
 #[test]
 fn a_filter_tests_every_form_for_null() {
     let (db, _) = seeded();
-    let found = |filter: Absent| ids(&db, filter.condition());
-    let some = Some(true);
 
-    assert_eq!(
-        found(Absent {
-            wrapped: some,
-            ..Absent::default()
-        }),
-        [0; 0]
-    );
-    assert_eq!(
-        found(Absent {
-            marked: some,
-            ..Absent::default()
-        }),
-        [0; 0]
-    );
-    assert_eq!(
-        found(Absent {
-            wrapped_nullable: some,
-            ..Absent::default()
-        }),
-        [1]
-    );
-    assert_eq!(
-        found(Absent {
-            marked_nullable: some,
-            ..Absent::default()
-        }),
-        [1]
-    );
-    assert_eq!(
-        found(Absent {
-            wrapped_nullable: Some(false),
-            marked_nullable: Some(false),
-            ..Absent::default()
-        }),
-        [2]
-    );
+    macro_rules! check {
+        ($($($field:ident: $absent:literal),+ => $found:expr;)+) => {$(
+            let filter = Absent {
+                $($field: Some($absent),)+
+                ..Absent::default()
+            };
+
+            assert_eq!(ids(&db, filter.condition()), $found, "{filter:?}");
+        )+};
+    }
+
+    check! {
+        wrapped: true => [0; 0];
+        marked: true => [0; 0];
+        wrapped_nullable: true => [1];
+        marked_nullable: true => [1];
+        wrapped_nullable: false, marked_nullable: false => [2];
+    }
 }
 
 #[test]
@@ -237,6 +240,7 @@ fn every_form_is_counted_and_set_from_another_column() {
     macro_rules! check {
         ($($nullable:ident from $column:ident),+ $(,)?) => {$(
             let (db, _) = seeded();
+            let dark = Account::$nullable.path("theme").text().eq("dark");
             let counted = || {
                 select::<Account>()
                     .column(count(Account::$nullable))
@@ -252,8 +256,6 @@ fn every_form_is_counted_and_set_from_another_column() {
                 .execute(&db)
                 .expect("a document is copied");
 
-            let dark = Account::$nullable.path("theme").text().eq("dark");
-
             assert_eq!(counted(), [2], stringify!($nullable));
             assert_eq!(ids(&db, dark), [1], stringify!($nullable));
         )+};
@@ -268,9 +270,115 @@ fn every_form_is_counted_and_set_from_another_column() {
 }
 
 #[test]
-fn every_form_has_expressions_of_its_own_type() {
-    let _: Expr<Json<Prefs>, Account> = excluded(Account::WRAPPED);
-    let _: Expr<Option<Json<Prefs>>, Account> = excluded(Account::WRAPPED_NULLABLE);
-    let _: Expr<Prefs, Account> = excluded(Account::MARKED);
-    let _: Expr<Option<Prefs>, Account> = excluded(Account::MARKED_NULLABLE);
+fn a_proposed_document_keeps_its_kind_and_type() {
+    let _: ExcludedJson<Account, Prefs> = excluded(Account::MARKED);
+    let _: ExcludedJson<Account, Option<Prefs>> = excluded(Account::MARKED_NULLABLE);
+    let _: Expr<Json<Prefs>, Account> = excluded(Account::WRAPPED).into();
+    let _: Expr<Option<Json<Prefs>>, Account> = excluded(Account::WRAPPED_NULLABLE).into();
+    let _: Expr<i64, Account> = excluded(Account::ID);
+}
+
+/// A database holding one draft.
+fn drafted() -> (MemoryDb, Draft) {
+    let draft = Draft {
+        id: 1,
+        name: "name".into(),
+        note: "first".into(),
+        old_note: None,
+    };
+    let mut db = MemoryDb::new();
+
+    db.register::<Draft>();
+    insert::<Draft>()
+        .value(&draft)
+        .affected()
+        .execute(&db)
+        .expect("a draft inserts");
+
+    (db, draft)
+}
+
+fn draft(db: &MemoryDb) -> Draft {
+    select::<Draft>()
+        .one()
+        .execute(db)
+        .expect("the draft decodes")
+}
+
+#[test]
+fn a_marked_text_field_stores_every_expression_as_a_document() {
+    let (db, mut expected) = drafted();
+
+    macro_rules! check {
+        ($($note:expr, $old_note:expr => $stored:literal, $old_stored:expr;)+) => {$(
+            update::<Draft>()
+                .set_expr(Draft::NOTE, $note)
+                .set_expr(Draft::OLD_NOTE, $old_note)
+                .affected()
+                .execute(&db)
+                .expect("a draft is updated");
+            expected.note = $stored.into();
+            expected.old_note = $old_stored.map(str::to_owned);
+
+            assert_eq!(draft(&db), expected);
+        )+};
+    }
+
+    check! {
+        "value".to_owned(), "old".to_owned() => "value", Some("old");
+        bind(Json("bound".to_owned())), bind(Json("old".to_owned())) => "bound", Some("old");
+        Draft::OLD_NOTE, Draft::NOTE => "old", Some("bound");
+        Draft::NOTE, None => "old", None::<&str>;
+        Draft::NOTE, bind(Some(Json("some".to_owned()))) => "old", Some("some");
+        Draft::NOTE, bind(None::<Json<String>>) => "old", None::<&str>;
+        Draft::NOTE, bind(Json(None::<String>)) => "old", None::<&str>;
+    }
+}
+
+#[test]
+fn a_placeholder_stores_a_marked_text_field_as_a_document() {
+    static RENAME: StaticQuery<u64> = StaticQuery::new(|| {
+        update::<Draft>()
+            .set_expr(Draft::NOTE, Placeholder::<&Json<String>>::new(0))
+            .set_expr(Draft::OLD_NOTE, Placeholder::<Option<Json<String>>>::new(1))
+            .affected()
+    });
+
+    let (db, mut expected) = drafted();
+    let note = Json("slot".to_owned());
+
+    for old_note in [Some(Json("old".to_owned())), None] {
+        db.execute_bound(
+            RENAME.bind(&[note.bind(), old_note.bind()]),
+            RENAME.query().expect(),
+        )
+        .expect("a draft is updated");
+        expected.note.clone_from(&note);
+        expected.old_note = old_note.map(Json::into_inner);
+
+        assert_eq!(draft(&db), expected);
+    }
+}
+
+#[test]
+fn an_upsert_overwrites_a_marked_text_field_with_the_proposed_document() {
+    let (db, mut expected) = drafted();
+
+    for old_note in [Some("old".to_owned()), None] {
+        expected.note.push_str(" again");
+        expected.old_note = old_note;
+        insert::<Draft>()
+            .value(&expected)
+            .on_conflict(Draft::ID)
+            .do_update_set([
+                Draft::NAME.to(excluded(Draft::NAME)),
+                Draft::NOTE.to(excluded(Draft::NOTE)),
+                Draft::OLD_NOTE.to(excluded(Draft::OLD_NOTE)),
+            ])
+            .affected()
+            .execute(&db)
+            .expect("a draft is upserted");
+
+        assert_eq!(draft(&db), expected);
+    }
 }

@@ -1,13 +1,14 @@
 error[E0277]: a column of type `Prefs` can't be set to a `rupa::Column<User, Limits, JsonKind>`
-  --> tests/ui/json_column_set_to_other_type.rs:20:53
+  --> tests/ui/json_column_set_to_other_type.rs:25:53
    |
-20 |     let _ = update::<User>().set_expr(User::MARKED, User::LIMITS);
+25 |     let _ = update::<User>().set_expr(User::MARKED, User::LIMITS);
    |                              --------               ^^^^^^^^^^^^ expected a `Prefs` value, column or expression
    |                              |
    |                              required by a bound introduced by this call
    |
    = help: the trait `SetExpr<Prefs, JsonKind>` is not implemented for `rupa::Column<User, Limits, JsonKind>`
-   = note: a JSON column takes its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 note: required by a bound in `UpdateBuilder::<E>::set_expr`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |
@@ -19,24 +20,26 @@ note: required by a bound in `UpdateBuilder::<E>::set_expr`
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
 
 error[E0277]: a column of type `Prefs` can't be set to a `rupa::Column<User, Limits, JsonKind>`
-  --> tests/ui/json_column_set_to_other_type.rs:20:13
+  --> tests/ui/json_column_set_to_other_type.rs:25:13
    |
-20 |     let _ = update::<User>().set_expr(User::MARKED, User::LIMITS);
+25 |     let _ = update::<User>().set_expr(User::MARKED, User::LIMITS);
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected a `Prefs` value, column or expression
    |
    = help: the trait `SetExpr<Prefs, JsonKind>` is not implemented for `rupa::Column<User, Limits, JsonKind>`
-   = note: a JSON column takes its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 
 error[E0277]: a column of type `Prefs` can't be set to a `std::option::Option<Prefs>`
-  --> tests/ui/json_column_set_to_other_type.rs:21:53
+  --> tests/ui/json_column_set_to_other_type.rs:26:53
    |
-21 |     let _ = update::<User>().set_expr(User::MARKED, Some(prefs()));
+26 |     let _ = update::<User>().set_expr(User::MARKED, Some(prefs()));
    |                              --------               ^^^^^^^^^^^^^ expected a `Prefs` value, column or expression
    |                              |
    |                              required by a bound introduced by this call
    |
    = help: the trait `SetExpr<Prefs, JsonKind>` is not implemented for `std::option::Option<Prefs>`
-   = note: a JSON column takes its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 note: required by a bound in `UpdateBuilder::<E>::set_expr`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |
@@ -48,28 +51,30 @@ note: required by a bound in `UpdateBuilder::<E>::set_expr`
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
 
 error[E0277]: a column of type `Prefs` can't be set to a `std::option::Option<Prefs>`
-  --> tests/ui/json_column_set_to_other_type.rs:21:13
+  --> tests/ui/json_column_set_to_other_type.rs:26:13
    |
-21 |     let _ = update::<User>().set_expr(User::MARKED, Some(prefs()));
+26 |     let _ = update::<User>().set_expr(User::MARKED, Some(prefs()));
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected a `Prefs` value, column or expression
    |
    = help: the trait `SetExpr<Prefs, JsonKind>` is not implemented for `std::option::Option<Prefs>`
-   = note: a JSON column takes its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 
 error[E0277]: a column of type `rupa::Json<Prefs>` can't be set to a `Prefs`
-  --> tests/ui/json_column_set_to_other_type.rs:22:54
+  --> tests/ui/json_column_set_to_other_type.rs:27:54
    |
-22 |     let _ = update::<User>().set_expr(User::WRAPPED, prefs());
+27 |     let _ = update::<User>().set_expr(User::WRAPPED, prefs());
    |                              --------                ^^^^^^^ expected a `rupa::Json<Prefs>` value, column or expression
    |                              |
    |                              required by a bound introduced by this call
    |
 help: the trait `SetExpr<rupa::Json<Prefs>, JsonKind>` is not implemented for `Prefs`
-  --> tests/ui/json_column_set_to_other_type.rs:4:1
+  --> tests/ui/json_column_set_to_other_type.rs:7:1
    |
- 4 | struct Prefs { theme: String }
+ 7 | struct Prefs { theme: String }
    | ^^^^^^^^^^^^
-   = note: a JSON column takes its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 note: required by a bound in `UpdateBuilder::<E>::set_expr`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |
@@ -81,28 +86,30 @@ note: required by a bound in `UpdateBuilder::<E>::set_expr`
    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
 
 error[E0277]: a column of type `rupa::Json<Prefs>` can't be set to a `Prefs`
-  --> tests/ui/json_column_set_to_other_type.rs:22:13
+  --> tests/ui/json_column_set_to_other_type.rs:27:13
    |
-22 |     let _ = update::<User>().set_expr(User::WRAPPED, prefs());
+27 |     let _ = update::<User>().set_expr(User::WRAPPED, prefs());
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected a `rupa::Json<Prefs>` value, column or expression
    |
 help: the trait `SetExpr<rupa::Json<Prefs>, JsonKind>` is not implemented for `Prefs`
-  --> tests/ui/json_column_set_to_other_type.rs:4:1
+  --> tests/ui/json_column_set_to_other_type.rs:7:1
    |
- 4 | struct Prefs { theme: String }
+ 7 | struct Prefs { theme: String }
    | ^^^^^^^^^^^^
-   = note: a JSON column takes its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 
 error[E0277]: a column of type `i64` can't be set to a `rupa::Column<User, Prefs, JsonKind>`
-  --> tests/ui/json_column_set_to_other_type.rs:23:49
+  --> tests/ui/json_column_set_to_other_type.rs:28:49
    |
-23 |     let _ = update::<User>().set_expr(User::ID, User::MARKED);
+28 |     let _ = update::<User>().set_expr(User::ID, User::MARKED);
    |                              --------           ^^^^^^^^^^^^ expected a `i64` value, column or expression
    |                              |
    |                              required by a bound introduced by this call
    |
    = help: the trait `IntoExpr<i64>` is not implemented for `rupa::Column<User, Prefs, JsonKind>`
-   = note: a JSON column takes its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
+   = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 help: the following other types implement trait `IntoExpr<T>`
   --> $WORKSPACE/crates/rupa-core/src/expr.rs
    |
