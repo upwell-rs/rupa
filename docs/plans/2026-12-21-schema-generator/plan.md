@@ -716,7 +716,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   checksum, and pinned checksums are unchanged; a compile-fail case for a type that isn't bytes still
   names the field; done when: the branch checks pass, and the allocation counts in `crates/rupa-bench`
   don't rise
-- [ ] **T3 — Explicit JSON columns** — tier: senior; depends on: T2;
+- [x] **T3 — Explicit JSON columns** — tier: senior; depends on: T2;
   files: `crates/rupa-core/`, `crates/rupa-macros/`, `crates/rupa/`, `crates/rupa-conformance/`, `examples/`,
   `README.md`, `docs/`; senior because it removes how the derives pick a column's kind and moves `Json<T>` to
   the JSON kind; removes `select_encoding` and its selectors; rules: GENERAL-1, GENERAL-18, GENERAL-21,
@@ -942,3 +942,26 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - A `bytes::Bytes` field was stored as a JSON column until now and becomes `BYTEA`, `LONGBLOB` or
   `BLOB`. An existing table no longer matches its entity unless the field is marked
   `#[column(json)]` or its column is converted. `docs/migrations.md` describes the upgrade.
+
+**T3, explicit JSON columns**
+
+- The error for a type that is no column names `Json<T>`, `#[column(json)]` and `ScalarColumn`. T4 and
+  T5 add `EnumValue` and `Composite` to it, in `ScalarColumn` (`value.rs`) and `TypedField`
+  (`column/__private.rs`), once those derives exist.
+- `ScalarColumn` has a new provided constant, `KIND`, which says whether a type is a JSON column. Only
+  `Json<T>` and an `Option` of it are.
+- `count`, `excluded`, `.to` and `set_expr` work on both forms, through the new public traits `Countable`
+  and `SetExpr`. Hash indexes and `is_null` in a filter struct do too. A column's expressions have its
+  field's own type, so a `Json<T>` and a marked `T` column can't be copied into each other.
+- A generic function that passes an `impl IntoExpr<Json<T>>` on to `set_expr` or `.to` must ask for
+  `SetExpr<Json<T>, JsonKind>`, and a hand-written `ExprOps` also needs `Countable`.
+- One difference between the forms stays: `select().column(..)` reads a nullable `Json<T>` column, but not
+  a marked one. It decodes by the result's type alone, and a plain `T` doesn't say that it is JSON. A
+  non-null `Json<T>` column can't be read that way either, as `bool` and bytes can't. A read model takes
+  both forms.
+- Added at the owner's decision, in this pull request: `Json<T>` follows the standard smart pointers. It
+  has `AsRef`, `AsMut`, `Borrow`, `BorrowMut`, `Display`, `FromIterator`, `Extend`, `IntoIterator` by value
+  and comparison with a plain `T`, and `Json::into_inner(json)` is an associated function, which breaks
+  `json.into_inner()`.
+- `&Json<T>` has no `IntoIterator`: it makes the compiler recurse without end (E0275) in unrelated code.
+  `From<Json<T>> for T` isn't allowed by the orphan rule.
