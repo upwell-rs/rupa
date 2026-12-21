@@ -52,8 +52,11 @@ insert::<Setting>().value(&row).on_conflict(Setting::KEY).do_nothing().returning
 - **`do_update(cols)`** overwrites those columns with the proposed values.
   **`do_update_set(..)`** takes assignments (`E::FIELD.to(value)`). The value
   can be another column (the existing row), `excluded(E::FIELD)` (the
-  proposed row) or a bound value, all of the field's type, JSON columns of
-  either form (`Json<T>`, `#[column(json)]`) included. Each assignment sees
+  proposed row) or a bound value, all of the field's type. JSON columns of
+  either form (`Json<T>`, `#[column(json)]`) work the same way:
+  `Doc::BODY.to(excluded(Doc::BODY))`. `excluded` of one is a document, so a
+  text column is never set to it, nor a JSON column to `excluded` of a text one
+  ([JSON columns](migrations.md#json-columns)). Each assignment sees
   the row as it was before the update. Both need the table's `update_columns` capability
   (`#[entity(update_columns)]`); every upsert needs `insert`.
 - **`do_nothing()`** keeps the existing row.

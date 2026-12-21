@@ -466,28 +466,107 @@ database, so every number-like argument is refused.
 > (`ColumnType::Json`), or its checksum changes.
 
 > **Upgrading JSON fields.** Until now a field of any serde type was stored as
-> a JSON column without saying so. A JSON column is now always written, so an
-> entity or `table!` field such as `prefs: Prefs`, `prefs: Option<Prefs>` or
-> `tags: Vec<String>` no longer compiles. Add `#[column(json)]` to it, which
-> leaves the field's type and the code using it as they are, or change its type
-> to `Json<Prefs>` (`Option<Json<Prefs>>`). Either is the column it was: the
-> type, the stored documents and the checksums of recorded migrations stay the
-> same, and nothing has to be migrated. Mark a `Vec<String>` now, even if you
-> would rather have an array: once rupa stores a plain `Vec<T>` as an array, an
-> unmarked one compiles again but names a different column, so reading the old
-> JSON column fails with a typed decode error and a planned migration that
-> takes the column from the entity has another checksum.
+> a JSON column without saying so. A JSON column is now always written.
+> **Stored data and the checksums of recorded migrations don't change**: the
+> column type and the documents are the same in either form, so there is
+> nothing to migrate. Only code changes:
 >
-> A handle of a `Json<T>` field is now a `Column<_, Json<T>, JsonKind>`, where
-> it was a `Scalar` one, so change the kind where your code names it. An index
-> kind or operator class of your own takes such a column through
-> `JsonIndexKind` or `JsonOpClass`, no longer through `IndexableBy` or
-> `IndexableWith`. `Json::into_inner` is an associated function, as on `Box`:
-> write `Json::into_inner(json)` where you had `json.into_inner()`. A generic
-> function that passes its argument on to `set_expr` or `.to` of a `Json<T>`
-> column bounds it by `SetExpr<Json<T>, JsonKind>` instead of
-> `IntoExpr<Json<T>>`, and a type of your own that implements `ExprOps`
-> implements its supertrait `Countable` too.
+> - **Unmarked fields** (`prefs: Prefs`, `Option<Prefs>`, `tags: Vec<String>`)
+>   of an entity or `table!` no longer compile. Mark the field, or change its
+>   type:
+>
+>   ```rust,ignore
+>   prefs: Prefs,                       // before
+>   #[column(json)] prefs: Prefs,       // after: code using the field stays
+>   prefs: Json<Prefs>,                 // or: Option<Json<Prefs>> if nullable
+>   ```
+>
+>   Mark a `Vec<String>` now, even if you would rather have an array: once
+>   rupa stores a plain `Vec<T>` as an array, an unmarked one compiles again
+>   but names a different column, so reading the old JSON column fails with a
+>   typed decode error, and a planned migration that takes the column from the
+>   entity has another checksum.
+> - **The handle of a `Json<T>` field** has the kind `JsonKind`:
+>
+>   ```rust,ignore
+>   let doc: Column<Doc, Json<Meta>, Scalar> = Doc::BODY;     // before
+>   let doc: Column<Doc, Json<Meta>, JsonKind> = Doc::BODY;   // after
+>   ```
+> - **`excluded`** of a `Json<T>` column returns `rupa::core::ExcludedJson`, not
+>   an `Expr`. `.to(excluded(..))` and `set_expr` take it as before; convert it
+>   where you need the `Expr`:
+>
+>   ```rust,ignore
+>   let new: Expr<Json<Meta>, Doc> = excluded(Doc::BODY);          // before
+>   let new: Expr<Json<Meta>, Doc> = excluded(Doc::BODY).into();   // after
+>   ```
+> - **Generic functions** that pass a value on to `set_expr` or `.to` of a
+>   `Json<T>` column need the bound `rupa::core::SetExpr`:
+>
+>   ```rust,ignore
+>   fn set(value: impl IntoExpr<Json<Meta>, Scope = Doc>)            // before
+>   fn set(value: impl SetExpr<Json<Meta>, JsonKind, Scope = Doc>)   // after
+>   ```
+>
+>   `set_expr` and `excluded` each have one more type parameter, the column's
+>   kind: leave out the turbofish, or add `_`.
+> - **`Json::into_inner`** is an associated function, as on `Box`:
+>
+>   ```rust,ignore
+>   let meta = json.into_inner();         // before
+>   let meta = Json::into_inner(json);    // after
+>   ```
+> - **`Json<T>` compares with `T`**, so `.into()` no longer says which type it
+>   makes. Compare with the document itself, or write the type:
+>
+>   ```rust,ignore
+>   json == meta.into()                       // before
+>   json == meta                              // after, or `json == Json(meta)`
+>
+>   by_doc.get(&name.into())                  // before: HashMap<Json<String>, _>
+>   by_doc.get(&name)                         // after, with `name: String`
+>   ```
+> - **`json.as_ref()` and `json.as_mut()`** give the document (`&T`, `&mut T`),
+>   no longer the result of `T`'s own method:
+>
+>   ```rust,ignore
+>   let meta: Option<&Meta> = json.as_ref();      // before: Json<Option<Meta>>
+>   let meta: Option<&Meta> = json.0.as_ref();    // after
+>   ```
+> - **Looping:** `for x in json` now works, `for x in &json` does not, as
+>   before. Write `for x in json.iter()`.
+> - **Index kinds and operator classes of your own** take a `Json<T>` column
+>   through `JsonIndexKind` and `JsonOpClass`:
+>
+>   ```rust,ignore
+>   impl<T: JsonColumn> IndexableBy<Rum> for Json<T> {}   // before
+>   impl JsonIndexKind for Rum {}                         // after
+>   ```
+>
+>   An operator class replaces `IndexableWith` with `JsonOpClass` the same way.
+> - **Types of your own that implement `ExprOps`** implement its supertrait
+>   `rupa::core::Countable`, which takes over `into_expr_node`:
+>
+>   ```rust,ignore
+>   impl ExprOps for Mine {                                         // before
+>       type Ty = i64;
+>       type Scope = Doc;
+>       fn into_expr_node(self) -> ExprNode { self.0 }
+>   }
+>
+>   impl Countable for Mine {                                       // after
+>       type Counted = Doc;
+>       fn into_counted(self) -> ExprNode { self.0 }
+>   }
+>   impl ExprOps for Mine { type Ty = i64; type Scope = Doc; }
+>   ```
+>
+>   A type of your own that implements `IntoExpr<Json<T>>` implements
+>   `SetExpr<Json<T>, JsonKind>` too, to be written to a `Json<T>` column.
+> - **An unused `Expr`, `Assignment` or `UpdateBuilder`** now warns
+>   (`#[must_use]`), and fails to compile under `#![deny(warnings)]`. Such a
+>   value never did anything: use it in a statement, execute the update, or
+>   remove it.
 
 MySQL's `BINARY(N)` pads a shorter value with zero bytes before any `CHECK`
 sees it, so it cannot refuse one. `[u8; N]` is therefore `VARBINARY(N)` with
@@ -707,16 +786,33 @@ prefs: Prefs,
 ```
 
 Both make the same column with the same checksum, and it takes the same JSON
-paths (`.path(..)`), index kinds (`Gin`) and operator classes
+paths (`.path(..)`), index kinds (`Gin`, `Hash`) and operator classes
 (`JsonbPathOps`). `count(column)`, `excluded(column)`, `column.to(..)` and
-`set_expr(column, ..)` work on both as well. The field's type is the type of its
-expressions: a `Json<Prefs>` column is set to `Json<Prefs>` values, columns and
-expressions, a marked `Prefs` column to `Prefs` ones, and a document of another
-type does not compile. An `Option` of either stores `None` as SQL `NULL`;
-`Json<Option<T>>` stores it as JSON `null`. `rupa::Json<T>` (defined at
+`set_expr(column, ..)` work on both as well. `rupa::Json<T>` (defined at
 `rupa::core::value::Json`) states the storage in the type, so it also works
 where a column type is expected: literal tables
 (`schema::column::<Json<Meta>>("doc")`), bound values and expression results.
+
+What `set_expr` and `.to` accept follows from what the type says:
+
+| | a `Json<T>` column | a column marked `#[column(json)]` of type `T` |
+|---|---|---|
+| a value | `Json(meta)` | `meta` |
+| another column, or `excluded(column)` | of type `Json<T>` | JSON, of type `T` |
+| an expression | `Expr<Json<T>, _>`, as `bind(Json(meta))` | the same |
+| a placeholder | `Placeholder::<Json<T>>` | the same |
+
+A `T` alone doesn't say that an expression holds a document: `bind("a")` is
+the text `a`, and the JSON document `"a"` is `bind(Json("a".to_owned()))`. So a marked
+`String` column takes the value `"a".to_owned()`, which rupa stores as a
+document, but no text expression, no `Placeholder::<String>` and no text
+column. A marked `serde_json::Value` column takes expressions and placeholders
+of `serde_json::Value` too, which is always a document. A document of another
+type does not compile.
+
+An `Option` of either form stores `None` as SQL `NULL`; `Json<Option<T>>`
+stores it as JSON `null`. A nullable column reads both as `None`, unless `T`
+itself reads JSON `null`, as `serde_json::Value` does.
 
 A JSON column takes `is_null` and `is_not_null`, but no comparison or
 ordering: PostgreSQL compares `jsonb`, MySQL bytes and SQLite the serialized
