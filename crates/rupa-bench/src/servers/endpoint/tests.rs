@@ -1,3 +1,5 @@
+//! Tests of which server a benchmark uses.
+
 use std::cell::Cell;
 
 use super::*;
@@ -74,14 +76,11 @@ fn the_url_or_skip_outcome_follows_the_inputs() {
         let absent = server.url_or_skip_with("x", None, || false);
 
         assert_eq!(
-            configured.map(|e| e.url().map(str::to_owned)),
-            Ok(Some("custom://host/db".to_owned()))
+            configured,
+            Ok(Endpoint::Configured("custom://host/db".to_owned()))
         );
-        assert_eq!(
-            compose.map(|e| e.url().map(str::to_owned)),
-            Ok(Some(server.compose_url()))
-        );
-        assert_eq!(absent.map(|e| e.url().map(str::to_owned)), Ok(None));
+        assert_eq!(compose, Ok(Endpoint::Compose(server.compose_url())));
+        assert_eq!(absent, Ok(Endpoint::Absent));
     }
 }
 
@@ -107,14 +106,14 @@ fn url_or_skip_reports_a_variable_that_is_not_unicode() {
 #[test]
 fn the_origin_follows_the_endpoint() {
     assert_eq!(
-        Endpoint::Configured("u".into()).origin(),
-        Some(Origin::Configured)
+        Endpoint::Configured("u".to_owned()).into_parts(),
+        Some((Origin::Configured, "u".to_owned()))
     );
     assert_eq!(
-        Endpoint::Compose("u".into()).origin(),
-        Some(Origin::Compose)
+        Endpoint::Compose("u".to_owned()).into_parts(),
+        Some((Origin::Compose, "u".to_owned()))
     );
-    assert_eq!(Endpoint::Absent.origin(), None);
+    assert_eq!(Endpoint::Absent.into_parts(), None);
 }
 
 #[test]

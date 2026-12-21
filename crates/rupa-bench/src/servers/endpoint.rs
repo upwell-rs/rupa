@@ -1,8 +1,4 @@
-//! Which database server a benchmark talks to.
-//!
-//! In order: the URL in `RUPA_BENCH_POSTGRES_URL` / `RUPA_BENCH_MYSQL_URL`; the
-//! server `compose.yaml` starts, when something answers on its port; otherwise
-//! [`Endpoint::Absent`], and the benchmark starts its own container or skips.
+//! Finding a server: the variable, the compose server, or neither.
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -13,9 +9,7 @@ use std::time::Duration;
 
 use rupa::core::config::redact_url;
 
-mod ready;
-
-pub use ready::{Origin, Pace, ReadyError, is_definite};
+use super::ready::{Origin, ReadyError};
 
 /// The database only `compose.yaml` creates, so a default URL never reaches
 /// a database someone else uses.
@@ -45,19 +39,11 @@ pub enum Endpoint {
 }
 
 impl Endpoint {
-    /// The URL, unless the server is absent.
-    pub fn url(&self) -> Option<&str> {
+    /// Where the URL came from and the URL, unless the server is absent.
+    fn into_parts(self) -> Option<(Origin, String)> {
         match self {
-            Self::Configured(url) | Self::Compose(url) => Some(url),
-            Self::Absent => None,
-        }
-    }
-
-    /// Where the URL came from, unless the server is absent.
-    pub fn origin(&self) -> Option<Origin> {
-        match self {
-            Self::Configured(_) => Some(Origin::Configured),
-            Self::Compose(_) => Some(Origin::Compose),
+            Self::Configured(url) => Some((Origin::Configured, url)),
+            Self::Compose(url) => Some((Origin::Compose, url)),
             Self::Absent => None,
         }
     }
@@ -75,6 +61,7 @@ impl fmt::Debug for Endpoint {
 
 /// The server's variable holds text that is not valid Unicode.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
 pub struct NotUnicode {
     /// The variable.
     pub variable: &'static str,
@@ -216,15 +203,19 @@ impl Server {
     /// The URL of a server that accepts connections, or `None` after saying
     /// why `what` is skipped. Waits for a server that is still starting.
     pub fn ready_url_or_skip(self, what: &str) -> Result<Option<String>, ServerError> {
-        let endpoint = self.url_or_skip(what)?;
+        self.ready_url(self.url_or_skip(what)?)
+    }
 
-        let (Some(origin), Some(url)) = (endpoint.origin(), endpoint.url()) else {
+    /// Waits until the server at `endpoint` accepts connections, and returns
+    /// its URL; `None` when the endpoint is absent.
+    pub fn ready_url(self, endpoint: Endpoint) -> Result<Option<String>, ServerError> {
+        let Some((origin, url)) = endpoint.into_parts() else {
             return Ok(None);
         };
 
-        self.wait_ready(origin, url)?;
+        self.wait_ready(origin, &url)?;
 
-        Ok(Some(url.to_owned()))
+        Ok(Some(url))
     }
 
     /// The note printed when no server answers and `what` is skipped.
@@ -240,6 +231,7 @@ impl Server {
 
 /// Why a benchmark has no usable server.
 #[derive(Debug)]
+#[must_use]
 #[non_exhaustive]
 pub enum ServerError {
     /// A variable is not valid Unicode.

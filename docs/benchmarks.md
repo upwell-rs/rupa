@@ -51,9 +51,10 @@ tests). The ports are not the standard ones on purpose, and the database is
 named `rupa_bench`, which only this file creates: **the `postgres` and
 `drivers` benches drop and recreate a `users` table, `allocs` a `members`
 table**, and a default must never reach a database someone uses. A bench waits
-up to 60 seconds for a server that is still starting, but stops at once when
-it answers with an unknown database or a refused login; a server started from
-an older `compose.yaml` needs `podman-compose down -v` and `up -d`.
+up to 60 seconds for a server that is still starting or does not answer, but
+stops at once when it answers with an unknown database, a refused login or an
+account without access to the database; a server started from an older
+`compose.yaml` needs `podman-compose down -v` and `up -d`.
 
 Each bench picks a server in this order:
 
@@ -206,6 +207,9 @@ cargo bench -p rupa-bench --bench allocs -- sqlite   # cases whose name contains
 podman-compose up -d                                  # adds the Postgres cases
 cargo bench -p rupa-bench --bench allocs -- postgres
 ```
+
+The cases that need no server print first; a Postgres server that refuses then
+ends the run with a failure code.
 
 Method:
 

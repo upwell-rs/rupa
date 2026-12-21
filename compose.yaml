@@ -6,8 +6,8 @@
 # The benchmarks drop and recreate a table (`users` for the `postgres` and
 # `drivers` benches, `members` for `allocs`), so these listen on non-standard
 # ports, on the loopback interface only, serve a database only this file
-# creates (`rupa_bench`), and keep their data in memory: `down` leaves nothing
-# behind. A server started from an older version of this file lacks that
+# creates (`rupa_bench`), and keep their data in memory: `down -v` leaves
+# nothing behind. A server started from an older version of this file lacks that
 # database: `down -v`, then `up -d` again. The image tags repeat the defaults of
 # crates/rupa-conformance/src/images/mod.rs and honour the same variables
 # (RUPA_TEST_POSTGRES, RUPA_TEST_MYSQL); crates/rupa-bench/tests/compose.rs

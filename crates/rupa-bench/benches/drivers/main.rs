@@ -36,20 +36,15 @@ use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterio
 use rupa::prelude::*;
 use rupa::sql::script::{Backslash, Grammar, Script};
 use rupa::{Database, DbConfig};
-use rupa_bench::servers::{Endpoint, Origin, Server, ServerError, exit_with};
+use rupa_bench::servers::exit_with;
 use rupa_bench::{
     MYSQL_DDL, NewUser, POSTGRES_DDL, Prefs, SQLITE_DDL, User, Users, UsersRepo, new_users,
 };
-use testcontainers_modules::testcontainers::runners::AsyncRunner;
-use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
-use testcontainers_modules::{mysql::Mysql, postgres::Postgres};
 use tokio::runtime::Runtime;
 
-/// The server images the tests use, from the one file that decides them:
-/// the benchmarks run the same versions, overridable the same way.
-#[allow(dead_code, unused_imports)]
-#[path = "../../rupa-conformance/src/images/mod.rs"]
-mod images;
+mod servers;
+
+use servers::{Servers, setup};
 
 const ROWS: usize = 1_000;
 const POOL: u32 = 8;
@@ -64,13 +59,6 @@ struct Target {
     in_tokio: bool,
     /// Whether it may run without one.
     sync: bool,
-}
-
-/// Keeps the containers alive for the whole run.
-#[derive(Default)]
-struct Servers {
-    _postgres: Option<ContainerAsync<Postgres>>,
-    _mysql: Option<ContainerAsync<Mysql>>,
 }
 
 async fn connect(url: &str, driver: &str) -> Database {
@@ -103,87 +91,6 @@ async fn seed(db: &Database, ddl: &'static str, grammar: Grammar) {
         .execute(&conn)
         .await
         .unwrap();
-}
-
-/// Starts a Postgres container; `None` when there is no container runtime.
-async fn postgres_container(servers: &mut Servers) -> Option<String> {
-    let node = Postgres::default()
-        .with_tag(images::postgres())
-        .start()
-        .await;
-    let node = node
-        .map_err(|e| eprintln!("no Postgres container ({e}); skipping"))
-        .ok()?;
-    let url = format!(
-        "postgres://postgres:postgres@127.0.0.1:{}/postgres",
-        node.get_host_port_ipv4(5432).await.unwrap()
-    );
-    servers._postgres = Some(node);
-    Some(url)
-}
-
-/// Starts a MySQL container; `None` when there is no container runtime.
-async fn mysql_container(servers: &mut Servers) -> Option<String> {
-    let node = Mysql::default().with_tag(images::mysql()).start().await;
-    let node = node
-        .map_err(|e| eprintln!("no MySQL container ({e}); skipping"))
-        .ok()?;
-    let url = format!(
-        "mysql://root@127.0.0.1:{}/test",
-        node.get_host_port_ipv4(3306).await.unwrap()
-    );
-    servers._mysql = Some(node);
-    Some(url)
-}
-
-/// Waits, outside the runtime, for a server that is already running; its
-/// URL, or `None` when the benchmark must start a container.
-fn running(server: Server, endpoint: &Endpoint) -> Result<Option<String>, ServerError> {
-    let (Some(origin), Some(url)) = (endpoint.origin(), endpoint.url()) else {
-        return Ok(None);
-    };
-
-    server.wait_ready(origin, url)?;
-
-    Ok(Some(url.to_owned()))
-}
-
-/// Waits for a container this run started.
-fn started(server: Server, url: Option<String>) -> Result<Option<String>, ServerError> {
-    let Some(url) = url else {
-        return Ok(None);
-    };
-
-    server.wait_ready(Origin::Container, &url)?;
-
-    Ok(Some(url))
-}
-
-/// The URLs of both servers. The servers that are already running are waited
-/// for first, so a failure there starts no container; a container started
-/// stays in `servers`, which the caller drops on every path.
-fn setup(
-    rt: &Runtime,
-    servers: &mut Servers,
-) -> Result<(Option<String>, Option<String>), ServerError> {
-    let postgres = Server::Postgres.running()?;
-    let mysql = Server::Mysql.running()?;
-    let mut postgres_url = running(Server::Postgres, &postgres)?;
-    let mut mysql_url = running(Server::Mysql, &mysql)?;
-
-    if postgres_url.is_none() {
-        let url = rt.block_on(postgres_container(servers));
-
-        postgres_url = started(Server::Postgres, url)?;
-    }
-
-    if mysql_url.is_none() {
-        let url = rt.block_on(mysql_container(servers));
-
-        mysql_url = started(Server::Mysql, url)?;
-    }
-
-    Ok((postgres_url, mysql_url))
 }
 
 fn target(id: &str, db: Database, in_tokio: bool, sync: bool) -> Target {
