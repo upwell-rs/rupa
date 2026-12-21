@@ -9,7 +9,7 @@ use rupa_core::ir::{
 use crate::{Keep, RenderError, SubqueryRefusal};
 
 use super::Writer;
-use super::expr::prec;
+use super::qualified::Membership;
 
 impl Writer<'_> {
     /// `EXISTS (..)`, `NOT EXISTS (..)`, `(..)`, `x IN (..)` or
@@ -30,14 +30,8 @@ impl Writer<'_> {
             SubqueryKind::Exists => self.sql.push_str("EXISTS "),
             SubqueryKind::NotExists => self.sql.push_str("NOT EXISTS "),
             SubqueryKind::Scalar(_) => {}
-            SubqueryKind::In(tested) => {
-                self.expr(tested, prec::ABOVE_CMP)?;
-                self.sql.push_str(" IN ");
-            }
-            SubqueryKind::NotIn(tested) => {
-                self.expr(tested, prec::ABOVE_CMP)?;
-                self.sql.push_str(" NOT IN ");
-            }
+            SubqueryKind::In(tested) => self.in_query_operator(tested, Membership::Among)?,
+            SubqueryKind::NotIn(tested) => self.in_query_operator(tested, Membership::Outside)?,
         }
 
         let frame = self.enter_subquery();

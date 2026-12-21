@@ -3,7 +3,7 @@
 use rupa_core::SqlType;
 use rupa_core::custom::{CustomType, EnumLabel, TypeName};
 
-use rupa_core::ir::BinOp;
+use rupa_core::ir::{BinOp, ExprNode};
 use rupa_core::schema::{Check, DdlExpr};
 
 use super::expressions::{binary, column, param};
@@ -43,7 +43,7 @@ fn a_named_enum_is_its_type_a_list_of_labels_and_text() {
     );
     assert_eq!(
         mysql,
-        r#"CREATE TABLE `orders` (`state` ENUM('new', 'On Hold', 'it''s "done"') NOT NULL)"#
+        r#"CREATE TABLE `orders` (`state` ENUM('new', 'On Hold', 'it''s "done"') CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL)"#
     );
     assert_eq!(
         sqlite,
@@ -134,13 +134,19 @@ fn mysql_refuses_labels_it_would_change() {
     }
 }
 
-/// Whether two labels that differ only in case are one depends on the
-/// column's collation, which the server knows.
+/// MySQL's binary collation tells labels that differ only in case apart,
+/// as the other engines do.
 #[test]
-fn labels_that_differ_in_case_are_left_to_the_server() {
+fn labels_that_differ_in_case_stay_apart() {
     static CASED: CustomType = CustomType::enumeration(&["a", "A"]);
 
+    let [_, mysql, _] = ok(&SchemaOp::CreateTable(orders(&CASED)));
+
     assert_eq!(refusal(&CASED), [None, None, None]);
+    assert!(
+        mysql.contains("ENUM('a', 'A') CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"),
+        "{mysql}"
+    );
 }
 
 /// A label in a check is a quoted literal on every dialect.
@@ -152,7 +158,70 @@ fn a_check_compares_with_a_quoted_label() {
         DdlExpr::new(binary(BinOp::Ne, column("state"), param(done))),
     );
 
-    for sql in ok(&SchemaOp::CreateTable(orders(&STATUS).check(check))) {
-        assert!(sql.contains(r#"<> 'it''s "done"')"#), "{sql}");
-    }
+    let [postgres, mysql, sqlite] = ok(&SchemaOp::CreateTable(orders(&STATUS).check(check)));
+
+    assert!(
+        postgres.contains(r#"CHECK ("state" OPERATOR(pg_catalog.<>) 'it''s "done"')"#),
+        "{postgres}"
+    );
+    assert!(
+        mysql.contains(r#"CHECK (`state` <> 'it''s "done"')"#),
+        "{mysql}"
+    );
+    assert!(
+        sqlite.contains(r#"CHECK ("state" <> 'it''s "done"')"#),
+        "{sqlite}"
+    );
+}
+
+/// A partial index over a named enum takes PostgreSQL's own operators, also
+/// for `IN`, whose items become qualified equalities; the column carries
+/// its type.
+#[test]
+fn a_predicate_over_a_named_enum_qualifies_its_operators() {
+    let state = ExprNode::of_type(column("state"), SqlType::Custom(&STATUS));
+    let open = ExprNode::In {
+        expr: Box::new(state),
+        list: (0..2)
+            .map(|position| param(Value::Enum(EnumLabel::new(&STATUS, position))))
+            .collect(),
+        negated: false,
+    };
+    let index = index("orders_open", BTree::METHOD, [("title", ColumnType::Text)])
+        .filter(DdlExpr::new(open));
+
+    let [postgres, _, sqlite] = all(&SchemaOp::CreateIndex(index));
+    let (postgres, sqlite) = (
+        postgres.expect("a partial index"),
+        sqlite.expect("a partial index"),
+    );
+
+    assert!(
+        postgres.ends_with(
+            r#"WHERE ("state" OPERATOR(pg_catalog.=) 'new' OR "state" OPERATOR(pg_catalog.=) 'On Hold')"#
+        ),
+        "{postgres}"
+    );
+    assert!(
+        sqlite.ends_with(r#"WHERE "state" IN ('new', 'On Hold')"#),
+        "{sqlite}"
+    );
+}
+
+/// An enum without a PostgreSQL type is text there, whose operators
+/// `pg_catalog` holds exactly, so its comparisons stay bare.
+#[test]
+fn an_unnamed_enum_compares_with_bare_operators() {
+    let small = Value::Enum(EnumLabel::new(&SIZE, 0));
+    let check = Check::new(
+        "orders_large",
+        DdlExpr::new(binary(BinOp::Ne, column("state"), param(small))),
+    );
+
+    let [postgres, _, _] = ok(&SchemaOp::CreateTable(orders(&SIZE).check(check)));
+
+    assert!(
+        postgres.contains(r#"CHECK ("state" <> 'small')"#),
+        "{postgres}"
+    );
 }

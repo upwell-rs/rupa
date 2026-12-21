@@ -51,6 +51,7 @@ impl CustomType {
     }
 
     /// The same type, stored on PostgreSQL as the type `name`.
+    #[must_use = "`named` returns the named type and leaves `self` as it was"]
     pub const fn named(mut self, name: TypeName) -> Self {
         self.name = Some(name);
 

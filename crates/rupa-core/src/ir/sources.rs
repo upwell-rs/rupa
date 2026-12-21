@@ -250,6 +250,7 @@ impl<'statement> Sources<'statement> {
             | ExprNode::Const(_)
             | ExprNode::Excluded(_) => Ok(()),
             ExprNode::Unary(_, inner)
+            | ExprNode::OfType(inner, _)
             | ExprNode::Cast(inner, _)
             | ExprNode::VarCharCast(inner, _) => self.expr(inner),
             ExprNode::Binary(_, left, right) | ExprNode::RawOp(_, left, right) => {

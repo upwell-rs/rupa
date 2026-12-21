@@ -9,6 +9,7 @@ use rupa_core::ir::{
 use rupa_core::{ConflictError, SqlType, Value};
 
 use crate::MemoryError;
+use crate::label::labels;
 
 /// Resolves column references against the row being evaluated.
 pub(crate) trait Scope {
@@ -131,6 +132,7 @@ pub(crate) fn eval(scope: &dyn Scope, node: &ExprNode) -> Result<Value, MemoryEr
             path,
             as_text,
         } => json_path(scope.column(*column)?, path, *as_text)?,
+        ExprNode::OfType(e, _) => eval(scope, e)?,
         ExprNode::Cast(e, ty) => cast(eval(scope, e)?, *ty)?,
         ExprNode::VarCharCast(e, len) => varchar_cast(eval(scope, e)?, *len)?,
         ExprNode::Dsl(call) => {
@@ -343,7 +345,7 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Result<Ordering, MemoryError> {
     Ok(match (a, b) {
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         (Value::Text(x), Value::Text(y)) => x.cmp(y),
-        (Value::Enum(x), Value::Enum(y)) if x.ty() == y.ty() => x.position().cmp(&y.position()),
+        (Value::Enum(x), Value::Enum(y)) if x.ty() == y.ty() => labels(*x, *y),
         (Value::Bytes(x), Value::Bytes(y)) => x.cmp(y),
         #[cfg(feature = "uuid")]
         (Value::Uuid(x), Value::Uuid(y)) => x.cmp(y),

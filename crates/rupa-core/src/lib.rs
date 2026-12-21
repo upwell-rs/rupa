@@ -157,11 +157,12 @@ pub mod __macro_support {
     #[cfg(feature = "sync")]
     pub use crate::repo::{open_rows, open_rows_dyn, rows, rows_dyn};
     pub use crate::row::Row;
+    pub use crate::row::scalar::first as scalar_row;
     pub use crate::scope::{Free, InJoin, Merge, Merged};
     #[cfg(feature = "sync")]
     pub use crate::sync::Portal as SyncPortal;
     pub use crate::tx::TxOptions;
-    pub use crate::value::{Comparable, ScalarColumn, SqlType, Value, ValueRef};
+    pub use crate::value::{Comparable, Ordered, ScalarColumn, SqlType, Value, ValueRef};
     pub use ::std::boxed::Box;
     pub use ::std::clone::Clone;
     pub use ::std::future::Future;
@@ -241,7 +242,7 @@ pub use subquery::{
     ColumnQuery, CorrelatedColumn, CorrelatedSelect, ExistsQuery, exists, not_exists, scalar,
 };
 pub use tx::{IsolationLevel, TxAccess, TxOptions};
-pub use value::{Comparable, Json, ScalarColumn, SqlType, Text, Value, ValueRef};
+pub use value::{Comparable, Json, Ordered, ScalarColumn, SqlType, Text, Value, ValueRef};
 pub use varchar::{TooLong, VarChar};
 
 /// The names most code needs: `use rupa_core::prelude::*`.

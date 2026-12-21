@@ -5,6 +5,7 @@ use rupa_core::ir::{Aggregate, AggregateArg, AggregateFn, BinOp, ExprNode, Subqu
 
 use crate::RenderError;
 
+use super::qualified::Membership;
 use super::{MAX_LOWERING_DEPTH, Writer};
 
 /// Binding strength, loosest first. An operand is parenthesized when its
@@ -43,6 +44,7 @@ fn precedence(node: &ExprNode) -> u8 {
         | ExprNode::RowIn { .. }
         | ExprNode::RawOp(..) => prec::CMP,
         ExprNode::JsonPath { .. } => prec::JSON_OP,
+        ExprNode::OfType(inner, _) => precedence(inner),
         ExprNode::Column(_)
         | ExprNode::Param(_)
         | ExprNode::Value(_)
@@ -56,7 +58,7 @@ fn precedence(node: &ExprNode) -> u8 {
     }
 }
 
-fn binop(op: BinOp) -> &'static str {
+pub(super) fn binop(op: BinOp) -> &'static str {
     match op {
         BinOp::Eq => "=",
         BinOp::Ne => "<>",
@@ -143,6 +145,33 @@ impl Writer<'_> {
         }
 
         match node {
+            ExprNode::OfType(inner, _) => self.expr(inner, min)?,
+            ExprNode::Binary(
+                op @ (BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge),
+                l,
+                r,
+            ) if self.qualifies([&**l, &**r]) => {
+                self.qualified_compare(*op, l, r)?;
+            }
+            ExprNode::In {
+                expr,
+                list,
+                negated,
+            } if !list.is_empty() && self.qualifies(list.iter().chain([&**expr])) => {
+                self.qualified_in(expr, list, Membership::of(*negated))?;
+            }
+            ExprNode::RowIn { left, rows }
+                if !rows.is_empty() && self.qualifies(left.iter().chain(rows.iter().flatten())) =>
+            {
+                self.qualified_row_in(left, rows)?;
+            }
+            ExprNode::RowCompare { op, left, right }
+                if self.qualifies(left.iter().chain(right)) =>
+            {
+                self.list(left)?;
+                self.qualified_operator(*op);
+                self.list(right)?;
+            }
             ExprNode::Column(c) => self.column(*c)?,
             ExprNode::Value(v) | ExprNode::Const(v) => self.value(v)?,
             ExprNode::Param(slot) => self.slot(*slot)?,

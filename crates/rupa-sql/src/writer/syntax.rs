@@ -141,6 +141,14 @@ pub(crate) trait Syntax {
         true
     }
 
+    /// Whether a comparison of a named type of one's own writes its operator
+    /// as `OPERATOR(pg_catalog.op)`. PostgreSQL's operators for such a type
+    /// take any enum, so an exact operator declared on the search path
+    /// would win over a bare `=`.
+    fn qualifies_custom_operators(&self) -> bool {
+        false
+    }
+
     /// Written after a `LIKE` pattern, making `\` the escape character.
     fn like_escape(&self) -> &'static str {
         ""

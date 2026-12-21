@@ -433,9 +433,11 @@ pub fn derive_filter(input: TokenStream) -> TokenStream {
 ///   `SCREAMING-KEBAB-CASE`. `#[enum_value(rename = "..")]` on a variant is
 ///   its label exactly, whatever `rename_all` says.
 /// - Labels must differ; a variant has no fields.
-/// - It implements `EnumValue`, `ScalarColumn` and `Comparable`, so the enum
-///   is a column type: in an entity, as an id, in filters, `in_` and `set`,
-///   and as an argument of a repository method.
+/// - It implements `EnumValue`, `ScalarColumn`, `Comparable` and `FromRow`,
+///   so the enum is a column type: in an entity, as an id, in filters, `in_`
+///   and `set`, as a selected column, and as an argument of a repository
+///   method. It is not `Ordered`: engines order enums differently, so `lt`,
+///   `le`, `gt`, `ge`, `min` and `max` don't compile on one.
 /// - An enum a field stores as JSON needs no derive but serde's; mark the
 ///   field `#[column(json)]`.
 #[proc_macro_derive(EnumValue, attributes(enum_value, rupa))]

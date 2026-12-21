@@ -143,6 +143,7 @@ impl Encoder<'_> {
                     }
                 }
             }
+            ExprNode::OfType(operand, _) => self.node(operand, depth),
             ExprNode::Cast(operand, ty) => {
                 self.str("cast");
                 self.sql_type(*ty);

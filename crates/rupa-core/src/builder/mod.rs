@@ -10,7 +10,8 @@ mod select;
 mod update;
 mod upsert;
 
-use crate::entity::Entity;
+use crate::column::ColumnMeta;
+use crate::entity::{Entity, Relation};
 use crate::ir::{BinOp, ColumnRef, ExprNode, Slot};
 use crate::key::{IdArg, KeyError, key_values};
 use crate::value::Value;
@@ -55,13 +56,14 @@ pub(crate) fn key_filter(columns: &[&'static str], values: Vec<Value>) -> ExprNo
         "key arity must match ID_COLUMNS"
     );
 
-    columns_equal(columns, values.into_iter().map(ExprNode::Value))
+    columns_equal(columns, &[], values.into_iter().map(ExprNode::Value))
 }
 
-/// [`key_filter`] with slot `first + n` for id column `n`: a statement by
-/// id built once, whose call binds the key.
-pub(crate) fn slot_filter(columns: &[&'static str], first: usize) -> ExprNode {
-    columns_equal(columns, slots(first, columns.len()))
+/// [`key_filter`] over `E`'s id columns with slot `first + n` for id
+/// column `n`: a statement by id built once, whose call binds the key. A
+/// slot has no value to tell its type by, so each column carries its own.
+pub(crate) fn slot_filter<E: Relation>(first: usize) -> ExprNode {
+    columns_equal(E::ID_COLUMNS, E::COLUMNS, slots(first, E::ID_COLUMNS.len()))
 }
 
 /// Slots `first..first + count`, where a statement built once takes a
@@ -74,17 +76,24 @@ pub(crate) fn slots(first: usize, count: usize) -> impl Iterator<Item = ExprNode
     })
 }
 
-/// Each of `columns` equal to its node, ANDed.
-fn columns_equal(columns: &[&'static str], nodes: impl Iterator<Item = ExprNode>) -> ExprNode {
+/// Each of `columns` equal to its node, ANDed. A column found in `metas`
+/// compares as its type.
+fn columns_equal(
+    columns: &[&'static str],
+    metas: &[ColumnMeta],
+    nodes: impl Iterator<Item = ExprNode>,
+) -> ExprNode {
     columns
         .iter()
         .zip(nodes)
         .map(|(c, node)| {
-            ExprNode::Binary(
-                BinOp::Eq,
-                Box::new(ExprNode::Column(ColumnRef::new(c))),
-                Box::new(node),
-            )
+            let column = ExprNode::Column(ColumnRef::new(c));
+            let column = match metas.iter().find(|meta| meta.name == *c) {
+                Some(meta) => ExprNode::of_type(column, meta.sql_type),
+                None => column,
+            };
+
+            ExprNode::Binary(BinOp::Eq, Box::new(column), Box::new(node))
         })
         .reduce(|a, b| ExprNode::Binary(BinOp::And, Box::new(a), Box::new(b)))
         .expect("an entity has at least one id column")

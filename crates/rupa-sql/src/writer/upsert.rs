@@ -205,9 +205,10 @@ fn reads(node: &ExprNode, column: &str) -> bool {
         ExprNode::Param(_) | ExprNode::Value(_) | ExprNode::Const(_) | ExprNode::Excluded(_) => {
             false
         }
-        ExprNode::Unary(_, inner) | ExprNode::Cast(inner, _) | ExprNode::VarCharCast(inner, _) => {
-            reads(inner, column)
-        }
+        ExprNode::Unary(_, inner)
+        | ExprNode::OfType(inner, _)
+        | ExprNode::Cast(inner, _)
+        | ExprNode::VarCharCast(inner, _) => reads(inner, column),
         ExprNode::Binary(_, l, r) | ExprNode::RawOp(_, l, r) => {
             reads(l, column) || reads(r, column)
         }

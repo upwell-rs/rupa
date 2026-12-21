@@ -59,6 +59,7 @@ mod group;
 mod insert;
 #[cfg(test)]
 mod join_tests;
+mod label;
 #[cfg(all(test, feature = "sync"))]
 mod lock_tests;
 mod locks;

@@ -35,7 +35,7 @@ pub use countable::Countable;
 use crate::expr::{Expr, ExprOps, IntoExpr};
 use crate::ir::{Aggregate, ExprNode, Window};
 use crate::scope::{Agg, Free, Over, RowScope};
-use crate::value::{Comparable, ScalarColumn};
+use crate::value::{Comparable, Ordered, ScalarColumn};
 
 type Base<T> = <T as ScalarColumn>::Base;
 
@@ -188,7 +188,7 @@ pub trait Averageable: ScalarColumn + sealed::Sealed {}
     message = "`min` and `max` do not take `{Self}`",
     note = "they take integers, floats, text, decimals, and dates and times"
 )]
-pub trait MinMax: Comparable {}
+pub trait MinMax: Ordered {}
 
 macro_rules! summable {
     ($($t:ty),*) => {$(

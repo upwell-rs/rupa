@@ -15,7 +15,7 @@ use serde::{Serialize, Serializer};
 
 use crate::error::DecodeError;
 use crate::schema::ColumnType;
-use crate::value::{Comparable, ScalarColumn, SqlType, Value};
+use crate::value::{Comparable, Ordered, ScalarColumn, SqlType, Value};
 
 /// The largest precision [`Decimal`] supports: 28 digits, all of which
 /// `rust_decimal` holds exactly (its 96-bit mantissa holds some 29-digit
@@ -263,6 +263,8 @@ where
 /// Compares and orders numerically on every dialect: as `numeric` or
 /// `DECIMAL`, and on SQLite as integers scaled by the same `10^S`.
 impl<const P: u8, const S: u8> Comparable for Decimal<P, S> where Digits<P, S>: Supported {}
+
+impl<const P: u8, const S: u8> Ordered for Decimal<P, S> where Digits<P, S>: Supported {}
 
 /// Binds [`Value::Decimal`] at scale `S`. Decodes a [`Value::Decimal`], or a
 /// [`Value::I64`] as SQLite's scaled integer (`value * 10^S`); either must

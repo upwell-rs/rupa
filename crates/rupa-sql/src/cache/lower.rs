@@ -88,7 +88,10 @@ fn lower_expr(e: &mut ExprNode, dialect: &dyn Dialect, depth: usize) -> Result<(
         | ExprNode::Const(_)
         | ExprNode::JsonPath { .. }
         | ExprNode::Excluded(_) => {}
-        ExprNode::Unary(_, inner) | ExprNode::Cast(inner, _) | ExprNode::VarCharCast(inner, _) => {
+        ExprNode::Unary(_, inner)
+        | ExprNode::OfType(inner, _)
+        | ExprNode::Cast(inner, _)
+        | ExprNode::VarCharCast(inner, _) => {
             lower_expr(inner, dialect, depth)?;
         }
         ExprNode::Binary(_, l, r) | ExprNode::RawOp(_, l, r) => {

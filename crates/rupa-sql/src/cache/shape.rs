@@ -84,8 +84,15 @@ impl<'a, 'b> Shape<'a, 'b> {
         }
     }
 
+    /// A bound value. A label also gives its type, which decides whether a
+    /// comparison with it is written with qualified operators.
     fn param(&mut self, v: &'a Value) {
         self.push(tag::PARAM);
+
+        if let Value::Enum(label) = v {
+            self.cast_type(SqlType::Custom(label.ty()));
+        }
+
         if self.recording {
             self.refs.push(v);
         } else {
@@ -358,6 +365,11 @@ impl<'a, 'b> Shape<'a, 'b> {
                         }
                     }
                 }
+            }
+            ExprNode::OfType(e, ty) => {
+                self.push(tag::OF_TYPE);
+                self.cast_type(SqlType::Custom(ty));
+                self.expr(e);
             }
             ExprNode::Cast(e, ty) => {
                 self.push(tag::CAST);

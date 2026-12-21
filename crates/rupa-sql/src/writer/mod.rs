@@ -12,6 +12,7 @@ mod lock;
 mod name;
 mod output;
 mod param;
+mod qualified;
 mod select;
 mod source;
 mod state;

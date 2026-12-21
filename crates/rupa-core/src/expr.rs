@@ -21,7 +21,7 @@ use crate::order::Order;
 use crate::query::Query;
 use crate::scope::{Free, Merge, Merged, Unscoped};
 use crate::subquery::in_query;
-use crate::value::{Comparable, ScalarColumn, SqlType, Text};
+use crate::value::{Comparable, Ordered, ScalarColumn, SqlType, Text};
 
 /// A typed expression: an IR node that evaluates to `T`, over the columns of
 /// scope `S` (see [`scope`](crate::scope)). Built from columns, bound values
@@ -286,6 +286,12 @@ pub fn bind<T: ScalarColumn>(v: T) -> Expr<T, Free> {
 
 type Base<T> = <T as ScalarColumn>::Base;
 
+/// The IR node of `x` as a comparison takes it: marked with its type when
+/// that is a type of one's own, whose operators the comparison then uses.
+fn operand<X: ExprOps>(x: X) -> ExprNode {
+    ExprNode::of_type(x.into_expr_node(), Base::<X::Ty>::SQL_TYPE)
+}
+
 fn binary<S>(op: BinOp, lhs: ExprNode, rhs: ExprNode) -> Expr<bool, S> {
     Expr::from_node(ExprNode::Binary(op, Box::new(lhs), Box::new(rhs)))
 }
@@ -320,7 +326,7 @@ pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
         Base<Self::Ty>: Comparable,
         Self::Scope: Merge<R::Scope>,
     {
-        binary(BinOp::Eq, self.into_expr_node(), rhs.into_operand())
+        binary(BinOp::Eq, operand(self), rhs.into_operand())
     }
     /// `self <> rhs`.
     fn ne<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
@@ -328,39 +334,39 @@ pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
         Base<Self::Ty>: Comparable,
         Self::Scope: Merge<R::Scope>,
     {
-        binary(BinOp::Ne, self.into_expr_node(), rhs.into_operand())
+        binary(BinOp::Ne, operand(self), rhs.into_operand())
     }
     /// `self < rhs`.
     fn lt<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
-        Base<Self::Ty>: Comparable,
+        Base<Self::Ty>: Ordered,
         Self::Scope: Merge<R::Scope>,
     {
-        binary(BinOp::Lt, self.into_expr_node(), rhs.into_operand())
+        binary(BinOp::Lt, operand(self), rhs.into_operand())
     }
     /// `self <= rhs`.
     fn le<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
-        Base<Self::Ty>: Comparable,
+        Base<Self::Ty>: Ordered,
         Self::Scope: Merge<R::Scope>,
     {
-        binary(BinOp::Le, self.into_expr_node(), rhs.into_operand())
+        binary(BinOp::Le, operand(self), rhs.into_operand())
     }
     /// `self > rhs`.
     fn gt<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
-        Base<Self::Ty>: Comparable,
+        Base<Self::Ty>: Ordered,
         Self::Scope: Merge<R::Scope>,
     {
-        binary(BinOp::Gt, self.into_expr_node(), rhs.into_operand())
+        binary(BinOp::Gt, operand(self), rhs.into_operand())
     }
     /// `self >= rhs`.
     fn ge<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
     where
-        Base<Self::Ty>: Comparable,
+        Base<Self::Ty>: Ordered,
         Self::Scope: Merge<R::Scope>,
     {
-        binary(BinOp::Ge, self.into_expr_node(), rhs.into_operand())
+        binary(BinOp::Ge, operand(self), rhs.into_operand())
     }
 
     /// `self LIKE pattern` (case-sensitive, `\` escapes, on every dialect).
@@ -383,7 +389,7 @@ pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
         Base<Self::Ty>: Comparable,
         Self::Scope: Merge<L::Scope>,
     {
-        Expr::from_node(items.into_in(self.into_expr_node(), false))
+        Expr::from_node(items.into_in(operand(self), false))
     }
 
     /// `self NOT IN (items..)`, or `self NOT IN (query)`. An empty list
@@ -396,7 +402,7 @@ pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
         Base<Self::Ty>: Comparable,
         Self::Scope: Merge<L::Scope>,
     {
-        Expr::from_node(items.into_in(self.into_expr_node(), true))
+        Expr::from_node(items.into_in(operand(self), true))
     }
 
     /// `self` cast to bounded text: `.cast::<VarChar<N>>()`.
@@ -504,7 +510,7 @@ where
     Base<X::Ty>: Comparable,
     X::Scope: Merge<ItemScope<I, X>>,
 {
-    in_list::<Base<X::Ty>, I, _>(expr.into_expr_node(), items, false)
+    in_list::<Base<X::Ty>, I, _>(operand(expr), items, false)
 }
 
 fn in_list<B, I, S>(expr: ExprNode, items: I, negated: bool) -> Expr<bool, S>

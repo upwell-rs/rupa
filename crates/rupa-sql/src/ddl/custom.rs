@@ -7,8 +7,8 @@ use super::error::LabelRefusal;
 use super::{SchemaError, literal};
 
 /// The type of column `column`, which stores `ty`: the PostgreSQL type an enum
-/// names, and text when it names none; MySQL's `ENUM(..)`; on SQLite
-/// `VARCHAR(256)`, whose length SQLite does not check.
+/// names, and text when it names none; MySQL's `ENUM(..)` with a binary
+/// collation; on SQLite `VARCHAR(256)`, whose length SQLite does not check.
 pub(super) fn type_name(
     column: &'static str,
     ty: &CustomType,
@@ -33,8 +33,10 @@ pub(super) fn type_name(
     }
 }
 
-/// `ENUM('a', 'b')`, unless MySQL would store one of `labels` as another
-/// text.
+/// `ENUM('a', 'b') CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`, unless MySQL
+/// would store one of `labels` as another text. The table's collation is
+/// usually case- and accent-insensitive, which would read `'a'` as the label
+/// `'A'`; the binary one tells every label apart, as the other engines do.
 fn mysql_enum(column: &'static str, labels: &[&'static str]) -> Result<String, SchemaError> {
     let mut out = String::from("ENUM(");
 
@@ -58,7 +60,7 @@ fn mysql_enum(column: &'static str, labels: &[&'static str]) -> Result<String, S
             .ok_or_else(|| refuse(LabelRefusal::Literal))?;
     }
 
-    out.push(')');
+    out.push_str(") CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
 
     Ok(out)
 }

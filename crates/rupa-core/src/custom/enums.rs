@@ -10,8 +10,8 @@ use crate::value::{SqlType, Value};
 ///
 /// `#[derive(EnumValue)]` implements it together with
 /// [`ScalarColumn`](crate::ScalarColumn) and
-/// [`Comparable`](crate::Comparable), which make it a column type. By hand,
-/// the same three:
+/// [`Comparable`](crate::Comparable), which make it a column type, and
+/// `FromRow`, which makes it a selected column. By hand, the first three:
 ///
 /// ```
 /// use rupa_core::custom::{CustomType, EnumLabel, EnumValue};

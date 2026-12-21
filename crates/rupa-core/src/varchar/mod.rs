@@ -12,7 +12,7 @@ use crate::expr::{CastTarget, IntoOperand};
 use crate::ir::ExprNode;
 use crate::schema::ColumnType;
 use crate::scope::Free;
-use crate::value::{Comparable, ScalarColumn, SqlType, Text, Value, ValueRef};
+use crate::value::{Comparable, Ordered, ScalarColumn, SqlType, Text, Value, ValueRef};
 
 /// Text of at most `N` characters, stored as `VARCHAR(N)`.
 ///
@@ -169,6 +169,8 @@ impl<const N: usize> IntoOperand<VarChar<N>> for String {
 }
 
 impl<const N: usize> Comparable for VarChar<N> {}
+
+impl<const N: usize> Ordered for VarChar<N> {}
 
 impl<const N: usize> Text for VarChar<N> {}
 

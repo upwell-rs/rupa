@@ -22,6 +22,7 @@ impl ExprNode {
             | ExprNode::JsonPath { .. }
             | ExprNode::Excluded(_) => Ok(()),
             ExprNode::Unary(_, inner)
+            | ExprNode::OfType(inner, _)
             | ExprNode::Cast(inner, _)
             | ExprNode::VarCharCast(inner, _) => f(inner),
             ExprNode::Binary(_, left, right) | ExprNode::RawOp(_, left, right) => {
@@ -53,6 +54,7 @@ impl ExprNode {
             | ExprNode::JsonPath { .. }
             | ExprNode::Excluded(_) => {}
             ExprNode::Unary(_, inner)
+            | ExprNode::OfType(inner, _)
             | ExprNode::Cast(inner, _)
             | ExprNode::VarCharCast(inner, _) => f(inner),
             ExprNode::Binary(_, left, right) | ExprNode::RawOp(_, left, right) => {

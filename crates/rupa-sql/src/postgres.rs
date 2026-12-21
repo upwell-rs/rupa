@@ -117,6 +117,10 @@ impl Syntax for Postgres {
     fn casts_integer_sum(&self) -> bool {
         true
     }
+
+    fn qualifies_custom_operators(&self) -> bool {
+        true
+    }
 }
 
 /// A string literal that means the same regardless of

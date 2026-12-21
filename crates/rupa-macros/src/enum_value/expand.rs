@@ -68,6 +68,13 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         impl #ms::Comparable for #ident {}
 
         #[automatically_derived]
+        impl #ms::FromRow for #ident {
+            fn from_row(row: &dyn #ms::Row) -> #ms::Result<Self, #ms::ResultError> {
+                #ms::scalar_row(row)
+            }
+        }
+
+        #[automatically_derived]
         impl #ms::ScalarColumn for #ident {
             type Base = Self;
             const SQL_TYPE: #ms::SqlType = #ms::SqlType::Custom(<Self as #ms::EnumValue>::TYPE);
