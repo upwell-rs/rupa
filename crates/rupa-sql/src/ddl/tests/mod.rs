@@ -17,6 +17,7 @@ mod casts;
 mod check_restrictions;
 mod classes;
 mod comments;
+mod composites;
 mod constraints;
 mod decimals;
 mod enums;

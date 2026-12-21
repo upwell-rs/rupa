@@ -9,6 +9,7 @@ use super::{SchemaError, literal};
 /// The type of column `column`, which stores `ty`: the PostgreSQL type an enum
 /// names, and text when it names none; MySQL's `ENUM(..)` with a binary
 /// collation; on SQLite `VARCHAR(256)`, whose length SQLite does not check.
+/// A composite is its PostgreSQL type, and refused elsewhere.
 pub(super) fn type_name(
     column: &'static str,
     ty: &CustomType,
@@ -16,6 +17,7 @@ pub(super) fn type_name(
 ) -> Result<String, SchemaError> {
     let labels = match ty.kind {
         CustomKind::Enum { labels } => labels,
+        CustomKind::Composite { .. } => return composite(column, ty, dialect),
         _ => {
             return Err(SchemaError::UnsupportedType {
                 column,
@@ -30,6 +32,24 @@ pub(super) fn type_name(
         DialectId::Postgres => Ok(ty.name.map_or("TEXT", |name| name.quoted()).to_owned()),
         DialectId::MySql => mysql_enum(column, labels),
         _ => Ok("VARCHAR(256)".to_owned()),
+    }
+}
+
+/// The PostgreSQL type of a composite column; the other engines have no
+/// composite types.
+fn composite(
+    column: &'static str,
+    ty: &CustomType,
+    dialect: DialectId,
+) -> Result<String, SchemaError> {
+    match (dialect, ty.name) {
+        (DialectId::Postgres, Some(name)) => Ok(name.quoted().to_owned()),
+        _ => Err(SchemaError::UnsupportedType {
+            column,
+            kind: "composite",
+            dialect,
+            reason: "only PostgreSQL has composite types",
+        }),
     }
 }
 

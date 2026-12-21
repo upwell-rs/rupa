@@ -762,6 +762,59 @@ arguments of repository methods.
 > A type of your own that has an order every dialect shares opts in with
 > `impl Ordered for MyType {}`; the built-in scalars already do.
 
+#### Composites
+
+A struct that derives `Composite` is a column of a PostgreSQL composite
+type, stored field by field. Only PostgreSQL has them: a plan refuses such a
+column on MySQL and SQLite with `SchemaError::UnsupportedType`.
+
+```rust,ignore
+#[derive(Composite, Debug, Clone, PartialEq)]
+#[composite(schema = "sales", name = "address")]
+pub struct Address {
+    pub street: Option<String>,
+    #[composite(rename = "zip code")]
+    pub zip: Option<String>,
+    pub status: Option<OrderStatus>,    // an enum, or another composite
+}
+
+select::<Order>().filter(Order::SHIP_TO.eq(address)).all();
+```
+
+`name` is required; `schema` is optional, as for an enum. A field's name in
+the type is its name as written, or what `rename` says. Every field is an
+`Option`, since PostgreSQL cannot make a field of a composite `NOT NULL`; a
+required field does not compile. A field can be of any column type: an enum,
+a domain's column type and another composite too. A composite works as an
+id, in `eq`, `ne`, `in_`, `not_in`, `is_null` and `set`, as a
+selected column, and as an argument of a repository method.
+
+- **A plan does not create the type yet.** Create it before the table with a
+  native step: `.native(Engine::Postgres, "CREATE TYPE sales.address AS (street text, \"zip code\" text, status sales.order_status)")`.
+- **The fields must be the database's, in its order.** A type with a field
+  more, one fewer or two swapped is a typed `FieldMismatch` that names both
+  lists: in `RowError::Fields` when a row is read, and as the source of the
+  driver's error when a value is written. A value never lands in another
+  field.
+- **Comparisons are PostgreSQL's**: a composite is compared as a whole, with
+  `OPERATOR(pg_catalog.=)` and its siblings like a named enum, and two `NULL`
+  fields are equal there. A value is always cast to the type, as in
+  `CAST("ship_to" AS "sales"."address") OPERATOR(pg_catalog.=) CAST($1 AS "sales"."address")`.
+  `is_null` asks whether the value is `NULL`, not whether all its fields
+  are, which PostgreSQL's own `IS NULL` would.
+- **Composites are not `Ordered`** and are no keyset sort key
+  (`CursorError::CompositeKey`): only PostgreSQL orders them.
+- **sqlx** reads a composite type's fields from the catalog once per
+  connection and type, before it binds the first value of it, and writes each
+  field as the database's type. After a type is changed, open new
+  connections; the other PostgreSQL drivers have the same per-connection
+  type cache.
+
+> **Upgrading matches.** `Value` has a new variant, `Composite`, `CustomKind`
+> one of the same name, `RowError` the variant `Fields` and `CursorError` the
+> variant `CompositeKey`; they are `#[non_exhaustive]`, so matches already
+> have a catch-all arm. No recorded checksum or rendered statement changes.
+
 ### Index kinds
 
 `Index::on(name, column)` is a B-tree; on a JSON column it compares whole

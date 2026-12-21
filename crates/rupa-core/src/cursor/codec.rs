@@ -60,6 +60,7 @@ pub(super) fn type_code(ty: SqlType) -> Result<u8, CursorError> {
         SqlType::TimestampTz => 13,
         SqlType::Decimal => 14,
         SqlType::Json => return Err(CursorError::JsonKey),
+        SqlType::Custom(ty) if ty.is_composite() => return Err(CursorError::CompositeKey),
         SqlType::Custom(_) => return Err(CursorError::EnumKey),
     })
 }
@@ -156,6 +157,7 @@ fn write_value(out: &mut Vec<u8>, value: &Value) -> Result<(), CursorError> {
         Value::Decimal(d) => out.extend_from_slice(&d.serialize()),
         Value::Json(_) => return Err(CursorError::JsonKey),
         Value::Enum(_) => return Err(CursorError::EnumKey),
+        Value::Composite(_) => return Err(CursorError::CompositeKey),
     }
 
     Ok(())

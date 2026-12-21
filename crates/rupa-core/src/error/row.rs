@@ -5,6 +5,7 @@ use std::error::Error as StdError;
 use std::fmt;
 
 use super::Shared;
+use crate::custom::FieldMismatch;
 use crate::value::SqlType;
 
 /// The error a driver's library read a column with, shared so that
@@ -84,6 +85,16 @@ pub enum RowError {
         /// The type read or bound.
         ty: SqlType,
     },
+    /// The column is of a composite type whose fields in the database are
+    /// not those its Rust type declares, in number or in order.
+    #[error("column {index}: {source}")]
+    Fields {
+        /// The column.
+        index: usize,
+        /// The fields that differ.
+        #[source]
+        source: Box<FieldMismatch>,
+    },
 }
 
 impl RowError {
@@ -143,6 +154,15 @@ impl RowError {
             index,
             want,
             source: RowSource::erase(source),
+        }
+    }
+
+    /// Column `index` is of a composite type whose fields differ from what
+    /// its Rust type declares, as `source` says.
+    pub fn fields(index: usize, source: FieldMismatch) -> Self {
+        RowError::Fields {
+            index,
+            source: Box::new(source),
         }
     }
 

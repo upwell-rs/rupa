@@ -13,6 +13,7 @@
 pub mod busy;
 pub mod cancelled_tx;
 mod case_insensitive;
+pub mod composite_fixture;
 pub mod concurrent;
 pub mod database;
 pub mod deadline;
@@ -209,6 +210,11 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_domains_take_their_base_types_values,
         case_a_domain_over_an_enum_compares_as_the_enum,
         case_a_named_enum_never_calls_a_planted_operator,
+        case_composites_round_trip,
+        case_composites_filter,
+        case_a_composite_is_an_id,
+        case_composite_fields_must_match,
+        case_a_composite_never_calls_a_planted_operator,
     );
     cases!(
         joins:

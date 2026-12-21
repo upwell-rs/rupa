@@ -16,6 +16,7 @@ use rupa_sql::CachedSql;
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 use sqlx::{Arguments as _, Connection as _};
 
+use crate::composites::Composites;
 #[cfg(feature = "migrations")]
 use crate::migrations;
 use crate::rows::SqlxRows;
@@ -40,6 +41,7 @@ pub struct SqlxExecutor<DB: Backend> {
     pub(crate) gate: Gate,
     pub(crate) cursor_ids: CursorIds,
     pub(crate) open_cursor: OpenCursor,
+    pub(crate) composites: Composites,
     broken: AtomicBool,
     #[cfg(feature = "migrations")]
     pub(crate) migration: DB::Migration,
@@ -59,6 +61,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
             gate: Gate::new(),
             cursor_ids: CursorIds::default(),
             open_cursor: OpenCursor::default(),
+            composites: Composites::default(),
             broken: AtomicBool::new(false),
             #[cfg(feature = "migrations")]
             migration: DB::Migration::default(),
@@ -240,7 +243,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
         rendered: CachedSql,
         expect: Expect,
     ) -> Result<Outcome, SqlxError> {
-        let args = arguments::<DB>(&rendered.params)?;
+        let args = arguments::<DB>(conn, &self.composites, &rendered.params).await?;
         let result = if expect == Expect::Affected {
             DB::execute(conn, rendered.sql, args, rendered.keep)
                 .await
@@ -271,14 +274,20 @@ impl<DB: Backend> SqlxExecutor<DB> {
     }
 }
 
-/// `values` bound in order.
-pub(crate) fn arguments<DB: Backend>(values: &[Value]) -> Result<DB::Arguments, SqlxError> {
+/// `values` bound in order, once their composite types are checked on
+/// `conn`.
+pub(crate) async fn arguments<DB: Backend>(
+    conn: &mut DB::Connection,
+    composites: &Composites,
+    values: &[Value],
+) -> Result<DB::Arguments, SqlxError> {
     let mut args = DB::Arguments::default();
 
+    DB::resolve(conn, composites, values).await?;
     args.reserve(values.len(), 0);
 
     for value in values {
-        DB::bind(&mut args, value).map_err(sqlx::Error::Encode)?;
+        DB::bind(&mut args, value, composites).map_err(sqlx::Error::Encode)?;
     }
 
     Ok(args)

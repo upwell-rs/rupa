@@ -25,6 +25,7 @@ use sqlx::{Arguments as _, Row as _, TypeInfo as _, ValueRef as _};
 
 use crate::backend::BoxDynError;
 use crate::backend::sealed::Sealed;
+use crate::composites::Composites;
 use crate::rows::{driver, int};
 use crate::{Backend, SqlxError, SqlxExecutor, SqlxTx};
 
@@ -49,7 +50,7 @@ impl Backend for sqlx::Sqlite {
     const DRIVER: &'static str = "sqlx-sqlite";
     const SCHEMES: &'static [&'static str] = &["sqlite"];
 
-    fn bind(args: &mut SqliteArguments, value: &Value) -> Result<(), BoxDynError> {
+    fn bind(args: &mut SqliteArguments, value: &Value, _: &Composites) -> Result<(), BoxDynError> {
         match value {
             Value::Null(_) => args.add(None::<i64>),
             Value::Bool(v) => args.add(i64::from(*v)),

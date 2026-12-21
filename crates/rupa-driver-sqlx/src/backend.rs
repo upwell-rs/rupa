@@ -9,6 +9,7 @@ use rupa_core::{Dialect, RowError, SqlType, Value};
 use rupa_sql::Keep;
 
 use crate::SqlxError;
+use crate::composites::Composites;
 #[cfg(feature = "migrations")]
 use crate::migrations;
 
@@ -40,9 +41,28 @@ pub trait Backend: sqlx::Database + sqlx::database::HasStatementCache + sealed::
     /// URL schemes this database's [`SqlxDriver`](crate::SqlxDriver) accepts.
     const SCHEMES: &'static [&'static str];
 
-    /// Appends `value` to `args`.
+    /// Appends `value` to `args`. A composite value is written with the
+    /// fields `composites` has for its type.
     #[doc(hidden)]
-    fn bind(args: &mut Self::Arguments, value: &Value) -> Result<(), BoxDynError>;
+    fn bind(
+        args: &mut Self::Arguments,
+        value: &Value,
+        composites: &Composites,
+    ) -> Result<(), BoxDynError>;
+
+    /// Checks the composite types of `values` against `conn`'s database,
+    /// each once per connection, and records their fields in `composites`.
+    /// Only PostgreSQL has composite types.
+    #[doc(hidden)]
+    fn resolve<'c>(
+        conn: &'c mut Self::Connection,
+        composites: &'c Composites,
+        values: &'c [Value],
+    ) -> impl Future<Output = Result<(), sqlx::Error>> + Send + 'c {
+        let _ = (conn, composites, values);
+
+        std::future::ready(Ok(()))
+    }
 
     /// Reads column `index` of `row` (in range) as `want`.
     #[doc(hidden)]

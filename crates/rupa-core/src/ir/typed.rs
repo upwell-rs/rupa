@@ -2,7 +2,7 @@
 
 use super::ExprNode;
 use crate::custom::CustomType;
-use crate::value::{SqlType, Value};
+use crate::value::SqlType;
 
 impl ExprNode {
     /// `node`, marked as being of `ty` when `ty` is a type of one's own, so
@@ -16,13 +16,11 @@ impl ExprNode {
     }
 
     /// The type of one's own this operand is known to be of: a marked
-    /// operand, a label, or a cast to such a type.
+    /// operand, a label, a composite value, or a cast to such a type.
     pub fn custom_type(&self) -> Option<&'static CustomType> {
         match self {
             ExprNode::OfType(_, ty) | ExprNode::Cast(_, SqlType::Custom(ty)) => Some(ty),
-            ExprNode::Value(Value::Enum(label)) | ExprNode::Const(Value::Enum(label)) => {
-                Some(label.ty())
-            }
+            ExprNode::Value(value) | ExprNode::Const(value) => value.custom_type(),
             _ => None,
         }
     }

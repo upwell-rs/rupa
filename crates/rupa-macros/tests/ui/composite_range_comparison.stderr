@@ -1,0 +1,62 @@
+error[E0277]: `Point` values have no order every dialect shares
+  --> tests/ui/composite_range_comparison.rs:27:23
+   |
+27 |     let _ = Place::AT.lt(origin);
+   |                       ^^ unsatisfied trait bound
+   |
+help: the trait `Ordered` is not implemented for `Point`
+  --> tests/ui/composite_range_comparison.rs:9:1
+   |
+ 9 | struct Point {
+   | ^^^^^^^^^^^^
+   = note: range comparisons (`lt`, `le`, `gt`, `ge`) need an order every dialect shares; enum columns order by declaration on some engines and by text on others, and only PostgreSQL orders composite columns
+   = note: a scalar type of your own opts in with an empty `impl Ordered for ..` block
+   = help: the following other types implement trait `Ordered`:
+             String
+             Vec<u8>
+             [u8; N]
+             bool
+             f32
+             f64
+             i16
+             i32
+           and $N others
+note: required by a bound in `rupa::ExprOps::lt`
+  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+   |
+   | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
+...
+   |     fn lt<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
+   |     where
+   |         Base<Self::Ty>: Ordered,
+   |                         ^^^^^^^ required by this bound in `ExprOps::lt`
+
+error[E0277]: `min` and `max` do not take `Point`
+  --> tests/ui/composite_range_comparison.rs:28:23
+   |
+28 |     let _ = rupa::max(Place::AT);
+   |             --------- ^^^^^^^^^ unsatisfied trait bound
+   |             |
+   |             required by a bound introduced by this call
+   |
+help: the trait `MinMax` is not implemented for `Point`
+  --> tests/ui/composite_range_comparison.rs:9:1
+   |
+ 9 | struct Point {
+   | ^^^^^^^^^^^^
+   = note: they take integers, floats, text, decimals, and dates and times
+   = help: the following other types implement trait `MinMax`:
+             String
+             f32
+             f64
+             i16
+             i32
+             i64
+             rupa::VarChar<N>
+note: required by a bound in `rupa::max`
+  --> $WORKSPACE/crates/rupa-core/src/aggregate/mod.rs
+   |
+   | pub fn max<X>(x: X) -> Expr<Option<BaseOf<X>>, Of<X>>
+...
+   |     BaseOf<X>: MinMax,
+   |                ^^^^^^ required by this bound in `max`

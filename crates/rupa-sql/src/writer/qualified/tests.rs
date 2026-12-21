@@ -1,9 +1,11 @@
 use rupa_core::Value;
-use rupa_core::custom::{EnumLabel, TypeName};
+use rupa_core::custom::{CompositeField, CompositeValue, EnumLabel, TypeName};
 use rupa_core::dialect::{Dialect, MySql, Postgres, Sqlite};
+use rupa_core::ir::UnOp;
 use rupa_core::ir::{
     ColumnRef, FromClause, Select, Slot, Statement, Subquery, SubqueryKind, TableRef,
 };
+use rupa_core::schema::ColumnType;
 
 use super::*;
 use crate::{prepare, render};
@@ -221,4 +223,74 @@ fn other_comparisons_stay_bare() {
     for (case, filter, dialect, expected) in cases {
         assert_eq!(condition(filter, dialect), expected, "{case}");
     }
+}
+
+/// A composite type whose name needs quoting.
+static POINT: CustomType = CustomType::composite(
+    TypeName::new(Some("Geo Types"), "point", r#""Geo Types"."point""#),
+    &[
+        CompositeField::new("x", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
+        CompositeField::new("y", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
+    ],
+);
+
+/// `"at"` cast to [`POINT`].
+const CAST_AT: &str = r#"CAST("at" AS "Geo Types"."point")"#;
+
+fn point(x: i32, y: i32) -> ExprNode {
+    ExprNode::Value(Value::Composite(CompositeValue::new(
+        &POINT,
+        vec![Value::I32(x), Value::I32(y)],
+    )))
+}
+
+/// A composite value is cast too, a bound one and a slot: uncast,
+/// PostgreSQL would take it for an anonymous `record`.
+#[test]
+fn a_composite_value_is_cast_to_its_type() {
+    let cases = [
+        (
+            "eq",
+            binary(BinOp::Eq, marked("at", &POINT), point(1, 2)),
+            format!(r#"{CAST_AT} OPERATOR(pg_catalog.=) CAST($1 AS "Geo Types"."point")"#),
+        ),
+        (
+            "not_in",
+            among(marked("at", &POINT), vec![point(1, 2), point(3, 4)], true),
+            format!(
+                r#"({CAST_AT} OPERATOR(pg_catalog.<>) CAST($1 AS "Geo Types"."point") AND {CAST_AT} OPERATOR(pg_catalog.<>) CAST($2 AS "Geo Types"."point"))"#
+            ),
+        ),
+    ];
+    let slot = binary(BinOp::Eq, marked("at", &POINT), ExprNode::Param(Slot(0)));
+    let prepared = prepare(&select(vec![column("id")], slot), &Postgres).expect("prepares");
+
+    for (case, filter, expected) in cases {
+        assert_eq!(condition(filter, &Postgres), expected, "{case}");
+    }
+
+    assert!(
+        prepared.sql().ends_with(&format!(
+            r#"WHERE {CAST_AT} OPERATOR(pg_catalog.=) CAST($1 AS "Geo Types"."point")"#
+        )),
+        "{}",
+        prepared.sql()
+    );
+}
+
+/// `IS NULL` of a composite asks whether the value is `NULL`, not whether
+/// all its fields are, as PostgreSQL's own test would.
+#[test]
+fn a_composite_null_test_is_of_the_value() {
+    let test = |op| ExprNode::Unary(op, Box::new(marked("at", &POINT)));
+
+    assert_eq!(
+        condition(test(UnOp::IsNull), &Postgres),
+        r#""at" IS NOT DISTINCT FROM NULL"#
+    );
+    assert_eq!(
+        condition(test(UnOp::IsNotNull), &Postgres),
+        r#""at" IS DISTINCT FROM NULL"#
+    );
+    assert_eq!(condition(test(UnOp::IsNull), &MySql), "`at` IS NULL");
 }

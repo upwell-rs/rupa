@@ -324,3 +324,30 @@ fn a_full_page_carries_the_cursor_of_its_last_row() {
     assert_eq!(last.items, [Id(4), Id(5)]);
     assert_eq!(last.next, None);
 }
+
+/// A composite sorts only on PostgreSQL, so it is no cursor key: neither
+/// its type nor a value of it.
+#[test]
+fn a_composite_is_no_cursor_key() {
+    use crate::custom::{CompositeField, CompositeValue, CustomType, TypeName};
+    use crate::schema::ColumnType;
+
+    static POINT: CustomType = CustomType::composite(
+        TypeName::new(None, "point", r#""point""#),
+        &[CompositeField::new(
+            "x",
+            SqlType::I32,
+            ColumnType::from_sql(SqlType::I32),
+        )],
+    );
+    let value = Value::Composite(CompositeValue::new(&POINT, vec![Value::I32(1)]));
+
+    assert!(matches!(
+        codec::type_code(SqlType::Custom(&POINT)),
+        Err(CursorError::CompositeKey)
+    ));
+    assert!(matches!(
+        codec::encode(0, &[value]),
+        Err(CursorError::CompositeKey)
+    ));
+}

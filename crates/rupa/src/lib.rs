@@ -190,18 +190,19 @@ pub use rupa_core::subquery;
 pub use rupa_core::subquery::{exists, not_exists, scalar};
 pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{
-    BytesTooLong, CanDelete, CanGet, CanInsert, CanUpdateColumns, CastTarget, Column, Connection,
-    Cursor, CursorError, CursorPage, DynRepository, Dynamic, Entity, EnumValue, Execute, Expr,
-    ExprOps, Filter, FromRow, IdArg, Insertable, JoinFilter, Json, JsonKind, KeyError,
-    KeyReference, Keyed, LoadError, Model, ModelAggregate, ModelColumn, ModelSelect, NoKey, Order,
-    Page, Paged, PagedError, Query, Reference, Relation, Scalar, SqlType, Text, TooLong, UniqueKey,
-    UnknownLabel, Updatable, Upserted, Value, VarBinary, VarChar, bind, delete, excluded, get,
-    insert, json, raw, select, update,
+    BytesTooLong, CanDelete, CanGet, CanInsert, CanUpdateColumns, CastTarget, Column, Composite,
+    Connection, Cursor, CursorError, CursorPage, DynRepository, Dynamic, Entity, EnumValue,
+    Execute, Expr, ExprOps, FieldMismatch, Filter, FromRow, IdArg, Insertable, JoinFilter, Json,
+    JsonKind, KeyError, KeyReference, Keyed, LoadError, Model, ModelAggregate, ModelColumn,
+    ModelSelect, NoKey, Order, Page, Paged, PagedError, Query, Reference, Relation, Scalar,
+    SqlType, Text, TooLong, UniqueKey, UnknownLabel, Updatable, Upserted, Value, VarBinary,
+    VarChar, bind, delete, excluded, get, insert, json, raw, select, update,
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};
 pub use rupa_macros::{
-    Entity, EnumValue, Filter, Insertable, Model, Updatable, on, query, repository, table,
+    Composite, Entity, EnumValue, Filter, Insertable, Model, Updatable, on, query, repository,
+    table,
 };
 
 /// Blocking execution (feature `sync`): executors, transactions, pools and
@@ -289,7 +290,7 @@ pub mod prelude {
     pub use rupa_core::tx::TxOptions;
     pub use rupa_core::{Connection, DbConfig};
     pub use rupa_macros::{
-        Entity, EnumValue, Filter, Insertable, Model, Updatable, on, query, repository,
+        Composite, Entity, EnumValue, Filter, Insertable, Model, Updatable, on, query, repository,
     };
     #[cfg(feature = "migrations")]
     #[allow(

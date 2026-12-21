@@ -266,9 +266,9 @@ impl<DB: Backend> SqlxExecutor<DB> {
         &self,
         statement: Statement,
     ) -> Result<impl Stream<Item = Result<DB::Row, SqlxError>> + Send + '_, SqlxError> {
-        let conn = self.ready().await?;
+        let mut conn = self.ready().await?;
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let args = arguments::<DB>(&rendered.params)?;
+        let args = arguments::<DB>(&mut conn, &self.composites, &rendered.params).await?;
 
         Ok(DB::lazy(conn, rendered.sql, args, rendered.keep).map_err(|e| self.failed(e)))
     }
@@ -283,7 +283,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     ) -> Result<impl Stream<Item = Result<DB::Row, SqlxError>> + Send + '_, SqlxError> {
         let mut conn = self.ready().await?;
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let args = arguments::<DB>(&rendered.params)?;
+        let args = arguments::<DB>(&mut conn, &self.composites, &rendered.params).await?;
         let id = self.cursor_ids.next();
 
         DB::fetch_once(&mut conn, Arc::from(id.declare(&rendered.sql)), args)

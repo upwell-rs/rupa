@@ -232,6 +232,9 @@ pub enum CursorError {
     /// by declaration or by the label's text.
     #[error("an enum column cannot be a cursor's sort key; each database orders one differently")]
     EnumKey,
+    /// A sort key is a composite column, which only PostgreSQL orders.
+    #[error("a composite column cannot be a cursor's sort key; only PostgreSQL orders one")]
+    CompositeKey,
     /// The sort keys do not fix a unique key of every source (by holding
     /// it, or through a join condition) or, over groups, every grouping
     /// key, so a page boundary could fall between two rows that tie.

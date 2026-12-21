@@ -27,6 +27,7 @@ use sqlx::{Arguments as _, Row as _, TypeInfo as _, ValueRef as _};
 
 use crate::backend::BoxDynError;
 use crate::backend::sealed::Sealed;
+use crate::composites::Composites;
 use crate::rows::{driver, int};
 use crate::{Backend, SqlxError, SqlxExecutor, SqlxTx};
 
@@ -51,7 +52,7 @@ impl Backend for sqlx::MySql {
     const DRIVER: &'static str = "sqlx-mysql";
     const SCHEMES: &'static [&'static str] = &["mysql"];
 
-    fn bind(args: &mut MySqlArguments, value: &Value) -> Result<(), BoxDynError> {
+    fn bind(args: &mut MySqlArguments, value: &Value, _: &Composites) -> Result<(), BoxDynError> {
         match value {
             Value::Null(ty) => null(args, *ty),
             Value::Bool(v) => args.add(*v),

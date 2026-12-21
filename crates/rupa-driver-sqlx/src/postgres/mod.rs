@@ -10,6 +10,7 @@
 //! `postgresql:` URLs, with [`PostgresOptions`](rupa_core::config::PostgresOptions). TLS is configured in the URL
 //! (`?sslmode=require`) and needs a `tls-*` feature.
 
+mod composite;
 mod custom;
 #[cfg(feature = "pool")]
 mod pool;
@@ -20,6 +21,7 @@ use sqlx::{Arguments as _, Column as _, Row as _, TypeInfo as _};
 
 use crate::backend::BoxDynError;
 use crate::backend::sealed::Sealed;
+use crate::composites::Composites;
 use crate::rows::{driver, int};
 use crate::{Backend, SqlxError, SqlxExecutor, SqlxTx};
 
@@ -50,7 +52,11 @@ impl Backend for sqlx::Postgres {
     const DRIVER: &'static str = "sqlx-postgres";
     const SCHEMES: &'static [&'static str] = &["postgres", "postgresql"];
 
-    fn bind(args: &mut PgArguments, value: &Value) -> Result<(), BoxDynError> {
+    fn bind(
+        args: &mut PgArguments,
+        value: &Value,
+        composites: &Composites,
+    ) -> Result<(), BoxDynError> {
         match value {
             Value::Null(ty) => null(args, *ty),
             Value::Bool(v) => args.add(*v),
@@ -61,6 +67,7 @@ impl Backend for sqlx::Postgres {
             Value::F64(v) => args.add(*v),
             Value::Text(v) => args.add(v.as_str()),
             Value::Enum(v) => custom::bind(args, v.ty(), Some(v.as_str())),
+            Value::Composite(value) => args.add(composite::Record { value, composites }),
             Value::Bytes(v) => args.add(&v[..]),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(*v),
@@ -123,6 +130,13 @@ impl Backend for sqlx::Postgres {
                 get!(chrono::DateTime<chrono::Utc>).map_or(null, Value::TimestampTz)
             }
             SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
+            SqlType::Custom(ty) if ty.is_composite() => match get!(composite::Decoded) {
+                None => null,
+                Some(decoded) => composite::convert(ty, decoded).map_err(|e| match e.fields() {
+                    Some(fields) => RowError::fields(index, fields.clone()),
+                    None => RowError::read(index, want, e),
+                })?,
+            },
             SqlType::Custom(ty) => {
                 get!(custom::Label<'_>).map_or(null, |label| ty.read_text(label.text))
             }
@@ -131,6 +145,14 @@ impl Backend for sqlx::Postgres {
             #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
             other => return Err(RowError::not_enabled(other)),
         })
+    }
+
+    async fn resolve(
+        conn: &mut sqlx::PgConnection,
+        composites: &Composites,
+        values: &[Value],
+    ) -> Result<(), sqlx::Error> {
+        composite::resolve(conn, composites, values).await
     }
 
     crate::backend::sqlx_io!(sqlx::Postgres);

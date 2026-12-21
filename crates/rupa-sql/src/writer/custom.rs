@@ -14,6 +14,11 @@ pub(crate) fn unnamed(
 ) -> Result<&'static str, RenderError> {
     match ty.kind {
         CustomKind::Enum { .. } => Ok(text),
+        CustomKind::Composite { .. } => Err(RenderError::UnsupportedCast {
+            ty: SqlType::Custom(ty),
+            dialect,
+            reason: "only PostgreSQL has composite types",
+        }),
         _ => Err(RenderError::UnsupportedCast {
             ty: SqlType::Custom(ty),
             dialect,

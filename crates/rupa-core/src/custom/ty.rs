@@ -3,7 +3,8 @@
 use std::ptr;
 
 use super::EnumLabel;
-use crate::value::Value;
+use crate::schema::ColumnType;
+use crate::value::{SqlType, Value};
 
 /// A type of one's own: its name on PostgreSQL, if it has one there, and
 /// what it stores.
@@ -24,7 +25,8 @@ use crate::value::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CustomType {
     /// The PostgreSQL type. Without one, a PostgreSQL column of an enum is
-    /// text. MySQL and SQLite have no named types and ignore it.
+    /// text. MySQL and SQLite have no named types and ignore it. A composite
+    /// always has one.
     pub name: Option<TypeName>,
     /// What the type stores.
     pub kind: CustomKind,
@@ -39,6 +41,37 @@ pub enum CustomKind {
         /// The labels, in declaration order.
         labels: &'static [&'static str],
     },
+    /// A PostgreSQL composite type: named fields, each of which may be
+    /// `NULL`. Only PostgreSQL has them.
+    Composite {
+        /// The fields, in the order the type declares them.
+        fields: &'static [CompositeField],
+    },
+}
+
+/// A field of a composite [`CustomType`]: its name in the database and the
+/// type of its values.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CompositeField {
+    /// The field's name in the database.
+    pub name: &'static str,
+    /// The SQL type its values are bound and read as.
+    pub sql_type: SqlType,
+    /// The type a schema declares it with, which can carry a length or a
+    /// precision that [`sql_type`](Self::sql_type) has not.
+    pub column_type: ColumnType,
+}
+
+impl CompositeField {
+    /// The field `name`, of values of `sql_type`, declared as `column_type`.
+    pub const fn new(name: &'static str, sql_type: SqlType, column_type: ColumnType) -> Self {
+        Self {
+            name,
+            sql_type,
+            column_type,
+        }
+    }
 }
 
 impl CustomType {
@@ -47,6 +80,14 @@ impl CustomType {
         Self {
             name: None,
             kind: CustomKind::Enum { labels },
+        }
+    }
+
+    /// The PostgreSQL composite type `name`, of `fields` in their order.
+    pub const fn composite(name: TypeName, fields: &'static [CompositeField]) -> Self {
+        Self {
+            name: Some(name),
+            kind: CustomKind::Composite { fields },
         }
     }
 
@@ -62,19 +103,35 @@ impl CustomType {
     pub const fn labels(&self) -> &'static [&'static str] {
         match self.kind {
             CustomKind::Enum { labels } => labels,
+            CustomKind::Composite { .. } => &[],
         }
+    }
+
+    /// A composite's fields, in their order; none for another kind.
+    pub const fn fields(&self) -> &'static [CompositeField] {
+        match self.kind {
+            CustomKind::Composite { fields } => fields,
+            CustomKind::Enum { .. } => &[],
+        }
+    }
+
+    /// Whether this is a composite type, which only PostgreSQL has.
+    pub const fn is_composite(&self) -> bool {
+        matches!(self.kind, CustomKind::Composite { .. })
     }
 
     /// The value a driver read as `text` from a column of this type, without
     /// copying it. An enum's label is a [`Value::Enum`]. Text that is none of
     /// its labels stays text, and the field it is decoded into refuses it
-    /// with [`UnknownLabel`](super::UnknownLabel).
+    /// with [`UnknownLabel`](super::UnknownLabel). A composite is never
+    /// text, so the field refuses that text too.
     pub fn read_text(&'static self, text: &str) -> Value {
         match self.kind {
             CustomKind::Enum { .. } => match EnumLabel::find(self, text) {
                 Some(label) => Value::Enum(label),
                 None => Value::Text(text.to_owned()),
             },
+            CustomKind::Composite { .. } => Value::Text(text.to_owned()),
         }
     }
 
@@ -92,7 +149,11 @@ impl CustomType {
         };
         let (labels, others) = (self.labels(), other.labels());
 
-        if !names || labels.len() != others.len() {
+        if !names
+            || self.is_composite() != other.is_composite()
+            || labels.len() != others.len()
+            || !same_fields(self.fields(), other.fields())
+        {
             return false;
         }
 
@@ -108,6 +169,28 @@ impl CustomType {
 
         true
     }
+}
+
+/// Whether `fields` and `others` have the same names and types in the same
+/// order, usable in constants.
+const fn same_fields(fields: &[CompositeField], others: &[CompositeField]) -> bool {
+    let mut i = 0;
+
+    if fields.len() != others.len() {
+        return false;
+    }
+
+    while i < fields.len() {
+        let (field, other) = (&fields[i], &others[i]);
+
+        if !str_eq(field.name, other.name) || !field.sql_type.same(other.sql_type) {
+            return false;
+        }
+
+        i += 1;
+    }
+
+    true
 }
 
 /// The name of a PostgreSQL type, with the schema it is in if that is

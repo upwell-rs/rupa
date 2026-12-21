@@ -440,7 +440,8 @@ CREATE TABLE conformance.labels (
     CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
 "#,
-    include_str!("enum_fixture/postgres.sql")
+    include_str!("enum_fixture/postgres.sql"),
+    include_str!("composite_fixture/postgres.sql")
 );
 
 /// MySQL schema (the `conformance` database). A binary collation gives

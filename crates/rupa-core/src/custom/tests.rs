@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::schema::ColumnType;
 use crate::value::{SqlType, Value};
 
 /// A type of two labels.
@@ -105,4 +106,94 @@ fn text_that_is_no_label_stays_text() {
         Value::Enum(EnumLabel::new(&LIGHT, 0))
     );
     assert_eq!(LIGHT.read_text("blue"), Value::Text("blue".into()));
+}
+
+/// The name of the composite types below.
+const POINT_NAME: TypeName = TypeName::new(None, "point", r#""point""#);
+
+/// A composite of two integer fields.
+static POINT: CustomType = CustomType::composite(
+    POINT_NAME,
+    &[
+        CompositeField::new("x", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
+        CompositeField::new("y", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
+    ],
+);
+
+/// [`POINT`] with its fields swapped.
+static SWAPPED: CustomType = CustomType::composite(
+    POINT_NAME,
+    &[
+        CompositeField::new("y", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
+        CompositeField::new("x", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
+    ],
+);
+
+/// A composite is told apart by its name, its fields and their order.
+#[test]
+fn composites_differ_by_their_fields() {
+    let types: HashSet<CustomType> = [POINT, SWAPPED, LIGHT.named(POINT_NAME)].into();
+
+    assert_eq!(types.len(), 3);
+    assert!(POINT.is_composite());
+    assert_eq!(POINT.fields().len(), 2);
+    assert!(POINT.labels().is_empty());
+    assert!(LIGHT.fields().is_empty());
+}
+
+/// The database's fields pass when they are the declared ones in their
+/// order, and are named in the error otherwise.
+#[test]
+fn fields_are_checked_by_name_and_order() {
+    let cases: [&[&str]; 3] = [&["y", "x"], &["x"], &["x", "y", "z"]];
+
+    assert_eq!(FieldMismatch::check(&POINT, ["x", "y"]), Ok(()));
+
+    for database in cases {
+        let mismatch = FieldMismatch::check(&POINT, database.iter().copied())
+            .expect_err("other fields are refused");
+
+        assert_eq!(mismatch.database, database);
+        assert_eq!(mismatch.declared, ["x", "y"]);
+    }
+
+    assert_eq!(
+        FieldMismatch::check(&POINT, ["y", "x"])
+            .expect_err("swapped fields are refused")
+            .to_string(),
+        r#"the composite type "point" has the fields (y, x) in the database, but its Rust type declares (x, y)"#
+    );
+}
+
+/// Values of one type compare by their fields; a value of another type,
+/// even with the same fields, is another value.
+#[test]
+fn composite_values_compare_by_type_and_fields() {
+    let value = |ty, x| CompositeValue::new(ty, vec![Value::I32(x), Value::Null(SqlType::I32)]);
+
+    assert_eq!(value(&POINT, 1), value(&POINT, 1));
+    assert_ne!(value(&POINT, 1), value(&POINT, 2));
+    assert_ne!(value(&POINT, 1), value(&SWAPPED, 1));
+    assert_eq!(
+        Value::Composite(value(&POINT, 1)).sql_type(),
+        SqlType::Custom(&POINT)
+    );
+}
+
+#[test]
+#[should_panic(expected = "one value per field")]
+fn a_composite_value_has_a_value_per_field() {
+    let _ = CompositeValue::new(&POINT, vec![Value::I32(1)]);
+}
+
+/// Fields are decoded in order, and running out of them is an error.
+#[test]
+fn fields_are_decoded_in_order() {
+    let mut fields =
+        CompositeValue::new(&POINT, vec![Value::I32(1), Value::Null(SqlType::I32)]).into_fields();
+    let x: Option<i32> = fields.next_field().expect("x decodes");
+    let y: Option<i32> = fields.next_field().expect("y decodes");
+
+    assert_eq!((x, y), (Some(1), None));
+    assert!(fields.next_field::<Option<i32>>().is_err());
 }

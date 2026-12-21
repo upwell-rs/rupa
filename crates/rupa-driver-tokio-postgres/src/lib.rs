@@ -60,9 +60,11 @@
 
 #![warn(missing_docs)]
 
+mod composite;
 #[doc(hidden)]
 pub mod cursor;
 mod custom;
+mod decode;
 #[cfg(feature = "dynamic")]
 mod driver;
 #[cfg(feature = "async")]

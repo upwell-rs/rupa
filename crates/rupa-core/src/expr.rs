@@ -422,19 +422,14 @@ pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
         Expr::from_node(C::cast_node(self.into_expr_node()))
     }
 
-    /// `self IS NULL`.
+    /// `self IS NULL`. A composite is `NULL` itself, not when all its
+    /// fields are.
     fn is_null(self) -> Expr<bool, Self::Scope> {
-        Expr::from_node(ExprNode::Unary(
-            UnOp::IsNull,
-            Box::new(self.into_expr_node()),
-        ))
+        Expr::from_node(ExprNode::Unary(UnOp::IsNull, Box::new(operand(self))))
     }
-    /// `self IS NOT NULL`.
+    /// `self IS NOT NULL`. A composite with `NULL` fields is not `NULL`.
     fn is_not_null(self) -> Expr<bool, Self::Scope> {
-        Expr::from_node(ExprNode::Unary(
-            UnOp::IsNotNull,
-            Box::new(self.into_expr_node()),
-        ))
+        Expr::from_node(ExprNode::Unary(UnOp::IsNotNull, Box::new(operand(self))))
     }
 
     /// Ascending order (`NULL`s last), over this operand's scope.

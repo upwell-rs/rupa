@@ -113,7 +113,9 @@ pub mod __macro_support {
         CursorRows, FixedColumn, GroupKey, JoinShape, RelationEdge, RelationKey, Side,
         SourceColumn, SourceKeys, cursor_unique, fixed_width, unique_order,
     };
-    pub use crate::custom::{CustomType, EnumLabel, EnumValue, TypeName};
+    pub use crate::custom::{
+        Composite, CompositeField, CompositeValue, CustomType, EnumLabel, EnumValue, TypeName,
+    };
     pub use crate::dialect::{
         Capability, CapabilityMarker, Dialect, DslAvailable, DynDialect, Supports, caps,
     };
@@ -192,7 +194,10 @@ pub use config::{DbConfig, PoolConfig};
 pub use connection::PortalConnection;
 pub use connection::{Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd};
 pub use cursor::{Cursor, CursorError, CursorPage};
-pub use custom::{CustomKind, CustomType, EnumLabel, EnumValue, TypeName, UnknownLabel};
+pub use custom::{
+    Composite, CompositeField, CompositeValue, CustomKind, CustomType, EnumLabel, EnumValue,
+    FieldMismatch, TypeName, UnknownLabel,
+};
 #[cfg(feature = "decimal")]
 pub use decimal::{Decimal, DecimalError};
 pub use dialect::{
@@ -249,9 +254,9 @@ pub use varchar::{TooLong, VarChar};
 pub mod prelude {
     pub use crate::exec::Execute as _;
     pub use crate::{
-        Column, Cursor, CursorPage, Entity, EnumValue, Expr, ExprOps, Filter, FromRow, Insertable,
-        IntoExpr, Json, JsonKind, Model, Page, Paged, Query, Relation, Scalar, Updatable, Upserted,
-        avg, bind, count, count_all, count_distinct, delete, excluded, exists, get, insert, max,
-        min, not_exists, raw, scalar, select, sum, update,
+        Column, Composite, Cursor, CursorPage, Entity, EnumValue, Expr, ExprOps, Filter, FromRow,
+        Insertable, IntoExpr, Json, JsonKind, Model, Page, Paged, Query, Relation, Scalar,
+        Updatable, Upserted, avg, bind, count, count_all, count_distinct, delete, excluded, exists,
+        get, insert, max, min, not_exists, raw, scalar, select, sum, update,
     };
 }

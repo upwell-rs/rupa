@@ -84,6 +84,8 @@
 )]
 
 mod backend;
+#[doc(hidden)]
+pub mod composites;
 #[cfg(feature = "dynamic")]
 mod driver;
 mod error;

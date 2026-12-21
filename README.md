@@ -26,12 +26,17 @@ struct User {
     email: String,
     nickname: Option<String>,
     role: Role,                         // an enum type, `ENUM(..)` or text
+    address: Option<Address>,           // a PostgreSQL composite type
     #[column(json)] prefs: Prefs,       // Serialize + Deserialize; or `prefs: Json<Prefs>`
 }
 
 #[derive(EnumValue)]                    // an enum column: stores 'admin' or 'member'
 #[enum_value(name = "user_role", rename_all = "lowercase")]
 enum Role { Admin, Member }
+
+#[derive(Composite)]                    // a composite column, PostgreSQL only
+#[composite(name = "address")]
+struct Address { street: Option<String>, city: Option<String> }
 
 #[derive(Insertable)]                   // a write shape: what an insert sets
 #[insertable(entity = User)]
