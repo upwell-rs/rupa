@@ -17,10 +17,13 @@ migrations = [
     "rupa/sync",
     "rupa/async",
     "dep:pollster",
+    "dep:rupa-migrate",
 ]
 
 [dependencies]
 rupa = { path = "../rupa", features = ["sync", "dynamic", "decimal"] }
+# Turns `schema` on for `rupa::migrate`.
+rupa-migrate = { workspace = true, features = ["schema"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true

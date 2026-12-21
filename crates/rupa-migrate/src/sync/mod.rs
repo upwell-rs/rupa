@@ -396,3 +396,6 @@ impl<M: MigrationInfo> Revert for Catalog<'_, M> {
 }
 
 mode!(sync);
+
+#[cfg(feature = "schema")]
+crate::database::read::read!(sync);

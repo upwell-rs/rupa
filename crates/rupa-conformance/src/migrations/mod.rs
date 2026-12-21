@@ -151,6 +151,12 @@ macro_rules! all_cases {
                 case_decimal_columns_apply_and_round_trip_on_every_dialect,
                 case_a_decimal_too_wide_for_sqlite_fails_typed_before_acquisition,
             ],
+            read_schema: [
+                case_an_empty_database_has_an_empty_schema,
+                case_everything_a_database_declares_is_read,
+                case_reading_leaves_the_history_tables_out,
+                case_a_not_null_that_was_never_checked_does_not_count,
+            ],
             timeouts: [
                 case_session_timeouts_bound_the_run_and_are_restored,
                 case_a_lock_wait_timeout_fails_the_attempt,

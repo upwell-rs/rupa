@@ -1,0 +1,31 @@
+table people
+  id `INTEGER` Known(BigInt) not null Identity
+  org `INT` Known(BigInt) not null
+  Name `VARCHAR(40)` Known(VarChar(40)) not null
+  amount `INTEGER` Known(BigInt) not null Default
+  doubled `INTEGER` Known(BigInt) Computed
+  tripled `INTEGER` Known(BigInt) Computed
+  empty `TEXT` Known(Text)
+  price `MONEY` Unknown
+  untyped `` Unknown
+  primary ["id"]
+  unique None ["Name", "org"]
+  unique None ["id", "amount"]
+  index people_amount [Column("amount"), Column("id")]
+  unique index people_lower [Expression("lower(\"Name\") COLLATE NOCASE"), Column("org"), Expression("substr(\"Name\", 1, 2)")] where amount > 0
+table tags
+  name `TEXT` Known(Text) not null
+  primary ["name"]
+table teams
+  org `INT` Known(BigInt) not null
+  code `TEXT` Known(Text) not null
+  primary ["org", "code"]
+table visits
+  visitor `INTEGER` Known(BigInt)
+  team_org `INT` Known(BigInt)
+  team_code `TEXT` Known(Text)
+  lost `INTEGER` Known(BigInt)
+  primary []
+  foreign None ["visitor"] -> people ["id"] delete Cascade update Restrict
+  foreign None ["lost"] -> missing [] delete NoAction update NoAction
+  foreign None ["team_org", "team_code"] -> teams ["org", "code"] delete SetNull update SetDefault

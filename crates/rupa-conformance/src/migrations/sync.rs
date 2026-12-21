@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use rupa::migrate::Catalog;
 use rupa::migrate::commands::{self, Command, Outcome};
-use rupa::migrate::sync::{Adopt, Apply, Inspect, Migration, Recover, Revert, Session};
+use rupa::migrate::sync::{
+    Adopt, Apply, Inspect, Migration, Recover, Revert, Session, read_schema,
+};
 use rupa::sync::Executor as Connection;
 
 pub use super::Target;
@@ -79,6 +81,8 @@ mod members;
 mod nontransactional;
 #[path = "cases/ordering.rs"]
 mod ordering;
+#[path = "cases/read_schema.rs"]
+mod read_schema;
 #[path = "cases/recovery.rs"]
 mod recovery;
 #[path = "cases/renames.rs"]

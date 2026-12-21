@@ -1,0 +1,49 @@
+type empty_enum
+  enum []
+type mood -- How it feels
+  enum ["sad", "it's, ok", "calm", "happy"]
+type positive
+  positive `integer` Known(Int) not null Default
+type rupa_other.address
+  street `text` Known(Text)
+  zip `character varying(10)` Known(VarChar(10))
+  moods `mood[]` Array(Named { schema: None, name: "mood" })
+  level `rupa_other.level` Named { schema: Some("rupa_other"), name: "level" }
+type rupa_other.level
+  enum ["low", "high"]
+type rupa_other.small_positive
+  small_positive `positive` Named { schema: None, name: "positive" } Default
+table parts
+  id `integer` Known(Int) not null
+  primary ["id"]
+table parts_low
+  id `integer` Known(Int) not null
+  primary ["id"]
+table people -- Everyone
+  org `integer` Known(Int) not null
+  id `bigint` Known(BigInt) not null Identity
+  Name `character varying(40)` Known(VarChar(40)) not null -- What they're called
+  amount `numeric(10,2)` Known(Decimal { precision: 10, scale: 2 }) not null Default
+  doubled `numeric(12,2)` Known(Decimal { precision: 12, scale: 2 }) Computed
+  feeling `mood` Named { schema: None, name: "mood" } Default
+  feelings `mood[]` Array(Named { schema: None, name: "mood" })
+  home `rupa_other.address` Named { schema: Some("rupa_other"), name: "address" }
+  level `rupa_other.level` Named { schema: Some("rupa_other"), name: "level" }
+  age `positive` Named { schema: None, name: "positive" } not null Default
+  weight `rupa_other.small_positive` Named { schema: Some("rupa_other"), name: "small_positive" } not null
+  ticket `integer` Known(Int) not null Default
+  empty `text` Known(Text)
+  grid `integer[]` Array(Known(Int))
+  spread `span` Unknown
+  big `numeric(30,2)` Unknown
+  primary ["org", "id"]
+  unique Some("people_name") ["Name", "org"]
+  index people_amount [Column("amount")]
+  unique index people_lower [Expression("lower(\"Name\"::text)"), Column("org")] where amount > 0::numeric
+table rupa_other.visits
+  visitor `bigint` Known(BigInt)
+  visitor_org `integer` Known(Int)
+  part `integer` Known(Int) Default
+  primary []
+  foreign Some("visits_part") ["part"] -> parts ["id"] delete SetDefault update SetNull
+  foreign Some("visits_person") ["visitor_org", "visitor"] -> people ["org", "id"] delete Cascade update Restrict
