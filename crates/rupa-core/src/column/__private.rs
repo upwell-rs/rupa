@@ -1,80 +1,77 @@
-//! Compile-time codec selection for `#[derive(Entity)]`, plus checks used by
-//! the write-shape derives.
+//! What `#[derive(Entity)]` and `table!` write for a field's column, plus
+//! checks used by the write-shape derives.
 //!
-//! For each field type `T` the derive evaluates, in a constant:
-//! 1. `<ScalarSelect<T>>::ENCODING`: `Some` when `T: ScalarColumn`;
-//! 2. `<NullableJsonSelect<T>>::ENCODING`: `Some` when `T = Option<U>` with
-//!    `U: JsonColumn` (`None` is SQL `NULL`, not JSON `null`);
-//! 3. `<JsonSelect<T>>::ENCODING`: `Some` when `T: JsonColumn`;
-//!
-//! and [`select_encoding`] takes the first `Some`. Each selector has an inherent
-//! constant that only exists when its bound holds; otherwise path resolution
-//! falls back to the `None` of a blanket trait impl. That only decides for
-//! concrete types, which is why the derive rejects generic entities.
+//! A field is stored as its type says ([`TypedField`]), unless it is marked
+//! `#[column(scalar)]` or `#[column(json)]`. [`JsonField`] gives the encoding
+//! of the latter, in which an `Option`'s `None` is SQL `NULL`. Both are read in
+//! constants that need a concrete type, which is why the derive rejects
+//! generic entities.
 
 use std::borrow::Cow;
 
 use super::*;
 use crate::key::{IdArg, KeyError, KeyWriter};
 
-/// Picks the scalar encoding of `T`, if it has one.
-pub struct ScalarSelect<T>(PhantomData<fn() -> T>);
+/// How a field of type `Self` without an attribute is stored: as the type
+/// says.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a column type",
+    label = "not a column type",
+    note = "to store it as a JSON document, make the field a `Json<{Self}>`, or mark it `#[column(json)]`",
+    note = "to store it as a value of its own, implement `ScalarColumn` for it"
+)]
+pub trait TypedField: Sized {
+    /// Whether the field is a JSON column.
+    const JSON: bool;
 
-/// Picks the nullable JSON encoding of `T`, if it has one.
-pub struct NullableJsonSelect<T>(PhantomData<fn() -> T>);
-
-/// Picks the JSON encoding of `T`, if it has one.
-pub struct JsonSelect<T>(PhantomData<fn() -> T>);
-
-/// The fallback of every selector: no encoding.
-pub trait NoEncoding<T> {
-    /// The selector's bound does not hold.
-    const ENCODING: Option<Encoding<T>> = None;
+    /// The field's encoding, of the same kind.
+    const ENCODING: Encoding<Self>;
 }
 
-impl<T> NoEncoding<T> for ScalarSelect<T> {}
-
-impl<T> NoEncoding<T> for NullableJsonSelect<T> {}
-
-impl<T> NoEncoding<T> for JsonSelect<T> {}
-
-impl<T: ScalarColumn> ScalarSelect<T> {
-    /// `T` is a scalar column.
-    pub const ENCODING: Option<Encoding<T>> = Some(Encoding::of::<ScalarCodec<T>>());
+impl<T: ScalarColumn> TypedField for T {
+    const JSON: bool = matches!(T::KIND, StorageKind::Json);
+    const ENCODING: Encoding<Self> = Encoding {
+        kind: T::KIND,
+        ..Encoding::of::<ScalarCodec<T>>()
+    };
 }
 
-impl<U: JsonColumn> NullableJsonSelect<Option<U>> {
-    /// `Option<U>` of a JSON type.
-    pub const ENCODING: Option<Encoding<Option<U>>> = Some(Encoding::of::<NullableJsonCodec<U>>());
+/// Tells whether `T` is an `Option`, also behind a type alias, which the
+/// derive can't see: `<IsOption<T>>::ANSWER` is the inherent constant when it
+/// is, and otherwise that of [`NotOption`].
+pub struct IsOption<T>(PhantomData<fn() -> T>);
+
+/// The answer of [`IsOption`] for a type that isn't an `Option`.
+pub trait NotOption {
+    /// `T` is not an `Option`.
+    const ANSWER: bool = false;
 }
 
-impl<T: JsonColumn> JsonSelect<T> {
-    /// `T` is a JSON document.
-    pub const ENCODING: Option<Encoding<T>> = Some(Encoding::of::<JsonCodec<T>>());
+impl<T> NotOption for IsOption<T> {}
+
+impl<T> IsOption<Option<T>> {
+    /// `T` is an `Option`.
+    pub const ANSWER: bool = true;
 }
 
-/// The first available encoding, in selector order, or `None` when the type
-/// can be stored neither way.
-pub const fn select_encoding<T>(
-    scalar: Option<Encoding<T>>,
-    nullable_json: Option<Encoding<T>>,
-    json: Option<Encoding<T>>,
-) -> Option<Encoding<T>> {
-    match (scalar, nullable_json, json) {
-        (Some(encoding), _, _) | (None, Some(encoding), _) | (None, None, Some(encoding)) => {
-            Some(encoding)
-        }
-        (None, None, None) => None,
-    }
+/// The encoding of a `#[column(json)]` field of type `Self`, where `NULLABLE`
+/// is whether `Self` is an `Option`, whose `None` is then SQL `NULL`.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be stored in a JSON column",
+    label = "not a type serde can write and read",
+    note = "a `#[column(json)]` field's type must implement `Serialize + DeserializeOwned`"
+)]
+pub trait JsonField<const NULLABLE: bool>: Sized {
+    /// The field's encoding.
+    const ENCODING: Encoding<Self>;
 }
 
-/// Whether the selected encoding stores JSON; `false` when none was selected,
-/// so only the handle's value reports the unstorable type.
-pub const fn is_json_encoding<T>(encoding: Option<Encoding<T>>) -> bool {
-    match encoding {
-        Some(encoding) => encoding.is_json(),
-        None => false,
-    }
+impl<T: JsonColumn> JsonField<false> for T {
+    const ENCODING: Encoding<Self> = Encoding::of::<JsonCodec<T>>();
+}
+
+impl<T: JsonColumn> JsonField<true> for Option<T> {
+    const ENCODING: Encoding<Self> = Encoding::of::<NullableJsonCodec<T>>();
 }
 
 /// Whether `fields` are the entity's primary key fields, all of them and in

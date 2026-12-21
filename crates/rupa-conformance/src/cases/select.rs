@@ -260,7 +260,7 @@ pub async fn case_nullable_json<E: Executor>(e: &E) {
     assert_eq!(ids(e, Item::EXTRA.is_not_null()).await, Vec::<i64>::new());
 }
 
-/// `Json<T>` documents round-trip as scalar columns: `Option<Json<T>>`
+/// `Json<T>` documents round-trip as JSON columns: `Option<Json<T>>`
 /// stores `None` as SQL `NULL`, `Json<Option<T>>` stores it as JSON `null`,
 /// and an update replaces the document.
 pub async fn case_typed_json_round_trips<E: Executor>(e: &E) {

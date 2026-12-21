@@ -53,14 +53,15 @@ impl<T: JsonColumn> IndexableWith<Paths> for Json<T> {}
 
 impl<T: JsonColumn> IndexableWith<Paths> for Option<Json<T>> {}
 
+/// A table with an id and [`Json`] columns, one of them nullable.
 struct Typed;
 
 impl Typed {
     const ID: Column<Typed, i64, Scalar> = Column::scalar_in(<Typed as Relation>::TABLE, "id");
-    const DOC: Column<Typed, Json<Vec<String>>, Scalar> =
-        Column::scalar_in(<Typed as Relation>::TABLE, "doc");
-    const PREVIOUS: Column<Typed, Option<Json<Vec<String>>>, Scalar> =
-        Column::scalar_in(<Typed as Relation>::TABLE, "previous");
+    const DOC: Column<Typed, Json<Vec<String>>, JsonKind> =
+        Column::json_in(<Typed as Relation>::TABLE, "doc");
+    const PREVIOUS: Column<Typed, Option<Json<Vec<String>>>, JsonKind> =
+        Column::nullable_json_in(<Typed as Relation>::TABLE, "previous");
 }
 
 impl Relation for Typed {

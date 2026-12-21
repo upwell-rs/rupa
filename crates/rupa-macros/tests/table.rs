@@ -27,7 +27,9 @@ struct AccountEntity {
     owner_id: i64,
     nick: Option<VarChar<64>>,
     email: String,
+    #[column(json)]
     prefs: Prefs,
+    #[column(json)]
     old_prefs: Option<Prefs>,
 }
 
@@ -40,7 +42,9 @@ rupa::table!(
         owner_id: i64,
         nick: Option<VarChar<64>>,
         email: String,
+        #[column(json)]
         prefs: Prefs,
+        #[column(json)]
         old_prefs: Option<Prefs>,
     }
 );

@@ -93,8 +93,8 @@ pub mod __macro_support {
     };
     pub use crate::column::ReadAs;
     pub use crate::column::{
-        Column, ColumnMeta, Encoding, Generated, JsonCodec, JsonKind, Kinded, NullableJsonCodec,
-        Reference, Scalar, ScalarCodec, StorageKind, Stored,
+        Column, ColumnMeta, Encoding, Generated, JsonKind, Kinded, Reference, Scalar, ScalarCodec,
+        StorageKind, Stored,
     };
     #[cfg(feature = "async")]
     pub use crate::connection::PortalConnection;

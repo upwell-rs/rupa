@@ -20,6 +20,7 @@ pub struct User {
     #[id]
     id: i64,
     email: String,
+    #[column(json)]
     prefs: Prefs,
 }
 

@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use crate::capability::{CanUpdateColumns, RowKey, Updatable, shape_key};
-use crate::column::{Column, Scalar, SetValue};
+use crate::column::{Column, Holds, SetValue};
 use crate::entity::Relation;
 use crate::expr::IntoExpr;
 use crate::ir::{ExprNode, Statement, Update};
@@ -112,12 +112,12 @@ impl<E: Relation> UpdateBuilder<E> {
         self
     }
 
-    /// Sets a scalar column of `E` to an expression over the columns of
-    /// `E`, e.g. another column. Requires the table's `update_columns`
+    /// Sets a scalar or `Json<T>` column of `E` to an expression over the
+    /// columns of `E`, e.g. another column. Requires the table's `update_columns`
     /// capability ([`CanUpdateColumns`]).
-    pub fn set_expr<T: ScalarColumn>(
+    pub fn set_expr<T: ScalarColumn, K: Holds<T>>(
         mut self,
-        column: Column<E, T, Scalar>,
+        column: Column<E, T, K>,
         expr: impl IntoExpr<T::Base, Scope: Within<E>>,
     ) -> Self
     where

@@ -5,7 +5,7 @@ use rupa::dsl::{self, Dialect, DslError, Expr};
 use rupa::DatabaseError;
 #[derive(Debug, Entity)]
 #[entity(table = "t")]
-pub struct User { #[id] id: i64, email: String, prefs: serde_json::Value }
+pub struct User { #[id] id: i64, email: String, #[column(json)] prefs: serde_json::Value }
 
 #[dsl::function]
 async fn f(a: Expr<String>) -> Expr<bool> { todo!() }

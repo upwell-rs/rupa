@@ -12,6 +12,9 @@ help: the following other types implement trait `JsonIndexKind`
   | impl JsonIndexKind for BTree {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `BTree`
   |
+  | impl JsonIndexKind for Hash {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa_core::schema::Hash`
+  |
   | impl JsonIndexKind for Gin {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `Gin`
   = note: required for `JsonKind` to implement `IndexableColumn<Gist, Prefs>`

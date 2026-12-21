@@ -1,4 +1,4 @@
-//! Typed JSON documents stored as a scalar column.
+//! Typed JSON documents.
 
 use std::ops::{Deref, DerefMut};
 
@@ -6,21 +6,23 @@ use serde::de::{Deserialize, Deserializer};
 use serde::{Serialize, Serializer};
 
 use super::{ScalarColumn, SqlType, Value};
-use crate::column::JsonColumn;
+use crate::column::{JsonColumn, StorageKind};
 use crate::error::DecodeError;
 
-/// A JSON document of type `T`, stored as a scalar column of type
+/// A JSON document of type `T`, stored as a column of type
 /// [`ColumnType::Json`](crate::schema::ColumnType::Json): `JSONB` on
 /// PostgreSQL, `JSON` on MySQL and `TEXT` on SQLite.
 ///
-/// A plain serde field type is already stored as a JSON column, inferred by
-/// `#[derive(Entity)]`. `Json<T>` states it in the type instead, so it also
-/// works where a [`ScalarColumn`] is expected: a literal table
-/// (`schema::column::<Json<Prefs>>("prefs")`), a bound value or an
-/// expression result. `Option<Json<T>>` stores `None` as SQL `NULL` and
-/// `Json<Option<T>>` stores it as JSON `null`. Its column takes `Gin` and
-/// PostgreSQL's `JsonbPathOps` class (`rupa_migrate::postgres`); JSON path
-/// access needs a plain serde field.
+/// A field says that it is a JSON column in one of two ways: its type is
+/// `Json<T>`, or it is a `T` marked `#[column(json)]`. Both make the same
+/// column, with the same JSON paths, indexes and operator classes, such as
+/// `Gin` and PostgreSQL's `JsonbPathOps` (`rupa_migrate::postgres`).
+/// `Option<Json<T>>` stores `None` as SQL `NULL` and `Json<Option<T>>`
+/// stores it as JSON `null`.
+///
+/// `Json<T>` also works where a [`ScalarColumn`] is expected: a literal
+/// table (`schema::column::<Json<Prefs>>("prefs")`), a bound value or an
+/// expression result.
 ///
 /// It is not [`Comparable`](super::Comparable): each dialect compares a
 /// document differently (`jsonb` equality, bytes, serialized text), so its
@@ -72,6 +74,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Json<T> {
 impl<T: JsonColumn> ScalarColumn for Json<T> {
     type Base = Self;
     const SQL_TYPE: SqlType = SqlType::Json;
+    const KIND: StorageKind = StorageKind::Json;
 
     fn to_value(&self) -> Value {
         // Serialization into `serde_json::Value` fails only for maps with

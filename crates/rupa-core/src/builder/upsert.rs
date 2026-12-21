@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 
 use super::InsertRows;
 use crate::capability::{CanUpdateColumns, Insertable};
-use crate::column::{Column, Scalar};
+use crate::column::{Column, Holds};
 use crate::entity::{Entity, Relation};
 use crate::expr::{Expr, IntoExpr};
 use crate::ir::{
@@ -71,7 +71,7 @@ column_set_tuples!(A, B, C, D, F, G, H, I);
 /// PostgreSQL and SQLite, the inserted row's alias in MySQL. Only valid in
 /// [`OnConflictBuilder::do_update_set`], and only for a column the insert
 /// sets.
-pub fn excluded<E, T: ScalarColumn>(column: Column<E, T, Scalar>) -> Expr<T, E> {
+pub fn excluded<E, T: ScalarColumn, K: Holds<T>>(column: Column<E, T, K>) -> Expr<T, E> {
     Expr::from_node(ExprNode::Excluded(column.name()))
 }
 
@@ -84,7 +84,7 @@ pub struct Assignment<E> {
     _e: PhantomData<fn() -> E>,
 }
 
-impl<E, T: ScalarColumn> Column<E, T, Scalar> {
+impl<E, T: ScalarColumn, K: Holds<T>> Column<E, T, K> {
     /// Assigns `value` to this column in an upsert's update: another column
     /// of `E`, [`excluded`] or a bound value.
     pub fn to(self, value: impl IntoExpr<T::Base, Scope: Within<E>>) -> Assignment<E> {

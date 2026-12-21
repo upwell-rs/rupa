@@ -40,7 +40,8 @@ struct User {
     active: bool,
     #[column(name = "created")]
     created_at: DateTime<Utc>,
-    prefs: Prefs, // not a scalar, but Serialize + Deserialize: a JSON column
+    #[column(json)] // any Serialize + Deserialize type; `prefs: Json<Prefs>` is the same column
+    prefs: Prefs,
 }
 
 /// Typed insert input: everything a new user needs, and no id.

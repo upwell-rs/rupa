@@ -3,6 +3,7 @@ mod comments;
 mod constraints;
 mod down;
 mod expressions;
+mod json_columns;
 mod keys;
 mod lowering;
 mod native;

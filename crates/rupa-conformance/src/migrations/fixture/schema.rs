@@ -33,6 +33,7 @@ pub struct Post {
     pub title: String,
     pub body: Option<String>,
     pub slug: Option<VarChar<64>>,
+    #[column(json)]
     pub meta: Option<Meta>,
 }
 

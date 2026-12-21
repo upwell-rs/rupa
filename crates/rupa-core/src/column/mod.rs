@@ -1,15 +1,16 @@
 //! Column kinds, codecs and typed column handles.
 //!
 //! A column's kind (scalar or JSON) is part of its handle's type:
-//! `Column<User, Prefs, Json>`. JSON-only operations bound on `K: IsJson`, so
+//! `Column<User, Prefs, JsonKind>`. JSON-only operations bound on `K: IsJson`, so
 //! using them on a scalar column fails to compile.
 //!
 //! Hand-written entities construct handles with [`Column::scalar`] /
 //! [`Column::json`] / [`Column::nullable_json`], which check that the field type
 //! can be stored that way. `#[derive(Entity)]` emits one handle constant per
-//! field (`User::EMAIL`) and infers its kind at compile time: scalar for
-//! [`ScalarColumn`] types, nullable JSON for `Option<U>` of a serde type, JSON
-//! for any other serde type (see `__private`).
+//! field (`User::EMAIL`). The field's type says its kind
+//! ([`ScalarColumn::KIND`]): JSON for [`Json<T>`](crate::Json) and an
+//! `Option` of it, scalar for every other column type. A field marked
+//! `#[column(json)]` is a JSON column of any type serde can round-trip.
 
 use std::marker::PhantomData;
 
@@ -19,7 +20,7 @@ use serde::de::DeserializeOwned;
 use crate::error::DecodeError;
 use crate::ir::TableRef;
 use crate::schema::ColumnType;
-use crate::value::{ScalarColumn, SqlType, Value, ValueRef};
+use crate::value::{Json, ScalarColumn, SqlType, Value, ValueRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 /// How a column is stored.
@@ -126,8 +127,8 @@ impl ColumnMeta {
 }
 
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` cannot be stored in a column",
-    note = "a column type must implement `ScalarColumn` (scalar column) or `Serialize + DeserializeOwned` (JSON column)"
+    message = "`{Self}` cannot be stored in a JSON column",
+    note = "a JSON column's type must implement `Serialize + DeserializeOwned`"
 )]
 /// Types that can be stored as a JSON column: anything serde can
 /// round-trip.
@@ -143,8 +144,9 @@ pub struct Scalar;
 pub struct JsonKind;
 
 /// Selects a type-level kind from a constant, so `#[derive(Entity)]` can name
-/// the kind it inferred at compile time: `<Stored<false> as Kinded>::Kind` is
-/// [`Scalar`], `<Stored<true> as Kinded>::Kind` is [`JsonKind`].
+/// the kind of a field's type ([`ScalarColumn::KIND`]):
+/// `<Stored<false> as Kinded>::Kind` is [`Scalar`],
+/// `<Stored<true> as Kinded>::Kind` is [`JsonKind`].
 #[derive(Debug, Clone, Copy)]
 pub struct Stored<const JSON: bool>;
 
@@ -184,6 +186,23 @@ impl KindMarker for JsonKind {
 /// containment).
 pub trait IsJson {}
 impl IsJson for JsonKind {}
+
+/// Implemented by the column kinds that hold a `T` as the SQL value `T`
+/// itself, so an expression of type `T` can be written to such a column and
+/// read from it: [`Scalar`] for every scalar type, [`JsonKind`] for
+/// [`Json<T>`](Json) and an `Option` of it.
+#[diagnostic::on_unimplemented(
+    message = "a `{T}` column of kind `{Self}` has no expressions of its own type",
+    label = "not a column of an expression type",
+    note = "a JSON column takes and gives expressions when its field's type is `Json<{T}>`"
+)]
+pub trait Holds<T> {}
+
+impl<T: ScalarColumn> Holds<T> for Scalar {}
+
+impl<T: JsonColumn> Holds<Json<T>> for JsonKind {}
+
+impl<T: JsonColumn> Holds<Option<Json<T>>> for JsonKind {}
 
 /// Converts a field's Rust value to and from a [`Value`].
 pub trait Codec<T> {
@@ -295,8 +314,7 @@ pub const fn column_meta<T, C: Codec<T>>(field: &'static str, name: &'static str
     .column_type(C::COLUMN_TYPE)
 }
 
-/// How values of `T` are stored, as a constant: the codec `#[derive(Entity)]`
-/// selected for a field, with its kind.
+/// How values of `T` are stored, as a constant: a codec, with its kind.
 pub struct Encoding<T> {
     kind: StorageKind,
     sql_type: SqlType,

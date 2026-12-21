@@ -22,6 +22,7 @@ rupa_macros::table!(
         author_id: Option<i64>,
         nick: Option<VarChar<64>>,
         email: String,
+        #[column(json)]
         prefs: serde_json::Value,
     }
 );

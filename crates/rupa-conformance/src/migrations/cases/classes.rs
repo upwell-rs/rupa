@@ -31,20 +31,21 @@ $body$;
 "#;
 
 fn articles() -> [NewArticle; 3] {
-    let article = |title: &str, slug: &str, rank, tags: &[&str]| NewArticle {
+    let owned = |tags: &[&str]| -> Vec<String> { tags.iter().map(|tag| tag.to_string()).collect() };
+    let article = |title: &str, slug: &str, rank, tags, old: Option<&[&str]>| NewArticle {
         title: title.into(),
         slug: VarChar::new(slug).expect("short slug"),
         rank,
-        doc: Json(Meta {
-            tags: tags.iter().map(|tag| tag.to_string()).collect(),
-        }),
-        tags: tags.iter().map(|tag| tag.to_string()).collect(),
+        doc: Json(Meta { tags: owned(tags) }),
+        tags: owned(tags),
+        old_doc: old.map(|tags| Json(Meta { tags: owned(tags) })),
+        old_tags: old.map(owned),
     };
 
     [
-        article("hello world", "hello-world", 1, &["a", "b"]),
-        article("yellow paint", "yellow-paint", 2, &["b"]),
-        article("quiet", "quiet", 3, &[]),
+        article("hello world", "hello-world", 1, &["a", "b"], None),
+        article("yellow paint", "yellow-paint", 2, &["b"], Some(&["a"])),
+        article("quiet", "quiet", 3, &[], Some(&[])),
     ]
 }
 
@@ -62,8 +63,8 @@ fn insert_articles<H: Harness>(h: &H) {
     assert_eq!(inserted, 3);
 }
 
-/// A typed JSON document round-trips through an entity on every dialect, in
-/// a table the plan created.
+/// Every form of a JSON column round-trips through an entity on every
+/// dialect, in a table the plan created, and `None` is SQL `NULL`.
 pub(super) fn case_typed_json_round_trips_through_a_planned_table<H: Harness>(h: &mut H) {
     let entries = [Planned(Plans(planned::<H>("1"), create_articles))];
 
@@ -80,14 +81,21 @@ pub(super) fn case_typed_json_round_trips_through_a_planned_table<H: Harness>(h:
     )
     .expect("articles decode");
 
+    let read = found
+        .iter()
+        .map(|a| (&a.doc, &a.tags, &a.old_doc, &a.old_tags));
+    let written = articles();
+
     assert!(
-        found
+        read.eq(written
             .iter()
-            .map(|a| &a.doc)
-            .eq(articles().iter().map(|a| &a.doc)),
+            .map(|a| (&a.doc, &a.tags, &a.old_doc, &a.old_tags))),
         "{found:?}"
     );
-    assert_eq!(found[0].tags, ["a", "b"]);
+    assert_eq!(
+        h.count("SELECT count(*) FROM articles WHERE old_doc IS NULL AND old_tags IS NULL"),
+        1
+    );
 }
 
 /// With `pg_trgm` and `btree_gist` created by the plan's native PostgreSQL
@@ -134,6 +142,8 @@ pub(super) fn case_operator_class_indexes_apply_and_serve_queries<H: Harness>(h:
         ("rank = 2", "articles_rank_gist", 1),
         (r#"doc @> '{"tags": ["b"]}'"#, "articles_doc_path", 2),
         ("tags ? 'a'", "articles_tags", 1),
+        ("old_doc ? 'tags'", "articles_old_doc", 2),
+        (r#"old_tags @> '["a"]'"#, "articles_old_tags_path", 1),
     ] {
         let query = format!("SELECT id FROM articles WHERE {filter}");
 

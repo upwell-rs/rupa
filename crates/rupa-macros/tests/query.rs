@@ -26,6 +26,7 @@ pub struct User {
     active: bool,
     #[column(name = "created")]
     created_at: DateTime<Utc>,
+    #[column(json)]
     prefs: Prefs,
 }
 

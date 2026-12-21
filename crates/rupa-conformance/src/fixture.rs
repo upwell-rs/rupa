@@ -40,7 +40,9 @@ pub struct Item {
     pub active: bool,
     #[column(name = "created")]
     pub created_at: DateTime<Utc>,
+    #[column(json)]
     pub meta: Meta,
+    #[column(json)]
     pub extra: Option<Meta>,
 }
 
@@ -53,6 +55,7 @@ rupa::table!(
         label: Option<String>,
         qty: i32,
         active: bool,
+        #[column(json)]
         meta: Meta,
     }
 );
@@ -153,12 +156,13 @@ pub struct Token {
     pub salt: Option<VarBinary<8>>,
 }
 
-/// Typed JSON documents: `Json<T>` scalar columns, one nullable and one
+/// Typed JSON documents: `Json<T>` columns, one nullable and one
 /// whose document may be JSON `null`.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(
     table = "documents",
     schema = "conformance",
+    unique_keys(),
     insert,
     update_columns,
     update
@@ -169,6 +173,27 @@ pub struct Document {
     pub body: Json<Meta>,
     pub previous: Option<Json<Meta>>,
     pub note: Json<Option<String>>,
+}
+
+/// The rows of [`Document`] with its JSON columns marked `#[column(json)]`.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(
+    table = "documents",
+    schema = "conformance",
+    unique_keys(),
+    insert,
+    update_columns,
+    delete
+)]
+pub struct MarkedDocument {
+    #[id]
+    pub id: i64,
+    #[column(json)]
+    pub body: Meta,
+    #[column(json)]
+    pub previous: Option<Meta>,
+    #[column(json)]
+    pub note: String,
 }
 
 /// Exact decimals of three shapes: SQLite stores them as scaled integers.

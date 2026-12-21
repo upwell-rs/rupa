@@ -10,10 +10,14 @@ use syn::{
     Path, PathArguments, Type,
 };
 
+/// What says how a field is stored.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Infer,
+    /// Its type, without an attribute.
+    Typed,
+    /// `#[column(scalar)]`.
     Scalar,
+    /// `#[column(json)]`.
     Json,
 }
 
@@ -165,7 +169,7 @@ impl Field {
             id: false,
             generated: false,
             identity: false,
-            kind: Kind::Infer,
+            kind: Kind::Typed,
             has_column_attr: false,
             references: None,
             relation: None,
@@ -266,12 +270,10 @@ pub fn option_inner(ty: &Type) -> Option<&Type> {
 
 /// Field types `ScalarColumn` is implemented for, recognized by name so the
 /// derive can write `Scalar` directly: an exact type that rust-analyzer
-/// resolves, unlike a kind selected by evaluating a constant. Other types keep
-/// the compile-time selection. A user type shadowing one of these names fails
-/// with the scalar codec's "not a scalar column type" error, which
-/// `#[column(json)]` resolves. So does `Uuid` or a chrono type in a build
-/// without rupa's `uuid`/`chrono` features, which would otherwise have been
-/// stored as JSON: enable the feature, or opt into JSON explicitly.
+/// resolves, unlike a kind read from the type's `ScalarColumn::KIND`, which
+/// other types get. A user type of one of these names that is no column, or
+/// `Uuid` or a chrono type in a build without rupa's `uuid`/`chrono`
+/// features, fails with the same "not a column type" error as any other.
 pub fn known_scalar(ty: &Type) -> bool {
     const PLAIN: [&str; 11] = [
         "bool",

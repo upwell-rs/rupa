@@ -7,6 +7,8 @@
 //! type is checked against its column by the compiler, and the operands'
 //! scopes are [merged](Merge), so one expression can't mix two tables.
 
+mod json;
+
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Not;

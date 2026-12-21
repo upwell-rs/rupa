@@ -1,8 +1,11 @@
+//! Tests of [`Json`] as a column value.
+
 use serde::Deserialize;
 
 use super::*;
 use crate::schema::ColumnType;
 
+/// A document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Prefs {
     theme: String,
@@ -17,7 +20,13 @@ fn dark() -> Prefs {
 }
 
 #[test]
-fn the_column_is_a_json_scalar() {
+fn the_column_is_a_json_column() {
+    assert_eq!(<Json<Prefs> as ScalarColumn>::KIND, StorageKind::Json);
+    assert_eq!(
+        <Option<Json<Prefs>> as ScalarColumn>::KIND,
+        StorageKind::Json
+    );
+    assert_eq!(<Option<String> as ScalarColumn>::KIND, StorageKind::Scalar);
     assert_eq!(<Json<Prefs> as ScalarColumn>::SQL_TYPE, SqlType::Json);
     assert_eq!(<Json<Prefs> as ScalarColumn>::COLUMN_TYPE, ColumnType::Json);
     const { assert!(!<Json<Prefs> as ScalarColumn>::NULLABLE) };

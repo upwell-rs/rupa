@@ -11,8 +11,8 @@ pub struct BTree;
 #[derive(Debug, Clone, Copy)]
 pub struct Hash;
 
-/// A generalized inverted index (`USING gin`) over JSON columns of any type
-/// and [`Json<T>`] values, using PostgreSQL's default `jsonb_ops` class.
+/// A generalized inverted index (`USING gin`) over JSON columns of any type,
+/// however they are written, using PostgreSQL's default `jsonb_ops` class.
 /// PostgreSQL only. Text needs an operator class, so it is accepted only
 /// through [`IndexKind::on_with`] and a class such as PostgreSQL's
 /// `TrgmOps` (`rupa_migrate::postgres`).
@@ -61,6 +61,8 @@ impl<T: ScalarColumn> IndexableBy<BTree> for T {}
 impl<T: ScalarColumn> IndexableBy<Hash> for T {}
 
 impl JsonIndexKind for BTree {}
+
+impl JsonIndexKind for Hash {}
 
 impl JsonIndexKind for Gin {}
 

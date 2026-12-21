@@ -24,6 +24,7 @@ struct User {
     email: String,
     nickname: Option<String>,
     avatar: Vec<u8>,
+    #[column(json)]
     prefs: Prefs,
 }
 

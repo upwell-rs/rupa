@@ -9,18 +9,20 @@ use rupa::prelude::*;
 use rupa::{Dialect, DialectId, DslError};
 use serde::{Deserialize, Serialize};
 
+/// A JSON document stored on a profile.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Settings {
     theme: String,
 }
 
+/// A profile with its settings in a JSON column.
 #[derive(Debug, Clone, Entity)]
 #[entity(table = "profiles", insert)]
 struct Profile {
     #[id]
     id: i64,
     name: String,
-    settings: Settings,
+    settings: Json<Settings>,
 }
 
 #[rupa::dsl::function]
@@ -47,9 +49,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .value(&Profile {
             id: 1,
             name: "Ada".into(),
-            settings: Settings {
+            settings: Json(Settings {
                 theme: "dark".into(),
-            },
+            }),
         })
         .affected()
         .execute(&pool)?;

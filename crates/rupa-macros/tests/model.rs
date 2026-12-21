@@ -180,6 +180,7 @@ pub struct FormFields {
 pub struct Form {
     #[id]
     id: i64,
+    #[column(json)]
     fields: Option<FormFields>,
 }
 

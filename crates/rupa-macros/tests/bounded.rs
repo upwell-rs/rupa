@@ -19,9 +19,13 @@ struct Account {
     email: VarChar<255>,
     nickname: Option<VarChar<16>>,
     bio: String,
+    #[column(json)]
     profile: Profile,
+    #[column(json)]
     labels: Vec<String>,
+    #[column(json)]
     prefs: Option<Profile>,
+    #[column(json)]
     raw: serde_json::Value,
     digest: [u8; 32],
     key: VarBinary<16>,

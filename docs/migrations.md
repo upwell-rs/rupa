@@ -223,6 +223,7 @@ rupa::table!(Accounts = "main"."accounts" {
     #[column(references = Owners)]
     owner_id: i64,
     nick: Option<VarChar<64>>,
+    #[column(json)]
     prefs: Prefs,
 });
 
@@ -464,6 +465,25 @@ database, so every number-like argument is refused.
 > recorded must keep describing the column as it was applied
 > (`ColumnType::Json`), or its checksum changes.
 
+> **Upgrading JSON fields.** Until now a field of any serde type was stored as
+> a JSON column without saying so. A JSON column is now always written, so an
+> entity or `table!` field such as `prefs: Prefs`, `prefs: Option<Prefs>` or
+> `tags: Vec<String>` no longer compiles. Add `#[column(json)]` to it, which
+> leaves the field's type and the code using it as they are, or change its type
+> to `Json<Prefs>` (`Option<Json<Prefs>>`). Either is the column it was: the
+> type, the stored documents and the checksums of recorded migrations stay the
+> same, and nothing has to be migrated. Mark a `Vec<String>` now, even if you
+> would rather have an array: once rupa stores a plain `Vec<T>` as an array, an
+> unmarked one compiles again but names a different column, so reading the old
+> JSON column fails with a typed decode error and a planned migration that
+> takes the column from the entity has another checksum.
+>
+> A handle of a `Json<T>` field is now a `Column<_, Json<T>, JsonKind>`, where
+> it was a `Scalar` one, so change the kind where your code names it. An index
+> kind or operator class of your own takes such a column through
+> `JsonIndexKind` or `JsonOpClass`, no longer through `IndexableBy` or
+> `IndexableWith`.
+
 MySQL's `BINARY(N)` pads a shorter value with zero bytes before any `CHECK`
 sees it, so it cannot refuse one. `[u8; N]` is therefore `VARBINARY(N)` with
 an exact `CHECK (length(col) = N)` on MySQL (enforced from MySQL 8.0.16), and
@@ -576,7 +596,7 @@ integer its scale.
 `Index::on(name, column)` is a B-tree; on a JSON column it compares whole
 documents (PostgreSQL `jsonb`, SQLite text) and MySQL refuses it at preflight.
 Other kinds are types implementing
-`IndexKind`: `Hash`, `Gin` (JSON columns of any type and `Json<T>` values, PostgreSQL's default `jsonb_ops`)
+`IndexKind`: `Hash`, `Gin` (JSON columns of any type, PostgreSQL's default `jsonb_ops`)
 and `Gist` ship with rupa, and you can add your own (`impl IndexKind for Brin`). `Kind::on(name, column)` returns a builder
 that adds columns with `.and(..)` and converts into an `Index`; the column
 types must implement `IndexableBy<Kind>` (JSON columns need a kind that implements
@@ -609,7 +629,7 @@ another kind or a column type the class cannot index does not compile.
 | class | kinds | columns | PostgreSQL writes | extension |
 |---|---|---|---|---|
 | `TrgmOps` | `Gin`, `Gist` | `String`, `VarChar<N>` | `gin_trgm_ops`, `gist_trgm_ops` | `pg_trgm` |
-| `JsonbPathOps` | `Gin` | JSON columns of any type, `Json<T>` | `jsonb_path_ops` | none |
+| `JsonbPathOps` | `Gin` | JSON columns of any type | `jsonb_path_ops` | none |
 | `BtreeGist` | `Gist` | integers, floats, `String`, `VarChar<N>`, `Vec<u8>`, `Bytes`, `Uuid`, chrono types | nothing: the extension installs default classes | `btree_gist` |
 
 Trigram indexes serve `LIKE`, `ILIKE` and regular expressions, including a
@@ -669,19 +689,30 @@ unchecked like `.method(..)`. Classes are part of the checksum, with their
 whole rendering configuration (the reason a dialect lacks one is not); an
 index without classes encodes exactly as before classes existed.
 
-#### Typed JSON values
+#### JSON columns
 
-`rupa::Json<T>` (defined at `rupa::core::value::Json`) holds a serde document as a scalar column of type
-`ColumnType::Json` (`JSONB`, `JSON`, `TEXT`). A plain serde field is already
-stored as JSON; `Json<T>` states it in the type, so it also works where a
-scalar is expected: literal tables (`schema::column::<Json<Meta>>("doc")`),
-bound values and expression results. `Option<Json<T>>` stores `None` as SQL
-`NULL`, `Json<Option<T>>` as JSON `null`. Its column takes `Gin` and
-`JsonbPathOps`; JSON path access (`.path(..)`) needs a plain serde field.
-A `Json<T>` column takes `is_null` and `is_not_null`, but no comparison or
+A JSON column (`ColumnType::Json`: `JSONB`, `JSON`, `TEXT`) is always written,
+in one of two ways:
+
+```rust,ignore
+prefs: Json<Prefs>,
+
+#[column(json)]
+prefs: Prefs,
+```
+
+Both make the same column with the same checksum, and it takes the same JSON
+paths (`.path(..)`), index kinds (`Gin`) and operator classes
+(`JsonbPathOps`). An `Option` of either stores `None` as SQL `NULL`;
+`Json<Option<T>>` stores it as JSON `null`. `rupa::Json<T>` (defined at
+`rupa::core::value::Json`) states the storage in the type, so it also works
+where a column type is expected: literal tables
+(`schema::column::<Json<Meta>>("doc")`), bound values and expression results.
+
+A JSON column takes `is_null` and `is_not_null`, but no comparison or
 ordering: PostgreSQL compares `jsonb`, MySQL bytes and SQLite the serialized
-text, so `doc = ?` would answer differently on each. `Json<T>` is therefore
-not `Comparable`, and `Doc::BODY.eq(..)` does not compile.
+text, so `doc = ?` would answer differently on each. `Doc::BODY.eq(..)`
+therefore does not compile.
 
 ### Expression and partial indexes
 

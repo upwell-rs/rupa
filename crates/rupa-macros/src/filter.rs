@@ -270,10 +270,15 @@ fn condition(
         Op::Like => quote!(like),
         Op::Ilike => return quote_spanned!(span=> #ms::ilike(#column, #value)),
         Op::IsNull => {
-            return quote_spanned!(span=> if *#value {
-                #ms::ExprOps::is_null(#column)
-            } else {
-                #ms::ExprOps::is_not_null(#column)
+            return quote_spanned!(span=> {
+                #[allow(unused_imports)]
+                use #ms::ExprOps as _;
+
+                if *#value {
+                    #column.is_null()
+                } else {
+                    #column.is_not_null()
+                }
             });
         }
         Op::IsIn if cloned => {

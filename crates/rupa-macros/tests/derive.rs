@@ -22,7 +22,9 @@ struct User {
     nickname: Option<String>,
     #[column(name = "created")]
     created_at: DateTime<Utc>,
+    #[column(json)]
     prefs: Prefs,
+    #[column(json)]
     old_prefs: Option<Prefs>,
     #[column(json)]
     raw_label: String,
@@ -119,7 +121,7 @@ fn entity_metadata() {
     assert_eq!(
         kind("raw_label").kind,
         StorageKind::Json,
-        "#[column(json)] overrides scalar inference"
+        "#[column(json)] decides over the field's type"
     );
     assert_eq!(
         (
@@ -342,8 +344,8 @@ fn ui() {
     trybuild::TestCases::new().compile_fail("tests/ui/*.rs");
 }
 
-/// A user scalar type: not recognized by name, so its kind is selected at
-/// compile time through `ScalarColumn`.
+/// A user scalar type: not recognized by name, so its kind is asked of
+/// `ScalarColumn`.
 #[derive(Debug, Clone, PartialEq)]
 struct Slug(String);
 
@@ -360,7 +362,7 @@ impl rupa::core::ScalarColumn for Slug {
     }
 }
 
-/// An alias hides the scalar name; the compile-time selection still applies.
+/// An alias hides the scalar name; the type still says its kind.
 type Label = String;
 
 #[derive(Debug, Entity)]
@@ -370,6 +372,7 @@ struct Page {
     id: i64,
     slug: Slug,
     label: Label,
+    #[column(json)]
     prefs: Option<Prefs>,
 }
 
@@ -387,7 +390,7 @@ fn kinds_resolve_for_named_scalars_user_scalars_aliases_and_json() {
     assert_eq!(Page::PREFS.encode(&None), Value::Null(SqlType::Json));
 }
 
-/// A typed JSON document: a scalar value stored as JSON.
+/// Typed JSON documents.
 #[derive(Debug, Entity)]
 #[entity(table = "documents")]
 struct Document {
@@ -398,11 +401,11 @@ struct Document {
 }
 
 #[test]
-fn typed_json_fields_are_json_columns_of_scalar_kind() {
+fn typed_json_fields_are_json_columns() {
     use rupa::core::schema::{ColumnDef, ColumnType};
 
-    let _: Column<Document, rupa::Json<Prefs>, Scalar> = Document::BODY;
-    let _: Column<Document, Option<rupa::Json<Prefs>>, Scalar> = Document::PREVIOUS;
+    let _: Column<Document, rupa::Json<Prefs>, JsonKind> = Document::BODY;
+    let _: Column<Document, Option<rupa::Json<Prefs>>, JsonKind> = Document::PREVIOUS;
     let columns: Vec<_> = Document::COLUMNS.iter().map(ColumnDef::from_meta).collect();
     let body = rupa::Json(Prefs {
         theme: "dark".into(),

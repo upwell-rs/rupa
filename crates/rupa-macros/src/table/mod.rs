@@ -7,7 +7,7 @@
 //!     #[id(generated)] id: i64,
 //!     nick: Option<VarChar<64>>,
 //!     #[column(references = Owner)] owner_id: i64,
-//!     prefs: Prefs,
+//!     #[column(json)] prefs: Prefs,
 //! });
 //! ```
 //!

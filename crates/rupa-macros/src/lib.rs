@@ -51,7 +51,7 @@ fn run(
 ///     #[id(generated)] id: i64,
 ///     email: String,
 ///     #[column(name = "created", generated)] created_at: DateTime<Utc>,
-///     prefs: Prefs, // Serialize + DeserializeOwned, not a scalar: a JSON column
+///     #[column(json)] prefs: Prefs, // the same column as `prefs: Json<Prefs>`
 /// }
 /// ```
 ///
@@ -69,7 +69,10 @@ fn run(
 ///   part against `E::Id`, with a declared relation for joins. A foreign key
 ///   of one field is `#[column(references = E)]`.
 /// - `#[column(name = "..")]`: column name (defaults to the field name).
-/// - `#[column(scalar)]` / `#[column(json)]`: override the inferred column kind.
+/// - `#[column(json)]`: a JSON column holding a `Serialize + DeserializeOwned`
+///   field, the same column as a field of type `Json<T>`. Every other field
+///   must be of a column type, one that implements `ScalarColumn`.
+/// - `#[column(scalar)]`: a scalar column, whatever the type says.
 /// - `#[column(generated)]`: the database supplies the value; skipped by
 ///   entity-level inserts and updates.
 ///
@@ -602,7 +605,7 @@ pub fn on(input: TokenStream) -> TokenStream {
 /// rupa::table!(Accounts = "accounts" {
 ///     #[id] id: i64,
 ///     nick: Option<VarChar<64>>,
-///     prefs: Prefs,
+///     #[column(json)] prefs: Prefs,
 /// });
 ///
 /// update::<Accounts>().set(Accounts::NICK, &None).filter(Accounts::ID.gt(10))

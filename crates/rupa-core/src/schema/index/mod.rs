@@ -233,8 +233,10 @@ pub trait IndexableBy<K: IndexKind> {}
 
 /// Marks an index kind that indexes JSON documents of any type: `BTree`
 /// (whole-document equality and order on PostgreSQL `jsonb` and SQLite text;
-/// MySQL refuses it at preflight) and `Gin`. JSON columns (any `Serialize + DeserializeOwned` field type) are
-/// accepted by exactly the kinds that implement this.
+/// MySQL refuses it at preflight), `Hash` (whole-document equality, PostgreSQL
+/// only) and `Gin`. JSON columns, [`Json<T>`](crate::Json) and
+/// `#[column(json)]` alike, are accepted by exactly the kinds that implement
+/// this.
 pub trait JsonIndexKind: IndexKind {}
 
 /// Whether a column handle of kind `Self` ([`Scalar`] or [`JsonKind`]) holding
