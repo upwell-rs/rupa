@@ -1,9 +1,13 @@
+//! Aggregates that compare values take no JSON column.
+
 use rupa::prelude::*;
 use rupa::{count_distinct, max, min};
 
+/// A document.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Prefs { theme: String }
 
+/// A table with a JSON column in each form.
 #[derive(Entity)]
 #[entity(table = "users")]
 struct User {

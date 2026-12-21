@@ -1,3 +1,5 @@
+//! Tests of the migration catalog.
+
 mod classes;
 mod comments;
 mod constraints;

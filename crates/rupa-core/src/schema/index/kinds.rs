@@ -1,3 +1,5 @@
+//! The index kinds and the column types each one takes.
+
 use super::{IndexKind, IndexMethod, IndexSupport, IndexableBy, JsonIndexKind};
 use crate::column::JsonColumn;
 use crate::value::{Json, ScalarColumn};

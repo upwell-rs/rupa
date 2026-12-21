@@ -1,3 +1,5 @@
+//! Tests of tables described by typed definitions.
+
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, ColumnType, ForeignKey, Index, IndexColumn, Table, Unique};
 use rupa_core::{Reference, Relation, VarChar};

@@ -1,7 +1,7 @@
 error[E0277]: `rupa::Json<Prefs>` values cannot be compared or ordered in SQL
-  --> tests/ui/json_columns_not_comparable.rs:18:27
+  --> tests/ui/json_columns_not_comparable.rs:22:27
    |
-18 |     let _ = User::WRAPPED.eq(prefs());
+22 |     let _ = User::WRAPPED.eq(prefs());
    |                           ^^ the trait `Comparable` is not implemented for `rupa::Json<Prefs>`
    |
    = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into the document
@@ -27,9 +27,9 @@ note: required by a bound in `rupa::ExprOps::eq`
    |                         ^^^^^^^^^^ required by this bound in `ExprOps::eq`
 
 error[E0277]: `rupa::Json<Prefs>` values cannot be compared or ordered in SQL
-  --> tests/ui/json_columns_not_comparable.rs:19:36
+  --> tests/ui/json_columns_not_comparable.rs:23:36
    |
-19 |     let _ = User::WRAPPED_NULLABLE.eq(prefs());
+23 |     let _ = User::WRAPPED_NULLABLE.eq(prefs());
    |                                    ^^ the trait `Comparable` is not implemented for `rupa::Json<Prefs>`
    |
    = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into the document
@@ -55,9 +55,9 @@ note: required by a bound in `rupa::ExprOps::eq`
    |                         ^^^^^^^^^^ required by this bound in `ExprOps::eq`
 
 error[E0277]: `rupa::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
-  --> tests/ui/json_columns_not_comparable.rs:20:25
+  --> tests/ui/json_columns_not_comparable.rs:24:25
    |
-20 |     let _ = ExprOps::eq(User::MARKED, prefs());
+24 |     let _ = ExprOps::eq(User::MARKED, prefs());
    |             ----------- ^^^^^^^^^^^^ the trait `rupa::ExprOps` is not implemented for `rupa::Column<User, Prefs, JsonKind>`
    |             |
    |             required by a bound introduced by this call
@@ -70,9 +70,9 @@ help: the trait `rupa::ExprOps` is implemented for `rupa::Column<E, T, rupa::Sca
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0277]: `rupa::Column<User, std::option::Option<Prefs>, JsonKind>` cannot be compared or ordered directly
-  --> tests/ui/json_columns_not_comparable.rs:21:25
+  --> tests/ui/json_columns_not_comparable.rs:25:25
    |
-21 |     let _ = ExprOps::eq(User::MARKED_NULLABLE, prefs());
+25 |     let _ = ExprOps::eq(User::MARKED_NULLABLE, prefs());
    |             ----------- ^^^^^^^^^^^^^^^^^^^^^ the trait `rupa::ExprOps` is not implemented for `rupa::Column<User, std::option::Option<Prefs>, JsonKind>`
    |             |
    |             required by a bound introduced by this call
@@ -85,9 +85,9 @@ help: the trait `rupa::ExprOps` is implemented for `rupa::Column<E, T, rupa::Sca
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0277]: `rupa::Json<Prefs>` values cannot be compared or ordered in SQL
-  --> tests/ui/json_columns_not_comparable.rs:22:27
+  --> tests/ui/json_columns_not_comparable.rs:26:27
    |
-22 |     let _ = User::WRAPPED.asc();
+26 |     let _ = User::WRAPPED.asc();
    |                           ^^^ the trait `Comparable` is not implemented for `rupa::Json<Prefs>`
    |
    = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into the document
@@ -113,9 +113,9 @@ note: required by a bound in `asc`
    |                         ^^^^^^^^^^ required by this bound in `ExprOps::asc`
 
 error[E0277]: `rupa::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
-  --> tests/ui/json_columns_not_comparable.rs:20:13
+  --> tests/ui/json_columns_not_comparable.rs:24:13
    |
-20 |     let _ = ExprOps::eq(User::MARKED, prefs());
+24 |     let _ = ExprOps::eq(User::MARKED, prefs());
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `rupa::ExprOps` is not implemented for `rupa::Column<User, Prefs, JsonKind>`
    |
    = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)
@@ -126,9 +126,9 @@ help: the trait `rupa::ExprOps` is implemented for `rupa::Column<E, T, rupa::Sca
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0277]: `rupa::Column<User, std::option::Option<Prefs>, JsonKind>` cannot be compared or ordered directly
-  --> tests/ui/json_columns_not_comparable.rs:21:13
+  --> tests/ui/json_columns_not_comparable.rs:25:13
    |
-21 |     let _ = ExprOps::eq(User::MARKED_NULLABLE, prefs());
+25 |     let _ = ExprOps::eq(User::MARKED_NULLABLE, prefs());
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `rupa::ExprOps` is not implemented for `rupa::Column<User, std::option::Option<Prefs>, JsonKind>`
    |
    = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)

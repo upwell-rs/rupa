@@ -170,6 +170,7 @@ fn a_document_prints_as_the_plain_one_does() {
 #[test]
 fn a_document_iterates_collects_and_extends_as_the_plain_one_does() {
     let mut scores: Json<Vec<i64>> = (1..=2).collect();
+    let mut seen = Vec::new();
 
     scores.extend([3]);
 
@@ -178,8 +179,6 @@ fn a_document_iterates_collects_and_extends_as_the_plain_one_does() {
     }
 
     assert_eq!(scores.iter().sum::<i64>(), 60);
-
-    let mut seen = Vec::new();
 
     for score in scores {
         seen.push(score);

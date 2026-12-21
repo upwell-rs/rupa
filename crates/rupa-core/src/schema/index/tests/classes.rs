@@ -1,3 +1,5 @@
+//! Tests of operator classes on index columns.
+
 use super::*;
 use crate::Json;
 use crate::column::{Dynamic, JsonColumn, JsonKind};

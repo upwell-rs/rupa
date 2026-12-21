@@ -1,8 +1,12 @@
+//! JSON columns take no comparison and no ordering.
+
 use rupa::prelude::*;
 
+/// A document.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Prefs { theme: String }
 
+/// A table with a JSON column in each form.
 #[derive(Entity)]
 #[entity(table = "users")]
 struct User {

@@ -1,7 +1,7 @@
 error[E0277]: `rupa::Json<Prefs>` values cannot be compared or ordered in SQL
-  --> tests/ui/json_columns_not_aggregated.rs:16:28
+  --> tests/ui/json_columns_not_aggregated.rs:20:28
    |
-16 |     let _ = count_distinct(User::WRAPPED);
+20 |     let _ = count_distinct(User::WRAPPED);
    |             -------------- ^^^^^^^^^^^^^ the trait `Comparable` is not implemented for `rupa::Json<Prefs>`
    |             |
    |             required by a bound introduced by this call
@@ -27,9 +27,9 @@ note: required by a bound in `count_distinct`
    |                ^^^^^^^^^^ required by this bound in `count_distinct`
 
 error[E0277]: `rupa::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
-  --> tests/ui/json_columns_not_aggregated.rs:17:28
+  --> tests/ui/json_columns_not_aggregated.rs:21:28
    |
-17 |     let _ = count_distinct(User::MARKED);
+21 |     let _ = count_distinct(User::MARKED);
    |             -------------- ^^^^^^^^^^^^ the trait `ExprOps` is not implemented for `rupa::Column<User, Prefs, JsonKind>`
    |             |
    |             required by a bound introduced by this call
@@ -49,9 +49,9 @@ note: required by a bound in `count_distinct`
    |        ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `count_distinct`
 
 error[E0277]: `min` and `max` do not take `rupa::Json<Prefs>`
-  --> tests/ui/json_columns_not_aggregated.rs:18:17
+  --> tests/ui/json_columns_not_aggregated.rs:22:17
    |
-18 |     let _ = min(User::WRAPPED);
+22 |     let _ = min(User::WRAPPED);
    |             --- ^^^^^^^^^^^^^ the trait `MinMax` is not implemented for `rupa::Json<Prefs>`
    |             |
    |             required by a bound introduced by this call
@@ -74,9 +74,9 @@ note: required by a bound in `rupa::min`
    |                ^^^^^^ required by this bound in `min`
 
 error[E0277]: `rupa::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
-  --> tests/ui/json_columns_not_aggregated.rs:19:17
+  --> tests/ui/json_columns_not_aggregated.rs:23:17
    |
-19 |     let _ = max(User::MARKED);
+23 |     let _ = max(User::MARKED);
    |             --- ^^^^^^^^^^^^ the trait `ExprOps` is not implemented for `rupa::Column<User, Prefs, JsonKind>`
    |             |
    |             required by a bound introduced by this call
@@ -96,9 +96,9 @@ note: required by a bound in `rupa::max`
    |        ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `max`
 
 error[E0277]: `rupa::Column<User, Prefs, JsonKind>` cannot be compared or ordered directly
-  --> tests/ui/json_columns_not_aggregated.rs:17:13
+  --> tests/ui/json_columns_not_aggregated.rs:21:13
    |
-17 |     let _ = count_distinct(User::MARKED);
+21 |     let _ = count_distinct(User::MARKED);
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ExprOps` is not implemented for `rupa::Column<User, Prefs, JsonKind>`
    |
    = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)

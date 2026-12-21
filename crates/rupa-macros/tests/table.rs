@@ -18,6 +18,7 @@ struct Owner {
     id: i64,
 }
 
+/// The entity of the same table as `Accounts`.
 #[derive(Debug, Entity)]
 #[entity(table = "accounts", schema = "main")]
 struct AccountEntity {

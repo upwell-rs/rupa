@@ -1,3 +1,5 @@
+//! Tests of how field types are recognized.
+
 use super::*;
 
 fn ty(source: &str) -> Type {

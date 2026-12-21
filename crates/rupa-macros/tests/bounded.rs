@@ -11,6 +11,7 @@ struct Profile {
 use rupa::core::schema::{ColumnDef, ColumnType, Gin, Index, IndexColumn, IndexKind};
 use rupa::prelude::*;
 
+/// An account with bounded text beside unbounded text and JSON.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "accounts")]
 struct Account {

@@ -16,6 +16,7 @@ pub struct Prefs {
     beta: bool,
 }
 
+/// A user with a column of each kind the queries read.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", schema = "app", insert)]
 pub struct User {

@@ -118,3 +118,26 @@ fn either_form_has_the_checksum_of_the_literal_table() {
         plan_digest(|| planned(Table::of::<Marked>(), marked_indexes()))
     );
 }
+
+/// The checksum these tables had while a `Vec<String>` field was a JSON
+/// column without being marked. Changing this value changes applied
+/// checksums: it needs a new `CHECKSUM_FORMAT`, never an updated expectation.
+#[test]
+fn either_form_keeps_the_checksum_of_the_unmarked_field() {
+    macro_rules! digest_of {
+        ($table:ident) => {
+            plan_digest(|| {
+                Plan::new()
+                    .create_table(Table::of::<$table>())
+                    .create_index(Gin::on("documents_gin", $table::BODY).and($table::PREVIOUS))
+                    .create_index(Gin::on_with("documents_path", JsonbPathOps, $table::BODY))
+            })
+            .to_string()
+        };
+    }
+
+    let recorded = "ddf382d92a55100bf56212a0e15bff70c5b9212957bb1c00a91c9974b4ddcb1f";
+
+    assert_eq!(digest_of!(Wrapped), recorded);
+    assert_eq!(digest_of!(Marked), recorded);
+}
