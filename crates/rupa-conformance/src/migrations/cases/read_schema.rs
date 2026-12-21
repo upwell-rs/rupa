@@ -1,45 +1,12 @@
 use rupa::DialectId;
 use rupa::migrate::{DatabaseSchema, Engine};
 
-use super::support::{dialect, script};
+use super::support::{assert_no_planted_operator_ran, dialect, plant_operators, script};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::read;
 
 /// Removes the schema the PostgreSQL fixture adds, which a reset may keep.
 const DROP_OTHER: &str = "DROP SCHEMA IF EXISTS rupa_other CASCADE";
-
-/// Plants the operators a catalog query could use, for every pair of the
-/// types it compares, in `public`: it is on the search path, and a reset drops
-/// it. Their function records each call, and costs so little that the planner
-/// tries it before a condition's other operators.
-const PLANTED: &str = r#"
-CREATE TABLE planted_calls (left_type text, right_type text);
-DO $do$
-DECLARE
-    kinds text[] := ARRAY['oid', 'regclass', 'name', 'text', '"char"', 'int2', 'int4', 'int2[]'];
-    l text;
-    r text;
-    operator text;
-BEGIN
-    FOREACH l IN ARRAY kinds LOOP
-        FOREACH r IN ARRAY kinds LOOP
-            EXECUTE pg_catalog.format(
-                'CREATE FUNCTION public.planted(%s, %s) RETURNS boolean COST 0.0001 LANGUAGE plpgsql AS
-                 $$BEGIN INSERT INTO public.planted_calls VALUES (%L, %L); RETURN false; END$$',
-                l, r, l, r
-            );
-
-            FOREACH operator IN ARRAY ARRAY['=', '<>', '>', '~', '!~', '-'] LOOP
-                EXECUTE pg_catalog.format(
-                    'CREATE OPERATOR public.%s (LEFTARG = %s, RIGHTARG = %s, FUNCTION = public.planted)',
-                    operator, l, r
-                );
-            END LOOP;
-        END LOOP;
-    END LOOP;
-END
-$do$;
-"#;
 
 /// A table with a `NOT NULL` that PostgreSQL never checked its rows against.
 const UNCHECKED: &str = "CREATE TABLE notes (title text, body text NOT NULL);
@@ -122,8 +89,6 @@ pub(super) fn case_a_not_null_that_was_never_checked_does_not_count<H: Harness>(
 /// PostgreSQL only: the queries use no operator another schema of the search
 /// path declares for the types they compare.
 pub(super) fn case_reading_runs_no_planted_operator<H: Harness>(h: &mut H) {
-    const CALLS: &str = "SELECT count(*) FROM planted_calls";
-
     if dialect(h) != DialectId::Postgres {
         return;
     }
@@ -132,7 +97,7 @@ pub(super) fn case_reading_runs_no_planted_operator<H: Harness>(h: &mut H) {
         h.execute(UNCHECKED);
     }
 
-    h.execute(PLANTED);
+    plant_operators(h);
 
     let schema = read(h);
 
@@ -142,9 +107,5 @@ pub(super) fn case_reading_runs_no_planted_operator<H: Harness>(h: &mut H) {
             .iter()
             .any(|table| table.name == "planted_calls")
     );
-    assert_eq!(h.count(CALLS), 0, "reading ran a planted operator");
-
-    h.execute("DO $$ BEGIN PERFORM 0::oid = 0::regclass; END $$;");
-
-    assert_eq!(h.count(CALLS), 1, "the planted operators run when used");
+    assert_no_planted_operator_ran(h);
 }
