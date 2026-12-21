@@ -951,14 +951,21 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - `ScalarColumn` has a new provided constant, `KIND`, which says whether a type is a JSON column. Only
   `Json<T>` and an `Option` of it are.
 - `count`, `excluded`, `.to` and `set_expr` work on both forms, through the new public traits `Countable`
-  and `SetExpr`. Hash indexes and `is_null` in a filter struct do too. A column's expressions have its
-  field's own type, so a `Json<T>` and a marked `T` column can't be copied into each other.
+  and `SetExpr`. Hash indexes and `is_null` in a filter struct do too.
+- The review found that a marked column whose type is also a scalar (`#[column(json)] note: String`) could
+  be given bare text, which lost the document. A JSON column now takes values and JSON columns of its
+  field's type, and expressions and placeholders of `Json<T>` only, for a marked `T` too. `excluded` of a
+  JSON column is the new type `ExcludedJson`. A `Json<T>` and a marked `T` column still can't be copied into
+  each other.
+- A stored JSON `null` in a nullable JSON column reads as `None`, where it was a decoding error.
 - A generic function that passes an `impl IntoExpr<Json<T>>` on to `set_expr` or `.to` must ask for
-  `SetExpr<Json<T>, JsonKind>`, and a hand-written `ExprOps` also needs `Countable`.
-- One difference between the forms stays: `select().column(..)` reads a nullable `Json<T>` column, but not
-  a marked one. It decodes by the result's type alone, and a plain `T` doesn't say that it is JSON. A
-  non-null `Json<T>` column can't be read that way either, as `bool` and bytes can't. A read model takes
-  both forms.
+  `SetExpr<Json<T>, JsonKind>`, and a hand-written `ExprOps` also needs `Countable`. `Expr`, `Assignment` and
+  `UpdateBuilder` are `#[must_use]`.
+- `select().column(..)` reads a nullable `Json<T>` column, but no other JSON column. The owner moved this to
+  the follow-up plan, for both forms: the macro is to give a marked column the type `Json<T>` while the
+  struct keeps the plain `T`. A read model takes both forms today.
+- Added at the owner's decision, in this pull request: the MySQL test containers keep their data in memory,
+  since the MySQL suites took nearly all the time of a test run. It has no part in the JSON columns.
 - Added at the owner's decision, in this pull request: `Json<T>` follows the standard smart pointers. It
   has `AsRef`, `AsMut`, `Borrow`, `BorrowMut`, `Display`, `FromIterator`, `Extend`, `IntoIterator` by value
   and comparison with a plain `T`, and `Json::into_inner(json)` is an associated function, which breaks
