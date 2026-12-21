@@ -45,7 +45,7 @@ use crate::error::DecodeError;
 ///
 /// tags.push("sale".into());
 ///
-/// for tag in &tags {
+/// for tag in tags.iter() {
 ///     println!("{tag}");
 /// }
 ///
@@ -63,6 +63,9 @@ pub struct Json<T>(pub T);
 impl<T> Json<T> {
     /// The document, by value. This is the way back to a `T`: Rust's orphan
     /// rule allows no `From<Json<T>>` for every `T`.
+    ///
+    /// It is called on the wrapper, so a `T` with an `into_inner` of its own
+    /// is reached through the field, `json.0.into_inner()`.
     pub fn into_inner(self) -> T {
         self.0
     }
@@ -131,36 +134,16 @@ impl<T: PartialOrd> PartialOrd<T> for Json<T> {
     }
 }
 
+/// By value only: borrow the document to iterate over a reference, as in
+/// `document.iter()` or `&*document`. An impl for `&Json<T>` would send the
+/// compiler into endless recursion (E0275) in unrelated code that calls a
+/// function bounded by `&T: IntoIterator`.
 impl<T: IntoIterator> IntoIterator for Json<T> {
     type Item = T::Item;
     type IntoIter = T::IntoIter;
 
     fn into_iter(self) -> Self::IntoIter {
         self.0.into_iter()
-    }
-}
-
-impl<'a, T> IntoIterator for &'a Json<T>
-where
-    &'a T: IntoIterator,
-{
-    type Item = <&'a T as IntoIterator>::Item;
-    type IntoIter = <&'a T as IntoIterator>::IntoIter;
-
-    fn into_iter(self) -> Self::IntoIter {
-        (&self.0).into_iter()
-    }
-}
-
-impl<'a, T> IntoIterator for &'a mut Json<T>
-where
-    &'a mut T: IntoIterator,
-{
-    type Item = <&'a mut T as IntoIterator>::Item;
-    type IntoIter = <&'a mut T as IntoIterator>::IntoIter;
-
-    fn into_iter(self) -> Self::IntoIter {
-        (&mut self.0).into_iter()
     }
 }
 

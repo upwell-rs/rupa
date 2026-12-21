@@ -170,25 +170,34 @@ fn a_document_prints_as_the_plain_one_does() {
 #[test]
 fn a_document_iterates_collects_and_extends_as_the_plain_one_does() {
     let mut scores: Json<Vec<i64>> = (1..=2).collect();
-    let mut seen = Vec::new();
 
     scores.extend([3]);
 
-    for score in &mut scores {
+    for score in scores.iter_mut() {
         *score *= 10;
     }
 
-    for score in &scores {
-        seen.push(*score);
-    }
+    assert_eq!(scores.iter().sum::<i64>(), 60);
 
-    assert_eq!(seen, [10, 20, 30]);
+    let mut seen = Vec::new();
 
     for score in scores {
         seen.push(score);
     }
 
-    assert_eq!(seen, [10, 20, 30, 10, 20, 30]);
+    assert_eq!(seen, [10, 20, 30]);
+}
+
+#[test]
+fn a_bound_on_borrowed_iteration_still_infers_its_type() {
+    fn count<T>(items: T) -> usize
+    where
+        for<'a> &'a T: IntoIterator,
+    {
+        (&items).into_iter().count()
+    }
+
+    assert_eq!(count(vec![1, 2]), 2);
 }
 
 #[test]
