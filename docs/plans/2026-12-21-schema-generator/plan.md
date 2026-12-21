@@ -984,8 +984,10 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - Enums have no `MinMax`, and keyset paging by one is refused with `CursorError::EnumKey`, since the
   engines sort them differently.
 - tokio-postgres and postgres bind every value of a domain column as its base type, not only enums.
-- PostgreSQL has no `=` or `IN` between a domain over an enum and a value. The conformance case expects
-  the server's error there, and the docs say so. The owner decides what follows (Q11).
+- PostgreSQL never matches a domain to `anyenum`, so a domain over an enum had no `=` or `IN`. The owner
+  had it fixed in this branch (Q11): every comparison with a named enum casts its non-value operands,
+  `CAST(x AS <enum>) OPERATOR(pg_catalog.=) ..`. A cast to the column's own type is dropped by
+  PostgreSQL, so indexes still apply. Hand-written SQL over such a domain needs the same cast.
 - On MySQL, plans refuse labels that MySQL would change without an error: trailing spaces, NUL and
   backslash (`SchemaError::EnumLabel`). After review, enum columns render as
   `ENUM(..) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`, so labels that differ only in case stay apart.
