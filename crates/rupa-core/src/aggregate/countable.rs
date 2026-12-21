@@ -1,8 +1,10 @@
 //! [`Countable`]: what `count` takes.
 
+use super::CountAll;
 use crate::column::Column;
 use crate::expr::Expr;
 use crate::ir::ExprNode;
+use crate::scope::{Agg, Free};
 
 /// What [`count`](super::count) takes: every column, JSON columns of either
 /// form included, and every expression. Counting only tests for `NULL`, so it
@@ -34,5 +36,13 @@ impl<T, S> Countable for Expr<T, S> {
 
     fn into_counted(self) -> ExprNode {
         self.into_node()
+    }
+}
+
+impl Countable for CountAll {
+    type Counted = Agg<Free>;
+
+    fn into_counted(self) -> ExprNode {
+        self.expr().into_node()
     }
 }

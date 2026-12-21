@@ -30,6 +30,7 @@ use crate::value::{Comparable, ScalarColumn, SqlType, Text};
 /// `S` defaults to [`Unscoped`], which every statement accepts. An
 /// expression built from columns names its table instead:
 /// `User::ACTIVE.eq(true)` is an `Expr<bool, User>`.
+#[must_use = "an expression does nothing until a statement uses it"]
 pub struct Expr<T, S = Unscoped> {
     node: ExprNode,
     _t: PhantomData<fn() -> (T, S)>,
@@ -308,8 +309,10 @@ pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
     /// The table the operand reads.
     type Scope;
 
-    /// The IR node of this operand.
-    fn into_expr_node(self) -> ExprNode;
+    /// The IR node of this operand, which is the one counting it reads.
+    fn into_expr_node(self) -> ExprNode {
+        self.into_counted()
+    }
 
     /// `self = rhs`.
     fn eq<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
@@ -520,19 +523,11 @@ where
 impl<T: ScalarColumn, S> ExprOps for Expr<T, S> {
     type Ty = T;
     type Scope = S;
-
-    fn into_expr_node(self) -> ExprNode {
-        self.node
-    }
 }
 
 impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
     type Ty = T;
     type Scope = E;
-
-    fn into_expr_node(self) -> ExprNode {
-        ExprNode::Column(self.column_ref())
-    }
 }
 
 impl<T: ScalarColumn<Base = bool>, S> Expr<T, S> {

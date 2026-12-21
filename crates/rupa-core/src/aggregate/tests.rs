@@ -1,3 +1,5 @@
+//! Tests of the aggregate functions.
+
 use super::*;
 use crate::column::{Column, ColumnMeta, JsonKind, Scalar};
 use crate::entity::Relation;

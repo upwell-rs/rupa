@@ -61,10 +61,6 @@ impl<T> Countable for ModelAggregate<T> {
 impl<T: ScalarColumn> ExprOps for ModelAggregate<T> {
     type Ty = T;
     type Scope = Agg<InJoin>;
-
-    fn into_expr_node(self) -> ExprNode {
-        (self.expr)(self.base)
-    }
 }
 
 impl<T: ScalarColumn> IntoExpr<T::Base> for ModelAggregate<T> {

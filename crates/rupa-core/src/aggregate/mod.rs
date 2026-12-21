@@ -98,21 +98,9 @@ impl IntoExpr<i64> for CountAll {
     }
 }
 
-impl Countable for CountAll {
-    type Counted = Agg<Free>;
-
-    fn into_counted(self) -> ExprNode {
-        self.expr().into_node()
-    }
-}
-
 impl ExprOps for CountAll {
     type Ty = i64;
     type Scope = Agg<Free>;
-
-    fn into_expr_node(self) -> ExprNode {
-        self.expr().into_node()
-    }
 }
 
 /// `SUM(x)`: `None` over no rows or only `NULL`s. Integers sum to an

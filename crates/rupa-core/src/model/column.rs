@@ -64,10 +64,6 @@ impl<T> Countable for ModelColumn<T> {
 impl<T: ScalarColumn> ExprOps for ModelColumn<T> {
     type Ty = T;
     type Scope = InJoin;
-
-    fn into_expr_node(self) -> ExprNode {
-        ExprNode::Column(self.column)
-    }
 }
 
 impl<T: ScalarColumn> IntoExpr<T::Base> for ModelColumn<T> {
