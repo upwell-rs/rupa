@@ -1,18 +1,36 @@
 type empty_enum
   enum []
+type late
+  late `late_base` Named { schema: None, name: "late_base" }
+type late_base
+  late_base `integer` Known(Int) Default
 type mood -- How it feels
   enum ["sad", "it's, ok", "calm", "happy"]
+type on_owned
+  on_owned `owned_domain` Unknown Default
 type positive
   positive `integer` Known(Int) not null Default
+type positive_or_nothing
+  positive_or_nothing `positive` Named { schema: None, name: "positive" }
 type rupa_other.address
   street `text` Known(Text)
   zip `character varying(10)` Known(VarChar(10))
   moods `mood[]` Array(Named { schema: None, name: "mood" })
   level `rupa_other.level` Named { schema: Some("rupa_other"), name: "level" }
+  floor `positive` Named { schema: None, name: "positive" } not null
+  door `rupa_other.small_positive` Named { schema: Some("rupa_other"), name: "small_positive" } not null
 type rupa_other.level
   enum ["low", "high"]
 type rupa_other.small_positive
   small_positive `positive` Named { schema: None, name: "positive" } Default
+table domains
+  owned `owned_domain` Unknown not null Default
+  owned_empty `owned_domain` Unknown not null
+  through `on_owned` Named { schema: None, name: "on_owned" } not null Default
+  nothing `positive_or_nothing` Named { schema: None, name: "positive_or_nothing" } not null
+  base `late_base` Named { schema: None, name: "late_base" } Default
+  late `late` Named { schema: None, name: "late" }
+  primary []
 table parts
   id `integer` Known(Int) not null
   primary ["id"]

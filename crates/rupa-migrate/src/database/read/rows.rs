@@ -105,7 +105,7 @@ row! {
         /// 1 for an array of that type.
         array: i64,
         nullable: i64,
-        /// `identity`, `computed`, `default`, or `null` for an explicit
+        /// `identity`, `computed` or `default`; nothing for an explicit
         /// `DEFAULT NULL`.
         supplied: Option<String>,
         comment: Option<String>,

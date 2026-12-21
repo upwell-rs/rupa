@@ -6,6 +6,8 @@ CREATE TABLE people (
     doubled INTEGER GENERATED ALWAYS AS (amount * 2) VIRTUAL,
     tripled INTEGER GENERATED ALWAYS AS (amount * 3) STORED,
     empty TEXT DEFAULT NULL,
+    nested TEXT DEFAULT ((null)),
+    word TEXT DEFAULT 'NULL',
     price MONEY,
     untyped,
     UNIQUE ("Name", org),
@@ -14,7 +16,8 @@ CREATE TABLE people (
 CREATE UNIQUE INDEX people_lower ON people (lower("Name") COLLATE NOCASE DESC, org, substr("Name", 1, 2)) WHERE amount > 0;
 CREATE INDEX people_amount ON people (amount DESC, id);
 CREATE TABLE teams (org INT, code TEXT, PRIMARY KEY (org, code)) WITHOUT ROWID;
-CREATE TABLE tags (name TEXT PRIMARY KEY);
+CREATE TABLE tags (name TEXT PRIMARY KEY, desc TEXT);
+CREATE INDEX tags_desc ON tags (name || desc, name || desc DESC, desc DESC);
 CREATE TABLE visits (
     visitor INTEGER REFERENCES PEOPLE ON DELETE CASCADE ON UPDATE RESTRICT,
     team_org INT,

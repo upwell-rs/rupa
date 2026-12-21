@@ -24,7 +24,7 @@ pub(in crate::database::read) const QUERIES: Queries = Queries {
                    WHEN c.pk > 0 AND t.wr = 0 AND NOT EXISTS (
                        SELECT 1 FROM pragma_index_list(t.name, 'main') AS i WHERE i.origin = 'pk'
                    ) THEN 'identity'
-                   WHEN upper(c.dflt_value) = 'NULL' THEN 'null'
+                   WHEN upper(trim(c.dflt_value, '( )')) = 'NULL' THEN NULL
                    WHEN c.dflt_value IS NOT NULL THEN 'default'
                END,
                NULL

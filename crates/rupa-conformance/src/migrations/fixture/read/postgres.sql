@@ -6,7 +6,14 @@ CREATE TYPE rupa_other.level AS ENUM ('low', 'high');
 CREATE TYPE empty_enum AS ENUM ();
 CREATE DOMAIN positive AS integer NOT NULL DEFAULT 1 CHECK (VALUE > 0);
 CREATE DOMAIN rupa_other.small_positive AS positive DEFAULT 2;
-CREATE TYPE rupa_other.address AS (street text, zip varchar(10), moods mood[], level rupa_other.level);
+CREATE DOMAIN positive_or_nothing AS positive DEFAULT NULL;
+CREATE DOMAIN late_base AS integer;
+CREATE DOMAIN late AS late_base;
+ALTER DOMAIN late_base SET DEFAULT 1;
+CREATE TYPE rupa_other.address AS (
+    street text, zip varchar(10), moods mood[], level rupa_other.level,
+    floor positive, door rupa_other.small_positive
+);
 CREATE TYPE span AS RANGE (subtype = integer);
 CREATE TABLE people (
     org integer,
@@ -49,4 +56,15 @@ CREATE TABLE owned_by_extension (id integer);
 CREATE TYPE owned_type AS ENUM ('x');
 ALTER EXTENSION pg_trgm ADD TABLE owned_by_extension;
 ALTER EXTENSION pg_trgm ADD TYPE owned_type;
+CREATE DOMAIN owned_domain AS integer NOT NULL DEFAULT 1;
+ALTER EXTENSION pg_trgm ADD DOMAIN owned_domain;
+CREATE DOMAIN on_owned AS owned_domain;
+CREATE TABLE domains (
+    owned owned_domain,
+    owned_empty owned_domain DEFAULT NULL,
+    through on_owned,
+    nothing positive_or_nothing,
+    base late_base,
+    late late
+);
 CREATE VIEW people_names AS SELECT "Name" FROM people;

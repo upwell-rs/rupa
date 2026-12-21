@@ -17,6 +17,41 @@ fn parts_lose_their_order_and_keep_everything_else() {
 }
 
 #[test]
+fn an_order_is_told_from_a_column_of_that_name() {
+    let keeps = |part: &str, kept: &str| {
+        check(&format!("CREATE INDEX i ON t({part})"), &[kept], None);
+        check(
+            &format!("CREATE INDEX i ON t(a, {part}, b DESC)"),
+            &["a", kept, "b"],
+            None,
+        );
+    };
+
+    for whole in [
+        "desc",
+        "a || desc",
+        "a IS NOT DISTINCT FROM desc",
+        "NOT asc",
+        "a LIKE desc",
+        "a || match",
+        "1. + desc",
+        "a + 1.",
+        "a + 10",
+        "a || 'x'",
+        "a NOTNULL",
+        "a COLLATE nocase",
+        "CASE desc WHEN asc THEN desc ELSE desc END",
+        "(a || desc)",
+        "like",
+    ] {
+        keeps(whole, whole);
+        keeps(&format!("{whole} DESC"), whole);
+        keeps(&format!("{whole} asc /* , why */"), whole);
+        keeps(&format!("{whole} /* why */ DESC -- ), why\n"), whole);
+    }
+}
+
+#[test]
 fn quotes_and_comments_hide_punctuation() {
     check(
         "CREATE INDEX [i)] ON t -- (not, this)\n ( coalesce(a, '),(') /* , */ , \"desc\" DESC )\n WHERE a <> 'WHERE' ",

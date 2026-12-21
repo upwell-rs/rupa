@@ -13,6 +13,8 @@ table people -- Everyone
   counted `int unsigned` Unknown
   bio `text` Known(Text)
   spot `point` Unknown not null
+  nothing `int` Known(Int)
+  word `varchar(9)` Known(VarChar(9)) Default
   primary ["org", "id"]
   unique Some("people_name") ["name", "org"]
   index people_bio [Prefix { column: "bio", length: 12 }]

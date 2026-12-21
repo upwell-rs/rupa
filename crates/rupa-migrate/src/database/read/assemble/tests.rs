@@ -127,6 +127,33 @@ fn codes_rupa_does_not_know_are_refused() {
 }
 
 #[test]
+fn a_foreign_key_needs_actions_rupa_knows() {
+    let read = |on_delete: Option<&str>| {
+        refused(
+            Engine::Postgres,
+            Rows {
+                tables: vec![table_row("notes")],
+                keys: vec![KeyRow {
+                    kind: "foreign".to_owned(),
+                    referenced_table: Some("notes".to_owned()),
+                    referenced_column: Some("id".to_owned()),
+                    on_update: Some("CASCADE".to_owned()),
+                    on_delete: on_delete.map(str::to_owned),
+                    ..unique_row("notes", 1, "parent")
+                }],
+                ..Rows::default()
+            },
+        )
+    };
+
+    assert!(matches!(read(None), ReadError::Changed(name) if name == "notes"));
+    assert!(matches!(
+        read(Some("EXPLODE")),
+        ReadError::Unexpected { object, found } if object == "notes" && found == "EXPLODE"
+    ));
+}
+
+#[test]
 fn mysql_needs_a_selected_database() {
     let error = refused(
         Engine::MySql,

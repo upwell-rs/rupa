@@ -13,6 +13,8 @@ CREATE TABLE people (
     counted INT UNSIGNED,
     bio TEXT,
     spot POINT NOT NULL SRID 0,
+    nothing INT DEFAULT (NULL),
+    word VARCHAR(9) DEFAULT 'NULL',
     PRIMARY KEY (org, id),
     UNIQUE KEY people_name (name, org),
     UNIQUE KEY people_lower ((lower(name)), org DESC),

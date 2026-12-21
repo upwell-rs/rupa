@@ -25,6 +25,7 @@ impl<'sql> Definition<'sql> {
         let mut start = 0;
         let mut end = 0;
         let mut condition = None;
+        let mut complete = false;
 
         for token in Tokens::new(sql, Grammar::Sqlite) {
             let token = token?;
@@ -36,7 +37,7 @@ impl<'sql> Definition<'sql> {
                 (TokenKind::Word, word) if depth == 0 && word.eq_ignore_ascii_case("WHERE") => {
                     condition = Some(range.end);
                 }
-                (TokenKind::Word, word) if depth == 1 && is_order(word) => continue,
+                (TokenKind::Word, word) if depth == 1 && complete && is_order(word) => continue,
                 (TokenKind::Other, "(") => {
                     depth += 1;
 
@@ -59,6 +60,7 @@ impl<'sql> Definition<'sql> {
             }
 
             end = range.end;
+            complete = completes(token.kind(), token.text(), complete);
         }
 
         definition.predicate = condition.map(|start| sql[start..end].trim());
@@ -67,7 +69,29 @@ impl<'sql> Definition<'sql> {
     }
 }
 
-/// Whether `word` is a sort order, if a part ends in it.
+/// Whether an expression can end in the token, which follows a `complete` one
+/// or an operator. SQLite also takes the names of its pattern operators for
+/// columns, where no operator can be.
+fn completes(kind: TokenKind, text: &str, complete: bool) -> bool {
+    const PATTERNS: [&str; 4] = ["LIKE", "GLOB", "REGEXP", "MATCH"];
+    const OPERATORS: [&str; 13] = [
+        "AND", "OR", "NOT", "IS", "IN", "BETWEEN", "FROM", "COLLATE", "ESCAPE", "CASE", "WHEN",
+        "THEN", "ELSE",
+    ];
+    let is_one_of = |words: &[&str]| words.iter().any(|word| text.eq_ignore_ascii_case(word));
+
+    match kind {
+        TokenKind::Word if is_one_of(&PATTERNS) => !complete,
+        TokenKind::Word => !is_one_of(&OPERATORS),
+        TokenKind::Other => {
+            text == ")" || text == "." || text.starts_with(|first: char| first.is_ascii_digit())
+        }
+        _ => true,
+    }
+}
+
+/// Whether `word` is a sort order where it follows a complete expression.
+/// Elsewhere it is a column's name.
 fn is_order(word: &str) -> bool {
     word.eq_ignore_ascii_case("ASC") || word.eq_ignore_ascii_case("DESC")
 }

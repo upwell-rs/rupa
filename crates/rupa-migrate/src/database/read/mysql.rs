@@ -19,6 +19,7 @@ pub(super) const QUERIES: Queries = Queries {
                CASE
                    WHEN c.EXTRA LIKE '%auto_increment%' THEN 'identity'
                    WHEN c.EXTRA LIKE '%VIRTUAL GENERATED%' OR c.EXTRA LIKE '%STORED GENERATED%' THEN 'computed'
+                   WHEN c.COLUMN_DEFAULT = 'NULL' AND c.EXTRA LIKE '%DEFAULT_GENERATED%' THEN NULL
                    WHEN c.COLUMN_DEFAULT IS NOT NULL THEN 'default'
                END,
                CAST(NULLIF(c.COLUMN_COMMENT, '') AS CHAR)

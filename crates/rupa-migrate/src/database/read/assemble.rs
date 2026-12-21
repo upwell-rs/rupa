@@ -172,43 +172,19 @@ fn attribute<E: std::error::Error>(
     Ok(())
 }
 
-/// Adds a column to its table. A domain's `NOT NULL` holds for the column
-/// too, and so does its default unless the column has its own, `NULL`
-/// included.
+/// Adds a column to its table.
 fn column<E: std::error::Error>(
     schema: &mut DatabaseSchema,
     mut row: ColumnRow,
 ) -> Result<(), ReadError<E>> {
-    let mut supplied = supplied(&row)?;
+    let supplied = supplied(&row)?;
     let ty = described_type(schema.engine, &mut row);
-    let mut domain = domain(&schema.types, &ty);
-
-    if let (Some(base), None) = (domain, &row.supplied) {
-        supplied = base.supplied;
-    }
-
-    while let Some(base) = domain {
-        row.nullable &= i64::from(base.nullable);
-        domain = self::domain(&schema.types, &base.ty);
-    }
 
     owner(&mut schema.tables, row.schema.as_deref(), &row.owner)?
         .columns
         .push(finish(row, ty, supplied));
 
     Ok(())
-}
-
-/// The base of `ty`, if it is a domain.
-fn domain<'t>(types: &'t [DatabaseType], ty: &DatabaseColumnType) -> Option<&'t DatabaseColumn> {
-    let DatabaseColumnType::Named { schema, name } = ty else {
-        return None;
-    };
-
-    match &types[find(types, type_key, (schema.as_deref(), name))?].kind {
-        DatabaseTypeKind::Domain(base) => Some(base),
-        _ => None,
-    }
 }
 
 /// The type a column row describes, whose name is moved out of it.
@@ -232,11 +208,10 @@ fn described_type(engine: Engine, row: &mut ColumnRow) -> DatabaseColumnType {
     }
 }
 
-/// How the database supplies the column's value; an explicit `DEFAULT NULL`
-/// supplies none.
+/// How the database supplies the column's value.
 fn supplied<E: std::error::Error>(row: &ColumnRow) -> Result<Option<Supplied>, ReadError<E>> {
     match row.supplied.as_deref() {
-        None | Some("null") => Ok(None),
+        None => Ok(None),
         Some("identity") => Ok(Some(Supplied::Identity)),
         Some("computed") => Ok(Some(Supplied::Computed)),
         Some("default") => Ok(Some(Supplied::Default)),
@@ -315,13 +290,17 @@ fn action<E: std::error::Error>(
     table: &str,
     name: Option<String>,
 ) -> Result<DatabaseReferentialAction, ReadError<E>> {
-    match name.as_deref() {
-        Some("NO ACTION") => Ok(DatabaseReferentialAction::NoAction),
-        Some("RESTRICT") => Ok(DatabaseReferentialAction::Restrict),
-        Some("CASCADE") => Ok(DatabaseReferentialAction::Cascade),
-        Some("SET NULL") => Ok(DatabaseReferentialAction::SetNull),
-        Some("SET DEFAULT") => Ok(DatabaseReferentialAction::SetDefault),
-        _ => Err(unexpected(table.to_owned(), name.unwrap_or_default())),
+    let Some(name) = name else {
+        return Err(ReadError::Changed(table.to_owned()));
+    };
+
+    match name.as_str() {
+        "NO ACTION" => Ok(DatabaseReferentialAction::NoAction),
+        "RESTRICT" => Ok(DatabaseReferentialAction::Restrict),
+        "CASCADE" => Ok(DatabaseReferentialAction::Cascade),
+        "SET NULL" => Ok(DatabaseReferentialAction::SetNull),
+        "SET DEFAULT" => Ok(DatabaseReferentialAction::SetDefault),
+        _ => Err(unexpected(table.to_owned(), name)),
     }
 }
 

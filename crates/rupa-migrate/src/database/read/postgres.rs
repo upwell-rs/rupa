@@ -26,7 +26,7 @@ pub(super) const QUERIES: Queries = Queries {
     tables: &["WITH ", TABLES, "
         SELECT t.schema, t.name, pg_catalog.obj_description(t.oid, 'pg_class')
         FROM tables t"],
-    columns: &["WITH ", TABLES, ", ", TYPES, ", ", FIELDS, "
+    columns: &["WITH RECURSIVE ", TABLES, ", ", TYPES, ", ", FIELDS, "
         SELECT f.of_type::int4::int8, f.schema, f.owner, f.name,
                pg_catalog.format_type(f.type, f.modifier),
                (n.nspname = 'pg_catalog')::int4::int8, d.schema, d.name,
@@ -114,34 +114,52 @@ const TYPES: &str = "types AS (
 /// The columns of the tables, the attributes of the composite types and the
 /// bases of the domains. A `NOT NULL` that existing rows were never checked
 /// against doesn't count.
+///
+/// A domain refuses `NULL` if any domain under it does, but its default is its
+/// own: PostgreSQL copies the one under it when the domain is created. A
+/// column without a default takes its domain's, an attribute doesn't. An
+/// explicit `DEFAULT NULL` supplies nothing.
 const FIELDS: &str = "owners AS (
             SELECT false AS of_type, oid, schema, name FROM tables
             UNION ALL
             SELECT true, typrelid, schema, name FROM types WHERE kind = 'c'
+        ), domains AS (
+            SELECT d.oid, d.typnotnull AS required,
+                   CASE WHEN d.typdefault !~ '^NULL(::|$)' THEN 'default' END AS supplied
+            FROM pg_catalog.pg_type d
+            JOIN pg_catalog.pg_type b ON b.oid = d.typbasetype AND b.typtype <> 'd'
+            UNION ALL
+            SELECT d.oid, b.required OR d.typnotnull,
+                   CASE WHEN d.typdefault !~ '^NULL(::|$)' THEN 'default' END
+            FROM domains b
+            JOIN pg_catalog.pg_type d ON d.typbasetype = b.oid
         ), fields AS (
             SELECT o.of_type, o.schema, o.name AS owner, a.attname::text AS name,
                    a.attnum AS position, a.atttypid AS type, a.atttypmod AS modifier,
-                   NOT a.attnotnull OR EXISTS (
+                   d.required IS NOT TRUE AND (NOT a.attnotnull OR EXISTS (
                        SELECT FROM pg_catalog.pg_constraint k
                        WHERE k.conrelid = o.oid AND k.contype = 'n' AND NOT k.convalidated
                          AND k.conkey OPERATOR(pg_catalog.=) ARRAY[a.attnum]
-                   ) AS nullable,
+                   )) AS nullable,
                    CASE
                        WHEN a.attidentity <> '' THEN 'identity'
                        WHEN a.attgenerated <> '' THEN 'computed'
-                       WHEN pg_catalog.pg_get_expr(v.adbin, v.adrelid) ~ '^NULL(::|$)' THEN 'null'
+                       WHEN pg_catalog.pg_get_expr(v.adbin, v.adrelid) ~ '^NULL(::|$)' THEN NULL
                        WHEN v.oid IS NOT NULL THEN 'default'
+                       WHEN NOT o.of_type THEN d.supplied
                    END AS supplied,
                    pg_catalog.col_description(o.oid, a.attnum) AS comment
             FROM owners o
             JOIN pg_catalog.pg_attribute a
               ON a.attrelid = o.oid AND a.attnum > 0 AND NOT a.attisdropped
             LEFT JOIN pg_catalog.pg_attrdef v ON v.adrelid = o.oid AND v.adnum = a.attnum
+            LEFT JOIN domains d ON d.oid = a.atttypid
             UNION ALL
             SELECT true, t.schema, t.name, t.name, 1, b.typbasetype, b.typtypmod, NOT b.typnotnull,
-                   CASE WHEN b.typdefault IS NOT NULL THEN 'default' END, NULL
+                   d.supplied, NULL
             FROM types t
             JOIN pg_catalog.pg_type b ON b.oid = t.oid
+            JOIN domains d ON d.oid = t.oid
             WHERE t.kind = 'd'
         )";
 
