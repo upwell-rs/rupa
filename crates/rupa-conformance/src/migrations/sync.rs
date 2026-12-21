@@ -64,6 +64,8 @@ mod constraints;
 mod control;
 #[path = "cases/decimal.rs"]
 mod decimal;
+#[path = "cases/enums.rs"]
+mod enums;
 #[path = "cases/exclusion.rs"]
 mod exclusion;
 #[path = "cases/expressions.rs"]

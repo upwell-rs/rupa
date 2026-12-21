@@ -16,6 +16,7 @@ mod case_insensitive;
 pub mod concurrent;
 pub mod database;
 pub mod deadline;
+pub mod enum_fixture;
 pub mod fixture;
 pub mod images;
 mod joins;
@@ -44,6 +45,7 @@ pub use cancelled_tx::{cancelled_pooled_begin, cancelled_pooled_row_lock, cancel
 pub use case_insensitive::*;
 pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
+pub use enum_fixture::{DomainOrder, Order, StatusNote};
 pub use fixture::{
     Blob, Document, Entry, File, Item, Label, MYSQL_DDL, NewFile, NewNote, NewSetting, Note,
     NotePatch, POSTGRES_DDL, Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting,
@@ -194,6 +196,17 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_a_correlated_write_reading_its_target,
         case_statements_built_once_bind_each_call,
         case_a_call_missing_a_value_is_refused,
+        case_enums_round_trip,
+        case_enums_filter,
+        case_enums_sort_as_the_engine_does,
+        case_an_enum_is_an_id,
+        case_enums_are_set,
+        case_enums_are_upserted,
+        case_a_statement_built_once_binds_enums,
+        case_an_unknown_label_is_a_typed_error,
+        case_an_enum_is_no_cursor_key,
+        case_domains_take_their_base_types_values,
+        case_a_domain_over_an_enum_compares_where_the_engine_can,
     );
     cases!(
         joins:

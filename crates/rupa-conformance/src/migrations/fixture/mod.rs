@@ -11,6 +11,7 @@ mod classes;
 mod comments;
 mod constraints;
 mod decimal;
+mod enums;
 mod expressions;
 mod keys;
 mod kinds;
@@ -46,6 +47,7 @@ pub use decimal::{
     LedgerBalance, LedgerLine, NewLedgerLine, create_ledger_balances_table,
     create_ledger_lines_table,
 };
+pub use enums::{Effort, Task, TaskState, create_task_state_and_tasks, create_tasks};
 pub use expressions::{
     Account, NewAccount, create_accounts_indexed_by_a_foreign_column,
     create_accounts_indexed_by_a_same_named_foreign_column,
