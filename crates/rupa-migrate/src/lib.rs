@@ -15,6 +15,7 @@ mod catalog;
 #[cfg(all(feature = "commands", any(feature = "sync", feature = "async")))]
 pub mod commands;
 mod coverage;
+mod database;
 mod error;
 mod macros;
 mod model;
@@ -42,6 +43,11 @@ pub use catalog::{
     CHECKSUM_FORMAT, Catalog, CatalogEntry, Checksum, Covered, LoweringPanicked, ValidationError,
 };
 pub use coverage::{Coverage, CoverageMember, CoverageSource};
+pub use database::{
+    DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
+    DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind,
+    DatabaseUnique, Supplied,
+};
 pub use error::{Error, HistoryEntry, Provenance};
 pub use model::{
     ArtifactInput, Metadata, MigrationInfo, MigrationKind, Operation, Planned, PlannedMigration,
