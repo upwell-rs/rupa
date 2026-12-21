@@ -190,7 +190,7 @@ fn backslashes_follow_each_dialects_literal_rules() {
 #[test]
 fn values_without_a_safe_literal_are_refused() {
     for value in [
-        Value::Bytes(vec![1]),
+        Value::Bytes(vec![1].into()),
         Value::F64(f64::NAN),
         Value::Text("a\0b".into()),
     ] {

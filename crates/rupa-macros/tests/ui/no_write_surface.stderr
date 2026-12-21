@@ -52,8 +52,8 @@ note: required by a bound in `UpdateBuilder::<E>::set`
    |
    | impl<E: Relation> UpdateBuilder<E> {
 ...
-   |     pub fn set<T, K>(mut self, column: Column<E, T, K>, value: &T) -> Self
-   |     where
+   |     pub fn set<T, K>(
+...
    |         E: CanUpdateColumns,
    |            ^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set`
 

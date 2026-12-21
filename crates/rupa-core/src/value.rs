@@ -6,6 +6,8 @@
 mod borrowed;
 mod json;
 
+use bytes::Bytes;
+
 use crate::error::DecodeError;
 use crate::schema::ColumnType;
 
@@ -84,8 +86,9 @@ pub enum Value {
     F64(f64),
     /// Text.
     Text(String),
-    /// Bytes.
-    Bytes(Vec<u8>),
+    /// Bytes. A `Vec<u8>` converts into them and, unless they are shared,
+    /// back again without copying its buffer.
+    Bytes(Bytes),
     #[cfg(feature = "uuid")]
     /// A UUID.
     Uuid(uuid::Uuid),
@@ -175,6 +178,13 @@ pub trait ScalarColumn: Sized + 'static {
     fn to_value_ref(&self) -> ValueRef<'_> {
         ValueRef::Owned(self.to_value())
     }
+
+    /// The value to bind, made from an owned one: what an operand or a raw
+    /// SQL parameter given by value becomes. Defaults to
+    /// [`to_value`](Self::to_value); text and byte types move theirs.
+    fn into_value(self) -> Value {
+        self.to_value()
+    }
 }
 
 /// A scalar type whose bound values compare and order the same way on
@@ -229,11 +239,11 @@ macro_rules! scalar {
             type Base = $t;
             const SQL_TYPE: SqlType = SqlType::$variant;
             fn to_value(&self) -> Value {
-                Value::$variant(self.clone())
+                Value::$variant(self.clone().into())
             }
             fn from_value(v: Value) -> Result<Self, DecodeError> {
                 match v {
-                    Value::$variant(x) => Ok(x),
+                    Value::$variant(x) => Ok(x.into()),
                     other => Err(DecodeError::type_mismatch(SqlType::$variant, &other)),
                 }
             }
@@ -241,6 +251,9 @@ macro_rules! scalar {
                 let value = self;
 
                 scalar!(@ref value, $variant $(, $how)?)
+            }
+            fn into_value(self) -> Value {
+                Value::$variant(self.into())
             }
         }
     )*};
@@ -255,6 +268,7 @@ scalar! {
     f64 => F64 by copy,
     String => Text by lend,
     Vec<u8> => Bytes by lend,
+    Bytes => Bytes by lend,
     #[cfg(feature = "uuid")] uuid::Uuid => Uuid,
     #[cfg(feature = "chrono")] chrono::NaiveDate => Date,
     #[cfg(feature = "chrono")] chrono::NaiveTime => Time,
@@ -283,6 +297,12 @@ impl<T: ScalarColumn> ScalarColumn for Option<T> {
         match self {
             Some(v) => v.to_value_ref(),
             None => ValueRef::Null(T::SQL_TYPE),
+        }
+    }
+    fn into_value(self) -> Value {
+        match self {
+            Some(v) => v.into_value(),
+            None => Value::Null(T::SQL_TYPE),
         }
     }
 }

@@ -210,7 +210,8 @@ statement plus `Expect::AtMostOne`, so the driver can stop after two rows.
 By-id lookups (`get`, `delete().by_id` and the `#[repository]` methods
 built on them, `#[query(get)]` and `#[query(delete, entity = ..)]`) take
 any key of the id, `K: IdArg<E::Id>` (`rupa-core/src/key/`): the id
-itself, `&str` for a `String` or `VarChar<N>` id, `&[u8]` for a byte id,
+itself, `&str` for a `String` or `VarChar<N>` id, `&[u8]`,
+`Vec<u8>` or `Bytes` for a byte id,
 or a tuple of keys for a composite id (`get::<Entry>(&("main", "a.b"))`
 for `#[id] stack: VarChar<64>, #[id] key: String`, whose `Entity::Id` is
 `(VarChar<64>, String)` in field order). A repository method declares

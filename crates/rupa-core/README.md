@@ -130,6 +130,11 @@ its table's whole primary key (`TableRef::primary_key`). See
 - `key` holds `IdArg`, the keys by-id lookups accept: the id, or a borrowed
   form of it (`&str`, `&[u8]`, a tuple of keys). A key its id cannot hold
   refuses the query with `ResultError::Key` before it runs.
+- `byte_forms` holds what makes `Vec<u8>` and `bytes::Bytes` one column
+  type: whichever the entity's field has, comparisons, `set`, ids and write
+  shapes take either, `&[u8]` or a reference to one of them. `Value::Bytes`
+  holds a `Bytes`, so a value moves into a field of either type without a
+  copy.
 - `schema` is the dialect-free DDL model (tables, columns, keys, indexes)
   that migration plans hold, with builders from literals or entity metadata.
 - `fetch` holds the streamed item shapes (`Fetch`, `Batch`, `Rows`) and

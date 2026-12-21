@@ -12,12 +12,11 @@ error[E0277]: this field's type `i32` does not match the entity's field
              `rupa::Column<E, Option<String>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&str>>`
              `rupa::Column<E, Option<T>, JsonKind>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
              `rupa::Column<E, Option<T>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
-             `rupa::Column<E, Option<Vec<u8>>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&[u8]>>`
              `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<&str>`
              `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Cow<'_, str>>`
              `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<&T>`
              `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<Cow<'_, T>>`
-           and $N others
+             `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<T>`
 note: required for `NewUser<i32>` to implement `rupa::Insertable<User>`
   --> tests/ui/generic_shape_mismatch.rs:8:8
    |
@@ -43,12 +42,11 @@ error[E0277]: this field's type `&str` does not match the entity's field
              `rupa::Column<E, Option<String>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&str>>`
              `rupa::Column<E, Option<T>, JsonKind>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
              `rupa::Column<E, Option<T>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
-             `rupa::Column<E, Option<Vec<u8>>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&[u8]>>`
              `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<&str>`
              `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Cow<'_, str>>`
              `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<&T>`
              `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<Cow<'_, T>>`
-           and $N others
+             `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<T>`
 note: required for `Rescore<&str>` to implement `rupa::Updatable<User>`
   --> tests/ui/generic_shape_mismatch.rs:11:8
    |

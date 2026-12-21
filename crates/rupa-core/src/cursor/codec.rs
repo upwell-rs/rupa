@@ -10,6 +10,8 @@
 //! truncated cursors, not forged ones. The values are a position, not a
 //! secret, and they are always bound as parameters.
 
+use bytes::Bytes;
+
 use crate::value::{SqlType, Value};
 
 use super::CursorError;
@@ -221,7 +223,7 @@ fn read_value(reader: &mut Reader<'_>) -> Result<Value, CursorError> {
                 .map_err(|_| CursorError::Malformed)?
                 .to_owned(),
         ),
-        8 => Value::Bytes(reader.sized()?.to_vec()),
+        8 => Value::Bytes(Bytes::copy_from_slice(reader.sized()?)),
         #[cfg(feature = "uuid")]
         9 => Value::Uuid(uuid::Uuid::from_bytes(reader.array()?)),
         #[cfg(feature = "chrono")]

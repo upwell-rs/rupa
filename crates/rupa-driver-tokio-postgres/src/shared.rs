@@ -99,7 +99,7 @@ impl ToSql for Param<'_> {
             Value::F32(v) => v.to_sql_checked(ty, out),
             Value::F64(v) => v.to_sql_checked(ty, out),
             Value::Text(v) => v.to_sql_checked(ty, out),
-            Value::Bytes(v) => v.to_sql_checked(ty, out),
+            Value::Bytes(v) => v.as_ref().to_sql_checked(ty, out),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => v.to_sql_checked(ty, out),
             #[cfg(feature = "chrono")]
@@ -200,7 +200,7 @@ pub fn read(row: &tokio_postgres::Row, index: usize, want: SqlType) -> Result<Va
             _ => get!(f64).map_or(null, Value::F64),
         },
         SqlType::Text => get!(String).map_or(null, Value::Text),
-        SqlType::Bytes => get!(Vec<u8>).map_or(null, Value::Bytes),
+        SqlType::Bytes => get!(Vec<u8>).map_or(null, |b| Value::Bytes(b.into())),
         #[cfg(feature = "uuid")]
         SqlType::Uuid => get!(uuid::Uuid).map_or(null, Value::Uuid),
         #[cfg(feature = "chrono")]

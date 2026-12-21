@@ -115,7 +115,7 @@ impl<T: ScalarColumn, S> Expr<T, S> {
     /// assert!(matches!(prefix.node(), ExprNode::Const(_)));
     /// ```
     pub fn constant(value: T) -> Self {
-        Self::from_node(ExprNode::Const(value.to_value()))
+        Self::from_node(ExprNode::Const(value.into_value()))
     }
 }
 
@@ -157,7 +157,7 @@ impl<T: ScalarColumn> IntoExpr<T> for T {
     type Scope = Free;
 
     fn into_node(self) -> ExprNode {
-        ExprNode::Value(self.to_value())
+        ExprNode::Value(self.into_value())
     }
 }
 
@@ -277,7 +277,7 @@ pub fn json<T: serde::Serialize>(value: &T) -> Expr<serde_json::Value, Free> {
 
 /// Binds a value as a parameter expression.
 pub fn bind<T: ScalarColumn>(v: T) -> Expr<T, Free> {
-    Expr::from_node(ExprNode::Value(v.to_value()))
+    Expr::from_node(ExprNode::Value(v.into_value()))
 }
 
 type Base<T> = <T as ScalarColumn>::Base;

@@ -119,7 +119,7 @@ pub(crate) fn from_sql(v: ValueRef<'_>, want: SqlType, index: usize) -> Result<V
         (SqlType::Text, ValueRef::Text(s)) => Value::Text(text(s)?.to_owned()),
         (SqlType::Text, ValueRef::Integer(n)) => Value::Text(n.to_string()),
         (SqlType::Text, ValueRef::Real(f)) => Value::Text(f.to_string()),
-        (SqlType::Bytes, ValueRef::Blob(b)) => Value::Bytes(b.to_vec()),
+        (SqlType::Bytes, ValueRef::Blob(b)) => Value::Bytes(b.to_vec().into()),
         #[cfg(feature = "uuid")]
         (SqlType::Uuid, ValueRef::Text(s)) => {
             Value::Uuid(text(s)?.parse().map_err(refused(index, want, found))?)

@@ -223,7 +223,10 @@ pinned in `tests/allocs.rs`. Most rows' bytes had grown again before #166;
 what #166 itself changed is in [its section](#executorrun-166). The
 repository rows are from the re-run for upwell-rs/rupa#36, whose changes
 are in [their own section](#statements-built-once-36), the write rows
-from upwell-rs/rupa#259 in [theirs](#writes-built-once-259):
+from upwell-rs/rupa#259 in [theirs](#writes-built-once-259). Since
+upwell-rs/rupa#219 a `Value` holds its bytes as `bytes::Bytes` and is 40 bytes instead
+of 32: a re-run on 2026-12-21 counted the same allocations in every row, and 16
+to 64 B more per call in the rows that build one:
 
 | case | allocations | bytes | 1.99 |
 |---|---|---|---|

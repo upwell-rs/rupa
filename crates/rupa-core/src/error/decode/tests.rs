@@ -34,7 +34,7 @@ fn values_of_another_type_keep_only_the_types() {
 #[test]
 fn bounded_values_keep_the_limit_and_the_length() {
     let text = VarChar::<2>::from_value(Value::Text("abc".into())).expect_err("too long");
-    let bytes = VarBinary::<1>::from_value(Value::Bytes(vec![1, 2])).expect_err("too long");
+    let bytes = VarBinary::<1>::from_value(Value::Bytes(vec![1, 2].into())).expect_err("too long");
 
     assert!(matches!(
         text.reason(),

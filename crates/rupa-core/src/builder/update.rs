@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use crate::capability::{CanUpdateColumns, RowKey, Updatable, shape_key};
-use crate::column::{Column, Scalar};
+use crate::column::{Column, Scalar, SetValue};
 use crate::entity::Relation;
 use crate::expr::IntoExpr;
 use crate::ir::{ExprNode, Statement, Update};
@@ -94,15 +94,20 @@ impl<E: Relation> UpdateBuilder<E> {
     }
 
     /// Sets a column of `E` to a field value, encoded as the entity stores it
-    /// (scalar or JSON). Requires the table's `update_columns` capability
+    /// (scalar or JSON). A byte column takes any form of its bytes
+    /// ([`SetValue`]). Requires the table's `update_columns` capability
     /// ([`CanUpdateColumns`]).
-    pub fn set<T, K>(mut self, column: Column<E, T, K>, value: &T) -> Self
+    pub fn set<T, K>(
+        mut self,
+        column: Column<E, T, K>,
+        value: &(impl SetValue<T, K> + ?Sized),
+    ) -> Self
     where
         E: CanUpdateColumns,
     {
         self.update
             .set
-            .push((column.name(), ExprNode::Value(column.encode(value))));
+            .push((column.name(), ExprNode::Value(value.encode_for(&column))));
         self
     }
 

@@ -398,7 +398,7 @@ into keys and indexes:
 |----------------|----------------|----------------------------------------|----------------|----------------------------------------------|
 | `String`       | `Text`         | `TEXT`                                 | `LONGTEXT`     | `TEXT`                                       |
 | `VarChar<N>`   | `VarChar(N)`   | `VARCHAR(N)`                           | `VARCHAR(N)`   | `TEXT CHECK (length(col) <= N)`              |
-| `Vec<u8>`      | `Bytes`        | `BYTEA`                                | `LONGBLOB`     | `BLOB`                                       |
+| `Vec<u8>`, `Bytes` | `Bytes`    | `BYTEA`                                | `LONGBLOB`     | `BLOB`                                       |
 | `VarBinary<N>` | `VarBinary(N)` | `BYTEA CHECK (octet_length(col) <= N)` | `VARBINARY(N)` | `BLOB CHECK (length(CAST(col AS BLOB)) <= N)` |
 | `[u8; N]`      | `Binary(N)`    | `BYTEA CHECK (octet_length(col) = N)`  | `VARBINARY(N) CHECK (length(col) = N)` | `BLOB CHECK (length(CAST(col AS BLOB)) = N)`  |
 
@@ -501,7 +501,7 @@ checked column.
 Because the handle carries the length, `Index::on("users_email", User::EMAIL)`,
 a unique index over a `VarBinary<N>` or `[u8; N]` field and a primary key over
 either build on MySQL too, while the same index over a plain `String` or
-`Vec<u8>` field is refused there before the target is acquired, with
+`Vec<u8>` or `Bytes` field is refused there before the target is acquired, with
 `SchemaError::Index { reason: IndexRefusal::Unbounded { .. }, .. }`. MySQL also
 limits an index key to 3,072 bytes in all (`VARCHAR(N)` counts four bytes per
 character); the server checks that limit itself. Literal tables use
@@ -510,9 +510,9 @@ or `ColumnDef::new("key", ColumnType::VarBinary(16))`.
 
 Comparisons take plain values without wrapping: `Post::SLUG.eq("x")` and
 `.in_(["a", "b"])` on a `VarChar<N>` column, `Token::KEY.eq(&bytes[..])` on a
-`VarBinary<N>` or `[u8; N]` column (any `&str`, `String`, `&[u8]` or
-`Vec<u8>`, through `IntoOperand`). A comparison never stores its operand, so it is not held to the
-column's length: a longer value matches nothing. Writes (`set`, `set_expr`,
+`VarBinary<N>` or `[u8; N]` column (any `&str`, `String`, `&[u8]`,
+`Vec<u8>` or `Bytes`, through `IntoOperand`). A comparison never stores its operand, so it is not
+held to the column's length: a longer value matches nothing. Writes (`set`, `set_expr`,
 inserted values) only take the bounded type itself, so a value is always
 checked before any statement runs.
 
@@ -600,7 +600,7 @@ another kind or a column type the class cannot index does not compile.
 |---|---|---|---|---|
 | `TrgmOps` | `Gin`, `Gist` | `String`, `VarChar<N>` | `gin_trgm_ops`, `gist_trgm_ops` | `pg_trgm` |
 | `JsonbPathOps` | `Gin` | JSON columns of any type, `Json<T>` | `jsonb_path_ops` | none |
-| `BtreeGist` | `Gist` | integers, floats, `String`, `VarChar<N>`, `Vec<u8>`, `Uuid`, chrono types | nothing: the extension installs default classes | `btree_gist` |
+| `BtreeGist` | `Gist` | integers, floats, `String`, `VarChar<N>`, `Vec<u8>`, `Bytes`, `Uuid`, chrono types | nothing: the extension installs default classes | `btree_gist` |
 
 Trigram indexes serve `LIKE`, `ILIKE` and regular expressions, including a
 leading wildcard. `jsonb_path_ops` is smaller than the default class and

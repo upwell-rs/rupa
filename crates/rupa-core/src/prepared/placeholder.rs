@@ -3,7 +3,6 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use crate::binary::VarBinary;
 use crate::expr::{IntoExpr, IntoOperand};
 use crate::ir::{ExprNode, Slot};
 use crate::scope::Free;
@@ -73,6 +72,4 @@ macro_rules! operand {
 
 operand! {
     VarChar<N> => &str, String;
-    VarBinary<N> => &[u8], Vec<u8>;
-    [u8; N] => &[u8], Vec<u8>;
 }

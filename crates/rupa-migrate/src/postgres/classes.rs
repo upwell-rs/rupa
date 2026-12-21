@@ -96,6 +96,7 @@ btree_gist! {
     f64,
     String,
     Vec<u8>,
+    rupa_core::__deps::bytes::Bytes,
     #[cfg(feature = "uuid")] rupa_core::__deps::uuid::Uuid,
     #[cfg(feature = "chrono")] rupa_core::__deps::chrono::NaiveDate,
     #[cfg(feature = "chrono")] rupa_core::__deps::chrono::NaiveTime,

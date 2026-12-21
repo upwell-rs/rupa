@@ -132,7 +132,7 @@ pub(super) fn case_oversized_values_are_refused_on_every_dialect<H: Harness>(h: 
         Planned(Plans(planned::<H>("1"), create_credentials)),
         Planned(Plans(planned::<H>("2"), add_credential_tag)),
     ];
-    let bytes = |bytes: &[u8]| Value::Bytes(bytes.to_vec());
+    let bytes = |bytes: &[u8]| Value::Bytes(bytes.to_vec().into());
     let text = |text: &str| Value::Text(text.to_owned());
 
     wait!(h, h.connect().apply(&catalog(&entries))).expect("bounded values on every dialect");

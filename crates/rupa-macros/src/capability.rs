@@ -320,7 +320,7 @@ fn shape_entity(
 
 /// `From<&'a E> for Shape<'a>`, each field lent from the entity's
 /// (`Lend`), for a shape with a lifetime; `From<E> for Shape`, each field
-/// moved, for one without. A patch's fields are each `Some`.
+/// moved (`Take`), for one without. A patch's fields are each `Some`.
 fn from_entity(
     ms: &TokenStream,
     input: &DeriveInput,
@@ -380,7 +380,7 @@ fn from_entity(
             None if model::mentions_param(ty, &params) => {
                 quote_spanned!(ty.span()=> ::core::convert::Into::<#ty>::into(#source.#fi))
             }
-            None => quote_spanned!(ty.span()=> #source.#fi),
+            None => quote_spanned!(ty.span()=> <#ty as #ms::Take<_>>::take(#source.#fi)),
         };
 
         match patch && !f.id {

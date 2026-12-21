@@ -38,22 +38,12 @@ error[E0277]: `[u8]` is not a key for an id of type `i64`
    |
    = help: the trait `IdArg<i64>` is not implemented for `[u8]`
    = note: pass the id (`&i64`) or a borrowed form of it: `&str` for `String` and `VarChar<N>` ids, `&[u8]` for byte ids, a tuple of keys for a composite id
-help: the following other types implement trait `IdArg<Id>`
-  --> $WORKSPACE/crates/rupa-core/src/key/impls.rs
-   |
-   |   impl IdArg<Vec<u8>> for [u8] {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `[u8]` implements `IdArg<Vec<u8>>`
-...
-   |   impl<const N: usize> IdArg<VarBinary<N>> for [u8] {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `[u8]` implements `IdArg<rupa::VarBinary<N>>`
-...
-   |   impl<const N: usize> IdArg<[u8; N]> for [u8] {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `[u8]` implements `IdArg<[u8; N]>`
-...
-   | / impl<Id> IdArg<Id> for &[u8]
-   | | where
-   | |     [u8]: IdArg<Id>,
-   | |____________________^ `&[u8]` implements `IdArg<Id>`
+   = help: the following other types implement trait `IdArg<Id>`:
+             `&[u8]` implements `IdArg<Id>`
+             `[u8]` implements `IdArg<Vec<u8>>`
+             `[u8]` implements `IdArg<[u8; N]>`
+             `[u8]` implements `IdArg<rupa::VarBinary<N>>`
+             `[u8]` implements `IdArg<rupa::rupa_core::__deps::bytes::Bytes>`
 note: required by a bound in `DeleteBuilder::<E>::by_id`
   --> $WORKSPACE/crates/rupa-core/src/builder/delete.rs
    |
