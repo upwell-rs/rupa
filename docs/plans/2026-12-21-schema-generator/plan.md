@@ -987,8 +987,8 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - PostgreSQL has no `=` or `IN` between a domain over an enum and a value. The conformance case expects
   the server's error there, and the docs say so. The owner decides what follows (Q11).
 - On MySQL, plans refuse labels that MySQL would change without an error: trailing spaces, NUL and
-  backslash (`SchemaError::EnumLabel`). Labels that differ only in case are left to the collation and
-  strict mode.
+  backslash (`SchemaError::EnumLabel`). After review, enum columns render as
+  `ENUM(..) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`, so labels that differ only in case stay apart.
 - MySQL can't parse a CHECK constraint or expression again when its literal holds a quote and the session
   uses `NO_BACKSLASH_ESCAPES` (error 1064). That is older than this branch; the owner decides what follows
   (Q12). The enum migration case avoids such a label.
@@ -996,3 +996,17 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   creates the type with `Plan::native(Engine::Postgres, ..)`.
 - `SqlType`, `ColumnType`, `Value` and `ValueRef` get a variant each, which breaks exhaustive matches.
   `docs/migrations.md` has an upgrade note; pinned checksums and the SQL rupa writes are unchanged.
+- After review (gate rows F5, F6), comparisons with a named PostgreSQL enum use
+  `OPERATOR(pg_catalog.op)`, in queries and in CHECKs and indexes, since PostgreSQL's enum operators take
+  any enum and an exact one on the search path would win. An operand carries its type in the IR through a
+  new node, `ExprNode::OfType`. The catalog encoder ignores it, so checksums are unchanged. Relation joins
+  (`relation_on`, `key_relation_on`, hidden API of the derives) now take the entity's columns.
+- After review (F14), range comparisons and `MinMax` need a new marker trait, `Ordered: Comparable`. The
+  built-in scalars implement it and `#[derive(EnumValue)]` doesn't. Breaking for code that names
+  `Comparable` as the bound for ranges; `docs/migrations.md` has an upgrade note.
+- After review (F15), the memory driver orders a named enum by declaration and an unnamed one by text, as
+  the engines do.
+- Beyond the review: `#[derive(EnumValue)]` also implements `FromRow`, so `select().column(..)` on an
+  enum column returns the enum. An enum with its own `FromRow` impl no longer compiles with the derive.
+- PostgreSQL type names without a schema resolve through the search path; that goes to the search-path
+  follow-up plan (Q8, gate row F7).
