@@ -268,18 +268,47 @@ macro_rules! shapes {
                     some_vec_ref: Some(Some(&vec)),
                     some_bytes_ref: Some(Some(&bytes)),
                     some_slice: Some(Some(&vec)),
-                    some_cow: Some(None),
+                    some_cow: Some(Some(Cow::Borrowed(&vec))),
                 };
 
                 let values: Vec<_> = patch.update_values().collect();
 
                 assert_eq!(values.len(), 12);
                 assert!(
-                    values[..11]
+                    values
                         .iter()
                         .all(|value| *value == Some(ValueRef::Bytes(&BODY)))
                 );
-                assert_eq!(values[11], Some(ValueRef::Null(SqlType::Bytes)));
+            }
+
+            #[test]
+            fn a_patch_sets_an_absent_nullable_form_to_null() {
+                let vec = BODY.to_vec();
+                let patch = Patch {
+                    id: 1,
+                    vec: Some(vec.clone()),
+                    bytes: None,
+                    vec_ref: None,
+                    bytes_ref: None,
+                    slice: None,
+                    cow: None,
+                    some_vec: Some(None),
+                    some_bytes: Some(None),
+                    some_vec_ref: Some(None),
+                    some_bytes_ref: Some(None),
+                    some_slice: Some(None),
+                    some_cow: Some(None),
+                };
+
+                let values: Vec<_> = patch.update_values().collect();
+
+                assert_eq!(values.len(), 12);
+                assert_eq!(values[0], Some(ValueRef::Bytes(&BODY)));
+                assert_eq!(values[1..6], [const { None }; 5]);
+                assert_eq!(
+                    values[6..],
+                    [const { Some(ValueRef::Null(SqlType::Bytes)) }; 6]
+                );
             }
 
             #[test]

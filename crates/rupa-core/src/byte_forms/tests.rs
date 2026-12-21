@@ -1,5 +1,6 @@
 use super::*;
 use crate::ScalarColumn;
+use crate::expr::Expr;
 use crate::key::key_refs;
 use crate::prepared::Bind;
 
@@ -141,6 +142,31 @@ fn an_owned_operand_moves_its_bytes() {
     });
 
     assert_eq!(moved, sources);
+}
+
+/// The address of the bytes the value or constant node `expr` holds.
+fn held<S>(expr: &Expr<impl ScalarColumn, S>) -> *const u8 {
+    match expr.node() {
+        ExprNode::Value(value) | ExprNode::Const(value) => address(value),
+        other => panic!("expected a value, got {other:?}"),
+    }
+}
+
+#[test]
+fn bind_and_constant_move_their_bytes() {
+    let (vec, bytes) = (buffer(), Bytes::from(buffer()));
+    let sources = [vec.as_ptr(), bytes.as_ptr()];
+    let (more, shared) = (buffer(), Bytes::from(buffer()));
+    let constants = [more.as_ptr(), shared.as_ptr()];
+
+    let bound = (crate::expr::bind(vec), crate::expr::bind(bytes));
+    let fixed = (
+        Expr::<_, Free>::constant(more),
+        Expr::<_, Free>::constant(shared),
+    );
+
+    assert_eq!([held(&bound.0), held(&bound.1)], sources);
+    assert_eq!([held(&fixed.0), held(&fixed.1)], constants);
 }
 
 #[test]

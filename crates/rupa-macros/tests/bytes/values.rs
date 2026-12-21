@@ -185,11 +185,14 @@ macro_rules! values {
                     .set(Chunk::NOTE, &vec)
                     .set(Chunk::NOTE, &bytes)
                     .set(Chunk::NOTE, slice)
+                    .set(Chunk::NOTE, &slice)
+                    .set(Chunk::NOTE, &&vec)
+                    .set(Chunk::NOTE, &&bytes)
                     .set(Chunk::NOTE, &Some(<$($field)+>::from(BODY.to_vec())))
                     .set(Chunk::NOTE, &None)
                     .filter(Chunk::KEY.eq(slice))
                     .affected();
-                let mut expected = vec![body(); 10];
+                let mut expected = vec![body(); 13];
                 expected.push(Value::Null(SqlType::Bytes));
 
                 assert_eq!(assigned(statement.statement()), expected);
@@ -285,13 +288,16 @@ macro_rules! values {
                 );
                 let mut db = MemoryDb::new();
 
+                let chunks = [plain, noted];
+
                 db.register::<Chunk>();
                 insert::<Chunk>()
-                    .values(&[plain.clone(), noted.clone()])
+                    .values(&chunks)
                     .affected()
                     .execute(&db)
                     .expect("inserts");
                 let mut read = select::<Read>().all().execute(&db).expect("reads");
+                let [plain, noted] = chunks;
 
                 read.sort_by(|a, b| a.key.len().cmp(&b.key.len()));
 

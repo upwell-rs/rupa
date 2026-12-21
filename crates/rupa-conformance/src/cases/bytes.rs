@@ -64,10 +64,10 @@ async fn stored<E: Executor>(e: &E) -> (Vec<File>, Vec<SharedFile>) {
 pub async fn case_byte_fields_round_trip_as_either_type<E: Executor>(e: &E) {
     let files = files();
     let shared = shared(&files);
-    let expected = (files.clone(), shared.clone());
+    let expected = (files, shared);
 
     let inserted = insert::<File>()
-        .values(&files)
+        .values(&expected.0)
         .affected()
         .execute(e)
         .await
@@ -82,7 +82,7 @@ pub async fn case_byte_fields_round_trip_as_either_type<E: Executor>(e: &E) {
         .await
         .expect("deletes");
     let inserted = insert::<SharedFile>()
-        .values(&shared)
+        .values(&expected.1)
         .affected()
         .execute(e)
         .await
@@ -134,7 +134,7 @@ pub async fn case_byte_fields_take_every_form_of_a_value<E: Executor>(e: &E) {
     assert_eq!(by_vec, expected);
     assert_eq!(by_bytes, expected);
     assert_eq!(by_slice, expected);
-    assert_eq!(other.map(|file| file.body.to_vec()), Some(body.clone()));
+    assert_eq!(other.as_ref().map(|file| &file.body[..]), Some(&body[..]));
     assert_eq!(absent, None, "a prefix is another key");
 
     assert_eq!(matching(e, File::BODY.eq(&body)).await, 1);

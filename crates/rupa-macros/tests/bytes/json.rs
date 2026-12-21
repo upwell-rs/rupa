@@ -49,12 +49,15 @@ fn a_json_byte_field_is_written_as_json_and_reads_back() {
     };
     let mut db = MemoryDb::new();
 
+    let documents = [document, other];
+
     db.register::<Document>();
     insert::<Document>()
-        .values(&[document.clone(), other.clone()])
+        .values(&documents)
         .affected()
         .execute(&db)
         .expect("inserts");
+    let [document, other] = documents;
 
     assert!(
         document

@@ -148,7 +148,7 @@ fn update_set_uses_column_codec() {
 
 fn assigned(q: &Query<u64>) -> Vec<ExprNode> {
     let Statement::Update(u) = q.statement() else {
-        panic!()
+        panic!("expected an update")
     };
 
     u.set.iter().map(|(_, value)| value.clone()).collect()
@@ -167,7 +167,7 @@ fn update_set_takes_plain_text_for_a_text_column() {
         .set(User::NICKNAME, &text)
         .set(User::NICKNAME, &owned)
         .set(User::NICKNAME, &&owned)
-        .set(User::NICKNAME, &Some(owned.clone()))
+        .set(User::NICKNAME, &Some(owned))
         .set(User::NICKNAME, &Some("x".into()))
         .set(User::NICKNAME, &None)
         .filter(User::ID.eq(7))

@@ -454,6 +454,16 @@ database, so every number-like argument is refused.
 > A migration that is already recorded must keep describing the column as it
 > was applied (`ColumnType::Json`), or its checksum changes.
 
+> **Upgrading `bytes::Bytes` fields.** Until now a `bytes::Bytes` field was
+> stored as a JSON column. It is now a binary column (`BYTEA`, `LONGBLOB` or
+> `BLOB`), and rupa binds and decodes it as bytes, so an existing table no
+> longer matches its entity. Either keep the old storage with
+> `#[column(json)]` on the field, or write a migration that converts the
+> column: add a bytes column, fill it from the JSON array in native SQL, drop
+> the JSON column and rename the new one. A migration that is already
+> recorded must keep describing the column as it was applied
+> (`ColumnType::Json`), or its checksum changes.
+
 MySQL's `BINARY(N)` pads a shorter value with zero bytes before any `CHECK`
 sees it, so it cannot refuse one. `[u8; N]` is therefore `VARBINARY(N)` with
 an exact `CHECK (length(col) = N)` on MySQL (enforced from MySQL 8.0.16), and
