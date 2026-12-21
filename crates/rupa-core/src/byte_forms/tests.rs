@@ -31,6 +31,7 @@ macro_rules! assert_lends_every_form {
     ($id:ty) => {
         let (vec, bytes) = (buffer(), Bytes::from(buffer()));
         let slice: &[u8] = &vec;
+        let owned = Cow::<[u8]>::Owned(buffer());
 
         assert_eq!(lent::<$id, [u8]>(slice), vec.as_ptr());
         assert_eq!(lent::<$id, &[u8]>(&slice), vec.as_ptr());
@@ -38,6 +39,8 @@ macro_rules! assert_lends_every_form {
         assert_eq!(lent::<$id, &Vec<u8>>(&&vec), vec.as_ptr());
         assert_eq!(lent::<$id, Bytes>(&bytes), bytes.as_ptr());
         assert_eq!(lent::<$id, &Bytes>(&&bytes), bytes.as_ptr());
+        assert_eq!(lent::<$id, Cow<[u8]>>(&Cow::Borrowed(slice)), vec.as_ptr());
+        assert_eq!(lent::<$id, Cow<[u8]>>(&owned), owned.as_ptr());
     };
 }
 

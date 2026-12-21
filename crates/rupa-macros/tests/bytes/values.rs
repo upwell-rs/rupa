@@ -19,6 +19,25 @@ fn assigned(statement: &Statement) -> Vec<Value> {
         .collect()
 }
 
+/// The values of every list `condition` tests membership of, in its order.
+fn lists_of(condition: ExprNode, found: &mut Vec<Vec<Value>>) {
+    match condition {
+        ExprNode::Binary(BinOp::And, left, right) => {
+            lists_of(*left, found);
+            lists_of(*right, found);
+        }
+        ExprNode::In { list, .. } => found.push(
+            list.into_iter()
+                .filter_map(|node| match node {
+                    ExprNode::Value(value) => Some(value),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        _ => {}
+    }
+}
+
 /// The same tests over an entity whose byte fields are `$field`.
 macro_rules! values {
     ($module:ident, [$($field:tt)+]) => {
@@ -32,6 +51,36 @@ macro_rules! values {
                 #[id]
                 key: $($field)+,
                 note: Option<$($field)+>,
+            }
+
+            /// A chunk read as a model, in the entity's byte type.
+            #[derive(Debug, Clone, PartialEq, Model)]
+            #[model(entity = Chunk)]
+            pub struct Read {
+                key: $($field)+,
+                note: Option<$($field)+>,
+            }
+
+            /// A chunk's key in every list form a filter takes.
+            #[derive(Filter)]
+            #[filter(entity = Chunk)]
+            struct AnyOf<'a> {
+                #[filter(is_in = key)]
+                vecs: Vec<Vec<u8>>,
+                #[filter(is_in = key)]
+                bytes: Vec<Bytes>,
+                #[filter(is_in = key)]
+                refs: Vec<&'a [u8]>,
+                #[filter(is_in = key)]
+                slice: &'a [Bytes],
+                #[filter(is_in = key)]
+                array: [Vec<u8>; 1],
+                #[filter(is_in = key)]
+                optional: Option<Vec<Bytes>>,
+                #[filter(is_in = key)]
+                absent: Option<Vec<Vec<u8>>>,
+                #[filter(is_in = note)]
+                noted: Vec<Bytes>,
             }
 
             #[repository]
@@ -163,6 +212,59 @@ macro_rules! values {
                     "{matching:?}"
                 );
                 assert!(repo.remove(&vec).expect("deletes"));
+            }
+
+            #[test]
+            fn a_model_reads_a_byte_column_plain_and_nullable() {
+                let (plain, noted) = (
+                    Chunk {
+                        key: <$($field)+>::from(BODY.to_vec()),
+                        note: None,
+                    },
+                    Chunk {
+                        key: <$($field)+>::from(vec![9]),
+                        note: Some(<$($field)+>::from(BODY.to_vec())),
+                    },
+                );
+                let mut db = MemoryDb::new();
+
+                db.register::<Chunk>();
+                insert::<Chunk>()
+                    .values(&[plain.clone(), noted.clone()])
+                    .affected()
+                    .execute(&db)
+                    .expect("inserts");
+                let mut read = select::<Read>().all().execute(&db).expect("reads");
+
+                read.sort_by(|a, b| a.key.len().cmp(&b.key.len()));
+
+                assert_eq!(
+                    read,
+                    [
+                        Read { key: noted.key, note: noted.note },
+                        Read { key: plain.key, note: None },
+                    ]
+                );
+            }
+
+            #[test]
+            fn a_list_filter_takes_every_form_of_bytes() {
+                let (vec, bytes) = (BODY.to_vec(), Bytes::from(BODY.to_vec()));
+                let filter = AnyOf {
+                    vecs: vec![vec.clone()],
+                    bytes: vec![bytes.clone()],
+                    refs: vec![&vec],
+                    slice: std::slice::from_ref(&bytes),
+                    array: [vec.clone()],
+                    optional: Some(vec![bytes.clone()]),
+                    absent: None,
+                    noted: vec![bytes.clone()],
+                };
+                let mut lists = Vec::new();
+
+                lists_of(filter.condition().into_node(), &mut lists);
+
+                assert_eq!(lists, vec![vec![body()]; 7]);
             }
         }
     };

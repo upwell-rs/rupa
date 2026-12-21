@@ -1,3 +1,5 @@
+use bytes::Bytes;
+
 use super::*;
 use crate::dialect::DialectId;
 use crate::ir::{Statement, TxOptions, TxStatement};
@@ -109,11 +111,26 @@ fn values_hash_as_their_text() {
     assert_eq!(STACK.key(42_i64), STACK.key(String::from("42")));
     assert_eq!(STACK.key(-1_i16), STACK.key("-1"));
     assert_eq!(STACK.key(b"42".as_slice()), STACK.key("42"));
+    assert_eq!(STACK.key(Bytes::from_static(b"42")), STACK.key("42"));
     assert_ne!(STACK.key(42), LockNamespace::new("stacks").key(42));
     assert_ne!(
         LockNamespace::new("ab").key("c"),
         LockNamespace::new("a").key("bc"),
         "the zero byte separates namespace and value"
+    );
+}
+
+#[test]
+fn bytes_hash_as_a_vec_of_the_same_bytes() {
+    let bytes = [0, 255, 7, 0];
+
+    assert_eq!(
+        STACK.key(Bytes::copy_from_slice(&bytes)),
+        STACK.key(bytes.to_vec())
+    );
+    assert_ne!(
+        STACK.key(Bytes::from_static(b"a")),
+        STACK.key(Bytes::from_static(b"b"))
     );
 }
 

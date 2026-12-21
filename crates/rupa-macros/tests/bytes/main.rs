@@ -6,6 +6,8 @@
 #![allow(clippy::ptr_arg, dead_code)]
 
 mod bounded;
+mod json;
+mod patches;
 mod shapes;
 mod values;
 
