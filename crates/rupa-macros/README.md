@@ -43,8 +43,10 @@ whichever of the two the entity has: `Vec<u8>`, `Bytes`, `&Vec<u8>`,
 
 `#[derive(EnumValue)]` makes an enum without data a column type, stored as its
 variants' labels ([Enums](../../docs/migrations.md#enums)). It emits
-`EnumValue`, `ScalarColumn` and `Comparable`, with each label a constant, and
-refuses duplicate labels, unknown casings and variants with fields. An enum
+`EnumValue`, `ScalarColumn`, `Comparable` and `FromRow`, with each label a
+constant, and refuses duplicate labels, unknown casings and variants with
+fields. It leaves out `Ordered`, so range comparisons and `min`/`max` don't
+compile on an enum. An enum
 that derives only serde's traits is stored with `#[column(json)]`.
 
 An entity has no read-by-id or write surface until `#[entity(..)]` names a

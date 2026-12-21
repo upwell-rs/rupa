@@ -695,15 +695,15 @@ select::<Order>().filter(Order::STATUS.in_([OrderStatus::New, OrderStatus::Pause
 | dialect | column | order |
 |---|---|---|
 | PostgreSQL | the type `name` gives, or `TEXT` without one | by declaration, or by text for `TEXT` |
-| MySQL | `ENUM('new', 'in-progress', 'on hold')` | by declaration |
+| MySQL | `ENUM('new', 'in-progress', 'on hold') CHARACTER SET utf8mb4 COLLATE utf8mb4_bin` | by declaration |
 | SQLite | `VARCHAR(256)`, whose length SQLite does not check | by text |
 
 A label is the variant's name as written, `rename_all` puts every name in one
 of serde's eight casings, and `rename` on a variant is its label exactly. Two
 variants with one label don't compile. `schema` is optional: without it the
 search path finds the type. Enums work wherever a scalar does: as an id, in
-filters and `in_`, in `set` and upserts, and as arguments of repository
-methods.
+filters and `in_`, in `set` and upserts, as a selected column, and as
+arguments of repository methods.
 
 - **A plan does not create the PostgreSQL type yet.** Create it before the
   table with a native step, in the order the variants have:
@@ -714,7 +714,19 @@ methods.
   `DecodeReason::UnknownLabel`, which holds the label and the enum's name. Give
   the application a variant before anything writes its label.
 - **Sorting is the engine's own**, so a keyset page refuses an enum as a sort
-  key with `CursorError::EnumKey`, and `min` and `max` don't take one.
+  key with `CursorError::EnumKey`. Enums are not `Ordered`: `lt`, `le`, `gt`,
+  `ge`, `min` and `max` don't compile on one, because each engine would
+  return other rows. `eq`, `ne`, `in_`, `not_in` and ordering by an enum
+  stay. The in-memory driver orders a named type by declaration and one
+  without a name by text, as PostgreSQL does.
+- **PostgreSQL compares a named enum with `pg_catalog`'s operators**:
+  filters, joins, ids, subqueries, checks and index predicates write
+  `OPERATOR(pg_catalog.=)` and its siblings, and `IN` a list as an `OR` of
+  them, so an operator for the type that someone creates on the search path
+  is never called. An enum without a name is text and keeps bare operators.
+- **MySQL compares labels by their bytes**: the column has its own binary
+  collation, so labels that differ only in case (`high`, `HIGH`) are two
+  labels, whatever the table's collation is.
 - **MySQL** removes the spaces a label ends with, and reads a backslash as its
   SQL mode says. A plan refuses such labels for MySQL with
   `SchemaError::EnumLabel`. Outside strict mode, MySQL stores `''` for a label
@@ -738,6 +750,11 @@ methods.
 > it. `SqlType` now holds data in that variant: `ty as u8` no longer
 > compiles. No recorded checksum, column type or rendered statement changes. An
 > enum stored as JSON stays as it is with `#[column(json)]` on the field.
+
+> **Upgrading scalar types of your own.** Range comparisons (`lt`, `le`, `gt`,
+> `ge`) and `MinMax` now need the new marker `Ordered` besides `Comparable`.
+> A type of your own that has an order every dialect shares opts in with
+> `impl Ordered for MyType {}`; the built-in scalars already do.
 
 ### Index kinds
 
