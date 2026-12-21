@@ -724,7 +724,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   value, paths, indexes and operator classes on every driver; pinned checksums are unchanged; compile-fail
   for an unmarked struct, an `Option` of one and a `Vec<String>`, each naming the fix; comparing a JSON
   column still doesn't compile; no document still says JSON is inferred; done when: the branch checks pass
-- [ ] **T4 — Enum columns** — tier: senior; depends on: T3;
+- [x] **T4 — Enum columns** — tier: senior; depends on: T3;
   files: `crates/rupa-core/`, `crates/rupa-macros/`, `crates/rupa-sql/`, `crates/rupa-migrate/`,
   `crates/rupa/`, `crates/rupa-conformance/`, `crates/rupa-driver-*/`, `README.md`; senior because it
   extends `SqlType` and `Value` across every driver; adds `EnumValue` with `rename` and `rename_all`,
