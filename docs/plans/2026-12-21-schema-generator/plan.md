@@ -692,7 +692,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 
 ## Tasks
 
-- [ ] **T1 — Read the schema of a database** — tier: senior; files: `crates/rupa-migrate/`,
+- [x] **T1 — Read the schema of a database** — tier: senior; files: `crates/rupa-migrate/`,
   `crates/rupa-conformance/`, `crates/rupa-driver-*/tests/`, `.config/nextest.toml`,
   `.github/workflows/ci.yml`; senior because every later task builds on this model, and each engine's
   catalog has its own gaps; adds the types above, the type table as one module keyed by the declared
