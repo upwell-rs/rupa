@@ -972,3 +972,27 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   `json.into_inner()`.
 - `&Json<T>` has no `IntoIterator`: it makes the compiler recurse without end (E0275) in unrelated code.
   `From<Json<T>> for T` isn't allowed by the orphan rule.
+- The CI feature matrix found that the JSON column tests of `rupa-migrate` used the PostgreSQL module
+  without its feature. They now build only with `postgres` (commit `11ce6d25`, pushed to the pull request).
+
+**T4, enum columns**
+
+- The branch has about 1,450 code lines without tests and docs, over the guideline. The derive, the
+  column type and its rendering and binding on every driver belong together.
+- A PostgreSQL type name may carry a schema (`#[enum_value(name = .., schema = ..)]`). It is quoted
+  when the derive expands, so it costs nothing at run time.
+- Enums have no `MinMax`, and keyset paging by one is refused with `CursorError::EnumKey`, since the
+  engines sort them differently.
+- tokio-postgres and postgres bind every value of a domain column as its base type, not only enums.
+- PostgreSQL has no `=` or `IN` between a domain over an enum and a value. The conformance case expects
+  the server's error there, and the docs say so. The owner decides what follows (Q11).
+- On MySQL, plans refuse labels that MySQL would change without an error: trailing spaces, NUL and
+  backslash (`SchemaError::EnumLabel`). Labels that differ only in case are left to the collation and
+  strict mode.
+- MySQL can't parse a CHECK constraint or expression again when its literal holds a quote and the session
+  uses `NO_BACKSLASH_ESCAPES` (error 1064). That is older than this branch; the owner decides what follows
+  (Q12). The enum migration case avoids such a label.
+- Plans can't create PostgreSQL enum types until the type steps (T9). Until then the conformance case
+  creates the type with `Plan::native(Engine::Postgres, ..)`.
+- `SqlType`, `ColumnType`, `Value` and `ValueRef` get a variant each, which breaks exhaustive matches.
+  `docs/migrations.md` has an upgrade note; pinned checksums and the SQL rupa writes are unchanged.
