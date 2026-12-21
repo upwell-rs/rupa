@@ -15,9 +15,18 @@ use tokio::runtime::Builder;
 use super::cases::{Case, Lookups, ids};
 use super::model::{AsyncMembers, AsyncMembersRepo, MEMBERS_POSTGRES_DDL, Member, members};
 
+/// The names of the Postgres cases, known without a server.
+pub const POSTGRES_CASES: [&str; 4] = [
+    "postgres/pool_checkout_return",
+    "postgres/executor_by_id",
+    "postgres/dyn_repo_database_by_id",
+    "postgres/dyn_repo_database_email_and_nick",
+];
+
 /// The Postgres cases, against the database at `url`, which they may write
 /// to: the `members` table is dropped and seeded.
 pub fn postgres(url: &str) -> Vec<Case> {
+    let [checkout_name, exec_name, repo_name, filter_name] = POSTGRES_CASES;
     let rt = Rc::new(
         Builder::new_current_thread()
             .enable_all()
@@ -39,27 +48,22 @@ pub fn postgres(url: &str) -> Vec<Case> {
     let mut lookup = Lookups::new();
 
     vec![
-        Case::new("postgres/pool_checkout_return", None, move || {
+        Case::new(checkout_name, None, move || {
             drop(black_box(rt_pool.block_on(checkout.get())).expect("checked out"));
         }),
-        Case::new("postgres/executor_by_id", None, move || {
+        Case::new(exec_name, None, move || {
             let id = exec_id();
 
             black_box(rt_exec.block_on(get::<Member>(&id).execute(&conn))).expect("runs");
         }),
-        Case::new("postgres/dyn_repo_database_by_id", None, move || {
+        Case::new(repo_name, None, move || {
             black_box(rt_repo.block_on(erased.by_id(repo_id()))).expect("runs");
         }),
-        Case::new(
-            "postgres/dyn_repo_database_email_and_nick",
-            None,
-            move || {
-                let (email, nick) = lookup.next_pair();
+        Case::new(filter_name, None, move || {
+            let (email, nick) = lookup.next_pair();
 
-                black_box(rt_filter.block_on(erased_filter.by_email_nick(email, nick)))
-                    .expect("runs");
-            },
-        ),
+            black_box(rt_filter.block_on(erased_filter.by_email_nick(email, nick))).expect("runs");
+        }),
     ]
 }
 

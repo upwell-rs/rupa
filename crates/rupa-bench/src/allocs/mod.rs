@@ -17,4 +17,4 @@ pub use model::{
     MEMBERS_POSTGRES_DDL, MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, SEATS_SQLITE_DDL, Seat,
     StaticMembers, StaticMembersRepo, handle_name, handles, member_fields, members, seats,
 };
-pub use postgres::postgres;
+pub use postgres::{POSTGRES_CASES, postgres};
