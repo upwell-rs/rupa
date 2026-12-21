@@ -14,9 +14,14 @@ use crate::custom::{LabelText, base_type};
 /// A boxed error of `postgres-types`.
 pub(crate) type BoxError = Box<dyn StdError + Sync + Send>;
 
-/// Why a value could not be read as the type it was read as.
+/// Why a value could not be read as the type it was read as. It reaches a
+/// caller as the source of a `RowError::Read`; a type mismatch, an integer
+/// out of range, a missing feature and fields that differ are `RowError`
+/// variants of their own instead.
+#[must_use]
+#[non_exhaustive]
 #[derive(Debug)]
-pub(crate) enum ReadError {
+pub enum ReadError {
     /// The value's type is never read as the one asked for.
     Mismatch(String),
     /// An integer does not fit the width asked for.

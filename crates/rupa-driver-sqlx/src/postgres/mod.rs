@@ -18,6 +18,8 @@ mod pool;
 
 use crate::{SqlxExecutor, SqlxTx};
 
+pub use composite::{ConvertError, FieldReadError, WriteError};
+
 #[cfg(feature = "dynamic")]
 pub use pool::PgDriver;
 #[cfg(feature = "pool")]

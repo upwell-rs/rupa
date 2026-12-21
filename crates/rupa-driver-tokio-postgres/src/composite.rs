@@ -130,8 +130,12 @@ fn take_i32(raw: &mut &[u8]) -> Result<i32, Malformed> {
 }
 
 /// A composite value that cannot be bound as the type the server asks for.
+/// It reaches a caller as the source of the [`tokio_postgres::Error`] in a
+/// `PgError::Db`.
+#[must_use]
+#[non_exhaustive]
 #[derive(Debug)]
-pub(crate) enum WriteError {
+pub enum WriteError {
     /// The parameter is of this type, which is no composite.
     NotComposite(Type),
 }
@@ -146,9 +150,12 @@ impl fmt::Display for WriteError {
 
 impl StdError for WriteError {}
 
-/// A record the server sent that is not one of its type's.
+/// A record the server sent that is not one of its type's, as
+/// [`ReadError::Malformed`] carries it.
+#[must_use]
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Malformed {
+pub enum Malformed {
     /// It has another number of fields than its type.
     Count(i32),
     /// It ends inside a field.

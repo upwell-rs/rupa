@@ -262,8 +262,25 @@ where
 {
     let read = select::<P>().all().execute(e).await;
     let written = select::<P>().filter(condition).all().execute(e).await;
+
+    assert_mismatched(read, written, &DATABASE, declared);
+}
+
+/// Asserts that `read` failed on the fields of its column 1 and `written`
+/// on those of the value it wrote, each naming the `database` fields and
+/// the `declared` ones.
+fn assert_mismatched<R, W, Er>(
+    read: Result<R, Er>,
+    written: Result<W, Er>,
+    database: &[&str],
+    declared: &[&str],
+) where
+    R: Debug,
+    W: Debug,
+    Er: ExecError,
+{
     let expected =
-        |mismatch: &FieldMismatch| mismatch.database == DATABASE && mismatch.declared == declared;
+        |mismatch: &FieldMismatch| mismatch.database == database && mismatch.declared == declared;
 
     match result_error(read) {
         ResultError::Row(RowError::Fields { index: 1, source }) => {
@@ -273,7 +290,7 @@ where
     }
 
     match written {
-        Ok(rows) => panic!("a misdeclared composite was written, and read {rows:?}"),
+        Ok(written) => panic!("a misdeclared composite was written: {written:?}"),
         Err(error) => assert!(
             written_mismatch(&error).is_some_and(expected),
             "expected the fields that differ, got {error}"
@@ -320,9 +337,6 @@ pub async fn case_a_nested_composite_is_checked_against_its_field<E: Executor>(e
             at: Some(Point::at(1, 2)),
         }),
     };
-    let expected = |mismatch: &FieldMismatch| {
-        mismatch.database == ["y", "x"] && mismatch.declared == ["x", "y"]
-    };
     let written = insert::<Pinned>()
         .values(std::slice::from_ref(&pin))
         .affected()
@@ -343,22 +357,8 @@ pub async fn case_a_nested_composite_is_checked_against_its_field<E: Executor>(e
 
     let read = get::<Pinned>(&2).execute(e).await;
 
-    match written {
-        Ok(count) => panic!("a pin of the other point type was written: {count}"),
-        Err(error) => assert!(
-            written_mismatch(&error).is_some_and(expected),
-            "expected the fields that differ, got {error}"
-        ),
-    }
-
     assert_eq!(left, [0]);
-
-    match result_error(read) {
-        ResultError::Row(RowError::Fields { index: 1, source }) => {
-            assert!(expected(&source), "{source}");
-        }
-        other => panic!("expected the fields that differ, got {other:?}"),
-    }
+    assert_mismatched(read, written, &["y", "x"], &["x", "y"]);
 }
 
 /// A composite type of no fields round trips, and its value is told from

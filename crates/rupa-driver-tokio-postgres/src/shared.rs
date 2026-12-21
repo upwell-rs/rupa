@@ -40,21 +40,16 @@ rupa_sql::driver_error! {
 
 /// A composite parameter whose Rust type declares other fields than the
 /// database's type has is [`PgError::Fields`]; any other error stays the
-/// driver's.
+/// driver's. The mismatch is copied out of `e`, as taking it would drop `e`
+/// even when its source turns out to be another error.
 fn from_db(e: tokio_postgres::Error) -> PgError {
-    if !e
+    match e
         .source()
-        .is_some_and(|source| source.is::<FieldMismatch>())
+        .and_then(|source| source.downcast_ref::<FieldMismatch>())
     {
-        return PgError::Db(e);
+        Some(mismatch) => PgError::Fields(Box::new(mismatch.clone())),
+        None => PgError::Db(e),
     }
-
-    let mismatch = e
-        .into_source()
-        .and_then(|source| source.downcast::<FieldMismatch>().ok())
-        .expect("a source checked to be a field mismatch");
-
-    PgError::Fields(mismatch)
 }
 
 /// The SQLSTATE of an error the server sent back; a closed connection is

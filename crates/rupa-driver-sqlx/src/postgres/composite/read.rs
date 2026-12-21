@@ -118,9 +118,13 @@ fn scalar(value: PgValueRef<'_>, base: &PgTypeInfo) -> Result<Value, BoxDynError
     })
 }
 
-/// Why a field's value could not be read by its type in the database.
+/// Why a field of a composite value could not be read by its type in the
+/// database. It reaches a caller as the source of a `RowError::Read`, inside
+/// the [`sqlx::Error`] that sqlx's record decoder returned.
+#[must_use]
+#[non_exhaustive]
 #[derive(Debug)]
-pub(in crate::postgres) enum FieldReadError {
+pub enum FieldReadError {
     /// A field of this type is never read.
     Unsupported(PgTypeInfo),
     /// A binary `jsonb` of another version than 1, or without one.
@@ -149,9 +153,13 @@ impl fmt::Display for FieldReadError {
 
 impl StdError for FieldReadError {}
 
-/// Why a decoded value is not one of the type asked for.
+/// Why a decoded composite value is not one of the Rust type asked for. It
+/// reaches a caller as the source of a `RowError::Read`; fields that differ
+/// are a `RowError::Fields` instead.
+#[must_use]
+#[non_exhaustive]
 #[derive(Debug)]
-pub(in crate::postgres) enum ConvertError {
+pub enum ConvertError {
     /// A value of this type is never read as the type asked for.
     Mismatch(SqlType),
     /// A composite value is never read as the type asked for, which is

@@ -15,7 +15,7 @@ use rupa::prelude::*;
 use rupa::{DbConfig, PoolConfig, Registry, raw};
 use rupa_conformance::composite_fixture::{Pin, Point, SwappedPoint};
 use rupa_conformance::{Harness, POSTGRES_DDL};
-use rupa_driver_sqlx::postgres::{PgDriver, PgExecutor, PgPool};
+use rupa_driver_sqlx::postgres::{FieldReadError, PgDriver, PgExecutor, PgPool, WriteError};
 use rupa_driver_sqlx::{Backend, SqlxError};
 
 struct Pg(PgExecutor);
@@ -186,11 +186,11 @@ struct Absent {
     a: Option<i32>,
 }
 
-/// `error` and its sources, each displayed.
-fn chain(error: &(dyn StdError + 'static)) -> Vec<String> {
-    std::iter::successors(Some(error), |e| (*e).source())
-        .map(ToString::to_string)
-        .collect()
+/// The `T`s among `error` and its sources.
+fn sources<'e, T: StdError + 'static>(
+    error: &'e (dyn StdError + 'static),
+) -> impl Iterator<Item = &'e T> {
+    std::iter::successors(Some(error), |e| (*e).source()).filter_map(|e| e.downcast_ref::<T>())
 }
 
 /// `value` selected back as a `T`.
@@ -227,8 +227,11 @@ async fn composite_fields_by_their_types(exec: &mut PgExecutor) {
     .fetch_one(exec.connection())
     .await
     .expect("a row in the text format");
-    let from_text = <sqlx::Postgres as Backend>::read(&text, 0, Documents::SQL_TYPE);
-    let absent = echo(exec, Absent { a: Some(1) }).await;
+    let from_text = <sqlx::Postgres as Backend>::read(&text, 0, Documents::SQL_TYPE)
+        .expect_err("a record in the text format is refused");
+    let absent = echo(exec, Absent { a: Some(1) })
+        .await
+        .expect_err("a type the database lacks is refused");
     let text_for_integer = echo(
         exec,
         Mixed {
@@ -262,13 +265,14 @@ async fn composite_fields_by_their_types(exec: &mut PgExecutor) {
     .await;
 
     assert_eq!(echoed, std::slice::from_ref(&documents));
-    let from_text = chain(&from_text.expect_err("a record in the text format is refused"));
-
     assert!(
-        from_text
-            .iter()
-            .any(|e| e.contains("only read in the binary format")),
+        sources::<FieldReadError>(&from_text).any(|e| matches!(e, FieldReadError::TextFormat)),
         "{from_text:?}"
+    );
+    assert!(
+        sources::<WriteError>(&absent)
+            .any(|e| matches!(e, WriteError::Missing(ty) if *ty == Absent::TYPE.composite_name())),
+        "{absent:?}"
     );
 
     for (case, written) in [("swapped", swapped.map(drop)), ("nested", nested.map(drop))] {
@@ -278,22 +282,11 @@ async fn composite_fields_by_their_types(exec: &mut PgExecutor) {
         );
     }
 
-    let absent = chain(&absent.expect_err("a type the database lacks is refused"));
-
-    assert!(
-        absent
-            .iter()
-            .any(|e| e.contains(r#"no composite type "Composite Types"."absent""#)),
-        "{absent:?}"
-    );
-
     for refused in [text_for_integer, integer_for_text] {
-        let refused = chain(&refused.expect_err("a value of another type is refused"));
+        let refused = refused.expect_err("a value of another type is refused");
 
         assert!(
-            refused
-                .iter()
-                .any(|e| e.contains("is never written to a field of the type with oid")),
+            sources::<WriteError>(&refused).any(|e| matches!(e, WriteError::Type { .. })),
             "{refused:?}"
         );
     }

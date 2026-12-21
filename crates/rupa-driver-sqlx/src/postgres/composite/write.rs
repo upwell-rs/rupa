@@ -166,9 +166,12 @@ fn int(v: i64, base: u32, out: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynEr
     }
 }
 
-/// Why a composite value could not be written.
+/// Why a composite value could not be written. It reaches a caller as the
+/// source of the [`sqlx::Error::Encode`] in a `SqlxError::Db`.
+#[must_use]
+#[non_exhaustive]
 #[derive(Debug)]
-pub(in crate::postgres) enum WriteError {
+pub enum WriteError {
     /// The database has no composite type of this name, or none that was
     /// checked against it.
     Missing(TypeName),

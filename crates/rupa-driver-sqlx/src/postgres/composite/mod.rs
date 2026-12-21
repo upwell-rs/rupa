@@ -16,6 +16,8 @@ mod read;
 mod resolve;
 mod write;
 
+pub use read::{ConvertError, FieldReadError};
 pub(super) use read::{Decoded, convert};
 pub(super) use resolve::resolve;
 pub(super) use write::Record;
+pub use write::WriteError;

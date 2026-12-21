@@ -64,11 +64,6 @@ pub(in crate::postgres) async fn resolve(
                 None => continue,
             },
         };
-
-        if field_of.is_none() {
-            composites.name(*ty, oid);
-        }
-
         let Some(fields) = composites.fields(ty, oid) else {
             continue;
         };
@@ -80,8 +75,9 @@ pub(in crate::postgres) async fn resolve(
 }
 
 /// Reads the composite type of `oid`, or else the one `ty` names, from the
-/// catalog, checks its fields against `ty`'s and records them. Its oid, or
-/// `None` when there is no such composite type.
+/// catalog, checks its fields against `ty`'s and records them, and, found by
+/// name, records its oid as `ty`'s. Its oid, or `None` when there is no such
+/// composite type.
 async fn check(
     conn: &mut PgConnection,
     composites: &mut Composites,
@@ -109,6 +105,10 @@ async fn check(
         found,
         fields.into_iter().map(|(_, field)| field).collect(),
     );
+
+    if oid.is_none() {
+        composites.name(*ty, found);
+    }
 
     Ok(Some(found))
 }
