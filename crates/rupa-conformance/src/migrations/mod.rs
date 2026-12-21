@@ -156,6 +156,7 @@ macro_rules! all_cases {
                 case_everything_a_database_declares_is_read,
                 case_reading_leaves_the_history_tables_out,
                 case_a_not_null_that_was_never_checked_does_not_count,
+                case_reading_runs_no_planted_operator,
             ],
             timeouts: [
                 case_session_timeouts_bound_the_run_and_are_restored,

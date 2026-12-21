@@ -5,6 +5,11 @@ use super::Queries;
 use crate::Engine;
 
 /// The queries of PostgreSQL. Everything is cast to what the rows hold.
+///
+/// An operator that fits its operands' types exactly wins over one of
+/// `pg_catalog` that needs a conversion, whatever schema of the search path it
+/// is in. So the operands here have types `pg_catalog` has the operator for;
+/// elsewhere the operator is qualified.
 pub(super) const QUERIES: Queries = Queries {
     engine: Engine::Postgres,
     namespace: &["SELECT pg_catalog.current_schema()::text"],
@@ -84,7 +89,7 @@ const TABLES: &str = "tables AS (
               AND pg_catalog.left(pg_catalog.lower(c.relname), 6) <> '_rupa_'
               AND NOT EXISTS (
                   SELECT FROM pg_catalog.pg_depend d
-                  WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                  WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass::pg_catalog.oid
                     AND d.objid = c.oid AND d.objsubid = 0 AND d.deptype = 'e'
               )
         )";
@@ -101,7 +106,7 @@ const TYPES: &str = "types AS (
               AND n.nspname <> 'information_schema' AND pg_catalog.left(n.nspname, 3) <> 'pg_'
               AND NOT EXISTS (
                   SELECT FROM pg_catalog.pg_depend d
-                  WHERE d.classid = 'pg_catalog.pg_type'::pg_catalog.regclass
+                  WHERE d.classid = 'pg_catalog.pg_type'::pg_catalog.regclass::pg_catalog.oid
                     AND d.objid = t.oid AND d.deptype = 'e'
               )
         )";
@@ -119,7 +124,7 @@ const FIELDS: &str = "owners AS (
                    NOT a.attnotnull OR EXISTS (
                        SELECT FROM pg_catalog.pg_constraint k
                        WHERE k.conrelid = o.oid AND k.contype = 'n' AND NOT k.convalidated
-                         AND k.conkey = ARRAY[a.attnum]
+                         AND k.conkey OPERATOR(pg_catalog.=) ARRAY[a.attnum]
                    ) AS nullable,
                    CASE
                        WHEN a.attidentity <> '' THEN 'identity'
