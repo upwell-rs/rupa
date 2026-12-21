@@ -1012,3 +1012,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   enum column returns the enum. An enum with its own `FromRow` impl no longer compiles with the derive.
 - PostgreSQL type names without a schema resolve through the search path; that goes to the search-path
   follow-up plan (Q8, gate row F7).
+- For the tidying pass, found in T4's first follow-up review and not in its ledger: `typed_column`
+  (`rupa-core/src/join/relation.rs`) and the closure in `columns_equal` (`rupa-core/src/builder/mod.rs`)
+  repeat the same steps; `rupa-core/src/expr.rs` (about 760 lines) could move its comparison methods into
+  `expr/compare.rs`.
