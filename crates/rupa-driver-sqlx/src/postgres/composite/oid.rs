@@ -12,11 +12,17 @@ pub(super) const FLOAT4: u32 = 700;
 pub(super) const FLOAT8: u32 = 701;
 pub(super) const BPCHAR: u32 = 1042;
 pub(super) const VARCHAR: u32 = 1043;
+#[cfg(feature = "chrono")]
 pub(super) const DATE: u32 = 1082;
+#[cfg(feature = "chrono")]
 pub(super) const TIME: u32 = 1083;
+#[cfg(feature = "chrono")]
 pub(super) const TIMESTAMP: u32 = 1114;
+#[cfg(feature = "chrono")]
 pub(super) const TIMESTAMPTZ: u32 = 1184;
+#[cfg(feature = "decimal")]
 pub(super) const NUMERIC: u32 = 1700;
+#[cfg(feature = "uuid")]
 pub(super) const UUID: u32 = 2950;
 pub(super) const JSONB: u32 = 3802;
 
