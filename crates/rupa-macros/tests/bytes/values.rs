@@ -1,7 +1,38 @@
 //! Values given one by one: to `set`, a comparison, an id lookup and a
 //! repository method.
 
+use std::sync::Mutex;
+
+use rupa::core::prepared::Bound;
+
+use super::watched::{Watch, Watched};
 use super::*;
+
+/// The address of every byte value a statement built once is run with.
+#[derive(Default)]
+struct Lent(Mutex<Vec<usize>>);
+
+impl Watch for Lent {
+    fn bound(&self, bound: &Bound<'_>) {
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .extend(bound.values().iter().filter_map(|value| match value {
+                ValueRef::Bytes(bytes) => Some(bytes.as_ptr() as usize),
+                _ => None,
+            }));
+    }
+}
+
+/// The addresses lent since the last call, in order.
+fn take_lent(lends: &Watched<Lent>) -> Vec<usize> {
+    std::mem::take(&mut lends.watch.0.lock().expect("unpoisoned"))
+}
+
+/// Where a buffer of `bytes` starts.
+fn at(bytes: &[u8]) -> usize {
+    bytes.as_ptr() as usize
+}
 
 /// The values an `UPDATE` sets.
 fn assigned(statement: &Statement) -> Vec<Value> {
@@ -83,8 +114,34 @@ macro_rules! values {
                 noted: Vec<Bytes>,
             }
 
+            /// A chunk written from borrowed bytes.
+            #[derive(Insertable)]
+            #[insertable(entity = Chunk)]
+            pub struct Put<'a> {
+                key: &'a [u8],
+                note: Option<&'a [u8]>,
+            }
+
+            /// A new note for a chunk, from borrowed bytes.
+            #[derive(Updatable)]
+            #[updatable(entity = Chunk)]
+            pub struct Annotate<'a> {
+                #[id]
+                key: &'a [u8],
+                note: Option<Option<&'a [u8]>>,
+            }
+
             #[repository]
             pub trait Chunks {
+                #[query(insert)]
+                fn add(&self, chunk: &Chunk) -> Result<bool, rupa::DatabaseError>;
+
+                #[query(insert)]
+                fn put(&self, put: &Put<'_>) -> Result<u64, rupa::DatabaseError>;
+
+                #[query(update)]
+                fn annotate(&self, patch: &Annotate<'_>) -> Result<u64, rupa::DatabaseError>;
+
                 #[query(get)]
                 fn by_slice(&self, key: &[u8]) -> Result<Option<Chunk>, rupa::DatabaseError>;
 
@@ -265,6 +322,71 @@ macro_rules! values {
                 lists_of(filter.condition().into_node(), &mut lists);
 
                 assert_eq!(lists, vec![vec![body()]; 7]);
+            }
+
+            #[test]
+            fn a_repository_method_lends_the_callers_buffers() {
+                let (vec, bytes) = (BODY.to_vec(), Bytes::from(BODY.to_vec()));
+                let note = vec![5_u8; 8];
+                let chunk = Chunk {
+                    key: <$($field)+>::from(vec![6_u8; 8]),
+                    note: Some(<$($field)+>::from(vec![7_u8; 8])),
+                };
+                let (in_vec, in_bytes) = (at(&vec), at(&bytes));
+                let mut db = MemoryDb::new();
+
+                db.register::<Chunk>();
+
+                let lends = Watched { db, watch: Lent::default() };
+                let repo = ChunksRepo::new(&lends);
+
+                repo.by_slice(&vec).expect("the query runs");
+                let by_slice = take_lent(&lends);
+                repo.by_vec_ref(&vec).expect("the query runs");
+                let by_vec_ref = take_lent(&lends);
+                repo.by_bytes_ref(&bytes).expect("the query runs");
+                let by_bytes_ref = take_lent(&lends);
+                repo.matching(&vec).expect("the query runs");
+                let matching = take_lent(&lends);
+                let moved = vec.clone();
+                let in_moved = at(&moved);
+                repo.matching_vec(moved).expect("the query runs");
+                let matching_vec = take_lent(&lends);
+                repo.matching_bytes(bytes.clone()).expect("the query runs");
+                let matching_bytes = take_lent(&lends);
+                let owned = vec.clone();
+                let in_owned = at(&owned);
+                repo.by_vec(owned).expect("the query runs");
+                let by_vec = take_lent(&lends);
+                repo.by_bytes(bytes.clone()).expect("the query runs");
+                let by_bytes = take_lent(&lends);
+
+                assert_eq!(
+                    [by_slice, by_vec_ref, by_bytes_ref, matching, matching_bytes],
+                    [[in_vec], [in_vec], [in_bytes], [in_vec], [in_bytes]]
+                );
+                assert_eq!(
+                    (by_vec, by_bytes, matching_vec),
+                    (vec![in_owned], vec![in_bytes], vec![in_moved])
+                );
+
+                repo.add(&chunk).expect("inserts");
+                let added = take_lent(&lends);
+                repo.put(&Put { key: &vec, note: Some(&note) }).expect("inserts");
+                let put = take_lent(&lends);
+                repo.annotate(&Annotate { key: &vec, note: Some(Some(&note)) })
+                    .expect("updates");
+                let mut annotated = take_lent(&lends);
+
+                annotated.sort_unstable();
+
+                let mut expected = [in_vec, at(&note)];
+
+                expected.sort_unstable();
+
+                assert_eq!(added, [at(&chunk.key), at(chunk.note.as_ref().expect("a note"))]);
+                assert_eq!(put, [in_vec, at(&note)]);
+                assert_eq!(annotated, expected);
             }
         }
     };

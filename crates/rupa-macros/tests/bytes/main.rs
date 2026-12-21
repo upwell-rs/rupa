@@ -5,6 +5,9 @@
 
 #![allow(clippy::ptr_arg, dead_code)]
 
+#[path = "../support/watched.rs"]
+mod watched;
+
 mod bounded;
 mod json;
 mod patches;
