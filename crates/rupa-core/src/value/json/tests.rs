@@ -12,6 +12,12 @@ struct Prefs {
     beta: bool,
 }
 
+impl Prefs {
+    fn is_dark(&self) -> bool {
+        self.theme == "dark"
+    }
+}
+
 fn dark() -> Prefs {
     Prefs {
         theme: "dark".into(),
@@ -79,4 +85,48 @@ fn serde_sees_through_the_wrapper() {
 
     assert_eq!(text, r#"{"theme":"dark","beta":true}"#);
     assert_eq!(back, Json(dark()));
+}
+
+#[test]
+fn the_document_is_used_through_the_wrapper() {
+    fn theme(prefs: &Prefs) -> &str {
+        &prefs.theme
+    }
+
+    let mut document = Json(dark());
+
+    assert!(document.is_dark());
+
+    document.theme = "light".into();
+
+    assert!(!document.is_dark());
+    assert_eq!(theme(&document), "light");
+}
+
+#[test]
+fn the_document_is_lent_by_as_ref_and_as_mut() {
+    fn is_dark(prefs: impl AsRef<Prefs>) -> bool {
+        prefs.as_ref().is_dark()
+    }
+
+    fn lighten(mut prefs: impl AsMut<Prefs>) {
+        prefs.as_mut().theme = "light".into();
+    }
+
+    let mut document = Json(dark());
+
+    assert!(is_dark(&document));
+
+    lighten(&mut document);
+
+    assert!(!is_dark(&document));
+}
+
+#[test]
+fn as_ref_stays_unambiguous_around_and_inside_the_wrapper() {
+    let nullable = Some(Json(dark()));
+    let bytes = Json(vec![1_u8, 2]);
+
+    assert_eq!(nullable.as_ref().map(|prefs| prefs.is_dark()), Some(true));
+    assert_eq!(bytes.as_ref(), &[1, 2]);
 }
