@@ -939,3 +939,6 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - `ScalarColumn::into_value` and the hidden trait `Take` are new. The first moves an owned value into a
   statement, the second lets a shape made from an entity move a field into the other byte type.
 - `LockValue`, `btree_gist` and `VarBinary<N>`'s `TryFrom` also cover `Bytes`.
+- A `bytes::Bytes` field was stored as a JSON column until now and becomes `BYTEA`, `LONGBLOB` or
+  `BLOB`. An existing table no longer matches its entity unless the field is marked
+  `#[column(json)]` or its column is converted. `docs/migrations.md` describes the upgrade.
