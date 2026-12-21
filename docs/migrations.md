@@ -482,7 +482,8 @@ database, so every number-like argument is refused.
 > it was a `Scalar` one, so change the kind where your code names it. An index
 > kind or operator class of your own takes such a column through
 > `JsonIndexKind` or `JsonOpClass`, no longer through `IndexableBy` or
-> `IndexableWith`.
+> `IndexableWith`. `Json::into_inner` is an associated function, as on `Box`:
+> write `Json::into_inner(json)` where you had `json.into_inner()`.
 
 MySQL's `BINARY(N)` pads a shorter value with zero bytes before any `CHECK`
 sees it, so it cannot refuse one. `[u8; N]` is therefore `VARBINARY(N)` with

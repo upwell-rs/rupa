@@ -51,7 +51,7 @@ use crate::error::DecodeError;
 ///
 /// assert_eq!(tags, vec!["new".to_owned(), "sale".to_owned()]);
 ///
-/// let tags = tags.into_inner();
+/// let tags = Json::into_inner(tags);
 ///
 /// assert_eq!(tags.len(), 2);
 /// ```
@@ -64,10 +64,11 @@ impl<T> Json<T> {
     /// The document, by value. This is the way back to a `T`: Rust's orphan
     /// rule allows no `From<Json<T>>` for every `T`.
     ///
-    /// It is called on the wrapper, so a `T` with an `into_inner` of its own
-    /// is reached through the field, `json.0.into_inner()`.
-    pub fn into_inner(self) -> T {
-        self.0
+    /// Note: this is an associated function, so call it as
+    /// `Json::into_inner(json)` instead of `json.into_inner()`. That way it
+    /// doesn't conflict with a method of the inner type.
+    pub fn into_inner(json: Self) -> T {
+        json.0
     }
 }
 

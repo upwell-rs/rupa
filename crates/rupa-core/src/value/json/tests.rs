@@ -203,7 +203,27 @@ fn a_bound_on_borrowed_iteration_still_infers_its_type() {
 #[test]
 fn a_document_converts_from_and_to_the_plain_one() {
     let document: Json<Prefs> = dark().into();
-    let prefs: Prefs = document.into_inner();
+    let prefs: Prefs = Json::into_inner(document);
 
     assert_eq!(prefs, dark());
+}
+
+#[test]
+fn into_inner_leaves_the_name_to_the_document() {
+    /// A document with a method named like the wrapper's function.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    struct Celsius(i32);
+
+    impl Celsius {
+        fn into_inner(self) -> i32 {
+            self.0
+        }
+    }
+
+    let document = Json(Celsius(21));
+    let nullable = Some(document);
+
+    assert_eq!(document.into_inner(), 21);
+    assert_eq!(Json::into_inner(document), Celsius(21));
+    assert_eq!(nullable.map(Json::into_inner), Some(Celsius(21)));
 }
