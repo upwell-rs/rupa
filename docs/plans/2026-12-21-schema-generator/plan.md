@@ -893,3 +893,28 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - [ ] **Review** — `workflow:review` passes on each branch against its base
 
 ## Deviations
+
+**T1, reading a database**
+
+- The branch has 1,760 added lines without tests and docs, over the guideline. It stays one pull
+  request because the data model and its reader belong together; they are separate commits.
+- `read_schema` uses the session it is given and takes no snapshot across its queries. A schema that
+  changes meanwhile gives `ReadError::Changed` where the rows contradict each other, and the docs say
+  not to change it while reading.
+- Foreign keys have their own `DatabaseReferentialAction`, because databases also have `SET DEFAULT`.
+- Objects in the connection's own schema carry no schema name, others do. MySQL reads the selected
+  database, SQLite reads `main`.
+- Read as `Unknown`: PostgreSQL `json`, `char(n)` and `numeric` without a precision, MySQL unsigned
+  integers and `binary(n)`, and decimals of more than 28 digits.
+- MySQL doesn't tell a unique constraint from a unique index, so a unique index over whole columns is
+  listed as a unique constraint.
+- Not in the model: an index's sort order, method and `INCLUDE` columns. `docs`, `attributes` and
+  `objects` come with the tasks that use them.
+- The `rupa` crate doesn't forward the `schema` feature yet.
+- A domain's own entry shows only its own `NOT NULL`. Columns and composite attributes also count the
+  domains under it.
+- `rupa-macros::derive ui` fails on the development machine, on the untouched base too, because
+  `rust-src` is installed there.
+- Added at the owner's decision: the review found that a PostgreSQL query can run an operator someone
+  else declared on the search path. The existing migration journal check had the same hole, and its
+  fix goes into this pull request instead of one of its own.
