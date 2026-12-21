@@ -6,6 +6,7 @@ use rupa_driver_sqlx::mysql::MySqlExecutor;
 use rupa_driver_sqlx::postgres::PgExecutor;
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::postgres::Postgres;
+use testcontainers_modules::testcontainers::core::Mount;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
 
@@ -65,6 +66,8 @@ impl MySqlServer {
     pub async fn start() -> Self {
         let node = Mysql::default()
             .with_tag(rupa_conformance::images::mysql())
+            .with_cmd(rupa_conformance::images::MYSQL_ARGS)
+            .with_mount(Mount::tmpfs_mount(rupa_conformance::images::MYSQL_DATA_DIR))
             .start()
             .await
             .expect("start mysql container");

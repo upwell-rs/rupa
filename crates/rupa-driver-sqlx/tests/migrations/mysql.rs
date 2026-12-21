@@ -5,6 +5,7 @@ use rupa_conformance::migrations::asynchronous;
 use rupa_driver_sqlx::SqlxExecutor;
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::ImageExt;
+use testcontainers_modules::testcontainers::core::Mount;
 use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use tokio::runtime::Runtime;
 
@@ -34,6 +35,8 @@ fn mysql() {
     let (node, url) = runtime.block_on(async {
         let node = Mysql::default()
             .with_tag(rupa_conformance::images::mysql())
+            .with_cmd(rupa_conformance::images::MYSQL_ARGS)
+            .with_mount(Mount::tmpfs_mount(rupa_conformance::images::MYSQL_DATA_DIR))
             .start()
             .await
             .expect("start mysql container");
