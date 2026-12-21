@@ -39,7 +39,7 @@ pub type SqliteExecutor = SqlxExecutor<sqlx::Sqlite>;
 /// A transaction on a [`SqliteExecutor`].
 pub type SqliteTx<'t> = SqlxTx<'t, sqlx::Sqlite>;
 
-crate::backend::sqlx_lazy!(sqlx::SqliteConnection, sqlx::sqlite::SqliteRow);
+crate::backend::sqlx_lazy!(sqlx::Sqlite, sqlx::sqlite::SqliteRow);
 
 impl Sealed for sqlx::Sqlite {}
 

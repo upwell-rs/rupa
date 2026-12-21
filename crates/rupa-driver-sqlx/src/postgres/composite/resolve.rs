@@ -1,89 +1,157 @@
 //! The fields of composite types, read from the catalog and checked once
 //! per connection.
 
-use rupa_core::custom::{CustomType, FieldMismatch, TypeName};
+use rupa_core::custom::{CustomType, FieldMismatch};
 use rupa_core::{SqlType, Value};
 use sqlx::postgres::PgConnection;
 
+use crate::SqlxError;
 use crate::composites::{Composites, Field, FieldKind};
 
-/// The fields of the composite type `$1` names, in their order: the name,
-/// the type, and the type it stores and that type's kind, a domain being
-/// over its base type. No rows when there is no such composite type.
-const FIELDS: &str = "SELECT a.attname::pg_catalog.text, \
+/// The composite type `$1` names, or else the one of the oid `$2`, with its
+/// fields in their order: the type's oid, then each field's name, type, and
+/// the type it stores and that type's kind, a domain being over its base
+/// type. One row without a field for a type of none, and no rows when there
+/// is no such composite type.
+const FIELDS: &str = "SELECT t.oid::pg_catalog.int8, a.attname::pg_catalog.text, \
     a.atttypid::pg_catalog.int8, b.oid::pg_catalog.int8, b.typtype::pg_catalog.text \
-    FROM pg_catalog.pg_attribute a \
-    JOIN pg_catalog.pg_type t ON a.attrelid OPERATOR(pg_catalog.=) t.typrelid \
-    JOIN pg_catalog.pg_type f ON f.oid OPERATOR(pg_catalog.=) a.atttypid \
-    JOIN pg_catalog.pg_type b ON b.oid OPERATOR(pg_catalog.=) CASE \
+    FROM pg_catalog.pg_type t \
+    LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid OPERATOR(pg_catalog.=) t.typrelid \
+        AND a.attnum OPERATOR(pg_catalog.>) 0 AND NOT a.attisdropped \
+    LEFT JOIN pg_catalog.pg_type f ON f.oid OPERATOR(pg_catalog.=) a.atttypid \
+    LEFT JOIN pg_catalog.pg_type b ON b.oid OPERATOR(pg_catalog.=) CASE \
         WHEN f.typtype OPERATOR(pg_catalog.=) 'd' THEN f.typbasetype ELSE f.oid END \
-    WHERE t.oid OPERATOR(pg_catalog.=) pg_catalog.to_regtype($1) \
+    WHERE t.oid OPERATOR(pg_catalog.=) COALESCE( \
+        pg_catalog.to_regtype($1)::pg_catalog.oid, $2::pg_catalog.oid) \
     AND t.typtype OPERATOR(pg_catalog.=) 'c' \
-    AND a.attnum OPERATOR(pg_catalog.>) 0 AND NOT a.attisdropped \
     ORDER BY a.attnum";
 
 /// A row of [`FIELDS`].
-type FieldRow = (String, i64, i64, String);
+type FieldRow = (
+    i64,
+    Option<String>,
+    Option<i64>,
+    Option<i64>,
+    Option<String>,
+);
+
+/// A composite type to check, and the type of the field of another
+/// composite it is the value of, if it is one.
+type Pending = (&'static CustomType, Option<u32>);
 
 /// Checks the composite types of `values`, and those of their fields, each
-/// once per connection. A type the database lacks is left for the
-/// statement to fail on.
+/// once per connection. A nested composite is checked against the type its
+/// field has in the database, not the one its Rust type names. A type the
+/// database lacks is left for the statement to fail on.
 pub(in crate::postgres) async fn resolve(
     conn: &mut PgConnection,
-    composites: &Composites,
+    composites: &mut Composites,
     values: &[Value],
-) -> Result<(), sqlx::Error> {
-    let mut pending: Vec<&'static CustomType> = values
+) -> Result<(), SqlxError> {
+    let mut pending: Vec<Pending> = values
         .iter()
         .filter_map(|value| match value {
-            Value::Composite(composite) => Some(composite.ty()),
+            Value::Composite(composite) => Some((composite.ty(), None)),
             _ => None,
         })
         .collect();
 
-    while let Some(ty) = pending.pop() {
-        if composites.get(ty).is_some() {
-            continue;
+    while let Some((ty, field_of)) = pending.pop() {
+        let oid = match field_of.or_else(|| composites.oid(ty)) {
+            Some(oid) if composites.fields(ty, oid).is_some() => oid,
+            oid => match check(conn, composites, ty, oid).await? {
+                Some(oid) => oid,
+                None => continue,
+            },
+        };
+
+        if field_of.is_none() {
+            composites.name(*ty, oid);
         }
 
-        let rows: Vec<FieldRow> = sqlx::query_as(FIELDS)
-            .bind(name(ty).quoted())
-            .fetch_all(&mut *conn)
-            .await?;
-
-        if rows.is_empty() {
+        let Some(fields) = composites.fields(ty, oid) else {
             continue;
-        }
+        };
 
-        FieldMismatch::check(ty, rows.iter().map(|row| row.0.as_str()))
-            .map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
-        composites.insert(*ty, rows.iter().map(field).collect::<Result<_, _>>()?);
-        pending.extend(ty.fields().iter().filter_map(|field| match field.sql_type {
-            SqlType::Custom(nested) if nested.is_composite() => Some(nested),
-            _ => None,
-        }));
+        pending.extend(nested(ty, fields));
     }
 
     Ok(())
 }
 
-/// The PostgreSQL type of `ty`, which a composite always names.
-pub(super) fn name(ty: &CustomType) -> TypeName {
-    ty.name
-        .expect("a composite type always has a PostgreSQL name")
+/// Reads the composite type of `oid`, or else the one `ty` names, from the
+/// catalog, checks its fields against `ty`'s and records them. Its oid, or
+/// `None` when there is no such composite type.
+async fn check(
+    conn: &mut PgConnection,
+    composites: &mut Composites,
+    ty: &'static CustomType,
+    oid: Option<u32>,
+) -> Result<Option<u32>, SqlxError> {
+    let rows: Vec<FieldRow> = sqlx::query_as(FIELDS)
+        .bind(oid.is_none().then(|| ty.composite_name().quoted()))
+        .bind(oid.map(i64::from))
+        .fetch_all(&mut *conn)
+        .await?;
+    let Some((found, ..)) = rows.first() else {
+        return Ok(None);
+    };
+    let found = to_oid(*found)?;
+    let fields = rows
+        .iter()
+        .filter_map(field)
+        .collect::<Result<Vec<_>, _>>()?;
+
+    FieldMismatch::check(ty, fields.iter().map(|(name, _)| *name)).map_err(SqlxError::Fields)?;
+    composites.insert(
+        *ty,
+        found,
+        fields.into_iter().map(|(_, field)| field).collect(),
+    );
+
+    Ok(Some(found))
 }
 
-/// A field as [`FIELDS`] gives it.
-fn field((_, oid, base, kind): &FieldRow) -> Result<Field, sqlx::Error> {
-    let to_oid = |n: i64| u32::try_from(n).map_err(|e| sqlx::Error::Decode(Box::new(e)));
+/// The composite fields among `ty`'s, each with the type it has in the
+/// database. A field whose type is no composite is left for the write to
+/// refuse.
+fn nested(ty: &'static CustomType, fields: &[Field]) -> impl Iterator<Item = Pending> {
+    ty.fields()
+        .iter()
+        .zip(fields)
+        .filter_map(|(declared, field)| match declared.sql_type {
+            SqlType::Custom(nested)
+                if nested.is_composite() && field.kind == FieldKind::Composite =>
+            {
+                Some((nested, Some(field.base)))
+            }
+            _ => None,
+        })
+}
 
+/// The name and the field a row of [`FIELDS`] gives, if it has a field.
+fn field(row: &FieldRow) -> Option<Result<(&str, Field), SqlxError>> {
+    let (_, Some(name), Some(oid), Some(base), Some(kind)) = row else {
+        return None;
+    };
+
+    Some(field_of(*oid, *base, kind).map(|field| (name.as_str(), field)))
+}
+
+/// The field of the type `oid`, which stores `base`, of the kind `kind`.
+fn field_of(oid: i64, base: i64, kind: &str) -> Result<Field, SqlxError> {
     Ok(Field {
-        oid: to_oid(*oid)?,
-        base: to_oid(*base)?,
-        kind: match kind.as_str() {
+        oid: to_oid(oid)?,
+        base: to_oid(base)?,
+        kind: match kind {
             "e" => FieldKind::Enum,
             "c" => FieldKind::Composite,
             _ => FieldKind::Other,
         },
     })
+}
+
+/// An oid the catalog gives as a `bigint`.
+fn to_oid(n: i64) -> Result<u32, SqlxError> {
+    u32::try_from(n).map_err(|e| sqlx::Error::Decode(Box::new(e)).into())
 }

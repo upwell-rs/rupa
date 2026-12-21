@@ -113,6 +113,38 @@ pub struct SwappedPoint {
     pub x: Option<i32>,
 }
 
+/// A composite whose field the database has of `point_yx`, the fields of
+/// [`Point`]'s type in the other order, while the Rust type declares a
+/// [`Point`]: a nested value is checked against its field's type.
+#[derive(Composite, Debug, Clone, Copy, PartialEq)]
+#[composite(schema = "Composite Types", name = "pin")]
+pub struct Pin {
+    pub at: Option<Point>,
+}
+
+/// A pin per id.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "pins", schema = "conformance", get, insert)]
+pub struct Pinned {
+    #[id]
+    pub id: i64,
+    pub pin: Option<Pin>,
+}
+
+/// A composite type of no fields.
+#[derive(Composite, Debug, Clone, Copy, PartialEq)]
+#[composite(schema = "Composite Types", name = "nothing")]
+pub struct Nothing {}
+
+/// A composite of no fields per id.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "voids", schema = "conformance", get, insert)]
+pub struct Void {
+    #[id]
+    pub id: i64,
+    pub nothing: Option<Nothing>,
+}
+
 /// The table of [`Parcel`], read with a point type of other fields.
 macro_rules! misdeclared {
     ($($(#[$doc:meta])* $parcel:ident: $point:ty = $value:expr;)*) => {$(

@@ -54,10 +54,5 @@ pub(crate) fn driver(index: usize, want: SqlType) -> impl Fn(sqlx::Error) -> Row
 /// An integer read from column `index`, as the integer type `want`
 /// (narrowed if it fits).
 pub(crate) fn int(n: i64, want: SqlType, index: usize) -> Result<Value, RowError> {
-    let out_of_range = |_| RowError::out_of_range(index, want, n);
-    Ok(match want {
-        SqlType::I16 => Value::I16(n.try_into().map_err(out_of_range)?),
-        SqlType::I32 => Value::I32(n.try_into().map_err(out_of_range)?),
-        _ => Value::I64(n),
-    })
+    Value::narrowed(n, want).ok_or_else(|| RowError::out_of_range(index, want, n))
 }

@@ -1,18 +1,7 @@
 //! Composite columns: their PostgreSQL type, refused on the other dialects.
 
-use rupa_core::SqlType;
-use rupa_core::custom::{CompositeField, CustomType, TypeName};
-
 use super::*;
-
-/// A composite type whose name needs quoting.
-static POINT: CustomType = CustomType::composite(
-    TypeName::new(Some("Geo Types"), "point", r#""Geo Types"."point""#),
-    &[
-        CompositeField::new("x", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
-        CompositeField::new("y", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
-    ],
-);
+use crate::test_types::POINT;
 
 /// A table with the one column `at` of [`POINT`].
 fn places() -> Table {

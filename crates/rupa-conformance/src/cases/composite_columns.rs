@@ -11,13 +11,15 @@ use rupa::core::ScalarColumn as _;
 use rupa::core::builder::get_slots;
 use rupa::core::prepared::{Placeholder, StaticQuery};
 
+use super::enum_operators::{planted_calls, statement};
 use super::enums::seed_rows;
 use super::statics::run;
 use super::*;
 use crate::composite_fixture::{
-    Contents, NarrowerParcel, Parcel, Point, Spot, SwappedParcel, WiderParcel, full, parcels,
+    Contents, NarrowerParcel, Nothing, Parcel, Pin, Pinned, Point, Spot, SwappedParcel, Void,
+    WiderParcel, full, parcels,
 };
-use crate::planted::{Operands, PLANTED_CALLS};
+use crate::planted::Operands;
 
 #[query(filter = origin == $at, order_by = id)]
 fn parcels_at(at: &Point) -> Vec<Parcel>;
@@ -236,19 +238,12 @@ pub async fn case_a_composite_is_an_id<E: Executor>(e: &E) {
     );
 }
 
-/// The [`FieldMismatch`] in `error`'s sources, if there is one.
-fn field_mismatch<'e>(error: &'e (dyn StdError + 'static)) -> Option<&'e FieldMismatch> {
-    let mut source = Some(error);
-
-    while let Some(error) = source {
-        if let Some(mismatch) = error.downcast_ref::<FieldMismatch>() {
-            return Some(mismatch);
-        }
-
-        source = error.source();
-    }
-
-    None
+/// The [`FieldMismatch`] among `error`'s sources, if there is one: each
+/// driver's error has it as a variant's source, which a type-erased
+/// database error wraps once more.
+fn written_mismatch<'e>(error: &'e (dyn StdError + 'static)) -> Option<&'e FieldMismatch> {
+    std::iter::successors(Some(error), |e| (*e).source())
+        .find_map(|e| e.downcast_ref::<FieldMismatch>())
 }
 
 /// The point type's fields, as the database has them.
@@ -277,7 +272,7 @@ where
     match written {
         Ok(rows) => panic!("a misdeclared composite was written, and read {rows:?}"),
         Err(error) => assert!(
-            field_mismatch(&error).is_some_and(expected),
+            written_mismatch(&error).is_some_and(expected),
             "expected the fields that differ, got {error}"
         ),
     }
@@ -307,26 +302,97 @@ pub async fn case_composite_fields_must_match<E: Executor>(e: &E) {
     .await;
 }
 
-/// Runs `sql`, one statement.
-async fn statement<E: Executor>(e: &E, sql: String) {
-    raw()
-        .sql_unchecked(sql)
+/// A nested composite is checked against the type its field has in the
+/// database, not the one its Rust type names. A pin's point is of
+/// `point_yx`, the fields of the point type swapped, so writing or reading
+/// one is a [`FieldMismatch`], never a value in the other field.
+pub async fn case_a_nested_composite_is_checked_against_its_field<E: Executor>(e: &E) {
+    if !has_composites(e) {
+        return;
+    }
+
+    let pin = Pinned {
+        id: 1,
+        pin: Some(Pin {
+            at: Some(Point::at(1, 2)),
+        }),
+    };
+    let expected = |mismatch: &FieldMismatch| {
+        mismatch.database == ["y", "x"] && mismatch.declared == ["x", "y"]
+    };
+    let written = insert::<Pinned>()
+        .values(std::slice::from_ref(&pin))
         .affected()
         .execute(e)
-        .await
-        .expect("a planted-operator statement runs");
-}
-
-/// How many times a planted operator ran.
-async fn planted_calls<E: Executor>(e: &E) -> i64 {
-    let calls = raw()
-        .sql(PLANTED_CALLS)
+        .await;
+    let left = raw()
+        .sql("SELECT count(*) FROM conformance.pins")
         .rows::<Vec<i64>>()
         .execute(e)
         .await
-        .expect("the planted calls count");
+        .expect("the pins count");
 
-    calls.first().copied().expect("a count")
+    statement(
+        e,
+        "INSERT INTO conformance.pins VALUES (2, ROW(ROW(2, 1)))".to_owned(),
+    )
+    .await;
+
+    let read = get::<Pinned>(&2).execute(e).await;
+
+    match written {
+        Ok(count) => panic!("a pin of the other point type was written: {count}"),
+        Err(error) => assert!(
+            written_mismatch(&error).is_some_and(expected),
+            "expected the fields that differ, got {error}"
+        ),
+    }
+
+    assert_eq!(left, [0]);
+
+    match result_error(read) {
+        ResultError::Row(RowError::Fields { index: 1, source }) => {
+            assert!(expected(&source), "{source}");
+        }
+        other => panic!("expected the fields that differ, got {other:?}"),
+    }
+}
+
+/// A composite type of no fields round trips, and its value is told from
+/// `NULL`.
+pub async fn case_an_empty_composite_round_trips<E: Executor>(e: &E) {
+    if !has_composites(e) {
+        return;
+    }
+
+    let voids = [
+        Void {
+            id: 1,
+            nothing: Some(Nothing {}),
+        },
+        Void {
+            id: 2,
+            nothing: None,
+        },
+    ];
+
+    seed_rows(e, &voids).await;
+
+    let read = select::<Void>()
+        .order_by(Void::ID.asc())
+        .all()
+        .execute(e)
+        .await
+        .expect("composites of no fields decode");
+    let present = select::<Void>()
+        .filter(Void::NOTHING.eq(Nothing {}))
+        .column(Void::ID)
+        .execute(e)
+        .await
+        .expect("a composite of no fields binds");
+
+    assert_eq!(read, voids);
+    assert_eq!(present, [1]);
 }
 
 /// Filters, `IN` and `NOT IN`, an id given and in a slot, and a statement
@@ -338,7 +404,7 @@ pub async fn case_a_composite_never_calls_a_planted_operator<E: Executor>(e: &E)
         return;
     }
 
-    let names = [Point::TYPE.name.expect("a named type").quoted()];
+    let names = [Point::TYPE.composite_name().quoted()];
     let operands = Operands(&names);
     let spot = Spot {
         spot: Point::at(1, 1),

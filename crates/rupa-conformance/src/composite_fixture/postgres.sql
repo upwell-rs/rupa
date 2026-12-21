@@ -35,3 +35,20 @@ CREATE TABLE conformance.spots (
     spot "Composite Types".point PRIMARY KEY,
     note text NOT NULL
 );
+DO $types$
+BEGIN
+    CREATE TYPE "Composite Types".point_yx AS (y integer, x integer);
+    CREATE TYPE "Composite Types".pin AS (at "Composite Types".point_yx);
+    CREATE TYPE "Composite Types".nothing AS ();
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
+END
+$types$;
+CREATE TABLE conformance.pins (
+    id  bigint PRIMARY KEY,
+    pin "Composite Types".pin
+);
+CREATE TABLE conformance.voids (
+    id      bigint PRIMARY KEY,
+    nothing "Composite Types".nothing
+);

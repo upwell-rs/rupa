@@ -41,7 +41,7 @@ pub type MySqlExecutor = SqlxExecutor<sqlx::MySql>;
 /// A transaction on a [`MySqlExecutor`].
 pub type MySqlTx<'t> = SqlxTx<'t, sqlx::MySql>;
 
-crate::backend::sqlx_lazy!(sqlx::MySqlConnection, sqlx::mysql::MySqlRow);
+crate::backend::sqlx_lazy!(sqlx::MySql, sqlx::mysql::MySqlRow);
 
 impl Sealed for sqlx::MySql {}
 

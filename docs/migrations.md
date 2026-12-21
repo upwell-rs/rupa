@@ -793,8 +793,10 @@ selected column, and as an argument of a repository method.
   native step: `.native(Engine::Postgres, "CREATE TYPE sales.address AS (street text, \"zip code\" text, status sales.order_status)")`.
 - **The fields must be the database's, in its order.** A type with a field
   more, one fewer or two swapped is a typed `FieldMismatch` that names both
-  lists: in `RowError::Fields` when a row is read, and as the source of the
-  driver's error when a value is written. A value never lands in another
+  lists: in `RowError::Fields` when a row is read, and in the driver
+  error's `Fields` variant when a value is written, before anything is sent.
+  A nested composite is checked against the type its field has in the
+  database, not the one its Rust type names. A value never lands in another
   field.
 - **Comparisons are PostgreSQL's**: a composite is compared as a whole, with
   `OPERATOR(pg_catalog.=)` and its siblings like a named enum, and two `NULL`
@@ -811,7 +813,8 @@ selected column, and as an argument of a repository method.
   type cache.
 
 > **Upgrading matches.** `Value` has a new variant, `Composite`, `CustomKind`
-> one of the same name, `RowError` the variant `Fields` and `CursorError` the
+> one of the same name, `RowError` and every driver's error the variant
+> `Fields`, `DecodeReason` the variant `MissingField` and `CursorError` the
 > variant `CompositeKey`; they are `#[non_exhaustive]`, so matches already
 > have a catch-all arm. No recorded checksum or rendered statement changes.
 

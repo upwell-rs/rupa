@@ -8,7 +8,7 @@ use postgres_types::{FromSql, Type, WrongType};
 use rupa_core::custom::FieldMismatch;
 use rupa_core::{RowError, SqlType, Value};
 
-use crate::composite::{self, Record};
+use crate::composite::{self, Malformed, Record};
 use crate::custom::{LabelText, base_type};
 
 /// A boxed error of `postgres-types`.
@@ -33,6 +33,8 @@ pub(crate) enum ReadError {
         /// Why.
         source: Box<ReadError>,
     },
+    /// The server sent a composite value that is not one of its type's.
+    Malformed(Malformed),
     /// `postgres-types` could not read the value.
     Library(BoxError),
 }
@@ -41,16 +43,23 @@ impl ReadError {
     /// The error of column `index`, read as `want`. A composite whose fields
     /// differ is that, however deep it is nested.
     pub(crate) fn into_row_error(self, index: usize, want: SqlType) -> RowError {
-        if let Some(fields) = self.fields() {
-            return RowError::fields(index, fields.clone());
-        }
-
-        match self {
-            ReadError::Mismatch(found) => RowError::mismatch(index, want, found),
-            ReadError::OutOfRange(value) => RowError::out_of_range(index, want, value),
+        match self.into_fields() {
+            Ok(fields) => RowError::fields(index, fields),
+            Err(ReadError::Mismatch(found)) => RowError::mismatch(index, want, found),
+            Err(ReadError::OutOfRange(value)) => RowError::out_of_range(index, want, value),
             #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
-            ReadError::NotEnabled(ty) => RowError::not_enabled(ty),
-            other => RowError::read(index, want, other),
+            Err(ReadError::NotEnabled(ty)) => RowError::not_enabled(ty),
+            Err(other) => RowError::read(index, want, other),
+        }
+    }
+
+    /// The fields that differ, when that is the cause, however deep; this
+    /// error otherwise.
+    fn into_fields(self) -> Result<FieldMismatch, Self> {
+        match self {
+            ReadError::Fields(fields) => Ok(fields),
+            ReadError::Field { source, .. } if source.fields().is_some() => source.into_fields(),
+            other => Err(other),
         }
     }
 
@@ -79,6 +88,7 @@ impl fmt::Display for ReadError {
             }
             ReadError::Fields(fields) => fields.fmt(f),
             ReadError::Field { name, .. } => write!(f, "cannot read the field `{name}`"),
+            ReadError::Malformed(malformed) => malformed.fmt(f),
             ReadError::Library(e) => e.fmt(f),
         }
     }
@@ -148,11 +158,7 @@ pub(crate) fn decode(ty: &Type, raw: Option<&[u8]>, want: SqlType) -> Result<Val
 
             match n {
                 None => null,
-                Some(n) => match want {
-                    SqlType::I16 => Value::I16(n.try_into().map_err(|_| ReadError::OutOfRange(n))?),
-                    SqlType::I32 => Value::I32(n.try_into().map_err(|_| ReadError::OutOfRange(n))?),
-                    _ => Value::I64(n),
-                },
+                Some(n) => Value::narrowed(n, want).ok_or(ReadError::OutOfRange(n))?,
             }
         }
         SqlType::F32 => get!(f32).map_or(null, Value::F32),

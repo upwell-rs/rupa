@@ -21,8 +21,14 @@ use crate::backend::BoxDynError;
 pub(in crate::postgres) enum Decoded {
     /// A value of a type other than a composite; an enum's label is text.
     Value(Value),
-    /// A composite value: its fields' names and values.
-    Record(Vec<(String, Decoded)>),
+    /// A composite value: its type's fields, as sqlx describes them, and
+    /// their values.
+    Record {
+        /// The fields' names and types.
+        fields: Arc<[(String, PgTypeInfo)]>,
+        /// The fields' values, in their order.
+        values: Vec<Decoded>,
+    },
 }
 
 impl Type<Postgres> for Decoded {
@@ -41,19 +47,22 @@ impl Decode<'_, Postgres> for Decoded {
             return Ok(Decoded::Value(Value::Null(SqlType::Text)));
         }
 
+        if value.format() == PgValueFormat::Text {
+            return Err(FieldReadError::TextFormat.into());
+        }
+
         let info = value.type_info().into_owned();
         let base = base(&info);
 
         if let PgTypeKind::Composite(fields) = base.kind() {
             let fields = Arc::clone(fields);
             let mut record = PgRecordDecoder::new(value)?;
-            let mut decoded = Vec::with_capacity(fields.len());
+            let values = fields
+                .iter()
+                .map(|_| record.try_decode::<Decoded>())
+                .collect::<Result<_, _>>()?;
 
-            for (name, _) in fields.iter() {
-                decoded.push((name.clone(), record.try_decode::<Decoded>()?));
-            }
-
-            return Ok(Decoded::Record(decoded));
+            return Ok(Decoded::Record { fields, values });
         }
 
         scalar(value, base).map(Decoded::Value)
@@ -98,25 +107,56 @@ fn scalar(value: PgValueRef<'_>, base: &PgTypeInfo) -> Result<Value, BoxDynError
         oid::NUMERIC => Value::Decimal(dec(value)?),
         oid::JSON => Value::Json(serde_json::from_slice(value.as_bytes()?)?),
         oid::JSONB => {
-            let bytes = value.as_bytes()?;
-            let bytes = match value.format() {
-                PgValueFormat::Binary => {
-                    bytes.strip_prefix(&[1]).ok_or("an unknown jsonb version")?
-                }
-                PgValueFormat::Text => bytes,
+            let document = match value.as_bytes()?.split_first() {
+                Some((1, document)) => document,
+                other => return Err(FieldReadError::JsonbVersion(other.map(|(v, _)| *v)).into()),
             };
 
-            Value::Json(serde_json::from_slice(bytes)?)
+            Value::Json(serde_json::from_slice(document)?)
         }
-        _ => return Err(format!("a field of the type {} is never read", base.name()).into()),
+        _ => return Err(FieldReadError::Unsupported(base.clone()).into()),
     })
 }
+
+/// Why a field's value could not be read by its type in the database.
+#[derive(Debug)]
+pub(in crate::postgres) enum FieldReadError {
+    /// A field of this type is never read.
+    Unsupported(PgTypeInfo),
+    /// A binary `jsonb` of another version than 1, or without one.
+    JsonbVersion(Option<u8>),
+    /// A composite in the text format, whose fields sqlx gives without
+    /// their types; rupa reads every row in the binary format.
+    TextFormat,
+}
+
+impl fmt::Display for FieldReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FieldReadError::Unsupported(ty) => {
+                write!(f, "a field of the type {} is never read", ty.name())
+            }
+            FieldReadError::JsonbVersion(Some(version)) => {
+                write!(f, "a jsonb value of the unknown version {version}")
+            }
+            FieldReadError::JsonbVersion(None) => f.write_str("a jsonb value without a version"),
+            FieldReadError::TextFormat => {
+                f.write_str("a composite is only read in the binary format")
+            }
+        }
+    }
+}
+
+impl StdError for FieldReadError {}
 
 /// Why a decoded value is not one of the type asked for.
 #[derive(Debug)]
 pub(in crate::postgres) enum ConvertError {
-    /// A value of `found` is never read as the type asked for.
-    Mismatch(String),
+    /// A value of this type is never read as the type asked for.
+    Mismatch(SqlType),
+    /// A composite value is never read as the type asked for, which is
+    /// none.
+    UnexpectedRecord,
     /// An integer does not fit the width asked for.
     OutOfRange(i64),
     /// The database's composite type has other fields than the Rust one.
@@ -132,11 +172,21 @@ pub(in crate::postgres) enum ConvertError {
 
 impl ConvertError {
     /// The fields that differ, when that is the cause, however deep.
-    pub(in crate::postgres) fn fields(&self) -> Option<&FieldMismatch> {
+    fn fields(&self) -> Option<&FieldMismatch> {
         match self {
             ConvertError::Fields(fields) => Some(fields),
             ConvertError::Field { source, .. } => source.fields(),
             _ => None,
+        }
+    }
+
+    /// The fields that differ, when that is the cause, however deep; this
+    /// error otherwise.
+    pub(in crate::postgres) fn into_fields(self) -> Result<FieldMismatch, Self> {
+        match self {
+            ConvertError::Fields(fields) => Ok(fields),
+            ConvertError::Field { source, .. } if source.fields().is_some() => source.into_fields(),
+            other => Err(other),
         }
     }
 }
@@ -144,7 +194,8 @@ impl ConvertError {
 impl fmt::Display for ConvertError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ConvertError::Mismatch(found) => write!(f, "a value of {found} is never read so"),
+            ConvertError::Mismatch(found) => write!(f, "a value of {found:?} is never read so"),
+            ConvertError::UnexpectedRecord => f.write_str("a composite value is never read so"),
             ConvertError::OutOfRange(value) => write!(f, "{value} does not fit"),
             ConvertError::Fields(fields) => fields.fmt(f),
             ConvertError::Field { name, .. } => write!(f, "cannot read the field `{name}`"),
@@ -166,21 +217,19 @@ pub(in crate::postgres) fn convert(
     ty: &'static CustomType,
     decoded: Decoded,
 ) -> Result<Value, ConvertError> {
-    let fields = match decoded {
-        Decoded::Record(fields) => fields,
+    let (fields, values) = match decoded {
+        Decoded::Record { fields, values } => (fields, values),
         Decoded::Value(Value::Null(_)) => return Ok(Value::Null(SqlType::Custom(ty))),
-        Decoded::Value(other) => {
-            return Err(ConvertError::Mismatch(format!("{:?}", other.sql_type())));
-        }
+        Decoded::Value(other) => return Err(ConvertError::Mismatch(other.sql_type())),
     };
 
     FieldMismatch::check(ty, fields.iter().map(|(name, _)| name.as_str()))
         .map_err(ConvertError::Fields)?;
 
-    let values = fields
+    let values = values
         .into_iter()
         .zip(ty.fields())
-        .map(|((_, decoded), declared)| {
+        .map(|(decoded, declared)| {
             field_value(decoded, declared.sql_type).map_err(|e| ConvertError::Field {
                 name: declared.name,
                 source: Box::new(e),
@@ -196,20 +245,12 @@ pub(in crate::postgres) fn convert(
 fn field_value(decoded: Decoded, want: SqlType) -> Result<Value, ConvertError> {
     let value = match decoded {
         Decoded::Value(value) => value,
-        record @ Decoded::Record(_) => match want {
+        record @ Decoded::Record { .. } => match want {
             SqlType::Custom(ty) if ty.is_composite() => return convert(ty, record),
-            _ => return Err(ConvertError::Mismatch("a composite".to_owned())),
+            _ => return Err(ConvertError::UnexpectedRecord),
         },
     };
-    let narrow = |n: i64| match want {
-        SqlType::I16 => i16::try_from(n)
-            .map(Value::I16)
-            .map_err(|_| ConvertError::OutOfRange(n)),
-        SqlType::I32 => i32::try_from(n)
-            .map(Value::I32)
-            .map_err(|_| ConvertError::OutOfRange(n)),
-        _ => Ok(Value::I64(n)),
-    };
+    let narrow = |n: i64| Value::narrowed(n, want).ok_or(ConvertError::OutOfRange(n));
 
     match (value, want) {
         (Value::Null(_), want) => Ok(Value::Null(want)),
@@ -219,7 +260,7 @@ fn field_value(decoded: Decoded, want: SqlType) -> Result<Value, ConvertError> {
         (Value::F32(v), SqlType::F64) => Ok(Value::F64(f64::from(v))),
         (Value::Text(text), SqlType::Custom(ty)) if !ty.is_composite() => Ok(ty.read_text(&text)),
         (value, want) if value.sql_type() == want => Ok(value),
-        (value, _) => Err(ConvertError::Mismatch(format!("{:?}", value.sql_type()))),
+        (value, _) => Err(ConvertError::Mismatch(value.sql_type())),
     }
 }
 

@@ -3,7 +3,7 @@
 use std::fmt;
 
 use super::{CustomType, TypeName};
-use crate::error::DecodeError;
+use crate::error::{DecodeError, DecodeReason};
 use crate::value::{ScalarColumn, SqlType, Value};
 
 /// A Rust struct stored as a value of a PostgreSQL composite type, field by
@@ -148,6 +148,7 @@ impl CompositeValue {
     /// The fields' values, to be decoded one after another.
     pub fn into_fields(self) -> CompositeFields {
         CompositeFields {
+            ty: self.ty,
             fields: self.fields.into_vec().into_iter(),
         }
     }
@@ -164,6 +165,7 @@ impl PartialEq for CompositeValue {
 /// The fields of a [`CompositeValue`], decoded in their order.
 #[derive(Debug)]
 pub struct CompositeFields {
+    ty: &'static CustomType,
     fields: std::vec::IntoIter<Value>,
 }
 
@@ -172,9 +174,9 @@ impl CompositeFields {
     pub fn next_field<T: ScalarColumn>(&mut self) -> Result<T, DecodeError> {
         match self.fields.next() {
             Some(value) => T::from_value(value),
-            None => Err(DecodeError::new(
-                "a composite value has fewer fields than its type",
-            )),
+            None => Err(DecodeError::from(DecodeReason::MissingField {
+                ty: self.ty.composite_name(),
+            })),
         }
     }
 }
@@ -216,9 +218,7 @@ impl FieldMismatch {
         }
 
         Err(Self {
-            ty: ty
-                .name
-                .expect("a composite type always has a PostgreSQL name"),
+            ty: ty.composite_name(),
             database: database.map(str::to_owned).collect(),
             declared: declared.collect(),
         })

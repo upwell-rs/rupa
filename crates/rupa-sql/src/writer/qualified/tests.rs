@@ -1,13 +1,13 @@
 use rupa_core::Value;
-use rupa_core::custom::{CompositeField, CompositeValue, EnumLabel, TypeName};
+use rupa_core::custom::{CompositeValue, EnumLabel, TypeName};
 use rupa_core::dialect::{Dialect, MySql, Postgres, Sqlite};
 use rupa_core::ir::UnOp;
 use rupa_core::ir::{
     ColumnRef, FromClause, Select, Slot, Statement, Subquery, SubqueryKind, TableRef,
 };
-use rupa_core::schema::ColumnType;
 
 use super::*;
+use crate::test_types::POINT;
 use crate::{prepare, render};
 
 /// A named enum whose name needs quoting.
@@ -224,15 +224,6 @@ fn other_comparisons_stay_bare() {
         assert_eq!(condition(filter, dialect), expected, "{case}");
     }
 }
-
-/// A composite type whose name needs quoting.
-static POINT: CustomType = CustomType::composite(
-    TypeName::new(Some("Geo Types"), "point", r#""Geo Types"."point""#),
-    &[
-        CompositeField::new("x", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
-        CompositeField::new("y", SqlType::I32, ColumnType::from_sql(SqlType::I32)),
-    ],
-);
 
 /// `"at"` cast to [`POINT`].
 const CAST_AT: &str = r#"CAST("at" AS "Geo Types"."point")"#;

@@ -15,7 +15,7 @@ use crate::planted::{Operands, PLANTED_CALLS};
 static NOTE: StaticQuery<Option<StatusNote>> = StaticQuery::new(get_slots::<StatusNote>);
 
 /// Runs `sql`, one statement.
-async fn statement<E: Executor>(e: &E, sql: String) {
+pub(super) async fn statement<E: Executor>(e: &E, sql: String) {
     raw()
         .sql_unchecked(sql)
         .affected()
@@ -25,7 +25,7 @@ async fn statement<E: Executor>(e: &E, sql: String) {
 }
 
 /// How many times a planted operator ran.
-async fn planted_calls<E: Executor>(e: &E) -> i64 {
+pub(super) async fn planted_calls<E: Executor>(e: &E) -> i64 {
     let calls = raw()
         .sql(PLANTED_CALLS)
         .rows::<Vec<i64>>()

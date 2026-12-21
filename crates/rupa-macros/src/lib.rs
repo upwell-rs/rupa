@@ -458,7 +458,7 @@ pub fn derive_enum_value(input: TokenStream) -> TokenStream {
 ///     pub street: Option<String>,
 ///     #[composite(rename = "zip code")]
 ///     pub zip: Option<String>,
-///     pub status: Option<OrderStatus>,                 // an enum, or another composite
+///     pub status: Option<OrderStatus>,
 /// }
 ///
 /// select::<Order>().filter(Order::SHIP_TO.eq(address)).all();

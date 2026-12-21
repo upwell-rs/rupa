@@ -4,11 +4,17 @@ use syn::parse_str;
 
 use super::parse::Declared;
 
-/// The struct `source` declares.
-fn declared(source: &str) -> Declared {
+/// The quoted type name and the field names of the struct `source`
+/// declares.
+fn declared(source: &str) -> (String, Vec<String>) {
     let input = parse_str(source).expect("a type");
+    let declared =
+        Declared::parse(&input).unwrap_or_else(|e| panic!("`{source}` should parse: {e}"));
 
-    Declared::parse(&input).unwrap_or_else(|e| panic!("`{source}` should parse: {e}"))
+    (
+        declared.name.quoted(),
+        declared.fields.into_iter().map(|f| f.name).collect(),
+    )
 }
 
 /// Every reason `source` is refused.
@@ -33,25 +39,23 @@ fn a_type_name_is_quoted_with_its_schema() {
     ];
 
     for (options, quoted) in cases {
-        let declared = declared(&format!(
+        let (name, _) = declared(&format!(
             "#[composite({options})] struct S {{ a: Option<i32> }}"
         ));
 
-        assert_eq!(declared.name.quoted(), quoted);
+        assert_eq!(name, quoted);
     }
 }
 
 #[test]
 fn a_field_is_named_as_written_or_renamed() {
-    let declared = declared(
+    let (_, names) = declared(
         r#"#[composite(name = "t")] struct S {
             street: Option<String>,
             #[composite(rename = "zip code")] zip: Option<String>,
             r#type: Option<i32>,
         }"#,
     );
-    let names: Vec<_> = declared.fields.iter().map(|f| f.name.as_str()).collect();
-
     assert_eq!(names, ["street", "zip code", "type"]);
 }
 

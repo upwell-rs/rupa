@@ -153,6 +153,17 @@ pub enum Value {
 }
 
 impl Value {
+    /// The integer `n` as the integer type `want`, if it fits: what a
+    /// driver reads a column or a field of any integer width as. Any other
+    /// `want` is an `I64`.
+    pub fn narrowed(n: i64, want: SqlType) -> Option<Self> {
+        match want {
+            SqlType::I16 => i16::try_from(n).ok().map(Value::I16),
+            SqlType::I32 => i32::try_from(n).ok().map(Value::I32),
+            _ => Some(Value::I64(n)),
+        }
+    }
+
     /// The SQL type of this value (of the `NULL` for a typed null).
     pub fn sql_type(&self) -> SqlType {
         match self {
@@ -394,3 +405,6 @@ impl<T: ScalarColumn> ScalarColumn for Option<T> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

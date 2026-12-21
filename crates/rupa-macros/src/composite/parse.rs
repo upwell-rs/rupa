@@ -9,20 +9,20 @@ use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitStr, Type};
 use crate::enum_value::parse::{PgName, set};
 
 /// A composite column, as declared.
-pub(super) struct Declared {
+pub(super) struct Declared<'a> {
     pub(super) name: PgName,
-    pub(super) fields: Vec<Field>,
+    pub(super) fields: Vec<Field<'a>>,
 }
 
 /// A field and the name the database gives it.
-pub(super) struct Field {
-    pub(super) ident: Ident,
-    pub(super) ty: Type,
+pub(super) struct Field<'a> {
+    pub(super) ident: &'a Ident,
+    pub(super) ty: &'a Type,
     pub(super) name: String,
 }
 
-impl Declared {
-    pub(super) fn parse(input: &DeriveInput) -> syn::Result<Self> {
+impl<'a> Declared<'a> {
+    pub(super) fn parse(input: &'a DeriveInput) -> syn::Result<Self> {
         let Data::Struct(data) = &input.data else {
             return Err(syn::Error::new_spanned(
                 &input.ident,
@@ -56,12 +56,12 @@ impl Declared {
     }
 }
 
-impl Field {
-    fn parse(field: &syn::Field) -> syn::Result<Self> {
+impl<'a> Field<'a> {
+    fn parse(field: &'a syn::Field) -> syn::Result<Self> {
         let mut rename = None;
         let ident = field
             .ident
-            .clone()
+            .as_ref()
             .expect("a field of a struct with named fields has a name");
 
         for attr in composite(&field.attrs) {
@@ -81,7 +81,7 @@ impl Field {
         Ok(Self {
             name: rename.map_or_else(|| ident.unraw().to_string(), |rename| rename.value()),
             ident,
-            ty: field.ty.clone(),
+            ty: &field.ty,
         })
     }
 }
@@ -125,7 +125,7 @@ fn composite(attrs: &[Attribute]) -> impl Iterator<Item = &Attribute> {
 }
 
 /// Refuses a name two fields have, at the second of them.
-fn refuse_duplicates(fields: &[Field]) -> syn::Result<()> {
+fn refuse_duplicates(fields: &[Field<'_>]) -> syn::Result<()> {
     let mut seen: HashMap<&str, &Ident> = HashMap::new();
     let mut errors: Option<syn::Error> = None;
 

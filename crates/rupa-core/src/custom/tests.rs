@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::error::{DecodeError, DecodeReason};
 use crate::schema::ColumnType;
 use crate::value::{SqlType, Value};
 
@@ -194,6 +195,26 @@ fn fields_are_decoded_in_order() {
     let x: Option<i32> = fields.next_field().expect("x decodes");
     let y: Option<i32> = fields.next_field().expect("y decodes");
 
+    let past = fields.next_field::<Option<i32>>();
+
     assert_eq!((x, y), (Some(1), None));
-    assert!(fields.next_field::<Option<i32>>().is_err());
+    assert!(
+        matches!(
+            past.as_ref().map_err(DecodeError::reason),
+            Err(DecodeReason::MissingField { ty }) if *ty == POINT_NAME
+        ),
+        "{past:?}"
+    );
+}
+
+/// A composite's name is its PostgreSQL type's.
+#[test]
+fn a_composite_always_has_a_name() {
+    assert_eq!(POINT.composite_name(), POINT_NAME);
+}
+
+#[test]
+#[should_panic(expected = "only a composite type")]
+fn an_enum_has_no_composite_name() {
+    let _ = LIGHT.named(POINT_NAME).composite_name();
 }

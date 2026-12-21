@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use bytes::BytesMut;
 use hashlink::LruCache;
 use postgres_types::{IsNull, ToSql, Type, to_sql_checked};
+use rupa_core::custom::FieldMismatch;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::lock::LockState;
@@ -34,6 +35,26 @@ rupa_sql::driver_error! {
     constraint = |e: &tokio_postgres::Error| e.as_db_error()?.constraint();
     table = |e: &tokio_postgres::Error| e.as_db_error()?.table();
     column = |e: &tokio_postgres::Error| e.as_db_error()?.column();
+    from = from_db;
+}
+
+/// A composite parameter whose Rust type declares other fields than the
+/// database's type has is [`PgError::Fields`]; any other error stays the
+/// driver's.
+fn from_db(e: tokio_postgres::Error) -> PgError {
+    if !e
+        .source()
+        .is_some_and(|source| source.is::<FieldMismatch>())
+    {
+        return PgError::Db(e);
+    }
+
+    let mismatch = e
+        .into_source()
+        .and_then(|source| source.downcast::<FieldMismatch>().ok())
+        .expect("a source checked to be a field mismatch");
+
+    PgError::Fields(*mismatch)
 }
 
 /// The SQLSTATE of an error the server sent back; a closed connection is

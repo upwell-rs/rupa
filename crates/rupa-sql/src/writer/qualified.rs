@@ -20,7 +20,7 @@ use std::iter;
 
 use rupa_core::SqlType;
 use rupa_core::custom::CustomType;
-use rupa_core::ir::{BinOp, ExprNode};
+use rupa_core::ir::{BinOp, ExprNode, UnOp};
 
 use crate::RenderError;
 
@@ -137,16 +137,17 @@ impl Writer<'_> {
     /// `x IS NOT DISTINCT FROM NULL` for `IS NULL` of a composite, and
     /// `x IS DISTINCT FROM NULL` for `IS NOT NULL`: PostgreSQL's own tests
     /// look into the fields, and call a composite whose fields are all
-    /// `NULL` null, and one with some `NULL` fields not "not null".
+    /// `NULL` null, and one with some `NULL` fields not "not null". `test`
+    /// is `IS NULL` or `IS NOT NULL`.
     pub(super) fn composite_null_test(
         &mut self,
-        is_null: bool,
+        test: UnOp,
         node: &ExprNode,
     ) -> Result<(), RenderError> {
         self.expr(node, prec::ABOVE_CMP)?;
-        self.sql.push_str(match is_null {
-            true => " IS NOT DISTINCT FROM NULL",
-            false => " IS DISTINCT FROM NULL",
+        self.sql.push_str(match test {
+            UnOp::IsNull => " IS NOT DISTINCT FROM NULL",
+            _ => " IS DISTINCT FROM NULL",
         });
 
         Ok(())

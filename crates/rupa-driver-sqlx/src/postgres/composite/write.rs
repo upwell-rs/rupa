@@ -12,7 +12,6 @@ use sqlx::{Encode, Postgres, Type};
 
 use super::oid;
 use super::oid::is_text;
-use super::resolve::name;
 use crate::backend::BoxDynError;
 use crate::composites::{Composites, Field, FieldKind};
 
@@ -30,24 +29,34 @@ impl Type<Postgres> for Record<'_> {
 
 impl Encode<'_, Postgres> for Record<'_> {
     fn encode_by_ref(&self, out: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-        write(self.value, self.composites, out)
+        let ty = self.value.ty();
+        let oid = self
+            .composites
+            .oid(ty)
+            .ok_or(WriteError::Missing(ty.composite_name()))?;
+
+        write(self.value, oid, self.composites, out)
     }
 
     fn produces(&self) -> Option<PgTypeInfo> {
-        Some(PgTypeInfo::with_name(name(self.value.ty()).quoted()))
+        Some(PgTypeInfo::with_name(
+            self.value.ty().composite_name().quoted(),
+        ))
     }
 }
 
-/// Writes `value`, whose type `composites` has checked.
+/// Writes `value` as a value of the type `oid`, which `composites` has
+/// checked against `value`'s type.
 fn write(
     value: &CompositeValue,
+    oid: u32,
     composites: &Composites,
     out: &mut PgArgumentBuffer,
 ) -> Result<IsNull, BoxDynError> {
     let ty = value.ty();
     let fields = composites
-        .get(ty)
-        .ok_or_else(|| WriteError::Missing(name(ty)))?;
+        .fields(ty, oid)
+        .ok_or(WriteError::Missing(ty.composite_name()))?;
 
     out.extend_from_slice(&i32::try_from(fields.len())?.to_be_bytes());
 
@@ -124,7 +133,9 @@ fn write_field(
             Ok(IsNull::No)
         }
         (Value::Json(v), oid::JSONB) => enc(&sqlx::types::Json(v), out),
-        (Value::Composite(v), _) if field.kind == FieldKind::Composite => write(v, composites, out),
+        (Value::Composite(v), base) if field.kind == FieldKind::Composite => {
+            write(v, base, composites, out)
+        }
         (other, _) => Err(WriteError::Type {
             ty: other.sql_type(),
             oid: field.oid,
@@ -158,7 +169,8 @@ fn int(v: i64, base: u32, out: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynEr
 /// Why a composite value could not be written.
 #[derive(Debug)]
 pub(in crate::postgres) enum WriteError {
-    /// The database has no composite type of this name.
+    /// The database has no composite type of this name, or none that was
+    /// checked against it.
     Missing(TypeName),
     /// A value of `ty` is never written to the type `oid`.
     Type {

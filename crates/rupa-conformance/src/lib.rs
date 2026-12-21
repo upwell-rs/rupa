@@ -214,6 +214,8 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_composites_filter,
         case_a_composite_is_an_id,
         case_composite_fields_must_match,
+        case_a_nested_composite_is_checked_against_its_field,
+        case_an_empty_composite_round_trips,
         case_a_composite_never_calls_a_planted_operator,
     );
     cases!(

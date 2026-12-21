@@ -115,6 +115,18 @@ impl CustomType {
         }
     }
 
+    /// The PostgreSQL type of a composite, which always has one.
+    ///
+    /// # Panics
+    ///
+    /// If this is no composite type.
+    pub const fn composite_name(&self) -> TypeName {
+        match (self.kind, self.name) {
+            (CustomKind::Composite { .. }, Some(name)) => name,
+            _ => panic!("only a composite type always has a PostgreSQL name"),
+        }
+    }
+
     /// Whether this is a composite type, which only PostgreSQL has.
     pub const fn is_composite(&self) -> bool {
         matches!(self.kind, CustomKind::Composite { .. })

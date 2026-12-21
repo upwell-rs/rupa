@@ -36,7 +36,7 @@ pub(crate) fn write(
     out: &mut BytesMut,
 ) -> Result<IsNull, BoxError> {
     if !matches!(ty.kind(), Kind::Composite(_)) {
-        return Err(format!("cannot bind a composite as {ty}").into());
+        return Err(Box::new(WriteError::NotComposite(ty.clone())));
     }
 
     let fields = fields(value.ty(), ty)?;
@@ -89,7 +89,7 @@ pub(crate) fn read(
     }
 
     for (field, declared) in fields.iter().zip(custom.fields()) {
-        take(&mut raw, 4)?;
+        let _oid = take(&mut raw, 4)?;
         let len = take_i32(&mut raw)?;
         let bytes = match usize::try_from(len) {
             Ok(len) => Some(take(&mut raw, len)?),
@@ -129,9 +129,26 @@ fn take_i32(raw: &mut &[u8]) -> Result<i32, Malformed> {
     Ok(i32::from_be_bytes(bytes.try_into().expect("four bytes")))
 }
 
+/// A composite value that cannot be bound as the type the server asks for.
+#[derive(Debug)]
+pub(crate) enum WriteError {
+    /// The parameter is of this type, which is no composite.
+    NotComposite(Type),
+}
+
+impl fmt::Display for WriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WriteError::NotComposite(ty) => write!(f, "cannot bind a composite as {ty}"),
+        }
+    }
+}
+
+impl StdError for WriteError {}
+
 /// A record the server sent that is not one of its type's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Malformed {
+pub(crate) enum Malformed {
     /// It has another number of fields than its type.
     Count(i32),
     /// It ends inside a field.
@@ -156,6 +173,9 @@ impl StdError for Malformed {}
 
 impl From<Malformed> for ReadError {
     fn from(malformed: Malformed) -> Self {
-        ReadError::Library(Box::new(malformed))
+        ReadError::Malformed(malformed)
     }
 }
+
+#[cfg(test)]
+mod tests;
