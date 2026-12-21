@@ -723,7 +723,11 @@ arguments of repository methods.
   filters, joins, ids, subqueries, checks and index predicates write
   `OPERATOR(pg_catalog.=)` and its siblings, and `IN` a list as an `OR` of
   them, so an operator for the type that someone creates on the search path
-  is never called. An enum without a name is text and keeps bare operators.
+  is never called. Each side that is no value is cast to the type, as in
+  `CAST("status" AS "sales"."order_status") OPERATOR(pg_catalog.=) $1`, which a
+  column of a domain over it needs. PostgreSQL drops the cast of a column of
+  the type itself, and an index on the column serves either way. An enum
+  without a name is text and keeps bare operators.
 - **MySQL compares labels by their bytes**: the column has its own binary
   collation, so labels that differ only in case (`high`, `HIGH`) are two
   labels, whatever the table's collation is.
@@ -735,8 +739,10 @@ arguments of repository methods.
   (`ERROR 1064`), labels included.
 - **A PostgreSQL domain** takes the values of the type it is over: a
   `CREATE DOMAIN` over an enum, text or a number is read, inserted and set like
-  that type. PostgreSQL has no `=` for a domain over an enum, so a filter on
-  such a column fails on the server.
+  that type. Filters, joins, subqueries, checks and index predicates compare
+  a domain over an enum, directly or through another domain, as the enum:
+  `eq`, `ne`, `in_` and `not_in` work. SQL of your own needs the same cast,
+  since PostgreSQL has no `=` for such a domain.
 - **sqlx** looks an enum type up once per connection. After a type is dropped
   and created again, open new connections.
 - **Changing the labels or the name changes the checksum** of a plan that

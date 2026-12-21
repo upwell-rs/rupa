@@ -149,7 +149,9 @@ fn labels_that_differ_in_case_stay_apart() {
     );
 }
 
-/// A label in a check is a quoted literal on every dialect.
+/// A label in a check is a quoted literal on every dialect. On PostgreSQL
+/// the column is cast to the named type, which a column of a domain over
+/// it needs to compare.
 #[test]
 fn a_check_compares_with_a_quoted_label() {
     let done = Value::Enum(EnumLabel::new(&STATUS, 2));
@@ -161,7 +163,9 @@ fn a_check_compares_with_a_quoted_label() {
     let [postgres, mysql, sqlite] = ok(&SchemaOp::CreateTable(orders(&STATUS).check(check)));
 
     assert!(
-        postgres.contains(r#"CHECK ("state" OPERATOR(pg_catalog.<>) 'it''s "done"')"#),
+        postgres.contains(
+            r#"CHECK (CAST("state" AS "Order Types"."order ""status""") OPERATOR(pg_catalog.<>) 'it''s "done"')"#
+        ),
         "{postgres}"
     );
     assert!(
@@ -176,7 +180,7 @@ fn a_check_compares_with_a_quoted_label() {
 
 /// A partial index over a named enum takes PostgreSQL's own operators, also
 /// for `IN`, whose items become qualified equalities; the column carries
-/// its type.
+/// its type and is cast to it.
 #[test]
 fn a_predicate_over_a_named_enum_qualifies_its_operators() {
     let state = ExprNode::of_type(column("state"), SqlType::Custom(&STATUS));
@@ -198,7 +202,7 @@ fn a_predicate_over_a_named_enum_qualifies_its_operators() {
 
     assert!(
         postgres.ends_with(
-            r#"WHERE ("state" OPERATOR(pg_catalog.=) 'new' OR "state" OPERATOR(pg_catalog.=) 'On Hold')"#
+            r#"WHERE (CAST("state" AS "Order Types"."order ""status""") OPERATOR(pg_catalog.=) 'new' OR CAST("state" AS "Order Types"."order ""status""") OPERATOR(pg_catalog.=) 'On Hold')"#
         ),
         "{postgres}"
     );

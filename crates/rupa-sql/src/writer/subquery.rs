@@ -1,6 +1,7 @@
 //! Subqueries: `EXISTS (..)`, `x IN (..)` and scalar `(..)`.
 
 use rupa_core::Value;
+use rupa_core::custom::CustomType;
 use rupa_core::ir::{
     BinOp, ExprNode, FromClause, RawPart, RawSql, Select, SourceId, Statement, Subquery,
     SubqueryKind, TableRef,
@@ -26,13 +27,19 @@ impl Writer<'_> {
 
         let materialized = self.materialized(subquery)?;
 
-        match subquery.kind() {
-            SubqueryKind::Exists => self.sql.push_str("EXISTS "),
-            SubqueryKind::NotExists => self.sql.push_str("NOT EXISTS "),
-            SubqueryKind::Scalar(_) => {}
+        let compared = match subquery.kind() {
+            SubqueryKind::Exists => {
+                self.sql.push_str("EXISTS ");
+                None
+            }
+            SubqueryKind::NotExists => {
+                self.sql.push_str("NOT EXISTS ");
+                None
+            }
+            SubqueryKind::Scalar(_) => None,
             SubqueryKind::In(tested) => self.in_query_operator(tested, Membership::Among)?,
             SubqueryKind::NotIn(tested) => self.in_query_operator(tested, Membership::Outside)?,
-        }
+        };
 
         let frame = self.enter_subquery();
         let target = self.write_target;
@@ -43,13 +50,13 @@ impl Writer<'_> {
                 self.write_target = None;
                 self.sql.push_str("SELECT * FROM (");
 
-                let written = self.nested(subquery);
+                let written = self.nested(subquery, compared);
 
                 self.sql.push_str(") AS ");
                 self.alias_ident(alias, SourceId(0));
                 written
             }
-            None => self.nested(subquery),
+            None => self.nested(subquery, compared),
         };
         self.sql.push(')');
         self.write_target = target;
@@ -89,7 +96,13 @@ impl Writer<'_> {
         }
     }
 
-    fn nested(&mut self, subquery: &Subquery) -> Result<(), RenderError> {
+    /// The nested statement; a select's columns cast to `compared`, the
+    /// named type an `IN` compares them as.
+    fn nested(
+        &mut self,
+        subquery: &Subquery,
+        compared: Option<&'static CustomType>,
+    ) -> Result<(), RenderError> {
         let exists = matches!(
             subquery.kind(),
             SubqueryKind::Exists | SubqueryKind::NotExists
@@ -108,7 +121,7 @@ impl Writer<'_> {
                     });
                 }
 
-                self.select(s)
+                self.select_as(s, compared)
             }
             Statement::Raw(raw) => {
                 self.raw(raw)?;

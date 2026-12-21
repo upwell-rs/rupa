@@ -23,9 +23,6 @@ fn move_from() -> Query<u64> {
         .affected()
 }
 
-/// The `SQLSTATE` of an operator that does not exist.
-const UNDEFINED_FUNCTION: &str = "42883";
-
 pub(super) static MOVE_FROM: StaticQuery<u64> = StaticQuery::new(move_from);
 
 /// Inserts `rows`.
@@ -306,7 +303,7 @@ pub async fn case_an_enum_is_no_cursor_key<E: Executor>(e: &E) {
     );
 }
 
-async fn domain_ids<E: Executor>(
+pub(super) async fn domain_ids<E: Executor>(
     e: &E,
     condition: Expr<bool, DomainOrder>,
 ) -> Result<Vec<i64>, E::Error> {
@@ -369,20 +366,4 @@ pub async fn case_domains_take_their_base_types_values<E: Executor>(e: &E) {
 
     assert_eq!(changed, 1);
     assert_eq!(read, all);
-}
-
-/// PostgreSQL has no `=` for a domain over an enum, whatever writes the SQL,
-/// so its server refuses the filter. Without domains the column is the enum.
-pub async fn case_a_domain_over_an_enum_compares_where_the_engine_can<E: Executor>(e: &E) {
-    seed_rows(e, &domain_orders()).await;
-
-    let found = domain_ids(e, DomainOrder::STATUS.eq(Status::Paused)).await;
-
-    if e.dialect().id() == DialectId::Postgres {
-        let error = format!("{:?}", found.expect_err("no operator"));
-
-        assert!(error.contains(UNDEFINED_FUNCTION), "{error}");
-    } else {
-        assert_eq!(found.expect("an enum filters"), [3]);
-    }
 }

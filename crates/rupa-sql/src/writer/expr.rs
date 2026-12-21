@@ -168,9 +168,7 @@ impl Writer<'_> {
             ExprNode::RowCompare { op, left, right }
                 if self.qualifies(left.iter().chain(right)) =>
             {
-                self.list(left)?;
-                self.qualified_operator(*op);
-                self.list(right)?;
+                self.qualified_row_compare(*op, left, right)?;
             }
             ExprNode::Column(c) => self.column(*c)?,
             ExprNode::Value(v) | ExprNode::Const(v) => self.value(v)?,
@@ -284,7 +282,7 @@ impl Writer<'_> {
     }
 
     /// `operand` as rendered by `render`, cast to `ty` the dialect's way.
-    fn cast(
+    pub(super) fn cast(
         &mut self,
         ty: SqlType,
         render: impl FnOnce(&mut Self) -> Result<(), RenderError>,

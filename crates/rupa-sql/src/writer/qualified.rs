@@ -2,7 +2,20 @@
 //! takes from `pg_catalog` by name: its enum operators take any enum, so an
 //! exact operator for the type declared on the search path would otherwise
 //! be chosen, and run as the role that queries.
+//!
+//! Each operand that is no value is cast to the compared type: PostgreSQL
+//! takes no domain for its operators' `anyenum`, so a column of a domain
+//! over the type has no operator without it. A cast of a column of the type
+//! itself is no cast at all to PostgreSQL, so the column's index still
+//! serves, and one of a domain is matched to an index on its column too.
 
+#[cfg(test)]
+mod tests;
+
+use std::iter;
+
+use rupa_core::SqlType;
+use rupa_core::custom::CustomType;
 use rupa_core::ir::{BinOp, ExprNode};
 
 use crate::RenderError;
@@ -72,6 +85,45 @@ impl Writer<'_> {
                 .any(|operand| operand.custom_type().is_some_and(|ty| ty.name.is_some()))
     }
 
+    /// Writes `node`, an operand of a comparison of the named type `ty`,
+    /// as [`expr`](Self::expr) does with `min`, cast to `ty` unless it is a
+    /// value or already cast to a type of one's own.
+    pub(super) fn typed_operand(
+        &mut self,
+        node: &ExprNode,
+        ty: Option<&'static CustomType>,
+        min: u8,
+    ) -> Result<(), RenderError> {
+        match ty {
+            Some(ty) if !typed_as_is(node) => {
+                self.cast(SqlType::Custom(ty), |w| w.expr(node, prec::ANY))
+            }
+            _ => self.expr(node, min),
+        }
+    }
+
+    /// `(a, b)` of a row comparison, each item an operand of the comparison
+    /// of the type at its position in `types`.
+    fn typed_row(
+        &mut self,
+        items: &[ExprNode],
+        types: &[Option<&'static CustomType>],
+    ) -> Result<(), RenderError> {
+        self.sql.push('(');
+
+        for (n, item) in items.iter().enumerate() {
+            if n > 0 {
+                self.sql.push_str(", ");
+            }
+
+            self.typed_operand(item, types.get(n).copied().flatten(), prec::ANY)?;
+        }
+
+        self.sql.push(')');
+
+        Ok(())
+    }
+
     /// ` OPERATOR(pg_catalog.op) `.
     pub(super) fn qualified_operator(&mut self, op: BinOp) {
         self.sql.push_str(" OPERATOR(pg_catalog.");
@@ -87,10 +139,21 @@ impl Writer<'_> {
         l: &ExprNode,
         r: &ExprNode,
     ) -> Result<(), RenderError> {
-        self.expr(l, prec::ATOM)?;
+        self.compare_as(op, l, r, compared_type([l, r]))
+    }
+
+    /// `l OPERATOR(pg_catalog.op) r`, comparing as `ty`.
+    fn compare_as(
+        &mut self,
+        op: BinOp,
+        l: &ExprNode,
+        r: &ExprNode,
+        ty: Option<&'static CustomType>,
+    ) -> Result<(), RenderError> {
+        self.typed_operand(l, ty, prec::ATOM)?;
         self.qualified_operator(op);
 
-        self.expr(r, prec::ATOM)
+        self.typed_operand(r, ty, prec::ATOM)
     }
 
     /// `x IN (a, b)` as `(x = a OR x = b)`, and `NOT IN` as
@@ -103,6 +166,7 @@ impl Writer<'_> {
         membership: Membership,
     ) -> Result<(), RenderError> {
         let (op, join) = (membership.operator(), membership.join());
+        let ty = compared_type(list.iter().chain([expr]));
 
         self.sql.push('(');
 
@@ -111,7 +175,7 @@ impl Writer<'_> {
                 self.sql.push_str(join);
             }
 
-            self.qualified_compare(op, expr, item)?;
+            self.compare_as(op, expr, item, ty)?;
         }
 
         self.sql.push(')');
@@ -126,6 +190,8 @@ impl Writer<'_> {
         left: &[ExprNode],
         rows: &[Vec<ExprNode>],
     ) -> Result<(), RenderError> {
+        let types = row_types(left, rows.iter().map(Vec::as_slice));
+
         self.sql.push('(');
 
         for (n, row) in rows.iter().enumerate() {
@@ -133,9 +199,9 @@ impl Writer<'_> {
                 self.sql.push_str(" OR ");
             }
 
-            self.list(left)?;
+            self.typed_row(left, &types)?;
             self.qualified_operator(BinOp::Eq);
-            self.list(row)?;
+            self.typed_row(row, &types)?;
         }
 
         self.sql.push(')');
@@ -143,25 +209,83 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// `(a, b) OPERATOR(pg_catalog.op) (x, y)`.
+    pub(super) fn qualified_row_compare(
+        &mut self,
+        op: BinOp,
+        left: &[ExprNode],
+        right: &[ExprNode],
+    ) -> Result<(), RenderError> {
+        let types = row_types(left, [right]);
+
+        self.typed_row(left, &types)?;
+        self.qualified_operator(op);
+
+        self.typed_row(right, &types)
+    }
+
     /// The operator of `x IN (query)` or `x NOT IN (query)`, written before
     /// the query: ` IN `, or ` OPERATOR(pg_catalog.=) ANY ` and
-    /// ` OPERATOR(pg_catalog.<>) ALL ` when the comparison qualifies.
+    /// ` OPERATOR(pg_catalog.<>) ALL ` when the comparison qualifies. The
+    /// type compared, then: what the query's column is cast to.
     pub(super) fn in_query_operator(
         &mut self,
         tested: &ExprNode,
         membership: Membership,
-    ) -> Result<(), RenderError> {
+    ) -> Result<Option<&'static CustomType>, RenderError> {
         if !self.qualifies([tested]) {
             self.expr(tested, prec::ABOVE_CMP)?;
             self.sql.push_str(membership.keyword());
 
-            return Ok(());
+            return Ok(None);
         }
 
-        self.expr(tested, prec::ATOM)?;
+        let ty = compared_type([tested]);
+
+        self.typed_operand(tested, ty, prec::ATOM)?;
         self.qualified_operator(membership.operator());
         self.sql.push_str(membership.quantifier());
 
-        Ok(())
+        Ok(ty)
+    }
+}
+
+/// The named type of one's own a comparison of `operands` is of.
+fn compared_type<'n>(
+    operands: impl IntoIterator<Item = &'n ExprNode>,
+) -> Option<&'static CustomType> {
+    operands
+        .into_iter()
+        .filter_map(ExprNode::custom_type)
+        .find(|ty| ty.name.is_some())
+}
+
+/// The compared type at each position of a row comparison of `left` with
+/// each of `rows`.
+fn row_types<'n>(
+    left: &'n [ExprNode],
+    rows: impl IntoIterator<Item = &'n [ExprNode]> + Clone,
+) -> Vec<Option<&'static CustomType>> {
+    left.iter()
+        .enumerate()
+        .map(|(n, l)| {
+            compared_type(
+                iter::once(l).chain(rows.clone().into_iter().filter_map(|row| row.get(n))),
+            )
+        })
+        .collect()
+}
+
+/// Whether `node` is of the compared type as it is written: a value, bound
+/// or written in, whose type the comparison gives it, or a cast to a type
+/// of one's own.
+fn typed_as_is(node: &ExprNode) -> bool {
+    match node {
+        ExprNode::OfType(inner, _) => typed_as_is(inner),
+        ExprNode::Param(_)
+        | ExprNode::Value(_)
+        | ExprNode::Const(_)
+        | ExprNode::Cast(_, SqlType::Custom(_)) => true,
+        _ => false,
     }
 }
