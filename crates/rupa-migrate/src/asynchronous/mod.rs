@@ -15,7 +15,7 @@ pub use session::Session;
 
 use crate::route::Route;
 use crate::runner::mode;
-use crate::{ApplyReport, MigrationInfo, Plan, RevertReport, RunError};
+use crate::{ApplyReport, MigrationInfo, Plan, RevertReport, RunError, Version, Warning};
 
 /// Exclusive awaited query/script access without transaction, connection or lock escape hatches.
 pub struct Context<'a, S: Session> {
@@ -25,9 +25,10 @@ pub struct Context<'a, S: Session> {
     /// Set by the default [`Migration::down`]: the entry declared a down
     /// body its impl does not provide.
     pub(crate) missing_down: bool,
-    /// The composite types whose steps ran nothing, as the dialect has no
-    /// composite types.
-    pub(crate) skipped: Vec<rupa_core::schema::TypeRef>,
+    /// The migration that runs.
+    pub(crate) version: Version,
+    /// What its steps did differently than written.
+    pub(crate) warnings: Vec<Warning>,
     /// The enums and their columns as the plans before the next step left
     /// them.
     pub(crate) route: Route,

@@ -1,7 +1,7 @@
 use super::{Blocker, Execution, Status};
-use crate::warning::{self, Warning};
 use crate::{
     Catalog, CatalogEntry, HistoryEntry, Order, Reversal, RevertTarget, ValidationError, Version,
+    Warning,
 };
 
 /// What a revert would do on a target: its status and the installations it
@@ -59,10 +59,13 @@ impl<M> Catalog<'_, M> {
 
         let Selection { undo, remaining } =
             self.select(&status.history, boundary, target, &mut status.blockers);
+        let mut warnings = Vec::new();
         let steps = undo
             .into_iter()
             .map(|(installation_rank, entry)| {
-                let execution = route.execution(entry.down(), dialect)?;
+                let (execution, noted) = route.execution(entry.version, entry.down(), dialect)?;
+
+                warnings.extend(noted);
 
                 Ok(Undo {
                     installation_rank,
@@ -71,10 +74,6 @@ impl<M> Catalog<'_, M> {
                 })
             })
             .collect::<Result<Vec<_>, ValidationError>>()?;
-        let warnings = steps
-            .iter()
-            .flat_map(|undo| warning::of_plan(undo.entry.version, undo.entry.down(), dialect))
-            .collect();
 
         Ok(RevertPlan {
             status,

@@ -239,18 +239,20 @@ impl<M: Clone> super::Context<M> {
         })
     }
 
-    /// `def` as the engine reports it, and the type it uses, with the
-    /// labels an enum has by now.
+    /// `def` as the engine reports it, and the type it uses, by the
+    /// name the steps know it by and with the labels an enum has by now.
     pub(super) fn described(
         &self,
         def: &ColumnDef,
     ) -> Result<(DatabaseColumn, Option<TypeUse>), RenderError> {
         let mut uses = spell::uses(def);
 
-        if let Some(used) = &mut uses
-            && let Some(labels) = self.labels(used.ty)
-        {
-            used.labels = labels;
+        if let Some(used) = &mut uses {
+            used.ty = self.known_as(used.ty);
+
+            if let Some(labels) = self.labels(used.ty) {
+                used.labels = labels;
+            }
         }
 
         let column = spell::column(self.engine, def, uses.as_ref())?;

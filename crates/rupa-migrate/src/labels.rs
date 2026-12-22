@@ -1,27 +1,34 @@
 //! The labels of MySQL's `ENUM` and `SET`, which it reports only inside the
 //! type: `enum('new','it''s')`.
 
+use crate::EnumColumnKind;
+
 /// The labels of an `ENUM` or `SET` type, read from its declaration.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Labelled<'d> {
-    /// Whether it is a `SET`.
-    pub(crate) set: bool,
+    pub(crate) kind: EnumColumnKind,
     pub(crate) labels: Vec<String>,
     /// The declaration after the labels.
     pub(crate) rest: &'d str,
 }
 
+/// Whether `declared` is an `ENUM` or a `SET`, and what follows the opening
+/// parenthesis; `None` if it is neither.
+pub(crate) fn kind(declared: &str) -> Option<(EnumColumnKind, &str)> {
+    let (name, rest) = declared.split_once('(')?;
+    let name = name.trim_end();
+
+    [EnumColumnKind::Enum, EnumColumnKind::Set]
+        .into_iter()
+        .find(|kind| name.eq_ignore_ascii_case(kind.keyword()))
+        .map(|kind| (kind, rest))
+}
+
 /// The `ENUM` or `SET` type `declared` starts with; `None` if it is neither
 /// or can't be read.
 pub(crate) fn parse(declared: &str) -> Option<Labelled<'_>> {
-    let (name, mut rest) = declared.split_once('(')?;
-    let name = name.trim_end();
-    let set = name.eq_ignore_ascii_case("set");
+    let (kind, mut rest) = kind(declared)?;
     let mut labels = Vec::new();
-
-    if !set && !name.eq_ignore_ascii_case("enum") {
-        return None;
-    }
 
     loop {
         let (label, after) = literal(rest.trim_ascii_start())?;
@@ -30,7 +37,7 @@ pub(crate) fn parse(declared: &str) -> Option<Labelled<'_>> {
         labels.push(label);
 
         if let Some(rest) = after.strip_prefix(')') {
-            return Some(Labelled { set, labels, rest });
+            return Some(Labelled { kind, labels, rest });
         }
 
         rest = after.strip_prefix(',')?;

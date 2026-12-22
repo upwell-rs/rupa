@@ -6,6 +6,7 @@ use std::fmt;
 use rupa_core::dialect::DialectId;
 use rupa_core::schema::{SchemaOp, TypeKind, TypeRef};
 
+use crate::fold::Unknown;
 use crate::{Catalog, Engine, MigrationInfo, Operation, Plan, SchemaObject, Version};
 
 /// Something a migration does that works, but not as written everywhere.
@@ -36,13 +37,41 @@ pub enum Warning {
         /// What the step uses.
         object: SchemaObject,
     },
+    /// A step on an enum may leave a column of it as it is, since the
+    /// dialect has no enum types and no step rupa can read tells of the
+    /// column: a SQL step or an imperative migration may have made it, or it
+    /// names the enum another way. A SQL step can change such a column.
+    #[non_exhaustive]
+    UnknownEnumColumns {
+        /// The migration with the step.
+        version: Version,
+        /// The dialect without enum types.
+        dialect: DialectId,
+        /// The enum.
+        ty: TypeRef,
+    },
 }
 
 impl Warning {
     /// The migration the warning is about.
     pub fn version(&self) -> Version {
         match self {
-            Self::NoCompositeTypes { version, .. } | Self::UnknownName { version, .. } => *version,
+            Self::NoCompositeTypes { version, .. }
+            | Self::UnknownName { version, .. }
+            | Self::UnknownEnumColumns { version, .. } => *version,
+        }
+    }
+
+    /// The warning of `unknown`, which a step of migration `version` uses on
+    /// `dialect`.
+    pub(crate) fn unknown(version: Version, dialect: DialectId, unknown: Unknown) -> Self {
+        match unknown {
+            Unknown::Name(object) => Self::UnknownName { version, object },
+            Unknown::Columns(ty) => Self::UnknownEnumColumns {
+                version,
+                dialect,
+                ty,
+            },
         }
     }
 }
@@ -65,17 +94,27 @@ impl fmt::Display for Warning {
                     "migration {version}: no earlier migration creates {object}"
                 )
             }
+            Self::UnknownEnumColumns {
+                version,
+                dialect,
+                ty,
+            } => write!(
+                f,
+                "migration {version}: {} has no enum types, and the migrations before the step on enum `{ty}` don't show every column of it, so it may leave one unchanged",
+                dialect.as_str()
+            ),
         }
     }
 }
 
 impl<M: MigrationInfo> Catalog<'_, M> {
     /// What the catalog's planned migrations do on `engine` differently than
-    /// written, up and down plans alike, and the names their steps use that
-    /// no earlier migration creates, in version order. Imperative bodies
-    /// are left out: theirs are known only once they run. So are the names
-    /// used at or below the first snapshot, since the migrations that made
-    /// them may have been removed once it replaced them.
+    /// written, up and down plans alike, the names their steps use that no
+    /// earlier migration creates, and the enums whose columns a step may
+    /// miss, in version order. Imperative bodies are left out: theirs are
+    /// known only once they run. So are the names used at or below the first
+    /// snapshot, since the migrations that made them may have been removed
+    /// once it replaced them.
     ///
     /// A step that can't follow the migrations before it is
     /// [`validate`](Catalog::validate)'s error, not a warning; the names
@@ -100,16 +139,24 @@ impl<M: MigrationInfo> Catalog<'_, M> {
     }
 }
 
-/// The composite type `op` changes, if it runs nothing on `dialect`.
-pub(crate) fn skipped(op: &SchemaOp, dialect: DialectId) -> Option<TypeRef> {
+/// The warning of the step `op` of migration `version`, if it is on a
+/// composite type and runs nothing on `dialect`.
+pub(crate) fn skipped(version: Version, op: &SchemaOp, dialect: DialectId) -> Option<Warning> {
     match op.custom_type() {
-        Some((ty, TypeKind::Composite)) if dialect != DialectId::Postgres => Some(ty),
+        Some((ty, TypeKind::Composite)) if dialect != DialectId::Postgres => {
+            Some(Warning::NoCompositeTypes {
+                version,
+                dialect,
+                ty,
+            })
+        }
         _ => None,
     }
 }
 
-/// The warnings of migration `version`'s `plan` on `dialect`, in step order.
-pub(crate) fn of_plan(
+/// The steps of migration `version`'s `plan` that run nothing on `dialect`,
+/// in step order.
+fn of_plan(
     version: Version,
     plan: Option<&Plan>,
     dialect: DialectId,
@@ -117,11 +164,7 @@ pub(crate) fn of_plan(
     plan.into_iter()
         .flat_map(Plan::operations)
         .filter_map(move |operation| match operation {
-            Operation::Schema(op) => skipped(op, dialect).map(|ty| Warning::NoCompositeTypes {
-                version,
-                dialect,
-                ty,
-            }),
+            Operation::Schema(op) => skipped(version, op, dialect),
             _ => None,
         })
 }

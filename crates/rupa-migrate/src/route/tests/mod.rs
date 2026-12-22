@@ -1,3 +1,5 @@
+//! Tests of the route.
+
 use rupa_core::custom::{CustomType, TypeName};
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{
@@ -6,7 +8,12 @@ use rupa_core::schema::{
 
 use super::*;
 use crate::fixtures::{Fixture, metadata};
-use crate::{Checksum, CoverageMember, MigrationKind, Planned, Provenance, VersionScheme};
+use crate::{
+    ApplyOptions, Checksum, CoverageMember, Exclusion, Inspection, Journal, Metadata,
+    MigrationInfo, MigrationKind, Planned, Provenance, VersionScheme,
+};
+
+mod reach;
 
 const PORTABLE: [DialectId; 2] = [DialectId::MySql, DialectId::Sqlite];
 
@@ -34,6 +41,18 @@ fn renamed(from: &'static str, to: &'static str) -> Plan {
     Plan::new().alter_type(STATUS, TypeChange::RenameValue { from, to })
 }
 
+/// The plan of migration 4.
+fn add_invoices() -> Plan {
+    Plan::new()
+        .create_table(table("invoices", &FIRST))
+        .rename_table(TableRef::new("orders"), "sales")
+}
+
+/// The plan of migration 5.
+fn open_drafts() -> Plan {
+    renamed("draft", "open")
+}
+
 /// Migrations that create an enum and a table of it, then change the enum
 /// and move the table, and a snapshot of the first three.
 fn migrations() -> Vec<Planned<Fixture>> {
@@ -49,12 +68,8 @@ fn migrations() -> Vec<Planned<Fixture>> {
             )
         },
         || renamed("paid", "it's settled"),
-        || {
-            Plan::new()
-                .create_table(table("invoices", &FIRST))
-                .rename_table(TableRef::new("orders"), "sales")
-        },
-        || renamed("draft", "open"),
+        add_invoices,
+        open_drafts,
     ];
     let snapshot = Fixture::new(metadata("3", MigrationKind::Snapshot), || orders(&LATER));
 
@@ -67,7 +82,7 @@ fn migrations() -> Vec<Planned<Fixture>> {
         .collect()
 }
 
-fn catalog(migrations: &[Planned<Fixture>]) -> Catalog<'_, Planned<Fixture>> {
+fn catalog<M: MigrationInfo>(migrations: &[M]) -> Catalog<'_, M> {
     Catalog::new("primary", VersionScheme::Numbered, migrations).expect("a valid catalog")
 }
 
@@ -99,9 +114,17 @@ fn covered(source: CoverageSource) -> Coverage {
     }
 }
 
+fn snapshot_source() -> CoverageSource {
+    CoverageSource::Snapshot {
+        installation_rank: 1,
+        checksum: Checksum::from_bytes([0; 32]),
+        provenance: Provenance::Executed,
+    }
+}
+
 /// What the incrementals `versions` send after `route`.
-fn sent(
-    catalog: &Catalog<'_, Planned<Fixture>>,
+fn sent<M>(
+    catalog: &Catalog<'_, M>,
     mut route: Route,
     versions: &[&str],
     dialect: DialectId,
@@ -111,8 +134,9 @@ fn sent(
         .filter(|entry| versions.contains(&entry.version.to_string().as_str()))
         .map(|entry| {
             route
-                .execution(entry.plan.as_ref(), dialect)
+                .execution(entry.version, entry.plan.as_ref(), dialect)
                 .expect("the plans render")
+                .0
         })
         .collect()
 }
@@ -136,14 +160,7 @@ fn a_step_sends_the_same_however_the_target_got_there() {
             );
         }
 
-        for source in [
-            CoverageSource::Snapshot {
-                installation_rank: 1,
-                checksum: Checksum::from_bytes([0; 32]),
-                provenance: Provenance::Executed,
-            },
-            CoverageSource::Adoption { id: 1 },
-        ] {
+        for source in [snapshot_source(), CoverageSource::Adoption { id: 1 }] {
             let coverage = covered(source);
 
             for (installed, rest) in [(&[][..], &all[3..]), (&["4"], &all[4..])] {
@@ -173,7 +190,7 @@ fn the_steps_show_the_labels_and_columns_the_plans_left() {
         )
         .into_iter()
         .flat_map(|execution| match execution {
-            Execution::Static(scripts) => scripts,
+            Execution::Static(scripts) | Execution::Partial(scripts) => scripts,
             Execution::Opaque => panic!("the plans are known"),
         })
         .collect()
@@ -185,7 +202,7 @@ fn the_steps_show_the_labels_and_columns_the_plans_left() {
     assert_eq!(mysql[0], "", "the type itself");
     assert_eq!(
         mysql[2],
-        "ALTER TABLE `orders` MODIFY COLUMN `status` ENUM('draft', 'new', 'paid') /* and the rest of its definition */"
+        "ALTER TABLE `orders` MODIFY COLUMN `status` enum('draft','new','paid') ..."
     );
     assert_eq!(
         mysql[3].lines().nth(1),
@@ -210,16 +227,8 @@ fn a_checksum_ignores_the_migrations_before_it() {
     let catalog = catalog(&migrations);
     let alone = [
         Fixture::new(metadata("1", MigrationKind::Incremental), || orders(&LATER)).planned(),
-        Fixture::new(metadata("4", MigrationKind::Incremental), || {
-            Plan::new()
-                .create_table(table("invoices", &FIRST))
-                .rename_table(TableRef::new("orders"), "sales")
-        })
-        .planned(),
-        Fixture::new(metadata("5", MigrationKind::Incremental), || {
-            renamed("draft", "open")
-        })
-        .planned(),
+        Fixture::new(metadata("4", MigrationKind::Incremental), add_invoices).planned(),
+        Fixture::new(metadata("5", MigrationKind::Incremental), open_drafts).planned(),
     ];
     let alone = Catalog::new("primary", VersionScheme::Numbered, &alone).expect("a valid catalog");
 
@@ -238,23 +247,31 @@ fn a_checksum_ignores_the_migrations_before_it() {
 
 #[test]
 fn a_contradiction_the_check_let_through_loses_no_column() {
-    let engine = Engine::MySql;
-    let mut route = Route(Some(Context::new(engine, Mode::Check)));
+    let mut route = Route::of([], DialectId::MySql);
+    let context = route.0.as_mut().expect("MySQL has no enum types");
 
     for plan in [
         orders(&FIRST),
         Plan::new().create_table(table("orders", &FIRST)),
         Plan::new().drop_type(STATUS, TypeKind::Composite),
     ] {
-        route.follow_plan(&plan);
+        context.follow_body(&(), Some(&plan));
     }
 
-    let sent = route
-        .execution(Some(&renamed("new", "open")), engine.dialect())
+    let (sent, _) = route
+        .execution(
+            version("9"),
+            Some(&renamed("new", "open")),
+            DialectId::MySql,
+        )
         .expect("the plans render");
 
     assert!(
-        matches!(&sent, Execution::Static(scripts) if scripts[0].contains("UPDATE `orders`")),
+        matches!(&sent, Execution::Partial(scripts) if scripts[0].contains("UPDATE `orders`")),
         "{sent:?}"
     );
+}
+
+fn version(value: &str) -> Version {
+    VersionScheme::Numbered.parse(value).expect("a version")
 }

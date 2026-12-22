@@ -5,10 +5,11 @@
 
 use std::borrow::Cow;
 
-use rupa_core::Value;
 use rupa_core::ir::TableRef;
+use rupa_core::{DialectId, Value};
 
 use crate::ValidationError;
+use crate::quote::identifier;
 
 /// The CHECK constraints of table `?` in schema `?` (`NULL`: the selected
 /// database), as name and normalized clause, in name order.
@@ -71,37 +72,17 @@ pub fn statement<'r>(
                 constraint: name,
             });
         };
-        let sql = statement.to_mut();
+        let name = identifier(&name, DialectId::MySql);
 
-        sql.push_str(", DROP CHECK ");
-        quote(&name, sql);
-        sql.push_str(", ADD CONSTRAINT ");
-        quote(&name, sql);
-        sql.push_str(" CHECK (length(");
-        quote(to, sql);
-        sql.push_str(") ");
-        sql.push_str(check.op);
-        sql.push(' ');
-        sql.push_str(check.n);
-        sql.push(')');
+        statement.to_mut().push_str(&format!(
+            ", DROP CHECK {name}, ADD CONSTRAINT {name} CHECK (length({}) {} {})",
+            identifier(to, DialectId::MySql),
+            check.op,
+            check.n
+        ));
     }
 
     Ok(statement)
-}
-
-/// Appends `ident` as a MySQL quoted identifier.
-fn quote(ident: &str, out: &mut String) {
-    out.push('`');
-
-    for c in ident.chars() {
-        if c == '`' {
-            out.push('`');
-        }
-
-        out.push(c);
-    }
-
-    out.push('`');
 }
 
 /// The quoted identifier `input` starts with, unescaped, and the rest.

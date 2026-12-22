@@ -3,22 +3,22 @@
 
 use std::collections::BTreeMap;
 
-use super::{Context, FoldError, Mode, PlanSource, SchemaObject};
+use super::{Context, FoldError, Mode, PlanSource, Unknown};
 use crate::catalog::CatalogEntry;
 use crate::{Catalog, Engine, Reversal, Warning};
 
-/// The names each plan used that nothing made, over every way a target can
+/// What each plan used that nothing told of, over every way a target can
 /// come to it. Keyed by entry, since a snapshot shares its version with an
 /// incremental, and plan.
 type Unknowns = BTreeMap<(usize, PlanSource), Tally>;
 
-/// The names one plan used that nothing made.
+/// What one plan used that nothing told of.
 #[derive(Debug, Default)]
 struct Tally {
     /// How often the plan was folded.
     runs: usize,
-    /// Each name, and in how many of the runs it was unknown.
-    names: Vec<(SchemaObject, usize)>,
+    /// Each of it, and in how many of the runs it was unknown.
+    unknown: Vec<(Unknown, usize)>,
 }
 
 impl<M> Catalog<'_, M> {
@@ -26,10 +26,14 @@ impl<M> Catalog<'_, M> {
     /// to each version, through every incremental or from each snapshot, and
     /// from there back through the down plans until one is missing.
     ///
-    /// Pushes each name a step uses that no migration made to `warnings`,
-    /// once per migration, in version order. A name some way to the step
-    /// makes isn't one of them, and neither is one used at or below the
-    /// first snapshot: the migrations that made it may have been removed.
+    /// Pushes each name a step uses that no migration made, and each enum
+    /// whose columns it may miss, to `warnings`, once per migration, in
+    /// version order. A name some way to the step makes isn't one of them,
+    /// while an enum is one if any way leaves its columns unknown, since
+    /// only some targets miss the change then. What is used at or below the
+    /// first snapshot isn't one either, and neither is an enum on the way
+    /// past the snapshots: the migrations that tell of it may have been
+    /// removed.
     ///
     /// # Errors
     ///
@@ -43,8 +47,20 @@ impl<M> Catalog<'_, M> {
         let incrementals: Vec<_> = self.incrementals().collect();
         let covered = self.snapshots().next().map(|first| first.version);
         let mut unknowns = Unknowns::new();
-        let mut folded = walk(engine, &incrementals, &mut unknowns);
+        let mut folded = walk(
+            Context::new(engine, Mode::Check),
+            &incrementals,
+            &mut unknowns,
+        );
         let mut found = Vec::new();
+
+        if covered.is_some() {
+            for tally in unknowns.values_mut() {
+                tally
+                    .unknown
+                    .retain(|(unknown, _)| matches!(unknown, Unknown::Name(_)));
+            }
+        }
 
         for base in self.snapshots() {
             let after = incrementals
@@ -52,8 +68,13 @@ impl<M> Catalog<'_, M> {
                 .copied()
                 .filter(|entry| entry.version > base.version);
             let run: Vec<_> = std::iter::once(base).chain(after).collect();
+            let mut start = Context::new(engine, Mode::Check);
 
-            folded = folded.and(walk(engine, &run, &mut unknowns));
+            start.follow_covered(base, incrementals.iter().copied(), |entry| {
+                PlanSource::Up(entry.version)
+            });
+
+            folded = folded.and(walk(start, &run, &mut unknowns));
         }
 
         for entry in self.snapshots().chain(
@@ -70,11 +91,12 @@ impl<M> Catalog<'_, M> {
                     continue;
                 };
 
-                for (object, _) in tally.names.into_iter().filter(|(_, n)| *n == tally.runs) {
-                    let warning = Warning::UnknownName {
-                        version: entry.version,
-                        object,
-                    };
+                for (unknown, runs) in tally.unknown {
+                    if runs < tally.runs && matches!(unknown, Unknown::Name(_)) {
+                        continue;
+                    }
+
+                    let warning = Warning::unknown(entry.version, engine.dialect(), unknown);
 
                     if !found.contains(&warning) {
                         found.push(warning);
@@ -90,15 +112,14 @@ impl<M> Catalog<'_, M> {
     }
 }
 
-/// Folds `run` forward, and from each version of it the down plans back.
-/// A refused down plan ends only its own way back, so the names later
+/// Folds `run` forward from the state `forward`, and from each version of it
+/// the down plans back. A refused down plan ends only its own way back, so the names later
 /// versions use are still found.
 fn walk(
-    engine: Engine,
+    mut forward: Context<PlanSource>,
     run: &[&CatalogEntry],
     unknowns: &mut Unknowns,
 ) -> Result<(), FoldError<PlanSource>> {
-    let mut forward = Context::new(engine, Mode::Check);
     let mut folded = Ok(());
 
     for (index, entry) in run.iter().enumerate() {
@@ -136,7 +157,7 @@ fn back(
 }
 
 /// Folds the plan of `entry` that `source` names, if that body is one, and
-/// counts the names it used that no migration made.
+/// counts what it used that no migration told of.
 fn fold(
     context: &mut Context<PlanSource>,
     entry: &CatalogEntry,
@@ -160,10 +181,14 @@ fn fold(
 
     tally.runs += 1;
 
-    for object in used {
-        match tally.names.iter_mut().find(|(known, _)| *known == object) {
+    for unknown in used {
+        match tally
+            .unknown
+            .iter_mut()
+            .find(|(known, _)| *known == unknown)
+        {
             Some((_, runs)) => *runs += 1,
-            None => tally.names.push((object, 1)),
+            None => tally.unknown.push((unknown, 1)),
         }
     }
 

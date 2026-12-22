@@ -1,6 +1,5 @@
 use super::{Blocker, Status};
-use crate::warning::{self, Warning};
-use crate::{ApplyOptions, Catalog, CatalogEntry, Init, ValidationError, Version};
+use crate::{ApplyOptions, Catalog, CatalogEntry, Init, ValidationError, Version, Warning};
 
 /// What apply would do on a target: its status and the exact steps it
 /// would run, if nothing blocks it.
@@ -51,10 +50,15 @@ pub enum Execution {
     /// A planned body: one script per plan operation, as apply sends them
     /// for the session's dialect. An operation that sends nothing there, such
     /// as the step that creates a type without types of one's own, has an
-    /// empty one. Where a step on an enum changes the columns of it, the
-    /// script shows those statements; on MySQL each `MODIFY COLUMN` leaves
-    /// out what apply copies from the server's own definition.
+    /// empty one.
     Static(Vec<String>),
+    /// A planned body like [`Static`](Self::Static), but with a step that
+    /// changes the columns of an enum on MySQL. Each `MODIFY COLUMN` of it
+    /// ends in `...`, where apply puts the rest of the column's definition
+    /// as the server reports it then. Apply also leaves out what a column
+    /// doesn't need, such as the `UPDATE` of a generated one. The scripts
+    /// are to be read, not run.
+    Partial(Vec<String>),
     /// An imperative Rust body, opaque until it runs.
     Opaque,
 }
@@ -76,11 +80,19 @@ impl<M> Catalog<'_, M> {
             entries,
             late,
         } = self.schedule(&status.pending, initial, options, &mut status.blockers);
+        let mut warnings = Vec::new();
         let steps = snapshot
             .into_iter()
             .chain(entries)
             .map(|entry| {
-                let execution = route.execution(entry.plan.as_ref(), dialect)?;
+                let (execution, noted) =
+                    route.execution(entry.version, entry.plan.as_ref(), dialect)?;
+
+                warnings.extend(noted);
+
+                if snapshot.is_some_and(|snapshot| snapshot.version == entry.version) {
+                    route = self.route_from(entry, dialect);
+                }
 
                 Ok(Step { entry, execution })
             })
@@ -88,12 +100,6 @@ impl<M> Catalog<'_, M> {
         let covered = snapshot
             .map(|snapshot| snapshot.covered().collect())
             .unwrap_or_default();
-        let warnings = steps
-            .iter()
-            .flat_map(|step| {
-                warning::of_plan(step.entry.version, step.entry.plan.as_ref(), dialect)
-            })
-            .collect();
 
         Ok(ApplyPlan {
             status,

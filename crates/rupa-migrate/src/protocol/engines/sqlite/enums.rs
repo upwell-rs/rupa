@@ -1,9 +1,9 @@
 //! Renaming a label of an enum in the rows. SQLite keeps an enum as text and
 //! a set as the positions of its labels, so nothing else has to change.
 
-use rupa_core::Value;
+use rupa_core::{DialectId, Value};
 
-use crate::enums::literal;
+use crate::quote::literal;
 use crate::{EnumColumn, EnumColumnError};
 
 /// The columns of table `?` in schema `?`: name, default and whether the
@@ -28,41 +28,42 @@ pub fn columns_params(column: &EnumColumn) -> [Value; 2] {
 ///
 /// # Errors
 ///
-/// A column that doesn't exist, or whose default is `from`.
+/// A column that doesn't exist or can't be read, or whose default is `from`.
 pub fn has_rows(
     column: &EnumColumn,
     from: &str,
     rows: Vec<Vec<Value>>,
 ) -> Result<bool, EnumColumnError> {
-    let table = column.table.clone();
-    let found = rows
-        .into_iter()
-        .find_map(|row| match <[Value; 3]>::try_from(row) {
-            Ok([Value::Text(name), default, generated])
-                if name.eq_ignore_ascii_case(&column.column) =>
-            {
-                Some((default, generated))
-            }
-            _ => None,
-        });
-    let Some((default, generated)) = found else {
-        return Err(EnumColumnError::Missing {
-            table,
-            column: column.column.clone(),
-        });
+    let unreadable = || EnumColumnError::Description {
+        table: column.table.clone(),
     };
 
-    if let Value::Text(default) = default
-        && default.trim_matches(['(', ')', ' ']) == literal(from)
-    {
-        return Err(EnumColumnError::Default {
-            table,
-            column: column.column.clone(),
-            label: from.to_owned(),
-        });
+    for row in rows {
+        let Ok([Value::Text(name), default, Value::I64(generated)]) = <[Value; 3]>::try_from(row)
+        else {
+            return Err(unreadable());
+        };
+
+        if !name.eq_ignore_ascii_case(&column.column) {
+            continue;
+        }
+
+        return match default {
+            Value::Text(default)
+                if default.trim_matches(['(', ')', ' ']) == literal(from, DialectId::Sqlite) =>
+            {
+                Err(EnumColumnError::Default {
+                    table: column.table.clone(),
+                    column: column.column.clone(),
+                    label: from.to_owned(),
+                })
+            }
+            Value::Text(_) | Value::Null(_) => Ok(generated == 0),
+            _ => Err(unreadable()),
+        };
     }
 
-    Ok(!matches!(generated, Value::I64(1)))
+    Err(column.missing())
 }
 
 /// The step that changes the columns of an enum. Expanded inside a mode's
@@ -87,7 +88,7 @@ macro_rules! enum_steps {
                 return Err(Error::Database(StateError::NoTransaction.into()));
             }
 
-            let Some((from, _)) = change.rename else {
+            let Some(rename) = change.rename else {
                 return Ok(());
             };
 
@@ -102,7 +103,7 @@ macro_rules! enum_steps {
                     &[SqlType::Text, SqlType::Text, SqlType::I64],
                 ) $($await)*?;
 
-                if super::enums::has_rows(column, from, rows)
+                if super::enums::has_rows(column, rename.from, rows)
                     .map_err(|error| Error::Validation(error.into()))?
                 {
                     statements.push(statement);

@@ -12,12 +12,12 @@ macro_rules! enum_steps {
             io: &mut T,
             change: &crate::EnumChange,
         ) -> Result<(), Error<T::Error>> {
+            let mut statements = Vec::new();
+            let mut keys = Vec::new();
+
             io.state()
                 .user_state()
                 .map_err(|state| Error::Database(state.into()))?;
-
-            let mut statements = Vec::new();
-            let mut keys = Vec::new();
 
             for column in &change.columns {
                 statements.extend(checked(io, change, column) $($await)*?);
@@ -73,12 +73,13 @@ macro_rules! enum_steps {
             ) $($await)*?;
 
             if columns.is_empty() {
-                return Err(refused(super::enums::missing(column)));
+                return Err(refused(column.missing()));
             }
 
             let create = query(io, &super::enums::show_create(column), &[], &[SqlType::Text; 2])
                 $($await)*?;
-            let create = text(single(create, "table definition")?.swap_remove(1)).unwrap_or_default();
+            let create = text(single(create, "table definition")?.swap_remove(1))
+                .ok_or_else(|| refused(column.unreadable()))?;
 
             super::enums::statements(change, column, columns, &create).map_err(refused)
         }
@@ -98,3 +99,6 @@ macro_rules! enum_steps {
 }
 
 pub(in super::super) use enum_steps;
+
+#[cfg(all(test, feature = "sync"))]
+mod tests;

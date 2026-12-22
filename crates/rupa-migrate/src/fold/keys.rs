@@ -121,14 +121,15 @@ impl<M: Clone> super::Context<M> {
     /// Sets a column's comment. MySQL restates the whole column from `def`.
     pub(super) fn comment_column(
         &mut self,
+        by: &M,
         table: TableRef,
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
-            return self.stray_restated(table, def);
+            return self.stray_column(by, table, def);
         };
         let Some(position) = self.column(at, def.name)? else {
-            return Ok(());
+            return self.known_column(by, at, def);
         };
         let keyed = self.tables[at]
             .primary_key

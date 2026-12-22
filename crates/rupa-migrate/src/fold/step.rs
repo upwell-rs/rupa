@@ -3,7 +3,7 @@
 use rupa_core::schema::{SchemaOp, TypeKind};
 
 use super::{Context, FoldError, FoldErrorKind};
-use crate::{Engine, Operation, Plan};
+use crate::{CatalogEntry, Engine, Operation, Plan};
 
 impl<M: Clone> Context<M> {
     /// Folds `plan`, the plan of migration `by`.
@@ -22,6 +22,55 @@ impl<M: Clone> Context<M> {
         }
 
         Ok(())
+    }
+
+    /// Takes the step `op`, which ran. What contradicts the steps before it
+    /// is no error here: a step rupa can't read came between, so the state is
+    /// uncertain and `op` is taken on top of it. What it still refuses then
+    /// has no effect on an enum, and is ignored.
+    pub(crate) fn follow(&mut self, by: &M, op: &SchemaOp) {
+        if self.step(by, op).is_err() {
+            self.uncertain();
+
+            let _ = self.step(by, op);
+        }
+    }
+
+    /// Takes a body of migration `by`, which ran: the steps of `plan` it can
+    /// read. Any other, and an imperative body, which has no plan, may have
+    /// changed whatever is known.
+    pub(crate) fn follow_body(&mut self, by: &M, plan: Option<&Plan>) {
+        let Some(plan) = plan else {
+            return self.uncertain();
+        };
+
+        for operation in plan.operations() {
+            match operation {
+                Operation::Schema(op) => self.follow(by, op),
+                Operation::Sql(_) | Operation::Native { .. } => self.uncertain(),
+            }
+        }
+    }
+
+    /// Takes what `snapshot` stands for and its own body may not tell: the
+    /// migrations it covers, out of `incrementals`. If all its steps can be
+    /// read, they tell it all, and nothing is taken.
+    pub(crate) fn follow_covered<'e>(
+        &mut self,
+        snapshot: &CatalogEntry,
+        incrementals: impl Iterator<Item = &'e CatalogEntry>,
+        by: impl Fn(&CatalogEntry) -> M,
+    ) {
+        if snapshot.plan.as_ref().is_some_and(is_readable) {
+            return;
+        }
+
+        for entry in incrementals.filter(|entry| entry.version <= snapshot.version) {
+            self.follow_body(&by(entry), entry.plan.as_ref());
+        }
+
+        self.uncertain();
+        self.unknown.clear();
     }
 
     /// Folds one schema step. Steps on composite types change nothing
@@ -53,7 +102,7 @@ impl<M: Clone> Context<M> {
                 self.comment_table(*table, *comment)
             }
             SchemaOp::CommentColumn { table, column } if commented => {
-                self.comment_column(*table, column)
+                self.comment_column(by, *table, column)
             }
             SchemaOp::CreateType(ty) if typed => self.create_type(by, ty),
             SchemaOp::AlterType { ty, change } if typed => self.alter_type(by, *ty, change),
@@ -67,4 +116,12 @@ impl<M: Clone> Context<M> {
             | SchemaOp::DropType { .. } => Ok(()),
         }
     }
+}
+
+/// Whether every operation of `plan` is a schema step, so that a fold knows
+/// all it does.
+fn is_readable(plan: &Plan) -> bool {
+    plan.operations()
+        .iter()
+        .all(|operation| matches!(operation, Operation::Schema(_)))
 }

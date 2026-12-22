@@ -1,10 +1,12 @@
 //! What the server reports of a table's columns, and the parts of a
 //! definition a restated column replaces.
 
-use rupa_core::Value;
+use rupa_core::{DialectId, Value};
 
 use super::super::rename::quoted;
 use crate::labels::{self, Labelled};
+use crate::quote::literal;
+use crate::{EnumColumnKind, LabelRename};
 
 /// A column of a table as `information_schema` reports it.
 #[derive(Debug)]
@@ -15,6 +17,7 @@ pub(super) struct Reported {
 }
 
 impl Reported {
+    /// A row of [`COLUMNS`](super::COLUMNS); `None` if it can't be read.
     pub(super) fn read(row: Vec<Value>) -> Option<Self> {
         match <[Value; 3]>::try_from(row) {
             Ok([Value::Text(name), Value::Text(ty), Value::Text(extra)]) => {
@@ -22,6 +25,11 @@ impl Reported {
             }
             _ => None,
         }
+    }
+
+    /// Whether the column is an `ENUM` or a `SET`; `None` if it is neither.
+    pub(super) fn kind(&self) -> Option<EnumColumnKind> {
+        labels::kind(&self.ty).map(|(kind, _)| kind)
     }
 
     /// Whether the server computes the column, so that no row is updated.
@@ -60,7 +68,11 @@ pub(super) fn definition<'c>(create: &'c str, name: &str) -> Option<(&'c str, La
 /// `rest` of a definition with the label `from` in its default replaced by
 /// `to`. The default is the first literal, before any comment, written as
 /// `DEFAULT 'a'` or `DEFAULT (_utf8mb4'a')`; another expression is kept.
-pub(super) fn renamed_default(rest: &str, from: &str, to: &str, set: bool) -> String {
+pub(super) fn renamed_default(
+    rest: &str,
+    LabelRename { from, to }: LabelRename,
+    kind: EnumColumnKind,
+) -> String {
     let unchanged = || rest.to_owned();
     let Some(at) = rest.find('\'') else {
         return unchanged();
@@ -69,29 +81,23 @@ pub(super) fn renamed_default(rest: &str, from: &str, to: &str, set: bool) -> St
     let plain = before.ends_with(" DEFAULT ");
     let expression = before
         .rsplit_once(" DEFAULT (")
-        .is_some_and(|(_, set)| set.is_empty() || (set.starts_with('_') && !set.contains(' ')));
+        .is_some_and(|(_, charset)| {
+            charset.is_empty() || (charset.starts_with('_') && !charset.contains(' '))
+        });
     let Some((default, after)) =
         labels::literal(input).filter(|(_, after)| plain || (expression && after.starts_with(')')))
     else {
         return unchanged();
     };
-    let default = if set {
-        let labels: Vec<_> = default
-            .split(',')
-            .map(|label| if label == from { to } else { label })
-            .collect();
+    let renamed = |label| if label == from { to } else { label };
+    let default = match kind {
+        EnumColumnKind::Enum => renamed(default.as_str()).to_owned(),
+        EnumColumnKind::Set => {
+            let labels: Vec<_> = default.split(',').map(renamed).collect();
 
-        labels.join(",")
-    } else if default == from {
-        to.to_owned()
-    } else {
-        default
+            labels.join(",")
+        }
     };
 
-    format!("{before}{}{after}", literal(&default))
-}
-
-/// `text` as a literal where a backslash escapes.
-pub(super) fn literal(text: &str) -> String {
-    format!("'{}'", text.replace('\\', r"\\").replace('\'', "''"))
+    format!("{before}{}{after}", literal(&default, DialectId::MySql))
 }

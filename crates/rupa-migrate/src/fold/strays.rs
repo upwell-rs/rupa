@@ -26,8 +26,8 @@ impl<M> Stray<M> {
 
 impl<M: Clone> Context<M> {
     /// Keeps the column `def` of `table`, which no step made, if it is of a
-    /// type with a name. PostgreSQL needs none kept: its columns follow the
-    /// type themselves.
+    /// type with a name, in place of what was known of it. PostgreSQL needs
+    /// none kept: its columns follow the type themselves.
     pub(super) fn stray_column(
         &mut self,
         by: &M,
@@ -59,22 +59,24 @@ impl<M: Clone> Context<M> {
         Ok(())
     }
 
-    /// Restates a column with its comment, which MySQL gives the labels the
-    /// step writes if no step made the enum.
-    pub(super) fn stray_restated(
+    /// Keeps the column `def` of the table `at`, which a step restates with
+    /// its comment on MySQL though no step made it, if it is of a type with
+    /// a name. Its enum is then known, and nothing else is certain of it.
+    pub(super) fn known_column(
         &mut self,
-        table: TableRef,
+        by: &M,
+        at: usize,
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
-        let engine = self.engine;
-        let (column, uses) = self.described(def)?;
+        if self.engine != Engine::MySql {
+            return Ok(());
+        }
 
-        if let Some(state) = self
-            .stray_columns(table)
-            .and_then(|columns| columns.iter_mut().find(|own| named(engine, own, def.name)))
-        {
-            state.column = column;
-            state.uses = uses;
+        let mut state = self.column_state(by, def)?;
+
+        if state.uses.is_some() {
+            state.made.doubt();
+            self.tables[at].columns.push(state);
         }
 
         Ok(())

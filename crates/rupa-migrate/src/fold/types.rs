@@ -7,10 +7,10 @@ use rupa_core::custom::{CustomKind, CustomType};
 use rupa_core::schema::{ColumnDef, ColumnType, SchemaOp, TypeChange, TypeRef, ValuePosition};
 
 use super::names::{Name, Space};
-use super::parts::{ColumnState, Form, LabelState, Made, TypeBody, TypeState, TypeUse};
-use super::state::Scope;
-use super::{FoldErrorKind, Graves, SchemaObject};
-use crate::{DatabaseColumn, DatabaseColumnType, Engine};
+use super::parts::{ColumnState, Form, LabelState, Made, TypeBody, TypeState};
+use super::state::{Scope, Unknown};
+use super::{FoldErrorKind, Graves, Mode, SchemaObject, spell};
+use crate::Engine;
 
 impl<M: Clone> super::Context<M> {
     pub(super) fn create_type(&mut self, by: &M, ty: &CustomType) -> Result<(), FoldErrorKind<M>> {
@@ -63,6 +63,10 @@ impl<M: Clone> super::Context<M> {
         change: &TypeChange,
     ) -> Result<(), FoldErrorKind<M>> {
         let ty = self.known_as(ty);
+
+        if self.mode == Mode::Check && self.may_miss(ty, change) {
+            self.note(Unknown::Columns(ty));
+        }
 
         if let Some(at) = self.ty(ty)? {
             self.alter_known(by, at, change)?;
@@ -149,9 +153,10 @@ impl<M: Clone> super::Context<M> {
         for column in self.columns_mut() {
             if let Some(used) = column.uses.as_mut().filter(|used| used.ty == ty) {
                 used.ty.name = to;
+                column.column.ty = spell::column_type(engine, used.written, Some(used));
 
                 if engine == Engine::Postgres && used.form != Form::Set {
-                    retype(&mut column.column, used);
+                    column.column.declared = used.spelling();
                 }
             }
         }
@@ -271,7 +276,8 @@ impl<M: Clone> super::Context<M> {
         Ok(())
     }
 
-    /// Renames a label of an enum or a field of a composite.
+    /// Renames a label of an enum or a field of a composite. A label can't
+    /// take the name it has, which PostgreSQL refuses.
     fn rename_member(
         &mut self,
         by: &M,
@@ -280,6 +286,14 @@ impl<M: Clone> super::Context<M> {
         to: &'static str,
     ) -> Result<(), FoldErrorKind<M>> {
         let position = self.used_member(at, from)?;
+
+        if from == to && matches!(self.types[at].body, TypeBody::Enum(_)) {
+            return self.fresh(
+                self.member_made(at, to),
+                Scope::Type(at),
+                self.member_name(at, to),
+            );
+        }
 
         if position.is_none_or(|position| self.member(at, to) != Some(position)) {
             self.make_member(at, to)?;
@@ -380,18 +394,4 @@ fn field_def(name: &'static str, ty: ColumnType) -> ColumnDef {
         nullable: true,
         ..ColumnDef::new(name, ty)
     }
-}
-
-/// Points `column` at the type `used` names, after it was renamed.
-fn retype(column: &mut DatabaseColumn, used: &TypeUse) {
-    let ty = match &mut column.ty {
-        DatabaseColumnType::Array(element) => element.as_mut(),
-        ty => ty,
-    };
-
-    if let DatabaseColumnType::Named { name, .. } = ty {
-        used.ty.name.clone_into(name);
-    }
-
-    column.declared = used.spelling();
 }

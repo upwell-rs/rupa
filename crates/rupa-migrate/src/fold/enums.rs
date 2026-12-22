@@ -5,10 +5,11 @@
 use rupa_core::schema::{ColumnDef, SchemaOp, TypeChange, TypeRef, ValuePosition};
 
 use super::names::Name;
-use super::parts::{ColumnState, Form, TypeBody};
-use super::{Context, FoldErrorKind, Mode, spell};
-use crate::enums::{EnumChange, EnumColumn, EnumColumnError};
-use crate::{Engine, ValidationError};
+use super::parts::{ColumnState, Form, TypeBody, TypeUse};
+use super::{Context, FoldErrorKind, spell};
+use crate::{
+    Engine, EnumChange, EnumColumn, EnumColumnError, EnumColumnKind, LabelRename, ValidationError,
+};
 
 impl<M: Clone> Context<M> {
     /// The labels the enum `ty` has by now, if a step made it.
@@ -22,17 +23,16 @@ impl<M: Clone> Context<M> {
     }
 
     /// The name the steps so far know `ty` by. Without types of one's own no
-    /// search path tells `status` from `public.status`, so when checking, a
-    /// step on one means the other if that is the only one there is.
+    /// search path tells `status` from `public.status`, so a step on one
+    /// means the other if that is the only one there is.
     pub(super) fn known_as(&self, ty: TypeRef) -> TypeRef {
-        if self.engine == Engine::Postgres || self.mode == Mode::Fold {
+        if self.engine == Engine::Postgres {
             return ty;
         }
 
-        let columns = self.tables.iter().map(|table| &table.columns);
-        let known = columns
-            .chain(self.strays.iter().map(|stray| &stray.columns))
-            .flatten()
+        let known = self
+            .holders()
+            .flat_map(|(.., columns)| columns)
             .filter_map(|column| Some(column.uses.as_ref()?.ty))
             .chain(self.types.iter().map(|own| own.ty));
         let mut near = None;
@@ -54,6 +54,54 @@ impl<M: Clone> Context<M> {
         near.unwrap_or(ty)
     }
 
+    /// The columns of every table: its schema, its name and its columns.
+    fn holders(&self) -> impl Iterator<Item = (Option<&str>, &str, &[ColumnState<M>])> {
+        let tables = self
+            .tables
+            .iter()
+            .map(|own| (own.schema.as_deref(), own.name.as_str(), &*own.columns));
+        let strays = self
+            .strays
+            .iter()
+            .map(|own| (own.table.schema, own.table.name, &*own.columns));
+
+        tables.chain(strays)
+    }
+
+    /// Whether `change` of the enum `ty` may miss a column of it, which no
+    /// step rupa can read told of: none is known although no step certainly
+    /// made the type since the last one it can't read, or one may be of the
+    /// type under another name. If only some of the columns are known, that
+    /// shows only where no step made the type.
+    pub(super) fn may_miss(&self, ty: TypeRef, change: &TypeChange) -> bool {
+        let used = || {
+            self.holders()
+                .flat_map(|(.., columns)| columns)
+                .filter_map(|state| state.uses.as_ref())
+                .filter(|used| self.changes(used, change))
+        };
+        let changes = match change {
+            TypeChange::AddValue { .. } => self.engine == Engine::MySql,
+            TypeChange::RenameValue { .. } => self.engine != Engine::Postgres,
+            _ => false,
+        };
+        let reached = used().any(|used| used.ty == ty);
+        let hidden = match self.find_type(ty.into()) {
+            Some(at) => !reached && !self.types[at].made.certain(self.epoch),
+            None => !reached || self.epoch > 0,
+        };
+
+        changes && (hidden || used().any(|used| used.name().may_be(self.engine, ty.into())))
+    }
+
+    /// Whether `change` changes a column of the use `used` in the database.
+    /// On SQLite only a renamed label does, in the text of the rows; a set
+    /// keeps the positions of its labels.
+    fn changes(&self, used: &TypeUse, change: &TypeChange) -> bool {
+        self.engine != Engine::Sqlite
+            || (used.form != Form::Set && matches!(change, TypeChange::RenameValue { .. }))
+    }
+
     /// Makes `change` to the labels of each column of the enum `ty`. A
     /// column that can't take it keeps its labels: they aren't what the
     /// steps say, which is refused once the step runs.
@@ -73,25 +121,24 @@ impl<M: Clone> Context<M> {
             };
 
             used.labels = labels;
+            state.column.ty = spell::column_type(engine, used.written, Some(used));
 
             if engine == Engine::MySql {
                 let def = ColumnDef::new(used.column, used.written);
 
                 state.column.declared = spell::declared(engine, &def, Some(used))?;
-                state.column.ty = spell::column_type(engine, used.written, Some(used));
             }
         }
 
         Ok(())
     }
 
-    /// Forgets which columns are of the enum `ty`, which is dropped. A set
-    /// outlives it, as on PostgreSQL.
+    /// Forgets which columns are of the enum `ty`, which is dropped, and
+    /// which hold sets of it: they stay as they are, and a type that takes
+    /// the name later isn't theirs.
     pub(super) fn forget_users(&mut self, ty: TypeRef) {
         for state in self.columns_mut() {
-            state
-                .uses
-                .take_if(|used| used.ty == ty && used.form != Form::Set);
+            state.uses.take_if(|used| used.ty == ty);
         }
     }
 
@@ -118,41 +165,26 @@ impl<M: Clone> Context<M> {
         let ty = self.known_as(*ty);
         let mut columns = Vec::new();
 
-        for table in &self.tables {
-            for state in &table.columns {
-                columns.extend(self.enum_column(
-                    table.schema.as_deref(),
-                    &table.name,
-                    state,
-                    ty,
-                    change,
-                )?);
-            }
-        }
-
-        for stray in &self.strays {
-            for state in &stray.columns {
-                columns.extend(self.enum_column(
-                    stray.table.schema,
-                    stray.table.name,
-                    state,
-                    ty,
-                    change,
-                )?);
+        for (schema, table, states) in self.holders() {
+            for state in states {
+                columns.extend(self.enum_column(schema, table, state, ty, change)?);
             }
         }
 
         Ok(Some(EnumChange {
             columns,
             rename: match *change {
-                TypeChange::RenameValue { from, to } => Some((from, to)),
+                TypeChange::RenameValue { from, to } if from != to => {
+                    Some(LabelRename { from, to })
+                }
                 _ => None,
             },
         }))
     }
 
     /// What `change` of the enum `ty` does to the column `state`, if that is
-    /// one of it.
+    /// one of it. SQLite declares no labels, so there a column can take any
+    /// change.
     fn enum_column(
         &self,
         schema: Option<&str>,
@@ -165,30 +197,36 @@ impl<M: Clone> Context<M> {
             return Ok(None);
         };
         let column = &state.column.name;
-        let after = changed(&used.labels, change).map_err(|label| EnumColumnError::Unknown {
-            table: table.to_owned(),
-            column: column.clone(),
-            label: label.to_owned(),
-        })?;
+        let labels = match changed(&used.labels, change) {
+            Ok(labels) => labels,
+            Err(_) if self.engine == Engine::Sqlite => used.labels.clone(),
+            Err(label) => {
+                return Err(EnumColumnError::Unknown {
+                    table: table.to_owned(),
+                    column: column.clone(),
+                    label: label.to_owned(),
+                }
+                .into());
+            }
+        };
+        let after = TypeUse { labels, ..*used };
 
         if self.engine == Engine::MySql {
-            let mut used = used.clone();
+            let def = ColumnDef::new(used.column, used.written);
 
-            used.labels.clone_from(&after);
-            spell::declared(
-                self.engine,
-                &ColumnDef::new(used.column, used.written),
-                Some(&used),
-            )?;
+            spell::declared(self.engine, &def, Some(&after))?;
         }
 
         Ok(Some(EnumColumn {
             schema: schema.map(str::to_owned),
             table: table.to_owned(),
             column: column.clone(),
-            set: used.form == Form::Set,
+            kind: match used.form {
+                Form::Set => EnumColumnKind::Set,
+                Form::One | Form::Array => EnumColumnKind::Enum,
+            },
             before: used.labels.clone(),
-            after,
+            after: after.labels,
         }))
     }
 }
@@ -216,12 +254,14 @@ fn changed(
 
             labels.insert(index, value);
         }
-        TypeChange::RenameValue { from, to } => match (position(from), position(to)) {
-            (Ok(old), Err(_)) => labels[old] = to,
-            (Ok(old), Ok(_)) => drop(labels.remove(old)),
-            (Err(_), Ok(_)) => {}
-            (Err(missing), Err(_)) => return Err(missing),
-        },
+        TypeChange::RenameValue { from, to } if from != to => {
+            match (position(from), position(to)) {
+                (Ok(old), Err(_)) => labels[old] = to,
+                (Ok(old), Ok(_)) => drop(labels.remove(old)),
+                (Err(_), Ok(_)) => {}
+                (Err(missing), Err(_)) => return Err(missing),
+            }
+        }
         _ => {}
     }
 

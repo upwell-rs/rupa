@@ -200,6 +200,7 @@ fn step_of(
 ) -> Value {
     let execution = match execution {
         Execution::Static(scripts) => json!({ "kind": "static", "scripts": scripts }),
+        Execution::Partial(scripts) => json!({ "kind": "partial", "scripts": scripts }),
         Execution::Opaque => json!({ "kind": "opaque" }),
     };
 
@@ -318,6 +319,17 @@ fn warning(warning: &Warning) -> Value {
             "kind": "unknown-name",
             "version": version.to_string(),
             "object": schema_object(object),
+            "message": warning.to_string(),
+        }),
+        Warning::UnknownEnumColumns {
+            version,
+            dialect,
+            ty,
+        } => json!({
+            "kind": "unknown-enum-columns",
+            "version": version.to_string(),
+            "dialect": dialect.as_str(),
+            "type": { "schema": ty.schema, "name": ty.name },
             "message": warning.to_string(),
         }),
     }

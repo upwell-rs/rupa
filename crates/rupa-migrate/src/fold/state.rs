@@ -28,9 +28,19 @@ pub(crate) struct Context<M> {
     pub(super) strays: Vec<Stray<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
-    /// The names the steps used that no earlier step created, each once,
-    /// since the caller last took them.
-    pub(crate) unknown: Vec<SchemaObject>,
+    /// What the steps used that no earlier step told of, each once, since
+    /// the caller last took it.
+    pub(crate) unknown: Vec<Unknown>,
+}
+
+/// What a step uses that the steps before it don't tell of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Unknown {
+    /// A name that no step created.
+    Name(SchemaObject),
+    /// Columns of this enum, which the step changes on an engine without
+    /// types of one's own.
+    Columns(TypeRef),
 }
 
 /// What a fold is for, which decides what it does with what it can't
@@ -183,15 +193,18 @@ impl<M: Clone> Context<M> {
             }),
             _ => {
                 if surprising {
-                    let object = self.object(scope, name);
-
-                    if !self.unknown.contains(&object) {
-                        self.unknown.push(object);
-                    }
+                    self.note(Unknown::Name(self.object(scope, name)));
                 }
 
                 Ok(None)
             }
+        }
+    }
+
+    /// Notes `unknown` once.
+    pub(super) fn note(&mut self, unknown: Unknown) {
+        if !self.unknown.contains(&unknown) {
+            self.unknown.push(unknown);
         }
     }
 

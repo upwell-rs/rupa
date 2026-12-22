@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use super::*;
 use crate::{
-    ApplyPlan, ApplyReport, Exclusion, Inspection, Journal, RevertPlan, RevertReport, SchemaObject,
-    Status, Warning,
+    ApplyPlan, ApplyReport, Exclusion, Execution, Inspection, Journal, RevertPlan, RevertReport,
+    SchemaObject, Status, Step, Warning,
 };
 
 /// What every outcome below warns of.
@@ -84,6 +84,69 @@ fn warnings_are_shown_for_validate_plan_apply_and_reverts_alike() {
         assert_eq!(json["warnings"][0]["type"]["schema"], "geo");
         assert_eq!(json["warnings"][0]["type"]["name"], "point");
     }
+}
+
+#[test]
+fn an_enum_whose_columns_a_step_may_miss_is_shown() {
+    let entries = NUMBERED;
+    let numbered = catalog(&entries);
+    let outcome = Outcome::new("apply", &numbered).report(Report::Applied(ApplyReport {
+        applied: vec![version("2")],
+        warnings: vec![Warning::UnknownEnumColumns {
+            version: version("2"),
+            dialect: DialectId::Sqlite,
+            ty: TypeRef::named("status"),
+        }],
+        ..ApplyReport::default()
+    }));
+    let human = outcome.render(Format::Human, &Redactor::new());
+    let json: Value = serde_json::from_str(&outcome.render(Format::Json, &Redactor::new()))
+        .expect("one JSON document");
+
+    assert!(
+        human.contains("warning: migration 2: sqlite has no enum types, and the migrations before the step on enum `status` don't show every column of it, so it may leave one unchanged"),
+        "{human}"
+    );
+    assert_eq!(
+        json["warnings"][0]["kind"], "unknown-enum-columns",
+        "{json}"
+    );
+    assert_eq!(json["warnings"][0]["dialect"], "sqlite");
+    assert_eq!(json["warnings"][0]["type"]["name"], "status");
+}
+
+#[test]
+fn a_step_shown_in_part_says_so() {
+    let entries = NUMBERED;
+    let numbered = catalog(&entries);
+    let status = fresh(&numbered);
+    let entry = status.pending[0];
+    let outcome = Outcome::new("plan", &numbered).report(Report::Plan(ApplyPlan {
+        status,
+        steps: vec![Step {
+            entry,
+            execution: Execution::Partial(vec![
+                "ALTER TABLE `t` MODIFY COLUMN `c` enum('a') ...".to_owned(),
+            ]),
+        }],
+        covered: Vec::new(),
+        late: Vec::new(),
+        warnings: Vec::new(),
+    }));
+    let human = outcome.render(Format::Human, &Redactor::new());
+    let json: Value = serde_json::from_str(&outcome.render(Format::Json, &Redactor::new()))
+        .expect("one JSON document");
+    let execution = &json["report"]["steps"][0]["execution"];
+
+    assert!(
+        human.contains("(in part: apply puts the rest of the column's definition for `...`)"),
+        "{human}"
+    );
+    assert_eq!(execution["kind"], "partial", "{json}");
+    assert_eq!(
+        execution["scripts"][0],
+        "ALTER TABLE `t` MODIFY COLUMN `c` enum('a') ..."
+    );
 }
 
 #[test]

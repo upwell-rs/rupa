@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use rupa_core::{DialectId, Value};
 
+use crate::quote::identifier;
 use crate::{Engine, Error, Policy, StateError, Target};
 
 /// The policies PostgreSQL sessions honour.
@@ -324,12 +325,11 @@ fn lock_parts(key: i64) -> [Value; 2] {
 
 /// The journal of `namespace`, qualified for interpolation into framework-owned SQL.
 fn journal(namespace: &str) -> String {
-    format!("{}.{}", quote(namespace), sql::JOURNAL)
-}
-
-/// Quotes an identifier for interpolation into framework-owned SQL.
-fn quote(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
+    format!(
+        "{}.{}",
+        identifier(namespace, DialectId::Postgres),
+        sql::JOURNAL
+    )
 }
 
 /// Refuses a connection whose `standard_conforming_strings` is not `on`:

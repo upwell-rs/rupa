@@ -1,10 +1,9 @@
 //! The statements that change an enum's columns, and the queries before them.
 
-use rupa_core::Value;
+use rupa_core::{DialectId, Value};
 
-use super::definition::{Reported, definition, literal, renamed_default};
-use crate::enums::quote;
-use crate::{EnumChange, EnumColumn, EnumColumnError};
+use super::definition::{Reported, definition, renamed_default};
+use crate::{EnumChange, EnumColumn, EnumColumnError, EnumColumnKind};
 
 /// The most labels a `SET` holds.
 const SET_LABELS: usize = 64;
@@ -86,7 +85,7 @@ pub fn are_closed(keys: &[Vec<Value>]) -> bool {
 
 /// The query of the definition of the table of `column`.
 pub fn show_create(column: &EnumColumn) -> String {
-    format!("SHOW CREATE TABLE {}", column.table_name('`'))
+    format!("SHOW CREATE TABLE {}", column.table_name(DialectId::MySql))
 }
 
 /// The statements that make `change` to `column`, given the rows of
@@ -99,27 +98,35 @@ pub fn statements(
     rows: Vec<Vec<Value>>,
     create: &str,
 ) -> Result<Vec<String>, EnumColumnError> {
-    let reported: Vec<_> = rows.into_iter().filter_map(Reported::read).collect();
+    let reported = rows
+        .into_iter()
+        .map(Reported::read)
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| EnumColumnError::Description {
+            table: column.table.clone(),
+        })?;
     let own = reported
         .iter()
         .find(|own| own.name.eq_ignore_ascii_case(&column.column))
-        .ok_or_else(|| missing(column))?;
-    let (name, found) = definition(create, &own.name)
-        .filter(|(_, found)| found.set == column.set)
-        .ok_or_else(|| EnumColumnError::Type {
+        .ok_or_else(|| column.missing())?;
+
+    if own.kind() != Some(column.kind) {
+        return Err(EnumColumnError::Type {
             table: column.table.clone(),
             column: column.column.clone(),
             found: own.ty.clone(),
-        })?;
-    let between = change.rename.map(|(from, to)| column.between(from, to));
-
-    if found.labels == column.after {
-        return Ok(Vec::new());
+        });
     }
 
-    let half = between.as_ref().is_some_and(|b| found.labels == *b);
+    let (name, found) = definition(create, &own.name).ok_or_else(|| column.unreadable())?;
+    let between = change.rename.map(|rename| column.between(rename));
+    let widest = between.as_ref().unwrap_or(&column.after);
+    let known = [&column.before, &column.after]
+        .into_iter()
+        .chain(&between)
+        .any(|labels| found.labels == *labels);
 
-    if !half && found.labels != column.before {
+    if !known {
         return Err(EnumColumnError::Labels {
             table: column.table.clone(),
             column: column.column.clone(),
@@ -132,9 +139,10 @@ pub fn statements(
         });
     }
 
-    let widest = between.as_deref().unwrap_or(&column.after);
-
-    if column.set && widest.len() > SET_LABELS {
+    if found.labels != column.after
+        && column.kind == EnumColumnKind::Set
+        && widest.len() > SET_LABELS
+    {
         let added = widest.iter().find(|label| !column.before.contains(label));
 
         return Err(EnumColumnError::Full {
@@ -146,67 +154,20 @@ pub fn statements(
 
     let rest = change.rename.map_or_else(
         || found.rest.to_owned(),
-        |(from, to)| renamed_default(found.rest, from, to, column.set),
+        |rename| renamed_default(found.rest, rename, column.kind),
     );
-    let modify = |labels: &[&str]| {
-        let labels: Vec<_> = labels.iter().map(|label| literal(label)).collect();
 
-        format!(
-            "ALTER TABLE {} MODIFY COLUMN {name} {}({}){rest}",
-            column.table_name('`'),
-            if column.set { "set" } else { "enum" },
-            labels.join(",")
-        )
-    };
-    let mut statements = Vec::with_capacity(3);
+    Ok(change.restated(
+        column,
+        &found.labels,
+        |labels| column.modify(name, labels, &rest),
+        |rename, labels| {
+            let kept = reported
+                .iter()
+                .filter(|other| other.follows_updates())
+                .map(|other| other.name.as_str());
 
-    if let (Some((from, to)), Some(between)) = (change.rename, &between) {
-        if !half {
-            statements.push(modify(between));
-        }
-
-        if !own.is_generated() {
-            statements.push(update(column, (from, to), between, &reported));
-        }
-    }
-
-    statements.push(modify(&column.after));
-
-    Ok(statements)
-}
-
-/// The refusal of a column that isn't there.
-pub fn missing(column: &EnumColumn) -> EnumColumnError {
-    EnumColumnError::Missing {
-        table: column.table.clone(),
-        column: column.column.clone(),
-    }
-}
-
-/// The `UPDATE` that renames a label in the rows, once `column` has the
-/// `labels` with both. It keeps the timestamps the server would set.
-fn update(
-    column: &EnumColumn,
-    (from, to): (&str, &str),
-    labels: &[&str],
-    reported: &[Reported],
-) -> String {
-    let own = quote(&column.column, '`');
-    let (mut assignments, rows) = column.set_bits(from, to, labels).unwrap_or_else(|| {
-        (
-            format!("{own} = {}", literal(to)),
-            format!("{own} = {}", literal(from)),
-        )
-    });
-
-    for other in reported.iter().filter(|other| other.follows_updates()) {
-        let name = quote(&other.name, '`');
-
-        assignments.push_str(&format!(", {name} = {name}"));
-    }
-
-    format!(
-        "UPDATE {} SET {assignments} WHERE {rows}",
-        column.table_name('`')
-    )
+            (!own.is_generated()).then(|| column.update(rename, labels, DialectId::MySql, kept))
+        },
+    ))
 }

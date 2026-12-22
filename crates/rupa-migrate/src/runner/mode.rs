@@ -16,13 +16,20 @@ macro_rules! mode {
     };
     (@emit [$($async:tt)*] [$($await:tt)*] [$($bound:tt)*]) => {
         impl<'c, S: Session> Context<'c, S> {
-            /// A context running statements on `session`.
-            fn new(session: &'c mut S, route: crate::route::Route) -> Self {
+            /// A context running migration `version`, of `plan` if it has one, on
+            /// `session`, after what `route` followed.
+            fn new(
+                session: &'c mut S,
+                version: crate::Version,
+                plan: Option<&'c crate::Plan>,
+                route: crate::route::Route,
+            ) -> Self {
                 Self {
                     session: ::core::convert::From::from(session),
-                    plan: None,
+                    version,
+                    plan,
                     missing_down: false,
-                    skipped: Vec::new(),
+                    warnings: Vec::new(),
                     route,
                 }
             }
@@ -34,14 +41,16 @@ macro_rules! mode {
                 let session = self.session.get_mut();
                 let sql = crate::runner::prepare_script(sql, rupa_core::dialect::Dialect::id(session.dialect()))?;
 
+                self.route.uncertain();
+
                 session.script(&sql) $($await)*
             }
 
             /// Runs a schema operation, rendered for the session's dialect and
             /// checked by its script grammar like a user script. Without types
             /// of one's own, a step on an enum changes the columns of it that
-            /// the plans so far made. A composite type's runs nothing there,
-            /// and the run's report warns of it.
+            /// the plans so far made, and the run's report warns if it may miss
+            /// one. A composite type's runs nothing there, with a warning too.
             pub $($async)* fn schema(
                 &mut self,
                 op: &rupa_core::schema::SchemaOp,
@@ -50,19 +59,13 @@ macro_rules! mode {
                 let dialect = rupa_core::dialect::Dialect::id(session.dialect());
                 let sent = self.route.sent(op, dialect).map_err(crate::Error::Validation)?;
 
-                if let Some(ty) = crate::warning::skipped(op, dialect) {
-                    self.skipped.push(ty);
-
-                    return Ok(());
-                }
-
                 match &sent {
                     crate::route::Sent::Script(sql) if sql.is_empty() => {}
                     crate::route::Sent::Script(sql) => session.schema(op, sql) $($await)* ?,
                     crate::route::Sent::Columns(change) => session.relabel(change) $($await)* ?,
                 }
 
-                self.route.follow(op);
+                self.warnings.extend(self.route.follow(self.version, op, dialect));
 
                 Ok(())
             }
@@ -210,6 +213,7 @@ macro_rules! mode {
             if let Some(snapshot) = schedule.snapshot {
                 let warnings = attempt(session, catalog, snapshot, crate::Direction::Up, &mut route) $($await)*?;
 
+                route = catalog.route_from(snapshot, dialect);
                 report.snapshot = Some(snapshot.version);
                 report.covered = snapshot.covered().collect();
                 report.warnings.extend(warnings);
@@ -265,8 +269,8 @@ macro_rules! mode {
         /// Runs one journaled attempt of `entry` in `direction`: its body
         /// under the entry's policy, committed with its completion. Returns
         /// the warnings of the steps its body ran. A planned body takes
-        /// `route` along; an imperative one leaves it, since a later run
-        /// can't know what its steps were.
+        /// `route` along; an imperative one only makes it uncertain, since a
+        /// later run can't know what its steps were.
         $($async)* fn attempt<
             S: Session,
             M: Migration<S> $($bound)*,
@@ -288,26 +292,21 @@ macro_rules! mode {
             }
 
             let migration = &catalog.migrations[entry.index];
-            let mut context = Context::new(&mut *session, route.clone());
-            let ran = match direction {
-                crate::Direction::Up => {
-                    context.plan = entry.plan.as_ref();
-
-                    migration.up(&mut context) $($await)*
-                }
-                crate::Direction::Down { .. } => {
-                    context.plan = entry.down();
-
-                    migration.down(&mut context) $($await)*
-                }
+            let plan = match direction {
+                crate::Direction::Up => entry.plan.as_ref(),
+                crate::Direction::Down { .. } => entry.down(),
             };
-            let missing = context.missing_down;
-            let taken = context.plan.map(|_| std::mem::take(&mut context.route));
-            let dialect = rupa_core::dialect::Dialect::id(context.session.get_mut().dialect());
-            let warnings = std::mem::take(&mut context.skipped)
-                .into_iter()
-                .map(|ty| crate::Warning::NoCompositeTypes { version: entry.version, dialect, ty })
-                .collect();
+            let before = if plan.is_some() {
+                std::mem::take(route)
+            } else {
+                route.clone()
+            };
+            let mut context = Context::new(&mut *session, entry.version, plan, before);
+            let ran = match direction {
+                crate::Direction::Up => migration.up(&mut context) $($await)*,
+                crate::Direction::Down { .. } => migration.down(&mut context) $($await)*,
+            };
+            let Context { missing_down: missing, warnings, route: after, .. } = context;
 
             if let Err(source) = ran {
                 return Err(
@@ -325,8 +324,10 @@ macro_rules! mode {
                 return Err(abort(session, attempt, crate::RunError::infrastructure(source)) $($await)*);
             }
 
-            if let Some(taken) = taken {
-                *route = taken;
+            if plan.is_some() {
+                *route = after;
+            } else {
+                route.uncertain();
             }
 
             Ok(warnings)

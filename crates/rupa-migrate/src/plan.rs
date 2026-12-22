@@ -157,7 +157,9 @@ impl Plan {
     /// restates each with its new labels, and a rename updates the rows. A
     /// column that is missing or has other labels than the plans say is
     /// refused before any of them changes, with
-    /// [`EnumColumnError`](crate::EnumColumnError).
+    /// [`EnumColumnError`](crate::EnumColumnError). If those plans may not
+    /// tell of a column, the step runs with
+    /// [`Warning::UnknownEnumColumns`](crate::Warning::UnknownEnumColumns).
     pub fn alter_type(self, ty: impl Into<TypeRef>, change: TypeChange) -> Self {
         self.schema(SchemaOp::AlterType {
             ty: ty.into(),
@@ -177,7 +179,9 @@ impl Plan {
 
     /// `DROP TYPE` `ty`, a type of `kind`. PostgreSQL refuses it while
     /// anything uses the type; it is never `CASCADE`. MySQL and SQLite run
-    /// nothing, and an enum that a column still uses is refused there too.
+    /// nothing, and an enum that a column still uses is refused there too. The
+    /// sets of the enum stay as they are, and later steps on a type of the
+    /// name leave them alone.
     pub fn drop_type(self, ty: impl Into<TypeRef>, kind: TypeKind) -> Self {
         self.schema(SchemaOp::DropType {
             ty: ty.into(),

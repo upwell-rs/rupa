@@ -35,6 +35,7 @@ pub mod postgres;
 #[cfg(feature = "protocol")]
 #[doc(hidden)]
 pub mod protocol;
+mod quote;
 mod recovery;
 mod report;
 mod route;
@@ -61,7 +62,7 @@ pub use database::{
     DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind,
     DatabaseUnique, Supplied,
 };
-pub use enums::{EnumChange, EnumColumn, EnumColumnError};
+pub use enums::{EnumChange, EnumColumn, EnumColumnError, EnumColumnKind, LabelRename};
 pub use error::{Error, HistoryEntry, Provenance};
 pub use fold::{FoldError, FoldErrorKind, Folder, PlanSource, SchemaObject};
 pub use model::{

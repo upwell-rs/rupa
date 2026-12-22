@@ -8,6 +8,8 @@ use super::*;
 use crate::fold::{Context, Mode};
 use crate::{DatabaseColumnType, EnumColumnError, ValidationError};
 
+mod reach;
+
 static STATUS: CustomType =
     CustomType::enumeration(&["new", "paid"]).named(TypeName::new(None, "status", r#""status""#));
 
@@ -133,32 +135,6 @@ fn sqlite_columns_stay_as_they_are() {
 }
 
 #[test]
-fn a_change_reaches_every_column_under_its_current_name() {
-    let moved = Plan::new()
-        .rename_table(ORDERS, "sales")
-        .rename_column(TableRef::new("sales"), "status", "state")
-        .add_column_to(NOTES, status("mood"))
-        .create_table(Table::named("gone").column(status("status")))
-        .drop_table(TableRef::new("gone"));
-
-    for engine in PORTABLE {
-        assert_eq!(
-            changes(
-                engine,
-                &[typed(), moved.clone()],
-                &add("draft", ValuePosition::Before("paid"))
-            ),
-            ["sales.state", "sales.past", "notes.mood"].map(|column| (
-                column.to_owned(),
-                "new paid".to_owned(),
-                "new draft paid".to_owned()
-            )),
-            "{engine:?}"
-        );
-    }
-}
-
-#[test]
 fn a_column_is_changed_whatever_the_check_isnt_sure_of() {
     let one = |column: &str| vec![column.to_owned()];
     let names = |engine, plans: &[Plan], op: &SchemaOp| -> Vec<String> {
@@ -247,21 +223,75 @@ fn an_enum_drops_only_once_no_column_uses_it() {
 }
 
 #[test]
-fn a_dropped_enum_lets_go_of_columns_a_sql_step_may_have_dropped() {
-    let plans = [
-        typed(),
-        Plan::new().sql("ALTER TABLE orders DROP COLUMN status"),
-        Plan::new().drop_type(STATUS_REF, TypeKind::Enum),
-        Plan::new().create_type(&STATUS),
-    ];
+fn a_fold_gives_every_column_of_an_enum_its_labels_and_its_name() {
+    let added = Table::named("invoices")
+        .column(status("status"))
+        .column(ColumnDef::new("past", ColumnType::Custom(&STATUSES)));
+    let changed = plan([
+        add("draft", ValuePosition::Before("new")),
+        rename("paid", "settled"),
+    ])
+    .create_table(added);
+    let renamed = Plan::new().rename_type(STATUS_REF, TypeKind::Enum, "state");
+    let types = |schema: &DatabaseSchema, name| -> Vec<_> {
+        table(schema, name)
+            .columns
+            .iter()
+            .map(|column| column.ty.clone())
+            .collect()
+    };
+    let labels = ["draft", "new", "settled"].map(str::to_owned).to_vec();
+
+    let unnamed = [typed(), changed];
+    let named = [&unnamed[..], &[renamed]].concat();
+
+    for engine in [Engine::Postgres, Engine::MySql, Engine::Sqlite] {
+        for (plans, name) in [(&unnamed[..], "status"), (&named, "state")] {
+            let schema = fold(engine, plans);
+            let one = match engine {
+                Engine::MySql => DatabaseColumnType::Enum(labels.clone()),
+                _ => DatabaseColumnType::Named {
+                    schema: None,
+                    name: name.to_owned(),
+                },
+            };
+            let expected = [one, DatabaseColumnType::Set(labels.clone())];
+
+            assert_eq!(types(&schema, "orders"), expected, "{engine:?}");
+            assert_eq!(types(&schema, "invoices"), expected, "{engine:?}");
+        }
+    }
+}
+
+#[test]
+fn a_label_cant_be_renamed_to_itself() {
+    let step = || rename("new", "new");
+    let unsure = [typed(), Plan::new().sql("SELECT 1")];
+
+    for engine in [Engine::Postgres, Engine::MySql, Engine::Sqlite] {
+        assert_eq!(
+            refusal(engine, &[typed(), plan([step()])]).to_string(),
+            "2, step 1: label `new` of type `status` exists already, created by 1",
+            "{engine:?}"
+        );
+    }
 
     for engine in PORTABLE {
-        let changed: Vec<_> = changes(engine, &plans, &add("late", ValuePosition::Last))
-            .into_iter()
-            .map(|(column, ..)| column)
-            .collect();
+        let change = checked(engine, &unsure)
+            .enum_change(&step())
+            .expect("the columns can change")
+            .expect("a change of an enum");
 
-        assert_eq!(changed, ["orders.past"], "{engine:?}");
+        checked(
+            engine,
+            &[&unsure[..], &[plan([step(), rename("new", "open")])]].concat(),
+        );
+
+        assert_eq!(change.rename, None, "{engine:?}");
+        assert!(
+            change.columns.iter().all(|own| own.before == own.after),
+            "{engine:?}"
+        );
     }
 }
 

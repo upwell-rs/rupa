@@ -113,7 +113,8 @@ impl TypeUse {
 }
 
 /// The type `ty` stands for in a schema read from plans, which keeps what a
-/// plan knows: an enum or composite with a PostgreSQL name is that type, an
+/// plan knows: an enum or composite with a PostgreSQL name is that type, by
+/// the name `uses` has for it, an
 /// enum without one, or any on MySQL, its labels, which are those of `uses`
 /// if the enum has a name.
 pub(super) fn column_type(
@@ -137,9 +138,11 @@ pub(super) fn column_type(
             DatabaseColumnType::Enum(labels(these))
         }
         (CustomKind::Enum { .. } | CustomKind::Composite { .. }, Some(name)) => {
+            let ty = uses.map_or_else(|| name.into(), |used| used.ty);
+
             DatabaseColumnType::Named {
-                schema: name.schema().map(str::to_owned),
-                name: name.name().to_owned(),
+                schema: ty.schema.map(str::to_owned),
+                name: ty.name.to_owned(),
             }
         }
         (CustomKind::Array { column, .. }, _) => {

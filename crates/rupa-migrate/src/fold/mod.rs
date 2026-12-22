@@ -29,4 +29,4 @@ pub use folder::Folder;
 
 use graves::Graves;
 
-pub(crate) use state::{Context, Mode};
+pub(crate) use state::{Context, Mode, Unknown};

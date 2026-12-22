@@ -228,8 +228,12 @@ fn a_plan_renders_for_the_dialect_its_status_and_checksums_name() {
         journal: Journal::Fresh,
     };
     let status = catalog.classify(fresh, DialectId::Postgres);
-    let expected = Route::default()
-        .execution(catalog.entries[0].plan.as_ref(), DialectId::Postgres)
+    let (expected, _) = Route::default()
+        .execution(
+            catalog.entries[0].version,
+            catalog.entries[0].plan.as_ref(),
+            DialectId::Postgres,
+        )
         .expect("renderable on PostgreSQL");
 
     let plan = catalog

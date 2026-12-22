@@ -1,7 +1,7 @@
 use rupa_core::Value;
 
 use super::*;
-use crate::{EnumChange, EnumColumn, EnumColumnError};
+use crate::{EnumChange, EnumColumn, EnumColumnError, EnumColumnKind, LabelRename};
 
 /// What MySQL 8.4 reports for a table with everything a column can carry.
 const CREATE: &str = r"CREATE TABLE `t` (
@@ -30,15 +30,34 @@ const REPORTED: [[&str; 3]; 7] = [
     ],
 ];
 
-fn column(name: &str, set: bool, before: &[&'static str], after: &[&'static str]) -> EnumColumn {
+fn enum_column(name: &str, before: &[&'static str], after: &[&'static str]) -> EnumColumn {
     EnumColumn {
         schema: None,
         table: "t".to_owned(),
         column: name.to_owned(),
-        set,
+        kind: EnumColumnKind::Enum,
         before: before.to_vec(),
         after: after.to_vec(),
     }
+}
+
+fn set_column(name: &str, before: &[&'static str], after: &[&'static str]) -> EnumColumn {
+    EnumColumn {
+        kind: EnumColumnKind::Set,
+        ..enum_column(name, before, after)
+    }
+}
+
+/// The rows of [`COLUMNS`] for [`REPORTED`].
+fn reported() -> Vec<Vec<Value>> {
+    REPORTED
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|value| Value::Text((*value).to_owned()))
+                .collect()
+        })
+        .collect()
 }
 
 /// The statements for `column` of a table that is `create`.
@@ -49,25 +68,16 @@ fn run(
 ) -> Result<Vec<String>, EnumColumnError> {
     let change = EnumChange {
         columns: Vec::new(),
-        rename,
+        rename: rename.map(|(from, to)| LabelRename { from, to }),
     };
-    let rows = REPORTED
-        .iter()
-        .map(|row| {
-            row.iter()
-                .map(|value| Value::Text((*value).to_owned()))
-                .collect()
-        })
-        .collect();
 
-    statements(&change, column, rows, create)
+    statements(&change, column, reported(), create)
 }
 
 #[test]
 fn a_new_label_restates_the_column_and_nothing_else_of_it() {
-    let added = column(
+    let added = enum_column(
         "e`x",
-        false,
         &["it's", r"b\c", "new"],
         &["it's", r"b\c", "late", "new"],
     );
@@ -82,12 +92,7 @@ fn a_new_label_restates_the_column_and_nothing_else_of_it() {
 
 #[test]
 fn a_renamed_label_takes_the_rows_and_the_default_along() {
-    let renamed = column(
-        "e`x",
-        false,
-        &["it's", r"b\c", "new"],
-        &["is", r"b\c", "new"],
-    );
+    let renamed = enum_column("e`x", &["it's", r"b\c", "new"], &["is", r"b\c", "new"]);
     let tail = r"CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'is' COMMENT 'has '' and \\ and DEFAULT ''it''''s'''";
     let modify =
         |labels: &str| format!("ALTER TABLE `t` MODIFY COLUMN `e``x` enum({labels}) {tail}");
@@ -104,7 +109,7 @@ fn a_renamed_label_takes_the_rows_and_the_default_along() {
 
 #[test]
 fn a_sets_rows_are_renamed_by_bit() {
-    let renamed = column("s", true, &["r", "w", "x"], &["r", "write", "x"]);
+    let renamed = set_column("s", &["r", "w", "x"], &["r", "write", "x"]);
     let tail = "CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'r,write'";
 
     assert_eq!(
@@ -121,7 +126,7 @@ fn a_sets_rows_are_renamed_by_bit() {
 fn an_expression_default_an_attribute_and_a_generated_column_survive() {
     let last = |name| {
         run(
-            &column(name, false, &["a", "b"], &["z", "b"]),
+            &enum_column(name, &["a", "b"], &["z", "b"]),
             Some(("a", "z")),
             CREATE,
         )
@@ -138,7 +143,7 @@ fn an_expression_default_an_attribute_and_a_generated_column_survive() {
 
 #[test]
 fn an_interrupted_rename_goes_on_where_it_stopped() {
-    let renamed = column("inv", false, &["a", "b"], &["z", "b"]);
+    let renamed = enum_column("inv", &["a", "b"], &["z", "b"]);
     let step = |labels: &str| {
         let create = CREATE.replace("`inv` enum('a','b')", &format!("`inv` enum({labels})"));
 
@@ -159,21 +164,55 @@ fn a_column_that_isnt_as_planned_is_refused() {
     let after = ["a", "b", "c"];
 
     assert!(matches!(
-        refused(&column("lost", false, &labels, &after)),
+        refused(&enum_column("lost", &labels, &after)),
         EnumColumnError::Missing { .. }
     ));
     assert!(matches!(
-        refused(&column("id", false, &labels, &after)),
+        refused(&enum_column("id", &labels, &after)),
         EnumColumnError::Type { ref found, .. } if found == "int"
     ));
     assert!(matches!(
-        refused(&column("s", false, &labels, &after)),
+        refused(&enum_column("s", &labels, &after)),
         EnumColumnError::Type { .. }
     ));
     assert!(matches!(
-        refused(&column("inv", false, &["b", "a"], &["b", "a", "c"])),
+        refused(&enum_column("inv", &["b", "a"], &["b", "a", "c"])),
         EnumColumnError::Labels { ref found, .. } if *found == labels
     ));
+}
+
+#[test]
+fn what_the_server_reports_and_rupa_cant_read_is_refused_as_that() {
+    let added = enum_column("inv", &["a", "b"], &["a", "b", "c"]);
+    let change = EnumChange {
+        columns: Vec::new(),
+        rename: None,
+    };
+    let mut rows = reported();
+
+    for create in [
+        "",
+        &CREATE.replace("`inv` enum('a','b')", "`inv` enum('a',b)"),
+    ] {
+        assert_eq!(
+            run(&added, None, create),
+            Err(EnumColumnError::Definition {
+                table: "t".to_owned(),
+                column: "inv".to_owned(),
+            }),
+            "{create}"
+        );
+    }
+
+    rows[6][2] = Value::I64(1);
+
+    assert_eq!(
+        statements(&change, &added, rows, CREATE),
+        Err(EnumColumnError::Description {
+            table: "t".to_owned(),
+        }),
+        "the row of another column, which the update may have to keep"
+    );
 }
 
 #[test]
@@ -191,7 +230,7 @@ fn a_full_set_takes_no_label_and_no_rename() {
 
     for (after, rename) in [(more, None), (renamed, Some(("l3", "new")))] {
         assert!(matches!(
-            run(&column("s", true, &labels, &after), rename, &create),
+            run(&set_column("s", &labels, &after), rename, &create),
             Err(EnumColumnError::Full { ref label, .. }) if label == "new"
         ));
     }
