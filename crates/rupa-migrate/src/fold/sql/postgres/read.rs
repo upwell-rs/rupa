@@ -195,6 +195,10 @@ impl Cursor<'_> {
             return self.create_schema();
         }
 
+        if self.eat(&["FUNCTION"]) {
+            return self.create_function();
+        }
+
         self.eat_any(&["CONSTRAINT", "TRUSTED", "PROCEDURAL"]);
 
         let known = self.is_other_kind()? || self.is(&["EXTENSION"]);
@@ -284,12 +288,8 @@ impl Cursor<'_> {
         }
 
         let reaching = self.is_any(&REACHING) || self.is_any(&OPERATOR_KINDS);
-        let last = Self {
-            at: self.end.saturating_sub(1),
-            ..self
-        };
 
-        if reaching && last.is(&["CASCADE"]) {
+        if reaching && self.ends(&["CASCADE"]) {
             return Err(Unread);
         }
 

@@ -188,6 +188,8 @@ impl<M: Clone> super::Context<M> {
             renamed,
         )?;
 
+        self.reader.renamed(ty, renamed);
+
         for column in self.columns_mut() {
             if let Some(used) = column
                 .uses

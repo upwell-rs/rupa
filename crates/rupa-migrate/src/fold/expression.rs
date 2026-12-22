@@ -43,22 +43,59 @@ pub(super) fn columns(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether the PostgreSQL expression `text` names something other than a
-/// column `name`: a function, a type, a schema, or in a string a sequence.
+/// Which strings of an expression name something.
 #[cfg(feature = "schema")]
-pub(super) fn mentions(text: &str, name: &str) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Strings {
+    /// Any may, as that of `nextval` names a sequence.
+    All,
+    /// Only one that is cast to `regclass`.
+    Relations,
+}
+
+/// Whether the PostgreSQL expression `text` names something other than a
+/// column `name`: a function, a type, a schema, or in one of `strings` a
+/// relation.
+#[cfg(feature = "schema")]
+pub(super) fn mentions(text: &str, name: &str, strings: Strings) -> bool {
     let tokens = significant(text);
+    let cast = |at: usize| {
+        let after = tokens.get(at + 1..at + 4).unwrap_or_default();
+
+        after
+            .iter()
+            .map(Token::text)
+            .zip([":", ":", "regclass"])
+            .filter(|(own, wanted)| own.eq_ignore_ascii_case(wanted))
+            .count()
+            == 3
+    };
 
     tokens.iter().enumerate().any(|(at, token)| {
         if token.kind() == TokenKind::StringLiteral {
-            return token
-                .text()
-                .split(['\'', '"', '.'])
-                .any(|part| part.trim().eq_ignore_ascii_case(name));
+            return (strings == Strings::All || cast(at))
+                && token
+                    .text()
+                    .split(['\'', '"', '.'])
+                    .any(|part| part.trim().eq_ignore_ascii_case(name));
         }
 
         !is_column(&tokens, at) && self::name(token).is_some_and(|own| own == name)
     })
+}
+
+/// The names in the PostgreSQL expression `text` that parentheses follow,
+/// apart from those of types.
+#[cfg(feature = "schema")]
+pub(super) fn calls(text: &str) -> Vec<String> {
+    let tokens = significant(text);
+    let text = |at: Option<usize>| at.and_then(|at| tokens.get(at)).map_or("", Token::text);
+
+    (0..tokens.len())
+        .filter(|&at| text(Some(at + 1)) == "(")
+        .filter(|&at| !is_any(text(at.checked_sub(1)), &[":", "as"]))
+        .filter_map(|at| name(&tokens[at]))
+        .collect()
 }
 
 /// `text` with the column `from` renamed to `to`.

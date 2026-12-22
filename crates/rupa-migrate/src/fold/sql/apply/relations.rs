@@ -8,7 +8,7 @@ use crate::Engine;
 use crate::fold::names::{self, Name, Qualified, Space};
 use crate::fold::parts::TypeBody;
 use crate::fold::sql::asides::TEMPORARY;
-use crate::fold::sql::change::{Commented, NewName};
+use crate::fold::sql::change::{Commented, NewName, Rename};
 use crate::fold::sql::reader::Former;
 use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind, Mode};
@@ -17,7 +17,7 @@ impl<M: Clone> Context<M> {
     /// The name something that isn't a table of the schema is kept by, given
     /// `name` as it is written: without a schema it is a temporary relation's
     /// if one has it, and that hides any other.
-    fn kept<'n>(&self, name: Name<'n>) -> Name<'n> {
+    pub(super) fn kept<'n>(&self, name: Name<'n>) -> Name<'n> {
         let temporary = Name {
             schema: Some(TEMPORARY),
             space: Space::Table,
@@ -73,17 +73,61 @@ impl<M: Clone> Context<M> {
         self.reader.asides.has(self.engine, name)
     }
 
-    /// Keeps the relation `created`, unless a table has its name: then the
-    /// database made none.
+    /// Whether `IF NOT EXISTS` passes over a new relation `name` in the schema
+    /// of `beside`, since another has its name. A view may have gone along with
+    /// something else, so what one passes over can't be read. When checking
+    /// any other may be gone too, so that nothing is passed over for it.
+    pub(super) fn is_passed_over(
+        &mut self,
+        beside: Name<'_>,
+        name: &str,
+    ) -> Result<bool, FoldErrorKind<M>> {
+        if self.is_beside(Name { name, ..beside }) {
+            return self.unreadable().map(|()| true);
+        }
+
+        Ok(self.engine == Engine::Postgres
+            && self.mode == Mode::Fold
+            && self.relation_taken(beside, name))
+    }
+
+    /// Keeps the relation `created`, unless a table certainly has its name:
+    /// then the database made none.
     pub(super) fn create_aside(&mut self, created: &Qualified) {
         let name = self.canonical(created.table());
 
-        if self.is_beside(name) || self.is_held(name) {
-            return;
+        self.unbury(Scope::Database, name);
+        self.give_up(name);
+
+        if !self.relation_taken(name, name.name) {
+            self.reader.asides.add(name.into(), None);
+        }
+    }
+
+    /// Forgets the table and the index `name` where they aren't certain, since
+    /// a relation that isn't one of them has the name now.
+    fn give_up(&mut self, name: Name<'_>) {
+        let scope = Scope::Indexes("");
+        let index = Name {
+            space: Space::Index,
+            ..name
+        };
+        let epoch = self.epoch;
+
+        if let Some(at) = self.find_table(name)
+            && !self.tables[at].made.certain(epoch)
+        {
+            self.tables.remove(at);
+            self.bury(Scope::Database, name, None);
         }
 
-        self.unbury(Scope::Database, name);
-        self.reader.asides.add(name.into(), None);
+        if self
+            .index_made(scope, index, &[])
+            .is_some_and(|made| !made.certain(epoch))
+        {
+            self.forget_index(scope, index);
+            self.bury(scope, index, None);
+        }
     }
 
     /// Forgets the relation `name`, as it is kept, which is gone or is a
@@ -128,8 +172,44 @@ impl<M: Clone> Context<M> {
         })
     }
 
+    /// Whether no relation has the name `name`, as it is written for one that
+    /// isn't a table. When checking there may always be one.
+    pub(super) fn is_missing(&self, name: Name<'_>) -> bool {
+        let name = self.kept(name);
+
+        self.mode == Mode::Fold && !self.relations().any(|own| own.is(self.engine, name))
+    }
+
+    pub(super) fn sql_rename_aside(&mut self, renamed: &Rename) -> Result<(), FoldErrorKind<M>> {
+        let name = renamed.name.table();
+
+        if renamed.if_exists && self.is_missing(name) {
+            return Ok(());
+        }
+
+        self.rename_known_aside(name, &renamed.to)
+    }
+
+    /// Renames or moves a relation that isn't a table, refusing one that is
+    /// missing.
+    pub(super) fn rename_known_aside(
+        &mut self,
+        name: Name<'_>,
+        to: &NewName,
+    ) -> Result<(), FoldErrorKind<M>> {
+        if self.is_missing(name) {
+            return self
+                .resolve(None::<()>, Scope::Database, self.kept(name))
+                .map(drop);
+        }
+
+        self.rename_aside(name, to);
+
+        Ok(())
+    }
+
     /// Renames or moves a relation that isn't a table, also one no step made.
-    pub(super) fn rename_aside(&mut self, name: Name<'_>, to: &NewName) {
+    fn rename_aside(&mut self, name: Name<'_>, to: &NewName) {
         let name = self.kept(name);
         let renamed = Qualified::from(self.renamed(name, to));
         let owned = self
@@ -151,6 +231,7 @@ impl<M: Clone> Context<M> {
         }
 
         self.unbury(Scope::Database, renamed.table());
+        self.give_up(renamed.table());
     }
 
     /// Keeps an index on `table`, as it is written, which the schema doesn't

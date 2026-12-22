@@ -30,10 +30,6 @@ pub(crate) struct Context<M> {
     pub(super) strays: Vec<Stray<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
-    #[cfg_attr(
-        not(feature = "schema"),
-        expect(dead_code, reason = "only reading SQL keeps anything in it")
-    )]
     pub(super) reader: Reader,
     /// What the steps used that no earlier step told of, each once, since
     /// the caller last took it.

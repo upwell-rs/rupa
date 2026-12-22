@@ -17,4 +17,5 @@ mod read;
 mod tables;
 mod types;
 
+pub(super) use queries::is_known_call;
 pub(super) use read::read;

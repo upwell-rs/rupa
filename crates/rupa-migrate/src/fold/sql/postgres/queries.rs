@@ -92,6 +92,15 @@ const KEYWORDS: [&str; 33] = [
 /// How a change of rows starts.
 pub(super) const DATA: [&str; 4] = ["INSERT", "UPDATE", "DELETE", "MERGE"];
 
+/// Whether `name`, which parentheses follow, is a keyword or a function that
+/// changes no schema.
+pub(in crate::fold::sql) fn is_known_call(name: &str) -> bool {
+    HARMLESS
+        .iter()
+        .chain(&KEYWORDS)
+        .any(|own| own.eq_ignore_ascii_case(name))
+}
+
 impl Cursor<'_> {
     /// A query or a change of rows from its first keyword on. It changes no
     /// schema unless it makes a table or calls a function that may.
@@ -151,8 +160,13 @@ impl Cursor<'_> {
     }
 
     /// What the query after an `AS` calls, which fills what the statement
-    /// makes. A prepared statement may call anything.
+    /// makes. A prepared statement may call anything, and nothing runs
+    /// `WITH NO DATA`.
     pub(super) fn called_after_as(mut self) -> Read<Called> {
+        if self.ends(&["WITH", "NO", "DATA"]) {
+            return Ok(Called::Harmless);
+        }
+
         while !self.is_done() {
             if self.eat(&["AS"]) {
                 return if self.is(&["EXECUTE"]) {

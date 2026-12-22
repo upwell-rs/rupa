@@ -3,6 +3,7 @@
 
 mod columns;
 mod foreign_keys;
+mod functions;
 mod indexes;
 mod keys;
 mod reach;

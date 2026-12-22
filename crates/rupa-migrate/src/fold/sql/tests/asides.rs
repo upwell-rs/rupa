@@ -213,3 +213,95 @@ fn a_refused_migration_leaves_no_temporary_table_behind() {
 
     assert_eq!(columns(&folder.finish(), "users"), ["id", "b", "c"]);
 }
+
+#[test]
+fn a_query_that_may_change_the_schema_isnt_passed_over() {
+    for script in [
+        "CREATE TEMP TABLE x AS SELECT dt('u')",
+        "CREATE TEMP TABLE x AS EXECUTE made",
+        "SELECT dt('u') INTO TEMP x",
+        "CREATE MATERIALIZED VIEW x AS SELECT dt('u')",
+        "CREATE MATERIALIZED VIEW x AS SELECT dt('u') WITH DATA",
+    ] {
+        let refused = refusal(&["CREATE TABLE u (id int)", script]);
+
+        assert!(
+            matches!(*refused.kind, FoldErrorKind::Unreadable),
+            "{script}: {refused:?}"
+        );
+    }
+
+    folded(
+        "CREATE MATERIALIZED VIEW x AS SELECT dt('u') WITH NO DATA;
+         CREATE TEMP TABLE y AS SELECT dt('u') WITH NO DATA;
+         CREATE TEMP TABLE z AS SELECT max(a) FROM x;
+         CREATE VIEW w AS SELECT dt('u');",
+    );
+}
+
+#[test]
+fn a_missing_relation_is_renamed_only_if_it_exists() {
+    let users = "CREATE TABLE users (email text)";
+    let index = "CREATE INDEX ON users (email)";
+
+    for rename in [
+        "ALTER VIEW IF EXISTS missing RENAME TO users_email_idx",
+        "ALTER MATERIALIZED VIEW IF EXISTS missing RENAME TO users_email_idx",
+        "ALTER SEQUENCE IF EXISTS missing RENAME TO users_email_idx",
+        "ALTER VIEW IF EXISTS app.users_email_idx SET SCHEMA public",
+        "ALTER TABLE IF EXISTS pg_temp.missing RENAME TO users",
+    ] {
+        let schema = fold(&[users, &format!("{rename}; {index}")])
+            .unwrap_or_else(|error| panic!("{rename}: {error}"));
+
+        assert_eq!(indexes(&schema, "users"), ["users_email_idx"], "{rename}");
+    }
+
+    for script in [
+        "ALTER VIEW missing RENAME TO other",
+        "ALTER SEQUENCE missing SET SCHEMA app",
+        "ALTER INDEX pg_temp.missing RENAME TO other",
+        "ALTER SEQUENCE IF EXISTS missing RENAME TO other; ALTER TABLE other ADD x int",
+    ] {
+        let refused = refusal(&[script]);
+
+        assert!(
+            matches!(*refused.kind, FoldErrorKind::Unknown { .. }),
+            "{script}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn what_has_the_name_of_another_relation_isnt_created() {
+    let known = "CREATE TABLE t (a serial, b int UNIQUE); CREATE INDEX i ON t (a);
+         CREATE TABLE u (a int);";
+    let expected = folded(known);
+
+    for skipped in [
+        "CREATE TABLE IF NOT EXISTS i (x int)",
+        "CREATE TABLE IF NOT EXISTS t_b_key (x int)",
+        "CREATE TABLE IF NOT EXISTS public.t_a_seq (x int)",
+        "CREATE INDEX IF NOT EXISTS t ON t (a)",
+        "CREATE INDEX IF NOT EXISTS u ON t (a)",
+        "CREATE INDEX IF NOT EXISTS t_a_seq ON u (a)",
+        "CREATE SEQUENCE IF NOT EXISTS t_a_seq; ALTER TABLE t_a_seq OWNER TO postgres",
+    ] {
+        assert_eq!(folded(&format!("{known} {skipped}")), expected, "{skipped}");
+    }
+
+    folded(
+        "CREATE TABLE t (a serial); CREATE SEQUENCE IF NOT EXISTS t_a_seq; DROP TABLE t;
+         CREATE TABLE t_a_seq (x int);
+         CREATE INDEX i ON t_a_seq (x); CREATE MATERIALIZED VIEW m AS SELECT 1 AS a;
+         CREATE INDEX IF NOT EXISTS i ON m (a); DROP INDEX i;
+         CREATE INDEX IF NOT EXISTS i ON t_a_seq (x);",
+    );
+
+    let refused = refusal(&[
+        "CREATE MATERIALIZED VIEW m AS SELECT 1 AS a; CREATE INDEX i ON m (a);
+         CREATE TABLE t (a int); CREATE INDEX IF NOT EXISTS i ON t (a)",
+    ]);
+
+    assert!(matches!(*refused.kind, FoldErrorKind::Unreadable));
+}

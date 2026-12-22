@@ -5,7 +5,7 @@ use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnType, Index, IndexColumn};
 
 use super::check::{check, scripts};
-use crate::Plan;
+use crate::{FoldErrorKind, Plan};
 
 /// An index `stats_n` on the table `stats`.
 fn stats_index() -> Index {
@@ -121,4 +121,125 @@ fn what_an_unknown_name_may_have_become_isnt_gone() {
             panic!("{sql:?}: {refused:?}");
         }
     }
+}
+
+#[test]
+fn what_the_database_may_skip_isnt_refused() {
+    let gone = "CREATE TABLE teams (id int PRIMARY KEY); CREATE TYPE mood AS ENUM ('a');
+         CREATE TABLE known (id int); CREATE TYPE e AS ENUM ('a', 'b');
+         DO $$ BEGIN NULL; END $$; DROP TABLE teams; DROP TYPE mood;
+         ALTER TYPE e RENAME VALUE 'a' TO 'z'";
+
+    for (sql, later) in [
+        (
+            "CREATE TABLE IF NOT EXISTS legacy (id int, team int REFERENCES teams)",
+            "ALTER TABLE legacy ADD x int; CREATE TABLE legacy (id int)",
+        ),
+        (
+            "CREATE TABLE IF NOT EXISTS legacy (id int, m mood)",
+            "ALTER TABLE legacy DROP m; DROP TABLE legacy",
+        ),
+        (
+            "CREATE TABLE IF NOT EXISTS legacy (id int, CONSTRAINT c CHECK (id > 0),
+                 CONSTRAINT c CHECK (id > 1))",
+            "ALTER TABLE legacy DROP other; DROP TABLE legacy",
+        ),
+        (
+            "ALTER TABLE known ADD COLUMN IF NOT EXISTS team int REFERENCES teams",
+            "ALTER TABLE known ADD COLUMN team int; ALTER TABLE known DROP team",
+        ),
+        (
+            "ALTER TABLE known ADD COLUMN IF NOT EXISTS m mood",
+            "ALTER TABLE known DROP COLUMN m",
+        ),
+        (
+            "ALTER TYPE e ADD VALUE IF NOT EXISTS 'c' BEFORE 'a'",
+            "ALTER TYPE e RENAME VALUE 'c' TO 'd'",
+        ),
+    ] {
+        if let Err(refused) = check(&scripts(&[gone, sql, later])) {
+            panic!("{sql}: {refused:?}");
+        }
+    }
+}
+
+#[test]
+fn a_view_takes_the_name_of_what_may_be_gone() {
+    let view = "CREATE VIEW v AS SELECT 1 AS a; ALTER TABLE v RENAME a TO b; DROP VIEW v;
+         CREATE VIEW v AS SELECT 1 AS a; ALTER TABLE v RENAME a TO b";
+    let renamed = "CREATE VIEW w AS SELECT 1 AS a; ALTER VIEW w RENAME TO v;
+         ALTER TABLE v RENAME a TO b; DROP VIEW v; CREATE VIEW w AS SELECT 1 AS a;
+         ALTER VIEW w RENAME TO v; ALTER TABLE v RENAME a TO b";
+    let index = "CREATE TABLE v (a int); DROP TABLE v; CREATE VIEW v AS SELECT 1 AS a;
+         ALTER TABLE v RENAME a TO b";
+
+    for (known, dropped, later) in [
+        (
+            "CREATE TABLE v (a int)",
+            "DO $$ BEGIN DROP TABLE v; END $$",
+            view,
+        ),
+        (
+            "CREATE TABLE v (a int)",
+            "DO $$ BEGIN DROP TABLE v; END $$",
+            renamed,
+        ),
+        (
+            "CREATE TABLE t (a int); CREATE INDEX v ON t (a)",
+            "DO $$ BEGIN DROP INDEX v; END $$",
+            index,
+        ),
+    ] {
+        if let Err(refused) = check(&scripts(&[known, dropped, later])) {
+            panic!("{later}: {refused:?}");
+        }
+    }
+}
+
+#[test]
+fn a_cascade_may_take_what_calls_a_function() {
+    for known in [
+        "CREATE TABLE r (a int);
+         CREATE FUNCTION g(r) RETURNS int IMMUTABLE LANGUAGE sql AS 'SELECT 1';
+         CREATE TABLE t (a int, b int GENERATED ALWAYS AS (g(NULL)) STORED)",
+        "CREATE TABLE r (a int);
+         CREATE TABLE t (a int, b int GENERATED ALWAYS AS (g(NULL)) STORED)",
+    ] {
+        let checked = check(&scripts(&[
+            known,
+            "DROP TABLE r CASCADE",
+            "ALTER TABLE t ADD b int",
+        ]));
+
+        assert!(checked.is_ok(), "{known}: {checked:?}");
+    }
+
+    for (known, dropped, later) in [
+        (
+            "CREATE TABLE t (m mood)",
+            "DROP TYPE IF EXISTS mood CASCADE",
+            "ALTER TABLE t ADD m int",
+        ),
+        (
+            "CREATE FUNCTION g(r) RETURNS int IMMUTABLE LANGUAGE sql AS 'SELECT 1';
+             CREATE TABLE t (b int GENERATED ALWAYS AS (g(NULL)) STORED)",
+            "DROP TABLE IF EXISTS r CASCADE",
+            "ALTER TABLE t ADD b int",
+        ),
+    ] {
+        let checked = check(&scripts(&[known, dropped, later]));
+
+        assert!(checked.is_ok(), "{known}: {checked:?}");
+    }
+
+    let certain = check(&scripts(&[
+        "CREATE TABLE r (a int); CREATE TABLE t (a int, b text DEFAULT lower('A')::varchar(3))",
+        "DROP TABLE r CASCADE",
+        "ALTER TABLE t ADD b int",
+    ]));
+
+    assert!(
+        matches!(certain, Err(FoldErrorKind::Exists { by: 1, .. })),
+        "{certain:?}"
+    );
 }

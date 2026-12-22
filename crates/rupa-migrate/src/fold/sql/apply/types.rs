@@ -2,13 +2,13 @@
 
 use super::columns::apply_edit;
 use crate::fold::labels::{LabelChange, Place};
-use crate::fold::names::{Name, Qualified};
+use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{ColumnState, TypeBody, Value};
 use crate::fold::sql::change::{
     ColumnEdit, DomainConstraint, Drop, FieldEdit, NOT_NULL, NewBody, NewColumn, NewPlace, NewType,
     TypeEdit,
 };
-use crate::fold::sql::reader::Former;
+use crate::fold::state::Scope;
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
 
@@ -79,11 +79,7 @@ impl<M: Clone> Context<M> {
         let name = self.canonical(name.ty());
 
         match change {
-            TypeEdit::Rename(to) => {
-                self.reader.former.push(Former::of(name.name, to));
-
-                self.rename_type(by, name, self.renamed(name, to))
-            }
+            TypeEdit::Rename(to) => self.rename_type(by, name, self.renamed(name, to)),
             TypeEdit::AddValue {
                 label,
                 place,
@@ -125,7 +121,8 @@ impl<M: Clone> Context<M> {
     }
 
     /// Adds a label unless the enum has it. When checking, one that wasn't
-    /// known may have been there.
+    /// known may have been there. The database then skips the statement
+    /// whatever else is wrong with it, so nothing refuses it.
     fn add_missing_label(
         &mut self,
         by: &M,
@@ -140,15 +137,23 @@ impl<M: Clone> Context<M> {
             return Ok(());
         }
 
-        self.change_labels(by, name, add)?;
+        let added = self.change_labels(by, name, add);
 
-        if self.mode == Mode::Check
-            && let Some(at) = self.find_type(name)
-            && let TypeBody::Enum(labels) = &mut self.types[at].body
-        {
-            for own in labels.iter_mut().filter(|own| own.name == label) {
-                own.made.doubt();
+        if self.mode == Mode::Fold {
+            return added;
+        }
+
+        let Some(at) = self.find_type(name) else {
+            return Ok(());
+        };
+
+        match self.member(at, label) {
+            Some(own) => {
+                if let TypeBody::Enum(labels) = &mut self.types[at].body {
+                    labels[own].made.doubt();
+                }
             }
+            None => self.bury(Scope::Type(at), Name::member(Space::Label, label), None),
         }
 
         Ok(())
@@ -235,12 +240,14 @@ impl<M: Clone> Context<M> {
         dropped: &Drop,
     ) -> Result<(), FoldErrorKind<M>> {
         let mut names = Vec::with_capacity(dropped.names.len());
+        let mut missing = Vec::new();
 
         for name in &dropped.names {
             let name = self.canonical(name.ty());
 
             if dropped.if_exists && self.find_type(name).is_none() {
                 self.touch(name);
+                missing.push(name.name.to_owned());
             } else {
                 names.push(Qualified::from(name));
             }
@@ -260,6 +267,8 @@ impl<M: Clone> Context<M> {
             .map(|ty| ty.name)
             .collect();
 
-        self.reached(&gone)
+        self.reached(&gone)?;
+
+        self.reached_from(&missing, Vec::new())
     }
 }

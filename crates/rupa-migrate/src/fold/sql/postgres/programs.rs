@@ -6,7 +6,7 @@ use crate::fold::names::Qualified;
 use crate::fold::sql::asides::TEMPORARY;
 use crate::fold::sql::change::{Called, Change, NewName, Rename};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
-use crate::fold::sql::reader::Former;
+use crate::fold::sql::reader::{Former, Function};
 use crate::fold::types::Drops;
 
 /// When the query of a relation runs.
@@ -43,6 +43,30 @@ impl Cursor<'_> {
         }
 
         Ok(name)
+    }
+
+    /// What follows `CREATE FUNCTION`: its name, and every other it writes.
+    /// What a string holds of its body, `CASCADE` doesn't follow.
+    pub(super) fn create_function(mut self) -> Read<Change> {
+        let name = self.name()?.name;
+        let mut names = Vec::new();
+        let mut copied = false;
+
+        while !self.is_done() {
+            let mut word = self;
+
+            if let Ok(name) = word.ident() {
+                names.push(name);
+            }
+
+            copied |= self.next()? == &Token::Mod && self.is(&["TYPE"]);
+        }
+
+        Ok(Change::CreateFunction(Function {
+            name,
+            names,
+            copied,
+        }))
     }
 
     /// What follows `ALTER` and the kind of something an expression can name,

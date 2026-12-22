@@ -4,7 +4,9 @@ use super::columns::apply_edit;
 use crate::Supplied;
 use crate::fold::names::{Name, Space};
 use crate::fold::parts::{KeyKind, Made};
-use crate::fold::sql::change::{AlterTable, ColumnEdit, Drop, NewName, NewTable, TableEdit};
+use crate::fold::sql::change::{
+    AlterTable, ColumnEdit, Drop, NewColumn, NewKey, NewName, NewTable, TableEdit,
+};
 use crate::fold::state::Scope;
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
@@ -20,12 +22,16 @@ impl<M: Clone> Context<M> {
 
         self.touch(name);
 
-        if table.if_not_exists && existing.is_some() {
-            return Ok(());
-        }
+        if table.if_not_exists {
+            if existing.is_some() || self.is_passed_over(name, name.name)? {
+                return Ok(());
+            }
 
-        if table.if_not_exists && self.is_beside(name) {
-            return self.unreadable();
+            if self.mode == Mode::Check {
+                self.sql_table_if_missing(by, name, table);
+
+                return Ok(());
+            }
         }
 
         self.fresh(
@@ -34,6 +40,27 @@ impl<M: Clone> Context<M> {
             name,
         )?;
 
+        self.sql_new_table(by, name, table)
+    }
+
+    /// Makes the table `name` when checking, unless it was there. Nothing
+    /// about it is certain, and what would refuse it is ignored: the database
+    /// skips the statement if there is such a table.
+    fn sql_table_if_missing(&mut self, by: &M, name: Name<'_>, table: &NewTable) {
+        let _ = self.sql_new_table(by, name, table);
+
+        match self.find_table(name) {
+            Some(at) => self.tables[at].doubt(),
+            None => self.may_be_made(name),
+        }
+    }
+
+    fn sql_new_table(
+        &mut self,
+        by: &M,
+        name: Name<'_>,
+        table: &NewTable,
+    ) -> Result<(), FoldErrorKind<M>> {
         self.sql_referenced(&table.keys, Some(name))?;
 
         let columns = table
@@ -43,16 +70,8 @@ impl<M: Clone> Context<M> {
             .collect::<Result<Vec<_>, _>>()?;
 
         self.put_table(by, name, columns, None, table.docs.clone());
-        self.sql_keys(by, self.tables.len() - 1, &table.keys)?;
 
-        if table.if_not_exists && self.mode == Mode::Check {
-            self.tables
-                .last_mut()
-                .expect("the table was just added")
-                .doubt();
-        }
-
-        Ok(())
+        self.sql_keys(by, self.tables.len() - 1, &table.keys)
     }
 
     pub(super) fn sql_drop_tables(
@@ -61,6 +80,7 @@ impl<M: Clone> Context<M> {
         dropped: &Drop,
     ) -> Result<(), FoldErrorKind<M>> {
         let mut sequences = Vec::new();
+        let mut gone = Vec::new();
 
         for name in &dropped.names {
             if self.drop_temporary(name.table()) {
@@ -71,17 +91,22 @@ impl<M: Clone> Context<M> {
 
             if dropped.if_exists && self.find_table(name).is_none() {
                 self.touch(name);
+
+                if self.mode == Mode::Check {
+                    gone.push(name.name.to_owned());
+                }
             } else {
                 if let Some(at) = self.find_table(name) {
                     sequences.extend(self.tables[at].sequences().map(str::to_owned));
                 }
 
                 self.drop_table(by, name)?;
+                gone.push(name.name.to_owned());
             }
         }
 
         match dropped.drops {
-            Drops::Cascade => self.reached(&sequences),
+            Drops::Cascade => self.reached_from(&gone, sequences),
             Drops::Alone => Ok(()),
         }
     }
@@ -94,9 +119,13 @@ impl<M: Clone> Context<M> {
         let name = self.canonical(altered.name.table());
 
         if self.is_aside(altered.name.table()) {
+            if altered.if_exists && self.is_missing(altered.name.table()) {
+                return Ok(());
+            }
+
             for edit in &altered.edits {
                 if let TableEdit::Rename(to) = edit {
-                    self.rename_aside(altered.name.table(), to);
+                    self.rename_known_aside(altered.name.table(), to)?;
                 }
             }
 
@@ -139,15 +168,27 @@ impl<M: Clone> Context<M> {
         Ok(())
     }
 
-    /// Runs `add`, which adds to the table `at` what may have been there: it
-    /// refuses nothing that is, and nothing it adds is certain.
-    fn tentatively(
+    fn sql_new_column(
         &mut self,
+        by: &M,
         at: usize,
-        add: impl FnOnce(&mut Self) -> Result<(), FoldErrorKind<M>>,
+        column: &NewColumn,
+        keys: &[NewKey],
     ) -> Result<(), FoldErrorKind<M>> {
+        self.sql_referenced(keys, None)?;
+        self.put_column(at, self.sql_column(by, column)?)?;
+
+        self.sql_keys(by, at, keys)
+    }
+
+    /// Adds a column to the table `at` when checking, unless it was there.
+    /// Nothing it adds is certain, and what would refuse it is ignored: the
+    /// database skips the clause if there is such a column. What the keys
+    /// reference is looked at first, so that an unknown name is noted.
+    fn sql_column_if_missing(&mut self, by: &M, at: usize, column: &NewColumn, keys: &[NewKey]) {
+        let _ = self.sql_referenced(keys, None);
         let epoch = std::mem::replace(&mut self.epoch, TENTATIVE);
-        let added = add(self);
+        let _ = self.sql_new_column(by, at, column, keys);
 
         self.epoch = epoch + (self.epoch - TENTATIVE);
         self.tables[at]
@@ -155,7 +196,9 @@ impl<M: Clone> Context<M> {
             .filter(|made| made.since >= TENTATIVE)
             .for_each(Made::doubt);
 
-        added
+        if self.find_column(at, &column.name).is_none() {
+            self.bury(Scope::Table(at), Self::column_name(&column.name), None);
+        }
     }
 
     /// Takes `name` as one that a statement `IF EXISTS` may have given
@@ -192,19 +235,13 @@ impl<M: Clone> Context<M> {
                     return Ok(());
                 }
 
-                self.sql_referenced(keys, None)?;
-
-                let add = |context: &mut Self| {
-                    context.put_column(at, context.sql_column(by, column)?)?;
-
-                    context.sql_keys(by, at, keys)
-                };
-
                 if *if_not_exists && self.mode == Mode::Check {
-                    self.tentatively(at, add)
-                } else {
-                    add(self)
+                    self.sql_column_if_missing(by, at, column, keys);
+
+                    return Ok(());
                 }
+
+                self.sql_new_column(by, at, column, keys)
             }
             TableEdit::DropColumn {
                 name,

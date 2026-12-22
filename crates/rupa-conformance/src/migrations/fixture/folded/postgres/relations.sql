@@ -55,3 +55,16 @@ DROP SEQUENCE counted, strides;
 DROP VIEW sorts;
 DROP MATERIALIZED VIEW totals;
 CREATE TABLE by_kind (id serial);
+-- next
+CREATE TABLE IF NOT EXISTS mails_pkey (x int);
+CREATE TABLE IF NOT EXISTS points_kind_idx1 (x int);
+CREATE TABLE IF NOT EXISTS by_kind_id_seq (x int);
+CREATE INDEX IF NOT EXISTS by_kind ON points (kind);
+CREATE INDEX IF NOT EXISTS by_kind_id_seq ON points (kind);
+CREATE SEQUENCE IF NOT EXISTS by_kind_id_seq;
+ALTER VIEW IF EXISTS missing RENAME TO links_code_idx;
+ALTER MATERIALIZED VIEW IF EXISTS missing RENAME TO links_code_idx;
+ALTER SEQUENCE IF EXISTS missing RENAME TO links_code_idx;
+CREATE INDEX ON links (code);
+DROP TABLE by_kind;
+CREATE TABLE by_kind_id_seq (id int);

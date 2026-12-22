@@ -16,6 +16,9 @@ impl Reader {
     pub(super) const fn new() -> Self {
         Self
     }
+
+    /// Keeps `from` as the former name of what is `to` now.
+    pub(super) const fn renamed(&mut self, _from: Name<'_>, _to: Name<'_>) {}
 }
 
 impl<M> Catalog<'_, M> {

@@ -187,6 +187,7 @@ impl<M: Clone> super::Context<M> {
         )?;
 
         self.rename_strays(table, renamed);
+        self.reader.renamed(table, renamed);
 
         for ForeignKeyState { key, .. } in self.tables.iter_mut().flat_map(|t| &mut t.foreign_keys)
         {

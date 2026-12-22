@@ -15,11 +15,17 @@ impl<M: Clone> Context<M> {
         let table = self.canonical(new.table.table());
 
         if self.is_aside(new.table.table()) {
-            self.index_aside(
-                new.table.table(),
-                new.name.as_deref(),
-                &labels(&new.parts, &new.included),
-            );
+            let beside = self.kept(new.table.table());
+            let given = new.name.as_deref().filter(|_| new.if_not_exists);
+            let taken = given.is_some_and(|name| self.relation_taken(beside, name));
+
+            if !taken {
+                self.index_aside(
+                    new.table.table(),
+                    new.name.as_deref(),
+                    &labels(&new.parts, &new.included),
+                );
+            }
 
             return Ok(());
         }
@@ -50,7 +56,7 @@ impl<M: Clone> Context<M> {
 
         self.touch(name);
 
-        if new.if_not_exists && self.is_index(name) {
+        if new.if_not_exists && (self.is_index(name) || self.is_passed_over(table, name.name)?) {
             return Ok(());
         }
 
@@ -168,9 +174,7 @@ impl<M: Clone> Context<M> {
         };
 
         if self.is_aside(renamed.name.table()) {
-            self.rename_aside(renamed.name.table(), &renamed.to);
-
-            return Ok(());
+            return self.sql_rename_aside(renamed);
         }
 
         if !self.is_index(name) && renamed.if_exists {

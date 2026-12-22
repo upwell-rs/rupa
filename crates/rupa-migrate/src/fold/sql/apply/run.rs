@@ -207,21 +207,15 @@ impl<M: Clone> Context<M> {
             Change::DropTypes(dropped) => self.sql_drop_types(by, dropped),
             Change::Comment { on, text } => self.sql_comment(on, text.as_deref()),
             Change::CreateAside { name, called } => {
-                if *called == Called::Unknown && self.mode == Mode::Check {
-                    self.uncertain();
+                if *called == Called::Unknown {
+                    self.unreadable()?;
                 }
 
                 self.create_aside(name);
 
                 Ok(())
             }
-            Change::DropAsides(dropped) => {
-                for name in &dropped.names {
-                    self.drop_aside(name.table());
-                }
-
-                Ok(())
-            }
+            Change::DropAsides(dropped) => self.sql_drop_asides(dropped),
             Change::DropSequences(dropped) => {
                 if dropped.drops == Drops::Cascade {
                     let names: Vec<_> = dropped.names.iter().map(|own| own.name.clone()).collect();
@@ -235,14 +229,15 @@ impl<M: Clone> Context<M> {
 
                 Ok(())
             }
-            Change::RenameAside(renamed) => {
-                self.rename_aside(renamed.name.table(), &renamed.to);
+            Change::RenameAside(renamed) => self.sql_rename_aside(renamed),
+            Change::CreateFunction(function) => {
+                self.reader.functions.push(function.clone());
 
                 Ok(())
             }
             Change::DropNamed(names) => self.sql_drop_named(names),
             Change::RenameNamed(former) => {
-                self.reader.former.push(former.clone());
+                self.reader.rename_function(former);
 
                 Ok(())
             }

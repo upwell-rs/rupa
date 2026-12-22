@@ -16,6 +16,8 @@ enum Reading {
     Aside,
     /// Remembered so that what still names it by its former name is found.
     RenameNamed,
+    /// Remembered so that what calls it is found once it goes.
+    CreateFunction,
     /// Weighed against what may name what goes.
     DropNamed,
     /// Weighed against what the schemas hold.
@@ -46,6 +48,7 @@ fn reading(sql: &str) -> Reading {
         | Change::RenameAside(_) => Reading::Aside,
         Change::RenameNamed(_) => Reading::RenameNamed,
         Change::DropNamed(_) => Reading::DropNamed,
+        Change::CreateFunction(_) => Reading::CreateFunction,
         Change::DropSchemas(_) | Change::RenameSchema { .. } => Reading::Schemas,
         Change::CreateSchema => Reading::CreateSchema,
         Change::CreateTable(_)
@@ -109,6 +112,14 @@ fn what_reaches_past_tables_and_types_is_told_apart() {
         ],
     );
     assert_read(
+        &Reading::CreateFunction,
+        &[
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ DROP TABLE t; $$",
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql SET search_path = app AS 'SELECT 1'",
+            "CREATE OR REPLACE FUNCTION app.f(a mood) RETURNS TABLE (b int) RETURN 1",
+        ],
+    );
+    assert_read(
         &Reading::Schemas,
         &["DROP SCHEMA app CASCADE", "ALTER SCHEMA app RENAME TO old"],
     );
@@ -146,8 +157,6 @@ fn what_a_schema_doesnt_hold_is_skipped() {
             "REVOKE ALL ON t FROM PUBLIC",
             "CREATE POLICY p ON t USING (true)",
             "ALTER POLICY p ON t RENAME TO q",
-            "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ DROP TABLE t; $$",
-            "CREATE FUNCTION f() RETURNS int LANGUAGE sql SET search_path = app AS 'SELECT 1'",
             "CREATE OR REPLACE PROCEDURE p() LANGUAGE sql AS $x$ DROP TABLE t; $x$",
             "ALTER PROCEDURE p() OWNER TO someone",
             "DROP PROCEDURE p()",

@@ -1889,8 +1889,8 @@ changed is unknown from there on.
 | views, materialized views, sequences, temporary relations, and indexes on them | names taken, also through renames and by the sequences of `serial` and identity columns; what else they are isn't kept |
 | `DROP .. CASCADE` | what goes along: computed columns, columns of a dropped type, foreign keys resting on a dropped key or unique index |
 | functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of built-in functions, `EXPLAIN` without `ANALYZE` | nothing changes |
-| `DO`, `CALL`, `SELECT` of other functions, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names, of one of two keys a foreign key may rest on, or of an extension, a language or an access method, an unnamed index on `OVERLAPS` or `IS NORMALIZED`, anything rupa doesn't know | unknown from there on |
-| a data change, or the query of a temporary table or a materialized view, that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
+| `DO`, `CALL`, `SELECT` of other functions, also to fill a temporary table or a materialized view, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names or calls a function of, of one of two keys a foreign key may rest on, or of an extension, a language or an access method, an unnamed index on `OVERLAPS` or `IS NORMALIZED`, anything rupa doesn't know | unknown from there on |
+| a data change that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
 | `EXPLAIN ANALYZE` | what the statement after it is read as, since that runs |
 | a changed `search_path`, `SET LOCAL SCHEMA` or role | unknown for the rest of the migration |
 

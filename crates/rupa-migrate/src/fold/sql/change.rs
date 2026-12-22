@@ -3,7 +3,7 @@
 use super::super::names::Qualified;
 use super::super::parts::{KeyKind, Value};
 use super::super::types::Drops;
-use super::reader::Former;
+use super::reader::{Former, Function};
 use crate::{DatabaseIndexPart, DatabaseReferentialAction, Supplied};
 
 /// What PostgreSQL calls a `NOT NULL` constraint without a name at its end.
@@ -50,6 +50,8 @@ pub(in crate::fold) enum Change {
     DropSequences(Drop),
     /// Renames or moves one.
     RenameAside(Rename),
+    /// Creates a function, which `CASCADE` may take along with what it names.
+    CreateFunction(Function),
     /// Drops something that a default or another expression may name, and
     /// whatever does.
     DropNamed(Vec<String>),

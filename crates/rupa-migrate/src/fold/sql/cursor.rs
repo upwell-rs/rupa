@@ -60,6 +60,16 @@ impl<'a> Cursor<'a> {
         })
     }
 
+    /// Whether the last tokens are the keywords `words`.
+    pub(super) fn ends(&self, words: &[&str]) -> bool {
+        let last = Self {
+            at: self.end.saturating_sub(words.len()).max(self.at),
+            ..*self
+        };
+
+        last.is(words)
+    }
+
     /// Whether the next token is one of the keywords `words`.
     pub(super) fn is_any(&self, words: &[&str]) -> bool {
         self.word_ahead(0)

@@ -64,6 +64,121 @@ fn what_names_something_that_goes_cant_be_followed() {
 }
 
 #[test]
+fn what_calls_a_function_that_goes_cant_be_followed() {
+    let function = "RETURNS int IMMUTABLE LANGUAGE sql AS 'SELECT 1'";
+    let calls = "CREATE TABLE t (a int DEFAULT f('x'))";
+
+    for script in [
+        format!(
+            "CREATE TYPE mood AS ENUM ('x'); CREATE FUNCTION f(mood) {function}; {calls};
+            DROP TYPE mood CASCADE"
+        ),
+        format!(
+            "CREATE DOMAIN mood AS text; CREATE FUNCTION f(a public.mood[]) {function};
+            {calls}; DROP DOMAIN mood CASCADE"
+        ),
+        format!(
+            "CREATE TYPE mood AS ENUM ('x'); CREATE DOMAIN d AS mood;
+            CREATE FUNCTION f(d) {function}; {calls}; DROP TYPE mood CASCADE"
+        ),
+        format!(
+            "CREATE TYPE mood AS ENUM ('x'); CREATE FUNCTION f(mood) {function};
+            ALTER TYPE mood RENAME TO state; ALTER FUNCTION f(state) RENAME TO g;
+            CREATE TABLE t (a int DEFAULT g('x')); DROP TYPE state CASCADE"
+        ),
+        format!(
+            "CREATE TYPE mood AS ENUM ('x'); CREATE FUNCTION g(mood) {function};
+            CREATE OR REPLACE FUNCTION f(a text, b int DEFAULT g('x')) {function}; {calls};
+            DROP TYPE mood CASCADE"
+        ),
+        format!(
+            "CREATE TYPE mood AS ENUM ('x'); CREATE TABLE s (m mood);
+            CREATE FUNCTION f(s.m%TYPE) {function}; {calls}; DROP TYPE mood CASCADE"
+        ),
+        format!(
+            "CREATE TABLE r (a int); CREATE FUNCTION f(r) {function};
+            CREATE TABLE t (a int, b int GENERATED ALWAYS AS (f(NULL)) STORED);
+            DROP TABLE r CASCADE"
+        ),
+        format!(
+            "CREATE TABLE r (a int); CREATE FUNCTION f(r) {function};
+            ALTER TABLE r RENAME TO q; {calls}; DROP TABLE q CASCADE"
+        ),
+        "CREATE TABLE r (a int); CREATE FUNCTION f() RETURNS SETOF r
+            LANGUAGE sql AS 'SELECT 1'; CREATE TABLE t (a int CHECK (f() IS NULL));
+            DROP TABLE r CASCADE"
+            .to_owned(),
+        format!(
+            "CREATE VIEW v AS SELECT 1; CREATE FUNCTION f(v) {function}; {calls};
+            DROP VIEW v CASCADE"
+        ),
+        format!(
+            "CREATE TABLE r (a int); CREATE VIEW v AS SELECT a FROM r;
+            CREATE FUNCTION f(v) {function}; {calls}; ALTER TABLE r DROP a CASCADE"
+        ),
+        format!(
+            "CREATE TABLE r (a int);
+            CREATE FUNCTION f(text) RETURNS int RETURN (SELECT max(a) FROM r); {calls};
+            ALTER TABLE r DROP a CASCADE"
+        ),
+        format!(
+            "CREATE SCHEMA app; CREATE FUNCTION f(app.mood) {function}; {calls};
+            DROP SCHEMA app CASCADE"
+        ),
+        format!(
+            "CREATE FUNCTION g() {function}; CREATE FUNCTION f(a text, b int DEFAULT g())
+            {function}; {calls}; DROP FUNCTION g() CASCADE"
+        ),
+    ] {
+        let refused = refusal(&[&script]);
+
+        assert!(
+            matches!(*refused.kind, FoldErrorKind::Unreadable),
+            "{script}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn what_is_of_the_row_type_of_a_table_that_goes_cant_be_followed() {
+    for column in [
+        "b r",
+        "b r[]",
+        "b text DEFAULT (ROW(1)::r)::text",
+        "b oid DEFAULT 'r'::regclass",
+    ] {
+        let script = format!("CREATE TABLE r (a int); CREATE TABLE t (a int, {column})");
+        let refused = refusal(&[&script, "DROP TABLE r CASCADE"]);
+
+        assert!(
+            matches!(*refused.kind, FoldErrorKind::Unreadable),
+            "{column}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn a_function_that_isnt_called_or_stays_is_no_obstacle() {
+    let schema = folded(
+        "CREATE TYPE mood AS ENUM ('x');
+         CREATE TABLE r (a int, m mood);
+         CREATE FUNCTION f(mood, r) RETURNS int LANGUAGE sql AS 'SELECT 1';
+         CREATE FUNCTION touch(a int, b int DEFAULT 5 % 2) RETURNS int IMMUTABLE LANGUAGE sql
+             AS 'SELECT mood FROM r';
+         CREATE TABLE t (id serial, n int DEFAULT touch(1), at timestamptz DEFAULT now(),
+             kind text DEFAULT 'r', low text GENERATED ALWAYS AS (lower('mood')) STORED,
+             CHECK (length(kind) > 0));
+         CREATE VIEW v AS SELECT a FROM r;
+         DROP TABLE r CASCADE;
+         DROP VIEW v CASCADE;
+         CREATE TYPE other AS (a int);
+         DROP TYPE other CASCADE;",
+    );
+
+    assert_eq!(table(&schema, "t").columns.len(), 5);
+}
+
+#[test]
 fn a_column_or_a_word_in_a_string_isnt_what_goes() {
     folded(
         "CREATE DOMAIN email AS text;

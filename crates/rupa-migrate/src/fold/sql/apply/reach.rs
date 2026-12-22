@@ -1,49 +1,51 @@
 //! What goes along with something that is dropped: what `CASCADE` reaches,
 //! and the keys foreign keys rest on.
 
-use crate::fold::expression::mentions;
+use crate::fold::expression::{Strings, mentions};
 use crate::fold::generated::borrowed;
 use crate::fold::names::{Name, Qualified, Space};
-use crate::fold::parts::{KeyKind, Value};
-use crate::fold::sql::change::NOT_NULL;
+use crate::fold::parts::{ColumnState, KeyKind, Value};
+use crate::fold::sql::change::{Drop, NOT_NULL};
 use crate::fold::state::Scope;
 use crate::fold::tables::references;
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
 
 impl<M: Clone> Context<M> {
-    /// Whether a default, a computed column, a check or an index names one of
-    /// `names`, which aren't columns, by the name it has or had.
-    fn is_named(&self, names: &[String]) -> bool {
-        let mut names = names.to_vec();
-        let mut at = 0;
-
-        while at < names.len() {
-            for former in &self.reader.former {
-                if former.now == names[at] && !names.contains(&former.name) {
-                    names.push(former.name.clone());
-                }
-            }
-
-            at += 1;
-        }
-
-        let columns = self.tables.iter().flat_map(|table| &table.columns);
+    /// Every column of a table and field of a type.
+    pub(super) fn every_column(&self) -> impl Iterator<Item = &ColumnState<M>> {
         let fields = self.types.iter().flat_map(|ty| ty.body.fields());
+
+        self.tables
+            .iter()
+            .flat_map(|table| &table.columns)
+            .chain(fields)
+    }
+
+    /// Every default, computed value, check, and expression of an index.
+    pub(super) fn expressions(&self) -> impl Iterator<Item = &str> {
         let checks = self.tables.iter().flat_map(|table| &table.constraints);
         let indexes = self.tables.iter().flat_map(|table| &table.indexes);
-        let mut own = columns
-            .clone()
-            .filter(|column| column.value == Value::Sequence)
-            .flat_map(|column| &column.sequences);
-        let mut texts = columns
-            .chain(fields)
+
+        self.every_column()
             .filter_map(|column| column.value.text())
             .chain(checks.filter_map(|check| check.text.as_deref()))
-            .chain(indexes.flat_map(|index| index.expressions()));
+            .chain(indexes.flat_map(|index| index.expressions()))
+    }
 
-        own.any(|own| names.contains(own))
-            || texts.any(|text| names.iter().any(|name| mentions(text, name)))
+    /// Whether an expression names one of `names`, which aren't columns, by
+    /// the name it has or had.
+    fn is_named(&self, names: &[String]) -> bool {
+        let names = self.with_former(names);
+        let mut own = self
+            .every_column()
+            .filter(|column| column.value == Value::Sequence)
+            .flat_map(|column| &column.sequences);
+
+        own.any(|own| names.contains(&own.as_str()))
+            || self
+                .expressions()
+                .any(|text| names.iter().any(|name| mentions(text, name, Strings::All)))
     }
 
     /// Functions or sequences `names` go with `CASCADE`, and with them
@@ -58,14 +60,37 @@ impl<M: Clone> Context<M> {
         self.reached(names)
     }
 
-    /// What `names` were is gone with `CASCADE`. What still names one of them
-    /// went along or lost its value, and it can't be told which.
+    /// What `names` were is gone with `CASCADE`. What still names one of them,
+    /// or calls a function that does, went along or lost its value, and it
+    /// can't be told which.
     pub(super) fn reached(&mut self, names: &[String]) -> Result<(), FoldErrorKind<M>> {
-        if self.is_named(names) {
+        let along = self.functions_of(names);
+
+        if self.is_named(names) || self.is_named(&along) || self.calls_unknown() {
             self.unreadable()
         } else {
             Ok(())
         }
+    }
+
+    /// Drops views, with `CASCADE` before what uses them.
+    pub(super) fn sql_drop_asides(&mut self, dropped: &Drop) -> Result<(), FoldErrorKind<M>> {
+        if dropped.drops == Drops::Cascade {
+            let gone: Vec<_> = dropped
+                .names
+                .iter()
+                .filter(|own| !self.is_missing(own.table()))
+                .map(|own| own.name.clone())
+                .collect();
+
+            self.reached_from(&gone, Vec::new())?;
+        }
+
+        for name in &dropped.names {
+            self.drop_aside(name.table());
+        }
+
+        Ok(())
     }
 
     /// The schemas `schemas` go with all they hold, or the one is renamed to
@@ -85,17 +110,20 @@ impl<M: Clone> Context<M> {
         };
         let hit = |own: Option<&str>| schemas.iter().any(|name| schema(name) == own);
         let used = self
-            .tables
-            .iter()
-            .flat_map(|table| &table.columns)
-            .chain(self.types.iter().flat_map(|ty| ty.body.fields()))
-            .filter_map(|column| column.uses.as_ref());
+            .every_column()
+            .filter_map(|column| column.uses.as_ref())
+            .any(|used| hit(used.ty.schema.as_deref()));
+        let along = match to {
+            Some(_) => Vec::new(),
+            None => self.functions_of(schemas),
+        };
         let known = !self.tables.is_empty() || !self.types.is_empty();
         let holding = self.tables.iter().any(|table| hit(table.schema.as_deref()))
             || self.types.iter().any(|ty| hit(ty.ty.schema.as_deref()))
-            || used.into_iter().any(|used| hit(used.ty.schema.as_deref()))
+            || used
             || (known && hit(None))
-            || self.is_named(schemas);
+            || self.is_named(schemas)
+            || self.is_named(&along);
 
         if holding || self.mode == Mode::Check {
             self.unreadable()?;
@@ -155,7 +183,7 @@ impl<M: Clone> Context<M> {
             });
         }
 
-        let sequences = self
+        let mut sequences = self
             .find_column(at, name)
             .map(|column| self.tables[at].columns[column].sequences.clone())
             .unwrap_or_default();
@@ -177,6 +205,7 @@ impl<M: Clone> Context<M> {
         }
 
         if drops == Drops::Cascade {
+            sequences.extend(self.functions_of(&[name.to_owned()]));
             self.reached(&sequences)?;
         }
 
