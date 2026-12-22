@@ -1180,3 +1180,14 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   (also for `existing()`); an unused empty enum type therefore blocks generation, which is left for the
   deferred-findings issue. `Kept` moved to `kept.rs`, derive handling to `derives.rs`
   (`resolve.rs` 367 lines, `types.rs` about 300). Size after the round: about 1,528 code lines (rustloc).
+
+### T9 (type steps)
+
+- No `cargo::warning` from build scripts yet: build-time generation arrives in T16, which adds it there.
+- `rename_type` and `drop_type` take a `TypeKind`, as `DropConstraint` takes a `ConstraintKind`, so MySQL and
+  SQLite know whether to skip (composite) or refuse (enum) the step.
+- Composite warnings also appear on revert reports and revert plans, and `validate` warns on down plans too.
+- `Report::Validated` became a struct variant `{ engine, warnings }` (breaking, in the commit footer).
+- The T4 enum conformance fixture now creates its type with `create_type(TaskState::TYPE)`; the `Address`
+  fixture has text fields only, since an enum step is refused on MySQL and SQLite until T11.
+- A new pin covers the type-step checksum encoding; the existing pins are unchanged. Size: about 573 code lines.
