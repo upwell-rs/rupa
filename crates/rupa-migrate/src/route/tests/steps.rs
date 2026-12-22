@@ -132,3 +132,45 @@ fn a_contradiction_the_check_let_through_loses_no_column() {
         "{sent:?}"
     );
 }
+
+#[test]
+fn a_script_leaves_the_columns_of_an_enum_in_doubt() {
+    let dialect = DialectId::MySql;
+    let create = SchemaOp::CreateType(FIRST);
+    let rename = SchemaOp::AlterType {
+        ty: STATUS,
+        change: TypeChange::RenameValue {
+            from: "new",
+            to: "open",
+        },
+    };
+
+    for script in [None, Some("DROP TABLE orders")] {
+        let mut route = Route::of([], dialect);
+
+        assert_eq!(route.follow(version("1"), &create, dialect), None);
+
+        if let Some(sql) = script {
+            route.script(sql);
+        }
+
+        let warned = route.follow(version("2"), &rename, dialect);
+
+        assert_eq!(warned.is_some(), script.is_some(), "{warned:?}");
+    }
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn ending_a_body_lets_its_next_statements_be_read() {
+    let mut route = Route(Some(Context::new(Engine::Postgres, Mode::Check)));
+    let opaque = |route: &Route| route.0.as_ref().expect("it follows").is_opaque();
+
+    route.script("SET LOCAL search_path = app");
+
+    assert!(opaque(&route));
+
+    route.end();
+
+    assert!(!opaque(&route));
+}

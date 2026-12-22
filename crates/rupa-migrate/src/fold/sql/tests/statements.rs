@@ -14,6 +14,12 @@ enum Reading {
     Calls,
     /// A relation remembered so that later statements on it are skipped.
     Aside,
+    /// Weighed against what may name what goes.
+    DropNamed,
+    /// Weighed against what the schemas hold.
+    Schemas,
+    /// Skipped, though a check is uncertain from there on.
+    CreateSchema,
     Unreadable,
     SearchPath,
 }
@@ -35,7 +41,19 @@ fn reading(sql: &str) -> Reading {
         Change::CreateAside { .. } | Change::DropAsides(_) | Change::RenameAside(_) => {
             Reading::Aside
         }
-        _ => Reading::Applied,
+        Change::DropNamed(_) => Reading::DropNamed,
+        Change::Schemas(_) => Reading::Schemas,
+        Change::CreateSchema => Reading::CreateSchema,
+        Change::CreateTable(_)
+        | Change::DropTables(_)
+        | Change::AlterTable(_)
+        | Change::CreateIndex(_)
+        | Change::DropIndexes(_)
+        | Change::RenameIndex(_)
+        | Change::CreateType(_)
+        | Change::AlterType { .. }
+        | Change::DropTypes(_)
+        | Change::Comment { .. } => Reading::Applied,
     }
 }
 
@@ -72,10 +90,18 @@ fn what_changes_tables_and_types_is_applied() {
             "COMMENT ON TABLE t IS 'x'",
             "COMMENT ON COLUMN app.t.c IS NULL",
             "COMMENT ON DOMAIN email IS 'x'",
-            "DROP SCHEMA app CASCADE",
-            "DROP FUNCTION f(int) CASCADE",
         ],
     );
+}
+
+#[test]
+fn what_reaches_past_tables_and_types_is_told_apart() {
+    assert_read(&Reading::DropNamed, &["DROP FUNCTION f(int) CASCADE"]);
+    assert_read(
+        &Reading::Schemas,
+        &["DROP SCHEMA app CASCADE", "ALTER SCHEMA app RENAME TO old"],
+    );
+    assert_read(&Reading::CreateSchema, &["CREATE SCHEMA app"]);
 }
 
 #[test]
