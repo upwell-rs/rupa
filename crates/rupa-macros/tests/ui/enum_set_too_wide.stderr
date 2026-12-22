@@ -1,0 +1,62 @@
+error[E0080]: evaluation panicked: a set column holds an enum of at most 64 variants, each of a bit below 64
+ --> $WORKSPACE/crates/rupa-core/src/custom/enum_set.rs
+  |
+  |         fits_in_a_set::<E>();
+  |         ^^^^^^^^^^^^^^^^^^^^ evaluation of `rupa::rupa_core::custom::enum_set::SetOf::<Wide>::TYPE` failed inside this call
+  |
+note: inside `custom::enum_set::fits_in_a_set::<Wide>`
+ --> $RUST/core/src/panic.rs
+  |
+  = note: the failure occurred here
+  |
+ ::: $WORKSPACE/crates/rupa-core/src/custom/enum_set.rs
+  |
+  |         panic!("a set column holds an enum of at most 64 variants, each of a bit below 64");
+  |         ----------------------------------------------------------------------------------- in this macro invocation
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/rupa-core/src/custom/enum_set.rs
+  |
+  |     const SQL_TYPE: SqlType = SqlType::Custom(SetOf::<E>::TYPE);
+  |                                               ^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/rupa-core/src/column/mod.rs
+  |
+  |     const SQL_TYPE: SqlType = T::SQL_TYPE;
+  |                               ^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/rupa-core/src/column/mod.rs
+  |
+  |             sql_type: C::SQL_TYPE,
+  |                       ^^^^^^^^^^^
+
+note: erroneous constant encountered
+  --> tests/ui/enum_set_too_wide.rs:81:12
+   |
+81 |     flags: EnumSet<Wide>,
+   |            ^^^^^^^
+
+note: erroneous constant encountered
+  --> tests/ui/enum_set_too_wide.rs:79:8
+   |
+79 |   struct Flags {
+   |  ________^
+80 | |     #[id] id: i64,
+81 | |     flags: EnumSet<Wide>,
+   | |_________^
+
+note: erroneous constant encountered
+  --> tests/ui/enum_set_too_wide.rs:81:5
+   |
+81 |     flags: EnumSet<Wide>,
+   |     ^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+  --> tests/ui/enum_set_too_wide.rs:77:10
+   |
+77 | #[derive(Entity)]
+   |          ^^^^^^
+   |
+   = note: this note originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)

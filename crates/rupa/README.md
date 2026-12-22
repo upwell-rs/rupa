@@ -37,6 +37,7 @@ paths macro output refers to.
 |---|---|
 | `chrono`, `uuid` (default) | date, time and UUID columns, forwarded to every enabled driver |
 | `decimal` | exact `Decimal<P, S>` columns on `rust_decimal` (up to 28 digits), forwarded to every enabled driver ([column types](../../docs/migrations.md#exact-decimals)) |
+| `enumset` | set columns: `EnumSet<E>` of an `EnumValue` enum, `BIT(64)`, `SET(..)` or `INTEGER` ([column types](../../docs/migrations.md#sets)) |
 | `sync` | sync executors, transactions and pools (`rupa::sync`), plain `fn` repository methods, sync migrations (implied by the sync drivers) |
 | `async` | async executors, transactions and pools (`rupa::asynchronous`), `async fn` repository methods, async migrations |
 | `dynamic` | run-time driver selection and type erasure: `registry()`, `connect`, `Database`, boxed executors (implies `async`) |

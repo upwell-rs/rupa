@@ -17,13 +17,18 @@ struct SetOf<E>(PhantomData<fn() -> E>);
 
 impl<E: EnumValue + EnumSetType> SetOf<E> {
     const TYPE: &'static CustomType = {
-        assert!(
-            EnumSet::<E>::bit_width() <= 64,
-            "a set column holds an enum of at most 64 variants, each of a bit below 64"
-        );
+        fits_in_a_set::<E>();
 
         &CustomType::set(E::TYPE)
     };
+}
+
+/// Refuses, at compile time, an enum with a bit past 63, which no set
+/// column holds.
+const fn fits_in_a_set<E: EnumSetType>() {
+    if EnumSet::<E>::bit_width() > 64 {
+        panic!("a set column holds an enum of at most 64 variants, each of a bit below 64");
+    }
 }
 
 /// A set of an enum's labels: `BIT(64)` on PostgreSQL, `SET(..)` on MySQL

@@ -95,9 +95,10 @@ pub trait SyncHarness {
 /// Runs every case, each on a freshly reset schema. The case name is printed
 /// before it runs, so a failure's captured output says which case it was.
 ///
-/// Each case's future is boxed by [`boxed`]: held inline, or even built in
-/// this function's frame on its way to the heap, every case's future takes
-/// stack space here, which outgrows a test thread's stack in a debug build.
+/// Each case's future is boxed in a frame of its own: held inline, or even
+/// built in this function's frame on its way to the heap, every case's
+/// future takes stack space here, which outgrows a test thread's stack in a
+/// debug build.
 pub async fn run<H: Harness>(h: &mut H) {
     macro_rules! cases {
         ($module:ident: $($case:ident),* $(,)?) => {$(

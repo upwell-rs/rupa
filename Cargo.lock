@@ -3002,6 +3002,7 @@ name = "rupa-macros"
 version = "0.1.0-pre.4"
 dependencies = [
  "chrono",
+ "enumset",
  "insta",
  "pollster",
  "proc-macro2",

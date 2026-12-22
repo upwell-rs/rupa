@@ -818,6 +818,97 @@ selected column, and as an argument of a repository method.
 > variant `CompositeKey`; they are `#[non_exhaustive]`, so matches already
 > have a catch-all arm. No recorded checksum or rendered statement changes.
 
+#### Arrays
+
+A `Vec<T>` field, or an `Option<Vec<T>>`, is a PostgreSQL array column when
+`T` is an `ArrayElement`: a scalar column type, an `Option` of one for an
+array that holds `NULL`s, a type that derives `EnumValue` or `Composite`,
+`Vec<u8>` and the other bytes, or `Json<T>`. Only PostgreSQL has them: a plan
+refuses such a column on MySQL and SQLite with `SchemaError::UnsupportedType`,
+whose reason says to mark the field `#[column(json)]`, which stores the `Vec`
+as a JSON document as before.
+
+```rust,ignore
+#[derive(Entity)]
+#[entity(table = "posts", schema = "blog")]
+pub struct Post {
+    #[id] pub id: i64,
+    pub tags: Vec<String>,              // text[]
+    pub scores: Option<Vec<Option<i32>>>, // integer[], NULL and NULL elements
+    pub states: Vec<OrderStatus>,       // "sales"."order_status"[]
+    pub blobs: Vec<Vec<u8>>,            // bytea[]: a Vec<u8> is bytes, not an array
+}
+
+select::<Post>().filter(Post::TAGS.contains("rust")).all();
+```
+
+| filter | SQL |
+|---|---|
+| `eq`, `ne` | the arrays are equal, element by element in order |
+| `contains(element)` | `element = ANY(array)` |
+| `contains_all(other)` | `array @> other` |
+| `overlaps(other)` | `array && other` |
+| `is_empty()` | `array =` an empty array, which `NULL` is not |
+
+An array works in filters, `set`, write shapes, read models, filter structs
+and as an argument of a repository method.
+
+- **One dimension.** A `Vec` of `Vec`s other than bytes does not compile. A
+  stored array of more dimensions is the typed `RowError::Dimensions`, and a
+  `NULL` element read into a `Vec` of a type without `NULL` is
+  `DecodeReason::NullElement`, which holds its index.
+- **Element lengths are not checked.** A `Vec<VarChar<N>>` is `varchar(N)[]`,
+  which PostgreSQL checks, but a `Vec<VarBinary<N>>` or `Vec<[u8; N]>` is
+  `bytea[]` without a check.
+- **Arrays are not `Ordered`**, and are no keyset sort key
+  (`CursorError::CollectionKey`). A column default of an array is refused.
+- **The operators are bare.** Unlike a named enum's or a composite's,
+  array and set filters write `=`, `@>`, `&&` and `&` without
+  `OPERATOR(pg_catalog.…)`, so they resolve through the search path.
+
+#### Sets
+
+With the `enumset` feature, an `enumset::EnumSet<E>` field is a set column,
+for an enum that derives both `EnumValue` and `EnumSetType`. An enum with a
+bit past 63 (more than 64 variants, or a discriminant of 64 or more) does
+not compile as one.
+
+```rust,ignore
+#[derive(EnumValue, EnumSetType, Debug)]
+#[enum_value(rename_all = "lowercase")]
+pub enum Permission { Read, Write, Share }
+
+select::<Grant>().filter(Grant::PERMISSIONS.contains_all(Permission::Read | Permission::Write)).all();
+```
+
+| dialect | column | stores |
+|---|---|---|
+| PostgreSQL | `BIT(64)`, bit 0 leftmost | the variants' bits |
+| MySQL | `SET('read', 'write', 'share')`, the labels in the enum's order | the labels |
+| SQLite | `INTEGER` | the variants' bits |
+
+`eq`, `ne`, `contains_all`, `overlaps` and `is_empty()` work on every
+engine, in-memory included.
+
+- **Keep a variant's bit.** PostgreSQL and SQLite store each variant's bit,
+  its discriminant: add variants last or give them discriminants. A stored
+  bit the enum lacks is `DecodeReason::UnknownBit`, and a MySQL label it
+  lacks `DecodeReason::UnknownLabel`, so an application that is a version
+  behind reads and writes the sets without the new variant.
+- **MySQL** keeps a label per position, so the column must list the labels
+  in the enum's order. A label with a comma is refused with
+  `SchemaError::EnumLabel`.
+- **Sets are not `Ordered`**, and are no keyset sort key
+  (`CursorError::CollectionKey`). A column default of a set is refused.
+
+> **Upgrading matches.** `Value` has the variants `Array` and `Set`,
+> `CustomKind` ones of the same names, `RowError` the variant `Dimensions`,
+> `DecodeReason` the variants `NullElement` and `UnknownBit`, `CursorError`
+> the variant `CollectionKey` and `LabelRefusal` the variant `Comma`; they
+> are `#[non_exhaustive]`. A `Vec<String>` marked `#[column(json)]` keeps
+> its checksum; an unmarked `Vec<T>` of an `ArrayElement`, which did not
+> compile before, is an array.
+
 ### Index kinds
 
 `Index::on(name, column)` is a B-tree; on a JSON column it compares whole
