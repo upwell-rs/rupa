@@ -1,4 +1,5 @@
 use super::{Blocker, Execution, Status};
+use crate::warning::{self, Warning};
 use crate::{
     Catalog, CatalogEntry, HistoryEntry, Order, Reversal, RevertTarget, ValidationError, Version,
 };
@@ -16,6 +17,9 @@ pub struct RevertPlan<'c> {
     pub steps: Vec<Undo<'c>>,
     /// The versions that stay installed, in installation order.
     pub remaining: Vec<Version>,
+    /// What the planned down bodies would do differently than written, in
+    /// step order. An imperative body's are known only once it runs.
+    pub warnings: Vec<Warning>,
 }
 
 /// One installation a revert would undo: its rank, entry and down body.
@@ -64,12 +68,17 @@ impl<M> Catalog<'_, M> {
                     execution,
                 })
             })
-            .collect::<Result<_, ValidationError>>()?;
+            .collect::<Result<Vec<_>, ValidationError>>()?;
+        let warnings = steps
+            .iter()
+            .flat_map(|undo| warning::of_plan(undo.entry.version, undo.entry.down(), dialect))
+            .collect();
 
         Ok(RevertPlan {
             status,
             steps,
             remaining,
+            warnings,
         })
     }
 

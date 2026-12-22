@@ -1,4 +1,4 @@
-use crate::{Error, Version};
+use crate::{Error, Version, Warning};
 
 /// Successfully committed versions from one explicit invocation.
 #[derive(Debug, Default)]
@@ -13,6 +13,9 @@ pub struct ApplyReport {
     /// The applied versions that ran late, below an installed version, by
     /// explicit [`Order::AllowLate`](crate::Order::AllowLate) permission.
     pub late: Vec<Version>,
+    /// What the committed migrations did differently than written, in the
+    /// order they ran.
+    pub warnings: Vec<Warning>,
 }
 
 /// The installations one explicit revert undid.
@@ -25,6 +28,9 @@ pub struct RevertReport {
     /// refused before any undo; it is empty only if the run failed before
     /// reading history.
     pub remaining: Vec<Version>,
+    /// What the committed undos did differently than written, in the order
+    /// they ran.
+    pub warnings: Vec<Warning>,
 }
 
 /// A run failed while retaining the typed body and infrastructure causes.

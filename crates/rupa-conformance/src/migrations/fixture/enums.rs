@@ -1,14 +1,9 @@
 //! A planned table with enum columns.
 
 use rupa::core::ScalarColumn as _;
+use rupa::migrate::Plan;
 use rupa::migrate::schema::{Check, ColumnDef, ColumnDefault, Index, Table};
-use rupa::migrate::{Engine, Plan};
 use rupa::prelude::*;
-
-/// The PostgreSQL type of [`TaskState`], which a plan creates with a native
-/// step.
-const CREATE_TASK_STATE: &str =
-    r#"CREATE TYPE "Task State" AS ENUM ('new', 'in-progress', 'it''s "done"')"#;
 
 /// The state of a task: a named type whose labels need quoting.
 #[derive(EnumValue, Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +38,7 @@ pub struct Task {
 
 /// Creates the PostgreSQL type of [`TaskState`].
 pub fn create_task_state() -> Plan {
-    Plan::new().native(Engine::Postgres, CREATE_TASK_STATE)
+    Plan::new().create_type(TaskState::TYPE)
 }
 
 /// Creates the table of [`Task`], with defaults, an index on its state and a

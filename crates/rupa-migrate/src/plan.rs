@@ -1,9 +1,12 @@
 use std::borrow::Cow;
 
 use rupa_core::Column;
+use rupa_core::custom::CustomType;
 use rupa_core::entity::Relation;
 use rupa_core::ir::TableRef;
-use rupa_core::schema::{ColumnDef, Constraint, ConstraintKind, Index, SchemaOp, Table};
+use rupa_core::schema::{
+    ColumnDef, Constraint, ConstraintKind, Index, SchemaOp, Table, TypeChange, TypeKind, TypeRef,
+};
 
 use crate::{Engine, Operation};
 
@@ -135,6 +138,42 @@ impl Plan {
     /// [`ColumnDef::comment`].
     pub fn comment_column(self, table: TableRef, column: ColumnDef) -> Self {
         self.schema(SchemaOp::CommentColumn { table, column })
+    }
+
+    /// `CREATE TYPE` of an enum or a composite, as its PostgreSQL name and
+    /// labels or fields declare it:
+    /// `create_type(OrderStatus::TYPE)` for a `#[derive(EnumValue)]` or
+    /// `#[derive(Composite)]` type. On MySQL and SQLite a composite's step
+    /// runs nothing and warns, and an enum's is refused.
+    pub fn create_type(self, ty: &CustomType) -> Self {
+        self.schema(SchemaOp::CreateType(*ty))
+    }
+
+    /// `ALTER TYPE` `ty` with `change`, such as
+    /// [`TypeChange::AddValue`]. Never `CASCADE`.
+    pub fn alter_type(self, ty: impl Into<TypeRef>, change: TypeChange) -> Self {
+        self.schema(SchemaOp::AlterType {
+            ty: ty.into(),
+            change,
+        })
+    }
+
+    /// Renames `ty`, a type of `kind`, to `to` within its schema.
+    pub fn rename_type(self, ty: impl Into<TypeRef>, kind: TypeKind, to: &'static str) -> Self {
+        self.schema(SchemaOp::RenameType {
+            ty: ty.into(),
+            kind,
+            to,
+        })
+    }
+
+    /// `DROP TYPE` `ty`, a type of `kind`. PostgreSQL refuses it while
+    /// anything uses the type; it is never `CASCADE`.
+    pub fn drop_type(self, ty: impl Into<TypeRef>, kind: TypeKind) -> Self {
+        self.schema(SchemaOp::DropType {
+            ty: ty.into(),
+            kind,
+        })
     }
 
     /// Appends a script for `engine` only. The plan knows nothing about it

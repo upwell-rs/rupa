@@ -68,6 +68,26 @@ impl Encoder<'_> {
                 self.column(column);
                 self.column_comment(column);
             }
+            SchemaOp::CreateType(ty) => {
+                self.str("create-type");
+                self.custom(ty);
+            }
+            SchemaOp::AlterType { ty, change } => {
+                self.str("alter-type");
+                self.type_ref(*ty);
+                self.type_change(change);
+            }
+            SchemaOp::RenameType { ty, kind, to } => {
+                self.str("rename-type");
+                self.type_ref(*ty);
+                self.type_kind(*kind);
+                self.str(to);
+            }
+            SchemaOp::DropType { ty, kind } => {
+                self.str("drop-type");
+                self.type_ref(*ty);
+                self.type_kind(*kind);
+            }
         }
     }
 }

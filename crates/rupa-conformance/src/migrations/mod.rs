@@ -139,6 +139,12 @@ macro_rules! all_cases {
             enums: [
                 case_enum_columns_apply_and_round_trip_on_every_dialect,
             ],
+            types: [
+                case_type_steps_create_and_change_types_on_postgres,
+                case_postgres_refuses_what_its_type_steps_cannot_do,
+                case_a_composites_steps_warn_where_they_run_nothing,
+                case_type_steps_fail_typed_elsewhere_before_acquisition,
+            ],
             keys: [
                 case_composite_keys_apply_and_enforce_on_every_dialect,
             ],

@@ -22,6 +22,7 @@ macro_rules! mode {
                     session: ::core::convert::From::from(session),
                     plan: None,
                     missing_down: false,
+                    skipped: Vec::new(),
                 }
             }
         }
@@ -36,13 +37,22 @@ macro_rules! mode {
             }
 
             /// Runs a schema operation, rendered for the session's dialect and
-            /// checked by its script grammar like a user script.
+            /// checked by its script grammar like a user script. A composite
+            /// type's step runs nothing on a dialect without composite types,
+            /// and the run's report warns of it.
             pub $($async)* fn schema(
                 &mut self,
                 op: &rupa_core::schema::SchemaOp,
             ) -> Result<(), crate::Error<S::Error>> {
                 let session = self.session.get_mut();
+                let dialect = rupa_core::dialect::Dialect::id(session.dialect());
                 let sql = crate::runner::prepare_schema(op, session.dialect())?;
+
+                if let Some(ty) = crate::warning::skipped(op, dialect) {
+                    self.skipped.push(ty);
+
+                    return Ok(());
+                }
 
                 session.schema(op, &sql) $($await)*
             }
@@ -187,14 +197,18 @@ macro_rules! mode {
                     .map_err(crate::RunError::infrastructure)?;
 
             if let Some(snapshot) = schedule.snapshot {
-                attempt(session, catalog, snapshot, crate::Direction::Up) $($await)*?;
+                let warnings = attempt(session, catalog, snapshot, crate::Direction::Up) $($await)*?;
+
                 report.snapshot = Some(snapshot.version);
                 report.covered = snapshot.covered().collect();
+                report.warnings.extend(warnings);
             }
 
             for entry in schedule.entries {
-                attempt(session, catalog, entry, crate::Direction::Up) $($await)*?;
+                let warnings = attempt(session, catalog, entry, crate::Direction::Up) $($await)*?;
+
                 report.applied.push(entry.version);
+                report.warnings.extend(warnings);
 
                 if schedule.late.contains(&entry.version) {
                     report.late.push(entry.version);
@@ -225,16 +239,20 @@ macro_rules! mode {
                 .collect();
 
             for (undoes, entry) in selection.map_err(crate::RunError::infrastructure)?.undo {
-                attempt(session, catalog, entry, crate::Direction::Down { undoes }) $($await)*?;
+                let warnings =
+                    attempt(session, catalog, entry, crate::Direction::Down { undoes }) $($await)*?;
+
                 report.remaining.pop();
                 report.reverted.push(entry.version);
+                report.warnings.extend(warnings);
             }
 
             Ok(())
         }
 
         /// Runs one journaled attempt of `entry` in `direction`: its body
-        /// under the entry's policy, committed with its completion.
+        /// under the entry's policy, committed with its completion. Returns
+        /// the warnings of the steps its body ran.
         $($async)* fn attempt<
             S: Session,
             M: Migration<S> $($bound)*,
@@ -244,7 +262,7 @@ macro_rules! mode {
             catalog: &crate::Catalog<'_, M>,
             entry: &crate::CatalogEntry,
             direction: crate::Direction,
-        ) -> Result<(), crate::RunError<S::Error, M::Error, R>> {
+        ) -> Result<Vec<crate::Warning>, crate::RunError<S::Error, M::Error, R>> {
             let attempt = session
                 .start_attempt(entry, direction)
                 $($await)*
@@ -269,6 +287,11 @@ macro_rules! mode {
                 }
             };
             let missing = context.missing_down;
+            let dialect = rupa_core::dialect::Dialect::id(context.session.get_mut().dialect());
+            let warnings = std::mem::take(&mut context.skipped)
+                .into_iter()
+                .map(|ty| crate::Warning::NoCompositeTypes { version: entry.version, dialect, ty })
+                .collect();
 
             if let Err(source) = ran {
                 return Err(
@@ -286,7 +309,7 @@ macro_rules! mode {
                 return Err(abort(session, attempt, crate::RunError::infrastructure(source)) $($await)*);
             }
 
-            Ok(())
+            Ok(warnings)
         }
 
         /// Rolls back an unsuccessful attempt, keeping cleanup failures beside the original error.

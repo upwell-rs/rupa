@@ -177,6 +177,9 @@ pub struct Context<'a, S: Session> {
     /// Set by the default [`Migration::down`]: the entry declared a down
     /// body its impl does not provide.
     pub(crate) missing_down: bool,
+    /// The composite types whose steps ran nothing, as the dialect has no
+    /// composite types.
+    pub(crate) skipped: Vec<rupa_core::schema::TypeRef>,
 }
 
 /// A compiled sync migration body. Its error remains statically typed.

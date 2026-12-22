@@ -327,7 +327,7 @@ fn an_apply_report_shows_the_snapshot_its_coverage_and_the_actual_order() {
         snapshot: Some(version("1")),
         covered: vec![version("1")],
         applied: vec![version("2")],
-        late: Vec::new(),
+        ..ApplyReport::default()
     };
     let late = ApplyReport {
         applied: vec![version("2"), version("1")],
@@ -487,4 +487,46 @@ fn recovery_reports_name_the_assertion_and_keep_its_audit() {
         json(&released, &Redactor::new())["report"]["action"]["kind"],
         "release-claim"
     );
+}
+
+#[test]
+fn warnings_are_shown_for_validate_plan_and_apply_alike() {
+    let entries = NUMBERED;
+    let numbered = catalog(&entries);
+    let warning = crate::Warning::NoCompositeTypes {
+        version: version("2"),
+        dialect: DialectId::MySql,
+        ty: rupa_core::schema::TypeRef::named("point").in_schema("geo"),
+    };
+    let applied = ApplyReport {
+        applied: vec![version("2")],
+        warnings: vec![warning],
+        ..ApplyReport::default()
+    };
+    let outcomes = [
+        Outcome::new("apply", &numbered).report(Report::Applied(applied)),
+        Outcome::new("validate", &numbered).report(Report::Validated {
+            engine: Some(Engine::MySql),
+            warnings: vec![warning],
+        }),
+    ];
+
+    for outcome in outcomes {
+        let human = outcome.render(Format::Human, &Redactor::new());
+        let json = json(&outcome, &Redactor::new());
+
+        assert_eq!(outcome.warnings(), [warning]);
+        assert_eq!(outcome.exit(), Exit::Success, "a warning blocks nothing");
+        assert!(
+            human.contains(
+                "warning: migration 2: mysql has no composite types, so the step on type `geo.point` runs nothing"
+            ),
+            "{human}"
+        );
+        assert_eq!(json["warnings"][0]["kind"], "no-composite-types");
+        assert_eq!(json["warnings"][0]["version"], "2");
+        assert_eq!(json["warnings"][0]["dialect"], "mysql");
+        assert_eq!(json["warnings"][0]["type"]["schema"], "geo");
+        assert_eq!(json["warnings"][0]["type"]["name"], "point");
+    }
 }

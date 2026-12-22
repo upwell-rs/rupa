@@ -92,6 +92,10 @@ impl Ddl<'_> {
             }
             SchemaOp::CommentTable { table, comment } => self.comment_table(*table, *comment)?,
             SchemaOp::CommentColumn { table, column } => self.comment_column(*table, column)?,
+            SchemaOp::CreateType(ty) => self.create_type(ty)?,
+            SchemaOp::AlterType { ty, change } => self.alter_type(*ty, change)?,
+            SchemaOp::RenameType { ty, kind, to } => self.rename_type(*ty, *kind, to)?,
+            SchemaOp::DropType { ty, kind } => self.drop_type(*ty, *kind)?,
         }
 
         Ok(())

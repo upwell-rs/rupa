@@ -2,7 +2,7 @@
 
 use rupa_core::DialectId;
 use rupa_core::ir::TableRef;
-use rupa_core::schema::ColumnType;
+use rupa_core::schema::{ColumnType, TypeRef};
 
 use super::refusal::{ExprRefusal, IndexRefusal, LabelRefusal};
 
@@ -270,6 +270,35 @@ pub enum SchemaError {
         dialect: DialectId,
         /// What DDL refuses.
         reason: ExprRefusal,
+    },
+    /// A `create_type` of something no step can create: an enum without a
+    /// PostgreSQL name, an array or a set.
+    #[error("cannot create {what} as a type: only a named enum or a composite is one")]
+    UncreatableType {
+        /// What was to be created, as in `an array`.
+        what: &'static str,
+    },
+    /// A step of an enum type on a dialect without enum types, whose
+    /// columns declare their labels themselves.
+    #[error("{dialect:?} has no enum types, so the step on enum `{ty}` cannot run there")]
+    EnumTypeStep {
+        /// The enum.
+        ty: TypeRef,
+        /// The dialect.
+        dialect: DialectId,
+    },
+    /// A change of a type that this version of rupa-sql does not know.
+    #[error("this version of rupa-sql does not know the change of type `{0}`")]
+    UnknownTypeChange(TypeRef),
+    /// A label of an enum type that PostgreSQL would not store as written.
+    #[error("enum `{ty}` cannot have the label `{label}`: {reason}")]
+    TypeLabel {
+        /// The enum.
+        ty: TypeRef,
+        /// The label.
+        label: &'static str,
+        /// What PostgreSQL would do with it.
+        reason: LabelRefusal,
     },
 }
 

@@ -187,4 +187,7 @@ pub enum LabelRefusal {
     /// a set can't hold one.
     #[error("a label of a MySQL set cannot hold a comma")]
     Comma,
+    /// PostgreSQL keeps at most 63 bytes of a label.
+    #[error("PostgreSQL keeps at most 63 bytes of a label")]
+    TooLong,
 }

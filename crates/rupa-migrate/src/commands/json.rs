@@ -8,6 +8,7 @@ use super::{Failure, Outcome, Report, human};
 use crate::{
     Attempt, Blocker, CatalogEntry, Classification, Coverage, CoverageSource, Direction, Engine,
     Exclusion, Execution, HistoryEntry, MigrationKind, RecoveryAction, Reversal, Status, Version,
+    Warning,
 };
 
 /// The report format and its version.
@@ -26,6 +27,7 @@ pub(super) fn render(outcome: &Outcome<'_>) -> Value {
         "exit": { "code": exit.code(), "status": exit.as_str() },
         "report": outcome.report.as_ref().map(report),
         "failure": outcome.failure.as_ref().map(failure),
+        "warnings": outcome.warnings().iter().map(warning).collect::<Vec<_>>(),
     })
 }
 
@@ -35,7 +37,7 @@ fn report(report: &Report<'_>) -> Value {
             "version": created.version.to_string(),
             "paths": created.paths.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
         }),
-        Report::Validated(engine) => json!({
+        Report::Validated { engine, .. } => json!({
             "engine": engine.map(Engine::as_str),
             "engines": engine
                 .as_ref()
@@ -297,4 +299,20 @@ fn kind(kind: MigrationKind) -> &'static str {
 
 fn versions(versions: &[Version]) -> Vec<String> {
     versions.iter().map(ToString::to_string).collect()
+}
+
+fn warning(warning: &Warning) -> Value {
+    match warning {
+        Warning::NoCompositeTypes {
+            version,
+            dialect,
+            ty,
+        } => json!({
+            "kind": "no-composite-types",
+            "version": version.to_string(),
+            "dialect": dialect.as_str(),
+            "type": { "schema": ty.schema, "name": ty.name },
+            "message": warning.to_string(),
+        }),
+    }
 }

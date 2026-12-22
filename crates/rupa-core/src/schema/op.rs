@@ -1,6 +1,7 @@
 //! [`SchemaOp`], one schema change.
 
-use super::{ColumnDef, Constraint, ConstraintKind, Index, Table};
+use super::{ColumnDef, Constraint, ConstraintKind, Index, Table, TypeChange, TypeKind, TypeRef};
+use crate::custom::CustomType;
 use crate::ir::TableRef;
 
 /// One schema change. Deliberately exhaustive: a new operation must break
@@ -88,4 +89,47 @@ pub enum SchemaOp {
         /// `None` removes it.
         column: ColumnDef,
     },
+    /// `CREATE TYPE` of an enum or a composite, under the PostgreSQL name
+    /// `ty` carries. Only PostgreSQL has types of their own: on the other
+    /// engines a composite's step runs nothing, with a warning, and an
+    /// enum's is refused.
+    CreateType(CustomType),
+    /// `ALTER TYPE`: one change of an enum or a composite. Never `CASCADE`.
+    AlterType {
+        /// The type to change.
+        ty: TypeRef,
+        /// The change.
+        change: TypeChange,
+    },
+    /// Renames a type within its schema.
+    RenameType {
+        /// The type to rename.
+        ty: TypeRef,
+        /// Its kind, which the engines without types need.
+        kind: TypeKind,
+        /// The new name.
+        to: &'static str,
+    },
+    /// `DROP TYPE`, refused by PostgreSQL while anything uses it. Never
+    /// `CASCADE`.
+    DropType {
+        /// The type to drop.
+        ty: TypeRef,
+        /// Its kind, which the engines without types need.
+        kind: TypeKind,
+    },
+}
+
+impl SchemaOp {
+    /// The type a type step creates or changes, and its kind; `None` for
+    /// every other step, and for a type no step can create, such as one
+    /// without a PostgreSQL name.
+    pub fn custom_type(&self) -> Option<(TypeRef, TypeKind)> {
+        match self {
+            Self::CreateType(ty) => Some((ty.name?.into(), TypeKind::of(ty)?)),
+            Self::AlterType { ty, change } => Some((*ty, change.kind())),
+            Self::RenameType { ty, kind, .. } | Self::DropType { ty, kind } => Some((*ty, *kind)),
+            _ => None,
+        }
+    }
 }

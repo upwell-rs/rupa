@@ -20,6 +20,7 @@ mod expr;
 mod index;
 mod op;
 mod table;
+mod types;
 
 pub use crate::column::Reference;
 pub use build::column;
@@ -34,6 +35,7 @@ pub use index::{
 };
 pub use op::SchemaOp;
 pub use table::{ColumnDef, ColumnDefault, ColumnType, ForeignKey, ReferentialAction, Table};
+pub use types::{TypeChange, TypeKind, TypeRef, ValuePosition};
 
 #[cfg(test)]
 mod tests;

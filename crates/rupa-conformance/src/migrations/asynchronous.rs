@@ -175,6 +175,9 @@ mod snapshots {
 mod timeouts {
     include!("cases/timeouts.rs");
 }
+mod types {
+    include!("cases/types.rs");
+}
 
 /// Runs `command` through the operator commands on a connection to `h`,
 /// opened first: a harness may block on its own executor to connect.
