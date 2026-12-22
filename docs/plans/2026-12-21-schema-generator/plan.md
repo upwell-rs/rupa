@@ -824,7 +824,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   by a later migration; `--` text above and beside columns, above a table, and after a blank line; error
   lines in a script with a header; T10's comparison over a corpus with every supported `ALTER`; done when:
   the migration suites of the three PostgreSQL drivers and the branch checks pass
-- [ ] **T13 — Read MySQL scripts** — tier: senior; depends on: T12;
+- [x] **T13 — Read MySQL scripts** — tier: senior; depends on: T12;
   files: `crates/rupa-migrate/src/fold/`, `crates/rupa-conformance/`; senior because MySQL's implicit
   names and the clauses `sqlparser` refuses have to be worked out against a server; tests: `MODIFY`,
   `CHANGE`, `FIRST` and `AFTER`, inline and table comments, `RENAME INDEX`, `DROP CHECK`,
@@ -1319,3 +1319,15 @@ After T12's third review:
 - The functions a query may call without a doubt come from PostgreSQL 19's own catalog, with the syntax and type names that look like a call (598 names), and without those that run SQL or change something. One that a script makes under such a name counts as unknown.
 - A composite type has the name of a relation, as in PostgreSQL.
 - Known gaps: a materialized view or temporary table that calls an extension's function, such as `uuid_generate_v4`, is unreadable; functions reached through operators, casts or domain checks aren't followed, and neither are those a `DO` block or an extension makes under a built-in's name.
+
+### T13 (read MySQL scripts)
+
+- `fold/sql/mysql/` reads statements into the same `Change` as the PostgreSQL reader. No new public API.
+- An `ALTER TABLE` of MySQL is one change of the whole table (`sql/whole.rs`), applied in the server's order: its clauses use the names from before it, new keys and `AFTER` the final ones, and swaps happen at once.
+- `Route` follows the columns SQL restates, moves, renames or drops on MySQL. A planned enum column stays of its enum after `MODIFY` or `CHANGE` if it has the same form and shares a label; otherwise it counts as made by SQL.
+- Dropping and adding a column of one name in one statement, while a key holds it, is unreadable: the server keeps the new column in the key.
+- A data change leaves the schema certain on MySQL whatever functions or triggers it runs, unlike on PostgreSQL: the server refuses DDL there.
+- Foreign keys made by plan steps now also replace shorter generated indexes, as the server does.
+- Unreadable: `CREATE TABLE .. SELECT`, `CALL`, `DROP DATABASE`, events that change a table, `db.t` names, engines other than InnoDB, unknown options and types, `REFERENCES` within a column, a primary key with a prefix or `DESC` part, and what depends on the character set (`TEXT(n)`, `CONVERT TO CHARACTER SET` on text columns that may grow).
+- Known gaps: index expressions stay as written, while the server spells them its own way; temporary tables made in a stored function and `explicit_defaults_for_timestamp=OFF` aren't considered; `ALTER TABLE .. ORDER BY` with several columns is unreadable. The rules were explored on MySQL 8.4; 8.0 is covered by the folded scripts.
+- Size: about 2,370 net code lines (rustloc). T13 and T14 stay one pull request, as planned; the owner accepts larger ones for now.
