@@ -1073,3 +1073,10 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   `BIT(64)` values as `MalformedBits { TooLong, Truncated, Length }` (sqlx's `BitsTooLong` is gone).
   Array filters on the memory driver treat `NULL` elements as PostgreSQL does. The branch is about 1,209
   code lines, over the guideline: the sqlx composite fix belongs with the arrays it serves.
+
+### Owner review on #298 (for the tidying pass)
+
+- Move the SQL kept as string constants in source (catalog readers, enum and composite lookups,
+  `rupa-migrate` protocol SQL) into `.sql` files in a shared folder, loaded with `include_str!`.
+- Replace loose oid constants (`composite/oid.rs`, `set.rs`) with a `#[repr(u32)]` `Oid` enum with
+  `TryFrom<u32>`; not bitflags, as oids are identifiers, not combinable bits.
