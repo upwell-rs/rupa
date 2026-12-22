@@ -1,13 +1,13 @@
 use rupa::DialectId;
 use rupa::migrate::schema::TypeRef;
-use rupa::migrate::{
-    Error, Execution, MigrationKind, Plan, Planned, RunError, ValidationError, Warning,
-};
+use rupa::migrate::{Error, Execution, Plan, Planned, RunError, ValidationError, Warning};
 
 use super::portable_enums::{
     BUSY, DRAFTS_IN_PROGRESS, IN_PROGRESS, create_busy, described, numbered, write_busy,
 };
-use super::support::{dialect, history, planned, replay, script, snapshot_of, version};
+use super::support::{
+    dialect, history, planned, planned_snapshot, replay, script, snapshot_of, version,
+};
 use super::{Harness, Inspect as _, Session, catalog};
 use crate::migrations::fixture::{
     PlanOrScript, Plans, add_and_comment_mood, add_late, add_moods, create_drafts,
@@ -42,19 +42,20 @@ fn jobs_and_drafts<H: Harness>(h: &H) -> &'static str {
     sent.join(";\n").leak()
 }
 
+/// What each of `steps` sends.
+fn executions<'s>(steps: &'s [rupa::migrate::Step<'_>]) -> Vec<&'s Execution> {
+    steps.iter().map(|step| &step.execution).collect()
+}
+
 /// An enum changes the same on a target that starts from a snapshot whose
 /// body doesn't tell what it makes, be it a script or a plan with a step
 /// that isn't rupa's, as on one that ran what the snapshot covers.
 /// The preview shows it, in that run and in a later one, and a migration
 /// without a plan in between changes nothing of it.
 pub(super) fn case_an_enum_changes_whatever_snapshot_a_target_starts_from<H: Harness>(h: &mut H) {
-    let mut metadata = *planned::<H>("1");
-
-    metadata.kind = MigrationKind::Snapshot;
-
     let snapshots = [
         PlanOrScript::Script(snapshot_of::<H>("1", jobs_and_drafts(h))),
-        PlanOrScript::Planned(Planned(Plans(Box::leak(Box::new(metadata)), || {
+        PlanOrScript::Planned(Planned(Plans(planned_snapshot::<H>("1"), || {
             create_jobs_and_drafts().sql("CREATE TABLE extras (id INTEGER)")
         }))),
     ];
@@ -79,10 +80,6 @@ pub(super) fn case_an_enum_changes_whatever_snapshot_a_target_starts_from<H: Har
 
         let expected = wait!(h, all.plan_with(h.connect(), &full)).expect("the plan renders");
         let fresh = wait!(h, all.plan(h.connect())).expect("the plan renders");
-        let executions = |steps: &[rupa::migrate::Step<'_>]| -> Vec<_> {
-            steps.iter().map(|step| step.execution.clone()).collect()
-        };
-
         assert_eq!(fresh.warnings, []);
         assert_eq!(
             executions(&fresh.steps[1..]),

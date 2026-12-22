@@ -1,10 +1,10 @@
 use enumset::EnumSet;
-use rupa::migrate::{MigrationKind, Plan, Planned, PlannedMigration, RevertTarget};
+use rupa::migrate::{Plan, Planned, PlannedMigration, RevertTarget};
 use rupa::prelude::*;
 use rupa::sql::SchemaError;
 use rupa::{DialectId, insert, select};
 
-use super::support::{dialect, planned, replay, schema_refusal, version};
+use super::support::{dialect, planned, planned_snapshot, replay, schema_refusal, version};
 use super::{Harness, Inspect as _, Revert as _, Session, catalog, read_schema};
 use crate::migrations::fixture::read::describe;
 use crate::migrations::fixture::{
@@ -200,11 +200,8 @@ pub(super) fn case_an_enum_is_known_however_the_target_got_there<H: Harness>(h: 
         create_drafts,
         rename_late,
     ]);
-    let mut metadata = *planned::<H>("5");
-
-    metadata.kind = MigrationKind::Snapshot;
     entries.push(Planned(Plans(
-        Box::leak(Box::new(metadata)),
+        planned_snapshot::<H>("5"),
         create_work_as_moved,
     )));
 

@@ -3,9 +3,10 @@
 
 use rupa_core::{SqlType, Value};
 
+use crate::protocol::SqlState;
 use crate::protocol::engines::mysql::sync::relabel;
 use crate::protocol::engines::mysql::{Owner, State, enums};
-use crate::protocol::{SqlState, sync::Io};
+use crate::protocol::sync::Io;
 use crate::{EnumChange, EnumColumn, EnumColumnError, EnumColumnKind, Error, StateError};
 
 /// The table the server reports, whose column `state` lists `new`.

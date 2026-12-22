@@ -1,6 +1,6 @@
 use rupa::migrate::{
-    ApplyOptions, Blocker, Engine, Error, Init, Order, Planned, Policy, RunError, ValidationError,
-    Version, VersionScheme,
+    ApplyOptions, Blocker, Engine, Error, Init, MigrationKind, Order, Planned, Policy, RunError,
+    ValidationError, Version, VersionScheme,
 };
 use rupa::sql::{RenderError, SchemaError};
 use rupa::{Dialect, DialectId, Execute as _, VarChar, insert};
@@ -131,6 +131,17 @@ pub(super) fn script<H: Harness>(version: &'static str, sql: &'static str) -> Bo
 /// A snapshot script fixture under the session's default policy.
 pub(super) fn snapshot_of<H: Harness>(version: &'static str, sql: &'static str) -> Body {
     snapshot(version, sql, policy::<H>())
+}
+
+/// Planned snapshot metadata under the session's default policy.
+pub(super) fn planned_snapshot<H: Harness>(
+    version: &'static str,
+) -> &'static rupa::migrate::Metadata {
+    let mut metadata = *planned::<H>(version);
+
+    metadata.kind = MigrationKind::Snapshot;
+
+    Box::leak(Box::new(metadata))
 }
 
 /// A reversible script fixture under the session's default policy.
