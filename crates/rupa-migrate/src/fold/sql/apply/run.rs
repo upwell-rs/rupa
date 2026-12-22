@@ -4,8 +4,7 @@ use std::sync::Arc;
 
 use crate::Operation;
 use crate::fold::refusal::Refusal;
-use crate::fold::sql::change::{Called, Change};
-use crate::fold::sql::mask::Quoted;
+use crate::fold::sql::change::Change;
 use crate::fold::sql::{Extent, Script, Scripts};
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldError, FoldErrorKind, Mode, SqlStatement};
@@ -131,18 +130,10 @@ impl<M: Clone> Context<M> {
             };
 
             taken.map_err(|kind| {
-                let quoted = match statement.change {
-                    Ok(_) => Quoted::Masked,
-                    Err(_) => Quoted::Cut,
-                };
+                let shown = SqlStatement::new(sql, statement.line, statement.range.clone());
 
                 Refusal {
-                    statement: Some(SqlStatement::new(
-                        sql,
-                        statement.line,
-                        statement.range.clone(),
-                        quoted,
-                    )),
+                    statement: Some(shown),
                     kind: Box::new(kind),
                 }
             })?;
@@ -182,8 +173,15 @@ impl<M: Clone> Context<M> {
     fn change(&mut self, by: &M, change: &Change) -> Result<(), FoldErrorKind<M>> {
         match change {
             Change::Nothing => Ok(()),
-            Change::Calls => {
-                if self.mode == Mode::Check {
+            Change::Query(called) => {
+                if self.may_change(called) {
+                    self.unreadable()?;
+                }
+
+                Ok(())
+            }
+            Change::Data(called) => {
+                if self.mode == Mode::Check && self.may_change(called) {
                     self.uncertain();
                 }
 
@@ -207,7 +205,7 @@ impl<M: Clone> Context<M> {
             Change::DropTypes(dropped) => self.sql_drop_types(by, dropped),
             Change::Comment { on, text } => self.sql_comment(on, text.as_deref()),
             Change::CreateAside { name, called } => {
-                if *called == Called::Unknown {
+                if self.may_change(called) {
                     self.unreadable()?;
                 }
 

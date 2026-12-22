@@ -1888,8 +1888,8 @@ changed is unknown from there on.
 | `CREATE`, `ALTER`, `DROP` and renames of tables, their columns, constraints and indexes, and of enum, composite, range and domain types; `COMMENT ON` those | the change it makes |
 | views, materialized views, sequences, temporary relations, and indexes on them | names taken, also through renames and by the sequences of `serial` and identity columns; what else they are isn't kept |
 | `DROP .. CASCADE` | what goes along: computed columns, columns of a dropped type, foreign keys resting on a dropped key or unique index |
-| functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of built-in functions, `EXPLAIN` without `ANALYZE` | nothing changes |
-| `DO`, `CALL`, `SELECT` of other functions, also to fill a temporary table or a materialized view, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names or calls a function of, of one of two keys a foreign key may rest on, or of an extension, a language or an access method, an unnamed index on `OVERLAPS` or `IS NORMALIZED`, anything rupa doesn't know | unknown from there on |
+| functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of PostgreSQL's own functions, also to fill a temporary table or a materialized view, `EXPLAIN` without `ANALYZE` | nothing changes |
+| `DO`, `CALL`, `SELECT` of other functions, of one SQL made with the name of a built-in one, and of those that run SQL, such as `query_to_xml`, also to fill a temporary table or a materialized view, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names or calls a function of, of one of two keys a foreign key may rest on, or of an extension, a language or an access method, an unnamed index on `OVERLAPS` or `IS NORMALIZED`, anything rupa doesn't know | unknown from there on |
 | a data change that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
 | `EXPLAIN ANALYZE` | what the statement after it is read as, since that runs |
 | a changed `search_path`, `SET LOCAL SCHEMA` or role | unknown for the rest of the migration |
@@ -1904,7 +1904,10 @@ changed is unknown from there on.
 
 `Folder` builds a `DatabaseSchema` from the same migrations without a database,
 so it can't be uncertain: SQL it can't read is a `FoldError` with the file, the
-line and the statement. There `public.t` is `t`, as with PostgreSQL's own search
+line and the statement. Of the statement the error's `Display` and `Debug` show
+what comes before the first literal, since that may be a secret, and `***` for
+the rest. If quotes don't match up or touch other text somewhere in the script,
+they show only `***`. There `public.t` is `t`, as with PostgreSQL's own search
 path, and `--` lines become the `docs` of a table, a column or a type:
 
 ```sql

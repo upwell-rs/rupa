@@ -198,7 +198,7 @@ impl Cursor<'_> {
             return self.create_schema();
         }
 
-        if self.eat(&["FUNCTION"]) {
+        if self.eat_any(&["FUNCTION", "AGGREGATE"]) {
             return self.create_function();
         }
 

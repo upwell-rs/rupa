@@ -16,6 +16,13 @@ fn stats_index() -> Index {
     )
 }
 
+/// Checks that a check of `sql`, a script for each migration, refuses nothing.
+fn assert_unrefused(sql: &[&'static str]) {
+    if let Err(refused) = check(&scripts(sql)) {
+        panic!("{sql:?}: {refused:?}");
+    }
+}
+
 #[test]
 fn what_the_database_may_run_is_neither_refused_nor_warned_of() {
     for sql in [
@@ -117,9 +124,7 @@ fn what_an_unknown_name_may_have_become_isnt_gone() {
              ALTER TABLE t ADD CONSTRAINT x_fk FOREIGN KEY (x) REFERENCES t (id)",
         ],
     ] {
-        if let Err(refused) = check(&scripts(&sql)) {
-            panic!("{sql:?}: {refused:?}");
-        }
+        assert_unrefused(&sql);
     }
 }
 
@@ -156,10 +161,12 @@ fn what_the_database_may_skip_isnt_refused() {
             "ALTER TYPE e ADD VALUE IF NOT EXISTS 'c' BEFORE 'a'",
             "ALTER TYPE e RENAME VALUE 'c' TO 'd'",
         ),
+        (
+            "ALTER TYPE unknown ADD VALUE IF NOT EXISTS 'c' BEFORE 'a'",
+            "ALTER TYPE unknown RENAME VALUE 'c' TO 'd'",
+        ),
     ] {
-        if let Err(refused) = check(&scripts(&[gone, sql, later])) {
-            panic!("{sql}: {refused:?}");
-        }
+        assert_unrefused(&[gone, sql, later]);
     }
 }
 
@@ -190,9 +197,7 @@ fn a_view_takes_the_name_of_what_may_be_gone() {
             index,
         ),
     ] {
-        if let Err(refused) = check(&scripts(&[known, dropped, later])) {
-            panic!("{later}: {refused:?}");
-        }
+        assert_unrefused(&[known, dropped, later]);
     }
 }
 
@@ -205,13 +210,7 @@ fn a_cascade_may_take_what_calls_a_function() {
         "CREATE TABLE r (a int);
          CREATE TABLE t (a int, b int GENERATED ALWAYS AS (g(NULL)) STORED)",
     ] {
-        let checked = check(&scripts(&[
-            known,
-            "DROP TABLE r CASCADE",
-            "ALTER TABLE t ADD b int",
-        ]));
-
-        assert!(checked.is_ok(), "{known}: {checked:?}");
+        assert_unrefused(&[known, "DROP TABLE r CASCADE", "ALTER TABLE t ADD b int"]);
     }
 
     for (known, dropped, later) in [
@@ -227,9 +226,7 @@ fn a_cascade_may_take_what_calls_a_function() {
             "ALTER TABLE t ADD b int",
         ),
     ] {
-        let checked = check(&scripts(&[known, dropped, later]));
-
-        assert!(checked.is_ok(), "{known}: {checked:?}");
+        assert_unrefused(&[known, dropped, later]);
     }
 
     let certain = check(&scripts(&[
@@ -242,4 +239,60 @@ fn a_cascade_may_take_what_calls_a_function() {
         matches!(certain, Err(FoldErrorKind::Exists { by: 1, .. })),
         "{certain:?}"
     );
+}
+
+#[test]
+fn a_view_takes_the_name_however_its_schema_is_written() {
+    let unqualified = "CREATE VIEW v AS SELECT 1 AS a; ALTER TABLE public.v RENAME a TO b;
+         DROP VIEW v; CREATE VIEW v AS SELECT 1 AS a; ALTER TABLE public.v RENAME a TO b";
+    let qualified = "CREATE VIEW public.v AS SELECT 1 AS a; ALTER TABLE v RENAME a TO b;
+         DROP VIEW public.v; CREATE VIEW public.v AS SELECT 1 AS a; ALTER TABLE v RENAME a TO b";
+
+    for (known, dropped, later) in [
+        (
+            "CREATE TABLE public.v (a int)",
+            "DO $$ BEGIN DROP TABLE v; END $$",
+            unqualified,
+        ),
+        (
+            "CREATE TABLE v (a int)",
+            "DO $$ BEGIN DROP TABLE v; END $$",
+            qualified,
+        ),
+        (
+            "CREATE TYPE v AS (a int)",
+            "DO $$ BEGIN DROP TYPE v; END $$",
+            unqualified,
+        ),
+    ] {
+        assert_unrefused(&[known, dropped, later]);
+    }
+
+    let index = check(&scripts(&[
+        "CREATE TABLE public.t (a int); CREATE INDEX v ON public.t (a)",
+        "DO $$ BEGIN DROP INDEX v; END $$",
+        "CREATE VIEW v AS SELECT 1 AS a",
+    ]))
+    .unwrap_or_else(|error| panic!("{error:?}"));
+
+    assert!(index.tables[0].indexes.is_empty());
+}
+
+#[test]
+fn a_label_isnt_added_to_a_type_that_is_gone() {
+    for gone in ["DROP TYPE mood", "ALTER TYPE mood RENAME TO state"] {
+        let checked = check(&[
+            Plan::new().sql("CREATE TYPE mood AS ENUM ('a')"),
+            Plan::new().sql(gone),
+            Plan::new().sql("ALTER TYPE mood ADD VALUE IF NOT EXISTS 'x'"),
+        ]);
+
+        assert!(
+            matches!(
+                checked,
+                Err(FoldErrorKind::Dropped { .. } | FoldErrorKind::Renamed { .. })
+            ),
+            "{gone}: {checked:?}"
+        );
+    }
 }

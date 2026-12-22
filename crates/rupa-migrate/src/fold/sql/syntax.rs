@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use sqlparser::tokenizer::TokenizerError;
 
-use super::mask::{Quoted, masked};
+use super::mask::masked;
 use crate::fold::SqlStatement;
 
 /// SQL that isn't made of words, numbers and strings the engine knows.
@@ -42,11 +42,11 @@ impl SyntaxError {
 impl SqlStatement {
     /// The statement at `range` of `script`, which starts on the line `line`,
     /// from 0.
-    pub(super) fn new(script: &str, line: usize, range: Range<usize>, quoted: Quoted) -> Self {
+    pub(super) fn new(script: &str, line: usize, range: Range<usize>) -> Self {
         Self {
             line: u32::try_from(line).unwrap_or(u32::MAX).saturating_add(1),
             text: script[range.clone()].trim_end().to_owned(),
-            shown: masked(script, range, quoted),
+            shown: masked(script, range),
         }
     }
 
@@ -61,6 +61,6 @@ impl SqlStatement {
         let end = start + rest.len();
         let start = end - rest.trim_start().len();
 
-        Self::new(script, line, start..end, Quoted::Cut)
+        Self::new(script, line, start..end)
     }
 }

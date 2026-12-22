@@ -4,7 +4,7 @@ use std::error::Error as StdError;
 
 use sqlparser::tokenizer::TokenizerError;
 
-use super::{fold, refusal};
+use super::{assert_unreadable, fold, refusal};
 use crate::fold::tests::OPAQUE;
 use crate::{Engine, FoldErrorKind, Folder, Plan, ScriptError, SyntaxError};
 
@@ -146,10 +146,7 @@ fn a_drop_that_cascades_to_what_is_known_cant_be_read() {
                  CREATE TABLE app.t (a int DEFAULT f())";
 
     for drop in ["DROP FUNCTION f() CASCADE", "DROP SCHEMA app CASCADE"] {
-        assert!(
-            matches!(*refusal(&[table, drop]).kind, FoldErrorKind::Unreadable),
-            "{drop}"
-        );
+        assert_unreadable(&[table, drop]);
     }
 
     for drop in ["DROP FUNCTION g() CASCADE", "DROP SCHEMA other CASCADE"] {
@@ -159,8 +156,5 @@ fn a_drop_that_cascades_to_what_is_known_cant_be_read() {
 
 #[test]
 fn an_opaque_body_cant_be_read() {
-    assert!(matches!(
-        *refusal(&[OPAQUE]).kind,
-        FoldErrorKind::Unreadable
-    ));
+    assert_unreadable(&[OPAQUE]);
 }

@@ -1,7 +1,7 @@
 //! What dropping something with `CASCADE` reaches.
 
-use super::{fold, folded, refusal, table};
-use crate::{Engine, FoldErrorKind, Folder, Plan};
+use super::{assert_unreadable, fold, folded, refusal, table};
+use crate::{Engine, Folder, Plan};
 use rupa_core::schema::{ColumnDef, ColumnDefault, ColumnType, Table};
 
 #[test]
@@ -54,12 +54,7 @@ fn what_names_something_that_goes_cant_be_followed() {
         "CREATE TABLE a (id serial); CREATE TABLE b (n int DEFAULT nextval('a_id_seq'));
          ALTER TABLE a DROP id CASCADE",
     ] {
-        let refused = refusal(&[script]);
-
-        assert!(
-            matches!(*refused.kind, FoldErrorKind::Unreadable),
-            "{script}: {refused:?}"
-        );
+        assert_unreadable(&[script]);
     }
 }
 
@@ -129,13 +124,15 @@ fn what_calls_a_function_that_goes_cant_be_followed() {
             "CREATE FUNCTION g() {function}; CREATE FUNCTION f(a text, b int DEFAULT g())
             {function}; {calls}; DROP FUNCTION g() CASCADE"
         ),
+        format!(
+            "CREATE SEQUENCE s; CREATE FUNCTION f(a text, b bigint DEFAULT nextval('\"public\".S'))
+            {function}; {calls}; DROP SEQUENCE s CASCADE"
+        ),
+        "CREATE SEQUENCE \"S\"; CREATE FUNCTION f() RETURNS bigint RETURN nextval('\"S\"');
+            CREATE TABLE t (a bigint DEFAULT f()); DROP SEQUENCE \"S\" CASCADE"
+            .to_owned(),
     ] {
-        let refused = refusal(&[&script]);
-
-        assert!(
-            matches!(*refused.kind, FoldErrorKind::Unreadable),
-            "{script}: {refused:?}"
-        );
+        assert_unreadable(&[&script]);
     }
 }
 
@@ -148,12 +145,7 @@ fn what_is_of_the_row_type_of_a_table_that_goes_cant_be_followed() {
         "b oid DEFAULT 'r'::regclass",
     ] {
         let script = format!("CREATE TABLE r (a int); CREATE TABLE t (a int, {column})");
-        let refused = refusal(&[&script, "DROP TABLE r CASCADE"]);
-
-        assert!(
-            matches!(*refused.kind, FoldErrorKind::Unreadable),
-            "{column}: {refused:?}"
-        );
+        assert_unreadable(&[&script, "DROP TABLE r CASCADE"]);
     }
 }
 
@@ -172,7 +164,11 @@ fn a_function_that_isnt_called_or_stays_is_no_obstacle() {
          DROP TABLE r CASCADE;
          DROP VIEW v CASCADE;
          CREATE TYPE other AS (a int);
-         DROP TYPE other CASCADE;",
+         DROP TYPE other CASCADE;
+         CREATE SEQUENCE s;
+         CREATE FUNCTION body() RETURNS bigint AS 'SELECT nextval(''s'')' LANGUAGE sql;
+         ALTER TABLE t ALTER n SET DEFAULT body();
+         DROP SEQUENCE s CASCADE;",
     );
 
     assert_eq!(table(&schema, "t").columns.len(), 5);

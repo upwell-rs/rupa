@@ -16,7 +16,7 @@ mod redacted;
 mod refused;
 mod statements;
 
-use crate::{DatabaseSchema, DatabaseTable, Engine, FoldError, Folder};
+use crate::{DatabaseSchema, DatabaseTable, Engine, FoldError, FoldErrorKind, Folder};
 
 /// Folds `scripts`, each named by its position.
 fn fold(scripts: &[&str]) -> Result<DatabaseSchema, FoldError> {
@@ -37,6 +37,16 @@ fn folded(script: &str) -> DatabaseSchema {
 /// Why `scripts` don't fold.
 fn refusal(scripts: &[&str]) -> FoldError {
     fold(scripts).expect_err("the scripts don't fold")
+}
+
+/// Checks that `scripts` don't fold since rupa can't read what they change.
+fn assert_unreadable(scripts: &[&str]) {
+    let refused = refusal(scripts);
+
+    assert!(
+        matches!(*refused.kind, FoldErrorKind::Unreadable),
+        "{scripts:?}: {refused:?}"
+    );
 }
 
 /// Table `name` of `schema`.

@@ -82,7 +82,8 @@ impl Reader {
             .filter(|own| own.name == former.name)
             .map(|own| Function {
                 name: former.now.clone(),
-                ..own.clone()
+                names: own.names.clone(),
+                copied: own.copied,
             })
             .collect();
 

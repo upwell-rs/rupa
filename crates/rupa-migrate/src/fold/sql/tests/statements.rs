@@ -2,7 +2,7 @@
 
 use super::folded;
 use crate::Engine;
-use crate::fold::sql::change::Change;
+use crate::fold::sql::change::{Called, Change};
 use crate::fold::sql::{Extent, Script};
 
 /// What becomes of a statement.
@@ -39,8 +39,9 @@ fn reading(sql: &str) -> Reading {
 
     match statement.change.as_ref().expect("the statement splits") {
         Change::Nothing => Reading::Skipped,
-        Change::Calls => Reading::Calls,
-        Change::Unreadable => Reading::Unreadable,
+        Change::Query(Called::BuiltIn(_)) | Change::Data(Called::BuiltIn(_)) => Reading::Skipped,
+        Change::Data(Called::Unknown) => Reading::Calls,
+        Change::Query(Called::Unknown) | Change::Unreadable => Reading::Unreadable,
         Change::SearchPath => Reading::SearchPath,
         Change::CreateAside { .. }
         | Change::DropAsides(_)

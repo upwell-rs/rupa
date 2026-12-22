@@ -14,8 +14,10 @@ pub(super) const NOT_NULL: &str = "not_null";
 pub(in crate::fold) enum Change {
     /// Nothing the schema so far holds.
     Nothing,
-    /// Rows, through a function that may change a schema too.
-    Calls,
+    /// Runs a query, which changes only what the functions it calls do.
+    Query(Called),
+    /// Changes rows, and what the functions it calls do.
+    Data(Called),
     /// It can't be read, so it may change anything.
     Unreadable,
     /// It may change what names without a schema stand for until the
@@ -68,13 +70,20 @@ pub(in crate::fold) enum Change {
     CreateSchema,
 }
 
-/// What the functions a query calls may do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a query calls.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fold) enum Called {
-    /// None of them changes a schema.
-    Harmless,
-    /// One of them may.
+    /// Only what has the name of one of PostgreSQL's own functions that change
+    /// no schema.
+    BuiltIn(Vec<&'static str>),
+    /// Something else too, which may change one.
     Unknown,
+}
+
+impl Called {
+    pub(super) const fn nothing() -> Self {
+        Self::BuiltIn(Vec::new())
+    }
 }
 
 /// Names to drop.

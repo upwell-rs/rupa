@@ -304,4 +304,8 @@ impl<M> TypeState<M> {
     pub(super) fn name(&self) -> Name<'_> {
         self.ty.ty()
     }
+
+    pub(super) const fn is_composite(&self) -> bool {
+        matches!(self.body, TypeBody::Composite(_))
+    }
 }

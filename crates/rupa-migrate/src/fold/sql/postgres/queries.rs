@@ -3,6 +3,7 @@
 
 use sqlparser::tokenizer::Token;
 
+use super::built_in::built_in;
 use super::programs::Lifetime;
 use crate::fold::sql::asides::TEMPORARY;
 use crate::fold::sql::change::{Called, Change};
@@ -11,50 +12,8 @@ use crate::fold::sql::cursor::{Cursor, Read, Unread};
 /// The schema of PostgreSQL's own functions.
 const CATALOG: &str = "pg_catalog";
 
-/// The functions a migration's queries call that change no schema.
-const HARMLESS: [&str; 38] = [
-    "setval",
-    "nextval",
-    "currval",
-    "lastval",
-    "pg_get_serial_sequence",
-    "coalesce",
-    "nullif",
-    "greatest",
-    "least",
-    "max",
-    "min",
-    "count",
-    "sum",
-    "avg",
-    "now",
-    "lower",
-    "upper",
-    "length",
-    "concat",
-    "format",
-    "cast",
-    "extract",
-    "row",
-    "exists",
-    "in",
-    "any",
-    "all",
-    "some",
-    "array",
-    "over",
-    "filter",
-    "values",
-    "to_char",
-    "to_regclass",
-    "date_trunc",
-    "generate_series",
-    "gen_random_uuid",
-    "current_setting",
-];
-
 /// The keywords parentheses follow without a call.
-const KEYWORDS: [&str; 33] = [
+const KEYWORDS: [&str; 35] = [
     "AS",
     "FROM",
     "WHERE",
@@ -88,6 +47,8 @@ const KEYWORDS: [&str; 33] = [
     "RETURNING",
     "ONLY",
     "INTO",
+    "GROUP",
+    "TO",
 ];
 
 /// How a change of rows starts.
@@ -96,10 +57,7 @@ const DATA: [&str; 4] = ["INSERT", "UPDATE", "DELETE", "MERGE"];
 /// Whether `name`, which parentheses follow, is a keyword or a function that
 /// changes no schema.
 pub(in crate::fold::sql) fn is_known_call(name: &str) -> bool {
-    HARMLESS
-        .iter()
-        .chain(&KEYWORDS)
-        .any(|own| own.eq_ignore_ascii_case(name))
+    built_in(name).is_some() || KEYWORDS.iter().any(|own| own.eq_ignore_ascii_case(name))
 }
 
 impl Cursor<'_> {
@@ -112,10 +70,7 @@ impl Cursor<'_> {
             if self.is_any(&DATA) {
                 self.target().ok_or(Unread)?;
 
-                return Ok(match called {
-                    Called::Harmless => Change::Nothing,
-                    Called::Unknown => Change::Calls,
-                });
+                return Ok(Change::Data(called));
             }
 
             self.skip_item()?;
@@ -129,10 +84,7 @@ impl Cursor<'_> {
             self.skip_item()?;
         }
 
-        match called {
-            Called::Harmless => Ok(Change::Nothing),
-            Called::Unknown => Err(Unread),
-        }
+        Ok(Change::Query(called))
     }
 
     /// Whether a query or a change of rows comes next.
@@ -170,7 +122,7 @@ impl Cursor<'_> {
     /// `WITH NO DATA`.
     pub(super) fn called_after_as(mut self) -> Read<Called> {
         if self.ends(&["WITH", "NO", "DATA"]) {
-            return Ok(Called::Harmless);
+            return Ok(Called::nothing());
         }
 
         while !self.is_done() {
@@ -185,13 +137,14 @@ impl Cursor<'_> {
             self.skip_item()?;
         }
 
-        Ok(Called::Harmless)
+        Ok(Called::nothing())
     }
 
     /// What the query or change of rows up to the end calls. One that changes
     /// PostgreSQL's own catalog changes the schema itself, and isn't read.
     fn called(self) -> Read<Called> {
-        let mut called = Called::Harmless;
+        let mut names = Vec::new();
+        let mut unknown = false;
 
         for at in self.at..self.end {
             let here = Self { at, ..self };
@@ -202,12 +155,20 @@ impl Cursor<'_> {
                 return Err(Unread);
             }
 
-            if here.ahead(1) == Some(&Token::LParen) && !here.is_harmless() {
-                called = Called::Unknown;
+            if here.ahead(1) == Some(&Token::LParen) && here.is_call() {
+                match here.listed() {
+                    Some(name) if names.contains(&name) => {}
+                    Some(name) => names.push(name),
+                    None => unknown = true,
+                }
             }
         }
 
-        Ok(called)
+        Ok(if unknown {
+            Called::Unknown
+        } else {
+            Called::BuiltIn(names)
+        })
     }
 
     /// The token `count` tokens before this one.
@@ -242,38 +203,66 @@ impl Cursor<'_> {
         })
     }
 
-    /// Whether the token here, which parentheses follow, isn't the name of a
-    /// function that may change a schema.
-    fn is_harmless(&self) -> bool {
-        if !matches!(self.peek(), Some(Token::Word(_))) {
-            return true;
-        }
-
+    /// The name here from its schema on, if it is written with one.
+    fn named(&self) -> Self {
         let mut first = *self;
 
         while first.back(1) == Some(&Token::Period) && first.at > 1 {
             first.at -= 2;
         }
 
+        first
+    }
+
+    /// Whether the token here, which parentheses follow, is the name of a
+    /// function, and not a keyword, a type, or a relation with its columns.
+    fn is_call(&self) -> bool {
+        let first = self.named();
         let before = first.at.checked_sub(1).map(|at| Self { at, ..*self });
         let follows = |words: &[&str]| before.is_some_and(|own| own.is_any(words));
+        let in_with = follows(&["WITH", "RECURSIVE"]) || first.back(1) == Some(&Token::Comma);
 
-        if first.back(1) == Some(&Token::DoubleColon)
-            || follows(&["AS", "INTO"])
-            || (follows(&["WITH", "RECURSIVE"]) || first.back(1) == Some(&Token::Comma))
-                && self.is_common_table()
-        {
-            return true;
+        matches!(self.peek(), Some(Token::Word(_)))
+            && first.back(1) != Some(&Token::DoubleColon)
+            && !follows(&["AS", "INTO"])
+            && !(in_with && self.is_common_table())
+            && !(first.at == self.at && self.is_any(&KEYWORDS))
+            && !first.is_alias()
+    }
+
+    /// Whether what is here is the alias of the function or query whose
+    /// parentheses end before it. After those of `DISTINCT ON` comes a value.
+    fn is_alias(&self) -> bool {
+        let mut depth = 0_usize;
+
+        if self.back(1) != Some(&Token::RParen) {
+            return false;
         }
 
-        if first.at == self.at {
-            return self.is_any(&HARMLESS) || self.is_any(&KEYWORDS);
-        }
+        let open = (0..self.at).rev().find(|&at| {
+            match self.statement.tokens[at].token {
+                Token::RParen => depth += 1,
+                Token::LParen => depth -= 1,
+                _ => {}
+            }
 
-        first
-            .dotted()
-            .is_ok_and(|parts| matches!(parts.as_slice(), [schema, _] if schema == CATALOG))
-            && self.is_any(&HARMLESS)
+            depth == 0
+        });
+        let before = open.and_then(|at| at.checked_sub(1));
+
+        !before.is_some_and(|at| Self { at, ..*self }.is(&["ON"]))
+    }
+
+    /// The function of PostgreSQL's own that the name here is, if it is one
+    /// that changes no schema.
+    fn listed(&self) -> Option<&'static str> {
+        let mut first = self.named();
+        let own = first.at == self.at
+            || first
+                .dotted()
+                .is_ok_and(|parts| matches!(parts.as_slice(), [schema, _] if schema == CATALOG));
+
+        built_in(self.word_ahead(0).filter(|_| own)?)
     }
 
     /// Whether `name (columns) AS (query)` comes next.

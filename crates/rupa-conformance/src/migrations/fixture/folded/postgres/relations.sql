@@ -68,3 +68,12 @@ ALTER SEQUENCE IF EXISTS missing RENAME TO links_code_idx;
 CREATE INDEX ON links (code);
 DROP TABLE by_kind;
 CREATE TABLE by_kind_id_seq (id int);
+-- next
+CREATE TYPE plan AS (a int);
+CREATE TYPE points_n_idx AS (a int);
+CREATE TYPE plans_id_seq AS (a int);
+CREATE TABLE IF NOT EXISTS plan (x int);
+CREATE INDEX IF NOT EXISTS plan ON points (n);
+CREATE SEQUENCE IF NOT EXISTS plan;
+CREATE INDEX ON points (n);
+CREATE TABLE plans (id serial);

@@ -3,7 +3,7 @@
 use super::columns::apply_edit;
 use crate::Supplied;
 use crate::fold::names::{Name, Space};
-use crate::fold::parts::{KeyKind, Made};
+use crate::fold::parts::{KeyKind, Made, TableState};
 use crate::fold::sql::change::{
     AlterTable, ColumnEdit, Drop, NewColumn, NewKey, NewName, NewTable, TableEdit,
 };
@@ -92,18 +92,19 @@ impl<M: Clone> Context<M> {
             if dropped.if_exists && self.find_table(name).is_none() {
                 self.touch(name);
 
-                if self.mode == Mode::Check {
+                if self.mode == Mode::Check && dropped.drops == Drops::Cascade {
                     gone.push(name.name.to_owned());
                 }
             } else {
-                if dropped.drops == Drops::Cascade
-                    && let Some(at) = self.find_table(name)
-                {
-                    sequences.extend(self.tables[at].sequences().map(str::to_owned));
+                if dropped.drops == Drops::Cascade {
+                    let table = self.find_table(name).map(|at| &self.tables[at]);
+                    let owned = table.into_iter().flat_map(TableState::sequences);
+
+                    sequences.extend(owned.map(str::to_owned));
+                    gone.push(name.name.to_owned());
                 }
 
                 self.drop_table(by, name)?;
-                gone.push(name.name.to_owned());
             }
         }
 

@@ -34,14 +34,16 @@ pub(in crate::fold::sql) fn mentions(text: &str, name: &str, strings: Strings) -
     tokens.iter().enumerate().any(|(at, token)| {
         if token.kind() == TokenKind::StringLiteral {
             return (strings == Strings::All || cast(at))
-                && token
-                    .text()
-                    .split(['\'', '"', '.'])
-                    .any(|part| part.trim().eq_ignore_ascii_case(name));
+                && parts(token.text()).any(|part| part.eq_ignore_ascii_case(name));
         }
 
         !is_column(&tokens, at) && expression::name(token).is_some_and(|own| own == name)
     })
+}
+
+/// The parts of the name a string may hold, as in `'app."Users"'`.
+pub(in crate::fold::sql) fn parts(text: &str) -> impl Iterator<Item = &str> {
+    text.split(['\'', '"', '.']).map(str::trim)
 }
 
 /// The names in the PostgreSQL expression `text` that parentheses follow,

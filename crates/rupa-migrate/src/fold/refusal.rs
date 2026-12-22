@@ -6,8 +6,9 @@ use std::fmt;
 use super::FoldErrorKind;
 
 /// A statement of SQL that can't be folded. Its `Debug` and the `Display` of
-/// a [`FoldError`](crate::FoldError) show it without its comments and with
-/// its literals masked.
+/// a [`FoldError`](crate::FoldError) show it without its comments and only up
+/// to its first literal, which `***` stands for. If quotes don't match up or
+/// touch other text somewhere in the script, they show only `***`.
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct SqlStatement {

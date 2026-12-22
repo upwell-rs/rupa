@@ -1,6 +1,6 @@
 //! Keys and constraints that statements add, rename and drop.
 
-use super::{fold, folded, refusal, table};
+use super::{assert_unreadable, fold, folded, refusal, table};
 use crate::{DatabaseSchema, FoldErrorKind};
 
 /// How many foreign keys table `name` has.
@@ -113,12 +113,7 @@ fn which_of_two_keys_a_foreign_key_rests_on_isnt_guessed() {
             "ALTER TABLE a DROP CONSTRAINT u CASCADE",
         ),
     ] {
-        let refused = refusal(&[known, "CREATE TABLE b (a int REFERENCES a (id))", drop]);
-
-        assert!(
-            matches!(*refused.kind, FoldErrorKind::Unreadable),
-            "{drop}: {refused:?}"
-        );
+        assert_unreadable(&[known, "CREATE TABLE b (a int REFERENCES a (id))", drop]);
         assert!(fold(&[known, drop]).is_ok(), "{drop}");
     }
 }

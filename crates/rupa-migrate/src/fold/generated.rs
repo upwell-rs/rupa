@@ -174,8 +174,8 @@ impl<M: Clone> super::Context<M> {
     }
 
     /// Whether `name` is a relation in the schema of `beside`: a table, an
-    /// index, the index of a key, the sequence of a column, or something SQL
-    /// made that is no part of what is folded.
+    /// index, the index of a key, the sequence of a column, on PostgreSQL a
+    /// composite type, or something SQL made that is no part of what is folded.
     pub(super) fn relation_taken(&self, beside: Name<'_>, name: &str) -> bool {
         self.tables
             .iter()
@@ -185,6 +185,11 @@ impl<M: Clone> super::Context<M> {
                     || self.index_taken(table, name)
                     || table.sequences().any(|own| own == name)
             })
+            || self
+                .types
+                .iter()
+                .filter(|own| self.engine == Engine::Postgres && own.is_composite())
+                .any(|own| own.ty.name == name && own.ty.schema.as_deref() == beside.schema)
             || self.is_beside(Name { name, ..beside })
     }
 

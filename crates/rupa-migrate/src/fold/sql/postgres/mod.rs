@@ -4,6 +4,7 @@
 //! clauses migrations use, so the clauses are read here.
 
 mod alter;
+mod built_in;
 mod columns;
 mod comment;
 mod data_types;

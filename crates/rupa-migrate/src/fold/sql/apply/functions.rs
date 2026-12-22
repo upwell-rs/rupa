@@ -1,6 +1,7 @@
 //! The functions that go along with something dropped: `CASCADE` takes those
 //! that name it, and then whatever calls them.
 
+use crate::fold::sql::change::Called;
 use crate::fold::sql::mentions::{Strings, calls, mentions};
 use crate::fold::sql::postgres;
 use crate::fold::{Context, FoldErrorKind, Mode};
@@ -74,6 +75,18 @@ impl<M: Clone> Context<M> {
         sequences.extend(self.functions_of(relations));
 
         self.reached(&sequences)
+    }
+
+    /// Whether a query may change the schema through what it calls. One of
+    /// PostgreSQL's own functions may be another that SQL made, if that has
+    /// the same name.
+    pub(super) fn may_change(&self, called: &Called) -> bool {
+        match called {
+            Called::BuiltIn(names) => names
+                .iter()
+                .any(|name| self.reader.functions.iter().any(|own| own.name == *name)),
+            Called::Unknown => true,
+        }
     }
 
     /// Whether an expression calls a function that is only known by its name,

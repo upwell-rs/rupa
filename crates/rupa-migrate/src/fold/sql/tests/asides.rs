@@ -1,7 +1,7 @@
 //! Views, sequences, temporary relations and their indexes: they take part in
 //! statements on tables, and leave the schema as it is.
 
-use super::{columns, fold, folded, refusal, table};
+use super::{assert_unreadable, columns, fold, folded, refusal, table};
 use crate::{DatabaseSchema, Engine, FoldError, FoldErrorKind, Folder, Plan};
 
 /// The names of the indexes of table `name`.
@@ -174,9 +174,7 @@ fn what_is_gone_or_in_another_schema_isnt_taken_for_a_table() {
 
 #[test]
 fn a_table_that_may_be_a_view_isnt_guessed() {
-    let refused = refusal(&["CREATE VIEW v AS SELECT 1; CREATE TABLE IF NOT EXISTS v (id int)"]);
-
-    assert!(matches!(*refused.kind, FoldErrorKind::Unreadable));
+    assert_unreadable(&["CREATE VIEW v AS SELECT 1; CREATE TABLE IF NOT EXISTS v (id int)"]);
 }
 
 #[test]
@@ -214,12 +212,7 @@ fn a_query_that_may_change_the_schema_isnt_passed_over() {
         "CREATE MATERIALIZED VIEW x AS SELECT dt('u')",
         "CREATE MATERIALIZED VIEW x AS SELECT dt('u') WITH DATA",
     ] {
-        let refused = refusal(&["CREATE TABLE u (id int)", script]);
-
-        assert!(
-            matches!(*refused.kind, FoldErrorKind::Unreadable),
-            "{script}: {refused:?}"
-        );
+        assert_unreadable(&["CREATE TABLE u (id int)", script]);
     }
 
     folded(
@@ -266,7 +259,7 @@ fn a_missing_relation_is_renamed_only_if_it_exists() {
 #[test]
 fn what_has_the_name_of_another_relation_isnt_created() {
     let known = "CREATE TABLE t (a serial, b int UNIQUE); CREATE INDEX i ON t (a);
-         CREATE TABLE u (a int);";
+         CREATE TABLE u (a int); CREATE TYPE pair AS (a int); CREATE TYPE mood AS ENUM ('a');";
     let expected = folded(known);
 
     for skipped in [
@@ -277,6 +270,9 @@ fn what_has_the_name_of_another_relation_isnt_created() {
         "CREATE INDEX IF NOT EXISTS u ON t (a)",
         "CREATE INDEX IF NOT EXISTS t_a_seq ON u (a)",
         "CREATE SEQUENCE IF NOT EXISTS t_a_seq; ALTER TABLE t_a_seq OWNER TO postgres",
+        "CREATE TABLE IF NOT EXISTS pair (x int)",
+        "CREATE TABLE IF NOT EXISTS public.pair (x int)",
+        "CREATE INDEX IF NOT EXISTS pair ON t (a)",
     ] {
         assert_eq!(folded(&format!("{known} {skipped}")), expected, "{skipped}");
     }
@@ -289,10 +285,81 @@ fn what_has_the_name_of_another_relation_isnt_created() {
          CREATE INDEX IF NOT EXISTS i ON t_a_seq (x);",
     );
 
-    let refused = refusal(&[
+    let schema = folded(&format!(
+        "{known} CREATE TABLE IF NOT EXISTS mood (x int);
+         CREATE TABLE IF NOT EXISTS app.pair (x int);"
+    ));
+
+    assert_eq!(schema.tables.len(), 4);
+
+    assert_unreadable(&[
         "CREATE MATERIALIZED VIEW m AS SELECT 1 AS a; CREATE INDEX i ON m (a);
          CREATE TABLE t (a int); CREATE INDEX IF NOT EXISTS i ON t (a)",
     ]);
+}
 
-    assert!(matches!(*refused.kind, FoldErrorKind::Unreadable));
+#[test]
+fn a_generated_name_steps_past_a_composite_type() {
+    let schema = folded(
+        "CREATE TYPE t_a_idx AS (a int); CREATE TYPE t_b_idx AS ENUM ('x');
+         CREATE TABLE t (a int, b int); CREATE INDEX ON t (a); CREATE INDEX ON t (b);",
+    );
+
+    assert_eq!(indexes(&schema, "t"), ["t_a_idx1", "t_b_idx"]);
+}
+
+#[test]
+fn a_query_of_built_in_functions_changes_nothing() {
+    let known = "CREATE TABLE t (id int, name text, n numeric, at timestamptz, doc jsonb)";
+
+    for query in [
+        "SELECT date_part('year', at) AS y, round(avg(n), 2) AS r, string_agg(name, ',') AS x
+         FROM t GROUP BY 1",
+        "SELECT id, row_number() OVER (ORDER BY id) AS r FROM t",
+        "SELECT to_tsvector('english', name) AS v FROM t",
+        "SELECT id, trim(name) AS n FROM t",
+        "SELECT name, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) FROM t
+         GROUP BY ROLLUP (name), GROUPING SETS ((name), ()), CUBE (name)",
+        "SELECT value, k.key FROM t, jsonb_array_elements(doc) e(value), jsonb_each(doc) AS k",
+        "SELECT x::character varying(3), pg_catalog.SUBSTRING(x, 1) FROM (VALUES ('a')) y(x)",
+    ] {
+        for script in [
+            format!("CREATE MATERIALIZED VIEW s AS {query}"),
+            format!("CREATE TEMP TABLE s AS {query}"),
+            query.to_owned(),
+        ] {
+            assert!(fold(&[known, &script]).is_ok(), "{script}");
+        }
+    }
+
+    for query in [
+        "SELECT query_to_xml('DROP TABLE t', true, false, '')",
+        "SELECT app.trim(name) FROM t",
+        "SELECT \"trim\"(name) FROM t",
+        "SELECT DISTINCT ON (id) dt(name) FROM t",
+        "SELECT id FROM t WHERE (id > 0) AND dt(name)",
+    ] {
+        assert_unreadable(&[known, &format!("CREATE MATERIALIZED VIEW s AS {query}")]);
+    }
+}
+
+#[test]
+fn a_function_with_the_name_of_a_built_in_one_may_do_anything() {
+    let body = "LANGUAGE plpgsql AS 'BEGIN DROP TABLE t; RETURN 1; END'";
+
+    for made in [
+        format!("CREATE FUNCTION lower(int) RETURNS int {body}"),
+        format!("CREATE FUNCTION f(int) RETURNS int {body}; ALTER FUNCTION f RENAME TO lower"),
+        "CREATE AGGREGATE lower(int) (SFUNC = f, STYPE = int)".to_owned(),
+    ] {
+        for query in [
+            "SELECT LOWER(1)",
+            "CREATE MATERIALIZED VIEW s AS SELECT upper('a'), lower(1)",
+            "CREATE TEMP TABLE s AS SELECT lower(1)",
+        ] {
+            assert_unreadable(&["CREATE TABLE t (a int)", &made, query]);
+        }
+
+        assert!(fold(&[&made, "SELECT upper('a')"]).is_ok(), "{made}");
+    }
 }

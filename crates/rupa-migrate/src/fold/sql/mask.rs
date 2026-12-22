@@ -2,9 +2,9 @@
 //! comments can hold.
 //!
 //! A quote too many or too few turns literals and the text between them
-//! around. Text that isn't certain to lie outside a literal isn't shown: a
-//! script that can't be read to its end shows nothing, and neither does what
-//! touches a quote where SQL has a space or punctuation.
+//! around. So nothing is shown of a script that can't be read to its end, or
+//! in which a quote touches something where SQL has a space or punctuation.
+//! Of any other a statement is shown up to its first literal.
 
 use std::ops::Range;
 
@@ -16,72 +16,38 @@ const MASK: &str = "***";
 /// The words a literal may follow without a space, as in `N'..'`.
 const PREFIXES: [&str; 3] = ["b", "n", "x"];
 
-/// What becomes of quoted text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Quoted {
-    /// Each literal is masked and the text around it is shown.
-    Masked,
-    /// Nothing from the first quote on is shown, since in text that can't be
-    /// split into words it isn't certain where a literal ends.
-    Cut,
-}
-
-/// The bytes `shown` of the PostgreSQL script `sql` without comments, and with
-/// its literals as `quoted` says. The script is read from its start, so that a
-/// line within a literal is known as one.
-pub(super) fn masked(sql: &str, shown: Range<usize>, quoted: Quoted) -> String {
+/// The bytes `shown` of the PostgreSQL script `sql`, without comments and up to
+/// their first literal. The script is read from its start, so that a line
+/// within a literal is known as one.
+pub(super) fn masked(sql: &str, shown: Range<usize>) -> String {
     let mut text = String::new();
-    let mut previous: Option<Token<'_>> = None;
+    let tokens = Tokens::new(sql, Grammar::Postgres)
+        .map_while(Result::ok)
+        .skip_while(|token| token.range().end <= shown.start)
+        .take_while(|token| token.range().start < shown.end);
 
-    if !is_whole(sql) {
+    if !is_certain(sql) {
         return MASK.to_owned();
     }
 
-    for token in Tokens::new(sql, Grammar::Postgres).map_while(Result::ok) {
+    for token in tokens {
         let range = token.range();
-        let before = previous.replace(token);
 
-        if range.start >= shown.end {
-            break;
-        }
-
-        if before.is_some_and(|before| runs_on(before, token)) {
-            text.push_str(MASK);
-
-            break;
-        }
-
-        if range.end <= shown.start {
-            continue;
-        }
-
-        if before.is_some_and(|before| runs_into(before, token)) {
-            text.truncate(text.trim_end_matches(|c: char| !c.is_whitespace()).len());
-            text.push_str(MASK);
-
-            break;
-        }
-
-        match (token.kind(), quoted) {
-            (TokenKind::StringLiteral | TokenKind::QuotedIdentifier, Quoted::Cut) => {
+        match token.kind() {
+            TokenKind::StringLiteral => {
                 text.push_str(MASK);
 
                 break;
             }
-            (TokenKind::StringLiteral, Quoted::Masked) => {
-                text.push('\'');
-                text.push_str(MASK);
-                text.push('\'');
-            }
-            (TokenKind::QuotedIdentifier, Quoted::Masked) if token.text().contains(['\'', '$']) => {
+            TokenKind::QuotedIdentifier if token.text().contains(['\'', '$']) => {
                 text.push('"');
                 text.push_str(MASK);
                 text.push('"');
             }
-            (TokenKind::Comment, _) if token.text().starts_with("--") => {
+            TokenKind::Comment if token.text().starts_with("--") => {
                 text.truncate(text.trim_end_matches([' ', '\t']).len());
             }
-            (TokenKind::Comment, _) => {
+            TokenKind::Comment => {
                 if !text.ends_with(char::is_whitespace) {
                     text.push(' ');
                 }
@@ -93,26 +59,36 @@ pub(super) fn masked(sql: &str, shown: Range<usize>, quoted: Quoted) -> String {
     text.trim().to_owned()
 }
 
-/// Whether `sql` can be read to its end. If not, a quote may be missing
-/// anywhere before that. A word that ends in a `$` or has two in a row most
-/// likely holds such a quote.
-fn is_whole(sql: &str) -> bool {
+/// Whether it is certain which parts of `sql` are literals: it can be read to
+/// its end, and nowhere in it a quote touches what SQL has a space or
+/// punctuation before. A word that ends in a `$` or has two in a row most
+/// likely holds a quote.
+fn is_certain(sql: &str) -> bool {
+    let mut previous: Option<Token<'_>> = None;
+
     Tokens::new(sql, Grammar::Postgres).all(|token| {
-        token.is_ok_and(|token| match token.kind() {
-            TokenKind::ClientCommand => false,
-            TokenKind::Word => !token.text().ends_with('$') && !token.text().contains("$$"),
-            _ => true,
+        token.is_ok_and(|token| {
+            let readable = match token.kind() {
+                TokenKind::ClientCommand => false,
+                TokenKind::Word => !token.text().ends_with('$') && !token.text().contains("$$"),
+                _ => true,
+            };
+            let touches = previous
+                .replace(token)
+                .is_some_and(|before| runs_on(before, token) || runs_into(before, token));
+
+            readable && !touches
         })
     })
 }
 
 /// Whether `token` goes on right where the quoted text `before` ended, as the
 /// rest of a literal with a quote in it does. `LANGUAGE` may follow the body
-/// of a function.
+/// of a function in dollar quotes.
 fn runs_on(before: Token<'_>, token: Token<'_>) -> bool {
-    is_quoted(before)
-        && (is_quoted(token) || is_word(token))
-        && !token.text().eq_ignore_ascii_case("language")
+    let language = before.text().starts_with('$') && token.text().eq_ignore_ascii_case("language");
+
+    is_quoted(before) && (is_quoted(token) || is_word(token)) && !language
 }
 
 /// Whether the quoted text `token` starts right where the word `before` ended,

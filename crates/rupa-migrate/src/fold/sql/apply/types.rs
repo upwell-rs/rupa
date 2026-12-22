@@ -120,9 +120,10 @@ impl<M: Clone> Context<M> {
         }
     }
 
-    /// Adds a label unless the enum has it. When checking, one that wasn't
-    /// known may have been there. The database then skips the statement
-    /// whatever else is wrong with it, so nothing refuses it.
+    /// Adds a label unless the enum has it, refusing a type that is gone. When
+    /// checking, a label that wasn't known may have been there. The database
+    /// then skips the statement wherever the label was to go, so what else is
+    /// wrong is ignored.
     fn add_missing_label(
         &mut self,
         by: &M,
@@ -131,7 +132,7 @@ impl<M: Clone> Context<M> {
         add: LabelChange<'_>,
     ) -> Result<(), FoldErrorKind<M>> {
         if self
-            .find_type(name)
+            .ty(name)?
             .is_some_and(|at| self.member(at, label).is_some())
         {
             return Ok(());
@@ -247,7 +248,10 @@ impl<M: Clone> Context<M> {
 
             if dropped.if_exists && self.find_type(name).is_none() {
                 self.touch(name);
-                missing.push(name.name.to_owned());
+
+                if dropped.drops == Drops::Cascade {
+                    missing.push(name.name.to_owned());
+                }
             } else {
                 names.push(Qualified::from(name));
             }

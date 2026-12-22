@@ -73,63 +73,6 @@ impl<M: Clone> Context<M> {
         self.reader.asides.has(self.engine, name)
     }
 
-    /// Whether `IF NOT EXISTS` passes over a new relation `name` in the schema
-    /// of `beside`, since another has its name. A view may have gone along with
-    /// something else, so what one passes over can't be read. When checking
-    /// any other may be gone too, so that nothing is passed over for it.
-    pub(super) fn is_passed_over(
-        &mut self,
-        beside: Name<'_>,
-        name: &str,
-    ) -> Result<bool, FoldErrorKind<M>> {
-        if self.is_beside(Name { name, ..beside }) {
-            return self.unreadable().map(|()| true);
-        }
-
-        Ok(self.engine == Engine::Postgres
-            && self.mode == Mode::Fold
-            && self.relation_taken(beside, name))
-    }
-
-    /// Keeps the relation `created`, unless a table certainly has its name:
-    /// then the database made none.
-    pub(super) fn create_aside(&mut self, created: &Qualified) {
-        let name = self.canonical(created.table());
-
-        self.unbury(Scope::Database, name);
-        self.give_up(name);
-
-        if !self.relation_taken(name, name.name) {
-            self.reader.asides.add(name.into(), None);
-        }
-    }
-
-    /// Forgets the table and the index `name` where they aren't certain, since
-    /// a relation that isn't one of them has the name now.
-    fn give_up(&mut self, name: Name<'_>) {
-        let scope = Scope::Indexes("");
-        let index = Name {
-            space: Space::Index,
-            ..name
-        };
-        let epoch = self.epoch;
-
-        if let Some(at) = self.find_table(name)
-            && !self.tables[at].made.certain(epoch)
-        {
-            self.tables.remove(at);
-            self.bury(Scope::Database, name, None);
-        }
-
-        if self
-            .index_made(scope, index, &[])
-            .is_some_and(|made| !made.certain(epoch))
-        {
-            self.forget_index(scope, index);
-            self.bury(scope, index, None);
-        }
-    }
-
     /// Forgets the relation `name`, as it is kept, which is gone or is a
     /// table now.
     pub(in crate::fold) fn forget_aside(&mut self, name: Name<'_>) {

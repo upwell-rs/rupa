@@ -1,7 +1,7 @@
 //! The types, defaults and constraints of columns and domains.
 
-use super::{fold, folded, refusal, table};
-use crate::{DatabaseSchema, DatabaseTypeKind, FoldErrorKind, Supplied};
+use super::{assert_unreadable, fold, folded, table};
+use crate::{DatabaseSchema, DatabaseTypeKind, Supplied};
 
 /// Whether the first domain of `schema` refuses `NULL`.
 fn required(schema: &DatabaseSchema) -> bool {
@@ -118,11 +118,6 @@ fn the_not_null_of_a_domain_goes_by_its_name() {
         "DROP CONSTRAINT d_not_null",
         "RENAME CONSTRAINT d_not_null TO filled",
     ] {
-        let refused = refusal(&[&format!("{unnamed} ALTER DOMAIN d {edit}")]);
-
-        assert!(
-            matches!(*refused.kind, FoldErrorKind::Unreadable),
-            "{refused:?}"
-        );
+        assert_unreadable(&[&format!("{unnamed} ALTER DOMAIN d {edit}")]);
     }
 }
