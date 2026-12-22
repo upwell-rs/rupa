@@ -19,10 +19,12 @@ pub enum Format {
 
 /// What a command found or did.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Report<'c> {
     /// `create` wrote these files.
     Created(Created),
     /// The catalog passes `validate` for the engine, or for every engine.
+    #[non_exhaustive]
     Validated {
         /// The engine, or `None` for every engine.
         engine: Option<Engine>,
