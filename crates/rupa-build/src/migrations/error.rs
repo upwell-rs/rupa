@@ -114,6 +114,10 @@ pub enum Error {
         /// What escaped the closure.
         violation: Violation,
     },
+    /// A schema can't be turned into Rust types.
+    #[cfg(feature = "schema")]
+    #[error(transparent)]
+    Schema(#[from] crate::SchemaError),
 }
 
 /// Code in a Rust migration that depends on something outside its own files.

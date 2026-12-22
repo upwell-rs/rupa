@@ -145,6 +145,39 @@ macro_rules! verify {
     }};
 }
 
+/// Includes the types `rupa-build` generated for a schema in the build
+/// script (`Migrations::from_database(stream, schema).compile()`): one
+/// `#[derive(Entity)]` struct per table, or a `table!` marker for a table
+/// without a primary key of one to four columns.
+///
+/// It reads `OUT_DIR/rupa-schema/<stream>.rs`, so it is used in the crate
+/// whose build script generated it, inside the module that should hold the
+/// types. Rust-analyzer sees them like any other code. The generated code
+/// names `rupa` through this macro, so the application needs no `chrono`,
+/// `uuid`, `bytes` or `serde_json` of its own; a `Decimal<P, S>` column
+/// needs rupa's `decimal` feature.
+///
+/// ```ignore
+/// pub mod schema {
+///     rupa::include_schema!("primary");
+/// }
+/// ```
+#[macro_export]
+macro_rules! include_schema {
+    ($stream:literal) => {
+        #[doc(hidden)]
+        #[allow(unused_imports)]
+        use $crate as __rupa;
+
+        ::std::include!(::std::concat!(
+            ::std::env!("OUT_DIR"),
+            "/rupa-schema/",
+            $stream,
+            ".rs"
+        ));
+    };
+}
+
 pub use rupa_core as core;
 pub use rupa_dsl_std as dsl_std;
 pub use rupa_macros as macros;

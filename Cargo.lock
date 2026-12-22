@@ -2788,6 +2788,7 @@ name = "rupa-build"
 version = "0.1.0-pre.4"
 dependencies = [
  "proc-macro2",
+ "rupa",
  "rupa-migrate",
  "serde",
  "serde-saphyr",

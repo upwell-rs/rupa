@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use rupa_migrate::VersionScheme;
 
+use crate::out;
+
 pub use error::{Error, Violation};
 
 /// Migration directory used when [`Migrations::dir`] is not called, relative to
@@ -98,45 +100,23 @@ impl Migrations {
     /// Failures are also reported as `cargo::error` so Cargo shows the readable
     /// message even when the build script returns the error from `main`.
     pub fn compile(self) -> Result<(), Error> {
-        let result = self.write();
-
-        if let Err(error) = &result {
-            println!("cargo::error={error}");
-        }
-
-        result
+        out::report(|| self.write())
     }
 
     fn write(&self) -> Result<(), Error> {
         let manifest =
             std::env::var_os("CARGO_MANIFEST_DIR").ok_or(Error::Env("CARGO_MANIFEST_DIR"))?;
-        let out = std::env::var_os("OUT_DIR").ok_or(Error::Env("OUT_DIR"))?;
         let dir = Path::new(&manifest).join(&self.dir);
-        let target = Path::new(&out).join(GENERATED_DIR);
-        let file = target.join(format!("{}.rs", self.stream));
 
         println!("cargo::rerun-if-changed={}", dir.display());
 
         let source = self.generate(&dir)?;
 
-        std::fs::create_dir_all(&target).map_err(|source| Error::Io {
-            path: target,
-            source,
-        })?;
-
-        std::fs::write(&file, source).map_err(|source| Error::Io { path: file, source })
+        out::write(GENERATED_DIR, &self.stream, &source)
     }
 
     fn generate(&self, dir: &Path) -> Result<String, Error> {
-        let valid = !self.stream.is_empty()
-            && self
-                .stream
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-
-        if !valid {
-            return Err(Error::Stream(self.stream.clone()));
-        }
+        out::check_stream(&self.stream)?;
 
         let artifacts = discover::discover(dir, self.scheme)?;
 

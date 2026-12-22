@@ -9,6 +9,7 @@ mod frontmatter;
 mod header;
 mod identity;
 mod isolation;
+mod output;
 mod snapshots;
 
 /// Fixture files paired with the error they must produce.
