@@ -1,0 +1,31 @@
+[package]
+name = "rupa-schema-tests"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Entities generated from migrated databases, used against real databases"
+
+[dependencies]
+rupa = { path = "../rupa", features = ["migrations", "sync", "postgres-sync", "mysql"] }
+# For the generator the container tests run on the databases they start.
+rupa-build = { workspace = true, features = ["schema"] }
+# `rupa::migrate::read_schema`: the facade has no feature for it.
+rupa-migrate = { workspace = true, features = ["schema"] }
+postgres.workspace = true
+mysql.workspace = true
+
+[build-dependencies]
+rupa-migrate = { workspace = true, features = ["schema"] }
+rupa = { path = "../rupa", default-features = false, features = ["migrations", "sync", "sqlite"] }
+rupa-build = { workspace = true, features = ["schema"] }
+rupa-schema-tests-migrations = { path = "migrations" }
+
+[dev-dependencies]
+rupa = { path = "../rupa", features = ["sqlite"] }
+syn.workspace = true
+rupa-conformance = { path = "../rupa-conformance" }
+rupa-schema-tests-migrations = { path = "migrations" }
+testcontainers-modules = { workspace = true, features = ["blocking"] }
+trybuild.workspace = true

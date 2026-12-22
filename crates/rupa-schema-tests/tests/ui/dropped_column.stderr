@@ -1,0 +1,21 @@
+error[E0599]: no associated function or constant named `LEGACY` found for struct `Notes` in the current scope
+ --> tests/ui/dropped_column.rs:7:20
+  |
+7 |     let _ = Notes::LEGACY;
+  |                    ^^^^^^ associated function or constant not found in `Notes`
+
+error[E0560]: struct `Notes` has no field named `legacy`
+  --> tests/ui/dropped_column.rs:14:9
+   |
+14 |         legacy: None,
+   |         ^^^^^^ `Notes` does not have this field
+   |
+   = note: all struct fields are already assigned
+
+error[E0609]: no field `legacy` on type `Notes`
+  --> tests/ui/dropped_column.rs:17:18
+   |
+17 |     let _ = note.legacy;
+   |                  ^^^^^^ unknown field
+   |
+   = note: available fields are: `id`, `title`, `body`, `pinned`

@@ -27,6 +27,7 @@ filter = """
 binary_id(/^rupa-driver-mysql::(conformance|migrations|rows|run_time_text)$/)
 | binary_id(/^rupa-driver-(tokio-)?postgres::(conformance|migrations|repository|rls|rows|run_time_text)$/)
 | binary_id(/^rupa-driver-sqlx::(mysql|postgres|migrations|rows|run_time_text)$/)
+| binary_id(/^rupa-schema-tests::(mysql|postgres)$/)
 | binary_id(rupa-bench::ready)
 """
 test-group = "docker"
