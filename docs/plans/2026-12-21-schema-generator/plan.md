@@ -794,7 +794,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   composite step runs nothing and warns, in the report and all three commands, and a column of one is
   refused before the target is acquired; an enum step there is a typed error until T11; each part of an operation changes
   the checksum; pinned checksums are unchanged; done when: the migration suites and the branch checks pass
-- [ ] **T10 — Fold plans into a schema** — tier: senior; depends on: T9;
+- [x] **T10 — Fold plans into a schema** — tier: senior; depends on: T9;
   files: `crates/rupa-migrate/src/fold/`, `crates/rupa-migrate/src/lib.rs`, `crates/rupa-sql/src/ddl/`,
   `crates/rupa-conformance/`; senior because of its rename and drop rules; adds the context, `Folder`,
   `FoldError` and every `SchemaOp`, compiled without the `schema` feature because `apply` uses them; `Operation::Sql` and `Native` are uncertain when
