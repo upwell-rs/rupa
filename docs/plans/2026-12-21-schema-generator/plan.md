@@ -1292,3 +1292,15 @@ Decided in the review:
   constraint dropped by its generated name and a dropped table whose row type a column has. Expression text can differ
   from PostgreSQL's own spelling.
 - Size: about 4,900 net code lines (rustloc), far above the guideline; whether to split it is asked as Q16.
+
+After T12's first review:
+
+- Relations that aren't tables (views, sequences, temporary relations and their indexes) are followed by name through create, rename and drop. The sequences of serial and identity columns belong to their column.
+- A cascade takes what PostgreSQL would take. Where an expression still names what goes, or several keys cover the columns of a foreign key, the statement is unreadable instead.
+- The name of an unnamed index on an expression follows PostgreSQL's own function for it, and about 100 of them are compared with the database.
+- A query that calls an unknown function is unreadable wherever it stands: `SELECT`, `WITH`, `VALUES`, `EXPLAIN ANALYZE`, `COPY` and `DECLARE`.
+- Errors show a refused statement without its comments and with its literals masked. The raw text is in `SqlStatement.text`.
+- `FoldError.step` is an `Option`: `None` for a script of its own.
+- Known gaps: `ALTER SEQUENCE .. OWNED BY` isn't followed; views dropped by another object's cascade keep their names; functions run by triggers, `REFRESH MATERIALIZED VIEW` or an `ALTER TABLE` default or `USING` aren't weighed; `((a::text))` on a `text` column stays an expression; `read_schema` reports `DEFAULT NULL::dom` on a column of the domain `dom` as a default.
+- The `look_alike` branch of the enum check gets its test in T13, when MySQL scripts are read.
+- Two behaviour reviewers ran under one name, so the gate's ledger holds only the second one's findings. The 35 of the first were fixed in the same round and are checked in the follow-up.
