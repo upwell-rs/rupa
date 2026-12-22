@@ -224,7 +224,7 @@ impl Cursor<'_> {
 
         matches!(self.peek(), Some(Token::Word(_)))
             && first.back(1) != Some(&Token::DoubleColon)
-            && !follows(&["AS", "INTO"])
+            && !follows(&["AS", "INTO", "ORDINALITY"])
             && !(in_with && self.is_common_table())
             && !(first.at == self.at && self.is_any(&KEYWORDS))
             && !first.is_alias()

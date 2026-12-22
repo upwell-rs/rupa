@@ -66,12 +66,14 @@ DROP TYPE mood CASCADE;
 DROP MATERIALIZED VIEW later CASCADE;
 DROP FUNCTION unmade();
 -- next
-CREATE TABLE sales (id int, name text, price numeric, at timestamptz, doc jsonb);
+CREATE TABLE sales (id int, name text, price numeric, at timestamptz, doc jsonb, tags text[]);
 CREATE MATERIALIZED VIEW yearly AS SELECT date_part('year', at) AS y, round(avg(price), 2) AS r, string_agg(name, ',') AS x FROM sales GROUP BY 1;
 CREATE MATERIALIZED VIEW ranked AS SELECT id, row_number() OVER (ORDER BY id) AS r, lag(price) OVER w AS l FROM sales WINDOW w AS (PARTITION BY name ORDER BY at);
 CREATE MATERIALIZED VIEW words AS SELECT to_tsvector('english', name) AS v, regexp_replace(name, 'a', 'b') AS n FROM sales;
 CREATE MATERIALIZED VIEW medians AS SELECT name, percentile_cont(0.5) WITHIN GROUP (ORDER BY price) AS m, count(*) FILTER (WHERE id > 1) AS c FROM sales GROUP BY ROLLUP (name);
 CREATE MATERIALIZED VIEW items AS SELECT id, value, jsonb_typeof(value) AS t FROM sales, jsonb_array_elements(doc) e(value);
 CREATE MATERIALIZED VIEW days AS SELECT d::date AS d, extract(dow FROM d) AS w FROM generate_series('2020-01-01'::timestamp, '2020-01-09', make_interval(days => 1)) AS d;
+CREATE MATERIALIZED VIEW tagged AS SELECT tag, n FROM sales, unnest(sales.tags) WITH ORDINALITY x(tag, n);
+CREATE MATERIALIZED VIEW stripped AS SELECT btrim(name) AS n, btrim(name, ' ') AS s FROM sales;
 CREATE TEMP TABLE trimmed AS SELECT id, trim(name) AS n, substring(name FROM 1 FOR 2) AS s, array_to_string(ARRAY['a'], ',') AS a FROM sales;
 CREATE TEMP TABLE ids AS SELECT gen_random_uuid() AS id, host('10.0.0.1'::inet) AS h, unnest(ARRAY[1, 2]) AS n, upper(int4range(1, 2)) AS u;

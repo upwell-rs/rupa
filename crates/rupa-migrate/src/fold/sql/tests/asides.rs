@@ -310,7 +310,8 @@ fn a_generated_name_steps_past_a_composite_type() {
 
 #[test]
 fn a_query_of_built_in_functions_changes_nothing() {
-    let known = "CREATE TABLE t (id int, name text, n numeric, at timestamptz, doc jsonb)";
+    let known =
+        "CREATE TABLE t (id int, name text, n numeric, at timestamptz, doc jsonb, tags text[])";
 
     for query in [
         "SELECT date_part('year', at) AS y, round(avg(n), 2) AS r, string_agg(name, ',') AS x
@@ -318,6 +319,9 @@ fn a_query_of_built_in_functions_changes_nothing() {
         "SELECT id, row_number() OVER (ORDER BY id) AS r FROM t",
         "SELECT to_tsvector('english', name) AS v FROM t",
         "SELECT id, trim(name) AS n FROM t",
+        "SELECT btrim(name) AS n FROM t",
+        "SELECT btrim(name, ' ') AS n FROM t",
+        "SELECT tag, n FROM t, unnest(t.tags) WITH ORDINALITY x(tag, n)",
         "SELECT name, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) FROM t
          GROUP BY ROLLUP (name), GROUPING SETS ((name), ()), CUBE (name)",
         "SELECT value, k.key FROM t, jsonb_array_elements(doc) e(value), jsonb_each(doc) AS k",

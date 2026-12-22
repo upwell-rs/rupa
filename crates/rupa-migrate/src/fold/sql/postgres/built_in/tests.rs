@@ -1,3 +1,5 @@
+//! Tests of the list of PostgreSQL's own functions.
+
 use super::*;
 
 #[test]
