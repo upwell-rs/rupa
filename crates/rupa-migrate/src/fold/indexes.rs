@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use rupa_core::dialect::DynDialect;
-use rupa_core::ir::TableRef;
 use rupa_core::schema::Index;
 use rupa_sql::RenderError;
 use rupa_sql::ddl::{IndexKeyPartKind, IndexKeyText};
@@ -28,7 +27,7 @@ pub(super) struct IndexState<M> {
 pub(super) struct PlannedIndex {
     index: Arc<Index>,
     /// Every column its key and condition name, with its name now.
-    columns: Vec<(&'static str, &'static str)>,
+    columns: Vec<(&'static str, String)>,
 }
 
 impl PlannedIndex {
@@ -36,7 +35,11 @@ impl PlannedIndex {
     fn new(index: &Index, text: &IndexKeyText) -> Self {
         Self {
             index: Arc::new(index.clone()),
-            columns: text.columns.iter().map(|&name| (name, name)).collect(),
+            columns: text
+                .columns
+                .iter()
+                .map(|&name| (name, name.to_owned()))
+                .collect(),
         }
     }
 
@@ -53,7 +56,7 @@ impl<M> IndexState<M> {
         &mut self,
         engine: Engine,
         from: &str,
-        to: &'static str,
+        to: &str,
     ) -> Result<(), RenderError> {
         let same = |name: &str| names::same(engine, Space::Column, name, from);
 
@@ -71,7 +74,7 @@ impl<M> IndexState<M> {
 
         if let Some(planned) = self.planned.as_mut().filter(|planned| planned.names(same)) {
             for (_, now) in planned.columns.iter_mut().filter(|(_, now)| same(now)) {
-                *now = to;
+                to.clone_into(now);
             }
 
             self.index = database_index(
@@ -105,8 +108,9 @@ impl<M: Clone> super::Context<M> {
             .take_while(|part| part.kind == IndexKeyPartKind::Column)
             .map(|part| part.text.as_str())
             .collect();
-        let at = self.table(index.table)?;
-        let Some((scope, name)) = self.index_scope(index.table, at, index.name) else {
+        let table = Name::from(index.table);
+        let at = self.table(table)?;
+        let Some((scope, name)) = self.index_scope(table, at, index.name) else {
             return Ok(());
         };
 
@@ -155,7 +159,7 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn drop_index(
         &mut self,
         by: &M,
-        table: TableRef,
+        table: Name<'_>,
         name: &str,
     ) -> Result<(), FoldErrorKind<M>> {
         let at = if self.engine == Engine::MySql {
@@ -197,10 +201,10 @@ impl<M: Clone> super::Context<M> {
     /// name there; `None` on MySQL without the table.
     pub(super) fn index_scope<'n>(
         &self,
-        table: TableRef,
+        table: Name<'n>,
         at: Option<usize>,
         name: &'n str,
-    ) -> Option<(Scope<'static>, Name<'n>)> {
+    ) -> Option<(Scope<'n>, Name<'n>)> {
         if self.engine == Engine::MySql {
             return at.map(|at| (Scope::Table(at), Name::member(Space::Index, name)));
         }
@@ -242,7 +246,7 @@ impl<M: Clone> super::Context<M> {
                 .constraints
                 .iter()
                 .filter(|_| self.engine != Engine::Sqlite)
-                .find(|constraint| constraint.is_unique(self.engine, name.name))
+                .find(|constraint| constraint.is_index(self.engine, name.name))
                 .map(|constraint| &constraint.made);
 
             index.or(unique)
@@ -265,7 +269,7 @@ impl<M: Clone> super::Context<M> {
                 .retain(|index| !names::same(engine, Space::Index, &index.index.name, name.name));
             table
                 .constraints
-                .retain(|c| engine == Engine::Sqlite || !c.is_unique(engine, name.name));
+                .retain(|c| engine == Engine::Sqlite || !c.is_index(engine, name.name));
         }
     }
 
@@ -296,7 +300,7 @@ impl<M: Clone> super::Context<M> {
         table
             .constraints
             .iter()
-            .any(|constraint| constraint.is_unique(self.engine, name))
+            .any(|constraint| constraint.is_index(self.engine, name))
     }
 }
 
@@ -317,7 +321,7 @@ fn shares<M>(
 fn key_text(
     engine: Engine,
     index: &Index,
-    renamed: &[(&'static str, &'static str)],
+    renamed: &[(&'static str, String)],
 ) -> Result<IndexKeyText, RenderError> {
     rupa_sql::ddl::index_key_text(index, renamed, &DynDialect::new(engine.dialect()))
 }

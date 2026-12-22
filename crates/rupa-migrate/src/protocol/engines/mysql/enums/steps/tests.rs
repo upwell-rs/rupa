@@ -111,8 +111,8 @@ fn late() -> EnumChange {
             table: "jobs".to_owned(),
             column: "state".to_owned(),
             kind: EnumColumnKind::Enum,
-            before: vec!["new"],
-            after: vec!["new", "late"],
+            before: vec!["new".to_owned()],
+            after: ["new", "late"].map(str::to_owned).to_vec(),
         }],
         rename: None,
     }

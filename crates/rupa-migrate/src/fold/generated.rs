@@ -1,24 +1,45 @@
 //! The keys an engine names itself, the indexes MySQL makes for foreign keys,
 //! and which key serves one.
 
-use rupa_core::schema::{ConstraintKind, ForeignKey, ReferentialAction};
+use rupa_core::schema::{ForeignKey, ReferentialAction};
 
 use super::Mode;
 use super::indexes::IndexState;
 use super::names::{self, Space};
-use super::parts::{ConstraintState, Made, TableState};
+use super::parts::{ConstraintState, KeyKind, Made, TableState};
 use crate::{
     DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart, DatabaseReferentialAction, Engine,
 };
 
 impl<M: Clone> super::Context<M> {
+    /// The primary key over `columns`. Only PostgreSQL gives it a name one
+    /// can use.
+    pub(super) fn primary_key(&mut self, by: &M, at: usize, columns: Vec<String>) {
+        let name = (self.engine == Engine::Postgres).then(|| {
+            names::postgres(&self.tables[at].name, None, "pkey", |name| {
+                self.relation_taken(at, name) || self.constraint_taken(at, name)
+            })
+        });
+        let made = self.generated(by, at);
+
+        self.push_constraint(
+            at,
+            ConstraintState {
+                made,
+                name,
+                kind: KeyKind::Primary,
+                columns,
+            },
+        );
+    }
+
     /// The unique constraint of a column declared `UNIQUE`, under the name
     /// the engine gives it. SQLite gives it none.
     pub(super) fn column_unique(&mut self, by: &M, at: usize, column: &str) {
         let name = match self.engine {
             Engine::Postgres => Some(names::postgres(
                 &self.tables[at].name,
-                column,
+                Some(column),
                 "key",
                 |name| self.relation_taken(at, name) || self.constraint_taken(at, name),
             )),
@@ -35,7 +56,7 @@ impl<M: Clone> super::Context<M> {
             ConstraintState {
                 made,
                 name,
-                kind: ConstraintKind::Unique,
+                kind: KeyKind::Unique,
                 columns: vec![column.to_owned()],
             },
         );
@@ -49,7 +70,7 @@ impl<M: Clone> super::Context<M> {
         let name = match self.engine {
             Engine::Postgres => Some(names::postgres(
                 &state.name,
-                &key.columns.join("_"),
+                Some(&key.columns.join("_")),
                 "fkey",
                 |name| self.constraint_taken(at, name),
             )),
@@ -117,7 +138,7 @@ impl<M: Clone> super::Context<M> {
     }
 
     /// Whether `name` is a relation in the schema of the table `at`: a
-    /// table, an index or the index of a unique constraint.
+    /// table, an index or the index of a key.
     fn relation_taken(&self, at: usize, name: &str) -> bool {
         self.schema_tables(at)
             .any(|table| table.name == name || self.index_taken(table, name))
@@ -134,7 +155,7 @@ impl<M: Clone> super::Context<M> {
         })
     }
 
-    /// Whether an index or unique constraint of `table` is named `name`.
+    /// Whether an index or key of `table` is named `name`.
     fn index_taken(&self, table: &TableState<M>, name: &str) -> bool {
         self.has_index(table, name) || self.has_unique(table, name)
     }
@@ -186,16 +207,13 @@ impl<M: Clone> super::Context<M> {
             .indexes
             .iter()
             .filter_map(|index| Some((index.columns()?, index.planned.is_none())));
-        let uniques = state
+        let keys = state
             .constraints
             .iter()
-            .filter(|constraint| constraint.kind == ConstraintKind::Unique)
+            .filter(|constraint| constraint.kind.is_indexed())
             .map(|constraint| (borrowed(&constraint.columns), false));
 
-        std::iter::once((borrowed(&state.primary_key), false))
-            .chain(uniques)
-            .chain(indexes)
-            .collect()
+        keys.chain(indexes).collect()
     }
 
     /// Whether `key` starts with `columns`.

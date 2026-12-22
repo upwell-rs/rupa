@@ -7,8 +7,8 @@ fn column() -> EnumColumn {
         table: "orders".to_owned(),
         column: "status".to_owned(),
         kind: EnumColumnKind::Enum,
-        before: vec!["it's new"],
-        after: vec!["open"],
+        before: vec!["it's new".to_owned()],
+        after: vec!["open".to_owned()],
     }
 }
 

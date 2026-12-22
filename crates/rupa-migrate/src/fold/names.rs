@@ -97,6 +97,42 @@ impl From<TypeRef> for Name<'static> {
     }
 }
 
+/// The name of a table or type, kept beyond the step that gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Qualified {
+    pub(super) schema: Option<String>,
+    pub(super) name: String,
+}
+
+impl Qualified {
+    /// The name of a table.
+    pub(super) fn table(&self) -> Name<'_> {
+        self.of(Space::Table)
+    }
+
+    /// The name of a type.
+    pub(super) fn ty(&self) -> Name<'_> {
+        self.of(Space::Type)
+    }
+
+    fn of(&self, space: Space) -> Name<'_> {
+        Name {
+            space,
+            schema: self.schema.as_deref(),
+            name: &self.name,
+        }
+    }
+}
+
+impl From<Name<'_>> for Qualified {
+    fn from(name: Name<'_>) -> Self {
+        Self {
+            schema: name.schema.map(str::to_owned),
+            name: name.name.to_owned(),
+        }
+    }
+}
+
 /// Whether `a` and `b` are one name of `space` on `engine`. PostgreSQL
 /// compares quoted names exactly; MySQL compares columns, indexes and
 /// constraints without case, and SQLite every name but a label. A type has a
@@ -115,12 +151,12 @@ pub(super) fn same(engine: Engine, space: Space, a: &str, b: &str) -> bool {
     }
 }
 
-/// PostgreSQL's name for an unnamed key: `name1_name2_label`, the longer
-/// part shortened first to fit 63 bytes, and the label numbered from 1 while
-/// `taken` says the name is in use.
+/// PostgreSQL's name for an unnamed key: `name1_name2_label`, or
+/// `name1_label` without a `name2`, the longer part shortened first to fit 63
+/// bytes, and the label numbered from 1 while `taken` says the name is in use.
 pub(super) fn postgres(
     name1: &str,
-    name2: &str,
+    name2: Option<&str>,
     label: &str,
     taken: impl Fn(&str) -> bool,
 ) -> String {
@@ -136,9 +172,10 @@ pub(super) fn postgres(
 }
 
 /// `name1_name2_label`, cut as PostgreSQL's `makeObjectName` cuts it.
-fn object_name(name1: &str, name2: &str, label: &str) -> String {
-    let available = POSTGRES_NAME_BYTES.saturating_sub(label.len() + 2);
-    let (mut first, mut second) = (name1.len(), name2.len());
+fn object_name(name1: &str, name2: Option<&str>, label: &str) -> String {
+    let separators = 1 + usize::from(name2.is_some());
+    let available = POSTGRES_NAME_BYTES.saturating_sub(label.len() + separators);
+    let (mut first, mut second) = (name1.len(), name2.map_or(0, str::len));
 
     while first + second > available {
         if first > second {
@@ -148,7 +185,10 @@ fn object_name(name1: &str, name2: &str, label: &str) -> String {
         }
     }
 
-    format!("{}_{}_{label}", clip(name1, first), clip(name2, second))
+    match name2 {
+        Some(name2) => format!("{}_{}_{label}", clip(name1, first), clip(name2, second)),
+        None => format!("{}_{label}", clip(name1, first)),
+    }
 }
 
 /// The longest start of `name` of at most `bytes` bytes.

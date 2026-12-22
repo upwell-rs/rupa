@@ -4,8 +4,8 @@
 
 use rupa_core::schema::{ColumnDef, SchemaOp, TypeChange, TypeRef, ValuePosition};
 
-use super::names::Name;
-use super::parts::{ColumnState, Form, TypeBody, TypeUse};
+use super::names::{Name, Qualified};
+use super::parts::{self, ColumnState, Form, TypeBody, TypeState, TypeUse, Written};
 use super::{Context, FoldErrorKind, spell};
 use crate::{
     Engine, EnumChange, EnumColumn, EnumColumnError, EnumColumnKind, LabelRename, ValidationError,
@@ -13,11 +13,16 @@ use crate::{
 
 impl<M: Clone> Context<M> {
     /// The labels the enum `ty` has by now, if a step made it.
-    pub(crate) fn labels(&self, ty: TypeRef) -> Option<Vec<&'static str>> {
-        let at = self.find_type(self.known_as(ty).into())?;
+    pub(crate) fn labels(&self, ty: TypeRef) -> Option<Vec<&str>> {
+        self.labels_of(ty.into()).map(Iterator::collect)
+    }
+
+    /// The labels of the enum `ty`, as [`labels`](Self::labels) gives them.
+    pub(super) fn labels_of(&self, ty: Name<'_>) -> Option<impl Iterator<Item = &str>> {
+        let at = self.find_type(self.known_as(ty))?;
 
         match &self.types[at].body {
-            TypeBody::Enum(labels) => Some(labels.iter().map(|label| label.name).collect()),
+            TypeBody::Enum(labels) => Some(labels.iter().map(|label| label.name.as_str())),
             TypeBody::Composite(_) => None,
         }
     }
@@ -25,7 +30,7 @@ impl<M: Clone> Context<M> {
     /// The name the steps so far know `ty` by. Without types of one's own no
     /// search path tells `status` from `public.status`, so a step on one
     /// means the other if that is the only one there is.
-    pub(super) fn known_as(&self, ty: TypeRef) -> TypeRef {
+    pub(super) fn known_as<'n>(&'n self, ty: Name<'n>) -> Name<'n> {
         if self.engine == Engine::Postgres {
             return ty;
         }
@@ -33,17 +38,17 @@ impl<M: Clone> Context<M> {
         let known = self
             .holders()
             .flat_map(|(.., columns)| columns)
-            .filter_map(|column| Some(column.uses.as_ref()?.ty))
-            .chain(self.types.iter().map(|own| own.ty));
-        let mut near = None;
+            .filter_map(|column| Some(column.uses.as_ref()?.name()))
+            .chain(self.types.iter().map(TypeState::name));
+        let mut near: Option<Name<'n>> = None;
 
         for own in known {
-            if own == ty {
+            if own.is(self.engine, ty) {
                 return ty;
             }
 
-            if Name::from(own).may_be(self.engine, ty.into()) {
-                if near.is_some_and(|near| near != own) {
+            if own.may_be(self.engine, ty) {
+                if near.is_some_and(|near| !near.is(self.engine, own)) {
                     return ty;
                 }
 
@@ -60,10 +65,13 @@ impl<M: Clone> Context<M> {
             .tables
             .iter()
             .map(|own| (own.schema.as_deref(), own.name.as_str(), &*own.columns));
-        let strays = self
-            .strays
-            .iter()
-            .map(|own| (own.table.schema, own.table.name, &*own.columns));
+        let strays = self.strays.iter().map(|own| {
+            (
+                own.table.schema.as_deref(),
+                own.table.name.as_str(),
+                &*own.columns,
+            )
+        });
 
         tables.chain(strays)
     }
@@ -73,7 +81,7 @@ impl<M: Clone> Context<M> {
     /// made the type since the last one it can't read, or one may be of the
     /// type under another name. If only some of the columns are known, that
     /// shows only where no step made the type.
-    pub(super) fn may_miss(&self, ty: TypeRef, change: &TypeChange) -> bool {
+    pub(super) fn may_miss(&self, ty: Name<'_>, change: &TypeChange) -> bool {
         let used = || {
             self.holders()
                 .flat_map(|(.., columns)| columns)
@@ -85,13 +93,13 @@ impl<M: Clone> Context<M> {
             TypeChange::RenameValue { .. } => self.engine != Engine::Postgres,
             _ => false,
         };
-        let reached = used().any(|used| used.ty == ty);
-        let hidden = match self.find_type(ty.into()) {
+        let reached = used().any(|used| used.name().is(self.engine, ty));
+        let hidden = match self.find_type(ty) {
             Some(at) => !reached && !self.types[at].made.certain(self.epoch),
             None => !reached || self.epoch > 0,
         };
 
-        changes && (hidden || used().any(|used| used.name().may_be(self.engine, ty.into())))
+        changes && (hidden || used().any(|used| used.name().may_be(self.engine, ty)))
     }
 
     /// Whether `change` changes a column of the use `used` in the database.
@@ -107,13 +115,13 @@ impl<M: Clone> Context<M> {
     /// steps say, which is refused once the step runs.
     pub(super) fn relabel(
         &mut self,
-        ty: TypeRef,
+        ty: &Qualified,
         change: &TypeChange,
     ) -> Result<(), FoldErrorKind<M>> {
         let engine = self.engine;
 
         for state in self.columns_mut() {
-            let Some(used) = state.uses.as_mut().filter(|used| used.ty == ty) else {
+            let Some(used) = state.uses.as_mut().filter(|used| used.ty == *ty) else {
                 continue;
             };
             let Ok(labels) = changed(&used.labels, change) else {
@@ -121,10 +129,10 @@ impl<M: Clone> Context<M> {
             };
 
             used.labels = labels;
-            state.column.ty = spell::column_type(engine, used.written, Some(used));
+            parts::relabel(&mut state.column.ty, &used.labels);
 
-            if engine == Engine::MySql {
-                let def = ColumnDef::new(used.column, used.written);
+            if let Some(Written { column, ty }) = used.written.filter(|_| engine == Engine::MySql) {
+                let def = ColumnDef::new(column, ty);
 
                 state.column.declared = spell::declared(engine, &def, Some(used))?;
             }
@@ -136,9 +144,9 @@ impl<M: Clone> Context<M> {
     /// Forgets which columns are of the enum `ty`, which is dropped, and
     /// which hold sets of it: they stay as they are, and a type that takes
     /// the name later isn't theirs.
-    pub(super) fn forget_users(&mut self, ty: TypeRef) {
+    pub(super) fn forget_users(&mut self, ty: &Qualified) {
         for state in self.columns_mut() {
-            state.uses.take_if(|used| used.ty == ty);
+            state.uses.take_if(|used| used.ty == *ty);
         }
     }
 
@@ -162,7 +170,7 @@ impl<M: Clone> Context<M> {
             return Ok(None);
         }
 
-        let ty = self.known_as(*ty);
+        let ty = self.known_as((*ty).into());
         let mut columns = Vec::new();
 
         for (schema, table, states) in self.holders() {
@@ -190,10 +198,14 @@ impl<M: Clone> Context<M> {
         schema: Option<&str>,
         table: &str,
         state: &ColumnState<M>,
-        ty: TypeRef,
+        ty: Name<'_>,
         change: &TypeChange,
     ) -> Result<Option<EnumColumn>, ValidationError> {
-        let Some(used) = state.uses.as_ref().filter(|used| used.ty == ty) else {
+        let Some(used) = state
+            .uses
+            .as_ref()
+            .filter(|used| used.name().is(self.engine, ty))
+        else {
             return Ok(None);
         };
         let column = &state.column.name;
@@ -209,10 +221,14 @@ impl<M: Clone> Context<M> {
                 .into());
             }
         };
-        let after = TypeUse { labels, ..*used };
+        let after = TypeUse {
+            labels,
+            ..used.clone()
+        };
 
-        if self.engine == Engine::MySql {
-            let def = ColumnDef::new(used.column, used.written);
+        if let Some(Written { column, ty }) = used.written.filter(|_| self.engine == Engine::MySql)
+        {
+            let def = ColumnDef::new(column, ty);
 
             spell::declared(self.engine, &def, Some(&after))?;
         }
@@ -234,12 +250,9 @@ impl<M: Clone> Context<M> {
 /// `labels` after `change`, or the label it names that isn't one of them. A
 /// label that is there already stays where it is: the column was created
 /// with it.
-fn changed(
-    labels: &[&'static str],
-    change: &TypeChange,
-) -> Result<Vec<&'static str>, &'static str> {
+fn changed(labels: &[String], change: &TypeChange) -> Result<Vec<String>, &'static str> {
     let mut labels = labels.to_vec();
-    let position = |label| labels.iter().position(|own| *own == label).ok_or(label);
+    let position = |label: &'static str| labels.iter().position(|own| *own == label).ok_or(label);
 
     match *change {
         TypeChange::AddValue {
@@ -252,11 +265,11 @@ fn changed(
                 _ => labels.len(),
             };
 
-            labels.insert(index, value);
+            labels.insert(index, value.to_owned());
         }
         TypeChange::RenameValue { from, to } if from != to => {
             match (position(from), position(to)) {
-                (Ok(old), Err(_)) => labels[old] = to,
+                (Ok(old), Err(_)) => to.clone_into(&mut labels[old]),
                 (Ok(old), Ok(_)) => drop(labels.remove(old)),
                 (Err(_), Ok(_)) => {}
                 (Err(missing), Err(_)) => return Err(missing),

@@ -45,7 +45,8 @@ fn index() -> Index {
 fn a_key_and_its_condition_follow_renames_under_the_names_they_were_written_with() {
     use IndexKeyPartKind::{Column, Expression};
 
-    let swapped = [("id", "title"), ("title", "id"), ("body", "the \"text\"")];
+    let swapped = [("id", "title"), ("title", "id"), ("body", "the \"text\"")]
+        .map(|(name, now)| (name, now.to_owned()));
     let written = index_key_text(&index(), &[], &Postgres).expect("a key");
     let renamed = index_key_text(&index(), &swapped, &Postgres).expect("a renamed key");
     let texts = |key: &IndexKeyText| {

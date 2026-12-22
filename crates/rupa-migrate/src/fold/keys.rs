@@ -2,10 +2,10 @@
 
 use rupa_core::dialect::DynDialect;
 use rupa_core::ir::TableRef;
-use rupa_core::schema::{ColumnDef, Constraint, ConstraintKind};
+use rupa_core::schema::{ColumnDef, Constraint};
 
 use super::names::{self, Name, Space};
-use super::parts::ConstraintState;
+use super::parts::{ConstraintState, KeyKind};
 use super::state::Scope;
 use super::{FoldErrorKind, spell};
 use crate::Engine;
@@ -18,9 +18,10 @@ impl<M> ConstraintState<M> {
             .is_some_and(|own| names::same(engine, Space::Constraint, own, name))
     }
 
-    /// Whether it is a unique constraint named `name`.
-    pub(super) fn is_unique(&self, engine: Engine, name: &str) -> bool {
-        self.kind == ConstraintKind::Unique && self.is(engine, name)
+    /// Whether it is a primary key or unique constraint named `name`, which
+    /// is also the name of an index.
+    pub(super) fn is_index(&self, engine: Engine, name: &str) -> bool {
+        self.kind.is_indexed() && self.is(engine, name)
     }
 }
 
@@ -32,7 +33,7 @@ impl<M: Clone> super::Context<M> {
         constraint: &Constraint,
     ) -> Result<(), FoldErrorKind<M>> {
         let state = self.constraint_state(by, table, constraint)?;
-        let kind = constraint.kind();
+        let table = Name::from(table);
         let name = Name::member(Space::Constraint, constraint.name());
         let Some(at) = self.table(table)? else {
             return Ok(());
@@ -40,12 +41,12 @@ impl<M: Clone> super::Context<M> {
         let columns: Vec<&str> = state.columns.iter().map(String::as_str).collect();
         let index = self
             .index_scope(table, Some(at), constraint.name())
-            .filter(|_| kind == ConstraintKind::Unique)
+            .filter(|_| state.kind.is_indexed())
             .and_then(|(scope, name)| self.index_made(scope, name, &columns));
         let own = self.tables[at]
             .constraints
             .iter()
-            .filter(|own| self.engine == Engine::Postgres || own.kind == kind)
+            .filter(|own| self.engine == Engine::Postgres || own.kind == state.kind)
             .find(|own| own.is(self.engine, constraint.name()))
             .map(|own| &own.made);
 
@@ -68,9 +69,9 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn drop_constraint(
         &mut self,
         by: &M,
-        table: TableRef,
+        table: Name<'_>,
         name: &str,
-        kind: ConstraintKind,
+        kind: KeyKind,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
             return Ok(());
@@ -108,7 +109,7 @@ impl<M: Clone> super::Context<M> {
 
     pub(super) fn comment_table(
         &mut self,
-        table: TableRef,
+        table: Name<'_>,
         comment: Option<&str>,
     ) -> Result<(), FoldErrorKind<M>> {
         if let Some(at) = self.table(table)? {
@@ -122,7 +123,7 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn comment_column(
         &mut self,
         by: &M,
-        table: TableRef,
+        table: Name<'_>,
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
@@ -132,7 +133,7 @@ impl<M: Clone> super::Context<M> {
             return self.known_column(by, at, def);
         };
         let keyed = self.tables[at]
-            .primary_key
+            .primary_key()
             .iter()
             .any(|key| self.same(Space::Column, key, def.name));
         let restated = if self.engine == Engine::MySql {
@@ -174,7 +175,7 @@ impl<M: Clone> super::Context<M> {
         Ok(ConstraintState {
             made: self.made(by),
             name: Some(constraint.name().to_owned()),
-            kind: constraint.kind(),
+            kind: constraint.kind().into(),
             columns: columns.into_iter().map(str::to_owned).collect(),
         })
     }
@@ -184,7 +185,7 @@ impl<M: Clone> super::Context<M> {
         let engine = self.engine;
 
         if let Some(name) = &state.name {
-            if state.kind == ConstraintKind::Unique && engine != Engine::Sqlite {
+            if state.kind.is_indexed() && engine != Engine::Sqlite {
                 let schema = self.tables[at].schema.clone();
                 let index = Name {
                     space: Space::Index,
@@ -208,8 +209,8 @@ impl<M: Clone> super::Context<M> {
     }
 
     /// The space of the name of a constraint of `kind`.
-    pub(super) fn constraint_space(&self, kind: ConstraintKind) -> Space {
-        if self.engine == Engine::MySql && kind == ConstraintKind::Unique {
+    pub(super) fn constraint_space(&self, kind: KeyKind) -> Space {
+        if self.engine == Engine::MySql && kind.is_indexed() {
             Space::Index
         } else {
             Space::Constraint

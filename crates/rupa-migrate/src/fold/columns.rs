@@ -1,8 +1,7 @@
 //! Steps that add, rename and drop columns, and what each engine does to
 //! keys and indexes with them.
 
-use rupa_core::ir::TableRef;
-use rupa_core::schema::{ColumnDef, ConstraintKind};
+use rupa_core::schema::ColumnDef;
 use rupa_sql::RenderError;
 
 use super::names::{self, Name, Space};
@@ -16,7 +15,7 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn add_column(
         &mut self,
         by: &M,
-        table: TableRef,
+        table: Name<'_>,
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
@@ -50,8 +49,8 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn drop_column(
         &mut self,
         by: &M,
-        table: TableRef,
-        column: &'static str,
+        table: Name<'_>,
+        column: &str,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
             self.drop_stray_column(table, column);
@@ -68,18 +67,12 @@ impl<M: Clone> super::Context<M> {
         state.foreign_keys.retain(|key| !names_it(&key.columns));
 
         if mysql {
-            state.primary_key.retain(|c| !same(c));
-        } else if names_it(&state.primary_key) {
-            state.primary_key.clear();
-        }
-
-        if mysql {
-            for unique in state
+            for key in state
                 .constraints
                 .iter_mut()
-                .filter(|constraint| constraint.kind == ConstraintKind::Unique)
+                .filter(|constraint| constraint.kind.is_indexed())
             {
-                unique.columns.retain(|c| !same(c));
+                key.columns.retain(|c| !same(c));
             }
 
             for index in &mut state.indexes {
@@ -93,9 +86,7 @@ impl<M: Clone> super::Context<M> {
             .constraints
             .extract_if(.., |constraint| {
                 names_it(&constraint.columns)
-                    || (mysql
-                        && constraint.columns.is_empty()
-                        && constraint.kind == ConstraintKind::Unique)
+                    || (mysql && constraint.columns.is_empty() && constraint.kind.is_indexed())
             })
             .filter_map(|constraint| Some((constraint.kind, constraint.name?, constraint.made)))
             .collect();
@@ -144,9 +135,9 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn rename_column(
         &mut self,
         by: &M,
-        table: TableRef,
-        from: &'static str,
-        to: &'static str,
+        table: Name<'_>,
+        from: &str,
+        to: &str,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
             self.rename_stray_column(table, from, to);
@@ -173,7 +164,7 @@ impl<M: Clone> super::Context<M> {
         )?;
 
         for state in &mut self.tables {
-            let own = state.name().is(engine, table.into());
+            let own = state.name().is(engine, table);
 
             for key in &mut state.foreign_keys {
                 if references(engine, key, table) {
@@ -187,8 +178,6 @@ impl<M: Clone> super::Context<M> {
         }
 
         let state = &mut self.tables[at];
-
-        state.primary_key.iter_mut().for_each(rename);
 
         for constraint in &mut state.constraints {
             constraint.columns.iter_mut().for_each(rename);
@@ -248,10 +237,10 @@ impl<M: Clone> super::Context<M> {
         let mut uses = spell::uses(def);
 
         if let Some(used) = &mut uses {
-            used.ty = self.known_as(used.ty);
+            used.ty = self.known_as(used.ty.ty()).into();
 
-            if let Some(labels) = self.labels(used.ty) {
-                used.labels = labels;
+            if let Some(labels) = self.labels_of(used.ty.ty()) {
+                used.labels = labels.map(str::to_owned).collect();
             }
         }
 

@@ -99,7 +99,7 @@ fn mysql_refuses_a_set_label_with_a_comma() {
         schema_error(mysql),
         SchemaError::EnumLabel {
             column: "value",
-            label: "b,c",
+            label: "b,c".to_owned(),
             dialect: DialectId::MySql,
             reason: LabelRefusal::Comma,
         }

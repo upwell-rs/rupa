@@ -12,7 +12,7 @@ use super::{SchemaError, literal, types};
 /// The labels an enum has once the steps before the one being written ran,
 /// if those steps created it. Not public API.
 #[doc(hidden)]
-pub type CurrentLabels<'a> = &'a dyn Fn(TypeRef) -> Option<Vec<&'static str>>;
+pub type CurrentLabels<'a> = &'a dyn Fn(TypeRef) -> Option<Vec<&'a str>>;
 
 /// Which kind of MySQL column holds labels: one of them, or a set of them.
 #[derive(Debug, Clone, Copy)]
@@ -61,7 +61,7 @@ pub(super) fn type_name(
 }
 
 /// The labels `current` has for the enum `ty`, or else its own.
-fn labels(ty: &CustomType, current: CurrentLabels<'_>) -> Cow<'static, [&'static str]> {
+fn labels<'a>(ty: &CustomType, current: CurrentLabels<'a>) -> Cow<'a, [&'a str]> {
     ty.name
         .and_then(|name| current(name.into()))
         .map_or(Cow::Borrowed(ty.labels()), Cow::Owned)
@@ -129,7 +129,7 @@ fn set(
 /// apart, as the other engines do. A set's labels can't hold a comma.
 fn mysql_labels(
     column: &'static str,
-    labels: &[&'static str],
+    labels: &[&str],
     kind: Labels,
 ) -> Result<String, SchemaError> {
     let mut out = String::from(match kind {
@@ -137,10 +137,10 @@ fn mysql_labels(
         Labels::Set => "SET(",
     });
 
-    for (i, &label) in labels.iter().enumerate() {
+    for (i, label) in labels.iter().enumerate() {
         let refuse = |reason| SchemaError::EnumLabel {
             column,
-            label,
+            label: (*label).to_owned(),
             dialect: DialectId::MySql,
             reason,
         };

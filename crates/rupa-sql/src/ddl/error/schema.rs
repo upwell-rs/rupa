@@ -80,7 +80,7 @@ pub enum SchemaError {
         /// The column.
         column: &'static str,
         /// The label.
-        label: &'static str,
+        label: String,
         /// The dialect.
         dialect: DialectId,
         /// What the dialect would do with it.

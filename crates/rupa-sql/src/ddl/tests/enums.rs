@@ -124,7 +124,7 @@ fn mysql_refuses_labels_it_would_change() {
                 None,
                 Some(SchemaError::EnumLabel {
                     column: "state",
-                    label,
+                    label: label.to_owned(),
                     dialect: DialectId::MySql,
                     reason,
                 }),

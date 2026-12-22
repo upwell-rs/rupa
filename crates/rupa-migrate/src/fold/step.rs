@@ -85,29 +85,31 @@ impl<M: Clone> Context<M> {
 
         match op {
             SchemaOp::CreateTable(table) => self.create_table(by, table),
-            SchemaOp::DropTable(table) => self.drop_table(by, *table),
-            SchemaOp::RenameTable { table, to } => self.rename_table(by, *table, to),
-            SchemaOp::AddColumn { table, column } => self.add_column(by, *table, column),
-            SchemaOp::DropColumn { table, column } => self.drop_column(by, *table, column),
-            SchemaOp::RenameColumn { table, from, to } => self.rename_column(by, *table, from, to),
+            SchemaOp::DropTable(table) => self.drop_table(by, (*table).into()),
+            SchemaOp::RenameTable { table, to } => self.rename_table(by, (*table).into(), to),
+            SchemaOp::AddColumn { table, column } => self.add_column(by, (*table).into(), column),
+            SchemaOp::DropColumn { table, column } => self.drop_column(by, (*table).into(), column),
+            SchemaOp::RenameColumn { table, from, to } => {
+                self.rename_column(by, (*table).into(), from, to)
+            }
             SchemaOp::CreateIndex(index) => self.create_index(by, index),
-            SchemaOp::DropIndex { table, name } => self.drop_index(by, *table, name),
+            SchemaOp::DropIndex { table, name } => self.drop_index(by, (*table).into(), name),
             SchemaOp::AddConstraint { table, constraint } => {
                 self.add_constraint(by, *table, constraint)
             }
             SchemaOp::DropConstraint { table, name, kind } => {
-                self.drop_constraint(by, *table, name, *kind)
+                self.drop_constraint(by, (*table).into(), name, (*kind).into())
             }
             SchemaOp::CommentTable { table, comment } if commented => {
-                self.comment_table(*table, *comment)
+                self.comment_table((*table).into(), *comment)
             }
             SchemaOp::CommentColumn { table, column } if commented => {
-                self.comment_column(by, *table, column)
+                self.comment_column(by, (*table).into(), column)
             }
             SchemaOp::CreateType(ty) if typed => self.create_type(by, ty),
             SchemaOp::AlterType { ty, change } if typed => self.alter_type(by, *ty, change),
-            SchemaOp::RenameType { ty, to, .. } if typed => self.rename_type(by, *ty, to),
-            SchemaOp::DropType { ty, .. } if typed => self.drop_type(by, *ty),
+            SchemaOp::RenameType { ty, to, .. } if typed => self.rename_type(by, (*ty).into(), to),
+            SchemaOp::DropType { ty, .. } if typed => self.drop_type(by, (*ty).into()),
             SchemaOp::CommentTable { .. }
             | SchemaOp::CommentColumn { .. }
             | SchemaOp::CreateType(_)

@@ -64,7 +64,7 @@ pub fn column_type_name(
 #[doc(hidden)]
 pub fn index_key_text(
     index: &Index,
-    renamed: &[(&'static str, &'static str)],
+    renamed: &[(&'static str, String)],
     dialect: &dyn Dialect,
 ) -> Result<IndexKeyText, RenderError> {
     let names = ColumnNames {

@@ -1,7 +1,6 @@
 //! The schema so far: what earlier steps created and who created it, what
 //! they dropped or renamed, and how certain each of those is.
 
-use rupa_core::ir::TableRef;
 use rupa_core::schema::TypeRef;
 
 use super::graves::{End, Graves};
@@ -127,17 +126,13 @@ impl<M: Clone> Context<M> {
 
     /// The live table a step changes, refusing one a certain step dropped or
     /// renamed; `None` for one no step made, noted as unknown.
-    pub(super) fn table(&mut self, table: TableRef) -> Result<Option<usize>, FoldErrorKind<M>> {
-        let name = table.into();
-
+    pub(super) fn table(&mut self, name: Name<'_>) -> Result<Option<usize>, FoldErrorKind<M>> {
         self.touch(name);
         self.resolve(self.find_table(name), Scope::Database, name)
     }
 
     /// The live type a step changes, as [`table`](Self::table) finds a table.
-    pub(super) fn ty(&mut self, ty: TypeRef) -> Result<Option<usize>, FoldErrorKind<M>> {
-        let name = ty.into();
-
+    pub(super) fn ty(&mut self, name: Name<'_>) -> Result<Option<usize>, FoldErrorKind<M>> {
         self.touch(name);
         self.resolve(self.find_type(name), Scope::Database, name)
     }
@@ -262,7 +257,7 @@ impl<M: Clone> Context<M> {
             Scope::Database => String::new(),
             Scope::Indexes(table) => table.to_owned(),
             Scope::Table(at) => self.tables[at].name.clone(),
-            Scope::Type(at) => self.types[at].ty.name.to_owned(),
+            Scope::Type(at) => self.types[at].ty.name.clone(),
         };
         let field = matches!(scope, Scope::Type(_));
         let name_of = name.name.to_owned();

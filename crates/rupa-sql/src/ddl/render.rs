@@ -28,10 +28,10 @@ pub fn render_schema(op: &SchemaOp, dialect: &dyn Dialect) -> Result<String, Ren
 /// knows lists the labels it gives: those earlier steps left the type with.
 /// Not public API.
 #[doc(hidden)]
-pub fn render_schema_with(
+pub fn render_schema_with<'a>(
     op: &SchemaOp,
-    dialect: &dyn Dialect,
-    labels: CurrentLabels<'_>,
+    dialect: &'a dyn Dialect,
+    labels: CurrentLabels<'a>,
 ) -> Result<String, RenderError> {
     let mut ddl = Ddl {
         target: dialect,

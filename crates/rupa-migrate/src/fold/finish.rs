@@ -1,9 +1,7 @@
 //! The schema so far as the engine's catalog reports it.
 
-use rupa_core::schema::ConstraintKind;
-
 use super::Context;
-use super::parts::{TableState, TypeBody, TypeState};
+use super::parts::{KeyKind, TableState, TypeBody, TypeState};
 use crate::database::separate_uniques;
 use crate::{
     DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind, DatabaseUnique, Engine, Supplied,
@@ -43,7 +41,7 @@ impl<M> Context<M> {
 fn database_type<M>(ty: TypeState<M>) -> DatabaseType {
     let kind = match ty.body {
         TypeBody::Enum(labels) => {
-            DatabaseTypeKind::Enum(labels.into_iter().map(|l| l.name.to_owned()).collect())
+            DatabaseTypeKind::Enum(labels.into_iter().map(|l| l.name).collect())
         }
         TypeBody::Composite(fields) => {
             DatabaseTypeKind::Composite(fields.into_iter().map(|f| f.column).collect())
@@ -51,7 +49,7 @@ fn database_type<M>(ty: TypeState<M>) -> DatabaseType {
     };
 
     DatabaseType {
-        schema: ty.ty.schema.map(str::to_owned),
+        schema: ty.ty.schema,
         ..DatabaseType::new(ty.ty.name, kind)
     }
 }
@@ -60,7 +58,8 @@ fn database_type<M>(ty: TypeState<M>) -> DatabaseType {
 /// keys, and makes a lone `INTEGER` key column the rowid, which it assigns.
 fn database_table<M>(engine: Engine, table: TableState<M>) -> DatabaseTable {
     let named = engine != Engine::Sqlite;
-    let rowid = match table.primary_key.as_slice() {
+    let primary_key = table.primary_key().to_vec();
+    let rowid = match primary_key.as_slice() {
         [key] if engine == Engine::Sqlite => Some(key.as_str()),
         _ => None,
     };
@@ -68,7 +67,7 @@ fn database_table<M>(engine: Engine, table: TableState<M>) -> DatabaseTable {
     let uniques = table
         .constraints
         .into_iter()
-        .filter(|constraint| constraint.kind == ConstraintKind::Unique)
+        .filter(|constraint| constraint.kind == KeyKind::Unique)
         .map(|constraint| DatabaseUnique {
             name: constraint.name.filter(|_| named),
             ..DatabaseUnique::new(constraint.columns)
@@ -91,7 +90,7 @@ fn database_table<M>(engine: Engine, table: TableState<M>) -> DatabaseTable {
     DatabaseTable {
         schema: table.schema,
         columns,
-        primary_key: table.primary_key,
+        primary_key,
         foreign_keys: table.foreign_keys,
         uniques,
         indexes: table.indexes.into_iter().map(|index| index.index).collect(),
