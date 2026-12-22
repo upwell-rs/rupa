@@ -4,7 +4,6 @@
 use rupa_core::SqlType;
 use rupa_core::custom::{CompositeField, CustomType, TypeName};
 use rupa_core::schema::{ColumnType, TypeChange, TypeKind, TypeRef, ValuePosition};
-use rupa_sql::SchemaError;
 
 use super::plans::{assert_distinct_digests, planless};
 use super::*;
@@ -214,7 +213,7 @@ fn a_composites_steps_warn_up_and_down_where_they_run_nothing() {
 }
 
 #[test]
-fn an_enums_step_is_refused_where_there_are_no_enum_types() {
+fn an_enums_step_passes_on_every_engine() {
     let ups: [fn() -> Plan; 4] = [
         || Plan::new().create_type(&STATUS),
         || added(ValuePosition::Last),
@@ -228,25 +227,11 @@ fn an_enums_step_is_refused_where_there_are_no_enum_types() {
             .planned()];
         let catalog = catalog_of(&migrations);
 
-        assert!(
-            catalog
-                .check(DialectId::Postgres, &[Policy::TransactionalRequired])
-                .is_ok()
-        );
-        assert_eq!(catalog.warnings(Engine::MySql), []);
-
-        for dialect in [DialectId::MySql, DialectId::Sqlite] {
+        for dialect in [DialectId::Postgres, DialectId::MySql, DialectId::Sqlite] {
             assert!(
-                matches!(
-                    catalog.check(dialect, &[Policy::TransactionalRequired]),
-                    Err(ValidationError::Schema(ref error)) if matches!(
-                        **error,
-                        RenderError::Schema(ref schema) if **schema == SchemaError::EnumTypeStep {
-                            ty: STATUS_REF,
-                            dialect,
-                        }
-                    )
-                ),
+                catalog
+                    .check(dialect, &[Policy::TransactionalRequired])
+                    .is_ok(),
                 "{up:?} on {dialect:?}"
             );
         }

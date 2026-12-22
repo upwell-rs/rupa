@@ -157,6 +157,9 @@ mod nontransactional {
 mod ordering {
     include!("cases/ordering.rs");
 }
+mod portable_enums {
+    include!("cases/portable_enums.rs");
+}
 mod read_schema {
     include!("cases/read_schema.rs");
 }

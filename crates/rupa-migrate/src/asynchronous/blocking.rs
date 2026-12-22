@@ -6,8 +6,8 @@ use rupa_core::schema::SchemaOp;
 
 use super::Session;
 use crate::{
-    Adoption, CatalogEntry, Coverage, Covered, Direction, Error, HistoryEntry, Inspection, Policy,
-    Recovery, VersionScheme, sync,
+    Adoption, CatalogEntry, Coverage, Covered, Direction, EnumChange, Error, HistoryEntry,
+    Inspection, Policy, Recovery, VersionScheme, sync,
 };
 
 /// A sync session driven through the async contracts. Each call runs on the
@@ -74,6 +74,10 @@ impl<S: sync::Session + Send + Sync> Session for Blocking<S> {
 
     async fn schema(&mut self, op: &SchemaOp, sql: &str) -> Result<(), Error<S::Error>> {
         self.0.schema(op, sql)
+    }
+
+    async fn relabel(&mut self, change: &EnumChange) -> Result<(), Error<S::Error>> {
+        self.0.relabel(change)
     }
 
     async fn user_statement(

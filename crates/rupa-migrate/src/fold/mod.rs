@@ -4,6 +4,7 @@
 mod catalog;
 mod columns;
 mod doubt;
+mod enums;
 mod error;
 mod finish;
 mod folder;
@@ -15,6 +16,7 @@ mod names;
 mod spell;
 mod state;
 mod step;
+mod strays;
 mod tables;
 mod types;
 

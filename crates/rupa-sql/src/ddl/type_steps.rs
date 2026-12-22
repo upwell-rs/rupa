@@ -1,8 +1,8 @@
 //! The steps that create, change, rename and drop types of one's own.
 //!
-//! Only PostgreSQL has such types. Elsewhere a composite's step renders
-//! nothing and the runner reports a warning in its place, and an enum's is
-//! refused: MySQL and SQLite columns declare an enum's labels themselves.
+//! Only PostgreSQL has such types, so elsewhere a step renders nothing. The
+//! runner reports a warning in place of a composite's, and changes the
+//! columns that use an enum: MySQL's declare the labels themselves.
 
 use rupa_core::DialectId;
 use rupa_core::custom::{CustomKind, CustomType};
@@ -18,19 +18,21 @@ impl Ddl<'_> {
     /// `CREATE TYPE .. AS ENUM (..)` or `CREATE TYPE .. AS (..)`.
     pub(super) fn create_type(&mut self, ty: &CustomType) -> Result<(), SchemaError> {
         let uncreatable = |what| SchemaError::UncreatableType { what };
-        let kind = TypeKind::of(ty).ok_or_else(|| {
-            uncreatable(match ty.kind {
+
+        if TypeKind::of(ty).is_none() {
+            return Err(uncreatable(match ty.kind {
                 CustomKind::Array { .. } => Uncreatable::Array,
                 CustomKind::Set { .. } => Uncreatable::Set,
                 _ => Uncreatable::Unknown,
-            })
-        })?;
+            }));
+        }
+
         let name = ty
             .name
             .ok_or_else(|| uncreatable(Uncreatable::UnnamedEnum))?
             .into();
 
-        if !self.has_types(name, kind)? {
+        if self.dialect != DialectId::Postgres {
             return Ok(());
         }
 
@@ -53,7 +55,7 @@ impl Ddl<'_> {
         ty: TypeRef,
         change: &TypeChange,
     ) -> Result<(), SchemaError> {
-        if !self.has_types(ty, change.kind())? {
+        if self.dialect != DialectId::Postgres {
             return Ok(());
         }
 
@@ -98,7 +100,8 @@ impl Ddl<'_> {
                 self.ident(name);
             }
             TypeChange::AlterAttribute { name, ty: field } => {
-                let field = types::type_name(&ColumnDef::new(name, *field), self.dialect)?;
+                let field =
+                    types::type_name(&ColumnDef::new(name, *field), self.dialect, self.labels)?;
 
                 self.sql.push_str(" ALTER ATTRIBUTE ");
                 self.ident(name);
@@ -112,39 +115,20 @@ impl Ddl<'_> {
     }
 
     /// `ALTER TYPE .. RENAME TO ..`, within the type's schema.
-    pub(super) fn rename_type(
-        &mut self,
-        ty: TypeRef,
-        kind: TypeKind,
-        to: &str,
-    ) -> Result<(), SchemaError> {
-        if self.has_types(ty, kind)? {
+    pub(super) fn rename_type(&mut self, ty: TypeRef, to: &str) {
+        if self.dialect == DialectId::Postgres {
             self.sql.push_str("ALTER TYPE ");
             self.type_ref(ty);
             self.sql.push_str(" RENAME TO ");
             self.ident(to);
         }
-
-        Ok(())
     }
 
     /// `DROP TYPE`, without `CASCADE`.
-    pub(super) fn drop_type(&mut self, ty: TypeRef, kind: TypeKind) -> Result<(), SchemaError> {
-        if self.has_types(ty, kind)? {
+    pub(super) fn drop_type(&mut self, ty: TypeRef) {
+        if self.dialect == DialectId::Postgres {
             self.sql.push_str("DROP TYPE ");
             self.type_ref(ty);
-        }
-
-        Ok(())
-    }
-
-    /// Whether the dialect has types of `kind`. A composite's step on one
-    /// without renders nothing; an enum's is refused.
-    fn has_types(&self, ty: TypeRef, kind: TypeKind) -> Result<bool, SchemaError> {
-        match (self.dialect, kind) {
-            (DialectId::Postgres, _) => Ok(true),
-            (_, TypeKind::Composite) => Ok(false),
-            (dialect, _) => Err(SchemaError::EnumTypeStep { ty, dialect }),
         }
     }
 
@@ -173,7 +157,7 @@ impl Ddl<'_> {
 
     /// A field of a composite: its name and type.
     fn field(&mut self, name: &'static str, ty: ColumnType) -> Result<(), SchemaError> {
-        let ty = types::type_name(&ColumnDef::new(name, ty), self.dialect)?;
+        let ty = types::type_name(&ColumnDef::new(name, ty), self.dialect, self.labels)?;
 
         self.ident(name);
         self.sql.push(' ');

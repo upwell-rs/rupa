@@ -124,7 +124,7 @@ impl<M: Clone> super::Context<M> {
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
-            return Ok(());
+            return self.stray_restated(table, def);
         };
         let Some(position) = self.column(at, def.name)? else {
             return Ok(());
@@ -134,7 +134,7 @@ impl<M: Clone> super::Context<M> {
             .iter()
             .any(|key| self.same(Space::Column, key, def.name));
         let restated = if self.engine == Engine::MySql {
-            Some((spell::column(self.engine, def)?, spell::uses(def.ty)))
+            Some(self.described(def)?)
         } else {
             None
         };

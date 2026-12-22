@@ -6,6 +6,8 @@ mod identity;
 use std::fmt;
 
 use rupa_core::dialect::{DialectId, DynDialect};
+use rupa_core::schema::SchemaOp;
+use rupa_sql::ddl::{CurrentLabels, render_schema_with};
 
 use checksum::Artifact;
 use identity::{Identity, Member};
@@ -346,7 +348,8 @@ impl CatalogEntry {
     }
 }
 
-/// An operation's script exactly as apply sends it: a planned script
+/// An operation's script as apply sends it, with the labels an enum was
+/// declared with: a planned script
 /// normalized and checked by `dialect`'s grammar, or a schema operation
 /// rendered for it and checked by the same grammar.
 pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String, ValidationError> {
@@ -358,13 +361,7 @@ pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String
 
             Ok(sql)
         }
-        Operation::Schema(op) => {
-            let sql = rupa_sql::render_schema(op, &DynDialect::new(dialect))?;
-
-            crate::validate_script(&sql, dialect)?;
-
-            Ok(sql)
-        }
+        Operation::Schema(op) => render_step(op, dialect, &|_| None),
         Operation::Native { engine, sql } => {
             native(*engine, dialect)?;
 
@@ -378,6 +375,20 @@ pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String
 }
 
 /// Refuses a native operation of `engine` on a `dialect` session.
+/// The schema step `op` on `dialect`, once the enums have `labels`. Rendered
+/// SQL has no BOM or carriage returns, so it is validated as rendered.
+pub(crate) fn render_step(
+    op: &SchemaOp,
+    dialect: DialectId,
+    labels: CurrentLabels<'_>,
+) -> Result<String, ValidationError> {
+    let sql = render_schema_with(op, &DynDialect::new(dialect), labels)?;
+
+    crate::validate_script(&sql, dialect)?;
+
+    Ok(sql)
+}
+
 pub(crate) fn native(engine: Engine, dialect: DialectId) -> Result<(), ValidationError> {
     if engine.dialect() != dialect {
         return Err(ValidationError::Native { engine, dialect });

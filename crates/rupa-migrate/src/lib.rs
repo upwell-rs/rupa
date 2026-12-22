@@ -16,10 +16,16 @@ mod catalog;
 pub mod commands;
 mod coverage;
 mod database;
+mod enums;
 mod error;
 #[cfg(test)]
 mod fixtures;
 mod fold;
+#[cfg(all(
+    any(feature = "schema", feature = "protocol"),
+    any(feature = "sync", feature = "async")
+))]
+mod labels;
 mod macros;
 mod model;
 mod options;
@@ -31,6 +37,7 @@ pub mod postgres;
 pub mod protocol;
 mod recovery;
 mod report;
+mod route;
 #[cfg(any(feature = "sync", feature = "async"))]
 mod runner;
 mod script;
@@ -54,6 +61,7 @@ pub use database::{
     DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind,
     DatabaseUnique, Supplied,
 };
+pub use enums::{EnumChange, EnumColumn, EnumColumnError};
 pub use error::{Error, HistoryEntry, Provenance};
 pub use fold::{FoldError, FoldErrorKind, Folder, PlanSource, SchemaObject};
 pub use model::{

@@ -18,6 +18,7 @@ mod keys;
 mod kinds;
 mod lowering;
 mod members;
+mod portable_enums;
 /// A schema to read with `read_schema`.
 pub mod read;
 mod scenarios;
@@ -71,6 +72,12 @@ pub use members::{
     Member, NewMember, create_members_with_unique_cast_display,
     create_members_with_unique_lower_nick,
 };
+pub use portable_enums::{
+    Draft, Job, JobState, Work, WorkState, add_late, change_odd_labels, create_busy_drafts,
+    create_drafts, create_job_state, create_jobs, create_jobs_and_drafts, create_odd_labels,
+    create_work_as_moved, drop_jobs_and_drafts, drop_work, move_jobs, rename_busy,
+    rename_job_state, rename_late, restore_busy,
+};
 pub use scenarios::{SCENARIOS, Scenario};
 pub use schema::{
     Author, Meta, Post, add_pinned, create_tables, create_tables_with_explicit_method,
@@ -82,8 +89,8 @@ pub use scripts::{
 };
 
 pub use types::{
-    ADDRESS, Address, PARCEL_STATE, Parcel, ParcelState, add_and_use_a_label, change_address,
-    change_parcel_state, create_address, create_address_and_parcels, create_parcel_state,
+    ADDRESS, Address, AddressKind, PARCEL_STATE, Parcel, ParcelState, add_and_use_a_label,
+    change_address, change_parcel_state, create_address, create_address_and_parcels,
     create_parcels, drop_a_used_type, drop_address, drop_parcels, rename_address, rename_place,
     restore_street, retype_a_used_field,
 };

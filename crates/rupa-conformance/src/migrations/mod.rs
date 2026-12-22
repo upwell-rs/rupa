@@ -139,12 +139,23 @@ macro_rules! all_cases {
             enums: [
                 case_enum_columns_apply_and_round_trip_on_every_dialect,
             ],
+            portable_enums: [
+                case_an_enum_changes_with_its_columns_on_every_engine,
+                case_an_enum_is_known_however_the_target_got_there,
+                case_a_renamed_label_reverts_with_its_rows,
+                case_an_enum_step_refuses_a_column_that_isnt_as_planned,
+                case_a_renamed_label_changes_the_default,
+                case_the_rest_of_a_mysql_enum_column_survives,
+                case_a_mysql_key_from_an_unknown_column_holds,
+                case_an_interrupted_rename_is_finished_by_the_next_apply,
+                case_labels_keep_their_quotes_and_backslashes,
+            ],
             types: [
                 case_type_steps_create_and_change_types_on_postgres,
                 case_postgres_refuses_what_its_type_steps_cannot_do,
                 case_dropping_a_used_type_is_refused_before_acquisition,
                 case_a_composites_steps_warn_where_they_run_nothing,
-                case_type_steps_fail_typed_elsewhere_before_acquisition,
+                case_a_composite_column_fails_typed_elsewhere_before_acquisition,
             ],
             keys: [
                 case_composite_keys_apply_and_enforce_on_every_dialect,

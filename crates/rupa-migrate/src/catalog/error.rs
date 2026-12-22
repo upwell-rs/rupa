@@ -5,7 +5,7 @@ use rupa_sql::RenderError;
 
 use super::LoweringPanicked;
 use crate::fold::{FoldError, PlanSource};
-use crate::{Engine, ScriptError, Version, VersionError};
+use crate::{Engine, EnumColumnError, ScriptError, Version, VersionError};
 
 /// A catalog cannot represent a canonical immutable artifact set.
 #[non_exhaustive]
@@ -69,6 +69,11 @@ pub enum ValidationError {
         /// The CHECK constraint that uses the column.
         constraint: String,
     },
+    /// A column that a step on its enum can't change. Refused at apply time
+    /// before anything was sent, so nothing changed. Boxed to keep run
+    /// errors small.
+    #[error(transparent)]
+    EnumColumn(Box<EnumColumnError>),
     /// A native operation of another engine than the session's.
     #[error("a native {} script cannot run on a {dialect:?} session", .engine.as_str())]
     Native {
@@ -88,6 +93,12 @@ pub enum ValidationError {
 impl From<RenderError> for ValidationError {
     fn from(error: RenderError) -> Self {
         Self::Schema(Box::new(error))
+    }
+}
+
+impl From<EnumColumnError> for ValidationError {
+    fn from(error: EnumColumnError) -> Self {
+        Self::EnumColumn(Box::new(error))
     }
 }
 

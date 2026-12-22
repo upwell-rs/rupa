@@ -7,7 +7,7 @@
 //! have been changed, dropped or made too, and nothing about it is refused.
 
 use super::names::{Name, Space};
-use super::state::{ColumnState, Made, TableState, TypeBody, TypeState, TypeUse};
+use super::state::{ColumnState, Form, Made, TableState, TypeBody, TypeState, TypeUse};
 use super::{Context, FoldErrorKind, Mode};
 use crate::Engine;
 
@@ -60,7 +60,11 @@ impl<M: Clone> Context<M> {
 
         if self.mode == Mode::Check && name.space == Space::Type {
             for column in self.columns_mut() {
-                let used = column.uses.as_ref().map(TypeUse::name);
+                let used = column
+                    .uses
+                    .as_ref()
+                    .filter(|used| used.form != Form::Set)
+                    .map(TypeUse::name);
 
                 if used.is_some_and(|used| near(used) || (aliased && used.is(engine, name))) {
                     column.made.doubt();
@@ -103,12 +107,13 @@ impl<M: Clone> Context<M> {
     /// Every column of every table and every field of every composite.
     pub(super) fn columns_mut(&mut self) -> impl Iterator<Item = &mut ColumnState<M>> {
         let columns = self.tables.iter_mut().flat_map(|table| &mut table.columns);
+        let strays = self.strays.iter_mut().flat_map(|table| &mut table.columns);
         let fields = self.types.iter_mut().flat_map(|ty| match &mut ty.body {
             TypeBody::Composite(fields) => fields.as_mut_slice(),
             TypeBody::Enum(_) => &mut [],
         });
 
-        columns.chain(fields)
+        columns.chain(strays).chain(fields)
     }
 }
 

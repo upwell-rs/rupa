@@ -1,8 +1,6 @@
-use rupa_core::DialectId;
-
 use super::{Blocker, Status};
 use crate::warning::{self, Warning};
-use crate::{ApplyOptions, Catalog, CatalogEntry, Init, Plan, ValidationError, Version};
+use crate::{ApplyOptions, Catalog, CatalogEntry, Init, ValidationError, Version};
 
 /// What apply would do on a target: its status and the exact steps it
 /// would run, if nothing blocks it.
@@ -50,29 +48,15 @@ pub struct Step<'c> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Execution {
-    /// A planned body: one script per plan operation, exactly as apply sends
-    /// them for the session's dialect. An operation that sends nothing there,
-    /// a composite type's step without composite types, has an empty one.
+    /// A planned body: one script per plan operation, as apply sends them
+    /// for the session's dialect. An operation that sends nothing there, such
+    /// as the step that creates a type without types of one's own, has an
+    /// empty one. Where a step on an enum changes the columns of it, the
+    /// script shows those statements; on MySQL each `MODIFY COLUMN` leaves
+    /// out what apply copies from the server's own definition.
     Static(Vec<String>),
     /// An imperative Rust body, opaque until it runs.
     Opaque,
-}
-
-impl Execution {
-    /// What a body sends: `plan`'s operations rendered for `dialect`, or
-    /// opaque without a plan.
-    pub(crate) fn of(plan: Option<&Plan>, dialect: DialectId) -> Result<Self, ValidationError> {
-        let Some(plan) = plan else {
-            return Ok(Self::Opaque);
-        };
-        let scripts = plan
-            .operations()
-            .iter()
-            .map(|operation| crate::catalog::render(operation, dialect))
-            .collect::<Result<_, _>>()?;
-
-        Ok(Self::Static(scripts))
-    }
 }
 
 impl<M> Catalog<'_, M> {
@@ -85,6 +69,7 @@ impl<M> Catalog<'_, M> {
         options: &ApplyOptions,
     ) -> Result<ApplyPlan<'c>, ValidationError> {
         let initial = !status.initialized;
+        let mut route = self.route(&status.history, status.coverage.as_ref(), status.dialect);
         let dialect = status.dialect;
         let Schedule {
             snapshot,
@@ -95,7 +80,7 @@ impl<M> Catalog<'_, M> {
             .into_iter()
             .chain(entries)
             .map(|entry| {
-                let execution = Execution::of(entry.plan.as_ref(), dialect)?;
+                let execution = route.execution(entry.plan.as_ref(), dialect)?;
 
                 Ok(Step { entry, execution })
             })

@@ -4,6 +4,7 @@
 //! commits, and the InnoDB journal table lives in the selected database.
 
 mod coverage;
+mod enums;
 mod inspect;
 mod recovery;
 mod rename;

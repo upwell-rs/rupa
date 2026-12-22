@@ -59,7 +59,7 @@ impl<'n> Name<'n> {
     /// the server's settings tell apart or don't.
     pub(super) fn may_be(self, engine: Engine, other: Name<'_>) -> bool {
         let near = |a: &str, b: &str| {
-            if engine == Engine::Postgres {
+            if engine == Engine::Postgres || self.space == Space::Type {
                 a == b
             } else {
                 a.eq_ignore_ascii_case(b)
@@ -99,12 +99,13 @@ impl From<TypeRef> for Name<'static> {
 
 /// Whether `a` and `b` are one name of `space` on `engine`. PostgreSQL
 /// compares quoted names exactly; MySQL compares columns, indexes and
-/// constraints without case, and SQLite every name but a label.
+/// constraints without case, and SQLite every name but a label. A type has a
+/// name of its own on PostgreSQL only, so it is compared exactly everywhere.
 pub(super) fn same(engine: Engine, space: Space, a: &str, b: &str) -> bool {
     let caseless = match engine {
         Engine::Postgres => false,
         Engine::MySql => matches!(space, Space::Column | Space::Index | Space::Constraint),
-        Engine::Sqlite => space != Space::Label,
+        Engine::Sqlite => !matches!(space, Space::Label | Space::Type),
     };
 
     if caseless {

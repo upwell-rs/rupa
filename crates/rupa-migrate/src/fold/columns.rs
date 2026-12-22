@@ -2,13 +2,14 @@
 //! keys and indexes with them.
 
 use rupa_core::ir::TableRef;
-use rupa_core::schema::{ColumnDef, ColumnType, ConstraintKind};
+use rupa_core::schema::{ColumnDef, ConstraintKind};
+use rupa_sql::RenderError;
 
 use super::names::{self, Name, Space};
-use super::state::{ColumnState, Scope};
+use super::state::{ColumnState, Form, Scope, TypeUse};
 use super::tables::references;
 use super::{FoldErrorKind, spell};
-use crate::{DatabaseIndexPart, Engine};
+use crate::{DatabaseColumn, DatabaseIndexPart, Engine};
 
 impl<M: Clone> super::Context<M> {
     pub(super) fn add_column(
@@ -18,7 +19,7 @@ impl<M: Clone> super::Context<M> {
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
-            return Ok(());
+            return self.stray_column(by, table, def);
         };
         let existing = self.find_column(at, def.name);
         let state = self.column_state(by, def)?;
@@ -52,6 +53,8 @@ impl<M: Clone> super::Context<M> {
         column: &'static str,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
+            self.drop_stray_column(table, column);
+
             return Ok(());
         };
         let position = self.column(at, column)?;
@@ -145,6 +148,8 @@ impl<M: Clone> super::Context<M> {
         to: &'static str,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
+            self.rename_stray_column(table, from, to);
+
             return Ok(());
         };
         let position = self.column(at, from)?;
@@ -193,7 +198,7 @@ impl<M: Clone> super::Context<M> {
         }
 
         if let Some(position) = position {
-            to.clone_into(&mut state.columns[position].column.name);
+            state.columns[position].rename(to);
         }
 
         if let Some(other) = existing {
@@ -222,20 +227,43 @@ impl<M: Clone> super::Context<M> {
         by: &M,
         def: &ColumnDef,
     ) -> Result<ColumnState<M>, FoldErrorKind<M>> {
-        self.type_used(def.ty)?;
+        self.type_used(def)?;
+
+        let (column, uses) = self.described(def)?;
 
         Ok(ColumnState {
             made: self.made(by),
-            column: spell::column(self.engine, def)?,
-            uses: spell::uses(def.ty),
+            column,
+            uses,
         })
+    }
+
+    /// `def` as the engine reports it, and the type it uses, with the
+    /// labels an enum has by now.
+    pub(super) fn described(
+        &self,
+        def: &ColumnDef,
+    ) -> Result<(DatabaseColumn, Option<TypeUse>), RenderError> {
+        let mut uses = spell::uses(def);
+
+        if let Some(used) = &mut uses
+            && let Some(labels) = self.labels(used.ty)
+        {
+            used.labels = labels;
+        }
+
+        let column = spell::column(self.engine, def, uses.as_ref())?;
+
+        Ok((column, uses))
     }
 
     /// Refuses a PostgreSQL column of a type a certain step dropped or
     /// renamed, and notes one of a type no step made. The other engines
     /// have no types of their own, so a column needs none.
-    pub(super) fn type_used(&mut self, ty: ColumnType) -> Result<(), FoldErrorKind<M>> {
-        let Some(used) = spell::uses(ty).filter(|_| self.engine == Engine::Postgres) else {
+    pub(super) fn type_used(&mut self, def: &ColumnDef) -> Result<(), FoldErrorKind<M>> {
+        let Some(used) = spell::uses(def)
+            .filter(|used| self.engine == Engine::Postgres && used.form != Form::Set)
+        else {
             return Ok(());
         };
         let name = used.name();

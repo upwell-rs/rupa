@@ -746,6 +746,14 @@ macro_rules! steps {
                 script(io, sql) $($await)*
             }
 
+            /// Nothing to do: an enum's columns follow its type.
+            pub $($async)* fn relabel<T: Io<State = State>>(
+                _io: &mut T,
+                _change: &crate::EnumChange,
+            ) -> Result<(), Error<T::Error>> {
+                Ok(())
+            }
+
             super::inspect::inspect!([$($async)*] [$($await)*]);
             super::recovery::recovery!([$($async)*] [$($await)*]);
             super::coverage::coverage_steps!([$($async)*] [$($await)*]);

@@ -2,11 +2,12 @@
 //! they dropped or renamed, and how certain each of those is.
 
 use rupa_core::ir::TableRef;
-use rupa_core::schema::{ConstraintKind, TypeRef};
+use rupa_core::schema::{ColumnType, ConstraintKind, TypeRef};
 
 use super::graves::{End, Graves};
 use super::indexes::IndexState;
 use super::names::{self, Name, Space};
+use super::strays::Stray;
 use super::{FoldErrorKind, SchemaObject};
 use crate::{DatabaseColumn, DatabaseForeignKey, Engine};
 
@@ -23,6 +24,8 @@ pub(crate) struct Context<M> {
     pub(super) epoch: u32,
     pub(super) tables: Vec<TableState<M>>,
     pub(super) types: Vec<TypeState<M>>,
+    /// The columns steps added to tables no step made.
+    pub(super) strays: Vec<Stray<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
     /// The names the steps used that no earlier step created, each once,
@@ -53,7 +56,7 @@ pub(super) struct Made<M> {
 #[derive(Debug, Clone)]
 pub(super) struct LabelState<M> {
     pub(super) made: Made<M>,
-    pub(super) name: String,
+    pub(super) name: &'static str,
 }
 
 /// A table.
@@ -80,12 +83,29 @@ pub(super) struct ColumnState<M> {
     pub(super) uses: Option<TypeUse>,
 }
 
-/// A type a column or field is of, or holds an array of.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The type a column or field is of, or holds an array or a set of.
+#[derive(Debug, Clone)]
 pub(super) struct TypeUse {
-    pub(super) schema: Option<String>,
-    pub(super) name: String,
-    pub(super) array: bool,
+    pub(super) ty: TypeRef,
+    pub(super) form: Form,
+    /// The name of the column.
+    pub(super) column: &'static str,
+    /// The type as the column's step writes it.
+    pub(super) written: ColumnType,
+    /// The labels the column takes, if the type is an enum. MySQL's column
+    /// lists them itself, so they may differ from the type's.
+    pub(super) labels: Vec<&'static str>,
+}
+
+/// How a column uses a type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Form {
+    /// A value of it.
+    One,
+    /// An array of it.
+    Array,
+    /// A set of the enum, which PostgreSQL keeps in a type of its own.
+    Set,
 }
 
 /// A `CHECK` or `UNIQUE` constraint, and the columns it names.
@@ -102,8 +122,7 @@ pub(super) struct ConstraintState<M> {
 #[derive(Debug, Clone)]
 pub(super) struct TypeState<M> {
     pub(super) made: Made<M>,
-    pub(super) schema: Option<String>,
-    pub(super) name: String,
+    pub(super) ty: TypeRef,
     pub(super) body: TypeBody<M>,
     /// The labels or fields that are gone.
     pub(super) graves: Graves<M>,
@@ -131,6 +150,16 @@ pub(super) enum Scope<'n> {
     Type(usize),
 }
 
+impl<M> ColumnState<M> {
+    pub(super) fn rename(&mut self, to: &'static str) {
+        to.clone_into(&mut self.column.name);
+
+        if let Some(used) = &mut self.uses {
+            used.column = to;
+        }
+    }
+}
+
 impl<M> TableState<M> {
     pub(super) fn name(&self) -> Name<'_> {
         Name {
@@ -154,8 +183,8 @@ impl<M> TypeState<M> {
     pub(super) fn name(&self) -> Name<'_> {
         Name {
             space: Space::Type,
-            schema: self.schema.as_deref(),
-            name: &self.name,
+            schema: self.ty.schema,
+            name: self.ty.name,
         }
     }
 }
@@ -169,6 +198,7 @@ impl<M: Clone> Context<M> {
             epoch: 0,
             tables: Vec::new(),
             types: Vec::new(),
+            strays: Vec::new(),
             graves: Graves::new(),
             unknown: Vec::new(),
         }
@@ -350,7 +380,7 @@ impl<M: Clone> Context<M> {
             Scope::Database => String::new(),
             Scope::Indexes(table) => table.to_owned(),
             Scope::Table(at) => self.tables[at].name.clone(),
-            Scope::Type(at) => self.types[at].name.clone(),
+            Scope::Type(at) => self.types[at].ty.name.to_owned(),
         };
         let field = matches!(scope, Scope::Type(_));
         let name_of = name.name.to_owned();

@@ -1,6 +1,6 @@
 //! One plan, step by step, into the schema so far.
 
-use rupa_core::schema::SchemaOp;
+use rupa_core::schema::{SchemaOp, TypeKind};
 
 use super::{Context, FoldError, FoldErrorKind};
 use crate::{Engine, Operation, Plan};
@@ -24,11 +24,14 @@ impl<M: Clone> Context<M> {
         Ok(())
     }
 
-    /// Folds one schema step. Steps on types change nothing outside
-    /// PostgreSQL, and comments nothing on SQLite, where they run nothing or
-    /// are refused before they run.
-    fn step(&mut self, by: &M, op: &SchemaOp) -> Result<(), FoldErrorKind<M>> {
-        let typed = self.engine == Engine::Postgres;
+    /// Folds one schema step. Steps on composite types change nothing
+    /// outside PostgreSQL, and comments nothing on SQLite, where they run
+    /// nothing or are refused before they run.
+    pub(crate) fn step(&mut self, by: &M, op: &SchemaOp) -> Result<(), FoldErrorKind<M>> {
+        let typed = self.engine == Engine::Postgres
+            || op
+                .custom_type()
+                .is_some_and(|(_, kind)| kind == TypeKind::Enum);
         let commented = self.engine != Engine::Sqlite;
 
         match op {

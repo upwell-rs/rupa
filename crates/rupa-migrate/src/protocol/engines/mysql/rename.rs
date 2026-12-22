@@ -105,7 +105,7 @@ fn quote(ident: &str, out: &mut String) {
 }
 
 /// The quoted identifier `input` starts with, unescaped, and the rest.
-fn quoted(input: &str) -> Option<(Cow<'_, str>, &str)> {
+pub(super) fn quoted(input: &str) -> Option<(Cow<'_, str>, &str)> {
     let body = input.strip_prefix('`')?;
     let mut ident = Cow::Borrowed("");
     let mut start = 0;

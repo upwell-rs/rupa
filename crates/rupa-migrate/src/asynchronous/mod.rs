@@ -13,6 +13,7 @@ mod session;
 pub use run::{Adopt, Apply, Inspect, Recover, Revert};
 pub use session::Session;
 
+use crate::route::Route;
 use crate::runner::mode;
 use crate::{ApplyReport, MigrationInfo, Plan, RevertReport, RunError};
 
@@ -27,6 +28,9 @@ pub struct Context<'a, S: Session> {
     /// The composite types whose steps ran nothing, as the dialect has no
     /// composite types.
     pub(crate) skipped: Vec<rupa_core::schema::TypeRef>,
+    /// The enums and their columns as the plans before the next step left
+    /// them.
+    pub(crate) route: Route,
 }
 
 /// A compiled async migration body. Its error remains statically typed.

@@ -8,7 +8,8 @@ use rupa_core::{Dialect, DialectId};
 use super::expressions::{call, column, filtered, on};
 use super::plans::{assert_distinct_digests, plan_digest, planless};
 use super::*;
-use crate::{ApplyOptions, Exclusion, Execution, Inspection, Journal};
+use crate::route::Route;
+use crate::{ApplyOptions, Exclusion, Inspection, Journal};
 
 const DIALECTS: [DialectId; 3] = [DialectId::Postgres, DialectId::MySql, DialectId::Sqlite];
 
@@ -227,7 +228,8 @@ fn a_plan_renders_for_the_dialect_its_status_and_checksums_name() {
         journal: Journal::Fresh,
     };
     let status = catalog.classify(fresh, DialectId::Postgres);
-    let expected = Execution::of(catalog.entries[0].plan.as_ref(), DialectId::Postgres)
+    let expected = Route::default()
+        .execution(catalog.entries[0].plan.as_ref(), DialectId::Postgres)
         .expect("renderable on PostgreSQL");
 
     let plan = catalog

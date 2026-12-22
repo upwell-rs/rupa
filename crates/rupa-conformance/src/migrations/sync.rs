@@ -87,6 +87,8 @@ mod members;
 mod nontransactional;
 #[path = "cases/ordering.rs"]
 mod ordering;
+#[path = "cases/portable_enums.rs"]
+mod portable_enums;
 #[path = "cases/read_schema.rs"]
 mod read_schema;
 #[path = "cases/recovery.rs"]

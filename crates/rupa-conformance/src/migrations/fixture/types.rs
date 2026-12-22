@@ -19,12 +19,21 @@ pub enum ParcelState {
     InTransit,
 }
 
-/// Where a parcel goes.
+/// What an address is of.
+#[derive(EnumValue, Debug, Clone, Copy, PartialEq, Eq)]
+#[enum_value(name = "address_kind", rename_all = "kebab-case")]
+pub enum AddressKind {
+    Home,
+    PickupPoint,
+}
+
+/// Where a parcel goes, with an enum among its fields.
 #[derive(Composite, Debug, Clone, PartialEq)]
 #[composite(name = "address")]
 pub struct Address {
     pub street: Option<String>,
     pub city: Option<String>,
+    pub kind: Option<AddressKind>,
 }
 
 /// A parcel with an enum and a composite column.
@@ -37,30 +46,30 @@ pub struct Parcel {
     pub ship_to: Option<Address>,
 }
 
-/// Creates the enum, the composite and the table of [`Parcel`].
+/// Creates the enums, the composite and the table of [`Parcel`].
 pub fn create_parcels() -> Plan {
     Plan::new()
         .create_type(ParcelState::TYPE)
+        .create_type(AddressKind::TYPE)
         .create_type(Address::TYPE)
         .create_table(Table::of::<Parcel>())
 }
 
-/// Creates only the enum of [`ParcelState`].
-pub fn create_parcel_state() -> Plan {
-    Plan::new().create_type(ParcelState::TYPE)
-}
-
-/// Creates the composite of [`Address`] and the table of [`Parcel`], whose
-/// column of it only PostgreSQL can hold.
+/// Creates the types and the table of [`Parcel`], whose column of a
+/// composite only PostgreSQL can hold.
 pub fn create_address_and_parcels() -> Plan {
     Plan::new()
+        .create_type(ParcelState::TYPE)
+        .create_type(AddressKind::TYPE)
         .create_type(Address::TYPE)
         .create_table(Table::of::<Parcel>())
 }
 
-/// Creates the composite of [`Address`] alone.
+/// Creates the composite of [`Address`] and the enum of its field.
 pub fn create_address() -> Plan {
-    Plan::new().create_type(Address::TYPE)
+    Plan::new()
+        .create_type(AddressKind::TYPE)
+        .create_type(Address::TYPE)
 }
 
 /// Adds `lost` before every other label and renames `in-transit`.
@@ -123,16 +132,19 @@ pub fn rename_place() -> Plan {
     Plan::new().rename_type(TypeRef::named("place"), TypeKind::Composite, "address")
 }
 
-/// Drops [`ADDRESS`].
+/// Drops [`ADDRESS`] and the enum of its field.
 pub fn drop_address() -> Plan {
-    Plan::new().drop_type(ADDRESS, TypeKind::Composite)
+    Plan::new()
+        .drop_type(ADDRESS, TypeKind::Composite)
+        .drop_type(TypeRef::named("address_kind"), TypeKind::Enum)
 }
 
-/// Drops the table of [`Parcel`], then both types.
+/// Drops the table of [`Parcel`], then its types.
 pub fn drop_parcels() -> Plan {
     Plan::new()
         .drop_table(Parcel::TABLE)
         .drop_type(ADDRESS, TypeKind::Composite)
+        .drop_type(TypeRef::named("address_kind"), TypeKind::Enum)
         .drop_type(PARCEL_STATE, TypeKind::Enum)
 }
 

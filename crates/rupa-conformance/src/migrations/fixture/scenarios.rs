@@ -7,7 +7,7 @@ use rupa::core::ir::{BinOp, ColumnRef, ExprNode, TableRef, UnOp};
 use rupa::migrate::Plan;
 use rupa::migrate::schema::{
     Check, ColumnDef, ColumnType, ConstraintKind, DdlExpr, ForeignKey, Index, IndexColumn,
-    IndexExpr, Table, TypeKind, TypeRef, Unique,
+    IndexExpr, Table, TypeChange, TypeKind, TypeRef, Unique, ValuePosition,
 };
 use rupa::{DialectId, Reference, Value};
 
@@ -119,7 +119,7 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "a type is dropped after a SQL step dropped its column",
-        dialects: &[Postgres],
+        dialects: &[Postgres, MySql, Sqlite],
         plans: &[
             || {
                 Plan::new()
@@ -264,7 +264,7 @@ pub const SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "a type goes by a name with and without its schema",
-        dialects: &[Postgres],
+        dialects: &[Postgres, MySql, Sqlite],
         plans: &[
             || Plan::new().create_type(&MOOD_TYPE),
             || Plan::new().drop_type(MOOD.in_schema("public"), TypeKind::Enum),
@@ -276,6 +276,77 @@ pub const SCENARIOS: &[Scenario] = &[
             },
             || Plan::new().create_type(&MOOD_TYPE),
         ],
+        folds: false,
+    },
+    Scenario {
+        name: "an enum changes while its columns are made, moved and dropped",
+        dialects: &[Postgres, MySql, Sqlite],
+        plans: &[
+            || {
+                Plan::new()
+                    .create_type(&MOOD_TYPE)
+                    .create_table(of_a_mood(USERS))
+                    .create_table(graded(NOTES).column(mood()))
+            },
+            || add_mood("it's bad", ValuePosition::Before("fine")),
+            || {
+                Plan::new()
+                    .rename_table(USERS, "people")
+                    .rename_column(TableRef::new("people"), "mood", "temper")
+                    .drop_column(NOTES, "mood")
+            },
+            || {
+                rename_mood("fine", "good")
+                    .create_table(of_a_mood(USERS))
+                    .add_column_to(NOTES, mood())
+            },
+            || Plan::new().rename_type(MOOD, TypeKind::Enum, "temper"),
+            || {
+                Plan::new()
+                    .drop_table(TableRef::new("people"))
+                    .drop_table(USERS)
+                    .drop_column(NOTES, "mood")
+                    .drop_type(TypeRef::named("temper"), TypeKind::Enum)
+            },
+            || {
+                Plan::new()
+                    .create_type(&MOOD_TYPE)
+                    .create_table(of_a_mood(USERS))
+            },
+        ],
+        folds: true,
+    },
+    Scenario {
+        name: "a table of an enum is dropped and made again by SQL steps",
+        dialects: &[MySql, Sqlite],
+        plans: &[
+            || {
+                Plan::new()
+                    .create_type(&MOOD_TYPE)
+                    .create_table(of_a_mood(USERS))
+            },
+            || Plan::new().sql("ALTER TABLE users ADD COLUMN extra INT"),
+            || add_mood("bad", ValuePosition::Last),
+            || Plan::new().sql("DROP TABLE users"),
+            || Plan::new().drop_type(MOOD, TypeKind::Enum),
+            || {
+                Plan::new()
+                    .create_type(&MOOD_TYPE)
+                    .create_table(of_a_mood(USERS))
+            },
+            || add_mood("bad", ValuePosition::Last),
+        ],
+        folds: false,
+    },
+    Scenario {
+        name: "a type no step made is dropped where the engine has no types",
+        dialects: &[MySql, Sqlite],
+        plans: &[notes, || {
+            Plan::new()
+                .rename_type(MOOD, TypeKind::Enum, "temper")
+                .drop_type(TypeRef::named("temper"), TypeKind::Enum)
+                .drop_type(MOOD, TypeKind::Enum)
+        }],
         folds: false,
     },
     Scenario {
@@ -586,8 +657,20 @@ fn mood_by_sql() -> Plan {
 fn of_a_mood(at: TableRef) -> Table {
     Table::at(at)
         .column(id())
-        .column(ColumnDef::new("mood", ColumnType::Custom(&MOOD_TYPE)))
+        .column(mood())
         .primary_key(["id"])
+}
+
+fn mood() -> ColumnDef {
+    ColumnDef::new("mood", ColumnType::Custom(&MOOD_TYPE)).nullable()
+}
+
+fn add_mood(value: &'static str, position: ValuePosition) -> Plan {
+    Plan::new().alter_type(MOOD, TypeChange::AddValue { value, position })
+}
+
+fn rename_mood(from: &'static str, to: &'static str) -> Plan {
+    Plan::new().alter_type(MOOD, TypeChange::RenameValue { from, to })
 }
 
 fn moody() -> Plan {

@@ -578,6 +578,7 @@ macro_rules! steps {
             super::inspect::inspect!([$($async)*] [$($await)*]);
             super::recovery::recovery!([$($async)*] [$($await)*]);
             super::coverage::coverage_steps!([$($async)*] [$($await)*]);
+            super::enums::enum_steps!([$($async)*] [$($await)*]);
         }
     };
 }

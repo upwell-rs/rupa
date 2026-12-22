@@ -53,6 +53,7 @@ impl<M> Catalog<'_, M> {
     ) -> Result<RevertPlan<'c>, ValidationError> {
         let dialect = status.dialect;
         let boundary = self.boundary(status.coverage.as_ref());
+        let mut route = self.route(&status.history, status.coverage.as_ref(), dialect);
 
         Order::AllowLate.permit(&mut status.blockers);
 
@@ -61,7 +62,7 @@ impl<M> Catalog<'_, M> {
         let steps = undo
             .into_iter()
             .map(|(installation_rank, entry)| {
-                let execution = Execution::of(entry.down(), dialect)?;
+                let execution = route.execution(entry.down(), dialect)?;
 
                 Ok(Undo {
                     installation_rank,

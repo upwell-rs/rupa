@@ -45,6 +45,7 @@ impl<M: Clone> super::Context<M> {
             self.tables.remove(at);
         }
 
+        self.forget_strays(table.table);
         self.unbury(Scope::Database, name);
         self.tables.push(TableState {
             made: self.made(by),
@@ -92,6 +93,8 @@ impl<M: Clone> super::Context<M> {
     /// Drops a table, and with it its indexes.
     pub(super) fn drop_table(&mut self, by: &M, table: TableRef) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
+            self.forget_strays(table);
+
             return Ok(());
         };
         let dropped = self.tables.remove(at);
@@ -126,6 +129,8 @@ impl<M: Clone> super::Context<M> {
             Scope::Database,
             renamed,
         )?;
+
+        self.rename_strays(table, to);
 
         for key in self.tables.iter_mut().flat_map(|t| &mut t.foreign_keys) {
             if references(engine, key, table) {

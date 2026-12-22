@@ -1,0 +1,207 @@
+use super::*;
+
+/// What MySQL 8.4 reports for a table with everything a column can carry.
+const CREATE: &str = r"CREATE TABLE `t` (
+  `id` int NOT NULL,
+  `e``x` enum('it''s','b\\c','new') CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'it''s' COMMENT 'has '' and \\ and DEFAULT ''it''''s''',
+  `s` set('r','w','x') CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'r,w',
+  `ex` enum('a','b') DEFAULT (_utf8mb4'a'),
+  `inv` enum('a','b') DEFAULT NULL /*!80023 INVISIBLE */,
+  `g` enum('a','b') GENERATED ALWAYS AS (if((`id` = 1),_utf8mb4'a',_utf8mb4'b')) VIRTUAL COMMENT 'a',
+  `ts` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci";
+
+/// `information_schema`'s name, type and extra of the same columns.
+const REPORTED: [[&str; 3]; 7] = [
+    ["id", "int", ""],
+    ["e`x", r"enum('it''s','b\\c','new')", ""],
+    ["s", "set('r','w','x')", ""],
+    ["ex", "enum('a','b')", "DEFAULT_GENERATED"],
+    ["inv", "enum('a','b')", "INVISIBLE"],
+    ["g", "enum('a','b')", "VIRTUAL GENERATED"],
+    [
+        "ts",
+        "datetime",
+        "DEFAULT_GENERATED on update CURRENT_TIMESTAMP",
+    ],
+];
+
+fn column(name: &str, set: bool, before: &[&'static str], after: &[&'static str]) -> EnumColumn {
+    EnumColumn {
+        schema: None,
+        table: "t".to_owned(),
+        column: name.to_owned(),
+        set,
+        before: before.to_vec(),
+        after: after.to_vec(),
+    }
+}
+
+/// The statements for `column` of a table that is `create`.
+fn run(
+    column: &EnumColumn,
+    rename: Option<(&'static str, &'static str)>,
+    create: &str,
+) -> Result<Vec<String>, EnumColumnError> {
+    let change = EnumChange {
+        columns: Vec::new(),
+        rename,
+    };
+    let rows = REPORTED
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|value| Value::Text((*value).to_owned()))
+                .collect()
+        })
+        .collect();
+
+    statements(&change, column, rows, create)
+}
+
+#[test]
+fn a_new_label_restates_the_column_and_nothing_else_of_it() {
+    let added = column(
+        "e`x",
+        false,
+        &["it's", r"b\c", "new"],
+        &["it's", r"b\c", "late", "new"],
+    );
+
+    assert_eq!(
+        run(&added, None, CREATE).expect("the labels are as planned"),
+        [
+            r"ALTER TABLE `t` MODIFY COLUMN `e``x` enum('it''s','b\\c','late','new') CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'it''s' COMMENT 'has '' and \\ and DEFAULT ''it''''s'''"
+        ]
+    );
+}
+
+#[test]
+fn a_renamed_label_takes_the_rows_and_the_default_along() {
+    let renamed = column(
+        "e`x",
+        false,
+        &["it's", r"b\c", "new"],
+        &["is", r"b\c", "new"],
+    );
+    let tail = r"CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'is' COMMENT 'has '' and \\ and DEFAULT ''it''''s'''";
+    let modify =
+        |labels: &str| format!("ALTER TABLE `t` MODIFY COLUMN `e``x` enum({labels}) {tail}");
+
+    assert_eq!(
+        run(&renamed, Some(("it's", "is")), CREATE).expect("the labels are as planned"),
+        [
+            modify(r"'it''s','is','b\\c','new'"),
+            "UPDATE `t` SET `e``x` = 'is', `ts` = `ts` WHERE `e``x` = 'it''s'".to_owned(),
+            modify(r"'is','b\\c','new'"),
+        ]
+    );
+}
+
+#[test]
+fn a_sets_rows_are_renamed_by_bit() {
+    let renamed = column("s", true, &["r", "w", "x"], &["r", "write", "x"]);
+    let tail = "CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'r,write'";
+
+    assert_eq!(
+        run(&renamed, Some(("w", "write")), CREATE).expect("the labels are as planned"),
+        [
+            format!("ALTER TABLE `t` MODIFY COLUMN `s` set('r','w','write','x') {tail}"),
+            "UPDATE `t` SET `s` = (`s` & ~2) | 4, `ts` = `ts` WHERE `s` & 2".to_owned(),
+            format!("ALTER TABLE `t` MODIFY COLUMN `s` set('r','write','x') {tail}"),
+        ]
+    );
+}
+
+#[test]
+fn an_expression_default_an_attribute_and_a_generated_column_survive() {
+    let last = |name| {
+        run(
+            &column(name, false, &["a", "b"], &["z", "b"]),
+            Some(("a", "z")),
+            CREATE,
+        )
+        .expect("the labels are as planned")
+        .pop()
+        .expect("a statement")
+    };
+
+    assert!(last("ex").ends_with("enum('z','b') DEFAULT (_utf8mb4'z')"));
+    assert!(last("inv").ends_with("enum('z','b') DEFAULT NULL /*!80023 INVISIBLE */"));
+    assert!(last("g").ends_with("(if((`id` = 1),_utf8mb4'a',_utf8mb4'b')) VIRTUAL COMMENT 'a'"));
+    assert!(!last("g").contains("UPDATE"));
+}
+
+#[test]
+fn an_interrupted_rename_goes_on_where_it_stopped() {
+    let renamed = column("inv", false, &["a", "b"], &["z", "b"]);
+    let step = |labels: &str| {
+        let create = CREATE.replace("`inv` enum('a','b')", &format!("`inv` enum({labels})"));
+
+        run(&renamed, Some(("a", "z")), &create)
+            .expect("the labels are as planned")
+            .len()
+    };
+
+    assert_eq!(step("'a','b'"), 3);
+    assert_eq!(step("'a','z','b'"), 2);
+    assert_eq!(step("'z','b'"), 0);
+}
+
+#[test]
+fn a_column_that_isnt_as_planned_is_refused() {
+    let refused = |column: &EnumColumn| run(column, None, CREATE).expect_err("a refusal");
+    let labels = ["a", "b"];
+    let after = ["a", "b", "c"];
+
+    assert!(matches!(
+        refused(&column("lost", false, &labels, &after)),
+        EnumColumnError::Missing { .. }
+    ));
+    assert!(matches!(
+        refused(&column("id", false, &labels, &after)),
+        EnumColumnError::Type { ref found, .. } if found == "int"
+    ));
+    assert!(matches!(
+        refused(&column("s", false, &labels, &after)),
+        EnumColumnError::Type { .. }
+    ));
+    assert!(matches!(
+        refused(&column("inv", false, &["b", "a"], &["b", "a", "c"])),
+        EnumColumnError::Labels { ref found, .. } if *found == labels
+    ));
+}
+
+#[test]
+fn a_full_set_takes_no_label_and_no_rename() {
+    let labels: Vec<&'static str> = (0..64)
+        .map(|at| &*Box::leak(format!("l{at}").into_boxed_str()))
+        .collect();
+    let list: Vec<_> = labels.iter().map(|label| format!("'{label}'")).collect();
+    let create = CREATE.replace("'r','w','x'", &list.join(","));
+    let mut more = labels.clone();
+    let mut renamed = labels.clone();
+
+    more.push("new");
+    renamed[3] = "new";
+
+    for (after, rename) in [(more, None), (renamed, Some(("l3", "new")))] {
+        assert!(matches!(
+            run(&column("s", true, &labels, &after), rename, &create),
+            Err(EnumColumnError::Full { ref label, .. }) if label == "new"
+        ));
+    }
+}
+
+#[test]
+fn foreign_keys_are_closed_once_both_of_their_columns_change() {
+    let key = |names: [&str; 6]| names.map(|name| Value::Text(name.to_owned())).to_vec();
+    let child = key(["app", "drafts", "state", "app", "Jobs", "state"]);
+    let parent = key(["app", "jobs", "state", "app", "drafts", "state"]);
+
+    assert!(are_closed(&[]));
+    assert!(are_closed(&[child.clone(), parent.clone()]));
+    assert!(!are_closed(&[child]));
+    assert!(!are_closed(&[parent]));
+}

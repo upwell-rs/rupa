@@ -5,6 +5,7 @@ use rupa_core::Dialect;
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, DdlExpr, Index, IndexPart};
 
+use super::custom::CurrentLabels;
 use super::render::Ddl;
 use super::types;
 use crate::writer::ColumnNames;
@@ -47,10 +48,14 @@ pub enum IndexKeyPartKind {
 }
 
 /// The type `column` is declared with on `dialect`, as `CREATE TABLE` writes
-/// it. Not public API.
+/// it once the enums have `labels`. Not public API.
 #[doc(hidden)]
-pub fn column_type_name(column: &ColumnDef, dialect: &dyn Dialect) -> Result<String, RenderError> {
-    Ok(types::type_name(column, dialect.id())?)
+pub fn column_type_name(
+    column: &ColumnDef,
+    dialect: &dyn Dialect,
+    labels: CurrentLabels<'_>,
+) -> Result<String, RenderError> {
+    Ok(types::type_name(column, dialect.id(), labels)?)
 }
 
 /// The key of `index` and its condition, as `CREATE INDEX` writes them on
@@ -136,6 +141,7 @@ fn ddl<'a>(names: &'a ColumnNames<'a>, dialect: &'a dyn Dialect) -> Result<Ddl<'
         syntax: syntax_for(dialect)?,
         sql: String::new(),
         names: Some(names),
+        labels: &|_| None,
     })
 }
 
