@@ -28,6 +28,14 @@ fn assert_redacted(script: &str) -> (FoldError, String) {
     (refused, text)
 }
 
+/// Checks that `script` is refused and that the error shows nothing of the
+/// statement.
+fn assert_hidden(script: &str) {
+    let (refused, _) = assert_redacted(script);
+
+    assert!(refused.to_string().contains("(`***`)"), "{refused}");
+}
+
 #[test]
 fn a_literal_is_masked_however_it_is_written() {
     let literals = [
@@ -130,9 +138,7 @@ fn what_an_unclosed_quote_turns_around_isnt_shown() {
         "COMMENT ON TABLE t IS 'unclosed;\nSELECT dblink_exec('\n  host=x password=hunter2 \
          sslmode=off');\nCOMMENT ON TABLE u IS 'unclosed too;",
     ] {
-        let (refused, _) = assert_redacted(script);
-
-        assert!(refused.to_string().contains("(`***`)"), "{refused}");
+        assert_hidden(script);
     }
 }
 
@@ -156,18 +162,14 @@ fn nothing_is_shown_if_text_touches_a_quote() {
         "hunter2; SELECT 'a'b",
     ] {
         let script = format!("ALTER TABLE gone ADD k text DEFAULT {value}");
-        let (refused, _) = assert_redacted(&script);
-
-        assert!(refused.to_string().contains("(`***`)"), "{refused}");
+        assert_hidden(&script);
     }
 
     for script in [
         "COMMENT ON TABLE t IS 'it's; hunter2 isn't'",
         "SELECT 'it's; ALTER TABLE gone ADD hunter2 text DEFAULT 'isn't'",
     ] {
-        let (refused, _) = assert_redacted(script);
-
-        assert!(refused.to_string().contains("(`***`)"), "{refused}");
+        assert_hidden(script);
     }
 }
 

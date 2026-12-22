@@ -129,6 +129,21 @@ fn what_an_unknown_name_may_have_become_isnt_gone() {
 }
 
 #[test]
+fn a_change_of_rows_through_a_made_function_leaves_nothing_certain() {
+    let table = "CREATE TABLE t (a int)";
+    let function = "CREATE FUNCTION lower(int) RETURNS int LANGUAGE plpgsql
+         AS 'BEGIN DROP TABLE t; RETURN 1; END'";
+    let change = "INSERT INTO t SELECT lower(1)";
+    let built_in = check(&scripts(&[table, change, table]));
+
+    assert_unrefused(&[table, function, change, table]);
+    assert!(
+        matches!(built_in, Err(FoldErrorKind::Exists { by: 1, .. })),
+        "{built_in:?}"
+    );
+}
+
+#[test]
 fn what_the_database_may_skip_isnt_refused() {
     let gone = "CREATE TABLE teams (id int PRIMARY KEY); CREATE TYPE mood AS ENUM ('a');
          CREATE TABLE known (id int); CREATE TYPE e AS ENUM ('a', 'b');

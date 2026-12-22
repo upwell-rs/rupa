@@ -190,6 +190,23 @@ fn a_temporary_table_hides_the_table_of_its_name() {
 }
 
 #[test]
+fn a_temporary_table_leaves_the_uncertain_table_of_its_name() {
+    let added = "ALTER TABLE a ADD x int";
+    let twice = check(&scripts(&[
+        "CREATE TABLE a (id int)",
+        "DO $$ BEGIN NULL; END $$",
+        "CREATE TEMP TABLE a (y int); DROP TABLE a",
+        added,
+        added,
+    ]));
+
+    assert!(
+        matches!(twice, Err(FoldErrorKind::Exists { by: 4, .. })),
+        "{twice:?}"
+    );
+}
+
+#[test]
 fn a_name_in_public_may_be_another_than_the_one_without_a_schema() {
     let context = check(&scripts(&[
         "CREATE TABLE a (id int)",
