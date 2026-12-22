@@ -40,12 +40,9 @@ pub enum SplitError {
     /// would read as a command.
     #[error("client command at byte {0} is not SQL")]
     ClientCommand(usize),
-    /// A SQLite `CREATE TRIGGER`, whose `BEGIN … END` body holds unquoted
-    /// `;` that only SQLite's parser can tell from terminators.
-    #[error(
-        "the SQLite trigger at byte {0} cannot be split into statements; \
-         run its script with the driver's native batch execution"
-    )]
+    /// A SQLite `CREATE TRIGGER` whose `BEGIN … END` body the script never
+    /// ends.
+    #[error("the SQLite trigger at byte {0} has no body that ends in `; END`")]
     Trigger(usize),
 }
 

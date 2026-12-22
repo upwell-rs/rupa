@@ -15,9 +15,9 @@
 //! ([`Backslash::Unknown`]), a MySQL `BEGIN … END` or flow-control body
 //! that continues past a `;` (wrap it in `DELIMITER` lines), a malformed
 //! `DELIMITER` line, a terminator inside a MySQL executable comment, a
-//! client backslash command, PostgreSQL `BEGIN ATOMIC` bodies, and SQLite
-//! `CREATE TRIGGER`, whose body holds unquoted semicolons (run a script
-//! with triggers through the driver's native batch execution instead).
+//! client backslash command, PostgreSQL `BEGIN ATOMIC` bodies, and a SQLite
+//! `CREATE TRIGGER` whose body never ends. One that does is a statement with
+//! the semicolons in it.
 
 mod error;
 mod lexer;
@@ -26,6 +26,7 @@ mod postgres;
 mod split;
 mod sqlite;
 mod token;
+mod trigger;
 
 pub use error::SplitError;
 pub use lexer::Tokens;

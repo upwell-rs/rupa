@@ -30,13 +30,13 @@ pub fn validate_script(sql: &str, dialect: DialectId) -> Result<(), ScriptError>
 /// its statements, without terminating semicolons, comment-only or empty ones.
 ///
 /// Drivers use it to dispatch statements one at a time where a single
-/// multi-statement request would run in one implicit transaction. Only
-/// dialects whose grammar knows every statement boundary can be split: SQLite
-/// trigger bodies, for one, contain unquoted semicolons.
+/// multi-statement request would run in one implicit transaction. A SQLite
+/// trigger is one statement with the semicolons of its body.
 pub fn split_script(sql: &str, dialect: DialectId) -> Result<Vec<Range<usize>>, ScriptError> {
     let script = match dialect {
         DialectId::Postgres => postgres::script(sql)?,
         DialectId::MySql => mysql::script(sql)?,
+        DialectId::Sqlite => sqlite::script(sql)?,
         _ => return Err(ScriptError::Dialect(dialect)),
     };
 

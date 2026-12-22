@@ -1,3 +1,5 @@
+use rupa_sql::script::SplitError;
+
 use super::*;
 
 #[test]
@@ -77,4 +79,37 @@ fn reserved_prefixes_in_string_literals_and_longer_words_are_data() {
             "{script}"
         );
     }
+}
+
+#[test]
+fn splits_a_script_with_a_trigger() {
+    let script = "SELECT ';'; CREATE TRIGGER t INSERT ON a BEGIN DELETE FROM b; END; SELECT 2";
+    let statements: Vec<_> = split_script(script, DialectId::Sqlite)
+        .expect("the script splits")
+        .into_iter()
+        .map(|range| &script[range])
+        .collect();
+
+    assert_eq!(
+        statements,
+        [
+            "SELECT ';'",
+            " CREATE TRIGGER t INSERT ON a BEGIN DELETE FROM b; END",
+            " SELECT 2"
+        ]
+    );
+    assert_eq!(
+        split_script(
+            "CREATE TRIGGER t INSERT ON a BEGIN SELECT 1;",
+            DialectId::Sqlite
+        ),
+        Err(ScriptError::from(SplitError::Trigger(7)))
+    );
+    assert_eq!(
+        split_script("SELECT 1; DROP TABLE _rupa_x", DialectId::Sqlite),
+        Err(ScriptError::Forbidden {
+            rule: ScriptRule::ReservedName,
+            at: 21
+        })
+    );
 }

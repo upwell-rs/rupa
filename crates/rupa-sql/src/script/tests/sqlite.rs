@@ -41,7 +41,7 @@ fn unterminated_quotes_and_comments_are_refused() {
 }
 
 #[test]
-fn trigger_free_scripts_split_at_terminators() {
+fn scripts_split_at_terminators() {
     let cases = [
         (
             "CREATE TABLE t (a TEXT DEFAULT ';'); -- ;\nINSERT INTO [t;] VALUES (\"b;\");",
@@ -66,17 +66,43 @@ fn trigger_free_scripts_split_at_terminators() {
 }
 
 #[test]
-fn triggers_are_refused() {
+fn a_trigger_is_one_statement() {
+    let triggers = [
+        "CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END",
+        "create temp trigger t AFTER INSERT ON a BEGIN SELECT 1; SELECT 2; end",
+        "CREATE /* c */ TEMPORARY TRIGGER IF NOT EXISTS t BEFORE DELETE ON a BEGIN SELECT 1; \
+         -- ; END\n END -- done",
+        "CREATE TRIGGER t UPDATE OF b ON a WHEN CASE WHEN new.b THEN 1 END BEGIN \
+         UPDATE a SET b = CASE b WHEN 1 THEN ';' ELSE CASE WHEN 2 THEN 3 END END; \
+         SELECT CASE WHEN 1 THEN 2 END; DELETE FROM \"end\"; END",
+        "CREATE TRIGGER trigger INSERT ON a BEGIN SELECT begin FROM a; END",
+        "EXPLAIN QUERY PLAN CREATE TRIGGER t INSERT ON a BEGIN SELECT 1; END",
+    ];
+
+    for trigger in triggers {
+        let script = format!("SELECT 1;{trigger}\n;SELECT 2; END");
+        let trigger = format!("{trigger}\n");
+
+        assert_eq!(
+            split(&script, Grammar::Sqlite),
+            Ok(vec!["SELECT 1", trigger.as_str(), "SELECT 2", " END"])
+        );
+        assert_eq!(split(&trigger, Grammar::Sqlite), Ok(vec![trigger.as_str()]));
+    }
+}
+
+#[test]
+fn a_trigger_without_an_end_is_refused() {
     let cases = [
-        ("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END;", 7),
+        ("CREATE TRIGGER t", 7),
+        ("CREATE TRIGGER t; SELECT 1", 7),
+        ("CREATE TRIGGER t INSERT ON a BEGIN SELECT 1;", 7),
+        ("CREATE TRIGGER t INSERT ON a BEGIN SELECT 1 END;", 7),
         (
-            "SELECT 1; create temp trigger t AFTER INSERT ON a BEGIN SELECT 1; END",
+            "SELECT 1; CREATE TEMP TRIGGER t INSERT ON a BEGIN SELECT CASE 1 WHEN 1 THEN 2 END;",
             22,
         ),
-        (
-            "CREATE /* c */ TEMPORARY TRIGGER IF NOT EXISTS t BEFORE DELETE ON a BEGIN SELECT 1; END",
-            25,
-        ),
+        ("CREATE TRIGGER t INSERT ON a BEGIN SELECT 1; END x", 7),
     ];
 
     for (sql, at) in cases {
