@@ -47,3 +47,19 @@ pub enum SplitError {
     )]
     Trigger(usize),
 }
+
+impl SplitError {
+    /// The byte of the script it is at.
+    pub const fn at(&self) -> usize {
+        match self {
+            Self::Unterminated(at)
+            | Self::AmbiguousEscape(at)
+            | Self::CompoundStatement(at)
+            | Self::AtomicBody(at)
+            | Self::Delimiter(at)
+            | Self::Executable(at)
+            | Self::ClientCommand(at)
+            | Self::Trigger(at) => *at,
+        }
+    }
+}
