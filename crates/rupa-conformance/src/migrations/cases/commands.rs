@@ -1,8 +1,7 @@
-use rupa::DialectId;
 use rupa::migrate::commands::{Command, Exit, Format, Redactor, Report};
-use rupa::migrate::{Adoption, ApplyOptions, Engine, Recovery, RecoveryAction, RevertTarget};
+use rupa::migrate::{Adoption, ApplyOptions, Recovery, RecoveryAction, RevertTarget};
 
-use super::support::{ALLOW_LATE, dialect, history, script, snapshot_of, undoable, version};
+use super::support::{ALLOW_LATE, engine, history, script, snapshot_of, undoable, version};
 use super::{Harness, catalog, operate, unreachable};
 use crate::migrations::fixture::Body;
 
@@ -241,11 +240,7 @@ pub(super) fn case_reports_show_the_actual_order_and_the_coverage<H: Harness>(h:
 pub(super) fn case_offline_commands_never_connect<H: Harness>(h: &mut H) {
     let entries = pair::<H>();
     let pair = catalog(&entries);
-    let engine = match dialect(h) {
-        DialectId::Postgres => Engine::Postgres,
-        DialectId::MySql => Engine::MySql,
-        _ => Engine::Sqlite,
-    };
+    let engine = engine(h);
 
     let validated = unreachable::<H, _>(&pair, &Command::Validate(Some(engine)));
     let status = unreachable::<H, _>(&pair, &Command::Status);

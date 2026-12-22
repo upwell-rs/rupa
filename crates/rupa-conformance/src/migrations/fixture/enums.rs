@@ -3,7 +3,7 @@
 use rupa::core::ScalarColumn as _;
 use rupa::migrate::Plan;
 use rupa::migrate::schema::{Check, ColumnDef, ColumnDefault, Index, Table};
-use rupa::prelude::*;
+use rupa::{Entity, EnumValue, ExprOps as _};
 
 /// The state of a task: a named type whose labels need quoting.
 #[derive(EnumValue, Debug, Clone, Copy, PartialEq, Eq)]

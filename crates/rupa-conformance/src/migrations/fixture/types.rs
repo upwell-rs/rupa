@@ -3,7 +3,7 @@
 
 use rupa::migrate::Plan;
 use rupa::migrate::schema::{ColumnType, Table, TypeChange, TypeKind, TypeRef, ValuePosition};
-use rupa::prelude::*;
+use rupa::{Composite, Entity, EnumValue, Relation as _};
 
 /// The PostgreSQL enum of [`ParcelState`].
 pub const PARCEL_STATE: TypeRef = TypeRef::named("parcel_state");

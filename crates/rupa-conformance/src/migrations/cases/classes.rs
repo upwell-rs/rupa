@@ -1,10 +1,10 @@
 use rupa::Json;
 use rupa::migrate::{Engine, Planned, ValidationError};
-use rupa::prelude::*;
-use rupa::sql::{IndexRefusal, SchemaError};
-use rupa::{DialectId, VarChar, insert, select};
 
-use super::support::{dialect, planned, refused_at_preflight, validation_refusal};
+use rupa::sql::{IndexRefusal, SchemaError};
+use rupa::{DialectId, Execute as _, ExprOps as _, VarChar, insert, select};
+
+use super::support::{dialect, engine, planned, refused_at_preflight, validation_refusal};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{
     Article, Meta, NewArticle, Plans, create_articles, create_classed_articles,
@@ -152,10 +152,7 @@ pub(super) fn case_operator_class_indexes_apply_and_serve_queries<H: Harness>(h:
     let session = dialect(h);
 
     if session != DialectId::Postgres {
-        let engine = match session {
-            DialectId::MySql => Engine::MySql,
-            _ => Engine::Sqlite,
-        };
+        let engine = engine(h);
         let refused = |error: &ValidationError| {
             matches!(
                 error,

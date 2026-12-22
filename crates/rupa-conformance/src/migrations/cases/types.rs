@@ -1,11 +1,10 @@
 use rupa::migrate::commands::{Command, Exit, Format, Redactor, Report};
 use rupa::migrate::schema::TypeRef;
-use rupa::migrate::{ApplyOptions, Engine, Planned, RevertTarget, RunError, Version, Warning};
-use rupa::prelude::*;
+use rupa::migrate::{ApplyOptions, Planned, RevertTarget, RunError, Version, Warning};
 use rupa::sql::SchemaError;
-use rupa::{DialectId, insert, select};
+use rupa::{DialectId, Execute as _, insert, select};
 
-use super::support::{dialect, history, planned, schema_refusal, version};
+use super::support::{dialect, engine, history, planned, schema_refusal, version};
 use super::{Harness, Session, catalog, operate};
 use crate::migrations::fixture::{
     ADDRESS, Address, Parcel, ParcelState, Plans, UndonePlans, add_and_use_a_label, change_address,
@@ -21,15 +20,6 @@ const LABELS: &str = "SELECT count(*) FROM pg_enum e JOIN pg_type t ON t.oid = e
 /// The position of the label `lost` among those of `parcel_state`.
 const LOST_POSITION: &str =
     "SELECT array_position(enum_range(NULL::parcel_state), 'lost'::parcel_state)::bigint";
-
-/// The engine the harness's sessions run on.
-fn engine<H: Harness>(h: &H) -> Engine {
-    match dialect(h) {
-        DialectId::Postgres => Engine::Postgres,
-        DialectId::MySql => Engine::MySql,
-        _ => Engine::Sqlite,
-    }
-}
 
 /// Whether the target holds a type `name` in its schema.
 fn type_exists<H: Harness>(h: &H, name: &str) -> bool {
@@ -71,12 +61,6 @@ fn skipped<H: Harness>(h: &H, warnings: &[Warning]) -> Vec<(Version, TypeRef)> {
 /// and later migrations add and rename a label, add, rename and drop a field
 /// while the column uses the type, rename the type and back, and drop all of it.
 pub(super) fn case_type_steps_create_and_change_types_on_postgres<H: Harness>(h: &mut H) {
-    let entries = [
-        Planned(Plans(planned::<H>("1"), create_parcels)),
-        Planned(Plans(planned::<H>("2"), change_parcel_state)),
-        Planned(Plans(planned::<H>("3"), change_address)),
-        Planned(Plans(planned::<H>("4"), rename_address)),
-    ];
     let everything = [
         Planned(Plans(planned::<H>("1"), create_parcels)),
         Planned(Plans(planned::<H>("2"), change_parcel_state)),
@@ -98,7 +82,8 @@ pub(super) fn case_type_steps_create_and_change_types_on_postgres<H: Harness>(h:
         return;
     }
 
-    wait!(h, h.connect().apply(&catalog(&entries[..1]))).expect("the types and table are created");
+    wait!(h, h.connect().apply(&catalog(&everything[..1])))
+        .expect("the types and table are created");
 
     let session = h.connect();
 
@@ -115,7 +100,7 @@ pub(super) fn case_type_steps_create_and_change_types_on_postgres<H: Harness>(h:
 
     assert_eq!(read, [written]);
 
-    let report = wait!(h, h.connect().apply(&catalog(&entries))).expect("the types change");
+    let report = wait!(h, h.connect().apply(&catalog(&everything[..4]))).expect("the types change");
 
     assert_eq!(report.warnings, []);
     assert_eq!(h.count(LOST_POSITION), 1, "`lost` comes first");
