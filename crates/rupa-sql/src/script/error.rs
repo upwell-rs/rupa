@@ -4,6 +4,7 @@
 /// into the script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum SplitError {
     /// A quote, comment or dollar-quoted body is never closed.
     #[error("unterminated SQL quote or comment at byte {0}")]
