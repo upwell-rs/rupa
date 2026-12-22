@@ -11,7 +11,7 @@ use rupa_core::{RowError, SqlType, Value};
 use crate::array::{self, ArrayBytes, MalformedArray};
 use crate::composite::{self, Malformed, Record};
 use crate::custom::{LabelText, base_type};
-use crate::set::{self, Bits};
+use crate::set::{self, Bits, MalformedBits};
 
 /// A boxed error of `postgres-types`.
 pub(crate) type BoxError = Box<dyn StdError + Sync + Send>;
@@ -46,6 +46,8 @@ pub enum ReadError {
     Dimensions(u32),
     /// The server sent an array value that is not one of its type's.
     MalformedArray(MalformedArray),
+    /// The server sent a bit string that holds no set.
+    MalformedBits(MalformedBits),
     /// `postgres-types` could not read the value.
     Library(BoxError),
 }
@@ -103,6 +105,7 @@ impl fmt::Display for ReadError {
             ReadError::Malformed(malformed) => malformed.fmt(f),
             ReadError::Dimensions(n) => write!(f, "an array of {n} dimensions"),
             ReadError::MalformedArray(malformed) => malformed.fmt(f),
+            ReadError::MalformedBits(malformed) => malformed.fmt(f),
             ReadError::Library(e) => e.fmt(f),
         }
     }
@@ -204,7 +207,7 @@ pub(crate) fn decode(ty: &Type, raw: Option<&[u8]>, want: SqlType) -> Result<Val
             None => null,
         },
         SqlType::Custom(custom) if custom.is_set() => match get!(Bits<'_>) {
-            Some(bits) => Value::I64(set::read(bits, ty)?.cast_signed()),
+            Some(bits) => Value::I64(set::read(bits)?.cast_signed()),
             None => null,
         },
         SqlType::Custom(custom) => {

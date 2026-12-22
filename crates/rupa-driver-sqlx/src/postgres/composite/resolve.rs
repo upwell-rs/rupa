@@ -44,9 +44,10 @@ type Pending = (&'static CustomType, Option<u32>);
 
 /// Checks the composite types of `values`, those of their fields and those
 /// arrays hold, each once per connection, and finds the enum types arrays
-/// hold. A nested composite is checked against the type its field has in
-/// the database, not the one its Rust type names. A type the database lacks
-/// is left for the statement to fail on.
+/// hold, an array that is a composite's field too. A nested composite is
+/// checked against the type its field has in the database, not the one its
+/// Rust type names; one an array holds, against the one its Rust type
+/// names. A type the database lacks is left for the statement to fail on.
 pub(in crate::postgres) async fn resolve(
     conn: &mut PgConnection,
     composites: &mut Composites,
@@ -55,19 +56,10 @@ pub(in crate::postgres) async fn resolve(
     let mut pending: Vec<Pending> = Vec::new();
 
     for value in values {
-        let ty = match value {
-            Value::Composite(composite) => composite.ty(),
-            Value::Array(array) => match array.ty().element() {
-                Some(SqlType::Custom(element)) if element.name.is_some() => element,
-                _ => continue,
-            },
-            _ => continue,
-        };
-
-        if ty.is_composite() {
-            pending.push((ty, None));
-        } else if composites.oid(ty).is_none() {
-            find(conn, composites, ty).await?;
+        match value {
+            Value::Composite(composite) => pending.push((composite.ty(), None)),
+            Value::Array(array) => element(conn, composites, &mut pending, array.ty()).await?,
+            _ => {}
         }
     }
 
@@ -84,6 +76,37 @@ pub(in crate::postgres) async fn resolve(
         };
 
         pending.extend(nested(ty, fields));
+
+        for field in ty.fields() {
+            if let SqlType::Custom(array) = field.sql_type {
+                element(conn, composites, &mut pending, array).await?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Readies the named type the array type `ty` holds, if it is one: a
+/// composite to check, or an enum to find now. Any other type is left.
+async fn element(
+    conn: &mut PgConnection,
+    composites: &mut Composites,
+    pending: &mut Vec<Pending>,
+    ty: &'static CustomType,
+) -> Result<(), SqlxError> {
+    let Some(SqlType::Custom(element)) = ty.element() else {
+        return Ok(());
+    };
+
+    if element.name.is_none() {
+        return Ok(());
+    }
+
+    if element.is_composite() {
+        pending.push((element, None));
+    } else if composites.oid(element).is_none() {
+        find(conn, composites, element).await?;
     }
 
     Ok(())

@@ -142,6 +142,7 @@ impl<'a> Cursor<'a> {
 }
 
 /// How an array value from the server is not one PostgreSQL writes.
+#[must_use]
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MalformedArray {
@@ -169,6 +170,7 @@ impl From<MalformedArray> for ReadError {
 }
 
 /// Why an array parameter could not be written.
+#[must_use]
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum ArrayWriteError {

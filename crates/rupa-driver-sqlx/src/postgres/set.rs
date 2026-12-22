@@ -25,15 +25,20 @@ impl Type<Postgres> for Param {
 
 impl Encode<'_, Postgres> for Param {
     fn encode_by_ref(&self, out: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-        let Some(bits) = self.0 else {
-            return Ok(IsNull::Yes);
-        };
-
-        out.extend_from_slice(&BITS.to_be_bytes());
-        out.extend_from_slice(&bits.reverse_bits().to_be_bytes());
-
-        Ok(IsNull::No)
+        match self.0 {
+            Some(bits) => Ok(write(bits, out)),
+            None => Ok(IsNull::Yes),
+        }
     }
+}
+
+/// Writes a set's `bits` as a `bit` string of 64 bits: a parameter's value
+/// or a composite's field.
+pub(super) fn write(bits: u64, out: &mut PgArgumentBuffer) -> IsNull {
+    out.extend_from_slice(&BITS.to_be_bytes());
+    out.extend_from_slice(&bits.reverse_bits().to_be_bytes());
+
+    IsNull::No
 }
 
 /// A set's bits read from a `bit` string of at most 64 bits.
@@ -51,24 +56,47 @@ impl Type<Postgres> for Bits {
 
 impl Decode<'_, Postgres> for Bits {
     fn decode(value: PgValueRef<'_>) -> Result<Self, BoxDynError> {
-        let bytes = value.as_bytes()?;
-        let (len, packed) = bytes.split_first_chunk::<4>().ok_or(BitsTooLong)?;
-        let mut word = [0; 8];
-
-        if !(0..=BITS).contains(&i32::from_be_bytes(*len)) || packed.len() > word.len() {
-            return Err(BitsTooLong.into());
-        }
-
-        word[..packed.len()].copy_from_slice(packed);
-
-        Ok(Self(u64::from_be_bytes(word).reverse_bits()))
+        Ok(Self(read(value.as_bytes()?)?))
     }
 }
 
-/// A bit string longer than a set's 64 bits. It reaches a caller as the
-/// source of a `RowError::Read`.
-#[non_exhaustive]
+/// The set's bits in `bytes`, a bit string of at most 64 bits.
+fn read(bytes: &[u8]) -> Result<u64, MalformedBits> {
+    let (len, packed) = bytes
+        .split_first_chunk::<4>()
+        .ok_or(MalformedBits::Truncated)?;
+    let len = usize::try_from(i32::from_be_bytes(*len)).map_err(|_| MalformedBits::Length)?;
+    let mut word = [0; 8];
+
+    if len > word.len() * 8 || packed.len() > word.len() {
+        return Err(MalformedBits::TooLong);
+    }
+
+    if packed.len() * 8 < len {
+        return Err(MalformedBits::Truncated);
+    }
+
+    word[..packed.len()].copy_from_slice(packed);
+
+    Ok(u64::from_be_bytes(word).reverse_bits())
+}
+
+/// How a bit string from the server holds no set. It reaches a caller as
+/// the source of a `RowError::Read`.
 #[must_use]
-#[derive(Debug, thiserror::Error)]
-#[error("a bit string of more than 64 bits holds no set")]
-pub struct BitsTooLong;
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum MalformedBits {
+    /// It has more than a set's 64 bits.
+    #[error("a bit string of more than 64 bits holds no set")]
+    TooLong,
+    /// The value ends before its bits do, or before its length.
+    #[error("the bit string ends early")]
+    Truncated,
+    /// Its length is negative.
+    #[error("the bit string has a negative length")]
+    Length,
+}
+
+#[cfg(test)]
+mod tests;

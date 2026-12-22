@@ -197,7 +197,8 @@ pub use connection::{Connection, DynConnection, DynPortal, OpenTransaction, Repo
 pub use cursor::{Cursor, CursorError, CursorPage};
 pub use custom::{
     ArrayElement, ArrayValue, Composite, CompositeField, CompositeValue, CustomKind, CustomType,
-    EnumLabel, EnumValue, FieldMismatch, LabelSet, TypeName, UnknownBit, UnknownLabel,
+    EnumLabel, EnumValue, FieldMismatch, LabelBits, LabelSet, SetBits, TypeName, UnknownBit,
+    UnknownLabel,
 };
 #[cfg(feature = "decimal")]
 pub use decimal::{Decimal, DecimalError};

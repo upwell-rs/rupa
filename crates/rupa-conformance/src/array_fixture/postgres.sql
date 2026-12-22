@@ -30,3 +30,19 @@ CREATE TABLE conformance.tagged (
     statuses "Order Types"."order ""status"""[] NOT NULL,
     points   "Composite Types".point[] NOT NULL
 );
+DO $types$
+BEGIN
+    CREATE TYPE "Composite Types".badge AS (
+        tags        text[],
+        statuses    "Order Types"."order ""status"""[],
+        points      "Composite Types".point[],
+        permissions bit(64)
+    );
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
+END
+$types$;
+CREATE TABLE conformance.badges (
+    id    bigint PRIMARY KEY,
+    badge "Composite Types".badge NOT NULL
+);

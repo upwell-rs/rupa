@@ -5,7 +5,7 @@ use std::error::Error as StdError;
 use std::fmt;
 use std::sync::Arc;
 
-use rupa_core::custom::{CompositeValue, CustomType, FieldMismatch};
+use rupa_core::custom::{ArrayValue, CompositeValue, CustomType, FieldMismatch};
 use rupa_core::{SqlType, Value};
 use sqlx::postgres::types::{Oid, PgRecordDecoder};
 use sqlx::postgres::{PgHasArrayType, PgTypeInfo, PgTypeKind, PgValueFormat, PgValueRef};
@@ -14,13 +14,20 @@ use sqlx::{Decode, Postgres, Type, TypeInfo as _, ValueRef as _};
 use super::oid;
 use super::oid::is_text;
 use crate::backend::BoxDynError;
+use crate::postgres::array::too_many_dimensions;
+use crate::postgres::set::Bits;
 
 /// A value read by its type in the database, before it is converted to the
 /// type the Rust field has.
 #[derive(Debug)]
 pub(in crate::postgres) enum Decoded {
-    /// A value of a type other than a composite; an enum's label is text.
+    /// A value of a type other than a composite, an array or a bit string;
+    /// an enum's label is text.
     Value(Value),
+    /// The bits of a bit string, a set's.
+    Bits(u64),
+    /// An array of one dimension: its elements, each by its type.
+    Array(Vec<Decoded>),
     /// A composite value: its type's fields, as sqlx describes them, and
     /// their values.
     Record {
@@ -63,6 +70,18 @@ impl Decode<'_, Postgres> for Decoded {
                 .collect::<Result<_, _>>()?;
 
             return Ok(Decoded::Record { fields, values });
+        }
+
+        if let PgTypeKind::Array(_) = base.kind() {
+            if let Some(dimensions) = too_many_dimensions(value.as_bytes()?) {
+                return Err(FieldReadError::Dimensions(dimensions).into());
+            }
+
+            return Vec::<Decoded>::decode(value).map(Decoded::Array);
+        }
+
+        if let Some(Oid(oid::BIT | oid::VARBIT)) = base.oid() {
+            return Bits::decode(value).map(|bits| Decoded::Bits(bits.0));
         }
 
         scalar(value, base).map(Decoded::Value)
@@ -143,6 +162,9 @@ pub enum FieldReadError {
     /// A composite in the text format, whose fields sqlx gives without
     /// their types; rupa reads every row in the binary format.
     TextFormat,
+    /// An array of this many dimensions, more than one, which no `Vec`
+    /// holds.
+    Dimensions(u32),
 }
 
 impl fmt::Display for FieldReadError {
@@ -158,6 +180,7 @@ impl fmt::Display for FieldReadError {
             FieldReadError::TextFormat => {
                 f.write_str("a composite is only read in the binary format")
             }
+            FieldReadError::Dimensions(n) => write!(f, "an array of {n} dimensions"),
         }
     }
 }
@@ -176,6 +199,10 @@ pub enum ConvertError {
     /// A composite value is never read as the type asked for, which is
     /// none.
     UnexpectedRecord,
+    /// An array is never read as the type asked for, which is none.
+    UnexpectedArray,
+    /// A bit string is never read as the type asked for, which is no set.
+    UnexpectedBits,
     /// An integer does not fit the width asked for.
     OutOfRange(i64),
     /// The database's composite type has other fields than the Rust one.
@@ -215,6 +242,8 @@ impl fmt::Display for ConvertError {
         match self {
             ConvertError::Mismatch(found) => write!(f, "a value of {found:?} is never read so"),
             ConvertError::UnexpectedRecord => f.write_str("a composite value is never read so"),
+            ConvertError::UnexpectedArray => f.write_str("an array is never read so"),
+            ConvertError::UnexpectedBits => f.write_str("a bit string is never read so"),
             ConvertError::OutOfRange(value) => write!(f, "{value} does not fit"),
             ConvertError::Fields(fields) => fields.fmt(f),
             ConvertError::Field { name, .. } => write!(f, "cannot read the field `{name}`"),
@@ -240,6 +269,8 @@ pub(in crate::postgres) fn convert(
         Decoded::Record { fields, values } => (fields, values),
         Decoded::Value(Value::Null(_)) => return Ok(Value::Null(SqlType::Custom(ty))),
         Decoded::Value(other) => return Err(ConvertError::Mismatch(other.sql_type())),
+        Decoded::Array(_) => return Err(ConvertError::UnexpectedArray),
+        Decoded::Bits(_) => return Err(ConvertError::UnexpectedBits),
     };
 
     FieldMismatch::check(ty, fields.iter().map(|(name, _)| name.as_str()))
@@ -260,17 +291,26 @@ pub(in crate::postgres) fn convert(
 }
 
 /// A field's or an element's `decoded` value as `want`: an integer narrowed
-/// when it fits, a `real` widened, an enum's label found among its type's.
+/// when it fits, a `real` widened, an enum's label found among its type's,
+/// an array's elements each as the array's element type.
 pub(in crate::postgres) fn field_value(
     decoded: Decoded,
     want: SqlType,
 ) -> Result<Value, ConvertError> {
-    let value = match decoded {
-        Decoded::Value(value) => value,
-        record @ Decoded::Record { .. } => match want {
-            SqlType::Custom(ty) if ty.is_composite() => return convert(ty, record),
-            _ => return Err(ConvertError::UnexpectedRecord),
-        },
+    let value = match (decoded, want) {
+        (Decoded::Value(value), _) => value,
+        (record @ Decoded::Record { .. }, SqlType::Custom(ty)) if ty.is_composite() => {
+            return convert(ty, record);
+        }
+        (Decoded::Record { .. }, _) => return Err(ConvertError::UnexpectedRecord),
+        (Decoded::Array(elements), SqlType::Custom(ty)) if ty.is_array() => {
+            return array(ty, elements);
+        }
+        (Decoded::Array(_), _) => return Err(ConvertError::UnexpectedArray),
+        (Decoded::Bits(bits), SqlType::Custom(ty)) if ty.is_set() => {
+            return Ok(Value::I64(bits.cast_signed()));
+        }
+        (Decoded::Bits(_), _) => return Err(ConvertError::UnexpectedBits),
     };
     let narrow = |n: i64| Value::narrowed(n, want).ok_or(ConvertError::OutOfRange(n));
 
@@ -284,6 +324,17 @@ pub(in crate::postgres) fn field_value(
         (value, want) if value.sql_type() == want => Ok(value),
         (value, _) => Err(ConvertError::Mismatch(value.sql_type())),
     }
+}
+
+/// `elements` as a value of the array type `ty`, each as its element type.
+fn array(ty: &'static CustomType, elements: Vec<Decoded>) -> Result<Value, ConvertError> {
+    let element = ty.element().ok_or(ConvertError::UnexpectedArray)?;
+    let elements = elements
+        .into_iter()
+        .map(|decoded| field_value(decoded, element))
+        .collect::<Result<_, _>>()?;
+
+    Ok(Value::Array(ArrayValue::new(ty, elements)))
 }
 
 /// Reads `value` as sqlx reads a `T`.

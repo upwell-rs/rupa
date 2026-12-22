@@ -103,4 +103,5 @@ pub use portal::PgCursor;
 pub use rupa_migrate::postgres::{
     BtreeGist, Extension, InvalidExtension, JsonbPathOps, PgPlanExt, TrgmOps,
 };
+pub use set::{MalformedBits, SetWriteError};
 pub use shared::{PgError, STATEMENT_CACHE_CAPACITY, StatementCache};

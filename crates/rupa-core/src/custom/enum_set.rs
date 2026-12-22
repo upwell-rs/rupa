@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 
 use enumset::{EnumSet, EnumSetType};
 
-use super::{CustomType, EnumValue, LabelSet, UnknownBit, UnknownLabel};
+use super::{CustomType, EnumValue, LabelBits, LabelSet, SetBits, UnknownBit, UnknownLabel};
 use crate::error::DecodeError;
 use crate::expr::collection::Collection;
 use crate::expr::collection::{SET_CONTAINS_ALL, SET_OVERLAPS};
@@ -48,7 +48,11 @@ impl<E: EnumValue + EnumSetType> ScalarColumn for EnumSet<E> {
             labels | 1 << variant.enum_label().position()
         });
 
-        Value::Set(LabelSet::new(SetOf::<E>::TYPE, self.as_u64(), labels))
+        Value::Set(LabelSet::new(
+            SetOf::<E>::TYPE,
+            SetBits(self.as_u64()),
+            LabelBits(labels),
+        ))
     }
 
     fn from_value(value: Value) -> Result<Self, DecodeError> {

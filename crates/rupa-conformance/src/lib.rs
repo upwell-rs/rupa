@@ -45,6 +45,7 @@ use rupa::core::{Capability, DialectId, ResultError, Value};
 use rupa::prelude::*;
 use rupa::{IsolationLevel, TxOptions};
 
+pub use array_fixture::Tagged;
 pub use busy::{SyncPause, busy_sync};
 pub use cancelled_tx::{cancelled_pooled_begin, cancelled_pooled_row_lock, cancelled_tx_control};
 pub use case_insensitive::*;
@@ -225,7 +226,9 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_a_composite_never_calls_a_planted_operator,
         case_arrays_round_trip,
         case_arrays_filter,
+        case_array_filters_match_null_elements_as_postgres_does,
         case_arrays_in_every_shape,
+        case_a_composite_holds_arrays_and_a_set,
         case_an_array_a_vec_cannot_hold_is_a_typed_error,
         case_sets_round_trip,
         case_sets_filter,

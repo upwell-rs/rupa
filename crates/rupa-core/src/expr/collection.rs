@@ -159,12 +159,26 @@ pub(crate) static ARRAY_CONTAINS: DslFnDef = DslFnDef::new("contains", |dialect,
     Ok(raw("=", element, ExprNode::Call("ANY", vec![array])))
 })
 .with_eval(|args| match args {
-    [Value::Array(array), element] if !element.is_null() => {
-        Ok(Value::Bool(array.elements().contains(element)))
-    }
+    [Value::Array(array), element] if !element.is_null() => Ok(any(array.elements(), element)),
     [_, _] => Ok(Value::Null(SqlType::Bool)),
     _ => Err(arity("contains", 2, args)),
 });
+
+/// `element = ANY(elements)` for an `element` that is not `NULL`: true when
+/// an element equals it, else `NULL` when an element is `NULL`, else false.
+fn any(elements: &[Value], element: &Value) -> Value {
+    match elements.contains(element) {
+        true => Value::Bool(true),
+        false if elements.iter().any(Value::is_null) => Value::Null(SqlType::Bool),
+        false => Value::Bool(false),
+    }
+}
+
+/// Whether `elements` holds `element` as `@>` and `&&` match: a `NULL`
+/// matches nothing, not even a `NULL`.
+fn holds(elements: &[Value], element: &Value) -> bool {
+    !element.is_null() && elements.contains(element)
+}
 
 /// `array @> other`.
 pub(crate) static ARRAY_CONTAINS_ALL: DslFnDef = DslFnDef::new("contains_all", |dialect, args| {
@@ -174,7 +188,7 @@ pub(crate) static ARRAY_CONTAINS_ALL: DslFnDef = DslFnDef::new("contains_all", |
 })
 .with_eval(|args| {
     array_eval("contains_all", args, |array, other| {
-        other.iter().all(|value| array.contains(value))
+        other.iter().all(|value| holds(array, value))
     })
 });
 
@@ -186,7 +200,7 @@ pub(crate) static ARRAY_OVERLAPS: DslFnDef = DslFnDef::new("overlaps", |dialect,
 })
 .with_eval(|args| {
     array_eval("overlaps", args, |array, other| {
-        other.iter().any(|value| array.contains(value))
+        other.iter().any(|value| holds(array, value))
     })
 });
 

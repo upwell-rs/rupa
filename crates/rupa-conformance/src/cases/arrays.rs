@@ -1,7 +1,8 @@
 //! Array columns, PostgreSQL's only: every element type round trips, empty,
-//! `NULL` and with `NULL` elements; the filters; an array in a read model,
-//! a filter struct, a write shape and a prepared statement; and an element
-//! or a dimension no `Vec` holds is a typed error.
+//! `NULL` and with `NULL` elements; the filters, whose `NULL` elements the
+//! memory driver matches as PostgreSQL does; an array in a read model, a
+//! filter struct, a write shape, a prepared statement and a composite's
+//! field; and an element or a dimension no `Vec` holds is a typed error.
 
 use rupa::core::DecodeReason;
 use rupa::core::RowError;
@@ -12,7 +13,7 @@ use super::enum_operators::statement;
 use super::enums::seed_rows;
 use super::statics::run;
 use super::*;
-use crate::array_fixture::{Bag, StrictTagged, Tagged, tagged};
+use crate::array_fixture::{Badged, Bag, StrictTagged, Tagged, badged, tagged};
 use crate::composite_fixture::Point;
 use crate::enum_fixture::Status;
 
@@ -159,6 +160,62 @@ pub async fn case_arrays_filter<E: Executor>(e: &E) {
     for (case, (condition, expected)) in cases.into_iter().enumerate() {
         assert_eq!(tagged_ids(e, condition).await, expected, "filter {case}");
     }
+}
+
+/// A `NULL` element matches as PostgreSQL matches it, in memory too: it
+/// makes `contains` of an element no other matches `NULL`, which `!` keeps
+/// `NULL`, and matches nothing in `contains_all` or `overlaps`, not even a
+/// `NULL`.
+pub async fn case_array_filters_match_null_elements_as_postgres_does<E: Executor>(e: &E) {
+    if !matches!(e.dialect().id(), DialectId::Postgres | DialectId::Memory) {
+        return;
+    }
+
+    seed_rows(e, &tagged()).await;
+
+    let cases = [
+        (Tagged::SCORES.contains(1), vec![1]),
+        (!Tagged::SCORES.contains(2), vec![3]),
+        (Tagged::SCORES.contains_all(vec![Some(1), Some(3)]), vec![1]),
+        (Tagged::SCORES.contains_all(vec![None]), vec![]),
+        (Tagged::SCORES.contains_all(vec![Some(1), None]), vec![]),
+        (Tagged::SCORES.overlaps(vec![None]), vec![]),
+        (!Tagged::SCORES.overlaps(vec![None, Some(2)]), vec![1, 3]),
+    ];
+
+    for (case, (condition, expected)) in cases.into_iter().enumerate() {
+        assert_eq!(tagged_ids(e, condition).await, expected, "filter {case}");
+    }
+}
+
+/// A composite's fields can be arrays, of a built-in type, an enum and a
+/// composite, and a set: it round trips and binds as a filter's operand.
+pub async fn case_a_composite_holds_arrays_and_a_set<E: Executor>(e: &E) {
+    if !has_arrays(e) {
+        return;
+    }
+
+    let rows = badged();
+    let wanted = badged().swap_remove(0).badge;
+
+    seed_rows(e, &rows).await;
+
+    let read = select::<Badged>()
+        .order_by(Badged::ID.asc())
+        .all()
+        .execute(e)
+        .await
+        .expect("a composite reads its arrays and its set");
+    let matching = select::<Badged>()
+        .filter(Badged::BADGE.eq(wanted))
+        .order_by(Badged::ID.asc())
+        .column(Badged::ID)
+        .execute(e)
+        .await
+        .expect("a composite binds its arrays and its set");
+
+    assert_eq!(read, rows);
+    assert_eq!(matching, [1]);
 }
 
 /// An array is a field of a read model, a filter struct, an insert and an

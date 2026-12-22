@@ -1,8 +1,10 @@
 //! Tables with array columns, PostgreSQL's only: an array of every element
-//! type, enums and composites among them, and a smaller table the filters,
-//! shapes and prepared statements run over.
+//! type, enums and composites among them, a smaller table the filters,
+//! shapes and prepared statements run over, and a composite with array and
+//! set fields.
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
+use enumset::EnumSet;
 use rupa::core::__deps::bytes::Bytes;
 use rupa::core::__deps::uuid::Uuid;
 use rupa::prelude::*;
@@ -10,6 +12,7 @@ use rupa::{Decimal, VarChar};
 
 use crate::composite_fixture::{Contents, Point, full};
 use crate::enum_fixture::{Size, Status};
+use crate::set_fixture::Permission;
 
 /// An array of every element type.
 #[derive(Debug, Clone, PartialEq, Entity)]
@@ -173,6 +176,64 @@ pub fn tagged() -> Vec<Tagged> {
             scores: Some(Vec::new()),
             statuses: vec![Status::Done],
             points: vec![Point::at(3, 4), Point::at(1, 2)],
+        },
+    ]
+}
+
+/// A badge: a composite whose fields are arrays of a built-in type, an enum
+/// and a composite, and a set.
+#[derive(Composite, Debug, Clone, PartialEq)]
+#[composite(schema = "Composite Types", name = "badge")]
+pub struct Badge {
+    pub tags: Option<Vec<String>>,
+    pub statuses: Option<Vec<Status>>,
+    pub points: Option<Vec<Point>>,
+    pub permissions: Option<EnumSet<Permission>>,
+}
+
+/// A badge per id.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "badges", schema = "conformance", get, insert)]
+pub struct Badged {
+    #[id]
+    pub id: i64,
+    pub badge: Badge,
+}
+
+/// Three badged rows: one with elements in every array and permissions up
+/// to the sign bit, one with empty arrays and no permissions, and one of
+/// `NULL` fields.
+pub fn badged() -> Vec<Badged> {
+    vec![
+        Badged {
+            id: 1,
+            badge: Badge {
+                tags: Some(vec![
+                    "red".to_owned(),
+                    r#"a "quoted", {braced} tag"#.to_owned(),
+                ]),
+                statuses: Some(vec![Status::Done, Status::New]),
+                points: Some(vec![Point::at(1, 2), Point { x: None, y: None }]),
+                permissions: Some(Permission::Read | Permission::Admin),
+            },
+        },
+        Badged {
+            id: 2,
+            badge: Badge {
+                tags: Some(Vec::new()),
+                statuses: Some(Vec::new()),
+                points: Some(Vec::new()),
+                permissions: Some(EnumSet::empty()),
+            },
+        },
+        Badged {
+            id: 3,
+            badge: Badge {
+                tags: None,
+                statuses: None,
+                points: None,
+                permissions: None,
+            },
         },
     ]
 }

@@ -2,7 +2,7 @@
 //! on every engine.
 
 use rupa_core::SqlType;
-use rupa_core::custom::{CustomType, TypeName};
+use rupa_core::custom::{CustomType, LabelBits, LabelSet, SetBits, TypeName};
 
 use super::*;
 use crate::ddl::LabelRefusal;
@@ -110,14 +110,14 @@ fn mysql_refuses_a_set_label_with_a_comma() {
 fn an_array_or_a_set_has_no_default_literal() {
     for ty in [&COUNTS, &STATUS_SET] {
         let empty = match ty.is_set() {
-            true => Value::Set(rupa_core::custom::LabelSet::new(ty, 0, 0)),
+            true => Value::Set(LabelSet::new(ty, SetBits(0), LabelBits(0))),
             false => Value::Array(rupa_core::custom::ArrayValue::new(ty, Vec::new())),
         };
         let table = Table::named("things").column(
             ColumnDef::new("value", ColumnType::Custom(ty)).default(ColumnDefault::Value(empty)),
         );
 
-        for rendered in all(&SchemaOp::CreateTable(table.clone())) {
+        for rendered in all(&SchemaOp::CreateTable(table)) {
             assert!(rendered.is_err(), "{rendered:?}");
         }
     }

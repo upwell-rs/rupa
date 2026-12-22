@@ -1,4 +1,5 @@
-//! [`LabelSet`]: a value of a set column, and why one can't be read.
+//! [`LabelSet`]: a value of a set column in its two forms, [`SetBits`] and
+//! [`LabelBits`], and why one can't be read.
 
 use super::CustomType;
 
@@ -23,10 +24,14 @@ impl LabelSet {
     /// # Panics
     ///
     /// If `ty` is no set type.
-    pub fn new(ty: &'static CustomType, bits: u64, labels: u64) -> Self {
+    pub fn new(ty: &'static CustomType, bits: SetBits, labels: LabelBits) -> Self {
         assert!(ty.is_set(), "a set value is of a set type");
 
-        Self { ty, bits, labels }
+        Self {
+            ty,
+            bits: bits.0,
+            labels: labels.0,
+        }
     }
 
     /// The set type.
@@ -46,6 +51,16 @@ impl LabelSet {
         self.labels
     }
 }
+
+/// A set's own bit for each variant it holds, as PostgreSQL and SQLite
+/// store it: [`LabelSet::bits`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SetBits(pub u64);
+
+/// One bit per label a set holds, at the label's position in its enum, as
+/// MySQL stores a `SET(..)`: [`LabelSet::labels`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LabelBits(pub u64);
 
 /// The database held a set with a bit the Rust enum has no variant for,
 /// such as one a later version of the application added.

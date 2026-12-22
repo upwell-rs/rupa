@@ -77,10 +77,7 @@ fn array(
     element: ColumnType,
     dialect: DialectId,
 ) -> Result<String, SchemaError> {
-    let element = ColumnDef {
-        ty: element,
-        ..column.clone()
-    };
+    let element = ColumnDef::new(column.name, element);
 
     match dialect {
         DialectId::Postgres => Ok(types::type_name(&element, dialect)? + "[]"),

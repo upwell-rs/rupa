@@ -14,6 +14,7 @@ use super::oid;
 use super::oid::is_text;
 use crate::backend::BoxDynError;
 use crate::composites::{Composites, Field, FieldKind};
+use crate::postgres::{array, set};
 
 /// A composite value, bound as its PostgreSQL type.
 pub(in crate::postgres) struct Record<'a> {
@@ -84,7 +85,8 @@ fn write(
     Ok(IsNull::No)
 }
 
-/// Writes `value` as a value of `field`'s type.
+/// Writes `value` as a value of `field`'s type. An array is written as its
+/// own type, which the server checks against the field's.
 pub(in crate::postgres) fn write_field(
     value: &Value,
     field: &Field,
@@ -136,6 +138,8 @@ pub(in crate::postgres) fn write_field(
         (Value::Composite(v), base) if field.kind == FieldKind::Composite => {
             write(v, base, composites, out)
         }
+        (Value::Array(v), _) => array::write(v, composites, out),
+        (Value::Set(v), oid::BIT | oid::VARBIT) => Ok(set::write(v.bits(), out)),
         (other, _) => Err(WriteError::Type {
             ty: other.sql_type(),
             oid: field.oid,

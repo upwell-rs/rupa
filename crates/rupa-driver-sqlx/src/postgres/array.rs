@@ -83,35 +83,10 @@ impl Type<Postgres> for Param<'_> {
 
 impl Encode<'_, Postgres> for Param<'_> {
     fn encode_by_ref(&self, out: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-        let Some(value) = self.value else {
-            return Ok(IsNull::Yes);
-        };
-        let field = self.element()?;
-        let elements = value.elements();
-
-        out.extend_from_slice(&i32::from(!elements.is_empty()).to_be_bytes());
-        out.extend_from_slice(&i32::from(elements.iter().any(Value::is_null)).to_be_bytes());
-        out.extend_from_slice(&field.oid.to_be_bytes());
-
-        if !elements.is_empty() {
-            out.extend_from_slice(&i32::try_from(elements.len())?.to_be_bytes());
-            out.extend_from_slice(&1_i32.to_be_bytes());
+        match self.value {
+            Some(value) => write(value, self.composites, out),
+            None => Ok(IsNull::Yes),
         }
-
-        for element in elements {
-            let at = out.len();
-
-            out.extend_from_slice(&0_i32.to_be_bytes());
-
-            let len = match write_field(element, &field, self.composites, out)? {
-                IsNull::Yes => -1,
-                IsNull::No => i32::try_from(out.len() - at - 4)?,
-            };
-
-            out[at..at + 4].copy_from_slice(&len.to_be_bytes());
-        }
-
-        Ok(IsNull::No)
     }
 
     fn produces(&self) -> Option<PgTypeInfo> {
@@ -130,69 +105,98 @@ impl Encode<'_, Postgres> for Param<'_> {
     }
 }
 
-impl Param<'_> {
-    /// The element type, as a field of a composite of it would be.
-    fn element(&self) -> Result<Field, BoxDynError> {
-        let (element, column) = parts(self.ty);
+/// Writes `value` in one dimension: a parameter's value or a composite's
+/// field.
+pub(super) fn write(
+    value: &ArrayValue,
+    composites: &Composites,
+    out: &mut PgArgumentBuffer,
+) -> Result<IsNull, BoxDynError> {
+    let field = element(value.ty(), composites)?;
+    let elements = value.elements();
 
-        if let Some(builtin) = builtin(column, element) {
-            return Ok(Field {
-                oid: builtin.element,
-                base: builtin.element,
-                kind: FieldKind::Other,
-            });
-        }
+    out.extend_from_slice(&i32::from(!elements.is_empty()).to_be_bytes());
+    out.extend_from_slice(&i32::from(elements.iter().any(Value::is_null)).to_be_bytes());
+    out.extend_from_slice(&field.oid.to_be_bytes());
 
-        let SqlType::Custom(
-            custom @ CustomType {
-                name: Some(name), ..
-            },
-        ) = element
-        else {
-            unreachable!("only a named type of one's own has no built-in oid")
-        };
-        let oid = self
-            .composites
-            .oid(custom)
-            .ok_or(WriteError::Missing(*name))?;
-
-        Ok(Field {
-            oid,
-            base: oid,
-            kind: match custom.is_composite() {
-                true => FieldKind::Composite,
-                false => FieldKind::Enum,
-            },
-        })
+    if !elements.is_empty() {
+        out.extend_from_slice(&i32::try_from(elements.len())?.to_be_bytes());
+        out.extend_from_slice(&1_i32.to_be_bytes());
     }
+
+    for element in elements {
+        let at = out.len();
+
+        out.extend_from_slice(&0_i32.to_be_bytes());
+
+        let len = match write_field(element, &field, composites, out)? {
+            IsNull::Yes => -1,
+            IsNull::No => i32::try_from(out.len() - at - 4)?,
+        };
+
+        out[at..at + 4].copy_from_slice(&len.to_be_bytes());
+    }
+
+    Ok(IsNull::No)
+}
+
+/// The element type of the array type `ty`, as a field of a composite of it
+/// would be.
+fn element(ty: &CustomType, composites: &Composites) -> Result<Field, BoxDynError> {
+    let (element, column) = parts(ty);
+
+    if let Some(builtin) = builtin(column, element) {
+        return Ok(Field {
+            oid: builtin.element,
+            base: builtin.element,
+            kind: FieldKind::Other,
+        });
+    }
+
+    let SqlType::Custom(
+        custom @ CustomType {
+            name: Some(name), ..
+        },
+    ) = element
+    else {
+        unreachable!("only a named type of one's own has no built-in oid")
+    };
+    let oid = composites.oid(custom).ok_or(WriteError::Missing(*name))?;
+
+    Ok(Field {
+        oid,
+        base: oid,
+        kind: match custom.is_composite() {
+            true => FieldKind::Composite,
+            false => FieldKind::Enum,
+        },
+    })
+}
+
+/// The dimensions of `bytes`, an array in the binary format, when it has
+/// more than one, which no `Vec` holds.
+pub(super) fn too_many_dimensions(bytes: &[u8]) -> Option<u32> {
+    let dimensions = bytes
+        .first_chunk::<4>()
+        .map_or(0, |n| i32::from_be_bytes(*n));
+
+    u32::try_from(dimensions).ok().filter(|n| *n > 1)
 }
 
 /// Reads column `index`, an array of `ty`, in one dimension.
 pub(super) fn read(row: &PgRow, index: usize, ty: &'static CustomType) -> Result<Value, RowError> {
     let want = SqlType::Custom(ty);
-    let (element, _) = parts(ty);
     let raw = row.try_get_raw(index).map_err(driver(index, want))?;
 
     if raw.is_null() {
         return Ok(Value::Null(want));
     }
 
-    let dimensions = raw
-        .as_bytes()
-        .ok()
-        .and_then(|bytes| bytes.first_chunk::<4>())
-        .map_or(0, |n| i32::from_be_bytes(*n));
-
-    if let Ok(dimensions @ 2..) = u32::try_from(dimensions) {
+    if let Some(dimensions) = raw.as_bytes().ok().and_then(too_many_dimensions) {
         return Err(RowError::dimensions(index, dimensions));
     }
 
     let decoded: Vec<Decoded> = row.try_get(index).map_err(driver(index, want))?;
-    let elements = decoded
-        .into_iter()
-        .map(|decoded| field_value(decoded, element))
-        .collect::<Result<_, _>>()
-        .map_err(|e| RowError::read(index, want, e))?;
 
-    Ok(Value::Array(ArrayValue::new(ty, elements)))
+    field_value(Decoded::Array(decoded), want).map_err(|e| RowError::read(index, want, e))
 }
