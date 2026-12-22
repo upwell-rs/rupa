@@ -1304,3 +1304,11 @@ After T12's first review:
 - Known gaps: `ALTER SEQUENCE .. OWNED BY` isn't followed; views dropped by another object's cascade keep their names; functions run by triggers, `REFRESH MATERIALIZED VIEW` or an `ALTER TABLE` default or `USING` aren't weighed; `((a::text))` on a `text` column stays an expression; `read_schema` reports `DEFAULT NULL::dom` on a column of the domain `dom` as a default.
 - The `look_alike` branch of the enum check gets its test in T13, when MySQL scripts are read.
 - Two behaviour reviewers ran under one name, so the gate's ledger holds only the second one's findings. The 35 of the first were fixed in the same round and are checked in the follow-up.
+
+After T12's second review:
+
+- An error about a script that can't be read to its end shows `***` and the line number only, since a quote may be missing anywhere before it. Text that touches a quote is hidden too, which also hides some harmless SQL, such as `date'2020-01-01'`.
+- The reader keeps the name of each function a script makes and the names its statement writes. A `CASCADE` is unreadable when an expression still calls a function that may go along. Functions are matched by name only, which errs towards unreadable.
+- `IF NOT EXISTS` on a name another relation has passes over the statement, as PostgreSQL does. Where a view, a sequence or a temporary relation has the name, it is unreadable, since an earlier cascade may have removed that one.
+- When checking, a statement the database may skip because of `IF NOT EXISTS` is never refused.
+- Known gaps: operators, operator classes and casts on a dropped type aren't followed; when checking, a function made before a `DO` block isn't doubted after it.
