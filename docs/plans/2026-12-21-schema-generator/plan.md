@@ -1213,3 +1213,16 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   the bounded fixture); dropping a used type became its own PostgreSQL case. The unknown-name case asserts
   that the database refuses the step (`RunError::Migration`).
 - Size: about 1,941 code lines (rustloc). The owner chose to keep T10 as one PR (Q13).
+- Review fix round: the check refuses only what is certain. A SQL or native step, or a step under another
+  spelling of a name (`users` and `public.users`, since the search path isn't known), makes what it may have
+  changed uncertain; `Folder` treats the two spellings as two names and refuses a mix.
+- What was dropped is remembered inside the table or type it belonged to. A dropped column takes its checks,
+  uniques and the indexes that name it, as each engine does; a rename rewrites expressions and conditions.
+- The check folds back from every version a target can be at, on the plain path and from each snapshot.
+  Unknown names at or below the first snapshot are not reported, since their migrations may have been removed.
+- `ValidationError` moved to `catalog/error.rs`; tests share one planned-migration fixture (`fixtures.rs`). A
+  conformance case runs 23 scenarios the check could have refused against each database.
+- Known gaps: PostgreSQL names over 63 bytes given by the user are not cut in the fold; dropping a primary key
+  by constraint name on PostgreSQL is not folded; an enum rename does not reach index expression text;
+  re-applying after a revert is not checked; the check's time grows with the square of the migration count.
+- Size after the round: 2,715 code lines (rustloc).
