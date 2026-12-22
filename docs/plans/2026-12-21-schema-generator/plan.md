@@ -1173,3 +1173,10 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   container. `enumset` (already a workspace dependency) joined the dev-dependencies of `rupa-build` and
   `rupa-schema-tests`. The PostgreSQL fixture moved to `tests/fixtures/postgres.sql`. A `round_trip_on!`
   macro stands in for a generic helper, since `Execute::execute` returns `impl Sized`.
+- Review fix round: one `overrides.rs` decides whether options set a column's or attribute's type
+  (`ColumnOptions::ty`, then `database_type`); column and attribute types, MySQL enum candidates and the
+  "Used by" docs all ask it. An overridden MySQL column gets no enum; `EnumOptions::of` naming one is the
+  new `SchemaError::OverriddenColumn`. An enum type without labels is the new `SchemaError::EmptyEnum`
+  (also for `existing()`); an unused empty enum type therefore blocks generation, which is left for the
+  deferred-findings issue. `Kept` moved to `kept.rs`, derive handling to `derives.rs`
+  (`resolve.rs` 367 lines, `types.rs` about 300). Size after the round: about 1,528 code lines (rustloc).
