@@ -6,7 +6,7 @@ use rupa_core::schema::{ColumnDef, Constraint};
 
 use super::generated::borrowed;
 use super::names::{self, Name, Space};
-use super::parts::{ConstraintState, KeyKind};
+use super::parts::{ConstraintState, KeyKind, Made};
 use super::state::Scope;
 use super::{FoldErrorKind, spell};
 use crate::Engine;
@@ -67,18 +67,39 @@ impl<M: Clone> super::Context<M> {
             .index_scope(table.name(), Some(at), name)
             .filter(|_| state.kind.is_indexed())
             .and_then(|(scope, name)| self.index_made(scope, name, &columns));
-        let own = table
-            .constraints
-            .iter()
-            .filter(|own| self.engine == Engine::Postgres || own.kind == state.kind)
-            .find(|own| own.is(self.engine, name))
-            .map(|own| &own.made);
 
         self.fresh(
-            index.or(own),
+            index.or_else(|| self.constraint_made(at, name, Some(state.kind))),
             Scope::Table(at),
             Name::member(Space::Constraint, name),
         )
+    }
+
+    /// Who made the constraint that keeps a new one of `kind`, `None` for a
+    /// foreign key, from the name `name` in the table `at`. PostgreSQL alone
+    /// names all kinds together.
+    pub(super) fn constraint_made(
+        &self,
+        at: usize,
+        name: &str,
+        kind: Option<KeyKind>,
+    ) -> Option<&Made<M>> {
+        let table = &self.tables[at];
+        let postgres = self.engine == Engine::Postgres;
+        let own = table
+            .constraints
+            .iter()
+            .filter(|own| postgres || Some(own.kind) == kind)
+            .find(|own| own.is(self.engine, name))
+            .map(|own| &own.made);
+        let foreign = table
+            .foreign_keys
+            .iter()
+            .filter(|_| postgres)
+            .find(|own| own.key.name.as_deref() == Some(name))
+            .map(|own| &own.made);
+
+        own.or(foreign)
     }
 
     /// Drops constraint `name`: on PostgreSQL whatever its kind, a foreign
@@ -118,7 +139,7 @@ impl<M: Clone> super::Context<M> {
             .retain(|own| !(own.is(engine, name) && (postgres || own.kind == kind)));
         state
             .foreign_keys
-            .retain(|key| !(postgres && key.name.as_deref() == Some(name)));
+            .retain(|own| !(postgres && own.key.name.as_deref() == Some(name)));
 
         let dropped = state.constraints.len() + state.foreign_keys.len() < found;
 
@@ -187,14 +208,18 @@ impl<M: Clone> super::Context<M> {
         table: TableRef,
         constraint: &Constraint,
     ) -> Result<ConstraintState<M>, FoldErrorKind<M>> {
-        let columns = match constraint {
-            Constraint::Unique(unique) => unique.columns.iter().map(|c| c.name).collect(),
-            Constraint::Check(check) => rupa_sql::ddl::expression_columns(
-                check.name,
-                table,
-                &check.condition,
-                &DynDialect::new(self.engine.dialect()),
-            )?,
+        let (text, columns) = match constraint {
+            Constraint::Unique(unique) => (None, unique.columns.iter().map(|c| c.name).collect()),
+            Constraint::Check(check) => {
+                let (text, columns) = rupa_sql::ddl::expression_text(
+                    check.name,
+                    table,
+                    &check.condition,
+                    &DynDialect::new(self.engine.dialect()),
+                )?;
+
+                (Some(text), columns)
+            }
         };
 
         Ok(ConstraintState {
@@ -203,6 +228,7 @@ impl<M: Clone> super::Context<M> {
             kind: constraint.kind().into(),
             columns: columns.into_iter().map(str::to_owned).collect(),
             included: Vec::new(),
+            text,
         })
     }
 

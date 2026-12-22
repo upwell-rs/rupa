@@ -1,9 +1,11 @@
 //! The SQL of a migration without the `schema` feature, which reads it: it
 //! may change anything.
 
+use rupa_core::schema::SchemaOp;
+
 use super::names::Name;
 use super::refusal::Refusal;
-use super::{Context, Mode, PlanSource};
+use super::{Context, FoldErrorKind, Mode, PlanSource};
 use crate::{Catalog, Engine, Operation};
 
 /// What a fold keeps to read SQL: nothing without the `schema` feature.
@@ -44,6 +46,23 @@ impl<M: Clone> Context<M> {
     /// Whether SQL made a relation `name` that isn't a table.
     pub(super) const fn is_beside(&self, _name: Name<'_>) -> bool {
         false
+    }
+
+    pub(super) const fn forget_aside(&mut self, _name: Name<'_>) {}
+
+    /// Takes a step on something SQL made that isn't a table.
+    pub(super) const fn step_aside(&mut self, _op: &SchemaOp) -> bool {
+        false
+    }
+
+    /// Drops a column with what `CASCADE` takes along.
+    pub(super) fn take_column(
+        &mut self,
+        by: &M,
+        table: Name<'_>,
+        name: &str,
+    ) -> Result<(), FoldErrorKind<M>> {
+        self.drop_column(by, table, name)
     }
 
     pub(super) const fn doubt_hidden(&mut self) {}

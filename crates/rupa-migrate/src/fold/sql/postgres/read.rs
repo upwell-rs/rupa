@@ -65,7 +65,7 @@ const OTHER_KINDS: [&str; 20] = [
 
 /// What an expression, a type or a column can name, so that `CASCADE` may
 /// reach a table.
-const NAMED_KINDS: [&str; 5] = ["FUNCTION", "PROCEDURE", "ROUTINE", "AGGREGATE", "SEQUENCE"];
+const NAMED_KINDS: [&str; 4] = ["FUNCTION", "PROCEDURE", "ROUTINE", "AGGREGATE"];
 
 /// Kinds of the same sort whose names aren't plain ones.
 const OPERATOR_KINDS: [&str; 5] = ["CAST", "COLLATION", "OPERATOR", "TEXT", "FOREIGN"];
@@ -170,7 +170,7 @@ impl Cursor<'_> {
             || self.eat(&["MATERIALIZED", "VIEW"])
             || self.eat(&["SEQUENCE"])
         {
-            return self.create_aside();
+            return self.create_aside(temporary);
         }
 
         if self.eat(&["SCHEMA"]) {
@@ -213,6 +213,10 @@ impl Cursor<'_> {
             return self.alter_aside();
         }
 
+        if self.eat_any(&NAMED_KINDS) {
+            return self.alter_named();
+        }
+
         if self.eat(&["SCHEMA"]) {
             return self.alter_schema();
         }
@@ -247,6 +251,10 @@ impl Cursor<'_> {
 
         if self.eat(&["VIEW"]) || self.eat(&["MATERIALIZED", "VIEW"]) {
             return Ok(Change::DropAsides(self.drop()?));
+        }
+
+        if self.eat(&["SEQUENCE"]) {
+            return Ok(Change::DropSequences(self.drop()?));
         }
 
         if self.eat(&["SCHEMA"]) {

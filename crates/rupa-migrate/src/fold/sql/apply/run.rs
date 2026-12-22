@@ -7,6 +7,7 @@ use crate::fold::refusal::Refusal;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::mask::Quoted;
 use crate::fold::sql::{Script, Scripts};
+use crate::fold::types::Drops;
 use crate::fold::{Context, FoldError, FoldErrorKind, Mode, SqlStatement};
 
 impl<M: Clone> Context<M> {
@@ -36,16 +37,16 @@ impl<M: Clone> Context<M> {
 
     /// Folds `sql`, the script of migration `by`.
     pub(in crate::fold) fn script(&mut self, by: &M, sql: &str) -> Result<(), FoldError<M>> {
-        self.each_change(sql, |context, change| context.change(by, change))
-            .map_err(|refusal| FoldError {
-                migration: by.clone(),
-                step: None,
-                statement: refusal.statement,
-                kind: refusal.kind,
-            })?;
+        let folded = self.each_change(sql, |context, change| context.change(by, change));
+
         self.end_migration();
 
-        Ok(())
+        folded.map_err(|refusal| FoldError {
+            migration: by.clone(),
+            step: None,
+            statement: refusal.statement,
+            kind: refusal.kind,
+        })
     }
 
     /// Whether names may stand for other things until the migration ends, so
@@ -145,11 +146,10 @@ impl<M: Clone> Context<M> {
     /// temporary tables are gone.
     pub(crate) fn end_migration(&mut self) {
         let left = self.reader.asides.end();
-        let hiding = left
-            .iter()
-            .any(|own| self.tables.iter().any(|table| table.name == own.name));
 
-        self.reader.hiding |= hiding && self.mode == Mode::Check;
+        if self.mode == Mode::Check {
+            self.reader.left.extend(left);
+        }
 
         if std::mem::take(&mut self.reader.opaque) {
             self.uncertain();
@@ -161,6 +161,10 @@ impl<M: Clone> Context<M> {
     /// Makes what is known uncertain if a temporary table may hide some of it:
     /// a step may have changed either.
     pub(in crate::fold) fn doubt_hidden(&mut self) {
+        let left = &self.reader.left;
+
+        self.reader.hiding |= self.tables.iter().any(|table| left.contains(&table.name));
+
         if self.reader.hiding {
             self.uncertain();
         }
@@ -193,25 +197,46 @@ impl<M: Clone> Context<M> {
             Change::AlterType { name, change } => self.sql_alter_type(by, name, change),
             Change::DropTypes(dropped) => self.sql_drop_types(by, dropped),
             Change::Comment { on, text } => self.sql_comment(on, text.as_deref()),
-            Change::CreateAside { name, kind } => {
-                self.reader.asides.add(name.clone(), *kind);
+            Change::CreateAside(name) => {
+                self.create_aside(name);
 
                 Ok(())
             }
             Change::DropAsides(dropped) => {
                 for name in &dropped.names {
-                    self.reader.asides.forget(self.engine, name.table());
+                    self.drop_aside(name.table());
+                }
+
+                Ok(())
+            }
+            Change::DropSequences(dropped) => {
+                if dropped.drops == Drops::Cascade {
+                    let names: Vec<_> = dropped.names.iter().map(|own| own.name.clone()).collect();
+
+                    self.sql_drop_named(&names)?;
+                }
+
+                for name in &dropped.names {
+                    self.drop_aside(name.table());
                 }
 
                 Ok(())
             }
             Change::RenameAside(renamed) => {
-                self.rename_aside(renamed);
+                self.rename_aside(renamed.name.table(), &renamed.to);
 
                 Ok(())
             }
             Change::DropNamed(names) => self.sql_drop_named(names),
-            Change::Schemas(schemas) => self.sql_schemas(schemas),
+            Change::RenameNamed(former) => {
+                self.reader.former.push(former.clone());
+
+                Ok(())
+            }
+            Change::DropSchemas(schemas) => self.sql_schemas(schemas, None),
+            Change::RenameSchema { name, to } => {
+                self.sql_schemas(std::slice::from_ref(name), Some(to))
+            }
             Change::CreateSchema => {
                 if self.mode == Mode::Check {
                     self.uncertain();

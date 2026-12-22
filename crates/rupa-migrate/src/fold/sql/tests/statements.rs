@@ -14,6 +14,8 @@ enum Reading {
     Calls,
     /// A relation remembered so that later statements on it are skipped.
     Aside,
+    /// Remembered so that what still names it by its former name is found.
+    RenameNamed,
     /// Weighed against what may name what goes.
     DropNamed,
     /// Weighed against what the schemas hold.
@@ -38,11 +40,13 @@ fn reading(sql: &str) -> Reading {
         Change::Calls => Reading::Calls,
         Change::Unreadable => Reading::Unreadable,
         Change::SearchPath => Reading::SearchPath,
-        Change::CreateAside { .. } | Change::DropAsides(_) | Change::RenameAside(_) => {
-            Reading::Aside
-        }
+        Change::CreateAside(_)
+        | Change::DropAsides(_)
+        | Change::DropSequences(_)
+        | Change::RenameAside(_) => Reading::Aside,
+        Change::RenameNamed(_) => Reading::RenameNamed,
         Change::DropNamed(_) => Reading::DropNamed,
-        Change::Schemas(_) => Reading::Schemas,
+        Change::DropSchemas(_) | Change::RenameSchema { .. } => Reading::Schemas,
         Change::CreateSchema => Reading::CreateSchema,
         Change::CreateTable(_)
         | Change::DropTables(_)
@@ -98,6 +102,13 @@ fn what_changes_tables_and_types_is_applied() {
 fn what_reaches_past_tables_and_types_is_told_apart() {
     assert_read(&Reading::DropNamed, &["DROP FUNCTION f(int) CASCADE"]);
     assert_read(
+        &Reading::RenameNamed,
+        &[
+            "ALTER PROCEDURE p() RENAME TO q",
+            "ALTER FUNCTION f(int) SET SCHEMA app",
+        ],
+    );
+    assert_read(
         &Reading::Schemas,
         &["DROP SCHEMA app CASCADE", "ALTER SCHEMA app RENAME TO old"],
     );
@@ -126,7 +137,7 @@ fn what_a_schema_doesnt_hold_is_skipped() {
             "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ DROP TABLE t; $$",
             "CREATE FUNCTION f() RETURNS int LANGUAGE sql SET search_path = app AS 'SELECT 1'",
             "CREATE OR REPLACE PROCEDURE p() LANGUAGE sql AS $x$ DROP TABLE t; $x$",
-            "ALTER PROCEDURE p() RENAME TO q",
+            "ALTER PROCEDURE p() OWNER TO someone",
             "DROP PROCEDURE p()",
             "CREATE TRIGGER g BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
             "CREATE CONSTRAINT TRIGGER g AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
@@ -162,6 +173,8 @@ fn what_a_schema_doesnt_hold_is_skipped() {
             "DROP MATERIALIZED VIEW v",
             "CREATE SEQUENCE s",
             "ALTER SEQUENCE s SET SCHEMA app",
+            "DROP SEQUENCE s CASCADE",
+            "CREATE TEMP VIEW v AS SELECT 1",
             "CREATE TEMP TABLE t AS SELECT 1",
             "SELECT 1 AS one INTO TEMP t",
         ],

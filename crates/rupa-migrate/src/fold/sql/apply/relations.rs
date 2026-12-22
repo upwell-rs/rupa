@@ -1,24 +1,120 @@
-//! Names that may not be a table's, comments, and what drops more than it
-//! names.
+//! Relations that aren't tables of the schema, which SQL and steps may name
+//! where a table goes, and comments.
 
-use crate::fold::names::{Name, Qualified, Space};
-use crate::fold::parts::{TypeBody, Value};
-use crate::fold::sql::change::{Aside, Commented, NewName, Rename};
+use rupa_core::ir::TableRef;
+use rupa_core::schema::SchemaOp;
+
+use crate::Engine;
+use crate::fold::names::{self, Name, Qualified, Space};
+use crate::fold::parts::TypeBody;
+use crate::fold::sql::asides::TEMPORARY;
+use crate::fold::sql::change::{Commented, NewName};
+use crate::fold::sql::reader::Former;
+use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind, Mode};
 
 impl<M: Clone> Context<M> {
-    /// `name` as SQL names a table, a view, a sequence or an index on one of
-    /// them: whether it is one the schema doesn't hold.
-    pub(super) fn is_aside(&self, name: Name<'_>) -> bool {
-        let asides = &self.reader.asides;
+    /// The name something that isn't a table of the schema is kept by, given
+    /// `name` as it is written: without a schema it is a temporary relation's
+    /// if one has it, and that hides any other.
+    fn kept<'n>(&self, name: Name<'n>) -> Name<'n> {
+        let temporary = Name {
+            schema: Some(TEMPORARY),
+            space: Space::Table,
+            ..name
+        };
 
-        asides.is_temporary(name)
-            || (self.find_table(name).is_none() && asides.is_relation(self.engine, name))
+        if name.schema.is_none() && self.reader.asides.has(self.engine, temporary) {
+            temporary
+        } else {
+            self.canonical(Name {
+                space: Space::Table,
+                ..name
+            })
+        }
     }
 
-    /// Whether SQL made a relation `name` that isn't a table.
+    /// `name` as it is written where a table, a view, a sequence or an index
+    /// on one of them goes: whether it is one the schema doesn't hold.
+    pub(super) fn is_aside(&self, name: Name<'_>) -> bool {
+        let name = self.kept(name);
+
+        name.schema == Some(TEMPORARY)
+            || !self.is_held(name)
+                && self.relations().any(|own| {
+                    own.is(self.engine, name)
+                        || (self.mode == Mode::Check && own.may_be(self.engine, name))
+                })
+    }
+
+    /// Whether `name` is a table or an index of one.
+    fn is_held(&self, name: Name<'_>) -> bool {
+        self.find_table(name).is_some()
+            || self.is_index(Name {
+                space: Space::Index,
+                ..name
+            })
+    }
+
+    /// Every relation that isn't a table or an index of one.
+    fn relations(&self) -> impl Iterator<Item = Name<'_>> {
+        let owned = self.tables.iter().flat_map(|table| {
+            table.sequences().map(|name| Name {
+                name,
+                ..table.name()
+            })
+        });
+
+        self.reader.asides.names().chain(owned)
+    }
+
+    /// Whether SQL made a relation `name`, as it is kept, that no table owns.
     pub(in crate::fold) fn is_beside(&self, name: Name<'_>) -> bool {
         self.reader.asides.has(self.engine, name)
+    }
+
+    /// Keeps the relation `created`, unless a table has its name: then the
+    /// database made none.
+    pub(super) fn create_aside(&mut self, created: &Qualified) {
+        let name = self.canonical(created.table());
+
+        if self.is_beside(name) || self.is_held(name) {
+            return;
+        }
+
+        self.unbury(Scope::Database, name);
+        self.reader.asides.add(name.into(), None);
+    }
+
+    /// Forgets the relation `name`, as it is kept, which is gone or is a
+    /// table now.
+    pub(in crate::fold) fn forget_aside(&mut self, name: Name<'_>) {
+        self.reader.asides.forget(self.engine, name);
+
+        for table in &mut self.tables {
+            if table.schema.as_deref() == name.schema {
+                for column in &mut table.columns {
+                    column.sequences.retain(|own| own != name.name);
+                }
+            }
+        }
+    }
+
+    /// Forgets the relation `name`, as it is written.
+    pub(super) fn drop_aside(&mut self, name: Name<'_>) {
+        self.forget_aside(self.kept(name));
+    }
+
+    /// Forgets the temporary relation `name`, as it is written, if it is one.
+    pub(super) fn drop_temporary(&mut self, name: Name<'_>) -> bool {
+        let name = self.kept(name);
+        let found = name.schema == Some(TEMPORARY);
+
+        if found {
+            self.forget_aside(name);
+        }
+
+        found
     }
 
     /// The new name `to` gives what is called `name`.
@@ -32,12 +128,101 @@ impl<M: Clone> Context<M> {
         })
     }
 
-    pub(super) fn rename_aside(&mut self, renamed: &Rename) {
-        let name = self.canonical(renamed.name.table());
-        let to = Qualified::from(self.renamed(name, &renamed.to));
+    /// Renames or moves a relation that isn't a table, also one no step made.
+    pub(super) fn rename_aside(&mut self, name: Name<'_>, to: &NewName) {
+        let name = self.kept(name);
+        let renamed = Qualified::from(self.renamed(name, to));
+        let owned = self
+            .tables
+            .iter_mut()
+            .filter(|table| table.schema.as_deref() == name.schema)
+            .flat_map(|table| &mut table.columns)
+            .flat_map(|column| &mut column.sequences)
+            .find(|own| *own == name.name);
 
-        self.reader.asides.forget(self.engine, name);
-        self.reader.asides.add(to, Aside::Relation);
+        self.reader.former.push(Former::of(name.name, to));
+
+        if let Some(own) = owned {
+            own.clone_from(&renamed.name);
+        } else if self.is_beside(name) {
+            self.reader.asides.rename(self.engine, name, &renamed);
+        } else {
+            self.reader.asides.add(renamed.clone(), None);
+        }
+
+        self.unbury(Scope::Database, renamed.table());
+    }
+
+    /// Keeps an index on `table`, as it is written, which the schema doesn't
+    /// hold: under `name`, or else the one PostgreSQL makes of `label`.
+    pub(super) fn index_aside(&mut self, table: Name<'_>, name: Option<&str>, label: &str) {
+        let table = self.kept(table);
+        let name = name.map_or_else(
+            || {
+                names::postgres(table.name, Some(label), "idx", |name| {
+                    self.relation_taken(table, name)
+                })
+            },
+            str::to_owned,
+        );
+
+        self.reader.asides.add(
+            Qualified {
+                schema: table.schema.map(str::to_owned),
+                name,
+            },
+            Some(table.name),
+        );
+    }
+
+    /// Takes the step `op` if it is on something SQL made that isn't a table,
+    /// which leaves the schema as it is.
+    pub(in crate::fold) fn step_aside(&mut self, op: &SchemaOp) -> bool {
+        if self.engine != Engine::Postgres {
+            return false;
+        }
+
+        let table: TableRef = match op {
+            SchemaOp::DropTable(table) => return self.drop_temporary((*table).into()),
+            SchemaOp::CreateIndex(index) => index.table,
+            SchemaOp::DropIndex { table, name } => {
+                let index = Name {
+                    name,
+                    ..(*table).into()
+                };
+                let found = self.is_aside(index);
+
+                if found {
+                    self.drop_aside(index);
+                }
+
+                return found;
+            }
+            SchemaOp::RenameTable { table, .. }
+            | SchemaOp::AddColumn { table, .. }
+            | SchemaOp::DropColumn { table, .. }
+            | SchemaOp::RenameColumn { table, .. }
+            | SchemaOp::AddConstraint { table, .. }
+            | SchemaOp::DropConstraint { table, .. }
+            | SchemaOp::CommentTable { table, .. }
+            | SchemaOp::CommentColumn { table, .. } => *table,
+            _ => return false,
+        };
+        let table = Name::from(table);
+
+        if !self.is_aside(table) {
+            return false;
+        }
+
+        match op {
+            SchemaOp::CreateIndex(index) => self.index_aside(table, Some(index.name), ""),
+            SchemaOp::RenameTable { to, .. } => {
+                self.rename_aside(table, &NewName::Name((*to).to_owned()));
+            }
+            _ => {}
+        }
+
+        true
     }
 
     pub(super) fn sql_comment(
@@ -49,10 +234,8 @@ impl<M: Clone> Context<M> {
 
         match on {
             Commented::Table(table) => {
-                let name = self.canonical(table.table());
-
-                if !self.is_aside(name)
-                    && let Some(at) = self.table(name)?
+                if !self.is_aside(table.table())
+                    && let Some(at) = self.table(self.canonical(table.table()))?
                 {
                     self.tables[at].comment = text;
                 }
@@ -76,12 +259,11 @@ impl<M: Clone> Context<M> {
         name: &str,
         text: Option<String>,
     ) -> Result<(), FoldErrorKind<M>> {
-        let table = self.canonical(of.table());
-
-        if self.is_aside(table) {
+        if self.is_aside(of.table()) {
             return Ok(());
         }
 
+        let table = self.canonical(of.table());
         let ty = self
             .find_type(self.canonical(of.ty()))
             .filter(|_| self.find_table(table).is_none());
@@ -103,61 +285,5 @@ impl<M: Clone> Context<M> {
         }
 
         Ok(())
-    }
-
-    /// Something named one of `names` goes with whatever names it. A default,
-    /// a computed column or an index can.
-    pub(super) fn sql_drop_named(&mut self, names: &[String]) -> Result<(), FoldErrorKind<M>> {
-        let named = |text: &str| {
-            let text = text.to_lowercase();
-
-            names.iter().any(|name| text.contains(&name.to_lowercase()))
-        };
-        let values = self.tables.iter().flat_map(|table| {
-            table
-                .columns
-                .iter()
-                .filter_map(|column| match &column.value {
-                    Value::Expression(text) => Some(text.as_str()),
-                    _ => None,
-                })
-        });
-        let reached = values
-            .chain(
-                self.tables
-                    .iter()
-                    .flat_map(|table| &table.indexes)
-                    .flat_map(|index| index.expressions()),
-            )
-            .any(named);
-
-        if reached || self.mode == Mode::Check {
-            self.unreadable()
-        } else {
-            Ok(())
-        }
-    }
-
-    /// The schemas `schemas` go or are renamed, with all they hold.
-    pub(super) fn sql_schemas(&mut self, schemas: &[String]) -> Result<(), FoldErrorKind<M>> {
-        let hit = |schema: Option<&str>| {
-            schemas.iter().any(|own| {
-                let own = Name {
-                    space: Space::Table,
-                    schema: Some(own),
-                    name: "",
-                };
-
-                self.canonical(own).schema == schema
-            })
-        };
-        let holding = self.tables.iter().any(|table| hit(table.schema.as_deref()))
-            || self.types.iter().any(|ty| hit(ty.ty.schema.as_deref()));
-
-        if holding || self.mode == Mode::Check {
-            self.unreadable()
-        } else {
-            Ok(())
-        }
     }
 }

@@ -88,6 +88,22 @@ impl<M> IndexState<M> {
         parts.chain(self.index.predicate.as_deref())
     }
 
+    /// The columns the index holds beside its key.
+    #[cfg(feature = "schema")]
+    pub(super) fn included(&self) -> &[String] {
+        match &self.source {
+            Source::Read { included } => included,
+            Source::Planned(_) | Source::Implicit => &[],
+        }
+    }
+
+    /// The columns of the key if a foreign key can rest on the index.
+    #[cfg(feature = "schema")]
+    pub(super) fn referable(&self) -> Option<Vec<&str>> {
+        self.columns()
+            .filter(|_| self.index.unique && self.index.predicate.is_none())
+    }
+
     /// Whether the index depends on a column `same` picks, and how surely.
     /// PostgreSQL and SQLite drop such an index with the column. The text of
     /// an expression only shows which words can be columns.

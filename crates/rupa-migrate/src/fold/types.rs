@@ -282,7 +282,7 @@ impl<M: Clone> super::Context<M> {
 
         for user in users {
             match user {
-                User::Column { table, column } => self.drop_column(by, table.table(), &column)?,
+                User::Column { table, column } => self.take_column(by, table.table(), &column)?,
                 User::Field { ty, field } => {
                     if let Some(at) = self.find_type(ty.ty()) {
                         self.drop_field(by, at, &field)?;

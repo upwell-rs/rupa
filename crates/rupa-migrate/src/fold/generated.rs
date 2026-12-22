@@ -6,9 +6,10 @@ use rupa_core::schema::{ForeignKey, ReferentialAction};
 use super::Mode;
 use super::index::{IndexState, Source};
 use super::names::{self, Name, Space};
-use super::parts::{ConstraintState, KeyKind, Made, TableState};
+use super::parts::{ConstraintState, ForeignKeyState, KeyKind, Made, TableState, Value};
 use crate::{
     DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart, DatabaseReferentialAction, Engine,
+    Supplied,
 };
 
 /// Who gives a key or index its name.
@@ -58,6 +59,7 @@ impl<M: Clone> super::Context<M> {
                 kind: KeyKind::Primary,
                 columns,
                 included,
+                text: None,
             },
         );
     }
@@ -93,6 +95,7 @@ impl<M: Clone> super::Context<M> {
                 kind: KeyKind::Unique,
                 columns,
                 included,
+                text: None,
             },
         );
     }
@@ -116,7 +119,7 @@ impl<M: Clone> super::Context<M> {
                 state
                     .foreign_keys
                     .iter()
-                    .filter_map(|key| key.name.as_deref()),
+                    .filter_map(|own| own.key.name.as_deref()),
             )),
             Engine::Sqlite => None,
         };
@@ -129,7 +132,7 @@ impl<M: Clone> super::Context<M> {
 
         if let Some(index) = index {
             state.indexes.push(IndexState {
-                made,
+                made: made.clone(),
                 index: DatabaseIndex::new(
                     index,
                     key.columns
@@ -142,7 +145,10 @@ impl<M: Clone> super::Context<M> {
             });
         }
 
-        state.foreign_keys.push(DatabaseForeignKey { name, ..key });
+        state.foreign_keys.push(ForeignKeyState {
+            made,
+            key: DatabaseForeignKey { name, ..key },
+        });
     }
 
     /// `by`'s mark on a key of the table `at`. When checking, the name of one
@@ -164,19 +170,41 @@ impl<M: Clone> super::Context<M> {
     /// Whether PostgreSQL can't name the index of a constraint of the table
     /// `at` `name`: it looks at relations and constraints alike.
     pub(super) fn index_name_taken(&self, at: usize, name: &str) -> bool {
-        self.relation_taken(at, name) || self.constraint_taken(at, name)
+        self.relation_taken(self.tables[at].name(), name) || self.constraint_taken(at, name)
     }
 
-    /// Whether `name` is a relation in the schema of the table `at`: a
-    /// table, an index, the index of a key, or something SQL made that is no
-    /// part of what is folded.
-    pub(super) fn relation_taken(&self, at: usize, name: &str) -> bool {
-        self.schema_tables(at)
-            .any(|table| table.name == name || self.index_taken(table, name))
-            || self.is_beside(Name {
-                name,
-                ..self.tables[at].name()
+    /// Whether `name` is a relation in the schema of `beside`: a table, an
+    /// index, the index of a key, the sequence of a column, or something SQL
+    /// made that is no part of what is folded.
+    pub(super) fn relation_taken(&self, beside: Name<'_>, name: &str) -> bool {
+        self.tables
+            .iter()
+            .filter(|table| table.schema.as_deref() == beside.schema)
+            .any(|table| {
+                table.name == name
+                    || self.index_taken(table, name)
+                    || table.sequences().any(|own| own == name)
             })
+            || self.is_beside(Name { name, ..beside })
+    }
+
+    /// Names the sequence PostgreSQL makes for the column `column` of the
+    /// table `at`, if it is a new `serial` or identity.
+    pub(super) fn own_sequence(&mut self, at: usize, column: usize) {
+        let table = &self.tables[at];
+        let state = &table.columns[column];
+        let supplied =
+            state.value == Value::Sequence || state.column.supplied == Some(Supplied::Identity);
+
+        if self.engine != Engine::Postgres || !supplied {
+            return;
+        }
+
+        let name = names::postgres(&table.name, Some(&state.column.name), "seq", |name| {
+            self.relation_taken(table.name(), name)
+        });
+
+        self.tables[at].columns[column].sequences.push(name);
     }
 
     /// Whether a constraint in the schema of the table `at` is named
@@ -184,7 +212,7 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn constraint_taken(&self, at: usize, name: &str) -> bool {
         self.schema_tables(at).any(|table| {
             let constraints = table.constraints.iter().map(|c| c.name.as_deref());
-            let keys = table.foreign_keys.iter().map(|key| key.name.as_deref());
+            let keys = table.foreign_keys.iter().map(|own| own.key.name.as_deref());
 
             constraints.chain(keys).any(|taken| taken == Some(name))
         })

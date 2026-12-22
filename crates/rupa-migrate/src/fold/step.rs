@@ -12,6 +12,14 @@ use crate::{CatalogEntry, Engine, Operation, Plan};
 impl<M: Clone> Context<M> {
     /// Folds `plan`, the plan of migration `by`.
     pub(crate) fn plan(&mut self, by: &M, plan: &Plan) -> Result<(), FoldError<M>> {
+        let folded = self.steps(by, plan);
+
+        self.end_migration();
+
+        folded
+    }
+
+    fn steps(&mut self, by: &M, plan: &Plan) -> Result<(), FoldError<M>> {
         for (index, operation) in plan.operations().iter().enumerate() {
             if !self.begin_step() {
                 break;
@@ -29,8 +37,6 @@ impl<M: Clone> Context<M> {
                 kind: refusal.kind,
             })?;
         }
-
-        self.end_migration();
 
         Ok(())
     }
@@ -138,6 +144,10 @@ impl<M: Clone> Context<M> {
                 .custom_type()
                 .is_some_and(|(_, kind)| kind == TypeKind::Enum);
         let commented = self.engine != Engine::Sqlite;
+
+        if self.step_aside(op) {
+            return Ok(());
+        }
 
         match op {
             SchemaOp::CreateTable(table) => self.create_table(by, table),

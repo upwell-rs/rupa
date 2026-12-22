@@ -34,6 +34,7 @@ impl<M: Clone> Context<M> {
             },
             uses,
             value: new.value.clone(),
+            sequences: Vec::new(),
         })
     }
 

@@ -1,16 +1,17 @@
 //! Tables that SQL creates, alters and drops.
 
 use super::columns::apply_edit;
-use crate::Engine;
-use crate::fold::generated::borrowed;
+use crate::Supplied;
 use crate::fold::names::{Name, Space};
-use crate::fold::parts::{ColumnState, KeyKind, Value};
-use crate::fold::sql::change::{
-    AlterTable, ColumnEdit, Drop, NOT_NULL, NewColumn, NewName, NewTable, Rule, TableEdit,
-};
+use crate::fold::parts::{KeyKind, Made};
+use crate::fold::sql::change::{AlterTable, ColumnEdit, Drop, NewName, NewTable, TableEdit};
 use crate::fold::state::Scope;
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
+
+/// The first epoch of what is only added if it isn't there: later than any a
+/// step is in.
+const TENTATIVE: u32 = u32::MAX / 2;
 
 impl<M: Clone> Context<M> {
     pub(super) fn sql_table(&mut self, by: &M, table: &NewTable) -> Result<(), FoldErrorKind<M>> {
@@ -23,27 +24,24 @@ impl<M: Clone> Context<M> {
             return Ok(());
         }
 
+        if table.if_not_exists && self.is_beside(name) {
+            return self.unreadable();
+        }
+
         self.fresh(
             existing.map(|at| &self.tables[at].made),
             Scope::Database,
             name,
         )?;
 
-        for key in &table.keys {
-            if let Rule::Foreign(references) = &key.rule
-                && references.table != table.name
-            {
-                self.sql_referenced(references)?;
-            }
-        }
+        self.sql_referenced(&table.keys, Some(name))?;
 
         let columns = table
             .columns
             .iter()
-            .map(|column| self.table_column(by, name, column))
+            .map(|column| self.sql_column(by, column))
             .collect::<Result<Vec<_>, _>>()?;
 
-        self.reader.asides.forget(self.engine, name);
         self.put_table(by, name, columns, None, table.docs.clone());
         self.sql_keys(by, self.tables.len() - 1, &table.keys)?;
 
@@ -57,43 +55,35 @@ impl<M: Clone> Context<M> {
         Ok(())
     }
 
-    /// The column `new` of `table`. The default of a `serial` names its
-    /// sequence.
-    fn table_column(
-        &self,
-        by: &M,
-        table: Name<'_>,
-        new: &NewColumn,
-    ) -> Result<ColumnState<M>, FoldErrorKind<M>> {
-        let mut state = self.sql_column(by, new)?;
-
-        if state.value == Value::Sequence {
-            state.value = Value::Expression(format!("nextval('{}_{}_seq')", table.name, new.name));
-        }
-
-        Ok(state)
-    }
-
     pub(super) fn sql_drop_tables(
         &mut self,
         by: &M,
         dropped: &Drop,
     ) -> Result<(), FoldErrorKind<M>> {
-        for name in &dropped.names {
-            let name = self.canonical(name.table());
+        let mut sequences = Vec::new();
 
-            if self.reader.asides.drop_temporary(name) {
+        for name in &dropped.names {
+            if self.drop_temporary(name.table()) {
                 continue;
             }
+
+            let name = self.canonical(name.table());
 
             if dropped.if_exists && self.find_table(name).is_none() {
                 self.touch(name);
             } else {
+                if let Some(at) = self.find_table(name) {
+                    sequences.extend(self.tables[at].sequences().map(str::to_owned));
+                }
+
                 self.drop_table(by, name)?;
             }
         }
 
-        Ok(())
+        match dropped.drops {
+            Drops::Cascade => self.reached(&sequences),
+            Drops::Alone => Ok(()),
+        }
     }
 
     pub(super) fn sql_alter_table(
@@ -103,7 +93,13 @@ impl<M: Clone> Context<M> {
     ) -> Result<(), FoldErrorKind<M>> {
         let name = self.canonical(altered.name.table());
 
-        if self.is_aside(name) {
+        if self.is_aside(altered.name.table()) {
+            for edit in &altered.edits {
+                if let TableEdit::Rename(to) = edit {
+                    self.rename_aside(altered.name.table(), to);
+                }
+            }
+
             return Ok(());
         }
 
@@ -122,6 +118,12 @@ impl<M: Clone> Context<M> {
             if altered.if_exists {
                 self.touch(name);
 
+                for edit in &altered.edits {
+                    if let TableEdit::Rename(to) = edit {
+                        self.may_be_made(self.renamed(name, to));
+                    }
+                }
+
                 return Ok(());
             }
         }
@@ -135,6 +137,33 @@ impl<M: Clone> Context<M> {
         }
 
         Ok(())
+    }
+
+    /// Runs `add`, which adds to the table `at` what may have been there: it
+    /// refuses nothing that is, and nothing it adds is certain.
+    fn tentatively(
+        &mut self,
+        at: usize,
+        add: impl FnOnce(&mut Self) -> Result<(), FoldErrorKind<M>>,
+    ) -> Result<(), FoldErrorKind<M>> {
+        let epoch = std::mem::replace(&mut self.epoch, TENTATIVE);
+        let added = add(self);
+
+        self.epoch = epoch + (self.epoch - TENTATIVE);
+        self.tables[at]
+            .marks_mut()
+            .filter(|made| made.since >= TENTATIVE)
+            .for_each(Made::doubt);
+
+        added
+    }
+
+    /// Takes `name` as one that a statement `IF EXISTS` may have given
+    /// something no step made. When building a schema there is no such thing.
+    pub(super) fn may_be_made(&mut self, name: Name<'_>) {
+        if self.mode == Mode::Check {
+            self.bury(Scope::Database, name, None);
+        }
     }
 
     fn sql_edit(
@@ -163,32 +192,47 @@ impl<M: Clone> Context<M> {
                     return Ok(());
                 }
 
-                let mut state = self.table_column(by, table, column)?;
+                self.sql_referenced(keys, None)?;
+
+                let add = |context: &mut Self| {
+                    context.put_column(at, context.sql_column(by, column)?)?;
+
+                    context.sql_keys(by, at, keys)
+                };
 
                 if *if_not_exists && self.mode == Mode::Check {
-                    state.made.doubt();
+                    self.tentatively(at, add)
+                } else {
+                    add(self)
                 }
-
-                self.put_column(at, state)?;
-
-                self.sql_keys(by, at, keys)
             }
             TableEdit::DropColumn {
                 name,
                 if_exists,
-                drops: _,
+                drops,
             } => {
                 if *if_exists && self.find_column(at, name).is_none() {
                     return Ok(());
                 }
 
-                self.sql_drop_column(by, at, table, name)
+                self.sql_drop_column(by, at, table, name, *drops)
             }
             TableEdit::AlterColumn { name, edit } => {
                 if let Some(column) = self.column(at, name)? {
                     let retyped = self.retyped(edit)?;
+                    let state = &mut self.tables[at].columns[column];
+                    let identity = |supplied| supplied == Some(Supplied::Identity);
+                    let was = identity(state.column.supplied);
 
-                    apply_edit(&mut self.tables[at].columns[column], edit, retyped);
+                    apply_edit(state, edit, retyped);
+
+                    let is = identity(state.column.supplied);
+
+                    if was && !is {
+                        state.sequences.pop();
+                    } else if is && !was {
+                        self.own_sequence(at, column);
+                    }
 
                     if *edit == ColumnEdit::Nullable(true) {
                         self.tables[at].constraints.retain(|own| {
@@ -199,118 +243,18 @@ impl<M: Clone> Context<M> {
 
                 Ok(())
             }
-            TableEdit::AddKey(key) => {
-                if let Rule::Foreign(references) = &key.rule {
-                    self.sql_referenced(references)?;
-                }
-
-                self.sql_keys(by, at, std::slice::from_ref(key))
-            }
             TableEdit::DropConstraint {
                 name,
                 if_exists,
                 drops,
             } => self.sql_drop_constraint(by, at, table, name, *if_exists, *drops),
             TableEdit::RenameConstraint { from, to } => self.rename_constraint(by, at, from, to),
+            TableEdit::AddKeys(keys) => {
+                self.sql_referenced(keys, None)?;
+
+                self.sql_keys(by, at, keys)
+            }
             TableEdit::Rename(_) | TableEdit::RenameColumn { .. } => Ok(()),
         }
     }
-
-    /// Drops the column `name` and on PostgreSQL those computed from it. The
-    /// text of an expression only shows which words can be columns, so how
-    /// those went isn't certain.
-    fn sql_drop_column(
-        &mut self,
-        by: &M,
-        at: usize,
-        table: Name<'_>,
-        name: &str,
-    ) -> Result<(), FoldErrorKind<M>> {
-        let computed = if self.engine == Engine::Postgres {
-            self.computed_from(at, name)
-        } else {
-            Vec::new()
-        };
-
-        self.drop_column(by, table, name)?;
-
-        for column in computed {
-            self.drop_column(by, table, &column)?;
-
-            if self.mode == Mode::Check {
-                self.bury(Scope::Table(at), Self::column_name(&column), None);
-            }
-        }
-
-        Ok(())
-    }
-
-    fn sql_drop_constraint(
-        &mut self,
-        by: &M,
-        at: usize,
-        table: Name<'_>,
-        name: &str,
-        if_exists: bool,
-        drops: Drops,
-    ) -> Result<(), FoldErrorKind<M>> {
-        let known = self.has_constraint(at, name);
-        let state = &self.tables[at];
-        let key = state
-            .constraints
-            .iter()
-            .find(|own| own.is(self.engine, name));
-
-        if !known && name.contains(NOT_NULL) {
-            return self.unreadable();
-        }
-
-        if !known && if_exists {
-            return Ok(());
-        }
-
-        let columns = key
-            .filter(|key| drops == Drops::Cascade && key.kind.is_indexed())
-            .filter(|key| {
-                let columns = sorted(&key.columns);
-                let same = state
-                    .constraints
-                    .iter()
-                    .filter(|own| own.kind.is_indexed() && sorted(&own.columns) == columns);
-
-                same.count() == 1
-            })
-            .map(|key| key.columns.clone());
-
-        let required = key
-            .filter(|key| key.kind == KeyKind::NotNull)
-            .map(|key| key.columns.clone())
-            .unwrap_or_default();
-
-        self.drop_constraint(by, table, name, KeyKind::Check)?;
-
-        for name in required {
-            if let Some(column) = self.find_column(at, &name) {
-                self.tables[at].columns[column].column.nullable = true;
-            }
-        }
-
-        if let Some(columns) = columns {
-            let columns = sorted(&columns);
-
-            self.drop_references(table, |own| sorted(own) == columns);
-        }
-
-        Ok(())
-    }
-}
-
-/// `names` in an order of their own, to compare two lists regardless of
-/// theirs.
-fn sorted(names: &[String]) -> Vec<&str> {
-    let mut names = borrowed(names);
-
-    names.sort_unstable();
-
-    names
 }

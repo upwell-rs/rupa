@@ -149,10 +149,11 @@ pub enum FoldErrorKind<M> {
         /// The migration that created it.
         by: M,
     },
-    /// The step drops a type that a column or a field still uses.
+    /// The step drops a type that a column or a field still uses, or without
+    /// `CASCADE` a column that another is computed from.
     #[error("{object} is still used by {user}")]
     InUse {
-        /// The type.
+        /// The type, or a column.
         object: SchemaObject,
         /// The column or field that uses it.
         user: SchemaObject,

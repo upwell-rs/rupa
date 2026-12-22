@@ -23,6 +23,24 @@ pub(super) fn columns(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether the PostgreSQL expression `text` names something other than a
+/// column `name`: a function, a type, a schema, or in a string a sequence.
+#[cfg(feature = "schema")]
+pub(super) fn mentions(text: &str, name: &str) -> bool {
+    let tokens = significant(text);
+
+    tokens.iter().enumerate().any(|(at, token)| {
+        if token.kind() == TokenKind::StringLiteral {
+            return token
+                .text()
+                .split(['\'', '"', '.'])
+                .any(|part| part.trim().eq_ignore_ascii_case(name));
+        }
+
+        !is_column(&tokens, at) && self::name(token).is_some_and(|own| own == name)
+    })
+}
+
 /// `text` with the column `from` renamed to `to`.
 pub(super) fn renamed(text: &str, from: &str, to: &str) -> String {
     let tokens = significant(text);
@@ -52,8 +70,8 @@ fn significant(text: &str) -> Vec<Token<'_>> {
 }
 
 /// Whether the name at `at` can be a column's: neither a function's, a
-/// table's or schema's before a dot, a type's after a cast, nor the subject
-/// of `EXTRACT`.
+/// table's or schema's before a dot, a type's after a cast or before a
+/// string, nor the subject of `EXTRACT`.
 fn is_column(tokens: &[Token<'_>], at: usize) -> bool {
     let text = |at: Option<usize>| at.and_then(|at| tokens.get(at)).map_or("", Token::text);
     let mut start = at;
@@ -70,9 +88,12 @@ fn is_column(tokens: &[Token<'_>], at: usize) -> bool {
     let reserved = RESERVED
         .iter()
         .any(|own| text(Some(at)).eq_ignore_ascii_case(own));
+    let typed = tokens
+        .get(at + 1)
+        .is_some_and(|next| next.kind() == TokenKind::StringLiteral);
     let subject = before(1) == "(" && before(2).eq_ignore_ascii_case("extract");
 
-    !matches!(text(Some(at + 1)), "(" | ".") && !cast && !other && !reserved && !subject
+    !matches!(text(Some(at + 1)), "(" | ".") && !cast && !typed && !other && !reserved && !subject
 }
 
 /// The name a word or quoted identifier stands for.

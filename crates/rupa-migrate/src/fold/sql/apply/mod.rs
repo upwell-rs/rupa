@@ -2,8 +2,10 @@
 //! schema so far. Nothing here depends on the engine that wrote it.
 
 mod columns;
+mod foreign_keys;
 mod indexes;
 mod keys;
+mod reach;
 mod relations;
 mod renames;
 mod run;

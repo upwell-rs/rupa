@@ -4,9 +4,11 @@ use std::ops::Range;
 
 use sqlparser::tokenizer::Token;
 
+use crate::fold::names::Qualified;
 use crate::fold::sql::asides::TEMPORARY;
-use crate::fold::sql::change::{Aside, Change, NewName, Rename};
+use crate::fold::sql::change::{Change, NewName, Rename};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::reader::Former;
 use crate::fold::types::Drops;
 
 /// The functions a migration's queries call that change no schema.
@@ -54,12 +56,38 @@ const HARMLESS: [&str; 38] = [
 impl Cursor<'_> {
     /// What follows `CREATE` and the kind of a relation a schema doesn't
     /// hold.
-    pub(super) fn create_aside(mut self) -> Read<Change> {
+    pub(super) fn create_aside(mut self, temporary: bool) -> Read<Change> {
         self.eat(&["IF", "NOT", "EXISTS"]);
 
-        Ok(Change::CreateAside {
-            name: self.name()?,
-            kind: Aside::Relation,
+        Ok(Change::CreateAside(self.created(temporary)?))
+    }
+
+    /// The name of a relation to create, which if it is `temporary` is in the
+    /// schema of those.
+    pub(super) fn created(&mut self, temporary: bool) -> Read<Qualified> {
+        let mut name = self.name()?;
+
+        if temporary {
+            name.schema = Some(TEMPORARY.to_owned());
+        }
+
+        Ok(name)
+    }
+
+    /// What follows `ALTER` and the kind of something an expression can name,
+    /// such as a function. Only its name matters.
+    pub(super) fn alter_named(mut self) -> Read<Change> {
+        let name = self.name()?.name;
+
+        self.skip_parens()?;
+
+        if !self.is(&["RENAME", "TO"]) && !self.is(&["SET", "SCHEMA"]) {
+            return Ok(Change::Nothing);
+        }
+
+        Ok(match self.new_name()? {
+            Some(to) => Change::RenameNamed(Former::of(&name, &to)),
+            None => Change::Nothing,
         })
     }
 
@@ -134,7 +162,7 @@ impl Cursor<'_> {
         let name = self.ident()?;
 
         Ok(match self.new_name()? {
-            Some(NewName::Name(_)) => Change::Schemas(vec![name]),
+            Some(NewName::Name(to)) => Change::RenameSchema { name, to },
             Some(NewName::Schema(_)) => return Err(Unread),
             None => Change::Nothing,
         })
@@ -145,7 +173,7 @@ impl Cursor<'_> {
         let drop = self.drop()?;
 
         Ok(if drop.drops == Drops::Cascade {
-            Change::Schemas(drop.names.into_iter().map(|name| name.name).collect())
+            Change::DropSchemas(drop.names.into_iter().map(|name| name.name).collect())
         } else {
             Change::Nothing
         })
@@ -234,10 +262,7 @@ impl Cursor<'_> {
 
         self.eat(&["TABLE"]);
 
-        Ok(Change::CreateAside {
-            name: self.name()?,
-            kind: Aside::Temporary,
-        })
+        Ok(Change::CreateAside(self.created(true)?))
     }
 
     /// A change of rows. One of PostgreSQL's own catalog changes the schema

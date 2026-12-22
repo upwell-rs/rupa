@@ -129,17 +129,25 @@ impl<M> Made<M> {
 impl<M> TableState<M> {
     /// Makes the table and all it has uncertain.
     pub(super) fn doubt(&mut self) {
+        self.marks_mut().for_each(Made::doubt);
+        self.graves.partial = true;
+        self.graves.doubt(|_| true);
+    }
+}
+
+impl<M> TableState<M> {
+    /// Who made the table, and each thing it has.
+    pub(super) fn marks_mut(&mut self) -> impl Iterator<Item = &mut Made<M>> {
         let columns = self.columns.iter_mut().map(|column| &mut column.made);
         let constraints = self.constraints.iter_mut().map(|c| &mut c.made);
+        let foreign_keys = self.foreign_keys.iter_mut().map(|key| &mut key.made);
         let indexes = self.indexes.iter_mut().map(|index| &mut index.made);
 
         columns
             .chain(constraints)
+            .chain(foreign_keys)
             .chain(indexes)
             .chain([&mut self.made])
-            .for_each(Made::doubt);
-        self.graves.partial = true;
-        self.graves.doubt(|_| true);
     }
 }
 

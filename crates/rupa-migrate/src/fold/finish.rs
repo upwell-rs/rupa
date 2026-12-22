@@ -185,7 +185,7 @@ fn database_table<M>(engine: Engine, table: TableState<M>, domains: &Domains) ->
         schema: table.schema,
         columns,
         primary_key,
-        foreign_keys: table.foreign_keys,
+        foreign_keys: table.foreign_keys.into_iter().map(|own| own.key).collect(),
         uniques,
         indexes: table.indexes.into_iter().map(|index| index.index).collect(),
         comment: table.comment,

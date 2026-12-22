@@ -3,6 +3,7 @@
 use super::super::names::Qualified;
 use super::super::parts::{KeyKind, Value};
 use super::super::types::Drops;
+use super::reader::Former;
 use crate::{DatabaseIndexPart, DatabaseReferentialAction, Supplied};
 
 /// What PostgreSQL calls a `NOT NULL` constraint without a name at its end.
@@ -36,20 +37,27 @@ pub(in crate::fold) enum Change {
         on: Commented,
         text: Option<String>,
     },
-    /// Creates a relation a schema doesn't hold.
-    CreateAside {
-        name: Qualified,
-        kind: Aside,
-    },
+    /// Creates a relation a schema doesn't hold: a view, a sequence, or in
+    /// the schema of temporary ones any other.
+    CreateAside(Qualified),
     /// Drops relations a schema doesn't hold.
     DropAsides(Drop),
+    /// Drops sequences, which a default may name.
+    DropSequences(Drop),
     /// Renames or moves one.
     RenameAside(Rename),
     /// Drops something that a default or another expression may name, and
     /// whatever does.
     DropNamed(Vec<String>),
-    /// Drops or renames these schemas, with all they hold.
-    Schemas(Vec<String>),
+    /// Renames or moves something an expression may name.
+    RenameNamed(Former),
+    /// Drops these schemas, with all they hold.
+    DropSchemas(Vec<String>),
+    /// Renames a schema.
+    RenameSchema {
+        name: String,
+        to: String,
+    },
     /// Creates a schema, which may be the one the user's names go to.
     CreateSchema,
 }
@@ -77,16 +85,6 @@ pub(in crate::fold) enum NewName {
     Name(String),
     /// It keeps its name in this schema.
     Schema(String),
-}
-
-/// A relation that isn't a table of the schema: later statements on it change
-/// nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::fold) enum Aside {
-    /// A view, a materialized view or a sequence.
-    Relation,
-    /// A temporary table, which hides a table of its name while it lives.
-    Temporary,
 }
 
 /// A table to create.
@@ -162,6 +160,16 @@ pub(in crate::fold) enum Rule {
     NotNull,
 }
 
+impl Rule {
+    /// Whether an index enforces it.
+    pub(super) const fn has_index(&self) -> bool {
+        matches!(
+            self,
+            Self::Primary | Self::Unique | Self::Exclusion { .. } | Self::Index { .. }
+        )
+    }
+}
+
 /// What a foreign key references.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fold) struct References {
@@ -231,7 +239,9 @@ pub(in crate::fold) enum TableEdit {
         name: String,
         edit: ColumnEdit,
     },
-    AddKey(NewKey),
+    /// Adds keys, several only if one column is written with them: PostgreSQL
+    /// makes one of those over the same columns.
+    AddKeys(Vec<NewKey>),
     DropConstraint {
         name: String,
         if_exists: bool,

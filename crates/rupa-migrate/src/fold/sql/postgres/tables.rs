@@ -1,7 +1,7 @@
 //! `CREATE TABLE`.
 
 use crate::fold::sql::asides::TEMPORARY;
-use crate::fold::sql::change::{Aside, Change, NewTable};
+use crate::fold::sql::change::{Change, NewTable};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 
 impl Cursor<'_> {
@@ -10,13 +10,10 @@ impl Cursor<'_> {
     pub(super) fn create_table(mut self, temporary: bool) -> Read<Change> {
         let docs = self.statement.above(0);
         let if_not_exists = self.eat(&["IF", "NOT", "EXISTS"]);
-        let name = self.name()?;
+        let name = self.created(temporary)?;
 
-        if temporary || name.schema.as_deref() == Some(TEMPORARY) {
-            return Ok(Change::CreateAside {
-                name,
-                kind: Aside::Temporary,
-            });
+        if name.schema.as_deref() == Some(TEMPORARY) {
+            return Ok(Change::CreateAside(name));
         }
 
         let mut columns = Vec::new();

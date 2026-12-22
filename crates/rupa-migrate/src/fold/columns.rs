@@ -1,12 +1,12 @@
 //! Steps that add, rename and drop columns, and what each engine does to
 //! keys and indexes with them.
 
-use rupa_core::schema::ColumnDef;
+use rupa_core::schema::{ColumnDef, ColumnDefault};
 use rupa_sql::RenderError;
 
 use super::index::{Dependence, IndexState};
 use super::names::{self, Name, Space};
-use super::parts::{ColumnState, Form, KeyKind, TypeUse, Value};
+use super::parts::{ColumnState, ForeignKeyState, Form, KeyKind, TypeUse, Value};
 use super::state::Scope;
 use super::tables::references;
 use super::{FoldErrorKind, expression, spell};
@@ -54,6 +54,7 @@ impl<M: Clone> super::Context<M> {
 
         self.unbury(Scope::Table(at), name);
         self.tables[at].columns.push(state);
+        self.own_sequence(at, self.tables[at].columns.len() - 1);
 
         Ok(())
     }
@@ -78,7 +79,7 @@ impl<M: Clone> super::Context<M> {
         let same = |name: &str| names::same(engine, Space::Column, name, column);
         let names_it = |columns: &[String]| columns.iter().any(|c| same(c));
 
-        state.foreign_keys.retain(|key| !names_it(&key.columns));
+        state.foreign_keys.retain(|own| !names_it(&own.key.columns));
 
         if mysql {
             for key in state
@@ -190,7 +191,7 @@ impl<M: Clone> super::Context<M> {
         for state in &mut self.tables {
             let own = state.name().is(engine, table);
 
-            for key in &mut state.foreign_keys {
+            for ForeignKeyState { key, .. } in &mut state.foreign_keys {
                 if references(engine, key, table) {
                     key.references.iter_mut().for_each(rename);
                 }
@@ -256,7 +257,11 @@ impl<M: Clone> super::Context<M> {
             made: self.made(by),
             column,
             uses,
-            value: Value::Planned,
+            value: Value::Planned(match def.default {
+                Some(ColumnDefault::Sql(text)) => Some(text),
+                _ => None,
+            }),
+            sequences: Vec::new(),
         })
     }
 

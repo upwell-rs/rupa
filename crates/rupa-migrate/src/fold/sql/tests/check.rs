@@ -41,7 +41,7 @@ const SCRIPT: &str = "
     DROP TABLE IF EXISTS users, missing";
 
 /// Folds `plans` as a check does, each named by its position.
-fn check(plans: &[Plan]) -> Result<Context<usize>, FoldErrorKind<usize>> {
+pub(super) fn check(plans: &[Plan]) -> Result<Context<usize>, FoldErrorKind<usize>> {
     let mut context = Context::new(Engine::Postgres, Mode::Check);
 
     for (index, plan) in plans.iter().enumerate() {
@@ -54,7 +54,7 @@ fn check(plans: &[Plan]) -> Result<Context<usize>, FoldErrorKind<usize>> {
 }
 
 /// Plans of one script each.
-fn scripts(scripts: &[&'static str]) -> Vec<Plan> {
+pub(super) fn scripts(scripts: &[&'static str]) -> Vec<Plan> {
     scripts.iter().map(|sql| Plan::new().sql(sql)).collect()
 }
 

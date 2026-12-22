@@ -69,7 +69,8 @@ impl Cursor<'_> {
         Ok((name, rename))
     }
 
-    /// What follows `ALTER TYPE`.
+    /// What follows `ALTER TYPE`. Whatever the order written, PostgreSQL drops
+    /// fields first, then changes types, then adds.
     pub(super) fn alter_type(mut self) -> Read<Change> {
         let (name, rename) = self.renamed_type()?;
 
@@ -117,11 +118,17 @@ impl Cursor<'_> {
 
             TypeEdit::RenameField { from, to }
         } else {
-            let edits = self
+            let mut edits = self
                 .items()?
                 .into_iter()
                 .map(Self::field_edit)
-                .collect::<Read<_>>()?;
+                .collect::<Read<Vec<_>>>()?;
+
+            edits.sort_by_key(|edit| match edit {
+                FieldEdit::Drop { .. } => 0,
+                FieldEdit::Type(_) => 1,
+                FieldEdit::Add(_) => 2,
+            });
 
             self.at = self.end;
 

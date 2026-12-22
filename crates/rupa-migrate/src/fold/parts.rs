@@ -31,7 +31,7 @@ pub(super) struct TableState<M> {
     pub(super) schema: Option<String>,
     pub(super) name: String,
     pub(super) columns: Vec<ColumnState<M>>,
-    pub(super) foreign_keys: Vec<DatabaseForeignKey>,
+    pub(super) foreign_keys: Vec<ForeignKeyState<M>>,
     pub(super) constraints: Vec<ConstraintState<M>>,
     pub(super) indexes: Vec<IndexState<M>>,
     pub(super) comment: Option<String>,
@@ -50,27 +50,42 @@ pub(super) struct ColumnState<M> {
     pub(super) column: DatabaseColumn,
     pub(super) uses: Option<TypeUse>,
     pub(super) value: Value,
+    /// The sequences PostgreSQL made for a `serial` or identity column, which
+    /// lie in the schema of its table and go where it goes. That of an
+    /// identity is the last.
+    pub(super) sequences: Vec<String>,
 }
 
 /// What SQL says of the value of a column that is left out.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(
     not(feature = "schema"),
     expect(dead_code, reason = "only SQL makes some of them")
 )]
 pub(super) enum Value {
-    /// A plan step made the column, so SQL says nothing.
-    #[default]
-    Planned,
+    /// A plan step made the column, so SQL says nothing. The default may be an
+    /// expression all the same.
+    Planned(Option<&'static str>),
     /// Nothing, though SQL made the column.
     Unsaid,
-    /// The next value of a sequence of the column's own, as of a `serial`
-    /// whose table is yet to name it.
+    /// The next value of a sequence of the column's own, as of a `serial`.
     Sequence,
     /// It is `NULL`, whatever the default of the column's domain is.
     Null,
     /// The expression of its default or of the generated column.
     Expression(String),
+}
+
+impl Value {
+    /// The expression SQL or a plan step wrote.
+    #[cfg(feature = "schema")]
+    pub(super) fn text(&self) -> Option<&str> {
+        match self {
+            Self::Expression(text) => Some(text),
+            Self::Planned(text) => *text,
+            Self::Unsaid | Self::Sequence | Self::Null => None,
+        }
+    }
 }
 
 impl<M> ColumnState<M> {
@@ -122,6 +137,19 @@ pub(super) struct ConstraintState<M> {
     pub(super) columns: Vec<String>,
     /// The columns the index of a key holds beside it.
     pub(super) included: Vec<String>,
+    /// The expression of a check.
+    #[cfg_attr(
+        not(feature = "schema"),
+        expect(dead_code, reason = "only SQL drops what an expression names")
+    )]
+    pub(super) text: Option<String>,
+}
+
+/// A foreign key of a table.
+#[derive(Debug, Clone)]
+pub(super) struct ForeignKeyState<M> {
+    pub(super) made: Made<M>,
+    pub(super) key: DatabaseForeignKey,
 }
 
 /// What a constraint is. Foreign keys are kept apart.
@@ -216,7 +244,7 @@ impl<M> ColumnState<M> {
             return false;
         };
 
-        self.value != Value::Planned && self.uses.is_none() && own.iter().eq(labels)
+        !matches!(self.value, Value::Planned(_)) && self.uses.is_none() && own.iter().eq(labels)
     }
 
     pub(super) fn rename(&mut self, to: &str) {
@@ -258,6 +286,14 @@ impl<M> TableState<M> {
             .iter()
             .find(|own| own.kind == KeyKind::Primary)
             .map_or(&[], |own| &own.columns)
+    }
+
+    /// The sequences of its columns.
+    pub(super) fn sequences(&self) -> impl Iterator<Item = &str> {
+        self.columns
+            .iter()
+            .flat_map(|column| &column.sequences)
+            .map(String::as_str)
     }
 
     /// The name of an index of the table where indexes belong to a schema.

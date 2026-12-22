@@ -3,9 +3,10 @@
 use super::keys::labels;
 use crate::fold::generated::NamedBy;
 use crate::fold::index::{IndexState, Source};
-use crate::fold::names::{self, Name, Qualified, Space};
-use crate::fold::sql::change::{Aside, Drop, NewIndex, NewName, Rename};
+use crate::fold::names::{self, Name, Space};
+use crate::fold::sql::change::{Drop, NewIndex, NewName, Rename};
 use crate::fold::state::Scope;
+use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
 use crate::{DatabaseIndex, DatabaseIndexPart, Engine};
 
@@ -13,8 +14,12 @@ impl<M: Clone> Context<M> {
     pub(super) fn sql_index(&mut self, by: &M, new: &NewIndex) -> Result<(), FoldErrorKind<M>> {
         let table = self.canonical(new.table.table());
 
-        if self.is_aside(table) {
-            self.index_aside(table, new);
+        if self.is_aside(new.table.table()) {
+            self.index_aside(
+                new.table.table(),
+                new.name.as_deref(),
+                &labels(&new.parts, &new.included),
+            );
 
             return Ok(());
         }
@@ -91,15 +96,6 @@ impl<M: Clone> Context<M> {
         Ok(())
     }
 
-    /// Keeps the name of an index on something the schema doesn't hold.
-    fn index_aside(&mut self, table: Name<'_>, new: &NewIndex) {
-        if let Some(name) = &new.name {
-            self.reader
-                .asides
-                .add(Qualified::from(Name { name, ..table }), Aside::Relation);
-        }
-    }
-
     /// What the engine names the index `new` of the table `at`, which SQL
     /// leaves without a name.
     fn index_label(&self, at: usize, new: &NewIndex) -> String {
@@ -110,7 +106,7 @@ impl<M: Clone> Context<M> {
         }
 
         names::postgres(&self.tables[at].name, Some(&label), "idx", |name| {
-            self.relation_taken(at, name)
+            self.relation_taken(self.tables[at].name(), name)
         })
     }
 
@@ -119,19 +115,23 @@ impl<M: Clone> Context<M> {
         by: &M,
         dropped: &Drop,
     ) -> Result<(), FoldErrorKind<M>> {
-        for name in &dropped.names {
-            let table = self.canonical(name.table());
+        for dropping in &dropped.names {
             let name = Name {
                 space: Space::Index,
-                ..table
+                ..self.canonical(dropping.table())
             };
-            let known = self.is_index(name);
 
-            if !known && self.is_aside(table) {
-                self.reader.asides.forget(self.engine, table);
-            } else if !known && dropped.if_exists {
+            if self.is_aside(dropping.table()) {
+                self.drop_aside(dropping.table());
+            } else if !self.is_index(name) && dropped.if_exists {
                 self.touch(name);
             } else {
+                if dropped.drops == Drops::Cascade
+                    && let Some((at, columns)) = self.referable(name)
+                {
+                    self.release(at, &columns)?;
+                }
+
                 self.drop_key(by, Scope::Indexes(""), name)?;
             }
         }
@@ -139,26 +139,43 @@ impl<M: Clone> Context<M> {
         Ok(())
     }
 
+    /// The table of the index `name` and its columns, if a foreign key can
+    /// reference them for it.
+    fn referable(&self, name: Name<'_>) -> Option<(usize, Vec<String>)> {
+        self.tables
+            .iter()
+            .enumerate()
+            .filter(|(_, table)| table.schema.as_deref() == name.schema)
+            .find_map(|(at, table)| {
+                let index = table
+                    .indexes
+                    .iter()
+                    .find(|own| own.is(self.engine, name.name))?;
+                let columns = index.referable()?.into_iter().map(str::to_owned);
+
+                Some((at, columns.collect()))
+            })
+    }
+
     pub(super) fn sql_rename_index(
         &mut self,
         by: &M,
         renamed: &Rename,
     ) -> Result<(), FoldErrorKind<M>> {
-        let table = self.canonical(renamed.name.table());
         let name = Name {
             space: Space::Index,
-            ..table
+            ..self.canonical(renamed.name.table())
         };
-        let known = self.is_index(name);
 
-        if !known && self.is_aside(table) {
-            self.rename_aside(renamed);
+        if self.is_aside(renamed.name.table()) {
+            self.rename_aside(renamed.name.table(), &renamed.to);
 
             return Ok(());
         }
 
-        if !known && renamed.if_exists {
+        if !self.is_index(name) && renamed.if_exists {
             self.touch(name);
+            self.may_be_made(self.renamed(name, &renamed.to));
 
             return Ok(());
         }

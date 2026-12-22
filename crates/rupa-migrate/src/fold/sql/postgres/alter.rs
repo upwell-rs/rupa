@@ -140,7 +140,7 @@ impl Cursor<'_> {
 
         if self.eat(&["ADD"]) {
             if self.is_table_key() {
-                edits.push(TableEdit::AddKey(self.added_key()?));
+                edits.push(TableEdit::AddKeys(vec![self.added_key()?]));
 
                 return Ok(());
             }
@@ -236,7 +236,12 @@ impl Cursor<'_> {
             keys: own,
             if_not_exists,
         });
-        edits.extend(keys.into_iter().map(TableEdit::AddKey));
+
+        let (indexed, others): (Vec<_>, Vec<_>) =
+            keys.into_iter().partition(|key| key.rule.has_index());
+
+        edits.extend((!indexed.is_empty()).then_some(TableEdit::AddKeys(indexed)));
+        edits.extend(others.into_iter().map(|key| TableEdit::AddKeys(vec![key])));
 
         Ok(())
     }
@@ -329,7 +334,7 @@ enum Pass {
 impl TableEdit {
     /// When PostgreSQL makes the change, whatever the order written: what
     /// goes, new types, new columns, then what is added to them.
-    const fn pass(&self) -> Pass {
+    fn pass(&self) -> Pass {
         match self {
             Self::DropColumn { .. }
             | Self::DropConstraint { .. }
@@ -346,11 +351,8 @@ impl TableEdit {
                 edit: ColumnEdit::Nullable(false),
                 ..
             } => Pass::NotNull,
-            Self::AddKey(NewKey {
-                rule: Rule::Primary | Rule::Unique | Rule::Exclusion { .. } | Rule::Index { .. },
-                ..
-            }) => Pass::IndexKey,
-            Self::AddKey(_) => Pass::OtherKey,
+            Self::AddKeys(keys) if keys.iter().any(|key| key.rule.has_index()) => Pass::IndexKey,
+            Self::AddKeys(_) => Pass::OtherKey,
             Self::AlterColumn { .. } => Pass::Value,
             Self::RenameColumn { .. }
             | Self::RenameConstraint { .. }

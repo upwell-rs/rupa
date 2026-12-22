@@ -117,20 +117,23 @@ pub fn index_key_text(
     })
 }
 
-/// The columns `expr` names, as `object` of `table` holds it on `dialect`.
-/// Not public API.
+/// The expression `expr` as `dialect` writes it for `object` of `table`, and
+/// the columns it names. Not public API.
 #[doc(hidden)]
-pub fn expression_columns(
+pub fn expression_text(
     object: &'static str,
     table: TableRef,
     expr: &DdlExpr,
     dialect: &dyn Dialect,
-) -> Result<Vec<&'static str>, RenderError> {
+) -> Result<(String, Vec<&'static str>), RenderError> {
     let names = ColumnNames::default();
+    let mut ddl = ddl(&names, dialect)?;
 
-    ddl(&names, dialect)?.expr(object, table, expr)?;
+    ddl.expr(object, table, expr)?;
 
-    Ok(written(names))
+    let text = ddl.sql;
+
+    Ok((text, written(names)))
 }
 
 /// A script writer that writes columns as `names` has them.

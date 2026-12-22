@@ -1,13 +1,13 @@
 //! Keys and checks that SQL adds and renames.
 
-use crate::fold::generated::{NamedBy, borrowed};
+use crate::fold::generated::NamedBy;
 use crate::fold::index::{IndexState, Source};
 use crate::fold::names::{self, Name, Space};
 use crate::fold::parts::{ConstraintState, KeyKind};
-use crate::fold::sql::change::{NewKey, NewPart, References, Rule};
+use crate::fold::sql::change::{NewKey, NewPart, Rule};
 use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind};
-use crate::{DatabaseForeignKey, DatabaseIndex, Engine};
+use crate::{DatabaseIndex, Engine};
 
 impl<M: Clone> Context<M> {
     /// Adds the keys of one statement to the table `at`, in the order
@@ -67,6 +67,7 @@ impl<M: Clone> Context<M> {
                 kind: KeyKind::NotNull,
                 columns: key.columns.clone(),
                 included: Vec::new(),
+                text: None,
             });
         }
     }
@@ -100,6 +101,7 @@ impl<M: Clone> Context<M> {
                 kind: KeyKind::Check,
                 columns,
                 included: key.included.clone(),
+                text: Some(text.to_owned()),
             },
         )
     }
@@ -112,6 +114,7 @@ impl<M: Clone> Context<M> {
             kind: added.kind,
             columns: added.columns,
             included: added.included,
+            text: added.text,
         };
 
         if added.named == NamedBy::Statement
@@ -192,6 +195,7 @@ impl<M: Clone> Context<M> {
                 kind: KeyKind::Exclusion,
                 columns,
                 included: included.clone(),
+                text: None,
             },
         )?;
         self.tables[at].indexes.push(IndexState {
@@ -258,55 +262,9 @@ impl<M: Clone> Context<M> {
                 kind,
                 columns,
                 included,
+                text: None,
             },
         )
-    }
-
-    fn sql_foreign_key(
-        &mut self,
-        by: &M,
-        at: usize,
-        key: &NewKey,
-        references: &References,
-    ) -> Result<(), FoldErrorKind<M>> {
-        let table = self.canonical(references.table.table());
-
-        for column in &key.columns {
-            self.column(at, column)?;
-        }
-
-        let columns = match self.find_table(table) {
-            Some(own) if references.columns.is_empty() => self.tables[own].primary_key().to_vec(),
-            _ => references.columns.clone(),
-        };
-
-        if let Some(name) = &key.name {
-            self.unbury(Scope::Table(at), Name::member(Space::Constraint, name));
-        }
-
-        self.foreign_key(
-            by,
-            at,
-            DatabaseForeignKey {
-                name: key.name.clone(),
-                schema: table.schema.map(str::to_owned),
-                on_delete: references.on_delete,
-                on_update: references.on_update,
-                ..DatabaseForeignKey::new(key.columns.clone(), table.name, columns)
-            },
-        );
-
-        Ok(())
-    }
-
-    /// Checks that what a foreign key references lives.
-    pub(super) fn sql_referenced(
-        &mut self,
-        references: &References,
-    ) -> Result<(), FoldErrorKind<M>> {
-        let table = self.canonical(references.table.table());
-
-        self.referenced(table, &borrowed(&references.columns))
     }
 }
 
@@ -319,6 +277,8 @@ struct Added {
     kind: KeyKind,
     columns: Vec<String>,
     included: Vec<String>,
+    /// The expression of a check.
+    text: Option<String>,
 }
 
 impl Added {
@@ -330,6 +290,7 @@ impl Added {
             kind,
             columns: key.columns,
             included: key.included,
+            text: None,
         }
     }
 }
@@ -360,12 +321,9 @@ pub(super) fn labels(parts: &[NewPart], included: &[String]) -> String {
 fn merged(keys: &[NewKey]) -> Vec<NewKey> {
     let mut found: Vec<NewKey> = Vec::new();
     let primary = |key: &&NewKey| key.rule == Rule::Primary;
-    let others = keys.iter().filter(|key| {
-        matches!(
-            key.rule,
-            Rule::Unique | Rule::Exclusion { .. } | Rule::Index { .. }
-        )
-    });
+    let others = keys
+        .iter()
+        .filter(|key| key.rule.has_index() && key.rule != Rule::Primary);
 
     for key in keys.iter().filter(primary).chain(others) {
         let prior = found.iter_mut().find(|prior| {

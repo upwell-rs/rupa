@@ -17,7 +17,20 @@ impl<M: Clone> Context<M> {
             || table
                 .foreign_keys
                 .iter()
-                .any(|own| own.name.as_deref() == Some(name))
+                .any(|own| own.key.name.as_deref() == Some(name))
+    }
+
+    /// Forgets the constraint `name` of the table `at` on PostgreSQL, which
+    /// may be gone and has a namesake now.
+    pub(super) fn forget_constraint(&mut self, at: usize, name: &str) {
+        let engine = self.engine;
+        let table = &mut self.tables[at];
+
+        table.constraints.retain(|own| !own.is(engine, name));
+        table
+            .foreign_keys
+            .retain(|own| own.key.name.as_deref() != Some(name));
+        self.unbury(Scope::Table(at), Name::member(Space::Constraint, name));
     }
 
     /// Renames the constraint `from` of the table `at`, and the index of a
@@ -36,6 +49,13 @@ impl<M: Clone> Context<M> {
             return self.unreadable();
         }
 
+        self.fresh(
+            self.constraint_made(at, to, None),
+            scope,
+            Name::member(Space::Constraint, to),
+        )?;
+        self.forget_constraint(at, to);
+
         let table = &mut self.tables[at];
         let mut found = false;
         let mut indexed = false;
@@ -51,8 +71,8 @@ impl<M: Clone> Context<M> {
         }
 
         for own in &mut table.foreign_keys {
-            if own.name.as_deref() == Some(from) {
-                own.name = Some(to.to_owned());
+            if own.key.name.as_deref() == Some(from) {
+                own.key.name = Some(to.to_owned());
                 found = true;
             }
         }
@@ -60,6 +80,8 @@ impl<M: Clone> Context<M> {
         let member = Name::member(Space::Constraint, from);
 
         if self.resolve(found.then_some(()), scope, member)?.is_none() {
+            self.bury(scope, Name::member(Space::Constraint, to), None);
+
             return Ok(());
         }
 
@@ -115,6 +137,11 @@ impl<M: Clone> Context<M> {
         let found = self.indexed_table(name);
 
         self.touch(name);
+        self.fresh(
+            self.index_made(Scope::Indexes(""), Name { name: to, ..name }, &[]),
+            Scope::Indexes(""),
+            Name { name: to, ..name },
+        )?;
 
         let Some(at) = self.resolve(found, Scope::Indexes(""), name)? else {
             self.bury(Scope::Database, Name { name: to, ..name }, None);

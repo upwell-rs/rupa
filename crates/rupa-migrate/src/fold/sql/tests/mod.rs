@@ -2,8 +2,12 @@
 //! what is refused where, and what a check of a catalog makes of it. The
 //! conformance corpus compares the same with a database.
 
+mod asides;
+mod cascades;
 mod check;
 mod docs;
+mod doubts;
+mod keys;
 mod names;
 mod redacted;
 mod refused;

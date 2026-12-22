@@ -4,9 +4,9 @@ use rupa_core::schema::Table;
 
 use super::generated::planned_key;
 use super::names::{self, Name, Space};
-use super::parts::{ColumnState, ConstraintState, TableState};
+use super::parts::{ColumnState, ConstraintState, ForeignKeyState, TableState};
 use super::state::Scope;
-use super::{FoldErrorKind, Graves, spell};
+use super::{FoldErrorKind, Graves, Mode, spell};
 use crate::{DatabaseForeignKey, Engine};
 
 impl<M: Clone> super::Context<M> {
@@ -26,8 +26,10 @@ impl<M: Clone> super::Context<M> {
         for foreign_key in &table.foreign_keys {
             let references = foreign_key.references;
 
-            if references.table != table.table {
-                self.referenced(self.table_name(references.table), references.columns)?;
+            let referenced = self.table_name(references.table);
+
+            if !self.is_itself(name, referenced) {
+                self.referenced(referenced, references.columns)?;
             }
         }
 
@@ -65,6 +67,7 @@ impl<M: Clone> super::Context<M> {
         }
 
         self.forget_strays(name);
+        self.forget_aside(name);
         self.unbury(Scope::Database, name);
         self.tables.push(TableState {
             made: self.made(by),
@@ -78,6 +81,18 @@ impl<M: Clone> super::Context<M> {
             docs,
             graves: Graves::new(),
         });
+
+        let at = self.tables.len() - 1;
+
+        for column in 0..self.tables[at].columns.len() {
+            self.own_sequence(at, column);
+        }
+    }
+
+    /// Whether `other` is the table `name` that is being created. When
+    /// checking, it may be with a schema and without one.
+    pub(super) fn is_itself(&self, name: Name<'_>, other: Name<'_>) -> bool {
+        other.is(self.engine, name) || (self.mode == Mode::Check && other.may_be(self.engine, name))
     }
 
     /// The keys of the table just created: its checks, whose names
@@ -146,7 +161,7 @@ impl<M: Clone> super::Context<M> {
         for other in &mut self.tables {
             other
                 .foreign_keys
-                .retain(|key| !(references(engine, key, table) && which(&key.references)));
+                .retain(|own| !(references(engine, &own.key, table) && which(&own.key.references)));
         }
     }
 
@@ -173,7 +188,8 @@ impl<M: Clone> super::Context<M> {
 
         self.rename_strays(table, renamed);
 
-        for key in self.tables.iter_mut().flat_map(|t| &mut t.foreign_keys) {
+        for ForeignKeyState { key, .. } in self.tables.iter_mut().flat_map(|t| &mut t.foreign_keys)
+        {
             if references(engine, key, table) {
                 to.clone_into(&mut key.table);
                 key.schema = renamed.schema.map(str::to_owned);
@@ -191,7 +207,7 @@ impl<M: Clone> super::Context<M> {
         };
 
         if engine == Engine::MySql {
-            for key in &mut self.tables[at].foreign_keys {
+            for ForeignKeyState { key, .. } in &mut self.tables[at].foreign_keys {
                 if let Some(number) = key
                     .name
                     .as_deref()

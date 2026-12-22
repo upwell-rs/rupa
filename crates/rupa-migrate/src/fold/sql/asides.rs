@@ -2,73 +2,95 @@
 //! comments on them with the statements it uses for tables.
 
 use super::super::names::{Name, Qualified};
-use super::change::Aside;
 use crate::Engine;
 
-/// The schema of a session's temporary tables.
+/// The schema of a session's temporary relations.
 pub(super) const TEMPORARY: &str = "pg_temp";
 
-/// Relations that aren't tables of the schema, by name.
+/// Relations that aren't tables of the schema: views, sequences no column
+/// owns, temporary relations of any kind, which are those of the schema
+/// [`TEMPORARY`], and the indexes on all of them.
 #[derive(Debug, Clone)]
-pub(in crate::fold) struct Asides {
-    relations: Vec<Qualified>,
-    /// The temporary tables of the migration so far.
-    temporary: Vec<Qualified>,
+pub(in crate::fold) struct Asides(Vec<Relation>);
+
+/// A relation that isn't a table of the schema.
+#[derive(Debug, Clone)]
+struct Relation {
+    name: Qualified,
+    /// The relation of the same schema that this is an index of.
+    on: Option<String>,
+}
+
+impl Relation {
+    /// Whether it is the relation `name` or an index of it.
+    fn belongs(&self, engine: Engine, name: Name<'_>) -> bool {
+        let of = self.on.as_deref().map(|on| Name {
+            name: on,
+            ..self.name.table()
+        });
+
+        self.name.table().is(engine, name) || of.is_some_and(|of| of.is(engine, name))
+    }
 }
 
 impl Asides {
     pub(super) const fn new() -> Self {
-        Self {
-            relations: Vec::new(),
-            temporary: Vec::new(),
-        }
+        Self(Vec::new())
     }
 
-    pub(super) fn add(&mut self, name: Qualified, kind: Aside) {
-        match kind {
-            Aside::Relation => self.relations.push(name),
-            Aside::Temporary => self.temporary.push(name),
-        }
+    /// Adds the relation `name`, an index of `on` if that is given.
+    pub(super) fn add(&mut self, name: Qualified, on: Option<&str>) {
+        self.0.push(Relation {
+            name,
+            on: on.map(str::to_owned),
+        });
     }
 
-    /// Whether `name` is a temporary table, which wins over any other.
-    pub(super) fn is_temporary(&self, name: Name<'_>) -> bool {
-        name.schema == Some(TEMPORARY)
-            || (name.schema.is_none() && self.temporary.iter().any(|own| own.name == name.name))
+    pub(super) fn names(&self) -> impl Iterator<Item = Name<'_>> {
+        self.0.iter().map(|own| own.name.table())
     }
 
-    /// Whether `name` is a relation that isn't a table.
     pub(super) fn has(&self, engine: Engine, name: Name<'_>) -> bool {
-        self.relations
-            .iter()
-            .any(|own| own.table().is(engine, name))
+        self.names().any(|own| own.is(engine, name))
     }
 
-    /// Whether `name` may be a relation that isn't a table.
-    pub(super) fn is_relation(&self, engine: Engine, name: Name<'_>) -> bool {
-        self.relations.iter().any(|own| {
-            let own = own.table();
-
-            own.is(engine, name) || own.may_be(engine, name)
-        })
-    }
-
-    /// Forgets the relation `name`, which is gone or is a table now.
+    /// Forgets the relation `name` and its indexes.
     pub(super) fn forget(&mut self, engine: Engine, name: Name<'_>) {
-        self.relations.retain(|own| !own.table().is(engine, name));
+        self.0.retain(|own| !own.belongs(engine, name));
     }
 
-    /// Forgets the temporary table `name`, if it is one.
-    pub(super) fn drop_temporary(&mut self, name: Name<'_>) -> bool {
-        let found = self.is_temporary(name);
+    /// Gives the relation `name` the name `to`. Its indexes move with it to
+    /// another schema.
+    pub(super) fn rename(&mut self, engine: Engine, name: Name<'_>, to: &Qualified) {
+        for own in self.0.iter_mut().filter(|own| own.belongs(engine, name)) {
+            if own.name.table().is(engine, name) {
+                own.name.name.clone_from(&to.name);
+            } else {
+                own.on = Some(to.name.clone());
+            }
 
-        self.temporary.retain(|own| own.name != name.name);
-
-        found
+            own.name.schema.clone_from(&to.schema);
+        }
     }
 
-    /// Takes the temporary tables that are left.
-    pub(super) fn end(&mut self) -> Vec<Qualified> {
-        std::mem::take(&mut self.temporary)
+    /// Takes what lies in `schema`, which is renamed to `to` or else gone.
+    pub(super) fn end_schema(&mut self, schema: Option<&str>, to: Option<&str>) {
+        let inside = |own: &Relation| own.name.schema.as_deref() == schema;
+
+        if to.is_none() {
+            self.0.retain(|own| !inside(own));
+        }
+
+        for own in self.0.iter_mut().filter(|own| inside(own)) {
+            own.name.schema = to.map(str::to_owned);
+        }
+    }
+
+    /// Takes the names of the temporary relations that are left.
+    pub(super) fn end(&mut self) -> Vec<String> {
+        self.0
+            .extract_if(.., |own| own.name.schema.as_deref() == Some(TEMPORARY))
+            .map(|own| own.name.name)
+            .collect()
     }
 }

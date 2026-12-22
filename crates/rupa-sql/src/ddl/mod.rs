@@ -42,8 +42,7 @@ pub use error::{
 };
 #[doc(hidden)]
 pub use fold::{
-    IndexKeyPart, IndexKeyPartKind, IndexKeyText, column_type_name, expression_columns,
-    index_key_text,
+    IndexKeyPart, IndexKeyPartKind, IndexKeyText, column_type_name, expression_text, index_key_text,
 };
 pub use render::render_schema;
 #[doc(hidden)]

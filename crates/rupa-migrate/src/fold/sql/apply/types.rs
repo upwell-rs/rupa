@@ -7,6 +7,8 @@ use crate::fold::parts::{ColumnState, TypeBody, Value};
 use crate::fold::sql::change::{
     ColumnEdit, Drop, FieldEdit, NewBody, NewColumn, NewPlace, NewType, TypeEdit,
 };
+use crate::fold::sql::reader::Former;
+use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
 
 impl NewPlace {
@@ -66,7 +68,11 @@ impl<M: Clone> Context<M> {
         let name = self.canonical(name.ty());
 
         match change {
-            TypeEdit::Rename(to) => self.rename_type(by, name, self.renamed(name, to)),
+            TypeEdit::Rename(to) => {
+                self.reader.former.push(Former::of(name.name, to));
+
+                self.rename_type(by, name, self.renamed(name, to))
+            }
             TypeEdit::AddValue {
                 label,
                 place,
@@ -178,6 +184,20 @@ impl<M: Clone> Context<M> {
             }
         }
 
-        self.drop_types(by, &names, dropped.drops)
+        let known: Vec<_> = self.types.iter().map(|ty| ty.ty.clone()).collect();
+
+        self.drop_types(by, &names, dropped.drops)?;
+
+        if dropped.drops == Drops::Alone {
+            return Ok(());
+        }
+
+        let gone: Vec<_> = known
+            .into_iter()
+            .filter(|ty| self.find_type(ty.ty()).is_none())
+            .map(|ty| ty.name)
+            .collect();
+
+        self.reached(&gone)
     }
 }
