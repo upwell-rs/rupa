@@ -786,7 +786,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   nothing; a `tsvector` column fails the build, and is left out with `skip`, nullable and `NOT NULL`; on
   PostgreSQL and MySQL, rows with generated types read back equal; done when: both crates' suites and the
   branch checks pass
-- [ ] **T9 — Steps that create and change types** — tier: senior; depends on: T8;
+- [x] **T9 — Steps that create and change types** — tier: senior; depends on: T8;
   files: `crates/rupa-core/src/schema/`, `crates/rupa-sql/src/ddl/`, `crates/rupa-migrate/src/`,
   `crates/rupa/`, `crates/rupa-conformance/`, `docs/migrations.md`; senior because the operations are public
   API and part of checksums; adds the type `SchemaOp`s, their `Plan` methods and warnings; tests: each step
