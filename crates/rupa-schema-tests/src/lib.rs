@@ -3,8 +3,9 @@
 
 #![allow(missing_docs, reason = "generated from the database")]
 
-/// The tables of the `primary` stream's SQLite database, as the build script
-/// generated them.
+/// The tables of the `primary` and `tags` streams' SQLite databases, as the
+/// build script generated them, both included into this one module.
 pub mod schema {
     rupa::include_schema!("primary");
+    rupa::include_schema!("tags");
 }

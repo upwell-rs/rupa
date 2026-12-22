@@ -1,12 +1,14 @@
 //! Rows written through the generated entities of a SQLite database that SQL,
 //! scripted and planned migrations set up read back equal.
 
+use std::fmt::Debug;
+
 use rupa::drivers::sqlite::SqliteExecutor;
 use rupa::migrate::sync::Session as _;
-use rupa::{Execute as _, get, insert};
-use rupa_schema_tests::schema::{Blobs, Notes, Readings};
+use rupa::{CanGet, CanInsert, Entity, Execute as _, Insertable, get, insert};
+use rupa_schema_tests::schema::{Blobs, Notes, Readings, Tags};
 
-/// A database the migrations ran on.
+/// A database the `primary` stream's migrations ran on.
 fn migrated() -> SqliteExecutor {
     let mut db = SqliteExecutor::open_in_memory().expect("in-memory database");
 
@@ -25,13 +27,32 @@ fn note(title: &str, body: Option<&str>, pinned: bool) -> Notes {
     }
 }
 
+/// Inserts `row`, then checks that the row returned is `row` with the id
+/// the database gave it, as `with_id` sets it, and that reading it by that
+/// id gives it back.
+fn round_trip<E>(db: &SqliteExecutor, row: E, with_id: impl Fn(E, &E) -> E)
+where
+    E: Entity + CanInsert + CanGet + Insertable<E> + PartialEq + Debug,
+{
+    let saved = insert::<E>()
+        .value(&row)
+        .returning_one()
+        .execute(db)
+        .expect("insert");
+    let read = get::<E>(&saved.id()).execute(db).expect("get");
+
+    assert_eq!(with_id(row, &saved), saved);
+    assert_eq!(read, Some(saved));
+}
+
+/// SQL created and seeded the table, Rust trimmed the title, and SQL
+/// dropped `legacy`, all before the build script generated `Notes`.
 #[test]
 fn migrations_of_every_kind_ran_before_generation() {
     let db = migrated();
 
     let seed = get::<Notes>(&1).execute(&db).expect("read the seed");
 
-    // SQL created and seeded it, Rust trimmed the title, SQL dropped `legacy`.
     assert_eq!(
         seed,
         Some(note("seed", None, false)).map(|n| Notes { id: 1, ..n })
@@ -49,21 +70,10 @@ fn a_note_reads_back_equal_with_text_and_null() {
         note(&long, Some(&long), true),
         note("quote ' \" \\ \n \u{1F980}", None, false),
     ] {
-        let saved = insert::<Notes>()
-            .value(&row)
-            .returning_one()
-            .execute(&db)
-            .expect("insert");
-        let read = get::<Notes>(&saved.id).execute(&db).expect("get");
-
-        assert_eq!(
-            Notes {
-                id: saved.id,
-                ..row
-            },
-            saved
-        );
-        assert_eq!(read, Some(saved));
+        round_trip(&db, row, |row, saved| Notes {
+            id: saved.id,
+            ..row
+        });
     }
 }
 
@@ -83,23 +93,11 @@ fn bytes_read_back_equal_empty_large_and_null() {
             data: data.into(),
             checksum: checksum.map(Into::into),
         };
-        let saved = insert::<Blobs>()
-            .value(&row)
-            .returning_one()
-            .execute(&db)
-            .expect("insert");
 
-        assert_eq!(
-            Blobs {
-                id: saved.id,
-                ..row
-            },
-            saved
-        );
-        assert_eq!(
-            get::<Blobs>(&saved.id).execute(&db).expect("get"),
-            Some(saved)
-        );
+        round_trip(&db, row, |row, saved| Blobs {
+            id: saved.id,
+            ..row
+        });
     }
 }
 
@@ -120,22 +118,30 @@ fn numbers_at_their_limits_read_back_equal() {
             accepted,
             remark: remark.map(str::to_owned),
         };
-        let saved = insert::<Readings>()
-            .value(&row)
-            .returning_one()
-            .execute(&db)
-            .expect("insert");
 
-        assert_eq!(
-            Readings {
-                id: saved.id,
-                ..row
-            },
-            saved
-        );
-        assert_eq!(
-            get::<Readings>(&saved.id).execute(&db).expect("get"),
-            Some(saved)
-        );
+        round_trip(&db, row, |row, saved| Readings {
+            id: saved.id,
+            ..row
+        });
     }
+}
+
+/// `Tags` comes from the `tags` stream, which the library includes into the
+/// module that also holds the `primary` stream's types.
+#[test]
+fn a_second_stream_in_the_same_module_reads_back_equal() {
+    let mut db = SqliteExecutor::open_in_memory().expect("in-memory database");
+    let row = Tags {
+        id: 0,
+        name: "rust".to_owned(),
+    };
+
+    db.connection()
+        .execute_batch(include_str!("../tags.sql"))
+        .expect("create the tags");
+
+    round_trip(&db, row, |row, saved| Tags {
+        id: saved.id,
+        ..row
+    });
 }
