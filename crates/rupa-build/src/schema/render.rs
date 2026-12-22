@@ -10,10 +10,10 @@
 use std::borrow::Cow;
 use std::fmt::{self, Display, Write};
 
+use super::derives::{BUILT_IN, BuiltIn};
 use super::docs;
 use super::model::{Field, IdKind, Item, ItemKind};
 use super::render_types;
-use super::resolve::BUILT_IN;
 use super::types::Types;
 
 /// The source of `types` and `items`.
@@ -37,11 +37,6 @@ pub(super) fn source(types: &Types<'_>, items: &[Item<'_>]) -> String {
 }
 
 fn entity<'i>(out: &mut String, item: &'i Item<'_>) {
-    let derives: Vec<&str> = BUILT_IN
-        .iter()
-        .map(|(_, written, _)| *written)
-        .chain(item.derives.iter().map(String::as_str))
-        .collect();
     let mut options: Vec<Cow<'i, str>> = vec![Cow::Owned(format!("table = {:?}", item.table.name))];
 
     if let Some(schema) = &item.table.schema {
@@ -62,18 +57,47 @@ fn entity<'i>(out: &mut String, item: &'i Item<'_>) {
             .map(|key| Cow::Borrowed(key.as_str())),
     );
 
-    doc(out, "", &docs::item(item));
-    line(out, format_args!("#[derive({})]", derives.join(", ")));
-    line(out, format_args!("#[rupa(crate = __rupa)]"));
-    line(out, format_args!("#[entity({})]", options.join(", ")));
-
-    for attribute in &item.attributes {
-        line(out, format_args!("{attribute}"));
-    }
-
+    header(
+        out,
+        &docs::item(item),
+        &BUILT_IN,
+        &item.derives,
+        Some(&format!("#[entity({})]", options.join(", "))),
+        &item.attributes,
+    );
     line(out, format_args!("pub struct {} {{", item.name));
     fields(out, "    ", "pub ", item);
     line(out, format_args!("}}"));
+}
+
+/// What comes before a generated entity, enum or composite: `docs`, the
+/// derives `built_in` and `derives`, the `rupa` crate, the type's own
+/// `attribute` if it has one, and the `attributes` options give it.
+pub(super) fn header(
+    out: &mut String,
+    docs: &[String],
+    built_in: &[BuiltIn],
+    derives: &[String],
+    attribute: Option<&str>,
+    attributes: &[String],
+) {
+    let derives: Vec<&str> = built_in
+        .iter()
+        .map(|(_, written, _)| *written)
+        .chain(derives.iter().map(String::as_str))
+        .collect();
+
+    doc(out, "", docs);
+    line(out, format_args!("#[derive({})]", derives.join(", ")));
+    line(out, format_args!("#[rupa(crate = __rupa)]"));
+
+    if let Some(attribute) = attribute {
+        line(out, format_args!("{attribute}"));
+    }
+
+    for attribute in attributes {
+        line(out, format_args!("{attribute}"));
+    }
 }
 
 fn marker(out: &mut String, item: &Item<'_>) {

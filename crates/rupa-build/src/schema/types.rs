@@ -2,7 +2,9 @@
 //! and attribute: a scalar, an array, a generated or the application's
 //! enum, a set of one, a composite, or a domain's base type.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ptr;
 
 use rupa_migrate::schema::ColumnType;
@@ -10,17 +12,12 @@ use rupa_migrate::{
     DatabaseColumn, DatabaseColumnType, DatabaseSchema, DatabaseType, DatabaseTypeKind,
 };
 
+use super::kept::Kept;
 use super::model::{CompositeItem, EnumItem, EnumKind, Item};
-use super::resolve::qualified;
+use super::overrides::{Override, Overrides};
+use super::resolve::{qualified, type_key};
 use super::text::Site;
-use super::{ColumnOptions, Named, SchemaError, SchemaOptions, composites, enums, rust_type, text};
-
-/// The tables the options keep, and their columns that aren't skipped.
-pub(super) struct Kept<'a> {
-    schema: &'a DatabaseSchema,
-    options: &'a SchemaOptions,
-    labels: &'a [String],
-}
+use super::{Named, SchemaError, SchemaOptions, composites, enums, rust_type, text};
 
 /// What a column's type is made for.
 #[derive(Debug, Clone, Copy)]
@@ -29,116 +26,12 @@ enum Target {
     Composite(usize),
 }
 
-/// The enums and composites of a schema, and the options' database types.
+/// The enums and composites of a schema, and the types options set.
 pub(super) struct Types<'a> {
     pub(super) enums: Vec<EnumItem<'a>>,
     pub(super) composites: Vec<CompositeItem<'a>>,
     schema: &'a DatabaseSchema,
-    database_types: Vec<(&'a str, String)>,
-}
-
-impl<'a> Kept<'a> {
-    /// The tables of `schema`, which `labels` name, that `options` keep,
-    /// once the columns they skip are found to be no key's and to be given
-    /// no other option.
-    pub(super) fn new(
-        schema: &'a DatabaseSchema,
-        options: &'a SchemaOptions,
-        labels: &'a [String],
-    ) -> Result<Self, SchemaError> {
-        for (label, table_options) in &options.tables {
-            let Some(table) = labels
-                .iter()
-                .position(|known| known == label)
-                .map(|at| &schema.tables[at])
-            else {
-                continue;
-            };
-
-            for (column, column_options) in table_options.columns.iter().filter(|(_, c)| c.skip) {
-                let other = column_options.name.is_some()
-                    || column_options.ty.is_some()
-                    || column_options.generated.is_some()
-                    || !column_options.attributes.is_empty();
-
-                if table.primary_key.contains(column) {
-                    return Err(SchemaError::SkippedId {
-                        table: label.clone(),
-                        column: column.clone(),
-                    });
-                }
-
-                if other {
-                    return Err(SchemaError::SkippedColumn {
-                        table: label.clone(),
-                        column: column.clone(),
-                    });
-                }
-            }
-        }
-
-        Ok(Self {
-            schema,
-            options,
-            labels,
-        })
-    }
-
-    /// The columns of the kept tables that aren't skipped, each with the
-    /// label of its table.
-    pub(super) fn columns(&self) -> impl Iterator<Item = (&'a str, &'a DatabaseColumn)> + '_ {
-        self.schema
-            .tables
-            .iter()
-            .zip(self.labels)
-            .filter(|(_, label)| !self.options.skip.contains(label))
-            .flat_map(move |(table, label)| {
-                table
-                    .columns
-                    .iter()
-                    .filter(move |column| !self.skipped(label, &column.name))
-                    .map(move |column| (label.as_str(), column))
-            })
-    }
-
-    /// Refuses `column` of `table` unless it exists and is kept.
-    pub(super) fn check_column(&self, table: &str, column: &str) -> Result<(), SchemaError> {
-        let named = || (table.to_owned(), column.to_owned());
-        let Some(at) = self.labels.iter().position(|label| label == table) else {
-            return Err(SchemaError::UnknownTable(table.to_owned()));
-        };
-
-        if self.options.skip.iter().any(|skipped| skipped == table) {
-            return Err(SchemaError::SkippedTable(table.to_owned()));
-        }
-
-        if !self.schema.tables[at]
-            .columns
-            .iter()
-            .any(|c| c.name == column)
-        {
-            let (table, column) = named();
-
-            return Err(SchemaError::UnknownColumn { table, column });
-        }
-
-        if self.skipped(table, column) {
-            let (table, column) = named();
-
-            return Err(SchemaError::SkippedColumn { table, column });
-        }
-
-        Ok(())
-    }
-
-    fn skipped(&self, table: &str, column: &str) -> bool {
-        self.options
-            .tables
-            .iter()
-            .filter(|(label, _)| label == table)
-            .flat_map(|(_, options)| &options.columns)
-            .any(|(name, options): &(String, ColumnOptions)| name == column && options.skip)
-    }
+    overrides: Overrides<'a>,
 }
 
 /// The enums and composites of `schema` with `options`, each with the
@@ -148,20 +41,12 @@ pub(super) fn build<'a>(
     options: &'a SchemaOptions,
     kept: &Kept<'a>,
 ) -> Result<Types<'a>, SchemaError> {
-    let database_types = options
-        .database_types
-        .iter()
-        .map(|(declared, rust)| {
-            let site = Site::database_type("SchemaOptions::database_type", declared);
-
-            Ok((declared.as_str(), text::rust_type(site, rust)?))
-        })
-        .collect::<Result<_, SchemaError>>()?;
+    let overrides = Overrides::new(options)?;
     let mut types = Types {
-        enums: enums::resolve(schema, options, kept)?,
+        enums: enums::resolve(schema, options, kept, &overrides)?,
         composites: composites::named(schema, options)?,
         schema,
-        database_types,
+        overrides,
     };
     let fields = composites::fields(&types, options)?;
 
@@ -190,23 +75,22 @@ impl<'a> Types<'a> {
     ) -> Result<(String, bool), SchemaError> {
         let json = column.ty == DatabaseColumnType::Known(ColumnType::Json);
 
-        if let Some(ty) = given {
-            let site = Site::column("ColumnOptions::ty", label, &column.name);
+        match self.overrides.of(given, &column.declared) {
+            Some(Override::Given(ty)) => {
+                let site = Site::column("ColumnOptions::ty", label, &column.name);
 
-            return Ok((text::rust_type(site, ty)?, json));
+                Ok((text::rust_type(site, ty)?, json))
+            }
+            Some(Override::DatabaseType(ty)) => Ok((ty.to_owned(), json)),
+            None => self
+                .rust(Some((label, &column.name)), &column.ty)
+                .map(|ty| (ty, false))
+                .ok_or_else(|| SchemaError::UnmappedType {
+                    table: label.to_owned(),
+                    column: column.name.clone(),
+                    declared: column.declared.clone(),
+                }),
         }
-
-        if let Some(ty) = self.database_type(&column.declared) {
-            return Ok((ty.to_owned(), json));
-        }
-
-        self.rust(Some((label, &column.name)), &column.ty)
-            .map(|ty| (ty, false))
-            .ok_or_else(|| SchemaError::UnmappedType {
-                table: label.to_owned(),
-                column: column.name.clone(),
-                declared: column.declared.clone(),
-            })
     }
 
     /// The type of `attribute` of the composite type `ty`, without its
@@ -216,7 +100,7 @@ impl<'a> Types<'a> {
         ty: &str,
         attribute: &DatabaseColumn,
     ) -> Result<String, SchemaError> {
-        if let Some(rust) = self.database_type(&attribute.declared) {
+        if let Some(Override::DatabaseType(rust)) = self.overrides.of(None, &attribute.declared) {
             return Ok(rust.to_owned());
         }
 
@@ -233,7 +117,7 @@ impl<'a> Types<'a> {
         match ty {
             DatabaseColumnType::Array(element) => self.domain(element),
             DatabaseColumnType::Named { schema, name } => {
-                match &self.declared(schema, name)?.kind {
+                match &self.declared(schema.as_deref(), name)?.kind {
                     DatabaseTypeKind::Domain(base) => Some(base.as_ref()),
                     _ => None,
                 }
@@ -256,25 +140,27 @@ impl<'a> Types<'a> {
             .enums
             .iter()
             .filter(|item| item.kind == EnumKind::Generated)
-            .map(|item| (&item.name, item.key().into(), "SchemaOptions::enumeration"));
-        let composites = self.composites.iter().map(|item| {
-            (
-                &item.name,
-                qualified(item.ty.schema.as_deref(), &item.ty.name),
-                "CompositeOptions::name",
-            )
-        });
-        let mut taken: HashMap<&str, String> = HashMap::new();
+            .map(|item| (&item.name, item.key(), "SchemaOptions::enumeration"));
+        let composites = self
+            .composites
+            .iter()
+            .map(|item| (&item.name, type_key(item.ty), "CompositeOptions::name"));
+        let mut taken: HashMap<&str, Cow<'_, str>> = HashMap::new();
 
         for (rust, source, option) in tables.chain(enums).chain(composites) {
-            if let Some(first) = taken.insert(rust, source.to_string()) {
-                return Err(SchemaError::Collision {
-                    what: Named::Type,
-                    rust: rust.clone(),
-                    first,
-                    second: source.into_owned(),
-                    option,
-                });
+            match taken.entry(rust) {
+                Entry::Occupied(first) => {
+                    return Err(SchemaError::Collision {
+                        what: Named::Type,
+                        rust: rust.clone(),
+                        first: first.remove().into_owned(),
+                        second: source.into_owned(),
+                        option,
+                    });
+                }
+                Entry::Vacant(entry) => {
+                    entry.insert(source);
+                }
             }
         }
 
@@ -310,7 +196,7 @@ impl<'a> Types<'a> {
         match ty {
             DatabaseColumnType::Array(element) => self.target(place, element),
             DatabaseColumnType::Named { schema, name } => {
-                let declared = self.declared(schema, name)?;
+                let declared = self.declared(schema.as_deref(), name)?;
 
                 match &declared.kind {
                     DatabaseTypeKind::Enum(_) => self
@@ -340,40 +226,41 @@ impl<'a> Types<'a> {
         }
     }
 
-    fn declared(&self, schema: &Option<String>, name: &str) -> Option<&'a DatabaseType> {
+    fn declared(&self, schema: Option<&str>, name: &str) -> Option<&'a DatabaseType> {
         self.schema
             .types
             .iter()
-            .find(|ty| ty.schema == *schema && ty.name == name)
-    }
-
-    fn database_type(&self, declared: &str) -> Option<&str> {
-        self.database_types
-            .iter()
-            .find(|(given, _)| given.eq_ignore_ascii_case(declared))
-            .map(|(_, rust)| rust.as_str())
+            .find(|ty| ty.schema.as_deref() == schema && ty.name == name)
     }
 
     /// Lists, on each enum and composite, the kept columns and the
-    /// attributes whose type it is.
+    /// attributes whose type it is, leaving out those whose type the
+    /// options set.
     fn find_users(&mut self, kept: &Kept<'_>) {
-        let columns = kept.columns().map(|(label, column)| {
-            (
-                Some((label, column.name.as_str())),
-                format!("{label}.{}", column.name),
-                &column.ty,
-            )
-        });
-        let attributes = self.composites.iter().flat_map(|item| {
-            let key = qualified(item.ty.schema.as_deref(), &item.ty.name);
-
-            item.fields.iter().map(move |field| {
+        let overrides = &self.overrides;
+        let columns = kept
+            .columns()
+            .filter(|kept| overrides.of(kept.given, &kept.column.declared).is_none())
+            .map(|kept| {
                 (
-                    None,
-                    format!("{key}.{}", field.attribute.name),
-                    &field.attribute.ty,
+                    Some((kept.label, kept.column.name.as_str())),
+                    format!("{}.{}", kept.label, kept.column.name),
+                    &kept.column.ty,
                 )
-            })
+            });
+        let attributes = self.composites.iter().flat_map(|item| {
+            let key = type_key(item.ty);
+
+            item.fields
+                .iter()
+                .filter(|field| overrides.of(None, &field.attribute.declared).is_none())
+                .map(move |field| {
+                    (
+                        None,
+                        format!("{key}.{}", field.attribute.name),
+                        &field.attribute.ty,
+                    )
+                })
         });
         let users: Vec<(Target, String)> = columns
             .chain(attributes)
@@ -388,9 +275,10 @@ impl<'a> Types<'a> {
         }
     }
 
-    /// Lists, on each MySQL enum, the other enums with the same labels.
+    /// Lists, on each MySQL enum, the other enums with the same labels, by
+    /// their place in [`Types::enums`].
     fn find_alike(&mut self) {
-        let alike: Vec<Vec<String>> = self
+        let alike: Vec<Vec<usize>> = self
             .enums
             .iter()
             .enumerate()
@@ -405,7 +293,7 @@ impl<'a> Types<'a> {
                             && other.labels.len() == item.labels.len()
                             && other.labels.iter().all(|label| item.labels.contains(label))
                     })
-                    .map(|(_, other)| other.name.clone())
+                    .map(|(other_at, _)| other_at)
                     .collect()
             })
             .collect();

@@ -6,25 +6,22 @@
 
 use super::docs::{code, comment};
 use super::model::{CompositeItem, EnumItem, Storage};
-use super::resolve::qualified;
+use super::resolve::type_key;
 
-/// The doc lines of an enum.
-pub(super) fn enumeration(item: &EnumItem<'_>) -> Vec<String> {
+/// The doc lines of an enum, one of `enums`.
+pub(super) fn enumeration(item: &EnumItem<'_>, enums: &[EnumItem<'_>]) -> Vec<String> {
     let mut lines = comment(item.ty.and_then(|ty| ty.comment.as_deref()));
     let columns: Vec<String> = item.columns.iter().map(|column| code(column)).collect();
 
     lines.push(match item.ty {
-        Some(ty) => format!(
-            "The PostgreSQL enum {}.",
-            code(&qualified(ty.schema.as_deref(), &ty.name))
-        ),
+        Some(ty) => format!("The PostgreSQL enum {}.", code(&type_key(ty))),
         None if columns.len() == 1 => format!("The labels of the MySQL column {}.", columns[0]),
         None => format!("The labels of the MySQL columns {}.", columns.join(", ")),
     });
     lines.extend(users(&item.users));
 
     if !item.alike.is_empty() {
-        let alike: Vec<String> = item.alike.iter().map(|name| code(name)).collect();
+        let alike: Vec<String> = item.alike.iter().map(|&at| code(&enums[at].name)).collect();
 
         lines.push(String::new());
         lines.push(format!(
@@ -59,7 +56,7 @@ pub(super) fn composite(item: &CompositeItem<'_>) -> Vec<String> {
     lines.push(format!(
         "The PostgreSQL composite type {}. Every field is an `Option`, since PostgreSQL can't \
          make one `NOT NULL`.",
-        code(&qualified(ty.schema.as_deref(), &ty.name))
+        code(&type_key(ty))
     ));
     lines.extend(users(&item.users));
 

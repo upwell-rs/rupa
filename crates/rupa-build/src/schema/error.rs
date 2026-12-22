@@ -192,6 +192,23 @@ pub enum SchemaError {
         /// The label.
         label: String,
     },
+    /// An enum's options name a MySQL column whose Rust type
+    /// `ColumnOptions::ty` or `SchemaOptions::database_type` sets, so no
+    /// enum is used for it.
+    #[error(
+        "the enum `{enumeration}` is given `{of}`, whose Rust type `ColumnOptions::ty` or \
+         `SchemaOptions::database_type` already sets; drop one of them"
+    )]
+    OverriddenColumn {
+        /// The enum's name.
+        enumeration: String,
+        /// The column, written `table.column`.
+        of: String,
+    },
+    /// A PostgreSQL enum type has no labels, and a Rust enum needs a
+    /// variant.
+    #[error("the enum type `{0}` has no labels, so no Rust enum can be made for it")]
+    EmptyEnum(String),
     /// An application's enum is given options only a generated one takes.
     #[error(
         "the enum `{0}` is the application's, so it takes no `variant`, `derive` or `attribute`"

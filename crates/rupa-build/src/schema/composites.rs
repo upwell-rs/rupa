@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use rupa_migrate::{DatabaseSchema, DatabaseType, DatabaseTypeKind};
 
 use super::model::{AttributeField, CompositeItem};
-use super::resolve::qualified;
+use super::resolve::type_key;
 use super::text::Site;
 use super::types::Types;
 use super::{CompositeOptions, Named, SchemaError, SchemaOptions, derives, names, text};
@@ -19,7 +19,7 @@ pub(super) fn named<'a>(
     options: &SchemaOptions,
 ) -> Result<Vec<CompositeItem<'a>>, SchemaError> {
     for (key, _) in &options.composites {
-        match schema.types.iter().find(|ty| label(ty) == *key) {
+        match schema.types.iter().find(|ty| type_key(ty) == key.as_str()) {
             Some(ty) if matches!(ty.kind, DatabaseTypeKind::Composite(_)) => {}
             Some(_) => return Err(SchemaError::NotAComposite(key.clone())),
             None => return Err(SchemaError::UnknownType(key.clone())),
@@ -30,7 +30,7 @@ pub(super) fn named<'a>(
         .types
         .iter()
         .filter(|ty| matches!(ty.kind, DatabaseTypeKind::Composite(_)))
-        .map(|ty| item(ty, given(options, &label(ty))))
+        .map(|ty| item(ty, given(options, &type_key(ty))))
         .collect()
 }
 
@@ -42,13 +42,8 @@ pub(super) fn fields<'a>(
     types
         .composites
         .iter()
-        .map(|item| attribute_fields(types, item.ty, given(options, &label(item.ty))))
+        .map(|item| attribute_fields(types, item.ty, given(options, &type_key(item.ty))))
         .collect()
-}
-
-/// How the options name `ty`: `type`, or `schema.type`.
-fn label(ty: &DatabaseType) -> String {
-    qualified(ty.schema.as_deref(), &ty.name).into_owned()
 }
 
 /// The options of the composite type `key`, if there are any.
@@ -66,33 +61,28 @@ fn item<'a>(
 ) -> Result<CompositeItem<'a>, SchemaError> {
     let default = CompositeOptions::new();
     let options = options.unwrap_or(&default);
-    let key = label(ty);
+    let key = type_key(ty);
     let name = match &options.name {
         Some(name) => text::identifier(Site::named_type("CompositeOptions::name", &key), name)?,
         None => names::type_name(&ty.name).ok_or_else(|| SchemaError::NoName {
             what: Named::Type,
-            name: key.clone(),
+            name: key.to_string(),
             option: "CompositeOptions::name",
         })?,
     };
-    let derive_site = Site::named_type("CompositeOptions::derive", &key);
-    let given = options
-        .derives
-        .iter()
-        .map(|path| text::derive(derive_site, path))
-        .collect::<Result<Vec<_>, _>>()?;
-    let attribute_site = Site::named_type("CompositeOptions::attribute", &key);
-    let attributes = options
-        .attributes
-        .iter()
-        .map(|attribute| text::attributes(attribute_site, attribute))
-        .collect::<Result<_, _>>()?;
+    let (derives, attributes) = derives::of_type(
+        Site::named_type("CompositeOptions::derive", &key),
+        Site::named_type("CompositeOptions::attribute", &key),
+        &options.derives,
+        &options.attributes,
+        &derives::COMPOSITE_STRUCT,
+    )?;
 
     Ok(CompositeItem {
         ty,
         name,
         fields: Vec::new(),
-        derives: derives::kept(&given, &derives::COMPOSITE_STRUCT)?,
+        derives,
         attributes,
         users: Vec::new(),
     })
@@ -105,7 +95,7 @@ fn attribute_fields<'a>(
     ty: &'a DatabaseType,
     options: Option<&CompositeOptions>,
 ) -> Result<Vec<AttributeField<'a>>, SchemaError> {
-    let key = label(ty);
+    let key = type_key(ty);
     let site = Site::named_type("CompositeOptions::field", &key);
     let names_given = options.map_or(&[][..], |options| options.fields.as_slice());
     let DatabaseTypeKind::Composite(attributes) = &ty.kind else {
@@ -119,7 +109,7 @@ fn attribute_fields<'a>(
         .find(|(attribute, _)| !attributes.iter().any(|a| a.name == *attribute))
     {
         return Err(SchemaError::UnknownAttribute {
-            ty: key,
+            ty: key.into_owned(),
             attribute: attribute.clone(),
         });
     }

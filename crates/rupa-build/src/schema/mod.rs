@@ -10,10 +10,12 @@ mod derives;
 mod docs;
 mod enums;
 mod error;
+mod kept;
 mod keys;
 mod model;
 mod names;
 mod options;
+mod overrides;
 mod render;
 mod render_types;
 mod resolve;
@@ -37,7 +39,7 @@ const GENERATED_DIR: &str = "rupa-schema";
 /// The source of the types for `schema`.
 fn generate(schema: &DatabaseSchema, options: &SchemaOptions) -> Result<String, SchemaError> {
     let labels = resolve::labels(schema, options)?;
-    let kept = types::Kept::new(schema, options, &labels)?;
+    let kept = kept::Kept::new(schema, options, &labels)?;
     let types = types::build(schema, options, &kept)?;
     let mut items = resolve::items(schema, options, &labels, &types)?;
 

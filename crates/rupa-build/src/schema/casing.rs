@@ -1,6 +1,8 @@
 //! The `rename_all` of a generated enum: the casing of `EnumValue`, which
 //! is serde's, that gives the most of its labels from its variants.
 
+use std::borrow::Cow;
+
 use super::names;
 
 /// A casing `#[enum_value(rename_all = "..")]` takes, by its name there.
@@ -65,12 +67,12 @@ impl Casing {
 }
 
 /// The label of `variant` under `casing`, or as written without one.
-pub(super) fn label(casing: Option<Casing>, variant: &str) -> String {
+pub(super) fn label(casing: Option<Casing>, variant: &str) -> Cow<'_, str> {
     let variant = names::unraw(variant);
 
     match casing {
-        Some(casing) => casing.apply(variant),
-        None => variant.to_owned(),
+        Some(casing) => Cow::Owned(casing.apply(variant)),
+        None => Cow::Borrowed(variant),
     }
 }
 

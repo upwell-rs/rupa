@@ -7,6 +7,7 @@ use rupa_migrate::{
 
 use super::*;
 
+mod casing;
 mod errors;
 mod markdown;
 mod names;
@@ -79,6 +80,11 @@ fn of_type(name: &str, schema: Option<&str>, ty: &str) -> DatabaseColumn {
     };
 
     DatabaseColumn::new(name, declared, named(schema, ty))
+}
+
+/// A nullable column of an array of the declared type `ty`.
+fn array_of_type(name: &str, ty: &str) -> DatabaseColumn {
+    DatabaseColumn::new(name, format!("{ty}[]"), array_of(named(None, ty)))
 }
 
 /// The declared type `name`, in `schema` if given.

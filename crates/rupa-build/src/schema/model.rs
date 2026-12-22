@@ -1,10 +1,12 @@
 //! The Rust items made for a schema, before they are written.
 
+use std::borrow::Cow;
+
 use rupa_migrate::{DatabaseColumn, DatabaseForeignKey, DatabaseTable, DatabaseType};
 
 use super::Capabilities;
 use super::casing::Casing;
-use super::resolve::qualified;
+use super::resolve::type_key;
 
 /// The type made for one table: an entity, or a `table!` marker.
 pub(super) struct Item<'a> {
@@ -91,17 +93,18 @@ pub(super) struct EnumItem<'a> {
     /// The columns and attributes whose type it is, written `table.column`
     /// or `type.attribute`.
     pub(super) users: Vec<String>,
-    /// MySQL: the other enums with the same labels.
-    pub(super) alike: Vec<String>,
+    /// MySQL: the other enums with the same labels, by their place among
+    /// the schema's enums.
+    pub(super) alike: Vec<usize>,
 }
 
 impl EnumItem<'_> {
     /// How the options name what the enum is for: its PostgreSQL type, or
     /// its first MySQL column.
-    pub(super) fn key(&self) -> String {
+    pub(super) fn key(&self) -> Cow<'_, str> {
         match self.ty {
-            Some(ty) => qualified(ty.schema.as_deref(), &ty.name).into_owned(),
-            None => self.columns.first().cloned().unwrap_or_default(),
+            Some(ty) => type_key(ty),
+            None => Cow::Borrowed(self.columns.first().map_or("", String::as_str)),
         }
     }
 }

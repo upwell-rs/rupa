@@ -8,7 +8,7 @@ use super::casing;
 use super::derives::{COMPOSITE_STRUCT, ENUM, SET_ENUM, SET_ENUM_WRITTEN};
 use super::model::{CompositeItem, EnumItem, EnumKind, Storage};
 use super::names;
-use super::render::{doc, line};
+use super::render::{doc, header, line};
 use super::type_docs;
 use super::types::Types;
 
@@ -17,7 +17,7 @@ use super::types::Types;
 pub(super) fn source(out: &mut String, types: &Types<'_>) {
     for item in &types.enums {
         match item.kind {
-            EnumKind::Generated => enumeration(out, item),
+            EnumKind::Generated => enumeration(out, item, &types.enums),
             EnumKind::Existing => existing(out, item),
         }
 
@@ -30,42 +30,22 @@ pub(super) fn source(out: &mut String, types: &Types<'_>) {
     }
 }
 
-fn enumeration(out: &mut String, item: &EnumItem<'_>) {
+/// The enum `item`, one of `enums`.
+fn enumeration(out: &mut String, item: &EnumItem<'_>, enums: &[EnumItem<'_>]) {
     let built_in = match item.storage {
         Storage::Label => &ENUM[..],
         Storage::Bits => &SET_ENUM[..SET_ENUM_WRITTEN],
     };
-    let derives: Vec<&str> = built_in
-        .iter()
-        .map(|(_, written, _)| *written)
-        .chain(item.derives.iter().map(String::as_str))
-        .collect();
-    let mut options: Vec<String> = Vec::new();
+    let enum_value = enum_value(item);
 
-    if let Some(ty) = item.ty {
-        if let Some(schema) = &ty.schema {
-            options.push(format!("schema = {schema:?}"));
-        }
-
-        options.push(format!("name = {:?}", ty.name));
-    }
-
-    if let Some(casing) = item.casing {
-        options.push(format!("rename_all = {:?}", casing.name()));
-    }
-
-    doc(out, "", &type_docs::enumeration(item));
-    line(out, format_args!("#[derive({})]", derives.join(", ")));
-    line(out, format_args!("#[rupa(crate = __rupa)]"));
-
-    if !options.is_empty() {
-        line(out, format_args!("#[enum_value({})]", options.join(", ")));
-    }
-
-    for attribute in &item.attributes {
-        line(out, format_args!("{attribute}"));
-    }
-
+    header(
+        out,
+        &type_docs::enumeration(item, enums),
+        built_in,
+        &item.derives,
+        enum_value.as_deref(),
+        &item.attributes,
+    );
     line(out, format_args!("pub enum {} {{", item.name));
 
     for (position, (variant, label)) in item.variants.iter().zip(item.labels).enumerate() {
@@ -82,6 +62,28 @@ fn enumeration(out: &mut String, item: &EnumItem<'_>) {
     }
 
     line(out, format_args!("}}"));
+}
+
+/// The `#[enum_value(..)]` of the generated enum `item`, if it needs one.
+fn enum_value(item: &EnumItem<'_>) -> Option<String> {
+    let mut options: Vec<String> = Vec::new();
+
+    if let Some(ty) = item.ty {
+        if let Some(schema) = &ty.schema {
+            options.push(format!("schema = {schema:?}"));
+        }
+
+        options.push(format!("name = {:?}", ty.name));
+    }
+
+    if let Some(casing) = item.casing {
+        options.push(format!("rename_all = {:?}", casing.name()));
+    }
+
+    match options.is_empty() {
+        true => None,
+        false => Some(format!("#[enum_value({})]", options.join(", "))),
+    }
 }
 
 /// The check that the application's enum has the labels of its columns,
@@ -120,28 +122,19 @@ fn existing(out: &mut String, item: &EnumItem<'_>) {
 }
 
 fn composite(out: &mut String, item: &CompositeItem<'_>) {
-    let derives: Vec<&str> = COMPOSITE_STRUCT
-        .iter()
-        .map(|(_, written, _)| *written)
-        .chain(item.derives.iter().map(String::as_str))
-        .collect();
     let schema = match &item.ty.schema {
         Some(schema) => format!("schema = {schema:?}, "),
         None => String::new(),
     };
 
-    doc(out, "", &type_docs::composite(item));
-    line(out, format_args!("#[derive({})]", derives.join(", ")));
-    line(out, format_args!("#[rupa(crate = __rupa)]"));
-    line(
+    header(
         out,
-        format_args!("#[composite({schema}name = {:?})]", item.ty.name),
+        &type_docs::composite(item),
+        &COMPOSITE_STRUCT,
+        &item.derives,
+        Some(&format!("#[composite({schema}name = {:?})]", item.ty.name)),
+        &item.attributes,
     );
-
-    for attribute in &item.attributes {
-        line(out, format_args!("{attribute}"));
-    }
-
     line(out, format_args!("pub struct {} {{", item.name));
 
     for field in &item.fields {

@@ -24,6 +24,15 @@ fn kinds(labels: &[&str]) -> DatabaseSchema {
     schema
 }
 
+/// A PostgreSQL schema of `types` and no tables.
+fn of_types(types: Vec<DatabaseType>) -> DatabaseSchema {
+    let mut schema = postgres(Vec::new());
+
+    schema.types = types;
+
+    schema
+}
+
 /// MySQL options that share an enum between `columns`.
 fn shared(columns: &[&str]) -> SchemaOptions {
     let options = columns
@@ -288,6 +297,49 @@ fn a_type_named_like_a_table_is_refused() {
             SchemaError::Collision { what: Named::Type, rust, first, second, option: "SchemaOptions::enumeration" }
                 if rust == "People" && first == "people" && second == "grade"
         ),
+        "{error}"
+    );
+}
+
+/// A MySQL column whose type the options set gets no enum, so labels
+/// without a variant name don't matter; an enum can't be given it.
+#[test]
+fn a_mysql_column_of_a_type_the_options_set_gets_no_enum() {
+    let schema = kinds(&["1", "2", "3"]);
+    let given = SchemaOptions::new(Engine::MySql).table(
+        "invoices",
+        TableOptions::new().column("kind", ColumnOptions::new().ty("crate::Level")),
+    );
+    let replaced =
+        SchemaOptions::new(Engine::MySql).database_type("enum('1','2','3')", "crate::Level");
+    let shared = SchemaOptions::new(Engine::MySql)
+        .database_type("enum('1','2','3')", "crate::Level")
+        .enumeration("Level", EnumOptions::new().of("invoices.kind"));
+
+    for options in [given, replaced] {
+        let source = source(&schema, &options);
+
+        assert!(!source.contains("InvoicesKind"), "{source}");
+        assert!(
+            source.contains("pub kind: ::std::option::Option<crate::Level>,"),
+            "{source}"
+        );
+    }
+
+    assert!(matches!(
+        failure(&schema, &shared),
+        SchemaError::OverriddenColumn { enumeration, of }
+            if enumeration == "Level" && of == "invoices.kind"
+    ));
+}
+
+#[test]
+fn an_enum_type_without_labels_is_refused() {
+    let schema = of_types(vec![enum_type("nothing", &[])]);
+    let error = failure(&schema, &SchemaOptions::new(Engine::Postgres));
+
+    assert!(
+        matches!(&error, SchemaError::EmptyEnum(ty) if ty == "nothing"),
         "{error}"
     );
 }

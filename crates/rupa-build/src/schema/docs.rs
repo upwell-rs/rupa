@@ -13,7 +13,7 @@ use rupa_migrate::{
 };
 
 use super::model::{Item, ItemKind};
-use super::resolve::{label, qualified};
+use super::resolve::{label, must_be_written, qualified};
 
 /// The doc lines of an entity or marker.
 pub(super) fn item(item: &Item<'_>) -> Vec<String> {
@@ -74,9 +74,7 @@ pub(super) fn item(item: &Item<'_>) -> Vec<String> {
 /// The lines naming the columns the options leave out, and why the
 /// entity can't insert if one of them must be written.
 fn skipped(columns: &[&DatabaseColumn]) -> Vec<String> {
-    let required = columns
-        .iter()
-        .any(|column| !column.nullable && column.supplied.is_none());
+    let required = columns.iter().any(|column| must_be_written(column));
     let mut lines = vec!["Columns left out:".to_owned()];
 
     lines.extend(columns.iter().map(|column| {

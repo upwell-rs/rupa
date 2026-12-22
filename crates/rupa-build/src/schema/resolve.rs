@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use rupa_migrate::{DatabaseColumn, DatabaseSchema, DatabaseTable, Supplied};
+use rupa_migrate::{DatabaseColumn, DatabaseSchema, DatabaseTable, DatabaseType, Supplied};
 
 use super::model::{Field, IdKind, Item, ItemKind};
 use super::text::{Derive, Site};
@@ -16,35 +16,23 @@ use super::{
 /// The most id columns an entity can have.
 const MAX_ID_COLUMNS: usize = 4;
 
-/// A derive rupa writes: its name, the path rupa writes, and the paths, as
-/// [`Derive::path`] joins them, that name the same derive.
-pub(super) type BuiltIn = (&'static str, &'static str, &'static [&'static str]);
-
-/// The derives every entity has.
-pub(super) const BUILT_IN: [BuiltIn; 3] = [
-    (
-        "Debug",
-        "::std::fmt::Debug",
-        &["Debug", "std::fmt::Debug", "core::fmt::Debug"],
-    ),
-    (
-        "Clone",
-        "::std::clone::Clone",
-        &["Clone", "std::clone::Clone", "core::clone::Clone"],
-    ),
-    (
-        "Entity",
-        "__rupa::Entity",
-        &["Entity", "rupa::Entity", "__rupa::Entity"],
-    ),
-];
-
 /// `name`, in `schema` if there is one: `schema.name`.
 pub(super) fn qualified<'a>(schema: Option<&str>, name: &'a str) -> Cow<'a, str> {
     match schema {
         Some(schema) => Cow::Owned(format!("{schema}.{name}")),
         None => Cow::Borrowed(name),
     }
+}
+
+/// How the options name `ty`: `type`, or `schema.type`.
+pub(super) fn type_key(ty: &DatabaseType) -> Cow<'_, str> {
+    qualified(ty.schema.as_deref(), &ty.name)
+}
+
+/// Whether a row can't be inserted without a value for `column`: it is
+/// `NOT NULL` and the database supplies no value.
+pub(super) const fn must_be_written(column: &DatabaseColumn) -> bool {
+    !column.nullable && column.supplied.is_none()
 }
 
 /// How the options name `table`: `table`, or `schema.table`.
@@ -187,26 +175,14 @@ fn item<'a>(
         })?,
     };
     let (fields, skipped) = fields(table, label, options, kind, shared)?;
-    let chosen = options.capabilities.unwrap_or(shared.options.capabilities);
-    let updatable = fields
-        .iter()
-        .any(|field| field.id.is_none() && !field.generated);
-    let insertable = skipped
-        .iter()
-        .all(|column| column.nullable || column.supplied.is_some());
-    let mut capabilities = chosen;
-
-    if !updatable {
-        capabilities = capabilities.without(Capabilities::UPDATE);
-    }
-
-    if !insertable {
-        capabilities = capabilities.without(Capabilities::INSERT);
-    }
-
+    let capabilities = capabilities(
+        options.capabilities.unwrap_or(shared.options.capabilities),
+        &fields,
+        &skipped,
+    );
     let (derives, attributes) = match kind {
         ItemKind::Entity => (
-            derives(label, options, shared)?,
+            derives::entity(label, options, &shared.derives)?,
             attributes(label, options, shared)?,
         ),
         ItemKind::Marker => (Vec::new(), Vec::new()),
@@ -251,52 +227,27 @@ fn kind(
     Ok(ItemKind::Marker)
 }
 
-/// The derives of an entity: the schema's, then the table's, each once.
-///
-/// The schema's derives are cloned because they are written on every
-/// entity.
-fn derives(
-    label: &str,
-    options: &TableOptions,
-    shared: &Shared<'_, '_>,
-) -> Result<Vec<String>, SchemaError> {
-    let site = Site::table("TableOptions::derive", label);
-    let given = shared
-        .derives
+/// `chosen`, without `UPDATE` if no field can be changed, and without
+/// `INSERT` if a column left out of `fields` must be written.
+fn capabilities(
+    chosen: Capabilities,
+    fields: &[Field<'_>],
+    skipped: &[&DatabaseColumn],
+) -> Capabilities {
+    let updatable = fields
         .iter()
-        .cloned()
-        .map(Ok)
-        .chain(options.derives.iter().map(|path| text::derive(site, path)))
-        .collect::<Result<Vec<_>, _>>()?;
-
-    derives::kept(&given, &BUILT_IN)
-}
-
-/// Whether `derive` is one of `built_in` or of `kept`, which is written
-/// once. Another derive of the same name is refused, since one would hide
-/// the other.
-pub(super) fn repeated(
-    built_in: &[BuiltIn],
-    kept: &[&Derive],
-    derive: &Derive,
-) -> Result<bool, SchemaError> {
-    let clash = |first: &str| SchemaError::DeriveClash {
-        first: first.to_owned(),
-        second: derive.written.clone(),
+        .any(|field| field.id.is_none() && !field.generated);
+    let insertable = !skipped.iter().any(|column| must_be_written(column));
+    let no_update = match updatable {
+        true => Capabilities::NONE,
+        false => Capabilities::UPDATE,
+    };
+    let no_insert = match insertable {
+        true => Capabilities::NONE,
+        false => Capabilities::INSERT,
     };
 
-    if let Some((_, written, paths)) = built_in.iter().find(|(name, ..)| *name == derive.name) {
-        return match paths.contains(&derive.path.as_str()) {
-            true => Ok(true),
-            false => Err(clash(written)),
-        };
-    }
-
-    match kept.iter().find(|other| other.name == derive.name) {
-        Some(other) if other.path == derive.path => Ok(true),
-        Some(other) => Err(clash(&other.written)),
-        None => Ok(false),
-    }
+    chosen.without(no_update | no_insert)
 }
 
 /// The attributes of an entity: the schema's, then the table's.

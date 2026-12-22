@@ -51,27 +51,23 @@ fn address() -> DatabaseType {
 
 /// `shipment`: a nested composite and an array of composites.
 fn shipment() -> DatabaseType {
-    let mut stops = of_type("stops", None, "address");
-
-    stops.declared = "address[]".to_owned();
-    stops.ty = array_of(named(None, "address"));
-
-    composite_type("shipment", vec![of_type("origin", None, "address"), stops])
+    composite_type(
+        "shipment",
+        vec![
+            of_type("origin", None, "address"),
+            array_of_type("stops", "address"),
+        ],
+    )
 }
 
 /// `people`, with two columns of a type rupa has none for.
 fn people() -> DatabaseTable {
-    let mut moods = of_type("moods", None, "mood");
-
-    moods.declared = "mood[]".to_owned();
-    moods.ty = array_of(named(None, "mood"));
-
     table(
         "people",
         vec![
             identity(),
             required(of_type("mood", None, "mood")),
-            moods,
+            array_of_type("moods", "mood"),
             of_type("home", None, "address"),
             required(of_type("email", None, "email")),
             required(of_type("priority", Some("sales"), "priority")),
@@ -88,18 +84,13 @@ fn people() -> DatabaseTable {
 
 /// `visits`, which uses `mood` too.
 fn visits() -> DatabaseTable {
-    let mut shipments = of_type("shipments", None, "shipment");
-
-    shipments.declared = "shipment[]".to_owned();
-    shipments.ty = array_of(named(None, "shipment"));
-
     table(
         "visits",
         vec![
             column("id", "bigint", ColumnType::BigInt),
             of_type("mood", None, "mood"),
             required(of_type("status", Some("sales"), "status")),
-            required(shipments),
+            required(array_of_type("shipments", "shipment")),
         ],
         &["id"],
     )
@@ -191,4 +182,59 @@ fn mysql_enum_and_set_columns_get_an_enum_each_or_share_one() {
         );
 
     crate::golden::check("schema_mysql_types", &source(&mysql_types(), &options));
+}
+
+/// The docs and attributes `source` writes before `declaration`, back to
+/// the blank line after the item before it.
+fn header<'s>(source: &'s str, declaration: &str) -> &'s str {
+    let end = source.find(declaration).expect("the item is generated");
+    let start = source[..end].rfind("\n\n").map_or(0, |at| at + 2);
+
+    &source[start..end]
+}
+
+/// Unshared MySQL enums of the same labels, in any order, point to each
+/// other; enums of other labels to none.
+#[test]
+fn mysql_enums_of_the_same_labels_name_each_other() {
+    let source = source(&mysql_types(), &SchemaOptions::new(Engine::MySql));
+    let status = header(&source, "pub enum OrdersStatus {");
+    let kind = header(&source, "pub enum InvoicesKind {");
+
+    assert!(
+        status.contains("Other enums with the same labels"),
+        "{status}"
+    );
+    assert!(status.contains("`InvoicesStatus`"), "{status}");
+    assert!(status.contains("`OrdersPrevious`"), "{status}");
+    assert!(!status.contains("`OrdersStatus`"), "{status}");
+    assert!(!status.contains("`OrdersFlags`"), "{status}");
+    assert!(!kind.contains("Other enums"), "{kind}");
+}
+
+/// A column or attribute whose type the options set is not listed on the
+/// enum its database type would give.
+#[test]
+fn columns_of_a_type_the_options_set_use_no_generated_type() {
+    let given = source(
+        &postgres_types(),
+        &postgres_options().table(
+            "visits",
+            TableOptions::new().column("mood", ColumnOptions::new().ty("crate::Mood")),
+        ),
+    );
+    let replaced = source(
+        &postgres_types(),
+        &postgres_options().database_type("mood", "crate::Mood"),
+    );
+    let given_mood = header(&given, "pub enum Mood {");
+    let replaced_mood = header(&replaced, "pub enum Mood {");
+
+    assert!(given_mood.contains("`people.mood`"), "{given_mood}");
+    assert!(given_mood.contains("`address.mood`"), "{given_mood}");
+    assert!(!given_mood.contains("`visits.mood`"), "{given_mood}");
+    assert!(replaced_mood.contains("`people.moods`"), "{replaced_mood}");
+    assert!(!replaced_mood.contains("`people.mood`"), "{replaced_mood}");
+    assert!(!replaced_mood.contains("`visits.mood`"), "{replaced_mood}");
+    assert!(!replaced_mood.contains("`address.mood`"), "{replaced_mood}");
 }
