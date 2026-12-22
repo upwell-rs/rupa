@@ -7,11 +7,12 @@ use rupa::migrate::{Metadata, MigrationInfo, Plan, PlannedMigration};
 const NEXT: &str = "\n-- next\n";
 
 /// The files for PostgreSQL: a name, and the SQL.
-const POSTGRES: [(&str, &str); 4] = [
+const POSTGRES: [(&str, &str); 5] = [
     ("tables", include_str!("postgres/tables.sql")),
     ("alter", include_str!("postgres/alter.sql")),
     ("types", include_str!("postgres/types.sql")),
     ("programs", include_str!("postgres/programs.sql")),
+    ("relations", include_str!("postgres/relations.sql")),
 ];
 
 /// A migration whose plan is one script; wrap it in `Planned`.
