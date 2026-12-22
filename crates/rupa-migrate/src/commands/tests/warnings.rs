@@ -1,0 +1,87 @@
+//! Warnings in the human and JSON output of every command that reports them.
+
+use rupa_core::DialectId;
+use rupa_core::schema::TypeRef;
+use serde_json::Value;
+
+use super::*;
+use crate::{
+    ApplyPlan, ApplyReport, Exclusion, Inspection, Journal, RevertPlan, RevertReport, Status,
+    Warning,
+};
+
+/// What every outcome below warns of.
+fn warning() -> Warning {
+    Warning::NoCompositeTypes {
+        version: version("2"),
+        dialect: DialectId::MySql,
+        ty: TypeRef::named("point").in_schema("geo"),
+    }
+}
+
+/// The status of a fresh MySQL target.
+fn fresh<'c, M>(catalog: &'c Catalog<'_, M>) -> Status<'c> {
+    catalog.classify(
+        Inspection {
+            exclusion: Exclusion::Free,
+            journal: Journal::Fresh,
+        },
+        DialectId::MySql,
+    )
+}
+
+#[test]
+fn warnings_are_shown_for_validate_plan_apply_and_reverts_alike() {
+    let entries = NUMBERED;
+    let numbered = catalog(&entries);
+    let warnings = vec![warning()];
+    let outcomes = [
+        Outcome::new("validate", &numbered).report(Report::Validated {
+            engine: Some(Engine::MySql),
+            warnings: warnings.clone(),
+        }),
+        Outcome::new("plan", &numbered).report(Report::Plan(ApplyPlan {
+            status: fresh(&numbered),
+            steps: Vec::new(),
+            covered: Vec::new(),
+            late: Vec::new(),
+            warnings: warnings.clone(),
+        })),
+        Outcome::new("apply", &numbered).report(Report::Applied(ApplyReport {
+            applied: vec![version("2")],
+            warnings: warnings.clone(),
+            ..ApplyReport::default()
+        })),
+        Outcome::new("revert-plan", &numbered).report(Report::RevertPlan(RevertPlan {
+            status: fresh(&numbered),
+            steps: Vec::new(),
+            remaining: Vec::new(),
+            warnings: warnings.clone(),
+        })),
+        Outcome::new("revert", &numbered).report(Report::Reverted(RevertReport {
+            reverted: vec![version("2")],
+            warnings,
+            ..RevertReport::default()
+        })),
+    ];
+
+    for outcome in outcomes {
+        let human = outcome.render(Format::Human, &Redactor::new());
+        let json: Value = serde_json::from_str(&outcome.render(Format::Json, &Redactor::new()))
+            .expect("one JSON document");
+
+        assert_eq!(outcome.warnings(), [warning()], "{}", outcome.command);
+        assert_eq!(outcome.exit(), Exit::Success, "a warning blocks nothing");
+        assert!(
+            human.contains(
+                "warning: migration 2: mysql has no composite types, so the step on type `geo.point` runs nothing"
+            ),
+            "{human}"
+        );
+        assert_eq!(json["warnings"][0]["kind"], "no-composite-types", "{json}");
+        assert_eq!(json["warnings"][0]["version"], "2");
+        assert_eq!(json["warnings"][0]["dialect"], "mysql");
+        assert_eq!(json["warnings"][0]["type"]["schema"], "geo");
+        assert_eq!(json["warnings"][0]["type"]["name"], "point");
+    }
+}
