@@ -1196,3 +1196,20 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   `Uncreatable`. `Report`, `Report::Validated`, `ApplyReport`, `RevertReport`, `ApplyPlan` and `RevertPlan`
   are `#[non_exhaustive]` (breaking, in the footer). Each mode's `Session` and command traits moved into
   `session.rs` and `run.rs`. `SchemaOp` stays exhaustive on purpose. Size: about 615 code lines.
+
+### T10 (fold plans)
+
+- The fold lives in `rupa-migrate/src/fold/`; `Folder` (`new`, `plan`, `finish`) is public with `FoldError`
+  (`migration`, `step`, boxed `FoldErrorKind`), `SchemaObject` and `PlanSource`. Unnamed keys and indexes get
+  each engine's own names (PostgreSQL `_key`/`_fkey` with the 63-byte rule, MySQL `_ibfk_N`, SQLite unnamed).
+- Index and unique names share one namespace per schema (per table on MySQL); check constraints per table,
+  and on PostgreSQL every constraint. Renaming onto the same name is not a conflict. Type steps fold on
+  PostgreSQL only.
+- `Warning` loses `Copy` and gains `UnknownName`; `ValidationError` gains `Conflict` (breaking, in the footer).
+- Expression and predicate index text comes from rupa's renderer; the fold-equals-`read_schema` corpus avoids
+  expressions. `public.t` and `t` are not unified; both are left for T12 or the follow-up plan.
+- `separate_uniques` moved to `database/uniques.rs` so the reader and the fold share it.
+- Existing tests that the new checks refuse were changed to stay valid (renames, types, `rendered_comments`,
+  the bounded fixture); dropping a used type became its own PostgreSQL case. The unknown-name case asserts
+  that the database refuses the step (`RunError::Migration`).
+- Size: about 1,941 code lines (rustloc). The owner chose to keep T10 as one PR (Q13).
