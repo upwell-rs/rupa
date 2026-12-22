@@ -2,6 +2,7 @@ use crate::{Error, Version, Warning};
 
 /// Successfully committed versions from one explicit invocation.
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct ApplyReport {
     /// The snapshot executed to initialize a fresh target, if one was.
     pub snapshot: Option<Version>,
@@ -20,6 +21,7 @@ pub struct ApplyReport {
 
 /// The installations one explicit revert undid.
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct RevertReport {
     /// Versions undone, in the order they ran: newest installation first.
     pub reverted: Vec<Version>,

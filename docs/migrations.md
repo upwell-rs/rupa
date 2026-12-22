@@ -1377,10 +1377,11 @@ their checksums.
 > **Upgrading matches.** `SchemaOp` has four new variants, `CreateType`,
 > `AlterType`, `RenameType` and `DropType`; it is exhaustive on purpose, so a
 > `match` that lists every variant needs arms for them. `ApplyReport`,
-> `RevertReport`, `ApplyPlan` and `RevertPlan` gained a `warnings` field, and
-> the commands' `Report::Validated` is now a struct variant,
-> `Validated { engine, warnings }`. `SchemaError` has new variants; it is
-> `#[non_exhaustive]`.
+> `RevertReport`, `ApplyPlan` and `RevertPlan` gained a `warnings` field and
+> are now `#[non_exhaustive]`: rupa builds them, and code of your own reads
+> their fields. The commands' `Report` and its new struct variant
+> `Validated { engine, warnings }` are `#[non_exhaustive]` too. `SchemaError`
+> has new variants; it is `#[non_exhaustive]`.
 
 ### Extending column types
 

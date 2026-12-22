@@ -7,6 +7,7 @@ use crate::{
 /// What a revert would do on a target: its status and the installations it
 /// would undo, if nothing blocks it.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RevertPlan<'c> {
     /// The target's status. Its blockers are those that stop a revert: late
     /// artifacts never do, and the revert's own refusals are added. A revert

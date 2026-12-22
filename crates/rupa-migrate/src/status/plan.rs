@@ -7,6 +7,7 @@ use crate::{ApplyOptions, Catalog, CatalogEntry, Init, Plan, ValidationError, Ve
 /// What apply would do on a target: its status and the exact steps it
 /// would run, if nothing blocks it.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ApplyPlan<'c> {
     /// The target's status; apply runs `steps` only when its blockers are
     /// empty. Late blockers the options permit are moved to `late`.
