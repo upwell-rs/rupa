@@ -7,6 +7,7 @@ use rupa_migrate::Engine;
 /// Tables are written `table` or `schema.table`, as the options name them.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum SchemaError {
     /// The options are for another engine than the schema's.
     #[error("the schema options are for {options:?}, but the schema is from {schema:?}")]
@@ -78,10 +79,12 @@ pub enum SchemaError {
         option: &'static str,
     },
     /// An option's text isn't what it should be.
-    #[error("the option {option} `{text}` isn't {expected}: {source}")]
+    #[error("the option `{option}`{scope} is `{text}`, which isn't {expected}: {source}")]
     Option {
-        /// The option and where it is set.
-        option: String,
+        /// The option, such as `TableOptions::name`.
+        option: &'static str,
+        /// What the option is set for.
+        scope: OptionScope,
         /// The text given.
         text: String,
         /// What it should be.
@@ -90,9 +93,55 @@ pub enum SchemaError {
         #[source]
         source: syn::Error,
     },
+    /// Two derives of different paths have the same name, such as
+    /// `serde::Serialize` and `other::Serialize`, or a derive is named like
+    /// one rupa writes (`Debug`, `Clone`, `Entity`) but is another.
+    #[error(
+        "the derives `{first}` and `{second}` have the same name, so one would hide the other; \
+         derive only one of them"
+    )]
+    DeriveClash {
+        /// The derive given or written first.
+        first: String,
+        /// The derive given after it.
+        second: String,
+    },
     /// An attribute option is one rupa writes itself.
     #[error("the attribute `{0}` is one rupa writes; use the table and column options instead")]
     ReservedAttribute(String),
+}
+
+/// What an option is set for, as [`SchemaError::Option`] reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OptionScope {
+    /// Every table: an option of [`SchemaOptions`](super::SchemaOptions).
+    Schema,
+    /// Columns of a database type:
+    /// [`SchemaOptions::database_type`](super::SchemaOptions::database_type).
+    DatabaseType(String),
+    /// A table, written `table` or `schema.table`.
+    Table(String),
+    /// A column of a table.
+    Column {
+        /// The table, written `table` or `schema.table`.
+        table: String,
+        /// The column.
+        column: String,
+    },
+}
+
+/// Written after the option's name: nothing for the schema, otherwise
+/// `for` or `of` and what the option is set for.
+impl std::fmt::Display for OptionScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Schema => Ok(()),
+            Self::DatabaseType(declared) => write!(f, " for `{declared}`"),
+            Self::Table(table) => write!(f, " of `{table}`"),
+            Self::Column { table, column } => write!(f, " of `{table}.{column}`"),
+        }
+    }
 }
 
 /// What a name or collision is about.

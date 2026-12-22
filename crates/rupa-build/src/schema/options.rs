@@ -67,7 +67,9 @@ impl SchemaOptions {
     }
 
     /// Derives `path` on every entity, besides `Debug`, `Clone` and
-    /// `Entity`. A derive given twice, here or for a table, is written once.
+    /// `Entity`. A derive given twice, here or for a table, is written once;
+    /// two derives of different paths with the same name, such as
+    /// `serde::Serialize` and `other::Serialize`, fail the build.
     pub fn derive(mut self, path: impl Into<String>) -> Self {
         self.derives.push(path.into());
 
@@ -85,8 +87,13 @@ impl SchemaOptions {
     /// Gives every column whose database type is `declared` the Rust type
     /// `rust`. `declared` is the type as the database spells it, as the
     /// build error for a type without a Rust type shows it, in any case.
+    /// A type given again replaces the earlier one.
     pub fn database_type(mut self, declared: impl Into<String>, rust: impl Into<String>) -> Self {
-        self.database_types.push((declared.into(), rust.into()));
+        let declared = declared.into();
+
+        self.database_types
+            .retain(|(given, _)| !given.eq_ignore_ascii_case(&declared));
+        self.database_types.push((declared, rust.into()));
 
         self
     }

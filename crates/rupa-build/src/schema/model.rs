@@ -8,7 +8,7 @@ use super::Capabilities;
 pub(super) struct Item<'a> {
     pub(super) table: &'a DatabaseTable,
     pub(super) name: String,
-    pub(super) entity: bool,
+    pub(super) kind: ItemKind,
     pub(super) capabilities: Capabilities,
     pub(super) derives: Vec<String>,
     pub(super) attributes: Vec<String>,
@@ -20,6 +20,16 @@ pub(super) struct Item<'a> {
     pub(super) unique_keys: Option<String>,
     /// Foreign keys that are only documented.
     pub(super) documented: Vec<&'a DatabaseForeignKey>,
+}
+
+/// What is made for a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ItemKind {
+    /// A `#[derive(Entity)]` struct, for a primary key of one to four
+    /// columns.
+    Entity,
+    /// A `table!` marker, for any other table.
+    Marker,
 }
 
 impl Item<'_> {
@@ -37,11 +47,19 @@ pub(super) struct Field<'a> {
     pub(super) ty: String,
     /// A type of the options' for a JSON column, marked `#[column(json)]`.
     pub(super) json: bool,
-    pub(super) id: bool,
-    /// An identity, the single id: `#[id(generated)]`.
-    pub(super) identity: bool,
+    /// Whether the field is an id of an entity, and which kind.
+    pub(super) id: Option<IdKind>,
     pub(super) generated: bool,
     /// `references = Target` and its relation name, if not the default.
     pub(super) references: Option<(String, Option<String>)>,
     pub(super) attributes: Vec<String>,
+}
+
+/// How a field is an entity's id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum IdKind {
+    /// One of the primary key's columns: `#[id]`.
+    Id,
+    /// An identity, the single id: `#[id(generated)]`.
+    Identity,
 }

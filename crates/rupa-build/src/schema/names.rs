@@ -34,18 +34,16 @@ pub(super) fn field_name(name: &str) -> Option<String> {
         Some(_) => snake,
         None => return None,
     };
+    let raw = format!("r#{snake}");
+    let suffixed = format!("{snake}_");
 
     if plain(&snake) {
         return Some(snake);
     }
 
-    let raw = format!("r#{snake}");
-
     if parses(&raw) {
         return Some(raw);
     }
-
-    let suffixed = format!("{snake}_");
 
     plain(&suffixed).then_some(suffixed)
 }
@@ -74,14 +72,6 @@ fn words(name: &str) -> Vec<String> {
     let mut word = String::new();
 
     for (i, &c) in chars.iter().enumerate() {
-        if !c.is_alphanumeric() {
-            if !word.is_empty() {
-                words.push(std::mem::take(&mut word));
-            }
-
-            continue;
-        }
-
         let previous = i.checked_sub(1).map(|p| chars[p]);
         let next = chars.get(i + 1).copied();
         let boundary = c.is_uppercase()
@@ -90,6 +80,14 @@ fn words(name: &str) -> Vec<String> {
                     || p.is_numeric()
                     || (p.is_uppercase() && next.is_some_and(char::is_lowercase))
             });
+
+        if !c.is_alphanumeric() {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+
+            continue;
+        }
 
         if boundary && !word.is_empty() {
             words.push(std::mem::take(&mut word));

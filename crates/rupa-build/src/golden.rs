@@ -9,14 +9,13 @@ pub(crate) fn check(name: &str, actual: &str) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/generated")
         .join(format!("{name}.rs"));
+    let expected = std::fs::read_to_string(&path).unwrap_or_default();
 
     if std::env::var_os("RUPA_BLESS").is_some() {
         std::fs::write(&path, actual).expect("write the pinned source");
 
         return;
     }
-
-    let expected = std::fs::read_to_string(&path).unwrap_or_default();
 
     assert!(
         expected == actual,

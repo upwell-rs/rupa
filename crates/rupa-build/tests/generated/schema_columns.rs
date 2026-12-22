@@ -54,12 +54,22 @@ pub struct Files {
     pub body: __rupa::core::__deps::bytes::Bytes,
 }
 
-#[doc = " Notes users write."]
-#[doc = " One per \"author\", kept in C:\\notes."]
+#[doc = " Notes users write\\."]
+#[doc = " One per \\\"author\\\"\\, kept in C\\:\\\\notes\\."]
 #[doc = " indented"]
-#[doc = " \\```rust"]
-#[doc = " panic!(\"run me\")"]
-#[doc = " \\```"]
+#[doc = " \\`\\`\\`rust"]
+#[doc = " panic\\!\\(\\\"run me\\\"\\)"]
+#[doc = " \\`\\`\\`"]
+#[doc = " \\> \\`\\`\\`"]
+#[doc = " \\> panic\\!\\(\\)"]
+#[doc = " \\> \\`\\`\\`"]
+#[doc = " \\>     panic\\!\\(\\)"]
+#[doc = " \\- code"]
+#[doc = ""]
+#[doc = " panic\\!\\(\\)"]
+#[doc = " 1\\. first"]
+#[doc = " \\<script\\>alert\\(1\\)\\<\\/script\\>"]
+#[doc = " \\<img src\\=x onerror\\=alert\\(1\\)\\>"]
 #[doc = ""]
 #[doc = " The table `notes`."]
 #[doc = ""]
@@ -73,8 +83,8 @@ pub struct Notes {
     #[doc = " Database type `bigint`, an identity."]
     #[id(generated)]
     pub id: i64,
-    #[doc = " The title,"]
-    #[doc = " shown in lists."]
+    #[doc = " The title\\,"]
+    #[doc = " shown in lists\\."]
     #[doc = ""]
     #[doc = " Database type `character varying(200)`."]
     pub title: __rupa::VarChar<200>,
@@ -89,6 +99,9 @@ pub struct Notes {
 }
 
 #[doc = " The table `odd \"name\\`."]
+#[doc = ""]
+#[doc = " Indexes:"]
+#[doc = " - ```` odd `index` > ``` ````: on ``back`tick``"]
 #[derive(::std::fmt::Debug, ::std::clone::Clone, __rupa::Entity)]
 #[rupa(crate = __rupa)]
 #[entity(table = "odd \"name\\", get, insert, update, update_columns, delete)]
@@ -99,4 +112,10 @@ pub struct OddName {
     #[doc = " Database type `text`."]
     #[column(name = "quoted\"col")]
     pub quoted_col: ::std::option::Option<::std::string::String>,
+    #[doc = " Database type `text`."]
+    #[column(name = "back`tick")]
+    pub back_tick: ::std::option::Option<::std::string::String>,
+    #[doc = " Database type ```` text ``` panic!() ``` ````."]
+    #[column(name = "`edge``")]
+    pub edge: ::std::option::Option<::std::string::String>,
 }

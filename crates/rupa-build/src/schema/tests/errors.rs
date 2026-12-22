@@ -24,6 +24,7 @@ fn options() -> SchemaOptions {
 #[test]
 fn a_column_without_a_rust_type_fails_with_its_table_column_and_type() {
     let error = failure(&notes(), &SchemaOptions::new(Engine::Postgres));
+    let mut array = notes();
 
     assert!(
         matches!(
@@ -33,8 +34,6 @@ fn a_column_without_a_rust_type_fails_with_its_table_column_and_type() {
         ),
         "{error}"
     );
-
-    let mut array = notes();
 
     array.tables[0].columns[2].ty =
         DatabaseColumnType::Array(Box::new(DatabaseColumnType::Named {
@@ -135,6 +134,127 @@ fn option_text_that_does_not_parse_is_refused() {
 }
 
 #[test]
+fn an_option_error_names_the_option_and_what_it_is_set_for() {
+    let cases = [
+        (
+            options().derive("not a path"),
+            "SchemaOptions::derive",
+            OptionScope::Schema,
+        ),
+        (
+            options().database_type("CITEXT", "String,"),
+            "SchemaOptions::database_type",
+            OptionScope::DatabaseType("CITEXT".to_owned()),
+        ),
+        (
+            options().table(
+                "notes",
+                TableOptions::new()
+                    .name("Two Words")
+                    .column("search", ColumnOptions::new().ty("String")),
+            ),
+            "TableOptions::name",
+            OptionScope::Table("notes".to_owned()),
+        ),
+        (
+            options().table(
+                "notes",
+                TableOptions::new().column("search", ColumnOptions::new().ty("} fn evil() {")),
+            ),
+            "ColumnOptions::ty",
+            OptionScope::Column {
+                table: "notes".to_owned(),
+                column: "search".to_owned(),
+            },
+        ),
+    ];
+
+    for (options, option, scope) in cases {
+        let error = failure(&notes(), &options);
+
+        assert!(
+            matches!(
+                &error,
+                SchemaError::Option { option: found, scope: at, .. }
+                    if *found == option && *at == scope
+            ),
+            "{error}"
+        );
+    }
+
+    assert!(
+        failure(&notes(), &options().database_type("CITEXT", "String,"))
+            .to_string()
+            .starts_with(
+                "the option `SchemaOptions::database_type` for `CITEXT` is `String,`, which \
+                 isn't a Rust type: "
+            )
+    );
+}
+
+#[test]
+fn derives_of_one_name_but_different_paths_are_refused() {
+    let clashes = [
+        (
+            options()
+                .derive("serde::Serialize")
+                .derive("other::Serialize"),
+            "serde::Serialize",
+            "other::Serialize",
+        ),
+        (
+            options().table(
+                "notes",
+                TableOptions::new()
+                    .derive("derivative::Debug")
+                    .column("search", ColumnOptions::new().ty("String")),
+            ),
+            "::std::fmt::Debug",
+            "derivative::Debug",
+        ),
+        (
+            options().derive("my::Entity"),
+            "__rupa::Entity",
+            "my::Entity",
+        ),
+    ];
+    let repeats = options()
+        .derive("serde::Serialize")
+        .derive("::serde::Serialize")
+        .derive("Clone")
+        .derive("std::fmt::Debug")
+        .derive("rupa::Entity");
+
+    for (options, expected_first, expected_second) in clashes {
+        let error = failure(&notes(), &options);
+
+        assert!(
+            matches!(
+                &error,
+                SchemaError::DeriveClash { first, second }
+                    if first == expected_first && second == expected_second
+            ),
+            "{error}"
+        );
+    }
+
+    assert!(source(&notes(), &repeats).contains(
+        "#[derive(::std::fmt::Debug, ::std::clone::Clone, __rupa::Entity, serde::Serialize)]"
+    ));
+}
+
+#[test]
+fn a_database_type_given_again_replaces_the_earlier_one() {
+    let options = SchemaOptions::new(Engine::Postgres)
+        .database_type("tsvector", "String")
+        .database_type("TSVECTOR", "crate::Search");
+
+    assert!(
+        source(&notes(), &options).contains("pub search: ::std::option::Option<crate::Search>,")
+    );
+}
+
+#[test]
 fn names_that_collide_or_give_nothing_are_refused() {
     let tables = postgres(vec![
         table("order_lines", vec![identity()], &["id"]),
@@ -151,6 +271,8 @@ fn names_that_collide_or_give_nothing_are_refused() {
     )]);
     let nameless = postgres(vec![table("2fa", vec![identity()], &["id"])]);
     let options = SchemaOptions::new(Engine::Postgres);
+    let renamed =
+        SchemaOptions::new(Engine::Postgres).table("2fa", TableOptions::new().name("TwoFactor"));
 
     assert!(matches!(
         failure(&tables, &options),
@@ -165,10 +287,6 @@ fn names_that_collide_or_give_nothing_are_refused() {
         failure(&nameless, &options),
         SchemaError::NoName { what: Named::Table, name, .. } if name == "2fa"
     ));
-
-    let renamed =
-        SchemaOptions::new(Engine::Postgres).table("2fa", TableOptions::new().name("TwoFactor"));
-
     assert!(source(&nameless, &renamed).contains("pub struct TwoFactor {"));
 }
 
@@ -185,6 +303,7 @@ fn a_marker_takes_no_entity_options() {
         TableOptions::new().capabilities(Capabilities::GET),
         TableOptions::new().column("entry", ColumnOptions::new().attribute("#[allow(unused)]")),
     ];
+    let named = SchemaOptions::new(Engine::Postgres).table("log", TableOptions::new().name("Log"));
 
     for table_options in cases {
         let options = SchemaOptions::new(Engine::Postgres).table("log", table_options);
@@ -194,8 +313,6 @@ fn a_marker_takes_no_entity_options() {
             SchemaError::Marker(table) if table == "log"
         ));
     }
-
-    let named = SchemaOptions::new(Engine::Postgres).table("log", TableOptions::new().name("Log"));
 
     assert!(generate(&schema, &named).is_ok());
 }
@@ -231,4 +348,28 @@ fn generating_from_a_database_checks_the_stream_and_defaults_to_its_engine() {
             .expect("the schema generates"),
         source(&plain, &SchemaOptions::new(Engine::Postgres))
     );
+}
+
+/// The types are generated before `OUT_DIR` is read, so a build script
+/// outside Cargo, as this test runs, hears of a schema error first.
+#[test]
+fn a_missing_out_dir_is_reported_once_the_types_generate() {
+    assert!(
+        std::env::var_os("OUT_DIR").is_none(),
+        "tests run without OUT_DIR"
+    );
+    assert!(matches!(
+        crate::Migrations::from_database("a/b", notes()).compile(),
+        Err(crate::Error::Stream(_))
+    ));
+    assert!(matches!(
+        crate::Migrations::from_database("primary", notes()).compile(),
+        Err(crate::Error::Schema(SchemaError::UnmappedType { .. }))
+    ));
+    assert!(matches!(
+        crate::Migrations::from_database("primary", notes())
+            .schema(options())
+            .compile(),
+        Err(crate::Error::Env("OUT_DIR"))
+    ));
 }

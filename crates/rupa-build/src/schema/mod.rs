@@ -16,7 +16,7 @@ mod text;
 
 pub use capabilities::Capabilities;
 pub use database::DatabaseMigrations;
-pub use error::{Expected, Named, SchemaError};
+pub use error::{Expected, Named, OptionScope, SchemaError};
 pub use options::{ColumnOptions, SchemaOptions, TableOptions};
 
 use rupa_migrate::DatabaseSchema;

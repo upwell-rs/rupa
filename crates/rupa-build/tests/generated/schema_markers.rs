@@ -1,5 +1,5 @@
 __rupa::table! {
-    #[doc = " Every change."]
+    #[doc = " Every change\\."]
     #[doc = ""]
     #[doc = " A marker for the table `audit_log`, which has no primary key: its rows can be written, but not read as an entity."]
     #[doc = ""]

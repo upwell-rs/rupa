@@ -7,6 +7,7 @@ use rupa_migrate::{
 use super::*;
 
 mod errors;
+mod markdown;
 mod names;
 mod output;
 

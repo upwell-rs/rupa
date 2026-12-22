@@ -20,6 +20,6 @@ pub use rupa_migrate::Engine;
 pub use rupa_migrate::VersionScheme;
 #[cfg(feature = "schema")]
 pub use schema::{
-    Capabilities, ColumnOptions, DatabaseMigrations, Expected, Named, SchemaError, SchemaOptions,
-    TableOptions,
+    Capabilities, ColumnOptions, DatabaseMigrations, Expected, Named, OptionScope, SchemaError,
+    SchemaOptions, TableOptions,
 };

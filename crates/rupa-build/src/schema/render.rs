@@ -6,10 +6,12 @@
 //! standard library by absolute paths, so a table named like a prelude type
 //! shadows nothing.
 
-use std::fmt::Write;
+use std::borrow::Cow;
+use std::fmt::{self, Display, Write};
 
 use super::docs;
-use super::model::{Field, Item};
+use super::model::{Field, IdKind, Item, ItemKind};
+use super::resolve::BUILT_IN;
 
 /// The source of `items`.
 pub(super) fn source(items: &[Item<'_>]) -> String {
@@ -20,36 +22,41 @@ pub(super) fn source(items: &[Item<'_>]) -> String {
             out.push('\n');
         }
 
-        match item.entity {
-            true => entity(&mut out, item),
-            false => marker(&mut out, item),
+        match item.kind {
+            ItemKind::Entity => entity(&mut out, item),
+            ItemKind::Marker => marker(&mut out, item),
         }
     }
 
     out
 }
 
-fn entity(out: &mut String, item: &Item<'_>) {
-    let mut derives = vec![
-        "::std::fmt::Debug".to_owned(),
-        "::std::clone::Clone".to_owned(),
-        "__rupa::Entity".to_owned(),
-    ];
-    let mut options = vec![format!("table = {:?}", item.table.name)];
-
-    derives.extend(item.derives.iter().cloned());
+fn entity<'i>(out: &mut String, item: &'i Item<'_>) {
+    let derives: Vec<&str> = BUILT_IN
+        .iter()
+        .map(|(_, written, _)| *written)
+        .chain(item.derives.iter().map(String::as_str))
+        .collect();
+    let mut options: Vec<Cow<'i, str>> = vec![Cow::Owned(format!("table = {:?}", item.table.name))];
 
     if let Some(schema) = &item.table.schema {
-        options.push(format!("schema = {schema:?}"));
+        options.push(Cow::Owned(format!("schema = {schema:?}")));
     }
 
-    options.extend(item.capabilities.flags().map(str::to_owned));
+    for flag in item.capabilities.flags() {
+        options.push(Cow::Borrowed(flag));
+    }
 
     if let Some(keys) = &item.unique_keys {
-        options.push(format!("unique_keys({keys})"));
+        options.push(Cow::Owned(format!("unique_keys({keys})")));
     }
 
-    options.extend(item.foreign_keys.iter().cloned());
+    options.extend(
+        item.foreign_keys
+            .iter()
+            .map(|key| Cow::Borrowed(key.as_str())),
+    );
+
     doc(out, "", &docs::item(item));
     line(out, format_args!("#[derive({})]", derives.join(", ")));
     line(out, format_args!("#[rupa(crate = __rupa)]"));
@@ -60,20 +67,7 @@ fn entity(out: &mut String, item: &Item<'_>) {
     }
 
     line(out, format_args!("pub struct {} {{", item.name));
-
-    for field in &item.fields {
-        doc(out, "    ", &docs::field(field.column));
-
-        for attribute in attributes(field) {
-            line(out, format_args!("    {attribute}"));
-        }
-
-        line(
-            out,
-            format_args!("    pub {}: {},", field.name, field_type(field)),
-        );
-    }
-
+    fields(out, "    ", "pub ", item);
     line(out, format_args!("}}"));
 }
 
@@ -87,81 +81,93 @@ fn marker(out: &mut String, item: &Item<'_>) {
     doc(out, "    ", &docs::item(item));
     line(out, format_args!("    #[rupa(crate = __rupa)]"));
     line(out, format_args!("    pub {} = {table} {{", item.name));
-
-    for field in &item.fields {
-        doc(out, "        ", &docs::field(field.column));
-
-        for attribute in attributes(field) {
-            line(out, format_args!("        {attribute}"));
-        }
-
-        line(
-            out,
-            format_args!("        {}: {},", field.name, field_type(field)),
-        );
-    }
-
+    fields(out, "        ", "", item);
     line(out, format_args!("    }}"));
     line(out, format_args!("}}"));
 }
 
-/// rupa's attributes of `field`, then the options'.
-fn attributes(field: &Field<'_>) -> Vec<String> {
-    let mut written = Vec::new();
-    let mut column = Vec::new();
+/// The fields of `item`, each with its docs and attributes, at `indent`.
+fn fields(out: &mut String, indent: &str, visibility: &str, item: &Item<'_>) {
+    for field in &item.fields {
+        doc(out, indent, &docs::field(field.column));
+
+        if let Some(id) = id(field) {
+            line(out, format_args!("{indent}{id}"));
+        }
+
+        if let Some(column) = column(field) {
+            line(out, format_args!("{indent}{column}"));
+        }
+
+        for attribute in &field.attributes {
+            line(out, format_args!("{indent}{attribute}"));
+        }
+
+        line(
+            out,
+            format_args!("{indent}{visibility}{}: {},", field.name, FieldType(field)),
+        );
+    }
+}
+
+/// The `#[id]` of `field`, if it is an id.
+const fn id(field: &Field<'_>) -> Option<&'static str> {
+    match field.id {
+        Some(IdKind::Identity) => Some("#[id(generated)]"),
+        Some(IdKind::Id) => Some("#[id]"),
+        None => None,
+    }
+}
+
+/// The `#[column(..)]` of `field`, if it needs one.
+fn column(field: &Field<'_>) -> Option<String> {
+    let mut column: Vec<Cow<'_, str>> = Vec::new();
     let default = super::names::unraw(&field.name);
 
-    if field.identity {
-        written.push("#[id(generated)]".to_owned());
-    } else if field.id {
-        written.push("#[id]".to_owned());
-    }
-
     if default != field.column.name {
-        column.push(format!("name = {:?}", field.column.name));
+        column.push(Cow::Owned(format!("name = {:?}", field.column.name)));
     }
 
     if field.json {
-        column.push("json".to_owned());
+        column.push(Cow::Borrowed("json"));
     }
 
-    if field.generated && !field.identity {
-        column.push("generated".to_owned());
+    if field.generated && field.id != Some(IdKind::Identity) {
+        column.push(Cow::Borrowed("generated"));
     }
 
     if let Some((target, relation)) = &field.references {
-        column.push(format!("references = {target}"));
+        column.push(Cow::Owned(format!("references = {target}")));
 
         if let Some(relation) = relation {
-            column.push(format!("relation = {relation}"));
+            column.push(Cow::Owned(format!("relation = {relation}")));
         }
     }
 
-    if !column.is_empty() {
-        written.push(format!("#[column({})]", column.join(", ")));
-    }
-
-    written.extend(field.attributes.iter().cloned());
-
-    written
-}
-
-fn field_type(field: &Field<'_>) -> String {
-    match field.column.nullable {
-        true => format!("::std::option::Option<{}>", field.ty),
-        false => field.ty.clone(),
+    match column.is_empty() {
+        true => None,
+        false => Some(format!("#[column({})]", column.join(", "))),
     }
 }
 
-/// `lines` as `#[doc]` attributes, one per line of their text. A line can't
-/// open a code block, which rustdoc would run as a doctest: leading
-/// whitespace is dropped, and a leading fence is escaped.
+/// A field's type, in an `Option` for a nullable column.
+struct FieldType<'a>(&'a Field<'a>);
+
+impl Display for FieldType<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0.column.nullable {
+            true => write!(f, "::std::option::Option<{}>", self.0.ty),
+            false => f.write_str(&self.0.ty),
+        }
+    }
+}
+
+/// `lines` as `#[doc]` attributes, one per line. The lines are single lines
+/// whose database text [`docs`] escaped.
 fn doc(out: &mut String, indent: &str, lines: &[String]) {
-    for text in lines.iter().flat_map(|text| text.split('\n')) {
-        let text = text.trim();
-        let text = match text.starts_with("```") || text.starts_with("~~~") {
-            true => format!(" \\{text}"),
-            false if text.is_empty() => String::new(),
+    for text in lines {
+        let text = match text.is_empty() {
+            true => String::new(),
             false => format!(" {text}"),
         };
 
@@ -169,7 +175,7 @@ fn doc(out: &mut String, indent: &str, lines: &[String]) {
     }
 }
 
-fn line(out: &mut String, args: std::fmt::Arguments<'_>) {
+fn line(out: &mut String, args: fmt::Arguments<'_>) {
     out.write_fmt(args)
         .expect("writing to a String never fails");
     out.push('\n');

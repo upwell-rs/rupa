@@ -82,6 +82,13 @@
 
 #[doc(hidden)]
 pub mod __macro_support;
+/// The name `__rupa` that the code `include_schema!` includes calls this
+/// crate by. The macro imports it with a glob, which two expansions in one
+/// module may repeat, where a named import would clash. Not public API.
+#[doc(hidden)]
+pub mod __schema_alias {
+    pub use crate as __rupa;
+}
 #[cfg(feature = "dynamic")]
 mod registry;
 mod verify;
@@ -157,17 +164,20 @@ macro_rules! verify {
 /// `uuid`, `bytes` or `serde_json` of its own; a `Decimal<P, S>` column
 /// needs rupa's `decimal` feature.
 ///
+/// Several streams can be included in one module, as long as their types'
+/// names differ.
+///
 /// ```ignore
 /// pub mod schema {
 ///     rupa::include_schema!("primary");
+///     rupa::include_schema!("analytics");
 /// }
 /// ```
 #[macro_export]
 macro_rules! include_schema {
     ($stream:literal) => {
-        #[doc(hidden)]
         #[allow(unused_imports)]
-        use $crate as __rupa;
+        use $crate::__schema_alias::*;
 
         ::std::include!(::std::concat!(
             ::std::env!("OUT_DIR"),

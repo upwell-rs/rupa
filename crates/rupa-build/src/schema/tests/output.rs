@@ -4,6 +4,17 @@ use super::*;
 /// a database supplies a value.
 #[test]
 fn columns_get_their_types_comments_and_generated_markers() {
+    let schema = postgres(vec![all_types(), files(), commented_notes(), odd()]);
+
+    crate::golden::check(
+        "schema_columns",
+        &source(&schema, &SchemaOptions::new(Engine::Postgres)),
+    );
+}
+
+/// `notes`, with comments that try to open code blocks, quotes, lists and
+/// raw HTML in the docs, and indexes on a column and an expression.
+fn commented_notes() -> DatabaseTable {
     let mut notes = table(
         "notes",
         vec![
@@ -33,8 +44,23 @@ fn columns_get_their_types_comments_and_generated_markers() {
     );
 
     notes.comment = Some(
-        "Notes users write.\nOne per \"author\", kept in C:\\notes.\n    indented\n```rust\npanic!(\"run me\")\n```"
-            .to_owned(),
+        [
+            "Notes users write.",
+            "One per \"author\", kept in C:\\notes.",
+            "    indented",
+            "```rust",
+            "panic!(\"run me\")",
+            "```",
+            "> ```",
+            "> panic!()",
+            "> ```",
+            ">     panic!()",
+            "- code",
+            "",
+            "      panic!()",
+            "1. first\r<script>alert(1)</script>\r\n<img src=x onerror=alert(1)>",
+        ]
+        .join("\n"),
     );
     notes.columns[1].comment = Some("The title,\nshown in lists.".to_owned());
     index.predicate = Some("(body IS NOT NULL)".to_owned());
@@ -46,7 +72,12 @@ fn columns_get_their_types_comments_and_generated_markers() {
         index,
     ];
 
-    let types = table(
+    notes
+}
+
+/// Every column type rupa has, nullable or not.
+fn all_types() -> DatabaseTable {
+    table(
         "all_types",
         vec![
             column("id", "integer", ColumnType::Int),
@@ -83,8 +114,11 @@ fn columns_get_their_types_comments_and_generated_markers() {
             ),
         ],
         &["id"],
-    );
-    let files = table(
+    )
+}
+
+fn files() -> DatabaseTable {
+    table(
         "files",
         vec![
             identity(),
@@ -92,27 +126,46 @@ fn columns_get_their_types_comments_and_generated_markers() {
             column("body", "bytea", ColumnType::Bytes),
         ],
         &["id"],
-    );
-    let odd = table(
+    )
+}
+
+/// Names with quotes, backslashes, backticks and line breaks.
+fn odd() -> DatabaseTable {
+    let mut odd = table(
         "odd \"name\\",
         vec![
             column("id", "integer", ColumnType::Int),
             nullable("quoted\"col", "text", ColumnType::Text),
+            nullable("back`tick", "text", ColumnType::Text),
+            nullable("`edge``", "text\n```\npanic!()\n```", ColumnType::Text),
         ],
         &["id"],
     );
-    let schema = postgres(vec![types, files, notes, odd]);
 
-    crate::golden::check(
-        "schema_columns",
-        &source(&schema, &SchemaOptions::new(Engine::Postgres)),
-    );
+    odd.indexes = vec![DatabaseIndex::new(
+        "odd `index`\n> ```",
+        vec![DatabaseIndexPart::Column("back`tick".to_owned())],
+    )];
+
+    odd
 }
 
 /// Composite, self-referencing and unique keys, and foreign keys that are
 /// only documented.
 #[test]
 fn keys_become_references_where_an_entity_can_hold_them() {
+    let schema = postgres(vec![categories(), order_lines(), orders(), products()]);
+
+    crate::golden::check(
+        "schema_keys",
+        &source(&schema, &SchemaOptions::new(Engine::Postgres)),
+    );
+}
+
+/// Orders keyed by `(number, region)`, against the order of their columns,
+/// with a named unique key, one that repeats the primary key and a unique
+/// index.
+fn orders() -> DatabaseTable {
     let mut orders = table(
         "orders",
         vec![
@@ -121,7 +174,7 @@ fn keys_become_references_where_an_entity_can_hold_them() {
             column("code", "text", ColumnType::Text),
             column("reference", "text", ColumnType::Text),
         ],
-        &["region", "number"],
+        &["number", "region"],
     );
     let mut unique = DatabaseUnique::new(strings(&["code"]));
     let mut reference = DatabaseIndex::new(
@@ -137,6 +190,12 @@ fn keys_become_references_where_an_entity_can_hold_them() {
     orders.uniques = vec![unique, DatabaseUnique::new(strings(&["number", "region"]))];
     orders.indexes = vec![reference];
 
+    orders
+}
+
+/// Lines of an order, whose key onto `orders` lists its columns in neither
+/// the order of the orders' primary key nor of their columns.
+fn order_lines() -> DatabaseTable {
     let mut lines = table(
         "order_lines",
         vec![
@@ -159,6 +218,11 @@ fn keys_become_references_where_an_entity_can_hold_them() {
         foreign_key(&["code"], "orders", &["code"]),
     ];
 
+    lines
+}
+
+/// Products with a unique key and a partial unique index.
+fn products() -> DatabaseTable {
     let mut products = table(
         "products",
         vec![
@@ -177,6 +241,11 @@ fn keys_become_references_where_an_entity_can_hold_them() {
     products.uniques = vec![DatabaseUnique::new(strings(&["sku"]))];
     products.indexes = vec![partial];
 
+    products
+}
+
+/// Categories with two keys onto themselves.
+fn categories() -> DatabaseTable {
     let mut categories = table(
         "categories",
         vec![
@@ -192,12 +261,7 @@ fn keys_become_references_where_an_entity_can_hold_them() {
         foreign_key(&["parent"], "categories", &["id"]),
     ];
 
-    let schema = postgres(vec![categories, lines, orders, products]);
-
-    crate::golden::check(
-        "schema_keys",
-        &source(&schema, &SchemaOptions::new(Engine::Postgres)),
-    );
+    categories
 }
 
 /// Tables without a primary key, or with one wider than an entity's,
@@ -216,7 +280,7 @@ fn tables_without_an_entity_key_become_markers() {
         ],
         &[],
     );
-    let wide = table(
+    let mut wide = table(
         "wide",
         (1..=5)
             .map(|n| column(&format!("k{n}"), "integer", ColumnType::Int))
@@ -227,14 +291,14 @@ fn tables_without_an_entity_key_become_markers() {
 
     log.comment = Some("Every change.".to_owned());
     log.foreign_keys = vec![foreign_key(&["note_id"], "notes", &["id"])];
-
-    let mut schema = postgres(vec![log, notes, wide]);
-
-    schema.tables[2].schema = Some("archive".to_owned());
+    wide.schema = Some("archive".to_owned());
 
     crate::golden::check(
         "schema_markers",
-        &source(&schema, &SchemaOptions::new(Engine::Postgres)),
+        &source(
+            &postgres(vec![log, notes, wide]),
+            &SchemaOptions::new(Engine::Postgres),
+        ),
     );
 }
 
@@ -280,11 +344,6 @@ fn options_shape_the_generated_entities() {
         vec![column("id", "bigint", ColumnType::BigInt)],
         &["id"],
     );
-
-    people.schema = Some("crm".to_owned());
-    sales.schema = Some("sales".to_owned());
-
-    let schema = postgres(vec![counters, people, sales, table("skipped", vec![], &[])]);
     let options = SchemaOptions::new(Engine::Postgres)
         .capabilities(Capabilities::GET | Capabilities::UPDATE)
         .derive("serde::Serialize")
@@ -314,5 +373,14 @@ fn options_shape_the_generated_entities() {
         )
         .table("sales.orders", TableOptions::new().name("SalesOrder"));
 
-    crate::golden::check("schema_options", &source(&schema, &options));
+    people.schema = Some("crm".to_owned());
+    sales.schema = Some("sales".to_owned());
+
+    crate::golden::check(
+        "schema_options",
+        &source(
+            &postgres(vec![counters, people, sales, table("skipped", vec![], &[])]),
+            &options,
+        ),
+    );
 }
