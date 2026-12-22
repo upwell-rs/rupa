@@ -1191,3 +1191,8 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - The T4 enum conformance fixture now creates its type with `create_type(TaskState::TYPE)`; the `Address`
   fixture has text fields only, since an enum step is refused on MySQL and SQLite until T11.
 - A new pin covers the type-step checksum encoding; the existing pins are unchanged. Size: about 573 code lines.
+- Review fix round: a skipped composite step on MySQL and SQLite renders an empty script (no SQL comment);
+  `Execution::Static` keeps one entry per operation. `SchemaError::UncreatableType` carries a typed
+  `Uncreatable`. `Report`, `Report::Validated`, `ApplyReport`, `RevertReport`, `ApplyPlan` and `RevertPlan`
+  are `#[non_exhaustive]` (breaking, in the footer). Each mode's `Session` and command traits moved into
+  `session.rs` and `run.rs`. `SchemaOp` stays exhaustive on purpose. Size: about 615 code lines.
