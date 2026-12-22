@@ -96,7 +96,7 @@ fn qualified(
 /// A plan of a catalog's migration: the one it applies, or the one that
 /// undoes it.
 #[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PlanSource {
     /// The plan of the migration.
     Up(Version),

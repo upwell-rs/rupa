@@ -372,7 +372,7 @@ fn an_index_dropped_under_another_table_is_gone() {
 }
 
 #[test]
-fn a_used_type_is_refused_on_postgres_only() {
+fn a_used_type_is_refused() {
     static STATUS: CustomType =
         CustomType::enumeration(&["new"]).named(TypeName::new(None, "status", r#""status""#));
 
@@ -398,13 +398,21 @@ fn a_used_type_is_refused_on_postgres_only() {
         check(&steps, DialectId::Postgres),
         Err(ValidationError::Conflict(conflict)) if matches!(*conflict.kind, FoldErrorKind::InUse { .. })
     ));
+}
 
-    for dialect in [DialectId::MySql, DialectId::Sqlite] {
-        let checked = check(&steps, dialect);
+#[test]
+fn a_key_the_engine_names_is_in_no_ones_way() {
+    let steps = [
+        up("1", both, None),
+        up(
+            "2",
+            || Plan::new().add_constraint(AUTHORS, super::check("authors_name_key")),
+            None,
+        ),
+    ];
 
-        assert!(
-            !matches!(checked, Err(ValidationError::Conflict(_))),
-            "{dialect:?} has no types to be in use: {checked:?}"
-        );
-    }
+    assert!(
+        check(&steps, DialectId::Postgres).is_ok(),
+        "a relation no migration made may have pushed the key to another name"
+    );
 }

@@ -182,14 +182,14 @@ impl<M: Clone> super::Context<M> {
         let engine = self.engine;
 
         if let Some(name) = &state.name {
-            let schema = self.tables[at].schema.clone();
-            let index = Name {
-                space: Space::Index,
-                schema: schema.as_deref(),
-                name,
-            };
-
             if state.kind == ConstraintKind::Unique && engine != Engine::Sqlite {
+                let schema = self.tables[at].schema.clone();
+                let index = Name {
+                    space: Space::Index,
+                    schema: schema.as_deref(),
+                    name,
+                };
+
                 self.forget_index(Scope::Table(at), index);
             }
 

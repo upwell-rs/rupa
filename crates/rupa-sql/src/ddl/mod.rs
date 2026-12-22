@@ -39,7 +39,10 @@ pub use error::{
     ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError, Uncreatable,
 };
 #[doc(hidden)]
-pub use fold::{IndexKeyPart, IndexKeyText, column_type_name, expression_columns, index_key_text};
+pub use fold::{
+    IndexKeyPart, IndexKeyPartKind, IndexKeyText, column_type_name, expression_columns,
+    index_key_text,
+};
 pub use render::render_schema;
 
 #[cfg(test)]

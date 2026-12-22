@@ -1,8 +1,9 @@
-//! The keys an engine names itself, and the indexes MySQL makes for foreign
-//! keys.
+//! The keys an engine names itself, the indexes MySQL makes for foreign keys,
+//! and which key serves one.
 
 use rupa_core::schema::{ConstraintKind, ForeignKey, ReferentialAction};
 
+use super::Mode;
 use super::indexes::IndexState;
 use super::names::{self, Space};
 use super::state::{ConstraintState, Made, TableState};
@@ -27,10 +28,12 @@ impl<M: Clone> super::Context<M> {
             Engine::Sqlite => None,
         };
 
+        let made = self.generated(by, at);
+
         self.push_constraint(
             at,
             ConstraintState {
-                made: self.generated(by),
+                made,
                 name,
                 kind: ConstraintKind::Unique,
                 columns: vec![column.to_owned()],
@@ -66,7 +69,7 @@ impl<M: Clone> super::Context<M> {
             .first()
             .filter(|_| self.engine == Engine::MySql && !self.leads(at, &key.columns))
             .map(|first| names::mysql_index(first, |name| self.index_taken(state, name)));
-        let made = self.generated(by);
+        let made = self.generated(by, at);
         let state = &mut self.tables[at];
 
         if let Some(index) = index {
@@ -97,13 +100,17 @@ impl<M: Clone> super::Context<M> {
         });
     }
 
-    /// `by`'s mark on what the engine names. After a step rupa can't read,
-    /// the name depends on what that step made, so it isn't certain.
-    fn generated(&self, by: &M) -> Made<M> {
+    /// `by`'s mark on a key of the table `at` the engine names. When
+    /// checking, the name depends on what the migrations don't tell of, so it
+    /// isn't certain, and it may be one that is gone.
+    fn generated(&mut self, by: &M, at: usize) -> Made<M> {
         let mut made = self.made(by);
 
-        if self.epoch > 0 {
+        if self.mode == Mode::Check {
             made.doubt();
+            self.tables[at]
+                .graves
+                .doubt(|name| matches!(name.space, Space::Constraint | Space::Index));
         }
 
         made
@@ -129,14 +136,7 @@ impl<M: Clone> super::Context<M> {
 
     /// Whether an index or unique constraint of `table` is named `name`.
     fn index_taken(&self, table: &TableState<M>, name: &str) -> bool {
-        table
-            .indexes
-            .iter()
-            .any(|index| self.same(Space::Index, &index.index.name, name))
-            || table
-                .constraints
-                .iter()
-                .any(|constraint| constraint.is_unique(self.engine, name))
+        self.has_index(table, name) || self.has_unique(table, name)
     }
 
     /// The tables of the schema the table `at` is in.
@@ -147,4 +147,68 @@ impl<M: Clone> super::Context<M> {
             .iter()
             .filter(move |table| table.schema == *schema)
     }
+
+    /// Whether a key or index of the table `at` starts with `columns`, as
+    /// MySQL needs for a foreign key.
+    pub(super) fn leads(&self, at: usize, columns: &[&str]) -> bool {
+        self.key_columns(at)
+            .iter()
+            .any(|(key, _)| self.starts(key, columns))
+    }
+
+    /// Drops the indexes MySQL made for foreign keys of the table `at` that
+    /// another key or index now serves.
+    pub(super) fn retire_implicit(&mut self, at: usize) {
+        let keys = self.key_columns(at);
+        let retired: Vec<bool> = self.tables[at]
+            .indexes
+            .iter()
+            .map(|index| {
+                index.planned.is_none()
+                    && index.columns().is_some_and(|columns| {
+                        keys.iter()
+                            .any(|(key, implicit)| !implicit && self.starts(key, &columns))
+                    })
+            })
+            .collect();
+        let mut retired = retired.into_iter();
+
+        self.tables[at]
+            .indexes
+            .retain(|_| !retired.next().unwrap_or(false));
+    }
+
+    /// The columns of each key and whole-column index of the table `at`,
+    /// and whether it is an index MySQL made for a foreign key.
+    fn key_columns(&self, at: usize) -> Vec<(Vec<&str>, bool)> {
+        let state = &self.tables[at];
+        let indexes = state
+            .indexes
+            .iter()
+            .filter_map(|index| Some((index.columns()?, index.planned.is_none())));
+        let uniques = state
+            .constraints
+            .iter()
+            .filter(|constraint| constraint.kind == ConstraintKind::Unique)
+            .map(|constraint| (borrowed(&constraint.columns), false));
+
+        std::iter::once((borrowed(&state.primary_key), false))
+            .chain(uniques)
+            .chain(indexes)
+            .collect()
+    }
+
+    /// Whether `key` starts with `columns`.
+    pub(super) fn starts(&self, key: &[&str], columns: &[&str]) -> bool {
+        !columns.is_empty()
+            && key.len() >= columns.len()
+            && key
+                .iter()
+                .zip(columns)
+                .all(|(a, b)| self.same(Space::Column, a, b))
+    }
+}
+
+fn borrowed(names: &[String]) -> Vec<&str> {
+    names.iter().map(String::as_str).collect()
 }

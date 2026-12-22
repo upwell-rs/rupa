@@ -7,7 +7,7 @@
 //! have been changed, dropped or made too, and nothing about it is refused.
 
 use super::names::{Name, Space};
-use super::state::{ColumnState, Made, TableState, TypeBody, TypeState};
+use super::state::{ColumnState, Made, TableState, TypeBody, TypeState, TypeUse};
 use super::{Context, FoldErrorKind, Mode};
 use crate::Engine;
 
@@ -51,14 +51,26 @@ impl<M: Clone> Context<M> {
     }
 
     /// Makes whatever a step on `name` may have changed under another name
-    /// uncertain.
+    /// uncertain, and for a type the columns of it, whether or not a step
+    /// made the type itself.
     pub(super) fn touch(&mut self, name: Name<'_>) {
-        if !self.aliased(name) {
-            return;
-        }
-
         let engine = self.engine;
         let near = |other: Name<'_>| name.may_be(engine, other);
+        let aliased = self.aliased(name);
+
+        if self.mode == Mode::Check && name.space == Space::Type {
+            for column in self.columns_mut() {
+                let used = column.uses.as_ref().map(TypeUse::name);
+
+                if used.is_some_and(|used| near(used) || (aliased && used.is(engine, name))) {
+                    column.made.doubt();
+                }
+            }
+        }
+
+        if !aliased {
+            return;
+        }
 
         self.graves.doubt(near);
         self.graves.bury(engine, name, None);
@@ -84,16 +96,6 @@ impl<M: Clone> Context<M> {
         for ty in &mut self.types {
             if near(ty.name()) {
                 ty.doubt();
-            }
-        }
-
-        for column in self.columns_mut() {
-            if column
-                .uses
-                .as_ref()
-                .is_some_and(|used| near(used.name()) || used.name().is(engine, name))
-            {
-                column.made.doubt();
             }
         }
     }

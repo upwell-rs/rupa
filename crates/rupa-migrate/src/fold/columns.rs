@@ -43,6 +43,8 @@ impl<M: Clone> super::Context<M> {
         Ok(())
     }
 
+    /// Drops a column, and with it the keys and indexes that name it, also
+    /// when no step made the column itself.
     pub(super) fn drop_column(
         &mut self,
         by: &M,
@@ -52,17 +54,13 @@ impl<M: Clone> super::Context<M> {
         let Some(at) = self.table(table)? else {
             return Ok(());
         };
-        let Some(position) = self.column(at, column)? else {
-            return Ok(());
-        };
+        let position = self.column(at, column)?;
         let engine = self.engine;
         let mysql = engine == Engine::MySql;
-        let end = self.end(by, None);
         let state = &mut self.tables[at];
         let same = |name: &str| names::same(engine, Space::Column, name, column);
         let names_it = |columns: &[String]| columns.iter().any(|c| same(c));
 
-        state.columns.remove(position);
         state.foreign_keys.retain(|key| !names_it(&key.columns));
 
         if mysql {
@@ -95,7 +93,7 @@ impl<M: Clone> super::Context<M> {
                         && constraint.columns.is_empty()
                         && constraint.kind == ConstraintKind::Unique)
             })
-            .filter_map(|constraint| Some((constraint.kind, constraint.name?)))
+            .filter_map(|constraint| Some((constraint.kind, constraint.name?, constraint.made)))
             .collect();
         let indexes: Vec<_> = state
             .indexes
@@ -111,24 +109,34 @@ impl<M: Clone> super::Context<M> {
             })
             .collect();
 
-        for (kind, name) in &constraints {
+        for (kind, name, made) in &constraints {
             let name = Name::member(self.constraint_space(*kind), name);
 
-            self.bury(Scope::Table(at), name, end.clone());
+            self.bury(Scope::Table(at), name, self.dropped_along(by, made));
         }
 
         for index in &indexes {
             if let Some((scope, name)) = self.index_scope(table, Some(at), &index.index.name) {
-                self.bury(scope, name, end.clone());
+                self.bury(scope, name, self.dropped_along(by, &index.made));
             }
         }
 
         self.retire_implicit(at);
-        self.bury(Scope::Table(at), Name::member(Space::Column, column), end);
+
+        if let Some(position) = position {
+            self.tables[at].columns.remove(position);
+            self.bury(
+                Scope::Table(at),
+                Name::member(Space::Column, column),
+                self.end(by, None),
+            );
+        }
 
         Ok(())
     }
 
+    /// Renames a column, and wherever a key or index names it, also when no
+    /// step made the column itself.
     pub(super) fn rename_column(
         &mut self,
         by: &M,
@@ -158,16 +166,6 @@ impl<M: Clone> super::Context<M> {
             target,
         )?;
 
-        let Some(position) = position else {
-            if let Some(other) = existing {
-                self.tables[at].columns.remove(other);
-            }
-
-            self.bury(scope, target, None);
-
-            return Ok(());
-        };
-
         for state in &mut self.tables {
             let own = state.name().is(engine, table.into());
 
@@ -184,7 +182,6 @@ impl<M: Clone> super::Context<M> {
 
         let state = &mut self.tables[at];
 
-        to.clone_into(&mut state.columns[position].column.name);
         state.primary_key.iter_mut().for_each(rename);
 
         for constraint in &mut state.constraints {
@@ -195,8 +192,18 @@ impl<M: Clone> super::Context<M> {
             index.rename_column(engine, from, to)?;
         }
 
+        if let Some(position) = position {
+            to.clone_into(&mut state.columns[position].column.name);
+        }
+
         if let Some(other) = existing {
             state.columns.remove(other);
+        }
+
+        if position.is_none() {
+            self.bury(scope, target, None);
+
+            return Ok(());
         }
 
         self.unbury(scope, target);

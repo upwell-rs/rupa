@@ -1,13 +1,12 @@
-//! Steps on indexes, where their names must be unique, and which of them
-//! serve a key.
+//! Steps on indexes, and where their names must be unique.
 
 use std::sync::Arc;
 
 use rupa_core::dialect::DynDialect;
 use rupa_core::ir::TableRef;
-use rupa_core::schema::{ConstraintKind, Index};
+use rupa_core::schema::Index;
 use rupa_sql::RenderError;
-use rupa_sql::ddl::IndexKeyText;
+use rupa_sql::ddl::{IndexKeyPartKind, IndexKeyText};
 
 use super::FoldErrorKind;
 use super::names::{self, Name, Space};
@@ -84,7 +83,7 @@ impl<M> IndexState<M> {
     }
 
     /// The columns of the key, if it has no expression.
-    fn columns(&self) -> Option<Vec<&str>> {
+    pub(super) fn columns(&self) -> Option<Vec<&str>> {
         self.index
             .parts
             .iter()
@@ -102,7 +101,7 @@ impl<M: Clone> super::Context<M> {
         let columns: Vec<&str> = text
             .parts
             .iter()
-            .take_while(|part| !part.expression)
+            .take_while(|part| part.kind == IndexKeyPartKind::Column)
             .map(|part| part.text.as_str())
             .collect();
         let at = self.table(index.table)?;
@@ -178,12 +177,12 @@ impl<M: Clone> super::Context<M> {
         scope: Scope<'_>,
         name: Name<'_>,
     ) -> Result<(), FoldErrorKind<M>> {
-        self.touch(name);
-
         let mysql = self.engine == Engine::MySql;
-        let found = self
-            .sharing(scope, name.schema)
-            .any(|table| self.has_index(table, name) || (mysql && self.has_unique(table, name)));
+        let found = self.sharing(scope, name.schema).any(|table| {
+            self.has_index(table, name.name) || (mysql && self.has_unique(table, name.name))
+        });
+
+        self.touch(name);
 
         if self.resolve(found.then_some(()), scope, name)?.is_some() {
             self.forget_index(scope, name);
@@ -283,78 +282,20 @@ impl<M: Clone> super::Context<M> {
             .map(|(_, table)| table)
     }
 
-    fn has_index(&self, table: &TableState<M>, name: Name<'_>) -> bool {
+    /// Whether `table` has an index named `name`.
+    pub(super) fn has_index(&self, table: &TableState<M>, name: &str) -> bool {
         table
             .indexes
             .iter()
-            .any(|index| self.same(Space::Index, &index.index.name, name.name))
+            .any(|index| self.same(Space::Index, &index.index.name, name))
     }
 
-    fn has_unique(&self, table: &TableState<M>, name: Name<'_>) -> bool {
+    /// Whether `table` has a unique constraint named `name`.
+    pub(super) fn has_unique(&self, table: &TableState<M>, name: &str) -> bool {
         table
             .constraints
             .iter()
-            .any(|constraint| constraint.is_unique(self.engine, name.name))
-    }
-
-    /// Whether a key or index of the table `at` starts with `columns`, as
-    /// MySQL needs for a foreign key.
-    pub(super) fn leads(&self, at: usize, columns: &[&str]) -> bool {
-        self.key_columns(at)
-            .iter()
-            .any(|(key, _)| self.starts(key, columns))
-    }
-
-    /// Drops the indexes MySQL made for foreign keys of the table `at` that
-    /// another key or index now serves.
-    pub(super) fn retire_implicit(&mut self, at: usize) {
-        let keys = self.key_columns(at);
-        let retired: Vec<bool> = self.tables[at]
-            .indexes
-            .iter()
-            .map(|index| {
-                index.planned.is_none()
-                    && index.columns().is_some_and(|columns| {
-                        keys.iter()
-                            .any(|(key, implicit)| !implicit && self.starts(key, &columns))
-                    })
-            })
-            .collect();
-        let mut retired = retired.into_iter();
-
-        self.tables[at]
-            .indexes
-            .retain(|_| !retired.next().unwrap_or(false));
-    }
-
-    /// The columns of each key and whole-column index of the table `at`,
-    /// and whether it is an index MySQL made for a foreign key.
-    fn key_columns(&self, at: usize) -> Vec<(Vec<&str>, bool)> {
-        let state = &self.tables[at];
-        let indexes = state
-            .indexes
-            .iter()
-            .filter_map(|index| Some((index.columns()?, index.planned.is_none())));
-        let uniques = state
-            .constraints
-            .iter()
-            .filter(|constraint| constraint.kind == ConstraintKind::Unique)
-            .map(|constraint| (borrowed(&constraint.columns), false));
-
-        std::iter::once((borrowed(&state.primary_key), false))
-            .chain(uniques)
-            .chain(indexes)
-            .collect()
-    }
-
-    /// Whether `key` starts with `columns`.
-    fn starts(&self, key: &[&str], columns: &[&str]) -> bool {
-        !columns.is_empty()
-            && key.len() >= columns.len()
-            && key
-                .iter()
-                .zip(columns)
-                .all(|(a, b)| self.same(Space::Column, a, b))
+            .any(|constraint| constraint.is_unique(self.engine, name))
     }
 }
 
@@ -372,10 +313,6 @@ fn shares<M>(
     }
 }
 
-fn borrowed(names: &[String]) -> Vec<&str> {
-    names.iter().map(String::as_str).collect()
-}
-
 fn key_text(
     engine: Engine,
     index: &Index,
@@ -390,10 +327,10 @@ fn database_index(index: &Index, text: IndexKeyText) -> DatabaseIndex {
         .parts
         .into_iter()
         .map(|part| {
-            if part.expression {
-                DatabaseIndexPart::Expression(part.text)
-            } else {
+            if part.kind == IndexKeyPartKind::Column {
                 DatabaseIndexPart::Column(part.text)
+            } else {
+                DatabaseIndexPart::Expression(part.text)
             }
         })
         .collect();

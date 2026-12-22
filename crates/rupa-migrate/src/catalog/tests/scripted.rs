@@ -1,3 +1,4 @@
+use super::plans::planless;
 use super::*;
 
 /// A scripted migration as rupa-build generates it: metadata without
@@ -97,13 +98,9 @@ fn an_entry_reports_whether_its_body_is_checksummed() {
     ];
     let catalog =
         Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
-    let planned = [Planned(Fixture::new(
-        Box::leak(Box::new(Metadata {
-            inputs: &[],
-            ..*metadata("1", "")
-        })),
-        || Plan::new().sql("SELECT 1"),
-    ))];
+    let planned = [Planned(Fixture::new(planless(), || {
+        Plan::new().sql("SELECT 1")
+    }))];
     let planned =
         Catalog::new("primary", VersionScheme::Numbered, &planned).expect("valid catalog");
 

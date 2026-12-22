@@ -25,8 +25,8 @@ pub(crate) struct Context<M> {
     pub(super) types: Vec<TypeState<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
-    /// The names the steps used that no earlier step created, since the
-    /// caller last took them.
+    /// The names the steps used that no earlier step created, each once,
+    /// since the caller last took them.
     pub(crate) unknown: Vec<SchemaObject>,
 }
 
@@ -191,6 +191,12 @@ impl<M: Clone> Context<M> {
         })
     }
 
+    /// How `by` ends something of mark `made` along with what it drops;
+    /// `None` if that may not have been part of it.
+    pub(super) fn dropped_along(&self, by: &M, made: &Made<M>) -> Option<End<M>> {
+        self.end(by, None).filter(|_| made.certain(self.epoch))
+    }
+
     /// Whether `a` and `b` are one name of `space`.
     pub(super) fn same(&self, space: Space, a: &str, b: &str) -> bool {
         names::same(self.engine, space, a, b)
@@ -278,7 +284,11 @@ impl<M: Clone> Context<M> {
             }),
             _ => {
                 if surprising {
-                    self.unknown.push(self.object(scope, name));
+                    let object = self.object(scope, name);
+
+                    if !self.unknown.contains(&object) {
+                        self.unknown.push(object);
+                    }
                 }
 
                 Ok(None)

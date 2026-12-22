@@ -100,7 +100,7 @@ impl<M: Clone> super::Context<M> {
 
         for index in &dropped.indexes {
             if let Some((scope, name)) = self.index_scope(table, None, &index.index.name) {
-                self.bury(scope, name, self.end(by, None));
+                self.bury(scope, name, self.dropped_along(by, &index.made));
             }
         }
 
@@ -127,6 +127,12 @@ impl<M: Clone> super::Context<M> {
             renamed,
         )?;
 
+        for key in self.tables.iter_mut().flat_map(|t| &mut t.foreign_keys) {
+            if references(engine, key, table) {
+                to.clone_into(&mut key.table);
+            }
+        }
+
         let Some(at) = at else {
             if let Some(other) = existing {
                 self.tables.remove(other);
@@ -136,12 +142,6 @@ impl<M: Clone> super::Context<M> {
 
             return Ok(());
         };
-
-        for key in self.tables.iter_mut().flat_map(|t| &mut t.foreign_keys) {
-            if references(engine, key, table) {
-                to.clone_into(&mut key.table);
-            }
-        }
 
         if engine == Engine::MySql {
             for key in &mut self.tables[at].foreign_keys {

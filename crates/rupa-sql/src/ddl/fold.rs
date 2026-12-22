@@ -31,8 +31,19 @@ pub struct IndexKeyText {
 pub struct IndexKeyPart {
     /// The column's name, or the expression as rupa writes it.
     pub text: String,
-    /// Whether the part is an expression.
-    pub expression: bool,
+    /// What the text is.
+    pub kind: IndexKeyPartKind,
+}
+
+/// What one part of an index key is. Not public API.
+#[doc(hidden)]
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexKeyPartKind {
+    /// A column.
+    Column,
+    /// An expression.
+    Expression,
 }
 
 /// The type `column` is declared with on `dialect`, as `CREATE TABLE` writes
@@ -65,7 +76,7 @@ pub fn index_key_text(
 
                 IndexKeyPart {
                     text: names.current(column.name).to_owned(),
-                    expression: false,
+                    kind: IndexKeyPartKind::Column,
                 }
             }
             IndexPart::Expr(part) => {
@@ -77,11 +88,11 @@ pub fn index_key_text(
                 match column {
                     Some(column) if ddl.bare_column(&part.expr.node, 0) => IndexKeyPart {
                         text: names.current(column).to_owned(),
-                        expression: false,
+                        kind: IndexKeyPartKind::Column,
                     },
                     _ => IndexKeyPart {
                         text,
-                        expression: true,
+                        kind: IndexKeyPartKind::Expression,
                     },
                 }
             }

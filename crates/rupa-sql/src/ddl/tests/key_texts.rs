@@ -43,25 +43,36 @@ fn index() -> Index {
 
 #[test]
 fn a_key_and_its_condition_follow_renames_under_the_names_they_were_written_with() {
+    use IndexKeyPartKind::{Column, Expression};
+
     let swapped = [("id", "title"), ("title", "id"), ("body", "the \"text\"")];
     let written = index_key_text(&index(), &[], &Postgres).expect("a key");
     let renamed = index_key_text(&index(), &swapped, &Postgres).expect("a renamed key");
     let texts = |key: &IndexKeyText| {
         key.parts
             .iter()
-            .map(|part| (part.text.clone(), part.expression))
+            .map(|part| (part.text.clone(), part.kind))
             .collect::<Vec<_>>()
     };
-    let parts = |parts: [(&str, bool); 3]| parts.map(|(text, own)| (text.to_owned(), own));
+    let parts =
+        |parts: [(&str, IndexKeyPartKind); 3]| parts.map(|(text, kind)| (text.to_owned(), kind));
 
     assert_eq!(
         texts(&written),
-        parts([("title", false), ("id", false), (r#""id" > "title""#, true)])
+        parts([
+            ("title", Column),
+            ("id", Column),
+            (r#""id" > "title""#, Expression)
+        ])
     );
     assert_eq!(written.predicate.as_deref(), Some(r#""body" IS NOT NULL"#));
     assert_eq!(
         texts(&renamed),
-        parts([("id", false), ("title", false), (r#""title" > "id""#, true)])
+        parts([
+            ("id", Column),
+            ("title", Column),
+            (r#""title" > "id""#, Expression)
+        ])
     );
     assert_eq!(
         renamed.predicate.as_deref(),

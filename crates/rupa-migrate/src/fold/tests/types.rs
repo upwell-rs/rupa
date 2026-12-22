@@ -208,15 +208,15 @@ fn a_label_or_field_no_step_made_is_refused() {
 }
 
 #[test]
-fn type_steps_leave_no_types_outside_postgres() {
-    for engine in [Engine::MySql, Engine::Sqlite] {
-        let schema = fold(
-            engine,
-            &[Plan::new()
-                .create_type(&POINT)
-                .drop_type(POINT_REF, TypeKind::Composite)],
-        );
+fn type_steps_change_nothing_outside_postgres() {
+    let dropped = || Plan::new().drop_type(STATUS_REF, TypeKind::Enum);
 
-        assert_eq!(schema.types, [], "{engine:?}");
+    for engine in [Engine::MySql, Engine::Sqlite] {
+        for plans in [vec![typed()], vec![typed(), dropped()]] {
+            let schema = fold(engine, &plans);
+
+            assert_eq!(schema.types, [], "{engine:?}");
+            assert_eq!(columns(&schema, "orders"), ["status"], "{engine:?}");
+        }
     }
 }

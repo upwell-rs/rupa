@@ -131,6 +131,13 @@ impl<M: Clone> super::Context<M> {
             renamed,
         )?;
 
+        for column in self.columns_mut() {
+            if let Some(used) = column.uses.as_mut().filter(|used| used.is(ty)) {
+                to.clone_into(&mut used.name);
+                retype(&mut column.column, used);
+            }
+        }
+
         let Some(at) = at else {
             if let Some(other) = existing {
                 self.types.remove(other);
@@ -140,13 +147,6 @@ impl<M: Clone> super::Context<M> {
 
             return Ok(());
         };
-
-        for column in self.columns_mut() {
-            if let Some(used) = column.uses.as_mut().filter(|used| used.is(ty)) {
-                to.clone_into(&mut used.name);
-                retype(&mut column.column, used);
-            }
-        }
 
         to.clone_into(&mut self.types[at].name);
 
@@ -190,17 +190,17 @@ impl<M: Clone> super::Context<M> {
                 .map(|column| column.column.name.clone())
         };
         let column = self.tables.iter().find_map(|table| {
-            Some(SchemaObject::Column {
+            user(&table.columns).map(|column| SchemaObject::Column {
                 table: table.name.clone(),
-                column: user(&table.columns)?,
+                column,
             })
         });
 
         column.or_else(|| {
             self.types.iter().find_map(|other| match &other.body {
-                TypeBody::Composite(fields) => Some(SchemaObject::Attribute {
+                TypeBody::Composite(fields) => user(fields).map(|name| SchemaObject::Attribute {
                     ty: other.name.clone(),
-                    name: user(fields)?,
+                    name,
                 }),
                 TypeBody::Enum(_) => None,
             })

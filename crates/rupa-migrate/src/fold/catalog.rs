@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 
 use super::{Context, FoldError, Mode, PlanSource, SchemaObject};
 use crate::catalog::CatalogEntry;
-use crate::{Catalog, Engine, Plan, Reversal, Version, Warning};
+use crate::{Catalog, Engine, Reversal, Warning};
 
 /// The names each plan used that nothing made, over every way a target can
-/// come to it. Keyed by version, entry and whether it is the down plan.
-type Unknowns = BTreeMap<(Version, usize, bool), Tally>;
+/// come to it. Keyed by entry, since a snapshot shares its version with an
+/// incremental, and plan.
+type Unknowns = BTreeMap<(usize, PlanSource), Tally>;
 
 /// The names one plan used that nothing made.
 #[derive(Debug, Default)]
@@ -61,8 +62,11 @@ impl<M> Catalog<'_, M> {
                 .copied()
                 .filter(|entry| Some(entry.version) > covered),
         ) {
-            for down in [false, true] {
-                let Some(tally) = unknowns.remove(&(entry.version, entry.index, down)) else {
+            for source in [
+                PlanSource::Up(entry.version),
+                PlanSource::Down(entry.version),
+            ] {
+                let Some(tally) = unknowns.remove(&(entry.index, source)) else {
                     continue;
                 };
 
@@ -98,7 +102,7 @@ fn walk(
     let mut folded = Ok(());
 
     for (index, entry) in run.iter().enumerate() {
-        let up = fold(&mut forward, entry, entry.plan.as_ref(), false, unknowns);
+        let up = fold(&mut forward, entry, PlanSource::Up(entry.version), unknowns);
 
         if up.is_err() {
             return folded.and(up);
@@ -121,26 +125,29 @@ fn back(
     run.iter()
         .rev()
         .take_while(|entry| entry.reversal != Reversal::Irreversible)
-        .try_for_each(|entry| fold(&mut context, entry, entry.down(), true, unknowns))
+        .try_for_each(|entry| {
+            fold(
+                &mut context,
+                entry,
+                PlanSource::Down(entry.version),
+                unknowns,
+            )
+        })
 }
 
-/// Folds one body of `entry`, its `plan` if it has one, and counts the
-/// names it used that no migration made.
+/// Folds the plan of `entry` that `source` names, if that body is one, and
+/// counts the names it used that no migration made.
 fn fold(
     context: &mut Context<PlanSource>,
     entry: &CatalogEntry,
-    plan: Option<&Plan>,
-    down: bool,
+    source: PlanSource,
     unknowns: &mut Unknowns,
 ) -> Result<(), FoldError<PlanSource>> {
-    let source = if down {
-        PlanSource::Down(entry.version)
-    } else {
-        PlanSource::Up(entry.version)
+    let plan = match source {
+        PlanSource::Up(_) => entry.plan.as_ref(),
+        PlanSource::Down(_) => entry.down(),
     };
-    let tally = unknowns
-        .entry((entry.version, entry.index, down))
-        .or_default();
+    let tally = unknowns.entry((entry.index, source)).or_default();
     let folded = match plan {
         Some(plan) => context.plan(&source, plan),
         None => {
@@ -153,14 +160,10 @@ fn fold(
 
     tally.runs += 1;
 
-    for (position, object) in used.iter().enumerate() {
-        if used[..position].contains(object) {
-            continue;
-        }
-
-        match tally.names.iter_mut().find(|(known, _)| known == object) {
+    for object in used {
+        match tally.names.iter_mut().find(|(known, _)| *known == object) {
             Some((_, runs)) => *runs += 1,
-            None => tally.names.push((object.clone(), 1)),
+            None => tally.names.push((object, 1)),
         }
     }
 
