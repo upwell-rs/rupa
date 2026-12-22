@@ -3,6 +3,7 @@
 use sqlparser::tokenizer::Token;
 
 use crate::DatabaseReferentialAction;
+use crate::fold::parts::KeyKind;
 use crate::fold::sql::change::{NewKey, References, Rule, Timing};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 
@@ -91,7 +92,11 @@ impl Cursor<'_> {
             if !self.is(&["USING", "INDEX", "TABLESPACE"]) && self.eat(&["USING", "INDEX"]) {
                 key.rule = Rule::Index {
                     name: self.ident()?,
-                    primary: key.rule == Rule::Primary,
+                    kind: if key.rule == Rule::Primary {
+                        KeyKind::Primary
+                    } else {
+                        KeyKind::Unique
+                    },
                 };
             } else if self.peek() == Some(&Token::LParen) {
                 key.columns = self.idents()?;

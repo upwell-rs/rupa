@@ -1,13 +1,13 @@
 //! Keys and checks that SQL adds and renames.
 
-use crate::fold::generated::borrowed;
+use crate::fold::generated::{NamedBy, borrowed};
 use crate::fold::index::{IndexState, Source};
 use crate::fold::names::{self, Name, Space};
 use crate::fold::parts::{ConstraintState, KeyKind};
 use crate::fold::sql::change::{NewKey, NewPart, References, Rule};
 use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind};
-use crate::{DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart, Engine};
+use crate::{DatabaseForeignKey, DatabaseIndex, Engine};
 
 impl<M: Clone> Context<M> {
     /// Adds the keys of one statement to the table `at`, in the order
@@ -91,28 +91,32 @@ impl<M: Clone> Context<M> {
             })
         });
 
-        self.sql_constraint(by, at, key, name, (KeyKind::Check, columns))
+        self.sql_constraint(
+            by,
+            at,
+            Added {
+                named: NamedBy::of(key.name.as_deref()),
+                name,
+                kind: KeyKind::Check,
+                columns,
+                included: key.included.clone(),
+            },
+        )
     }
 
-    /// Adds a constraint named `name`, which `key` may have left to the
-    /// engine.
-    fn sql_constraint(
-        &mut self,
-        by: &M,
-        at: usize,
-        key: &NewKey,
-        name: Option<String>,
-        (kind, columns): (KeyKind, Vec<String>),
-    ) -> Result<(), FoldErrorKind<M>> {
+    /// Adds the constraint `added`.
+    fn sql_constraint(&mut self, by: &M, at: usize, added: Added) -> Result<(), FoldErrorKind<M>> {
         let state = ConstraintState {
-            made: self.named(by, at, key.name.is_some()),
-            name,
-            kind,
-            columns,
-            included: key.included.clone(),
+            made: self.named(by, at, added.named),
+            name: added.name,
+            kind: added.kind,
+            columns: added.columns,
+            included: added.included,
         };
 
-        if let Some(name) = &key.name {
+        if added.named == NamedBy::Statement
+            && let Some(name) = &state.name
+        {
             self.fresh_constraint(at, name, &state)?;
         }
 
@@ -132,9 +136,7 @@ impl<M: Clone> Context<M> {
                 self.require(at, &key.columns)?;
 
                 if key.name.is_some() {
-                    let columns = (KeyKind::Primary, key.columns.clone());
-
-                    self.sql_constraint(by, at, &key, key.name.clone(), columns)
+                    self.sql_constraint(by, at, Added::written(KeyKind::Primary, key))
                 } else {
                     self.primary_key(by, at, None, key.columns, key.included);
 
@@ -142,9 +144,7 @@ impl<M: Clone> Context<M> {
                 }
             }
             Rule::Unique if key.name.is_some() => {
-                let columns = (KeyKind::Unique, key.columns.clone());
-
-                self.sql_constraint(by, at, &key, key.name.clone(), columns)
+                self.sql_constraint(by, at, Added::written(KeyKind::Unique, key))
             }
             Rule::Unique => {
                 self.unnamed_unique(by, at, key.columns, key.included);
@@ -152,9 +152,9 @@ impl<M: Clone> Context<M> {
                 Ok(())
             }
             Rule::Exclusion { parts, predicate } => {
-                self.sql_exclusion(by, at, &key, parts, predicate.as_deref())
+                self.sql_exclusion(by, at, key.name, key.included, parts, predicate.as_deref())
             }
-            Rule::Index { name, primary } => self.key_of_index(by, at, &key, name, *primary),
+            Rule::Index { name, kind } => self.key_of_index(by, at, key.name, name, *kind),
             Rule::Check(_) | Rule::Foreign(_) | Rule::NotNull => Ok(()),
         }
     }
@@ -163,33 +163,36 @@ impl<M: Clone> Context<M> {
         &mut self,
         by: &M,
         at: usize,
-        key: &NewKey,
+        given: Option<String>,
+        included: Vec<String>,
         parts: &[NewPart],
         predicate: Option<&str>,
     ) -> Result<(), FoldErrorKind<M>> {
-        let name = key.name.clone().unwrap_or_else(|| {
+        let named = NamedBy::of(given.as_deref());
+        let name = given.unwrap_or_else(|| {
             names::postgres(
                 &self.tables[at].name,
-                Some(&labels(parts, &key.included)),
+                Some(&labels(parts, &included)),
                 "excl",
                 |name| self.index_name_taken(at, name),
             )
         });
         let columns = parts
             .iter()
-            .filter_map(|part| match &part.part {
-                DatabaseIndexPart::Column(column) => Some(column.clone()),
-                _ => None,
-            })
+            .filter_map(|part| part.part.column().map(str::to_owned))
             .collect();
-        let made = self.named(by, at, key.name.is_some());
+        let made = self.named(by, at, named);
 
         self.sql_constraint(
             by,
             at,
-            key,
-            Some(name.clone()),
-            (KeyKind::Exclusion, columns),
+            Added {
+                named,
+                name: Some(name.clone()),
+                kind: KeyKind::Exclusion,
+                columns,
+                included: included.clone(),
+            },
         )?;
         self.tables[at].indexes.push(IndexState {
             made,
@@ -197,9 +200,7 @@ impl<M: Clone> Context<M> {
                 predicate: predicate.map(str::to_owned),
                 ..DatabaseIndex::new(name, parts.iter().map(|part| part.part.clone()).collect())
             },
-            source: Source::Read {
-                included: key.included.clone(),
-            },
+            source: Source::Read { included },
         });
 
         Ok(())
@@ -210,15 +211,14 @@ impl<M: Clone> Context<M> {
         &mut self,
         by: &M,
         at: usize,
-        key: &NewKey,
+        given: Option<String>,
         index: &str,
-        primary: bool,
+        kind: KeyKind,
     ) -> Result<(), FoldErrorKind<M>> {
-        let engine = self.engine;
         let found = self.tables[at]
             .indexes
             .iter()
-            .position(|own| names::same(engine, Space::Index, &own.index.name, index));
+            .position(|own| own.is(self.engine, index));
         let schema = self.tables[at].schema.clone();
         let name = Name {
             space: Space::Index,
@@ -236,30 +236,30 @@ impl<M: Clone> Context<M> {
             .into_iter()
             .map(str::to_owned)
             .collect();
-        let kind = if primary {
-            KeyKind::Primary
-        } else {
-            KeyKind::Unique
-        };
-
-        if primary {
+        if kind == KeyKind::Primary {
             self.require(at, &columns)?;
         }
 
-        if let Some(to) = key.name.as_deref().filter(|to| *to != index) {
+        if let Some(to) = given.as_deref().filter(|to| *to != index) {
             self.bury(Scope::Database, name, self.end(by, Some(to)));
         }
 
-        let named = NewKey {
-            name: Some(key.name.clone().unwrap_or_else(|| index.to_owned())),
-            included: match owned.source {
-                Source::Read { included } => included,
-                _ => Vec::new(),
-            },
-            ..key.clone()
+        let included = match owned.source {
+            Source::Read { included } => included,
+            _ => Vec::new(),
         };
 
-        self.sql_constraint(by, at, &named, named.name.clone(), (kind, columns))
+        self.sql_constraint(
+            by,
+            at,
+            Added {
+                named: NamedBy::Statement,
+                name: Some(given.unwrap_or_else(|| index.to_owned())),
+                kind,
+                columns,
+                included,
+            },
+        )
     }
 
     fn sql_foreign_key(
@@ -307,6 +307,30 @@ impl<M: Clone> Context<M> {
         let table = self.canonical(references.table.table());
 
         self.referenced(table, &borrowed(&references.columns))
+    }
+}
+
+/// A constraint SQL adds.
+struct Added {
+    /// Who gave it its name.
+    named: NamedBy,
+    /// `None` for a check the engine leaves without one.
+    name: Option<String>,
+    kind: KeyKind,
+    columns: Vec<String>,
+    included: Vec<String>,
+}
+
+impl Added {
+    /// The constraint of `kind` over the columns of `key`.
+    fn written(kind: KeyKind, key: NewKey) -> Self {
+        Self {
+            named: NamedBy::of(key.name.as_deref()),
+            name: key.name,
+            kind,
+            columns: key.columns,
+            included: key.included,
+        }
     }
 }
 

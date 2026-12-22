@@ -4,8 +4,10 @@ use std::ops::Range;
 
 use sqlparser::tokenizer::Token;
 
+use crate::fold::sql::asides::TEMPORARY;
 use crate::fold::sql::change::{Aside, Change, NewName, Rename};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::types::Drops;
 
 /// The functions a migration's queries call that change no schema.
 const HARMLESS: [&str; 38] = [
@@ -102,7 +104,7 @@ impl Cursor<'_> {
             }
         }
 
-        Ok(if self.cascade() {
+        Ok(if self.cascade() == Drops::Cascade {
             Change::DropNamed(names)
         } else {
             Change::Nothing
@@ -142,7 +144,7 @@ impl Cursor<'_> {
     pub(super) fn drop_schema(self) -> Read<Change> {
         let drop = self.drop()?;
 
-        Ok(if drop.cascade {
+        Ok(if drop.drops == Drops::Cascade {
             Change::Schemas(drop.names.into_iter().map(|name| name.name).collect())
         } else {
             Change::Nothing
@@ -250,7 +252,7 @@ impl Cursor<'_> {
         let catalog = target.name.starts_with("pg_")
             || target
                 .schema
-                .is_some_and(|schema| schema.starts_with("pg_") && schema != "pg_temp");
+                .is_some_and(|schema| schema.starts_with("pg_") && schema != TEMPORARY);
 
         if catalog {
             Err(Unread)

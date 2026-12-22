@@ -1,6 +1,7 @@
 //! Indexes that SQL creates, renames and drops.
 
 use super::keys::labels;
+use crate::fold::generated::NamedBy;
 use crate::fold::index::{IndexState, Source};
 use crate::fold::names::{self, Name, Qualified, Space};
 use crate::fold::sql::change::{Aside, Drop, NewIndex, NewName, Rename};
@@ -28,7 +29,7 @@ impl<M: Clone> Context<M> {
 
             return Ok(());
         };
-        let given = new.name.is_some();
+        let given = NamedBy::of(new.name.as_deref());
         let named = match &new.name {
             Some(name) => name.clone(),
             None => self.index_label(at, new),
@@ -36,10 +37,7 @@ impl<M: Clone> Context<M> {
         let columns: Vec<&str> = new
             .parts
             .iter()
-            .map_while(|part| match &part.part {
-                DatabaseIndexPart::Column(column) => Some(column.as_str()),
-                _ => None,
-            })
+            .map_while(|part| part.part.column())
             .collect();
         let Some((scope, name)) = self.index_scope(table, Some(at), &named) else {
             return Ok(());
@@ -80,7 +78,7 @@ impl<M: Clone> Context<M> {
                 unique: new.unique,
                 predicate: new.predicate.clone(),
                 ..DatabaseIndex::new(
-                    named.clone(),
+                    named,
                     new.parts.iter().map(|part| part.part.clone()).collect(),
                 )
             },
@@ -108,9 +106,7 @@ impl<M: Clone> Context<M> {
         let label = labels(&new.parts, &new.included);
 
         if self.engine != Engine::Postgres {
-            return names::mysql_index(&label, |name| {
-                self.has_index(&self.tables[at], name) || self.has_unique(&self.tables[at], name)
-            });
+            return names::mysql_index(&label, |name| self.index_taken(&self.tables[at], name));
         }
 
         names::postgres(&self.tables[at].name, Some(&label), "idx", |name| {

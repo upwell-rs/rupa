@@ -6,13 +6,14 @@ use sqlparser::tokenizer::Token;
 use crate::fold::names::{self, Qualified};
 use crate::fold::sql::change::{Drop, NewName};
 use crate::fold::sql::cursor::{Cursor, Read, Unread, qualified};
+use crate::fold::types::Drops;
 
 impl Cursor<'_> {
     pub(super) fn ident(&mut self) -> Read<String> {
         let Token::Word(word) = self.next()? else {
             return Err(Unread);
         };
-        let name = match word.quote_style {
+        let mut name = match word.quote_style {
             Some('"') => word.value.clone(),
             None => word.value.to_ascii_lowercase(),
             Some(_) => return Err(Unread),
@@ -22,16 +23,25 @@ impl Cursor<'_> {
             return Err(Unread);
         }
 
-        Ok(names::postgres_cut(&name).to_owned())
+        name.truncate(names::postgres_cut(&name).len());
+
+        Ok(name)
     }
 
-    /// A name, after its schema if it has one, and that after the database.
-    pub(super) fn name(&mut self) -> Read<Qualified> {
+    /// The parts of a name, which periods separate.
+    pub(super) fn dotted(&mut self) -> Read<Vec<String>> {
         let mut parts = vec![self.ident()?];
 
         while self.eat_token(&Token::Period) {
             parts.push(self.ident()?);
         }
+
+        Ok(parts)
+    }
+
+    /// A name, after its schema if it has one, and that after the database.
+    pub(super) fn name(&mut self) -> Read<Qualified> {
+        let mut parts = self.dotted()?;
 
         if parts.len() > 3 {
             return Err(Unread);
@@ -67,24 +77,27 @@ impl Cursor<'_> {
             names.push(self.name()?);
         }
 
-        let cascade = self.cascade();
+        let drops = self.cascade();
 
         self.finish()?;
 
         Ok(Drop {
             names,
             if_exists,
-            cascade,
+            drops,
         })
     }
 
-    /// `CASCADE` or `RESTRICT`, if one comes next: whether it is the first.
-    pub(super) fn cascade(&mut self) -> bool {
-        let cascade = self.eat(&["CASCADE"]);
+    /// What a drop does to what depends on it, as `CASCADE` or `RESTRICT`
+    /// says if one comes next.
+    pub(super) fn cascade(&mut self) -> Drops {
+        if self.eat(&["CASCADE"]) {
+            return Drops::Cascade;
+        }
 
         self.eat(&["RESTRICT"]);
 
-        cascade
+        Drops::Alone
     }
 
     /// `RENAME TO name` or `SET SCHEMA name`, if one comes next.

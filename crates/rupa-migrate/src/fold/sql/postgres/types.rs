@@ -2,8 +2,9 @@
 
 use sqlparser::tokenizer::Token;
 
+use crate::fold::names::Qualified;
 use crate::fold::sql::change::{
-    Change, FieldEdit, NewBody, NewColumn, NewPlace, NewType, TypeEdit,
+    Change, FieldEdit, NOT_NULL, NewBody, NewColumn, NewPlace, NewType, TypeEdit,
 };
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 
@@ -59,15 +60,21 @@ impl Cursor<'_> {
         }))
     }
 
+    /// The name of a type or domain to alter, and its new one if that is
+    /// what changes.
+    fn renamed_type(&mut self) -> Read<(Qualified, Option<TypeEdit>)> {
+        let name = self.name()?;
+        let rename = self.new_name()?.map(TypeEdit::Rename);
+
+        Ok((name, rename))
+    }
+
     /// What follows `ALTER TYPE`.
     pub(super) fn alter_type(mut self) -> Read<Change> {
-        let name = self.name()?;
+        let (name, rename) = self.renamed_type()?;
 
-        if let Some(to) = self.new_name()? {
-            return Ok(Change::AlterType {
-                name,
-                change: TypeEdit::Rename(to),
-            });
+        if let Some(change) = rename {
+            return Ok(Change::AlterType { name, change });
         }
 
         if self.is(&["OWNER", "TO"]) || self.is(&["SET"]) {
@@ -161,13 +168,10 @@ impl Cursor<'_> {
     /// What follows `ALTER DOMAIN`. The constraints of a domain aren't part
     /// of the schema, apart from `NOT NULL`, which can be one of them.
     pub(super) fn alter_domain(mut self) -> Read<Change> {
-        let name = self.name()?;
+        let (name, rename) = self.renamed_type()?;
 
-        if let Some(to) = self.new_name()? {
-            return Ok(Change::AlterType {
-                name,
-                change: TypeEdit::Rename(to),
-            });
+        if let Some(change) = rename {
+            return Ok(Change::AlterType { name, change });
         }
 
         if self.is(&["OWNER", "TO"]) || self.is(&["VALIDATE"]) || self.is(&["RENAME", "CONSTRAINT"])
@@ -178,7 +182,7 @@ impl Cursor<'_> {
         if self.eat(&["DROP", "CONSTRAINT"]) {
             self.eat(&["IF", "EXISTS"]);
 
-            return if self.ident()?.contains("not_null") {
+            return if self.ident()?.contains(NOT_NULL) {
                 Err(Unread)
             } else {
                 Ok(Change::Nothing)

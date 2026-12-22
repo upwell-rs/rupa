@@ -1,5 +1,6 @@
 //! Which statement comes, by its leading keywords.
 
+use super::indexes::Uniqueness;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::statement::Statement;
@@ -139,7 +140,7 @@ impl Cursor<'_> {
         let replaced = self.eat(&["OR", "REPLACE"]);
 
         if self.eat(&["UNIQUE", "INDEX"]) {
-            return self.create_index(true);
+            return self.create_index(Uniqueness::Unique);
         }
 
         self.eat_any(&["GLOBAL", "LOCAL"]);
@@ -153,7 +154,7 @@ impl Cursor<'_> {
         }
 
         if self.eat(&["INDEX"]) {
-            return self.create_index(false);
+            return self.create_index(Uniqueness::Plain);
         }
 
         if self.eat(&["TYPE"]) {
@@ -178,14 +179,7 @@ impl Cursor<'_> {
 
         self.eat_any(&["CONSTRAINT", "TRUSTED", "PROCEDURAL"]);
 
-        if self.is(&["FOREIGN", "TABLE"]) {
-            return Err(Unread);
-        }
-
-        let known = self.is_any(&OTHER_KINDS)
-            || self.is_any(&NAMED_KINDS)
-            || self.is_any(&OPERATOR_KINDS)
-            || self.is(&["EXTENSION"]);
+        let known = self.is_other_kind()? || self.is(&["EXTENSION"]);
 
         if known || (replaced && self.is(&["LANGUAGE"])) {
             Ok(Change::Nothing)
@@ -280,17 +274,20 @@ impl Cursor<'_> {
         self.other()
     }
 
-    /// What follows `ALTER` or `DROP` for the rest of what a schema doesn't
-    /// hold.
-    fn other(self) -> Read<Change> {
+    /// Whether a kind of thing that a schema doesn't hold comes next. A
+    /// foreign table is a table, which isn't read.
+    fn is_other_kind(&self) -> Read<bool> {
         if self.is(&["FOREIGN", "TABLE"]) {
             return Err(Unread);
         }
 
-        let known = self.is_any(&OTHER_KINDS)
-            || self.is_any(&NAMED_KINDS)
-            || self.is_any(&OPERATOR_KINDS)
-            || self.is_any(&["PROCEDURAL"]);
+        Ok(self.is_any(&OTHER_KINDS) || self.is_any(&NAMED_KINDS) || self.is_any(&OPERATOR_KINDS))
+    }
+
+    /// What follows `ALTER` or `DROP` for the rest of what a schema doesn't
+    /// hold.
+    fn other(self) -> Read<Change> {
+        let known = self.is_other_kind()? || self.is_any(&["PROCEDURAL"]);
 
         if known {
             Ok(Change::Nothing)

@@ -64,10 +64,20 @@ pub(super) enum Value {
     Planned,
     /// Nothing, though SQL made the column.
     Unsaid,
+    /// The next value of a sequence of the column's own, as of a `serial`
+    /// whose table is yet to name it.
+    Sequence,
     /// It is `NULL`, whatever the default of the column's domain is.
     Null,
     /// The expression of its default or of the generated column.
     Expression(String),
+}
+
+impl<M> ColumnState<M> {
+    /// The type the column is a value of, if it is of one with a name.
+    pub(super) fn own_type(&self) -> Option<&TypeUse> {
+        self.uses.as_ref().filter(|used| used.form == Form::One)
+    }
 }
 
 /// The type a column or field is of, or holds an array or a set of.

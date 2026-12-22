@@ -5,7 +5,7 @@ use rupa_sql::ddl::IndexKeyPartKind;
 
 use super::FoldErrorKind;
 use super::index::{IndexState, PlannedIndex, Source, database_index, key_text};
-use super::names::{self, Name, Space};
+use super::names::{Name, Space};
 use super::parts::{Made, TableState};
 use super::state::Scope;
 use crate::Engine;
@@ -150,7 +150,7 @@ impl<M: Clone> super::Context<M> {
             let index = table
                 .indexes
                 .iter()
-                .find(|index| self.same(Space::Index, &index.index.name, name.name))
+                .find(|index| index.is(self.engine, name.name))
                 .filter(|index| !replaced(index))
                 .map(|index| &index.made);
             let unique = table
@@ -175,9 +175,7 @@ impl<M: Clone> super::Context<M> {
             .collect();
 
         for (table, _) in self.tables.iter_mut().zip(shared).filter(|(_, s)| *s) {
-            table
-                .indexes
-                .retain(|index| !names::same(engine, Space::Index, &index.index.name, name.name));
+            table.indexes.retain(|index| !index.is(engine, name.name));
             table
                 .constraints
                 .retain(|c| engine == Engine::Sqlite || !c.is_index(engine, name.name));
@@ -203,7 +201,7 @@ impl<M: Clone> super::Context<M> {
         table
             .indexes
             .iter()
-            .any(|index| self.same(Space::Index, &index.index.name, name))
+            .any(|index| index.is(self.engine, name))
     }
 
     /// Whether `table` has a unique constraint named `name`.

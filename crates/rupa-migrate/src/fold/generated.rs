@@ -11,6 +11,25 @@ use crate::{
     DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart, DatabaseReferentialAction, Engine,
 };
 
+/// Who gives a key or index its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NamedBy {
+    /// What creates it.
+    Statement,
+    /// The engine, as nothing else does.
+    Engine,
+}
+
+impl NamedBy {
+    /// Who names what a step or statement calls `name`.
+    pub(super) const fn of(name: Option<&str>) -> Self {
+        match name {
+            Some(_) => Self::Statement,
+            None => Self::Engine,
+        }
+    }
+}
+
 impl<M: Clone> super::Context<M> {
     /// The primary key over `columns`. Only PostgreSQL gives it a name one
     /// can use, unless SQL gave it `name`.
@@ -22,7 +41,7 @@ impl<M: Clone> super::Context<M> {
         columns: Vec<String>,
         included: Vec<String>,
     ) {
-        let made = self.named(by, at, name.is_some());
+        let made = self.named(by, at, NamedBy::of(name.as_deref()));
         let name = name.or_else(|| {
             (self.engine == Engine::Postgres).then(|| {
                 names::postgres(&self.tables[at].name, None, "pkey", |name| {
@@ -64,7 +83,7 @@ impl<M: Clone> super::Context<M> {
             }),
             Engine::Sqlite => None,
         };
-        let made = self.named(by, at, false);
+        let made = self.named(by, at, NamedBy::Engine);
 
         self.push_constraint(
             at,
@@ -82,7 +101,7 @@ impl<M: Clone> super::Context<M> {
     /// it has none, and on MySQL the index it makes for the key unless one
     /// leads with its columns.
     pub(super) fn foreign_key(&mut self, by: &M, at: usize, key: DatabaseForeignKey) {
-        let made = self.named(by, at, key.name.is_some());
+        let made = self.named(by, at, NamedBy::of(key.name.as_deref()));
         let state = &self.tables[at];
         let columns = borrowed(&key.columns);
         let generated = || match self.engine {
@@ -105,7 +124,7 @@ impl<M: Clone> super::Context<M> {
             .first()
             .filter(|_| self.engine == Engine::MySql && !self.leads(at, &columns))
             .map(|first| names::mysql_index(first, |name| self.index_taken(state, name)));
-        let name = key.name.clone().or_else(generated);
+        let name = key.name.or_else(generated);
         let state = &mut self.tables[at];
 
         if let Some(index) = index {
@@ -129,10 +148,10 @@ impl<M: Clone> super::Context<M> {
     /// `by`'s mark on a key of the table `at`. When checking, the name of one
     /// the engine names depends on what the migrations don't tell of, so it
     /// isn't certain, and it may be one that is gone.
-    pub(super) fn named(&mut self, by: &M, at: usize, given: bool) -> Made<M> {
+    pub(super) fn named(&mut self, by: &M, at: usize, named: NamedBy) -> Made<M> {
         let mut made = self.made(by);
 
-        if self.mode == Mode::Check && !given {
+        if self.mode == Mode::Check && named == NamedBy::Engine {
             made.doubt();
             self.tables[at]
                 .graves
@@ -172,7 +191,7 @@ impl<M: Clone> super::Context<M> {
     }
 
     /// Whether an index or key of `table` is named `name`.
-    fn index_taken(&self, table: &TableState<M>, name: &str) -> bool {
+    pub(super) fn index_taken(&self, table: &TableState<M>, name: &str) -> bool {
         self.has_index(table, name) || self.has_unique(table, name)
     }
 
@@ -249,7 +268,7 @@ pub(super) fn planned_key<M: Clone>(
     key: &ForeignKey,
 ) -> DatabaseForeignKey {
     let references = key.references;
-    let table = context.canonical(references.table.into());
+    let table = context.table_name(references.table);
 
     DatabaseForeignKey {
         schema: table.schema.map(str::to_owned),

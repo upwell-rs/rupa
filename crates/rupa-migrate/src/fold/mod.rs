@@ -40,5 +40,9 @@ pub use refusal::SqlStatement;
 pub use sql::SyntaxError;
 
 use graves::Graves;
+#[cfg(feature = "schema")]
+use sql::Reader;
+#[cfg(not(feature = "schema"))]
+use unread::Reader;
 
 pub(crate) use state::{Context, Mode, Unknown};

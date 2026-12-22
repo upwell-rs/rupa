@@ -235,8 +235,10 @@ impl<M: Clone> Context<M> {
             }
         };
         let after = TypeUse {
+            ty: used.ty.clone(),
+            form: used.form,
+            written: used.written,
             labels,
-            ..used.clone()
         };
 
         if let Some(Written { column, ty }) = used.written.filter(|_| self.engine == Engine::MySql)

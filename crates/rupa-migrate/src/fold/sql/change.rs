@@ -1,8 +1,12 @@
 //! What one statement of SQL changes, whatever the engine that runs it.
 
 use super::super::names::Qualified;
-use super::super::parts::Value;
+use super::super::parts::{KeyKind, Value};
+use super::super::types::Drops;
 use crate::{DatabaseIndexPart, DatabaseReferentialAction, Supplied};
+
+/// What PostgreSQL calls a `NOT NULL` constraint without a name at its end.
+pub(super) const NOT_NULL: &str = "not_null";
 
 /// What a statement does to the schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +59,7 @@ pub(in crate::fold) enum Change {
 pub(in crate::fold) struct Drop {
     pub(super) names: Vec<Qualified>,
     pub(super) if_exists: bool,
-    pub(super) cascade: bool,
+    pub(super) drops: Drops,
 }
 
 /// A name to change.
@@ -151,7 +155,8 @@ pub(in crate::fold) enum Rule {
     /// The key of an index that exists.
     Index {
         name: String,
-        primary: bool,
+        /// Whether it is the primary key or a unique one.
+        kind: KeyKind,
     },
     /// `NOT NULL` as a constraint of the table.
     NotNull,
@@ -216,6 +221,7 @@ pub(in crate::fold) enum TableEdit {
     DropColumn {
         name: String,
         if_exists: bool,
+        drops: Drops,
     },
     RenameColumn {
         from: String,
@@ -229,7 +235,7 @@ pub(in crate::fold) enum TableEdit {
     DropConstraint {
         name: String,
         if_exists: bool,
-        cascade: bool,
+        drops: Drops,
     },
     RenameConstraint {
         from: String,

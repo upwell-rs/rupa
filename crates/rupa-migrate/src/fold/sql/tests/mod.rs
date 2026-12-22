@@ -5,6 +5,7 @@
 mod check;
 mod docs;
 mod names;
+mod redacted;
 mod refused;
 mod statements;
 

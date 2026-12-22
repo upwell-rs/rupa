@@ -6,10 +6,8 @@ use rupa_core::schema::TypeRef;
 use super::graves::{End, Graves};
 use super::names::{self, Name, Space};
 use super::parts::{Made, TableState, TypeState};
-#[cfg(feature = "schema")]
-use super::sql::Reader;
 use super::strays::Stray;
-use super::{FoldErrorKind, SchemaObject};
+use super::{FoldErrorKind, Reader, SchemaObject};
 use crate::Engine;
 
 /// The schema PostgreSQL creates unqualified names in unless told otherwise.
@@ -32,7 +30,10 @@ pub(crate) struct Context<M> {
     pub(super) strays: Vec<Stray<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
-    #[cfg(feature = "schema")]
+    #[cfg_attr(
+        not(feature = "schema"),
+        expect(dead_code, reason = "only reading SQL keeps anything in it")
+    )]
     pub(super) reader: Reader,
     /// What the steps used that no earlier step told of, each once, since
     /// the caller last took it.
@@ -85,7 +86,6 @@ impl<M: Clone> Context<M> {
             types: Vec::new(),
             strays: Vec::new(),
             graves: Graves::new(),
-            #[cfg(feature = "schema")]
             reader: Reader::new(),
             unknown: Vec::new(),
         }
@@ -188,17 +188,6 @@ impl<M: Clone> Context<M> {
             .columns
             .iter()
             .position(|state| self.same(Space::Column, &state.column.name, name))
-    }
-
-    /// Refuses `name` if a certain step dropped or renamed it.
-    #[cfg(feature = "schema")]
-    pub(super) fn not_gone(&self, name: Name<'_>) -> Result<(), FoldErrorKind<M>> {
-        match self.graves.find(self.engine, name).flatten() {
-            Some(end) if end.since == self.epoch && !self.aliased(name) => {
-                Err(end.refuse(self.object(Scope::Database, name)))
-            }
-            _ => Ok(()),
-        }
     }
 
     /// `found`, or else why a step can't use `name`: a certain step dropped

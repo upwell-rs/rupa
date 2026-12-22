@@ -1,11 +1,9 @@
 //! New names of constraints and indexes: a key and its index share theirs.
 
-use crate::fold::names::{self, Name, Space};
+use crate::fold::names::{Name, Space};
+use crate::fold::sql::change::NOT_NULL;
 use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind};
-
-/// What PostgreSQL calls a `NOT NULL` constraint without a name at its end.
-pub(super) const NOT_NULL: &str = "not_null";
 
 impl<M: Clone> Context<M> {
     /// Whether the table `at` has a constraint `name` that is known.
@@ -86,7 +84,7 @@ impl<M: Clone> Context<M> {
         };
 
         for index in &mut self.tables[at].indexes {
-            if names::same(engine, Space::Index, &index.index.name, from) {
+            if index.is(engine, from) {
                 to.clone_into(&mut index.index.name);
             }
         }
@@ -102,8 +100,7 @@ impl<M: Clone> Context<M> {
 
     fn indexed_table(&self, name: Name<'_>) -> Option<usize> {
         self.tables.iter().position(|table| {
-            table.schema.as_deref() == name.schema
-                && (self.has_index(table, name.name) || self.has_unique(table, name.name))
+            table.schema.as_deref() == name.schema && self.index_taken(table, name.name)
         })
     }
 

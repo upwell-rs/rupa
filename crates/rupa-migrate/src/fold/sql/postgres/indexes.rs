@@ -9,9 +9,16 @@ use crate::fold::sql::cursor::{Cursor, Read, Unread};
 /// What may follow the expression of a key part.
 const AFTER_PART: [&str; 5] = ["COLLATE", "ASC", "DESC", "NULLS", "WITH"];
 
+/// Whether an index to create is `UNIQUE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Uniqueness {
+    Unique,
+    Plain,
+}
+
 impl Cursor<'_> {
     /// What follows `CREATE [UNIQUE] INDEX`.
-    pub(super) fn create_index(mut self, unique: bool) -> Read<Change> {
+    pub(super) fn create_index(mut self, uniqueness: Uniqueness) -> Read<Change> {
         self.eat(&["CONCURRENTLY"]);
 
         let if_not_exists = self.eat(&["IF", "NOT", "EXISTS"]);
@@ -63,7 +70,7 @@ impl Cursor<'_> {
         Ok(Change::CreateIndex(NewIndex {
             name,
             table,
-            unique,
+            unique: uniqueness == Uniqueness::Unique,
             if_not_exists,
             parts,
             included,

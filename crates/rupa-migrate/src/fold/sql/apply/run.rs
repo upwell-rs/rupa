@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::Operation;
 use crate::fold::refusal::Refusal;
 use crate::fold::sql::change::Change;
+use crate::fold::sql::mask::Quoted;
 use crate::fold::sql::{Script, Scripts};
 use crate::fold::{Context, FoldError, FoldErrorKind, Mode, SqlStatement};
 
@@ -38,7 +39,7 @@ impl<M: Clone> Context<M> {
         self.each_change(sql, |context, change| context.change(by, change))
             .map_err(|refusal| FoldError {
                 migration: by.clone(),
-                step: 0,
+                step: None,
                 statement: refusal.statement,
                 kind: refusal.kind,
             })?;
@@ -109,11 +110,9 @@ impl<M: Clone> Context<M> {
         };
 
         for statement in statements {
-            if self.reader.opaque {
+            if !self.begin_step() {
                 break;
             }
-
-            self.doubt_hidden();
 
             let taken = match &statement.change {
                 Ok(change) => take(self, change),
@@ -121,12 +120,21 @@ impl<M: Clone> Context<M> {
                 Err(_) => self.unreadable(),
             };
 
-            taken.map_err(|kind| Refusal {
-                statement: Some(SqlStatement::new(
-                    statement.line,
-                    &sql[statement.range.clone()],
-                )),
-                kind: Box::new(kind),
+            taken.map_err(|kind| {
+                let quoted = match statement.change {
+                    Ok(_) => Quoted::Masked,
+                    Err(_) => Quoted::Cut,
+                };
+
+                Refusal {
+                    statement: Some(SqlStatement::new(
+                        sql,
+                        statement.line,
+                        statement.range.clone(),
+                        quoted,
+                    )),
+                    kind: Box::new(kind),
+                }
             })?;
         }
 

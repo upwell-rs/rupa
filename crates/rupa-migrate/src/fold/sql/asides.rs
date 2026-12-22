@@ -6,7 +6,7 @@ use super::change::Aside;
 use crate::Engine;
 
 /// The schema of a session's temporary tables.
-const TEMPORARY: &str = "pg_temp";
+pub(super) const TEMPORARY: &str = "pg_temp";
 
 /// Relations that aren't tables of the schema, by name.
 #[derive(Debug, Clone)]

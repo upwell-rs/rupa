@@ -3,11 +3,7 @@
 
 use std::collections::BTreeMap;
 
-#[cfg(feature = "schema")]
-use super::sql::Scripts;
-use super::{Context, FoldError, Mode, PlanSource, Unknown};
-#[cfg(feature = "schema")]
-use crate::Plan;
+use super::{Context, FoldError, PlanSource, Unknown};
 use crate::catalog::CatalogEntry;
 use crate::{Catalog, Engine, Reversal, Warning};
 
@@ -110,28 +106,6 @@ impl<M> Catalog<'_, M> {
         warnings.append(&mut found);
 
         folded
-    }
-}
-
-impl<M> Catalog<'_, M> {
-    /// The empty schema each way starts from. It has the catalog's SQL read
-    /// ahead, since a plan is folded many times.
-    #[cfg(feature = "schema")]
-    fn empty(&self, engine: Engine) -> Context<PlanSource> {
-        let operations = self
-            .incrementals()
-            .chain(self.snapshots())
-            .flat_map(|entry| [entry.plan.as_ref(), entry.down()])
-            .flatten()
-            .flat_map(Plan::operations);
-        let scripts = operations.filter_map(|operation| operation.sql_on(engine));
-
-        Context::new(engine, Mode::Check).reading(&Scripts::read(engine, scripts))
-    }
-
-    #[cfg(not(feature = "schema"))]
-    const fn empty(&self, engine: Engine) -> Context<PlanSource> {
-        Context::new(engine, Mode::Check)
     }
 }
 

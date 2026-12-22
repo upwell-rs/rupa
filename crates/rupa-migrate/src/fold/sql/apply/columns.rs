@@ -4,11 +4,12 @@ use crate::database::types::column_type;
 use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{ColumnState, Form, TypeBody, TypeUse, Value};
 use crate::fold::sql::change::{BaseType, ColumnEdit, DataType, NewColumn};
+use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind};
 use crate::{DatabaseColumn, DatabaseColumnType, Supplied};
 
 /// A type as the database reports it, and the one with a name it is.
-struct Resolved {
+pub(super) struct Resolved {
     declared: String,
     ty: DatabaseColumnType,
     uses: Option<TypeUse>,
@@ -36,37 +37,13 @@ impl<M: Clone> Context<M> {
         })
     }
 
-    /// Changes the column `state` as `edit` says.
-    pub(super) fn edited(
-        &self,
-        state: &mut ColumnState<M>,
-        edit: &ColumnEdit,
-    ) -> Result<(), FoldErrorKind<M>> {
+    /// The type `edit` gives a column, if it gives one, which is all of an
+    /// edit that can be refused.
+    pub(super) fn retyped(&self, edit: &ColumnEdit) -> Result<Option<Resolved>, FoldErrorKind<M>> {
         match edit {
-            ColumnEdit::Type(ty) => {
-                let Resolved { declared, ty, uses } = self.resolved(ty)?;
-
-                state.column.declared = declared;
-                state.column.ty = ty;
-                state.uses = uses;
-            }
-            ColumnEdit::Nullable(nullable) => state.column.nullable = *nullable,
-            ColumnEdit::Supplied(supplied, value) => {
-                state.column.supplied = *supplied;
-                state.column.nullable &= *supplied != Some(Supplied::Identity);
-                state.value = value.clone();
-            }
-            ColumnEdit::Unsupplied(kind) => {
-                let null = *kind == Supplied::Default && state.value == Value::Null;
-
-                if null || state.column.supplied == Some(*kind) {
-                    state.column.supplied = None;
-                    state.value = Value::Unsaid;
-                }
-            }
+            ColumnEdit::Type(ty) => self.resolved(ty).map(Some),
+            _ => Ok(None),
         }
-
-        Ok(())
     }
 
     /// `ty` as the database reports it. One no step made may be of an
@@ -102,8 +79,9 @@ impl<M: Clone> Context<M> {
                 .unwrap_or_default(),
         };
         let declared = format!("{}{arguments}{suffix}", uses.spelling());
-        let Qualified { schema, name } = uses.ty.clone();
         let mut ty_of = if known {
+            let Qualified { schema, name } = uses.ty.clone();
+
             DatabaseColumnType::Named { schema, name }
         } else {
             DatabaseColumnType::Unknown
@@ -122,6 +100,16 @@ impl<M: Clone> Context<M> {
             ty: ty_of,
             uses: Some(uses),
         })
+    }
+
+    /// Refuses `name` if a certain step dropped or renamed it.
+    fn not_gone(&self, name: Name<'_>) -> Result<(), FoldErrorKind<M>> {
+        match self.graves.find(self.engine, name).flatten() {
+            Some(end) if end.since == self.epoch && !self.aliased(name) => {
+                Err(end.refuse(self.object(Scope::Database, name)))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The columns of the table `at` that are computed from `column`, which
@@ -167,5 +155,37 @@ impl<M: Clone> Context<M> {
     /// The name of the column `name` within its table.
     pub(super) const fn column_name(name: &str) -> Name<'_> {
         Name::member(Space::Column, name)
+    }
+}
+
+/// Changes the column `state` as `edit` says, with the type
+/// [`retyped`](Context::retyped) found for it.
+pub(super) fn apply_edit<M>(
+    state: &mut ColumnState<M>,
+    edit: &ColumnEdit,
+    retyped: Option<Resolved>,
+) {
+    if let Some(Resolved { declared, ty, uses }) = retyped {
+        state.column.declared = declared;
+        state.column.ty = ty;
+        state.uses = uses;
+    }
+
+    match edit {
+        ColumnEdit::Type(_) => {}
+        ColumnEdit::Nullable(nullable) => state.column.nullable = *nullable,
+        ColumnEdit::Supplied(supplied, value) => {
+            state.column.supplied = *supplied;
+            state.column.nullable &= *supplied != Some(Supplied::Identity);
+            state.value = value.clone();
+        }
+        ColumnEdit::Unsupplied(kind) => {
+            let null = *kind == Supplied::Default && state.value == Value::Null;
+
+            if null || state.column.supplied == Some(*kind) {
+                state.column.supplied = None;
+                state.value = Value::Unsaid;
+            }
+        }
     }
 }

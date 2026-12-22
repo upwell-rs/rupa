@@ -1,5 +1,6 @@
 //! `CREATE TABLE`.
 
+use crate::fold::sql::asides::TEMPORARY;
 use crate::fold::sql::change::{Aside, Change, NewTable};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 
@@ -11,7 +12,7 @@ impl Cursor<'_> {
         let if_not_exists = self.eat(&["IF", "NOT", "EXISTS"]);
         let name = self.name()?;
 
-        if temporary || name.schema.as_deref() == Some("pg_temp") {
+        if temporary || name.schema.as_deref() == Some(TEMPORARY) {
             return Ok(Change::CreateAside {
                 name,
                 kind: Aside::Temporary,

@@ -1,12 +1,12 @@
 //! Types that SQL creates, alters and drops.
 
+use super::columns::apply_edit;
 use crate::fold::labels::{LabelChange, Place};
 use crate::fold::names::{Name, Qualified};
-use crate::fold::parts::{ColumnState, Form, TypeBody, Value};
+use crate::fold::parts::{ColumnState, TypeBody, Value};
 use crate::fold::sql::change::{
     ColumnEdit, Drop, FieldEdit, NewBody, NewColumn, NewPlace, NewType, TypeEdit,
 };
-use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
 
 impl NewPlace {
@@ -43,9 +43,8 @@ impl<M: Clone> Context<M> {
     fn domain_base(&self, by: &M, new: &NewColumn) -> Result<ColumnState<M>, FoldErrorKind<M>> {
         let mut state = self.sql_column(by, new)?;
         let under = state
-            .uses
-            .as_ref()
-            .filter(|used| used.form == Form::One && state.value == Value::Unsaid)
+            .own_type()
+            .filter(|_| state.value == Value::Unsaid)
             .and_then(|used| self.find_type(used.name()));
 
         if let Some(at) = under
@@ -149,11 +148,14 @@ impl<M: Clone> Context<M> {
     }
 
     fn edit_domain(&mut self, at: usize, edit: &ColumnEdit) -> Result<(), FoldErrorKind<M>> {
-        if let TypeBody::Domain(base) = &self.types[at].body {
-            let mut state = base.clone();
+        if !matches!(self.types[at].body, TypeBody::Domain(_)) {
+            return Ok(());
+        }
 
-            self.edited(&mut state, edit)?;
-            self.types[at].body = TypeBody::Domain(state);
+        let retyped = self.retyped(edit)?;
+
+        if let TypeBody::Domain(base) = &mut self.types[at].body {
+            apply_edit(base, edit, retyped);
         }
 
         Ok(())
@@ -176,10 +178,6 @@ impl<M: Clone> Context<M> {
             }
         }
 
-        if dropped.cascade {
-            self.drop_types(by, &names, Drops::Cascade)
-        } else {
-            self.drop_types(by, &names, Drops::Alone)
-        }
+        self.drop_types(by, &names, dropped.drops)
     }
 }

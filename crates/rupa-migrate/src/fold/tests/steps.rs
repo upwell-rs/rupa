@@ -185,7 +185,7 @@ fn sql_rupa_cant_read_or_an_unknown_name_is_refused() {
     let unknown = refusal(Engine::Postgres, &[Plan::new().drop_table(NOTES)]);
 
     assert!(matches!(*sql.kind, FoldErrorKind::Unreadable), "{sql:?}");
-    assert_eq!((sql.migration.as_str(), sql.step), ("1", 1));
+    assert_eq!((sql.migration.as_str(), sql.step), ("1", Some(1)));
     assert!(
         matches!(&*unknown.kind, FoldErrorKind::Unknown { object } if *object == table_object("notes")),
         "{unknown:?}"

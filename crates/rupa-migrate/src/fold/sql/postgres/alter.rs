@@ -157,17 +157,21 @@ impl Cursor<'_> {
 
             let if_exists = self.eat(&["IF", "EXISTS"]);
             let name = self.ident()?;
-            let cascade = self.cascade();
+            let drops = self.cascade();
 
             self.finish()?;
             edits.push(if constraint {
                 TableEdit::DropConstraint {
                     name,
                     if_exists,
-                    cascade,
+                    drops,
                 }
             } else {
-                TableEdit::DropColumn { name, if_exists }
+                TableEdit::DropColumn {
+                    name,
+                    if_exists,
+                    drops,
+                }
             });
 
             return Ok(());
@@ -309,35 +313,48 @@ fn is_add(token: &Token) -> bool {
         if word.quote_style.is_none() && word.value.eq_ignore_ascii_case("add"))
 }
 
+/// The passes of PostgreSQL's `ALTER TABLE`, in the order it runs them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Pass {
+    Drop,
+    Type,
+    AddColumn,
+    NotNull,
+    IndexKey,
+    OtherKey,
+    Value,
+    Rename,
+}
+
 impl TableEdit {
     /// When PostgreSQL makes the change, whatever the order written: what
     /// goes, new types, new columns, then what is added to them.
-    const fn pass(&self) -> u8 {
+    const fn pass(&self) -> Pass {
         match self {
             Self::DropColumn { .. }
             | Self::DropConstraint { .. }
             | Self::AlterColumn {
                 edit: ColumnEdit::Nullable(true) | ColumnEdit::Unsupplied(_),
                 ..
-            } => 0,
+            } => Pass::Drop,
             Self::AlterColumn {
                 edit: ColumnEdit::Type(_),
                 ..
-            } => 1,
-            Self::AddColumn { .. } => 2,
+            } => Pass::Type,
+            Self::AddColumn { .. } => Pass::AddColumn,
             Self::AlterColumn {
                 edit: ColumnEdit::Nullable(false),
                 ..
-            } => 3,
+            } => Pass::NotNull,
             Self::AddKey(NewKey {
                 rule: Rule::Primary | Rule::Unique | Rule::Exclusion { .. } | Rule::Index { .. },
                 ..
-            }) => 4,
-            Self::AddKey(_) => 5,
-            Self::AlterColumn { .. } => 6,
+            }) => Pass::IndexKey,
+            Self::AddKey(_) => Pass::OtherKey,
+            Self::AlterColumn { .. } => Pass::Value,
             Self::RenameColumn { .. }
             | Self::RenameConstraint { .. }
-            | Self::Rename(NewName::Name(_) | NewName::Schema(_)) => 7,
+            | Self::Rename(NewName::Name(_) | NewName::Schema(_)) => Pass::Rename,
         }
     }
 }

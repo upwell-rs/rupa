@@ -52,7 +52,7 @@ impl Cursor<'_> {
         };
 
         if column.supplied.is_some() {
-            column.value = Value::Expression("nextval".to_owned());
+            column.value = Value::Sequence;
         }
 
         column.docs = docs;

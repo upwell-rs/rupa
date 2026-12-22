@@ -2,10 +2,12 @@
 
 use std::error::Error;
 use std::fmt;
+use std::ops::Range;
 use std::sync::Arc;
 
 use sqlparser::tokenizer::TokenizerError;
 
+use super::mask::{Quoted, masked};
 use crate::fold::SqlStatement;
 
 /// SQL that isn't made of words, numbers and strings the engine knows.
@@ -26,17 +28,25 @@ impl Error for SyntaxError {
 }
 
 impl SyntaxError {
-    pub(super) fn new(error: TokenizerError) -> Self {
+    /// `error` without what some messages quote of the SQL after a colon,
+    /// which may be part of a literal.
+    pub(super) fn new(mut error: TokenizerError) -> Self {
+        if let Some(colon) = error.message.find(':') {
+            error.message.truncate(colon);
+        }
+
         Self(Arc::new(error))
     }
 }
 
 impl SqlStatement {
-    /// The statement `text`, which starts on the line `line`, from 0.
-    pub(super) fn new(line: usize, text: &str) -> Self {
+    /// The statement at `range` of `script`, which starts on the line `line`,
+    /// from 0.
+    pub(super) fn new(script: &str, line: usize, range: Range<usize>, quoted: Quoted) -> Self {
         Self {
             line: u32::try_from(line).unwrap_or(u32::MAX).saturating_add(1),
-            text: text.trim_end().to_owned(),
+            text: script[range.clone()].trim_end().to_owned(),
+            shown: masked(script, range, quoted),
         }
     }
 
@@ -47,13 +57,10 @@ impl SqlStatement {
         let start = before.rfind('\n').map_or(0, |end| end + 1);
         let line = before.matches('\n').count();
 
-        Self::new(
-            line,
-            script[start..]
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .trim_start(),
-        )
+        let rest = script[start..].lines().next().unwrap_or_default();
+        let end = start + rest.len();
+        let start = end - rest.trim_start().len();
+
+        Self::new(script, line, start..end, Quoted::Cut)
     }
 }

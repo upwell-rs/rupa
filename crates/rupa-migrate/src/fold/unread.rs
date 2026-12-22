@@ -3,8 +3,25 @@
 
 use super::names::Name;
 use super::refusal::Refusal;
-use super::{Context, Mode};
-use crate::Operation;
+use super::{Context, Mode, PlanSource};
+use crate::{Catalog, Engine, Operation};
+
+/// What a fold keeps to read SQL: nothing without the `schema` feature.
+#[derive(Debug, Clone)]
+pub(super) struct Reader;
+
+impl Reader {
+    pub(super) const fn new() -> Self {
+        Self
+    }
+}
+
+impl<M> Catalog<'_, M> {
+    /// The empty schema each way starts from.
+    pub(super) const fn empty(&self, engine: Engine) -> Context<PlanSource> {
+        Context::new(engine, Mode::Check)
+    }
+}
 
 impl<M: Clone> Context<M> {
     pub(super) fn sql(&mut self, _by: &M, _operation: &Operation) -> Result<(), Refusal<M>> {

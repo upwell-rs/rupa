@@ -1,14 +1,16 @@
 //! Tables that SQL creates, alters and drops.
 
-use super::renames::NOT_NULL;
+use super::columns::apply_edit;
 use crate::Engine;
+use crate::fold::generated::borrowed;
 use crate::fold::names::{Name, Space};
-use crate::fold::parts::{ColumnState, KeyKind, TableState, Value};
+use crate::fold::parts::{ColumnState, KeyKind, Value};
 use crate::fold::sql::change::{
-    AlterTable, ColumnEdit, Drop, NewColumn, NewName, NewTable, Rule, TableEdit,
+    AlterTable, ColumnEdit, Drop, NOT_NULL, NewColumn, NewName, NewTable, Rule, TableEdit,
 };
 use crate::fold::state::Scope;
-use crate::fold::{Context, FoldErrorKind, Graves, Mode};
+use crate::fold::types::Drops;
+use crate::fold::{Context, FoldErrorKind, Mode};
 
 impl<M: Clone> Context<M> {
     pub(super) fn sql_table(&mut self, by: &M, table: &NewTable) -> Result<(), FoldErrorKind<M>> {
@@ -41,25 +43,8 @@ impl<M: Clone> Context<M> {
             .map(|column| self.table_column(by, name, column))
             .collect::<Result<Vec<_>, _>>()?;
 
-        if let Some(at) = existing {
-            self.tables.remove(at);
-        }
-
-        self.forget_strays(name);
         self.reader.asides.forget(self.engine, name);
-        self.unbury(Scope::Database, name);
-        self.tables.push(TableState {
-            made: self.made(by),
-            schema: name.schema.map(str::to_owned),
-            name: name.name.to_owned(),
-            columns,
-            foreign_keys: Vec::new(),
-            constraints: Vec::new(),
-            indexes: Vec::new(),
-            comment: None,
-            docs: table.docs.clone(),
-            graves: Graves::new(),
-        });
+        self.put_table(by, name, columns, None, table.docs.clone());
         self.sql_keys(by, self.tables.len() - 1, &table.keys)?;
 
         if table.if_not_exists && self.mode == Mode::Check {
@@ -82,10 +67,8 @@ impl<M: Clone> Context<M> {
     ) -> Result<ColumnState<M>, FoldErrorKind<M>> {
         let mut state = self.sql_column(by, new)?;
 
-        if let Value::Expression(text) = &mut state.value
-            && text == "nextval"
-        {
-            *text = format!("nextval('{}_{}_seq')", table.name, new.name);
+        if state.value == Value::Sequence {
+            state.value = Value::Expression(format!("nextval('{}_{}_seq')", table.name, new.name));
         }
 
         Ok(state)
@@ -187,9 +170,14 @@ impl<M: Clone> Context<M> {
                 }
 
                 self.put_column(at, state)?;
+
                 self.sql_keys(by, at, keys)
             }
-            TableEdit::DropColumn { name, if_exists } => {
+            TableEdit::DropColumn {
+                name,
+                if_exists,
+                drops: _,
+            } => {
                 if *if_exists && self.find_column(at, name).is_none() {
                     return Ok(());
                 }
@@ -198,10 +186,9 @@ impl<M: Clone> Context<M> {
             }
             TableEdit::AlterColumn { name, edit } => {
                 if let Some(column) = self.column(at, name)? {
-                    let mut state = self.tables[at].columns[column].clone();
+                    let retyped = self.retyped(edit)?;
 
-                    self.edited(&mut state, edit)?;
-                    self.tables[at].columns[column] = state;
+                    apply_edit(&mut self.tables[at].columns[column], edit, retyped);
 
                     if *edit == ColumnEdit::Nullable(true) {
                         self.tables[at].constraints.retain(|own| {
@@ -222,8 +209,8 @@ impl<M: Clone> Context<M> {
             TableEdit::DropConstraint {
                 name,
                 if_exists,
-                cascade,
-            } => self.sql_drop_constraint(by, at, table, name, (*if_exists, *cascade)),
+                drops,
+            } => self.sql_drop_constraint(by, at, table, name, *if_exists, *drops),
             TableEdit::RenameConstraint { from, to } => self.rename_constraint(by, at, from, to),
             TableEdit::Rename(_) | TableEdit::RenameColumn { .. } => Ok(()),
         }
@@ -264,7 +251,8 @@ impl<M: Clone> Context<M> {
         at: usize,
         table: Name<'_>,
         name: &str,
-        (if_exists, cascade): (bool, bool),
+        if_exists: bool,
+        drops: Drops,
     ) -> Result<(), FoldErrorKind<M>> {
         let known = self.has_constraint(at, name);
         let state = &self.tables[at];
@@ -282,16 +270,17 @@ impl<M: Clone> Context<M> {
         }
 
         let columns = key
-            .filter(|key| cascade && key.kind.is_indexed())
-            .map(|key| sorted(&key.columns))
-            .filter(|columns| {
+            .filter(|key| drops == Drops::Cascade && key.kind.is_indexed())
+            .filter(|key| {
+                let columns = sorted(&key.columns);
                 let same = state
                     .constraints
                     .iter()
-                    .filter(|own| own.kind.is_indexed() && sorted(&own.columns) == *columns);
+                    .filter(|own| own.kind.is_indexed() && sorted(&own.columns) == columns);
 
                 same.count() == 1
-            });
+            })
+            .map(|key| key.columns.clone());
 
         let required = key
             .filter(|key| key.kind == KeyKind::NotNull)
@@ -307,6 +296,8 @@ impl<M: Clone> Context<M> {
         }
 
         if let Some(columns) = columns {
+            let columns = sorted(&columns);
+
             self.drop_references(table, |own| sorted(own) == columns);
         }
 
@@ -314,10 +305,12 @@ impl<M: Clone> Context<M> {
     }
 }
 
-fn sorted(names: &[String]) -> Vec<String> {
-    let mut names = names.to_vec();
+/// `names` in an order of their own, to compare two lists regardless of
+/// theirs.
+fn sorted(names: &[String]) -> Vec<&str> {
+    let mut names = borrowed(names);
 
-    names.sort();
+    names.sort_unstable();
 
     names
 }

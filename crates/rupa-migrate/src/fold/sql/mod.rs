@@ -10,11 +10,13 @@
 //! An engine's reader is all another dialect adds: [`Script`] asks it for the
 //! change of each statement.
 
+mod ahead;
 mod apply;
 mod asides;
 mod change;
 mod cursor;
 mod docs;
+mod mask;
 mod postgres;
 mod reader;
 mod script;
@@ -28,5 +30,5 @@ use asides::Asides;
 use script::Script;
 
 pub(super) use reader::Reader;
-pub(crate) use script::Scripts;
+use script::Scripts;
 pub use syntax::SyntaxError;

@@ -1,6 +1,7 @@
 //! One plan, step by step, into the schema so far.
 
-use rupa_core::schema::{SchemaOp, TypeKind};
+use rupa_core::ir::TableRef;
+use rupa_core::schema::{SchemaOp, TypeKind, TypeRef};
 
 use super::names::{Name, Qualified};
 use super::refusal::Refusal;
@@ -12,11 +13,9 @@ impl<M: Clone> Context<M> {
     /// Folds `plan`, the plan of migration `by`.
     pub(crate) fn plan(&mut self, by: &M, plan: &Plan) -> Result<(), FoldError<M>> {
         for (index, operation) in plan.operations().iter().enumerate() {
-            if self.is_opaque() {
+            if !self.begin_step() {
                 break;
             }
-
-            self.doubt_hidden();
 
             let folded = match operation {
                 Operation::Schema(op) => self.step(by, op).map_err(Refusal::from),
@@ -25,7 +24,7 @@ impl<M: Clone> Context<M> {
 
             folded.map_err(|refusal| FoldError {
                 migration: by.clone(),
-                step: index + 1,
+                step: Some(index + 1),
                 statement: refusal.statement,
                 kind: refusal.kind,
             })?;
@@ -34,6 +33,28 @@ impl<M: Clone> Context<M> {
         self.end_migration();
 
         Ok(())
+    }
+
+    /// Whether the next step or statement of a migration can be followed, and
+    /// what has to be doubted before it is.
+    pub(super) fn begin_step(&mut self) -> bool {
+        if self.is_opaque() {
+            return false;
+        }
+
+        self.doubt_hidden();
+
+        true
+    }
+
+    /// The table a step names.
+    pub(super) fn table_name(&self, table: TableRef) -> Name<'static> {
+        self.canonical(table.into())
+    }
+
+    /// The type a step names, under the name it is known by.
+    pub(super) fn type_name(&self, ty: TypeRef) -> Qualified {
+        Qualified::from(self.known_as(self.canonical(ty.into())))
     }
 
     /// Takes the step `op`, which ran. What contradicts the steps before it
@@ -57,11 +78,9 @@ impl<M: Clone> Context<M> {
         };
 
         for operation in plan.operations() {
-            if self.is_opaque() {
+            if !self.begin_step() {
                 break;
             }
-
-            self.doubt_hidden();
 
             match operation {
                 Operation::Schema(op) => self.follow(by, op),
@@ -122,41 +141,41 @@ impl<M: Clone> Context<M> {
 
         match op {
             SchemaOp::CreateTable(table) => self.create_table(by, table),
-            SchemaOp::DropTable(table) => self.drop_table(by, self.canonical((*table).into())),
+            SchemaOp::DropTable(table) => self.drop_table(by, self.table_name(*table)),
             SchemaOp::RenameTable { table, to } => {
-                let table = self.canonical((*table).into());
+                let table = self.table_name(*table);
 
                 self.rename_table(by, table, Name { name: to, ..table })
             }
             SchemaOp::AddColumn { table, column } => {
-                self.add_column(by, self.canonical((*table).into()), column)
+                self.add_column(by, self.table_name(*table), column)
             }
             SchemaOp::DropColumn { table, column } => {
-                self.drop_column(by, self.canonical((*table).into()), column)
+                self.drop_column(by, self.table_name(*table), column)
             }
             SchemaOp::RenameColumn { table, from, to } => {
-                self.rename_column(by, self.canonical((*table).into()), from, to)
+                self.rename_column(by, self.table_name(*table), from, to)
             }
             SchemaOp::CreateIndex(index) => self.create_index(by, index),
             SchemaOp::DropIndex { table, name } => {
-                self.drop_index(by, self.canonical((*table).into()), name)
+                self.drop_index(by, self.table_name(*table), name)
             }
             SchemaOp::AddConstraint { table, constraint } => {
                 self.add_constraint(by, *table, constraint)
             }
             SchemaOp::DropConstraint { table, name, kind } => {
-                self.drop_constraint(by, self.canonical((*table).into()), name, (*kind).into())
+                self.drop_constraint(by, self.table_name(*table), name, (*kind).into())
             }
             SchemaOp::CommentTable { table, comment } if commented => {
-                self.comment_table(self.canonical((*table).into()), *comment)
+                self.comment_table(self.table_name(*table), *comment)
             }
             SchemaOp::CommentColumn { table, column } if commented => {
-                self.comment_column(by, self.canonical((*table).into()), column)
+                self.comment_column(by, self.table_name(*table), column)
             }
             SchemaOp::CreateType(ty) if typed => self.create_type(by, ty),
             SchemaOp::AlterType { ty, change } if typed => self.alter_type(by, *ty, change),
             SchemaOp::RenameType { ty, to, .. } if typed => {
-                let ty = Qualified::from(self.known_as(self.canonical((*ty).into())));
+                let ty = self.type_name(*ty);
 
                 self.rename_type(
                     by,
@@ -168,7 +187,7 @@ impl<M: Clone> Context<M> {
                 )
             }
             SchemaOp::DropType { ty, .. } if typed => {
-                let ty = Qualified::from(self.known_as(self.canonical((*ty).into())));
+                let ty = self.type_name(*ty);
 
                 self.drop_types(by, &[ty], Drops::Alone)
             }

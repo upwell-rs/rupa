@@ -22,6 +22,15 @@ pub(super) enum Drops {
     Cascade,
 }
 
+/// Which of what uses a type is looked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Users {
+    /// Only what certainly is there.
+    Certain,
+    /// Whatever may be.
+    Any,
+}
+
 /// What uses a type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum User {
@@ -111,7 +120,7 @@ impl<M: Clone> super::Context<M> {
         ty: TypeRef,
         change: &TypeChange,
     ) -> Result<(), FoldErrorKind<M>> {
-        let known = Qualified::from(self.known_as(self.canonical(ty.into())));
+        let known = self.type_name(ty);
         let name = known.ty();
 
         if let Some(change) = LabelChange::planned(change) {
@@ -237,8 +246,7 @@ impl<M: Clone> super::Context<M> {
             if drops == Drops::Cascade {
                 self.drop_users(by, ty, dropped)?;
             } else if let Some(user) = self
-                .users(ty, dropped, true)
-                .into_iter()
+                .users(ty, dropped, Users::Certain)
                 .next()
                 .filter(|_| typeless || known)
             {
@@ -270,7 +278,9 @@ impl<M: Clone> super::Context<M> {
         ty: &Qualified,
         dropped: &[Qualified],
     ) -> Result<(), FoldErrorKind<M>> {
-        for user in self.users(ty, dropped, false) {
+        let users: Vec<_> = self.users(ty, dropped, Users::Any).collect();
+
+        for user in users {
             match user {
                 User::Column { table, column } => self.drop_column(by, table.table(), &column)?,
                 User::Field { ty, field } => {
@@ -285,17 +295,23 @@ impl<M: Clone> super::Context<M> {
         Ok(())
     }
 
-    /// What is of the type `ty`, apart from the types `except`; if `certain`,
-    /// only what certainly is there.
-    fn users(&self, ty: &Qualified, except: &[Qualified], certain: bool) -> Vec<User> {
-        let uses = |column: &&ColumnState<M>| {
-            (!certain || column.made.certain(self.epoch))
+    /// What is of the type `ty`, apart from the types `except`, as `users`
+    /// picks it.
+    fn users<'a>(
+        &'a self,
+        ty: &'a Qualified,
+        except: &'a [Qualified],
+        users: Users,
+    ) -> impl Iterator<Item = User> + 'a {
+        let epoch = self.epoch;
+        let uses = move |column: &&ColumnState<M>| {
+            (users == Users::Any || column.made.certain(epoch))
                 && column
                     .uses
                     .as_ref()
                     .is_some_and(|used| used.ty == *ty && used.form != Form::Set)
         };
-        let columns = self.tables.iter().flat_map(|table| {
+        let columns = self.tables.iter().flat_map(move |table| {
             table
                 .columns
                 .iter()
@@ -309,8 +325,8 @@ impl<M: Clone> super::Context<M> {
             .types
             .iter()
             .filter(|other| !except.contains(&other.ty))
-            .flat_map(|other| {
-                other.body.fields().iter().filter(uses).map(|field| {
+            .flat_map(move |other| {
+                other.body.fields().iter().filter(uses).map(move |field| {
                     let ty = other.ty.clone();
 
                     match other.body {
@@ -323,6 +339,6 @@ impl<M: Clone> super::Context<M> {
                 })
             });
 
-        columns.chain(types).collect()
+        columns.chain(types)
     }
 }

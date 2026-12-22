@@ -188,8 +188,9 @@ pub enum FoldErrorKind<M> {
 pub struct FoldError<M = String> {
     /// The migration with the step.
     pub migration: M,
-    /// The step's position in its plan, from 1; 0 for a script of its own.
-    pub step: usize,
+    /// The step's position in its plan, from 1; `None` for a script of its
+    /// own.
+    pub step: Option<usize>,
     /// The statement, if the step or the script is SQL.
     pub statement: Option<SqlStatement>,
     /// Why it can't be folded.
@@ -200,12 +201,12 @@ impl<M: fmt::Display> fmt::Display for FoldError<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.migration)?;
 
-        if self.step > 0 {
-            write!(f, ", step {}", self.step)?;
+        if let Some(step) = self.step {
+            write!(f, ", step {step}")?;
         }
 
         if let Some(statement) = &self.statement {
-            let mut lines = statement.text.lines();
+            let mut lines = statement.shown.lines();
             let first = lines.next().unwrap_or_default();
             let more = if lines.next().is_some() { " ..." } else { "" };
 

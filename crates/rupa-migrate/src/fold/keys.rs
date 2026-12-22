@@ -34,7 +34,7 @@ impl<M: Clone> super::Context<M> {
         constraint: &Constraint,
     ) -> Result<(), FoldErrorKind<M>> {
         let state = self.constraint_state(by, table, constraint)?;
-        let table = self.canonical(table.into());
+        let table = self.table_name(table);
         let Some(at) = self.table(table)? else {
             return Ok(());
         };
@@ -110,9 +110,7 @@ impl<M: Clone> super::Context<M> {
             .any(|own| own.kind == KeyKind::Exclusion && own.is(engine, name));
 
         if exclusion {
-            state
-                .indexes
-                .retain(|index| !names::same(engine, Space::Index, &index.index.name, name));
+            state.indexes.retain(|index| !index.is(engine, name));
         }
 
         state

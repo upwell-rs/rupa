@@ -73,6 +73,11 @@ impl PlannedIndex {
 }
 
 impl<M> IndexState<M> {
+    /// Whether the index is named `name`.
+    pub(super) fn is(&self, engine: Engine, name: &str) -> bool {
+        names::same(engine, Space::Index, &self.index.name, name)
+    }
+
     /// The expressions of the key, and the condition.
     pub(super) fn expressions(&self) -> impl Iterator<Item = &str> {
         let parts = self.index.parts.iter().filter_map(|part| match part {
@@ -91,10 +96,11 @@ impl<M> IndexState<M> {
             Source::Planned(planned) => planned.names(same).then_some(Dependence::Certain),
             Source::Implicit => None,
             Source::Read { included } => {
-                let whole =
-                    self.index.parts.iter().any(
-                        |part| matches!(part, DatabaseIndexPart::Column(column) if same(column)),
-                    );
+                let whole = self
+                    .index
+                    .parts
+                    .iter()
+                    .any(|part| part.column().is_some_and(&same));
 
                 if whole || included.iter().any(|column| same(column)) {
                     return Some(Dependence::Certain);
@@ -169,10 +175,7 @@ impl<M> IndexState<M> {
         self.index
             .parts
             .iter()
-            .map(|part| match part {
-                DatabaseIndexPart::Column(column) => Some(column.as_str()),
-                _ => None,
-            })
+            .map(DatabaseIndexPart::column)
             .collect()
     }
 }

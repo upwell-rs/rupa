@@ -243,3 +243,13 @@ pub enum DatabaseIndexPart {
     /// An expression, as the database spells it.
     Expression(String),
 }
+
+impl DatabaseIndexPart {
+    /// The column, if the part is a whole one.
+    pub(crate) fn column(&self) -> Option<&str> {
+        match self {
+            Self::Column(column) => Some(column),
+            _ => None,
+        }
+    }
+}

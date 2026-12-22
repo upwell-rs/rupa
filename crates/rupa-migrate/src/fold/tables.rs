@@ -4,14 +4,14 @@ use rupa_core::schema::Table;
 
 use super::generated::planned_key;
 use super::names::{self, Name, Space};
-use super::parts::{ConstraintState, TableState};
+use super::parts::{ColumnState, ConstraintState, TableState};
 use super::state::Scope;
 use super::{FoldErrorKind, Graves, spell};
 use crate::{DatabaseForeignKey, Engine};
 
 impl<M: Clone> super::Context<M> {
     pub(super) fn create_table(&mut self, by: &M, table: &Table) -> Result<(), FoldErrorKind<M>> {
-        let name = self.canonical(table.table.into());
+        let name = self.table_name(table.table);
         let existing = self.find_table(name);
         let mut columns = Vec::with_capacity(table.columns.len());
         let mut constraints = Vec::with_capacity(table.constraints.len());
@@ -27,7 +27,7 @@ impl<M: Clone> super::Context<M> {
             let references = foreign_key.references;
 
             if references.table != table.table {
-                self.referenced(self.canonical(references.table.into()), references.columns)?;
+                self.referenced(self.table_name(references.table), references.columns)?;
             }
         }
 
@@ -42,7 +42,25 @@ impl<M: Clone> super::Context<M> {
             constraints.push(self.constraint_state(by, table.table, constraint)?);
         }
 
-        if let Some(at) = existing {
+        let comment = spell::comment(self.engine, table.comment);
+
+        self.put_table(by, name, columns, comment, None);
+        self.create_keys(by, table, constraints);
+
+        Ok(())
+    }
+
+    /// Adds the table `name`, without its keys, in place of what had its
+    /// name.
+    pub(super) fn put_table(
+        &mut self,
+        by: &M,
+        name: Name<'_>,
+        columns: Vec<ColumnState<M>>,
+        comment: Option<String>,
+        docs: Option<String>,
+    ) {
+        if let Some(at) = self.find_table(name) {
             self.tables.remove(at);
         }
 
@@ -51,18 +69,15 @@ impl<M: Clone> super::Context<M> {
         self.tables.push(TableState {
             made: self.made(by),
             schema: name.schema.map(str::to_owned),
-            name: table.table.name.to_owned(),
+            name: name.name.to_owned(),
             columns,
             foreign_keys: Vec::new(),
             constraints: Vec::new(),
             indexes: Vec::new(),
-            comment: spell::comment(self.engine, table.comment),
-            docs: None,
+            comment,
+            docs,
             graves: Graves::new(),
         });
-        self.create_keys(by, table, constraints);
-
-        Ok(())
     }
 
     /// The keys of the table just created: its checks, whose names

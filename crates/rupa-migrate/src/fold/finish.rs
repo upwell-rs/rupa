@@ -4,7 +4,7 @@ use std::iter;
 
 use super::Context;
 use super::names::Qualified;
-use super::parts::{ColumnState, Form, KeyKind, TableState, TypeBody, TypeState, Value};
+use super::parts::{ColumnState, KeyKind, TableState, TypeBody, TypeState, Value};
 use crate::database::separate_uniques;
 use crate::{
     DatabaseColumn, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind, DatabaseUnique,
@@ -67,13 +67,7 @@ impl Domains {
                 _ => None,
             })
         };
-        let under = |state: &ColumnState<M>| {
-            state
-                .uses
-                .as_ref()
-                .filter(|used| used.form == Form::One)
-                .and_then(|used| base(&used.ty))
-        };
+        let under = |state: &ColumnState<M>| state.own_type().and_then(|used| base(&used.ty));
 
         Self(
             types
@@ -96,7 +90,7 @@ impl Domains {
 
     /// The domain `state` is of, if it is of one.
     fn under<M>(&self, state: &ColumnState<M>) -> Option<Domain> {
-        let used = state.uses.as_ref().filter(|used| used.form == Form::One)?;
+        let used = state.own_type()?;
 
         self.0
             .iter()
