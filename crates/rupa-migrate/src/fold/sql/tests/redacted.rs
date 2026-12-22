@@ -103,3 +103,72 @@ fn a_syntax_error_quotes_nothing_of_the_statement() {
         "{causes:?}"
     );
 }
+
+#[test]
+fn what_an_unclosed_quote_turns_around_isnt_shown() {
+    for script in [
+        "COMMENT ON TABLE t IS 'unclosed;\nSELECT dblink_exec('\n  host=x password=hunter2');",
+        "COMMENT ON TABLE t IS E'unclosed;\nSELECT dblink_exec('\n  password=hunter2');",
+        "COMMENT ON TABLE t IS U&'unclosed;\nSELECT dblink_exec('\n  password=hunter2');",
+        "COMMENT ON TABLE \"t IS 'x';\nSELECT \"a\", dblink_exec('\n  password=hunter2');",
+        "DO $$ BEGIN;\nPERFORM dblink_exec($$\n  password=hunter2$$);",
+        "COMMENT ON TABLE t IS 'unclosed;\nSELECT f('\n  password=hunter2 \\g');",
+        "ALTER ROLE app PASSWORD hunter2';",
+        "ALTER ROLE app PASSWORD my hunter2 phrase';",
+        "ALTER TABLE gone ADD k text DEFAULT $$pa$$hunter2$$x$$",
+        "DO $ BEGIN PERFORM f(password=hunter2) $$;",
+    ] {
+        let (refused, _) = assert_redacted(script);
+
+        assert!(refused.to_string().contains("(`***`)"), "{refused}");
+    }
+}
+
+#[test]
+fn what_touches_a_quote_isnt_shown() {
+    for (value, shown) in [
+        ("'pa'hunter2'x'", "'***'***"),
+        ("E'pa'hunter2'x'", "'***'***"),
+        ("U&'pa'hunter2'x'", "U&'***'***"),
+        ("$$pa$$hunter2 $$x$$", "'***'***"),
+        ("$a$pa$a$hunter2 'x'", "'***'***"),
+        ("'pa'\"hunter2\"", "'***'***"),
+        ("'pa'1hunter2'x'", "'***'***"),
+        ("'pa'!hunter2'x'", "***"),
+        ("hunter2''", "***"),
+        ("f(hunter2'x')", "***"),
+        ("\"pa\"hunter2\"x\"", "\"pa\"***"),
+        ("\"a text DEFAULT 'hunter2'\"", "\"***\""),
+    ] {
+        let script = format!("ALTER TABLE gone ADD k text DEFAULT {value}");
+        let (refused, _) = assert_redacted(&script);
+        let expected = format!("(`ALTER TABLE gone ADD k text DEFAULT {shown}`)");
+
+        assert!(refused.to_string().contains(&expected), "{refused}");
+    }
+
+    let (refused, _) = assert_redacted("COMMENT ON TABLE t IS 'it's; hunter2 isn't'");
+
+    assert!(refused.to_string().contains("'***'***`"), "{refused}");
+
+    let (refused, _) =
+        assert_redacted("SELECT 'it's; ALTER TABLE gone ADD hunter2 text DEFAULT 'isn't'");
+
+    assert!(refused.to_string().contains("(`***`)"), "{refused}");
+}
+
+#[test]
+fn a_statement_after_well_formed_literals_is_shown() {
+    let refused = refusal(&[
+        "CREATE FUNCTION f() RETURNS int AS $$SELECT 1$$LANGUAGE sql;
+         SELECT 'it''s', U&'a', N'b', \"c\".\"d\", 'e'::text;
+         ALTER TABLE gone ADD \"k\" text",
+    ]);
+
+    assert!(
+        refused
+            .to_string()
+            .contains("(`ALTER TABLE gone ADD \"k\" text`)"),
+        "{refused}"
+    );
+}
