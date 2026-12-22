@@ -1067,3 +1067,9 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - `tests/ui/unmarked_json_fields.rs` now uses `Vec<Prefs>` (a `Vec<String>` compiles, as an array); the
   `enum_set_too_wide` snapshot is in CI's form and mismatches locally, like `model_left_join_no_presence`.
 - `enumset` is not in `rupa/full` nor in CI's facade feature loop.
+- Review round 1: composites with array and set fields are now read and written on sqlx too (tokio-postgres
+  already did), with a conformance case for both drivers; the note above that they are not tested no longer
+  holds. `LabelSet::new` takes the newtypes `SetBits` and `LabelBits`. Both PostgreSQL drivers report bad
+  `BIT(64)` values as `MalformedBits { TooLong, Truncated, Length }` (sqlx's `BitsTooLong` is gone).
+  Array filters on the memory driver treat `NULL` elements as PostgreSQL does. The branch is about 1,209
+  code lines, over the guideline: the sqlx composite fix belongs with the arrays it serves.
