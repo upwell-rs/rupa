@@ -34,10 +34,7 @@ ALTER TABLE events RENAME zip TO code;
 ALTER TABLE events RENAME id TO "order";
 ALTER TABLE events DROP CONSTRAINT events_day_check, DROP CONSTRAINT events_made_check;
 -- next
-ALTER DOMAIN filled RENAME CONSTRAINT needed TO wanted;
-ALTER DOMAIN filled DROP CONSTRAINT wanted;
 ALTER DOMAIN required DROP NOT NULL;
-ALTER DOMAIN required ADD CONSTRAINT set NOT NULL;
 ALTER DOMAIN required SET DEFAULT 'x' COLLATE "C";
 CREATE TABLE defaults (
     a varchar(5) DEFAULT NULL::varchar(5), b text DEFAULT CAST(NULL AS text), c text DEFAULT NULL::text || 'x', d text DEFAULT 'x' ||-- it's
