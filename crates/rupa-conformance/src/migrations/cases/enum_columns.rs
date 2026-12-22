@@ -1,7 +1,9 @@
 use rupa::DialectId;
 use rupa::migrate::{EnumColumnError, Error, Recovery, RecoveryAction, RunError, ValidationError};
 
-use super::portable_enums::{BUSY, IN_PROGRESS, described, numbered, write_busy};
+use super::portable_enums::{
+    BUSY, DRAFTS_IN_PROGRESS, IN_PROGRESS, create_busy, described, numbered, write_busy,
+};
 use super::support::{dialect, history};
 use super::{Harness, Recover as _, Session, catalog};
 use crate::migrations::fixture::{
@@ -40,8 +42,7 @@ pub(super) fn case_an_enum_step_refuses_a_column_that_isnt_as_planned<H: Harness
         return;
     }
 
-    wait!(h, h.connect().apply(&catalog(&entries[..1]))).expect("the tables are created");
-    write_busy(h);
+    create_busy(h, &entries);
 
     let before = described(h);
 
@@ -119,10 +120,7 @@ pub(super) fn case_a_renamed_label_changes_the_default<H: Harness>(h: &mut H) {
     result.expect("the label is renamed");
     h.execute("INSERT INTO drafts (id) VALUES (1)");
 
-    assert_eq!(
-        h.count("SELECT count(*) FROM drafts WHERE state = 'in ''progress'''"),
-        1
-    );
+    assert_eq!(h.count(DRAFTS_IN_PROGRESS), 1);
 }
 
 /// What a MySQL column has beside its labels survives both steps: that it
@@ -232,8 +230,7 @@ pub(super) fn case_an_interrupted_rename_is_finished_by_the_next_apply<H: Harnes
         _ => return,
     };
 
-    wait!(h, h.connect().apply(&catalog(&entries[..1]))).expect("the tables are created");
-    write_busy(h);
+    create_busy(h, &entries);
     h.execute(trigger);
 
     let failed = wait!(h, h.connect().apply(&steps));
@@ -264,10 +261,7 @@ pub(super) fn case_an_interrupted_rename_is_finished_by_the_next_apply<H: Harnes
     let finished = described(h);
 
     assert_eq!(h.count(IN_PROGRESS), 1);
-    assert_eq!(
-        h.count("SELECT count(*) FROM drafts WHERE state = 'in ''progress'''"),
-        1
-    );
+    assert_eq!(h.count(DRAFTS_IN_PROGRESS), 1);
 
     h.reset();
     wait!(h, h.connect().apply(&steps)).expect("a run without a failure");

@@ -75,6 +75,17 @@ static LATER: CustomType = CustomType::enumeration(&["late", "new", "in 'progres
 
 static LATER_SET: CustomType = CustomType::set(&LATER);
 
+/// [`JobState`]'s enum by its name with a schema.
+static QUALIFIED: CustomType = CustomType::enumeration(&["new", "it's \"busy\"", "done"]).named(
+    TypeName::new(Some("public"), "job state", r#""public"."job state""#),
+);
+
+/// A table no plan creates.
+const NOTES: TableRef = TableRef::new("notes");
+
+/// [`NOTES`] once [`move_moods`] ran.
+const ENTRIES: TableRef = TableRef::new("entries");
+
 /// An enum whose labels hold a quote and a backslash.
 static ODD: CustomType =
     CustomType::enumeration(&[r"a\b", "it's"]).named(TypeName::new(None, "odd", r#""odd""#));
@@ -215,5 +226,56 @@ pub fn change_odd_labels() -> Plan {
             from: r"a\b",
             to: r"it's a\\b",
         },
+    )
+}
+
+/// Renames the label of [`JobState::Busy`] to itself.
+pub fn keep_busy() -> Plan {
+    rename(JOB_STATE, "it's \"busy\"", "it's \"busy\"")
+}
+
+/// Drops the table of [`Draft`] and the enum.
+pub fn drop_drafts_and_job_state() -> Plan {
+    Plan::new()
+        .drop_table(Draft::TABLE)
+        .drop_type(JOB_STATE, TypeKind::Enum)
+}
+
+/// Creates the table of [`Draft`], naming the enum with its schema.
+pub fn create_drafts_by_another_name() -> Plan {
+    Plan::new().create_table(
+        Table::of::<Draft>().column(ColumnDef::new("state", ColumnType::Custom(&QUALIFIED))),
+    )
+}
+
+/// Creates the enum and columns of it on [`NOTES`].
+pub fn add_moods() -> Plan {
+    Plan::new()
+        .create_type(JobState::TYPE)
+        .add_column_to(
+            NOTES,
+            ColumnDef::new("mood", JobState::COLUMN_TYPE).nullable(),
+        )
+        .add_column_to(
+            NOTES,
+            ColumnDef::new("former", JobState::COLUMN_TYPE).nullable(),
+        )
+}
+
+/// Renames [`NOTES`] and a column of it, and drops the other.
+pub fn move_moods() -> Plan {
+    Plan::new()
+        .rename_table(NOTES, "entries")
+        .rename_column(ENTRIES, "mood", "state")
+        .drop_column(ENTRIES, "former")
+}
+
+/// Adds a label, and then a comment to the column that has it.
+pub fn add_and_comment_mood() -> Plan {
+    add_late().comment_column(
+        ENTRIES,
+        ColumnDef::new("state", JobState::COLUMN_TYPE)
+            .nullable()
+            .comment("how it is"),
     )
 }

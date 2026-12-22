@@ -152,6 +152,14 @@ macro_rules! all_cases {
                 case_a_mysql_key_from_an_unknown_column_holds,
                 case_an_interrupted_rename_is_finished_by_the_next_apply,
             ],
+            enum_reach: [
+                case_an_enum_changes_whatever_snapshot_a_target_starts_from,
+                case_a_label_renamed_to_itself_keeps_its_rows,
+                case_a_dropped_enum_lets_go_of_its_sets,
+                case_an_enum_by_two_names_changes_every_column,
+                case_an_enum_step_warns_of_columns_it_may_miss,
+                case_an_enum_changes_on_a_table_no_plan_makes,
+            ],
             types: [
                 case_type_steps_create_and_change_types_on_postgres,
                 case_postgres_refuses_what_its_type_steps_cannot_do,

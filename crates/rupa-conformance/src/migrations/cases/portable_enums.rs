@@ -1,5 +1,5 @@
 use enumset::EnumSet;
-use rupa::migrate::{MigrationKind, Plan, Planned, RevertTarget};
+use rupa::migrate::{MigrationKind, Plan, Planned, PlannedMigration, RevertTarget};
 use rupa::prelude::*;
 use rupa::sql::SchemaError;
 use rupa::{DialectId, insert, select};
@@ -19,6 +19,10 @@ pub(super) const BUSY: &str = r#"SELECT count(*) FROM jobs WHERE state = 'it''s 
 
 /// The rows that have its new label.
 pub(super) const IN_PROGRESS: &str = "SELECT count(*) FROM jobs WHERE state = 'in ''progress'''";
+
+/// The drafts that have it.
+pub(super) const DRAFTS_IN_PROGRESS: &str =
+    "SELECT count(*) FROM drafts WHERE state = 'in ''progress'''";
 
 /// `plans` as migrations `1`, `2` and so on.
 pub(super) fn numbered<H: Harness>(plans: &[fn() -> Plan]) -> Vec<Planned<Plans>> {
@@ -56,6 +60,16 @@ pub(super) fn write_busy<H: Harness>(h: &H) {
         insert::<Draft>().value(&draft).affected().execute(&session)
     )
     .expect("the draft is written");
+}
+
+/// Applies the first of `entries`, which creates the tables of [`Job`] and
+/// [`Draft`], and calls [`write_busy`].
+pub(super) fn create_busy<H: Harness>(
+    h: &H,
+    entries: &[Planned<impl PlannedMigration + Send + Sync>],
+) {
+    wait!(h, h.connect().apply(&catalog(&entries[..1]))).expect("the tables are created");
+    write_busy(h);
 }
 
 /// The jobs in the order of their ids, as [`Work`].
@@ -195,15 +209,13 @@ pub(super) fn case_an_enum_is_known_however_the_target_got_there<H: Harness>(h: 
     )));
 
     let all = catalog(&entries);
-    let plan = |h: &H| {
-        let plan = wait!(h, all.plan_with(h.connect(), &replay("7"))).expect("the plan renders");
-        let steps: Vec<_> = plan
+    let plan = |h: &H| -> Vec<_> {
+        wait!(h, all.plan_with(h.connect(), &replay("7")))
+            .expect("the plan renders")
             .steps
-            .iter()
-            .map(|step| step.execution.clone())
-            .collect();
-
-        steps
+            .into_iter()
+            .map(|step| step.execution)
+            .collect()
     };
     let fresh = plan(h);
 
@@ -242,8 +254,7 @@ pub(super) fn case_a_renamed_label_reverts_with_its_rows<H: Harness>(h: &mut H) 
     ];
     let steps = catalog(&entries);
 
-    wait!(h, h.connect().apply(&catalog(&entries[..1]))).expect("the tables are created");
-    write_busy(h);
+    create_busy(h, &entries);
 
     for _ in 0..2 {
         wait!(h, h.connect().apply(&steps)).expect("the label is renamed");

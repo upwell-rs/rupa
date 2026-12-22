@@ -67,6 +67,9 @@ mod decimal;
 /// How the columns of an enum change without enum types, or refuse to.
 #[path = "cases/enum_columns.rs"]
 mod enum_columns;
+/// Which columns an enum change reaches, whatever made them.
+#[path = "cases/enum_reach.rs"]
+mod enum_reach;
 #[path = "cases/enums.rs"]
 mod enums;
 #[path = "cases/exclusion.rs"]

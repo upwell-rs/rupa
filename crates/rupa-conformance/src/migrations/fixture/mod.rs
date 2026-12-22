@@ -73,10 +73,11 @@ pub use members::{
     create_members_with_unique_lower_nick,
 };
 pub use portable_enums::{
-    Draft, Job, JobState, Work, WorkState, add_late, change_odd_labels, create_busy_drafts,
-    create_drafts, create_job_state, create_jobs, create_jobs_and_drafts, create_odd_labels,
-    create_work_as_moved, drop_jobs_and_drafts, drop_work, move_jobs, rename_busy,
-    rename_job_state, rename_late, restore_busy,
+    Draft, Job, JobState, Work, WorkState, add_and_comment_mood, add_late, add_moods,
+    change_odd_labels, create_busy_drafts, create_drafts, create_drafts_by_another_name,
+    create_job_state, create_jobs, create_jobs_and_drafts, create_odd_labels, create_work_as_moved,
+    drop_drafts_and_job_state, drop_jobs_and_drafts, drop_work, keep_busy, move_jobs, move_moods,
+    rename_busy, rename_job_state, rename_late, restore_busy,
 };
 pub use scenarios::{Scenario, scenarios};
 pub use schema::{
@@ -84,8 +85,8 @@ pub use schema::{
     create_tables_with_gin_index, create_tables_with_text_index,
 };
 pub use scripts::{
-    Body, Code, Plans, Sql, Undeclared, UndonePlans, body, code, reversible, snapshot, sql,
-    with_policy,
+    Body, Code, PlanOrScript, Plans, Sql, Undeclared, UndonePlans, body, code, reversible,
+    snapshot, sql, with_policy,
 };
 
 pub use types::{
@@ -261,6 +262,17 @@ macro_rules! bodies {
 
             $($async)* fn up(&self, context: &mut Context<'_, S>) -> Result<(), Self::Error> {
                 context.script(self.1) $($await)*
+            }
+        }
+
+        impl<S: Session> Migration<S> for PlanOrScript {
+            type Error = Error<S::Error>;
+
+            $($async)* fn up(&self, context: &mut Context<'_, S>) -> Result<(), Self::Error> {
+                match self {
+                    Self::Planned(planned) => planned.up(context) $($await)*,
+                    Self::Script(body) => body.up(context) $($await)*,
+                }
             }
         }
 

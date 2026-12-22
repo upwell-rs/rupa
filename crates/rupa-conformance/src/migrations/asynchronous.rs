@@ -128,6 +128,10 @@ mod decimal {
 mod enum_columns {
     include!("cases/enum_columns.rs");
 }
+/// Which columns an enum change reaches, whatever made them.
+mod enum_reach {
+    include!("cases/enum_reach.rs");
+}
 mod enums {
     include!("cases/enums.rs");
 }
