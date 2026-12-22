@@ -1888,10 +1888,11 @@ changed is unknown from there on.
 | `CREATE`, `ALTER`, `DROP` and renames of tables, their columns, constraints and indexes, and of enum, composite, range and domain types; `COMMENT ON` those | the change it makes |
 | views, materialized views, sequences, temporary relations, and indexes on them | names taken, also through renames and by the sequences of `serial` and identity columns; what else they are isn't kept |
 | `DROP .. CASCADE` | what goes along: computed columns, columns of a dropped type, foreign keys resting on a dropped key or unique index |
-| functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of built-in functions | nothing changes |
-| `DO`, `CALL`, `SELECT` of other functions, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names, or of one of two keys a foreign key may rest on, anything rupa doesn't know | unknown from there on |
-| a data change that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
-| a changed `search_path` or role | unknown for the rest of the migration |
+| functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of built-in functions, `EXPLAIN` without `ANALYZE` | nothing changes |
+| `DO`, `CALL`, `SELECT` of other functions, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names, of one of two keys a foreign key may rest on, or of an extension, a language or an access method, an unnamed index on `OVERLAPS` or `IS NORMALIZED`, anything rupa doesn't know | unknown from there on |
+| a data change, or the query of a temporary table or a materialized view, that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
+| `EXPLAIN ANALYZE` | what the statement after it is read as, since that runs |
+| a changed `search_path`, `SET LOCAL SCHEMA` or role | unknown for the rest of the migration |
 
 - **A check refuses only what the database would refuse.** SQL it can't read
   leaves what comes before it uncertain, and later steps on that run as written.
@@ -1918,7 +1919,9 @@ CREATE TABLE users (
 ```
 
 The lines must stand directly above what they describe, or after a column on
-its line. A blank line between them ends the comment.
+its line. A blank line between them ends the comment. Of several columns on one
+line, only the first can take the lines above. If the `CREATE` stands on that
+line too, they describe the table or type instead.
 
 ## Operator commands
 
