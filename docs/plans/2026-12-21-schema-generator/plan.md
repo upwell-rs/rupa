@@ -1225,4 +1225,4 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - Known gaps: PostgreSQL names over 63 bytes given by the user are not cut in the fold; dropping a primary key
   by constraint name on PostgreSQL is not folded; an enum rename does not reach index expression text;
   re-applying after a revert is not checked; the check's time grows with the square of the migration count.
-- Size after the round: 2,715 code lines (rustloc).
+- Size after the round: 2,715 code lines (rustloc). The owner chose again to keep T10 as one PR (Q14).
