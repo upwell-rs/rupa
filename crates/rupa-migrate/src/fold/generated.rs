@@ -4,8 +4,8 @@
 use rupa_core::schema::{ForeignKey, ReferentialAction};
 
 use super::Mode;
-use super::indexes::IndexState;
-use super::names::{self, Space};
+use super::index::{IndexState, Source};
+use super::names::{self, Name, Space};
 use super::parts::{ConstraintState, KeyKind, Made, TableState};
 use crate::{
     DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart, DatabaseReferentialAction, Engine,
@@ -13,14 +13,23 @@ use crate::{
 
 impl<M: Clone> super::Context<M> {
     /// The primary key over `columns`. Only PostgreSQL gives it a name one
-    /// can use.
-    pub(super) fn primary_key(&mut self, by: &M, at: usize, columns: Vec<String>) {
-        let name = (self.engine == Engine::Postgres).then(|| {
-            names::postgres(&self.tables[at].name, None, "pkey", |name| {
-                self.relation_taken(at, name) || self.constraint_taken(at, name)
+    /// can use, unless SQL gave it `name`.
+    pub(super) fn primary_key(
+        &mut self,
+        by: &M,
+        at: usize,
+        name: Option<String>,
+        columns: Vec<String>,
+        included: Vec<String>,
+    ) {
+        let made = self.named(by, at, name.is_some());
+        let name = name.or_else(|| {
+            (self.engine == Engine::Postgres).then(|| {
+                names::postgres(&self.tables[at].name, None, "pkey", |name| {
+                    self.index_name_taken(at, name)
+                })
             })
         });
-        let made = self.generated(by, at);
 
         self.push_constraint(
             at,
@@ -29,27 +38,33 @@ impl<M: Clone> super::Context<M> {
                 name,
                 kind: KeyKind::Primary,
                 columns,
+                included,
             },
         );
     }
 
-    /// The unique constraint of a column declared `UNIQUE`, under the name
-    /// the engine gives it. SQLite gives it none.
-    pub(super) fn column_unique(&mut self, by: &M, at: usize, column: &str) {
+    /// The unique constraint over `columns` that SQL or a step left without a
+    /// name, under the one the engine gives it. SQLite gives it none.
+    pub(super) fn unnamed_unique(
+        &mut self,
+        by: &M,
+        at: usize,
+        columns: Vec<String>,
+        included: Vec<String>,
+    ) {
         let name = match self.engine {
             Engine::Postgres => Some(names::postgres(
                 &self.tables[at].name,
-                Some(column),
+                Some(&[borrowed(&columns), borrowed(&included)].concat().join("_")),
                 "key",
-                |name| self.relation_taken(at, name) || self.constraint_taken(at, name),
+                |name| self.index_name_taken(at, name),
             )),
-            Engine::MySql => Some(names::mysql_index(column, |name| {
-                self.index_taken(&self.tables[at], name)
-            })),
+            Engine::MySql => columns.first().map(|first| {
+                names::mysql_index(first, |name| self.index_taken(&self.tables[at], name))
+            }),
             Engine::Sqlite => None,
         };
-
-        let made = self.generated(by, at);
+        let made = self.named(by, at, false);
 
         self.push_constraint(
             at,
@@ -57,20 +72,23 @@ impl<M: Clone> super::Context<M> {
                 made,
                 name,
                 kind: KeyKind::Unique,
-                columns: vec![column.to_owned()],
+                columns,
+                included,
             },
         );
     }
 
-    /// A foreign key of the table `at` under the name the engine gives it,
-    /// and on MySQL the index it makes for the key unless one leads with its
-    /// columns.
-    pub(super) fn foreign_key(&mut self, by: &M, at: usize, key: &ForeignKey) {
+    /// A foreign key of the table `at`, under the name the engine gives it if
+    /// it has none, and on MySQL the index it makes for the key unless one
+    /// leads with its columns.
+    pub(super) fn foreign_key(&mut self, by: &M, at: usize, key: DatabaseForeignKey) {
+        let made = self.named(by, at, key.name.is_some());
         let state = &self.tables[at];
-        let name = match self.engine {
+        let columns = borrowed(&key.columns);
+        let generated = || match self.engine {
             Engine::Postgres => Some(names::postgres(
                 &state.name,
-                Some(&key.columns.join("_")),
+                Some(&columns.join("_")),
                 "fkey",
                 |name| self.constraint_taken(at, name),
             )),
@@ -83,14 +101,11 @@ impl<M: Clone> super::Context<M> {
             )),
             Engine::Sqlite => None,
         };
-        let references = key.references;
-        let columns = || key.columns.iter().map(|&column| column.to_owned());
-        let index = key
-            .columns
+        let index = columns
             .first()
-            .filter(|_| self.engine == Engine::MySql && !self.leads(at, &key.columns))
+            .filter(|_| self.engine == Engine::MySql && !self.leads(at, &columns))
             .map(|first| names::mysql_index(first, |name| self.index_taken(state, name)));
-        let made = self.generated(by, at);
+        let name = key.name.clone().or_else(generated);
         let state = &mut self.tables[at];
 
         if let Some(index) = index {
@@ -98,36 +113,26 @@ impl<M: Clone> super::Context<M> {
                 made,
                 index: DatabaseIndex::new(
                     index,
-                    columns().map(DatabaseIndexPart::Column).collect(),
+                    key.columns
+                        .iter()
+                        .cloned()
+                        .map(DatabaseIndexPart::Column)
+                        .collect(),
                 ),
-                planned: None,
+                source: Source::Implicit,
             });
         }
 
-        state.foreign_keys.push(DatabaseForeignKey {
-            name,
-            schema: references.table.schema.map(str::to_owned),
-            on_delete: match key.on_delete {
-                ReferentialAction::NoAction => DatabaseReferentialAction::NoAction,
-                ReferentialAction::Restrict => DatabaseReferentialAction::Restrict,
-                ReferentialAction::Cascade => DatabaseReferentialAction::Cascade,
-                ReferentialAction::SetNull => DatabaseReferentialAction::SetNull,
-            },
-            ..DatabaseForeignKey::new(
-                columns().collect(),
-                references.table.name,
-                references.columns.iter().map(|&c| c.to_owned()).collect(),
-            )
-        });
+        state.foreign_keys.push(DatabaseForeignKey { name, ..key });
     }
 
-    /// `by`'s mark on a key of the table `at` the engine names. When
-    /// checking, the name depends on what the migrations don't tell of, so it
+    /// `by`'s mark on a key of the table `at`. When checking, the name of one
+    /// the engine names depends on what the migrations don't tell of, so it
     /// isn't certain, and it may be one that is gone.
-    fn generated(&mut self, by: &M, at: usize) -> Made<M> {
+    pub(super) fn named(&mut self, by: &M, at: usize, given: bool) -> Made<M> {
         let mut made = self.made(by);
 
-        if self.mode == Mode::Check {
+        if self.mode == Mode::Check && !given {
             made.doubt();
             self.tables[at]
                 .graves
@@ -137,16 +142,27 @@ impl<M: Clone> super::Context<M> {
         made
     }
 
+    /// Whether PostgreSQL can't name the index of a constraint of the table
+    /// `at` `name`: it looks at relations and constraints alike.
+    pub(super) fn index_name_taken(&self, at: usize, name: &str) -> bool {
+        self.relation_taken(at, name) || self.constraint_taken(at, name)
+    }
+
     /// Whether `name` is a relation in the schema of the table `at`: a
-    /// table, an index or the index of a key.
-    fn relation_taken(&self, at: usize, name: &str) -> bool {
+    /// table, an index, the index of a key, or something SQL made that is no
+    /// part of what is folded.
+    pub(super) fn relation_taken(&self, at: usize, name: &str) -> bool {
         self.schema_tables(at)
             .any(|table| table.name == name || self.index_taken(table, name))
+            || self.is_beside(Name {
+                name,
+                ..self.tables[at].name()
+            })
     }
 
     /// Whether a constraint in the schema of the table `at` is named
     /// `name`, which is all PostgreSQL looks at for a foreign key.
-    fn constraint_taken(&self, at: usize, name: &str) -> bool {
+    pub(super) fn constraint_taken(&self, at: usize, name: &str) -> bool {
         self.schema_tables(at).any(|table| {
             let constraints = table.constraints.iter().map(|c| c.name.as_deref());
             let keys = table.foreign_keys.iter().map(|key| key.name.as_deref());
@@ -185,7 +201,7 @@ impl<M: Clone> super::Context<M> {
             .indexes
             .iter()
             .map(|index| {
-                index.planned.is_none()
+                index.source.is_implicit()
                     && index.columns().is_some_and(|columns| {
                         keys.iter()
                             .any(|(key, implicit)| !implicit && self.starts(key, &columns))
@@ -206,7 +222,7 @@ impl<M: Clone> super::Context<M> {
         let indexes = state
             .indexes
             .iter()
-            .filter_map(|index| Some((index.columns()?, index.planned.is_none())));
+            .filter_map(|index| Some((index.columns()?, index.source.is_implicit())));
         let keys = state
             .constraints
             .iter()
@@ -227,6 +243,33 @@ impl<M: Clone> super::Context<M> {
     }
 }
 
-fn borrowed(names: &[String]) -> Vec<&str> {
+/// The foreign key a plan step writes.
+pub(super) fn planned_key<M: Clone>(
+    context: &super::Context<M>,
+    key: &ForeignKey,
+) -> DatabaseForeignKey {
+    let references = key.references;
+    let table = context.canonical(references.table.into());
+
+    DatabaseForeignKey {
+        schema: table.schema.map(str::to_owned),
+        on_delete: match key.on_delete {
+            ReferentialAction::NoAction => DatabaseReferentialAction::NoAction,
+            ReferentialAction::Restrict => DatabaseReferentialAction::Restrict,
+            ReferentialAction::Cascade => DatabaseReferentialAction::Cascade,
+            ReferentialAction::SetNull => DatabaseReferentialAction::SetNull,
+        },
+        ..DatabaseForeignKey::new(
+            key.columns
+                .iter()
+                .map(|&column| column.to_owned())
+                .collect(),
+            table.name,
+            references.columns.iter().map(|&c| c.to_owned()).collect(),
+        )
+    }
+}
+
+pub(super) fn borrowed(names: &[String]) -> Vec<&str> {
     names.iter().map(String::as_str).collect()
 }

@@ -118,18 +118,10 @@ fn a_name_no_migration_created_warns_and_passes() {
 }
 
 #[test]
-fn a_sql_step_makes_what_it_may_change_uncertain() {
+fn sql_rupa_cant_read_makes_what_it_may_change_uncertain() {
     let steps = [
         up("1", both, None),
-        up(
-            "2",
-            || {
-                Plan::new()
-                    .drop_table(NOTES)
-                    .sql("CREATE TABLE notes (id INTEGER)")
-            },
-            None,
-        ),
+        up("2", || Plan::new().drop_table(NOTES).sql(OPAQUE), None),
         up(
             "3",
             || {

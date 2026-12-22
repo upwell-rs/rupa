@@ -1,0 +1,208 @@
+//! Types and domains.
+
+use sqlparser::tokenizer::Token;
+
+use crate::fold::sql::change::{
+    Change, FieldEdit, NewBody, NewColumn, NewPlace, NewType, TypeEdit,
+};
+use crate::fold::sql::cursor::{Cursor, Read, Unread};
+
+impl Cursor<'_> {
+    /// What follows `CREATE TYPE`.
+    pub(super) fn create_type(mut self) -> Read<Change> {
+        let docs = self.statement.above(0);
+        let name = self.name()?;
+        let body = if self.eat(&["AS", "ENUM"]) {
+            let labels = self.parens()?.items()?.into_iter().map(|mut item| {
+                let label = item.string()?;
+
+                item.finish()?;
+
+                Ok(label)
+            });
+
+            NewBody::Enum(labels.collect::<Read<_>>()?)
+        } else if self.eat(&["AS"]) && self.peek() == Some(&Token::LParen) {
+            let fields = self.parens()?.items()?.into_iter().map(|mut item| {
+                let docs = item.statement.around(item.at, item.end);
+                let field = item.field()?;
+
+                item.finish()?;
+
+                Ok(NewColumn { docs, ..field })
+            });
+
+            NewBody::Composite(fields.collect::<Read<_>>()?)
+        } else {
+            return Ok(Change::CreateType(NewType {
+                name,
+                body: NewBody::Other,
+                docs,
+            }));
+        };
+
+        self.finish()?;
+
+        Ok(Change::CreateType(NewType { name, body, docs }))
+    }
+
+    /// What follows `CREATE DOMAIN`.
+    pub(super) fn create_domain(mut self) -> Read<Change> {
+        let docs = self.statement.above(0);
+        let name = self.name()?;
+        let base = self.domain(name.name.clone())?;
+
+        Ok(Change::CreateType(NewType {
+            name,
+            body: NewBody::Domain(base),
+            docs,
+        }))
+    }
+
+    /// What follows `ALTER TYPE`.
+    pub(super) fn alter_type(mut self) -> Read<Change> {
+        let name = self.name()?;
+
+        if let Some(to) = self.new_name()? {
+            return Ok(Change::AlterType {
+                name,
+                change: TypeEdit::Rename(to),
+            });
+        }
+
+        if self.is(&["OWNER", "TO"]) || self.is(&["SET"]) {
+            return Ok(Change::Nothing);
+        }
+
+        let change = if self.eat(&["ADD", "VALUE"]) {
+            let if_not_exists = self.eat(&["IF", "NOT", "EXISTS"]);
+            let label = self.string()?;
+            let place = if self.eat(&["BEFORE"]) {
+                NewPlace::Before(self.string()?)
+            } else if self.eat(&["AFTER"]) {
+                NewPlace::After(self.string()?)
+            } else {
+                NewPlace::Last
+            };
+
+            TypeEdit::AddValue {
+                label,
+                place,
+                if_not_exists,
+            }
+        } else if self.eat(&["RENAME", "VALUE"]) {
+            let from = self.string()?;
+
+            self.expect(&["TO"])?;
+
+            TypeEdit::RenameValue {
+                from,
+                to: self.string()?,
+            }
+        } else if self.eat(&["RENAME", "ATTRIBUTE"]) {
+            let from = self.ident()?;
+
+            self.expect(&["TO"])?;
+
+            let to = self.ident()?;
+
+            self.cascade();
+
+            TypeEdit::RenameField { from, to }
+        } else {
+            let edits = self
+                .items()?
+                .into_iter()
+                .map(Self::field_edit)
+                .collect::<Read<_>>()?;
+
+            self.at = self.end;
+
+            TypeEdit::Fields(edits)
+        };
+
+        self.finish()?;
+
+        Ok(Change::AlterType { name, change })
+    }
+
+    /// One change of the fields of a composite type, up to the end.
+    fn field_edit(mut self) -> Read<FieldEdit> {
+        let edit = if self.eat(&["ADD", "ATTRIBUTE"]) {
+            FieldEdit::Add(self.field()?)
+        } else if self.eat(&["DROP", "ATTRIBUTE"]) {
+            let if_exists = self.eat(&["IF", "EXISTS"]);
+
+            FieldEdit::Drop {
+                name: self.ident()?,
+                if_exists,
+            }
+        } else {
+            self.expect(&["ALTER", "ATTRIBUTE"])?;
+
+            let name = self.ident()?;
+
+            self.eat(&["SET", "DATA"]);
+            self.expect(&["TYPE"])?;
+
+            let ty = self.data_type()?;
+
+            self.collation()?;
+
+            FieldEdit::Type(NewColumn::new(name, ty))
+        };
+
+        self.cascade();
+        self.finish()?;
+
+        Ok(edit)
+    }
+
+    /// What follows `ALTER DOMAIN`. The constraints of a domain aren't part
+    /// of the schema, apart from `NOT NULL`, which can be one of them.
+    pub(super) fn alter_domain(mut self) -> Read<Change> {
+        let name = self.name()?;
+
+        if let Some(to) = self.new_name()? {
+            return Ok(Change::AlterType {
+                name,
+                change: TypeEdit::Rename(to),
+            });
+        }
+
+        if self.is(&["OWNER", "TO"]) || self.is(&["VALIDATE"]) || self.is(&["RENAME", "CONSTRAINT"])
+        {
+            return Ok(Change::Nothing);
+        }
+
+        if self.eat(&["DROP", "CONSTRAINT"]) {
+            self.eat(&["IF", "EXISTS"]);
+
+            return if self.ident()?.contains("not_null") {
+                Err(Unread)
+            } else {
+                Ok(Change::Nothing)
+            };
+        }
+
+        if !self.is(&["ADD", "GENERATED"]) && self.eat(&["ADD"]) {
+            if self.eat(&["CONSTRAINT"]) {
+                self.ident()?;
+            }
+
+            return if self.is(&["CHECK"]) {
+                Ok(Change::Nothing)
+            } else {
+                Err(Unread)
+            };
+        }
+
+        Ok(match self.column_edit()? {
+            Some(edit) => Change::AlterType {
+                name,
+                change: TypeEdit::Domain(edit),
+            },
+            None => Change::Nothing,
+        })
+    }
+}

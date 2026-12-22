@@ -1,0 +1,312 @@
+//! What one statement of SQL changes, whatever the engine that runs it.
+
+use super::super::names::Qualified;
+use super::super::parts::Value;
+use crate::{DatabaseIndexPart, DatabaseReferentialAction, Supplied};
+
+/// What a statement does to the schema.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum Change {
+    /// Nothing the schema so far holds.
+    Nothing,
+    /// It can't be read, so it may change anything.
+    Unreadable,
+    /// It may change what names without a schema stand for until the
+    /// migration ends, and, if it can't be read either, anything else.
+    SearchPath,
+    CreateTable(NewTable),
+    DropTables(Drop),
+    AlterTable(AlterTable),
+    CreateIndex(NewIndex),
+    DropIndexes(Drop),
+    RenameIndex(Rename),
+    CreateType(NewType),
+    AlterType {
+        name: Qualified,
+        change: TypeEdit,
+    },
+    DropTypes(Drop),
+    Comment {
+        on: Commented,
+        text: Option<String>,
+    },
+    /// Creates a relation a schema doesn't hold.
+    CreateAside {
+        name: Qualified,
+        kind: Aside,
+    },
+    /// Drops relations a schema doesn't hold.
+    DropAsides(Drop),
+    /// Renames or moves one.
+    RenameAside(Rename),
+    /// Drops something that a default or another expression may name, and
+    /// whatever does.
+    DropNamed(Vec<String>),
+    /// Drops or renames these schemas, with all they hold.
+    Schemas(Vec<String>),
+    /// Creates a schema, which may be the one the user's names go to.
+    CreateSchema,
+}
+
+/// Names to drop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct Drop {
+    pub(super) names: Vec<Qualified>,
+    pub(super) if_exists: bool,
+    pub(super) cascade: bool,
+}
+
+/// A name to change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct Rename {
+    pub(super) name: Qualified,
+    pub(super) to: NewName,
+    pub(super) if_exists: bool,
+}
+
+/// What a table, type or index is called next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum NewName {
+    /// It gets this name in the schema it is in.
+    Name(String),
+    /// It keeps its name in this schema.
+    Schema(String),
+}
+
+/// A relation that isn't a table of the schema: later statements on it change
+/// nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fold) enum Aside {
+    /// A view, a materialized view or a sequence.
+    Relation,
+    /// A temporary table, which hides a table of its name while it lives.
+    Temporary,
+}
+
+/// A table to create.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct NewTable {
+    pub(super) name: Qualified,
+    pub(super) if_not_exists: bool,
+    pub(super) columns: Vec<NewColumn>,
+    /// The keys and checks, those of columns too, in the order written.
+    pub(super) keys: Vec<NewKey>,
+    pub(super) docs: Option<String>,
+}
+
+/// A column to add, the field of a composite type, or a domain's base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct NewColumn {
+    pub(super) name: String,
+    pub(super) ty: DataType,
+    pub(super) nullable: bool,
+    pub(super) supplied: Option<Supplied>,
+    pub(super) value: Value,
+    pub(super) docs: Option<String>,
+}
+
+/// A type as a statement writes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct DataType {
+    pub(super) base: BaseType,
+    pub(super) array: bool,
+}
+
+/// What a type is, or holds an array of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum BaseType {
+    /// One of the engine's, as its catalog spells it.
+    BuiltIn(String),
+    /// One with a name, and the arguments after it if there are any.
+    Named { name: Qualified, arguments: String },
+}
+
+/// A key, a check or another rule of a table to add.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct NewKey {
+    pub(super) name: Option<String>,
+    pub(super) columns: Vec<String>,
+    /// The columns its index holds beside the key.
+    pub(super) included: Vec<String>,
+    pub(super) rule: Rule,
+    /// What else sets two keys over the same columns apart.
+    pub(super) timing: Timing,
+}
+
+/// What a key or check asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum Rule {
+    Primary,
+    Unique,
+    /// `EXCLUDE`, with the key and the condition of its index.
+    Exclusion {
+        parts: Vec<NewPart>,
+        predicate: Option<String>,
+    },
+    /// `CHECK`, with its expression.
+    Check(String),
+    Foreign(References),
+    /// The key of an index that exists.
+    Index {
+        name: String,
+        primary: bool,
+    },
+    /// `NOT NULL` as a constraint of the table.
+    NotNull,
+}
+
+/// What a foreign key references.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct References {
+    pub(super) table: Qualified,
+    /// The columns; empty for the primary key of the table.
+    pub(super) columns: Vec<String>,
+    pub(super) on_delete: DatabaseReferentialAction,
+    pub(super) on_update: DatabaseReferentialAction,
+}
+
+/// When a key is checked, and whether it takes two `NULL`s as equal.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::fold) struct Timing {
+    pub(super) deferrable: bool,
+    pub(super) deferred: bool,
+    pub(super) nulls_equal: bool,
+}
+
+/// An index to create.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct NewIndex {
+    pub(super) name: Option<String>,
+    pub(super) table: Qualified,
+    pub(super) unique: bool,
+    pub(super) if_not_exists: bool,
+    pub(super) parts: Vec<NewPart>,
+    pub(super) included: Vec<String>,
+    pub(super) predicate: Option<String>,
+}
+
+/// A part of the key of an index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct NewPart {
+    pub(super) part: DatabaseIndexPart,
+    /// What the engine calls it in the name of an unnamed index.
+    pub(super) label: String,
+}
+
+/// The clauses of an `ALTER TABLE`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct AlterTable {
+    pub(super) name: Qualified,
+    pub(super) if_exists: bool,
+    /// In the order the engine runs them.
+    pub(super) edits: Vec<TableEdit>,
+}
+
+/// One clause of an `ALTER TABLE`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum TableEdit {
+    AddColumn {
+        column: NewColumn,
+        /// The keys that are only added if the column is.
+        keys: Vec<NewKey>,
+        if_not_exists: bool,
+    },
+    DropColumn {
+        name: String,
+        if_exists: bool,
+    },
+    RenameColumn {
+        from: String,
+        to: String,
+    },
+    AlterColumn {
+        name: String,
+        edit: ColumnEdit,
+    },
+    AddKey(NewKey),
+    DropConstraint {
+        name: String,
+        if_exists: bool,
+        cascade: bool,
+    },
+    RenameConstraint {
+        from: String,
+        to: String,
+    },
+    Rename(NewName),
+}
+
+/// A change of one column, or of a domain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum ColumnEdit {
+    Type(DataType),
+    Nullable(bool),
+    /// How it is supplied from now on.
+    Supplied(Option<Supplied>, Value),
+    /// It is no longer supplied this way.
+    Unsupplied(Supplied),
+}
+
+/// A type to create.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) struct NewType {
+    pub(super) name: Qualified,
+    pub(super) body: NewBody,
+    pub(super) docs: Option<String>,
+}
+
+/// What a type to create is made of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum NewBody {
+    Enum(Vec<String>),
+    Composite(Vec<NewColumn>),
+    Domain(NewColumn),
+    /// A range or base type.
+    Other,
+}
+
+/// A change of a type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum TypeEdit {
+    AddValue {
+        label: String,
+        place: NewPlace,
+        if_not_exists: bool,
+    },
+    RenameValue {
+        from: String,
+        to: String,
+    },
+    RenameField {
+        from: String,
+        to: String,
+    },
+    Fields(Vec<FieldEdit>),
+    Rename(NewName),
+    /// A change of a domain.
+    Domain(ColumnEdit),
+}
+
+/// Where a new label goes among the others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum NewPlace {
+    Last,
+    Before(String),
+    After(String),
+}
+
+/// A change of a field of a composite type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum FieldEdit {
+    Add(NewColumn),
+    Drop { name: String, if_exists: bool },
+    Type(NewColumn),
+}
+
+/// What a comment is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum Commented {
+    Table(Qualified),
+    Column { of: Qualified, name: String },
+    Type(Qualified),
+}

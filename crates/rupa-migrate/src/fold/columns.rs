@@ -4,11 +4,12 @@
 use rupa_core::schema::ColumnDef;
 use rupa_sql::RenderError;
 
+use super::index::{Dependence, IndexState};
 use super::names::{self, Name, Space};
-use super::parts::{ColumnState, Form, TypeUse};
+use super::parts::{ColumnState, Form, KeyKind, TypeUse, Value};
 use super::state::Scope;
 use super::tables::references;
-use super::{FoldErrorKind, spell};
+use super::{FoldErrorKind, expression, spell};
 use crate::{DatabaseColumn, DatabaseIndexPart, Engine};
 
 impl<M: Clone> super::Context<M> {
@@ -21,25 +22,38 @@ impl<M: Clone> super::Context<M> {
         let Some(at) = self.table(table)? else {
             return self.stray_column(by, table, def);
         };
-        let existing = self.find_column(at, def.name);
         let state = self.column_state(by, def)?;
+
+        self.put_column(at, state)?;
+
+        if def.unique {
+            self.unnamed_unique(by, at, vec![def.name.to_owned()], Vec::new());
+        }
+
+        Ok(())
+    }
+
+    /// Adds the column `state` to the table `at`.
+    pub(super) fn put_column(
+        &mut self,
+        at: usize,
+        state: ColumnState<M>,
+    ) -> Result<(), FoldErrorKind<M>> {
+        let name = Name::member(Space::Column, &state.column.name);
+        let existing = self.find_column(at, name.name);
 
         self.fresh(
             existing.map(|c| &self.tables[at].columns[c].made),
             Scope::Table(at),
-            Name::member(Space::Column, def.name),
+            name,
         )?;
 
         if let Some(column) = existing {
             self.tables[at].columns.remove(column);
         }
 
-        self.unbury(Scope::Table(at), Name::member(Space::Column, def.name));
+        self.unbury(Scope::Table(at), name);
         self.tables[at].columns.push(state);
-
-        if def.unique {
-            self.column_unique(by, at, def.name);
-        }
 
         Ok(())
     }
@@ -86,6 +100,7 @@ impl<M: Clone> super::Context<M> {
             .constraints
             .extract_if(.., |constraint| {
                 names_it(&constraint.columns)
+                    || names_it(&constraint.included)
                     || (mysql && constraint.columns.is_empty() && constraint.kind.is_indexed())
             })
             .filter_map(|constraint| Some((constraint.kind, constraint.name?, constraint.made)))
@@ -96,13 +111,17 @@ impl<M: Clone> super::Context<M> {
                 if mysql {
                     index.index.parts.is_empty()
                 } else {
-                    index
-                        .planned
-                        .as_ref()
-                        .is_some_and(|planned| planned.names(same))
+                    index.depends(same).is_some()
                 }
             })
             .collect();
+        let certain = |index: &IndexState<M>| index.depends(same) != Some(Dependence::Likely);
+
+        for index in &indexes {
+            state
+                .constraints
+                .retain(|own| own.kind != KeyKind::Exclusion || !own.is(engine, &index.index.name));
+        }
 
         for (kind, name, made) in &constraints {
             let name = Name::member(self.constraint_space(*kind), name);
@@ -112,11 +131,16 @@ impl<M: Clone> super::Context<M> {
 
         for index in &indexes {
             if let Some((scope, name)) = self.index_scope(table, Some(at), &index.index.name) {
-                self.bury(scope, name, self.dropped_along(by, &index.made));
+                let end = self
+                    .dropped_along(by, &index.made)
+                    .filter(|_| certain(index));
+
+                self.bury(scope, name, end);
             }
         }
 
         self.retire_implicit(at);
+        self.drop_references(table, names_it);
 
         if let Some(position) = position {
             self.tables[at].columns.remove(position);
@@ -181,10 +205,17 @@ impl<M: Clone> super::Context<M> {
 
         for constraint in &mut state.constraints {
             constraint.columns.iter_mut().for_each(rename);
+            constraint.included.iter_mut().for_each(rename);
         }
 
         for index in &mut state.indexes {
             index.rename_column(engine, from, to)?;
+        }
+
+        for column in &mut state.columns {
+            if let Value::Expression(text) = &mut column.value {
+                *text = expression::renamed(text, from, to);
+            }
         }
 
         if let Some(position) = position {
@@ -225,6 +256,7 @@ impl<M: Clone> super::Context<M> {
             made: self.made(by),
             column,
             uses,
+            value: Value::Planned,
         })
     }
 
@@ -237,7 +269,7 @@ impl<M: Clone> super::Context<M> {
         let mut uses = spell::uses(def);
 
         if let Some(used) = &mut uses {
-            used.ty = self.known_as(used.ty.ty()).into();
+            used.ty = self.known_as(self.canonical(used.ty.ty())).into();
 
             if let Some(labels) = self.labels_of(used.ty.ty()) {
                 used.labels = labels.map(str::to_owned).collect();
@@ -258,7 +290,7 @@ impl<M: Clone> super::Context<M> {
         else {
             return Ok(());
         };
-        let name = used.name();
+        let name = self.canonical(used.name());
 
         self.resolve(self.find_type(name), Scope::Database, name)
             .map(drop)

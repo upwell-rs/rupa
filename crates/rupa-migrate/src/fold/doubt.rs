@@ -108,10 +108,7 @@ impl<M: Clone> Context<M> {
     pub(super) fn columns_mut(&mut self) -> impl Iterator<Item = &mut ColumnState<M>> {
         let columns = self.tables.iter_mut().flat_map(|table| &mut table.columns);
         let strays = self.strays.iter_mut().flat_map(|table| &mut table.columns);
-        let fields = self.types.iter_mut().flat_map(|ty| match &mut ty.body {
-            TypeBody::Composite(fields) => fields.as_mut_slice(),
-            TypeBody::Enum(_) => &mut [],
-        });
+        let fields = self.types.iter_mut().flat_map(|ty| ty.body.fields_mut());
 
         columns.chain(strays).chain(fields)
     }
@@ -131,7 +128,7 @@ impl<M> Made<M> {
 
 impl<M> TableState<M> {
     /// Makes the table and all it has uncertain.
-    fn doubt(&mut self) {
+    pub(super) fn doubt(&mut self) {
         let columns = self.columns.iter_mut().map(|column| &mut column.made);
         let constraints = self.constraints.iter_mut().map(|c| &mut c.made);
         let indexes = self.indexes.iter_mut().map(|index| &mut index.made);
@@ -148,10 +145,13 @@ impl<M> TableState<M> {
 
 impl<M> TypeState<M> {
     /// Makes the type and all it has uncertain.
-    fn doubt(&mut self) {
-        match &mut self.body {
-            TypeBody::Enum(labels) => labels.iter_mut().for_each(|label| label.made.doubt()),
-            TypeBody::Composite(fields) => fields.iter_mut().for_each(|field| field.made.doubt()),
+    pub(super) fn doubt(&mut self) {
+        if let TypeBody::Enum(labels) = &mut self.body {
+            labels.iter_mut().for_each(|label| label.made.doubt());
+        }
+
+        for field in self.body.fields_mut() {
+            field.made.doubt();
         }
 
         self.made.doubt();

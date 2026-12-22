@@ -21,9 +21,9 @@ mod error;
 #[cfg(test)]
 mod fixtures;
 mod fold;
-#[cfg(all(
-    any(feature = "schema", feature = "protocol"),
-    any(feature = "sync", feature = "async")
+#[cfg(any(
+    feature = "schema",
+    all(feature = "protocol", any(feature = "sync", feature = "async"))
 ))]
 mod labels;
 mod macros;
@@ -64,7 +64,9 @@ pub use database::{
 };
 pub use enums::{EnumChange, EnumColumn, EnumColumnError, EnumColumnKind, LabelRename};
 pub use error::{Error, HistoryEntry, Provenance};
-pub use fold::{FoldError, FoldErrorKind, Folder, PlanSource, SchemaObject};
+#[cfg(feature = "schema")]
+pub use fold::SyntaxError;
+pub use fold::{FoldError, FoldErrorKind, Folder, PlanSource, SchemaObject, SqlStatement};
 pub use model::{
     ArtifactInput, Metadata, MigrationInfo, MigrationKind, Operation, Planned, PlannedMigration,
     Policy, Reversal,

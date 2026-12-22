@@ -1,0 +1,18 @@
+//! Reading PostgreSQL's statements.
+//!
+//! `sqlparser` splits a statement into tokens; its parser refuses many of the
+//! clauses migrations use, so the clauses are read here.
+
+mod alter;
+mod columns;
+mod comment;
+mod data_types;
+mod indexes;
+mod keys;
+mod names;
+mod programs;
+mod read;
+mod tables;
+mod types;
+
+pub(super) use read::read;

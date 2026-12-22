@@ -6,26 +6,38 @@ mod columns;
 mod doubt;
 mod enums;
 mod error;
+mod expression;
 mod finish;
 mod folder;
 mod generated;
 mod graves;
+mod index;
 mod indexes;
 mod keys;
+mod labels;
+mod members;
 mod names;
 mod parts;
+mod refusal;
 mod spell;
+#[cfg(feature = "schema")]
+mod sql;
 mod state;
 mod step;
 mod strays;
 mod tables;
 mod types;
+#[cfg(not(feature = "schema"))]
+mod unread;
 
 #[cfg(test)]
 mod tests;
 
 pub use error::{FoldError, FoldErrorKind, PlanSource, SchemaObject};
 pub use folder::Folder;
+pub use refusal::SqlStatement;
+#[cfg(feature = "schema")]
+pub use sql::SyntaxError;
 
 use graves::Graves;
 

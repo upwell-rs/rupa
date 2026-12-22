@@ -41,7 +41,7 @@ macro_rules! mode {
                 let session = self.session.get_mut();
                 let sql = crate::runner::prepare_script(sql, rupa_core::dialect::Dialect::id(session.dialect()))?;
 
-                self.route.uncertain();
+                self.route.script(&sql);
 
                 session.script(&sql) $($await)*
             }
@@ -326,6 +326,7 @@ macro_rules! mode {
 
             if plan.is_some() {
                 *route = after;
+                route.end();
             } else {
                 route.uncertain();
             }

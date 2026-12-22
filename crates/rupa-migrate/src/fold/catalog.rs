@@ -3,7 +3,11 @@
 
 use std::collections::BTreeMap;
 
+#[cfg(feature = "schema")]
+use super::sql::Scripts;
 use super::{Context, FoldError, Mode, PlanSource, Unknown};
+#[cfg(feature = "schema")]
+use crate::Plan;
 use crate::catalog::CatalogEntry;
 use crate::{Catalog, Engine, Reversal, Warning};
 
@@ -47,11 +51,8 @@ impl<M> Catalog<'_, M> {
         let incrementals: Vec<_> = self.incrementals().collect();
         let covered = self.snapshots().next().map(|first| first.version);
         let mut unknowns = Unknowns::new();
-        let mut folded = walk(
-            Context::new(engine, Mode::Check),
-            &incrementals,
-            &mut unknowns,
-        );
+        let empty = self.empty(engine);
+        let mut folded = walk(empty.clone(), &incrementals, &mut unknowns);
         let mut found = Vec::new();
 
         if covered.is_some() {
@@ -68,7 +69,7 @@ impl<M> Catalog<'_, M> {
                 .copied()
                 .filter(|entry| entry.version > base.version);
             let run: Vec<_> = std::iter::once(base).chain(after).collect();
-            let mut start = Context::new(engine, Mode::Check);
+            let mut start = empty.clone();
 
             start.follow_covered(base, incrementals.iter().copied(), |entry| {
                 PlanSource::Up(entry.version)
@@ -109,6 +110,28 @@ impl<M> Catalog<'_, M> {
         warnings.append(&mut found);
 
         folded
+    }
+}
+
+impl<M> Catalog<'_, M> {
+    /// The empty schema each way starts from. It has the catalog's SQL read
+    /// ahead, since a plan is folded many times.
+    #[cfg(feature = "schema")]
+    fn empty(&self, engine: Engine) -> Context<PlanSource> {
+        let operations = self
+            .incrementals()
+            .chain(self.snapshots())
+            .flat_map(|entry| [entry.plan.as_ref(), entry.down()])
+            .flatten()
+            .flat_map(Plan::operations);
+        let scripts = operations.filter_map(|operation| operation.sql_on(engine));
+
+        Context::new(engine, Mode::Check).reading(&Scripts::read(engine, scripts))
+    }
+
+    #[cfg(not(feature = "schema"))]
+    const fn empty(&self, engine: Engine) -> Context<PlanSource> {
+        Context::new(engine, Mode::Check)
     }
 }
 

@@ -31,6 +31,18 @@ pub enum ScriptError {
     Split(SplitError),
 }
 
+#[cfg(feature = "schema")]
+impl ScriptError {
+    /// The byte of the script it is at.
+    pub(crate) const fn at(&self) -> Option<usize> {
+        match self {
+            Self::Unterminated(at) | Self::Forbidden { at, .. } => Some(*at),
+            Self::Split(error) => Some(error.at()),
+            Self::Dialect(_) => None,
+        }
+    }
+}
+
 /// A statement class migration scripts and raw queries must not contain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]

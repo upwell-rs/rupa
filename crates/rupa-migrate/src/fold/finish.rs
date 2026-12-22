@@ -1,10 +1,14 @@
 //! The schema so far as the engine's catalog reports it.
 
+use std::iter;
+
 use super::Context;
-use super::parts::{KeyKind, TableState, TypeBody, TypeState};
+use super::names::Qualified;
+use super::parts::{ColumnState, Form, KeyKind, TableState, TypeBody, TypeState, Value};
 use crate::database::separate_uniques;
 use crate::{
-    DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind, DatabaseUnique, Engine, Supplied,
+    DatabaseColumn, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind, DatabaseUnique,
+    Engine, Supplied,
 };
 
 impl<M> Context<M> {
@@ -12,16 +16,21 @@ impl<M> Context<M> {
     /// order of schema and name, and types on PostgreSQL alone.
     pub(crate) fn finish(self) -> DatabaseSchema {
         let engine = self.engine;
+        let domains = Domains::of(&self.types);
         let mut schema = DatabaseSchema::new(engine);
 
         if engine == Engine::Postgres {
-            schema.types = self.types.into_iter().map(database_type).collect();
+            schema.types = self
+                .types
+                .into_iter()
+                .filter_map(|ty| database_type(ty, &domains))
+                .collect();
         }
 
         schema.tables = self
             .tables
             .into_iter()
-            .map(|table| database_table(engine, table))
+            .map(|table| database_table(engine, table, &domains))
             .collect();
         schema
             .types
@@ -38,32 +47,123 @@ impl<M> Context<M> {
     }
 }
 
-fn database_type<M>(ty: TypeState<M>) -> DatabaseType {
+/// What each domain adds to the columns of it.
+struct Domains(Vec<(Qualified, Domain)>);
+
+/// What a domain adds to a column of it.
+#[derive(Debug, Clone, Copy)]
+struct Domain {
+    /// It or a domain under it refuses `NULL`.
+    required: bool,
+    /// Its default, which a column without one of its own takes.
+    supplied: Option<Supplied>,
+}
+
+impl Domains {
+    fn of<M>(types: &[TypeState<M>]) -> Self {
+        let base = |ty: &Qualified| {
+            types.iter().find_map(|own| match &own.body {
+                TypeBody::Domain(base) if own.ty == *ty => Some(base),
+                _ => None,
+            })
+        };
+        let under = |state: &ColumnState<M>| {
+            state
+                .uses
+                .as_ref()
+                .filter(|used| used.form == Form::One)
+                .and_then(|used| base(&used.ty))
+        };
+
+        Self(
+            types
+                .iter()
+                .filter_map(|ty| Some((ty, base(&ty.ty)?)))
+                .map(|(ty, own)| {
+                    let required = iter::successors(Some(own), |state| under(state))
+                        .take(types.len())
+                        .any(|state| !state.column.nullable);
+                    let domain = Domain {
+                        required,
+                        supplied: own.column.supplied,
+                    };
+
+                    (ty.ty.clone(), domain)
+                })
+                .collect(),
+        )
+    }
+
+    /// The domain `state` is of, if it is of one.
+    fn under<M>(&self, state: &ColumnState<M>) -> Option<Domain> {
+        let used = state.uses.as_ref().filter(|used| used.form == Form::One)?;
+
+        self.0
+            .iter()
+            .find(|(ty, _)| *ty == used.ty)
+            .map(|(_, domain)| *domain)
+    }
+
+    /// The column `state` of a table as a database reports it.
+    fn column<M>(&self, state: ColumnState<M>) -> DatabaseColumn {
+        let domain = self.under(&state);
+        let default = domain
+            .and_then(|domain| domain.supplied)
+            .filter(|_| state.value != Value::Null);
+        let mut column = self.field(state);
+
+        column.supplied = column.supplied.or(default);
+
+        column
+    }
+
+    /// The field `state` of a composite type, which takes no default.
+    fn field<M>(&self, state: ColumnState<M>) -> DatabaseColumn {
+        let required = self.under(&state).is_some_and(|domain| domain.required);
+        let mut column = state.column;
+
+        column.nullable &= !required;
+
+        column
+    }
+}
+
+/// `ty` as a database reports it; `None` for one of which only the name is
+/// known.
+fn database_type<M>(ty: TypeState<M>, domains: &Domains) -> Option<DatabaseType> {
     let kind = match ty.body {
         TypeBody::Enum(labels) => {
             DatabaseTypeKind::Enum(labels.into_iter().map(|l| l.name).collect())
         }
         TypeBody::Composite(fields) => {
-            DatabaseTypeKind::Composite(fields.into_iter().map(|f| f.column).collect())
+            DatabaseTypeKind::Composite(fields.into_iter().map(|f| domains.field(f)).collect())
         }
+        TypeBody::Domain(base) => DatabaseTypeKind::Domain(Box::new(base.column)),
+        TypeBody::Other => return None,
     };
 
-    DatabaseType {
+    Some(DatabaseType {
         schema: ty.ty.schema,
+        comment: ty.comment,
+        docs: ty.docs,
         ..DatabaseType::new(ty.ty.name, kind)
-    }
+    })
 }
 
 /// A table as `engine` reports it. SQLite names neither unique nor foreign
 /// keys, and makes a lone `INTEGER` key column the rowid, which it assigns.
-fn database_table<M>(engine: Engine, table: TableState<M>) -> DatabaseTable {
+fn database_table<M>(engine: Engine, table: TableState<M>, domains: &Domains) -> DatabaseTable {
     let named = engine != Engine::Sqlite;
     let primary_key = table.primary_key().to_vec();
     let rowid = match primary_key.as_slice() {
         [key] if engine == Engine::Sqlite => Some(key.as_str()),
         _ => None,
     };
-    let mut columns: Vec<_> = table.columns.into_iter().map(|c| c.column).collect();
+    let mut columns: Vec<_> = table
+        .columns
+        .into_iter()
+        .map(|c| domains.column(c))
+        .collect();
     let uniques = table
         .constraints
         .into_iter()
@@ -95,6 +195,7 @@ fn database_table<M>(engine: Engine, table: TableState<M>) -> DatabaseTable {
         uniques,
         indexes: table.indexes.into_iter().map(|index| index.index).collect(),
         comment: table.comment,
+        docs: table.docs,
         ..DatabaseTable::new(table.name)
     }
 }

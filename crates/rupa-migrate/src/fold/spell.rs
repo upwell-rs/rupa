@@ -173,7 +173,7 @@ fn postgres(rendered: &str) -> String {
 
 /// `name` as PostgreSQL's `quote_ident` writes it: bare if it is a plain
 /// lower-case name, quoted otherwise.
-fn postgres_ident(name: &str) -> String {
+pub(super) fn postgres_ident(name: &str) -> String {
     let mut chars = name.chars();
     let plain = chars
         .next()

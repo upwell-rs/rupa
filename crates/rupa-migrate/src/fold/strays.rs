@@ -100,13 +100,13 @@ impl<M: Clone> Context<M> {
         }
     }
 
-    pub(super) fn rename_strays(&mut self, table: Name<'_>, to: &str) {
+    pub(super) fn rename_strays(&mut self, table: Name<'_>, to: Name<'_>) {
         let engine = self.engine;
 
-        self.forget_strays(Name { name: to, ..table });
+        self.forget_strays(to);
 
         for own in self.strays.iter_mut().filter(|own| own.is(engine, table)) {
-            to.clone_into(&mut own.table.name);
+            own.table = to.into();
         }
     }
 

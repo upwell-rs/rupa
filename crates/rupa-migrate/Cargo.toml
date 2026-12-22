@@ -24,9 +24,10 @@ protocol = []
 commands = []
 # The clap command line for those commands (`commands::cli`).
 cli = ["commands", "dep:clap"]
-# Reading the schema of a database a session is connected to
-# (`read_schema` in each enabled mode; alone: nothing).
-schema = []
+# Reading schemas: from the SQL of migrations, which `Folder` and the checks of
+# a catalog then follow, and from the database a session is connected to
+# (`read_schema` in each enabled mode).
+schema = ["dep:sqlparser"]
 # PostgreSQL-only schema features (`rupa_migrate::postgres`): extensions as
 # native plan steps and the operator classes they provide. The PostgreSQL
 # drivers enable and re-export it.
@@ -42,6 +43,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 sha2.workspace = true
+sqlparser = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 

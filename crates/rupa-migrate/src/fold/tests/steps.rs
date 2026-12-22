@@ -180,11 +180,8 @@ fn comments_are_kept_where_the_engine_keeps_them() {
 }
 
 #[test]
-fn a_sql_step_or_an_unknown_name_is_refused() {
-    let sql = refusal(
-        Engine::Postgres,
-        &[Plan::new().sql("CREATE TABLE notes (id INTEGER)")],
-    );
+fn sql_rupa_cant_read_or_an_unknown_name_is_refused() {
+    let sql = refusal(Engine::Postgres, &[Plan::new().sql(OPAQUE)]);
     let unknown = refusal(Engine::Postgres, &[Plan::new().drop_table(NOTES)]);
 
     assert!(matches!(*sql.kind, FoldErrorKind::Unreadable), "{sql:?}");
@@ -299,11 +296,20 @@ fn a_foreign_key_without_columns_folds() {
 
 #[test]
 fn a_name_with_a_schema_is_another_than_one_without() {
-    let public = TableRef::with_schema("public", "notes");
-    let refused = refusal(Engine::Postgres, &[both(), Plan::new().drop_table(public)]);
+    let drop = |schema| Plan::new().drop_table(TableRef::with_schema(schema, "notes"));
 
-    assert_eq!(
-        refused.to_string(),
-        "2, step 1: no earlier migration creates table `public.notes`"
-    );
+    for (engine, schema) in [(Engine::Postgres, "app"), (Engine::MySql, "public")] {
+        assert_eq!(
+            refusal(engine, &[both(), drop(schema)]).to_string(),
+            format!("2, step 1: no earlier migration creates table `{schema}.notes`")
+        );
+    }
+}
+
+#[test]
+fn postgresql_names_in_public_are_those_without_a_schema() {
+    let public = TableRef::with_schema("public", "notes");
+    let schema = fold(Engine::Postgres, &[both(), Plan::new().drop_table(public)]);
+
+    assert_eq!(schema.tables.len(), 1, "{schema:?}");
 }

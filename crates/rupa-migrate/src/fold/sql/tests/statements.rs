@@ -1,0 +1,196 @@
+//! What each kind of statement is read as.
+
+use super::folded;
+use crate::Engine;
+use crate::fold::sql::Script;
+use crate::fold::sql::change::Change;
+
+/// What becomes of a statement.
+#[derive(Debug, PartialEq, Eq)]
+enum Reading {
+    Applied,
+    Skipped,
+    /// A relation remembered so that later statements on it are skipped.
+    Aside,
+    Unreadable,
+    SearchPath,
+}
+
+/// What `sql`, one statement, is read as.
+fn reading(sql: &str) -> Reading {
+    let Script(statements) = Script::read(Engine::Postgres, sql)
+        .expect("PostgreSQL has a reader")
+        .unwrap_or_else(|error| panic!("{sql}: {error}"));
+    let [statement] = statements.as_slice() else {
+        panic!("{sql} is one statement");
+    };
+
+    match statement.change.as_ref().expect("the statement splits") {
+        Change::Nothing => Reading::Skipped,
+        Change::Unreadable => Reading::Unreadable,
+        Change::SearchPath => Reading::SearchPath,
+        Change::CreateAside { .. } | Change::DropAsides(_) | Change::RenameAside(_) => {
+            Reading::Aside
+        }
+        _ => Reading::Applied,
+    }
+}
+
+fn assert_read(expected: &Reading, statements: &[&str]) {
+    for sql in statements {
+        assert_eq!(reading(sql), *expected, "{sql}");
+    }
+}
+
+#[test]
+fn what_changes_tables_and_types_is_applied() {
+    assert_read(
+        &Reading::Applied,
+        &[
+            "CREATE TABLE t (id int)",
+            "create unlogged table if not exists app.t (id int)",
+            "ALTER TABLE t ADD c int",
+            "DROP TABLE IF EXISTS t, u CASCADE",
+            "ALTER TABLE t RENAME TO u",
+            "ALTER TABLE t SET SCHEMA app",
+            "CREATE UNIQUE INDEX CONCURRENTLY i ON t (c)",
+            "ALTER INDEX i RENAME TO j",
+            "DROP INDEX CONCURRENTLY IF EXISTS i",
+            "CREATE TYPE mood AS ENUM ('a')",
+            "CREATE TYPE pair AS (a int, b text)",
+            "CREATE TYPE span AS RANGE (subtype = int)",
+            "CREATE DOMAIN email AS text NOT NULL",
+            "ALTER TYPE mood ADD VALUE 'b' BEFORE 'a'",
+            "ALTER TYPE pair ADD ATTRIBUTE c int CASCADE",
+            "ALTER TYPE mood SET SCHEMA app",
+            "ALTER DOMAIN email DROP NOT NULL",
+            "DROP TYPE mood, pair CASCADE",
+            "DROP DOMAIN email",
+            "COMMENT ON TABLE t IS 'x'",
+            "COMMENT ON COLUMN app.t.c IS NULL",
+            "COMMENT ON DOMAIN email IS 'x'",
+            "DROP SCHEMA app CASCADE",
+            "DROP FUNCTION f(int) CASCADE",
+        ],
+    );
+}
+
+#[test]
+fn what_a_schema_doesnt_hold_is_skipped() {
+    assert_read(
+        &Reading::Skipped,
+        &[
+            "INSERT INTO t VALUES ('CREATE TABLE u (id int)')",
+            "WITH old AS (SELECT 1) UPDATE t SET c = 1",
+            "DELETE FROM t",
+            "MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN DELETE",
+            "TRUNCATE t",
+            "SELECT 1",
+            "SELECT setval('t_id_seq', (SELECT max(id) FROM t))",
+            "GRANT SELECT ON t TO PUBLIC",
+            "REVOKE ALL ON t FROM PUBLIC",
+            "CREATE POLICY p ON t USING (true)",
+            "ALTER POLICY p ON t RENAME TO q",
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ DROP TABLE t; $$",
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql SET search_path = app AS 'SELECT 1'",
+            "CREATE OR REPLACE PROCEDURE p() LANGUAGE sql AS $x$ DROP TABLE t; $x$",
+            "ALTER PROCEDURE p() RENAME TO q",
+            "DROP PROCEDURE p()",
+            "CREATE TRIGGER g BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
+            "CREATE CONSTRAINT TRIGGER g AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
+            "DROP TRIGGER g ON t CASCADE",
+            "CREATE EXTENSION IF NOT EXISTS citext",
+            "DROP EXTENSION citext",
+            "ALTER TYPE pair OWNER TO someone",
+            "COMMENT ON FUNCTION f() IS 'x'",
+            "COMMENT ON VIEW v IS 'x'",
+            "REFRESH MATERIALIZED VIEW v",
+            "ANALYZE t",
+            "LOCK TABLE t",
+            "SET LOCAL lock_timeout = '1s'",
+            "DROP SCHEMA app",
+            "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC",
+        ],
+    );
+    assert_read(
+        &Reading::Aside,
+        &[
+            "CREATE OR REPLACE VIEW v AS SELECT 1",
+            "CREATE MATERIALIZED VIEW v AS SELECT 1",
+            "ALTER VIEW v RENAME TO w",
+            "DROP MATERIALIZED VIEW v",
+            "CREATE SEQUENCE s",
+            "ALTER SEQUENCE s SET SCHEMA app",
+            "CREATE TEMP TABLE t AS SELECT 1",
+            "SELECT 1 AS one INTO TEMP t",
+        ],
+    );
+}
+
+#[test]
+fn what_may_change_anything_is_unreadable() {
+    assert_read(
+        &Reading::Unreadable,
+        &[
+            "DO $$ BEGIN NULL; END $$",
+            "CALL p()",
+            "CREATE TABLE t AS SELECT 1",
+            "CREATE TABLE t (LIKE u)",
+            "CREATE TABLE t (id int) INHERITS (u)",
+            "CREATE TABLE t PARTITION OF u DEFAULT",
+            "CREATE TABLE t OF pair",
+            "SELECT 1 AS one INTO t",
+            "SELECT add_column('t')",
+            "SELECT app.setup()",
+            "UPDATE pg_attribute SET attnotnull = false",
+            "ALTER TABLE t INHERIT u",
+            "ALTER TABLE t ATTACH PARTITION u DEFAULT",
+            "ALTER TABLE t FROBNICATE",
+            "CREATE FOREIGN TABLE t (id int) SERVER s",
+            "IMPORT FOREIGN SCHEMA s FROM SERVER s INTO app",
+            "DROP OWNED BY someone",
+            "DROP EXTENSION citext CASCADE",
+            "ALTER EXTENSION citext ADD TABLE t",
+            "CREATE SCHEMA app CREATE TABLE t (id int)",
+            "FROBNICATE t",
+        ],
+    );
+    assert_read(
+        &Reading::SearchPath,
+        &[
+            "SET LOCAL search_path = app",
+            "DO $$ BEGIN SET LOCAL search_path = app; END $$",
+            "SET LOCAL ROLE someone",
+        ],
+    );
+}
+
+#[test]
+fn clauses_sqlparser_refuses_are_applied() {
+    let schema = folded(
+        "CREATE SCHEMA app;
+         CREATE TABLE t (id int, email text);
+         CREATE INDEX t_id ON t (id);
+         DROP INDEX CONCURRENTLY t_id;
+         ALTER TABLE t SET SCHEMA app;
+         CREATE TYPE pair AS (a int, b text);
+         ALTER TYPE pair DROP ATTRIBUTE b, ALTER ATTRIBUTE a TYPE bigint, ADD ATTRIBUTE c date;
+         ALTER TYPE pair SET SCHEMA app;
+         CREATE DOMAIN mail AS text DEFAULT 'none';
+         ALTER DOMAIN mail SET NOT NULL;
+         ALTER DOMAIN mail DROP DEFAULT;
+         CREATE PROCEDURE p() LANGUAGE sql AS $$ DROP TABLE t; $$;
+         CREATE SEQUENCE s;
+         ALTER SEQUENCE s RESTART WITH 5;",
+    );
+    let types: Vec<_> = schema
+        .types
+        .iter()
+        .map(|ty| (ty.schema.as_deref(), ty.name.as_str()))
+        .collect();
+
+    assert_eq!(types, [(None, "mail"), (Some("app"), "pair")]);
+    assert_eq!(schema.tables.len(), 1, "{schema:?}");
+    assert_eq!(schema.tables[0].schema.as_deref(), Some("app"));
+    assert_eq!(schema.tables[0].indexes, []);
+}

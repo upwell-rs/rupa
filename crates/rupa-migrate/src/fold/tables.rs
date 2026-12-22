@@ -2,15 +2,16 @@
 
 use rupa_core::schema::Table;
 
+use super::generated::planned_key;
 use super::names::{self, Name, Space};
-use super::parts::{ConstraintState, KeyKind, TableState};
+use super::parts::{ConstraintState, TableState};
 use super::state::Scope;
 use super::{FoldErrorKind, Graves, spell};
 use crate::{DatabaseForeignKey, Engine};
 
 impl<M: Clone> super::Context<M> {
     pub(super) fn create_table(&mut self, by: &M, table: &Table) -> Result<(), FoldErrorKind<M>> {
-        let name = Name::from(table.table);
+        let name = self.canonical(table.table.into());
         let existing = self.find_table(name);
         let mut columns = Vec::with_capacity(table.columns.len());
         let mut constraints = Vec::with_capacity(table.constraints.len());
@@ -26,7 +27,7 @@ impl<M: Clone> super::Context<M> {
             let references = foreign_key.references;
 
             if references.table != table.table {
-                self.referenced(references.table.into(), references.columns)?;
+                self.referenced(self.canonical(references.table.into()), references.columns)?;
             }
         }
 
@@ -49,13 +50,14 @@ impl<M: Clone> super::Context<M> {
         self.unbury(Scope::Database, name);
         self.tables.push(TableState {
             made: self.made(by),
-            schema: table.table.schema.map(str::to_owned),
+            schema: name.schema.map(str::to_owned),
             name: table.table.name.to_owned(),
             columns,
             foreign_keys: Vec::new(),
             constraints: Vec::new(),
             indexes: Vec::new(),
             comment: spell::comment(self.engine, table.comment),
+            docs: None,
             graves: Graves::new(),
         });
         self.create_keys(by, table, constraints);
@@ -70,7 +72,7 @@ impl<M: Clone> super::Context<M> {
         let at = self.tables.len() - 1;
         let (checks, uniques): (Vec<_>, Vec<_>) = constraints
             .into_iter()
-            .partition(|constraint| constraint.kind == KeyKind::Check);
+            .partition(|constraint| !constraint.kind.is_indexed());
 
         for check in checks {
             self.push_constraint(at, check);
@@ -79,11 +81,11 @@ impl<M: Clone> super::Context<M> {
         if !table.primary_key.is_empty() {
             let columns = table.primary_key.iter().map(|&c| c.to_owned()).collect();
 
-            self.primary_key(by, at, columns);
+            self.primary_key(by, at, None, columns, Vec::new());
         }
 
         for def in table.columns.iter().filter(|def| def.unique) {
-            self.column_unique(by, at, def.name);
+            self.unnamed_unique(by, at, vec![def.name.to_owned()], Vec::new());
         }
 
         for unique in uniques {
@@ -91,11 +93,12 @@ impl<M: Clone> super::Context<M> {
         }
 
         for foreign_key in &table.foreign_keys {
-            self.foreign_key(by, at, foreign_key);
+            self.foreign_key(by, at, planned_key(self, foreign_key));
         }
     }
 
-    /// Drops a table, and with it its indexes.
+    /// Drops a table, and with it its indexes, and on PostgreSQL the foreign
+    /// keys onto it, which `CASCADE` drops and nothing else lets go.
     pub(super) fn drop_table(&mut self, by: &M, table: Name<'_>) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
             self.forget_strays(table);
@@ -105,6 +108,7 @@ impl<M: Clone> super::Context<M> {
         let dropped = self.tables.remove(at);
 
         self.bury(Scope::Database, table, self.end(by, None));
+        self.drop_references(table, |_| true);
 
         for index in &dropped.indexes {
             if let Some((scope, name)) = self.index_scope(table, None, &index.index.name) {
@@ -115,14 +119,31 @@ impl<M: Clone> super::Context<M> {
         Ok(())
     }
 
+    /// Drops the foreign keys onto columns of `table` that `which` picks, on
+    /// PostgreSQL.
+    pub(super) fn drop_references(&mut self, table: Name<'_>, which: impl Fn(&[String]) -> bool) {
+        let engine = self.engine;
+
+        if engine != Engine::Postgres {
+            return;
+        }
+
+        for other in &mut self.tables {
+            other
+                .foreign_keys
+                .retain(|key| !(references(engine, key, table) && which(&key.references)));
+        }
+    }
+
+    /// Renames a table, or moves it to another schema.
     pub(super) fn rename_table(
         &mut self,
         by: &M,
         table: Name<'_>,
-        to: &str,
+        renamed: Name<'_>,
     ) -> Result<(), FoldErrorKind<M>> {
         let at = self.table(table)?;
-        let renamed = Name { name: to, ..table };
+        let to = renamed.name;
         let existing = self.find_table(renamed).filter(|&other| Some(other) != at);
         let engine = self.engine;
         let old_prefix = names::mysql_foreign_key_prefix(table.name);
@@ -135,11 +156,12 @@ impl<M: Clone> super::Context<M> {
             renamed,
         )?;
 
-        self.rename_strays(table, to);
+        self.rename_strays(table, renamed);
 
         for key in self.tables.iter_mut().flat_map(|t| &mut t.foreign_keys) {
             if references(engine, key, table) {
                 to.clone_into(&mut key.table);
+                key.schema = renamed.schema.map(str::to_owned);
             }
         }
 
@@ -166,20 +188,25 @@ impl<M: Clone> super::Context<M> {
         }
 
         to.clone_into(&mut self.tables[at].name);
+        self.tables[at].schema = renamed.schema.map(str::to_owned);
 
         if let Some(other) = existing {
             self.tables.remove(other);
         }
 
         self.unbury(Scope::Database, renamed);
-        self.bury(Scope::Database, table, self.end(by, Some(to)));
+        self.bury(Scope::Database, table, self.moved(by, table, renamed));
 
         Ok(())
     }
 
     /// Checks that the referenced table and its `columns` live. SQLite
     /// creates a foreign key to a table that doesn't exist.
-    fn referenced(&mut self, name: Name<'_>, columns: &[&str]) -> Result<(), FoldErrorKind<M>> {
+    pub(super) fn referenced(
+        &mut self,
+        name: Name<'_>,
+        columns: &[&str],
+    ) -> Result<(), FoldErrorKind<M>> {
         if self.engine == Engine::Sqlite {
             return Ok(());
         }

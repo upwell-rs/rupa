@@ -20,6 +20,9 @@ const AUTHORS: TableRef = TableRef::new("authors");
 
 const NOTES: TableRef = TableRef::new("notes");
 
+/// SQL no reader follows, which makes `notes`.
+pub(super) const OPAQUE: &str = "DO $$ BEGIN CREATE TABLE notes (id INTEGER); END $$";
+
 /// `authors (id, name)`, keyed by `id`.
 fn authors() -> Table {
     Table::at(AUTHORS)

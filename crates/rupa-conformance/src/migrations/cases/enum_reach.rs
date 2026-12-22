@@ -117,13 +117,13 @@ fn write_late<H: Harness>(h: &H) {
 }
 
 /// A label can't be renamed to itself, as PostgreSQL refuses it. Where a
-/// SQL step before it may have changed the enum, the step is sent, and
+/// SQL step rupa can't read may have changed the enum, the step is sent, and
 /// changes nothing on an engine without enum types.
 pub(super) fn case_a_label_renamed_to_itself_keeps_its_rows<H: Harness>(h: &mut H) {
     let refused = numbered::<H>(&[create_jobs_and_drafts, keep_busy]);
     let sent = numbered::<H>(&[
         create_jobs_and_drafts,
-        || Plan::new().sql("CREATE TABLE markers (id INTEGER)"),
+        || Plan::new().sql("CREATE TABLE markers AS SELECT 1 AS id"),
         keep_busy,
         rename_busy,
     ]);

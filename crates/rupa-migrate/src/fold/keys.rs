@@ -4,6 +4,7 @@ use rupa_core::dialect::DynDialect;
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, Constraint};
 
+use super::generated::borrowed;
 use super::names::{self, Name, Space};
 use super::parts::{ConstraintState, KeyKind};
 use super::state::Scope;
@@ -33,24 +34,12 @@ impl<M: Clone> super::Context<M> {
         constraint: &Constraint,
     ) -> Result<(), FoldErrorKind<M>> {
         let state = self.constraint_state(by, table, constraint)?;
-        let table = Name::from(table);
-        let name = Name::member(Space::Constraint, constraint.name());
+        let table = self.canonical(table.into());
         let Some(at) = self.table(table)? else {
             return Ok(());
         };
-        let columns: Vec<&str> = state.columns.iter().map(String::as_str).collect();
-        let index = self
-            .index_scope(table, Some(at), constraint.name())
-            .filter(|_| state.kind.is_indexed())
-            .and_then(|(scope, name)| self.index_made(scope, name, &columns));
-        let own = self.tables[at]
-            .constraints
-            .iter()
-            .filter(|own| self.engine == Engine::Postgres || own.kind == state.kind)
-            .find(|own| own.is(self.engine, constraint.name()))
-            .map(|own| &own.made);
 
-        self.fresh(index.or(own), Scope::Table(at), name)?;
+        self.fresh_constraint(at, constraint.name(), &state)?;
 
         if let Constraint::Unique(unique) = constraint {
             for column in &unique.columns {
@@ -62,6 +51,34 @@ impl<M: Clone> super::Context<M> {
         self.retire_implicit(at);
 
         Ok(())
+    }
+
+    /// Refuses the constraint `state` of the table `at` while a certain
+    /// step's one, or for a key its index, is named `name`.
+    pub(super) fn fresh_constraint(
+        &self,
+        at: usize,
+        name: &str,
+        state: &ConstraintState<M>,
+    ) -> Result<(), FoldErrorKind<M>> {
+        let table = &self.tables[at];
+        let columns = borrowed(&state.columns);
+        let index = self
+            .index_scope(table.name(), Some(at), name)
+            .filter(|_| state.kind.is_indexed())
+            .and_then(|(scope, name)| self.index_made(scope, name, &columns));
+        let own = table
+            .constraints
+            .iter()
+            .filter(|own| self.engine == Engine::Postgres || own.kind == state.kind)
+            .find(|own| own.is(self.engine, name))
+            .map(|own| &own.made);
+
+        self.fresh(
+            index.or(own),
+            Scope::Table(at),
+            Name::member(Space::Constraint, name),
+        )
     }
 
     /// Drops constraint `name`: on PostgreSQL whatever its kind, a foreign
@@ -87,6 +104,16 @@ impl<M: Clone> super::Context<M> {
 
         let state = &mut self.tables[at];
         let found = state.constraints.len() + state.foreign_keys.len();
+        let exclusion = state
+            .constraints
+            .iter()
+            .any(|own| own.kind == KeyKind::Exclusion && own.is(engine, name));
+
+        if exclusion {
+            state
+                .indexes
+                .retain(|index| !names::same(engine, Space::Index, &index.index.name, name));
+        }
 
         state
             .constraints
@@ -177,6 +204,7 @@ impl<M: Clone> super::Context<M> {
             name: Some(constraint.name().to_owned()),
             kind: constraint.kind().into(),
             columns: columns.into_iter().map(str::to_owned).collect(),
+            included: Vec::new(),
         })
     }
 

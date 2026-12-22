@@ -1,0 +1,298 @@
+//! Which statement comes, by its leading keywords.
+
+use crate::fold::sql::change::Change;
+use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::statement::Statement;
+
+/// The setting that says which schema a name without one is in.
+const SEARCH_PATH: &str = "search_path";
+
+/// Statements that change rows, rights or settings, but no schema.
+const SKIPPED: [&str; 27] = [
+    "ANALYZE",
+    "CHECKPOINT",
+    "CLOSE",
+    "CLUSTER",
+    "COPY",
+    "DEALLOCATE",
+    "DECLARE",
+    "EXPLAIN",
+    "FETCH",
+    "GRANT",
+    "LOCK",
+    "MOVE",
+    "NOTIFY",
+    "PREPARE",
+    "REASSIGN",
+    "REFRESH",
+    "REINDEX",
+    "REVOKE",
+    "SECURITY",
+    "SHOW",
+    "TRUNCATE",
+    "VACUUM",
+    "ABORT",
+    "LOAD",
+    "RESET",
+    "LISTEN",
+    "UNLISTEN",
+];
+
+/// What a schema doesn't hold and no expression of a table names, by the
+/// first word of its kind.
+const OTHER_KINDS: [&str; 20] = [
+    "ACCESS",
+    "CONVERSION",
+    "DATABASE",
+    "DEFAULT",
+    "EVENT",
+    "GROUP",
+    "LANGUAGE",
+    "LARGE",
+    "POLICY",
+    "PUBLICATION",
+    "ROLE",
+    "RULE",
+    "SERVER",
+    "STATISTICS",
+    "SUBSCRIPTION",
+    "SYSTEM",
+    "TABLESPACE",
+    "TRANSFORM",
+    "TRIGGER",
+    "USER",
+];
+
+/// What an expression, a type or a column can name, so that `CASCADE` may
+/// reach a table.
+const NAMED_KINDS: [&str; 5] = ["FUNCTION", "PROCEDURE", "ROUTINE", "AGGREGATE", "SEQUENCE"];
+
+/// Kinds of the same sort whose names aren't plain ones.
+const OPERATOR_KINDS: [&str; 5] = ["CAST", "COLLATION", "OPERATOR", "TEXT", "FOREIGN"];
+
+/// What `statement` changes.
+pub(in crate::fold::sql) fn read(statement: &Statement<'_>) -> Change {
+    let cursor = Cursor::new(statement);
+    let routine = ["FUNCTION", "PROCEDURE", "ROUTINE"];
+    let mut after = cursor;
+
+    after.eat_any(&["CREATE", "ALTER"]);
+    after.eat(&["OR", "REPLACE"]);
+
+    if !(cursor.is_any(&["CREATE", "ALTER"]) && after.is_any(&routine))
+        && statement.mentions(SEARCH_PATH)
+        && !cursor.is_any(&["COMMENT", "INSERT", "UPDATE", "DELETE"])
+    {
+        return Change::SearchPath;
+    }
+
+    cursor.statement().unwrap_or(Change::Unreadable)
+}
+
+impl Cursor<'_> {
+    fn statement(mut self) -> Read<Change> {
+        if self.is_any(&["SELECT", "WITH", "VALUES", "TABLE"]) {
+            return self.query();
+        }
+
+        if self.is_any(&["INSERT", "UPDATE", "DELETE", "MERGE"]) {
+            return self.data();
+        }
+
+        if self.eat(&["CREATE"]) {
+            return self.create();
+        }
+
+        if self.eat(&["ALTER"]) {
+            return self.alter();
+        }
+
+        if self.eat(&["DROP"]) {
+            return self.drop_kind();
+        }
+
+        if self.eat(&["COMMENT", "ON"]) {
+            return self.comment();
+        }
+
+        if self.eat(&["SET"]) {
+            self.eat_any(&["LOCAL", "SESSION"]);
+
+            return Ok(if self.is_any(&["ROLE", "SESSION"]) {
+                Change::SearchPath
+            } else {
+                Change::Nothing
+            });
+        }
+
+        if self.is_any(&SKIPPED) {
+            Ok(Change::Nothing)
+        } else {
+            Err(Unread)
+        }
+    }
+
+    fn create(mut self) -> Read<Change> {
+        let replaced = self.eat(&["OR", "REPLACE"]);
+
+        if self.eat(&["UNIQUE", "INDEX"]) {
+            return self.create_index(true);
+        }
+
+        self.eat_any(&["GLOBAL", "LOCAL"]);
+
+        let temporary = self.eat_any(&["TEMP", "TEMPORARY"]);
+
+        self.eat(&["UNLOGGED"]);
+
+        if self.eat(&["TABLE"]) {
+            return self.create_table(temporary);
+        }
+
+        if self.eat(&["INDEX"]) {
+            return self.create_index(false);
+        }
+
+        if self.eat(&["TYPE"]) {
+            return self.create_type();
+        }
+
+        if self.eat(&["DOMAIN"]) {
+            return self.create_domain();
+        }
+
+        if self.eat(&["RECURSIVE", "VIEW"])
+            || self.eat(&["VIEW"])
+            || self.eat(&["MATERIALIZED", "VIEW"])
+            || self.eat(&["SEQUENCE"])
+        {
+            return self.create_aside();
+        }
+
+        if self.eat(&["SCHEMA"]) {
+            return self.create_schema();
+        }
+
+        self.eat_any(&["CONSTRAINT", "TRUSTED", "PROCEDURAL"]);
+
+        if self.is(&["FOREIGN", "TABLE"]) {
+            return Err(Unread);
+        }
+
+        let known = self.is_any(&OTHER_KINDS)
+            || self.is_any(&NAMED_KINDS)
+            || self.is_any(&OPERATOR_KINDS)
+            || self.is(&["EXTENSION"]);
+
+        if known || (replaced && self.is(&["LANGUAGE"])) {
+            Ok(Change::Nothing)
+        } else {
+            Err(Unread)
+        }
+    }
+
+    fn alter(mut self) -> Read<Change> {
+        if self.eat(&["TABLE"]) {
+            if self.is(&["ALL", "IN"]) {
+                return Ok(Change::Nothing);
+            }
+
+            return self.alter_table();
+        }
+
+        if self.eat(&["INDEX"]) {
+            return self.alter_index();
+        }
+
+        if self.eat(&["TYPE"]) {
+            return self.alter_type();
+        }
+
+        if self.eat(&["DOMAIN"]) {
+            return self.alter_domain();
+        }
+
+        if self.eat(&["VIEW"]) || self.eat(&["MATERIALIZED", "VIEW"]) || self.eat(&["SEQUENCE"]) {
+            return self.alter_aside();
+        }
+
+        if self.eat(&["SCHEMA"]) {
+            return self.alter_schema();
+        }
+
+        if self.eat(&["EXTENSION"]) {
+            self.ident()?;
+
+            return if self.is_any(&["ADD", "DROP"]) {
+                Err(Unread)
+            } else {
+                Ok(Change::Nothing)
+            };
+        }
+
+        self.other()
+    }
+
+    fn drop_kind(mut self) -> Read<Change> {
+        if self.eat(&["TABLE"]) {
+            return Ok(Change::DropTables(self.drop()?));
+        }
+
+        if self.eat(&["INDEX"]) {
+            self.eat(&["CONCURRENTLY"]);
+
+            return Ok(Change::DropIndexes(self.drop()?));
+        }
+
+        if self.eat(&["TYPE"]) || self.eat(&["DOMAIN"]) {
+            return Ok(Change::DropTypes(self.drop()?));
+        }
+
+        if self.eat(&["VIEW"]) || self.eat(&["MATERIALIZED", "VIEW"]) {
+            return Ok(Change::DropAsides(self.drop()?));
+        }
+
+        if self.eat(&["SCHEMA"]) {
+            return self.drop_schema();
+        }
+
+        if self.eat_any(&NAMED_KINDS) {
+            return self.drop_named();
+        }
+
+        let reaching = self.is(&["EXTENSION"]) || self.is_any(&OPERATOR_KINDS);
+        let last = Self {
+            at: self.end.saturating_sub(1),
+            ..self
+        };
+
+        if reaching && last.is(&["CASCADE"]) {
+            return Err(Unread);
+        }
+
+        if self.is(&["EXTENSION"]) {
+            return Ok(Change::Nothing);
+        }
+
+        self.other()
+    }
+
+    /// What follows `ALTER` or `DROP` for the rest of what a schema doesn't
+    /// hold.
+    fn other(self) -> Read<Change> {
+        if self.is(&["FOREIGN", "TABLE"]) {
+            return Err(Unread);
+        }
+
+        let known = self.is_any(&OTHER_KINDS)
+            || self.is_any(&NAMED_KINDS)
+            || self.is_any(&OPERATOR_KINDS)
+            || self.is_any(&["PROCEDURAL"]);
+
+        if known {
+            Ok(Change::Nothing)
+        } else {
+            Err(Unread)
+        }
+    }
+}

@@ -1,10 +1,12 @@
 //! What the schema so far is made of: tables, columns, constraints and
 //! types, each with the migration that made it.
 
+use std::slice;
+
 use rupa_core::schema::{ColumnType, ConstraintKind};
 
 use super::graves::Graves;
-use super::indexes::IndexState;
+use super::index::IndexState;
 use super::names::{Name, Qualified, Space};
 use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey};
 
@@ -33,6 +35,8 @@ pub(super) struct TableState<M> {
     pub(super) constraints: Vec<ConstraintState<M>>,
     pub(super) indexes: Vec<IndexState<M>>,
     pub(super) comment: Option<String>,
+    /// The `--` lines above the table.
+    pub(super) docs: Option<String>,
     /// The columns and constraints that are gone, and on MySQL the indexes.
     pub(super) graves: Graves<M>,
 }
@@ -41,8 +45,29 @@ pub(super) struct TableState<M> {
 #[derive(Debug, Clone)]
 pub(super) struct ColumnState<M> {
     pub(super) made: Made<M>,
+    /// The column, whose nullability and value are its own: what a domain
+    /// adds to them is worked out at the end.
     pub(super) column: DatabaseColumn,
     pub(super) uses: Option<TypeUse>,
+    pub(super) value: Value,
+}
+
+/// What SQL says of the value of a column that is left out.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(
+    not(feature = "schema"),
+    expect(dead_code, reason = "only SQL makes some of them")
+)]
+pub(super) enum Value {
+    /// A plan step made the column, so SQL says nothing.
+    #[default]
+    Planned,
+    /// Nothing, though SQL made the column.
+    Unsaid,
+    /// It is `NULL`, whatever the default of the column's domain is.
+    Null,
+    /// The expression of its default or of the generated column.
+    Expression(String),
 }
 
 /// The type a column or field is of, or holds an array or a set of.
@@ -85,10 +110,16 @@ pub(super) struct ConstraintState<M> {
     pub(super) name: Option<String>,
     pub(super) kind: KeyKind,
     pub(super) columns: Vec<String>,
+    /// The columns the index of a key holds beside it.
+    pub(super) included: Vec<String>,
 }
 
 /// What a constraint is. Foreign keys are kept apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(feature = "schema"),
+    expect(dead_code, reason = "only SQL makes some of them")
+)]
 pub(super) enum KeyKind {
     /// The primary key.
     Primary,
@@ -96,12 +127,16 @@ pub(super) enum KeyKind {
     Unique,
     /// A `CHECK` constraint.
     Check,
+    /// An `EXCLUDE` constraint, whose index is one of the table's too.
+    Exclusion,
+    /// A `NOT NULL` with a name, which PostgreSQL keeps since 18.
+    NotNull,
 }
 
 impl KeyKind {
     /// Whether an index of the constraint's name enforces it.
     pub(super) const fn is_indexed(self) -> bool {
-        matches!(self, Self::Primary | Self::Unique)
+        !matches!(self, Self::Check | Self::NotNull)
     }
 }
 
@@ -114,26 +149,66 @@ impl From<ConstraintKind> for KeyKind {
     }
 }
 
-/// An enum or a composite type.
+/// A type a step made.
 #[derive(Debug, Clone)]
 pub(super) struct TypeState<M> {
     pub(super) made: Made<M>,
     pub(super) ty: Qualified,
     pub(super) body: TypeBody<M>,
+    pub(super) comment: Option<String>,
+    /// The `--` lines above the type.
+    pub(super) docs: Option<String>,
     /// The labels or fields that are gone.
     pub(super) graves: Graves<M>,
 }
 
 /// What a type is made of.
 #[derive(Debug, Clone)]
+#[cfg_attr(
+    not(feature = "schema"),
+    expect(dead_code, reason = "only SQL makes some of them")
+)]
 pub(super) enum TypeBody<M> {
     /// An enum's labels, in order.
     Enum(Vec<LabelState<M>>),
     /// A composite's fields, in order.
     Composite(Vec<ColumnState<M>>),
+    /// The base of a domain, with what the domain adds.
+    Domain(Box<ColumnState<M>>),
+    /// A range or base type, of which only the name is known.
+    Other,
+}
+
+impl<M> TypeBody<M> {
+    /// The fields of a composite, or the base of a domain.
+    pub(super) fn fields(&self) -> &[ColumnState<M>] {
+        match self {
+            Self::Composite(fields) => fields,
+            Self::Domain(base) => slice::from_ref(base),
+            Self::Enum(_) | Self::Other => &[],
+        }
+    }
+
+    /// The fields, to change them.
+    pub(super) fn fields_mut(&mut self) -> &mut [ColumnState<M>] {
+        match self {
+            Self::Composite(fields) => fields,
+            Self::Domain(base) => slice::from_mut(base),
+            Self::Enum(_) | Self::Other => &mut [],
+        }
+    }
 }
 
 impl<M> ColumnState<M> {
+    /// Whether SQL made the column, and it lists exactly `labels`.
+    pub(super) fn lists(&self, labels: &[&str]) -> bool {
+        let (DatabaseColumnType::Enum(own) | DatabaseColumnType::Set(own)) = &self.column.ty else {
+            return false;
+        };
+
+        self.value != Value::Planned && self.uses.is_none() && own.iter().eq(labels)
+    }
+
     pub(super) fn rename(&mut self, to: &str) {
         to.clone_into(&mut self.column.name);
     }
