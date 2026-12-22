@@ -561,3 +561,6 @@ fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
     };
     out.ok_or_else(|| fail(&v))
 }
+
+#[cfg(test)]
+mod tests;

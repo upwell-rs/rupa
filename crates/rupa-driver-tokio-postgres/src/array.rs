@@ -187,3 +187,6 @@ impl fmt::Display for ArrayWriteError {
 }
 
 impl StdError for ArrayWriteError {}
+
+#[cfg(test)]
+mod tests;
