@@ -4,9 +4,10 @@
 use rupa_core::Generated;
 use rupa_core::custom::{CustomKind, CustomType};
 use rupa_core::dialect::DynDialect;
-use rupa_core::schema::{ColumnDef, ColumnType};
+use rupa_core::schema::{ColumnDef, ColumnType, TypeRef};
 use rupa_sql::RenderError;
 
+use super::names::{Name, Space};
 use super::state::TypeUse;
 use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
 
@@ -54,26 +55,44 @@ pub(super) fn uses(ty: ColumnType) -> Option<TypeUse> {
     };
 
     match custom.kind {
-        CustomKind::Enum { .. } | CustomKind::Composite { .. } => named(custom, false),
+        CustomKind::Enum { .. } | CustomKind::Composite { .. } => named(custom),
         CustomKind::Array {
             column: ColumnType::Custom(element),
             ..
-        } => named(element, true),
+        } => named(element).map(|element| TypeUse {
+            array: true,
+            ..element
+        }),
         _ => None,
     }
 }
 
-fn named(custom: &CustomType, array: bool) -> Option<TypeUse> {
+/// The use of `custom` itself, if it has a PostgreSQL name.
+fn named(custom: &CustomType) -> Option<TypeUse> {
     let name = custom.name?;
 
     Some(TypeUse {
         schema: name.schema().map(str::to_owned),
         name: name.name().to_owned(),
-        array,
+        array: false,
     })
 }
 
 impl TypeUse {
+    /// The name of the type.
+    pub(super) fn name(&self) -> Name<'_> {
+        Name {
+            space: Space::Type,
+            schema: self.schema.as_deref(),
+            name: &self.name,
+        }
+    }
+
+    /// Whether it is a use of `ty`.
+    pub(super) fn is(&self, ty: TypeRef) -> bool {
+        self.name().is(Engine::Postgres, ty.into())
+    }
+
     /// How PostgreSQL spells the type of a column of this use.
     pub(super) fn spelling(&self) -> String {
         let mut out = String::new();

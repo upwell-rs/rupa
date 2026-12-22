@@ -4,9 +4,11 @@
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ConstraintKind, TypeRef};
 
-use super::names::{self, Space};
+use super::graves::{End, Graves};
+use super::indexes::IndexState;
+use super::names::{self, Name, Space};
 use super::{FoldErrorKind, SchemaObject};
-use crate::{DatabaseColumn, DatabaseForeignKey, DatabaseIndex, Engine};
+use crate::{DatabaseColumn, DatabaseForeignKey, Engine};
 
 /// The schema the steps folded so far leave behind, in which the next step
 /// is checked. `M` names the migration of a step.
@@ -14,14 +16,15 @@ use crate::{DatabaseColumn, DatabaseForeignKey, DatabaseIndex, Engine};
 /// A step whose changes can't be read makes everything known so far
 /// uncertain: it starts a new epoch. What an earlier epoch knows is never an
 /// error, and a name no step created is only reported in the first epoch.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Context<M> {
     pub(super) engine: Engine,
     pub(super) mode: Mode,
     pub(super) epoch: u32,
     pub(super) tables: Vec<TableState<M>>,
     pub(super) types: Vec<TypeState<M>>,
-    pub(super) gone: Vec<Gone<M>>,
+    /// The tables and types that are gone, and outside MySQL the indexes.
+    pub(super) graves: Graves<M>,
     /// The names the steps used that no earlier step created, since the
     /// caller last took them.
     pub(crate) unknown: Vec<SchemaObject>,
@@ -40,21 +43,21 @@ pub(crate) enum Mode {
 }
 
 /// Which migration made something, and in which epoch.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Made<M> {
     pub(super) by: M,
     pub(super) since: u32,
 }
 
-/// Something with a name and who made it: a label, or a key's name.
-#[derive(Debug)]
-pub(super) struct Named<M> {
+/// A label of an enum and who made it.
+#[derive(Debug, Clone)]
+pub(super) struct LabelState<M> {
     pub(super) made: Made<M>,
     pub(super) name: String,
 }
 
 /// A table.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct TableState<M> {
     pub(super) made: Made<M>,
     pub(super) schema: Option<String>,
@@ -65,10 +68,12 @@ pub(super) struct TableState<M> {
     pub(super) constraints: Vec<ConstraintState<M>>,
     pub(super) indexes: Vec<IndexState<M>>,
     pub(super) comment: Option<String>,
+    /// The columns and constraints that are gone, and on MySQL the indexes.
+    pub(super) graves: Graves<M>,
 }
 
 /// A column of a table, or a field of a composite type.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct ColumnState<M> {
     pub(super) made: Made<M>,
     pub(super) column: DatabaseColumn,
@@ -83,48 +88,76 @@ pub(super) struct TypeUse {
     pub(super) array: bool,
 }
 
-/// A `CHECK` or `UNIQUE` constraint. A check's columns aren't known.
-#[derive(Debug)]
+/// A `CHECK` or `UNIQUE` constraint, and the columns it names.
+#[derive(Debug, Clone)]
 pub(super) struct ConstraintState<M> {
-    pub(super) named: Named<M>,
+    pub(super) made: Made<M>,
+    /// `None` for a unique column on SQLite, which names none.
+    pub(super) name: Option<String>,
     pub(super) kind: ConstraintKind,
     pub(super) columns: Vec<String>,
 }
 
-/// An index, and whether MySQL made it for a foreign key, which it drops
-/// once another index serves the key.
-#[derive(Debug)]
-pub(super) struct IndexState<M> {
-    pub(super) made: Made<M>,
-    pub(super) index: DatabaseIndex,
-    pub(super) implicit: bool,
-}
-
 /// An enum or a composite type.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct TypeState<M> {
     pub(super) made: Made<M>,
     pub(super) schema: Option<String>,
     pub(super) name: String,
     pub(super) body: TypeBody<M>,
+    /// The labels or fields that are gone.
+    pub(super) graves: Graves<M>,
 }
 
 /// What a type is made of.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) enum TypeBody<M> {
     /// An enum's labels, in order.
-    Enum(Vec<Named<M>>),
+    Enum(Vec<LabelState<M>>),
     /// A composite's fields, in order.
     Composite(Vec<ColumnState<M>>),
 }
 
-/// Something a step dropped or renamed, and the migration that did.
-#[derive(Debug)]
-pub(super) struct Gone<M> {
-    pub(super) object: SchemaObject,
-    pub(super) by: M,
-    pub(super) since: u32,
-    pub(super) renamed: Option<String>,
+/// What a name belongs to: where it is unique, and what is told of it.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Scope<'n> {
+    /// The database: tables and types.
+    Database,
+    /// The database too, for an index a step names with this table.
+    Indexes(&'n str),
+    /// The table at a position.
+    Table(usize),
+    /// The type at a position.
+    Type(usize),
+}
+
+impl<M> TableState<M> {
+    pub(super) fn name(&self) -> Name<'_> {
+        Name {
+            space: Space::Table,
+            schema: self.schema.as_deref(),
+            name: &self.name,
+        }
+    }
+
+    /// The name of an index of the table where indexes belong to a schema.
+    pub(super) fn index_name<'n>(&'n self, name: &'n str) -> Name<'n> {
+        Name {
+            space: Space::Index,
+            name,
+            ..self.name()
+        }
+    }
+}
+
+impl<M> TypeState<M> {
+    pub(super) fn name(&self) -> Name<'_> {
+        Name {
+            space: Space::Type,
+            schema: self.schema.as_deref(),
+            name: &self.name,
+        }
+    }
 }
 
 impl<M: Clone> Context<M> {
@@ -136,27 +169,9 @@ impl<M: Clone> Context<M> {
             epoch: 0,
             tables: Vec::new(),
             types: Vec::new(),
-            gone: Vec::new(),
+            graves: Graves::new(),
             unknown: Vec::new(),
         }
-    }
-
-    /// Something a step can't read changed whatever it may have: from here
-    /// on nothing known so far is certain.
-    pub(crate) fn uncertain(&mut self) {
-        self.epoch += 1;
-    }
-
-    /// A step rupa can't read: refused when building a schema, and making
-    /// everything uncertain when checking.
-    pub(super) fn unreadable(&mut self) -> Result<(), FoldErrorKind<M>> {
-        if self.mode == Mode::Fold {
-            return Err(FoldErrorKind::Unreadable);
-        }
-
-        self.uncertain();
-
-        Ok(())
     }
 
     /// `by`'s mark on what it makes now.
@@ -167,39 +182,49 @@ impl<M: Clone> Context<M> {
         }
     }
 
+    /// How `by` ends what it drops or renames now.
+    pub(super) fn end(&self, by: &M, renamed: Option<&str>) -> Option<End<M>> {
+        Some(End {
+            by: by.clone(),
+            since: self.epoch,
+            renamed: renamed.map(str::to_owned),
+        })
+    }
+
     /// Whether `a` and `b` are one name of `space`.
     pub(super) fn same(&self, space: Space, a: &str, b: &str) -> bool {
         names::same(self.engine, space, a, b)
     }
 
-    /// The table `table` names.
-    pub(super) fn find_table(&self, table: TableRef) -> Option<usize> {
-        self.tables.iter().position(|state| {
-            state.schema.as_deref() == table.schema
-                && self.same(Space::Table, &state.name, table.name)
-        })
+    /// The table `name` names.
+    pub(super) fn find_table(&self, name: Name<'_>) -> Option<usize> {
+        self.tables
+            .iter()
+            .position(|table| table.name().is(self.engine, name))
     }
 
-    /// The type `ty` names.
-    pub(super) fn find_type(&self, ty: TypeRef) -> Option<usize> {
-        self.types.iter().position(|state| {
-            state.schema.as_deref() == ty.schema && self.same(Space::Type, &state.name, ty.name)
-        })
+    /// The type `name` names.
+    pub(super) fn find_type(&self, name: Name<'_>) -> Option<usize> {
+        self.types
+            .iter()
+            .position(|ty| ty.name().is(self.engine, name))
     }
 
-    /// The live table `table` names, refusing one a certain step dropped or
+    /// The live table a step changes, refusing one a certain step dropped or
     /// renamed; `None` for one no step made, noted as unknown.
     pub(super) fn table(&mut self, table: TableRef) -> Result<Option<usize>, FoldErrorKind<M>> {
-        let found = self.find_table(table);
+        let name = table.into();
 
-        self.resolve(found, || table_object(table))
+        self.touch(name);
+        self.resolve(self.find_table(name), Scope::Database, name)
     }
 
-    /// The live type `ty` names, as [`table`](Self::table) finds a table.
+    /// The live type a step changes, as [`table`](Self::table) finds a table.
     pub(super) fn ty(&mut self, ty: TypeRef) -> Result<Option<usize>, FoldErrorKind<M>> {
-        let found = self.find_type(ty);
+        let name = ty.into();
 
-        self.resolve(found, || type_object(ty))
+        self.touch(name);
+        self.resolve(self.find_type(name), Scope::Database, name)
     }
 
     /// The position of column `name` of table `at`, as
@@ -209,56 +234,51 @@ impl<M: Clone> Context<M> {
         at: usize,
         name: &str,
     ) -> Result<Option<usize>, FoldErrorKind<M>> {
-        let table = &self.tables[at];
-        let found = table
-            .columns
-            .iter()
-            .position(|state| self.same(Space::Column, &state.column.name, name));
-        let object = SchemaObject::Column {
-            table: table.name.clone(),
-            column: name.to_owned(),
-        };
-
-        self.resolve(found, || object)
+        self.resolve(
+            self.find_column(at, name),
+            Scope::Table(at),
+            Name::member(Space::Column, name),
+        )
     }
 
-    /// `found`, or else why a step can't use `object`: a certain step dropped
+    /// The position of column `name` of table `at`, if it lives.
+    pub(super) fn find_column(&self, at: usize, name: &str) -> Option<usize> {
+        self.tables[at]
+            .columns
+            .iter()
+            .position(|state| self.same(Space::Column, &state.column.name, name))
+    }
+
+    /// `found`, or else why a step can't use `name`: a certain step dropped
     /// or renamed it, or, when building a schema, no step made it. One that
-    /// an uncertain step may have made again is `None`, and so is one no step
-    /// made when checking, which is noted as unknown in the first epoch.
+    /// an uncertain step may have made again, or that may be known under
+    /// another name, is `None`, and so is one no step made when checking,
+    /// which is noted as unknown in the first epoch.
     pub(super) fn resolve<T>(
         &mut self,
         found: Option<T>,
-        object: impl FnOnce() -> SchemaObject,
+        scope: Scope<'_>,
+        name: Name<'_>,
     ) -> Result<Option<T>, FoldErrorKind<M>> {
         if found.is_some() {
             return Ok(found);
         }
 
-        let object = object();
-        let gone = self
-            .gone
-            .iter()
-            .rev()
-            .find(|gone| names::same_object(self.engine, &gone.object, &object));
+        let aliased = !matches!(scope, Scope::Table(_) | Scope::Type(_)) && self.aliased(name);
+        let graves = self.graves(scope);
+        let gone = graves.find(self.engine, name);
+        let surprising = gone.is_none() && !aliased && !graves.partial && self.epoch == 0;
 
-        match gone {
-            Some(gone) if gone.since == self.epoch => Err(match &gone.renamed {
-                Some(to) => FoldErrorKind::Renamed {
-                    object,
-                    to: to.clone(),
-                    by: gone.by.clone(),
-                },
-                None => FoldErrorKind::Dropped {
-                    object,
-                    by: gone.by.clone(),
-                },
+        match gone.flatten() {
+            Some(end) if end.since == self.epoch && !aliased => {
+                Err(end.refuse(self.object(scope, name)))
+            }
+            _ if self.mode == Mode::Fold => Err(FoldErrorKind::Unknown {
+                object: self.object(scope, name),
             }),
-            Some(_) => Ok(None),
-            None if self.mode == Mode::Fold => Err(FoldErrorKind::Unknown { object }),
-            None => {
-                if self.epoch == 0 {
-                    self.unknown.push(object);
+            _ => {
+                if surprising {
+                    self.unknown.push(self.object(scope, name));
                 }
 
                 Ok(None)
@@ -266,54 +286,94 @@ impl<M: Clone> Context<M> {
         }
     }
 
-    /// Refuses to make `object` again while a certain step's `existing` one
+    /// Refuses to make `name` again while a certain step's `existing` one
     /// lives.
     pub(super) fn fresh(
         &self,
         existing: Option<&Made<M>>,
-        object: impl FnOnce() -> SchemaObject,
+        scope: Scope<'_>,
+        name: Name<'_>,
     ) -> Result<(), FoldErrorKind<M>> {
         match existing {
-            Some(made) if made.since == self.epoch => Err(FoldErrorKind::Exists {
-                object: object(),
+            Some(made) if made.certain(self.epoch) => Err(FoldErrorKind::Exists {
+                object: self.object(scope, name),
                 by: made.by.clone(),
             }),
             _ => Ok(()),
         }
     }
 
-    /// Records that `by` dropped `object`, or renamed it to `renamed`.
-    pub(super) fn bury(&mut self, object: SchemaObject, by: &M, renamed: Option<&str>) {
-        self.unbury(&object);
-        self.gone.push(Gone {
-            object,
-            by: by.clone(),
-            since: self.epoch,
-            renamed: renamed.map(str::to_owned),
-        });
-    }
-
-    /// Forgets that `object` was dropped or renamed, since it exists again.
-    pub(super) fn unbury(&mut self, object: &SchemaObject) {
+    /// Records how `name` went; `None` if something may still hold it.
+    pub(super) fn bury(&mut self, scope: Scope<'_>, name: Name<'_>, end: Option<End<M>>) {
         let engine = self.engine;
 
-        self.gone
-            .retain(|gone| !names::same_object(engine, &gone.object, object));
+        self.graves_mut(scope).bury(engine, name, end);
     }
-}
 
-/// The object `table` names.
-pub(super) fn table_object(table: TableRef) -> SchemaObject {
-    SchemaObject::Table {
-        schema: table.schema.map(str::to_owned),
-        name: table.name.to_owned(),
+    /// Forgets that `name` was gone, since it exists again.
+    pub(super) fn unbury(&mut self, scope: Scope<'_>, name: Name<'_>) {
+        let engine = self.engine;
+
+        self.graves_mut(scope).unbury(engine, name);
     }
-}
 
-/// The object `ty` names.
-pub(super) fn type_object(ty: TypeRef) -> SchemaObject {
-    SchemaObject::Type {
-        schema: ty.schema.map(str::to_owned),
-        name: ty.name.to_owned(),
+    fn graves(&self, scope: Scope<'_>) -> &Graves<M> {
+        match scope {
+            Scope::Database | Scope::Indexes(_) => &self.graves,
+            Scope::Table(at) => &self.tables[at].graves,
+            Scope::Type(at) => &self.types[at].graves,
+        }
+    }
+
+    fn graves_mut(&mut self, scope: Scope<'_>) -> &mut Graves<M> {
+        match scope {
+            Scope::Database | Scope::Indexes(_) => &mut self.graves,
+            Scope::Table(at) => &mut self.tables[at].graves,
+            Scope::Type(at) => &mut self.types[at].graves,
+        }
+    }
+
+    /// What `name` names, for an error or a warning.
+    pub(super) fn object(&self, scope: Scope<'_>, name: Name<'_>) -> SchemaObject {
+        let schema = name.schema.map(str::to_owned);
+        let owner = match scope {
+            Scope::Database => String::new(),
+            Scope::Indexes(table) => table.to_owned(),
+            Scope::Table(at) => self.tables[at].name.clone(),
+            Scope::Type(at) => self.types[at].name.clone(),
+        };
+        let field = matches!(scope, Scope::Type(_));
+        let name_of = name.name.to_owned();
+
+        match name.space {
+            Space::Table => SchemaObject::Table {
+                schema,
+                name: name_of,
+            },
+            Space::Type => SchemaObject::Type {
+                schema,
+                name: name_of,
+            },
+            Space::Column if field => SchemaObject::Attribute {
+                ty: owner,
+                name: name_of,
+            },
+            Space::Column => SchemaObject::Column {
+                table: owner,
+                column: name_of,
+            },
+            Space::Index => SchemaObject::Index {
+                table: owner,
+                name: name_of,
+            },
+            Space::Constraint => SchemaObject::Constraint {
+                table: owner,
+                name: name_of,
+            },
+            Space::Label => SchemaObject::Label {
+                ty: owner,
+                label: name_of,
+            },
+        }
     }
 }

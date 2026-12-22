@@ -12,6 +12,12 @@ use crate::{DatabaseSchema, Engine, Plan};
 /// refused.
 ///
 /// A SQL or native step is refused, since rupa can't read what it changes.
+///
+/// A name with a schema and one without are two names: `users` and
+/// `public.users` are one table only if the search path says so, which the
+/// plans don't tell. Plans that make a table, type or index under one and
+/// use it under the other are refused at the first such use, so name each
+/// the same way throughout.
 #[derive(Debug)]
 pub struct Folder {
     context: Context<Arc<str>>,

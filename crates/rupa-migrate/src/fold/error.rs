@@ -66,22 +66,30 @@ pub enum SchemaObject {
 
 impl fmt::Display for SchemaObject {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let qualified = |schema: &Option<String>, name: &str| match schema {
-            Some(schema) => format!("{schema}.{name}"),
-            None => name.to_owned(),
-        };
-
         match self {
-            Self::Table { schema, name } => write!(f, "table `{}`", qualified(schema, name)),
+            Self::Table { schema, name } => qualified(f, "table", schema.as_deref(), name),
             Self::Column { table, column } => write!(f, "column `{column}` of table `{table}`"),
             Self::Index { table, name } => write!(f, "index `{name}` of table `{table}`"),
             Self::Constraint { table, name } => {
                 write!(f, "constraint `{name}` of table `{table}`")
             }
-            Self::Type { schema, name } => write!(f, "type `{}`", qualified(schema, name)),
+            Self::Type { schema, name } => qualified(f, "type", schema.as_deref(), name),
             Self::Label { ty, label } => write!(f, "label `{label}` of type `{ty}`"),
             Self::Attribute { ty, name } => write!(f, "field `{name}` of type `{ty}`"),
         }
+    }
+}
+
+/// Writes a `kind` of thing by its name, with its schema if it has one.
+fn qualified(
+    f: &mut fmt::Formatter<'_>,
+    kind: &str,
+    schema: Option<&str>,
+    name: &str,
+) -> fmt::Result {
+    match schema {
+        Some(schema) => write!(f, "{kind} `{schema}.{name}`"),
+        None => write!(f, "{kind} `{name}`"),
     }
 }
 
@@ -158,8 +166,8 @@ pub enum FoldErrorKind<M> {
     #[error("rupa can't read what the step changes")]
     Unreadable,
     /// The engine has no spelling for a type or an expression of the step.
-    #[error(transparent)]
-    Render(Box<RenderError>),
+    #[error("the engine can't write the step")]
+    Render(#[source] Box<RenderError>),
 }
 
 /// A step of a migration that can't be folded: where it is, and why.

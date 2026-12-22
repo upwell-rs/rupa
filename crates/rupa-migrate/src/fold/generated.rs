@@ -1,48 +1,54 @@
-//! The keys an engine names itself and the indexes it makes for foreign
-//! keys, and where key names must be unique.
+//! The keys an engine names itself, and the indexes MySQL makes for foreign
+//! keys.
 
 use rupa_core::schema::{ConstraintKind, ForeignKey, ReferentialAction};
 
+use super::indexes::IndexState;
 use super::names::{self, Space};
-use super::state::{ConstraintState, IndexState, Made, Named, TableState};
+use super::state::{ConstraintState, Made, TableState};
 use crate::{
     DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart, DatabaseReferentialAction, Engine,
 };
 
 impl<M: Clone> super::Context<M> {
     /// The unique constraint of a column declared `UNIQUE`, under the name
-    /// the engine gives it.
+    /// the engine gives it. SQLite gives it none.
     pub(super) fn column_unique(&mut self, by: &M, at: usize, column: &str) {
         let name = match self.engine {
-            Engine::MySql => names::mysql_index(column, |name| self.taken(at, name)),
-            _ => names::postgres(&self.tables[at].name, column, "key", |name| {
-                self.taken(at, name)
-            }),
-        };
-        let named = Named {
-            made: self.made(by),
-            name,
+            Engine::Postgres => Some(names::postgres(
+                &self.tables[at].name,
+                column,
+                "key",
+                |name| self.relation_taken(at, name) || self.constraint_taken(at, name),
+            )),
+            Engine::MySql => Some(names::mysql_index(column, |name| {
+                self.index_taken(&self.tables[at], name)
+            })),
+            Engine::Sqlite => None,
         };
 
-        self.tables[at].constraints.push(ConstraintState {
-            named,
-            kind: ConstraintKind::Unique,
-            columns: vec![column.to_owned()],
-        });
+        self.push_constraint(
+            at,
+            ConstraintState {
+                made: self.generated(by),
+                name,
+                kind: ConstraintKind::Unique,
+                columns: vec![column.to_owned()],
+            },
+        );
     }
 
     /// A foreign key of the table `at` under the name the engine gives it,
     /// and on MySQL the index it makes for the key unless one leads with its
     /// columns.
     pub(super) fn foreign_key(&mut self, by: &M, at: usize, key: &ForeignKey) {
-        let columns: Vec<String> = key.columns.iter().map(|&c| c.to_owned()).collect();
         let state = &self.tables[at];
         let name = match self.engine {
             Engine::Postgres => Some(names::postgres(
                 &state.name,
-                &columns.join("_"),
+                &key.columns.join("_"),
                 "fkey",
-                |n| self.taken(at, n),
+                |name| self.constraint_taken(at, name),
             )),
             Engine::MySql => Some(names::mysql_foreign_key(
                 &state.name,
@@ -54,22 +60,23 @@ impl<M: Clone> super::Context<M> {
             Engine::Sqlite => None,
         };
         let references = key.references;
-        let index = (self.engine == Engine::MySql && !self.leads(at, &columns))
-            .then(|| names::mysql_index(&columns[0], |n| self.taken(at, n)));
-        let made = self.made(by);
+        let columns = || key.columns.iter().map(|&column| column.to_owned());
+        let index = key
+            .columns
+            .first()
+            .filter(|_| self.engine == Engine::MySql && !self.leads(at, &key.columns))
+            .map(|first| names::mysql_index(first, |name| self.index_taken(state, name)));
+        let made = self.generated(by);
         let state = &mut self.tables[at];
 
         if let Some(index) = index {
-            let parts = columns
-                .iter()
-                .cloned()
-                .map(DatabaseIndexPart::Column)
-                .collect();
-
             state.indexes.push(IndexState {
                 made,
-                index: DatabaseIndex::new(index, parts),
-                implicit: true,
+                index: DatabaseIndex::new(
+                    index,
+                    columns().map(DatabaseIndexPart::Column).collect(),
+                ),
+                planned: None,
             });
         }
 
@@ -83,152 +90,61 @@ impl<M: Clone> super::Context<M> {
                 ReferentialAction::SetNull => DatabaseReferentialAction::SetNull,
             },
             ..DatabaseForeignKey::new(
-                columns,
+                columns().collect(),
                 references.table.name,
                 references.columns.iter().map(|&c| c.to_owned()).collect(),
             )
         });
     }
 
-    /// Whether a key or index of the table `at` starts with `columns`, as
-    /// MySQL needs for a foreign key.
-    pub(super) fn leads(&self, at: usize, columns: &[String]) -> bool {
-        self.key_columns(at)
-            .iter()
-            .any(|(key, _)| self.starts(key, columns))
+    /// `by`'s mark on what the engine names. After a step rupa can't read,
+    /// the name depends on what that step made, so it isn't certain.
+    fn generated(&self, by: &M) -> Made<M> {
+        let mut made = self.made(by);
+
+        if self.epoch > 0 {
+            made.doubt();
+        }
+
+        made
     }
 
-    /// Drops the indexes MySQL made for foreign keys of the table `at` that
-    /// another key or index now serves.
-    pub(super) fn retire_implicit(&mut self, at: usize) {
-        let keys = self.key_columns(at);
-        let retired: Vec<bool> = keys
-            .iter()
-            .filter(|(_, implicit)| *implicit)
-            .map(|(columns, _)| {
-                self.engine == Engine::MySql
-                    && keys
-                        .iter()
-                        .any(|(key, implicit)| !implicit && self.starts(key, columns))
-            })
-            .collect();
-        let mut retired = retired.into_iter();
+    /// Whether `name` is a relation in the schema of the table `at`: a
+    /// table, an index or the index of a unique constraint.
+    fn relation_taken(&self, at: usize, name: &str) -> bool {
+        self.schema_tables(at)
+            .any(|table| table.name == name || self.index_taken(table, name))
+    }
 
-        self.tables[at]
+    /// Whether a constraint in the schema of the table `at` is named
+    /// `name`, which is all PostgreSQL looks at for a foreign key.
+    fn constraint_taken(&self, at: usize, name: &str) -> bool {
+        self.schema_tables(at).any(|table| {
+            let constraints = table.constraints.iter().map(|c| c.name.as_deref());
+            let keys = table.foreign_keys.iter().map(|key| key.name.as_deref());
+
+            constraints.chain(keys).any(|taken| taken == Some(name))
+        })
+    }
+
+    /// Whether an index or unique constraint of `table` is named `name`.
+    fn index_taken(&self, table: &TableState<M>, name: &str) -> bool {
+        table
             .indexes
-            .retain(|index| !index.implicit || !retired.next().unwrap_or(false));
-    }
-
-    /// The columns of each key and whole-column index of the table `at`,
-    /// and whether it is an index MySQL made for a foreign key.
-    pub(super) fn key_columns(&self, at: usize) -> Vec<(Vec<String>, bool)> {
-        let state = &self.tables[at];
-        let indexes = state.indexes.iter().filter_map(|index| {
-            let columns: Option<Vec<String>> = index
-                .index
-                .parts
-                .iter()
-                .map(|part| match part {
-                    DatabaseIndexPart::Column(column) => Some(column.clone()),
-                    _ => None,
-                })
-                .collect();
-
-            columns.map(|columns| (columns, index.implicit))
-        });
-        let constraints = state
-            .constraints
             .iter()
-            .filter(|constraint| constraint.kind == ConstraintKind::Unique)
-            .map(|constraint| (constraint.columns.clone(), false));
-
-        std::iter::once((state.primary_key.clone(), false))
-            .chain(constraints)
-            .chain(indexes)
-            .collect()
-    }
-
-    /// Whether `key` starts with `columns`.
-    pub(super) fn starts(&self, key: &[String], columns: &[String]) -> bool {
-        !columns.is_empty()
-            && key.len() >= columns.len()
-            && key
-                .iter()
-                .zip(columns)
-                .all(|(a, b)| self.same(Space::Column, a, b))
-    }
-
-    /// Who made the index or unique constraint `name`, which share names in
-    /// the schema of the table `at`, or on MySQL in the table.
-    pub(super) fn index_made(&self, at: usize, name: &str) -> Option<&Made<M>> {
-        self.key_tables(at).find_map(|state| {
-            let index = state
-                .indexes
-                .iter()
-                .find(|index| self.same(Space::Key, &index.index.name, name))
-                .map(|index| &index.made);
-            let unique = state
+            .any(|index| self.same(Space::Index, &index.index.name, name))
+            || table
                 .constraints
                 .iter()
-                .filter(|constraint| constraint.kind == ConstraintKind::Unique)
-                .find(|constraint| self.same(Space::Key, &constraint.named.name, name))
-                .map(|constraint| &constraint.named.made);
-
-            index.or(unique)
-        })
+                .any(|constraint| constraint.is_unique(self.engine, name))
     }
 
-    /// Who made the constraint `name` of the table `at` that a new one of
-    /// `kind` can't share its name with: on PostgreSQL any, elsewhere one of
-    /// the same kind.
-    pub(super) fn constraint_made(
-        &self,
-        at: usize,
-        name: &str,
-        kind: ConstraintKind,
-    ) -> Option<&Made<M>> {
-        self.tables[at]
-            .constraints
-            .iter()
-            .filter(|constraint| self.engine == Engine::Postgres || constraint.kind == kind)
-            .find(|constraint| self.same(Space::Key, &constraint.named.name, name))
-            .map(|constraint| &constraint.named.made)
-    }
-
-    /// Whether `name` is taken where the engine names the keys of the table
-    /// `at`: by a key, an index or, outside MySQL, a table.
-    pub(super) fn taken(&self, at: usize, name: &str) -> bool {
-        let same = |other: &str| self.same(Space::Key, other, name);
-
-        self.key_tables(at).any(|state| {
-            (self.engine != Engine::MySql && self.same(Space::Table, &state.name, name))
-                || state.indexes.iter().any(|index| same(&index.index.name))
-                || state
-                    .constraints
-                    .iter()
-                    .any(|constraint| same(&constraint.named.name))
-                || state
-                    .foreign_keys
-                    .iter()
-                    .any(|key| key.name.as_deref().is_some_and(same))
-        })
-    }
-
-    /// The tables whose keys share names with those of the table `at`.
-    pub(super) fn key_tables(&self, at: usize) -> impl Iterator<Item = &TableState<M>> {
-        let schema = self.tables[at].schema.as_deref();
-        let mysql = self.engine == Engine::MySql;
+    /// The tables of the schema the table `at` is in.
+    fn schema_tables(&self, at: usize) -> impl Iterator<Item = &TableState<M>> {
+        let schema = &self.tables[at].schema;
 
         self.tables
             .iter()
-            .enumerate()
-            .filter(move |(other, state)| {
-                if mysql {
-                    *other == at
-                } else {
-                    state.schema.as_deref() == schema
-                }
-            })
-            .map(|(_, state)| state)
+            .filter(move |table| table.schema == *schema)
     }
 }

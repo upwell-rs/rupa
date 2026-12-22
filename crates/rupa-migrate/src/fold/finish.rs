@@ -10,16 +10,13 @@ use crate::{
 };
 
 impl<M> Context<M> {
-    /// The schema as `read_schema` reports it: types only on PostgreSQL,
-    /// tables and types in order of schema and name.
+    /// The schema as `read_schema` reports it: tables and types in
+    /// order of schema and name.
     pub(crate) fn finish(self) -> DatabaseSchema {
         let engine = self.engine;
         let mut schema = DatabaseSchema::new(engine);
 
-        if engine == Engine::Postgres {
-            schema.types = self.types.into_iter().map(database_type).collect();
-        }
-
+        schema.types = self.types.into_iter().map(database_type).collect();
         schema.tables = self
             .tables
             .into_iter()
@@ -70,7 +67,7 @@ fn database_table<M>(engine: Engine, table: TableState<M>) -> DatabaseTable {
         .into_iter()
         .filter(|constraint| constraint.kind == ConstraintKind::Unique)
         .map(|constraint| DatabaseUnique {
-            name: named.then_some(constraint.named.name),
+            name: constraint.name.filter(|_| named),
             ..DatabaseUnique::new(constraint.columns)
         })
         .collect();

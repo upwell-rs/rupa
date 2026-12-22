@@ -39,6 +39,7 @@ impl Ddl<'_> {
             scope: expr.scope,
             defined,
             restricted,
+            names: self.names,
         };
         let sql = Writer::for_ddl(self.target, self.syntax, mode).ddl_expr(&expr.node)?;
 

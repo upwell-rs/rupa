@@ -1,20 +1,21 @@
 //! Steps that create, change, rename and drop enum and composite types.
-//! Every engine keeps them in the schema so far, since plans name them on
-//! every engine; only PostgreSQL reports them.
+//! Only PostgreSQL has such types, so the steps are folded there alone;
+//! elsewhere they change nothing.
 
 use rupa_core::custom::{CustomKind, CustomType};
 use rupa_core::schema::{ColumnDef, ColumnType, SchemaOp, TypeChange, TypeRef, ValuePosition};
 
-use super::names::Space;
-use super::state::{ColumnState, Made, Named, TypeBody, TypeState, TypeUse, type_object};
-use super::{FoldErrorKind, SchemaObject};
-use crate::{DatabaseColumn, DatabaseColumnType, Engine};
+use super::names::{Name, Space};
+use super::state::{ColumnState, LabelState, Made, Scope, TypeBody, TypeState, TypeUse};
+use super::{FoldErrorKind, Graves, SchemaObject};
+use crate::{DatabaseColumn, DatabaseColumnType};
 
 impl<M: Clone> super::Context<M> {
     pub(super) fn create_type(&mut self, by: &M, ty: &CustomType) -> Result<(), FoldErrorKind<M>> {
-        let Some((name, _)) = SchemaOp::CreateType(*ty).custom_type() else {
+        let Some((created, _)) = SchemaOp::CreateType(*ty).custom_type() else {
             return Ok(());
         };
+        let name = Name::from(created);
         let existing = self.find_type(name);
         let body = match ty.kind {
             CustomKind::Composite { fields } => TypeBody::Composite(
@@ -26,25 +27,29 @@ impl<M: Clone> super::Context<M> {
             _ => TypeBody::Enum(
                 ty.labels()
                     .iter()
-                    .map(|label| self.named(by, label))
+                    .map(|label| self.label(by, label))
                     .collect(),
             ),
         };
 
-        self.fresh(existing.map(|at| &self.types[at].made), || {
-            type_object(name)
-        })?;
+        self.touch(name);
+        self.fresh(
+            existing.map(|at| &self.types[at].made),
+            Scope::Database,
+            name,
+        )?;
 
         if let Some(at) = existing {
             self.types.remove(at);
         }
 
-        self.unbury(&type_object(name));
+        self.unbury(Scope::Database, name);
         self.types.push(TypeState {
             made: self.made(by),
             schema: name.schema.map(str::to_owned),
             name: name.name.to_owned(),
             body,
+            graves: Graves::new(),
         });
 
         Ok(())
@@ -66,8 +71,7 @@ impl<M: Clone> super::Context<M> {
             TypeChange::AddAttribute { name, ty } => {
                 let state = self.column_state(by, &field_def(name, ty))?;
 
-                self.fresh(self.member_made(at, name), || self.member_object(at, name))?;
-                self.unbury(&self.member_object(at, name));
+                self.make_member(at, name)?;
 
                 if let TypeBody::Composite(fields) = &mut self.types[at].body {
                     fields.push(state);
@@ -77,23 +81,24 @@ impl<M: Clone> super::Context<M> {
             }
             TypeChange::RenameAttribute { from, to } => self.rename_member(by, at, from, to),
             TypeChange::DropAttribute { name } => {
-                let object = self.member_object(at, name);
-
-                if let Some(position) = self.resolve(self.member(at, name), || object.clone())? {
+                if let Some(position) = self.used_member(at, name)? {
                     if let TypeBody::Composite(fields) = &mut self.types[at].body {
                         fields.remove(position);
                     }
 
-                    self.bury(object, by, None);
+                    self.bury(
+                        Scope::Type(at),
+                        self.member_name(at, name),
+                        self.end(by, None),
+                    );
                 }
 
                 Ok(())
             }
             TypeChange::AlterAttribute { name, ty } => {
                 let state = self.column_state(by, &field_def(name, ty))?;
-                let object = self.member_object(at, name);
 
-                if let Some(position) = self.resolve(self.member(at, name), || object)?
+                if let Some(position) = self.used_member(at, name)?
                     && let TypeBody::Composite(fields) = &mut self.types[at].body
                 {
                     fields[position].column = state.column;
@@ -112,28 +117,34 @@ impl<M: Clone> super::Context<M> {
         ty: TypeRef,
         to: &'static str,
     ) -> Result<(), FoldErrorKind<M>> {
-        let Some(at) = self.ty(ty)? else {
+        let at = self.ty(ty)?;
+        let renamed = Name {
+            name: to,
+            ..Name::from(ty)
+        };
+        let existing = self.find_type(renamed).filter(|&other| Some(other) != at);
+
+        self.touch(renamed);
+        self.fresh(
+            existing.map(|other| &self.types[other].made),
+            Scope::Database,
+            renamed,
+        )?;
+
+        let Some(at) = at else {
+            if let Some(other) = existing {
+                self.types.remove(other);
+            }
+
+            self.bury(Scope::Database, renamed, None);
+
             return Ok(());
         };
-        let renamed = match ty.schema {
-            Some(schema) => TypeRef::named(to).in_schema(schema),
-            None => TypeRef::named(to),
-        };
-        let existing = self.find_type(renamed).filter(|&other| other != at);
-
-        self.fresh(existing.map(|other| &self.types[other].made), || {
-            type_object(renamed)
-        })?;
-
-        let engine = self.engine;
 
         for column in self.columns_mut() {
-            if let Some(used) = &mut column.uses
-                && used.schema.as_deref() == ty.schema
-                && used.name == ty.name
-            {
+            if let Some(used) = column.uses.as_mut().filter(|used| used.is(ty)) {
                 to.clone_into(&mut used.name);
-                retype(engine, &mut column.column, used);
+                retype(&mut column.column, used);
             }
         }
 
@@ -143,52 +154,57 @@ impl<M: Clone> super::Context<M> {
             self.types.remove(other);
         }
 
-        self.unbury(&type_object(renamed));
-        self.bury(type_object(ty), by, Some(to));
+        self.unbury(Scope::Database, renamed);
+        self.bury(Scope::Database, ty.into(), self.end(by, Some(to)));
 
         Ok(())
     }
 
-    /// Drops a type, refusing one that a column or field still uses.
+    /// Drops a type, refusing one that a column or field certainly still
+    /// uses.
     pub(super) fn drop_type(&mut self, by: &M, ty: TypeRef) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.ty(ty)? else {
             return Ok(());
         };
-        let user = self.tables.iter().find_map(|table| {
-            table
-                .columns
-                .iter()
-                .find(|column| uses(column, ty))
-                .map(|column| SchemaObject::Column {
-                    table: table.name.clone(),
-                    column: column.column.name.clone(),
-                })
-        });
-        let user = user.or_else(|| {
-            self.types.iter().find_map(|other| match &other.body {
-                TypeBody::Composite(fields) => {
-                    fields.iter().find(|field| uses(field, ty)).map(|field| {
-                        SchemaObject::Attribute {
-                            ty: other.name.clone(),
-                            name: field.column.name.clone(),
-                        }
-                    })
-                }
-                TypeBody::Enum(_) => None,
-            })
-        });
 
-        if let Some(user) = user {
+        if let Some(user) = self.type_user(ty) {
             return Err(FoldErrorKind::InUse {
-                object: type_object(ty),
+                object: self.object(Scope::Database, ty.into()),
                 user,
             });
         }
 
         self.types.remove(at);
-        self.bury(type_object(ty), by, None);
+        self.bury(Scope::Database, ty.into(), self.end(by, None));
 
         Ok(())
+    }
+
+    /// A column or field that certainly is of the type `ty`.
+    fn type_user(&self, ty: TypeRef) -> Option<SchemaObject> {
+        let user = |columns: &[ColumnState<M>]| {
+            columns
+                .iter()
+                .filter(|column| column.made.certain(self.epoch))
+                .find(|column| column.uses.as_ref().is_some_and(|used| used.is(ty)))
+                .map(|column| column.column.name.clone())
+        };
+        let column = self.tables.iter().find_map(|table| {
+            Some(SchemaObject::Column {
+                table: table.name.clone(),
+                column: user(&table.columns)?,
+            })
+        });
+
+        column.or_else(|| {
+            self.types.iter().find_map(|other| match &other.body {
+                TypeBody::Composite(fields) => Some(SchemaObject::Attribute {
+                    ty: other.name.clone(),
+                    name: user(fields)?,
+                }),
+                TypeBody::Enum(_) => None,
+            })
+        })
     }
 
     fn add_value(
@@ -198,24 +214,23 @@ impl<M: Clone> super::Context<M> {
         value: &str,
         position: ValuePosition,
     ) -> Result<(), FoldErrorKind<M>> {
-        let index = match position {
+        let beside = match position {
             ValuePosition::Last => None,
             ValuePosition::Before(label) | ValuePosition::After(label) => {
-                let object = self.member_object(at, label);
-                let found = self.member(at, label);
+                self.used_member(at, label)?;
 
-                self.resolve(found, || object)?
-                    .map(|found| found + usize::from(matches!(position, ValuePosition::After(_))))
+                Some((
+                    label,
+                    usize::from(matches!(position, ValuePosition::After(_))),
+                ))
             }
             _ => return self.unreadable(),
         };
-        let label = self.named(by, value);
+        let label = self.label(by, value);
 
-        self.fresh(self.member_made(at, value), || {
-            self.member_object(at, value)
-        })?;
+        self.make_member(at, value)?;
 
-        self.unbury(&self.member_object(at, value));
+        let index = beside.and_then(|(label, after)| Some(self.member(at, label)? + after));
 
         if let TypeBody::Enum(labels) = &mut self.types[at].body {
             let index = index.unwrap_or(labels.len());
@@ -234,25 +249,59 @@ impl<M: Clone> super::Context<M> {
         from: &str,
         to: &'static str,
     ) -> Result<(), FoldErrorKind<M>> {
-        let object = self.member_object(at, from);
-        let Some(position) = self.resolve(self.member(at, from), || object.clone())? else {
+        let position = self.used_member(at, from)?;
+
+        if position.is_none_or(|position| self.member(at, to) != Some(position)) {
+            self.make_member(at, to)?;
+        }
+
+        let Some(position) = position.and_then(|_| self.member(at, from)) else {
+            self.bury(Scope::Type(at), self.member_name(at, to), None);
+
             return Ok(());
         };
-        let existing = self.member(at, to).filter(|&other| other != position);
-
-        self.fresh(existing.and_then(|_| self.member_made(at, to)), || {
-            self.member_object(at, to)
-        })?;
 
         match &mut self.types[at].body {
             TypeBody::Enum(labels) => to.clone_into(&mut labels[position].name),
             TypeBody::Composite(fields) => to.clone_into(&mut fields[position].column.name),
         }
 
-        self.unbury(&self.member_object(at, to));
-        self.bury(object, by, Some(to));
+        self.bury(
+            Scope::Type(at),
+            self.member_name(at, from),
+            self.end(by, Some(to)),
+        );
 
         Ok(())
+    }
+
+    /// Makes room for a new label or field `name` of the type `at`,
+    /// refusing it while a certain step's lives.
+    fn make_member(&mut self, at: usize, name: &str) -> Result<(), FoldErrorKind<M>> {
+        let scope = Scope::Type(at);
+        let member = self.member_name(at, name);
+
+        self.fresh(self.member_made(at, name), scope, member)?;
+
+        if let Some(position) = self.member(at, name) {
+            match &mut self.types[at].body {
+                TypeBody::Enum(labels) => drop(labels.remove(position)),
+                TypeBody::Composite(fields) => drop(fields.remove(position)),
+            }
+        }
+
+        self.unbury(scope, member);
+
+        Ok(())
+    }
+
+    /// The position of the label or field `name` a step uses.
+    fn used_member(&mut self, at: usize, name: &str) -> Result<Option<usize>, FoldErrorKind<M>> {
+        self.resolve(
+            self.member(at, name),
+            Scope::Type(at),
+            self.member_name(at, name),
+        )
     }
 
     /// The position of the label or field `name` of the type `at`.
@@ -277,33 +326,21 @@ impl<M: Clone> super::Context<M> {
         })
     }
 
-    /// The label or field `name` of the type `at`.
-    fn member_object(&self, at: usize, name: &str) -> SchemaObject {
-        let ty = self.types[at].name.clone();
-        let name = name.to_owned();
+    /// `name` as the name of a label or field of the type `at`.
+    fn member_name<'n>(&self, at: usize, name: &'n str) -> Name<'n> {
+        let space = match self.types[at].body {
+            TypeBody::Enum(_) => Space::Label,
+            TypeBody::Composite(_) => Space::Column,
+        };
 
-        match self.types[at].body {
-            TypeBody::Enum(_) => SchemaObject::Label { ty, label: name },
-            TypeBody::Composite(_) => SchemaObject::Attribute { ty, name },
-        }
+        Name::member(space, name)
     }
 
-    fn named(&self, by: &M, name: &str) -> Named<M> {
-        Named {
+    fn label(&self, by: &M, name: &str) -> LabelState<M> {
+        LabelState {
             made: self.made(by),
             name: name.to_owned(),
         }
-    }
-
-    /// Every column of every table and every field of every composite.
-    fn columns_mut(&mut self) -> impl Iterator<Item = &mut ColumnState<M>> {
-        let columns = self.tables.iter_mut().flat_map(|table| &mut table.columns);
-        let fields = self.types.iter_mut().flat_map(|ty| match &mut ty.body {
-            TypeBody::Composite(fields) => fields.as_mut_slice(),
-            TypeBody::Enum(_) => &mut [],
-        });
-
-        columns.chain(fields)
     }
 }
 
@@ -315,17 +352,8 @@ fn field_def(name: &'static str, ty: ColumnType) -> ColumnDef {
     }
 }
 
-/// Whether `column` is of the type `ty`, or holds an array of it.
-fn uses<M>(column: &ColumnState<M>, ty: TypeRef) -> bool {
-    column
-        .uses
-        .as_ref()
-        .is_some_and(|used| used.schema.as_deref() == ty.schema && used.name == ty.name)
-}
-
-/// Points `column` at the type `used` names, after it was renamed. Only
-/// PostgreSQL declares the column with the type's name.
-fn retype(engine: Engine, column: &mut DatabaseColumn, used: &TypeUse) {
+/// Points `column` at the type `used` names, after it was renamed.
+fn retype(column: &mut DatabaseColumn, used: &TypeUse) {
     let ty = match &mut column.ty {
         DatabaseColumnType::Array(element) => element.as_mut(),
         ty => ty,
@@ -335,7 +363,5 @@ fn retype(engine: Engine, column: &mut DatabaseColumn, used: &TypeUse) {
         name.clone_from(&used.name);
     }
 
-    if engine == Engine::Postgres {
-        column.declared = used.spelling();
-    }
+    column.declared = used.spelling();
 }

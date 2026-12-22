@@ -6,6 +6,8 @@
 //! built-ins) are refused after DSL lowering, so a lowered call is checked
 //! like a written one. The IR has no subquery node, so none can be written.
 
+use std::cell::RefCell;
+
 use rupa_core::column::ColumnMeta;
 use rupa_core::ir::{AggregateFn, ColumnRef, ExprNode, TableRef};
 use rupa_core::schema::ColumnDef;
@@ -31,6 +33,28 @@ pub(crate) struct Mode<'a> {
     /// Refusals for columns the dialect cannot use here, each naming its
     /// column.
     pub(crate) restricted: &'a [ExprRefusal],
+    /// How to write the columns, when the expression is folded into a schema.
+    pub(crate) names: Option<&'a ColumnNames<'a>>,
+}
+
+/// The columns an expression names: those renamed since it was written, and
+/// which ones the writer has met.
+#[derive(Debug, Default)]
+pub(crate) struct ColumnNames<'a> {
+    /// Each renamed column, with its name now.
+    pub(crate) renamed: &'a [(&'static str, &'static str)],
+    /// Every column written, under the name the expression has for it.
+    pub(crate) written: RefCell<Vec<&'static str>>,
+}
+
+impl ColumnNames<'_> {
+    /// The name `column` has now.
+    pub(crate) fn current(&self, column: &'static str) -> &'static str {
+        self.renamed
+            .iter()
+            .find(|(written, _)| *written == column)
+            .map_or(column, |(_, now)| now)
+    }
 }
 
 impl<'a> Writer<'a> {
@@ -159,6 +183,18 @@ impl<'a> Writer<'a> {
         }
 
         Ok(())
+    }
+
+    /// The name to write for column `name`: its own, or in a schema object
+    /// folded past a rename, the one it has now.
+    pub(super) fn current_name(&self, name: &'static str) -> &'static str {
+        let Some(names) = self.ddl.as_ref().and_then(|mode| mode.names) else {
+            return name;
+        };
+
+        names.written.borrow_mut().push(name);
+
+        names.current(name)
     }
 
     fn refuse(&self, reason: ExprRefusal) -> RenderError {

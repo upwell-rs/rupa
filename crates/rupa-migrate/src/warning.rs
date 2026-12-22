@@ -73,7 +73,9 @@ impl<M: MigrationInfo> Catalog<'_, M> {
     /// What the catalog's planned migrations do on `engine` differently than
     /// written, up and down plans alike, and the names their steps use that
     /// no earlier migration creates, in version order. Imperative bodies
-    /// are left out: theirs are known only once they run.
+    /// are left out: theirs are known only once they run. So are the names
+    /// used at or below the first snapshot, since the migrations that made
+    /// them may have been removed once it replaced them.
     ///
     /// A step that can't follow the migrations before it is
     /// [`validate`](Catalog::validate)'s error, not a warning; the names

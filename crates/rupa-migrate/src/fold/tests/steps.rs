@@ -1,5 +1,9 @@
 //! Each step on tables, as each engine reports what it leaves behind.
 
+use std::error::Error as _;
+
+use rupa_core::SqlType;
+use rupa_core::custom::{CompositeField, CustomType, TypeName};
 use rupa_core::schema::{ColumnDef, ColumnType, ConstraintKind, Unique};
 
 use super::*;
@@ -245,4 +249,61 @@ fn mysql_and_sqlite_compare_column_names_without_case() {
         .as_ref(),
         FoldErrorKind::Unknown { .. }
     ));
+}
+
+#[test]
+fn a_step_the_engine_cant_write_keeps_the_reason_as_its_source() {
+    static POINT: CustomType = CustomType::composite(
+        TypeName::new(None, "point", r#""point""#),
+        &[CompositeField::new("x", SqlType::I32, ColumnType::Int)],
+    );
+
+    let refused = refusal(
+        Engine::MySql,
+        &[Plan::new().create_table(
+            Table::named("places").column(ColumnDef::new("at", ColumnType::Custom(&POINT))),
+        )],
+    );
+    let source = refused.source().expect("the renderer's error").to_string();
+
+    assert_eq!(
+        refused.to_string(),
+        "1, step 1: the engine can't write the step"
+    );
+    assert!(!refused.to_string().contains(&source), "{source}");
+}
+
+#[test]
+fn a_foreign_key_without_columns_folds() {
+    let empty = ForeignKey::new(
+        [],
+        Reference {
+            table: AUTHORS,
+            columns: &[],
+        },
+    );
+
+    for engine in Engine::ALL {
+        let plans = [
+            both(),
+            Plan::new().create_table(Table::named("empty").foreign_key(empty.clone())),
+        ];
+
+        assert_eq!(
+            table(&fold(engine, &plans), "empty").indexes,
+            [],
+            "{engine:?}"
+        );
+    }
+}
+
+#[test]
+fn a_name_with_a_schema_is_another_than_one_without() {
+    let public = TableRef::with_schema("public", "notes");
+    let refused = refusal(Engine::Postgres, &[both(), Plan::new().drop_table(public)]);
+
+    assert_eq!(
+        refused.to_string(),
+        "2, step 1: no earlier migration creates table `public.notes`"
+    );
 }

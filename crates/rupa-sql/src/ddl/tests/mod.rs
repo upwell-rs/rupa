@@ -25,6 +25,7 @@ mod enums;
 mod expressions;
 mod indexes;
 mod key_parts;
+mod key_texts;
 mod kinds;
 mod literals;
 mod predicates;

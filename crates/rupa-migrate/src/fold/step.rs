@@ -25,9 +25,11 @@ impl<M: Clone> Context<M> {
     }
 
     /// Folds one schema step. Steps on types change nothing outside
-    /// PostgreSQL, where they run nothing or are refused before they run.
+    /// PostgreSQL, and comments nothing on SQLite, where they run nothing or
+    /// are refused before they run.
     fn step(&mut self, by: &M, op: &SchemaOp) -> Result<(), FoldErrorKind<M>> {
         let typed = self.engine == Engine::Postgres;
+        let commented = self.engine != Engine::Sqlite;
 
         match op {
             SchemaOp::CreateTable(table) => self.create_table(by, table),
@@ -44,13 +46,19 @@ impl<M: Clone> Context<M> {
             SchemaOp::DropConstraint { table, name, kind } => {
                 self.drop_constraint(by, *table, name, *kind)
             }
-            SchemaOp::CommentTable { table, comment } => self.comment_table(*table, *comment),
-            SchemaOp::CommentColumn { table, column } => self.comment_column(*table, column),
+            SchemaOp::CommentTable { table, comment } if commented => {
+                self.comment_table(*table, *comment)
+            }
+            SchemaOp::CommentColumn { table, column } if commented => {
+                self.comment_column(*table, column)
+            }
             SchemaOp::CreateType(ty) if typed => self.create_type(by, ty),
             SchemaOp::AlterType { ty, change } if typed => self.alter_type(by, *ty, change),
             SchemaOp::RenameType { ty, to, .. } if typed => self.rename_type(by, *ty, to),
             SchemaOp::DropType { ty, .. } if typed => self.drop_type(by, *ty),
-            SchemaOp::CreateType(_)
+            SchemaOp::CommentTable { .. }
+            | SchemaOp::CommentColumn { .. }
+            | SchemaOp::CreateType(_)
             | SchemaOp::AlterType { .. }
             | SchemaOp::RenameType { .. }
             | SchemaOp::DropType { .. } => Ok(()),

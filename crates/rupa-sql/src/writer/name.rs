@@ -80,7 +80,8 @@ impl Writer<'_> {
             out.push('.');
         }
 
-        self.syntax.quote_ident(c.name, out);
+        self.syntax.quote_ident(self.current_name(c.name), out);
+
         if determined {
             out.push(')');
         }

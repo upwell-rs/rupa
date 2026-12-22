@@ -6,73 +6,38 @@ use rupa_core::dialect::DialectId;
 use rupa_core::schema::{TypeKind, TypeRef};
 
 use super::*;
+use crate::fixtures::{Fixture, metadata};
 use crate::{
-    Catalog, Metadata, MigrationInfo, MigrationKind, Planned, PlannedMigration, Policy,
-    ValidationError, Version, VersionScheme, Warning,
+    Catalog, MigrationKind, Planned, Policy, ValidationError, Version, VersionScheme, Warning,
 };
 
-/// A planned migration from functions.
-struct Step {
-    metadata: &'static Metadata,
-    up: fn() -> Plan,
-    down: Option<fn() -> Plan>,
-}
-
-impl MigrationInfo for Step {
-    fn info(&self) -> &'static Metadata {
-        self.metadata
-    }
-}
-
-impl PlannedMigration for Step {
-    fn plan(&self) -> Plan {
-        (self.up)()
-    }
-
-    fn down(&self) -> Option<Plan> {
-        self.down.map(|down| down())
-    }
-}
-
 /// Incremental `version` running `up`, undone by `down`.
-fn up(version: &'static str, up: fn() -> Plan, down: Option<fn() -> Plan>) -> Planned<Step> {
-    step(version, MigrationKind::Incremental, up, down)
+fn up(version: &'static str, up: fn() -> Plan, down: Option<fn() -> Plan>) -> Planned<Fixture> {
+    let step = Fixture::new(metadata(version, MigrationKind::Incremental), up);
+
+    match down {
+        Some(down) => step.down(down).planned(),
+        None => step.planned(),
+    }
 }
 
 /// A snapshot at `version` that creates what `up` does.
-fn snapshot(version: &'static str, up: fn() -> Plan) -> Planned<Step> {
-    step(version, MigrationKind::Snapshot, up, None)
+fn snapshot(version: &'static str, up: fn() -> Plan) -> Planned<Fixture> {
+    Fixture::new(metadata(version, MigrationKind::Snapshot), up).planned()
 }
 
-fn step(
-    version: &'static str,
-    kind: MigrationKind,
-    up: fn() -> Plan,
-    down: Option<fn() -> Plan>,
-) -> Planned<Step> {
-    let metadata = Box::leak(Box::new(Metadata {
-        version,
-        description: "fixture",
-        policy: Policy::TransactionalRequired,
-        kind,
-        inputs: &[],
-    }));
-
-    Planned(Step { metadata, up, down })
-}
-
-fn catalog(steps: &[Planned<Step>]) -> Catalog<'_, Planned<Step>> {
+fn catalog(steps: &[Planned<Fixture>]) -> Catalog<'_, Planned<Fixture>> {
     Catalog::new("primary", VersionScheme::Numbered, steps).expect("valid catalog")
 }
 
 /// The catalog check of `steps` on `dialect`, as `apply`, `plan` and
 /// `validate` run it before they touch a target.
-fn check(steps: &[Planned<Step>], dialect: DialectId) -> Result<(), ValidationError> {
+fn check(steps: &[Planned<Fixture>], dialect: DialectId) -> Result<(), ValidationError> {
     catalog(steps).check(dialect, &[Policy::TransactionalRequired])
 }
 
 /// The conflict the check reports on every engine, as text.
-fn conflict(steps: &[Planned<Step>]) -> String {
+fn conflict(steps: &[Planned<Fixture>]) -> String {
     let refusals: Vec<String> = [DialectId::Postgres, DialectId::MySql, DialectId::Sqlite]
         .into_iter()
         .map(|dialect| match check(steps, dialect) {
@@ -230,6 +195,182 @@ fn an_irreversible_migration_ends_the_way_back() {
     assert!(check(&steps, DialectId::Sqlite).is_ok());
 }
 
+/// The names `steps` use that no migration creates, by version.
+fn unknown(steps: &[Planned<Fixture>]) -> Vec<(String, String)> {
+    catalog(steps)
+        .warnings(Engine::Postgres)
+        .into_iter()
+        .map(|warning| match warning {
+            Warning::UnknownName { version, object } => (version.to_string(), object.to_string()),
+            other => panic!("an unknown name: {other}"),
+        })
+        .collect()
+}
+
+fn drop_legacy() -> Plan {
+    Plan::new().drop_table(TableRef::new("legacy"))
+}
+
+#[test]
+fn a_down_plan_below_an_irreversible_migration_is_checked() {
+    let steps = [
+        up(
+            "1",
+            both,
+            Some(|| Plan::new().drop_table(NOTES).drop_column(NOTES, "title")),
+        ),
+        up(
+            "2",
+            || Plan::new().create_index(notes_index("n", &["id"])),
+            None,
+        ),
+    ];
+
+    assert_eq!(
+        conflict(&steps),
+        "the down plan of migration 1, step 2: table `notes` was dropped by the down plan of migration 1",
+        "a target at version 1 can still go back"
+    );
+}
+
+#[test]
+fn a_down_plan_is_checked_from_every_version_a_target_can_be_at() {
+    fn comment() -> Plan {
+        Plan::new().comment_table(NOTES, None)
+    }
+
+    let steps = [
+        up("1", both, Some(|| Plan::new().drop_column(NOTES, "title"))),
+        up(
+            "2",
+            || Plan::new().drop_column(NOTES, "title"),
+            Some(comment),
+        ),
+        up(
+            "3",
+            || {
+                Plan::new()
+                    .add_column_to(NOTES, ColumnDef::new("title", ColumnType::Text).nullable())
+            },
+            Some(comment),
+        ),
+    ];
+
+    assert_eq!(
+        conflict(&steps),
+        "the down plan of migration 1, step 1: column `title` of table `notes` was dropped by migration 2",
+        "going back from version 2 fails, though going back from 3 works"
+    );
+}
+
+#[test]
+fn a_snapshot_stands_for_incrementals_that_were_removed() {
+    let steps = [
+        up("5", || Plan::new().drop_column(NOTES, "body"), None),
+        snapshot("5", both),
+        up(
+            "6",
+            || {
+                Plan::new()
+                    .rename_column(NOTES, "title", "heading")
+                    .drop_table(TableRef::new("legacy"))
+            },
+            Some(|| Plan::new().rename_column(NOTES, "heading", "title")),
+        ),
+    ];
+
+    assert_eq!(
+        unknown(&steps),
+        [("6".to_owned(), "table `legacy`".to_owned())],
+        "only a name the snapshot doesn't make either"
+    );
+    assert!(check(&steps, DialectId::Postgres).is_ok());
+}
+
+#[test]
+fn an_unknown_name_is_listed_once_however_many_ways_lead_to_it() {
+    let steps = [
+        up("1", both, None),
+        snapshot("1", both),
+        up("2", drop_legacy, Some(drop_legacy)),
+        up("3", || Plan::new().drop_table(TableRef::new("older")), None),
+    ];
+
+    assert_eq!(
+        unknown(&steps),
+        [
+            ("2".to_owned(), "table `legacy`".to_owned()),
+            ("3".to_owned(), "table `older`".to_owned())
+        ]
+    );
+}
+
+#[test]
+fn unknown_names_are_listed_in_order_and_once_beside_a_conflict() {
+    let steps = [
+        up(
+            "1",
+            both,
+            Some(|| Plan::new().drop_table(NOTES).drop_table(NOTES)),
+        ),
+        up("2", drop_legacy, Some(drop_legacy)),
+        up(
+            "3",
+            || Plan::new().drop_table(TableRef::new("older")),
+            Some(|| Plan::new().drop_table(TableRef::new("oldest"))),
+        ),
+    ];
+    let names = [("2", "legacy"), ("3", "older"), ("3", "oldest")]
+        .map(|(version, name)| (version.to_owned(), format!("table `{name}`")));
+
+    assert!(check(&steps, DialectId::Postgres).is_err());
+    assert_eq!(unknown(&steps), names);
+}
+
+#[test]
+fn validate_reports_a_conflict() {
+    let steps = [
+        up("1", both, None),
+        up("2", || Plan::new().create_table(notes()), None),
+    ];
+    let steps = catalog(&steps);
+
+    for engine in [Engine::Postgres, Engine::Sqlite] {
+        match steps.validate(engine) {
+            Err(ValidationError::Conflict(conflict)) => {
+                assert_eq!(
+                    conflict.migration,
+                    PlanSource::Up(version("2")),
+                    "{engine:?}"
+                );
+            }
+            other => panic!("{engine:?}: a conflict: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn an_index_dropped_under_another_table_is_gone() {
+    let steps = [
+        up(
+            "1",
+            || both().create_index(notes_index("notes_ids", &["id"])),
+            None,
+        ),
+        up("2", || Plan::new().drop_index(AUTHORS, "notes_ids"), None),
+        up("3", || Plan::new().drop_index(NOTES, "notes_ids"), None),
+    ];
+
+    for dialect in [DialectId::Postgres, DialectId::Sqlite] {
+        let refused = check(&steps, dialect).expect_err("the index is gone");
+
+        assert_eq!(
+            refused.to_string(),
+            "migration 3, step 1: index `notes_ids` of table `notes` was dropped by migration 2"
+        );
+    }
+}
+
 #[test]
 fn a_used_type_is_refused_on_postgres_only() {
     static STATUS: CustomType =
@@ -257,4 +398,13 @@ fn a_used_type_is_refused_on_postgres_only() {
         check(&steps, DialectId::Postgres),
         Err(ValidationError::Conflict(conflict)) if matches!(*conflict.kind, FoldErrorKind::InUse { .. })
     ));
+
+    for dialect in [DialectId::MySql, DialectId::Sqlite] {
+        let checked = check(&steps, dialect);
+
+        assert!(
+            !matches!(checked, Err(ValidationError::Conflict(_))),
+            "{dialect:?} has no types to be in use: {checked:?}"
+        );
+    }
 }

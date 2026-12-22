@@ -1,7 +1,9 @@
 //! How each engine compares names, and the names it gives the keys a
 //! migration leaves unnamed.
 
-use super::SchemaObject;
+use rupa_core::ir::TableRef;
+use rupa_core::schema::TypeRef;
+
 use crate::Engine;
 
 /// The longest PostgreSQL name, in bytes.
@@ -16,19 +18,92 @@ pub(super) enum Space {
     Type,
     /// Columns, and the fields of a composite type.
     Column,
-    /// Indexes and constraints.
-    Key,
+    /// Indexes, and on MySQL unique constraints, which are indexes there.
+    Index,
+    /// Constraints.
+    Constraint,
     /// The labels of an enum.
     Label,
 }
 
+/// A name as a step writes it, or as the schema so far has it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Name<'n> {
+    pub(super) space: Space,
+    /// The schema a table, type or index is named with; `None` for what
+    /// belongs to a table or type.
+    pub(super) schema: Option<&'n str>,
+    pub(super) name: &'n str,
+}
+
+impl<'n> Name<'n> {
+    /// A name of something within a table or type.
+    pub(super) const fn member(space: Space, name: &'n str) -> Self {
+        Self {
+            space,
+            schema: None,
+            name,
+        }
+    }
+
+    /// Whether both certainly name one thing on `engine`.
+    pub(super) fn is(self, engine: Engine, other: Name<'_>) -> bool {
+        self.space == other.space
+            && self.schema == other.schema
+            && same(engine, self.space, self.name, other.name)
+    }
+
+    /// Whether the two may name one thing on `engine`, though they are
+    /// written differently: with and without a schema, since the search path
+    /// or selected database isn't known, or on MySQL in another case, which
+    /// the server's settings tell apart or don't.
+    pub(super) fn may_be(self, engine: Engine, other: Name<'_>) -> bool {
+        let near = |a: &str, b: &str| {
+            if engine == Engine::Postgres {
+                a == b
+            } else {
+                a.eq_ignore_ascii_case(b)
+            }
+        };
+        let schemas = match (self.schema, other.schema) {
+            (Some(a), Some(b)) => near(a, b),
+            _ => true,
+        };
+
+        self.space == other.space
+            && schemas
+            && near(self.name, other.name)
+            && !self.is(engine, other)
+    }
+}
+
+impl From<TableRef> for Name<'static> {
+    fn from(table: TableRef) -> Self {
+        Self {
+            space: Space::Table,
+            schema: table.schema,
+            name: table.name,
+        }
+    }
+}
+
+impl From<TypeRef> for Name<'static> {
+    fn from(ty: TypeRef) -> Self {
+        Self {
+            space: Space::Type,
+            schema: ty.schema,
+            name: ty.name,
+        }
+    }
+}
+
 /// Whether `a` and `b` are one name of `space` on `engine`. PostgreSQL
-/// compares quoted names exactly; MySQL compares columns and keys without
-/// case, and SQLite every name but a label.
+/// compares quoted names exactly; MySQL compares columns, indexes and
+/// constraints without case, and SQLite every name but a label.
 pub(super) fn same(engine: Engine, space: Space, a: &str, b: &str) -> bool {
     let caseless = match engine {
         Engine::Postgres => false,
-        Engine::MySql => matches!(space, Space::Column | Space::Key),
+        Engine::MySql => matches!(space, Space::Column | Space::Index | Space::Constraint),
         Engine::Sqlite => space != Space::Label,
     };
 
@@ -36,47 +111,6 @@ pub(super) fn same(engine: Engine, space: Space, a: &str, b: &str) -> bool {
         a.eq_ignore_ascii_case(b)
     } else {
         a == b
-    }
-}
-
-/// Whether `a` and `b` are one object on `engine`.
-pub(super) fn same_object(engine: Engine, a: &SchemaObject, b: &SchemaObject) -> bool {
-    let same = |space, a: &str, b: &str| same(engine, space, a, b);
-
-    match (a, b) {
-        (
-            SchemaObject::Table { schema, name },
-            SchemaObject::Table {
-                schema: other,
-                name: named,
-            },
-        ) => schema == other && same(Space::Table, name, named),
-        (
-            SchemaObject::Type { schema, name },
-            SchemaObject::Type {
-                schema: other,
-                name: named,
-            },
-        ) => schema == other && same(Space::Type, name, named),
-        (
-            SchemaObject::Column { table, column },
-            SchemaObject::Column {
-                table: other,
-                column: named,
-            },
-        ) => same(Space::Table, table, other) && same(Space::Column, column, named),
-        (SchemaObject::Index { table, name }, SchemaObject::Index { table: t, name: n })
-        | (
-            SchemaObject::Constraint { table, name },
-            SchemaObject::Constraint { table: t, name: n },
-        ) => same(Space::Table, table, t) && same(Space::Key, name, n),
-        (SchemaObject::Label { ty, label }, SchemaObject::Label { ty: t, label: l }) => {
-            same(Space::Type, ty, t) && same(Space::Label, label, l)
-        }
-        (SchemaObject::Attribute { ty, name }, SchemaObject::Attribute { ty: t, name: n }) => {
-            same(Space::Type, ty, t) && same(Space::Column, name, n)
-        }
-        _ => false,
     }
 }
 

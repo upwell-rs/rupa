@@ -2,10 +2,14 @@
 //! check that every migration of a catalog can follow the ones before it.
 
 mod catalog;
+mod columns;
+mod doubt;
 mod error;
 mod finish;
 mod folder;
 mod generated;
+mod graves;
+mod indexes;
 mod keys;
 mod names;
 mod spell;
@@ -19,5 +23,7 @@ mod tests;
 
 pub use error::{FoldError, FoldErrorKind, PlanSource, SchemaObject};
 pub use folder::Folder;
+
+use graves::Graves;
 
 pub(crate) use state::{Context, Mode};

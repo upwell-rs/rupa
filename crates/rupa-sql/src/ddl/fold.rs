@@ -2,21 +2,37 @@
 //! plans into the schema a database would report. Not public API.
 
 use rupa_core::Dialect;
-use rupa_core::ir::ExprNode;
-use rupa_core::schema::{ColumnDef, Index, IndexPart};
+use rupa_core::ir::TableRef;
+use rupa_core::schema::{ColumnDef, DdlExpr, Index, IndexPart};
 
 use super::render::Ddl;
 use super::types;
+use crate::writer::ColumnNames;
 use crate::{RenderError, syntax_for};
+
+/// An index's key and condition as a dialect writes them. Not public API.
+#[doc(hidden)]
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexKeyText {
+    /// The parts of the key, in order.
+    pub parts: Vec<IndexKeyPart>,
+    /// The condition of a partial index, as rupa writes it.
+    pub predicate: Option<String>,
+    /// Every column a part or the condition names, under the name the index
+    /// has for it.
+    pub columns: Vec<&'static str>,
+}
 
 /// One part of an index key as a dialect writes it. Not public API.
 #[doc(hidden)]
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum IndexKeyText {
-    /// A column, by name.
-    Column(&'static str),
-    /// An expression, as rupa writes it.
-    Expression(String),
+pub struct IndexKeyPart {
+    /// The column's name, or the expression as rupa writes it.
+    pub text: String,
+    /// Whether the part is an expression.
+    pub expression: bool,
 }
 
 /// The type `column` is declared with on `dialect`, as `CREATE TABLE` writes
@@ -26,38 +42,98 @@ pub fn column_type_name(column: &ColumnDef, dialect: &dyn Dialect) -> Result<Str
     Ok(types::type_name(column, dialect.id())?)
 }
 
-/// The key parts of `index` and its condition, as `CREATE INDEX` writes them
-/// on `dialect`. Not public API.
+/// The key of `index` and its condition, as `CREATE INDEX` writes them on
+/// `dialect` once its columns were `renamed`, each given with its name now.
+/// Not public API.
 #[doc(hidden)]
 pub fn index_key_text(
     index: &Index,
+    renamed: &[(&'static str, &'static str)],
     dialect: &dyn Dialect,
-) -> Result<(Vec<IndexKeyText>, Option<String>), RenderError> {
-    let mut ddl = Ddl {
-        target: dialect,
-        dialect: dialect.id(),
-        syntax: syntax_for(dialect)?,
-        sql: String::new(),
+) -> Result<IndexKeyText, RenderError> {
+    let names = ColumnNames {
+        renamed,
+        ..ColumnNames::default()
     };
+    let mut ddl = ddl(&names, dialect)?;
     let mut parts = Vec::with_capacity(index.parts.len());
 
     for part in &index.parts {
-        parts.push(match part {
-            IndexPart::Column(column) => IndexKeyText::Column(column.name),
-            IndexPart::Expr(part) => match &part.expr.node {
-                ExprNode::Column(column) => IndexKeyText::Column(column.name),
-                _ => {
-                    ddl.expr(index.name, index.table, &part.expr)?;
+        let part = match part {
+            IndexPart::Column(column) => {
+                names.written.borrow_mut().push(column.name);
 
-                    IndexKeyText::Expression(std::mem::take(&mut ddl.sql))
+                IndexKeyPart {
+                    text: names.current(column.name).to_owned(),
+                    expression: false,
                 }
-            },
-        });
+            }
+            IndexPart::Expr(part) => {
+                ddl.expr(index.name, index.table, &part.expr)?;
+
+                let text = std::mem::take(&mut ddl.sql);
+                let column = names.written.borrow().last().copied();
+
+                match column {
+                    Some(column) if ddl.bare_column(&part.expr.node, 0) => IndexKeyPart {
+                        text: names.current(column).to_owned(),
+                        expression: false,
+                    },
+                    _ => IndexKeyPart {
+                        text,
+                        expression: true,
+                    },
+                }
+            }
+        };
+
+        parts.push(part);
     }
 
     ddl.predicates(index)?;
 
     let predicate = ddl.sql.strip_prefix(" WHERE ").map(str::to_owned);
 
-    Ok((parts, predicate))
+    Ok(IndexKeyText {
+        parts,
+        predicate,
+        columns: written(names),
+    })
+}
+
+/// The columns `expr` names, as `object` of `table` holds it on `dialect`.
+/// Not public API.
+#[doc(hidden)]
+pub fn expression_columns(
+    object: &'static str,
+    table: TableRef,
+    expr: &DdlExpr,
+    dialect: &dyn Dialect,
+) -> Result<Vec<&'static str>, RenderError> {
+    let names = ColumnNames::default();
+
+    ddl(&names, dialect)?.expr(object, table, expr)?;
+
+    Ok(written(names))
+}
+
+/// A script writer that writes columns as `names` has them.
+fn ddl<'a>(names: &'a ColumnNames<'a>, dialect: &'a dyn Dialect) -> Result<Ddl<'a>, RenderError> {
+    Ok(Ddl {
+        target: dialect,
+        dialect: dialect.id(),
+        syntax: syntax_for(dialect)?,
+        sql: String::new(),
+        names: Some(names),
+    })
+}
+
+/// The columns written with `names`, each once.
+fn written(names: ColumnNames<'_>) -> Vec<&'static str> {
+    let mut columns = names.written.into_inner();
+
+    columns.sort_unstable();
+    columns.dedup();
+
+    columns
 }

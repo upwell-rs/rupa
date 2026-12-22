@@ -5,7 +5,7 @@ use rupa_core::schema::SchemaOp;
 use rupa_core::{Dialect, DialectId};
 
 use super::column::KeyForm;
-use crate::writer::Syntax;
+use crate::writer::{ColumnNames, Syntax};
 use crate::{RenderError, syntax_for};
 
 /// Renders `op` for `dialect` as one script, without a trailing `;`.
@@ -22,6 +22,7 @@ pub fn render_schema(op: &SchemaOp, dialect: &dyn Dialect) -> Result<String, Ren
         dialect: dialect.id(),
         syntax: syntax_for(dialect)?,
         sql: String::new(),
+        names: None,
     };
 
     ddl.op(op)?;
@@ -35,6 +36,8 @@ pub(super) struct Ddl<'a> {
     pub(super) dialect: DialectId,
     pub(super) syntax: &'static dyn Syntax,
     pub(super) sql: String,
+    /// The columns' names, when an expression is folded into a schema.
+    pub(super) names: Option<&'a ColumnNames<'a>>,
 }
 
 impl Ddl<'_> {
