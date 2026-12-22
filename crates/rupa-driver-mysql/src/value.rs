@@ -50,7 +50,7 @@ pub(crate) fn to_mysql(v: &Value) -> Result<mysql::Value, MySqlError> {
         Value::F64(n) => M::Double(*n),
         Value::Text(s) => M::Bytes(s.clone().into_bytes()),
         Value::Enum(label) => M::Bytes(label.as_str().into()),
-        Value::Set(set) => M::UInt(set.labels()),
+        Value::Set(set) => M::Int(set.labels().cast_signed()),
         Value::Bytes(b) => M::Bytes(b.to_vec()),
         #[cfg(feature = "uuid")]
         Value::Uuid(u) => M::Bytes(u.hyphenated().to_string().into_bytes()),

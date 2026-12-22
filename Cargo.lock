@@ -2800,6 +2800,7 @@ name = "rupa-conformance"
 version = "0.1.0-pre.4"
 dependencies = [
  "chrono",
+ "enumset",
  "pollster",
  "rupa",
  "rupa-migrate",

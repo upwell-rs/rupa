@@ -10,6 +10,7 @@
 //! run theirs on a [`SyncHarness`] ([`run_rows_sync`]) next to the async
 //! [`run_rows`].
 
+pub mod array_fixture;
 pub mod busy;
 pub mod cancelled_tx;
 mod case_insensitive;
@@ -28,11 +29,13 @@ mod planted;
 mod row_runners;
 pub mod rows;
 pub mod scripts;
+pub mod set_fixture;
 pub mod shared_tx;
 pub mod write_intent;
 
 use std::fmt::Debug;
 use std::future::Future;
+use std::pin::Pin;
 
 use rupa::Dialect;
 use rupa::ExecError;
@@ -62,6 +65,7 @@ pub use row_runners::{
     run_pool_rows, run_pool_rows_sync, run_rows, run_rows_sync, run_run_time_text,
     run_run_time_text_sync, run_single_rows,
 };
+pub use set_fixture::Grant;
 pub use shared_tx::concurrent_owed_rollback;
 pub use write_intent::{concurrent_read_then_write, concurrent_read_then_write_sync};
 
@@ -91,14 +95,15 @@ pub trait SyncHarness {
 /// Runs every case, each on a freshly reset schema. The case name is printed
 /// before it runs, so a failure's captured output says which case it was.
 ///
-/// Each case's future is boxed: held inline, one future spanning every case
-/// outgrows a test thread's stack in a debug build.
+/// Each case's future is boxed by [`boxed`]: held inline, or even built in
+/// this function's frame on its way to the heap, every case's future takes
+/// stack space here, which outgrows a test thread's stack in a debug build.
 pub async fn run<H: Harness>(h: &mut H) {
     macro_rules! cases {
         ($module:ident: $($case:ident),* $(,)?) => {$(
             h.reset().await;
             eprintln!("conformance {}", stringify!($case));
-            Box::pin($module::$case(h.exec())).await;
+            boxed($module::$case, h.exec()).await;
         )*};
     }
     cases!(
@@ -217,6 +222,14 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_a_nested_composite_is_checked_against_its_field,
         case_an_empty_composite_round_trips,
         case_a_composite_never_calls_a_planted_operator,
+        case_arrays_round_trip,
+        case_arrays_filter,
+        case_arrays_in_every_shape,
+        case_an_array_a_vec_cannot_hold_is_a_typed_error,
+        case_sets_round_trip,
+        case_sets_filter,
+        case_an_earlier_set_reads_and_writes_what_it_knows,
+        case_a_set_is_no_cursor_key,
     );
     cases!(
         joins:
@@ -240,6 +253,17 @@ pub async fn run<H: Harness>(h: &mut H) {
         case_model_queries,
         case_model_loaded,
     );
+}
+
+/// The future of `case` on `exec`, built in a frame of its own and boxed:
+/// the frame of the function that awaits it holds only the box.
+#[inline(never)]
+fn boxed<'e, E, F, C>(case: C, exec: &'e E) -> Pin<Box<F>>
+where
+    C: FnOnce(&'e E) -> F,
+    F: Future<Output = ()>,
+{
+    Box::pin(case(exec))
 }
 
 /// Runs the transaction cases. Needs a transactional executor.

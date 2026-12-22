@@ -2,6 +2,7 @@
 
 mod aggregate;
 mod aggregate_structs;
+mod arrays;
 mod bounded;
 mod bytes;
 mod composite;
@@ -20,6 +21,7 @@ mod kinds;
 mod pages;
 mod relation;
 mod select;
+mod sets;
 mod sources;
 mod statics;
 mod subqueries;
@@ -30,6 +32,7 @@ use super::*;
 
 pub use aggregate::*;
 pub use aggregate_structs::*;
+pub use arrays::*;
 pub use bounded::*;
 pub use bytes::*;
 pub use composite::*;
@@ -48,6 +51,7 @@ pub use kinds::*;
 pub use pages::*;
 pub use relation::*;
 pub use select::*;
+pub use sets::*;
 pub use sources::*;
 pub use statics::*;
 pub use subqueries::*;

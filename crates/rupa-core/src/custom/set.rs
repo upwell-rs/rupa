@@ -40,7 +40,8 @@ impl LabelSet {
     }
 
     /// One bit per label it holds, at the label's position: the number
-    /// MySQL stores for a `SET(..)`.
+    /// MySQL stores for a `SET(..)`. MySQL compares a `SET` as a signed
+    /// integer, so drivers bind these bits as an `i64`.
     pub fn labels(&self) -> u64 {
         self.labels
     }

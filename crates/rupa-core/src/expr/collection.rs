@@ -190,12 +190,18 @@ pub(crate) static ARRAY_OVERLAPS: DslFnDef = DslFnDef::new("overlaps", |dialect,
     })
 });
 
-/// `(set & other) = other`.
+/// `(set & other) = other`; on MySQL `((set & other) ^ other) = 0`, since
+/// it compares a `SET` as a signed integer but a bitwise result as an
+/// unsigned one, which differ once the 64th label is in.
 #[cfg(feature = "enumset")]
-pub(crate) static SET_CONTAINS_ALL: DslFnDef = DslFnDef::new("contains_all", |_, args| {
-    let [set, other, _] = nodes("contains_all", args)?;
+pub(crate) static SET_CONTAINS_ALL: DslFnDef = DslFnDef::new("contains_all", |dialect, args| {
+    let [set, other, empty] = nodes("contains_all", args)?;
+    let shared = raw("&", set, other.clone());
 
-    Ok(raw("=", raw("&", set, other.clone()), other))
+    Ok(match dialect.id() {
+        DialectId::MySql => raw("=", raw("^", shared, other), empty),
+        _ => raw("=", shared, other),
+    })
 })
 .with_eval(|args| set_eval("contains_all", args, |set, other| set & other == other));
 
