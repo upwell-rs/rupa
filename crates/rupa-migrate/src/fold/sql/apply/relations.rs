@@ -8,7 +8,7 @@ use crate::Engine;
 use crate::fold::names::{self, Name, Qualified, Space};
 use crate::fold::parts::TypeBody;
 use crate::fold::sql::asides::TEMPORARY;
-use crate::fold::sql::change::{Commented, NewName, Rename};
+use crate::fold::sql::change::{Commented, Drop, NewName, Rename};
 use crate::fold::sql::reader::Former;
 use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind, Mode};
@@ -149,6 +149,13 @@ impl<M: Clone> Context<M> {
         self.forget_aside(self.kept(name));
     }
 
+    /// Forgets the relations `dropped` names.
+    pub(super) fn drop_asides(&mut self, dropped: &Drop) {
+        for name in &dropped.names {
+            self.drop_aside(name.table());
+        }
+    }
+
     /// Forgets the temporary relation `name`, as it is written, if it is one.
     pub(super) fn drop_temporary(&mut self, name: Name<'_>) -> bool {
         let name = self.kept(name);
@@ -222,16 +229,22 @@ impl<M: Clone> Context<M> {
 
         self.reader.former.push(Former::of(name.name, to));
 
-        if let Some(own) = owned {
+        let known = if let Some(own) = owned {
             own.clone_from(&renamed.name);
+            true
         } else if self.is_beside(name) {
             self.reader.asides.rename(self.engine, name, &renamed);
+            true
         } else {
-            self.reader.asides.add(renamed.clone(), None);
-        }
+            false
+        };
 
         self.unbury(Scope::Database, renamed.table());
         self.give_up(renamed.table());
+
+        if !known {
+            self.reader.asides.add(renamed, None);
+        }
     }
 
     /// Keeps an index on `table`, as it is written, which the schema doesn't

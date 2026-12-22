@@ -33,6 +33,23 @@ impl<M: Clone> Context<M> {
         self.unbury(Scope::Table(at), Name::member(Space::Constraint, name));
     }
 
+    /// Takes `name` for a constraint of the table `at`: refused while a
+    /// certain step's has it, and any other that has it is forgotten.
+    pub(super) fn claim_constraint(
+        &mut self,
+        at: usize,
+        name: &str,
+    ) -> Result<(), FoldErrorKind<M>> {
+        self.fresh(
+            self.constraint_made(at, name, None),
+            Scope::Table(at),
+            Name::member(Space::Constraint, name),
+        )?;
+        self.forget_constraint(at, name);
+
+        Ok(())
+    }
+
     /// Renames the constraint `from` of the table `at`, and the index of a
     /// key.
     pub(super) fn rename_constraint(
@@ -49,12 +66,7 @@ impl<M: Clone> Context<M> {
             return self.unreadable();
         }
 
-        self.fresh(
-            self.constraint_made(at, to, None),
-            scope,
-            Name::member(Space::Constraint, to),
-        )?;
-        self.forget_constraint(at, to);
+        self.claim_constraint(at, to)?;
 
         let table = &mut self.tables[at];
         let mut found = false;

@@ -96,7 +96,9 @@ impl<M: Clone> Context<M> {
                     gone.push(name.name.to_owned());
                 }
             } else {
-                if let Some(at) = self.find_table(name) {
+                if dropped.drops == Drops::Cascade
+                    && let Some(at) = self.find_table(name)
+                {
                     sequences.extend(self.tables[at].sequences().map(str::to_owned));
                 }
 

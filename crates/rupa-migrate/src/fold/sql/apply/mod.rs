@@ -6,6 +6,7 @@ mod foreign_keys;
 mod functions;
 mod indexes;
 mod keys;
+mod parts;
 mod reach;
 mod relations;
 mod renames;

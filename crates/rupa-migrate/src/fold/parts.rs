@@ -76,18 +76,6 @@ pub(super) enum Value {
     Expression(String),
 }
 
-impl Value {
-    /// The expression SQL or a plan step wrote.
-    #[cfg(feature = "schema")]
-    pub(super) fn text(&self) -> Option<&str> {
-        match self {
-            Self::Expression(text) => Some(text),
-            Self::Planned(text) => *text,
-            Self::Unsaid | Self::Sequence | Self::Null => None,
-        }
-    }
-}
-
 impl<M> ColumnState<M> {
     /// The type the column is a value of, if it is of one with a name.
     pub(super) fn own_type(&self) -> Option<&TypeUse> {

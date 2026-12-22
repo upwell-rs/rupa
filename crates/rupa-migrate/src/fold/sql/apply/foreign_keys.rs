@@ -2,9 +2,8 @@
 
 use crate::DatabaseForeignKey;
 use crate::fold::generated::borrowed;
-use crate::fold::names::{Name, Space};
+use crate::fold::names::Name;
 use crate::fold::sql::change::{NewKey, References, Rule};
-use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind};
 
 impl<M: Clone> Context<M> {
@@ -27,12 +26,7 @@ impl<M: Clone> Context<M> {
         };
 
         if let Some(name) = &key.name {
-            self.fresh(
-                self.constraint_made(at, name, None),
-                Scope::Table(at),
-                Name::member(Space::Constraint, name),
-            )?;
-            self.forget_constraint(at, name);
+            self.claim_constraint(at, name)?;
         }
 
         self.foreign_key(

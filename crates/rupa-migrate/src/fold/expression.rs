@@ -3,6 +3,7 @@
 
 use rupa_sql::script::{Grammar, Token, TokenKind, Tokens};
 
+use super::keywords::INTERVAL_FIELDS;
 use super::{keywords, names, spell};
 
 /// Which words before a name make it something other than a column: a type, a
@@ -28,9 +29,6 @@ const PHRASES: [(&str, &str); 14] = [
     ("national", "char"),
 ];
 
-/// The fields an `interval` can be limited to.
-const INTERVAL_FIELDS: [&str; 6] = ["year", "month", "day", "hour", "minute", "second"];
-
 /// Every name in the PostgreSQL expression `text` that may be a column's, in
 /// order. Some keywords are among them, so the caller compares them with
 /// columns.
@@ -39,61 +37,6 @@ pub(super) fn columns(text: &str) -> Vec<String> {
 
     (0..tokens.len())
         .filter(|&at| is_column(&tokens, at))
-        .filter_map(|at| name(&tokens[at]))
-        .collect()
-}
-
-/// Which strings of an expression name something.
-#[cfg(feature = "schema")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Strings {
-    /// Any may, as that of `nextval` names a sequence.
-    All,
-    /// Only one that is cast to `regclass`.
-    Relations,
-}
-
-/// Whether the PostgreSQL expression `text` names something other than a
-/// column `name`: a function, a type, a schema, or in one of `strings` a
-/// relation.
-#[cfg(feature = "schema")]
-pub(super) fn mentions(text: &str, name: &str, strings: Strings) -> bool {
-    let tokens = significant(text);
-    let cast = |at: usize| {
-        let after = tokens.get(at + 1..at + 4).unwrap_or_default();
-
-        after
-            .iter()
-            .map(Token::text)
-            .zip([":", ":", "regclass"])
-            .filter(|(own, wanted)| own.eq_ignore_ascii_case(wanted))
-            .count()
-            == 3
-    };
-
-    tokens.iter().enumerate().any(|(at, token)| {
-        if token.kind() == TokenKind::StringLiteral {
-            return (strings == Strings::All || cast(at))
-                && token
-                    .text()
-                    .split(['\'', '"', '.'])
-                    .any(|part| part.trim().eq_ignore_ascii_case(name));
-        }
-
-        !is_column(&tokens, at) && self::name(token).is_some_and(|own| own == name)
-    })
-}
-
-/// The names in the PostgreSQL expression `text` that parentheses follow,
-/// apart from those of types.
-#[cfg(feature = "schema")]
-pub(super) fn calls(text: &str) -> Vec<String> {
-    let tokens = significant(text);
-    let text = |at: Option<usize>| at.and_then(|at| tokens.get(at)).map_or("", Token::text);
-
-    (0..tokens.len())
-        .filter(|&at| text(Some(at + 1)) == "(")
-        .filter(|&at| !is_any(text(at.checked_sub(1)), &[":", "as"]))
         .filter_map(|at| name(&tokens[at]))
         .collect()
 }
@@ -119,7 +62,7 @@ pub(super) fn renamed(text: &str, from: &str, to: &str) -> String {
 
 /// The tokens of `text` without spaces and comments, up to one that can't be
 /// read.
-fn significant(text: &str) -> Vec<Token<'_>> {
+pub(super) fn significant(text: &str) -> Vec<Token<'_>> {
     Tokens::new(text, Grammar::Postgres)
         .map_while(Result::ok)
         .filter(Token::is_significant)
@@ -129,7 +72,7 @@ fn significant(text: &str) -> Vec<Token<'_>> {
 /// Whether the name at `at` can be a column's: neither a function's, a
 /// table's or schema's before a dot, a field's after a value, an argument's, a
 /// type's, a keyword, nor the subject of `EXTRACT`.
-fn is_column(tokens: &[Token<'_>], at: usize) -> bool {
+pub(super) fn is_column(tokens: &[Token<'_>], at: usize) -> bool {
     let token = |at: Option<usize>| at.and_then(|at| tokens.get(at));
     let text = |at| token(at).map_or("", Token::text);
     let literal = |at| token(at).is_some_and(|own| own.kind() == TokenKind::StringLiteral);
@@ -163,7 +106,8 @@ fn is_column(tokens: &[Token<'_>], at: usize) -> bool {
     !matches!(after(1), "(" | ".") && !(argument || field || typed || limit || keyword || subject)
 }
 
-fn is_any(word: &str, words: &[&str]) -> bool {
+/// Whether `word` is one of `words`, in any case.
+pub(super) fn is_any(word: &str, words: &[&str]) -> bool {
     words.iter().any(|own| own.eq_ignore_ascii_case(word))
 }
 
@@ -174,7 +118,7 @@ fn is_phrase(first: &str, second: &str) -> bool {
 }
 
 /// The name a word or quoted identifier stands for.
-fn name(token: &Token<'_>) -> Option<String> {
+pub(super) fn name(token: &Token<'_>) -> Option<String> {
     let mut name = match token.kind() {
         TokenKind::Word => token.text().to_ascii_lowercase(),
         TokenKind::QuotedIdentifier => token.unquoted()?.replace("\"\"", "\""),

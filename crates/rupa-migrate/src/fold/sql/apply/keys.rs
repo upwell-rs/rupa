@@ -240,6 +240,7 @@ impl<M: Clone> Context<M> {
             .into_iter()
             .map(str::to_owned)
             .collect();
+
         if kind == KeyKind::Primary {
             self.require(at, &columns)?;
         }

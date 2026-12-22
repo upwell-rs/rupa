@@ -1,11 +1,11 @@
 //! What goes along with something that is dropped: what `CASCADE` reaches,
 //! and the keys foreign keys rest on.
 
-use crate::fold::expression::{Strings, mentions};
 use crate::fold::generated::borrowed;
 use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{ColumnState, KeyKind, Value};
 use crate::fold::sql::change::{Drop, NOT_NULL};
+use crate::fold::sql::mentions::{Strings, mentions};
 use crate::fold::state::Scope;
 use crate::fold::tables::references;
 use crate::fold::types::Drops;
@@ -86,9 +86,7 @@ impl<M: Clone> Context<M> {
             self.reached_from(&gone, Vec::new())?;
         }
 
-        for name in &dropped.names {
-            self.drop_aside(name.table());
-        }
+        self.drop_asides(dropped);
 
         Ok(())
     }
@@ -100,15 +98,11 @@ impl<M: Clone> Context<M> {
         schemas: &[String],
         to: Option<&str>,
     ) -> Result<(), FoldErrorKind<M>> {
-        let schema = |schema| {
-            self.canonical(Name {
-                space: Space::Table,
-                schema: Some(schema),
-                name: "",
-            })
-            .schema
+        let hit = |own: Option<&str>| {
+            schemas
+                .iter()
+                .any(|name| self.canonical_schema(name) == own)
         };
-        let hit = |own: Option<&str>| schemas.iter().any(|name| schema(name) == own);
         let used = self
             .every_column()
             .filter_map(|column| column.uses.as_ref())
@@ -130,18 +124,22 @@ impl<M: Clone> Context<M> {
         }
 
         for name in schemas {
-            self.reader.asides.end_schema(
-                self.canonical(Name {
-                    space: Space::Table,
-                    schema: Some(name),
-                    name: "",
-                })
-                .schema,
-                to,
-            );
+            self.reader
+                .asides
+                .end_schema(self.canonical_schema(name), to);
         }
 
         Ok(())
+    }
+
+    /// `schema` as the schema built so far has it.
+    fn canonical_schema<'n>(&self, schema: &'n str) -> Option<&'n str> {
+        self.canonical(Name {
+            space: Space::Table,
+            schema: Some(schema),
+            name: "",
+        })
+        .schema
     }
 
     /// Drops the column `name` with all that `CASCADE` takes along.
@@ -185,6 +183,7 @@ impl<M: Clone> Context<M> {
 
         let mut sequences = self
             .find_column(at, name)
+            .filter(|_| drops == Drops::Cascade)
             .map(|column| self.tables[at].columns[column].sequences.clone())
             .unwrap_or_default();
 
@@ -252,7 +251,8 @@ impl<M: Clone> Context<M> {
         let indexes = table.indexes.iter().filter_map(|own| own.referable());
         let serving = keys
             .chain(indexes)
-            .filter(|own| sorted(own.clone()) == columns);
+            .map(sorted)
+            .filter(|own| *own == columns);
         let several = serving.count() > 1;
         let referenced = self
             .tables

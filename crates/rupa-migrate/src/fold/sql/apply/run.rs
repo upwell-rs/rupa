@@ -223,9 +223,7 @@ impl<M: Clone> Context<M> {
                     self.sql_drop_named(&names)?;
                 }
 
-                for name in &dropped.names {
-                    self.drop_aside(name.table());
-                }
+                self.drop_asides(dropped);
 
                 Ok(())
             }

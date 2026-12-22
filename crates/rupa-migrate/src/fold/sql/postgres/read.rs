@@ -3,8 +3,7 @@
 use sqlparser::tokenizer::Token;
 
 use super::indexes::Uniqueness;
-use super::programs::Fills;
-use super::queries::DATA;
+use super::programs::{Fills, Lifetime};
 use crate::fold::sql::change::Change;
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::statement::Statement;
@@ -97,7 +96,7 @@ pub(in crate::fold::sql) fn read(statement: &Statement<'_>) -> Change {
 
 impl Cursor<'_> {
     pub(super) fn statement(mut self) -> Read<Change> {
-        if self.is_any(&["SELECT", "WITH", "VALUES", "TABLE"]) || self.is_any(&DATA) {
+        if self.starts_query() {
             return self.query();
         }
 
@@ -163,12 +162,16 @@ impl Cursor<'_> {
 
         self.eat_any(&["GLOBAL", "LOCAL"]);
 
-        let temporary = self.eat_any(&["TEMP", "TEMPORARY"]);
+        let lifetime = if self.eat_any(&["TEMP", "TEMPORARY"]) {
+            Lifetime::Temporary
+        } else {
+            Lifetime::Permanent
+        };
 
         self.eat(&["UNLOGGED"]);
 
         if self.eat(&["TABLE"]) {
-            return self.create_table(temporary);
+            return self.create_table(lifetime);
         }
 
         if self.eat(&["INDEX"]) {
@@ -184,11 +187,11 @@ impl Cursor<'_> {
         }
 
         if self.eat(&["RECURSIVE", "VIEW"]) || self.eat(&["VIEW"]) || self.eat(&["SEQUENCE"]) {
-            return self.create_aside(temporary, Fills::Later);
+            return self.create_aside(lifetime, Fills::Later);
         }
 
         if self.eat(&["MATERIALIZED", "VIEW"]) {
-            return self.create_aside(temporary, Fills::Now);
+            return self.create_aside(lifetime, Fills::Now);
         }
 
         if self.eat(&["SCHEMA"]) {

@@ -3,8 +3,7 @@
 
 use sqlparser::tokenizer::Token;
 
-use super::data_types::INTERVAL_FIELDS;
-use crate::fold::keywords::is_reserved;
+use crate::fold::keywords::{INTERVAL_FIELDS, RESERVED, has};
 use crate::fold::sql::change::DataType;
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 
@@ -18,6 +17,11 @@ const NAMED_TESTS: [&[&str]; 6] = [
     &["IS", "NFKC", "NORMALIZED"],
     &["IS", "NFKD", "NORMALIZED"],
 ];
+
+/// Whether the bare word `word` names nothing.
+fn is_reserved(word: &str) -> bool {
+    has(RESERVED, word)
+}
 
 /// What an expression is called, and how firmly.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -205,7 +209,7 @@ impl Cursor<'_> {
 
         literal.string().ok()?;
 
-        while literal.eat_any(&INTERVAL_FIELDS) {}
+        while literal.eat_any(&INTERVAL_FIELDS) || literal.eat(&["TO"]) {}
 
         *self = literal;
 

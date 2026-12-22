@@ -1,7 +1,11 @@
-//! The keywords of PostgreSQL a name can't be written as without quotes.
+//! The keywords of PostgreSQL that are syntax where a name could be.
+
+/// The fields an `interval` can be limited to.
+pub(super) const INTERVAL_FIELDS: [&str; 6] = ["year", "month", "day", "hour", "minute", "second"];
 
 /// Keywords that name nothing.
-const RESERVED: &str = "all analyse analyze and any array as asc asymmetric both case cast check \
+pub(super) const RESERVED: &str = "all analyse analyze and any array as asc asymmetric both \
+     case cast check \
      collate column constraint create current_catalog current_date current_role current_time \
      current_timestamp current_user default deferrable desc distinct do else end except false \
      fetch for foreign from grant group having in initially intersect into lateral leading limit \
@@ -23,12 +27,6 @@ const OF_COLUMNS: &str = "between bigint bit boolean char character coalesce dec
      varchar xmlattributes xmlconcat xmlelement xmlexists xmlforest xmlnamespaces xmlparse xmlpi \
      xmlroot xmlserialize xmltable";
 
-/// Whether the bare word `word` names nothing.
-#[cfg(feature = "schema")]
-pub(super) fn is_reserved(word: &str) -> bool {
-    has(RESERVED, word)
-}
-
 /// Whether the bare word `word` can be a column.
 pub(super) fn can_be_column(word: &str) -> bool {
     !has(RESERVED, word) && !has(OF_FUNCTIONS, word)
@@ -39,7 +37,8 @@ pub(super) fn is_quoted(name: &str) -> bool {
     !can_be_column(name) || has(OF_COLUMNS, name)
 }
 
-fn has(keywords: &str, word: &str) -> bool {
+/// Whether `word` is one of the list `keywords`.
+pub(super) fn has(keywords: &str, word: &str) -> bool {
     keywords
         .split_ascii_whitespace()
         .any(|keyword| keyword.eq_ignore_ascii_case(word))

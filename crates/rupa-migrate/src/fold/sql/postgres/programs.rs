@@ -9,6 +9,15 @@ use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::reader::{Former, Function};
 use crate::fold::types::Drops;
 
+/// How long what a statement creates lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lifetime {
+    /// Until it is dropped.
+    Permanent,
+    /// As long as the session at most.
+    Temporary,
+}
+
 /// When the query of a relation runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Fills {
@@ -21,11 +30,11 @@ pub(super) enum Fills {
 impl Cursor<'_> {
     /// What follows `CREATE` and the kind of a relation a schema doesn't
     /// hold. Only a materialized view runs its query.
-    pub(super) fn create_aside(mut self, temporary: bool, fills: Fills) -> Read<Change> {
+    pub(super) fn create_aside(mut self, lifetime: Lifetime, fills: Fills) -> Read<Change> {
         self.eat(&["IF", "NOT", "EXISTS"]);
 
         Ok(Change::CreateAside {
-            name: self.created(temporary)?,
+            name: self.created(lifetime)?,
             called: match fills {
                 Fills::Now => self.called_after_as()?,
                 Fills::Later => Called::Harmless,
@@ -33,12 +42,12 @@ impl Cursor<'_> {
         })
     }
 
-    /// The name of a relation to create, which if it is `temporary` is in the
+    /// The name of a relation to create, which if it is temporary is in the
     /// schema of those.
-    pub(super) fn created(&mut self, temporary: bool) -> Read<Qualified> {
+    pub(super) fn created(&mut self, lifetime: Lifetime) -> Read<Qualified> {
         let mut name = self.name()?;
 
-        if temporary {
+        if lifetime == Lifetime::Temporary {
             name.schema = Some(TEMPORARY.to_owned());
         }
 
@@ -76,10 +85,6 @@ impl Cursor<'_> {
 
         self.skip_parens()?;
 
-        if !self.is(&["RENAME", "TO"]) && !self.is(&["SET", "SCHEMA"]) {
-            return Ok(Change::Nothing);
-        }
-
         Ok(match self.new_name()? {
             Some(to) => Change::RenameNamed(Former::of(&name, &to)),
             None => Change::Nothing,
@@ -96,10 +101,6 @@ impl Cursor<'_> {
         }
 
         let name = self.name()?;
-
-        if !self.is(&["RENAME", "TO"]) && !self.is(&["SET", "SCHEMA"]) {
-            return Ok(Change::Nothing);
-        }
 
         Ok(match self.new_name()? {
             Some(to) => Change::RenameAside(Rename {

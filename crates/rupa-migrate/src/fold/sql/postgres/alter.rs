@@ -322,7 +322,7 @@ fn is_add(token: &Token) -> bool {
 
 /// The passes of PostgreSQL's `ALTER TABLE`, in the order it runs them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Pass {
+pub(super) enum Pass {
     Drop,
     Type,
     AddColumn,

@@ -3,6 +3,7 @@
 
 use sqlparser::tokenizer::Token;
 
+use super::programs::Lifetime;
 use crate::fold::sql::asides::TEMPORARY;
 use crate::fold::sql::change::{Called, Change};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
@@ -90,7 +91,7 @@ const KEYWORDS: [&str; 33] = [
 ];
 
 /// How a change of rows starts.
-pub(super) const DATA: [&str; 4] = ["INSERT", "UPDATE", "DELETE", "MERGE"];
+const DATA: [&str; 4] = ["INSERT", "UPDATE", "DELETE", "MERGE"];
 
 /// Whether `name`, which parentheses follow, is a keyword or a function that
 /// changes no schema.
@@ -132,6 +133,11 @@ impl Cursor<'_> {
             Called::Harmless => Ok(Change::Nothing),
             Called::Unknown => Err(Unread),
         }
+    }
+
+    /// Whether a query or a change of rows comes next.
+    pub(super) fn starts_query(&self) -> bool {
+        self.is_any(&["SELECT", "WITH", "VALUES", "TABLE"]) || self.is_any(&DATA)
     }
 
     /// What follows `EXPLAIN`, which with `ANALYZE` runs the statement.
@@ -279,10 +285,7 @@ impl Cursor<'_> {
         self.eat(&["NOT"]);
         self.eat(&["MATERIALIZED"]);
 
-        passed
-            && self.parens().is_ok_and(|query| {
-                query.is_any(&["SELECT", "WITH", "VALUES", "TABLE"]) || query.is_any(&DATA)
-            })
+        passed && self.parens().is_ok_and(|query| query.starts_query())
     }
 
     /// What follows `INTO`, which makes a table.
@@ -294,7 +297,7 @@ impl Cursor<'_> {
         self.eat(&["TABLE"]);
 
         Ok(Change::CreateAside {
-            name: self.created(true)?,
+            name: self.created(Lifetime::Temporary)?,
             called,
         })
     }

@@ -17,6 +17,7 @@ mod change;
 mod cursor;
 mod docs;
 mod mask;
+pub(super) mod mentions;
 mod postgres;
 mod reader;
 mod script;

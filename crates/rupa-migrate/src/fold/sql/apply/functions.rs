@@ -1,7 +1,7 @@
 //! The functions that go along with something dropped: `CASCADE` takes those
 //! that name it, and then whatever calls them.
 
-use crate::fold::expression::{self, Strings};
+use crate::fold::sql::mentions::{Strings, calls, mentions};
 use crate::fold::sql::postgres;
 use crate::fold::{Context, FoldErrorKind, Mode};
 
@@ -64,7 +64,7 @@ impl<M: Clone> Context<M> {
         let named = self.expressions().any(|text| {
             known
                 .iter()
-                .any(|name| expression::mentions(text, name, Strings::Relations))
+                .any(|name| mentions(text, name, Strings::Relations))
         });
 
         if typed || named {
@@ -84,11 +84,7 @@ impl<M: Clone> Context<M> {
                 || self.reader.functions.iter().any(|own| own.name == name)
         };
 
-        self.mode == Mode::Check
-            && self
-                .expressions()
-                .flat_map(expression::calls)
-                .any(|name| !known(&name))
+        self.mode == Mode::Check && self.expressions().flat_map(calls).any(|name| !known(&name))
     }
 }
 

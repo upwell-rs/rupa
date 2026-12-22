@@ -2,11 +2,23 @@
 
 use sqlparser::tokenizer::Token;
 
+use super::alter::Pass;
 use crate::fold::names::Qualified;
 use crate::fold::sql::change::{
     Change, DomainConstraint, FieldEdit, NewBody, NewColumn, NewPlace, NewType, TypeEdit,
 };
 use crate::fold::sql::cursor::{Cursor, Read};
+
+impl FieldEdit {
+    /// When PostgreSQL makes the change, whatever the order written.
+    fn pass(&self) -> Pass {
+        match self {
+            Self::Drop { .. } => Pass::Drop,
+            Self::Type(_) => Pass::Type,
+            Self::Add(_) => Pass::AddColumn,
+        }
+    }
+}
 
 impl Cursor<'_> {
     /// What follows `CREATE TYPE`.
@@ -124,11 +136,7 @@ impl Cursor<'_> {
                 .map(Self::field_edit)
                 .collect::<Read<Vec<_>>>()?;
 
-            edits.sort_by_key(|edit| match edit {
-                FieldEdit::Drop { .. } => 0,
-                FieldEdit::Type(_) => 1,
-                FieldEdit::Add(_) => 2,
-            });
+            edits.sort_by_key(FieldEdit::pass);
 
             self.at = self.end;
 

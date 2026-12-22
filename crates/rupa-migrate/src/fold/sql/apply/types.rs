@@ -253,13 +253,13 @@ impl<M: Clone> Context<M> {
             }
         }
 
+        if dropped.drops == Drops::Alone {
+            return self.drop_types(by, &names, Drops::Alone);
+        }
+
         let known: Vec<_> = self.types.iter().map(|ty| ty.ty.clone()).collect();
 
-        self.drop_types(by, &names, dropped.drops)?;
-
-        if dropped.drops == Drops::Alone {
-            return Ok(());
-        }
+        self.drop_types(by, &names, Drops::Cascade)?;
 
         let gone: Vec<_> = known
             .into_iter()

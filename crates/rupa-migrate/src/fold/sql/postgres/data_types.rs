@@ -2,6 +2,7 @@
 
 use sqlparser::tokenizer::Token;
 
+use crate::fold::keywords::INTERVAL_FIELDS;
 use crate::fold::sql::change::{BaseType, DataType};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 
@@ -75,10 +76,6 @@ const PLAIN: [&str; 63] = [
     "uuid",
     "xid",
 ];
-
-/// The fields an `interval` can be limited to.
-pub(super) const INTERVAL_FIELDS: [&str; 7] =
-    ["year", "month", "day", "hour", "minute", "second", "to"];
 
 /// The words before and after the arguments of a type.
 struct Spelled(&'static str, &'static str);
@@ -234,7 +231,7 @@ impl Cursor<'_> {
             "interval" => {
                 let mut spelled = word;
 
-                while self.is_any(&INTERVAL_FIELDS) {
+                while self.is_any(&INTERVAL_FIELDS) || self.is(&["TO"]) {
                     spelled.push(' ');
                     spelled.push_str(&self.ident()?);
                 }
