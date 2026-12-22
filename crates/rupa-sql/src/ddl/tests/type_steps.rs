@@ -163,6 +163,27 @@ fn postgresql_renames_and_drops_a_type_without_cascade() {
 fn a_composites_step_renders_nothing_without_composite_types() {
     let steps = [
         SchemaOp::CreateType(POINT),
+        alter(
+            ADDRESS,
+            TypeChange::AddAttribute {
+                name: "zip",
+                ty: ColumnType::Text,
+            },
+        ),
+        alter(
+            ADDRESS,
+            TypeChange::RenameAttribute {
+                from: "zip",
+                to: "zip code",
+            },
+        ),
+        alter(
+            ADDRESS,
+            TypeChange::AlterAttribute {
+                name: "zip",
+                ty: ColumnType::VarChar(10),
+            },
+        ),
         alter(ADDRESS, TypeChange::DropAttribute { name: "zip" }),
         SchemaOp::RenameType {
             ty: ADDRESS,
@@ -184,8 +205,20 @@ fn a_composites_step_renders_nothing_without_composite_types() {
 
 #[test]
 fn an_enums_step_is_refused_without_enum_types() {
+    let added = |position| {
+        alter(
+            ORDER_STATUS,
+            TypeChange::AddValue {
+                value: "paid",
+                position,
+            },
+        )
+    };
     let steps = [
         SchemaOp::CreateType(STATUS),
+        added(ValuePosition::Last),
+        added(ValuePosition::Before("new")),
+        added(ValuePosition::After("new")),
         alter(
             ORDER_STATUS,
             TypeChange::RenameValue {

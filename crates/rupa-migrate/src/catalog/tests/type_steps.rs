@@ -190,7 +190,15 @@ fn type_step_encoding_is_stable() {
 #[test]
 fn a_composites_steps_warn_up_and_down_where_they_run_nothing() {
     let migrations = [Planned(Reversible(
-        || Plan::new().create_type(&POINT),
+        || {
+            Plan::new().create_type(&POINT).alter_type(
+                POINT_REF,
+                TypeChange::AlterAttribute {
+                    name: "x",
+                    ty: ColumnType::BigInt,
+                },
+            )
+        },
         || Plan::new().drop_type(POINT_REF, TypeKind::Composite),
     ))];
     let catalog = catalog_of(&migrations);
@@ -204,11 +212,11 @@ fn a_composites_steps_warn_up_and_down_where_they_run_nothing() {
     assert_eq!(catalog.warnings(Engine::Postgres), []);
     assert_eq!(
         catalog.warnings(Engine::MySql),
-        [warning(DialectId::MySql); 2]
+        [warning(DialectId::MySql); 3]
     );
     assert_eq!(
         catalog.warnings(Engine::Sqlite),
-        [warning(DialectId::Sqlite); 2]
+        [warning(DialectId::Sqlite); 3]
     );
     assert_eq!(
         warning(DialectId::MySql).to_string(),
@@ -227,32 +235,40 @@ fn a_composites_steps_warn_up_and_down_where_they_run_nothing() {
 
 #[test]
 fn an_enums_step_is_refused_where_there_are_no_enum_types() {
-    let migrations = [Planned(Reversible(
+    let ups: [fn() -> Plan; 4] = [
         || Plan::new().create_type(&STATUS),
-        || Plan::new().drop_type(STATUS_REF, TypeKind::Enum),
-    ))];
-    let catalog = catalog_of(&migrations);
+        || added(ValuePosition::Last),
+        || added(ValuePosition::Before("new")),
+        || added(ValuePosition::After("new")),
+    ];
 
-    assert!(
-        catalog
-            .check(DialectId::Postgres, &[Policy::TransactionalRequired])
-            .is_ok()
-    );
-    assert_eq!(catalog.warnings(Engine::MySql), []);
+    for up in ups {
+        let migrations = [Planned(Reversible(up, || {
+            Plan::new().drop_type(STATUS_REF, TypeKind::Enum)
+        }))];
+        let catalog = catalog_of(&migrations);
 
-    for dialect in [DialectId::MySql, DialectId::Sqlite] {
         assert!(
-            matches!(
-                catalog.check(dialect, &[Policy::TransactionalRequired]),
-                Err(ValidationError::Schema(ref error)) if matches!(
-                    **error,
-                    RenderError::Schema(ref schema) if **schema == SchemaError::EnumTypeStep {
-                        ty: STATUS_REF,
-                        dialect,
-                    }
-                )
-            ),
-            "{dialect:?}"
+            catalog
+                .check(DialectId::Postgres, &[Policy::TransactionalRequired])
+                .is_ok()
         );
+        assert_eq!(catalog.warnings(Engine::MySql), []);
+
+        for dialect in [DialectId::MySql, DialectId::Sqlite] {
+            assert!(
+                matches!(
+                    catalog.check(dialect, &[Policy::TransactionalRequired]),
+                    Err(ValidationError::Schema(ref error)) if matches!(
+                        **error,
+                        RenderError::Schema(ref schema) if **schema == SchemaError::EnumTypeStep {
+                            ty: STATUS_REF,
+                            dialect,
+                        }
+                    )
+                ),
+                "{up:?} on {dialect:?}"
+            );
+        }
     }
 }
