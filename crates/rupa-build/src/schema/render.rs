@@ -1,4 +1,5 @@
-//! The generated source: one entity or `table!` marker per item.
+//! The generated source: the enums and composites, then one entity or
+//! `table!` marker per item.
 //!
 //! Every name and comment from the database is written as an escaped string
 //! literal; identifiers and option text were checked before. The output
@@ -11,11 +12,15 @@ use std::fmt::{self, Display, Write};
 
 use super::docs;
 use super::model::{Field, IdKind, Item, ItemKind};
+use super::render_types;
 use super::resolve::BUILT_IN;
+use super::types::Types;
 
-/// The source of `items`.
-pub(super) fn source(items: &[Item<'_>]) -> String {
+/// The source of `types` and `items`.
+pub(super) fn source(types: &Types<'_>, items: &[Item<'_>]) -> String {
     let mut out = String::new();
+
+    render_types::source(&mut out, types);
 
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
@@ -89,7 +94,7 @@ fn marker(out: &mut String, item: &Item<'_>) {
 /// The fields of `item`, each with its docs and attributes, at `indent`.
 fn fields(out: &mut String, indent: &str, visibility: &str, item: &Item<'_>) {
     for field in &item.fields {
-        doc(out, indent, &docs::field(field.column));
+        doc(out, indent, &docs::field(field.column, field.domain));
 
         if let Some(id) = id(field) {
             line(out, format_args!("{indent}{id}"));
@@ -164,7 +169,7 @@ impl Display for FieldType<'_> {
 
 /// `lines` as `#[doc]` attributes, one per line. The lines are single lines
 /// whose database text [`docs`] escaped.
-fn doc(out: &mut String, indent: &str, lines: &[String]) {
+pub(super) fn doc(out: &mut String, indent: &str, lines: &[String]) {
     for text in lines {
         let text = match text.is_empty() {
             true => String::new(),
@@ -175,7 +180,7 @@ fn doc(out: &mut String, indent: &str, lines: &[String]) {
     }
 }
 
-fn line(out: &mut String, args: fmt::Arguments<'_>) {
+pub(super) fn line(out: &mut String, args: fmt::Arguments<'_>) {
     out.write_fmt(args)
         .expect("writing to a String never fails");
     out.push('\n');

@@ -28,6 +28,7 @@ pub(super) enum Scope<'a> {
     Schema,
     DatabaseType(&'a str),
     Table(&'a str),
+    Type(&'a str),
     Column { table: &'a str, column: &'a str },
 }
 
@@ -56,6 +57,14 @@ impl<'a> Site<'a> {
         }
     }
 
+    /// `option` of the enum or composite type `name`.
+    pub(super) const fn named_type(option: &'static str, name: &'a str) -> Self {
+        Self {
+            option,
+            scope: Scope::Type(name),
+        }
+    }
+
     /// `option` of the column `column` of `table`.
     pub(super) const fn column(option: &'static str, table: &'a str, column: &'a str) -> Self {
         Self {
@@ -71,6 +80,7 @@ impl Scope<'_> {
             Self::Schema => OptionScope::Schema,
             Self::DatabaseType(declared) => OptionScope::DatabaseType(declared.to_owned()),
             Self::Table(table) => OptionScope::Table(table.to_owned()),
+            Self::Type(name) => OptionScope::Type(name.to_owned()),
             Self::Column { table, column } => OptionScope::Column {
                 table: table.to_owned(),
                 column: column.to_owned(),

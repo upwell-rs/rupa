@@ -29,6 +29,8 @@ mod ty;
 pub use array::{ArrayElement, ArrayValue};
 pub use composite::{Composite, CompositeFields, CompositeValue, FieldMismatch};
 pub use enums::{EnumValue, UnknownLabel};
+#[doc(hidden)]
+pub use enums::{has_labels, has_labels_in_order};
 pub use label::EnumLabel;
 pub use set::{LabelBits, LabelSet, SetBits, UnknownBit};
 pub use ty::{CompositeField, CustomKind, CustomType, TypeName};

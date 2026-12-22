@@ -1,27 +1,11 @@
 //! The Rust type of a database type rupa knows.
 
-use rupa_migrate::DatabaseColumnType;
 use rupa_migrate::schema::ColumnType;
 
-/// The field type of `ty`, if rupa has one, without the `Option` of a
-/// nullable column. The types and crates are named through `__rupa`, the
-/// alias `include_schema!` declares, so the application needs no dependency
-/// of its own.
-pub(super) fn field_type(ty: &DatabaseColumnType) -> Option<String> {
-    match ty {
-        DatabaseColumnType::Known(ty) => known(*ty),
-        DatabaseColumnType::Array(element) => match element.as_ref() {
-            DatabaseColumnType::Known(ty) => {
-                known(*ty).map(|rust| format!("::std::vec::Vec<{rust}>"))
-            }
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// A scalar column type's Rust type.
-fn known(ty: ColumnType) -> Option<String> {
+/// A scalar column type's Rust type, if rupa has one. The types and crates
+/// are named through `__rupa`, the alias `include_schema!` declares, so the
+/// application needs no dependency of its own.
+pub(super) fn known(ty: ColumnType) -> Option<String> {
     const DEPS: &str = "__rupa::core::__deps";
 
     let rust = match ty {

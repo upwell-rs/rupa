@@ -1,0 +1,82 @@
+//! The rustdoc of generated enums and composites: the database's comment,
+//! the type or columns they are for, and the columns that use them.
+//!
+//! As in [`docs`](super::docs), comments are escaped and names are code
+//! spans, so no database text can become Markdown.
+
+use super::docs::{code, comment};
+use super::model::{CompositeItem, EnumItem, Storage};
+use super::resolve::qualified;
+
+/// The doc lines of an enum.
+pub(super) fn enumeration(item: &EnumItem<'_>) -> Vec<String> {
+    let mut lines = comment(item.ty.and_then(|ty| ty.comment.as_deref()));
+    let columns: Vec<String> = item.columns.iter().map(|column| code(column)).collect();
+
+    lines.push(match item.ty {
+        Some(ty) => format!(
+            "The PostgreSQL enum {}.",
+            code(&qualified(ty.schema.as_deref(), &ty.name))
+        ),
+        None if columns.len() == 1 => format!("The labels of the MySQL column {}.", columns[0]),
+        None => format!("The labels of the MySQL columns {}.", columns.join(", ")),
+    });
+    lines.extend(users(&item.users));
+
+    if !item.alike.is_empty() {
+        let alike: Vec<String> = item.alike.iter().map(|name| code(name)).collect();
+
+        lines.push(String::new());
+        lines.push(format!(
+            "Other enums with the same labels, which could share one: {}.",
+            alike.join(", ")
+        ));
+    }
+
+    if item.storage == Storage::Bits {
+        lines.push(String::new());
+        lines.push(
+            "A `SET` column holds a set of it, an `enumset::EnumSet`: the application depends \
+             on `enumset` itself, since its derive doesn't work through a re-export. Each \
+             variant keeps the discriminant of its bit."
+                .to_owned(),
+        );
+    }
+
+    lines
+}
+
+/// The doc line of the variant of `label`.
+pub(super) fn variant(label: &str) -> String {
+    format!("The label {}.", code(label))
+}
+
+/// The doc lines of a composite.
+pub(super) fn composite(item: &CompositeItem<'_>) -> Vec<String> {
+    let ty = item.ty;
+    let mut lines = comment(ty.comment.as_deref());
+
+    lines.push(format!(
+        "The PostgreSQL composite type {}. Every field is an `Option`, since PostgreSQL can't \
+         make one `NOT NULL`.",
+        code(&qualified(ty.schema.as_deref(), &ty.name))
+    ));
+    lines.extend(users(&item.users));
+
+    lines
+}
+
+/// The lines listing `users`, the columns and attributes of a type.
+fn users(users: &[String]) -> Vec<String> {
+    let mut lines = vec![String::new()];
+
+    match users.is_empty() {
+        true => lines.push("No column uses it.".to_owned()),
+        false => {
+            lines.push("Used by:".to_owned());
+            lines.extend(users.iter().map(|user| format!("- {}", code(user))));
+        }
+    }
+
+    lines
+}
