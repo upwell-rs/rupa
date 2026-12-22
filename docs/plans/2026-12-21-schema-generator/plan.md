@@ -1312,3 +1312,10 @@ After T12's second review:
 - `IF NOT EXISTS` on a name another relation has passes over the statement, as PostgreSQL does. Where a view, a sequence or a temporary relation has the name, it is unreadable, since an earlier cascade may have removed that one.
 - When checking, a statement the database may skip because of `IF NOT EXISTS` is never refused.
 - Known gaps: operators, operator classes and casts on a dropped type aren't followed; when checking, a function made before a `DO` block isn't doubted after it.
+
+After T12's third review:
+
+- This replaces what the first two reviews say on errors: a refused statement is shown up to its first string literal, then `***`. Where the quotes of a script look out of step, `***` and the line number are all that is shown.
+- The functions a query may call without a doubt come from PostgreSQL 19's own catalog (568 names), without those that run SQL or change something. One that a script makes under such a name counts as unknown.
+- A composite type has the name of a relation, as in PostgreSQL.
+- Known gaps: a materialized view or temporary table that calls an extension's function, such as `uuid_generate_v4`, is unreadable; functions reached through operators, casts or domain checks aren't followed, and neither are those a `DO` block or an extension makes under a built-in's name.
