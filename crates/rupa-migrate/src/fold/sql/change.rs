@@ -9,6 +9,8 @@ use crate::{DatabaseIndexPart, DatabaseReferentialAction, Supplied};
 pub(in crate::fold) enum Change {
     /// Nothing the schema so far holds.
     Nothing,
+    /// Rows, through a function that may change a schema too.
+    Calls,
     /// It can't be read, so it may change anything.
     Unreadable,
     /// It may change what names without a schema stand for until the

@@ -1,5 +1,7 @@
 //! Statements on what a schema doesn't hold, and queries.
 
+use std::ops::Range;
+
 use sqlparser::tokenizer::Token;
 
 use crate::fold::sql::change::{Aside, Change, NewName, Rename};
@@ -170,17 +172,29 @@ impl Cursor<'_> {
 
         self.at = start;
 
-        let calls = (start..self.end).all(|at| {
-            let call = Self { at, ..self };
-
-            call.ahead(1) != Some(&Token::LParen) || call.is_harmless()
-        });
-
-        if calls {
-            Ok(Change::Nothing)
-        } else {
+        if self.calls(start..self.end) {
             Err(Unread)
+        } else {
+            Ok(Change::Nothing)
         }
+    }
+
+    /// What follows `EXPLAIN`, which with `ANALYZE` runs the statement.
+    pub(super) fn explain(self) -> Change {
+        if self.calls(self.at..self.end) {
+            Change::Calls
+        } else {
+            Change::Nothing
+        }
+    }
+
+    /// Whether a function that may change a schema is called in `tokens`.
+    fn calls(&self, mut tokens: Range<usize>) -> bool {
+        tokens.any(|at| {
+            let call = Self { at, ..*self };
+
+            call.ahead(1) == Some(&Token::LParen) && !call.is_harmless()
+        })
     }
 
     /// Whether the token here, which parentheses follow, isn't the name of a
@@ -200,6 +214,13 @@ impl Cursor<'_> {
                 "EXCEPT",
                 "INTERSECT",
                 "LATERAL",
+                "MATERIALIZED",
+                "DISTINCT",
+                "HAVING",
+                "CONFLICT",
+                "USING",
+                "SET",
+                "INSERT",
             ])
     }
 
@@ -218,12 +239,13 @@ impl Cursor<'_> {
     }
 
     /// A change of rows. One of PostgreSQL's own catalog changes the schema
-    /// behind its back.
+    /// behind its back, and so may a function it calls.
     pub(super) fn data(mut self) -> Read<Change> {
         self.next()?;
         self.eat_any(&["INTO", "FROM"]);
         self.eat(&["ONLY"]);
 
+        let before = 0..self.at;
         let target = self.name()?;
         let catalog = target.name.starts_with("pg_")
             || target
@@ -232,6 +254,8 @@ impl Cursor<'_> {
 
         if catalog {
             Err(Unread)
+        } else if self.calls(before) || self.calls(self.at..self.end) {
+            Ok(Change::Calls)
         } else {
             Ok(Change::Nothing)
         }

@@ -1889,6 +1889,7 @@ changed is unknown from there on.
 | views, materialized views, sequences, temporary tables | names taken, no more |
 | functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of built-in functions | nothing changes |
 | `DO`, `CALL`, `SELECT` of other functions, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` that may reach further, anything rupa doesn't know | unknown from there on |
+| a data change that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
 | a changed `search_path` or role | unknown for the rest of the migration |
 
 - **A check refuses only what the database would refuse.** SQL it can't read

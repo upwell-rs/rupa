@@ -129,6 +129,7 @@ fn what_cant_be_read_makes_the_rest_uncertain() {
         "DO $$ BEGIN NULL; END $$",
         "CREATE TABLE b AS SELECT 1",
         "SELECT app.setup()",
+        "INSERT INTO a SELECT app.setup()",
         "SELECT 1; COMMIT",
         "DROP SCHEMA app CASCADE",
         "CREATE SCHEMA app",

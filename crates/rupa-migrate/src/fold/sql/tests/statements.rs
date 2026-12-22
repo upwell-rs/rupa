@@ -10,6 +10,8 @@ use crate::fold::sql::change::Change;
 enum Reading {
     Applied,
     Skipped,
+    /// Skipped, though a check is uncertain from there on.
+    Calls,
     /// A relation remembered so that later statements on it are skipped.
     Aside,
     Unreadable,
@@ -27,6 +29,7 @@ fn reading(sql: &str) -> Reading {
 
     match statement.change.as_ref().expect("the statement splits") {
         Change::Nothing => Reading::Skipped,
+        Change::Calls => Reading::Calls,
         Change::Unreadable => Reading::Unreadable,
         Change::SearchPath => Reading::SearchPath,
         Change::CreateAside { .. } | Change::DropAsides(_) | Change::RenameAside(_) => {
@@ -80,6 +83,9 @@ fn what_a_schema_doesnt_hold_is_skipped() {
     assert_read(
         &Reading::Skipped,
         &[
+            "WITH old AS (SELECT 1) INSERT INTO t (a, b) VALUES (now(), (1)) \
+             ON CONFLICT (a) DO UPDATE SET (a, b) = (SELECT max(a), 2 FROM t)",
+            "EXPLAIN SELECT count(*) FROM t",
             "INSERT INTO t VALUES ('CREATE TABLE u (id int)')",
             "WITH old AS (SELECT 1) UPDATE t SET c = 1",
             "DELETE FROM t",
@@ -110,6 +116,15 @@ fn what_a_schema_doesnt_hold_is_skipped() {
             "SET LOCAL lock_timeout = '1s'",
             "DROP SCHEMA app",
             "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC",
+        ],
+    );
+    assert_read(
+        &Reading::Calls,
+        &[
+            "INSERT INTO t SELECT drop_table('u')",
+            "WITH gone AS (SELECT drop_table('u')) DELETE FROM t",
+            "UPDATE t SET slug = app.slugify(title)",
+            "EXPLAIN ANALYZE SELECT drop_table('u')",
         ],
     );
     assert_read(

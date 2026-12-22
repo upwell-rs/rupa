@@ -8,7 +8,7 @@ use crate::fold::sql::statement::Statement;
 const SEARCH_PATH: &str = "search_path";
 
 /// Statements that change rows, rights or settings, but no schema.
-const SKIPPED: [&str; 27] = [
+const SKIPPED: [&str; 26] = [
     "ANALYZE",
     "CHECKPOINT",
     "CLOSE",
@@ -16,7 +16,6 @@ const SKIPPED: [&str; 27] = [
     "COPY",
     "DEALLOCATE",
     "DECLARE",
-    "EXPLAIN",
     "FETCH",
     "GRANT",
     "LOCK",
@@ -123,6 +122,10 @@ impl Cursor<'_> {
             } else {
                 Change::Nothing
             });
+        }
+
+        if self.eat(&["EXPLAIN"]) {
+            return Ok(self.explain());
         }
 
         if self.is_any(&SKIPPED) {

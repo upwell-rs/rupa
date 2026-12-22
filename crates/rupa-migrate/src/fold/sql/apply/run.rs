@@ -161,6 +161,13 @@ impl<M: Clone> Context<M> {
     fn change(&mut self, by: &M, change: &Change) -> Result<(), FoldErrorKind<M>> {
         match change {
             Change::Nothing => Ok(()),
+            Change::Calls => {
+                if self.mode == Mode::Check {
+                    self.uncertain();
+                }
+
+                Ok(())
+            }
             Change::Unreadable => self.unreadable(),
             Change::SearchPath => {
                 self.unreadable()?;
