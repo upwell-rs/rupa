@@ -1874,6 +1874,50 @@ commit, and fails if the timeout runs out. WAL readers never wait. A status
 is a snapshot, and a runner may start right after it was read. `apply`
 re-checks everything under exclusion.
 
+### What the checks read in SQL
+
+`validate`, `plan` and `apply` follow what each migration makes, renames and
+drops, and refuse a step on something an earlier one dropped or renamed. With
+the `schema` feature of `rupa-migrate` they follow the SQL of PostgreSQL too:
+scripted migrations, `sql` steps and `native` steps for PostgreSQL. Without the
+feature, and for the SQL of MySQL and SQLite, anything a SQL step may have
+changed is unknown from there on.
+
+| Statement | Read as |
+|---|---|
+| `CREATE`, `ALTER`, `DROP` and renames of tables, their columns, constraints and indexes, and of enum, composite, range and domain types; `COMMENT ON` those | the change it makes |
+| views, materialized views, sequences, temporary tables | names taken, no more |
+| functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of built-in functions | nothing changes |
+| `DO`, `CALL`, `SELECT` of other functions, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` that may reach further, anything rupa doesn't know | unknown from there on |
+| a changed `search_path` or role | unknown for the rest of the migration |
+
+- **A check refuses only what the database would refuse.** SQL it can't read
+  leaves what comes before it uncertain, and later steps on that run as written.
+- **A name no migration creates** gives `Warning::UnknownName`, in SQL as in
+  other steps, and is sent as written.
+- **`t` and `public.t` may be two tables** to a check, since the search path of
+  the target isn't known.
+- **SQL never changes a checksum** or a statement rupa sends.
+
+`Folder` builds a `DatabaseSchema` from the same migrations without a database,
+so it can't be uncertain: SQL it can't read is a `FoldError` with the file, the
+line and the statement. There `public.t` is `t`, as with PostgreSQL's own search
+path, and `--` lines become the `docs` of a table, a column or a type:
+
+```sql
+-- The header of the script is not documentation.
+
+-- Who may sign in
+CREATE TABLE users (
+    -- Never reused
+    id bigint PRIMARY KEY,
+    email text NOT NULL -- as typed
+);
+```
+
+The lines must stand directly above what they describe, or after a column on
+its line. A blank line between them ends the comment.
+
 ## Operator commands
 
 The `migration-commands` feature turns every operation above into a command
