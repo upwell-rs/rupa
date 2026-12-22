@@ -1,10 +1,12 @@
 //! A statement as tokens that know where in the script they are, and the
 //! `--` comments between them.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
+use rupa_sql::script::{self, Grammar, TokenKind};
 use sqlparser::dialect::Dialect;
-use sqlparser::tokenizer::{Location, Token, Tokenizer, TokenizerError, Whitespace};
+use sqlparser::tokenizer::{Location, Token, Tokenizer, TokenizerError};
 
 /// One statement of a script.
 #[derive(Debug)]
@@ -62,47 +64,57 @@ impl Lines {
 }
 
 impl<'s> Statement<'s> {
-    /// The statement at `range` of `script`, in the tokens of `dialect`.
+    /// The statement at `range` of `script`, in the tokens of `dialect`, whose
+    /// comments are those of `grammar`: `sqlparser` takes the start of one
+    /// after an operator as part of that.
     pub(super) fn read(
         script: &'s str,
         lines: &Lines,
         range: Range<usize>,
         dialect: &dyn Dialect,
+        grammar: Grammar,
     ) -> Result<Self, TokenizerError> {
-        let first = lines.line(range.start);
         let text = &script[range.clone()];
         let mut positions = Positions::new(text, range.start);
+        let comments: Vec<_> = script::Tokens::new(text, grammar)
+            .map_while(Result::ok)
+            .filter(|token| token.kind() == TokenKind::Comment)
+            .collect();
         let mut statement = Self {
             script,
             tokens: Vec::new(),
             comments: Vec::new(),
         };
 
-        for spanned in Tokenizer::new(dialect, text).tokenize_with_location()? {
+        for spanned in
+            Tokenizer::new(dialect, &blanked(text, &comments)).tokenize_with_location()?
+        {
             let start = positions.at(spanned.span.start);
             let end = positions.at(spanned.span.end);
-            let line = lines.line(start);
 
-            debug_assert!(line >= first);
-
-            match spanned.token {
-                Token::Whitespace(Whitespace::SingleLineComment { comment, .. }) => {
-                    let before = lines.before(script, line, start);
-
-                    statement.comments.push(LineComment {
-                        text: comment,
-                        line,
-                        alone: before.trim().is_empty(),
-                        after: statement.tokens.len(),
-                    });
-                }
-                Token::Whitespace(_) | Token::EOF => {}
-                token => statement.tokens.push(Lexeme {
-                    token,
+            if !matches!(spanned.token, Token::Whitespace(_) | Token::EOF) {
+                statement.tokens.push(Lexeme {
+                    token: spanned.token,
                     range: start..end,
-                    line,
+                    line: lines.line(start),
                     end_line: lines.line(end.saturating_sub(1).max(start)),
-                }),
+                });
+            }
+        }
+
+        for comment in comments {
+            if let Some(text) = comment.text().strip_prefix("--") {
+                let start = range.start + comment.at();
+                let line = lines.line(start);
+
+                statement.comments.push(LineComment {
+                    text: text.to_owned(),
+                    line,
+                    alone: lines.before(script, line, start).trim().is_empty(),
+                    after: statement
+                        .tokens
+                        .partition_point(|own| own.range.start < start),
+                });
             }
         }
 
@@ -142,10 +154,38 @@ impl<'s> Statement<'s> {
     /// Whether a word of the statement, or a string or body in it, holds
     /// `word`, which is in lower case.
     pub(super) fn mentions(&self, word: &str) -> bool {
-        self.text(0, self.tokens.len())
-            .to_ascii_lowercase()
-            .contains(word)
+        self.tokens.iter().any(|own| {
+            self.script[own.range.clone()]
+                .to_ascii_lowercase()
+                .contains(word)
+        })
     }
+}
+
+/// `text` with a space for each character of `comments`, apart from line
+/// breaks, so that every token stays on its line and column.
+fn blanked<'t>(text: &'t str, comments: &[script::Token<'_>]) -> Cow<'t, str> {
+    if comments.is_empty() {
+        return Cow::Borrowed(text);
+    }
+
+    let mut blanked = String::with_capacity(text.len());
+    let mut copied = 0;
+
+    for comment in comments {
+        blanked.push_str(&text[copied..comment.at()]);
+        blanked.extend(
+            comment
+                .text()
+                .chars()
+                .map(|c| if c == '\n' { c } else { ' ' }),
+        );
+        copied = comment.range().end;
+    }
+
+    blanked.push_str(&text[copied..]);
+
+    Cow::Owned(blanked)
 }
 
 /// Turns the lines and columns of ascending locations into bytes.

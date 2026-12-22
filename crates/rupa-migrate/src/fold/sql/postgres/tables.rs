@@ -13,7 +13,10 @@ impl Cursor<'_> {
         let name = self.created(temporary)?;
 
         if name.schema.as_deref() == Some(TEMPORARY) {
-            return Ok(Change::CreateAside(name));
+            return Ok(Change::CreateAside {
+                name,
+                called: self.called_after_as()?,
+            });
         }
 
         let mut columns = Vec::new();

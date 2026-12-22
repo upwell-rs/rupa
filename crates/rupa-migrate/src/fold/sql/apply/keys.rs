@@ -299,7 +299,10 @@ impl Added {
 /// name that comes again is numbered.
 pub(super) fn labels(parts: &[NewPart], included: &[String]) -> String {
     let mut labels: Vec<String> = Vec::with_capacity(parts.len() + included.len());
-    let all = parts.iter().map(|part| &part.label).chain(included);
+    let all = parts
+        .iter()
+        .filter_map(|part| part.label.as_ref())
+        .chain(included);
 
     for label in all {
         let mut own = label.clone();

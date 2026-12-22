@@ -39,7 +39,11 @@ pub(in crate::fold) enum Change {
     },
     /// Creates a relation a schema doesn't hold: a view, a sequence, or in
     /// the schema of temporary ones any other.
-    CreateAside(Qualified),
+    CreateAside {
+        name: Qualified,
+        /// What the query that fills it calls.
+        called: Called,
+    },
     /// Drops relations a schema doesn't hold.
     DropAsides(Drop),
     /// Drops sequences, which a default may name.
@@ -60,6 +64,15 @@ pub(in crate::fold) enum Change {
     },
     /// Creates a schema, which may be the one the user's names go to.
     CreateSchema,
+}
+
+/// What the functions a query calls may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fold) enum Called {
+    /// None of them changes a schema.
+    Harmless,
+    /// One of them may.
+    Unknown,
 }
 
 /// Names to drop.
@@ -204,8 +217,9 @@ pub(in crate::fold) struct NewIndex {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fold) struct NewPart {
     pub(super) part: DatabaseIndexPart,
-    /// What the engine calls it in the name of an unnamed index.
-    pub(super) label: String,
+    /// What the engine calls it in the name of an unnamed index, if rupa can
+    /// tell.
+    pub(super) label: Option<String>,
 }
 
 /// The clauses of an `ALTER TABLE`.
@@ -278,7 +292,11 @@ pub(in crate::fold) struct NewType {
 pub(in crate::fold) enum NewBody {
     Enum(Vec<String>),
     Composite(Vec<NewColumn>),
-    Domain(NewColumn),
+    Domain {
+        base: NewColumn,
+        /// What its `NOT NULL` was named.
+        not_null: Option<String>,
+    },
     /// A range or base type.
     Other,
 }
@@ -303,6 +321,20 @@ pub(in crate::fold) enum TypeEdit {
     Rename(NewName),
     /// A change of a domain.
     Domain(ColumnEdit),
+    DomainConstraint(DomainConstraint),
+}
+
+/// A change of the constraints of a domain, of which only `NOT NULL` is part
+/// of the schema.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::fold) enum DomainConstraint {
+    /// Adds `NOT NULL`, which may have a name.
+    NotNull(Option<String>),
+    Rename {
+        from: String,
+        to: String,
+    },
+    Drop(String),
 }
 
 /// Where a new label goes among the others.

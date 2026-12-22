@@ -1,6 +1,8 @@
 //! A column with its constraints, a field of a composite type, and the base
 //! of a domain.
 
+use sqlparser::tokenizer::Token;
+
 use crate::Supplied;
 use crate::fold::parts::Value;
 use crate::fold::sql::change::{DataType, NewColumn, NewKey, Rule};
@@ -71,15 +73,23 @@ impl Cursor<'_> {
         Ok(NewColumn::new(name, ty))
     }
 
-    /// The base of the domain `name`, up to the end.
-    pub(super) fn domain(mut self, name: String) -> Read<NewColumn> {
+    /// The base of the domain `name`, up to the end, and what its `NOT NULL`
+    /// is named.
+    pub(super) fn domain(mut self, name: String) -> Read<(NewColumn, Option<String>)> {
         self.eat(&["AS"]);
 
         let mut base = NewColumn::new(name, self.data_type()?);
 
-        self.rules(&mut base, &mut Vec::new())?;
+        let mut keys = Vec::new();
 
-        Ok(base)
+        self.rules(&mut base, &mut keys)?;
+
+        let not_null = keys
+            .into_iter()
+            .find(|key| key.rule == Rule::NotNull)
+            .and_then(|key| key.name);
+
+        Ok((base, not_null))
     }
 
     pub(super) fn collation(&mut self) -> Read<()> {
@@ -114,7 +124,10 @@ impl Cursor<'_> {
                     });
                 }
             } else if self.eat(&["DEFAULT"]) {
-                (column.supplied, column.value) = self.default_value()?;
+                let start = self.at;
+
+                self.expression(|cursor| cursor.is_any(&AFTER_DEFAULT))?;
+                (column.supplied, column.value) = self.slice(start, self.at).default_value()?;
             } else if self.eat(&["GENERATED"]) {
                 (column.supplied, column.value) = self.generated()?;
                 column.nullable &= column.supplied != Some(Supplied::Identity);
@@ -138,17 +151,41 @@ impl Cursor<'_> {
         Ok(())
     }
 
-    /// The expression of a `DEFAULT`, up to the next constraint.
-    pub(super) fn default_value(&mut self) -> Read<(Option<Supplied>, Value)> {
-        let text = self.expression(|cursor| cursor.is_any(&AFTER_DEFAULT))?;
-        let value = text.split("::").next().unwrap_or(text);
-        let bare = value.trim_matches(['(', ')', ' ']);
-
-        if bare.eq_ignore_ascii_case("null") {
-            return Ok((None, Value::Null));
+    /// The expression of a `DEFAULT`, up to the end. PostgreSQL may keep a
+    /// `NULL` for its cast, but it supplies nothing all the same.
+    pub(super) fn default_value(self) -> Read<(Option<Supplied>, Value)> {
+        if self.is_done() {
+            return Err(Unread);
         }
 
-        Ok((Some(Supplied::Default), Value::Expression(text.to_owned())))
+        Ok(if self.is_null() {
+            (None, Value::Null)
+        } else {
+            (
+                Some(Supplied::Default),
+                Value::Expression(self.rest().to_owned()),
+            )
+        })
+    }
+
+    /// Whether the expression up to the end is `NULL`, in parentheses, casts
+    /// and a collation at most.
+    fn is_null(mut self) -> bool {
+        let null = if self.peek() == Some(&Token::LParen) {
+            self.parens().is_ok_and(Self::is_null)
+        } else if self.is(&["CAST"]) {
+            self.cast().is_ok_and(|(value, _)| value.is_null())
+        } else {
+            self.eat(&["NULL"])
+        };
+
+        while self.eat_token(&Token::DoubleColon) {
+            if self.data_type().is_err() {
+                return false;
+            }
+        }
+
+        null && self.collation().is_ok() && self.is_done()
     }
 
     /// What follows `GENERATED`.

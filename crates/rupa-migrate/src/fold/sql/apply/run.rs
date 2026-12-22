@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use crate::Operation;
 use crate::fold::refusal::Refusal;
-use crate::fold::sql::change::Change;
+use crate::fold::sql::change::{Called, Change};
 use crate::fold::sql::mask::Quoted;
-use crate::fold::sql::{Script, Scripts};
+use crate::fold::sql::{Extent, Script, Scripts};
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldError, FoldErrorKind, Mode, SqlStatement};
 
@@ -21,7 +21,9 @@ impl<M: Clone> Context<M> {
     /// Folds the SQL of `operation`, which migration `by` runs.
     pub(in crate::fold) fn sql(&mut self, by: &M, operation: &Operation) -> Result<(), Refusal<M>> {
         match operation.sql_on(self.engine) {
-            Some(sql) => self.each_change(sql, |context, change| context.change(by, change)),
+            Some(sql) => self.each_change(sql, Extent::Part, |context, change| {
+                context.change(by, change)
+            }),
             None => Ok(self.unreadable()?),
         }
     }
@@ -36,8 +38,13 @@ impl<M: Clone> Context<M> {
     }
 
     /// Folds `sql`, the script of migration `by`.
-    pub(in crate::fold) fn script(&mut self, by: &M, sql: &str) -> Result<(), FoldError<M>> {
-        let folded = self.each_change(sql, |context, change| context.change(by, change));
+    pub(in crate::fold) fn script(
+        &mut self,
+        by: &M,
+        sql: &str,
+        extent: Extent,
+    ) -> Result<(), FoldError<M>> {
+        let folded = self.each_change(sql, extent, |context, change| context.change(by, change));
 
         self.end_migration();
 
@@ -67,7 +74,7 @@ impl<M: Clone> Context<M> {
     /// Takes the script `sql` of migration `by`, which ran, as
     /// [`follow`](Self::follow) takes a step.
     pub(crate) fn follow_script(&mut self, by: &M, sql: &str) {
-        let followed = self.each_change(sql, |context, change| {
+        let followed = self.each_change(sql, Extent::Part, |context, change| {
             if context.change(by, change).is_err() {
                 context.uncertain();
 
@@ -87,14 +94,16 @@ impl<M: Clone> Context<M> {
     fn each_change(
         &mut self,
         sql: &str,
+        extent: Extent,
         mut take: impl FnMut(&mut Self, &Change) -> Result<(), FoldErrorKind<M>>,
     ) -> Result<(), Refusal<M>> {
         let ahead = self.reader.scripts.clone();
         let read;
-        let script = match ahead.as_deref().and_then(|scripts| scripts.get(sql)) {
+        let ahead = ahead.as_deref().filter(|_| extent == Extent::Part);
+        let script = match ahead.and_then(|scripts| scripts.get(sql)) {
             Some(script) => script,
             None => {
-                read = Script::read(self.engine, sql);
+                read = Script::read(self.engine, sql, extent);
 
                 &read
             }
@@ -197,7 +206,11 @@ impl<M: Clone> Context<M> {
             Change::AlterType { name, change } => self.sql_alter_type(by, name, change),
             Change::DropTypes(dropped) => self.sql_drop_types(by, dropped),
             Change::Comment { on, text } => self.sql_comment(on, text.as_deref()),
-            Change::CreateAside(name) => {
+            Change::CreateAside { name, called } => {
+                if *called == Called::Unknown && self.mode == Mode::Check {
+                    self.uncertain();
+                }
+
                 self.create_aside(name);
 
                 Ok(())

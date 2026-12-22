@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "schema")]
+use super::sql::Extent;
 use super::{Context, FoldError, Mode};
 use crate::{DatabaseSchema, Engine, Plan};
 
@@ -60,8 +62,13 @@ impl Folder {
     #[cfg(feature = "schema")]
     pub fn script(&mut self, source: &str, first_line: u32, sql: &str) -> Result<(), FoldError> {
         let by: Arc<str> = Arc::from(source);
+        let extent = if first_line > 1 {
+            Extent::Part
+        } else {
+            Extent::File
+        };
 
-        self.context.script(&by, sql).map_err(|mut error| {
+        self.context.script(&by, sql, extent).map_err(|mut error| {
             if let Some(statement) = &mut error.statement {
                 statement.line = statement.line.saturating_add(first_line.saturating_sub(1));
             }

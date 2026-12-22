@@ -270,6 +270,8 @@ impl Cursor<'_> {
         } else if self.eat(&["SET", "DEFAULT"]) {
             let (supplied, value) = self.default_value()?;
 
+            self.at = self.end;
+
             ColumnEdit::Supplied(supplied, value)
         } else if self.eat(&["DROP", "DEFAULT"]) {
             ColumnEdit::Unsupplied(Supplied::Default)

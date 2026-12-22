@@ -196,6 +196,12 @@ pub(super) struct TypeState<M> {
     pub(super) comment: Option<String>,
     /// The `--` lines above the type.
     pub(super) docs: Option<String>,
+    /// What the `NOT NULL` of a domain is named, if a script said so.
+    #[cfg_attr(
+        not(feature = "schema"),
+        expect(dead_code, reason = "only SQL names it")
+    )]
+    pub(super) not_null: Option<String>,
     /// The labels or fields that are gone.
     pub(super) graves: Graves<M>,
 }

@@ -37,12 +37,7 @@ impl Cursor<'_> {
             self.ident()?;
         }
 
-        let parts = self
-            .parens()?
-            .items()?
-            .into_iter()
-            .map(Self::index_part)
-            .collect::<Read<_>>()?;
+        let parts = self.index_parts(name.as_deref())?;
         let mut included = Vec::new();
 
         if self.eat(&["INCLUDE"]) {
@@ -98,9 +93,26 @@ impl Cursor<'_> {
         })
     }
 
+    /// The parts of the key of the index `name`. One without a name needs what
+    /// each part is called.
+    pub(super) fn index_parts(&mut self, name: Option<&str>) -> Read<Vec<NewPart>> {
+        let parts = self
+            .parens()?
+            .items()?
+            .into_iter()
+            .map(Self::index_part)
+            .collect::<Read<Vec<_>>>()?;
+
+        if name.is_none() && parts.iter().any(|part| part.label.is_none()) {
+            return Err(Unread);
+        }
+
+        Ok(parts)
+    }
+
     /// One part of a key, up to the end. A part that is no column is a call,
-    /// or an expression in parentheses.
-    pub(super) fn index_part(mut self) -> Read<NewPart> {
+    /// or an expression in parentheses, which may be a column all the same.
+    fn index_part(mut self) -> Read<NewPart> {
         let start = self.at;
         let expression = self.peek() == Some(&Token::LParen);
         let call = matches!(self.ahead(1), Some(Token::LParen | Token::Period));
@@ -109,23 +121,18 @@ impl Cursor<'_> {
             let column = self.ident()?;
 
             return Ok(NewPart {
-                label: column.clone(),
+                label: Some(column.clone()),
                 part: DatabaseIndexPart::Column(column),
             });
         }
 
-        let label = if expression {
-            self.parens()?.label()
+        let own = if expression {
+            self.parens()?
         } else {
             self.name()?;
             self.skip_parens()?;
 
-            Self {
-                at: start,
-                end: self.at,
-                ..self
-            }
-            .label()
+            self.slice(start, self.at)
         };
         let mut text = self.text_since(start);
 
@@ -138,127 +145,11 @@ impl Cursor<'_> {
         }
 
         Ok(NewPart {
-            part: DatabaseIndexPart::Expression(text.trim().to_owned()),
-            label: label?,
+            part: match own.only_column() {
+                Some(column) => DatabaseIndexPart::Column(column),
+                None => DatabaseIndexPart::Expression(text.trim().to_owned()),
+            },
+            label: own.label().ok(),
         })
-    }
-
-    /// What PostgreSQL calls the expression up to the end when it names an
-    /// index: after its function or column, else after the type it is cast
-    /// to, else `expr`.
-    fn label(mut self) -> Read<String> {
-        while self.peek() == Some(&Token::LParen) {
-            let mut outer = self;
-            let inner = outer.parens()?;
-
-            if !outer.is_done() && outer.peek() != Some(&Token::DoubleColon) {
-                return Ok("expr".to_owned());
-            }
-
-            if outer.is_done() {
-                self = inner;
-            } else {
-                let own = inner.label()?;
-
-                return outer.cast_label(own);
-            }
-        }
-
-        if self.is(&["CASE"]) {
-            return Ok("case".to_owned());
-        }
-
-        if !matches!(self.peek(), Some(Token::Word(_))) {
-            self.skip_item()?;
-
-            return self.cast_label("expr".to_owned());
-        }
-
-        let mut name = self.name()?.name;
-
-        if self.peek() == Some(&Token::LParen) {
-            let call = self.parens()?;
-
-            if name == "cast" {
-                name = call.cast_function()?;
-            }
-        }
-
-        self.cast_label(name)
-    }
-
-    /// The label of `own` after the casts up to the end, which give theirs
-    /// only to what has none.
-    fn cast_label(mut self, own: String) -> Read<String> {
-        let mut label = own;
-
-        while self.eat_token(&Token::DoubleColon) {
-            let start = self.at;
-
-            self.data_type()?;
-
-            if label == "expr" {
-                label = self.type_label(start);
-            }
-        }
-
-        if self.is_done() {
-            Ok(label)
-        } else {
-            Ok("expr".to_owned())
-        }
-    }
-
-    /// The label of `CAST (.. AS type)`, given what is in the parentheses.
-    fn cast_function(mut self) -> Read<String> {
-        let start = self.at;
-
-        self.expression(|cursor| cursor.is(&["AS"]))?;
-
-        let own = Self {
-            at: start,
-            end: self.at,
-            ..self
-        }
-        .label()?;
-
-        self.expect(&["AS"])?;
-
-        let start = self.at;
-
-        self.data_type()?;
-
-        Ok(if own == "expr" {
-            self.type_label(start)
-        } else {
-            own
-        })
-    }
-
-    /// The name PostgreSQL has for the type from the token `start` up to
-    /// here.
-    fn type_label(&self, start: usize) -> String {
-        let mut ty = Self { at: start, ..*self };
-        let word = ty
-            .name()
-            .map_or_else(|Unread| "expr".to_owned(), |name| name.name);
-
-        match word.as_str() {
-            "int" | "integer" => "int4".to_owned(),
-            "bigint" => "int8".to_owned(),
-            "smallint" => "int2".to_owned(),
-            "boolean" => "bool".to_owned(),
-            "real" => "float4".to_owned(),
-            "double" | "float" => "float8".to_owned(),
-            "decimal" | "dec" => "numeric".to_owned(),
-            "character" | "char" => {
-                if ty.is(&["VARYING"]) {
-                    "varchar".to_owned()
-                } else {
-                    "bpchar".to_owned()
-                }
-            }
-            _ => word,
-        }
     }
 }

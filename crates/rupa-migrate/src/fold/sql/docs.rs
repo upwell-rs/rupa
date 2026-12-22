@@ -43,10 +43,22 @@ impl Statement<'_> {
         joined(lines)
     }
 
+    /// The lines directly above the token `at`, if what it starts is the first
+    /// on its line. A comma or parenthesis may stand before it.
     fn lines_above(&self, at: usize) -> Vec<&LineComment> {
         let Some(first) = self.tokens.get(at) else {
             return Vec::new();
         };
+        let before = self.tokens[..at]
+            .iter()
+            .rev()
+            .take_while(|own| own.end_line == first.line)
+            .find(|own| !matches!(own.token, Token::Comma | Token::LParen));
+
+        if before.is_some() {
+            return Vec::new();
+        }
+
         let mut wanted = first.line;
         let mut found: Vec<_> = self
             .comments

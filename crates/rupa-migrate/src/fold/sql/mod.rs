@@ -30,5 +30,6 @@ use asides::Asides;
 use script::Script;
 
 pub(super) use reader::Reader;
+pub(super) use script::Extent;
 use script::Scripts;
 pub use syntax::SyntaxError;

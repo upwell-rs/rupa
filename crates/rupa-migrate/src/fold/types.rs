@@ -108,6 +108,7 @@ impl<M: Clone> super::Context<M> {
             body,
             comment: None,
             docs,
+            not_null: None,
             graves: Graves::new(),
         });
 

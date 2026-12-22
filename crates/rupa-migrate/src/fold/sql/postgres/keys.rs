@@ -212,12 +212,7 @@ impl Cursor<'_> {
             self.ident()?;
         }
 
-        let parts = self
-            .parens()?
-            .items()?
-            .into_iter()
-            .map(Self::index_part)
-            .collect::<Read<_>>()?;
+        let parts = self.index_parts(name.as_deref())?;
         let mut key = NewKey::new(name, Rule::Primary);
 
         self.index_options(&mut key.included)?;

@@ -195,7 +195,7 @@ impl<'a> Cursor<'a> {
         Ok(items)
     }
 
-    const fn slice(&self, at: usize, end: usize) -> Self {
+    pub(super) const fn slice(&self, at: usize, end: usize) -> Self {
         Self {
             statement: self.statement,
             at,

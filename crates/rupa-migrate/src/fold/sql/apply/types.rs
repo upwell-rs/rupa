@@ -5,7 +5,8 @@ use crate::fold::labels::{LabelChange, Place};
 use crate::fold::names::{Name, Qualified};
 use crate::fold::parts::{ColumnState, TypeBody, Value};
 use crate::fold::sql::change::{
-    ColumnEdit, Drop, FieldEdit, NewBody, NewColumn, NewPlace, NewType, TypeEdit,
+    ColumnEdit, DomainConstraint, Drop, FieldEdit, NOT_NULL, NewBody, NewColumn, NewPlace, NewType,
+    TypeEdit,
 };
 use crate::fold::sql::reader::Former;
 use crate::fold::types::Drops;
@@ -33,11 +34,21 @@ impl<M: Clone> Context<M> {
                     .map(|field| self.sql_column(by, field))
                     .collect::<Result<_, _>>()?,
             ),
-            NewBody::Domain(base) => TypeBody::Domain(Box::new(self.domain_base(by, base)?)),
+            NewBody::Domain { base, .. } => TypeBody::Domain(Box::new(self.domain_base(by, base)?)),
             NewBody::Other => TypeBody::Other,
         };
 
-        self.make_type(by, self.canonical(new.name.ty()), body, new.docs.clone())
+        let name = self.canonical(new.name.ty());
+
+        self.make_type(by, name, body, new.docs.clone())?;
+
+        if let NewBody::Domain { not_null, .. } = &new.body
+            && let Some(at) = self.find_type(name)
+        {
+            self.types[at].not_null.clone_from(not_null);
+        }
+
+        Ok(())
     }
 
     /// The base of a domain. One without a default takes that of the domain
@@ -106,6 +117,10 @@ impl<M: Clone> Context<M> {
                 Some(at) => self.edit_domain(at, edit),
                 None => Ok(()),
             },
+            TypeEdit::DomainConstraint(edit) => match self.ty(name)? {
+                Some(at) => self.constrain_domain(at, edit),
+                None => Ok(()),
+            },
         }
     }
 
@@ -162,6 +177,53 @@ impl<M: Clone> Context<M> {
 
         if let TypeBody::Domain(base) = &mut self.types[at].body {
             apply_edit(base, edit, retyped);
+        }
+
+        if *edit == ColumnEdit::Nullable(true) {
+            self.types[at].not_null = None;
+        }
+
+        Ok(())
+    }
+
+    /// Changes a constraint of the domain at `at`. The name PostgreSQL gives
+    /// a `NOT NULL` without one depends on the other constraints, so it isn't
+    /// known.
+    fn constrain_domain(
+        &mut self,
+        at: usize,
+        edit: &DomainConstraint,
+    ) -> Result<(), FoldErrorKind<M>> {
+        let state = &mut self.types[at];
+        let TypeBody::Domain(base) = &mut state.body else {
+            return Ok(());
+        };
+        let nullable = &mut base.column.nullable;
+        let unnamed = !*nullable && state.not_null.is_none();
+
+        match edit {
+            DomainConstraint::NotNull(name) => {
+                if *nullable {
+                    *nullable = false;
+                    state.not_null.clone_from(name);
+                }
+            }
+            DomainConstraint::Rename { from, .. } | DomainConstraint::Drop(from)
+                if unnamed && from.contains(NOT_NULL) =>
+            {
+                return self.unreadable();
+            }
+            DomainConstraint::Rename { from, to } => {
+                if state.not_null.as_ref() == Some(from) {
+                    state.not_null = Some(to.clone());
+                }
+            }
+            DomainConstraint::Drop(name) => {
+                if state.not_null.as_ref() == Some(name) {
+                    *nullable = true;
+                    state.not_null = None;
+                }
+            }
         }
 
         Ok(())

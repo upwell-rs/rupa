@@ -4,9 +4,9 @@ use sqlparser::tokenizer::Token;
 
 use crate::fold::names::Qualified;
 use crate::fold::sql::change::{
-    Change, FieldEdit, NOT_NULL, NewBody, NewColumn, NewPlace, NewType, TypeEdit,
+    Change, DomainConstraint, FieldEdit, NewBody, NewColumn, NewPlace, NewType, TypeEdit,
 };
-use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::cursor::{Cursor, Read};
 
 impl Cursor<'_> {
     /// What follows `CREATE TYPE`.
@@ -51,11 +51,11 @@ impl Cursor<'_> {
     pub(super) fn create_domain(mut self) -> Read<Change> {
         let docs = self.statement.above(0);
         let name = self.name()?;
-        let base = self.domain(name.name.clone())?;
+        let (base, not_null) = self.domain(name.name.clone())?;
 
         Ok(Change::CreateType(NewType {
             name,
-            body: NewBody::Domain(base),
+            body: NewBody::Domain { base, not_null },
             docs,
         }))
     }
@@ -172,8 +172,7 @@ impl Cursor<'_> {
         Ok(edit)
     }
 
-    /// What follows `ALTER DOMAIN`. The constraints of a domain aren't part
-    /// of the schema, apart from `NOT NULL`, which can be one of them.
+    /// What follows `ALTER DOMAIN`.
     pub(super) fn alter_domain(mut self) -> Read<Change> {
         let (name, rename) = self.renamed_type()?;
 
@@ -181,39 +180,48 @@ impl Cursor<'_> {
             return Ok(Change::AlterType { name, change });
         }
 
-        if self.is(&["OWNER", "TO"]) || self.is(&["VALIDATE"]) || self.is(&["RENAME", "CONSTRAINT"])
-        {
+        if self.is(&["OWNER", "TO"]) || self.is(&["VALIDATE"]) {
             return Ok(Change::Nothing);
         }
 
-        if self.eat(&["DROP", "CONSTRAINT"]) {
+        let change = if self.eat(&["RENAME", "CONSTRAINT"]) {
+            let from = self.ident()?;
+
+            self.expect(&["TO"])?;
+
+            let to = self.ident()?;
+
+            TypeEdit::DomainConstraint(DomainConstraint::Rename { from, to })
+        } else if self.eat(&["DROP", "CONSTRAINT"]) {
             self.eat(&["IF", "EXISTS"]);
 
-            return if self.ident()?.contains(NOT_NULL) {
-                Err(Unread)
-            } else {
-                Ok(Change::Nothing)
-            };
-        }
+            let name = self.ident()?;
 
-        if !self.is(&["ADD", "GENERATED"]) && self.eat(&["ADD"]) {
-            if self.eat(&["CONSTRAINT"]) {
-                self.ident()?;
+            self.cascade();
+
+            TypeEdit::DomainConstraint(DomainConstraint::Drop(name))
+        } else if !self.is(&["ADD", "GENERATED"]) && self.eat(&["ADD"]) {
+            let constraint = if self.eat(&["CONSTRAINT"]) {
+                Some(self.ident()?)
+            } else {
+                None
+            };
+
+            if self.is(&["CHECK"]) {
+                return Ok(Change::Nothing);
             }
 
-            return if self.is(&["CHECK"]) {
-                Ok(Change::Nothing)
-            } else {
-                Err(Unread)
-            };
-        }
+            self.expect(&["NOT", "NULL"])?;
 
-        Ok(match self.column_edit()? {
-            Some(edit) => Change::AlterType {
-                name,
-                change: TypeEdit::Domain(edit),
-            },
-            None => Change::Nothing,
-        })
+            TypeEdit::DomainConstraint(DomainConstraint::NotNull(constraint))
+        } else if let Some(edit) = self.column_edit()? {
+            TypeEdit::Domain(edit)
+        } else {
+            return Ok(Change::Nothing);
+        };
+
+        self.finish()?;
+
+        Ok(Change::AlterType { name, change })
     }
 }

@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use rupa_core::DialectId;
+use rupa_sql::script::Grammar;
 use sqlparser::dialect::{Dialect, PostgreSqlDialect};
 
 use super::change::Change;
@@ -14,9 +15,19 @@ use crate::fold::SyntaxError;
 use crate::script::split_script;
 use crate::{Engine, ScriptError};
 
+/// What the text of a script is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fold) enum Extent {
+    /// A file, whose first `--` lines are its header.
+    File,
+    /// What follows the header of a file, or a step of a plan.
+    Part,
+}
+
 /// What an engine adds to the fold for its SQL to be read.
 struct Reader {
     dialect: DialectId,
+    grammar: Grammar,
     tokens: &'static (dyn Dialect + Sync),
     read: fn(&Statement<'_>) -> Change,
 }
@@ -26,6 +37,7 @@ fn reader(engine: Engine) -> Option<Reader> {
     match engine {
         Engine::Postgres => Some(Reader {
             dialect: DialectId::Postgres,
+            grammar: Grammar::Postgres,
             tokens: &PostgreSqlDialect {},
             read: postgres::read,
         }),
@@ -49,7 +61,11 @@ pub(in crate::fold) struct ReadStatement {
 
 impl Script {
     /// The statements of `sql` on `engine`; `None` if its SQL can't be read.
-    pub(super) fn read(engine: Engine, sql: &str) -> Option<Result<Self, ScriptError>> {
+    pub(super) fn read(
+        engine: Engine,
+        sql: &str,
+        extent: Extent,
+    ) -> Option<Result<Self, ScriptError>> {
         let reader = reader(engine)?;
 
         Some(split_script(sql, reader.dialect).map(|ranges| {
@@ -59,7 +75,11 @@ impl Script {
                 ranges
                     .into_iter()
                     .enumerate()
-                    .map(|(position, range)| reader.statement(sql, &lines, range, position == 0))
+                    .map(|(position, range)| {
+                        let headed = position == 0 && extent == Extent::File;
+
+                        reader.statement(sql, &lines, range, headed)
+                    })
                     .collect(),
             )
         }))
@@ -72,10 +92,10 @@ impl Reader {
         sql: &str,
         lines: &Lines,
         range: Range<usize>,
-        first: bool,
+        headed: bool,
     ) -> ReadStatement {
         let start = range.start + sql[range.clone()].len() - sql[range.clone()].trim_start().len();
-        let read = Statement::read(sql, lines, range.clone(), self.tokens);
+        let read = Statement::read(sql, lines, range.clone(), self.tokens, self.grammar);
         let begins = match &read {
             Ok(statement) => statement
                 .tokens
@@ -84,7 +104,7 @@ impl Reader {
             Err(_) => start,
         };
         let change = read.map_err(SyntaxError::new).map(|mut statement| {
-            if first {
+            if headed {
                 statement.drop_header();
             }
 
@@ -99,7 +119,7 @@ impl Reader {
     }
 }
 
-/// Scripts read ahead by their text, for a catalog whose plans are folded
+/// The scripts of plan steps, read ahead by their text, for a catalog whose plans are folded
 /// many times.
 #[derive(Debug, Default)]
 pub(crate) struct Scripts(HashMap<String, Option<Result<Script, ScriptError>>>);
@@ -113,7 +133,7 @@ impl Scripts {
         Arc::new(Self(
             scripts
                 .into_iter()
-                .map(|sql| (sql.to_owned(), Script::read(engine, sql)))
+                .map(|sql| (sql.to_owned(), Script::read(engine, sql, Extent::Part)))
                 .collect(),
         ))
     }

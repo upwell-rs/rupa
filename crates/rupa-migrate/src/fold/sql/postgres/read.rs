@@ -1,6 +1,10 @@
 //! Which statement comes, by its leading keywords.
 
+use sqlparser::tokenizer::Token;
+
 use super::indexes::Uniqueness;
+use super::programs::Fills;
+use super::queries::DATA;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::statement::Statement;
@@ -9,14 +13,12 @@ use crate::fold::sql::statement::Statement;
 const SEARCH_PATH: &str = "search_path";
 
 /// Statements that change rows, rights or settings, but no schema.
-const SKIPPED: [&str; 26] = [
+const SKIPPED: [&str; 24] = [
     "ANALYZE",
     "CHECKPOINT",
     "CLOSE",
     "CLUSTER",
-    "COPY",
     "DEALLOCATE",
-    "DECLARE",
     "FETCH",
     "GRANT",
     "LOCK",
@@ -26,6 +28,7 @@ const SKIPPED: [&str; 26] = [
     "REASSIGN",
     "REFRESH",
     "REINDEX",
+    "RESET",
     "REVOKE",
     "SECURITY",
     "SHOW",
@@ -33,7 +36,6 @@ const SKIPPED: [&str; 26] = [
     "VACUUM",
     "ABORT",
     "LOAD",
-    "RESET",
     "LISTEN",
     "UNLISTEN",
 ];
@@ -70,6 +72,10 @@ const NAMED_KINDS: [&str; 4] = ["FUNCTION", "PROCEDURE", "ROUTINE", "AGGREGATE"]
 /// Kinds of the same sort whose names aren't plain ones.
 const OPERATOR_KINDS: [&str; 5] = ["CAST", "COLLATION", "OPERATOR", "TEXT", "FOREIGN"];
 
+/// Kinds that what a schema holds, or a function its expressions call, can
+/// depend on.
+const REACHING: [&str; 5] = ["EXTENSION", "ACCESS", "LANGUAGE", "PROCEDURAL", "TRANSFORM"];
+
 /// What `statement` changes.
 pub(in crate::fold::sql) fn read(statement: &Statement<'_>) -> Change {
     let cursor = Cursor::new(statement);
@@ -90,13 +96,25 @@ pub(in crate::fold::sql) fn read(statement: &Statement<'_>) -> Change {
 }
 
 impl Cursor<'_> {
-    fn statement(mut self) -> Read<Change> {
-        if self.is_any(&["SELECT", "WITH", "VALUES", "TABLE"]) {
+    pub(super) fn statement(mut self) -> Read<Change> {
+        if self.is_any(&["SELECT", "WITH", "VALUES", "TABLE"]) || self.is_any(&DATA) {
             return self.query();
         }
 
-        if self.is_any(&["INSERT", "UPDATE", "DELETE", "MERGE"]) {
-            return self.data();
+        if self.eat(&["DECLARE"]) {
+            while !self.is_done() && !self.eat(&["FOR"]) {
+                self.next()?;
+            }
+
+            return self.query();
+        }
+
+        if self.eat(&["COPY"]) {
+            return if self.peek() == Some(&Token::LParen) {
+                self.parens()?.query()
+            } else {
+                Ok(Change::Nothing)
+            };
         }
 
         if self.eat(&["CREATE"]) {
@@ -118,7 +136,7 @@ impl Cursor<'_> {
         if self.eat(&["SET"]) {
             self.eat_any(&["LOCAL", "SESSION"]);
 
-            return Ok(if self.is_any(&["ROLE", "SESSION"]) {
+            return Ok(if self.is_any(&["ROLE", "SESSION", "SCHEMA"]) {
                 Change::SearchPath
             } else {
                 Change::Nothing
@@ -126,7 +144,7 @@ impl Cursor<'_> {
         }
 
         if self.eat(&["EXPLAIN"]) {
-            return Ok(self.explain());
+            return self.explain();
         }
 
         if self.is_any(&SKIPPED) {
@@ -165,12 +183,12 @@ impl Cursor<'_> {
             return self.create_domain();
         }
 
-        if self.eat(&["RECURSIVE", "VIEW"])
-            || self.eat(&["VIEW"])
-            || self.eat(&["MATERIALIZED", "VIEW"])
-            || self.eat(&["SEQUENCE"])
-        {
-            return self.create_aside(temporary);
+        if self.eat(&["RECURSIVE", "VIEW"]) || self.eat(&["VIEW"]) || self.eat(&["SEQUENCE"]) {
+            return self.create_aside(temporary, Fills::Later);
+        }
+
+        if self.eat(&["MATERIALIZED", "VIEW"]) {
+            return self.create_aside(temporary, Fills::Now);
         }
 
         if self.eat(&["SCHEMA"]) {
@@ -265,7 +283,7 @@ impl Cursor<'_> {
             return self.drop_named();
         }
 
-        let reaching = self.is(&["EXTENSION"]) || self.is_any(&OPERATOR_KINDS);
+        let reaching = self.is_any(&REACHING) || self.is_any(&OPERATOR_KINDS);
         let last = Self {
             at: self.end.saturating_sub(1),
             ..self

@@ -2,8 +2,8 @@
 
 use super::folded;
 use crate::Engine;
-use crate::fold::sql::Script;
 use crate::fold::sql::change::Change;
+use crate::fold::sql::{Extent, Script};
 
 /// What becomes of a statement.
 #[derive(Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ enum Reading {
 
 /// What `sql`, one statement, is read as.
 fn reading(sql: &str) -> Reading {
-    let Script(statements) = Script::read(Engine::Postgres, sql)
+    let Script(statements) = Script::read(Engine::Postgres, sql, Extent::Part)
         .expect("PostgreSQL has a reader")
         .unwrap_or_else(|error| panic!("{sql}: {error}"));
     let [statement] = statements.as_slice() else {
@@ -40,7 +40,7 @@ fn reading(sql: &str) -> Reading {
         Change::Calls => Reading::Calls,
         Change::Unreadable => Reading::Unreadable,
         Change::SearchPath => Reading::SearchPath,
-        Change::CreateAside(_)
+        Change::CreateAside { .. }
         | Change::DropAsides(_)
         | Change::DropSequences(_)
         | Change::RenameAside(_) => Reading::Aside,
@@ -123,6 +123,18 @@ fn what_a_schema_doesnt_hold_is_skipped() {
             "WITH old AS (SELECT 1) INSERT INTO t (a, b) VALUES (now(), (1)) \
              ON CONFLICT (a) DO UPDATE SET (a, b) = (SELECT max(a), 2 FROM t)",
             "EXPLAIN SELECT count(*) FROM t",
+            "EXPLAIN SELECT drop_table('u')",
+            "EXPLAIN (ANALYZE false, VERBOSE) CREATE TABLE made AS SELECT 1 AS a",
+            "EXPLAIN ANALYZE SELECT count(*) FROM t",
+            "WITH RECURSIVE x (n) AS (SELECT 1), y (n) AS MATERIALIZED (SELECT 2) \
+             SELECT CASE WHEN (n > 1) THEN (n) END, n::numeric(3, 1) FROM x WHERE n IN (1)",
+            "WITH x AS (DELETE FROM t RETURNING id) SELECT count(*) FROM x",
+            "SELECT pg_catalog.lower('x'), cast(1 AS numeric(3, 1))",
+            "VALUES (now()), (NULL)",
+            "COPY t (a, b) TO '/dev/null'",
+            "COPY (SELECT a FROM t) TO '/dev/null'",
+            "DECLARE c CURSOR WITH HOLD FOR SELECT 1",
+            "DROP LANGUAGE l",
             "INSERT INTO t VALUES ('CREATE TABLE u (id int)')",
             "WITH old AS (SELECT 1) UPDATE t SET c = 1",
             "DELETE FROM t",
@@ -161,7 +173,7 @@ fn what_a_schema_doesnt_hold_is_skipped() {
             "INSERT INTO t SELECT drop_table('u')",
             "WITH gone AS (SELECT drop_table('u')) DELETE FROM t",
             "UPDATE t SET slug = app.slugify(title)",
-            "EXPLAIN ANALYZE SELECT drop_table('u')",
+            "EXPLAIN ANALYZE INSERT INTO t SELECT drop_table('u')",
         ],
     );
     assert_read(
@@ -196,6 +208,22 @@ fn what_may_change_anything_is_unreadable() {
             "SELECT 1 AS one INTO t",
             "SELECT add_column('t')",
             "SELECT app.setup()",
+            "SELECT app.format('x')",
+            "SELECT \"Lower\"('x')",
+            "WITH x AS (SELECT drop_table('u')) SELECT * FROM x",
+            "WITH x AS (UPDATE pg_attribute SET attnotnull = false RETURNING 1) SELECT 1",
+            "WITH x AS (DELETE FROM ONLY pg_catalog.pg_class) INSERT INTO t VALUES (1)",
+            "VALUES (drop_table('u'))",
+            "DECLARE c CURSOR FOR SELECT drop_table('u')",
+            "COPY (SELECT drop_table('u')) TO '/dev/null'",
+            "EXPLAIN ANALYZE SELECT drop_table('u')",
+            "EXPLAIN ANALYZE VERBOSE CREATE TABLE made AS SELECT 1 AS a",
+            "EXPLAIN (VERBOSE, ANALYZE) SELECT drop_table('u')",
+            "EXPLAIN (ANALYZE on) UPDATE pg_attribute SET attnotnull = false",
+            "DROP ACCESS METHOD m CASCADE",
+            "DROP LANGUAGE l CASCADE",
+            "DROP PROCEDURAL LANGUAGE l CASCADE",
+            "DROP TRANSFORM FOR int LANGUAGE l CASCADE",
             "UPDATE pg_attribute SET attnotnull = false",
             "ALTER TABLE t INHERIT u",
             "ALTER TABLE t ATTACH PARTITION u DEFAULT",
@@ -215,6 +243,7 @@ fn what_may_change_anything_is_unreadable() {
             "SET LOCAL search_path = app",
             "DO $$ BEGIN SET LOCAL search_path = app; END $$",
             "SET LOCAL ROLE someone",
+            "SET LOCAL SCHEMA 'app'",
         ],
     );
 }

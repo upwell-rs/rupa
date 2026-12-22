@@ -77,10 +77,38 @@ const PLAIN: [&str; 63] = [
 ];
 
 /// The fields an `interval` can be limited to.
-const INTERVAL_FIELDS: [&str; 7] = ["year", "month", "day", "hour", "minute", "second", "to"];
+pub(super) const INTERVAL_FIELDS: [&str; 7] =
+    ["year", "month", "day", "hour", "minute", "second", "to"];
 
 /// The words before and after the arguments of a type.
 struct Spelled(&'static str, &'static str);
+
+impl DataType {
+    /// What `pg_catalog` calls the type, or the one it is an array of.
+    pub(super) fn catalog_name(&self) -> &str {
+        let spelled = match &self.base {
+            BaseType::BuiltIn(spelled) => spelled.as_str(),
+            BaseType::Named { name, .. } => return &name.name,
+        };
+        let zoned = spelled.ends_with(" with time zone");
+        let word = spelled.split(['(', ' ']).next().unwrap_or(spelled);
+
+        match word {
+            "integer" => "int4",
+            "bigint" => "int8",
+            "smallint" => "int2",
+            "boolean" => "bool",
+            "real" => "float4",
+            "double" => "float8",
+            "character" if spelled.starts_with("character varying") => "varchar",
+            "character" => "bpchar",
+            "bit" if spelled.starts_with("bit varying") => "varbit",
+            "time" if zoned => "timetz",
+            "timestamp" if zoned => "timestamptz",
+            _ => word.trim_matches('"'),
+        }
+    }
+}
 
 impl Cursor<'_> {
     pub(super) fn data_type(&mut self) -> Read<DataType> {
@@ -244,10 +272,9 @@ impl Cursor<'_> {
 
         self.skip_parens()?;
 
-        Ok(self
-            .text_since(start)
-            .chars()
-            .filter(|c| !c.is_whitespace())
+        Ok(self.statement.tokens[start..self.at]
+            .iter()
+            .map(|own| own.token.to_string())
             .collect())
     }
 
@@ -282,6 +309,7 @@ fn internal(name: &str, arguments: &str) -> Option<String> {
         "bpchar" => Spelled("character", ""),
         "char" => Spelled("\"char\"", ""),
         "varbit" => Spelled("bit varying", ""),
+        "bit" if arguments.is_empty() => Spelled("\"bit\"", ""),
         "bit" => Spelled("bit", ""),
         "time" => Spelled("time", " without time zone"),
         "timetz" => Spelled("time", " with time zone"),
