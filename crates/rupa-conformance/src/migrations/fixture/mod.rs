@@ -13,6 +13,7 @@ mod constraints;
 mod decimal;
 mod enums;
 mod expressions;
+mod fold;
 mod keys;
 mod kinds;
 mod lowering;
@@ -25,7 +26,7 @@ mod types;
 
 pub use bounded::{
     Credential, add_credential_tag, create_credentials, create_stock, rename_credential_tag,
-    rename_credential_tag_onto_handle, rename_stock_qty,
+    rename_credential_tag_onto_note, rename_stock_qty,
 };
 pub use classes::{
     Article, NewArticle, create_articles, create_classed_articles,
@@ -56,6 +57,7 @@ pub use expressions::{
     create_accounts_with_expression_indexes, create_accounts_with_float_expression,
     create_accounts_with_partial_index, create_accounts_with_text_expression,
 };
+pub use fold::{add_legacy_column, add_writer_column, create_writers, drop_writers, fold_corpus};
 pub use keys::{Shelf, Slot, create_shelves};
 pub use kinds::{
     BigText, KindDocument, KindNote, NewKindNote, Tsvector, create_big_text_table,

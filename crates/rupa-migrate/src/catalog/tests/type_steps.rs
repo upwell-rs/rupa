@@ -212,11 +212,11 @@ fn a_composites_steps_warn_up_and_down_where_they_run_nothing() {
     assert_eq!(catalog.warnings(Engine::Postgres), []);
     assert_eq!(
         catalog.warnings(Engine::MySql),
-        [warning(DialectId::MySql); 3]
+        [DialectId::MySql; 3].map(warning)
     );
     assert_eq!(
         catalog.warnings(Engine::Sqlite),
-        [warning(DialectId::Sqlite); 3]
+        [DialectId::Sqlite; 3].map(warning)
     );
     assert_eq!(
         warning(DialectId::MySql).to_string(),

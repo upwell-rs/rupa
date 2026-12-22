@@ -70,6 +70,9 @@ mod enums;
 mod exclusion;
 #[path = "cases/expressions.rs"]
 mod expressions;
+/// Plans folded into a schema, and the catalog check built on them.
+#[path = "cases/fold.rs"]
+mod fold;
 #[path = "cases/history.rs"]
 mod history;
 #[path = "cases/inspection.rs"]

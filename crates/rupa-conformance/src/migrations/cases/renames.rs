@@ -5,7 +5,7 @@ use super::support::{dialect, history, mysql_checks, planned};
 use super::{Harness, Recover, Session, catalog, versions};
 use crate::migrations::fixture::{
     Plans, add_credential_tag, create_credentials, create_stock, rename_credential_tag,
-    rename_credential_tag_onto_handle, rename_stock_qty,
+    rename_credential_tag_onto_note, rename_stock_qty,
 };
 
 /// Inserts a valid credential keyed by `key` with raw bytes in `column`,
@@ -158,15 +158,20 @@ pub(super) fn case_a_user_check_on_a_renamed_column_is_never_rewritten<H: Harnes
 }
 
 /// A rename that fails leaves the column and its length check as they
-/// were. MySQL runs the drop, the rename and the re-created check as one
+/// were. It renames onto a column added outside the migrations, which only
+/// the database knows of. MySQL runs the drop, the rename and the re-created check as one
 /// atomic `ALTER TABLE`, so the attempt is unresolved only because MySQL
 /// commits DDL: the operator confirms the table is unchanged, records the
 /// attempt restored, and applies the corrected artifact.
 pub(super) fn case_a_failed_checked_rename_leaves_the_column_as_it_was<H: Harness>(h: &mut H) {
+    let tagged = [
+        Planned(Plans(planned::<H>("1"), create_credentials)),
+        Planned(Plans(planned::<H>("2"), add_credential_tag)),
+    ];
     let failing = [
         Planned(Plans(planned::<H>("1"), create_credentials)),
         Planned(Plans(planned::<H>("2"), add_credential_tag)),
-        Planned(Plans(planned::<H>("3"), rename_credential_tag_onto_handle)),
+        Planned(Plans(planned::<H>("3"), rename_credential_tag_onto_note)),
     ];
     let corrected = [
         Planned(Plans(planned::<H>("1"), create_credentials)),
@@ -175,6 +180,9 @@ pub(super) fn case_a_failed_checked_rename_leaves_the_column_as_it_was<H: Harnes
     ];
     let failing = catalog(&failing);
     let corrected = catalog(&corrected);
+
+    wait!(h, h.connect().apply(&catalog(&tagged))).expect("a tagged credential table");
+    h.execute("ALTER TABLE credentials ADD COLUMN note INTEGER");
 
     let failed = wait!(h, h.connect().apply(&failing)).expect_err("the name is taken");
     let unresolved = match &failed {

@@ -107,7 +107,12 @@ fn rendered_comments_pass_the_script_grammar() {
     let migrations = [Planned(Fixed(planless(), || {
         Plan::new()
             .create_table(notes().column(slug().comment(TRICKY)).comment(TRICKY))
-            .add_column_to(NOTES, slug().comment(TRICKY))
+            .add_column_to(
+                NOTES,
+                ColumnDef::new("summary", ColumnType::Text)
+                    .nullable()
+                    .comment(TRICKY),
+            )
             .comment_table(NOTES, Some(TRICKY))
             .comment_column(NOTES, slug().comment(TRICKY))
             .comment_table(NOTES, None)

@@ -12,6 +12,7 @@ use identity::{Identity, Member};
 
 pub use identity::LoweringPanicked;
 
+use crate::fold::{FoldError, PlanSource};
 use crate::{
     Engine, Metadata, MigrationInfo, MigrationKind, Operation, Plan, Policy, Reversal, ScriptError,
     Version, VersionError, VersionScheme,
@@ -117,11 +118,23 @@ pub enum ValidationError {
         /// The session's dialect.
         dialect: DialectId,
     },
+    /// A step that can't follow what the migrations before it leave behind:
+    /// it uses something an earlier one dropped, makes something an earlier
+    /// one made, or drops a type a column still uses. Found from the catalog
+    /// alone, before anything was sent. Boxed to keep run errors small.
+    #[error(transparent)]
+    Conflict(Box<FoldError<PlanSource>>),
 }
 
 impl From<RenderError> for ValidationError {
     fn from(error: RenderError) -> Self {
         Self::Schema(Box::new(error))
+    }
+}
+
+impl From<FoldError<PlanSource>> for ValidationError {
+    fn from(error: FoldError<PlanSource>) -> Self {
+        Self::Conflict(Box::new(error))
     }
 }
 
@@ -252,8 +265,8 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
 
     /// Checks the catalog offline against what `engine`'s sessions can
     /// execute: every kind and policy is supported, every planned script, down
-    /// scripts included, passes the engine's grammar and every planned schema
-    /// operation renders. Every entry's checksum for the engine's dialect is
+    /// scripts included, passes the engine's grammar, every planned schema
+    /// operation renders and can follow the migrations before it. Every entry's checksum for the engine's dialect is
     /// computed, which lowers its DSL calls for that dialect only.
     /// Apply runs the same checks before it touches a target.
     pub fn validate(&self, engine: Engine) -> Result<(), ValidationError> {
@@ -262,7 +275,8 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
 
     /// Rejects what a session of `dialect` honouring `policies` cannot
     /// execute: every artifact runs under a supported policy, and every
-    /// planned script and schema operation must pass the dialect. Computes
+    /// planned script and schema operation must pass the dialect, and each
+    /// planned step must follow the steps before it. Computes
     /// every entry's checksum for `dialect` first, so a panicking DSL
     /// lowering is an error before rendering lowers it again.
     pub(crate) fn check(
@@ -285,6 +299,10 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
             .flat_map(Plan::operations)
         {
             render(operation, dialect)?;
+        }
+
+        if let Some(engine) = Engine::ALL.into_iter().find(|e| e.dialect() == dialect) {
+            self.fold(engine, &mut Vec::new())?;
         }
 
         Ok(())

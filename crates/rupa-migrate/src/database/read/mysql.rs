@@ -1,7 +1,7 @@
 //! MySQL's catalog: `information_schema`, for the selected database.
 
 use super::Queries;
-use crate::{DatabaseIndex, DatabaseIndexPart, DatabaseTable, DatabaseUnique, Engine};
+use crate::Engine;
 
 /// The queries of MySQL. Text is cast, because parts of the catalog are
 /// reported as binary strings.
@@ -59,39 +59,3 @@ pub(super) const QUERIES: Queries = Queries {
 const TABLES: &str = "
         WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE'
           AND LEFT(LOWER(t.TABLE_NAME), 6) <> '_rupa_'";
-
-/// Moves every unique index over whole columns to the unique constraints:
-/// MySQL makes an index of either and doesn't remember which it was.
-pub(super) fn separate_uniques(tables: &mut [DatabaseTable]) {
-    for table in tables {
-        for index in std::mem::take(&mut table.indexes) {
-            match unique_columns(index) {
-                Ok(unique) => table.uniques.push(unique),
-                Err(index) => table.indexes.push(index),
-            }
-        }
-    }
-}
-
-/// The unique constraint `index` is, or the index back if it isn't one.
-fn unique_columns(index: DatabaseIndex) -> Result<DatabaseUnique, DatabaseIndex> {
-    let whole = |part: &DatabaseIndexPart| matches!(part, DatabaseIndexPart::Column(_));
-
-    if !index.unique || !index.parts.iter().all(whole) {
-        return Err(index);
-    }
-
-    let columns = index
-        .parts
-        .into_iter()
-        .filter_map(|part| match part {
-            DatabaseIndexPart::Column(column) => Some(column),
-            _ => None,
-        })
-        .collect();
-
-    Ok(DatabaseUnique {
-        name: Some(index.name),
-        ..DatabaseUnique::new(columns)
-    })
-}

@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use super::*;
 use crate::{
-    ApplyPlan, ApplyReport, Exclusion, Inspection, Journal, RevertPlan, RevertReport, Status,
-    Warning,
+    ApplyPlan, ApplyReport, Exclusion, Inspection, Journal, RevertPlan, RevertReport, SchemaObject,
+    Status, Warning,
 };
 
 /// What every outcome below warns of.
@@ -83,5 +83,53 @@ fn warnings_are_shown_for_validate_plan_apply_and_reverts_alike() {
         assert_eq!(json["warnings"][0]["dialect"], "mysql");
         assert_eq!(json["warnings"][0]["type"]["schema"], "geo");
         assert_eq!(json["warnings"][0]["type"]["name"], "point");
+    }
+}
+
+#[test]
+fn a_name_no_migration_creates_is_shown_with_its_object() {
+    let entries = NUMBERED;
+    let numbered = catalog(&entries);
+    let unknown = |object| Warning::UnknownName {
+        version: version("2"),
+        object,
+    };
+    let objects = [
+        (
+            SchemaObject::Table {
+                schema: Some("geo".to_owned()),
+                name: "maps".to_owned(),
+            },
+            "table `geo.maps`",
+            serde_json::json!({ "kind": "table", "schema": "geo", "name": "maps" }),
+        ),
+        (
+            SchemaObject::Label {
+                ty: "status".to_owned(),
+                label: "lost".to_owned(),
+            },
+            "label `lost` of type `status`",
+            serde_json::json!({ "kind": "label", "type": "status", "name": "lost" }),
+        ),
+    ];
+
+    for (object, shown, json_object) in objects {
+        let outcome = Outcome::new("validate", &numbered).report(Report::Validated {
+            engine: Some(Engine::MySql),
+            warnings: vec![unknown(object)],
+        });
+        let human = outcome.render(Format::Human, &Redactor::new());
+        let json: Value = serde_json::from_str(&outcome.render(Format::Json, &Redactor::new()))
+            .expect("one JSON document");
+
+        assert!(
+            human.contains(&format!(
+                "warning: migration 2: no earlier migration creates {shown}"
+            )),
+            "{human}"
+        );
+        assert_eq!(json["warnings"][0]["kind"], "unknown-name", "{json}");
+        assert_eq!(json["warnings"][0]["version"], "2");
+        assert_eq!(json["warnings"][0]["object"], json_object);
     }
 }

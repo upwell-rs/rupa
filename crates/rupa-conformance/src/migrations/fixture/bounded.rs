@@ -45,10 +45,11 @@ pub fn rename_credential_tag() -> Plan {
     Plan::new().rename_column(<Credential as rupa::Relation>::TABLE, "tag", "label")
 }
 
-/// Renames the tag onto the handle, which exists: the rename fails and
+/// Renames the tag onto `note`, a column the database holds but no
+/// migration creates, so only the database refuses it: the rename fails and
 /// leaves the tag and its length check as they were.
-pub fn rename_credential_tag_onto_handle() -> Plan {
-    Plan::new().rename_column(<Credential as rupa::Relation>::TABLE, "tag", "handle")
+pub fn rename_credential_tag_onto_note() -> Plan {
+    Plan::new().rename_column(<Credential as rupa::Relation>::TABLE, "tag", "note")
 }
 
 /// A stock table whose quantity a user-written check keeps positive.

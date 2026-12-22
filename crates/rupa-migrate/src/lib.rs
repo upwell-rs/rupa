@@ -17,6 +17,7 @@ pub mod commands;
 mod coverage;
 mod database;
 mod error;
+mod fold;
 mod macros;
 mod model;
 mod options;
@@ -52,6 +53,7 @@ pub use database::{
     DatabaseUnique, Supplied,
 };
 pub use error::{Error, HistoryEntry, Provenance};
+pub use fold::{FoldError, FoldErrorKind, Folder, PlanSource, SchemaObject};
 pub use model::{
     ArtifactInput, Metadata, MigrationInfo, MigrationKind, Operation, Planned, PlannedMigration,
     Policy, Reversal,

@@ -142,6 +142,7 @@ macro_rules! all_cases {
             types: [
                 case_type_steps_create_and_change_types_on_postgres,
                 case_postgres_refuses_what_its_type_steps_cannot_do,
+                case_dropping_a_used_type_is_refused_before_acquisition,
                 case_a_composites_steps_warn_where_they_run_nothing,
                 case_type_steps_fail_typed_elsewhere_before_acquisition,
             ],
@@ -170,6 +171,11 @@ macro_rules! all_cases {
                 case_a_failed_catalog_query_reports_the_drivers_error,
                 case_a_session_inside_a_run_refuses_to_read,
                 case_a_foreign_key_names_another_database,
+            ],
+            fold: [
+                case_folded_plans_read_as_the_database_after_every_migration,
+                case_a_conflict_is_refused_before_acquisition,
+                case_a_name_no_migration_creates_warns_and_is_sent,
             ],
             timeouts: [
                 case_session_timeouts_bound_the_run_and_are_restored,
