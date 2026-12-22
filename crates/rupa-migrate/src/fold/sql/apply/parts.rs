@@ -18,7 +18,7 @@ impl<M> IndexState<M> {
     /// The columns the index holds beside its key.
     pub(super) fn included(&self) -> &[String] {
         match &self.source {
-            Source::Read { included } => included,
+            Source::Read { included, .. } => included,
             Source::Planned(_) | Source::Implicit => &[],
         }
     }

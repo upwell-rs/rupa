@@ -95,6 +95,7 @@ impl<M: Clone> Context<M> {
             },
             source: Source::Read {
                 included: new.included.clone(),
+                unserving: Vec::new(),
             },
         });
         self.retire_implicit(at);

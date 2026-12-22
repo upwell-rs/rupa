@@ -45,6 +45,7 @@ pub(super) struct TableState<M> {
 #[derive(Debug, Clone)]
 pub(super) struct ColumnState<M> {
     pub(super) made: Made<M>,
+    pub(super) origin: Origin,
     /// The column, whose nullability and value are its own: what a domain
     /// adds to them is worked out at the end.
     pub(super) column: DatabaseColumn,
@@ -54,6 +55,15 @@ pub(super) struct ColumnState<M> {
     /// lie in the schema of its table and go where it goes. That of an
     /// identity is the last.
     pub(super) sequences: Vec<String>,
+}
+
+/// Who says which type a column is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Origin {
+    /// A plan step, so that one of an enum with a name is known as that.
+    Step,
+    /// SQL, which on MySQL only lists the labels.
+    Sql,
 }
 
 /// What SQL says of the value of a column that is left out.
@@ -232,13 +242,14 @@ impl<M> TypeBody<M> {
 }
 
 impl<M> ColumnState<M> {
-    /// Whether SQL made the column, and it lists exactly `labels`.
+    /// Whether the column lists exactly `labels`, and no step tells of which
+    /// enum they are.
     pub(super) fn lists(&self, labels: &[&str]) -> bool {
         let (DatabaseColumnType::Enum(own) | DatabaseColumnType::Set(own)) = &self.column.ty else {
             return false;
         };
 
-        !matches!(self.value, Value::Planned(_)) && self.uses.is_none() && own.iter().eq(labels)
+        self.origin == Origin::Sql && self.uses.is_none() && own.iter().eq(labels)
     }
 
     pub(super) fn rename(&mut self, to: &str) {

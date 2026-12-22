@@ -1,5 +1,6 @@
 //! Keys and checks that SQL adds and renames.
 
+use super::mysql_keys::Highest;
 use crate::fold::generated::NamedBy;
 use crate::fold::index::{IndexState, Source};
 use crate::fold::names::{self, Name, Space};
@@ -19,6 +20,10 @@ impl<M: Clone> Context<M> {
         at: usize,
         keys: &[NewKey],
     ) -> Result<(), FoldErrorKind<M>> {
+        if self.engine == Engine::MySql {
+            return self.mysql_keys(by, at, keys, Highest::default());
+        }
+
         for key in keys {
             match &key.rule {
                 Rule::Check(text) => self.sql_check(by, at, key, text)?,
@@ -44,7 +49,11 @@ impl<M: Clone> Context<M> {
     }
 
     /// Makes `columns` of the table `at` refuse `NULL`.
-    fn require(&mut self, at: usize, columns: &[String]) -> Result<(), FoldErrorKind<M>> {
+    pub(super) fn require(
+        &mut self,
+        at: usize,
+        columns: &[String],
+    ) -> Result<(), FoldErrorKind<M>> {
         for name in columns {
             if let Some(column) = self.column(at, name)? {
                 self.tables[at].columns[column].column.nullable = false;
@@ -158,7 +167,7 @@ impl<M: Clone> Context<M> {
                 self.sql_exclusion(by, at, key.name, key.included, parts, predicate.as_deref())
             }
             Rule::Index { name, kind } => self.key_of_index(by, at, key.name, name, *kind),
-            Rule::Check(_) | Rule::Foreign(_) | Rule::NotNull => Ok(()),
+            Rule::Check(_) | Rule::Foreign(_) | Rule::Indexed(_) | Rule::NotNull => Ok(()),
         }
     }
 
@@ -204,7 +213,10 @@ impl<M: Clone> Context<M> {
                 predicate: predicate.map(str::to_owned),
                 ..DatabaseIndex::new(name, parts.iter().map(|part| part.part.clone()).collect())
             },
-            source: Source::Read { included },
+            source: Source::Read {
+                included,
+                unserving: Vec::new(),
+            },
         });
 
         Ok(())
@@ -250,7 +262,7 @@ impl<M: Clone> Context<M> {
         }
 
         let included = match owned.source {
-            Source::Read { included } => included,
+            Source::Read { included, .. } => included,
             _ => Vec::new(),
         };
 

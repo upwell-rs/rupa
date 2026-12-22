@@ -5,10 +5,11 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use rupa_core::DialectId;
-use rupa_sql::script::Grammar;
+use rupa_sql::script::{Backslash, Grammar};
 use sqlparser::dialect::{Dialect, PostgreSqlDialect};
 
 use super::change::Change;
+use super::mysql;
 use super::postgres;
 use super::statement::{Lines, Statement};
 use crate::fold::SyntaxError;
@@ -32,16 +33,34 @@ struct Reader {
     read: fn(&Statement<'_>) -> Change,
 }
 
+/// What the text of a script of `engine` is made of. A migration's session
+/// takes a backslash as it is on MySQL.
+pub(super) const fn grammar(engine: Engine) -> Grammar {
+    match engine {
+        Engine::Postgres => Grammar::Postgres,
+        Engine::MySql => Grammar::MySql(Backslash::Literal),
+        Engine::Sqlite => Grammar::Sqlite,
+    }
+}
+
 /// The reader of `engine`; `None` if its SQL can't be read yet.
 fn reader(engine: Engine) -> Option<Reader> {
+    let grammar = grammar(engine);
+
     match engine {
         Engine::Postgres => Some(Reader {
             dialect: DialectId::Postgres,
-            grammar: Grammar::Postgres,
+            grammar,
             tokens: &PostgreSqlDialect {},
             read: postgres::read,
         }),
-        Engine::MySql | Engine::Sqlite => None,
+        Engine::MySql => Some(Reader {
+            dialect: DialectId::MySql,
+            grammar,
+            tokens: &mysql::Tokens,
+            read: mysql::read,
+        }),
+        Engine::Sqlite => None,
     }
 }
 

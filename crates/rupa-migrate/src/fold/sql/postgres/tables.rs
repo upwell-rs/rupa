@@ -42,6 +42,7 @@ impl Cursor<'_> {
             if_not_exists,
             columns,
             keys,
+            comment: None,
             docs,
         }))
     }

@@ -17,6 +17,7 @@ mod keys;
 mod keywords;
 mod labels;
 mod members;
+mod mysql;
 mod names;
 mod parts;
 mod refusal;

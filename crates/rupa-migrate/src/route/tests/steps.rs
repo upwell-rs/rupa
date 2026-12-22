@@ -145,7 +145,7 @@ fn a_script_leaves_the_columns_of_an_enum_in_doubt() {
         },
     };
 
-    for script in [None, Some("DROP TABLE orders")] {
+    for script in [None, Some("CALL cleanup()")] {
         let mut route = Route::of([], dialect);
 
         assert_eq!(route.follow(version("1"), &create, dialect), None);
@@ -185,4 +185,41 @@ fn ending_a_body_lets_its_next_statements_be_read() {
     route.script(create);
 
     assert_eq!(tables(&route), ["t"]);
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn a_step_changes_the_columns_a_script_restated_and_moved() {
+    let dialect = DialectId::MySql;
+    let mut route = Route::of([], dialect);
+
+    route
+        .execution(version("1"), Some(&orders(&FIRST)), dialect)
+        .expect("the plans render");
+    route.script(
+        "ALTER TABLE orders CHANGE status state ENUM('new', 'paid', 'late') NOT NULL;
+         RENAME TABLE orders TO sales",
+    );
+    route.end();
+
+    let (sent, warned) = route
+        .execution(version("2"), Some(&renamed("new", "open")), dialect)
+        .expect("the plans render");
+    let Execution::Partial(scripts) = &sent else {
+        panic!("a change of a column: {sent:?}");
+    };
+
+    assert_eq!(warned, []);
+    assert!(
+        scripts
+            .iter()
+            .any(|sql| sql.contains("UPDATE `sales`") && sql.contains("`state`")),
+        "{scripts:?}"
+    );
+    assert!(
+        scripts
+            .iter()
+            .any(|sql| sql.contains("enum('open','paid','late')")),
+        "{scripts:?}"
+    );
 }

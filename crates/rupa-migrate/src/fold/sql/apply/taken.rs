@@ -96,9 +96,10 @@ impl<M: Clone> Context<M> {
             self.bury(Scope::Database, name.ty(), None);
         }
 
-        if self
-            .index_made(scope, index, &[])
-            .is_some_and(|made| !made.certain(epoch))
+        if self.engine != Engine::MySql
+            && self
+                .index_made(scope, index, &[])
+                .is_some_and(|made| !made.certain(epoch))
         {
             self.forget_index(scope, index);
             self.bury(scope, index, None);

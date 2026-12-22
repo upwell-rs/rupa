@@ -33,6 +33,9 @@ pub(super) enum Source {
     Read {
         /// The columns it holds beside its key.
         included: Vec<String>,
+        /// The columns of its key that no foreign key can use on MySQL, as
+        /// they are in descending order or of a full-text index.
+        unserving: Vec<String>,
     },
     /// MySQL, for a foreign key.
     Implicit,
@@ -95,7 +98,7 @@ impl<M> IndexState<M> {
         match &self.source {
             Source::Planned(planned) => planned.names(same).then_some(Dependence::Certain),
             Source::Implicit => None,
-            Source::Read { included } => {
+            Source::Read { included, .. } => {
                 let whole = self
                     .index
                     .parts
@@ -125,7 +128,8 @@ impl<M> IndexState<M> {
         let same = |name: &str| names::same(engine, Space::Column, name, from);
 
         for part in &mut self.index.parts {
-            if let DatabaseIndexPart::Column(column) = part
+            if let DatabaseIndexPart::Column(column) | DatabaseIndexPart::Prefix { column, .. } =
+                part
                 && same(column)
             {
                 to.clone_into(column);
@@ -133,6 +137,12 @@ impl<M> IndexState<M> {
         }
 
         if engine == Engine::MySql {
+            if let Source::Read { unserving, .. } = &mut self.source {
+                for column in unserving.iter_mut().filter(|column| same(column)) {
+                    to.clone_into(column);
+                }
+            }
+
             return Ok(());
         }
 
@@ -150,7 +160,7 @@ impl<M> IndexState<M> {
                     )
                 };
             }
-            Source::Read { included } => {
+            Source::Read { included, .. } => {
                 for column in included.iter_mut().filter(|column| same(column)) {
                     to.clone_into(column);
                 }
@@ -168,6 +178,22 @@ impl<M> IndexState<M> {
         }
 
         Ok(())
+    }
+
+    /// The whole columns the key starts with that a foreign key can use on
+    /// MySQL.
+    pub(super) fn leading(&self) -> Vec<&str> {
+        let unserving: &[String] = match &self.source {
+            Source::Read { unserving, .. } => unserving,
+            Source::Planned(_) | Source::Implicit => &[],
+        };
+
+        self.index
+            .parts
+            .iter()
+            .map_while(DatabaseIndexPart::column)
+            .take_while(|column| !unserving.iter().any(|own| own == column))
+            .collect()
     }
 
     /// The columns of the key, if it has no expression.

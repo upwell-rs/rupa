@@ -16,17 +16,17 @@ const MASK: &str = "***";
 /// The words a literal may follow without a space, as in `N'..'`.
 const PREFIXES: [&str; 3] = ["b", "n", "x"];
 
-/// The bytes `shown` of the PostgreSQL script `sql`, without comments and up to
-/// their first literal. The script is read from its start, so that a line
+/// The bytes `shown` of the script `sql` in `grammar`, without comments and up
+/// to their first literal. The script is read from its start, so that a line
 /// within a literal is known as one.
-pub(super) fn masked(sql: &str, shown: Range<usize>) -> String {
+pub(super) fn masked(grammar: Grammar, sql: &str, shown: Range<usize>) -> String {
     let mut text = String::new();
-    let tokens = Tokens::new(sql, Grammar::Postgres)
+    let tokens = Tokens::new(sql, grammar)
         .map_while(Result::ok)
         .skip_while(|token| token.range().end <= shown.start)
         .take_while(|token| token.range().start < shown.end);
 
-    if !is_certain(sql) {
+    if !is_certain(grammar, sql) {
         return MASK.to_owned();
     }
 
@@ -34,17 +34,17 @@ pub(super) fn masked(sql: &str, shown: Range<usize>) -> String {
         let range = token.range();
 
         match token.kind() {
-            TokenKind::StringLiteral => {
+            TokenKind::StringLiteral | TokenKind::ExecutableComment => {
                 text.push_str(MASK);
 
                 break;
             }
-            TokenKind::QuotedIdentifier if token.text().contains(['\'', '$']) => {
-                text.push('"');
-                text.push_str(MASK);
-                text.push('"');
+            TokenKind::QuotedIdentifier if may_hide(token) => {
+                let quote = &token.text()[..1];
+
+                text.extend([quote, MASK, quote]);
             }
-            TokenKind::Comment if token.text().starts_with("--") => {
+            TokenKind::Comment if token.text().starts_with(['-', '#']) => {
                 text.truncate(text.trim_end_matches([' ', '\t']).len());
             }
             TokenKind::Comment => {
@@ -63,19 +63,21 @@ pub(super) fn masked(sql: &str, shown: Range<usize>) -> String {
 /// its end, and nowhere in it a quote touches what SQL has a space or
 /// punctuation before. A word that ends in a `$` or has two in a row most
 /// likely holds a quote.
-fn is_certain(sql: &str) -> bool {
+fn is_certain(grammar: Grammar, sql: &str) -> bool {
     let mut previous: Option<Token<'_>> = None;
 
-    Tokens::new(sql, Grammar::Postgres).all(|token| {
+    Tokens::new(sql, grammar).all(|token| {
         token.is_ok_and(|token| {
             let readable = match token.kind() {
                 TokenKind::ClientCommand => false,
-                TokenKind::Word => !token.text().ends_with('$') && !token.text().contains("$$"),
+                TokenKind::Word if grammar == Grammar::Postgres => {
+                    !token.text().ends_with('$') && !token.text().contains("$$")
+                }
                 _ => true,
             };
             let touches = previous
                 .replace(token)
-                .is_some_and(|before| runs_on(before, token) || runs_into(before, token));
+                .is_some_and(|before| runs_on(before, token) || runs_into(grammar, before, token));
 
             readable && !touches
         })
@@ -92,13 +94,25 @@ fn runs_on(before: Token<'_>, token: Token<'_>) -> bool {
 }
 
 /// Whether the quoted text `token` starts right where the word `before` ended,
-/// as the closing quote of a literal without an opening one does.
-fn runs_into(before: Token<'_>, token: Token<'_>) -> bool {
+/// as the closing quote of a literal without an opening one does. On MySQL the
+/// word may be the character set of a literal.
+fn runs_into(grammar: Grammar, before: Token<'_>, token: Token<'_>) -> bool {
+    let word = before.text();
     let prefix = PREFIXES
         .iter()
-        .any(|prefix| before.text().eq_ignore_ascii_case(prefix));
+        .any(|prefix| word.eq_ignore_ascii_case(prefix))
+        || (grammar != Grammar::Postgres
+            && word.starts_with('_')
+            && token.kind() == TokenKind::StringLiteral);
 
     is_quoted(token) && is_word(before) && !prefix
+}
+
+/// Whether the quoted name `token` may be the text between two literals.
+fn may_hide(token: Token<'_>) -> bool {
+    let text = token.text();
+
+    text.contains(['\'', '$']) || (text.starts_with('`') && text.contains('"'))
 }
 
 fn is_quoted(token: Token<'_>) -> bool {

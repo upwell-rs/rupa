@@ -14,15 +14,18 @@ mod ahead;
 mod apply;
 mod asides;
 mod change;
+mod clauses;
 mod cursor;
 mod docs;
 mod mask;
 pub(super) mod mentions;
+mod mysql;
 mod postgres;
 mod reader;
 mod script;
 mod statement;
 mod syntax;
+mod whole;
 
 #[cfg(test)]
 mod tests;

@@ -53,6 +53,9 @@ fn reading(sql: &str) -> Reading {
         Change::DropSchemas(_) | Change::RenameSchema { .. } => Reading::Schemas,
         Change::CreateSchema => Reading::CreateSchema,
         Change::CreateTable(_)
+        | Change::CopyTable(_)
+        | Change::Table(_)
+        | Change::RenameTables(_)
         | Change::DropTables(_)
         | Change::AlterTable(_)
         | Change::CreateIndex(_)

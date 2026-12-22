@@ -1,4 +1,4 @@
-//! Tests of reading PostgreSQL's SQL: what each statement does to the schema,
+//! Tests of reading SQL, PostgreSQL's here and MySQL's in a module of its own: what each statement does to the schema,
 //! what is refused where, and what a check of a catalog makes of it. The
 //! conformance corpus compares the same with a database.
 
@@ -11,6 +11,7 @@ mod doubts;
 mod expressions;
 mod keys;
 mod labels;
+mod mysql;
 mod names;
 mod redacted;
 mod refused;
@@ -20,7 +21,12 @@ use crate::{DatabaseSchema, DatabaseTable, Engine, FoldError, FoldErrorKind, Fol
 
 /// Folds `scripts`, each named by its position.
 fn fold(scripts: &[&str]) -> Result<DatabaseSchema, FoldError> {
-    let mut folder = Folder::new(Engine::Postgres);
+    fold_on(Engine::Postgres, scripts)
+}
+
+/// Folds `scripts` of `engine`, each named by its position.
+fn fold_on(engine: Engine, scripts: &[&str]) -> Result<DatabaseSchema, FoldError> {
+    let mut folder = Folder::new(engine);
 
     for (index, script) in scripts.iter().enumerate() {
         folder.script(&(index + 1).to_string(), 1, script)?;

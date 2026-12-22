@@ -1,5 +1,6 @@
 //! New names of constraints and indexes: a key and its index share theirs.
 
+use crate::Engine;
 use crate::fold::names::{Name, Space};
 use crate::fold::sql::change::NOT_NULL;
 use crate::fold::state::Scope;
@@ -20,16 +21,17 @@ impl<M: Clone> Context<M> {
                 .any(|own| own.key.name.as_deref() == Some(name))
     }
 
-    /// Forgets the constraint `name` of the table `at` on PostgreSQL, which
-    /// may be gone and has a namesake now.
+    /// Forgets the constraint `name` of the table `at`, which may be gone and
+    /// has a namesake now: on MySQL the foreign key, as the other kinds have
+    /// names of their own.
     pub(super) fn forget_constraint(&mut self, at: usize, name: &str) {
         let engine = self.engine;
         let table = &mut self.tables[at];
 
-        table.constraints.retain(|own| !own.is(engine, name));
         table
-            .foreign_keys
-            .retain(|own| own.key.name.as_deref() != Some(name));
+            .constraints
+            .retain(|own| engine == Engine::MySql || !own.is(engine, name));
+        table.foreign_keys.retain(|own| !own.is(engine, name));
         self.unbury(Scope::Table(at), Name::member(Space::Constraint, name));
     }
 
@@ -127,14 +129,17 @@ impl<M: Clone> Context<M> {
         self.bury(Scope::Database, name(from), self.end(by, Some(to)));
     }
 
-    /// Whether `name` is an index or a key with one.
+    /// Whether `name` is an index or a key with one. On MySQL no name alone is,
+    /// as each table has its own.
     pub(super) fn is_index(&self, name: Name<'_>) -> bool {
         self.indexed_table(name).is_some()
     }
 
     fn indexed_table(&self, name: Name<'_>) -> Option<usize> {
         self.tables.iter().position(|table| {
-            table.schema.as_deref() == name.schema && self.index_taken(table, name.name)
+            self.engine != Engine::MySql
+                && table.schema.as_deref() == name.schema
+                && self.index_taken(table, name.name)
         })
     }
 

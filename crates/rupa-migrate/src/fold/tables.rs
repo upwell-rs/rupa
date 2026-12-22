@@ -3,7 +3,7 @@
 use rupa_core::schema::Table;
 
 use super::generated::planned_key;
-use super::names::{self, Name, Space};
+use super::names::{Name, Space};
 use super::parts::{ColumnState, ConstraintState, ForeignKeyState, TableState};
 use super::state::Scope;
 use super::{FoldErrorKind, Graves, Mode, spell};
@@ -176,8 +176,6 @@ impl<M: Clone> super::Context<M> {
         let to = renamed.name;
         let existing = self.find_table(renamed).filter(|&other| Some(other) != at);
         let engine = self.engine;
-        let old_prefix = names::mysql_foreign_key_prefix(table.name);
-        let new_prefix = names::mysql_foreign_key_prefix(to);
 
         self.touch(renamed);
         self.fresh(
@@ -208,15 +206,7 @@ impl<M: Clone> super::Context<M> {
         };
 
         if engine == Engine::MySql {
-            for ForeignKeyState { key, .. } in &mut self.tables[at].foreign_keys {
-                if let Some(number) = key
-                    .name
-                    .as_deref()
-                    .and_then(|n| n.strip_prefix(&old_prefix))
-                {
-                    key.name = Some(format!("{new_prefix}{number}"));
-                }
-            }
+            self.tables[at].rename_numbered(to);
         }
 
         to.clone_into(&mut self.tables[at].name);

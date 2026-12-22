@@ -14,8 +14,8 @@ use crate::{DatabaseSchema, Engine, Plan};
 /// refused.
 ///
 /// With the `schema` feature the SQL of scripts and steps is read too, on
-/// PostgreSQL so far. A statement whose changes rupa can't read is refused,
-/// and so is every SQL or native step on another engine or without the
+/// PostgreSQL and MySQL so far. A statement whose changes rupa can't read is
+/// refused, and so is every SQL or native step on SQLite or without the
 /// feature.
 ///
 /// PostgreSQL's `public.users` is `users`: the schema is folded as a

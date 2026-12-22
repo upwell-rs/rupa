@@ -2,11 +2,12 @@
 
 use crate::database::types::column_type;
 use crate::fold::names::{Name, Qualified, Space};
-use crate::fold::parts::{ColumnState, Form, TypeBody, TypeUse, Value};
+use crate::fold::parts::{ColumnState, Form, Origin, TypeBody, TypeUse, Value};
 use crate::fold::sql::change::{BaseType, ColumnEdit, DataType, NewColumn};
+use crate::fold::sql::mysql;
 use crate::fold::state::Scope;
-use crate::fold::{Context, FoldErrorKind};
-use crate::{DatabaseColumn, DatabaseColumnType, Supplied};
+use crate::fold::{Context, FoldErrorKind, expression};
+use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
 
 /// A type as the database reports it, and the one with a name it is.
 pub(super) struct Resolved {
@@ -26,9 +27,11 @@ impl<M: Clone> Context<M> {
 
         Ok(ColumnState {
             made: self.made(by),
+            origin: Origin::Sql,
             column: DatabaseColumn {
                 nullable: new.nullable,
                 supplied: new.supplied,
+                comment: new.comment.clone(),
                 docs: new.docs.clone(),
                 ..DatabaseColumn::new(new.name.as_str(), declared, ty)
             },
@@ -128,9 +131,17 @@ impl<M: Clone> Context<M> {
             .collect()
     }
 
+    /// Every name in the expression `text` that may be a column's.
+    fn columns_of(&self, text: &str) -> Vec<String> {
+        match self.engine {
+            Engine::MySql => mysql::columns(text),
+            Engine::Postgres | Engine::Sqlite => expression::columns(text),
+        }
+    }
+
     /// Whether the expression `text` names `column`.
     fn names_column(&self, text: &str, column: &str) -> bool {
-        crate::fold::expression::columns(text)
+        self.columns_of(text)
             .iter()
             .any(|own| self.same(Space::Column, own, column))
     }
@@ -140,7 +151,7 @@ impl<M: Clone> Context<M> {
     pub(super) fn columns_named(&self, at: usize, text: &str) -> Vec<String> {
         let mut named: Vec<String> = Vec::new();
 
-        for column in crate::fold::expression::columns(text) {
+        for column in self.columns_of(text) {
             if let Some(found) = self.find_column(at, &column) {
                 let name = &self.tables[at].columns[found].column.name;
 

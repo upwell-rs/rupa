@@ -111,7 +111,7 @@ impl<M: Clone> Context<M> {
             Some(Ok(Script(statements))) => statements,
             Some(Err(error)) if self.mode == Mode::Fold => {
                 return Err(Refusal {
-                    statement: error.at().map(|at| SqlStatement::at(sql, at)),
+                    statement: error.at().map(|at| SqlStatement::at(self.engine, sql, at)),
                     kind: Box::new(FoldErrorKind::Script(*error)),
                 });
             }
@@ -130,7 +130,8 @@ impl<M: Clone> Context<M> {
             };
 
             taken.map_err(|kind| {
-                let shown = SqlStatement::new(sql, statement.line, statement.range.clone());
+                let shown =
+                    SqlStatement::new(self.engine, sql, statement.line, statement.range.clone());
 
                 Refusal {
                     statement: Some(shown),
@@ -197,6 +198,9 @@ impl<M: Clone> Context<M> {
             Change::CreateTable(table) => self.sql_table(by, table),
             Change::DropTables(dropped) => self.sql_drop_tables(by, dropped),
             Change::AlterTable(altered) => self.sql_alter_table(by, altered),
+            Change::CopyTable(copied) => self.sql_copy_table(by, copied),
+            Change::Table(change) => self.sql_change_table(by, change),
+            Change::RenameTables(renamed) => self.sql_rename_tables(by, renamed),
             Change::CreateIndex(index) => self.sql_index(by, index),
             Change::DropIndexes(dropped) => self.sql_drop_indexes(by, dropped),
             Change::RenameIndex(renamed) => self.sql_rename_index(by, renamed),

@@ -244,6 +244,7 @@ impl<'a> Cursor<'a> {
 fn literal(token: &Token) -> Option<&str> {
     match token {
         Token::SingleQuotedString(text)
+        | Token::DoubleQuotedString(text)
         | Token::EscapedStringLiteral(text)
         | Token::UnicodeStringLiteral(text)
         | Token::NationalStringLiteral(text) => Some(text),

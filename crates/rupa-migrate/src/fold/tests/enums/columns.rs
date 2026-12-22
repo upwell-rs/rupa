@@ -171,7 +171,7 @@ fn a_fold_gives_every_column_of_an_enum_its_labels_and_its_name() {
 #[test]
 fn a_label_cant_be_renamed_to_itself() {
     let step = || rename("new", "new");
-    let unsure = [typed(), Plan::new().sql("SELECT 1")];
+    let unsure = [typed(), Plan::new().sql("CALL cleanup()")];
 
     for engine in [Engine::Postgres, Engine::MySql, Engine::Sqlite] {
         assert_eq!(

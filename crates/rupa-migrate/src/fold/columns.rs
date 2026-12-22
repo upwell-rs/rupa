@@ -6,7 +6,7 @@ use rupa_sql::RenderError;
 
 use super::index::{Dependence, IndexState};
 use super::names::{self, Name, Space};
-use super::parts::{ColumnState, ForeignKeyState, Form, KeyKind, TypeUse, Value};
+use super::parts::{ColumnState, ForeignKeyState, Form, KeyKind, Origin, TypeUse, Value};
 use super::state::Scope;
 use super::tables::references;
 use super::{FoldErrorKind, expression, spell};
@@ -91,9 +91,11 @@ impl<M: Clone> super::Context<M> {
             }
 
             for index in &mut state.indexes {
-                index.index.parts.retain(
-                    |part| !matches!(part, DatabaseIndexPart::Column(column) if same(column)),
-                );
+                index.index.parts.retain(|part| match part {
+                    DatabaseIndexPart::Column(column)
+                    | DatabaseIndexPart::Prefix { column, .. } => !same(column),
+                    _ => true,
+                });
             }
         }
 
@@ -214,7 +216,9 @@ impl<M: Clone> super::Context<M> {
         }
 
         for column in &mut state.columns {
-            if let Value::Expression(text) = &mut column.value {
+            if let Value::Expression(text) = &mut column.value
+                && engine != Engine::MySql
+            {
                 *text = expression::renamed(text, from, to);
             }
         }
@@ -234,11 +238,14 @@ impl<M: Clone> super::Context<M> {
         }
 
         self.unbury(scope, target);
-        self.bury(
-            scope,
-            Name::member(Space::Column, from),
-            self.end(by, Some(to)),
-        );
+
+        if !self.same(Space::Column, from, to) {
+            self.bury(
+                scope,
+                Name::member(Space::Column, from),
+                self.end(by, Some(to)),
+            );
+        }
 
         Ok(())
     }
@@ -255,6 +262,7 @@ impl<M: Clone> super::Context<M> {
 
         Ok(ColumnState {
             made: self.made(by),
+            origin: Origin::Step,
             column,
             uses,
             value: Value::Planned(match def.default {

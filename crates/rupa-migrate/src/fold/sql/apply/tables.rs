@@ -18,17 +18,31 @@ const TENTATIVE: u32 = u32::MAX / 2;
 impl<M: Clone> Context<M> {
     pub(super) fn sql_table(&mut self, by: &M, table: &NewTable) -> Result<(), FoldErrorKind<M>> {
         let name = self.canonical(table.name.table());
+
+        self.sql_make_table(name, table.if_not_exists, |context| {
+            context.sql_new_table(by, name, table)
+        })
+    }
+
+    /// Makes the table `name` with `make`, unless there is one and the
+    /// statement passes over it.
+    pub(super) fn sql_make_table(
+        &mut self,
+        name: Name<'_>,
+        if_not_exists: bool,
+        make: impl FnOnce(&mut Self) -> Result<(), FoldErrorKind<M>>,
+    ) -> Result<(), FoldErrorKind<M>> {
         let existing = self.find_table(name);
 
         self.touch(name);
 
-        if table.if_not_exists {
+        if if_not_exists {
             if existing.is_some() || self.is_passed_over(name, name.name)? {
                 return Ok(());
             }
 
             if self.mode == Mode::Check {
-                self.sql_table_if_missing(by, name, table);
+                self.sql_table_if_missing(name, make);
 
                 return Ok(());
             }
@@ -40,14 +54,18 @@ impl<M: Clone> Context<M> {
             name,
         )?;
 
-        self.sql_new_table(by, name, table)
+        make(self)
     }
 
     /// Makes the table `name` when checking, unless it was there. Nothing
     /// about it is certain, and what would refuse it is ignored: the database
     /// skips the statement if there is such a table.
-    fn sql_table_if_missing(&mut self, by: &M, name: Name<'_>, table: &NewTable) {
-        let _ = self.sql_new_table(by, name, table);
+    fn sql_table_if_missing(
+        &mut self,
+        name: Name<'_>,
+        make: impl FnOnce(&mut Self) -> Result<(), FoldErrorKind<M>>,
+    ) {
+        let _ = make(self);
 
         match self.find_table(name) {
             Some(at) => self.tables[at].doubt(),
@@ -69,7 +87,7 @@ impl<M: Clone> Context<M> {
             .map(|column| self.sql_column(by, column))
             .collect::<Result<Vec<_>, _>>()?;
 
-        self.put_table(by, name, columns, None, table.docs.clone());
+        self.put_table(by, name, columns, table.comment.clone(), table.docs.clone());
 
         self.sql_keys(by, self.tables.len() - 1, &table.keys)
     }

@@ -1429,11 +1429,16 @@ Rust enum has now.
   `ValidationError::EnumColumn`, whose `EnumColumnError` names it, and the
   database is as it was. SQLite's columns list no labels, so it checks only
   that a column to update exists.
-- **Only plan steps are followed.** A column that a `sql` or `native` step or
-  a scripted migration makes, renames or drops isn't known: one made there
-  keeps its labels, and one renamed or dropped there is reported missing. Use
-  `rename_column`, `drop_column` and the other steps for the columns of an
-  enum. On MySQL, `comment_column` on a column made elsewhere makes it known.
+- **Plan steps are followed, and on MySQL the SQL rupa reads.** With the
+  `schema` feature of `rupa-migrate`, a column of the enum that a `sql` or
+  `native` step or a scripted migration renames, drops or states again with
+  `MODIFY` or `CHANGE` is known by its new name and labels on MySQL
+  ([what is read](#what-the-checks-read-in-sql)). A column SQL makes only lists
+  labels, not whose they are, so it keeps them. On SQLite, without the feature
+  and after SQL rupa can't read, one renamed or dropped there is reported
+  missing. Use `rename_column`, `drop_column` and the other steps for the
+  columns of an enum. On MySQL, `comment_column` on a column made elsewhere
+  makes it known.
 - **`Warning::UnknownEnumColumns`** marks a step that may leave a column of
   the enum as it was: the plans before it show none, though something rupa
   can't read may have made one, or no step creates the enum. The step still
@@ -1878,10 +1883,12 @@ re-checks everything under exclusion.
 
 `validate`, `plan` and `apply` follow what each migration makes, renames and
 drops, and refuse a step on something an earlier one dropped or renamed. With
-the `schema` feature of `rupa-migrate` they follow the SQL of PostgreSQL too:
-scripted migrations, `sql` steps and `native` steps for PostgreSQL. Without the
-feature, and for the SQL of MySQL and SQLite, anything a SQL step may have
+the `schema` feature of `rupa-migrate` they follow the SQL of PostgreSQL and
+MySQL too: scripted migrations, `sql` steps and `native` steps for the engine.
+Without the feature, and for the SQL of SQLite, anything a SQL step may have
 changed is unknown from there on.
+
+On PostgreSQL:
 
 | Statement | Read as |
 |---|---|
@@ -1893,6 +1900,21 @@ changed is unknown from there on.
 | a data change that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
 | `EXPLAIN ANALYZE` | what the statement after it is read as, since that runs |
 | a changed `search_path`, `SET LOCAL SCHEMA` or role | unknown for the rest of the migration |
+
+On MySQL 8.0 and later:
+
+| Statement | Read as |
+|---|---|
+| `CREATE TABLE`, also `LIKE` another, `ALTER TABLE`, `RENAME TABLE`, `DROP TABLE`, `CREATE INDEX`, `DROP INDEX` | the change it makes, with the names MySQL gives to indexes, foreign keys and checks without one, and the index it makes for a foreign key |
+| `MODIFY` and `CHANGE` | the whole column anew: a `NOT NULL`, default, comment or `AUTO_INCREMENT` that isn't repeated is gone |
+| views and temporary tables | names taken; a temporary table hides the table of its name |
+| functions, procedures, triggers, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT`, `TRUNCATE`, an event that only changes data | nothing changes: a function or a trigger they run can't change a table on MySQL |
+| `CALL`, `CREATE TABLE .. SELECT`, a table with another engine than InnoDB, a name with a database (`app.users`), `REFERENCES` in a column, a primary key on a prefix or `DESC`, `DROP COLUMN a, ADD COLUMN a` in one statement while a key holds `a`, `CONVERT TO CHARACTER SET` on `TINYTEXT`, `TEXT` or `MEDIUMTEXT` columns, `TEXT(n)` whose type depends on the character set, an event that changes a table, anything rupa doesn't know | unknown from there on |
+| what a script may not hold, such as `SET`, `USE`, `PREPARE` and `/*! .. */` | unknown for a check; `Folder` refuses it |
+
+A `Folder` reports an unsigned column as `DatabaseColumnType::Unknown`, as
+`read_schema` does, and an index expression as it is written, where the server
+reports its own spelling.
 
 - **A check refuses only what the database would refuse.** SQL it can't read
   leaves what comes before it uncertain, and later steps on that run as written.
@@ -1907,8 +1929,9 @@ so it can't be uncertain: SQL it can't read is a `FoldError` with the file, the
 line and the statement. Of the statement the error's `Display` and `Debug` show
 what comes before the first literal, since that may be a secret, and `***` for
 the rest. If quotes don't match up or touch other text somewhere in the script,
-they show only `***`. There `public.t` is `t`, as with PostgreSQL's own search
-path, and `--` lines become the `docs` of a table, a column or a type:
+they show only `***`. On PostgreSQL `public.t` is `t` there, as with its own
+search path. On both engines `--` lines become the `docs` of a table, a column
+or a type:
 
 ```sql
 -- The header of the script is not documentation.

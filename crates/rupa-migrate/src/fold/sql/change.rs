@@ -4,6 +4,7 @@ use super::super::names::Qualified;
 use super::super::parts::{KeyKind, Value};
 use super::super::types::Drops;
 use super::reader::{Former, Function};
+use super::whole::{CopiedTable, IndexKey, TableChange};
 use crate::{DatabaseIndexPart, DatabaseReferentialAction, Supplied};
 
 /// What PostgreSQL calls a `NOT NULL` constraint without a name at its end.
@@ -24,8 +25,14 @@ pub(in crate::fold) enum Change {
     /// migration ends, and, if it can't be read either, anything else.
     SearchPath,
     CreateTable(NewTable),
+    CopyTable(CopiedTable),
     DropTables(Drop),
     AlterTable(AlterTable),
+    /// Changes a table at once, as MySQL does.
+    Table(TableChange),
+    /// Renames tables or views, one after the other, though a temporary table
+    /// hides them.
+    RenameTables(Vec<(Qualified, Qualified)>),
     CreateIndex(NewIndex),
     DropIndexes(Drop),
     RenameIndex(Rename),
@@ -119,6 +126,7 @@ pub(in crate::fold) struct NewTable {
     pub(super) columns: Vec<NewColumn>,
     /// The keys and checks, those of columns too, in the order written.
     pub(super) keys: Vec<NewKey>,
+    pub(super) comment: Option<String>,
     pub(super) docs: Option<String>,
 }
 
@@ -130,6 +138,7 @@ pub(in crate::fold) struct NewColumn {
     pub(super) nullable: bool,
     pub(super) supplied: Option<Supplied>,
     pub(super) value: Value,
+    pub(super) comment: Option<String>,
     pub(super) docs: Option<String>,
 }
 
@@ -174,6 +183,8 @@ pub(in crate::fold) enum Rule {
     /// `CHECK`, with its expression.
     Check(String),
     Foreign(References),
+    /// An index of MySQL, where a unique key is no more than one.
+    Indexed(IndexKey),
     /// The key of an index that exists.
     Index {
         name: String,
@@ -202,6 +213,9 @@ pub(in crate::fold) struct References {
     pub(super) columns: Vec<String>,
     pub(super) on_delete: DatabaseReferentialAction,
     pub(super) on_update: DatabaseReferentialAction,
+    /// What MySQL calls the index it makes for the key, if the key has no name
+    /// of its own.
+    pub(super) index: Option<String>,
 }
 
 /// When a key is checked, and whether it takes two `NULL`s as equal.

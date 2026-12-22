@@ -220,24 +220,3 @@ pub(super) fn mysql_index(base: &str, taken: impl Fn(&str) -> bool) -> String {
 
     name
 }
-
-/// MySQL's name for the next unnamed foreign key of `table`, whose keys are
-/// named `existing`: `table_ibfk_N`, one past the highest `N` there.
-pub(super) fn mysql_foreign_key<'a>(
-    table: &str,
-    existing: impl Iterator<Item = &'a str>,
-) -> String {
-    let prefix = mysql_foreign_key_prefix(table);
-    let highest = existing
-        .filter_map(|name| name.strip_prefix(&prefix)?.parse::<u32>().ok())
-        .max()
-        .unwrap_or(0);
-
-    format!("{prefix}{}", highest + 1)
-}
-
-/// The start of the names MySQL gives the unnamed foreign keys of `table`,
-/// which it renames with the table.
-pub(super) fn mysql_foreign_key_prefix(table: &str) -> String {
-    format!("{table}_ibfk_")
-}
