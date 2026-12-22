@@ -1886,9 +1886,10 @@ changed is unknown from there on.
 | Statement | Read as |
 |---|---|
 | `CREATE`, `ALTER`, `DROP` and renames of tables, their columns, constraints and indexes, and of enum, composite, range and domain types; `COMMENT ON` those | the change it makes |
-| views, materialized views, sequences, temporary tables | names taken, no more |
+| views, materialized views, sequences, temporary relations, and indexes on them | names taken, also through renames and by the sequences of `serial` and identity columns; what else they are isn't kept |
+| `DROP .. CASCADE` | what goes along: computed columns, columns of a dropped type, foreign keys resting on a dropped key or unique index |
 | functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of built-in functions | nothing changes |
-| `DO`, `CALL`, `SELECT` of other functions, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` that may reach further, anything rupa doesn't know | unknown from there on |
+| `DO`, `CALL`, `SELECT` of other functions, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names, or of one of two keys a foreign key may rest on, anything rupa doesn't know | unknown from there on |
 | a data change that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
 | a changed `search_path` or role | unknown for the rest of the migration |
 
