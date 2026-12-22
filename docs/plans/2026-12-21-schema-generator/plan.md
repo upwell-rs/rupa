@@ -759,8 +759,8 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   with the same checksum, and one without it reading a JSON column is the typed error; an array column in a read model, a filter struct, a write shape and a prepared
   repository method; `Vec<u8>` is bytes and
   `Vec<Vec<u8>>` an array of them; compile-fail for `Vec<Vec<i32>>` and a `Vec` of a serde struct; done when: the branch checks pass
-- [ ] **T7 — Generate entities** — depends on: T6; done when: the branch checks pass
-  - [ ] **T7.1 — Options, naming and code** — tier: senior; files: `crates/rupa-build/`,
+- [x] **T7 — Generate entities** — depends on: T6; done when: the branch checks pass
+  - [x] **T7.1 — Options, naming and code** — tier: senior; files: `crates/rupa-build/`,
     `crates/rupa/src/lib.rs`, `crates/rupa-core/src/lib.rs`; senior because the options and generated
     types are public API; adds `Migrations::from_database`, `SchemaOptions` and the other option types,
     `include_schema!`; tests: snapshots for keyed, composite, keyless, commented and self-referencing
@@ -768,7 +768,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
     options; a table with nothing to update; keywords, name collisions, unused options, unmapped types, a derive that doesn't
     parse; an application's insert shape with a `&[u8]` field for a generated `Bytes` column; quotes, backslashes and newlines in comments; output without `schema` is unchanged; done
     when: `cargo nextest run -p rupa-build --all-features` passes
-  - [ ] **T7.2 — Use generated types on real databases** — tier: standard; depends on: T7.1;
+  - [x] **T7.2 — Use generated types on real databases** — tier: standard; depends on: T7.1;
     files: new unpublished `crates/rupa-schema-tests/` with its migrations in a second crate inside it, `.config/nextest.toml`, `release-plz.toml`; its
     build script migrates an in-memory SQLite database with SQL, planned and scripted migrations and
     generates from it; PostgreSQL and MySQL generation runs inside container tests, so building the
@@ -1080,3 +1080,42 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   `rupa-migrate` protocol SQL) into `.sql` files in a shared folder, loaded with `include_str!`.
 - Replace loose oid constants (`composite/oid.rs`, `set.rs`) with a `#[repr(u32)]` `Oid` enum with
   `TryFrom<u32>`; not bitflags, as oids are identifiers, not combinable bits.
+
+### T7 (generate entities)
+
+- Size: about 1,420 code lines (T7.1 about 1,270, T7.2 about 150), over the guideline. The plan has T7 as one
+  branch and T7.2 is mostly tests, so it stays one pull request.
+- Options beyond the plan's list: `ColumnOptions::name` (renames a field; collision and bad-name errors
+  point to it) and `TableOptions::capabilities` with a `Copy` newtype `Capabilities` (`NONE`, `GET`,
+  `INSERT`, `UPDATE`, `UPDATE_COLUMNS`, `DELETE`, `ALL`, `|`, `contains`, `without`); no bitflags crate.
+- Errors: `SchemaError` (`Engine`, `UnknownTable`, `UnknownColumn`, `SkippedTable`, `Marker`,
+  `UnmappedType`, `NoName`, `Collision`, `Option` with `#[source] syn::Error`, `ReservedAttribute`),
+  reached through a transparent `Error::Schema`.
+- Options name tables as `table`, or `schema.table` outside the connection's schema; a repeated
+  `table()`/`column()` replaces the earlier one; options naming nothing fail the build, an unused
+  `database_type` does not. Type precedence: `ColumnOptions::ty`, `database_type` (ASCII case-insensitive
+  on the declared type), the type table.
+- Names: PascalCase types split on non-alphanumerics, `aB` and the end of an upper-case run (`HTTPLog` →
+  `HttpLog`); snake_case fields, `_` before a leading digit, raw identifiers for keywords, a trailing `_`
+  for keywords with no raw form (`self_`).
+- `table!` markers carry no `#[id]`; foreign keys onto them are documented only. Table options on a marker
+  are `SchemaError::Marker`.
+- A sole identity id is `#[id(generated)]`; other ids with a default, computed value or identity get
+  `#[id]` + `#[column(generated)]`. `update` is dropped when nothing is left to update.
+- A foreign key becomes `references`/`foreign_key(..)` only onto a generated entity's whole primary key
+  with equal field types, else it is documented. A multi-column relation defaults to the target table's
+  snake name. `unique_keys(..)` is written only when every unique key can be named; partial or expression
+  indexes are documented instead.
+- Doc lines are trimmed and a leading code fence is escaped, so database comments can't run as
+  doctests. Option text containing comments is written as parsed tokens. No `// @generated` header.
+- `serde_json` joined `rupa_core::__deps`; two `rupa-macros` ui snapshots now name it through that path.
+- The stream check, `OUT_DIR` writer and `cargo::error` reporting moved to `rupa-build/src/out.rs`; a
+  missing `OUT_DIR` is now reported after the catalog is generated.
+- T7.2: `rupa-schema-tests` (with `rupa-schema-tests-migrations` inside it) depends on `rupa-migrate` with
+  `schema` directly, as the facade has no feature for `read_schema`. PostgreSQL and MySQL generation runs
+  through a small `generate` binary as a subprocess with `OUT_DIR` set; those tests check the generated
+  text parses and holds the expected types, but do not compile it, so rows reading back equal is shown on
+  SQLite only. T8 must show it on PostgreSQL and MySQL (its plan text requires it), for example with a
+  trybuild `pass` case that compiles and runs the generated code against the container. The `portable`
+  stream is `nontransactional`, since MySQL refuses a transactional policy for DDL.
+- A planned `bool` field is `INTEGER` on SQLite, so the generated field is `i64`; `BOOLEAN` in SQL gives `bool`.
