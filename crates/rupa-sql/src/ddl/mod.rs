@@ -19,7 +19,7 @@
 //! creates the commented table or column. SQLite stores no comments, so an
 //! operation that only changes one renders as an SQL comment there. Only
 //! PostgreSQL has types of one's own: elsewhere a composite type's step renders
-//! as an SQL comment too, and an enum type's is refused.
+//! as nothing, and an enum type's is refused.
 
 mod column;
 mod comment;
@@ -34,7 +34,9 @@ mod table;
 mod type_steps;
 mod types;
 
-pub use error::{ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError};
+pub use error::{
+    ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError, Uncreatable,
+};
 pub use render::render_schema;
 
 #[cfg(test)]

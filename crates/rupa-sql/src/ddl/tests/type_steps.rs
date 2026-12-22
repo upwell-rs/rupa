@@ -1,5 +1,5 @@
 //! The steps that create, change, rename and drop types: PostgreSQL's
-//! statements, a comment that runs nothing for a composite elsewhere, and
+//! statements, nothing for a composite elsewhere, and
 //! the refusal of an enum's step there.
 
 use rupa_core::SqlType;
@@ -8,9 +8,6 @@ use rupa_core::schema::{TypeChange, TypeKind, TypeRef, ValuePosition};
 
 use super::*;
 use crate::test_types::POINT;
-
-/// What a composite's step renders as on MySQL and SQLite.
-const NOTHING: &str = "/* this dialect has no composite types */";
 
 /// An enum whose name and labels need quoting.
 static STATUS: CustomType = CustomType::enumeration(&["new", "it's \\ done"]).named(TypeName::new(
@@ -163,7 +160,7 @@ fn postgresql_renames_and_drops_a_type_without_cascade() {
 }
 
 #[test]
-fn a_composites_step_runs_nothing_without_composite_types() {
+fn a_composites_step_renders_nothing_without_composite_types() {
     let steps = [
         SchemaOp::CreateType(POINT),
         alter(ADDRESS, TypeChange::DropAttribute { name: "zip" }),
@@ -181,7 +178,7 @@ fn a_composites_step_runs_nothing_without_composite_types() {
     for step in steps {
         let [_, mysql, sqlite] = ok(&step);
 
-        assert_eq!([mysql.as_str(), sqlite.as_str()], [NOTHING; 2], "{step:?}");
+        assert_eq!([mysql.as_str(), sqlite.as_str()], [""; 2], "{step:?}");
     }
 }
 
@@ -230,9 +227,9 @@ fn only_a_named_enum_or_a_composite_can_be_created() {
     static FLAGS: CustomType = CustomType::set(&STATUS);
 
     for (ty, what) in [
-        (UNNAMED, "an enum without a PostgreSQL name"),
-        (TAGS, "an array"),
-        (FLAGS, "a set"),
+        (UNNAMED, Uncreatable::UnnamedEnum),
+        (TAGS, Uncreatable::Array),
+        (FLAGS, Uncreatable::Set),
     ] {
         assert_eq!(
             schema_errors(all(&SchemaOp::CreateType(ty))),

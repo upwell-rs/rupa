@@ -50,7 +50,8 @@ pub struct Step<'c> {
 #[non_exhaustive]
 pub enum Execution {
     /// A planned body: one script per plan operation, exactly as apply sends
-    /// them for the session's dialect.
+    /// them for the session's dialect. An operation that sends nothing there,
+    /// a composite type's step without composite types, has an empty one.
     Static(Vec<String>),
     /// An imperative Rust body, opaque until it runs.
     Opaque,

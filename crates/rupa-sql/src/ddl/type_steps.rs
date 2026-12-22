@@ -1,18 +1,15 @@
 //! The steps that create, change, rename and drop types of one's own.
 //!
-//! Only PostgreSQL has such types. Elsewhere a composite's step renders as an
-//! SQL comment that runs nothing, and an enum's is refused: MySQL and SQLite
-//! columns declare an enum's labels themselves.
+//! Only PostgreSQL has such types. Elsewhere a composite's step renders
+//! nothing and the runner reports a warning in its place, and an enum's is
+//! refused: MySQL and SQLite columns declare an enum's labels themselves.
 
 use rupa_core::DialectId;
-use rupa_core::custom::{CompositeField, CustomKind, CustomType};
+use rupa_core::custom::{CustomKind, CustomType};
 use rupa_core::schema::{ColumnDef, ColumnType, TypeChange, TypeKind, TypeRef, ValuePosition};
 
 use super::render::Ddl;
-use super::{LabelRefusal, SchemaError, literal, types};
-
-/// What a composite's step renders as on a dialect without composite types.
-const NOTHING: &str = "/* this dialect has no composite types */";
+use super::{LabelRefusal, SchemaError, Uncreatable, literal, types};
 
 /// The most bytes of a label PostgreSQL keeps.
 const POSTGRES_LABEL: usize = 63;
@@ -23,14 +20,14 @@ impl Ddl<'_> {
         let uncreatable = |what| SchemaError::UncreatableType { what };
         let kind = TypeKind::of(ty).ok_or_else(|| {
             uncreatable(match ty.kind {
-                CustomKind::Array { .. } => "an array",
-                CustomKind::Set { .. } => "a set",
-                _ => "a type this version of rupa-sql does not know",
+                CustomKind::Array { .. } => Uncreatable::Array,
+                CustomKind::Set { .. } => Uncreatable::Set,
+                _ => Uncreatable::Unknown,
             })
         })?;
         let name = ty
             .name
-            .ok_or_else(|| uncreatable("an enum without a PostgreSQL name"))?
+            .ok_or_else(|| uncreatable(Uncreatable::UnnamedEnum))?
             .into();
 
         if !self.has_types(name, kind)? {
@@ -41,8 +38,12 @@ impl Ddl<'_> {
         self.type_ref(name);
 
         match ty.kind {
-            CustomKind::Composite { fields } => self.fields(fields),
-            _ => self.labels(name, ty.labels()),
+            CustomKind::Composite { fields } => self.list(" AS (", fields, |ddl, field| {
+                ddl.field(field.name, field.column_type)
+            }),
+            _ => self.list(" AS ENUM (", ty.labels(), |ddl, label| {
+                ddl.label(name, label)
+            }),
         }
     }
 
@@ -138,46 +139,31 @@ impl Ddl<'_> {
     }
 
     /// Whether the dialect has types of `kind`. A composite's step on one
-    /// without renders as a comment that runs nothing; an enum's is refused.
-    fn has_types(&mut self, ty: TypeRef, kind: TypeKind) -> Result<bool, SchemaError> {
+    /// without renders nothing; an enum's is refused.
+    fn has_types(&self, ty: TypeRef, kind: TypeKind) -> Result<bool, SchemaError> {
         match (self.dialect, kind) {
             (DialectId::Postgres, _) => Ok(true),
-            (_, TypeKind::Composite) => {
-                self.sql.push_str(NOTHING);
-
-                Ok(false)
-            }
+            (_, TypeKind::Composite) => Ok(false),
             (dialect, _) => Err(SchemaError::EnumTypeStep { ty, dialect }),
         }
     }
 
-    /// ` AS ENUM ('a', 'b')`.
-    fn labels(&mut self, ty: TypeRef, labels: &[&'static str]) -> Result<(), SchemaError> {
-        self.sql.push_str(" AS ENUM (");
+    /// `open`, then each of `items` written by `each`, separated by commas,
+    /// then `)`: ` AS ENUM ('a', 'b')` or ` AS ("a" INTEGER, "b" TEXT)`.
+    fn list<T>(
+        &mut self,
+        open: &str,
+        items: &[T],
+        mut each: impl FnMut(&mut Self, &T) -> Result<(), SchemaError>,
+    ) -> Result<(), SchemaError> {
+        self.sql.push_str(open);
 
-        for (i, label) in labels.iter().enumerate() {
+        for (i, item) in items.iter().enumerate() {
             if i > 0 {
                 self.sql.push_str(", ");
             }
 
-            self.label(ty, label)?;
-        }
-
-        self.sql.push(')');
-
-        Ok(())
-    }
-
-    /// ` AS ("a" INTEGER, "b" TEXT)`.
-    fn fields(&mut self, fields: &[CompositeField]) -> Result<(), SchemaError> {
-        self.sql.push_str(" AS (");
-
-        for (i, field) in fields.iter().enumerate() {
-            if i > 0 {
-                self.sql.push_str(", ");
-            }
-
-            self.field(field.name, field.column_type)?;
+            each(self, item)?;
         }
 
         self.sql.push(')');

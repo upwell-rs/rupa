@@ -13,7 +13,9 @@ use crate::{RenderError, syntax_for};
 /// The script is one statement, except for PostgreSQL, where `; COMMENT ON ..`
 /// follows a `CREATE TABLE` or `ADD COLUMN` for each comment, and for a
 /// comment-only operation on SQLite, which is an SQL comment that runs
-/// nothing. Run it as a script, never as a single prepared statement.
+/// nothing. A composite type's step on a dialect without composite types is
+/// empty: there is nothing to send. Run it as a script, never as a single
+/// prepared statement.
 pub fn render_schema(op: &SchemaOp, dialect: &dyn Dialect) -> Result<String, RenderError> {
     let mut ddl = Ddl {
         target: dialect,

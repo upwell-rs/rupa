@@ -4,7 +4,7 @@ use rupa_core::DialectId;
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnType, TypeRef};
 
-use super::refusal::{ExprRefusal, IndexRefusal, LabelRefusal};
+use super::refusal::{ExprRefusal, IndexRefusal, LabelRefusal, Uncreatable};
 
 /// A schema operation a dialect cannot express as written. Nothing is
 /// approximated: the operation must be changed, or written as SQL.
@@ -275,8 +275,8 @@ pub enum SchemaError {
     /// PostgreSQL name, an array or a set.
     #[error("cannot create {what} as a type: only a named enum or a composite is one")]
     UncreatableType {
-        /// What was to be created, as in `an array`.
-        what: &'static str,
+        /// What was to be created.
+        what: Uncreatable,
     },
     /// A step of an enum type on a dialect without enum types, whose
     /// columns declare their labels themselves.

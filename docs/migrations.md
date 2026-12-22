@@ -1352,8 +1352,8 @@ enum, such as to remove a label, is done with `sql` steps. A label is a
 checked literal: one with a NUL, or longer than PostgreSQL's 63 bytes, is
 refused at preflight with `SchemaError::TypeLabel`.
 
-**MySQL and SQLite have no composite types.** A composite's step runs nothing
-there, as `/* this dialect has no composite types */`, and gives a
+**MySQL and SQLite have no composite types.** A composite's step renders and
+runs nothing there (its script in a plan is empty) and gives a
 `Warning::NoCompositeTypes` that names the migration, the dialect and the
 type: in `ApplyReport::warnings` and `RevertReport::warnings`, in the
 `warnings` of `ApplyPlan` and `RevertPlan`, from `Catalog::warnings(engine)`
@@ -1367,8 +1367,8 @@ A step that names no kind, like `drop_type`, says which it is with
 `SchemaError::EnumTypeStep` at preflight, until a later release makes them
 change the columns that use the enum there. Arrays and sets are column
 types, not types of their own, and `create_type` refuses them with
-`SchemaError::UncreatableType`, as it does an enum without a PostgreSQL
-`name`.
+`SchemaError::UncreatableType`, whose `Uncreatable` says which, as it does
+an enum without a PostgreSQL `name`.
 
 Every part of a type step is in the checksum: the type, its schema, its kind,
 each label and field, and where a new label goes. Plans without type steps keep
