@@ -804,7 +804,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   before the target is acquired; the same after a snapshot, a revert, and on a target that already ran some
   of the migrations; on every engine, the fold equals `read_schema` after every migration of a
   planned corpus, not only the last; done when: the migration suites and the branch checks pass
-- [ ] **T11 — Enums from plans on every engine** — tier: senior; depends on: T10;
+- [x] **T11 — Enums from plans on every engine** — tier: senior; depends on: T10;
   files: `crates/rupa-migrate/src/`, `crates/rupa-sql/src/ddl/`, `crates/rupa-core/src/schema/`,
   `crates/rupa-conformance/`, `docs/migrations.md`; senior because a step's SQL now depends on earlier
   migrations and it rewrites MySQL columns that hold data; takes the enums and their columns from
@@ -1231,3 +1231,25 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   checking, a name the engine chose is never certain, since a relation no migration made may have pushed it to
   another; a clash with such a name is left to the database. `PlanSource` is ordered. The conformance case holds
   33 scenarios. Size: 2,734 code lines (rustloc).
+
+### T11 (portable enums)
+
+- The fold tracks an enum's labels and the columns and sets of it on every engine. A new internal `Route` folds
+  the plans a target ran, or its snapshot or adoption stands for, and gives each step the current labels and the
+  columns it changes. A step's SQL can depend on earlier migrations; its checksum doesn't.
+- `Session` gains the required method `relabel(&EnumChange)` in both modes (breaking, in the footer). It does
+  nothing on PostgreSQL. `EnumChange`, `EnumColumn` and `EnumColumnError` are `#[non_exhaustive]`.
+- MySQL checks every column, then restates each from the line `SHOW CREATE TABLE` reports. A failure after the
+  first statement is `Error::Uncertain`; after `recover` with `Restored` the step goes on from columns with the
+  old labels, both, or the new ones. That holds for one enum change per migration, which the guide asks for.
+- Columns made or renamed by a `sql` step are not followed yet, with or without the `schema` feature. T12 to T14,
+  which read SQL, have to close this for `Route` too.
+- Labels with a backslash stay refused on MySQL. Renaming a label of a full 64-label `SET` is refused
+  (`EnumColumnError::Full`), since both labels must fit for a moment.
+- Foreign key checks are switched off on MySQL only when every key links columns that all change.
+- `drop_type` of an enum is refused on every engine while a column certainly uses it; a set is not a use.
+- On MySQL and SQLite, checks, index conditions, generated columns, views and triggers that name a renamed label
+  keep the old one, and the row update fires the table's triggers. Reverting an added label has no step, so on
+  MySQL a later enum step finds one label too many. The guide says all of this.
+- The preview of a MySQL `MODIFY` ends in a comment for the rest of the definition, which only the server knows.
+- Size: about 1,071 code lines (rustloc).
