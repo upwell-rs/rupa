@@ -39,6 +39,11 @@ fn opaque(version: &'static str, kind: MigrationKind) -> Body {
     Body::Opaque(metadata(version, kind))
 }
 
+/// An incremental with `plan`.
+fn incremental(version: &'static str, plan: fn() -> Plan) -> Body {
+    Body::Planned(Fixture::new(metadata(version, MigrationKind::Incremental), plan).planned())
+}
+
 /// Snapshots at `3` whose own body doesn't tell all of what it makes.
 fn unreadable_snapshots() -> [Body; 2] {
     let mixed = Fixture::new(metadata("3", MigrationKind::Snapshot), || {
@@ -51,6 +56,29 @@ fn unreadable_snapshots() -> [Body; 2] {
         opaque("3", MigrationKind::Snapshot),
         Body::Planned(mixed.planned()),
     ]
+}
+
+/// A plan whose step touches no enum.
+fn create_markers() -> Plan {
+    Plan::new().create_table(Table::named("markers").column(ColumnDef::new("id", ColumnType::Int)))
+}
+
+/// What the incremental `of` is warned of after `route`.
+fn warned<M>(
+    catalog: &Catalog<'_, M>,
+    mut route: Route,
+    of: &str,
+    dialect: DialectId,
+) -> Vec<Warning> {
+    let entry = catalog
+        .incrementals()
+        .find(|entry| entry.version == version(of))
+        .expect("the migration");
+
+    route
+        .execution(entry.version, entry.plan.as_ref(), dialect)
+        .expect("the plans render")
+        .1
 }
 
 /// The plan of an apply on a target that ran nothing.
@@ -84,9 +112,11 @@ fn a_snapshot_that_doesnt_tell_what_it_makes_stands_for_what_it_covers() {
             );
             let route = catalog.route(&[], Some(&covered(snapshot_source())), dialect);
             let plan = fresh_plan(&catalog, dialect);
-            let steps: Vec<_> = plan.steps[1..]
-                .iter()
-                .map(|step| step.execution.clone())
+            let steps: Vec<_> = plan
+                .steps
+                .into_iter()
+                .skip(1)
+                .map(|step| step.execution)
                 .collect();
 
             assert_eq!(
@@ -112,41 +142,22 @@ fn an_enum_whose_columns_no_plan_tells_of_is_warned_of() {
     };
     let migrations: [Vec<Body>; 3] = [
         vec![
-            Body::Planned(
-                Fixture::new(metadata("3", MigrationKind::Incremental), || {
-                    renamed("paid", "it's settled")
-                })
-                .planned(),
-            ),
+            incremental("3", || renamed("paid", "it's settled")),
             opaque("3", MigrationKind::Snapshot),
-            Body::Planned(
-                Fixture::new(metadata("4", MigrationKind::Incremental), || {
-                    Plan::new().create_table(table("invoices", &LATER))
-                })
-                .planned(),
-            ),
-            Body::Planned(
-                Fixture::new(metadata("5", MigrationKind::Incremental), open_drafts).planned(),
-            ),
+            incremental("4", || Plan::new().create_table(table("invoices", &LATER))),
+            incremental("5", open_drafts),
         ],
         vec![
             opaque("1", MigrationKind::Incremental),
-            Body::Planned(
-                Fixture::new(metadata("5", MigrationKind::Incremental), open_drafts).planned(),
-            ),
+            incremental("5", open_drafts),
         ],
         vec![
-            Body::Planned(
-                Fixture::new(metadata("1", MigrationKind::Incremental), || {
-                    Plan::new()
-                        .create_type(&LATER)
-                        .sql("CREATE TABLE orders (status TEXT NOT NULL)")
-                })
-                .planned(),
-            ),
-            Body::Planned(
-                Fixture::new(metadata("5", MigrationKind::Incremental), open_drafts).planned(),
-            ),
+            incremental("1", || {
+                Plan::new()
+                    .create_type(&LATER)
+                    .sql("CREATE TABLE orders (status TEXT NOT NULL)")
+            }),
+            incremental("5", open_drafts),
         ],
     ];
 
@@ -155,6 +166,7 @@ fn an_enum_whose_columns_no_plan_tells_of_is_warned_of() {
 
         for engine in [Engine::MySql, Engine::Sqlite] {
             let dialect = engine.dialect();
+
             assert_eq!(
                 fresh_plan(&catalog, dialect).warnings,
                 expected(dialect),
@@ -182,9 +194,7 @@ fn an_imperative_migration_leaves_the_columns_for_later_steps() {
     migrations.truncate(3);
     migrations.extend([
         opaque("4", MigrationKind::Incremental),
-        Body::Planned(
-            Fixture::new(metadata("5", MigrationKind::Incremental), open_drafts).planned(),
-        ),
+        incremental("5", open_drafts),
     ]);
 
     let catalog = catalog(&migrations);
@@ -204,5 +214,69 @@ fn an_imperative_migration_leaves_the_columns_for_later_steps() {
         assert_eq!(last(&["1", "2", "3", "4"], &["5"]), direct, "{dialect:?}");
         assert_eq!(last(&["1", "2", "3"], &["4", "5"]), direct, "{dialect:?}");
         assert_eq!(fresh_plan(&catalog, dialect).warnings, [], "{dialect:?}");
+    }
+}
+
+#[test]
+fn a_migration_that_ran_warns_no_later_step() {
+    let migrations = [
+        opaque("1", MigrationKind::Incremental),
+        incremental("5", open_drafts),
+        incremental("6", create_markers),
+    ];
+    let catalog = catalog(&migrations);
+
+    for dialect in PORTABLE {
+        let route = catalog.route(&history(&["1", "5"]), None, dialect);
+
+        assert_eq!(warned(&catalog, route, "6", dialect), [], "{dialect:?}");
+    }
+}
+
+#[test]
+fn a_snapshot_that_ran_warns_no_later_step() {
+    let migrations = [
+        opaque("1", MigrationKind::Incremental),
+        Body::Planned(Fixture::new(metadata("3", MigrationKind::Snapshot), open_drafts).planned()),
+        incremental("6", create_markers),
+    ];
+    let catalog = catalog(&migrations);
+
+    for dialect in PORTABLE {
+        let route = catalog.route(&[], Some(&covered(snapshot_source())), dialect);
+
+        assert_eq!(warned(&catalog, route, "6", dialect), [], "{dialect:?}");
+    }
+}
+
+#[test]
+fn a_step_is_warned_of_its_own_enum_and_not_of_one_that_ran() {
+    let migrations = [
+        opaque("1", MigrationKind::Incremental),
+        incremental("5", open_drafts),
+        incremental("6", || {
+            Plan::new().alter_type(
+                TypeRef::named("mood"),
+                TypeChange::RenameValue {
+                    from: "calm",
+                    to: "quiet",
+                },
+            )
+        }),
+    ];
+    let catalog = catalog(&migrations);
+
+    for dialect in PORTABLE {
+        let route = catalog.route(&history(&["1", "5"]), None, dialect);
+
+        assert_eq!(
+            warned(&catalog, route, "6", dialect),
+            [Warning::UnknownEnumColumns {
+                version: version("6"),
+                dialect,
+                ty: TypeRef::named("mood"),
+            }],
+            "{dialect:?}"
+        );
     }
 }

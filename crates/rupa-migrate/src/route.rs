@@ -47,6 +47,8 @@ impl Route {
             for entry in entries {
                 context.follow_body(&(), entry.plan.as_ref());
             }
+
+            context.unknown.clear();
         }
     }
 
