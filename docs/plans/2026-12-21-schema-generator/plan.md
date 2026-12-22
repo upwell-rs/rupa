@@ -1119,3 +1119,14 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   trybuild `pass` case that compiles and runs the generated code against the container. The `portable`
   stream is `nontransactional`, since MySQL refuses a transactional policy for DDL.
 - A planned `bool` field is `INTEGER` on SQLite, so the generated field is `i64`; `BOOLEAN` in SQL gives `bool`.
+- Review fix round (#300): database text in docs is escaped (`docs::escaped` backslash-escapes ASCII
+  punctuation; `docs::code` uses a fence longer than any backtick run, line breaks become spaces); a
+  build error prints one `cargo::error=` line per line. `SchemaError::Option` carries a public
+  `#[non_exhaustive] OptionScope` (`Schema`, `DatabaseType`, `Table`, `Column`) and an
+  `option: &'static str`; derives compare whole paths, and two with the same last segment are
+  `SchemaError::DeriveClash`. A repeated `database_type` replaces the earlier one (case-insensitive).
+  Composite foreign keys pair columns in the target's id-field order. `include_schema!` imports a hidden
+  `rupa::__schema_alias`, so several streams can share one module (shown with a second SQLite stream
+  `tags`; the `portable` stream does not run on SQLite). The model uses `ItemKind` and `IdKind` in place
+  of booleans. Tidying the review found (F21–F49) was fixed in the round instead of deferred.
+- Size after the fix round: about 1,684 code lines (rustloc).
