@@ -775,7 +775,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
     workspace never needs Docker; tests: insert a row through the generated type and read it back equal,
     with extreme values and `NULL`; a compile-fail case shows that a dropped column is an error where it
     is used; done when: the crate's suite passes
-- [ ] **T8 — Generate custom types** — tier: senior; depends on: T7;
+- [x] **T8 — Generate custom types** — tier: senior; depends on: T7;
   files: `crates/rupa-build/src/schema/`, `crates/rupa-schema-tests/`; senior because the options are
   public API; adds `enumeration`, `composite`, `EnumOptions`, `CompositeOptions` and
   `ColumnOptions::skip`; tests: snapshots for an enum used by two tables, one in another schema, a nested
