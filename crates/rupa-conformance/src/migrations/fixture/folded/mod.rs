@@ -1,0 +1,45 @@
+//! Scripts that fold into the schema the database has once they ran.
+
+use rupa::DialectId;
+use rupa::migrate::{Metadata, MigrationInfo, Plan, PlannedMigration};
+
+/// The line between two migrations of a file.
+const NEXT: &str = "\n-- next\n";
+
+/// The files for PostgreSQL: a name, and the SQL.
+const POSTGRES: [(&str, &str); 4] = [
+    ("tables", include_str!("postgres/tables.sql")),
+    ("alter", include_str!("postgres/alter.sql")),
+    ("types", include_str!("postgres/types.sql")),
+    ("programs", include_str!("postgres/programs.sql")),
+];
+
+/// A migration whose plan is one script; wrap it in `Planned`.
+#[derive(Debug, Clone, Copy)]
+pub struct SqlPlan(pub &'static Metadata, pub &'static str);
+
+impl MigrationInfo for SqlPlan {
+    fn info(&self) -> &'static Metadata {
+        self.0
+    }
+}
+
+impl PlannedMigration for SqlPlan {
+    fn plan(&self) -> Plan {
+        Plan::new().sql(self.1)
+    }
+}
+
+/// Every sequence of scripts for `dialect`: its name, and the script of each
+/// migration. Empty for a dialect whose SQL rupa doesn't read yet.
+pub fn folded_scripts(dialect: DialectId) -> Vec<(&'static str, Vec<&'static str>)> {
+    let files: &[_] = match dialect {
+        DialectId::Postgres => &POSTGRES,
+        _ => &[],
+    };
+
+    files
+        .iter()
+        .map(|(name, sql)| (*name, sql.split(NEXT).collect()))
+        .collect()
+}

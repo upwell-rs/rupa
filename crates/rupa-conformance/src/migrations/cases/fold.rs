@@ -11,8 +11,8 @@ use super::support::{dialect, engine, history, planned};
 use super::{Harness, Session, catalog, operate};
 use crate::migrations::fixture::read::describe;
 use crate::migrations::fixture::{
-    Plans, add_legacy_column, add_writer_column, create_writers, drop_writers, fold_corpus,
-    scenarios,
+    Plans, SqlPlan, add_legacy_column, add_writer_column, create_writers, drop_writers,
+    fold_corpus, folded_scripts, scenarios,
 };
 
 /// The versions of the corpus, in order.
@@ -36,6 +36,20 @@ fn compared(mut schema: DatabaseSchema) -> String {
         column.ty = DatabaseColumnType::Unknown;
     }
 
+    for ty in &mut schema.types {
+        if let DatabaseTypeKind::Composite(fields) = &mut ty.kind {
+            fields
+                .iter_mut()
+                .for_each(|field| field.ty = DatabaseColumnType::Unknown);
+        }
+    }
+
+    ordered(schema)
+}
+
+/// `schema` with keys and indexes in name order, and their expressions
+/// [`bare`].
+fn ordered(mut schema: DatabaseSchema) -> String {
     for table in &mut schema.tables {
         table
             .uniques
@@ -53,14 +67,6 @@ fn compared(mut schema: DatabaseSchema) -> String {
                     *text = bare(text);
                 }
             }
-        }
-    }
-
-    for ty in &mut schema.types {
-        if let DatabaseTypeKind::Composite(fields) = &mut ty.kind {
-            fields
-                .iter_mut()
-                .for_each(|field| field.ty = DatabaseColumnType::Unknown);
         }
     }
 
@@ -93,6 +99,46 @@ pub(super) fn case_folded_plans_read_as_the_database_after_every_migration<H: Ha
             compared(read),
             "after migration {version}"
         );
+    }
+}
+
+/// On every engine whose SQL rupa reads, the schema folded from scripts is
+/// the one the database has after each of them, and the catalog check of the
+/// same scripts refuses none.
+pub(super) fn case_folded_scripts_read_as_the_database_after_every_migration<H: Harness>(
+    h: &mut H,
+) {
+    for (name, scripts) in folded_scripts(dialect(h)) {
+        let mut folder = Folder::new(engine(h));
+        let entries: Vec<_> = scripts
+            .iter()
+            .enumerate()
+            .map(|(index, script)| {
+                let version = Box::leak((index + 1).to_string().into_boxed_str());
+
+                Planned(SqlPlan(planned::<H>(version), script))
+            })
+            .collect();
+
+        h.reset();
+
+        for (index, script) in scripts.iter().enumerate() {
+            let version = index + 1;
+
+            wait!(h, h.connect().apply(&catalog(&entries[..version])))
+                .unwrap_or_else(|error| panic!("{name}, migration {version} applies: {error}"));
+            folder
+                .script(&format!("{name} {version}"), 1, script)
+                .unwrap_or_else(|error| panic!("the script folds: {error}"));
+
+            let read = wait!(h, super::read_schema(&mut h.connect())).expect("the schema is read");
+
+            assert_eq!(
+                ordered(folder.clone().finish()),
+                ordered(read),
+                "{name}, after migration {version}"
+            );
+        }
     }
 }
 

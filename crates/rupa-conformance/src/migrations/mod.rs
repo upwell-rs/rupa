@@ -195,6 +195,7 @@ macro_rules! all_cases {
             ],
             fold: [
                 case_folded_plans_read_as_the_database_after_every_migration,
+                case_folded_scripts_read_as_the_database_after_every_migration,
                 case_the_check_refuses_nothing_the_database_runs,
                 case_a_conflict_is_refused_before_acquisition,
                 case_a_name_no_migration_creates_warns_and_is_sent,
