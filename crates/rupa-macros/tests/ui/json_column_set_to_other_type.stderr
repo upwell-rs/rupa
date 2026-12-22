@@ -117,7 +117,7 @@ help: the following other types implement trait `IntoExpr<T>`
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::Column<E, T, rupa::Scalar>` implements `IntoExpr<<T as ScalarColumn>::Base>`
 ...
    | impl<E, T> IntoExpr<serde_json::Value> for Column<E, T, JsonKind> {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::Column<E, T, JsonKind>` implements `IntoExpr<serde_json::value::Value>`
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::Column<E, T, JsonKind>` implements `IntoExpr<rupa::rupa_core::__deps::serde_json::Value>`
    = note: required for `rupa::Column<User, Prefs, JsonKind>` to implement `SetExpr<i64, rupa::Scalar>`
 note: required by a bound in `UpdateBuilder::<E>::set_expr`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
