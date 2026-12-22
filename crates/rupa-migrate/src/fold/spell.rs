@@ -7,6 +7,7 @@ use rupa_core::dialect::DynDialect;
 use rupa_core::schema::{ColumnDef, ColumnType, TypeRef};
 use rupa_sql::RenderError;
 
+use super::keywords;
 use super::names::{Name, Qualified};
 use super::parts::{Form, TypeUse, Written};
 use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
@@ -172,13 +173,14 @@ fn postgres(rendered: &str) -> String {
 }
 
 /// `name` as PostgreSQL's `quote_ident` writes it: bare if it is a plain
-/// lower-case name, quoted otherwise.
+/// lower-case name and no keyword, quoted otherwise.
 pub(super) fn postgres_ident(name: &str) -> String {
     let mut chars = name.chars();
     let plain = chars
         .next()
         .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && !keywords::is_quoted(name);
 
     if plain {
         name.to_owned()

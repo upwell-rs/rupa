@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn only_names_that_can_be_columns_are_found() {
-    let cases: [(&str, &[&str]); 9] = [
+    let cases: [(&str, &[&str]); 26] = [
         ("lower(name)", &["name"]),
         (
             "\"Full \"\"Name\"\"\" || Title",
@@ -13,10 +13,33 @@ fn only_names_that_can_be_columns_are_found() {
         ("app.f(notes.grade)", &["grade"]),
         ("grade::app.level", &["grade"]),
         ("cast(grade as text)", &["grade"]),
-        ("extract(year from made)", &["from", "made"]),
-        ("(made AT TIME ZONE 'utc') COLLATE zone", &["made", "at"]),
+        ("extract(year from made)", &["made"]),
+        ("(made AT TIME ZONE 'utc') COLLATE zone", &["made"]),
         ("grade > level '1'", &["grade"]),
-        ("kind = 'grade' and score > 1", &["kind", "and", "score"]),
+        ("kind = 'grade' and score > 1", &["kind", "score"]),
+        ("made AT LOCAL > at", &["made", "at"]),
+        ("made > date '2020-01-01'", &["made"]),
+        ("made - interval '1' day > day", &["made", "day"]),
+        ("made::interval day to second > hour", &["made", "hour"]),
+        ("make_interval(days => days, hours := 1)", &["days"]),
+        ("made::time with time zone > time", &["made", "time"]),
+        ("made::timestamp without time zone", &["made"]),
+        ("c::double precision + precision", &["c", "precision"]),
+        ("c::character varying || varying", &["c", "varying"]),
+        ("cast(c as national character varying)", &["c"]),
+        ("(home).zip = zip", &["home", "zip"]),
+        ("homes[1].zip", &["homes"]),
+        ("(t.home).zip.code", &["home"]),
+        ("kind IS NOT unknown", &["kind"]),
+        (
+            "CASE WHEN kind THEN user ELSE \"user\" END",
+            &["kind", "user"],
+        ),
+        ("t.user", &["user"]),
+        (
+            "long_name_of_a_column_that_postgresql_cuts_after_sixty_three_bytes",
+            &["long_name_of_a_column_that_postgresql_cuts_after_sixty_three_by"],
+        ),
     ];
 
     for (text, expected) in cases {
@@ -37,7 +60,9 @@ fn a_renamed_column_keeps_the_rest_of_the_text() {
         assert_eq!(renamed(text, "grade", "place"), expected, "{text}");
     }
 
-    assert_eq!(renamed("grade", "grade", "The Place"), "\"The Place\"");
+    for name in ["The Place", "order", "user", "between", "left"] {
+        assert_eq!(renamed("grade", "grade", name), format!("\"{name}\""));
+    }
 }
 
 #[cfg(feature = "schema")]

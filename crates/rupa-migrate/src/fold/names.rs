@@ -192,7 +192,6 @@ fn object_name(name1: &str, name2: Option<&str>, label: &str) -> String {
 }
 
 /// `name` as PostgreSQL keeps it, which cuts one that is too long.
-#[cfg(feature = "schema")]
 pub(super) fn postgres_cut(name: &str) -> &str {
     clip(name, POSTGRES_NAME_BYTES.min(name.len()))
 }
