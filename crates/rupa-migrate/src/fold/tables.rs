@@ -4,7 +4,8 @@ use rupa_core::ir::TableRef;
 use rupa_core::schema::{ConstraintKind, Table};
 
 use super::names::{self, Name, Space};
-use super::state::{ConstraintState, Scope, TableState};
+use super::parts::{ConstraintState, TableState};
+use super::state::Scope;
 use super::{FoldErrorKind, Graves, spell};
 use crate::{DatabaseForeignKey, Engine};
 

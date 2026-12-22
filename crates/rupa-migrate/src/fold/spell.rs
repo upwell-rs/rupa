@@ -8,7 +8,7 @@ use rupa_core::schema::{ColumnDef, ColumnType};
 use rupa_sql::RenderError;
 
 use super::names::Name;
-use super::state::{Form, TypeUse};
+use super::parts::{Form, TypeUse};
 use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
 
 /// `def`, which uses the type `uses`, as `engine` reports it once a plan

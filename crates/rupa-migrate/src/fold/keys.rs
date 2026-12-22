@@ -5,7 +5,8 @@ use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, Constraint, ConstraintKind};
 
 use super::names::{self, Name, Space};
-use super::state::{ConstraintState, Scope};
+use super::parts::ConstraintState;
+use super::state::Scope;
 use super::{FoldErrorKind, spell};
 use crate::Engine;
 

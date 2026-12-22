@@ -7,7 +7,7 @@
 //! have been changed, dropped or made too, and nothing about it is refused.
 
 use super::names::{Name, Space};
-use super::state::{ColumnState, Form, Made, TableState, TypeBody, TypeState, TypeUse};
+use super::parts::{ColumnState, Form, Made, TableState, TypeBody, TypeState, TypeUse};
 use super::{Context, FoldErrorKind, Mode};
 use crate::Engine;
 

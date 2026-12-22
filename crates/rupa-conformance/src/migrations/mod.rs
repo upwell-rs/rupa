@@ -143,12 +143,14 @@ macro_rules! all_cases {
                 case_an_enum_changes_with_its_columns_on_every_engine,
                 case_an_enum_is_known_however_the_target_got_there,
                 case_a_renamed_label_reverts_with_its_rows,
+                case_labels_keep_their_quotes_and_backslashes,
+            ],
+            enum_columns: [
                 case_an_enum_step_refuses_a_column_that_isnt_as_planned,
                 case_a_renamed_label_changes_the_default,
                 case_the_rest_of_a_mysql_enum_column_survives,
                 case_a_mysql_key_from_an_unknown_column_holds,
                 case_an_interrupted_rename_is_finished_by_the_next_apply,
-                case_labels_keep_their_quotes_and_backslashes,
             ],
             types: [
                 case_type_steps_create_and_change_types_on_postgres,

@@ -6,7 +6,7 @@ use rupa_core::ir::TableRef;
 use rupa_core::schema::ColumnDef;
 
 use super::names::{Name, Space};
-use super::state::ColumnState;
+use super::parts::ColumnState;
 use super::{Context, FoldErrorKind};
 use crate::Engine;
 

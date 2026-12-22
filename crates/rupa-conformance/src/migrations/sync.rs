@@ -64,6 +64,9 @@ mod constraints;
 mod control;
 #[path = "cases/decimal.rs"]
 mod decimal;
+/// How the columns of an enum change without enum types, or refuse to.
+#[path = "cases/enum_columns.rs"]
+mod enum_columns;
 #[path = "cases/enums.rs"]
 mod enums;
 #[path = "cases/exclusion.rs"]

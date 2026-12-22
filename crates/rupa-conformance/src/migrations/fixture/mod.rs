@@ -78,7 +78,7 @@ pub use portable_enums::{
     create_work_as_moved, drop_jobs_and_drafts, drop_work, move_jobs, rename_busy,
     rename_job_state, rename_late, restore_busy,
 };
-pub use scenarios::{SCENARIOS, Scenario};
+pub use scenarios::{Scenario, scenarios};
 pub use schema::{
     Author, Meta, Post, add_pinned, create_tables, create_tables_with_explicit_method,
     create_tables_with_gin_index, create_tables_with_text_index,

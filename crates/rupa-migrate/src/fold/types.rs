@@ -7,7 +7,8 @@ use rupa_core::custom::{CustomKind, CustomType};
 use rupa_core::schema::{ColumnDef, ColumnType, SchemaOp, TypeChange, TypeRef, ValuePosition};
 
 use super::names::{Name, Space};
-use super::state::{ColumnState, Form, LabelState, Made, Scope, TypeBody, TypeState, TypeUse};
+use super::parts::{ColumnState, Form, LabelState, Made, TypeBody, TypeState, TypeUse};
+use super::state::Scope;
 use super::{FoldErrorKind, Graves, SchemaObject};
 use crate::{DatabaseColumn, DatabaseColumnType, Engine};
 

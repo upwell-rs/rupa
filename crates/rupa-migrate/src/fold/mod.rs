@@ -13,6 +13,7 @@ mod graves;
 mod indexes;
 mod keys;
 mod names;
+mod parts;
 mod spell;
 mod state;
 mod step;

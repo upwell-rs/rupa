@@ -5,7 +5,7 @@
 use rupa_core::schema::{ColumnDef, SchemaOp, TypeChange, TypeRef, ValuePosition};
 
 use super::names::Name;
-use super::state::{ColumnState, Form, TypeBody};
+use super::parts::{ColumnState, Form, TypeBody};
 use super::{Context, FoldErrorKind, Mode, spell};
 use crate::enums::{EnumChange, EnumColumn, EnumColumnError};
 use crate::{Engine, ValidationError};

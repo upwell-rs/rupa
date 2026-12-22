@@ -11,8 +11,8 @@ use super::support::{dialect, engine, history, planned};
 use super::{Harness, Session, catalog, operate};
 use crate::migrations::fixture::read::describe;
 use crate::migrations::fixture::{
-    Plans, SCENARIOS, add_legacy_column, add_writer_column, create_writers, drop_writers,
-    fold_corpus,
+    Plans, add_legacy_column, add_writer_column, create_writers, drop_writers, fold_corpus,
+    scenarios,
 };
 
 /// The versions of the corpus, in order.
@@ -102,10 +102,7 @@ pub(super) fn case_folded_plans_read_as_the_database_after_every_migration<H: Ha
 pub(super) fn case_the_check_refuses_nothing_the_database_runs<H: Harness>(h: &mut H) {
     let dialect = dialect(h);
 
-    for scenario in SCENARIOS
-        .iter()
-        .filter(|scenario| scenario.dialects.contains(&dialect))
-    {
+    for scenario in scenarios().filter(|scenario| scenario.dialects.contains(&dialect)) {
         let entries: Vec<_> = scenario
             .plans
             .iter()

@@ -3,7 +3,7 @@
 use rupa_core::schema::ConstraintKind;
 
 use super::Context;
-use super::state::{TableState, TypeBody, TypeState};
+use super::parts::{TableState, TypeBody, TypeState};
 use crate::database::separate_uniques;
 use crate::{
     DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind, DatabaseUnique, Engine, Supplied,

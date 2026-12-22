@@ -6,7 +6,8 @@ use rupa_core::schema::{ColumnDef, ConstraintKind};
 use rupa_sql::RenderError;
 
 use super::names::{self, Name, Space};
-use super::state::{ColumnState, Form, Scope, TypeUse};
+use super::parts::{ColumnState, Form, TypeUse};
+use super::state::Scope;
 use super::tables::references;
 use super::{FoldErrorKind, spell};
 use crate::{DatabaseColumn, DatabaseIndexPart, Engine};

@@ -124,6 +124,10 @@ mod control {
 mod decimal {
     include!("cases/decimal.rs");
 }
+/// How the columns of an enum change without enum types, or refuse to.
+mod enum_columns {
+    include!("cases/enum_columns.rs");
+}
 mod enums {
     include!("cases/enums.rs");
 }

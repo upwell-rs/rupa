@@ -1,4 +1,7 @@
+use rupa_core::Value;
+
 use super::*;
+use crate::{EnumChange, EnumColumn, EnumColumnError};
 
 /// What MySQL 8.4 reports for a table with everything a column can carry.
 const CREATE: &str = r"CREATE TABLE `t` (
