@@ -20,6 +20,7 @@ mod lowering;
 mod members;
 /// A schema to read with `read_schema`.
 pub mod read;
+mod scenarios;
 mod schema;
 mod scripts;
 mod types;
@@ -70,6 +71,7 @@ pub use members::{
     Member, NewMember, create_members_with_unique_cast_display,
     create_members_with_unique_lower_nick,
 };
+pub use scenarios::{SCENARIOS, Scenario};
 pub use schema::{
     Author, Meta, Post, add_pinned, create_tables, create_tables_with_explicit_method,
     create_tables_with_gin_index, create_tables_with_text_index,

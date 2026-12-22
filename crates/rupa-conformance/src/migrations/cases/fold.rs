@@ -3,15 +3,16 @@ use std::error::Error as StdError;
 use std::fmt::Debug;
 
 use rupa::migrate::{
-    ApplyOptions, DatabaseColumnType, DatabaseSchema, DatabaseTypeKind, Error, Folder, Plan,
-    Planned, RunError, SchemaObject, ValidationError, Warning,
+    ApplyOptions, DatabaseColumnType, DatabaseIndexPart, DatabaseSchema, DatabaseTypeKind, Error,
+    Folder, Plan, Planned, RunError, SchemaObject, ValidationError, Warning,
 };
 
 use super::support::{dialect, engine, history, planned};
 use super::{Harness, Session, catalog, operate};
 use crate::migrations::fixture::read::describe;
 use crate::migrations::fixture::{
-    Plans, add_legacy_column, add_writer_column, create_writers, drop_writers, fold_corpus,
+    Plans, SCENARIOS, add_legacy_column, add_writer_column, create_writers, drop_writers,
+    fold_corpus,
 };
 
 /// The versions of the corpus, in order.
@@ -22,7 +23,9 @@ const VERSIONS: [&str; 11] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
 const DROPPED: &str = "migration 3, step 1: table `writers` was dropped by migration 2";
 
 /// `schema` as the comparison reads it: what each column is declared as,
-/// not the type rupa makes of that, and keys and indexes in name order.
+/// not the type rupa makes of that, keys and indexes in name order, and
+/// their expressions without the quotes and parentheses rupa and each
+/// engine write differently.
 fn compared(mut schema: DatabaseSchema) -> String {
     let columns = schema
         .tables
@@ -41,6 +44,16 @@ fn compared(mut schema: DatabaseSchema) -> String {
             .foreign_keys
             .sort_by(|a, b| (&a.name, &a.columns).cmp(&(&b.name, &b.columns)));
         table.indexes.sort_by(|a, b| a.name.cmp(&b.name));
+
+        for index in &mut table.indexes {
+            index.predicate = index.predicate.as_deref().map(bare);
+
+            for part in &mut index.parts {
+                if let DatabaseIndexPart::Expression(text) = part {
+                    *text = bare(text);
+                }
+            }
+        }
     }
 
     for ty in &mut schema.types {
@@ -52,6 +65,11 @@ fn compared(mut schema: DatabaseSchema) -> String {
     }
 
     describe(&schema)
+}
+
+/// `expression` without quotes and parentheses.
+fn bare(expression: &str) -> String {
+    expression.replace(['"', '(', ')'], "")
 }
 
 /// On every engine, the schema folded from a corpus of plans reads as the
@@ -75,6 +93,40 @@ pub(super) fn case_folded_plans_read_as_the_database_after_every_migration<H: Ha
             compared(read),
             "after migration {version}"
         );
+    }
+}
+
+/// Migrations the database runs pass the catalog check, whatever they drop,
+/// make again or name another way, and those that fold leave the schema the
+/// database then has.
+pub(super) fn case_the_check_refuses_nothing_the_database_runs<H: Harness>(h: &mut H) {
+    let dialect = dialect(h);
+
+    for scenario in SCENARIOS
+        .iter()
+        .filter(|scenario| scenario.dialects.contains(&dialect))
+    {
+        let entries: Vec<_> = scenario
+            .plans
+            .iter()
+            .zip(VERSIONS)
+            .map(|(plan, version)| Planned(Plans(planned::<H>(version), *plan)))
+            .collect();
+
+        h.reset();
+        wait!(h, h.connect().apply(&catalog(&entries)))
+            .unwrap_or_else(|error| panic!("{dialect:?}, {}: {error}", scenario.name));
+
+        if scenario.folds {
+            let read = wait!(h, super::read_schema(&mut h.connect())).expect("the schema is read");
+
+            assert_eq!(
+                compared(fold(h, scenario.plans)),
+                compared(read),
+                "{}",
+                scenario.name
+            );
+        }
     }
 }
 
@@ -142,7 +194,7 @@ pub(super) fn case_a_name_no_migration_creates_warns_and_is_sent<H: Harness>(h: 
         .warnings()
         .iter()
         .filter_map(|warning| match warning {
-            Warning::UnknownName { object, .. } => Some(object.clone()),
+            Warning::UnknownName { object, .. } => Some(object),
             _ => None,
         })
         .collect();
@@ -150,7 +202,7 @@ pub(super) fn case_a_name_no_migration_creates_warns_and_is_sent<H: Harness>(h: 
     assert_eq!(validated.exit(), Exit::Success, "{validated:?}");
     assert_eq!(
         unknown,
-        [SchemaObject::Table {
+        [&SchemaObject::Table {
             schema: None,
             name: "legacy".to_owned()
         }]
