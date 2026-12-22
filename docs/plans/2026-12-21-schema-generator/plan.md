@@ -1251,5 +1251,21 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - On MySQL and SQLite, checks, index conditions, generated columns, views and triggers that name a renamed label
   keep the old one, and the row update fires the table's triggers. Reverting an added label has no step, so on
   MySQL a later enum step finds one label too many. The guide says all of this.
-- The preview of a MySQL `MODIFY` ends in a comment for the rest of the definition, which only the server knows.
-- Size: about 1,071 code lines (rustloc).
+- A plan with a MySQL enum change is previewed as the new `Execution::Partial`: its `MODIFY` ends in `...` for the
+  rest of the definition, which only the server knows. Preview and apply build their statements in one function.
+
+Decided in the review:
+
+- A snapshot whose plan has only schema steps tells itself what it made. For any other, and for an adoption, the
+  migrations it covers are followed. One helper serves status, the run and the preview.
+- After a SQL step, a native step or an imperative migration the state is uncertain. An enum step that may miss a
+  column still runs, with the new `Warning::UnknownEnumColumns`, in `validate`, `plan`, `apply` and the reverts.
+- One miss stays silent, and the guide says so: a column made by SQL beside known columns of an enum that a plan
+  made. A warning would show on every enum step after any SQL step. T12 to T14 close it where they read the SQL;
+  asking a live MySQL server for more columns with the same labels goes to the issue of deferred findings.
+- `drop_type` lets go of the enum's sets too. Renaming a label to itself is refused by the check.
+- Two spellings of a type (`status`, `public.status`) mean the same one outside PostgreSQL when only one is known.
+- What the server reports and rupa can't read has its own errors: `EnumColumnError::Description`, `Definition`.
+- `Session::relabel` stays required, without a default, as a missing one would show only once a migration runs.
+- Commit 0df7a694 doesn't build `rupa-migrate` without a mode feature; ba482483, right after it, does.
+- Size: about 1,328 code lines (rustloc), kept as one pull request.
