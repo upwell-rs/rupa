@@ -15,8 +15,8 @@ pub use error::ValidationError;
 pub use identity::LoweringPanicked;
 
 #[cfg(any(feature = "sync", feature = "async"))]
-pub(crate) use render::{native, normalize};
-pub(crate) use render::{render, render_step};
+pub(crate) use render::native;
+pub(crate) use render::{normalize, render, render_step};
 
 use crate::{
     Engine, Metadata, MigrationInfo, MigrationKind, Plan, Policy, Reversal, Version, VersionScheme,
