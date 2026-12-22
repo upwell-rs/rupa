@@ -9,7 +9,7 @@ fn native() -> Plan {
 
 #[test]
 fn a_native_operation_runs_only_on_its_engine() {
-    let migrations = [Planned(Fixed(planless(), native))];
+    let migrations = [Planned(Fixture::new(planless(), native))];
     let catalog =
         Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
 

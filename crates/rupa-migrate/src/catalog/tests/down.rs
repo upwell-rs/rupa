@@ -1,26 +1,30 @@
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, ColumnType};
 
+use super::plans::planless;
 use super::*;
 
 const NOTES: TableRef = TableRef::new("notes");
 
-/// A planned migration with a down plan.
-struct Reversible(fn() -> Option<Plan>);
+/// A migration that creates `notes`, undone by nothing.
+fn created() -> Fixture {
+    Fixture::new(planless(), || {
+        Plan::new().sql("CREATE TABLE notes (id INTEGER)")
+    })
+}
 
-impl MigrationInfo for Reversible {
+/// The same migration, whose type says nothing of a down plan.
+struct Upward;
+
+impl MigrationInfo for Upward {
     fn info(&self) -> &'static Metadata {
         planless()
     }
 }
 
-impl PlannedMigration for Reversible {
+impl PlannedMigration for Upward {
     fn plan(&self) -> Plan {
-        Plan::new().sql("CREATE TABLE notes (id INTEGER)")
-    }
-
-    fn down(&self) -> Option<Plan> {
-        (self.0)()
+        created().plan()
     }
 }
 
@@ -37,27 +41,21 @@ impl MigrationInfo for Declared {
     }
 }
 
-fn planless() -> &'static Metadata {
-    Box::leak(Box::new(Metadata {
-        inputs: &[],
-        ..*metadata("1", "")
-    }))
-}
-
 #[test]
 fn a_down_body_extends_the_checksum_and_its_absence_keeps_it() {
-    let irreversible = digest(Planned(Reversible(|| None))).expect("irreversible");
-    let without_down = digest(Planned(Fixed(planless(), || {
-        Plan::new().sql("CREATE TABLE notes (id INTEGER)")
-    })))
-    .expect("plan only");
-    let dropped = digest(Planned(Reversible(|| {
-        Some(Plan::new().sql("DROP TABLE notes"))
-    })))
+    let irreversible = digest(created().planned()).expect("irreversible");
+    let without_down = digest(Planned(Upward)).expect("plan only");
+    let dropped = digest(
+        created()
+            .down(|| Plan::new().sql("DROP TABLE notes"))
+            .planned(),
+    )
     .expect("down plan");
-    let renamed = digest(Planned(Reversible(|| {
-        Some(Plan::new().rename_table(NOTES, "old_notes"))
-    })))
+    let renamed = digest(
+        created()
+            .down(|| Plan::new().rename_table(NOTES, "old_notes"))
+            .planned(),
+    )
     .expect("another down plan");
     let imperative = digest(Entry(metadata("1", "fn up() {}"))).expect("imperative");
     let declared = digest(Declared(metadata("1", "fn up() {}"))).expect("declared");
@@ -74,16 +72,16 @@ fn a_down_body_extends_the_checksum_and_its_absence_keeps_it() {
 #[test]
 fn an_empty_down_plan_is_rejected() {
     assert!(matches!(
-        digest(Planned(Reversible(|| Some(Plan::new())))),
+        digest(created().down(Plan::new).planned()),
         Err(ValidationError::EmptyPlan(version)) if version == "1"
     ));
 }
 
 #[test]
 fn down_plans_are_validated_for_the_session_dialect() {
-    let migrations = [Planned(Reversible(|| {
-        Some(Plan::new().add_column_to(NOTES, ColumnDef::new("slug", ColumnType::Text)))
-    }))];
+    let migrations = [created()
+        .down(|| Plan::new().add_column_to(NOTES, ColumnDef::new("slug", ColumnType::Text)))
+        .planned()];
     let catalog =
         Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
 

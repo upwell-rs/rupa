@@ -1,4 +1,5 @@
 use super::*;
+use crate::fixtures;
 
 /// Snapshot metadata at `version` with body `text`.
 fn snapshot(version: &'static str, text: &'static str) -> Entry {
@@ -6,29 +7,6 @@ fn snapshot(version: &'static str, text: &'static str) -> Entry {
         kind: MigrationKind::Snapshot,
         ..*metadata(version, text)
     })))
-}
-
-/// A planned snapshot at version 1 that declares a down plan.
-struct Undoable;
-
-impl MigrationInfo for Undoable {
-    fn info(&self) -> &'static Metadata {
-        Box::leak(Box::new(Metadata {
-            kind: MigrationKind::Snapshot,
-            inputs: &[],
-            ..*metadata("1", "")
-        }))
-    }
-}
-
-impl PlannedMigration for Undoable {
-    fn plan(&self) -> Plan {
-        Plan::new().sql("CREATE TABLE a (id INTEGER)")
-    }
-
-    fn down(&self) -> Option<Plan> {
-        Some(Plan::new().sql("DROP TABLE a"))
-    }
 }
 
 /// The checksums of the incrementals and the snapshot of `entries`, in
@@ -145,7 +123,13 @@ fn the_manifest_is_part_of_the_snapshot_checksum_only() {
 #[test]
 fn snapshots_must_cover_something_be_irreversible_and_unique_per_version() {
     let empty = [Entry(metadata("2", "b")), snapshot("1", "a")];
-    let reversible = [Planned(Undoable)];
+    let reversible = [
+        Fixture::new(fixtures::metadata("1", MigrationKind::Snapshot), || {
+            Plan::new().sql("CREATE TABLE a (id INTEGER)")
+        })
+        .down(|| Plan::new().sql("DROP TABLE a"))
+        .planned(),
+    ];
     let duplicate = [
         Entry(metadata("1", "a")),
         snapshot("1", "a"),

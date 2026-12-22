@@ -18,10 +18,11 @@ mod snapshots;
 mod type_steps;
 mod typed_tables;
 
+use rupa_sql::RenderError;
+
 use super::*;
-use crate::{
-    ArtifactInput, Metadata, MigrationInfo, MigrationKind, Planned, PlannedMigration, Policy,
-};
+use crate::fixtures::Fixture;
+use crate::{ArtifactInput, Planned, PlannedMigration, ScriptError};
 
 /// The dialect checksums are read for where the dialect does not matter.
 const DIALECT: DialectId = DialectId::Postgres;
@@ -31,21 +32,6 @@ struct Entry(&'static Metadata);
 impl MigrationInfo for Entry {
     fn info(&self) -> &'static Metadata {
         self.0
-    }
-}
-
-/// A planned migration whose plan comes from a function.
-struct Fixed(&'static Metadata, fn() -> Plan);
-
-impl MigrationInfo for Fixed {
-    fn info(&self) -> &'static Metadata {
-        self.0
-    }
-}
-
-impl PlannedMigration for Fixed {
-    fn plan(&self) -> Plan {
-        (self.1)()
     }
 }
 
@@ -150,13 +136,13 @@ fn checksum_rejects_ambiguous_inputs_and_does_not_hash_description() {
 #[test]
 fn planned_operation_order_and_adapter_selection_are_checksummed() {
     let info = metadata("1", "declared shared source");
-    let forward = digest(Planned(Fixed(info, || {
+    let forward = digest(Planned(Fixture::new(info, || {
         Plan::new().sql("SELECT 1").sql("SELECT 2")
     })));
-    let reverse = digest(Planned(Fixed(info, || {
+    let reverse = digest(Planned(Fixture::new(info, || {
         Plan::new().sql("SELECT 2").sql("SELECT 1")
     })));
-    let imperative = digest(Fixed(info, Plan::new));
+    let imperative = digest(Fixture::new(info, Plan::new));
 
     assert_ne!(
         forward.as_ref().expect("forward plan"),
@@ -188,8 +174,10 @@ fn checksum_separates_operation_records_from_input_records() {
         ..*base
     }));
 
-    let one = digest(Planned(Fixed(one_info, || Plan::new().sql("SELECT 1"))));
-    let two = digest(Planned(Fixed(two_info, || {
+    let one = digest(Planned(Fixture::new(one_info, || {
+        Plan::new().sql("SELECT 1")
+    })));
+    let two = digest(Planned(Fixture::new(two_info, || {
         Plan::new().sql("SELECT 1").sql("SELECT 2")
     })));
 

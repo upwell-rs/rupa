@@ -17,6 +17,8 @@ pub mod commands;
 mod coverage;
 mod database;
 mod error;
+#[cfg(test)]
+mod fixtures;
 mod fold;
 mod macros;
 mod model;
