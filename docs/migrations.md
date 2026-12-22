@@ -901,9 +901,9 @@ engine, in-memory included.
   behind reads and writes the sets without the new variant.
 - **Adding or renaming a label** of the enum with
   [`alter_type`](#changing-an-enum) keeps the values of its sets on every
-  engine: MySQL's columns take the new labels, and the stored bits of the
-  others stay, so give the variants discriminants before a label goes before
-  others.
+  engine: MySQL's columns take the new labels until the enum is dropped, and
+  the stored bits of the others stay, so give the variants discriminants
+  before a label goes before others.
 - **MySQL** keeps a label per position, so the column must list the labels
   in the enum's order. A label with a comma is refused with
   `SchemaError::EnumLabel`.
@@ -1390,7 +1390,9 @@ their checksums.
 
 MySQL and SQLite have no enum types, so rupa changes the columns of the enum
 instead. It knows them from the plans before the step: the ones this target
-ran, and the ones its snapshot or adoption stands for.
+ran, and the ones its snapshot or adoption stands for. Where a snapshot has a
+plan of schema steps alone, that plan tells what it made; otherwise the
+migrations it covers do.
 
 ```rust,ignore
 // 1: the enum, and a table of it
@@ -1431,12 +1433,23 @@ Rust enum has now.
   a scripted migration makes, renames or drops isn't known: one made there
   keeps its labels, and one renamed or dropped there is reported missing. Use
   `rename_column`, `drop_column` and the other steps for the columns of an
-  enum. To let go of a column that is gone, `drop_type` the enum and
-  `create_type` it again; both run nothing.
+  enum. On MySQL, `comment_column` on a column made elsewhere makes it known.
+- **`Warning::UnknownEnumColumns`** marks a step that may leave a column of
+  the enum as it was: the plans before it show none, though something rupa
+  can't read may have made one, or no step creates the enum. The step still
+  runs. The warning is in the same places as `NoCompositeTypes`. It can't
+  tell of a column made elsewhere if a plan creates the enum and other
+  columns of it: change that one in a `sql` or `native` step of your own.
 - **`drop_type` is refused while a column uses the enum**, on every engine and
-  before the target is acquired. A set isn't a use of it, as on PostgreSQL.
-- **Name the type one way.** `order_status` and `public.order_status` are two
-  names to rupa on MySQL and SQLite unless only one of them occurs.
+  before the target is acquired. A set isn't a use of it, as on PostgreSQL:
+  dropping the enum lets go of its sets, which keep their labels from then on.
+  To let go of any column that is gone, `drop_type` the enum and `create_type`
+  it again; both run nothing.
+- **Name the type one way.** `order_status` and `public.order_status` are the
+  same enum to rupa on MySQL and SQLite if only one of them occurs before.
+  Once both do they are two, and a step on one warns if it may miss a column
+  of the other.
+- **A label can't be renamed to itself**, as on PostgreSQL.
 - **The label in other places stays**: a check, an index condition, a
   generated column, a view or a trigger that names the old label keeps it on
   MySQL and SQLite. The update of the rows runs the table's triggers.
@@ -1463,14 +1476,20 @@ step: any other step in it, another change of the enum included, would run
 again over what it already did, so on MySQL give each change of an enum a
 migration of its own. On SQLite the whole migration rolls back.
 
-`plan` shows the statements. On MySQL each `MODIFY COLUMN` ends in
-`/* and the rest of its definition */`, which only the server knows. The
-checksum has the step, not the statements, so editing an earlier migration
-doesn't change it.
+`plan` shows the statements. On MySQL they are an `Execution::Partial`, whose
+`MODIFY COLUMN` ends in `...`: the rest of the column's definition, which only
+the server knows. They are there to read, and the server refuses one that is
+copied. The checksum has the step, not the statements, so editing an earlier
+migration doesn't change it.
 
-> **Upgrading sessions.** `Session` has a new required method, `relabel`,
-> which changes the columns of an enum. A session of your own forwards it like
-> the others.
+> **Upgrading.** `Session` has a new required method, `relabel`, which changes
+> the columns of an enum; a session of your own forwards it like the others.
+> `SchemaError::EnumTypeStep` is gone, since no engine refuses `AddValue` and
+> `RenameValue` any more. `Execution::Static` still holds exactly what apply
+> sends, so a plan that changes an enum on MySQL is an `Execution::Partial`
+> instead (`"kind": "partial"` in the CLI's JSON): match it where you show or
+> store the scripts of a plan. `Warning` has the new variant
+> `UnknownEnumColumns` (`"unknown-enum-columns"`).
 
 ### Extending column types
 
@@ -1840,8 +1859,10 @@ blockers, since they may be in progress.
 `plan` returns the status and one `Step` per entry `apply` would run, in
 order, a selected snapshot first (`plan_with` takes the same `ApplyOptions`
 as `apply_with`), and in `covered` what that snapshot covers. A step holds
-the entry's version, checksum, kind and policy, and its `Execution`. A planned body is `Static`, with its exact scripts rendered
-for the session's dialect. A Rust body is `Opaque` until it runs.
+the entry's version, checksum, kind and policy, and its `Execution`. A
+planned body is `Static`, with its exact scripts rendered for the session's
+dialect, or `Partial` if it [changes an enum](#changing-an-enum) on MySQL. A
+Rust body is `Opaque` until it runs.
 
 The engines read inside a snapshot the server refuses to write through
 (`READ ONLY` on PostgreSQL and MySQL; a deferred read transaction on SQLite).
