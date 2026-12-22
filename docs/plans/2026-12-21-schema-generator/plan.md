@@ -1226,3 +1226,8 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   by constraint name on PostgreSQL is not folded; an enum rename does not reach index expression text;
   re-applying after a revert is not checked; the check's time grows with the square of the migration count.
 - Size after the round: 2,715 code lines (rustloc). The owner chose again to keep T10 as one PR (Q14).
+- Second fix round: a step on a column or type a SQL step made still updates the keys, indexes and columns that
+  name it, and what goes along with a drop is recorded as dropped only if it was certainly part of it. When
+  checking, a name the engine chose is never certain, since a relation no migration made may have pushed it to
+  another; a clash with such a name is left to the database. `PlanSource` is ordered. The conformance case holds
+  33 scenarios. Size: 2,734 code lines (rustloc).
