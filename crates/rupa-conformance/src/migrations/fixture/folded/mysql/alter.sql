@@ -1,0 +1,60 @@
+CREATE TABLE teams (id INT PRIMARY KEY, name VARCHAR(20) COMMENT 'short');
+CREATE TABLE items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(40) NOT NULL DEFAULT 'x' COMMENT 'the name',
+    state ENUM('new', 'old') NOT NULL DEFAULT 'new',
+    note TEXT,
+    size INT NOT NULL,
+    KEY by_name (name),
+    KEY by_start (name(10), size)
+);
+
+-- next
+ALTER TABLE items
+    ADD COLUMN team_id INT COMMENT 'which team' AFTER id,
+    ADD first_ INT FIRST,
+    ADD (last_a INT, last_b INT UNIQUE, KEY (last_a, last_b)),
+    ADD COLUMN price DECIMAL(8,2) NOT NULL DEFAULT 0 AFTER name,
+    ADD CONSTRAINT items_team FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE SET NULL,
+    ADD INDEX (size DESC);
+ALTER TABLE items MODIFY name VARCHAR(60);
+ALTER TABLE items MODIFY COLUMN state ENUM('new', 'old', 'gone') NOT NULL DEFAULT 'new' AFTER size;
+ALTER TABLE items CHANGE note remark MEDIUMTEXT COMMENT 'longer' FIRST;
+ALTER TABLE items CHANGE COLUMN size size BIGINT;
+
+-- next
+ALTER TABLE items MODIFY id BIGINT;
+ALTER TABLE items RENAME COLUMN last_a TO last_c, RENAME INDEX last_a TO lasts, DROP COLUMN last_b;
+ALTER TABLE items ALTER price DROP DEFAULT, ALTER COLUMN name SET DEFAULT 'y', ALTER size SET DEFAULT (1 + 1);
+ALTER TABLE items COMMENT 'Things', ALGORITHM=INPLACE, LOCK=NONE;
+ALTER TABLE items MODIFY name VARCHAR(10) NOT NULL;
+ALTER TABLE items DROP COLUMN size, DROP first_;
+
+-- next
+CREATE TABLE swapped (a INT COMMENT 'was a', b VARCHAR(9) COMMENT 'was b', c INT, KEY (a), KEY both_ (a, b));
+ALTER TABLE swapped CHANGE a b INT COMMENT 'was a', CHANGE b a VARCHAR(9) COMMENT 'was b';
+ALTER TABLE swapped RENAME INDEX a TO b, RENAME INDEX both_ TO a;
+ALTER TABLE swapped RENAME INDEX a TO b, RENAME INDEX b TO a;
+ALTER TABLE swapped RENAME COLUMN a TO b, RENAME COLUMN b TO c, RENAME COLUMN c TO a;
+ALTER TABLE swapped DROP COLUMN a, ADD COLUMN a DATE AFTER c, ADD COLUMN d INT AFTER a, MODIFY b INT AFTER d;
+ALTER TABLE swapped ADD COLUMN e INT, ADD COLUMN f INT FIRST, MODIFY d INT FIRST, ADD g INT AFTER d;
+ALTER TABLE swapped RENAME TO swaps;
+ALTER TABLE swaps RENAME AS swapped, ADD PRIMARY KEY (f), COMMENT='x';
+ALTER TABLE swapped DROP PRIMARY KEY, RENAME swaps, ENGINE = InnoDB;
+
+-- next
+RENAME TABLE swaps TO aside_, teams TO swaps, aside_ TO teams;
+RENAME TABLE teams TO squads;
+CREATE INDEX plain ON squads (e, f);
+CREATE UNIQUE INDEX once USING BTREE ON squads (d DESC, f) ALGORITHM=INPLACE LOCK=NONE;
+DROP INDEX plain ON squads;
+ALTER TABLE squads ALTER INDEX once INVISIBLE, FORCE;
+ALTER TABLE squads ADD PRIMARY KEY (g, f);
+
+-- next
+ALTER TABLE squads DROP COLUMN g;
+ALTER TABLE items DROP FOREIGN KEY items_team;
+ALTER TABLE items DROP INDEX items_team, DROP KEY by_name;
+ALTER TABLE items MODIFY state VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NULL;
+ALTER TABLE squads CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+ALTER TABLE items ADD UNIQUE (name), ADD UNIQUE INDEX (name), ADD CONSTRAINT named UNIQUE (name, team_id);

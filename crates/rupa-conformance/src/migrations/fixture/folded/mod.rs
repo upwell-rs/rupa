@@ -17,6 +17,16 @@ const POSTGRES: [(&str, &str); 7] = [
     ("expressions", include_str!("postgres/expressions.sql")),
 ];
 
+/// The files for MySQL, as those for PostgreSQL.
+const MYSQL: [(&str, &str); 6] = [
+    ("tables", include_str!("mysql/tables.sql")),
+    ("alter", include_str!("mysql/alter.sql")),
+    ("keys", include_str!("mysql/keys.sql")),
+    ("programs", include_str!("mysql/programs.sql")),
+    ("tools", include_str!("mysql/tools.sql")),
+    ("mixed", include_str!("mysql/mixed.sql")),
+];
+
 /// A migration whose plan is one script; wrap it in `Planned`.
 #[derive(Debug, Clone, Copy)]
 pub struct SqlPlan(pub &'static Metadata, pub &'static str);
@@ -38,6 +48,7 @@ impl PlannedMigration for SqlPlan {
 pub fn folded_scripts(dialect: DialectId) -> Vec<(&'static str, Vec<&'static str>)> {
     let files: &[_] = match dialect {
         DialectId::Postgres => &POSTGRES,
+        DialectId::MySql => &MYSQL,
         _ => &[],
     };
 
