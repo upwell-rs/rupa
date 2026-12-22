@@ -61,6 +61,9 @@ pub(super) fn type_code(ty: SqlType) -> Result<u8, CursorError> {
         SqlType::Decimal => 14,
         SqlType::Json => return Err(CursorError::JsonKey),
         SqlType::Custom(ty) if ty.is_composite() => return Err(CursorError::CompositeKey),
+        SqlType::Custom(ty) if ty.is_array() || ty.is_set() => {
+            return Err(CursorError::CollectionKey);
+        }
         SqlType::Custom(_) => return Err(CursorError::EnumKey),
     })
 }
@@ -158,6 +161,7 @@ fn write_value(out: &mut Vec<u8>, value: &Value) -> Result<(), CursorError> {
         Value::Json(_) => return Err(CursorError::JsonKey),
         Value::Enum(_) => return Err(CursorError::EnumKey),
         Value::Composite(_) => return Err(CursorError::CompositeKey),
+        Value::Array(_) | Value::Set(_) => return Err(CursorError::CollectionKey),
     }
 
     Ok(())

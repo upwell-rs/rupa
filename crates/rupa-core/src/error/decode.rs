@@ -6,7 +6,7 @@ use std::fmt;
 
 use super::Shared;
 use crate::binary::BytesTooLong;
-use crate::custom::{CustomType, UnknownLabel};
+use crate::custom::{CustomType, UnknownBit, UnknownLabel};
 #[cfg(feature = "decimal")]
 use crate::decimal::DecimalError;
 use crate::value::{SqlType, Value};
@@ -71,6 +71,9 @@ pub enum DecodeReason {
     /// have.
     #[error("{0}")]
     UnknownLabel(#[source] UnknownLabel),
+    /// A bit of a set that the field's enum has no variant for.
+    #[error("{0}")]
+    UnknownBit(#[source] UnknownBit),
     /// A value of a composite type with fewer fields than the Rust type
     /// decodes.
     #[error(
@@ -81,6 +84,13 @@ pub enum DecodeReason {
         /// The composite type; [`CustomType::composite_name`] names it. A
         /// reference, so every error that can carry this one stays small.
         ty: &'static CustomType,
+    },
+    /// An element of an array is `NULL`, and the field's elements are not
+    /// `Option`s: the field is a `Vec<T>`, not a `Vec<Option<T>>`.
+    #[error("element {index} of the array is NULL; read it into a `Vec<Option<T>>`")]
+    NullElement {
+        /// The element's position, counted from 0.
+        index: usize,
     },
     /// A JSON document that does not deserialize into the field's type.
     #[error("{0}")]
@@ -162,6 +172,12 @@ impl From<TooLong> for DecodeError {
 impl From<BytesTooLong> for DecodeError {
     fn from(error: BytesTooLong) -> Self {
         Self::from(DecodeReason::BytesTooLong(error))
+    }
+}
+
+impl From<UnknownBit> for DecodeError {
+    fn from(error: UnknownBit) -> Self {
+        Self::from(DecodeReason::UnknownBit(error))
     }
 }
 

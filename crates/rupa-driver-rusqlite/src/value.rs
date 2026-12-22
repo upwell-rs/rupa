@@ -69,6 +69,7 @@ fn bind(value: &Value) -> rusqlite::Result<ToSqlOutput<'_>> {
         Value::F64(n) => owned(SqlValue::Real(*n)),
         Value::Text(s) => Ok(text(s)),
         Value::Enum(label) => Ok(text(label.as_str())),
+        Value::Set(set) => owned(SqlValue::Integer(set.bits().cast_signed())),
         Value::Bytes(b) => Ok(ToSqlOutput::Borrowed(ValueRef::Blob(b))),
         #[cfg(feature = "uuid")]
         Value::Uuid(u) => owned(SqlValue::Text(u.hyphenated().to_string())),
@@ -127,6 +128,7 @@ pub(crate) fn from_sql(v: ValueRef<'_>, want: SqlType, index: usize) -> Result<V
         (SqlType::Text, ValueRef::Integer(n)) => Value::Text(n.to_string()),
         (SqlType::Text, ValueRef::Real(f)) => Value::Text(f.to_string()),
         (SqlType::Custom(ty), ValueRef::Text(s)) => ty.read_text(text(s)?),
+        (SqlType::Custom(ty), ValueRef::Integer(n)) if ty.is_set() => Value::I64(n),
         (SqlType::Bytes, ValueRef::Blob(b)) => Value::Bytes(b.to_vec().into()),
         #[cfg(feature = "uuid")]
         (SqlType::Uuid, ValueRef::Text(s)) => {

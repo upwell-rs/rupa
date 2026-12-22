@@ -85,7 +85,7 @@ fn write(
 }
 
 /// Writes `value` as a value of `field`'s type.
-fn write_field(
+pub(in crate::postgres) fn write_field(
     value: &Value,
     field: &Field,
     composites: &Composites,

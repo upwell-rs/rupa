@@ -123,6 +123,14 @@ impl Encoder<'_> {
                     self.ty(field.column_type);
                 }
             }
+            CustomKind::Array { column, .. } => {
+                self.str("array");
+                self.ty(column);
+            }
+            CustomKind::Set { of } => {
+                self.str("set");
+                self.custom(of);
+            }
             other => {
                 self.str("other");
                 self.str(&format!("{other:?}"));

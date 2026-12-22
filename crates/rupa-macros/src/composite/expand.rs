@@ -85,6 +85,9 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         }
 
         #[automatically_derived]
+        impl #ms::ArrayElement for #ident {}
+
+        #[automatically_derived]
         impl #ms::ScalarColumn for #ident {
             type Base = Self;
             const SQL_TYPE: #ms::SqlType = #ms::SqlType::Custom(<Self as #ms::Composite>::TYPE);

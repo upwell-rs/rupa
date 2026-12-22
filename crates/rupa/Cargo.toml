@@ -64,6 +64,10 @@ decimal = [
     "rupa-driver-sqlx?/decimal",
     "rupa-driver-memory?/decimal",
 ]
+# Set columns: `enumset::EnumSet` of an enum that derives `EnumValue` and
+# `EnumSetType`. The application depends on `enumset` itself, whose derive
+# doesn't work through a re-export.
+enumset = ["rupa-core/enumset"]
 
 # Sync execution: the `sync` executors, transactions and pools, and sync
 # migrations (`rupa::migrate::sync`). Sync-only drivers enable it; neither

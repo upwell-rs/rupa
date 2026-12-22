@@ -95,9 +95,24 @@ pub enum RowError {
         #[source]
         source: Box<FieldMismatch>,
     },
+    /// The column is an array of more than one dimension, which no `Vec`
+    /// holds: an array column is a `Vec` of its elements.
+    #[error("column {index}: an array of {dimensions} dimensions is read only with one")]
+    Dimensions {
+        /// The column.
+        index: usize,
+        /// The array's dimensions.
+        dimensions: u32,
+    },
 }
 
 impl RowError {
+    /// Column `index` holds an array of `dimensions` dimensions, more than
+    /// one.
+    pub fn dimensions(index: usize, dimensions: u32) -> Self {
+        RowError::Dimensions { index, dimensions }
+    }
+
     /// Column `index` holds `found`, which is never read as `want`.
     pub fn mismatch(index: usize, want: SqlType, found: impl Into<Cow<'static, str>>) -> Self {
         RowError::Mismatch {

@@ -63,6 +63,7 @@ impl Backend for sqlx::MySql {
             Value::F64(v) => args.add(*v),
             Value::Text(v) => args.add(v.as_str()),
             Value::Enum(v) => args.add(v.as_str()),
+            Value::Set(v) => args.add(v.labels()),
             Value::Bytes(v) => args.add(&v[..]),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(v.hyphenated().to_string()),

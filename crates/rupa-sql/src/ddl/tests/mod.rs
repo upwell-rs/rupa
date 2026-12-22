@@ -16,6 +16,7 @@ mod bounded_bytes;
 mod casts;
 mod check_restrictions;
 mod classes;
+mod collections;
 mod comments;
 mod composites;
 mod constraints;

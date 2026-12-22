@@ -9,7 +9,24 @@ use rupa_core::ir::{IsolationLevel, TxAccess, TxStatement};
 
 pub(crate) struct Postgres;
 
-fn cast_type(ty: SqlType) -> Result<&'static str, RenderError> {
+/// Writes the type `ty` is cast to: `elem[]` for an array of `elem`.
+fn cast_type(ty: SqlType, out: &mut String) -> Result<(), RenderError> {
+    if let SqlType::Custom(custom) = ty
+        && let Some(element) = custom.element()
+    {
+        cast_type(element, out)?;
+        out.push_str("[]");
+
+        return Ok(());
+    }
+
+    out.push_str(scalar_cast_type(ty)?);
+
+    Ok(())
+}
+
+/// The type `ty` is cast to, when it is no array.
+fn scalar_cast_type(ty: SqlType) -> Result<&'static str, RenderError> {
     Ok(match ty {
         SqlType::Bool => "boolean",
         SqlType::I16 => "smallint",
@@ -49,7 +66,12 @@ impl Syntax for Postgres {
     }
 
     fn cast(&self, inner: &str, ty: SqlType) -> Result<String, RenderError> {
-        Ok(format!("CAST({inner} AS {})", cast_type(ty)?))
+        let mut out = format!("CAST({inner} AS ");
+
+        cast_type(ty, &mut out)?;
+        out.push(')');
+
+        Ok(out)
     }
 
     /// `CAST(x AS varchar(N))`: an explicit cast cuts longer text silently.

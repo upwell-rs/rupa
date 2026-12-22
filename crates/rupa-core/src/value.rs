@@ -9,7 +9,7 @@ mod json;
 use bytes::Bytes;
 
 use crate::column::StorageKind;
-use crate::custom::{CompositeValue, CustomType, EnumLabel};
+use crate::custom::{ArrayValue, CompositeValue, CustomType, EnumLabel, LabelSet};
 use crate::error::DecodeError;
 use crate::schema::ColumnType;
 
@@ -150,6 +150,10 @@ pub enum Value {
     Enum(EnumLabel),
     /// A value of a composite column: one value per field.
     Composite(CompositeValue),
+    /// A value of an array column: one value per element.
+    Array(ArrayValue),
+    /// A value of a set column: the enum labels it holds.
+    Set(LabelSet),
 }
 
 impl Value {
@@ -191,15 +195,20 @@ impl Value {
             Value::Decimal(_) => SqlType::Decimal,
             Value::Enum(label) => SqlType::Custom(label.ty()),
             Value::Composite(composite) => SqlType::Custom(composite.ty()),
+            Value::Array(array) => SqlType::Custom(array.ty()),
+            Value::Set(set) => SqlType::Custom(set.ty()),
         }
     }
 
     /// The type of one's own this value is of: an enum's for a label, a
-    /// composite's for a composite value. Not for a `NULL`.
+    /// composite's for a composite value, an array's for an array, a set's
+    /// for a set. Not for a `NULL`.
     pub fn custom_type(&self) -> Option<&'static CustomType> {
         match self {
             Value::Enum(label) => Some(label.ty()),
             Value::Composite(composite) => Some(composite.ty()),
+            Value::Array(array) => Some(array.ty()),
+            Value::Set(set) => Some(set.ty()),
             _ => None,
         }
     }
@@ -221,6 +230,7 @@ impl Value {
     note = "to store it as a JSON document, make the type `Json<{Self}>`, or mark the entity's field `#[column(json)]`",
     note = "to store an enum without data as its label, derive `EnumValue` for it",
     note = "to store a struct as a PostgreSQL composite type, derive `Composite` for it",
+    note = "a `Vec` is a PostgreSQL array column when its element is an `ArrayElement`",
     note = "to store it as a value of its own, implement `ScalarColumn` for it"
 )]
 pub trait ScalarColumn: Sized + 'static {

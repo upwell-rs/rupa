@@ -43,6 +43,8 @@ uuid = { version = "1", features = ["serde"] }
 # Exact decimals (`Decimal<P, S>`, the `decimal` feature). Drivers enable
 # their own codec features on top of this.
 rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
+# Set columns (`EnumSet<E>`, the `enumset` feature).
+enumset = "1"
 trybuild = "1"
 insta = "1"
 pollster = "1"

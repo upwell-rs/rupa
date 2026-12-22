@@ -8,8 +8,10 @@ use postgres_types::{FromSql, Type, WrongType};
 use rupa_core::custom::FieldMismatch;
 use rupa_core::{RowError, SqlType, Value};
 
+use crate::array::{self, ArrayBytes, MalformedArray};
 use crate::composite::{self, Malformed, Record};
 use crate::custom::{LabelText, base_type};
+use crate::set::{self, Bits};
 
 /// A boxed error of `postgres-types`.
 pub(crate) type BoxError = Box<dyn StdError + Sync + Send>;
@@ -40,6 +42,10 @@ pub enum ReadError {
     },
     /// The server sent a composite value that is not one of its type's.
     Malformed(Malformed),
+    /// The array has more than one dimension, which no `Vec` holds.
+    Dimensions(u32),
+    /// The server sent an array value that is not one of its type's.
+    MalformedArray(MalformedArray),
     /// `postgres-types` could not read the value.
     Library(BoxError),
 }
@@ -52,6 +58,7 @@ impl ReadError {
             Ok(fields) => RowError::fields(index, fields),
             Err(ReadError::Mismatch(found)) => RowError::mismatch(index, want, found),
             Err(ReadError::OutOfRange(value)) => RowError::out_of_range(index, want, value),
+            Err(ReadError::Dimensions(dimensions)) => RowError::dimensions(index, dimensions),
             #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
             Err(ReadError::NotEnabled(ty)) => RowError::not_enabled(ty),
             Err(other) => RowError::read(index, want, other),
@@ -94,6 +101,8 @@ impl fmt::Display for ReadError {
             ReadError::Fields(fields) => fields.fmt(f),
             ReadError::Field { name, .. } => write!(f, "cannot read the field `{name}`"),
             ReadError::Malformed(malformed) => malformed.fmt(f),
+            ReadError::Dimensions(n) => write!(f, "an array of {n} dimensions"),
+            ReadError::MalformedArray(malformed) => malformed.fmt(f),
             ReadError::Library(e) => e.fmt(f),
         }
     }
@@ -188,6 +197,14 @@ pub(crate) fn decode(ty: &Type, raw: Option<&[u8]>, want: SqlType) -> Result<Val
         SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
         SqlType::Custom(custom) if custom.is_composite() => match get!(Record<'_>) {
             Some(record) => composite::read(custom, ty, record)?,
+            None => null,
+        },
+        SqlType::Custom(custom) if custom.is_array() => match get!(ArrayBytes<'_>) {
+            Some(array) => array::read(custom, ty, array)?,
+            None => null,
+        },
+        SqlType::Custom(custom) if custom.is_set() => match get!(Bits<'_>) {
+            Some(bits) => Value::I64(set::read(bits, ty)?.cast_signed()),
             None => null,
         },
         SqlType::Custom(custom) => {

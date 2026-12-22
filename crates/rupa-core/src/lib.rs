@@ -114,7 +114,8 @@ pub mod __macro_support {
         SourceColumn, SourceKeys, cursor_unique, fixed_width, unique_order,
     };
     pub use crate::custom::{
-        Composite, CompositeField, CompositeValue, CustomType, EnumLabel, EnumValue, TypeName,
+        ArrayElement, Composite, CompositeField, CompositeValue, CustomType, EnumLabel, EnumValue,
+        TypeName,
     };
     pub use crate::dialect::{
         Capability, CapabilityMarker, Dialect, DslAvailable, DynDialect, Supports, caps,
@@ -195,8 +196,8 @@ pub use connection::PortalConnection;
 pub use connection::{Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd};
 pub use cursor::{Cursor, CursorError, CursorPage};
 pub use custom::{
-    Composite, CompositeField, CompositeValue, CustomKind, CustomType, EnumLabel, EnumValue,
-    FieldMismatch, TypeName, UnknownLabel,
+    ArrayElement, ArrayValue, Composite, CompositeField, CompositeValue, CustomKind, CustomType,
+    EnumLabel, EnumValue, FieldMismatch, LabelSet, TypeName, UnknownBit, UnknownLabel,
 };
 #[cfg(feature = "decimal")]
 pub use decimal::{Decimal, DecimalError};
@@ -215,6 +216,7 @@ pub use exec::Awaited;
 pub use exec::{Buffered, Engine, ExecError, Execute, Outcome, Pending, Step, Streamed};
 #[cfg(feature = "sync")]
 pub use exec::{Immediate, now};
+pub use expr::collection::{ArrayColumn, Collection, CollectionOps};
 pub use expr::{
     CastTarget, Expr, ExprOps, InList, IntoCondition, IntoExpr, IntoOperand, JsonPath, bind, json,
 };
@@ -254,9 +256,9 @@ pub use varchar::{TooLong, VarChar};
 pub mod prelude {
     pub use crate::exec::Execute as _;
     pub use crate::{
-        Column, Composite, Cursor, CursorPage, Entity, EnumValue, Expr, ExprOps, Filter, FromRow,
-        Insertable, IntoExpr, Json, JsonKind, Model, Page, Paged, Query, Relation, Scalar,
-        Updatable, Upserted, avg, bind, count, count_all, count_distinct, delete, excluded, exists,
-        get, insert, max, min, not_exists, raw, scalar, select, sum, update,
+        CollectionOps, Column, Composite, Cursor, CursorPage, Entity, EnumValue, Expr, ExprOps,
+        Filter, FromRow, Insertable, IntoExpr, Json, JsonKind, Model, Page, Paged, Query, Relation,
+        Scalar, Updatable, Upserted, avg, bind, count, count_all, count_distinct, delete, excluded,
+        exists, get, insert, max, min, not_exists, raw, scalar, select, sum, update,
     };
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rupa_core::custom::{CompositeValue, CustomType, FieldMismatch};
 use rupa_core::{SqlType, Value};
 use sqlx::postgres::types::{Oid, PgRecordDecoder};
-use sqlx::postgres::{PgTypeInfo, PgTypeKind, PgValueFormat, PgValueRef};
+use sqlx::postgres::{PgHasArrayType, PgTypeInfo, PgTypeKind, PgValueFormat, PgValueRef};
 use sqlx::{Decode, Postgres, Type, TypeInfo as _, ValueRef as _};
 
 use super::oid;
@@ -66,6 +66,17 @@ impl Decode<'_, Postgres> for Decoded {
         }
 
         scalar(value, base).map(Decoded::Value)
+    }
+}
+
+/// An array of values read by their types: one of any element type.
+impl PgHasArrayType for Decoded {
+    fn array_type_info() -> PgTypeInfo {
+        PgTypeInfo::with_name("anyarray")
+    }
+
+    fn array_compatible(ty: &PgTypeInfo) -> bool {
+        matches!(ty.kind(), PgTypeKind::Array(_))
     }
 }
 
@@ -248,9 +259,12 @@ pub(in crate::postgres) fn convert(
     Ok(Value::Composite(CompositeValue::new(ty, values)))
 }
 
-/// A field's `decoded` value as `want`: an integer narrowed when it fits, a
-/// `real` widened, an enum's label found among its type's.
-fn field_value(decoded: Decoded, want: SqlType) -> Result<Value, ConvertError> {
+/// A field's or an element's `decoded` value as `want`: an integer narrowed
+/// when it fits, a `real` widened, an enum's label found among its type's.
+pub(in crate::postgres) fn field_value(
+    decoded: Decoded,
+    want: SqlType,
+) -> Result<Value, ConvertError> {
     let value = match decoded {
         Decoded::Value(value) => value,
         record @ Decoded::Record { .. } => match want {

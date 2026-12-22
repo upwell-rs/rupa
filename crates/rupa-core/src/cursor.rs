@@ -235,6 +235,10 @@ pub enum CursorError {
     /// A sort key is a composite column, which only PostgreSQL orders.
     #[error("a composite column cannot be a cursor's sort key; only PostgreSQL orders one")]
     CompositeKey,
+    /// A sort key is an array or a set column, which have no order every
+    /// backend shares.
+    #[error("an array or a set column cannot be a cursor's sort key")]
+    CollectionKey,
     /// The sort keys do not fix a unique key of every source (by holding
     /// it, or through a join condition) or, over groups, every grouping
     /// key, so a page boundary could fall between two rows that tie.
