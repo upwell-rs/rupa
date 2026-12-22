@@ -1,3 +1,5 @@
+//! Tests of splitting scripts into tokens and statements.
+
 mod mysql;
 mod postgres;
 mod roundtrip;

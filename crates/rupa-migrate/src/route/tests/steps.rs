@@ -164,13 +164,25 @@ fn a_script_leaves_the_columns_of_an_enum_in_doubt() {
 #[test]
 fn ending_a_body_lets_its_next_statements_be_read() {
     let mut route = Route(Some(Context::new(Engine::Postgres, Mode::Check)));
-    let opaque = |route: &Route| route.0.as_ref().expect("it follows").is_opaque();
+    let tables = |route: &Route| -> Vec<String> {
+        let context = route.0.clone().expect("it follows");
+
+        context
+            .finish()
+            .tables
+            .into_iter()
+            .map(|table| table.name)
+            .collect()
+    };
+    let create = "CREATE TABLE t (id int)";
 
     route.script("SET LOCAL search_path = app");
+    route.script(create);
 
-    assert!(opaque(&route));
+    assert_eq!(tables(&route), Vec::<String>::new());
 
     route.end();
+    route.script(create);
 
-    assert!(!opaque(&route));
+    assert_eq!(tables(&route), ["t"]);
 }

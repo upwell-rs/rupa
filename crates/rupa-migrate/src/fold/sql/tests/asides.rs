@@ -1,7 +1,7 @@
 //! Views, sequences, temporary relations and their indexes: they take part in
 //! statements on tables, and leave the schema as it is.
 
-use super::{fold, folded, refusal, table};
+use super::{columns, fold, folded, refusal, table};
 use crate::{DatabaseSchema, Engine, FoldError, FoldErrorKind, Folder, Plan};
 
 /// The names of the indexes of table `name`.
@@ -10,15 +10,6 @@ fn indexes<'s>(schema: &'s DatabaseSchema, name: &str) -> Vec<&'s str> {
         .indexes
         .iter()
         .map(|index| index.name.as_str())
-        .collect()
-}
-
-/// The names of the columns of table `name`.
-fn columns<'s>(schema: &'s DatabaseSchema, name: &str) -> Vec<&'s str> {
-    table(schema, name)
-        .columns
-        .iter()
-        .map(|column| column.name.as_str())
         .collect()
 }
 

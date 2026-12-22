@@ -1,17 +1,8 @@
 //! What a dropped or renamed column does to the expressions of its table, and
 //! comments inside them.
 
-use super::{folded, refusal, table};
+use super::{columns, folded, refusal, table};
 use crate::DatabaseIndexPart;
-
-/// The names of the columns `script` leaves in table `t`.
-fn columns(script: &str) -> Vec<String> {
-    table(&folded(script), "t")
-        .columns
-        .iter()
-        .map(|column| column.name.clone())
-        .collect()
-}
 
 #[test]
 fn a_dropped_column_takes_only_the_columns_computed_from_it() {
@@ -26,25 +17,24 @@ fn a_dropped_column_takes_only_the_columns_computed_from_it() {
     ];
 
     for (column, computed, stays) in cases {
-        let left = columns(&format!(
+        let schema = folded(&format!(
             "CREATE TABLE t (\"{column}\" int, late text GENERATED ALWAYS AS ({computed}) STORED);
              ALTER TABLE t DROP COLUMN \"{column}\" CASCADE;"
         ));
 
-        assert_eq!(left.contains(&"late".to_owned()), stays, "{computed}");
+        assert_eq!(columns(&schema, "t").contains(&"late"), stays, "{computed}");
     }
 }
 
 #[test]
 fn a_column_with_a_name_postgresql_cuts_is_found_in_expressions() {
     let long = "c".repeat(70);
+    let schema = folded(&format!(
+        "CREATE TABLE t ({long} int, b int GENERATED ALWAYS AS ({long} + 1) STORED, d int);
+         ALTER TABLE t DROP COLUMN {long} CASCADE;"
+    ));
 
-    assert!(
-        columns(&format!(
-            "CREATE TABLE t ({long} int, b int GENERATED ALWAYS AS ({long} + 1) STORED, d int);
-             ALTER TABLE t DROP COLUMN {long} CASCADE;"
-        )) == ["d"]
-    );
+    assert_eq!(columns(&schema, "t"), ["d"]);
 }
 
 #[test]

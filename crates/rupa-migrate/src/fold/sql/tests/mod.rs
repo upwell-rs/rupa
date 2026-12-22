@@ -47,3 +47,12 @@ fn table<'s>(schema: &'s DatabaseSchema, name: &str) -> &'s DatabaseTable {
         .find(|table| table.name == name)
         .unwrap_or_else(|| panic!("table {name} in {schema:?}"))
 }
+
+/// The names of the columns of table `name`.
+fn columns<'s>(schema: &'s DatabaseSchema, name: &str) -> Vec<&'s str> {
+    table(schema, name)
+        .columns
+        .iter()
+        .map(|column| column.name.as_str())
+        .collect()
+}

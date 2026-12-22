@@ -1,6 +1,6 @@
 //! Quoted, unquoted, qualified and generated names.
 
-use super::{fold, folded, refusal, table};
+use super::{columns, fold, folded, refusal, table};
 use crate::{DatabaseColumnType, DatabaseTypeKind};
 
 #[test]
@@ -10,13 +10,8 @@ fn an_unquoted_name_is_lower_case_and_a_quoted_one_is_kept() {
            ALTER TABLE NOTES RENAME COLUMN "Id" TO "ID";
            ALTER TABLE "notes" DROP COLUMN Title;"#,
     );
-    let names: Vec<_> = table(&schema, "notes")
-        .columns
-        .iter()
-        .map(|column| column.name.as_str())
-        .collect();
 
-    assert_eq!(names, ["ID", "a \"b\""]);
+    assert_eq!(columns(&schema, "notes"), ["ID", "a \"b\""]);
     assert_eq!(
         refusal(&["CREATE TABLE notes (id int)", r#"DROP TABLE "Notes""#]).to_string(),
         "2, line 1 (`DROP TABLE \"Notes\"`): no earlier migration creates table `Notes`"
