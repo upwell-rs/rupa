@@ -12,6 +12,7 @@ use super::{SchemaError, literal, types};
 /// What a type is once the steps before the one being written ran. Not public
 /// API.
 #[doc(hidden)]
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CurrentType<'a> {
     /// An enum of these labels.

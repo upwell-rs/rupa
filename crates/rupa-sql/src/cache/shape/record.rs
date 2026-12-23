@@ -43,9 +43,11 @@ impl<'a, 'b> Shape<'a, 'b> {
             .enumerate()
             .filter(|(_, c)| dialect.supports(**c))
             .fold(0u64, |mask, (i, _)| mask | (1 << i));
+
         tokens.clear();
         tokens.push(dialect.id() as u64);
         tokens.push(caps);
+
         Self {
             tokens,
             values: Vec::new(),

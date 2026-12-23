@@ -9,7 +9,10 @@ use rupa_core::__deps::bytes::BufMut;
 /// The bits a set column holds.
 const BITS: i32 = 64;
 
-/// How a bit string holds no set.
+/// How a bit string holds no set. Deliberately exhaustive, so each driver
+/// maps every variant to an error of its own and a new one cannot go
+/// unnoticed.
+#[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BitsError {
     /// It has more than a set's 64 bits.
