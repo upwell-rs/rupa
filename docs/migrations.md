@@ -2219,7 +2219,8 @@ SQLite driver: rusqlite installs it through its authorizer hook, sqlx (which has
 none) through the raw connection handle. The SQLite grammar also refuses
 `_rupa_`-prefixed words and quoted identifiers before dispatch
 (`ScriptRule::ReservedName`), because the authorizer never sees the new name of
-`ALTER TABLE … RENAME TO`. The authorizer also sees only a trigger's name and
+`ALTER TABLE … RENAME TO`. A string is refused too where it can only name
+something that is made, renamed or dropped, as in `RENAME TO '_rupa_x'`. The authorizer also sees only a trigger's name and
 table and a view's name when they are created, and both run later on
 connections without it. So before an attempt commits, the SQLite session lexes
 the stored definition of every trigger and view in `main`; one naming a
