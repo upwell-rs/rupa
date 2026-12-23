@@ -174,16 +174,26 @@ fn item<'a>(
             option: "TableOptions::name",
         })?,
     };
+    let said = shared.types.said.table(label)?;
     let (fields, skipped) = fields(table, label, options, kind, shared)?;
+    let given = said.has_attributes() || fields.iter().any(|field| !field.attributes.is_empty());
+
+    if kind == ItemKind::Marker && given {
+        return Err(SchemaError::Marker(label.to_owned()));
+    }
+
     let capabilities = capabilities(
-        options.capabilities.unwrap_or(shared.options.capabilities),
+        options
+            .capabilities
+            .or(said.capabilities)
+            .unwrap_or(shared.options.capabilities),
         &fields,
         &skipped,
     );
     let (derives, attributes) = match kind {
         ItemKind::Entity => (
-            derives::entity(label, options, &shared.derives)?,
-            attributes(label, options, shared)?,
+            derives::entity(label, options, &shared.derives, &said.derives)?,
+            attributes(label, options, shared, said.attributes)?,
         ),
         ItemKind::Marker => (Vec::new(), Vec::new()),
     };
@@ -192,6 +202,7 @@ fn item<'a>(
         table,
         name,
         kind,
+        docs: said.docs,
         capabilities,
         derives,
         attributes,
@@ -250,13 +261,15 @@ fn capabilities(
     chosen.without(no_update | no_insert)
 }
 
-/// The attributes of an entity: the schema's, then the table's.
+/// The attributes of an entity: the schema's, then the migrations', `said`,
+/// then the table's.
 ///
 /// The schema's are cloned because they are written on every entity.
 fn attributes(
     label: &str,
     options: &TableOptions,
     shared: &Shared<'_, '_>,
+    said: Vec<String>,
 ) -> Result<Vec<String>, SchemaError> {
     let site = Site::table("TableOptions::attribute", label);
     let own = options
@@ -268,6 +281,7 @@ fn attributes(
         .attributes
         .iter()
         .cloned()
+        .chain(said)
         .map(Ok)
         .chain(own)
         .collect()
@@ -315,10 +329,16 @@ fn fields<'a>(
         let generated = options.generated.unwrap_or(column.supplied.is_some());
         let id = id(table, column, kind, generated);
         let site = Site::column("ColumnOptions::attribute", label, &column.name);
-        let attributes = options
+        let said = shared.types.said.column(label, &column.name)?;
+        let own = options
             .attributes
             .iter()
-            .map(|attribute| text::attributes(site, attribute))
+            .map(|attribute| text::attributes(site, attribute));
+        let attributes = said
+            .attributes
+            .into_iter()
+            .map(Ok)
+            .chain(own)
             .collect::<Result<_, _>>()?;
 
         if let Some(first) = taken.insert(names::unraw(&name).to_owned(), &column.name) {
@@ -340,6 +360,7 @@ fn fields<'a>(
             id,
             generated,
             references: None,
+            docs: said.docs,
             attributes,
         });
     }

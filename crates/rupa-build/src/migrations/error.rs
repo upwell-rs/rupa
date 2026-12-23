@@ -38,6 +38,18 @@ pub enum Error {
         "{0}: implement either `PlannedMigration` (a plan) or `Migration` (a script), not both"
     )]
     MixedKinds(String),
+    /// A `schema_change!` names its migration otherwise than its file does.
+    #[error(
+        "{path}: `schema_change!` declares `{found}`, but the file's name makes it `{expected}`"
+    )]
+    ChangeName {
+        /// Logical path of the source.
+        path: String,
+        /// The name in `schema_change!`.
+        found: String,
+        /// The file's name in PascalCase.
+        expected: String,
+    },
     /// The `rupa:` frontmatter is not valid YAML for the known settings.
     #[error("{path}: invalid `rupa:` frontmatter: {source}")]
     Frontmatter {
@@ -58,8 +70,8 @@ pub enum Error {
     /// body in code.
     #[error("{0}: a Rust migration declares its down body in code, not in a `.down.sql` file")]
     RustDown(PathBuf),
-    /// A down script for a snapshot, or a scripted snapshot whose impl
-    /// defines `down`. A snapshot is never undone.
+    /// A down script for a snapshot, or a snapshot whose impl or
+    /// `schema_change!` defines `down`. A snapshot is never undone.
     #[error("{0}: a snapshot has no down body; it is never undone")]
     SnapshotDown(PathBuf),
     /// A `.down.sql` file declares frontmatter; its migration's settings apply.

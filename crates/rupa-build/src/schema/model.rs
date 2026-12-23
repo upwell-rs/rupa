@@ -7,12 +7,15 @@ use rupa_migrate::{DatabaseColumn, DatabaseForeignKey, DatabaseTable, DatabaseTy
 use super::Capabilities;
 use super::casing::Casing;
 use super::resolve::type_key;
+use super::said::Own;
 
 /// The type made for one table: an entity, or a `table!` marker.
 pub(super) struct Item<'a> {
     pub(super) table: &'a DatabaseTable,
     pub(super) name: String,
     pub(super) kind: ItemKind,
+    /// The lines of the documentation the migrations give it.
+    pub(super) docs: Vec<&'a str>,
     pub(super) capabilities: Capabilities,
     pub(super) derives: Vec<String>,
     pub(super) attributes: Vec<String>,
@@ -60,6 +63,8 @@ pub(super) struct Field<'a> {
     pub(super) generated: bool,
     /// `references = Target` and its relation name, if not the default.
     pub(super) references: Option<(String, Option<String>)>,
+    /// The lines of the documentation the migrations give it.
+    pub(super) docs: Vec<&'a str>,
     pub(super) attributes: Vec<String>,
 }
 
@@ -89,10 +94,14 @@ pub(super) struct EnumItem<'a> {
     pub(super) labels: &'a [String],
     /// The variant of each label.
     pub(super) variants: Vec<String>,
+    /// What the migrations say of each label.
+    pub(super) said: Vec<Own<'a>>,
     /// The bit of each label in a set of the enum.
     pub(super) bits: Vec<u32>,
     pub(super) casing: Option<Casing>,
     pub(super) storage: Storage,
+    /// The lines of the documentation the migrations give it.
+    pub(super) docs: Vec<&'a str>,
     pub(super) derives: Vec<String>,
     pub(super) attributes: Vec<String>,
     /// The columns and attributes whose type it is, written `table.column`
@@ -140,6 +149,8 @@ pub(super) enum Storage {
 pub(super) struct CompositeItem<'a> {
     pub(super) ty: &'a DatabaseType,
     pub(super) name: String,
+    /// The lines of the documentation the migrations give it.
+    pub(super) docs: Vec<&'a str>,
     pub(super) fields: Vec<AttributeField<'a>>,
     pub(super) derives: Vec<String>,
     pub(super) attributes: Vec<String>,
@@ -151,6 +162,9 @@ pub(super) struct CompositeItem<'a> {
 /// `Option`.
 pub(super) struct AttributeField<'a> {
     pub(super) attribute: &'a DatabaseColumn,
+    /// The lines of the documentation the migrations give it.
+    pub(super) docs: Vec<&'a str>,
+    pub(super) attributes: Vec<String>,
     pub(super) name: String,
     pub(super) ty: String,
     /// The base of the domain the attribute is of, if it is of one.

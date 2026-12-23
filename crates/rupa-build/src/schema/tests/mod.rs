@@ -12,6 +12,7 @@ mod attributes;
 mod bits;
 mod casing;
 mod catalog;
+mod changes;
 mod errors;
 mod history;
 mod markdown;

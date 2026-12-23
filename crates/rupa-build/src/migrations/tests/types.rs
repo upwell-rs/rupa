@@ -75,6 +75,39 @@ fn a_planned_migration_is_refused_or_ignored_with_a_warning() {
 }
 
 #[test]
+fn a_schema_change_of_the_crate_is_read() {
+    let change = "rupa::schema_change! { AddTags; up {
+        alter_table \"notes\" {
+            /// What a note is about.
+            #[serde(skip)] add tag: Option<String>;
+        }
+    } }\n";
+    let skipped = format!("//! rupa: {{ schema: none }}\n{change}");
+    let missing = change.replace("notes", "missing");
+    let (source, warnings) =
+        types(&[NOTES, ("0002_add_tags.rs", change)], sqlite()).expect("the steps are read");
+
+    assert!(
+        source.contains("#[doc = \" What a note is about.\"]")
+            && source.contains("    #[serde(skip)]\n    pub tag: "),
+        "{source}"
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    let (source, _) =
+        types(&[NOTES, ("0002_add_tags.rs", &skipped)], sqlite()).expect("the header skips it");
+
+    assert!(!source.contains("tag"), "{source}");
+
+    let (error, message) = refusal(&[NOTES, ("0002_add_tags.rs", &missing)]);
+
+    assert!(
+        matches!(error, SchemaError::Script(_)) && message.contains("0002_add_tags.rs"),
+        "{message}"
+    );
+}
+
+#[test]
 fn a_migration_older_than_a_snapshot_is_not_read() {
     let (source, warnings) = types(
         &[NOTES, PLANNED, ("0003_trim.rs", SCRIPT), SNAPSHOT],

@@ -25,7 +25,9 @@ mod render_types;
 mod resolve;
 mod retype;
 mod rust_type;
+mod said;
 mod source;
+mod steps;
 mod text;
 mod type_docs;
 mod type_options;
@@ -42,6 +44,7 @@ pub use planned::Planned;
 pub use type_options::{CompositeOptions, EnumOptions};
 
 pub(crate) use source::{compile, from_history};
+pub(crate) use steps::{Lowered, Unknown, lower};
 pub(crate) use warning::Warning;
 #[cfg(test)]
 mod tests;

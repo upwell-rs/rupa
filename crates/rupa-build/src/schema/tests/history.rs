@@ -3,7 +3,8 @@
 use rupa::{EnumValue as _, VarChar};
 use rupa_migrate::schema::{Table, TypeChange, TypeRef, ValuePosition};
 use rupa_migrate::{
-    Catalog, Metadata, MigrationInfo, MigrationKind, Plan, Policy, SchemaEffect, VersionScheme,
+    Catalog, EntityAttributes, Metadata, MigrationInfo, MigrationKind, Plan, Policy, SchemaEffect,
+    VersionScheme,
 };
 
 use super::*;
@@ -48,6 +49,14 @@ pub(super) struct Step {
     info: &'static Metadata,
     plan: Option<fn() -> Plan>,
     effect: SchemaEffect,
+    attributes: &'static [EntityAttributes],
+}
+
+impl Step {
+    /// The migration, which says `attributes` of the generated code.
+    pub(super) fn saying(self, attributes: &'static [EntityAttributes]) -> Self {
+        Self { attributes, ..self }
+    }
 }
 
 impl MigrationInfo for Step {
@@ -61,6 +70,10 @@ impl MigrationInfo for Step {
 
     fn schema_effect(&self) -> SchemaEffect {
         self.effect
+    }
+
+    fn entity_attributes(&self) -> &'static [EntityAttributes] {
+        self.attributes
     }
 }
 
@@ -84,6 +97,7 @@ pub(super) fn planned(info: &'static Metadata, plan: fn() -> Plan) -> Step {
         info,
         plan: Some(plan),
         effect: SchemaEffect::Analyzed,
+        attributes: &[],
     }
 }
 
@@ -93,6 +107,7 @@ pub(super) fn scripted(info: &'static Metadata, effect: SchemaEffect) -> Step {
         info,
         plan: None,
         effect,
+        attributes: &[],
     }
 }
 

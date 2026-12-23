@@ -1,5 +1,5 @@
-//! The rustdoc of generated types: the database's comments, types, keys
-//! and indexes.
+//! The rustdoc of generated types: what the migrations document, and the
+//! database's comments, types, keys and indexes.
 //!
 //! Database text is untrusted Markdown: a comment could open a code block,
 //! which rustdoc runs as a doctest, or carry raw HTML into the docs. So a
@@ -18,7 +18,7 @@ use super::resolve::{label, must_be_written, qualified};
 /// The doc lines of an entity or marker.
 pub(super) fn item(item: &Item<'_>) -> Vec<String> {
     let table = item.table;
-    let mut lines = comment(table.comment.as_deref());
+    let mut lines = start(&item.docs, table.comment.as_deref());
     let name = code(&label(table));
     let marker = item.kind == ItemKind::Marker;
 
@@ -98,9 +98,14 @@ fn skipped(columns: &[&DatabaseColumn]) -> Vec<String> {
 }
 
 /// The doc lines of the field of a column or of a composite's attribute,
-/// with the base of its domain if it is of one.
-pub(super) fn field(column: &DatabaseColumn, domain: Option<&DatabaseColumn>) -> Vec<String> {
-    let mut lines = comment(column.comment.as_deref());
+/// with the base of its domain if it is of one, after the lines `own` of the
+/// migrations.
+pub(super) fn field(
+    own: &[&str],
+    column: &DatabaseColumn,
+    domain: Option<&DatabaseColumn>,
+) -> Vec<String> {
+    let mut lines = start(own, column.comment.as_deref());
     let supplied = match column.supplied {
         Some(Supplied::Identity) => ", an identity",
         Some(Supplied::Computed) => ", computed",
@@ -159,8 +164,23 @@ pub(super) fn code(text: &str) -> String {
     }
 }
 
+/// The first lines of an item's documentation: `own`, which its migrations
+/// give as rustdoc and which are written as they are, then the stored
+/// `comment`, each with a blank line after it.
+pub(super) fn start(own: &[&str], stored: Option<&str>) -> Vec<String> {
+    let mut lines: Vec<String> = own.iter().map(|line| (*line).to_owned()).collect();
+
+    if !lines.is_empty() {
+        lines.push(String::new());
+    }
+
+    lines.extend(comment(stored));
+
+    lines
+}
+
 /// The lines of a stored comment, escaped, then a blank one.
-pub(super) fn comment(comment: Option<&str>) -> Vec<String> {
+fn comment(comment: Option<&str>) -> Vec<String> {
     let Some(comment) = comment.filter(|comment| !comment.trim().is_empty()) else {
         return Vec::new();
     };

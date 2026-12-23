@@ -304,8 +304,7 @@ fn a_file_holds_one_migration() {
     assert!(find(&file(one)).expect("a migration").is_some());
 
     let refused = find(&file(&format!("{one} schema_change! {{ B; up {{}} }}")))
-        .err()
-        .expect("a second migration is refused");
+        .expect_err("a second migration is refused");
 
     assert!(refused.to_string().contains("one file is one migration"));
 }

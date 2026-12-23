@@ -95,8 +95,13 @@ pub(super) fn header(
         line(out, format_args!("{attribute}"));
     }
 
+    given(out, "", attributes);
+}
+
+/// The attributes options and migrations give, one per line at `indent`.
+pub(super) fn given(out: &mut String, indent: &str, attributes: &[String]) {
     for attribute in attributes {
-        line(out, format_args!("{attribute}"));
+        line(out, format_args!("{indent}{attribute}"));
     }
 }
 
@@ -118,7 +123,11 @@ fn marker(out: &mut String, item: &Item<'_>) {
 /// The fields of `item`, each with its docs and attributes, at `indent`.
 fn fields(out: &mut String, indent: &str, visibility: &str, item: &Item<'_>) {
     for field in &item.fields {
-        doc(out, indent, &docs::field(field.column, field.domain));
+        doc(
+            out,
+            indent,
+            &docs::field(&field.docs, field.column, field.domain),
+        );
 
         if let Some(id) = id(field) {
             line(out, format_args!("{indent}{id}"));
@@ -128,9 +137,7 @@ fn fields(out: &mut String, indent: &str, visibility: &str, item: &Item<'_>) {
             line(out, format_args!("{indent}{column}"));
         }
 
-        for attribute in &field.attributes {
-            line(out, format_args!("{indent}{attribute}"));
-        }
+        given(out, indent, &field.attributes);
 
         line(
             out,

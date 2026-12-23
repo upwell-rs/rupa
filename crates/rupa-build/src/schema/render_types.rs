@@ -8,7 +8,7 @@ use super::casing;
 use super::derives::{COMPOSITE_STRUCT, ENUM, SET_ENUM, SET_ENUM_WRITTEN};
 use super::model::{CompositeItem, EnumItem, EnumKind, Storage};
 use super::names;
-use super::render::{doc, header, line};
+use super::render::{doc, given, header, line};
 use super::type_docs;
 use super::types::Types;
 
@@ -48,12 +48,16 @@ fn enumeration(out: &mut String, item: &EnumItem<'_>, enums: &[EnumItem<'_>]) {
     );
     line(out, format_args!("pub enum {} {{", item.name));
 
-    for ((variant, label), bit) in item.variants.iter().zip(item.labels).zip(&item.bits) {
-        doc(out, "    ", &[type_docs::variant(label)]);
+    let variants = item.variants.iter().zip(item.labels);
+
+    for (((variant, label), bit), said) in variants.zip(&item.bits).zip(&item.said) {
+        doc(out, "    ", &type_docs::variant(&said.docs, label));
 
         if casing::label(item.casing, variant) != *label {
             line(out, format_args!("    #[enum_value(rename = {label:?})]"));
         }
+
+        given(out, "    ", &said.attributes);
 
         match item.storage {
             Storage::Label => line(out, format_args!("    {variant},")),
@@ -141,7 +145,7 @@ fn composite(out: &mut String, item: &CompositeItem<'_>) {
         doc(
             out,
             "    ",
-            &super::docs::field(field.attribute, field.domain),
+            &super::docs::field(&field.docs, field.attribute, field.domain),
         );
 
         if names::unraw(&field.name) != field.attribute.name {
@@ -151,6 +155,7 @@ fn composite(out: &mut String, item: &CompositeItem<'_>) {
             );
         }
 
+        given(out, "    ", &field.attributes);
         line(
             out,
             format_args!(

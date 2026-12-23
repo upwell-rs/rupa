@@ -330,11 +330,20 @@ pub enum SchemaError {
         /// The migration.
         migration: String,
     },
+    /// A `schema_change!` has a part this version of rupa doesn't know, which
+    /// its parser read.
+    #[error("{migration}: this version of rupa-build does not know this {part}")]
+    UnknownStep {
+        /// The migration.
+        migration: String,
+        /// What it doesn't know.
+        part: &'static str,
+    },
     /// A planned Rust migration in the crate that generates, whose plan its
-    /// build script can't run.
+    /// build script can't run. One written with `schema_change!` can be read.
     #[error(
         "{migration}: a build script can't run the plan of a planned migration of its own \
-         crate; generate in a crate that depends on this one with `Migrations::from_catalog`, or \
+         crate; write it with `rupa::schema_change!`, generate in a crate that depends on this one with `Migrations::from_catalog`, or \
          set `SchemaOptions::planned(Planned::Ignore)` to leave its changes out"
     )]
     PlannedRust {

@@ -1,8 +1,8 @@
 //! What a migration says of the generated code, as a constant.
 
 use proc_macro2::TokenStream;
-use quote::{ToTokens as _, quote};
-use rupa_schema_syntax::{EntityAttributes, Target, text};
+use quote::quote;
+use rupa_schema_syntax::{EntityAttributes, Target};
 
 use super::names::{Paths, unknown};
 
@@ -43,11 +43,7 @@ fn one(given: &EntityAttributes, paths: &Paths) -> syn::Result<TokenStream> {
         _ => return Err(unknown("place for an attribute")),
     };
     let docs = given.docs.as_ref().map(|docs| quote!(.docs(#docs)));
-    let texts: Vec<String> = given
-        .attributes
-        .iter()
-        .map(|attribute| text(attribute.to_token_stream()))
-        .collect();
+    let texts: Vec<String> = given.sources().collect();
     let copied = (!texts.is_empty()).then(|| quote!(.attributes(&[#(#texts),*])));
 
     Ok(quote! {

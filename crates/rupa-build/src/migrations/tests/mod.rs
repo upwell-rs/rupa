@@ -5,6 +5,7 @@ use rupa_migrate::VersionScheme;
 
 use super::*;
 
+mod changes;
 mod discovery;
 mod down;
 mod frontmatter;

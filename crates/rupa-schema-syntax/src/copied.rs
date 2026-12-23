@@ -1,7 +1,8 @@
 //! The attributes of a migration that are for generated code.
 
-use syn::{Attribute, Expr, ExprLit, Lit, LitStr, Meta};
+use syn::{Attribute, Expr, ExprLit, Lit, LitStr, Meta, parse_quote};
 
+use crate::attribute::text;
 use crate::name::ObjectName;
 
 /// The capabilities `#[entity(..)]` takes on a table.
@@ -23,6 +24,16 @@ pub struct EntityAttributes {
     pub docs: Option<String>,
     /// The attributes, `#[entity(..)]` among them.
     pub attributes: Vec<Attribute>,
+}
+
+impl EntityAttributes {
+    /// Each attribute as one line of source, the same from a macro and from a
+    /// parsed file: `#[serde(rename_all = "camelCase")]`.
+    pub fn sources(&self) -> impl Iterator<Item = String> {
+        self.attributes
+            .iter()
+            .map(|attribute| text(parse_quote!(#attribute)))
+    }
 }
 
 /// What [`EntityAttributes`] are about.

@@ -11,7 +11,7 @@ use super::resolve::{label, qualified, type_key};
 use super::warning::Warning;
 
 /// How two names are compared.
-type Same = fn(&str, &str) -> bool;
+pub(super) type Same = fn(&str, &str) -> bool;
 
 /// Gives `column` of `schema` the type a column of the enum `ty` has, and
 /// returns how options name it, `table.column`, or says why it can't.
@@ -29,20 +29,17 @@ pub(super) fn retype(
         column: format!("{table}.{}", column.column),
         enumeration: ty.key.clone(),
     };
-    let table = find(engine, &mut schema.tables, |table, same| {
-        let schemas = match (&table.schema, &column.schema) {
-            (Some(own), Some(other)) => same(own, other),
-            (None, None) => true,
-            _ => false,
-        };
-
-        schemas && same(&table.name, &column.table)
+    let wanted = (column.schema.as_deref(), column.table.as_str());
+    let table = position(engine, &schema.tables, |table, same| {
+        is_named((table.schema.as_deref(), &table.name), wanted, same)
     })
+    .and_then(|at| schema.tables.get_mut(at))
     .ok_or_else(|| gone(&qualified(column.schema.as_deref(), &column.table)))?;
     let table_name = label(table);
-    let found = find(engine, &mut table.columns, |own, same| {
+    let found = position(engine, &table.columns, |own, same| {
         same(&own.name, &column.column)
     })
+    .and_then(|at| table.columns.get_mut(at))
     .ok_or_else(|| gone(&table_name))?;
     let name = format!("{table_name}.{}", found.name);
     let labels = || native.unwrap_or(&ty.labels).clone();
@@ -100,21 +97,36 @@ pub(super) fn retype(
     Ok(name)
 }
 
-/// The one of `items` that `is` finds by its exact name, or, since only
+/// Whether `own` and `other`, each a name and the schema it is in, are the
+/// same.
+pub(super) fn is_named(own: (Option<&str>, &str), other: (Option<&str>, &str), same: Same) -> bool {
+    let schemas = match (own.0, other.0) {
+        (Some(own), Some(other)) => same(own, other),
+        (None, None) => true,
+        _ => false,
+    };
+
+    schemas && same(own.1, other.1)
+}
+
+/// The place of the one of `items` that `is` finds by its exact name, or, since only
 /// PostgreSQL always tells names of another case apart, the only one it finds
 /// without regard to case.
-fn find<T>(engine: Engine, items: &mut [T], is: impl Fn(&T, Same) -> bool) -> Option<&mut T> {
+pub(super) fn position<T>(
+    engine: Engine,
+    items: &[T],
+    is: impl Fn(&T, Same) -> bool,
+) -> Option<usize> {
     let exact = items.iter().position(|item| is(item, |a, b| a == b));
     let mut near = items
         .iter()
         .enumerate()
         .filter(|(_, item)| engine != Engine::Postgres && is(item, str::eq_ignore_ascii_case))
         .map(|(at, _)| at);
-    let at = match (exact, near.next(), near.next()) {
-        (Some(exact), ..) => exact,
-        (None, Some(only), None) => only,
-        _ => return None,
-    };
 
-    items.get_mut(at)
+    match (exact, near.next(), near.next()) {
+        (Some(exact), ..) => Some(exact),
+        (None, Some(only), None) => Some(only),
+        _ => None,
+    }
 }

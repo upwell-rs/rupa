@@ -7,9 +7,10 @@
 
 use proc_macro2::TokenStream;
 use syn::parse::Parser;
-use syn::{Attribute, Ident, Path, Type};
+use syn::punctuated::Punctuated;
+use syn::{Attribute, Ident, Path, Token, Type, parse_quote};
 
-use super::{Expected, OptionScope, SchemaError};
+use super::{Capabilities, Expected, OptionScope, SchemaError};
 
 /// Attributes rupa writes itself, which an option can't add.
 const RESERVED: [&str; 4] = ["entity", "id", "column", "rupa"];
@@ -101,6 +102,17 @@ pub(super) struct Derive {
     pub(super) name: String,
 }
 
+/// An attribute a migration gives a table or type, by what is made of it.
+#[derive(Debug, Clone)]
+pub(super) enum Given {
+    /// The derives of a `#[derive(..)]`.
+    Derives(Vec<Derive>),
+    /// The capabilities of an `#[entity(..)]`.
+    Capabilities(Capabilities),
+    /// Any other, written as it is.
+    Other(String),
+}
+
 /// A type, written as `site` gave it.
 pub(super) fn rust_type(site: Site<'_>, text: &str) -> Result<String, SchemaError> {
     let tokens = tokens(site, text, Expected::Type)?;
@@ -134,18 +146,7 @@ pub(super) fn derive(site: Site<'_>, text: &str) -> Result<Derive, SchemaError> 
 /// One or more outer attributes, none of them rupa's own.
 pub(super) fn attributes(site: Site<'_>, text: &str) -> Result<String, SchemaError> {
     let tokens = tokens(site, text, Expected::Attribute)?;
-    let parsed = Attribute::parse_outer
-        .parse2(tokens.clone())
-        .map_err(|source| invalid(site, text, Expected::Attribute, source))?;
-
-    if parsed.is_empty() {
-        return Err(invalid(
-            site,
-            text,
-            Expected::Attribute,
-            syn::Error::new(proc_macro2::Span::call_site(), "no attribute"),
-        ));
-    }
+    let parsed = outer(site, text, &tokens)?;
 
     if let Some(reserved) = parsed
         .iter()
@@ -161,6 +162,59 @@ pub(super) fn attributes(site: Site<'_>, text: &str) -> Result<String, SchemaErr
     }
 
     Ok(written(text, &tokens))
+}
+
+/// The outer attributes of `text`, those of a table or type, each by what
+/// is made of it.
+pub(super) fn given(site: Site<'_>, text: &str) -> Result<Vec<Given>, SchemaError> {
+    let tokens = tokens(site, text, Expected::Attribute)?;
+
+    outer(site, text, &tokens)?
+        .iter()
+        .map(|attribute| one(site, text, attribute))
+        .collect()
+}
+
+fn one(site: Site<'_>, text: &str, attribute: &Attribute) -> Result<Given, SchemaError> {
+    let refused = |source| invalid(site, text, Expected::Attribute, source);
+
+    if attribute.path().is_ident("derive") {
+        let paths = attribute
+            .parse_args_with(Punctuated::<Path, Token![,]>::parse_terminated)
+            .map_err(refused)?;
+
+        return paths
+            .iter()
+            .map(|path| derive(site, &rupa_schema_syntax::text(parse_quote!(#path))))
+            .collect::<Result<_, _>>()
+            .map(Given::Derives);
+    }
+
+    if attribute.path().is_ident("entity") {
+        return rupa_schema_syntax::capabilities(attribute)
+            .map(|named| Given::Capabilities(Capabilities::of_flags(&named)))
+            .map_err(refused);
+    }
+
+    let source = rupa_schema_syntax::text(parse_quote!(#attribute));
+
+    attributes(site, &source).map(Given::Other)
+}
+
+/// The outer attributes that `tokens`, those of `text`, are: at least one.
+fn outer(site: Site<'_>, text: &str, tokens: &TokenStream) -> Result<Vec<Attribute>, SchemaError> {
+    let refused = |source| invalid(site, text, Expected::Attribute, source);
+    let parsed = Attribute::parse_outer
+        .parse2(tokens.clone())
+        .map_err(refused)?;
+
+    if parsed.is_empty() {
+        let none = syn::Error::new(proc_macro2::Span::call_site(), "no attribute");
+
+        return Err(refused(none));
+    }
+
+    Ok(parsed)
 }
 
 /// A name of the options' for a type or field.

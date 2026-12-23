@@ -323,12 +323,23 @@ fn no_number(at: Span) -> syn::Error {
 
 /// The error for a type no column is known to have.
 fn unknown(ty: &Type) -> syn::Error {
+    let name = match ty {
+        Type::Path(path) => path.path.segments.last().map(|last| &last.ident),
+        _ => None,
+    };
+    let known = match name {
+        Some(name) => format!("no column type is known by the name `{name}`"),
+        None => "this is no column type".to_owned(),
+    };
+
     syn::Error::new_spanned(
         ty,
-        "no column type is known by this name; expected `bool`, `i16`, `i32`, `i64`, `f32`, `f64`, \
-         `String`, `VarChar<N>`, `Vec<u8>`, `Bytes`, `VarBinary<N>`, `[u8; N]`, `Decimal<P, S>`, \
-         `Uuid`, `NaiveDate`, `NaiveTime`, `NaiveDateTime`, `DateTime<Utc>`, `Json<T>`, a `Vec` of \
-         one of them, a type this migration created before, or a type of the database as \
-         `type \"its_name\"`",
+        format!(
+            "{known}; expected `bool`, `i16`, `i32`, `i64`, \
+             `f32`, `f64`, `String`, `VarChar<N>`, `Vec<u8>`, `Bytes`, `VarBinary<N>`, `[u8; N]`, \
+             `Decimal<P, S>`, `Uuid`, `NaiveDate`, `NaiveTime`, `NaiveDateTime`, \
+             `DateTime<Utc>`, `Json<T>`, a `Vec` of one of them, a type this migration created \
+             before, or a type of the database as `type \"its_name\"`"
+        ),
     )
 }

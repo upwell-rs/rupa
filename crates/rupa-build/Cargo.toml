@@ -22,6 +22,7 @@ thiserror.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 syn = { workspace = true, features = ["visit"] }
+rupa-schema-syntax.workspace = true
 proc-macro2.workspace = true
 
 [dev-dependencies]

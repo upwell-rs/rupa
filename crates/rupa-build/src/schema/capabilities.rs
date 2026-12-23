@@ -38,18 +38,29 @@ impl Capabilities {
         Self(self.0 & !other.0)
     }
 
+    /// Each capability and its `#[entity(..)]` flag, in a fixed order.
+    const FLAGS: [(Self, &'static str); 5] = [
+        (Self::GET, "get"),
+        (Self::INSERT, "insert"),
+        (Self::UPDATE, "update"),
+        (Self::UPDATE_COLUMNS, "update_columns"),
+        (Self::DELETE, "delete"),
+    ];
+
     /// The `#[entity(..)]` flags, in a fixed order.
     pub(crate) fn flags(self) -> impl Iterator<Item = &'static str> {
-        [
-            (Self::GET, "get"),
-            (Self::INSERT, "insert"),
-            (Self::UPDATE, "update"),
-            (Self::UPDATE_COLUMNS, "update_columns"),
-            (Self::DELETE, "delete"),
-        ]
-        .into_iter()
-        .filter(move |(capability, _)| self.contains(*capability))
-        .map(|(_, flag)| flag)
+        Self::FLAGS
+            .into_iter()
+            .filter(move |(capability, _)| self.contains(*capability))
+            .map(|(_, flag)| flag)
+    }
+
+    /// The capabilities of the `#[entity(..)]` flags `named`.
+    pub(crate) fn of_flags(named: &[&str]) -> Self {
+        Self::FLAGS
+            .into_iter()
+            .filter(|(_, flag)| named.contains(flag))
+            .fold(Self::NONE, |all, (capability, _)| all | capability)
     }
 }
 

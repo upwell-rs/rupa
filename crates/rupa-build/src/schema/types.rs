@@ -17,6 +17,7 @@ use super::kept::Kept;
 use super::model::{CompositeItem, EnumItem, EnumKind, Item};
 use super::overrides::{Override, Overrides};
 use super::resolve::{qualified, type_key};
+use super::said::Said;
 use super::text::Site;
 use super::warning::Warning;
 use super::{Named, SchemaError, SchemaOptions, composites, enums, rust_type, text};
@@ -28,10 +29,12 @@ enum Target {
     Composite(usize),
 }
 
-/// The enums and composites of a schema, and the types options set.
+/// The enums and composites of a schema, the types options set, and what the
+/// migrations say of the generated code.
 pub(super) struct Types<'a> {
     pub(super) enums: Vec<EnumItem<'a>>,
     pub(super) composites: Vec<CompositeItem<'a>>,
+    pub(super) said: &'a Said,
     schema: &'a DatabaseSchema,
     overrides: Overrides<'a>,
 }
@@ -48,7 +51,8 @@ pub(super) fn build<'a>(
     let overrides = Overrides::new(options)?;
     let mut types = Types {
         enums: enums::resolve(schema, options, kept, &overrides, declared, warnings)?,
-        composites: composites::named(schema, options)?,
+        composites: composites::named(schema, options, declared.said())?,
+        said: declared.said(),
         schema,
         overrides,
     };

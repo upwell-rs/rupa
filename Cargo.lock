@@ -2791,6 +2791,7 @@ dependencies = [
  "proc-macro2",
  "rupa",
  "rupa-migrate",
+ "rupa-schema-syntax",
  "serde",
  "serde-saphyr",
  "syn 2.0.119",

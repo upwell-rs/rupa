@@ -4,13 +4,13 @@
 //! As in [`docs`](super::docs), comments are escaped and names are code
 //! spans, so no database text can become Markdown.
 
-use super::docs::{code, comment};
+use super::docs::{code, start};
 use super::model::{CompositeItem, EnumItem, Storage};
 use super::resolve::type_key;
 
 /// The doc lines of an enum, one of `enums`.
 pub(super) fn enumeration(item: &EnumItem<'_>, enums: &[EnumItem<'_>]) -> Vec<String> {
-    let mut lines = comment(item.ty.and_then(|ty| ty.comment.as_deref()));
+    let mut lines = start(&item.docs, item.ty.and_then(|ty| ty.comment.as_deref()));
     let columns: Vec<String> = item.columns.iter().map(|column| code(column)).collect();
 
     lines.push(match item.ty {
@@ -48,15 +48,20 @@ pub(super) fn enumeration(item: &EnumItem<'_>, enums: &[EnumItem<'_>]) -> Vec<St
     lines
 }
 
-/// The doc line of the variant of `label`.
-pub(super) fn variant(label: &str) -> String {
-    format!("The label {}.", code(label))
+/// The doc lines of the variant of `label`, after the lines `own` of the
+/// migrations.
+pub(super) fn variant(own: &[&str], label: &str) -> Vec<String> {
+    let mut lines = start(own, None);
+
+    lines.push(format!("The label {}.", code(label)));
+
+    lines
 }
 
 /// The doc lines of a composite.
 pub(super) fn composite(item: &CompositeItem<'_>) -> Vec<String> {
     let ty = item.ty;
-    let mut lines = comment(ty.comment.as_deref());
+    let mut lines = start(&item.docs, ty.comment.as_deref());
 
     lines.push(format!(
         "The PostgreSQL composite type {}. Every field is an `Option`, since PostgreSQL can't \

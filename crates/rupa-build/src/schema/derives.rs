@@ -1,6 +1,7 @@
 //! The derives of generated entities, enums and composites: those rupa
 //! writes, and those options add, each once.
 
+use super::said::Own;
 use super::text::{Derive, Site};
 use super::{SchemaError, TableOptions, text};
 
@@ -81,12 +82,13 @@ pub(super) const SET_ENUM_WRITTEN: usize = 4;
 /// The derives of a composite.
 pub(super) const COMPOSITE_STRUCT: [BuiltIn; 4] = [COMPOSITE, DEBUG, CLONE, PARTIAL_EQ];
 
-/// The derives of an entity: the schema's, `shared`, then the table's,
-/// each once.
+/// The derives of an entity: the schema's, `shared`, then the migrations',
+/// `said`, then the table's, each once.
 pub(super) fn entity(
     label: &str,
     options: &TableOptions,
     shared: &[Derive],
+    said: &[Derive],
 ) -> Result<Vec<String>, SchemaError> {
     let site = Site::table("TableOptions::derive", label);
     let own = options
@@ -95,29 +97,40 @@ pub(super) fn entity(
         .map(|path| text::derive(site, path))
         .collect::<Result<Vec<_>, _>>()?;
 
-    kept(shared.iter().chain(&own), &BUILT_IN)
+    kept(shared.iter().chain(said).chain(&own), &BUILT_IN)
 }
 
-/// The derives and attributes of a generated enum or composite: `derives`
-/// and `attributes` as its options give them at `derive_site` and
-/// `attribute_site`, each derive once and none of `built_in`.
+/// The derives and attributes of a generated enum or composite: those the
+/// migrations give it, `said`, then `derives` and `attributes` as its options
+/// give them at `derive_site` and `attribute_site`, each derive once and none
+/// of `built_in`.
 pub(super) fn of_type(
     derive_site: Site<'_>,
     attribute_site: Site<'_>,
     derives: &[String],
     attributes: &[String],
+    said: Own<'_>,
     built_in: &[BuiltIn],
 ) -> Result<(Vec<String>, Vec<String>), SchemaError> {
     let given = derives
         .iter()
         .map(|path| text::derive(derive_site, path))
         .collect::<Result<Vec<_>, _>>()?;
-    let attributes = attributes
-        .iter()
-        .map(|attribute| text::attributes(attribute_site, attribute))
+    let attributes = said
+        .attributes
+        .into_iter()
+        .map(Ok)
+        .chain(
+            attributes
+                .iter()
+                .map(|attribute| text::attributes(attribute_site, attribute)),
+        )
         .collect::<Result<_, _>>()?;
 
-    Ok((kept(&given, built_in)?, attributes))
+    Ok((
+        kept(said.derives.iter().chain(&given), built_in)?,
+        attributes,
+    ))
 }
 
 /// The derives of `given` that `built_in` doesn't have, each once.

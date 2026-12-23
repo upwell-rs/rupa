@@ -1,5 +1,7 @@
 //! One `schema_change!`: a migration, and how it is found in a file.
 
+use std::fmt;
+
 use syn::parse::{Parse, ParseStream};
 use syn::{Attribute, File, Ident, Item, Path, Token, Visibility, braced};
 
@@ -68,6 +70,15 @@ impl Parse for SchemaChange {
             up,
             down,
         })
+    }
+}
+
+/// Names the migration only: its tokens have no `Debug`.
+impl fmt::Debug for SchemaChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SchemaChange")
+            .field("ident", &self.ident)
+            .finish_non_exhaustive()
     }
 }
 

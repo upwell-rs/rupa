@@ -781,7 +781,9 @@ pub fn table(input: TokenStream) -> TokenStream {
 /// attributes and doc comments, on tables, columns and types, go to the
 /// entities and types generated from the schema, where their paths resolve;
 /// `#[entity(..)]` takes the table's capabilities. They are
-/// `ENTITY_ATTRIBUTES` on the struct and no part of the checksum.
+/// `ENTITY_ATTRIBUTES` on the struct and no part of the checksum. A doc
+/// comment on any other step, `alter_table` among them, is about the step
+/// and goes nowhere.
 ///
 /// `#[rupa(crate = path)]` before the name takes another crate root.
 #[proc_macro]

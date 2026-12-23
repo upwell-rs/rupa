@@ -4,11 +4,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rupa_migrate::{Version, VersionScheme};
+use rupa_schema_syntax::SchemaChange;
 
 use super::super::Error;
 use super::super::header::{self, Header};
 use super::super::isolation::{self, Layout};
-use super::super::kind::{self, Kind};
+use super::super::kind::{self, Kind, Root};
 use super::super::render::pascal;
 use super::artifact::{Artifact, Body, Input};
 use super::files::{files, read};
@@ -84,12 +85,13 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
         _ => path.to_path_buf(),
     };
     let snapshot = entry.snapshot();
-    let kind = match entry {
-        Entry::RustFile(_) | Entry::RustDir(_) => rust_kind(&root, file_name, &name)?,
-        Entry::Sql(_) | Entry::SqlDown => Kind::default(),
+    let Root { kind, change } = match entry {
+        Entry::RustFile(_) | Entry::RustDir(_) => rust_root(&root, file_name, &name)?,
+        Entry::Sql(_) | Entry::SqlDown => Root::default(),
     };
+    let has_down = kind.down || change.as_ref().is_some_and(|change| change.down.is_some());
 
-    if snapshot && kind.down {
+    if snapshot && has_down {
         return Err(Error::SnapshotDown(root));
     }
 
@@ -110,7 +112,7 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
             )
         }
         Entry::RustFile(_) | Entry::RustDir(_) if kind.planned => {
-            planned_body(&root, path, file_name)?
+            planned_body(&root, path, file_name, change)?
         }
         Entry::RustFile(_) => {
             let source = file_name.to_owned();
@@ -123,6 +125,7 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
                     module,
                     source,
                     kind,
+                    change: None,
                 },
             )
         }
@@ -204,22 +207,29 @@ fn rust_dir(dir: &Path, prefix: &str, kind: Kind) -> Result<(Header, Body), Erro
             module,
             source,
             kind,
+            change: None,
         },
     ))
 }
 
-/// How the Rust migration rooted at `root` executes. A directory without
-/// `mod.rs` is left to [`rust_dir`] to reject.
-fn rust_kind(root: &Path, logical: &str, name: &str) -> Result<Kind, Error> {
+/// What `root` says of its Rust migration. A directory without `mod.rs` is
+/// left to [`rust_dir`] to reject.
+fn rust_root(root: &Path, logical: &str, name: &str) -> Result<Root, Error> {
     if !root.is_file() {
-        return Ok(Kind::default());
+        return Ok(Root::default());
     }
 
-    kind::kind(logical, &read(root)?, &pascal(name))
+    kind::root(logical, &read(root)?, &pascal(name))
 }
 
-/// A planned Rust migration: its root's header; its plan identifies it.
-fn planned_body(root: &Path, module: &Path, file_name: &str) -> Result<(Header, Body), Error> {
+/// A planned Rust migration: its root's header; its plan, whose steps are
+/// `change` if `schema_change!` declares it, identifies it.
+fn planned_body(
+    root: &Path,
+    module: &Path,
+    file_name: &str,
+    change: Option<Box<SchemaChange>>,
+) -> Result<(Header, Body), Error> {
     let text = read(root)?;
     let header = header::split(&text, RUST_MARKER).header(root)?;
     let (module, source) = if module.is_dir() {
@@ -237,6 +247,7 @@ fn planned_body(root: &Path, module: &Path, file_name: &str) -> Result<(Header, 
                 planned: true,
                 down: false,
             },
+            change,
         },
     ))
 }

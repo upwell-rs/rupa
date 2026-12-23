@@ -54,7 +54,8 @@ pub(crate) fn create(
 }
 
 /// Reads `"name" { changes }`. Attributes on it are about the table as it
-/// is before the changes.
+/// is before the changes; its doc comment is about the step, so it isn't
+/// kept.
 pub(crate) fn alter(
     builder: &mut Builder,
     input: ParseStream<'_>,

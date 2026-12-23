@@ -1,10 +1,12 @@
 //! The enum made of the types and columns given it.
 
 use std::borrow::Cow;
+use std::mem;
 
 use rupa_migrate::Engine;
 
 use super::super::model::{EnumItem, EnumKind, Storage};
+use super::super::said::Said;
 use super::super::text::Site;
 use super::super::warning::Warning;
 use super::super::{EnumOptions, Named, SchemaError, casing, derives, names, text};
@@ -13,12 +15,14 @@ use super::candidates::{Candidate, Origin};
 
 /// The enum `name` of the candidates `parts`, generated with `options` or
 /// the application's, once their labels and bits on `engine` are found to
-/// agree.
+/// agree. A generated one has what `said` has of its types; the application's
+/// is written by hand.
 pub(super) fn item<'a>(
     engine: Engine,
     name: &str,
     options: Option<&EnumOptions>,
     parts: &[&Candidate<'a>],
+    said: &'a Said,
     warnings: &mut Vec<Warning>,
 ) -> Result<EnumItem<'a>, SchemaError> {
     let default = EnumOptions::new();
@@ -43,11 +47,23 @@ pub(super) fn item<'a>(
         EnumKind::Existing => Vec::new(),
     };
     let casing = casing::choose(&variants, first.labels);
+    let keys = match kind {
+        EnumKind::Generated => type_keys(parts),
+        EnumKind::Existing => Vec::new(),
+    };
+    let members = first
+        .labels
+        .iter()
+        .map(|label| said.type_member(&keys, label))
+        .collect::<Result<_, _>>()?;
+    let mut own = said.types(&keys)?;
+    let docs = mem::take(&mut own.docs);
     let (derives, attributes) = derives::of_type(
         Site::named_type("EnumOptions::derive", name),
         Site::named_type("EnumOptions::attribute", name),
         &options.derives,
         &options.attributes,
+        own,
         match storage {
             Storage::Label => &derives::ENUM,
             Storage::Bits => &derives::SET_ENUM,
@@ -69,14 +85,37 @@ pub(super) fn item<'a>(
             .collect(),
         labels: first.labels,
         variants,
+        said: members,
         bits,
         casing,
         storage,
+        docs,
         derives,
         attributes,
         users: Vec::new(),
         alike: Vec::new(),
     })
+}
+
+/// The names of the types `parts` are of, as the migrations have them.
+fn type_keys<'p>(parts: &'p [&Candidate<'_>]) -> Vec<&'p str> {
+    let mut keys: Vec<&str> = Vec::new();
+
+    for part in parts {
+        let own = match part.origin {
+            Origin::Type(_) => Some(part.key.as_ref()),
+            Origin::Column | Origin::Declared => None,
+        };
+        let declared = part.declared.map(|declared| declared.key.as_str());
+
+        for key in own.into_iter().chain(declared) {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+
+    keys
 }
 
 /// How the columns of the enum `name` of the candidates `parts` store it,

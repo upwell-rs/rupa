@@ -1,12 +1,16 @@
-//! The enums the migrations declare, matched to the columns of a schema:
-//! only PostgreSQL keeps them as types, and only of single values.
+//! What the migrations declare that a schema doesn't tell: the enums,
+//! matched to its columns, since only PostgreSQL keeps them as types, and only
+//! of single values; and what is said of the generated code.
 
 use std::collections::HashMap;
 
-use rupa_migrate::{BitDoubt, DatabaseSchema, DeclaredEnum, Engine, UnnamedSet};
+use rupa_migrate::{
+    BitDoubt, DatabaseSchema, DeclaredAttributes, DeclaredEnum, Engine, UnnamedSet,
+};
 
 use super::resolve::qualified;
 use super::retype::retype;
+use super::said::Said;
 use super::warning::Warning;
 
 /// An enum the migrations declare.
@@ -69,8 +73,8 @@ pub(super) struct UnnamedBits {
     pub(super) doubt: Option<BitDoubt>,
 }
 
-/// The enums the migrations declare, and which columns of a schema are
-/// theirs.
+/// The enums the migrations declare, which columns of a schema are theirs,
+/// and the attributes of the generated code.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Declared {
     types: Vec<DeclaredType>,
@@ -79,6 +83,7 @@ pub(super) struct Declared {
     /// The bits of the set columns whose enum has no name, by
     /// `table.column`.
     unnamed: HashMap<String, UnnamedBits>,
+    said: Said,
 }
 
 impl Declared {
@@ -124,6 +129,21 @@ impl Declared {
         }
 
         warnings
+    }
+
+    /// Adds `attributes`, what the migrations say of the code generated of
+    /// `schema`. Returns a warning for each that `schema` has nothing for.
+    pub(super) fn say(
+        &mut self,
+        attributes: Vec<DeclaredAttributes>,
+        schema: &DatabaseSchema,
+    ) -> Vec<Warning> {
+        self.said.add(attributes, schema)
+    }
+
+    /// What the migrations say of the generated code.
+    pub(super) const fn said(&self) -> &Said {
+        &self.said
     }
 
     /// Keeps the bits of `sets`, columns of enums without a name.
