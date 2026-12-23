@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use rupa_migrate::VersionError;
 
+use crate::SourcePosition;
+
 /// A migration directory cannot be turned into a catalog.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -40,11 +42,13 @@ pub enum Error {
     MixedKinds(String),
     /// A `schema_change!` names its migration otherwise than its file does.
     #[error(
-        "{path}: `schema_change!` declares `{found}`, but the file's name makes it `{expected}`"
+        "{path}:{at}: `schema_change!` declares `{found}`, but the file's name makes it `{expected}`"
     )]
     ChangeName {
         /// Logical path of the source.
         path: String,
+        /// Where the name is written.
+        at: SourcePosition,
         /// The name in `schema_change!`.
         found: String,
         /// The file's name in PascalCase.
@@ -109,12 +113,15 @@ pub enum Error {
     /// The directory contains no migrations.
     #[error("{0} contains no migrations")]
     Empty(PathBuf),
-    /// A Rust migration does not parse.
-    #[error("{path}: {source}")]
+    /// A Rust migration does not parse, or its `schema_change!` is refused.
+    /// Each of the parser's errors is shown with its place.
+    #[error("{}", placed(path, source))]
     Parse {
         /// Logical path of the source.
         path: String,
-        /// The parser's error.
+        /// Where the first error is.
+        at: SourcePosition,
+        /// The parser's error, which may hold several.
         #[source]
         source: syn::Error,
     },
@@ -130,6 +137,27 @@ pub enum Error {
     #[cfg(feature = "schema")]
     #[error(transparent)]
     Schema(#[from] crate::SchemaError),
+}
+
+impl Error {
+    /// What the parser refused of the source `path`.
+    pub(super) fn parse(path: &str, source: syn::Error) -> Self {
+        Self::Parse {
+            path: path.to_owned(),
+            at: SourcePosition::of(source.span()),
+            source,
+        }
+    }
+}
+
+/// Every error of `source`, each with its place in `path`, one per line.
+fn placed(path: &str, source: &syn::Error) -> String {
+    let errors: Vec<String> = source
+        .into_iter()
+        .map(|error| format!("{path}:{}: {error}", SourcePosition::of(error.span())))
+        .collect();
+
+    errors.join("\n")
 }
 
 /// Code in a Rust migration that depends on something outside its own files.

@@ -85,7 +85,7 @@ fn migration<'a>(artifact: &'a Artifact, change: Option<&'a Lowered>) -> Migrati
             sql: &up.contents,
         },
         Body::Rust { .. } if let Some(change) = change => {
-            MigrationBody::Steps(&change.plan, &change.attributes)
+            MigrationBody::Steps(&change.plan, &change.attributes, &change.places)
         }
         Body::Rust { kind, .. } if kind.planned => MigrationBody::PlannedRust,
         Body::Rust { .. } => MigrationBody::Scripted,

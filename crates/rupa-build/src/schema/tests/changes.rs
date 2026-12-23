@@ -90,7 +90,7 @@ fn from_changes(
             version,
             kind: rupa_migrate::MigrationKind::Incremental,
             name: "a change".into(),
-            body: MigrationBody::Steps(&change.plan, &change.attributes),
+            body: MigrationBody::Steps(&change.plan, &change.attributes, &change.places),
         })
         .collect();
 
@@ -136,6 +136,7 @@ fn the_build_script_reads_the_plan_the_macro_makes() {
         let read = read(source);
 
         assert_eq!(read.plan, change.plan());
+        assert_eq!(read.places.len(), read.plan.operations().len());
         assert_eq!(read.attributes, attributes);
     }
 

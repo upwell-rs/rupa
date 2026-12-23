@@ -13,12 +13,15 @@ use syn::LitStr;
 use super::columns::Types;
 use super::marks;
 use super::names::{Unknown, kind, list, table, text, ty};
+use crate::SourcePosition;
 
 /// What applying a `schema_change!` does.
 #[derive(Debug)]
 pub(crate) struct Lowered {
     pub(crate) plan: Plan,
     pub(crate) attributes: Vec<EntityAttributes>,
+    /// Where each operation of the plan is written in the file.
+    pub(crate) places: Vec<SourcePosition>,
 }
 
 /// The plan of `change`'s `up`, and what it says of the generated code.
@@ -36,7 +39,19 @@ pub(crate) fn lower(change: &SchemaChange) -> Result<Lowered, Unknown> {
         .map(marks::lower)
         .collect::<Result<_, _>>()?;
 
-    Ok(Lowered { plan, attributes })
+    let places = change
+        .up
+        .spans
+        .iter()
+        .copied()
+        .map(SourcePosition::of)
+        .collect();
+
+    Ok(Lowered {
+        plan,
+        attributes,
+        places,
+    })
 }
 
 fn step(plan: Plan, step: &Step, types: &mut Types) -> Result<Plan, Unknown> {

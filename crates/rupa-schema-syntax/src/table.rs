@@ -91,6 +91,8 @@ fn change(builder: &mut Builder, input: ParseStream<'_>, table: &ObjectName) -> 
     let at = input.call(Ident::parse_any)?;
     let table = table.clone();
 
+    builder.at(&at);
+
     if at == "add" {
         return add(builder, input, table, attributes);
     }

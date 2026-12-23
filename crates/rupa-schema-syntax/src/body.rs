@@ -1,6 +1,7 @@
 //! `up { .. }` and `down { .. }`: the steps in order, with the ends of
 //! transactions between them.
 
+use proc_macro2::Span;
 use syn::ext::IdentExt as _;
 use syn::parse::ParseStream;
 use syn::{Attribute, Ident, LitStr, Token, braced};
@@ -21,6 +22,10 @@ const STEPS: &str = "expected `create_table`, `alter_table`, `rename_table`, `dr
 pub struct Body {
     /// The steps, each one operation of the plan.
     pub steps: Vec<Step>,
+    /// Where each step is written, as many as `steps`: the word that names
+    /// it, such as `add` for a change of `alter_table`. A commit has that of
+    /// the step after it.
+    pub spans: Vec<Span>,
     /// What the steps say about generated code, by position. A `down` has
     /// none.
     pub attributes: Vec<EntityAttributes>,
@@ -37,6 +42,9 @@ pub(crate) enum Direction {
 pub(crate) struct Builder {
     direction: Direction,
     steps: Vec<Step>,
+    spans: Vec<Span>,
+    /// The word of the step being read.
+    at: Span,
     attributes: Vec<EntityAttributes>,
     created: Vec<(Ident, TypeKind)>,
     /// Whether a transaction ends before the next step.
@@ -49,6 +57,8 @@ impl Body {
         let mut builder = Builder {
             direction,
             steps: Vec::new(),
+            spans: Vec::new(),
+            at: Span::call_site(),
             attributes: Vec::new(),
             created: Vec::new(),
             boundary: false,
@@ -67,20 +77,28 @@ impl Body {
 
         Ok(Self {
             steps: builder.steps,
+            spans: builder.spans,
             attributes: builder.attributes,
         })
     }
 }
 
 impl Builder {
+    /// Says that the steps from here on are written at `word`.
+    pub(crate) fn at(&mut self, word: &Ident) {
+        self.at = word.span();
+    }
+
     /// Adds `step`, after the end of a transaction if one is due.
     pub(crate) fn push(&mut self, step: Step) {
         if self.boundary && !self.steps.is_empty() {
             self.steps.push(Step::Commit);
+            self.spans.push(self.at);
         }
 
         self.boundary = false;
         self.steps.push(step);
+        self.spans.push(self.at);
     }
 
     /// Keeps what `split` says about the generated code of `target`, which
@@ -166,6 +184,8 @@ impl Builder {
         attributes: Vec<Attribute>,
     ) -> syn::Result<()> {
         let step = at.to_string();
+
+        self.at(at);
 
         match step.as_str() {
             "create_table" => return table::create(self, input, attributes),

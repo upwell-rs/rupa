@@ -2,7 +2,9 @@
 
 use rupa_migrate::{Engine, FoldError};
 
+use super::step::placed;
 use super::{Expected, Named, OptionScope};
+use crate::SourcePosition;
 
 /// A schema, or the options for it, can't be turned into Rust types.
 ///
@@ -311,6 +313,16 @@ pub enum SchemaError {
          or type, or generate from a database with `Migrations::from_database`"
     )]
     Script(#[source] Box<FoldError>),
+    /// A step of a `schema_change!` can't follow the steps and migrations
+    /// before it.
+    #[error("{}", placed(*at, source))]
+    Step {
+        /// Where the step is written in the migration's file.
+        at: SourcePosition,
+        /// What the step is and why it can't be followed.
+        #[source]
+        source: Box<FoldError>,
+    },
     /// A migration of a catalog can't follow the ones before it, or rupa
     /// can't read it.
     #[error(

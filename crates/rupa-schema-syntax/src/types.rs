@@ -185,6 +185,7 @@ pub(crate) fn alter(builder: &mut Builder, input: ParseStream<'_>) -> syn::Resul
         let at = block.call(Ident::parse_any)?;
 
         only_docs(&attributes, &at)?;
+        builder.at(&at);
 
         let change = Box::new(change(&block, &at, builder)?);
 

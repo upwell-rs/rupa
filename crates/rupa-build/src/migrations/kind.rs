@@ -5,6 +5,7 @@ use rupa_schema_syntax::SchemaChange;
 use syn::{ImplItem, Item, Type};
 
 use super::Error;
+use crate::SourcePosition;
 
 const PLANNED: &str = "PlannedMigration";
 const SCRIPTED: &str = "Migration";
@@ -34,10 +35,7 @@ pub(super) struct Root {
 /// What the migration root whose type is `name` says of the migration, from
 /// its top-level impls or its `schema_change!`.
 pub(super) fn root(logical: &str, source: &str, name: &str) -> Result<Root, Error> {
-    let unread = |error| Error::Parse {
-        path: logical.to_owned(),
-        source: error,
-    };
+    let unread = |error| Error::parse(logical, error);
     let file = syn::parse_file(source).map_err(unread)?;
     let change = rupa_schema_syntax::find(&file).map_err(unread)?;
     let mut kind = Kind::default();
@@ -81,6 +79,7 @@ pub(super) fn root(logical: &str, source: &str, name: &str) -> Result<Root, Erro
         if change.ident != name {
             return Err(Error::ChangeName {
                 path: logical.to_owned(),
+                at: SourcePosition::of(change.ident.span()),
                 found: change.ident.to_string(),
                 expected: name.to_owned(),
             });

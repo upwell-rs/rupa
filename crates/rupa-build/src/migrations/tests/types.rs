@@ -3,7 +3,7 @@
 use super::super::types::generate;
 use super::*;
 use crate::schema::Warning;
-use crate::{Engine, Planned, SchemaError, SchemaOptions};
+use crate::{Engine, Planned, SchemaError, SchemaOptions, SourcePosition};
 
 const NOTES: (&str, &str) = (
     "0001_create_notes.sql",
@@ -102,7 +102,8 @@ fn a_schema_change_of_the_crate_is_read() {
     let (error, message) = refusal(&[NOTES, ("0002_add_tags.rs", &missing)]);
 
     assert!(
-        matches!(error, SchemaError::Script(_)) && message.contains("0002_add_tags.rs"),
+        matches!(error, SchemaError::Step { at, .. } if (at.line, at.column) == (4, 28))
+            && message.contains("0002_add_tags.rs:4:28, step 1: "),
         "{message}"
     );
 }
@@ -225,5 +226,44 @@ fn a_failure_keeps_the_warnings_that_may_tell_why() {
             [Warning::PlannedIgnored { migration }] if migration.ends_with("0002_add_tags.rs")
         ),
         "{warnings:?}"
+    );
+}
+
+/// A change whose last step is on a table no migration creates, below a
+/// `transaction` block and a doc comment of two lines.
+const MISSING_TABLE: &str = r#"rupa::schema_change! {
+    AddTags;
+
+    up {
+        transaction {
+            alter_table "notes" { add tag: Option<String>; }
+        }
+
+        /// Of a table
+        /// that isn't there.
+        alter_table "missing" {
+            add other: Option<String>;
+        }
+    }
+}
+"#;
+
+/// The commit that ends the block is a step of the plan, so the refused one
+/// is the third.
+#[test]
+fn a_step_that_cannot_follow_names_its_line_and_column() {
+    let (error, message) = refusal(&[NOTES, ("0002_add_tags.rs", MISSING_TABLE)]);
+    let expected = SourcePosition {
+        line: 12,
+        column: 13,
+    };
+
+    assert!(
+        matches!(&error, SchemaError::Step { at, source } if *at == expected && source.step == Some(3)),
+        "{message}"
+    );
+    assert!(
+        message.contains("0002_add_tags.rs:12:13, step 3: "),
+        "{message}"
     );
 }

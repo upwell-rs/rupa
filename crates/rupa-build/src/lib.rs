@@ -13,10 +13,12 @@
 mod golden;
 mod migrations;
 mod out;
+mod position;
 #[cfg(feature = "schema")]
 mod schema;
 
 pub use migrations::{DEFAULT_DIR, Error, Migrations, Violation};
+pub use position::SourcePosition;
 #[cfg(feature = "schema")]
 pub use rupa_migrate::Engine;
 pub use rupa_migrate::VersionScheme;
