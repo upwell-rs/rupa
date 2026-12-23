@@ -18,6 +18,10 @@ const NAMED_TESTS: [&[&str]; 6] = [
     &["IS", "NFKD", "NORMALIZED"],
 ];
 
+/// How deep parentheses and `CASE` can nest in what is labelled. Each level is
+/// one of the stack.
+const MOST_NESTED: usize = 64;
+
 /// Whether the bare word `word` names nothing.
 fn is_reserved(word: &str) -> bool {
     has(RESERVED, word)
@@ -83,7 +87,13 @@ impl Cursor<'_> {
 
     /// The label of the expression up to the end. Only what binds closer than
     /// any operator keeps that of its operand.
+    ///
+    /// What nests too deep to look into has a label that isn't known.
     pub(super) fn figured(mut self) -> Read<Label> {
+        if self.nests_beyond(MOST_NESTED) {
+            return Err(Unread);
+        }
+
         let mut label = self.operand()?;
 
         loop {
@@ -109,6 +119,28 @@ impl Cursor<'_> {
         }
 
         Ok(Label::None)
+    }
+
+    /// Whether parentheses and `CASE` nest deeper than `most` levels up to the
+    /// end.
+    fn nests_beyond(mut self, most: usize) -> bool {
+        let mut depth = 0_usize;
+
+        while !self.is_done() {
+            if self.peek() == Some(&Token::LParen) || self.is(&["CASE"]) {
+                depth += 1;
+            } else if self.peek() == Some(&Token::RParen) || self.is(&["END"]) {
+                depth = depth.saturating_sub(1);
+            }
+
+            if depth > most {
+                return true;
+            }
+
+            self.at += 1;
+        }
+
+        false
     }
 
     /// The label of the operand here, with the casts, subscripts, fields and

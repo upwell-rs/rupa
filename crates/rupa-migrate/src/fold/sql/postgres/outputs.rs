@@ -3,7 +3,6 @@
 
 use sqlparser::tokenizer::Token;
 
-use super::index_labels::Label;
 use crate::fold::keywords;
 use crate::fold::names::Qualified;
 use crate::fold::sql::cursor::{Cursor, qualified};
@@ -72,11 +71,20 @@ impl Cursor<'_> {
     }
 
     /// The name of the first column the query here gives, if it is known.
-    pub(super) fn first_output(self) -> Option<String> {
+    pub(super) fn first_output(mut self) -> Option<String> {
+        while let Ok(inner) = self.parens() {
+            self = inner;
+        }
+
         match self.select_list()?.outputs?.into_iter().next()? {
             Output::Named(name) => Some(name),
             Output::All(_) | Output::Unsure => None,
         }
+    }
+
+    /// The last token before the end.
+    const fn last(&self) -> Self {
+        self.slice(self.end.saturating_sub(1), self.end)
     }
 
     /// Whether the list of columns from `start` on ends here.
@@ -92,7 +100,7 @@ impl Cursor<'_> {
     /// The value and its name, if it has one, of the item of a list that is up
     /// to the end.
     fn labelled(self) -> (Self, Option<Self>) {
-        let last = self.slice(self.end.saturating_sub(1), self.end);
+        let last = self.last();
         let word = matches!(last.peek(), Some(Token::Word(_))) && last.at > self.at;
 
         if word && last.follows(&["AS"]) {
@@ -121,25 +129,30 @@ impl Cursor<'_> {
 
     /// What the value up to the end, which has no name of its own, is.
     fn output(mut self) -> Output {
+        let mut around = self;
+
+        while let Ok(inner) = around.parens()
+            && around.is_done()
+            && !inner.holds_query()
+            && inner.items().is_ok_and(|items| items.len() == 1)
+        {
+            self = inner;
+            around = inner;
+        }
+
         if let Some(of) = self.every() {
             return Output::All(of);
         }
 
-        let label = self.figured().map(Label::into_name);
-        let inner = self.parens().ok().filter(|own| !own.holds_query());
-
-        match inner.filter(|_| self.is_done()) {
-            Some(inner) if inner.items().is_ok_and(|items| items.len() == 1) => inner.output(),
-            _ => label.map_or(Output::Unsure, |own| {
-                Output::Named(own.unwrap_or_else(|| UNNAMED.to_owned()))
-            }),
-        }
+        self.figured().map_or(Output::Unsure, |label| {
+            Output::Named(label.into_name().unwrap_or_else(|| UNNAMED.to_owned()))
+        })
     }
 
     /// Whether `*`, `t.*` or `(t).*` is all there is up to the end, and of
     /// what.
     fn every(mut self) -> Option<Option<Qualified>> {
-        let last = self.slice(self.end.saturating_sub(1), self.end);
+        let last = self.last();
 
         if last.peek() != Some(&Token::Mul) || last.at < self.at {
             return None;
