@@ -12,9 +12,9 @@ use crate::{BitDoubt, CoveredBody, DeclaredEnum, DeclaredForm, Planned};
 
 mod ahead;
 mod bits;
-#[cfg(feature = "schema")]
-mod carried;
 mod columns;
+#[cfg(feature = "schema")]
+mod copied;
 mod renamed;
 mod replaced;
 mod unsure;
@@ -46,6 +46,8 @@ static IN_PUBLIC: CustomType = CustomType::enumeration(&["open", "done"]).named(
 static CREATED_SET: CustomType = CustomType::set(&CREATED);
 
 static LATER_SET: CustomType = CustomType::set(&LATER);
+
+static OTHER_SET: CustomType = CustomType::set(&OTHER);
 
 static SAID_SET: CustomType = CustomType::set(&SAID);
 

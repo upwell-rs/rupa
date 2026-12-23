@@ -7,8 +7,8 @@
 
 use super::bits::LabelBits;
 use super::enum_bits::{EnumBits, Life, is_home};
-use super::label_bit::Told;
-use super::names::{self, Name, Space};
+use super::label_bit::{Kept, Told};
+use super::names::{self, Name, Qualified, Space};
 use super::parts::{ColumnState, Form, LabelState, Made, Origin, TypeBody, TypeState, TypeUse};
 use super::step::only_steps;
 use super::stored::joined;
@@ -57,7 +57,6 @@ impl LabelBits {
             }
         }
 
-        self.copied |= covered.is_some_and(|covered| covered.copied);
         self.number_listed();
     }
 }
@@ -135,7 +134,6 @@ impl<M: Clone> Context<M> {
         }
 
         self.adopt_bits(covered);
-        self.carried.extend_from_slice(&covered.carried);
     }
 
     /// Takes the enums, which SQL can't declare here.
@@ -237,8 +235,6 @@ impl<M: Clone> Context<M> {
     /// Takes the bits of the enums and of the sets from `covered`, the schema
     /// the migrations before a snapshot left, which this one starts from.
     fn adopt_bits(&mut self, covered: &Self) {
-        let engine = self.engine;
-
         for own in &mut self.bits {
             let before = covered.bits_of(own.ty.ty());
 
@@ -265,19 +261,21 @@ impl<M: Clone> Context<M> {
             }
         }
 
-        for (table, columns) in self.holders_mut() {
+        let tables = self
+            .tables
+            .iter_mut()
+            .map(|own| (Qualified::from(own.name()), &mut own.columns));
+        let strays = self
+            .strays
+            .iter_mut()
+            .map(|own| (own.table.clone(), &mut own.columns));
+
+        for (table, columns) in tables.chain(strays) {
             for state in columns {
                 let before = covered.held(table.table(), &state.column.name);
 
-                if let Some(before) = before {
-                    state.former.extend_from_slice(&before.former);
-                }
-
                 if let Some(used) = state.uses.as_mut().filter(|used| used.form == Form::Set) {
-                    let kept = before.and_then(|before| match &before.uses {
-                        Some(own) if own.is_set_of(engine, used.name()) => Some(own.kept.clone()),
-                        _ => Some(covered.stored_by(before)?.kept(covered.epoch)),
-                    });
+                    let kept = before.and_then(|before| covered.kept_by(before, Some(used)));
 
                     used.kept.extend(kept.unwrap_or_default());
                 } else if let Some(bits) = &mut state.bits {
@@ -299,9 +297,20 @@ impl<M: Clone> Context<M> {
             .find(|state| names::same(engine, Space::Column, &state.column.name, column))
     }
 
+    /// The bits that sets of `used` have if they come from the column `before`.
+    /// Those of the enum itself are no others.
+    pub(super) fn kept_by(&self, before: &ColumnState<M>, used: Option<&TypeUse>) -> Option<Kept> {
+        match (&before.uses, used) {
+            (Some(own), Some(used)) if own.is_set_of(self.engine, used.name()) => {
+                Some(own.kept.clone())
+            }
+            _ => Some(self.stored_by(before)?.kept(self.epoch)),
+        }
+    }
+
     /// The bits the sets in the column `state` keep, if it holds sets of an
     /// enum.
-    pub(super) fn stored_by(&self, state: &ColumnState<M>) -> Option<LabelBits> {
+    fn stored_by(&self, state: &ColumnState<M>) -> Option<LabelBits> {
         match &state.uses {
             Some(used) if used.form == Form::Set => {
                 Some(joined(&self.bits_of(used.name())?.bits, used))

@@ -69,7 +69,6 @@ impl<M: Clone> super::Context<M> {
         column: &str,
     ) -> Result<(), FoldErrorKind<M>> {
         self.keep_enums(table);
-        self.leave_columns(table, Some(column));
 
         let Some(at) = self.table(table)? else {
             self.drop_stray_column(table, column);
@@ -172,7 +171,6 @@ impl<M: Clone> super::Context<M> {
         to: &str,
     ) -> Result<(), FoldErrorKind<M>> {
         self.keep_enums(table);
-        self.leave_columns(table, Some(from));
 
         let Some(at) = self.table(table)? else {
             self.rename_stray_column(table, from, to);
@@ -280,7 +278,6 @@ impl<M: Clone> super::Context<M> {
             column,
             uses,
             bits,
-            former: Vec::new(),
             value: Value::Planned(match def.default {
                 Some(ColumnDefault::Sql(text)) => Some(text),
                 _ => None,

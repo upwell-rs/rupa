@@ -20,9 +20,6 @@ pub(super) struct LabelBits {
     pub(super) labels: Vec<LabelBit>,
     /// The epoch all labels are known in; `None` if that is long past.
     since: Option<u32>,
-    /// Whether SQL may have copied sets with these bits to where the fold
-    /// doesn't see them.
-    pub(super) copied: bool,
 }
 
 impl LabelBits {
@@ -40,7 +37,6 @@ impl LabelBits {
                 })
                 .collect(),
             since: Some(epoch),
-            copied: false,
         }
     }
 

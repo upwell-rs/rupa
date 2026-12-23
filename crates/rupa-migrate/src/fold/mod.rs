@@ -2,7 +2,6 @@
 //! check that every migration of a catalog can follow the ones before it.
 
 mod bits;
-mod carried;
 mod catalog;
 mod columns;
 mod covered;
