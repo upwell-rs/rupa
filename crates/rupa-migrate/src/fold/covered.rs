@@ -6,12 +6,60 @@
 //! types of one's own.
 
 use super::bits::LabelBits;
+use super::enum_bits::{EnumBits, Life, is_home};
+use super::label_bit::Told;
 use super::names::{self, Name, Qualified, Space};
 use super::parts::{ColumnState, Form, LabelState, Made, Origin, TypeBody, TypeState, TypeUse};
 use super::step::only_steps;
-use super::stored::{EnumBits, is_home, joined};
+use super::stored::joined;
 use super::{Context, Graves, Mode};
 use crate::{CatalogEntry, Engine, Plan};
+
+impl LabelBits {
+    /// Takes from `covered`, the same enum as the migrations before a
+    /// snapshot left it, what the snapshot doesn't say: it lists the labels,
+    /// but not in which order they were added, nor which the application's
+    /// enum has beside them.
+    pub(super) fn adopt(&mut self, covered: Option<&Self>) {
+        let before = |label: &str| covered.and_then(|covered| covered.find(label));
+        let certain = covered.is_some_and(|covered| !covered.is_unsure())
+            && self.labels.iter().all(|own| before(&own.label).is_some());
+        let missed = covered
+            .into_iter()
+            .flat_map(|covered| &covered.labels)
+            .filter(|before| before.contradicted || before.told == Told::Enum);
+
+        for own in &mut self.labels {
+            match before(&own.label) {
+                Some(before) if own.told == Told::Enum => {
+                    own.contradicted |=
+                        before.contradicted || (before.told == Told::Enum && before.bit != own.bit);
+                }
+                Some(before) if own.is_listed() && before.is_listed() => own.told = before.told,
+                Some(before) => {
+                    own.bit = before.bit;
+                    own.contradicted |= before.contradicted;
+                    own.told = match before.told {
+                        Told::Unread if certain => Told::Order,
+                        Told::Unread | Told::Unsure => Told::Untold,
+                        Told::Listed => Told::Order,
+                        told => told,
+                    };
+                }
+                None if own.told == Told::Enum => {}
+                None => own.doubt(),
+            }
+        }
+
+        for before in missed {
+            if self.find(&before.label).is_none() {
+                self.labels.push(before.clone());
+            }
+        }
+
+        self.number_listed();
+    }
+}
 
 impl Context<()> {
     /// The schema a snapshot of the plan `snapshot` makes, which stands for the
@@ -190,7 +238,14 @@ impl<M: Clone> Context<M> {
         let engine = self.engine;
 
         for own in &mut self.bits {
-            own.bits.adopt(covered.bits_of(own.ty.ty()));
+            let before = covered.bits_of(own.ty.ty());
+
+            if own.life == Life::Named && before.is_some_and(|before| before.life == Life::Dropped)
+            {
+                own.life = Life::Dropped;
+            }
+
+            own.bits.adopt(before.map(|before| &before.bits));
         }
 
         for before in covered.bits.iter().filter(|own| covered.is_left(own)) {
@@ -203,7 +258,7 @@ impl<M: Clone> Context<M> {
                 self.bits.push(EnumBits {
                     ty: name.into(),
                     bits,
-                    dropped: before.dropped,
+                    life: before.life,
                 });
             }
         }
@@ -251,7 +306,9 @@ impl<M: Clone> Context<M> {
     /// enum.
     fn stored_by(&self, state: &ColumnState<M>) -> Option<LabelBits> {
         match &state.uses {
-            Some(used) if used.form == Form::Set => Some(joined(self.bits_of(used.name())?, used)),
+            Some(used) if used.form == Form::Set => {
+                Some(joined(&self.bits_of(used.name())?.bits, used))
+            }
             Some(_) => None,
             None => state.bits.clone(),
         }

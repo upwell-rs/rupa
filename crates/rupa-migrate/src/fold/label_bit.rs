@@ -10,9 +10,11 @@ pub(super) enum Told {
     /// A step added it after a migration that can't be read, which may have
     /// added others before it.
     Unread,
-    /// An enum without bits lists it, though no step added it yet. If one
-    /// does later, that decides the order.
+    /// An enum without bits lists it, though the type doesn't have it yet. It
+    /// comes after all labels the type has, until a step adds it.
     Listed,
+    /// The same after a migration that can't be read, which may have added it.
+    Unsure,
     /// Its position when the enum was made.
     Position,
     /// It was added later, so it has the next bit.
@@ -33,7 +35,22 @@ pub(super) struct LabelBit {
 
 impl LabelBit {
     pub(super) const fn is_untold(&self) -> bool {
-        matches!(self.told, Told::Untold | Told::Unread)
+        matches!(self.told, Told::Untold | Told::Unread | Told::Unsure)
+    }
+
+    /// Whether an enum only lists it, so that its bit is no more than the one
+    /// it would have if it were added next.
+    pub(super) const fn is_listed(&self) -> bool {
+        matches!(self.told, Told::Listed | Told::Unsure)
+    }
+
+    /// Counts nothing that was told of the bit.
+    pub(super) const fn doubt(&mut self) {
+        self.told = if self.is_listed() {
+            Told::Unsure
+        } else {
+            Told::Untold
+        };
     }
 
     /// Takes what `other` tells of the same label in stored sets.
@@ -41,7 +58,7 @@ impl LabelBit {
         self.contradicted |= other.contradicted;
 
         if self.is_untold() || other.is_untold() {
-            self.told = Told::Untold;
+            self.doubt();
         } else {
             self.contradicted |= self.bit != other.bit;
         }

@@ -7,46 +7,13 @@ use rupa_core::custom::CustomType;
 use rupa_core::schema::{ColumnDef, ColumnType};
 
 use super::bits::LabelBits;
+use super::enum_bits::{EnumBits, Life, is_home};
 use super::label_bit::{BitDoubt, Told};
 use super::labels::LabelChange;
 use super::names::{Name, Qualified};
 use super::parts::{self, ColumnState, Form, TypeBody, TypeUse};
 use super::{Context, spell};
 use crate::Engine;
-
-/// The bits of an enum with a name.
-#[derive(Debug, Clone)]
-pub(super) struct EnumBits {
-    pub(super) ty: Qualified,
-    pub(super) bits: LabelBits,
-    /// Whether a step dropped it. Then only its sets still have its bits.
-    pub(super) dropped: bool,
-}
-
-impl EnumBits {
-    /// Whether the enum is `name`. The steps may name one with its schema and
-    /// without it.
-    fn is(&self, engine: Engine, name: Name<'_>) -> bool {
-        is_home(engine, self.ty.ty(), name)
-    }
-}
-
-/// Whether `a` and `b` name one type of `engine` by default.
-pub(super) fn is_home(engine: Engine, a: Name<'_>, b: Name<'_>) -> bool {
-    a.at_home(engine).is(engine, b.at_home(engine))
-}
-
-impl TypeUse {
-    /// Whether this is a use of `ty`. A set doesn't name its type, so there
-    /// the default schema makes no difference.
-    pub(super) fn is_of(&self, engine: Engine, ty: Name<'_>) -> bool {
-        self.name().is(engine, ty) || self.is_set_of(engine, ty)
-    }
-
-    pub(super) fn is_set_of(&self, engine: Engine, ty: Name<'_>) -> bool {
-        self.form == Form::Set && is_home(engine, self.name(), ty)
-    }
-}
 
 impl<M> ColumnState<M> {
     /// Lets go of the enum the column is of. If it holds sets, they keep the
@@ -84,21 +51,24 @@ impl<M: Clone> Context<M> {
             Some(EnumBits {
                 ty: name.into(),
                 bits: LabelBits::new(labels, epoch),
-                dropped: false,
+                life: Life::Made,
             }),
         );
     }
 
     /// Puts `new` in place of the enum `name`, or something that is no enum. A
     /// column that holds sets of the one before it is taken for one of the
-    /// new enum, but keeps the bits it has.
-    fn replace_bits(&mut self, name: Name<'_>, new: Option<EnumBits>) {
+    /// new enum, but keeps the bits it has. If only columns named that one, it
+    /// is the new one, so what the application said of it still counts.
+    fn replace_bits(&mut self, name: Name<'_>, mut new: Option<EnumBits>) {
         let (engine, epoch) = (self.engine, self.epoch);
-        let old = self
-            .bits
-            .iter()
-            .position(|own| own.is(engine, name))
-            .map(|at| self.bits.swap_remove(at).bits);
+        let old = self.take_bits(name).map(|old| {
+            if let Some(new) = new.as_mut().filter(|_| old.life == Life::Named) {
+                new.bits.tell_as(&old.bits);
+            }
+
+            old.bits
+        });
 
         for state in self.columns_mut() {
             let Some(used) = state
@@ -110,7 +80,7 @@ impl<M: Clone> Context<M> {
             };
 
             match &old {
-                Some(old) if new.is_some() => used.kept.extend(old.kept(epoch)),
+                Some(old) if new.is_some() => used.kept.extend(old.clone().kept(epoch)),
                 old => state.let_go(old.as_ref()),
             }
         }
@@ -138,30 +108,56 @@ impl<M: Clone> Context<M> {
             && let Some(column) = self.find_column(at, def.name)
             && let Some(bits) = &mut self.tables[at].columns[column].bits
         {
-            bits.hear(ty, epoch);
+            bits.hear(ty, epoch, Told::Order);
         }
     }
 
     /// Takes what the enum `ty`, which a step uses as `name`, says of its
     /// bits.
     pub(super) fn hear_bits(&mut self, name: Name<'_>, ty: &CustomType) {
-        let (engine, epoch) = (self.engine, self.epoch);
+        let epoch = self.epoch;
 
         if ty.labels().is_empty() {
             return;
         }
 
-        if self.bits_of(name).is_none() {
-            self.bits.push(EnumBits {
-                ty: name.into(),
-                bits: LabelBits::new(ty.labels().iter().copied(), epoch),
-                dropped: false,
-            });
+        let known = self.bits_of(name).map(|own| own.life);
+
+        if known.is_none_or(|life| life == Life::Remade) {
+            self.name_enum(name, ty);
         }
 
-        if let Some(own) = self.bits.iter_mut().find(|own| own.is(engine, name)) {
-            own.bits.hear(ty, epoch);
+        if let Some(own) = self.enum_bits_mut(name) {
+            own.hear(ty, epoch);
         }
+    }
+
+    /// The bits of an enum with `labels` that no step made. After a migration
+    /// that can't be read, which may have made the type or other columns of it,
+    /// nothing is certain unless the enum says it.
+    fn numbered<'l>(&self, labels: impl IntoIterator<Item = &'l str>) -> LabelBits {
+        let mut bits = LabelBits::new(labels, self.epoch);
+
+        if self.epoch > 0 {
+            bits.doubt();
+        }
+
+        bits
+    }
+
+    /// Starts the bits of the enum `ty`, which a column is the first to name,
+    /// or the first after the tables of the others were dropped.
+    fn name_enum(&mut self, name: Name<'_>, ty: &CustomType) {
+        let bits = self.numbered(ty.labels().iter().copied());
+
+        self.replace_bits(
+            name,
+            Some(EnumBits {
+                ty: name.into(),
+                bits,
+                life: Life::Named,
+            }),
+        );
     }
 
     /// The bits of a set of the type `ty`, if that is an enum without a name.
@@ -170,7 +166,7 @@ impl<M: Clone> Context<M> {
             Some((Form::Set, ty)) if ty.name.is_none() => {
                 let mut bits = LabelBits::new(ty.labels().iter().copied(), self.epoch);
 
-                bits.hear(ty, self.epoch);
+                bits.hear(ty, self.epoch, Told::Order);
 
                 Some(bits)
             }
@@ -181,7 +177,7 @@ impl<M: Clone> Context<M> {
     /// Makes `change` to the enum `name`.
     pub(super) fn change_bits(&mut self, name: Name<'_>, change: LabelChange<'_>) {
         let (engine, epoch) = (self.engine, self.epoch);
-        let Some(own) = self.bits.iter_mut().find(|own| own.is(engine, name)) else {
+        let Some(own) = self.enum_bits_mut(name) else {
             return;
         };
         let told = if own.bits.has_gap(epoch) {
@@ -205,9 +201,7 @@ impl<M: Clone> Context<M> {
     /// where it was missing.
     #[cfg(feature = "schema")]
     pub(super) fn doubt_added(&mut self, name: Name<'_>, label: &str) {
-        let engine = self.engine;
-
-        if let Some(own) = self.bits.iter_mut().find(|own| own.is(engine, name)) {
+        if let Some(own) = self.enum_bits_mut(name) {
             own.bits.doubt_added(label);
         }
     }
@@ -220,14 +214,10 @@ impl<M: Clone> Context<M> {
             return;
         }
 
-        let renamed = self
-            .bits
-            .iter()
-            .position(|own| own.is(engine, name))
-            .map(|at| EnumBits {
-                ty: to.into(),
-                ..self.bits.swap_remove(at)
-            });
+        let renamed = self.take_bits(name).map(|own| EnumBits {
+            ty: to.into(),
+            ..own
+        });
 
         self.replace_bits(to, renamed);
     }
@@ -240,11 +230,10 @@ impl<M: Clone> Context<M> {
             .labels_of(name)
             .filter(|_| engine != Engine::MySql)
             .map(|labels| labels.map(str::to_owned).collect());
-        let own = self.bits.iter_mut().find(|own| own.is(engine, name));
-        let bits = own.map(|own| {
-            own.dropped = true;
+        let bits = self.enum_bits_mut(name).and_then(|own| {
+            own.life = Life::Dropped;
 
-            own.bits.clone()
+            (engine != Engine::Postgres).then(|| own.bits.clone())
         });
 
         for state in self.columns_mut() {
@@ -264,44 +253,44 @@ impl<M: Clone> Context<M> {
     }
 
     /// Forgets the enums that are gone, so that one that takes the name later
-    /// starts anew. Where a migration can't be read, one that no step dropped
-    /// may still be there, and another one may be it.
+    /// starts anew: no set that is left has their bits.
     pub(super) fn forget_gone(&mut self) {
         let mut all = std::mem::take(&mut self.bits);
 
         all.retain_mut(|own| {
             let left = self.is_left(own);
-            let hidden = self.epoch > 0 && !own.dropped && !self.is_dropped(own.ty.ty());
+            let remade = !left && self.is_remade(own);
 
-            if !left && hidden {
-                own.bits.doubt();
+            match own.life {
+                Life::Named if remade => own.life = Life::Remade,
+                Life::Remade if !remade => own.life = Life::Named,
+                _ => {}
             }
 
-            left || hidden
+            left || remade
         });
         self.bits = all;
-    }
-
-    /// Whether a step certainly dropped or renamed the type `name`.
-    fn is_dropped(&self, name: Name<'_>) -> bool {
-        self.graves
-            .find(self.engine, name)
-            .flatten()
-            .is_some_and(|end| end.since == self.epoch)
     }
 
     /// Whether `own` still is, as a type or in a column.
     pub(super) fn is_left(&self, own: &EnumBits) -> bool {
         let engine = self.engine;
-        let remade = self.remade.iter().flat_map(|own| &own.columns);
 
         self.types.iter().any(|ty| own.is(engine, ty.name()))
             || self
                 .holders()
                 .flat_map(|(.., columns)| columns)
-                .chain(remade)
                 .filter_map(|state| state.uses.as_ref())
                 .any(|used| own.is(engine, used.name()))
+    }
+
+    /// Whether `own` was in a column of a table this migration dropped.
+    fn is_remade(&self, own: &EnumBits) -> bool {
+        self.remade
+            .iter()
+            .flat_map(|table| &table.columns)
+            .filter_map(|state| state.uses.as_ref())
+            .any(|used| own.is(self.engine, used.name()))
     }
 
     /// The bit of each of `labels` of the enum `name`, and why they aren't
@@ -316,16 +305,16 @@ impl<M: Clone> Context<M> {
         name: Name<'_>,
         labels: impl IntoIterator<Item = &'l str> + Clone,
     ) -> (Vec<u32>, Option<BitDoubt>) {
-        let own = self.bits.iter().find(|own| own.is(self.engine, name));
+        let own = self.bits_of(name);
         let shown = match self.engine {
-            Engine::Postgres => own.is_some_and(|own| !own.dropped),
+            Engine::Postgres => own.is_some_and(|own| own.life != Life::Dropped),
             Engine::MySql => true,
             Engine::Sqlite => false,
         };
         let mut bits = match own {
             Some(own) if shown => own.bits.shown(),
             Some(own) => own.bits.clone(),
-            None => LabelBits::new(labels.clone(), self.epoch),
+            None => self.numbered(labels.clone()),
         };
 
         for used in self
@@ -340,10 +329,20 @@ impl<M: Clone> Context<M> {
         bits.of(labels)
     }
 
-    pub(super) fn bits_of(&self, name: Name<'_>) -> Option<&LabelBits> {
-        self.bits
-            .iter()
-            .find(|own| own.is(self.engine, name))
-            .map(|own| &own.bits)
+    pub(super) fn bits_of(&self, name: Name<'_>) -> Option<&EnumBits> {
+        self.bits.iter().find(|own| own.is(self.engine, name))
+    }
+
+    fn enum_bits_mut(&mut self, name: Name<'_>) -> Option<&mut EnumBits> {
+        let engine = self.engine;
+
+        self.bits.iter_mut().find(|own| own.is(engine, name))
+    }
+
+    fn take_bits(&mut self, name: Name<'_>) -> Option<EnumBits> {
+        let engine = self.engine;
+        let at = self.bits.iter().position(|own| own.is(engine, name))?;
+
+        Some(self.bits.swap_remove(at))
     }
 }

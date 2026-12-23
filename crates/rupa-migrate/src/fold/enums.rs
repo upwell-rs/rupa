@@ -4,6 +4,7 @@
 
 use rupa_core::schema::{ColumnDef, SchemaOp, TypeChange, TypeRef};
 
+use super::label_bit::Kept;
 use super::labels::LabelChange;
 use super::names::{Name, Qualified};
 use super::parts::{self, ColumnState, Form, TypeBody, TypeState, TypeUse, Written};
@@ -269,8 +270,11 @@ impl<M: Clone> Context<M> {
             }
         };
         let after = TypeUse {
+            ty: used.ty.clone(),
+            form: used.form,
+            written: used.written,
             labels,
-            ..used.clone()
+            kept: Kept::default(),
         };
 
         if let Some(Written { column, ty }) = used.written.filter(|_| self.engine == Engine::MySql)

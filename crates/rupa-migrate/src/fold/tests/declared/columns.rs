@@ -64,11 +64,10 @@ fn an_enum_only_columns_name_is_declared_without_types() {
 #[test]
 fn a_set_column_added_to_a_table_no_step_made_is_the_enums() {
     let created: fn() -> Plan = || Plan::new().sql(OPAQUE).create_type(&CREATED);
-    let unread = || Plan::new().sql(OPAQUE);
 
     for (engine, first) in Engine::ALL
         .into_iter()
-        .flat_map(|engine| [(engine, created), (engine, unread)])
+        .flat_map(|engine| [(engine, created), (engine, unread as _)])
     {
         let migrations = [
             up("1", first, None),

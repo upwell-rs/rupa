@@ -3,10 +3,10 @@
 
 use rupa_core::schema::TypeRef;
 
+use super::enum_bits::EnumBits;
 use super::graves::{End, Graves};
 use super::names::{self, Name, Space};
 use super::parts::{Made, TableState, TypeState, TypeUse};
-use super::stored::EnumBits;
 use super::strays::Stray;
 use super::{FoldErrorKind, Reader, SchemaObject};
 

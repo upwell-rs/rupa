@@ -68,7 +68,6 @@ fn enums_that_say_other_bits_contradict_each_other() {
     let created = || Plan::new().create_type(&CREATED_BY_APP);
     let moved = || Plan::new().create_table(typed("orders", &MOVED, &LATER_SET));
     let snapshot = || Plan::new().create_type(&MOVED);
-    let contradicted = |label: &str| Some(BitDoubt::Contradicted(label.to_owned()));
 
     assert_eq!(
         declared_bits(&[created, add_new, moved], None).1,
@@ -83,7 +82,6 @@ fn enums_that_say_other_bits_contradict_each_other() {
 #[test]
 fn a_label_no_covered_migration_tells_of_is_in_doubt() {
     let other = || Plan::new().create_table(notes().comment("no enum"));
-    let untold = |label: &str| Some(BitDoubt::Untold(label.to_owned()));
 
     assert_eq!(
         declared_bits(&[create], Some(squashed)),
@@ -92,16 +90,15 @@ fn a_label_no_covered_migration_tells_of_is_in_doubt() {
     assert_eq!(declared_bits(&[other], Some(squashed)).1, untold("done"));
 }
 
+static UNNAMED: CustomType = CustomType::enumeration(&["new", "open"]).with_bits(&[1, 0]);
+
+static UNNAMED_SET: CustomType = CustomType::set(&UNNAMED);
+
 #[test]
 fn an_enum_without_a_name_says_the_bits_of_its_sets() {
-    static UNNAMED: CustomType = CustomType::enumeration(&["new", "open"]).with_bits(&[1, 0]);
-    static SET: CustomType = CustomType::set(&UNNAMED);
-
     for engine in Engine::ALL {
         let mut folder = Folder::new(engine);
-        let plan = Plan::new().create_table(
-            Table::named("orders").column(ColumnDef::new("seen", ColumnType::Custom(&SET))),
-        );
+        let plan = Plan::new().create_table(watched(&UNNAMED_SET));
 
         folder.plan("1", &plan).expect("the plan folds");
 
@@ -115,6 +112,43 @@ fn an_enum_without_a_name_says_the_bits_of_its_sets() {
         assert_eq!(sets[0].bits, [1, 0]);
         assert_eq!(folder.declared_enums(), []);
     }
+}
+
+/// What the enum said is of the rows before SQL gave the column another type.
+#[cfg(feature = "schema")]
+#[test]
+fn a_column_sql_gives_another_type_has_no_bits_of_the_enum_before() {
+    static MOVED: CustomType = CustomType::enumeration(&["new", "open"]).with_bits(&[0, 1]);
+    static MOVED_SET: CustomType = CustomType::set(&MOVED);
+
+    let create = Plan::new().create_table(watched(&UNNAMED_SET));
+    let restate = Plan::new().sql("ALTER TABLE orders MODIFY seen SET('a', 'b') NOT NULL");
+    let retype = Plan::new().sql("ALTER TABLE orders ALTER COLUMN seen TYPE text USING 'none'");
+    let snapshot = Plan::new().create_table(watched(&MOVED_SET));
+    let mut restated = Folder::new(Engine::MySql);
+    let mut retyped = Folder::new(Engine::Postgres);
+    let mut squashed = Folder::new(Engine::Postgres);
+
+    for (folder, change) in [(&mut restated, &restate), (&mut retyped, &retype)] {
+        folder.plan("1", &create).expect("the plan folds");
+        folder.plan("2", change).expect("the change folds");
+
+        assert_eq!(folder.unnamed_sets(), []);
+    }
+
+    squashed.plan("2", &snapshot).expect("the snapshot folds");
+    squashed.cover(
+        Some(&snapshot),
+        [("1", &create), ("2", &retype)].map(|(name, plan)| (name, CoveredBody::Plan(plan))),
+    );
+
+    let sets = squashed.unnamed_sets();
+
+    assert_eq!(sets.len(), 1);
+    assert_eq!(
+        (sets[0].bits.as_slice(), &sets[0].doubt),
+        (&[0, 1][..], &None)
+    );
 }
 
 #[test]
@@ -143,25 +177,14 @@ fn a_dropped_postgres_type_leaves_its_sets_their_bits() {
 /// only a database of PostgreSQL shows.
 #[test]
 fn a_label_added_after_what_no_one_can_read_is_in_doubt_where_it_does_not_show() {
-    let unread = || Plan::new().sql(OPAQUE);
     let migrations = [
         up("1", create, None),
         up("2", unread, None),
         up("3", add_new, None),
     ];
-    let bits_on = |engine| {
-        let enums = Folder::followed_enums(engine, &catalog(&migrations));
 
-        assert_eq!(enums.len(), 1, "{engine:?}");
-
-        bits(&enums[0]).1
-    };
-
-    assert_eq!(bits_on(Engine::Postgres), None);
-    assert_eq!(
-        bits_on(Engine::Sqlite),
-        Some(BitDoubt::Untold("new".to_owned()))
-    );
+    assert_eq!(followed_bits(Engine::Postgres, &migrations).1, None);
+    assert_eq!(followed_bits(Engine::Sqlite, &migrations).1, untold("new"));
 }
 
 /// Where the step passes over a label that is there, the script may have added
@@ -169,20 +192,16 @@ fn a_label_added_after_what_no_one_can_read_is_in_doubt_where_it_does_not_show()
 #[cfg(feature = "schema")]
 #[test]
 fn a_label_added_unless_it_is_there_is_in_doubt_after_what_no_one_can_read() {
-    let unread = || Plan::new().sql(OPAQUE);
     let add = || Plan::new().sql("ALTER TYPE status ADD VALUE IF NOT EXISTS 'new' BEFORE 'open'");
-    let doubt = |migrations: &[Planned<Fixture>]| {
-        let enums = Folder::followed_enums(Engine::Postgres, &catalog(migrations));
-
-        assert_eq!(enums.len(), 1);
-
-        bits(&enums[0])
-    };
+    let followed = |migrations: &[_]| followed_bits(Engine::Postgres, migrations);
     let known = ("new=2 open=0 done=1".to_owned(), None);
 
-    assert_eq!(doubt(&[up("1", create, None), up("2", add, None)]), known);
     assert_eq!(
-        doubt(&[
+        followed(&[up("1", create, None), up("2", add, None)]),
+        known
+    );
+    assert_eq!(
+        followed(&[
             up("1", create, None),
             up("2", add_new, None),
             up("3", unread, None),
@@ -191,12 +210,12 @@ fn a_label_added_unless_it_is_there_is_in_doubt_after_what_no_one_can_read() {
         known
     );
     assert_eq!(
-        doubt(&[
+        followed(&[
             up("1", create, None),
             up("2", unread, None),
             up("3", add, None),
         ])
         .1,
-        Some(BitDoubt::Untold("new".to_owned()))
+        untold("new")
     );
 }

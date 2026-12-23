@@ -10,9 +10,11 @@ use super::*;
 use crate::fixtures::Fixture;
 use crate::{BitDoubt, CoveredBody, DeclaredEnum, DeclaredForm, Planned};
 
+mod ahead;
 mod bits;
 mod columns;
 mod replaced;
+mod unsure;
 
 /// Labels alone, which say nothing of their bits.
 static CREATED: CustomType = status(&["open", "done"]);
@@ -41,7 +43,19 @@ static LATER_SET: CustomType = CustomType::set(&LATER);
 
 static SAID_SET: CustomType = CustomType::set(&SAID);
 
+static MOVED_SET: CustomType = CustomType::set(&MOVED);
+
+/// [`LATER`] with a label no step has added.
+static LISTED: CustomType = status(&["late", "new", "open", "done"]);
+
+static LISTED_SET: CustomType = CustomType::set(&LISTED);
+
+static CREATED_BY_APP_SET: CustomType = CustomType::set(&CREATED_BY_APP);
+
 static PUBLIC_SET: CustomType = CustomType::set(&IN_PUBLIC);
+
+/// The labels of [`SAID`] with their bits.
+const SAID_BITS: &str = "new=2 open=0 done=1";
 
 const STATUS: TypeRef = TypeRef::named("status");
 
@@ -89,6 +103,38 @@ fn squashed() -> Plan {
     Plan::new()
         .create_type(&LATER)
         .create_table(typed("orders", &LATER, &LATER_SET))
+}
+
+/// A set of the enum alone, which PostgreSQL keeps when the type is dropped.
+fn watched(set: &'static CustomType) -> Table {
+    Table::named("orders").column(ColumnDef::new("seen", ColumnType::Custom(set)))
+}
+
+/// A set of the enum with the bits [`SAID`] has, and no type.
+fn watch_said() -> Plan {
+    Plan::new().create_table(watched(&SAID_SET))
+}
+
+/// The enum as labels alone.
+fn make() -> Plan {
+    Plan::new().create_type(&LATER)
+}
+
+fn drop_status() -> Plan {
+    Plan::new().drop_type(STATUS, TypeKind::Enum)
+}
+
+/// SQL that may have changed anything.
+fn unread() -> Plan {
+    Plan::new().sql(OPAQUE)
+}
+
+fn contradicted(label: &str) -> Option<BitDoubt> {
+    Some(BitDoubt::Contradicted(label.to_owned()))
+}
+
+fn untold(label: &str) -> Option<BitDoubt> {
+    Some(BitDoubt::Untold(label.to_owned()))
 }
 
 /// The labels of `declared` with their bits, and why they aren't certain.
@@ -160,4 +206,25 @@ fn declared_bits(
     assert!(each.all(|other| other == first));
 
     first
+}
+
+/// The bits of the one enum a catalog of `migrations` declares on `engine`.
+fn followed_bits(engine: Engine, migrations: &[Planned<Fixture>]) -> (String, Option<BitDoubt>) {
+    let enums = Folder::followed_enums(engine, &catalog(migrations));
+
+    assert_eq!(enums.len(), 1, "{engine:?}: {enums:?}");
+
+    bits(&enums[0])
+}
+
+/// The bits of the one enum `plans` declare on PostgreSQL.
+fn on_postgres(
+    plans: &[fn() -> Plan],
+    squashed: Option<fn() -> Plan>,
+) -> (String, Option<BitDoubt>) {
+    let enums = declared(Engine::Postgres, plans, squashed);
+
+    assert_eq!(enums.len(), 1, "{enums:?}");
+
+    bits(&enums[0])
 }

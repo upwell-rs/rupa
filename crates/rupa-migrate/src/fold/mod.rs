@@ -7,6 +7,7 @@ mod columns;
 mod covered;
 mod declared;
 mod doubt;
+mod enum_bits;
 mod enums;
 mod error;
 mod expression;

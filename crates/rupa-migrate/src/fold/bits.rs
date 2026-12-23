@@ -17,7 +17,7 @@ const SET_BITS: u32 = 64;
 /// The bits of the labels of an enum, in the order they became known.
 #[derive(Debug, Clone)]
 pub(super) struct LabelBits {
-    labels: Vec<LabelBit>,
+    pub(super) labels: Vec<LabelBit>,
     /// The epoch all labels are known in; `None` if that is long past.
     since: Option<u32>,
 }
@@ -41,18 +41,28 @@ impl LabelBits {
     }
 
     /// What sets of this enum keep, as it is known in `epoch`, once another
-    /// one takes its name.
-    pub(super) fn kept(&self, epoch: u32) -> Kept {
-        Kept {
-            labels: self.labels.clone(),
-            gap: self.has_gap(epoch),
-        }
+    /// one takes its name. No row has a label the enum was only to get, unless
+    /// a migration that can't be read may have added it.
+    pub(super) fn kept(self, epoch: u32) -> Kept {
+        let gap = self.has_gap(epoch);
+        let mut labels = self.labels;
+
+        labels.retain(|own| own.told != Told::Listed);
+
+        Kept { labels, gap }
     }
 
     /// Whether a migration that can't be read may have added labels by
     /// `epoch`.
     pub(super) fn has_gap(&self, epoch: u32) -> bool {
-        self.since != Some(epoch)
+        self.since != Some(epoch) || self.is_unsure()
+    }
+
+    /// Whether there may be labels that no one is certain of.
+    pub(super) fn is_unsure(&self) -> bool {
+        self.labels
+            .iter()
+            .any(|own| matches!(own.told, Told::Untold | Told::Unsure))
     }
 
     /// Counts what is known in `epoch` as known in `now`, the epoch of
@@ -65,14 +75,19 @@ impl LabelBits {
         self.labels.iter().position(|own| own.label == label)
     }
 
-    fn find(&self, label: &str) -> Option<&LabelBit> {
+    pub(super) fn find(&self, label: &str) -> Option<&LabelBit> {
         self.position(label).map(|at| &self.labels[at])
     }
 
-    /// Forgets the label at `at`, which no step added. Those numbered after it
+    /// Forgets the label at `at`, which wasn't there. Those numbered after it
     /// take the bit before theirs.
     fn unlist(&mut self, at: usize) {
-        let mut free = self.labels.remove(at).bit;
+        let gone = self.labels.remove(at);
+        let mut free = gone.bit;
+
+        if gone.is_listed() {
+            return self.number_listed();
+        }
 
         while let Some(next) = self
             .labels
@@ -84,23 +99,23 @@ impl LabelBits {
         }
     }
 
-    /// Lists `label`, which no step added, unless it is known.
-    fn list(&mut self, label: &str, told: Told) {
-        if self.find(label).is_none() {
-            self.push(label, told);
-        }
-    }
-
     /// Gives `label` the next bit, wherever it is put, unless it has one. One
-    /// that was only listed is really added now.
+    /// that was only listed is really added now. Which bit is next isn't
+    /// certain while that of another label isn't.
     fn add(&mut self, label: &str, told: Told) {
         match self.position(label) {
-            Some(at) if matches!(self.labels[at].told, Told::Listed | Told::Untold) => {
+            Some(at) if self.labels[at].is_listed() || self.labels[at].told == Told::Untold => {
                 self.unlist(at);
             }
             Some(_) => return,
             None => {}
         }
+
+        let told = if self.labels.iter().any(|own| own.told == Told::Untold) {
+            Told::Untold
+        } else {
+            told
+        };
 
         self.push(label, told);
     }
@@ -108,10 +123,31 @@ impl LabelBits {
     fn push(&mut self, label: &str, told: Told) {
         self.labels.push(LabelBit {
             label: label.to_owned(),
-            bit: self.labels.iter().map(|own| own.bit + 1).max().unwrap_or(0),
+            bit: self.next(),
             told,
             contradicted: false,
         });
+        self.number_listed();
+    }
+
+    /// The bit of a label that is added now.
+    fn next(&self) -> u32 {
+        self.labels
+            .iter()
+            .filter(|own| !own.is_listed())
+            .map(|own| own.bit + 1)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Numbers the labels that are only listed after all others.
+    pub(super) fn number_listed(&mut self) {
+        let next = self.next();
+        let listed = self.labels.iter_mut().filter(|own| own.is_listed());
+
+        for (bit, own) in (next..).zip(listed) {
+            own.bit = bit;
+        }
     }
 
     /// Makes `change`, a step in `told`'s place among the others.
@@ -128,7 +164,7 @@ impl LabelBits {
     /// one that only listed it tells nothing of its bit.
     fn rename(&mut self, from: &str, to: &str) {
         let Some(at) = self.position(from) else {
-            return;
+            return self.find_renamed(to);
         };
         let mut old = self.labels[at].clone();
 
@@ -141,19 +177,33 @@ impl LabelBits {
         };
         let new = &mut self.labels[known];
 
-        match (old.told, new.told) {
-            (_, Told::Listed) => {
-                self.labels[at] = old;
+        if new.is_listed() {
+            self.labels[at] = old;
 
-                return self.unlist(known);
-            }
-            (Told::Listed, _) => return self.unlist(at),
-            (Told::Enum, _) => new.join(&old),
-            (_, Told::Enum) => new.contradicted |= old.contradicted,
-            _ => new.join(&old),
+            return self.unlist(known);
+        }
+
+        if old.is_listed() {
+            return self.unlist(at);
+        }
+
+        if new.told == Told::Enum && old.told != Told::Enum {
+            new.contradicted |= old.contradicted;
+        } else {
+            new.join(&old);
         }
 
         self.labels.remove(at);
+    }
+
+    /// Notes that a label no one knew of is `label` now. If an enum only listed
+    /// that, it is there, but its bit is any.
+    fn find_renamed(&mut self, label: &str) {
+        for own in &mut self.labels {
+            if own.label == label && own.is_listed() {
+                own.told = Told::Untold;
+            }
+        }
     }
 
     /// Notes that `label`, which a step added unless it was there, may have
@@ -168,17 +218,21 @@ impl LabelBits {
     }
 
     /// Takes what the enum `ty` of a step in `epoch` says: its bits if it has
-    /// any, and otherwise only that its labels are there.
-    pub(super) fn hear(&mut self, ty: &CustomType, epoch: u32) {
+    /// any, and otherwise only that its labels are there, those that aren't
+    /// known yet as `told`.
+    pub(super) fn hear(&mut self, ty: &CustomType, epoch: u32, told: Told) {
         let labels = ty.labels();
         let known = labels.iter().all(|label| self.find(label).is_some());
+        let told = if self.has_gap(epoch) {
+            Told::Unsure
+        } else {
+            told
+        };
 
         for own in &mut self.labels {
-            own.told = match own.told {
-                Told::Unread if !known => Told::Untold,
-                Told::Unread if labels.contains(&own.label.as_str()) => Told::Order,
-                told => told,
-            };
+            if own.told == Told::Unread && !known {
+                own.told = Told::Untold;
+            }
         }
 
         match said(ty) {
@@ -188,18 +242,12 @@ impl LabelBits {
                 }
             }
             None => {
-                let told = if self.has_gap(epoch) {
-                    Told::Untold
-                } else {
-                    Told::Listed
-                };
-
-                labels.iter().for_each(|label| self.list(label, told));
+                for label in labels {
+                    if self.find(label).is_none() {
+                        self.push(label, told);
+                    }
+                }
             }
-        }
-
-        if labels.len() == self.labels.len() {
-            self.since = Some(epoch);
         }
     }
 
@@ -219,45 +267,15 @@ impl LabelBits {
                 contradicted: false,
             }),
         }
+
+        self.number_listed();
     }
 
-    /// Takes from `covered`, the same enum as the migrations before a
-    /// snapshot left it, the bits the snapshot doesn't say: it lists the
-    /// labels, but not in which order they were added.
-    pub(super) fn adopt(&mut self, covered: Option<&Self>) {
-        let before = |label: &str| covered.and_then(|covered| covered.find(label));
-        let known = self.labels.iter().all(|own| before(&own.label).is_some());
-
-        for own in &mut self.labels {
-            match before(&own.label) {
-                Some(before) if own.told == Told::Enum => {
-                    own.contradicted |=
-                        before.contradicted || (before.told == Told::Enum && before.bit != own.bit);
-                }
-                Some(before) => {
-                    own.bit = before.bit;
-                    own.contradicted |= before.contradicted;
-                    own.told = match before.told {
-                        Told::Unread if known => Told::Order,
-                        Told::Unread => Told::Untold,
-                        Told::Listed => Told::Order,
-                        told => told,
-                    };
-                }
-                None if own.told == Told::Enum => {}
-                None => own.told = Told::Untold,
-            }
-        }
-
-        let contradicted = covered
-            .into_iter()
-            .flat_map(|covered| &covered.labels)
-            .filter(|before| before.contradicted);
-
-        for before in contradicted {
-            if self.find(&before.label).is_none() {
-                self.labels.push(before.clone());
-            }
+    /// Takes the bits an enum of the application said in `before`, which only
+    /// columns named until a step made the type.
+    pub(super) fn tell_as(&mut self, before: &Self) {
+        for own in before.labels.iter().filter(|own| own.told == Told::Enum) {
+            self.tell(&own.label, own.bit);
         }
     }
 
@@ -265,9 +283,7 @@ impl LabelBits {
     pub(super) fn doubt(&mut self) {
         self.since = None;
 
-        for own in &mut self.labels {
-            own.told = Told::Untold;
-        }
+        self.labels.iter_mut().for_each(LabelBit::doubt);
     }
 
     /// The bits where the database shows all labels the enum has.
@@ -295,7 +311,7 @@ impl LabelBits {
     ) {
         for own in &mut self.labels {
             if kept.gap && kept.labels.iter().all(|old| old.label != own.label) {
-                own.told = Told::Untold;
+                own.doubt();
             }
         }
 
@@ -305,8 +321,7 @@ impl LabelBits {
                     let own = &mut self.labels[at];
 
                     own.join(old);
-                    own.contradicted |= own.is_untold()
-                        && !labels.clone().into_iter().any(|label| label == old.label);
+                    own.contradicted |= !labels.clone().into_iter().any(|label| label == old.label);
                 }
                 None => self.labels.push(LabelBit {
                     contradicted: true,
