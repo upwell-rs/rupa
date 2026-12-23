@@ -74,22 +74,6 @@ pub(super) fn names(cursor: &mut Cursor<'_>) -> Read<Vec<Qualified>> {
     Ok(names)
 }
 
-/// `ident, ident` in parentheses.
-pub(super) fn idents(cursor: &mut Cursor<'_>) -> Read<Vec<String>> {
-    cursor
-        .parens()?
-        .items()?
-        .into_iter()
-        .map(|mut item| {
-            let name = ident(&mut item)?;
-
-            item.finish()?;
-
-            Ok(name)
-        })
-        .collect()
-}
-
 /// Passes an option's `=`, if it has one, and its value, which is one word,
 /// number or string.
 pub(super) fn value<'a>(cursor: &mut Cursor<'a>) -> Read<&'a Token> {

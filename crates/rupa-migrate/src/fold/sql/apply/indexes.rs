@@ -2,6 +2,7 @@
 
 use super::keys::labels;
 use crate::fold::generated::NamedBy;
+use crate::fold::index::expressions;
 use crate::fold::index::{IndexState, Source};
 use crate::fold::names::{self, Name, Space};
 use crate::fold::sql::change::{Drop, NewIndex, NewName, Rename};
@@ -127,12 +128,7 @@ impl<M: Clone> Context<M> {
         }
 
         if self.engine == Engine::Sqlite && self.mode == Mode::Fold {
-            let expressions = parts.iter().filter_map(|part| match part {
-                DatabaseIndexPart::Expression(text) => Some(text),
-                _ => None,
-            });
-
-            for text in expressions.chain(&new.predicate) {
+            for text in expressions(&parts, new.predicate.as_deref()) {
                 for column in sqlite::quoted(text) {
                     if self.find_column(at, &column).is_none() {
                         self.unreadable()?;

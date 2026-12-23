@@ -3,12 +3,13 @@
 
 use std::slice;
 
+use rupa_core::DialectId;
 use rupa_core::schema::{ColumnType, ConstraintKind};
 
 use super::graves::Graves;
 use super::index::IndexState;
 use super::names::{Name, Qualified, Space};
-use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey};
+use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, quote};
 
 /// Which migration made something, and in which epoch.
 #[derive(Debug, Clone)]
@@ -304,15 +305,11 @@ impl<M> TableState<M> {
     /// Whether a check of the column `column` names all of `labels`, of which
     /// there is one. SQLite takes them in double quotes too.
     pub(super) fn checks(&self, column: &str, labels: &[&str]) -> bool {
-        let quoted = |text: &str, label: &str, quote: &str| {
-            let label = label.replace(quote, &quote.repeat(2));
-
-            text.contains(&format!("{quote}{label}{quote}"))
-        };
         let listed = |text: &str| {
-            labels
-                .iter()
-                .all(|label| quoted(text, label, "'") || quoted(text, label, "\""))
+            labels.iter().all(|label| {
+                text.contains(&quote::literal(label, DialectId::Sqlite))
+                    || text.contains(&quote::identifier(label, DialectId::Sqlite))
+            })
         };
 
         !labels.is_empty()

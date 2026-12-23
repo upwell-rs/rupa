@@ -36,7 +36,7 @@ impl Cursor<'_> {
         }
 
         let foreign = if self.eat(&["FOREIGN", "KEY"]) {
-            Some(self.idents()?)
+            Some(self.list(Self::ident)?)
         } else {
             None
         };
@@ -86,7 +86,7 @@ impl Cursor<'_> {
                     },
                 };
             } else if self.peek() == Some(&Token::LParen) {
-                key.columns = self.idents()?;
+                key.columns = self.list(Self::ident)?;
             }
 
             self.index_options(&mut key.included)?;
@@ -111,7 +111,7 @@ impl Cursor<'_> {
     /// The options of the index of a constraint.
     pub(super) fn index_options(&mut self, included: &mut Vec<String>) -> Read<()> {
         if self.eat(&["INCLUDE"]) {
-            *included = self.idents()?;
+            *included = self.list(Self::ident)?;
         }
 
         if self.eat(&["WITH"]) {
@@ -149,7 +149,7 @@ impl Cursor<'_> {
     fn references(&mut self) -> Read<References> {
         let table = self.name()?;
         let columns = if self.peek() == Some(&Token::LParen) {
-            self.idents()?
+            self.list(Self::ident)?
         } else {
             Vec::new()
         };

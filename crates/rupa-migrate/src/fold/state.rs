@@ -6,15 +6,14 @@ use rupa_core::schema::TypeRef;
 use super::graves::{End, Graves};
 use super::names::{self, Name, Space};
 use super::parts::{Made, TableState, TypeState};
+use super::sqlite::MAIN;
 use super::strays::Stray;
 use super::{FoldErrorKind, Reader, SchemaObject};
+
 use crate::Engine;
 
 /// The schema PostgreSQL creates unqualified names in unless told otherwise.
 const PUBLIC: &str = "public";
-
-/// What SQLite calls the database a connection opened.
-const MAIN: &str = "main";
 
 /// The schema the steps folded so far leave behind, in which the next step
 /// is checked. `M` names the migration of a step.

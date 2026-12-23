@@ -41,7 +41,7 @@ impl Cursor<'_> {
         let mut included = Vec::new();
 
         if self.eat(&["INCLUDE"]) {
-            included = self.idents()?;
+            included = self.list(Self::ident)?;
         }
 
         self.nulls_equal();

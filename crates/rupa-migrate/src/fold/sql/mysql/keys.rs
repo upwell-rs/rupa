@@ -3,7 +3,7 @@
 use sqlparser::tokenizer::Token;
 
 use super::data_types::number;
-use super::tokens::{ident, idents, name, value};
+use super::tokens::{ident, name, value};
 use crate::DatabaseIndexPart;
 use crate::fold::sql::change::{NewKey, References, Rule};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
@@ -114,7 +114,7 @@ fn primary(mut cursor: Cursor<'_>) -> Read<NewKey> {
 
     options(&mut cursor)?;
 
-    let columns = idents(&mut cursor)?;
+    let columns = cursor.list(ident)?;
 
     options(&mut cursor)?;
     cursor.finish()?;
@@ -248,11 +248,12 @@ fn foreign(mut cursor: Cursor<'_>, name: Option<String>) -> Read<NewKey> {
     } else {
         Some(ident(&mut cursor)?)
     };
-    let columns = idents(&mut cursor)?;
+    let columns = cursor.list(ident)?;
 
     cursor.expect(&["REFERENCES"])?;
 
-    let mut references = References::new(super::tokens::name(&mut cursor)?, idents(&mut cursor)?);
+    let table = super::tokens::name(&mut cursor)?;
+    let mut references = References::new(table, cursor.list(ident)?);
 
     cursor.actions(&mut references)?;
     cursor.finish()?;

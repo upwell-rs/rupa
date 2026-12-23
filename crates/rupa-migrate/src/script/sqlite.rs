@@ -1,3 +1,5 @@
+//! What a SQLite script may hold, and its statements.
+
 use rupa_sql::script::{Grammar, Script, Token, TokenKind, Tokens};
 
 use super::{ScriptError, ScriptRule, forbidden};

@@ -5,10 +5,7 @@ use sqlparser::tokenizer::Token;
 use crate::fold::names::Qualified;
 use crate::fold::sql::asides::TEMPORARY;
 use crate::fold::sql::cursor::{Cursor, Read, Unread, qualified};
-use crate::fold::sqlite::is_reserved;
-
-/// The database a connection opened, as opposed to one it attached.
-const MAIN: &str = "main";
+use crate::fold::sqlite::{MAIN, is_reserved};
 
 /// A name of anything, which may be written as a string.
 pub(super) fn ident(cursor: &mut Cursor<'_>) -> Read<String> {
@@ -48,20 +45,4 @@ pub(super) fn name(cursor: &mut Cursor<'_>) -> Read<Qualified> {
     };
 
     Ok(qualified(Some(schema.to_owned()), ident(cursor)?))
-}
-
-/// `ident, ident` in parentheses.
-pub(super) fn idents(cursor: &mut Cursor<'_>) -> Read<Vec<String>> {
-    cursor
-        .parens()?
-        .items()?
-        .into_iter()
-        .map(|mut item| {
-            let name = ident(&mut item)?;
-
-            item.finish()?;
-
-            Ok(name)
-        })
-        .collect()
 }

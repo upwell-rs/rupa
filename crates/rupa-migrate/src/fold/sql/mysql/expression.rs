@@ -1,14 +1,13 @@
 //! What a MySQL expression names.
 
-use rupa_sql::script::{Backslash, Grammar, Token, TokenKind, Tokens};
+use rupa_sql::script::{Backslash, Grammar, Token, TokenKind};
+
+use crate::fold::expression::significant;
 
 /// Every name in the expression `text` that may be a column's, in order. Which
 /// keywords may be depends on the server, so all are among them.
 pub(in crate::fold::sql) fn columns(text: &str) -> Vec<String> {
-    let tokens: Vec<_> = Tokens::new(text, Grammar::MySql(Backslash::Literal))
-        .map_while(Result::ok)
-        .filter(Token::is_significant)
-        .collect();
+    let tokens = significant(text, Grammar::MySql(Backslash::Literal));
     let text = |at: Option<usize>| at.and_then(|at| tokens.get(at)).map_or("", Token::text);
 
     (0..tokens.len())

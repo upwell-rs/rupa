@@ -83,12 +83,7 @@ impl<M> IndexState<M> {
 
     /// The expressions of the key, and the condition.
     pub(super) fn expressions(&self) -> impl Iterator<Item = &str> {
-        let parts = self.index.parts.iter().filter_map(|part| match part {
-            DatabaseIndexPart::Expression(text) => Some(text.as_str()),
-            _ => None,
-        });
-
-        parts.chain(self.index.predicate.as_deref())
+        expressions(&self.index.parts, self.index.predicate.as_deref())
     }
 
     /// Whether the index depends on a column `same` picks, and how surely.
@@ -213,6 +208,19 @@ impl<M> IndexState<M> {
             .map(DatabaseIndexPart::column)
             .collect()
     }
+}
+
+/// The expressions among `parts` of a key, and the condition `predicate`.
+pub(super) fn expressions<'a>(
+    parts: &'a [DatabaseIndexPart],
+    predicate: Option<&'a str>,
+) -> impl Iterator<Item = &'a str> {
+    let parts = parts.iter().filter_map(|part| match part {
+        DatabaseIndexPart::Expression(text) => Some(text.as_str()),
+        _ => None,
+    });
+
+    parts.chain(predicate)
 }
 
 /// The expressions of the key of `index`, and the condition.

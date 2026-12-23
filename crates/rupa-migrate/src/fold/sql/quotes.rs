@@ -3,6 +3,8 @@
 
 use rupa_sql::script::{Grammar, Token, TokenKind, Tokens};
 
+use crate::fold::expression::is_any_word;
+
 /// The words a literal may follow without a space, as in `N'..'`.
 const PREFIXES: [&str; 3] = ["b", "n", "x"];
 
@@ -49,11 +51,7 @@ fn runs_on(before: Token<'_>, token: Token<'_>) -> bool {
 /// Whether the quoted text `token` starts right where the word `before` ended,
 /// as the closing quote of a literal without an opening one does.
 fn runs_into(grammar: Grammar, before: Token<'_>, token: Token<'_>) -> bool {
-    let is_any = |words: &[&str]| {
-        words
-            .iter()
-            .any(|word| before.text().eq_ignore_ascii_case(word))
-    };
+    let is_any = |words: &[&str]| is_any_word(before, words);
     let prefix = match grammar {
         Grammar::Sqlite => token.text().starts_with('\'') && is_any(&["x"]),
         Grammar::MySql(_) => {

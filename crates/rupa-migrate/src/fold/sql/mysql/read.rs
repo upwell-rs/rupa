@@ -4,8 +4,7 @@ use super::alter::{self, alter_table};
 use super::programs::{self, alter_program, create_program};
 use super::tables::create_table;
 use super::tokens::{name, names};
-use crate::fold::names::Qualified;
-use crate::fold::sql::asides::TEMPORARY;
+use crate::fold::sql::asides::Lifetime;
 use crate::fold::sql::change::{Change, Drop};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::statement::Statement;
@@ -19,14 +18,6 @@ const SKIPPED: [&str; 27] = [
     "FLUSH", "GRANT", "HANDLER", "HELP", "INSERT", "KILL", "LOAD", "OPTIMIZE", "REPAIR", "REPLACE",
     "REVOKE", "SELECT", "SHOW", "TABLE", "TRUNCATE", "UPDATE", "VALUES", "WITH",
 ];
-
-/// How long a table lives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Lifetime {
-    Permanent,
-    /// As long as the session that made it.
-    Temporary,
-}
 
 /// What `statement` changes.
 pub(in crate::fold::sql) fn read(statement: &Statement<'_>) -> Change {
@@ -86,18 +77,15 @@ fn drop_kind(mut cursor: Cursor<'_>) -> Read<Change> {
     if cursor.eat(&["TEMPORARY"]) {
         cursor.expect(&["TABLE"])?;
 
-        return Ok(Change::DropAsides(dropped(cursor, |own| Qualified {
-            schema: Some(TEMPORARY.to_owned()),
-            ..own
-        })?));
+        return Ok(Change::DropAsides(dropped(cursor, Lifetime::Temporary)?));
     }
 
     if cursor.eat_any(&["TABLE", "TABLES"]) {
-        return Ok(Change::DropTables(dropped(cursor, |own| own)?));
+        return Ok(Change::DropTables(dropped(cursor, Lifetime::Permanent)?));
     }
 
     if cursor.eat(&["VIEW"]) {
-        return Ok(Change::DropAsides(dropped(cursor, |own| own)?));
+        return Ok(Change::DropAsides(dropped(cursor, Lifetime::Permanent)?));
     }
 
     if cursor.eat(&["INDEX"]) {
@@ -108,10 +96,13 @@ fn drop_kind(mut cursor: Cursor<'_>) -> Read<Change> {
 }
 
 /// `[IF EXISTS] name, .. [CASCADE | RESTRICT]`, which end in the same, with
-/// each name as `kept` makes it.
-fn dropped(mut cursor: Cursor<'_>, kept: impl Fn(Qualified) -> Qualified) -> Read<Drop> {
+/// each name where what lives as long as `lifetime` is.
+fn dropped(mut cursor: Cursor<'_>, lifetime: Lifetime) -> Read<Drop> {
     let if_exists = cursor.eat(&["IF", "EXISTS"]);
-    let names = names(&mut cursor)?.into_iter().map(kept).collect();
+    let names = names(&mut cursor)?
+        .into_iter()
+        .map(|name| lifetime.placed(name))
+        .collect();
 
     cursor.eat_any(&["CASCADE", "RESTRICT"]);
     cursor.finish()?;

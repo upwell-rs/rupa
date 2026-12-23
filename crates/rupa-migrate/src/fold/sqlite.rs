@@ -1,6 +1,13 @@
 //! What SQLite takes for a name in an expression, and the text it makes of one once a column or a table is renamed.
 
-use rupa_sql::script::{Grammar, Token, TokenKind, Tokens};
+use rupa_core::DialectId;
+use rupa_sql::script::{Grammar, Token, TokenKind};
+
+use super::expression::{is_any, replaced, significant};
+use crate::quote;
+
+/// The database a connection opened, as opposed to one it attached.
+pub(super) const MAIN: &str = "main";
 
 /// The words that name nothing without quotes. SQLite takes any other keyword
 /// for a name where no keyword can be.
@@ -83,7 +90,7 @@ pub(super) fn is_reserved(word: &str) -> bool {
 /// in double quotes is a string if no column has it, so the caller compares
 /// them with columns.
 pub(super) fn columns(text: &str) -> Vec<String> {
-    let tokens = significant(text);
+    let tokens = significant(text, Grammar::Sqlite);
 
     named(&tokens)
         .filter_map(|at| identifier(&tokens[at]))
@@ -93,7 +100,7 @@ pub(super) fn columns(text: &str) -> Vec<String> {
 /// The names in the expression `text` that are a string if no column has them.
 #[cfg(feature = "schema")]
 pub(super) fn quoted(text: &str) -> Vec<String> {
-    let tokens = significant(text);
+    let tokens = significant(text, Grammar::Sqlite);
 
     named(&tokens)
         .filter(|&at| tokens[at].text().starts_with('"'))
@@ -104,7 +111,7 @@ pub(super) fn quoted(text: &str) -> Vec<String> {
 /// `text` with the column `from` renamed to `to`, which SQLite writes in
 /// quotes where the old name had some or the new one needs them.
 pub(super) fn renamed(text: &str, from: &str, to: &str) -> String {
-    let tokens = significant(text);
+    let tokens = significant(text, Grammar::Sqlite);
     let own = named(&tokens)
         .map(|at| &tokens[at])
         .filter(|token| is(token, from));
@@ -113,7 +120,7 @@ pub(super) fn renamed(text: &str, from: &str, to: &str) -> String {
         if token.kind() == TokenKind::Word && is_plain(to) {
             to.to_owned()
         } else {
-            in_quotes(to)
+            quote::identifier(to, DialectId::Sqlite)
         }
     })
 }
@@ -121,53 +128,19 @@ pub(super) fn renamed(text: &str, from: &str, to: &str) -> String {
 /// `text` with the table `from`, where it stands before a column, renamed to
 /// `to`.
 pub(super) fn moved(text: &str, from: &str, to: &str) -> String {
-    let tokens = significant(text);
+    let tokens = significant(text, Grammar::Sqlite);
     let own = tokens
         .windows(2)
         .filter(|pair| pair[1].text() == ".")
         .map(|pair| &pair[0])
         .filter(|token| is(token, from));
 
-    replaced(text, own, |_| in_quotes(to))
-}
-
-/// `text` with what `write` makes of each of `tokens`, which are in order, in
-/// its place.
-fn replaced<'t>(
-    text: &str,
-    tokens: impl Iterator<Item = &'t Token<'t>>,
-    write: impl Fn(&Token<'_>) -> String,
-) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut copied = 0;
-
-    for token in tokens {
-        out.push_str(&text[copied..token.at()]);
-        out.push_str(&write(token));
-        copied = token.range().end;
-    }
-
-    out.push_str(&text[copied..]);
-
-    out
+    replaced(text, own, |_| quote::identifier(to, DialectId::Sqlite))
 }
 
 /// Whether `token` is the name `name`.
 fn is(token: &Token<'_>, name: &str) -> bool {
     identifier(token).is_some_and(|own| own.eq_ignore_ascii_case(name))
-}
-
-fn in_quotes(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
-}
-
-/// The tokens of `text` without spaces and comments, up to one that can't be
-/// read.
-fn significant(text: &str) -> Vec<Token<'_>> {
-    Tokens::new(text, Grammar::Sqlite)
-        .map_while(Result::ok)
-        .filter(Token::is_significant)
-        .collect()
 }
 
 /// The name a word or a quoted identifier stands for.
@@ -262,10 +235,6 @@ fn is_plain(name: &str) -> bool {
             .all(|c| start(c) || c.is_ascii_digit() || c == '$')
         && !is_reserved(name)
         && !is_any(name, &VALUES)
-}
-
-fn is_any(word: &str, words: &[&str]) -> bool {
-    words.iter().any(|own| own.eq_ignore_ascii_case(word))
 }
 
 #[cfg(test)]

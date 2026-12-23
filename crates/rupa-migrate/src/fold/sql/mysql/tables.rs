@@ -5,11 +5,10 @@ use sqlparser::tokenizer::Token;
 use super::columns::column;
 use super::keys::{is_table_key, table_key};
 use super::options::{partitioning, table_option};
-use super::read::Lifetime;
 use super::tokens::name;
 use crate::fold::names::Qualified;
-use crate::fold::sql::asides::TEMPORARY;
-use crate::fold::sql::change::{Called, Change, NewTable};
+use crate::fold::sql::asides::{Lifetime, aside};
+use crate::fold::sql::change::{Change, NewTable};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::whole::CopiedTable;
 
@@ -21,13 +20,7 @@ pub(super) fn create_table(mut cursor: Cursor<'_>, lifetime: Lifetime) -> Read<C
     let name = name(&mut cursor)?;
 
     if lifetime == Lifetime::Temporary {
-        return Ok(Change::CreateAside {
-            name: Qualified {
-                schema: Some(TEMPORARY.to_owned()),
-                ..name
-            },
-            called: Called::nothing(),
-        });
+        return Ok(aside(name, lifetime));
     }
 
     if let Some(like) = copied(cursor)? {

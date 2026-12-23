@@ -4,11 +4,11 @@ use sqlparser::tokenizer::Token;
 
 use super::alter::alter_table;
 use super::indexes::create_index;
-use super::tables::{Lifetime, create_table};
+use super::tables::create_table;
 use super::tokens::{ident, name};
-use crate::fold::names::Qualified;
-use crate::fold::sql::asides::TEMPORARY;
-use crate::fold::sql::change::{Called, Change, Drop};
+use crate::fold::expression::is_any;
+use crate::fold::sql::asides::{Lifetime, aside};
+use crate::fold::sql::change::{Change, Drop};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::statement::Statement;
 use crate::fold::types::Drops;
@@ -147,19 +147,6 @@ fn create(mut cursor: Cursor<'_>) -> Read<Change> {
     create_index(cursor)
 }
 
-/// Creates `name`, which a schema doesn't hold.
-pub(super) fn aside(name: Qualified, lifetime: Lifetime) -> Change {
-    let schema = match lifetime {
-        Lifetime::Permanent => name.schema,
-        Lifetime::Temporary => Some(TEMPORARY.to_owned()),
-    };
-
-    Change::CreateAside {
-        name: Qualified { schema, ..name },
-        called: Called::nothing(),
-    }
-}
-
 /// What follows `DROP`.
 fn drop_kind(mut cursor: Cursor<'_>) -> Read<Change> {
     let kind = if cursor.eat(&["TABLE"]) {
@@ -183,8 +170,4 @@ fn drop_kind(mut cursor: Cursor<'_>) -> Read<Change> {
         if_exists,
         drops: Drops::Alone,
     }))
-}
-
-fn is_any(name: &str, names: &[&str]) -> bool {
-    names.iter().any(|own| own.eq_ignore_ascii_case(name))
 }

@@ -57,10 +57,11 @@ fn add(mut cursor: Cursor<'_>) -> Read<TableEdit> {
         })
         .collect::<Read<Vec<_>>>()?;
 
-    column.docs = match (above.filter(|_| !alone), around) {
-        (Some(above), Some(beside)) => Some(format!("{above}\n{beside}")),
-        (above, beside) => above.or(beside),
-    };
+    column.docs = around;
+
+    if let Some(above) = above.filter(|_| !alone) {
+        column.document_above(above);
+    }
 
     Ok(TableEdit::AddColumn {
         column,

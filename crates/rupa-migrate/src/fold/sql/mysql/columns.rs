@@ -140,15 +140,9 @@ fn attribute(cursor: &mut Cursor<'_>, column: &mut NewColumn) -> Read<()> {
     } else if cursor.eat(&["ON", "UPDATE"]) {
         cursor.next()?;
         cursor.skip_parens()?;
-    } else if cursor.is(&["GENERATED", "ALWAYS"]) || cursor.is(&["AS"]) {
-        cursor.eat(&["GENERATED", "ALWAYS"]);
-        cursor.expect(&["AS"])?;
-
-        let expression = cursor.parens()?.rest().to_owned();
-
-        cursor.eat_any(&["VIRTUAL", "STORED"]);
+    } else if let Some(value) = cursor.computed()? {
         column.supplied = Some(Supplied::Computed);
-        column.value = Value::Expression(expression);
+        column.value = value;
     } else if cursor.eat_any(&SKIPPED) {
         super::tokens::value(cursor)?;
     } else if !cursor.eat_any(&["VISIBLE", "INVISIBLE"]) && !character_set(cursor)? {

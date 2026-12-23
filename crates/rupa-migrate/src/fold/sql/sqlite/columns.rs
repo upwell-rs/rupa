@@ -72,12 +72,9 @@ fn constraint(cursor: &mut Cursor<'_>, column: &mut Column, keys: &mut Vec<Key>)
             columns: vec![new.name.clone()],
             ..NewKey::new(None, Rule::Foreign(references(cursor)?))
         }));
-    } else if cursor.is(&["GENERATED", "ALWAYS"]) || cursor.is(&["AS"]) {
-        cursor.eat(&["GENERATED", "ALWAYS"]);
-        cursor.expect(&["AS"])?;
-        new.value = Value::Expression(cursor.parens()?.rest().to_owned());
+    } else if let Some(value) = cursor.computed()? {
+        new.value = value;
         new.supplied = Some(Supplied::Computed);
-        cursor.eat_any(&["STORED", "VIRTUAL"]);
     } else if !deferral(cursor)? {
         return Err(Unread);
     }

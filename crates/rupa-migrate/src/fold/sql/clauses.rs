@@ -33,6 +33,16 @@ impl NewColumn {
     }
 }
 
+impl NewColumn {
+    /// Puts the docs `above` the statement before the column's own.
+    pub(super) fn document_above(&mut self, above: String) {
+        self.docs = Some(match self.docs.take() {
+            Some(beside) => format!("{above}\n{beside}"),
+            None => above,
+        });
+    }
+}
+
 impl References {
     /// The columns `columns` of `table`, which a change of them leaves alone.
     pub(super) const fn new(table: Qualified, columns: Vec<String>) -> Self {
@@ -47,6 +57,38 @@ impl References {
 }
 
 impl Cursor<'_> {
+    /// `name, name` in parentheses, each name as `read` takes it.
+    pub(super) fn list(&mut self, read: impl Fn(&mut Self) -> Read<String>) -> Read<Vec<String>> {
+        self.parens()?
+            .items()?
+            .into_iter()
+            .map(|mut item| {
+                let name = read(&mut item)?;
+
+                item.finish()?;
+
+                Ok(name)
+            })
+            .collect()
+    }
+
+    /// The expression of `[GENERATED ALWAYS] AS (expression) [VIRTUAL |
+    /// STORED]`, if a generated column's comes next.
+    pub(super) fn computed(&mut self) -> Read<Option<Value>> {
+        if !self.is(&["GENERATED", "ALWAYS"]) && !self.is(&["AS"]) {
+            return Ok(None);
+        }
+
+        self.eat(&["GENERATED", "ALWAYS"]);
+        self.expect(&["AS"])?;
+
+        let expression = self.parens()?.rest().to_owned();
+
+        self.eat_any(&["VIRTUAL", "STORED"]);
+
+        Ok(Some(Value::Expression(expression)))
+    }
+
     /// What follows the table and columns a foreign key references.
     pub(super) fn actions(&mut self, references: &mut References) -> Read<()> {
         loop {

@@ -4,19 +4,10 @@ use sqlparser::tokenizer::Token;
 
 use super::columns::column;
 use super::keys::{Key, Storage, is_table_key, keys_of, table_keys};
-use super::read::aside;
 use super::tokens::name;
-use crate::fold::sql::asides::TEMPORARY;
+use crate::fold::sql::asides::{Lifetime, TEMPORARY, aside};
 use crate::fold::sql::change::{Change, NewTable};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
-
-/// How long a table or view lives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Lifetime {
-    Permanent,
-    /// As long as the connection that made it.
-    Temporary,
-}
 
 /// What follows `CREATE TABLE`. A temporary table lives beside the schema,
 /// whatever it holds.

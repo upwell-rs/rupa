@@ -8,6 +8,8 @@
 
 use rupa_sql::script::{Grammar, Token, TokenKind};
 
+use crate::fold::expression::is_any_word;
+
 /// The statements on rows, which are shown.
 const ROWS: [&str; 8] = [
     "CALL", "DELETE", "INSERT", "REPLACE", "SELECT", "TRUNCATE", "UPDATE", "WITH",
@@ -137,12 +139,7 @@ impl Reach {
 
     /// How far the statement is shown from `token` on.
     fn after(self, token: Token<'_>) -> Self {
-        let is_any = |words: &[&str]| {
-            token.kind() == TokenKind::Word
-                && words
-                    .iter()
-                    .any(|word| token.text().eq_ignore_ascii_case(word))
-        };
+        let is_any = |words: &[&str]| is_any_word(token, words);
 
         match self {
             _ if token.kind() == TokenKind::ExecutableComment => Self::Closed,

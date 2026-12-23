@@ -2,10 +2,41 @@
 //! comments on them with the statements it uses for tables.
 
 use super::super::names::{Name, Qualified};
+use super::change::{Called, Change};
 use crate::Engine;
 
 /// The schema of a session's temporary relations.
 pub(super) const TEMPORARY: &str = "pg_temp";
+
+/// How long what a statement creates or drops lives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lifetime {
+    /// Until it is dropped.
+    Permanent,
+    /// As long as the session or connection at most.
+    Temporary,
+}
+
+impl Lifetime {
+    /// `name` in the schema where what lives this long is.
+    pub(super) fn placed(self, name: Qualified) -> Qualified {
+        match self {
+            Self::Permanent => name,
+            Self::Temporary => Qualified {
+                schema: Some(TEMPORARY.to_owned()),
+                ..name
+            },
+        }
+    }
+}
+
+/// Creates `name`, which a schema doesn't hold and which runs no query.
+pub(super) fn aside(name: Qualified, lifetime: Lifetime) -> Change {
+    Change::CreateAside {
+        name: lifetime.placed(name),
+        called: Called::nothing(),
+    }
+}
 
 /// Relations that aren't tables of the schema: views, sequences no column
 /// owns, temporary relations of any kind, which are those of the schema

@@ -92,10 +92,7 @@ pub(super) fn alter_table(mut cursor: Cursor<'_>) -> Read<Change> {
         && cursor.statement.above(alone).is_none()
         && let Some(above) = above
     {
-        column.docs = Some(match column.docs.take() {
-            Some(beside) => format!("{above}\n{beside}"),
-            None => above,
-        });
+        column.document_above(above);
     }
 
     Ok(Change::Table(change))

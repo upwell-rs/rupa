@@ -3,7 +3,7 @@
 use sqlparser::tokenizer::Token;
 
 use super::columns::Column;
-use super::tokens::{ident, idents, may_be_text};
+use super::tokens::{ident, may_be_text};
 use crate::Supplied;
 use crate::fold::names::Qualified;
 use crate::fold::sql::change::{BaseType, NewKey, References, Rule};
@@ -102,7 +102,7 @@ pub(super) fn table_keys(mut cursor: Cursor<'_>, keys: &mut Vec<Key>) -> Read<()
             keys.push(Key::Unique(parts(cursor.parens()?)?));
             on_conflict(&mut cursor)?;
         } else if cursor.eat(&["FOREIGN", "KEY"]) {
-            let columns = idents(&mut cursor)?;
+            let columns = cursor.list(ident)?;
             let references = references(&mut cursor)?;
 
             deferral(&mut cursor)?;
@@ -140,7 +140,7 @@ pub(super) fn references(cursor: &mut Cursor<'_>) -> Read<References> {
 
     let table: Qualified = qualified(None, ident(cursor)?);
     let columns = if cursor.peek() == Some(&Token::LParen) {
-        idents(cursor)?
+        cursor.list(ident)?
     } else {
         Vec::new()
     };
@@ -228,7 +228,7 @@ pub(super) fn keys_of(
         if let [(at, _)] = over.as_slice()
             && rowid
             && storage == Storage::Rowid
-            && columns[*at].new.ty.base == BaseType::BuiltIn(INTEGER.to_owned())
+            && matches!(&columns[*at].new.ty.base, BaseType::BuiltIn(name) if name == INTEGER)
         {
             columns[*at].new.supplied = Some(Supplied::Identity);
             keys.push(new);

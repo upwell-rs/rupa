@@ -12,6 +12,7 @@ use rupa_sql::script::{Grammar, Token, TokenKind, Tokens};
 
 use super::quotes::is_certain;
 use super::reach::Reach;
+use crate::fold::expression::is_any_word;
 
 /// What stands for what isn't shown.
 const MASK: &str = "***";
@@ -147,16 +148,11 @@ fn part(grammar: Grammar, sql: &str, before: Option<Token<'_>>, token: Token<'_>
 /// in double quotes where that can stand and nothing has the name, and any
 /// that is a default.
 fn is_string(before: Option<Token<'_>>, token: Token<'_>) -> bool {
-    let is_any = |token: Token<'_>, words: &[&str]| {
-        token.kind() == TokenKind::Word
-            && words
-                .iter()
-                .any(|word| token.text().eq_ignore_ascii_case(word))
-    };
-    let named = before.is_some_and(|before| before.text() == "." || is_any(before, &BEFORE_NAMES));
+    let named =
+        before.is_some_and(|before| before.text() == "." || is_any_word(before, &BEFORE_NAMES));
 
-    if before.is_some_and(|before| is_any(before, &["DEFAULT"])) {
-        !is_any(token, &DEFAULTS)
+    if before.is_some_and(|before| is_any_word(before, &["DEFAULT"])) {
+        !is_any_word(token, &DEFAULTS)
     } else {
         token.text().starts_with('"') && !named
     }

@@ -3,7 +3,8 @@
 use sqlparser::tokenizer::Token;
 
 use super::indexes::Uniqueness;
-use super::programs::{Fills, Lifetime};
+use super::programs::Fills;
+use crate::fold::sql::asides::Lifetime;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::statement::Statement;

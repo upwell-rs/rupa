@@ -3,21 +3,12 @@
 use sqlparser::tokenizer::Token;
 
 use crate::fold::names::Qualified;
-use crate::fold::sql::asides::TEMPORARY;
+use crate::fold::sql::asides::Lifetime;
 use crate::fold::sql::change::{Called, Change, NewName, Rename};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::mentions::parts;
 use crate::fold::sql::reader::{Former, Function};
 use crate::fold::types::Drops;
-
-/// How long what a statement creates lives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Lifetime {
-    /// Until it is dropped.
-    Permanent,
-    /// As long as the session at most.
-    Temporary,
-}
 
 /// When the query of a relation runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,13 +37,7 @@ impl Cursor<'_> {
     /// The name of a relation to create, which if it is temporary is in the
     /// schema of those.
     pub(super) fn created(&mut self, lifetime: Lifetime) -> Read<Qualified> {
-        let mut name = self.name()?;
-
-        if lifetime == Lifetime::Temporary {
-            name.schema = Some(TEMPORARY.to_owned());
-        }
-
-        Ok(name)
+        Ok(lifetime.placed(self.name()?))
     }
 
     /// What follows `CREATE FUNCTION`: its name, and every other it writes,

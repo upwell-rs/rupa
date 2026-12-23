@@ -52,21 +52,6 @@ impl Cursor<'_> {
         Ok(qualified(parts.pop(), name))
     }
 
-    /// `ident, ident` in parentheses.
-    pub(super) fn idents(&mut self) -> Read<Vec<String>> {
-        self.parens()?
-            .items()?
-            .into_iter()
-            .map(|mut item| {
-                let name = item.ident()?;
-
-                item.finish()?;
-
-                Ok(name)
-            })
-            .collect()
-    }
-
     /// What follows a `DROP` and the kind of what it drops:
     /// `[IF EXISTS] name, .. [CASCADE | RESTRICT]`.
     pub(super) fn drop(mut self) -> Read<Drop> {
