@@ -1,6 +1,7 @@
 //! The catalog of a stream's migrations: its entries, their checksums, and
 //! what each engine can run of them.
 
+mod build;
 mod checksum;
 mod encode;
 mod entry;
@@ -8,7 +9,8 @@ mod error;
 mod identity;
 mod render;
 
-pub use entry::{CHECKSUM_FORMAT, Catalog, CatalogEntry, Checksum, Covered};
+pub use build::Catalog;
+pub use entry::{CHECKSUM_FORMAT, CatalogEntry, Checksum, Covered};
 pub use error::ValidationError;
 pub use identity::LoweringPanicked;
 
