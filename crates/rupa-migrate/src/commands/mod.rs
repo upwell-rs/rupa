@@ -22,6 +22,7 @@ mod json;
 mod redact;
 mod report;
 mod run;
+mod unfinished;
 
 use crate::{Adoption, ApplyOptions, Engine, Recovery, RevertTarget};
 

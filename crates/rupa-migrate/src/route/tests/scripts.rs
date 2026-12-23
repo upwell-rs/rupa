@@ -66,6 +66,7 @@ fn a_commit_ends_a_transaction_whether_it_runs_or_ran() {
         route
             .execution(version("1"), Some(plan), committed, DialectId::Postgres)
             .expect("the plan renders");
+
         route.0.expect("it follows").finish().tables.len()
     };
 

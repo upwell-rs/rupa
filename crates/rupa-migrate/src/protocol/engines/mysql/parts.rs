@@ -1,3 +1,5 @@
+//! MySQL's side of migrations in parts: it has none.
+
 /// The MySQL steps of migrations in parts, which it has none of: it runs no
 /// transactional body, and a commit in a plan does nothing without one.
 macro_rules! part_steps {
@@ -15,9 +17,7 @@ macro_rules! part_steps {
             _attempt: i64,
             _entry: &CatalogEntry,
         ) -> Result<(), Error<T::Error>> {
-            Err(Error::History(
-                "MySQL migration sessions have no transaction to commit a part of".into(),
-            ))
+            Err(Error::Database(crate::StateError::NoTransaction.into()))
         }
     };
 }

@@ -16,7 +16,8 @@ pub struct ApplyReport {
     pub late: Vec<Version>,
     /// The migration that hasn't finished, if some of its parts are
     /// committed. When the connection was lost while a part committed, the
-    /// journal may hold one more part than this counts.
+    /// journal may hold one more part than this counts; when it was lost while
+    /// a new attempt was journaled, a newer attempt than this names.
     pub unfinished: Option<Unfinished>,
     /// What the committed migrations did differently than written, in the
     /// order they ran.

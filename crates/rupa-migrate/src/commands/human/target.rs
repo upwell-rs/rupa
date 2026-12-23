@@ -1,9 +1,10 @@
 //! What a target and its catalog look like to people.
 
 use super::{line, short};
+use crate::commands::unfinished::total;
 use crate::{
     Attempt, Blocker, CatalogEntry, Classification, Coverage, CoverageSource, Direction, Exclusion,
-    Execution, HistoryEntry, MigrationKind, Reversal, Status, Unfinished,
+    Execution, HistoryEntry, MigrationKind, Reversal, Status, Step, Undo, Unfinished,
 };
 
 pub(super) fn status(out: &mut String, status: &Status<'_>) {
@@ -51,7 +52,7 @@ pub(super) fn status(out: &mut String, status: &Status<'_>) {
     }
 
     if let Some(left) = &status.unfinished {
-        unfinished(out, left, status.unfinished_parts());
+        unfinished(out, left, total(status));
     }
 
     if status.pending.is_empty() {
@@ -170,13 +171,37 @@ fn entry(entry: &CatalogEntry) -> String {
 /// A body a plan would run, and how its transactions split its scripts.
 pub(super) struct Body<'a> {
     /// The rank of the installation it undoes, for a revert.
-    pub(super) rank: Option<u64>,
-    pub(super) entry: &'a CatalogEntry,
-    pub(super) execution: &'a Execution,
+    rank: Option<u64>,
+    entry: &'a CatalogEntry,
+    execution: &'a Execution,
     /// The parts that are committed already.
-    pub(super) committed: usize,
+    committed: usize,
     /// The number of scripts in each transaction, or empty for a single one.
-    pub(super) transactions: &'a [usize],
+    transactions: &'a [usize],
+}
+
+impl<'a> From<&'a Step<'_>> for Body<'a> {
+    fn from(step: &'a Step<'_>) -> Self {
+        Self {
+            rank: None,
+            entry: step.entry,
+            execution: &step.execution,
+            committed: step.committed,
+            transactions: &step.transactions,
+        }
+    }
+}
+
+impl<'a> From<&'a Undo<'_>> for Body<'a> {
+    fn from(undo: &'a Undo<'_>) -> Self {
+        Self {
+            rank: Some(undo.installation_rank),
+            entry: undo.entry,
+            execution: &undo.execution,
+            committed: 0,
+            transactions: &[],
+        }
+    }
 }
 
 impl Body<'_> {

@@ -123,7 +123,7 @@ fn status(status: &Status<'_>) -> Value {
         "history": status.history.iter().map(history).collect::<Vec<_>>(),
         "coverage": status.coverage.as_ref().map(coverage),
         "attempts": status.attempts.iter().map(attempt).collect::<Vec<_>>(),
-        "unfinished": status.unfinished.as_ref().map(|left| unfinished(left, status.unfinished_parts())),
+        "unfinished": status.unfinished.as_ref().map(|left| unfinished(left, super::unfinished::total(status))),
         "pending": status.pending.iter().map(|e| entry(e, status.dialect)).collect::<Vec<_>>(),
         "blockers": status.blockers.iter().map(blocker).collect::<Vec<_>>(),
     })

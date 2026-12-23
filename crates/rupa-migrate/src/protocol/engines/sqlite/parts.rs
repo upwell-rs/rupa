@@ -1,3 +1,5 @@
+//! SQLite's side of migrations in parts.
+
 /// The SQLite steps of migrations in parts: committing one, and reading how
 /// far a migration got. Expanded inside a mode's steps module, whose helpers
 /// and imports they use: `.await` follows each IO call in async mode.
@@ -23,6 +25,7 @@ macro_rules! part_steps {
             entry: &CatalogEntry,
         ) -> Result<(), Error<T::Error>> {
             execute(io, sql::INSERT_PART, &part_row(entry, attempt, super::DIALECT)) $($await)*?;
+
             batch(io, "COMMIT") $($await)*
         }
 

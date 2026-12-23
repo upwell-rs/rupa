@@ -80,7 +80,7 @@ fn target(installed: &[&str], committed: usize, interrupted: bool) -> Inspection
         Journal::Managed(Records {
             stream: "primary".into(),
             scheme: "numbered".into(),
-            initialized: true,
+            initialized: !installed.is_empty(),
             history,
             coverage: None,
             attempts: interrupted.then_some(running).into_iter().collect(),
@@ -230,4 +230,59 @@ fn an_interrupted_migration_without_parts_still_blocks() {
         status.blockers.as_slice(),
         [Blocker::Interrupted(_)]
     ));
+}
+
+#[test]
+fn an_unfinished_first_migration_does_not_start_from_a_snapshot() {
+    let snapshot = Fixture::new(fixtures::metadata("3", MigrationKind::Snapshot), one).planned();
+    let entries = [entry("2", parts), entry("3", one), snapshot];
+    let catalog = catalog(&entries);
+    let fresh = planned(&catalog, target(&[], 0, false), &ApplyOptions::DEFAULT);
+    let left = planned(&catalog, target(&[], 1, false), &ApplyOptions::DEFAULT);
+
+    assert_eq!(order(&fresh), [version("3")]);
+    assert_eq!(fresh.covered, ["2", "3"].map(version));
+    assert_eq!(order(&left), ["2", "3"].map(version));
+    assert!(left.covered.is_empty());
+}
+
+/// The attempt ran outside a transaction, before the migration was rewritten
+/// in parts.
+#[test]
+fn an_unresolved_attempt_blocks_a_migration_that_has_parts_now() {
+    let entries = entries();
+    let catalog = catalog(&entries);
+    let mut target = target(&["1"], 0, true);
+
+    if let Journal::Managed(records) = &mut target.journal {
+        records.attempts[0].policy = Policy::NonTransactional;
+    }
+
+    let status = catalog.classify(target, DialectId::Postgres);
+
+    assert!(
+        matches!(&status.blockers[..], [Blocker::Unresolved(left)] if left.id == ATTEMPT),
+        "{:?}",
+        status.blockers
+    );
+}
+
+/// The committed parts are of the plan that ran, not of the one that took its
+/// place.
+#[test]
+fn a_changed_plan_is_shown_from_its_first_part() {
+    fn changed() -> Plan {
+        Plan::new().sql("x").commit().sql("y")
+    }
+
+    let entries = [entry("1", one), entry("2", changed)];
+    let catalog = catalog(&entries);
+    let plan = planned(&catalog, target(&["1"], 1, false), &ApplyOptions::DEFAULT);
+    let step = &plan.steps[0];
+
+    assert_eq!((step.committed, &step.transactions[..]), (0, &[1, 1][..]));
+    assert_eq!(
+        step.execution,
+        Execution::Static(vec!["x".into(), "y".into()])
+    );
 }

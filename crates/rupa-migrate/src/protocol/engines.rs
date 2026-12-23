@@ -3,10 +3,12 @@
 
 mod decode;
 pub mod mysql;
+mod parts;
 pub mod postgres;
 pub mod sqlite;
 
 pub use decode::*;
+pub use parts::*;
 
 use rupa_core::dialect::DialectId;
 use rupa_core::{SqlType, Value};
@@ -35,11 +37,6 @@ pub const COVERAGE_COLUMNS: [SqlType; 7] = [
     SqlType::Text,
     SqlType::Bytes,
 ];
-
-/// Column types of the unfinished migration's row: its newest attempt,
-/// version, checksum and committed parts.
-pub const UNFINISHED_COLUMNS: [SqlType; 4] =
-    [SqlType::I64, SqlType::Text, SqlType::Bytes, SqlType::I64];
 
 /// Column types of a running attempt row: id, version, checksum, policy,
 /// kind, undone installation.
@@ -101,17 +98,6 @@ pub fn covered_row(member: &Covered, source: i64) -> [Value; 3] {
         Value::Bytes(member.checksum.as_bytes().to_vec().into()),
         Value::I64(source),
     ]
-}
-
-/// The parameters that record a committed part of `entry` by `attempt`:
-/// version, checksum on `dialect`, attempt.
-pub fn part_row(entry: &CatalogEntry, attempt: i64, dialect: DialectId) -> [Value; 3] {
-    let part = Covered {
-        version: entry.version,
-        checksum: entry.checksum_for(dialect),
-    };
-
-    covered_row(&part, attempt)
 }
 
 /// The parameters that record an adoption event: boundary, reason, evidence.

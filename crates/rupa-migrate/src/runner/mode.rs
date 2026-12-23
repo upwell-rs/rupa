@@ -199,6 +199,10 @@ macro_rules! mode {
                 $($await)*
                 .map_err(crate::RunError::infrastructure)?;
 
+            if let Some(left) = unfinished.as_mut() {
+                left.attempt = attempt;
+            }
+
             if let Err(source) = session.begin_migration(entry.metadata.policy) $($await)* {
                 return Err(abort(session, attempt, crate::RunError::infrastructure(source)) $($await)*);
             }

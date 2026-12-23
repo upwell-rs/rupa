@@ -20,6 +20,7 @@ use crate::{Engine, Operation};
 ///     .create_index(Index::on("notes_slug", Note::SLUG).unique())
 ///     .sql("UPDATE notes SET slug = lower(title)")
 /// ```
+#[must_use]
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Plan {
     operations: Vec<Operation>,

@@ -45,7 +45,7 @@ pub struct Step<'c> {
     /// What its body sends, without the parts that are committed.
     pub execution: Execution,
     /// The parts of its plan an earlier attempt committed, which apply
-    /// doesn't run again.
+    /// doesn't run again. None if the plan changed since.
     pub committed: usize,
     /// How many of the scripts each transaction runs, in order, if the plan
     /// runs in more than one ([`CatalogEntry::parts`]); empty otherwise.
@@ -114,14 +114,13 @@ impl<M> Catalog<'_, M> {
             options,
             &mut status.blockers,
         );
-        let resumed = self.resumed(status.unfinished.as_ref());
         let mut warnings = Vec::new();
         let steps = snapshot
             .into_iter()
             .chain(entries)
             .map(|entry| {
                 let committed = match &status.unfinished {
-                    Some(unfinished) if resumed == Some(entry.version) => unfinished.parts,
+                    Some(left) if entry.checksum_for(dialect) == left.checksum => left.parts,
                     _ => 0,
                 };
                 let (execution, noted) =

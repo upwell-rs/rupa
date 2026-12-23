@@ -8,6 +8,7 @@ use crate::fold::{FoldError, PlanSource};
 use crate::{Engine, EnumColumnError, ScriptError, Version, VersionError};
 
 /// A catalog cannot represent a canonical immutable artifact set.
+#[must_use]
 #[non_exhaustive]
 #[derive(Debug, thiserror::Error)]
 pub enum ValidationError {

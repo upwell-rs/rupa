@@ -1,3 +1,5 @@
+//! PostgreSQL's side of migrations in parts.
+
 /// The PostgreSQL steps of migrations in parts: committing one, and reading
 /// how far a migration got. Expanded inside a mode's steps module, whose
 /// helpers and imports they use: `.await` follows each IO call in async mode.
@@ -35,6 +37,7 @@ macro_rules! part_steps {
             let journal = check_body(io, attempt) $($await)*?;
 
             execute(io, &sql::insert_part(&journal), &part_row(entry, attempt, super::DIALECT)) $($await)*?;
+
             batch(io, "COMMIT") $($await)*
         }
 

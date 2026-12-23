@@ -111,3 +111,40 @@ fn a_failed_apply_says_what_it_left_unfinished() {
         "2 is unfinished (2 parts committed): finish it with apply, or recover attempt 4"
     );
 }
+
+#[test]
+fn a_blocker_names_the_unfinished_migration() {
+    let entries = NUMBERED;
+    let numbered = catalog(&entries);
+    let checksum = Checksum::from_bytes([7; 32]);
+    let target = Inspection {
+        exclusion: Exclusion::Free,
+        journal: Journal::Managed(Records {
+            stream: "primary".into(),
+            scheme: "numbered".into(),
+            history: Vec::new(),
+            coverage: None,
+            initialized: true,
+            attempts: Vec::new(),
+            unfinished: Some(Unfinished::new(4, "9".into(), checksum, 2)),
+        }),
+    };
+    let status = numbered.classify(target, DialectId::Postgres);
+    let (_, json) = rendered(&Outcome::new("status", &numbered).report(Report::Status(status)));
+    let blockers = json["report"]["blockers"].as_array().expect("blockers");
+
+    assert!(
+        blockers.contains(&json!({
+            "kind": "unfinished",
+            "message": "9 is unfinished (2 parts committed): finish it with apply, or recover attempt 4",
+            "unfinished": {
+                "attempt": 4,
+                "version": "9",
+                "checksum": checksum.to_string(),
+                "parts": 2,
+                "total": null,
+            },
+        })),
+        "{blockers:?}"
+    );
+}

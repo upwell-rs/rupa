@@ -91,31 +91,11 @@ fn report(out: &mut String, report: &Report<'_>) {
             status(out, &plan.status);
             versions(out, "covered by the snapshot", &plan.covered);
             versions(out, "late, by permission", &plan.late);
-            steps(
-                out,
-                "would run",
-                plan.steps.iter().map(|step| Body {
-                    rank: None,
-                    entry: step.entry,
-                    execution: &step.execution,
-                    committed: step.committed,
-                    transactions: &step.transactions,
-                }),
-            );
+            steps(out, "would run", plan.steps.iter().map(Body::from));
         }
         Report::RevertPlan(plan) => {
             status(out, &plan.status);
-            steps(
-                out,
-                "would undo",
-                plan.steps.iter().map(|undo| Body {
-                    rank: Some(undo.installation_rank),
-                    entry: undo.entry,
-                    execution: &undo.execution,
-                    committed: 0,
-                    transactions: &[],
-                }),
-            );
+            steps(out, "would undo", plan.steps.iter().map(Body::from));
             versions(out, "would remain", &plan.remaining);
         }
         Report::Applied(applied) => {

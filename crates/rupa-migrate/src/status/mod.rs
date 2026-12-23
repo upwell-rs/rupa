@@ -5,6 +5,7 @@
 mod compare;
 mod plan;
 mod revert;
+mod unfinished;
 
 use rupa_core::dialect::DialectId;
 
@@ -229,17 +230,6 @@ pub enum Blocker {
     },
 }
 
-impl Blocker {
-    /// Adds that `unfinished` blocks to `blockers`, once.
-    fn unfinished(unfinished: &Unfinished, blockers: &mut Vec<Self>) {
-        let blocker = Self::Unfinished(unfinished.clone());
-
-        if !blockers.contains(&blocker) {
-            blockers.push(blocker);
-        }
-    }
-}
-
 /// A catalog against a target, read without exclusion, writes or bodies.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -272,22 +262,6 @@ pub struct Status<'c> {
     /// Everything that stops apply, each with its artifact identity. Apply
     /// runs `pending` only when this is empty.
     pub blockers: Vec<Blocker>,
-}
-
-impl Status<'_> {
-    /// How many parts the unfinished migration has, if the catalog still
-    /// holds the plan it ran.
-    pub(crate) fn unfinished_parts(&self) -> Option<usize> {
-        let left = self.unfinished.as_ref()?;
-
-        self.pending
-            .iter()
-            .find(|entry| {
-                entry.version.to_string() == left.version
-                    && entry.checksum_for(self.dialect) == left.checksum
-            })
-            .map(|entry| entry.parts())
-    }
 }
 
 impl<M> Catalog<'_, M> {
@@ -335,10 +309,10 @@ impl<M> Catalog<'_, M> {
         };
 
         if exclusion == Exclusion::Free {
-            let blocking = records
-                .attempts
-                .iter()
-                .filter(|attempt| !self.continues(records.unfinished.as_ref(), &[attempt.id]));
+            let blocking = records.attempts.iter().filter(|attempt| {
+                attempt.policy == Policy::NonTransactional
+                    || !self.continues(records.unfinished.as_ref(), &[attempt.id])
+            });
 
             status.blockers.extend(blocking.map(blocker));
         }
