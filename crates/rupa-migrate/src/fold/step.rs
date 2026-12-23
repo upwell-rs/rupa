@@ -7,7 +7,7 @@ use super::names::{Name, Qualified};
 use super::refusal::Refusal;
 use super::types::Drops;
 use super::{Context, FoldError, FoldErrorKind, Mode};
-use crate::{CatalogEntry, Engine, Operation, Plan};
+use crate::{Engine, Operation, Plan};
 
 impl<M: Clone> Context<M> {
     /// Folds `plan`, the plan of migration `by`.
@@ -95,33 +95,6 @@ impl<M: Clone> Context<M> {
         }
 
         self.end_migration();
-    }
-
-    /// Takes what `snapshot` stands for and its own body may not tell: the
-    /// migrations it covers, out of `incrementals`. If all its steps can be
-    /// read, they tell it all, and nothing is taken.
-    pub(crate) fn follow_covered<'e>(
-        &mut self,
-        snapshot: &CatalogEntry,
-        incrementals: impl Iterator<Item = &'e CatalogEntry>,
-        by: impl Fn(&CatalogEntry) -> M,
-    ) {
-        let own = by(snapshot);
-
-        if snapshot
-            .plan
-            .as_ref()
-            .is_some_and(|plan| self.tells_all(&own, plan))
-        {
-            return;
-        }
-
-        for entry in incrementals.filter(|entry| entry.version <= snapshot.version) {
-            self.follow_body(&by(entry), entry.plan.as_ref());
-        }
-
-        self.uncertain();
-        self.unknown.clear();
     }
 
     /// Whether a fold of `plan`, the plan of `by`, knows all it does.

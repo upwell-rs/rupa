@@ -1400,7 +1400,9 @@ MySQL and SQLite have no enum types, so rupa changes the columns of the enum
 instead. It knows them from the plans before the step: the ones this target
 ran, and the ones its snapshot or adoption stands for. Where a snapshot has a
 plan of schema steps alone, that plan tells what it made; otherwise the
-migrations it covers do.
+migrations it covers do. A snapshot in SQL names no enum on MySQL and SQLite,
+so its columns are of the enums that the covered plans gave the columns of the
+same table and name.
 
 ```rust,ignore
 // 1: the enum, and a table of it
@@ -1455,8 +1457,8 @@ Rust enum has now.
   known ones isn't told, so update its rows yourself.
 - **`Warning::UnknownEnumColumns`** marks a step that may leave a column of
   the enum as it was: the plans before it show none, though something rupa
-  can't read may have made one, or no step creates the enum. The step still
-  runs. The warning is in the same places as `NoCompositeTypes`. It can't
+  can't read may have made one, no step creates the enum, or a snapshot in SQL
+  lacks one that the plans it covers made. The step still runs. The warning is in the same places as `NoCompositeTypes`. It can't
   tell of a column made elsewhere if a plan creates the enum and other
   columns of it: change that one in a `sql` or `native` step of your own.
 - **`drop_type` is refused while a column uses the enum**, on every engine and

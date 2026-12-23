@@ -8,7 +8,7 @@ use rupa_core::schema::{SchemaOp, TypeChange, TypeRef};
 use super::labels::LabelChange;
 use super::members::field_def;
 use super::names::{Name, Qualified};
-use super::parts::{ColumnState, Form, TypeBody, TypeState, retype};
+use super::parts::{ColumnState, Form, Origin, TypeBody, TypeState, retype};
 use super::state::{Scope, Unknown};
 use super::{FoldErrorKind, Graves, Mode, SchemaObject};
 use crate::Engine;
@@ -207,6 +207,12 @@ impl<M: Clone> super::Context<M> {
             }
         }
 
+        for used in &mut self.missed {
+            if used.name().is(engine, ty) {
+                used.ty = renamed.into();
+            }
+        }
+
         let Some(at) = at else {
             if let Some(other) = existing {
                 self.types.remove(other);
@@ -312,7 +318,9 @@ impl<M: Clone> super::Context<M> {
     ) -> impl Iterator<Item = User> + 'a {
         let epoch = self.epoch;
         let uses = move |column: &&ColumnState<M>| {
-            (users == Users::Any || column.made.certain(epoch))
+            let certain = column.made.certain(epoch) && column.origin != Origin::Covered;
+
+            (users == Users::Any || certain)
                 && column
                     .uses
                     .as_ref()

@@ -6,7 +6,7 @@ use rupa_core::schema::TypeRef;
 use super::bits::EnumBits;
 use super::graves::{End, Graves};
 use super::names::{self, Name, Space};
-use super::parts::{Made, TableState, TypeState};
+use super::parts::{Made, TableState, TypeState, TypeUse};
 use super::strays::Stray;
 use super::{FoldErrorKind, Reader, SchemaObject};
 
@@ -32,6 +32,9 @@ pub(crate) struct Context<M> {
     pub(super) remade: Vec<Stray<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
+    /// The uses of enums by columns that the migrations a snapshot covers
+    /// made and its SQL doesn't show, so that they may have another name.
+    pub(super) missed: Vec<TypeUse>,
     /// The bits of the enums' labels.
     pub(super) bits: Vec<EnumBits>,
     pub(super) reader: Reader<M>,
@@ -87,6 +90,7 @@ impl<M: Clone> Context<M> {
             strays: Vec::new(),
             remade: Vec::new(),
             graves: Graves::new(),
+            missed: Vec::new(),
             bits: Vec::new(),
             reader: Reader::new(),
             unknown: Vec::new(),

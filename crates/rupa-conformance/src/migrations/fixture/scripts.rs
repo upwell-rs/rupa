@@ -6,6 +6,8 @@ use rupa::migrate::{
     Reversal,
 };
 
+use super::folded::SqlPlan;
+
 /// A declared script fixture using the same immutable closure as its body:
 /// its first input is the up script, and a second one, if declared, the
 /// down script.
@@ -152,11 +154,13 @@ impl PlannedMigration for Plans {
     }
 }
 
-/// A migration of a catalog that has both kinds: one with a plan, and one
-/// whose script tells nothing of what it does.
+/// A migration of a catalog that has every kind: one with a plan, one whose
+/// plan is a script, and one whose script tells nothing of what it does.
 pub enum PlanOrScript {
     /// A planned body.
     Planned(Planned<Plans>),
+    /// A planned script.
+    Sql(Planned<SqlPlan>),
     /// A script.
     Script(Body),
 }
@@ -165,6 +169,7 @@ impl MigrationInfo for PlanOrScript {
     fn info(&self) -> &'static Metadata {
         match self {
             Self::Planned(planned) => planned.info(),
+            Self::Sql(planned) => planned.info(),
             Self::Script(body) => body.info(),
         }
     }
@@ -172,6 +177,7 @@ impl MigrationInfo for PlanOrScript {
     fn planned(&self) -> Option<Plan> {
         match self {
             Self::Planned(planned) => planned.planned(),
+            Self::Sql(planned) => planned.planned(),
             Self::Script(_) => None,
         }
     }

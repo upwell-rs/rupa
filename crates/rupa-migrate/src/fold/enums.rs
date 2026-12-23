@@ -80,7 +80,8 @@ impl<M: Clone> Context<M> {
     /// Whether `change` of the enum `ty` may miss a column of it, which no
     /// step rupa can read told of: none is known although no step certainly
     /// made the type since the last one it can't read, or one may be of the
-    /// type under another name. If only some of the columns are known, that
+    /// type under another name, or a snapshot in SQL doesn't show one that the
+    /// migrations it covers made. If only some of the columns are known, that
     /// shows only where no step made the type.
     ///
     /// A column SQL made lists the labels without telling whose they are, so
@@ -112,13 +113,23 @@ impl<M: Clone> Context<M> {
                     .any(|state| state.lists(&labels))
             })
         };
+        let missed = || {
+            self.missed
+                .iter()
+                .filter(|used| self.changes(used, change))
+                .map(TypeUse::name)
+                .any(|own| own.is(self.engine, ty) || own.may_be(self.engine, ty))
+        };
         let hidden = match self.find_type(ty) {
             Some(at) => !reached && !self.types[at].made.certain(self.epoch),
             None => !reached || self.epoch > 0,
         };
 
         changes
-            && (hidden || used().any(|used| used.name().may_be(self.engine, ty)) || look_alike())
+            && (hidden
+                || missed()
+                || used().any(|used| used.name().may_be(self.engine, ty))
+                || look_alike())
     }
 
     /// Whether a column SQL made may hold the enum `ty` as text on SQLite,
@@ -181,6 +192,8 @@ impl<M: Clone> Context<M> {
         for state in self.columns_mut() {
             state.uses.take_if(|used| used.ty == *ty);
         }
+
+        self.missed.retain(|used| used.ty != *ty);
     }
 
     /// What `op` changes in the columns of an enum on an engine without

@@ -193,13 +193,7 @@ impl Context<()> {
     /// The schema `snapshot` makes, which stands for the migrations that left
     /// this one. If not all its steps can be read, what they left counts too.
     fn replaced_by(self, snapshot: &Plan) -> Self {
-        let mut context = self.beside(Mode::Check);
-
-        if !self.tells_all(&(), snapshot) {
-            context.clone_from(&self);
-            context.uncertain();
-            context.unknown.clear();
-        }
+        let mut context = self.start_of(&(), Some(snapshot));
 
         context.follow_body(&(), Some(snapshot));
         context.adopt(&self, Some(snapshot));

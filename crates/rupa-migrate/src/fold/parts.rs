@@ -68,6 +68,9 @@ pub(super) enum Origin {
     Step,
     /// SQL, which on MySQL only lists the labels.
     Sql,
+    /// The migrations that the snapshot whose SQL made the column covers. A
+    /// step isn't refused for it.
+    Covered,
 }
 
 /// What SQL says of the value of a column that is left out.

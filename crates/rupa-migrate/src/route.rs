@@ -201,17 +201,22 @@ impl<M> Catalog<'_, M> {
     }
 
     /// The route of a target that `snapshot` initialized. Where rupa can't
-    /// read all of its body, the migrations it covers tell what it made.
+    /// read all of its body, or its SQL doesn't name the enums, the migrations
+    /// it covers tell what it made.
     pub(crate) fn route_from(&self, snapshot: &CatalogEntry, dialect: DialectId) -> Route {
-        let mut route = Route::of([], dialect);
+        let plan = snapshot.plan.as_ref();
+        let Route(empty) = Route::of([], dialect);
 
-        if let Some(context) = &mut route.0 {
-            context.follow_covered(snapshot, self.incrementals(), |_| ());
-        }
+        Route(empty.map(|empty| {
+            let covered = empty.covered_by(snapshot, self.incrementals(), |_| ());
+            let mut context = covered.start_of(&(), plan);
 
-        route.follow_bodies([snapshot]);
+            context.follow_body(&(), plan);
+            context.unknown.clear();
+            context.adopt(&covered, plan);
 
-        route
+            context
+        }))
     }
 }
 
