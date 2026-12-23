@@ -84,16 +84,20 @@ fn a_type_made_after_its_sets_in_another_order_contradicts_them() {
 
 #[test]
 fn a_table_made_again_in_the_plan_that_drops_it_starts_anew() {
-    let said = || Plan::new().create_table(watched(&CREATED_BY_APP_SET));
     let list_again: fn() -> Plan = || again(&LATER_SET);
     let say_again = || again(&MOVED_SET);
 
-    for plans in [[watch_created, list_again], [said, say_again]] {
+    for plans in [
+        [watch_created, list_again],
+        [watch_created_by_app, say_again],
+    ] {
         for engine in [Engine::MySql, Engine::Sqlite] {
             let enums = declared(engine, &plans, None);
 
-            assert_eq!(enums.len(), 1, "{engine:?}");
-            assert_eq!(bits(&enums[0]), ("new=0 open=1 done=2".to_owned(), None));
+            assert_eq!(
+                only(engine, &enums),
+                ("new=0 open=1 done=2".to_owned(), None)
+            );
         }
     }
 }

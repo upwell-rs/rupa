@@ -12,9 +12,15 @@ fn renamed_after(dialect: DialectId, script: &str) -> (Execution, Vec<Warning>) 
         .expect("the plans render");
     route.script(script);
     route.end();
+
     route
         .execution(version("2"), Some(&renamed("new", "open")), 0, dialect)
         .expect("the plans render")
+}
+
+/// The statement that renames the label in `column` of `table` on SQLite.
+fn update(table: &str, column: &str) -> String {
+    format!(r#"UPDATE "{table}" SET "{column}" = 'open' WHERE "{column}" = 'new'"#)
 }
 
 /// The scripts of [`renamed_after`] on SQLite, and the warnings.
@@ -103,10 +109,6 @@ fn a_step_changes_the_columns_a_script_restated_and_moved() {
 
 #[test]
 fn a_step_changes_the_columns_of_a_table_sqlite_makes_again() {
-    let update = |table: &str, column: &str| {
-        format!(r#"UPDATE "{table}" SET "{column}" = 'open' WHERE "{column}" = 'new'"#)
-    };
-
     for (script, table, column) in [
         (
             "CREATE TABLE new_orders (id INTEGER PRIMARY KEY, status TEXT NOT NULL);
@@ -174,7 +176,7 @@ fn a_step_changes_a_table_that_sql_makes_again_between_steps() {
     };
 
     for table in ["orders", "invoices"] {
-        let update = format!(r#"UPDATE "{table}" SET "status" = 'open' WHERE "status" = 'new'"#);
+        let update = update(table, "status");
 
         assert!(
             scripts.iter().any(|sql| sql.contains(&update)),

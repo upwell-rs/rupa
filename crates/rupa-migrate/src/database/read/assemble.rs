@@ -23,6 +23,8 @@ pub(crate) fn assemble<E: std::error::Error>(
     mut rows: Rows,
 ) -> Result<DatabaseSchema, ReadError<E>> {
     let mut schema = DatabaseSchema::new(engine);
+    let (attributes, columns): (Vec<_>, Vec<_>) =
+        rows.columns.into_iter().partition(|row| row.of_type != 0);
 
     if engine == Engine::MySql && rows.namespace.iter().all(|row| row.name.is_none()) {
         return Err(ReadError::NoDatabase);
@@ -46,9 +48,6 @@ pub(crate) fn assemble<E: std::error::Error>(
     for row in rows.labels {
         label(&mut schema.types, row)?;
     }
-
-    let (attributes, columns): (Vec<_>, Vec<_>) =
-        rows.columns.into_iter().partition(|row| row.of_type != 0);
 
     for row in attributes {
         attribute(&mut schema, row)?;
@@ -91,26 +90,15 @@ fn find<T>(items: &[T], key: fn(&T) -> Key<'_>, wanted: Key<'_>) -> Option<usize
     items.binary_search_by(|item| key(item).cmp(&wanted)).ok()
 }
 
-/// The table a row belongs to.
-fn owner<'t, E: std::error::Error>(
-    tables: &'t mut [DatabaseTable],
+/// The item a row belongs to, of `items` sorted by `key`.
+fn owner<'t, T, E: std::error::Error>(
+    items: &'t mut [T],
+    key: fn(&T) -> Key<'_>,
     schema: Option<&str>,
     name: &str,
-) -> Result<&'t mut DatabaseTable, ReadError<E>> {
-    match find(tables, table_key, (schema, name)) {
-        Some(at) => Ok(&mut tables[at]),
-        None => Err(ReadError::Changed(name.to_owned())),
-    }
-}
-
-/// The kind of the declared type a row belongs to.
-fn owner_kind<'t, E: std::error::Error>(
-    types: &'t mut [DatabaseType],
-    schema: Option<&str>,
-    name: &str,
-) -> Result<&'t mut DatabaseTypeKind, ReadError<E>> {
-    match find(types, type_key, (schema, name)) {
-        Some(at) => Ok(&mut types[at].kind),
+) -> Result<&'t mut T, ReadError<E>> {
+    match find(items, key, (schema, name)) {
+        Some(at) => Ok(&mut items[at]),
         None => Err(ReadError::Changed(name.to_owned())),
     }
 }
@@ -188,7 +176,7 @@ fn label<E: std::error::Error>(
     types: &mut [DatabaseType],
     row: LabelRow,
 ) -> Result<(), ReadError<E>> {
-    match owner_kind(types, row.schema.as_deref(), &row.owner)? {
+    match &mut owner(types, type_key, row.schema.as_deref(), &row.owner)?.kind {
         DatabaseTypeKind::Enum(labels) => labels.push(row.label),
         _ => return Err(ReadError::Changed(row.owner)),
     }
@@ -204,7 +192,14 @@ fn attribute<E: std::error::Error>(
     let supplied = supplied(&row)?;
     let ty = described_type(schema.engine, &mut row);
 
-    match owner_kind(&mut schema.types, row.schema.as_deref(), &row.owner)? {
+    match &mut owner(
+        &mut schema.types,
+        type_key,
+        row.schema.as_deref(),
+        &row.owner,
+    )?
+    .kind
+    {
         DatabaseTypeKind::Composite(attributes) => attributes.push(finish(row, ty, supplied)),
         DatabaseTypeKind::Domain(base) => **base = finish(row, ty, supplied),
         DatabaseTypeKind::Enum(_) => return Err(ReadError::Changed(row.owner)),
@@ -221,9 +216,14 @@ fn column<E: std::error::Error>(
     let supplied = supplied(&row)?;
     let ty = described_type(schema.engine, &mut row);
 
-    owner(&mut schema.tables, row.schema.as_deref(), &row.owner)?
-        .columns
-        .push(finish(row, ty, supplied));
+    owner(
+        &mut schema.tables,
+        table_key,
+        row.schema.as_deref(),
+        &row.owner,
+    )?
+    .columns
+    .push(finish(row, ty, supplied));
 
     Ok(())
 }
@@ -275,7 +275,7 @@ fn constraint<E: std::error::Error>(
     row: KeyRow,
 ) -> Result<(), ReadError<E>> {
     let starts = row.position == 1;
-    let table = owner(tables, row.schema.as_deref(), &row.owner)?;
+    let table = owner(tables, table_key, row.schema.as_deref(), &row.owner)?;
 
     match row.kind.as_str() {
         "primary" => table.primary_key.push(row.column),
@@ -350,7 +350,7 @@ fn index<E: std::error::Error>(
     tables: &mut [DatabaseTable],
     row: IndexRow,
 ) -> Result<(), ReadError<E>> {
-    let table = owner(tables, row.schema.as_deref(), &row.owner)?;
+    let table = owner(tables, table_key, row.schema.as_deref(), &row.owner)?;
     let part = match (row.column, row.prefix, row.expression) {
         (Some(column), None, _) => DatabaseIndexPart::Column(column),
         (Some(column), Some(length), _) => match u32::try_from(length) {

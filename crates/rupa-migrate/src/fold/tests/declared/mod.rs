@@ -131,6 +131,16 @@ fn watch_created() -> Plan {
     Plan::new().create_table(watched(&CREATED_SET))
 }
 
+/// A set of [`CREATED_BY_APP`], and no type.
+fn watch_created_by_app() -> Plan {
+    Plan::new().create_table(watched(&CREATED_BY_APP_SET))
+}
+
+/// `invoices`, of the enum with the bits [`SAID`] has, and no type.
+fn invoice_said() -> Plan {
+    Plan::new().create_table(typed("invoices", &SAID, &SAID_SET))
+}
+
 /// Drops `orders` and makes it again as a set of `set`.
 fn again(set: &'static CustomType) -> Plan {
     Plan::new()

@@ -36,7 +36,6 @@ fn an_enum_only_columns_name_is_in_doubt_after_what_no_one_can_read() {
 #[test]
 fn an_enum_that_lists_the_known_labels_does_not_settle_what_no_one_can_read() {
     let list = || Plan::new().create_table(typed("invoices", &LATER, &LATER_SET));
-    let say = || Plan::new().create_table(typed("invoices", &SAID, &SAID_SET));
     let after = |plan| {
         followed_bits(
             Engine::Sqlite,
@@ -50,20 +49,19 @@ fn an_enum_that_lists_the_known_labels_does_not_settle_what_no_one_can_read() {
     };
 
     assert_eq!(after(list).1, untold("new"));
-    assert_eq!(after(say), (SAID_BITS.to_owned(), None));
+    assert_eq!(after(invoice_said), (SAID_BITS.to_owned(), None));
 }
 
 /// The type may have `late` or not, so no one knows how many come before.
 #[test]
 fn a_label_added_after_one_in_doubt_is_in_doubt() {
-    let say = || Plan::new().create_table(watched(&CREATED_BY_APP_SET));
     let clear = || Plan::new().drop_table(TableRef::new("invoices"));
     let bits = followed_bits(
         Engine::Postgres,
         &[
             up("1", unread, None),
             up("2", list_late, None),
-            up("3", say, None),
+            up("3", watch_created_by_app, None),
             up("4", add_new, None),
             up("5", clear, None),
         ],
@@ -140,13 +138,12 @@ fn a_label_gets_no_bit_after_those_of_an_enum_no_column_is_left_of() {
 
     let before = || Plan::new().create_table(watched(&LATE_SAID_SET));
     let clear = || unread().drop_table(TableRef::new("orders"));
-    let after = || Plan::new().create_table(watched(&CREATED_BY_APP_SET));
     let bits = followed_bits(
         Engine::Postgres,
         &[
             up("1", before, None),
             up("2", clear, None),
-            up("3", after, None),
+            up("3", watch_created_by_app, None),
             up("4", add_new, None),
         ],
     );

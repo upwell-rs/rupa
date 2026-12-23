@@ -2,6 +2,7 @@
 //! by [`Target::advisory_key`], the journal table in the current schema, and
 //! transactional or autocommit bodies.
 
+mod completion;
 mod coverage;
 mod inspect;
 mod parts;

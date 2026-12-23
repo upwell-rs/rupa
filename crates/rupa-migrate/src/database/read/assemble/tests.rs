@@ -1,3 +1,5 @@
+//! Which rows make a schema and which are refused.
+
 use std::convert::Infallible;
 
 use super::*;
