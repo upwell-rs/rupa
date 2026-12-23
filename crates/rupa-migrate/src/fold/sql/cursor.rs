@@ -96,6 +96,15 @@ impl<'a> Cursor<'a> {
         found
     }
 
+    /// Passes the word of `kinds` that comes next, if one does, and gives its
+    /// kind.
+    pub(super) fn eat_kind<K: Copy>(&mut self, kinds: &[(&str, K)]) -> Option<K> {
+        kinds
+            .iter()
+            .find(|(word, _)| self.eat(&[word]))
+            .map(|&(_, kind)| kind)
+    }
+
     pub(super) fn eat_token(&mut self, token: &Token) -> bool {
         let found = self.peek() == Some(token);
 

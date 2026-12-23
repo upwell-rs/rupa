@@ -5,6 +5,7 @@ use crate::fold::mysql::Numbered;
 use crate::fold::names::Qualified;
 use crate::fold::parts::{KeyKind, Made, TableState};
 use crate::fold::sql::change::NewName;
+use crate::fold::sql::named::Missing;
 use crate::fold::sql::objects::Kind;
 use crate::fold::sql::whole::CopiedTable;
 use crate::fold::{Context, FoldErrorKind};
@@ -67,7 +68,9 @@ impl<M: Clone> Context<M> {
             if self.find_table(name).is_none() && self.is_beside(name) {
                 let to = NewName::Name(to.name.clone());
 
-                self.rename_relation(by, from.table(), Kind::Object(ObjectKind::View), &to, false)?;
+                let kind = Kind::Object(ObjectKind::View);
+
+                self.rename_relation(by, from.table(), kind, &to, Missing::Refuse)?;
             } else {
                 self.rename_table(by, name, self.canonical(to.table()))?;
             }

@@ -6,6 +6,7 @@ use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{ColumnState, KeyKind, Value};
 use crate::fold::sql::change::{NOT_NULL, TableEdit};
 use crate::fold::sql::mentions::mentions;
+use crate::fold::sql::named::Missing;
 use crate::fold::sql::objects::Target;
 use crate::fold::state::Scope;
 use crate::fold::tables::references;
@@ -266,7 +267,7 @@ impl<M: Clone> Context<M> {
         at: usize,
         table: Name<'_>,
         name: &str,
-        if_exists: bool,
+        if_exists: Missing,
         drops: Drops,
     ) -> Result<(), FoldErrorKind<M>> {
         let known = self.has_constraint(at, name);
@@ -275,7 +276,7 @@ impl<M: Clone> Context<M> {
             return self.unreadable();
         }
 
-        if !known && if_exists {
+        if !known && if_exists == Missing::Pass {
             return Ok(());
         }
 

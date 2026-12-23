@@ -137,14 +137,10 @@ fn create(mut cursor: Cursor<'_>) -> Read<Change> {
     }
 
     if cursor.eat(&["VIEW"]) {
-        let kept = cursor.eat(&["IF", "NOT", "EXISTS"]);
+        let existing = Existing::Refuse.or_kept(&mut cursor);
         let name = lifetime.placed(name(&mut cursor)?);
 
-        return Ok(NewObject::new(
-            Named::new(ObjectKind::View, name),
-            Existing::of(false, kept),
-        )
-        .into());
+        return Ok(NewObject::new(Named::new(ObjectKind::View, name), existing).into());
     }
 
     if cursor.eat(&["TRIGGER"]) {
@@ -156,7 +152,7 @@ fn create(mut cursor: Cursor<'_>) -> Read<Change> {
 
 /// What follows `CREATE TRIGGER`. What it runs isn't looked into.
 fn create_trigger(mut cursor: Cursor<'_>, lifetime: Lifetime) -> Read<Change> {
-    let kept = cursor.eat(&["IF", "NOT", "EXISTS"]);
+    let existing = Existing::Refuse.or_kept(&mut cursor);
     let own = lifetime.placed(name(&mut cursor)?);
 
     while !cursor.eat(&["ON"]) {
@@ -165,7 +161,7 @@ fn create_trigger(mut cursor: Cursor<'_>, lifetime: Lifetime) -> Read<Change> {
 
     let table = name(&mut cursor)?;
 
-    Ok(NewObject::new(Named::trigger(own, table), Existing::of(false, kept)).into())
+    Ok(NewObject::new(Named::trigger(own, table), existing).into())
 }
 
 /// What follows `DROP`.
@@ -189,20 +185,17 @@ fn drop_kind(mut cursor: Cursor<'_>) -> Read<Change> {
 
     cursor.finish()?;
 
-    if let Some(object) = object {
-        return Ok(Change::DropObjects(DropObjects {
-            objects: names
-                .into_iter()
-                .map(|name| Named::new(object, name))
-                .collect(),
-            if_exists,
-            drops: Drops::Alone,
-        }));
-    }
-
-    Ok(kind(Drop {
+    let dropped = Drop {
         names,
         if_exists,
         drops: Drops::Alone,
-    }))
+    };
+
+    if let Some(object) = object {
+        return Ok(Change::DropObjects(DropObjects::of(dropped, |name| {
+            Named::new(object, name)
+        })));
+    }
+
+    Ok(kind(dropped))
 }

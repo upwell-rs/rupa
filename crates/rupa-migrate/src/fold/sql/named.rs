@@ -3,7 +3,8 @@
 
 use super::super::names::Qualified;
 use super::super::types::Drops;
-use super::change::{Called, Change, DataType, NewName};
+use super::change::{Called, Change, DataType, Drop, NewName};
+use super::cursor::Cursor;
 use super::lifetime::Lifetime;
 use super::objects::{Kind, Links};
 use super::schedule::Schedule;
@@ -60,6 +61,15 @@ pub(in crate::fold) enum Existing {
     Replace,
 }
 
+/// What a statement does if nothing has the name it gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fold) enum Missing {
+    /// It fails.
+    Refuse,
+    /// It does nothing, as `IF EXISTS` says.
+    Pass,
+}
+
 /// Something to create.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fold) struct NewObject {
@@ -88,7 +98,7 @@ pub(in crate::fold) struct Owner {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fold) struct DropObjects {
     pub(super) objects: Vec<Named>,
-    pub(super) if_exists: bool,
+    pub(super) if_exists: Missing,
     pub(super) drops: Drops,
 }
 
@@ -97,14 +107,14 @@ pub(in crate::fold) struct DropObjects {
 pub(in crate::fold) struct RenameObject {
     pub(super) object: Named,
     pub(super) to: NewName,
-    pub(super) if_exists: bool,
+    pub(super) if_exists: Missing,
 }
 
 /// Something to change in a way that a schema doesn't list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fold) struct AlterObject {
     pub(super) object: Named,
-    pub(super) if_exists: bool,
+    pub(super) if_exists: Missing,
     pub(super) effect: Effect,
 }
 
@@ -177,14 +187,48 @@ impl From<NewObject> for Change {
 }
 
 impl Existing {
-    /// What `OR REPLACE` or `IF NOT EXISTS` says, if one is there.
-    pub(super) const fn of(replaced: bool, kept: bool) -> Self {
-        if replaced {
-            Self::Replace
-        } else if kept {
-            Self::Keep
-        } else {
-            Self::Refuse
+    /// Passes `IF NOT EXISTS` at `cursor`, which says [`Existing::Keep`]
+    /// unless `self` says something already.
+    pub(super) fn or_kept(self, cursor: &mut Cursor<'_>) -> Self {
+        let kept = cursor.eat(&["IF", "NOT", "EXISTS"]);
+
+        match self {
+            Self::Refuse if kept => Self::Keep,
+            own => own,
         }
+    }
+}
+
+impl Missing {
+    /// What a statement with or without `IF EXISTS` does.
+    pub(super) const fn of(if_exists: bool) -> Self {
+        if if_exists { Self::Pass } else { Self::Refuse }
+    }
+}
+
+impl DropObjects {
+    /// What `dropped` drops, each of its names being what `named` makes of it.
+    pub(super) fn of(dropped: Drop, named: impl Fn(Qualified) -> Named) -> Self {
+        Self {
+            objects: dropped.names.into_iter().map(named).collect(),
+            if_exists: Missing::of(dropped.if_exists),
+            drops: dropped.drops,
+        }
+    }
+}
+
+impl Cursor<'_> {
+    /// Passes `OR REPLACE` if it comes next.
+    pub(super) fn or_replace(&mut self) -> Existing {
+        if self.eat(&["OR", "REPLACE"]) {
+            Existing::Replace
+        } else {
+            Existing::Refuse
+        }
+    }
+
+    /// Passes `IF EXISTS` if it comes next.
+    pub(super) fn if_exists(&mut self) -> Missing {
+        Missing::of(self.eat(&["IF", "EXISTS"]))
     }
 }

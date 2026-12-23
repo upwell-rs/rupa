@@ -4,6 +4,7 @@ use crate::ObjectKind;
 use crate::fold::names::Name;
 use crate::fold::parts::TableState;
 use crate::fold::sql::change::NewName;
+use crate::fold::sql::named::Missing;
 use crate::fold::sql::objects::Kind;
 use crate::fold::sql::whole::TableChange;
 use crate::fold::{Context, FoldErrorKind};
@@ -26,7 +27,7 @@ impl<M: Clone> Context<M> {
                     written,
                     Kind::Object(ObjectKind::View),
                     &NewName::Name(to.name.clone()),
-                    false,
+                    Missing::Refuse,
                 ),
                 None => Ok(()),
             };

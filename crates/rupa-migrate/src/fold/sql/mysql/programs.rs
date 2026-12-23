@@ -7,7 +7,7 @@ use crate::ObjectKind;
 use crate::fold::sql::change::{Change, NewName};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::named::{
-    AlterObject, DropObjects, Effect, Existing, Named, NewObject, RenameObject,
+    AlterObject, DropObjects, Effect, Existing, Missing, Named, NewObject, RenameObject,
 };
 use crate::fold::sql::objects::Kind;
 use crate::fold::sql::schedule::{After, Runs, Schedule};
@@ -40,7 +40,7 @@ const KINDS: [(&str, ObjectKind); 5] = [
 
 /// What follows `CREATE` for what isn't a table or an index.
 pub(super) fn create_program(mut cursor: Cursor<'_>) -> Read<Change> {
-    let replaced = cursor.eat(&["OR", "REPLACE"]);
+    let replaced = cursor.or_replace();
 
     pass_attributes(&mut cursor)?;
 
@@ -48,12 +48,12 @@ pub(super) fn create_program(mut cursor: Cursor<'_>) -> Read<Change> {
         return create_loadable(cursor);
     }
 
-    let Some(kind) = kind(&mut cursor) else {
+    let Some(kind) = cursor.eat_kind(&KINDS) else {
         return other(cursor);
     };
-    let kept = cursor.eat(&["IF", "NOT", "EXISTS"]);
+    let existing = replaced.or_kept(&mut cursor);
     let name = object_name(&mut cursor)?;
-    let mut object = NewObject::new(Named::new(kind, name), Existing::of(replaced, kept));
+    let mut object = NewObject::new(Named::new(kind, name), existing);
 
     match kind {
         ObjectKind::Trigger => {
@@ -74,7 +74,7 @@ pub(super) fn create_program(mut cursor: Cursor<'_>) -> Read<Change> {
 pub(super) fn alter_program(mut cursor: Cursor<'_>) -> Read<Change> {
     pass_attributes(&mut cursor)?;
 
-    let Some(kind) = kind(&mut cursor) else {
+    let Some(kind) = cursor.eat_kind(&KINDS) else {
         return other(cursor);
     };
     let object = Named::new(kind, object_name(&mut cursor)?);
@@ -88,11 +88,11 @@ pub(super) fn alter_program(mut cursor: Cursor<'_>) -> Read<Change> {
         Some(to) if schedule == Schedule::default() => Change::RenameObject(RenameObject {
             object,
             to,
-            if_exists: false,
+            if_exists: Missing::Refuse,
         }),
         to => Change::AlterObject(AlterObject {
             object,
-            if_exists: false,
+            if_exists: Missing::Refuse,
             effect: if kind == ObjectKind::Event {
                 Effect::Scheduled(schedule, to)
             } else {
@@ -109,10 +109,10 @@ pub(super) fn drop_program(mut cursor: Cursor<'_>) -> Read<Change> {
         return Err(Unread);
     }
 
-    let Some(kind) = kind(&mut cursor) else {
+    let Some(kind) = cursor.eat_kind(&KINDS) else {
         return other(cursor);
     };
-    let if_exists = cursor.eat(&["IF", "EXISTS"]);
+    let if_exists = cursor.if_exists();
     let mut objects = vec![Named::new(kind, object_name(&mut cursor)?)];
 
     while cursor.eat_token(&Token::Comma) {
@@ -129,14 +129,6 @@ pub(super) fn drop_program(mut cursor: Cursor<'_>) -> Read<Change> {
     }))
 }
 
-/// Passes the word for a kind that is listed, if one comes next.
-fn kind(cursor: &mut Cursor<'_>) -> Option<ObjectKind> {
-    KINDS
-        .into_iter()
-        .find(|(word, _)| cursor.eat(&[word]))
-        .map(|(_, kind)| kind)
-}
-
 /// Something of [`OTHER_KINDS`].
 fn other(cursor: Cursor<'_>) -> Read<Change> {
     if cursor.is_any(&OTHER_KINDS) {
@@ -151,10 +143,10 @@ fn create_loadable(mut cursor: Cursor<'_>) -> Read<Change> {
     cursor.eat(&["AGGREGATE"]);
     cursor.expect(&["FUNCTION"])?;
 
-    let kept = cursor.eat(&["IF", "NOT", "EXISTS"]);
+    let existing = Existing::Refuse.or_kept(&mut cursor);
     let named = Named::of(Kind::Loadable, object_name(&mut cursor)?);
 
-    Ok(NewObject::new(named, Existing::of(false, kept)).into())
+    Ok(NewObject::new(named, existing).into())
 }
 
 /// Whether what follows `CREATE` is a function of a library, which belongs to

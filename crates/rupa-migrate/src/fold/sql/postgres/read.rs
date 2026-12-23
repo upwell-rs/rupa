@@ -156,7 +156,7 @@ impl Cursor<'_> {
     }
 
     fn create(mut self) -> Read<Change> {
-        let replaced = self.eat(&["OR", "REPLACE"]);
+        let replaced = self.or_replace();
 
         if self.eat(&["UNIQUE", "INDEX"]) {
             return self.create_index(Uniqueness::Unique);
@@ -209,17 +209,20 @@ impl Cursor<'_> {
         }
 
         if let Some(kind) = self.routine_kind() {
-            return self.create_routine(kind, Existing::of(replaced, false));
+            return self.create_routine(kind, replaced);
         }
 
         if self.eat(&["CONSTRAINT", "TRIGGER"]) || self.eat(&["TRIGGER"]) {
-            return self.create_trigger(Existing::of(replaced, false));
+            return self.create_trigger(replaced);
         }
 
         self.eat_any(&["TRUSTED", "PROCEDURAL"]);
 
         if self.is(&["LANGUAGE"]) {
-            return self.create_language(Existing::of(false, replaced));
+            return self.create_language(match replaced {
+                Existing::Replace => Existing::Keep,
+                own => own,
+            });
         }
 
         let known = self.is_other_kind()?;

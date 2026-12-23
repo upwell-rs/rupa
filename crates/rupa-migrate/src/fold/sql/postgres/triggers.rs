@@ -5,7 +5,7 @@ use sqlparser::tokenizer::Token;
 use crate::fold::names::Qualified;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::cursor::{Cursor, Read, qualified};
-use crate::fold::sql::named::{DropObjects, Existing, Named, NewObject};
+use crate::fold::sql::named::{DropObjects, Existing, Missing, Named, NewObject};
 use crate::fold::sql::objects::{Links, Query, Reference, Source};
 
 /// The names a trigger has for the row it runs for.
@@ -78,12 +78,12 @@ impl Cursor<'_> {
     pub(super) fn alter_trigger(mut self) -> Read<Change> {
         let object = self.trigger()?;
 
-        self.alter_object(object, false)
+        self.alter_object(object, Missing::Refuse)
     }
 
     /// What follows `DROP TRIGGER`.
     pub(super) fn drop_trigger(mut self) -> Read<Change> {
-        let if_exists = self.eat(&["IF", "EXISTS"]);
+        let if_exists = self.if_exists();
         let objects = vec![self.trigger()?];
         let drops = self.cascade();
 

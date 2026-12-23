@@ -7,6 +7,7 @@ use crate::fold::parts::{KeyKind, Made, TableState};
 use crate::fold::sql::change::{
     AlterTable, ColumnEdit, Drop, NewColumn, NewKey, NewName, NewTable, TableEdit,
 };
+use crate::fold::sql::named::Missing;
 use crate::fold::sql::objects::{Kind, Target};
 use crate::fold::state::Scope;
 use crate::fold::types::Drops;
@@ -141,10 +142,6 @@ impl<M: Clone> Context<M> {
         let name = self.canonical(altered.name.table());
 
         if self.is_aside(altered.name.table()) {
-            if altered.if_exists && self.is_missing(altered.name.table()) {
-                return Ok(());
-            }
-
             for edit in &altered.edits {
                 if let TableEdit::Rename(to) = edit {
                     self.rename_relation(
@@ -152,7 +149,7 @@ impl<M: Clone> Context<M> {
                         altered.name.table(),
                         Kind::Object(ObjectKind::View),
                         to,
-                        altered.if_exists,
+                        Missing::of(altered.if_exists),
                     )?;
                 }
             }
@@ -187,7 +184,7 @@ impl<M: Clone> Context<M> {
             return self.table(name).map(drop);
         }
 
-        let skips = self.may_skip(altered.if_exists, name);
+        let skips = self.may_skip(Missing::of(altered.if_exists), name);
 
         for edit in &altered.edits {
             let edited = self.sql_edit(by, name, edit);
@@ -318,7 +315,11 @@ impl<M: Clone> Context<M> {
                 name,
                 if_exists,
                 drops,
-            } => self.sql_drop_constraint(by, at, table, name, *if_exists, *drops),
+            } => {
+                let if_exists = Missing::of(*if_exists);
+
+                self.sql_drop_constraint(by, at, table, name, if_exists, *drops)
+            }
             TableEdit::RenameConstraint { from, to } => self.rename_constraint(by, at, from, to),
             TableEdit::AddKeys(keys) => {
                 self.sql_referenced(keys, None)?;

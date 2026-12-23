@@ -2,7 +2,7 @@
 
 use crate::fold::graves::End;
 use crate::fold::names::{Name, Space};
-use crate::fold::sql::named::{DropObjects, Named};
+use crate::fold::sql::named::{DropObjects, Missing, Named};
 use crate::fold::sql::objects::{Key, Kind, Match, Target};
 use crate::fold::sql::postgres;
 use crate::fold::state::Scope;
@@ -75,7 +75,7 @@ impl<M: Clone> Context<M> {
     fn found_to_drop(
         &mut self,
         named: &Named,
-        if_exists: bool,
+        if_exists: Missing,
         gone: &mut Vec<Key>,
     ) -> Result<(), FoldErrorKind<M>> {
         let key = self.key_of(named)?;
@@ -84,13 +84,7 @@ impl<M: Clone> Context<M> {
             return Ok(());
         }
 
-        if key.is(ObjectKind::Trigger)
-            && self.engine == Engine::Postgres
-            && !if_exists
-            && !self.trigger_table(&key)?
-        {
-            self.doubt_near(&key);
-
+        if if_exists == Missing::Refuse && self.on_unknown_table(&key)? {
             return Ok(());
         }
 
@@ -100,7 +94,7 @@ impl<M: Clone> Context<M> {
             self.unreadable()?;
         }
 
-        if found.is_empty() && !if_exists && !key.is_temporary() {
+        if found.is_empty() && if_exists == Missing::Refuse && !key.is_temporary() {
             self.missing(&key)?;
         }
 

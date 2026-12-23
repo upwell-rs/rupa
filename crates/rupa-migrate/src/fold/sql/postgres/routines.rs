@@ -6,8 +6,8 @@ use crate::ObjectKind;
 use crate::fold::sql::change::{BaseType, Change};
 use crate::fold::sql::cursor::{Cursor, Read, Unread, qualified};
 use crate::fold::sql::named::{
-    AlterObject, DropObjects, Effect, Existing, Named, NewObject, Parameter, ParameterType,
-    RenameObject, Way,
+    AlterObject, DropObjects, Effect, Existing, Missing, Named, NewObject, Parameter,
+    ParameterType, RenameObject, Way,
 };
 use crate::fold::sql::objects::{Kind, Links};
 
@@ -30,10 +30,7 @@ struct Signature {
 impl Cursor<'_> {
     /// Passes the word for a kind of routine, if one comes next.
     pub(super) fn routine_kind(&mut self) -> Option<Kind> {
-        KINDS
-            .into_iter()
-            .find(|(word, _)| self.eat(&[word]))
-            .map(|(_, kind)| kind)
+        self.eat_kind(&KINDS)
     }
 
     /// What follows `CREATE` and the kind of a routine. What a string holds of
@@ -235,12 +232,12 @@ impl Cursor<'_> {
     pub(super) fn alter_routine(mut self, kind: Kind) -> Read<Change> {
         let object = self.routine(kind)?;
 
-        self.alter_object(object, false)
+        self.alter_object(object, Missing::Refuse)
     }
 
     /// What follows `ALTER` and the name of `object`, of which only a new name
     /// or schema matters, and what may take it along.
-    pub(super) fn alter_object(mut self, object: Named, if_exists: bool) -> Read<Change> {
+    pub(super) fn alter_object(mut self, object: Named, if_exists: Missing) -> Read<Change> {
         if let Some(to) = self.new_name()? {
             return Ok(Change::RenameObject(RenameObject {
                 object,
@@ -264,7 +261,7 @@ impl Cursor<'_> {
 
     /// What follows `DROP` and the kind of a routine.
     pub(super) fn drop_routines(mut self, kind: Kind) -> Read<Change> {
-        let if_exists = self.eat(&["IF", "EXISTS"]);
+        let if_exists = self.if_exists();
         let mut objects = vec![self.routine(kind)?];
 
         while self.eat_token(&Token::Comma) {

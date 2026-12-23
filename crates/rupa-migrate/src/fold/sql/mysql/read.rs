@@ -81,15 +81,9 @@ fn drop_kind(mut cursor: Cursor<'_>) -> Read<Change> {
 
         let dropped = dropped(cursor)?;
 
-        return Ok(Change::DropObjects(DropObjects {
-            objects: dropped
-                .names
-                .into_iter()
-                .map(|name| Named::of(Kind::Table, Lifetime::Temporary.placed(name)))
-                .collect(),
-            if_exists: dropped.if_exists,
-            drops: dropped.drops,
-        }));
+        return Ok(Change::DropObjects(DropObjects::of(dropped, |name| {
+            Named::of(Kind::Table, Lifetime::Temporary.placed(name))
+        })));
     }
 
     if cursor.eat_any(&["TABLE", "TABLES"]) {

@@ -5,7 +5,7 @@ use crate::fold::sql::change::{Change, NewName};
 use crate::fold::sql::cursor::{Cursor, Read, Unread, qualified};
 use crate::fold::sql::lifetime::Lifetime;
 use crate::fold::sql::named::{
-    AlterObject, DropObjects, Effect, Existing, Named, NewObject, Owner, RenameObject,
+    AlterObject, DropObjects, Effect, Existing, Missing, Named, NewObject, Owner, RenameObject,
 };
 use crate::fold::sql::objects::Links;
 
@@ -19,13 +19,13 @@ impl Cursor<'_> {
         mut self,
         kind: ObjectKind,
         lifetime: Lifetime,
-        replaced: bool,
+        replaced: Existing,
     ) -> Read<Change> {
-        let kept = self.eat(&["IF", "NOT", "EXISTS"]);
+        let existing = replaced.or_kept(&mut self);
         let name = self.name()?;
         let links = self.view_links(&name.name);
         let named = Named::new(kind, lifetime.placed(name));
-        let mut object = NewObject::new(named, Existing::of(replaced, kept));
+        let mut object = NewObject::new(named, existing);
 
         if kind == ObjectKind::MaterializedView {
             object.called = self.called_after_as()?;
@@ -61,15 +61,12 @@ impl Cursor<'_> {
 
     /// What follows `CREATE SEQUENCE`.
     pub(super) fn create_sequence(mut self, lifetime: Lifetime) -> Read<Change> {
-        let kept = self.eat(&["IF", "NOT", "EXISTS"]);
+        let existing = Existing::Refuse.or_kept(&mut self);
         let name = lifetime.placed(self.name()?);
         let owner = self.owner()?.flatten();
         let object = NewObject {
             owner,
-            ..NewObject::new(
-                Named::new(ObjectKind::Sequence, name),
-                Existing::of(false, kept),
-            )
+            ..NewObject::new(Named::new(ObjectKind::Sequence, name), existing)
         };
 
         Ok(object.into())
@@ -102,7 +99,7 @@ impl Cursor<'_> {
 
     /// What follows `ALTER` and the kind of a view or sequence.
     pub(super) fn alter_relation(mut self, kind: ObjectKind) -> Read<Change> {
-        let if_exists = self.eat(&["IF", "EXISTS"]);
+        let if_exists = self.if_exists();
 
         if self.is(&["ALL", "IN"]) {
             return Ok(Change::Nothing);
@@ -130,21 +127,15 @@ impl Cursor<'_> {
     pub(super) fn drop_objects(self, kind: ObjectKind) -> Read<Change> {
         let dropped = self.drop()?;
 
-        Ok(Change::DropObjects(DropObjects {
-            objects: dropped
-                .names
-                .into_iter()
-                .map(|name| Named::new(kind, name))
-                .collect(),
-            if_exists: dropped.if_exists,
-            drops: dropped.drops,
-        }))
+        Ok(Change::DropObjects(DropObjects::of(dropped, |name| {
+            Named::new(kind, name)
+        })))
     }
 
     /// What follows `CREATE SCHEMA`. One with a table or another object in it
     /// isn't read, nor is one with the name of whoever runs the statement.
     pub(super) fn create_schema(mut self) -> Read<Change> {
-        let kept = self.eat(&["IF", "NOT", "EXISTS"]);
+        let existing = Existing::Refuse.or_kept(&mut self);
         let given = if self.is(&["AUTHORIZATION"]) {
             None
         } else {
@@ -164,7 +155,7 @@ impl Cursor<'_> {
         let name = given.or(role).ok_or(Unread)?;
         let named = Named::new(ObjectKind::Schema, qualified(None, name));
 
-        Ok(NewObject::new(named, Existing::of(false, kept)).into())
+        Ok(NewObject::new(named, existing).into())
     }
 
     /// What follows `ALTER SCHEMA`.
@@ -176,11 +167,11 @@ impl Cursor<'_> {
             Some(to) => Change::RenameObject(RenameObject {
                 object,
                 to,
-                if_exists: false,
+                if_exists: Missing::Refuse,
             }),
             None => Change::AlterObject(AlterObject {
                 object,
-                if_exists: false,
+                if_exists: Missing::Refuse,
                 effect: Effect::None,
             }),
         })
@@ -205,9 +196,9 @@ impl Cursor<'_> {
     /// What follows `CREATE EXTENSION`. `CASCADE` makes others too, which it
     /// doesn't name.
     pub(super) fn create_extension(mut self) -> Read<Change> {
-        let kept = self.eat(&["IF", "NOT", "EXISTS"]);
+        let existing = Existing::Refuse.or_kept(&mut self);
         let named = Named::new(ObjectKind::Extension, qualified(None, self.ident()?));
-        let mut object = NewObject::new(named, Existing::of(false, kept));
+        let mut object = NewObject::new(named, existing);
 
         while !self.is_done() {
             if self.eat(&["SCHEMA"]) {
@@ -236,7 +227,7 @@ impl Cursor<'_> {
 
         Ok(Change::AlterObject(AlterObject {
             object,
-            if_exists: false,
+            if_exists: Missing::Refuse,
             effect: Effect::Extended(home),
         }))
     }

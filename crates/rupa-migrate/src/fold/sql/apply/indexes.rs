@@ -6,6 +6,7 @@ use crate::fold::index::expressions;
 use crate::fold::index::{IndexState, Source};
 use crate::fold::names::{self, Name, Space};
 use crate::fold::sql::change::{Drop, NewIndex, NewName, Rename};
+use crate::fold::sql::named::Missing;
 use crate::fold::sql::objects::Kind;
 use crate::fold::state::Scope;
 use crate::fold::types::Drops;
@@ -215,12 +216,9 @@ impl<M: Clone> Context<M> {
 
         if self.is_aside(renamed.name.table()) {
             let name = renamed.name.table();
+            let if_exists = Missing::of(renamed.if_exists);
 
-            if renamed.if_exists && self.is_missing(name) {
-                return Ok(());
-            }
-
-            return self.rename_relation(by, name, Kind::Index, &renamed.to, renamed.if_exists);
+            return self.rename_relation(by, name, Kind::Index, &renamed.to, if_exists);
         }
 
         if !self.is_index(name) && renamed.if_exists {
@@ -230,7 +228,7 @@ impl<M: Clone> Context<M> {
             return Ok(());
         }
 
-        let skips = self.may_skip(renamed.if_exists, name);
+        let skips = self.may_skip(Missing::of(renamed.if_exists), name);
         let taken = match &renamed.to {
             NewName::Name(to) => self.rename_index(by, name, to),
             NewName::Schema(_) => self.unreadable(),

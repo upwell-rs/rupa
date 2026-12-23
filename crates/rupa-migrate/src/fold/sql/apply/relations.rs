@@ -8,6 +8,7 @@ use crate::fold::names::{self, Name, Qualified, Space};
 use crate::fold::parts::{Made, TypeBody};
 use crate::fold::sql::change::{Commented, NewName};
 use crate::fold::sql::lifetime::TEMPORARY;
+use crate::fold::sql::named::Missing;
 use crate::fold::sql::objects::{Key, Kind, Links, Object};
 use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind, Mode};
@@ -130,7 +131,7 @@ impl<M: Clone> Context<M> {
     /// Whether a statement on the relation `name`, as it is kept, may have
     /// passed over it, given whether it says `IF EXISTS`: when checking, only
     /// what a certain step made is surely there.
-    pub(super) fn may_skip(&self, if_exists: bool, name: Name<'_>) -> bool {
+    pub(super) fn may_skip(&self, if_exists: Missing, name: Name<'_>) -> bool {
         let certain = |made: &Made<M>| made.certain(self.epoch);
         let table = self.find_table(name).map(|at| &self.tables[at].made);
         let index = self.index_made(
@@ -154,7 +155,7 @@ impl<M: Clone> Context<M> {
             .find(|column| column.sequences.iter().any(|own| own == name.name))
             .map(|column| &column.made);
 
-        if_exists
+        if_exists == Missing::Pass
             && self.mode == Mode::Check
             && ![table, index, beside, owned]
                 .into_iter()
@@ -240,7 +241,13 @@ impl<M: Clone> Context<M> {
             SchemaOp::RenameTable { to, .. } => {
                 let to = NewName::Name((*to).to_owned());
 
-                self.rename_relation(by, table, Kind::Object(ObjectKind::View), &to, false)?;
+                self.rename_relation(
+                    by,
+                    table,
+                    Kind::Object(ObjectKind::View),
+                    &to,
+                    Missing::Refuse,
+                )?;
             }
             _ => {}
         }

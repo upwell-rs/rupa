@@ -1,15 +1,15 @@
 //! Renaming, moving and altering what has a name and is neither a table nor a
 //! type.
 
+use crate::ObjectKind;
 use crate::fold::names::{Name, Qualified};
 use crate::fold::sql::change::NewName;
-use crate::fold::sql::named::{AlterObject, Effect, RenameObject};
+use crate::fold::sql::named::{AlterObject, Effect, Missing, RenameObject};
 use crate::fold::sql::objects::{Key, Kind, Links, Match, Object};
 use crate::fold::sql::reader::Former;
 use crate::fold::sql::schedule::Schedule;
 use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind, Mode};
-use crate::{Engine, ObjectKind};
 
 impl<M: Clone> Context<M> {
     pub(super) fn sql_rename_object(
@@ -24,23 +24,12 @@ impl<M: Clone> Context<M> {
         } = renamed;
 
         if object.kind.is_relation() {
-            let name = object.name.table();
-
-            if *if_exists && self.is_missing(name) {
-                return Ok(());
-            }
-
-            return self.rename_relation(by, name, object.kind, to, *if_exists);
+            return self.rename_relation(by, object.name.table(), object.kind, to, *if_exists);
         }
 
         let key = self.key_of(object)?;
 
-        if key.is(ObjectKind::Trigger)
-            && self.engine == Engine::Postgres
-            && !self.trigger_table(&key)?
-        {
-            self.doubt_near(&key);
-
+        if self.on_unknown_table(&key)? {
             return Ok(());
         }
 
@@ -60,7 +49,7 @@ impl<M: Clone> Context<M> {
         by: &M,
         key: Key,
         to: &NewName,
-        if_exists: bool,
+        if_exists: Missing,
     ) -> Result<(), FoldErrorKind<M>> {
         let (engine, mode) = (self.engine, self.mode);
         let found = self.used(&key, if_exists)?;
@@ -146,7 +135,7 @@ impl<M: Clone> Context<M> {
 
     /// The position of what `key` names, which a statement changes, refusing
     /// what a certain step dropped.
-    fn used(&mut self, key: &Key, if_exists: bool) -> Result<Option<usize>, FoldErrorKind<M>> {
+    fn used(&mut self, key: &Key, if_exists: Missing) -> Result<Option<usize>, FoldErrorKind<M>> {
         let found = self.fitting(key);
 
         if found.len() > 1 {
@@ -161,7 +150,7 @@ impl<M: Clone> Context<M> {
             return Ok(None);
         }
 
-        if found.is_empty() && !if_exists && !key.is_temporary() {
+        if found.is_empty() && if_exists == Missing::Refuse && !key.is_temporary() {
             self.missing(key)?;
         }
 
@@ -177,12 +166,7 @@ impl<M: Clone> Context<M> {
     ) -> Result<(), FoldErrorKind<M>> {
         let key = self.key_of(&altered.object)?;
 
-        if key.is(ObjectKind::Trigger)
-            && self.engine == Engine::Postgres
-            && !self.trigger_table(&key)?
-        {
-            self.doubt_near(&key);
-
+        if self.on_unknown_table(&key)? {
             return Ok(());
         }
 
@@ -214,7 +198,10 @@ impl<M: Clone> Context<M> {
             Effect::Owned(owner) => {
                 let skips = self.may_skip(altered.if_exists, key.name.table());
 
-                if !skips && !(altered.if_exists && self.is_missing(altered.object.name.table())) {
+                let missing = altered.if_exists == Missing::Pass
+                    && self.is_missing(altered.object.name.table());
+
+                if !skips && !missing {
                     self.give_sequence(by, key, owner.as_ref())?;
                 }
             }
@@ -247,13 +234,17 @@ impl<M: Clone> Context<M> {
         written: Name<'_>,
         kind: Kind,
         to: &NewName,
-        if_exists: bool,
+        if_exists: Missing,
     ) -> Result<(), FoldErrorKind<M>> {
         let name = self.kept(written);
         let renamed = Qualified::from(self.renamed(name, to));
         let key = Key::new(kind, name.into());
 
         if self.is_missing(written) {
+            if if_exists == Missing::Pass {
+                return Ok(());
+            }
+
             if let Some(end) = self
                 .graves
                 .find(self.engine, name)

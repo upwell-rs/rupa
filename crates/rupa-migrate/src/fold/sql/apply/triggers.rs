@@ -63,6 +63,22 @@ impl<M: Clone> Context<M> {
         Ok(self.table(on.table())?.is_some())
     }
 
+    /// Whether `key` is a trigger of PostgreSQL on a table that isn't known.
+    /// What may be meant by it is then uncertain, and there is nothing else to
+    /// do with a statement on it.
+    pub(super) fn on_unknown_table(&mut self, key: &Key) -> Result<bool, FoldErrorKind<M>> {
+        if !key.is(ObjectKind::Trigger)
+            || self.engine != Engine::Postgres
+            || self.trigger_table(key)?
+        {
+            return Ok(false);
+        }
+
+        self.doubt_near(key);
+
+        Ok(true)
+    }
+
     /// Drops the triggers on the table or view `table`, which goes. What is on
     /// one of another spelling may go too.
     pub(in crate::fold) fn drop_triggers(&mut self, by: &M, table: Name<'_>) {
