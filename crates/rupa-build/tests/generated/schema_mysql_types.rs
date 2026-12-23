@@ -1,4 +1,4 @@
-#[doc = " The labels of the MySQL columns `orders.status`, `invoices.status`."]
+#[doc = " The labels of the columns `orders.status`, `invoices.status`."]
 #[doc = ""]
 #[doc = " Used by:"]
 #[doc = " - `invoices.status`"]
@@ -18,7 +18,7 @@ pub enum Status {
     Done,
 }
 
-#[doc = " The labels of the MySQL columns `orders.flags`, `invoices.tags`."]
+#[doc = " The labels of the columns `orders.flags`, `invoices.tags`."]
 #[doc = ""]
 #[doc = " Used by:"]
 #[doc = " - `invoices.tags`"]
@@ -37,7 +37,7 @@ pub enum Flag {
     Gift = 2,
 }
 
-#[doc = " The labels of the MySQL column `invoices.kind`."]
+#[doc = " The labels of the column `invoices.kind`."]
 #[doc = ""]
 #[doc = " Used by:"]
 #[doc = " - `invoices.kind`"]
@@ -51,7 +51,7 @@ pub enum InvoicesKind {
     B,
 }
 
-#[doc = " The labels of the MySQL column `orders.previous`."]
+#[doc = " The labels of the column `orders.previous`."]
 #[doc = ""]
 #[doc = " Used by:"]
 #[doc = " - `orders.previous`"]

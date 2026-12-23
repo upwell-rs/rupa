@@ -8,6 +8,12 @@ use rupa_migrate::{
 
 use super::*;
 
+/// The change that puts `new` before the other labels.
+const NEW_FIRST: TypeChange = TypeChange::AddValue {
+    value: "new",
+    position: ValuePosition::Before("open"),
+};
+
 /// The labels of `status` before a plan puts `new` in front of them.
 #[derive(rupa::EnumValue, enumset::EnumSetType, Debug)]
 #[enum_value(name = "status", rename_all = "lowercase")]
@@ -16,6 +22,7 @@ pub(super) enum Status {
     Done,
 }
 
+/// A table of one value and a set of the enum.
 #[derive(Debug, rupa::Entity)]
 #[entity(table = "orders")]
 struct Order {
@@ -25,6 +32,7 @@ struct Order {
     seen: enumset::EnumSet<Status>,
 }
 
+/// A second table, with an optional value of the enum.
 #[derive(Debug, rupa::Entity)]
 #[entity(table = "invoices")]
 struct Invoice {
@@ -96,6 +104,10 @@ pub(super) fn second() -> &'static Metadata {
     metadata!("2", Incremental)
 }
 
+pub(super) fn third() -> &'static Metadata {
+    metadata!("3", Incremental)
+}
+
 pub(super) fn second_snapshot() -> &'static Metadata {
     metadata!("2", Snapshot)
 }
@@ -109,13 +121,43 @@ pub(super) fn create() -> Plan {
 
 /// A second table of the enum, and a label added before the others.
 pub(super) fn extend() -> Plan {
-    Plan::new().create_table(Table::of::<Invoice>()).alter_type(
-        TypeRef::named("status"),
-        TypeChange::AddValue {
-            value: "new",
-            position: ValuePosition::Before("open"),
-        },
-    )
+    Plan::new()
+        .create_table(Table::of::<Invoice>())
+        .alter_type(TypeRef::named("status"), NEW_FIRST)
+}
+
+/// The label alone, added before the others.
+pub(super) fn add_new() -> Plan {
+    Plan::new().alter_type(TypeRef::named("status"), NEW_FIRST)
+}
+
+/// Who carries a [`Shipment`]: their bits are not their positions.
+#[derive(rupa::EnumValue, enumset::EnumSetType, Debug)]
+#[enum_value(name = "carrier", rename_all = "lowercase")]
+enum Carrier {
+    Post = 1,
+    Courier = 0,
+}
+
+/// A table of a set of another enum.
+#[derive(Debug, rupa::Entity)]
+#[entity(table = "shipments")]
+struct Shipment {
+    #[id(generated)]
+    id: i64,
+    carried: enumset::EnumSet<Carrier>,
+}
+
+/// The enum and the table of another catalog.
+pub(super) fn create_shipments() -> Plan {
+    Plan::new()
+        .create_type(Carrier::TYPE)
+        .create_table(Table::of::<Shipment>())
+}
+
+/// [`create`], then [`extend`].
+pub(super) fn enum_steps() -> [Step; 2] {
+    [planned(first(), create), planned(second(), extend)]
 }
 
 /// `steps` as the `primary` catalog.
@@ -127,6 +169,5 @@ pub(super) fn catalog(steps: &[Step]) -> Catalog<'_, Step> {
 pub(super) fn from_catalog(steps: &[Step], options: SchemaOptions) -> Result<String, Error> {
     Migrations::from_catalog(&catalog(steps))
         .schema(options)
-        .generate()
-        .map(|(source, _)| source)
+        .generate(&mut Vec::new())
 }

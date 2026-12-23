@@ -1,0 +1,162 @@
+//! The enums plans declare: which columns are theirs, and which bit a set
+//! keeps for each label, whether the plans are folded or a catalog's are
+//! followed.
+
+use rupa_core::custom::{CustomType, TypeName};
+use rupa_core::schema::{TypeChange, TypeKind, TypeRef, ValuePosition};
+
+use super::checked::{catalog, snapshot, up};
+use super::*;
+use crate::fixtures::Fixture;
+use crate::{BitDoubt, CoveredBody, DeclaredEnum, DeclaredForm, Planned};
+
+mod bits;
+mod columns;
+
+/// Labels alone, which say nothing of their bits.
+static CREATED: CustomType = status(&["open", "done"]);
+
+/// The same after [`add_new`].
+static LATER: CustomType = status(&["new", "open", "done"]);
+
+/// The enum of an application that gave its variants discriminants.
+static SAID: CustomType = LATER.with_bits(&[2, 0, 1]);
+
+/// One that added a variant before the others without them.
+static MOVED: CustomType = LATER.with_bits(&[0, 1, 2]);
+
+static CREATED_BY_APP: CustomType = CREATED.with_bits(&[0, 1]);
+
+/// The enum in `public`, PostgreSQL's own schema.
+static IN_PUBLIC: CustomType = CustomType::enumeration(&["open", "done"]).named(TypeName::new(
+    Some("public"),
+    "status",
+    r#""public"."status""#,
+));
+
+static CREATED_SET: CustomType = CustomType::set(&CREATED);
+
+static LATER_SET: CustomType = CustomType::set(&LATER);
+
+static SAID_SET: CustomType = CustomType::set(&SAID);
+
+static PUBLIC_SET: CustomType = CustomType::set(&IN_PUBLIC);
+
+const STATUS: TypeRef = TypeRef::named("status");
+
+const fn status(labels: &'static [&'static str]) -> CustomType {
+    CustomType::enumeration(labels).named(TypeName::new(None, "status", r#""status""#))
+}
+
+/// `name (status, seen)`: a value of `ty` and a set of `set`.
+fn typed(name: &'static str, ty: &'static CustomType, set: &'static CustomType) -> Table {
+    Table::named(name)
+        .column(ColumnDef::new("status", ColumnType::Custom(ty)))
+        .column(ColumnDef::new("seen", ColumnType::Custom(set)))
+}
+
+fn create() -> Plan {
+    Plan::new()
+        .create_type(&CREATED)
+        .create_table(typed("orders", &CREATED, &CREATED_SET))
+}
+
+/// Adds `new` before the labels there are.
+fn add_new() -> Plan {
+    Plan::new().alter_type(
+        STATUS,
+        TypeChange::AddValue {
+            value: "new",
+            position: ValuePosition::Before("open"),
+        },
+    )
+}
+
+/// Renames `open` to `started`.
+fn start() -> Plan {
+    Plan::new().alter_type(
+        STATUS,
+        TypeChange::RenameValue {
+            from: "open",
+            to: "started",
+        },
+    )
+}
+
+/// A snapshot of [`create`] and [`add_new`].
+fn squashed() -> Plan {
+    Plan::new()
+        .create_type(&LATER)
+        .create_table(typed("orders", &LATER, &LATER_SET))
+}
+
+/// The labels of `declared` with their bits, and why they aren't certain.
+fn bits(declared: &DeclaredEnum) -> (String, Option<BitDoubt>) {
+    let labels: Vec<String> = declared
+        .labels
+        .iter()
+        .map(|label| format!("{}={}", label.name, label.bit))
+        .collect();
+
+    (labels.join(" "), declared.doubt.clone())
+}
+
+/// The enums `plans` declare on `engine`, starting from `squashed`, if given,
+/// which stands for all of them. Folding them and following a catalog of them
+/// has to give the same.
+fn declared(
+    engine: Engine,
+    plans: &[fn() -> Plan],
+    squashed: Option<fn() -> Plan>,
+) -> Vec<DeclaredEnum> {
+    let versions = ["1", "2", "3", "4"];
+    let last = versions[plans.len() - 1];
+    let migrations: Vec<Planned<Fixture>> = versions
+        .into_iter()
+        .zip(plans)
+        .map(|(version, plan)| up(version, *plan, None))
+        .chain(squashed.map(|plan| snapshot(last, plan)))
+        .collect();
+    let followed = Folder::followed_enums(engine, &catalog(&migrations));
+    let built: Vec<Plan> = plans.iter().map(|plan| plan()).collect();
+    let mut folder = Folder::new(engine);
+
+    match squashed.map(|plan| plan()) {
+        Some(plan) => {
+            folder.plan(last, &plan).expect("the snapshot folds");
+            folder.cover(
+                Some(&plan),
+                versions
+                    .into_iter()
+                    .zip(built.iter().map(CoveredBody::Plan)),
+            );
+        }
+        None => built
+            .iter()
+            .for_each(|plan| folder.plan("a plan", plan).expect("the plans fold")),
+    }
+
+    assert_eq!(folder.declared_enums(), followed, "{engine:?}");
+
+    followed
+}
+
+/// The bits of the one enum `plans` declare, which are the same on every
+/// engine.
+fn declared_bits(
+    plans: &[fn() -> Plan],
+    squashed: Option<fn() -> Plan>,
+) -> (String, Option<BitDoubt>) {
+    let mut each = Engine::ALL.into_iter().map(|engine| {
+        let enums = declared(engine, plans, squashed);
+
+        assert_eq!(enums.len(), 1, "{engine:?}: {enums:?}");
+
+        bits(&enums[0])
+    });
+    let first = each.next().expect("an engine");
+
+    assert!(each.all(|other| other == first));
+
+    first
+}

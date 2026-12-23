@@ -125,14 +125,10 @@ impl<M: Clone> Context<M> {
     }
 
     /// Whether a fold of `plan`, the plan of `by`, knows all it does.
-    fn tells_all(&self, by: &M, plan: &Plan) -> bool {
-        let schema = plan
-            .operations()
-            .iter()
-            .all(|operation| matches!(operation, Operation::Schema(_)));
+    pub(super) fn tells_all(&self, by: &M, plan: &Plan) -> bool {
         let mut alone = self.beside(Mode::Check);
 
-        schema || (alone.plan(by, plan).is_ok() && alone.epoch == 0)
+        only_steps(plan) || (alone.plan(by, plan).is_ok() && alone.epoch == 0)
     }
 
     /// Folds one schema step. Steps on composite types change nothing
@@ -209,4 +205,12 @@ impl<M: Clone> Context<M> {
             | SchemaOp::DropType { .. } => Ok(()),
         }
     }
+}
+
+/// Whether `plan` runs nothing but schema steps, which say of each column
+/// which enum it is of.
+pub(super) fn only_steps(plan: &Plan) -> bool {
+    plan.operations()
+        .iter()
+        .all(|operation| matches!(operation, Operation::Schema(_)))
 }

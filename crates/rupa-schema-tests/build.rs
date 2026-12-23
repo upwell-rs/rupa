@@ -37,6 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Migrations::from_database("tags", read_schema(&mut tags)?)
         .schema(options())
         .compile()?;
+
     from_migrations()
 }
 

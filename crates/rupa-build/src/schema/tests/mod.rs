@@ -9,6 +9,7 @@ use super::*;
 use crate::{Error, Migrations};
 
 mod attributes;
+mod bits;
 mod casing;
 mod catalog;
 mod errors;
@@ -22,7 +23,12 @@ mod types;
 /// The source of the types for `schema`, of which the migrations declare
 /// nothing.
 fn generate(schema: &DatabaseSchema, options: &SchemaOptions) -> Result<String, SchemaError> {
-    source::generate(schema, options, &declared::Declared::default())
+    source::generate(
+        schema,
+        options,
+        &declared::Declared::default(),
+        &mut Vec::new(),
+    )
 }
 
 /// A `NOT NULL` column of `ty`, declared `declared`.

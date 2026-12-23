@@ -1,8 +1,10 @@
 //! Folding plans into the schema they leave behind: [`Folder`], and the
 //! check that every migration of a catalog can follow the ones before it.
 
+mod bits;
 mod catalog;
 mod columns;
+mod covered;
 mod declared;
 mod doubt;
 mod enums;
@@ -38,7 +40,10 @@ mod unread;
 #[cfg(test)]
 mod tests;
 
-pub use declared::{DeclaredColumn, DeclaredEnum, DeclaredLabel};
+pub use bits::BitDoubt;
+pub use declared::{
+    CoveredBody, DeclaredColumn, DeclaredEnum, DeclaredForm, DeclaredLabel, UnnamedSet,
+};
 pub use error::{FoldError, FoldErrorKind, PlanSource, SchemaObject};
 pub use folder::Folder;
 pub use refusal::SqlStatement;

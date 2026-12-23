@@ -118,7 +118,7 @@ impl Migrations {
 
         #[cfg(feature = "schema")]
         if let Some(options) = &self.options {
-            types::write(&self.stream, &dir, &artifacts, options)?;
+            types::write(&self.stream, &artifacts, options)?;
         }
 
         Ok(())

@@ -36,6 +36,7 @@ impl<M: Clone> Context<M> {
                 ..DatabaseColumn::new(new.name.as_str(), declared, ty)
             },
             uses,
+            bits: None,
             value: new.value.clone(),
             sequences: Vec::new(),
         })

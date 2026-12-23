@@ -11,6 +11,57 @@ mod tickets {
     rupa::include_schema!("enums");
 }
 
+/// The application's enums, whose discriminants are the bits it stores.
+mod application {
+    use enumset::{EnumSet, EnumSetType};
+
+    /// The state of a ticket.
+    #[derive(Debug, EnumSetType, rupa::EnumValue)]
+    #[enum_value(name = "status", rename_all = "lowercase")]
+    pub enum Status {
+        /// Not dealt with.
+        Open = 1,
+        /// Dealt with.
+        Done = 0,
+    }
+
+    /// The priority of a task, `Urgent` added last.
+    #[derive(Debug, EnumSetType, rupa::EnumValue)]
+    #[enum_value(name = "priority", rename_all = "lowercase")]
+    pub enum Priority {
+        /// Now.
+        Urgent = 2,
+        /// Some day.
+        Low = 0,
+        /// Soon.
+        High = 1,
+    }
+
+    /// A row of `tickets`.
+    #[derive(Debug, rupa::Entity)]
+    #[entity(table = "tickets", insert)]
+    pub struct Ticket {
+        /// Primary key, assigned by the database.
+        #[id(generated)]
+        pub id: i64,
+        /// Where it stands.
+        pub status: Status,
+        /// Where it stood.
+        pub seen: EnumSet<Status>,
+    }
+
+    /// A row of `tasks`.
+    #[derive(Debug, rupa::Entity)]
+    #[entity(table = "tasks", insert)]
+    pub struct Task {
+        /// Primary key, assigned by the database.
+        #[id(generated)]
+        pub id: i64,
+        /// The priorities it had.
+        pub seen: EnumSet<Priority>,
+    }
+}
+
 /// The generated source of `stream`, without its header, which names it.
 macro_rules! generated {
     ($stream:literal) => {
@@ -44,7 +95,7 @@ fn a_database_takes_the_enums_of_the_plans_that_migrated_it() {
     let source = generated!("enums");
 
     assert_eq!(source, generated!("enums_database"));
-    assert_eq!(source.matches("pub enum ").count(), 1, "{source}");
+    assert_eq!(source.matches("pub enum ").count(), 2, "{source}");
 }
 
 #[test]
@@ -75,6 +126,48 @@ fn rows_of_an_enum_and_its_set_read_back_equal() {
             ..row
         })
     );
+}
+
+/// The bits come from the discriminants a plan's enum has (`Status`), and from
+/// the order the covered migrations added the labels in (`Priority`).
+#[test]
+fn sets_the_application_wrote_read_back_as_the_same_labels() {
+    let mut db = SqliteExecutor::open_in_memory().expect("in-memory database");
+    let ticket = application::Ticket {
+        id: 0,
+        status: application::Status::Open,
+        seen: application::Status::Open.into(),
+    };
+    let task = application::Task {
+        id: 0,
+        seen: application::Priority::Urgent.into(),
+    };
+
+    db.apply(&enums::catalog().expect("valid catalog"))
+        .expect("migrations apply");
+
+    let ticket = insert::<application::Ticket>()
+        .value(&ticket)
+        .returning_one()
+        .execute(&db)
+        .expect("insert the ticket");
+    let task = insert::<application::Task>()
+        .value(&task)
+        .returning_one()
+        .execute(&db)
+        .expect("insert the task");
+    let read_ticket = get::<tickets::Tickets>(&ticket.id)
+        .execute(&db)
+        .expect("get the ticket")
+        .expect("the ticket");
+    let read_task = get::<tickets::Tasks>(&task.id)
+        .execute(&db)
+        .expect("get the task")
+        .expect("the task");
+
+    assert_eq!(read_ticket.status, tickets::Status::Open);
+    assert_eq!(read_ticket.seen, tickets::Status::Open);
+    assert_eq!(read_task.seen, tickets::Priority::Urgent);
 }
 
 /// The header of the scripted migration holds through `Planned` and the

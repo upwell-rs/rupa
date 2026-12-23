@@ -4,15 +4,11 @@
 use rupa_migrate::{Engine, Plan, SchemaEffect};
 
 use super::history::{
-    Step, create, extend, first, from_catalog, planned, scripted, second, second_snapshot,
+    create, enum_steps, first, from_catalog, planned, scripted, second, second_snapshot,
 };
 use super::*;
 
 const ENGINES: [Engine; 3] = [Engine::Postgres, Engine::MySql, Engine::Sqlite];
-
-fn enum_steps() -> [Step; 2] {
-    [planned(first(), create), planned(second(), extend)]
-}
 
 #[test]
 fn an_enum_a_plan_creates_is_one_rust_enum_on_every_engine() {
@@ -132,7 +128,7 @@ fn a_step_that_cannot_follow_is_refused_with_its_line() {
     assert!(
         matches!(error, Error::Schema(SchemaError::Catalog(_)))
             && message.contains("line 2")
-            && message.contains("first statement"),
+            && message.contains("after the file's header"),
         "{message}"
     );
 }
@@ -141,7 +137,7 @@ fn a_step_that_cannot_follow_is_refused_with_its_line() {
 fn a_catalog_needs_options_for_its_engine() {
     let steps = enum_steps();
     let error = Migrations::from_catalog(&history::catalog(&steps))
-        .generate()
+        .generate(&mut Vec::new())
         .expect_err("no engine is named");
 
     assert!(

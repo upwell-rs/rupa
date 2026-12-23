@@ -23,12 +23,14 @@ mod planned;
 mod render;
 mod render_types;
 mod resolve;
+mod retype;
 mod rust_type;
 mod source;
 mod text;
 mod type_docs;
 mod type_options;
 mod types;
+mod warning;
 
 pub use capabilities::Capabilities;
 pub use catalog::CatalogMigrations;
@@ -39,6 +41,7 @@ pub use options::{ColumnOptions, SchemaOptions, TableOptions};
 pub use planned::Planned;
 pub use type_options::{CompositeOptions, EnumOptions};
 
-pub(crate) use source::{from_history, write};
+pub(crate) use source::{compile, from_history};
+pub(crate) use warning::Warning;
 #[cfg(test)]
 mod tests;

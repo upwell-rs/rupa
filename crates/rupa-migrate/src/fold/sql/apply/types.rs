@@ -26,12 +26,7 @@ impl NewPlace {
 impl<M: Clone> Context<M> {
     pub(super) fn sql_type(&mut self, by: &M, new: &NewType) -> Result<(), FoldErrorKind<M>> {
         let body = match &new.body {
-            NewBody::Enum(labels) => TypeBody::Enum(
-                (0..)
-                    .zip(labels)
-                    .map(|(bit, label)| self.label(by, label, bit))
-                    .collect(),
-            ),
+            NewBody::Enum(labels) => self.enum_of(by, labels),
             NewBody::Composite(fields) => TypeBody::Composite(
                 fields
                     .iter()

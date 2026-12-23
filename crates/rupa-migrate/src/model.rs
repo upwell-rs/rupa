@@ -113,6 +113,10 @@ pub trait MigrationInfo {
 
     /// Whether generating a schema reads the migration. Generated catalogs
     /// set it from the `rupa:` header.
+    ///
+    /// A wrapper written by hand must forward this method to the migration
+    /// it wraps: the default says that the migration is read, whatever the
+    /// wrapped one says.
     fn schema_effect(&self) -> SchemaEffect {
         SchemaEffect::Analyzed
     }

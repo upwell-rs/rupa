@@ -18,6 +18,7 @@ use super::model::{CompositeItem, EnumItem, EnumKind, Item};
 use super::overrides::{Override, Overrides};
 use super::resolve::{qualified, type_key};
 use super::text::Site;
+use super::warning::Warning;
 use super::{Named, SchemaError, SchemaOptions, composites, enums, rust_type, text};
 
 /// What a column's type is made for.
@@ -42,10 +43,11 @@ pub(super) fn build<'a>(
     options: &'a SchemaOptions,
     kept: &Kept<'a>,
     declared: &'a Declared,
+    warnings: &mut Vec<Warning>,
 ) -> Result<Types<'a>, SchemaError> {
     let overrides = Overrides::new(options)?;
     let mut types = Types {
-        enums: enums::resolve(schema, options, kept, &overrides, declared)?,
+        enums: enums::resolve(schema, options, kept, &overrides, declared, warnings)?,
         composites: composites::named(schema, options)?,
         schema,
         overrides,

@@ -1,7 +1,10 @@
 //! The migrations a directory holds.
 
+mod artifact;
+mod files;
 mod load;
 mod name;
 
-use load::entries;
-pub(super) use load::{Artifact, Body, discover};
+pub(super) use artifact::{Artifact, Body};
+use files::entries;
+pub(super) use load::discover;

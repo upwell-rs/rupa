@@ -1,15 +1,11 @@
 //! Generating, besides the catalog, the types a directory's migrations leave
 //! behind.
 
-use std::borrow::Cow;
-use std::path::Path;
-
-use rupa_migrate::SchemaEffect;
+use rupa_migrate::{MigrationKind, SchemaEffect};
 
 use super::Migrations;
 use super::discover::{Artifact, Body};
-use crate::out;
-use crate::schema::{self, Migration, MigrationBody};
+use crate::schema::{self, Migration, MigrationBody, Warning};
 use crate::{Error, SchemaOptions};
 
 impl Migrations {
@@ -29,62 +25,45 @@ impl Migrations {
     }
 }
 
-/// Writes the types `artifacts` of `stream`, found in `dir`, leave behind.
+/// Writes the types `artifacts` of `stream` leave behind.
 pub(super) fn write(
     stream: &str,
-    dir: &Path,
     artifacts: &[Artifact],
     options: &SchemaOptions,
 ) -> Result<(), Error> {
-    let (source, warnings) = generate(dir, artifacts, options)?;
-
-    for warning in &warnings {
-        out::warn(warning);
-    }
-
-    schema::write(stream, &source)
+    schema::compile(stream, |warnings| generate(artifacts, options, warnings))
 }
 
-/// The source of the types `artifacts`, found in `dir`, leave behind, and
-/// the warnings generating them.
+/// The source of the types `artifacts` leave behind.
 pub(crate) fn generate(
-    dir: &Path,
     artifacts: &[Artifact],
     options: &SchemaOptions,
-) -> Result<(String, Vec<String>), Error> {
-    let history: Vec<Migration<'_>> = artifacts
-        .iter()
-        .map(|artifact| migration(dir, artifact))
-        .collect();
+    warnings: &mut Vec<Warning>,
+) -> Result<String, Error> {
+    let history: Vec<Migration<'_>> = artifacts.iter().map(migration).collect();
 
-    Ok(schema::from_history(&history, options)?)
+    Ok(schema::from_history(&history, options, warnings)?)
 }
 
-/// What can be read of `artifact`, found in `dir`.
-fn migration<'a>(dir: &Path, artifact: &'a Artifact) -> Migration<'a> {
-    let (file, body) = match &artifact.body {
-        Body::Sql { up, first_line, .. } => (
-            &up.path,
-            MigrationBody::Script {
-                first_line: *first_line,
-                sql: &up.contents,
-            },
-        ),
-        Body::Rust { source, kind, .. } if kind.planned => (source, MigrationBody::PlannedRust),
-        Body::Rust { source, .. } => (source, MigrationBody::Scripted),
-    };
-    let subdir = match artifact.snapshot && !dir.join(file).exists() {
-        true => "snapshots",
-        false => "",
+/// What can be read of `artifact`.
+fn migration(artifact: &Artifact) -> Migration<'_> {
+    let body = match &artifact.body {
+        _ if artifact.schema == SchemaEffect::None => MigrationBody::Skipped,
+        Body::Sql { up, first_line, .. } => MigrationBody::Script {
+            first_line: *first_line,
+            sql: &up.contents,
+        },
+        Body::Rust { kind, .. } if kind.planned => MigrationBody::PlannedRust,
+        Body::Rust { .. } => MigrationBody::Scripted,
     };
 
     Migration {
         version: artifact.version,
-        snapshot: artifact.snapshot,
-        name: Cow::Owned(dir.join(subdir).join(file).display().to_string()),
-        body: match artifact.schema {
-            SchemaEffect::None => MigrationBody::Skipped,
-            _ => body,
+        kind: match artifact.snapshot {
+            true => MigrationKind::Snapshot,
+            false => MigrationKind::Incremental,
         },
+        name: artifact.file.to_string_lossy(),
+        body,
     }
 }

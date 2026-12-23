@@ -12,22 +12,38 @@ use super::super::overrides::Overrides;
 use super::super::resolve::type_key;
 use super::super::{EnumOptions, SchemaError};
 
+/// What an enum can be made for.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Origin<'a> {
+    /// A PostgreSQL enum type.
+    Type(&'a DatabaseType),
+    /// A column.
+    Column,
+    /// An enum the migrations declare that no column is left of.
+    Declared,
+}
+
 /// A type or column an enum can be made for: how options name it, its
 /// labels, and whether it is a `SET`.
 pub(super) struct Candidate<'a> {
     pub(super) key: Cow<'a, str>,
     pub(super) labels: &'a [String],
     pub(super) set: bool,
-    pub(super) ty: Option<&'a DatabaseType>,
+    pub(super) origin: Origin<'a>,
     /// The enum the migrations declare for it, if they declare one.
     pub(super) declared: Option<&'a DeclaredType>,
-    /// Whether it is a column.
-    pub(super) column: bool,
+    /// The bits of a set whose enum has no name, as the enum says them.
+    pub(super) unnamed_bits: Option<&'a [u32]>,
     /// A column whose Rust type the options set, which gets no enum.
     pub(super) overridden: bool,
 }
 
 impl Candidate<'_> {
+    /// Whether it is a column.
+    pub(super) const fn is_column(&self) -> bool {
+        matches!(self.origin, Origin::Column)
+    }
+
     /// Whether the migrations declare one enum for both.
     pub(super) fn is_declared_as(&self, other: &Self) -> bool {
         match (self.declared, other.declared) {
@@ -51,9 +67,9 @@ pub(super) fn candidates<'a>(
             key: type_key(ty),
             labels,
             set: false,
-            ty: Some(ty),
+            origin: Origin::Type(ty),
             declared: declared.of_type(&type_key(ty)),
-            column: false,
+            unnamed_bits: None,
             overridden: false,
         }),
         _ => None,
@@ -68,11 +84,11 @@ pub(super) fn candidates<'a>(
 
         Some(Candidate {
             declared: declared.of_column(&key),
+            unnamed_bits: declared.unnamed_bits(&key),
             key: Cow::Owned(key),
             labels,
             set,
-            ty: None,
-            column: true,
+            origin: Origin::Column,
             overridden: overrides.of(kept.given, &kept.column.declared).is_some(),
         })
     });
@@ -90,9 +106,9 @@ pub(super) fn candidates<'a>(
                 key: Cow::Borrowed(ty.key.as_str()),
                 labels: &ty.labels,
                 set: false,
-                ty: None,
+                origin: Origin::Declared,
                 declared: Some(ty),
-                column: false,
+                unnamed_bits: None,
                 overridden: false,
             })
             .collect();
@@ -136,7 +152,9 @@ pub(super) fn members(
         }
     }
 
-    let mut types = members.iter().filter(|&&member| !candidates[member].column);
+    let mut types = members
+        .iter()
+        .filter(|&&member| !candidates[member].is_column());
 
     if schema.engine == Engine::Postgres
         && let (Some(first), Some(second)) = (types.next(), types.next())

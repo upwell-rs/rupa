@@ -6,6 +6,7 @@ use super::super::declared::Declared;
 use super::super::kept::Kept;
 use super::super::model::EnumItem;
 use super::super::overrides::Overrides;
+use super::super::warning::Warning;
 use super::super::{EnumOptions, SchemaError, SchemaOptions};
 use super::candidates::{Candidate, candidates, members};
 use super::item::item;
@@ -18,6 +19,7 @@ pub(in crate::schema) fn resolve<'a>(
     kept: &Kept<'a>,
     overrides: &Overrides<'_>,
     declared: &'a Declared,
+    warnings: &mut Vec<Warning>,
 ) -> Result<Vec<EnumItem<'a>>, SchemaError> {
     let candidates = candidates(schema, kept, overrides, declared);
     let mut claimed: Vec<Option<usize>> = vec![None; candidates.len()];
@@ -27,7 +29,7 @@ pub(in crate::schema) fn resolve<'a>(
         let mut members = members(schema, kept, &candidates, name, enum_options)?;
 
         if schema.engine == Engine::Postgres {
-            add_sets(&mut members, &candidates);
+            add_sets(&mut members, &candidates, options);
         }
 
         for &member in &members {
@@ -69,26 +71,33 @@ pub(in crate::schema) fn resolve<'a>(
     }));
 
     groups.sort_by_key(|(_, _, members)| members.iter().min().copied());
+
     groups
         .into_iter()
         .map(|(name, enum_options, members)| {
             let parts: Vec<&Candidate<'a>> = members.iter().map(|&m| &candidates[m]).collect();
 
-            item(name, enum_options, &parts)
+            item(schema.engine, name, enum_options, &parts, warnings)
         })
         .collect()
 }
 
 /// Adds to the members of an enum the set columns of the PostgreSQL types
-/// among them.
-fn add_sets(members: &mut Vec<usize>, candidates: &[Candidate<'_>]) {
+/// among them, but for those `options` name themselves.
+fn add_sets(members: &mut Vec<usize>, candidates: &[Candidate<'_>], options: &SchemaOptions) {
+    let is_named = |key: &str| {
+        options
+            .enumerations
+            .iter()
+            .any(|(_, options)| options.of.iter().any(|of| of == key))
+    };
     let sets: Vec<usize> = (0..candidates.len())
         .filter(|&index| {
             let candidate = &candidates[index];
 
-            candidate.column
+            candidate.is_column()
                 && !candidate.overridden
-                && !members.contains(&index)
+                && !is_named(&candidate.key)
                 && members
                     .iter()
                     .any(|&member| candidates[member].is_declared_as(candidate))

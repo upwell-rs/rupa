@@ -18,9 +18,9 @@ pub(super) fn enumeration(item: &EnumItem<'_>, enums: &[EnumItem<'_>]) -> Vec<St
         None => match item.declared {
             Some(name) => format!("The enum {} of the migrations.", code(name)),
             None if columns.len() == 1 => {
-                format!("The labels of the MySQL column {}.", columns[0])
+                format!("The labels of the column {}.", columns[0])
             }
-            None => format!("The labels of the MySQL columns {}.", columns.join(", ")),
+            None => format!("The labels of the columns {}.", columns.join(", ")),
         },
     });
     lines.extend(users(&item.users));

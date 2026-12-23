@@ -2,18 +2,24 @@
 
 use std::borrow::Cow;
 
-use super::super::declared::DeclaredType;
+use rupa_migrate::Engine;
+
 use super::super::model::{EnumItem, EnumKind, Storage};
 use super::super::text::Site;
+use super::super::warning::Warning;
 use super::super::{EnumOptions, Named, SchemaError, casing, derives, names, text};
-use super::candidates::Candidate;
+use super::bits;
+use super::candidates::{Candidate, Origin};
 
 /// The enum `name` of the candidates `parts`, generated with `options` or
-/// the application's, once their labels are found to agree.
+/// the application's, once their labels and bits on `engine` are found to
+/// agree.
 pub(super) fn item<'a>(
+    engine: Engine,
     name: &str,
     options: Option<&EnumOptions>,
     parts: &[&Candidate<'a>],
+    warnings: &mut Vec<Warning>,
 ) -> Result<EnumItem<'a>, SchemaError> {
     let default = EnumOptions::new();
     let options = options.unwrap_or(&default);
@@ -21,11 +27,11 @@ pub(super) fn item<'a>(
     let first = parts[0];
     let storage = storage(name, options, parts)?;
     let declared = parts.iter().find_map(|part| part.declared);
-    let bits = bits(declared, first.labels);
     let kind = match options.existing {
         true => EnumKind::Existing,
         false => EnumKind::Generated,
     };
+    let bits = bits::of(engine, name, kind, parts, warnings)?;
     let site = Site::named_type("SchemaOptions::enumeration", name);
     let rust = match (kind, defaulted) {
         (EnumKind::Existing, _) => existing(name, options, site)?,
@@ -51,11 +57,14 @@ pub(super) fn item<'a>(
     Ok(EnumItem {
         name: rust,
         kind,
-        ty: first.ty,
+        ty: parts.iter().find_map(|part| match part.origin {
+            Origin::Type(ty) => Some(ty),
+            Origin::Column | Origin::Declared => None,
+        }),
         declared: declared.map(|declared| declared.key.as_str()),
         columns: parts
             .iter()
-            .filter(|part| part.column)
+            .filter(|part| part.is_column())
             .map(|part| part.key.to_string())
             .collect(),
         labels: first.labels,
@@ -120,10 +129,10 @@ fn existing(name: &str, options: &EnumOptions, site: Site<'_>) -> Result<String,
 /// The name of the enum of a type or column no options name: the type, or
 /// the table and column, in PascalCase.
 fn default_name(candidate: &Candidate<'_>) -> Result<String, SchemaError> {
-    let source: Cow<'_, str> = match (candidate.ty, candidate.declared) {
-        (Some(ty), _) => Cow::Borrowed(&ty.name),
-        (None, Some(declared)) => Cow::Borrowed(&declared.name),
-        (None, None) => Cow::Owned(candidate.key.replace('.', "_")),
+    let source: Cow<'_, str> = match (candidate.origin, candidate.declared) {
+        (Origin::Type(ty), _) => Cow::Borrowed(&ty.name),
+        (_, Some(declared)) => Cow::Borrowed(&declared.name),
+        (_, None) => Cow::Owned(candidate.key.replace('.', "_")),
     };
 
     names::type_name(&source).ok_or_else(|| SchemaError::NoName {
@@ -160,10 +169,7 @@ fn agree(
         });
     }
 
-    let moved = first.labels != part.labels
-        || bits(first.declared, first.labels) != bits(part.declared, part.labels);
-
-    if storage == Storage::Bits && moved {
+    if storage == Storage::Bits && first.labels != part.labels {
         return Err(SchemaError::LabelOrder {
             enumeration: name.to_owned(),
             first: first.key.to_string(),
@@ -211,12 +217,4 @@ fn variants(
     }
 
     Ok(variants)
-}
-
-/// The bit of each of `labels` in a set: the one `declared` gives it, or its
-/// position if `declared` doesn't know all of them.
-fn bits(declared: Option<&DeclaredType>, labels: &[String]) -> Vec<u32> {
-    declared
-        .and_then(|declared| labels.iter().map(|label| declared.bit(label)).collect())
-        .unwrap_or_else(|| (0..).take(labels.len()).collect())
 }

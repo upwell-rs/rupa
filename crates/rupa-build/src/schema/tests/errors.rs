@@ -337,14 +337,16 @@ fn generating_from_a_database_checks_the_stream_and_defaults_to_its_engine() {
 
     plain.tables[0].columns.pop();
 
-    assert!(matches!(bad.generate(), Err(crate::Error::Stream(stream)) if stream == "a/b"));
+    assert!(
+        matches!(bad.generate(&mut Vec::new()), Err(crate::Error::Stream(stream)) if stream == "a/b")
+    );
     assert!(matches!(
-        mysql.generate(),
+        mysql.generate(&mut Vec::new()),
         Err(crate::Error::Schema(SchemaError::Engine { .. }))
     ));
     assert_eq!(
         crate::Migrations::from_database("primary", plain.clone())
-            .generate()
+            .generate(&mut Vec::new())
             .expect("the schema generates"),
         source(&plain, &SchemaOptions::new(Engine::Postgres))
     );

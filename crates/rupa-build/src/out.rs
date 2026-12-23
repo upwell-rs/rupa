@@ -5,6 +5,27 @@ use std::path::Path;
 
 use crate::Error;
 
+/// What a message is to Cargo.
+#[derive(Debug, Clone, Copy)]
+enum Directive {
+    /// It fails the build.
+    Error,
+    /// It is only shown.
+    #[cfg(feature = "schema")]
+    Warning,
+}
+
+impl Directive {
+    /// The key of the directive: `cargo::<key>=<message>`.
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            #[cfg(feature = "schema")]
+            Self::Warning => "warning",
+        }
+    }
+}
+
 /// Refuses a stream name that can't be a generated file's name.
 pub(crate) fn check_stream(stream: &str) -> Result<(), Error> {
     let valid = !stream.is_empty()
@@ -40,7 +61,7 @@ pub(crate) fn report(generate: impl FnOnce() -> Result<(), Error>) -> Result<(),
     let result = generate();
 
     if let Err(error) = &result {
-        print("error", &error.to_string());
+        print(Directive::Error, &error.to_string());
     }
 
     result
@@ -49,23 +70,25 @@ pub(crate) fn report(generate: impl FnOnce() -> Result<(), Error>) -> Result<(),
 /// Reports `message` as a warning of the build.
 #[cfg(feature = "schema")]
 pub(crate) fn warn(message: &str) {
-    print("warning", message);
+    print(Directive::Warning, message);
 }
 
-fn print(kind: &str, message: &str) {
-    for directive in directives(kind, message) {
-        println!("{directive}");
+fn print(directive: Directive, message: &str) {
+    for line in directives(directive, message) {
+        println!("{line}");
     }
 }
 
-/// `message` as `cargo::<kind>` directives, one per line. Cargo reads build
+/// `message` as directives of the kind `directive`, one per line. Cargo reads build
 /// script output line by line, so a line break in a message, which can hold
 /// database text, would otherwise start a directive of its own.
-fn directives<'m>(kind: &'m str, message: &'m str) -> impl Iterator<Item = String> + 'm {
+fn directives(directive: Directive, message: &str) -> impl Iterator<Item = String> {
+    let key = directive.key();
+
     message
         .split("\r\n")
         .flat_map(|line| line.split(['\n', '\r']))
-        .map(move |line| format!("cargo::{kind}={line}"))
+        .map(move |line| format!("cargo::{key}={line}"))
 }
 
 #[cfg(test)]

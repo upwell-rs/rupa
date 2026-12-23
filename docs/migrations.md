@@ -904,6 +904,14 @@ engine, in-memory included.
   engine: MySQL's columns take the new labels until the enum is dropped, and
   the stored bits of the others stay, so give the variants discriminants
   before a label goes before others.
+- **Generated enums** keep those bits. No database names them, so rupa-build
+  takes them from the migrations: the discriminants of the enum a plan names,
+  or else the order the labels were added in, which a snapshot takes over from
+  the migrations it covers. If those contradict each other, or don't tell a
+  label's bit, generating a set of the enum for PostgreSQL or SQLite fails
+  with `SchemaError::ContradictedBits` or `SchemaError::UntoldBits`: give the
+  variants the discriminants that are stored, which changes no checksum, or
+  name your own enum with `EnumOptions::existing`.
 - **MySQL** keeps a label per position, so the column must list the labels
   in the enum's order. A label with a comma is refused with
   `SchemaError::EnumLabel`.

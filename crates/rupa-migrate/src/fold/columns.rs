@@ -9,7 +9,7 @@ use super::names::{self, Name, Space};
 use super::parts::{ColumnState, ForeignKeyState, Form, KeyKind, Origin, TypeUse, Value};
 use super::state::Scope;
 use super::tables::references;
-use super::{FoldErrorKind, expression, spell};
+use super::{FoldErrorKind, bits, expression, spell};
 use crate::{DatabaseColumn, DatabaseIndexPart, Engine};
 
 impl<M: Clone> super::Context<M> {
@@ -269,11 +269,21 @@ impl<M: Clone> super::Context<M> {
 
         let (column, uses) = self.described(def)?;
 
+        if let (Some(used), Some((_, ty))) = (&uses, spell::named(def.ty)) {
+            self.hear_bits(used.name(), ty);
+        }
+
+        let bits = match spell::named(def.ty) {
+            Some((Form::Set, ty)) if uses.is_none() => bits::said(ty),
+            _ => None,
+        };
+
         Ok(ColumnState {
             made: self.made(by),
             origin: Origin::Step,
             column,
             uses,
+            bits,
             value: Value::Planned(match def.default {
                 Some(ColumnDefault::Sql(text)) => Some(text),
                 _ => None,

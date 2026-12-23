@@ -4,32 +4,42 @@ use rupa_migrate::DatabaseSchema;
 
 use super::declared::Declared;
 use super::history::{self, Migration};
+use super::warning::Warning;
 use super::{SchemaError, SchemaOptions, kept, keys, render, resolve, types};
 use crate::{Error, out};
 
 /// Subdirectory of `OUT_DIR` that `include_schema!` reads generated types from.
 const GENERATED_DIR: &str = "rupa-schema";
 
-/// Writes `source`, the types of `stream`, into `OUT_DIR`.
-pub(crate) fn write(stream: &str, source: &str) -> Result<(), Error> {
-    out::write(GENERATED_DIR, stream, source)
+/// Writes the source `generate` makes, the types of `stream`, into `OUT_DIR`.
+/// Its warnings are reported even if it fails, since they may tell why.
+pub(crate) fn compile(
+    stream: &str,
+    generate: impl FnOnce(&mut Vec<Warning>) -> Result<String, Error>,
+) -> Result<(), Error> {
+    let mut warnings = Vec::new();
+    let source = generate(&mut warnings);
+
+    for warning in &warnings {
+        out::warn(&warning.to_string());
+    }
+
+    out::write(GENERATED_DIR, stream, &source?)
 }
 
-/// The source of the types `history` leaves behind, and the warnings
-/// generating them.
+/// The source of the types `history` leaves behind.
 pub(crate) fn from_history(
     history: &[Migration<'_>],
     options: &SchemaOptions,
-) -> Result<(String, Vec<String>), SchemaError> {
-    let mut folded = history::fold(options.engine, options.planned, history)?;
-    let (declared, warnings) = Declared::apply(folded.enums, &mut folded.schema);
+    warnings: &mut Vec<Warning>,
+) -> Result<String, SchemaError> {
+    let mut folded = history::fold(options.engine, options.planned, history, warnings)?;
+    let mut declared = Declared::default();
 
-    folded.warnings.extend(warnings);
+    warnings.extend(declared.apply(folded.enums, &mut folded.schema));
+    declared.keep_bits(folded.unnamed_sets);
 
-    Ok((
-        generate(&folded.schema, options, &declared)?,
-        folded.warnings,
-    ))
+    generate(&folded.schema, options, &declared, warnings)
 }
 
 /// The source of the types for `schema`, whose enums the migrations
@@ -38,10 +48,11 @@ pub(super) fn generate(
     schema: &DatabaseSchema,
     options: &SchemaOptions,
     declared: &Declared,
+    warnings: &mut Vec<Warning>,
 ) -> Result<String, SchemaError> {
     let labels = resolve::labels(schema, options)?;
     let kept = kept::Kept::new(schema, options, &labels)?;
-    let types = types::build(schema, options, &kept, declared)?;
+    let types = types::build(schema, options, &kept, declared, warnings)?;
     let mut items = resolve::items(schema, options, &labels, &types)?;
 
     types.check_names(&items)?;

@@ -2,6 +2,7 @@
 //! migrations declare, and one per other MySQL `ENUM` or `SET` column unless
 //! options share one between columns.
 
+mod bits;
 mod candidates;
 mod item;
 mod resolve;

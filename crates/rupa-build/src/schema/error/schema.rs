@@ -186,6 +186,47 @@ pub enum SchemaError {
         /// The column whose labels are in another order.
         second: String,
     },
+    /// Set columns that share an enum keep different bits for its labels.
+    #[error(
+        "the enum `{enumeration}` is given the sets `{first}` and `{second}`, which keep different \
+         bits for its labels, so one enum would read one of them as other labels; give each its \
+         own"
+    )]
+    SetBits {
+        /// The enum's name.
+        enumeration: String,
+        /// The first column.
+        first: String,
+        /// The column whose bits differ from the first's.
+        second: String,
+    },
+    /// The migrations contradict each other on the bit that the sets of an
+    /// enum keep for a label.
+    #[error(
+        "the migrations give the label `{label}` of the enum `{enumeration}` different bits, and \
+         stored sets keep only one of them; give the variants of the enums the migrations use \
+         the discriminants that are stored, which changes no checksum, or name the application's \
+         enum with `EnumOptions::existing`"
+    )]
+    ContradictedBits {
+        /// The enum's name.
+        enumeration: String,
+        /// The label.
+        label: String,
+    },
+    /// Nothing tells which bit the sets of an enum keep for a label.
+    #[error(
+        "no migration that can be read tells when the label `{label}` was added to the enum \
+         `{enumeration}`, and so which bit stored sets keep for it; give the variants of the \
+         enum the migrations use the discriminants that are stored, which changes no checksum, \
+         or name the application's enum with `EnumOptions::existing`"
+    )]
+    UntoldBits {
+        /// The enum's name.
+        enumeration: String,
+        /// The label.
+        label: String,
+    },
     /// An option names a label the enum doesn't have.
     #[error("the enum `{enumeration}` has no label `{label}` to name a variant for")]
     UnknownLabel {
@@ -273,8 +314,8 @@ pub enum SchemaError {
     /// A migration of a catalog can't follow the ones before it, or rupa
     /// can't read it.
     #[error(
-        "{0}; a line counts from the first statement of the script, which the catalog holds \
-         without its header. Add `rupa: {{ schema: none }}` to the header of a migration that \
+        "{0}; a line counts from the line after the file's header, which the catalog leaves \
+         out. Add `rupa: {{ schema: none }}` to the header of a migration that \
          changes no table or type, or generate from a database with \
          `Migrations::from_database`"
     )]

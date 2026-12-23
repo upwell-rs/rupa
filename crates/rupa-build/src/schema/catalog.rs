@@ -3,10 +3,11 @@
 
 use std::borrow::Cow;
 
-use rupa_migrate::{Catalog, CatalogEntry, MigrationInfo, MigrationKind, SchemaEffect};
+use rupa_migrate::{Catalog, CatalogEntry, MigrationInfo, SchemaEffect};
 
 use super::history::{Body, Migration};
-use super::source::{from_history, write};
+use super::source::{compile, from_history};
+use super::warning::Warning;
 use super::{SchemaError, SchemaOptions};
 use crate::{Error, Migrations, out};
 
@@ -37,6 +38,11 @@ impl Migrations {
     ///
     /// Folding starts from the newest snapshot with a plan. A scripted
     /// migration needs `rupa: { schema: none }` in its header.
+    ///
+    /// The variants of an enum in a set column keep the bits the rows have:
+    /// the discriminants of the enum the plans name, or else the order the
+    /// labels were added in. Generating fails if PostgreSQL or SQLite stores
+    /// bits that the migrations contradict or don't tell.
     pub fn from_catalog<'c, M: MigrationInfo>(
         catalog: &'c Catalog<'_, M>,
     ) -> CatalogMigrations<'c> {
@@ -63,25 +69,17 @@ impl CatalogMigrations<'_> {
     /// readable message even when the build script returns the error from
     /// `main`.
     pub fn compile(self) -> Result<(), Error> {
-        out::report(|| {
-            let (source, warnings) = self.generate()?;
-
-            for warning in &warnings {
-                out::warn(warning);
-            }
-
-            write(self.stream, &source)
-        })
+        out::report(|| compile(self.stream, |warnings| self.generate(warnings)))
     }
 
-    /// The source of the types, and the warnings generating them.
-    pub(super) fn generate(&self) -> Result<(String, Vec<String>), Error> {
+    /// The source of the types.
+    pub(super) fn generate(&self, warnings: &mut Vec<Warning>) -> Result<String, Error> {
         out::check_stream(self.stream)?;
 
         let options = self.options.as_ref().ok_or(SchemaError::CatalogOptions)?;
         let history: Vec<Migration<'_>> = self.entries.iter().copied().map(migration).collect();
 
-        Ok(from_history(&history, options)?)
+        Ok(from_history(&history, options, warnings)?)
     }
 }
 
@@ -95,7 +93,7 @@ fn migration(entry: &CatalogEntry) -> Migration<'_> {
 
     Migration {
         version: entry.version,
-        snapshot: entry.metadata.kind == MigrationKind::Snapshot,
+        kind: entry.metadata.kind,
         name: entry.source.map_or_else(
             || Cow::Owned(format!("migration {}", entry.version)),
             Cow::Borrowed,

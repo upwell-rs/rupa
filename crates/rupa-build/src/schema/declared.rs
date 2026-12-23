@@ -3,12 +3,11 @@
 
 use std::collections::HashMap;
 
-use rupa_migrate::schema::ColumnType;
-use rupa_migrate::{
-    DatabaseColumnType, DatabaseSchema, DatabaseTypeKind, DeclaredColumn, DeclaredEnum, Engine,
-};
+use rupa_migrate::{BitDoubt, DatabaseSchema, DeclaredEnum, Engine, UnnamedSet};
 
-use super::resolve::{label, qualified, type_key};
+use super::resolve::qualified;
+use super::retype::retype;
+use super::warning::Warning;
 
 /// An enum the migrations declare.
 #[derive(Debug, Clone)]
@@ -17,6 +16,8 @@ pub(super) struct DeclaredType {
     pub(super) key: String,
     pub(super) name: String,
     pub(super) labels: Vec<String>,
+    /// Why the bits aren't certain, if they aren't.
+    pub(super) doubt: Option<BitDoubt>,
     /// The bit of each label in a set of the enum.
     bits: Vec<u32>,
 }
@@ -28,6 +29,29 @@ impl DeclaredType {
 
         self.bits.get(at).copied()
     }
+
+    /// Whether `other`, which another catalog declares, is this enum. Only
+    /// PostgreSQL has one type of a name.
+    fn is(&self, engine: Engine, other: &Self) -> bool {
+        self.key == other.key && (engine == Engine::Postgres || self.labels == other.labels)
+    }
+
+    /// Takes the labels of `other`, the same enum as another catalog
+    /// declares it.
+    fn merge(&mut self, other: Self) {
+        for (label, bit) in other.labels.into_iter().zip(other.bits) {
+            match self.bit(&label) {
+                Some(own) if own != bit => self.doubt = Some(BitDoubt::Contradicted(label)),
+                Some(_) => {}
+                None => {
+                    self.labels.push(label);
+                    self.bits.push(bit);
+                }
+            }
+        }
+
+        self.doubt = self.doubt.take().or(other.doubt);
+    }
 }
 
 /// The enums the migrations declare, and which columns of a schema are
@@ -37,48 +61,63 @@ pub(super) struct Declared {
     types: Vec<DeclaredType>,
     /// The type of each column, by `table.column`.
     columns: HashMap<String, usize>,
+    /// The bits of the set columns of enums without a name, by
+    /// `table.column`.
+    unnamed: HashMap<String, Vec<u32>>,
 }
 
 impl Declared {
-    /// Matches `enums` to the columns of `schema`, giving each column the
-    /// type its enum has on the engine. Returns, besides, a warning for each
+    /// Adds `enums`, matching them to the columns of `schema`, and gives each
+    /// column the type its enum has on the engine. Returns a warning for each
     /// column the schema no longer has as the migrations made it.
     pub(super) fn apply(
+        &mut self,
         enums: Vec<DeclaredEnum>,
         schema: &mut DatabaseSchema,
-    ) -> (Self, Vec<String>) {
-        let mut declared = Self::default();
+    ) -> Vec<Warning> {
         let mut warnings = Vec::new();
 
         for found in enums {
-            let at = declared.types.len();
-            let key = qualified(found.schema.as_deref(), &found.name).into_owned();
             let (labels, bits): (Vec<String>, Vec<u32>) = found
                 .labels
                 .into_iter()
                 .map(|label| (label.name, label.bit))
                 .unzip();
             let ty = DeclaredType {
-                key,
+                key: qualified(found.schema.as_deref(), &found.name).into_owned(),
                 name: found.name,
                 labels,
+                doubt: found.doubt,
                 bits,
             };
+            let known = self.types.iter().position(|own| own.is(schema.engine, &ty));
+            let at = known.unwrap_or(self.types.len());
 
             for column in &found.columns {
                 match retype(schema, &ty, column) {
-                    Ok(retyped) => {
-                        declared.columns.insert(retyped.name, at);
-                        warnings.extend(retyped.warning);
+                    Ok(name) => {
+                        self.columns.insert(name, at);
                     }
                     Err(warning) => warnings.push(warning),
                 }
             }
 
-            declared.types.push(ty);
+            match known {
+                Some(known) => self.types[known].merge(ty),
+                None => self.types.push(ty),
+            }
         }
 
-        (declared, warnings)
+        warnings
+    }
+
+    /// Keeps the bits of `sets`, columns of enums without a name.
+    pub(super) fn keep_bits(&mut self, sets: Vec<UnnamedSet>) {
+        self.unnamed.extend(sets.into_iter().map(|set| {
+            let table = qualified(set.schema.as_deref(), &set.table);
+
+            (format!("{table}.{}", set.column), set.bits)
+        }));
     }
 
     /// The enum of the column `table.column`.
@@ -91,101 +130,12 @@ impl Declared {
         self.types.iter().find(|ty| ty.key == key)
     }
 
+    /// The bits of the set column `table.column`, whose enum has no name.
+    pub(super) fn unnamed_bits(&self, column: &str) -> Option<&[u32]> {
+        self.unnamed.get(column).map(Vec::as_slice)
+    }
+
     pub(super) fn types(&self) -> impl Iterator<Item = &DeclaredType> {
         self.types.iter()
     }
-}
-
-/// A column given the type of its enum.
-struct Retyped {
-    /// How options name it: `table.column`.
-    name: String,
-    /// What to check about it.
-    warning: Option<String>,
-}
-
-/// Gives `column` of `schema` the type a column of the enum `ty` has, or says
-/// why it can't.
-fn retype(
-    schema: &mut DatabaseSchema,
-    ty: &DeclaredType,
-    column: &DeclaredColumn,
-) -> Result<Retyped, String> {
-    let engine = schema.engine;
-    let native = schema.types.iter().find_map(|own| match &own.kind {
-        DatabaseTypeKind::Enum(labels) if type_key(own) == ty.key.as_str() => Some(labels),
-        _ => None,
-    });
-    let missing = |table: &str| {
-        format!(
-            "the column `{table}.{}`, which the migrations give the enum `{}`, is gone, so the \
-             enum is not given to it",
-            column.column, ty.key
-        )
-    };
-    let table = schema
-        .tables
-        .iter_mut()
-        .find(|table| table.schema == column.schema && table.name == column.table)
-        .ok_or_else(|| missing(&column.table))?;
-    let table_name = label(table);
-    let found = table
-        .columns
-        .iter_mut()
-        .find(|own| own.name == column.column)
-        .ok_or_else(|| missing(&table_name))?;
-    let name = format!("{table_name}.{}", found.name);
-    let labels = || native.map_or_else(|| ty.labels.clone(), Clone::clone);
-    let retyped = match (engine, column.set, &found.ty) {
-        (
-            Engine::Sqlite,
-            false,
-            DatabaseColumnType::Enum(_)
-            | DatabaseColumnType::Named { .. }
-            | DatabaseColumnType::Known(ColumnType::VarChar(256) | ColumnType::Text),
-        ) => Some(DatabaseColumnType::Enum(labels())),
-        (
-            Engine::Sqlite,
-            true,
-            DatabaseColumnType::Set(_)
-            | DatabaseColumnType::Known(ColumnType::Int | ColumnType::BigInt),
-        ) => Some(DatabaseColumnType::Set(labels())),
-        (Engine::Postgres, true, DatabaseColumnType::Set(_)) => {
-            Some(DatabaseColumnType::Set(labels()))
-        }
-        (Engine::Postgres, true, DatabaseColumnType::Unknown) if found.declared == "bit(64)" => {
-            Some(DatabaseColumnType::Set(labels()))
-        }
-        (Engine::MySql, false, DatabaseColumnType::Enum(_))
-        | (Engine::MySql, true, DatabaseColumnType::Set(_)) => None,
-        (Engine::Postgres, false, DatabaseColumnType::Named { schema, name })
-            if qualified(schema.as_deref(), name) == ty.key.as_str() =>
-        {
-            None
-        }
-        _ => {
-            return Err(format!(
-                "the column `{name}` has the type `{}`, not the one the migrations give it with \
-                 the enum `{}`, so the enum is not given to it",
-                found.declared, ty.key
-            ));
-        }
-    };
-
-    if let Some(retyped) = retyped {
-        found.ty = retyped;
-    }
-
-    let warning = match &found.ty {
-        DatabaseColumnType::Set(labels) if labels.iter().any(|own| ty.bit(own).is_none()) => {
-            Some(format!(
-                "the set column `{name}` has labels the migrations don't give the enum `{}`, so \
-                 its variants get the bits of their positions; check them against the rows",
-                ty.key
-            ))
-        }
-        _ => None,
-    };
-
-    Ok(Retyped { name, warning })
 }

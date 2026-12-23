@@ -1,0 +1,322 @@
+//! The bits of the variants of generated enums: those that stored sets of the
+//! enum keep, whichever migrations tell them, or none at all.
+
+use rupa::EnumValue as _;
+use rupa::core::custom::{CustomType, TypeName};
+use rupa_migrate::schema::{ColumnDef, Table, TypeChange, TypeRef};
+use rupa_migrate::{Engine, Plan};
+
+use super::history::{
+    Step, add_new, catalog, create, extend, first, from_catalog, planned, second, second_snapshot,
+    third,
+};
+use super::warning::Warning;
+use super::*;
+
+/// The engines that store the bits of a set.
+const STORED: [Engine; 2] = [Engine::Postgres, Engine::Sqlite];
+
+/// The application's enum after [`extend`], with the bits its rows have.
+#[derive(rupa::EnumValue, enumset::EnumSetType, Debug)]
+#[enum_value(name = "status", rename_all = "lowercase")]
+enum Said {
+    New = 2,
+    Open = 0,
+    Done = 1,
+}
+
+/// The same enum without them, so that every variant has another bit.
+#[derive(rupa::EnumValue, enumset::EnumSetType, Debug)]
+#[enum_value(name = "status", rename_all = "lowercase")]
+enum Moved {
+    New,
+    Open,
+    Done,
+}
+
+/// An enum without a name.
+#[derive(rupa::EnumValue, enumset::EnumSetType, Debug)]
+#[enum_value(rename_all = "lowercase")]
+enum Unnamed {
+    New = 2,
+    Open = 0,
+    Done = 1,
+}
+
+/// The labels alone, as a snapshot written by hand lists them.
+static LISTED: CustomType = CustomType::enumeration(&["new", "open", "done"]).named(TypeName::new(
+    None,
+    "status",
+    r#""status""#,
+));
+
+static SAID_SET: CustomType = CustomType::set(Said::TYPE);
+
+static MOVED_SET: CustomType = CustomType::set(Moved::TYPE);
+
+static UNNAMED_SET: CustomType = CustomType::set(Unnamed::TYPE);
+
+static LISTED_SET: CustomType = CustomType::set(&LISTED);
+
+/// `orders (id, status, seen)` of the enum `ty` and `set`, a set of it.
+fn orders(ty: &'static CustomType, set: &'static CustomType) -> Table {
+    Table::named("orders")
+        .column(ColumnDef::new("id", ColumnType::BigInt).identity())
+        .column(ColumnDef::new("status", ColumnType::Custom(ty)))
+        .column(ColumnDef::new("seen", ColumnType::Custom(set)))
+        .primary_key(["id"])
+}
+
+fn said() -> Plan {
+    Plan::new()
+        .create_type(Said::TYPE)
+        .create_table(orders(Said::TYPE, &SAID_SET))
+}
+
+fn moved() -> Plan {
+    Plan::new()
+        .create_type(Moved::TYPE)
+        .create_table(orders(Moved::TYPE, &MOVED_SET))
+}
+
+fn listed() -> Plan {
+    Plan::new()
+        .create_type(&LISTED)
+        .create_table(orders(&LISTED, &LISTED_SET))
+}
+
+fn unnamed() -> Plan {
+    Plan::new().create_table(orders(Unnamed::TYPE, &UNNAMED_SET))
+}
+
+/// [`create`] and [`extend`], and `snapshot`, which stands for them.
+fn squashed(snapshot: fn() -> Plan) -> [Step; 3] {
+    [
+        planned(first(), create),
+        planned(second(), extend),
+        planned(second_snapshot(), snapshot),
+    ]
+}
+
+/// A snapshot in SQL, which on SQLite and MySQL names no enum.
+fn in_sql(engine: Engine) -> fn() -> Plan {
+    match engine {
+        Engine::MySql => || {
+            Plan::new().sql(
+                "CREATE TABLE orders (
+                     id BIGINT PRIMARY KEY,
+                     status ENUM('new', 'open', 'done') NOT NULL,
+                     seen SET('new', 'open', 'done') NOT NULL
+                 )",
+            )
+        },
+        _ => || {
+            Plan::new().sql(
+                "CREATE TABLE orders (
+                     id INTEGER PRIMARY KEY,
+                     status VARCHAR(256) NOT NULL,
+                     seen INTEGER NOT NULL
+                 )",
+            )
+        },
+    }
+}
+
+/// The types of the database `steps` leave on `engine`, which takes their
+/// enums.
+fn from_database(steps: &[Step], engine: Engine) -> Result<String, Error> {
+    let status = DatabaseColumnType::Named {
+        schema: None,
+        name: "status".to_owned(),
+    };
+    let mut schema = DatabaseSchema::new(engine);
+    let mut columns = vec![identity()];
+
+    match engine {
+        Engine::Postgres => {
+            schema.types = vec![enum_type("status", &["new", "open", "done"])];
+            columns.push(DatabaseColumn::new("status", "status", status));
+            columns.push(DatabaseColumn::new(
+                "seen",
+                "bit(64)",
+                DatabaseColumnType::Unknown,
+            ));
+        }
+        _ => {
+            columns.push(nullable("status", "VARCHAR(256)", ColumnType::VarChar(256)));
+            columns.push(nullable("seen", "INTEGER", ColumnType::BigInt));
+        }
+    }
+
+    schema.tables = vec![table("orders", columns, &["id"])];
+
+    Migrations::from_database("primary", schema)
+        .attributes_from(&catalog(steps))
+        .generate(&mut Vec::new())
+}
+
+/// The types of `steps` on each engine that stores bits, from the catalog and
+/// from the database.
+fn each(steps: &[Step]) -> Vec<Result<String, Error>> {
+    STORED
+        .into_iter()
+        .flat_map(|engine| {
+            [
+                from_catalog(steps, SchemaOptions::new(engine)),
+                from_database(steps, engine),
+            ]
+        })
+        .collect()
+}
+
+/// Checks that the types of `steps` keep the bits of the rows.
+fn assert_kept(steps: &[Step]) {
+    for source in each(steps) {
+        let source = source.expect("the bits are known");
+
+        assert!(
+            source.contains("New = 2,")
+                && source.contains("Open = 0,")
+                && source.contains("Done = 1,"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn the_discriminants_of_the_enum_a_plan_names_are_kept() {
+    assert_kept(&[planned(first(), said)]);
+}
+
+#[test]
+fn a_snapshot_keeps_the_bits_of_the_migrations_it_covers() {
+    assert_kept(&squashed(listed));
+    assert_kept(&squashed(said));
+}
+
+/// A plan after the snapshot can change the enum, which only the plans it
+/// covers name.
+#[test]
+fn a_snapshot_in_sql_keeps_the_enum_of_the_plans_it_covers() {
+    let rename = || {
+        Plan::new().alter_type(
+            TypeRef::named("status"),
+            TypeChange::RenameValue {
+                from: "open",
+                to: "started",
+            },
+        )
+    };
+
+    for engine in [Engine::MySql, Engine::Sqlite] {
+        let steps = [
+            planned(first(), create),
+            planned(second(), add_new),
+            planned(second_snapshot(), in_sql(engine)),
+            planned(third(), rename),
+        ];
+        let source = from_catalog(&steps, SchemaOptions::new(engine)).expect("the enum is known");
+
+        assert_eq!(source.matches("pub enum ").count(), 1, "{source}");
+        assert!(
+            source.contains("pub status: Status,")
+                && source.contains("::enumset::EnumSet<Status>")
+                && source.contains("New = 2,")
+                && source.contains("Started = 0,"),
+            "{engine:?}: {source}"
+        );
+    }
+}
+
+#[test]
+fn an_enum_without_a_name_keeps_its_discriminants() {
+    for engine in STORED {
+        let source = from_catalog(&[planned(first(), unnamed)], SchemaOptions::new(engine))
+            .expect("generates");
+        let seen = source
+            .split("pub enum OrdersSeen {")
+            .nth(1)
+            .expect("the enum of the set");
+
+        assert!(
+            seen.contains("New = 2,") && seen.contains("Open = 0,"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn bits_the_migrations_contradict_are_refused_where_a_set_stores_them() {
+    let steps = squashed(moved);
+
+    for error in each(&steps) {
+        let error = error.expect_err("the stored bits are not known");
+
+        assert!(
+            matches!(error, Error::Schema(SchemaError::ContradictedBits { .. })),
+            "{error}"
+        );
+    }
+
+    let mut warnings = Vec::new();
+
+    Migrations::from_catalog(&catalog(&steps))
+        .schema(SchemaOptions::new(Engine::MySql))
+        .generate(&mut warnings)
+        .expect("MySQL stores labels");
+
+    assert!(
+        matches!(warnings.as_slice(), [Warning::ContradictedBits { .. }]),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_bit_no_migration_tells_is_refused_where_a_set_stores_it() {
+    let steps = [planned(first(), create), planned(second_snapshot(), listed)];
+
+    for error in each(&steps) {
+        let error = error.expect_err("the bit of `new` is not known");
+
+        assert!(
+            matches!(
+                &error,
+                Error::Schema(SchemaError::UntoldBits { label, .. }) if label == "new"
+            ),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn sets_of_other_bits_share_an_enum_only_where_labels_are_stored() {
+    static POSITIONS: CustomType = CustomType::enumeration(&["new", "open", "done"]);
+    static SET: CustomType = CustomType::set(&POSITIONS);
+
+    let other = || {
+        Plan::new().create_table(
+            Table::named("shipped").column(ColumnDef::new("seen", ColumnType::Custom(&SET))),
+        )
+    };
+    let steps = [planned(first(), said), planned(second(), other)];
+    let shared = |engine| {
+        let sets = EnumOptions::new().of("orders.seen").of("shipped.seen");
+
+        from_catalog(&steps, SchemaOptions::new(engine).enumeration("Seen", sets))
+    };
+
+    shared(Engine::MySql).expect("MySQL stores labels");
+
+    for engine in STORED {
+        let error = shared(engine).expect_err("one enum can't read both");
+
+        assert!(
+            matches!(
+                &error,
+                Error::Schema(SchemaError::SetBits { first, second, .. })
+                    if first == "orders.seen" && second == "shipped.seen"
+            ),
+            "{error}"
+        );
+    }
+}

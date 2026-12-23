@@ -67,15 +67,14 @@ impl<M: Clone> super::Context<M> {
                     .map(|field| self.column_state(by, &field_def(field.name, field.column_type)))
                     .collect::<Result<_, _>>()?,
             ),
-            _ => TypeBody::Enum(
-                (0..)
-                    .zip(ty.labels())
-                    .map(|(bit, label)| self.label(by, label, bit))
-                    .collect(),
-            ),
+            _ => self.enum_of(by, ty.labels()),
         };
+        let name = self.canonical(created.into());
 
-        self.make_type(by, self.canonical(created.into()), body, None)
+        self.make_type(by, name, body, None)?;
+        self.hear_bits(name, ty);
+
+        Ok(())
     }
 
     /// Makes the type `name` of `body`. PostgreSQL lets a base type that was
@@ -102,6 +101,7 @@ impl<M: Clone> super::Context<M> {
         }
 
         self.unbury(Scope::Database, name);
+        self.number_labels(name, &body);
         self.types.push(TypeState {
             made: self.made(by),
             ty: name.into(),
@@ -167,6 +167,7 @@ impl<M: Clone> super::Context<M> {
             }
         }
 
+        self.change_bits(name, change);
         self.relabel(&name.into(), change)
     }
 
@@ -189,6 +190,7 @@ impl<M: Clone> super::Context<M> {
         )?;
 
         self.reader.renamed(engine, self.mode, ty, renamed);
+        self.rename_bits(ty, renamed);
 
         for column in self.columns_mut() {
             if let Some(used) = column

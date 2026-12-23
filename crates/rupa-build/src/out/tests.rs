@@ -4,7 +4,7 @@ use super::*;
 fn each_line_of_a_message_is_a_directive_of_its_own() {
     let message = "the table `1\ncargo::warning=spoofed` gives no Rust name\r\nsecond\rthird";
 
-    let directives: Vec<String> = directives("error", message).collect();
+    let directives: Vec<String> = directives(Directive::Error, message).collect();
 
     assert_eq!(
         directives,

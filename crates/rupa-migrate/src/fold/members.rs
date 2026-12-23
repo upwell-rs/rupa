@@ -22,7 +22,7 @@ impl<M: Clone> super::Context<M> {
             Place::Before(label) => Some((label, 0)),
             Place::After(label) => Some((label, 1)),
         };
-        let mut label = self.label(by, value, 0);
+        let label = self.label(by, value);
 
         if let Some((beside, _)) = beside {
             self.used_member(at, beside)?;
@@ -34,8 +34,6 @@ impl<M: Clone> super::Context<M> {
 
         if let TypeBody::Enum(labels) = &mut self.types[at].body {
             let index = index.unwrap_or(labels.len());
-
-            label.bit = labels.iter().map(|own| own.bit + 1).max().unwrap_or(0);
 
             labels.insert(index, label);
         }
@@ -212,12 +210,24 @@ impl<M: Clone> super::Context<M> {
         Name::member(space, name)
     }
 
-    /// The label `name`, which `by` makes, of the bit `bit`.
-    pub(super) fn label(&self, by: &M, name: &str, bit: u32) -> LabelState<M> {
+    /// An enum of `labels`, which `by` makes.
+    pub(super) fn enum_of(
+        &self,
+        by: &M,
+        labels: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> TypeBody<M> {
+        TypeBody::Enum(
+            labels
+                .into_iter()
+                .map(|label| self.label(by, label.as_ref()))
+                .collect(),
+        )
+    }
+
+    fn label(&self, by: &M, name: &str) -> LabelState<M> {
         LabelState {
             made: self.made(by),
             name: name.to_owned(),
-            bit,
         }
     }
 }

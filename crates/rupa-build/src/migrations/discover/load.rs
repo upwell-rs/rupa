@@ -1,87 +1,22 @@
-//! Reading the files of a directory into [`Artifact`]s.
+//! Reading the migrations of a directory into [`Artifact`]s.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
-use rupa_migrate::{Policy, SchemaEffect, Version, VersionScheme};
+use rupa_migrate::{Version, VersionScheme};
 
 use super::super::Error;
 use super::super::header::{self, Header};
 use super::super::isolation::{self, Layout};
 use super::super::kind::{self, Kind};
 use super::super::render::pascal;
+use super::artifact::{Artifact, Body, Input};
+use super::files::{files, read};
 use super::name::{self, Entry};
 
 const SQL_MARKER: &str = "--";
 const RUST_MARKER: &str = "//!";
 const RUST_ROOT: &str = "mod.rs";
-
-/// One discovered migration: its metadata and how it executes.
-#[derive(Debug)]
-pub(in crate::migrations) struct Artifact {
-    pub(in crate::migrations) version: Version,
-    pub(in crate::migrations) name: String,
-    pub(in crate::migrations) description: String,
-    pub(in crate::migrations) documented: bool,
-    pub(in crate::migrations) policy: Policy,
-    pub(in crate::migrations) schema: SchemaEffect,
-    /// Whether it is a snapshot rather than an incremental.
-    pub(in crate::migrations) snapshot: bool,
-    pub(in crate::migrations) body: Body,
-}
-
-/// How a discovered migration executes.
-#[derive(Debug)]
-pub(in crate::migrations) enum Body {
-    /// A planned script; its inputs are the executed SQL and, when a
-    /// `.down.sql` file pairs with it, the down script. `first_line` is the
-    /// line of the file the executed SQL starts on, after its header.
-    Sql {
-        up: Input,
-        down: Option<Input>,
-        #[cfg_attr(
-            not(feature = "schema"),
-            expect(dead_code, reason = "only schema generation reads the SQL")
-        )]
-        first_line: u32,
-    },
-    /// A compiled module rooted at `module`, whose code is never hashed: a
-    /// planned migration is identified by its plan and a scripted one by its
-    /// metadata. `source` is the root's logical path, shown in reports.
-    /// `kind.down` marks a scripted migration whose impl defines `down`.
-    Rust {
-        module: PathBuf,
-        source: String,
-        kind: Kind,
-    },
-}
-
-/// A logical SQL input path and its hashed contents.
-#[derive(Debug)]
-pub(in crate::migrations) struct Input {
-    pub(in crate::migrations) path: String,
-    pub(in crate::migrations) contents: String,
-}
-
-impl Input {
-    /// Applies the runtime catalog's input rules at build time, so a malformed
-    /// entry fails the build instead of every later `catalog()` call.
-    fn new(path: String, contents: &str, source: &Path) -> Result<Self, Error> {
-        if path.split('/').any(|c| c.contains([':', '\\'])) {
-            return Err(Error::InputPath(path));
-        }
-
-        if contents.replace("\r\n", "\n").contains('\r') {
-            return Err(Error::CarriageReturn(source.to_path_buf()));
-        }
-
-        Ok(Self {
-            path,
-            contents: contents.to_owned(),
-        })
-    }
-}
 
 /// Reads every migration in `dir`, ordered by version with a snapshot after
 /// the incremental of its version. Snapshots are `.snapshot.sql` or
@@ -139,41 +74,6 @@ pub(in crate::migrations) fn discover(
     Ok(artifacts)
 }
 
-pub(in crate::migrations) fn entries(dir: &Path) -> Result<Vec<PathBuf>, Error> {
-    let io = |source| Error::Io {
-        path: dir.to_path_buf(),
-        source,
-    };
-    let mut paths = Vec::new();
-
-    for entry in fs::read_dir(dir).map_err(io)? {
-        let path = entry.map_err(io)?.path();
-        let hidden = path
-            .file_name()
-            .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
-
-        if hidden {
-            continue;
-        }
-
-        if fs::symlink_metadata(&path)
-            .map_err(|source| Error::Io {
-                path: path.clone(),
-                source,
-            })?
-            .is_symlink()
-        {
-            return Err(Error::Symlink(path));
-        }
-
-        paths.push(path);
-    }
-
-    paths.sort();
-
-    Ok(paths)
-}
-
 fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Artifact, Error> {
     let file_name = path
         .file_name()
@@ -188,6 +88,7 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
         Entry::RustFile(_) | Entry::RustDir(_) => rust_kind(&root, file_name, &name)?,
         Entry::Sql(_) | Entry::SqlDown => Kind::default(),
     };
+
     if snapshot && kind.down {
         return Err(Error::SnapshotDown(root));
     }
@@ -197,7 +98,7 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
             let source = read(path)?;
             let split = header::split(&source, SQL_MARKER);
             let up = Input::new(file_name.to_owned(), split.body, path)?;
-            let first_line = first_line(&source, split.body);
+            let first_line = split.first_line;
 
             (
                 split.header(path)?,
@@ -232,6 +133,7 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
     let frontmatter = header.frontmatter.unwrap_or_default();
 
     Ok(Artifact {
+        file: root,
         version,
         name,
         description,
@@ -241,14 +143,6 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
         snapshot,
         body,
     })
-}
-
-/// The line of `source` that `body`, its end, starts on.
-fn first_line(source: &str, body: &str) -> u32 {
-    let header = &source[..source.len() - body.len()];
-    let lines = header.bytes().filter(|&byte| byte == b'\n').count();
-
-    u32::try_from(lines).map_or(u32::MAX, |lines| lines.saturating_add(1))
 }
 
 /// The input of a `.down.sql` file: its body after any comment header,
@@ -355,42 +249,4 @@ fn rust_header(path: &Path, logical: &str, layout: Layout<'_>) -> Result<Header,
     isolation::check(logical, &source, layout)?;
 
     header::split(&source, RUST_MARKER).header(path)
-}
-
-/// Every regular file below `dir`, with its path components relative to `dir`.
-fn files(dir: &Path) -> Result<Vec<(PathBuf, Vec<String>)>, Error> {
-    let mut found = Vec::new();
-    let mut pending = vec![(dir.to_path_buf(), Vec::new())];
-
-    while let Some((current, relative)) = pending.pop() {
-        for path in entries(&current)? {
-            let name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .ok_or_else(|| Error::Utf8(path.clone()))?
-                .to_owned();
-            let mut components = relative.clone();
-
-            components.push(name);
-
-            if path.is_dir() {
-                pending.push((path, components));
-            } else {
-                found.push((path, components));
-            }
-        }
-    }
-
-    found.sort_by(|a, b| a.1.cmp(&b.1));
-
-    Ok(found)
-}
-
-fn read(path: &Path) -> Result<String, Error> {
-    let bytes = fs::read(path).map_err(|source| Error::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
-
-    String::from_utf8(bytes).map_err(|_| Error::Utf8(path.to_path_buf()))
 }

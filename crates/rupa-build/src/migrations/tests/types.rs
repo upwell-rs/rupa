@@ -2,6 +2,7 @@
 
 use super::super::types::generate;
 use super::*;
+use crate::schema::Warning;
 use crate::{Engine, Planned, SchemaError, SchemaOptions};
 
 const NOTES: (&str, &str) = (
@@ -20,10 +21,22 @@ const SNAPSHOT: (&str, &str) = (
 
 /// The types of the migrations of `files` on SQLite, and the warnings.
 fn types(files: &[(&str, &str)], options: SchemaOptions) -> Result<(String, Vec<String>), Error> {
+    let mut warnings = Vec::new();
+    let source = types_into(files, &options, &mut warnings)?;
+
+    Ok((source, warnings.iter().map(Warning::to_string).collect()))
+}
+
+/// The types of the migrations of `files`, whose warnings go to `warnings`.
+fn types_into(
+    files: &[(&str, &str)],
+    options: &SchemaOptions,
+    warnings: &mut Vec<Warning>,
+) -> Result<String, Error> {
     let fixture = Fixture::new(files);
     let artifacts = fixture.discover(VersionScheme::Numbered)?;
 
-    generate(fixture.path(), &artifacts, &options)
+    generate(&artifacts, options, warnings)
 }
 
 fn sqlite() -> SchemaOptions {
@@ -78,14 +91,13 @@ fn a_migration_older_than_a_snapshot_is_not_read() {
 
 #[test]
 fn a_scripted_migration_needs_the_header() {
+    let header = format!("//! rupa: {{ schema: none }}\n{SCRIPT}");
     let (error, message) = refusal(&[NOTES, ("0002_trim.rs", SCRIPT)]);
 
     assert!(
         matches!(error, SchemaError::Scripted { .. }) && message.contains("schema: none"),
         "{message}"
     );
-
-    let header = format!("//! rupa: {{ schema: none }}\n{SCRIPT}");
 
     types(&[NOTES, ("0002_trim.rs", &header)], sqlite()).expect("the header skips it");
 }
@@ -149,5 +161,36 @@ fn the_header_is_no_part_of_the_checksummed_script_and_is_generated() {
             .lines()
             .filter(|line| line.trim() != "}" && !line.is_empty())
             .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_statement_of_a_snapshot_is_refused_with_the_snapshots_path() {
+    let (_, message) = refusal(&[
+        ("0003_notes.sql", "SELECT 1;\n"),
+        ("snapshots/0003_notes.sql", "DROP TABLE missing;\n"),
+    ]);
+
+    assert!(message.contains("snapshots/0003_notes.sql"), "{message}");
+}
+
+#[test]
+fn a_failure_keeps_the_warnings_that_may_tell_why() {
+    let later = ("0003_alter.sql", "ALTER TABLE tags ADD COLUMN name TEXT;\n");
+    let mut warnings = Vec::new();
+
+    types_into(
+        &[NOTES, PLANNED, later],
+        &sqlite().planned(Planned::Ignore),
+        &mut warnings,
+    )
+    .expect_err("there is no table `tags`");
+
+    assert!(
+        matches!(
+            warnings.as_slice(),
+            [Warning::PlannedIgnored { migration }] if migration.ends_with("0002_add_tags.rs")
+        ),
+        "{warnings:?}"
     );
 }

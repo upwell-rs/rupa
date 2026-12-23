@@ -9,7 +9,7 @@ use rupa_core::schema::{ColumnType, ConstraintKind};
 use super::graves::Graves;
 use super::index::IndexState;
 use super::names::{Name, Qualified, Space};
-use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, quote};
+use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, Engine, quote};
 
 /// Which migration made something, and in which epoch.
 #[derive(Debug, Clone)]
@@ -23,9 +23,6 @@ pub(super) struct Made<M> {
 pub(super) struct LabelState<M> {
     pub(super) made: Made<M>,
     pub(super) name: String,
-    /// The bit a set of the enum keeps for the label on PostgreSQL and
-    /// SQLite: the next one when it was added, wherever it was put.
-    pub(super) bit: u32,
 }
 
 /// A table.
@@ -54,6 +51,9 @@ pub(super) struct ColumnState<M> {
     /// adds to them is worked out at the end.
     pub(super) column: DatabaseColumn,
     pub(super) uses: Option<TypeUse>,
+    /// The bits an enum without a name says a set of it, which the column is,
+    /// keeps for its labels.
+    pub(super) bits: Option<Vec<u32>>,
     pub(super) value: Value,
     /// The sequences PostgreSQL made for a `serial` or identity column, which
     /// lie in the schema of its table and go where it goes. That of an
@@ -262,6 +262,25 @@ impl<M> ColumnState<M> {
                 DatabaseColumnType::Unknown
                     | DatabaseColumnType::Known(ColumnType::Text | ColumnType::VarChar(_))
             )
+    }
+
+    /// Whether SQL made the column as `engine` keeps one of the use `used`,
+    /// without saying of which enum it is.
+    pub(super) fn may_be_of(&self, engine: Engine, used: &TypeUse) -> bool {
+        let fits = match (&self.column.ty, used.form) {
+            (DatabaseColumnType::Enum(labels), Form::One)
+            | (DatabaseColumnType::Set(labels), Form::Set) => *labels == used.labels,
+            (DatabaseColumnType::Known(ColumnType::Int | ColumnType::BigInt), Form::Set) => {
+                engine == Engine::Sqlite
+            }
+            (DatabaseColumnType::Unknown, Form::Set) => {
+                engine == Engine::Postgres && self.column.declared == "bit(64)"
+            }
+            (_, Form::One) => engine == Engine::Sqlite && self.is_plain_text(),
+            _ => false,
+        };
+
+        fits && self.origin == Origin::Sql && self.uses.is_none()
     }
 
     pub(super) fn rename(&mut self, to: &str) {
