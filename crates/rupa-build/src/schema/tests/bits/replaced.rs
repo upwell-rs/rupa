@@ -1,7 +1,6 @@
 //! The bits of enums that take a dropped name, or that a snapshot, or another
 //! catalog of the same database, declares too.
 
-use rupa::core::ir::TableRef;
 use rupa_migrate::SchemaEffect;
 use rupa_migrate::schema::TypeKind;
 
@@ -18,16 +17,6 @@ fn watch() -> Plan {
 
 fn drop_status() -> Plan {
     Plan::new().drop_type(TypeRef::named("status"), TypeKind::Enum)
-}
-
-/// Makes `orders` again as a table of `set`, with the rows SQL saves.
-fn made_again(set: &'static CustomType) -> Plan {
-    Plan::new()
-        .sql("CREATE TABLE copied (seen INTEGER NOT NULL)")
-        .sql("INSERT INTO copied SELECT seen FROM orders")
-        .drop_table(TableRef::new("orders"))
-        .create_table(seen("orders", set))
-        .sql("INSERT INTO orders SELECT seen FROM copied")
 }
 
 #[test]
@@ -126,37 +115,4 @@ fn a_bit_two_catalogs_give_different_labels_is_refused() {
         matches!(error, Error::Schema(SchemaError::ContradictedBits { .. })),
         "{error}"
     );
-}
-
-/// SQL saves the rows of a table that is dropped and made again for an enum
-/// with a new first variant, and puts them back.
-#[test]
-fn rows_that_sql_saves_from_a_table_made_again_are_not_read_as_other_variants() {
-    let created = || Plan::new().create_table(seen("orders", &WATCHED_SET));
-    let moved = || made_again(&MOVED_SET);
-    let kept = || made_again(&SAID_SET);
-
-    for error in both(
-        &[planned(first(), created), planned(second(), moved)],
-        Engine::Sqlite,
-    ) {
-        let error = error.expect_err("rows have other bits");
-
-        assert!(
-            matches!(error, Error::Schema(SchemaError::ContradictedBits { .. })),
-            "{error}"
-        );
-    }
-
-    for source in both(
-        &[planned(first(), created), planned(second(), kept)],
-        Engine::Sqlite,
-    ) {
-        let source = source.expect("the enum says the bits of the rows");
-
-        assert!(
-            source.contains("New = 2,") && source.contains("Open = 0,"),
-            "{source}"
-        );
-    }
 }

@@ -123,6 +123,44 @@ fn a_step_changes_the_columns_of_a_table_sqlite_makes_again() {
     }
 }
 
+/// The steps move `orders` away, and SQL alone makes it again and fills it.
+#[test]
+fn a_step_changes_a_table_that_sql_makes_again_between_steps() {
+    let dialect = DialectId::Sqlite;
+    let create = orders(&FIRST).create_table(table("invoices", &FIRST));
+    let remake = Plan::new()
+        .rename_table(TableRef::new("orders"), "orders_old")
+        .sql("CREATE TABLE orders (status TEXT NOT NULL)")
+        .sql("INSERT INTO orders SELECT * FROM orders_old")
+        .drop_table(TableRef::new("orders_old"));
+    let rename = renamed("new", "open");
+    let mut route = Route::of([], dialect);
+    let mut sent = Vec::new();
+
+    for (number, plan) in [("1", create), ("2", remake), ("3", rename)] {
+        let (execution, warned) = route
+            .execution(version(number), Some(&plan), dialect)
+            .expect("the plans render");
+
+        assert_eq!(warned, [], "{number}");
+
+        sent.push(execution);
+    }
+
+    let Some(Execution::Static(scripts)) = sent.pop() else {
+        panic!("the plan is known");
+    };
+
+    for table in ["orders", "invoices"] {
+        let update = format!(r#"UPDATE "{table}" SET "status" = 'open' WHERE "status" = 'new'"#);
+
+        assert!(
+            scripts.iter().any(|sql| sql.contains(&update)),
+            "{scripts:?}"
+        );
+    }
+}
+
 #[test]
 fn a_text_column_that_may_be_of_the_enum_is_warned_of() {
     let plain = "CREATE TABLE sales (status TEXT)";

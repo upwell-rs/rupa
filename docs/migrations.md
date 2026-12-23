@@ -912,10 +912,10 @@ engine, in-memory included.
   with `SchemaError::ContradictedBits` or `SchemaError::UntoldBits`: give the
   variants the discriminants that are stored, which changes no checksum, or
   name your own enum with `EnumOptions::existing`.
-- **Rows that SQL copies** are not followed. Within one migration that runs any
-  SQL, a set that is dropped and made again must keep its bits. Beyond that,
-  such as rows that come back in a later migration or under another name, give
-  the enum the same discriminants as before.
+- **Rows that SQL copies** are not followed. A set that is dropped and made
+  again starts anew, with the bits of the enum the migration names. If SQL
+  copies its rows, in the same or a later migration or under another name, the
+  enum needs the same discriminants as before.
 - **MySQL** keeps a label per position, so the column must list the labels
   in the enum's order. A label with a comma is refused with
   `SchemaError::EnumLabel`.

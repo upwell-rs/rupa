@@ -115,17 +115,13 @@ impl<M: Clone> Context<M> {
     /// bits.
     pub(super) fn hear_bits(&mut self, name: Name<'_>, ty: &CustomType) {
         let epoch = self.epoch;
-        let gone = self.bits_of(name).is_none_or(|own| match own.life {
-            Life::Remade => true,
-            Life::Dropped => !self.is_left(own),
-            Life::Named | Life::Made => false,
-        });
+        let known = self.bits_of(name).map(|own| own.life);
 
         if ty.labels().is_empty() {
             return;
         }
 
-        if gone {
+        if known.is_none_or(|life| life == Life::Remade) {
             self.name_enum(name, ty);
         }
 
@@ -213,12 +209,12 @@ impl<M: Clone> Context<M> {
     /// nothing tells its bits yet.
     pub(super) fn rename_bits(&mut self, name: Name<'_>, to: Name<'_>) {
         let engine = self.engine;
+        let unknown = self.find_type(name).is_none() && self.bits_of(to).is_some();
 
         if is_home(engine, name, to) {
             return;
         }
 
-        let unknown = self.find_type(name).is_none() && self.bits_of(to).is_some();
         let renamed = match self.take_bits(name) {
             Some(own) => Some(EnumBits {
                 ty: to.into(),
@@ -248,7 +244,6 @@ impl<M: Clone> Context<M> {
 
             (engine != Engine::Postgres).then(|| own.bits.clone())
         });
-        let sets = self.sets_let_go(name);
 
         for state in self.columns_mut() {
             let Some(used) = state.uses.as_mut().filter(|used| used.is_of(engine, name)) else {
@@ -264,8 +259,6 @@ impl<M: Clone> Context<M> {
                 state.let_go(bits.as_ref());
             }
         }
-
-        self.remade.extend(sets);
     }
 
     /// Forgets the enums that are gone, so that one that takes the name later

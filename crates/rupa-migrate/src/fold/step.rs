@@ -12,8 +12,6 @@ use crate::{Engine, Operation, Plan};
 impl<M: Clone> Context<M> {
     /// Folds `plan`, the plan of migration `by`.
     pub(crate) fn plan(&mut self, by: &M, plan: &Plan) -> Result<(), FoldError<M>> {
-        self.mixed = !only_steps(plan);
-
         let folded = self.steps(by, plan);
 
         self.end_migration();
@@ -87,8 +85,6 @@ impl<M: Clone> Context<M> {
         let Some(plan) = plan else {
             return self.uncertain();
         };
-
-        self.mixed = !only_steps(plan);
 
         for operation in plan.operations() {
             if !self.begin_step() {

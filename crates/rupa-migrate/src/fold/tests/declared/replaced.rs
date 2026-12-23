@@ -95,6 +95,22 @@ fn an_enum_no_column_is_left_of_starts_anew() {
     );
 }
 
+#[cfg(feature = "schema")]
+#[test]
+fn a_set_made_again_by_steps_alone_starts_anew() {
+    let said = || Plan::new().create_table(watched(&CREATED_BY_APP_SET));
+    let make_again = || again(&MOVED_SET);
+    let later = || Plan::new().sql("SELECT 1");
+
+    for engine in [Engine::Postgres, Engine::Sqlite] {
+        assert_eq!(
+            declared_doubt(engine, &[said, make_again, later]),
+            None,
+            "{engine:?}"
+        );
+    }
+}
+
 /// The enum of a snapshot may say the bits the sets have, but not other ones.
 #[test]
 fn a_snapshot_settles_no_contradiction() {

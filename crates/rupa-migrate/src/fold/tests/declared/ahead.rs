@@ -82,13 +82,6 @@ fn a_type_made_after_its_sets_in_another_order_contradicts_them() {
     );
 }
 
-/// Drops `orders` and makes it again as a set of `set`.
-fn again(set: &'static CustomType) -> Plan {
-    Plan::new()
-        .drop_table(TableRef::new("orders"))
-        .create_table(watched(set))
-}
-
 #[test]
 fn a_table_made_again_in_the_plan_that_drops_it_starts_anew() {
     let said = || Plan::new().create_table(watched(&CREATED_BY_APP_SET));

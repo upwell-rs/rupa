@@ -73,8 +73,6 @@ impl<M: Clone> Context<M> {
                 columns: vec![state],
             }),
         }
-
-        self.keep_bits(table);
     }
 
     /// Keeps the column `def` of the table `at`, which a step restates with

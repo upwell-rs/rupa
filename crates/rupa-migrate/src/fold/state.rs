@@ -28,10 +28,8 @@ pub(crate) struct Context<M> {
     /// The columns steps added to tables no step made.
     pub(super) strays: Vec<Stray<M>>,
     /// The columns of an enum that tables had before this migration dropped or
-    /// renamed them, if it runs SQL.
+    /// renamed them, on SQLite.
     pub(super) remade: Vec<Stray<M>>,
-    /// Whether the migration runs SQL, which may copy rows.
-    pub(super) mixed: bool,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
     /// The uses of enums by columns that the migrations a snapshot covers
@@ -93,7 +91,6 @@ impl<M: Clone> Context<M> {
             types: Vec::new(),
             strays: Vec::new(),
             remade: Vec::new(),
-            mixed: false,
             graves: Graves::new(),
             missed: Vec::new(),
             bits: Vec::new(),

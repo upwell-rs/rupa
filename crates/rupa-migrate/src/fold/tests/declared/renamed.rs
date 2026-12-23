@@ -5,6 +5,11 @@ use super::*;
 /// [`CREATED`] by another name.
 static OTHER_CREATED: CustomType = other(&["open", "done"]);
 
+/// Renames `other` to `status`.
+fn rename() -> Plan {
+    Plan::new().rename_type(OTHER_REF, TypeKind::Enum, "status")
+}
+
 /// Two sets of rows with the same labels, and other bits for them.
 #[test]
 fn a_type_that_takes_a_name_only_columns_used_contradicts_their_sets() {
@@ -13,7 +18,6 @@ fn a_type_that_takes_a_name_only_columns_used_contradicts_their_sets() {
             .create_type(&OTHER)
             .create_table(Table::named("invoices").column(seen(&OTHER_SET)))
     };
-    let rename = || Plan::new().rename_type(OTHER_REF, TypeKind::Enum, "status");
 
     for engine in [Engine::Postgres, Engine::Sqlite] {
         assert_eq!(
@@ -41,7 +45,6 @@ fn a_type_with_an_added_label_contradicts_the_sets_whose_name_it_takes() {
             },
         )
     };
-    let rename = || Plan::new().rename_type(OTHER_REF, TypeKind::Enum, "status");
 
     for engine in [Engine::Postgres, Engine::Sqlite] {
         assert_eq!(
@@ -56,7 +59,6 @@ fn a_type_with_an_added_label_contradicts_the_sets_whose_name_it_takes() {
 /// application does. The sets that were there keep theirs.
 #[test]
 fn a_type_no_one_knows_of_contradicts_the_sets_whose_name_it_takes() {
-    let rename = || Plan::new().rename_type(OTHER_REF, TypeKind::Enum, "status");
     let say = || Plan::new().create_table(typed("invoices", &SAID, &SAID_SET));
     let say_other = || Plan::new().create_table(typed("invoices", &MOVED, &MOVED_SET));
 

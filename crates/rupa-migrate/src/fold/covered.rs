@@ -7,7 +7,7 @@
 
 use super::bits::LabelBits;
 use super::enum_bits::{EnumBits, Life, is_home};
-use super::label_bit::{Kept, Told};
+use super::label_bit::Told;
 use super::names::{self, Name, Qualified, Space};
 use super::parts::{ColumnState, Form, LabelState, Made, Origin, TypeBody, TypeState, TypeUse};
 use super::step::only_steps;
@@ -235,6 +235,8 @@ impl<M: Clone> Context<M> {
     /// Takes the bits of the enums and of the sets from `covered`, the schema
     /// the migrations before a snapshot left, which this one starts from.
     fn adopt_bits(&mut self, covered: &Self) {
+        let engine = self.engine;
+
         for own in &mut self.bits {
             let before = covered.bits_of(own.ty.ty());
 
@@ -275,7 +277,10 @@ impl<M: Clone> Context<M> {
                 let before = covered.held(table.table(), &state.column.name);
 
                 if let Some(used) = state.uses.as_mut().filter(|used| used.form == Form::Set) {
-                    let kept = before.and_then(|before| covered.kept_by(before, Some(used)));
+                    let kept = before.and_then(|before| match &before.uses {
+                        Some(own) if own.is_set_of(engine, used.name()) => Some(own.kept.clone()),
+                        _ => Some(covered.stored_by(before)?.kept(covered.epoch)),
+                    });
 
                     used.kept.extend(kept.unwrap_or_default());
                 } else if let Some(bits) = &mut state.bits {
@@ -295,17 +300,6 @@ impl<M: Clone> Context<M> {
             .filter(|&(schema, name, _)| is_home(engine, Name::table(schema, name), table))
             .flat_map(|(.., columns)| columns)
             .find(|state| names::same(engine, Space::Column, &state.column.name, column))
-    }
-
-    /// The bits that sets of `used` have if they come from the column `before`.
-    /// Those of the enum itself are no others.
-    pub(super) fn kept_by(&self, before: &ColumnState<M>, used: Option<&TypeUse>) -> Option<Kept> {
-        match (&before.uses, used) {
-            (Some(own), Some(used)) if own.is_set_of(self.engine, used.name()) => {
-                Some(own.kept.clone())
-            }
-            _ => Some(self.stored_by(before)?.kept(self.epoch)),
-        }
     }
 
     /// The bits the sets in the column `state` keep, if it holds sets of an

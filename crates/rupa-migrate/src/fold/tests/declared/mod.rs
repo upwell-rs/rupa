@@ -13,8 +13,6 @@ use crate::{BitDoubt, CoveredBody, DeclaredEnum, DeclaredForm, Planned};
 mod ahead;
 mod bits;
 mod columns;
-#[cfg(feature = "schema")]
-mod copied;
 mod renamed;
 mod replaced;
 mod unsure;
@@ -133,6 +131,13 @@ fn watch_created() -> Plan {
     Plan::new().create_table(watched(&CREATED_SET))
 }
 
+/// Drops `orders` and makes it again as a set of `set`.
+fn again(set: &'static CustomType) -> Plan {
+    Plan::new()
+        .drop_table(TableRef::new("orders"))
+        .create_table(watched(set))
+}
+
 /// A set of the enum with the bits [`SAID`] has, and no type.
 fn watch_said() -> Plan {
     Plan::new().create_table(watched(&SAID_SET))
@@ -169,6 +174,13 @@ fn bits(declared: &DeclaredEnum) -> (String, Option<BitDoubt>) {
         .collect();
 
     (labels.join(" "), declared.doubt.clone())
+}
+
+/// The bits of the one enum of `enums`, which `engine` has.
+fn only(engine: Engine, enums: &[DeclaredEnum]) -> (String, Option<BitDoubt>) {
+    assert_eq!(enums.len(), 1, "{engine:?}: {enums:?}");
+
+    bits(&enums[0])
 }
 
 /// The enums `plans` declare on `engine`, starting from `squashed`, if given,
@@ -213,11 +225,7 @@ fn declared(
 
 /// Why the bits of the one enum `plans` declare on `engine` aren't certain.
 fn declared_doubt(engine: Engine, plans: &[fn() -> Plan]) -> Option<BitDoubt> {
-    let enums = declared(engine, plans, None);
-
-    assert_eq!(enums.len(), 1, "{engine:?}: {enums:?}");
-
-    bits(&enums[0]).1
+    only(engine, &declared(engine, plans, None)).1
 }
 
 /// The bits of the one enum `plans` declare, which are the same on every
@@ -226,13 +234,9 @@ fn declared_bits(
     plans: &[fn() -> Plan],
     squashed: Option<fn() -> Plan>,
 ) -> (String, Option<BitDoubt>) {
-    let mut each = Engine::ALL.into_iter().map(|engine| {
-        let enums = declared(engine, plans, squashed);
-
-        assert_eq!(enums.len(), 1, "{engine:?}: {enums:?}");
-
-        bits(&enums[0])
-    });
+    let mut each = Engine::ALL
+        .into_iter()
+        .map(|engine| only(engine, &declared(engine, plans, squashed)));
     let first = each.next().expect("an engine");
 
     assert!(each.all(|other| other == first));
@@ -242,11 +246,10 @@ fn declared_bits(
 
 /// The bits of the one enum a catalog of `migrations` declares on `engine`.
 fn followed_bits(engine: Engine, migrations: &[Planned<Fixture>]) -> (String, Option<BitDoubt>) {
-    let enums = Folder::followed_enums(engine, &catalog(migrations));
-
-    assert_eq!(enums.len(), 1, "{engine:?}: {enums:?}");
-
-    bits(&enums[0])
+    only(
+        engine,
+        &Folder::followed_enums(engine, &catalog(migrations)),
+    )
 }
 
 /// The bits of the one enum `plans` declare on PostgreSQL.
@@ -254,9 +257,8 @@ fn on_postgres(
     plans: &[fn() -> Plan],
     squashed: Option<fn() -> Plan>,
 ) -> (String, Option<BitDoubt>) {
-    let enums = declared(Engine::Postgres, plans, squashed);
-
-    assert_eq!(enums.len(), 1, "{enums:?}");
-
-    bits(&enums[0])
+    only(
+        Engine::Postgres,
+        &declared(Engine::Postgres, plans, squashed),
+    )
 }
