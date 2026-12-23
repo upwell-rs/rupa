@@ -109,6 +109,68 @@ CREATE TEMP SEQUENCE brief;
 CREATE TEMP TABLE reading AS SELECT 1 AS a;
 DROP VIEW fleeting;
 -- next
+CREATE EXTENSION IF NOT EXISTS plpgsql;
+CREATE TYPE address AS (city text, b text);
+CREATE TABLE near (a int, b int, c int, home address);
+CREATE TABLE far (a int, b int, d int);
+CREATE TABLE beyond (c int, e int);
+CREATE VIEW near_distinct AS SELECT DISTINCT ON (a) * FROM near;
+CREATE VIEW near_table AS TABLE near;
+CREATE VIEW near_natural AS SELECT near.a FROM near NATURAL JOIN far;
+CREATE VIEW near_using AS SELECT far.d FROM near JOIN far USING (a, b);
+CREATE VIEW near_listed AS SELECT x.q FROM near AS x (p, q);
+CREATE VIEW near_joined AS SELECT x.c FROM near x JOIN beyond ON beyond.c = x.b;
+CREATE VIEW near_field AS SELECT (near).b FROM near;
+CREATE VIEW near_grouped AS SELECT a AS b FROM near GROUP BY a, near.b;
+CREATE VIEW near_computed AS SELECT a AS b FROM near ORDER BY abs(b);
+CREATE VIEW near_exists AS SELECT e FROM beyond WHERE EXISTS (SELECT FROM near WHERE b = e);
+CREATE VIEW near_nested AS SELECT x.k FROM (SELECT b AS k FROM near) x;
+CREATE VIEW near_with AS WITH x AS (SELECT b FROM near) SELECT 1 AS a FROM x;
+CREATE VIEW stays_ordered AS SELECT a AS b FROM near ORDER BY b;
+CREATE VIEW stays_united AS SELECT a AS b FROM near UNION SELECT a FROM far ORDER BY b;
+CREATE VIEW stays_field AS SELECT (home).b FROM near;
+CREATE VIEW stays_record AS SELECT x.b, near.a FROM near, json_to_recordset('[]') AS x (b int);
+CREATE VIEW stays_listed AS SELECT x.p FROM near AS x (p, q);
+CREATE VIEW stays_natural AS SELECT near.a FROM near NATURAL JOIN beyond;
+CREATE VIEW stays_other AS SELECT near.a AS k, far.* FROM near, far;
+CREATE VIEW stays_whole AS SELECT count(near.*) AS n, count(near) AS m FROM near;
+CREATE VIEW stays_window AS SELECT sum(a) OVER b AS total FROM near WINDOW b AS (PARTITION BY c);
+CREATE VIEW stays_inner AS SELECT near.a FROM near WHERE EXISTS (SELECT b FROM far);
+CREATE FUNCTION arrays(_text, _int4, _address, _near) RETURNS int LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION homes() RETURNS SETOF near.home%TYPE LANGUAGE sql AS 'SELECT home FROM near';
+CREATE AGGREGATE ranked(VARIADIC "any" ORDER BY VARIADIC "any") (SFUNC = ordered_set_transition_multi,
+    STYPE = internal, FINALFUNC = rank_final, FINALFUNC_EXTRA, HYPOTHETICAL);
+CREATE AGGREGATE summed (BASETYPE = int, SFUNC = int4pl, STYPE = int);
+CREATE PROCEDURE sent(int, text) LANGUAGE sql AS 'SELECT 1';
+CREATE PROCEDURE given(int, OUT text) LANGUAGE sql AS 'SELECT ''a''';
+CREATE FUNCTION changed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+CREATE FUNCTION changed(int) RETURNS int LANGUAGE sql AS 'SELECT 1';
+CREATE TRIGGER changed BEFORE UPDATE ON far FOR EACH ROW EXECUTE FUNCTION changed();
+-- next
+ALTER TABLE near DROP COLUMN b CASCADE;
+ALTER PROCEDURE given(int, OUT text) RENAME TO sent;
+ALTER VIEW IF EXISTS missing RENAME TO stays_other;
+ALTER TABLE IF EXISTS missing RENAME TO far;
+ALTER INDEX IF EXISTS missing RENAME TO stays_other;
+ALTER SEQUENCE IF EXISTS missing OWNED BY NONE;
+ALTER FUNCTION changed(int) RENAME TO altered;
+DROP FUNCTION altered(int) CASCADE;
+CREATE TEMP TABLE fleeting (a int);
+CREATE VIEW of_fleeting AS SELECT a FROM fleeting;
+CREATE VIEW near_with AS SELECT 1 AS a;
+CREATE TEMP VIEW near_with AS SELECT 2 AS a;
+DROP VIEW public.near_with;
+-- next
+ALTER TABLE near RENAME COLUMN a TO k;
+ALTER TABLE far DROP COLUMN a CASCADE;
+DROP TYPE address CASCADE;
+-- next
+DROP TABLE near, far, beyond CASCADE;
+DROP FUNCTION changed();
+DROP PROCEDURE sent(int);
+DROP PROCEDURE sent;
+DROP AGGREGATE ranked(VARIADIC "any" ORDER BY VARIADIC "any"), summed(int);
+-- next
 CREATE TABLE tenant.held (a int);
 CREATE VIEW outside AS SELECT a FROM tenant.held;
 CREATE FUNCTION tenant.inside() RETURNS int LANGUAGE sql AS 'SELECT 1';
