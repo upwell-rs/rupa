@@ -1,5 +1,5 @@
-//! Deadlines for the Docker-backed PostgreSQL migration suites. Each suite
-//! runs every case inside one test against one container, so a wait without
+//! Deadlines for the Docker-backed PostgreSQL migration suites. Each test
+//! of a suite runs many cases against one container, so a wait without
 //! a deadline would spend nextest's whole budget and report nothing. Every
 //! statement is bounded on the server, and the suite as a whole by a
 //! [`Watchdog`] that reports what the server is waiting on before it aborts.

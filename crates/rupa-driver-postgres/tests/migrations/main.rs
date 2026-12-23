@@ -1,8 +1,9 @@
 //! Runs the shared migration cases and Postgres-specific migration behaviour
-//! against a real Postgres in Docker: one container, reset between cases.
-//! Every statement and the suite as a whole are bounded
-//! ([`bounds`]), so a session that keeps a lock fails the waiting case
-//! instead of hanging the binary.
+//! against a real Postgres in Docker. The sync and the async contracts are
+//! separate tests, each with its own container, reset between cases, so each
+//! has the whole suite deadline. Every statement and each test as a whole are
+//! bounded ([`bounds`]), so a session that keeps a lock fails the waiting
+//! case instead of hanging the binary.
 
 mod postgres_cases;
 
@@ -119,25 +120,36 @@ fn report_sessions(url: &str) {
     }
 }
 
-#[test]
-fn migrations() {
+/// Runs `cases` against a fresh Postgres container, under a [`Watchdog`]
+/// named `suite`.
+fn with_postgres(suite: &'static str, cases: impl FnOnce(Pg)) {
     let node = Postgres::default()
         .with_tag(rupa_conformance::images::postgres())
         .start()
         .expect("start postgres container");
-    let mut pg = Pg {
+    let pg = Pg {
         url: bounds::postgres_url(
             node.get_host().expect("container host"),
             node.get_host_port_ipv4(5432).expect("container port"),
         ),
     };
     let url = pg.url.clone();
-    let _watchdog = Watchdog::arm("postgres migrations", move || report_sessions(&url));
+    let _watchdog = Watchdog::arm(suite, move || report_sessions(&url));
 
-    sync::run(&mut pg);
+    cases(pg);
+}
 
-    let mut blocked = Blocked(pg);
+#[test]
+fn sync_migrations() {
+    with_postgres("postgres sync migrations", |mut pg| {
+        sync::run(&mut pg);
+        postgres_cases::run(&mut pg);
+    });
+}
 
-    asynchronous::run(&mut blocked);
-    postgres_cases::run(&mut blocked.0);
+#[test]
+fn async_migrations() {
+    with_postgres("postgres async migrations", |pg| {
+        asynchronous::run(&mut Blocked(pg));
+    });
 }

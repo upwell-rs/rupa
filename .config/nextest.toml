@@ -21,8 +21,8 @@ docker = { max-threads = 2 }
 slow-timeout = { period = "60s" }
 
 [[profile.default.overrides]]
-# One test per binary, one container per test. Add new Docker-backed test
-# binaries here, and only here.
+# One container per test. Add new Docker-backed test binaries here, and only
+# here.
 filter = """
 binary_id(/^rupa-driver-mysql::(conformance|migrations|rows|run_time_text)$/)
 | binary_id(/^rupa-driver-(tokio-)?postgres::(conformance|migrations|repository|rls|rows|run_time_text)$/)
