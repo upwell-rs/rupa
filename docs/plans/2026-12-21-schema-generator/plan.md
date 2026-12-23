@@ -1422,3 +1422,7 @@ After T12's third review:
 - An attempt that committed no part doesn't count as unfinished, so its migration may still be corrected and nothing is held back.
 - A down plan and a snapshot with a commit are refused when the catalog is built; a commit that ends no operations does nothing; a plan of only commits is empty.
 - Breaking: `Session` has the new required methods `unfinished` and `commit_part`; `Records`, `Status` and `Step` have new fields; `Operation`, `Status` and `Step` are `#[non_exhaustive]`.
+- `plan` shows the committed parts as done only if the catalog still holds the plan that ran them; a changed one is shown from its first part. `apply` refuses it either way.
+- An attempt that ran without a transaction always blocks, also when its migration has been rewritten in parts since.
+- After a connection lost while a new attempt is being journaled, `ApplyReport::unfinished` may name the attempt before it; `status` names the right one.
+- `Plan` is `#[must_use]`, and the conformance suite's `Target` requires `Sync`, since the run that dies has its own thread.
