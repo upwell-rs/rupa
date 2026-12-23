@@ -21,6 +21,7 @@ mod keys;
 mod keywords;
 mod label_bit;
 mod labels;
+mod marks;
 mod members;
 mod mysql;
 mod names;
@@ -44,11 +45,12 @@ mod unread;
 mod tests;
 
 pub use declared::{
-    CoveredBody, DeclaredColumn, DeclaredEnum, DeclaredForm, DeclaredLabel, UnnamedSet,
+    CoveredBody, DeclaredColumn, DeclaredEnum, DeclaredForm, DeclaredLabel, Followed, UnnamedSet,
 };
 pub use error::{FoldError, FoldErrorKind, PlanSource, SchemaObject};
 pub use folder::Folder;
 pub use label_bit::BitDoubt;
+pub use marks::{DeclaredAttributes, DeclaredItem};
 pub use refusal::SqlStatement;
 #[cfg(feature = "schema")]
 pub use sql::SyntaxError;

@@ -150,6 +150,7 @@ impl<M: Clone> Context<M> {
         let left = self.reader.objects.end();
 
         self.remade.clear();
+        self.marks.end();
 
         if self.mode == Mode::Check {
             self.reader.left.extend(left);

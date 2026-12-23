@@ -117,7 +117,7 @@ fn a_contradiction_the_check_let_through_loses_no_column() {
         Plan::new().create_table(table("orders", &FIRST)),
         Plan::new().drop_type(STATUS, TypeKind::Composite),
     ] {
-        context.follow_body(&(), Some(&plan));
+        context.follow_body(&(), Some(&plan), &[]);
     }
 
     let (sent, _) = route

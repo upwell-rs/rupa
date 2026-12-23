@@ -8,6 +8,7 @@ mod commits;
 mod declared;
 mod enums;
 mod keys;
+mod marks;
 mod objects;
 mod steps;
 mod types;

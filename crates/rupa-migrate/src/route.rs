@@ -44,7 +44,7 @@ impl Route {
     fn follow_bodies<'e>(&mut self, entries: impl IntoIterator<Item = &'e CatalogEntry>) {
         if let Some(context) = &mut self.0 {
             for entry in entries {
-                context.follow_body(&(), entry.plan.as_ref());
+                context.follow_body(&(), entry.plan.as_ref(), &[]);
             }
 
             context.unknown.clear();
@@ -242,7 +242,7 @@ impl<M> Catalog<'_, M> {
         Route(empty.map(|empty| {
             empty
                 .covered_by(snapshot, self.incrementals(), |_| ())
-                .replaced_by(plan)
+                .replaced_by(plan, &[])
         }))
     }
 }

@@ -122,6 +122,10 @@ macro_rules! migration_catalog {
             fn schema_effect(&self) -> $crate::SchemaEffect {
                 match self { $( Self::$variant(value) => $crate::MigrationInfo::schema_effect(value), )+ }
             }
+
+            fn entity_attributes(&self) -> &'static [$crate::EntityAttributes] {
+                match self { $( Self::$variant(value) => $crate::MigrationInfo::entity_attributes(value), )+ }
+            }
         }
 
         $crate::__sync_catalog!($name, $error, $($variant($ty)),+);

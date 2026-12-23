@@ -4,8 +4,8 @@
 use std::borrow::Cow;
 
 use rupa_migrate::{
-    CoveredBody, DatabaseSchema, DeclaredEnum, Engine, FoldError, Folder, MigrationKind, Operation,
-    Plan, UnnamedSet, Version,
+    CoveredBody, DatabaseSchema, DeclaredAttributes, DeclaredEnum, Engine, EntityAttributes,
+    FoldError, Folder, MigrationKind, Operation, Plan, UnnamedSet, Version,
 };
 
 use super::warning::Warning;
@@ -32,8 +32,8 @@ impl Migration<'_> {
 pub(crate) enum Body<'a> {
     /// A SQL file's script, which starts on `first_line` of it.
     Script { first_line: u32, sql: &'a str },
-    /// The plan of a migration of a catalog.
-    Plan(&'a Plan),
+    /// The plan of a migration, and what it says of the generated code.
+    Plan(&'a Plan, &'a [EntityAttributes]),
     /// A scripted migration's code.
     Scripted,
     /// A planned Rust migration of the crate that generates.
@@ -44,7 +44,7 @@ pub(crate) enum Body<'a> {
 
 impl Body<'_> {
     const fn is_readable(self) -> bool {
-        matches!(self, Self::Script { .. } | Self::Plan(_))
+        matches!(self, Self::Script { .. } | Self::Plan(..))
     }
 }
 
@@ -54,6 +54,7 @@ pub(crate) struct Folded {
     pub(crate) schema: DatabaseSchema,
     pub(crate) enums: Vec<DeclaredEnum>,
     pub(crate) unnamed_sets: Vec<UnnamedSet>,
+    pub(crate) attributes: Vec<DeclaredAttributes>,
 }
 
 /// The schema of `engine` the `history` leaves behind, `planned` deciding
@@ -94,6 +95,7 @@ pub(crate) fn fold(
     Ok(Folded {
         enums: reader.folder.declared_enums(),
         unnamed_sets: reader.folder.unnamed_sets(),
+        attributes: reader.folder.declared_attributes(),
         schema: reader.folder.finish(),
     })
 }
@@ -102,7 +104,7 @@ pub(crate) fn fold(
 /// folded, covers what it doesn't tell of enums.
 fn cover(folder: &mut Folder, base: &Migration<'_>, history: &[Migration<'_>]) {
     let snapshot = match base.body {
-        Body::Plan(plan) => Some(plan),
+        Body::Plan(plan, _) => Some(plan),
         _ => None,
     };
     let covered = history
@@ -111,7 +113,7 @@ fn cover(folder: &mut Folder, base: &Migration<'_>, history: &[Migration<'_>]) {
         .filter_map(|migration| {
             let body = match migration.body {
                 Body::Script { sql, .. } => CoveredBody::Script(sql),
-                Body::Plan(plan) => CoveredBody::Plan(plan),
+                Body::Plan(plan, attributes) => CoveredBody::Plan(plan, attributes),
                 Body::Scripted | Body::PlannedRust => CoveredBody::Unread,
                 Body::Skipped => return None,
             };
@@ -164,10 +166,10 @@ impl Reader<'_> {
                 .folder
                 .script(name, first_line, sql)
                 .map_err(|error| SchemaError::Script(boxed(error))),
-            Body::Plan(plan) => {
+            Body::Plan(plan, attributes) => {
                 self.check_natives(name, plan)?;
                 self.folder
-                    .plan(name, plan)
+                    .plan_with(name, plan, attributes)
                     .map_err(|error| SchemaError::Catalog(boxed(error)))
             }
             Body::Scripted => Err(SchemaError::Scripted {

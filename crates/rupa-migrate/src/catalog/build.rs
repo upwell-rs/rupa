@@ -50,6 +50,7 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
                 plan: migration.planned(),
                 reversal: migration.reversal(),
                 schema_effect: migration.schema_effect(),
+                entity_attributes: migration.entity_attributes(),
                 covers: Vec::new(),
                 index,
             });

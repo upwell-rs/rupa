@@ -87,7 +87,7 @@ impl CatalogMigrations<'_> {
 fn migration(entry: &CatalogEntry) -> Migration<'_> {
     let body = match &entry.plan {
         _ if entry.schema_effect == SchemaEffect::None => Body::Skipped,
-        Some(plan) => Body::Plan(plan),
+        Some(plan) => Body::Plan(plan, entry.entity_attributes),
         None => Body::Scripted,
     };
 

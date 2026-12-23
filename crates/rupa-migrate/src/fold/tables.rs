@@ -67,6 +67,7 @@ impl<M: Clone> super::Context<M> {
         }
 
         self.forget_strays(name);
+        self.marks.forget(self.engine, name);
         self.forget_aside(name);
         self.unbury(Scope::Database, name);
         self.tables.push(TableState {
@@ -137,6 +138,7 @@ impl<M: Clone> super::Context<M> {
         let found = self.table(table)?;
 
         self.drop_triggers(by, table);
+        self.marks.drop(self.engine, table);
 
         let Some(at) = found else {
             self.forget_strays(table);
@@ -194,6 +196,7 @@ impl<M: Clone> super::Context<M> {
 
         self.keep_enums(table);
         self.rename_strays(table, renamed);
+        self.marks.rename(engine, table, renamed);
         self.reader.renamed(engine, self.mode, table, renamed);
 
         for ForeignKeyState { key, .. } in self.tables.iter_mut().flat_map(|t| &mut t.foreign_keys)
@@ -209,6 +212,7 @@ impl<M: Clone> super::Context<M> {
                 self.tables.remove(other);
             }
 
+            self.replace_marks(renamed);
             self.bury(Scope::Database, renamed, None);
 
             return Ok(());
@@ -237,6 +241,8 @@ impl<M: Clone> super::Context<M> {
         if let Some(at) = self.find_table(renamed) {
             self.take_enums(at);
         }
+
+        self.replace_marks(renamed);
 
         Ok(())
     }

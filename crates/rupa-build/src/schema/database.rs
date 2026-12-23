@@ -69,8 +69,8 @@ impl DatabaseMigrations {
     /// else the next one when its label was added. If the plans don't tell a
     /// bit, or contradict each other, generating fails.
     pub fn attributes_from<M: MigrationInfo>(mut self, catalog: &Catalog<'_, M>) -> Self {
-        let enums = Folder::followed_enums(self.schema.engine, catalog);
-        let warnings = self.declared.apply(enums, &mut self.schema);
+        let followed = Folder::followed(self.schema.engine, catalog);
+        let warnings = self.declared.apply(followed.enums, &mut self.schema);
 
         self.warnings.extend(warnings);
 

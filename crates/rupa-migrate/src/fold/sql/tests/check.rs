@@ -53,7 +53,7 @@ pub(super) fn check_on(
 
     for (index, plan) in plans.iter().enumerate() {
         context
-            .plan(&(index + 1), plan)
+            .plan(&(index + 1), plan, &[])
             .map_err(|error| *error.kind)?;
     }
 

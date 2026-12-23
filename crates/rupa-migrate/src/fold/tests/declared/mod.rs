@@ -199,7 +199,7 @@ fn declared(
         .map(|(version, plan)| up(version, *plan, None))
         .chain(squashed.map(|plan| snapshot(last, plan)))
         .collect();
-    let followed = Folder::followed_enums(engine, &catalog(&migrations));
+    let followed = Folder::followed(engine, &catalog(&migrations)).enums;
     let built: Vec<Plan> = plans.iter().map(|plan| plan()).collect();
     let mut folder = Folder::new(engine);
 
@@ -210,7 +210,7 @@ fn declared(
                 Some(&plan),
                 versions
                     .into_iter()
-                    .zip(built.iter().map(CoveredBody::Plan)),
+                    .zip(built.iter().map(|plan| CoveredBody::Plan(plan, &[]))),
             );
         }
         None => built
@@ -248,7 +248,7 @@ fn declared_bits(
 fn followed_bits(engine: Engine, migrations: &[Planned<Fixture>]) -> (String, Option<BitDoubt>) {
     only(
         engine,
-        &Folder::followed_enums(engine, &catalog(migrations)),
+        &Folder::followed(engine, &catalog(migrations)).enums,
     )
 }
 

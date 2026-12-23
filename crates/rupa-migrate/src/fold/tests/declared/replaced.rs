@@ -173,7 +173,7 @@ fn a_set_of_an_enum_without_a_name_keeps_its_bits_over_a_snapshot() {
         let mut folder = Folder::new(Engine::Sqlite);
 
         folder.plan("1", &snapshot).expect("the snapshot folds");
-        folder.cover(Some(&snapshot), [("1", CoveredBody::Plan(&covered))]);
+        folder.cover(Some(&snapshot), [("1", CoveredBody::Plan(&covered, &[]))]);
 
         let sets = folder.unnamed_sets();
 

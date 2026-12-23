@@ -7,21 +7,36 @@ use super::names::{Name, Qualified};
 use super::refusal::Refusal;
 use super::types::Drops;
 use super::{Context, FoldError, FoldErrorKind, Mode};
-use crate::{Engine, Operation, Plan};
+use crate::{Engine, EntityAttributes, Operation, Plan};
 
 impl<M: Clone> Context<M> {
     /// Folds `plan`, the plan of migration `by`. Each of its transactions is
-    /// read as a migration of its own.
-    pub(crate) fn plan(&mut self, by: &M, plan: &Plan) -> Result<(), FoldError<M>> {
-        let folded = self.steps(by, plan);
+    /// read as a migration of its own. `attributes` is what it says of the
+    /// generated code.
+    pub(crate) fn plan(
+        &mut self,
+        by: &M,
+        plan: &Plan,
+        attributes: &[EntityAttributes],
+    ) -> Result<(), FoldError<M>> {
+        let folded = self.steps(by, plan, attributes);
 
         self.end_migration();
 
         folded
     }
 
-    fn steps(&mut self, by: &M, plan: &Plan) -> Result<(), FoldError<M>> {
-        for (index, operation) in plan.operations().iter().enumerate() {
+    fn steps(
+        &mut self,
+        by: &M,
+        plan: &Plan,
+        attributes: &[EntityAttributes],
+    ) -> Result<(), FoldError<M>> {
+        let operations = plan.operations();
+
+        for (index, operation) in operations.iter().enumerate() {
+            self.marked(by, attributes, |after| after == index)?;
+
             if *operation != Operation::Commit && !self.begin_step() {
                 continue;
             }
@@ -41,6 +56,25 @@ impl<M: Clone> Context<M> {
                 step: Some(index + 1),
                 statement: refusal.statement,
                 kind: refusal.kind,
+            })?;
+        }
+
+        self.marked(by, attributes, |after| after >= operations.len())
+    }
+
+    /// Takes those of `attributes` whose place in the plan `here` picks.
+    fn marked(
+        &mut self,
+        by: &M,
+        attributes: &[EntityAttributes],
+        here: impl Fn(usize) -> bool,
+    ) -> Result<(), FoldError<M>> {
+        for given in attributes.iter().filter(|given| here(given.after)) {
+            self.mark(given).map_err(|kind| FoldError {
+                migration: by.clone(),
+                step: None,
+                statement: None,
+                kind: kind.into(),
             })?;
         }
 
@@ -84,15 +118,25 @@ impl<M: Clone> Context<M> {
 
     /// Takes a body of migration `by`, which ran: the steps of `plan` it can
     /// read. Any other, and an imperative body, which has no plan, may have
-    /// changed whatever is known.
-    pub(crate) fn follow_body(&mut self, by: &M, plan: Option<&Plan>) {
+    /// changed whatever is known. `attributes` is what the migration says of
+    /// the generated code.
+    pub(crate) fn follow_body(
+        &mut self,
+        by: &M,
+        plan: Option<&Plan>,
+        attributes: &[EntityAttributes],
+    ) {
         self.followed = true;
 
         let Some(plan) = plan else {
             return self.uncertain();
         };
 
-        for operation in plan.operations() {
+        let operations = plan.operations();
+
+        for (index, operation) in operations.iter().enumerate() {
+            self.follow_marks(attributes, |after| after == index);
+
             if *operation != Operation::Commit && !self.begin_step() {
                 continue;
             }
@@ -104,14 +148,23 @@ impl<M: Clone> Context<M> {
             }
         }
 
+        self.follow_marks(attributes, |after| after >= operations.len());
         self.end_migration();
+    }
+
+    /// Takes those of `attributes` whose place in a plan that ran `here`
+    /// picks. One of a table or column that is gone has nothing to say.
+    fn follow_marks(&mut self, attributes: &[EntityAttributes], here: impl Fn(usize) -> bool) {
+        for given in attributes.iter().filter(|given| here(given.after)) {
+            let _ = self.mark(given);
+        }
     }
 
     /// Whether a fold of `plan`, the plan of `by`, knows all it does.
     pub(super) fn tells_all(&self, by: &M, plan: &Plan) -> bool {
         let mut alone = self.beside(Mode::Check);
 
-        only_steps(plan) || (alone.plan(by, plan).is_ok() && alone.epoch == 0)
+        only_steps(plan) || (alone.plan(by, plan, &[]).is_ok() && alone.epoch == 0)
     }
 
     /// Folds one schema step. Steps on composite types change nothing

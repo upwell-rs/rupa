@@ -72,12 +72,16 @@ impl<M: Clone> super::Context<M> {
 
         let Some(at) = self.table(table)? else {
             self.drop_stray_column(table, column);
+            self.marks.drop_member(self.engine, table, column);
 
             return Ok(());
         };
         let position = self.column(at, column)?;
         let engine = self.engine;
         let mysql = engine == Engine::MySql;
+
+        self.marks.drop_member(engine, table, column);
+
         let state = &mut self.tables[at];
         let same = |name: &str| names::same(engine, Space::Column, name, column);
         let names_it = |columns: &[String]| columns.iter().any(|c| same(c));
@@ -174,6 +178,7 @@ impl<M: Clone> super::Context<M> {
 
         let Some(at) = self.table(table)? else {
             self.rename_stray_column(table, from, to);
+            self.marks.rename_member(self.engine, table, from, to);
 
             return Ok(());
         };
@@ -197,6 +202,7 @@ impl<M: Clone> super::Context<M> {
         )?;
 
         self.reader.renamed_column(table, from, to);
+        self.marks.rename_member(engine, table, from, to);
 
         for state in &mut self.tables {
             let own = state.name().is(engine, table);

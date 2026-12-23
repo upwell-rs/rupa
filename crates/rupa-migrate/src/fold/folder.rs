@@ -5,7 +5,7 @@ use std::sync::Arc;
 #[cfg(feature = "schema")]
 use super::sql::Extent;
 use super::{Context, FoldError, Mode};
-use crate::{DatabaseSchema, Engine, Plan};
+use crate::{DatabaseSchema, Engine, EntityAttributes, Plan};
 
 /// Folds plans, in the order they run, into the schema they leave behind
 /// on an engine, as `read_schema` would report it there. Each plan is
@@ -44,10 +44,22 @@ impl Folder {
     /// The step that can't follow the plans before it, with why. The schema
     /// keeps the steps before it.
     pub fn plan(&mut self, source: &str, plan: &Plan) -> Result<(), FoldError> {
+        self.plan_with(source, plan, &[])
+    }
+
+    /// Folds `plan` as [`plan`](Self::plan) does, with what its migration says
+    /// of the generated code.
+    #[doc(hidden)]
+    pub fn plan_with(
+        &mut self,
+        source: &str,
+        plan: &Plan,
+        attributes: &[EntityAttributes],
+    ) -> Result<(), FoldError> {
         let by: Arc<str> = Arc::from(source);
 
         self.context
-            .plan(&by, plan)
+            .plan(&by, plan, attributes)
             .map_err(|error| error.map(|by| by.to_string()))
     }
 
