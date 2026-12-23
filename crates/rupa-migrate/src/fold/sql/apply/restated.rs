@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use super::columns::apply_edit;
 use crate::fold::names::{self, Name, Space};
-use crate::fold::parts::{ColumnState, Origin, TypeUse};
+use crate::fold::parts::{ColumnState, Origin};
 use crate::fold::sql::change::ColumnEdit;
 use crate::fold::sql::whole::{ColumnChange, ColumnPlace};
 use crate::fold::{Context, FoldErrorKind};
@@ -149,7 +149,7 @@ impl<M: Clone> Context<M> {
         };
         let own = &mut self.tables[at].columns[column];
 
-        *own = succeeding(own, state);
+        succeed(own, state);
 
         Ok(())
     }
@@ -185,12 +185,18 @@ impl<M: Clone> Context<M> {
             let engine = self.engine;
             let state = self.sql_column(by, column)?;
             let own = self.stray_columns(table).and_then(|columns| {
-                columns
-                    .iter()
-                    .find(|own| names::same(engine, Space::Column, &own.column.name, &column.name))
+                let at = columns.iter().position(|own| {
+                    names::same(engine, Space::Column, &own.column.name, &column.name)
+                })?;
+
+                Some(columns.remove(at))
             });
             let state = match own {
-                Some(own) => succeeding(own, state),
+                Some(mut own) => {
+                    succeed(&mut own, state);
+
+                    own
+                }
                 None => state,
             };
 
@@ -241,8 +247,10 @@ impl<M: Clone> Context<M> {
         let mut indexes = std::mem::take(&mut self.tables[at].indexes);
 
         for part in indexes.iter_mut().flat_map(|own| &mut own.index.parts) {
-            if matches!(part, DatabaseIndexPart::Prefix { .. }) {
-                *part = self.shortened(at, part.clone());
+            if let DatabaseIndexPart::Prefix { column, length } = part
+                && self.is_whole(at, column, *length)
+            {
+                *part = DatabaseIndexPart::Column(std::mem::take(column));
             }
         }
 
@@ -252,59 +260,52 @@ impl<M: Clone> Context<M> {
     /// `part` of an index of the table `at` as the server keeps it: the whole
     /// column where its prefix is as long as that, or it has none.
     pub(super) fn shortened(&self, at: usize, part: DatabaseIndexPart) -> DatabaseIndexPart {
-        let DatabaseIndexPart::Prefix { column, length } = part else {
-            return part;
-        };
-        let whole = self.find_column(at, &column).is_some_and(|own| {
+        match part {
+            DatabaseIndexPart::Prefix { column, length } if self.is_whole(at, &column, length) => {
+                DatabaseIndexPart::Column(column)
+            }
+            part => part,
+        }
+    }
+
+    /// Whether a prefix of `length` of the column `column` of the table `at`
+    /// is the whole of it.
+    fn is_whole(&self, at: usize, column: &str, length: u32) -> bool {
+        self.find_column(at, column).is_some_and(|own| {
             let declared = &self.tables[at].columns[own].column.declared;
 
             match characters(declared) {
                 Some(characters) => length >= characters,
                 None => !LONG.contains(&declared.as_str()),
             }
-        });
-
-        if whole {
-            DatabaseIndexPart::Column(column)
-        } else {
-            DatabaseIndexPart::Prefix { column, length }
-        }
+        })
     }
 }
 
-/// What the column `own` is once SQL restates it as `new`. It is still of its
-/// enum if it lists some of the same labels in the same way, as after a label
-/// is added to it.
-fn succeeding<M: Clone>(own: &ColumnState<M>, new: ColumnState<M>) -> ColumnState<M> {
-    let labels = match (&own.column.ty, &new.column.ty) {
+/// Makes the column `own` what it is once SQL restates it as `new`. It keeps
+/// who made it and its docs, and is still of its enum if it lists some of the
+/// same labels in the same way, as after a label is added to it.
+fn succeed<M>(own: &mut ColumnState<M>, new: ColumnState<M>) {
+    match (&own.column.ty, &new.column.ty) {
         (DatabaseColumnType::Enum(before), DatabaseColumnType::Enum(after))
         | (DatabaseColumnType::Set(before), DatabaseColumnType::Set(after))
             if after.iter().any(|label| before.contains(label)) =>
         {
-            Some(after.clone())
+            if let Some(used) = &mut own.uses {
+                used.labels.clone_from(after);
+            }
         }
-        _ => None,
-    };
-    let origin = if labels.is_some() {
-        own.origin
-    } else {
-        Origin::Sql
-    };
-
-    ColumnState {
-        made: own.made.clone(),
-        origin,
-        uses: labels.zip(own.uses.as_ref()).map(|(labels, used)| TypeUse {
-            labels,
-            ..used.clone()
-        }),
-        column: DatabaseColumn {
-            docs: own.column.docs.clone(),
-            ..new.column
-        },
-        value: new.value,
-        sequences: Vec::new(),
+        _ => {
+            own.origin = Origin::Sql;
+            own.uses = None;
+        }
     }
+
+    let docs = own.column.docs.take();
+
+    own.column = DatabaseColumn { docs, ..new.column };
+    own.value = new.value;
+    own.sequences = Vec::new();
 }
 
 /// The names `changes` gives columns, each with the one before it. A column

@@ -114,7 +114,7 @@ impl<M: Clone> super::Context<M> {
             }
             Engine::Sqlite => None,
         };
-        let name = key.name.clone().or_else(generated);
+        let name = key.name.or_else(generated);
 
         if self.engine == Engine::MySql {
             self.implicit_index(by, at, &key.columns, None);

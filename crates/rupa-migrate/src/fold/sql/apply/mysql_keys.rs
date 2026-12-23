@@ -299,7 +299,7 @@ impl<M: Clone> Context<M> {
         self.forget_index(scope, member);
         self.unbury(scope, member);
         index.made = self.named(by, at, NamedBy::of(key.name.as_deref()));
-        index.index.name.clone_from(&name);
+        index.index.name = name;
         self.tables[at].indexes.push(index);
 
         Ok(())

@@ -157,31 +157,47 @@ impl<M: Clone> super::Context<M> {
     /// Drops the indexes MySQL made for foreign keys of the table `at` that
     /// another key or index now serves.
     pub(super) fn retire_implicit(&mut self, at: usize) {
-        let keys: Vec<Vec<String>> = self
+        let keys: Vec<_> = self
             .key_columns(at)
             .into_iter()
             .filter(|(_, implicit)| !implicit)
-            .map(|(key, _)| key.into_iter().map(str::to_owned).collect())
+            .map(|(key, _)| key)
             .collect();
-        let keys: Vec<Vec<&str>> = keys.iter().map(|key| borrowed(key)).collect();
+        let served = self.served_implicit(at, &keys);
 
-        self.retire_for(at, &keys);
+        self.retire(at, &served);
     }
 
     /// Drops the indexes MySQL made for foreign keys of the table `at` that
     /// one of `keys`, each the columns of an index, serves.
     pub(super) fn retire_for(&mut self, at: usize, keys: &[Vec<&str>]) {
-        let mut indexes = std::mem::take(&mut self.tables[at].indexes);
+        let served = self.served_implicit(at, keys);
 
-        indexes.retain(|index| {
-            let served = index
-                .columns()
-                .filter(|_| index.source.is_implicit())
-                .is_some_and(|columns| keys.iter().any(|key| self.starts(key, &columns)));
+        self.retire(at, &served);
+    }
 
-            !served
-        });
-        self.tables[at].indexes = indexes;
+    /// For each index of the table `at`, whether MySQL made it for a foreign
+    /// key and one of `keys` serves it.
+    fn served_implicit(&self, at: usize, keys: &[Vec<&str>]) -> Vec<bool> {
+        self.tables[at]
+            .indexes
+            .iter()
+            .map(|index| {
+                index
+                    .columns()
+                    .filter(|_| index.source.is_implicit())
+                    .is_some_and(|columns| keys.iter().any(|key| self.starts(key, &columns)))
+            })
+            .collect()
+    }
+
+    /// Drops the indexes of the table `at` that `served` marks.
+    fn retire(&mut self, at: usize, served: &[bool]) {
+        let mut served = served.iter();
+
+        self.tables[at]
+            .indexes
+            .retain(|_| !served.next().is_some_and(|&served| served));
     }
 
     /// The columns each key and index of the table `at` starts with that a
