@@ -243,12 +243,12 @@ macro_rules! all_cases {
                 case_raw_queries_cannot_escape_the_runner,
                 case_schema_operations_cannot_touch_reserved_tables,
                 case_catalog_shadows_do_not_reach_runner_checks,
-                case_the_journal_runs_no_planted_operator,
                 case_renaming_into_reserved_names_cannot_commit,
                 case_quoted_semicolons_and_routine_bodies_stay_in_their_statement,
                 case_a_script_after_legacy_strings_is_refused,
                 case_a_statement_after_legacy_strings_in_one_script_is_refused,
             ],
+            planted: [case_the_journal_runs_no_planted_operator],
             nontransactional: [
                 case_policies_apply_in_catalog_order_once,
                 case_failed_body_keeps_effects_and_blocks_replay,

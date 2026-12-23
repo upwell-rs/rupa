@@ -1,12 +1,4 @@
-//! The suite through a type-erased [`Database`]: every driver's pool,
-//! boxed executors and boxed (owned) transactions.
-//!
-//! [`run_database`] runs the executor and transaction suites on one checked-out
-//! connection ([`BoxExecutor`]), then the cases below, which use the
-//! pool itself: owned transactions, repositories over the pool, and
-//! connection reuse after a dropped transaction.
-
-mod enums;
+//! The pool cases, their harness and the DDL script runner.
 
 use std::sync::Arc;
 
@@ -19,7 +11,7 @@ use rupa::prelude::*;
 use rupa::sql::script::{Backslash, Grammar, Script};
 use rupa::{Database, SecurityContext, TxOptions};
 
-use self::enums::db_repository_takes_enums;
+use super::enums::db_repository_takes_enums;
 use crate::{Harness, NewNote, Note};
 
 /// Runs a DDL script statement by statement through `e`, split by

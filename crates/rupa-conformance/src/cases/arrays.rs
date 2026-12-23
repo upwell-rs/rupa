@@ -13,7 +13,7 @@ use super::enum_operators::statement;
 use super::enums::seed_rows;
 use super::statics::run;
 use super::*;
-use crate::array_fixture::{Badged, Bag, StrictTagged, Tagged, badged, tagged};
+use crate::array_fixture::{Badged, Bag, StrictTagged, Tagged, badged, tagged, tags};
 use crate::composite_fixture::Point;
 use crate::enum_fixture::Status;
 
@@ -85,11 +85,6 @@ async fn tagged_ids<E: Executor>(e: &E, condition: Expr<bool, Tagged>) -> Vec<i6
         .execute(e)
         .await
         .expect("an array filters")
-}
-
-/// `tags` as owned strings.
-fn tags(tags: &[&str]) -> Vec<String> {
-    tags.iter().map(|tag| (*tag).to_owned()).collect()
 }
 
 /// An array of every element type round trips, full and empty, and a
@@ -318,6 +313,9 @@ pub async fn case_an_array_a_vec_cannot_hold_is_a_typed_error<E: Executor>(e: &E
         .await
         .expect("an array without NULL decodes");
     let holes = result_error(get::<StrictTagged>(&1).execute(e).await);
+    let ResultError::Decode(holes) = holes else {
+        panic!("expected a decode error, got {holes}");
+    };
 
     statement(
         e,
@@ -328,10 +326,6 @@ pub async fn case_an_array_a_vec_cannot_hold_is_a_typed_error<E: Executor>(e: &E
     let square = result_error(get::<StrictTagged>(&3).execute(e).await);
 
     assert_eq!(empty.and_then(|row| row.scores), Some(Vec::new()));
-
-    let ResultError::Decode(holes) = holes else {
-        panic!("expected a decode error, got {holes}");
-    };
 
     assert!(
         matches!(holes.reason(), DecodeReason::NullElement { index: 1 }),

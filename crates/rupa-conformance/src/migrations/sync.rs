@@ -100,8 +100,12 @@ mod part_faults;
 /// Migrations that commit between their operations.
 #[path = "cases/parts.rs"]
 mod parts;
+/// PostgreSQL operators planted on the search path, which rupa must never call.
+#[path = "cases/planted.rs"]
+mod planted;
 #[path = "cases/portable_enums.rs"]
 mod portable_enums;
+/// Reading the schema of a live database, and what a read leaves out.
 #[path = "cases/read_schema.rs"]
 mod read_schema;
 #[path = "cases/recovery.rs"]

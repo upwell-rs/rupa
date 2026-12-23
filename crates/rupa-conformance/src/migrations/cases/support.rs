@@ -9,25 +9,6 @@ use super::{Connection, Harness, Session, catalog};
 use crate::migrations::fixture::{
     Account, Body, NewAccount, Plans, planned_with, reversible, snapshot, with_policy,
 };
-use crate::planted::{Operands, PLANTED_CALLS};
-
-/// The types rupa's PostgreSQL catalog queries use, each pair of which gets
-/// a planted operator in `public`: it is on the search path, and a reset
-/// drops it.
-const CATALOG_OPERANDS: Operands<'static> = Operands(&[
-    "oid",
-    "regclass",
-    "name",
-    "text",
-    "\"char\"",
-    "int2",
-    "int4",
-    "int8",
-    "int2[]",
-    "bool",
-    "bytea",
-    "timestamptz",
-]);
 
 /// Permission to run late artifacts.
 pub(super) const ALLOW_LATE: ApplyOptions = ApplyOptions::new().order(Order::AllowLate);
@@ -255,28 +236,4 @@ pub(super) fn mysql_checks<H: Harness>(h: &H, table: &str) -> i64 {
     h.count(&format!(
         "SELECT count(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND table_name = '{table}' AND constraint_type = 'CHECK'"
     ))
-}
-
-/// A statement that compares `oid` with `regclass` by a bare `=`, which
-/// takes a planted operator.
-pub(super) const CATALOG_PROBE: &str = "DO $$ BEGIN PERFORM 0::oid = 0::regclass; END $$;";
-
-/// Plants operators on the PostgreSQL search path that record their calls.
-pub(super) fn plant_operators<H: Harness>(h: &H) {
-    h.execute(&CATALOG_OPERANDS.plant());
-}
-
-/// How often a planted operator was called.
-pub(super) fn planted_calls<H: Harness>(h: &H) -> i64 {
-    h.count(PLANTED_CALLS)
-}
-
-/// Asserts that no planted operator was called, and that running `probe`,
-/// a statement that compares with a bare operator, records a call.
-pub(super) fn assert_no_planted_operator_ran<H: Harness>(h: &H, probe: &str) {
-    assert_eq!(planted_calls(h), 0, "a planted operator ran");
-
-    h.execute(probe);
-
-    assert!(planted_calls(h) > 0, "the planted operators run when used");
 }

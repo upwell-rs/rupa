@@ -1,0 +1,79 @@
+DROP DATABASE IF EXISTS conformance;
+CREATE DATABASE conformance CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+CREATE TABLE conformance.items (
+    id      BIGINT PRIMARY KEY,
+    name    VARCHAR(255) NOT NULL,
+    label   VARCHAR(255),
+    qty     INT NOT NULL,
+    active  BOOLEAN NOT NULL,
+    created DATETIME(6) NOT NULL,
+    meta    JSON NOT NULL,
+    extra   JSON
+);
+CREATE TABLE conformance.notes (
+    id      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    title   VARCHAR(255) NOT NULL,
+    body    TEXT,
+    pinned  BOOLEAN NOT NULL
+);
+CREATE TABLE conformance.reviews (
+    id      BIGINT PRIMARY KEY,
+    item_id BIGINT NOT NULL,
+    stars   INT NOT NULL,
+    comment TEXT
+);
+CREATE TABLE conformance.tokens (
+    id      BIGINT PRIMARY KEY,
+    slug    VARCHAR(16) NOT NULL,
+    digest  VARBINARY(4) NOT NULL CONSTRAINT tokens_digest_length CHECK (length(digest) = 4),
+    secret  VARBINARY(8) NOT NULL,
+    salt    VARBINARY(8)
+);
+CREATE TABLE conformance.documents (
+    id       BIGINT PRIMARY KEY,
+    body     JSON NOT NULL,
+    previous JSON,
+    note     JSON NOT NULL
+);
+CREATE TABLE conformance.prices (
+    id      BIGINT PRIMARY KEY,
+    amount  DECIMAL(6, 2) NOT NULL,
+    wide    DECIMAL(18, 4) NOT NULL,
+    ratio   DECIMAL(5, 5)
+
+);
+CREATE TABLE conformance.settings (
+    id      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    stack   VARCHAR(64) NOT NULL,
+    `key`   VARCHAR(64) NOT NULL,
+    `value` VARCHAR(255) NOT NULL,
+    hits    BIGINT NOT NULL,
+    CONSTRAINT settings_stack_key UNIQUE (stack, `key`)
+);
+CREATE TABLE conformance.stacks (
+    name    VARCHAR(64) PRIMARY KEY,
+    title   VARCHAR(255) NOT NULL
+);
+CREATE TABLE conformance.blobs (
+    digest  VARBINARY(8) PRIMARY KEY,
+    size    INT NOT NULL
+);
+CREATE TABLE conformance.files (
+    path    VARBINARY(64) PRIMARY KEY,
+    body    LONGBLOB NOT NULL,
+    preview LONGBLOB
+);
+CREATE TABLE conformance.entries (
+    stack   VARCHAR(64) NOT NULL,
+    `key`   VARCHAR(64) NOT NULL,
+    `value` VARCHAR(255) NOT NULL,
+    hits    BIGINT NOT NULL,
+    PRIMARY KEY (stack, `key`)
+);
+CREATE TABLE conformance.labels (
+    id      BIGINT PRIMARY KEY,
+    item_id BIGINT NOT NULL,
+    name    VARCHAR(255) NOT NULL,
+    CONSTRAINT labels_item FOREIGN KEY (item_id) REFERENCES conformance.items (id),
+    CONSTRAINT labels_name_not_empty CHECK (name <> '')
+);

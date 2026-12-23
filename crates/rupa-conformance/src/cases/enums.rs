@@ -40,16 +40,27 @@ where
     assert_eq!(inserted, rows.len() as u64);
 }
 
-pub(super) async fn order_ids<E: Executor>(e: &E, condition: Expr<bool, Order>) -> Vec<i64> {
-    let found = select::<Order>()
+/// The ids of the rows of `R` that `condition` selects, ordered `by_id`.
+async fn ids<E: Executor, R: Entity + rupa::core::FromRow + Send>(
+    e: &E,
+    condition: Expr<bool, R>,
+    by_id: rupa::Order<R>,
+    id: fn(R) -> i64,
+) -> Result<Vec<i64>, E::Error> {
+    let found = select::<R>()
         .filter(condition)
-        .order_by(Order::ID.asc())
+        .order_by(by_id)
         .all()
         .execute(e)
-        .await
-        .expect("an enum filters");
+        .await?;
 
-    found.into_iter().map(|order| order.id).collect()
+    Ok(found.into_iter().map(id).collect())
+}
+
+pub(super) async fn order_ids<E: Executor>(e: &E, condition: Expr<bool, Order>) -> Vec<i64> {
+    ids(e, condition, Order::ID.asc(), |order| order.id)
+        .await
+        .expect("an enum filters")
 }
 
 async fn order<E: Executor>(e: &E, id: i64) -> Order {
@@ -307,14 +318,7 @@ pub(super) async fn domain_ids<E: Executor>(
     e: &E,
     condition: Expr<bool, DomainOrder>,
 ) -> Result<Vec<i64>, E::Error> {
-    let found = select::<DomainOrder>()
-        .filter(condition)
-        .order_by(DomainOrder::ID.asc())
-        .all()
-        .execute(e)
-        .await?;
-
-    Ok(found.into_iter().map(|order| order.id).collect())
+    ids(e, condition, DomainOrder::ID.asc(), |order| order.id).await
 }
 
 /// On PostgreSQL each column is of a domain: values are written as what the
