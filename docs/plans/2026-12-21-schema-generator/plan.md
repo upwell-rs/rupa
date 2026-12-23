@@ -1440,3 +1440,4 @@ After T12's third review:
 - A table that is rebuilt keeps its attributes when the new table is made, the old one dropped and the new one renamed; not when the old one is renamed away first.
 - Found here, missed in T16: the `--` text the fold collects as `docs` was never written as rustdoc. It is fixed on this branch, with T18.2.
 - Size: about 3,890 added code lines, of which 1,660 are the shared parser. It stays one pull request, as the owner agreed for larger ones.
+- The owner approved the `span-locations` feature of `proc-macro2` in `rupa-build` on 2026-12-23, so that its errors about a `schema_change!` name the line and column.
