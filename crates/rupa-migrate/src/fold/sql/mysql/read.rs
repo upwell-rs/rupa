@@ -3,7 +3,7 @@
 use super::alter::{self, alter_table};
 use super::programs::{self, alter_program, create_program};
 use super::tables::create_table;
-use super::tokens::{ident, name, names};
+use super::tokens::{name, names};
 use crate::fold::names::Qualified;
 use crate::fold::sql::asides::TEMPORARY;
 use crate::fold::sql::change::{Change, Drop};
@@ -126,8 +126,6 @@ fn dropped(mut cursor: Cursor<'_>, kept: impl Fn(Qualified) -> Qualified) -> Rea
 /// What follows `RENAME`.
 fn rename(mut cursor: Cursor<'_>) -> Read<Change> {
     if cursor.eat(&["USER"]) {
-        ident(&mut cursor)?;
-
         return Ok(Change::Nothing);
     }
 

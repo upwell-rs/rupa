@@ -114,3 +114,14 @@ fn comments_belong_to_the_column_and_the_table() {
     );
     assert_eq!(users.columns[1].comment, None);
 }
+
+#[test]
+fn two_minus_signs_without_a_space_start_no_comment() {
+    let schema = folded(
+        "CREATE TABLE t (a INT, b INT AS (a--1), CHECK (a > 5--1),\n\
+         c INT AS (a --1\n), d INT);\n\
+         ALTER TABLE t DROP CHECK t_chk_1",
+    );
+
+    assert_eq!(columns(&schema, "t"), ["a", "b", "c", "d"]);
+}

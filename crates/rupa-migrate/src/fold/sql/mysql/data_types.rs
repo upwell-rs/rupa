@@ -72,7 +72,7 @@ pub(super) fn data_type(cursor: &mut Cursor<'_>) -> Read<Declared> {
         "decimal" | "dec" | "numeric" | "fixed" => {
             let digits = arguments(cursor)?;
             let (precision, scale) = match digits.as_slice() {
-                [] => (10, 0),
+                [] | [0] | [0, 0] => (10, 0),
                 [precision] => (*precision, 0),
                 [precision, scale] => (*precision, *scale),
                 _ => return Err(Unread),
@@ -136,7 +136,7 @@ fn integer(word: &str) -> Option<(&'static str, u32)> {
 /// The integer type `name`, which `width` digits fill. The server forgets the
 /// width it is written with, unless zeros fill it, or it makes a truth value.
 fn whole(cursor: &mut Cursor<'_>, (name, width): (&str, u32)) -> Read<String> {
-    let given = length(cursor)?;
+    let given = length(cursor)?.filter(|given| *given > 0);
     let sign = sign(cursor);
 
     Ok(match (sign, given) {

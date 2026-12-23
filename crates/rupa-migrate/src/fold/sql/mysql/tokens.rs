@@ -34,6 +34,10 @@ impl Dialect for Tokens {
         true
     }
 
+    fn requires_single_line_comment_whitespace(&self) -> bool {
+        true
+    }
+
     fn supports_string_literal_backslash_escape(&self) -> bool {
         false
     }

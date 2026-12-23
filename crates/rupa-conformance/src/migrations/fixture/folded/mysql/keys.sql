@@ -66,3 +66,22 @@ ALTER TABLE prefixes MODIFY a VARCHAR(30);
 ALTER TABLE prefixes MODIFY c INT;
 ALTER TABLE prefixes CHANGE b bee TINYTEXT;
 ALTER TABLE prefixes DROP COLUMN bee;
+
+-- next
+CREATE TABLE owners (id INT PRIMARY KEY, x INT, UNIQUE (id, x));
+CREATE TABLE owned (a INT, b INT, c INT, d INT, type INT, words TEXT, KEY own_a (a), KEY own_b (b, c), KEY own_d (d));
+ALTER TABLE owned ADD CONSTRAINT own_a FOREIGN KEY (a) REFERENCES owners (id);
+ALTER TABLE owned ADD CONSTRAINT own_b FOREIGN KEY own_a (b) REFERENCES owners (id);
+ALTER TABLE owned ADD CONSTRAINT own_d FOREIGN KEY (c) REFERENCES owners (id), ADD FOREIGN KEY (c, a) REFERENCES owners (id, x);
+ALTER TABLE owned ADD FOREIGN KEY own_a (d, b) REFERENCES owners (id, x), ADD CONSTRAINT own_x FOREIGN KEY (d) REFERENCES owners (id), ADD KEY (d, b, a);
+ALTER TABLE owned ADD KEY type (type), ADD UNIQUE KEY type2 TYPE BTREE (type, a), ADD KEY USING BTREE (type), ADD FULLTEXT KEY words (words(20));
+CREATE INDEX type3 TYPE BTREE ON owned (type, b);
+CREATE TABLE typed_ (id INT, type INT, PRIMARY KEY type (id));
+CREATE INDEX type ON typed_ (type);
+
+-- next
+CREATE TABLE counted (a INT, CONSTRAINT counted_chk_4294967295 CHECK (a > 5--1), CONSTRAINT counted_ibfk_4294967295 FOREIGN KEY (a) REFERENCES owners (id));
+ALTER TABLE counted ADD CHECK (a > 1), ADD CHECK (a > 2), ADD FOREIGN KEY (a) REFERENCES owners (id), ADD FOREIGN KEY (a) REFERENCES owners (id);
+ALTER TABLE counted DROP CHECK counted_chk_0, DROP CHECK counted_chk_1, DROP FOREIGN KEY counted_ibfk_1;
+CREATE TABLE counted2 (a INT, b INT AS (a--1), CONSTRAINT counted2_ibfk_99999999999 FOREIGN KEY (a) REFERENCES owners (id));
+ALTER TABLE counted2 ADD FOREIGN KEY (a) REFERENCES owners (id);

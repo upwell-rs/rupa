@@ -108,7 +108,7 @@ pub(super) fn check(cursor: &mut Cursor<'_>) -> Read<NewKey> {
 
 /// What follows `PRIMARY KEY`, whose name the server ignores.
 fn primary(mut cursor: Cursor<'_>) -> Read<NewKey> {
-    if cursor.peek() != Some(&Token::LParen) && !cursor.is_any(&["USING", "TYPE"]) {
+    if !is_nameless(&cursor) {
         ident(&mut cursor)?;
     }
 
@@ -138,23 +138,27 @@ fn index(mut cursor: Cursor<'_>) -> Read<NewKey> {
 pub(super) enum IndexKind {
     Plain,
     Unique,
-    /// Of words or shapes, which no foreign key can use.
-    Special,
+    /// Of words, which no foreign key can use and which holds whole columns.
+    Words,
+    /// Of shapes, which no foreign key can use.
+    Shapes,
 }
 
 /// The kind and name of an index, and how it is stored.
 pub(super) fn index_head(cursor: &mut Cursor<'_>) -> Read<(Option<String>, IndexKind)> {
     let kind = if cursor.eat(&["UNIQUE"]) {
         IndexKind::Unique
-    } else if cursor.eat_any(&["FULLTEXT", "SPATIAL"]) {
-        IndexKind::Special
+    } else if cursor.eat(&["FULLTEXT"]) {
+        IndexKind::Words
+    } else if cursor.eat(&["SPATIAL"]) {
+        IndexKind::Shapes
     } else {
         IndexKind::Plain
     };
 
     cursor.eat_any(&["INDEX", "KEY"]);
 
-    let name = if cursor.peek() == Some(&Token::LParen) || cursor.is_any(&["USING", "TYPE"]) {
+    let name = if is_nameless(cursor) {
         None
     } else {
         Some(ident(cursor)?)
@@ -163,6 +167,12 @@ pub(super) fn index_head(cursor: &mut Cursor<'_>) -> Read<(Option<String>, Index
     options(cursor)?;
 
     Ok((name, kind))
+}
+
+/// Whether an index has no name at `cursor`, where that would come. `TYPE`
+/// is one there, though it stands for `USING` after it.
+fn is_nameless(cursor: &Cursor<'_>) -> bool {
+    cursor.peek() == Some(&Token::LParen) || cursor.is(&["USING"])
 }
 
 /// The parts of the index `name`, and its options, up to the end.
@@ -176,9 +186,15 @@ pub(super) fn index_key(
 
     for item in cursor.parens()?.items()? {
         let (part, descending) = index_part(item)?;
+        let part = match part {
+            DatabaseIndexPart::Prefix { column, .. } if kind == IndexKind::Words => {
+                DatabaseIndexPart::Column(column)
+            }
+            part => part,
+        };
 
         if let DatabaseIndexPart::Column(column) | DatabaseIndexPart::Prefix { column, .. } = &part
-            && (descending || kind == IndexKind::Special)
+            && (descending || matches!(kind, IndexKind::Words | IndexKind::Shapes))
         {
             unserving.push(column.clone());
         }

@@ -41,7 +41,8 @@ CREATE TABLE `types` (
     ak point, al enum('A ', '\n', 'back\slash', "double"), am varchar(5) character set binary,
     an text charset binary, ao char(3) byte, ap varchar(4) binary, aq set('x') character set latin1 collate latin1_bin,
     ar timestamp, as_ timestamp null on update now(), at_ date default '2020-01-01', au float4, av float8,
-    aw national char varying (3), ax varchar(7) ascii, ay double(8, 3), az nchar varchar(5)
+    aw national char varying (3), ax varchar(7) ascii, ay double(8, 3), az nchar varchar(5),
+    ba decimal(0), bb decimal(0, 0) unsigned, bc int(0) zerofill
 ) DEFAULT CHARACTER SET = utf8mb4;
 
 CREATE TABLE defaults (
@@ -72,8 +73,12 @@ CREATE TABLE log (
     line VARCHAR(20)
 ) PARTITION BY RANGE (YEAR(day)) (
     PARTITION p0 VALUES LESS THAN (2000),
-    PARTITION p1 VALUES LESS THAN MAXVALUE
+    PARTITION p1 VALUES LESS THAN (2010),
+    PARTITION p2 VALUES LESS THAN (2020),
+    PARTITION p3 VALUES LESS THAN MAXVALUE
 );
-ALTER TABLE log DROP PARTITION p0;
+ALTER TABLE log TRUNCATE PARTITION p0, p1;
+ALTER TABLE log REORGANIZE PARTITION p0, p1 INTO (PARTITION p1 VALUES LESS THAN (2010));
+ALTER TABLE log ALGORITHM=INPLACE, LOCK=NONE, DROP PARTITION p1, p2;
 RENAME TABLE notes TO memos, people TO persons;
 DROP TABLE IF EXISTS nothing, memos CASCADE;

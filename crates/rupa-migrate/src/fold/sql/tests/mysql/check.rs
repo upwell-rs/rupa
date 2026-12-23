@@ -28,6 +28,12 @@ const SCRIPT: &str = "
     CREATE TEMPORARY TABLE teams (x INT);
     DROP TABLE teams;
     DROP TABLE copy, teams;
+    CREATE TABLE teams (id INT PRIMARY KEY);
+    CREATE TABLE kids (a INT, b INT, type INT, KEY fk_a (a), KEY fk_b (b));
+    ALTER TABLE kids ADD CONSTRAINT fk_a FOREIGN KEY (a) REFERENCES teams (id);
+    ALTER TABLE kids ADD CONSTRAINT fk_b FOREIGN KEY (a) REFERENCES teams (id), ADD KEY (a, b);
+    CREATE INDEX type USING BTREE ON kids (type);
+    DROP TABLE kids, teams;
     CREATE TABLE teams AS SELECT 1 AS id;
     ALTER TABLE teams ADD PRIMARY KEY (id);
     ALTER TABLE teams DROP PRIMARY KEY, CONVERT TO CHARACTER SET utf8mb4;
@@ -75,4 +81,13 @@ fn a_function_cant_change_a_table() {
             "{between}: {twice:?}"
         );
     }
+}
+
+#[test]
+fn names_that_go_round_without_an_end_leave_a_check_uncertain() {
+    let twice = "ALTER TABLE t RENAME COLUMN a TO b, RENAME COLUMN b TO c, RENAME COLUMN c TO b";
+    let create = "CREATE TABLE t (a INT, b INT, c INT)";
+
+    assert!(check_on(Engine::MySql, &scripts(&[create, twice, create])).is_ok());
+    assert!(check_on(Engine::MySql, &scripts(&[twice])).is_ok());
 }

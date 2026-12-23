@@ -40,13 +40,48 @@ const SKIPPED: [&[&str]; 25] = [
     &["SECONDARY_UNLOAD"],
 ];
 
+/// What starts a clause with the names of partitions, which commas separate as
+/// they do clauses, so that it is the last one.
+const ON_PARTITIONS: [&[&str]; 10] = [
+    &["ANALYZE", "PARTITION"],
+    &["CHECK", "PARTITION"],
+    &["DISCARD", "PARTITION"],
+    &["DROP", "PARTITION"],
+    &["IMPORT", "PARTITION"],
+    &["OPTIMIZE", "PARTITION"],
+    &["REBUILD", "PARTITION"],
+    &["REORGANIZE", "PARTITION"],
+    &["REPAIR", "PARTITION"],
+    &["TRUNCATE", "PARTITION"],
+];
+
+/// What may follow the names of partitions.
+const AFTER_PARTITIONS: [&str; 9] = [
+    "CHANGED",
+    "EXTENDED",
+    "FAST",
+    "FOR",
+    "INTO",
+    "MEDIUM",
+    "QUICK",
+    "TABLESPACE",
+    "USE_FRM",
+];
+
 /// What follows `ALTER TABLE`.
 pub(super) fn alter_table(mut cursor: Cursor<'_>) -> Read<Change> {
     let above = cursor.statement.above(0);
     let mut change = TableChange::new(name(&mut cursor)?);
     let alone = cursor.at;
-    let clauses = cursor.items()?;
+    let mut clauses = cursor.items()?;
     let single = clauses.len() == 1;
+    let last = clauses
+        .iter()
+        .position(|clause| ON_PARTITIONS.iter().any(|start| clause.is(start)));
+
+    if let Some(last) = last {
+        partitions(&clauses.split_off(last + 1))?;
+    }
 
     for clause in clauses {
         self::clause(clause, &mut change)?;
@@ -64,6 +99,21 @@ pub(super) fn alter_table(mut cursor: Cursor<'_>) -> Read<Change> {
     }
 
     Ok(Change::Table(change))
+}
+
+/// Passes the names of partitions after the first one, and what follows them.
+fn partitions(names: &[Cursor<'_>]) -> Read<()> {
+    for (at, name) in names.iter().enumerate() {
+        let mut name = *name;
+
+        ident(&mut name)?;
+
+        if at + 1 < names.len() || !name.is_any(&AFTER_PARTITIONS) {
+            name.finish()?;
+        }
+    }
+
+    Ok(())
 }
 
 /// One of the clauses between commas.

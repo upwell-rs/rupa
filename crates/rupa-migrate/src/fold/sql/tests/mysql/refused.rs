@@ -68,6 +68,7 @@ fn what_changes_no_schema_is_passed_over() {
         "ALTER EVENT e DISABLE",
         "CREATE USER someone",
         "RENAME USER a TO b",
+        "RENAME USER 'a'@'localhost' TO 'b'@'localhost', c TO `d`",
         "DROP TRIGGER IF EXISTS x",
         "ALTER TABLE t ENGINE=InnoDB, AUTO_INCREMENT 5, ALGORITHM=COPY, LOCK=SHARED",
         "ALTER TABLE t ALTER INDEX k INVISIBLE, FORCE, ORDER BY a",
@@ -134,4 +135,48 @@ fn a_statement_the_server_refuses_is_refused() {
             "{sql}: {refused:?}"
         );
     }
+}
+
+#[test]
+fn a_name_taken_or_given_twice_at_once_is_refused() {
+    assert_unreadable(
+        "CREATE TABLE t (a INT, b INT, c INT, KEY x (a), KEY y (b), KEY z (c))",
+        &[
+            "ALTER TABLE t RENAME COLUMN a TO b, RENAME COLUMN b TO c, RENAME COLUMN c TO b",
+            "ALTER TABLE t RENAME COLUMN a TO d, RENAME COLUMN b TO D",
+            "ALTER TABLE t RENAME COLUMN a TO d, RENAME COLUMN a TO e",
+            "ALTER TABLE t CHANGE a b INT, CHANGE b c INT, CHANGE c b INT",
+            "ALTER TABLE t MODIFY a INT, MODIFY A BIGINT",
+            "ALTER TABLE t RENAME INDEX x TO y, RENAME INDEX y TO z, RENAME INDEX z TO y",
+            "ALTER TABLE t RENAME INDEX x TO w, RENAME INDEX x TO v",
+        ],
+    );
+}
+
+#[test]
+fn a_clause_may_name_several_partitions() {
+    let expected = folded(T);
+
+    for sql in [
+        "ALTER TABLE t DROP PARTITION p0, p1",
+        "ALTER TABLE t ALGORITHM=INPLACE, LOCK=NONE, DROP PARTITION p0, `p1`",
+        "ALTER TABLE t TRUNCATE PARTITION p0, p1, p2",
+        "ALTER TABLE t REORGANIZE PARTITION p0, p1 INTO (PARTITION p2 VALUES LESS THAN (3), PARTITION p3 VALUES LESS THAN (4))",
+        "ALTER TABLE t CHECK PARTITION p0, p1 FOR UPGRADE",
+        "ALTER TABLE t DISCARD PARTITION p0, p1 TABLESPACE",
+    ] {
+        assert_eq!(folded(&format!("{T};\n{sql}")), expected, "{sql}");
+    }
+}
+
+#[test]
+fn what_follows_the_names_of_partitions_is_no_other_clause() {
+    assert_unreadable(
+        T,
+        &[
+            "ALTER TABLE t DROP PARTITION p0, ADD COLUMN x INT",
+            "ALTER TABLE t DROP PARTITION p0, p1, RENAME TO u",
+            "ALTER TABLE t CHECK PARTITION p0 QUICK, p1 QUICK, p2",
+        ],
+    );
 }
