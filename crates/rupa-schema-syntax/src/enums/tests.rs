@@ -2,20 +2,20 @@
 
 use syn::parse_str;
 
-use super::parse::Declared;
+use super::EnumLabels;
 
 /// The enum `source` declares.
-fn declared(source: &str) -> Declared {
+fn declared(source: &str) -> EnumLabels {
     let input = parse_str(source).expect("a type");
 
-    Declared::parse(&input).unwrap_or_else(|e| panic!("`{source}` should parse: {e}"))
+    EnumLabels::parse(&input).unwrap_or_else(|e| panic!("`{source}` should parse: {e}"))
 }
 
 /// Every reason `source` is refused.
 fn refusals(source: &str) -> Vec<String> {
     let input = parse_str(source).expect("a type");
 
-    match Declared::parse(&input) {
+    match EnumLabels::parse(&input) {
         Ok(_) => panic!("`{source}` should be refused"),
         Err(e) => e.into_iter().map(|e| e.to_string()).collect(),
     }

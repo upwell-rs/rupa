@@ -1,28 +1,39 @@
-//! Reads the struct a derive is on: its type's name, and each field's name
-//! in the database.
+//! A struct whose fields are a composite type's: `#[derive(Composite)]` and
+//! `create_type .. struct`.
 
 use std::collections::HashMap;
 
 use syn::ext::IdentExt as _;
 use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitStr, Type};
 
-use crate::enum_value::parse::{PgName, set};
+use crate::name::{self, ObjectName};
 
-/// A composite column, as declared.
-pub(super) struct Declared<'a> {
-    pub(super) name: PgName,
-    pub(super) fields: Vec<Field<'a>>,
+#[cfg(test)]
+mod tests;
+
+/// What a composite stores: the PostgreSQL type it names and its fields.
+#[non_exhaustive]
+pub struct CompositeFields<'a> {
+    /// The type `#[composite(name = "..")]` names.
+    pub name: ObjectName,
+    /// The fields, in their order.
+    pub fields: Vec<CompositeField<'a>>,
 }
 
 /// A field and the name the database gives it.
-pub(super) struct Field<'a> {
-    pub(super) ident: &'a Ident,
-    pub(super) ty: &'a Type,
-    pub(super) name: String,
+#[non_exhaustive]
+pub struct CompositeField<'a> {
+    /// The field.
+    pub ident: &'a Ident,
+    /// Its type.
+    pub ty: &'a Type,
+    /// Its name in the database.
+    pub name: String,
 }
 
-impl<'a> Declared<'a> {
-    pub(super) fn parse(input: &'a DeriveInput) -> syn::Result<Self> {
+impl<'a> CompositeFields<'a> {
+    /// Reads the struct `input` with its `#[composite(..)]` attributes.
+    pub fn parse(input: &'a DeriveInput) -> syn::Result<Self> {
         let Data::Struct(data) = &input.data else {
             return Err(syn::Error::new_spanned(
                 &input.ident,
@@ -43,11 +54,11 @@ impl<'a> Declared<'a> {
             ));
         }
 
-        let name = pg_name(input)?;
+        let name = object_name(input)?;
         let fields = named
             .named
             .iter()
-            .map(Field::parse)
+            .map(CompositeField::parse)
             .collect::<syn::Result<Vec<_>>>()?;
 
         refuse_duplicates(&fields)?;
@@ -56,7 +67,7 @@ impl<'a> Declared<'a> {
     }
 }
 
-impl<'a> Field<'a> {
+impl<'a> CompositeField<'a> {
     fn parse(field: &'a syn::Field) -> syn::Result<Self> {
         let mut rename = None;
         let ident = field
@@ -70,12 +81,12 @@ impl<'a> Field<'a> {
                     return Err(m.error("unknown `composite` option of a field; expected `rename`"));
                 }
 
-                set(&m, &mut rename)
+                name::set(&m, &mut rename)
             })?;
         }
 
-        if let Some(rename) = rename.as_ref().filter(|rename| rename.value().is_empty()) {
-            return Err(syn::Error::new(rename.span(), "a name cannot be empty"));
+        if let Some(rename) = &rename {
+            name::refuse_empty(rename)?;
         }
 
         Ok(Self {
@@ -87,7 +98,7 @@ impl<'a> Field<'a> {
 }
 
 /// The PostgreSQL type `#[composite(..)]` on the struct names.
-fn pg_name(input: &DeriveInput) -> syn::Result<PgName> {
+fn object_name(input: &DeriveInput) -> syn::Result<ObjectName> {
     let (mut schema, mut name): (Option<LitStr>, Option<LitStr>) = (None, None);
 
     for attr in composite(&input.attrs) {
@@ -100,18 +111,16 @@ fn pg_name(input: &DeriveInput) -> syn::Result<PgName> {
                 return Err(m.error("unknown `composite` option; expected `schema` or `name`"));
             };
 
-            set(&m, option)
+            name::set(&m, option)
         })?;
     }
 
     for part in [&schema, &name].into_iter().flatten() {
-        if part.value().is_empty() {
-            return Err(syn::Error::new(part.span(), "a name cannot be empty"));
-        }
+        name::refuse_empty(part)?;
     }
 
     match name {
-        Some(name) => Ok(PgName { schema, name }),
+        Some(name) => Ok(ObjectName::new(schema, name)),
         None => Err(syn::Error::new_spanned(
             &input.ident,
             "a `Composite` struct names its PostgreSQL type: `#[composite(name = \"..\")]`",
@@ -125,11 +134,11 @@ fn composite(attrs: &[Attribute]) -> impl Iterator<Item = &Attribute> {
 }
 
 /// Refuses a name two fields have, at the second of them.
-fn refuse_duplicates(fields: &[Field<'_>]) -> syn::Result<()> {
+fn refuse_duplicates(fields: &[CompositeField<'_>]) -> syn::Result<()> {
     let mut seen: HashMap<&str, &Ident> = HashMap::new();
     let mut errors: Option<syn::Error> = None;
 
-    for Field { ident, name, .. } in fields {
+    for CompositeField { ident, name, .. } in fields {
         let Some(earlier) = seen.insert(name, ident) else {
             continue;
         };

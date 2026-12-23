@@ -2,11 +2,11 @@
 
 use proc_macro2::{Literal, TokenStream};
 use quote::{quote, quote_spanned};
+use rupa_schema_syntax::{EnumLabel, EnumLabels};
 use syn::DeriveInput;
 use syn::ext::IdentExt as _;
 
 use super::bits::BitMap;
-use super::parse::{Declared, Label};
 use crate::model::support_path;
 
 /// `EnumValue`, and with it `ScalarColumn` and `Comparable`.
@@ -14,7 +14,7 @@ use crate::model::support_path;
 /// A value's label is a constant, so writing one only picks it.
 pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let ms = support_path(&input)?;
-    let Declared { name, labels } = Declared::parse(&input)?;
+    let EnumLabels { name, labels, .. } = EnumLabels::parse(&input)?;
     let ident = &input.ident;
     let rust_name = ident.unraw().to_string();
     let texts = labels.iter().map(|label| &label.text);
@@ -30,11 +30,14 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     });
     let bits = BitMap::parse(&input.attrs).bits(&ms, labels.iter().map(|label| &label.variant));
     let numbered = || {
-        labels.iter().zip(0..).map(|(Label { variant, .. }, i)| {
-            let position = Literal::u32_unsuffixed(i);
+        labels
+            .iter()
+            .zip(0..)
+            .map(|(EnumLabel { variant, .. }, i)| {
+                let position = Literal::u32_unsuffixed(i);
 
-            (variant, position)
-        })
+                (variant, position)
+            })
     };
     let to_label = numbered().map(|(variant, position)| {
         quote_spanned! {variant.span()=>

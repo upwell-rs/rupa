@@ -2,14 +2,14 @@
 
 use syn::parse_str;
 
-use super::parse::Declared;
+use super::CompositeFields;
 
 /// The quoted type name and the field names of the struct `source`
 /// declares.
 fn declared(source: &str) -> (String, Vec<String>) {
     let input = parse_str(source).expect("a type");
     let declared =
-        Declared::parse(&input).unwrap_or_else(|e| panic!("`{source}` should parse: {e}"));
+        CompositeFields::parse(&input).unwrap_or_else(|e| panic!("`{source}` should parse: {e}"));
 
     (
         declared.name.quoted(),
@@ -21,7 +21,7 @@ fn declared(source: &str) -> (String, Vec<String>) {
 fn refusals(source: &str) -> Vec<String> {
     let input = parse_str(source).expect("a type");
 
-    match Declared::parse(&input) {
+    match CompositeFields::parse(&input) {
         Ok(_) => panic!("`{source}` should be refused"),
         Err(e) => e.into_iter().map(|e| e.to_string()).collect(),
     }

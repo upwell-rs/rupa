@@ -24,6 +24,7 @@ sha2 = "0.11"
 rupa-core = { path = "crates/rupa-core", version = "=0.1.0-pre.4", default-features = false }
 rupa-macros = { path = "crates/rupa-macros", version = "=0.1.0-pre.4" }
 rupa-sql = { path = "crates/rupa-sql", version = "=0.1.0-pre.4" }
+rupa-schema-syntax = { path = "crates/rupa-schema-syntax", version = "=0.1.0-pre.4" }
 rupa-dsl-std = { path = "crates/rupa-dsl-std", version = "=0.1.0-pre.4" }
 rupa-driver-tokio-postgres = { path = "crates/rupa-driver-tokio-postgres", version = "=0.1.0-pre.4", default-features = false }
 rupa-driver-postgres = { path = "crates/rupa-driver-postgres", version = "=0.1.0-pre.4", default-features = false }

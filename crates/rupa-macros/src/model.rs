@@ -3,11 +3,13 @@
 
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::{quote, quote_spanned};
+use rupa_schema_syntax::{ColumnOption, Key};
+pub use rupa_schema_syntax::{crate_path as crate_attr, option_inner};
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Data, DeriveInput, Fields, GenericArgument, GenericParam, Generics, Ident, LitStr,
-    Path, PathArguments, Type,
+    Data, DeriveInput, Fields, GenericArgument, GenericParam, Generics, Ident, LitStr, Path,
+    PathArguments, Type,
 };
 
 /// What says how a field is stored.
@@ -59,19 +61,6 @@ pub fn support_path(input: &DeriveInput) -> syn::Result<TokenStream> {
     }
 
     Ok(macro_support(krate.as_ref()))
-}
-
-/// Reads one `#[rupa(crate = path)]` attribute into `krate`.
-pub fn crate_attr(attr: &Attribute, krate: &mut Option<Path>) -> syn::Result<()> {
-    attr.parse_nested_meta(|m| {
-        if m.path.is_ident("crate") {
-            *krate = Some(m.value()?.parse()?);
-
-            Ok(())
-        } else {
-            Err(m.error("unknown `rupa` attribute; expected `crate = path`"))
-        }
-    })
 }
 
 /// `<crate>::__macro_support`, where `<crate>` is a `crate = path` option, or
@@ -194,20 +183,11 @@ impl Field {
     }
 
     fn apply_id(&mut self, attr: &syn::Attribute) -> syn::Result<()> {
+        let generated = Key::parse(attr)?.generated;
+
         self.id = true;
-
-        if !matches!(attr.meta, syn::Meta::Path(_)) {
-            attr.parse_nested_meta(|m| {
-                if m.path.is_ident("generated") {
-                    self.generated = true;
-                    self.identity = true;
-
-                    Ok(())
-                } else {
-                    Err(m.error("unknown `id` option; expected `generated`"))
-                }
-            })?;
-        }
+        self.generated |= generated;
+        self.identity |= generated;
 
         Ok(())
     }
@@ -216,12 +196,22 @@ impl Field {
         self.has_column_attr = true;
 
         attr.parse_nested_meta(|m| {
-            if m.path.is_ident("name") {
-                self.column = m.value()?.parse()?;
-            } else if m.path.is_ident("scalar") {
+            match ColumnOption::parse(&m)? {
+                Some(ColumnOption::Name(name)) => {
+                    self.column = name;
+
+                    return Ok(());
+                }
+                Some(ColumnOption::Json) => {
+                    self.kind = Kind::Json;
+
+                    return Ok(());
+                }
+                _ => {}
+            }
+
+            if m.path.is_ident("scalar") {
                 self.kind = Kind::Scalar;
-            } else if m.path.is_ident("json") {
-                self.kind = Kind::Json;
             } else if m.path.is_ident("generated") {
                 self.generated = true;
             } else if m.path.is_ident("references") {
@@ -244,27 +234,6 @@ impl Field {
             )),
             _ => Ok(()),
         }
-    }
-}
-
-/// `Some(U)` if `ty` is syntactically `Option<U>`.
-pub fn option_inner(ty: &Type) -> Option<&Type> {
-    let Type::Path(p) = ty else { return None };
-    if p.qself.is_some() {
-        return None;
-    }
-
-    let last = p.path.segments.last()?;
-    if last.ident != "Option" {
-        return None;
-    }
-
-    let PathArguments::AngleBracketed(args) = &last.arguments else {
-        return None;
-    };
-    match args.args.first()? {
-        GenericArgument::Type(t) if args.args.len() == 1 => Some(t),
-        _ => None,
     }
 }
 

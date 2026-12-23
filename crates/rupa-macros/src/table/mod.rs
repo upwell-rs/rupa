@@ -18,6 +18,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
+use rupa_schema_syntax::ObjectName;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
@@ -56,14 +57,7 @@ impl Parse for Table {
 
         input.parse::<Token![=]>()?;
 
-        let first: LitStr = input.parse()?;
-        let (schema, name) = if input.peek(Token![.]) {
-            input.parse::<Token![.]>()?;
-
-            (Some(first), input.parse()?)
-        } else {
-            (None, first)
-        };
+        let ObjectName { schema, name, .. } = input.parse()?;
         let row = if input.peek(Token![as]) {
             input.parse::<Token![as]>()?;
 

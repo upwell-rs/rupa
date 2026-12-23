@@ -1,0 +1,217 @@
+//! The attributes of a migration that are for generated code.
+
+use syn::{Attribute, Expr, ExprLit, Lit, LitStr, Meta};
+
+use crate::name::ObjectName;
+
+/// The capabilities `#[entity(..)]` takes on a table.
+pub const CAPABILITIES: [&str; 5] = ["get", "insert", "update", "update_columns", "delete"];
+
+/// Attributes rupa reads, which are never copied to generated code.
+const RESERVED: [&str; 5] = ["id", "column", "comment", "entity", "rupa"];
+
+/// What a step says about the generated code of a table, a column or a
+/// type: it changes no SQL.
+#[non_exhaustive]
+pub struct EntityAttributes {
+    /// How many of the body's steps come before it: `target` has the name it
+    /// has after them.
+    pub after: usize,
+    /// What it is about.
+    pub target: Target,
+    /// The text of the doc comment.
+    pub docs: Option<String>,
+    /// The attributes, `#[entity(..)]` among them.
+    pub attributes: Vec<Attribute>,
+}
+
+/// What [`EntityAttributes`] are about.
+#[non_exhaustive]
+pub enum Target {
+    /// A table's struct.
+    Table(ObjectName),
+    /// A column's field.
+    #[non_exhaustive]
+    Column {
+        /// The table.
+        table: ObjectName,
+        /// The column's name.
+        column: LitStr,
+    },
+    /// A type's enum or struct.
+    Type(ObjectName),
+    /// A type's variant or field.
+    #[non_exhaustive]
+    Member {
+        /// The type.
+        ty: ObjectName,
+        /// The variant's label or the field's name.
+        member: LitStr,
+    },
+}
+
+/// Where attributes are written, and which of rupa's have a meaning there.
+pub(crate) struct Place {
+    /// The place, for an error.
+    name: &'static str,
+    /// The attributes the caller reads.
+    own: &'static [&'static str],
+    comment: bool,
+    entity: bool,
+}
+
+pub(crate) const TABLE: Place = Place {
+    name: "a table",
+    own: &[],
+    comment: true,
+    entity: true,
+};
+pub(crate) const COLUMN: Place = Place {
+    name: "a column",
+    own: &["id", "column"],
+    comment: true,
+    entity: false,
+};
+pub(crate) const ENUM: Place = Place {
+    name: "an enum",
+    own: &["enum_value"],
+    comment: false,
+    entity: false,
+};
+pub(crate) const VARIANT: Place = Place {
+    name: "a variant",
+    ..ENUM
+};
+pub(crate) const COMPOSITE: Place = Place {
+    name: "a composite type",
+    own: &["composite"],
+    comment: false,
+    entity: false,
+};
+pub(crate) const FIELD: Place = Place {
+    name: "a field of a type",
+    ..COMPOSITE
+};
+
+/// The attributes of one place, by who reads them.
+#[derive(Default)]
+pub(crate) struct Split {
+    pub(crate) docs: Option<String>,
+    pub(crate) comment: Option<LitStr>,
+    pub(crate) own: Vec<Attribute>,
+    pub(crate) copied: Vec<Attribute>,
+}
+
+impl Split {
+    pub(crate) fn of(attributes: Vec<Attribute>, place: &Place) -> syn::Result<Self> {
+        let mut split = Self {
+            docs: docs(&attributes),
+            ..Self::default()
+        };
+        let mut entity = false;
+
+        for attribute in attributes {
+            let path = attribute.path();
+            let is = |name: &&str| path.is_ident(name);
+
+            if path.is_ident("doc") {
+                continue;
+            }
+
+            if place.own.iter().any(is) {
+                split.own.push(attribute);
+            } else if place.comment && path.is_ident("comment") {
+                if split.comment.is_some() {
+                    return Err(syn::Error::new_spanned(attribute, "a second comment"));
+                }
+
+                split.comment = Some(comment(&attribute)?);
+            } else if place.entity && path.is_ident("entity") {
+                if entity {
+                    return Err(syn::Error::new_spanned(
+                        attribute,
+                        "a second `#[entity(..)]`; name every capability in one",
+                    ));
+                }
+
+                capabilities(&attribute)?;
+                entity = true;
+                split.copied.push(attribute);
+            } else if RESERVED.iter().any(is) {
+                return Err(syn::Error::new_spanned(
+                    &attribute,
+                    format!("this attribute has no meaning on {}", place.name),
+                ));
+            } else {
+                split.copied.push(attribute);
+            }
+        }
+
+        Ok(split)
+    }
+}
+
+/// The capabilities an `#[entity(..)]` attribute names, each one of
+/// [`CAPABILITIES`].
+pub fn capabilities(attribute: &Attribute) -> syn::Result<Vec<&'static str>> {
+    let mut named = Vec::new();
+
+    attribute.parse_nested_meta(|meta| {
+        let known = CAPABILITIES
+            .into_iter()
+            .find(|name| meta.path.is_ident(name))
+            .ok_or_else(|| {
+                meta.error(format!(
+                    "expected a capability: `{}`",
+                    CAPABILITIES.join("`, `")
+                ))
+            })?;
+
+        named.push(known);
+
+        Ok(())
+    })?;
+
+    Ok(named)
+}
+
+/// The text of `#[comment = ".."]`.
+fn comment(attribute: &Attribute) -> syn::Result<LitStr> {
+    literal(attribute)
+        .cloned()
+        .ok_or_else(|| syn::Error::new_spanned(attribute, "expected `#[comment = \"..\"]`"))
+}
+
+/// The text of the doc comments among `attributes`, without the space each
+/// line starts with.
+fn docs(attributes: &[Attribute]) -> Option<String> {
+    let lines: Vec<String> = attributes
+        .iter()
+        .filter(|attribute| attribute.path().is_ident("doc"))
+        .filter_map(literal)
+        .map(LitStr::value)
+        .collect();
+    let lines: Vec<&str> = lines
+        .iter()
+        .flat_map(|text| text.split('\n'))
+        .map(|line| line.strip_prefix(' ').unwrap_or(line))
+        .collect();
+    let docs = lines.join("\n");
+
+    (!docs.trim().is_empty()).then(|| docs.trim_end().to_owned())
+}
+
+/// The text of `#[name = ".."]`.
+fn literal(attribute: &Attribute) -> Option<&LitStr> {
+    let Meta::NameValue(pair) = &attribute.meta else {
+        return None;
+    };
+
+    match &pair.value {
+        Expr::Lit(ExprLit {
+            lit: Lit::Str(text),
+            ..
+        }) => Some(text),
+        _ => None,
+    }
+}

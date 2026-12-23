@@ -2,7 +2,7 @@
 
 /// A casing of variant names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Casing {
+pub(crate) enum Casing {
     Lower,
     Upper,
     Pascal,
@@ -15,7 +15,7 @@ pub(super) enum Casing {
 
 impl Casing {
     /// Every casing, by the name `rename_all` gives it.
-    pub(super) const ALL: [(&'static str, Self); 8] = [
+    pub(crate) const ALL: [(&'static str, Self); 8] = [
         ("lowercase", Self::Lower),
         ("UPPERCASE", Self::Upper),
         ("PascalCase", Self::Pascal),
@@ -27,7 +27,7 @@ impl Casing {
     ];
 
     /// The casing `rename_all` names `name`.
-    pub(super) fn from_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         Self::ALL
             .iter()
             .find(|(known, _)| *known == name)
@@ -35,13 +35,13 @@ impl Casing {
     }
 
     /// The names of every casing, for an error.
-    pub(super) fn names() -> String {
+    pub(crate) fn names() -> String {
         Self::ALL.map(|(name, _)| format!("`{name}`")).join(", ")
     }
 
     /// The variant name `variant` in this casing. A word starts at each
     /// uppercase letter, so a digit stays with the word before it.
-    pub(super) fn apply(self, variant: &str) -> String {
+    pub(crate) fn apply(self, variant: &str) -> String {
         match self {
             Self::Pascal => variant.to_owned(),
             Self::Lower => variant.to_ascii_lowercase(),

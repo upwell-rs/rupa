@@ -42,6 +42,7 @@ changelog_include = [
     "rupa-build",
     "rupa-migrate",
     "rupa-dsl-std",
+    "rupa-schema-syntax",
     "rupa-driver-memory",
     "rupa-driver-mysql",
     "rupa-driver-postgres",
@@ -80,6 +81,10 @@ version_group = "rupa"
 
 [[package]]
 name = "rupa-dsl-std"
+version_group = "rupa"
+
+[[package]]
+name = "rupa-schema-syntax"
 version_group = "rupa"
 
 [[package]]

@@ -1,31 +1,36 @@
-//! Reads the enum a derive is on: its type's name, and each variant's label.
+//! An enum whose variants are labels: `#[derive(EnumValue)]` and
+//! `create_type .. enum`.
 
 use std::collections::HashMap;
 
 use proc_macro2::Span;
 use syn::ext::IdentExt as _;
-use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned as _;
 use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitStr, Variant};
 
-use super::casing::Casing;
+use crate::casing::Casing;
+use crate::name::{self, ObjectName};
 
-/// An enum column, as declared.
-pub(super) struct Declared {
-    pub(super) name: Option<PgName>,
-    pub(super) labels: Vec<Label>,
-}
+#[cfg(test)]
+mod tests;
 
-/// The PostgreSQL type an enum or a composite names.
-pub(crate) struct PgName {
-    pub(crate) schema: Option<LitStr>,
-    pub(crate) name: LitStr,
+/// What an enum stores: the PostgreSQL type it names and each variant's
+/// label.
+#[non_exhaustive]
+pub struct EnumLabels {
+    /// The type `#[enum_value(name = "..")]` names.
+    pub name: Option<ObjectName>,
+    /// The variants with their labels, in their order.
+    pub labels: Vec<EnumLabel>,
 }
 
 /// A variant and the label it is stored as.
-pub(super) struct Label {
-    pub(super) variant: Ident,
-    pub(super) text: String,
+#[non_exhaustive]
+pub struct EnumLabel {
+    /// The variant.
+    pub variant: Ident,
+    /// Its label.
+    pub text: String,
 }
 
 /// The options of `#[enum_value(..)]` on the enum.
@@ -36,8 +41,9 @@ struct Options {
     rename_all: Option<LitStr>,
 }
 
-impl Declared {
-    pub(super) fn parse(input: &DeriveInput) -> syn::Result<Self> {
+impl EnumLabels {
+    /// Reads the enum `input` with its `#[enum_value(..)]` attributes.
+    pub fn parse(input: &DeriveInput) -> syn::Result<Self> {
         let Data::Enum(data) = &input.data else {
             return Err(syn::Error::new_spanned(
                 &input.ident,
@@ -64,28 +70,15 @@ impl Declared {
         let labels = data
             .variants
             .iter()
-            .map(|variant| Label::parse(variant, casing))
+            .map(|variant| EnumLabel::parse(variant, casing))
             .collect::<syn::Result<Vec<_>>>()?;
 
         refuse_duplicates(&labels)?;
 
         Ok(Self {
-            name: options.pg_name()?,
+            name: options.object_name()?,
             labels,
         })
-    }
-}
-
-impl PgName {
-    /// The name as an SQL identifier, with its schema if one is given.
-    pub(crate) fn quoted(&self) -> String {
-        let quote = |part: &LitStr| format!("\"{}\"", part.value().replace('"', "\"\""));
-        let name = quote(&self.name);
-
-        match &self.schema {
-            Some(schema) => format!("{}.{name}", quote(schema)),
-            None => name,
-        }
     }
 }
 
@@ -107,14 +100,12 @@ impl Options {
                     ));
                 };
 
-                set(&m, option)
+                name::set(&m, option)
             })?;
         }
 
         for part in [&options.schema, &options.name].into_iter().flatten() {
-            if part.value().is_empty() {
-                return Err(syn::Error::new(part.span(), "a name cannot be empty"));
-            }
+            name::refuse_empty(part)?;
         }
 
         Ok(options)
@@ -137,9 +128,9 @@ impl Options {
     }
 
     /// The PostgreSQL type, if one is named.
-    fn pg_name(self) -> syn::Result<Option<PgName>> {
+    fn object_name(self) -> syn::Result<Option<ObjectName>> {
         match (self.schema, self.name) {
-            (schema, Some(name)) => Ok(Some(PgName { schema, name })),
+            (schema, Some(name)) => Ok(Some(ObjectName::new(schema, name))),
             (Some(schema), None) => Err(syn::Error::new(
                 schema.span(),
                 "`schema` is the schema of the PostgreSQL type: give its `name` too",
@@ -149,7 +140,7 @@ impl Options {
     }
 }
 
-impl Label {
+impl EnumLabel {
     fn parse(variant: &Variant, casing: Option<Casing>) -> syn::Result<Self> {
         let mut rename = None;
 
@@ -168,7 +159,7 @@ impl Label {
                     );
                 }
 
-                set(&m, &mut rename)
+                name::set(&m, &mut rename)
             })?;
         }
 
@@ -191,23 +182,12 @@ fn enum_value(attrs: &[Attribute]) -> impl Iterator<Item = &Attribute> {
     attrs.iter().filter(|a| a.path().is_ident("enum_value"))
 }
 
-/// Reads `key = ".."` into `option`, once.
-pub(crate) fn set(meta: &ParseNestedMeta<'_>, option: &mut Option<LitStr>) -> syn::Result<()> {
-    if option.is_some() {
-        return Err(meta.error("this option is given twice"));
-    }
-
-    *option = Some(meta.value()?.parse()?);
-
-    Ok(())
-}
-
 /// Refuses a label two variants have, at the second of them.
-fn refuse_duplicates(labels: &[Label]) -> syn::Result<()> {
+fn refuse_duplicates(labels: &[EnumLabel]) -> syn::Result<()> {
     let mut seen: HashMap<&str, &Ident> = HashMap::new();
     let mut errors: Option<syn::Error> = None;
 
-    for Label { variant, text } in labels {
+    for EnumLabel { variant, text } in labels {
         let Some(earlier) = seen.insert(text, variant) else {
             continue;
         };
