@@ -23,6 +23,9 @@ pub(super) struct Made<M> {
 pub(super) struct LabelState<M> {
     pub(super) made: Made<M>,
     pub(super) name: String,
+    /// The bit a set of the enum keeps for the label on PostgreSQL and
+    /// SQLite: the next one when it was added, wherever it was put.
+    pub(super) bit: u32,
 }
 
 /// A table.

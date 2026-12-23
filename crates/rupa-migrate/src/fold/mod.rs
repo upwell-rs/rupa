@@ -3,6 +3,7 @@
 
 mod catalog;
 mod columns;
+mod declared;
 mod doubt;
 mod enums;
 mod error;
@@ -37,6 +38,7 @@ mod unread;
 #[cfg(test)]
 mod tests;
 
+pub use declared::{DeclaredColumn, DeclaredEnum, DeclaredLabel};
 pub use error::{FoldError, FoldErrorKind, PlanSource, SchemaObject};
 pub use folder::Folder;
 pub use refusal::SqlStatement;

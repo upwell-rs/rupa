@@ -68,9 +68,9 @@ impl<M: Clone> super::Context<M> {
                     .collect::<Result<_, _>>()?,
             ),
             _ => TypeBody::Enum(
-                ty.labels()
-                    .iter()
-                    .map(|label| self.label(by, label))
+                (0..)
+                    .zip(ty.labels())
+                    .map(|(bit, label)| self.label(by, label, bit))
                     .collect(),
             ),
         };

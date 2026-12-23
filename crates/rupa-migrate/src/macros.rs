@@ -118,6 +118,10 @@ macro_rules! migration_catalog {
             fn reversal(&self) -> $crate::Reversal {
                 match self { $( Self::$variant(value) => $crate::MigrationInfo::reversal(value), )+ }
             }
+
+            fn schema_effect(&self) -> $crate::SchemaEffect {
+                match self { $( Self::$variant(value) => $crate::MigrationInfo::schema_effect(value), )+ }
+            }
         }
 
         $crate::__sync_catalog!($name, $error, $($variant($ty)),+);

@@ -66,10 +66,12 @@ pub use enums::{EnumChange, EnumColumn, EnumColumnError, EnumColumnKind, LabelRe
 pub use error::{Error, HistoryEntry, Provenance};
 #[cfg(feature = "schema")]
 pub use fold::SyntaxError;
+#[doc(hidden)]
+pub use fold::{DeclaredColumn, DeclaredEnum, DeclaredLabel};
 pub use fold::{FoldError, FoldErrorKind, Folder, PlanSource, SchemaObject, SqlStatement};
 pub use model::{
     ArtifactInput, Metadata, MigrationInfo, MigrationKind, Operation, Planned, PlannedMigration,
-    Policy, Reversal,
+    Policy, Reversal, SchemaEffect,
 };
 pub use options::{ApplyOptions, Init, Order, RevertTarget};
 pub use plan::Plan;

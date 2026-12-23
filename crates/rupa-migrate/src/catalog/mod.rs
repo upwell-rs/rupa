@@ -19,7 +19,8 @@ pub(crate) use render::native;
 pub(crate) use render::{normalize, render, render_step};
 
 use crate::{
-    Engine, Metadata, MigrationInfo, MigrationKind, Plan, Policy, Reversal, Version, VersionScheme,
+    Engine, Metadata, MigrationInfo, MigrationKind, Plan, Policy, Reversal, SchemaEffect, Version,
+    VersionScheme,
 };
 
 /// Canonical artifact encoding and digest algorithm identity. Frozen from the
@@ -70,6 +71,9 @@ pub struct CatalogEntry {
     pub plan: Option<Plan>,
     /// The authored down body, as checksummed and executed by a revert.
     pub reversal: Reversal,
+    /// Whether generating a schema reads the migration; never checksummed.
+    /// See [`MigrationInfo::schema_effect`].
+    pub schema_effect: SchemaEffect,
     identity: Identity,
     /// A snapshot's coverage manifest: every incremental at or below its
     /// version, in version order. Empty for an incremental.
@@ -128,6 +132,7 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
                 source: migration.source(),
                 plan: migration.planned(),
                 reversal: migration.reversal(),
+                schema_effect: migration.schema_effect(),
                 covers: Vec::new(),
                 index,
             });

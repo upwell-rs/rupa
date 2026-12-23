@@ -61,7 +61,7 @@ impl<M: Clone> Context<M> {
     }
 
     /// The columns of every table: its schema, its name and its columns.
-    fn holders(&self) -> impl Iterator<Item = (Option<&str>, &str, &[ColumnState<M>])> {
+    pub(super) fn holders(&self) -> impl Iterator<Item = (Option<&str>, &str, &[ColumnState<M>])> {
         let tables = self
             .tables
             .iter()

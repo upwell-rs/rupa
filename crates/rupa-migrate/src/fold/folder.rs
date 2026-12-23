@@ -25,7 +25,7 @@ use crate::{DatabaseSchema, Engine, Plan};
 /// the same way throughout.
 #[derive(Debug, Clone)]
 pub struct Folder {
-    context: Context<Arc<str>>,
+    pub(super) context: Context<Arc<str>>,
 }
 
 impl Folder {
