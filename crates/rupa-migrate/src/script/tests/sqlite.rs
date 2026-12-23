@@ -85,7 +85,7 @@ fn rejects_a_reserved_name_written_as_a_string() {
 
         assert_eq!(
             validate_script(script, DialectId::Sqlite),
-            Err(refused.clone()),
+            Err(refused),
             "{script}"
         );
         assert_eq!(
