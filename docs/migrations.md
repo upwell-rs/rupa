@@ -1950,9 +1950,9 @@ the rest. If quotes don't match up or touch other text somewhere in the script,
 they show only `***`. On SQLite text in double quotes counts as a literal where
 it may be one, and so does a word after `DEFAULT`. On MySQL and SQLite a
 statement that isn't on rows, a table, an index or a view, such as `CREATE USER`
-or `PRAGMA`, shows only the keywords it starts with. On PostgreSQL `public.t` is `t` there, as with its own search
-path, and on SQLite `main.t` is. On every engine `--` lines become the `docs` of a table, a column
-or a type:
+or `PRAGMA`, shows only the keywords it starts with. On PostgreSQL `public.t`
+is `t` there, as with its own search path, and on SQLite `main.t` is. On every
+engine `--` lines become the `docs` of a table, a column or a type:
 
 ```sql
 -- The header of the script is not documentation.
@@ -2220,9 +2220,9 @@ none) through the raw connection handle. The SQLite grammar also refuses
 `_rupa_`-prefixed words and quoted identifiers before dispatch
 (`ScriptRule::ReservedName`), because the authorizer never sees the new name of
 `ALTER TABLE … RENAME TO`. A string is refused too where it can only name
-something that is made, renamed or dropped, as in `RENAME TO '_rupa_x'`. The authorizer also sees only a trigger's name and
-table and a view's name when they are created, and both run later on
-connections without it. So before an attempt commits, the SQLite session lexes
+something that is made, renamed or dropped, as in `RENAME TO '_rupa_x'`. The
+authorizer also sees only a trigger's name and table and a view's name when they
+are created, and both run later on connections without it. So before an attempt commits, the SQLite session lexes
 the stored definition of every trigger and view in `main`; one naming a
 `_rupa_` object as a word, quoted identifier or string literal (SQLite reads
 `UPDATE '_rupa_migrations' …` as a table name) fails the attempt with
