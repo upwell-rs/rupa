@@ -2,18 +2,9 @@
 //! `*` stands for the columns there are then, and a name for the column of the
 //! innermost query that has one.
 
+use super::sources::{Shown, ShownColumn};
 use crate::fold::Context;
-use crate::fold::names::Qualified;
-use crate::fold::sql::objects::{Column, Depends, Links, Query, Reference, Source};
-
-/// A source that is a table whose columns are known.
-#[derive(Debug, Clone, Copy)]
-struct Known<'a> {
-    source: &'a Source,
-    table: &'a Qualified,
-    /// The position of the table.
-    at: usize,
-}
+use crate::fold::sql::objects::{Column, Depends, Links, Natural, Place, Query, Reference, Scope};
 
 impl<M: Clone> Context<M> {
     /// Works out the columns the queries of `links` read of the tables that are
@@ -22,13 +13,16 @@ impl<M: Clone> Context<M> {
         let queries = std::mem::take(&mut links.queries);
         let mut columns = Vec::new();
 
-        for query in &queries {
+        for (at, query) in queries.iter().enumerate() {
             for own in &query.named {
-                self.refer(&queries, query, own, &mut columns);
+                let word = own.column.as_ref();
+                let settled = self.refer(&queries, at, own, &mut columns);
+
+                links.words.extend(word.filter(|_| !settled).cloned());
             }
 
-            if query.natural {
-                self.join(query, &mut columns);
+            for own in &query.natural {
+                self.join(&queries, query, own, &mut columns);
             }
         }
 
@@ -36,87 +30,100 @@ impl<M: Clone> Context<M> {
         links.columns = columns;
     }
 
-    /// Adds the columns that `own`, which `query` names, can be.
-    fn refer(&self, queries: &[Query], query: &Query, own: &Reference, columns: &mut Vec<Column>) {
-        let mut inner = Some(query);
-        let mut certain = true;
+    /// Adds the columns that `own`, which the query at `at` names, can be, and
+    /// tells whether it surely is something else than a column of a table.
+    fn refer(
+        &self,
+        queries: &[Query],
+        at: usize,
+        own: &Reference,
+        columns: &mut Vec<Column>,
+    ) -> bool {
+        let named = own.column.as_deref();
+        let given =
+            |at: usize| named.map_or(Depends::No, |name| self.outputs(queries, at).has(name));
+        let mut certain = own.place != Place::Call || !self.is_routine(named);
+        let mut place = own.place;
+        let mut scope = Some(Scope { at, seen: own.seen });
 
-        while let Some(query) = inner {
-            let is_meant = |source: &&Source| own.of.as_ref().is_none_or(|of| source.is(of));
-            let sources = query.sources.iter().filter(is_meant);
-            let found: Vec<_> = sources
-                .clone()
-                .filter_map(|source| self.known(source))
-                .filter(|known| match &own.column {
-                    Some(name) => self.column_called(*known, name).is_some(),
-                    None => true,
-                })
+        if place == Place::Ordered {
+            match given(at) {
+                Depends::Yes => return true,
+                Depends::Maybe => certain = false,
+                Depends::No => {}
+            }
+        }
+
+        while let Some((at, query, seen)) =
+            scope.and_then(|own| Some((own.at, queries.get(own.at)?, own.seen)))
+        {
+            let sources: Vec<_> = query
+                .seen(seen)
+                .filter(|source| own.of.as_ref().is_none_or(|of| source.is(of)))
+                .map(|source| self.shown(queries, source))
                 .collect();
-            let joined = query.natural
-                || own
-                    .column
-                    .as_ref()
-                    .is_some_and(|name| query.joined.contains(name));
-            let one = found.windows(2).all(|pair| pair[0].at == pair[1].at);
-            let depends = if certain && (one || joined || own.column.is_none()) {
-                Depends::Yes
-            } else {
-                Depends::Maybe
-            };
+            let whole = sources.iter().all(|own| own.whole);
+            let found: Vec<_> = sources
+                .iter()
+                .flat_map(|own| &own.columns)
+                .filter(|own| named.is_none_or(|name| own.name == name))
+                .collect();
+            let joined = named.is_none_or(|name| query.joined.iter().any(|own| own == name));
+            let one = found.windows(2).all(|pair| pair[0].of == pair[1].of);
+            let sure = certain && (one || joined || !query.natural.is_empty());
 
-            for known in &found {
-                match &own.column {
-                    Some(name) => {
-                        let name = self.column_called(*known, name);
+            columns.extend(found.iter().filter_map(|own| own.column(sure)));
 
-                        columns.extend(name.map(|name| known.column(name, depends)));
-                    }
-                    None => {
-                        columns.extend(self.names(known.at).map(|name| known.column(name, depends)))
-                    }
+            if !found.is_empty() {
+                return found.iter().all(|own| own.of.is_none() && own.certain);
+            }
+
+            if own.of.is_none() && named.is_none() || own.of.is_some() && !sources.is_empty() {
+                return whole;
+            }
+
+            if std::mem::take(&mut place) == Place::Grouped {
+                match given(at) {
+                    Depends::Yes => return true,
+                    Depends::Maybe => certain = false,
+                    Depends::No => {}
                 }
             }
 
-            if !found.is_empty()
-                || own.column.is_none()
-                || (own.of.is_some() && sources.clone().next().is_some())
-            {
-                return;
-            }
-
-            certain &= sources.clone().all(|own| self.known(own).is_some());
-            inner = query.outer.and_then(|at| queries.get(at));
+            certain &= whole;
+            scope = query.outer;
         }
+
+        false
     }
 
     /// Adds the columns by which `query` joins its sources without naming
-    /// them. With one that isn't known they may be any, and with more than two
-    /// the first may join by a column that only another has.
-    fn join(&self, query: &Query, columns: &mut Vec<Column>) {
-        let known: Vec<_> = query
-            .sources
-            .iter()
-            .filter_map(|source| self.known(source))
-            .collect();
-        let all_known = known.len() == query.sources.len();
-        let depends = if all_known && known.len() == 2 {
-            Depends::Yes
-        } else {
-            Depends::Maybe
+    /// them: those that both sides of `own` have.
+    fn join(&self, queries: &[Query], query: &Query, own: &Natural, columns: &mut Vec<Column>) {
+        let side = |from: usize, to: usize| -> Vec<Shown<'_>> {
+            query.sources[from..to]
+                .iter()
+                .map(|source| self.shown(queries, source))
+                .collect()
         };
+        let left = side(own.seen.from, own.middle);
+        let right = side(own.middle, own.seen.to);
 
-        for (at, own) in known.iter().enumerate() {
-            for name in self.names(own.at) {
-                let called = own.called(self.names(own.at), name);
-                let shared = known.iter().enumerate().any(|(other, source)| {
-                    other != at && self.column_called(*source, called).is_some()
-                });
+        for (own, other) in [(&left, &right), (&right, &left)] {
+            for column in own.iter().flat_map(|own| &own.columns) {
+                let shared = other.iter().map(|other| other.has(column.name)).max();
 
-                if shared || !all_known {
-                    columns.push(own.column(name, depends));
+                match shared.unwrap_or(Depends::No) {
+                    Depends::No => {}
+                    shared => columns.extend(column.column(shared == Depends::Yes)),
                 }
             }
         }
+    }
+
+    /// Whether a function is called `name`.
+    fn is_routine(&self, name: Option<&str>) -> bool {
+        self.reader.objects.routines().any(|own| Some(own) == name)
     }
 
     /// Adds the columns that `links` may name as those of a row: one it casts
@@ -145,7 +152,8 @@ impl<M: Clone> Context<M> {
             let names = self
                 .find_table(ty.table())
                 .into_iter()
-                .flat_map(|at| self.names(at))
+                .flat_map(|at| &self.tables[at].columns)
+                .map(|column| column.column.name.as_str())
                 .filter(|name| every || links.words.iter().any(|own| own == name));
 
             columns.extend(names.map(|name| Column {
@@ -155,56 +163,21 @@ impl<M: Clone> Context<M> {
             }));
         }
     }
-
-    fn known<'a>(&self, source: &'a Source) -> Option<Known<'a>> {
-        let table = source.relation.as_ref()?;
-
-        Some(Known {
-            source,
-            table,
-            at: self.find_table(table.table())?,
-        })
-    }
-
-    /// The names of the columns of the table `at`.
-    fn names(&self, at: usize) -> impl Iterator<Item = &str> {
-        self.tables[at]
-            .columns
-            .iter()
-            .map(|column| column.column.name.as_str())
-    }
-
-    /// The column of `known` that its query calls `name`.
-    fn column_called(&self, known: Known<'_>, name: &str) -> Option<&str> {
-        let given = known.source.columns.iter().position(|own| own == name);
-
-        match given {
-            Some(at) => self.names(known.at).nth(at),
-            None => self
-                .names(known.at)
-                .skip(known.source.columns.len())
-                .find(|own| *own == name),
-        }
-    }
 }
 
-impl<'a> Known<'a> {
-    fn column(&self, name: &str, depends: Depends) -> Column {
-        Column {
-            table: self.table.clone(),
-            name: name.to_owned(),
-            depends,
-        }
-    }
+impl ShownColumn<'_> {
+    /// The column of a table that a query which names this one reads, if any.
+    fn column(&self, sure: bool) -> Option<Column> {
+        let (table, name) = self.of?;
 
-    /// What its query calls the column `name`, one of `names`.
-    fn called<'n>(&self, mut names: impl Iterator<Item = &'n str>, name: &'n str) -> &'n str
-    where
-        'a: 'n,
-    {
-        names
-            .position(|own| own == name)
-            .and_then(|at| self.source.columns.get(at))
-            .map_or(name, String::as_str)
+        Some(Column {
+            table: table.clone(),
+            name: name.to_owned(),
+            depends: if sure {
+                self.certainty()
+            } else {
+                Depends::Maybe
+            },
+        })
     }
 }

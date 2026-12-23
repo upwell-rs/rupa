@@ -16,4 +16,6 @@ mod queries;
 pub(super) use key::{Argument, Arguments, Key, Kind, Match};
 pub(super) use links::{Depends, Links, Target};
 pub(super) use list::{Object, Objects};
-pub(super) use queries::{Column, Query, Reference, Source};
+pub(super) use queries::{
+    Column, Natural, Origin, Output, Place, Query, Reference, Scope, Seen, Source,
+};

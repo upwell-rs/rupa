@@ -21,9 +21,10 @@ impl Cursor<'_> {
         lifetime: Lifetime,
         replaced: Existing,
     ) -> Read<Change> {
+        let recursive = self.before().follows(&["RECURSIVE"]);
         let existing = replaced.or_kept(&mut self);
         let name = self.name()?;
-        let links = self.view_links(&name.name);
+        let links = self.view_links(recursive.then_some(name.name.as_str()));
         let named = Named::new(kind, lifetime.placed(name));
         let mut object = NewObject::new(named, existing);
 
@@ -36,8 +37,9 @@ impl Cursor<'_> {
         Ok(object.into())
     }
 
-    /// What the query after `AS` names, up to the clause that ends a view.
-    fn view_links(mut self, own: &str) -> Links {
+    /// What the query after `AS` names, up to the clause that ends a view. `own`
+    /// is the name of a recursive one.
+    fn view_links(mut self, own: Option<&str>) -> Links {
         for end in [
             &["WITH", "NO", "DATA"][..],
             &["WITH", "DATA"],
@@ -56,7 +58,7 @@ impl Cursor<'_> {
             }
         }
 
-        self.links(Some(own))
+        self.links(own)
     }
 
     /// What follows `CREATE SEQUENCE`.

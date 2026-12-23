@@ -22,6 +22,7 @@ mod run;
 mod schemas;
 mod sequences;
 mod signatures;
+mod sources;
 mod tables;
 mod taken;
 mod triggers;

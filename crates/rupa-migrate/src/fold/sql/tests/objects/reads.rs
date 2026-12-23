@@ -56,6 +56,25 @@ fn a_view_that_reads_a_column_goes_with_it() {
         "SELECT rank() OVER (ORDER BY b) FROM t",
         "SELECT a AS b FROM t WHERE b > 1",
         "SELECT public.t.b FROM public.t",
+        "SELECT c AS b, rank() OVER (ORDER BY b) AS r FROM t",
+        "SELECT a AS b, sum(c) OVER win FROM t WINDOW win AS (ORDER BY b)",
+        "SELECT a, array_agg(c ORDER BY b) AS b FROM t GROUP BY a",
+        "SELECT a, c AS b FROM t ORDER BY (SELECT b)",
+        "SELECT a AS b FROM t UNION (SELECT a AS k FROM t ORDER BY b)",
+        "((SELECT a FROM t)) ORDER BY b",
+        "SELECT min(a) AS b FROM t GROUP BY b",
+        "SELECT DISTINCT ON (a, abs(b)) a, c AS b FROM t",
+        "WITH t AS (SELECT a, b FROM t) SELECT a FROM t",
+        "SELECT a FROM t WHERE b = 1 AND a IN (WITH t AS (SELECT 1 AS a) SELECT a FROM t)",
+        "SELECT a FROM t WHERE a IN (WITH q AS (SELECT 1 AS k) SELECT b FROM q)",
+        "WITH RECURSIVE r AS (SELECT a FROM u UNION ALL SELECT t.a FROM r JOIN t ON t.b = r.a) \
+            SELECT a FROM r",
+        "SELECT t.a FROM w JOIN t ON b = w.e JOIN u ON u.a = w.c",
+        "SELECT x.a FROM (t JOIN w USING (c)) x WHERE x.b > 1",
+        "SELECT a FROM u JOIN t USING (a, b) JOIN w ON w.c = t.c",
+        "SELECT a BETWEEN 1 AND b AS k FROM t",
+        "SELECT CASE a WHEN 1 THEN 2 ELSE b END AS k FROM t",
+        "SELECT a OPERATOR(pg_catalog.+) b AS k FROM t",
     ]
     .into_iter()
     .filter(|query| !goes(view(query)));
@@ -85,11 +104,102 @@ fn a_view_that_only_seems_to_name_a_column_stays() {
         "SELECT sum(a) OVER b FROM t WINDOW b AS (PARTITION BY c)",
         "SELECT t.a FROM t WHERE EXISTS (SELECT b FROM u)",
         "SELECT x.b FROM u x, t",
+        "SELECT u.b FROM t JOIN u ON t.a = u.a ORDER BY b",
+        "SELECT u.b FROM t JOIN u ON t.a = u.a ORDER BY (b) DESC NULLS LAST",
+        "SELECT x.* FROM t, (SELECT b FROM u) x ORDER BY b",
+        "SELECT DISTINCT ON (b) a AS b FROM t",
+        "SELECT DISTINCT ON (b) u.b FROM t, u",
+        "SELECT a, array_agg(c ORDER BY c) AS b FROM t GROUP BY a ORDER BY b",
+        "SELECT c AS b FROM w GROUP BY b",
+        "(SELECT a AS b FROM t) UNION (SELECT a FROM u) ORDER BY b",
+        "SELECT u.a FROM u JOIN u y USING (b) JOIN t ON t.a = u.a",
+        "SELECT u.a FROM u JOIN w ON b = w.c JOIN t ON t.a = u.a",
+        "WITH t AS (SELECT a, d AS b FROM u) SELECT b FROM t",
+        "WITH x AS (SELECT a FROM t), y AS (SELECT a AS b FROM x) SELECT b FROM y",
+        "WITH x (b) AS (SELECT a FROM t) SELECT b FROM x, w",
+        "SELECT CASE a WHEN 1 THEN 2 END b FROM t",
+        "SELECT a IS NULL b FROM t",
+        "SELECT NULL b FROM t",
+        "SELECT true b FROM t",
+        "SELECT current_date b FROM t",
+        "SELECT CURRENT_USER b FROM t",
+        "SELECT localtimestamp b FROM t",
+        "SELECT now()::timestamp with time zone b FROM t",
+        "SELECT a::numeric(10, 2) b FROM t",
+        "SELECT a IS DISTINCT FROM c b FROM t",
+        "SELECT a, sum(c) OVER (b ORDER BY a) FROM t WINDOW b AS (PARTITION BY c)",
+        "SELECT a FROM t b FOR UPDATE OF b",
     ]
     .into_iter()
     .filter(|query| goes(view(query)));
 
     assert_eq!(wrong.collect::<Vec<_>>(), Vec::<&str>::new());
+}
+
+#[test]
+fn a_word_of_the_syntax_is_no_column() {
+    const WORDS: &str = "CREATE TABLE z (id int, ts timestamp, partition int, current int,
+        row int, nulls int, first int, year int, date date, ordinality int, count int,
+        content text)";
+
+    for (column, query, left) in [
+        (
+            "partition",
+            "rank() OVER (PARTITION BY id ORDER BY id)",
+            true,
+        ),
+        ("partition", "rank() OVER (PARTITION BY partition)", false),
+        (
+            "current",
+            "sum(id) OVER (ORDER BY id ROWS CURRENT ROW)",
+            true,
+        ),
+        ("row", "sum(id) OVER (ORDER BY id ROWS CURRENT ROW)", true),
+        ("row", "row", false),
+        ("nulls", "id FROM z ORDER BY id DESC NULLS LAST", true),
+        ("nulls", "id FROM z ORDER BY id, nulls", false),
+        (
+            "first",
+            "id FROM z ORDER BY id FETCH FIRST 1 ROW ONLY",
+            true,
+        ),
+        ("first", "id first", true),
+        ("year", "extract(year FROM ts)", true),
+        ("year", "extract(year FROM ts) + year", false),
+        ("date", "ts::date", true),
+        ("date", "date::text", false),
+        (
+            "count",
+            "id, count(*) FROM z GROUP BY id ORDER BY count",
+            true,
+        ),
+        ("count", "id FROM z ORDER BY count", false),
+        ("content", "xmlparse(content 'a')", true),
+        ("content", "xmlparse(content content)", false),
+    ] {
+        let from = if query.contains(" FROM z") {
+            ""
+        } else {
+            " FROM z"
+        };
+        let made = view(&format!("SELECT {query}{from}"));
+        let dropped = format!("ALTER TABLE z DROP COLUMN {column} CASCADE");
+        let schema = folded(&format!("{WORDS}; {made}; {dropped}"));
+
+        assert_eq!(!schema.objects.is_empty(), left, "{column}: {query}");
+    }
+}
+
+#[test]
+fn a_table_is_read_by_the_query_with_its_name() {
+    const VIEW: &str = "CREATE VIEW v AS WITH t AS (SELECT a FROM t) SELECT a FROM t";
+
+    let left = objects(Postgres, &[MADE, "DROP TABLE t CASCADE"]);
+
+    assert_eq!(
+        objects(Postgres, &[MADE, VIEW, "DROP TABLE t CASCADE"]),
+        left
+    );
 }
 
 #[test]

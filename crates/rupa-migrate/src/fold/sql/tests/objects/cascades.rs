@@ -194,6 +194,40 @@ fn a_string_is_only_a_name_where_one_goes() {
 }
 
 #[test]
+fn a_string_in_a_view_is_only_a_name_where_one_goes() {
+    const SCHEMA: &str = "CREATE SEQUENCE s;
+        CREATE FUNCTION f(int, regclass) RETURNS int LANGUAGE sql AS 'SELECT 1'";
+    const DROPPED: &str = "DROP SEQUENCE s CASCADE";
+
+    let view = |value: &str| format!("CREATE VIEW v AS SELECT {value} AS a").leak();
+
+    for value in [
+        "nextval('s')",
+        "nextval(('s')::regclass)",
+        "nextval($x$s$x$)",
+        "f(1, 's')",
+        "f(1, ('s'))",
+        "regclass 's'",
+        "pg_catalog.regclass 's'",
+        "CAST(('s') AS regclass)",
+        "ARRAY['s']::regclass[]",
+        "coalesce('s', 1::regclass)",
+        "CASE WHEN true THEN 's' ELSE 1::regclass END",
+    ] {
+        super::super::assert_unreadable(&[SCHEMA, view(value), DROPPED]);
+    }
+
+    for value in ["'s'", "upper('s')", "'s'::text", "'s'::text::regclass"] {
+        let left = objects(Postgres, &[SCHEMA, view(value), DROPPED]);
+
+        assert!(
+            left.iter().any(|own| own == "view `v`"),
+            "{value}: {left:?}"
+        );
+    }
+}
+
+#[test]
 fn a_view_may_use_an_operator_that_goes_with_its_function() {
     const FUNCTION: &str =
         "CREATE FUNCTION same(mood, mood) RETURNS bool LANGUAGE sql AS 'SELECT true'";

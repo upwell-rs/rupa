@@ -5,7 +5,7 @@
 //! does this.
 
 use super::key::{Argument, Key, PUBLIC};
-use super::queries::{Column, Query};
+use super::queries::{Column, Origin, Query, Scope};
 use crate::ObjectKind;
 use crate::fold::names::{Name, Qualified, Space};
 
@@ -24,7 +24,7 @@ pub(in crate::fold::sql) struct Links {
     pub(in crate::fold::sql) columns: Vec<Column>,
     /// Its queries, until that is worked out.
     pub(in crate::fold::sql) queries: Vec<Query>,
-    /// Every word in it that can be a column.
+    /// Every word in it that can be a column, once its queries are worked out.
     pub(in crate::fold::sql) words: Vec<String>,
     /// Those that are fields of a value.
     pub(in crate::fold::sql) fields: Vec<String>,
@@ -114,6 +114,28 @@ impl Links {
         }
     }
 
+    /// Adds what `other` names, whose queries can also name the columns that
+    /// `outer` tells.
+    pub(in crate::fold::sql) fn extend(&mut self, other: Self, outer: Option<Scope>) {
+        let before = self.queries.len();
+
+        self.queries.extend(
+            other
+                .queries
+                .into_iter()
+                .map(|own| own.moved(before, outer)),
+        );
+        self.reads.extend(other.reads);
+        self.types.extend(other.types);
+        self.calls.extend(other.calls);
+        self.words.extend(other.words);
+        self.fields.extend(other.fields);
+        self.loose.extend(other.loose);
+        self.every |= other.every;
+        self.grouped |= other.grouped;
+        self.unsure |= other.unsure;
+    }
+
     /// Gives each name the form `written` has for it.
     pub(in crate::fold::sql) fn canonical(&mut self, written: impl Fn(Name<'_>) -> Qualified) {
         let sources = self.queries.iter_mut().flat_map(|query| {
@@ -121,7 +143,10 @@ impl Links {
             let relations = query
                 .sources
                 .iter_mut()
-                .filter_map(|own| own.relation.as_mut());
+                .filter_map(|own| match &mut own.origin {
+                    Origin::Relation(name) => Some(name),
+                    _ => None,
+                });
 
             named.chain(relations)
         });
@@ -196,7 +221,6 @@ impl Links {
             Target::Schema(name) => {
                 let inside = |own: &Qualified| own.schema.as_ref() == Some(name);
                 let mut named = self.each(key).chain([&key.name]);
-
                 let homeless =
                     key.is(ObjectKind::Extension) && self.home.is_none() && name == PUBLIC;
 

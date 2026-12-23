@@ -6,7 +6,7 @@ use crate::fold::names::Qualified;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::cursor::{Cursor, Read, qualified};
 use crate::fold::sql::named::{DropObjects, Existing, Missing, Named, NewObject};
-use crate::fold::sql::objects::{Links, Query, Reference, Source};
+use crate::fold::sql::objects::{Links, Origin, Query, Reference, Scope, Seen, Source};
 
 /// The names a trigger has for the row it runs for.
 const ROWS: [&str; 2] = ["new", "old"];
@@ -34,19 +34,24 @@ impl Cursor<'_> {
         let table = self.name()?;
         let row = |alias: &str| Source {
             alias: alias.to_owned(),
-            ..Source::relation(table.clone())
+            origin: Origin::Relation(table.clone()),
+            columns: Vec::new(),
         };
 
-        links.words.clone_from(&columns);
         links.queries.push(Query {
             sources: ROWS.map(row).into(),
             named: columns.into_iter().map(Reference::value).collect(),
             ..Query::default()
         });
 
+        let outer = Some(Scope {
+            at: 0,
+            seen: Seen::ALL,
+        });
+
         while !self.eat(&["EXECUTE"]) {
             if self.eat(&["WHEN"]) {
-                links.extend(self.parens()?.links(None), Some(0));
+                links.extend(self.parens()?.links(None), outer);
             } else {
                 self.next()?;
             }

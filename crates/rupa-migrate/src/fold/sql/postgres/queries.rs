@@ -10,7 +10,7 @@ use crate::fold::sql::lifetime::TEMPORARY;
 use crate::fold::sql::named::NewObject;
 
 /// The schema of PostgreSQL's own functions.
-const CATALOG: &str = "pg_catalog";
+pub(in crate::fold::sql) const CATALOG: &str = "pg_catalog";
 
 /// The keywords parentheses follow without a call.
 const KEYWORDS: [&str; 35] = [
@@ -84,7 +84,7 @@ pub(in crate::fold::sql) fn is_bare_call(name: &str) -> bool {
 }
 
 /// Whether `name` is a keyword that parentheses follow without a call.
-pub(super) fn is_syntax(name: &str) -> bool {
+pub(in crate::fold::sql) fn is_syntax(name: &str) -> bool {
     KEYWORDS.iter().any(|own| own.eq_ignore_ascii_case(name))
 }
 
@@ -118,6 +118,21 @@ impl<'a> Cursor<'a> {
     /// Whether a query or a change of rows comes next.
     pub(super) fn starts_query(&self) -> bool {
         self.is_any(&["SELECT", "WITH", "VALUES", "TABLE"]) || self.is_any(&DATA)
+    }
+
+    /// Whether what is in the parentheses here starts a query, or one in
+    /// parentheses of its own that aren't those of a joined relation.
+    pub(super) fn holds_query(mut self) -> bool {
+        if self.starts_query() {
+            return true;
+        }
+
+        let Ok(inner) = self.parens() else {
+            return false;
+        };
+        let goes_on = self.is_any(&["UNION", "EXCEPT", "INTERSECT"]) || self.ends_part();
+
+        (goes_on || self.peek() == Some(&Token::RParen)) && inner.holds_query()
     }
 
     /// What follows `EXPLAIN`, which with `ANALYZE` runs the statement.
@@ -259,7 +274,8 @@ impl<'a> Cursor<'a> {
     }
 
     /// Whether what is here is the alias of the function or query whose
-    /// parentheses end before it. After those of `DISTINCT ON` comes a value.
+    /// parentheses end before it. After those of `DISTINCT ON` and `OPERATOR`
+    /// comes a value.
     pub(super) fn is_alias(&self) -> bool {
         let mut depth = 0_usize;
 
@@ -276,9 +292,10 @@ impl<'a> Cursor<'a> {
 
             depth == 0
         });
-        let before = open.and_then(|at| at.checked_sub(1));
 
-        !before.is_some_and(|at| Self { at, ..*self }.is(&["ON"]))
+        !open
+            .map(|at| Self { at, ..*self })
+            .is_some_and(|open| open.is_distinct_on() || open.follows(&["OPERATOR"]))
     }
 
     /// The function of PostgreSQL's own that the name here is, if it is one
