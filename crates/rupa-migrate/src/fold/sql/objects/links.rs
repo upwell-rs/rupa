@@ -195,15 +195,7 @@ impl Links {
             }
             Target::Schema(name) => {
                 let inside = |own: &Qualified| own.schema.as_ref() == Some(name);
-                let mut named = self
-                    .reads
-                    .iter()
-                    .chain(&self.types)
-                    .chain(&self.calls)
-                    .chain(&self.executes)
-                    .chain(&key.on)
-                    .chain([&key.name])
-                    .chain(taken(key));
+                let mut named = self.each(key).chain([&key.name]);
 
                 let homeless =
                     key.is(ObjectKind::Extension) && self.home.is_none() && name == PUBLIC;
@@ -224,13 +216,7 @@ impl Links {
         self.unsure
             || self.every
             || self
-                .reads
-                .iter()
-                .chain(&self.types)
-                .chain(&self.calls)
-                .chain(&self.executes)
-                .chain(&key.on)
-                .chain(taken(key))
+                .each(key)
                 .any(|own| is_known(&own.name) || own.schema.as_deref().is_some_and(is_known))
             || self
                 .words
@@ -273,6 +259,18 @@ impl Links {
         taken(key)
             .chain(&self.types)
             .any(|own| own.schema.as_deref() == name.schema && own.name == name.name)
+    }
+
+    /// Every name that what is called `key` and has these links names with a
+    /// schema or without, its own aside.
+    fn each<'a>(&'a self, key: &'a Key) -> impl Iterator<Item = &'a Qualified> {
+        self.reads
+            .iter()
+            .chain(&self.types)
+            .chain(&self.calls)
+            .chain(&self.executes)
+            .chain(&key.on)
+            .chain(taken(key))
     }
 
     /// Every name it has with a schema or without.

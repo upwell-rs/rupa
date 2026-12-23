@@ -148,9 +148,10 @@ impl<M: Clone> super::Context<M> {
         self.relation_taken(self.tables[at].name(), name) || self.constraint_taken(at, name)
     }
 
-    /// Whether `name` is a relation in the schema of `beside`: a table,
-    /// where indexes belong to a schema one of them or of a key, the sequence of a column, on PostgreSQL a
-    /// composite type, or something SQL made that is no part of what is folded.
+    /// Whether `name` is a relation in the schema of `beside`: a table, where
+    /// indexes belong to a schema one of them or of a key, the sequence of a
+    /// column, on PostgreSQL a composite type, or something SQL made that is no
+    /// part of what is folded.
     pub(super) fn relation_taken(&self, beside: Name<'_>, name: &str) -> bool {
         self.tables
             .iter()

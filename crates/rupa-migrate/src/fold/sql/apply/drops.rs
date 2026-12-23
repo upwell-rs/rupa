@@ -214,8 +214,8 @@ impl<M: Clone> Context<M> {
                 .any(|own| own.key.alike(self.engine, self.mode, key) == Match::Same)
     }
 
-    /// What `key` names that is gone, and how it went, if that is known. All that had its name are gone if one
-    /// was dropped without its arguments.
+    /// What `key` names that is gone, and how it went, if that is known. All
+    /// that had its name are gone if one was dropped without its arguments.
     fn end_of<'a>(&'a self, key: &'a Key) -> Option<(&'a Key, &'a End<M>)> {
         let (engine, mode) = (self.engine, self.mode);
 
