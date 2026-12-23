@@ -79,16 +79,18 @@ fn print(directive: Directive, message: &str) {
     }
 }
 
+/// The lines of `text`, which `\r\n`, `\n` or `\r` end.
+pub(crate) fn lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split("\r\n").flat_map(|line| line.split(['\n', '\r']))
+}
+
 /// `message` as directives of the kind `directive`, one per line. Cargo reads build
 /// script output line by line, so a line break in a message, which can hold
 /// database text, would otherwise start a directive of its own.
 fn directives(directive: Directive, message: &str) -> impl Iterator<Item = String> {
     let key = directive.key();
 
-    message
-        .split("\r\n")
-        .flat_map(|line| line.split(['\n', '\r']))
-        .map(move |line| format!("cargo::{key}={line}"))
+    lines(message).map(move |line| format!("cargo::{key}={line}"))
 }
 
 #[cfg(test)]

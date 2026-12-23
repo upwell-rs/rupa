@@ -1,3 +1,5 @@
+//! Tests of the cargo::error directives a build error becomes.
+
 use super::*;
 
 #[test]

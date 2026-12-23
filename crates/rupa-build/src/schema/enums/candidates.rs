@@ -80,7 +80,7 @@ pub(super) fn candidates<'a>(
             DatabaseColumnType::Set(labels) => (labels, true),
             _ => return None,
         };
-        let key = format!("{}.{}", kept.label, kept.column.name);
+        let key = kept.key();
 
         Some(Candidate {
             declared: declared.of_column(&key),
@@ -89,7 +89,7 @@ pub(super) fn candidates<'a>(
             labels,
             set,
             origin: Origin::Column,
-            overridden: overrides.of(kept.given, &kept.column.declared).is_some(),
+            overridden: overrides.of_column(kept).is_some(),
         })
     });
     let mut candidates: Vec<Candidate<'a>> = types.chain(columns).collect();

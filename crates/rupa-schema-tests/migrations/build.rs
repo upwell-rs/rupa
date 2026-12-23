@@ -1,3 +1,6 @@
+//! Generates the `primary` and `portable` migration catalogs for the schema
+//! generator tests.
+
 use rupa_build::Migrations;
 
 /// The sets of `schema_change!` migrations, which the conformance suite

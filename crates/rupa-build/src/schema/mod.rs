@@ -12,6 +12,7 @@ mod derives;
 mod docs;
 mod enums;
 mod error;
+mod fields;
 mod history;
 mod kept;
 mod keys;

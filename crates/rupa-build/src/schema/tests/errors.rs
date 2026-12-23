@@ -1,3 +1,5 @@
+//! Schemas and options the generator refuses.
+
 use super::*;
 
 /// A schema with `notes (id, title, data)`.

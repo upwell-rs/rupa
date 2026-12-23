@@ -1,3 +1,5 @@
+//! Unit tests of the schema generator, with builders for schemas.
+
 use rupa_migrate::schema::ColumnType;
 use rupa_migrate::{
     DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,

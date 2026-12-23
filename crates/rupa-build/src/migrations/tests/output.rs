@@ -1,3 +1,5 @@
+//! The catalog source, pinned in tests/generated/.
+
 use super::*;
 
 #[test]

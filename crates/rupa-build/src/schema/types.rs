@@ -248,11 +248,11 @@ impl<'a> Types<'a> {
         let overrides = &self.overrides;
         let columns = kept
             .columns()
-            .filter(|kept| overrides.of(kept.given, &kept.column.declared).is_none())
+            .filter(|kept| overrides.of_column(*kept).is_none())
             .map(|kept| {
                 (
                     Some((kept.label, kept.column.name.as_str())),
-                    format!("{}.{}", kept.label, kept.column.name),
+                    kept.key(),
                     &kept.column.ty,
                 )
             });

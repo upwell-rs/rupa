@@ -15,6 +15,7 @@ use rupa_migrate::{
 
 use super::model::{Item, ItemKind};
 use super::resolve::{label, must_be_written, qualified};
+use crate::out::lines;
 
 /// The doc lines of an entity or marker.
 pub(super) fn item(item: &Item<'_>) -> Vec<String> {
@@ -155,7 +156,7 @@ pub(super) fn code(text: &str) -> String {
         .max()
         .unwrap_or_default();
     let fence = "`".repeat(longest + 1);
-    let one_line = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
+    let one_line = lines(text).collect::<Vec<_>>().join(" ");
     let padded = one_line.starts_with(['`', ' ']) || one_line.ends_with(['`', ' ']);
     let pad = if padded { " " } else { "" };
 
@@ -193,15 +194,11 @@ fn comment(comment: Option<&str>) -> Vec<String> {
     let Some(comment) = comment.filter(|comment| !comment.trim().is_empty()) else {
         return Vec::new();
     };
-    let mut lines: Vec<String> = comment
-        .split("\r\n")
-        .flat_map(|line| line.split(['\n', '\r']))
-        .map(|line| escaped(line.trim()))
-        .collect();
+    let mut out: Vec<String> = lines(comment).map(|line| escaped(line.trim())).collect();
 
-    lines.push(String::new());
+    out.push(String::new());
 
-    lines
+    out
 }
 
 fn foreign_key(key: &DatabaseForeignKey) -> String {

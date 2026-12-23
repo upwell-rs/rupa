@@ -9,6 +9,7 @@
 //! [`ColumnOptions::ty`]: super::ColumnOptions::ty
 //! [`SchemaOptions::database_type`]: super::SchemaOptions::database_type
 
+use super::kept::KeptColumn;
 use super::text::Site;
 use super::{SchemaError, SchemaOptions, text};
 
@@ -55,5 +56,10 @@ impl<'a> Overrides<'a> {
                 .find(|(given, _)| given.eq_ignore_ascii_case(declared))
                 .map(|(_, rust)| Override::DatabaseType(rust.as_str()))
         })
+    }
+
+    /// The type the options set for the kept column `kept`.
+    pub(super) fn of_column<'o>(&'o self, kept: KeptColumn<'o>) -> Option<Override<'o>> {
+        self.of(kept.given, &kept.column.declared)
     }
 }
