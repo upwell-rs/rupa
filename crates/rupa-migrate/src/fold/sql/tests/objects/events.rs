@@ -1,6 +1,5 @@
 //! Events, functions of libraries and triggers of MySQL.
 
-use super::super::fold_on;
 use super::{assert_passes, assert_refused, assert_runs, objects};
 use crate::Engine::MySql;
 
@@ -100,6 +99,7 @@ fn a_function_of_a_library_that_may_be_gone_leaves_either() {
 fn a_trigger_is_kept_on_its_table_however_that_is_written() {
     const MADE: &str = "CREATE TABLE t (a INT);
         CREATE TRIGGER x BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1";
+    const AGAIN: &str = "CREATE TRIGGER x BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1";
 
     for table in ["test.t", "T"] {
         let again = format!(
@@ -117,5 +117,9 @@ fn a_trigger_is_kept_on_its_table_however_that_is_written() {
         &[MADE, other],
         "trigger `x` on table `t` exists already, created by 1",
     );
-    assert!(fold_on(MySql, &[MADE, MADE]).is_err());
+    assert_refused(
+        MySql,
+        &[MADE, AGAIN],
+        "trigger `x` on table `t` exists already, created by 1",
+    );
 }
