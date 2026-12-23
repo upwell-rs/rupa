@@ -29,7 +29,7 @@ impl<M: Clone> Context<M> {
     pub(super) fn give_sequence(
         &mut self,
         by: &M,
-        key: &Key,
+        key: Key,
         owner: Option<&Owner>,
     ) -> Result<(), FoldErrorKind<M>> {
         let owning = match owner {
@@ -48,7 +48,7 @@ impl<M: Clone> Context<M> {
         if let Some((table, column)) = owning {
             self.tables[table].columns[column]
                 .sequences
-                .insert(0, key.name.name.clone());
+                .insert(0, key.name.name);
 
             return Ok(());
         }
@@ -57,7 +57,7 @@ impl<M: Clone> Context<M> {
             made.doubt();
         }
 
-        let key = Key::new(Kind::Object(ObjectKind::Sequence), key.name.clone());
+        let key = Key::new(Kind::Object(ObjectKind::Sequence), key.name);
 
         self.reader
             .objects

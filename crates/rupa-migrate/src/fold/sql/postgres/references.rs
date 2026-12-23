@@ -156,8 +156,9 @@ impl Reading<'_> {
 
             return;
         };
-        let of = names.pop().map(|own| qualified(names.pop(), own));
-        let whole = qualified(of.as_ref().map(|own| own.name.clone()), name);
+        let of = names.pop();
+        let within = names.pop();
+        let whole = qualified(of, name);
         let calls = self.cursor.peek() == Some(&Token::LParen);
 
         if self.top().relation {
@@ -191,7 +192,7 @@ impl Reading<'_> {
             }
         } else if !self.is_other(start, &whole) {
             self.refer(Reference {
-                of,
+                of: whole.schema.map(|own| qualified(within, own)),
                 column: Some(whole.name),
             });
         }

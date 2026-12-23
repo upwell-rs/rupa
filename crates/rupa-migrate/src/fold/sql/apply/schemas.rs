@@ -38,11 +38,18 @@ impl<M: Clone> Context<M> {
     pub(super) fn drop_schemas(
         &mut self,
         by: &M,
-        schemas: &[String],
+        schemas: &[&str],
     ) -> Result<(), FoldErrorKind<M>> {
         self.leave_schemas(schemas)?;
 
-        for schema in schemas {
+        for &schema in schemas {
+            let key = Key::new(
+                Kind::Object(ObjectKind::Schema),
+                Qualified {
+                    schema: None,
+                    name: schema.to_owned(),
+                },
+            );
             let own = self.canonical_schema(schema).map(str::to_owned);
             let inside: Vec<_> = self
                 .reader
@@ -59,21 +66,12 @@ impl<M: Clone> Context<M> {
                 .collect();
             let mut targets: Vec<_> = inside.iter().map(|key| self.target(key)).collect();
 
-            for key in inside {
-                self.remove(by, key);
+            for held in inside {
+                self.remove(by, held);
             }
 
-            targets.push(Target::Schema(schema.clone()));
+            targets.push(Target::Schema(schema.to_owned()));
             self.take_along(by, targets)?;
-
-            let key = Key::new(
-                Kind::Object(ObjectKind::Schema),
-                Qualified {
-                    schema: None,
-                    name: schema.clone(),
-                },
-            );
-
             self.remove(by, key);
         }
 
@@ -88,7 +86,7 @@ impl<M: Clone> Context<M> {
         schema: &str,
         new: &str,
     ) -> Result<(), FoldErrorKind<M>> {
-        self.leave_schemas(&[schema.to_owned()])?;
+        self.leave_schemas(&[schema])?;
 
         let from = self.canonical_schema(schema).map(str::to_owned);
         let to = self.canonical_schema(new).map(str::to_owned);
@@ -135,7 +133,7 @@ impl<M: Clone> Context<M> {
 
     /// Refuses to drop or rename `schemas` if a table, a type or an expression
     /// is or names something in one, since those aren't followed.
-    fn leave_schemas(&mut self, schemas: &[String]) -> Result<(), FoldErrorKind<M>> {
+    fn leave_schemas(&mut self, schemas: &[&str]) -> Result<(), FoldErrorKind<M>> {
         let hit = |own: Option<&str>| {
             schemas
                 .iter()
@@ -153,12 +151,11 @@ impl<M: Clone> Context<M> {
             .living
             .iter()
             .any(|own| own.key.name.schema.is_some());
-        let names: Vec<_> = schemas.iter().map(String::as_str).collect();
         let holding = self.tables.iter().any(|table| hit(table.schema.as_deref()))
             || self.types.iter().any(|ty| hit(ty.ty.schema.as_deref()))
             || used
             || (own && (known || elsewhere))
-            || self.is_named(&names);
+            || self.is_named(schemas);
 
         if holding || self.mode == Mode::Check {
             self.unreadable()?;

@@ -66,11 +66,13 @@ impl<M: Clone> Context<M> {
         let found = self.used(&key, if_exists)?;
         let known = found.map(|at| self.reader.objects.living[at].key.clone());
         let old = known.unwrap_or(key);
-        let new = Key {
+        let mut new = Key {
+            kind: old.kind,
             name: self.renamed(old.spaced(), to).into(),
-            ..old.clone()
+            arguments: old.arguments.clone(),
+            on: old.on.clone(),
         };
-        let unique = new.unique();
+        let all = new.take_all();
 
         if let Some(own) = self
             .reader
@@ -78,7 +80,7 @@ impl<M: Clone> Context<M> {
             .living
             .iter()
             .filter(|own| own.key != old && own.made.certain(self.epoch))
-            .find(|own| own.key.compare(engine, mode, &unique) == Match::Same)
+            .find(|own| own.key.compare(engine, mode, &new) == Match::Same)
         {
             return Err(FoldErrorKind::Exists {
                 object: own.key.object(),
@@ -95,8 +97,9 @@ impl<M: Clone> Context<M> {
         self.reader
             .objects
             .living
-            .retain(|own| own.key.compare(engine, mode, &unique) != Match::Same);
-        self.reader.objects.unbury(engine, mode, &unique);
+            .retain(|own| own.key.compare(engine, mode, &new) != Match::Same);
+        self.reader.objects.unbury(engine, mode, &new);
+        new.put_all(all);
 
         if old.kind.is_routine() {
             self.reader
@@ -212,7 +215,7 @@ impl<M: Clone> Context<M> {
                 let skips = self.may_skip(altered.if_exists, key.name.table());
 
                 if !skips && !(altered.if_exists && self.is_missing(altered.object.name.table())) {
-                    self.give_sequence(by, &key, owner.as_ref())?;
+                    self.give_sequence(by, key, owner.as_ref())?;
                 }
             }
         }

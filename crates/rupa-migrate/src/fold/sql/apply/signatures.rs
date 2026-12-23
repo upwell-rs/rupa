@@ -2,11 +2,11 @@
 
 use crate::ObjectKind;
 use crate::fold::names::{Name, Qualified, Space};
-use crate::fold::parts::{Form, Value};
+use crate::fold::parts::Form;
 use crate::fold::sql::change::{BaseType, DataType};
 use crate::fold::sql::named::{NewObject, Parameter, ParameterType, Way};
 use crate::fold::sql::objects::{Argument, Arguments, Kind, Links};
-use crate::fold::{Context, FoldErrorKind, Mode, SchemaObject};
+use crate::fold::{Context, FoldErrorKind, Mode};
 
 impl<M: Clone> Context<M> {
     /// What a routine of `kind` with `parameters` takes.
@@ -133,61 +133,6 @@ impl<M: Clone> Context<M> {
                 Argument::Unknown => links.unsure = true,
             }
         }
-    }
-
-    /// Every default, computed value, check and index expression that is
-    /// certain, with what it is of.
-    pub(super) fn certain_expressions(&self) -> impl Iterator<Item = (SchemaObject, &str)> {
-        let epoch = self.epoch;
-
-        self.tables.iter().flat_map(move |table| {
-            let columns = table
-                .columns
-                .iter()
-                .filter(move |own| own.made.certain(epoch) && own.value != Value::Sequence)
-                .filter_map(|own| {
-                    let object = SchemaObject::Column {
-                        table: table.name.clone(),
-                        column: own.column.name.clone(),
-                    };
-
-                    Some((object, own.value.text()?))
-                });
-            let checks = table
-                .constraints
-                .iter()
-                .filter(move |own| own.made.certain(epoch))
-                .filter_map(|own| {
-                    let object = match &own.name {
-                        Some(name) => SchemaObject::Constraint {
-                            table: table.name.clone(),
-                            name: name.clone(),
-                        },
-                        None => SchemaObject::Table {
-                            schema: table.schema.clone(),
-                            name: table.name.clone(),
-                        },
-                    };
-
-                    Some((object, own.text.as_deref()?))
-                });
-            let indexes = table
-                .indexes
-                .iter()
-                .filter(move |own| own.made.certain(epoch))
-                .flat_map(|own| {
-                    own.expressions().map(|text| {
-                        let object = SchemaObject::Index {
-                            table: table.name.clone(),
-                            name: own.index.name.clone(),
-                        };
-
-                        (object, text)
-                    })
-                });
-
-            columns.chain(checks).chain(indexes)
-        })
     }
 }
 

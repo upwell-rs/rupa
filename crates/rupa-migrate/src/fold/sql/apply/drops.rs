@@ -33,7 +33,7 @@ impl<M: Clone> Context<M> {
                 }
             }
         } else if schemas {
-            let names = dropped.objects.iter().map(|own| own.name.name.clone());
+            let names = dropped.objects.iter().map(|own| own.name.name.as_str());
 
             return self.drop_schemas(by, &names.collect::<Vec<_>>());
         } else {

@@ -23,7 +23,7 @@ impl Cursor<'_> {
     ) -> Read<Change> {
         let kept = self.eat(&["IF", "NOT", "EXISTS"]);
         let name = self.name()?;
-        let own = name.name.clone();
+        let links = self.view_links(&name.name);
         let named = Named::new(kind, lifetime.placed(name));
         let mut object = NewObject::new(named, Existing::of(replaced, kept));
 
@@ -31,7 +31,7 @@ impl Cursor<'_> {
             object.called = self.called_after_as()?;
         }
 
-        object.links = self.view_links(&own);
+        object.links = links;
 
         Ok(object.into())
     }

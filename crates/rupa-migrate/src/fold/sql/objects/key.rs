@@ -270,19 +270,17 @@ impl Key {
             .is_some_and(|own| own.inputs.is_empty())
     }
 
-    /// The key by what must be unique: what a procedure only gives may be the
-    /// same as another takes.
-    pub(in crate::fold::sql) fn unique(&self) -> Self {
-        let arguments = self.arguments.as_ref().map(|own| Arguments {
-            inputs: own.inputs.clone(),
-            all: None,
-        });
+    /// Takes what a procedure is also named by, which leaves the key by what
+    /// must be unique: what a procedure only gives may be the same as another
+    /// takes.
+    pub(in crate::fold::sql) fn take_all(&mut self) -> Option<Vec<Argument>> {
+        self.arguments.as_mut().and_then(|own| own.all.take())
+    }
 
-        Self {
-            kind: self.kind,
-            name: self.name.clone(),
-            arguments,
-            on: self.on.clone(),
+    /// Gives back what [`Key::take_all`] took.
+    pub(in crate::fold::sql) fn put_all(&mut self, all: Option<Vec<Argument>>) {
+        if let Some(arguments) = &mut self.arguments {
+            arguments.all = all;
         }
     }
 

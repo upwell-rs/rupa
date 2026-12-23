@@ -236,12 +236,13 @@ impl<M> Objects<M> {
     /// Follows the column `from` of the table `table` to the name `to`. A word
     /// may be of another column, so it can be either from now on.
     pub(in crate::fold) fn renamed_column(&mut self, table: Name<'_>, from: &str, to: &str) {
-        let table = Qualified::from(table);
+        let is_of =
+            |own: &Qualified| own.schema.as_deref() == table.schema && own.name == table.name;
 
         for own in &mut self.living {
             let columns = own.links.columns.iter_mut();
 
-            for column in columns.filter(|own| own.table == table && own.name == from) {
+            for column in columns.filter(|own| is_of(&own.table) && own.name == from) {
                 to.clone_into(&mut column.name);
             }
 

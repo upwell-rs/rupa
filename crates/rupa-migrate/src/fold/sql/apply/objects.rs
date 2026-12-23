@@ -52,10 +52,9 @@ impl<M: Clone> Context<M> {
             && self.engine == Engine::Sqlite
             && named.name.schema.is_none()
         {
-            let hiding = Key {
-                name: Lifetime::Temporary.placed(key.name.clone()),
-                ..key.clone()
-            };
+            let mut hiding = key.clone();
+
+            hiding.name = Lifetime::Temporary.placed(hiding.name);
 
             if self
                 .reader
@@ -163,8 +162,7 @@ impl<M: Clone> Context<M> {
         key: &mut Key,
         existing: Existing,
     ) -> Result<Standing, FoldErrorKind<M>> {
-        let unique = key.unique();
-        let full = std::mem::replace(key, unique);
+        let all = key.take_all();
         let found = self.certain_named(key)?;
 
         if let Some((object, by, replaceable)) = found {
@@ -172,7 +170,7 @@ impl<M: Clone> Context<M> {
                 Existing::Keep if self.keeps(key) => Ok(Standing::Kept),
                 Existing::Replace if replaceable => {
                     self.forget(key);
-                    *key = full;
+                    key.put_all(all);
 
                     Ok(Standing::Free)
                 }
@@ -190,7 +188,7 @@ impl<M: Clone> Context<M> {
         let unsure = self.mode == Mode::Check && existing == Existing::Keep && !certain;
 
         self.forget(key);
-        *key = full;
+        key.put_all(all);
 
         Ok(if unsure {
             Standing::Unsure

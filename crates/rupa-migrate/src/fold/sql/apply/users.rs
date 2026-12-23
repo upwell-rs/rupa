@@ -9,6 +9,7 @@ use rupa_sql::script::{Grammar, Token};
 
 use crate::fold::expression::{name, significant};
 use crate::fold::names::{Name, Qualified};
+use crate::fold::parts::Value;
 use crate::fold::sql::objects::Key;
 use crate::fold::sql::postgres;
 use crate::fold::{Context, FoldErrorKind, SchemaObject};
@@ -31,10 +32,9 @@ impl<M: Clone> Context<M> {
             .map(|own| own.key.object());
 
         signature.or_else(|| {
-            self.certain_expressions()
-                .filter(|_| !self.was_renamed(&ty.name))
-                .find(|(_, text)| casts_to(text, ty.ty()))
-                .map(|(object, _)| object)
+            (!self.was_renamed(&ty.name))
+                .then(|| self.certain_user(|text| casts_to(text, ty.ty())))
+                .flatten()
         })
     }
 
@@ -55,11 +55,8 @@ impl<M: Clone> Context<M> {
             .map(|own| own.key.object());
         let user = trigger.or_else(|| {
             self.is_plain(key)
-                .then(|| self.certain_expressions())
-                .into_iter()
+                .then(|| self.certain_user(|text| calls_bare(text, key.name.table())))
                 .flatten()
-                .find(|(_, text)| calls_bare(text, key.name.table()))
-                .map(|(object, _)| object)
         });
 
         match user {
@@ -69,6 +66,56 @@ impl<M: Clone> Context<M> {
             }),
             None => Ok(()),
         }
+    }
+
+    /// What the first certain default, computed value, check or index
+    /// expression that `uses` picks is of.
+    fn certain_user(&self, uses: impl Fn(&str) -> bool) -> Option<SchemaObject> {
+        let epoch = self.epoch;
+
+        self.tables.iter().find_map(|table| {
+            let column = || {
+                table
+                    .columns
+                    .iter()
+                    .filter(|own| own.made.certain(epoch) && own.value != Value::Sequence)
+                    .find(|own| own.value.text().is_some_and(&uses))
+                    .map(|own| SchemaObject::Column {
+                        table: table.name.clone(),
+                        column: own.column.name.clone(),
+                    })
+            };
+            let check = || {
+                table
+                    .constraints
+                    .iter()
+                    .filter(|own| own.made.certain(epoch))
+                    .find(|own| own.text.as_deref().is_some_and(&uses))
+                    .map(|own| match &own.name {
+                        Some(name) => SchemaObject::Constraint {
+                            table: table.name.clone(),
+                            name: name.clone(),
+                        },
+                        None => SchemaObject::Table {
+                            schema: table.schema.clone(),
+                            name: table.name.clone(),
+                        },
+                    })
+            };
+            let index = || {
+                table
+                    .indexes
+                    .iter()
+                    .filter(|own| own.made.certain(epoch))
+                    .find(|own| own.expressions().any(&uses))
+                    .map(|own| SchemaObject::Index {
+                        table: table.name.clone(),
+                        name: own.index.name.clone(),
+                    })
+            };
+
+            column().or_else(check).or_else(index)
+        })
     }
 
     fn is_certain(&self, key: &Key) -> bool {
