@@ -38,7 +38,7 @@ fn a_view_that_reads_a_column_goes_with_it() {
     let wrong = [
         "SELECT DISTINCT ON (a) * FROM t",
         "TABLE t",
-        "SELECT a FROM u UNION TABLE t",
+        "SELECT a, b AS k, d, NULL::addr AS e FROM u UNION TABLE t",
         "SELECT t.a FROM t NATURAL JOIN u",
         "SELECT a FROM t JOIN u USING (a, b)",
         "SELECT q FROM t AS x (p, q)",
@@ -77,7 +77,7 @@ fn a_view_that_only_seems_to_name_a_column_stays() {
         "SELECT g(b => a) FROM t",
         "SELECT g(b := a) FROM t",
         "SELECT p FROM t AS x (p, q)",
-        "SELECT t.a, u.* FROM t, u",
+        "SELECT t.a AS k, u.* FROM t, u",
         "SELECT u.b FROM t, u",
         "SELECT t.a FROM t NATURAL JOIN w",
         "SELECT * FROM (SELECT a FROM t) x",
