@@ -24,6 +24,7 @@ mod composite;
 mod enum_set;
 mod enums;
 mod label;
+mod name;
 mod set;
 mod ty;
 
@@ -35,10 +36,11 @@ pub use enums::{EnumValue, UnknownLabel};
 #[doc(hidden)]
 pub use enums::{has_labels, has_labels_in_order};
 pub use label::EnumLabel;
+pub use name::TypeName;
 pub use set::{LabelBits, LabelSet, SetBits, UnknownBit};
-pub use ty::{CompositeField, CustomKind, CustomType, TypeName};
+pub use ty::{CompositeField, CustomKind, CustomType};
 
-pub(crate) use ty::str_eq;
+pub(crate) use name::str_eq;
 
 #[cfg(test)]
 mod tests;
