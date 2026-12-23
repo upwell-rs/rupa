@@ -16,8 +16,9 @@ fn update_set_uses_column_codec() {
         .filter(User::ID.eq(7))
         .affected();
     let Statement::Update(u) = q.statement() else {
-        panic!()
+        panic!("expected an update")
     };
+
     assert_eq!(
         u.set[0],
         (

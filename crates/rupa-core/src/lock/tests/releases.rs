@@ -69,6 +69,7 @@ fn a_refused_release_stays_owed_first() {
     assert_eq!(owed(&state), [a, b], "retried in the same order");
 }
 
+/// The `COMMIT` succeeds; then the owed release fails.
 #[test]
 fn a_release_failing_after_the_transaction_ended_is_not_reported() {
     for (error, poisoned) in [(Fake::Lost, true), (Fake::Refused, false)] {
@@ -81,7 +82,6 @@ fn a_release_failing_after_the_transaction_ended_is_not_reported() {
             .after(rows(Value::I64(1)))
             .expect("acquired");
 
-        // The COMMIT succeeded; then the owed release fails.
         state.after_control(&TxStatement::Commit);
         state.flush_after_control(|_| Err(error.clone()));
 
