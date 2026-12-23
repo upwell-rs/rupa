@@ -3001,6 +3001,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rupa-example-schema"
+version = "0.0.0"
+dependencies = [
+ "rupa",
+ "rupa-build",
+ "rupa-example-db",
+ "rupa-migrate",
+]
+
+[[package]]
 name = "rupa-macros"
 version = "0.1.0-pre.4"
 dependencies = [

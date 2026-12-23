@@ -57,7 +57,7 @@ fn discovered_catalog_applies_sql_single_file_and_directory_migrations_in_order(
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
-        ["1", "2", "3", "4"]
+        ["1", "2", "3", "4", "5"]
     );
 
     let (title, slug): (String, String) = connection
@@ -98,7 +98,7 @@ fn a_fresh_database_starts_from_the_snapshot_and_matches_a_replay() {
 
     assert_eq!(report.snapshot, Some(version("3")));
     assert_eq!(report.covered, [version("1"), version("2"), version("3")]);
-    assert_eq!(report.applied, [version("4")]);
+    assert_eq!(report.applied, [version("4"), version("5")]);
     assert_eq!(notes(&mut snapshotted), notes(&mut replayed));
     assert_eq!(
         columns(&mut snapshotted, "notes"),
@@ -122,6 +122,7 @@ fn descriptions_come_from_file_headers_and_inputs_exclude_them() {
             "Add a slug column derived from each title.",
             "Notes with normalized titles and slugs, as migrations 1 to 3 leave them.",
             "Create the tags table from its entity and index note slugs.",
+            "Let a note be pinned to the top of the list.",
         ]
     );
     assert_eq!(
@@ -132,6 +133,7 @@ fn descriptions_come_from_file_headers_and_inputs_exclude_them() {
             MigrationKind::Incremental,
             MigrationKind::Snapshot,
             MigrationKind::Incremental,
+            MigrationKind::Incremental,
         ],
         "the snapshot from `snapshots/` follows the incremental of its version"
     );
@@ -141,7 +143,7 @@ fn descriptions_come_from_file_headers_and_inputs_exclude_them() {
         "a SQL migration's down file is part of its artifact"
     );
     assert!(
-        [infos[1], infos[2], infos[4]]
+        [infos[1], infos[2], infos[4], infos[5]]
             .iter()
             .all(|i| i.inputs.is_empty()),
         "a Rust migration's code is never checksummed: its plan or metadata identifies it"
@@ -157,6 +159,7 @@ fn descriptions_come_from_file_headers_and_inputs_exclude_them() {
             Some("0003_add_slugs/mod.rs"),
             Some("0003_notes_with_slugs.sql"),
             Some("0004_create_tags.rs"),
+            Some("0005_pin_notes.rs"),
         ],
         "reports still name each migration's source"
     );
@@ -178,7 +181,7 @@ fn sql_planned_and_imperative_down_bodies_revert_the_newest_installations() {
         .apply_with(&catalog, &REPLAY)
         .expect("replay discovered migrations");
 
-    let refused = connection.revert(&catalog, RevertTarget::Last(4));
+    let refused = connection.revert(&catalog, RevertTarget::Last(5));
 
     assert!(
         matches!(
@@ -193,7 +196,7 @@ fn sql_planned_and_imperative_down_bodies_revert_the_newest_installations() {
         .revert(&catalog, RevertTarget::To(version("2")))
         .expect("revert the planned and directory migrations");
 
-    assert_eq!(report.reverted, [version("4"), version("3")]);
+    assert_eq!(report.reverted, [version("5"), version("4"), version("3")]);
     assert_eq!(report.remaining, [version("1"), version("2")]);
     assert!(
         columns(&mut connection, "tags").is_empty(),
@@ -205,5 +208,8 @@ fn sql_planned_and_imperative_down_bodies_revert_the_newest_installations() {
         .apply(&catalog)
         .expect("reapply the reverted migrations");
 
-    assert_eq!(reapplied.applied, [version("3"), version("4")]);
+    assert_eq!(
+        reapplied.applied,
+        [version("3"), version("4"), version("5")]
+    );
 }

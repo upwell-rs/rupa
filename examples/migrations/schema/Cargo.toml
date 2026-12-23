@@ -1,0 +1,22 @@
+[package]
+name = "rupa-example-schema"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Example crate with entities generated from the db crate's primary migrations"
+
+[dependencies]
+rupa = { path = "../../../crates/rupa", default-features = false }
+
+[build-dependencies]
+db = { package = "rupa-example-db", path = "../db" }
+rupa = { path = "../../../crates/rupa", default-features = false, features = ["migrations", "sync", "sqlite"] }
+rupa-build = { workspace = true, features = ["schema"] }
+# `read_schema`: the `rupa` crate has no feature for it.
+rupa-migrate = { workspace = true, features = ["schema"] }
+
+[dev-dependencies]
+db = { package = "rupa-example-db", path = "../db" }
+rupa = { path = "../../../crates/rupa", default-features = false, features = ["migrations", "sync", "sqlite"] }
