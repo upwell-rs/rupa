@@ -92,9 +92,7 @@ pub(crate) fn from_mysql(v: &mysql::Value, want: SqlType, index: usize) -> Resul
     Ok(match (want, v) {
         (_, M::NULL) => Value::Null(want),
         (SqlType::Bool, v) => Value::Bool(column.int(v)? != 0),
-        (SqlType::I16, v) => Value::I16(column.narrow(column.int(v)?)?),
-        (SqlType::I32, v) => Value::I32(column.narrow(column.int(v)?)?),
-        (SqlType::I64, v) => Value::I64(column.int(v)?),
+        (SqlType::I16 | SqlType::I32 | SqlType::I64, v) => column.narrow(column.int(v)?)?,
         (SqlType::F32 | SqlType::F64, M::Double(f)) => Value::F64(*f),
         (SqlType::F32 | SqlType::F64, M::Float(f)) => Value::F64(f64::from(*f)),
         (SqlType::Text, M::Bytes(b)) => Value::Text(column.utf8(b)?.to_owned()),
@@ -189,9 +187,10 @@ impl Column {
         }
     }
 
-    /// `n` as the narrower integer `T`, if it fits.
-    fn narrow<T: TryFrom<i64>>(self, n: i64) -> Result<T, RowError> {
-        T::try_from(n).map_err(|_| RowError::out_of_range(self.index, self.want, n))
+    /// `n` as the integer type asked for, if it fits.
+    fn narrow(self, n: i64) -> Result<Value, RowError> {
+        Value::narrowed(n, self.want)
+            .ok_or_else(|| RowError::out_of_range(self.index, self.want, n))
     }
 
     /// A date and time, which MySQL sends for `DATE` and `DATETIME`.

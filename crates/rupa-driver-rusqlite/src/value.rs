@@ -104,15 +104,8 @@ pub(crate) fn from_sql(v: ValueRef<'_>, want: SqlType, index: usize) -> Result<V
     let found = storage_class(v);
     #[cfg(feature = "chrono")]
     let invalid = || RowError::invalid(index, want, found);
-    let int = |n: i64| -> Result<Value, RowError> {
-        let out_of_range = |_| RowError::out_of_range(index, want, n);
-
-        Ok(match want {
-            SqlType::I16 => Value::I16(n.try_into().map_err(out_of_range)?),
-            SqlType::I32 => Value::I32(n.try_into().map_err(out_of_range)?),
-            _ => Value::I64(n),
-        })
-    };
+    let int =
+        |n: i64| Value::narrowed(n, want).ok_or_else(|| RowError::out_of_range(index, want, n));
     let text = |bytes| std::str::from_utf8(bytes).map_err(refused(index, want, found));
 
     Ok(match (want, v) {
