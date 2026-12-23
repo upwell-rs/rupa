@@ -1,4 +1,7 @@
+//! A filter cannot name a parameter that does not exist.
+
 use rupa::prelude::*;
+/// The entity queried.
 #[derive(Debug, Entity)]
 #[entity(table = "t")]
 pub struct User { #[id] id: i64, email: String, #[column(json)] prefs: Prefs }

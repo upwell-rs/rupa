@@ -92,7 +92,7 @@ error[E0277]: a column of type `String` can't be set to a `ExcludedJson<Draft, S
    = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
    = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 help: the trait `IntoExpr<String>` is implemented for `&str`
-  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+  --> $WORKSPACE/crates/rupa-core/src/expr/operand.rs
    |
    | impl IntoExpr<String> for &str {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

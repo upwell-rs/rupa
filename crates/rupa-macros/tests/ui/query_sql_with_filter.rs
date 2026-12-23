@@ -1,4 +1,7 @@
+//! A query takes SQL text or a filter, not both.
+
 use rupa::prelude::*;
+/// The entity queried.
 #[derive(Debug, Entity)]
 #[entity(table = "t")]
 pub struct User { #[id] id: i64, email: String, #[column(json)] prefs: Prefs }

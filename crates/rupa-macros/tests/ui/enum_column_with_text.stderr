@@ -6,7 +6,7 @@ error[E0277]: `&str` cannot be used as an expression of type `Status`
    |
 help: the trait `IntoExpr<Status>` is not implemented for `&str`
       but trait `IntoExpr<String>` is implemented for it
-  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+  --> $WORKSPACE/crates/rupa-core/src/expr/operand.rs
    |
    | impl IntoExpr<String> for &str {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
