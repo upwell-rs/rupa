@@ -868,7 +868,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   parts; a journal written before this change still works; on MySQL the parts change nothing; a plan without
   parts keeps its checksum; done when: the migration suites of all drivers and the branch checks pass
 - [ ] **T18 — `schema_change!`** — done when: the branch checks pass
-  - [ ] **T18.1 — Syntax, macro and discovery** — tier: senior; depends on: T17;
+  - [x] **T18.1 — Syntax, macro and discovery** — tier: senior; depends on: T17;
     files: new `crates/rupa-schema-syntax/`, `crates/rupa-macros/`, `crates/rupa-build/src/`,
     `crates/rupa/src/`, `Cargo.toml`, `Cargo.lock`, `release-plz.toml`; senior because the syntax is
     public API with two readers; tests: each step's plan equals the hand-written `Plan`, checksum
@@ -1426,3 +1426,17 @@ After T12's third review:
 - An attempt that ran without a transaction always blocks, also when its migration has been rewritten in parts since.
 - After a connection lost while a new attempt is being journaled, `ApplyReport::unfinished` may name the attempt before it; `status` names the right one.
 - `Plan` is `#[must_use]`, and the conformance suite's `Target` requires `Sync`, since the run that dies has its own thread.
+
+### T18.1 (`schema_change!`)
+
+- The build script can't run the code of its own crate, so it makes the plan from the parsed steps itself. The macro writes builder calls and the build script makes them, both from the one parser; a test compares every step of the two, checksum included.
+- `rupa-core`, `rupa-sql` and `rupa-migrate` changed too: `CustomType::by_name` for `type ".."` and `set ".."`, `IndexColumn::untyped` for keys whose column types the macro can't know, and `EntityAttributes` with `AttributeTarget`.
+- Order of what is said of generated code: schema-wide options, then the migrations, then the options of one table. Capabilities: `TableOptions`, then `#[entity(..)]`, then the schema-wide default.
+- The doc comments of a migration are written as they are, before the escaped comment of the database.
+- Attributes of something the schema doesn't have are a `cargo::warning` in every mode, not only from a database.
+- A doc comment on `alter_table`, or on any step that creates or adds nothing, is about the step and isn't kept.
+- The type a `schema_change!` declares must have the name its file gives it (`Error::ChangeName`).
+- Not offered, so written as `sql`: a primary or foreign key on an added column, and dropping a unique constraint. Also not offered: arrays of `type ".."`, and a `type ".."` field in a `create_type .. struct`.
+- A table that is rebuilt keeps its attributes when the new table is made, the old one dropped and the new one renamed; not when the old one is renamed away first.
+- Found here, missed in T16: the `--` text the fold collects as `docs` was never written as rustdoc. It is fixed on this branch, with T18.2.
+- Size: about 3,890 added code lines, of which 1,660 are the shared parser. It stays one pull request, as the owner agreed for larger ones.
