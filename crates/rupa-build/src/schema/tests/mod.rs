@@ -13,6 +13,7 @@ mod bits;
 mod casing;
 mod catalog;
 mod changes;
+mod comments;
 mod errors;
 mod history;
 mod markdown;
