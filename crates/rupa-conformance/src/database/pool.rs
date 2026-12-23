@@ -83,7 +83,7 @@ pub trait Notes: Send + Sync {
     async fn all(&self) -> Result<Vec<Note>, rupa::DatabaseError>;
 }
 
-/// Runs the whole suite through `db`; see the [module docs](self). `ddl`
+/// Runs the whole suite through `db`; see the [module docs](super). `ddl`
 /// resets the schema before each case.
 pub async fn run_database(db: &Database, ddl: &'static str) {
     {
