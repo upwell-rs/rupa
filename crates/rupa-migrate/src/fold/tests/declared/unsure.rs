@@ -13,6 +13,11 @@ static SPARSE: CustomType = LATER.with_bits(&[5, 0, 1]);
 
 static SPARSE_SET: CustomType = CustomType::set(&SPARSE);
 
+/// `invoices`, a table of a set of [`LISTED_LATE`].
+fn list_late() -> Plan {
+    Plan::new().create_table(typed("invoices", &LISTED_LATE, &LISTED_LATE_SET))
+}
+
 /// The script may have made the type, or another column of it, with its labels
 /// in another order.
 #[test]
@@ -51,14 +56,13 @@ fn an_enum_that_lists_the_known_labels_does_not_settle_what_no_one_can_read() {
 /// The type may have `late` or not, so no one knows how many come before.
 #[test]
 fn a_label_added_after_one_in_doubt_is_in_doubt() {
-    let list = || Plan::new().create_table(typed("invoices", &LISTED_LATE, &LISTED_LATE_SET));
     let say = || Plan::new().create_table(watched(&CREATED_BY_APP_SET));
     let clear = || Plan::new().drop_table(TableRef::new("invoices"));
     let bits = followed_bits(
         Engine::Postgres,
         &[
             up("1", unread, None),
-            up("2", list, None),
+            up("2", list_late, None),
             up("3", say, None),
             up("4", add_new, None),
             up("5", clear, None),
@@ -94,7 +98,6 @@ fn a_label_a_set_may_have_is_not_forgotten_with_the_enum_that_lists_it() {
 /// after it, but no one knows of how many others.
 #[test]
 fn a_label_renamed_from_one_no_one_knows_of_is_in_doubt() {
-    let list = || Plan::new().create_table(typed("invoices", &LISTED_LATE, &LISTED_LATE_SET));
     let squashed = || {
         Plan::new()
             .create_type(&LISTED)
@@ -119,7 +122,7 @@ fn a_label_renamed_from_one_no_one_knows_of_is_in_doubt() {
         Engine::Postgres,
         &[
             up("1", create, None),
-            up("2", list, None),
+            up("2", list_late, None),
             up("3", unread, None),
             up("4", rename_and_add, None),
             snapshot("4", squashed),

@@ -1,40 +1,11 @@
-//! The bits of the variants of generated enums: those that stored sets of the
-//! enum keep, whichever migrations tell them, or none at all.
+//! The bits the migrations tell, by the enums their plans name and by the
+//! snapshots over them, and those that nothing tells.
 
-use rupa::EnumValue as _;
-use rupa::core::custom::{CustomType, TypeName};
-use rupa_migrate::schema::{ColumnDef, Table, TypeChange, TypeRef};
-use rupa_migrate::{Engine, Plan};
+use rupa_migrate::schema::TypeChange;
 
-use super::history::{
-    Step, add_new, catalog, create, extend, first, from_catalog, planned, second, second_snapshot,
-    third,
-};
-use super::warning::Warning;
+use super::super::history::{add_new, extend};
+use super::super::warning::Warning;
 use super::*;
-
-mod replaced;
-
-/// The engines that store the bits of a set.
-const STORED: [Engine; 2] = [Engine::Postgres, Engine::Sqlite];
-
-/// The application's enum after [`extend`], with the bits its rows have.
-#[derive(rupa::EnumValue, enumset::EnumSetType, Debug)]
-#[enum_value(name = "status", rename_all = "lowercase")]
-enum Said {
-    New = 2,
-    Open = 0,
-    Done = 1,
-}
-
-/// The same enum without them, so that every variant has another bit.
-#[derive(rupa::EnumValue, enumset::EnumSetType, Debug)]
-#[enum_value(name = "status", rename_all = "lowercase")]
-enum Moved {
-    New,
-    Open,
-    Done,
-}
 
 /// An enum without a name.
 #[derive(rupa::EnumValue, enumset::EnumSetType, Debug)]
@@ -45,46 +16,12 @@ enum Unnamed {
     Done = 1,
 }
 
-/// The labels alone, as a snapshot written by hand lists them.
-static LISTED: CustomType = CustomType::enumeration(&["new", "open", "done"]).named(TypeName::new(
-    None,
-    "status",
-    r#""status""#,
-));
-
-static SAID_SET: CustomType = CustomType::set(Said::TYPE);
-
-static MOVED_SET: CustomType = CustomType::set(Moved::TYPE);
-
 static UNNAMED_SET: CustomType = CustomType::set(Unnamed::TYPE);
-
-static LISTED_SET: CustomType = CustomType::set(&LISTED);
-
-/// `orders (id, status, seen)` of the enum `ty` and `set`, a set of it.
-fn orders(ty: &'static CustomType, set: &'static CustomType) -> Table {
-    Table::named("orders")
-        .column(ColumnDef::new("id", ColumnType::BigInt).identity())
-        .column(ColumnDef::new("status", ColumnType::Custom(ty)))
-        .column(ColumnDef::new("seen", ColumnType::Custom(set)))
-        .primary_key(["id"])
-}
-
-fn said() -> Plan {
-    Plan::new()
-        .create_type(Said::TYPE)
-        .create_table(orders(Said::TYPE, &SAID_SET))
-}
 
 fn moved() -> Plan {
     Plan::new()
         .create_type(Moved::TYPE)
         .create_table(orders(Moved::TYPE, &MOVED_SET))
-}
-
-fn listed() -> Plan {
-    Plan::new()
-        .create_type(&LISTED)
-        .create_table(orders(&LISTED, &LISTED_SET))
 }
 
 fn unnamed() -> Plan {
@@ -121,46 +58,6 @@ fn in_sql(engine: Engine) -> fn() -> Plan {
                  )",
             )
         },
-    }
-}
-
-/// The types of the database `steps` leave on `engine`, which takes their
-/// enums.
-fn from_database(steps: &[Step], engine: Engine) -> Result<String, Error> {
-    let schema = match engine {
-        Engine::Postgres => attributes::postgres(&["new", "open", "done"]),
-        _ => attributes::sqlite(),
-    };
-
-    Migrations::from_database("primary", schema)
-        .attributes_from(&catalog(steps))
-        .generate(&mut Vec::new())
-}
-
-/// The types of `steps` for `engine`, from the catalog and from the database.
-fn both(steps: &[Step], engine: Engine) -> [Result<String, Error>; 2] {
-    [
-        from_catalog(steps, SchemaOptions::new(engine)),
-        from_database(steps, engine),
-    ]
-}
-
-/// The types of `steps` on each engine that stores bits.
-fn each(steps: &[Step]) -> impl Iterator<Item = Result<String, Error>> {
-    STORED.into_iter().flat_map(|engine| both(steps, engine))
-}
-
-/// Checks that the types of `steps` keep the bits of the rows.
-fn assert_kept(steps: &[Step]) {
-    for source in each(steps) {
-        let source = source.expect("the bits are known");
-
-        assert!(
-            source.contains("New = 2,")
-                && source.contains("Open = 0,")
-                && source.contains("Done = 1,"),
-            "{source}"
-        );
     }
 }
 
@@ -319,9 +216,4 @@ fn sets_of_other_bits_share_an_enum_only_where_labels_are_stored() {
             "{error}"
         );
     }
-}
-
-/// A set of `status`, which PostgreSQL keeps when the type is dropped.
-fn seen(table: &'static str, set: &'static CustomType) -> Table {
-    Table::named(table).column(ColumnDef::new("seen", ColumnType::Custom(set)))
 }
