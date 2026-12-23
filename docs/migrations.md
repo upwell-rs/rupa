@@ -1916,6 +1916,10 @@ A [snapshot](#initializing-from-a-snapshot) starts with nothing but what it crea
   works after what it reads has changed is left to the database. So is dropping
   a function that is only called with arguments, since their types decide which
   one is meant.
+- **`DROP COLUMN .. CASCADE` takes the views that read the column** on
+  PostgreSQL, also through `*`, `TABLE t`, `NATURAL`, `USING` or an alias with
+  other column names. Where the query leaves open which column it reads, as
+  with the rows of a function, it is unknown from there on.
 - **What a `CASCADE` may take is unknown** to a check from then on, and nothing
   is refused because of it.
 
@@ -1927,6 +1931,9 @@ On PostgreSQL:
 | `CREATE`, `ALTER`, `DROP` and renames of schemas, functions, procedures, aggregates, sequences, views, materialized views, triggers and extensions | names that are taken, with the arguments of a function and the table of a trigger; what else they are isn't kept |
 | sequences of `serial` and identity columns, temporary relations, indexes on views | names taken, also through renames |
 | `DROP .. CASCADE` | what goes along: computed columns, columns of a dropped type, foreign keys resting on a dropped key or unique index, views, functions and triggers that name what is dropped |
+| operators, casts, operator classes, access methods, text search objects and transforms | nothing changes, but `DROP FUNCTION .. CASCADE` of a function one of them is made with is unknown from there on, if a view, a routine or an expression is left that may use it |
+| what every database starts with: the schema `public` and the extension `plpgsql` | nothing changes, as `read_schema` leaves them out |
+| `ALTER .. IF EXISTS` of something that isn't there | nothing changes |
 | policies, rules, event triggers, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of PostgreSQL's own functions, also to fill a temporary table or a materialized view, `EXPLAIN` without `ANALYZE` | nothing changes |
 | `DO`, `CALL`, `SELECT` of other functions, of one SQL made with the name of a built-in one, and of those that run SQL, such as `query_to_xml`, also to fill a temporary table or a materialized view, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names or calls a function of, of one of two keys a foreign key may rest on, or of an extension, a language or an access method, an unnamed index on `OVERLAPS` or `IS NORMALIZED`, anything rupa doesn't know | unknown from there on |
 | a data change that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
@@ -1939,7 +1946,7 @@ On MySQL 8.0 and later:
 |---|---|
 | `CREATE TABLE`, also `LIKE` another, `ALTER TABLE`, `RENAME TABLE`, `DROP TABLE`, `CREATE INDEX`, `DROP INDEX` | the change it makes, with the names MySQL gives to indexes, foreign keys and checks without one, and the index it makes for a foreign key |
 | `MODIFY` and `CHANGE` | the whole column anew: a `NOT NULL`, default, comment or `AUTO_INCREMENT` that isn't repeated is gone |
-| views, functions, procedures, triggers and events | names taken; a trigger goes with its table, and an event that runs once may be gone |
+| views, functions, procedures, triggers and events | names taken; a trigger goes with its table, and an event with a last run (`AT`, or `EVERY` with `ENDS`) may be gone after it, unless it says `ON COMPLETION PRESERVE` or `ALTER EVENT` takes that end away; a function of a library (`SONAME`) belongs to the server and isn't in the schema |
 | temporary tables | names taken; one hides the table of its name |
 | grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT`, `TRUNCATE`, an event that only changes data | nothing changes: a function or a trigger they run can't change a table on MySQL |
 | `CALL`, `CREATE TABLE .. SELECT`, a table with another engine than InnoDB, a name with a database (`app.users`), `REFERENCES` in a column, a primary key on a prefix or `DESC`, `DROP COLUMN a, ADD COLUMN a` in one statement while a key holds `a`, `CONVERT TO CHARACTER SET` on `TINYTEXT`, `TEXT` or `MEDIUMTEXT` columns, `TEXT(n)` whose type depends on the character set, an event that changes a table, anything rupa doesn't know | unknown from there on |
