@@ -3,6 +3,7 @@
 use std::ptr;
 
 use super::EnumLabel;
+use super::bits::SaidBits;
 use crate::schema::ColumnType;
 use crate::value::{SqlType, Value};
 
@@ -30,6 +31,7 @@ pub struct CustomType {
     pub name: Option<TypeName>,
     /// What the type stores.
     pub kind: CustomKind,
+    bits: SaidBits,
 }
 
 /// What a [`CustomType`] stores.
@@ -92,35 +94,64 @@ impl CompositeField {
 
 impl CustomType {
     /// An enum of `labels`, in declaration order, without a PostgreSQL type.
+    /// It doesn't say which bit a set keeps for each of them: see
+    /// [`with_bits`](Self::with_bits).
     pub const fn enumeration(labels: &'static [&'static str]) -> Self {
-        Self {
-            name: None,
-            kind: CustomKind::Enum { labels },
-        }
+        Self::of(None, CustomKind::Enum { labels })
     }
 
     /// The PostgreSQL composite type `name`, of `fields` in their order.
     pub const fn composite(name: TypeName, fields: &'static [CompositeField]) -> Self {
-        Self {
-            name: Some(name),
-            kind: CustomKind::Composite { fields },
-        }
+        Self::of(Some(name), CustomKind::Composite { fields })
     }
 
     /// A PostgreSQL array of elements of `element`, declared as `column`.
     pub const fn array(element: SqlType, column: ColumnType) -> Self {
-        Self {
-            name: None,
-            kind: CustomKind::Array { element, column },
-        }
+        Self::of(None, CustomKind::Array { element, column })
     }
 
     /// A set of the labels of the enum `of`.
     pub const fn set(of: &'static CustomType) -> Self {
+        Self::of(None, CustomKind::Set { of })
+    }
+
+    const fn of(name: Option<TypeName>, kind: CustomKind) -> Self {
         Self {
-            name: None,
-            kind: CustomKind::Set { of },
+            name,
+            kind,
+            bits: SaidBits(None),
         }
+    }
+
+    /// The same enum, which says the bit an application's set of it keeps for
+    /// each label on PostgreSQL and SQLite, in the order of the labels.
+    /// `#[derive(EnumValue)]` writes the discriminants of the variants.
+    ///
+    /// Generating a schema from migrations gives its variants these bits. They
+    /// change nothing else: no SQL, no checksum, and the enum is still equal
+    /// to one of the same name and labels with other bits. An enum with a
+    /// bit outside `0..64` can't be in a set, and says nothing.
+    ///
+    /// # Panics
+    ///
+    /// If this is no enum with as many labels as `bits`; in a `const`, that is
+    /// a compile error.
+    #[must_use = "`with_bits` returns the enum with bits and leaves `self` as it was"]
+    pub const fn with_bits(mut self, bits: &'static [i64]) -> Self {
+        assert!(
+            bits.len() == self.labels().len() && !bits.is_empty(),
+            "`bits` needs one bit for each label of an enum"
+        );
+
+        self.bits = SaidBits(Some(bits));
+
+        self
+    }
+
+    /// The bit a set keeps for each label of an enum, as
+    /// [`with_bits`](Self::with_bits) gave them.
+    pub const fn bits(&self) -> Option<&'static [i64]> {
+        self.bits.0
     }
 
     /// The same type, stored on PostgreSQL as the type `name`.

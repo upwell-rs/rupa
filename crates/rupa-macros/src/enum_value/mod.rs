@@ -15,6 +15,7 @@
 //! variant's name as written, in the casing `rename_all` names, or what
 //! `rename` says. Two variants with one label don't compile.
 
+mod bits;
 mod casing;
 mod expand;
 pub(crate) mod parse;

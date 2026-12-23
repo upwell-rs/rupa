@@ -18,6 +18,7 @@
 //! as a [`LabelSet`].
 
 mod array;
+mod bits;
 mod composite;
 #[cfg(feature = "enumset")]
 mod enum_set;
@@ -27,6 +28,8 @@ mod set;
 mod ty;
 
 pub use array::{ArrayElement, ArrayValue};
+#[doc(hidden)]
+pub use bits::compact_bits;
 pub use composite::{Composite, CompositeFields, CompositeValue, FieldMismatch};
 pub use enums::{EnumValue, UnknownLabel};
 #[doc(hidden)]

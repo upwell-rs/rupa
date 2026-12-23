@@ -5,6 +5,7 @@ use quote::{quote, quote_spanned};
 use syn::DeriveInput;
 use syn::ext::IdentExt as _;
 
+use super::bits::BitMap;
 use super::parse::{Declared, Label};
 use crate::model::support_path;
 
@@ -27,6 +28,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
 
         quote!(.named(#ms::TypeName::new(#schema, #name, #quoted)))
     });
+    let bits = BitMap::parse(&input.attrs).bits(&ms, labels.iter().map(|label| &label.variant));
     let numbered = || {
         labels.iter().zip(0..).map(|(Label { variant, .. }, i)| {
             let position = Literal::u32_unsuffixed(i);
@@ -48,7 +50,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         impl #ms::EnumValue for #ident {
             const NAME: &'static ::core::primitive::str = #rust_name;
             const TYPE: &'static #ms::CustomType =
-                &#ms::CustomType::enumeration(&[#(#texts),*]) #named;
+                &#ms::CustomType::enumeration(&[#(#texts),*]).with_bits(#bits) #named;
 
             fn enum_label(&self) -> #ms::EnumLabel {
                 match self {
