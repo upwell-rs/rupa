@@ -1893,14 +1893,41 @@ the `schema` feature of `rupa-migrate` they follow SQL too: scripted migrations,
 `sql` steps and `native` steps for the engine. Without the feature, anything a
 SQL step may have changed is unknown from there on.
 
+Beside tables and types, they carry the other things with a name that a script
+makes: schemas, functions, procedures, aggregates, sequences, views,
+materialized views, triggers, events and extensions. Rupa has no steps for
+those, so they are written in SQL, and each one is known until a migration drops
+or renames it:
+
+| A migration | Result |
+|---|---|
+| uses, changes or drops something an earlier migration dropped | an error naming both |
+| creates something that exists, without `IF NOT EXISTS` or `OR REPLACE` | an error naming both |
+| drops a type or a function that a column, a default, a trigger or a signature still uses, without `CASCADE`, on PostgreSQL | an error naming what uses it |
+| uses a name no migration creates | `Warning::UnknownName` from `validate`; `apply` sends it |
+
+A [snapshot](#initializing-from-a-snapshot) starts with nothing but what it creates itself.
+
+- **PostgreSQL tells functions apart by their arguments**, so `f(int)` and
+  `f(text)` are two. `DROP FUNCTION f` means the only one.
+- **A trigger's name belongs to its table** on PostgreSQL, and to the whole
+  database on MySQL and SQLite.
+- **Bodies aren't looked into.** Whether a function, a trigger or a view still
+  works after what it reads has changed is left to the database. So is dropping
+  a function that is only called with arguments, since their types decide which
+  one is meant.
+- **What a `CASCADE` may take is unknown** to a check from then on, and nothing
+  is refused because of it.
+
 On PostgreSQL:
 
 | Statement | Read as |
 |---|---|
 | `CREATE`, `ALTER`, `DROP` and renames of tables, their columns, constraints and indexes, and of enum, composite, range and domain types; `COMMENT ON` those | the change it makes |
-| views, materialized views, sequences, temporary relations, and indexes on them | names taken, also through renames and by the sequences of `serial` and identity columns; what else they are isn't kept |
-| `DROP .. CASCADE` | what goes along: computed columns, columns of a dropped type, foreign keys resting on a dropped key or unique index |
-| functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of PostgreSQL's own functions, also to fill a temporary table or a materialized view, `EXPLAIN` without `ANALYZE` | nothing changes |
+| `CREATE`, `ALTER`, `DROP` and renames of schemas, functions, procedures, aggregates, sequences, views, materialized views, triggers and extensions | names that are taken, with the arguments of a function and the table of a trigger; what else they are isn't kept |
+| sequences of `serial` and identity columns, temporary relations, indexes on views | names taken, also through renames |
+| `DROP .. CASCADE` | what goes along: computed columns, columns of a dropped type, foreign keys resting on a dropped key or unique index, views, functions and triggers that name what is dropped |
+| policies, rules, event triggers, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of PostgreSQL's own functions, also to fill a temporary table or a materialized view, `EXPLAIN` without `ANALYZE` | nothing changes |
 | `DO`, `CALL`, `SELECT` of other functions, of one SQL made with the name of a built-in one, and of those that run SQL, such as `query_to_xml`, also to fill a temporary table or a materialized view, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names or calls a function of, of one of two keys a foreign key may rest on, or of an extension, a language or an access method, an unnamed index on `OVERLAPS` or `IS NORMALIZED`, anything rupa doesn't know | unknown from there on |
 | a data change that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
 | `EXPLAIN ANALYZE` | what the statement after it is read as, since that runs |
@@ -1912,8 +1939,9 @@ On MySQL 8.0 and later:
 |---|---|
 | `CREATE TABLE`, also `LIKE` another, `ALTER TABLE`, `RENAME TABLE`, `DROP TABLE`, `CREATE INDEX`, `DROP INDEX` | the change it makes, with the names MySQL gives to indexes, foreign keys and checks without one, and the index it makes for a foreign key |
 | `MODIFY` and `CHANGE` | the whole column anew: a `NOT NULL`, default, comment or `AUTO_INCREMENT` that isn't repeated is gone |
-| views and temporary tables | names taken; a temporary table hides the table of its name |
-| functions, procedures, triggers, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT`, `TRUNCATE`, an event that only changes data | nothing changes: a function or a trigger they run can't change a table on MySQL |
+| views, functions, procedures, triggers and events | names taken; a trigger goes with its table, and an event that runs once may be gone |
+| temporary tables | names taken; one hides the table of its name |
+| grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT`, `TRUNCATE`, an event that only changes data | nothing changes: a function or a trigger they run can't change a table on MySQL |
 | `CALL`, `CREATE TABLE .. SELECT`, a table with another engine than InnoDB, a name with a database (`app.users`), `REFERENCES` in a column, a primary key on a prefix or `DESC`, `DROP COLUMN a, ADD COLUMN a` in one statement while a key holds `a`, `CONVERT TO CHARACTER SET` on `TINYTEXT`, `TEXT` or `MEDIUMTEXT` columns, `TEXT(n)` whose type depends on the character set, an event that changes a table, anything rupa doesn't know | unknown from there on |
 | what a script may not hold, such as `SET`, `USE`, `PREPARE` and `/*! .. */` | unknown for a check; `Folder` refuses it |
 
@@ -1923,8 +1951,9 @@ On SQLite:
 |---|---|
 | `CREATE TABLE`, `ALTER TABLE`, `DROP TABLE`, `CREATE INDEX`, `DROP INDEX` | the change it makes; a lone `INTEGER` primary key, with or without `AUTOINCREMENT`, is an identity unless the table is `WITHOUT ROWID` |
 | `CREATE TABLE new`, `INSERT INTO new SELECT`, `DROP TABLE old`, `ALTER TABLE new RENAME TO old` | the changed table, which the foreign keys of other tables still reference. If the old table is renamed first, they follow it, as in SQLite |
-| views and temporary tables | names taken; a temporary table hides the table of its name |
-| triggers, `INSERT`, `UPDATE`, `DELETE`, `SELECT`, `PRAGMA`, `ANALYZE`, `REINDEX`, `VACUUM`, `EXPLAIN` | nothing changes; a trigger is one statement, with its `;` and `CASE .. END` |
+| views and triggers | names taken; a trigger goes with its table or view, and is one statement, with its `;` and `CASE .. END` |
+| temporary tables | names taken; one hides the table of its name |
+| `INSERT`, `UPDATE`, `DELETE`, `SELECT`, `PRAGMA`, `ANALYZE`, `REINDEX`, `VACUUM`, `EXPLAIN` | nothing changes |
 | a column without a type, `CREATE TABLE .. AS`, virtual tables, writes to `sqlite_schema`, `PRAGMA` that sets `writable_schema`, `legacy_alter_table` or `schema_version`, `ATTACH`, names in an attached database, `BEGIN`, `COMMIT` and savepoints, anything rupa doesn't know | unknown from there on |
 | a name in double quotes in an index that no column has, which SQLite takes for a string | that string for a check; `Folder` refuses it |
 | `DROP COLUMN` of a column that a key, an index or a computed column names, which SQLite refuses | dropped with them for a check; `Folder` refuses it |
@@ -1943,7 +1972,8 @@ around a renamed column than `Folder` does.
 - **SQL never changes a checksum** or a statement rupa sends.
 
 `Folder` builds a `DatabaseSchema` from the same migrations without a database,
-so it can't be uncertain: SQL it can't read is a `FoldError` with the file, the
+with the names of the other objects in `objects`, as `read_schema` finds them. It
+can't be uncertain: SQL it can't read is a `FoldError` with the file, the
 line and the statement. Of the statement the error's `Display` and `Debug` show
 what comes before the first literal, since that may be a secret, and `***` for
 the rest. If quotes don't match up or touch other text somewhere in the script,
