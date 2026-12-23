@@ -4,7 +4,7 @@
 
 Derive and attribute macros: `#[derive(Entity)]` with its entity capabilities
 (among them the entity's own write shapes), the write-shape derives `#[derive(Insertable)]` and `#[derive(Updatable)]`,
-`#[derive(Model)]`, `#[derive(Filter)]`, `#[derive(EnumValue)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
+`#[derive(Model)]`, `#[derive(Filter)]`, `#[derive(EnumValue)]`, `table!`, `schema_change!`, `#[query]`, `#[repository]`, `on!` and
 `#[rupa::dsl::function]`. A DSL function may take type parameters with
 defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
 builder, and its one lowering runs at the defaults. The generated builder
@@ -100,6 +100,15 @@ and refuses every other attribute. `table!(.. as Row { .. })` also emits the row
 and makes the marker an alias of it, for migrations that read rows. See the
 migration guide for the rest of its grammar.
 
+`rupa::schema_change! { pub CreateTags; up { .. } down { .. } }` (with rupa's
+`migrations`) is a migration written as steps, one call per file. It is read by
+`rupa-schema-syntax`, as `rupa-build` reads the same file, and expands to a
+`PlannedMigration` of one `Plan` builder call per step. The types of columns
+stay the author's tokens, and each is checked to be the column type its name
+says, which is all the build script knows of it. Attributes and doc comments on
+a step belong to the generated entity: they become the struct's
+`ENTITY_ATTRIBUTES`, and no part of the plan or its checksum.
+
 Repository traits are dyn-compatible, so they work as `Arc<dyn Trait>`, which
 DI frameworks inject. In the trait, an `async fn` returns
 `RepoFuture<'rupa, Result<R, E>>`, one boxed `Send` future, and every elided
@@ -176,6 +185,7 @@ or wherever the crate re-exports rupa.
 |---|---|
 | the derives | `#[rupa(crate = path)]` on the item |
 | `table!` | `#[rupa(crate = path)]` before the marker |
+| `schema_change!` | `#[rupa(crate = path)]` before the name |
 | `on!` | `#[rupa(crate = path)]` before the condition |
 | `#[repository]` | `#[repository(crate = path)]`, covering its methods |
 | `#[query]` on a free function | `#[query(crate = path, ..)]` |
@@ -251,6 +261,8 @@ Bind such values as parameters, or use SQL's doubled quotes for literal quotes.
 - `dsl` parses the filter grammar shared by `#[query]` and `on!`.
 - `query` turns a declared signature into a `Query<R>` builder expression
   (`attr` grammar, `ctx` filter codegen, `join`, `crud`, `raw` SQL).
+- `schema_change` turns the steps `rupa-schema-syntax` read into `Plan` builder
+  calls (`checks` holds the assertions on column types).
 - `repository` generates the repository type over a connection from its `#[query]` methods.
 
 ## Feature flags

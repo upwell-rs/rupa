@@ -249,6 +249,10 @@ pub use rupa_macros::{
     Composite, Entity, EnumValue, Filter, Insertable, Model, Updatable, on, query, repository,
     table,
 };
+/// A migration written as steps (feature `migrations`), which `rupa-build`
+/// reads too: one call is one file.
+#[cfg(feature = "migrations")]
+pub use rupa_macros::schema_change;
 
 /// Blocking execution (feature `sync`): executors, transactions, pools and
 /// advisory locks whose methods return their result directly.

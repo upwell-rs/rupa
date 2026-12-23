@@ -71,13 +71,23 @@ pub fn crate_path(attribute: &Attribute, path: &mut Option<Path>) -> syn::Result
 
 /// `Some(U)` if `ty` is syntactically `Option<U>`.
 pub fn option_inner(ty: &Type) -> Option<&Type> {
+    only_argument(ty, "Option")
+}
+
+/// `Some(U)` if `ty` is syntactically `Vec<U>`.
+pub fn vec_inner(ty: &Type) -> Option<&Type> {
+    only_argument(ty, "Vec")
+}
+
+/// The one type argument of `ty`, if its last segment is `name`.
+fn only_argument<'ty>(ty: &'ty Type, name: &str) -> Option<&'ty Type> {
     let Type::Path(path) = ty else { return None };
     let last = path.path.segments.last()?;
     let PathArguments::AngleBracketed(arguments) = &last.arguments else {
         return None;
     };
 
-    if path.qself.is_some() || last.ident != "Option" {
+    if path.qself.is_some() || last.ident != name {
         return None;
     }
 

@@ -45,7 +45,7 @@ mod types;
 #[cfg(test)]
 mod tests;
 
-pub use attribute::{ColumnOption, Key, crate_path, option_inner, text};
+pub use attribute::{ColumnOption, Key, crate_path, option_inner, text, vec_inner};
 pub use body::Body;
 pub use change::{SchemaChange, find};
 pub use column::{Column, OnDelete, References};

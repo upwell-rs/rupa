@@ -14,6 +14,7 @@
 //!   type, stored field by field.
 //!
 //! - `table!`: a typed table snapshot with no row type (`Relation`).
+//! - `schema_change!`: a migration written as steps (`PlannedMigration`).
 //!
 //! Generated code refers to `::rupa`. Every macro takes another root:
 //! `#[rupa(crate = path)]` on a derive's item, before `table!`'s marker and
@@ -37,6 +38,7 @@ mod on;
 mod query;
 mod read_model;
 mod repository;
+mod schema_change;
 mod table;
 
 fn run(
@@ -718,6 +720,73 @@ pub fn on(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn table(input: TokenStream) -> TokenStream {
     table::table(input.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// A migration written as steps: the whole of one migration file.
+///
+/// ```ignore
+/// //! Create the tags table.
+/// use rupa::VarChar;
+///
+/// rupa::schema_change! {
+///     pub CreateTags;
+///
+///     up {
+///         /// Labels attached to notes.
+///         #[derive(serde::Serialize)]
+///         create_table "tags" {
+///             #[id(generated)] id: i64,
+///             #[column(references = "notes"."id", on_delete = cascade)] note_id: i64,
+///             #[comment = "Shown in lists"] label: VarChar<64>,
+///         }
+///         create_unique_index "tags_note_label" on "tags" (note_id, label);
+///         alter_table "notes" {
+///             add slug: Option<String>;
+///             rename body to content;
+///         }
+///     }
+///
+///     down { drop_table "tags"; }
+/// }
+/// ```
+///
+/// It expands to the struct, which is a `PlannedMigration`: each step is one
+/// call of a `Plan` builder, so a plan written by hand has the same checksum.
+/// Without `down` the migration can't be reverted. `rupa-build` reads the
+/// same file, so the entities it generates follow without a build of the
+/// migration.
+///
+/// The steps, each ended with `;` or a block:
+///
+/// | Step | |
+/// |---|---|
+/// | `create_table "t" { .. }`, `drop_table "t"`, `rename_table "t" to "u"` | columns as the fields of `table!` |
+/// | `alter_table "t" { add c: T; rename c to d; drop c; }` | |
+/// | `create_index "i" on "t" (c, d)`, `create_unique_index ..`, `drop_index "i" on "t"` | |
+/// | `add_unique "u" on "t" (c, d)` | a unique constraint |
+/// | `create_type "t" enum E { A, B }`, `create_type "t" struct S { f: Option<T> }` | `E` and `S` are types of later steps |
+/// | `alter_type "t" { .. }`, `rename_type enum "t" to "u"`, `drop_type enum "t"` | |
+/// | `sql ".."` | |
+/// | `transaction { .. }` | the steps commit together; those outside a block form transactions of their own |
+///
+/// A name in quotes may have a schema: `"app"."tags"`. A column's type is a
+/// Rust type rupa knows by its name (an alias doesn't compile), an enum or
+/// struct the migration created before, or a type the database has:
+/// `type "order_status"`, `set "order_status"`.
+///
+/// Columns take `#[id]`, `#[id(generated)]`, `#[comment = ".."]` and
+/// `#[column(name, json, default, references, on_delete)]`. All other
+/// attributes and doc comments, on tables, columns and types, go to the
+/// entities and types generated from the schema, where their paths resolve;
+/// `#[entity(..)]` takes the table's capabilities. They are
+/// `ENTITY_ATTRIBUTES` on the struct and no part of the checksum.
+///
+/// `#[rupa(crate = path)]` before the name takes another crate root.
+#[proc_macro]
+pub fn schema_change(input: TokenStream) -> TokenStream {
+    schema_change::expand(input.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
