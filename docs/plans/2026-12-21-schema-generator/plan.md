@@ -1344,3 +1344,11 @@ After T12's third review:
 - Known gaps: a plain `TEXT` enum column made by SQL beside known ones is neither followed nor warned about; quotes around a renamed column can differ from SQLite's; a table and an index with one name aren't reported as a clash; what rupa's sessions deny (`PRAGMA`, temporary and virtual tables, `ATTACH`, `VACUUM`, transactions) has unit tests only.
 - The branch checks now include CI's oldest servers (PostgreSQL 15, MySQL 8.0), after #305 failed there.
 - Size: about 1,220 net code lines for T14 (rustloc), 3,580 with T13.
+
+### Review of T13 and T14
+
+- On MySQL and SQLite errors show only known kinds of statements (on rows, tables, indexes and views), up to the first text that may be a literal; any other shows its leading keywords. PostgreSQL's behaviour is unchanged. New modules `fold/sql/{reach,quotes}.rs`.
+- Generated MySQL constraint numbers wrap at 32 bits as the server's do. Renames within one statement that share a source or a target are unreadable, as the server refuses them.
+- `validate_script` and `split_script` refuse a reserved `_rupa_` name that SQLite takes as a string where it can only be a name; strings after `UPDATE`, `INTO`, `ON` and `FROM` stay allowed, and the check when an attempt completes covers them.
+- The three readers share `Lifetime`, `aside`, `Cursor::list`, `Cursor::computed` and `NewColumn::document_above`.
+- For the issue of deferred findings: scripts the database itself refuses but `Folder` accepts (dropping a column that a table-level check or foreign key names, or a table's last column, on SQLite; dropping a column in use on MySQL; renaming a table to its own name in another case on SQLite).
