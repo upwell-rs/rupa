@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The address of each byte value a patch sets.
+fn set<'v>(values: impl Iterator<Item = Option<ValueRef<'v>>>) -> Vec<Option<*const u8>> {
+    values
+        .map(|value| value.as_ref().and_then(address))
+        .collect()
+}
+
 /// The same tests over an entity whose byte fields are `$field`, with
 /// `$other` the other byte type.
 macro_rules! patches {
@@ -62,16 +69,6 @@ macro_rules! patches {
                     body: field(),
                     foot: Some(field()),
                 }
-            }
-
-            /// The address of each byte value a patch sets.
-            fn set<'v>(values: impl Iterator<Item = Option<ValueRef<'v>>>) -> Vec<Option<*const u8>> {
-                values
-                    .map(|value| match value {
-                        Some(ValueRef::Bytes(bytes)) => Some(bytes.as_ptr()),
-                        _ => None,
-                    })
-                    .collect()
             }
 
             #[test]

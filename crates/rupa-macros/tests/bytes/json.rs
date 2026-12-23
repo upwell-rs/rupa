@@ -47,16 +47,8 @@ fn a_json_byte_field_is_written_as_json_and_reads_back() {
         extra: Some(Bytes::from(vec![9])),
         ..document.clone()
     };
-    let mut db = MemoryDb::new();
-
     let documents = [document, other];
-
-    db.register::<Document>();
-    insert::<Document>()
-        .values(&documents)
-        .affected()
-        .execute(&db)
-        .expect("inserts");
+    let db = holding(&documents);
     let [document, other] = documents;
 
     assert!(
