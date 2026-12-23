@@ -1,6 +1,7 @@
 //! The `--` comments of SQL migrations in the rustdoc of generated types.
 
 use super::*;
+use crate::testing::assert_contains;
 
 /// The doc attributes of `lines`, each indented by `indent`.
 fn docs(indent: &str, lines: &[&str]) -> String {
@@ -39,7 +40,7 @@ fn sql_comments_are_escaped_before_the_stored_one_and_written_once() {
         &SchemaOptions::new(Engine::Postgres),
     );
 
-    for expected in [
+    let expected = [
         docs("", &["\\# Notes", "", "The table `notes`."]),
         docs(
             "    ",
@@ -56,9 +57,9 @@ fn sql_comments_are_escaped_before_the_stored_one_and_written_once() {
             "    ",
             &["The text\\.", "All of it\\.", "", "Database type `text`."],
         ),
-    ] {
-        assert!(generated.contains(&expected), "{expected}\nin\n{generated}");
-    }
+    ];
+
+    assert_contains(&generated, &expected);
 }
 
 #[test]
@@ -81,11 +82,11 @@ fn enums_composites_and_their_fields_take_sql_comments() {
 
     let generated = source(&schema, &SchemaOptions::new(Engine::Postgres));
 
-    for expected in [
+    let expected = [
         docs("", &["How one feels", "", "The PostgreSQL enum `mood`."]),
         docs("", &["Where one lives", ""]),
         docs("    ", &["With its number", "", "Database type `text`."]),
-    ] {
-        assert!(generated.contains(&expected), "{expected}\nin\n{generated}");
-    }
+    ];
+
+    assert_contains(&generated, &expected);
 }

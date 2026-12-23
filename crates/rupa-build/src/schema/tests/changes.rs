@@ -6,6 +6,7 @@ use rupa_migrate::{Checksum, DatabaseSchema, EntityAttributes, MigrationInfo, Pl
 use super::history::{Step, catalog, first, planned, second};
 use super::warning::Warning;
 use super::*;
+use crate::testing::assert_contains;
 
 #[path = "../../../tests/changes/0002_create_labels.rs"]
 mod create_labels;
@@ -117,13 +118,6 @@ fn from_database(schema: DatabaseSchema) -> (String, Vec<Warning>) {
     let source = generated.generate(&mut Vec::new()).expect("generates");
 
     (source, generated.warnings().to_vec())
-}
-
-#[track_caller]
-fn assert_contains(source: &str, expected: &[&str]) {
-    for part in expected {
-        assert!(source.contains(part), "missing {part:?} in:\n{source}");
-    }
 }
 
 #[test]

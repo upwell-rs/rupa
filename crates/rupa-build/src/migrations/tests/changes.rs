@@ -3,6 +3,7 @@
 use super::discover::Body;
 use super::*;
 use crate::SourcePosition;
+use crate::testing::assert_contains;
 
 /// A change with a step no migration has, after a doc comment of two lines
 /// and in a `transaction` block.
@@ -59,17 +60,15 @@ fn a_change_is_a_planned_migration_with_its_down() {
 
     assert!(kind.planned && change.down.is_some());
 
-    for expected in [
-        "Create the tags.",
-        "__rupa_migrate::Planned<m1_create_tags::CreateTags>",
-        "fn entity_attributes(&self) -> &'static [__rupa_migrate::EntityAttributes] {",
-        "::ENTITY_ATTRIBUTES\n",
-    ] {
-        assert!(
-            source.contains(expected),
-            "missing {expected:?} in:\n{source}"
-        );
-    }
+    assert_contains(
+        &source,
+        &[
+            "Create the tags.",
+            "__rupa_migrate::Planned<m1_create_tags::CreateTags>",
+            "fn entity_attributes(&self) -> &'static [__rupa_migrate::EntityAttributes] {",
+            "::ENTITY_ATTRIBUTES\n",
+        ],
+    );
 }
 
 #[test]

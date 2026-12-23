@@ -146,7 +146,8 @@ pub(super) fn derive(site: Site<'_>, text: &str) -> Result<Derive, SchemaError> 
 /// One or more outer attributes, none of them rupa's own.
 pub(super) fn attributes(site: Site<'_>, text: &str) -> Result<String, SchemaError> {
     let tokens = tokens(site, text, Expected::Attribute)?;
-    let parsed = outer(site, text, &tokens)?;
+    let written = written(text, &tokens);
+    let parsed = outer(site, text, tokens)?;
 
     if let Some(reserved) = parsed
         .iter()
@@ -161,7 +162,20 @@ pub(super) fn attributes(site: Site<'_>, text: &str) -> Result<String, SchemaErr
         return Err(SchemaError::ReservedAttribute(name));
     }
 
-    Ok(written(text, &tokens))
+    Ok(written)
+}
+
+/// The attributes `said`, then those the options give in `given` at `site`,
+/// each read as [`attributes`] reads it.
+pub(super) fn joined(
+    said: impl IntoIterator<Item = String>,
+    site: Site<'_>,
+    given: &[String],
+) -> Result<Vec<String>, SchemaError> {
+    said.into_iter()
+        .map(Ok)
+        .chain(given.iter().map(|attribute| attributes(site, attribute)))
+        .collect()
 }
 
 /// The outer attributes of `text`, those of a table or type, each by what
@@ -169,7 +183,7 @@ pub(super) fn attributes(site: Site<'_>, text: &str) -> Result<String, SchemaErr
 pub(super) fn given(site: Site<'_>, text: &str) -> Result<Vec<Given>, SchemaError> {
     let tokens = tokens(site, text, Expected::Attribute)?;
 
-    outer(site, text, &tokens)?
+    outer(site, text, tokens)?
         .iter()
         .map(|attribute| one(site, text, attribute))
         .collect()
@@ -202,11 +216,9 @@ fn one(site: Site<'_>, text: &str, attribute: &Attribute) -> Result<Given, Schem
 }
 
 /// The outer attributes that `tokens`, those of `text`, are: at least one.
-fn outer(site: Site<'_>, text: &str, tokens: &TokenStream) -> Result<Vec<Attribute>, SchemaError> {
+fn outer(site: Site<'_>, text: &str, tokens: TokenStream) -> Result<Vec<Attribute>, SchemaError> {
     let refused = |source| invalid(site, text, Expected::Attribute, source);
-    let parsed = Attribute::parse_outer
-        .parse2(tokens.clone())
-        .map_err(refused)?;
+    let parsed = Attribute::parse_outer.parse2(tokens).map_err(refused)?;
 
     if parsed.is_empty() {
         let none = syn::Error::new(proc_macro2::Span::call_site(), "no attribute");

@@ -62,8 +62,8 @@ impl Said {
     ) -> Vec<Warning> {
         let mut warnings = Vec::new();
 
-        for said in more {
-            match place(schema, &said) {
+        for mut said in more {
+            match place(schema, &mut said) {
                 Some((key, member)) => self.0.push(Entry {
                     of: said.of,
                     key,
@@ -188,9 +188,12 @@ impl<'a> Own<'a> {
 }
 
 /// How options name what `said` is of in `schema`, and its member, if
-/// `schema` has them. Only PostgreSQL keeps types to look in, so another
+/// `schema` has them. The member can be taken out of `said` then. Only PostgreSQL keeps types to look in, so another
 /// engine is taken to have them.
-fn place(schema: &DatabaseSchema, said: &DeclaredAttributes) -> Option<(String, Option<String>)> {
+fn place(
+    schema: &DatabaseSchema,
+    said: &mut DeclaredAttributes,
+) -> Option<(String, Option<String>)> {
     let engine = schema.engine;
     let wanted = (said.schema.as_deref(), said.name.as_str());
     let of_table = |table: &DatabaseTable, same: Same| {
@@ -216,7 +219,7 @@ fn place(schema: &DatabaseSchema, said: &DeclaredAttributes) -> Option<(String, 
     if engine != Engine::Postgres {
         let key = qualified(said.schema.as_deref(), &said.name).into_owned();
 
-        return Some((key, said.member.clone()));
+        return Some((key, said.member.take()));
     }
 
     let ty = &schema.types[position(engine, &schema.types, of_type)?];
@@ -229,7 +232,7 @@ fn place(schema: &DatabaseSchema, said: &DeclaredAttributes) -> Option<(String, 
     said.member
         .as_ref()
         .is_none_or(has)
-        .then(|| (type_key(ty).into_owned(), said.member.clone()))
+        .then(|| (type_key(ty).into_owned(), said.member.take()))
 }
 
 /// What `said` is of, for a warning.

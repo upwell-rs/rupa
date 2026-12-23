@@ -11,11 +11,14 @@ use crate::schema::UnknownPart;
 
 /// The types created by the steps so far, by the name of their Rust type.
 #[derive(Default)]
-pub(super) struct Types(Vec<(Ident, &'static CustomType)>);
+pub(super) struct Types<'a>(Vec<(&'a Ident, &'static CustomType)>);
 
-impl Types {
+impl<'a> Types<'a> {
     /// The type `created` declares, which later columns can have.
-    pub(super) fn create(&mut self, created: &CreateType) -> Result<&'static CustomType, Unknown> {
+    pub(super) fn create(
+        &mut self,
+        created: &'a CreateType,
+    ) -> Result<&'static CustomType, Unknown> {
         let name = type_name(&created.name);
         let ty = match &created.created {
             Created::Enum(labels) => {
@@ -44,7 +47,7 @@ impl Types {
         };
         let ty = leaked(ty);
 
-        self.0.push((created.item.ident.clone(), ty));
+        self.0.push((&created.item.ident, ty));
 
         Ok(ty)
     }
@@ -138,7 +141,7 @@ impl Types {
         self.0
             .iter()
             .rev()
-            .find(|(own, _)| own == ident)
+            .find(|(own, _)| *own == ident)
             .map(|(_, ty)| *ty)
             .ok_or(Unknown(UnknownPart::CreatedType))
     }

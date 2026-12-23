@@ -51,16 +51,7 @@ pub(super) fn fields<'a>(
         let id = id(table, column, kind, generated);
         let site = Site::column("ColumnOptions::attribute", label, &column.name);
         let said = types.said.column(label, &column.name)?;
-        let own = options
-            .attributes
-            .iter()
-            .map(|attribute| text::attributes(site, attribute));
-        let attributes = said
-            .attributes
-            .into_iter()
-            .map(Ok)
-            .chain(own)
-            .collect::<Result<_, _>>()?;
+        let attributes = text::joined(said.attributes, site, &options.attributes)?;
 
         if let Some(first) = taken.insert(names::unraw(&name).to_owned(), &column.name) {
             return Err(SchemaError::Collision {

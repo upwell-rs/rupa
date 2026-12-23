@@ -270,17 +270,7 @@ fn attributes(
     said: Vec<String>,
 ) -> Result<Vec<String>, SchemaError> {
     let site = Site::table("TableOptions::attribute", label);
-    let own = options
-        .attributes
-        .iter()
-        .map(|attribute| text::attributes(site, attribute));
+    let given = shared.attributes.iter().cloned().chain(said);
 
-    shared
-        .attributes
-        .iter()
-        .cloned()
-        .chain(said)
-        .map(Ok)
-        .chain(own)
-        .collect()
+    text::joined(given, site, &options.attributes)
 }

@@ -116,16 +116,7 @@ pub(super) fn of_type(
         .iter()
         .map(|path| text::derive(derive_site, path))
         .collect::<Result<Vec<_>, _>>()?;
-    let attributes = said
-        .attributes
-        .into_iter()
-        .map(Ok)
-        .chain(
-            attributes
-                .iter()
-                .map(|attribute| text::attributes(attribute_site, attribute)),
-        )
-        .collect::<Result<_, _>>()?;
+    let attributes = text::joined(said.attributes, attribute_site, attributes)?;
 
     Ok((
         kept(said.derives.iter().chain(&given), built_in)?,

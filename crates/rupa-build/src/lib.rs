@@ -16,6 +16,8 @@ mod out;
 mod position;
 #[cfg(feature = "schema")]
 mod schema;
+#[cfg(test)]
+mod testing;
 
 pub use migrations::{DEFAULT_DIR, Error, Migrations, Violation};
 pub use position::SourcePosition;

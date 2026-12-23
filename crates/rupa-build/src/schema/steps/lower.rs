@@ -55,7 +55,7 @@ pub(crate) fn lower(change: &SchemaChange) -> Result<Lowered, Unknown> {
     })
 }
 
-fn step(plan: Plan, step: &Step, types: &mut Types) -> Result<Plan, Unknown> {
+fn step<'a>(plan: Plan, step: &'a Step, types: &mut Types<'a>) -> Result<Plan, Unknown> {
     Ok(match step {
         Step::CreateTable(created) => plan.create_table(create_table(created, types)?),
         Step::DropTable(name) => plan.drop_table(table(name)),
@@ -112,7 +112,7 @@ fn step(plan: Plan, step: &Step, types: &mut Types) -> Result<Plan, Unknown> {
     })
 }
 
-fn create_table(created: &CreateTable, types: &Types) -> Result<Table, Unknown> {
+fn create_table(created: &CreateTable, types: &Types<'_>) -> Result<Table, Unknown> {
     let keys: Vec<&'static str> = created
         .columns
         .iter()
@@ -184,7 +184,7 @@ fn untyped(columns: &[LitStr]) -> impl Iterator<Item = IndexColumn> {
 
 fn type_change(
     change: &rupa_schema_syntax::TypeChange,
-    types: &Types,
+    types: &Types<'_>,
 ) -> Result<TypeChange, Unknown> {
     use rupa_schema_syntax::TypeChange::{
         AddField, AddValue, ChangeField, DropField, RenameField, RenameValue,
