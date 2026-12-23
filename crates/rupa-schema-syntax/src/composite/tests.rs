@@ -3,6 +3,7 @@
 use syn::parse_str;
 
 use super::CompositeFields;
+use crate::tests::refusals;
 
 /// The quoted type name and the field names of the struct `source`
 /// declares.
@@ -15,16 +16,6 @@ fn declared(source: &str) -> (String, Vec<String>) {
         declared.name.quoted(),
         declared.fields.into_iter().map(|f| f.name).collect(),
     )
-}
-
-/// Every reason `source` is refused.
-fn refusals(source: &str) -> Vec<String> {
-    let input = parse_str(source).expect("a type");
-
-    match CompositeFields::parse(&input) {
-        Ok(_) => panic!("`{source}` should be refused"),
-        Err(e) => e.into_iter().map(|e| e.to_string()).collect(),
-    }
 }
 
 #[test]
@@ -93,7 +84,7 @@ fn a_misuse_says_what_is_expected() {
     ];
 
     for (source, expected) in cases {
-        let refusals = refusals(source);
+        let refusals = refusals(source, |input| CompositeFields::parse(input).map(drop));
 
         assert!(
             refusals.iter().any(|r| r.contains(expected)),
@@ -110,6 +101,7 @@ fn every_field_two_names_share_is_refused() {
             #[composite(rename = "a")] b: Option<i32>,
             #[composite(rename = "a")] c: Option<i32>,
         }"#,
+        |input| CompositeFields::parse(input).map(drop),
     );
 
     assert_eq!(refusals.len(), 2, "{refusals:?}");

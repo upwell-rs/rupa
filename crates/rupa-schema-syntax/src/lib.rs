@@ -35,6 +35,7 @@ mod change;
 mod column;
 mod composite;
 mod copied;
+mod duplicates;
 mod enums;
 mod name;
 mod step;

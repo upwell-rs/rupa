@@ -134,19 +134,18 @@ fn add(
 ) -> syn::Result<()> {
     attributes.extend(input.call(Attribute::parse_outer)?);
 
-    let key = attributes
+    if let Some(key) = attributes
         .iter()
         .find(|attribute| attribute.path().is_ident("id"))
-        .cloned();
-    let (column, about) = Column::parse(input, attributes, builder.created())?;
-    let name = column.name.clone();
-
-    if let Some(key) = key {
+    {
         return Err(syn::Error::new_spanned(
             key,
             "a primary key is part of `create_table`; add one to a table with a `sql` step",
         ));
     }
+
+    let (column, about) = Column::parse(input, attributes, builder.created())?;
+    let name = column.name.clone();
 
     if let Some(references) = &column.references {
         return Err(syn::Error::new(

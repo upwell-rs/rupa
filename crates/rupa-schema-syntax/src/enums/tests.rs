@@ -3,22 +3,13 @@
 use syn::parse_str;
 
 use super::EnumLabels;
+use crate::tests::refusals;
 
 /// The enum `source` declares.
 fn declared(source: &str) -> EnumLabels {
     let input = parse_str(source).expect("a type");
 
     EnumLabels::parse(&input).unwrap_or_else(|e| panic!("`{source}` should parse: {e}"))
-}
-
-/// Every reason `source` is refused.
-fn refusals(source: &str) -> Vec<String> {
-    let input = parse_str(source).expect("a type");
-
-    match EnumLabels::parse(&input) {
-        Ok(_) => panic!("`{source}` should be refused"),
-        Err(e) => e.into_iter().map(|e| e.to_string()).collect(),
-    }
 }
 
 #[test]
@@ -79,7 +70,7 @@ fn a_misuse_says_what_is_expected() {
     ];
 
     for (source, expected) in cases {
-        let refusals = refusals(source);
+        let refusals = refusals(source, |input| EnumLabels::parse(input).map(drop));
 
         assert_eq!(refusals.len(), 1, "{source}");
         assert!(refusals[0].contains(expected), "{source}: {}", refusals[0]);
@@ -91,6 +82,7 @@ fn each_duplicate_label_is_refused() {
     let refusals = refusals(
         r#"#[enum_value(rename_all = "lowercase")]
         enum E { A, #[enum_value(rename = "a")] B, #[enum_value(rename = "a")] C }"#,
+        |input| EnumLabels::parse(input).map(drop),
     );
 
     assert_eq!(refusals.len(), 2);

@@ -4,11 +4,9 @@
 use std::fmt::Display;
 use std::str::FromStr;
 
-use proc_macro2::Span;
 use syn::ext::IdentExt as _;
 use syn::parse::ParseStream;
 use syn::parse::discouraged::Speculative as _;
-use syn::spanned::Spanned as _;
 use syn::{
     Expr, ExprLit, GenericArgument, Ident, Lit, LitStr, Path, PathArguments, Token, Type,
     TypeArray, TypePath,
@@ -102,6 +100,10 @@ pub enum Known {
     Created(Ident),
 }
 
+/// The error for a number written as anything but a literal.
+const NO_NUMBER: &str =
+    "write the number itself: the build script reads this file without the constants of others";
+
 /// The Rust types a migration has created so far.
 pub(crate) type CreatedTypes = [(Ident, TypeKind)];
 
@@ -125,11 +127,11 @@ impl ColumnType {
     /// Reads the type of a `#[column(json)]` column.
     pub(crate) fn json(input: ParseStream<'_>) -> syn::Result<Self> {
         let ty: Type = input.parse()?;
-        let inner = option_inner(&ty);
+        let inner = option_inner(&ty).cloned();
 
         Ok(Self {
             nullable: inner.is_some(),
-            written: Written::Json(inner.unwrap_or(&ty).clone()),
+            written: Written::Json(inner.unwrap_or(ty)),
         })
     }
 }
@@ -204,16 +206,10 @@ impl Known {
     }
 
     fn array(array: &TypeArray) -> syn::Result<Self> {
-        let Expr::Lit(ExprLit {
-            lit: Lit::Int(length),
-            ..
-        }) = &array.len
-        else {
-            return Err(no_number(array.len.span()));
-        };
+        let length = literal_number(&array.len)?;
 
         match is_byte(&array.elem) {
-            true => length.base10_parse().map(Self::Binary),
+            true => Ok(Self::Binary(length)),
             false => Err(syn::Error::new_spanned(
                 array,
                 "an array of a fixed length holds bytes, as `[u8; 16]`; a PostgreSQL array is a \
@@ -306,19 +302,24 @@ where
     N::Err: Display,
 {
     match argument {
-        GenericArgument::Const(Expr::Lit(ExprLit {
-            lit: Lit::Int(number),
-            ..
-        })) => number.base10_parse(),
-        other => Err(no_number(other.span())),
+        GenericArgument::Const(expr) => literal_number(expr),
+        other => Err(syn::Error::new_spanned(other, NO_NUMBER)),
     }
 }
 
-fn no_number(at: Span) -> syn::Error {
-    syn::Error::new(
-        at,
-        "write the number itself: the build script reads this file without the constants of others",
-    )
+/// The number `expr` is written as, which must be an integer literal.
+pub(crate) fn literal_number<N>(expr: &Expr) -> syn::Result<N>
+where
+    N: FromStr,
+    N::Err: Display,
+{
+    match expr {
+        Expr::Lit(ExprLit {
+            lit: Lit::Int(number),
+            ..
+        }) => number.base10_parse(),
+        other => Err(syn::Error::new_spanned(other, NO_NUMBER)),
+    }
 }
 
 /// The error for a type no column is known to have.

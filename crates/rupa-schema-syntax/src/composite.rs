@@ -1,11 +1,10 @@
 //! A struct whose fields are a composite type's: `#[derive(Composite)]` and
 //! `create_type .. struct`.
 
-use std::collections::HashMap;
-
 use syn::ext::IdentExt as _;
 use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitStr, Type};
 
+use crate::duplicates::refuse_duplicates;
 use crate::name::{self, ObjectName};
 
 #[cfg(test)]
@@ -61,7 +60,20 @@ impl<'a> CompositeFields<'a> {
             .map(CompositeField::parse)
             .collect::<syn::Result<Vec<_>>>()?;
 
-        refuse_duplicates(&fields)?;
+        refuse_duplicates(
+            fields
+                .iter()
+                .map(|field| (field.ident, field.name.as_str())),
+            |earlier, ident, name| {
+                syn::Error::new(
+                    ident.span(),
+                    format!(
+                        "`{earlier}` and `{ident}` are both the field `{name}` of the type; give \
+                         one another name with `#[composite(rename = \"..\")]`"
+                    ),
+                )
+            },
+        )?;
 
         Ok(Self { name, fields })
     }
@@ -131,30 +143,4 @@ fn object_name(input: &DeriveInput) -> syn::Result<ObjectName> {
 /// The `#[composite(..)]` attributes among `attrs`.
 fn composite(attrs: &[Attribute]) -> impl Iterator<Item = &Attribute> {
     attrs.iter().filter(|a| a.path().is_ident("composite"))
-}
-
-/// Refuses a name two fields have, at the second of them.
-fn refuse_duplicates(fields: &[CompositeField<'_>]) -> syn::Result<()> {
-    let mut seen: HashMap<&str, &Ident> = HashMap::new();
-    let mut errors: Option<syn::Error> = None;
-
-    for CompositeField { ident, name, .. } in fields {
-        let Some(earlier) = seen.insert(name, ident) else {
-            continue;
-        };
-        let error = syn::Error::new(
-            ident.span(),
-            format!(
-                "`{earlier}` and `{ident}` are both the field `{name}` of the type; give one \
-                 another name with `#[composite(rename = \"..\")]`"
-            ),
-        );
-
-        match &mut errors {
-            Some(errors) => errors.combine(error),
-            None => errors = Some(error),
-        }
-    }
-
-    errors.map_or(Ok(()), Err)
 }

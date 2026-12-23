@@ -1,14 +1,12 @@
 //! An enum whose variants are labels: `#[derive(EnumValue)]` and
 //! `create_type .. enum`.
 
-use std::collections::HashMap;
-
-use proc_macro2::Span;
 use syn::ext::IdentExt as _;
 use syn::spanned::Spanned as _;
 use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitStr, Variant};
 
 use crate::casing::Casing;
+use crate::duplicates::refuse_duplicates;
 use crate::name::{self, ObjectName};
 
 #[cfg(test)]
@@ -73,7 +71,20 @@ impl EnumLabels {
             .map(|variant| EnumLabel::parse(variant, casing))
             .collect::<syn::Result<Vec<_>>>()?;
 
-        refuse_duplicates(&labels)?;
+        refuse_duplicates(
+            labels
+                .iter()
+                .map(|label| (&label.variant, label.text.as_str())),
+            |earlier, variant, text| {
+                syn::Error::new(
+                    variant.span(),
+                    format!(
+                        "`{earlier}` and `{variant}` have the same label `{text}`, so it could not \
+                         be read back; give one another with `#[enum_value(rename = \"..\")]`"
+                    ),
+                )
+            },
+        )?;
 
         Ok(Self {
             name: options.object_name()?,
@@ -180,34 +191,4 @@ impl EnumLabel {
 /// The `#[enum_value(..)]` attributes among `attrs`.
 fn enum_value(attrs: &[Attribute]) -> impl Iterator<Item = &Attribute> {
     attrs.iter().filter(|a| a.path().is_ident("enum_value"))
-}
-
-/// Refuses a label two variants have, at the second of them.
-fn refuse_duplicates(labels: &[EnumLabel]) -> syn::Result<()> {
-    let mut seen: HashMap<&str, &Ident> = HashMap::new();
-    let mut errors: Option<syn::Error> = None;
-
-    for EnumLabel { variant, text } in labels {
-        let Some(earlier) = seen.insert(text, variant) else {
-            continue;
-        };
-        let error = duplicate(variant.span(), earlier, variant, text);
-
-        match &mut errors {
-            Some(errors) => errors.combine(error),
-            None => errors = Some(error),
-        }
-    }
-
-    errors.map_or(Ok(()), Err)
-}
-
-fn duplicate(span: Span, earlier: &Ident, variant: &Ident, text: &str) -> syn::Error {
-    syn::Error::new(
-        span,
-        format!(
-            "`{earlier}` and `{variant}` have the same label `{text}`, so it could not be read \
-             back; give one another with `#[enum_value(rename = \"..\")]`"
-        ),
-    )
 }

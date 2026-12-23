@@ -38,6 +38,13 @@ pub(crate) enum Direction {
     Down,
 }
 
+/// Whether the columns of an index are unique.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Uniqueness {
+    Plain,
+    Unique,
+}
+
 /// A body being read.
 pub(crate) struct Builder {
     direction: Direction,
@@ -201,8 +208,8 @@ impl Builder {
                 table: name::object(input)?,
                 to: to(input, name::quoted)?,
             },
-            "create_index" => Step::CreateIndex(index(input, false)?),
-            "create_unique_index" => Step::CreateIndex(index(input, true)?),
+            "create_index" => Step::CreateIndex(index(input, Uniqueness::Plain)?),
+            "create_unique_index" => Step::CreateIndex(index(input, Uniqueness::Unique)?),
             "drop_index" => Step::DropIndex {
                 name: name::quoted(input)?,
                 table: on(input)?,
@@ -213,7 +220,7 @@ impl Builder {
                     table,
                     columns,
                     ..
-                } = index(input, true)?;
+                } = index(input, Uniqueness::Unique)?;
 
                 Step::AddUnique {
                     name,
@@ -276,7 +283,7 @@ pub(crate) fn only_docs(attributes: &[Attribute], at: &Ident) -> syn::Result<()>
 }
 
 /// Reads `"name" on "table" (a, b)`.
-fn index(input: ParseStream<'_>, unique: bool) -> syn::Result<CreateIndex> {
+fn index(input: ParseStream<'_>, uniqueness: Uniqueness) -> syn::Result<CreateIndex> {
     let name = name::quoted(input)?;
     let table = on(input)?;
     let columns = table::columns(input)?;
@@ -285,7 +292,7 @@ fn index(input: ParseStream<'_>, unique: bool) -> syn::Result<CreateIndex> {
         name,
         table,
         columns,
-        unique,
+        unique: uniqueness == Uniqueness::Unique,
     })
 }
 

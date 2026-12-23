@@ -6,8 +6,8 @@ use syn::ext::IdentExt as _;
 use syn::parse::ParseStream;
 use syn::punctuated::Punctuated;
 use syn::{
-    Attribute, DeriveInput, Expr, ExprLit, Field, FieldMutability, Ident, Lit, LitStr, Token,
-    Variant, Visibility, braced, parse_quote,
+    Attribute, DeriveInput, Field, FieldMutability, Ident, LitStr, Token, Variant, Visibility,
+    braced, parse_quote,
 };
 
 use crate::body::{Builder, end_block, only_docs, to};
@@ -16,7 +16,7 @@ use crate::copied::{self, Place, Split, Target};
 use crate::enums::EnumLabels;
 use crate::name::{self, ObjectName};
 use crate::step::{CreateType, Created, Position, Step, TypeChange, TypeKind};
-use crate::ty::{ColumnType, Written};
+use crate::ty::{ColumnType, Written, literal_number};
 
 /// A created type as read, before its step is added.
 struct Declared {
@@ -324,15 +324,5 @@ fn bit(variant: &Variant, before: Option<i64>) -> syn::Result<i64> {
         return Ok(before.map_or(0, |bit| bit.saturating_add(1)));
     };
 
-    match discriminant {
-        Expr::Lit(ExprLit {
-            lit: Lit::Int(number),
-            ..
-        }) => number.base10_parse(),
-        other => Err(syn::Error::new_spanned(
-            other,
-            "write the number itself: the build script reads this file without the constants of \
-             others",
-        )),
-    }
+    literal_number(discriminant)
 }
