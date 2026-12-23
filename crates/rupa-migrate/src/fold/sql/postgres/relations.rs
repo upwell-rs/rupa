@@ -95,9 +95,11 @@ impl Reading<'_> {
         let (called, origin) = match common.map(|own| own.query) {
             Some(Some(query)) => (alias.name.unwrap_or(name.name), Origin::Query(query)),
             Some(None) => {
-                self.links.loose.push(name.name.clone());
+                let called = alias.name.unwrap_or_else(|| name.name.clone());
 
-                (alias.name.unwrap_or(name.name), Origin::Unknown)
+                self.links.loose.push(name.name);
+
+                (called, Origin::Unknown)
             }
             None => {
                 let called = alias.name.unwrap_or_else(|| name.name.clone());
