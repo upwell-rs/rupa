@@ -1,3 +1,5 @@
+//! Tests of what a PostgreSQL script may hold, and of splitting one.
+
 use super::*;
 
 fn validate(sql: &str) -> Result<(), ScriptError> {

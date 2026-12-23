@@ -9,32 +9,22 @@ mod refused;
 mod shown;
 mod tables;
 
-use super::{assert_hides, columns, fold_on, table};
+use super::{assert_hides, assert_unreadable_on, columns, folded_on, refusal_on, table};
 use crate::{DatabaseSchema, Engine, FoldError, FoldErrorKind, Supplied};
 
 /// The schema `script` leaves behind.
 fn folded(script: &str) -> DatabaseSchema {
-    fold_on(Engine::Sqlite, &[script]).unwrap_or_else(|error| panic!("{script}: {error}"))
+    folded_on(Engine::Sqlite, script)
 }
 
 /// Why `script` doesn't fold.
 fn refusal(script: &str) -> FoldError {
-    match fold_on(Engine::Sqlite, &[script]) {
-        Ok(schema) => panic!("{script} folds: {schema:?}"),
-        Err(error) => error,
-    }
+    refusal_on(Engine::Sqlite, script)
 }
 
 /// Checks that each of `statements` can't be read, after `before`.
 fn assert_unreadable(before: &str, statements: &[&str]) {
-    for sql in statements {
-        let refused = refusal(&format!("{before};\n{sql}"));
-
-        assert!(
-            matches!(*refused.kind, FoldErrorKind::Unreadable),
-            "{sql}: {refused:?}"
-        );
-    }
+    assert_unreadable_on(Engine::Sqlite, before, statements);
 }
 
 /// How the columns of table `name` are supplied.

@@ -38,7 +38,32 @@ fn fold_on(engine: Engine, scripts: &[&str]) -> Result<DatabaseSchema, FoldError
 
 /// The schema `script` leaves behind.
 fn folded(script: &str) -> DatabaseSchema {
-    fold(&[script]).unwrap_or_else(|error| panic!("{script}: {error}"))
+    folded_on(Engine::Postgres, script)
+}
+
+/// The schema `script` of `engine` leaves behind.
+fn folded_on(engine: Engine, script: &str) -> DatabaseSchema {
+    fold_on(engine, &[script]).unwrap_or_else(|error| panic!("{script}: {error}"))
+}
+
+/// Why `script` of `engine` doesn't fold.
+fn refusal_on(engine: Engine, script: &str) -> FoldError {
+    match fold_on(engine, &[script]) {
+        Ok(schema) => panic!("{script} folds: {schema:?}"),
+        Err(error) => error,
+    }
+}
+
+/// Checks that each of `statements` of `engine` can't be read, after `before`.
+fn assert_unreadable_on(engine: Engine, before: &str, statements: &[&str]) {
+    for sql in statements {
+        let refused = refusal_on(engine, &format!("{before};\n{sql}"));
+
+        assert!(
+            matches!(*refused.kind, FoldErrorKind::Unreadable),
+            "{sql}: {refused:?}"
+        );
+    }
 }
 
 /// Why `scripts` don't fold.

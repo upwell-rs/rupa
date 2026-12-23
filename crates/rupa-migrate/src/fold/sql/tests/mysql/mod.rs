@@ -10,32 +10,22 @@ mod refused;
 mod shown;
 mod types;
 
-use super::{assert_hides, columns, fold_on, table};
+use super::{assert_hides, assert_unreadable_on, columns, folded_on, refusal_on, table};
 use crate::{DatabaseIndexPart, DatabaseSchema, Engine, FoldError, FoldErrorKind};
 
 /// The schema `script` leaves behind.
 fn folded(script: &str) -> DatabaseSchema {
-    fold_on(Engine::MySql, &[script]).unwrap_or_else(|error| panic!("{script}: {error}"))
+    folded_on(Engine::MySql, script)
 }
 
 /// Why `script` doesn't fold.
 fn refusal(script: &str) -> FoldError {
-    match fold_on(Engine::MySql, &[script]) {
-        Ok(schema) => panic!("{script} folds: {schema:?}"),
-        Err(error) => error,
-    }
+    refusal_on(Engine::MySql, script)
 }
 
 /// Checks that each of `statements` can't be read, after `before`.
 fn assert_unreadable(before: &str, statements: &[&str]) {
-    for sql in statements {
-        let refused = refusal(&format!("{before};\n{sql}"));
-
-        assert!(
-            matches!(*refused.kind, FoldErrorKind::Unreadable),
-            "{sql}: {refused:?}"
-        );
-    }
+    assert_unreadable_on(Engine::MySql, before, statements);
 }
 
 /// The index `table` has: `name (part, part)`, in order of name, with `!`

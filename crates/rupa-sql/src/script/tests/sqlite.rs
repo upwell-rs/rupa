@@ -1,3 +1,5 @@
+//! Tests of splitting SQLite scripts, with triggers.
+
 use super::*;
 
 fn tokenize(sql: &str) -> Result<(), SplitError> {

@@ -1,3 +1,5 @@
+//! Tests of what a SQLite script may hold, and of splitting one.
+
 use rupa_sql::script::SplitError;
 
 use super::*;
