@@ -1,0 +1,23 @@
+error[E0425]: cannot find type `Uuid` in this scope
+  --> tests/ui/schema_change_alias.rs:26:39
+   |
+26 |     up { create_table "t" { #[id] id: Uuid } }
+   |                                       ^^^^ not found in this scope
+
+error[E0080]: evaluation panicked: this type is another column type than its name says, which is all that generating a schema knows of it; write the type itself
+  --> tests/ui/schema_change_alias.rs:16:20
+   |
+16 |             count: wide::i32,
+   |                    ^^^^ evaluation of `<Misleading as rupa::rupa_migrate::PlannedMigration>::plan::_` failed here
+
+error[E0080]: evaluation panicked: this type admits NULL but is not written as an `Option`
+  --> tests/ui/schema_change_alias.rs:17:18
+   |
+17 |             day: NaiveDate,
+   |                  ^^^^^^^^^ evaluation of `<Misleading as rupa::rupa_migrate::PlannedMigration>::plan::_` failed here
+
+error[E0080]: evaluation panicked: this type is another column type than its name says, which is all that generating a schema knows of it; write the type itself
+  --> tests/ui/schema_change_alias.rs:18:24
+   |
+18 |             hours: Vec<wide::i32>,
+   |                        ^^^^ evaluation of `<Misleading as rupa::rupa_migrate::PlannedMigration>::plan::_` failed here
