@@ -70,6 +70,7 @@ impl<M: Clone> Context<M> {
 
             if let Some(before) = before {
                 column.uses.clone_from(&before.uses);
+                column.former.clone_from(&before.former);
                 column.made.doubt();
             }
         }

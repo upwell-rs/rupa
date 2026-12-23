@@ -12,7 +12,10 @@ use crate::{BitDoubt, CoveredBody, DeclaredEnum, DeclaredForm, Planned};
 
 mod ahead;
 mod bits;
+#[cfg(feature = "schema")]
+mod carried;
 mod columns;
+mod renamed;
 mod replaced;
 mod unsure;
 
@@ -27,6 +30,9 @@ static SAID: CustomType = LATER.with_bits(&[2, 0, 1]);
 
 /// One that added a variant before the others without them.
 static MOVED: CustomType = LATER.with_bits(&[0, 1, 2]);
+
+/// [`LATER`] by another name.
+static OTHER: CustomType = other(&["new", "open", "done"]);
 
 static CREATED_BY_APP: CustomType = CREATED.with_bits(&[0, 1]);
 
@@ -59,15 +65,21 @@ const SAID_BITS: &str = "new=2 open=0 done=1";
 
 const STATUS: TypeRef = TypeRef::named("status");
 
+const OTHER_REF: TypeRef = TypeRef::named("other");
+
 const fn status(labels: &'static [&'static str]) -> CustomType {
     CustomType::enumeration(labels).named(TypeName::new(None, "status", r#""status""#))
+}
+
+const fn other(labels: &'static [&'static str]) -> CustomType {
+    CustomType::enumeration(labels).named(TypeName::new(None, "other", r#""other""#))
 }
 
 /// `name (status, seen)`: a value of `ty` and a set of `set`.
 fn typed(name: &'static str, ty: &'static CustomType, set: &'static CustomType) -> Table {
     Table::named(name)
         .column(ColumnDef::new("status", ColumnType::Custom(ty)))
-        .column(ColumnDef::new("seen", ColumnType::Custom(set)))
+        .column(seen(set))
 }
 
 fn create() -> Plan {
@@ -105,9 +117,18 @@ fn squashed() -> Plan {
         .create_table(typed("orders", &LATER, &LATER_SET))
 }
 
+fn seen(set: &'static CustomType) -> ColumnDef {
+    ColumnDef::new("seen", ColumnType::Custom(set))
+}
+
 /// A set of the enum alone, which PostgreSQL keeps when the type is dropped.
 fn watched(set: &'static CustomType) -> Table {
-    Table::named("orders").column(ColumnDef::new("seen", ColumnType::Custom(set)))
+    Table::named("orders").column(seen(set))
+}
+
+/// A set of [`CREATED`], and no type.
+fn watch_created() -> Plan {
+    Plan::new().create_table(watched(&CREATED_SET))
 }
 
 /// A set of the enum with the bits [`SAID`] has, and no type.
@@ -186,6 +207,15 @@ fn declared(
     assert_eq!(folder.declared_enums(), followed, "{engine:?}");
 
     followed
+}
+
+/// Why the bits of the one enum `plans` declare on `engine` aren't certain.
+fn declared_doubt(engine: Engine, plans: &[fn() -> Plan]) -> Option<BitDoubt> {
+    let enums = declared(engine, plans, None);
+
+    assert_eq!(enums.len(), 1, "{engine:?}: {enums:?}");
+
+    bits(&enums[0]).1
 }
 
 /// The bits of the one enum `plans` declare, which are the same on every

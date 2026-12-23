@@ -6,7 +6,7 @@
 //! when checking, a step on one of them leaves the other uncertain: it may
 //! have been changed, dropped or made too, and nothing about it is refused.
 
-use super::names::{Name, Space};
+use super::names::{Name, Qualified, Space};
 use super::parts::{ColumnState, Form, Made, TableState, TypeBody, TypeState, TypeUse};
 use super::{Context, FoldErrorKind, Mode};
 use crate::Engine;
@@ -16,6 +16,7 @@ impl<M: Clone> Context<M> {
     /// on nothing known so far is certain.
     pub(crate) fn uncertain(&mut self) {
         self.forget_gone();
+        self.move_rows(None);
         self.epoch += 1;
     }
 
@@ -117,6 +118,24 @@ impl<M: Clone> Context<M> {
         let fields = self.types.iter_mut().flat_map(|ty| ty.body.fields_mut());
 
         columns.chain(strays).chain(fields)
+    }
+}
+
+impl<M> Context<M> {
+    /// The columns of every table, as [`holders`](Self::holders) gives them.
+    pub(super) fn holders_mut(
+        &mut self,
+    ) -> impl Iterator<Item = (Qualified, &mut Vec<ColumnState<M>>)> {
+        let tables = self
+            .tables
+            .iter_mut()
+            .map(|own| (Qualified::from(own.name()), &mut own.columns));
+        let strays = self
+            .strays
+            .iter_mut()
+            .map(|own| (own.table.clone(), &mut own.columns));
+
+        tables.chain(strays)
     }
 }
 

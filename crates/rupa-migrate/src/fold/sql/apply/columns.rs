@@ -38,6 +38,7 @@ impl<M: Clone> Context<M> {
             },
             uses,
             bits: None,
+            former: Vec::new(),
             value: new.value.clone(),
             sequences: Vec::new(),
         })

@@ -38,19 +38,25 @@ pub(super) fn joined(own: &LabelBits, used: &TypeUse) -> LabelBits {
 
 impl<M: Clone> Context<M> {
     /// Starts the bits of the type `name`, which is made of `body`, if it is an
-    /// enum.
+    /// enum. If only columns named it before, it is the enum they are of, so what
+    /// the application said of it still counts.
     pub(super) fn number_labels(&mut self, name: Name<'_>, body: &TypeBody<M>) {
         let epoch = self.epoch;
         let TypeBody::Enum(labels) = body else {
             return self.replace_bits(name, None);
         };
         let labels = labels.iter().map(|label| label.name.as_str());
+        let mut bits = LabelBits::new(labels, epoch);
+
+        if let Some(old) = self.bits_of(name).filter(|old| old.life == Life::Named) {
+            bits.tell_as(&old.bits);
+        }
 
         self.replace_bits(
             name,
             Some(EnumBits {
                 ty: name.into(),
-                bits: LabelBits::new(labels, epoch),
+                bits,
                 life: Life::Made,
             }),
         );
@@ -58,17 +64,18 @@ impl<M: Clone> Context<M> {
 
     /// Puts `new` in place of the enum `name`, or something that is no enum. A
     /// column that holds sets of the one before it is taken for one of the
-    /// new enum, but keeps the bits it has. If only columns named that one, it
-    /// is the new one, so what the application said of it still counts.
-    fn replace_bits(&mut self, name: Name<'_>, mut new: Option<EnumBits>) {
+    /// new enum, but keeps the bits it has.
+    fn replace_bits(&mut self, name: Name<'_>, new: Option<EnumBits>) {
         let (engine, epoch) = (self.engine, self.epoch);
         let old = self.take_bits(name).map(|old| {
-            if let Some(new) = new.as_mut().filter(|_| old.life == Life::Named) {
-                new.bits.tell_as(&old.bits);
-            }
+            self.leave_enum(&old);
 
             old.bits
         });
+
+        if new.is_none() {
+            self.leave_name(name, None);
+        }
 
         for state in self.columns_mut() {
             let Some(used) = state
@@ -116,12 +123,11 @@ impl<M: Clone> Context<M> {
     /// bits.
     pub(super) fn hear_bits(&mut self, name: Name<'_>, ty: &CustomType) {
         let epoch = self.epoch;
+        let known = self.bits_of(name).map(|own| own.life);
 
         if ty.labels().is_empty() {
             return;
         }
-
-        let known = self.bits_of(name).map(|own| own.life);
 
         if known.is_none_or(|life| life == Life::Remade) {
             self.name_enum(name, ty);
@@ -187,6 +193,7 @@ impl<M: Clone> Context<M> {
         };
 
         own.bits.change(change, told);
+        self.change_carried(name, change);
 
         for used in self
             .columns_mut()
@@ -214,9 +221,15 @@ impl<M: Clone> Context<M> {
             return;
         }
 
-        let renamed = self.take_bits(name).map(|own| EnumBits {
-            ty: to.into(),
-            ..own
+        self.leave_name(name, Some(to));
+
+        let renamed = self.take_bits(name).map(|own| {
+            self.leave_enum(&own);
+
+            EnumBits {
+                ty: to.into(),
+                ..own
+            }
         });
 
         self.replace_bits(to, renamed);
@@ -235,6 +248,10 @@ impl<M: Clone> Context<M> {
 
             (engine != Engine::Postgres).then(|| own.bits.clone())
         });
+
+        if engine != Engine::Postgres {
+            self.leave_name(name, None);
+        }
 
         for state in self.columns_mut() {
             let Some(used) = state.uses.as_mut().filter(|used| used.is_of(engine, name)) else {
@@ -260,6 +277,10 @@ impl<M: Clone> Context<M> {
         all.retain_mut(|own| {
             let left = self.is_left(own);
             let remade = !left && self.is_remade(own);
+
+            if !left {
+                self.leave_enum(own);
+            }
 
             match own.life {
                 Life::Named if remade => own.life = Life::Remade,

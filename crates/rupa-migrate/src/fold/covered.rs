@@ -8,7 +8,7 @@
 use super::bits::LabelBits;
 use super::enum_bits::{EnumBits, Life, is_home};
 use super::label_bit::Told;
-use super::names::{self, Name, Qualified, Space};
+use super::names::{self, Name, Space};
 use super::parts::{ColumnState, Form, LabelState, Made, Origin, TypeBody, TypeState, TypeUse};
 use super::step::only_steps;
 use super::stored::joined;
@@ -57,6 +57,7 @@ impl LabelBits {
             }
         }
 
+        self.copied |= covered.is_some_and(|covered| covered.copied);
         self.number_listed();
     }
 }
@@ -134,6 +135,7 @@ impl<M: Clone> Context<M> {
         }
 
         self.adopt_bits(covered);
+        self.carried.extend_from_slice(&covered.carried);
     }
 
     /// Takes the enums, which SQL can't declare here.
@@ -263,18 +265,13 @@ impl<M: Clone> Context<M> {
             }
         }
 
-        let tables = self
-            .tables
-            .iter_mut()
-            .map(|own| (Qualified::from(own.name()), &mut own.columns));
-        let strays = self
-            .strays
-            .iter_mut()
-            .map(|own| (own.table.clone(), &mut own.columns));
-
-        for (table, columns) in tables.chain(strays) {
+        for (table, columns) in self.holders_mut() {
             for state in columns {
                 let before = covered.held(table.table(), &state.column.name);
+
+                if let Some(before) = before {
+                    state.former.extend_from_slice(&before.former);
+                }
 
                 if let Some(used) = state.uses.as_mut().filter(|used| used.form == Form::Set) {
                     let kept = before.and_then(|before| match &before.uses {
@@ -304,7 +301,7 @@ impl<M: Clone> Context<M> {
 
     /// The bits the sets in the column `state` keep, if it holds sets of an
     /// enum.
-    fn stored_by(&self, state: &ColumnState<M>) -> Option<LabelBits> {
+    pub(super) fn stored_by(&self, state: &ColumnState<M>) -> Option<LabelBits> {
         match &state.uses {
             Some(used) if used.form == Form::Set => {
                 Some(joined(&self.bits_of(used.name())?.bits, used))

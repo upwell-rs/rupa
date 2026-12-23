@@ -107,6 +107,7 @@ impl<M: Clone> Context<M> {
 
     pub(crate) fn end_migration(&mut self) {
         self.remade.clear();
+        self.forget_gone();
     }
 
     /// An empty schema that reads SQL as this one does.

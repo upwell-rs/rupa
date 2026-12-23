@@ -3,10 +3,22 @@
 use std::sync::Arc;
 
 use crate::Operation;
+use crate::fold::expression::is_any;
 use crate::fold::refusal::Refusal;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::{Extent, Script, Scripts};
-use crate::fold::{Context, FoldError, FoldErrorKind, Mode, SqlStatement};
+use crate::fold::{Context, FoldError, FoldErrorKind, Mode, SqlStatement, SyntaxError};
+
+/// The keywords of statements that write rows, which not every engine's reader
+/// tells from one that changes nothing.
+const WRITES: [&str; 6] = ["COPY", "DELETE", "INSERT", "MERGE", "REPLACE", "UPDATE"];
+
+/// Whether the statement `sql` may write rows: one of the keywords is anywhere
+/// in it, since a comment, `WITH` or `EXPLAIN` can come before.
+fn writes(sql: &str) -> bool {
+    sql.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|word| is_any(word, &WRITES))
+}
 
 impl<M: Clone> Context<M> {
     /// Takes scripts read ahead, which the fold then doesn't read again.
@@ -124,6 +136,8 @@ impl<M: Clone> Context<M> {
                 break;
             }
 
+            self.follow_rows(&sql[statement.range.clone()], &statement.change);
+
             let taken = match &statement.change {
                 Ok(change) => take(self, change),
                 Err(error) if self.mode == Mode::Fold => Err(FoldErrorKind::Syntax(error.clone())),
@@ -144,12 +158,31 @@ impl<M: Clone> Context<M> {
         Ok(())
     }
 
+    /// Takes what the statement `sql`, which is `change`, may copy. SQL that
+    /// can't be read makes everything uncertain, and that takes it. A view,
+    /// trigger or the like can do so later, through SQL that only names that.
+    fn follow_rows(&mut self, sql: &str, change: &Result<Change, SyntaxError>) {
+        match change {
+            Ok(Change::Data(called)) if self.may_change(called) => self.move_rows(None),
+            Ok(Change::Data(_) | Change::Query(_) | Change::Nothing) if writes(sql) => {
+                self.move_rows(Some(sql))
+            }
+            Ok(Change::CreateObject(_) | Change::CreateResting(_)) => {
+                self.move_rows(Some(sql));
+                self.relays.push_str(&sql.to_ascii_lowercase());
+                self.relays.push('\n');
+            }
+            _ => {}
+        }
+    }
+
     /// Ends a migration: names stand for what they did before it, and its
     /// temporary tables are gone.
     pub(crate) fn end_migration(&mut self) {
         let left = self.reader.objects.end();
 
         self.remade.clear();
+        self.forget_gone();
 
         if self.mode == Mode::Check {
             self.reader.left.extend(left);

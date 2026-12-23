@@ -3,6 +3,7 @@
 
 use rupa_core::schema::TypeRef;
 
+use super::carried::Carried;
 use super::enum_bits::EnumBits;
 use super::graves::{End, Graves};
 use super::names::{self, Name, Space};
@@ -37,6 +38,11 @@ pub(crate) struct Context<M> {
     pub(super) missed: Vec<TypeUse>,
     /// The bits of the enums' labels.
     pub(super) bits: Vec<EnumBits>,
+    /// The bits of sets that SQL may put into a column yet.
+    pub(super) carried: Vec<Carried>,
+    /// The SQL that made views, triggers and the like, by which later SQL may
+    /// reach the tables it names, in lower case.
+    pub(super) relays: String,
     /// Whether a migration was followed, even one that can't be read.
     pub(super) followed: bool,
     pub(super) reader: Reader<M>,
@@ -94,6 +100,8 @@ impl<M: Clone> Context<M> {
             graves: Graves::new(),
             missed: Vec::new(),
             bits: Vec::new(),
+            carried: Vec::new(),
+            relays: String::new(),
             followed: false,
             reader: Reader::new(),
             unknown: Vec::new(),

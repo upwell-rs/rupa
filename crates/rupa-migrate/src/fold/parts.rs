@@ -7,6 +7,7 @@ use rupa_core::DialectId;
 use rupa_core::schema::{ColumnType, ConstraintKind};
 
 use super::bits::LabelBits;
+use super::carried::SetName;
 use super::graves::Graves;
 use super::index::IndexState;
 use super::label_bit::Kept;
@@ -56,6 +57,8 @@ pub(super) struct ColumnState<M> {
     /// The bits of the sets the column holds, if their enum has no name or the
     /// column let go of it.
     pub(super) bits: Option<LabelBits>,
+    /// The names its sets had before.
+    pub(super) former: Vec<SetName>,
     pub(super) value: Value,
     /// The sequences PostgreSQL made for a `serial` or identity column, which
     /// lie in the schema of its table and go where it goes. That of an

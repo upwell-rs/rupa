@@ -133,6 +133,7 @@ impl<M: Clone> super::Context<M> {
     /// keys onto it, which `CASCADE` drops and nothing else lets go.
     pub(super) fn drop_table(&mut self, by: &M, table: Name<'_>) -> Result<(), FoldErrorKind<M>> {
         self.keep_enums(table);
+        self.leave_columns(table, None);
 
         let found = self.table(table)?;
 
@@ -193,6 +194,7 @@ impl<M: Clone> super::Context<M> {
         )?;
 
         self.keep_enums(table);
+        self.leave_columns(table, None);
         self.rename_strays(table, renamed);
         self.reader.renamed(engine, self.mode, table, renamed);
 

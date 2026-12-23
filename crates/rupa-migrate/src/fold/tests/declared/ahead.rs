@@ -76,9 +76,10 @@ fn a_type_made_after_its_sets_has_the_bits_they_say() {
 /// Where only labels are known of both, the rows of the sets may be of either.
 #[test]
 fn a_type_made_after_its_sets_in_another_order_contradicts_them() {
-    let watch = || Plan::new().create_table(watched(&CREATED_SET));
-
-    assert_eq!(on_postgres(&[watch, make], None).1, contradicted("done"));
+    assert_eq!(
+        on_postgres(&[watch_created, make], None).1,
+        contradicted("done")
+    );
 }
 
 /// Drops `orders` and makes it again as a set of `set`.
@@ -90,12 +91,11 @@ fn again(set: &'static CustomType) -> Plan {
 
 #[test]
 fn a_table_made_again_in_the_plan_that_drops_it_starts_anew() {
-    let listed: fn() -> Plan = || Plan::new().create_table(watched(&CREATED_SET));
     let said = || Plan::new().create_table(watched(&CREATED_BY_APP_SET));
     let list_again: fn() -> Plan = || again(&LATER_SET);
     let say_again = || again(&MOVED_SET);
 
-    for plans in [[listed, list_again], [said, say_again]] {
+    for plans in [[watch_created, list_again], [said, say_again]] {
         for engine in [Engine::MySql, Engine::Sqlite] {
             let enums = declared(engine, &plans, None);
 

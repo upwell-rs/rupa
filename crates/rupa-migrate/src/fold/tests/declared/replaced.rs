@@ -10,13 +10,6 @@ static ADDED: CustomType = status(&["open", "done", "new"]);
 
 static STARTED: CustomType = status(&["started", "done"]);
 
-/// [`CREATED`] by another name.
-static OTHER: CustomType = CustomType::enumeration(&["new", "open", "done"]).named(TypeName::new(
-    None,
-    "other",
-    r#""other""#,
-));
-
 fn watch() -> Plan {
     Plan::new()
         .create_type(&CREATED)
@@ -28,11 +21,9 @@ fn an_enum_that_takes_the_name_of_a_dropped_one_contradicts_its_sets() {
     let moved: fn() -> Plan = || drop_status().create_type(&LATER);
     let gone = || drop_status().create_type(&STARTED);
     let renamed = || {
-        drop_status().create_type(&OTHER).rename_type(
-            TypeRef::named("other"),
-            TypeKind::Enum,
-            "status",
-        )
+        drop_status()
+            .create_type(&OTHER)
+            .rename_type(OTHER_REF, TypeKind::Enum, "status")
     };
 
     for plan in [moved, renamed] {
