@@ -57,7 +57,7 @@ impl Cursor<'_> {
         while !self.is_done() {
             if self.eat(&["RETURNS"]) {
                 self.returns(&mut gives)?;
-            } else if self.is(&["RETURN"]) {
+            } else if self.eat(&["RETURN"]) {
                 links.extend(self.links(None), None);
 
                 break;
