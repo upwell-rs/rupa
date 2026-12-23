@@ -120,19 +120,39 @@ impl<'a> Cursor<'a> {
         self.is_any(&["SELECT", "WITH", "VALUES", "TABLE"]) || self.is_any(&DATA)
     }
 
-    /// Whether what is in the parentheses here starts a query, or one in
-    /// parentheses of its own that aren't those of a joined relation.
+    /// Whether what is here is a query, or starts with one in parentheses of its
+    /// own that aren't those of a joined relation.
     pub(super) fn holds_query(mut self) -> bool {
-        if self.starts_query() {
-            return true;
+        let mut open = 0_usize;
+
+        while self.eat_token(&Token::LParen) {
+            open += 1;
         }
 
-        let Ok(inner) = self.parens() else {
+        if !self.starts_query() {
             return false;
-        };
-        let goes_on = self.is_any(&["UNION", "EXCEPT", "INTERSECT"]) || self.ends_part();
+        }
 
-        (goes_on || self.peek() == Some(&Token::RParen)) && inner.holds_query()
+        let mut depth = open;
+
+        while open > 0 {
+            match self.next() {
+                Ok(Token::LParen) => depth += 1,
+                Ok(Token::RParen) => depth -= 1,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+
+            if depth < open {
+                open = depth;
+
+                if !matches!(self.peek(), None | Some(Token::RParen)) && !self.ends_part() {
+                    return false;
+                }
+            }
+        }
+
+        true
     }
 
     /// What follows `EXPLAIN`, which with `ANALYZE` runs the statement.
@@ -261,13 +281,11 @@ impl<'a> Cursor<'a> {
     /// function, and not a keyword, a type, or a relation with its columns.
     fn is_call(&self) -> bool {
         let first = self.named();
-        let before = first.at.checked_sub(1).map(|at| Self { at, ..*self });
-        let follows = |words: &[&str]| before.is_some_and(|own| own.is_any(words));
-        let in_with = follows(&["WITH", "RECURSIVE"]) || first.back(1) == Some(&Token::Comma);
+        let in_with = first.follows(&["WITH", "RECURSIVE"]) || first.back(1) == Some(&Token::Comma);
 
         matches!(self.peek(), Some(Token::Word(_)))
             && first.back(1) != Some(&Token::DoubleColon)
-            && !follows(&["AS", "INTO", "ORDINALITY"])
+            && !first.follows(&["AS", "INTO", "ORDINALITY"])
             && !(in_with && self.is_common_table())
             && !(first.at == self.at && self.is_any(&KEYWORDS))
             && !first.is_alias()
@@ -319,7 +337,7 @@ impl<'a> Cursor<'a> {
         self.eat(&["NOT"]);
         self.eat(&["MATERIALIZED"]);
 
-        passed && self.parens().is_ok_and(|query| query.starts_query())
+        passed && self.parens().is_ok_and(Self::holds_query)
     }
 
     /// What follows `INTO`, which makes a table.

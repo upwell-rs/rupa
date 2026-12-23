@@ -7,7 +7,7 @@ use super::links::{Holds, Part, Reading};
 use super::queries::{is_known_call, is_syntax};
 use crate::fold::expression::is_any;
 use crate::fold::names::Qualified;
-use crate::fold::sql::change::BaseType;
+use crate::fold::sql::change::{BaseType, DataType};
 use crate::fold::sql::cursor::{Cursor, qualified};
 use crate::fold::sql::objects::{Place, Reference};
 
@@ -51,13 +51,31 @@ impl Reading<'_> {
         match ahead.data_type() {
             Ok(ty) => {
                 self.cursor = ahead;
-
-                if let BaseType::Named { name, .. } = ty.base {
-                    self.links.types.push(name);
-                }
+                self.name_type(ty);
             }
             Err(_) => self.cursor.at += 1,
         }
+    }
+
+    /// Adds `ty` to what is named, unless it is one of PostgreSQL's own.
+    fn name_type(&mut self, ty: DataType) {
+        if let BaseType::Named { name, .. } = ty.base {
+            self.links.types.push(name);
+        }
+    }
+
+    /// Passes the columns in the parentheses that open here, if any do, and
+    /// gives their names. They can have types.
+    pub(super) fn column_list(&mut self) -> Vec<String> {
+        for mut item in self.cursor.entries().unwrap_or_default() {
+            if item.ident().is_ok()
+                && let Ok(ty) = item.data_type()
+            {
+                self.name_type(ty);
+            }
+        }
+
+        self.cursor.names()
     }
 
     /// Reads the field after a value in parentheses or brackets, which is a

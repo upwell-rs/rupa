@@ -57,7 +57,7 @@ impl Reading<'_> {
     /// Passes a comma, after which another relation comes if they are listed
     /// here.
     pub(super) fn next_source(&mut self) {
-        let before = self.top().before.0;
+        let before = self.top().joined_before;
 
         if let Some(frame) = self.frame().filter(|own| own.part == Part::From) {
             frame.relation = true;
@@ -92,18 +92,19 @@ impl Reading<'_> {
             .rev()
             .filter(|_| name.schema.is_none())
             .find(|own| own.ready && own.name == name.name);
-        let called = alias.name.unwrap_or_else(|| name.name.clone());
-        let origin = match common.map(|own| own.query) {
-            Some(Some(query)) => Origin::Query(query),
+        let (called, origin) = match common.map(|own| own.query) {
+            Some(Some(query)) => (alias.name.unwrap_or(name.name), Origin::Query(query)),
             Some(None) => {
-                self.links.loose.push(name.name);
+                self.links.loose.push(name.name.clone());
 
-                Origin::Unknown
+                (alias.name.unwrap_or(name.name), Origin::Unknown)
             }
             None => {
+                let called = alias.name.unwrap_or_else(|| name.name.clone());
+
                 self.links.reads.push(name.clone());
 
-                Origin::Relation(name)
+                (called, Origin::Relation(name))
             }
         };
 
@@ -122,7 +123,7 @@ impl Reading<'_> {
         let origin = match own.holds {
             Holds::Source(query) => Origin::Query(query),
             Holds::Joined(Some(query)) => Origin::Join(query),
-            Holds::Joined(None) => return self.join(own.before.0),
+            Holds::Joined(None) => return self.join(own.joined_before),
             _ if alias.typed && !ordinal => Origin::Listed,
             _ => Origin::Unknown,
         };
@@ -155,7 +156,7 @@ impl Reading<'_> {
 
         self.joined.truncate(at + 1);
 
-        if pending == Some(Pending::On) || at <= self.top().before.0 {
+        if pending == Some(Pending::On) || at <= self.top().joined_before {
             return;
         }
 
@@ -179,7 +180,7 @@ impl Reading<'_> {
     /// Joins the last two relations by the condition that comes next, and gives
     /// what that can name: those two.
     pub(super) fn join_last(&mut self) -> Seen {
-        if self.joined.len() > self.top().before.0 + 1 {
+        if self.joined.len() > self.top().joined_before + 1 {
             self.joined.pop();
         }
 
@@ -198,17 +199,17 @@ impl Reading<'_> {
             self.refer(Reference::value(name.clone()));
         }
 
-        self.query().joined.extend_from_slice(&columns);
-
         if self.cursor.eat(&["AS"])
             && let Ok(alias) = self.cursor.ident()
         {
             self.query().sources.push(Source {
                 alias,
                 origin: Origin::Listed,
-                columns,
+                columns: columns.clone(),
             });
         }
+
+        self.query().joined.extend(columns);
     }
 
     /// Reads the alias of a relation, if it has one.
@@ -233,7 +234,7 @@ impl Reading<'_> {
         Alias {
             name,
             typed: list.entries().is_some_and(|items| items.iter().any(typed)),
-            columns: self.cursor.names(),
+            columns: self.column_list(),
         }
     }
 
@@ -333,7 +334,7 @@ impl<'a> Cursor<'a> {
 
     /// Passes the parentheses that open here, if any do, and gives the names
     /// its items start with.
-    fn names(&mut self) -> Vec<String> {
+    pub(super) fn names(&mut self) -> Vec<String> {
         let items = self.entries().unwrap_or_default();
 
         if self.skip_parens().is_err() {

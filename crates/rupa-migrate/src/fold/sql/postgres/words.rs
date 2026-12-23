@@ -126,9 +126,17 @@ impl Cursor<'_> {
     /// keyword that takes a list or a query as one.
     pub(super) fn is_called(&self) -> bool {
         match self.back(1) {
-            Some(Token::Word(word)) => word.quote_style.is_some() || !is_syntax(&word.value),
+            Some(Token::Word(word)) => {
+                word.quote_style.is_some() || !is_syntax(&word.value) && !self.is_united()
+            }
             _ => false,
         }
+    }
+
+    /// Whether the word before the parentheses that open here takes a query, so
+    /// that they aren't those of a call if they hold one.
+    pub(super) fn takes_query(&self) -> bool {
+        self.follows(&["IN", "ANY", "SOME", "ALL", "EXISTS", "ARRAY", "RETURN"])
     }
 
     /// Whether the parentheses that open here make a row of what they hold.

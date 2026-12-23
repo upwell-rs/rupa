@@ -77,6 +77,8 @@ impl Reading<'_> {
                 self.cast();
             } else if matches!(self.cursor.peek(), Some(Token::Word(_))) {
                 self.cursor.at += 1;
+            } else if matches!(self.top().holds, Holds::Function(_)) {
+                self.column_list();
             }
 
             return true;
@@ -119,11 +121,15 @@ impl Reading<'_> {
             .collect();
         let at = self.begin(outputs);
 
+        self.joined.truncate(self.top().joined_before);
+
         if let Some(own) = self.frame() {
             *own = Frame {
                 query: true,
                 part,
                 relation: table,
+                pending: Pending::On,
+                row: false,
                 seen: Seen::ALL,
                 at,
                 ..*own
@@ -150,7 +156,7 @@ impl Reading<'_> {
                 return Some(top);
             }
 
-            self.joined.truncate(top.before.0);
+            self.joined.truncate(top.joined_before);
 
             return Some(Frame {
                 part: Part::From,
@@ -194,9 +200,12 @@ impl Reading<'_> {
 
         self.links.grouped |= cursor.is(&["GROUP"]);
 
+        let united = top.united || cursor.is_any(&UNITE);
+
         if !top.query {
             return Some(Frame {
                 part: Part::Other,
+                united,
                 ..top
             });
         }
@@ -213,7 +222,7 @@ impl Reading<'_> {
             },
             relation: false,
             seen: Seen::ALL,
-            united: top.united || cursor.is_any(&UNITE),
+            united,
             ..top
         })
     }

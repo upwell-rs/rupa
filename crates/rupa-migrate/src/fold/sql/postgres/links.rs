@@ -75,8 +75,10 @@ pub(super) struct Frame {
     pub(super) slot: Option<usize>,
     /// How the next relation is joined.
     pub(super) pending: Pending,
-    /// How many of [`Reading::joined`] and [`Reading::common`] are from before.
-    pub(super) before: (usize, usize),
+    /// How many of [`Reading::joined`] are from before.
+    pub(super) joined_before: usize,
+    /// How many of [`Reading::common`] are from before.
+    pub(super) common_before: usize,
 }
 
 /// What was read so far.
@@ -108,7 +110,8 @@ impl Default for Frame {
             outer: None,
             slot: None,
             pending: Pending::On,
-            before: (0, 0),
+            joined_before: 0,
+            common_before: 0,
         }
     }
 }
@@ -222,7 +225,7 @@ impl Reading<'_> {
         inner.at += 1;
 
         let holds = if !self.top().relation {
-            if self.cursor.is_called() {
+            if self.cursor.is_called() && !(self.cursor.takes_query() && inner.holds_query()) {
                 Holds::Arguments
             } else {
                 Holds::Any
@@ -256,7 +259,7 @@ impl Reading<'_> {
                 seen = so_far;
                 outer = Some(Scope { at, seen });
             }
-            Holds::Any if top.slot.is_some() || self.cursor.is_united() => outer = top.outer,
+            Holds::Any if !top.query || self.cursor.is_united() => outer = top.outer,
             Holds::Any | Holds::Arguments => {}
         }
 
@@ -287,7 +290,8 @@ impl Reading<'_> {
             seen,
             outer,
             slot,
-            before: (self.joined.len(), self.common.len()),
+            joined_before: self.joined.len(),
+            common_before: self.common.len(),
             ..Frame::default()
         };
 
@@ -328,8 +332,8 @@ impl Reading<'_> {
         };
 
         self.joined
-            .truncate(own.before.0 + usize::from(own.holds == Holds::Joined(None)));
-        self.common.truncate(own.before.1);
+            .truncate(own.joined_before + usize::from(own.holds == Holds::Joined(None)));
+        self.common.truncate(own.common_before);
 
         match own.holds {
             Holds::Any => self.continued(own),
@@ -353,7 +357,7 @@ impl Reading<'_> {
         {
             own.query = true;
             own.at = inner.at;
-            own.united = inner.united;
+            own.united |= inner.united;
         }
     }
 }
