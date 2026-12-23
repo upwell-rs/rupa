@@ -831,7 +831,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   `RENAME TABLE a TO b, c TO d`, generated index and foreign key names, `ENUM` labels changed
   by `MODIFY`, unsigned refused; T10's
   comparison on MySQL; done when: the migration suites of both MySQL drivers and the branch checks pass
-- [ ] **T14 — Read SQLite scripts** — tier: standard; depends on: T13;
+- [x] **T14 — Read SQLite scripts** — tier: standard; depends on: T13;
   files: `crates/rupa-migrate/src/fold/`, `crates/rupa-conformance/`; tests: a trigger body with
   semicolons and `CASE .. END` is skipped whole; the create, copy, drop and rename pattern for changing
   a table ends in the right schema; `INTEGER PRIMARY KEY` with and without `AUTOINCREMENT` is an
@@ -1331,3 +1331,16 @@ After T12's third review:
 - Unreadable: `CREATE TABLE .. SELECT`, `CALL`, `DROP DATABASE`, events that change a table, `db.t` names, engines other than InnoDB, unknown options and types, `REFERENCES` within a column, a primary key with a prefix or `DESC` part, and what depends on the character set (`TEXT(n)`, `CONVERT TO CHARACTER SET` on text columns that may grow).
 - Known gaps: index expressions stay as written, while the server spells them its own way; temporary tables made in a stored function and `explicit_defaults_for_timestamp=OFF` aren't considered; `ALTER TABLE .. ORDER BY` with several columns is unreadable. The rules were explored on MySQL 8.4; 8.0 is covered by the folded scripts.
 - Size: about 2,370 net code lines (rustloc). T13 and T14 stay one pull request, as planned; the owner accepts larger ones for now.
+
+### T14 (read SQLite scripts)
+
+- `split_script` in `rupa-sql` and `rupa-migrate` now splits SQLite scripts, with a trigger as one statement, instead of a second splitter in the fold. No new public items.
+- `fold/sql/sqlite/` reads statements into the same `Change` as the other readers. It decides whether an `INTEGER PRIMARY KEY` of SQL is an identity, since SQL can prevent it (`WITHOUT ROWID`, `DESC`); columns made by plan steps are decided in `finish.rs`.
+- Unreadable: a column without a type, `CREATE TABLE .. AS`, virtual tables, `ATTACH`, other schemas, transaction control, writes to `sqlite_schema`, and setting `writable_schema`, `legacy_alter_table` or `schema_version`.
+- No effect: other `PRAGMA`s, data changes, `SELECT`, triggers, `ANALYZE`, `REINDEX`, `VACUUM`, `EXPLAIN`.
+- `Folder` refuses what the check lets through: dropping a column in use (`InUse`), and a double-quoted name in an index that no column has, which SQLite takes for a string. `main.t` is `t` in `Folder`; to a check they may be two tables.
+- An enum column survives a table that a migration makes again, matched by table and column name. Otherwise `UnknownEnumColumns` warns if a column's `CHECK` lists every label, or if no column of the enum is known.
+- `"…"` in shown SQLite statements is masked as a literal unless only a name can stand there.
+- Known gaps: a plain `TEXT` enum column made by SQL beside known ones is neither followed nor warned about; quotes around a renamed column can differ from SQLite's; a table and an index with one name aren't reported as a clash; what rupa's sessions deny (`PRAGMA`, temporary and virtual tables, `ATTACH`, `VACUUM`, transactions) has unit tests only.
+- The branch checks now include CI's oldest servers (PostgreSQL 15, MySQL 8.0), after #305 failed there.
+- Size: about 1,220 net code lines for T14 (rustloc), 3,580 with T13.
