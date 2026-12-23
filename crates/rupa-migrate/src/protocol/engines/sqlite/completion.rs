@@ -38,6 +38,7 @@ macro_rules! completion_steps {
             }
 
             record_covered(io, entry.covers_for(super::DIALECT), attempt) $($await)*?;
+
             batch(io, "COMMIT") $($await)*
         }
 
