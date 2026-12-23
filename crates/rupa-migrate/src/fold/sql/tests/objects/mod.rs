@@ -16,8 +16,8 @@ mod users;
 
 use super::check::{check_on, scripts};
 use super::fold_on;
-use crate::Engine;
 use crate::fold::Context;
+use crate::{DatabaseSchema, Engine};
 
 /// Every engine.
 const ENGINES: [Engine; 3] = [Engine::Postgres, Engine::MySql, Engine::Sqlite];
@@ -30,6 +30,11 @@ fn objects(engine: Engine, migrations: &[&'static str]) -> Vec<String> {
         .iter()
         .map(ToString::to_string)
         .collect()
+}
+
+/// Whether `schema` has something called `name` beside tables and types.
+fn leaves(schema: &DatabaseSchema, name: &str) -> bool {
+    schema.objects.iter().any(|own| own.name == name)
 }
 
 /// Checks that a check of `migrations`, all of which `engine` runs, refuses

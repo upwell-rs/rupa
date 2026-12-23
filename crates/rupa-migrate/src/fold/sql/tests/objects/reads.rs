@@ -1,7 +1,7 @@
 //! Which columns a query reads, seen by whether its view goes with one.
 
 use super::super::{assert_unreadable, folded};
-use super::{assert_passes, objects};
+use super::{assert_passes, leaves, objects};
 use crate::Engine::Postgres;
 
 /// Makes tables whose columns have some names in common.
@@ -235,11 +235,7 @@ fn a_recursive_view_reads_itself_by_its_name() {
             "{MADE}; CREATE SCHEMA app; CREATE {made}; {DROPPED}"
         ));
 
-        assert_eq!(
-            schema.objects.iter().any(|own| own.name == "t"),
-            left,
-            "{made}"
-        );
+        assert_eq!(leaves(&schema, "t"), left, "{made}");
     }
 }
 
@@ -326,9 +322,8 @@ fn a_renamed_column_is_followed_in_its_own_table() {
         let script =
             format!("{MADE}; {VIEW}; ALTER TABLE {renamed}; ALTER TABLE {dropped} CASCADE");
         let schema = folded(&script);
-        let found = schema.objects.iter().any(|own| own.name == "v");
 
-        assert_eq!(found, left, "{renamed}; {dropped}");
+        assert_eq!(leaves(&schema, "v"), left, "{renamed}; {dropped}");
     }
 }
 

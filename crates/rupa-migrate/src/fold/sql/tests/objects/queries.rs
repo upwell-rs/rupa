@@ -1,11 +1,9 @@
 //! Which columns the rarer forms of a query read, and that none is too much for
 //! a fold.
 
-use std::panic::catch_unwind;
-
 use super::super::{fold, folded};
-use super::assert_runs;
 use super::reads::{DROPPED, MADE, goes, view};
+use super::{assert_runs, leaves};
 use crate::Engine::Postgres;
 
 /// Queries that read `t.b`.
@@ -170,10 +168,7 @@ fn a_changed_query_is_read_or_refused() {
 
         let made = format!("CREATE VIEW v AS {}", words.concat());
 
-        assert!(
-            catch_unwind(|| drop(fold(&[MADE, &made, DROPPED]))).is_ok(),
-            "{made}"
-        );
+        drop(fold(&[MADE, &made, DROPPED]));
     }
 }
 
@@ -204,6 +199,6 @@ fn a_deep_query_takes_no_longer_with_each_level() {
     ] {
         let schema = folded(&format!("{MADE}; {}; {DROPPED}", view(&query)));
 
-        assert!(schema.objects.iter().any(|own| own.name == "v"), "{query}");
+        assert!(leaves(&schema, "v"), "{query}");
     }
 }
