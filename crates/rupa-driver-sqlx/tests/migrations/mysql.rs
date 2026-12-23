@@ -3,12 +3,9 @@ use std::time::Duration;
 use rupa::migrate::Policy;
 use rupa_conformance::migrations::asynchronous;
 use rupa_driver_sqlx::SqlxExecutor;
-use testcontainers_modules::mysql::Mysql;
-use testcontainers_modules::testcontainers::ImageExt;
-use testcontainers_modules::testcontainers::core::Mount;
-use testcontainers_modules::testcontainers::runners::AsyncRunner;
 use tokio::runtime::Runtime;
 
+use super::common::MySqlServer;
 use super::{Spec, Sqlx, cancellation, interop, keep, lock_loss};
 
 const SPEC: Spec = Spec {
@@ -32,35 +29,14 @@ const SPEC: Spec = Spec {
 #[test]
 fn mysql() {
     let runtime = Runtime::new().expect("tokio runtime");
-    let (node, url) = runtime.block_on(async {
-        let node = Mysql::default()
-            .with_tag(rupa_conformance::images::mysql())
-            .with_cmd(rupa_conformance::images::MYSQL_ARGS)
-            .with_mount(Mount::tmpfs_mount(rupa_conformance::images::MYSQL_DATA_DIR))
-            .start()
-            .await
-            .expect("start mysql container");
-        let url = format!(
-            "mysql://root@127.0.0.1:{}/test",
-            node.get_host_port_ipv4(3306).await.expect("container port")
-        );
+    let server = runtime.block_on(MySqlServer::start());
 
-        (node, url)
+    runtime.block_on(async {
+        server.connect().await;
     });
-    let ready = (0..60).any(|_| {
-        runtime
-            .block_on(SqlxExecutor::<sqlx::MySql>::connect(&url))
-            .inspect_err(|_| std::thread::sleep(Duration::from_millis(500)))
-            .is_ok()
-    });
-
-    assert!(
-        ready,
-        "MySQL restarts once while initializing, then accepts"
-    );
 
     let mut target = Sqlx::<sqlx::MySql> {
-        url,
+        url: server.url.clone(),
         runtime,
         spec: SPEC,
         reconnect: keep,
@@ -103,7 +79,7 @@ fn mysql() {
         );
     }));
 
-    target.runtime.block_on(async move { drop(node) });
+    target.runtime.block_on(async move { drop(server) });
 
     if let Err(panic) = outcome {
         std::panic::resume_unwind(panic);
