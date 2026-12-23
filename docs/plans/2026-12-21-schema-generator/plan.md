@@ -1363,3 +1363,13 @@ After T12's third review:
 - Not tracked, so never refused: event triggers, policies, rules, and what `CREATE EXTENSION .. CASCADE` brings along. On MySQL a name with a database is unreadable for `Folder` and uncertain for a check.
 - Existing tests changed: a renamed sequence is named as one, a view is recreated before its second drop as the server demands, and one script uses `DROP SCHEMA IF EXISTS`.
 - One pull request though it is large (about 3,200 net code lines): the fold doesn't divide into parts that build alone.
+
+### Review of T15
+
+- On PostgreSQL too, errors show only known kinds of statements up to the first literal, and close before a list of options. Of a routine, a trigger, an aggregate or an extension they show the kind and the name, since settings and arguments there can be bare values. `fold/sql/reach.rs` has one list per engine.
+- The columns a view reads are worked out when the view is made (`apply/reads.rs`, `objects/queries.rs`), so `*`, `NATURAL JOIN`, `USING` and aliases are followed exactly. What can't be told stays "may read".
+- An event of MySQL keeps its schedule, so one that ends may be gone and one that lasts is there.
+- `IF EXISTS` on a rename never refuses a taken name unless the old one is certainly there, for tables and indexes as well.
+- What every database has (`public`, `plpgsql`) is neither listed nor recorded as dropped.
+- One finding was wrong: `SETOF t.x%TYPE` was read correctly. A test guards it.
+- Left as is: `DROP PROCEDURE p(IN int, IN text)` beside `p(int, OUT text)` is unreadable for `Folder`, though PostgreSQL takes it.
