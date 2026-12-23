@@ -1,3 +1,5 @@
+//! Tests of the forms of a byte value: what is lent, moved and copied.
+
 use super::*;
 use crate::ScalarColumn;
 use crate::expr::Expr;

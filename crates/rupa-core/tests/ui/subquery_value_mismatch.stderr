@@ -9,13 +9,13 @@ error[E0277]: `Query<Vec<String>>` cannot be the list of an `IN` over `i64`
   = note: a subquery selects one column of the tested type: `select::<E>().column(E::FIELD)`
 help: the trait `InList<i64>` is not implemented for `Query<Vec<String>>`
       but trait `InList<String>` is implemented for it
- --> src/expr.rs
+ --> src/expr/in_list.rs
   |
   | impl<T: ScalarColumn> InList<T::Base> for Query<Vec<T>> {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: for that trait implementation, expected `String`, found `i64`
 note: required by a bound in `in_`
- --> src/expr.rs
+ --> src/expr/ops.rs
   |
   | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
 ...

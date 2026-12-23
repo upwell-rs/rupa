@@ -80,6 +80,17 @@ impl DslError {
         DslError::Unsupported { function, dialect }
     }
 
+    /// `function` takes `expected` arguments and was given `got`. Not public
+    /// API.
+    #[doc(hidden)]
+    pub fn arity(function: &'static str, expected: usize, got: usize) -> Self {
+        DslError::Arity {
+            function,
+            expected,
+            got,
+        }
+    }
+
     /// Argument `index` (from 0) of `function` is a `value` of another type
     /// than `expected`.
     pub fn argument(
