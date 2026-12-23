@@ -1454,3 +1454,10 @@ After T12's third review:
 - A build script that reads a database depends on `rupa-migrate` itself, as `rupa` has no feature for `read_schema`; the guide says so and the follow-up plan may change it.
 - The tidying the earlier reviews put off is done on this branch: large files of `rupa-core`, `rupa-sql`, `rupa-macros` and the drivers are split into modules, protocol and catalog SQL is in `.sql` files, and the PostgreSQL oids of the sqlx driver are the enum `Oid`. Behaviour and public paths are unchanged.
 - `schema_change!` copies `#[doc(..)]` to the generated item, and refuses doc text that is no string literal; both were dropped without a word.
+
+### After the first review of `feat/219-schema-change`
+
+- `schema_change!` refuses an option given twice, a second `#[id]`, and a `schema` or `name` in a type's own attribute that differs from the step's. `#[rupa(crate = ..)]` given twice is refused everywhere, since the derives read it with the same function.
+- A refused attribute is reported at the line and column of its step.
+- `rupa_schema_syntax::Capability` and `rupa_build::UnknownPart` are enums in place of fixed strings.
+- `BitsError` of `rupa_sql::wire` stays exhaustive, so that the drivers map every case to their own typed error.
