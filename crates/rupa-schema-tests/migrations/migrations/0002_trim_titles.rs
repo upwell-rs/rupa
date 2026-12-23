@@ -1,4 +1,5 @@
 //! Trim note titles in Rust.
+//! rupa: { schema: none }
 
 use rupa::migrate::Error;
 use rupa::migrate::sync::{Context, Migration, Session};

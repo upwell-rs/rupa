@@ -2,7 +2,8 @@
 //!
 //! `primary` mixes SQL, scripted and planned migrations and runs on SQLite
 //! in the build script. `portable` holds planned migrations only, which
-//! every engine can run, for the container tests.
+//! every engine can run, for the container tests. `sql` holds SQL only and
+//! `enums` a plan that creates an enum, for generating from the migrations.
 
 #![warn(missing_docs)]
 
@@ -66,6 +67,27 @@ pub struct Login {
     pub address: String,
 }
 
+/// The state of a [`Ticket`] of the `enums` stream.
+#[derive(Debug, Clone, Copy, PartialEq, rupa::EnumValue)]
+#[enum_value(name = "status", rename_all = "lowercase")]
+pub enum Status {
+    /// Not dealt with.
+    Open,
+    /// Dealt with.
+    Done,
+}
+
+/// A ticket of the `enums` stream, whose plan adds a set of [`Status`].
+#[derive(Debug, rupa::Entity)]
+#[entity(table = "tickets")]
+pub struct Ticket {
+    /// Primary key, assigned by the database.
+    #[id(generated)]
+    pub id: i64,
+    /// Where it stands.
+    pub status: Status,
+}
+
 /// The `primary` stream: SQL, scripted and planned migrations.
 pub mod primary {
     rupa::migrate::include_migrations!("primary");
@@ -74,4 +96,14 @@ pub mod primary {
 /// The `portable` stream: planned migrations only.
 pub mod portable {
     rupa::migrate::include_migrations!("portable");
+}
+
+/// The `sql` stream: SQL migrations only.
+pub mod sql {
+    rupa::migrate::include_migrations!("sql");
+}
+
+/// The `enums` stream: a plan that creates an enum.
+pub mod enums {
+    rupa::migrate::include_migrations!("enums");
 }
