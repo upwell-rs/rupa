@@ -157,3 +157,112 @@ fn keys_spell_a_column_as_its_table_does() {
         (&["Own".to_owned()][..], &["Id".to_owned()][..])
     );
 }
+
+#[test]
+fn a_foreign_key_that_needs_no_index_may_be_named_like_one() {
+    let key = "FOREIGN KEY (a) REFERENCES p (id)";
+
+    for (keys, then, expected) in [
+        (
+            "KEY f (a)",
+            format!("ADD CONSTRAINT f {key}"),
+            &["f (a)"][..],
+        ),
+        (
+            "KEY f (a, b)",
+            format!("ADD CONSTRAINT f {key}"),
+            &["f (a, b)"],
+        ),
+        (
+            "KEY f (b), KEY g (a)",
+            format!("ADD CONSTRAINT f {key}"),
+            &["f (b)", "g (a)"],
+        ),
+        (
+            "KEY f (a)",
+            "ADD FOREIGN KEY f (a) REFERENCES p (id)".to_owned(),
+            &["f (a)"],
+        ),
+        (
+            "KEY f (b)",
+            format!("ADD FOREIGN KEY (a, b) REFERENCES p (id, x), ADD CONSTRAINT f {key}"),
+            &["a (a, b)", "f (b)"],
+        ),
+        (
+            "KEY f (b)",
+            format!("ADD CONSTRAINT f {key}, ADD FOREIGN KEY (a, b) REFERENCES p (id, x)"),
+            &["a (a, b)", "f (b)"],
+        ),
+        (
+            "KEY f (b)",
+            format!("ADD CONSTRAINT f {key}, ADD CONSTRAINT g {key}"),
+            &["f (b)", "g (a)"],
+        ),
+        (
+            "KEY z (b)",
+            format!("ADD CONSTRAINT f {key}, ADD KEY f (a, b)"),
+            &["f (a, b)", "z (b)"],
+        ),
+    ] {
+        assert_eq!(
+            made(
+                &format!("a INT, b INT, {keys}"),
+                &format!("ALTER TABLE c {then}")
+            ),
+            expected,
+            "{keys}: {then}"
+        );
+    }
+}
+
+#[test]
+fn a_foreign_key_whose_index_is_made_needs_a_name_of_its_own() {
+    for keys in ["KEY f (b)", "KEY f (a DESC)"] {
+        let refused = refusal(&format!(
+            "{P}\nCREATE TABLE c (a INT, b INT, {keys});\n\
+             ALTER TABLE c ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES p (id)"
+        ));
+
+        assert!(
+            matches!(*refused.kind, FoldErrorKind::Exists { .. }),
+            "{keys}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn numbers_go_on_from_zero_after_the_last_one() {
+    for (last, next) in [
+        ("4294967294", ["4294967295", "0"]),
+        ("4294967295", ["0", "1"]),
+        ("4294967296", ["1", "2"]),
+        ("99999999999", ["1215752192", "1215752193"]),
+        ("999999999999999999999999999999", ["0", "1"]),
+    ] {
+        for (kind, key) in [
+            ("ibfk", "FOREIGN KEY (a) REFERENCES p (id)"),
+            ("chk", "CHECK (a > 1)"),
+        ] {
+            let [first, second] = next.map(|number| format!("t_{kind}_{number}"));
+
+            folded(&format!(
+                "{P}\nCREATE TABLE t (a INT, CONSTRAINT t_{kind}_{last} {key});\n\
+                 ALTER TABLE t ADD {key}, ADD {key};\n\
+                 ALTER TABLE t DROP CONSTRAINT {first}, DROP CONSTRAINT {second}"
+            ));
+        }
+    }
+}
+
+#[test]
+fn a_number_that_comes_again_is_taken() {
+    let refused = refusal(
+        "CREATE TABLE t (a INT, CONSTRAINT t_chk_4294967295 CHECK (a > 1));\n\
+         ALTER TABLE t ADD CHECK (a > 2);\nALTER TABLE t ADD CHECK (a > 3)",
+    );
+
+    assert!(
+        matches!(*refused.kind, FoldErrorKind::Exists { .. }),
+        "{refused:?}"
+    );
+}

@@ -110,7 +110,7 @@ impl<M: Clone> super::Context<M> {
                 |name| self.constraint_taken(at, name),
             )),
             Engine::MySql => {
-                Some(Numbered::Foreign.name(&state.name, state.highest(Numbered::Foreign) + 1))
+                Some(Numbered::Foreign.next(&state.name, &mut state.highest(Numbered::Foreign)))
             }
             Engine::Sqlite => None,
         };

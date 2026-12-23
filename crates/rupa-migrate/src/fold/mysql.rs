@@ -25,14 +25,31 @@ impl Numbered {
     }
 
     /// The number `rest`, the end of a name after the prefix, starts with. That
-    /// of a foreign key is all of it, without a leading zero.
+    /// of a foreign key is all of it, without a leading zero. The server keeps
+    /// the last 32 bits of one that is longer, and all bits set of one that 64
+    /// can't hold.
     fn number(self, rest: &str) -> Option<u32> {
         let digits = rest.trim_start_matches(|c: char| c.is_ascii_digit());
         let digits = &rest[..rest.len() - digits.len()];
         let counts =
             self == Self::Check || (digits.len() == rest.len() && !digits.starts_with('0'));
 
-        digits.parse().ok().filter(|_| counts)
+        if digits.is_empty() || !counts {
+            return None;
+        }
+
+        let number = digits.parse().unwrap_or(u64::MAX);
+
+        u32::try_from(number & u64::from(u32::MAX)).ok()
+    }
+
+    /// The name of the next one of `table` after the one with the number
+    /// `highest`, which becomes its own. After the last number the server goes
+    /// on from 0.
+    pub(super) fn next(self, table: &str, highest: &mut u32) -> String {
+        *highest = highest.wrapping_add(1);
+
+        self.name(table, *highest)
     }
 
     /// The name of the one with `number` of `table`.
@@ -105,11 +122,8 @@ impl<M: Clone> super::Context<M> {
         let Some(&first) = columns.first() else {
             return;
         };
-        let served = self.key_columns(at).iter().any(|(key, implicit)| {
-            self.starts(key, &columns) && !(*implicit && key.len() == columns.len())
-        });
 
-        if served {
+        if self.is_served(at, &columns) {
             return;
         }
 
@@ -129,6 +143,15 @@ impl<M: Clone> super::Context<M> {
             index: DatabaseIndex::new(name, parts),
             source: Source::Implicit,
         });
+    }
+
+    /// Whether a foreign key over `columns` of the table `at` needs no index of
+    /// its own, as another starts with them. One MySQL made for just the same
+    /// columns gives way to it.
+    pub(super) fn is_served(&self, at: usize, columns: &[&str]) -> bool {
+        self.key_columns(at).iter().any(|(key, implicit)| {
+            self.starts(key, columns) && !(*implicit && key.len() == columns.len())
+        })
     }
 
     /// Drops the indexes MySQL made for foreign keys of the table `at` that

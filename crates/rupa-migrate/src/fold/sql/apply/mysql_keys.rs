@@ -34,8 +34,8 @@ impl<M: Clone> Context<M> {
     }
 
     /// Adds the keys of one statement to the table `at`. The indexes of
-    /// foreign keys give way to those of `keys` that serve as well, before
-    /// any gets a name.
+    /// foreign keys give way to others that serve as well, before any gets a
+    /// name: one that no other needs may be named like an index of the table.
     pub(super) fn mysql_keys(
         &mut self,
         by: &M,
@@ -60,10 +60,13 @@ impl<M: Clone> Context<M> {
             .collect();
         let served: Vec<bool> = keys
             .iter()
-            .map(|key| {
+            .enumerate()
+            .map(|(own, key)| {
                 let columns = borrowed(&key.columns);
 
-                explicit.iter().any(|own| self.starts(own, &columns))
+                self.is_served(at, &columns)
+                    || explicit.iter().any(|key| self.starts(key, &columns))
+                    || self.is_outdone(own, keys)
             })
             .collect();
 
@@ -91,6 +94,18 @@ impl<M: Clone> Context<M> {
         }
 
         Ok(())
+    }
+
+    /// Whether the index of the foreign key `own` of `keys` gives way to that of
+    /// another of them, which has more columns or comes later with the same.
+    fn is_outdone(&self, own: usize, keys: &[NewKey]) -> bool {
+        let columns = borrowed(&keys[own].columns);
+
+        keys.iter().enumerate().any(|(at, key)| {
+            matches!(key.rule, Rule::Foreign(_))
+                && (key.columns.len() > columns.len() || at > own)
+                && self.starts(&borrowed(&key.columns), &columns)
+        })
     }
 
     fn mysql_primary(&mut self, by: &M, at: usize, key: &NewKey) -> Result<(), FoldErrorKind<M>> {
@@ -124,7 +139,7 @@ impl<M: Clone> Context<M> {
         let name = key
             .name
             .clone()
-            .unwrap_or_else(|| self.numbered(at, Numbered::Check, highest));
+            .unwrap_or_else(|| Numbered::Check.next(&self.tables[at].name, highest));
         let state = ConstraintState {
             made,
             name: Some(name.clone()),
@@ -138,13 +153,6 @@ impl<M: Clone> Context<M> {
         self.push_constraint(at, state);
 
         Ok(())
-    }
-
-    /// The next name for one of `kind` in the table `at`.
-    fn numbered(&self, at: usize, kind: Numbered, highest: &mut u32) -> String {
-        *highest += 1;
-
-        kind.name(&self.tables[at].name, *highest)
     }
 
     /// Makes the index of the foreign key `key`, which takes its name.
@@ -189,7 +197,7 @@ impl<M: Clone> Context<M> {
         let named = NamedBy::of(key.name.as_deref());
         let name = match &key.name {
             Some(name) => name.clone(),
-            None => self.numbered(at, Numbered::Foreign, highest),
+            None => Numbered::Foreign.next(&self.tables[at].name, highest),
         };
 
         self.claim_constraint(at, &name)?;

@@ -3,7 +3,7 @@
 use super::mysql_keys::PRIMARY;
 use super::restated::in_order;
 use crate::fold::index::Source;
-use crate::fold::names::{self, Name, Space};
+use crate::fold::names::{Name, Space};
 use crate::fold::parts::KeyKind;
 use crate::fold::sql::whole::DroppedKey;
 use crate::fold::state::Scope;
@@ -99,7 +99,15 @@ impl<M: Clone> Context<M> {
         at: usize,
         renames: &[(String, String)],
     ) -> Result<(), FoldErrorKind<M>> {
-        for (from, to) in in_order(renames, |a, b| names::same(self.engine, Space::Index, a, b)) {
+        let renames = renames
+            .iter()
+            .map(|(from, to)| (from.as_str(), to.as_str()))
+            .collect();
+        let Some(renames) = in_order(renames, |a, b| self.same(Space::Index, a, b)) else {
+            return self.unreadable();
+        };
+
+        for (from, to) in renames {
             self.mysql_rename_index(by, at, &from, &to)?;
         }
 

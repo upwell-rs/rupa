@@ -1,6 +1,8 @@
 //! The columns one statement of MySQL changes, whose clauses call them what
 //! they were called before it.
 
+use std::borrow::Cow;
+
 use super::columns::apply_edit;
 use crate::fold::names::{self, Name, Space};
 use crate::fold::parts::{ColumnState, Origin, TypeUse};
@@ -49,7 +51,12 @@ impl<M: Clone> Context<M> {
             }
         }
 
-        for (from, to) in in_order(&renames(changes), |a, b| self.same(Space::Column, a, b)) {
+        let Some(renames) = in_order(renames(changes), |a, b| self.same(Space::Column, a, b))
+        else {
+            return self.unreadable();
+        };
+
+        for (from, to) in renames {
             self.rename_column(by, table, &from, &to)?;
         }
 
@@ -161,7 +168,12 @@ impl<M: Clone> Context<M> {
             }
         }
 
-        for (from, to) in in_order(&renames(changes), |a, b| self.same(Space::Column, a, b)) {
+        let Some(renames) = in_order(renames(changes), |a, b| self.same(Space::Column, a, b))
+        else {
+            return self.unreadable();
+        };
+
+        for (from, to) in renames {
             self.rename_stray_column(table, &from, &to);
         }
 
@@ -297,45 +309,65 @@ fn succeeding<M: Clone>(own: &ColumnState<M>, new: ColumnState<M>) -> ColumnStat
 
 /// The names `changes` gives columns, each with the one before it. A column
 /// that is restated is spelled as it is then, if only in another case.
-fn renames(changes: &[ColumnChange]) -> Vec<(String, String)> {
+fn renames(changes: &[ColumnChange]) -> Vec<(&str, &str)> {
     changes
         .iter()
         .filter_map(|change| match change {
-            ColumnChange::Rename { from, to } => Some((from.clone(), to.clone())),
-            ColumnChange::Restate { from, column, .. } => Some((from.clone(), column.name.clone())),
+            ColumnChange::Rename { from, to } => Some((from.as_str(), to.as_str())),
+            ColumnChange::Restate { from, column, .. } => {
+                Some((from.as_str(), column.name.as_str()))
+            }
             _ => None,
         })
         .collect()
 }
 
+/// A name and the one it gives way to.
+type Renamed<'n> = (Cow<'n, str>, Cow<'n, str>);
+
 /// `renames`, which happen at once, in an order in which each new name is free
 /// by the time it is given. Where they go round in a circle, one waits under
-/// another name.
-pub(super) fn in_order(
-    renames: &[(String, String)],
+/// another name. There is none if one is renamed twice or two get the same
+/// name, which the server refuses.
+pub(super) fn in_order<'n>(
+    mut left: Vec<(&'n str, &'n str)>,
     same: impl Fn(&str, &str) -> bool,
-) -> Vec<(String, String)> {
-    let mut left = renames.to_vec();
-    let mut order = Vec::with_capacity(left.len());
+) -> Option<Vec<Renamed<'n>>> {
+    let repeats = left.iter().enumerate().any(|(at, (from, to))| {
+        left[..at]
+            .iter()
+            .any(|(other, target)| same(other, from) || same(target, to))
+    });
+    let mut order: Vec<Renamed<'n>> = Vec::with_capacity(left.len());
+    let mut waiting = Vec::new();
+
+    if repeats {
+        return None;
+    }
 
     while !left.is_empty() {
         let free = (0..left.len()).find(|&at| {
             left.iter()
                 .enumerate()
-                .all(|(other, (from, _))| other == at || !same(from, &left[at].1))
+                .all(|(other, (from, _))| other == at || !same(from, left[at].1))
         });
 
         if let Some(at) = free {
-            order.push(left.remove(at));
-        } else {
-            let waiting = format!("{WAITING}{}", left.len());
-            let from = std::mem::replace(&mut left[0].0, waiting.clone());
+            let (from, to) = left.remove(at);
 
-            order.push((from, waiting));
+            order.push((from.into(), to.into()));
+        } else {
+            let (from, to) = left.remove(0);
+            let aside = format!("{WAITING}{}", waiting.len());
+
+            order.push((from.into(), aside.clone().into()));
+            waiting.push((aside.into(), to.into()));
         }
     }
 
-    order
+    order.append(&mut waiting);
+
+    Some(order)
 }
 
 /// How many characters or bytes a column of the type `declared` holds, if that
