@@ -1398,7 +1398,7 @@ After T12's third review:
 - A set label the migrations don't have is therefore refused on PostgreSQL and SQLite, not given the bit of its position.
 - Several calls of `attributes_from` add up, for a database of more than one set of migrations.
 - A snapshot written in SQL now takes over the enums of the plans it covers, also when migrations run. Before, a label renamed later on MySQL or SQLite skipped the columns of the snapshot's own tables, with a warning. The run, the check and the generator share `fold/covered.rs`. A column that can't be matched is still warned about.
-- With the moves out of `mod.rs` files that the review asked for, T16 is about 3,640 added code lines. It stays one pull request, since these parts depend on each other.
+- With the moves out of `mod.rs` files that the review asked for, T16 is about 3,540 added code lines. It stays one pull request, since these parts depend on each other.
 - Known limit: a set of an enum without a type name gets no bits through `attributes_from`.
 - A set column keeps the bits its rows have when its type is dropped, replaced or renamed onto. They are compared with the enum that ends up with the name, and a label whose bit differs or that is gone counts as contradicted.
 - Whether a bit is certain is kept for each label, so discriminants a later migration names settle it. After a migration that can't be read, a label whose bit may have been taken there is in doubt.
@@ -1409,7 +1409,7 @@ After T12's third review:
 - A type made after a set column takes over the bits the application's enum said for that column.
 - After a migration that can't be read, a label added on SQLite stays in doubt until an enum says its bit, which every derived enum does. An enum that only lists the labels no longer settles it, since it may lack what the script added.
 - The owner agreed to a third follow-up review of these fixes on 2026-12-23.
-- In a migration that runs any SQL, a set that is dropped and made again (the same table and column, or an enum of the same name) keeps its old bits, on PostgreSQL and SQLite. The same bits pass and others are refused, also when the SQL has nothing to do with it. A migration of schema steps alone starts anew.
-- Known limit, on the side of wrong bits: rows that SQL copies are not followed. Rows that come back in a later migration, or that SQL copies between two sets that are both there, need an enum with the same discriminants as before. `docs/migrations.md` says so. The same holds for a SQLite set whose enum was dropped before a snapshot written in SQL.
+- A rule that kept the old bits of a set dropped and made again in a migration that also runs SQL was built and taken out again: it made a migration that runs on SQLite skip tables, and refused sets nobody had dropped. Such a set starts anew with the bits of the enum the migration names.
+- Known limit, on the side of wrong bits: rows that SQL copies are not followed, in the same migration, a later one or under another name. The enum then needs the same discriminants as before, as `docs/migrations.md` says.
 - A type that takes a name only columns used before no longer takes over the bits their enum said; where they differ, the sets are refused.
 - The owner agreed to a fourth follow-up review, of these last fixes only, on 2026-12-23.
