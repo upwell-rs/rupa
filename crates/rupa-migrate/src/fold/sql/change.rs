@@ -245,6 +245,9 @@ pub(in crate::fold) struct NewPart {
     /// What the engine calls it in the name of an unnamed index, if rupa can
     /// tell.
     pub(super) label: Option<String>,
+    /// Whether it is a column in quotes that SQLite takes for a string if the
+    /// table has none of that name.
+    pub(super) may_be_text: bool,
 }
 
 /// The clauses of an `ALTER TABLE`.

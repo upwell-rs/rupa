@@ -41,12 +41,17 @@ pub(super) fn create_index(mut cursor: Cursor<'_>) -> Read<Change> {
     let parts = items
         .into_iter()
         .zip(definition.parts)
-        .map(|(item, text)| NewPart {
-            part: match KeyPart::read(item) {
-                Ok(part) => DatabaseIndexPart::Column(part.column),
-                Err(Unread) => DatabaseIndexPart::Expression(text.to_owned()),
-            },
-            label: None,
+        .map(|(item, text)| {
+            let (part, may_be_text) = match KeyPart::read(item) {
+                Ok(part) => (DatabaseIndexPart::Column(part.column), part.may_be_text),
+                Err(Unread) => (DatabaseIndexPart::Expression(text.to_owned()), false),
+            };
+
+            NewPart {
+                part,
+                label: None,
+                may_be_text,
+            }
         })
         .collect();
 

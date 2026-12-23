@@ -88,8 +88,21 @@ fn a_part_of_an_index_is_a_column_or_an_expression() {
 }
 
 #[test]
-fn a_name_in_quotes_that_is_no_column_is_refused() {
-    for index in ["(\"b\")", "(a || \"b\")", "(a) WHERE a <> \"b\""] {
+fn a_name_in_quotes_that_is_no_column_cant_be_read() {
+    assert_unreadable(
+        "CREATE TABLE t (a INT)",
+        &[
+            "CREATE INDEX i ON t (\"b\")",
+            "CREATE INDEX i ON t ('b')",
+            "CREATE INDEX i ON t (a || \"b\")",
+            "CREATE INDEX i ON t (a) WHERE a <> \"b\"",
+        ],
+    );
+}
+
+#[test]
+fn a_column_that_isnt_there_is_unknown_in_quotes_no_string_has() {
+    for index in ["(b)", "([b])", "(`b`)"] {
         let refused = refusal(&format!(
             "CREATE TABLE t (a INT); CREATE INDEX i ON t {index}"
         ));

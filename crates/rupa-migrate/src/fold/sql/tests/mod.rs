@@ -56,6 +56,20 @@ fn assert_unreadable(scripts: &[&str]) {
     );
 }
 
+/// Checks that neither form of `refused`, the error for `sql`, shows the
+/// `secret` in it, and that `Display` shows the statement as `expected`.
+fn assert_hides(refused: &FoldError, sql: &str, secret: &str, expected: &str) {
+    let displayed = refused.to_string();
+    let debugged = format!("{refused:?}");
+
+    assert!(
+        displayed.contains(&format!("(`{expected}`)")),
+        "{sql}: {displayed}"
+    );
+    assert!(!displayed.contains(secret), "{sql}: {displayed}");
+    assert!(!debugged.contains(secret), "{sql}: {debugged}");
+}
+
 /// Table `name` of `schema`.
 fn table<'s>(schema: &'s DatabaseSchema, name: &str) -> &'s DatabaseTable {
     schema

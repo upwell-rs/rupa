@@ -10,7 +10,7 @@ mod refused;
 mod shown;
 mod types;
 
-use super::{columns, fold_on, table};
+use super::{assert_hides, columns, fold_on, table};
 use crate::{DatabaseIndexPart, DatabaseSchema, Engine, FoldError, FoldErrorKind};
 
 /// The schema `script` leaves behind.

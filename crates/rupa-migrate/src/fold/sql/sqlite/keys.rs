@@ -3,7 +3,7 @@
 use sqlparser::tokenizer::Token;
 
 use super::columns::Column;
-use super::tokens::{ident, idents};
+use super::tokens::{ident, idents, may_be_text};
 use crate::Supplied;
 use crate::fold::names::Qualified;
 use crate::fold::sql::change::{BaseType, NewKey, References, Rule};
@@ -30,6 +30,8 @@ pub(super) enum Key {
 pub(super) struct KeyPart {
     pub(super) column: String,
     collation: Option<String>,
+    /// Whether it is in quotes that SQLite also takes for those of a string.
+    pub(super) may_be_text: bool,
 }
 
 impl KeyPart {
@@ -37,6 +39,7 @@ impl KeyPart {
         Self {
             column: column.to_owned(),
             collation: None,
+            may_be_text: false,
         }
     }
 
@@ -47,6 +50,7 @@ impl KeyPart {
             Self::read(cursor.parens()?)?
         } else {
             Self {
+                may_be_text: cursor.peek().is_some_and(may_be_text),
                 column: ident(&mut cursor)?,
                 collation: None,
             }

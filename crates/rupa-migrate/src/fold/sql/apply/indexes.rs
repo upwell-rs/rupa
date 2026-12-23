@@ -97,7 +97,8 @@ impl<M: Clone> Context<M> {
     /// The parts of the index `new` of the table `at`, after checking the
     /// columns they name. SQLite takes a name in quotes for a string if no
     /// column has it, and writes it as one at some later change. So that is
-    /// refused when a schema is built, but not when checking.
+    /// refused when a schema is built, but not when checking. As it may be a
+    /// secret, the refusal doesn't tell the name.
     fn sql_parts(
         &mut self,
         at: usize,
@@ -105,8 +106,8 @@ impl<M: Clone> Context<M> {
     ) -> Result<Vec<DatabaseIndexPart>, FoldErrorKind<M>> {
         let mut parts = Vec::with_capacity(new.parts.len());
 
-        for part in &new.parts {
-            let mut part = part.part.clone();
+        for new in &new.parts {
+            let mut part = new.part.clone();
 
             if let DatabaseIndexPart::Column(column) | DatabaseIndexPart::Prefix { column, .. } =
                 &mut part
@@ -115,6 +116,8 @@ impl<M: Clone> Context<M> {
                     self.column(at, column)?;
                 } else if let Some(found) = self.find_column(at, column) {
                     column.clone_from(&self.tables[at].columns[found].column.name);
+                } else if self.mode == Mode::Fold && new.may_be_text {
+                    self.unreadable()?;
                 } else if self.mode == Mode::Fold {
                     self.column(at, column)?;
                 }
@@ -131,7 +134,9 @@ impl<M: Clone> Context<M> {
 
             for text in expressions.chain(&new.predicate) {
                 for column in sqlite::quoted(text) {
-                    self.column(at, &column)?;
+                    if self.find_column(at, &column).is_none() {
+                        self.unreadable()?;
+                    }
                 }
             }
         }

@@ -1948,7 +1948,9 @@ line and the statement. Of the statement the error's `Display` and `Debug` show
 what comes before the first literal, since that may be a secret, and `***` for
 the rest. If quotes don't match up or touch other text somewhere in the script,
 they show only `***`. On SQLite text in double quotes counts as a literal where
-it may be one. On PostgreSQL `public.t` is `t` there, as with its own search
+it may be one, and so does a word after `DEFAULT`. On MySQL and SQLite a
+statement that isn't on rows, a table, an index or a view, such as `CREATE USER`
+or `PRAGMA`, shows only the keywords it starts with. On PostgreSQL `public.t` is `t` there, as with its own search
 path, and on SQLite `main.t` is. On every engine `--` lines become the `docs` of a table, a column
 or a type:
 
