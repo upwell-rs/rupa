@@ -135,8 +135,10 @@ impl SchemaOptions {
     /// replaced.
     ///
     /// Without this, each PostgreSQL enum type is an enum named like the
-    /// type in PascalCase, and each MySQL `ENUM` or `SET` column one named
-    /// like its table and column, as `OrdersStatus` for `orders.status`.
+    /// type in PascalCase, and so is each enum the migrations declare, shared
+    /// by the columns they give it. Each other MySQL `ENUM` or `SET` column is
+    /// one named like its table and column, as `OrdersStatus` for
+    /// `orders.status`.
     pub fn enumeration(mut self, name: impl Into<String>, options: EnumOptions) -> Self {
         let name = name.into();
 

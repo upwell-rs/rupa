@@ -116,3 +116,28 @@ fn a_column_the_database_no_longer_has_is_a_warning() {
         generated.warnings()
     );
 }
+
+#[test]
+fn a_set_label_the_plans_lack_is_a_warning_and_keeps_the_positions() {
+    let one = DatabaseColumnType::Named {
+        schema: None,
+        name: "status".to_owned(),
+    };
+    let mut schema = database(Engine::Postgres, &one, &DatabaseColumnType::Unknown);
+
+    schema.types = vec![enum_type("status", &["new", "open", "done", "gone"])];
+
+    let steps: [Step; 2] = [planned(first(), create), planned(second(), extend)];
+    let generated = Migrations::from_database("primary", schema).attributes_from(&catalog(&steps));
+    let source = generated.generate().expect("generates");
+
+    assert!(
+        generated.warnings().len() == 1 && generated.warnings()[0].contains("`orders.seen`"),
+        "{:?}",
+        generated.warnings()
+    );
+    assert!(
+        source.contains("New = 0,") && source.contains("Gone = 3,"),
+        "{source}"
+    );
+}

@@ -67,8 +67,9 @@ impl Declared {
 
             for column in &found.columns {
                 match retype(schema, &ty, column) {
-                    Ok(name) => {
-                        declared.columns.insert(name, at);
+                    Ok(retyped) => {
+                        declared.columns.insert(retyped.name, at);
+                        warnings.extend(retyped.warning);
                     }
                     Err(warning) => warnings.push(warning),
                 }
@@ -95,13 +96,21 @@ impl Declared {
     }
 }
 
-/// Gives `column` of `schema` the type a column of the enum `ty` has, and
-/// returns how options name it.
+/// A column given the type of its enum.
+struct Retyped {
+    /// How options name it: `table.column`.
+    name: String,
+    /// What to check about it.
+    warning: Option<String>,
+}
+
+/// Gives `column` of `schema` the type a column of the enum `ty` has, or says
+/// why it can't.
 fn retype(
     schema: &mut DatabaseSchema,
     ty: &DeclaredType,
     column: &DeclaredColumn,
-) -> Result<String, String> {
+) -> Result<Retyped, String> {
     let engine = schema.engine;
     let native = schema.types.iter().find_map(|own| match &own.kind {
         DatabaseTypeKind::Enum(labels) if type_key(own) == ty.key.as_str() => Some(labels),
@@ -167,14 +176,16 @@ fn retype(
         found.ty = retyped;
     }
 
-    match &found.ty {
+    let warning = match &found.ty {
         DatabaseColumnType::Set(labels) if labels.iter().any(|own| ty.bit(own).is_none()) => {
-            Err(format!(
+            Some(format!(
                 "the set column `{name}` has labels the migrations don't give the enum `{}`, so \
                  its variants get the bits of their positions; check them against the rows",
                 ty.key
             ))
         }
-        _ => Ok(name),
-    }
+        _ => None,
+    };
+
+    Ok(Retyped { name, warning })
 }
