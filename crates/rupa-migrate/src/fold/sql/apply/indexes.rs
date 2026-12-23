@@ -6,6 +6,7 @@ use crate::fold::index::expressions;
 use crate::fold::index::{IndexState, Source};
 use crate::fold::names::{self, Name, Space};
 use crate::fold::sql::change::{Drop, NewIndex, NewName, Rename};
+use crate::fold::sql::objects::Kind;
 use crate::fold::state::Scope;
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode, sqlite};
@@ -22,6 +23,7 @@ impl<M: Clone> Context<M> {
 
             if !taken {
                 self.index_aside(
+                    by,
                     new.table.table(),
                     new.name.as_deref(),
                     &labels(&new.parts, &new.included),
@@ -212,7 +214,13 @@ impl<M: Clone> Context<M> {
         };
 
         if self.is_aside(renamed.name.table()) {
-            return self.sql_rename_aside(renamed);
+            let name = renamed.name.table();
+
+            if renamed.if_exists && self.is_missing(name) {
+                return Ok(());
+            }
+
+            return self.rename_relation(by, name, Kind::Index, &renamed.to, renamed.if_exists);
         }
 
         if !self.is_index(name) && renamed.if_exists {

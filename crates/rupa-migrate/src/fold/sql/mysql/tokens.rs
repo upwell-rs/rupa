@@ -63,6 +63,17 @@ pub(super) fn name(cursor: &mut Cursor<'_>) -> Read<Qualified> {
     Ok(qualified(None, name))
 }
 
+/// The name of a view or program, with its database if one is given.
+pub(super) fn object_name(cursor: &mut Cursor<'_>) -> Read<Qualified> {
+    let name = ident(cursor)?;
+
+    Ok(if cursor.eat_token(&Token::Period) {
+        qualified(Some(name), ident(cursor)?)
+    } else {
+        qualified(None, name)
+    })
+}
+
 /// `name, name`, up to something else.
 pub(super) fn names(cursor: &mut Cursor<'_>) -> Read<Vec<Qualified>> {
     let mut names = vec![name(cursor)?];

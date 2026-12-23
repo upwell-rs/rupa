@@ -12,7 +12,11 @@ use crate::{
 };
 
 /// Incremental `version` running `up`, undone by `down`.
-fn up(version: &'static str, up: fn() -> Plan, down: Option<fn() -> Plan>) -> Planned<Fixture> {
+pub(super) fn up(
+    version: &'static str,
+    up: fn() -> Plan,
+    down: Option<fn() -> Plan>,
+) -> Planned<Fixture> {
     let step = Fixture::new(metadata(version, MigrationKind::Incremental), up);
 
     match down {
@@ -22,7 +26,7 @@ fn up(version: &'static str, up: fn() -> Plan, down: Option<fn() -> Plan>) -> Pl
 }
 
 /// A snapshot at `version` that creates what `up` does.
-fn snapshot(version: &'static str, up: fn() -> Plan) -> Planned<Fixture> {
+pub(super) fn snapshot(version: &'static str, up: fn() -> Plan) -> Planned<Fixture> {
     Fixture::new(metadata(version, MigrationKind::Snapshot), up).planned()
 }
 
@@ -32,7 +36,7 @@ fn catalog(steps: &[Planned<Fixture>]) -> Catalog<'_, Planned<Fixture>> {
 
 /// The catalog check of `steps` on `dialect`, as `apply`, `plan` and
 /// `validate` run it before they touch a target.
-fn check(steps: &[Planned<Fixture>], dialect: DialectId) -> Result<(), ValidationError> {
+pub(super) fn check(steps: &[Planned<Fixture>], dialect: DialectId) -> Result<(), ValidationError> {
     catalog(steps).check(dialect, &[Policy::TransactionalRequired])
 }
 
@@ -188,7 +192,7 @@ fn an_irreversible_migration_ends_the_way_back() {
 }
 
 /// The names `steps` use that no migration creates, by version.
-fn unknown(steps: &[Planned<Fixture>]) -> Vec<(String, String)> {
+pub(super) fn unknown(steps: &[Planned<Fixture>]) -> Vec<(String, String)> {
     catalog(steps)
         .warnings(Engine::Postgres)
         .into_iter()

@@ -1,15 +1,17 @@
 //! Tables that SQL creates, alters and drops.
 
 use super::columns::apply_edit;
-use crate::Supplied;
+use super::reach::sequence_beside;
 use crate::fold::names::{Name, Space};
 use crate::fold::parts::{KeyKind, Made, TableState};
 use crate::fold::sql::change::{
     AlterTable, ColumnEdit, Drop, NewColumn, NewKey, NewName, NewTable, TableEdit,
 };
+use crate::fold::sql::objects::{Kind, Target};
 use crate::fold::state::Scope;
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
+use crate::{ObjectKind, Supplied};
 
 /// The first epoch of what is only added if it isn't there: later than any a
 /// step is in.
@@ -97,11 +99,10 @@ impl<M: Clone> Context<M> {
         by: &M,
         dropped: &Drop,
     ) -> Result<(), FoldErrorKind<M>> {
-        let mut sequences = Vec::new();
         let mut gone = Vec::new();
 
         for name in &dropped.names {
-            if self.drop_temporary(name.table()) {
+            if self.drop_temporary(by, name.table()) {
                 continue;
             }
 
@@ -111,15 +112,15 @@ impl<M: Clone> Context<M> {
                 self.touch(name);
 
                 if self.mode == Mode::Check && dropped.drops == Drops::Cascade {
-                    gone.push(name.name.to_owned());
+                    gone.push(Target::Relation(name.into()));
                 }
             } else {
                 if dropped.drops == Drops::Cascade {
                     let table = self.find_table(name).map(|at| &self.tables[at]);
                     let owned = table.into_iter().flat_map(TableState::sequences);
 
-                    sequences.extend(owned.map(str::to_owned));
-                    gone.push(name.name.to_owned());
+                    gone.extend(owned.map(|own| sequence_beside(name, own.to_owned())));
+                    gone.push(Target::Relation(name.into()));
                 }
 
                 self.drop_table(by, name)?;
@@ -127,7 +128,7 @@ impl<M: Clone> Context<M> {
         }
 
         match dropped.drops {
-            Drops::Cascade => self.reached_from(&gone, sequences),
+            Drops::Cascade => self.take_along(by, gone),
             Drops::Alone => Ok(()),
         }
     }
@@ -146,7 +147,13 @@ impl<M: Clone> Context<M> {
 
             for edit in &altered.edits {
                 if let TableEdit::Rename(to) = edit {
-                    self.rename_known_aside(altered.name.table(), to)?;
+                    self.rename_relation(
+                        by,
+                        altered.name.table(),
+                        Kind::Object(ObjectKind::View),
+                        to,
+                        altered.if_exists,
+                    )?;
                 }
             }
 
@@ -169,9 +176,7 @@ impl<M: Clone> Context<M> {
                 self.touch(name);
 
                 for edit in &altered.edits {
-                    if let TableEdit::Rename(to) = edit {
-                        self.may_be_made(self.renamed(name, to));
-                    }
+                    self.unknown_edited(by, name, edit)?;
                 }
 
                 return Ok(());
@@ -243,7 +248,7 @@ impl<M: Clone> Context<M> {
         }
 
         let Some(at) = self.table(table)? else {
-            return Ok(());
+            return self.unknown_edited(by, table, edit);
         };
 
         match edit {

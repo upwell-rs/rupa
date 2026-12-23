@@ -106,8 +106,18 @@ impl<M: Clone> Context<M> {
         })
     }
 
-    /// Refuses `name` if a certain step dropped or renamed it.
-    fn not_gone(&self, name: Name<'_>) -> Result<(), FoldErrorKind<M>> {
+    /// Refuses the type `name` if a certain step dropped or renamed it, unless
+    /// it is that of the rows of a relation now.
+    pub(super) fn not_gone(&self, name: Name<'_>) -> Result<(), FoldErrorKind<M>> {
+        let relation = Name {
+            space: Space::Table,
+            ..name
+        };
+
+        if self.find_table(relation).is_some() || self.is_beside(relation) {
+            return Ok(());
+        }
+
         match self.graves.find(self.engine, name).flatten() {
             Some(end) if end.since == self.epoch && !self.aliased(name) => {
                 Err(end.refuse(self.object(Scope::Database, name)))

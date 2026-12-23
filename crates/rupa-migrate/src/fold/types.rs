@@ -188,7 +188,7 @@ impl<M: Clone> super::Context<M> {
             renamed,
         )?;
 
-        self.reader.renamed(ty, renamed);
+        self.reader.renamed(engine, self.mode, ty, renamed);
 
         for column in self.columns_mut() {
             if let Some(used) = column
@@ -251,11 +251,13 @@ impl<M: Clone> super::Context<M> {
             } else if let Some(user) = self
                 .users(ty, dropped, Users::Certain)
                 .next()
+                .map(User::object)
+                .or_else(|| self.writes_type(ty))
                 .filter(|_| typeless || known)
             {
                 return Err(FoldErrorKind::InUse {
                     object: self.object(Scope::Database, ty.ty()),
-                    user: user.object(),
+                    user,
                 });
             }
         }

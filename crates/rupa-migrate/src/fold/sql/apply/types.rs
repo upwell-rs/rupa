@@ -8,6 +8,7 @@ use crate::fold::sql::change::{
     ColumnEdit, DomainConstraint, Drop, FieldEdit, NOT_NULL, NewBody, NewColumn, NewPlace, NewType,
     TypeEdit,
 };
+use crate::fold::sql::objects::Target;
 use crate::fold::state::Scope;
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
@@ -250,7 +251,7 @@ impl<M: Clone> Context<M> {
                 self.touch(name);
 
                 if dropped.drops == Drops::Cascade {
-                    missing.push(name.name.to_owned());
+                    missing.push(Target::Relation(name.into()));
                 }
             } else {
                 names.push(Qualified::from(name));
@@ -268,11 +269,10 @@ impl<M: Clone> Context<M> {
         let gone: Vec<_> = known
             .into_iter()
             .filter(|ty| self.find_type(ty.ty()).is_none())
-            .map(|ty| ty.name)
+            .map(Target::Type)
+            .chain(missing)
             .collect();
 
-        self.reached(&gone)?;
-
-        self.reached_from(&missing, Vec::new())
+        self.take_along(by, gone)
     }
 }

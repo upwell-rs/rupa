@@ -196,6 +196,8 @@ impl<M: Clone> super::Context<M> {
             target,
         )?;
 
+        self.reader.renamed_column(table, from, to);
+
         for state in &mut self.tables {
             let own = state.name().is(engine, table);
 

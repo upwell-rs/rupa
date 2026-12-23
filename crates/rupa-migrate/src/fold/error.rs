@@ -9,7 +9,7 @@ use rupa_sql::RenderError;
 use super::SqlStatement;
 #[cfg(feature = "schema")]
 use super::SyntaxError;
-use crate::{ScriptError, Version};
+use crate::{DatabaseObject, ScriptError, Version};
 
 /// Something with a name in a schema, which a migration creates, changes,
 /// uses or drops. A sub-object names its table or type without the schema.
@@ -65,6 +65,9 @@ pub enum SchemaObject {
         /// The field.
         name: String,
     },
+    /// A view, a function, a trigger or anything else of an
+    /// [`ObjectKind`](crate::ObjectKind).
+    Object(Box<DatabaseObject>),
 }
 
 impl fmt::Display for SchemaObject {
@@ -79,6 +82,7 @@ impl fmt::Display for SchemaObject {
             Self::Type { schema, name } => qualified(f, "type", schema.as_deref(), name),
             Self::Label { ty, label } => write!(f, "label `{label}` of type `{ty}`"),
             Self::Attribute { ty, name } => write!(f, "field `{name}` of type `{ty}`"),
+            Self::Object(object) => object.fmt(f),
         }
     }
 }
@@ -149,15 +153,16 @@ pub enum FoldErrorKind<M> {
         /// The migration that created it.
         by: M,
     },
-    /// The step drops a type that a column or a field still uses, or without
-    /// `CASCADE` a column that another is computed from, or on SQLite one that
-    /// a key or an index names.
+    /// The step drops a type that a column, a field, a default or the
+    /// signature of a function still uses, or without `CASCADE` a column that
+    /// another is computed from or a function that a default or a trigger
+    /// calls, or on SQLite a column that a key or an index names.
     #[error("{object} is still used by {user}")]
     InUse {
-        /// The type, or a column.
+        /// The type, the column or the function.
         object: SchemaObject,
-        /// The column or field that uses it, the index that names it, or the
-        /// table whose key does.
+        /// The column, field, constraint, function or trigger that uses it, the
+        /// index that names it, or the table whose key does.
         user: SchemaObject,
     },
     /// The step uses a name no earlier migration creates. Only a schema

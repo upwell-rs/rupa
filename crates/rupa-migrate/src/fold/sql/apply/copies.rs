@@ -1,8 +1,11 @@
 //! Tables that MySQL copies and renames.
 
+use crate::ObjectKind;
 use crate::fold::mysql::Numbered;
 use crate::fold::names::Qualified;
 use crate::fold::parts::{KeyKind, Made, TableState};
+use crate::fold::sql::change::NewName;
+use crate::fold::sql::objects::Kind;
 use crate::fold::sql::whole::CopiedTable;
 use crate::fold::{Context, FoldErrorKind};
 
@@ -62,8 +65,9 @@ impl<M: Clone> Context<M> {
             let name = self.canonical(from.table());
 
             if self.find_table(name).is_none() && self.is_beside(name) {
-                self.reader.asides.rename(self.engine, name, to);
-                self.give_up(self.canonical(to.table()));
+                let to = NewName::Name(to.name.clone());
+
+                self.rename_relation(by, from.table(), Kind::Object(ObjectKind::View), &to, false)?;
             } else {
                 self.rename_table(by, name, self.canonical(to.table()))?;
             }

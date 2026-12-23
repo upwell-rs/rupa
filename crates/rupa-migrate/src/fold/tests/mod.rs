@@ -4,6 +4,7 @@
 mod catalog;
 mod enums;
 mod keys;
+mod objects;
 mod steps;
 mod types;
 

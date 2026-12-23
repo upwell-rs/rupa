@@ -49,8 +49,8 @@ fn a_table_made_over_a_view_cant_be_read() {
 }
 
 #[test]
-fn what_changes_no_schema_is_passed_over() {
-    let expected = folded(T);
+fn what_changes_no_table_is_passed_over() {
+    let expected = folded(T).tables;
 
     for sql in [
         "INSERT INTO t VALUES (1, 'x;y', \"z\")",
@@ -77,7 +77,7 @@ fn what_changes_no_schema_is_passed_over() {
         "CREATE TEMPORARY TABLE t AS SELECT 1; ALTER TABLE t ADD x INT; DROP TABLE t",
         "CREATE TEMPORARY TABLE t (x INT); CREATE INDEX i ON t (x); ALTER TABLE t RENAME u; DROP TEMPORARY TABLE u",
     ] {
-        assert_eq!(folded(&format!("{T};\n{sql}")), expected, "{sql}");
+        assert_eq!(folded(&format!("{T};\n{sql}")).tables, expected, "{sql}");
     }
 }
 

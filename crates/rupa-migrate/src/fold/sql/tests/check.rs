@@ -150,7 +150,7 @@ fn what_cant_be_read_makes_the_rest_uncertain() {
         "CREATE MATERIALIZED VIEW x AS SELECT app.setup()",
         "WITH x AS (SELECT app.setup()) SELECT 1",
         "SET LOCAL SCHEMA 'app'",
-        "DROP SCHEMA app CASCADE",
+        "DROP SCHEMA IF EXISTS app CASCADE",
         "CREATE SCHEMA app",
         "SET LOCAL search_path = app",
     ] {

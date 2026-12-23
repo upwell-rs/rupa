@@ -2,7 +2,10 @@
 //! statements on tables, and leave the schema as it is.
 
 use super::{assert_unreadable, columns, fold, folded, refusal, table};
-use crate::{DatabaseSchema, Engine, FoldError, FoldErrorKind, Folder, Plan};
+use crate::{
+    DatabaseObject, DatabaseSchema, Engine, FoldError, FoldErrorKind, Folder, ObjectKind, Plan,
+    SchemaObject,
+};
 
 /// The names of the indexes of table `name`.
 fn indexes<'s>(schema: &'s DatabaseSchema, name: &str) -> Vec<&'s str> {
@@ -33,7 +36,6 @@ fn the_sequence_of_a_column_goes_where_the_column_goes() {
         "ALTER TABLE a DROP id",
         "DROP TABLE a",
         "ALTER TABLE a ALTER id DROP IDENTITY",
-        "ALTER TABLE a_id_seq RENAME TO other",
     ] {
         let refused = refusal(&[
             "CREATE TABLE a (id int GENERATED ALWAYS AS IDENTITY)",
@@ -46,6 +48,21 @@ fn the_sequence_of_a_column_goes_where_the_column_goes() {
             "{gone}: {refused:?}"
         );
     }
+
+    let renamed = refusal(&[
+        "CREATE TABLE a (id int GENERATED ALWAYS AS IDENTITY)",
+        "ALTER TABLE a_id_seq RENAME TO other",
+        "ALTER TABLE a_id_seq OWNER TO postgres",
+    ]);
+    let sequence = SchemaObject::Object(Box::new(DatabaseObject::new(
+        ObjectKind::Sequence,
+        "a_id_seq",
+    )));
+
+    assert!(
+        matches!(&*renamed.kind, FoldErrorKind::Renamed { object, .. } if *object == sequence),
+        "{renamed:?}"
+    );
 }
 
 #[test]

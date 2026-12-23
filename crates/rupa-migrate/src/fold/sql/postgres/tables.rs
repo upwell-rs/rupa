@@ -1,8 +1,9 @@
 //! `CREATE TABLE`.
 
-use crate::fold::sql::asides::{Lifetime, TEMPORARY};
 use crate::fold::sql::change::{Change, NewTable};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::lifetime::{Lifetime, TEMPORARY};
+use crate::fold::sql::named::NewObject;
 
 impl Cursor<'_> {
     /// What follows `CREATE TABLE`. The rows of a temporary table live beside
@@ -10,13 +11,14 @@ impl Cursor<'_> {
     pub(super) fn create_table(mut self, lifetime: Lifetime) -> Read<Change> {
         let docs = self.statement.above(0);
         let if_not_exists = self.eat(&["IF", "NOT", "EXISTS"]);
-        let name = self.created(lifetime)?;
+        let name = lifetime.placed(self.name()?);
 
         if name.schema.as_deref() == Some(TEMPORARY) {
-            return Ok(Change::CreateAside {
-                name,
+            return Ok(NewObject {
                 called: self.called_after_as()?,
-            });
+                ..NewObject::temporary(name)
+            }
+            .into());
         }
 
         let mut columns = Vec::new();

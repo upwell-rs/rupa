@@ -145,7 +145,7 @@ impl<M: Clone> Context<M> {
                 .is_some_and(|(_, kind)| kind == TypeKind::Enum);
         let commented = self.engine != Engine::Sqlite;
 
-        if self.step_aside(op) {
+        if self.step_aside(by, op)? {
             return Ok(());
         }
 

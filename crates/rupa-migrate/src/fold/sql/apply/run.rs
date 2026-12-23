@@ -6,7 +6,6 @@ use crate::Operation;
 use crate::fold::refusal::Refusal;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::{Extent, Script, Scripts};
-use crate::fold::types::Drops;
 use crate::fold::{Context, FoldError, FoldErrorKind, Mode, SqlStatement};
 
 impl<M: Clone> Context<M> {
@@ -146,7 +145,7 @@ impl<M: Clone> Context<M> {
     /// Ends a migration: names stand for what they did before it, and its
     /// temporary tables are gone.
     pub(crate) fn end_migration(&mut self) {
-        let left = self.reader.asides.end();
+        let left = self.reader.objects.end();
 
         self.remade.clear();
 
@@ -161,12 +160,14 @@ impl<M: Clone> Context<M> {
         self.doubt_hidden();
     }
 
-    /// Makes what is known uncertain if a temporary table may hide some of it:
+    /// Makes what is known uncertain if something temporary may hide some of it:
     /// a step may have changed either.
     pub(in crate::fold) fn doubt_hidden(&mut self) {
         let left = &self.reader.left;
+        let hidden = |name: &str| left.iter().any(|own| own.eq_ignore_ascii_case(name));
 
-        self.reader.hiding |= self.tables.iter().any(|table| left.contains(&table.name));
+        self.reader.hiding |= self.tables.iter().any(|table| hidden(&table.name))
+            || self.reader.objects.may_hide(hidden);
 
         if self.reader.hiding {
             self.uncertain();
@@ -210,50 +211,10 @@ impl<M: Clone> Context<M> {
             Change::AlterType { name, change } => self.sql_alter_type(by, name, change),
             Change::DropTypes(dropped) => self.sql_drop_types(by, dropped),
             Change::Comment { on, text } => self.sql_comment(on, text.as_deref()),
-            Change::CreateAside { name, called } => {
-                if self.may_change(called) {
-                    self.unreadable()?;
-                }
-
-                self.create_aside(name);
-
-                Ok(())
-            }
-            Change::DropAsides(dropped) => self.sql_drop_asides(dropped),
-            Change::DropSequences(dropped) => {
-                if dropped.drops == Drops::Cascade {
-                    let names: Vec<_> = dropped.names.iter().map(|own| own.name.clone()).collect();
-
-                    self.sql_drop_named(&names)?;
-                }
-
-                self.drop_asides(dropped);
-
-                Ok(())
-            }
-            Change::RenameAside(renamed) => self.sql_rename_aside(renamed),
-            Change::CreateFunction(function) => {
-                self.reader.functions.push(function.clone());
-
-                Ok(())
-            }
-            Change::DropNamed(names) => self.sql_drop_named(names),
-            Change::RenameNamed(former) => {
-                self.reader.rename_function(former);
-
-                Ok(())
-            }
-            Change::DropSchemas(schemas) => self.sql_schemas(schemas, None),
-            Change::RenameSchema { name, to } => {
-                self.sql_schemas(std::slice::from_ref(name), Some(to))
-            }
-            Change::CreateSchema => {
-                if self.mode == Mode::Check {
-                    self.uncertain();
-                }
-
-                Ok(())
-            }
+            Change::CreateObject(new) => self.sql_create_object(by, new),
+            Change::DropObjects(dropped) => self.sql_drop_objects(by, dropped),
+            Change::RenameObject(renamed) => self.sql_rename_object(by, renamed),
+            Change::AlterObject(altered) => self.sql_alter_object(by, altered),
         }
     }
 }

@@ -12,18 +12,14 @@ enum Reading {
     Skipped,
     /// Skipped, though a check is uncertain from there on.
     Calls,
-    /// A relation remembered so that later statements on it are skipped.
-    Aside,
-    /// Remembered so that what still names it by its former name is found.
-    RenameNamed,
-    /// Remembered so that what calls it is found once it goes.
-    CreateFunction,
-    /// Weighed against what may name what goes.
-    DropNamed,
-    /// Weighed against what the schemas hold.
-    Schemas,
-    /// Skipped, though a check is uncertain from there on.
-    CreateSchema,
+    /// Something with a name that is neither a table nor a type is made.
+    Created,
+    /// Such a thing goes.
+    Dropped,
+    /// Such a thing gets another name or schema.
+    Renamed,
+    /// Such a thing has to be there.
+    Altered,
     Unreadable,
     SearchPath,
 }
@@ -42,15 +38,10 @@ fn reading(sql: &str) -> Reading {
         Change::Data(Called::Unknown) => Reading::Calls,
         Change::Query(Called::Unknown) | Change::Unreadable => Reading::Unreadable,
         Change::SearchPath => Reading::SearchPath,
-        Change::CreateAside { .. }
-        | Change::DropAsides(_)
-        | Change::DropSequences(_)
-        | Change::RenameAside(_) => Reading::Aside,
-        Change::RenameNamed(_) => Reading::RenameNamed,
-        Change::DropNamed(_) => Reading::DropNamed,
-        Change::CreateFunction(_) => Reading::CreateFunction,
-        Change::DropSchemas(_) | Change::RenameSchema { .. } => Reading::Schemas,
-        Change::CreateSchema => Reading::CreateSchema,
+        Change::CreateObject(_) => Reading::Created,
+        Change::DropObjects(_) => Reading::Dropped,
+        Change::RenameObject(_) => Reading::Renamed,
+        Change::AlterObject(_) => Reading::Altered,
         Change::CreateTable(_)
         | Change::CopyTable(_)
         | Change::Table(_)
@@ -105,28 +96,63 @@ fn what_changes_tables_and_types_is_applied() {
 }
 
 #[test]
-fn what_reaches_past_tables_and_types_is_told_apart() {
-    assert_read(&Reading::DropNamed, &["DROP FUNCTION f(int) CASCADE"]);
+fn what_has_a_name_beside_tables_and_types_is_told_apart() {
     assert_read(
-        &Reading::RenameNamed,
+        &Reading::Created,
         &[
-            "ALTER PROCEDURE p() RENAME TO q",
-            "ALTER FUNCTION f(int) SET SCHEMA app",
-        ],
-    );
-    assert_read(
-        &Reading::CreateFunction,
-        &[
+            "CREATE SCHEMA app",
+            "CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION someone",
             "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ DROP TABLE t; $$",
             "CREATE FUNCTION f() RETURNS int LANGUAGE sql SET search_path = app AS 'SELECT 1'",
             "CREATE OR REPLACE FUNCTION app.f(a mood) RETURNS TABLE (b int) RETURN 1",
+            "CREATE OR REPLACE PROCEDURE p() LANGUAGE sql AS $x$ DROP TABLE t; $x$",
+            "CREATE AGGREGATE total(int) (SFUNC = int4pl, STYPE = int)",
+            "CREATE TRIGGER g BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
+            "CREATE CONSTRAINT TRIGGER g AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
+            "CREATE EXTENSION IF NOT EXISTS citext",
+            "CREATE OR REPLACE VIEW v AS SELECT 1",
+            "CREATE MATERIALIZED VIEW v AS SELECT 1",
+            "CREATE SEQUENCE s",
+            "CREATE TEMP VIEW v AS SELECT 1",
+            "CREATE TEMP TABLE t AS SELECT 1",
+            "SELECT 1 AS one INTO TEMP t",
         ],
     );
     assert_read(
-        &Reading::Schemas,
-        &["DROP SCHEMA app CASCADE", "ALTER SCHEMA app RENAME TO old"],
+        &Reading::Dropped,
+        &[
+            "DROP SCHEMA app",
+            "DROP SCHEMA app CASCADE",
+            "DROP FUNCTION f(int) CASCADE",
+            "DROP PROCEDURE p()",
+            "DROP ROUTINE IF EXISTS r",
+            "DROP AGGREGATE total(int), rest(*)",
+            "DROP TRIGGER g ON t CASCADE",
+            "DROP EXTENSION citext",
+            "DROP MATERIALIZED VIEW v",
+            "DROP SEQUENCE s CASCADE",
+        ],
     );
-    assert_read(&Reading::CreateSchema, &["CREATE SCHEMA app"]);
+    assert_read(
+        &Reading::Renamed,
+        &[
+            "ALTER SCHEMA app RENAME TO old",
+            "ALTER PROCEDURE p() RENAME TO q",
+            "ALTER FUNCTION f(int) SET SCHEMA app",
+            "ALTER TRIGGER g ON t RENAME TO h",
+            "ALTER VIEW v RENAME TO w",
+            "ALTER SEQUENCE s SET SCHEMA app",
+        ],
+    );
+    assert_read(
+        &Reading::Altered,
+        &[
+            "ALTER PROCEDURE p() OWNER TO someone",
+            "ALTER FUNCTION f(int) DEPENDS ON EXTENSION citext",
+            "ALTER SEQUENCE s OWNED BY t.a",
+            "ALTER EXTENSION citext UPDATE",
+        ],
+    );
 }
 
 #[test]
@@ -160,14 +186,6 @@ fn what_a_schema_doesnt_hold_is_skipped() {
             "REVOKE ALL ON t FROM PUBLIC",
             "CREATE POLICY p ON t USING (true)",
             "ALTER POLICY p ON t RENAME TO q",
-            "CREATE OR REPLACE PROCEDURE p() LANGUAGE sql AS $x$ DROP TABLE t; $x$",
-            "ALTER PROCEDURE p() OWNER TO someone",
-            "DROP PROCEDURE p()",
-            "CREATE TRIGGER g BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
-            "CREATE CONSTRAINT TRIGGER g AFTER UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
-            "DROP TRIGGER g ON t CASCADE",
-            "CREATE EXTENSION IF NOT EXISTS citext",
-            "DROP EXTENSION citext",
             "ALTER TYPE pair OWNER TO someone",
             "COMMENT ON FUNCTION f() IS 'x'",
             "COMMENT ON VIEW v IS 'x'",
@@ -175,7 +193,6 @@ fn what_a_schema_doesnt_hold_is_skipped() {
             "ANALYZE t",
             "LOCK TABLE t",
             "SET LOCAL lock_timeout = '1s'",
-            "DROP SCHEMA app",
             "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC",
         ],
     );
@@ -186,21 +203,6 @@ fn what_a_schema_doesnt_hold_is_skipped() {
             "WITH gone AS (SELECT drop_table('u')) DELETE FROM t",
             "UPDATE t SET slug = app.slugify(title)",
             "EXPLAIN ANALYZE INSERT INTO t SELECT drop_table('u')",
-        ],
-    );
-    assert_read(
-        &Reading::Aside,
-        &[
-            "CREATE OR REPLACE VIEW v AS SELECT 1",
-            "CREATE MATERIALIZED VIEW v AS SELECT 1",
-            "ALTER VIEW v RENAME TO w",
-            "DROP MATERIALIZED VIEW v",
-            "CREATE SEQUENCE s",
-            "ALTER SEQUENCE s SET SCHEMA app",
-            "DROP SEQUENCE s CASCADE",
-            "CREATE TEMP VIEW v AS SELECT 1",
-            "CREATE TEMP TABLE t AS SELECT 1",
-            "SELECT 1 AS one INTO TEMP t",
         ],
     );
 }

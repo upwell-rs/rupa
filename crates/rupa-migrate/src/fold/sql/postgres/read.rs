@@ -3,10 +3,11 @@
 use sqlparser::tokenizer::Token;
 
 use super::indexes::Uniqueness;
-use super::programs::Fills;
-use crate::fold::sql::asides::Lifetime;
+use crate::ObjectKind;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::lifetime::Lifetime;
+use crate::fold::sql::named::Existing;
 use crate::fold::sql::statement::Statement;
 
 /// The setting that says which schema a name without one is in.
@@ -42,7 +43,7 @@ const SKIPPED: [&str; 24] = [
 
 /// What a schema doesn't hold and no expression of a table names, by the
 /// first word of its kind.
-const OTHER_KINDS: [&str; 20] = [
+const OTHER_KINDS: [&str; 19] = [
     "ACCESS",
     "CONVERSION",
     "DATABASE",
@@ -61,20 +62,16 @@ const OTHER_KINDS: [&str; 20] = [
     "SYSTEM",
     "TABLESPACE",
     "TRANSFORM",
-    "TRIGGER",
     "USER",
 ];
 
 /// What an expression, a type or a column can name, so that `CASCADE` may
-/// reach a table.
-const NAMED_KINDS: [&str; 4] = ["FUNCTION", "PROCEDURE", "ROUTINE", "AGGREGATE"];
-
-/// Kinds of the same sort whose names aren't plain ones.
+/// reach a table, and whose names aren't plain ones.
 const OPERATOR_KINDS: [&str; 5] = ["CAST", "COLLATION", "OPERATOR", "TEXT", "FOREIGN"];
 
 /// Kinds that what a schema holds, or a function its expressions call, can
 /// depend on.
-const REACHING: [&str; 5] = ["EXTENSION", "ACCESS", "LANGUAGE", "PROCEDURAL", "TRANSFORM"];
+const REACHING: [&str; 4] = ["ACCESS", "LANGUAGE", "PROCEDURAL", "TRANSFORM"];
 
 /// What `statement` changes.
 pub(in crate::fold::sql) fn read(statement: &Statement<'_>) -> Change {
@@ -187,25 +184,37 @@ impl Cursor<'_> {
             return self.create_domain();
         }
 
-        if self.eat(&["RECURSIVE", "VIEW"]) || self.eat(&["VIEW"]) || self.eat(&["SEQUENCE"]) {
-            return self.create_aside(lifetime, Fills::Later);
+        if self.eat(&["RECURSIVE", "VIEW"]) || self.eat(&["VIEW"]) {
+            return self.create_view(ObjectKind::View, lifetime, replaced);
         }
 
         if self.eat(&["MATERIALIZED", "VIEW"]) {
-            return self.create_aside(lifetime, Fills::Now);
+            return self.create_view(ObjectKind::MaterializedView, lifetime, replaced);
+        }
+
+        if self.eat(&["SEQUENCE"]) {
+            return self.create_sequence(lifetime);
         }
 
         if self.eat(&["SCHEMA"]) {
             return self.create_schema();
         }
 
-        if self.eat_any(&["FUNCTION", "AGGREGATE"]) {
-            return self.create_function();
+        if self.eat(&["EXTENSION"]) {
+            return self.create_extension();
         }
 
-        self.eat_any(&["CONSTRAINT", "TRUSTED", "PROCEDURAL"]);
+        if let Some(kind) = self.routine_kind() {
+            return self.create_routine(kind, Existing::of(replaced, false));
+        }
 
-        let known = self.is_other_kind()? || self.is(&["EXTENSION"]);
+        if self.eat(&["CONSTRAINT", "TRIGGER"]) || self.eat(&["TRIGGER"]) {
+            return self.create_trigger(Existing::of(replaced, false));
+        }
+
+        self.eat_any(&["TRUSTED", "PROCEDURAL"]);
+
+        let known = self.is_other_kind()?;
 
         if known || (replaced && self.is(&["LANGUAGE"])) {
             Ok(Change::Nothing)
@@ -235,12 +244,16 @@ impl Cursor<'_> {
             return self.alter_domain();
         }
 
-        if self.eat(&["VIEW"]) || self.eat(&["MATERIALIZED", "VIEW"]) || self.eat(&["SEQUENCE"]) {
-            return self.alter_aside();
+        if let Some(kind) = self.relation_kind() {
+            return self.alter_relation(kind);
         }
 
-        if self.eat_any(&NAMED_KINDS) {
-            return self.alter_named();
+        if let Some(kind) = self.routine_kind() {
+            return self.alter_routine(kind);
+        }
+
+        if self.eat(&["TRIGGER"]) {
+            return self.alter_trigger();
         }
 
         if self.eat(&["SCHEMA"]) {
@@ -248,13 +261,7 @@ impl Cursor<'_> {
         }
 
         if self.eat(&["EXTENSION"]) {
-            self.ident()?;
-
-            return if self.is_any(&["ADD", "DROP"]) {
-                Err(Unread)
-            } else {
-                Ok(Change::Nothing)
-            };
+            return self.alter_extension();
         }
 
         self.other()
@@ -275,20 +282,24 @@ impl Cursor<'_> {
             return Ok(Change::DropTypes(self.drop()?));
         }
 
-        if self.eat(&["VIEW"]) || self.eat(&["MATERIALIZED", "VIEW"]) {
-            return Ok(Change::DropAsides(self.drop()?));
-        }
-
-        if self.eat(&["SEQUENCE"]) {
-            return Ok(Change::DropSequences(self.drop()?));
+        if let Some(kind) = self.relation_kind() {
+            return self.drop_objects(kind);
         }
 
         if self.eat(&["SCHEMA"]) {
-            return self.drop_schema();
+            return self.drop_objects(ObjectKind::Schema);
         }
 
-        if self.eat_any(&NAMED_KINDS) {
-            return self.drop_named();
+        if self.eat(&["EXTENSION"]) {
+            return self.drop_extension();
+        }
+
+        if let Some(kind) = self.routine_kind() {
+            return self.drop_routines(kind);
+        }
+
+        if self.eat(&["TRIGGER"]) {
+            return self.drop_trigger();
         }
 
         let reaching = self.is_any(&REACHING) || self.is_any(&OPERATOR_KINDS);
@@ -297,11 +308,20 @@ impl Cursor<'_> {
             return Err(Unread);
         }
 
-        if self.is(&["EXTENSION"]) {
-            return Ok(Change::Nothing);
-        }
-
         self.other()
+    }
+
+    /// Passes the word for a kind of view or for a sequence, if one comes next.
+    fn relation_kind(&mut self) -> Option<ObjectKind> {
+        if self.eat(&["VIEW"]) {
+            Some(ObjectKind::View)
+        } else if self.eat(&["MATERIALIZED", "VIEW"]) {
+            Some(ObjectKind::MaterializedView)
+        } else if self.eat(&["SEQUENCE"]) {
+            Some(ObjectKind::Sequence)
+        } else {
+            None
+        }
     }
 
     /// Whether a kind of thing that a schema doesn't hold comes next. A
@@ -311,7 +331,7 @@ impl Cursor<'_> {
             return Err(Unread);
         }
 
-        Ok(self.is_any(&OTHER_KINDS) || self.is_any(&NAMED_KINDS) || self.is_any(&OPERATOR_KINDS))
+        Ok(self.is_any(&OTHER_KINDS) || self.is_any(&OPERATOR_KINDS))
     }
 
     /// What follows `ALTER` or `DROP` for the rest of what a schema doesn't

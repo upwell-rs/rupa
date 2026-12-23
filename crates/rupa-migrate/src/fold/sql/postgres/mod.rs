@@ -11,12 +11,16 @@ mod data_types;
 mod index_labels;
 mod indexes;
 mod keys;
+mod links;
 mod names;
 mod programs;
 mod queries;
 mod read;
+mod routines;
 mod tables;
+mod triggers;
 mod types;
+mod words;
 
-pub(super) use queries::is_known_call;
+pub(super) use queries::{is_bare_call, is_known_call};
 pub(super) use read::read;

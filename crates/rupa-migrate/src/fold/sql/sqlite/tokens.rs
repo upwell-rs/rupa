@@ -3,8 +3,8 @@
 use sqlparser::tokenizer::Token;
 
 use crate::fold::names::Qualified;
-use crate::fold::sql::asides::TEMPORARY;
 use crate::fold::sql::cursor::{Cursor, Read, Unread, qualified};
+use crate::fold::sql::lifetime::TEMPORARY;
 use crate::fold::sqlite::{MAIN, is_reserved};
 
 /// A name of anything, which may be written as a string.

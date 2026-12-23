@@ -358,5 +358,12 @@ fn schema_object(object: &SchemaObject) -> Value {
         SchemaObject::Attribute { ty, name } => {
             json!({ "kind": "field", "type": ty, "name": name })
         }
+        SchemaObject::Object(object) => json!({
+            "kind": object.kind.as_str().replace(' ', "-"),
+            "schema": object.schema,
+            "name": object.name,
+            "arguments": object.arguments,
+            "table": object.table,
+        }),
     }
 }

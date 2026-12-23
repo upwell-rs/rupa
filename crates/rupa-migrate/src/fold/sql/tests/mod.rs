@@ -13,6 +13,7 @@ mod keys;
 mod labels;
 mod mysql;
 mod names;
+mod objects;
 mod redacted;
 mod refused;
 mod sqlite;

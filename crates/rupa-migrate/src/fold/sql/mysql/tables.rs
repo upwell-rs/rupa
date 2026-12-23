@@ -7,9 +7,10 @@ use super::keys::{is_table_key, table_key};
 use super::options::{partitioning, table_option};
 use super::tokens::name;
 use crate::fold::names::Qualified;
-use crate::fold::sql::asides::{Lifetime, aside};
 use crate::fold::sql::change::{Change, NewTable};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::lifetime::Lifetime;
+use crate::fold::sql::named::NewObject;
 use crate::fold::sql::whole::CopiedTable;
 
 /// What follows `CREATE TABLE`. A temporary table lives beside the schema,
@@ -20,7 +21,7 @@ pub(super) fn create_table(mut cursor: Cursor<'_>, lifetime: Lifetime) -> Read<C
     let name = name(&mut cursor)?;
 
     if lifetime == Lifetime::Temporary {
-        return Ok(aside(name, lifetime));
+        return Ok(NewObject::temporary(name).into());
     }
 
     if let Some(like) = copied(cursor)? {
