@@ -197,7 +197,6 @@ impl<M: Clone> Context<M> {
             }
             Effect::Owned(owner) => {
                 let skips = self.may_skip(altered.if_exists, key.name.table());
-
                 let missing = altered.if_exists == Missing::Pass
                     && self.is_missing(altered.object.name.table());
 

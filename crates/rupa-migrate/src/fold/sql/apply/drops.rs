@@ -115,9 +115,12 @@ impl<M: Clone> Context<M> {
     /// a schema that `key` names, as MySQL does. It is added to `gone`, but if
     /// it may not be there both only may be gone.
     fn drops_loadable(&mut self, key: &Key, gone: &mut Vec<Key>) -> bool {
+        if !key.is(ObjectKind::Function) || key.name.schema.is_some() {
+            return false;
+        }
+
         let loadable = Key::new(Kind::Loadable, key.name.clone());
-        let own = key.is(ObjectKind::Function) && key.name.schema.is_none();
-        let Some(&at) = self.fitting(&loadable).first().filter(|_| own) else {
+        let Some(&at) = self.fitting(&loadable).first() else {
             return false;
         };
 

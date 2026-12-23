@@ -67,7 +67,6 @@ impl<M: Clone> Context<M> {
 
             if self.find_table(name).is_none() && self.is_beside(name) {
                 let to = NewName::Name(to.name.clone());
-
                 let kind = Kind::Object(ObjectKind::View);
 
                 self.rename_relation(by, from.table(), kind, &to, Missing::Refuse)?;
