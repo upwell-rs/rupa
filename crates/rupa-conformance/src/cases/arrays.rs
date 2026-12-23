@@ -195,22 +195,25 @@ pub async fn case_a_composite_holds_arrays_and_a_set<E: Executor>(e: &E) {
 
     seed_rows(e, &rows).await;
 
-    let read = select::<Badged>()
-        .order_by(Badged::ID.asc())
-        .all()
-        .execute(e)
-        .await
-        .expect("a composite reads its arrays and its set");
-    let matching = select::<Badged>()
-        .filter(Badged::BADGE.eq(wanted))
-        .order_by(Badged::ID.asc())
-        .column(Badged::ID)
-        .execute(e)
-        .await
-        .expect("a composite binds its arrays and its set");
-
-    assert_eq!(read, rows);
-    assert_eq!(matching, [1]);
+    assert_eq!(
+        select::<Badged>()
+            .order_by(Badged::ID.asc())
+            .all()
+            .execute(e)
+            .await
+            .expect("a composite reads its arrays and its set"),
+        rows
+    );
+    assert_eq!(
+        select::<Badged>()
+            .filter(Badged::BADGE.eq(wanted))
+            .order_by(Badged::ID.asc())
+            .column(Badged::ID)
+            .execute(e)
+            .await
+            .expect("a composite binds its arrays and its set"),
+        [1]
+    );
 }
 
 /// An array is a field of a read model, a filter struct, an insert and an
