@@ -1,6 +1,6 @@
 //! A whole schema and the types it declares.
 
-use super::{DatabaseColumn, DatabaseTable};
+use super::{DatabaseColumn, DatabaseObject, DatabaseTable};
 use crate::Engine;
 
 /// What a database holds, apart from its rows.
@@ -18,6 +18,9 @@ pub struct DatabaseSchema {
     pub types: Vec<DatabaseType>,
     /// The tables, ordered by schema and name.
     pub tables: Vec<DatabaseTable>,
+    /// Whatever else has a name, such as views, functions and triggers, in
+    /// the order of [`DatabaseObject`].
+    pub objects: Vec<DatabaseObject>,
 }
 
 impl DatabaseSchema {
@@ -27,6 +30,7 @@ impl DatabaseSchema {
             engine,
             types: Vec::new(),
             tables: Vec::new(),
+            objects: Vec::new(),
         }
     }
 }

@@ -27,7 +27,7 @@ pub fn expected(dialect: DialectId) -> &'static str {
     }
 }
 
-/// Every value of `schema`, a line for each column, key and index.
+/// Every value of `schema`, a line for each column, key, index and object.
 pub fn describe(schema: &DatabaseSchema) -> String {
     let mut out = String::new();
 
@@ -43,6 +43,10 @@ fn write_schema(out: &mut String, schema: &DatabaseSchema) -> fmt::Result {
 
     for table in &schema.tables {
         write_table(out, table)?;
+    }
+
+    for object in &schema.objects {
+        writeln!(out, "{object}")?;
     }
 
     Ok(())

@@ -69,3 +69,18 @@ table rupa_other.visits
   primary []
   foreign Some("visits_part") ["part"] -> parts ["id"] delete SetDefault update SetNull
   foreign Some("visits_person") ["visitor_org", "visitor"] -> people ["org", "id"] delete Cascade update Restrict
+schema `rupa_other`
+function `touch()`
+function `rupa_other.pick(character, rupa_other.level, bit varying)`
+function `rupa_other.pick(numeric, mood, text[])`
+procedure `clean(timestamp with time zone)`
+aggregate `joined(text)`
+sequence `numbers`
+view `people_names`
+view `rupa_other.visitors`
+materialized view `totals`
+trigger `touched` on table `parts`
+trigger `touched` on table `people`
+trigger `touched` on table `rupa_other.visits`
+extension `file_fdw`
+extension `pg_trgm`

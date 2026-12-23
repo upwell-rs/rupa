@@ -49,6 +49,7 @@ pub(crate) struct Rows {
     pub(crate) columns: Vec<ColumnRow>,
     pub(crate) keys: Vec<KeyRow>,
     pub(crate) indexes: Vec<IndexRow>,
+    pub(crate) objects: Vec<ObjectRow>,
 }
 
 row! {
@@ -147,5 +148,20 @@ row! {
         predicate: Option<String>,
         /// The whole statement, where the catalog has no parts of it.
         definition: Option<String>,
+    }
+}
+
+row! {
+    /// Something with a name that is neither a table nor a type, once for
+    /// each argument it takes, in order.
+    ObjectRow {
+        /// The name of its [`ObjectKind`](crate::ObjectKind).
+        kind: String,
+        schema: Option<String>,
+        name: String,
+        /// Tells two apart that have one name.
+        id: i64,
+        argument: Option<String>,
+        table: Option<String>,
     }
 }

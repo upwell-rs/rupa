@@ -188,3 +188,56 @@ fn unreadable_sqlite_definitions_are_refused() {
         ReadError::Unexpected { object, .. } if object == "notes_title"
     ));
 }
+
+fn object_row(kind: &str, name: &str, id: i64, argument: Option<&str>) -> ObjectRow {
+    ObjectRow {
+        kind: kind.to_owned(),
+        schema: None,
+        name: name.to_owned(),
+        id,
+        argument: argument.map(str::to_owned),
+        table: None,
+    }
+}
+
+#[test]
+fn a_routine_takes_the_arguments_of_all_its_rows() {
+    let rows = Rows {
+        objects: vec![
+            object_row("view", "totals", 1, None),
+            object_row("function", "sum", 3, Some("text")),
+            object_row("function", "sum", 3, Some("text")),
+            object_row("function", "sum", 2, None),
+            object_row("function", "sum", 4, Some("integer")),
+        ],
+        ..Rows::default()
+    };
+    let schema = assemble::<Infallible>(Engine::Postgres, rows).expect("the rows assemble");
+    let objects: Vec<_> = schema.objects.iter().map(ToString::to_string).collect();
+
+    assert_eq!(
+        objects,
+        [
+            "function `sum()`",
+            "function `sum(integer)`",
+            "function `sum(text, text)`",
+            "view `totals`"
+        ]
+    );
+}
+
+#[test]
+fn an_object_of_an_unknown_kind_is_refused() {
+    let error = refused(
+        Engine::Postgres,
+        Rows {
+            objects: vec![object_row("rule", "totals", 1, None)],
+            ..Rows::default()
+        },
+    );
+
+    assert!(
+        matches!(&error, ReadError::Unexpected { object, found } if object == "totals" && found == "rule"),
+        "{error:?}"
+    );
+}

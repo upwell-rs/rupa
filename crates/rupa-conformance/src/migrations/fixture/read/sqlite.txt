@@ -37,3 +37,6 @@ table visits
   foreign None ["visitor"] -> people ["id"] delete Cascade update Restrict
   foreign None ["lost"] -> missing [] delete NoAction update NoAction
   foreign None ["team_org", "team_code"] -> teams ["org", "code"] delete SetNull update SetDefault
+view `people_names`
+trigger `renamed` on table `people_names`
+trigger `touched` on table `people`

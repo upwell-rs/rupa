@@ -1,14 +1,14 @@
 //! Builds a schema from the rows of an engine's catalog.
 
-use super::rows::{ColumnRow, IndexRow, KeyRow, LabelRow, TableRow, TypeRow};
+use super::rows::{ColumnRow, IndexRow, KeyRow, LabelRow, ObjectRow, TableRow, TypeRow};
 use super::{ReadError, Rows, sqlite};
 use crate::database::separate_uniques;
 use crate::database::sqlite::resolve_references;
 use crate::database::types::column_type;
 use crate::{
     DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
-    DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind,
-    DatabaseUnique, Engine, Supplied,
+    DatabaseObject, DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType,
+    DatabaseTypeKind, DatabaseUnique, Engine, ObjectKind, Supplied,
 };
 
 #[cfg(test)]
@@ -66,6 +66,8 @@ pub(crate) fn assemble<E: std::error::Error>(
         index(&mut schema.tables, row)?;
     }
 
+    schema.objects = objects(engine, rows.objects)?;
+
     match engine {
         Engine::Postgres => {}
         Engine::MySql => separate_uniques(&mut schema.tables),
@@ -115,6 +117,43 @@ fn owner_kind<'t, E: std::error::Error>(
 
 fn unexpected<E: std::error::Error>(object: String, found: String) -> ReadError<E> {
     ReadError::Unexpected { object, found }
+}
+
+/// The objects of `rows`, of which those of one object follow each other.
+fn objects<E: std::error::Error>(
+    engine: Engine,
+    rows: Vec<ObjectRow>,
+) -> Result<Vec<DatabaseObject>, ReadError<E>> {
+    let mut objects: Vec<DatabaseObject> = Vec::new();
+    let mut last = None;
+
+    for row in rows {
+        let Some(kind) = ObjectKind::named(&row.kind) else {
+            return Err(unexpected(row.name, row.kind));
+        };
+        let own = (kind, row.id, row.name);
+
+        if last.as_ref() != Some(&own) {
+            objects.push(DatabaseObject {
+                schema: row.schema,
+                arguments: (engine == Engine::Postgres && kind.is_routine()).then(Vec::new),
+                table: row.table,
+                ..DatabaseObject::new(kind, own.2.as_str())
+            });
+        }
+
+        if let Some(object) = objects.last_mut()
+            && let Some(arguments) = &mut object.arguments
+        {
+            arguments.extend(row.argument);
+        }
+
+        last = Some(own);
+    }
+
+    objects.sort_unstable();
+
+    Ok(objects)
 }
 
 fn table(row: TableRow) -> DatabaseTable {

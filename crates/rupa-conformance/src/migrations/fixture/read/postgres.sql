@@ -75,3 +75,20 @@ CREATE FOREIGN TABLE ledger (entry integer NOT NULL, note text DEFAULT 'none')
 COMMENT ON FOREIGN TABLE ledger IS 'Kept in a file';
 CREATE FOREIGN TABLE owned_ledger (entry integer) SERVER files OPTIONS (filename '/dev/null');
 ALTER EXTENSION file_fdw ADD FOREIGN TABLE owned_ledger;
+CREATE VIEW owned_view AS SELECT 1 AS one;
+ALTER EXTENSION pg_trgm ADD VIEW owned_view;
+CREATE VIEW rupa_other.visitors AS SELECT visitor FROM rupa_other.visits;
+CREATE MATERIALIZED VIEW totals AS SELECT sum(amount) AS total FROM people;
+CREATE SEQUENCE numbers;
+CREATE SEQUENCE rupa_other.owned_numbers OWNED BY rupa_other.visits.visitor;
+CREATE FUNCTION touch() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+CREATE FUNCTION rupa_other.pick(first numeric(10, 2), INOUT feeling mood, OUT extra text, VARIADIC more text[])
+    LANGUAGE sql AS 'SELECT $2, $4[1]';
+CREATE FUNCTION rupa_other.pick(char(3), rupa_other.level, bit varying) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION owned_function() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+ALTER EXTENSION pg_trgm ADD FUNCTION owned_function();
+CREATE PROCEDURE clean(older timestamptz) LANGUAGE sql AS 'SELECT 1';
+CREATE AGGREGATE joined(text) (SFUNC = textcat, STYPE = text, INITCOND = '');
+CREATE TRIGGER touched BEFORE UPDATE ON people FOR EACH ROW EXECUTE FUNCTION touch();
+CREATE TRIGGER touched BEFORE UPDATE ON parts FOR EACH ROW EXECUTE FUNCTION touch();
+CREATE TRIGGER touched BEFORE UPDATE ON rupa_other.visits FOR EACH ROW EXECUTE FUNCTION touch();
