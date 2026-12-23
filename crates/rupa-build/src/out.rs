@@ -40,22 +40,32 @@ pub(crate) fn report(generate: impl FnOnce() -> Result<(), Error>) -> Result<(),
     let result = generate();
 
     if let Err(error) = &result {
-        for directive in directives(&error.to_string()) {
-            println!("{directive}");
-        }
+        print("error", &error.to_string());
     }
 
     result
 }
 
-/// `message` as `cargo::error` directives, one per line. Cargo reads build
+/// Reports `message` as a warning of the build.
+#[cfg(feature = "schema")]
+pub(crate) fn warn(message: &str) {
+    print("warning", message);
+}
+
+fn print(kind: &str, message: &str) {
+    for directive in directives(kind, message) {
+        println!("{directive}");
+    }
+}
+
+/// `message` as `cargo::<kind>` directives, one per line. Cargo reads build
 /// script output line by line, so a line break in a message, which can hold
 /// database text, would otherwise start a directive of its own.
-fn directives(message: &str) -> impl Iterator<Item = String> {
+fn directives<'m>(kind: &'m str, message: &'m str) -> impl Iterator<Item = String> + 'm {
     message
         .split("\r\n")
         .flat_map(|line| line.split(['\n', '\r']))
-        .map(|line| format!("cargo::error={line}"))
+        .map(move |line| format!("cargo::{kind}={line}"))
 }
 
 #[cfg(test)]

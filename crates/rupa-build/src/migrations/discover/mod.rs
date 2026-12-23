@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rupa_migrate::{Policy, Version, VersionScheme};
+use rupa_migrate::{Policy, SchemaEffect, Version, VersionScheme};
 
 mod name;
 
@@ -25,6 +25,7 @@ pub(super) struct Artifact {
     pub(super) description: String,
     pub(super) documented: bool,
     pub(super) policy: Policy,
+    pub(super) schema: SchemaEffect,
     /// Whether it is a snapshot rather than an incremental.
     pub(super) snapshot: bool,
     pub(super) body: Body,
@@ -34,8 +35,17 @@ pub(super) struct Artifact {
 #[derive(Debug)]
 pub(super) enum Body {
     /// A planned script; its inputs are the executed SQL and, when a
-    /// `.down.sql` file pairs with it, the down script.
-    Sql { up: Input, down: Option<Input> },
+    /// `.down.sql` file pairs with it, the down script. `first_line` is the
+    /// line of the file the executed SQL starts on, after its header.
+    Sql {
+        up: Input,
+        down: Option<Input>,
+        #[cfg_attr(
+            not(feature = "schema"),
+            expect(dead_code, reason = "only schema generation reads the SQL")
+        )]
+        first_line: u32,
+    },
     /// A compiled module rooted at `module`, whose code is never hashed: a
     /// planned migration is identified by its plan and a scripted one by its
     /// metadata. `source` is the root's logical path, shown in reports.
@@ -184,8 +194,16 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
             let source = read(path)?;
             let split = header::split(&source, SQL_MARKER);
             let up = Input::new(file_name.to_owned(), split.body, path)?;
+            let first_line = first_line(&source, split.body);
 
-            (split.header(path)?, Body::Sql { up, down: None })
+            (
+                split.header(path)?,
+                Body::Sql {
+                    up,
+                    down: None,
+                    first_line,
+                },
+            )
         }
         Entry::RustFile(_) | Entry::RustDir(_) if kind.planned => {
             planned_body(&root, path, file_name)?
@@ -208,16 +226,26 @@ fn load(path: &Path, version: Version, name: String, entry: Entry) -> Result<Art
     };
     let documented = header.description.is_some();
     let description = header.description.unwrap_or_else(|| name.replace('_', " "));
+    let frontmatter = header.frontmatter.unwrap_or_default();
 
     Ok(Artifact {
         version,
         name,
         description,
         documented,
-        policy: header.frontmatter.unwrap_or_default().policy,
+        policy: frontmatter.policy,
+        schema: frontmatter.schema,
         snapshot,
         body,
     })
+}
+
+/// The line of `source` that `body`, its end, starts on.
+fn first_line(source: &str, body: &str) -> u32 {
+    let header = &source[..source.len() - body.len()];
+    let lines = header.bytes().filter(|&byte| byte == b'\n').count();
+
+    u32::try_from(lines).map_or(u32::MAX, |lines| lines.saturating_add(1))
 }
 
 /// The input of a `.down.sql` file: its body after any comment header,

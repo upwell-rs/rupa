@@ -1,184 +1,16 @@
-//! The enums of a schema: one per PostgreSQL enum type, and one per MySQL
-//! `ENUM` or `SET` column unless options share one between columns.
+//! The enum made of the types and columns given it.
 
 use std::borrow::Cow;
 
-use rupa_migrate::{DatabaseColumnType, DatabaseSchema, DatabaseType, DatabaseTypeKind, Engine};
-
-use super::kept::Kept;
-use super::model::{EnumItem, EnumKind, Storage};
-use super::overrides::Overrides;
-use super::resolve::type_key;
-use super::text::Site;
-use super::{EnumOptions, Named, SchemaError, SchemaOptions, casing, derives, names, text};
-
-/// A type or column an enum can be made for: how options name it, its
-/// labels, and whether it is a `SET`.
-struct Candidate<'a> {
-    key: Cow<'a, str>,
-    labels: &'a [String],
-    set: bool,
-    ty: Option<&'a DatabaseType>,
-    /// A MySQL column whose Rust type the options set, which gets no enum.
-    overridden: bool,
-}
-
-/// The enums of `schema`, in the order of the types and columns they are
-/// for, each with the MySQL columns given it.
-pub(super) fn resolve<'a>(
-    schema: &'a DatabaseSchema,
-    options: &'a SchemaOptions,
-    kept: &Kept<'a>,
-    overrides: &Overrides<'_>,
-) -> Result<Vec<EnumItem<'a>>, SchemaError> {
-    let candidates = candidates(schema, kept, overrides);
-    let mut claimed: Vec<Option<usize>> = vec![None; candidates.len()];
-    let mut groups: Vec<(&str, Option<&EnumOptions>, Vec<usize>)> = Vec::new();
-
-    for (name, enum_options) in &options.enumerations {
-        let members = members(schema, kept, &candidates, name, enum_options)?;
-
-        for &member in &members {
-            if let Some(first) = claimed[member] {
-                return Err(SchemaError::SharedTwice {
-                    of: candidates[member].key.to_string(),
-                    first: groups[first].0.to_owned(),
-                    second: name.clone(),
-                });
-            }
-
-            claimed[member] = Some(groups.len());
-        }
-
-        groups.push((name, Some(enum_options), members));
-    }
-
-    for (index, candidate) in candidates.iter().enumerate() {
-        if claimed[index].is_none() && !candidate.overridden {
-            groups.push((candidate.key.as_ref(), None, vec![index]));
-        }
-    }
-
-    groups.sort_by_key(|(_, _, members)| members.iter().min().copied());
-    groups
-        .into_iter()
-        .map(|(name, enum_options, members)| {
-            let parts: Vec<&Candidate<'a>> = members.iter().map(|&m| &candidates[m]).collect();
-
-            item(name, enum_options, &parts)
-        })
-        .collect()
-}
-
-/// The PostgreSQL enum types of `schema`, then the MySQL `ENUM` and `SET`
-/// columns of the tables and columns `kept`, marked if `overrides` give
-/// them another type.
-fn candidates<'a>(
-    schema: &'a DatabaseSchema,
-    kept: &Kept<'a>,
-    overrides: &Overrides<'_>,
-) -> Vec<Candidate<'a>> {
-    let types = schema.types.iter().filter_map(|ty| match &ty.kind {
-        DatabaseTypeKind::Enum(labels) => Some(Candidate {
-            key: type_key(ty),
-            labels,
-            set: false,
-            ty: Some(ty),
-            overridden: false,
-        }),
-        _ => None,
-    });
-    let columns = kept.columns().filter_map(|kept| {
-        let (labels, set) = match &kept.column.ty {
-            DatabaseColumnType::Enum(labels) => (labels, false),
-            DatabaseColumnType::Set(labels) => (labels, true),
-            _ => return None,
-        };
-
-        Some(Candidate {
-            key: Cow::Owned(format!("{}.{}", kept.label, kept.column.name)),
-            labels,
-            set,
-            ty: None,
-            overridden: overrides.of(kept.given, &kept.column.declared).is_some(),
-        })
-    });
-
-    types.chain(columns).collect()
-}
-
-/// The candidates the options of the enum `name` give it, once they are
-/// found to name only enums, one type on PostgreSQL, and no column whose
-/// type the options set.
-fn members(
-    schema: &DatabaseSchema,
-    kept: &Kept<'_>,
-    candidates: &[Candidate<'_>],
-    name: &str,
-    options: &EnumOptions,
-) -> Result<Vec<usize>, SchemaError> {
-    let mut members: Vec<usize> = Vec::new();
-
-    if options.of.is_empty() {
-        return Err(SchemaError::NoColumns(name.to_owned()));
-    }
-
-    for of in &options.of {
-        match candidates
-            .iter()
-            .position(|candidate| candidate.key == of.as_str())
-        {
-            Some(member) if candidates[member].overridden => {
-                return Err(SchemaError::OverriddenColumn {
-                    enumeration: name.to_owned(),
-                    of: of.clone(),
-                });
-            }
-            Some(member) if !members.contains(&member) => members.push(member),
-            Some(_) => {}
-            None => return Err(missing(schema, kept, name, of)),
-        }
-    }
-
-    if schema.engine == Engine::Postgres
-        && let [first, second, ..] = members.as_slice()
-    {
-        return Err(SchemaError::SeveralTypes {
-            enumeration: name.to_owned(),
-            first: candidates[*first].key.to_string(),
-            second: candidates[*second].key.to_string(),
-        });
-    }
-
-    Ok(members)
-}
-
-/// Why `of`, given the enum `name`, is no enum the schema has.
-fn missing(schema: &DatabaseSchema, kept: &Kept<'_>, name: &str, of: &str) -> SchemaError {
-    let not_an_enum = || SchemaError::NotAnEnum {
-        enumeration: name.to_owned(),
-        of: of.to_owned(),
-    };
-
-    if schema.engine == Engine::Postgres {
-        return match schema.types.iter().any(|ty| type_key(ty) == of) {
-            true => not_an_enum(),
-            false => SchemaError::UnknownType(of.to_owned()),
-        };
-    }
-
-    let Some((table, column)) = of.rsplit_once('.') else {
-        return SchemaError::UnknownTable(of.to_owned());
-    };
-
-    kept.check_column(table, column)
-        .err()
-        .unwrap_or_else(not_an_enum)
-}
+use super::super::declared::DeclaredType;
+use super::super::model::{EnumItem, EnumKind, Storage};
+use super::super::text::Site;
+use super::super::{EnumOptions, Named, SchemaError, casing, derives, names, text};
+use super::candidates::Candidate;
 
 /// The enum `name` of the candidates `parts`, generated with `options` or
 /// the application's, once their labels are found to agree.
-fn item<'a>(
+pub(super) fn item<'a>(
     name: &str,
     options: Option<&EnumOptions>,
     parts: &[&Candidate<'a>],
@@ -188,6 +20,8 @@ fn item<'a>(
     let defaulted = options.of.is_empty();
     let first = parts[0];
     let storage = storage(name, options, parts)?;
+    let declared = parts.iter().find_map(|part| part.declared);
+    let bits = bits(declared, first.labels);
     let kind = match options.existing {
         true => EnumKind::Existing,
         false => EnumKind::Generated,
@@ -218,13 +52,15 @@ fn item<'a>(
         name: rust,
         kind,
         ty: first.ty,
+        declared: declared.map(|declared| declared.key.as_str()),
         columns: parts
             .iter()
-            .filter(|part| part.ty.is_none())
+            .filter(|part| part.column)
             .map(|part| part.key.to_string())
             .collect(),
         labels: first.labels,
         variants,
+        bits,
         casing,
         storage,
         derives,
@@ -284,9 +120,10 @@ fn existing(name: &str, options: &EnumOptions, site: Site<'_>) -> Result<String,
 /// The name of the enum of a type or column no options name: the type, or
 /// the table and column, in PascalCase.
 fn default_name(candidate: &Candidate<'_>) -> Result<String, SchemaError> {
-    let source: Cow<'_, str> = match candidate.ty {
-        Some(ty) => Cow::Borrowed(&ty.name),
-        None => Cow::Owned(candidate.key.replace('.', "_")),
+    let source: Cow<'_, str> = match (candidate.ty, candidate.declared) {
+        (Some(ty), _) => Cow::Borrowed(&ty.name),
+        (None, Some(declared)) => Cow::Borrowed(&declared.name),
+        (None, None) => Cow::Owned(candidate.key.replace('.', "_")),
     };
 
     names::type_name(&source).ok_or_else(|| SchemaError::NoName {
@@ -323,7 +160,10 @@ fn agree(
         });
     }
 
-    if storage == Storage::Bits && first.labels != part.labels {
+    let moved = first.labels != part.labels
+        || bits(first.declared, first.labels) != bits(part.declared, part.labels);
+
+    if storage == Storage::Bits && moved {
         return Err(SchemaError::LabelOrder {
             enumeration: name.to_owned(),
             first: first.key.to_string(),
@@ -371,4 +211,12 @@ fn variants(
     }
 
     Ok(variants)
+}
+
+/// The bit of each of `labels` in a set: the one `declared` gives it, or its
+/// position if `declared` doesn't know all of them.
+fn bits(declared: Option<&DeclaredType>, labels: &[String]) -> Vec<u32> {
+    declared
+        .and_then(|declared| labels.iter().map(|label| declared.bit(label)).collect())
+        .unwrap_or_else(|| (0..).take(labels.len()).collect())
 }

@@ -11,9 +11,10 @@ categories = ["database", "development-tools::build-utils"]
 description = "Build-script helpers that generate RUPA code from project layouts"
 
 [features]
-# Rust types for a database schema (`Migrations::from_database`,
-# `SchemaOptions`), for `rupa::include_schema!`.
-schema = []
+# Rust types for a database schema (`Migrations::schema`,
+# `Migrations::from_catalog`, `Migrations::from_database`, `SchemaOptions`),
+# for `rupa::include_schema!`.
+schema = ["rupa-migrate/schema"]
 
 [dependencies]
 rupa-migrate.workspace = true

@@ -5,6 +5,8 @@ mod header;
 mod isolation;
 mod kind;
 mod render;
+#[cfg(feature = "schema")]
+mod types;
 
 use std::path::{Path, PathBuf};
 
@@ -46,7 +48,9 @@ const GENERATED_DIR: &str = "rupa-migrations";
 /// whose other files are its private helpers. Leading `--` (SQL) or `//!` (Rust)
 /// lines are the description and are excluded from the checksum; from the first
 /// line starting with `rupa:`, they are YAML frontmatter instead, such as
-/// `rupa: { policy: nontransactional }`. A `<version>_<snake_name>.down.sql`
+/// `rupa: { policy: nontransactional }` or, for a migration that generating a
+/// schema should skip, `rupa: { schema: none }`, which is not part of the
+/// checksum. A `<version>_<snake_name>.down.sql`
 /// file, or a `<version>_<snake_name>.sql` file in `down/`, is the down
 /// script of the SQL migration with the same version and name. A
 /// `<version>_<snake_name>.snapshot.sql` or `.snapshot.rs` file, or any
@@ -68,6 +72,8 @@ pub struct Migrations {
     stream: String,
     dir: PathBuf,
     scheme: VersionScheme,
+    #[cfg(feature = "schema")]
+    options: Option<crate::SchemaOptions>,
 }
 
 impl Migrations {
@@ -77,6 +83,8 @@ impl Migrations {
             stream: stream.into(),
             dir: PathBuf::from(DEFAULT_DIR),
             scheme: VersionScheme::Numbered,
+            #[cfg(feature = "schema")]
+            options: None,
         }
     }
 
@@ -110,17 +118,23 @@ impl Migrations {
 
         println!("cargo::rerun-if-changed={}", dir.display());
 
-        let source = self.generate(&dir)?;
+        let artifacts = self.discover(&dir)?;
+        let source = render::catalog(&self.stream, self.scheme, &artifacts)?;
 
-        out::write(GENERATED_DIR, &self.stream, &source)
+        out::write(GENERATED_DIR, &self.stream, &source)?;
+
+        #[cfg(feature = "schema")]
+        if let Some(options) = &self.options {
+            types::write(&self.stream, &dir, &artifacts, options)?;
+        }
+
+        Ok(())
     }
 
-    fn generate(&self, dir: &Path) -> Result<String, Error> {
+    fn discover(&self, dir: &Path) -> Result<Vec<discover::Artifact>, Error> {
         out::check_stream(&self.stream)?;
 
-        let artifacts = discover::discover(dir, self.scheme)?;
-
-        render::catalog(&self.stream, self.scheme, &artifacts)
+        discover::discover(dir, self.scheme)
     }
 }
 

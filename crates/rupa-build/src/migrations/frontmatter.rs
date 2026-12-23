@@ -1,4 +1,4 @@
-use rupa_migrate::Policy;
+use rupa_migrate::{Policy, SchemaEffect};
 use serde::Deserialize;
 
 /// Settings a migration's `rupa:` frontmatter declares.
@@ -10,6 +10,9 @@ use serde::Deserialize;
 pub(super) struct Frontmatter {
     /// `transactional` (the default) or `nontransactional`.
     pub(super) policy: Policy,
+    /// `analyzed` (the default) or `none`, for a migration that generating a
+    /// schema skips.
+    pub(super) schema: SchemaEffect,
 }
 
 /// The YAML document a header's frontmatter forms, rooted at its `rupa:` key.

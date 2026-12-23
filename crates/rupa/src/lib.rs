@@ -153,7 +153,9 @@ macro_rules! verify {
 }
 
 /// Includes the types `rupa-build` generated for a schema in the build
-/// script (`Migrations::from_database(stream, schema).compile()`): one
+/// script, from the migrations (`Migrations::schema`,
+/// `Migrations::from_catalog`) or from a migrated database
+/// (`Migrations::from_database`): one
 /// `#[derive(Entity)]` struct per table, or a `table!` marker for a table
 /// without a primary key of one to four columns.
 ///
