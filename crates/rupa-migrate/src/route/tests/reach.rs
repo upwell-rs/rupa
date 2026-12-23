@@ -76,7 +76,7 @@ pub(super) fn warned<M>(
         .expect("the migration");
 
     route
-        .execution(entry.version, entry.plan.as_ref(), dialect)
+        .execution(entry.version, entry.plan.as_ref(), 0, dialect)
         .expect("the plans render")
         .1
 }

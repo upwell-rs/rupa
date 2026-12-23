@@ -28,13 +28,20 @@ macro_rules! recovery {
             check_header(io, &journal, stream, scheme) $($await)*?;
             reconcile(io, &journal) $($await)*?;
 
+            let unfinished = unfinished_in(io, &journal) $($await)*?;
             let rows = query(io, &sql::attempt(&journal), &[Value::I64(attempt)], &ATTEMPT_COLUMNS) $($await)*?;
-            let (resolved, covers) = resolve(attempt, recovery.action, rows, entries, super::DIALECT)?;
-            let count = execute(io, &sql::finish(&journal), &finish(attempt, resolved, Some(recovery))) $($await)*?;
+            let (resolved, covers) =
+                resolve(attempt, recovery.action, rows, entries, unfinished.as_ref(), super::DIALECT)?;
+            let resolution = finish(attempt, resolved, Some(recovery));
+            let mut count = execute(io, &sql::finish(&journal), &resolution) $($await)*?;
+
+            if count == 0 {
+                count = execute(io, &sql::settle(&journal), &resolution) $($await)*?;
+            }
 
             if count != 1 {
                 return Err(Error::History(
-                    "attempt resolution did not match a running attempt".into(),
+                    "attempt resolution did not match an unresolved attempt".into(),
                 ));
             }
 

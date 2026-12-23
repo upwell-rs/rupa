@@ -187,6 +187,7 @@ fn only_a_journal_that_was_never_initialized_may_start_from_a_snapshot() {
             coverage: None,
             initialized,
             attempts: Vec::new(),
+            unfinished: None,
         })
     };
     let steps_for = |initialized| {

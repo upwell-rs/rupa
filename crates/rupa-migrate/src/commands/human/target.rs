@@ -3,7 +3,7 @@
 use super::{line, short};
 use crate::{
     Attempt, Blocker, CatalogEntry, Classification, Coverage, CoverageSource, Direction, Exclusion,
-    Execution, HistoryEntry, MigrationKind, Reversal, Status,
+    Execution, HistoryEntry, MigrationKind, Reversal, Status, Unfinished,
 };
 
 pub(super) fn status(out: &mut String, status: &Status<'_>) {
@@ -50,6 +50,10 @@ pub(super) fn status(out: &mut String, status: &Status<'_>) {
         }
     }
 
+    if let Some(left) = &status.unfinished {
+        unfinished(out, left, status.unfinished_parts());
+    }
+
     if status.pending.is_empty() {
         line(out, 1, format_args!("pending: none"));
     } else {
@@ -61,6 +65,26 @@ pub(super) fn status(out: &mut String, status: &Status<'_>) {
     }
 
     blockers(out, &status.blockers);
+}
+
+/// Says how far the migration of `left` got, of `total` parts if its plan is
+/// known.
+pub(super) fn unfinished(out: &mut String, left: &Unfinished, total: Option<usize>) {
+    let committed = match total {
+        Some(total) => format!("{} of {total} parts", left.parts),
+        None => format!("{} parts", left.parts),
+    };
+
+    line(
+        out,
+        1,
+        format_args!(
+            "unfinished: {} ({}), attempt {}, {committed} committed; the next apply continues it",
+            left.version,
+            short(&left.checksum),
+            left.attempt
+        ),
+    );
 }
 
 fn history(out: &mut String, entry: &HistoryEntry) {
@@ -143,11 +167,50 @@ fn entry(entry: &CatalogEntry) -> String {
     )
 }
 
-pub(super) fn steps<'a>(
-    out: &mut String,
-    label: &str,
-    steps: impl Iterator<Item = (Option<u64>, &'a CatalogEntry, &'a Execution)>,
-) {
+/// A body a plan would run, and how its transactions split its scripts.
+pub(super) struct Body<'a> {
+    /// The rank of the installation it undoes, for a revert.
+    pub(super) rank: Option<u64>,
+    pub(super) entry: &'a CatalogEntry,
+    pub(super) execution: &'a Execution,
+    /// The parts that are committed already.
+    pub(super) committed: usize,
+    /// The number of scripts in each transaction, or empty for a single one.
+    pub(super) transactions: &'a [usize],
+}
+
+impl Body<'_> {
+    /// Its scripts, each transaction's under a heading if there are several.
+    fn scripts(&self, out: &mut String, scripts: &[String]) {
+        let mut rest = scripts;
+
+        for (index, count) in self.transactions.iter().enumerate() {
+            let (transaction, after) = rest.split_at((*count).min(rest.len()));
+
+            line(
+                out,
+                3,
+                format_args!(
+                    "transaction {} of {}:",
+                    self.committed + index + 1,
+                    self.entry.parts()
+                ),
+            );
+            texts(out, 4, transaction);
+            rest = after;
+        }
+
+        texts(out, 3, rest);
+    }
+}
+
+fn texts(out: &mut String, depth: usize, scripts: &[String]) {
+    for text in scripts.iter().flat_map(|script| script.trim().lines()) {
+        line(out, depth, format_args!("{text}"));
+    }
+}
+
+pub(super) fn steps<'a>(out: &mut String, label: &str, steps: impl Iterator<Item = Body<'a>>) {
     let mut steps = steps.peekable();
 
     if steps.peek().is_none() {
@@ -158,12 +221,15 @@ pub(super) fn steps<'a>(
 
     line(out, 1, format_args!("{label}:"));
 
-    for (rank, entry, execution) in steps {
-        let rank = rank.map(|rank| format!("#{rank} ")).unwrap_or_default();
+    for body in steps {
+        let rank = body
+            .rank
+            .map(|rank| format!("#{rank} "))
+            .unwrap_or_default();
 
-        line(out, 2, format_args!("{rank}{}", self::entry(entry)));
+        line(out, 2, format_args!("{rank}{}", self::entry(body.entry)));
 
-        if matches!(execution, Execution::Partial(_)) {
+        if matches!(body.execution, Execution::Partial(_)) {
             line(
                 out,
                 3,
@@ -171,14 +237,8 @@ pub(super) fn steps<'a>(
             );
         }
 
-        match execution {
-            Execution::Static(scripts) | Execution::Partial(scripts) => {
-                for script in scripts {
-                    for text in script.trim().lines() {
-                        line(out, 3, format_args!("{text}"));
-                    }
-                }
-            }
+        match body.execution {
+            Execution::Static(scripts) | Execution::Partial(scripts) => body.scripts(out, scripts),
             Execution::Opaque => line(out, 3, format_args!("(imperative Rust body)")),
         }
     }
@@ -214,6 +274,10 @@ pub(in crate::commands) fn describe(blocker: &Blocker) -> String {
         Blocker::Unresolved(attempt) => format!(
             "unresolved {}; its effects may persist: recover it",
             self::attempt(attempt)
+        ),
+        Blocker::Unfinished(left) => format!(
+            "{} is unfinished ({} parts committed): finish it with apply, or recover attempt {}",
+            left.version, left.parts, left.attempt
         ),
         Blocker::Missing { version, checksum } => format!(
             "{version} ({}) is recorded but missing from the catalog",

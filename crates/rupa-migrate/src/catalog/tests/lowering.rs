@@ -232,6 +232,7 @@ fn a_plan_renders_for_the_dialect_its_status_and_checksums_name() {
         .execution(
             catalog.entries[0].version,
             catalog.entries[0].plan.as_ref(),
+            0,
             DialectId::Postgres,
         )
         .expect("renderable on PostgreSQL");

@@ -3,24 +3,42 @@ use std::collections::BTreeSet;
 use rupa_core::dialect::DialectId;
 
 use super::Blocker;
-use crate::{Catalog, Checksum, Coverage, CoverageSource, HistoryEntry, Version};
+use crate::{Catalog, Checksum, Coverage, CoverageSource, HistoryEntry, Unfinished, Version};
+
+/// What a journal records of a target's migrations.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Recorded<'r> {
+    /// Installed history, in installation order.
+    pub(crate) history: &'r [HistoryEntry],
+    /// The coverage claim, if any.
+    pub(crate) coverage: Option<&'r Coverage>,
+    /// The migration only some parts of which are committed, if any.
+    pub(crate) unfinished: Option<&'r Unfinished>,
+}
 
 impl<M> Catalog<'_, M> {
     /// The installed and covered versions the catalog contains, adding a
-    /// blocker for every installed or covered version that is missing,
-    /// changed or recorded twice, for an executed snapshot that is missing
-    /// or changed, for every pending incremental at or below the coverage
-    /// boundary, and for every other pending one below the newest installed
-    /// or covered version. Recorded checksums are compared with the
-    /// catalog's checksums on `dialect`, the target's.
+    /// blocker for every installed or covered version that is missing, changed
+    /// or recorded twice, for an executed snapshot that is missing or changed,
+    /// for every pending incremental at or below the coverage boundary, and for
+    /// every other pending one below the newest installed or covered version.
+    /// An unfinished migration counts as the newest one for the others, and is
+    /// itself never late: it was let run before. If it is missing or changed,
+    /// that it is unfinished is a blocker too. Recorded checksums are compared
+    /// with the catalog's checksums on `dialect`, the target's.
     pub(crate) fn compare(
         &self,
-        history: &[HistoryEntry],
-        coverage: Option<&Coverage>,
+        recorded: &Recorded<'_>,
         dialect: DialectId,
         blockers: &mut Vec<Blocker>,
     ) -> BTreeSet<Version> {
+        let Recorded {
+            history,
+            coverage,
+            unfinished,
+        } = *recorded;
         let mut installed = BTreeSet::new();
+        let resumed = self.resumed(unfinished);
         let boundary = self.boundary(coverage);
         let mut newest = boundary;
 
@@ -50,10 +68,26 @@ impl<M> Catalog<'_, M> {
             ));
         }
 
+        if let Some(unfinished) = unfinished {
+            let known = blockers.len();
+
+            newest = newest.max(self.record(
+                &unfinished.version,
+                unfinished.checksum,
+                dialect,
+                &mut BTreeSet::new(),
+                blockers,
+            ));
+
+            if blockers.len() > known {
+                blockers.push(Blocker::Unfinished(unfinished.clone()));
+            }
+        }
+
         for entry in self.incrementals() {
             let below = |bound: Option<Version>| bound.is_some_and(|bound| entry.version < bound);
 
-            if installed.contains(&entry.version) {
+            if installed.contains(&entry.version) || resumed == Some(entry.version) {
                 continue;
             }
 
@@ -71,6 +105,30 @@ impl<M> Catalog<'_, M> {
         }
 
         installed
+    }
+
+    /// The version of the `unfinished` migration, parsed under the catalog's
+    /// scheme.
+    pub(super) fn resumed(&self, unfinished: Option<&Unfinished>) -> Option<Version> {
+        unfinished.and_then(|unfinished| self.scheme.parse(&unfinished.version).ok())
+    }
+
+    /// Whether a run goes on although its acquisition rolled back the
+    /// interrupted attempts `reconciled`: there are none, or the only one is
+    /// the `newest` forward attempt, and the journal tells which parts of
+    /// its migration are committed.
+    pub(crate) fn continues(&self, newest: Option<&Unfinished>, reconciled: &[i64]) -> bool {
+        let in_parts = |newest: &Unfinished| {
+            let version = self.resumed(Some(newest));
+
+            newest.is_partial()
+                || self
+                    .incrementals()
+                    .any(|entry| Some(entry.version) == version && entry.parts() > 1)
+        };
+
+        reconciled.is_empty()
+            || newest.is_some_and(|newest| reconciled == [newest.attempt] && in_parts(newest))
     }
 
     /// The coverage boundary, parsed under the catalog's scheme.

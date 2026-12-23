@@ -101,20 +101,45 @@ impl Route {
         }
     }
 
-    /// Ends the body that ran.
+    /// Ends the transaction or body that ran.
     pub(crate) fn end(&mut self) {
         if let Some(context) = &mut self.0 {
             context.end_migration();
         }
     }
 
+    /// Takes `part` of the plan of migration `version`, which an earlier run
+    /// committed on `dialect`, and returns what it did differently than
+    /// written.
+    pub(crate) fn skip(
+        &mut self,
+        version: Version,
+        part: &[Operation],
+        dialect: DialectId,
+    ) -> Result<Vec<Warning>, ValidationError> {
+        let mut warnings = Vec::new();
+
+        for operation in part {
+            match operation {
+                Operation::Schema(op) => warnings.extend(self.follow(version, op, dialect)),
+                _ => self.script(&render(operation, dialect)?),
+            }
+        }
+
+        self.end();
+
+        Ok(warnings)
+    }
+
     /// What the body of migration `version` sends: the operations of `plan`
-    /// on `dialect`, or opaque without one; and what they do differently
-    /// than written. The route then follows it.
+    /// on `dialect` without its first `committed` parts, or opaque without
+    /// one; and what they do differently than written. The route then
+    /// follows it.
     pub(crate) fn execution(
         &mut self,
         version: Version,
         plan: Option<&Plan>,
+        committed: usize,
         dialect: DialectId,
     ) -> Result<(Execution, Vec<Warning>), ValidationError> {
         let Some(plan) = plan else {
@@ -126,31 +151,39 @@ impl Route {
         let mut warnings = Vec::new();
         let mut partial = false;
 
-        for operation in plan.operations() {
-            let Operation::Schema(op) = operation else {
-                let sql = render(operation, dialect)?;
-
-                self.script(&sql);
-                scripts.push(sql);
+        for (index, part) in plan.parts().enumerate() {
+            if index < committed {
+                warnings.extend(self.skip(version, part, dialect)?);
 
                 continue;
-            };
-            let script = match self.sent(op, dialect)? {
-                Sent::Script(sql) => sql,
-                Sent::Columns(change) => {
-                    let sql = change.preview(dialect);
+            }
 
-                    partial |= dialect == DialectId::MySql && !sql.is_empty();
+            for operation in part {
+                let Operation::Schema(op) = operation else {
+                    let sql = render(operation, dialect)?;
 
-                    sql
-                }
-            };
+                    self.script(&sql);
+                    scripts.push(sql);
 
-            scripts.push(script);
-            warnings.extend(self.follow(version, op, dialect));
+                    continue;
+                };
+                let script = match self.sent(op, dialect)? {
+                    Sent::Script(sql) => sql,
+                    Sent::Columns(change) => {
+                        let sql = change.preview(dialect);
+
+                        partial |= dialect == DialectId::MySql && !sql.is_empty();
+
+                        sql
+                    }
+                };
+
+                scripts.push(script);
+                warnings.extend(self.follow(version, op, dialect));
+            }
+
+            self.end();
         }
-
-        self.end();
 
         let execution = if partial {
             Execution::Partial(scripts)

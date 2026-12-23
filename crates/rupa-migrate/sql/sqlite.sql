@@ -11,7 +11,8 @@
 --     applied              the body completed and the runner recorded it
 --     failed               the body failed and rolled back, or never started
 --     rolled_back          interrupted transactional attempt, found later
---                          under exclusion: it provably never committed
+--                          under exclusion: it provably never committed more
+--                          than its parts below
 --     recovered            an operator asserted its effects are complete
 --     abandoned            an operator asserted its effects were undone
 -- kind = 'down'            one reversal attempt per row, with the statuses of
@@ -25,6 +26,9 @@
 -- kind = 'covered'         one incremental a completed snapshot or an
 --                          adoption covers: its version and checksum, and
 --                          covered_by, the id of that snapshot or adoption
+--                          With status 'part', one part of a migration that
+--                          commits between operations: covered_by is the id
+--                          of the attempt whose transaction this row is of
 -- kind = 'claim_released'  an operator cleared a stale owner claim
 --
 -- owner holds the durable claim of the runner that owns the target, on the

@@ -63,7 +63,7 @@ pub(super) fn checksum(
         Policy::TransactionalRequired => "transactional-required",
         Policy::NonTransactional => "nontransactional",
     };
-    let empty = |plan: &Plan| plan.operations().is_empty();
+    let empty = |plan: &Plan| plan.parts().next().is_none();
 
     if plan.is_some_and(empty) || matches!(reversal, Reversal::Planned(down) if empty(down)) {
         return Err(ValidationError::EmptyPlan(metadata.version.into()));
@@ -160,6 +160,7 @@ fn hash_plan(
                 hash_field(hash, engine.as_str().as_bytes());
                 hash_field(hash, sql.as_bytes());
             }
+            Operation::Commit => hash_field(hash, b"commit"),
         }
     }
 

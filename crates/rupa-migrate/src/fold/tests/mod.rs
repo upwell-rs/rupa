@@ -3,6 +3,7 @@
 
 mod catalog;
 mod checked;
+mod commits;
 mod declared;
 mod enums;
 mod keys;

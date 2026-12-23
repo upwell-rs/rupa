@@ -171,6 +171,7 @@ pub(super) fn journal(
         history,
         coverage,
         attempts,
+        unfinished: None,
     })
 }
 

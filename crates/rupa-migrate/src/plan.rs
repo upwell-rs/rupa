@@ -189,6 +189,46 @@ impl Plan {
         })
     }
 
+    /// Ends the transaction the operations so far run in and starts the next,
+    /// such as between adding a value to a PostgreSQL enum and using it. Each
+    /// such part of the plan commits with its own row in the journal, so a
+    /// failed or interrupted migration keeps the parts that committed, and
+    /// the next apply continues with the first that didn't. Until it has
+    /// finished, nothing else runs and nothing is reverted.
+    ///
+    /// A later part must not need what only the session holds, such as a
+    /// temporary table of an earlier one: another session may run it.
+    ///
+    /// A part without operations is no part, so a commit at the start or the
+    /// end of the plan, or after another one, does nothing. Under
+    /// [`Policy::NonTransactional`](crate::Policy::NonTransactional), and so
+    /// on MySQL, no commit does anything. The checksum covers every commit as
+    /// it is written. A down plan or a snapshot with one is refused when the
+    /// catalog is built.
+    ///
+    /// ```
+    /// # use rupa_migrate::{Engine, Plan};
+    /// Plan::new()
+    ///     .native(Engine::Postgres, "ALTER TYPE order_status ADD VALUE 'paid'")
+    ///     .commit()
+    ///     .sql("UPDATE orders SET status = 'paid' WHERE paid_at IS NOT NULL");
+    /// ```
+    pub fn commit(self) -> Self {
+        self.then(Operation::Commit)
+    }
+
+    /// The operations of each transaction, in execution order. None is empty.
+    pub(crate) fn parts(&self) -> impl Iterator<Item = &[Operation]> {
+        self.operations
+            .split(|operation| *operation == Operation::Commit)
+            .filter(|part| !part.is_empty())
+    }
+
+    /// Whether a commit is among the operations.
+    pub(crate) fn commits(&self) -> bool {
+        self.operations.contains(&Operation::Commit)
+    }
+
     /// Appends a script for `engine` only. The plan knows nothing about it
     /// but its engine: validating or running the plan for another engine is
     /// refused before anything executes. Dialect modules build these, such

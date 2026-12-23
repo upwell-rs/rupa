@@ -35,10 +35,13 @@ impl<'a> Recovery<'a> {
 pub enum RecoveryAction {
     /// The effects of unresolved attempt `0` are complete: its artifact is
     /// recorded as installed with [`Provenance::Recovered`](crate::Provenance::Recovered).
-    /// The catalog must hold the checksum the attempt ran.
+    /// The catalog must hold the checksum the attempt ran. For a migration
+    /// only some parts of which are committed
+    /// ([`Unfinished`](crate::Unfinished)): the rest was done by hand.
     Completed(i64),
     /// The effects of unresolved attempt `0` were manually undone: the
-    /// attempt is abandoned, and only a new explicit apply runs its artifact.
+    /// attempt is abandoned, and only a new explicit apply runs its artifact,
+    /// from its first part.
     Restored(i64),
     /// The runner that left SQLite's durable owner claim has stopped: the
     /// claim is cleared. Unresolved attempts stay unresolved.

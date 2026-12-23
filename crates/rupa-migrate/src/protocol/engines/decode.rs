@@ -5,7 +5,7 @@ use rupa_core::Value;
 use super::{int, status, text};
 use crate::{
     Attempt, Checksum, Coverage, CoverageMember, CoverageSource, Direction, Error, HistoryEntry,
-    Journal, MigrationKind, Policy, Provenance, Records,
+    Journal, MigrationKind, Policy, Provenance, Records, Unfinished,
 };
 
 /// Decodes history rows.
@@ -114,6 +114,29 @@ pub fn decode_coverage<E: std::error::Error>(
     Ok(coverage)
 }
 
+/// Decodes the row of the newest unsettled forward attempt, if there is one.
+pub fn decode_unfinished<E: std::error::Error>(
+    rows: Vec<Vec<Value>>,
+) -> Result<Option<Unfinished>, Error<E>> {
+    let Some(row) = rows.into_iter().next() else {
+        return Ok(None);
+    };
+    let invalid = || Error::History("invalid unfinished migration row".into());
+    let [attempt, Value::Text(version), Value::Bytes(checksum), parts] =
+        <[Value; 4]>::try_from(row).map_err(|_| invalid())?
+    else {
+        return Err(invalid());
+    };
+    let parts = int(&parts).and_then(|parts| usize::try_from(parts).ok());
+
+    Ok(Some(Unfinished::new(
+        int(&attempt).ok_or_else(invalid)?,
+        version,
+        checksum_of(&checksum)?,
+        parts.ok_or_else(invalid)?,
+    )))
+}
+
 /// The rows a journal's records decode from.
 pub struct Rows {
     /// The stored stream.
@@ -128,6 +151,8 @@ pub struct Rows {
     pub initialized: Value,
     /// Running attempt rows.
     pub running: Vec<Vec<Value>>,
+    /// The row of the newest unsettled forward attempt.
+    pub unfinished: Vec<Vec<Value>>,
 }
 
 /// Decodes a journal's records.
@@ -143,6 +168,7 @@ pub fn records<E: std::error::Error>(rows: Rows) -> Result<Journal, Error<E>> {
         coverage: decode_coverage(rows.coverage)?,
         initialized: int(&rows.initialized).is_some_and(|count| count > 0),
         attempts: decode_attempts(rows.running)?,
+        unfinished: decode_unfinished(rows.unfinished)?,
     }))
 }
 
@@ -186,3 +212,6 @@ fn decode_attempts<E: std::error::Error>(rows: Vec<Vec<Value>>) -> Result<Vec<At
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

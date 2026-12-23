@@ -123,6 +123,7 @@ fn a_contradiction_the_check_let_through_loses_no_column() {
         .execution(
             version("9"),
             Some(&renamed("new", "open")),
+            0,
             DialectId::MySql,
         )
         .expect("the plans render");

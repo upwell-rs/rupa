@@ -132,8 +132,40 @@ pub const COVERAGE: &str = "
            member.version, member.checksum
     FROM main._rupa_migrations AS member
     JOIN main._rupa_migrations AS claim ON claim.id = member.covered_by
-    WHERE member.kind = 'covered'
+    WHERE member.kind = 'covered' AND member.status IS NULL
     ORDER BY member.id";
+
+/// The newest forward attempt, if it neither completed nor was settled, and
+/// how many parts of its migration are committed: those no completed or
+/// settled attempt followed. While any is, no other migration is attempted.
+pub const UNFINISHED: &str = "
+    SELECT attempt.id, attempt.version, attempt.checksum,
+           (SELECT count(*) FROM main._rupa_migrations AS part
+            WHERE part.kind = 'covered' AND part.status = 'part'
+              AND part.version = attempt.version
+              AND NOT EXISTS (
+                  SELECT 1 FROM main._rupa_migrations AS settled
+                  WHERE settled.kind = 'up' AND settled.version = part.version
+                    AND settled.id >= part.covered_by
+                    AND settled.status IN ('applied', 'recovered', 'abandoned')))
+    FROM main._rupa_migrations AS attempt
+    WHERE attempt.kind = 'up' AND attempt.status IN ('running', 'failed', 'rolled_back')
+      AND NOT EXISTS (
+          SELECT 1 FROM main._rupa_migrations AS later
+          WHERE later.kind = 'up' AND later.id > attempt.id)";
+
+/// Records a committed part: version, checksum, attempt.
+pub const INSERT_PART: &str = "
+    INSERT INTO main._rupa_migrations (kind, version, checksum, status, covered_by)
+    VALUES ('covered', ?1, ?2, 'part', ?3)";
+
+/// Settles attempt `?1`, which left its migration unfinished, with status
+/// `?2`, reason `?3` and evidence `?4`.
+pub const SETTLE: &str = "
+    UPDATE main._rupa_migrations
+    SET status = ?2, reason = ?3, evidence = ?4,
+        finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE id = ?1 AND kind = 'up' AND status IN ('failed', 'rolled_back')";
 
 /// Completed installations and coverage claims, undone ones included.
 pub const INITIALIZED: &str = "

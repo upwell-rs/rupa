@@ -28,13 +28,22 @@ pub enum ValidationError {
     /// the incrementals it covers never ran individually.
     #[error("snapshot {0} declares a down body; snapshots are never undone")]
     ReversibleSnapshot(Version),
+    /// A snapshot whose plan has a [`Plan::commit`](crate::Plan::commit): a
+    /// fresh target gets all of a snapshot or nothing.
+    #[error("snapshot {0} commits within its plan; a snapshot is one transaction")]
+    SnapshotCommit(Version),
+    /// A down plan with a [`Plan::commit`](crate::Plan::commit). An undo is
+    /// one transaction, so a failed one leaves the installation as it was.
+    #[error("migration {0} commits within its down plan; an undo is one transaction")]
+    DownCommit(Version),
     /// An invalid or duplicate logical input path.
     #[error("invalid or duplicate artifact input path {0:?}")]
     InputPath(String),
     /// A declared source contains a lone carriage return.
     #[error("artifact input {0:?} contains a lone carriage return")]
     Source(String),
-    /// A planned migration whose plan or down plan has no operations, such
+    /// A planned migration whose plan or down plan has no operations, or
+    /// nothing but commits, such
     /// as a truncated builder chain; recording it would make the completed
     /// plan a changed checksum wherever the empty one already ran.
     #[error("planned migration {0} has no operations")]

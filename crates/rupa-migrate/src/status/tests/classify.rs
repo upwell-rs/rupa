@@ -167,6 +167,7 @@ fn another_stream_is_not_compared() {
         coverage: None,
         initialized: true,
         attempts: Vec::new(),
+        unfinished: None,
     });
 
     let status = catalog.classify(inspection(Exclusion::Free, journal), DialectId::Postgres);

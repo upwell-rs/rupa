@@ -47,6 +47,7 @@ mod status;
 #[cfg(feature = "sync")]
 pub mod sync;
 mod target;
+mod unfinished;
 mod version;
 mod warning;
 
@@ -91,6 +92,7 @@ pub use status::{
     Journal, Records, RevertPlan, Status, Step, Undo,
 };
 pub use target::{Engine, Target};
+pub use unfinished::Unfinished;
 pub use version::{Version, VersionError, VersionScheme};
 pub use warning::Warning;
 

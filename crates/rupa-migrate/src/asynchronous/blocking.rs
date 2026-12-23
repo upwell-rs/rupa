@@ -7,7 +7,7 @@ use rupa_core::schema::SchemaOp;
 use super::Session;
 use crate::{
     Adoption, CatalogEntry, Coverage, Covered, Direction, EnumChange, Error, HistoryEntry,
-    Inspection, Policy, Recovery, VersionScheme, sync,
+    Inspection, Policy, Recovery, Unfinished, VersionScheme, sync,
 };
 
 /// A sync session driven through the async contracts. Each call runs on the
@@ -36,6 +36,10 @@ impl<S: sync::Session + Send + Sync> Session for Blocking<S> {
         self.0.initialized()
     }
 
+    async fn unfinished(&mut self) -> Result<Option<Unfinished>, Error<S::Error>> {
+        self.0.unfinished()
+    }
+
     async fn inspect(&mut self) -> Result<Inspection, Error<S::Error>> {
         self.0.inspect()
     }
@@ -50,6 +54,14 @@ impl<S: sync::Session + Send + Sync> Session for Blocking<S> {
 
     async fn begin_migration(&mut self, policy: Policy) -> Result<(), Error<S::Error>> {
         self.0.begin_migration(policy)
+    }
+
+    async fn commit_part(
+        &mut self,
+        attempt: i64,
+        entry: &CatalogEntry,
+    ) -> Result<(), Error<S::Error>> {
+        self.0.commit_part(attempt, entry)
     }
 
     async fn complete(

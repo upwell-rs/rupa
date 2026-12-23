@@ -1,4 +1,4 @@
-use crate::{Error, Version, Warning};
+use crate::{Error, Unfinished, Version, Warning};
 
 /// Successfully committed versions from one explicit invocation.
 #[derive(Debug, Default)]
@@ -14,6 +14,10 @@ pub struct ApplyReport {
     /// The applied versions that ran late, below an installed version, by
     /// explicit [`Order::AllowLate`](crate::Order::AllowLate) permission.
     pub late: Vec<Version>,
+    /// The migration that hasn't finished, if some of its parts are
+    /// committed. When the connection was lost while a part committed, the
+    /// journal may hold one more part than this counts.
+    pub unfinished: Option<Unfinished>,
     /// What the committed migrations did differently than written, in the
     /// order they ran.
     pub warnings: Vec<Warning>,

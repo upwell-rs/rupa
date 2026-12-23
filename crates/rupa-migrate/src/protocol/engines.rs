@@ -13,7 +13,7 @@ use rupa_core::{SqlType, Value};
 
 use crate::{
     Adoption, AdoptionError, CatalogEntry, Covered, Direction, Error, Journal, MigrationKind,
-    Policy, Recovery, RecoveryAction, RecoveryError,
+    Policy, Recovery, RecoveryAction, RecoveryError, Unfinished,
 };
 
 /// Column types of a history row: rank, version, checksum, status.
@@ -35,6 +35,11 @@ pub const COVERAGE_COLUMNS: [SqlType; 7] = [
     SqlType::Text,
     SqlType::Bytes,
 ];
+
+/// Column types of the unfinished migration's row: its newest attempt,
+/// version, checksum and committed parts.
+pub const UNFINISHED_COLUMNS: [SqlType; 4] =
+    [SqlType::I64, SqlType::Text, SqlType::Bytes, SqlType::I64];
 
 /// Column types of a running attempt row: id, version, checksum, policy,
 /// kind, undone installation.
@@ -98,6 +103,17 @@ pub fn covered_row(member: &Covered, source: i64) -> [Value; 3] {
     ]
 }
 
+/// The parameters that record a committed part of `entry` by `attempt`:
+/// version, checksum on `dialect`, attempt.
+pub fn part_row(entry: &CatalogEntry, attempt: i64, dialect: DialectId) -> [Value; 3] {
+    let part = Covered {
+        version: entry.version,
+        checksum: entry.checksum_for(dialect),
+    };
+
+    covered_row(&part, attempt)
+}
+
 /// The parameters that record an adoption event: boundary, reason, evidence.
 pub fn adoption_row(adoption: &Adoption<'_>) -> [Value; 3] {
     [
@@ -131,18 +147,20 @@ pub fn check_reason<E: std::error::Error>(recovery: &Recovery<'_>) -> Result<(),
 }
 
 /// Checks an assertion about `attempt` against its journal row, read under
-/// exclusion, and the catalog's `entries`, returning the status it records
-/// and the incrementals a completed snapshot covers, which the engine
+/// exclusion, and the catalog's `entries`. It has to be unresolved: running, or
+/// the attempt that left a migration `unfinished`. Returns the status it
+/// records and the incrementals a completed snapshot covers, which the engine
 /// records with it. A completed artifact must be the one the attempt ran,
-/// compared by its checksum on `dialect`, the target's; a restored one need
-/// not be in the catalog any more.
+/// compared by its checksum on `dialect`, the target's; a restored one need not
+/// be in the catalog any more.
 pub fn resolve<E: std::error::Error>(
     attempt: i64,
     action: RecoveryAction,
     rows: Vec<Vec<Value>>,
     entries: &[CatalogEntry],
+    unfinished: Option<&Unfinished>,
     dialect: DialectId,
-) -> Result<(&'static str, impl Iterator<Item = Covered> + '_), Error<E>> {
+) -> Result<(&'static str, impl Iterator<Item = Covered>), Error<E>> {
     let Some(row) = rows.into_iter().next() else {
         return Err(RecoveryError::UnknownAttempt(attempt).into());
     };
@@ -162,7 +180,9 @@ pub fn resolve<E: std::error::Error>(
         _ => MigrationKind::Incremental,
     };
 
-    if current != status::RUNNING {
+    let left = unfinished.is_some_and(|left| left.is_partial() && left.attempt == attempt);
+
+    if current != status::RUNNING && !left {
         return Err(RecoveryError::Resolved(attempt).into());
     }
 

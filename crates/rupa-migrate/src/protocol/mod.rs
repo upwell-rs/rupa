@@ -185,6 +185,12 @@ macro_rules! __session {
                 $crate::protocol::$engine::$mode::initialized(self) $($await)*
             }
 
+            $($async)* fn unfinished(
+                &mut self,
+            ) -> Result<Option<$crate::Unfinished>, $crate::Error<<Self as $crate::protocol::$mode::Io>::Error>> {
+                $crate::protocol::$engine::$mode::unfinished(self) $($await)*
+            }
+
             $($async)* fn inspect(
                 &mut self,
             ) -> Result<$crate::Inspection, $crate::Error<<Self as $crate::protocol::$mode::Io>::Error>> {
@@ -204,6 +210,14 @@ macro_rules! __session {
                 policy: $crate::Policy,
             ) -> Result<(), $crate::Error<<Self as $crate::protocol::$mode::Io>::Error>> {
                 $crate::protocol::$engine::$mode::begin_migration(self, policy) $($await)*
+            }
+
+            $($async)* fn commit_part(
+                &mut self,
+                attempt: i64,
+                entry: &$crate::CatalogEntry,
+            ) -> Result<(), $crate::Error<<Self as $crate::protocol::$mode::Io>::Error>> {
+                $crate::protocol::$engine::$mode::commit_part(self, attempt, entry) $($await)*
             }
 
             $($async)* fn complete(

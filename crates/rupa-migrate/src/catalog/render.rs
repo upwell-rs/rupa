@@ -11,7 +11,7 @@ use crate::{Engine, Operation};
 /// An operation's script as apply sends it, with the labels an enum was
 /// declared with: a planned script normalized and checked by `dialect`'s
 /// grammar, or a schema operation rendered for it and checked by the same
-/// grammar.
+/// grammar. A commit has none.
 pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String, ValidationError> {
     match operation {
         Operation::Sql(sql) => {
@@ -31,6 +31,7 @@ pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String
 
             Ok(sql)
         }
+        Operation::Commit => Ok(String::new()),
     }
 }
 

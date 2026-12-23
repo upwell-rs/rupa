@@ -11,7 +11,7 @@ pub use session::Session;
 
 use crate::route::Route;
 use crate::runner::mode;
-use crate::{ApplyReport, MigrationInfo, Plan, RevertReport, RunError, Version, Warning};
+use crate::{ApplyReport, CatalogEntry, MigrationInfo, Plan, RevertReport, RunError, Warning};
 
 /// Exclusive query/script access without transaction, connection or lock escape hatches.
 pub struct Context<'a, S: Session> {
@@ -21,8 +21,12 @@ pub struct Context<'a, S: Session> {
     /// Set by the default [`Migration::down`]: the entry declared a down
     /// body its impl does not provide.
     pub(crate) missing_down: bool,
+    /// The attempt that runs it.
+    pub(crate) attempt: i64,
     /// The migration that runs.
-    pub(crate) version: Version,
+    pub(crate) entry: &'a CatalogEntry,
+    /// The parts of its plan that are committed.
+    pub(crate) committed: usize,
     /// What its steps did differently than written.
     pub(crate) warnings: Vec<Warning>,
     /// The enums and their columns as the plans before the next step left

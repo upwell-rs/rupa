@@ -3,6 +3,7 @@
 mod classes;
 mod collections;
 mod comments;
+mod commits;
 mod constraints;
 mod down;
 mod enums;

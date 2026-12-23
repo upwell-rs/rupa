@@ -38,6 +38,7 @@ macro_rules! inspect {
                     coverage,
                     initialized,
                     running,
+                    unfinished: Vec::new(),
                 })?,
             })
         }

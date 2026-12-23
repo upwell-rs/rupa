@@ -159,6 +159,7 @@ fn a_status_with_blockers_exits_blocked_and_names_them() {
                 coverage: None,
                 initialized: true,
                 attempts: Vec::new(),
+                unfinished: None,
             }),
         },
         DialectId::Postgres,
@@ -393,6 +394,7 @@ fn a_status_shows_provenance_coverage_and_unresolved_attempts() {
             }],
         }),
         initialized: true,
+        unfinished: None,
         attempts: vec![crate::Attempt {
             id: 7,
             version: "2".into(),

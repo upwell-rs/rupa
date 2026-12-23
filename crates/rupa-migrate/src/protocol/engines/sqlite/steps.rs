@@ -9,13 +9,14 @@ macro_rules! steps {
             use super::{State, sql};
             use crate::protocol::$mode::SqliteIo;
             use crate::protocol::{
-                COVERAGE_COLUMNS, HISTORY_COLUMNS, RUNNING_COLUMNS, Rows, SqlState, absent, attempt_row,
+                COVERAGE_COLUMNS, HISTORY_COLUMNS, RUNNING_COLUMNS, Rows, SqlState,
+                UNFINISHED_COLUMNS, absent, attempt_row, decode_unfinished, part_row,
                 covered_row, decode_coverage, decode_history, finish, int, records, single, status,
                 text,
             };
             use crate::{
                 CHECKSUM_FORMAT, CatalogEntry, Coverage, Covered, Direction, Error, Exclusion,
-                HistoryEntry, Inspection, Policy, StateError, VersionScheme,
+                HistoryEntry, Inspection, Policy, StateError, Unfinished, VersionScheme,
             };
 
             $($async)* fn query<T: SqliteIo<State = State>>(
@@ -445,6 +446,25 @@ macro_rules! steps {
                 verify_owner(io) $($await)*
             }
 
+            /// Checks what may be committed for `attempt`: its transaction is
+            /// still open, and its body left the journal as it was.
+            $($async)* fn check_body<T: SqliteIo<State = State>>(
+                io: &mut T,
+                attempt: i64,
+            ) -> Result<(), Error<T::Error>> {
+                verify_owner(io) $($await)*?;
+                validate_schema(io) $($await)*?;
+                validate_bodies(io) $($await)*?;
+
+                if io.state().attempt != Some(attempt) || autocommit(io) $($await)*? {
+                    return Err(Error::History(
+                        "artifact transaction ended outside runner control".into(),
+                    ));
+                }
+
+                Ok(())
+            }
+
             $($async)* fn record_completion<T: SqliteIo<State = State>>(
                 io: &mut T,
                 attempt: i64,
@@ -470,15 +490,7 @@ macro_rules! steps {
                 attempt: i64,
                 entry: &CatalogEntry,
             ) -> Result<(), Error<T::Error>> {
-                verify_owner(io) $($await)*?;
-                validate_schema(io) $($await)*?;
-                validate_bodies(io) $($await)*?;
-
-                if io.state().attempt != Some(attempt) || autocommit(io) $($await)*? {
-                    return Err(Error::History(
-                        "artifact transaction ended outside runner control".into(),
-                    ));
-                }
+                check_body(io, attempt) $($await)*?;
 
                 let result = record_completion(io, attempt, entry) $($await)*;
                 let state = io.state();
@@ -576,6 +588,7 @@ macro_rules! steps {
             }
 
             super::inspect::inspect!([$($async)*] [$($await)*]);
+            super::parts::part_steps!([$($async)*] [$($await)*]);
             super::recovery::recovery!([$($async)*] [$($await)*]);
             super::coverage::coverage_steps!([$($async)*] [$($await)*]);
             super::enums::enum_steps!([$($async)*] [$($await)*]);

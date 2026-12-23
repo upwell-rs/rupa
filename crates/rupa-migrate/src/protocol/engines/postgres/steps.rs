@@ -13,6 +13,7 @@ macro_rules! steps {
             use crate::protocol::$mode::Io;
             use crate::protocol::{
                 ATTEMPT_COLUMNS, COVERAGE_COLUMNS, HISTORY_COLUMNS, RUNNING_COLUMNS, Rows,
+                UNFINISHED_COLUMNS, decode_unfinished, part_row,
                 SqlState as _, absent, adoption_row, attempt_row, check_reason, check_unmanaged,
                 covered_row, decode_coverage, decode_history, finish, int, records, resolve, single,
                 status, text,
@@ -20,7 +21,7 @@ macro_rules! steps {
             use crate::{
                 Adoption, AdoptionError, CHECKSUM_FORMAT, CatalogEntry, Coverage, Covered, Direction,
                 Error, Exclusion, HistoryEntry, Inspection, Policy, Recovery, RecoveryAction,
-                RecoveryError, VersionScheme,
+                RecoveryError, Unfinished, VersionScheme,
             };
 
             $($async)* fn query<T: Io<State = State>>(
@@ -384,15 +385,15 @@ macro_rules! steps {
                 Ok(reconciled)
             }
 
-            /// Commits the attempt's completion with the artifact's effects. A transactional body must have left the artifact
+            /// Checks what may be committed for `attempt`, and returns the journal to
+            /// record it in. A transactional body must have left the artifact
             /// transaction it was given: the transaction id proves no statement
-            /// committed or replaced it. A nontransactional body's effects are
-            /// already committed, so completion opens its own transaction.
-            $($async)* fn checked_completion<T: Io<State = State>>(
+            /// committed or replaced it. A nontransactional body's effects are already
+            /// committed, so this opens a transaction of its own.
+            $($async)* fn check_body<T: Io<State = State>>(
                 io: &mut T,
                 attempt: i64,
-                entry: &CatalogEntry,
-            ) -> Result<(), Error<T::Error>> {
+            ) -> Result<String, Error<T::Error>> {
                 let state = io.state();
                 let body = state.body;
 
@@ -420,6 +421,16 @@ macro_rules! steps {
 
                 validate_schema(io, &namespace) $($await)*?;
 
+                Ok(journal)
+            }
+
+            /// Commits the attempt's completion with the artifact's effects.
+            $($async)* fn checked_completion<T: Io<State = State>>(
+                io: &mut T,
+                attempt: i64,
+                entry: &CatalogEntry,
+            ) -> Result<(), Error<T::Error>> {
+                let journal = check_body(io, attempt) $($await)*?;
                 let count = execute(io, &sql::finish(&journal), &finish(attempt, status::APPLIED, None)) $($await)*?;
 
                 if count != 1 {
@@ -755,6 +766,7 @@ macro_rules! steps {
             }
 
             super::inspect::inspect!([$($async)*] [$($await)*]);
+            super::parts::part_steps!([$($async)*] [$($await)*]);
             super::recovery::recovery!([$($async)*] [$($await)*]);
             super::coverage::coverage_steps!([$($async)*] [$($await)*]);
         }

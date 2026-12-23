@@ -5,7 +5,7 @@ mod target;
 
 use std::fmt::Write as _;
 
-use target::{blockers, status, steps};
+use target::{Body, blockers, status, steps, unfinished};
 
 pub(super) use target::describe;
 
@@ -94,9 +94,13 @@ fn report(out: &mut String, report: &Report<'_>) {
             steps(
                 out,
                 "would run",
-                plan.steps
-                    .iter()
-                    .map(|step| (None, step.entry, &step.execution)),
+                plan.steps.iter().map(|step| Body {
+                    rank: None,
+                    entry: step.entry,
+                    execution: &step.execution,
+                    committed: step.committed,
+                    transactions: &step.transactions,
+                }),
             );
         }
         Report::RevertPlan(plan) => {
@@ -104,14 +108,21 @@ fn report(out: &mut String, report: &Report<'_>) {
             steps(
                 out,
                 "would undo",
-                plan.steps
-                    .iter()
-                    .map(|undo| (Some(undo.installation_rank), undo.entry, &undo.execution)),
+                plan.steps.iter().map(|undo| Body {
+                    rank: Some(undo.installation_rank),
+                    entry: undo.entry,
+                    execution: &undo.execution,
+                    committed: 0,
+                    transactions: &[],
+                }),
             );
             versions(out, "would remain", &plan.remaining);
         }
         Report::Applied(applied) => {
-            if applied.snapshot.is_none() && applied.applied.is_empty() {
+            if applied.snapshot.is_none()
+                && applied.applied.is_empty()
+                && applied.unfinished.is_none()
+            {
                 line(out, 1, format_args!("nothing to apply"));
             }
 
@@ -122,6 +133,10 @@ fn report(out: &mut String, report: &Report<'_>) {
             versions(out, "covered by the snapshot, not run", &applied.covered);
             versions(out, "applied", &applied.applied);
             versions(out, "ran late, by permission", &applied.late);
+
+            if let Some(left) = &applied.unfinished {
+                unfinished(out, left, None);
+            }
         }
         Report::Reverted(reverted) => {
             if reverted.reverted.is_empty() {

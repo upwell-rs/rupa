@@ -6,7 +6,9 @@ use rupa_core::dialect::DialectId;
 
 use super::checksum::Artifact;
 use super::identity::{Identity, LoweringPanicked, Member};
-use crate::{Metadata, MigrationKind, Plan, Reversal, SchemaEffect, Version, VersionScheme};
+use crate::{
+    Metadata, MigrationKind, Plan, Policy, Reversal, SchemaEffect, Version, VersionScheme,
+};
 
 /// Canonical artifact encoding and digest algorithm identity. Frozen from the
 /// first release: any later encoding change needs a new identity.
@@ -152,6 +154,15 @@ impl CatalogEntry {
     /// editing its code keeps its checksum.
     pub fn body_checksummed(&self) -> bool {
         self.plan.is_some() || !self.metadata.inputs.is_empty()
+    }
+
+    /// How many transactions the up body runs in: more than one only for a
+    /// transactional plan with a [`Plan::commit`] between operations.
+    pub fn parts(&self) -> usize {
+        match (&self.plan, self.metadata.policy) {
+            (Some(plan), Policy::TransactionalRequired) => plan.parts().count(),
+            _ => 1,
+        }
     }
 
     /// The planned down body, if the entry has one.
