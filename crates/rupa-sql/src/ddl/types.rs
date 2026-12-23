@@ -18,17 +18,17 @@
 use rupa_core::DialectId;
 use rupa_core::schema::{ColumnDef, ColumnDefault, ColumnSpec, ColumnType, TypeSupport};
 
-use super::custom::CurrentLabels;
+use super::custom::CurrentTypes;
 use super::{SchemaError, custom, literal};
 
 /// The most digits of a decimal SQLite stores exactly, as an `i64`.
 const SQLITE_DECIMAL_DIGITS: u8 = 18;
 
-/// The type name of `column` on `dialect`, once the enums have `labels`.
+/// The type name of `column` on `dialect`, once the types are `current`.
 pub(super) fn type_name(
     column: &ColumnDef,
     dialect: DialectId,
-    labels: CurrentLabels<'_>,
+    current: CurrentTypes<'_>,
 ) -> Result<String, SchemaError> {
     let invalid = || SchemaError::InvalidType {
         column: column.name,
@@ -36,7 +36,7 @@ pub(super) fn type_name(
     };
     let name = match (column.ty, dialect) {
         (ColumnType::Kind(spec), _) => return kind_name(column, *spec, dialect),
-        (ColumnType::Custom(ty), _) => return custom::type_name(column, ty, dialect, labels),
+        (ColumnType::Custom(ty), _) => return custom::type_name(column, ty, dialect, current),
         (ColumnType::VarChar(0) | ColumnType::VarBinary(0) | ColumnType::Binary(0), _) => {
             return Err(invalid());
         }

@@ -6,7 +6,6 @@ use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{ColumnState, Form, Origin, TypeBody, TypeUse, Value};
 use crate::fold::sql::change::{BaseType, ColumnEdit, DataType, NewColumn};
 use crate::fold::sql::mysql;
-use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind, expression};
 use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
 
@@ -107,26 +106,6 @@ impl<M: Clone> Context<M> {
             ty: ty_of,
             uses: Some(uses),
         })
-    }
-
-    /// Refuses the type `name` if a certain step dropped or renamed it, unless
-    /// it is that of the rows of a relation now.
-    pub(super) fn not_gone(&self, name: Name<'_>) -> Result<(), FoldErrorKind<M>> {
-        let relation = Name {
-            space: Space::Table,
-            ..name
-        };
-
-        if self.find_table(relation).is_some() || self.is_beside(relation) {
-            return Ok(());
-        }
-
-        match self.graves.find(self.engine, name).flatten() {
-            Some(end) if end.since == self.epoch && !self.aliased(name) => {
-                Err(end.refuse(self.object(Scope::Database, name)))
-            }
-            _ => Ok(()),
-        }
     }
 
     /// The columns of the table `at` that are computed from `column`, which

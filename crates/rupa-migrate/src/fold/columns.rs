@@ -1,7 +1,7 @@
 //! Steps that add, rename and drop columns, and what each engine does to
 //! keys and indexes with them.
 
-use rupa_core::schema::{ColumnDef, ColumnDefault};
+use rupa_core::schema::{ColumnDef, ColumnDefault, TypeRef};
 use rupa_sql::RenderError;
 
 use super::index::{Dependence, IndexState};
@@ -302,15 +302,51 @@ impl<M: Clone> super::Context<M> {
             }
         }
 
+        let written = spell::named(def.ty)
+            .is_some_and(|(form, named)| form == Form::One && named.is_by_name());
+        let uses = uses.filter(|used| !written || self.find_type(used.ty.ty()).is_some());
         let column = spell::column(self.engine, def, uses.as_ref())?;
 
         Ok((column, uses))
     }
 
+    /// Refuses the type `name` if a certain step dropped or renamed it, unless
+    /// it is that of the rows of a relation now.
+    pub(super) fn not_gone(&self, name: Name<'_>) -> Result<(), FoldErrorKind<M>> {
+        let relation = Name {
+            space: Space::Table,
+            ..name
+        };
+
+        if self.find_table(relation).is_some() || self.is_beside(relation) {
+            return Ok(());
+        }
+
+        match self.graves.find(self.engine, name).flatten() {
+            Some(end) if end.since == self.epoch && !self.aliased(name) => {
+                Err(end.refuse(self.object(Scope::Database, name)))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Refuses a PostgreSQL column of a type a certain step dropped or
     /// renamed, and notes one of a type no step made. The other engines
-    /// have no types of their own, so a column needs none.
+    /// have no types of their own, so a column needs none, unless it only
+    /// names one. That may be any type the database has, so it isn't noted.
     pub(super) fn type_used(&mut self, def: &ColumnDef) -> Result<(), FoldErrorKind<M>> {
+        if let Some((_, named)) = spell::named(def.ty)
+            && named.is_by_name()
+            && let Some(name) = named.name
+        {
+            let name = self.known_as(self.canonical(TypeRef::from(name).into()));
+
+            return match self.find_type(name) {
+                Some(_) => Ok(()),
+                None => self.not_gone(name),
+            };
+        }
+
         let Some(used) = spell::uses(def)
             .filter(|used| self.engine == Engine::Postgres && used.form != Form::Set)
         else {

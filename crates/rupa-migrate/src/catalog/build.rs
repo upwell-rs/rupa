@@ -1,6 +1,7 @@
 //! [`Catalog`]: building it of a stream's migrations, and checking it.
 
 use rupa_core::dialect::DialectId;
+use rupa_sql::{RenderError, SchemaError};
 
 use super::entry::{CatalogEntry, Checksum};
 use super::identity::{Identity, Member};
@@ -145,7 +146,10 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
             .flat_map(|e| e.plan.iter().chain(e.down()))
             .flat_map(Plan::operations)
         {
-            render(operation, dialect)?;
+            match render(operation, dialect) {
+                Err(ValidationError::Schema(refusal)) if left_to_fold(&refusal) => {}
+                rendered => drop(rendered?),
+            }
         }
 
         if let Some(engine) = Engine::ALL.into_iter().find(|e| e.dialect() == dialect) {
@@ -193,4 +197,10 @@ impl<'a, M> Catalog<'a, M> {
     pub(crate) fn snapshots(&self) -> impl DoubleEndedIterator<Item = &CatalogEntry> {
         self.entries.iter().filter(|e| e.is_snapshot())
     }
+}
+
+/// Whether only the steps before it tell if the step `refusal` is about can
+/// run, which folding the catalog finds out.
+fn left_to_fold(refusal: &RenderError) -> bool {
+    matches!(refusal, RenderError::Schema(schema) if matches!(**schema, SchemaError::UnknownEnum { .. }))
 }

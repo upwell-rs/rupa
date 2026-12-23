@@ -1,6 +1,7 @@
 //! Tests of folding plans: each step, what renames and drops do to keys,
 //! and the catalog check.
 
+mod by_name;
 mod catalog;
 mod checked;
 mod commits;

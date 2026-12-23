@@ -6,15 +6,18 @@ use rupa_core::custom::{CustomKind, CustomType};
 use rupa_core::dialect::DynDialect;
 use rupa_core::schema::{ColumnDef, ColumnType, TypeRef};
 use rupa_sql::RenderError;
+use rupa_sql::ddl::CurrentType;
 
 use super::keywords;
 use super::label_bit::Kept;
 use super::names::{Name, Qualified};
 use super::parts::{Form, TypeUse, Written};
+use crate::database::types;
 use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
 
 /// `def`, which uses the type `uses`, as `engine` reports it once a plan
-/// created it.
+/// created it. One of a name that is no type a step made is of the type that
+/// text is to `engine`.
 pub(super) fn column(
     engine: Engine,
     def: &ColumnDef,
@@ -24,6 +27,12 @@ pub(super) fn column(
     let declared = match uses {
         Some(used) if engine == Engine::Postgres && used.form != Form::Set => used.spelling(),
         _ => declared(engine, def, uses)?,
+    };
+    let ty = match (named(def.ty), uses) {
+        (Some((Form::One, custom)), None) if custom.is_by_name() => {
+            types::column_type(engine, &declared)
+        }
+        _ => column_type(engine, def.ty, uses),
     };
     let supplied = if identity {
         Some(Supplied::Identity)
@@ -35,7 +44,7 @@ pub(super) fn column(
         nullable: def.nullable && !identity,
         supplied,
         comment: comment(engine, def.comment),
-        ..DatabaseColumn::new(def.name, declared, column_type(engine, def.ty, uses))
+        ..DatabaseColumn::new(def.name, declared, ty)
     })
 }
 
@@ -46,9 +55,12 @@ pub(super) fn declared(
     def: &ColumnDef,
     uses: Option<&TypeUse>,
 ) -> Result<String, RenderError> {
-    let labels = |_| uses.map(|used| used.labels.iter().map(String::as_str).collect());
+    let current = |_| {
+        uses.filter(|used| !used.labels.is_empty())
+            .map(|used| CurrentType::Enum(used.labels.iter().map(String::as_str).collect()))
+    };
     let rendered =
-        rupa_sql::ddl::column_type_name(def, &DynDialect::new(engine.dialect()), &labels)?;
+        rupa_sql::ddl::column_type_name(def, &DynDialect::new(engine.dialect()), &current)?;
 
     Ok(match engine {
         Engine::Postgres => postgres(&rendered),
@@ -71,7 +83,9 @@ pub(super) fn named(ty: ColumnType) -> Option<(Form, &'static CustomType)> {
     };
 
     match custom.kind {
-        CustomKind::Enum { .. } | CustomKind::Composite { .. } => Some((Form::One, custom)),
+        CustomKind::Enum { .. } | CustomKind::Composite { .. } | CustomKind::Named => {
+            Some((Form::One, custom))
+        }
         CustomKind::Array {
             column: ColumnType::Custom(element),
             ..
@@ -146,7 +160,11 @@ pub(super) fn column_type(
         (CustomKind::Enum { labels: these }, _) if engine == Engine::MySql => {
             DatabaseColumnType::Enum(labels(these))
         }
-        (CustomKind::Enum { .. } | CustomKind::Composite { .. }, Some(name)) => {
+        (CustomKind::Named, _) if engine == Engine::MySql => DatabaseColumnType::Enum(labels(&[])),
+        (
+            CustomKind::Enum { .. } | CustomKind::Composite { .. } | CustomKind::Named,
+            Some(name),
+        ) => {
             let declared = Name::from(TypeRef::from(name));
             let Qualified { schema, name } = uses.map_or(declared, TypeUse::name).into();
 

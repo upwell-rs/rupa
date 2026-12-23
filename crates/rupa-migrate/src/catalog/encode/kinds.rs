@@ -131,6 +131,7 @@ impl Encoder<'_> {
                 self.str("set");
                 self.custom(of);
             }
+            CustomKind::Named => self.str("by_name"),
             other => {
                 self.str("other");
                 self.str(&format!("{other:?}"));

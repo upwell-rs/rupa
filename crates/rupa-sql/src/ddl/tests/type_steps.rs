@@ -247,7 +247,8 @@ fn an_enums_step_is_empty_without_enum_types() {
 fn a_mysql_column_lists_the_labels_earlier_steps_left() {
     const CURRENT: &[&str] = &["first", "it's done"];
 
-    let current: CurrentLabels<'_> = &|ty| (ty == ORDER_STATUS).then(|| CURRENT.to_vec());
+    let current: CurrentTypes<'_> =
+        &|ty| (ty == ORDER_STATUS).then(|| CurrentType::Enum(CURRENT.to_vec()));
     let column = ColumnDef::new("state", ColumnType::Custom(&STATUS)).nullable();
     let orders = TableRef::new("orders");
     let steps = [

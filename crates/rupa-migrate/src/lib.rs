@@ -21,10 +21,6 @@ mod error;
 #[cfg(test)]
 mod fixtures;
 mod fold;
-#[cfg(any(
-    feature = "schema",
-    all(feature = "protocol", any(feature = "sync", feature = "async"))
-))]
 mod labels;
 mod macros;
 mod model;

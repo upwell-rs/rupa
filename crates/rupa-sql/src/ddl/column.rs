@@ -67,7 +67,7 @@ impl Ddl<'_> {
         form: KeyForm,
     ) -> Result<(), SchemaError> {
         let identity = column.generated == Some(Generated::Identity);
-        let type_name = types::type_name(column, self.dialect, self.labels)?;
+        let type_name = types::type_name(column, self.dialect, self.types)?;
 
         if identity && (!types::is_integer(column.ty) || column.default.is_some()) {
             return Err(SchemaError::IdentityType(column.name));

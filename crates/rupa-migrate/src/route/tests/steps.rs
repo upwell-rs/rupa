@@ -1,6 +1,7 @@
 //! What the route sends for the steps of a target.
 
 use super::*;
+use crate::Policy;
 
 #[test]
 fn a_step_sends_the_same_however_the_target_got_there() {
@@ -158,5 +159,73 @@ fn a_script_leaves_the_columns_of_an_enum_in_doubt() {
         let warned = route.follow(version("2"), &rename, dialect);
 
         assert_eq!(warned.is_some(), script.is_some(), "{warned:?}");
+    }
+}
+
+#[test]
+fn a_named_type_is_written_as_the_plans_left_it() {
+    static NAMED: CustomType = CustomType::by_name(TypeName::new(None, "status", r#""status""#));
+    static TAGS: CustomType = CustomType::set(&NAMED);
+    static CODE: CustomType =
+        CustomType::by_name(TypeName::new(None, "varchar(20)", r#""varchar(20)""#));
+    let plans: [fn() -> Plan; 3] = [
+        || orders(&FIRST),
+        || renamed("paid", "settled"),
+        || {
+            Plan::new().create_table(
+                table("invoices", &NAMED)
+                    .column(ColumnDef::new("tags", ColumnType::Custom(&TAGS)))
+                    .column(ColumnDef::new("code", ColumnType::Custom(&CODE))),
+            )
+        },
+    ];
+    let migrations: Vec<Planned<Fixture>> = ["1", "2", "3"]
+        .into_iter()
+        .zip(plans)
+        .map(|(version, plan)| Fixture::new(metadata(version, MigrationKind::Incremental), plan))
+        .map(Fixture::planned)
+        .collect();
+    let catalog = catalog(&migrations);
+    let columns = [
+        (
+            Engine::Postgres,
+            [
+                "\"status\" \"status\"",
+                "\"tags\" BIT(64)",
+                "\"code\" varchar(20)",
+            ],
+        ),
+        (
+            Engine::MySql,
+            [
+                "`status` ENUM('new', 'settled')",
+                "`tags` SET('new', 'settled')",
+                "`code` varchar(20)",
+            ],
+        ),
+        (
+            Engine::Sqlite,
+            [
+                "\"status\" VARCHAR(256)",
+                "\"tags\" INTEGER",
+                "\"code\" varchar(20)",
+            ],
+        ),
+    ];
+
+    for (engine, columns) in columns {
+        let dialect = engine.dialect();
+        let route = catalog.route(&history(&["1", "2"]), None, dialect);
+        let Execution::Static(scripts) = &sent(&catalog, route, &["3"], dialect)[0] else {
+            panic!("a table is created in one step");
+        };
+
+        catalog
+            .check(dialect, &[Policy::TransactionalRequired])
+            .expect("a valid catalog");
+
+        for column in columns {
+            assert!(scripts[0].contains(column), "{column} in {}", scripts[0]);
+        }
     }
 }

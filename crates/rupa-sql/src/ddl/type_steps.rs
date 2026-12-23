@@ -101,7 +101,7 @@ impl Ddl<'_> {
             }
             TypeChange::AlterAttribute { name, ty: field } => {
                 let field =
-                    types::type_name(&ColumnDef::new(name, *field), self.dialect, self.labels)?;
+                    types::type_name(&ColumnDef::new(name, *field), self.dialect, self.types)?;
 
                 self.sql.push_str(" ALTER ATTRIBUTE ");
                 self.ident(name);
@@ -157,7 +157,7 @@ impl Ddl<'_> {
 
     /// A field of a composite: its name and type.
     fn field(&mut self, name: &'static str, ty: ColumnType) -> Result<(), SchemaError> {
-        let ty = types::type_name(&ColumnDef::new(name, ty), self.dialect, self.labels)?;
+        let ty = types::type_name(&ColumnDef::new(name, ty), self.dialect, self.types)?;
 
         self.ident(name);
         self.sql.push(' ');

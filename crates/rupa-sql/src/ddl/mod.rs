@@ -36,7 +36,7 @@ mod type_steps;
 mod types;
 
 #[doc(hidden)]
-pub use custom::CurrentLabels;
+pub use custom::{CurrentType, CurrentTypes};
 pub use error::{
     ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError, Uncreatable,
 };

@@ -1,14 +1,15 @@
 //! Steps on indexes, and where their names must be unique.
 
-use rupa_core::schema::Index;
-use rupa_sql::ddl::IndexKeyPartKind;
+use rupa_core::schema::{ColumnType, Index, IndexColumn};
+use rupa_sql::ddl::{IndexKeyPartKind, IndexRefusal};
+use rupa_sql::{RenderError, SchemaError};
 
 use super::FoldErrorKind;
 use super::index::{IndexState, PlannedIndex, Source, database_index, key_text};
 use super::names::{Name, Space};
 use super::parts::{Made, TableState};
 use super::state::Scope;
-use crate::Engine;
+use crate::{DatabaseColumnType, Engine};
 
 impl<M: Clone> super::Context<M> {
     pub(super) fn create_index(&mut self, by: &M, index: &Index) -> Result<(), FoldErrorKind<M>> {
@@ -31,6 +32,18 @@ impl<M: Clone> super::Context<M> {
         if let Some(at) = at {
             for column in index.columns() {
                 self.indexed(at, column.name)?;
+
+                if let Some(ty) = self.unbounded(at, column) {
+                    return Err(RenderError::from(SchemaError::Index {
+                        index: index.name,
+                        dialect: self.engine.dialect(),
+                        reason: IndexRefusal::Unbounded {
+                            column: column.name,
+                            ty,
+                        },
+                    })
+                    .into());
+                }
             }
         }
 
@@ -63,6 +76,25 @@ impl<M: Clone> super::Context<M> {
         }
 
         self.column(at, column).map(drop)
+    }
+
+    /// The type of the column `column` of the table `at`, if a step only names
+    /// the column and MySQL can't key it: unbounded text or bytes, or JSON.
+    /// Where a step gives the type, rendering has refused that.
+    pub(super) fn unbounded(&self, at: usize, column: &IndexColumn) -> Option<ColumnType> {
+        let state = self
+            .find_column(at, column.name)
+            .filter(|_| self.engine == Engine::MySql && column.is_untyped())
+            .map(|own| &self.tables[at].columns[own])
+            .filter(|state| state.made.certain(self.epoch))?;
+        let keyless = ["text", "blob", "json"]
+            .iter()
+            .any(|kind| state.column.declared.ends_with(kind));
+
+        match state.column.ty {
+            DatabaseColumnType::Known(ty) if keyless => Some(ty),
+            _ => None,
+        }
     }
 
     /// Drops index `name`. Only MySQL looks at the table: elsewhere the

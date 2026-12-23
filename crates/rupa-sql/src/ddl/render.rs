@@ -5,7 +5,7 @@ use rupa_core::schema::SchemaOp;
 use rupa_core::{Dialect, DialectId};
 
 use super::column::KeyForm;
-use super::custom::CurrentLabels;
+use super::custom::CurrentTypes;
 use crate::writer::{ColumnNames, Syntax};
 use crate::{RenderError, syntax_for};
 
@@ -24,14 +24,14 @@ pub fn render_schema(op: &SchemaOp, dialect: &dyn Dialect) -> Result<String, Ren
     render_schema_with(op, dialect, &|_| None)
 }
 
-/// Renders `op` as [`render_schema`] does, but a column of an enum `labels`
-/// knows lists the labels it gives: those earlier steps left the type with.
+/// Renders `op` as [`render_schema`] does, but a column of a type `types`
+/// knows is written as it says: as earlier steps left the type.
 /// Not public API.
 #[doc(hidden)]
 pub fn render_schema_with<'a>(
     op: &SchemaOp,
     dialect: &'a dyn Dialect,
-    labels: CurrentLabels<'a>,
+    types: CurrentTypes<'a>,
 ) -> Result<String, RenderError> {
     let mut ddl = Ddl {
         target: dialect,
@@ -39,7 +39,7 @@ pub fn render_schema_with<'a>(
         syntax: syntax_for(dialect)?,
         sql: String::new(),
         names: None,
-        labels,
+        types,
     };
 
     ddl.op(op)?;
@@ -55,8 +55,8 @@ pub(super) struct Ddl<'a> {
     pub(super) sql: String,
     /// The columns' names, when an expression is folded into a schema.
     pub(super) names: Option<&'a ColumnNames<'a>>,
-    /// The labels each enum has when the script runs.
-    pub(super) labels: CurrentLabels<'a>,
+    /// What each type is when the script runs.
+    pub(super) types: CurrentTypes<'a>,
 }
 
 impl Ddl<'_> {

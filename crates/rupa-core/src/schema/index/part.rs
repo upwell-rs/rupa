@@ -3,9 +3,12 @@ use crate::column::{Column, JsonKind, Scalar};
 use crate::entity::Relation;
 use crate::expr::Expr;
 use crate::ir::TableRef;
-use crate::schema::{ColumnDef, ColumnType, DdlExpr};
+use crate::schema::{ColumnDef, ColumnSpec, ColumnType, DdlExpr};
 use crate::scope::Within;
-use crate::value::ScalarColumn;
+use crate::value::{ScalarColumn, SqlType};
+
+/// The type of an indexed column nobody declared one for.
+const UNTYPED: ColumnSpec = ColumnSpec::new("untyped", SqlType::Text).bounded();
 
 /// The type an expression evaluates to, as an index part: the kind of column
 /// it stands in for ([`Scalar`] or [`JsonKind`]) and its column type.
@@ -97,6 +100,19 @@ impl IndexColumn {
             table: None,
             class: None,
         }
+    }
+
+    /// The column `name`, whose type isn't at hand, as where a migration names
+    /// it only. MySQL can't index unbounded text and bytes; for this column
+    /// that is refused where the plans before it tell its type, and otherwise
+    /// by the server.
+    pub const fn untyped(name: &'static str) -> Self {
+        Self::new(name, UNTYPED.column_type())
+    }
+
+    /// Whether the column was made [`untyped`](Self::untyped).
+    pub fn is_untyped(&self) -> bool {
+        self.ty == UNTYPED.column_type()
     }
 
     /// The same column, recorded for `table`: rendering then refuses it in
