@@ -6,8 +6,8 @@ use syn::ext::IdentExt as _;
 use syn::parse::ParseStream;
 use syn::punctuated::Punctuated;
 use syn::{
-    Attribute, DeriveInput, Field, FieldMutability, Ident, LitStr, Token, Variant, Visibility,
-    braced, parse_quote,
+    Attribute, DeriveInput, Expr, Field, FieldMutability, Ident, LitStr, Token, Variant,
+    Visibility, braced, parse_quote,
 };
 
 use crate::body::{Builder, end_block, only_docs, to};
@@ -78,6 +78,9 @@ fn enumeration(
 ) -> syn::Result<Declared> {
     let mut split = Split::of(attributes, &copied::ENUM)?;
     let own = mem::take(&mut split.own);
+
+    refuse_other_name(&own, name)?;
+
     let named = named(name, &parse_quote!(enum_value));
     let mut variants: Punctuated<Variant, Token![,]> = Punctuated::new();
     let mut members = Vec::new();
@@ -118,6 +121,9 @@ fn composite(
 ) -> syn::Result<Declared> {
     let mut split = Split::of(attributes, &copied::COMPOSITE)?;
     let own = mem::take(&mut split.own);
+
+    refuse_other_name(&own, name)?;
+
     let named = named(name, &parse_quote!(composite));
     let mut fields: Punctuated<Field, Token![,]> = Punctuated::new();
     let mut members = Vec::new();
@@ -306,6 +312,39 @@ fn named(name: &ObjectName, path: &Ident) -> Attribute {
         Some(schema) => parse_quote!(#[#path(schema = #schema, name = #name)]),
         None => parse_quote!(#[#path(name = #name)]),
     }
+}
+
+/// Refuses a `schema` or `name` in the type's own attributes `own` that
+/// differs from what `create_type` gives, `name`: the derive would merge the
+/// two and name another type than the migration does.
+fn refuse_other_name(own: &[Attribute], name: &ObjectName) -> syn::Result<()> {
+    for attribute in own {
+        attribute.parse_nested_meta(|meta| {
+            let given = if meta.path.is_ident("schema") {
+                name.schema.as_ref()
+            } else if meta.path.is_ident("name") {
+                Some(&name.name)
+            } else {
+                if meta.input.peek(Token![=]) {
+                    meta.value()?.parse::<Expr>()?;
+                }
+
+                return Ok(());
+            };
+            let written: LitStr = meta.value()?.parse()?;
+
+            match given.is_some_and(|given| given.value() == written.value()) {
+                true => Ok(()),
+                false => Err(syn::Error::new(
+                    written.span(),
+                    "`create_type` names the type; write the name there, as \
+                     `create_type \"s\".\"t\"`",
+                )),
+            }
+        })?;
+    }
+
+    Ok(())
 }
 
 /// Leaves in `attributes` what the type's derive reads, and gives the rest.

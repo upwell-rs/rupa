@@ -271,7 +271,51 @@ fn a_misuse_says_what_is_expected() {
         ),
         (
             r#"#[enum_value(name = "u")] create_type "t" enum T { A }"#,
+            "write the name there",
+        ),
+        (
+            r#"#[enum_value(schema = "s")] create_type "t" enum T { A }"#,
+            "write the name there",
+        ),
+        (
+            r#"#[enum_value(schema = "x")] create_type "s"."t" enum T { A }"#,
+            "write the name there",
+        ),
+        (
+            r#"#[composite(schema = "s")] create_type "t" struct T { a: Option<i32> }"#,
+            "write the name there",
+        ),
+        (
+            r#"#[composite(name = "u")] create_type "t" struct T { a: Option<i32> }"#,
+            "write the name there",
+        ),
+        (
+            r#"#[enum_value(name = "t")] create_type "t" enum T { A }"#,
             "given twice",
+        ),
+        (
+            r#"create_table "t" { #[column(name = "a", name = "b")] a: i32 }"#,
+            "given twice",
+        ),
+        (
+            r#"create_table "t" { #[column(name = "a")] #[column(name = "b")] a: i32 }"#,
+            "given twice",
+        ),
+        (
+            r#"create_table "t" {
+                #[column(references = "a"."id", references = "b"."id")] a: i32
+            }"#,
+            "given twice",
+        ),
+        (
+            r#"create_table "t" {
+                #[column(references = "a"."id", on_delete = restrict, on_delete = cascade)] a: i32
+            }"#,
+            "given twice",
+        ),
+        (
+            r#"create_table "t" { #[id(generated)] #[id] a: i64 }"#,
+            "a second `#[id]`",
         ),
         (r#"create_type "t" struct T { a: i32 }"#, "is an `Option`"),
         (
@@ -315,6 +359,22 @@ fn a_down_takes_neither_transactions_nor_attributes() {
         create_table "t" { #[id] a: i32 } }"#;
 
     assert!(parse_str::<SchemaChange>(documented).is_ok());
+}
+
+#[test]
+fn rupa_is_found_at_one_path() {
+    let cases = [
+        "#[rupa(crate = a, crate = b)] C; up {}",
+        "#[rupa(crate = a)] #[rupa(crate = b)] C; up {}",
+    ];
+
+    for source in cases {
+        let refused = parse_str::<SchemaChange>(source)
+            .expect_err("a second path is refused")
+            .to_string();
+
+        assert!(refused.contains("given twice"), "`{source}`: {refused}");
+    }
 }
 
 #[test]

@@ -76,6 +76,10 @@ impl Column {
 
         for attribute in &split.own {
             if attribute.path().is_ident("id") {
+                if key.is_some() {
+                    return Err(syn::Error::new_spanned(attribute, "a second `#[id]`"));
+                }
+
                 key = Some(Key::parse(attribute)?);
             } else {
                 options.read(attribute)?;
@@ -105,6 +109,10 @@ impl Column {
 impl Options {
     fn read(&mut self, attribute: &Attribute) -> syn::Result<()> {
         attribute.parse_nested_meta(|meta| {
+            if meta.path.is_ident("name") {
+                name::once(&meta, self.name.as_ref())?;
+            }
+
             match ColumnOption::parse(&meta)? {
                 Some(ColumnOption::Name(name)) => {
                     name::refuse_empty(&name)?;
@@ -123,10 +131,13 @@ impl Options {
             if meta.path.is_ident("default") {
                 name::set(&meta, &mut self.default)
             } else if meta.path.is_ident("references") {
+                name::once(&meta, self.references.as_ref())?;
                 self.references = Some(References::parse(meta.value()?)?);
 
                 Ok(())
             } else if meta.path.is_ident("on_delete") {
+                name::once(&meta, self.on_delete.as_ref())?;
+
                 let action: Ident = meta.value()?.parse()?;
                 let known = OnDelete::of(&action)?;
 

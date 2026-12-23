@@ -91,11 +91,17 @@ pub(crate) fn refuse_empty(name: &LitStr) -> syn::Result<()> {
     }
 }
 
+/// Refuses the option at `meta` if `given` already holds it.
+pub(crate) fn once<T>(meta: &ParseNestedMeta<'_>, given: Option<&T>) -> syn::Result<()> {
+    match given {
+        Some(_) => Err(meta.error("this option is given twice")),
+        None => Ok(()),
+    }
+}
+
 /// Reads `key = ".."` into `option`, once.
 pub(crate) fn set(meta: &ParseNestedMeta<'_>, option: &mut Option<LitStr>) -> syn::Result<()> {
-    if option.is_some() {
-        return Err(meta.error("this option is given twice"));
-    }
+    once(meta, option.as_ref())?;
 
     *option = Some(meta.value()?.parse()?);
 

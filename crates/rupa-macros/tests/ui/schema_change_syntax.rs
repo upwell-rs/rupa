@@ -32,4 +32,8 @@ rupa::schema_change! { DocPath; up { #[doc = include_str!("t.md")] create_table 
 
 rupa::schema_change! { DocAttributeOnStep; up { #[doc(hidden)] drop_table "t"; } }
 
+rupa::schema_change! { OtherName; up { #[enum_value(schema = "s")] create_type "t" enum T { A } } }
+
+rupa::schema_change! { Twice; up { create_table "t" { #[column(name = "a", name = "b")] a: i64 } } }
+
 fn main() {}

@@ -69,3 +69,15 @@ error: `drop_table` takes no attributes
    |
 33 | rupa::schema_change! { DocAttributeOnStep; up { #[doc(hidden)] drop_table "t"; } }
    |                                                 ^^^^^^^^^^^^^^
+
+error: `create_type` names the type; write the name there, as `create_type "s"."t"`
+  --> tests/ui/schema_change_syntax.rs:35:62
+   |
+35 | rupa::schema_change! { OtherName; up { #[enum_value(schema = "s")] create_type "t" enum T { A } } }
+   |                                                              ^^^
+
+error: this option is given twice
+  --> tests/ui/schema_change_syntax.rs:37:76
+   |
+37 | rupa::schema_change! { Twice; up { create_table "t" { #[column(name = "a", name = "b")] a: i64 } } }
+   |                                                                            ^^^^

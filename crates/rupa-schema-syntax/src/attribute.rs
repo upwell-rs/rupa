@@ -63,6 +63,10 @@ pub fn crate_path(attribute: &Attribute, path: &mut Option<Path>) -> syn::Result
             return Err(meta.error("unknown `rupa` attribute; expected `crate = path`"));
         }
 
+        if path.is_some() {
+            return Err(meta.error("this option is given twice"));
+        }
+
         *path = Some(meta.value()?.parse()?);
 
         Ok(())
