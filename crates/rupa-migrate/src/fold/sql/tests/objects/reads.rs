@@ -5,7 +5,7 @@ use super::{assert_passes, objects};
 use crate::Engine::Postgres;
 
 /// Makes tables whose columns have some names in common.
-const MADE: &str = "CREATE TYPE addr AS (city text, zip text);
+pub(super) const MADE: &str = "CREATE TYPE addr AS (city text, zip text);
     CREATE TABLE t (a int, b int, c int, addr addr);
     CREATE TABLE u (a int, b int, d int);
     CREATE TABLE w (c int, e int);
@@ -13,19 +13,29 @@ const MADE: &str = "CREATE TYPE addr AS (city text, zip text);
     CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
     CREATE FUNCTION g(b int) RETURNS int LANGUAGE sql AS 'SELECT 1'";
 
-const DROPPED: &str = "ALTER TABLE t DROP COLUMN b CASCADE";
+pub(super) const DROPPED: &str = "ALTER TABLE t DROP COLUMN b CASCADE";
 
 const DROPPED_OTHER: &str = "ALTER TABLE w DROP COLUMN e CASCADE";
 
-/// Whether the object `made` goes with the column `b` of the table `t`.
-fn goes(made: &'static str) -> bool {
+/// The same tables, of whose columns a check knows none.
+const UNKNOWN: &str = "CREATE TYPE addr AS (city text, zip text);
+    CREATE TABLE IF NOT EXISTS t ();
+    CREATE TABLE IF NOT EXISTS u ();
+    CREATE TABLE IF NOT EXISTS w ();
+    CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'";
+
+/// Whether the object `made` goes with the column `b` of the table `t`. If it
+/// does, a check lets it be made again, also without knowing the column.
+pub(super) fn goes(made: &'static str) -> bool {
     let before = objects(Postgres, &[MADE, made]);
     let after = objects(Postgres, &[MADE, made, DROPPED]);
 
     let goes = before != after;
     let again = if goes { made } else { DROPPED_OTHER };
 
-    assert_passes(Postgres, &[MADE, made, DROPPED, again]);
+    for tables in [MADE, UNKNOWN] {
+        assert_passes(Postgres, &[tables, made, DROPPED, again]);
+    }
 
     goes
 }
@@ -140,7 +150,7 @@ fn a_view_that_only_seems_to_name_a_column_stays() {
 fn a_word_of_the_syntax_is_no_column() {
     const WORDS: &str = "CREATE TABLE z (id int, ts timestamp, partition int, current int,
         row int, nulls int, first int, year int, date date, ordinality int, count int,
-        content text)";
+        content text, pg_collation_for int)";
 
     for (column, query, left) in [
         (
@@ -174,6 +184,16 @@ fn a_word_of_the_syntax_is_no_column() {
             true,
         ),
         ("count", "id FROM z ORDER BY count", false),
+        (
+            "pg_collation_for",
+            "COLLATION FOR (content) FROM z ORDER BY pg_collation_for",
+            true,
+        ),
+        (
+            "pg_collation_for",
+            "COLLATION FOR (content) FROM z ORDER BY id, abs(pg_collation_for)",
+            false,
+        ),
         ("content", "xmlparse(content 'a')", true),
         ("content", "xmlparse(content content)", false),
     ] {
@@ -203,11 +223,62 @@ fn a_table_is_read_by_the_query_with_its_name() {
 }
 
 #[test]
+fn a_recursive_view_reads_itself_by_its_name() {
+    for (made, left) in [
+        (
+            "RECURSIVE VIEW app.t (a, b) AS SELECT a, d FROM u UNION SELECT a, b FROM t",
+            true,
+        ),
+        ("VIEW app.t AS SELECT a, b FROM t", false),
+    ] {
+        let schema = folded(&format!(
+            "{MADE}; CREATE SCHEMA app; CREATE {made}; {DROPPED}"
+        ));
+
+        assert_eq!(
+            schema.objects.iter().any(|own| own.name == "t"),
+            left,
+            "{made}"
+        );
+    }
+}
+
+#[test]
+fn a_check_takes_a_column_no_step_made_for_one_that_goes() {
+    const VIEW: &str = "CREATE VIEW v AS SELECT u.id FROM u JOIN w ON w.id = u.team_id";
+    const TRIGGER: &str = "CREATE TRIGGER v BEFORE UPDATE ON u FOR EACH ROW
+        WHEN (NEW.team_id = 1) EXECUTE FUNCTION f()";
+    const DROPPED: &str = "ALTER TABLE u DROP COLUMN team_id CASCADE";
+
+    for tables in [
+        "CREATE TABLE IF NOT EXISTS u (id int); CREATE TABLE w (id int)",
+        "CREATE TABLE u (id int); CREATE TABLE w (id int);
+            DO $$ BEGIN ALTER TABLE u ADD COLUMN team_id int; END $$",
+        "DO $$ BEGIN CREATE TABLE u (id int, team_id int); END $$",
+    ] {
+        for made in [
+            VIEW,
+            TRIGGER,
+            "CREATE VIEW v AS SELECT team_id FROM (SELECT 1 AS team_id) q JOIN u USING (team_id)",
+            "CREATE VIEW v AS SELECT id AS team_id FROM u GROUP BY id, team_id",
+        ] {
+            assert_passes(Postgres, &[tables, made, DROPPED, made]);
+        }
+    }
+}
+
+#[test]
 fn a_body_reads_the_columns_it_names() {
     for (body, expected) in [
         ("(SELECT max(b) FROM t)", true),
         ("(SELECT max(a) FROM t)", false),
         ("(SELECT count(*) FROM u WHERE b = 1)", false),
+        ("((SELECT a FROM t) ORDER BY b LIMIT 1)", true),
+        ("(SELECT count(*) FROM u JOIN t USING (b))", true),
+        (
+            "(SELECT count(*) FROM (SELECT a FROM u GROUP BY u.a, a) q, t)",
+            false,
+        ),
     ] {
         let made = format!("CREATE FUNCTION body() RETURNS bigint LANGUAGE sql RETURN {body}");
 
@@ -277,6 +348,6 @@ fn a_view_grouped_by_a_key_stays_without_a_foreign_key() {
 }
 
 /// The statement that makes the view `v` of `query`.
-fn view(query: &str) -> &'static str {
+pub(super) fn view(query: &str) -> &'static str {
     format!("CREATE VIEW v AS {query}").leak()
 }

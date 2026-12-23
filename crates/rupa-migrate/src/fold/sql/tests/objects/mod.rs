@@ -7,6 +7,7 @@ mod events;
 mod given;
 mod kinds;
 mod moves;
+mod queries;
 mod reads;
 mod refused;
 mod routines;

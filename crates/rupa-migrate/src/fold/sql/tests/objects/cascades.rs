@@ -89,6 +89,20 @@ fn a_view_on_a_table_no_step_made_may_go_with_a_column() {
 }
 
 #[test]
+fn views_go_with_the_types_of_the_columns_they_list() {
+    for from in [
+        "json_to_record('{}') AS x (k mood)",
+        "ROWS FROM (json_to_record('{}') AS (k mood)) x",
+    ] {
+        assert_takes(
+            format!("CREATE VIEW x AS SELECT k FROM {from}").leak(),
+            "DROP TYPE mood CASCADE",
+            &["view `x`"],
+        );
+    }
+}
+
+#[test]
 fn routines_go_with_the_types_they_take() {
     assert_takes(
         "CREATE FUNCTION h(mood) RETURNS int LANGUAGE sql AS 'SELECT 1';
@@ -224,6 +238,29 @@ fn a_string_in_a_view_is_only_a_name_where_one_goes() {
             left.iter().any(|own| own == "view `v`"),
             "{value}: {left:?}"
         );
+    }
+}
+
+#[test]
+fn a_string_in_a_body_is_only_a_name_where_one_goes() {
+    const DROPPED: &str = "DROP SEQUENCE s CASCADE";
+
+    for (body, unreadable) in [
+        ("(k = 's')", false),
+        ("(k IN ('s'))", false),
+        ("((k = 's') AND (upper('s') = k))", false),
+        ("(nextval('s') = 1)", true),
+    ] {
+        let made = format!(
+            "CREATE SEQUENCE s; CREATE FUNCTION f(k text) RETURNS bool LANGUAGE sql RETURN {body}"
+        )
+        .leak();
+
+        if unreadable {
+            super::super::assert_unreadable(&[made, DROPPED]);
+        } else {
+            assert_eq!(objects(Postgres, &[made, DROPPED]), ["function `f(text)`"]);
+        }
     }
 }
 
