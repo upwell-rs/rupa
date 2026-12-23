@@ -15,6 +15,9 @@ pub(in crate::fold) struct Reader<M> {
     /// The functions, tables, types and sequences that were renamed or moved
     /// to another schema.
     pub(super) former: Vec<Former>,
+    /// Every word that made an operator, a cast or another thing a schema
+    /// doesn't hold which rests on functions and types.
+    pub(super) resting: Vec<String>,
     /// Whether names may stand for other things until the migration ends, so
     /// that nothing more of it can be read.
     pub(in crate::fold) opaque: bool,
@@ -41,6 +44,7 @@ impl<M> Reader<M> {
         Self {
             objects: Objects::new(),
             former: Vec::new(),
+            resting: Vec::new(),
             opaque: false,
             left: Vec::new(),
             hiding: false,

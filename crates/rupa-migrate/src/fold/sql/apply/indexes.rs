@@ -230,9 +230,12 @@ impl<M: Clone> Context<M> {
             return Ok(());
         }
 
-        match &renamed.to {
+        let skips = self.may_skip(renamed.if_exists, name);
+        let taken = match &renamed.to {
             NewName::Name(to) => self.rename_index(by, name, to),
             NewName::Schema(_) => self.unreadable(),
-        }
+        };
+
+        if skips { Ok(()) } else { taken }
     }
 }

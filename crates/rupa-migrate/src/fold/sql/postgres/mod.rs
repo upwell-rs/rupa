@@ -5,6 +5,7 @@
 
 mod alter;
 mod built_in;
+mod clauses;
 mod columns;
 mod comment;
 mod data_types;
@@ -16,11 +17,12 @@ mod names;
 mod programs;
 mod queries;
 mod read;
+mod references;
 mod routines;
 mod tables;
 mod triggers;
 mod types;
 mod words;
 
-pub(super) use queries::{is_bare_call, is_known_call};
+pub(super) use queries::{OWN, is_bare_call, is_known_call};
 pub(super) use read::read;

@@ -73,6 +73,10 @@ const OPERATOR_KINDS: [&str; 5] = ["CAST", "COLLATION", "OPERATOR", "TEXT", "FOR
 /// depend on.
 const REACHING: [&str; 4] = ["ACCESS", "LANGUAGE", "PROCEDURAL", "TRANSFORM"];
 
+/// Kinds made with functions, which take them along, that a query or an
+/// expression can use without their name.
+const RESTING: [&str; 5] = ["ACCESS", "CAST", "OPERATOR", "TEXT", "TRANSFORM"];
+
 /// What `statement` changes.
 pub(in crate::fold::sql) fn read(statement: &Statement<'_>) -> Change {
     let cursor = Cursor::new(statement);
@@ -214,9 +218,15 @@ impl Cursor<'_> {
 
         self.eat_any(&["TRUSTED", "PROCEDURAL"]);
 
+        if self.is(&["LANGUAGE"]) {
+            return self.create_language(Existing::of(false, replaced));
+        }
+
         let known = self.is_other_kind()?;
 
-        if known || (replaced && self.is(&["LANGUAGE"])) {
+        if self.is_any(&RESTING) {
+            Ok(Change::CreateResting(self.words()))
+        } else if known {
             Ok(Change::Nothing)
         } else {
             Err(Unread)

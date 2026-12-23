@@ -186,6 +186,22 @@ impl Cursor<'_> {
         })
     }
 
+    /// What `CREATE` makes from `LANGUAGE` on. Without a function to handle it
+    /// that is the extension of its name.
+    pub(super) fn create_language(mut self, existing: Existing) -> Read<Change> {
+        let words = self.words();
+
+        self.expect(&["LANGUAGE"])?;
+
+        let named = Named::new(ObjectKind::Extension, qualified(None, self.ident()?));
+
+        Ok(if self.is_done() {
+            NewObject::new(named, existing).into()
+        } else {
+            Change::CreateResting(words)
+        })
+    }
+
     /// What follows `CREATE EXTENSION`. `CASCADE` makes others too, which it
     /// doesn't name.
     pub(super) fn create_extension(mut self) -> Read<Change> {
@@ -208,6 +224,11 @@ impl Cursor<'_> {
     /// read.
     pub(super) fn alter_extension(mut self) -> Read<Change> {
         let object = Named::new(ObjectKind::Extension, qualified(None, self.ident()?));
+        let home = if self.eat(&["SET", "SCHEMA"]) {
+            Some(self.ident()?)
+        } else {
+            None
+        };
 
         if self.is_any(&["ADD", "DROP"]) {
             return Err(Unread);
@@ -216,7 +237,7 @@ impl Cursor<'_> {
         Ok(Change::AlterObject(AlterObject {
             object,
             if_exists: false,
-            effect: Effect::Extended,
+            effect: Effect::Extended(home),
         }))
     }
 

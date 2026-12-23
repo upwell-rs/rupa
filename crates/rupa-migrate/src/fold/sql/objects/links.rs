@@ -4,9 +4,10 @@
 //! PostgreSQL doesn't look into a body it is given as a string, and neither
 //! does this.
 
-use super::key::{Argument, Key};
+use super::key::{Argument, Key, PUBLIC};
+use super::queries::{Column, Query};
+use crate::ObjectKind;
 use crate::fold::names::{Name, Qualified, Space};
-use crate::fold::sql::postgres;
 
 /// What a view, routine, trigger or extension of PostgreSQL names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,15 +20,19 @@ pub(in crate::fold::sql) struct Links {
     pub(in crate::fold::sql) calls: Vec<Qualified>,
     /// The function a trigger executes.
     pub(in crate::fold::sql) executes: Option<Qualified>,
-    /// The words that can be columns of what it reads.
-    pub(in crate::fold::sql) columns: Vec<String>,
-    /// Whether it reads every column there is, as `*` does.
+    /// The columns it reads of the tables that were known when it was made.
+    pub(in crate::fold::sql) columns: Vec<Column>,
+    /// Its queries, until that is worked out.
+    pub(in crate::fold::sql) queries: Vec<Query>,
+    /// Every word in it that can be a column.
+    pub(in crate::fold::sql) words: Vec<String>,
+    /// Those that are fields of a value.
+    pub(in crate::fold::sql) fields: Vec<String>,
+    /// Whether it may read a column without its name, as `*`, `NATURAL` or an
+    /// alias with columns do.
     pub(in crate::fold::sql) every: bool,
     /// Whether it groups rows: by a primary key, it depends on that.
     pub(in crate::fold::sql) grouped: bool,
-    /// Whether it has queries within others, whose columns can be named like
-    /// those of a table.
-    pub(in crate::fold::sql) nested: bool,
     /// The names it writes that may be anything, as those in a string.
     pub(in crate::fold::sql) loose: Vec<String>,
     /// Whether it has a type that isn't known.
@@ -49,7 +54,7 @@ pub(in crate::fold::sql) enum Target {
     Type(Qualified),
     Routine {
         key: Key,
-        /// Whether another has its name, so that a call may be of that.
+        /// Whether a call by its name may be of another.
         overloaded: bool,
     },
     /// A sequence, which a string can name.
@@ -98,9 +103,11 @@ impl Links {
             calls: Vec::new(),
             executes: None,
             columns: Vec::new(),
+            queries: Vec::new(),
+            words: Vec::new(),
+            fields: Vec::new(),
             every: false,
             grouped: false,
-            nested: false,
             loose: Vec::new(),
             unsure: false,
             home: None,
@@ -109,6 +116,20 @@ impl Links {
 
     /// Gives each name the form `written` has for it.
     pub(in crate::fold::sql) fn canonical(&mut self, written: impl Fn(Name<'_>) -> Qualified) {
+        let sources = self.queries.iter_mut().flat_map(|query| {
+            let named = query.named.iter_mut().filter_map(|own| own.of.as_mut());
+            let relations = query
+                .sources
+                .iter_mut()
+                .filter_map(|own| own.relation.as_mut());
+
+            named.chain(relations)
+        });
+
+        for name in sources {
+            *name = written(name.table());
+        }
+
         let spaces = [
             (&mut self.reads, Space::Table),
             (&mut self.types, Space::Type),
@@ -130,14 +151,12 @@ impl Links {
     }
 
     /// Whether what is called `key` and has these links goes with `target`.
-    /// `known` are the names `target` has and had, and `others` tells whether
-    /// a relation other than the table of a column may have one of its name.
+    /// `known` are the names `target` has and had.
     pub(in crate::fold::sql) fn depends(
         &self,
         key: &Key,
         target: &Target,
         known: &[&str],
-        others: impl Fn(&Qualified) -> bool,
     ) -> Depends {
         let loose = |names: &[&str]| {
             Depends::possibly(
@@ -158,27 +177,21 @@ impl Links {
                 .max(loose(known))
                 .max(Depends::possibly(self.unsure)),
             Target::Key(table) => Depends::possibly(self.grouped && self.reads.contains(table)),
-            Target::Column { table, column } => {
-                let named = self.columns.contains(column);
-                let lone =
-                    !self.nested && !self.reads.iter().any(|own| own != table && others(own));
-
-                if on(table) || lone {
-                    Depends::certainly(named && (on(table) || self.reads.contains(table)))
-                } else {
-                    Depends::possibly(named && self.reads.contains(table))
-                }
-            }
+            Target::Column { table, column } => self
+                .columns
+                .iter()
+                .filter(|own| own.table == *table && own.name == *column)
+                .map(|own| own.depends)
+                .max()
+                .unwrap_or(Depends::No),
             Target::Routine { key, overloaded } => {
                 let calls = self.calls.contains(&key.name);
-                let own = key.name.schema.is_none() && postgres::is_known_call(&key.name.name);
 
-                if calls && (*overloaded || own) {
+                if calls && *overloaded {
                     return Depends::Maybe;
                 }
 
-                Depends::certainly(calls || self.executes.as_ref() == Some(&key.name))
-                    .max(loose(known))
+                Depends::certainly(calls || self.runs(key)).max(loose(known))
             }
             Target::Schema(name) => {
                 let inside = |own: &Qualified| own.schema.as_ref() == Some(name);
@@ -192,8 +205,12 @@ impl Links {
                     .chain([&key.name])
                     .chain(taken(key));
 
+                let homeless =
+                    key.is(ObjectKind::Extension) && self.home.is_none() && name == PUBLIC;
+
                 Depends::certainly(named.any(inside) || self.home.as_ref() == Some(name))
                     .max(loose(known))
+                    .max(Depends::possibly(homeless))
             }
         }
     }
@@ -216,10 +233,34 @@ impl Links {
                 .chain(taken(key))
                 .any(|own| is_known(&own.name) || own.schema.as_deref().is_some_and(is_known))
             || self
-                .columns
+                .words
                 .iter()
                 .chain(&self.loose)
                 .any(|own| is_known(own))
+    }
+
+    /// Whether it is of a trigger that executes the function `key`, which is
+    /// one that takes nothing.
+    pub(in crate::fold::sql) fn runs(&self, key: &Key) -> bool {
+        key.takes_nothing() && self.executes.as_ref() == Some(&key.name)
+    }
+
+    /// Follows the routine `old` to the name `new`. If calls by its name may be
+    /// of another, each may be of either from now on.
+    pub(in crate::fold::sql) fn renamed_routine(&mut self, old: &Key, new: &Key, overloaded: bool) {
+        if self.runs(old) {
+            self.executes = Some(new.name.clone());
+        }
+
+        if overloaded {
+            let calls = self.calls.extract_if(.., |own| *own == old.name);
+
+            self.loose.extend(calls.map(|own| own.name));
+        } else {
+            for own in self.calls.iter_mut().filter(|own| **own == old.name) {
+                own.clone_from(&new.name);
+            }
+        }
     }
 
     /// Whether the type `name` is one of its own or of its arguments.
@@ -241,25 +282,25 @@ impl Links {
             .chain(&mut self.types)
             .chain(&mut self.calls)
             .chain(&mut self.executes)
+            .chain(self.columns.iter_mut().map(|own| &mut own.table))
     }
 
-    /// Every name of `space` it has, to change.
+    /// Every name of a relation or type it has that `space` holds, to change.
     pub(in crate::fold::sql) fn names_mut(
         &mut self,
         space: Space,
     ) -> impl Iterator<Item = &mut Qualified> {
-        let relations = self.reads.iter_mut().filter(move |_| space == Space::Table);
+        let relations = self
+            .reads
+            .iter_mut()
+            .chain(self.columns.iter_mut().map(|own| &mut own.table))
+            .filter(move |_| space == Space::Table);
         let types = self
             .types
             .iter_mut()
             .filter(move |_| matches!(space, Space::Table | Space::Type));
-        let routines = self
-            .calls
-            .iter_mut()
-            .chain(&mut self.executes)
-            .filter(move |_| space == Space::Index);
 
-        relations.chain(types).chain(routines)
+        relations.chain(types)
     }
 }
 

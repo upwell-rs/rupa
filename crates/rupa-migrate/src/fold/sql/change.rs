@@ -49,6 +49,9 @@ pub(in crate::fold) enum Change {
     /// Creates something with a name that is neither a table nor a type, or a
     /// temporary table.
     CreateObject(Box<NewObject>),
+    /// Creates something a schema doesn't hold, as an operator, that rests on
+    /// the functions and types among these words.
+    CreateResting(Vec<String>),
     DropObjects(DropObjects),
     RenameObject(RenameObject),
     AlterObject(AlterObject),

@@ -162,3 +162,65 @@ fn what_is_made_again_is_no_obstacle() {
         ],
     );
 }
+
+#[test]
+fn a_trigger_stays_without_a_namesake_of_its_function() {
+    assert_takes(
+        "CREATE FUNCTION f(int) RETURNS int LANGUAGE sql AS 'SELECT 1';
+         CREATE TRIGGER x BEFORE UPDATE ON t FOR EACH ROW EXECUTE FUNCTION f()",
+        "DROP FUNCTION f(int) CASCADE",
+        &["function `f(integer)`"],
+    );
+}
+
+#[test]
+fn a_string_is_only_a_name_where_one_goes() {
+    const SCHEMA: &str = "CREATE SCHEMA app; CREATE SEQUENCE s;
+        CREATE FUNCTION of_name(regclass) RETURNS int LANGUAGE sql AS 'SELECT 1'";
+
+    let defaults = |value: &str| {
+        format!("CREATE TABLE d (a text DEFAULT {value}, CHECK (a IN ('app', 's')))").leak()
+    };
+
+    for (value, dropped) in [
+        ("'app'", "DROP SCHEMA app CASCADE"),
+        ("'app'", "ALTER SCHEMA app RENAME TO b"),
+        ("'s'", "DROP SEQUENCE s CASCADE"),
+        ("upper('s')", "DROP SEQUENCE s CASCADE"),
+    ] {
+        objects(Postgres, &[SCHEMA, defaults(value), dropped]);
+    }
+
+    for (value, dropped) in [
+        ("nextval('app.s')", "DROP SCHEMA app CASCADE"),
+        ("nextval('s')", "DROP SEQUENCE s CASCADE"),
+        ("of_name('s')", "DROP SEQUENCE s CASCADE"),
+        ("'s'::regclass", "DROP SEQUENCE s CASCADE"),
+    ] {
+        super::super::assert_unreadable(&[SCHEMA, defaults(value), dropped]);
+    }
+}
+
+#[test]
+fn a_view_may_use_an_operator_that_goes_with_its_function() {
+    const FUNCTION: &str =
+        "CREATE FUNCTION same(mood, mood) RETURNS bool LANGUAGE sql AS 'SELECT true'";
+    const DROPPED: &str = "DROP FUNCTION same(mood, mood) CASCADE";
+
+    for used in [
+        "CREATE OPERATOR === (FUNCTION = same, LEFTARG = mood, RIGHTARG = mood)",
+        "CREATE CAST (mood AS int) WITH FUNCTION same(mood, mood)",
+    ] {
+        super::super::assert_unreadable(&[
+            MADE,
+            FUNCTION,
+            used,
+            "CREATE VIEW v AS SELECT m === m AS a FROM t",
+            DROPPED,
+        ]);
+    }
+
+    let other = "CREATE OPERATOR === (FUNCTION = int4eq, LEFTARG = int, RIGHTARG = int)";
+
+    objects(Postgres, &[MADE, FUNCTION, other, DROPPED]);
+}

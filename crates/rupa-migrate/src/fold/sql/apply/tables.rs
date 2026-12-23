@@ -187,8 +187,16 @@ impl<M: Clone> Context<M> {
             return self.table(name).map(drop);
         }
 
+        let skips = self.may_skip(altered.if_exists, name);
+
         for edit in &altered.edits {
-            self.sql_edit(by, name, edit)?;
+            let edited = self.sql_edit(by, name, edit);
+
+            if edited.is_err() && skips {
+                return Ok(());
+            }
+
+            edited?;
         }
 
         Ok(())

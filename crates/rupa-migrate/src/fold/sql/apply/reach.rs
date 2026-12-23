@@ -5,7 +5,7 @@ use crate::fold::generated::borrowed;
 use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{ColumnState, KeyKind, Value};
 use crate::fold::sql::change::{NOT_NULL, TableEdit};
-use crate::fold::sql::mentions::{Strings, mentions};
+use crate::fold::sql::mentions::mentions;
 use crate::fold::sql::objects::Target;
 use crate::fold::state::Scope;
 use crate::fold::tables::references;
@@ -47,7 +47,7 @@ impl<M: Clone> Context<M> {
         own.any(|own| names.contains(&own.as_str()))
             || self
                 .expressions()
-                .any(|text| names.iter().any(|name| mentions(text, name, Strings::All)))
+                .any(|text| names.iter().any(|name| mentions(text, name)))
     }
 
     /// Drops the column `name` with all that `CASCADE` takes along.
@@ -279,6 +279,10 @@ impl<M: Clone> Context<M> {
             return Ok(());
         }
 
+        let foreign = self.tables[at]
+            .foreign_keys
+            .iter()
+            .any(|own| own.key.name.as_deref() == Some(name));
         let (kind, columns) = self.tables[at]
             .constraints
             .iter()
@@ -291,7 +295,7 @@ impl<M: Clone> Context<M> {
             self.release(at, &columns)?;
         }
 
-        if drops == Drops::Cascade && matches!(kind, None | Some(KeyKind::Primary)) {
+        if drops == Drops::Cascade && !foreign && matches!(kind, None | Some(KeyKind::Primary)) {
             self.take_along(by, vec![Target::Key(table.into())])?;
         }
 

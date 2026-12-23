@@ -3,7 +3,11 @@
 
 mod cascades;
 mod doubts;
+mod events;
+mod given;
 mod kinds;
+mod moves;
+mod reads;
 mod refused;
 mod routines;
 mod triggers;

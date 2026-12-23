@@ -1,6 +1,6 @@
 //! Creating what has a name and is neither a table nor a type.
 
-use crate::fold::names::{Name, Space};
+use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::Made;
 use crate::fold::sql::lifetime::{Lifetime, TEMPORARY};
 use crate::fold::sql::named::{Existing, Named, NewObject};
@@ -41,16 +41,16 @@ impl<M: Clone> Context<M> {
     }
 
     /// What `named` names, by the name it is found by: a temporary one hides
-    /// any other. When building a schema, arguments that can't be read can't
-    /// tell one from another.
+    /// any other unless that is written with its schema. When building a
+    /// schema, arguments that can't be read can't tell one from another.
     pub(super) fn key_of(&mut self, named: &Named) -> Result<Key, FoldErrorKind<M>> {
         let mut key = self.key(named)?;
 
         if key.kind.is_relation() {
-            key.name = self.kept(key.name.table()).into();
+            key.name = self.kept(named.name.table()).into();
         } else if key.is(ObjectKind::Trigger)
             && self.engine == Engine::Sqlite
-            && key.name.schema.is_none()
+            && named.name.schema.is_none()
         {
             let hiding = Key {
                 name: Lifetime::Temporary.placed(key.name.clone()),
@@ -101,7 +101,7 @@ impl<M: Clone> Context<M> {
 
         self.readable(&key)?;
 
-        if key.is_public() {
+        if key.is_given() {
             return Ok(());
         }
 
@@ -113,12 +113,18 @@ impl<M: Clone> Context<M> {
             self.trigger_parts(&key, &links)?;
         }
 
+        if key.is(ObjectKind::View) && self.engine == Engine::Postgres {
+            let temporary = |own: &Qualified| self.kept(own.table()).schema == Some(TEMPORARY);
+
+            if links.reads.iter().any(temporary) {
+                key.name = Lifetime::Temporary.placed(key.name);
+            }
+        }
+
         links.canonical(|name| self.canonical(name).into());
         self.add_types(&mut links, new);
 
-        if links.every {
-            self.expand(&mut links);
-        }
+        self.find_columns(&mut links);
 
         let existing = self.standing(&mut key, new.existing)?;
 
@@ -138,13 +144,16 @@ impl<M: Clone> Context<M> {
             made.doubt();
         }
 
-        if new.ends {
-            self.reader.objects.bury(self.engine, self.mode, key, None);
-
-            return Ok(());
+        if new.schedule.goes() {
+            made.doubt();
         }
 
-        self.put_object(Object { made, key, links }, new)
+        let object = Object {
+            schedule: new.schedule,
+            ..Object::new(made, key, links)
+        };
+
+        self.put_object(object, new)
     }
 
     /// Whether what `key` names can be made, and what becomes of one there is.
@@ -154,12 +163,8 @@ impl<M: Clone> Context<M> {
         key: &mut Key,
         existing: Existing,
     ) -> Result<Standing, FoldErrorKind<M>> {
-        let full = key.clone();
-
-        if let Some(arguments) = &mut key.arguments {
-            arguments.all = None;
-        }
-
+        let unique = key.unique();
+        let full = std::mem::replace(key, unique);
         let found = self.certain_named(key)?;
 
         if let Some((object, by, replaceable)) = found {
@@ -195,7 +200,8 @@ impl<M: Clone> Context<M> {
     }
 
     /// Whether `IF NOT EXISTS` passes over what `key` names, which there is:
-    /// MySQL refuses the name of a trigger on another table.
+    /// MySQL refuses the name of a trigger on another table. When checking, one
+    /// that is written differently may be the same.
     fn keeps(&self, key: &Key) -> bool {
         self.engine != Engine::MySql
             || !key.is(ObjectKind::Trigger)
@@ -203,7 +209,11 @@ impl<M: Clone> Context<M> {
                 .reader
                 .objects
                 .find(self.engine, self.mode, key)
-                .is_some_and(|at| self.reader.objects.living[at].key.on == key.on)
+                .is_some_and(|at| {
+                    let own = &self.reader.objects.living[at].key;
+
+                    own.shares_table(self.engine, self.mode, key)
+                })
     }
 
     /// What certainly has the name of `key` already: what to call it, who made

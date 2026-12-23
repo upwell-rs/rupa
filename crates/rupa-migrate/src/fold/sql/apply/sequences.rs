@@ -57,11 +57,12 @@ impl<M: Clone> Context<M> {
             made.doubt();
         }
 
-        self.reader.objects.living.push(Object {
-            made,
-            key: Key::new(Kind::Object(ObjectKind::Sequence), key.name.clone()),
-            links: Links::new(),
-        });
+        let key = Key::new(Kind::Object(ObjectKind::Sequence), key.name.clone());
+
+        self.reader
+            .objects
+            .living
+            .push(Object::new(made, key, Links::new()));
 
         Ok(())
     }

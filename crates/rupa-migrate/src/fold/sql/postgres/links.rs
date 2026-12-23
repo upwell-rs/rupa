@@ -1,59 +1,55 @@
-//! What a query, a body in SQL or another expression names, read word by word.
+//! What a query or another expression names, read word by word.
+//! [`clauses`](super::clauses) has the keywords, which tell what the words after
+//! them are, and [`references`](super::references) the names.
 
 use sqlparser::tokenizer::Token;
 
-use super::queries::{is_known_call, is_syntax};
-use super::words::{OPERATORS, starts_with};
 use crate::fold::expression::is_any;
-use crate::fold::names::Qualified;
-use crate::fold::sql::change::BaseType;
-use crate::fold::sql::cursor::{Cursor, qualified};
-use crate::fold::sql::mentions::parts;
-use crate::fold::sql::objects::Links;
+use crate::fold::sql::cursor::Cursor;
+use crate::fold::sql::objects::{Links, Query, Reference, Source};
 
-/// Keywords that end the list of relations a query reads.
-const AFTER_FROM: [&str; 14] = [
-    "WHERE",
-    "GROUP",
-    "HAVING",
-    "ORDER",
-    "LIMIT",
-    "OFFSET",
-    "FETCH",
-    "FOR",
-    "UNION",
-    "EXCEPT",
-    "INTERSECT",
-    "WINDOW",
-    "RETURNING",
-    "SET",
-];
-
-/// Functions that take the name of a sequence in a string.
-const OF_SEQUENCES: [&str; 3] = ["nextval", "currval", "setval"];
+/// What the words of a query are part of.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Part {
+    /// None of the others.
+    #[default]
+    Other,
+    /// The columns it gives.
+    Selected,
+    /// What it takes rows from.
+    From,
+    /// `ORDER BY`, where a name can be of a column it gives.
+    Ordered,
+}
 
 /// What the parentheses around a word are part of.
 #[derive(Debug, Clone, Copy, Default)]
-struct Frame {
-    /// A query, whose `FROM` lists relations.
-    query: bool,
-    /// The list of relations of one.
-    from: bool,
-    /// The place of a relation in that list.
-    relation: bool,
-    /// `CAST`, whose `AS` a type follows.
-    cast: bool,
+pub(super) struct Frame {
+    /// Whether they hold a query, whose `FROM` lists relations.
+    pub(super) query: bool,
+    pub(super) part: Part,
+    /// Whether the name of a relation comes next.
+    pub(super) relation: bool,
+    /// Whether they are those of `CAST`, whose `AS` a type follows.
+    pub(super) cast: bool,
+    /// Whether they hold several queries as one, as `UNION` makes them.
+    pub(super) united: bool,
+    /// The position of the query here.
+    pub(super) at: usize,
+    /// That of the query around it whose columns it can name, if any.
+    pub(super) outer: Option<usize>,
 }
 
 /// What was read so far.
-struct Reading<'a> {
-    cursor: Cursor<'a>,
-    links: Links,
+pub(super) struct Reading<'a> {
+    pub(super) cursor: Cursor<'a>,
+    pub(super) links: Links,
     /// The parentheses around the next word, the innermost last.
-    frames: Vec<Frame>,
+    pub(super) frames: Vec<Frame>,
     /// The names `WITH` gives to queries.
-    common: Vec<String>,
-    queries: usize,
+    pub(super) common: Vec<String>,
+    /// The names each query gives to its columns.
+    pub(super) outputs: Vec<Vec<String>>,
 }
 
 impl Cursor<'_> {
@@ -65,45 +61,72 @@ impl Cursor<'_> {
             links: Links::new(),
             frames: vec![Frame::default()],
             common: own.map(str::to_owned).into_iter().collect(),
-            queries: 0,
+            outputs: Vec::new(),
         };
+
+        reading.begin(None);
 
         while !reading.cursor.is_done() {
             reading.token();
         }
-
-        reading.links.nested = reading.queries > 1;
 
         reading.links
     }
 }
 
 impl Links {
-    /// Adds what `other` names.
-    pub(super) fn extend(&mut self, other: Self) {
+    /// Adds what `other` names, whose queries can also name the columns of the
+    /// query at `outer`.
+    pub(super) fn extend(&mut self, other: Self, outer: Option<usize>) {
+        let before = self.queries.len();
+
+        self.queries
+            .extend(other.queries.into_iter().map(|own| Query {
+                outer: own.outer.map(|at| at + before).or(outer),
+                ..own
+            }));
         self.reads.extend(other.reads);
         self.types.extend(other.types);
         self.calls.extend(other.calls);
-        self.columns.extend(other.columns);
+        self.words.extend(other.words);
+        self.fields.extend(other.fields);
         self.loose.extend(other.loose);
         self.every |= other.every;
         self.grouped |= other.grouped;
-        self.nested |= other.nested;
         self.unsure |= other.unsure;
     }
 }
 
 impl Reading<'_> {
-    fn frame(&mut self) -> Option<&mut Frame> {
+    pub(super) fn frame(&mut self) -> Option<&mut Frame> {
         self.frames.last_mut()
     }
 
-    fn top(&self) -> Frame {
+    pub(super) fn top(&self) -> Frame {
         self.frames.last().copied().unwrap_or_default()
     }
 
+    /// Adds a query that can name the columns of the one at `outer`, and gives
+    /// its position.
+    pub(super) fn begin(&mut self, outer: Option<usize>) -> usize {
+        self.links.queries.push(Query {
+            outer,
+            ..Query::default()
+        });
+        self.outputs.push(Vec::new());
+
+        self.links.queries.len() - 1
+    }
+
+    /// The query that the next word is part of.
+    pub(super) fn query(&mut self) -> &mut Query {
+        let at = self.top().at;
+
+        &mut self.links.queries[at]
+    }
+
     /// Whether the token before the next is one of the keywords `words`.
-    fn follows(&self, words: &[&str]) -> bool {
+    pub(super) fn follows(&self, words: &[&str]) -> bool {
         matches!(
             self.cursor.back(1),
             Some(Token::Word(word)) if word.quote_style.is_none() && is_any(&word.value, words)
@@ -117,6 +140,7 @@ impl Reading<'_> {
 
         match token {
             Token::Word(_) => return self.word(),
+            Token::Period => return self.field(),
             Token::LParen => self.open(),
             Token::RParen => {
                 if self.frames.len() > 1 {
@@ -125,22 +149,15 @@ impl Reading<'_> {
             }
             Token::Comma => {
                 if let Some(frame) = self.frame() {
-                    frame.relation = frame.from;
+                    frame.relation = frame.part == Part::From;
                 }
             }
-            Token::SemiColon => self.frames = vec![Frame::default()],
             Token::DoubleColon => {
                 self.cursor.at += 1;
 
                 return self.cast();
             }
-            Token::Mul => {
-                let top = self.top();
-                let listed = matches!(self.cursor.back(1), Some(Token::Comma | Token::Period))
-                    || self.follows(&["SELECT", "DISTINCT", "ALL"]);
-
-                self.links.every |= top.query && !top.from && listed;
-            }
+            Token::Mul if self.is_all() => self.refer(Reference::all(None)),
             _ if self.string() => return,
             _ => {}
         }
@@ -148,66 +165,52 @@ impl Reading<'_> {
         self.cursor.at += 1;
     }
 
-    /// Enters the parentheses that open here.
+    /// Whether the `*` that comes next stands for columns: it is the first of
+    /// its item.
+    fn is_all(&self) -> bool {
+        let distinct = self.cursor.back(1) == Some(&Token::RParen) && !self.cursor.is_alias();
+
+        self.lists()
+            && (distinct
+                || self.cursor.back(1) == Some(&Token::Comma)
+                || self.follows(&["SELECT", "DISTINCT", "ALL"]))
+    }
+
+    /// Whether the columns a query gives are listed here.
+    pub(super) fn lists(&self) -> bool {
+        self.top().part == Part::Selected
+    }
+
+    /// Enters the parentheses that open here. A query in the place of a
+    /// relation can only name the columns of the others after `LATERAL`.
     fn open(&mut self) {
         let top = self.top();
         let cast = self.follows(&["CAST"]);
+        let mut inner = self.cursor;
+
+        inner.at += 1;
+
+        let listed = top.relation;
+        let nested = listed && inner.starts_query();
+        let apart = listed && !self.follows(&["LATERAL"]);
+
+        if nested {
+            self.query().sources.push(Source::opaque(String::new()));
+        }
 
         if let Some(frame) = self.frame() {
             frame.relation = false;
         }
 
         self.frames.push(Frame {
-            query: top.relation,
-            from: top.relation,
+            query: listed,
+            part: if listed { Part::From } else { Part::Other },
             relation: top.relation,
             cast,
+            united: false,
+            at: top.at,
+            outer: if apart { top.outer } else { Some(top.at) },
         });
-    }
-
-    /// Passes a string if one comes next, which may name something if it is
-    /// taken for the name of a relation.
-    fn string(&mut self) -> bool {
-        let start = self.cursor;
-        let Ok(text) = self.cursor.string() else {
-            return false;
-        };
-        let registered = |word: Option<&str>| word.is_some_and(|word| starts_with(word, "reg"));
-        let argument = matches!(start.back(1), Some(Token::LParen))
-            && matches!(
-                start.back(2),
-                Some(Token::Word(word))
-                    if is_any(&word.value, &OF_SEQUENCES) || starts_with(&word.value, "pg_")
-            );
-        let cast = self.cursor.peek() == Some(&Token::DoubleColon)
-            && registered(self.cursor.word_ahead(1));
-        let cast_to = self.cursor.is(&["AS"]) && registered(self.cursor.word_ahead(1));
-
-        if argument || cast || cast_to {
-            self.links.loose.extend(
-                parts(&text)
-                    .filter(|part| !part.is_empty())
-                    .map(str::to_owned),
-            );
-        }
-
-        true
-    }
-
-    /// Reads the type something is cast to.
-    fn cast(&mut self) {
-        let mut ahead = self.cursor;
-
-        match ahead.data_type() {
-            Ok(ty) => {
-                self.cursor = ahead;
-
-                if let BaseType::Named { name, .. } = ty.base {
-                    self.links.types.push(name);
-                }
-            }
-            Err(_) => self.cursor.at += 1,
-        }
     }
 
     fn word(&mut self) {
@@ -221,166 +224,11 @@ impl Reading<'_> {
             let mut named = self.cursor;
 
             self.common.extend(named.ident());
-            self.pass_alias();
+            self.pass_name();
 
             return;
         }
 
         self.name();
-    }
-
-    /// Passes the keyword that comes next, if it is one that tells what the
-    /// words after it are.
-    fn keyword(&mut self) -> bool {
-        let top = self.top();
-        let frame = if self.cursor.is(&["SELECT"]) {
-            self.queries += 1;
-
-            Frame {
-                query: true,
-                from: false,
-                relation: false,
-                ..top
-            }
-        } else if self.cursor.is(&["FROM"]) {
-            let compares = self.follows(&["DISTINCT"])
-                && matches!(
-                    self.cursor.back(2),
-                    Some(Token::Word(word)) if is_any(&word.value, &["IS", "NOT"])
-                );
-            let lists = (top.query && !compares) || self.follows(&["DELETE"]);
-
-            Frame {
-                query: top.query || lists,
-                from: top.from || lists,
-                relation: lists,
-                ..top
-            }
-        } else if self.cursor.is(&["JOIN"]) {
-            Frame {
-                relation: top.from,
-                ..top
-            }
-        } else if self.cursor.is_any(&["TABLE", "INTO"])
-            || (self.cursor.is(&["UPDATE"]) && !self.follows(&["FOR", "DO", "KEY"]))
-        {
-            Frame {
-                relation: true,
-                ..top
-            }
-        } else if self.cursor.is_any(&AFTER_FROM) {
-            self.links.grouped |= self.cursor.is(&["GROUP"]);
-
-            Frame {
-                from: false,
-                relation: false,
-                ..top
-            }
-        } else if self.cursor.is(&["AS"]) {
-            self.cursor.at += 1;
-
-            if top.cast {
-                self.cast();
-            } else if matches!(self.cursor.peek(), Some(Token::Word(_)))
-                && !self.cursor.is_any(&["NOT", "MATERIALIZED"])
-            {
-                self.pass_alias();
-            }
-
-            return true;
-        } else if self.cursor.is_any(&["ONLY", "LATERAL"]) {
-            top
-        } else {
-            return false;
-        };
-
-        if let Some(own) = self.frame() {
-            *own = frame;
-        }
-
-        self.cursor.at += 1;
-
-        true
-    }
-
-    /// Passes a name something gets here, and those of its columns.
-    fn pass_alias(&mut self) {
-        self.cursor.at += 1;
-
-        if self.cursor.skip_parens().is_err() {
-            self.cursor.at = self.cursor.end;
-        }
-    }
-
-    /// Reads a name with what it is in, and what it is of by its place.
-    fn name(&mut self) {
-        let start = self.cursor;
-        let mut names = Vec::new();
-
-        while let Ok(name) = self.cursor.ident() {
-            names.push(name);
-
-            if self.cursor.peek() != Some(&Token::Period)
-                || !matches!(self.cursor.ahead(1), Some(Token::Word(_)))
-            {
-                break;
-            }
-
-            self.cursor.at += 1;
-        }
-
-        let Some(name) = names.pop() else {
-            self.cursor.at = start.at + 1;
-
-            return;
-        };
-        let whole = qualified(names.pop(), name);
-        let calls = self.cursor.peek() == Some(&Token::LParen);
-
-        if self.top().relation {
-            return self.relation(whole, calls);
-        }
-
-        let known = calls && is_known_call(&whole.name);
-
-        if start.is_alias() && start.is_named_word() && !known {
-            self.cursor.at = start.at;
-
-            return self.pass_alias();
-        }
-
-        if calls {
-            if !is_syntax(&whole.name) {
-                self.links.calls.push(whole);
-            }
-        } else if self.cursor.string_ahead() {
-            self.cursor.at = start.at;
-            self.cast();
-        } else if self.cursor.peek() != Some(&Token::Period) && start.is_value(&whole) {
-            self.links.columns.push(whole.name);
-        }
-    }
-
-    /// Takes `name` where a relation goes, and passes its alias.
-    fn relation(&mut self, name: Qualified, calls: bool) {
-        if let Some(frame) = self.frame() {
-            frame.relation = false;
-        }
-
-        if calls {
-            self.links.calls.push(name);
-
-            return;
-        }
-
-        if name.schema.is_none() && self.common.contains(&name.name) {
-            self.links.loose.push(name.name);
-        } else {
-            self.links.reads.push(name);
-        }
-
-        if self.cursor.is_named_word() && !self.cursor.is_any(&OPERATORS) {
-            self.pass_alias();
-        }
     }
 }

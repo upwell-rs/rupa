@@ -1,9 +1,8 @@
 //! What goes along with something dropped: `CASCADE` takes what names it, and
 //! then whatever names that.
 
-use crate::fold::names::Qualified;
 use crate::fold::sql::change::Called;
-use crate::fold::sql::mentions::{Strings, calls, mentions};
+use crate::fold::sql::mentions::{calls, mentions};
 use crate::fold::sql::objects::{Depends, Key, Kind, Target};
 use crate::fold::sql::postgres;
 use crate::fold::{Context, FoldErrorKind, Mode};
@@ -56,7 +55,11 @@ impl<M: Clone> Context<M> {
             }
         }
 
-        if self.is_of(&rows) || self.is_named(&names) || self.calls_unknown() {
+        if self.is_of(&rows)
+            || self.is_named(&names)
+            || self.calls_unknown()
+            || self.is_rested_on(&names, &gone)
+        {
             self.unreadable()?;
         }
 
@@ -102,17 +105,13 @@ impl<M: Clone> Context<M> {
     /// What depends on `target`, or may.
     fn dependents(&self, target: &Target) -> Vec<(Key, Depends)> {
         let known = self.with_former([target.name()]);
-        let others = |name: &Qualified| match target {
-            Target::Column { column, .. } => self.may_have(name.table(), column),
-            _ => false,
-        };
 
         self.reader
             .objects
             .living
             .iter()
             .filter(|own| matches!(own.key.kind, Kind::Object(_)))
-            .map(|own| (own, own.links.depends(&own.key, target, &known, others)))
+            .map(|own| (own, own.links.depends(&own.key, target, &known)))
             .filter(|(_, depends)| *depends != Depends::No)
             .map(|(own, depends)| (own.key.clone(), depends))
             .collect()
@@ -160,6 +159,31 @@ impl<M: Clone> Context<M> {
         gone
     }
 
+    /// Whether an operator, a cast or the like was made with one of `names`, so
+    /// that it goes along, and something is left beside `gone` that may use it.
+    fn is_rested_on(&self, names: &[&str], gone: &[Target]) -> bool {
+        let known = self.with_former(names.iter().copied());
+        let rests = self
+            .reader
+            .resting
+            .iter()
+            .any(|own| known.contains(&own.as_str()));
+        let left = |key: &Key| {
+            !gone
+                .iter()
+                .any(|target| matches!(target, Target::Routine { key: own, .. } if own == key))
+        };
+
+        rests
+            && (self.expressions().next().is_some()
+                || self
+                    .reader
+                    .objects
+                    .living
+                    .iter()
+                    .any(|own| own.key.has_code() && left(&own.key)))
+    }
+
     /// Whether a column is of the type of a row of one of `relations`, or an
     /// expression names one.
     fn is_of(&self, relations: &[&str]) -> bool {
@@ -170,11 +194,9 @@ impl<M: Clone> Context<M> {
             .any(|used| known.contains(&used.ty.name.as_str()));
 
         typed
-            || self.expressions().any(|text| {
-                known
-                    .iter()
-                    .any(|name| mentions(text, name, Strings::Relations))
-            })
+            || self
+                .expressions()
+                .any(|text| known.iter().any(|name| mentions(text, name)))
     }
 
     /// Whether a query may change the schema through what it calls. One of

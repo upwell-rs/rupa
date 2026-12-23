@@ -7,6 +7,8 @@ use crate::fold::graves::End;
 use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::Made;
 use crate::fold::sql::lifetime::TEMPORARY;
+use crate::fold::sql::postgres;
+use crate::fold::sql::schedule::Schedule;
 use crate::{DatabaseObject, Engine, ObjectKind};
 
 /// Something with a name, and the migration that made it.
@@ -15,6 +17,8 @@ pub(in crate::fold::sql) struct Object<M> {
     pub(in crate::fold::sql) made: Made<M>,
     pub(in crate::fold::sql) key: Key,
     pub(in crate::fold::sql) links: Links,
+    /// When an event runs.
+    pub(in crate::fold::sql) schedule: Schedule,
 }
 
 /// What has a name beside tables and types.
@@ -37,6 +41,15 @@ pub(in crate::fold::sql) struct Gone<M> {
 }
 
 impl<M> Object<M> {
+    pub(in crate::fold::sql) fn new(made: Made<M>, key: Key, links: Links) -> Self {
+        Self {
+            made,
+            key,
+            links,
+            schedule: Schedule::default(),
+        }
+    }
+
     /// Whether it is the relation `name` or an index of it.
     fn belongs(&self, engine: Engine, name: Name<'_>) -> bool {
         let of = self
@@ -95,6 +108,42 @@ impl<M> Objects<M> {
             .iter()
             .filter(|own| own.key.kind.is_routine())
             .map(|own| own.key.name.name.as_str())
+    }
+
+    /// Whether a call by the name of the routine `key` may be of another: one
+    /// that shares it, or one of PostgreSQL's own.
+    pub(in crate::fold::sql) fn is_overloaded(&self, key: &Key) -> bool {
+        let own = key.name.schema.is_none() && postgres::is_known_call(&key.name.name);
+
+        own || self
+            .living
+            .iter()
+            .any(|own| own.key.kind.is_routine() && own.key.name == key.name && own.key != *key)
+    }
+
+    /// Follows the routine `old` to the name `new` wherever another names it.
+    /// What may name it under another spelling is no longer certain.
+    pub(in crate::fold::sql) fn renamed_routine(
+        &mut self,
+        engine: Engine,
+        mode: Mode,
+        old: &Key,
+        new: &Key,
+    ) {
+        let overloaded = self.is_overloaded(old);
+        let near = |own: &Qualified| {
+            mode == Mode::Check && *own != old.name && own.table().may_be(engine, old.name.table())
+        };
+
+        for own in &mut self.living {
+            let named = own.links.calls.iter().chain(&own.links.executes);
+
+            if named.into_iter().any(near) {
+                own.made.doubt();
+            }
+
+            own.links.renamed_routine(old, new, overloaded);
+        }
     }
 
     /// The position of what `key` names.
@@ -184,15 +233,20 @@ impl<M> Objects<M> {
         }
     }
 
-    /// Follows the column `from` of the table `table` to the name `to`.
+    /// Follows the column `from` of the table `table` to the name `to`. A word
+    /// may be of another column, so it can be either from now on.
     pub(in crate::fold) fn renamed_column(&mut self, table: Name<'_>, from: &str, to: &str) {
         let table = Qualified::from(table);
 
         for own in &mut self.living {
-            if own.links.reads.contains(&table) || own.key.on.as_ref() == Some(&table) {
-                for column in own.links.columns.iter_mut().filter(|own| *own == from) {
-                    to.clone_into(column);
-                }
+            let columns = own.links.columns.iter_mut();
+
+            for column in columns.filter(|own| own.table == table && own.name == from) {
+                to.clone_into(&mut column.name);
+            }
+
+            if own.links.words.iter().any(|word| word == from) {
+                own.links.words.push(to.to_owned());
             }
         }
     }
@@ -280,11 +334,12 @@ impl<M> Objects<M> {
         ended
     }
 
-    /// What a schema lists, in order.
+    /// What a schema lists, in order. An event that goes by itself may be gone.
     pub(in crate::fold) fn listed(&self) -> Vec<DatabaseObject> {
         let mut listed: Vec<_> = self
             .living
             .iter()
+            .filter(|own| !own.schedule.goes())
             .filter_map(|own| own.key.listed())
             .collect();
 

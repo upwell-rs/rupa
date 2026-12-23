@@ -6,7 +6,10 @@ use crate::fold::names::Qualified;
 use crate::fold::sql::change::Change;
 use crate::fold::sql::cursor::{Cursor, Read, qualified};
 use crate::fold::sql::named::{DropObjects, Existing, Named, NewObject};
-use crate::fold::sql::objects::Links;
+use crate::fold::sql::objects::{Links, Query, Reference, Source};
+
+/// The names a trigger has for the row it runs for.
+const ROWS: [&str; 2] = ["new", "old"];
 
 impl Cursor<'_> {
     /// What follows `CREATE TRIGGER`: its name, the table, the columns whose
@@ -14,13 +17,14 @@ impl Cursor<'_> {
     pub(super) fn create_trigger(mut self, existing: Existing) -> Read<Change> {
         let name = self.ident()?;
         let mut links = Links::new();
+        let mut columns = Vec::new();
 
         while !self.eat(&["ON"]) {
             if self.eat(&["UPDATE", "OF"]) {
-                links.columns.push(self.ident()?);
+                columns.push(self.ident()?);
 
                 while self.eat_token(&Token::Comma) {
-                    links.columns.push(self.ident()?);
+                    columns.push(self.ident()?);
                 }
             } else {
                 self.next()?;
@@ -28,10 +32,21 @@ impl Cursor<'_> {
         }
 
         let table = self.name()?;
+        let row = |alias: &str| Source {
+            alias: alias.to_owned(),
+            ..Source::relation(table.clone())
+        };
+
+        links.words.clone_from(&columns);
+        links.queries.push(Query {
+            sources: ROWS.map(row).into(),
+            named: columns.into_iter().map(Reference::value).collect(),
+            ..Query::default()
+        });
 
         while !self.eat(&["EXECUTE"]) {
             if self.eat(&["WHEN"]) {
-                links.extend(self.parens()?.links(None));
+                links.extend(self.parens()?.links(None), Some(0));
             } else {
                 self.next()?;
             }

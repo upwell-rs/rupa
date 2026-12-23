@@ -1,12 +1,12 @@
 //! The types routines take and give, and the columns a query reads.
 
 use crate::ObjectKind;
-use crate::fold::names::Name;
+use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{Form, Value};
 use crate::fold::sql::change::{BaseType, DataType};
 use crate::fold::sql::named::{NewObject, Parameter, ParameterType, Way};
 use crate::fold::sql::objects::{Argument, Arguments, Kind, Links};
-use crate::fold::{Context, FoldErrorKind, SchemaObject};
+use crate::fold::{Context, FoldErrorKind, Mode, SchemaObject};
 
 impl<M: Clone> Context<M> {
     /// What a routine of `kind` with `parameters` takes.
@@ -32,10 +32,7 @@ impl<M: Clone> Context<M> {
         match ty {
             ParameterType::Type(ty) => match &ty.base {
                 BaseType::BuiltIn(spelled) => built_in(spelled, ty.array),
-                BaseType::Named { name, .. } => Argument::Named {
-                    ty: self.canonical(name.ty()).into(),
-                    array: ty.array,
-                },
+                BaseType::Named { name, .. } => self.named_argument(name, ty.array),
             },
             ParameterType::Column { table, column } => self
                 .find_table(self.canonical(table.table()))
@@ -57,6 +54,44 @@ impl<M: Clone> Context<M> {
                 })
                 .unwrap_or(Argument::Unknown),
             ParameterType::Unknown => Argument::Unknown,
+        }
+    }
+
+    /// The argument of the type `name`, or an array of it. PostgreSQL calls the
+    /// arrays of a type `x` `_x`; when building a schema a name like that
+    /// which is of nothing known can't be read.
+    fn named_argument(&self, name: &Qualified, array: bool) -> Argument {
+        let name = self.canonical(name.ty());
+        let known = |name: Name<'_>| {
+            let relation = Name {
+                space: Space::Table,
+                ..name
+            };
+
+            self.find_type(name).is_some()
+                || self.find_table(relation).is_some()
+                || self.is_beside(relation)
+        };
+        let element = name.name.strip_prefix('_').map(|element| Name {
+            name: element,
+            ..name
+        });
+
+        match element {
+            Some(element) if self.mode == Mode::Fold && !array && !known(name) => {
+                if known(element) {
+                    Argument::Named {
+                        ty: element.into(),
+                        array: true,
+                    }
+                } else {
+                    Argument::Unknown
+                }
+            }
+            _ => Argument::Named {
+                ty: name.into(),
+                array,
+            },
         }
     }
 
@@ -98,26 +133,6 @@ impl<M: Clone> Context<M> {
                 Argument::Unknown => links.unsure = true,
             }
         }
-    }
-
-    /// Adds the columns `*` stands for in a query to its `links`, for the
-    /// tables that are known.
-    pub(super) fn expand(&self, links: &mut Links) {
-        let known = links
-            .reads
-            .iter()
-            .filter_map(|name| self.find_table(name.table()))
-            .flat_map(|at| &self.tables[at].columns)
-            .map(|column| column.column.name.clone());
-
-        links.columns.extend(known);
-    }
-
-    /// Whether the relation `name` has a column `column`, or isn't a table
-    /// whose columns are known.
-    pub(super) fn may_have(&self, name: Name<'_>, column: &str) -> bool {
-        self.find_table(name)
-            .is_none_or(|at| self.find_column(at, column).is_some())
     }
 
     /// Every default, computed value, check and index expression that is

@@ -80,6 +80,10 @@ impl<M: Clone> Context<M> {
     ) -> Result<(), FoldErrorKind<M>> {
         let key = self.key_of(named)?;
 
+        if self.drops_loadable(&key, gone) {
+            return Ok(());
+        }
+
         if key.is(ObjectKind::Trigger)
             && self.engine == Engine::Postgres
             && !if_exists
@@ -111,6 +115,29 @@ impl<M: Clone> Context<M> {
         }
 
         Ok(())
+    }
+
+    /// Whether `DROP FUNCTION` finds a function of a library before the one of
+    /// a schema that `key` names, as MySQL does. It is added to `gone`, but if
+    /// it may not be there both only may be gone.
+    fn drops_loadable(&mut self, key: &Key, gone: &mut Vec<Key>) -> bool {
+        let loadable = Key::new(Kind::Loadable, key.name.clone());
+        let own = key.is(ObjectKind::Function) && key.name.schema.is_none();
+        let Some(&at) = self.fitting(&loadable).first().filter(|_| own) else {
+            return false;
+        };
+
+        if self.reader.objects.living[at].made.certain(self.epoch) {
+            gone.push(self.reader.objects.living[at].key.clone());
+
+            return true;
+        }
+
+        for at in self.fitting(key).into_iter().chain([at]) {
+            self.reader.objects.living[at].made.doubt();
+        }
+
+        true
     }
 
     /// The positions of what `key` names: every routine of its name if it has
@@ -223,12 +250,11 @@ impl<M: Clone> Context<M> {
         let name = key.name.name.as_str();
         let extended = self.reader.objects.extended;
 
-        self.is_own_schema(key.name.schema.as_deref())
+        key.is_given()
+            || self.is_own_schema(key.name.schema.as_deref())
             || match key.kind {
-                Kind::Object(ObjectKind::Schema) => {
-                    key.is_public() || self.is_own_schema(Some(name))
-                }
-                Kind::Object(ObjectKind::Extension) => extended || name == "plpgsql",
+                Kind::Object(ObjectKind::Schema) => self.is_own_schema(Some(name)),
+                Kind::Object(ObjectKind::Extension) => extended,
                 kind if kind.is_routine() => {
                     extended || (self.engine == Engine::Postgres && postgres::is_known_call(name))
                 }
@@ -237,9 +263,15 @@ impl<M: Clone> Context<M> {
     }
 
     /// Takes away what `key` names, which `by` drops, with the triggers on it.
+    /// How something went that every database starts with isn't kept, as
+    /// nothing tells either that it is there.
     pub(super) fn remove(&mut self, by: &M, key: Key) {
         let (engine, mode) = (self.engine, self.mode);
         let end = self.end(by, None);
+
+        if key.is_given() {
+            return;
+        }
 
         if !key.kind.is_relation() {
             self.reader.objects.living.retain(|own| own.key != key);
@@ -317,14 +349,7 @@ impl<M: Clone> Context<M> {
             Kind::Object(ObjectKind::Sequence) => Target::Sequence(key.name.clone()),
             kind if kind.is_routine() => Target::Routine {
                 key: key.clone(),
-                overloaded: self
-                    .reader
-                    .objects
-                    .living
-                    .iter()
-                    .filter(|own| own.key.kind.is_routine() && own.key.name == key.name)
-                    .count()
-                    > 1,
+                overloaded: self.reader.objects.is_overloaded(key),
             },
             _ => Target::Relation(key.name.clone()),
         }

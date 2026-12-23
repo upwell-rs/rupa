@@ -6,6 +6,7 @@ use crate::fold::sql::change::NewName;
 use crate::fold::sql::named::{AlterObject, Effect, RenameObject};
 use crate::fold::sql::objects::{Key, Kind, Links, Match, Object};
 use crate::fold::sql::reader::Former;
+use crate::fold::sql::schedule::Schedule;
 use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind, Mode};
 use crate::{Engine, ObjectKind};
@@ -69,6 +70,7 @@ impl<M: Clone> Context<M> {
             name: self.renamed(old.spaced(), to).into(),
             ..old.clone()
         };
+        let unique = new.unique();
 
         if let Some(own) = self
             .reader
@@ -76,7 +78,7 @@ impl<M: Clone> Context<M> {
             .living
             .iter()
             .filter(|own| own.key != old && own.made.certain(self.epoch))
-            .find(|own| own.key.compare(engine, mode, &new) == Match::Same)
+            .find(|own| own.key.compare(engine, mode, &unique) == Match::Same)
         {
             return Err(FoldErrorKind::Exists {
                 object: own.key.object(),
@@ -88,31 +90,41 @@ impl<M: Clone> Context<M> {
 
         let end = self.moved(by, old.spaced(), new.spaced());
 
+        let moved = found.map(|at| self.reader.objects.living.remove(at));
+
         self.reader
             .objects
             .living
-            .retain(|own| own.key == old || own.key.compare(engine, mode, &new) != Match::Same);
-        self.reader.objects.unbury(engine, mode, &new);
+            .retain(|own| own.key.compare(engine, mode, &unique) != Match::Same);
+        self.reader.objects.unbury(engine, mode, &unique);
 
         if old.kind.is_routine() {
             self.reader
                 .objects
-                .renamed(engine, mode, old.spaced(), new.spaced());
+                .renamed_routine(engine, mode, &old, &new);
             self.reader.former.push(Former::of(&old.name.name, to));
         }
 
-        match found {
-            Some(at) => {
-                if let Some(own) = self.reader.objects.living.get_mut(at) {
-                    own.key = new;
+        match moved {
+            Some(own) => {
+                if !new.is_given() {
+                    let own = Object { key: new, ..own };
+
+                    self.reader.objects.living.push(own);
                 }
+
+                self.reader.objects.bury(engine, mode, old, end);
             }
             None if mode == Mode::Check => self.maybe(by, new),
-            None => return Ok(()),
-        }
+            None if old.is_given() => {
+                let made = self.made(by);
 
-        if end.is_some() && found.is_some() {
-            self.reader.objects.bury(engine, mode, old, end);
+                self.reader
+                    .objects
+                    .living
+                    .push(Object::new(made, new, Links::new()));
+            }
+            None => {}
         }
 
         Ok(())
@@ -123,11 +135,10 @@ impl<M: Clone> Context<M> {
         let mut made = self.made(by);
 
         made.doubt();
-        self.reader.objects.living.push(Object {
-            made,
-            key,
-            links: Links::new(),
-        });
+        self.reader
+            .objects
+            .living
+            .push(Object::new(made, key, Links::new()));
     }
 
     /// The position of what `key` names, which a statement changes, refusing
@@ -181,9 +192,26 @@ impl<M: Clone> Context<M> {
                     self.reader.objects.living[at].made.doubt();
                 }
             }
-            Effect::Extended => self.extend(),
+            Effect::Extended(home) => {
+                self.extend();
+
+                if let Some((at, home)) = found.zip(home.as_ref()) {
+                    self.reader.objects.living[at].links.home = Some(home.clone());
+                }
+            }
+            Effect::Scheduled(schedule, to) => {
+                if let Some(at) = found {
+                    self.reschedule(by, at, *schedule);
+                }
+
+                if let Some(to) = to {
+                    self.rename_other(by, key, to, altered.if_exists)?;
+                }
+            }
             Effect::Owned(owner) => {
-                if !altered.if_exists || !self.is_missing(altered.object.name.table()) {
+                let skips = self.may_skip(altered.if_exists, key.name.table());
+
+                if !skips && !(altered.if_exists && self.is_missing(altered.object.name.table())) {
                     self.give_sequence(by, &key, owner.as_ref())?;
                 }
             }
@@ -192,8 +220,24 @@ impl<M: Clone> Context<M> {
         Ok(())
     }
 
+    /// Changes when the event at `at` runs. It is there, so what becomes of it
+    /// is certain again if it stays from now on.
+    fn reschedule(&mut self, by: &M, at: usize, new: Schedule) {
+        let since = self.made(by).since;
+        let own = &mut self.reader.objects.living[at];
+
+        own.schedule = own.schedule.changed(new);
+
+        if own.schedule.stays() {
+            own.made.since = since;
+        } else if own.schedule.goes() {
+            own.made.doubt();
+        }
+    }
+
     /// Renames or moves a relation that isn't a table, refusing one that is
-    /// gone, and when building a schema one that is missing.
+    /// gone, and when building a schema one that is missing. With `IF EXISTS`,
+    /// a name that is taken only tells that there was nothing to rename.
     pub(super) fn rename_relation(
         &mut self,
         by: &M,
@@ -232,11 +276,17 @@ impl<M: Clone> Context<M> {
 
         let existing = self.find_table(renamed.table());
 
-        self.fresh(
+        let fresh = self.fresh(
             existing.map(|at| &self.tables[at].made),
             Scope::Database,
             renamed.table(),
-        )?;
+        );
+
+        if fresh.is_err() && self.may_skip(if_exists, name) {
+            return Ok(());
+        }
+
+        fresh?;
 
         let end = self.moved(by, name, renamed.table());
 

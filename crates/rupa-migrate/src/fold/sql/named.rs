@@ -6,6 +6,7 @@ use super::super::types::Drops;
 use super::change::{Called, Change, DataType, NewName};
 use super::lifetime::Lifetime;
 use super::objects::{Kind, Links};
+use super::schedule::Schedule;
 use crate::ObjectKind;
 
 /// Something as a statement names it.
@@ -70,8 +71,8 @@ pub(in crate::fold) struct NewObject {
     pub(super) gives: Vec<ParameterType>,
     /// What the query that fills it calls.
     pub(super) called: Called,
-    /// Whether it ends by itself, as an event that runs once does.
-    pub(super) ends: bool,
+    /// When an event runs.
+    pub(super) schedule: Schedule,
     /// The column a sequence belongs to.
     pub(super) owner: Option<Owner>,
 }
@@ -112,10 +113,13 @@ pub(in crate::fold) struct AlterObject {
 pub(in crate::fold) enum Effect {
     /// Nothing.
     None,
-    /// It may go by itself or along with something from now on.
+    /// It may go along with something from now on.
     Uncertain,
-    /// It may have brought or taken what no statement names.
-    Extended,
+    /// It may have brought or taken what no statement names, and is in this
+    /// schema now if there is one.
+    Extended(Option<String>),
+    /// The event runs by other clauses, and gets a new name if there is one.
+    Scheduled(Schedule, Option<NewName>),
     /// The sequence belongs to this column now, or to none.
     Owned(Option<Owner>),
 }
@@ -146,14 +150,14 @@ impl Named {
 
 impl NewObject {
     /// Creates `named`, which runs no query and names nothing else.
-    pub(super) const fn new(named: Named, existing: Existing) -> Self {
+    pub(super) fn new(named: Named, existing: Existing) -> Self {
         Self {
             named,
             existing,
             links: Links::new(),
             gives: Vec::new(),
             called: Called::nothing(),
-            ends: false,
+            schedule: Schedule::default(),
             owner: None,
         }
     }

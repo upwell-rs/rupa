@@ -60,8 +60,8 @@ impl Cursor<'_> {
         while !self.is_done() {
             if self.eat(&["RETURNS"]) {
                 self.returns(&mut gives)?;
-            } else if self.is(&["RETURN"]) || self.is(&["BEGIN", "ATOMIC"]) {
-                links.extend(self.links(None));
+            } else if self.is(&["RETURN"]) {
+                links.extend(self.links(None), None);
 
                 break;
             } else {
@@ -85,7 +85,8 @@ impl Cursor<'_> {
     }
 
     /// The parameters in the parentheses that open here. An aggregate takes
-    /// `*` for none, and those it sorts by after `ORDER BY`.
+    /// `*` for none, and those it sorts by after `ORDER BY`. If the last before
+    /// that is variadic, the one after it is the same again.
     fn signature(&mut self) -> Read<Signature> {
         let mut inner = self.parens()?;
         let mut signature = Signature {
@@ -103,14 +104,15 @@ impl Cursor<'_> {
             inner.skip_item()?;
         }
 
-        let direct = inner.slice(start, inner.at);
-        let ordered = if inner.eat(&["ORDER", "BY"]) {
+        let direct = inner.slice(start, inner.at).items()?;
+        let repeated = direct.last().is_some_and(Self::is_variadic);
+        let ordered = if inner.eat(&["ORDER", "BY"]) && !repeated {
             inner.items()?
         } else {
             Vec::new()
         };
 
-        for item in direct.items()?.into_iter().chain(ordered) {
+        for item in direct.into_iter().chain(ordered) {
             signature.add(item);
         }
 
@@ -142,7 +144,7 @@ impl Cursor<'_> {
     }
 
     /// Every name up to the end, each of which may be a function's or a type's.
-    fn words(mut self) -> Vec<String> {
+    pub(super) fn words(mut self) -> Vec<String> {
         let mut words = Vec::new();
 
         while !self.is_done() {
@@ -306,7 +308,7 @@ impl Signature {
 
         if ty.is_some() && !item.is_done() {
             item.at += 1;
-            self.links.extend(item.links(None));
+            self.links.extend(item.links(None), None);
         }
 
         self.parameters.push(Parameter {
@@ -317,6 +319,14 @@ impl Signature {
 }
 
 impl Cursor<'_> {
+    /// Whether the parameter that comes next is variadic, with its name before
+    /// or after that word.
+    fn is_variadic(&self) -> bool {
+        let mut named = *self;
+
+        self.is(&["VARIADIC"]) || (named.ident().is_ok() && named.is(&["VARIADIC"]))
+    }
+
     /// Which way a parameter goes, as the word before it says.
     fn way(&mut self) -> Way {
         if self.eat(&["IN", "OUT"]) || !self.eat(&["OUT"]) {

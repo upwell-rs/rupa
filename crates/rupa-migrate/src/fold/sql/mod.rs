@@ -26,6 +26,7 @@ mod postgres;
 mod quotes;
 mod reach;
 mod reader;
+mod schedule;
 mod script;
 mod sqlite;
 mod statement;

@@ -191,6 +191,11 @@ impl<M: Clone> Context<M> {
 
                 Ok(())
             }
+            Change::CreateResting(words) => {
+                self.reader.resting.extend_from_slice(words);
+
+                Ok(())
+            }
             Change::Unreadable => self.unreadable(),
             Change::SearchPath => {
                 self.unreadable()?;

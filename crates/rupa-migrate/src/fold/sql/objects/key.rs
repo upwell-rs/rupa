@@ -6,8 +6,11 @@ use crate::fold::sql::lifetime::TEMPORARY;
 use crate::fold::{Mode, SchemaObject};
 use crate::{DatabaseObject, Engine, ObjectKind};
 
-/// The schema every PostgreSQL connection has and nothing makes.
-const PUBLIC: &str = "public";
+/// The schema every PostgreSQL database has from the start.
+pub(super) const PUBLIC: &str = "public";
+
+/// The extension every PostgreSQL database has from the start.
+const LANGUAGE: &str = "plpgsql";
 
 /// What a statement says something is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +19,9 @@ pub(in crate::fold::sql) enum Kind {
     Object(ObjectKind),
     /// A function, procedure or aggregate, as `ROUTINE` says.
     Routine,
+    /// A function of a library, which belongs to the server of MySQL. One of a
+    /// schema can have the same name.
+    Loadable,
     /// A temporary table.
     Table,
     /// An index of something that isn't a table of the schema.
@@ -32,6 +38,7 @@ enum Group {
     Trigger,
     Event,
     Extension,
+    Loadable,
 }
 
 /// Whether two names are of one thing.
@@ -80,10 +87,14 @@ pub(in crate::fold::sql) struct Key {
 }
 
 impl Argument {
-    /// Whether two arguments are of one type. A name that starts with `_` may
-    /// be what PostgreSQL calls an array.
-    fn compare(&self, other: &Self) -> Match {
-        let array = |own: &Self| matches!(own, Self::Named { ty, .. } if ty.name.starts_with('_'));
+    /// Whether two arguments are of one type. When checking, a name that starts
+    /// with `_` may be what PostgreSQL calls an array, and one with a schema
+    /// may be the one without.
+    fn compare(&self, mode: Mode, other: &Self) -> Match {
+        let checks = mode == Mode::Check;
+        let array = |own: &Self| {
+            checks && matches!(own, Self::Named { ty, .. } if ty.name.starts_with('_'))
+        };
 
         match (self, other) {
             (Self::Unknown, _) | (_, Self::Unknown) => Match::Near,
@@ -94,7 +105,7 @@ impl Argument {
                 Match::Same
             }
             (Self::Named { ty, array }, Self::Named { ty: b, array: also })
-                if array == also && ty.ty().may_be(Engine::Postgres, b.ty()) =>
+                if checks && array == also && ty.ty().may_be(Engine::Postgres, b.ty()) =>
             {
                 Match::Near
             }
@@ -136,10 +147,10 @@ impl Argument {
 }
 
 impl Arguments {
-    fn compare(&self, other: &Self) -> Match {
-        let inputs = compared(&self.inputs, &other.inputs);
+    fn compare(&self, mode: Mode, other: &Self) -> Match {
+        let inputs = compared(mode, &self.inputs, &other.inputs);
         let all = match (&self.all, &other.all) {
-            (Some(a), Some(b)) => compared(a, b),
+            (Some(a), Some(b)) => compared(mode, a, b),
             _ => Match::Other,
         };
 
@@ -157,14 +168,14 @@ impl Arguments {
 }
 
 /// Whether the lists `a` and `b` are of one routine's arguments.
-fn compared(a: &[Argument], b: &[Argument]) -> Match {
+fn compared(mode: Mode, a: &[Argument], b: &[Argument]) -> Match {
     if a.len() != b.len() {
         return Match::Other;
     }
 
     a.iter()
         .zip(b)
-        .map(|(a, b)| a.compare(b))
+        .map(|(a, b)| a.compare(mode, b))
         .min()
         .unwrap_or(Match::Same)
 }
@@ -186,6 +197,7 @@ impl Kind {
                 }
             },
             Self::Routine => Group::Routine,
+            Self::Loadable => Group::Loadable,
             Self::Table | Self::Index => Group::Relation,
         }
     }
@@ -231,9 +243,47 @@ impl Key {
         self.name.schema.as_deref() == Some(TEMPORARY)
     }
 
-    /// Whether it is the schema a connection has from the start.
-    pub(in crate::fold::sql) fn is_public(&self) -> bool {
-        self.is(ObjectKind::Schema) && self.name.name == PUBLIC
+    /// Whether every database has it from the start, so that no schema lists
+    /// it.
+    pub(in crate::fold::sql) fn is_given(&self) -> bool {
+        match self.kind {
+            Kind::Object(ObjectKind::Schema) => self.name.name == PUBLIC,
+            Kind::Object(ObjectKind::Extension) => self.name.name == LANGUAGE,
+            _ => false,
+        }
+    }
+
+    /// Whether it is made with a query, a condition or a body, which can use
+    /// an operator.
+    pub(in crate::fold::sql) fn has_code(&self) -> bool {
+        self.kind.is_routine()
+            || self.is(ObjectKind::Trigger)
+            || self.is(ObjectKind::View)
+            || self.is(ObjectKind::MaterializedView)
+    }
+
+    /// Whether it is a routine of PostgreSQL that takes nothing, as the
+    /// function of a trigger does.
+    pub(in crate::fold::sql) fn takes_nothing(&self) -> bool {
+        self.arguments
+            .as_ref()
+            .is_some_and(|own| own.inputs.is_empty())
+    }
+
+    /// The key by what must be unique: what a procedure only gives may be the
+    /// same as another takes.
+    pub(in crate::fold::sql) fn unique(&self) -> Self {
+        let arguments = self.arguments.as_ref().map(|own| Arguments {
+            inputs: own.inputs.clone(),
+            all: None,
+        });
+
+        Self {
+            kind: self.kind,
+            name: self.name.clone(),
+            arguments,
+            on: self.on.clone(),
+        }
     }
 
     /// Its name as something of a space where engines compare names as they do
@@ -268,12 +318,25 @@ impl Key {
             _ => Match::Same,
         };
         let taken = match (&self.arguments, &other.arguments) {
-            (Some(a), Some(b)) => a.compare(b),
+            (Some(a), Some(b)) => a.compare(mode, b),
             (None, None) => Match::Same,
             _ => Match::Near,
         };
 
         self.alike(engine, mode, other).min(owned).min(taken)
+    }
+
+    /// Whether the triggers `self` and `other` may be on one table.
+    pub(in crate::fold::sql) fn shares_table(
+        &self,
+        engine: Engine,
+        mode: Mode,
+        other: &Self,
+    ) -> bool {
+        match (&self.on, &other.on) {
+            (Some(a), Some(b)) => named(engine, mode, a.table(), b.table()) != Match::Other,
+            _ => self.on == other.on,
+        }
     }
 
     /// Whether a statement on `self` can mean `other`, by its kind.
@@ -302,7 +365,7 @@ impl Key {
     pub(in crate::fold::sql) fn object(&self) -> SchemaObject {
         let kind = match self.kind {
             Kind::Object(kind) => kind,
-            Kind::Routine => ObjectKind::Function,
+            Kind::Routine | Kind::Loadable => ObjectKind::Function,
             Kind::Table | Kind::Index => {
                 return SchemaObject::Table {
                     schema: self.name.schema.clone(),

@@ -41,12 +41,7 @@ impl<M: Clone> Context<M> {
     /// Refuses to drop the routine `key` while a trigger or an expression
     /// certainly calls it.
     pub(super) fn unused(&self, key: &Key) -> Result<(), FoldErrorKind<M>> {
-        let bare = key
-            .arguments
-            .as_ref()
-            .is_some_and(|own| own.inputs.is_empty());
-
-        if !key.is(ObjectKind::Function) || !bare || !self.is_certain(key) {
+        if !key.is(ObjectKind::Function) || !key.takes_nothing() || !self.is_certain(key) {
             return Ok(());
         }
 
@@ -56,7 +51,7 @@ impl<M: Clone> Context<M> {
             .living
             .iter()
             .filter(|own| own.made.certain(self.epoch))
-            .find(|own| own.links.executes.as_ref() == Some(&key.name))
+            .find(|own| own.links.runs(key))
             .map(|own| own.key.object());
         let user = trigger.or_else(|| {
             self.is_plain(key)

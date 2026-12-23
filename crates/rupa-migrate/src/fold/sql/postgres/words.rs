@@ -50,9 +50,3 @@ impl Cursor<'_> {
         known && !named
     }
 }
-
-/// Whether `word` starts with `start`, in any case.
-pub(super) fn starts_with(word: &str, start: &str) -> bool {
-    word.get(..start.len())
-        .is_some_and(|own| own.eq_ignore_ascii_case(start))
-}

@@ -9,6 +9,8 @@ use crate::fold::sql::cursor::{Cursor, Read, Unread};
 use crate::fold::sql::named::{
     AlterObject, DropObjects, Effect, Existing, Named, NewObject, RenameObject,
 };
+use crate::fold::sql::objects::Kind;
+use crate::fold::sql::schedule::{After, Runs, Schedule};
 use crate::fold::types::Drops;
 use sqlparser::tokenizer::Token;
 
@@ -43,7 +45,7 @@ pub(super) fn create_program(mut cursor: Cursor<'_>) -> Read<Change> {
     pass_attributes(&mut cursor)?;
 
     if is_loadable(cursor) {
-        return Ok(Change::Nothing);
+        return create_loadable(cursor);
     }
 
     let Some(kind) = kind(&mut cursor) else {
@@ -61,7 +63,7 @@ pub(super) fn create_program(mut cursor: Cursor<'_>) -> Read<Change> {
 
             object.named.on = Some(object_name(&mut cursor)?);
         }
-        ObjectKind::Event => object.ends = schedule(cursor)?.ends,
+        ObjectKind::Event => object.schedule = clauses(cursor)?.schedule,
         _ => {}
     }
 
@@ -76,29 +78,28 @@ pub(super) fn alter_program(mut cursor: Cursor<'_>) -> Read<Change> {
         return other(cursor);
     };
     let object = Named::new(kind, object_name(&mut cursor)?);
-    let Schedule { ends, to } = if kind == ObjectKind::Event {
-        schedule(cursor)?
+    let Clauses { schedule, to } = if kind == ObjectKind::Event {
+        clauses(cursor)?
     } else {
-        Schedule::default()
+        Clauses::default()
     };
 
-    match to {
-        Some(_) if ends => Err(Unread),
-        Some(to) => Ok(Change::RenameObject(RenameObject {
+    Ok(match to {
+        Some(to) if schedule == Schedule::default() => Change::RenameObject(RenameObject {
             object,
             to,
             if_exists: false,
-        })),
-        None => Ok(Change::AlterObject(AlterObject {
+        }),
+        to => Change::AlterObject(AlterObject {
             object,
             if_exists: false,
-            effect: if ends {
-                Effect::Uncertain
+            effect: if kind == ObjectKind::Event {
+                Effect::Scheduled(schedule, to)
             } else {
                 Effect::None
             },
-        })),
-    }
+        }),
+    })
 }
 
 /// What follows `DROP` for what isn't a table or index. A database goes with
@@ -145,6 +146,17 @@ fn other(cursor: Cursor<'_>) -> Read<Change> {
     }
 }
 
+/// What follows `CREATE` for a function of a library.
+fn create_loadable(mut cursor: Cursor<'_>) -> Read<Change> {
+    cursor.eat(&["AGGREGATE"]);
+    cursor.expect(&["FUNCTION"])?;
+
+    let kept = cursor.eat(&["IF", "NOT", "EXISTS"]);
+    let named = Named::of(Kind::Loadable, object_name(&mut cursor)?);
+
+    Ok(NewObject::new(named, Existing::of(false, kept)).into())
+}
+
 /// Whether what follows `CREATE` is a function of a library, which belongs to
 /// the server and no schema.
 fn is_loadable(cursor: Cursor<'_>) -> bool {
@@ -175,30 +187,33 @@ fn pass_attributes(cursor: &mut Cursor<'_>) -> Read<()> {
 
 /// What an event says beside its statement.
 #[derive(Debug, Default)]
-struct Schedule {
-    /// Whether it goes once it has run for the last time.
-    ends: bool,
+struct Clauses {
+    schedule: Schedule,
     to: Option<NewName>,
 }
 
 /// The clauses after the name of an event. The server runs its statement on
 /// its own, so that may change no schema.
-fn schedule(mut cursor: Cursor<'_>) -> Read<Schedule> {
-    let mut read = Schedule::default();
-    let mut kept = false;
+fn clauses(mut cursor: Cursor<'_>) -> Read<Clauses> {
+    let mut read = Clauses::default();
 
     while !cursor.is_done() && !cursor.eat(&["DO"]) {
         if cursor.eat(&["RENAME", "TO"]) {
             read.to = Some(NewName::Name(ident(&mut cursor)?));
         } else if cursor.eat(&["ON", "COMPLETION", "PRESERVE"]) {
-            kept = true;
+            read.schedule.after = Some(After::Stays);
+        } else if cursor.eat(&["ON", "COMPLETION", "NOT", "PRESERVE"]) {
+            read.schedule.after = Some(After::Goes);
+        } else if cursor.eat(&["ON", "SCHEDULE"]) {
+            read.schedule.runs = Some(Runs::Forever);
         } else {
-            read.ends |= cursor.is_any(&["AT", "ENDS"]);
+            if cursor.is_any(&["AT", "ENDS"]) {
+                read.schedule.runs = Some(Runs::Until);
+            }
+
             cursor.skip_item()?;
         }
     }
-
-    read.ends &= !kept;
 
     if !cursor.is_done() && change(cursor)? != Change::Nothing {
         return Err(Unread);

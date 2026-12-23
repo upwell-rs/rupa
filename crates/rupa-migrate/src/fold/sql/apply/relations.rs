@@ -5,10 +5,11 @@ use rupa_core::ir::TableRef;
 use rupa_core::schema::SchemaOp;
 
 use crate::fold::names::{self, Name, Qualified, Space};
-use crate::fold::parts::TypeBody;
+use crate::fold::parts::{Made, TypeBody};
 use crate::fold::sql::change::{Commented, NewName};
 use crate::fold::sql::lifetime::TEMPORARY;
 use crate::fold::sql::objects::{Key, Kind, Links, Object};
+use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind, Mode};
 use crate::{Engine, ObjectKind};
 
@@ -126,6 +127,41 @@ impl<M: Clone> Context<M> {
         self.mode == Mode::Fold && !self.relations().any(|own| own.is(self.engine, name))
     }
 
+    /// Whether a statement on the relation `name`, as it is kept, may have
+    /// passed over it, given whether it says `IF EXISTS`: when checking, only
+    /// what a certain step made is surely there.
+    pub(super) fn may_skip(&self, if_exists: bool, name: Name<'_>) -> bool {
+        let certain = |made: &Made<M>| made.certain(self.epoch);
+        let table = self.find_table(name).map(|at| &self.tables[at].made);
+        let index = self.index_made(
+            Scope::Indexes(""),
+            Name {
+                space: Space::Index,
+                ..name
+            },
+            &[],
+        );
+        let beside = self
+            .reader
+            .objects
+            .relation(self.engine, name)
+            .map(|own| &own.made);
+        let owned = self
+            .tables
+            .iter()
+            .filter(|table| table.schema.as_deref() == name.schema)
+            .flat_map(|table| &table.columns)
+            .find(|column| column.sequences.iter().any(|own| own == name.name))
+            .map(|column| &column.made);
+
+        if_exists
+            && self.mode == Mode::Check
+            && ![table, index, beside, owned]
+                .into_iter()
+                .flatten()
+                .any(certain)
+    }
+
     /// Keeps an index on `table`, as it is written, which the schema doesn't
     /// hold: under `name`, or else the one PostgreSQL makes of `label`.
     pub(super) fn index_aside(&mut self, by: &M, table: Name<'_>, name: Option<&str>, label: &str) {
@@ -151,11 +187,10 @@ impl<M: Clone> Context<M> {
         };
         let made = self.made(by);
 
-        self.reader.objects.living.push(Object {
-            made,
-            key,
-            links: Links::new(),
-        });
+        self.reader
+            .objects
+            .living
+            .push(Object::new(made, key, Links::new()));
     }
 
     /// Takes the step `op` if it is on something SQL made that isn't a table,

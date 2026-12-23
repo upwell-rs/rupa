@@ -67,7 +67,7 @@ const BARE: [&str; 9] = [
 ];
 
 /// How many of PostgreSQL's own functions start.
-const OWN: &str = "pg_";
+pub(in crate::fold::sql) const OWN: &str = "pg_";
 
 /// How a change of rows starts.
 const DATA: [&str; 4] = ["INSERT", "UPDATE", "DELETE", "MERGE"];

@@ -2,7 +2,7 @@
 
 use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::sql::lifetime::TEMPORARY;
-use crate::fold::sql::objects::{Key, Kind, Target};
+use crate::fold::sql::objects::{Key, Kind, Object, Target};
 use crate::fold::{Context, FoldErrorKind, Mode};
 use crate::{Engine, ObjectKind};
 
@@ -63,7 +63,7 @@ impl<M: Clone> Context<M> {
                 self.remove(by, key);
             }
 
-            targets.extend(own.map(Target::Schema));
+            targets.push(Target::Schema(schema.clone()));
             self.take_along(by, targets)?;
 
             let key = Key::new(
@@ -74,20 +74,42 @@ impl<M: Clone> Context<M> {
                 },
             );
 
-            if !key.is_public() {
-                self.remove(by, key);
-            }
+            self.remove(by, key);
         }
 
         Ok(())
     }
 
     /// Follows the schema `schema` to the name `to` in what it holds and what
-    /// names that.
-    pub(super) fn rename_schema(&mut self, schema: &str, to: &str) -> Result<(), FoldErrorKind<M>> {
+    /// names that. What is in `public` is kept without a schema, as are names
+    /// that aren't in any, so none of it can be followed out of there.
+    pub(super) fn rename_schema(
+        &mut self,
+        schema: &str,
+        new: &str,
+    ) -> Result<(), FoldErrorKind<M>> {
         self.leave_schemas(&[schema.to_owned()])?;
 
         let from = self.canonical_schema(schema).map(str::to_owned);
+        let to = self.canonical_schema(new).map(str::to_owned);
+        let inside = |own: &Object<M>| {
+            let schemaless = own.key.is(ObjectKind::Schema) || own.key.is(ObjectKind::Extension);
+
+            own.key.name.schema.is_none() && !schemaless
+        };
+        let homeless =
+            |own: &Object<M>| own.key.is(ObjectKind::Extension) && own.links.home.is_none();
+
+        if from.is_none()
+            && self
+                .reader
+                .objects
+                .living
+                .iter()
+                .any(|own| inside(own) || homeless(own))
+        {
+            self.unreadable()?;
+        }
 
         for own in &mut self.reader.objects.living {
             let arguments = own.key.arguments.iter_mut().flat_map(|own| own.each_mut());
@@ -100,11 +122,11 @@ impl<M: Clone> Context<M> {
                 .chain(types);
 
             for name in names.filter(|name| name.schema.is_some() && name.schema == from) {
-                name.schema = Some(to.to_owned());
+                name.schema.clone_from(&to);
             }
 
-            if own.links.home.is_some() && own.links.home == from {
-                own.links.home = Some(to.to_owned());
+            if own.links.home.as_deref() == Some(schema) {
+                own.links.home = Some(new.to_owned());
             }
         }
 
