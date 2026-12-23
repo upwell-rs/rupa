@@ -230,21 +230,26 @@ fn lower_eq_or_any(_: &dyn Dialect, mut args: Vec<ExprNode>) -> Result<ExprNode,
 }
 static EQ_OR_ANY: DslFnDef = DslFnDef::new("eq_or_any", lower_eq_or_any);
 
-/// `SELECT a FROM t WHERE eq_or_any(a, <arg>)`.
-fn eq_or_any(arg: ExprNode) -> Statement {
+/// `SELECT a FROM t WHERE <filter>`.
+fn select_a_where(filter: ExprNode) -> Statement {
     Statement::Select(Select {
         from: FromClause::Table(TableRef::new("t")),
         projection: vec![ExprNode::Column(ColumnRef::new("a"))],
-        filter: Some(ExprNode::Dsl(DslCall {
-            def: &EQ_OR_ANY,
-            args: vec![ExprNode::Column(ColumnRef::new("a")), arg],
-        })),
+        filter: Some(filter),
         group_by: Vec::new(),
         having: None,
         order_by: vec![],
         limit: None,
         offset: None,
     })
+}
+
+/// `SELECT a FROM t WHERE eq_or_any(a, <arg>)`.
+fn eq_or_any(arg: ExprNode) -> Statement {
+    select_a_where(ExprNode::Dsl(DslCall {
+        def: &EQ_OR_ANY,
+        args: vec![ExprNode::Column(ColumnRef::new("a")), arg],
+    }))
 }
 
 #[test]
@@ -383,23 +388,14 @@ static BIGS: CustomType = CustomType::array(SqlType::I64, ColumnType::BigInt);
 
 /// `SELECT a FROM t WHERE a = CAST(a AS <ty>)`.
 fn cast_to(ty: &'static CustomType) -> Statement {
-    Statement::Select(Select {
-        from: FromClause::Table(TableRef::new("t")),
-        projection: vec![ExprNode::Column(ColumnRef::new("a"))],
-        filter: Some(ExprNode::Binary(
-            BinOp::Eq,
+    select_a_where(ExprNode::Binary(
+        BinOp::Eq,
+        Box::new(ExprNode::Column(ColumnRef::new("a"))),
+        Box::new(ExprNode::Cast(
             Box::new(ExprNode::Column(ColumnRef::new("a"))),
-            Box::new(ExprNode::Cast(
-                Box::new(ExprNode::Column(ColumnRef::new("a"))),
-                SqlType::Custom(ty),
-            )),
+            SqlType::Custom(ty),
         )),
-        group_by: Vec::new(),
-        having: None,
-        order_by: vec![],
-        limit: None,
-        offset: None,
-    })
+    ))
 }
 
 #[test]
