@@ -108,10 +108,11 @@ pub struct Followed {
 }
 
 impl Folder {
-    /// What the plans so far say of the generated code.
+    /// What the plans so far say of the generated code, taken out of the
+    /// folder.
     #[doc(hidden)]
-    pub fn declared_attributes(&self) -> Vec<DeclaredAttributes> {
-        self.context.declared_attributes()
+    pub fn take_declared_attributes(&mut self) -> Vec<DeclaredAttributes> {
+        self.context.take_declared_attributes()
     }
 
     /// The enums declared so far, with the columns of them.
@@ -212,7 +213,7 @@ impl Folder {
 
         Followed {
             enums: context.declared_enums(),
-            attributes: context.declared_attributes(),
+            attributes: context.take_declared_attributes(),
         }
     }
 }

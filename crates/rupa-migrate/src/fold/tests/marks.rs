@@ -63,7 +63,7 @@ fn said(engine: Engine, plans: &[(Plan, &[EntityAttributes])]) -> Result<Vec<Str
         folder.plan_with(&(index + 1).to_string(), plan, attributes)?;
     }
 
-    Ok(lines(folder.declared_attributes()))
+    Ok(lines(folder.take_declared_attributes()))
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn a_snapshot_keeps_the_attributes_it_does_not_give_itself() {
     );
 
     assert_eq!(
-        lines(folder.declared_attributes()),
+        lines(folder.take_declared_attributes()),
         [
             "table authors: ; #[derive(Ord)]",
             "table authors.name: ; #[serde(skip)]",

@@ -49,6 +49,7 @@ impl<M: Clone> Context<M> {
         folded.map_err(|refusal| FoldError {
             migration: by.clone(),
             step: None,
+            attribute: None,
             statement: refusal.statement,
             kind: refusal.kind,
         })

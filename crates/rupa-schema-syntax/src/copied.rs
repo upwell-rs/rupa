@@ -1,5 +1,6 @@
 //! The attributes of a migration that are for generated code.
 
+use proc_macro2::Span;
 use syn::{Attribute, Expr, ExprLit, Lit, LitStr, Meta, parse_quote};
 
 use crate::attribute::text;
@@ -53,6 +54,8 @@ pub struct EntityAttributes {
     /// How many of the body's steps come before it: `target` has the name it
     /// has after them.
     pub after: usize,
+    /// The word of the step that says it, such as `add`.
+    pub span: Span,
     /// What it is about.
     pub target: Target,
     /// The text of the doc comment.

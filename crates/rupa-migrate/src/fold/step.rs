@@ -54,6 +54,7 @@ impl<M: Clone> Context<M> {
             folded.map_err(|refusal| FoldError {
                 migration: by.clone(),
                 step: Some(index + 1),
+                attribute: None,
                 statement: refusal.statement,
                 kind: refusal.kind,
             })?;
@@ -69,10 +70,16 @@ impl<M: Clone> Context<M> {
         attributes: &[EntityAttributes],
         here: impl Fn(usize) -> bool,
     ) -> Result<(), FoldError<M>> {
-        for given in attributes.iter().filter(|given| here(given.after)) {
+        let picked = attributes
+            .iter()
+            .enumerate()
+            .filter(|(_, given)| here(given.after));
+
+        for (index, given) in picked {
             self.mark(given).map_err(|kind| FoldError {
                 migration: by.clone(),
                 step: None,
+                attribute: Some(index),
                 statement: None,
                 kind: kind.into(),
             })?;

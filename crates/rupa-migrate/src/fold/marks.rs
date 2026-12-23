@@ -2,6 +2,8 @@
 //! types, kept beside the schema: they follow a rename, go with what is
 //! dropped, and add up. They are also kept of what no step made.
 
+use std::mem;
+
 use super::names::{self, Name, Qualified, Space};
 use super::{Context, FoldErrorKind};
 use crate::{AttributeTarget, Engine, EntityAttributes};
@@ -167,7 +169,7 @@ impl Marks {
             .filter(|own| own.member.as_deref().is_none_or(&has))
             .collect();
 
-        self.inherit(engine, &before);
+        self.inherit(engine, before);
     }
 
     /// Ends a migration: a table it dropped is gone.
@@ -178,17 +180,17 @@ impl Marks {
     /// Takes from `covered`, what the migrations a snapshot covers said, what
     /// the snapshot itself says nothing of.
     pub(super) fn adopt(&mut self, engine: Engine, covered: &Self) {
-        self.inherit(engine, &covered.living);
+        self.inherit(engine, covered.living.iter().cloned());
     }
 
-    fn inherit(&mut self, engine: Engine, before: &[DeclaredAttributes]) {
+    fn inherit(&mut self, engine: Engine, before: impl IntoIterator<Item = DeclaredAttributes>) {
         for before in before {
             let told = self.living.iter().any(|own| {
                 own.name().is(engine, before.name()) && own.is_of(engine, before.member.as_deref())
             });
 
             if !told {
-                self.living.push(before.clone());
+                self.living.push(before);
             }
         }
     }
@@ -248,8 +250,9 @@ impl<M: Clone> Context<M> {
         });
     }
 
-    /// What the migrations so far say of the generated code.
-    pub(super) fn declared_attributes(&self) -> Vec<DeclaredAttributes> {
-        self.marks.living.clone()
+    /// What the migrations so far say of the generated code, which this
+    /// keeps no longer.
+    pub(super) fn take_declared_attributes(&mut self) -> Vec<DeclaredAttributes> {
+        mem::take(&mut self.marks.living)
     }
 }

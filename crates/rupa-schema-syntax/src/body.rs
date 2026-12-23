@@ -127,6 +127,7 @@ impl Builder {
         if docs.is_some() || !copied.is_empty() {
             self.attributes.push(EntityAttributes {
                 after: self.steps.len(),
+                span: self.at,
                 target,
                 docs,
                 attributes: copied,

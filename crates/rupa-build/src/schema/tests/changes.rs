@@ -130,7 +130,7 @@ fn the_build_script_reads_the_plan_the_macro_makes() {
         let read = read(source);
 
         assert_eq!(read.plan, change.plan());
-        assert_eq!(read.places.len(), read.plan.operations().len());
+        assert_eq!(read.places.operations.len(), read.plan.operations().len());
         assert_eq!(read.attributes, attributes);
     }
 

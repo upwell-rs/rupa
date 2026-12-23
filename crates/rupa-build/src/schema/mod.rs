@@ -39,7 +39,7 @@ pub use capabilities::Capabilities;
 pub use catalog::CatalogMigrations;
 pub use database::DatabaseMigrations;
 pub use error::{Expected, Named, OptionScope, SchemaError, UnknownPart};
-pub(crate) use history::{Body as MigrationBody, Migration};
+pub(crate) use history::{Body as MigrationBody, Migration, Places};
 pub use options::{ColumnOptions, SchemaOptions, TableOptions};
 pub use planned::Planned;
 pub use type_options::{CompositeOptions, EnumOptions};

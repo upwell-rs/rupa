@@ -28,6 +28,15 @@ impl Migration<'_> {
     }
 }
 
+/// Where the parts of a `schema_change!` are written in its file.
+#[derive(Debug)]
+pub(crate) struct Places {
+    /// Each operation of the plan.
+    pub(crate) operations: Vec<SourcePosition>,
+    /// The step of each attribute for generated code.
+    pub(crate) attributes: Vec<SourcePosition>,
+}
+
 /// What can be read of a migration.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Body<'a> {
@@ -35,9 +44,9 @@ pub(crate) enum Body<'a> {
     Script { first_line: u32, sql: &'a str },
     /// The plan of a migration, and what it says of the generated code.
     Plan(&'a Plan, &'a [EntityAttributes]),
-    /// The same of a `schema_change!`, read from its file, with where each
-    /// operation of the plan is written in it.
-    Steps(&'a Plan, &'a [EntityAttributes], &'a [SourcePosition]),
+    /// The same of a `schema_change!`, read from its file, with where they
+    /// are written in it.
+    Steps(&'a Plan, &'a [EntityAttributes], &'a Places),
     /// A scripted migration's code.
     Scripted,
     /// A planned Rust migration of the crate that generates.
@@ -99,7 +108,7 @@ pub(crate) fn fold(
     Ok(Folded {
         enums: reader.folder.declared_enums(),
         unnamed_sets: reader.folder.unnamed_sets(),
-        attributes: reader.folder.declared_attributes(),
+        attributes: reader.folder.take_declared_attributes(),
         schema: reader.folder.finish(),
     })
 }
@@ -220,13 +229,16 @@ impl Reader<'_> {
     }
 }
 
-/// The error of a step of a `schema_change!`, whose operations are written
-/// at `places`.
-fn refused_step(error: FoldError, places: &[SourcePosition]) -> SchemaError {
-    let at = error
-        .step
-        .and_then(|step| places.get(step.checked_sub(1)?))
-        .copied();
+/// The error of a step of a `schema_change!`, or of an attribute on one,
+/// which is written at `places`.
+fn refused_step(error: FoldError, places: &Places) -> SchemaError {
+    let at = match error.attribute {
+        Some(attribute) => places.attributes.get(attribute),
+        None => error
+            .step
+            .and_then(|step| places.operations.get(step.checked_sub(1)?)),
+    }
+    .copied();
 
     match at {
         Some(at) => SchemaError::Step {

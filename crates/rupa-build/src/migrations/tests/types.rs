@@ -267,3 +267,58 @@ fn a_step_that_cannot_follow_names_its_line_and_column() {
         "{message}"
     );
 }
+
+/// Changes whose attribute is on a table no migration creates: one with a
+/// step after the attribute, and two with none.
+const MISSING_ATTRIBUTED: [(&str, u32, u32); 3] = [
+    (
+        r#"rupa::schema_change! {
+    AddTags;
+    up {
+        #[derive(Debug)]
+        alter_table "usres" { add a: Option<i32>; }
+    }
+}
+"#,
+        5,
+        9,
+    ),
+    (
+        r#"rupa::schema_change! {
+    AddTags;
+    up {
+        #[derive(Debug)] alter_table "usres" {}
+    }
+}
+"#,
+        4,
+        26,
+    ),
+    (
+        r#"rupa::schema_change! {
+    AddTags;
+    up {
+        #[derive(Debug)]
+        alter_table "usres" {}
+        alter_table "notes" { add tag: Option<String>; }
+    }
+}
+"#,
+        5,
+        9,
+    ),
+];
+
+#[test]
+fn a_refused_attribute_names_the_line_and_column_of_its_step() {
+    for (change, line, column) in MISSING_ATTRIBUTED {
+        let (error, message) = refusal(&[NOTES, ("0002_add_tags.rs", change)]);
+        let expected = SourcePosition { line, column };
+
+        assert!(
+            matches!(&error, SchemaError::Step { at, .. } if *at == expected),
+            "{change}\n{message}"
+        );
+        assert!(message.contains("`usres`"), "{message}");
+    }
+}
