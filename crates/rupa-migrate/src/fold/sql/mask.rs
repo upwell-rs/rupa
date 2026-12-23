@@ -1,5 +1,5 @@
 //! SQL as errors show it: without what may be a secret, which literals and
-//! comments can hold, and on MySQL and SQLite some bare words too.
+//! comments can hold, and some bare words too.
 //!
 //! A quote too many or too few turns literals and the text between them
 //! around. So nothing is shown of a script in which it isn't

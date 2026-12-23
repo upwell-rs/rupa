@@ -1978,11 +1978,19 @@ line and the statement. Of the statement the error's `Display` and `Debug` show
 what comes before the first literal, since that may be a secret, and `***` for
 the rest. If quotes don't match up or touch other text somewhere in the script,
 they show only `***`. On SQLite text in double quotes counts as a literal where
-it may be one, and so does a word after `DEFAULT`. On MySQL and SQLite a
-statement that isn't on rows, a table, an index or a view, such as `CREATE USER`
-or `PRAGMA`, shows only the keywords it starts with. On PostgreSQL `public.t`
-is `t` there, as with its own search path, and on SQLite `main.t` is. On every
-engine `--` lines become the `docs` of a table, a column or a type:
+it may be one, and so does a word after `DEFAULT`.
+
+Every engine also takes some secrets without quotes, as PostgreSQL does in
+`ALTER FUNCTION f() SET app.token = secret`. So a statement that isn't on rows, a
+table, an index or a view, such as `CREATE USER`, `ALTER ROLE` or `PRAGMA`, shows
+only the keywords it starts with. On PostgreSQL those on types, sequences and
+schemas are shown as well, all of them only up to a list of options (`WITH (..)`,
+`SET (..)`), and what creates or alters a function, a procedure, an aggregate, a
+trigger or an extension is shown up to its name.
+
+On PostgreSQL `public.t` is `t` for `Folder`, as with its own search path, and on
+SQLite `main.t` is. On every engine `--` lines become the `docs` of a table, a
+column or a type:
 
 ```sql
 -- The header of the script is not documentation.
