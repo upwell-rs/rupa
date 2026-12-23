@@ -1398,10 +1398,14 @@ After T12's third review:
 - A set label the migrations don't have is therefore refused on PostgreSQL and SQLite, not given the bit of its position.
 - Several calls of `attributes_from` add up, for a database of more than one set of migrations.
 - A snapshot written in SQL now takes over the enums of the plans it covers, also when migrations run. Before, a label renamed later on MySQL or SQLite skipped the columns of the snapshot's own tables, with a warning. The run, the check and the generator share `fold/covered.rs`. A column that can't be matched is still warned about.
-- With the moves out of `mod.rs` files that the review asked for, T16 is about 3,430 added code lines. It stays one pull request, since these parts depend on each other.
+- With the moves out of `mod.rs` files that the review asked for, T16 is about 3,530 added code lines. It stays one pull request, since these parts depend on each other.
 - Known limit: a set of an enum without a type name gets no bits through `attributes_from`.
 - A set column keeps the bits its rows have when its type is dropped, replaced or renamed onto. They are compared with the enum that ends up with the name, and a label whose bit differs or that is gone counts as contradicted.
 - Whether a bit is certain is kept for each label, so discriminants a later migration names settle it. After a migration that can't be read, a label whose bit may have been taken there is in doubt.
 - Where every migration a snapshot covers says `schema: none`, the snapshot's order of the labels counts, in both ways of generating: those migrations state that they change nothing the generated code has.
 - A test goes through all 256 sequences of four changes on PostgreSQL and expects a doubt exactly where the bits don't fit every row.
 - Known limits, all on the side of refusing: an older snapshot is no source for a newer one; a bit one catalog tells doesn't settle a doubt in another; after an unreadable script, a dropped type replaced by one with a new label is refused on PostgreSQL even if the new enum says all its bits.
+- A label that a hand-written type only lists, and no migration added, is numbered after those the type has and never moves the bit of a real one.
+- A type made after a set column takes over the bits the application's enum said for that column.
+- After a migration that can't be read, a label added on SQLite stays in doubt until an enum says its bit, which every derived enum does. An enum that only lists the labels no longer settles it, since it may lack what the script added.
+- The owner agreed to a third follow-up review of these fixes on 2026-12-23.
