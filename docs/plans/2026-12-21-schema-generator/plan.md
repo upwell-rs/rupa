@@ -1379,3 +1379,4 @@ After T12's third review:
 - Labels of values are worked out to 64 levels of parentheses or `CASE`. An unnamed index on something deeper is unreadable, though PostgreSQL takes it.
 - Reviewing T15 took a third round of fixes, since the first comparison covered neither checks nor text that is no valid query. 200,000 changed queries now give no panic; a small version of that is in the tests.
 - T15 grew by about 1,060 net code lines for this, to about 5,230. It stays one pull request.
+- The owner approved one short extra review of T15's last fixes. It found four tidying and test points: a clone in `postgres/relations.rs`, `catch_unwind` in a test, a repeated check in the tests (now `leaves`) and no test of the 64-level limit for labels. All four are fixed.
