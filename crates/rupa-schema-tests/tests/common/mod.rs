@@ -1,14 +1,26 @@
-//! Generating from a database a container test started.
+//! Generating from a database a container test started, and writing rows
+//! through generated types.
+
+#![allow(
+    dead_code,
+    unused_macros,
+    unused_imports,
+    reason = "each test binary uses a part"
+)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// What `generate` wrote for the server at `url`: the source of its
-/// generated entities, which must also parse as Rust.
-pub fn generate(engine: &str, url: &str) -> String {
-    let out: PathBuf =
-        std::env::temp_dir().join(format!("rupa-schema-tests-{}-{engine}", std::process::id()));
-    let source = run_generator(engine, url, &out);
+/// What `generate` wrote for the server at `url`, which the migrations of
+/// `set` ran on if given: the source of its generated entities, which must
+/// also parse as Rust.
+pub fn generate(engine: &str, url: &str, set: Option<&str>) -> String {
+    let out: PathBuf = std::env::temp_dir().join(format!(
+        "rupa-schema-tests-{}-{engine}-{}",
+        std::process::id(),
+        set.unwrap_or("all")
+    ));
+    let source = run_generator(engine, url, set, &out);
 
     std::fs::remove_dir_all(&out).expect("remove the generated directory");
     syn::parse_file(&source).expect("the generated source parses");
@@ -18,9 +30,10 @@ pub fn generate(engine: &str, url: &str) -> String {
 
 /// Runs `generate` for the server at `url` with `OUT_DIR` set to `out`, and
 /// reads what it wrote, failing with its output if it failed.
-fn run_generator(engine: &str, url: &str, out: &Path) -> String {
+fn run_generator(engine: &str, url: &str, set: Option<&str>, out: &Path) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_generate"))
         .args([engine, url])
+        .args(set)
         .env("OUT_DIR", out)
         .output()
         .expect("run the generator");
@@ -91,3 +104,90 @@ macro_rules! round_trip_on {
 }
 
 pub(crate) use round_trip_on;
+
+/// The source the build script wrote for `stream`, without its header,
+/// which names the stream.
+macro_rules! generated {
+    ($stream:expr) => {
+        common::below_header(include_str!(concat!(
+            env!("OUT_DIR"),
+            "/rupa-schema/",
+            $stream,
+            ".rs"
+        )))
+    };
+}
+
+pub(crate) use generated;
+
+/// `source` without its first line.
+pub fn below_header(source: &str) -> &str {
+    source.split_once('\n').expect("a header line").1
+}
+
+/// Writes rows through the types generated of the `steps` set in the module
+/// `$schema`, with the `round_trip` of [`round_trip_on!`], and reads them
+/// back. An insert leaves out `customers.visits`, which has a default, so
+/// the rows hold that.
+macro_rules! round_trip_steps {
+    ($db:expr, $schema:ident) => {{
+        use $schema::{Customers, Level, Lines, Purchases, Shipments, State};
+
+        let customer = |id, email: Option<&str>| Customers {
+            id,
+            full_name: rupa::VarChar::new(format!("Ada {id}")).expect("short"),
+            tier: Level::Trial,
+            seen: Level::Free | Level::Plus,
+            email: email.map(|email| rupa::VarChar::new(email).expect("short")),
+            visits: 0,
+        };
+        let purchase = |id, note: Option<&str>| Purchases {
+            id,
+            customer_id: 1,
+            total: 12.5,
+            open: true,
+            receipt: note.map(|note| note.as_bytes().to_vec().into()),
+            note: note.map(str::to_owned),
+        };
+
+        round_trip(
+            $db,
+            &[customer(1, None), customer(2, Some("ada@example.com"))],
+        );
+        round_trip($db, &[purchase(1, None), purchase(2, Some("paid"))]);
+        round_trip(
+            $db,
+            &[Lines {
+                id: 1,
+                order_id: 1,
+                quantity: 2,
+            }],
+        );
+        round_trip(
+            $db,
+            &[Shipments {
+                id: 1,
+                purchase_id: 2,
+                state: State::Closed,
+            }],
+        );
+    }};
+}
+
+pub(crate) use round_trip_steps;
+
+/// Writes rows through the types generated of the `unique` set in the module
+/// `$schema`, as [`round_trip_steps!`] does.
+macro_rules! round_trip_codes {
+    ($db:expr, $schema:ident) => {{
+        let code = |id, scope| $schema::Codes {
+            id,
+            code: rupa::VarChar::new("A-1").expect("short"),
+            scope,
+        };
+
+        round_trip($db, &[code(1, 1), code(2, 2)]);
+    }};
+}
+
+pub(crate) use round_trip_codes;

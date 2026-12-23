@@ -4,17 +4,23 @@
 //! `tags` stream, which the library includes into the same module.
 //!
 //! The `sql` and `enums` streams are also generated without a database, for
-//! the tests to compare with what their databases give.
+//! the tests to compare with what their databases give. Each set of
+//! `schema_change!` migrations is generated for each engine that runs it,
+//! from its files and from its catalog, and for SQLite from its database.
 //!
 //! `notes.pinned` has a default in the database, but is not generated:
 //! the tests write it themselves.
 
+use rupa::DialectId;
 use rupa::drivers::sqlite::SqliteExecutor;
 use rupa::migrate::sync::read_schema;
 use rupa::migrate::sync::{Migration, Session as _};
-use rupa::migrate::{Catalog, DatabaseSchema};
+use rupa::migrate::{Catalog, DatabaseSchema, VersionScheme};
 use rupa_build::{ColumnOptions, Engine, Migrations, SchemaOptions, TableOptions};
-use rupa_schema_tests_migrations::{enums, sql};
+use rupa_schema_tests_migrations::{SETS, enums, sql, under};
+
+/// Where the sets of `schema_change!` migrations are.
+const CHANGES: &str = "../rupa-conformance/src/migrations/fixture/changes";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let primary_options = SchemaOptions::new(Engine::Sqlite)
@@ -38,7 +44,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .schema(options())
         .compile()?;
 
-    from_migrations()
+    from_migrations()?;
+
+    from_changes()
 }
 
 /// Generates the `sql` stream from its directory, its catalog and its
@@ -62,6 +70,41 @@ fn from_migrations() -> Result<(), Box<dyn std::error::Error>> {
         .schema(options())
         .attributes_from(&enums)
         .compile()?;
+
+    Ok(())
+}
+
+/// Generates each set of `schema_change!` migrations for each engine that
+/// runs it.
+fn from_changes() -> Result<(), Box<dyn std::error::Error>> {
+    for &(set, engines) in SETS {
+        for &dialect in engines {
+            let (name, engine) = match dialect {
+                DialectId::Postgres => ("postgres", Engine::Postgres),
+                DialectId::MySql => ("mysql", Engine::MySql),
+                _ => ("sqlite", Engine::Sqlite),
+            };
+            let options = SchemaOptions::new(engine).derive("PartialEq");
+            let entries = under(dialect, set);
+            let stream = format!("{set}_{name}_catalog");
+            let catalog = Catalog::new(&stream, VersionScheme::Numbered, &entries)?;
+
+            Migrations::new(format!("{set}_{name}_files"))
+                .dir(format!("{CHANGES}/{set}"))
+                .schema(options.clone())
+                .compile()?;
+            Migrations::from_catalog(&catalog)
+                .schema(options.clone())
+                .compile()?;
+
+            if engine == Engine::Sqlite {
+                Migrations::from_database(format!("{set}_{name}_database"), migrated(&catalog)?)
+                    .schema(options)
+                    .attributes_from(&catalog)
+                    .compile()?;
+            }
+        }
+    }
 
     Ok(())
 }

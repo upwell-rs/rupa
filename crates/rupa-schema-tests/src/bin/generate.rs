@@ -1,23 +1,28 @@
 //! Generates the entities of a running server's database into `OUT_DIR`,
-//! for the container tests: `generate <postgres|mysql> <url>`.
+//! for the container tests: `generate <postgres|mysql> <url> [set]`.
 //!
-//! The options are those of the tables and types the tests create: the
+//! With the name of a set of `schema_change!` migrations, whose database it
+//! is, the generator takes what their catalog says too. Otherwise the options are those of the tables and types the tests create: the
 //! `tsvector` column left out, `sales.priority` the tests' own enum, and on
 //! MySQL one enum shared by two `ENUM` columns of the same labels.
 
 use std::error::Error;
 
 use postgres::NoTls;
+use rupa::DialectId;
 use rupa::drivers::mysql::MySqlExecutor;
 use rupa::drivers::postgres_sync::PgExecutor;
 use rupa::migrate::sync::read_schema;
+use rupa::migrate::{Catalog, VersionScheme};
 use rupa_build::{ColumnOptions, Engine, EnumOptions, Migrations, SchemaOptions, TableOptions};
+use rupa_schema_tests_migrations::under;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let (Some(engine), Some(url)) = (args.next(), args.next()) else {
-        return Err("usage: generate <postgres|mysql> <url>".into());
+        return Err("usage: generate <postgres|mysql> <url> [set]".into());
     };
+    let set = args.next();
     let (schema, options) = match engine.as_str() {
         "postgres" => (
             read_schema(&mut PgExecutor::new(postgres::Client::connect(
@@ -32,9 +37,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         other => return Err(format!("unknown engine `{other}`").into()),
     };
 
-    Migrations::from_database("generated", schema)
-        .schema(options)
-        .compile()?;
+    let generated = Migrations::from_database("generated", schema);
+
+    match set {
+        Some(set) => {
+            let (dialect, engine) = match engine.as_str() {
+                "mysql" => (DialectId::MySql, Engine::MySql),
+                _ => (DialectId::Postgres, Engine::Postgres),
+            };
+            let entries = under(dialect, &set);
+            let catalog = Catalog::new(&set, VersionScheme::Numbered, &entries)?;
+
+            generated
+                .schema(SchemaOptions::new(engine).derive("PartialEq"))
+                .attributes_from(&catalog)
+                .compile()?;
+        }
+        None => generated.schema(options).compile()?,
+    }
 
     Ok(())
 }

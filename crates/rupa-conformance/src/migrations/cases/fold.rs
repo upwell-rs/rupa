@@ -4,15 +4,15 @@ use std::fmt::Debug;
 
 use rupa::migrate::{
     ApplyOptions, DatabaseColumnType, DatabaseIndexPart, DatabaseSchema, DatabaseTypeKind, Error,
-    Folder, Plan, Planned, RunError, SchemaObject, ValidationError, Warning,
+    Folder, Plan, Planned, RevertTarget, RunError, SchemaObject, ValidationError, Warning,
 };
 
-use super::support::{dialect, engine, history, planned, server_version};
-use super::{Harness, Session, catalog, operate};
+use super::support::{dialect, engine, history, planned, policy, server_version};
+use super::{Harness, Revert, Session, catalog, operate};
 use crate::migrations::fixture::read::describe;
 use crate::migrations::fixture::{
-    Plans, SqlPlan, add_legacy_column, add_writer_column, create_writers, drop_writers,
-    fold_corpus, folded_scripts, scenarios,
+    Change, Plans, SqlPlan, Written, add_legacy_column, add_writer_column, changes, create_writers,
+    drop_writers, fold_corpus, folded_scripts, planned_with, scenarios,
 };
 
 /// The versions of the corpus, in order.
@@ -171,6 +171,65 @@ pub(super) fn case_the_check_refuses_nothing_the_database_runs<H: Harness>(h: &m
             );
         }
     }
+}
+
+/// On every engine, the schema folded from `schema_change!` migrations reads
+/// as the database does after each of them, one of which commits between its
+/// steps, and reverting that one gives the schema before it again.
+pub(super) fn case_schema_changes_read_as_the_database_and_revert<H: Harness>(h: &mut H) {
+    for &set in changes(dialect(h)) {
+        let entries: Vec<_> = set
+            .iter()
+            .zip(VERSIONS)
+            .map(|(&change, version)| written::<H>(version, change))
+            .collect();
+        let mut read = Vec::new();
+
+        h.reset();
+
+        for applied in 1..=entries.len() {
+            wait!(h, h.connect().apply(&catalog(&entries[..applied])))
+                .unwrap_or_else(|error| panic!("migration {applied} applies: {error}"));
+            read.push(schema(h));
+
+            assert_eq!(
+                compared(folded(h, &set[..applied])),
+                compared(read[applied - 1].clone()),
+                "after migration {applied}"
+            );
+        }
+
+        if set.last().is_some_and(|change| change.down().is_some()) {
+            wait!(
+                h,
+                catalog(&entries).revert(h.connect(), RevertTarget::Last(1))
+            )
+            .expect("the last migration is undone");
+
+            assert_eq!(schema(h), read[read.len() - 2], "after reverting");
+        }
+    }
+}
+
+/// `change` as migration `version`, under the harness's policy.
+fn written<H: Harness>(version: &'static str, change: Change) -> Planned<Written> {
+    Planned(Written(planned_with(version, policy::<H>()), change))
+}
+
+/// The schema the database has.
+fn schema<H: Harness>(h: &H) -> DatabaseSchema {
+    wait!(h, super::read_schema(&mut h.connect())).expect("the schema is read")
+}
+
+/// The schema `set` leaves behind on the harness's engine.
+fn folded<H: Harness>(h: &H, set: &[Change]) -> DatabaseSchema {
+    let mut folder = Folder::new(engine(h));
+
+    for (change, version) in set.iter().zip(VERSIONS) {
+        folder.plan(version, &change.plan()).expect("the set folds");
+    }
+
+    folder.finish()
 }
 
 /// The schema `plans` leave behind on the harness's engine.

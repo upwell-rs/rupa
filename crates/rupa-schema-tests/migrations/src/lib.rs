@@ -4,9 +4,14 @@
 //! in the build script. `portable` holds planned migrations only, which
 //! every engine can run, for the container tests. `sql` holds SQL only and
 //! `enums` plans that create and change enums, and a snapshot of them, for
-//! generating from the migrations.
+//! generating from the migrations. `steps`, `unique` and `composite` hold
+//! `schema_change!` migrations that together take every step.
 
 #![warn(missing_docs)]
+
+mod changes;
+
+pub use changes::{SETS, Under, under};
 
 use rupa::core::custom::{CustomType, TypeName};
 use rupa::migrate::schema::{ColumnDef, ColumnType, Table};
@@ -143,4 +148,19 @@ pub mod sql {
 /// The `enums` stream: plans that create and change enums.
 pub mod enums {
     rupa::migrate::include_migrations!("enums");
+}
+
+/// The `steps` stream: every step each engine takes.
+pub mod steps {
+    rupa::migrate::include_migrations!("steps");
+}
+
+/// The `unique` stream: what SQLite can't add to a table.
+pub mod unique {
+    rupa::migrate::include_migrations!("unique");
+}
+
+/// The `composite` stream: what only PostgreSQL has.
+pub mod composite {
+    rupa::migrate::include_migrations!("composite");
 }
