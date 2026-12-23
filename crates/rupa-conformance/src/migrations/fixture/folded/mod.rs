@@ -37,6 +37,22 @@ const SQLITE: [(&str, &str); 6] = [
     ("programs", include_str!("sqlite/programs.sql")),
 ];
 
+/// The files for PostgreSQL that older servers can't run: the first
+/// `server_version_num` that runs one, then the file.
+const NEWER_POSTGRES: [(i64, (&str, &str)); 2] = [
+    (
+        160_000,
+        ("labels_16", include_str!("postgres/labels_16.sql")),
+    ),
+    (
+        170_000,
+        (
+            "expressions_17",
+            include_str!("postgres/expressions_17.sql"),
+        ),
+    ),
+];
+
 /// A migration whose plan is one script; wrap it in `Planned`.
 #[derive(Debug, Clone, Copy)]
 pub struct SqlPlan(pub &'static Metadata, pub &'static str);
@@ -53,18 +69,27 @@ impl PlannedMigration for SqlPlan {
     }
 }
 
-/// Every sequence of scripts for `dialect`: its name, and the script of each
-/// migration. Empty for a dialect whose SQL rupa doesn't read.
-pub fn folded_scripts(dialect: DialectId) -> Vec<(&'static str, Vec<&'static str>)> {
+/// Every sequence of scripts for `dialect` that its server runs: its name,
+/// and the script of each migration. `server` is PostgreSQL's
+/// `server_version_num`. Empty for a dialect whose SQL rupa doesn't read.
+pub fn folded_scripts(
+    dialect: DialectId,
+    server: Option<i64>,
+) -> Vec<(&'static str, Vec<&'static str>)> {
     let files: &[_] = match dialect {
         DialectId::Postgres => &POSTGRES,
         DialectId::MySql => &MYSQL,
         DialectId::Sqlite => &SQLITE,
         _ => &[],
     };
+    let newer = NEWER_POSTGRES
+        .iter()
+        .filter(|(oldest, _)| server >= Some(*oldest))
+        .map(|(_, file)| file);
 
     files
         .iter()
+        .chain(newer)
         .map(|(name, sql)| (*name, sql.split(NEXT).collect()))
         .collect()
 }

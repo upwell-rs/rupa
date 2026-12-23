@@ -47,6 +47,12 @@ pub(super) fn version(text: &str) -> Version {
     VersionScheme::Numbered.parse(text).expect("version")
 }
 
+/// The server's `server_version_num`, which only PostgreSQL has.
+pub(super) fn server_version<H: Harness>(h: &H) -> Option<i64> {
+    (dialect(h) == DialectId::Postgres)
+        .then(|| h.count("SELECT current_setting('server_version_num')::int8"))
+}
+
 /// The versions history records, in installation order, after checking
 /// that their ranks strictly increase.
 pub(super) fn history<H: Harness>(h: &H) -> Vec<String> {

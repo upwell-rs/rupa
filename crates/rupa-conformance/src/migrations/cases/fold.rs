@@ -7,7 +7,7 @@ use rupa::migrate::{
     Folder, Plan, Planned, RunError, SchemaObject, ValidationError, Warning,
 };
 
-use super::support::{dialect, engine, history, planned};
+use super::support::{dialect, engine, history, planned, server_version};
 use super::{Harness, Session, catalog, operate};
 use crate::migrations::fixture::read::describe;
 use crate::migrations::fixture::{
@@ -108,7 +108,7 @@ pub(super) fn case_folded_plans_read_as_the_database_after_every_migration<H: Ha
 pub(super) fn case_folded_scripts_read_as_the_database_after_every_migration<H: Harness>(
     h: &mut H,
 ) {
-    for (name, scripts) in folded_scripts(dialect(h)) {
+    for (name, scripts) in folded_scripts(dialect(h), server_version(h)) {
         let mut folder = Folder::new(engine(h));
         let entries: Vec<_> = scripts
             .iter()
