@@ -18,11 +18,15 @@ mod snapshots;
 mod type_steps;
 mod typed_tables;
 
+use rupa_core::dialect::DialectId;
 use rupa_sql::RenderError;
 
 use super::*;
 use crate::fixtures::Fixture;
-use crate::{ArtifactInput, Planned, PlannedMigration, ScriptError};
+use crate::{
+    ArtifactInput, Engine, Metadata, MigrationInfo, MigrationKind, Plan, Planned, PlannedMigration,
+    Policy, Reversal, ScriptError, VersionScheme,
+};
 
 /// The dialect checksums are read for where the dialect does not matter.
 const DIALECT: DialectId = DialectId::Postgres;

@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use rupa_migrate::VersionScheme;
+
 use super::*;
 
 mod discovery;
