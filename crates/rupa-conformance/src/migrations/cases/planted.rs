@@ -106,6 +106,7 @@ pub(super) fn case_the_journal_runs_no_planted_operator<H: Harness>(h: &mut H) {
         },
         other => panic!("the body fails: {other:?}"),
     };
+
     let restored = Recovery::new(RecoveryAction::Restored(attempt), "nothing is left of it");
 
     wait!(h, uncertain.recover(h.connect(), &restored)).expect("the attempt is restored");

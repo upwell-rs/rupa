@@ -21,6 +21,7 @@ pub(super) fn json_path(
     } else {
         SqlType::Json
     });
+
     let mut cur = match value {
         Value::Json(j) => j,
         Value::Null(_) => return Ok(null),
@@ -30,6 +31,7 @@ pub(super) fn json_path(
             )));
         }
     };
+
     for seg in path {
         let next = match (seg, &mut cur) {
             (PathSeg::Key(k), serde_json::Value::Object(m)) => m.remove(*k),
@@ -39,6 +41,7 @@ pub(super) fn json_path(
             }
             _ => None,
         };
+
         match next {
             Some(v) => cur = v,
             None => return Ok(null),
@@ -101,6 +104,7 @@ pub(super) fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
         Value::Text(s) => Some(s.trim()),
         _ => None,
     };
+
     let out = match ty {
         SqlType::Bool => match (&v, text) {
             (Value::Bool(b), _) => Some(Value::Bool(*b)),
@@ -165,5 +169,6 @@ pub(super) fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
         },
         _ => return Err(MemoryError::Unsupported(format!("cast to {ty:?}"))),
     };
+
     out.ok_or_else(|| fail(&v))
 }

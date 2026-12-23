@@ -99,6 +99,7 @@ pub(super) fn source_key(
         StorageKind::Scalar => type_code(meta.sql_type)?,
         StorageKind::Json => return Err(CursorError::JsonKey),
     };
+
     let projected = projection.iter().position(
         |p| matches!(p, ExprNode::Column(c) if c.source == column.source && c.name == column.name),
     );
