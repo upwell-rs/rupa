@@ -50,8 +50,23 @@ impl DeclaredType {
             }
         }
 
-        self.doubt = self.doubt.take().or(other.doubt);
+        let shared = (1..self.bits.len()).find(|&at| self.bits[..at].contains(&self.bits[at]));
+
+        self.doubt = self
+            .doubt
+            .take()
+            .or(other.doubt)
+            .or_else(|| Some(BitDoubt::Contradicted(self.labels[shared?].clone())));
     }
+}
+
+/// The bits of a set column whose enum has no name.
+#[derive(Debug, Clone)]
+pub(super) struct UnnamedBits {
+    /// The bit of each label, in the enum's order.
+    pub(super) bits: Vec<u32>,
+    /// Why they aren't certain, if they aren't.
+    pub(super) doubt: Option<BitDoubt>,
 }
 
 /// The enums the migrations declare, and which columns of a schema are
@@ -61,9 +76,9 @@ pub(super) struct Declared {
     types: Vec<DeclaredType>,
     /// The type of each column, by `table.column`.
     columns: HashMap<String, usize>,
-    /// The bits of the set columns of enums without a name, by
+    /// The bits of the set columns whose enum has no name, by
     /// `table.column`.
-    unnamed: HashMap<String, Vec<u32>>,
+    unnamed: HashMap<String, UnnamedBits>,
 }
 
 impl Declared {
@@ -116,7 +131,13 @@ impl Declared {
         self.unnamed.extend(sets.into_iter().map(|set| {
             let table = qualified(set.schema.as_deref(), &set.table);
 
-            (format!("{table}.{}", set.column), set.bits)
+            (
+                format!("{table}.{}", set.column),
+                UnnamedBits {
+                    bits: set.bits,
+                    doubt: set.doubt,
+                },
+            )
         }));
     }
 
@@ -131,8 +152,8 @@ impl Declared {
     }
 
     /// The bits of the set column `table.column`, whose enum has no name.
-    pub(super) fn unnamed_bits(&self, column: &str) -> Option<&[u32]> {
-        self.unnamed.get(column).map(Vec::as_slice)
+    pub(super) fn unnamed_bits(&self, column: &str) -> Option<&UnnamedBits> {
+        self.unnamed.get(column)
     }
 
     pub(super) fn types(&self) -> impl Iterator<Item = &DeclaredType> {

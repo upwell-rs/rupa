@@ -138,3 +138,65 @@ fn a_dropped_postgres_type_leaves_its_sets_their_bits() {
     assert_eq!(enums.len(), 1);
     assert_eq!(bits(&enums[0]), ("new=2 open=0 done=1".to_owned(), None));
 }
+
+/// A script that can't be read may have added labels before a step does, which
+/// only a database of PostgreSQL shows.
+#[test]
+fn a_label_added_after_what_no_one_can_read_is_in_doubt_where_it_does_not_show() {
+    let unread = || Plan::new().sql(OPAQUE);
+    let migrations = [
+        up("1", create, None),
+        up("2", unread, None),
+        up("3", add_new, None),
+    ];
+    let bits_on = |engine| {
+        let enums = Folder::followed_enums(engine, &catalog(&migrations));
+
+        assert_eq!(enums.len(), 1, "{engine:?}");
+
+        bits(&enums[0]).1
+    };
+
+    assert_eq!(bits_on(Engine::Postgres), None);
+    assert_eq!(
+        bits_on(Engine::Sqlite),
+        Some(BitDoubt::Untold("new".to_owned()))
+    );
+}
+
+/// Where the step passes over a label that is there, the script may have added
+/// it, in an order no one can tell.
+#[cfg(feature = "schema")]
+#[test]
+fn a_label_added_unless_it_is_there_is_in_doubt_after_what_no_one_can_read() {
+    let unread = || Plan::new().sql(OPAQUE);
+    let add = || Plan::new().sql("ALTER TYPE status ADD VALUE IF NOT EXISTS 'new' BEFORE 'open'");
+    let doubt = |migrations: &[Planned<Fixture>]| {
+        let enums = Folder::followed_enums(Engine::Postgres, &catalog(migrations));
+
+        assert_eq!(enums.len(), 1);
+
+        bits(&enums[0])
+    };
+    let known = ("new=2 open=0 done=1".to_owned(), None);
+
+    assert_eq!(doubt(&[up("1", create, None), up("2", add, None)]), known);
+    assert_eq!(
+        doubt(&[
+            up("1", create, None),
+            up("2", add_new, None),
+            up("3", unread, None),
+            up("4", add, None),
+        ]),
+        known
+    );
+    assert_eq!(
+        doubt(&[
+            up("1", create, None),
+            up("2", unread, None),
+            up("3", add, None),
+        ])
+        .1,
+        Some(BitDoubt::Untold("new".to_owned()))
+    );
+}

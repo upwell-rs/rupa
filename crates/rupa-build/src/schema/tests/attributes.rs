@@ -44,7 +44,7 @@ fn database(engine: Engine, one: &DatabaseColumnType, set: &DatabaseColumnType) 
 }
 
 /// The same database on PostgreSQL, whose type `status` has `labels`.
-fn postgres(labels: &[&str]) -> DatabaseSchema {
+pub(super) fn postgres(labels: &[&str]) -> DatabaseSchema {
     let one = DatabaseColumnType::Named {
         schema: None,
         name: "status".to_owned(),
@@ -57,7 +57,7 @@ fn postgres(labels: &[&str]) -> DatabaseSchema {
 }
 
 /// The same database on SQLite.
-fn sqlite() -> DatabaseSchema {
+pub(super) fn sqlite() -> DatabaseSchema {
     let text = DatabaseColumnType::Known(ColumnType::VarChar(256));
     let integer = DatabaseColumnType::Known(ColumnType::BigInt);
 

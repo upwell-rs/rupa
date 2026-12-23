@@ -3,12 +3,12 @@
 
 use rupa::EnumValue as _;
 use rupa::core::custom::{CustomType, TypeName};
-use rupa_migrate::schema::{ColumnDef, Table, TypeChange, TypeRef};
-use rupa_migrate::{Engine, Plan};
+use rupa_migrate::schema::{ColumnDef, Table, TypeChange, TypeKind, TypeRef};
+use rupa_migrate::{Engine, Plan, SchemaEffect};
 
 use super::history::{
-    Step, add_new, catalog, create, extend, first, from_catalog, planned, second, second_snapshot,
-    third,
+    Status, Step, add_new, catalog, create, extend, first, from_catalog, planned, scripted, second,
+    second_snapshot, third,
 };
 use super::warning::Warning;
 use super::*;
@@ -55,6 +55,8 @@ static SAID_SET: CustomType = CustomType::set(Said::TYPE);
 static MOVED_SET: CustomType = CustomType::set(Moved::TYPE);
 
 static UNNAMED_SET: CustomType = CustomType::set(Unnamed::TYPE);
+
+static WATCHED_SET: CustomType = CustomType::set(Status::TYPE);
 
 static LISTED_SET: CustomType = CustomType::set(&LISTED);
 
@@ -125,48 +127,27 @@ fn in_sql(engine: Engine) -> fn() -> Plan {
 /// The types of the database `steps` leave on `engine`, which takes their
 /// enums.
 fn from_database(steps: &[Step], engine: Engine) -> Result<String, Error> {
-    let status = DatabaseColumnType::Named {
-        schema: None,
-        name: "status".to_owned(),
+    let schema = match engine {
+        Engine::Postgres => attributes::postgres(&["new", "open", "done"]),
+        _ => attributes::sqlite(),
     };
-    let mut schema = DatabaseSchema::new(engine);
-    let mut columns = vec![identity()];
-
-    match engine {
-        Engine::Postgres => {
-            schema.types = vec![enum_type("status", &["new", "open", "done"])];
-            columns.push(DatabaseColumn::new("status", "status", status));
-            columns.push(DatabaseColumn::new(
-                "seen",
-                "bit(64)",
-                DatabaseColumnType::Unknown,
-            ));
-        }
-        _ => {
-            columns.push(nullable("status", "VARCHAR(256)", ColumnType::VarChar(256)));
-            columns.push(nullable("seen", "INTEGER", ColumnType::BigInt));
-        }
-    }
-
-    schema.tables = vec![table("orders", columns, &["id"])];
 
     Migrations::from_database("primary", schema)
         .attributes_from(&catalog(steps))
         .generate(&mut Vec::new())
 }
 
-/// The types of `steps` on each engine that stores bits, from the catalog and
-/// from the database.
-fn each(steps: &[Step]) -> Vec<Result<String, Error>> {
-    STORED
-        .into_iter()
-        .flat_map(|engine| {
-            [
-                from_catalog(steps, SchemaOptions::new(engine)),
-                from_database(steps, engine),
-            ]
-        })
-        .collect()
+/// The types of `steps` for `engine`, from the catalog and from the database.
+fn both(steps: &[Step], engine: Engine) -> [Result<String, Error>; 2] {
+    [
+        from_catalog(steps, SchemaOptions::new(engine)),
+        from_database(steps, engine),
+    ]
+}
+
+/// The types of `steps` on each engine that stores bits.
+fn each(steps: &[Step]) -> impl Iterator<Item = Result<String, Error>> {
+    STORED.into_iter().flat_map(|engine| both(steps, engine))
 }
 
 /// Checks that the types of `steps` keep the bits of the rows.
@@ -272,6 +253,7 @@ fn an_enum_without_a_name_is_documented_by_its_columns() {
 #[test]
 fn bits_the_migrations_contradict_are_refused_where_a_set_stores_them() {
     let steps = squashed(moved);
+    let mut warnings = Vec::new();
 
     for error in each(&steps) {
         let error = error.expect_err("the stored bits are not known");
@@ -281,8 +263,6 @@ fn bits_the_migrations_contradict_are_refused_where_a_set_stores_them() {
             "{error}"
         );
     }
-
-    let mut warnings = Vec::new();
 
     Migrations::from_catalog(&catalog(&steps))
         .schema(SchemaOptions::new(Engine::MySql))
@@ -317,11 +297,7 @@ fn sets_of_other_bits_share_an_enum_only_where_labels_are_stored() {
     static POSITIONS: CustomType = CustomType::enumeration(&["new", "open", "done"]);
     static SET: CustomType = CustomType::set(&POSITIONS);
 
-    let other = || {
-        Plan::new().create_table(
-            Table::named("shipped").column(ColumnDef::new("seen", ColumnType::Custom(&SET))),
-        )
-    };
+    let other = || Plan::new().create_table(seen("shipped", &SET));
     let steps = [planned(first(), said), planned(second(), other)];
     let shared = |engine| {
         let sets = EnumOptions::new().of("orders.seen").of("shipped.seen");
@@ -340,6 +316,90 @@ fn sets_of_other_bits_share_an_enum_only_where_labels_are_stored() {
                 Error::Schema(SchemaError::SetBits { first, second, .. })
                     if first == "orders.seen" && second == "shipped.seen"
             ),
+            "{error}"
+        );
+    }
+}
+
+/// A set of `status`, which PostgreSQL keeps when the type is dropped.
+fn seen(table: &'static str, set: &'static CustomType) -> Table {
+    Table::named(table).column(ColumnDef::new("seen", ColumnType::Custom(set)))
+}
+
+fn watch() -> Plan {
+    Plan::new()
+        .create_type(Status::TYPE)
+        .create_table(seen("orders", &WATCHED_SET))
+}
+
+fn drop_status() -> Plan {
+    Plan::new().drop_type(TypeRef::named("status"), TypeKind::Enum)
+}
+
+#[test]
+fn an_enum_that_takes_a_dropped_name_does_not_read_its_sets_in_silence() {
+    let moved = || drop_status().create_type(&LISTED);
+    let kept = || drop_status().create_type(Said::TYPE);
+
+    for error in both(
+        &[planned(first(), watch), planned(second(), moved)],
+        Engine::Postgres,
+    ) {
+        let error = error.expect_err("rows have other bits");
+
+        assert!(
+            matches!(error, Error::Schema(SchemaError::ContradictedBits { .. })),
+            "{error}"
+        );
+    }
+
+    for source in both(
+        &[planned(first(), watch), planned(second(), kept)],
+        Engine::Postgres,
+    ) {
+        let source = source.expect("the enum says the bits of the rows");
+
+        assert!(
+            source.contains("New = 2,") && source.contains("Open = 0,"),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn an_enum_after_a_snapshot_tells_the_bits_nothing_before_it_does() {
+    let later = || Plan::new().create_table(seen("shipped", &SAID_SET));
+
+    assert_kept(&[
+        scripted(first(), SchemaEffect::Analyzed),
+        planned(second_snapshot(), listed),
+        planned(third(), later),
+    ]);
+}
+
+#[test]
+fn a_snapshot_tells_the_order_where_all_it_covers_changes_no_type() {
+    let steps = |effect| {
+        [
+            scripted(first(), effect),
+            planned(second_snapshot(), listed),
+        ]
+    };
+
+    for source in each(&steps(SchemaEffect::None)) {
+        let source = source.expect("the order of the snapshot counts");
+
+        assert!(
+            source.contains("New = 0,") || source.contains("    New,"),
+            "{source}"
+        );
+    }
+
+    for error in each(&steps(SchemaEffect::Analyzed)) {
+        let error = error.expect_err("the script may have added labels");
+
+        assert!(
+            matches!(error, Error::Schema(SchemaError::UntoldBits { .. })),
             "{error}"
         );
     }

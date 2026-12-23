@@ -12,6 +12,7 @@ use crate::{BitDoubt, CoveredBody, DeclaredEnum, DeclaredForm, Planned};
 
 mod bits;
 mod columns;
+mod replaced;
 
 /// Labels alone, which say nothing of their bits.
 static CREATED: CustomType = status(&["open", "done"]);

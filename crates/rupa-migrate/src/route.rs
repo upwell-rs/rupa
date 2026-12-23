@@ -208,14 +208,9 @@ impl<M> Catalog<'_, M> {
         let Route(empty) = Route::of([], dialect);
 
         Route(empty.map(|empty| {
-            let covered = empty.covered_by(snapshot, self.incrementals(), |_| ());
-            let mut context = covered.start_of(&(), plan);
-
-            context.follow_body(&(), plan);
-            context.unknown.clear();
-            context.adopt(&covered, plan);
-
-            context
+            empty
+                .covered_by(snapshot, self.incrementals(), |_| ())
+                .replaced_by(plan)
         }))
     }
 }

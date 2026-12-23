@@ -66,16 +66,19 @@ fn own(part: &Candidate<'_>) -> Vec<u32> {
     });
     let unnamed = part
         .unnamed_bits
+        .map(|own| &own.bits)
         .filter(|bits| bits.len() == part.labels.len());
 
     declared
-        .or_else(|| unnamed.map(<[u32]>::to_vec))
+        .or_else(|| unnamed.cloned())
         .unwrap_or_else(|| (0..).take(part.labels.len()).collect())
 }
 
 /// Why the bits of `part` aren't certain, if they aren't.
 fn doubt(part: &Candidate<'_>) -> Option<BitDoubt> {
-    let declared = part.declared?;
+    let Some(declared) = part.declared else {
+        return part.unnamed_bits?.doubt.clone();
+    };
     let untold = || {
         part.labels
             .iter()

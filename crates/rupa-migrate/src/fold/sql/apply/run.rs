@@ -72,6 +72,8 @@ impl<M: Clone> Context<M> {
     /// Takes the script `sql` of migration `by`, which ran, as
     /// [`follow`](Self::follow) takes a step.
     pub(crate) fn follow_script(&mut self, by: &M, sql: &str) {
+        self.followed = true;
+
         let followed = self.each_change(sql, Extent::Part, |context, change| {
             if context.change(by, change).is_err() {
                 context.uncertain();

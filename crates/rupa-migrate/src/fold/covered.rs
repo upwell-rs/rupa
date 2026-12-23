@@ -5,11 +5,27 @@
 //! which enum a column is of, with the enums themselves on an engine without
 //! types of one's own.
 
-use super::names::{self, Name, Space};
-use super::parts::{LabelState, Made, Origin, TypeBody, TypeState, TypeUse};
+use super::bits::LabelBits;
+use super::names::{self, Name, Qualified, Space};
+use super::parts::{ColumnState, Form, LabelState, Made, Origin, TypeBody, TypeState, TypeUse};
 use super::step::only_steps;
+use super::stored::{EnumBits, is_home, joined};
 use super::{Context, Graves, Mode};
 use crate::{CatalogEntry, Engine, Plan};
+
+impl Context<()> {
+    /// The schema a snapshot of the plan `snapshot` makes, which stands for the
+    /// migrations that left this one. What it doesn't tell, they do.
+    pub(crate) fn replaced_by(self, snapshot: Option<&Plan>) -> Self {
+        let mut context = self.start_of(&(), snapshot);
+
+        context.follow_body(&(), snapshot);
+        context.unknown.clear();
+        context.adopt(&self, snapshot);
+
+        context
+    }
+}
 
 impl<M: Clone> Context<M> {
     /// The schema the migrations `snapshot` covers, out of `incrementals`,
@@ -37,7 +53,7 @@ impl<M: Clone> Context<M> {
     /// The schema a snapshot of the plan `snapshot`, that of `by`, starts
     /// from, where the migrations it covers left this one: an empty one, or
     /// this one with nothing certain if not all of its steps can be read.
-    pub(crate) fn start_of(&self, by: &M, snapshot: Option<&Plan>) -> Self {
+    pub(super) fn start_of(&self, by: &M, snapshot: Option<&Plan>) -> Self {
         if snapshot.is_some_and(|plan| self.tells_all(by, plan)) {
             return self.beside(Mode::Check);
         }
@@ -52,9 +68,14 @@ impl<M: Clone> Context<M> {
 
     /// Takes from `covered`, the schema the migrations a snapshot covers left,
     /// what the snapshot, which this schema starts from, doesn't tell of enums.
-    /// `snapshot` is its plan, unless it is a script.
-    pub(crate) fn adopt(&mut self, covered: &Self, snapshot: Option<&Plan>) {
+    /// `snapshot` is its plan, unless it is a script. If it covers none, or
+    /// all of them say that they change no table or type, it tells everything.
+    pub(super) fn adopt(&mut self, covered: &Self, snapshot: Option<&Plan>) {
         let has_sql = snapshot.is_none_or(|plan| !only_steps(plan));
+
+        if !covered.followed {
+            return;
+        }
 
         if has_sql {
             self.adopt_columns(covered);
@@ -161,5 +182,78 @@ impl<M: Clone> Context<M> {
         }
 
         state.uses.is_some()
+    }
+
+    /// Takes the bits of the enums and of the sets from `covered`, the schema
+    /// the migrations before a snapshot left, which this one starts from.
+    fn adopt_bits(&mut self, covered: &Self) {
+        let engine = self.engine;
+
+        for own in &mut self.bits {
+            own.bits.adopt(covered.bits_of(own.ty.ty()));
+        }
+
+        for before in covered.bits.iter().filter(|own| covered.is_left(own)) {
+            let name = self.canonical(before.ty.ty());
+
+            if self.bits_of(name).is_none() {
+                let mut bits = before.bits.clone();
+
+                bits.move_to(covered.epoch, self.epoch);
+                self.bits.push(EnumBits {
+                    ty: name.into(),
+                    bits,
+                    dropped: before.dropped,
+                });
+            }
+        }
+
+        let tables = self
+            .tables
+            .iter_mut()
+            .map(|own| (Qualified::from(own.name()), &mut own.columns));
+        let strays = self
+            .strays
+            .iter_mut()
+            .map(|own| (own.table.clone(), &mut own.columns));
+
+        for (table, columns) in tables.chain(strays) {
+            for state in columns {
+                let before = covered.held(table.table(), &state.column.name);
+
+                if let Some(used) = state.uses.as_mut().filter(|used| used.form == Form::Set) {
+                    let kept = before.and_then(|before| match &before.uses {
+                        Some(own) if own.is_set_of(engine, used.name()) => Some(own.kept.clone()),
+                        _ => Some(covered.stored_by(before)?.kept(covered.epoch)),
+                    });
+
+                    used.kept.extend(kept.unwrap_or_default());
+                } else if let Some(bits) = &mut state.bits {
+                    let before = before.and_then(|before| covered.stored_by(before));
+
+                    bits.adopt(before.as_ref());
+                }
+            }
+        }
+    }
+
+    /// The column `column` of `table`, whether or not a step made the table.
+    fn held(&self, table: Name<'_>, column: &str) -> Option<&ColumnState<M>> {
+        let engine = self.engine;
+
+        self.holders()
+            .filter(|&(schema, name, _)| is_home(engine, Name::table(schema, name), table))
+            .flat_map(|(.., columns)| columns)
+            .find(|state| names::same(engine, Space::Column, &state.column.name, column))
+    }
+
+    /// The bits the sets in the column `state` keep, if it holds sets of an
+    /// enum.
+    fn stored_by(&self, state: &ColumnState<M>) -> Option<LabelBits> {
+        match &state.uses {
+            Some(used) if used.form == Form::Set => Some(joined(self.bits_of(used.name())?, used)),
+            Some(_) => None,
+            None => state.bits.clone(),
+        }
     }
 }

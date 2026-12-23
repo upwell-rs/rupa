@@ -193,11 +193,7 @@ impl<M: Clone> super::Context<M> {
         self.rename_bits(ty, renamed);
 
         for column in self.columns_mut() {
-            if let Some(used) = column
-                .uses
-                .as_mut()
-                .filter(|used| used.name().is(engine, ty))
-            {
+            if let Some(used) = column.uses.as_mut().filter(|used| used.is_of(engine, ty)) {
                 used.ty = renamed.into();
                 retype(&mut column.column.ty, &used.ty);
 
@@ -273,6 +269,8 @@ impl<M: Clone> super::Context<M> {
         for ty in dropped {
             if typeless {
                 self.forget_users(ty);
+            } else {
+                self.drop_bits(ty.ty());
             }
 
             if let Some(at) = self.find_type(ty.ty()) {

@@ -6,7 +6,7 @@ use std::ptr;
 
 use rupa_migrate::{DatabaseColumnType, DatabaseSchema, DatabaseType, DatabaseTypeKind, Engine};
 
-use super::super::declared::{Declared, DeclaredType};
+use super::super::declared::{Declared, DeclaredType, UnnamedBits};
 use super::super::kept::Kept;
 use super::super::overrides::Overrides;
 use super::super::resolve::type_key;
@@ -33,7 +33,7 @@ pub(super) struct Candidate<'a> {
     /// The enum the migrations declare for it, if they declare one.
     pub(super) declared: Option<&'a DeclaredType>,
     /// The bits of a set whose enum has no name, as the enum says them.
-    pub(super) unnamed_bits: Option<&'a [u32]>,
+    pub(super) unnamed_bits: Option<&'a UnnamedBits>,
     /// A column whose Rust type the options set, which gets no enum.
     pub(super) overridden: bool,
 }

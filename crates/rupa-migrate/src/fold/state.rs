@@ -3,10 +3,10 @@
 
 use rupa_core::schema::TypeRef;
 
-use super::bits::EnumBits;
 use super::graves::{End, Graves};
 use super::names::{self, Name, Space};
 use super::parts::{Made, TableState, TypeState, TypeUse};
+use super::stored::EnumBits;
 use super::strays::Stray;
 use super::{FoldErrorKind, Reader, SchemaObject};
 
@@ -37,6 +37,8 @@ pub(crate) struct Context<M> {
     pub(super) missed: Vec<TypeUse>,
     /// The bits of the enums' labels.
     pub(super) bits: Vec<EnumBits>,
+    /// Whether a migration was followed, even one that can't be read.
+    pub(super) followed: bool,
     pub(super) reader: Reader<M>,
     /// What the steps used that no earlier step told of, each once, since
     /// the caller last took it.
@@ -92,6 +94,7 @@ impl<M: Clone> Context<M> {
             graves: Graves::new(),
             missed: Vec::new(),
             bits: Vec::new(),
+            followed: false,
             reader: Reader::new(),
             unknown: Vec::new(),
         }

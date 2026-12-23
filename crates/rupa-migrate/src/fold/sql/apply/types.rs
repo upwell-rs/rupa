@@ -143,6 +143,8 @@ impl<M: Clone> Context<M> {
             return added;
         }
 
+        self.doubt_added(name, label);
+
         let Some(at) = self.find_type(name) else {
             return Ok(());
         };

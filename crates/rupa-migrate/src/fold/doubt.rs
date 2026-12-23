@@ -15,6 +15,7 @@ impl<M: Clone> Context<M> {
     /// Something a step can't read changed whatever it may have: from here
     /// on nothing known so far is certain.
     pub(crate) fn uncertain(&mut self) {
+        self.forget_gone();
         self.epoch += 1;
     }
 

@@ -8,6 +8,7 @@ use rupa_core::schema::{ColumnDef, ColumnType, TypeRef};
 use rupa_sql::RenderError;
 
 use super::keywords;
+use super::label_bit::Kept;
 use super::names::{Name, Qualified};
 use super::parts::{Form, TypeUse, Written};
 use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
@@ -93,6 +94,7 @@ pub(super) fn uses(def: &ColumnDef) -> Option<TypeUse> {
             ty: def.ty,
         }),
         labels: named.labels().iter().map(|&l| l.to_owned()).collect(),
+        kept: Kept::default(),
     })
 }
 

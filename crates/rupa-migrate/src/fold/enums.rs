@@ -165,7 +165,11 @@ impl<M: Clone> Context<M> {
         let engine = self.engine;
 
         for state in self.columns_mut() {
-            let Some(used) = state.uses.as_mut().filter(|used| used.ty == *ty) else {
+            let Some(used) = state
+                .uses
+                .as_mut()
+                .filter(|used| used.is_of(engine, ty.ty()))
+            else {
                 continue;
             };
             let Ok(labels) = change.applied(&used.labels) else {
@@ -189,10 +193,7 @@ impl<M: Clone> Context<M> {
     /// which hold sets of it: they stay as they are, and a type that takes
     /// the name later isn't theirs.
     pub(super) fn forget_users(&mut self, ty: &Qualified) {
-        for state in self.columns_mut() {
-            state.uses.take_if(|used| used.ty == *ty);
-        }
-
+        self.drop_bits(ty.ty());
         self.missed.retain(|used| used.ty != *ty);
     }
 
@@ -268,10 +269,8 @@ impl<M: Clone> Context<M> {
             }
         };
         let after = TypeUse {
-            ty: used.ty.clone(),
-            form: used.form,
-            written: used.written,
             labels,
+            ..used.clone()
         };
 
         if let Some(Written { column, ty }) = used.written.filter(|_| self.engine == Engine::MySql)

@@ -1,6 +1,7 @@
 //! Columns as SQL writes them, with the types they are of.
 
 use crate::database::types::column_type;
+use crate::fold::label_bit::Kept;
 use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{ColumnState, Form, Origin, TypeBody, TypeUse, Value};
 use crate::fold::sql::change::{BaseType, ColumnEdit, DataType, NewColumn};
@@ -82,6 +83,7 @@ impl<M: Clone> Context<M> {
                 .labels_of(name)
                 .map(|labels| labels.map(str::to_owned).collect())
                 .unwrap_or_default(),
+            kept: Kept::default(),
         };
         let declared = format!("{}{arguments}{suffix}", uses.spelling());
         let mut ty_of = if known {
@@ -192,6 +194,7 @@ pub(super) fn apply_edit<M>(
         state.column.declared = declared;
         state.column.ty = ty;
         state.uses = uses;
+        state.bits = None;
     }
 
     match edit {

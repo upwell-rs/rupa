@@ -6,8 +6,10 @@ use std::slice;
 use rupa_core::DialectId;
 use rupa_core::schema::{ColumnType, ConstraintKind};
 
+use super::bits::LabelBits;
 use super::graves::Graves;
 use super::index::IndexState;
+use super::label_bit::Kept;
 use super::names::{Name, Qualified, Space};
 use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, Engine, quote};
 
@@ -51,9 +53,9 @@ pub(super) struct ColumnState<M> {
     /// adds to them is worked out at the end.
     pub(super) column: DatabaseColumn,
     pub(super) uses: Option<TypeUse>,
-    /// The bits an enum without a name says a set of it, which the column is,
-    /// keeps for its labels.
-    pub(super) bits: Option<Vec<u32>>,
+    /// The bits of the sets the column holds, if their enum has no name or the
+    /// column let go of it.
+    pub(super) bits: Option<LabelBits>,
     pub(super) value: Value,
     /// The sequences PostgreSQL made for a `serial` or identity column, which
     /// lie in the schema of its table and go where it goes. That of an
@@ -110,6 +112,8 @@ pub(super) struct TypeUse {
     /// The labels the column takes, if the type is an enum. MySQL's column
     /// lists them itself, so they may differ from the type's.
     pub(super) labels: Vec<String>,
+    /// The bits stored sets have from the enums that had the name before.
+    pub(super) kept: Kept,
 }
 
 /// A column as a plan step writes it.

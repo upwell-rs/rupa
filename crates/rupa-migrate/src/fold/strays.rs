@@ -38,6 +38,8 @@ impl<M: Clone> Context<M> {
         let set = matches!(spell::named(def.ty), Some((Form::Set, _)));
 
         if self.engine == Engine::Postgres && !set {
+            self.hear_column(def);
+
             return Ok(());
         }
 

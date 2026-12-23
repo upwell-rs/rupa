@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use super::bits::BitDoubt;
+use super::label_bit::BitDoubt;
 use super::names::Name;
 use super::parts::{Form, TypeBody};
 use super::{Context, Folder, Mode};
-use crate::{Catalog, Engine, MigrationInfo, Plan, SchemaEffect};
+use crate::{Catalog, DatabaseColumnType, Engine, MigrationInfo, Plan, SchemaEffect};
 
 /// An enum a plan declares. PostgreSQL's `public` and SQLite's `main` are left
 /// out of its names, as `read_schema` leaves them out.
@@ -67,6 +67,8 @@ pub struct UnnamedSet {
     pub column: String,
     /// The bit of each label, in the enum's order.
     pub bits: Vec<u32>,
+    /// Why they aren't certain, if they aren't.
+    pub doubt: Option<BitDoubt>,
 }
 
 /// What a column of an enum holds.
@@ -98,7 +100,8 @@ impl Folder {
         self.context.declared_enums()
     }
 
-    /// The set columns so far of enums without a name, which say their bits.
+    /// The set columns so far whose enum has no name, or is dropped where that
+    /// lets go of them, with the bits they keep.
     #[doc(hidden)]
     pub fn unnamed_sets(&self) -> Vec<UnnamedSet> {
         let engine = self.context.engine;
@@ -109,11 +112,18 @@ impl Folder {
                 let table = Name::table(schema, table).at_home(engine);
 
                 columns.iter().filter_map(move |state| {
+                    let own = state.bits.as_ref()?;
+                    let DatabaseColumnType::Set(labels) = &state.column.ty else {
+                        return None;
+                    };
+                    let (bits, doubt) = own.of(labels.iter().map(String::as_str));
+
                     Some(UnnamedSet {
                         schema: table.schema.map(str::to_owned),
                         table: table.name.to_owned(),
                         column: state.column.name.clone(),
-                        bits: state.bits.clone()?,
+                        bits,
+                        doubt,
                     })
                 })
             })
@@ -131,12 +141,9 @@ impl Folder {
         covered: impl IntoIterator<Item = (&'a str, CoveredBody<'a>)>,
     ) {
         let mut before: Context<Arc<str>> = Context::new(self.context.engine, Mode::Check);
-        let mut followed = false;
 
         for (source, body) in covered {
             let by = Arc::from(source);
-
-            followed = true;
 
             match body {
                 CoveredBody::Plan(plan) => before.follow_body(&by, Some(plan)),
@@ -148,9 +155,7 @@ impl Folder {
             }
         }
 
-        if followed {
-            self.context.adopt(&before, snapshot);
-        }
+        self.context.adopt(&before, snapshot);
     }
 
     /// The enums the up bodies of `catalog` leave declared on `engine`, and
@@ -178,7 +183,7 @@ impl Folder {
                 context.follow_body(&(), entry.plan.as_ref());
             }
 
-            context = context.replaced_by(plan);
+            context = context.replaced_by(Some(plan));
         }
 
         for entry in incrementals {
@@ -186,19 +191,6 @@ impl Folder {
         }
 
         context.declared_enums()
-    }
-}
-
-impl Context<()> {
-    /// The schema `snapshot` makes, which stands for the migrations that left
-    /// this one. If not all its steps can be read, what they left counts too.
-    fn replaced_by(self, snapshot: &Plan) -> Self {
-        let mut context = self.start_of(&(), Some(snapshot));
-
-        context.follow_body(&(), Some(snapshot));
-        context.adopt(&self, Some(snapshot));
-
-        context
     }
 }
 

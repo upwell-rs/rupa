@@ -18,6 +18,7 @@ mod index;
 mod indexes;
 mod keys;
 mod keywords;
+mod label_bit;
 mod labels;
 mod members;
 mod mysql;
@@ -31,6 +32,7 @@ mod sql;
 mod sqlite;
 mod state;
 mod step;
+mod stored;
 mod strays;
 mod tables;
 mod types;
@@ -40,12 +42,12 @@ mod unread;
 #[cfg(test)]
 mod tests;
 
-pub use bits::BitDoubt;
 pub use declared::{
     CoveredBody, DeclaredColumn, DeclaredEnum, DeclaredForm, DeclaredLabel, UnnamedSet,
 };
 pub use error::{FoldError, FoldErrorKind, PlanSource, SchemaObject};
 pub use folder::Folder;
+pub use label_bit::BitDoubt;
 pub use refusal::SqlStatement;
 #[cfg(feature = "schema")]
 pub use sql::SyntaxError;

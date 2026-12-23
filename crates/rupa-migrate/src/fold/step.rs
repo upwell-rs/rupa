@@ -49,6 +49,7 @@ impl<M: Clone> Context<M> {
         }
 
         self.doubt_hidden();
+        self.forget_gone();
 
         true
     }
@@ -79,6 +80,8 @@ impl<M: Clone> Context<M> {
     /// read. Any other, and an imperative body, which has no plan, may have
     /// changed whatever is known.
     pub(crate) fn follow_body(&mut self, by: &M, plan: Option<&Plan>) {
+        self.followed = true;
+
         let Some(plan) = plan else {
             return self.uncertain();
         };
@@ -116,6 +119,10 @@ impl<M: Clone> Context<M> {
 
         if self.step_aside(by, op)? {
             return Ok(());
+        }
+
+        if let SchemaOp::CommentColumn { table, column } = op {
+            self.hear_again(self.table_name(*table), column);
         }
 
         match op {
