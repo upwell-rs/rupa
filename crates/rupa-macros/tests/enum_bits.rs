@@ -2,8 +2,8 @@
 //! enum are those `enumset` gives its variants.
 
 use enumset::{EnumSet, EnumSetType};
+use rupa::EnumValue;
 use rupa::core::custom::CustomType;
-use rupa::prelude::*;
 
 /// Declares an enum with `$options` for `enumset`, and checks that each label's
 /// bit is the one a set of its variant has.
