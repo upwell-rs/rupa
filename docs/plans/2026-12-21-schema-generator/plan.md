@@ -1373,3 +1373,6 @@ After T12's third review:
 - What every database has (`public`, `plpgsql`) is neither listed nor recorded as dropped.
 - One finding was wrong: `SETOF t.x%TYPE` was read correctly. A test guards it.
 - Left as is: `DROP PROCEDURE p(IN int, IN text)` beside `p(int, OUT text)` is unreadable for `Folder`, though PostgreSQL takes it.
+- After the follow-up review the columns of a view are resolved as PostgreSQL does, by scope: joins see only the sources their `ON` or `USING` can see, names of `WITH` belong to their parentheses, and a whole item of `ORDER BY` or `DISTINCT ON` looks at the output names first. This was compared with PostgreSQL 15 and 19 on 697 queries; two of them stay "may read" and none is wrong.
+- Still unreadable though PostgreSQL runs it, when a column they may read is dropped with `CASCADE`: a view over a join with `USING` whose alias renames the columns, and one that names a column without its table next to a function whose columns aren't known.
+- T15 grew by 950 net code lines for this, to 5,120. It stays one pull request.
