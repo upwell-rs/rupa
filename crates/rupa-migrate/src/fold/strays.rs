@@ -18,7 +18,7 @@ pub(super) struct Stray<M> {
 
 impl<M> Stray<M> {
     /// Whether the table is `table` on `engine`.
-    fn is(&self, engine: Engine, table: Name<'_>) -> bool {
+    pub(super) fn is(&self, engine: Engine, table: Name<'_>) -> bool {
         self.table.table().is(engine, table)
     }
 }

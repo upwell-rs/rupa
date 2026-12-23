@@ -54,6 +54,7 @@ impl<M: Clone> super::Context<M> {
 
         self.unbury(Scope::Table(at), name);
         self.tables[at].columns.push(state);
+        self.take_enums(at);
         self.own_sequence(at, self.tables[at].columns.len() - 1);
 
         Ok(())
@@ -67,6 +68,8 @@ impl<M: Clone> super::Context<M> {
         table: Name<'_>,
         column: &str,
     ) -> Result<(), FoldErrorKind<M>> {
+        self.keep_enums(table);
+
         let Some(at) = self.table(table)? else {
             self.drop_stray_column(table, column);
 
@@ -114,11 +117,12 @@ impl<M: Clone> super::Context<M> {
                 if mysql {
                     index.index.parts.is_empty()
                 } else {
-                    index.depends(same).is_some()
+                    index.depends(engine, same).is_some()
                 }
             })
             .collect();
-        let certain = |index: &IndexState<M>| index.depends(same) != Some(Dependence::Likely);
+        let certain =
+            |index: &IndexState<M>| index.depends(engine, same) != Some(Dependence::Likely);
 
         for index in &indexes {
             state
@@ -166,6 +170,8 @@ impl<M: Clone> super::Context<M> {
         from: &str,
         to: &str,
     ) -> Result<(), FoldErrorKind<M>> {
+        self.keep_enums(table);
+
         let Some(at) = self.table(table)? else {
             self.rename_stray_column(table, from, to);
 
@@ -219,7 +225,7 @@ impl<M: Clone> super::Context<M> {
             if let Value::Expression(text) = &mut column.value
                 && engine != Engine::MySql
             {
-                *text = expression::renamed(text, from, to);
+                *text = expression::renamed_on(engine, text, from, to);
             }
         }
 
@@ -237,6 +243,7 @@ impl<M: Clone> super::Context<M> {
             return Ok(());
         }
 
+        self.take_enums(at);
         self.unbury(scope, target);
 
         if !self.same(Space::Column, from, to) {

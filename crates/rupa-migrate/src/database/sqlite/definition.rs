@@ -8,15 +8,15 @@ mod tests;
 
 /// The key parts and the condition of a `CREATE INDEX`, as written.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Definition<'sql> {
+pub(crate) struct Definition<'sql> {
     /// Each part without its sort order.
-    pub(super) parts: Vec<&'sql str>,
-    pub(super) predicate: Option<&'sql str>,
+    pub(crate) parts: Vec<&'sql str>,
+    pub(crate) predicate: Option<&'sql str>,
 }
 
 impl<'sql> Definition<'sql> {
     /// Reads `sql`, a statement SQLite has accepted.
-    pub(super) fn parse(sql: &'sql str) -> Result<Self, SplitError> {
+    pub(crate) fn parse(sql: &'sql str) -> Result<Self, SplitError> {
         let mut definition = Self {
             parts: Vec::new(),
             predicate: None,

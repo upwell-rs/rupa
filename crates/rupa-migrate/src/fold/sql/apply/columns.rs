@@ -135,7 +135,7 @@ impl<M: Clone> Context<M> {
     fn columns_of(&self, text: &str) -> Vec<String> {
         match self.engine {
             Engine::MySql => mysql::columns(text),
-            Engine::Postgres | Engine::Sqlite => expression::columns(text),
+            engine => expression::columns_on(engine, text),
         }
     }
 

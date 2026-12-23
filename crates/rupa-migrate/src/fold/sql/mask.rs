@@ -16,8 +16,25 @@ const MASK: &str = "***";
 /// The words a literal may follow without a space, as in `N'..'`.
 const PREFIXES: [&str; 3] = ["b", "n", "x"];
 
+/// The words of SQLite that only a name can follow.
+const BEFORE_NAMES: [&str; 13] = [
+    "ADD",
+    "COLUMN",
+    "DROP",
+    "EXISTS",
+    "INDEX",
+    "INTO",
+    "REFERENCES",
+    "RENAME",
+    "TABLE",
+    "TO",
+    "TRIGGER",
+    "UPDATE",
+    "VIEW",
+];
+
 /// The bytes `shown` of the script `sql` in `grammar`, without comments and up
-/// to their first literal. The script is read from its start, so that a line
+/// to their first literal, which on SQLite may be in double quotes. The script is read from its start, so that a line
 /// within a literal is known as one.
 pub(super) fn masked(grammar: Grammar, sql: &str, shown: Range<usize>) -> String {
     let mut text = String::new();
@@ -30,11 +47,23 @@ pub(super) fn masked(grammar: Grammar, sql: &str, shown: Range<usize>) -> String
         return MASK.to_owned();
     }
 
+    let mut named = false;
+
     for token in tokens {
         let range = token.range();
+        let is_name = grammar != Grammar::Sqlite || named;
+
+        if token.is_significant() {
+            named = names_next(token);
+        }
 
         match token.kind() {
             TokenKind::StringLiteral | TokenKind::ExecutableComment => {
+                text.push_str(MASK);
+
+                break;
+            }
+            TokenKind::QuotedIdentifier if !is_name && token.text().starts_with('"') => {
                 text.push_str(MASK);
 
                 break;
@@ -106,6 +135,16 @@ fn runs_into(grammar: Grammar, before: Token<'_>, token: Token<'_>) -> bool {
             && token.kind() == TokenKind::StringLiteral);
 
     is_quoted(token) && is_word(before) && !prefix
+}
+
+/// Whether what comes after `token` can only be a name: SQLite takes text in
+/// double quotes for a string where that can stand and nothing has the name.
+fn names_next(token: Token<'_>) -> bool {
+    token.text() == "."
+        || (token.kind() == TokenKind::Word
+            && BEFORE_NAMES
+                .iter()
+                .any(|word| token.text().eq_ignore_ascii_case(word)))
 }
 
 /// Whether the quoted name `token` may be the text between two literals.

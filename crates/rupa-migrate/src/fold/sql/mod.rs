@@ -23,6 +23,7 @@ mod mysql;
 mod postgres;
 mod reader;
 mod script;
+mod sqlite;
 mod statement;
 mod syntax;
 mod whole;

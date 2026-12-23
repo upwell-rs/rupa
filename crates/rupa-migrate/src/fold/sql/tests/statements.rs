@@ -31,7 +31,6 @@ enum Reading {
 /// What `sql`, one statement, is read as.
 fn reading(sql: &str) -> Reading {
     let Script(statements) = Script::read(Engine::Postgres, sql, Extent::Part)
-        .expect("PostgreSQL has a reader")
         .unwrap_or_else(|error| panic!("{sql}: {error}"));
     let [statement] = statements.as_slice() else {
         panic!("{sql} is one statement");

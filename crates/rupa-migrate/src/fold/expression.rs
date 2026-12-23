@@ -4,7 +4,8 @@
 use rupa_sql::script::{Grammar, Token, TokenKind, Tokens};
 
 use super::keywords::INTERVAL_FIELDS;
-use super::{keywords, names, spell};
+use super::{keywords, names, spell, sqlite};
+use crate::Engine;
 
 /// Which words before a name make it something other than a column: a type, a
 /// collation, or what follows `IS`.
@@ -29,10 +30,30 @@ const PHRASES: [(&str, &str); 14] = [
     ("national", "char"),
 ];
 
+/// Every name in the expression `text` of PostgreSQL or SQLite that may be a
+/// column's.
+pub(super) fn columns_on(engine: Engine, text: &str) -> Vec<String> {
+    if engine == Engine::Sqlite {
+        sqlite::columns(text)
+    } else {
+        columns(text)
+    }
+}
+
+/// The expression `text` of PostgreSQL or SQLite with the column `from`
+/// renamed to `to`.
+pub(super) fn renamed_on(engine: Engine, text: &str, from: &str, to: &str) -> String {
+    if engine == Engine::Sqlite {
+        sqlite::renamed(text, from, to)
+    } else {
+        renamed(text, from, to)
+    }
+}
+
 /// Every name in the PostgreSQL expression `text` that may be a column's, in
 /// order. Some keywords are among them, so the caller compares them with
 /// columns.
-pub(super) fn columns(text: &str) -> Vec<String> {
+fn columns(text: &str) -> Vec<String> {
     let tokens = significant(text);
 
     (0..tokens.len())
@@ -42,7 +63,7 @@ pub(super) fn columns(text: &str) -> Vec<String> {
 }
 
 /// `text` with the column `from` renamed to `to`.
-pub(super) fn renamed(text: &str, from: &str, to: &str) -> String {
+fn renamed(text: &str, from: &str, to: &str) -> String {
     let tokens = significant(text);
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;

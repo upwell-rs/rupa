@@ -62,7 +62,8 @@ impl Cursor<'_> {
         }
     }
 
-    fn action(&mut self) -> Read<DatabaseReferentialAction> {
+    /// What a change does to a row that references it.
+    pub(super) fn action(&mut self) -> Read<DatabaseReferentialAction> {
         let action = if self.eat(&["NO", "ACTION"]) {
             DatabaseReferentialAction::NoAction
         } else if self.eat(&["RESTRICT"]) {

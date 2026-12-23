@@ -136,10 +136,6 @@ pub(super) struct ConstraintState<M> {
     /// The columns the index of a key holds beside it.
     pub(super) included: Vec<String>,
     /// The expression of a check.
-    #[cfg_attr(
-        not(feature = "schema"),
-        expect(dead_code, reason = "only SQL drops what an expression names")
-    )]
     pub(super) text: Option<String>,
 }
 
@@ -252,6 +248,18 @@ impl<M> ColumnState<M> {
         self.origin == Origin::Sql && self.uses.is_none() && own.iter().eq(labels)
     }
 
+    /// Whether SQL made the column and only says that it holds text, if it
+    /// says so much.
+    pub(super) const fn is_plain_text(&self) -> bool {
+        matches!(self.origin, Origin::Sql)
+            && self.uses.is_none()
+            && matches!(
+                self.column.ty,
+                DatabaseColumnType::Unknown
+                    | DatabaseColumnType::Known(ColumnType::Text | ColumnType::VarChar(_))
+            )
+    }
+
     pub(super) fn rename(&mut self, to: &str) {
         to.clone_into(&mut self.column.name);
     }
@@ -291,6 +299,22 @@ impl<M> TableState<M> {
             .iter()
             .find(|own| own.kind == KeyKind::Primary)
             .map_or(&[], |own| &own.columns)
+    }
+
+    /// Whether a check of the column `column` names all of `labels`, of which
+    /// there is one.
+    pub(super) fn checks(&self, column: &str, labels: &[&str]) -> bool {
+        let listed = |text: &str| {
+            labels
+                .iter()
+                .all(|label| text.contains(&format!("'{}'", label.replace('\'', "''"))))
+        };
+
+        !labels.is_empty()
+            && self.constraints.iter().any(|own| {
+                own.columns.iter().any(|own| own == column)
+                    && own.text.as_deref().is_some_and(listed)
+            })
     }
 
     /// The sequences of its columns.

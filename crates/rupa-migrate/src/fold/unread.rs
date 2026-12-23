@@ -70,7 +70,9 @@ impl<M: Clone> Context<M> {
 
     pub(super) const fn doubt_hidden(&mut self) {}
 
-    pub(crate) const fn end_migration(&mut self) {}
+    pub(crate) fn end_migration(&mut self) {
+        self.remade.clear();
+    }
 
     /// An empty schema that reads SQL as this one does.
     pub(super) const fn beside(&self, mode: Mode) -> Self {

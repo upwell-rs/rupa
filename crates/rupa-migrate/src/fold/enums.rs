@@ -84,7 +84,9 @@ impl<M: Clone> Context<M> {
     /// shows only where no step made the type.
     ///
     /// A column SQL made lists the labels without telling whose they are, so
-    /// one with those of the enum may be one of it too.
+    /// one with those of the enum may be one of it too. On SQLite it only
+    /// says that it is text, so it may be if its check lists them, or if no
+    /// column of the enum is known.
     pub(super) fn may_miss(&self, ty: Name<'_>, change: LabelChange<'_>) -> bool {
         let used = || {
             self.holders()
@@ -96,7 +98,12 @@ impl<M: Clone> Context<M> {
             LabelChange::Add { .. } => self.engine == Engine::MySql,
             LabelChange::Rename { .. } => self.engine != Engine::Postgres,
         };
+        let reached = used().any(|used| used.name().is(self.engine, ty));
         let look_alike = || {
+            if self.engine == Engine::Sqlite {
+                return self.may_be_text(ty, reached);
+            }
+
             self.labels_of(ty).is_some_and(|labels| {
                 let labels: Vec<&str> = labels.collect();
 
@@ -105,7 +112,6 @@ impl<M: Clone> Context<M> {
                     .any(|state| state.lists(&labels))
             })
         };
-        let reached = used().any(|used| used.name().is(self.engine, ty));
         let hidden = match self.find_type(ty) {
             Some(at) => !reached && !self.types[at].made.certain(self.epoch),
             None => !reached || self.epoch > 0,
@@ -113,6 +119,20 @@ impl<M: Clone> Context<M> {
 
         changes
             && (hidden || used().any(|used| used.name().may_be(self.engine, ty)) || look_alike())
+    }
+
+    /// Whether a column SQL made may hold the enum `ty` as text on SQLite,
+    /// given whether another column of it is known.
+    fn may_be_text(&self, ty: Name<'_>, known: bool) -> bool {
+        let labels: Vec<&str> = self.labels_of(ty).into_iter().flatten().collect();
+
+        self.tables.iter().any(|table| {
+            table
+                .columns
+                .iter()
+                .filter(|state| state.is_plain_text())
+                .any(|state| !known || table.checks(&state.column.name, &labels))
+        })
     }
 
     /// Whether `change` changes a column of the use `used` in the database.

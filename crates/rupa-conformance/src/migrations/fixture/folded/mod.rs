@@ -27,6 +27,16 @@ const MYSQL: [(&str, &str); 6] = [
     ("mixed", include_str!("mysql/mixed.sql")),
 ];
 
+/// The files for SQLite, as those for PostgreSQL.
+const SQLITE: [(&str, &str); 6] = [
+    ("tables", include_str!("sqlite/tables.sql")),
+    ("keys", include_str!("sqlite/keys.sql")),
+    ("alter", include_str!("sqlite/alter.sql")),
+    ("rebuild", include_str!("sqlite/rebuild.sql")),
+    ("tools", include_str!("sqlite/tools.sql")),
+    ("programs", include_str!("sqlite/programs.sql")),
+];
+
 /// A migration whose plan is one script; wrap it in `Planned`.
 #[derive(Debug, Clone, Copy)]
 pub struct SqlPlan(pub &'static Metadata, pub &'static str);
@@ -44,11 +54,12 @@ impl PlannedMigration for SqlPlan {
 }
 
 /// Every sequence of scripts for `dialect`: its name, and the script of each
-/// migration. Empty for a dialect whose SQL rupa doesn't read yet.
+/// migration. Empty for a dialect whose SQL rupa doesn't read.
 pub fn folded_scripts(dialect: DialectId) -> Vec<(&'static str, Vec<&'static str>)> {
     let files: &[_] = match dialect {
         DialectId::Postgres => &POSTGRES,
         DialectId::MySql => &MYSQL,
+        DialectId::Sqlite => &SQLITE,
         _ => &[],
     };
 

@@ -150,12 +150,14 @@ pub enum FoldErrorKind<M> {
         by: M,
     },
     /// The step drops a type that a column or a field still uses, or without
-    /// `CASCADE` a column that another is computed from.
+    /// `CASCADE` a column that another is computed from, or on SQLite one that
+    /// a key or an index names.
     #[error("{object} is still used by {user}")]
     InUse {
         /// The type, or a column.
         object: SchemaObject,
-        /// The column or field that uses it.
+        /// The column or field that uses it, the index that names it, or the
+        /// table whose key does.
         user: SchemaObject,
     },
     /// The step uses a name no earlier migration creates. Only a schema

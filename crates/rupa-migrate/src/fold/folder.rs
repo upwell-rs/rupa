@@ -13,15 +13,14 @@ use crate::{DatabaseSchema, Engine, Plan};
 /// earlier step dropped or never made, or makes something that exists, is
 /// refused.
 ///
-/// With the `schema` feature the SQL of scripts and steps is read too, on
-/// PostgreSQL and MySQL so far. A statement whose changes rupa can't read is
-/// refused, and so is every SQL or native step on SQLite or without the
-/// feature.
+/// With the `schema` feature the SQL of scripts and steps is read too. A
+/// statement whose changes rupa can't read is refused, and so is every SQL or
+/// native step without the feature.
 ///
-/// PostgreSQL's `public.users` is `users`: the schema is folded as a
-/// connection with the default search path sees it. On the other engines a
-/// name with a schema and one without are two names, so name each table the
-/// same way throughout.
+/// PostgreSQL's `public.users` and SQLite's `main.users` are `users`: the
+/// schema is folded as a connection with the default search path sees it. Any
+/// other name with a schema and one without are two names, so name each table
+/// the same way throughout.
 #[derive(Debug, Clone)]
 pub struct Folder {
     context: Context<Arc<str>>,

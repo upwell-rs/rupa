@@ -13,6 +13,9 @@ use crate::Engine;
 /// The schema PostgreSQL creates unqualified names in unless told otherwise.
 const PUBLIC: &str = "public";
 
+/// What SQLite calls the database a connection opened.
+const MAIN: &str = "main";
+
 /// The schema the steps folded so far leave behind, in which the next step
 /// is checked. `M` names the migration of a step.
 ///
@@ -28,6 +31,9 @@ pub(crate) struct Context<M> {
     pub(super) types: Vec<TypeState<M>>,
     /// The columns steps added to tables no step made.
     pub(super) strays: Vec<Stray<M>>,
+    /// The columns of an enum that tables had before this migration dropped or
+    /// renamed them, on SQLite.
+    pub(super) remade: Vec<Stray<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
     pub(super) reader: Reader,
@@ -81,6 +87,7 @@ impl<M: Clone> Context<M> {
             tables: Vec::new(),
             types: Vec::new(),
             strays: Vec::new(),
+            remade: Vec::new(),
             graves: Graves::new(),
             reader: Reader::new(),
             unknown: Vec::new(),
@@ -118,13 +125,19 @@ impl<M: Clone> Context<M> {
         self.end(by, None).filter(|_| made.certain(self.epoch))
     }
 
-    /// `name` as the schema built so far has it. PostgreSQL's `public` is the
-    /// connection's own schema there. When checking the search path isn't
-    /// known, so the two spellings stay apart.
+    /// `name` as the schema built so far has it. PostgreSQL's `public` and
+    /// SQLite's `main` are the connection's own schema there. When checking the
+    /// search path isn't known, nor which temporary tables there are, so the
+    /// two spellings stay apart.
     pub(super) fn canonical<'n>(&self, name: Name<'n>) -> Name<'n> {
-        let own = self.engine == Engine::Postgres
-            && self.mode == Mode::Fold
-            && name.schema == Some(PUBLIC);
+        let own = self.mode == Mode::Fold
+            && match self.engine {
+                Engine::Postgres => name.schema == Some(PUBLIC),
+                Engine::MySql => false,
+                Engine::Sqlite => name
+                    .schema
+                    .is_some_and(|schema| schema.eq_ignore_ascii_case(MAIN)),
+            };
 
         Name {
             schema: name.schema.filter(|_| !own),

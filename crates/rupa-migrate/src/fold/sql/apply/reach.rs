@@ -10,6 +10,7 @@ use crate::fold::state::Scope;
 use crate::fold::tables::references;
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode};
+use crate::{Engine, SchemaObject};
 
 impl<M: Clone> Context<M> {
     /// Every column of a table and field of a type.
@@ -181,6 +182,13 @@ impl<M: Clone> Context<M> {
             });
         }
 
+        if let Some(user) = self.holder(at, name) {
+            return Err(FoldErrorKind::InUse {
+                object: self.object(Scope::Table(at), Self::column_name(name)),
+                user,
+            });
+        }
+
         let mut sequences = self
             .find_column(at, name)
             .filter(|_| drops == Drops::Cascade)
@@ -209,6 +217,37 @@ impl<M: Clone> Context<M> {
         }
 
         Ok(())
+    }
+
+    /// What keeps SQLite from dropping `column` of the table `at` when a schema
+    /// is built: an index, or the table itself for one of its keys.
+    fn holder(&self, at: usize, column: &str) -> Option<SchemaObject> {
+        let engine = self.engine;
+        let table = &self.tables[at];
+        let same = |own: &str| self.same(Space::Column, own, column);
+
+        if self.mode != Mode::Fold || engine != Engine::Sqlite {
+            return None;
+        }
+
+        let keyed = table
+            .constraints
+            .iter()
+            .any(|own| own.kind.is_indexed() && own.columns.iter().any(|own| same(own)));
+
+        if keyed {
+            return Some(self.object(Scope::Database, table.name()));
+        }
+
+        let index = table
+            .indexes
+            .iter()
+            .find(|own| own.depends(engine, same).is_some())?;
+
+        Some(self.object(
+            Scope::Indexes(&table.name),
+            Name::member(Space::Index, &index.index.name),
+        ))
     }
 
     /// The columns of each key of the table `at` whose index holds `column`

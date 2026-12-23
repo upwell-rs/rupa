@@ -7,9 +7,9 @@ use rupa_core::schema::Index;
 use rupa_sql::RenderError;
 use rupa_sql::ddl::{IndexKeyPartKind, IndexKeyText};
 
-use super::expression;
 use super::names::{self, Space};
 use super::parts::Made;
+use super::{expression, sqlite};
 use crate::{DatabaseIndex, DatabaseIndexPart, Engine};
 
 /// An index, as a step planned it or MySQL made it for a foreign key.
@@ -94,7 +94,11 @@ impl<M> IndexState<M> {
     /// Whether the index depends on a column `same` picks, and how surely.
     /// PostgreSQL and SQLite drop such an index with the column. The text of
     /// an expression only shows which words can be columns.
-    pub(super) fn depends(&self, same: impl Fn(&str) -> bool) -> Option<Dependence> {
+    pub(super) fn depends(
+        &self,
+        engine: Engine,
+        same: impl Fn(&str) -> bool,
+    ) -> Option<Dependence> {
         match &self.source {
             Source::Planned(planned) => planned.names(same).then_some(Dependence::Certain),
             Source::Implicit => None,
@@ -110,7 +114,7 @@ impl<M> IndexState<M> {
                 }
 
                 self.expressions()
-                    .flat_map(expression::columns)
+                    .flat_map(|text| expression::columns_on(engine, text))
                     .any(|column| same(&column))
                     .then_some(Dependence::Likely)
             }
@@ -165,19 +169,24 @@ impl<M> IndexState<M> {
                     to.clone_into(column);
                 }
 
-                let expressions = self.index.parts.iter_mut().filter_map(|part| match part {
-                    DatabaseIndexPart::Expression(text) => Some(text),
-                    _ => None,
-                });
-
-                for text in expressions.chain(&mut self.index.predicate) {
-                    *text = expression::renamed(text, from, to);
+                for text in expressions_mut(&mut self.index) {
+                    *text = expression::renamed_on(engine, text, from, to);
                 }
             }
             Source::Planned(_) | Source::Implicit => {}
         }
 
         Ok(())
+    }
+
+    /// Takes along that SQLite renames the table `from` of the index to `to`,
+    /// which its expressions may name before a column.
+    pub(super) fn rename_table(&mut self, from: &str, to: &str) {
+        if let Source::Read { .. } = &self.source {
+            for text in expressions_mut(&mut self.index) {
+                *text = sqlite::moved(text, from, to);
+            }
+        }
     }
 
     /// The whole columns the key starts with that a foreign key can use on
@@ -204,6 +213,16 @@ impl<M> IndexState<M> {
             .map(DatabaseIndexPart::column)
             .collect()
     }
+}
+
+/// The expressions of the key of `index`, and the condition.
+fn expressions_mut(index: &mut DatabaseIndex) -> impl Iterator<Item = &mut String> {
+    let parts = index.parts.iter_mut().filter_map(|part| match part {
+        DatabaseIndexPart::Expression(text) => Some(text),
+        _ => None,
+    });
+
+    parts.chain(&mut index.predicate)
 }
 
 /// How surely an index depends on a column.

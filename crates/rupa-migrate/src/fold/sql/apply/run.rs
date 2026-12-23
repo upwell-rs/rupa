@@ -108,14 +108,14 @@ impl<M: Clone> Context<M> {
             }
         };
         let statements = match script {
-            Some(Ok(Script(statements))) => statements,
-            Some(Err(error)) if self.mode == Mode::Fold => {
+            Ok(Script(statements)) => statements,
+            Err(error) if self.mode == Mode::Fold => {
                 return Err(Refusal {
                     statement: error.at().map(|at| SqlStatement::at(self.engine, sql, at)),
                     kind: Box::new(FoldErrorKind::Script(*error)),
                 });
             }
-            _ => return Ok(self.unreadable()?),
+            Err(_) => return Ok(self.unreadable()?),
         };
 
         for statement in statements {
@@ -147,6 +147,8 @@ impl<M: Clone> Context<M> {
     /// temporary tables are gone.
     pub(crate) fn end_migration(&mut self) {
         let left = self.reader.asides.end();
+
+        self.remade.clear();
 
         if self.mode == Mode::Check {
             self.reader.left.extend(left);

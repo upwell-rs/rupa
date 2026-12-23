@@ -1429,16 +1429,22 @@ Rust enum has now.
   `ValidationError::EnumColumn`, whose `EnumColumnError` names it, and the
   database is as it was. SQLite's columns list no labels, so it checks only
   that a column to update exists.
-- **Plan steps are followed, and on MySQL the SQL rupa reads.** With the
+- **Plan steps are followed, and the SQL rupa reads.** With the
   `schema` feature of `rupa-migrate`, a column of the enum that a `sql` or
   `native` step or a scripted migration renames, drops or states again with
   `MODIFY` or `CHANGE` is known by its new name and labels on MySQL
   ([what is read](#what-the-checks-read-in-sql)). A column SQL makes only lists
-  labels, not whose they are, so it keeps them. On SQLite, without the feature
-  and after SQL rupa can't read, one renamed or dropped there is reported
-  missing. Use `rename_column`, `drop_column` and the other steps for the
-  columns of an enum. On MySQL, `comment_column` on a column made elsewhere
-  makes it known.
+  labels, not whose they are, so it keeps them. Without the feature and after
+  SQL rupa can't read, one renamed or dropped there is reported missing. Use
+  `rename_column`, `drop_column` and the other steps for the columns of an
+  enum. On MySQL, `comment_column` on a column made elsewhere makes it known.
+- **On SQLite a column of an enum is only text.** A script that makes a table
+  again to change it keeps the columns of the enum: one that has the name of a
+  dropped or renamed table and column of the same migration is taken for one of
+  the enum too. Any other text column SQL makes isn't. A step warns with
+  `UnknownEnumColumns` if a `CHECK` of such a column lists every label of the
+  enum, or if no other column of the enum is known; a plain `TEXT` column beside
+  known ones isn't told, so update its rows yourself.
 - **`Warning::UnknownEnumColumns`** marks a step that may leave a column of
   the enum as it was: the plans before it show none, though something rupa
   can't read may have made one, or no step creates the enum. The step still
@@ -1883,10 +1889,9 @@ re-checks everything under exclusion.
 
 `validate`, `plan` and `apply` follow what each migration makes, renames and
 drops, and refuse a step on something an earlier one dropped or renamed. With
-the `schema` feature of `rupa-migrate` they follow the SQL of PostgreSQL and
-MySQL too: scripted migrations, `sql` steps and `native` steps for the engine.
-Without the feature, and for the SQL of SQLite, anything a SQL step may have
-changed is unknown from there on.
+the `schema` feature of `rupa-migrate` they follow SQL too: scripted migrations,
+`sql` steps and `native` steps for the engine. Without the feature, anything a
+SQL step may have changed is unknown from there on.
 
 On PostgreSQL:
 
@@ -1912,16 +1917,29 @@ On MySQL 8.0 and later:
 | `CALL`, `CREATE TABLE .. SELECT`, a table with another engine than InnoDB, a name with a database (`app.users`), `REFERENCES` in a column, a primary key on a prefix or `DESC`, `DROP COLUMN a, ADD COLUMN a` in one statement while a key holds `a`, `CONVERT TO CHARACTER SET` on `TINYTEXT`, `TEXT` or `MEDIUMTEXT` columns, `TEXT(n)` whose type depends on the character set, an event that changes a table, anything rupa doesn't know | unknown from there on |
 | what a script may not hold, such as `SET`, `USE`, `PREPARE` and `/*! .. */` | unknown for a check; `Folder` refuses it |
 
+On SQLite:
+
+| Statement | Read as |
+|---|---|
+| `CREATE TABLE`, `ALTER TABLE`, `DROP TABLE`, `CREATE INDEX`, `DROP INDEX` | the change it makes; a lone `INTEGER` primary key, with or without `AUTOINCREMENT`, is an identity unless the table is `WITHOUT ROWID` |
+| `CREATE TABLE new`, `INSERT INTO new SELECT`, `DROP TABLE old`, `ALTER TABLE new RENAME TO old` | the changed table, which the foreign keys of other tables still reference. If the old table is renamed first, they follow it, as in SQLite |
+| views and temporary tables | names taken; a temporary table hides the table of its name |
+| triggers, `INSERT`, `UPDATE`, `DELETE`, `SELECT`, `PRAGMA`, `ANALYZE`, `REINDEX`, `VACUUM`, `EXPLAIN` | nothing changes; a trigger is one statement, with its `;` and `CASE .. END` |
+| a column without a type, `CREATE TABLE .. AS`, virtual tables, writes to `sqlite_schema`, `PRAGMA` that sets `writable_schema`, `legacy_alter_table` or `schema_version`, `ATTACH`, names in an attached database, `BEGIN`, `COMMIT` and savepoints, anything rupa doesn't know | unknown from there on |
+| a name in double quotes in an index that no column has, which SQLite takes for a string | that string for a check; `Folder` refuses it |
+| `DROP COLUMN` of a column that a key, an index or a computed column names, which SQLite refuses | dropped with them for a check; `Folder` refuses it |
+
 A `Folder` reports an unsigned column as `DatabaseColumnType::Unknown`, as
-`read_schema` does, and an index expression as it is written, where the server
-reports its own spelling.
+`read_schema` does, and an index expression as it is written, where a server
+reports its own spelling. SQLite keeps what is written, but may put other quotes
+around a renamed column than `Folder` does.
 
 - **A check refuses only what the database would refuse.** SQL it can't read
   leaves what comes before it uncertain, and later steps on that run as written.
 - **A name no migration creates** gives `Warning::UnknownName`, in SQL as in
   other steps, and is sent as written.
 - **`t` and `public.t` may be two tables** to a check, since the search path of
-  the target isn't known.
+  the target isn't known, and so may `t` and `main.t` on SQLite.
 - **SQL never changes a checksum** or a statement rupa sends.
 
 `Folder` builds a `DatabaseSchema` from the same migrations without a database,
@@ -1929,8 +1947,9 @@ so it can't be uncertain: SQL it can't read is a `FoldError` with the file, the
 line and the statement. Of the statement the error's `Display` and `Debug` show
 what comes before the first literal, since that may be a secret, and `***` for
 the rest. If quotes don't match up or touch other text somewhere in the script,
-they show only `***`. On PostgreSQL `public.t` is `t` there, as with its own
-search path. On both engines `--` lines become the `docs` of a table, a column
+they show only `***`. On SQLite text in double quotes counts as a literal where
+it may be one. On PostgreSQL `public.t` is `t` there, as with its own search
+path, and on SQLite `main.t` is. On every engine `--` lines become the `docs` of a table, a column
 or a type:
 
 ```sql

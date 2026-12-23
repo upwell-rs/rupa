@@ -156,7 +156,7 @@ impl<M: Clone> super::Context<M> {
             .iter()
             .filter(|table| table.schema.as_deref() == beside.schema)
             .any(|table| {
-                table.name == name
+                self.same(Space::Table, &table.name, name)
                     || (self.engine != Engine::MySql && self.index_taken(table, name))
                     || table.sequences().any(|own| own == name)
             })

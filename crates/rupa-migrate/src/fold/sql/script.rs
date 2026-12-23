@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use rupa_core::DialectId;
 use rupa_sql::script::{Backslash, Grammar};
-use sqlparser::dialect::{Dialect, PostgreSqlDialect};
+use sqlparser::dialect::{Dialect, PostgreSqlDialect, SQLiteDialect};
 
 use super::change::Change;
 use super::mysql;
 use super::postgres;
+use super::sqlite;
 use super::statement::{Lines, Statement};
 use crate::fold::SyntaxError;
 use crate::script::split_script;
@@ -43,24 +44,29 @@ pub(super) const fn grammar(engine: Engine) -> Grammar {
     }
 }
 
-/// The reader of `engine`; `None` if its SQL can't be read yet.
-fn reader(engine: Engine) -> Option<Reader> {
+/// The reader of `engine`.
+fn reader(engine: Engine) -> Reader {
     let grammar = grammar(engine);
 
     match engine {
-        Engine::Postgres => Some(Reader {
+        Engine::Postgres => Reader {
             dialect: DialectId::Postgres,
             grammar,
             tokens: &PostgreSqlDialect {},
             read: postgres::read,
-        }),
-        Engine::MySql => Some(Reader {
+        },
+        Engine::MySql => Reader {
             dialect: DialectId::MySql,
             grammar,
             tokens: &mysql::Tokens,
             read: mysql::read,
-        }),
-        Engine::Sqlite => None,
+        },
+        Engine::Sqlite => Reader {
+            dialect: DialectId::Sqlite,
+            grammar,
+            tokens: &SQLiteDialect {},
+            read: sqlite::read,
+        },
     }
 }
 
@@ -79,15 +85,11 @@ pub(in crate::fold) struct ReadStatement {
 }
 
 impl Script {
-    /// The statements of `sql` on `engine`; `None` if its SQL can't be read.
-    pub(super) fn read(
-        engine: Engine,
-        sql: &str,
-        extent: Extent,
-    ) -> Option<Result<Self, ScriptError>> {
-        let reader = reader(engine)?;
+    /// The statements of `sql` on `engine`.
+    pub(super) fn read(engine: Engine, sql: &str, extent: Extent) -> Result<Self, ScriptError> {
+        let reader = reader(engine);
 
-        Some(split_script(sql, reader.dialect).map(|ranges| {
+        split_script(sql, reader.dialect).map(|ranges| {
             let lines = Lines::of(sql);
 
             Self(
@@ -101,7 +103,7 @@ impl Script {
                     })
                     .collect(),
             )
-        }))
+        })
     }
 }
 
@@ -141,7 +143,7 @@ impl Reader {
 /// The scripts of plan steps, read ahead by their text, for a catalog whose plans are folded
 /// many times.
 #[derive(Debug, Default)]
-pub(crate) struct Scripts(HashMap<String, Option<Result<Script, ScriptError>>>);
+pub(crate) struct Scripts(HashMap<String, Result<Script, ScriptError>>);
 
 impl Scripts {
     /// Reads each of `scripts` as `engine` would run it.
@@ -157,7 +159,7 @@ impl Scripts {
         ))
     }
 
-    pub(super) fn get(&self, sql: &str) -> Option<&Option<Result<Script, ScriptError>>> {
+    pub(super) fn get(&self, sql: &str) -> Option<&Result<Script, ScriptError>> {
         self.0.get(sql)
     }
 }

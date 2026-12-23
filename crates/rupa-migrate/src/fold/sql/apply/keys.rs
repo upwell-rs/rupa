@@ -13,7 +13,8 @@ use crate::{DatabaseIndex, Engine};
 impl<M: Clone> Context<M> {
     /// Adds the keys of one statement to the table `at`, in the order
     /// PostgreSQL names them: checks, then the primary key, the other keys
-    /// with an index, and foreign keys.
+    /// with an index, and foreign keys. The keys of SQLite are those it makes,
+    /// in the order written.
     pub(super) fn sql_keys(
         &mut self,
         by: &M,
@@ -35,7 +36,16 @@ impl<M: Clone> Context<M> {
             }
         }
 
-        for key in merged(keys) {
+        let indexed = if self.engine == Engine::Sqlite {
+            keys.iter()
+                .filter(|key| key.rule.has_index())
+                .cloned()
+                .collect()
+        } else {
+            merged(keys)
+        };
+
+        for key in indexed {
             self.sql_index_key(by, at, key)?;
         }
 

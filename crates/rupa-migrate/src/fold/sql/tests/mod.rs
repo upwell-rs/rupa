@@ -1,5 +1,5 @@
-//! Tests of reading SQL, PostgreSQL's here and MySQL's in a module of its own: what each statement does to the schema,
-//! what is refused where, and what a check of a catalog makes of it. The
+//! Tests of reading SQL, PostgreSQL's here and that of MySQL and SQLite in
+//! modules of their own: what each statement does to the schema, what is refused where, and what a check of a catalog makes of it. The
 //! conformance corpus compares the same with a database.
 
 mod asides;
@@ -15,6 +15,7 @@ mod mysql;
 mod names;
 mod redacted;
 mod refused;
+mod sqlite;
 mod statements;
 
 use crate::{DatabaseSchema, DatabaseTable, Engine, FoldError, FoldErrorKind, Folder};

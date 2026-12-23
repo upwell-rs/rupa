@@ -8,6 +8,7 @@
 #[cfg(all(feature = "schema", any(feature = "sync", feature = "async")))]
 pub(crate) mod read;
 mod schema;
+pub(crate) mod sqlite;
 mod table;
 #[cfg(feature = "schema")]
 pub(crate) mod types;
