@@ -1387,6 +1387,16 @@ After T12's third review:
 - Each label of a folded enum keeps the bit it was added with, and a declared enum's variants write it as their discriminant. Enums no migration declares still use positions.
 - On PostgreSQL, options for an enum type also cover its set columns. On MySQL and SQLite, `EnumOptions::of` names columns only.
 - Two refusals the plan doesn't name: `from_catalog` without options, since nothing else says the engine, and a snapshot that can't be read once the migrations it covers are gone.
-- `attributes_from` gives a `cargo::warning` for a column that is gone or has another type, and for a set with labels the plans don't have, whose variants then get the bits of their positions.
+- `attributes_from` gives a `cargo::warning` for a column that is gone or has another type.
 - `rupa-build`'s feature `schema` turns on `rupa-migrate/schema`.
 - Changed outside the listed files: the rustdoc of `include_schema!` in `crates/rupa/src/lib.rs`.
+
+### Review of T16
+
+- The bits of a set's labels are worked out in one place, `fold/bits.rs`, for every way of generating: the discriminants of the enum a plan names come first, then the order the labels were added in, migrations a snapshot covers included, then the position. Where these contradict each other or can't tell, a set that stores bits (PostgreSQL, SQLite) stops the build; elsewhere it is a warning.
+- For this `CustomType` has two additions, `with_bits` and `bits`, which `#[derive(EnumValue)]` fills in from the discriminants. They change no SQL, no checksum and no equality of types.
+- A set label the migrations don't have is therefore refused on PostgreSQL and SQLite, not given the bit of its position.
+- Several calls of `attributes_from` add up, for a database of more than one set of migrations.
+- A snapshot written in SQL now takes over the enums of the plans it covers, also when migrations run. Before, a label renamed later on MySQL or SQLite skipped the columns of the snapshot's own tables, with a warning. The run, the check and the generator share `fold/covered.rs`. A column that can't be matched is still warned about.
+- With the moves out of `mod.rs` files that the review asked for, T16 is about 2,870 added code lines. It stays one pull request, since these parts depend on each other.
+- Known limit: a set of an enum without a type name gets no bits through `attributes_from`.
