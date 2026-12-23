@@ -1,9 +1,8 @@
 //! What PostgreSQL has from the start, how it spells the types of arguments,
 //! and names written with the schema they have anyway.
 
-use super::super::check::{check_on, scripts};
 use super::super::{assert_unreadable, fold_on};
-use super::{assert_refused, assert_runs, objects};
+use super::{assert_passes, assert_refused, assert_runs, objects};
 use crate::Engine::{Postgres, Sqlite};
 
 #[test]
@@ -232,16 +231,13 @@ fn what_an_extension_takes_along_isnt_known() {
         ["function `f()`", "extension `hstore`"]
     );
     assert_unreadable(&[MADE, DROPPED]);
-    assert!(
-        check_on(
-            Postgres,
-            &scripts(&[
-                MADE,
-                DROPPED,
-                "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'"
-            ])
-        )
-        .is_ok()
+    assert_passes(
+        Postgres,
+        &[
+            MADE,
+            DROPPED,
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        ],
     );
 }
 

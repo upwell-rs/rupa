@@ -3,9 +3,9 @@
 
 use rupa_core::dialect::DialectId;
 
-use super::catalog::{check, up};
+use super::checked::{check, up};
 #[cfg(feature = "schema")]
-use super::catalog::{snapshot, unknown};
+use super::checked::{snapshot, unknown};
 use super::*;
 #[cfg(feature = "schema")]
 use crate::ValidationError;

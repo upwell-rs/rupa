@@ -1,8 +1,7 @@
 //! Events, functions of libraries and triggers of MySQL.
 
-use super::super::check::{check_on, scripts};
 use super::super::fold_on;
-use super::{assert_refused, assert_runs, objects};
+use super::{assert_passes, assert_refused, assert_runs, objects};
 use crate::Engine::MySql;
 
 /// Checks that MySQL's `migrations` leave `left` behind, and that a check
@@ -10,9 +9,7 @@ use crate::Engine::MySql;
 fn assert_left(migrations: &[&'static str], left: &[&str]) {
     assert_eq!(objects(MySql, migrations), left, "{migrations:?}");
 
-    if let Err(refused) = check_on(MySql, &scripts(migrations)) {
-        panic!("{migrations:?}: {refused}");
-    }
+    assert_passes(MySql, migrations);
 }
 
 #[test]
@@ -95,9 +92,7 @@ fn a_function_of_a_library_that_may_be_gone_leaves_either() {
         "CREATE FUNCTION f () RETURNS INT DETERMINISTIC RETURN 1",
         "CREATE FUNCTION f RETURNS STRING SONAME 'f.so'",
     ] {
-        let run = scripts(&[MADE, "CALL setup()", "DROP FUNCTION f", last]);
-
-        assert!(check_on(MySql, &run).is_ok(), "{last}");
+        assert_passes(MySql, &[MADE, "CALL setup()", "DROP FUNCTION f", last]);
     }
 }
 
@@ -111,10 +106,7 @@ fn a_trigger_is_kept_on_its_table_however_that_is_written() {
             "CREATE TRIGGER IF NOT EXISTS x BEFORE INSERT ON {table} FOR EACH ROW SET NEW.a = 1"
         );
 
-        assert!(
-            check_on(MySql, &scripts(&[MADE, again.leak()])).is_ok(),
-            "{table}"
-        );
+        assert_passes(MySql, &[MADE, again.leak()]);
     }
 
     let other = "CREATE TABLE u (a INT);

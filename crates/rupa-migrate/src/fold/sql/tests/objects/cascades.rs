@@ -1,6 +1,6 @@
 //! What `CASCADE` takes along.
 
-use super::{assert_runs, objects};
+use super::{assert_passes, assert_runs, objects};
 use crate::Engine::Postgres;
 
 /// Makes the table `t`, and a type and functions beside it.
@@ -23,9 +23,7 @@ fn assert_takes(made: &'static str, dropped: &'static str, gone: &[&str]) {
 
     assert_eq!(missing, gone, "{made}: {dropped}");
 
-    if let Err(refused) = super::check_on(Postgres, &super::scripts(&[MADE, made, dropped])) {
-        panic!("{made}: {dropped}: {refused}");
-    }
+    assert_passes(Postgres, &[MADE, made, dropped]);
 }
 
 #[test]
@@ -72,10 +70,7 @@ fn a_view_grouped_by_a_key_may_go_with_it() {
 
     assert_takes(made, key, &[]);
     super::super::assert_unreadable(&[made, grouped, key]);
-    assert!(
-        super::check_on(Postgres, &super::scripts(&[made, grouped, key, grouped])).is_ok(),
-        "the view went along"
-    );
+    assert_passes(Postgres, &[made, grouped, key, grouped]);
 }
 
 #[test]
@@ -89,10 +84,7 @@ fn a_view_on_a_table_no_step_made_may_go_with_a_column() {
         "DROP TABLE legacy CASCADE",
         "DROP VIEW legacy CASCADE",
     ] {
-        assert!(
-            super::check_on(Postgres, &super::scripts(&[view, drop, view])).is_ok(),
-            "{drop}"
-        );
+        assert_passes(Postgres, &[view, drop, view]);
     }
 }
 

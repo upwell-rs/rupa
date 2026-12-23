@@ -2,6 +2,7 @@
 //! warns of.
 
 use super::super::check::{assert_never_refused, check_on, scripts};
+use super::assert_passes;
 use crate::Engine::{self, MySql, Postgres, Sqlite};
 use crate::fold::Unknown;
 
@@ -131,10 +132,6 @@ fn what_may_have_changed_isnt_refused() {
             "DROP TRIGGER x ON legacy",
         ],
     ] {
-        assert!(
-            check_on(Postgres, &scripts(&migrations)).is_ok(),
-            "{migrations:?}: {:?}",
-            check_on(Postgres, &scripts(&migrations)).err()
-        );
+        assert_passes(Postgres, &migrations);
     }
 }

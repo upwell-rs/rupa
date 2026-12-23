@@ -5,40 +5,10 @@ use rupa_core::custom::{CustomType, TypeName};
 use rupa_core::dialect::DialectId;
 use rupa_core::schema::{TypeKind, TypeRef};
 
+use super::checked::{catalog, check, snapshot, unknown, up};
 use super::*;
-use crate::fixtures::{Fixture, metadata};
-use crate::{
-    Catalog, MigrationKind, Planned, Policy, ValidationError, Version, VersionScheme, Warning,
-};
-
-/// Incremental `version` running `up`, undone by `down`.
-pub(super) fn up(
-    version: &'static str,
-    up: fn() -> Plan,
-    down: Option<fn() -> Plan>,
-) -> Planned<Fixture> {
-    let step = Fixture::new(metadata(version, MigrationKind::Incremental), up);
-
-    match down {
-        Some(down) => step.down(down).planned(),
-        None => step.planned(),
-    }
-}
-
-/// A snapshot at `version` that creates what `up` does.
-pub(super) fn snapshot(version: &'static str, up: fn() -> Plan) -> Planned<Fixture> {
-    Fixture::new(metadata(version, MigrationKind::Snapshot), up).planned()
-}
-
-fn catalog(steps: &[Planned<Fixture>]) -> Catalog<'_, Planned<Fixture>> {
-    Catalog::new("primary", VersionScheme::Numbered, steps).expect("valid catalog")
-}
-
-/// The catalog check of `steps` on `dialect`, as `apply`, `plan` and
-/// `validate` run it before they touch a target.
-pub(super) fn check(steps: &[Planned<Fixture>], dialect: DialectId) -> Result<(), ValidationError> {
-    catalog(steps).check(dialect, &[Policy::TransactionalRequired])
-}
+use crate::fixtures::Fixture;
+use crate::{Planned, ValidationError, Version, VersionScheme, Warning};
 
 /// The conflict the check reports on every engine, as text.
 fn conflict(steps: &[Planned<Fixture>]) -> String {
@@ -189,18 +159,6 @@ fn an_irreversible_migration_ends_the_way_back() {
     ];
 
     assert!(check(&steps, DialectId::Sqlite).is_ok());
-}
-
-/// The names `steps` use that no migration creates, by version.
-pub(super) fn unknown(steps: &[Planned<Fixture>]) -> Vec<(String, String)> {
-    catalog(steps)
-        .warnings(Engine::Postgres)
-        .into_iter()
-        .map(|warning| match warning {
-            Warning::UnknownName { version, object } => (version.to_string(), object.to_string()),
-            other => panic!("an unknown name: {other}"),
-        })
-        .collect()
 }
 
 fn drop_legacy() -> Plan {

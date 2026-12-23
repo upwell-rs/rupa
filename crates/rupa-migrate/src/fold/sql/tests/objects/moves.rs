@@ -1,30 +1,24 @@
 //! Renames: what follows the new name, and what `IF EXISTS` passes over.
 
-use super::super::check::{check_on, scripts};
 use super::super::{assert_unreadable, folded};
-use super::{assert_refused, assert_runs, objects};
+use super::{assert_passes, assert_refused, assert_runs, objects};
 use crate::Engine::Postgres;
 
 const F: &str = "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'";
 
-/// Checks that a check of `migrations`, all of which PostgreSQL runs, refuses
-/// none.
-fn assert_passes(migrations: &[&'static str]) {
-    if let Err(refused) = check_on(Postgres, &scripts(migrations)) {
-        panic!("{migrations:?}: {refused}");
-    }
-}
-
 #[test]
 fn a_rename_over_something_uncertain_frees_the_old_name() {
-    assert_passes(&[
-        "CREATE FUNCTION g() RETURNS int LANGUAGE sql AS 'SELECT 1'",
-        "DO 'BEGIN DROP FUNCTION g(); END'",
-        "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1';
+    assert_passes(
+        Postgres,
+        &[
+            "CREATE FUNCTION g() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+            "DO 'BEGIN DROP FUNCTION g(); END'",
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1';
          CREATE FUNCTION h() RETURNS int LANGUAGE sql AS 'SELECT 1'",
-        "ALTER FUNCTION f() RENAME TO g",
-        "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
-    ]);
+            "ALTER FUNCTION f() RENAME TO g",
+            "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        ],
+    );
     assert_refused(
         Postgres,
         &[
@@ -51,7 +45,7 @@ fn a_rename_if_it_exists_passes_over_what_is_missing() {
         "CREATE TABLE t (a int); CREATE INDEX v ON t (a); DROP INDEX v; CREATE INDEX w ON t (a);
          ALTER INDEX IF EXISTS v RENAME TO w",
     ] {
-        assert_passes(&[made]);
+        assert_passes(Postgres, &[made]);
         folded(made);
     }
 
@@ -67,12 +61,15 @@ fn a_rename_if_it_exists_passes_over_what_is_missing() {
 
 #[test]
 fn a_table_that_may_be_gone_passes_over_its_rename() {
-    assert_passes(&[
-        "CREATE TABLE t (a int)",
-        "DO 'BEGIN DROP TABLE t; END'",
-        "CREATE TABLE u (a int); ALTER TABLE IF EXISTS t RENAME TO u",
-        "CREATE TABLE t (a int)",
-    ]);
+    assert_passes(
+        Postgres,
+        &[
+            "CREATE TABLE t (a int)",
+            "DO 'BEGIN DROP TABLE t; END'",
+            "CREATE TABLE u (a int); ALTER TABLE IF EXISTS t RENAME TO u",
+            "CREATE TABLE t (a int)",
+        ],
+    );
 }
 
 #[test]
@@ -82,7 +79,7 @@ fn a_missing_sequence_isnt_made_by_giving_it_away() {
         "CREATE SEQUENCE s; DROP SEQUENCE s; ALTER SEQUENCE IF EXISTS s OWNED BY NONE",
         "CREATE TABLE t (a int); DROP TABLE t; ALTER SEQUENCE IF EXISTS s OWNED BY t.a",
     ] {
-        assert_passes(&[given, "CREATE SEQUENCE s"]);
+        assert_passes(Postgres, &[given, "CREATE SEQUENCE s"]);
         folded(given);
     }
 }

@@ -1,7 +1,7 @@
 //! A type or function that something still uses, which PostgreSQL drops with
 //! `CASCADE` alone.
 
-use super::{assert_refused, assert_runs};
+use super::{assert_passes, assert_refused, assert_runs};
 use crate::Engine::Postgres;
 
 /// Makes the type `mood` and the functions `f` and `next_n`.
@@ -86,9 +86,7 @@ fn what_is_used_goes_with_cascade_alone() {
             &format!("{used} is still used by {shown}"),
         );
 
-        if let Err(refused) = super::check_on(Postgres, &super::scripts(&[MADE, user, cascade])) {
-            panic!("{user}: {refused}");
-        }
+        assert_passes(Postgres, &[MADE, user, cascade]);
     }
 }
 

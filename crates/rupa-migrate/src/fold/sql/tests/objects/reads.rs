@@ -1,8 +1,7 @@
 //! Which columns a query reads, seen by whether its view goes with one.
 
-use super::super::check::{check_on, scripts};
 use super::super::{assert_unreadable, folded};
-use super::objects;
+use super::{assert_passes, objects};
 use crate::Engine::Postgres;
 
 /// Makes tables whose columns have some names in common.
@@ -26,9 +25,7 @@ fn goes(made: &'static str) -> bool {
     let goes = before != after;
     let again = if goes { made } else { DROPPED_OTHER };
 
-    if let Err(refused) = check_on(Postgres, &scripts(&[MADE, made, DROPPED, again])) {
-        panic!("{made}: {refused}");
-    }
+    assert_passes(Postgres, &[MADE, made, DROPPED, again]);
 
     goes
 }

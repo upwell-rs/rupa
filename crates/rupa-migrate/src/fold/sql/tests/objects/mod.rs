@@ -16,6 +16,7 @@ mod users;
 use super::check::{check_on, scripts};
 use super::fold_on;
 use crate::Engine;
+use crate::fold::Context;
 
 /// Every engine.
 const ENGINES: [Engine; 3] = [Engine::Postgres, Engine::MySql, Engine::Sqlite];
@@ -30,11 +31,17 @@ fn objects(engine: Engine, migrations: &[&'static str]) -> Vec<String> {
         .collect()
 }
 
+/// Checks that a check of `migrations`, all of which `engine` runs, refuses
+/// none, and gives what it has made of them.
+fn assert_passes(engine: Engine, migrations: &[&'static str]) -> Context<usize> {
+    check_on(engine, &scripts(migrations))
+        .unwrap_or_else(|refused| panic!("{engine:?}, {migrations:?}: {refused}"))
+}
+
 /// Checks that neither a fold nor a check of `migrations` refuses any, and
 /// that the check knows every name.
 fn assert_runs(engine: Engine, migrations: &[&'static str]) {
-    let checked = check_on(engine, &scripts(migrations))
-        .unwrap_or_else(|refused| panic!("{engine:?}, {migrations:?}: {refused}"));
+    let checked = assert_passes(engine, migrations);
 
     if let Err(refused) = fold_on(engine, migrations) {
         panic!("{engine:?}, {migrations:?}: {refused}");
