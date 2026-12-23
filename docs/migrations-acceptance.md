@@ -16,8 +16,8 @@ SQLite runs on a file.
 
 | Column | Driver and mode | Entry point |
 |---|---|---|
-| PG sync | `postgres`, native sync | `crates/rupa-driver-postgres/tests/migrations/main.rs` `migrations` (`sync::run`) |
-| PG block | `postgres` through `Blocking` | same test, `asynchronous::run(&mut Blocked(pg))` |
+| PG sync | `postgres`, native sync | `crates/rupa-driver-postgres/tests/migrations/main.rs` `sync_migrations` (`sync::run`) |
+| PG block | `postgres` through `Blocking` | same file, `async_migrations` (`asynchronous::run(&mut Blocked(pg))`) |
 | PG tokio | `tokio-postgres`, native async | `crates/rupa-driver-tokio-postgres/tests/migrations/main.rs` `migrations` |
 | PG sqlx | sqlx PostgreSQL, async | `crates/rupa-driver-sqlx/tests/migrations/postgres.rs` `postgres` |
 | My sync | `mysql`, native sync | `crates/rupa-driver-mysql/tests/migrations/main.rs` `migrations` (`sync::run`) |
