@@ -2,27 +2,30 @@
 //! `*` stands for the columns there are then, and a name for the column of the
 //! innermost query that has one.
 
-use super::sources::{Shown, ShownColumn};
+use super::sources::{Given, Shown, ShownColumn};
 use crate::fold::Context;
-use crate::fold::sql::objects::{Column, Depends, Links, Natural, Place, Query, Reference, Scope};
+use crate::fold::sql::objects::{
+    Column, Depends, Links, Natural, Place, Query, Reference, Scope, Seen,
+};
 
 impl<M: Clone> Context<M> {
     /// Works out the columns the queries of `links` read of the tables that are
     /// known.
     pub(super) fn find_columns(&self, links: &mut Links) {
         let queries = std::mem::take(&mut links.queries);
+        let given = self.given(&queries);
         let mut columns = Vec::new();
 
         for (at, query) in queries.iter().enumerate() {
             for own in &query.named {
                 let word = own.column.as_ref();
-                let settled = self.refer(&queries, at, own, &mut columns);
+                let settled = self.refer(&given, at, own, &mut columns);
 
                 links.words.extend(word.filter(|_| !settled).cloned());
             }
 
             for own in &query.natural {
-                self.join(&queries, query, own, &mut columns);
+                self.join(&given, query, own, &mut columns);
             }
         }
 
@@ -34,33 +37,27 @@ impl<M: Clone> Context<M> {
     /// tells whether it surely is something else than a column of a table.
     fn refer(
         &self,
-        queries: &[Query],
+        given: &Given<'_>,
         at: usize,
         own: &Reference,
         columns: &mut Vec<Column>,
     ) -> bool {
         let named = own.column.as_deref();
-        let given =
-            |at: usize| named.map_or(Depends::No, |name| self.outputs(queries, at).has(name));
         let mut certain = own.place != Place::Call || !self.is_routine(named);
         let mut place = own.place;
         let mut scope = Some(Scope { at, seen: own.seen });
 
-        if place == Place::Ordered {
-            match given(at) {
-                Depends::Yes => return true,
-                Depends::Maybe => certain = false,
-                Depends::No => {}
-            }
+        if place == Place::Ordered && given.gives(at, named, &mut certain) {
+            return true;
         }
 
         while let Some((at, query, seen)) =
-            scope.and_then(|own| Some((own.at, queries.get(own.at)?, own.seen)))
+            scope.and_then(|own| Some((own.at, given.queries.get(own.at)?, own.seen)))
         {
             let sources: Vec<_> = query
                 .seen(seen)
                 .filter(|source| own.of.as_ref().is_none_or(|of| source.is(of)))
-                .map(|source| self.shown(queries, source))
+                .map(|source| self.shown(given, source))
                 .collect();
             let whole = sources.iter().all(|own| own.whole);
             let found: Vec<_> = sources
@@ -75,19 +72,16 @@ impl<M: Clone> Context<M> {
             columns.extend(found.iter().filter_map(|own| own.column(sure)));
 
             if !found.is_empty() {
-                return found.iter().all(|own| own.of.is_none() && own.certain);
+                return certain && whole && found.iter().all(|own| own.of.is_none() && own.certain);
             }
 
             if own.of.is_none() && named.is_none() || own.of.is_some() && !sources.is_empty() {
-                return whole;
+                return certain && whole;
             }
 
-            if std::mem::take(&mut place) == Place::Grouped {
-                match given(at) {
-                    Depends::Yes => return true,
-                    Depends::Maybe => certain = false,
-                    Depends::No => {}
-                }
+            if std::mem::take(&mut place) == Place::Grouped && given.gives(at, named, &mut certain)
+            {
+                return whole;
             }
 
             certain &= whole;
@@ -99,11 +93,11 @@ impl<M: Clone> Context<M> {
 
     /// Adds the columns by which `query` joins its sources without naming
     /// them: those that both sides of `own` have.
-    fn join(&self, queries: &[Query], query: &Query, own: &Natural, columns: &mut Vec<Column>) {
+    fn join(&self, given: &Given<'_>, query: &Query, own: &Natural, columns: &mut Vec<Column>) {
         let side = |from: usize, to: usize| -> Vec<Shown<'_>> {
-            query.sources[from..to]
-                .iter()
-                .map(|source| self.shown(queries, source))
+            query
+                .seen(Seen { from, to })
+                .map(|source| self.shown(given, source))
                 .collect()
         };
         let left = side(own.seen.from, own.middle);
@@ -162,6 +156,21 @@ impl<M: Clone> Context<M> {
                 depends: Depends::Maybe,
             }));
         }
+    }
+}
+
+impl Given<'_> {
+    /// Whether the query at `at` surely gives a column `name`. If it only may,
+    /// nothing else that has the name is `certain` to be meant.
+    fn gives(&self, at: usize, name: Option<&str>, certain: &mut bool) -> bool {
+        let given = self
+            .get(at)
+            .zip(name)
+            .map_or(Depends::No, |((_, outputs), name)| outputs.has(name));
+
+        *certain &= given != Depends::Maybe;
+
+        given == Depends::Yes
     }
 }
 

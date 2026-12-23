@@ -1,12 +1,24 @@
 //! Which columns the sources of a query have, as far as the text and the
 //! tables that are there tell.
 
-use crate::fold::Context;
+use std::collections::HashSet;
+
 use crate::fold::names::Qualified;
 use crate::fold::sql::objects::{Depends, Origin, Output, Query, Source};
+use crate::fold::{Context, Mode};
+
+/// The most columns a query can give in PostgreSQL.
+const MOST_COLUMNS: usize = 1664;
+
+/// The queries of a statement, and what each gives.
+pub(super) struct Given<'a> {
+    pub(super) queries: &'a [Query],
+    /// `None` for one that isn't worked out yet.
+    outputs: Vec<Option<Shown<'a>>>,
+}
 
 /// The columns of something a query takes rows from, or gives.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Shown<'a> {
     pub(super) columns: Vec<ShownColumn<'a>>,
     /// Whether it has no others.
@@ -89,6 +101,25 @@ impl<'a> Shown<'a> {
         }
     }
 
+    /// The same as those of a query, which reads what they are of itself. A
+    /// name is kept once where the order isn't known, or none can be, so that
+    /// queries of queries don't add up.
+    fn of_query(mut self) -> Self {
+        let mut seen = HashSet::new();
+
+        for column in &mut self.columns {
+            column.of = None;
+        }
+
+        if !self.ordered || self.columns.len() > MOST_COLUMNS {
+            self.ordered = false;
+            self.columns
+                .retain(|own| seen.insert((own.name, own.certain)));
+        }
+
+        self
+    }
+
     fn add(&mut self, other: Self) {
         self.columns.extend(other.columns);
         self.ordered &= other.ordered && other.whole;
@@ -114,23 +145,53 @@ impl<'a> ShownColumn<'a> {
     }
 }
 
+impl<'a> Given<'a> {
+    /// The query at `at` with the columns it gives.
+    pub(super) fn get(&self, at: usize) -> Option<(&'a Query, &Shown<'a>)> {
+        self.queries.get(at).zip(self.outputs.get(at)?.as_ref())
+    }
+}
+
 impl<M: Clone> Context<M> {
-    /// The columns the query at `at` gives.
-    pub(super) fn outputs<'a>(&'a self, queries: &'a [Query], at: usize) -> Shown<'a> {
-        self.outputs_within(queries, at, queries.len())
+    /// Works out what each of `queries` gives.
+    pub(super) fn given<'a>(&'a self, queries: &'a [Query]) -> Given<'a> {
+        let mut given = Given {
+            queries,
+            outputs: vec![None; queries.len()],
+        };
+
+        for at in 0..queries.len() {
+            self.give(&mut given, at);
+        }
+
+        given
     }
 
-    /// The columns `source` has.
-    pub(super) fn shown<'a>(&'a self, queries: &'a [Query], source: &'a Source) -> Shown<'a> {
-        self.shown_within(queries, source, queries.len())
+    /// Works out what the query at `at` gives, and before that what those give
+    /// that it reads. One that reads itself gives what isn't known.
+    fn give<'a>(&'a self, given: &mut Given<'a>, at: usize) {
+        let Some(query) = given.queries.get(at) else {
+            return;
+        };
+
+        if given.outputs[at].is_some() {
+            return;
+        }
+
+        given.outputs[at] = Some(Shown::default());
+
+        for source in &query.sources {
+            if let Origin::Query(at) | Origin::Join(at) = source.origin {
+                self.give(given, at);
+            }
+        }
+
+        given.outputs[at] = Some(self.outputs(given, query));
     }
 
-    /// Like [`Self::outputs`], looking into at most `depth` queries, since a
-    /// recursive one reads itself.
-    fn outputs_within<'a>(&'a self, queries: &'a [Query], at: usize, depth: usize) -> Shown<'a> {
-        let query = queries.get(at).filter(|_| depth > 0);
-        let Some((query, outputs)) = query.and_then(|own| Some((own, own.outputs.as_ref()?)))
-        else {
+    /// The columns `query` gives.
+    fn outputs<'a>(&'a self, given: &Given<'a>, query: &'a Query) -> Shown<'a> {
+        let Some(outputs) = &query.outputs else {
             return Shown::default();
         };
         let mut shown = Shown::listed([]);
@@ -140,18 +201,18 @@ impl<M: Clone> Context<M> {
                 Output::Named(name) => shown.columns.push(ShownColumn::own(name)),
                 Output::Unsure => shown.add(Shown::default()),
                 Output::All(of) => {
-                    let sources: Vec<_> = query
+                    let mut sources = query
                         .sources
                         .iter()
                         .filter(|own| of.as_ref().is_none_or(|of| own.is(of)))
-                        .collect();
+                        .peekable();
 
-                    if sources.is_empty() {
+                    if sources.peek().is_none() {
                         shown.add(Shown::default());
                     }
 
                     for source in sources {
-                        shown.add(self.shown_within(queries, source, depth - 1));
+                        shown.add(self.shown(given, source));
                     }
 
                     shown.ordered &= query.joined.is_empty() && query.natural.is_empty();
@@ -159,26 +220,23 @@ impl<M: Clone> Context<M> {
             }
         }
 
-        shown.renamed(&query.columns)
+        shown
     }
 
-    fn shown_within<'a>(
-        &'a self,
-        queries: &'a [Query],
-        source: &'a Source,
-        depth: usize,
-    ) -> Shown<'a> {
+    /// The columns `source` has.
+    pub(super) fn shown<'a>(&'a self, given: &Given<'a>, source: &'a Source) -> Shown<'a> {
+        let gives = |at: usize| {
+            given
+                .get(at)
+                .map_or_else(Shown::default, |(_, own)| own.clone())
+        };
         let own = match &source.origin {
             Origin::Relation(table) => self.table_columns(table),
-            Origin::Join(at) => self.outputs_within(queries, *at, depth),
+            Origin::Join(at) => gives(*at),
             Origin::Query(at) => {
-                let mut own = self.outputs_within(queries, *at, depth);
+                let columns = given.queries.get(*at).map_or(&[][..], |own| &own.columns);
 
-                for column in &mut own.columns {
-                    column.of = None;
-                }
-
-                own
+                gives(*at).of_query().renamed(columns)
             }
             Origin::Listed => {
                 return Shown::listed(source.columns.iter().map(String::as_str));
@@ -189,7 +247,8 @@ impl<M: Clone> Context<M> {
         own.renamed(&source.columns)
     }
 
-    /// The columns of `table`, if it is one that is known.
+    /// The columns of `table`, if it is one that is known. A check doesn't know
+    /// all of any.
     fn table_columns<'a>(&'a self, table: &'a Qualified) -> Shown<'a> {
         let Some(at) = self.find_table(table.table()) else {
             return Shown::default();
@@ -205,7 +264,7 @@ impl<M: Clone> Context<M> {
 
         Shown {
             columns: columns.collect(),
-            whole: true,
+            whole: self.mode == Mode::Fold,
             ordered: true,
         }
     }
