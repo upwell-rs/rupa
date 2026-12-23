@@ -15,6 +15,7 @@ rupa::schema_change! {
             Loud,
         }
         /// Labels attached to notes.
+        #[doc(alias = "Sticker")]
         #[derive(serde::Serialize)]
         #[serde(rename_all = "camelCase")]
         #[entity(get, insert)]
@@ -25,6 +26,7 @@ rupa::schema_change! {
             #[serde(rename = "text")]
             #[comment = "Shown in lists"]
             label: VarChar<64>,
+            #[doc(hidden)]
             kind: LabelKind,
             #[serde(rename = "gone")] legacy: Option<i32>,
         }

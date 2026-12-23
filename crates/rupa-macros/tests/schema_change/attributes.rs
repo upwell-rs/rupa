@@ -18,10 +18,11 @@ mod said {
             #[derive(nowhere::Serialize)]
             #[serde(rename_all = "camelCase")]
             #[entity(get, insert)]
+            #[doc(alias = "label")]
             create_table "tags" {
                 #[id] id: i64,
                 /// Shown.
-                #[serde(skip)] label: String,
+                #[serde(skip)] #[doc(hidden)] label: String,
             }
             alter_table "app"."notes" { #[serde(default)] add slug: Option<String>; }
         }
@@ -71,8 +72,8 @@ fn attributes_are_a_constant_and_no_part_of_the_plan() {
         [
             r#"1 type status.New: "" #[serde(rename = "x")]"#,
             "2 tags: \"Labels attached to notes.\\n\\nAt most ten.\" #[derive(nowhere::Serialize)] \
-             #[serde(rename_all = \"camelCase\")] #[entity(get, insert)]",
-            r#"2 tags.label: "Shown." #[serde(skip)]"#,
+             #[serde(rename_all = \"camelCase\")] #[entity(get, insert)] #[doc(alias = \"label\")]",
+            r#"2 tags.label: "Shown." #[serde(skip)] #[doc(hidden)]"#,
             r#"3 notes.slug: "" #[serde(default)]"#,
         ]
     );

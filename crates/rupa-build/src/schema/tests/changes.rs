@@ -172,9 +172,11 @@ fn attributes_reach_the_entity_in_every_mode_and_follow_a_rename() {
                     "#[doc = \" Labels attached to notes.\"]\n#[doc = \"\"]\n",
                     "__rupa::Entity, serde::Serialize, std::hash::Hash)]\n",
                     "#[entity(table = \"tags\", get, insert)]\n\
+                     #[doc(alias = \"Sticker\")]\n\
                      #[serde(rename_all = \"camelCase\")]\npub struct Tags {\n",
                     "    #[serde(rename = \"text\")]\n    pub name: ",
                     "    #[serde(skip)]\n    pub slug: ",
+                    "    #[doc(hidden)]\n    pub kind: ",
                     "    #[doc = \" What it says.\"]\n    #[doc = \"\"]\n",
                     "#[doc = \" How a label is shown.\"]\n#[doc = \"\"]\n",
                     "#[serde(rename_all = \"lowercase\")]\npub enum LabelKind {\n    \
@@ -251,7 +253,8 @@ fn options_come_after_the_migrations_and_win() {
         &from_files(&options),
         &[
             "__rupa::Entity, Eq, serde::Serialize, std::hash::Hash)]\n",
-            "#[entity(table = \"tags\", delete)]\n#[serde(rename_all = \"camelCase\")]\n\
+            "#[entity(table = \"tags\", delete)]\n#[doc(alias = \"Sticker\")]\n\
+             #[serde(rename_all = \"camelCase\")]\n\
              #[serde(deny_unknown_fields)]\n",
         ],
     );

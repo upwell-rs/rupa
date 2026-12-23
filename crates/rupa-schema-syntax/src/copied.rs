@@ -125,7 +125,7 @@ impl Split {
             let path = attribute.path();
             let is = |name: &&str| path.is_ident(name);
 
-            if path.is_ident("doc") {
+            if doc_text(&attribute)? {
                 continue;
             }
 
@@ -193,6 +193,23 @@ fn comment(attribute: &Attribute) -> syn::Result<LitStr> {
         .ok_or_else(|| syn::Error::new_spanned(attribute, "expected `#[comment = \"..\"]`"))
 }
 
+/// Whether `attribute` is documentation text, `#[doc = ".."]`, as a doc
+/// comment is. Any other value is refused; `#[doc(..)]` is not documentation
+/// text.
+pub(crate) fn doc_text(attribute: &Attribute) -> syn::Result<bool> {
+    match &attribute.meta {
+        Meta::NameValue(pair) if pair.path.is_ident("doc") => match literal(attribute) {
+            Some(_) => Ok(true),
+            None => Err(syn::Error::new_spanned(
+                &pair.value,
+                "the text of a doc attribute must be a string literal: a path in it would be \
+                 resolved where the code is generated",
+            )),
+        },
+        _ => Ok(false),
+    }
+}
+
 /// The text of the doc comments among `attributes`, without the space each
 /// line starts with.
 fn docs(attributes: &[Attribute]) -> Option<String> {
@@ -218,7 +235,13 @@ fn literal(attribute: &Attribute) -> Option<&LitStr> {
         return None;
     };
 
-    match &pair.value {
+    let mut value = &pair.value;
+
+    while let Expr::Group(group) = value {
+        value = &group.expr;
+    }
+
+    match value {
         Expr::Lit(ExprLit {
             lit: Lit::Str(text),
             ..

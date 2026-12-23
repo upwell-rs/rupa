@@ -28,4 +28,8 @@ rupa::schema_change! { Nested; up { transaction { transaction { sql "SELECT 1"; 
 
 rupa::schema_change! { NoUp; down { drop_table "t"; } }
 
+rupa::schema_change! { DocPath; up { #[doc = include_str!("t.md")] create_table "t" { id: i64 } } }
+
+rupa::schema_change! { DocAttributeOnStep; up { #[doc(hidden)] drop_table "t"; } }
+
 fn main() {}

@@ -182,6 +182,15 @@ fn a_misuse_says_what_is_expected() {
         (r#"create_index "i" at "t" (a);"#, "expected `on`"),
         (r#"drop_type "t";"#, "expected `enum` or `struct`"),
         (r#"#[serde(skip)] drop_table "t";"#, "takes no attributes"),
+        (r#"#[doc(hidden)] drop_table "t";"#, "takes no attributes"),
+        (
+            r#"#[doc = include_str!("t.md")] create_table "t" {}"#,
+            "must be a string literal",
+        ),
+        (
+            r#"#[doc = concat!("a")] drop_table "t";"#,
+            "must be a string literal",
+        ),
         (r#"transaction { transaction {} }"#, "can't hold another"),
         (r#"create_table "t" { a: u32 }"#, "no column type is known"),
         (

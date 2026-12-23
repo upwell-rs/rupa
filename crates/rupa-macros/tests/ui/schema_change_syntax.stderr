@@ -57,3 +57,15 @@ error: expected `up { .. }`
    |
 29 | rupa::schema_change! { NoUp; down { drop_table "t"; } }
    |                              ^^^^
+
+error: the text of a doc attribute must be a string literal: a path in it would be resolved where the code is generated
+  --> tests/ui/schema_change_syntax.rs:31:46
+   |
+31 | rupa::schema_change! { DocPath; up { #[doc = include_str!("t.md")] create_table "t" { id: i64 } } }
+   |                                              ^^^^^^^^^^^^^^^^^^^^
+
+error: `drop_table` takes no attributes
+  --> tests/ui/schema_change_syntax.rs:33:49
+   |
+33 | rupa::schema_change! { DocAttributeOnStep; up { #[doc(hidden)] drop_table "t"; } }
+   |                                                 ^^^^^^^^^^^^^^

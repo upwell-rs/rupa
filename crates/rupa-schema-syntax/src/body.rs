@@ -6,7 +6,7 @@ use syn::ext::IdentExt as _;
 use syn::parse::ParseStream;
 use syn::{Attribute, Ident, LitStr, Token, braced};
 
-use crate::copied::{EntityAttributes, Split, Target};
+use crate::copied::{EntityAttributes, Split, Target, doc_text};
 use crate::name;
 use crate::step::{CreateIndex, Step, TypeKind};
 use crate::{table, types};
@@ -263,16 +263,16 @@ pub(crate) fn end_block(input: ParseStream<'_>) -> syn::Result<()> {
 
 /// Refuses every attribute of the step `at` but doc comments.
 pub(crate) fn only_docs(attributes: &[Attribute], at: &Ident) -> syn::Result<()> {
-    match attributes
-        .iter()
-        .find(|attribute| !attribute.path().is_ident("doc"))
-    {
-        Some(attribute) => Err(syn::Error::new_spanned(
-            attribute,
-            format!("`{at}` takes no attributes"),
-        )),
-        None => Ok(()),
+    for attribute in attributes {
+        if !doc_text(attribute)? {
+            return Err(syn::Error::new_spanned(
+                attribute,
+                format!("`{at}` takes no attributes"),
+            ));
+        }
     }
+
+    Ok(())
 }
 
 /// Reads `"name" on "table" (a, b)`.
