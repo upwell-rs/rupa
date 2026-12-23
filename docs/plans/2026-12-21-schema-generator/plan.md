@@ -882,7 +882,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
     files: `crates/rupa-schema-tests/`, `crates/rupa-conformance/`; tests: one set with every step
     generates the same types in both modes, and the fold equals `read_schema` on every engine; done
     when: both suites pass
-- [ ] **T19 — Example, guide and READMEs** — tier: standard; depends on: T18;
+- [x] **T19 — Example, guide and READMEs** — tier: standard; depends on: T18;
   files: `examples/migrations/`, `docs/migrations.md`, new `docs/schema-generation.md`,
   `crates/rupa-build/README.md`, `crates/rupa-migrate/README.md`, `README.md`; the example gets a crate
   that generates from the `primary` set through in-memory SQLite, because the set has a scripted
@@ -1447,3 +1447,10 @@ After T12's third review:
 - Three sets of `schema_change!` files instead of one: SQLite refuses `add_unique`, and only PostgreSQL has composite types. The schema tests set the policy for each engine, since no single one in a file fits all three.
 - From a migrated SQLite database five columns come out wider than from the files (`VarChar<N>` as `String`, `i32` and `bool` as `i64`), as SQLite doesn't keep more; the test names each one. PostgreSQL and MySQL give the same code from every source.
 - Breaking within this stack's base: `rupa_build::Error::Parse` has the new field `at`. `SchemaError::Step` and `SourcePosition` are new, and `Body` of `rupa-schema-syntax` has the span of each step.
+
+### T19 (example, guide, READMEs) and the tidying pass
+
+- The example crate `examples/migrations/schema` sets the type of `notes.pinned` by an option, since SQLite reports a `bool` as `INTEGER`. The `db` crate got a fifth migration, `0005_pin_notes.rs`, written with `schema_change!`.
+- A build script that reads a database depends on `rupa-migrate` itself, as `rupa` has no feature for `read_schema`; the guide says so and the follow-up plan may change it.
+- The tidying the earlier reviews put off is done on this branch: large files of `rupa-core`, `rupa-sql`, `rupa-macros` and the drivers are split into modules, protocol and catalog SQL is in `.sql` files, and the PostgreSQL oids of the sqlx driver are the enum `Oid`. Behaviour and public paths are unchanged.
+- `schema_change!` copies `#[doc(..)]` to the generated item, and refuses doc text that is no string literal; both were dropped without a word.
