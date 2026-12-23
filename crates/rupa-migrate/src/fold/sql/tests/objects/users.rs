@@ -33,12 +33,12 @@ const USES: [(&str, &str, &str); 11] = [
         "TYPE mood",
     ),
     (
-        "CREATE FUNCTION g() RETURNS SETOF mood LANGUAGE sql AS 'SELECT NULL'",
+        "CREATE FUNCTION g() RETURNS SETOF mood LANGUAGE sql AS 'SELECT NULL::mood'",
         "function `g()`",
         "TYPE mood",
     ),
     (
-        "CREATE FUNCTION g(OUT mood) LANGUAGE sql AS 'SELECT NULL'",
+        "CREATE FUNCTION g(OUT mood) LANGUAGE sql AS 'SELECT NULL::mood'",
         "function `g()`",
         "TYPE mood",
     ),

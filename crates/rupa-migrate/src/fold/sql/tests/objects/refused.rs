@@ -165,7 +165,7 @@ fn what_doesnt_share_its_name_may_have_it() {
         Postgres,
         &[
             "CREATE TABLE x (a int); CREATE SCHEMA y; CREATE VIEW y AS SELECT 1 AS a",
-            "CREATE FUNCTION x() RETURNS trigger LANGUAGE plpgsql AS ''; CREATE SCHEMA x;
+            "CREATE FUNCTION x() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'; CREATE SCHEMA x;
              CREATE TRIGGER y BEFORE INSERT ON x FOR EACH ROW EXECUTE FUNCTION x();
              CREATE FUNCTION y() RETURNS int LANGUAGE sql AS 'SELECT 1'",
         ],
