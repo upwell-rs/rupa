@@ -2,6 +2,8 @@
 
 use std::ops::{BitOr, BitOrAssign};
 
+use rupa_schema_syntax::Capability;
+
 /// The `#[entity(..)]` capabilities of generated entities, combined with
 /// `|`: `Capabilities::GET | Capabilities::INSERT`.
 ///
@@ -38,29 +40,33 @@ impl Capabilities {
         Self(self.0 & !other.0)
     }
 
-    /// Each capability and its `#[entity(..)]` flag, in a fixed order.
-    const FLAGS: [(Self, &'static str); 5] = [
-        (Self::GET, "get"),
-        (Self::INSERT, "insert"),
-        (Self::UPDATE, "update"),
-        (Self::UPDATE_COLUMNS, "update_columns"),
-        (Self::DELETE, "delete"),
-    ];
-
     /// The `#[entity(..)]` flags, in a fixed order.
     pub(crate) fn flags(self) -> impl Iterator<Item = &'static str> {
-        Self::FLAGS
+        Capability::ALL
             .into_iter()
-            .filter(move |(capability, _)| self.contains(*capability))
-            .map(|(_, flag)| flag)
+            .filter(move |capability| self.contains(Self::of(*capability)))
+            .map(Capability::flag)
     }
 
-    /// The capabilities of the `#[entity(..)]` flags `named`.
-    pub(crate) fn of_flags(named: &[&str]) -> Self {
-        Self::FLAGS
-            .into_iter()
-            .filter(|(_, flag)| named.contains(flag))
-            .fold(Self::NONE, |all, (capability, _)| all | capability)
+    /// The capabilities an `#[entity(..)]` attribute names, `named`.
+    pub(crate) fn of_named(named: &[Capability]) -> Self {
+        named
+            .iter()
+            .fold(Self::NONE, |all, capability| all | Self::of(*capability))
+    }
+
+    /// The set of `capability` alone.
+    ///
+    /// The parser is pinned to this crate's version, so it names no other.
+    fn of(capability: Capability) -> Self {
+        match capability {
+            Capability::Get => Self::GET,
+            Capability::Insert => Self::INSERT,
+            Capability::Update => Self::UPDATE,
+            Capability::UpdateColumns => Self::UPDATE_COLUMNS,
+            Capability::Delete => Self::DELETE,
+            _ => unreachable!("rupa-schema-syntax is of the version of rupa-build"),
+        }
     }
 }
 

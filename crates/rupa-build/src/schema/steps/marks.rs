@@ -5,6 +5,7 @@ use rupa_migrate::{AttributeTarget, EntityAttributes};
 use rupa_schema_syntax::Target;
 
 use super::names::{Unknown, list, table, text, ty};
+use crate::schema::UnknownPart;
 
 pub(super) fn lower(
     given: &rupa_schema_syntax::EntityAttributes,
@@ -26,7 +27,7 @@ pub(super) fn lower(
             ty: ty(name),
             member: text(member),
         },
-        _ => return Err(Unknown("place for an attribute")),
+        _ => return Err(Unknown(UnknownPart::AttributePlace)),
     };
     let attributes = given.sources().map(|source| &*source.leak()).collect();
     let lowered = EntityAttributes::new(given.after, target).attributes(list(attributes));

@@ -192,7 +192,7 @@ fn one(site: Site<'_>, text: &str, attribute: &Attribute) -> Result<Given, Schem
 
     if attribute.path().is_ident("entity") {
         return rupa_schema_syntax::capabilities(attribute)
-            .map(|named| Given::Capabilities(Capabilities::of_flags(&named)))
+            .map(|named| Given::Capabilities(Capabilities::of_named(&named)))
             .map_err(refused);
     }
 

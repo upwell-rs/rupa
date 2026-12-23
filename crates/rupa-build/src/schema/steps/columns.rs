@@ -7,6 +7,7 @@ use rupa_schema_syntax::{Column, CreateType, Created, Known, Written};
 use syn::Ident;
 
 use super::names::{Unknown, list, text, type_name};
+use crate::schema::UnknownPart;
 
 /// The types created by the steps so far, by the name of their Rust type.
 #[derive(Default)]
@@ -39,7 +40,7 @@ impl Types {
 
                 CustomType::composite(name, list(fields))
             }
-            _ => return Err(Unknown("kind of type")),
+            _ => return Err(Unknown(UnknownPart::TypeKind)),
         };
         let ty = leaked(ty);
 
@@ -89,7 +90,7 @@ impl Types {
 
                 Ok(custom(CustomType::set(of)))
             }
-            _ => Err(Unknown("column type")),
+            _ => Err(Unknown(UnknownPart::ColumnType)),
         }
     }
 
@@ -129,7 +130,7 @@ impl Types {
             }
             Known::EnumSet(ident) => custom(CustomType::set(self.created(ident)?)),
             Known::Created(ident) => of(SqlType::Custom(self.created(ident)?)),
-            _ => return Err(Unknown("column type")),
+            _ => return Err(Unknown(UnknownPart::ColumnType)),
         })
     }
 
@@ -139,7 +140,7 @@ impl Types {
             .rev()
             .find(|(own, _)| own == ident)
             .map(|(_, ty)| *ty)
-            .ok_or(Unknown("created type"))
+            .ok_or(Unknown(UnknownPart::CreatedType))
     }
 }
 

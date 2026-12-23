@@ -6,10 +6,12 @@ use rupa_migrate::schema::{TypeKind, TypeRef};
 use rupa_schema_syntax::ObjectName;
 use syn::LitStr;
 
+use crate::schema::UnknownPart;
+
 /// A part of the syntax this version doesn't know, named for an error. The
 /// parser is of the same version, so none is expected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Unknown(pub(crate) &'static str);
+pub(crate) struct Unknown(pub(crate) UnknownPart);
 
 /// The text of `literal`.
 ///
@@ -55,6 +57,6 @@ pub(super) fn kind(kind: rupa_schema_syntax::TypeKind) -> Result<TypeKind, Unkno
     match kind {
         rupa_schema_syntax::TypeKind::Enum => Ok(TypeKind::Enum),
         rupa_schema_syntax::TypeKind::Composite => Ok(TypeKind::Composite),
-        _ => Err(Unknown("kind of type")),
+        _ => Err(Unknown(UnknownPart::TypeKind)),
     }
 }

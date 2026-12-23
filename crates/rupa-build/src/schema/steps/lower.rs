@@ -14,6 +14,7 @@ use super::columns::Types;
 use super::marks;
 use super::names::{Unknown, kind, list, table, text, ty};
 use crate::SourcePosition;
+use crate::schema::UnknownPart;
 
 /// What applying a `schema_change!` does.
 #[derive(Debug)]
@@ -107,7 +108,7 @@ fn step(plan: Plan, step: &Step, types: &mut Types) -> Result<Plan, Unknown> {
         } => plan.drop_type(ty(name), kind(*of)?),
         Step::Sql(sql) => plan.sql(text(sql)),
         Step::Commit => plan.commit(),
-        _ => return Err(Unknown("step")),
+        _ => return Err(Unknown(UnknownPart::Step)),
     })
 }
 
@@ -155,7 +156,7 @@ fn foreign_key(column: &LitStr, references: &References) -> Result<ForeignKey, U
         Some(OnDelete::Restrict) => ReferentialAction::Restrict,
         Some(OnDelete::Cascade) => ReferentialAction::Cascade,
         Some(OnDelete::SetNull) => ReferentialAction::SetNull,
-        Some(_) => return Err(Unknown("`on_delete` action")),
+        Some(_) => return Err(Unknown(UnknownPart::OnDelete)),
     };
 
     Ok(key.on_delete(action))
@@ -198,7 +199,7 @@ fn type_change(
                 Position::Last => ValuePosition::Last,
                 Position::Before(label) => ValuePosition::Before(text(label)),
                 Position::After(label) => ValuePosition::After(text(label)),
-                _ => return Err(Unknown("position")),
+                _ => return Err(Unknown(UnknownPart::Position)),
             },
         },
         RenameValue { from, to, .. } => TypeChange::RenameValue {
@@ -218,6 +219,6 @@ fn type_change(
             name: text(name),
             ty: types.column_type(ty)?,
         },
-        _ => return Err(Unknown("change of a type")),
+        _ => return Err(Unknown(UnknownPart::TypeChange)),
     })
 }

@@ -5,8 +5,43 @@ use syn::{Attribute, Expr, ExprLit, Lit, LitStr, Meta, parse_quote};
 use crate::attribute::text;
 use crate::name::ObjectName;
 
-/// The capabilities `#[entity(..)]` takes on a table.
-pub const CAPABILITIES: [&str; 5] = ["get", "insert", "update", "update_columns", "delete"];
+/// A capability `#[entity(..)]` takes on a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Capability {
+    /// `get`.
+    Get,
+    /// `insert`.
+    Insert,
+    /// `update`.
+    Update,
+    /// `update_columns`.
+    UpdateColumns,
+    /// `delete`.
+    Delete,
+}
+
+impl Capability {
+    /// Every capability, in a fixed order.
+    pub const ALL: [Self; 5] = [
+        Self::Get,
+        Self::Insert,
+        Self::Update,
+        Self::UpdateColumns,
+        Self::Delete,
+    ];
+
+    /// The word `#[entity(..)]` names it by.
+    pub const fn flag(self) -> &'static str {
+        match self {
+            Self::Get => "get",
+            Self::Insert => "insert",
+            Self::Update => "update",
+            Self::UpdateColumns => "update_columns",
+            Self::Delete => "delete",
+        }
+    }
+}
 
 /// Attributes rupa reads, which are never copied to generated code.
 const RESERVED: [&str; 5] = ["id", "column", "comment", "entity", "rupa"];
@@ -162,20 +197,18 @@ impl Split {
     }
 }
 
-/// The capabilities an `#[entity(..)]` attribute names, each one of
-/// [`CAPABILITIES`].
-pub fn capabilities(attribute: &Attribute) -> syn::Result<Vec<&'static str>> {
+/// The capabilities an `#[entity(..)]` attribute names.
+pub fn capabilities(attribute: &Attribute) -> syn::Result<Vec<Capability>> {
     let mut named = Vec::new();
 
     attribute.parse_nested_meta(|meta| {
-        let known = CAPABILITIES
+        let known = Capability::ALL
             .into_iter()
-            .find(|name| meta.path.is_ident(name))
+            .find(|capability| meta.path.is_ident(capability.flag()))
             .ok_or_else(|| {
-                meta.error(format!(
-                    "expected a capability: `{}`",
-                    CAPABILITIES.join("`, `")
-                ))
+                let flags = Capability::ALL.map(Capability::flag).join("`, `");
+
+                meta.error(format!("expected a capability: `{flags}`"))
             })?;
 
         named.push(known);

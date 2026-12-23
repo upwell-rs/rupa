@@ -64,6 +64,44 @@ impl std::fmt::Display for Named {
     }
 }
 
+/// A part of a `schema_change!` that
+/// [`SchemaError::UnknownStep`](super::SchemaError::UnknownStep) reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum UnknownPart {
+    /// A step.
+    Step,
+    /// The position of a new label.
+    Position,
+    /// What a type is.
+    TypeKind,
+    /// The type of a column or field.
+    ColumnType,
+    /// A column's type that names a type the migration created.
+    CreatedType,
+    /// What an attribute for generated code is of.
+    AttributePlace,
+    /// An `on_delete` action.
+    OnDelete,
+    /// A change of a type.
+    TypeChange,
+}
+
+impl std::fmt::Display for UnknownPart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Step => "step",
+            Self::Position => "position",
+            Self::TypeKind => "kind of type",
+            Self::ColumnType => "column type",
+            Self::CreatedType => "created type",
+            Self::AttributePlace => "place for an attribute",
+            Self::OnDelete => "`on_delete` action",
+            Self::TypeChange => "change of a type",
+        })
+    }
+}
+
 /// What an option's text should be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]

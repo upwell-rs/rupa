@@ -51,7 +51,7 @@ pub use body::Body;
 pub use change::{SchemaChange, find};
 pub use column::{Column, OnDelete, References};
 pub use composite::{CompositeField, CompositeFields};
-pub use copied::{CAPABILITIES, EntityAttributes, Target, capabilities};
+pub use copied::{Capability, EntityAttributes, Target, capabilities};
 pub use enums::{EnumLabel, EnumLabels};
 pub use name::ObjectName;
 pub use step::{

@@ -3,7 +3,7 @@
 use rupa_migrate::{Engine, FoldError};
 
 use super::step::placed;
-use super::{Expected, Named, OptionScope};
+use super::{Expected, Named, OptionScope, UnknownPart};
 use crate::SourcePosition;
 
 /// A schema, or the options for it, can't be turned into Rust types.
@@ -349,7 +349,7 @@ pub enum SchemaError {
         /// The migration.
         migration: String,
         /// What it doesn't know.
-        part: &'static str,
+        part: UnknownPart,
     },
     /// A planned Rust migration in the crate that generates, whose plan its
     /// build script can't run. One written with `schema_change!` can be read.

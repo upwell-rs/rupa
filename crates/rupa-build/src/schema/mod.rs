@@ -38,7 +38,7 @@ mod warning;
 pub use capabilities::Capabilities;
 pub use catalog::CatalogMigrations;
 pub use database::DatabaseMigrations;
-pub use error::{Expected, Named, OptionScope, SchemaError};
+pub use error::{Expected, Named, OptionScope, SchemaError, UnknownPart};
 pub(crate) use history::{Body as MigrationBody, Migration};
 pub use options::{ColumnOptions, SchemaOptions, TableOptions};
 pub use planned::Planned;

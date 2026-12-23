@@ -26,4 +26,5 @@ pub use rupa_migrate::VersionScheme;
 pub use schema::{
     Capabilities, CatalogMigrations, ColumnOptions, CompositeOptions, DatabaseMigrations,
     EnumOptions, Expected, Named, OptionScope, Planned, SchemaError, SchemaOptions, TableOptions,
+    UnknownPart,
 };
