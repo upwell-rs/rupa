@@ -11,7 +11,7 @@ use crate::schema::ColumnType;
 /// Marker + codec for the types that are columns by themselves.
 ///
 /// A field whose type implements this needs no attribute. Any other type is
-/// stored as a JSON document, and says so: as [`Json<T>`], which implements
+/// stored as a JSON document, and says so: as [`Json<T>`](crate::Json), which implements
 /// this too, or with `#[column(json)]` on the field.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a column type",
@@ -36,7 +36,7 @@ pub trait ScalarColumn: Sized + 'static {
     const COLUMN_TYPE: ColumnType = ColumnType::from_sql(Self::SQL_TYPE);
     /// The kind of column a field of this type is: scalar, which takes the
     /// operations of [`ExprOps`](crate::ExprOps), or JSON, which takes JSON
-    /// paths. Only [`Json<T>`] and an `Option` of it are JSON.
+    /// paths. Only [`Json<T>`](crate::Json) and an `Option` of it are JSON.
     const KIND: StorageKind = StorageKind::Scalar;
     /// The value to bind.
     fn to_value(&self) -> Value;

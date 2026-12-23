@@ -1,6 +1,6 @@
 //! Typed expressions over the untyped IR.
 //!
-//! `Expr<T, S>` is an [`ExprNode`] tagged with the Rust type it evaluates to
+//! `Expr<T, S>` is an [`ExprNode`](crate::ir::ExprNode) tagged with the Rust type it evaluates to
 //! and the table it reads, its [scope](crate::scope). Comparisons take
 //! `impl IntoExpr<Base>` where `Base` is the column type with nullability
 //! stripped (`i64` for both `i64` and `Option<i64>`). That way a parameter's
