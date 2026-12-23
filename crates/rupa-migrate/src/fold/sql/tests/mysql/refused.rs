@@ -49,8 +49,8 @@ fn a_table_made_over_a_view_cant_be_read() {
 }
 
 #[test]
-fn what_changes_no_table_is_passed_over() {
-    let expected = folded(T).tables;
+fn what_changes_no_schema_is_passed_over() {
+    let expected = folded(T);
 
     for sql in [
         "INSERT INTO t VALUES (1, 'x;y', \"z\")",
@@ -61,10 +61,6 @@ fn what_changes_no_table_is_passed_over() {
         "(SELECT 1) UNION (SELECT 2)",
         "TRUNCATE t",
         "GRANT SELECT ON t TO someone",
-        "CREATE DEFINER=`root`@`localhost` TRIGGER x BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1",
-        "CREATE DEFINER = CURRENT_USER() FUNCTION f () RETURNS INT DETERMINISTIC RETURN 1",
-        "CREATE PROCEDURE p () DROP TABLE t",
-        "CREATE EVENT e ON SCHEDULE EVERY 1 DAY DO DELETE FROM t",
         "ALTER EVENT e DISABLE",
         "CREATE USER someone",
         "RENAME USER a TO b",
@@ -77,7 +73,34 @@ fn what_changes_no_table_is_passed_over() {
         "CREATE TEMPORARY TABLE t AS SELECT 1; ALTER TABLE t ADD x INT; DROP TABLE t",
         "CREATE TEMPORARY TABLE t (x INT); CREATE INDEX i ON t (x); ALTER TABLE t RENAME u; DROP TEMPORARY TABLE u",
     ] {
-        assert_eq!(folded(&format!("{T};\n{sql}")).tables, expected, "{sql}");
+        assert_eq!(folded(&format!("{T};\n{sql}")), expected, "{sql}");
+    }
+}
+
+#[test]
+fn what_makes_an_object_changes_no_table() {
+    let expected = folded(T).tables;
+
+    for (sql, made) in [
+        (
+            "CREATE DEFINER=`root`@`localhost` TRIGGER x BEFORE INSERT ON t FOR EACH ROW SET NEW.a = 1",
+            "trigger `x` on table `t`",
+        ),
+        (
+            "CREATE DEFINER = CURRENT_USER() FUNCTION f () RETURNS INT DETERMINISTIC RETURN 1",
+            "function `f`",
+        ),
+        ("CREATE PROCEDURE p () DROP TABLE t", "procedure `p`"),
+        (
+            "CREATE EVENT e ON SCHEDULE EVERY 1 DAY DO DELETE FROM t",
+            "event `e`",
+        ),
+    ] {
+        let schema = folded(&format!("{T};\n{sql}"));
+        let objects: Vec<_> = schema.objects.iter().map(ToString::to_string).collect();
+
+        assert_eq!(schema.tables, expected, "{sql}");
+        assert_eq!(objects, [made], "{sql}");
     }
 }
 
