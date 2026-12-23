@@ -867,7 +867,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   revert and a later migration refused while it is unfinished; `recover`, `status` and `plan` show the
   parts; a journal written before this change still works; on MySQL the parts change nothing; a plan without
   parts keeps its checksum; done when: the migration suites of all drivers and the branch checks pass
-- [ ] **T18 — `schema_change!`** — done when: the branch checks pass
+- [x] **T18 — `schema_change!`** — done when: the branch checks pass
   - [x] **T18.1 — Syntax, macro and discovery** — tier: senior; depends on: T17;
     files: new `crates/rupa-schema-syntax/`, `crates/rupa-macros/`, `crates/rupa-build/src/`,
     `crates/rupa/src/`, `Cargo.toml`, `Cargo.lock`, `release-plz.toml`; senior because the syntax is
@@ -878,7 +878,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
     alone, and are refused in `down`; discovery finds the migration and its `down`; two macro calls
     in one file are an error; done when: `cargo nextest run -p rupa-schema-syntax -p rupa-macros -p rupa-build --all-features`
     passes
-  - [ ] **T18.2 — Same result in every mode** — tier: standard; depends on: T18.1;
+  - [x] **T18.2 — Same result in every mode** — tier: standard; depends on: T18.1;
     files: `crates/rupa-schema-tests/`, `crates/rupa-conformance/`; tests: one set with every step
     generates the same types in both modes, and the fold equals `read_schema` on every engine; done
     when: both suites pass
@@ -1441,3 +1441,9 @@ After T12's third review:
 - Found here, missed in T16: the `--` text the fold collects as `docs` was never written as rustdoc. It is fixed on this branch, with T18.2.
 - Size: about 3,890 added code lines, of which 1,660 are the shared parser. It stays one pull request, as the owner agreed for larger ones.
 - The owner approved the `span-locations` feature of `proc-macro2` in `rupa-build` on 2026-12-23, so that its errors about a `schema_change!` name the line and column.
+
+### T18.2 (the same result in every mode)
+
+- Three sets of `schema_change!` files instead of one: SQLite refuses `add_unique`, and only PostgreSQL has composite types. The schema tests set the policy for each engine, since no single one in a file fits all three.
+- From a migrated SQLite database five columns come out wider than from the files (`VarChar<N>` as `String`, `i32` and `bool` as `i64`), as SQLite doesn't keep more; the test names each one. PostgreSQL and MySQL give the same code from every source.
+- Breaking within this stack's base: `rupa_build::Error::Parse` has the new field `at`. `SchemaError::Step` and `SourcePosition` are new, and `Body` of `rupa-schema-syntax` has the span of each step.
