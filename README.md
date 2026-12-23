@@ -214,6 +214,24 @@ and for a model's when the query runs, before it reaches the database (`ResultEr
 See [rupa, Diesel and SeaORM](docs/comparison.md) for the same tasks side by
 side, with what each does better.
 
+## Entities from migrations
+
+`rupa-build` can generate an entity per table from your migrations, or from a
+database you migrated, so a removed column stops compiling where it is used:
+
+```rust,ignore
+// build.rs
+use rupa_build::{Engine, Migrations, SchemaOptions};
+
+fn main() -> Result<(), rupa_build::Error> {
+    Migrations::new("primary")
+        .schema(SchemaOptions::new(Engine::Sqlite))
+        .compile()
+}
+```
+
+See [schema generation](docs/schema-generation.md).
+
 ## Examples
 
 See [`docs/architecture.md`](docs/architecture.md) for how a query flows
@@ -223,6 +241,7 @@ no database server, Docker, or database file.
 | Example | What it shows | Run |
 |---|---|---|
 | [SQL/Rust migrations](examples/migrations) | `db` crate with numbered and timestamped migration streams; an `app` crate embedding the operator command line | `cargo run -p rupa-example-app -- primary apply` |
+| [Generated entities](examples/migrations/schema) | A `schema` crate whose build script generates entities from the `db` crate's migrations | `cargo test -p rupa-example-schema` |
 | [CRUD and transactions](crates/rupa/examples/sqlite_crud.rs) | Entity capabilities, typed insert and patch values, select, get, rollback, commit, delete | `cargo run -p rupa --example sqlite_crud --features sqlite` |
 | [Joins](crates/rupa/examples/sqlite_joins.rs) | Declared relations, inner and left joins, a `Model` over a join, `#[query]`, bound SQL | `cargo run -p rupa --example sqlite_joins --features sqlite` |
 | [Repositories](crates/rupa/examples/sqlite_repository.rs) | `#[repository]` with a statically typed SQLite pool | `cargo run -p rupa --example sqlite_repository --features sqlite` |

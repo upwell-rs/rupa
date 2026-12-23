@@ -7,6 +7,9 @@ an async sqlx driver (`sqlx-postgres`, `sqlx-mysql`, `sqlx-sqlite`,
 `sqlx-sqlite-unbundled`). Sync drivers need neither async nor runtime driver
 selection.
 
+`rupa-build` can also generate your entities from the migrations: see
+[schema generation](schema-generation.md).
+
 Every driver of an engine runs that engine's one session protocol
 (`rupa_migrate::protocol`, which drivers implement through a small IO trait):
 the same lock identity, reserved tables, checks and policies. So a native and
@@ -94,6 +97,7 @@ db::migrations::catalog()?.apply(SqliteExecutor::open("app.db")?)?;
 | `0002_normalize_titles.rs` | Scripted Rust migration; exports a unit struct `NormalizeTitles` implementing `Migration<S>` |
 | `0003_add_slugs/mod.rs` (+ helpers) | Scripted Rust migration with private helper files beside its root |
 | `0004_create_tags.rs` | Planned Rust migration; `CreateTags` implements `PlannedMigration` |
+| `0005_pin_notes.rs` | Planned migration [written as steps](#schema_change) with `rupa::schema_change!`; it declares `PinNotes` |
 | `snapshots/0003_notes_with_slugs.sql` | [Snapshot](#initializing-from-a-snapshot) at version `3`; `0003_notes_with_slugs.snapshot.sql` beside the incrementals is the same |
 | `down/0001_create_notes.sql` | Down script of `0001_create_notes.sql`, the same as `0001_create_notes.down.sql` |
 
@@ -208,6 +212,40 @@ change alters an applied migration's plan, its checksum no longer matches and
 instead, or replace the entity reference with the literal definition it used to
 produce (`Table::named`, `ColumnDef::new`); the same plan keeps the same
 checksum, whatever source produced it.
+
+### `schema_change!`
+
+A planned migration can also be written as steps. The macro makes the struct
+and its `PlannedMigration` impl, one call to a file:
+
+```rust,ignore
+//! Let a note be pinned to the top of the list.
+
+rupa::schema_change! {
+    /// Adds `notes.pinned`.
+    pub PinNotes;
+
+    up {
+        alter_table "notes" {
+            /// Whether the note stays at the top of the list.
+            #[column(default = "0")]
+            add pinned: bool;
+        }
+    }
+
+    down {
+        alter_table "notes" {
+            drop pinned;
+        }
+    }
+}
+```
+
+Each step is one call of a `Plan` builder, so it has the checksum of the same
+plan written by hand. Doc comments and attributes for generated code are not in
+the checksum. Unlike other planned migrations, `rupa-build` can read it without
+running it, to [generate entities](schema-generation.md#schema_change), where
+the steps are listed.
 
 ### Typed tables without entities
 
@@ -1685,6 +1723,24 @@ Plan::new()
     .commit()
     .sql("UPDATE orders SET status = 'paid' WHERE paid_at IS NOT NULL")
 ```
+
+In `schema_change!` a `transaction` block does the same. The steps outside a
+block form transactions of their own, in order:
+
+```rust,ignore
+transaction {
+    alter_type "tier" {
+        add value "Trial" before "Free";
+        add value "Partner" after "Paid";
+        rename value "Paid" to "Plus";
+    }
+}
+sql "UPDATE customers SET tier = 'Trial' WHERE visits = 0";
+```
+
+Use it where one migration needs an earlier step to be committed, such as here.
+Otherwise the advice is still two migrations: each can be reverted and retried
+on its own.
 
 Each **part** commits with its own row in the journal, so what the journal
 says and what the database holds can't differ. If a part fails, or its runner

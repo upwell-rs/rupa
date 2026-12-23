@@ -78,6 +78,9 @@ An enum a plan creates is one Rust enum on every engine, shared by the columns
 the plans give it. A database keeps that only on PostgreSQL;
 `.attributes_from(&catalog)` gives it to the others.
 
+The [schema generation guide](../../docs/schema-generation.md) has the set-up,
+the types, the options and the known limits.
+
 ## Internal role
 
 Frontmatter deserializes with `serde-saphyr` into one

@@ -228,7 +228,11 @@ Two execution policies initially: `TransactionalRequired` and `NonTransactional`
 There is no automatic downgrade and no mixing of the policies inside one
 artifact. A transactional plan may commit between its operations: each part
 commits with a journal row of its own, which makes it a checkpoint the next
-apply resumes at. SQL metadata declares its policy; Rust metadata covers the whole body.
+apply resumes at. Two migrations remain the default advice, since each can be
+reverted and retried on its own. An older runner refuses a journal that holds a
+part's row, so all runners of a target are upgraded before its first migration
+with a commit. MySQL commits schema statements by itself, so there the commits
+do nothing. SQL metadata declares its policy; Rust metadata covers the whole body.
 Separate artifacts must model steps requiring different policies. Lexical SQL
 boundaries are not transaction boundaries or resumable checkpoints.
 
@@ -303,7 +307,7 @@ outstanding attempt durable until completion is confirmed.
 | Interruption window | Known state and required next action |
 |---|---|
 | Before exclusion or successful bootstrap/attempt persistence | No user work dispatched; acquire/revalidate before a new invocation |
-| Transactional body fails, rollback acknowledged | No effects from this attempt; record failure; a new explicit apply may start a new attempt |
+| Transactional body fails, rollback acknowledged | No effects from this attempt, apart from parts a plan with commits committed before; record failure; a new explicit apply may start a new attempt |
 | Transactional connection lost before/while committing | Client outcome unknown; after old session ends, reacquire exclusion and reconcile atomically recorded history/attempt; never infer failure from missing response |
 | Transactional reconciliation finds committed completion | Preserve success and report it; do not replay |
 | Transactional plan with commits stops between or in its parts | The journal holds a row for each committed part, written in that part's transaction; the next apply continues with the first part without one. Block other work, a changed checksum and revert until it completes or is recovered |
