@@ -219,6 +219,22 @@ macro_rules! all_cases {
                 case_recovery_requires_exclusion,
                 case_recovery_refuses_what_it_cannot_assert,
             ],
+            parts: [
+                case_a_label_is_added_and_used_in_one_migration,
+                case_an_unfinished_migration_holds_back_everything_else,
+                case_a_completed_recovery_ends_an_unfinished_migration,
+                case_a_restored_recovery_starts_an_unfinished_migration_over,
+                case_an_undone_migration_in_parts_runs_from_its_first_part,
+                case_commits_change_nothing_outside_a_transaction,
+            ],
+            part_faults: [
+                case_a_run_that_dies_anywhere_is_continued,
+                case_a_run_that_loses_its_connection_anywhere_is_continued,
+                case_a_part_that_fails_is_run_again,
+                case_a_part_whose_commit_is_refused_is_run_again,
+                case_a_part_the_journal_cannot_record_rolls_back,
+                case_a_part_whose_backend_dies_in_its_commit_is_run_again,
+            ],
             control: [
                 case_scripts_cannot_escape_the_runner,
                 case_raw_queries_cannot_escape_the_runner,

@@ -11,6 +11,7 @@ use rupa::migrate::sync::{
 use rupa::sync::Executor as Connection;
 
 pub use super::Target;
+use super::fixture::sync_faulty::Faulty;
 use super::{catalog, versions};
 
 /// A migration target handing out independent dedicated sync connections.
@@ -93,6 +94,12 @@ mod members;
 mod nontransactional;
 #[path = "cases/ordering.rs"]
 mod ordering;
+/// Every point a migration in parts can fail at.
+#[path = "cases/part_faults.rs"]
+mod part_faults;
+/// Migrations that commit between their operations.
+#[path = "cases/parts.rs"]
+mod parts;
 #[path = "cases/portable_enums.rs"]
 mod portable_enums;
 #[path = "cases/read_schema.rs"]

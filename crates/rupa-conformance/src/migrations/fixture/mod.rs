@@ -13,12 +13,14 @@ mod constraints;
 mod decimal;
 mod enums;
 mod expressions;
+mod faulty;
 mod fold;
 mod folded;
 mod keys;
 mod kinds;
 mod lowering;
 mod members;
+mod parts;
 mod portable_enums;
 /// A schema to read with `read_schema`.
 pub mod read;
@@ -60,6 +62,7 @@ pub use expressions::{
     create_accounts_with_expression_indexes, create_accounts_with_float_expression,
     create_accounts_with_partial_index, create_accounts_with_text_expression,
 };
+pub use faulty::{Fault, Moment, async_faulty, sync_faulty};
 pub use fold::{add_legacy_column, add_writer_column, create_writers, drop_writers, fold_corpus};
 pub use folded::{SqlPlan, folded_scripts};
 pub use keys::{Shelf, Slot, create_shelves};
@@ -73,6 +76,10 @@ pub use lowering::{
 pub use members::{
     Member, NewMember, create_members_with_unique_cast_display,
     create_members_with_unique_lower_nick,
+};
+pub use parts::{
+    CONTROL, FINAL, PLAIN_CONTROL, PlanOrSql, PlanOrSqlError, add_and_use_a_state, create_states,
+    three_parts, two_parts_changed, undo_three_parts,
 };
 pub use portable_enums::{
     Draft, Job, JobState, Work, WorkState, add_and_comment_mood, add_late, add_moods,
