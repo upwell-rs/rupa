@@ -6,9 +6,8 @@ mod common;
 use postgres::NoTls;
 use rupa::drivers::postgres_sync::PgExecutor;
 use rupa::migrate::sync::Session as _;
-use rupa::migrate::{Catalog, VersionScheme};
 use rupa::{DialectId, VarChar};
-use rupa_schema_tests_migrations::under;
+use rupa_schema_tests_migrations::Set;
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 use testcontainers_modules::testcontainers::{Container, ImageExt};
@@ -105,30 +104,21 @@ fn profile(id: i64, mood: Mood, home: Option<Address>) -> Profiles {
 fn schema_changes_give_the_same_types_from_the_database() {
     let (_node, url) = start();
     let mut admin = postgres::Client::connect(&url, NoTls).expect("connect");
-    let mut run = |set: &str, files: &str| {
-        let (server, _) = url.rsplit_once('/').expect("a database in the url");
-        let url = format!("{server}/{set}");
-        let entries = under(DialectId::Postgres, set);
-        let catalog = Catalog::new(set, VersionScheme::Numbered, &entries).expect("valid catalog");
-
+    let mut run = |set: Set, files: &str| {
         admin
-            .batch_execute(&format!("CREATE DATABASE \"{set}\""))
+            .batch_execute(&format!("CREATE DATABASE \"{}\"", set.name()))
             .expect("create the database");
 
+        let url = common::set_url(&url, set);
         let mut db = PgExecutor::new(postgres::Client::connect(&url, NoTls).expect("connect"));
 
-        db.apply(&catalog).expect("migrations apply");
-        assert_eq!(
-            common::below_header(&common::generate("postgres", &url, Some(set))),
-            files,
-            "{set}"
-        );
+        common::migrate_set(&mut db, DialectId::Postgres, "postgres", &url, set, files);
 
         db
     };
-    let steps_db = run("steps", generated!("steps_postgres_files"));
-    let unique_db = run("unique", generated!("unique_postgres_files"));
-    let composite_db = run("composite", generated!("composite_postgres_files"));
+    let steps_db = run(Set::Steps, generated!("steps_postgres_files"));
+    let unique_db = run(Set::Unique, generated!("unique_postgres_files"));
+    let composite_db = run(Set::Composite, generated!("composite_postgres_files"));
 
     common::round_trip_steps!(&steps_db, steps);
     common::round_trip_codes!(&unique_db, unique);

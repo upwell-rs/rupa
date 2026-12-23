@@ -17,7 +17,7 @@ use rupa::migrate::sync::read_schema;
 use rupa::migrate::sync::{Migration, Session as _};
 use rupa::migrate::{Catalog, DatabaseSchema, VersionScheme};
 use rupa_build::{ColumnOptions, Engine, Migrations, SchemaOptions, TableOptions};
-use rupa_schema_tests_migrations::{SETS, enums, sql, under};
+use rupa_schema_tests_migrations::{Set, enums, sql, under};
 
 /// Where the sets of `schema_change!` migrations are.
 const CHANGES: &str = "../rupa-conformance/src/migrations/fixture/changes";
@@ -77,8 +77,8 @@ fn from_migrations() -> Result<(), Box<dyn std::error::Error>> {
 /// Generates each set of `schema_change!` migrations for each engine that
 /// runs it.
 fn from_changes() -> Result<(), Box<dyn std::error::Error>> {
-    for &(set, engines) in SETS {
-        for &dialect in engines {
+    for set in Set::ALL {
+        for &dialect in set.dialects() {
             let (name, engine) = match dialect {
                 DialectId::Postgres => ("postgres", Engine::Postgres),
                 DialectId::MySql => ("mysql", Engine::MySql),
@@ -86,6 +86,7 @@ fn from_changes() -> Result<(), Box<dyn std::error::Error>> {
             };
             let options = SchemaOptions::new(engine).derive("PartialEq");
             let entries = under(dialect, set);
+            let set = set.name();
             let stream = format!("{set}_{name}_catalog");
             let catalog = Catalog::new(&stream, VersionScheme::Numbered, &entries)?;
 

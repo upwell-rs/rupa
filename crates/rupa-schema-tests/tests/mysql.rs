@@ -11,8 +11,7 @@ use mysql::prelude::Queryable as _;
 use rupa::DialectId;
 use rupa::drivers::mysql::MySqlExecutor;
 use rupa::migrate::sync::Session as _;
-use rupa::migrate::{Catalog, VersionScheme};
-use rupa_schema_tests_migrations::under;
+use rupa_schema_tests_migrations::Set;
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::core::Mount;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
@@ -91,29 +90,21 @@ fn rows_of_generated_types_read_back_equal() {
 fn schema_changes_give_the_same_types_from_the_database() {
     let (_node, url) = start();
     let mut admin = connect(&mysql::Opts::from_url(&url).expect("url"));
-    let mut run = |set: &str, files: &str| {
-        let url = url.replace("/test", &format!("/{set}"));
-        let entries = under(DialectId::MySql, set);
-        let catalog = Catalog::new(set, VersionScheme::Numbered, &entries).expect("valid catalog");
-
+    let mut run = |set: Set, files: &str| {
         admin
             .connection()
-            .query_drop(format!("CREATE DATABASE `{set}`"))
+            .query_drop(format!("CREATE DATABASE `{}`", set.name()))
             .expect("create the database");
 
+        let url = common::set_url(&url, set);
         let mut db = connect(&mysql::Opts::from_url(&url).expect("url"));
 
-        db.apply(&catalog).expect("migrations apply");
-        assert_eq!(
-            common::below_header(&common::generate("mysql", &url, Some(set))),
-            files,
-            "{set}"
-        );
+        common::migrate_set(&mut db, DialectId::MySql, "mysql", &url, set, files);
 
         db
     };
-    let steps_db = run("steps", generated!("steps_mysql_files"));
-    let unique_db = run("unique", generated!("unique_mysql_files"));
+    let steps_db = run(Set::Steps, generated!("steps_mysql_files"));
+    let unique_db = run(Set::Unique, generated!("unique_mysql_files"));
 
     common::round_trip_steps!(&steps_db, steps);
     common::round_trip_codes!(&unique_db, unique);

@@ -8,15 +8,44 @@ use rupa::migrate::{PlannedMigration, Policy, Reversal};
 
 use crate::{composite, steps, unique};
 
-/// Each set, and the engines that run it.
-pub const SETS: &[(&str, &[DialectId])] = &[
-    (
-        "steps",
-        &[DialectId::Postgres, DialectId::MySql, DialectId::Sqlite],
-    ),
-    ("unique", &[DialectId::Postgres, DialectId::MySql]),
-    ("composite", &[DialectId::Postgres]),
-];
+/// A set of `schema_change!` migrations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Set {
+    /// Every step each engine takes.
+    Steps,
+    /// What SQLite can't add to a table.
+    Unique,
+    /// What only PostgreSQL has.
+    Composite,
+}
+
+impl Set {
+    /// Every set.
+    pub const ALL: [Self; 3] = [Self::Steps, Self::Unique, Self::Composite];
+
+    /// The set of the [`name`](Self::name) `name`.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|set| set.name() == name)
+    }
+
+    /// Its stream's name, which is its directory's too.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Steps => "steps",
+            Self::Unique => "unique",
+            Self::Composite => "composite",
+        }
+    }
+
+    /// The engines that run it.
+    pub const fn dialects(self) -> &'static [DialectId] {
+        match self {
+            Self::Steps => &[DialectId::Postgres, DialectId::MySql, DialectId::Sqlite],
+            Self::Unique => &[DialectId::Postgres, DialectId::MySql],
+            Self::Composite => &[DialectId::Postgres],
+        }
+    }
+}
 
 /// A migration of a set, under other metadata.
 pub struct Under(&'static Metadata, &'static (dyn MigrationInfo + Sync));
@@ -45,14 +74,11 @@ impl PlannedMigration for Under {
 }
 
 /// The migrations of `set` as `dialect` runs them.
-///
-/// Panics if `set` is none of [`SETS`].
-pub fn under(dialect: DialectId, set: &str) -> Vec<Planned<Under>> {
+pub fn under(dialect: DialectId, set: Set) -> Vec<Planned<Under>> {
     match set {
-        "steps" => entries(dialect, steps::ENTRIES),
-        "unique" => entries(dialect, unique::ENTRIES),
-        "composite" => entries(dialect, composite::ENTRIES),
-        other => panic!("no set `{other}`"),
+        Set::Steps => entries(dialect, steps::ENTRIES),
+        Set::Unique => entries(dialect, unique::ENTRIES),
+        Set::Composite => entries(dialect, composite::ENTRIES),
     }
 }
 

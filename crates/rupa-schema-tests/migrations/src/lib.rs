@@ -11,7 +11,7 @@
 
 mod changes;
 
-pub use changes::{SETS, Under, under};
+pub use changes::{Set, Under, under};
 
 use rupa::core::custom::{CustomType, TypeName};
 use rupa::migrate::schema::{ColumnDef, ColumnType, Table};

@@ -11,6 +11,47 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use rupa::DialectId;
+use rupa::migrate::sync::{Migration, Session};
+use rupa::migrate::{Catalog, Planned, VersionScheme};
+use rupa_schema_tests_migrations::{Set, Under, under};
+
+/// The url of the database of `set` on the server of `url`, which names
+/// another of its databases.
+pub fn set_url(url: &str, set: Set) -> String {
+    let (server, _) = url.rsplit_once('/').expect("a database in the url");
+
+    format!("{server}/{}", set.name())
+}
+
+/// Applies the migrations of `set`, as `dialect` runs them, to `db`, the
+/// empty database at `url`, then checks that `generate` of it gives `files`.
+pub fn migrate_set<D>(
+    db: &mut D,
+    dialect: DialectId,
+    engine: &str,
+    url: &str,
+    set: Set,
+    files: &str,
+) where
+    D: Session,
+    D::Error: std::fmt::Debug,
+    Planned<Under>: Migration<D>,
+{
+    let entries = under(dialect, set);
+    let catalog =
+        Catalog::new(set.name(), VersionScheme::Numbered, &entries).expect("valid catalog");
+
+    db.apply(&catalog).expect("migrations apply");
+
+    assert_eq!(
+        below_header(&generate(engine, url, Some(set.name()))),
+        files,
+        "{}",
+        set.name()
+    );
+}
+
 /// What `generate` wrote for the server at `url`, which the migrations of
 /// `set` ran on if given: the source of its generated entities, which must
 /// also parse as Rust.

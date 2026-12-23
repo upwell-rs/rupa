@@ -9,44 +9,47 @@
 use std::error::Error;
 
 use postgres::NoTls;
-use rupa::DialectId;
 use rupa::drivers::mysql::MySqlExecutor;
 use rupa::drivers::postgres_sync::PgExecutor;
 use rupa::migrate::sync::read_schema;
 use rupa::migrate::{Catalog, VersionScheme};
 use rupa_build::{ColumnOptions, Engine, EnumOptions, Migrations, SchemaOptions, TableOptions};
-use rupa_schema_tests_migrations::under;
+use rupa_schema_tests_migrations::{Set, under};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let (Some(engine), Some(url)) = (args.next(), args.next()) else {
         return Err("usage: generate <postgres|mysql> <url> [set]".into());
     };
-    let set = args.next();
-    let (schema, options) = match engine.as_str() {
-        "postgres" => (
+    let engine = match engine.as_str() {
+        "postgres" => Engine::Postgres,
+        "mysql" => Engine::MySql,
+        other => return Err(format!("unknown engine `{other}`").into()),
+    };
+    let set = args
+        .next()
+        .map(|name| Set::named(&name).ok_or_else(|| format!("unknown set `{name}`")))
+        .transpose()?;
+    let (schema, options) = match engine {
+        Engine::Postgres => (
             read_schema(&mut PgExecutor::new(postgres::Client::connect(
                 &url, NoTls,
             )?))?,
             postgres_options(),
         ),
-        "mysql" => (
+        Engine::MySql => (
             read_schema(&mut MySqlExecutor::connect(mysql::Opts::from_url(&url)?)?)?,
             mysql_options(),
         ),
-        other => return Err(format!("unknown engine `{other}`").into()),
+        Engine::Sqlite => return Err("SQLite has no server to generate from".into()),
     };
 
     let generated = Migrations::from_database("generated", schema);
 
     match set {
         Some(set) => {
-            let (dialect, engine) = match engine.as_str() {
-                "mysql" => (DialectId::MySql, Engine::MySql),
-                _ => (DialectId::Postgres, Engine::Postgres),
-            };
-            let entries = under(dialect, &set);
-            let catalog = Catalog::new(&set, VersionScheme::Numbered, &entries)?;
+            let entries = under(engine.dialect(), set);
+            let catalog = Catalog::new(set.name(), VersionScheme::Numbered, &entries)?;
 
             generated
                 .schema(SchemaOptions::new(engine).derive("PartialEq"))

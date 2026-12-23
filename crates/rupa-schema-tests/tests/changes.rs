@@ -8,7 +8,7 @@ use rupa::DialectId;
 use rupa::drivers::sqlite::SqliteExecutor;
 use rupa::migrate::sync::Session as _;
 use rupa::migrate::{Catalog, VersionScheme};
-use rupa_schema_tests_migrations::under;
+use rupa_schema_tests_migrations::{Set, under};
 
 /// The types of the `steps` set for SQLite.
 mod schema {
@@ -71,7 +71,7 @@ fn a_database_gives_the_same_types_apart_from_what_sqlite_keeps_no_record_of() {
 #[test]
 fn rows_of_the_types_read_back_equal() {
     let mut db = SqliteExecutor::open_in_memory().expect("in-memory database");
-    let entries = under(DialectId::Sqlite, "steps");
+    let entries = under(DialectId::Sqlite, Set::Steps);
     let catalog = Catalog::new("steps", VersionScheme::Numbered, &entries).expect("valid catalog");
 
     db.apply(&catalog).expect("migrations apply");
