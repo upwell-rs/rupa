@@ -225,11 +225,13 @@ macro_rules! all_cases {
                 case_a_completed_recovery_ends_an_unfinished_migration,
                 case_a_restored_recovery_starts_an_unfinished_migration_over,
                 case_an_undone_migration_in_parts_runs_from_its_first_part,
+                case_a_journal_from_before_parts_takes_them,
                 case_commits_change_nothing_outside_a_transaction,
             ],
             part_faults: [
                 case_a_run_that_dies_anywhere_is_continued,
                 case_a_run_that_loses_its_connection_anywhere_is_continued,
+                case_a_continued_run_reports_its_own_attempt,
                 case_a_part_that_fails_is_run_again,
                 case_a_part_whose_commit_is_refused_is_run_again,
                 case_a_part_the_journal_cannot_record_rolls_back,
@@ -262,8 +264,9 @@ pub mod bounds;
 pub mod fixture;
 pub mod sync;
 
-/// Inspection and setup of a migration target, independent of the mode.
-pub trait Target {
+/// Inspection and setup of a migration target, independent of the mode. A run
+/// that is to die has a thread of its own, which shares it.
+pub trait Target: Sync {
     /// Empties the target's owned namespace.
     fn reset(&mut self);
 

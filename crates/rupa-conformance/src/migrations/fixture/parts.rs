@@ -25,6 +25,13 @@ pub const PLAIN_CONTROL: &str = "
     CREATE TABLE source_2 (id INTEGER);
     CREATE TABLE source_3 (id INTEGER);";
 
+/// The journal's definition from before migrations had parts, as targets of
+/// that time hold it. It never changes: SQLite compares its text.
+pub const POSTGRES_JOURNAL: &str = include_str!("journal/postgres.sql");
+
+/// [`POSTGRES_JOURNAL`] on SQLite.
+pub const SQLITE_JOURNAL: &str = include_str!("journal/sqlite.sql");
+
 /// The migration after the one in parts.
 pub const FINAL: &str = "CREATE TABLE final (id INTEGER);";
 

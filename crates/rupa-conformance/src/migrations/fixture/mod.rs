@@ -78,8 +78,8 @@ pub use members::{
     create_members_with_unique_lower_nick,
 };
 pub use parts::{
-    CONTROL, FINAL, PLAIN_CONTROL, PlanOrSql, PlanOrSqlError, add_and_use_a_state, create_states,
-    three_parts, two_parts_changed, undo_three_parts,
+    CONTROL, FINAL, PLAIN_CONTROL, POSTGRES_JOURNAL, PlanOrSql, PlanOrSqlError, SQLITE_JOURNAL,
+    add_and_use_a_state, create_states, three_parts, two_parts_changed, undo_three_parts,
 };
 pub use portable_enums::{
     Draft, Job, JobState, Work, WorkState, add_and_comment_mood, add_late, add_moods,

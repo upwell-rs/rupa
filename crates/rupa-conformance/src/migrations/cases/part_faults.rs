@@ -1,9 +1,9 @@
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::thread;
 
 use rupa::DialectId;
-use rupa::migrate::{ApplyReport, Recovery, RecoveryAction, RunError};
+use rupa::migrate::{ApplyReport, Recovery, RecoveryAction, RunError, Unfinished};
 
-use super::parts::entries;
+use super::parts::{entries, stopped_at_two};
 use super::support::{busy, dialect, history, through, transactional};
 use super::{Apply, Faulty, Harness, Inspect, Recover, catalog, versions};
 use crate::migrations::fixture::{Fault, Moment, three_parts};
@@ -122,6 +122,26 @@ fn assert_continues<H: Harness>(h: &H, committed: i64, context: &str) {
     );
 }
 
+/// Checks what a run that lost its connection says it `left`, of which
+/// `committed` parts are in the database: no part it can't know of, and the
+/// attempt that status names, which is the one an operator can recover.
+fn assert_reported<H: Harness>(h: &H, left: &Option<Unfinished>, committed: i64, context: &str) {
+    let entries = entries::<H>(three_parts);
+    let whole = catalog(&entries);
+    let status = wait!(h, whole.status(h.connect())).expect("status");
+
+    if let Some(left) = left {
+        assert!(left.parts as i64 <= committed, "{context}");
+        assert!(
+            status
+                .unfinished
+                .is_none_or(|known| known.attempt == left.attempt),
+            "status names attempt {}, {context}",
+            left.attempt
+        );
+    }
+}
+
 /// Lets `fault` hit an apply before and after every step of the attempt.
 fn walk<H: Harness>(h: &mut H, fault: Fault) {
     if !transactional::<H>() {
@@ -136,23 +156,16 @@ fn walk<H: Harness>(h: &mut H, fault: Fault) {
         prepare(h);
 
         let session = Faulty::new(h.connect(), step, moment, fault);
-        let run = catch_unwind(AssertUnwindSafe(|| {
-            wait!(h, whole.apply_with(session, &through("2")))
-        }));
+        let run = thread::scope(|scope| {
+            scope
+                .spawn(|| wait!(h, whole.apply_with(session, &through("2"))))
+                .join()
+        });
 
         match (fault, run) {
             (Fault::Death, Err(_)) => {}
             (Fault::Loss, Ok(Err(error))) => {
-                let left = error
-                    .report()
-                    .unfinished
-                    .as_ref()
-                    .map_or(0, |left| left.parts as i64);
-
-                assert!(
-                    left <= committed,
-                    "it reports no part it can't know of, {context}"
-                );
+                assert_reported(h, &error.report().unfinished, committed, &context);
             }
             (_, run) => panic!("the fault hits, {context}: {run:?}"),
         }
@@ -168,6 +181,27 @@ pub(super) fn case_a_run_that_dies_anywhere_is_continued<H: Harness>(h: &mut H) 
 
 pub(super) fn case_a_run_that_loses_its_connection_anywhere_is_continued<H: Harness>(h: &mut H) {
     walk(h, Fault::Loss);
+}
+
+/// The new attempt is journaled, but its transaction never begins.
+pub(super) fn case_a_continued_run_reports_its_own_attempt<H: Harness>(h: &mut H) {
+    if !transactional::<H>() {
+        return;
+    }
+
+    let first = stopped_at_two(h);
+    let entries = entries::<H>(three_parts);
+    let whole = catalog(&entries);
+    let session = Faulty::new(h.connect(), 1, Moment::Before, Fault::Loss);
+    let error = wait!(h, whole.apply_with(session, &through("2"))).expect_err("the fault hits");
+    let left = &error.report().unfinished;
+
+    assert!(
+        left.as_ref()
+            .is_some_and(|left| left.attempt > first.attempt && left.parts == first.parts),
+        "{left:?} follows {first:?}"
+    );
+    assert_reported(h, left, 1, "the second attempt can't begin");
 }
 
 /// Lets each part fail once: `break_part` prepares that on the target, and

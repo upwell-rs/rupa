@@ -1,15 +1,18 @@
+use rupa::DialectId;
 use rupa::migrate::{
-    Blocker, Error, Plan, Planned, Policy, Provenance, Recovery, RecoveryAction, RecoveryError,
-    RevertTarget, RunError, Unfinished,
+    Blocker, Error, MigrationKind, Plan, Planned, Policy, Provenance, Recovery, RecoveryAction,
+    RecoveryError, RevertTarget, RunError, Unfinished,
 };
 
 use super::support::{
-    blocked, engine, history, planned, policy, supports, through, transactional, version,
+    blocked, dialect, engine, history, planned, planned_snapshot, policy, supports, through,
+    transactional, version,
 };
 use super::{Apply, Harness, Inspect, Recover, Revert, catalog, versions};
 use crate::migrations::fixture::{
-    CONTROL, FINAL, PLAIN_CONTROL, PlanOrSql, Plans, UndonePlans, add_and_use_a_state,
-    create_states, planned_with, sql, three_parts, two_parts_changed, undo_three_parts,
+    CONTROL, FINAL, PLAIN_CONTROL, POSTGRES_JOURNAL, PlanOrSql, Plans, SQLITE_JOURNAL, UndonePlans,
+    add_and_use_a_state, create_states, planned_with, sql, three_parts, two_parts_changed,
+    undo_three_parts,
 };
 
 /// How far the migration in parts got in the apply it failed.
@@ -34,7 +37,7 @@ pub(super) fn entries<H: Harness>(parts: fn() -> Plan) -> [PlanOrSql; 3] {
 }
 
 /// Lets part 2 fail, and returns what the apply left.
-fn stopped_at_two<H: Harness>(h: &H) -> Unfinished {
+pub(super) fn stopped_at_two<H: Harness>(h: &H) -> Unfinished {
     let entries = entries::<H>(three_parts);
     let catalog = catalog(&entries);
 
@@ -219,6 +222,80 @@ pub(super) fn case_an_undone_migration_in_parts_runs_from_its_first_part<H: Harn
     h.execute("CREATE TABLE source_2 (id INTEGER)");
     wait!(h, whole.apply(h.connect())).expect("it continues with part 2");
 
+    assert_eq!(h.count("SELECT count(*) FROM log"), 3);
+}
+
+/// The journal is as the version before parts created and wrote it: a snapshot
+/// with what it covers, an installation, and an attempt that rolled back.
+pub(super) fn case_a_journal_from_before_parts_takes_them<H: Harness>(h: &mut H) {
+    if !transactional::<H>() {
+        return;
+    }
+
+    let entries = [
+        PlanOrSql::Sql(Planned(sql("1", CONTROL, policy::<H>()))),
+        PlanOrSql::Plan(Planned(Plans(planned_snapshot::<H>("1"), || {
+            Plan::new().sql(CONTROL)
+        }))),
+        PlanOrSql::Sql(Planned(sql("2", FINAL, policy::<H>()))),
+        PlanOrSql::Plan(Planned(Plans(planned::<H>("3"), three_parts))),
+    ];
+    let whole = catalog(&entries);
+    let sqlite = dialect(h) == DialectId::Sqlite;
+    let checksum = |text: &str, kind: MigrationKind| {
+        let checksum = whole
+            .entries()
+            .find(|entry| entry.version == version(text) && entry.metadata.kind == kind)
+            .expect("a catalog entry")
+            .checksum_for(dialect(h));
+
+        if sqlite {
+            format!("X'{checksum}'")
+        } else {
+            format!("decode('{checksum}', 'hex')")
+        }
+    };
+    let snapshot = checksum("1", MigrationKind::Snapshot);
+    let covered = checksum("1", MigrationKind::Incremental);
+    let installed = checksum("2", MigrationKind::Incremental);
+    let journal = if sqlite {
+        SQLITE_JOURNAL
+    } else {
+        POSTGRES_JOURNAL
+    };
+
+    h.execute(CONTROL);
+    h.execute(FINAL);
+    h.execute(journal);
+    h.execute(&format!(
+        "INSERT INTO _rupa_migrations (kind, schema_version, stream, scheme, checksum_format)
+             VALUES ('init', 1, 'primary', 'numbered', 'rupa-artifact-v1/sha256');
+         INSERT INTO _rupa_migrations (kind, version, checksum, policy, status)
+             VALUES ('snapshot', '1', {snapshot}, 'transactional', 'applied');
+         INSERT INTO _rupa_migrations (kind, version, checksum, covered_by)
+             VALUES ('covered', '1', {covered}, 2);
+         INSERT INTO _rupa_migrations (kind, version, checksum, policy, status)
+             VALUES ('up', '2', {installed}, 'transactional', 'applied'),
+                    ('up', '3', {installed}, 'transactional', 'rolled_back');"
+    ));
+
+    let status = wait!(h, whole.status(h.connect())).expect("status reads the old rows");
+
+    assert!(status.blockers.is_empty(), "{:?}", status.blockers);
+    assert_eq!(status.unfinished, None);
+    assert_eq!(status.coverage.expect("the claim").members.len(), 1);
+
+    h.execute("DROP TABLE source_2");
+
+    let left = unfinished(wait!(h, whole.apply(h.connect())));
+
+    assert_eq!((left.version.as_str(), left.parts), ("3", 1));
+
+    h.execute("CREATE TABLE source_2 (id INTEGER)");
+
+    let report = wait!(h, whole.apply(h.connect())).expect("it continues");
+
+    assert_eq!(versions(&report), ["3"]);
     assert_eq!(h.count("SELECT count(*) FROM log"), 3);
 }
 
