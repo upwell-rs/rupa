@@ -7,11 +7,9 @@ use std::fmt;
 use bytes::{BufMut, BytesMut};
 use postgres_types::{FromSql, IsNull, Type};
 use rupa_core::custom::LabelSet;
+use rupa_sql::wire::{BitsError, decode_bit64, encode_bit64};
 
 use crate::decode::{BoxError, ReadError};
-
-/// The bits a set column holds.
-const BITS: i32 = 64;
 
 /// Writes `set` as a value of `ty`, a bit string.
 pub(crate) fn write(set: &LabelSet, ty: &Type, out: &mut BytesMut) -> Result<IsNull, BoxError> {
@@ -19,8 +17,7 @@ pub(crate) fn write(set: &LabelSet, ty: &Type, out: &mut BytesMut) -> Result<IsN
         return Err(Box::new(SetWriteError::NotBits(ty.clone())));
     }
 
-    out.put_i32(BITS);
-    out.put_u64(set.bits().reverse_bits());
+    out.put_slice(&encode_bit64(set.bits()));
 
     Ok(IsNull::No)
 }
@@ -41,24 +38,13 @@ impl<'a> FromSql<'a> for Bits<'a> {
 /// The set's bits in `bits`, a bit string of at most 64 bits; a longer one
 /// holds no set.
 pub(crate) fn read(bits: Bits<'_>) -> Result<u64, ReadError> {
-    let (len, packed) = bits
-        .0
-        .split_first_chunk::<4>()
-        .ok_or(MalformedBits::Truncated)?;
-    let len = usize::try_from(i32::from_be_bytes(*len)).map_err(|_| MalformedBits::Length)?;
-    let mut word = [0; 8];
+    let read = decode_bit64(bits.0).map_err(|e| match e {
+        BitsError::TooLong => MalformedBits::TooLong,
+        BitsError::Truncated => MalformedBits::Truncated,
+        BitsError::Length => MalformedBits::Length,
+    });
 
-    if len > word.len() * 8 || packed.len() > word.len() {
-        return Err(MalformedBits::TooLong.into());
-    }
-
-    if packed.len() * 8 < len {
-        return Err(MalformedBits::Truncated.into());
-    }
-
-    word[..packed.len()].copy_from_slice(packed);
-
-    Ok(u64::from_be_bytes(word).reverse_bits())
+    Ok(read?)
 }
 
 /// How a bit string from the server holds no set.

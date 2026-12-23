@@ -12,6 +12,7 @@ use bytes::{BufMut, BytesMut};
 use postgres_types::{Field, FromSql, IsNull, Kind, ToSql, Type};
 use rupa_core::Value;
 use rupa_core::custom::{CompositeValue, CustomType, FieldMismatch};
+use rupa_sql::wire::{begin_value, end_value};
 
 use crate::decode::{BoxError, ReadError, decode};
 use crate::shared::Param;
@@ -44,17 +45,12 @@ pub(crate) fn write(
     out.put_i32(i32::try_from(fields.len())?);
 
     for (field, value) in fields.iter().zip(value.fields()) {
-        let at = out.len();
-
         out.put_u32(field.type_().oid());
-        out.put_i32(0);
 
-        let len = match Param(value).to_sql(field.type_(), out)? {
-            IsNull::Yes => -1,
-            IsNull::No => i32::try_from(out.len() - at - 8)?,
-        };
+        let at = begin_value(out);
+        let null = matches!(Param(value).to_sql(field.type_(), out)?, IsNull::Yes);
 
-        out[at + 4..at + 8].copy_from_slice(&len.to_be_bytes());
+        end_value(out, at, null)?;
     }
 
     Ok(IsNull::No)

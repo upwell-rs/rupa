@@ -1,25 +1,22 @@
-//! The executor on one sqlx connection, and its transactions.
+//! The executor on one sqlx connection: its state, and what it owes the
+//! connection.
 
 use std::fmt;
-use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::lock::{Mutex, MutexGuard};
-use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
-use rupa_core::exec::{Awaited, Engine, Outcome};
-use rupa_core::ir::{Statement, TxStatement};
-use rupa_core::lock::{LockKey, LockState};
-use rupa_core::query::{Expect, Query, QueryResult};
-use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
-use rupa_core::{Dialect, DynPortal, Value};
-use rupa_sql::CachedSql;
+use rupa_core::Dialect;
+use rupa_core::asynchronous::{Tx, TxConnection};
+use rupa_core::exec::Outcome;
+use rupa_core::ir::Statement;
+use rupa_core::lock::LockState;
+use rupa_core::query::Expect;
+use rupa_core::tx::{Admitted, Gate, PendingRollback, TxSlot};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
-use sqlx::{Arguments as _, Connection as _};
+use sqlx::Connection as _;
 
+use super::transaction::lock_timed_out;
 use crate::composites::Connection;
-#[cfg(feature = "migrations")]
-use crate::migrations;
-use crate::rows::SqlxRows;
 use crate::{Backend, SqlxError};
 
 /// A transaction (or savepoint) on a [`SqlxExecutor`]. Dropped while open, it
@@ -35,13 +32,13 @@ pub type SqlxTx<'t, DB> = Tx<&'t SqlxExecutor<DB>>;
 pub struct SqlxExecutor<DB: Backend> {
     pub(crate) conn: Mutex<Connection<DB>>,
     pub(crate) dialect: DB::Dialect,
-    pending: PendingRollback,
+    pub(super) pending: PendingRollback,
     pub(crate) locks: LockState,
     pub(crate) slot: TxSlot,
     pub(crate) gate: Gate,
     pub(crate) cursor_ids: CursorIds,
     pub(crate) open_cursor: OpenCursor,
-    broken: AtomicBool,
+    pub(super) broken: AtomicBool,
     #[cfg(feature = "migrations")]
     pub(crate) migration: DB::Migration,
 }
@@ -129,7 +126,9 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// that opens meanwhile waits for it before taking the lock (see
     /// `Gate`): a statement either fails at once or finishes first, and
     /// never waits for a stream.
-    async fn lock(&self) -> Result<Admitted<'_, MutexGuard<'_, Connection<DB>>>, SqlxError> {
+    pub(super) async fn lock(
+        &self,
+    ) -> Result<Admitted<'_, MutexGuard<'_, Connection<DB>>>, SqlxError> {
         let running = self.gate.statement()?;
 
         Ok(running.hold(self.conn.lock().await))
@@ -160,7 +159,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.
     /// Fails on a poisoned connection; one cancelled in flight poisons it,
     /// as sending it again could name a savepoint it already released.
-    async fn rollback_owed(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
+    pub(super) async fn rollback_owed(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
         self.locks.usable()?;
 
         let Some(owed) = self.pending.owed(&self.locks) else {
@@ -189,7 +188,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// Sends the owed lock releases on the locked `conn`. One the database
     /// refuses stays owed; one that loses its answer, or whose future is
     /// cancelled, poisons the connection.
-    async fn release_owed(&self, conn: &mut Connection<DB>) -> Result<(), SqlxError> {
+    pub(super) async fn release_owed(&self, conn: &mut Connection<DB>) -> Result<(), SqlxError> {
         self.locks.usable()?;
 
         while let Some(owed) = self.locks.take() {
@@ -220,49 +219,6 @@ impl<DB: Backend> SqlxExecutor<DB> {
         sending.after(result)
     }
 
-    /// Runs `statement` on the locked `conn`. Rendered SQL is cached by
-    /// statement shape; sqlx caches prepared statements by SQL text: a
-    /// repeated query skips both.
-    async fn run_on(
-        &self,
-        conn: &mut Connection<DB>,
-        statement: &Statement,
-        expect: Expect,
-    ) -> Result<Outcome, SqlxError> {
-        let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-
-        self.run_rendered(conn, rendered, expect).await
-    }
-
-    /// Runs the `rendered` statement on the locked `conn`.
-    pub(crate) async fn run_rendered(
-        &self,
-        conn: &mut Connection<DB>,
-        rendered: CachedSql,
-        expect: Expect,
-    ) -> Result<Outcome, SqlxError> {
-        let args = arguments(conn, &rendered.params)
-            .await
-            .map_err(|e| self.failed(e))?;
-        let result = if expect == Expect::Affected {
-            DB::execute(conn, rendered.sql, args, rendered.keep)
-                .await
-                .map(Outcome::Affected)
-        } else {
-            DB::fetch(
-                conn,
-                rendered.sql,
-                args,
-                rendered.keep,
-                expect.fetch_limit(),
-            )
-            .await
-            .map(|rows| Outcome::Rows(Box::new(SqlxRows::<DB>::new(rows))))
-        };
-
-        result.map_err(|e| self.failed(e))
-    }
-
     pub(crate) fn failed(&self, e: impl Into<SqlxError>) -> SqlxError {
         let e = e.into();
 
@@ -272,24 +228,6 @@ impl<DB: Backend> SqlxExecutor<DB> {
 
         e
     }
-}
-
-/// `values` bound in order, once their composite types are checked on
-/// `conn`.
-pub(crate) async fn arguments<DB: Backend>(
-    conn: &mut Connection<DB>,
-    values: &[Value],
-) -> Result<DB::Arguments, SqlxError> {
-    let mut args = DB::Arguments::default();
-
-    DB::resolve(&mut conn.raw, &mut conn.composites, values).await?;
-    args.reserve(values.len(), 0);
-
-    for value in values {
-        DB::bind(&mut args, value, &conn.composites).map_err(sqlx::Error::Encode)?;
-    }
-
-    Ok(args)
 }
 
 /// The statement count is left out while a statement holds the connection.
@@ -306,150 +244,5 @@ impl<DB: Backend> fmt::Debug for SqlxExecutor<DB> {
             .field("broken", &self.is_broken())
             .field("cached_statements", &cached)
             .finish_non_exhaustive()
-    }
-}
-
-impl<DB: Backend> Engine for SqlxExecutor<DB> {
-    type Mode = Awaited;
-}
-
-impl<DB: Backend> Executor for SqlxExecutor<DB> {
-    type Dialect = DB::Dialect;
-    type Error = SqlxError;
-
-    fn dialect(&self) -> &DB::Dialect {
-        &self.dialect
-    }
-
-    /// A query with `#[loaded]` fields runs in one read-only snapshot,
-    /// outside a transaction.
-    fn run<R: QueryResult + Send>(
-        &self,
-        query: Query<R>,
-    ) -> impl Future<Output = Result<R, SqlxError>> + Send {
-        rupa_core::asynchronous::run_connection(self, query)
-    }
-
-    async fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, SqlxError> {
-        #[cfg(feature = "migrations")]
-        migrations::Engine::outside_run(&self.migration)?;
-
-        self.dispatch(statement, expect).await
-    }
-
-    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
-        Some(self)
-    }
-}
-
-impl<DB: Backend> TxConnection for SqlxExecutor<DB> {
-    /// Owed lock releases are sent after `statement`, never before it: a
-    /// release that fails once the transaction ended must not report it
-    /// as failed. It stays owed or poisons the connection, which stays
-    /// dirty for its pool.
-    ///
-    /// A `CLOSE` a dropped stream owes is sent first, except before a
-    /// commit or rollback, which closes the cursor itself.
-    async fn control(&self, statement: TxStatement) -> Result<(), SqlxError> {
-        let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
-        let mut conn = self.lock().await?;
-
-        self.rollback_owed(&mut conn).await?;
-
-        match statement {
-            TxStatement::Commit | TxStatement::Rollback | TxStatement::RollbackToSavepoint(_) => {
-                self.open_cursor.forget()
-            }
-            _ => self.close_owed(&mut conn).await?,
-        }
-
-        let result = DB::script(&mut conn, &sql).await;
-
-        result.map_err(|e| self.failed(e))?;
-        self.locks.after_control(&statement);
-
-        let _dirty_on_failure = self.release_owed(&mut conn).await;
-
-        Ok(())
-    }
-
-    fn defer_rollback(&self, depth: u32) {
-        self.pending.defer(depth);
-    }
-
-    fn defer_unlock(&self, key: LockKey) {
-        self.locks.defer(key);
-    }
-
-    fn poison(&self) {
-        self.locks.poison();
-    }
-
-    /// A `CLOSE` counts once the stream that declared the cursor is gone.
-    fn is_dirty(&self) -> bool {
-        self.pending.is_pending()
-            || self.locks.is_pending()
-            || (self.open_cursor.is_open() && !self.gate.is_reading())
-    }
-
-    fn owes_lock_release(&self) -> bool {
-        self.locks.owes_release(self.pending.is_pending())
-    }
-
-    /// Whether a migration run left state on the connection, so pools must
-    /// discard it.
-    fn holds_session_state(&self) -> bool {
-        #[cfg(feature = "migrations")]
-        let active = migrations::Engine::is_active(&self.migration);
-        #[cfg(not(feature = "migrations"))]
-        let active = false;
-
-        active
-    }
-
-    async fn clean(&self) -> Result<(), SqlxError> {
-        if !self.is_dirty() {
-            return Ok(());
-        }
-
-        self.clean_on(&mut *self.lock().await?).await
-    }
-
-    fn slot(&self) -> &TxSlot {
-        &self.slot
-    }
-}
-
-/// `result` of `statement`, with PostgreSQL's `lock_timeout` (SQLSTATE
-/// `55P03`) that a timed advisory-lock wait sets for itself as the `false`
-/// answer every engine gives, so it becomes `TxError::LockTimeout`.
-fn lock_timed_out(
-    statement: &Statement,
-    result: Result<Outcome, SqlxError>,
-) -> Result<Outcome, SqlxError> {
-    let timed_out = result
-        .as_ref()
-        .err()
-        .and_then(SqlxError::as_sqlx)
-        .is_some_and(|e| {
-            e.as_database_error()
-                .and_then(|e| e.code())
-                .is_some_and(|code| code == "55P03")
-        });
-
-    match result {
-        Err(e) if timed_out => LockState::timed_out(statement).ok_or(e),
-        result => result,
-    }
-}
-
-impl<DB: Backend> Transactional for SqlxExecutor<DB> {
-    type Tx<'t> = SqlxTx<'t, DB>;
-
-    fn begin_with(
-        &self,
-        options: TxOptions,
-    ) -> impl Future<Output = Result<SqlxTx<'_, DB>, SqlxError>> + Send {
-        Tx::begin(self, options)
     }
 }

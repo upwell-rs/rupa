@@ -15,12 +15,14 @@
 use rupa_core::custom::{ArrayValue, CustomKind, CustomType};
 use rupa_core::schema::ColumnType;
 use rupa_core::{RowError, SqlType, Value};
+use rupa_sql::wire::{array_header, begin_value, end_value};
 use sqlx::encode::IsNull;
-use sqlx::postgres::types::Oid;
+use sqlx::postgres::types::Oid as PgOid;
 use sqlx::postgres::{PgArgumentBuffer, PgRow, PgTypeInfo};
 use sqlx::{Encode, Postgres, Row as _, Type, ValueRef as _};
 
 use super::composite::{Decoded, WriteError, field_value, write_field};
+use super::oid::Oid;
 use crate::backend::BoxDynError;
 use crate::composites::{Composites, Field, FieldKind};
 use crate::rows::driver;
@@ -28,8 +30,8 @@ use crate::rows::driver;
 /// The oids of a built-in element type and of its array type.
 #[derive(Debug, Clone, Copy)]
 struct Builtin {
-    element: u32,
-    array: u32,
+    element: Oid,
+    array: Oid,
 }
 
 /// The built-in type of the elements of a `column` array, whose element is
@@ -37,23 +39,23 @@ struct Builtin {
 /// named type of one's own.
 fn builtin(column: ColumnType, element: SqlType) -> Option<Builtin> {
     let (element, array) = match (column, element) {
-        (ColumnType::VarChar(_), _) => (1043, 1015),
-        (ColumnType::Json, _) | (_, SqlType::Json) => (3802, 3807),
-        (_, SqlType::Bool) => (16, 1000),
-        (_, SqlType::I16) => (21, 1005),
-        (_, SqlType::I32) => (23, 1007),
-        (_, SqlType::I64) => (20, 1016),
-        (_, SqlType::F32) => (700, 1021),
-        (_, SqlType::F64) => (701, 1022),
-        (_, SqlType::Text) => (25, 1009),
-        (_, SqlType::Bytes) => (17, 1001),
-        (_, SqlType::Uuid) => (2950, 2951),
-        (_, SqlType::Date) => (1082, 1182),
-        (_, SqlType::Time) => (1083, 1183),
-        (_, SqlType::Timestamp) => (1114, 1115),
-        (_, SqlType::TimestampTz) => (1184, 1185),
-        (_, SqlType::Decimal) => (1700, 1231),
-        (_, SqlType::Custom(custom)) if custom.name.is_none() => (25, 1009),
+        (ColumnType::VarChar(_), _) => (Oid::Varchar, Oid::VarcharArray),
+        (ColumnType::Json, _) | (_, SqlType::Json) => (Oid::Jsonb, Oid::JsonbArray),
+        (_, SqlType::Bool) => (Oid::Bool, Oid::BoolArray),
+        (_, SqlType::I16) => (Oid::Int2, Oid::Int2Array),
+        (_, SqlType::I32) => (Oid::Int4, Oid::Int4Array),
+        (_, SqlType::I64) => (Oid::Int8, Oid::Int8Array),
+        (_, SqlType::F32) => (Oid::Float4, Oid::Float4Array),
+        (_, SqlType::F64) => (Oid::Float8, Oid::Float8Array),
+        (_, SqlType::Text) => (Oid::Text, Oid::TextArray),
+        (_, SqlType::Bytes) => (Oid::Bytea, Oid::ByteaArray),
+        (_, SqlType::Uuid) => (Oid::Uuid, Oid::UuidArray),
+        (_, SqlType::Date) => (Oid::Date, Oid::DateArray),
+        (_, SqlType::Time) => (Oid::Time, Oid::TimeArray),
+        (_, SqlType::Timestamp) => (Oid::Timestamp, Oid::TimestampArray),
+        (_, SqlType::TimestampTz) => (Oid::Timestamptz, Oid::TimestamptzArray),
+        (_, SqlType::Decimal) => (Oid::Numeric, Oid::NumericArray),
+        (_, SqlType::Custom(custom)) if custom.name.is_none() => (Oid::Text, Oid::TextArray),
         (_, SqlType::Custom(_)) => return None,
     };
 
@@ -93,7 +95,7 @@ impl Encode<'_, Postgres> for Param<'_> {
         let (element, column) = parts(self.ty);
 
         Some(match (builtin(column, element), element) {
-            (Some(builtin), _) => PgTypeInfo::with_oid(Oid(builtin.array)),
+            (Some(builtin), _) => PgTypeInfo::with_oid(PgOid(builtin.array as u32)),
             (
                 None,
                 SqlType::Custom(CustomType {
@@ -115,26 +117,18 @@ pub(super) fn write(
     let field = element(value.ty(), composites)?;
     let elements = value.elements();
 
-    out.extend_from_slice(&i32::from(!elements.is_empty()).to_be_bytes());
-    out.extend_from_slice(&i32::from(elements.iter().any(Value::is_null)).to_be_bytes());
-    out.extend_from_slice(&field.oid.to_be_bytes());
-
-    if !elements.is_empty() {
-        out.extend_from_slice(&i32::try_from(elements.len())?.to_be_bytes());
-        out.extend_from_slice(&1_i32.to_be_bytes());
-    }
+    array_header(
+        &mut **out,
+        field.oid,
+        elements.len(),
+        elements.iter().any(Value::is_null),
+    )?;
 
     for element in elements {
-        let at = out.len();
+        let at = begin_value(&mut **out);
+        let null = matches!(write_field(element, &field, composites, out)?, IsNull::Yes);
 
-        out.extend_from_slice(&0_i32.to_be_bytes());
-
-        let len = match write_field(element, &field, composites, out)? {
-            IsNull::Yes => -1,
-            IsNull::No => i32::try_from(out.len() - at - 4)?,
-        };
-
-        out[at..at + 4].copy_from_slice(&len.to_be_bytes());
+        end_value(out, at, null)?;
     }
 
     Ok(IsNull::No)
@@ -147,8 +141,8 @@ fn element(ty: &CustomType, composites: &Composites) -> Result<Field, BoxDynErro
 
     if let Some(builtin) = builtin(column, element) {
         return Ok(Field {
-            oid: builtin.element,
-            base: builtin.element,
+            oid: builtin.element as u32,
+            base: builtin.element as u32,
             kind: FieldKind::Other,
         });
     }

@@ -7,14 +7,13 @@ use std::sync::Arc;
 
 use rupa_core::custom::{ArrayValue, CompositeValue, CustomType, FieldMismatch};
 use rupa_core::{SqlType, Value};
-use sqlx::postgres::types::{Oid, PgRecordDecoder};
+use sqlx::postgres::types::{Oid as PgOid, PgRecordDecoder};
 use sqlx::postgres::{PgHasArrayType, PgTypeInfo, PgTypeKind, PgValueFormat, PgValueRef};
 use sqlx::{Decode, Postgres, Type, TypeInfo as _, ValueRef as _};
 
-use super::oid;
-use super::oid::is_text;
 use crate::backend::BoxDynError;
 use crate::postgres::array::too_many_dimensions;
+use crate::postgres::oid::Oid;
 use crate::postgres::set::Bits;
 
 /// A value read by its type in the database, before it is converted to the
@@ -80,7 +79,7 @@ impl Decode<'_, Postgres> for Decoded {
             return Vec::<Decoded>::decode(value).map(Decoded::Array);
         }
 
-        if let Some(Oid(oid::BIT | oid::VARBIT)) = base.oid() {
+        if let Some(Oid::Bit | Oid::Varbit) = builtin(base) {
             return Bits::decode(value).map(|bits| Decoded::Bits(bits.0));
         }
 
@@ -108,35 +107,40 @@ fn base(mut info: &PgTypeInfo) -> &PgTypeInfo {
     info
 }
 
+/// The built-in type `info` is, if it is one.
+fn builtin(info: &PgTypeInfo) -> Option<Oid> {
+    info.oid().and_then(|PgOid(oid)| Oid::of(oid))
+}
+
 /// `value`, of the type `base` that is no composite, by its type.
 fn scalar(value: PgValueRef<'_>, base: &PgTypeInfo) -> Result<Value, BoxDynError> {
     if matches!(base.kind(), PgTypeKind::Enum(_)) {
         return Ok(Value::Text(value.as_str()?.to_owned()));
     }
 
-    Ok(match base.oid().map_or(0, |Oid(oid)| oid) {
-        oid::BOOL => Value::Bool(dec(value)?),
-        oid::INT2 => Value::I16(dec(value)?),
-        oid::INT4 => Value::I32(dec(value)?),
-        oid::INT8 => Value::I64(dec(value)?),
-        oid::FLOAT4 => Value::F32(dec(value)?),
-        oid::FLOAT8 => Value::F64(dec(value)?),
-        oid if is_text(oid) => Value::Text(value.as_str()?.to_owned()),
-        oid::BYTEA => Value::Bytes(dec::<Vec<u8>>(value)?.into()),
+    Ok(match builtin(base) {
+        Some(Oid::Bool) => Value::Bool(dec(value)?),
+        Some(Oid::Int2) => Value::I16(dec(value)?),
+        Some(Oid::Int4) => Value::I32(dec(value)?),
+        Some(Oid::Int8) => Value::I64(dec(value)?),
+        Some(Oid::Float4) => Value::F32(dec(value)?),
+        Some(Oid::Float8) => Value::F64(dec(value)?),
+        Some(oid) if oid.is_text() => Value::Text(value.as_str()?.to_owned()),
+        Some(Oid::Bytea) => Value::Bytes(dec::<Vec<u8>>(value)?.into()),
         #[cfg(feature = "uuid")]
-        oid::UUID => Value::Uuid(dec(value)?),
+        Some(Oid::Uuid) => Value::Uuid(dec(value)?),
         #[cfg(feature = "chrono")]
-        oid::DATE => Value::Date(dec(value)?),
+        Some(Oid::Date) => Value::Date(dec(value)?),
         #[cfg(feature = "chrono")]
-        oid::TIME => Value::Time(dec(value)?),
+        Some(Oid::Time) => Value::Time(dec(value)?),
         #[cfg(feature = "chrono")]
-        oid::TIMESTAMP => Value::Timestamp(dec(value)?),
+        Some(Oid::Timestamp) => Value::Timestamp(dec(value)?),
         #[cfg(feature = "chrono")]
-        oid::TIMESTAMPTZ => Value::TimestampTz(dec(value)?),
+        Some(Oid::Timestamptz) => Value::TimestampTz(dec(value)?),
         #[cfg(feature = "decimal")]
-        oid::NUMERIC => Value::Decimal(dec(value)?),
-        oid::JSON => Value::Json(serde_json::from_slice(value.as_bytes()?)?),
-        oid::JSONB => {
+        Some(Oid::Numeric) => Value::Decimal(dec(value)?),
+        Some(Oid::Json) => Value::Json(serde_json::from_slice(value.as_bytes()?)?),
+        Some(Oid::Jsonb) => {
             let document = match value.as_bytes()?.split_first() {
                 Some((1, document)) => document,
                 other => return Err(FieldReadError::JsonbVersion(other.map(|(v, _)| *v)).into()),
