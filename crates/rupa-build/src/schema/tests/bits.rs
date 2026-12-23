@@ -245,6 +245,30 @@ fn an_enum_without_a_name_keeps_its_discriminants() {
     }
 }
 
+/// PostgreSQL has no type to name either, and nothing is said of MySQL.
+#[test]
+fn an_enum_without_a_name_is_documented_by_its_columns() {
+    let shared = EnumOptions::new().of("orders.status").of("orders.seen");
+
+    for engine in STORED {
+        let steps = [planned(first(), unnamed)];
+        let options = SchemaOptions::new(engine);
+        let own = from_catalog(&steps, options.clone()).expect("generates");
+        let one =
+            from_catalog(&steps, options.enumeration("Status", shared.clone())).expect("generates");
+
+        assert!(
+            own.contains("The labels of the column `orders.status`.")
+                && own.contains("The labels of the column `orders.seen`."),
+            "{engine:?}: {own}"
+        );
+        assert!(
+            one.contains("The labels of the columns `orders."),
+            "{engine:?}: {one}"
+        );
+    }
+}
+
 #[test]
 fn bits_the_migrations_contradict_are_refused_where_a_set_stores_them() {
     let steps = squashed(moved);
