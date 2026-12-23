@@ -40,3 +40,6 @@ DROP TABLE merged;
 CREATE INDEX merged_twice ON teams (name);
 CREATE UNIQUE INDEX teams_part ON teams (Name) WHERE code IN ('a', 'b') -- the end
 ;
+
+CREATE TABLE sales (state TEXT CHECK (state IN ("new", "paid")));
+CREATE INDEX sales_state ON sales ("state") WHERE "state" <> 'new';

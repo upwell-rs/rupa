@@ -1,5 +1,5 @@
-//! Columns SQL made or changed on MySQL, which list the labels of an enum
-//! without its name.
+//! Columns SQL made or changed, which list the labels of an enum without its
+//! name: on MySQL in their type, on SQLite in a check.
 
 use super::*;
 use crate::fold::labels::LabelChange;
@@ -8,8 +8,8 @@ use crate::fold::names::Name;
 static PLAIN: CustomType = CustomType::enumeration(&["new", "paid"]);
 
 /// Whether renaming a label of the enum after `plans` may miss a column.
-fn may_miss(plans: &[Plan]) -> bool {
-    checked(Engine::MySql, plans).may_miss(
+fn may_miss(engine: Engine, plans: &[Plan]) -> bool {
+    checked(engine, plans).may_miss(
         Name::from(STATUS_REF),
         LabelChange::Rename {
             from: "new",
@@ -33,7 +33,7 @@ fn a_column_sql_made_with_the_labels_may_be_one_of_the_enum() {
         ),
     ] {
         assert_eq!(
-            may_miss(&[typed(), Plan::new().sql(sql)]),
+            may_miss(Engine::MySql, &[typed(), Plan::new().sql(sql)]),
             expected,
             "{sql}"
         );
@@ -53,7 +53,10 @@ fn a_column_a_step_made_of_an_unnamed_enum_is_none_whatever_sql_does_to_it() {
         "ALTER TABLE plain RENAME simple",
     ] {
         assert!(
-            !may_miss(&[typed(), plain.clone(), Plan::new().sql(sql)]),
+            !may_miss(
+                Engine::MySql,
+                &[typed(), plain.clone(), Plan::new().sql(sql)]
+            ),
             "{sql}"
         );
     }
@@ -77,4 +80,36 @@ fn a_change_follows_the_columns_sql_moved_and_restated() {
             "open late paid".to_owned()
         )]
     );
+}
+
+#[test]
+fn a_check_lists_the_labels_in_either_quotes_on_sqlite() {
+    for (sql, expected) in [
+        (
+            "CREATE TABLE sales (state TEXT CHECK (state IN ('new', 'paid')))",
+            true,
+        ),
+        (
+            "CREATE TABLE sales (state TEXT CHECK (state IN (\"new\", \"paid\")))",
+            true,
+        ),
+        (
+            "CREATE TABLE sales (state TEXT CHECK (state IN (\"new\", 'paid')))",
+            true,
+        ),
+        (
+            "CREATE TABLE sales (state TEXT CHECK (state IN (\"new\", \"late\")))",
+            false,
+        ),
+        (
+            "CREATE TABLE sales (state TEXT CHECK (state <> \"new paid\"))",
+            false,
+        ),
+    ] {
+        assert_eq!(
+            may_miss(Engine::Sqlite, &[typed(), Plan::new().sql(sql)]),
+            expected,
+            "{sql}"
+        );
+    }
 }

@@ -302,12 +302,17 @@ impl<M> TableState<M> {
     }
 
     /// Whether a check of the column `column` names all of `labels`, of which
-    /// there is one.
+    /// there is one. SQLite takes them in double quotes too.
     pub(super) fn checks(&self, column: &str, labels: &[&str]) -> bool {
+        let quoted = |text: &str, label: &str, quote: &str| {
+            let label = label.replace(quote, &quote.repeat(2));
+
+            text.contains(&format!("{quote}{label}{quote}"))
+        };
         let listed = |text: &str| {
             labels
                 .iter()
-                .all(|label| text.contains(&format!("'{}'", label.replace('\'', "''"))))
+                .all(|label| quoted(text, label, "'") || quoted(text, label, "\""))
         };
 
         !labels.is_empty()
