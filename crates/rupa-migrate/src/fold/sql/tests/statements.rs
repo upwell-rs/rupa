@@ -31,7 +31,6 @@ enum Reading {
 /// What `sql`, one statement, is read as.
 fn reading(sql: &str) -> Reading {
     let Script(statements) = Script::read(Engine::Postgres, sql, Extent::Part)
-        .expect("PostgreSQL has a reader")
         .unwrap_or_else(|error| panic!("{sql}: {error}"));
     let [statement] = statements.as_slice() else {
         panic!("{sql} is one statement");
@@ -53,6 +52,9 @@ fn reading(sql: &str) -> Reading {
         Change::DropSchemas(_) | Change::RenameSchema { .. } => Reading::Schemas,
         Change::CreateSchema => Reading::CreateSchema,
         Change::CreateTable(_)
+        | Change::CopyTable(_)
+        | Change::Table(_)
+        | Change::RenameTables(_)
         | Change::DropTables(_)
         | Change::AlterTable(_)
         | Change::CreateIndex(_)

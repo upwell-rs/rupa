@@ -4,7 +4,8 @@
 use rupa_sql::script::{Grammar, Token, TokenKind, Tokens};
 
 use super::keywords::INTERVAL_FIELDS;
-use super::{keywords, names, spell};
+use super::{keywords, names, spell, sqlite};
+use crate::Engine;
 
 /// Which words before a name make it something other than a column: a type, a
 /// collation, or what follows `IS`.
@@ -29,11 +30,31 @@ const PHRASES: [(&str, &str); 14] = [
     ("national", "char"),
 ];
 
+/// Every name in the expression `text` of PostgreSQL or SQLite that may be a
+/// column's.
+pub(super) fn columns_on(engine: Engine, text: &str) -> Vec<String> {
+    if engine == Engine::Sqlite {
+        sqlite::columns(text)
+    } else {
+        columns(text)
+    }
+}
+
+/// The expression `text` of PostgreSQL or SQLite with the column `from`
+/// renamed to `to`.
+pub(super) fn renamed_on(engine: Engine, text: &str, from: &str, to: &str) -> String {
+    if engine == Engine::Sqlite {
+        sqlite::renamed(text, from, to)
+    } else {
+        renamed(text, from, to)
+    }
+}
+
 /// Every name in the PostgreSQL expression `text` that may be a column's, in
 /// order. Some keywords are among them, so the caller compares them with
 /// columns.
-pub(super) fn columns(text: &str) -> Vec<String> {
-    let tokens = significant(text);
+fn columns(text: &str) -> Vec<String> {
+    let tokens = significant(text, Grammar::Postgres);
 
     (0..tokens.len())
         .filter(|&at| is_column(&tokens, at))
@@ -42,17 +63,33 @@ pub(super) fn columns(text: &str) -> Vec<String> {
 }
 
 /// `text` with the column `from` renamed to `to`.
-pub(super) fn renamed(text: &str, from: &str, to: &str) -> String {
-    let tokens = significant(text);
+fn renamed(text: &str, from: &str, to: &str) -> String {
+    let tokens = significant(text, Grammar::Postgres);
+    let own = tokens
+        .iter()
+        .enumerate()
+        .filter(|&(at, token)| {
+            is_column(&tokens, at) && name(token).is_some_and(|name| name == from)
+        })
+        .map(|(_, token)| token);
+
+    replaced(text, own, |_| spell::postgres_ident(to))
+}
+
+/// `text` with what `write` makes of each of `tokens`, which are in order, in
+/// its place.
+pub(super) fn replaced<'t>(
+    text: &str,
+    tokens: impl Iterator<Item = &'t Token<'t>>,
+    write: impl Fn(&Token<'_>) -> String,
+) -> String {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
 
-    for (at, token) in tokens.iter().enumerate() {
-        if is_column(&tokens, at) && name(token).is_some_and(|name| name == from) {
-            out.push_str(&text[copied..token.at()]);
-            out.push_str(&spell::postgres_ident(to));
-            copied = token.range().end;
-        }
+    for token in tokens {
+        out.push_str(&text[copied..token.at()]);
+        out.push_str(&write(token));
+        copied = token.range().end;
     }
 
     out.push_str(&text[copied..]);
@@ -60,10 +97,10 @@ pub(super) fn renamed(text: &str, from: &str, to: &str) -> String {
     out
 }
 
-/// The tokens of `text` without spaces and comments, up to one that can't be
-/// read.
-pub(super) fn significant(text: &str) -> Vec<Token<'_>> {
-    Tokens::new(text, Grammar::Postgres)
+/// The tokens of `text` in `grammar` without spaces and comments, up to one
+/// that can't be read.
+pub(super) fn significant(text: &str, grammar: Grammar) -> Vec<Token<'_>> {
+    Tokens::new(text, grammar)
         .map_while(Result::ok)
         .filter(Token::is_significant)
         .collect()
@@ -109,6 +146,12 @@ pub(super) fn is_column(tokens: &[Token<'_>], at: usize) -> bool {
 /// Whether `word` is one of `words`, in any case.
 pub(super) fn is_any(word: &str, words: &[&str]) -> bool {
     words.iter().any(|own| own.eq_ignore_ascii_case(word))
+}
+
+/// Whether `token` is a word that is one of `words`, in any case.
+#[cfg(feature = "schema")]
+pub(super) fn is_any_word(token: Token<'_>, words: &[&str]) -> bool {
+    token.kind() == TokenKind::Word && is_any(token.text(), words)
 }
 
 fn is_phrase(first: &str, second: &str) -> bool {

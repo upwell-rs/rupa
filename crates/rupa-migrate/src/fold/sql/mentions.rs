@@ -1,7 +1,7 @@
 //! What a PostgreSQL expression names besides columns: relations, functions,
 //! types and schemas.
 
-use rupa_sql::script::{Token, TokenKind};
+use rupa_sql::script::{Grammar, Token, TokenKind};
 
 use crate::fold::expression::{self, is_any, is_column, name, significant};
 
@@ -18,7 +18,7 @@ pub(in crate::fold::sql) enum Strings {
 /// column `name`: a function, a type, a schema, or in one of `strings` a
 /// relation.
 pub(in crate::fold::sql) fn mentions(text: &str, name: &str, strings: Strings) -> bool {
-    let tokens = significant(text);
+    let tokens = significant(text, Grammar::Postgres);
     let cast = |at: usize| {
         let after = tokens.get(at + 1..at + 4).unwrap_or_default();
 
@@ -49,7 +49,7 @@ pub(in crate::fold::sql) fn parts(text: &str) -> impl Iterator<Item = &str> {
 /// The names in the PostgreSQL expression `text` that parentheses follow,
 /// apart from those of types.
 pub(in crate::fold::sql) fn calls(text: &str) -> Vec<String> {
-    let tokens = significant(text);
+    let tokens = significant(text, Grammar::Postgres);
     let text = |at: Option<usize>| at.and_then(|at| tokens.get(at)).map_or("", Token::text);
 
     (0..tokens.len())

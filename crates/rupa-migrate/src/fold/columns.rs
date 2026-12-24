@@ -6,7 +6,7 @@ use rupa_sql::RenderError;
 
 use super::index::{Dependence, IndexState};
 use super::names::{self, Name, Space};
-use super::parts::{ColumnState, ForeignKeyState, Form, KeyKind, TypeUse, Value};
+use super::parts::{ColumnState, ForeignKeyState, Form, KeyKind, Origin, TypeUse, Value};
 use super::state::Scope;
 use super::tables::references;
 use super::{FoldErrorKind, expression, spell};
@@ -54,6 +54,7 @@ impl<M: Clone> super::Context<M> {
 
         self.unbury(Scope::Table(at), name);
         self.tables[at].columns.push(state);
+        self.take_enums(at);
         self.own_sequence(at, self.tables[at].columns.len() - 1);
 
         Ok(())
@@ -67,6 +68,8 @@ impl<M: Clone> super::Context<M> {
         table: Name<'_>,
         column: &str,
     ) -> Result<(), FoldErrorKind<M>> {
+        self.keep_enums(table);
+
         let Some(at) = self.table(table)? else {
             self.drop_stray_column(table, column);
 
@@ -91,9 +94,11 @@ impl<M: Clone> super::Context<M> {
             }
 
             for index in &mut state.indexes {
-                index.index.parts.retain(
-                    |part| !matches!(part, DatabaseIndexPart::Column(column) if same(column)),
-                );
+                index.index.parts.retain(|part| match part {
+                    DatabaseIndexPart::Column(column)
+                    | DatabaseIndexPart::Prefix { column, .. } => !same(column),
+                    _ => true,
+                });
             }
         }
 
@@ -112,11 +117,12 @@ impl<M: Clone> super::Context<M> {
                 if mysql {
                     index.index.parts.is_empty()
                 } else {
-                    index.depends(same).is_some()
+                    index.depends(engine, same).is_some()
                 }
             })
             .collect();
-        let certain = |index: &IndexState<M>| index.depends(same) != Some(Dependence::Likely);
+        let certain =
+            |index: &IndexState<M>| index.depends(engine, same) != Some(Dependence::Likely);
 
         for index in &indexes {
             state
@@ -164,6 +170,8 @@ impl<M: Clone> super::Context<M> {
         from: &str,
         to: &str,
     ) -> Result<(), FoldErrorKind<M>> {
+        self.keep_enums(table);
+
         let Some(at) = self.table(table)? else {
             self.rename_stray_column(table, from, to);
 
@@ -214,8 +222,10 @@ impl<M: Clone> super::Context<M> {
         }
 
         for column in &mut state.columns {
-            if let Value::Expression(text) = &mut column.value {
-                *text = expression::renamed(text, from, to);
+            if let Value::Expression(text) = &mut column.value
+                && engine != Engine::MySql
+            {
+                *text = expression::renamed_on(engine, text, from, to);
             }
         }
 
@@ -233,12 +243,16 @@ impl<M: Clone> super::Context<M> {
             return Ok(());
         }
 
+        self.take_enums(at);
         self.unbury(scope, target);
-        self.bury(
-            scope,
-            Name::member(Space::Column, from),
-            self.end(by, Some(to)),
-        );
+
+        if !self.same(Space::Column, from, to) {
+            self.bury(
+                scope,
+                Name::member(Space::Column, from),
+                self.end(by, Some(to)),
+            );
+        }
 
         Ok(())
     }
@@ -255,6 +269,7 @@ impl<M: Clone> super::Context<M> {
 
         Ok(ColumnState {
             made: self.made(by),
+            origin: Origin::Step,
             column,
             uses,
             value: Value::Planned(match def.default {

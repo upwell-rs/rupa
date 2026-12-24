@@ -5,7 +5,7 @@ use sqlparser::tokenizer::Token;
 
 use crate::Supplied;
 use crate::fold::parts::Value;
-use crate::fold::sql::change::{DataType, NewColumn, NewKey, Rule};
+use crate::fold::sql::change::{NewColumn, NewKey, Rule};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 
 /// The keywords that end the expression of a default.
@@ -23,20 +23,6 @@ const AFTER_DEFAULT: [&str; 12] = [
     "INITIALLY",
     "ENFORCED",
 ];
-
-impl NewColumn {
-    /// The column `name` of the type `ty`, which SQL says nothing else of.
-    pub(super) const fn new(name: String, ty: DataType) -> Self {
-        Self {
-            name,
-            ty,
-            nullable: true,
-            supplied: None,
-            value: Value::Unsaid,
-            docs: None,
-        }
-    }
-}
 
 impl Cursor<'_> {
     /// A column of a table, up to the end. Its keys and checks go to `keys`.

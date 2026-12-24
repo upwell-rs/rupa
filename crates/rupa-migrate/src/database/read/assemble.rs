@@ -3,6 +3,7 @@
 use super::rows::{ColumnRow, IndexRow, KeyRow, LabelRow, TableRow, TypeRow};
 use super::{ReadError, Rows, sqlite};
 use crate::database::separate_uniques;
+use crate::database::sqlite::resolve_references;
 use crate::database::types::column_type;
 use crate::{
     DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
@@ -68,7 +69,7 @@ pub(crate) fn assemble<E: std::error::Error>(
     match engine {
         Engine::Postgres => {}
         Engine::MySql => separate_uniques(&mut schema.tables),
-        Engine::Sqlite => sqlite::resolve_references(&mut schema.tables),
+        Engine::Sqlite => resolve_references(&mut schema.tables),
     }
 
     Ok(schema)

@@ -4,7 +4,6 @@
 use crate::fold::{Context, Mode, Unknown};
 use crate::script::split_script;
 use crate::{Engine, FoldErrorKind, Plan, SchemaObject};
-use rupa_core::DialectId;
 
 /// SQL a target may run however it came to its schema.
 const SCRIPT: &str = "
@@ -40,9 +39,17 @@ const SCRIPT: &str = "
     ALTER TABLE users ADD PRIMARY KEY (id);
     DROP TABLE IF EXISTS users, missing";
 
-/// Folds `plans` as a check does, each named by its position.
+/// Folds `plans` as a check of PostgreSQL does.
 pub(super) fn check(plans: &[Plan]) -> Result<Context<usize>, FoldErrorKind<usize>> {
-    let mut context = Context::new(Engine::Postgres, Mode::Check);
+    check_on(Engine::Postgres, plans)
+}
+
+/// Folds `plans` as a check of `engine` does, each named by its position.
+pub(super) fn check_on(
+    engine: Engine,
+    plans: &[Plan],
+) -> Result<Context<usize>, FoldErrorKind<usize>> {
+    let mut context = Context::new(engine, Mode::Check);
 
     for (index, plan) in plans.iter().enumerate() {
         context
@@ -58,20 +65,13 @@ pub(super) fn scripts(scripts: &[&'static str]) -> Vec<Plan> {
     scripts.iter().map(|sql| Plan::new().sql(sql)).collect()
 }
 
-/// A table without a schema.
-fn table(name: &str) -> SchemaObject {
-    SchemaObject::Table {
-        schema: None,
-        name: name.to_owned(),
-    }
-}
-
-#[test]
-fn no_run_the_database_takes_is_refused_from_any_statement_on() {
-    let statements: Vec<_> = split_script(SCRIPT, DialectId::Postgres)
+/// Checks `script` on `engine` from each of its statements on, as if only
+/// they ran, and with `unreadable` before each, every second or every third.
+pub(super) fn assert_never_refused(engine: Engine, script: &'static str, unreadable: &'static str) {
+    let statements: Vec<_> = split_script(script, engine.dialect())
         .expect("the script splits")
         .into_iter()
-        .map(|range| &SCRIPT[range])
+        .map(|range| &script[range])
         .collect();
 
     for start in 0..statements.len() {
@@ -81,18 +81,31 @@ fn no_run_the_database_takes_is_refused_from_any_statement_on() {
                 .enumerate()
                 .map(|(index, sql)| {
                     if (index + 1) % opaque == 0 {
-                        Plan::new().sql("DO $$ BEGIN NULL; END $$").sql(sql)
+                        Plan::new().sql(unreadable).sql(sql)
                     } else {
                         Plan::new().sql(sql)
                     }
                 })
                 .collect();
 
-            if let Err(refused) = check(&plans) {
+            if let Err(refused) = check_on(engine, &plans) {
                 panic!("from {}: {refused:?}", statements[start]);
             }
         }
     }
+}
+
+/// A table without a schema.
+pub(super) fn table(name: &str) -> SchemaObject {
+    SchemaObject::Table {
+        schema: None,
+        name: name.to_owned(),
+    }
+}
+
+#[test]
+fn no_run_the_database_takes_is_refused_from_any_statement_on() {
+    assert_never_refused(Engine::Postgres, SCRIPT, "DO $$ BEGIN NULL; END $$");
 }
 
 #[test]

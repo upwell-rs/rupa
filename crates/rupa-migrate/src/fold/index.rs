@@ -7,9 +7,9 @@ use rupa_core::schema::Index;
 use rupa_sql::RenderError;
 use rupa_sql::ddl::{IndexKeyPartKind, IndexKeyText};
 
-use super::expression;
 use super::names::{self, Space};
 use super::parts::Made;
+use super::{expression, sqlite};
 use crate::{DatabaseIndex, DatabaseIndexPart, Engine};
 
 /// An index, as a step planned it or MySQL made it for a foreign key.
@@ -33,6 +33,9 @@ pub(super) enum Source {
     Read {
         /// The columns it holds beside its key.
         included: Vec<String>,
+        /// The columns of its key that no foreign key can use on MySQL, as
+        /// they are in descending order or of a full-text index.
+        unserving: Vec<String>,
     },
     /// MySQL, for a foreign key.
     Implicit,
@@ -80,22 +83,21 @@ impl<M> IndexState<M> {
 
     /// The expressions of the key, and the condition.
     pub(super) fn expressions(&self) -> impl Iterator<Item = &str> {
-        let parts = self.index.parts.iter().filter_map(|part| match part {
-            DatabaseIndexPart::Expression(text) => Some(text.as_str()),
-            _ => None,
-        });
-
-        parts.chain(self.index.predicate.as_deref())
+        expressions(&self.index.parts, self.index.predicate.as_deref())
     }
 
     /// Whether the index depends on a column `same` picks, and how surely.
     /// PostgreSQL and SQLite drop such an index with the column. The text of
     /// an expression only shows which words can be columns.
-    pub(super) fn depends(&self, same: impl Fn(&str) -> bool) -> Option<Dependence> {
+    pub(super) fn depends(
+        &self,
+        engine: Engine,
+        same: impl Fn(&str) -> bool,
+    ) -> Option<Dependence> {
         match &self.source {
             Source::Planned(planned) => planned.names(same).then_some(Dependence::Certain),
             Source::Implicit => None,
-            Source::Read { included } => {
+            Source::Read { included, .. } => {
                 let whole = self
                     .index
                     .parts
@@ -107,7 +109,7 @@ impl<M> IndexState<M> {
                 }
 
                 self.expressions()
-                    .flat_map(expression::columns)
+                    .flat_map(|text| expression::columns_on(engine, text))
                     .any(|column| same(&column))
                     .then_some(Dependence::Likely)
             }
@@ -125,7 +127,8 @@ impl<M> IndexState<M> {
         let same = |name: &str| names::same(engine, Space::Column, name, from);
 
         for part in &mut self.index.parts {
-            if let DatabaseIndexPart::Column(column) = part
+            if let DatabaseIndexPart::Column(column) | DatabaseIndexPart::Prefix { column, .. } =
+                part
                 && same(column)
             {
                 to.clone_into(column);
@@ -133,6 +136,12 @@ impl<M> IndexState<M> {
         }
 
         if engine == Engine::MySql {
+            if let Source::Read { unserving, .. } = &mut self.source {
+                for column in unserving.iter_mut().filter(|column| same(column)) {
+                    to.clone_into(column);
+                }
+            }
+
             return Ok(());
         }
 
@@ -150,24 +159,45 @@ impl<M> IndexState<M> {
                     )
                 };
             }
-            Source::Read { included } => {
+            Source::Read { included, .. } => {
                 for column in included.iter_mut().filter(|column| same(column)) {
                     to.clone_into(column);
                 }
 
-                let expressions = self.index.parts.iter_mut().filter_map(|part| match part {
-                    DatabaseIndexPart::Expression(text) => Some(text),
-                    _ => None,
-                });
-
-                for text in expressions.chain(&mut self.index.predicate) {
-                    *text = expression::renamed(text, from, to);
+                for text in expressions_mut(&mut self.index) {
+                    *text = expression::renamed_on(engine, text, from, to);
                 }
             }
             Source::Planned(_) | Source::Implicit => {}
         }
 
         Ok(())
+    }
+
+    /// Takes along that SQLite renames the table `from` of the index to `to`,
+    /// which its expressions may name before a column.
+    pub(super) fn rename_table(&mut self, from: &str, to: &str) {
+        if let Source::Read { .. } = &self.source {
+            for text in expressions_mut(&mut self.index) {
+                *text = sqlite::moved(text, from, to);
+            }
+        }
+    }
+
+    /// The whole columns the key starts with that a foreign key can use on
+    /// MySQL.
+    pub(super) fn leading(&self) -> Vec<&str> {
+        let unserving: &[String] = match &self.source {
+            Source::Read { unserving, .. } => unserving,
+            Source::Planned(_) | Source::Implicit => &[],
+        };
+
+        self.index
+            .parts
+            .iter()
+            .map_while(DatabaseIndexPart::column)
+            .take_while(|column| !unserving.iter().any(|own| own == column))
+            .collect()
     }
 
     /// The columns of the key, if it has no expression.
@@ -178,6 +208,29 @@ impl<M> IndexState<M> {
             .map(DatabaseIndexPart::column)
             .collect()
     }
+}
+
+/// The expressions among `parts` of a key, and the condition `predicate`.
+pub(super) fn expressions<'a>(
+    parts: &'a [DatabaseIndexPart],
+    predicate: Option<&'a str>,
+) -> impl Iterator<Item = &'a str> {
+    let parts = parts.iter().filter_map(|part| match part {
+        DatabaseIndexPart::Expression(text) => Some(text.as_str()),
+        _ => None,
+    });
+
+    parts.chain(predicate)
+}
+
+/// The expressions of the key of `index`, and the condition.
+fn expressions_mut(index: &mut DatabaseIndex) -> impl Iterator<Item = &mut String> {
+    let parts = index.parts.iter_mut().filter_map(|part| match part {
+        DatabaseIndexPart::Expression(text) => Some(text),
+        _ => None,
+    });
+
+    parts.chain(&mut index.predicate)
 }
 
 /// How surely an index depends on a column.

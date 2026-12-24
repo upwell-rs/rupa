@@ -4,8 +4,8 @@ use std::iter;
 
 use super::Context;
 use super::names::Qualified;
-use super::parts::{ColumnState, KeyKind, TableState, TypeBody, TypeState, Value};
-use crate::database::separate_uniques;
+use super::parts::{ColumnState, KeyKind, Origin, TableState, TypeBody, TypeState, Value};
+use crate::database::{separate_uniques, sqlite};
 use crate::{
     DatabaseColumn, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind, DatabaseUnique,
     Engine, Supplied,
@@ -39,8 +39,10 @@ impl<M> Context<M> {
             .tables
             .sort_by(|a, b| (&a.schema, &a.name).cmp(&(&b.schema, &b.name)));
 
-        if engine == Engine::MySql {
-            separate_uniques(&mut schema.tables);
+        match engine {
+            Engine::Postgres => {}
+            Engine::MySql => separate_uniques(&mut schema.tables),
+            Engine::Sqlite => sqlite::resolve_references(&mut schema.tables),
         }
 
         schema
@@ -145,7 +147,8 @@ fn database_type<M>(ty: TypeState<M>, domains: &Domains) -> Option<DatabaseType>
 }
 
 /// A table as `engine` reports it. SQLite names neither unique nor foreign
-/// keys, and makes a lone `INTEGER` key column the rowid, which it assigns.
+/// keys, and makes a lone `INTEGER` key column the rowid, which it assigns. SQL
+/// can keep it from that, so a column of SQL already says whether it is.
 fn database_table<M>(engine: Engine, table: TableState<M>, domains: &Domains) -> DatabaseTable {
     let named = engine != Engine::Sqlite;
     let primary_key = table.primary_key().to_vec();
@@ -153,10 +156,28 @@ fn database_table<M>(engine: Engine, table: TableState<M>, domains: &Domains) ->
         [key] if engine == Engine::Sqlite => Some(key.as_str()),
         _ => None,
     };
-    let mut columns: Vec<_> = table
+    let columns = table
         .columns
         .into_iter()
-        .map(|c| domains.column(c))
+        .map(|state| {
+            let planned = state.origin == Origin::Step;
+            let mut column = domains.column(state);
+
+            if engine == Engine::Sqlite && planned {
+                let alias = rowid.is_some_and(|key| {
+                    key.eq_ignore_ascii_case(&column.name)
+                        && column.declared.eq_ignore_ascii_case("INTEGER")
+                });
+
+                column.supplied = match column.supplied {
+                    _ if alias => Some(Supplied::Identity),
+                    Some(Supplied::Identity) => None,
+                    supplied => supplied,
+                };
+            }
+
+            column
+        })
         .collect();
     let uniques = table
         .constraints
@@ -167,19 +188,6 @@ fn database_table<M>(engine: Engine, table: TableState<M>, domains: &Domains) ->
             ..DatabaseUnique::new(constraint.columns)
         })
         .collect();
-
-    for column in &mut columns {
-        let alias = rowid.is_some_and(|key| {
-            key.eq_ignore_ascii_case(&column.name)
-                && column.declared.eq_ignore_ascii_case("INTEGER")
-        });
-
-        if alias {
-            column.supplied = Some(Supplied::Identity);
-        } else if engine == Engine::Sqlite && column.supplied == Some(Supplied::Identity) {
-            column.supplied = None;
-        }
-    }
 
     DatabaseTable {
         schema: table.schema,

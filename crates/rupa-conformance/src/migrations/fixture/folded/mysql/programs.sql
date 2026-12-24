@@ -1,0 +1,40 @@
+CREATE TABLE orders (id INT PRIMARY KEY AUTO_INCREMENT, total DECIMAL(8, 2), state VARCHAR(20));
+CREATE TABLE audit (id INT, line TEXT);
+CREATE OR REPLACE ALGORITHM = MERGE SQL SECURITY INVOKER VIEW open_orders AS SELECT id, total FROM orders WHERE state = 'open';
+CREATE VIEW sums (s) AS SELECT SUM(total) FROM orders;
+ALTER VIEW sums AS SELECT 1 AS s;
+CREATE TRIGGER noted AFTER INSERT ON orders FOR EACH ROW INSERT INTO audit VALUES (NEW.id, 'new; order');
+CREATE FUNCTION doubled (n INT) RETURNS INT DETERMINISTIC RETURN n * 2;
+CREATE PROCEDURE cleaned () DELETE FROM audit;
+CREATE EVENT nightly ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM audit;
+INSERT INTO orders (total, state) VALUES (doubled(2), 'open'), (3, "it's; open");
+UPDATE orders SET total = total + 1 WHERE id = 1;
+REPLACE INTO audit VALUES (1, 'x');
+(SELECT 1);
+WITH o AS (SELECT * FROM orders) SELECT COUNT(*) FROM o;
+DELETE FROM audit;
+TRUNCATE TABLE audit;
+ANALYZE TABLE orders;
+
+-- next
+CREATE TEMPORARY TABLE orders (other INT);
+ALTER TABLE orders ADD COLUMN more INT;
+CREATE INDEX hidden ON orders (other);
+INSERT INTO orders VALUES (1, 2);
+DROP TABLE orders;
+ALTER TABLE orders ADD COLUMN seen INT;
+CREATE TEMPORARY TABLE work AS SELECT * FROM orders;
+ALTER TABLE work RENAME TO worked;
+CREATE TABLE worked (id INT);
+DROP TEMPORARY TABLE IF EXISTS worked;
+ALTER TABLE worked ADD label VARCHAR(5);
+
+-- next
+RENAME TABLE sums TO totals;
+DROP VIEW IF EXISTS totals, open_orders;
+DROP TRIGGER noted;
+DROP FUNCTION doubled;
+DROP PROCEDURE IF EXISTS cleaned;
+DROP EVENT nightly;
+CREATE TABLE totals (id INT);
+DROP TABLES audit, worked;

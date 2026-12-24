@@ -153,6 +153,45 @@ fn mysql_drops_a_foreign_keys_own_index_once_another_serves_it() {
 }
 
 #[test]
+fn mysql_replaces_its_index_when_a_later_planned_foreign_key_serves_it() {
+    let parents = Table::named("parents")
+        .column(ColumnDef::new("id", ColumnType::BigInt))
+        .column(ColumnDef::new("x", ColumnType::BigInt))
+        .primary_key(["id", "x"]);
+    let key = |columns: &[&'static str], referenced: &'static [&'static str]| {
+        ForeignKey::new(
+            columns.to_vec(),
+            Reference {
+                table: TableRef::new("parents"),
+                columns: referenced,
+            },
+        )
+    };
+
+    for (later, expected) in [
+        (key(&["a", "b"], &["id", "x"]), &["a", "b"][..]),
+        (key(&["a"], &["id"]), &["a"]),
+    ] {
+        let mut children = Table::named("children")
+            .column(ColumnDef::new("a", ColumnType::BigInt))
+            .column(ColumnDef::new("b", ColumnType::BigInt))
+            .foreign_key(key(&["a"], &["id"]));
+
+        children.foreign_keys.push(later);
+
+        let plan = Plan::new()
+            .create_table(parents.clone())
+            .create_table(children);
+        let schema = fold(Engine::MySql, &[plan]);
+        let children = table(&schema, "children");
+        let expected: Vec<_> = expected.iter().map(|&column| column.to_owned()).collect();
+
+        assert_eq!(children.foreign_keys.len(), 2, "{children:?}");
+        assert_eq!(indexed(children), [("a".to_owned(), expected)]);
+    }
+}
+
+#[test]
 fn an_index_name_taken_by_another_table_is_refused_but_on_mysql() {
     let other = Index::new(
         "shared",

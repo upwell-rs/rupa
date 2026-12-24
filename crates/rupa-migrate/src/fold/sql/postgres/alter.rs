@@ -79,10 +79,7 @@ impl Cursor<'_> {
                     && self.statement.above(self.at).is_none()
                     && let Some(above) = above
                 {
-                    column.docs = Some(match column.docs.take() {
-                        Some(beside) => format!("{above}\n{beside}"),
-                        None => above,
-                    });
+                    column.document_above(above);
                 }
 
                 edits.sort_by_key(TableEdit::pass);

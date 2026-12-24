@@ -3,12 +3,13 @@
 
 use std::slice;
 
+use rupa_core::DialectId;
 use rupa_core::schema::{ColumnType, ConstraintKind};
 
 use super::graves::Graves;
 use super::index::IndexState;
 use super::names::{Name, Qualified, Space};
-use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey};
+use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, quote};
 
 /// Which migration made something, and in which epoch.
 #[derive(Debug, Clone)]
@@ -45,6 +46,7 @@ pub(super) struct TableState<M> {
 #[derive(Debug, Clone)]
 pub(super) struct ColumnState<M> {
     pub(super) made: Made<M>,
+    pub(super) origin: Origin,
     /// The column, whose nullability and value are its own: what a domain
     /// adds to them is worked out at the end.
     pub(super) column: DatabaseColumn,
@@ -54,6 +56,15 @@ pub(super) struct ColumnState<M> {
     /// lie in the schema of its table and go where it goes. That of an
     /// identity is the last.
     pub(super) sequences: Vec<String>,
+}
+
+/// Who says which type a column is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Origin {
+    /// A plan step, so that one of an enum with a name is known as that.
+    Step,
+    /// SQL, which on MySQL only lists the labels.
+    Sql,
 }
 
 /// What SQL says of the value of a column that is left out.
@@ -126,10 +137,6 @@ pub(super) struct ConstraintState<M> {
     /// The columns the index of a key holds beside it.
     pub(super) included: Vec<String>,
     /// The expression of a check.
-    #[cfg_attr(
-        not(feature = "schema"),
-        expect(dead_code, reason = "only SQL drops what an expression names")
-    )]
     pub(super) text: Option<String>,
 }
 
@@ -232,13 +239,26 @@ impl<M> TypeBody<M> {
 }
 
 impl<M> ColumnState<M> {
-    /// Whether SQL made the column, and it lists exactly `labels`.
+    /// Whether the column lists exactly `labels`, and no step tells of which
+    /// enum they are.
     pub(super) fn lists(&self, labels: &[&str]) -> bool {
         let (DatabaseColumnType::Enum(own) | DatabaseColumnType::Set(own)) = &self.column.ty else {
             return false;
         };
 
-        !matches!(self.value, Value::Planned(_)) && self.uses.is_none() && own.iter().eq(labels)
+        self.origin == Origin::Sql && self.uses.is_none() && own.iter().eq(labels)
+    }
+
+    /// Whether SQL made the column and only says that it holds text, if it
+    /// says so much.
+    pub(super) const fn is_plain_text(&self) -> bool {
+        matches!(self.origin, Origin::Sql)
+            && self.uses.is_none()
+            && matches!(
+                self.column.ty,
+                DatabaseColumnType::Unknown
+                    | DatabaseColumnType::Known(ColumnType::Text | ColumnType::VarChar(_))
+            )
     }
 
     pub(super) fn rename(&mut self, to: &str) {
@@ -280,6 +300,23 @@ impl<M> TableState<M> {
             .iter()
             .find(|own| own.kind == KeyKind::Primary)
             .map_or(&[], |own| &own.columns)
+    }
+
+    /// Whether a check of the column `column` names all of `labels`, of which
+    /// there is one. SQLite takes them in double quotes too.
+    pub(super) fn checks(&self, column: &str, labels: &[&str]) -> bool {
+        let listed = |text: &str| {
+            labels.iter().all(|label| {
+                text.contains(&quote::literal(label, DialectId::Sqlite))
+                    || text.contains(&quote::identifier(label, DialectId::Sqlite))
+            })
+        };
+
+        !labels.is_empty()
+            && self.constraints.iter().any(|own| {
+                own.columns.iter().any(|own| own == column)
+                    && own.text.as_deref().is_some_and(listed)
+            })
     }
 
     /// The sequences of its columns.

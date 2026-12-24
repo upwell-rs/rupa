@@ -1,116 +1,174 @@
 //! SQL as errors show it: without what may be a secret, which literals and
-//! comments can hold.
+//! comments can hold, and on MySQL and SQLite some bare words too.
 //!
 //! A quote too many or too few turns literals and the text between them
-//! around. So nothing is shown of a script that can't be read to its end, or
-//! in which a quote touches something where SQL has a space or punctuation.
-//! Of any other a statement is shown up to its first literal.
+//! around. So nothing is shown of a script in which it isn't
+//! [certain](is_certain) what is quoted. Of any other a statement is shown up
+//! to its first literal, but only if it is one of those [`Reach`] knows.
 
 use std::ops::Range;
 
 use rupa_sql::script::{Grammar, Token, TokenKind, Tokens};
 
+use super::quotes::is_certain;
+use super::reach::Reach;
+use crate::fold::expression::is_any_word;
+
 /// What stands for what isn't shown.
 const MASK: &str = "***";
 
-/// The words a literal may follow without a space, as in `N'..'`.
-const PREFIXES: [&str; 3] = ["b", "n", "x"];
+/// The words of SQLite that only a name can follow.
+const BEFORE_NAMES: [&str; 13] = [
+    "ADD",
+    "COLUMN",
+    "DROP",
+    "EXISTS",
+    "INDEX",
+    "INTO",
+    "REFERENCES",
+    "RENAME",
+    "TABLE",
+    "TO",
+    "TRIGGER",
+    "UPDATE",
+    "VIEW",
+];
 
-/// The bytes `shown` of the PostgreSQL script `sql`, without comments and up to
-/// their first literal. The script is read from its start, so that a line
-/// within a literal is known as one.
-pub(super) fn masked(sql: &str, shown: Range<usize>) -> String {
+/// The words after `DEFAULT` that SQLite doesn't take for a string. `VALUES`
+/// is of an `INSERT`.
+const DEFAULTS: [&str; 7] = [
+    "CURRENT_DATE",
+    "CURRENT_TIME",
+    "CURRENT_TIMESTAMP",
+    "FALSE",
+    "NULL",
+    "TRUE",
+    "VALUES",
+];
+
+/// How much of a token is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    Whole,
+    /// Only the quotes around it.
+    Quotes,
+    /// Neither it nor what comes after it.
+    Nothing,
+}
+
+/// The bytes `shown` of the script `sql` in `grammar`, without comments and up
+/// to the first text that may be a literal. The script is read from its
+/// start, so that a line within a literal or a statement is known as one.
+pub(super) fn masked(grammar: Grammar, sql: &str, shown: Range<usize>) -> String {
     let mut text = String::new();
-    let tokens = Tokens::new(sql, Grammar::Postgres)
+    let mut reach = Reach::new(grammar);
+    let mut before = None;
+    let tokens = Tokens::new(sql, grammar)
         .map_while(Result::ok)
-        .skip_while(|token| token.range().end <= shown.start)
         .take_while(|token| token.range().start < shown.end);
 
-    if !is_certain(sql) {
+    if !is_certain(grammar, sql) {
         return MASK.to_owned();
     }
 
     for token in tokens {
         let range = token.range();
+        let part = part(grammar, sql, before, token);
+        let reached = reach.takes(token);
 
-        match token.kind() {
-            TokenKind::StringLiteral => {
+        if token.is_significant() {
+            before = Some(token);
+        } else if token.kind() == TokenKind::Terminator {
+            before = None;
+        }
+
+        if range.end <= shown.start {
+            continue;
+        }
+
+        if token.kind() == TokenKind::Comment {
+            if token.text().starts_with(['-', '#']) {
+                text.truncate(text.trim_end_matches([' ', '\t']).len());
+            } else if !text.ends_with(char::is_whitespace) {
+                text.push(' ');
+            }
+
+            continue;
+        }
+
+        match part {
+            Shown::Whole if reached => {
+                text.push_str(&sql[range.start.max(shown.start)..range.end.min(shown.end)]);
+            }
+            Shown::Quotes if reached => {
+                let quoted = token.text();
+
+                text.extend([&quoted[..1], MASK, &quoted[quoted.len() - 1..]]);
+            }
+            _ => {
                 text.push_str(MASK);
 
                 break;
             }
-            TokenKind::QuotedIdentifier if token.text().contains(['\'', '$']) => {
-                text.push('"');
-                text.push_str(MASK);
-                text.push('"');
-            }
-            TokenKind::Comment if token.text().starts_with("--") => {
-                text.truncate(text.trim_end_matches([' ', '\t']).len());
-            }
-            TokenKind::Comment => {
-                if !text.ends_with(char::is_whitespace) {
-                    text.push(' ');
-                }
-            }
-            _ => text.push_str(&sql[range.start.max(shown.start)..range.end.min(shown.end)]),
         }
     }
 
     text.trim().to_owned()
 }
 
-/// Whether it is certain which parts of `sql` are literals: it can be read to
-/// its end, and nowhere in it a quote touches what SQL has a space or
-/// punctuation before. A word that ends in a `$` or has two in a row most
-/// likely holds a quote.
-fn is_certain(sql: &str) -> bool {
-    let mut previous: Option<Token<'_>> = None;
+/// How much of `token` of the script `sql` is shown, which comes after
+/// `before` in its statement.
+fn part(grammar: Grammar, sql: &str, before: Option<Token<'_>>, token: Token<'_>) -> Shown {
+    let hidden = match token.kind() {
+        TokenKind::StringLiteral | TokenKind::ExecutableComment | TokenKind::Delimiter => true,
+        TokenKind::Other if grammar != Grammar::Postgres => {
+            let rest = &sql.as_bytes()[token.at()..];
 
-    Tokens::new(sql, Grammar::Postgres).all(|token| {
-        token.is_ok_and(|token| {
-            let readable = match token.kind() {
-                TokenKind::ClientCommand => false,
-                TokenKind::Word => !token.text().ends_with('$') && !token.text().contains("$$"),
-                _ => true,
-            };
-            let touches = previous
-                .replace(token)
-                .is_some_and(|before| runs_on(before, token) || runs_into(before, token));
+            matches!(
+                rest,
+                [b'0', b'x' | b'X' | b'b' | b'B', ..] | [b'-', b'-', ..]
+            )
+        }
+        TokenKind::QuotedIdentifier | TokenKind::Word if grammar == Grammar::Sqlite => {
+            is_string(before, token)
+        }
+        _ => false,
+    };
 
-            readable && !touches
-        })
+    if hidden {
+        Shown::Nothing
+    } else if token.kind() == TokenKind::QuotedIdentifier && may_hide(grammar, token) {
+        Shown::Quotes
+    } else {
+        Shown::Whole
+    }
+}
+
+/// Whether SQLite may take the name `token` after `before` for a string: one
+/// in double quotes where that can stand and nothing has the name, and any
+/// that is a default.
+fn is_string(before: Option<Token<'_>>, token: Token<'_>) -> bool {
+    let named =
+        before.is_some_and(|before| before.text() == "." || is_any_word(before, &BEFORE_NAMES));
+
+    if before.is_some_and(|before| is_any_word(before, &["DEFAULT"])) {
+        !is_any_word(token, &DEFAULTS)
+    } else {
+        token.text().starts_with('"') && !named
+    }
+}
+
+/// Whether the quoted name `token` may be the text between two literals. The
+/// quotes of MySQL and SQLite for names close at the next one of their own,
+/// whatever is between them, so there only what looks like a name is one.
+fn may_hide(grammar: Grammar, token: Token<'_>) -> bool {
+    if grammar == Grammar::Postgres {
+        return token.text().contains(['\'', '$']);
+    }
+
+    token.unquoted().is_none_or(|name| {
+        !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
     })
-}
-
-/// Whether `token` goes on right where the quoted text `before` ended, as the
-/// rest of a literal with a quote in it does. `LANGUAGE` may follow the body
-/// of a function in dollar quotes.
-fn runs_on(before: Token<'_>, token: Token<'_>) -> bool {
-    let language = before.text().starts_with('$') && token.text().eq_ignore_ascii_case("language");
-
-    is_quoted(before) && (is_quoted(token) || is_word(token)) && !language
-}
-
-/// Whether the quoted text `token` starts right where the word `before` ended,
-/// as the closing quote of a literal without an opening one does.
-fn runs_into(before: Token<'_>, token: Token<'_>) -> bool {
-    let prefix = PREFIXES
-        .iter()
-        .any(|prefix| before.text().eq_ignore_ascii_case(prefix));
-
-    is_quoted(token) && is_word(before) && !prefix
-}
-
-fn is_quoted(token: Token<'_>) -> bool {
-    matches!(
-        token.kind(),
-        TokenKind::StringLiteral | TokenKind::QuotedIdentifier
-    )
-}
-
-/// Whether `token` is a word or a digit of a number.
-fn is_word(token: Token<'_>) -> bool {
-    token.kind() == TokenKind::Word
-        || (token.kind() == TokenKind::Other
-            && token.text().starts_with(|c: char| c.is_ascii_digit()))
 }

@@ -9,6 +9,8 @@ use crate::fold::{Context, Mode};
 use crate::{DatabaseColumnType, EnumColumnError, ValidationError};
 
 mod columns;
+#[cfg(feature = "schema")]
+mod listed;
 mod reach;
 
 static STATUS: CustomType =

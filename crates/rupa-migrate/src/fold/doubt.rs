@@ -104,10 +104,15 @@ impl<M: Clone> Context<M> {
         }
     }
 
-    /// Every column of every table and every field of every composite.
+    /// Every column of every table, also of one that is made again, and every
+    /// field of every composite.
     pub(super) fn columns_mut(&mut self) -> impl Iterator<Item = &mut ColumnState<M>> {
         let columns = self.tables.iter_mut().flat_map(|table| &mut table.columns);
-        let strays = self.strays.iter_mut().flat_map(|table| &mut table.columns);
+        let strays = self
+            .strays
+            .iter_mut()
+            .chain(&mut self.remade)
+            .flat_map(|table| &mut table.columns);
         let fields = self.types.iter_mut().flat_map(|ty| ty.body.fields_mut());
 
         columns.chain(strays).chain(fields)

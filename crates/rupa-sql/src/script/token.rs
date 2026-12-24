@@ -14,9 +14,9 @@ pub enum Grammar {
     /// identifier with the same boundaries, except for backslashes, which
     /// [`Backslash::Unknown`] covers.
     MySql(Backslash),
-    /// SQLite. A `CREATE TRIGGER` body holds unquoted semicolons, so
-    /// [`Script`](super::Script) splits only trigger-free scripts and refuses
-    /// a trigger with [`SplitError::Trigger`](super::SplitError::Trigger).
+    /// SQLite. A `CREATE TRIGGER` with the semicolons in its body is one
+    /// statement of a [`Script`](super::Script), which refuses a trigger
+    /// without an end with [`SplitError::Trigger`](super::SplitError::Trigger).
     Sqlite,
 }
 

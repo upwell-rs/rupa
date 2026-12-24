@@ -1,12 +1,14 @@
 //! Foreign keys that SQL adds.
 
-use crate::DatabaseForeignKey;
 use crate::fold::generated::borrowed;
 use crate::fold::names::Name;
 use crate::fold::sql::change::{NewKey, References, Rule};
 use crate::fold::{Context, FoldErrorKind};
+use crate::{DatabaseForeignKey, Engine};
 
 impl<M: Clone> Context<M> {
+    /// Adds the foreign key `key`. One that names no columns is over the
+    /// primary key of the table it references, which on SQLite may come later.
     pub(super) fn sql_foreign_key(
         &mut self,
         by: &M,
@@ -20,8 +22,9 @@ impl<M: Clone> Context<M> {
             self.column(at, column)?;
         }
 
+        let unsaid = references.columns.is_empty() && self.engine != Engine::Sqlite;
         let columns = match self.find_table(table) {
-            Some(own) if references.columns.is_empty() => self.tables[own].primary_key().to_vec(),
+            Some(own) if unsaid => self.tables[own].primary_key().to_vec(),
             _ => references.columns.clone(),
         };
 

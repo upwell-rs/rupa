@@ -5,9 +5,9 @@
 use rupa_core::schema::ColumnDef;
 
 use super::names::{Name, Qualified, Space};
-use super::parts::ColumnState;
+use super::parts::{ColumnState, Origin};
 use super::{Context, FoldErrorKind};
-use crate::Engine;
+use crate::{DatabaseColumnType, Engine};
 
 /// A table no step made, and the columns of an enum that steps added to it.
 #[derive(Debug, Clone)]
@@ -18,7 +18,7 @@ pub(super) struct Stray<M> {
 
 impl<M> Stray<M> {
     /// Whether the table is `table` on `engine`.
-    fn is(&self, engine: Engine, table: Name<'_>) -> bool {
+    pub(super) fn is(&self, engine: Engine, table: Name<'_>) -> bool {
         self.table.table().is(engine, table)
     }
 }
@@ -33,18 +33,31 @@ impl<M: Clone> Context<M> {
         table: Name<'_>,
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
-        let engine = self.engine;
-
-        if engine == Engine::Postgres {
+        if self.engine == Engine::Postgres {
             return Ok(());
         }
 
         let state = self.column_state(by, def)?;
 
-        self.drop_stray_column(table, def.name);
+        self.put_stray(table, state);
 
-        if state.uses.is_none() {
-            return Ok(());
+        Ok(())
+    }
+
+    /// Keeps the column `state` of `table`, which no step made, if an enum may
+    /// be its type.
+    pub(super) fn put_stray(&mut self, table: Name<'_>, state: ColumnState<M>) {
+        let engine = self.engine;
+        let listed = state.origin == Origin::Sql
+            && matches!(
+                state.column.ty,
+                DatabaseColumnType::Enum(_) | DatabaseColumnType::Set(_)
+            );
+
+        self.drop_stray_column(table, &state.column.name);
+
+        if state.uses.is_none() && !listed {
+            return;
         }
 
         match self.strays.iter_mut().find(|own| own.is(engine, table)) {
@@ -54,8 +67,6 @@ impl<M: Clone> Context<M> {
                 columns: vec![state],
             }),
         }
-
-        Ok(())
     }
 
     /// Keeps the column `def` of the table `at`, which a step restates with
@@ -117,7 +128,7 @@ impl<M: Clone> Context<M> {
         self.strays.retain(|own| !own.is(engine, table));
     }
 
-    fn stray_columns(&mut self, table: Name<'_>) -> Option<&mut Vec<ColumnState<M>>> {
+    pub(super) fn stray_columns(&mut self, table: Name<'_>) -> Option<&mut Vec<ColumnState<M>>> {
         let engine = self.engine;
 
         self.strays

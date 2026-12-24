@@ -215,13 +215,10 @@ impl<M: Clone> Context<M> {
     /// Takes the step `op` if it is on something SQL made that isn't a table,
     /// which leaves the schema as it is.
     pub(in crate::fold) fn step_aside(&mut self, op: &SchemaOp) -> bool {
-        if self.engine != Engine::Postgres {
-            return false;
-        }
-
         let table: TableRef = match op {
             SchemaOp::DropTable(table) => return self.drop_temporary((*table).into()),
             SchemaOp::CreateIndex(index) => index.table,
+            SchemaOp::DropIndex { table, .. } if self.engine == Engine::MySql => *table,
             SchemaOp::DropIndex { table, name } => {
                 let index = Name {
                     name,
@@ -252,7 +249,9 @@ impl<M: Clone> Context<M> {
         }
 
         match op {
-            SchemaOp::CreateIndex(index) => self.index_aside(table, Some(index.name), ""),
+            SchemaOp::CreateIndex(index) if self.engine != Engine::MySql => {
+                self.index_aside(table, Some(index.name), "")
+            }
             SchemaOp::RenameTable { to, .. } => {
                 self.rename_aside(table, &NewName::Name((*to).to_owned()));
             }

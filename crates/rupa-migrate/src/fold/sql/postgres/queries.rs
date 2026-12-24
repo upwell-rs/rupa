@@ -4,8 +4,7 @@
 use sqlparser::tokenizer::Token;
 
 use super::built_in::built_in;
-use super::programs::Lifetime;
-use crate::fold::sql::asides::TEMPORARY;
+use crate::fold::sql::asides::{Lifetime, TEMPORARY};
 use crate::fold::sql::change::{Called, Change};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 

@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use super::trigger::Trigger;
 use super::{Grammar, SplitError, Token, TokenKind, Tokens};
 
 /// Leading words that never start a MySQL statement, only continue a
@@ -37,6 +38,8 @@ impl<'sql> Script<'sql> {
             inspect(&token)?;
             boundaries.token(&token)?;
         }
+
+        boundaries.trigger.finish()?;
 
         Ok(Self { sql, grammar })
     }
@@ -123,8 +126,7 @@ struct Boundaries {
     begin: usize,
     significant: bool,
     after_begin: bool,
-    /// The statement so far is `CREATE`, `CREATE TEMP` or `CREATE TEMPORARY`.
-    create: bool,
+    trigger: Trigger,
 }
 
 impl Boundaries {
@@ -134,27 +136,33 @@ impl Boundaries {
             begin: 0,
             significant: false,
             after_begin: false,
-            create: false,
+            trigger: Trigger::Start,
         }
     }
 
     /// Takes the next token; returns the statement it ends, if any.
     fn token(&mut self, token: &Token<'_>) -> Result<Option<Range<usize>>, SplitError> {
+        if self.grammar == Grammar::Sqlite
+            && (token.is_significant() || token.kind == TokenKind::Terminator)
+        {
+            self.trigger = self.trigger.after(token);
+        }
+
         match token.kind {
+            TokenKind::Terminator if self.trigger.is_open() => {}
             TokenKind::Terminator => {
                 let ended = self.significant.then_some(self.begin..token.at);
 
                 self.begin = token.range().end;
                 self.significant = false;
                 self.after_begin = false;
-                self.create = false;
+                self.trigger = Trigger::Start;
 
                 return Ok(ended);
             }
             TokenKind::Delimiter => self.begin = token.range().end,
             TokenKind::ClientCommand => return Err(SplitError::ClientCommand(token.at)),
             TokenKind::Word => self.word(token)?,
-            _ if token.is_significant() => self.create = false,
             _ => {}
         }
 
@@ -179,20 +187,6 @@ impl Boundaries {
                 }
 
                 self.after_begin = word.eq_ignore_ascii_case("begin");
-
-                Ok(())
-            }
-            Grammar::Sqlite => {
-                if !self.significant {
-                    self.create = word.eq_ignore_ascii_case("create");
-                } else if self.create {
-                    if word.eq_ignore_ascii_case("trigger") {
-                        return Err(SplitError::Trigger(token.at));
-                    }
-
-                    self.create =
-                        word.eq_ignore_ascii_case("temp") || word.eq_ignore_ascii_case("temporary");
-                }
 
                 Ok(())
             }

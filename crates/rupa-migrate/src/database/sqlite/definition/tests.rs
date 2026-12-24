@@ -1,3 +1,5 @@
+//! Tests of reading the parts and condition of a CREATE INDEX.
+
 use super::*;
 
 fn check(sql: &str, parts: &[&str], predicate: Option<&str>) {

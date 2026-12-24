@@ -49,7 +49,7 @@ fn unreadable_snapshots() -> [Body; 2] {
     let mixed = Fixture::new(metadata("3", MigrationKind::Snapshot), || {
         Plan::new()
             .create_type(&LATER)
-            .sql("CREATE TABLE orders (status TEXT NOT NULL)")
+            .sql("CREATE TABLE orders AS SELECT 'new' AS status")
     });
 
     [
@@ -155,7 +155,7 @@ fn an_enum_whose_columns_no_plan_tells_of_is_warned_of() {
             incremental("1", || {
                 Plan::new()
                     .create_type(&LATER)
-                    .sql("CREATE TABLE orders (status TEXT NOT NULL)")
+                    .sql("CREATE TABLE orders AS SELECT 'new' AS status")
             }),
             incremental("5", open_drafts),
         ],

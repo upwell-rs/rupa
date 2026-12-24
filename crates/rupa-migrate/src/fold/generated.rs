@@ -1,16 +1,12 @@
-//! The keys an engine names itself, the indexes MySQL makes for foreign keys,
-//! and which key serves one.
+//! The keys an engine names itself.
 
 use rupa_core::schema::{ForeignKey, ReferentialAction};
 
 use super::Mode;
-use super::index::{IndexState, Source};
+use super::mysql::Numbered;
 use super::names::{self, Name, Space};
 use super::parts::{ConstraintState, ForeignKeyState, KeyKind, Made, TableState, Value};
-use crate::{
-    DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart, DatabaseReferentialAction, Engine,
-    Supplied,
-};
+use crate::{DatabaseForeignKey, DatabaseReferentialAction, Engine, Supplied};
 
 /// Who gives a key or index its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,46 +102,25 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn foreign_key(&mut self, by: &M, at: usize, key: DatabaseForeignKey) {
         let made = self.named(by, at, NamedBy::of(key.name.as_deref()));
         let state = &self.tables[at];
-        let columns = borrowed(&key.columns);
         let generated = || match self.engine {
             Engine::Postgres => Some(names::postgres(
                 &state.name,
-                Some(&columns.join("_")),
+                Some(&key.columns.join("_")),
                 "fkey",
                 |name| self.constraint_taken(at, name),
             )),
-            Engine::MySql => Some(names::mysql_foreign_key(
-                &state.name,
-                state
-                    .foreign_keys
-                    .iter()
-                    .filter_map(|own| own.key.name.as_deref()),
-            )),
+            Engine::MySql => {
+                Some(Numbered::Foreign.next(&state.name, &mut state.highest(Numbered::Foreign)))
+            }
             Engine::Sqlite => None,
         };
-        let index = columns
-            .first()
-            .filter(|_| self.engine == Engine::MySql && !self.leads(at, &columns))
-            .map(|first| names::mysql_index(first, |name| self.index_taken(state, name)));
         let name = key.name.or_else(generated);
-        let state = &mut self.tables[at];
 
-        if let Some(index) = index {
-            state.indexes.push(IndexState {
-                made: made.clone(),
-                index: DatabaseIndex::new(
-                    index,
-                    key.columns
-                        .iter()
-                        .cloned()
-                        .map(DatabaseIndexPart::Column)
-                        .collect(),
-                ),
-                source: Source::Implicit,
-            });
+        if self.engine == Engine::MySql {
+            self.implicit_index(by, at, &key.columns, None);
         }
 
-        state.foreign_keys.push(ForeignKeyState {
+        self.tables[at].foreign_keys.push(ForeignKeyState {
             made,
             key: DatabaseForeignKey { name, ..key },
         });
@@ -173,16 +148,16 @@ impl<M: Clone> super::Context<M> {
         self.relation_taken(self.tables[at].name(), name) || self.constraint_taken(at, name)
     }
 
-    /// Whether `name` is a relation in the schema of `beside`: a table, an
-    /// index, the index of a key, the sequence of a column, on PostgreSQL a
+    /// Whether `name` is a relation in the schema of `beside`: a table,
+    /// where indexes belong to a schema one of them or of a key, the sequence of a column, on PostgreSQL a
     /// composite type, or something SQL made that is no part of what is folded.
     pub(super) fn relation_taken(&self, beside: Name<'_>, name: &str) -> bool {
         self.tables
             .iter()
             .filter(|table| table.schema.as_deref() == beside.schema)
             .any(|table| {
-                table.name == name
-                    || self.index_taken(table, name)
+                self.same(Space::Table, &table.name, name)
+                    || (self.engine != Engine::MySql && self.index_taken(table, name))
                     || table.sequences().any(|own| own == name)
             })
             || self
@@ -235,63 +210,6 @@ impl<M: Clone> super::Context<M> {
         self.tables
             .iter()
             .filter(move |table| table.schema == *schema)
-    }
-
-    /// Whether a key or index of the table `at` starts with `columns`, as
-    /// MySQL needs for a foreign key.
-    pub(super) fn leads(&self, at: usize, columns: &[&str]) -> bool {
-        self.key_columns(at)
-            .iter()
-            .any(|(key, _)| self.starts(key, columns))
-    }
-
-    /// Drops the indexes MySQL made for foreign keys of the table `at` that
-    /// another key or index now serves.
-    pub(super) fn retire_implicit(&mut self, at: usize) {
-        let keys = self.key_columns(at);
-        let retired: Vec<bool> = self.tables[at]
-            .indexes
-            .iter()
-            .map(|index| {
-                index.source.is_implicit()
-                    && index.columns().is_some_and(|columns| {
-                        keys.iter()
-                            .any(|(key, implicit)| !implicit && self.starts(key, &columns))
-                    })
-            })
-            .collect();
-        let mut retired = retired.into_iter();
-
-        self.tables[at]
-            .indexes
-            .retain(|_| !retired.next().unwrap_or(false));
-    }
-
-    /// The columns of each key and whole-column index of the table `at`,
-    /// and whether it is an index MySQL made for a foreign key.
-    fn key_columns(&self, at: usize) -> Vec<(Vec<&str>, bool)> {
-        let state = &self.tables[at];
-        let indexes = state
-            .indexes
-            .iter()
-            .filter_map(|index| Some((index.columns()?, index.source.is_implicit())));
-        let keys = state
-            .constraints
-            .iter()
-            .filter(|constraint| constraint.kind.is_indexed())
-            .map(|constraint| (borrowed(&constraint.columns), false));
-
-        keys.chain(indexes).collect()
-    }
-
-    /// Whether `key` starts with `columns`.
-    pub(super) fn starts(&self, key: &[&str], columns: &[&str]) -> bool {
-        !columns.is_empty()
-            && key.len() >= columns.len()
-            && key
-                .iter()
-                .zip(columns)
-                .all(|(a, b)| self.same(Space::Column, a, b))
     }
 }
 

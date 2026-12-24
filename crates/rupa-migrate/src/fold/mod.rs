@@ -17,12 +17,15 @@ mod keys;
 mod keywords;
 mod labels;
 mod members;
+mod mysql;
 mod names;
 mod parts;
 mod refusal;
+mod remade;
 mod spell;
 #[cfg(feature = "schema")]
 mod sql;
+mod sqlite;
 mod state;
 mod step;
 mod strays;

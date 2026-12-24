@@ -2,22 +2,9 @@
 
 use sqlparser::tokenizer::Token;
 
-use crate::DatabaseReferentialAction;
 use crate::fold::parts::KeyKind;
 use crate::fold::sql::change::{NewKey, References, Rule, Timing};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
-
-impl NewKey {
-    pub(super) fn new(name: Option<String>, rule: Rule) -> Self {
-        Self {
-            name,
-            columns: Vec::new(),
-            included: Vec::new(),
-            rule,
-            timing: Timing::default(),
-        }
-    }
-}
 
 impl Cursor<'_> {
     /// Whether a constraint of the table comes next, rather than a column.
@@ -49,7 +36,7 @@ impl Cursor<'_> {
         }
 
         let foreign = if self.eat(&["FOREIGN", "KEY"]) {
-            Some(self.idents()?)
+            Some(self.list(Self::ident)?)
         } else {
             None
         };
@@ -99,7 +86,7 @@ impl Cursor<'_> {
                     },
                 };
             } else if self.peek() == Some(&Token::LParen) {
-                key.columns = self.idents()?;
+                key.columns = self.list(Self::ident)?;
             }
 
             self.index_options(&mut key.included)?;
@@ -124,7 +111,7 @@ impl Cursor<'_> {
     /// The options of the index of a constraint.
     pub(super) fn index_options(&mut self, included: &mut Vec<String>) -> Read<()> {
         if self.eat(&["INCLUDE"]) {
-            *included = self.idents()?;
+            *included = self.list(Self::ident)?;
         }
 
         if self.eat(&["WITH"]) {
@@ -162,48 +149,15 @@ impl Cursor<'_> {
     fn references(&mut self) -> Read<References> {
         let table = self.name()?;
         let columns = if self.peek() == Some(&Token::LParen) {
-            self.idents()?
+            self.list(Self::ident)?
         } else {
             Vec::new()
         };
-        let mut references = References {
-            table,
-            columns,
-            on_delete: DatabaseReferentialAction::NoAction,
-            on_update: DatabaseReferentialAction::NoAction,
-        };
+        let mut references = References::new(table, columns);
 
-        loop {
-            if self.eat(&["MATCH"]) {
-                self.next()?;
-            } else if self.eat(&["ON", "DELETE"]) {
-                references.on_delete = self.action()?;
-            } else if self.eat(&["ON", "UPDATE"]) {
-                references.on_update = self.action()?;
-            } else {
-                return Ok(references);
-            }
-        }
-    }
+        self.actions(&mut references)?;
 
-    fn action(&mut self) -> Read<DatabaseReferentialAction> {
-        let action = if self.eat(&["NO", "ACTION"]) {
-            DatabaseReferentialAction::NoAction
-        } else if self.eat(&["RESTRICT"]) {
-            DatabaseReferentialAction::Restrict
-        } else if self.eat(&["CASCADE"]) {
-            DatabaseReferentialAction::Cascade
-        } else if self.eat(&["SET", "NULL"]) {
-            DatabaseReferentialAction::SetNull
-        } else if self.eat(&["SET", "DEFAULT"]) {
-            DatabaseReferentialAction::SetDefault
-        } else {
-            return Err(Unread);
-        };
-
-        self.skip_parens()?;
-
-        Ok(action)
+        Ok(references)
     }
 
     /// What follows `EXCLUDE`.

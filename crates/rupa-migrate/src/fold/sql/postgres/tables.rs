@@ -1,7 +1,6 @@
 //! `CREATE TABLE`.
 
-use super::programs::Lifetime;
-use crate::fold::sql::asides::TEMPORARY;
+use crate::fold::sql::asides::{Lifetime, TEMPORARY};
 use crate::fold::sql::change::{Change, NewTable};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
 
@@ -42,6 +41,7 @@ impl Cursor<'_> {
             if_not_exists,
             columns,
             keys,
+            comment: None,
             docs,
         }))
     }

@@ -2,12 +2,13 @@
 
 use super::keys::labels;
 use crate::fold::generated::NamedBy;
+use crate::fold::index::expressions;
 use crate::fold::index::{IndexState, Source};
 use crate::fold::names::{self, Name, Space};
 use crate::fold::sql::change::{Drop, NewIndex, NewName, Rename};
 use crate::fold::state::Scope;
 use crate::fold::types::Drops;
-use crate::fold::{Context, FoldErrorKind, Mode};
+use crate::fold::{Context, FoldErrorKind, Mode, sqlite};
 use crate::{DatabaseIndex, DatabaseIndexPart, Engine};
 
 impl<M: Clone> Context<M> {
@@ -62,13 +63,7 @@ impl<M: Clone> Context<M> {
 
         self.fresh(self.index_made(scope, name, &columns), scope, name)?;
 
-        for part in &new.parts {
-            if let DatabaseIndexPart::Column(column) | DatabaseIndexPart::Prefix { column, .. } =
-                &part.part
-            {
-                self.column(at, column)?;
-            }
-        }
+        let parts = self.sql_parts(at, new)?;
 
         for column in &new.included {
             self.column(at, column)?;
@@ -88,18 +83,61 @@ impl<M: Clone> Context<M> {
             index: DatabaseIndex {
                 unique: new.unique,
                 predicate: new.predicate.clone(),
-                ..DatabaseIndex::new(
-                    named,
-                    new.parts.iter().map(|part| part.part.clone()).collect(),
-                )
+                ..DatabaseIndex::new(named, parts)
             },
             source: Source::Read {
                 included: new.included.clone(),
+                unserving: Vec::new(),
             },
         });
         self.retire_implicit(at);
 
         Ok(())
+    }
+
+    /// The parts of the index `new` of the table `at`, after checking the
+    /// columns they name. SQLite takes a name in quotes for a string if no
+    /// column has it, and writes it as one at some later change. So that is
+    /// refused when a schema is built, but not when checking. As it may be a
+    /// secret, the refusal doesn't tell the name.
+    fn sql_parts(
+        &mut self,
+        at: usize,
+        new: &NewIndex,
+    ) -> Result<Vec<DatabaseIndexPart>, FoldErrorKind<M>> {
+        let mut parts = Vec::with_capacity(new.parts.len());
+
+        for new in &new.parts {
+            let mut part = new.part.clone();
+
+            if let DatabaseIndexPart::Column(column) | DatabaseIndexPart::Prefix { column, .. } =
+                &mut part
+            {
+                if self.engine != Engine::Sqlite {
+                    self.column(at, column)?;
+                } else if let Some(found) = self.find_column(at, column) {
+                    column.clone_from(&self.tables[at].columns[found].column.name);
+                } else if self.mode == Mode::Fold && new.may_be_text {
+                    self.unreadable()?;
+                } else if self.mode == Mode::Fold {
+                    self.column(at, column)?;
+                }
+            }
+
+            parts.push(part);
+        }
+
+        if self.engine == Engine::Sqlite && self.mode == Mode::Fold {
+            for text in expressions(&parts, new.predicate.as_deref()) {
+                for column in sqlite::quoted(text) {
+                    if self.find_column(at, &column).is_none() {
+                        self.unreadable()?;
+                    }
+                }
+            }
+        }
+
+        Ok(parts)
     }
 
     /// What the engine names the index `new` of the table `at`, which SQL

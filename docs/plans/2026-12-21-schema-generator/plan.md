@@ -824,14 +824,14 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   by a later migration; `--` text above and beside columns, above a table, and after a blank line; error
   lines in a script with a header; T10's comparison over a corpus with every supported `ALTER`; done when:
   the migration suites of the three PostgreSQL drivers and the branch checks pass
-- [ ] **T13 — Read MySQL scripts** — tier: senior; depends on: T12;
+- [x] **T13 — Read MySQL scripts** — tier: senior; depends on: T12;
   files: `crates/rupa-migrate/src/fold/`, `crates/rupa-conformance/`; senior because MySQL's implicit
   names and the clauses `sqlparser` refuses have to be worked out against a server; tests: `MODIFY`,
   `CHANGE`, `FIRST` and `AFTER`, inline and table comments, `RENAME INDEX`, `DROP CHECK`,
   `RENAME TABLE a TO b, c TO d`, generated index and foreign key names, `ENUM` labels changed
   by `MODIFY`, unsigned refused; T10's
   comparison on MySQL; done when: the migration suites of both MySQL drivers and the branch checks pass
-- [ ] **T14 — Read SQLite scripts** — tier: standard; depends on: T13;
+- [x] **T14 — Read SQLite scripts** — tier: standard; depends on: T13;
   files: `crates/rupa-migrate/src/fold/`, `crates/rupa-conformance/`; tests: a trigger body with
   semicolons and `CASE .. END` is skipped whole; the create, copy, drop and rename pattern for changing
   a table ends in the right schema; `INTEGER PRIMARY KEY` with and without `AUTOINCREMENT` is an
@@ -1319,3 +1319,36 @@ After T12's third review:
 - The functions a query may call without a doubt come from PostgreSQL 19's own catalog, with the syntax and type names that look like a call (598 names), and without those that run SQL or change something. One that a script makes under such a name counts as unknown.
 - A composite type has the name of a relation, as in PostgreSQL.
 - Known gaps: a materialized view or temporary table that calls an extension's function, such as `uuid_generate_v4`, is unreadable; functions reached through operators, casts or domain checks aren't followed, and neither are those a `DO` block or an extension makes under a built-in's name.
+
+### T13 (read MySQL scripts)
+
+- `fold/sql/mysql/` reads statements into the same `Change` as the PostgreSQL reader. No new public API.
+- An `ALTER TABLE` of MySQL is one change of the whole table (`sql/whole.rs`), applied in the server's order: its clauses use the names from before it, new keys and `AFTER` the final ones, and swaps happen at once.
+- `Route` follows the columns SQL restates, moves, renames or drops on MySQL. A planned enum column stays of its enum after `MODIFY` or `CHANGE` if it has the same form and shares a label; otherwise it counts as made by SQL.
+- Dropping and adding a column of one name in one statement, while a key holds it, is unreadable: the server keeps the new column in the key.
+- A data change leaves the schema certain on MySQL whatever functions or triggers it runs, unlike on PostgreSQL: the server refuses DDL there.
+- Foreign keys made by plan steps now also replace shorter generated indexes, as the server does.
+- Unreadable: `CREATE TABLE .. SELECT`, `CALL`, `DROP DATABASE`, events that change a table, `db.t` names, engines other than InnoDB, unknown options and types, `REFERENCES` within a column, a primary key with a prefix or `DESC` part, and what depends on the character set (`TEXT(n)`, `CONVERT TO CHARACTER SET` on text columns that may grow).
+- Known gaps: index expressions stay as written, while the server spells them its own way; temporary tables made in a stored function and `explicit_defaults_for_timestamp=OFF` aren't considered; `ALTER TABLE .. ORDER BY` with several columns is unreadable. The rules were explored on MySQL 8.4; 8.0 is covered by the folded scripts.
+- Size: about 2,370 net code lines (rustloc). T13 and T14 stay one pull request, as planned; the owner accepts larger ones for now.
+
+### T14 (read SQLite scripts)
+
+- `split_script` in `rupa-sql` and `rupa-migrate` now splits SQLite scripts, with a trigger as one statement, instead of a second splitter in the fold. No new public items.
+- `fold/sql/sqlite/` reads statements into the same `Change` as the other readers. It decides whether an `INTEGER PRIMARY KEY` of SQL is an identity, since SQL can prevent it (`WITHOUT ROWID`, `DESC`); columns made by plan steps are decided in `finish.rs`.
+- Unreadable: a column without a type, `CREATE TABLE .. AS`, virtual tables, `ATTACH`, other schemas, transaction control, writes to `sqlite_schema`, and setting `writable_schema`, `legacy_alter_table` or `schema_version`.
+- No effect: other `PRAGMA`s, data changes, `SELECT`, triggers, `ANALYZE`, `REINDEX`, `VACUUM`, `EXPLAIN`.
+- `Folder` refuses what the check lets through: dropping a column in use (`InUse`), and a double-quoted name in an index that no column has, which SQLite takes for a string. `main.t` is `t` in `Folder`; to a check they may be two tables.
+- An enum column survives a table that a migration makes again, matched by table and column name. Otherwise `UnknownEnumColumns` warns if a column's `CHECK` lists every label, or if no column of the enum is known.
+- `"…"` in shown SQLite statements is masked as a literal unless only a name can stand there.
+- Known gaps: a plain `TEXT` enum column made by SQL beside known ones is neither followed nor warned about; quotes around a renamed column can differ from SQLite's; a table and an index with one name aren't reported as a clash; what rupa's sessions deny (`PRAGMA`, temporary and virtual tables, `ATTACH`, `VACUUM`, transactions) has unit tests only.
+- The branch checks now include CI's oldest servers (PostgreSQL 15, MySQL 8.0), after #305 failed there.
+- Size: about 1,220 net code lines for T14 (rustloc), 3,580 with T13.
+
+### Review of T13 and T14
+
+- On MySQL and SQLite errors show only known kinds of statements (on rows, tables, indexes and views), up to the first text that may be a literal; any other shows its leading keywords. PostgreSQL's behaviour is unchanged. New modules `fold/sql/{reach,quotes}.rs`.
+- Generated MySQL constraint numbers wrap at 32 bits as the server's do. Renames within one statement that share a source or a target are unreadable, as the server refuses them.
+- `validate_script` and `split_script` refuse a reserved `_rupa_` name that SQLite takes as a string where it can only be a name; strings after `UPDATE`, `INTO`, `ON` and `FROM` stay allowed, and the check when an attempt completes covers them.
+- The three readers share `Lifetime`, `aside`, `Cursor::list`, `Cursor::computed` and `NewColumn::document_above`.
+- For the issue of deferred findings: scripts the database itself refuses but `Folder` accepts (dropping a column that a table-level check or foreign key names, or a table's last column, on SQLite; dropping a column in use on MySQL; renaming a table to its own name in another case on SQLite).

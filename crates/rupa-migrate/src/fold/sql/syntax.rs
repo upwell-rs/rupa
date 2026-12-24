@@ -8,6 +8,8 @@ use std::sync::Arc;
 use sqlparser::tokenizer::TokenizerError;
 
 use super::mask::masked;
+use super::script::grammar;
+use crate::Engine;
 use crate::fold::SqlStatement;
 
 /// SQL that isn't made of words, numbers and strings the engine knows.
@@ -40,19 +42,19 @@ impl SyntaxError {
 }
 
 impl SqlStatement {
-    /// The statement at `range` of `script`, which starts on the line `line`,
+    /// The statement at `range` of the script `script` of `engine`, which starts on the line `line`,
     /// from 0.
-    pub(super) fn new(script: &str, line: usize, range: Range<usize>) -> Self {
+    pub(super) fn new(engine: Engine, script: &str, line: usize, range: Range<usize>) -> Self {
         Self {
             line: u32::try_from(line).unwrap_or(u32::MAX).saturating_add(1),
             text: script[range.clone()].trim_end().to_owned(),
-            shown: masked(script, range),
+            shown: masked(grammar(engine), script, range),
         }
     }
 
     /// The line of `script` with the byte `at`, where no statement can be
     /// told from the next.
-    pub(super) fn at(script: &str, at: usize) -> Self {
+    pub(super) fn at(engine: Engine, script: &str, at: usize) -> Self {
         let before = script.get(..at).unwrap_or(script);
         let start = before.rfind('\n').map_or(0, |end| end + 1);
         let line = before.matches('\n').count();
@@ -61,6 +63,6 @@ impl SqlStatement {
         let end = start + rest.len();
         let start = end - rest.trim_start().len();
 
-        Self::new(script, line, start..end)
+        Self::new(engine, script, line, start..end)
     }
 }

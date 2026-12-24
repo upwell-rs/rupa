@@ -3,7 +3,7 @@
 use rupa_core::schema::Table;
 
 use super::generated::planned_key;
-use super::names::{self, Name, Space};
+use super::names::{Name, Space};
 use super::parts::{ColumnState, ConstraintState, ForeignKeyState, TableState};
 use super::state::Scope;
 use super::{FoldErrorKind, Graves, Mode, spell};
@@ -84,6 +84,8 @@ impl<M: Clone> super::Context<M> {
 
         let at = self.tables.len() - 1;
 
+        self.take_enums(at);
+
         for column in 0..self.tables[at].columns.len() {
             self.own_sequence(at, column);
         }
@@ -130,6 +132,8 @@ impl<M: Clone> super::Context<M> {
     /// Drops a table, and with it its indexes, and on PostgreSQL the foreign
     /// keys onto it, which `CASCADE` drops and nothing else lets go.
     pub(super) fn drop_table(&mut self, by: &M, table: Name<'_>) -> Result<(), FoldErrorKind<M>> {
+        self.keep_enums(table);
+
         let Some(at) = self.table(table)? else {
             self.forget_strays(table);
 
@@ -176,8 +180,6 @@ impl<M: Clone> super::Context<M> {
         let to = renamed.name;
         let existing = self.find_table(renamed).filter(|&other| Some(other) != at);
         let engine = self.engine;
-        let old_prefix = names::mysql_foreign_key_prefix(table.name);
-        let new_prefix = names::mysql_foreign_key_prefix(to);
 
         self.touch(renamed);
         self.fresh(
@@ -186,6 +188,7 @@ impl<M: Clone> super::Context<M> {
             renamed,
         )?;
 
+        self.keep_enums(table);
         self.rename_strays(table, renamed);
         self.reader.renamed(table, renamed);
 
@@ -207,14 +210,12 @@ impl<M: Clone> super::Context<M> {
             return Ok(());
         };
 
-        if engine == Engine::MySql {
-            for ForeignKeyState { key, .. } in &mut self.tables[at].foreign_keys {
-                if let Some(number) = key
-                    .name
-                    .as_deref()
-                    .and_then(|n| n.strip_prefix(&old_prefix))
-                {
-                    key.name = Some(format!("{new_prefix}{number}"));
+        match engine {
+            Engine::Postgres => {}
+            Engine::MySql => self.tables[at].rename_numbered(to),
+            Engine::Sqlite => {
+                for index in &mut self.tables[at].indexes {
+                    index.rename_table(table.name, to);
                 }
             }
         }
@@ -228,6 +229,10 @@ impl<M: Clone> super::Context<M> {
 
         self.unbury(Scope::Database, renamed);
         self.bury(Scope::Database, table, self.moved(by, table, renamed));
+
+        if let Some(at) = self.find_table(renamed) {
+            self.take_enums(at);
+        }
 
         Ok(())
     }

@@ -6,7 +6,7 @@ use rupa_core::schema::{ColumnDef, Constraint};
 
 use super::generated::borrowed;
 use super::names::{self, Name, Space};
-use super::parts::{ConstraintState, KeyKind, Made};
+use super::parts::{ConstraintState, ForeignKeyState, KeyKind, Made, Origin};
 use super::state::Scope;
 use super::{FoldErrorKind, spell};
 use crate::Engine;
@@ -23,6 +23,16 @@ impl<M> ConstraintState<M> {
     /// is also the name of an index.
     pub(super) fn is_index(&self, engine: Engine, name: &str) -> bool {
         self.kind.is_indexed() && self.is(engine, name)
+    }
+}
+
+impl<M> ForeignKeyState<M> {
+    /// Whether the foreign key is named `name`.
+    pub(super) fn is(&self, engine: Engine, name: &str) -> bool {
+        self.key
+            .name
+            .as_deref()
+            .is_some_and(|own| names::same(engine, Space::Constraint, own, name))
     }
 }
 
@@ -86,6 +96,7 @@ impl<M: Clone> super::Context<M> {
     ) -> Option<&Made<M>> {
         let table = &self.tables[at];
         let postgres = self.engine == Engine::Postgres;
+        let among = postgres || (self.engine == Engine::MySql && kind.is_none());
         let own = table
             .constraints
             .iter()
@@ -95,8 +106,8 @@ impl<M: Clone> super::Context<M> {
         let foreign = table
             .foreign_keys
             .iter()
-            .filter(|_| postgres)
-            .find(|own| own.key.name.as_deref() == Some(name))
+            .filter(|_| among)
+            .find(|own| own.is(self.engine, name))
             .map(|own| &own.made);
 
         own.or(foreign)
@@ -194,6 +205,7 @@ impl<M: Clone> super::Context<M> {
                 column.nullable &= !keyed;
                 state.column = column;
                 state.uses = uses;
+                state.origin = Origin::Step;
             }
             None => state.column.comment = spell::comment(self.engine, def.comment),
         }

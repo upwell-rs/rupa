@@ -41,7 +41,7 @@ impl Cursor<'_> {
         let mut included = Vec::new();
 
         if self.eat(&["INCLUDE"]) {
-            included = self.idents()?;
+            included = self.list(Self::ident)?;
         }
 
         self.nulls_equal();
@@ -123,6 +123,7 @@ impl Cursor<'_> {
             return Ok(NewPart {
                 label: Some(column.clone()),
                 part: DatabaseIndexPart::Column(column),
+                may_be_text: false,
             });
         }
 
@@ -150,6 +151,7 @@ impl Cursor<'_> {
                 None => DatabaseIndexPart::Expression(text.trim().to_owned()),
             },
             label: own.label().ok(),
+            may_be_text: false,
         })
     }
 }
