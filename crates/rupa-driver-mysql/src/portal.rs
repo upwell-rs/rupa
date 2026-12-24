@@ -12,7 +12,7 @@ use mysql::{Binary, Conn, QueryResult};
 use rupa_core::error::TxError;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
-use rupa_core::observe::Report;
+use rupa_core::observe::{Fetches, Report, now};
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
 use rupa_core::sync::{Portal, begin_snapshot, within_snapshot};
@@ -98,6 +98,7 @@ impl Drop for Held<'_> {
 pub struct MySqlCursor<'c> {
     exec: &'c MySqlExecutor,
     rows: Rows<'c>,
+    fetches: Fetches,
     current: Option<Lent>,
     _reading: Reading<'c>,
     snapshot: Option<MySqlTx<'c>>,
@@ -148,7 +149,13 @@ impl RowCursor for MySqlCursor<'_> {
 
         match next {
             Ok(row) => Some(Ok(self.current.insert(Lent(row)))),
-            Err(error) => Some(Err(error.into())),
+            Err(error) => {
+                let error = MySqlError::from(error);
+
+                within_snapshot(self.snapshot.as_ref(), || self.fetches.failed(&error));
+
+                Some(Err(error))
+            }
         }
     }
 
@@ -162,6 +169,7 @@ impl RowCursor for MySqlCursor<'_> {
         Some(within_snapshot(self.snapshot.as_ref(), || {
             self.rows
                 .conn()
+                .inspect_err(|e| self.fetches.failed(e))
                 .and_then(|conn| exec.run_on(conn, statement, expect, Report::Observed))
         }))
     }
@@ -221,8 +229,9 @@ impl Portal for MySqlExecutor {
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let params = params(&rendered.params)?;
-        let rows = self.reporting(Report::Observed, &statement, &rendered, || {
-            Ok(Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
+        let info = self.info(&statement, &rendered);
+        let rows = now(info, self.slow, || {
+            Ok::<_, MySqlError>(Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
                 let Held { conn, once } = held.borrow_mut();
 
                 let result = if rendered.keep.is_cached() {
@@ -244,6 +253,7 @@ impl Portal for MySqlExecutor {
         Ok(MySqlCursor {
             exec: self,
             rows: Rows::Lazy(rows),
+            fetches: Fetches::of(info, &rendered.sql),
             current: None,
             _reading: reading,
             snapshot: None,

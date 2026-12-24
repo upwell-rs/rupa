@@ -1,16 +1,18 @@
 //! [`Spans`]: observations as `tracing` spans and events.
 //!
-//! Statement and transaction spans are `DEBUG`. Every event repeats what its
-//! span holds, so a subscriber that only takes warnings still learns which
-//! statement it was.
+//! Every span is `DEBUG`. Every event repeats what its span holds, so a
+//! subscriber that only takes warnings still learns what it is about.
 
 use tracing::dispatcher::has_been_set;
 use tracing::field::{Empty, debug};
 use tracing::{Span, debug_span};
 
-use super::event::{Event, Level, STATEMENT_TARGET, StatementEnd, TRANSACTION_TARGET};
+use super::event::target::{
+    CONNECTION_TARGET, FETCH_TARGET, MIGRATION_TARGET, STATEMENT_TARGET, TRANSACTION_TARGET,
+};
+use super::event::{Event, Level, TransactionStep};
 use super::signals::Signals;
-use super::{SqlText, StatementInfo};
+use super::{SqlText, Work};
 use crate::dialect::DialectId;
 
 /// Reports to `tracing`.
@@ -24,20 +26,56 @@ impl Signals for Spans {
         Some(open())
     }
 
-    fn statement_span(info: &StatementInfo<'_>) -> Span {
+    fn work_span(work: &Work<'_>) -> Span {
         if !has_been_set() {
             return Span::none();
         }
 
-        debug_span!(
-            target: STATEMENT_TARGET,
-            "statement",
-            db.system.name = info.dialect.as_str(),
-            db.operation.name = info.operation.as_str(),
-            db.query.text = fixed(info.sql),
-            outcome = Empty,
-            error.type = Empty,
-        )
+        match work {
+            Work::Statement { info, .. } => debug_span!(
+                target: STATEMENT_TARGET,
+                "statement",
+                db.system.name = info.dialect.as_str(),
+                db.operation.name = info.operation.as_str(),
+                db.query.text = fixed(info.sql),
+                outcome = Empty,
+                error.type = Empty,
+            ),
+            Work::Connection(dialect) => debug_span!(
+                target: CONNECTION_TARGET,
+                "connect",
+                db.system.name = dialect.as_str(),
+                outcome = Empty,
+                error.type = Empty,
+            ),
+            Work::MigrationRun(run) => debug_span!(
+                target: MIGRATION_TARGET,
+                "migration_run",
+                db.system.name = run.dialect.as_str(),
+                stream = run.stream,
+                command = run.command.as_str(),
+                outcome = Empty,
+                error.type = Empty,
+            ),
+            Work::Migration(info) => debug_span!(
+                target: MIGRATION_TARGET,
+                "migration",
+                db.system.name = info.dialect.as_str(),
+                stream = info.stream,
+                version = %info.version,
+                direction = info.direction.as_str(),
+                outcome = Empty,
+                error.type = Empty,
+            ),
+            Work::SchemaChange(change) => debug_span!(
+                target: MIGRATION_TARGET,
+                "schema_change",
+                db.system.name = change.dialect().as_str(),
+                kind = change.kind(),
+                outcome = Empty,
+                error.type = Empty,
+            ),
+        }
     }
 
     fn transaction_span(dialect: DialectId, depth: u32) -> Span {
@@ -51,6 +89,8 @@ impl Signals for Spans {
             db.system.name = dialect.as_str(),
             depth,
             outcome = Empty,
+            failed_step = Empty,
+            error.type = Empty,
         )
     }
 
@@ -59,71 +99,118 @@ impl Signals for Spans {
     }
 
     fn record(span: &Span, event: &Event<'_>) {
-        match event {
-            Event::Statement { end, .. } => {
-                span.record("outcome", outcome(*end));
-
-                if let StatementEnd::Failed(kind) = end {
-                    span.record("error.type", debug(kind));
-                }
-            }
+        let (outcome, kind) = match event {
+            Event::Statement { end, .. }
+            | Event::Connection { end, .. }
+            | Event::MigrationRun { end, .. }
+            | Event::Migration { end, .. }
+            | Event::SchemaChange { end, .. } => (end.as_str(), end.error_type()),
             Event::Transaction { end, .. } => {
-                span.record("outcome", end.as_str());
+                if let Some(step) = end.failed_step() {
+                    span.record("failed_step", step.as_str());
+                }
+
+                (end.as_str(), end.error_type())
             }
+            Event::FetchFailed { .. } => return,
+        };
+
+        span.record("outcome", outcome);
+
+        if let Some(kind) = kind {
+            span.record("error.type", debug(kind));
         }
     }
 
     fn write(level: Level, _target: &'static str, event: &Event<'_>) {
+        /// Writes `event` at `level`, a constant of the call site in
+        /// `tracing`, with the given fields.
+        macro_rules! write {
+            ($target:ident, { $($fields:tt)* }) => {
+                match level {
+                    Level::Debug => {
+                        tracing::debug!(target: $target, { $($fields)* }, "{event}")
+                    }
+                    Level::Warn => {
+                        tracing::warn!(target: $target, { $($fields)* }, "{event}")
+                    }
+                }
+            };
+        }
+
         match event {
             Event::Statement {
                 info,
                 end,
                 elapsed,
                 slow,
-            } => {
-                let kind = match end {
-                    StatementEnd::Failed(kind) => Some(debug(kind)),
-                    StatementEnd::Succeeded | StatementEnd::Cancelled => None,
-                };
-
-                macro_rules! statement {
-                    ($at:ident) => {
-                        tracing::$at!(
-                            target: STATEMENT_TARGET,
-                            {
-                                db.system.name = info.dialect.as_str(),
-                                db.operation.name = info.operation.as_str(),
-                                db.query.text = fixed(info.sql),
-                                outcome = outcome(*end),
-                                error.type = kind,
-                                elapsed_seconds = elapsed.as_secs_f64(),
-                                slow = *slow,
-                            },
-                            "{event}"
-                        )
-                    };
-                }
-
-                match level {
-                    Level::Debug => statement!(debug),
-                    Level::Warn => statement!(warn),
-                }
-            }
+            } => write!(STATEMENT_TARGET, {
+                db.system.name = info.dialect.as_str(),
+                db.operation.name = info.operation.as_str(),
+                db.query.text = fixed(info.sql),
+                outcome = end.as_str(),
+                error.type = end.error_type().map(debug),
+                elapsed_seconds = elapsed.as_secs_f64(),
+                slow = *slow,
+            }),
+            Event::FetchFailed { info, kind } => write!(FETCH_TARGET, {
+                db.system.name = info.dialect.as_str(),
+                db.operation.name = info.operation.as_str(),
+                db.query.text = fixed(info.sql),
+                outcome = "failed",
+                error.type = debug(kind),
+            }),
             Event::Transaction {
                 dialect,
                 depth,
                 end,
                 elapsed,
-            } => tracing::debug!(
-                target: TRANSACTION_TARGET,
-                {
-                    db.system.name = dialect.as_str(),
-                    depth = *depth,
-                    outcome = end.as_str(),
-                    elapsed_seconds = elapsed.as_secs_f64(),
-                },
-                "{event}"
-            ),
+            } => write!(TRANSACTION_TARGET, {
+                db.system.name = dialect.as_str(),
+                depth = *depth,
+                outcome = end.as_str(),
+                failed_step = end.failed_step().map(TransactionStep::as_str),
+                error.type = end.error_type().map(debug),
+                elapsed_seconds = elapsed.as_secs_f64(),
+            }),
+            Event::Connection {
+                dialect,
+                end,
+                elapsed,
+            } => write!(CONNECTION_TARGET, {
+                db.system.name = dialect.as_str(),
+                outcome = end.as_str(),
+                error.type = end.error_type().map(debug),
+                elapsed_seconds = elapsed.as_secs_f64(),
+            }),
+            Event::MigrationRun { run, end, elapsed } => write!(MIGRATION_TARGET, {
+                db.system.name = run.dialect.as_str(),
+                stream = run.stream,
+                command = run.command.as_str(),
+                outcome = end.as_str(),
+                error.type = end.error_type().map(debug),
+                elapsed_seconds = elapsed.as_secs_f64(),
+            }),
+            Event::Migration { info, end, elapsed } => write!(MIGRATION_TARGET, {
+                db.system.name = info.dialect.as_str(),
+                stream = info.stream,
+                version = %info.version,
+                direction = info.direction.as_str(),
+                outcome = end.as_str(),
+                error.type = end.error_type().map(debug),
+                elapsed_seconds = elapsed.as_secs_f64(),
+            }),
+            Event::SchemaChange {
+                change,
+                end,
+                elapsed,
+            } => write!(MIGRATION_TARGET, {
+                db.system.name = change.dialect().as_str(),
+                kind = change.kind(),
+                outcome = end.as_str(),
+                error.type = end.error_type().map(debug),
+                elapsed_seconds = elapsed.as_secs_f64(),
+            }),
         }
     }
 }
@@ -133,15 +220,6 @@ fn fixed(sql: SqlText<'_>) -> Option<&str> {
     match sql {
         SqlText::Fixed(sql) => Some(sql),
         SqlText::Runtime => None,
-    }
-}
-
-/// How a statement ended, as the `outcome` field spells it.
-const fn outcome(end: StatementEnd) -> &'static str {
-    match end {
-        StatementEnd::Succeeded => "succeeded",
-        StatementEnd::Failed(_) => "failed",
-        StatementEnd::Cancelled => "cancelled",
     }
 }
 

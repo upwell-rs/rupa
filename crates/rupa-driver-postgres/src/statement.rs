@@ -9,13 +9,20 @@ use rupa_core::DialectId;
 use rupa_core::error::ResultError;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
-use rupa_core::observe::{Report, SqlText, StatementInfo};
+use rupa_core::observe::{Report, SqlText, StatementInfo, now};
 use rupa_core::prepared::Bound;
 use rupa_core::query::Expect;
 use rupa_driver_tokio_postgres::shared::{Param, ParamRef, PgRows, lock_timed_out};
-use rupa_sql::Keep;
+use rupa_sql::{CachedSql, Keep};
 
 use crate::{PgError, PgExecutor};
+
+/// What is reported about `statement`, sent as `rendered`.
+pub(crate) fn info<'a>(statement: &Statement, rendered: &'a CachedSql) -> StatementInfo<'a> {
+    let sql = SqlText::from(rendered.reported());
+
+    StatementInfo::new(DialectId::Postgres, statement, sql)
+}
 
 impl PgExecutor {
     /// The prepared statement for `sql`, from the cache or prepared now.
@@ -42,20 +49,6 @@ impl PgExecutor {
         self.statements.insert(sql.clone(), statement.clone());
 
         Ok(statement)
-    }
-
-    /// Runs `send`, which prepares and sends `statement`, and reports it if
-    /// `report` says so. `sql` is its text, if that may be reported.
-    pub(crate) fn reporting<T>(
-        &self,
-        report: Report,
-        statement: &Statement,
-        sql: Option<&str>,
-        send: impl FnOnce() -> Result<T, PgError>,
-    ) -> Result<T, PgError> {
-        let info = StatementInfo::new(DialectId::Postgres, statement, SqlText::from(sql));
-
-        report.now(info, self.slow, send)
     }
 
     /// Prepares `sql`, the rendering of `statement`, runs it with `params` on
@@ -119,7 +112,7 @@ impl PgExecutor {
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let sql = (&rendered.sql, rendered.keep);
 
-        self.reporting(report, statement, rendered.reported(), || {
+        report.now(info(statement, &rendered), self.slow, || {
             self.send(client, statement, sql, &params, expect)
         })
     }
@@ -140,12 +133,14 @@ impl PgExecutor {
             .map(ParamRef)
             .collect();
         let statement = bound.statement();
+        let sql_text = SqlText::from(rendered.reported());
+        let info = StatementInfo::new(DialectId::Postgres, statement, sql_text);
         let sql = (rendered.sql(), Keep::Cached);
         let mut client = self.lock()?;
 
         self.clean_on(&mut client)?;
 
-        self.reporting(Report::Observed, statement, rendered.reported(), || {
+        now(info, self.slow, || {
             self.send(&mut client, statement, sql, &params, expect)
         })
     }

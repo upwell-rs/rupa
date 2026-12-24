@@ -7,7 +7,7 @@ use std::sync::MutexGuard;
 
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
-use rupa_core::observe::SqlText;
+use rupa_core::observe::{Fetches, now};
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
 use rupa_core::sync::{Portal, begin_snapshot, within_snapshot};
@@ -17,6 +17,7 @@ use rusqlite::fallible_streaming_iterator::FallibleStreamingIterator;
 use rusqlite::{Connection, Rows};
 use self_cell::{MutBorrow, self_cell};
 
+use crate::executor::info;
 use crate::statement::{Source, prepare, run_rendered};
 use crate::value::{Param, from_sql};
 use crate::{SqliteError, SqliteExecutor, SqliteTx};
@@ -77,6 +78,7 @@ self_cell!(
 pub struct SqliteCursor<'c> {
     exec: &'c SqliteExecutor,
     held: Held<'c>,
+    fetches: Fetches,
     /// Whether the statement stands on its first row, not lent yet.
     unread: bool,
     _reading: Reading<'c>,
@@ -93,7 +95,11 @@ impl RowCursor for SqliteCursor<'_> {
             });
 
             if let Err(e) = advanced {
-                return Some(Err(e.into()));
+                let error = SqliteError::from(e);
+
+                within_snapshot(self.snapshot.as_ref(), || self.fetches.failed(&error));
+
+                return Some(Err(error));
             }
         }
 
@@ -111,10 +117,10 @@ impl RowCursor for SqliteCursor<'_> {
             .map_err(SqliteError::from)
             .and_then(|rendered| {
                 self.held.with_dependent(|_, running| {
-                    let sql = SqlText::from(rendered.reported());
+                    let info = info(statement, rendered.reported());
 
                     within_snapshot(self.snapshot.as_ref(), || {
-                        self.exec.observed(statement, sql, || {
+                        now(info, self.exec.slow, || {
                             run_rendered(running.conn, &rendered, expect)
                         })
                     })
@@ -181,8 +187,8 @@ impl Portal for SqliteExecutor {
         self.clean_on(&conn)?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let sql = SqlText::from(rendered.reported());
-        let held = self.observed(&statement, sql, || {
+        let info = info(&statement, rendered.reported());
+        let held = now(info, self.slow, || {
             let held = Held::try_new(conn, |conn| {
                 let prepared = prepare(conn, &rendered.sql, rendered.keep)?;
                 let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
@@ -198,12 +204,13 @@ impl Portal for SqliteExecutor {
                 Ok::<_, rusqlite::Error>(Running { conn, rows })
             })?;
 
-            Ok(held)
+            Ok::<_, SqliteError>(held)
         })?;
 
         Ok(SqliteCursor {
             exec: self,
             held,
+            fetches: Fetches::of(info, &rendered.sql),
             unread: true,
             _reading: reading,
             snapshot: None,

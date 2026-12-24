@@ -2,7 +2,7 @@
 
 use std::marker::PhantomData;
 
-use super::StatementInfo;
+use super::Work;
 use super::event::{Event, Level};
 use super::signals::{Held, Signals};
 use crate::dialect::DialectId;
@@ -39,7 +39,7 @@ impl Signals for Silent {
         Nothing::none()
     }
 
-    fn statement_span(_info: &StatementInfo<'_>) {}
+    fn work_span(_work: &Work<'_>) {}
 
     fn transaction_span(_dialect: DialectId, _depth: u32) {}
 

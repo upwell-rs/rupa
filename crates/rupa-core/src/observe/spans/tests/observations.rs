@@ -49,16 +49,16 @@ fn a_statement_has_a_span_and_an_event_inside_it() {
 }
 
 #[test]
-fn a_statement_reported_as_unobserved_only_runs() {
+fn a_statement_reported_without_text_shows_everything_else() {
     let capture = Capture::new(Level::TRACE);
-    let slow = Slow::from(Some(Duration::ZERO));
 
     capture.during(|| {
-        for report in [Report::Unobserved, Report::Observed] {
-            let sync = report.now(info(SQL), slow, || Ok::<_, Refused>(1));
-            let asynchronous = poll(pin!(
-                report.awaited(info(SQL), slow, async { Err::<(), _>(Refused) })
-            ));
+        for report in [Report::WithoutText, Report::Observed] {
+            let sync = report.now(info(SQL), Slow::default(), || Ok::<_, Refused>(1));
+            let asynchronous =
+                poll(pin!(report.awaited(info(SQL), Slow::default(), async {
+                    Err::<(), _>(Refused)
+                })));
 
             assert!(matches!(sync, Ok(1)));
             assert!(matches!(asynchronous, Poll::Ready(Err(Refused))));
@@ -67,11 +67,22 @@ fn a_statement_reported_as_unobserved_only_runs() {
 
     let log = capture.log();
 
-    assert_eq!(
-        (log.spans.len(), log.events.len()),
-        (2, 2),
-        "the observed ones"
-    );
+    for seen in [&log.spans, &log.events] {
+        let texts: Vec<_> = seen
+            .iter()
+            .map(|seen| (seen.field("outcome"), seen.field("db.query.text")))
+            .collect();
+
+        assert_eq!(
+            texts,
+            [
+                (Some("succeeded"), None),
+                (Some("failed"), None),
+                (Some("succeeded"), Some("SELECT $1")),
+                (Some("failed"), Some("SELECT $1")),
+            ]
+        );
+    }
 }
 
 #[test]

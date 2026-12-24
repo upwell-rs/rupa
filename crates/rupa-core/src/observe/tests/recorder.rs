@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 use crate::dialect::DialectId;
-use crate::observe::StatementInfo;
+use crate::observe::Work;
 use crate::observe::event::{Event, Level};
 use crate::observe::signals::Signals;
 
@@ -67,8 +67,14 @@ impl Signals for Recorder {
         Some(open())
     }
 
-    fn statement_span(info: &StatementInfo<'_>) -> String {
-        info.operation.as_str().to_owned()
+    fn work_span(work: &Work<'_>) -> String {
+        match work {
+            Work::Statement { info, .. } => info.operation.as_str().to_owned(),
+            Work::Connection(_) => "connect".to_owned(),
+            Work::MigrationRun(run) => format!("run {}", run.command.as_str()),
+            Work::Migration(info) => format!("migration {}", info.version),
+            Work::SchemaChange(change) => change.kind().to_owned(),
+        }
     }
 
     fn transaction_span(_dialect: DialectId, depth: u32) -> String {
@@ -89,9 +95,18 @@ impl Signals for Recorder {
 
     fn write(level: Level, target: &'static str, event: &Event<'_>) {
         let elapsed = match event {
-            Event::Statement { elapsed, .. } | Event::Transaction { elapsed, .. } => elapsed,
+            Event::Statement { elapsed, .. }
+            | Event::Transaction { elapsed, .. }
+            | Event::Connection { elapsed, .. }
+            | Event::MigrationRun { elapsed, .. }
+            | Event::Migration { elapsed, .. }
+            | Event::SchemaChange { elapsed, .. } => Some(elapsed),
+            Event::FetchFailed { .. } => None,
         };
-        let text = event.to_string().replace(&format!("{elapsed:?}"), "<time>");
+        let text = match elapsed {
+            Some(elapsed) => event.to_string().replace(&format!("{elapsed:?}"), "<time>"),
+            None => event.to_string(),
+        };
 
         RECORDED.with_borrow_mut(|recorded| {
             let spans = recorded.entered.clone();

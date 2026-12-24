@@ -33,8 +33,9 @@ use std::time::Duration;
 use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
 use rupa_core::asynchronous::{Connect, OwnedTx, Pool, TxConnection};
 use rupa_core::config::{DbConfig, PoolConfig};
+use rupa_core::dialect::Dialect as _;
 use rupa_core::error::{ConnectError, DatabaseError};
-use rupa_core::observe::Slow;
+use rupa_core::observe::{Slow, Work};
 use rupa_core::pool::deadpool::{self as glue, Expiry, Retention};
 use rupa_core::pool::{PoolStatus, Pooled};
 use sqlx::ConnectOptions as _;
@@ -138,6 +139,13 @@ impl<DB: Backend> SqlxManager<DB> {
 
     /// Opens and initializes one connection.
     pub async fn connect(&self) -> Result<SqlxExecutor<DB>, SqlxError> {
+        Work::Connection(DB::Dialect::default().id())
+            .awaited(self.open())
+            .await
+    }
+
+    /// [`connect`](Self::connect), unreported.
+    async fn open(&self) -> Result<SqlxExecutor<DB>, SqlxError> {
         let connect = self.options.connect();
         let conn = match self.connect_timeout {
             None => connect.await?,
@@ -153,7 +161,7 @@ impl<DB: Backend> SqlxManager<DB> {
         conn.slow = self.slow;
 
         for statement in self.init.iter() {
-            conn.script(statement).await?;
+            conn.run_script(statement).await?;
         }
 
         Ok(conn)

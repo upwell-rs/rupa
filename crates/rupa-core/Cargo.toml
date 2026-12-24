@@ -22,9 +22,9 @@ enumset = ["dep:enumset"]
 # Unstable until aquifer itself is stable: it follows aquifer's pre-releases,
 # so any rupa release may move to an incompatible aquifer version.
 aquifer = ["dep:aquifer"]
-# Spans for statements and transactions, and events for slow or failed
-# statements, through `tracing`. Off by default: without it, nothing is read
-# or allocated for observation.
+# Spans and events for statements, transactions, connections and migrations
+# through `tracing`, with failures and slow statements as warnings. Off
+# by default: without it, nothing is read or allocated for observation.
 tracing = ["dep:tracing"]
 # Sync executors, transactions and pools: the `sync` module.
 sync = ["dep:self_cell"]

@@ -24,15 +24,14 @@ use std::time::Duration;
 #[cfg(test)]
 mod tests;
 
-use rupa_core::Sqlite;
 use rupa_core::config::{DbConfig, PoolConfig, SqliteOptions};
 pub use rupa_core::config::{JournalMode, OpenMode, SqliteTarget, SqliteUrlError};
 use rupa_core::error::{ConnectError, DatabaseError};
-use rupa_core::observe::Slow;
+use rupa_core::observe::{Slow, Work};
 use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::sync::{Connect, OwnedTx, TxConnection};
-
+use rupa_core::{DialectId, Sqlite};
 use rusqlite::OpenFlags;
 
 use crate::{SqliteError, SqliteExecutor};
@@ -173,14 +172,17 @@ impl r2d2::ManageConnection for SqliteManager {
     type Error = SqliteError;
 
     fn connect(&self) -> Result<SqliteExecutor, SqliteError> {
-        let mut conn = SqliteExecutor::wrap(self.open()?)?;
-        if let Some(size) = self.statement_cache_size {
-            conn.set_statement_cache_size(size);
-        }
+        Work::Connection(DialectId::Sqlite).now(|| {
+            let mut conn = SqliteExecutor::wrap(self.open()?)?;
 
-        conn.slow = self.slow;
+            if let Some(size) = self.statement_cache_size {
+                conn.set_statement_cache_size(size);
+            }
 
-        Ok(conn)
+            conn.slow = self.slow;
+
+            Ok(conn)
+        })
     }
 
     /// A local file can't drop the connection; just settle any debt.

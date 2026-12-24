@@ -20,7 +20,7 @@ impl Slow {
     }
 
     /// Whether a statement that ran for `elapsed` is slow.
-    pub(super) fn includes(self, elapsed: Duration) -> bool {
+    pub(in crate::observe) fn includes(self, elapsed: Duration) -> bool {
         self.0.is_some_and(|threshold| elapsed >= threshold)
     }
 }

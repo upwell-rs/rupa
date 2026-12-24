@@ -21,11 +21,13 @@ use crate::row::{AsyncRowCursor, Row};
 use crate::tx::{PendingRollback, TxOptions, TxSlot};
 
 /// A connection that records each statement it sends and, while `held`,
-/// leaves transaction-control statements unanswered. It defers and sends
+/// leaves transaction-control statements unanswered; it can refuse them too.
+/// It defers and sends
 /// owed rollbacks, and refuses use once poisoned, as async drivers do.
 #[derive(Debug)]
 pub(crate) struct HeldConn {
     held: AtomicBool,
+    refusing: AtomicBool,
     sent: Mutex<Vec<TxStatement>>,
     pending: PendingRollback,
     locks: LockState,
@@ -36,11 +38,18 @@ impl HeldConn {
     pub(crate) fn new() -> Self {
         Self {
             held: AtomicBool::new(false),
+            refusing: AtomicBool::new(false),
             sent: Mutex::default(),
             pending: PendingRollback::default(),
             locks: LockState::new(DialectId::Postgres),
             slot: TxSlot::default(),
         }
+    }
+
+    /// Refuses transaction-control statements from now on.
+    #[cfg(feature = "tracing")]
+    pub(crate) fn refuse(&self) {
+        self.refusing.store(true, Ordering::Relaxed);
     }
 
     /// Leaves transaction-control statements unanswered while `held`.
@@ -86,6 +95,10 @@ impl Future for Control<'_> {
     type Output = Result<(), Fake>;
 
     fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if self.conn.refusing.load(Ordering::Relaxed) {
+            return Poll::Ready(Err(Fake::Refused));
+        }
+
         if !self.sent {
             self.sent = true;
 

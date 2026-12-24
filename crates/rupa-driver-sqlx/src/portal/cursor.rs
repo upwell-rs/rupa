@@ -104,7 +104,7 @@ impl<DB: Backend> SqlxCursor<'_, DB> {
         let answer = ready!(polled);
 
         self.control = None;
-        snapshot.answered(answer.is_ok());
+        snapshot.answered(&answer);
 
         Poll::Ready(answer)
     }

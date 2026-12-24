@@ -7,7 +7,7 @@ use postgres::types::ToSql;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
-use rupa_core::observe::{Report, Slow};
+use rupa_core::observe::{Report, Slow, now};
 use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
@@ -16,6 +16,7 @@ use rupa_core::{DialectId, DynPortal, Postgres};
 use rupa_driver_tokio_postgres::shared::Param;
 use rupa_sql::cursor::CursorIds;
 
+use crate::statement::info;
 use crate::{PgError, StatementCache};
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Rolled back when dropped
@@ -146,14 +147,16 @@ impl PgExecutor {
         client: &mut postgres::Client,
         release: &Statement,
     ) -> Result<(), PgError> {
-        let rendered = rupa_sql::render(release, &self.dialect)?;
+        let rendered = rupa_sql::render_cached(release, &self.dialect)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let refs: Vec<&(dyn ToSql + Sync)> =
             params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
 
-        client.query(&rendered.sql, &refs)?;
+        now(info(release, &rendered), self.slow, || {
+            client.query(&*rendered.sql, &refs)?;
 
-        Ok(())
+            Ok(())
+        })
     }
 }
 

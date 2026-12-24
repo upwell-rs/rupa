@@ -9,7 +9,7 @@ use crate::error::TxError;
 use crate::exec::{Engine, Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
-use crate::observe::TransactionGuard;
+use crate::observe::{TransactionGuard, TransactionStep};
 use crate::portal::tx::Guarded;
 use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
@@ -154,11 +154,15 @@ where
     fn open(conn: C, depth: u32, options: TxOptions) -> Result<Self, TxErr<C>> {
         let statement = open_statement(depth, options)?;
         let claim = conn.slot().claim(depth)?;
+        let mut guard = TransactionGuard::open(conn.dialect().id(), depth);
 
-        conn.control(statement)?;
+        if let Err(e) = conn.control(statement) {
+            guard.failed(TransactionStep::Begin, &e);
+
+            return Err(e);
+        }
+
         claim.keep();
-
-        let guard = TransactionGuard::open(conn.dialect().id(), depth);
 
         Ok(Self {
             on: Guarded { conn, guard },
@@ -186,7 +190,12 @@ where
     fn finish(&mut self, finish: Finish) -> Result<(), TxErr<C>> {
         let statement = finish_statement(finish, self.depth);
 
-        self.on.guard.within(|| self.on.conn.control(statement))?;
+        if let Err(e) = self.on.guard.within(|| self.on.conn.control(statement)) {
+            self.on.guard.failed(finish.into(), &e);
+
+            return Err(e);
+        }
+
         self.done = true;
 
         Ok(())

@@ -78,6 +78,8 @@ mod tests;
 use crate::error::TxError;
 use crate::ir::TxStatement;
 pub use crate::ir::{IsolationLevel, TxAccess, TxOptions};
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::observe::TransactionStep;
 
 #[cfg(feature = "async")]
 pub(crate) use asynchronous::InFlight;
@@ -100,6 +102,16 @@ pub(crate) enum Finish {
     Commit,
     /// `ROLLBACK`, or rolling back to the savepoint.
     Rollback,
+}
+
+#[cfg(any(feature = "sync", feature = "async"))]
+impl From<Finish> for TransactionStep {
+    fn from(finish: Finish) -> Self {
+        match finish {
+            Finish::Commit => Self::Commit,
+            Finish::Rollback => Self::Rollback,
+        }
+    }
 }
 
 /// The statement that ends a transaction (`depth == 0`) or savepoint as

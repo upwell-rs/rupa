@@ -112,6 +112,6 @@ impl PgExecutor {
 
         self.migration.user_statement(&rendered.sql)?;
 
-        self.dispatch(statement, expect, Report::Unobserved)
+        self.dispatch(statement, expect, Report::WithoutText)
     }
 }

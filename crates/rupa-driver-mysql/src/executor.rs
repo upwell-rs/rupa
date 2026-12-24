@@ -6,7 +6,7 @@ use std::time::Duration;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
-use rupa_core::observe::{Report, Slow, SqlText, StatementInfo};
+use rupa_core::observe::{Report, Slow, SqlText, StatementInfo, Work};
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
@@ -63,7 +63,8 @@ impl MySqlExecutor {
 
     /// Connects with `opts` plus the settings RUPA relies on.
     pub fn connect(opts: impl Into<mysql::Opts>) -> Result<Self, MySqlError> {
-        Ok(Self::new(mysql::Conn::new(found_rows(opts))?))
+        Work::Connection(DialectId::MySql)
+            .now(|| Ok(Self::new(mysql::Conn::new(found_rows(opts))?)))
     }
 
     /// Reports statements that run for `threshold` or longer as slow. For a
@@ -102,7 +103,12 @@ impl MySqlExecutor {
     /// before a closing quote, since the session's `NO_BACKSLASH_ESCAPES`
     /// decides where that string ends (double the quote instead).
     pub fn script(&self, sql: &str) -> Result<(), MySqlError> {
-        script(&mut *self.lock()?, sql)
+        let work = Work::Statement {
+            info: StatementInfo::script(DialectId::MySql),
+            slow: self.slow,
+        };
+
+        work.now(|| script(&mut *self.lock()?, sql))
     }
 
     /// The busy gate statements and streams share. Not part of the stable
@@ -119,22 +125,15 @@ impl MySqlExecutor {
         self.slow
     }
 
-    /// Runs `run`, which prepares and sends `statement` as `rendered`, and
-    /// reports it if `report` says so.
-    pub(crate) fn reporting<T>(
+    /// What is reported about `statement`, sent as `rendered`.
+    pub(crate) fn info<'a>(
         &self,
-        report: Report,
         statement: &Statement,
-        rendered: &CachedSql,
-        run: impl FnOnce() -> Result<T, MySqlError>,
-    ) -> Result<T, MySqlError> {
-        let info = StatementInfo::new(
-            DialectId::MySql,
-            statement,
-            SqlText::from(rendered.reported()),
-        );
+        rendered: &'a CachedSql,
+    ) -> StatementInfo<'a> {
+        let sql = SqlText::from(rendered.reported());
 
-        report.now(info, self.slow, run)
+        StatementInfo::new(DialectId::MySql, statement, sql)
     }
 
     /// The connection, for one statement; `Err(TxError::Busy)` while a
@@ -165,7 +164,7 @@ impl MySqlExecutor {
     pub(crate) fn clean_on(&self, conn: &mut mysql::Conn) -> Result<(), MySqlError> {
         self.rollback_owed(conn)?;
         self.locks.flush(|release| {
-            self.run_on(conn, release, Expect::Exists, Report::Unobserved)
+            self.run_on(conn, release, Expect::Exists, Report::Observed)
                 .map(drop)
         })
     }
@@ -231,7 +230,7 @@ impl MySqlExecutor {
             })
         };
 
-        self.reporting(report, statement, &rendered, send)
+        report.now(self.info(statement, &rendered), self.slow, send)
     }
 }
 
@@ -292,7 +291,7 @@ impl TxConnection for MySqlExecutor {
         script(&mut conn, &sql)?;
         self.locks.after_control(&statement);
         self.locks.flush_after_control(|release| {
-            self.run_on(&mut conn, release, Expect::Exists, Report::Unobserved)
+            self.run_on(&mut conn, release, Expect::Exists, Report::Observed)
                 .map(drop)
         });
 

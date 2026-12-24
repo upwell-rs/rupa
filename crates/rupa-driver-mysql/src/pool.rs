@@ -10,13 +10,13 @@
 use std::fmt;
 use std::time::Duration;
 
-use rupa_core::MySql;
 use rupa_core::config::{DbConfig, MySqlOptions, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
-use rupa_core::observe::Slow;
+use rupa_core::observe::{Slow, Work};
 use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::sync::{Connect, OwnedTx, TxConnection};
+use rupa_core::{DialectId, MySql};
 
 use crate::{MySqlError, MySqlExecutor, found_rows};
 
@@ -86,11 +86,13 @@ impl r2d2::ManageConnection for MySqlManager {
     type Error = MySqlError;
 
     fn connect(&self) -> Result<MySqlExecutor, MySqlError> {
-        let mut executor = MySqlExecutor::new(mysql::Conn::new(self.opts.clone())?);
+        Work::Connection(DialectId::MySql).now(|| {
+            let mut executor = MySqlExecutor::new(mysql::Conn::new(self.opts.clone())?);
 
-        executor.slow = self.slow;
+            executor.slow = self.slow;
 
-        Ok(executor)
+            Ok(executor)
+        })
     }
 
     fn is_valid(&self, conn: &mut MySqlExecutor) -> Result<(), MySqlError> {

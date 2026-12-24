@@ -2,18 +2,20 @@
 //! end.
 
 use crate::dialect::DialectId;
-use crate::observe::event::{Event, TransactionEnd};
+use crate::observe::Failure;
+use crate::observe::event::{Event, TransactionEnd, TransactionStep};
 use crate::observe::running::Running;
 use crate::observe::signals::{Active, Held, Signals};
 
 /// An open transaction or savepoint being observed. Dropped without being
-/// marked [`committed`](Self::committed) or
-/// [`rolled_back`](Self::rolled_back), it is reported as dropped.
+/// marked [`committed`](Self::committed),
+/// [`rolled_back`](Self::rolled_back) or [`failed`](Self::failed), it is
+/// reported as dropped.
 #[must_use = "a guard dropped at once reports the transaction as dropped"]
 pub struct TransactionGuard(pub(super) Observation<Active>);
 
 impl TransactionGuard {
-    /// Observes a transaction (`depth == 0`) or savepoint that just opened. A
+    /// Observes a transaction (`depth == 0`) or savepoint about to open. A
     /// savepoint opened [`within`](Self::within) another guard belongs to it.
     pub fn open(dialect: DialectId, depth: u32) -> Self {
         Self(Observation::open(dialect, depth))
@@ -51,6 +53,15 @@ impl TransactionGuard {
     /// Reports that the transaction or savepoint was rolled back.
     pub fn rolled_back(&mut self) {
         self.0.finish(TransactionEnd::RolledBack);
+    }
+
+    /// Reports that `step` of the transaction failed with `error`. How the
+    /// connection gets rid of the transaction afterwards is not reported.
+    pub fn failed<E: Failure>(&mut self, step: TransactionStep, error: &E) {
+        self.0.finish(TransactionEnd::Failed {
+            step,
+            kind: error.failure_kind(),
+        });
     }
 }
 

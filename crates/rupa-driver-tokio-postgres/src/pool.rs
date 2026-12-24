@@ -29,14 +29,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
-use rupa_core::Postgres;
 use rupa_core::asynchronous::{Connect, OwnedTx, Pool, TxConnection};
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
 use rupa_core::exec::BoxFuture;
-use rupa_core::observe::Slow;
+use rupa_core::observe::{Slow, Work};
 use rupa_core::pool::deadpool::{self as glue, Expiry};
 use rupa_core::pool::{PoolStatus, Pooled};
+use rupa_core::{DialectId, Postgres};
 use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 use tokio_postgres::{NoTls, Socket};
 
@@ -156,8 +156,13 @@ impl managed::Manager for PgManager {
     type Error = PgError;
 
     async fn create(&self) -> Result<PgExecutor, PgError> {
-        let client = (self.connect)(self.config.clone()).await?;
-        Ok(self.wrap(PgExecutor::new(client)))
+        Work::Connection(DialectId::Postgres)
+            .awaited(async {
+                let client = (self.connect)(self.config.clone()).await?;
+
+                Ok(self.wrap(PgExecutor::new(client)))
+            })
+            .await
     }
 
     async fn recycle(&self, conn: &mut PgExecutor, metrics: &Metrics) -> RecycleResult<PgError> {

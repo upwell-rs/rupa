@@ -1,13 +1,28 @@
-//! [`Report`]: whether a driver's statement is reported.
+//! [`Report`]: how much of a driver's statement is reported.
 
-/// Whether a statement is reported. Its `now` (sync) and `awaited` (async)
-/// observe the call that sends the statement, or only run it.
+use super::info::{SqlText, StatementInfo};
+
+/// How much of a statement is reported. Its `now` (sync) and `awaited`
+/// (async) observe the call that sends the statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Report {
-    /// A statement of the application.
+    /// Everything that may be reported.
     Observed,
-    /// A statement rupa sends on its own account, such as a migration's or
-    /// an owed lock release, which is not reported.
-    Unobserved,
+    /// Everything but its text: a statement of a migration.
+    WithoutText,
+}
+
+impl Report {
+    /// What is reported about the statement `info` describes.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(super) const fn of(self, info: StatementInfo<'_>) -> StatementInfo<'_> {
+        match self {
+            Self::Observed => info,
+            Self::WithoutText => StatementInfo {
+                sql: SqlText::Runtime,
+                ..info
+            },
+        }
+    }
 }

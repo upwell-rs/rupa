@@ -20,8 +20,8 @@ use crate::sync::{
 };
 use crate::tx::TxOptions;
 use crate::tx::test_support::asynchronous::{HeldConn, now};
-use crate::tx::test_support::probe;
 use crate::tx::test_support::sync::Conn;
+use crate::tx::test_support::{Fake, probe};
 
 /// Checks that `log` holds one transaction which ended as `outcome`, with
 /// every one of `statements` in it.
@@ -181,7 +181,7 @@ fn snapshot(conn: &HeldConn) -> Snapshot<'_, HeldConn> {
         .expect("no transaction is open");
     let begin = snapshot.begin();
 
-    snapshot.answered(now(conn.control(begin)).is_ok());
+    snapshot.answered(&now(conn.control(begin)));
 
     asynchronous::within_snapshot(Some(&snapshot), || {
         now(conn.execute(&probe(), Expect::Affected))
@@ -200,9 +200,7 @@ fn an_async_snapshot_is_committed_once_its_commit_succeeded() {
         let mut snapshot = snapshot(&conn);
 
         snapshot.commit();
-        snapshot.answered(false);
-        snapshot.commit();
-        snapshot.answered(true);
+        snapshot.answered(&Ok(()));
     });
 
     assert_inside(&capture.log(), "committed", 1);
@@ -223,20 +221,30 @@ fn an_async_snapshot_is_dropped_unless_its_commit_succeeded() {
 }
 
 #[test]
-fn an_async_snapshot_that_never_opened_is_not_reported() {
-    let capture = Capture::new(Level::DEBUG);
+fn an_async_snapshot_reports_a_refused_begin_and_commit() {
     let conn = HeldConn::new();
+    let (opening, ending) = (Capture::new(Level::DEBUG), Capture::new(Level::DEBUG));
+    let refused = Err::<(), _>(Fake::Refused);
 
-    capture.during(|| {
+    opening.during(|| {
         let mut snapshot = Snapshot::claim(&conn)
             .expect("the slot is free")
             .expect("no transaction is open");
 
         snapshot.begin();
-        snapshot.answered(false);
+        snapshot.answered(&refused);
+    });
+    ending.during(|| {
+        let mut snapshot = snapshot(&conn);
+
+        snapshot.commit();
+        snapshot.answered(&refused);
     });
 
-    assert!(capture.log().spans.is_empty());
+    assert_inside(&opening.log(), "failed", 0);
+    assert_inside(&ending.log(), "failed", 1);
+    assert_eq!(opening.log().events[0].field("failed_step"), Some("begin"));
+    assert_eq!(ending.log().events[1].field("failed_step"), Some("commit"));
 }
 
 #[test]

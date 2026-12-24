@@ -14,7 +14,7 @@ use rupa_core::DialectId;
 use rupa_core::asynchronous::{Portal, Snapshot, within_snapshot};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
-use rupa_core::observe::SqlText;
+use rupa_core::observe::{Fetches, SqlText};
 use rupa_core::query::Expect;
 use rupa_core::row::AsyncRowCursor;
 use rupa_core::tx::Reading;
@@ -100,7 +100,7 @@ impl PgCursor<'_> {
         let answer = ready!(polled);
 
         self.control = None;
-        snapshot.answered(answer.is_ok());
+        snapshot.answered(&answer);
 
         Poll::Ready(answer)
     }
@@ -254,6 +254,9 @@ impl PgExecutor {
             .await
             .inspect_err(|_| self.statements.evict(&rendered.sql))?;
 
+        let mut fetches = Fetches::of(info, &rendered.sql);
+        let rows = rows.inspect_err(move |e| fetches.failed(e));
+
         Ok(stream::iter(first.map(Ok)).chain(rows))
     }
 
@@ -306,7 +309,9 @@ impl PgExecutor {
             .await
             .inspect_err(|_| self.statements.evict(&rendered.sql))?;
 
-        Ok(stream::try_unfold(batches, Batches::step))
+        let mut fetches = Fetches::of(info, &rendered.sql);
+
+        Ok(stream::try_unfold(batches, Batches::step).inspect_err(move |e| fetches.failed(e)))
     }
 
     /// The next batch of a declared cursor. A failure aborted the

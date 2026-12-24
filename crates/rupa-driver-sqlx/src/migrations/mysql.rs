@@ -41,7 +41,7 @@ impl Engine<sqlx::MySql> for State {
         executor.migration.user_statement(&rendered.sql)?;
 
         executor
-            .dispatch(statement, expect, Report::Unobserved)
+            .dispatch(statement, expect, Report::WithoutText)
             .await
     }
 }

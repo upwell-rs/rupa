@@ -169,3 +169,83 @@ fn a_cancelled_async_commit_is_reported_as_dropped() {
     assert_eq!(events(&log), [(Some(0), Some("dropped"))]);
     assert!(log.entered.is_empty());
 }
+
+/// What a refused `BEGIN`, a refused `COMMIT` and a dropped transaction whose
+/// rollback is refused look like.
+fn assert_failed(log: &Log, steps: &[&str]) {
+    let seen: Vec<_> = log
+        .events
+        .iter()
+        .map(|event| (event.level, event.field("failed_step")))
+        .collect();
+    let expected: Vec<_> = steps
+        .iter()
+        .map(|&step| (Level::WARN, Some(step)))
+        .collect();
+
+    assert_eq!(seen, expected);
+
+    for transaction in log.spans.iter().chain(&log.events) {
+        assert_eq!(transaction.field("outcome"), Some("failed"));
+        assert_eq!(transaction.field("error.type"), Some("Other"));
+    }
+
+    assert!(log.entered.is_empty());
+}
+
+#[test]
+fn refused_steps_of_a_sync_transaction_are_warnings() {
+    let capture = Capture::new(Level::DEBUG);
+    let (beginning, committing, dropped) = (Conn::default(), Conn::default(), Conn::default());
+
+    beginning.refuse();
+    capture.during(|| {
+        let commits = committing.begin().expect("begun");
+        let drops = dropped.begin().expect("begun");
+
+        committing.refuse();
+        dropped.refuse();
+
+        assert!(beginning.begin().is_err());
+        assert!(commits.commit().is_err());
+        drop(drops);
+    });
+
+    assert_failed(&capture.log(), &["begin", "commit", "rollback"]);
+}
+
+#[test]
+fn refused_steps_of_an_async_transaction_are_warnings() {
+    let capture = Capture::new(Level::DEBUG);
+    let conns = [HeldConn::new(), HeldConn::new(), HeldConn::new()];
+    let [beginning, committing, rolling_back] = &conns;
+
+    beginning.refuse();
+    capture.during(|| {
+        let commits = now(committing.begin()).expect("begun");
+        let rolls_back = now(rolling_back.begin()).expect("begun");
+
+        committing.refuse();
+        rolling_back.refuse();
+
+        assert!(now(beginning.begin()).is_err());
+        assert!(now(commits.commit()).is_err());
+        assert!(now(rolls_back.rollback()).is_err());
+    });
+
+    assert_failed(&capture.log(), &["begin", "commit", "rollback"]);
+}
+
+#[test]
+fn a_cancelled_async_begin_is_reported_as_dropped() {
+    let capture = Capture::new(Level::DEBUG);
+    let conn = HeldConn::new();
+
+    conn.hold(true);
+    capture.during(|| assert!(poll_once_and_drop(conn.begin()), "BEGIN is in flight"));
+
+    let log = capture.log();
+
+    assert_eq!(events(&log), [(Some(0), Some("dropped"))]);
+    assert!(log.entered.is_empty());
+}

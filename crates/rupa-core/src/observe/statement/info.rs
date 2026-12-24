@@ -1,7 +1,7 @@
 //! [`StatementInfo`]: what is reported about a statement.
 
 use crate::dialect::DialectId;
-use crate::ir::Statement;
+use crate::ir::{AggregateArg, AggregateFn, ExprNode, Select, Statement};
 
 /// What is reported about a statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,11 +17,21 @@ pub struct StatementInfo<'a> {
 
 impl<'a> StatementInfo<'a> {
     /// Describes `statement`, sent as `sql`.
+    #[inline]
     pub fn new(dialect: DialectId, statement: &Statement, sql: SqlText<'a>) -> Self {
         Self {
             dialect,
             operation: Operation::of(statement),
             sql,
+        }
+    }
+
+    /// Describes a script of hand-written SQL, whose text is not reported.
+    pub const fn script(dialect: DialectId) -> StatementInfo<'static> {
+        StatementInfo {
+            dialect,
+            operation: Operation::Raw,
+            sql: SqlText::Runtime,
         }
     }
 }
@@ -30,9 +40,12 @@ impl<'a> StatementInfo<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Operation {
-    /// `SELECT`, which includes counting, `EXISTS` and applying a security
-    /// context.
+    /// `SELECT` of rows.
     Select,
+    /// `SELECT EXISTS`.
+    Exists,
+    /// `SELECT COUNT`.
+    Count,
     /// `INSERT`.
     Insert,
     /// `UPDATE`.
@@ -43,21 +56,25 @@ pub enum Operation {
     Raw,
     /// Taking or releasing an advisory lock.
     Lock,
+    /// Applying a security context to a transaction.
+    Security,
 }
 
 impl Operation {
     /// What `statement` does.
-    pub const fn of(statement: &Statement) -> Self {
+    #[inline]
+    pub fn of(statement: &Statement) -> Self {
         match statement {
-            Statement::Select(_)
-            | Statement::Exists(_)
-            | Statement::Count(_)
-            | Statement::ApplySecurity(_) => Self::Select,
+            Statement::Select(select) if counts_rows(select) => Self::Count,
+            Statement::Select(_) => Self::Select,
+            Statement::Exists(_) => Self::Exists,
+            Statement::Count(_) => Self::Count,
             Statement::Insert(_) => Self::Insert,
             Statement::Update(_) => Self::Update,
             Statement::Delete(_) => Self::Delete,
             Statement::Raw(_) => Self::Raw,
             Statement::Lock(_) => Self::Lock,
+            Statement::ApplySecurity(_) => Self::Security,
         }
     }
 
@@ -65,12 +82,30 @@ impl Operation {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Select => "select",
+            Self::Exists => "exists",
+            Self::Count => "count",
             Self::Insert => "insert",
             Self::Update => "update",
             Self::Delete => "delete",
             Self::Raw => "raw",
             Self::Lock => "lock",
+            Self::Security => "security",
         }
+    }
+}
+
+/// Whether `select` yields the number of its rows and nothing else, as
+/// `count()` builds it: only a grouped one is a [`Statement::Count`].
+#[inline]
+fn counts_rows(select: &Select) -> bool {
+    match &select.projection[..] {
+        [ExprNode::Aggregate(aggregate)] => {
+            aggregate.function == AggregateFn::Count
+                && matches!(aggregate.arg, AggregateArg::Rows)
+                && aggregate.window.is_none()
+                && select.group_by.is_empty()
+        }
+        _ => false,
     }
 }
 

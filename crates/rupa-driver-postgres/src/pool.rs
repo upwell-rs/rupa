@@ -16,13 +16,13 @@ use std::time::Duration;
 
 use postgres::tls::{MakeTlsConnect, TlsConnect};
 use postgres::{NoTls, Socket};
-use rupa_core::Postgres;
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
-use rupa_core::observe::Slow;
+use rupa_core::observe::{Slow, Work};
 use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::sync::{Connect, OwnedTx, TxConnection};
+use rupa_core::{DialectId, Postgres};
 
 use crate::{PgError, PgExecutor};
 
@@ -111,7 +111,8 @@ impl r2d2::ManageConnection for PgManager {
     type Error = PgError;
 
     fn connect(&self) -> Result<PgExecutor, PgError> {
-        Ok(self.wrap(PgExecutor::new((self.connect)(&self.config)?)))
+        Work::Connection(DialectId::Postgres)
+            .now(|| Ok(self.wrap(PgExecutor::new((self.connect)(&self.config)?))))
     }
 
     fn is_valid(&self, conn: &mut PgExecutor) -> Result<(), PgError> {

@@ -9,7 +9,7 @@ use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
-use rupa_core::observe::{Report, Slow};
+use rupa_core::observe::{Report, Slow, SqlText};
 use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Gate, PendingRollback, TxOptions, TxSlot};
@@ -17,6 +17,7 @@ use rupa_core::{DialectId, DynPortal, Postgres};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 
 use crate::shared::{Param, PgError, StatementCache};
+use crate::statement::info;
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Dropped while open, it
 /// leaves the rollback to the executor (see the crate docs).
@@ -192,14 +193,19 @@ impl PgExecutor {
 
     /// Sends an owed lock release; its answer is irrelevant.
     async fn release(&self, statement: &Statement) -> Result<(), PgError> {
-        let rendered = rupa_sql::render(statement, &self.dialect)?;
+        let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let refs: Vec<&(dyn ToSql + Sync)> =
             params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
 
-        self.client.query(&rendered.sql, &refs).await?;
+        let info = info(statement, SqlText::from(rendered.reported()));
 
-        Ok(())
+        self.observed(info, async {
+            self.client.query(&*rendered.sql, &refs).await?;
+
+            Ok(())
+        })
+        .await
     }
 }
 

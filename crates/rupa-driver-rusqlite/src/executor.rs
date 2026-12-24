@@ -10,12 +10,12 @@ use rupa_core::error::ResultError;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
-use rupa_core::observe::{Slow, SqlText, StatementInfo, now};
+use rupa_core::observe::{Report, Slow, SqlText, StatementInfo, Work, now};
 use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
-use rupa_sql::{CachedSql, Keep};
+use rupa_sql::Keep;
 
 use crate::statement::{run, run_rendered};
 use crate::value::ParamRef;
@@ -119,12 +119,13 @@ impl SqliteExecutor {
 
     /// Opens a private in-memory database.
     pub fn open_in_memory() -> Result<Self, SqliteError> {
-        Self::new(rusqlite::Connection::open_in_memory()?)
+        Work::Connection(DialectId::Sqlite)
+            .now(|| Self::new(rusqlite::Connection::open_in_memory()?))
     }
 
     /// Opens (or creates) the database file at `path`.
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, SqliteError> {
-        Self::new(rusqlite::Connection::open(path)?)
+        Work::Connection(DialectId::Sqlite).now(|| Self::new(rusqlite::Connection::open(path)?))
     }
 
     /// The underlying connection. Statements sent through it directly bypass
@@ -180,34 +181,22 @@ impl SqliteExecutor {
         Ok(conn)
     }
 
-    /// Runs `send`, which prepares and runs `statement` as `sql`, and reports
-    /// it.
-    pub(crate) fn observed<T>(
-        &self,
-        statement: &Statement,
-        sql: SqlText<'_>,
-        send: impl FnOnce() -> Result<T, SqliteError>,
-    ) -> Result<T, SqliteError> {
-        now(
-            StatementInfo::new(DialectId::Sqlite, statement, sql),
-            self.slow,
-            send,
-        )
-    }
-
-    /// Renders `statement` and hands it to `send` with the ready connection.
+    /// Runs `statement`, and reports it if `report` says so.
     ///
     /// Rendered SQL is cached by statement shape, prepared statements by
     /// SQL text: a repeated query skips both rendering and parsing.
     pub(crate) fn dispatch(
         &self,
         statement: &Statement,
-        send: impl FnOnce(&rusqlite::Connection, &CachedSql) -> Result<Outcome, SqliteError>,
+        expect: Expect,
+        report: Report,
     ) -> Result<Outcome, SqliteError> {
         let conn = self.ready()?;
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
 
-        send(&conn, &rendered)
+        report.now(info(statement, rendered.reported()), self.slow, || {
+            run_rendered(&conn, &rendered, expect)
+        })
     }
 
     /// A statement built once, rendered once and prepared by its SQL text,
@@ -219,19 +208,17 @@ impl SqliteExecutor {
         let values = prepared.values(bound.values()).map_err(ResultError::from)?;
         let conn = self.ready()?;
 
-        self.observed(
-            bound.statement(),
-            SqlText::from(prepared.reported()),
-            || {
-                run(
-                    &conn,
-                    prepared.sql(),
-                    Keep::Cached,
-                    values.map(ParamRef),
-                    expect,
-                )
-            },
-        )
+        let info = info(bound.statement(), prepared.reported());
+
+        now(info, self.slow, || {
+            run(
+                &conn,
+                prepared.sql(),
+                Keep::Cached,
+                values.map(ParamRef),
+                expect,
+            )
+        })
     }
 
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.
@@ -243,6 +230,12 @@ impl SqliteExecutor {
 
         Ok(())
     }
+}
+
+/// What is reported about `statement`; `sql` is its text, if that may be
+/// reported.
+pub(crate) fn info<'a>(statement: &Statement, sql: Option<&'a str>) -> StatementInfo<'a> {
+    StatementInfo::new(DialectId::Sqlite, statement, SqlText::from(sql))
 }
 
 /// The path is left out while a statement holds the connection.
@@ -283,11 +276,7 @@ impl Executor for SqliteExecutor {
         #[cfg(feature = "migrations")]
         self.migration.outside_run()?;
 
-        self.dispatch(statement, |conn, rendered| {
-            self.observed(statement, SqlText::from(rendered.reported()), || {
-                run_rendered(conn, rendered, expect)
-            })
-        })
+        self.dispatch(statement, expect, Report::Observed)
     }
 
     fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, SqliteError> {

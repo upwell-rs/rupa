@@ -43,7 +43,7 @@ impl Engine<sqlx::Sqlite> for State {
         sqlite::asynchronous::user_begin(executor).await?;
 
         let result = executor
-            .dispatch(statement, expect, Report::Unobserved)
+            .dispatch(statement, expect, Report::WithoutText)
             .await;
         let ended = sqlite::asynchronous::user_end(executor).await;
 

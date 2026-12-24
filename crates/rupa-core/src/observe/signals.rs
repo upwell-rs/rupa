@@ -1,6 +1,6 @@
 //! [`Signals`]: who listens to observations, and [`emit`], the one way out.
 
-use super::StatementInfo;
+use super::Work;
 use super::event::{Event, Level};
 use crate::dialect::DialectId;
 
@@ -21,16 +21,16 @@ pub(super) type Active = super::spans::Spans;
 pub(super) trait Signals {
     /// Where an observation keeps its state: nowhere, when nothing listens.
     type Held<T>: Held<T>;
-    /// The span of a statement or transaction.
+    /// The span of a piece of work or a transaction.
     type Span;
 
     /// Keeps what `open` returns, or does not call it when nothing listens.
     fn hold<T>(open: impl FnOnce() -> T) -> Self::Held<T>;
 
-    /// A span for a statement that starts now, a child of the entered one.
-    fn statement_span(info: &StatementInfo<'_>) -> Self::Span;
+    /// A span for work that starts now, a child of the entered one.
+    fn work_span(work: &Work<'_>) -> Self::Span;
 
-    /// A span for a transaction or savepoint that opened, a child of the
+    /// A span for a transaction or savepoint that opens, a child of the
     /// entered one.
     fn transaction_span(dialect: DialectId, depth: u32) -> Self::Span;
 

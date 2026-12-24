@@ -12,7 +12,7 @@ use rupa_core::DialectId;
 use rupa_core::error::TxError;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
-use rupa_core::observe::Report;
+use rupa_core::observe::{Fetches, now};
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
 use rupa_core::sync::{Portal, begin_snapshot, within_snapshot};
@@ -22,6 +22,7 @@ use rupa_driver_tokio_postgres::shared::{Param, PgRow};
 use rupa_sql::cursor::{CursorId, server_batch};
 use self_cell::{MutBorrow, self_cell};
 
+use crate::statement::info;
 use crate::{PgError, PgExecutor, PgTx};
 
 self_cell!(
@@ -67,6 +68,7 @@ type Unread<'a> = Peekable<Fuse<RowIter<'a>>>;
 pub struct PgCursor<'c> {
     exec: &'c PgExecutor,
     rows: Rows<'c>,
+    fetches: Fetches,
     current: Option<PgRow>,
     _reading: Reading<'c>,
     snapshot: Option<PgTx<'c>>,
@@ -161,6 +163,11 @@ impl RowCursor for PgCursor<'_> {
             Rows::Buffered(buffered) => buffered.rows.next().map(Ok),
             Rows::Spent => None,
         };
+        let next = next.map(|row| row.map_err(PgError::from));
+
+        if let Some(Err(e)) = &next {
+            within_snapshot(self.snapshot.as_ref(), || self.fetches.failed(e));
+        }
 
         lend(&mut self.current, next)
     }
@@ -175,6 +182,7 @@ impl RowCursor for PgCursor<'_> {
         Some(within_snapshot(self.snapshot.as_ref(), || {
             self.rows
                 .client()
+                .inspect_err(|e| self.fetches.failed(e))
                 .and_then(|client| exec.beside(client, statement, expect))
         }))
     }
@@ -291,7 +299,8 @@ impl Portal for PgExecutor {
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let params = &rendered.params;
         let size = server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open());
-        let rows = self.reporting(Report::Observed, &statement, rendered.reported(), || {
+        let info = info(&statement, &rendered);
+        let rows = now(info, self.slow, || {
             let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
             let rows = match size {
                 None => self.lazy(client, &prepared, params).map(Rows::Lazy),
@@ -307,6 +316,7 @@ impl Portal for PgExecutor {
             Ok(rows) => Ok(PgCursor {
                 exec: self,
                 rows,
+                fetches: Fetches::of(info, &rendered.sql),
                 current: None,
                 _reading: reading,
                 snapshot: None,

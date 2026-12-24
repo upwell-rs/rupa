@@ -3,12 +3,18 @@
 
 use std::future;
 use std::pin::pin;
+use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
 use crate::dialect::DialectId;
+use crate::ir::TableRef;
 use crate::observe::test_support::{Refused, info, poll};
-use crate::observe::{Slow, SqlText, TransactionGuard, awaited, now};
+use crate::observe::{
+    Fetches, MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, MigrationVersion,
+    SchemaChange, Slow, SqlText, TransactionGuard, Work, awaited, now,
+};
+use crate::schema::SchemaOp;
 
 const SLOW: Option<Duration> = Some(Duration::ZERO);
 
@@ -58,6 +64,45 @@ fn an_observation_takes_no_space() {
 
     assert_eq!(size_of_val(&observed), size);
     assert_eq!(size_of::<TransactionGuard>(), 0);
+    assert_eq!(size_of::<Fetches>(), 0);
+}
+
+#[test]
+fn every_kind_of_work_passes_its_result_through() {
+    let run = MigrationRun::new(DialectId::MySql, None, MigrationCommand::ReadSchema);
+    let version = MigrationVersion::new(1, 4);
+    let migration = MigrationInfo::new(DialectId::MySql, "app", version, MigrationDirection::Apply);
+    let change = SchemaChange::of(DialectId::MySql, &SchemaOp::DropTable(TableRef::new("t")));
+
+    for work in [
+        Work::Connection(DialectId::MySql),
+        Work::MigrationRun(run),
+        Work::Migration(migration),
+        Work::SchemaChange(change),
+    ] {
+        let run = future::ready(Err::<(), _>(Refused));
+        let size = size_of_val(&run);
+        let mut observed = pin!(work.awaited(run));
+
+        #[cfg(not(feature = "tracing"))]
+        assert_eq!(size_of_val(&*observed), size);
+        #[cfg(feature = "tracing")]
+        assert!(size_of_val(&*observed) > size);
+
+        assert!(matches!(work.now(|| Ok::<_, Refused>(1)), Ok(1)));
+        assert!(matches!(poll(observed.as_mut()), Poll::Ready(Err(Refused))));
+    }
+
+    let text = Arc::from("SELECT 1");
+    let mut fetches = Fetches::of(info(SqlText::Fixed(&text)), &text);
+
+    fetches.failed(&Refused);
+
+    #[cfg(not(feature = "tracing"))]
+    {
+        assert_eq!(Arc::strong_count(&text), 1);
+        assert_eq!(crate::observe::clock::READS.get(), 0);
+    }
 }
 
 #[test]

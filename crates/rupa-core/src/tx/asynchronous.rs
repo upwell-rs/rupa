@@ -12,7 +12,7 @@ use crate::error::TxError;
 use crate::exec::{Awaited, Engine, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
-use crate::observe::TransactionGuard;
+use crate::observe::{TransactionGuard, TransactionStep};
 use crate::portal::tx::Guarded;
 use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
@@ -179,11 +179,15 @@ where
     async fn open(conn: C, depth: u32, options: TxOptions) -> Result<Self, AsyncErr<C>> {
         let statement = open_statement(depth, options)?;
         let claim = conn.slot().claim(depth)?;
+        let mut guard = TransactionGuard::open(conn.dialect().id(), depth);
 
-        control(&*conn, statement).await?;
+        if let Err(e) = control(&*conn, statement).await {
+            guard.failed(TransactionStep::Begin, &e);
+
+            return Err(e);
+        }
+
         claim.keep();
-
-        let guard = TransactionGuard::open(conn.dialect().id(), depth);
 
         Ok(Self {
             on: Guarded { conn, guard },
@@ -211,10 +215,14 @@ where
     async fn finish(mut self, finish: Finish) -> Result<(), AsyncErr<C>> {
         let statement = finish_statement(finish, self.depth);
 
-        self.on
-            .guard
-            .awaited(control(&*self.on.conn, statement))
-            .await?;
+        let sent = control(&*self.on.conn, statement);
+
+        if let Err(e) = self.on.guard.awaited(sent).await {
+            self.on.guard.failed(finish.into(), &e);
+
+            return Err(e);
+        }
+
         self.done = true;
 
         match finish {

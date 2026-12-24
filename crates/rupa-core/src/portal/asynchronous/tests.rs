@@ -2,6 +2,7 @@
 //! way it ends.
 
 use super::*;
+use crate::tx::test_support::Fake;
 use crate::tx::test_support::asynchronous::{HeldConn, now};
 
 /// A snapshot on `conn` whose `BEGIN` was answered.
@@ -11,7 +12,7 @@ fn open(conn: &HeldConn) -> Snapshot<'_, HeldConn> {
         .expect("no transaction is open");
     let begin = snapshot.begin();
 
-    snapshot.answered(now(conn.control(begin)).is_ok());
+    snapshot.answered(&now(conn.control(begin)));
 
     assert!(snapshot.is_open());
 
@@ -24,7 +25,7 @@ fn a_committed_snapshot_owes_nothing() {
     let mut snapshot = open(&conn);
     let commit = snapshot.commit();
 
-    snapshot.answered(now(conn.control(commit)).is_ok());
+    snapshot.answered(&now(conn.control(commit)));
     drop(snapshot);
 
     assert!(!conn.is_dirty());
@@ -68,7 +69,7 @@ fn a_failed_commit_leaves_the_snapshot_to_roll_back() {
     let mut snapshot = open(&conn);
 
     snapshot.commit();
-    snapshot.answered(false);
+    snapshot.answered(&Err::<(), _>(Fake::Refused));
 
     assert!(snapshot.is_open());
 

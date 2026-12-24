@@ -12,10 +12,10 @@ use super::recorder::{Recorder, Written};
 use crate::config::PoolConfig;
 use crate::ir::Statement;
 use crate::observe::clock::READS;
-use crate::observe::event::{Event, Level, StatementEnd};
-use crate::observe::statement::{Observed, run_now};
+use crate::observe::event::{End, Event, Level};
 use crate::observe::test_support::{Refused, info, poll};
-use crate::observe::{Operation, Slow, SqlText};
+use crate::observe::work::{Observed, run_now};
+use crate::observe::{Operation, Slow, SqlText, Work};
 use crate::security::SecurityContext;
 
 const SQL: SqlText<'_> = SqlText::Fixed("SELECT $1");
@@ -30,13 +30,22 @@ fn written(level: Level, text: &str) -> Written {
 }
 
 fn observed<F>(run: F) -> Observed<'static, F, Recorder> {
-    Observed::new(info(SQL), Slow::default(), run)
+    Observed::new(raw_statement(SQL), run)
+}
+
+/// The work of sending a raw statement as `sql`.
+fn raw_statement(sql: SqlText<'_>) -> Work<'_> {
+    let slow = Slow::default();
+
+    Work::Statement {
+        info: info(sql),
+        slow,
+    }
 }
 
 #[test]
 fn a_sync_statement_is_reported_once_inside_its_span() {
-    let entered =
-        run_now::<Recorder, _, Refused>(info(SQL), Slow::default(), || Ok(Recorder::entered()));
+    let entered = run_now::<Recorder, _, Refused>(raw_statement(SQL), || Ok(Recorder::entered()));
 
     assert_eq!(entered.expect("the statement succeeds"), ["raw"]);
     assert_eq!(
@@ -52,7 +61,7 @@ fn a_sync_statement_is_reported_once_inside_its_span() {
 
 #[test]
 fn a_failure_is_a_warning_with_its_kind_only() {
-    let sync = run_now::<Recorder, (), _>(info(SQL), Slow::default(), || Err(Refused));
+    let sync = run_now::<Recorder, (), _>(raw_statement(SQL), || Err(Refused));
     let asynchronous = poll(pin!(observed(async { Err::<(), _>(Refused) })));
 
     let warning = written(
@@ -68,8 +77,12 @@ fn a_failure_is_a_warning_with_its_kind_only() {
 #[test]
 fn a_statement_that_reaches_the_threshold_is_a_warning() {
     for threshold in [Duration::MAX, Duration::ZERO] {
-        run_now::<Recorder, _, Refused>(info(SQL), Some(threshold).into(), || Ok(()))
-            .expect("the statement succeeds");
+        let work = Work::Statement {
+            info: info(SQL),
+            slow: Some(threshold).into(),
+        };
+
+        run_now::<Recorder, _, Refused>(work, || Ok(())).expect("the statement succeeds");
     }
 
     assert_eq!(
@@ -93,7 +106,7 @@ fn a_pool_config_replaces_the_managers_threshold_only_when_it_sets_one() {
 
 #[test]
 fn text_made_at_run_time_is_left_out() {
-    run_now::<Recorder, _, Refused>(info(SqlText::Runtime), Slow::default(), || Ok(()))
+    run_now::<Recorder, _, Refused>(raw_statement(SqlText::Runtime), || Ok(()))
         .expect("the statement succeeds");
 
     assert_eq!(
@@ -172,7 +185,7 @@ fn a_panic_is_a_cancelled_statement() {
     let panicked = thread::spawn(|| {
         let _exit = SendOnExit(sender);
 
-        run_now::<Recorder, (), Refused>(info(SQL), Slow::default(), || {
+        run_now::<Recorder, (), Refused>(raw_statement(SQL), || {
             resume_unwind(Box::new("the driver panicked"))
         })
     })
@@ -189,17 +202,18 @@ fn a_panic_is_a_cancelled_statement() {
 }
 
 #[test]
-fn applying_a_security_context_is_a_select() {
+fn applying_a_security_context_is_not_a_select() {
     let statement = Statement::ApplySecurity(SecurityContext::default());
 
-    assert_eq!(Operation::of(&statement), Operation::Select);
+    assert_eq!(Operation::of(&statement), Operation::Security);
+    assert_eq!(Operation::Security.as_str(), "security");
 }
 
 #[test]
 fn a_cancelled_slow_statement_is_a_warning() {
     let event = Event::Statement {
         info: info(SQL),
-        end: StatementEnd::Cancelled,
+        end: End::Cancelled,
         elapsed: Duration::from_secs(1),
         slow: true,
     };

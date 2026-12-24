@@ -5,11 +5,12 @@ use std::task::Poll;
 
 use super::recorder::{Recorder, Written};
 use crate::dialect::DialectId;
+use crate::exec::ExecError as _;
 use crate::observe::event::{Level, TransactionEnd};
-use crate::observe::statement::run_now;
 use crate::observe::test_support::{Refused, info, poll};
 use crate::observe::transaction::Observation;
-use crate::observe::{Slow, SqlText};
+use crate::observe::work::run_now;
+use crate::observe::{Slow, SqlText, TransactionStep, Work};
 
 fn open(depth: u32) -> Observation<Recorder> {
     Observation::open(DialectId::Sqlite, depth)
@@ -46,12 +47,46 @@ fn each_end_is_reported_once() {
 }
 
 #[test]
+fn a_failed_step_is_a_warning_with_its_kind_and_not_reported_as_dropped() {
+    for step in [
+        TransactionStep::Begin,
+        TransactionStep::Commit,
+        TransactionStep::Rollback,
+    ] {
+        open(0).finish(TransactionEnd::Failed {
+            step,
+            kind: Refused.kind(),
+        });
+    }
+
+    let texts: Vec<_> = Recorder::written()
+        .into_iter()
+        .map(|event| (event.level, event.text))
+        .collect();
+    let failed = |step| {
+        let text =
+            format!("transaction on sqlite failed to {step} after <time> (Constraint(Unique))");
+
+        (Level::Warn, text)
+    };
+
+    assert_eq!(
+        texts,
+        [failed("begin"), failed("commit"), failed("rollback")]
+    );
+}
+
+#[test]
 fn statements_and_savepoints_run_inside_the_transactions_span() {
     let transaction = open(0);
 
     transaction.within(|| {
-        run_now::<Recorder, _, Refused>(info(SqlText::Runtime), Slow::default(), || Ok(()))
-            .expect("the statement succeeds");
+        let work = Work::Statement {
+            info: info(SqlText::Runtime),
+            slow: Slow::default(),
+        };
+
+        run_now::<Recorder, _, Refused>(work, || Ok(())).expect("the statement succeeds");
 
         drop(open(1));
     });
