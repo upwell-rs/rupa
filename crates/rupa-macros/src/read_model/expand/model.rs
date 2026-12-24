@@ -78,6 +78,7 @@ impl ReadModel {
                 const LOADS: &'static [&'static dyn #ms::LoadField<Self>] = &[#(#loads,)*];
             }
         });
+        let joined_links = self.joined_links();
         let snapshot = self
             .snapshot
             .as_ref()
@@ -146,6 +147,7 @@ impl ReadModel {
                     const PRESENCE: usize = 1 #(+ #presence)*;
                     const PRESENT: () = #present_const;
                     #loads
+                    #joined_links
                     #snapshot
 
                     #[allow(unused_variables, reason = "a model without fields reads no source")]

@@ -61,6 +61,6 @@ pub use traits::{Aliased, Handles, Part};
 pub use write::{
     KeyedModel, Listed, NestedInsert, NestedUpdate, check_joined, delete_children, holds_links,
     insert_children, insert_joined, insert_new_children, joined_beside, joined_link,
-    joined_link_via, links_overlap, links_supply, listed_beside, null_links, save_children,
-    update_children, update_joined,
+    joined_link_via, joins_fill, links_overlap, links_supply, list_link, list_link_via,
+    listed_beside, null_links, save_children, update_children, update_joined,
 };

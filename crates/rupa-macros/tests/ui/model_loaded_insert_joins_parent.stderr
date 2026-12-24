@@ -1,0 +1,11 @@
+error[E0080]: evaluation panicked: `insert` of `lines` fills the columns that refer to this row, and `LineEdit` fills one of them too, with the row it inserts through a join, so an insert has two values for it: give the list a child model whose join has no `insert`, such as one with `update` only or none
+  --> tests/ui/model_loaded_insert_joins_parent.rs:33:14
+   |
+33 |     #[loaded(insert)]
+   |              ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: `insert` of `children` fills the columns that refer to this row, and `CategoryEdit` fills one of them too, with the row it inserts through a join, so an insert has two values for it: give the list a child model whose join has no `insert`, such as one with `update` only or none
+  --> tests/ui/model_loaded_insert_joins_parent.rs:57:38
+   |
+57 |     #[loaded(via = Category::parent, insert, update)]
+   |                                      ^^^^^^ evaluation of `_` failed here

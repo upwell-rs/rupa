@@ -1,11 +1,10 @@
-//! The columns by which a model's own row refers to a row it joins, for the
-//! checks `#[derive(Model)]` makes in constants. Generated code's; not public
-//! API.
+//! The columns by which a row refers to another one a write adds with it, for
+//! the checks `#[derive(Model)]` makes in constants: a model's own row to one
+//! it joins, and a listed row to the model's. Generated code's; not public API.
 
-use crate::column::__private::{holds_field, is_supplied};
+use crate::column::__private::{holds_field, is_supplied, refers_with};
 use crate::column::ColumnMeta;
-use crate::custom::str_eq;
-use crate::join::{JoinTo, Rel, Rev};
+use crate::join::{Fwd, JoinTo, Rel, Rev};
 
 /// The columns of a relation, paired: the joined row's first.
 pub(super) type Joined = [(&'static str, &'static str)];
@@ -29,6 +28,47 @@ where
     J::LINK
 }
 
+/// The columns of the one declared relation by which a row of `C`, a listed
+/// one, refers to one of `P`, each of `C` with its `P` one.
+pub const fn list_link<C, P, R>() -> &'static [(&'static str, &'static str)]
+where
+    C: JoinTo<P, Fwd, R>,
+{
+    C::LINK
+}
+
+/// [`list_link`] through the relation `rel` names.
+pub const fn list_link_via<C, P, R>(rel: Rel<R>) -> &'static [(&'static str, &'static str)]
+where
+    C: JoinTo<P, Fwd, R>,
+{
+    let _ = rel;
+
+    C::LINK
+}
+
+/// Whether a row that one of `joined` joins supplies a column that a list
+/// fills: the first of a pair of `list`, its [`list_link`].
+pub const fn joins_fill(list: &[(&str, &str)], joined: &[&Joined]) -> bool {
+    let mut i = 0;
+
+    while i < list.len() {
+        let mut j = 0;
+
+        while j < joined.len() {
+            if refers_with(joined[j], list[i].0) {
+                return true;
+            }
+
+            j += 1;
+        }
+
+        i += 1;
+    }
+
+    false
+}
+
 /// Whether the row that `link` joins supplies the column of the field `field`
 /// of the entity with `columns`.
 pub const fn links_supply(link: &Joined, columns: &[ColumnMeta], field: &str) -> bool {
@@ -40,14 +80,8 @@ pub const fn links_overlap(a: &Joined, b: &Joined) -> bool {
     let mut i = 0;
 
     while i < a.len() {
-        let mut j = 0;
-
-        while j < b.len() {
-            if str_eq(a[i].1, b[j].1) {
-                return true;
-            }
-
-            j += 1;
+        if refers_with(b, a[i].1) {
+            return true;
         }
 
         i += 1;

@@ -146,8 +146,14 @@ impl ReadModel {
 
     /// `NestedUpdate<Base>`, setting `values`, an `Option` for each column
     /// the constants `__RUPA_COLUMNS` name, on the row the model's key names,
-    /// then writing the rows of its fields. `generics` bound it.
-    pub(super) fn graph_update(&self, generics: &Generics, values: TokenStream) -> TokenStream {
+    /// then writing the rows of its fields. `generics` bound it, and `checks`
+    /// are made where its type parameters are known.
+    pub(super) fn graph_update(
+        &self,
+        generics: &Generics,
+        checks: &TokenStream,
+        values: TokenStream,
+    ) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
         let joined = self.joined_updates();
@@ -160,6 +166,8 @@ impl ReadModel {
                     graph: &mut #ms::Graph,
                     links: &[#ms::Link],
                 ) -> #ms::Result<#ms::NodeId, #ms::ResultError> {
+                    #checks
+
                     let set = ::core::iter::Iterator::filter_map(
                         #ms::with_values(__RUPA_COLUMNS, #values),
                         |(column, value)| #ms::Option::map(value, |value| (column, value)),

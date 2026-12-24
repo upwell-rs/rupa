@@ -82,6 +82,22 @@ impl ReadModel {
         }
     }
 
+    /// The `Part::JOINED_LINKS` of a model that inserts joined rows; nothing
+    /// for any other, which keeps the trait's none.
+    pub(in crate::read_model) fn joined_links(&self) -> Option<TokenStream> {
+        let links: Vec<_> = self
+            .written_joins()
+            .filter_map(|join| Some(self.link(&join, join.writes.insert?)))
+            .collect();
+
+        (!links.is_empty()).then(|| {
+            quote! {
+                const JOINED_LINKS: &'static [&'static [(&'static str, &'static str)]] =
+                    &[#(#links),*];
+            }
+        })
+    }
+
     /// What writes the joined rows of the model's stored row, `node`.
     pub(super) fn joined_updates(&self) -> TokenStream {
         let ms = &self.ms;

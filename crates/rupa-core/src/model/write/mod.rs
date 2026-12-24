@@ -19,6 +19,7 @@ pub use children::{
 pub use joined::{check_joined, insert_joined, joined_beside, update_joined};
 pub use keys::{Listed, listed_beside};
 pub use links::{
-    holds_links, joined_link, joined_link_via, links_overlap, links_supply, null_links,
+    holds_links, joined_link, joined_link_via, joins_fill, links_overlap, links_supply, list_link,
+    list_link_via, null_links,
 };
 pub use traits::{KeyedModel, NestedInsert, NestedUpdate};

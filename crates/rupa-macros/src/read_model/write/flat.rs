@@ -106,7 +106,7 @@ impl ReadModel {
         let mut values = quote!(::core::iter::Iterator::map(#values, #ms::Option::Some));
         let generics = self.written_bounds(fields, WriteKind::Update);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-        let new_keys = self.new_key_checks();
+        let checks = self.update_checks();
         let shape = if self.writes_children() {
             self.update_value(&generics)
         } else {
@@ -135,13 +135,14 @@ impl ReadModel {
 
             shape
         };
-        let graph = self.graph_update(&generics, values);
+        let graph = self.graph_update(&generics, &checks.inline, values);
+        let items = checks.items;
 
         quote! {
             const _: () = {
                 #columns
                 #written
-                #new_keys
+                #items
                 #shape
                 #graph
             };
