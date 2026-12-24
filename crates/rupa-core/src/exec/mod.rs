@@ -31,6 +31,8 @@ pub(crate) mod asynchronous;
 pub(crate) mod blocking;
 mod engine;
 mod forward;
+#[doc(hidden)]
+pub mod graph;
 mod step;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;

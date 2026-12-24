@@ -1,0 +1,40 @@
+//! The error of writing a model with the rows nested in it.
+
+use crate::ir::TableRef;
+
+/// Why a model could not be written. Every variant names the table of the
+/// row that failed, never a value of it; nothing the model wrote is kept.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+#[must_use]
+pub enum WriteError {
+    /// A model to update has no key: its `#[id]` field is `None`, so its
+    /// row is not stored yet. Raised before anything is sent.
+    #[error("a row of `{table}` to update has no key: its `#[id]` field is `None`")]
+    NoKey {
+        /// The table.
+        table: TableRef,
+    },
+    /// The statement writing a row wrote none: no row has the key, or the
+    /// one that has it belongs to another parent.
+    #[error("no row of `{table}` was written: it does not exist, or belongs to another parent")]
+    NotFound {
+        /// The table.
+        table: TableRef,
+    },
+    /// A joined row to update is not the row that the model's own row
+    /// refers to.
+    #[error("the joined row of `{table}` is not the one the written row refers to")]
+    NotLinked {
+        /// The joined table.
+        table: TableRef,
+    },
+    /// The database did not give back the key it generated. MySQL can't for
+    /// a key that a default or trigger generates (`Generated::Database`),
+    /// which is refused before anything is sent: supply the key instead.
+    #[error("the key the database generated for a row of `{table}` can't be read back")]
+    KeyNotReturned {
+        /// The table.
+        table: TableRef,
+    },
+}

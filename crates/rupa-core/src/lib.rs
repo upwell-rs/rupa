@@ -127,6 +127,7 @@ pub mod __macro_support {
     #[cfg(feature = "async")]
     pub use crate::exec::Awaited;
     pub use crate::exec::ExecError;
+    pub use crate::exec::graph::{Graph, Link, NodeId};
     #[cfg(feature = "sync")]
     pub use crate::exec::{Immediate, now};
     pub use crate::expr::{Expr, IntoExpr, IntoOperand};
@@ -149,6 +150,7 @@ pub mod __macro_support {
         aggregate_field, from_source, join_on, link, link_via, one_child, onto, onto_via,
         presence_check, present,
     };
+    pub use crate::model::{InsertModel, NestedInsert, UpdateModel};
     pub use crate::prepared::RowRefs;
     pub use crate::prepared::{Bind, Placeholder, StaticQuery, StaticStatement};
     pub use crate::query::Query;
@@ -211,7 +213,7 @@ pub use entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
 pub use error::{
     Clause, ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind,
     DatabaseError, DecodeError, DecodeReason, DslError, ErrorKind, ResultError, RowError,
-    RowSource, SourceError, TimeoutKind, TxError,
+    RowSource, SourceError, TimeoutKind, TxError, WriteError,
 };
 #[cfg(feature = "async")]
 pub use exec::Awaited;
@@ -230,7 +232,9 @@ pub use join::{
     Source, Sources, Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
-pub use model::{LoadError, Model, ModelAggregate, ModelColumn, ModelSelect};
+pub use model::{
+    InsertModel, LoadError, Model, ModelAggregate, ModelColumn, ModelSelect, UpdateModel,
+};
 pub use order::Order;
 pub use page::{Page, Paged, PagedError};
 pub use pool::{PoolStatus, Pooled};
