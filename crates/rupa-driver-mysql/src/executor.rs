@@ -92,7 +92,8 @@ impl MySqlExecutor {
     }
 
     /// Runs a script statement by statement (no multi-statement protocol).
-    /// For DDL and fixtures; values are not bound.
+    /// For DDL and fixtures; values are not bound. Sends an owed rollback
+    /// first.
     ///
     /// The script is split as the `mysql` client does: `;` inside quotes,
     /// quoted identifiers and comments stays in its statement, and
@@ -103,7 +104,7 @@ impl MySqlExecutor {
     /// before a closing quote, since the session's `NO_BACKSLASH_ESCAPES`
     /// decides where that string ends (double the quote instead).
     pub fn script(&self, sql: &str) -> Result<(), MySqlError> {
-        let mut conn = self.lock()?;
+        let mut conn = self.admitted()?;
 
         Work::script(DialectId::MySql, self.slow).now(|| script(&mut conn, sql))
     }
@@ -144,6 +145,16 @@ impl MySqlExecutor {
         let running = self.gate.statement()?;
 
         Ok(running.hold(self.raw_lock()))
+    }
+
+    /// The [locked](Self::lock) connection, with what it owes sent: ready for
+    /// one statement or script, whose report starts only after this.
+    fn admitted(&self) -> Result<Admitted<'_, MutexGuard<'_, mysql::Conn>>, MySqlError> {
+        let mut conn = self.lock()?;
+
+        self.clean_on(&mut conn)?;
+
+        Ok(conn)
     }
 
     /// The connection's lock, for a statement that passed its busy check
@@ -198,9 +209,7 @@ impl MySqlExecutor {
         expect: Expect,
         report: Report,
     ) -> Result<Outcome, MySqlError> {
-        let mut conn = self.lock()?;
-
-        self.clean_on(&mut conn)?;
+        let mut conn = self.admitted()?;
         let sending = self.locks.before(statement);
         let result = self.run_on(&mut conn, statement, expect, report);
 
@@ -316,7 +325,7 @@ impl TxConnection for MySqlExecutor {
             return Ok(());
         }
 
-        self.clean_on(&mut *self.lock()?)
+        self.admitted().map(drop)
     }
 
     fn slot(&self) -> &TxSlot {
