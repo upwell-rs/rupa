@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rupa::asynchronous::{Connect as _, Executor};
 use rupa::migrate::asynchronous::Session;
-use rupa::{DbConfig, Dialect as _, DialectId, TxError};
+use rupa::{DbConfig, Dialect as _, DialectId, PoolConfig, TxError};
 use rupa_driver_sqlx::mysql::MySqlExecutor;
 use rupa_driver_sqlx::postgres::PgExecutor;
 use rupa_driver_sqlx::{PoolBackend, SqlxExecutor, SqlxPool};
@@ -97,6 +97,11 @@ impl MySqlServer {
     }
 }
 
+/// A pool that gives up on a checkout at once.
+fn impatient() -> PoolConfig {
+    PoolConfig::default().acquire_timeout(Some(Duration::from_millis(100)))
+}
+
 /// What connecting to `url` reports, of a single connection and of a pool's.
 #[allow(
     dead_code,
@@ -141,4 +146,8 @@ where
     rupa_conformance::run_observed_migration(connect).await;
     rupa_conformance::run_observed_cancelled_migration(connect().await).await;
     observed_connections::<DB>(exec.dialect().id(), url).await;
+    rupa_conformance::run_observed_connection_timeout(exec.dialect().id(), async |url| {
+        SqlxPool::<DB>::connect(&DbConfig::new(url).pool(impatient())).await
+    })
+    .await;
 }

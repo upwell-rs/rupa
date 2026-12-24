@@ -66,7 +66,8 @@ pub use locks::{
 };
 #[cfg(feature = "observed")]
 pub use observed::{
-    run_observed, run_observed_connection, run_observed_connection_sync, run_observed_sync,
+    run_observed, run_observed_connection, run_observed_connection_sync,
+    run_observed_connection_timeout, run_observed_sync,
 };
 #[cfg(all(feature = "observed", feature = "migrations"))]
 pub use observed::{

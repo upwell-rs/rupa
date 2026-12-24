@@ -25,7 +25,9 @@ mod capture;
 
 use crate::fixture::NewNote;
 
-pub use connections::{run_observed_connection, run_observed_connection_sync};
+pub use connections::{
+    run_observed_connection, run_observed_connection_sync, run_observed_connection_timeout,
+};
 #[cfg(feature = "migrations")]
 pub use migration::{
     run_observed_cancelled_migration, run_observed_migration, run_observed_migration_sync,

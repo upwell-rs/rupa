@@ -15,7 +15,8 @@ use crate::observe::{MigrationInfo, MigrationRun, SchemaChange, StatementInfo};
 pub(in crate::observe) enum Level {
     /// Ordinary work.
     Debug,
-    /// A failure, a slow statement or an interrupted migration.
+    /// A failure, a slow statement, or a migration or connection attempt that
+    /// was interrupted.
     Warn,
 }
 
@@ -51,7 +52,8 @@ pub(in crate::observe) enum Event<'a> {
         /// How long it took, from sending its `BEGIN` on.
         elapsed: Duration,
     },
-    /// A connection was opened, or was not.
+    /// A connection was opened, or was not. A pool whose `acquire_timeout`
+    /// passes drops the attempt, so that it ends as cancelled.
     Connection {
         /// The database's dialect.
         dialect: DialectId,
@@ -97,6 +99,10 @@ impl Event<'_> {
             | Self::FetchFailed { .. }
             | Self::Transaction {
                 end: TransactionEnd::Failed { .. },
+                ..
+            }
+            | Self::Connection {
+                end: End::Cancelled,
                 ..
             }
             | Self::MigrationRun {

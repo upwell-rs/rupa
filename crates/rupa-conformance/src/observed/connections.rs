@@ -1,6 +1,8 @@
 //! The cases of opening a connection, written once and emitted for both
 //! modes.
 
+use std::net::TcpListener;
+
 use rupa::DialectId;
 use tracing::Level;
 
@@ -27,6 +29,31 @@ fn refused_url(dialect: DialectId) -> &'static str {
         DialectId::MySql => "mysql://observed-user:observed-password@127.0.0.1:1/observed-database",
         _ => "sqlite:///observed-user/observed-password/observed-database",
     }
+}
+
+/// Checks that a pool whose `acquire_timeout` passes while it connects to a
+/// server that never answers warns that connecting was cancelled. `open` opens
+/// a pool of `dialect` with a short timeout.
+pub async fn run_observed_connection_timeout<C, E>(
+    dialect: DialectId,
+    open: impl AsyncFn(String) -> Result<C, E>,
+) {
+    let capture = Capture::new(Level::TRACE);
+    let silent = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let port = silent.local_addr().expect("an address").port();
+    let url = refused_url(dialect).replace(":1/", &format!(":{port}/"));
+
+    let timed_out = captured_async!(capture, { open(url).await.is_err() });
+    let reported = Reported::of(&capture).hiding(&SECRETS);
+    let [attempt] = &reported.work[..] else {
+        panic!("one connection: {reported:?}");
+    };
+
+    assert!(timed_out);
+    assert_eq!(
+        (attempt.what.as_str(), attempt.outcome.as_str()),
+        ("connect", "cancelled")
+    );
 }
 
 macro_rules! connection_case {

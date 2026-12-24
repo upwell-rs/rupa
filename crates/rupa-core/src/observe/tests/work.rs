@@ -104,6 +104,28 @@ fn each_kind_of_work_has_its_own_span_target_and_text() {
 }
 
 #[test]
+fn a_connection_attempt_cancelled_in_flight_warns() {
+    let connecting = Work::Connection(DialectId::MySql);
+
+    {
+        let mut attempt = pin!(Observed::<_, Recorder>::new(
+            connecting,
+            future::pending::<Result<(), Refused>>()
+        ));
+
+        assert!(poll(attempt.as_mut()).is_pending());
+    }
+
+    assert_eq!(
+        Recorder::texts(),
+        [(
+            Level::Warn,
+            "connecting to mysql cancelled after <time>".to_owned()
+        )]
+    );
+}
+
+#[test]
 fn a_migration_cancelled_in_flight_ends_with_its_run_and_warns() {
     {
         let change =

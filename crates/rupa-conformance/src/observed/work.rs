@@ -62,7 +62,7 @@ pub(super) fn work(log: &Log) -> Vec<Work> {
             }
 
             let outcome = event.field("outcome").expect("an outcome");
-            let interrupted = outcome == "cancelled" && span.name.starts_with("migration");
+            let interrupted = outcome == "cancelled" && span.name != "schema_change";
             let level = match outcome {
                 "failed" => Level::WARN,
                 _ if interrupted => Level::WARN,

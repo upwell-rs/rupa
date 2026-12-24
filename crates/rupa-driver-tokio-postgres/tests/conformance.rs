@@ -8,7 +8,7 @@ use common::Server;
 use rupa::Execute as _;
 use rupa::TxError;
 use rupa::asynchronous::{Connect as _, TxConnection};
-use rupa::{DbConfig, DialectId, Registry};
+use rupa::{DbConfig, DialectId, PoolConfig, Registry};
 use rupa_conformance::{Harness, POSTGRES_DDL};
 use rupa_driver_tokio_postgres::{PgDriver, PgError, PgExecutor, PgPool};
 
@@ -123,13 +123,18 @@ async fn observed(server: &Server, h: &mut Pg) {
         PgPool::connect_one(&DbConfig::new(url)).await
     })
     .await;
+    rupa_conformance::run_observed_connection_timeout(DialectId::Postgres, async |url| {
+        let pool = PoolConfig::default().acquire_timeout(Some(Duration::from_millis(100)));
+
+        PgPool::connect(&DbConfig::new(url).pool(pool)).await
+    })
+    .await;
 }
 
 /// A pooled connection whose transaction was dropped goes back dirty; the
 /// pool rolls it back before handing it out again.
 async fn dirty_connections_are_cleaned_on_return(url: &str) {
     use rupa::ExprOps as _;
-    use rupa::PoolConfig;
     use rupa::asynchronous::Pool;
     use rupa::asynchronous::Transactional;
     use rupa_conformance::Note;
