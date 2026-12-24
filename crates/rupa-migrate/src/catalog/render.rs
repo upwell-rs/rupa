@@ -41,7 +41,7 @@ pub(crate) fn render_step(
     dialect: DialectId,
     labels: CurrentLabels<'_>,
 ) -> Result<String, ValidationError> {
-    let sql = render_schema_with(op, &DynDialect::new(dialect), labels)?;
+    let sql = render_schema_with(op, &DynDialect::new(dialect), &|ty| labels(ty))?;
 
     crate::validate_script(&sql, dialect)?;
 

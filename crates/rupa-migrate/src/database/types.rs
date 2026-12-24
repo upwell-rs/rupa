@@ -49,7 +49,7 @@ impl Spelling {
 }
 
 /// The type `engine` spells `declared`; `Unknown` if rupa has none for it.
-pub(in crate::database::read) fn column_type(engine: Engine, declared: &str) -> DatabaseColumnType {
+pub(crate) fn column_type(engine: Engine, declared: &str) -> DatabaseColumnType {
     let declared = declared.trim();
 
     if engine == Engine::Postgres

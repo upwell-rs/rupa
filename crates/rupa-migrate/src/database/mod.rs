@@ -9,6 +9,8 @@
 pub(crate) mod read;
 mod schema;
 mod table;
+#[cfg(feature = "schema")]
+pub(crate) mod types;
 mod uniques;
 
 pub use schema::{DatabaseSchema, DatabaseType, DatabaseTypeKind};

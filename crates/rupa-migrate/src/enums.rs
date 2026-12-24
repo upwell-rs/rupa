@@ -50,9 +50,9 @@ pub struct EnumColumn {
     /// Whether it holds the enum or a set of it.
     pub kind: EnumColumnKind,
     /// The labels the plans before the step leave it with.
-    pub before: Vec<&'static str>,
+    pub before: Vec<String>,
     /// The labels it has after the step.
-    pub after: Vec<&'static str>,
+    pub after: Vec<String>,
 }
 
 /// Why a step on an enum can't change a column of it, on an engine without
@@ -175,12 +175,12 @@ impl EnumChange {
     /// the ones after the step; none if it has them. `modify` writes the
     /// statement that gives it labels, and `update` the one that renames a
     /// label in its rows, which happens while it has both.
-    pub(crate) fn restated<L: PartialEq<&'static str>>(
+    pub(crate) fn restated(
         &self,
         column: &EnumColumn,
-        has: &[L],
-        modify: impl Fn(&[&str]) -> String,
-        update: impl Fn(LabelRename, &[&str]) -> Option<String>,
+        has: &[String],
+        modify: impl Fn(&[String]) -> String,
+        update: impl Fn(LabelRename, &[String]) -> Option<String>,
     ) -> Vec<String> {
         let mut statements = Vec::with_capacity(3);
 
@@ -227,13 +227,13 @@ impl EnumColumnKind {
 impl EnumColumn {
     /// The labels while the rows still have the old label and soon have the
     /// new one.
-    pub(crate) fn between(&self, rename: LabelRename) -> Vec<&'static str> {
+    pub(crate) fn between(&self, rename: LabelRename) -> Vec<String> {
         let mut labels = self.before.clone();
 
-        if !labels.contains(&rename.to)
+        if !labels.iter().any(|label| label == rename.to)
             && let Some(at) = labels.iter().position(|label| *label == rename.from)
         {
-            labels.insert(at + 1, rename.to);
+            labels.insert(at + 1, rename.to.to_owned());
         }
 
         labels
@@ -273,7 +273,7 @@ impl EnumColumn {
     pub(crate) fn update<'n>(
         &self,
         rename: LabelRename,
-        labels: &[&str],
+        labels: &[String],
         dialect: DialectId,
         kept: impl IntoIterator<Item = &'n str>,
     ) -> String {
@@ -299,7 +299,7 @@ impl EnumColumn {
     fn replacement(
         &self,
         rename: LabelRename,
-        labels: &[&str],
+        labels: &[String],
         dialect: DialectId,
     ) -> (String, String) {
         let column = identifier(&self.column, dialect);
@@ -329,7 +329,7 @@ impl EnumColumn {
 
     /// The MySQL statement that gives the column `labels`: `name` is its
     /// quoted name, and `rest` what follows the type.
-    pub(crate) fn modify(&self, name: &str, labels: &[&str], rest: &str) -> String {
+    pub(crate) fn modify(&self, name: &str, labels: &[String], rest: &str) -> String {
         let labels: Vec<_> = labels
             .iter()
             .map(|label| literal(label, DialectId::MySql))

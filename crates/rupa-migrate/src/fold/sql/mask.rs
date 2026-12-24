@@ -1,0 +1,116 @@
+//! SQL as errors show it: without what may be a secret, which literals and
+//! comments can hold.
+//!
+//! A quote too many or too few turns literals and the text between them
+//! around. So nothing is shown of a script that can't be read to its end, or
+//! in which a quote touches something where SQL has a space or punctuation.
+//! Of any other a statement is shown up to its first literal.
+
+use std::ops::Range;
+
+use rupa_sql::script::{Grammar, Token, TokenKind, Tokens};
+
+/// What stands for what isn't shown.
+const MASK: &str = "***";
+
+/// The words a literal may follow without a space, as in `N'..'`.
+const PREFIXES: [&str; 3] = ["b", "n", "x"];
+
+/// The bytes `shown` of the PostgreSQL script `sql`, without comments and up to
+/// their first literal. The script is read from its start, so that a line
+/// within a literal is known as one.
+pub(super) fn masked(sql: &str, shown: Range<usize>) -> String {
+    let mut text = String::new();
+    let tokens = Tokens::new(sql, Grammar::Postgres)
+        .map_while(Result::ok)
+        .skip_while(|token| token.range().end <= shown.start)
+        .take_while(|token| token.range().start < shown.end);
+
+    if !is_certain(sql) {
+        return MASK.to_owned();
+    }
+
+    for token in tokens {
+        let range = token.range();
+
+        match token.kind() {
+            TokenKind::StringLiteral => {
+                text.push_str(MASK);
+
+                break;
+            }
+            TokenKind::QuotedIdentifier if token.text().contains(['\'', '$']) => {
+                text.push('"');
+                text.push_str(MASK);
+                text.push('"');
+            }
+            TokenKind::Comment if token.text().starts_with("--") => {
+                text.truncate(text.trim_end_matches([' ', '\t']).len());
+            }
+            TokenKind::Comment => {
+                if !text.ends_with(char::is_whitespace) {
+                    text.push(' ');
+                }
+            }
+            _ => text.push_str(&sql[range.start.max(shown.start)..range.end.min(shown.end)]),
+        }
+    }
+
+    text.trim().to_owned()
+}
+
+/// Whether it is certain which parts of `sql` are literals: it can be read to
+/// its end, and nowhere in it a quote touches what SQL has a space or
+/// punctuation before. A word that ends in a `$` or has two in a row most
+/// likely holds a quote.
+fn is_certain(sql: &str) -> bool {
+    let mut previous: Option<Token<'_>> = None;
+
+    Tokens::new(sql, Grammar::Postgres).all(|token| {
+        token.is_ok_and(|token| {
+            let readable = match token.kind() {
+                TokenKind::ClientCommand => false,
+                TokenKind::Word => !token.text().ends_with('$') && !token.text().contains("$$"),
+                _ => true,
+            };
+            let touches = previous
+                .replace(token)
+                .is_some_and(|before| runs_on(before, token) || runs_into(before, token));
+
+            readable && !touches
+        })
+    })
+}
+
+/// Whether `token` goes on right where the quoted text `before` ended, as the
+/// rest of a literal with a quote in it does. `LANGUAGE` may follow the body
+/// of a function in dollar quotes.
+fn runs_on(before: Token<'_>, token: Token<'_>) -> bool {
+    let language = before.text().starts_with('$') && token.text().eq_ignore_ascii_case("language");
+
+    is_quoted(before) && (is_quoted(token) || is_word(token)) && !language
+}
+
+/// Whether the quoted text `token` starts right where the word `before` ended,
+/// as the closing quote of a literal without an opening one does.
+fn runs_into(before: Token<'_>, token: Token<'_>) -> bool {
+    let prefix = PREFIXES
+        .iter()
+        .any(|prefix| before.text().eq_ignore_ascii_case(prefix));
+
+    is_quoted(token) && is_word(before) && !prefix
+}
+
+fn is_quoted(token: Token<'_>) -> bool {
+    matches!(
+        token.kind(),
+        TokenKind::StringLiteral | TokenKind::QuotedIdentifier
+    )
+}
+
+/// Whether `token` is a word or a digit of a number.
+fn is_word(token: Token<'_>) -> bool {
+    token.kind() == TokenKind::Word
+        || (token.kind() == TokenKind::Other
+            && token.text().starts_with(|c: char| c.is_ascii_digit()))
+}

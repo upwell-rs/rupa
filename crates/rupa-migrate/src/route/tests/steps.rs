@@ -132,3 +132,57 @@ fn a_contradiction_the_check_let_through_loses_no_column() {
         "{sent:?}"
     );
 }
+
+#[test]
+fn a_script_leaves_the_columns_of_an_enum_in_doubt() {
+    let dialect = DialectId::MySql;
+    let create = SchemaOp::CreateType(FIRST);
+    let rename = SchemaOp::AlterType {
+        ty: STATUS,
+        change: TypeChange::RenameValue {
+            from: "new",
+            to: "open",
+        },
+    };
+
+    for script in [None, Some("DROP TABLE orders")] {
+        let mut route = Route::of([], dialect);
+
+        assert_eq!(route.follow(version("1"), &create, dialect), None);
+
+        if let Some(sql) = script {
+            route.script(sql);
+        }
+
+        let warned = route.follow(version("2"), &rename, dialect);
+
+        assert_eq!(warned.is_some(), script.is_some(), "{warned:?}");
+    }
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn ending_a_body_lets_its_next_statements_be_read() {
+    let mut route = Route(Some(Context::new(Engine::Postgres, Mode::Check)));
+    let tables = |route: &Route| -> Vec<String> {
+        let context = route.0.clone().expect("it follows");
+
+        context
+            .finish()
+            .tables
+            .into_iter()
+            .map(|table| table.name)
+            .collect()
+    };
+    let create = "CREATE TABLE t (id int)";
+
+    route.script("SET LOCAL search_path = app");
+    route.script(create);
+
+    assert_eq!(tables(&route), Vec::<String>::new());
+
+    route.end();
+    route.script(create);
+
+    assert_eq!(tables(&route), ["t"]);
+}

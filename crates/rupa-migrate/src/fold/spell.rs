@@ -4,11 +4,12 @@
 use rupa_core::Generated;
 use rupa_core::custom::CustomKind;
 use rupa_core::dialect::DynDialect;
-use rupa_core::schema::{ColumnDef, ColumnType};
+use rupa_core::schema::{ColumnDef, ColumnType, TypeRef};
 use rupa_sql::RenderError;
 
-use super::names::Name;
-use super::parts::{Form, TypeUse};
+use super::keywords;
+use super::names::{Name, Qualified};
+use super::parts::{Form, TypeUse, Written};
 use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
 
 /// `def`, which uses the type `uses`, as `engine` reports it once a plan
@@ -44,7 +45,7 @@ pub(super) fn declared(
     def: &ColumnDef,
     uses: Option<&TypeUse>,
 ) -> Result<String, RenderError> {
-    let labels = |_| uses.map(|used| used.labels.clone());
+    let labels = |_| uses.map(|used| used.labels.iter().map(String::as_str).collect());
     let rendered =
         rupa_sql::ddl::column_type_name(def, &DynDialect::new(engine.dialect()), &labels)?;
 
@@ -79,30 +80,32 @@ pub(super) fn uses(def: &ColumnDef) -> Option<TypeUse> {
     };
 
     Some(TypeUse {
-        ty: named.name?.into(),
+        ty: Name::from(TypeRef::from(named.name?)).into(),
         form,
-        column: def.name,
-        written: def.ty,
-        labels: named.labels().to_vec(),
+        written: Some(Written {
+            column: def.name,
+            ty: def.ty,
+        }),
+        labels: named.labels().iter().map(|&l| l.to_owned()).collect(),
     })
 }
 
 impl TypeUse {
     /// The name of the type.
-    pub(super) fn name(&self) -> Name<'static> {
-        self.ty.into()
+    pub(super) fn name(&self) -> Name<'_> {
+        self.ty.ty()
     }
 
     /// How PostgreSQL spells the type of a column of this use.
     pub(super) fn spelling(&self) -> String {
         let mut out = String::new();
 
-        if let Some(schema) = self.ty.schema {
+        if let Some(schema) = &self.ty.schema {
             out.push_str(&postgres_ident(schema));
             out.push('.');
         }
 
-        out.push_str(&postgres_ident(self.ty.name));
+        out.push_str(&postgres_ident(&self.ty.name));
 
         if self.form == Form::Array {
             out.push_str("[]");
@@ -125,11 +128,9 @@ pub(super) fn column_type(
     let ColumnType::Custom(custom) = ty else {
         return DatabaseColumnType::Known(ty);
     };
-    let labels = |declared: &[&str]| {
-        uses.map_or(declared, |used| &used.labels)
-            .iter()
-            .map(|label| (*label).to_owned())
-            .collect()
+    let labels = |declared: &[&str]| match uses {
+        Some(used) => used.labels.clone(),
+        None => declared.iter().map(|&label| label.to_owned()).collect(),
     };
 
     match (custom.kind, custom.name) {
@@ -138,12 +139,10 @@ pub(super) fn column_type(
             DatabaseColumnType::Enum(labels(these))
         }
         (CustomKind::Enum { .. } | CustomKind::Composite { .. }, Some(name)) => {
-            let ty = uses.map_or_else(|| name.into(), |used| used.ty);
+            let declared = Name::from(TypeRef::from(name));
+            let Qualified { schema, name } = uses.map_or(declared, TypeUse::name).into();
 
-            DatabaseColumnType::Named {
-                schema: ty.schema.map(str::to_owned),
-                name: ty.name.to_owned(),
-            }
+            DatabaseColumnType::Named { schema, name }
         }
         (CustomKind::Array { column, .. }, _) => {
             DatabaseColumnType::Array(Box::new(column_type(engine, column, uses)))
@@ -174,13 +173,14 @@ fn postgres(rendered: &str) -> String {
 }
 
 /// `name` as PostgreSQL's `quote_ident` writes it: bare if it is a plain
-/// lower-case name, quoted otherwise.
-fn postgres_ident(name: &str) -> String {
+/// lower-case name and no keyword, quoted otherwise.
+pub(super) fn postgres_ident(name: &str) -> String {
     let mut chars = name.chars();
     let plain = chars
         .next()
         .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && !keywords::is_quoted(name);
 
     if plain {
         name.to_owned()

@@ -24,6 +24,9 @@ pub struct DatabaseTable {
     pub indexes: Vec<DatabaseIndex>,
     /// The comment the database stores with the table.
     pub comment: Option<String>,
+    /// The `--` lines above the table in the script that creates it, which a
+    /// database doesn't have.
+    pub docs: Option<String>,
 }
 
 impl DatabaseTable {
@@ -38,6 +41,7 @@ impl DatabaseTable {
             uniques: Vec::new(),
             indexes: Vec::new(),
             comment: None,
+            docs: None,
         }
     }
 }
@@ -60,6 +64,9 @@ pub struct DatabaseColumn {
     pub supplied: Option<Supplied>,
     /// The comment the database stores with the column.
     pub comment: Option<String>,
+    /// The `--` lines above the column in the script that creates it, and the
+    /// one after it on its line, which a database doesn't have.
+    pub docs: Option<String>,
 }
 
 impl DatabaseColumn {
@@ -76,6 +83,7 @@ impl DatabaseColumn {
             nullable: true,
             supplied: None,
             comment: None,
+            docs: None,
         }
     }
 }
@@ -234,4 +242,14 @@ pub enum DatabaseIndexPart {
     },
     /// An expression, as the database spells it.
     Expression(String),
+}
+
+impl DatabaseIndexPart {
+    /// The column, if the part is a whole one.
+    pub(crate) fn column(&self) -> Option<&str> {
+        match self {
+            Self::Column(column) => Some(column),
+            _ => None,
+        }
+    }
 }

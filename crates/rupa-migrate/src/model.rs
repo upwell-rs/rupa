@@ -131,6 +131,18 @@ pub enum Operation {
     },
 }
 
+#[cfg(feature = "schema")]
+impl Operation {
+    /// The SQL it runs on `engine`, if it is a script for it.
+    pub(crate) fn sql_on(&self, on: Engine) -> Option<&str> {
+        match self {
+            Self::Sql(sql) => Some(sql),
+            Self::Native { engine, sql } if *engine == on => Some(sql),
+            Self::Native { .. } | Self::Schema(_) => None,
+        }
+    }
+}
+
 /// A pure, inspectable migration; use [`Planned`] to execute it.
 ///
 /// [`plan`](Self::plan) runs once, when the catalog is built. The returned

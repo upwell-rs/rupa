@@ -130,11 +130,7 @@ pub fn statements(
         return Err(EnumColumnError::Labels {
             table: column.table.clone(),
             column: column.column.clone(),
-            expected: column
-                .before
-                .iter()
-                .map(|label| (*label).to_owned())
-                .collect(),
+            expected: column.before.clone(),
             found: found.labels,
         });
     }
@@ -148,7 +144,7 @@ pub fn statements(
         return Err(EnumColumnError::Full {
             table: column.table.clone(),
             column: column.column.clone(),
-            label: added.copied().unwrap_or_default().to_owned(),
+            label: added.cloned().unwrap_or_default(),
         });
     }
 

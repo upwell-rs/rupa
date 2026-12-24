@@ -1,9 +1,9 @@
 //! Builds a schema from the rows of an engine's catalog.
 
 use super::rows::{ColumnRow, IndexRow, KeyRow, LabelRow, TableRow, TypeRow};
-use super::types::column_type;
 use super::{ReadError, Rows, sqlite};
 use crate::database::separate_uniques;
+use crate::database::types::column_type;
 use crate::{
     DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
     DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind,

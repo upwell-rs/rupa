@@ -42,14 +42,14 @@ pub(crate) struct Mode<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct ColumnNames<'a> {
     /// Each renamed column, with its name now.
-    pub(crate) renamed: &'a [(&'static str, &'static str)],
+    pub(crate) renamed: &'a [(&'static str, String)],
     /// Every column written, under the name the expression has for it.
     pub(crate) written: RefCell<Vec<&'static str>>,
 }
 
-impl ColumnNames<'_> {
+impl<'a> ColumnNames<'a> {
     /// The name `column` has now.
-    pub(crate) fn current(&self, column: &'static str) -> &'static str {
+    pub(crate) fn current(&self, column: &'static str) -> &'a str {
         self.renamed
             .iter()
             .find(|(written, _)| *written == column)
@@ -187,7 +187,7 @@ impl<'a> Writer<'a> {
 
     /// The name to write for column `name`: its own, or in a schema object
     /// folded past a rename, the one it has now.
-    pub(super) fn current_name(&self, name: &'static str) -> &'static str {
+    pub(super) fn current_name(&self, name: &'static str) -> &'a str {
         let Some(names) = self.ddl.as_ref().and_then(|mode| mode.names) else {
             return name;
         };

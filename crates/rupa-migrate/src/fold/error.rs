@@ -6,7 +6,10 @@ use std::fmt;
 
 use rupa_sql::RenderError;
 
-use crate::Version;
+use super::SqlStatement;
+#[cfg(feature = "schema")]
+use super::SyntaxError;
+use crate::{ScriptError, Version};
 
 /// Something with a name in a schema, which a migration creates, changes,
 /// uses or drops. A sub-object names its table or type without the schema.
@@ -146,10 +149,11 @@ pub enum FoldErrorKind<M> {
         /// The migration that created it.
         by: M,
     },
-    /// The step drops a type that a column or a field still uses.
+    /// The step drops a type that a column or a field still uses, or without
+    /// `CASCADE` a column that another is computed from.
     #[error("{object} is still used by {user}")]
     InUse {
-        /// The type.
+        /// The type, or a column.
         object: SchemaObject,
         /// The column or field that uses it.
         user: SchemaObject,
@@ -162,9 +166,17 @@ pub enum FoldErrorKind<M> {
         /// What the step uses.
         object: SchemaObject,
     },
-    /// A step whose changes rupa can't read yet: a SQL or native step.
+    /// A step or statement whose changes rupa can't read.
     #[error("rupa can't read what the step changes")]
     Unreadable,
+    /// A script that can't be split into statements, or has one no migration
+    /// may run.
+    #[error("the script can't run in a migration")]
+    Script(#[source] ScriptError),
+    /// A statement that can't be split into words.
+    #[cfg(feature = "schema")]
+    #[error("rupa can't read the statement")]
+    Syntax(#[source] SyntaxError),
     /// The engine has no spelling for a type or an expression of the step.
     #[error("the engine can't write the step")]
     Render(#[source] Box<RenderError>),
@@ -177,15 +189,32 @@ pub enum FoldErrorKind<M> {
 pub struct FoldError<M = String> {
     /// The migration with the step.
     pub migration: M,
-    /// The step's position in its plan, from 1.
-    pub step: usize,
+    /// The step's position in its plan, from 1; `None` for a script of its
+    /// own.
+    pub step: Option<usize>,
+    /// The statement, if the step or the script is SQL.
+    pub statement: Option<SqlStatement>,
     /// Why it can't be folded.
     pub kind: Box<FoldErrorKind<M>>,
 }
 
 impl<M: fmt::Display> fmt::Display for FoldError<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}, step {}: {}", self.migration, self.step, self.kind)
+        write!(f, "{}", self.migration)?;
+
+        if let Some(step) = self.step {
+            write!(f, ", step {step}")?;
+        }
+
+        if let Some(statement) = &self.statement {
+            let mut lines = statement.shown.lines();
+            let first = lines.next().unwrap_or_default();
+            let more = if lines.next().is_some() { " ..." } else { "" };
+
+            write!(f, ", line {} (`{first}`{more})", statement.line)?;
+        }
+
+        write!(f, ": {}", self.kind)
     }
 }
 
@@ -193,14 +222,29 @@ impl<M: fmt::Debug + fmt::Display> StdError for FoldError<M> {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self.kind.as_ref() {
             FoldErrorKind::Render(error) => Some(error.as_ref()),
+            FoldErrorKind::Script(error) => Some(error),
+            #[cfg(feature = "schema")]
+            FoldErrorKind::Syntax(error) => Some(error),
             _ => None,
+        }
+    }
+}
+
+impl<M> FoldError<M> {
+    /// The same error, naming migrations by `name`.
+    pub(super) fn map<N>(self, name: impl Fn(M) -> N) -> FoldError<N> {
+        FoldError {
+            migration: name(self.migration),
+            step: self.step,
+            statement: self.statement,
+            kind: Box::new(self.kind.map(name)),
         }
     }
 }
 
 impl<M> FoldErrorKind<M> {
     /// The same refusal, naming migrations by `name`.
-    pub(crate) fn map<N>(self, name: impl Fn(M) -> N) -> FoldErrorKind<N> {
+    fn map<N>(self, name: impl Fn(M) -> N) -> FoldErrorKind<N> {
         match self {
             Self::Dropped { object, by } => FoldErrorKind::Dropped {
                 object,
@@ -218,6 +262,9 @@ impl<M> FoldErrorKind<M> {
             Self::InUse { object, user } => FoldErrorKind::InUse { object, user },
             Self::Unknown { object } => FoldErrorKind::Unknown { object },
             Self::Unreadable => FoldErrorKind::Unreadable,
+            Self::Script(error) => FoldErrorKind::Script(error),
+            #[cfg(feature = "schema")]
+            Self::Syntax(error) => FoldErrorKind::Syntax(error),
             Self::Render(error) => FoldErrorKind::Render(error),
         }
     }

@@ -30,18 +30,22 @@ const REPORTED: [[&str; 3]; 7] = [
     ],
 ];
 
-fn enum_column(name: &str, before: &[&'static str], after: &[&'static str]) -> EnumColumn {
+fn enum_column(name: &str, before: &[&str], after: &[&str]) -> EnumColumn {
     EnumColumn {
         schema: None,
         table: "t".to_owned(),
         column: name.to_owned(),
         kind: EnumColumnKind::Enum,
-        before: before.to_vec(),
-        after: after.to_vec(),
+        before: owned(before),
+        after: owned(after),
     }
 }
 
-fn set_column(name: &str, before: &[&'static str], after: &[&'static str]) -> EnumColumn {
+fn owned(labels: &[&str]) -> Vec<String> {
+    labels.iter().map(|&label| label.to_owned()).collect()
+}
+
+fn set_column(name: &str, before: &[&str], after: &[&str]) -> EnumColumn {
     EnumColumn {
         kind: EnumColumnKind::Set,
         ..enum_column(name, before, after)
@@ -217,9 +221,8 @@ fn what_the_server_reports_and_rupa_cant_read_is_refused_as_that() {
 
 #[test]
 fn a_full_set_takes_no_label_and_no_rename() {
-    let labels: Vec<&'static str> = (0..64)
-        .map(|at| &*Box::leak(format!("l{at}").into_boxed_str()))
-        .collect();
+    let labels: Vec<_> = (0..64).map(|at| format!("l{at}")).collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let list: Vec<_> = labels.iter().map(|label| format!("'{label}'")).collect();
     let create = CREATE.replace("'r','w','x'", &list.join(","));
     let mut more = labels.clone();

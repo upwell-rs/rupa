@@ -3,7 +3,7 @@
 use rupa_core::custom::{CustomType, TypeName};
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{
-    ColumnDef, ColumnType, Table, TypeChange, TypeKind, TypeRef, ValuePosition,
+    ColumnDef, ColumnType, SchemaOp, Table, TypeChange, TypeKind, TypeRef, ValuePosition,
 };
 
 use super::*;

@@ -14,6 +14,7 @@ mod decimal;
 mod enums;
 mod expressions;
 mod fold;
+mod folded;
 mod keys;
 mod kinds;
 mod lowering;
@@ -60,6 +61,7 @@ pub use expressions::{
     create_accounts_with_partial_index, create_accounts_with_text_expression,
 };
 pub use fold::{add_legacy_column, add_writer_column, create_writers, drop_writers, fold_corpus};
+pub use folded::{SqlPlan, folded_scripts};
 pub use keys::{Shelf, Slot, create_shelves};
 pub use kinds::{
     BigText, KindDocument, KindNote, NewKindNote, Tsvector, create_big_text_table,

@@ -93,6 +93,21 @@ impl Route {
         }
     }
 
+    /// Takes the script `sql`, which ran.
+    pub(crate) fn script(&mut self, sql: &str) {
+        if let Some(context) = &mut self.0 {
+            context.follow_script(&(), sql);
+            context.unknown.clear();
+        }
+    }
+
+    /// Ends the body that ran.
+    pub(crate) fn end(&mut self) {
+        if let Some(context) = &mut self.0 {
+            context.end_migration();
+        }
+    }
+
     /// What the body of migration `version` sends: the operations of `plan`
     /// on `dialect`, or opaque without one; and what they do differently
     /// than written. The route then follows it.
@@ -113,8 +128,10 @@ impl Route {
 
         for operation in plan.operations() {
             let Operation::Schema(op) = operation else {
-                scripts.push(render(operation, dialect)?);
-                self.uncertain();
+                let sql = render(operation, dialect)?;
+
+                self.script(&sql);
+                scripts.push(sql);
 
                 continue;
             };
@@ -132,6 +149,8 @@ impl Route {
             scripts.push(script);
             warnings.extend(self.follow(version, op, dialect));
         }
+
+        self.end();
 
         let execution = if partial {
             Execution::Partial(scripts)

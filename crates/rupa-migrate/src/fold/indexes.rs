@@ -1,100 +1,14 @@
 //! Steps on indexes, and where their names must be unique.
 
-use std::sync::Arc;
-
-use rupa_core::dialect::DynDialect;
-use rupa_core::ir::TableRef;
 use rupa_core::schema::Index;
-use rupa_sql::RenderError;
-use rupa_sql::ddl::{IndexKeyPartKind, IndexKeyText};
+use rupa_sql::ddl::IndexKeyPartKind;
 
 use super::FoldErrorKind;
-use super::names::{self, Name, Space};
+use super::index::{IndexState, PlannedIndex, Source, database_index, key_text};
+use super::names::{Name, Space};
 use super::parts::{Made, TableState};
 use super::state::Scope;
-use crate::{DatabaseIndex, DatabaseIndexPart, Engine};
-
-/// An index, as a step planned it or MySQL made it for a foreign key.
-#[derive(Debug, Clone)]
-pub(super) struct IndexState<M> {
-    pub(super) made: Made<M>,
-    pub(super) index: DatabaseIndex,
-    /// The step's own index; `None` for one MySQL made.
-    pub(super) planned: Option<PlannedIndex>,
-}
-
-/// An index as a step planned it.
-#[derive(Debug, Clone)]
-pub(super) struct PlannedIndex {
-    index: Arc<Index>,
-    /// Every column its key and condition name, with its name now.
-    columns: Vec<(&'static str, &'static str)>,
-}
-
-impl PlannedIndex {
-    /// `index` with its columns under the names they have.
-    fn new(index: &Index, text: &IndexKeyText) -> Self {
-        Self {
-            index: Arc::new(index.clone()),
-            columns: text.columns.iter().map(|&name| (name, name)).collect(),
-        }
-    }
-
-    /// Whether the key or condition names a column `same` picks.
-    pub(super) fn names(&self, same: impl Fn(&str) -> bool) -> bool {
-        self.columns.iter().any(|(_, now)| same(now))
-    }
-}
-
-impl<M> IndexState<M> {
-    /// Renames a column in the key and condition, which PostgreSQL and
-    /// SQLite rewrite. MySQL refuses it for a column an expression names.
-    pub(super) fn rename_column(
-        &mut self,
-        engine: Engine,
-        from: &str,
-        to: &'static str,
-    ) -> Result<(), RenderError> {
-        let same = |name: &str| names::same(engine, Space::Column, name, from);
-
-        for part in &mut self.index.parts {
-            if let DatabaseIndexPart::Column(column) = part
-                && same(column)
-            {
-                to.clone_into(column);
-            }
-        }
-
-        if engine == Engine::MySql {
-            return Ok(());
-        }
-
-        if let Some(planned) = self.planned.as_mut().filter(|planned| planned.names(same)) {
-            for (_, now) in planned.columns.iter_mut().filter(|(_, now)| same(now)) {
-                *now = to;
-            }
-
-            self.index = database_index(
-                &planned.index,
-                key_text(engine, &planned.index, &planned.columns)?,
-            );
-        }
-
-        Ok(())
-    }
-
-    /// The columns of the key, if it has no expression.
-    pub(super) fn columns(&self) -> Option<Vec<&str>> {
-        self.index
-            .parts
-            .iter()
-            .map(|part| match part {
-                DatabaseIndexPart::Column(column) => Some(column.as_str()),
-                _ => None,
-            })
-            .collect()
-    }
-}
+use crate::Engine;
 
 impl<M: Clone> super::Context<M> {
     pub(super) fn create_index(&mut self, by: &M, index: &Index) -> Result<(), FoldErrorKind<M>> {
@@ -105,8 +19,9 @@ impl<M: Clone> super::Context<M> {
             .take_while(|part| part.kind == IndexKeyPartKind::Column)
             .map(|part| part.text.as_str())
             .collect();
-        let at = self.table(index.table)?;
-        let Some((scope, name)) = self.index_scope(index.table, at, index.name) else {
+        let table = self.canonical(index.table.into());
+        let at = self.table(table)?;
+        let Some((scope, name)) = self.index_scope(table, at, index.name) else {
             return Ok(());
         };
 
@@ -133,7 +48,7 @@ impl<M: Clone> super::Context<M> {
         self.tables[at].indexes.push(IndexState {
             made,
             index: database_index(index, text),
-            planned: Some(planned),
+            source: Source::Planned(planned),
         });
         self.retire_implicit(at);
 
@@ -155,7 +70,7 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn drop_index(
         &mut self,
         by: &M,
-        table: TableRef,
+        table: Name<'_>,
         name: &str,
     ) -> Result<(), FoldErrorKind<M>> {
         let at = if self.engine == Engine::MySql {
@@ -197,10 +112,10 @@ impl<M: Clone> super::Context<M> {
     /// name there; `None` on MySQL without the table.
     pub(super) fn index_scope<'n>(
         &self,
-        table: TableRef,
+        table: Name<'n>,
         at: Option<usize>,
         name: &'n str,
-    ) -> Option<(Scope<'static>, Name<'n>)> {
+    ) -> Option<(Scope<'n>, Name<'n>)> {
         if self.engine == Engine::MySql {
             return at.map(|at| (Scope::Table(at), Name::member(Space::Index, name)));
         }
@@ -225,7 +140,7 @@ impl<M: Clone> super::Context<M> {
         columns: &[&str],
     ) -> Option<&Made<M>> {
         let replaced = |index: &IndexState<M>| {
-            index.planned.is_none()
+            index.source.is_implicit()
                 && index
                     .columns()
                     .is_some_and(|served| self.starts(columns, &served))
@@ -235,14 +150,14 @@ impl<M: Clone> super::Context<M> {
             let index = table
                 .indexes
                 .iter()
-                .find(|index| self.same(Space::Index, &index.index.name, name.name))
+                .find(|index| index.is(self.engine, name.name))
                 .filter(|index| !replaced(index))
                 .map(|index| &index.made);
             let unique = table
                 .constraints
                 .iter()
                 .filter(|_| self.engine != Engine::Sqlite)
-                .find(|constraint| constraint.is_unique(self.engine, name.name))
+                .find(|constraint| constraint.is_index(self.engine, name.name))
                 .map(|constraint| &constraint.made);
 
             index.or(unique)
@@ -260,12 +175,10 @@ impl<M: Clone> super::Context<M> {
             .collect();
 
         for (table, _) in self.tables.iter_mut().zip(shared).filter(|(_, s)| *s) {
-            table
-                .indexes
-                .retain(|index| !names::same(engine, Space::Index, &index.index.name, name.name));
+            table.indexes.retain(|index| !index.is(engine, name.name));
             table
                 .constraints
-                .retain(|c| engine == Engine::Sqlite || !c.is_unique(engine, name.name));
+                .retain(|c| engine == Engine::Sqlite || !c.is_index(engine, name.name));
         }
     }
 
@@ -288,7 +201,7 @@ impl<M: Clone> super::Context<M> {
         table
             .indexes
             .iter()
-            .any(|index| self.same(Space::Index, &index.index.name, name))
+            .any(|index| index.is(self.engine, name))
     }
 
     /// Whether `table` has a unique constraint named `name`.
@@ -296,7 +209,7 @@ impl<M: Clone> super::Context<M> {
         table
             .constraints
             .iter()
-            .any(|constraint| constraint.is_unique(self.engine, name))
+            .any(|constraint| constraint.is_index(self.engine, name))
     }
 }
 
@@ -311,34 +224,5 @@ fn shares<M>(
     match scope {
         Scope::Table(own) if engine == Engine::MySql => own == at,
         _ => table.schema.as_deref() == schema,
-    }
-}
-
-fn key_text(
-    engine: Engine,
-    index: &Index,
-    renamed: &[(&'static str, &'static str)],
-) -> Result<IndexKeyText, RenderError> {
-    rupa_sql::ddl::index_key_text(index, renamed, &DynDialect::new(engine.dialect()))
-}
-
-/// `index` as a database reports it, with its key written as `text`.
-fn database_index(index: &Index, text: IndexKeyText) -> DatabaseIndex {
-    let parts = text
-        .parts
-        .into_iter()
-        .map(|part| {
-            if part.kind == IndexKeyPartKind::Column {
-                DatabaseIndexPart::Column(part.text)
-            } else {
-                DatabaseIndexPart::Expression(part.text)
-            }
-        })
-        .collect();
-
-    DatabaseIndex {
-        unique: index.unique,
-        predicate: text.predicate,
-        ..DatabaseIndex::new(index.name, parts)
     }
 }

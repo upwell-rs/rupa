@@ -1,15 +1,17 @@
 //! The schema so far: what earlier steps created and who created it, what
 //! they dropped or renamed, and how certain each of those is.
 
-use rupa_core::ir::TableRef;
 use rupa_core::schema::TypeRef;
 
 use super::graves::{End, Graves};
 use super::names::{self, Name, Space};
 use super::parts::{Made, TableState, TypeState};
 use super::strays::Stray;
-use super::{FoldErrorKind, SchemaObject};
+use super::{FoldErrorKind, Reader, SchemaObject};
 use crate::Engine;
+
+/// The schema PostgreSQL creates unqualified names in unless told otherwise.
+const PUBLIC: &str = "public";
 
 /// The schema the steps folded so far leave behind, in which the next step
 /// is checked. `M` names the migration of a step.
@@ -28,6 +30,7 @@ pub(crate) struct Context<M> {
     pub(super) strays: Vec<Stray<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
+    pub(super) reader: Reader,
     /// What the steps used that no earlier step told of, each once, since
     /// the caller last took it.
     pub(crate) unknown: Vec<Unknown>,
@@ -79,6 +82,7 @@ impl<M: Clone> Context<M> {
             types: Vec::new(),
             strays: Vec::new(),
             graves: Graves::new(),
+            reader: Reader::new(),
             unknown: Vec::new(),
         }
     }
@@ -100,10 +104,32 @@ impl<M: Clone> Context<M> {
         })
     }
 
+    /// How `by` ends `from`, which goes on as `to`.
+    pub(super) fn moved(&self, by: &M, from: Name<'_>, to: Name<'_>) -> Option<End<M>> {
+        match to.schema.filter(|_| from.schema != to.schema) {
+            Some(schema) => self.end(by, Some(&format!("{schema}.{}", to.name))),
+            None => self.end(by, Some(to.name)),
+        }
+    }
+
     /// How `by` ends something of mark `made` along with what it drops;
     /// `None` if that may not have been part of it.
     pub(super) fn dropped_along(&self, by: &M, made: &Made<M>) -> Option<End<M>> {
         self.end(by, None).filter(|_| made.certain(self.epoch))
+    }
+
+    /// `name` as the schema built so far has it. PostgreSQL's `public` is the
+    /// connection's own schema there. When checking the search path isn't
+    /// known, so the two spellings stay apart.
+    pub(super) fn canonical<'n>(&self, name: Name<'n>) -> Name<'n> {
+        let own = self.engine == Engine::Postgres
+            && self.mode == Mode::Fold
+            && name.schema == Some(PUBLIC);
+
+        Name {
+            schema: name.schema.filter(|_| !own),
+            ..name
+        }
     }
 
     /// Whether `a` and `b` are one name of `space`.
@@ -127,17 +153,13 @@ impl<M: Clone> Context<M> {
 
     /// The live table a step changes, refusing one a certain step dropped or
     /// renamed; `None` for one no step made, noted as unknown.
-    pub(super) fn table(&mut self, table: TableRef) -> Result<Option<usize>, FoldErrorKind<M>> {
-        let name = table.into();
-
+    pub(super) fn table(&mut self, name: Name<'_>) -> Result<Option<usize>, FoldErrorKind<M>> {
         self.touch(name);
         self.resolve(self.find_table(name), Scope::Database, name)
     }
 
     /// The live type a step changes, as [`table`](Self::table) finds a table.
-    pub(super) fn ty(&mut self, ty: TypeRef) -> Result<Option<usize>, FoldErrorKind<M>> {
-        let name = ty.into();
-
+    pub(super) fn ty(&mut self, name: Name<'_>) -> Result<Option<usize>, FoldErrorKind<M>> {
         self.touch(name);
         self.resolve(self.find_type(name), Scope::Database, name)
     }
@@ -262,7 +284,7 @@ impl<M: Clone> Context<M> {
             Scope::Database => String::new(),
             Scope::Indexes(table) => table.to_owned(),
             Scope::Table(at) => self.tables[at].name.clone(),
-            Scope::Type(at) => self.types[at].ty.name.to_owned(),
+            Scope::Type(at) => self.types[at].ty.name.clone(),
         };
         let field = matches!(scope, Scope::Type(_));
         let name_of = name.name.to_owned();

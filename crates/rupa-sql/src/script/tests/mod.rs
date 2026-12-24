@@ -1,3 +1,5 @@
+//! Tests of splitting scripts into tokens and statements.
+
 mod mysql;
 mod postgres;
 mod roundtrip;
@@ -94,4 +96,44 @@ fn inspect_errors_stop_parsing_before_boundary_errors() {
         Script::parse_with(sql, MYSQL, |_| Ok::<_, Refused>(())).map(drop),
         Err(Refused::Split(SplitError::CompoundStatement(10)))
     );
+}
+
+#[test]
+fn a_refusal_tells_the_byte_it_is_at() {
+    let cases = [
+        ("SELECT 'a", MYSQL_LITERAL, SplitError::Unterminated(7), 7),
+        (r"SELECT 'a\''", MYSQL, SplitError::AmbiguousEscape(7), 7),
+        (
+            "SELECT 1; END",
+            MYSQL,
+            SplitError::CompoundStatement(10),
+            10,
+        ),
+        (
+            "CREATE FUNCTION f() BEGIN ATOMIC",
+            Grammar::Postgres,
+            SplitError::AtomicBody(26),
+            26,
+        ),
+        ("\nDELIMITER", MYSQL, SplitError::Delimiter(1), 1),
+        ("SELECT /*! 1; */", MYSQL, SplitError::Executable(12), 12),
+        (
+            r"SELECT \G",
+            Grammar::Postgres,
+            SplitError::ClientCommand(7),
+            7,
+        ),
+        (
+            "CREATE TRIGGER t",
+            Grammar::Sqlite,
+            SplitError::Trigger(7),
+            7,
+        ),
+    ];
+
+    for (sql, grammar, refused, expected) in cases {
+        let error = split(sql, grammar).expect_err("the script is refused");
+        assert_eq!(error, refused, "{sql}");
+        assert_eq!(error.at(), expected, "{sql}");
+    }
 }

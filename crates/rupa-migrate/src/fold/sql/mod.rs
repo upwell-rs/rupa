@@ -1,0 +1,36 @@
+//! Folding the SQL of a migration: each statement is read into a
+//! [`Change`](change::Change) of the schema, which then runs through the
+//! operations plan steps use.
+//!
+//! A statement ends in one of three ways. It is applied, it is skipped since
+//! it changes nothing the schema so far holds, or it can't be read. Building
+//! a schema refuses the last, naming the statement, and checking is uncertain
+//! from there on.
+//!
+//! An engine's reader is all another dialect adds: [`Script`] asks it for the
+//! change of each statement.
+
+mod ahead;
+mod apply;
+mod asides;
+mod change;
+mod cursor;
+mod docs;
+mod mask;
+pub(super) mod mentions;
+mod postgres;
+mod reader;
+mod script;
+mod statement;
+mod syntax;
+
+#[cfg(test)]
+mod tests;
+
+use asides::Asides;
+use script::Script;
+
+pub(super) use reader::Reader;
+pub(super) use script::Extent;
+use script::Scripts;
+pub use syntax::SyntaxError;

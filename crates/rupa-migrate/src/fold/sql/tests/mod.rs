@@ -1,0 +1,68 @@
+//! Tests of reading PostgreSQL's SQL: what each statement does to the schema,
+//! what is refused where, and what a check of a catalog makes of it. The
+//! conformance corpus compares the same with a database.
+
+mod asides;
+mod cascades;
+mod check;
+mod columns;
+mod docs;
+mod doubts;
+mod expressions;
+mod keys;
+mod labels;
+mod names;
+mod redacted;
+mod refused;
+mod statements;
+
+use crate::{DatabaseSchema, DatabaseTable, Engine, FoldError, FoldErrorKind, Folder};
+
+/// Folds `scripts`, each named by its position.
+fn fold(scripts: &[&str]) -> Result<DatabaseSchema, FoldError> {
+    let mut folder = Folder::new(Engine::Postgres);
+
+    for (index, script) in scripts.iter().enumerate() {
+        folder.script(&(index + 1).to_string(), 1, script)?;
+    }
+
+    Ok(folder.finish())
+}
+
+/// The schema `script` leaves behind.
+fn folded(script: &str) -> DatabaseSchema {
+    fold(&[script]).unwrap_or_else(|error| panic!("{script}: {error}"))
+}
+
+/// Why `scripts` don't fold.
+fn refusal(scripts: &[&str]) -> FoldError {
+    fold(scripts).expect_err("the scripts don't fold")
+}
+
+/// Checks that `scripts` don't fold since rupa can't read what they change.
+fn assert_unreadable(scripts: &[&str]) {
+    let refused = refusal(scripts);
+
+    assert!(
+        matches!(*refused.kind, FoldErrorKind::Unreadable),
+        "{scripts:?}: {refused:?}"
+    );
+}
+
+/// Table `name` of `schema`.
+fn table<'s>(schema: &'s DatabaseSchema, name: &str) -> &'s DatabaseTable {
+    schema
+        .tables
+        .iter()
+        .find(|table| table.name == name)
+        .unwrap_or_else(|| panic!("table {name} in {schema:?}"))
+}
+
+/// The names of the columns of table `name`.
+fn columns<'s>(schema: &'s DatabaseSchema, name: &str) -> Vec<&'s str> {
+    table(schema, name)
+        .columns
+        .iter()
+        .map(|column| column.name.as_str())
+        .collect()
+}

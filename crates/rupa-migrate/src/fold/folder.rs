@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "schema")]
+use super::sql::Extent;
 use super::{Context, FoldError, Mode};
 use crate::{DatabaseSchema, Engine, Plan};
 
@@ -11,14 +13,16 @@ use crate::{DatabaseSchema, Engine, Plan};
 /// earlier step dropped or never made, or makes something that exists, is
 /// refused.
 ///
-/// A SQL or native step is refused, since rupa can't read what it changes.
+/// With the `schema` feature the SQL of scripts and steps is read too, on
+/// PostgreSQL so far. A statement whose changes rupa can't read is refused,
+/// and so is every SQL or native step on another engine or without the
+/// feature.
 ///
-/// A name with a schema and one without are two names: `users` and
-/// `public.users` are one table only if the search path says so, which the
-/// plans don't tell. Plans that make a table, type or index under one and
-/// use it under the other are refused at the first such use, so name each
-/// the same way throughout.
-#[derive(Debug)]
+/// PostgreSQL's `public.users` is `users`: the schema is folded as a
+/// connection with the default search path sees it. On the other engines a
+/// name with a schema and one without are two names, so name each table the
+/// same way throughout.
+#[derive(Debug, Clone)]
 pub struct Folder {
     context: Context<Arc<str>>,
 }
@@ -41,10 +45,35 @@ impl Folder {
     pub fn plan(&mut self, source: &str, plan: &Plan) -> Result<(), FoldError> {
         let by: Arc<str> = Arc::from(source);
 
-        self.context.plan(&by, plan).map_err(|error| FoldError {
-            migration: error.migration.to_string(),
-            step: error.step,
-            kind: Box::new((*error.kind).map(|by| by.to_string())),
+        self.context
+            .plan(&by, plan)
+            .map_err(|error| error.map(|by| by.to_string()))
+    }
+
+    /// Folds the SQL script `sql`, which `source` names in errors: a
+    /// migration's file. `first_line` is the line of the file that `sql`
+    /// starts on, 1 for the whole file. The `--` lines a file starts with are
+    /// its header, not the docs of what follows them.
+    ///
+    /// # Errors
+    ///
+    /// The statement that can't follow the ones before it, or that rupa can't
+    /// read. The schema keeps the statements before it.
+    #[cfg(feature = "schema")]
+    pub fn script(&mut self, source: &str, first_line: u32, sql: &str) -> Result<(), FoldError> {
+        let by: Arc<str> = Arc::from(source);
+        let extent = if first_line > 1 {
+            Extent::Part
+        } else {
+            Extent::File
+        };
+
+        self.context.script(&by, sql, extent).map_err(|mut error| {
+            if let Some(statement) = &mut error.statement {
+                statement.line = statement.line.saturating_add(first_line.saturating_sub(1));
+            }
+
+            error.map(|by| by.to_string())
         })
     }
 

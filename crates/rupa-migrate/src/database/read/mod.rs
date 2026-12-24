@@ -12,7 +12,6 @@ mod postgres;
 mod queries;
 mod rows;
 mod sqlite;
-mod types;
 
 pub(crate) use assemble::assemble;
 pub use error::ReadError;

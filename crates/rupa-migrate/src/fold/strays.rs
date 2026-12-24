@@ -2,10 +2,9 @@
 //! one a SQL step created. The check knows nothing else of those tables, but
 //! a change of the enum has to reach the columns on MySQL and SQLite.
 
-use rupa_core::ir::TableRef;
 use rupa_core::schema::ColumnDef;
 
-use super::names::{Name, Space};
+use super::names::{Name, Qualified, Space};
 use super::parts::ColumnState;
 use super::{Context, FoldErrorKind};
 use crate::Engine;
@@ -13,14 +12,14 @@ use crate::Engine;
 /// A table no step made, and the columns of an enum that steps added to it.
 #[derive(Debug, Clone)]
 pub(super) struct Stray<M> {
-    pub(super) table: TableRef,
+    pub(super) table: Qualified,
     pub(super) columns: Vec<ColumnState<M>>,
 }
 
 impl<M> Stray<M> {
     /// Whether the table is `table` on `engine`.
-    fn is(&self, engine: Engine, table: TableRef) -> bool {
-        Name::from(self.table).is(engine, table.into())
+    fn is(&self, engine: Engine, table: Name<'_>) -> bool {
+        self.table.table().is(engine, table)
     }
 }
 
@@ -31,7 +30,7 @@ impl<M: Clone> Context<M> {
     pub(super) fn stray_column(
         &mut self,
         by: &M,
-        table: TableRef,
+        table: Name<'_>,
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
         let engine = self.engine;
@@ -51,7 +50,7 @@ impl<M: Clone> Context<M> {
         match self.strays.iter_mut().find(|own| own.is(engine, table)) {
             Some(own) => own.columns.push(state),
             None => self.strays.push(Stray {
-                table,
+                table: table.into(),
                 columns: vec![state],
             }),
         }
@@ -82,7 +81,7 @@ impl<M: Clone> Context<M> {
         Ok(())
     }
 
-    pub(super) fn drop_stray_column(&mut self, table: TableRef, column: &str) {
+    pub(super) fn drop_stray_column(&mut self, table: Name<'_>, column: &str) {
         let engine = self.engine;
 
         if let Some(columns) = self.stray_columns(table) {
@@ -90,7 +89,7 @@ impl<M: Clone> Context<M> {
         }
     }
 
-    pub(super) fn rename_stray_column(&mut self, table: TableRef, from: &str, to: &'static str) {
+    pub(super) fn rename_stray_column(&mut self, table: Name<'_>, from: &str, to: &str) {
         let engine = self.engine;
 
         if let Some(own) = self
@@ -101,24 +100,24 @@ impl<M: Clone> Context<M> {
         }
     }
 
-    pub(super) fn rename_strays(&mut self, table: TableRef, to: &'static str) {
+    pub(super) fn rename_strays(&mut self, table: Name<'_>, to: Name<'_>) {
         let engine = self.engine;
 
-        self.forget_strays(TableRef { name: to, ..table });
+        self.forget_strays(to);
 
         for own in self.strays.iter_mut().filter(|own| own.is(engine, table)) {
-            own.table.name = to;
+            own.table = to.into();
         }
     }
 
     /// Forgets the columns of `table`, which is gone or which a step made.
-    pub(super) fn forget_strays(&mut self, table: TableRef) {
+    pub(super) fn forget_strays(&mut self, table: Name<'_>) {
         let engine = self.engine;
 
         self.strays.retain(|own| !own.is(engine, table));
     }
 
-    fn stray_columns(&mut self, table: TableRef) -> Option<&mut Vec<ColumnState<M>>> {
+    fn stray_columns(&mut self, table: Name<'_>) -> Option<&mut Vec<ColumnState<M>>> {
         let engine = self.engine;
 
         self.strays

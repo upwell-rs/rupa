@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{Context, FoldError, Mode, PlanSource, Unknown};
+use super::{Context, FoldError, PlanSource, Unknown};
 use crate::catalog::CatalogEntry;
 use crate::{Catalog, Engine, Reversal, Warning};
 
@@ -47,11 +47,8 @@ impl<M> Catalog<'_, M> {
         let incrementals: Vec<_> = self.incrementals().collect();
         let covered = self.snapshots().next().map(|first| first.version);
         let mut unknowns = Unknowns::new();
-        let mut folded = walk(
-            Context::new(engine, Mode::Check),
-            &incrementals,
-            &mut unknowns,
-        );
+        let empty = self.empty(engine);
+        let mut folded = walk(empty.clone(), &incrementals, &mut unknowns);
         let mut found = Vec::new();
 
         if covered.is_some() {
@@ -68,7 +65,7 @@ impl<M> Catalog<'_, M> {
                 .copied()
                 .filter(|entry| entry.version > base.version);
             let run: Vec<_> = std::iter::once(base).chain(after).collect();
-            let mut start = Context::new(engine, Mode::Check);
+            let mut start = empty.clone();
 
             start.follow_covered(base, incrementals.iter().copied(), |entry| {
                 PlanSource::Up(entry.version)

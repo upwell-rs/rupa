@@ -3,6 +3,7 @@ use rupa::{DialectId, Execute as _, raw};
 
 use super::support::{
     CATALOG_PROBE, assert_no_planted_operator_ran, dialect, engine, plant_operators, script,
+    server_version,
 };
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::read;
@@ -61,8 +62,7 @@ pub(super) fn case_reading_leaves_the_history_tables_out<H: Harness>(h: &mut H) 
 /// Whether the server takes a `NOT NULL` without checking it: PostgreSQL 18
 /// and newer.
 fn takes_unchecked<H: Harness>(h: &H) -> bool {
-    dialect(h) == DialectId::Postgres
-        && h.count("SELECT current_setting('server_version_num')::int8") >= 180_000
+    server_version(h) >= Some(180_000)
 }
 
 pub(super) fn case_a_not_null_that_was_never_checked_does_not_count<H: Harness>(h: &mut H) {

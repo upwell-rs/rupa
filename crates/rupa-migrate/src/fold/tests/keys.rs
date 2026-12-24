@@ -191,3 +191,34 @@ fn a_check_name_is_the_tables_own_on_postgres() {
         "3, step 1: constraint `checked` of table `notes` exists already, created by 2"
     );
 }
+
+#[test]
+fn a_planned_table_references_itself_with_public_and_without() {
+    let nodes = Table::named("nodes")
+        .column(ColumnDef::new("id", ColumnType::BigInt))
+        .primary_key(["id"])
+        .foreign_key(ForeignKey::new(
+            ["id"],
+            Reference {
+                table: TableRef::with_schema("public", "nodes"),
+                columns: &["id"],
+            },
+        ));
+    let schema = fold(Engine::Postgres, &[Plan::new().create_table(nodes)]);
+
+    assert_eq!(table(&schema, "nodes").foreign_keys.len(), 1);
+}
+
+#[test]
+fn a_foreign_key_shares_the_names_of_constraints_on_postgres() {
+    let plans = [
+        both(),
+        Plan::new().add_constraint(NOTES, check("notes_author_id_fkey")),
+    ];
+
+    assert!(matches!(
+        *refusal(Engine::Postgres, &plans).kind,
+        FoldErrorKind::Exists { .. }
+    ));
+    assert_eq!(fold(Engine::Sqlite, &plans).tables.len(), 2);
+}

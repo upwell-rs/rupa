@@ -4,6 +4,7 @@
 /// into the script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum SplitError {
     /// A quote, comment or dollar-quoted body is never closed.
     #[error("unterminated SQL quote or comment at byte {0}")]
@@ -46,4 +47,20 @@ pub enum SplitError {
          run its script with the driver's native batch execution"
     )]
     Trigger(usize),
+}
+
+impl SplitError {
+    /// The byte of the script it is at.
+    pub const fn at(&self) -> usize {
+        match self {
+            Self::Unterminated(at)
+            | Self::AmbiguousEscape(at)
+            | Self::CompoundStatement(at)
+            | Self::AtomicBody(at)
+            | Self::Delimiter(at)
+            | Self::Executable(at)
+            | Self::ClientCommand(at)
+            | Self::Trigger(at) => *at,
+        }
+    }
 }

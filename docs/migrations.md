@@ -1874,6 +1874,58 @@ commit, and fails if the timeout runs out. WAL readers never wait. A status
 is a snapshot, and a runner may start right after it was read. `apply`
 re-checks everything under exclusion.
 
+### What the checks read in SQL
+
+`validate`, `plan` and `apply` follow what each migration makes, renames and
+drops, and refuse a step on something an earlier one dropped or renamed. With
+the `schema` feature of `rupa-migrate` they follow the SQL of PostgreSQL too:
+scripted migrations, `sql` steps and `native` steps for PostgreSQL. Without the
+feature, and for the SQL of MySQL and SQLite, anything a SQL step may have
+changed is unknown from there on.
+
+| Statement | Read as |
+|---|---|
+| `CREATE`, `ALTER`, `DROP` and renames of tables, their columns, constraints and indexes, and of enum, composite, range and domain types; `COMMENT ON` those | the change it makes |
+| views, materialized views, sequences, temporary relations, and indexes on them | names taken, also through renames and by the sequences of `serial` and identity columns; what else they are isn't kept |
+| `DROP .. CASCADE` | what goes along: computed columns, columns of a dropped type, foreign keys resting on a dropped key or unique index |
+| functions, procedures, triggers, policies, extensions, grants, `INSERT`, `UPDATE`, `DELETE`, `SELECT` of PostgreSQL's own functions, also to fill a temporary table or a materialized view, `EXPLAIN` without `ANALYZE` | nothing changes |
+| `DO`, `CALL`, `SELECT` of other functions, of one SQL made with the name of a built-in one, and of those that run SQL, such as `query_to_xml`, also to fill a temporary table or a materialized view, `CREATE TABLE .. AS`, `SELECT .. INTO`, `LIKE`, `INHERITS`, partitions, writes to `pg_catalog`, a `DROP .. CASCADE` of something a default, a computed column, a check or an index names or calls a function of, of one of two keys a foreign key may rest on, or of an extension, a language or an access method, an unnamed index on `OVERLAPS` or `IS NORMALIZED`, anything rupa doesn't know | unknown from there on |
+| a data change that calls a function rupa doesn't know | nothing changes for `Folder`, unknown from there on for a check |
+| `EXPLAIN ANALYZE` | what the statement after it is read as, since that runs |
+| a changed `search_path`, `SET LOCAL SCHEMA` or role | unknown for the rest of the migration |
+
+- **A check refuses only what the database would refuse.** SQL it can't read
+  leaves what comes before it uncertain, and later steps on that run as written.
+- **A name no migration creates** gives `Warning::UnknownName`, in SQL as in
+  other steps, and is sent as written.
+- **`t` and `public.t` may be two tables** to a check, since the search path of
+  the target isn't known.
+- **SQL never changes a checksum** or a statement rupa sends.
+
+`Folder` builds a `DatabaseSchema` from the same migrations without a database,
+so it can't be uncertain: SQL it can't read is a `FoldError` with the file, the
+line and the statement. Of the statement the error's `Display` and `Debug` show
+what comes before the first literal, since that may be a secret, and `***` for
+the rest. If quotes don't match up or touch other text somewhere in the script,
+they show only `***`. There `public.t` is `t`, as with PostgreSQL's own search
+path, and `--` lines become the `docs` of a table, a column or a type:
+
+```sql
+-- The header of the script is not documentation.
+
+-- Who may sign in
+CREATE TABLE users (
+    -- Never reused
+    id bigint PRIMARY KEY,
+    email text NOT NULL -- as typed
+);
+```
+
+The lines must stand directly above what they describe, or after a column on
+its line. A blank line between them ends the comment. Of several columns on one
+line, only the first can take the lines above. If the `CREATE` stands on that
+line too, they describe the table or type instead.
+
 ## Operator commands
 
 The `migration-commands` feature turns every operation above into a command

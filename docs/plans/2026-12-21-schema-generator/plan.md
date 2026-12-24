@@ -815,7 +815,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   survive; a missing column and unexpected labels are refused with nothing changed; labels with quotes and
   backslashes; a set of the enum keeps its values on every engine when a value is added before others or
   renamed; done when: the migration suites of all drivers and the branch checks pass
-- [ ] **T12 — Read PostgreSQL scripts** — tier: senior; depends on: T11;
+- [x] **T12 — Read PostgreSQL scripts** — tier: senior; depends on: T11;
   files: `Cargo.toml`, `Cargo.lock`, `crates/rupa-migrate/Cargo.toml`, `crates/rupa-migrate/src/fold/`,
   `crates/rupa-conformance/`; senior because it sets the reader all three dialects share and decides
   what is skipped or refused; tests: each row of the statement table; each clause `sqlparser` refuses;
@@ -1269,3 +1269,53 @@ Decided in the review:
 - `Session::relabel` stays required, without a default, as a missing one would show only once a migration runs.
 - Commit 0df7a694 doesn't build `rupa-migrate` without a mode feature; ba482483, right after it, does.
 - Size: about 1,328 code lines (rustloc), kept as one pull request.
+
+### T12 (read PostgreSQL scripts)
+
+- `fold/sql/` reads each statement into an engine-neutral `Change`, and `fold/sql/apply/` runs that through the
+  state plan steps use. T13 and T14 add a dialect and a `read` function in `fold/sql/script.rs`; SQLite also needs a
+  splitter, since `split_script` doesn't take it.
+- Only the tokenizer of `sqlparser` is used. Its parser refuses many of the clauses listed here, so all clauses go
+  through one reader of ours instead of two readers side by side.
+- New public API: `Folder::script(source, first_line, sql)`, `SqlStatement`, `FoldError::statement`,
+  `FoldErrorKind::{Script, Syntax}`, `SyntaxError`, `docs` on `DatabaseTable`, `DatabaseColumn` and `DatabaseType`, and
+  `SplitError::at` in `rupa-sql`.
+- `public.t` is `t` in `Folder`, for plan steps too. A check keeps them apart, since it doesn't know the search path.
+- A changed `search_path` or role ends what a check follows in that migration; `Folder` refuses it.
+- A data change that calls a function rupa doesn't know is skipped by `Folder`, as the plan says, and makes a check
+  uncertain, since the function may change the schema.
+- `Route` follows nothing on PostgreSQL, where a column names its type. `Route::script` is the hook for MySQL and
+  SQLite; until T13 and T14 add readers their results are as before. Checksums come from the plan alone.
+- Two sets of tests used `CREATE TABLE` or similar as SQL rupa can't read. They now use `CREATE TABLE .. AS` or a `DO`
+  block, since the statement they had is read.
+- Known gaps: partitions are unreadable, like `INHERITS`, `LIKE` and `CREATE TABLE .. AS`; so are a `NOT NULL`
+  constraint dropped by its generated name and a dropped table whose row type a column has. Expression text can differ
+  from PostgreSQL's own spelling.
+- Size: about 4,900 net code lines (rustloc), far above the guideline; whether to split it is asked as Q16.
+
+After T12's first review:
+
+- Relations that aren't tables (views, sequences, temporary relations and their indexes) are followed by name through create, rename and drop. The sequences of serial and identity columns belong to their column.
+- A cascade takes what PostgreSQL would take. Where an expression still names what goes, or several keys cover the columns of a foreign key, the statement is unreadable instead.
+- The name of an unnamed index on an expression follows PostgreSQL's own function for it, and about 100 of them are compared with the database.
+- A query that calls an unknown function is unreadable wherever it stands: `SELECT`, `WITH`, `VALUES`, `EXPLAIN ANALYZE`, `COPY` and `DECLARE`.
+- Errors show a refused statement without its comments and with its literals masked. The raw text is in `SqlStatement.text`.
+- `FoldError.step` is an `Option`: `None` for a script of its own.
+- Known gaps: `ALTER SEQUENCE .. OWNED BY` isn't followed; views dropped by another object's cascade keep their names; functions run by triggers, `REFRESH MATERIALIZED VIEW` or an `ALTER TABLE` default or `USING` aren't weighed; `((a::text))` on a `text` column stays an expression; `read_schema` reports `DEFAULT NULL::dom` on a column of the domain `dom` as a default.
+- The `look_alike` branch of the enum check gets its test in T13, when MySQL scripts are read.
+- Two behaviour reviewers ran under one name, so the gate's ledger holds only the second one's findings. The 35 of the first were fixed in the same round and are checked in the follow-up.
+
+After T12's second review:
+
+- An error about a script that can't be read to its end shows `***` and the line number only, since a quote may be missing anywhere before it. Text that touches a quote is hidden too, which also hides some harmless SQL, such as `date'2020-01-01'`.
+- The reader keeps the name of each function a script makes and the names its statement writes. A `CASCADE` is unreadable when an expression still calls a function that may go along. Functions are matched by name only, which errs towards unreadable.
+- `IF NOT EXISTS` on a name another relation has passes over the statement, as PostgreSQL does. Where a view, a sequence or a temporary relation has the name, it is unreadable, since an earlier cascade may have removed that one.
+- When checking, a statement the database may skip because of `IF NOT EXISTS` is never refused.
+- Known gaps: operators, operator classes and casts on a dropped type aren't followed; when checking, a function made before a `DO` block isn't doubted after it.
+
+After T12's third review:
+
+- This replaces what the first two reviews say on errors: a refused statement is shown up to its first string literal, then `***`. Where the quotes of a script look out of step, `***` and the line number are all that is shown.
+- The functions a query may call without a doubt come from PostgreSQL 19's own catalog, with the syntax and type names that look like a call (598 names), and without those that run SQL or change something. One that a script makes under such a name counts as unknown.
+- A composite type has the name of a relation, as in PostgreSQL.
+- Known gaps: a materialized view or temporary table that calls an extension's function, such as `uuid_generate_v4`, is unreadable; functions reached through operators, casts or domain checks aren't followed, and neither are those a `DO` block or an extension makes under a built-in's name.

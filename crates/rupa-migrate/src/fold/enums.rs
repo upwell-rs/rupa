@@ -2,10 +2,11 @@
 //! types of one's own: MySQL's columns list the labels themselves, and
 //! SQLite's keep them as text.
 
-use rupa_core::schema::{ColumnDef, SchemaOp, TypeChange, TypeRef, ValuePosition};
+use rupa_core::schema::{ColumnDef, SchemaOp, TypeChange, TypeRef};
 
-use super::names::Name;
-use super::parts::{ColumnState, Form, TypeBody, TypeUse};
+use super::labels::LabelChange;
+use super::names::{Name, Qualified};
+use super::parts::{self, ColumnState, Form, TypeBody, TypeState, TypeUse, Written};
 use super::{Context, FoldErrorKind, spell};
 use crate::{
     Engine, EnumChange, EnumColumn, EnumColumnError, EnumColumnKind, LabelRename, ValidationError,
@@ -13,19 +14,24 @@ use crate::{
 
 impl<M: Clone> Context<M> {
     /// The labels the enum `ty` has by now, if a step made it.
-    pub(crate) fn labels(&self, ty: TypeRef) -> Option<Vec<&'static str>> {
-        let at = self.find_type(self.known_as(ty).into())?;
+    pub(crate) fn labels(&self, ty: TypeRef) -> Option<Vec<&str>> {
+        self.labels_of(ty.into()).map(Iterator::collect)
+    }
+
+    /// The labels of the enum `ty`, as [`labels`](Self::labels) gives them.
+    pub(super) fn labels_of(&self, ty: Name<'_>) -> Option<impl Iterator<Item = &str>> {
+        let at = self.find_type(self.known_as(ty))?;
 
         match &self.types[at].body {
-            TypeBody::Enum(labels) => Some(labels.iter().map(|label| label.name).collect()),
-            TypeBody::Composite(_) => None,
+            TypeBody::Enum(labels) => Some(labels.iter().map(|label| label.name.as_str())),
+            _ => None,
         }
     }
 
     /// The name the steps so far know `ty` by. Without types of one's own no
     /// search path tells `status` from `public.status`, so a step on one
     /// means the other if that is the only one there is.
-    pub(super) fn known_as(&self, ty: TypeRef) -> TypeRef {
+    pub(super) fn known_as<'n>(&'n self, ty: Name<'n>) -> Name<'n> {
         if self.engine == Engine::Postgres {
             return ty;
         }
@@ -33,17 +39,17 @@ impl<M: Clone> Context<M> {
         let known = self
             .holders()
             .flat_map(|(.., columns)| columns)
-            .filter_map(|column| Some(column.uses.as_ref()?.ty))
-            .chain(self.types.iter().map(|own| own.ty));
-        let mut near = None;
+            .filter_map(|column| Some(column.uses.as_ref()?.name()))
+            .chain(self.types.iter().map(TypeState::name));
+        let mut near: Option<Name<'n>> = None;
 
         for own in known {
-            if own == ty {
+            if own.is(self.engine, ty) {
                 return ty;
             }
 
-            if Name::from(own).may_be(self.engine, ty.into()) {
-                if near.is_some_and(|near| near != own) {
+            if own.may_be(self.engine, ty) {
+                if near.is_some_and(|near| !near.is(self.engine, own)) {
                     return ty;
                 }
 
@@ -60,10 +66,13 @@ impl<M: Clone> Context<M> {
             .tables
             .iter()
             .map(|own| (own.schema.as_deref(), own.name.as_str(), &*own.columns));
-        let strays = self
-            .strays
-            .iter()
-            .map(|own| (own.table.schema, own.table.name, &*own.columns));
+        let strays = self.strays.iter().map(|own| {
+            (
+                own.table.schema.as_deref(),
+                own.table.name.as_str(),
+                &*own.columns,
+            )
+        });
 
         tables.chain(strays)
     }
@@ -73,7 +82,10 @@ impl<M: Clone> Context<M> {
     /// made the type since the last one it can't read, or one may be of the
     /// type under another name. If only some of the columns are known, that
     /// shows only where no step made the type.
-    pub(super) fn may_miss(&self, ty: TypeRef, change: &TypeChange) -> bool {
+    ///
+    /// A column SQL made lists the labels without telling whose they are, so
+    /// one with those of the enum may be one of it too.
+    pub(super) fn may_miss(&self, ty: Name<'_>, change: LabelChange<'_>) -> bool {
         let used = || {
             self.holders()
                 .flat_map(|(.., columns)| columns)
@@ -81,25 +93,34 @@ impl<M: Clone> Context<M> {
                 .filter(|used| self.changes(used, change))
         };
         let changes = match change {
-            TypeChange::AddValue { .. } => self.engine == Engine::MySql,
-            TypeChange::RenameValue { .. } => self.engine != Engine::Postgres,
-            _ => false,
+            LabelChange::Add { .. } => self.engine == Engine::MySql,
+            LabelChange::Rename { .. } => self.engine != Engine::Postgres,
         };
-        let reached = used().any(|used| used.ty == ty);
-        let hidden = match self.find_type(ty.into()) {
+        let look_alike = || {
+            self.labels_of(ty).is_some_and(|labels| {
+                let labels: Vec<&str> = labels.collect();
+
+                self.holders()
+                    .flat_map(|(.., columns)| columns)
+                    .any(|state| state.lists(&labels))
+            })
+        };
+        let reached = used().any(|used| used.name().is(self.engine, ty));
+        let hidden = match self.find_type(ty) {
             Some(at) => !reached && !self.types[at].made.certain(self.epoch),
             None => !reached || self.epoch > 0,
         };
 
-        changes && (hidden || used().any(|used| used.name().may_be(self.engine, ty.into())))
+        changes
+            && (hidden || used().any(|used| used.name().may_be(self.engine, ty)) || look_alike())
     }
 
     /// Whether `change` changes a column of the use `used` in the database.
     /// On SQLite only a renamed label does, in the text of the rows; a set
     /// keeps the positions of its labels.
-    fn changes(&self, used: &TypeUse, change: &TypeChange) -> bool {
+    fn changes(&self, used: &TypeUse, change: LabelChange<'_>) -> bool {
         self.engine != Engine::Sqlite
-            || (used.form != Form::Set && matches!(change, TypeChange::RenameValue { .. }))
+            || (used.form != Form::Set && matches!(change, LabelChange::Rename { .. }))
     }
 
     /// Makes `change` to the labels of each column of the enum `ty`. A
@@ -107,24 +128,24 @@ impl<M: Clone> Context<M> {
     /// steps say, which is refused once the step runs.
     pub(super) fn relabel(
         &mut self,
-        ty: TypeRef,
-        change: &TypeChange,
+        ty: &Qualified,
+        change: LabelChange<'_>,
     ) -> Result<(), FoldErrorKind<M>> {
         let engine = self.engine;
 
         for state in self.columns_mut() {
-            let Some(used) = state.uses.as_mut().filter(|used| used.ty == ty) else {
+            let Some(used) = state.uses.as_mut().filter(|used| used.ty == *ty) else {
                 continue;
             };
-            let Ok(labels) = changed(&used.labels, change) else {
+            let Ok(labels) = change.applied(&used.labels) else {
                 continue;
             };
 
             used.labels = labels;
-            state.column.ty = spell::column_type(engine, used.written, Some(used));
+            parts::relabel(&mut state.column.ty, &used.labels);
 
-            if engine == Engine::MySql {
-                let def = ColumnDef::new(used.column, used.written);
+            if let Some(Written { column, ty }) = used.written.filter(|_| engine == Engine::MySql) {
+                let def = ColumnDef::new(column, ty);
 
                 state.column.declared = spell::declared(engine, &def, Some(used))?;
             }
@@ -136,9 +157,9 @@ impl<M: Clone> Context<M> {
     /// Forgets which columns are of the enum `ty`, which is dropped, and
     /// which hold sets of it: they stay as they are, and a type that takes
     /// the name later isn't theirs.
-    pub(super) fn forget_users(&mut self, ty: TypeRef) {
+    pub(super) fn forget_users(&mut self, ty: &Qualified) {
         for state in self.columns_mut() {
-            state.uses.take_if(|used| used.ty == ty);
+            state.uses.take_if(|used| used.ty == *ty);
         }
     }
 
@@ -152,17 +173,17 @@ impl<M: Clone> Context<M> {
     pub(crate) fn enum_change(&self, op: &SchemaOp) -> Result<Option<EnumChange>, ValidationError> {
         let SchemaOp::AlterType {
             ty,
-            change: change @ (TypeChange::AddValue { .. } | TypeChange::RenameValue { .. }),
+            change: step @ (TypeChange::AddValue { .. } | TypeChange::RenameValue { .. }),
         } = op
         else {
             return Ok(None);
         };
 
-        if self.engine == Engine::Postgres {
+        let Some(change) = LabelChange::planned(step).filter(|_| self.engine != Engine::Postgres)
+        else {
             return Ok(None);
-        }
-
-        let ty = self.known_as(*ty);
+        };
+        let ty = self.known_as((*ty).into());
         let mut columns = Vec::new();
 
         for (schema, table, states) in self.holders() {
@@ -173,7 +194,7 @@ impl<M: Clone> Context<M> {
 
         Ok(Some(EnumChange {
             columns,
-            rename: match *change {
+            rename: match *step {
                 TypeChange::RenameValue { from, to } if from != to => {
                     Some(LabelRename { from, to })
                 }
@@ -190,14 +211,18 @@ impl<M: Clone> Context<M> {
         schema: Option<&str>,
         table: &str,
         state: &ColumnState<M>,
-        ty: TypeRef,
-        change: &TypeChange,
+        ty: Name<'_>,
+        change: LabelChange<'_>,
     ) -> Result<Option<EnumColumn>, ValidationError> {
-        let Some(used) = state.uses.as_ref().filter(|used| used.ty == ty) else {
+        let Some(used) = state
+            .uses
+            .as_ref()
+            .filter(|used| used.name().is(self.engine, ty))
+        else {
             return Ok(None);
         };
         let column = &state.column.name;
-        let labels = match changed(&used.labels, change) {
+        let labels = match change.applied(&used.labels) {
             Ok(labels) => labels,
             Err(_) if self.engine == Engine::Sqlite => used.labels.clone(),
             Err(label) => {
@@ -209,10 +234,16 @@ impl<M: Clone> Context<M> {
                 .into());
             }
         };
-        let after = TypeUse { labels, ..*used };
+        let after = TypeUse {
+            ty: used.ty.clone(),
+            form: used.form,
+            written: used.written,
+            labels,
+        };
 
-        if self.engine == Engine::MySql {
-            let def = ColumnDef::new(used.column, used.written);
+        if let Some(Written { column, ty }) = used.written.filter(|_| self.engine == Engine::MySql)
+        {
+            let def = ColumnDef::new(column, ty);
 
             spell::declared(self.engine, &def, Some(&after))?;
         }
@@ -229,41 +260,4 @@ impl<M: Clone> Context<M> {
             after: after.labels,
         }))
     }
-}
-
-/// `labels` after `change`, or the label it names that isn't one of them. A
-/// label that is there already stays where it is: the column was created
-/// with it.
-fn changed(
-    labels: &[&'static str],
-    change: &TypeChange,
-) -> Result<Vec<&'static str>, &'static str> {
-    let mut labels = labels.to_vec();
-    let position = |label| labels.iter().position(|own| *own == label).ok_or(label);
-
-    match *change {
-        TypeChange::AddValue {
-            value,
-            position: at,
-        } if position(value).is_err() => {
-            let index = match at {
-                ValuePosition::Before(label) => position(label)?,
-                ValuePosition::After(label) => position(label)? + 1,
-                _ => labels.len(),
-            };
-
-            labels.insert(index, value);
-        }
-        TypeChange::RenameValue { from, to } if from != to => {
-            match (position(from), position(to)) {
-                (Ok(old), Err(_)) => labels[old] = to,
-                (Ok(old), Ok(_)) => drop(labels.remove(old)),
-                (Err(_), Ok(_)) => {}
-                (Err(missing), Err(_)) => return Err(missing),
-            }
-        }
-        _ => {}
-    }
-
-    Ok(labels)
 }

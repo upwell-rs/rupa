@@ -43,6 +43,9 @@ pub struct DatabaseType {
     pub kind: DatabaseTypeKind,
     /// The comment the database stores with the type.
     pub comment: Option<String>,
+    /// The `--` lines above the type in the script that creates it, which a
+    /// database doesn't have.
+    pub docs: Option<String>,
 }
 
 impl DatabaseType {
@@ -53,6 +56,7 @@ impl DatabaseType {
             name: name.into(),
             kind,
             comment: None,
+            docs: None,
         }
     }
 }
