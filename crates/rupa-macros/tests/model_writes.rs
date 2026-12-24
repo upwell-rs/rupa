@@ -10,7 +10,9 @@ use rupa::KeyError;
 use rupa::core::capability::shape_key;
 use rupa::core::{SqlType, Value, ValueRef};
 use rupa::prelude::*;
-use write_models::{ChildLine, Country, CountryEdit, Line, LineEdit, Otherwise, line, text};
+use write_models::{
+    ChildLine, Country, CountryEdit, Inserts, Line, LineEdit, Otherwise, line, text,
+};
 
 /// The `type` column of a line under another name.
 #[derive(Model)]
@@ -101,16 +103,6 @@ struct JoinedLine<S> {
     _twin_order: Option<i64>,
     #[from(Land::name)]
     _land: String,
-}
-
-/// Whether `T` is an insert shape of `E`: the inherent constant when it is,
-/// and otherwise that of [`Otherwise`].
-struct Inserts<T, E>(std::marker::PhantomData<(T, E)>);
-
-impl<T, E> Otherwise for Inserts<T, E> {}
-
-impl<E: Relation, T: Insertable<E>> Inserts<T, E> {
-    const ANSWER: bool = true;
 }
 
 #[test]

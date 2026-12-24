@@ -6,7 +6,7 @@ mod loaded_models;
 #[path = "support/write_models.rs"]
 #[expect(
     dead_code,
-    reason = "only `Otherwise` of the shared models is used here"
+    reason = "only the questions of the shared models are used here"
 )]
 mod write_models;
 
@@ -16,26 +16,17 @@ use loaded_models::{
     Adding, AnyOrder, Editing, InvoiceEdit, Item, ItemEdit, Line, LineKey, MarkEdit, Order,
     OrderEdit, Pruning, database, item, line, order,
 };
+use rupa::Updatable;
 use rupa::prelude::*;
-use rupa::{Insertable, Updatable};
 use rupa_driver_memory::MemoryDb;
-use write_models::Otherwise;
+use write_models::{Inserts, Otherwise};
 
-/// Whether `T` is a write shape of `E`: the inherent constants when it is,
-/// and otherwise those of [`Otherwise`].
-struct Shape<T, E>(PhantomData<(T, E)>);
+/// Whether `T` is an update shape of `E`, as [`Inserts`] tells for inserts.
+struct Updates<T, E>(PhantomData<(T, E)>);
 
-struct Patch<T, E>(PhantomData<(T, E)>);
+impl<T, E> Otherwise for Updates<T, E> {}
 
-impl<T, E> Otherwise for Shape<T, E> {}
-
-impl<T, E> Otherwise for Patch<T, E> {}
-
-impl<E: Relation, T: Insertable<E>> Shape<T, E> {
-    const ANSWER: bool = true;
-}
-
-impl<E: Relation, T: Updatable<E>> Patch<T, E> {
+impl<E: Relation, T: Updatable<E>> Updates<T, E> {
     const ANSWER: bool = true;
 }
 
@@ -97,6 +88,7 @@ fn an_insert_writes_every_level_under_the_new_keys() {
         items: vec![item(1, 1, "gift")],
         ..order()
     };
+
     assert_eq!(stored, expected);
 }
 
@@ -153,6 +145,7 @@ fn a_save_updates_inserts_and_deletes_at_every_level() {
         items: vec![item(1, 1, "card"), item(1, 2, "bag")],
         ..order
     };
+
     assert_eq!(load(&db), expected);
 }
 
@@ -182,6 +175,7 @@ fn insert_alone_adds_the_new_rows_and_leaves_the_rest() {
 
     let after = load(&db);
     let names: Vec<_> = after.items.iter().map(|i| i.name.as_str()).collect();
+
     assert_eq!(skus(&after), ["bolt", "nut", "washer"]);
     assert_eq!(names, ["gift"]);
 }
@@ -213,6 +207,7 @@ fn delete_alone_keeps_exactly_the_listed_rows() {
     update::<Order>().one(&pruning).execute(&db).expect("saves");
 
     let after = load(&db);
+
     assert_eq!(skus(&after), ["nut"]);
     assert_eq!(after.invoice, before.invoice);
 }
@@ -235,6 +230,7 @@ fn a_model_of_any_child_writes_its_list() {
         lines: vec![line(None, "nut", &[])],
         ..order
     };
+
     update::<Order>().one(&order).execute(&db).expect("saves");
 
     assert_eq!(lines(&db), [(id, String::from("nut"))]);
@@ -242,10 +238,10 @@ fn a_model_of_any_child_writes_its_list() {
 
 #[test]
 fn a_model_that_writes_lists_is_no_write_shape() {
-    const { assert!(!Shape::<OrderEdit, Order>::ANSWER) };
-    const { assert!(!Patch::<OrderEdit, Order>::ANSWER) };
-    const { assert!(!Shape::<Adding, Order>::ANSWER) };
-    const { assert!(!Patch::<Pruning, Order>::ANSWER) };
-    const { assert!(Shape::<ItemEdit, Item>::ANSWER) };
-    const { assert!(Patch::<ItemEdit, Item>::ANSWER) };
+    const { assert!(!Inserts::<OrderEdit, Order>::ANSWER) };
+    const { assert!(!Updates::<OrderEdit, Order>::ANSWER) };
+    const { assert!(!Inserts::<Adding, Order>::ANSWER) };
+    const { assert!(!Updates::<Pruning, Order>::ANSWER) };
+    const { assert!(Inserts::<ItemEdit, Item>::ANSWER) };
+    const { assert!(Updates::<ItemEdit, Item>::ANSWER) };
 }
