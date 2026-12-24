@@ -7,11 +7,12 @@ owners AS (
            CASE WHEN d.typdefault !~ '^NULL(::|$)' THEN 'default' END AS supplied
     FROM pg_catalog.pg_type d
     JOIN pg_catalog.pg_type b ON b.oid = d.typbasetype AND b.typtype <> 'd'
+    WHERE d.typtype = 'd'
     UNION ALL
     SELECT d.oid, b.required OR d.typnotnull,
            CASE WHEN d.typdefault !~ '^NULL(::|$)' THEN 'default' END
     FROM domains b
-    JOIN pg_catalog.pg_type d ON d.typbasetype = b.oid
+    JOIN pg_catalog.pg_type d ON d.typbasetype = b.oid AND d.typtype = 'd'
 ), fields AS (
     SELECT o.of_type, o.schema, o.name AS owner, a.attname::text AS name,
            a.attnum AS position, a.atttypid AS type, a.atttypmod AS modifier,

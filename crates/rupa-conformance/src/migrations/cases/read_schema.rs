@@ -13,12 +13,54 @@ const DROP_OTHER: &str = "DROP SCHEMA IF EXISTS rupa_other CASCADE";
 const UNCHECKED: &str = "CREATE TABLE notes (title text, body text NOT NULL);
      ALTER TABLE notes ADD CONSTRAINT titled NOT NULL title NOT VALID;";
 
+/// The statement `read_schema` reads PostgreSQL's columns with, from the files
+/// `rupa-migrate` builds it from.
+const COLUMNS: &str = concat!(
+    "WITH RECURSIVE ",
+    include_str!("../../../../rupa-migrate/sql/catalog/postgres/tables_cte.sql"),
+    ", ",
+    include_str!("../../../../rupa-migrate/sql/catalog/postgres/types_cte.sql"),
+    ", ",
+    include_str!("../../../../rupa-migrate/sql/catalog/postgres/fields_cte.sql"),
+    include_str!("../../../../rupa-migrate/sql/catalog/postgres/columns.sql"),
+);
+
+/// A function that gives the cost PostgreSQL's planner expects of a statement.
+const PLANNED_COST: &str = "CREATE FUNCTION planned_cost(statement text) RETURNS int8
+     LANGUAGE plpgsql AS $body$
+     DECLARE plan json;
+     BEGIN
+         EXECUTE 'EXPLAIN (FORMAT JSON) ' || statement INTO plan;
+         RETURN (plan -> 0 -> 'Plan' ->> 'Total Cost')::numeric::int8;
+     END $body$;";
+
+/// PostgreSQL's default `jit_above_cost`, past which it compiles a query
+/// before running it.
+const JIT_ABOVE_COST: i64 = 100_000;
+
 fn read<H: Harness>(h: &H) -> DatabaseSchema {
     wait!(h, super::read_schema(&mut h.connect())).expect("the schema is read")
 }
 
 pub(super) fn case_an_empty_database_has_an_empty_schema<H: Harness>(h: &mut H) {
     assert_eq!(read(h), DatabaseSchema::new(engine(h)));
+}
+
+/// PostgreSQL only: compiling the column query takes hundreds of times as long
+/// as running it.
+pub(super) fn case_reading_columns_stays_below_the_jit_limit<H: Harness>(h: &mut H) {
+    if dialect(h) != DialectId::Postgres {
+        return;
+    }
+
+    h.execute(PLANNED_COST);
+
+    let cost = h.count(&format!("SELECT planned_cost($query${COLUMNS}$query$)"));
+
+    assert!(
+        cost < JIT_ABOVE_COST,
+        "the column query is planned at {cost}, past the JIT limit"
+    );
 }
 
 pub(super) fn case_everything_a_database_declares_is_read<H: Harness>(h: &mut H) {

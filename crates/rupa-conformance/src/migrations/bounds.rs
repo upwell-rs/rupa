@@ -33,10 +33,7 @@ pub const POSTGRES_LOCKS: &str = "
     WHERE pid <> pg_backend_pid() AND locktype <> 'virtualxid'";
 
 /// The `postgres` database of a test container at `host`:`port`, with a
-/// 30 s `connect_timeout`, and a 30 s `statement_timeout` and no JIT on every
-/// session. JIT is on by default before PostgreSQL 19, and 15 spends over a
-/// second compiling the catalog query of each schema read, so the reads of one
-/// suite outlast [`SUITE_DEADLINE`].
+/// 30 s `connect_timeout`, and a 30 s `statement_timeout` on every session.
 /// The statement timeout bounds lock waits too: a session left holding the
 /// target's advisory lock or a relation lock, or a backend the server has not
 /// yet ended, fails the waiting statement with SQLSTATE 57014 instead of
@@ -44,7 +41,7 @@ pub const POSTGRES_LOCKS: &str = "
 /// bounds its connects.
 pub fn postgres_url(host: impl Display, port: u16) -> String {
     format!(
-        "postgres://postgres:postgres@{host}:{port}/postgres?connect_timeout=30&options=-c%20statement_timeout%3D30s%20-c%20jit%3Doff"
+        "postgres://postgres:postgres@{host}:{port}/postgres?connect_timeout=30&options=-c%20statement_timeout%3D30s"
     )
 }
 
