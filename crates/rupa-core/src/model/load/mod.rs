@@ -17,6 +17,7 @@ mod level;
 #[cfg(test)]
 mod tests;
 
+use crate::column::column_named;
 use crate::entity::Relation;
 use crate::error::ResultError;
 use crate::ir::{BinOp, ColumnRef, ExprNode, Select, SourceId, Statement};
@@ -223,9 +224,7 @@ fn unmarked(node: &ExprNode) -> &ExprNode {
 
 /// The type of `R`'s column `name`.
 fn column_type<R: Relation>(name: &str) -> SqlType {
-    R::COLUMNS
-        .iter()
-        .find(|column| column.name == name)
+    column_named(R::COLUMNS, name)
         .map(|column| column.sql_type)
         .expect("a declared relation's columns are columns of its tables")
 }

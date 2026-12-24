@@ -1,7 +1,7 @@
 //! Columns with the values a statement of a graph gives them.
 
 use crate::builder::columns_equal;
-use crate::ir::ExprNode;
+use crate::ir::{ExprNode, FromClause, Select, TableRef};
 use crate::value::ValueRef;
 
 use super::keys::{Input, Link};
@@ -45,4 +45,22 @@ pub(super) fn linked(links: &[Link]) -> impl Iterator<Item = (&'static str, Inpu
 /// Whether `links` supplies `column`.
 pub(super) fn is_linked(links: &[Link], column: &str) -> bool {
     links.iter().any(|link| link.column == column)
+}
+
+/// Reads `projection` of the rows of `table` that `filter` finds.
+pub(super) fn select_from(
+    table: TableRef,
+    projection: Vec<ExprNode>,
+    filter: Option<ExprNode>,
+) -> Select {
+    Select {
+        from: FromClause::Table(table),
+        projection,
+        filter,
+        group_by: Vec::new(),
+        having: None,
+        order_by: Vec::new(),
+        limit: None,
+        offset: None,
+    }
 }

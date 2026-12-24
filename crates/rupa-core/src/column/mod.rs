@@ -49,6 +49,14 @@ pub struct Reference {
     pub columns: &'static [&'static str],
 }
 
+/// The column of `columns` named `name` in the database.
+pub(crate) fn column_named(
+    columns: &'static [ColumnMeta],
+    name: &str,
+) -> Option<&'static ColumnMeta> {
+    columns.iter().find(|column| column.name == name)
+}
+
 /// Static description of one entity column: everything a schema needs to
 /// know about it, available as a constant (`Relation::COLUMNS`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

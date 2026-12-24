@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use crate::builder::and_filter;
-use crate::column::ColumnMeta;
+use crate::column::{ColumnMeta, column_named};
 use crate::entity::Relation;
 use crate::error::{ResultError, RowError};
 use crate::ir::{self, ColumnRef, ExprNode, FromClause, Select, Statement, TableRef, UnOp};
@@ -12,7 +12,7 @@ use crate::model::{Key, chunk_len, one_of, params};
 use crate::row::RowCursor;
 use crate::value::Value;
 
-use super::columns::{all_equal, is_linked, linked, resolve_all};
+use super::columns::{all_equal, is_linked, linked, resolve_all, select_from};
 use super::keys::Link;
 use super::op::{Answer, Running, Step};
 
@@ -28,7 +28,7 @@ pub(super) struct Delete {
     table: TableRef,
     key: Vec<&'static ColumnMeta>,
     own_key: Vec<&'static str>,
-    loaded: Select,
+    loaded: Option<Select>,
     links: Vec<Link>,
     kept: Vec<Key>,
     stored: HashSet<Key>,
@@ -75,12 +75,7 @@ impl Delete {
             .collect();
         let key = E::ID_COLUMNS
             .iter()
-            .map(|id| {
-                E::COLUMNS
-                    .iter()
-                    .find(|column| column.name == *id)
-                    .expect("a key column is a column of its table")
-            })
+            .map(|id| column_named(E::COLUMNS, id).expect("a key column is a column of its table"))
             .collect();
 
         Self {
@@ -91,7 +86,7 @@ impl Delete {
                 false => Stage::Start,
             },
             own_key,
-            loaded,
+            loaded: Some(loaded),
             links,
             kept,
             stored: HashSet::new(),
@@ -124,19 +119,10 @@ impl Delete {
 
                 and_filter(&mut filter, one_of(&self.own_key, some));
 
-                Some(self.read_keys(Select {
-                    from: FromClause::Table(self.table),
-                    projection: Vec::new(),
-                    filter,
-                    group_by: Vec::new(),
-                    having: None,
-                    order_by: Vec::new(),
-                    limit: None,
-                    offset: None,
-                }))
+                Some(self.read_keys(select_from(self.table, Vec::new(), filter)))
             }
             Stage::ReadLoaded => {
-                let mut loaded = self.loaded.clone();
+                let mut loaded = self.take_loaded();
 
                 if let Some(declared) = loaded.filter.take() {
                     and_filter(&mut filter, declared);
@@ -161,17 +147,21 @@ impl Delete {
     /// Whether one `DELETE` can name the rows that were loaded and every key
     /// to keep.
     fn fits_one_statement(&self, max_params: usize) -> bool {
-        let bound = self.links.len() + params(&self.loaded);
-        let most = chunk_len(max_params, bound, self.own_key.len().max(1));
+        let is_one_table = |loaded: &Select| {
+            let bound = self.links.len() + params(loaded);
+            let most = chunk_len(max_params, bound, self.own_key.len().max(1));
 
-        matches!(self.loaded.from, FromClause::Table(_)) && self.kept.len() <= most
+            matches!(loaded.from, FromClause::Table(_)) && self.kept.len() <= most
+        };
+
+        self.loaded.as_ref().is_some_and(is_one_table)
     }
 
     /// Deletes every row to delete among those `filter` finds.
     fn delete_at_once(&mut self, mut filter: Option<ExprNode>) -> Running {
         self.stage = Stage::Done;
 
-        if let Some(declared) = self.loaded.filter.take() {
+        if let Some(declared) = self.take_loaded().filter {
             and_filter(&mut filter, declared);
         }
 
@@ -182,6 +172,12 @@ impl Delete {
         }
 
         self.delete(filter)
+    }
+
+    /// The select of the rows that were loaded, for the one statement that
+    /// needs it.
+    fn take_loaded(&mut self) -> Select {
+        self.loaded.take().expect("the loaded rows are read once")
     }
 
     /// What follows once some of the listed keys were read, or none yet.

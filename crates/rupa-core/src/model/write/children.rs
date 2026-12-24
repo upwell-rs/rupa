@@ -5,28 +5,16 @@
 //! `E` is the children's table and `field` the one of `Part::LOADS` that
 //! holds them. A child is new when a key column the database generates is
 //! `None`; its linked columns always take the parent's values.
-//!
-//! A field is written in this order, so that a freed unique value can be
-//! used again:
-//!
-//! 1. [`delete_children`], for `delete`;
-//! 2. [`update_children`], then [`insert_new_children`]; for both `insert`
-//!    and `update`, [`save_children`] instead.
-//!
-//! Under a new parent only [`insert_children`] applies.
 
 use crate::capability::{CanDelete, CanInsert};
 use crate::entity::Relation;
-use crate::error::{ResultError, WriteError};
+use crate::error::ResultError;
 use crate::exec::graph::{Graph, Link, NodeId};
-use crate::key::{KeyError, KeyWriter};
+use crate::key::KeyWriter;
 use crate::model::LoadField;
-use crate::value::Value;
 
+use super::keys::{Pairs, by_key, key_of, keys_mark_new};
 use super::{KeyedModel, NestedInsert, NestedUpdate};
-
-/// The columns of a relation, paired: the parent's first.
-type Pairs = [(&'static str, &'static str)];
 
 /// Inserts every one of `children` under the new row `parent`.
 ///
@@ -43,16 +31,17 @@ where
     E: Relation + CanInsert,
     C: NestedInsert<E>,
 {
-    insert_all(graph, parent, &field.link(), children)
+    each_child(graph, parent, &field.link(), children, insert::<E, _>)
 }
 
-/// Inserts those of `children` that are new under the stored row `parent`,
-/// and leaves the others alone.
+/// Inserts the new ones of `children` under `parent`, a stored row, and
+/// leaves the others alone.
 ///
 /// # Errors
 ///
-/// [`WriteError::NoKey`] for a child without a key that the application has
-/// to supply, and why a child can't be written.
+/// [`WriteError::NoKey`](crate::error::WriteError::NoKey) for a child without
+/// a key that the application has to supply, and why a child can't be
+/// written.
 pub fn insert_new_children<E, P, C>(
     graph: &mut Graph,
     parent: NodeId,
@@ -66,14 +55,15 @@ where
     let pairs = field.link();
     let (_, new) = by_key(&pairs, children)?;
 
-    insert_all(graph, parent, &pairs, new)
+    each_child(graph, parent, &pairs, new, insert::<E, _>)
 }
 
 /// Updates every one of `children`, which must be stored under `parent`.
 ///
 /// # Errors
 ///
-/// [`WriteError::NoKey`] for a new child, and why a child can't be written.
+/// [`WriteError::NoKey`](crate::error::WriteError::NoKey) for a new child,
+/// and why a child can't be written.
 pub fn update_children<E, P, C>(
     graph: &mut Graph,
     parent: NodeId,
@@ -84,7 +74,7 @@ where
     E: Relation,
     C: NestedUpdate<E>,
 {
-    update_all(graph, parent, &field.link(), children)
+    each_child(graph, parent, &field.link(), children, update::<E, _>)
 }
 
 /// Updates the stored ones of `children` under `parent`, then inserts the
@@ -93,8 +83,9 @@ where
 ///
 /// # Errors
 ///
-/// [`WriteError::NoKey`] for a child without a key that the application has
-/// to supply, and why a child can't be written.
+/// [`WriteError::NoKey`](crate::error::WriteError::NoKey) for a child without
+/// a key that the application has to supply, and why a child can't be
+/// written.
 pub fn save_children<E, P, C>(
     graph: &mut Graph,
     parent: NodeId,
@@ -108,28 +99,15 @@ where
     let pairs = field.link();
     let (stored, new) = by_key(&pairs, children)?;
 
-    if E::ID_COLUMNS.iter().any(|id| marks_new::<E>(&pairs, id)) {
-        update_all(graph, parent, &pairs, stored)?;
+    if keys_mark_new::<E>(&pairs) {
+        each_child(graph, parent, &pairs, stored, update::<E, _>)?;
 
-        return insert_all(graph, parent, &pairs, new);
+        return each_child(graph, parent, &pairs, new, insert::<E, _>);
     }
 
-    if children.is_empty() {
-        return Ok(());
-    }
-
-    let links = links(graph, parent, &pairs);
-    let updates = children
-        .iter()
-        .map(|child| graph.try_update(|graph| child.update_in(graph, &links)))
-        .collect::<Result<Vec<_>, _>>()?;
-
-    updates
-        .into_iter()
-        .zip(children)
-        .try_for_each(|(update, child)| {
-            graph.insert_missing(update, |graph| child.insert_into(graph, &links))
-        })
+    insert_unmatched::<E, _>(graph, parent, &pairs, &stored, |graph, child, links| {
+        child.update_in(graph, links)
+    })
 }
 
 /// Deletes the rows under `parent` that `field` loads and that are not among
@@ -137,8 +115,9 @@ where
 ///
 /// # Errors
 ///
-/// [`WriteError::NoKey`] for a child without a key that the application has
-/// to supply, and [`ResultError::Key`] for a key that identifies no row.
+/// [`WriteError::NoKey`](crate::error::WriteError::NoKey) for a child without
+/// a key that the application has to supply, and [`ResultError::Key`] for a
+/// key that identifies no row.
 pub fn delete_children<E, P, C>(
     graph: &mut Graph,
     parent: NodeId,
@@ -152,7 +131,11 @@ where
     let pairs = field.link();
     let kept = children
         .iter()
-        .filter_map(|child| key_of(&pairs, child).transpose())
+        .filter_map(|child| {
+            key_of(&pairs, child)
+                .map(|key| key.map(KeyWriter::into_values))
+                .transpose()
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let links = links(graph, parent, &pairs);
 
@@ -161,16 +144,15 @@ where
     Ok(())
 }
 
-fn insert_all<'c, E, C>(
+/// Adds each of `children` with `add`, which gets its links to `parent`.
+/// Without any, nothing is read of `parent`.
+fn each_child<'c, C: 'c>(
     graph: &mut Graph,
     parent: NodeId,
     pairs: &Pairs,
     children: impl IntoIterator<Item = &'c C>,
-) -> Result<(), ResultError>
-where
-    E: Relation,
-    C: NestedInsert<E> + 'c,
-{
+    add: impl Fn(&mut Graph, &C, &[Link]) -> Result<(), ResultError>,
+) -> Result<(), ResultError> {
     let mut children = children.into_iter().peekable();
 
     if children.peek().is_none() {
@@ -179,28 +161,54 @@ where
 
     let links = links(graph, parent, pairs);
 
-    children.try_for_each(|child| graph.insert_child(|graph| child.insert_into(graph, &links)))
+    children.try_for_each(|child| add(graph, child, &links))
 }
 
-fn update_all<'c, E, C>(
+fn insert<E, C>(graph: &mut Graph, child: &C, links: &[Link]) -> Result<(), ResultError>
+where
+    E: Relation,
+    C: NestedInsert<E>,
+{
+    graph.insert_child(|graph| child.insert_into(graph, links))
+}
+
+fn update<E, C>(graph: &mut Graph, child: &C, links: &[Link]) -> Result<(), ResultError>
+where
+    E: Relation,
+    C: NestedUpdate<E>,
+{
+    child.update_in(graph, links).map(drop)
+}
+
+/// Adds the update `find` makes of each of `children`, then inserts those
+/// whose update found no row.
+fn insert_unmatched<E, C>(
     graph: &mut Graph,
     parent: NodeId,
     pairs: &Pairs,
-    children: impl IntoIterator<Item = &'c C>,
+    children: &[&C],
+    find: impl Fn(&mut Graph, &C, &[Link]) -> Result<NodeId, ResultError>,
 ) -> Result<(), ResultError>
 where
     E: Relation,
-    C: NestedUpdate<E> + 'c,
+    C: NestedInsert<E>,
 {
-    let mut children = children.into_iter().peekable();
-
-    if children.peek().is_none() {
+    if children.is_empty() {
         return Ok(());
     }
 
     let links = links(graph, parent, pairs);
+    let found = children
+        .iter()
+        .map(|child| graph.try_update(|graph| find(graph, child, &links)))
+        .collect::<Result<Vec<_>, _>>()?;
 
-    children.try_for_each(|child| child.update_in(graph, &links).map(drop))
+    found
+        .into_iter()
+        .zip(children)
+        .try_for_each(|(node, child)| {
+            graph.insert_missing(node, |graph| child.insert_into(graph, &links))
+        })
 }
 
 /// The child's columns of `pairs` with the values `parent` has in its own.
@@ -212,68 +220,4 @@ fn links(graph: &mut Graph, parent: NodeId, pairs: &Pairs) -> Vec<Link> {
             value: graph.column(parent, own),
         })
         .collect()
-}
-
-/// `children` with a key, and those that are new.
-fn by_key<'c, E, C>(
-    pairs: &Pairs,
-    children: &'c [C],
-) -> Result<(Vec<&'c C>, Vec<&'c C>), ResultError>
-where
-    E: Relation,
-    C: KeyedModel<E>,
-{
-    let mut stored = Vec::new();
-    let mut new = Vec::new();
-
-    for child in children {
-        match key_of(pairs, child)? {
-            Some(_) => stored.push(child),
-            None => new.push(child),
-        }
-    }
-
-    Ok((stored, new))
-}
-
-/// The key of `child`, or `None` for a new one.
-fn key_of<E, C>(pairs: &Pairs, child: &C) -> Result<Option<Vec<Value>>, ResultError>
-where
-    E: Relation,
-    C: KeyedModel<E>,
-{
-    let mut key = KeyWriter::new();
-
-    match child.write_key(&mut key) {
-        Ok(()) => {}
-        Err(KeyError::Missing) => {
-            let missing = E::ID_COLUMNS.get(key.len());
-
-            return match missing.is_some_and(|id| marks_new::<E>(pairs, id)) {
-                true => Ok(None),
-                false => Err(WriteError::NoKey { table: E::TABLE }.into()),
-            };
-        }
-        Err(error) => return Err(error.into()),
-    }
-
-    if key.len() != E::ID_COLUMNS.len() {
-        return Err(KeyError::Arity {
-            expected: E::ID_COLUMNS.len(),
-            found: key.len(),
-        }
-        .into());
-    }
-
-    Ok(Some(key.into_values()))
-}
-
-/// Whether a child without the key column `id` is new: the database
-/// generates it, and the parent does not supply it.
-fn marks_new<E: Relation>(pairs: &Pairs, id: &str) -> bool {
-    let is_generated = E::COLUMNS
-        .iter()
-        .any(|column| column.name == id && column.generated.is_some());
-
-    is_generated && pairs.iter().all(|(_, linked)| *linked != id)
 }

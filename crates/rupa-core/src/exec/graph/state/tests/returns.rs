@@ -111,10 +111,9 @@ fn a_row_that_may_be_deleted_is_not_given_back() {
 
 #[test]
 fn a_row_given_back_is_inserted_alone_and_the_rows_below_it_together() {
-    let scan = |place| nested::Scan { id: None, place };
     let parcels = [
         nested::Parcel {
-            scans: vec![scan("dock"), scan("truck")],
+            scans: vec![nested::scan(None, "dock"), nested::scan(None, "truck")],
             ..nested::parcel(None, "a")
         },
         nested::parcel(None, "b"),

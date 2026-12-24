@@ -8,6 +8,7 @@
 //! transaction, one statement without a transaction of its own.
 
 mod children;
+mod keys;
 mod traits;
 
 pub use children::{
