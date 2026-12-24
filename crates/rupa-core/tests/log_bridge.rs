@@ -137,9 +137,9 @@ impl Failure for NoneFree {
 }
 
 /// Every kind of event: a refused connection; a pool that hands out a
-/// connection, which is only counted, and one that has none; a transaction that fails to
-/// commit, with a slow and a failed statement, a broken stream and a
-/// savepoint; and a run whose migration fails after a schema change.
+/// connection, which is only counted, and one that has none; a transaction
+/// that fails to commit, with a slow and a failed statement, a broken stream
+/// and a savepoint; and a run whose migration fails after a schema change.
 fn work() {
     let query = raw().sql("SELECT 1").rows::<i64>();
     let text = Arc::from("SELECT $1");
