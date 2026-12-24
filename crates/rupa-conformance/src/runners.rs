@@ -228,6 +228,7 @@ where
         case_write_delete_keeps_rows_a_join_hides,
         case_write_reuses_a_freed_unique_value,
         case_write_a_row_of_another_parent,
+        case_write_a_moved_row_is_refused,
         case_write_updates_or_inserts_a_supplied_key,
         case_write_composite_keys,
         case_write_deletes_from_every_list_first,

@@ -46,10 +46,14 @@ where
 }
 
 /// Inserts those of `children` that `parent`, a stored row, does not have
-/// yet, and leaves the others alone, with the rows nested in them.
+/// yet, and leaves the others alone, with the rows nested in them. A child
+/// whose key the database generated is stored already, so `parent` must have
+/// it.
 ///
 /// # Errors
 ///
+/// [`WriteError::NotFound`](crate::error::WriteError::NotFound) for a child
+/// with such a key that `parent` does not have,
 /// [`WriteError::NoKey`](crate::error::WriteError::NoKey) for a child without
 /// a key that the application has to supply, and why a child can't be
 /// written.
@@ -67,12 +71,14 @@ where
     let (stored, new) = by_key(&pairs, children)?;
 
     if keys_mark_new::<E>(&pairs) {
+        each_child(graph, parent, &pairs, stored, |graph, child, links| {
+            check_stored::<E, _>(graph, child, links).map(drop)
+        })?;
+
         return each_child(graph, parent, &pairs, new, insert::<E, _>);
     }
 
-    insert_unmatched::<E, _>(graph, parent, &pairs, &stored, |graph, child, links| {
-        graph.update::<E>(|key| child.write_key(key), [], links)
-    })
+    insert_unmatched::<E, _>(graph, parent, &pairs, &stored, check_stored::<E, C>)
 }
 
 /// Updates every one of `children`, which must be stored under `parent`.
@@ -204,6 +210,16 @@ where
     C: NestedUpdate<E>,
 {
     child.update_in(graph, links).map(drop)
+}
+
+/// Adds the update that finds `child` among the rows with the values of
+/// `links`, and changes nothing.
+fn check_stored<E, C>(graph: &mut Graph, child: &C, links: &[Link]) -> Result<NodeId, ResultError>
+where
+    E: Relation,
+    C: KeyedModel<E>,
+{
+    graph.update::<E>(|key| child.write_key(key), [], links)
 }
 
 /// Adds the update `find` makes of each of `children`, then inserts those

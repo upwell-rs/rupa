@@ -132,13 +132,24 @@ fn a_batch_that_wrote_another_number_of_rows_is_an_error() {
 #[test]
 fn only_new_children_are_inserted_under_a_stored_row() {
     let children = [parcel(Some(5), "a"), parcel(None, "b"), parcel(None, "c")];
-    let mut graph = under_order(|graph, order| {
-        insert_new_children::<Parcels, _, _>(graph, order, &parcels(), &children)
-    });
+    let adding = || {
+        under_order(|graph, order| {
+            insert_new_children::<Parcels, _, _>(graph, order, &parcels(), &children)
+        })
+    };
 
     assert_eq!(
-        below(&mut graph, DialectId::Sqlite, vec![wrote(2)]),
-        ["INSERT parcels (code, order_id) ('b', 7), ('c', 7)"]
+        below(&mut adding(), DialectId::Sqlite, vec![key(5), wrote(2)]),
+        [
+            "SELECT id FROM parcels WHERE id = 5 AND order_id = 7",
+            "INSERT parcels (code, order_id) ('b', 7), ('c', 7)",
+        ]
+    );
+    assert_eq!(
+        refused(&mut adding(), vec![wrote(1), rows(Vec::new())]),
+        WriteError::NotFound {
+            table: Parcels::TABLE
+        }
     );
 }
 
