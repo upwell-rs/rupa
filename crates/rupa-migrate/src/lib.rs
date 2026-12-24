@@ -15,6 +15,7 @@ mod catalog;
 #[cfg(all(feature = "commands", any(feature = "sync", feature = "async")))]
 pub mod commands;
 mod coverage;
+mod database;
 mod error;
 mod macros;
 mod model;
@@ -42,6 +43,13 @@ pub use catalog::{
     CHECKSUM_FORMAT, Catalog, CatalogEntry, Checksum, Covered, LoweringPanicked, ValidationError,
 };
 pub use coverage::{Coverage, CoverageMember, CoverageSource};
+#[cfg(all(feature = "schema", any(feature = "sync", feature = "async")))]
+pub use database::read::ReadError;
+pub use database::{
+    DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
+    DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind,
+    DatabaseUnique, Supplied,
+};
 pub use error::{Error, HistoryEntry, Provenance};
 pub use model::{
     ArtifactInput, Metadata, MigrationInfo, MigrationKind, Operation, Planned, PlannedMigration,
@@ -78,7 +86,11 @@ pub mod prelude {
     };
 }
 
+#[cfg(all(feature = "schema", feature = "async", not(feature = "sync")))]
+pub use asynchronous::read_schema;
 #[cfg(all(feature = "async", not(feature = "sync")))]
 pub use asynchronous::{Adopt, Apply, Context, Inspect, Migration, Recover, Revert, Session};
+#[cfg(all(feature = "schema", feature = "sync", not(feature = "async")))]
+pub use sync::read_schema;
 #[cfg(all(feature = "sync", not(feature = "async")))]
 pub use sync::{Adopt, Apply, Context, Inspect, Migration, Recover, Revert, Session};

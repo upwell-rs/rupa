@@ -1,6 +1,11 @@
 //! The PostgreSQL migration protocol's SQL, over the journal table that
 //! `sql/postgres.sql` defines. Statements that name the journal take its
 //! name qualified with the owned namespace.
+//!
+//! An operator that fits its operands' types exactly wins over one of
+//! `pg_catalog` that needs a conversion, whatever schema of the search path it
+//! is in, and its function runs as the migration role. So every operand here
+//! has a type `pg_catalog` has the operator for: `name` is cast before `||`.
 
 /// The journal table.
 pub const JOURNAL: &str = "_rupa_migrations";
@@ -27,7 +32,7 @@ pub const COLUMNS: &str = "id bigint not null, kind text not null, version text,
 /// The column signature of table `$2` in namespace `$1`.
 pub const SIGNATURE: &str = "
     SELECT coalesce(pg_catalog.string_agg(
-        a.attname || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod)
+        a.attname::pg_catalog.text || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod)
             || CASE WHEN a.attnotnull THEN ' not null' ELSE '' END,
         ', ' ORDER BY a.attnum
     ), '')

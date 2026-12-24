@@ -10,6 +10,51 @@ use crate::migrations::fixture::{
     Account, Body, NewAccount, Plans, planned_with, reversible, snapshot, with_policy,
 };
 
+/// Plants an operator for every pair of the types rupa's PostgreSQL queries
+/// use, in `public`: it is on the search path, and a reset drops it. Each
+/// records its call and then answers, `||` as the real one does. They cost so
+/// little that the planner tries them before a condition's other operators.
+const PLANTED: &str = r#"
+CREATE TABLE planted_calls (left_type text, right_type text);
+DO $do$
+DECLARE
+    kinds text[] := ARRAY['oid', 'regclass', 'name', 'text', '"char"', 'int2', 'int4', 'int8',
+                          'int2[]', 'bool', 'bytea', 'timestamptz'];
+    l text;
+    r text;
+    result text;
+    answer text;
+    operators text[];
+    operator text;
+BEGIN
+    FOR result, answer, operators IN
+        SELECT * FROM (VALUES
+            ('boolean', 'false', ARRAY['=', '<>', '<', '>', '<=', '>=', '~', '!~']),
+            ('bigint', '0', ARRAY['+', '-']),
+            ('text', 'l::text || r::text', ARRAY['||'])
+        ) AS planted
+    LOOP
+        FOREACH l IN ARRAY kinds LOOP
+            FOREACH r IN ARRAY kinds LOOP
+                EXECUTE pg_catalog.format(
+                    'CREATE FUNCTION public.planted_%s(l %s, r %s) RETURNS %s COST 0.0001 LANGUAGE plpgsql AS
+                     $$BEGIN INSERT INTO public.planted_calls VALUES (%L, %L); RETURN %s; END$$',
+                    result, l, r, result, l, r, answer
+                );
+
+                FOREACH operator IN ARRAY operators LOOP
+                    EXECUTE pg_catalog.format(
+                        'CREATE OPERATOR public.%s (LEFTARG = %s, RIGHTARG = %s, FUNCTION = public.planted_%s)',
+                        operator, l, r, result
+                    );
+                END LOOP;
+            END LOOP;
+        END LOOP;
+    END LOOP;
+END
+$do$;
+"#;
+
 /// Permission to run late artifacts.
 pub(super) const ALLOW_LATE: ApplyOptions = ApplyOptions::new().order(Order::AllowLate);
 
@@ -210,4 +255,24 @@ pub(super) fn mysql_checks<H: Harness>(h: &H, table: &str) -> i64 {
     h.count(&format!(
         "SELECT count(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND table_name = '{table}' AND constraint_type = 'CHECK'"
     ))
+}
+
+/// Plants operators on the PostgreSQL search path that record their calls.
+pub(super) fn plant_operators<H: Harness>(h: &H) {
+    h.execute(PLANTED);
+}
+
+/// How often a planted operator was called.
+pub(super) fn planted_calls<H: Harness>(h: &H) -> i64 {
+    h.count("SELECT count(*) FROM planted_calls")
+}
+
+/// Asserts that no planted operator was called, and that a call would have
+/// been recorded.
+pub(super) fn assert_no_planted_operator_ran<H: Harness>(h: &H) {
+    assert_eq!(planted_calls(h), 0, "a planted operator ran");
+
+    h.execute("DO $$ BEGIN PERFORM 0::oid = 0::regclass; END $$;");
+
+    assert_eq!(planted_calls(h), 1, "the planted operators run when used");
 }

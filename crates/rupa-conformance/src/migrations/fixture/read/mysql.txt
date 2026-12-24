@@ -1,0 +1,29 @@
+table people -- Everyone
+  org `int` Known(Int) not null
+  id `bigint` Known(BigInt) not null Identity
+  name `varchar(40)` Known(VarChar(40)) not null -- What they're called
+  active `tinyint(1)` Known(Bool) not null Default
+  amount `decimal(10,2)` Known(Decimal { precision: 10, scale: 2 }) not null Default
+  doubled `decimal(12,2)` Known(Decimal { precision: 12, scale: 2 }) Computed
+  halved `double` Known(Double) Computed
+  feeling `enum('sad','it''s, ok','a\\b','line\nbreak','')` Enum(["sad", "it's, ok", "a\\b", "line\nbreak", ""]) Default
+  tags `set('one','two''s')` Set(["one", "two's"])
+  seen `datetime(6)` Known(Timestamp) Default
+  changed `timestamp` Known(TimestampTz)
+  counted `int unsigned` Unknown
+  bio `text` Known(Text)
+  spot `point` Unknown not null
+  nothing `int` Known(Int)
+  word `varchar(9)` Known(VarChar(9)) Default
+  primary ["org", "id"]
+  unique Some("people_name") ["name", "org"]
+  index people_bio [Prefix { column: "bio", length: 12 }]
+  index people_id [Column("id")]
+  unique index people_lower [Expression("lower(`name`)"), Column("org")]
+  index people_spot [Column("spot")]
+table visits
+  visitor `bigint` Known(BigInt)
+  visitor_org `int` Known(Int)
+  primary []
+  foreign Some("visits_person") ["visitor_org", "visitor"] -> people ["org", "id"] delete Cascade update Restrict
+  index visits_person [Column("visitor_org"), Column("visitor")]

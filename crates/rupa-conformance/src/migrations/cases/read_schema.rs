@@ -1,0 +1,200 @@
+use rupa::migrate::{DatabaseSchema, Engine, ReadError, StateError, VersionScheme};
+use rupa::{DialectId, Execute as _, raw};
+
+use super::support::{assert_no_planted_operator_ran, dialect, plant_operators, script};
+use super::{Harness, Session, catalog};
+use crate::migrations::fixture::read;
+
+/// Removes the schema the PostgreSQL fixture adds, which a reset may keep.
+const DROP_OTHER: &str = "DROP SCHEMA IF EXISTS rupa_other CASCADE";
+
+/// A table with a `NOT NULL` that PostgreSQL never checked its rows against.
+const UNCHECKED: &str = "CREATE TABLE notes (title text, body text NOT NULL);
+     ALTER TABLE notes ADD CONSTRAINT titled NOT NULL title NOT VALID;";
+
+fn read<H: Harness>(h: &H) -> DatabaseSchema {
+    wait!(h, super::read_schema(&mut h.connect())).expect("the schema is read")
+}
+
+pub(super) fn case_an_empty_database_has_an_empty_schema<H: Harness>(h: &mut H) {
+    let engine = match dialect(h) {
+        DialectId::Postgres => Engine::Postgres,
+        DialectId::MySql => Engine::MySql,
+        _ => Engine::Sqlite,
+    };
+
+    assert_eq!(read(h), DatabaseSchema::new(engine));
+}
+
+pub(super) fn case_everything_a_database_declares_is_read<H: Harness>(h: &mut H) {
+    let dialect = dialect(h);
+
+    if dialect == DialectId::Postgres {
+        h.execute(DROP_OTHER);
+    }
+
+    h.execute(read::setup(dialect));
+
+    let schema = read(h);
+
+    if dialect == DialectId::Postgres {
+        h.execute(DROP_OTHER);
+    }
+
+    assert_eq!(read::describe(&schema), read::expected(dialect));
+}
+
+pub(super) fn case_reading_leaves_the_history_tables_out<H: Harness>(h: &mut H) {
+    let entries = [script::<H>("1", "CREATE TABLE notes (id INTEGER);")];
+    let catalog = catalog(&entries);
+    let mut session = h.connect();
+
+    wait!(h, session.apply(&catalog)).expect("the table is created");
+
+    let schema = wait!(h, super::read_schema(&mut session)).expect("the same session reads");
+    let names: Vec<&str> = schema
+        .tables
+        .iter()
+        .map(|table| table.name.as_str())
+        .collect();
+
+    assert!(h.table_exists("_rupa_migrations"));
+    assert_eq!(names, ["notes"]);
+}
+
+/// Whether the server takes a `NOT NULL` without checking it: PostgreSQL 18
+/// and newer.
+fn takes_unchecked<H: Harness>(h: &H) -> bool {
+    dialect(h) == DialectId::Postgres
+        && h.count("SELECT current_setting('server_version_num')::int8") >= 180_000
+}
+
+pub(super) fn case_a_not_null_that_was_never_checked_does_not_count<H: Harness>(h: &mut H) {
+    if !takes_unchecked(h) {
+        return;
+    }
+
+    h.execute(UNCHECKED);
+
+    let schema = read(h);
+    let nullable: Vec<bool> = schema.tables[0]
+        .columns
+        .iter()
+        .map(|column| column.nullable)
+        .collect();
+
+    assert_eq!(nullable, [true, false]);
+}
+
+/// PostgreSQL only: the queries use no operator another schema of the search
+/// path declares for the types they compare.
+pub(super) fn case_reading_runs_no_planted_operator<H: Harness>(h: &mut H) {
+    if dialect(h) != DialectId::Postgres {
+        return;
+    }
+
+    if takes_unchecked(h) {
+        h.execute(UNCHECKED);
+    }
+
+    plant_operators(h);
+
+    let schema = read(h);
+
+    assert!(
+        schema
+            .tables
+            .iter()
+            .any(|table| table.name == "planted_calls")
+    );
+    assert_no_planted_operator_ran(h);
+}
+
+/// The driver's error a failed read reports as its source.
+fn refusal<E: std::error::Error + 'static>(result: Result<DatabaseSchema, ReadError<E>>) -> String {
+    let error = result.expect_err("the catalog cannot be read");
+
+    assert!(matches!(error, ReadError::Database(_)), "{error:?}");
+
+    std::error::Error::source(&error)
+        .expect("a failed query has a source")
+        .downcast_ref::<E>()
+        .expect("the source is the driver's error")
+        .to_string()
+}
+
+/// Makes every later catalog query of `session` fail: ends its connection
+/// from within, or damages the schema SQLite reads again. A statement that
+/// ends its own connection reports that as an error, which is ignored.
+fn break_catalog<H: Harness>(h: &H, session: &H::Session) {
+    let end = match dialect(h) {
+        DialectId::Postgres => "SELECT pg_terminate_backend(pg_backend_pid())",
+        DialectId::MySql => "KILL CONNECTION_ID()",
+        _ => {
+            return h.execute(
+                "CREATE TABLE notes (id INTEGER);
+                 PRAGMA writable_schema = ON;
+                 UPDATE sqlite_schema SET sql = 'damaged';
+                 PRAGMA schema_version = 1000;",
+            );
+        }
+    };
+
+    let _ = wait!(h, raw().sql(end).affected().execute(session));
+}
+
+pub(super) fn case_a_failed_catalog_query_reports_the_drivers_error<H: Harness>(h: &mut H) {
+    let mut session = h.connect();
+
+    wait!(h, super::read_schema(&mut session)).expect("the catalog is read before");
+    break_catalog(h, &session);
+
+    let refusal = refusal(wait!(h, super::read_schema(&mut session)));
+
+    assert_ne!(refusal, StateError::InRun.to_string());
+}
+
+pub(super) fn case_a_session_inside_a_run_refuses_to_read<H: Harness>(h: &mut H) {
+    let mut session = h.connect();
+
+    wait!(h, session.acquire("primary", VersionScheme::Numbered)).expect("the run starts");
+
+    let refusal = refusal(wait!(h, super::read_schema(&mut session)));
+
+    assert_eq!(refusal, StateError::InRun.to_string());
+
+    wait!(h, session.release()).expect("the run goes on");
+    wait!(h, super::read_schema(&mut session)).expect("after the run the session reads");
+}
+
+/// MySQL only: a key into another database names it. The process id keeps
+/// that database apart from another suite's on the same server.
+pub(super) fn case_a_foreign_key_names_another_database<H: Harness>(h: &mut H) {
+    if dialect(h) != DialectId::MySql {
+        return;
+    }
+
+    let other = format!("rupa_other_{}", std::process::id());
+
+    h.execute(&format!(
+        "CREATE DATABASE {other};
+         CREATE TABLE {other}.people (id INT PRIMARY KEY);
+         CREATE TABLE visits (visitor INT, FOREIGN KEY (visitor) REFERENCES {other}.people (id));"
+    ));
+
+    let schema = wait!(h, super::read_schema(&mut h.connect()));
+
+    h.execute(&format!("DROP TABLE visits; DROP DATABASE {other};"));
+
+    let schema = schema.expect("the schema is read");
+
+    assert_eq!(schema.tables.len(), 1, "only the selected database is read");
+
+    let [key] = schema.tables[0].foreign_keys.as_slice() else {
+        panic!("one foreign key is read: {schema:?}");
+    };
+
+    assert_eq!(key.schema.as_deref(), Some(other.as_str()));
+    assert_eq!(key.table, "people");
+    assert_eq!(key.references, ["id"]);
+}

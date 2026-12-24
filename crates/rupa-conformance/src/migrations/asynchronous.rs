@@ -7,7 +7,9 @@ use std::time::Duration;
 use rupa::asynchronous::Blocking;
 use rupa::asynchronous::Executor as Connection;
 use rupa::migrate::Catalog;
-use rupa::migrate::asynchronous::{Adopt, Apply, Inspect, Migration, Recover, Revert, Session};
+use rupa::migrate::asynchronous::{
+    Adopt, Apply, Inspect, Migration, Recover, Revert, Session, read_schema,
+};
 use rupa::migrate::commands::{self, Command, Outcome};
 
 pub use super::Target;
@@ -147,6 +149,9 @@ mod nontransactional {
 }
 mod ordering {
     include!("cases/ordering.rs");
+}
+mod read_schema {
+    include!("cases/read_schema.rs");
 }
 mod recovery {
     include!("cases/recovery.rs");

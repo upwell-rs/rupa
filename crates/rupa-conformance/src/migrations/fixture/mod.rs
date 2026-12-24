@@ -16,6 +16,8 @@ mod keys;
 mod kinds;
 mod lowering;
 mod members;
+/// A schema to read with `read_schema`.
+pub mod read;
 mod schema;
 mod scripts;
 

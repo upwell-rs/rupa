@@ -53,7 +53,7 @@ jobs:
       # Migration execution modes compile alone and together.
       - run: |
           set -e
-          for f in sync async sync,async postgres postgres,chrono,uuid; do
+          for f in sync async sync,async postgres postgres,chrono,uuid schema schema,sync schema,async; do
             cargo check -p rupa-migrate --all-targets --features "$f"
           done
       # Native sync migrations compile no async migration engine, no async

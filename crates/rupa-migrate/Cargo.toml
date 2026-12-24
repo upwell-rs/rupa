@@ -24,6 +24,9 @@ protocol = []
 commands = []
 # The clap command line for those commands (`commands::cli`).
 cli = ["commands", "dep:clap"]
+# Reading the schema of a database a session is connected to
+# (`read_schema` in each enabled mode; alone: nothing).
+schema = []
 # PostgreSQL-only schema features (`rupa_migrate::postgres`): extensions as
 # native plan steps and the operator classes they provide. The PostgreSQL
 # drivers enable and re-export it.
