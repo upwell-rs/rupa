@@ -1,6 +1,18 @@
 //! [`PoolStatus`]: how full a pool is.
 
-/// A snapshot of a pool's occupancy.
+/// A snapshot of a pool's occupancy. A third-party `Pool` builds one with the
+/// setters:
+///
+/// ```
+/// use rupa_core::PoolStatus;
+///
+/// let status = PoolStatus::default().max_size(10).size(4).idle(1);
+///
+/// assert_eq!(status.max_size, 10);
+/// assert_eq!(status.size, 4);
+/// assert_eq!(status.idle, 1);
+/// assert_eq!(status.in_use(), 3);
+/// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PoolStatus {
@@ -13,26 +25,6 @@ pub struct PoolStatus {
 }
 
 impl PoolStatus {
-    /// A snapshot of a pool with `size` open connections, `idle` of them not
-    /// in use, out of at most `max_size`; for a third-party
-    /// `Pool`.
-    ///
-    /// ```
-    /// use rupa_core::PoolStatus;
-    ///
-    /// let status = PoolStatus::new(10, 4, 1);
-    ///
-    /// assert_eq!(status.in_use(), 3);
-    /// assert_eq!(status.idle(2).in_use(), 2);
-    /// ```
-    pub fn new(max_size: u32, size: u32, idle: u32) -> Self {
-        Self {
-            max_size,
-            size,
-            idle,
-        }
-    }
-
     /// Sets [`max_size`](Self::max_size).
     pub fn max_size(mut self, n: u32) -> Self {
         self.max_size = n;
