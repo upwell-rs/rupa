@@ -1,12 +1,16 @@
 //! A planned migration the tests of several modules build.
 
-use crate::{Metadata, MigrationInfo, MigrationKind, Plan, Planned, PlannedMigration, Policy};
+use crate::{
+    EntityAttributes, Metadata, MigrationInfo, MigrationKind, Plan, Planned, PlannedMigration,
+    Policy,
+};
 
 /// A planned migration whose plans come from functions.
 pub(crate) struct Fixture {
     metadata: &'static Metadata,
     up: fn() -> Plan,
     down: Option<fn() -> Plan>,
+    attributes: &'static [EntityAttributes],
 }
 
 impl Fixture {
@@ -16,7 +20,13 @@ impl Fixture {
             metadata,
             up,
             down: None,
+            attributes: &[],
         }
+    }
+
+    /// The same migration, which says `attributes` of the generated code.
+    pub(crate) const fn attributes(self, attributes: &'static [EntityAttributes]) -> Self {
+        Self { attributes, ..self }
     }
 
     /// The same migration, undone by `down`.
@@ -36,6 +46,10 @@ impl Fixture {
 impl MigrationInfo for Fixture {
     fn info(&self) -> &'static Metadata {
         self.metadata
+    }
+
+    fn entity_attributes(&self) -> &'static [EntityAttributes] {
+        self.attributes
     }
 }
 

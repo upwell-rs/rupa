@@ -245,6 +245,10 @@ pub use rupa_core::{
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};
+/// A migration written as steps (feature `migrations`), which `rupa-build`
+/// reads too: one call is one file.
+#[cfg(feature = "migrations")]
+pub use rupa_macros::schema_change;
 pub use rupa_macros::{
     Composite, Entity, EnumValue, Filter, Insertable, Model, Updatable, on, query, repository,
     table,

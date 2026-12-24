@@ -2,17 +2,17 @@
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
+use rupa_schema_syntax::{CompositeField, CompositeFields};
 use syn::DeriveInput;
 use syn::ext::IdentExt as _;
 use syn::spanned::Spanned as _;
 
-use super::parse::{Declared, Field};
 use crate::model::support_path;
 
 /// `Composite`, and with it `ScalarColumn`, `Comparable` and `FromRow`.
 pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
     let ms = support_path(&input)?;
-    let Declared { name, fields } = Declared::parse(&input)?;
+    let CompositeFields { name, fields, .. } = CompositeFields::parse(&input)?;
     let ident = &input.ident;
     let rust_name = ident.unraw().to_string();
     let quoted = name.quoted();
@@ -21,7 +21,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
         Some(schema) => quote!(#ms::Option::Some(#schema)),
         None => quote!(#ms::Option::None),
     };
-    let declared = fields.iter().map(|Field { ty, name, .. }| {
+    let declared = fields.iter().map(|CompositeField { ty, name, .. }| {
         quote_spanned! {ty.span()=>
             #ms::CompositeField::new(
                 #name,
@@ -30,7 +30,7 @@ pub fn derive(input: DeriveInput) -> syn::Result<TokenStream> {
             )
         }
     });
-    let optional = fields.iter().map(|Field { ty, .. }| {
+    let optional = fields.iter().map(|CompositeField { ty, .. }| {
         quote_spanned! {ty.span()=>
             const _: () = ::core::assert!(
                 <#ty as #ms::ScalarColumn>::NULLABLE,

@@ -174,9 +174,14 @@ mod part_faults {
 mod parts {
     include!("cases/parts.rs");
 }
+/// PostgreSQL operators planted on the search path, which rupa must never call.
+mod planted {
+    include!("cases/planted.rs");
+}
 mod portable_enums {
     include!("cases/portable_enums.rs");
 }
+/// Reading the schema of a live database, and what a read leaves out.
 mod read_schema {
     include!("cases/read_schema.rs");
 }

@@ -4,12 +4,13 @@
 use std::borrow::Cow;
 
 use rupa_migrate::{
-    CoveredBody, DatabaseSchema, DeclaredEnum, Engine, FoldError, Folder, MigrationKind, Operation,
-    Plan, UnnamedSet, Version,
+    CoveredBody, DatabaseSchema, DeclaredAttributes, DeclaredEnum, Engine, EntityAttributes,
+    FoldError, Folder, MigrationKind, Operation, Plan, UnnamedSet, Version,
 };
 
 use super::warning::Warning;
 use super::{Planned, SchemaError};
+use crate::SourcePosition;
 
 /// One migration of a history, in version order.
 #[derive(Debug)]
@@ -27,13 +28,25 @@ impl Migration<'_> {
     }
 }
 
+/// Where the parts of a `schema_change!` are written in its file.
+#[derive(Debug)]
+pub(crate) struct Places {
+    /// Each operation of the plan.
+    pub(crate) operations: Vec<SourcePosition>,
+    /// The step of each attribute for generated code.
+    pub(crate) attributes: Vec<SourcePosition>,
+}
+
 /// What can be read of a migration.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Body<'a> {
     /// A SQL file's script, which starts on `first_line` of it.
     Script { first_line: u32, sql: &'a str },
-    /// The plan of a migration of a catalog.
-    Plan(&'a Plan),
+    /// The plan of a migration, and what it says of the generated code.
+    Plan(&'a Plan, &'a [EntityAttributes]),
+    /// The same of a `schema_change!`, read from its file, with where they
+    /// are written in it.
+    Steps(&'a Plan, &'a [EntityAttributes], &'a Places),
     /// A scripted migration's code.
     Scripted,
     /// A planned Rust migration of the crate that generates.
@@ -44,7 +57,7 @@ pub(crate) enum Body<'a> {
 
 impl Body<'_> {
     const fn is_readable(self) -> bool {
-        matches!(self, Self::Script { .. } | Self::Plan(_))
+        matches!(self, Self::Script { .. } | Self::Plan(..) | Self::Steps(..))
     }
 }
 
@@ -54,6 +67,7 @@ pub(crate) struct Folded {
     pub(crate) schema: DatabaseSchema,
     pub(crate) enums: Vec<DeclaredEnum>,
     pub(crate) unnamed_sets: Vec<UnnamedSet>,
+    pub(crate) attributes: Vec<DeclaredAttributes>,
 }
 
 /// The schema of `engine` the `history` leaves behind, `planned` deciding
@@ -94,6 +108,7 @@ pub(crate) fn fold(
     Ok(Folded {
         enums: reader.folder.declared_enums(),
         unnamed_sets: reader.folder.unnamed_sets(),
+        attributes: reader.folder.take_declared_attributes(),
         schema: reader.folder.finish(),
     })
 }
@@ -102,7 +117,7 @@ pub(crate) fn fold(
 /// folded, covers what it doesn't tell of enums.
 fn cover(folder: &mut Folder, base: &Migration<'_>, history: &[Migration<'_>]) {
     let snapshot = match base.body {
-        Body::Plan(plan) => Some(plan),
+        Body::Plan(plan, _) | Body::Steps(plan, ..) => Some(plan),
         _ => None,
     };
     let covered = history
@@ -111,7 +126,9 @@ fn cover(folder: &mut Folder, base: &Migration<'_>, history: &[Migration<'_>]) {
         .filter_map(|migration| {
             let body = match migration.body {
                 Body::Script { sql, .. } => CoveredBody::Script(sql),
-                Body::Plan(plan) => CoveredBody::Plan(plan),
+                Body::Plan(plan, attributes) | Body::Steps(plan, attributes, _) => {
+                    CoveredBody::Plan(plan, attributes)
+                }
                 Body::Scripted | Body::PlannedRust => CoveredBody::Unread,
                 Body::Skipped => return None,
             };
@@ -164,12 +181,16 @@ impl Reader<'_> {
                 .folder
                 .script(name, first_line, sql)
                 .map_err(|error| SchemaError::Script(boxed(error))),
-            Body::Plan(plan) => {
+            Body::Plan(plan, attributes) => {
                 self.check_natives(name, plan)?;
                 self.folder
-                    .plan(name, plan)
+                    .plan_with(name, plan, attributes)
                     .map_err(|error| SchemaError::Catalog(boxed(error)))
             }
+            Body::Steps(plan, attributes, places) => self
+                .folder
+                .plan_with(name, plan, attributes)
+                .map_err(|error| refused_step(error, places)),
             Body::Scripted => Err(SchemaError::Scripted {
                 migration: migration_name(),
             }),
@@ -205,6 +226,26 @@ impl Reader<'_> {
             }),
             None => Ok(()),
         }
+    }
+}
+
+/// The error of a step of a `schema_change!`, or of an attribute on one,
+/// which is written at `places`.
+fn refused_step(error: FoldError, places: &Places) -> SchemaError {
+    let at = match error.attribute {
+        Some(attribute) => places.attributes.get(attribute),
+        None => error
+            .step
+            .and_then(|step| places.operations.get(step.checked_sub(1)?)),
+    }
+    .copied();
+
+    match at {
+        Some(at) => SchemaError::Step {
+            at,
+            source: boxed(error),
+        },
+        None => SchemaError::Script(boxed(error)),
     }
 }
 

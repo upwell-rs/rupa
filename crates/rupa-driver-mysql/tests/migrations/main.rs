@@ -1,6 +1,8 @@
 //! Runs the shared migration cases and MySQL-specific migration behaviour
 //! against a real MySQL 8 in Docker: one container, reset between cases.
 
+#[path = "../common/mod.rs"]
+mod common;
 mod mysql_cases;
 
 use std::time::Duration;
@@ -9,10 +11,6 @@ use mysql::prelude::Queryable;
 use rupa_conformance::migrations::asynchronous::{self, Blocked};
 use rupa_conformance::migrations::sync::{self, Harness, Target};
 use rupa_driver_mysql::MySqlExecutor;
-use testcontainers_modules::mysql::Mysql;
-use testcontainers_modules::testcontainers::ImageExt;
-use testcontainers_modules::testcontainers::core::Mount;
-use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 /// The `test` database of a disposable MySQL server.
 struct My {
@@ -86,29 +84,12 @@ impl Target for My {
 
 #[test]
 fn migrations() {
-    let node = Mysql::default()
-        .with_tag(rupa_conformance::images::mysql())
-        .with_cmd(rupa_conformance::images::MYSQL_ARGS)
-        .with_mount(Mount::tmpfs_mount(rupa_conformance::images::MYSQL_DATA_DIR))
-        .start()
-        .expect("start mysql container");
-    let url = format!(
-        "mysql://root@127.0.0.1:{}/test",
-        node.get_host_port_ipv4(3306).expect("container port")
-    );
-    let opts = mysql::Opts::from_url(&url).expect("valid url");
-    let mut my = My { opts };
+    let server = common::Server::start();
+    let mut my = My {
+        opts: server.opts.clone(),
+    };
 
-    let ready = (0..60).any(|_| {
-        mysql::Conn::new(my.opts.clone())
-            .inspect_err(|_| std::thread::sleep(Duration::from_millis(500)))
-            .is_ok()
-    });
-
-    assert!(
-        ready,
-        "MySQL restarts once while initializing, then accepts"
-    );
+    drop(server.connect());
 
     sync::run(&mut my);
 

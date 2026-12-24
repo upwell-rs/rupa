@@ -3,6 +3,7 @@ use rupa_core::custom::CustomType;
 use rupa_core::schema::ColumnType;
 
 use super::*;
+use crate::test_util::length_prefixed;
 
 /// An array of `INTEGER`.
 static INTS: CustomType = CustomType::array(SqlType::I32, ColumnType::Int);
@@ -20,15 +21,6 @@ fn header(len: i32) -> Vec<u8> {
     raw
 }
 
-/// An element of `len` bytes, then `bytes`.
-fn element(len: i32, bytes: &[u8]) -> Vec<u8> {
-    let mut raw = len.to_be_bytes().to_vec();
-
-    raw.extend_from_slice(bytes);
-
-    raw
-}
-
 /// The outcome of reading `raw` as an array of `INTEGER`.
 fn read_raw(raw: &[u8]) -> Result<Value, ReadError> {
     read(&INTS, &Type::INT4_ARRAY, ArrayBytes(raw))
@@ -41,16 +33,17 @@ fn an_array_written_reads_back() {
 
     write(&array, &Type::INT4_ARRAY, &mut out).expect("an array writes as an array type");
 
-    let read = read_raw(&out).expect("what was written reads");
-
-    assert_eq!(read, Value::Array(array));
+    assert_eq!(
+        read_raw(&out).expect("what was written reads"),
+        Value::Array(array)
+    );
 }
 
 #[test]
 fn a_well_formed_array_reads() {
     let mut raw = header(1);
 
-    raw.extend(element(4, &9_i32.to_be_bytes()));
+    raw.extend(length_prefixed(4, &9_i32.to_be_bytes()));
 
     let read = read_raw(&raw).expect("a well-formed array reads");
 
@@ -72,7 +65,7 @@ fn a_value_without_its_header_is_truncated() {
 fn fewer_elements_than_counted_is_truncated() {
     let mut raw = header(2);
 
-    raw.extend(element(4, &9_i32.to_be_bytes()));
+    raw.extend(length_prefixed(4, &9_i32.to_be_bytes()));
 
     assert!(matches!(
         read_raw(&raw),
@@ -84,7 +77,7 @@ fn fewer_elements_than_counted_is_truncated() {
 fn an_element_shorter_than_its_length_is_truncated() {
     let mut raw = header(1);
 
-    raw.extend(element(4, &[0, 9]));
+    raw.extend(length_prefixed(4, &[0, 9]));
 
     assert!(matches!(
         read_raw(&raw),
@@ -104,7 +97,7 @@ fn a_negative_count_is_a_malformed_length() {
 fn a_negative_element_length_other_than_null_is_a_malformed_length() {
     let mut raw = header(1);
 
-    raw.extend(element(-2, &[]));
+    raw.extend(length_prefixed(-2, &[]));
 
     assert!(matches!(
         read_raw(&raw),

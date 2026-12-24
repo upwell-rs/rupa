@@ -1,5 +1,5 @@
 error: a DSL function's type parameter needs a default, as in `T: Text = String`: one lowering serves every instantiation and runs at the defaults; gate dialects statically with `requires = Capability`
-  --> tests/ui/dsl_generic_function.rs:11:6
+  --> tests/ui/dsl_generic_function.rs:14:6
    |
-11 | fn f<T>(a: Expr<String>) -> Expr<bool> { todo!() }
+14 | fn f<T>(a: Expr<String>) -> Expr<bool> { todo!() }
    |      ^

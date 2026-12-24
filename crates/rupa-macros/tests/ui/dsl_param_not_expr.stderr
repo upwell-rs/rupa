@@ -1,7 +1,7 @@
 error[E0277]: `PathBuf` can't be a parameter of a DSL function
-  --> tests/ui/dsl_param_not_expr.rs:11:9
+  --> tests/ui/dsl_param_not_expr.rs:14:9
    |
-11 | fn f(a: std::path::PathBuf) -> Expr<bool> { todo!() }
+14 | fn f(a: std::path::PathBuf) -> Expr<bool> { todo!() }
    |         ^^^^^^^^^^^^^^^^^^ neither an `Expr<T>` nor a constant
    |
    = help: the trait `ScalarColumn` is not implemented for `PathBuf`

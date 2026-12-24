@@ -1,3 +1,5 @@
+//! Which dialects have catalog queries.
+
 use std::convert::Infallible;
 
 use super::*;

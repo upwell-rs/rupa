@@ -59,8 +59,10 @@ impl DatabaseMigrations {
 
     /// Takes from `catalog`, whose migrations the database ran, what the
     /// database doesn't keep: the enums its plans declare, which SQLite
-    /// keeps as text and integers. A column the plans give an enum, but the
-    /// database no longer has as they made it, is reported with a
+    /// keeps as text and integers, and the documentation and attributes that
+    /// `schema_change!` gives tables, columns and types. A column the plans
+    /// give an enum, but the database no longer has as they made it, and
+    /// attributes of what the database doesn't have, are reported with a
     /// `cargo::warning`. A database several catalogs migrated takes each of
     /// them, one call after the other.
     ///
@@ -69,10 +71,12 @@ impl DatabaseMigrations {
     /// else the next one when its label was added. If the plans don't tell a
     /// bit, or contradict each other, generating fails.
     pub fn attributes_from<M: MigrationInfo>(mut self, catalog: &Catalog<'_, M>) -> Self {
-        let enums = Folder::followed_enums(self.schema.engine, catalog);
-        let warnings = self.declared.apply(enums, &mut self.schema);
+        let followed = Folder::followed(self.schema.engine, catalog);
+        let enums = self.declared.apply(followed.enums, &mut self.schema);
+        let attributes = self.declared.say(followed.attributes, &self.schema);
 
-        self.warnings.extend(warnings);
+        self.warnings.extend(enums);
+        self.warnings.extend(attributes);
 
         self
     }

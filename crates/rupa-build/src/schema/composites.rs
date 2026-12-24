@@ -2,21 +2,24 @@
 //! with an `Option` field per attribute.
 
 use std::collections::HashMap;
+use std::mem;
 
 use rupa_migrate::{DatabaseSchema, DatabaseType, DatabaseTypeKind};
 
 use super::model::{AttributeField, CompositeItem};
 use super::resolve::type_key;
+use super::said::Said;
 use super::text::Site;
 use super::types::Types;
 use super::{CompositeOptions, Named, SchemaError, SchemaOptions, derives, names, text};
 
 /// The structs of the composite types of `schema`, named, with their
-/// derives and attributes but no fields yet, once `options` are found to
+/// derives and attributes, those `said` has among them, but no fields yet, once `options` are found to
 /// name only composite types.
 pub(super) fn named<'a>(
     schema: &'a DatabaseSchema,
     options: &SchemaOptions,
+    said: &'a Said,
 ) -> Result<Vec<CompositeItem<'a>>, SchemaError> {
     for (key, _) in &options.composites {
         match schema.types.iter().find(|ty| type_key(ty) == key.as_str()) {
@@ -30,7 +33,7 @@ pub(super) fn named<'a>(
         .types
         .iter()
         .filter(|ty| matches!(ty.kind, DatabaseTypeKind::Composite(_)))
-        .map(|ty| item(ty, given(options, &type_key(ty))))
+        .map(|ty| item(ty, given(options, &type_key(ty)), said))
         .collect()
 }
 
@@ -58,6 +61,7 @@ fn given<'o>(options: &'o SchemaOptions, key: &str) -> Option<&'o CompositeOptio
 fn item<'a>(
     ty: &'a DatabaseType,
     options: Option<&CompositeOptions>,
+    said: &'a Said,
 ) -> Result<CompositeItem<'a>, SchemaError> {
     let default = CompositeOptions::new();
     let options = options.unwrap_or(&default);
@@ -70,17 +74,21 @@ fn item<'a>(
             option: "CompositeOptions::name",
         })?,
     };
+    let mut said = said.types(&[&key])?;
+    let docs = mem::take(&mut said.docs);
     let (derives, attributes) = derives::of_type(
         Site::named_type("CompositeOptions::derive", &key),
         Site::named_type("CompositeOptions::attribute", &key),
         &options.derives,
         &options.attributes,
+        said,
         &derives::COMPOSITE_STRUCT,
     )?;
 
     Ok(CompositeItem {
         ty,
         name,
+        docs,
         fields: Vec::new(),
         derives,
         attributes,
@@ -137,9 +145,13 @@ fn attribute_fields<'a>(
             });
         }
 
+        let said = types.said.type_member(&[&key], &attribute.name)?;
+
         fields.push(AttributeField {
             attribute,
             name,
+            docs: said.docs,
+            attributes: said.attributes,
             ty: types.attribute_type(&key, attribute)?,
             domain: types.domain(&attribute.ty),
         });

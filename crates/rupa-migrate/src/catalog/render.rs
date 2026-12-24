@@ -3,7 +3,7 @@
 
 use rupa_core::dialect::{DialectId, DynDialect};
 use rupa_core::schema::SchemaOp;
-use rupa_sql::ddl::{CurrentLabels, render_schema_with};
+use rupa_sql::ddl::{CurrentTypes, render_schema_with};
 
 use super::ValidationError;
 use crate::{Engine, Operation};
@@ -35,14 +35,14 @@ pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String
     }
 }
 
-/// The schema step `op` on `dialect`, once the enums have `labels`. Rendered
+/// The schema step `op` on `dialect`, once the types are `current`. Rendered
 /// SQL has no BOM or carriage returns, so it is validated as rendered.
 pub(crate) fn render_step(
     op: &SchemaOp,
     dialect: DialectId,
-    labels: CurrentLabels<'_>,
+    current: CurrentTypes<'_>,
 ) -> Result<String, ValidationError> {
-    let sql = render_schema_with(op, &DynDialect::new(dialect), &|ty| labels(ty))?;
+    let sql = render_schema_with(op, &DynDialect::new(dialect), &|ty| current(ty))?;
 
     crate::validate_script(&sql, dialect)?;
 

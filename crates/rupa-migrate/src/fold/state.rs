@@ -5,6 +5,7 @@ use rupa_core::schema::TypeRef;
 
 use super::enum_bits::EnumBits;
 use super::graves::{End, Graves};
+use super::marks::Marks;
 use super::names::{self, Name, Space};
 use super::parts::{Made, TableState, TypeState, TypeUse};
 use super::strays::Stray;
@@ -35,6 +36,8 @@ pub(crate) struct Context<M> {
     /// The uses of enums by columns that the migrations a snapshot covers
     /// made and its SQL doesn't show, so that they may have another name.
     pub(super) missed: Vec<TypeUse>,
+    /// What the migrations say of the generated code.
+    pub(super) marks: Marks,
     /// The bits of the enums' labels.
     pub(super) bits: Vec<EnumBits>,
     /// Whether a migration was followed, even one that can't be read.
@@ -93,6 +96,7 @@ impl<M: Clone> Context<M> {
             remade: Vec::new(),
             graves: Graves::new(),
             missed: Vec::new(),
+            marks: Marks::new(),
             bits: Vec::new(),
             followed: false,
             reader: Reader::new(),

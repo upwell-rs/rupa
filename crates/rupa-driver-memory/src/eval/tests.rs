@@ -3,7 +3,13 @@
 use rupa_core::custom::{ArrayValue, CustomType};
 use rupa_core::schema::ColumnType;
 
+use std::cmp::Ordering;
+
+use rupa_core::{SqlType, Value};
+
+use super::cast::cast;
 use super::*;
+use crate::MemoryError;
 
 /// An array of `INTEGER`.
 static INTS: CustomType = CustomType::array(SqlType::I32, ColumnType::Int);

@@ -76,17 +76,19 @@ macro_rules! generated {
 #[test]
 fn sql_migrations_give_the_same_types_with_and_without_a_database() {
     let directory = generated!("sql_directory");
-    let described = "#[doc = \" Authors and their books, from SQL alone.\"]";
+    let without_comments = [
+        "    #[doc = \" As on the cover\\\\.\"]\n    #[doc = \"\"]\n",
+        "#[doc = \" One row per \\\\<edition\\\\>\\\\.\"]\n#[doc = \"\"]\n",
+    ]
+    .iter()
+    .fold(directory.to_owned(), |source, comment| {
+        assert!(source.contains(comment), "no {comment:?} in:\n{source}");
+
+        source.replacen(comment, "", 1)
+    });
 
     assert_eq!(directory, generated!("sql"));
-    assert_eq!(
-        directory
-            .lines()
-            .filter(|line| !line.contains("from SQL alone"))
-            .collect::<Vec<_>>(),
-        generated!("sql_database").lines().collect::<Vec<_>>(),
-        "only {described} may differ"
-    );
+    assert_eq!(without_comments, generated!("sql_database"));
     assert!(directory.contains("pub struct Books {"), "{directory}");
 }
 

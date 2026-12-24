@@ -170,7 +170,7 @@ fn fold(
     };
     let tally = unknowns.entry((entry.index, source)).or_default();
     let folded = match plan {
-        Some(plan) => context.plan(&source, plan),
+        Some(plan) => context.plan(&source, plan, &[]),
         None => {
             context.uncertain();
 

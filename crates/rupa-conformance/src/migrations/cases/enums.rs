@@ -2,7 +2,8 @@ use rupa::migrate::Planned;
 use rupa::prelude::*;
 use rupa::{DialectId, insert, select};
 
-use super::support::{assert_no_planted_operator_ran, dialect, planned};
+use super::planted::assert_no_planted_operator_ran;
+use super::support::{dialect, planned};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{Effort, Plans, Task, TaskState, create_task_state, create_tasks};
 use crate::planted::Operands;

@@ -23,6 +23,13 @@ pub(super) struct KeptColumn<'a> {
     pub(super) given: Option<&'a str>,
 }
 
+impl KeptColumn<'_> {
+    /// `table.column`, as the options name the column.
+    pub(super) fn key(&self) -> String {
+        format!("{}.{}", self.label, self.column.name)
+    }
+}
+
 impl<'a> Kept<'a> {
     /// The tables of `schema`, which `labels` name, that `options` keep,
     /// once the columns they skip are found to be no key's and to be given

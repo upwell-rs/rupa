@@ -86,6 +86,19 @@ pub enum SchemaError {
         /// What the dialect would do with it.
         reason: LabelRefusal,
     },
+    /// A set column of an enum that is only named, where the dialect lists its
+    /// labels and no step before tells them.
+    #[error(
+        "{dialect:?} lists the labels of column `{column}`, but no earlier migration creates the enum `{ty}`"
+    )]
+    UnknownEnum {
+        /// The column.
+        column: &'static str,
+        /// The enum.
+        ty: TypeRef,
+        /// The dialect.
+        dialect: DialectId,
+    },
     /// A decimal column without a precision, as `ColumnType::from(SqlType::Decimal)`
     /// makes: only `Decimal<P, S>` declares one.
     #[error(

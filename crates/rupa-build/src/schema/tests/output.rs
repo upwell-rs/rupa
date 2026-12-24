@@ -1,3 +1,5 @@
+//! Generated source, pinned in tests/generated/.
+
 use super::*;
 
 /// Every column type rupa has, nullable or not, with comments and each way

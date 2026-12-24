@@ -1,4 +1,4 @@
-//! The types routines take and give, and the columns a query reads.
+//! The types routines take and give.
 
 use crate::ObjectKind;
 use crate::fold::names::{Name, Qualified, Space};

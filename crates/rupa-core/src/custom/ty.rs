@@ -66,6 +66,10 @@ pub enum CustomKind {
         /// The enum whose labels the set holds.
         of: &'static CustomType,
     },
+    /// Whatever the type [`CustomType::name`] names stores: an enum or a
+    /// composite an earlier migration created, or any other type the database
+    /// has. See [`CustomType::by_name`].
+    Named,
 }
 
 /// A field of a composite [`CustomType`]: its name in the database and the
@@ -114,6 +118,18 @@ impl CustomType {
     /// A set of the labels of the enum `of`.
     pub const fn set(of: &'static CustomType) -> Self {
         Self::of(None, CustomKind::Set { of })
+    }
+
+    /// The type an earlier migration created as `name`, for a column of it in
+    /// a plan that has no Rust type for it. An enum or a composite the plans
+    /// before this one tell of is written for each engine, with the labels it
+    /// has by then; any other name without a schema is written as it is, so it
+    /// can be a type of the database's own, such as `varchar(20)`.
+    ///
+    /// It stores nothing itself: an application binds and reads values of the
+    /// Rust type of the column.
+    pub const fn by_name(name: TypeName) -> Self {
+        Self::of(Some(name), CustomKind::Named)
     }
 
     const fn of(name: Option<TypeName>, kind: CustomKind) -> Self {
@@ -217,6 +233,11 @@ impl CustomType {
         matches!(self.kind, CustomKind::Array { .. })
     }
 
+    /// Whether only the name of the type is known.
+    pub const fn is_by_name(&self) -> bool {
+        matches!(self.kind, CustomKind::Named)
+    }
+
     /// Whether this is a set of an enum's labels.
     pub const fn is_set(&self) -> bool {
         matches!(self.kind, CustomKind::Set { .. })
@@ -263,6 +284,7 @@ impl CustomType {
                     element.same(other)
                 }
                 (CustomKind::Set { of }, CustomKind::Set { of: other }) => of.same(other),
+                (CustomKind::Named, CustomKind::Named) => true,
                 _ => false,
             }
     }

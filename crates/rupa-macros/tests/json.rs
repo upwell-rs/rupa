@@ -2,7 +2,6 @@
 //! `Option` of both: the columns they make, the values they write and what
 //! those columns take.
 
-use rupa::core::prepared::{Bind, Placeholder, StaticQuery};
 use rupa::core::schema::{ColumnDef, ColumnType};
 use rupa::core::{ExcludedJson, SqlType, StorageKind, Value, ValueRef};
 use rupa::prelude::*;
@@ -52,19 +51,6 @@ struct Absent {
     wrapped_nullable: Option<bool>,
     #[filter(is_null = marked_nullable)]
     marked_nullable: Option<bool>,
-}
-
-/// Scalar types stored as documents, beside a text column.
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "drafts", insert, update_columns)]
-struct Draft {
-    #[id]
-    id: i64,
-    name: String,
-    #[column(json)]
-    note: String,
-    #[column(json)]
-    old_note: Option<String>,
 }
 
 /// Whether an account holds its nullable documents.
@@ -276,109 +262,4 @@ fn a_proposed_document_keeps_its_kind_and_type() {
     let _: Expr<Json<Prefs>, Account> = excluded(Account::WRAPPED).into();
     let _: Expr<Option<Json<Prefs>>, Account> = excluded(Account::WRAPPED_NULLABLE).into();
     let _: Expr<i64, Account> = excluded(Account::ID);
-}
-
-/// A database holding one draft.
-fn drafted() -> (MemoryDb, Draft) {
-    let draft = Draft {
-        id: 1,
-        name: "name".into(),
-        note: "first".into(),
-        old_note: None,
-    };
-    let mut db = MemoryDb::new();
-
-    db.register::<Draft>();
-    insert::<Draft>()
-        .value(&draft)
-        .affected()
-        .execute(&db)
-        .expect("a draft inserts");
-
-    (db, draft)
-}
-
-fn draft(db: &MemoryDb) -> Draft {
-    select::<Draft>()
-        .one()
-        .execute(db)
-        .expect("the draft decodes")
-}
-
-#[test]
-fn a_marked_text_field_stores_every_expression_as_a_document() {
-    let (db, mut expected) = drafted();
-
-    macro_rules! check {
-        ($($note:expr, $old_note:expr => $stored:literal, $old_stored:expr;)+) => {$(
-            update::<Draft>()
-                .set_expr(Draft::NOTE, $note)
-                .set_expr(Draft::OLD_NOTE, $old_note)
-                .affected()
-                .execute(&db)
-                .expect("a draft is updated");
-            expected.note = $stored.into();
-            expected.old_note = $old_stored.map(str::to_owned);
-
-            assert_eq!(draft(&db), expected);
-        )+};
-    }
-
-    check! {
-        "value".to_owned(), "old".to_owned() => "value", Some("old");
-        bind(Json("bound".to_owned())), bind(Json("old".to_owned())) => "bound", Some("old");
-        Draft::OLD_NOTE, Draft::NOTE => "old", Some("bound");
-        Draft::NOTE, None => "old", None::<&str>;
-        Draft::NOTE, bind(Some(Json("some".to_owned()))) => "old", Some("some");
-        Draft::NOTE, bind(None::<Json<String>>) => "old", None::<&str>;
-        Draft::NOTE, bind(Json(None::<String>)) => "old", None::<&str>;
-    }
-}
-
-#[test]
-fn a_placeholder_stores_a_marked_text_field_as_a_document() {
-    static RENAME: StaticQuery<u64> = StaticQuery::new(|| {
-        update::<Draft>()
-            .set_expr(Draft::NOTE, Placeholder::<&Json<String>>::new(0))
-            .set_expr(Draft::OLD_NOTE, Placeholder::<Option<Json<String>>>::new(1))
-            .affected()
-    });
-
-    let (db, mut expected) = drafted();
-    let note = Json("slot".to_owned());
-
-    for old_note in [Some(Json("old".to_owned())), None] {
-        db.execute_bound(
-            RENAME.bind(&[note.bind(), old_note.bind()]),
-            RENAME.query().expect(),
-        )
-        .expect("a draft is updated");
-        expected.note.clone_from(&note);
-        expected.old_note = old_note.map(Json::into_inner);
-
-        assert_eq!(draft(&db), expected);
-    }
-}
-
-#[test]
-fn an_upsert_overwrites_a_marked_text_field_with_the_proposed_document() {
-    let (db, mut expected) = drafted();
-
-    for old_note in [Some("old".to_owned()), None] {
-        expected.note.push_str(" again");
-        expected.old_note = old_note;
-        insert::<Draft>()
-            .value(&expected)
-            .on_conflict(Draft::ID)
-            .do_update_set([
-                Draft::NAME.to(excluded(Draft::NAME)),
-                Draft::NOTE.to(excluded(Draft::NOTE)),
-                Draft::OLD_NOTE.to(excluded(Draft::OLD_NOTE)),
-            ])
-            .affected()
-            .execute(&db)
-            .expect("a draft is upserted");
-
-        assert_eq!(draft(&db), expected);
-    }
 }

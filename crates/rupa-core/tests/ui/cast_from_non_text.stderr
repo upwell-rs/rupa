@@ -6,7 +6,7 @@ error[E0277]: `i64` is not text
   |
   = note: text functions and text casts take `String` or `VarChar<N>`
 help: the following other types implement trait `rupa_core::Text`
- --> src/value.rs
+ --> src/value/markers.rs
   |
   | impl Text for String {}
   | ^^^^^^^^^^^^^^^^^^^^ `String`
@@ -16,7 +16,7 @@ help: the following other types implement trait `rupa_core::Text`
   | impl<const N: usize> Text for VarChar<N> {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa_core::VarChar<N>`
 note: required by a bound in `rupa_core::ExprOps::cast`
- --> src/expr.rs
+ --> src/expr/ops.rs
   |
   | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
 ...

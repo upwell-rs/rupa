@@ -311,8 +311,14 @@ async fn text_document<E: Executor>(e: &E) -> TextDocument {
 /// A field of a scalar type marked `#[column(json)]` holds a document however
 /// it is set: to a value, a bound expression, a placeholder, another column
 /// or the proposed row. A `None` reads back as one, from JSON `null` too.
+/// Two columns that swap read the row as it was, except on MySQL, which
+/// assigns left to right.
 pub async fn case_a_marked_text_column_stays_a_document<E: Executor>(e: &E) {
     let text = |text: &str| text.to_owned();
+    let swapped = match e.dialect().id() {
+        DialectId::MySql => "some",
+        _ => "bound",
+    };
     let mut expected = TextDocument {
         id: 1,
         body: text("body"),
@@ -342,8 +348,12 @@ pub async fn case_a_marked_text_column_stays_a_document<E: Executor>(e: &E) {
     check! {
         text("value"), text("old") => "value", Some("old");
         bind(Json(text("bound"))), bind(Some(Json(text("some")))) => "bound", Some("some");
+        TextDocument::PREVIOUS, TextDocument::NOTE => "some", Some(swapped);
         TextDocument::BODY, TextDocument::BODY => "body", Some("body");
         TextDocument::PREVIOUS, None => "body", None::<&str>;
+        TextDocument::NOTE, bind(Json(text("old"))) => "body", Some("old");
+        TextDocument::NOTE, bind(Some(Json(text("some")))) => "body", Some("some");
+        TextDocument::NOTE, bind(None::<Json<String>>) => "body", None::<&str>;
         TextDocument::BODY, bind(Json(None::<String>)) => "body", None::<&str>;
     }
 

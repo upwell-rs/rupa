@@ -5,6 +5,7 @@ use super::{
     Unique,
 };
 use crate::column::{Column, ColumnMeta, Generated, Reference};
+use crate::custom::{CustomKind, str_eq};
 use crate::entity::Relation;
 use crate::ir::TableRef;
 use crate::value::ScalarColumn;
@@ -158,6 +159,45 @@ impl ColumnType {
                 scale: 0,
             },
             SqlType::Custom(ty) => Self::Custom(ty),
+        }
+    }
+
+    /// `self == other`, usable in constants: such as whether an alias names
+    /// the type it looks like.
+    pub const fn same(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::VarChar(n), Self::VarChar(other))
+            | (Self::VarBinary(n), Self::VarBinary(other))
+            | (Self::Binary(n), Self::Binary(other)) => n == other,
+            (
+                Self::Decimal { precision, scale },
+                Self::Decimal {
+                    precision: digits,
+                    scale: decimals,
+                },
+            ) => precision == digits && scale == decimals,
+            (Self::Kind(spec), Self::Kind(other)) => str_eq(spec.name, other.name),
+            (Self::Custom(ty), Self::Custom(other)) => match (ty.kind, other.kind) {
+                (CustomKind::Array { column, .. }, CustomKind::Array { column: other, .. }) => {
+                    column.same(other)
+                }
+                _ => ty.same(other),
+            },
+            (Self::Bool, Self::Bool)
+            | (Self::SmallInt, Self::SmallInt)
+            | (Self::Int, Self::Int)
+            | (Self::BigInt, Self::BigInt)
+            | (Self::Real, Self::Real)
+            | (Self::Double, Self::Double)
+            | (Self::Text, Self::Text)
+            | (Self::Bytes, Self::Bytes)
+            | (Self::Uuid, Self::Uuid)
+            | (Self::Date, Self::Date)
+            | (Self::Time, Self::Time)
+            | (Self::Timestamp, Self::Timestamp)
+            | (Self::TimestampTz, Self::TimestampTz)
+            | (Self::Json, Self::Json) => true,
+            _ => false,
         }
     }
 }

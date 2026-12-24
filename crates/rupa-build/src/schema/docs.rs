@@ -1,9 +1,10 @@
-//! The rustdoc of generated types: the database's comments, types, keys
-//! and indexes.
+//! The rustdoc of generated types: what the migrations document, the `--`
+//! comments of their SQL, and the database's comments, types, keys and
+//! indexes.
 //!
-//! Database text is untrusted Markdown: a comment could open a code block,
-//! which rustdoc runs as a doctest, or carry raw HTML into the docs. So a
-//! comment is split into trimmed lines with every ASCII punctuation
+//! SQL and database text is untrusted Markdown: a comment could open a code
+//! block, which rustdoc runs as a doctest, or carry raw HTML into the docs.
+//! So such a comment is split into trimmed lines with every ASCII punctuation
 //! character escaped, and names, types and expressions are written as code
 //! spans that no text can close. Every line returned is a single line.
 
@@ -14,11 +15,12 @@ use rupa_migrate::{
 
 use super::model::{Item, ItemKind};
 use super::resolve::{label, must_be_written, qualified};
+use crate::out::lines;
 
 /// The doc lines of an entity or marker.
 pub(super) fn item(item: &Item<'_>) -> Vec<String> {
     let table = item.table;
-    let mut lines = comment(table.comment.as_deref());
+    let mut lines = start(&item.docs, table.docs.as_deref(), table.comment.as_deref());
     let name = code(&label(table));
     let marker = item.kind == ItemKind::Marker;
 
@@ -98,9 +100,14 @@ fn skipped(columns: &[&DatabaseColumn]) -> Vec<String> {
 }
 
 /// The doc lines of the field of a column or of a composite's attribute,
-/// with the base of its domain if it is of one.
-pub(super) fn field(column: &DatabaseColumn, domain: Option<&DatabaseColumn>) -> Vec<String> {
-    let mut lines = comment(column.comment.as_deref());
+/// with the base of its domain if it is of one, after the lines `own` of the
+/// migrations.
+pub(super) fn field(
+    own: &[&str],
+    column: &DatabaseColumn,
+    domain: Option<&DatabaseColumn>,
+) -> Vec<String> {
+    let mut lines = start(own, column.docs.as_deref(), column.comment.as_deref());
     let supplied = match column.supplied {
         Some(Supplied::Identity) => ", an identity",
         Some(Supplied::Computed) => ", computed",
@@ -149,7 +156,7 @@ pub(super) fn code(text: &str) -> String {
         .max()
         .unwrap_or_default();
     let fence = "`".repeat(longest + 1);
-    let one_line = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
+    let one_line = lines(text).collect::<Vec<_>>().join(" ");
     let padded = one_line.starts_with(['`', ' ']) || one_line.ends_with(['`', ' ']);
     let pad = if padded { " " } else { "" };
 
@@ -159,20 +166,39 @@ pub(super) fn code(text: &str) -> String {
     }
 }
 
-/// The lines of a stored comment, escaped, then a blank one.
-pub(super) fn comment(comment: Option<&str>) -> Vec<String> {
+/// The first lines of an item's documentation, each part with a blank line
+/// after it: `own`, which its migrations give as rustdoc and which are
+/// written as they are, then the `--` comment `dashed` of the SQL that makes
+/// it and the `stored` comment, both escaped, and only once if they are
+/// equal.
+pub(super) fn start(own: &[&str], dashed: Option<&str>, stored: Option<&str>) -> Vec<String> {
+    let mut lines: Vec<String> = own.iter().map(|line| (*line).to_owned()).collect();
+    let dashed = comment(dashed);
+    let stored = comment(stored);
+
+    if !lines.is_empty() {
+        lines.push(String::new());
+    }
+
+    if dashed != stored {
+        lines.extend(dashed);
+    }
+
+    lines.extend(stored);
+
+    lines
+}
+
+/// The lines of a comment, escaped, then a blank one; none of a blank one.
+fn comment(comment: Option<&str>) -> Vec<String> {
     let Some(comment) = comment.filter(|comment| !comment.trim().is_empty()) else {
         return Vec::new();
     };
-    let mut lines: Vec<String> = comment
-        .split("\r\n")
-        .flat_map(|line| line.split(['\n', '\r']))
-        .map(|line| escaped(line.trim()))
-        .collect();
+    let mut out: Vec<String> = lines(comment).map(|line| escaped(line.trim())).collect();
 
-    lines.push(String::new());
+    out.push(String::new());
 
-    lines
+    out
 }
 
 fn foreign_key(key: &DatabaseForeignKey) -> String {

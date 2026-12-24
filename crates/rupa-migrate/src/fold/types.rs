@@ -100,6 +100,7 @@ impl<M: Clone> super::Context<M> {
             self.types.remove(at);
         }
 
+        self.marks.forget(self.engine, name);
         self.unbury(Scope::Database, name);
         self.number_labels(name, &body);
         self.types.push(TypeState {
@@ -167,6 +168,10 @@ impl<M: Clone> super::Context<M> {
             }
         }
 
+        if let LabelChange::Rename { from, to } = change {
+            self.marks.rename_member(self.engine, name, from, to);
+        }
+
         self.change_bits(name, change);
         self.relabel(&name.into(), change)
     }
@@ -191,6 +196,7 @@ impl<M: Clone> super::Context<M> {
 
         self.reader.renamed(engine, self.mode, ty, renamed);
         self.rename_bits(ty, renamed);
+        self.marks.rename(engine, ty, renamed);
 
         for column in self.columns_mut() {
             if let Some(used) = column.uses.as_mut().filter(|used| used.is_of(engine, ty)) {
@@ -267,6 +273,8 @@ impl<M: Clone> super::Context<M> {
         }
 
         for ty in dropped {
+            self.marks.forget(self.engine, ty.ty());
+
             if typeless {
                 self.forget_users(ty);
             } else {

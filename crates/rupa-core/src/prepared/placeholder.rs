@@ -3,6 +3,9 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use bytes::Bytes;
+
+use crate::binary::VarBinary;
 use crate::expr::{IntoExpr, IntoOperand};
 use crate::ir::{ExprNode, Slot};
 use crate::scope::Free;
@@ -62,7 +65,8 @@ impl<T, A: IntoExpr<T>> IntoExpr<T> for Placeholder<A> {
     }
 }
 
-/// Plain text compares with bounded text, as it does as a value.
+/// Plain text and bytes compare with their bounded columns, as they do as
+/// values.
 macro_rules! operand {
     ($($column:ty => $($argument:ty),+;)+) => {$($(
         impl<const N: usize> IntoOperand<$column> for Placeholder<$argument> {
@@ -77,4 +81,6 @@ macro_rules! operand {
 
 operand! {
     VarChar<N> => &str, String;
+    VarBinary<N> => Vec<u8>, &Vec<u8>, Bytes, &Bytes, &[u8], &&[u8];
+    [u8; N] => Vec<u8>, &Vec<u8>, Bytes, &Bytes, &[u8], &&[u8];
 }

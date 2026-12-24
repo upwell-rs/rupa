@@ -2,7 +2,9 @@
 
 use rupa_migrate::{Engine, FoldError};
 
-use super::{Expected, Named, OptionScope};
+use super::step::placed;
+use super::{Expected, Named, OptionScope, UnknownPart};
+use crate::SourcePosition;
 
 /// A schema, or the options for it, can't be turned into Rust types.
 ///
@@ -311,6 +313,16 @@ pub enum SchemaError {
          or type, or generate from a database with `Migrations::from_database`"
     )]
     Script(#[source] Box<FoldError>),
+    /// A step of a `schema_change!` can't follow the steps and migrations
+    /// before it.
+    #[error("{}", placed(*at, source))]
+    Step {
+        /// Where the step is written in the migration's file.
+        at: SourcePosition,
+        /// What the step is and why it can't be followed.
+        #[source]
+        source: Box<FoldError>,
+    },
     /// A migration of a catalog can't follow the ones before it, or rupa
     /// can't read it.
     #[error(
@@ -330,11 +342,20 @@ pub enum SchemaError {
         /// The migration.
         migration: String,
     },
+    /// A `schema_change!` has a part this version of rupa doesn't know, which
+    /// its parser read.
+    #[error("{migration}: this version of rupa-build does not know this {part}")]
+    UnknownStep {
+        /// The migration.
+        migration: String,
+        /// What it doesn't know.
+        part: UnknownPart,
+    },
     /// A planned Rust migration in the crate that generates, whose plan its
-    /// build script can't run.
+    /// build script can't run. One written with `schema_change!` can be read.
     #[error(
         "{migration}: a build script can't run the plan of a planned migration of its own \
-         crate; generate in a crate that depends on this one with `Migrations::from_catalog`, or \
+         crate; write it with `rupa::schema_change!`, generate in a crate that depends on this one with `Migrations::from_catalog`, or \
          set `SchemaOptions::planned(Planned::Ignore)` to leave its changes out"
     )]
     PlannedRust {

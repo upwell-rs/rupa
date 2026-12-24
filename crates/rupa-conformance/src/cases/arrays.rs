@@ -13,7 +13,7 @@ use super::enum_operators::statement;
 use super::enums::seed_rows;
 use super::statics::run;
 use super::*;
-use crate::array_fixture::{Badged, Bag, StrictTagged, Tagged, badged, tagged};
+use crate::array_fixture::{Badged, Bag, StrictTagged, Tagged, badged, tagged, tags};
 use crate::composite_fixture::Point;
 use crate::enum_fixture::Status;
 
@@ -85,11 +85,6 @@ async fn tagged_ids<E: Executor>(e: &E, condition: Expr<bool, Tagged>) -> Vec<i6
         .execute(e)
         .await
         .expect("an array filters")
-}
-
-/// `tags` as owned strings.
-fn tags(tags: &[&str]) -> Vec<String> {
-    tags.iter().map(|tag| (*tag).to_owned()).collect()
 }
 
 /// An array of every element type round trips, full and empty, and a
@@ -200,22 +195,25 @@ pub async fn case_a_composite_holds_arrays_and_a_set<E: Executor>(e: &E) {
 
     seed_rows(e, &rows).await;
 
-    let read = select::<Badged>()
-        .order_by(Badged::ID.asc())
-        .all()
-        .execute(e)
-        .await
-        .expect("a composite reads its arrays and its set");
-    let matching = select::<Badged>()
-        .filter(Badged::BADGE.eq(wanted))
-        .order_by(Badged::ID.asc())
-        .column(Badged::ID)
-        .execute(e)
-        .await
-        .expect("a composite binds its arrays and its set");
-
-    assert_eq!(read, rows);
-    assert_eq!(matching, [1]);
+    assert_eq!(
+        select::<Badged>()
+            .order_by(Badged::ID.asc())
+            .all()
+            .execute(e)
+            .await
+            .expect("a composite reads its arrays and its set"),
+        rows
+    );
+    assert_eq!(
+        select::<Badged>()
+            .filter(Badged::BADGE.eq(wanted))
+            .order_by(Badged::ID.asc())
+            .column(Badged::ID)
+            .execute(e)
+            .await
+            .expect("a composite binds its arrays and its set"),
+        [1]
+    );
 }
 
 /// An array is a field of a read model, a filter struct, an insert and an
@@ -318,6 +316,9 @@ pub async fn case_an_array_a_vec_cannot_hold_is_a_typed_error<E: Executor>(e: &E
         .await
         .expect("an array without NULL decodes");
     let holes = result_error(get::<StrictTagged>(&1).execute(e).await);
+    let ResultError::Decode(holes) = holes else {
+        panic!("expected a decode error, got {holes}");
+    };
 
     statement(
         e,
@@ -328,10 +329,6 @@ pub async fn case_an_array_a_vec_cannot_hold_is_a_typed_error<E: Executor>(e: &E
     let square = result_error(get::<StrictTagged>(&3).execute(e).await);
 
     assert_eq!(empty.and_then(|row| row.scores), Some(Vec::new()));
-
-    let ResultError::Decode(holes) = holes else {
-        panic!("expected a decode error, got {holes}");
-    };
 
     assert!(
         matches!(holes.reason(), DecodeReason::NullElement { index: 1 }),

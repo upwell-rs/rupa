@@ -24,113 +24,54 @@ pub const TRANSACTION_PROBE: &str = "SET TRANSACTION READ WRITE";
 pub const IN_TRANSACTION: &str = "25001";
 
 /// The column signature of table `?` in the selected database.
-pub const SIGNATURE: &str = "
-    SELECT COALESCE(GROUP_CONCAT(
-        CONCAT(LOWER(column_name), ' ', LOWER(column_type), IF(is_nullable = 'NO', ' not null', ''))
-        ORDER BY ordinal_position SEPARATOR ', '
-    ), '')
-    FROM information_schema.columns
-    WHERE table_schema = DATABASE() AND table_name = ?";
+pub const SIGNATURE: &str = include_str!("../../../../sql/protocol/mysql/signature.sql");
 
 /// Reserved tables present in the selected database.
-pub const RESERVED_COUNT: &str = "
-    SELECT COUNT(*)
-    FROM information_schema.tables
-    WHERE table_schema = DATABASE() AND LEFT(LOWER(table_name), 6) = '_rupa_'";
+pub const RESERVED_COUNT: &str = include_str!("../../../../sql/protocol/mysql/reserved_count.sql");
 
 /// Unexpected reserved tables, a non-InnoDB journal, triggers on reserved
 /// tables, header rows, and header rows for checksum format `?`.
-pub const INTEGRITY: &str = "
-    SELECT
-        (SELECT COUNT(*) FROM information_schema.tables
-         WHERE table_schema = DATABASE() AND LEFT(LOWER(table_name), 6) = '_rupa_'
-           AND table_name <> '_rupa_migrations'),
-        (SELECT COUNT(*) FROM information_schema.tables
-         WHERE table_schema = DATABASE() AND table_name = '_rupa_migrations'
-           AND engine <> 'InnoDB'),
-        (SELECT COUNT(*) FROM information_schema.triggers
-         WHERE event_object_schema = DATABASE()
-           AND LEFT(LOWER(event_object_table), 6) = '_rupa_'),
-        (SELECT COUNT(*) FROM _rupa_migrations WHERE kind = 'init'),
-        (SELECT COUNT(*) FROM _rupa_migrations WHERE kind = 'init' AND checksum_format = ?)";
+pub const INTEGRITY: &str = include_str!("../../../../sql/protocol/mysql/integrity.sql");
 
 /// User tables, views, routines and events, which make a database without a
 /// journal unmanaged.
-pub const USER_OBJECTS: &str = "
-    SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE())
-         + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = DATABASE())
-         + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema = DATABASE())";
+pub const USER_OBJECTS: &str = include_str!("../../../../sql/protocol/mysql/user_objects.sql");
 
 /// Inserts the header row: stream, scheme, checksum format.
-pub const INSERT_HEADER: &str = "
-    INSERT INTO _rupa_migrations (kind, schema_version, stream, scheme, checksum_format)
-    VALUES ('init', 1, ?, ?, ?)";
+pub const INSERT_HEADER: &str = include_str!("../../../../sql/protocol/mysql/insert_header.sql");
 
 /// The stored stream and scheme, and the oldest running attempt. MySQL
 /// journals only nontransactional attempts, so every running one is unresolved.
-pub const HEADER: &str = "
-    SELECT stream, scheme,
-           (SELECT MIN(id) FROM _rupa_migrations WHERE kind IN ('up', 'down', 'snapshot') AND status = 'running')
-    FROM _rupa_migrations
-    WHERE kind = 'init'";
+pub const HEADER: &str = include_str!("../../../../sql/protocol/mysql/header.sql");
 
 /// Installed history, in installation order: completed installations no
 /// completed reversal undoes.
-pub const HISTORY: &str = "
-    SELECT id, version, checksum, status
-    FROM _rupa_migrations AS installed
-    WHERE kind = 'up' AND status IN ('applied', 'recovered')
-      AND NOT EXISTS (
-          SELECT 1 FROM _rupa_migrations AS reversal
-          WHERE reversal.kind = 'down' AND reversal.undoes = installed.id
-            AND reversal.status IN ('applied', 'recovered'))
-    ORDER BY id";
+pub const HISTORY: &str = include_str!("../../../../sql/protocol/mysql/history.sql");
 
 /// Coverage rows, in member order: each covered incremental with the
 /// snapshot attempt or adoption event that covers it.
-pub const COVERAGE: &str = "
-    SELECT claim.kind, claim.id, claim.version, claim.checksum, claim.status,
-           member.version, member.checksum
-    FROM _rupa_migrations AS member
-    JOIN _rupa_migrations AS claim ON claim.id = member.covered_by
-    WHERE member.kind = 'covered'
-    ORDER BY member.id";
+pub const COVERAGE: &str = include_str!("../../../../sql/protocol/mysql/coverage.sql");
 
 /// Completed installations and coverage claims, undone ones included.
-pub const INITIALIZED: &str = "
-    SELECT COUNT(*)
-    FROM _rupa_migrations
-    WHERE (kind IN ('up', 'snapshot') AND status IN ('applied', 'recovered')) OR kind = 'adopt'";
+pub const INITIALIZED: &str = include_str!("../../../../sql/protocol/mysql/initialized.sql");
 
 /// Records a covered incremental: version, checksum, covering snapshot
 /// attempt or adoption event.
-pub const INSERT_COVERED: &str = "
-    INSERT INTO _rupa_migrations (kind, version, checksum, covered_by)
-    VALUES ('covered', ?, ?, ?)";
+pub const INSERT_COVERED: &str = include_str!("../../../../sql/protocol/mysql/insert_covered.sql");
 
 /// Records an adoption event: boundary, reason, evidence.
-pub const INSERT_ADOPTION: &str = "
-    INSERT INTO _rupa_migrations (kind, version, reason, evidence)
-    VALUES ('adopt', ?, ?, ?)";
+pub const INSERT_ADOPTION: &str =
+    include_str!("../../../../sql/protocol/mysql/insert_adoption.sql");
 
 /// Journals a running attempt: kind, version, checksum, policy, undone installation.
-pub const INSERT_ATTEMPT: &str = "
-    INSERT INTO _rupa_migrations (kind, version, checksum, policy, status, undoes)
-    VALUES (?, ?, ?, ?, 'running', ?)";
+pub const INSERT_ATTEMPT: &str = include_str!("../../../../sql/protocol/mysql/insert_attempt.sql");
 
 /// Finishes a running attempt with a status, reason and evidence; the
 /// attempt id is bound last.
-pub const FINISH: &str = "
-    UPDATE _rupa_migrations
-    SET status = ?, reason = ?, evidence = ?, finished_at = CURRENT_TIMESTAMP(6)
-    WHERE id = ? AND kind IN ('up', 'down', 'snapshot') AND status = 'running'";
+pub const FINISH: &str = include_str!("../../../../sql/protocol/mysql/finish.sql");
 
 /// Attempt `?`, locked for its resolution.
-pub const ATTEMPT: &str = "
-    SELECT version, checksum, status, kind
-    FROM _rupa_migrations
-    WHERE id = ? AND kind IN ('up', 'down', 'snapshot')
-    FOR UPDATE";
+pub const ATTEMPT: &str = include_str!("../../../../sql/protocol/mysql/attempt.sql");
 
 /// The session's own `lock_wait_timeout` and `innodb_lock_wait_timeout`.
 pub const TIMEOUTS: &str = "SELECT @@SESSION.lock_wait_timeout, @@SESSION.innodb_lock_wait_timeout";
@@ -150,14 +91,7 @@ pub const READ_ONLY: &str = "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ON
 pub const LOCKED: &str = "SELECT IS_USED_LOCK(?) IS NOT NULL";
 
 /// The stored stream and scheme.
-pub const STORED: &str = "
-    SELECT stream, scheme
-    FROM _rupa_migrations
-    WHERE kind = 'init'";
+pub const STORED: &str = include_str!("../../../../sql/protocol/mysql/stored.sql");
 
 /// The running attempts, oldest first.
-pub const RUNNING: &str = "
-    SELECT id, version, checksum, policy, kind, undoes
-    FROM _rupa_migrations
-    WHERE kind IN ('up', 'down', 'snapshot') AND status = 'running'
-    ORDER BY id";
+pub const RUNNING: &str = include_str!("../../../../sql/protocol/mysql/running.sql");

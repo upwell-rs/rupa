@@ -11,7 +11,6 @@
 //! record decoder (the one its derived composite types use), then checked
 //! against the Rust type's fields and converted to their types.
 
-mod oid;
 mod read;
 mod resolve;
 mod write;

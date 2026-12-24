@@ -1,5 +1,6 @@
 //! Tests of the migration catalog.
 
+mod by_name;
 mod classes;
 mod collections;
 mod comments;

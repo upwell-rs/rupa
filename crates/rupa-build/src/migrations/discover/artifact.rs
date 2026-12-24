@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use rupa_migrate::{Policy, SchemaEffect, Version};
+use rupa_schema_syntax::SchemaChange;
 
 use super::super::Error;
 use super::super::kind::Kind;
@@ -45,11 +46,14 @@ pub(in crate::migrations) enum Body {
     /// A compiled module rooted at `module`, whose code is never hashed: a
     /// planned migration is identified by its plan and a scripted one by its
     /// metadata. `source` is the root's logical path, shown in reports.
-    /// `kind.down` marks a scripted migration whose impl defines `down`.
+    /// `kind.down` marks a scripted migration whose impl defines `down`, and
+    /// `change` holds the steps of a planned one written with
+    /// `schema_change!`.
     Rust {
         module: PathBuf,
         source: String,
         kind: Kind,
+        change: Option<Box<SchemaChange>>,
     },
 }
 

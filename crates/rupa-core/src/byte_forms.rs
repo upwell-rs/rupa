@@ -23,7 +23,6 @@ use crate::column::{Column, Scalar, SetValue};
 use crate::expr::{IntoExpr, IntoOperand};
 use crate::ir::ExprNode;
 use crate::key::{IdArg, KeyError, KeyWriter};
-use crate::prepared::Placeholder;
 use crate::scope::Free;
 use crate::value::{SqlType, Value, ValueRef};
 
@@ -77,46 +76,21 @@ operands! {
     }
 }
 
-/// A placeholder compares with bounded bytes wherever its argument does.
-macro_rules! bounded_placeholders {
-    ($($argument:ty),+ $(,)?) => {$(
-        impl<const N: usize> IntoOperand<VarBinary<N>> for Placeholder<$argument> {
-            type Scope = Free;
+/// Implements [`IdArg`] for borrowed bytes over a `$id` column, which takes
+/// a value of any length.
+macro_rules! unbounded_keys {
+    ($($id:ty),+) => {$(
+        impl IdArg<$id> for [u8] {
+            fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
+                key.bytes(self);
 
-            fn into_operand(self) -> ExprNode {
-                ExprNode::Param(self.slot())
-            }
-        }
-
-        impl<const N: usize> IntoOperand<[u8; N]> for Placeholder<$argument> {
-            type Scope = Free;
-
-            fn into_operand(self) -> ExprNode {
-                ExprNode::Param(self.slot())
+                Ok(())
             }
         }
     )+};
 }
 
-bounded_placeholders!(Vec<u8>, &Vec<u8>, Bytes, &Bytes, &[u8], &&[u8]);
-
-/// Bytes for a `Vec<u8>` id: `get::<E>(digest.as_slice())`.
-impl IdArg<Vec<u8>> for [u8] {
-    fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
-        key.bytes(self);
-
-        Ok(())
-    }
-}
-
-/// Bytes for a [`Bytes`] id.
-impl IdArg<Bytes> for [u8] {
-    fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
-        key.bytes(self);
-
-        Ok(())
-    }
-}
+unbounded_keys!(Vec<u8>, Bytes);
 
 /// Bytes for a `VarBinary<N>` id, checked against `N` before they are copied.
 impl<const N: usize> IdArg<VarBinary<N>> for [u8] {

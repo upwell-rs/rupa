@@ -1,25 +1,21 @@
 //! Sets as PostgreSQL's `BIT(64)`: the number of bits, then the bits, the
 //! set's bit 0 leftmost.
 
+use rupa_sql::wire::{BitsError, decode_bit64, encode_bit64};
 use sqlx::encode::IsNull;
-use sqlx::postgres::types::Oid;
+use sqlx::postgres::types::Oid as PgOid;
 use sqlx::postgres::{PgArgumentBuffer, PgTypeInfo, PgValueRef};
 use sqlx::{Decode, Encode, Postgres, Type, TypeInfo as _};
 
+use super::oid::Oid;
 use crate::backend::BoxDynError;
-
-/// The bits a set column holds.
-const BITS: i32 = 64;
-
-/// PostgreSQL's `bit`.
-const BIT: u32 = 1560;
 
 /// A set's bits, or a `NULL` set, bound as a `bit` string.
 pub(super) struct Param(pub(super) Option<u64>);
 
 impl Type<Postgres> for Param {
     fn type_info() -> PgTypeInfo {
-        PgTypeInfo::with_oid(Oid(BIT))
+        PgTypeInfo::with_oid(PgOid(Oid::Bit as u32))
     }
 }
 
@@ -35,8 +31,7 @@ impl Encode<'_, Postgres> for Param {
 /// Writes a set's `bits` as a `bit` string of 64 bits: a parameter's value
 /// or a composite's field.
 pub(super) fn write(bits: u64, out: &mut PgArgumentBuffer) -> IsNull {
-    out.extend_from_slice(&BITS.to_be_bytes());
-    out.extend_from_slice(&bits.reverse_bits().to_be_bytes());
+    out.extend_from_slice(&encode_bit64(bits));
 
     IsNull::No
 }
@@ -46,7 +41,7 @@ pub(super) struct Bits(pub(super) u64);
 
 impl Type<Postgres> for Bits {
     fn type_info() -> PgTypeInfo {
-        PgTypeInfo::with_oid(Oid(BIT))
+        PgTypeInfo::with_oid(PgOid(Oid::Bit as u32))
     }
 
     fn compatible(ty: &PgTypeInfo) -> bool {
@@ -62,23 +57,11 @@ impl Decode<'_, Postgres> for Bits {
 
 /// The set's bits in `bytes`, a bit string of at most 64 bits.
 fn read(bytes: &[u8]) -> Result<u64, MalformedBits> {
-    let (len, packed) = bytes
-        .split_first_chunk::<4>()
-        .ok_or(MalformedBits::Truncated)?;
-    let len = usize::try_from(i32::from_be_bytes(*len)).map_err(|_| MalformedBits::Length)?;
-    let mut word = [0; 8];
-
-    if len > word.len() * 8 || packed.len() > word.len() {
-        return Err(MalformedBits::TooLong);
-    }
-
-    if packed.len() * 8 < len {
-        return Err(MalformedBits::Truncated);
-    }
-
-    word[..packed.len()].copy_from_slice(packed);
-
-    Ok(u64::from_be_bytes(word).reverse_bits())
+    decode_bit64(bytes).map_err(|e| match e {
+        BitsError::TooLong => MalformedBits::TooLong,
+        BitsError::Truncated => MalformedBits::Truncated,
+        BitsError::Length => MalformedBits::Length,
+    })
 }
 
 /// How a bit string from the server holds no set. It reaches a caller as

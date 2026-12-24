@@ -4,14 +4,18 @@
 use super::*;
 
 /// Every value `condition` compares with, in its order.
-fn operands(condition: ExprNode, found: &mut Vec<Value>) {
-    match condition {
-        ExprNode::Binary(BinOp::And, left, right) => {
-            operands(*left, found);
-            operands(*right, found);
-        }
-        other => found.extend(operand(other)),
-    }
+fn operands(condition: ExprNode) -> Vec<Value> {
+    leaves(condition).into_iter().filter_map(operand).collect()
+}
+
+/// The address of every byte value a shape lends, `None` for one that is made
+/// for the call.
+fn lent<'v>(values: impl Iterator<Item = ValueRef<'v>>) -> Vec<Option<*const u8>> {
+    values.skip(1).map(|value| address(&value)).collect()
+}
+
+fn owned<'v>(values: impl Iterator<Item = ValueRef<'v>>) -> Vec<Value> {
+    values.map(ValueRef::into_value).collect()
 }
 
 /// The same tests over an entity whose byte fields are `$field`, with
@@ -42,6 +46,7 @@ macro_rules! shapes {
                 some_cow: Option<$($field)+>,
             }
 
+            /// An insert shape with a field of every form.
             #[derive(Insertable)]
             #[insertable(entity = File)]
             struct NewFile<'a> {
@@ -60,6 +65,7 @@ macro_rules! shapes {
                 some_cow: Option<Cow<'a, [u8]>>,
             }
 
+            /// An update shape with a field of every form.
             #[derive(Updatable)]
             #[updatable(entity = File)]
             struct Patch<'a> {
@@ -79,6 +85,7 @@ macro_rules! shapes {
                 some_cow: Option<Option<Cow<'a, [u8]>>>,
             }
 
+            /// A filter with a field of every form.
             #[derive(Filter)]
             #[filter(entity = File)]
             struct Matching<'a> {
@@ -164,22 +171,6 @@ macro_rules! shapes {
                     some_slice: Some(field()),
                     some_cow: Some(field()),
                 }
-            }
-
-            /// The address of every byte value a shape lends, `None` for one
-            /// that is made for the call.
-            fn lent<'v>(values: impl Iterator<Item = ValueRef<'v>>) -> Vec<Option<*const u8>> {
-                values
-                    .skip(1)
-                    .map(|value| match value {
-                        ValueRef::Bytes(bytes) => Some(bytes.as_ptr()),
-                        _ => None,
-                    })
-                    .collect()
-            }
-
-            fn owned<'v>(values: impl Iterator<Item = ValueRef<'v>>) -> Vec<Value> {
-                values.map(ValueRef::into_value).collect()
             }
 
             #[test]
@@ -327,9 +318,7 @@ macro_rules! shapes {
                     some_slice: Some(&vec),
                     some_cow: Some(Cow::Borrowed(&vec)),
                 };
-                let mut found = Vec::new();
-
-                operands(filter.condition().into_node(), &mut found);
+                let found = operands(filter.condition().into_node());
 
                 assert_eq!(found, vec![body(); 12]);
             }

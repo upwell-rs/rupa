@@ -3,7 +3,7 @@
 use super::super::types::generate;
 use super::*;
 use crate::schema::Warning;
-use crate::{Engine, Planned, SchemaError, SchemaOptions};
+use crate::{Engine, Planned, SchemaError, SchemaOptions, SourcePosition};
 
 const NOTES: (&str, &str) = (
     "0001_create_notes.sql",
@@ -71,6 +71,40 @@ fn a_planned_migration_is_refused_or_ignored_with_a_warning() {
     assert!(
         warnings.len() == 1 && warnings[0].contains("0002_add_tags.rs"),
         "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_schema_change_of_the_crate_is_read() {
+    let change = "rupa::schema_change! { AddTags; up {
+        alter_table \"notes\" {
+            /// What a note is about.
+            #[serde(skip)] add tag: Option<String>;
+        }
+    } }\n";
+    let skipped = format!("//! rupa: {{ schema: none }}\n{change}");
+    let missing = change.replace("notes", "missing");
+    let (source, warnings) =
+        types(&[NOTES, ("0002_add_tags.rs", change)], sqlite()).expect("the steps are read");
+
+    assert!(
+        source.contains("#[doc = \" What a note is about.\"]")
+            && source.contains("    #[serde(skip)]\n    pub tag: "),
+        "{source}"
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    let (source, _) =
+        types(&[NOTES, ("0002_add_tags.rs", &skipped)], sqlite()).expect("the header skips it");
+
+    assert!(!source.contains("tag"), "{source}");
+
+    let (error, message) = refusal(&[NOTES, ("0002_add_tags.rs", &missing)]);
+
+    assert!(
+        matches!(error, SchemaError::Step { at, .. } if (at.line, at.column) == (4, 28))
+            && message.contains("0002_add_tags.rs:4:28, step 1: "),
+        "{message}"
     );
 }
 
@@ -193,4 +227,98 @@ fn a_failure_keeps_the_warnings_that_may_tell_why() {
         ),
         "{warnings:?}"
     );
+}
+
+/// A change whose last step is on a table no migration creates, below a
+/// `transaction` block and a doc comment of two lines.
+const MISSING_TABLE: &str = r#"rupa::schema_change! {
+    AddTags;
+
+    up {
+        transaction {
+            alter_table "notes" { add tag: Option<String>; }
+        }
+
+        /// Of a table
+        /// that isn't there.
+        alter_table "missing" {
+            add other: Option<String>;
+        }
+    }
+}
+"#;
+
+/// The commit that ends the block is a step of the plan, so the refused one
+/// is the third.
+#[test]
+fn a_step_that_cannot_follow_names_its_line_and_column() {
+    let (error, message) = refusal(&[NOTES, ("0002_add_tags.rs", MISSING_TABLE)]);
+    let expected = SourcePosition {
+        line: 12,
+        column: 13,
+    };
+
+    assert!(
+        matches!(&error, SchemaError::Step { at, source } if *at == expected && source.step == Some(3)),
+        "{message}"
+    );
+    assert!(
+        message.contains("0002_add_tags.rs:12:13, step 3: "),
+        "{message}"
+    );
+}
+
+/// Changes whose attribute is on a table no migration creates: one with a
+/// step after the attribute, and two with none.
+const MISSING_ATTRIBUTED: [(&str, u32, u32); 3] = [
+    (
+        r#"rupa::schema_change! {
+    AddTags;
+    up {
+        #[derive(Debug)]
+        alter_table "usres" { add a: Option<i32>; }
+    }
+}
+"#,
+        5,
+        9,
+    ),
+    (
+        r#"rupa::schema_change! {
+    AddTags;
+    up {
+        #[derive(Debug)] alter_table "usres" {}
+    }
+}
+"#,
+        4,
+        26,
+    ),
+    (
+        r#"rupa::schema_change! {
+    AddTags;
+    up {
+        #[derive(Debug)]
+        alter_table "usres" {}
+        alter_table "notes" { add tag: Option<String>; }
+    }
+}
+"#,
+        5,
+        9,
+    ),
+];
+
+#[test]
+fn a_refused_attribute_names_the_line_and_column_of_its_step() {
+    for (change, line, column) in MISSING_ATTRIBUTED {
+        let (error, message) = refusal(&[NOTES, ("0002_add_tags.rs", change)]);
+        let expected = SourcePosition { line, column };
+
+        assert!(
+            matches!(&error, SchemaError::Step { at, .. } if *at == expected),
+            "{change}\n{message}"
+        );
+        assert!(message.contains("`usres`"), "{message}");
+    }
 }

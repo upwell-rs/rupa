@@ -50,6 +50,15 @@ pub(crate) enum Warning {
         /// The enum.
         enumeration: String,
     },
+    /// The schema doesn't have what a migration gives attributes to.
+    #[error(
+        "the migrations give `{item}` documentation or attributes, but the schema doesn't have \
+         it, so they are left out"
+    )]
+    AttributesGone {
+        /// The table or type, or `table.column` or `type.member`.
+        item: String,
+    },
     /// The migrations disagree on a label's bit, and no set of the enum
     /// stores one.
     #[error(

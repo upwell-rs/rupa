@@ -10,12 +10,12 @@ help: the trait `IsJson` is implemented for `JsonKind`
   |
   | impl IsJson for JsonKind {}
   | ^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `expr::<impl rupa_core::Column<E, T, K>>::path`
- --> src/expr.rs
+note: required by a bound in `expr::json::<impl rupa_core::Column<E, T, K>>::path`
+ --> src/expr/json.rs
   |
   | impl<E, T, K> Column<E, T, K> {
   |     /// Starts a JSON path at key `key`. Only available on JSON columns.
   |     pub fn path(self, key: &'static str) -> JsonPath<E>
   |     where
   |         K: IsJson,
-  |            ^^^^^^ required by this bound in `expr::<impl Column<E, T, K>>::path`
+  |            ^^^^^^ required by this bound in `expr::json::<impl Column<E, T, K>>::path`

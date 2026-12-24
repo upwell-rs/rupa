@@ -10,71 +10,27 @@ pub(super) const QUERIES: Queries = Queries {
     namespace: &["SELECT CAST(DATABASE() AS CHAR)"],
     types: None,
     labels: None,
-    tables: &["
-        SELECT NULL, CAST(t.TABLE_NAME AS CHAR), CAST(NULLIF(t.TABLE_COMMENT, '') AS CHAR)
-        FROM information_schema.TABLES AS t", TABLES],
-    columns: &["
-        SELECT 0, NULL, CAST(c.TABLE_NAME AS CHAR), CAST(c.COLUMN_NAME AS CHAR),
-               CAST(c.COLUMN_TYPE AS CHAR), 1, NULL, NULL, 0, c.IS_NULLABLE = 'YES',
-               CASE
-                   WHEN c.EXTRA LIKE '%auto_increment%' THEN 'identity'
-                   WHEN c.EXTRA LIKE '%VIRTUAL GENERATED%' OR c.EXTRA LIKE '%STORED GENERATED%' THEN 'computed'
-                   WHEN c.COLUMN_DEFAULT = 'NULL' AND c.EXTRA LIKE '%DEFAULT_GENERATED%' THEN NULL
-                   WHEN c.COLUMN_DEFAULT IS NOT NULL THEN 'default'
-               END,
-               CAST(NULLIF(c.COLUMN_COMMENT, '') AS CHAR)
-        FROM information_schema.TABLES AS t
-        JOIN information_schema.COLUMNS AS c
-          ON c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME", TABLES, "
-        ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION"],
-    keys: &["
-        SELECT NULL, CAST(k.TABLE_NAME AS CHAR),
-               IF(k.REFERENCED_TABLE_NAME IS NULL, 'primary', 'foreign'),
-               CAST(k.CONSTRAINT_NAME AS CHAR), CAST(k.ORDINAL_POSITION AS SIGNED),
-               CAST(k.COLUMN_NAME AS CHAR),
-               CAST(NULLIF(k.REFERENCED_TABLE_SCHEMA, DATABASE()) AS CHAR),
-               CAST(k.REFERENCED_TABLE_NAME AS CHAR), CAST(k.REFERENCED_COLUMN_NAME AS CHAR),
-               CAST(r.UPDATE_RULE AS CHAR), CAST(r.DELETE_RULE AS CHAR)
-        FROM information_schema.TABLES AS t
-        JOIN information_schema.KEY_COLUMN_USAGE AS k
-          ON k.TABLE_SCHEMA = t.TABLE_SCHEMA AND k.TABLE_NAME = t.TABLE_NAME
-         AND (k.CONSTRAINT_NAME = 'PRIMARY' OR k.REFERENCED_TABLE_NAME IS NOT NULL)
-        LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS AS r
-          ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.TABLE_NAME = k.TABLE_NAME
-         AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME", TABLES, "
-        ORDER BY k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION"],
-    indexes: &["
-        SELECT NULL, CAST(s.TABLE_NAME AS CHAR), CAST(s.INDEX_NAME AS CHAR), s.NON_UNIQUE = 0,
-               CAST(s.SEQ_IN_INDEX AS SIGNED), CAST(s.COLUMN_NAME AS CHAR),
-               IF(s.INDEX_TYPE = 'SPATIAL', NULL, CAST(s.SUB_PART AS SIGNED)),
-               CAST(s.EXPRESSION AS CHAR), NULL, NULL
-        FROM information_schema.TABLES AS t
-        JOIN information_schema.STATISTICS AS s
-          ON s.TABLE_SCHEMA = t.TABLE_SCHEMA AND s.TABLE_NAME = t.TABLE_NAME
-         AND s.INDEX_NAME <> 'PRIMARY'", TABLES, "
-        ORDER BY s.TABLE_NAME, s.INDEX_NAME, s.SEQ_IN_INDEX"],
-    objects: &["
-        SELECT 'view', NULL, CAST(v.TABLE_NAME AS CHAR), 0, NULL, NULL
-        FROM information_schema.TABLES AS v
-        WHERE v.TABLE_SCHEMA = DATABASE() AND v.TABLE_TYPE = 'VIEW'
-          AND LEFT(LOWER(v.TABLE_NAME), 6) <> '_rupa_'
-        UNION ALL
-        SELECT LOWER(CAST(r.ROUTINE_TYPE AS CHAR)), NULL, CAST(r.ROUTINE_NAME AS CHAR), 0, NULL, NULL
-        FROM information_schema.ROUTINES AS r
-        WHERE r.ROUTINE_SCHEMA = DATABASE() AND LEFT(LOWER(r.ROUTINE_NAME), 6) <> '_rupa_'
-        UNION ALL
-        SELECT 'trigger', NULL, CAST(g.TRIGGER_NAME AS CHAR), 0, NULL,
-               CAST(g.EVENT_OBJECT_TABLE AS CHAR)
-        FROM information_schema.TRIGGERS AS g
-        WHERE g.TRIGGER_SCHEMA = DATABASE() AND LEFT(LOWER(g.TRIGGER_NAME), 6) <> '_rupa_'
-          AND LEFT(LOWER(g.EVENT_OBJECT_TABLE), 6) <> '_rupa_'
-        UNION ALL
-        SELECT 'event', NULL, CAST(e.EVENT_NAME AS CHAR), 0, NULL, NULL
-        FROM information_schema.EVENTS AS e
-        WHERE e.EVENT_SCHEMA = DATABASE() AND LEFT(LOWER(e.EVENT_NAME), 6) <> '_rupa_'"],
+    tables: &[
+        include_str!("../../../sql/catalog/mysql/tables.sql"),
+        TABLES,
+    ],
+    columns: &[
+        include_str!("../../../sql/catalog/mysql/columns.sql"),
+        TABLES,
+        "ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION",
+    ],
+    keys: &[
+        include_str!("../../../sql/catalog/mysql/keys.sql"),
+        TABLES,
+        "ORDER BY k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION",
+    ],
+    indexes: &[
+        include_str!("../../../sql/catalog/mysql/indexes.sql"),
+        TABLES,
+        "ORDER BY s.TABLE_NAME, s.INDEX_NAME, s.SEQ_IN_INDEX",
+    ],
+    objects: &[include_str!("../../../sql/catalog/mysql/objects.sql")],
 };
 
 /// The tables of the selected database that are not rupa's.
-const TABLES: &str = "
-        WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE'
-          AND LEFT(LOWER(t.TABLE_NAME), 6) <> '_rupa_'";
+const TABLES: &str = include_str!("../../../sql/catalog/mysql/base_tables_filter.sql");

@@ -39,6 +39,10 @@ impl Migrations {
     /// Folding starts from the newest snapshot with a plan. A scripted
     /// migration needs `rupa: { schema: none }` in its header.
     ///
+    /// The documentation and attributes `schema_change!` gives tables, columns
+    /// and types are those of the generated ones; `SchemaOptions` come after
+    /// them, and win where both name a table's capabilities.
+    ///
     /// The variants of an enum in a set column keep the bits the rows have:
     /// the discriminants of the enum the plans name, or else the order the
     /// labels were added in. Generating fails if PostgreSQL or SQLite stores
@@ -87,7 +91,7 @@ impl CatalogMigrations<'_> {
 fn migration(entry: &CatalogEntry) -> Migration<'_> {
     let body = match &entry.plan {
         _ if entry.schema_effect == SchemaEffect::None => Body::Skipped,
-        Some(plan) => Body::Plan(plan),
+        Some(plan) => Body::Plan(plan, entry.entity_attributes),
         None => Body::Scripted,
     };
 

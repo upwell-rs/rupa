@@ -2,11 +2,12 @@
 
 use super::*;
 use crate::column::{Column, ColumnMeta, Generated, Scalar, ScalarCodec, StorageKind, column_meta};
+use crate::custom::CustomType;
 use crate::entity::{Entity, FromRow, Relation};
 use crate::error::ResultError;
 use crate::ir::TableRef;
 use crate::row::Row;
-use crate::value::Value;
+use crate::value::{SqlType, Value};
 use crate::varchar::VarChar;
 
 /// A hand-written entity with an identity key and a foreign key.
@@ -163,4 +164,52 @@ fn definitions_carry_comments() {
             ("author_id", None),
         ]
     );
+}
+
+#[test]
+fn column_types_are_compared_in_constants() {
+    static STATUS: CustomType = CustomType::enumeration(&["new"]);
+    static OTHER: CustomType = CustomType::enumeration(&["paid"]);
+    static SHORT: CustomType = CustomType::array(SqlType::Text, ColumnType::VarChar(8));
+    static LONG: CustomType = CustomType::array(SqlType::Text, ColumnType::VarChar(9));
+    let types = [
+        ColumnType::Bool,
+        ColumnType::SmallInt,
+        ColumnType::Int,
+        ColumnType::BigInt,
+        ColumnType::Real,
+        ColumnType::Double,
+        ColumnType::Decimal {
+            precision: 10,
+            scale: 2,
+        },
+        ColumnType::Decimal {
+            precision: 10,
+            scale: 3,
+        },
+        ColumnType::Text,
+        ColumnType::VarChar(8),
+        ColumnType::VarChar(9),
+        ColumnType::Bytes,
+        ColumnType::VarBinary(8),
+        ColumnType::VarBinary(9),
+        ColumnType::Binary(8),
+        ColumnType::Binary(9),
+        ColumnType::Uuid,
+        ColumnType::Date,
+        ColumnType::Time,
+        ColumnType::Timestamp,
+        ColumnType::TimestampTz,
+        ColumnType::Json,
+        ColumnType::Custom(&STATUS),
+        ColumnType::Custom(&OTHER),
+        ColumnType::Custom(&SHORT),
+        ColumnType::Custom(&LONG),
+    ];
+
+    for (i, ty) in types.into_iter().enumerate() {
+        for (j, other) in types.into_iter().enumerate() {
+            assert_eq!(ty.same(other), i == j, "{ty:?} and {other:?}");
+        }
+    }
 }

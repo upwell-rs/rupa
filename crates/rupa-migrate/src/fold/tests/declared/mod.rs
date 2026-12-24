@@ -131,6 +131,16 @@ fn watch_created() -> Plan {
     Plan::new().create_table(watched(&CREATED_SET))
 }
 
+/// A set of [`CREATED_BY_APP`], and no type.
+fn watch_created_by_app() -> Plan {
+    Plan::new().create_table(watched(&CREATED_BY_APP_SET))
+}
+
+/// `invoices`, of the enum with the bits [`SAID`] has, and no type.
+fn invoice_said() -> Plan {
+    Plan::new().create_table(typed("invoices", &SAID, &SAID_SET))
+}
+
 /// Drops `orders` and makes it again as a set of `set`.
 fn again(set: &'static CustomType) -> Plan {
     Plan::new()
@@ -199,7 +209,7 @@ fn declared(
         .map(|(version, plan)| up(version, *plan, None))
         .chain(squashed.map(|plan| snapshot(last, plan)))
         .collect();
-    let followed = Folder::followed_enums(engine, &catalog(&migrations));
+    let followed = Folder::followed(engine, &catalog(&migrations)).enums;
     let built: Vec<Plan> = plans.iter().map(|plan| plan()).collect();
     let mut folder = Folder::new(engine);
 
@@ -210,7 +220,7 @@ fn declared(
                 Some(&plan),
                 versions
                     .into_iter()
-                    .zip(built.iter().map(CoveredBody::Plan)),
+                    .zip(built.iter().map(|plan| CoveredBody::Plan(plan, &[]))),
             );
         }
         None => built
@@ -248,7 +258,7 @@ fn declared_bits(
 fn followed_bits(engine: Engine, migrations: &[Planned<Fixture>]) -> (String, Option<BitDoubt>) {
     only(
         engine,
-        &Folder::followed_enums(engine, &catalog(migrations)),
+        &Folder::followed(engine, &catalog(migrations)).enums,
     )
 }
 

@@ -139,7 +139,7 @@ fn a_column_sql_gives_another_type_has_no_bits_of_the_enum_before() {
     squashed.plan("2", &snapshot).expect("the snapshot folds");
     squashed.cover(
         Some(&snapshot),
-        [("1", &create), ("2", &retype)].map(|(name, plan)| (name, CoveredBody::Plan(plan))),
+        [("1", &create), ("2", &retype)].map(|(name, plan)| (name, CoveredBody::Plan(plan, &[]))),
     );
 
     let sets = squashed.unnamed_sets();

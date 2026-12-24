@@ -867,8 +867,8 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   revert and a later migration refused while it is unfinished; `recover`, `status` and `plan` show the
   parts; a journal written before this change still works; on MySQL the parts change nothing; a plan without
   parts keeps its checksum; done when: the migration suites of all drivers and the branch checks pass
-- [ ] **T18 — `schema_change!`** — done when: the branch checks pass
-  - [ ] **T18.1 — Syntax, macro and discovery** — tier: senior; depends on: T17;
+- [x] **T18 — `schema_change!`** — done when: the branch checks pass
+  - [x] **T18.1 — Syntax, macro and discovery** — tier: senior; depends on: T17;
     files: new `crates/rupa-schema-syntax/`, `crates/rupa-macros/`, `crates/rupa-build/src/`,
     `crates/rupa/src/`, `Cargo.toml`, `Cargo.lock`, `release-plz.toml`; senior because the syntax is
     public API with two readers; tests: each step's plan equals the hand-written `Plan`, checksum
@@ -878,11 +878,11 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
     alone, and are refused in `down`; discovery finds the migration and its `down`; two macro calls
     in one file are an error; done when: `cargo nextest run -p rupa-schema-syntax -p rupa-macros -p rupa-build --all-features`
     passes
-  - [ ] **T18.2 — Same result in every mode** — tier: standard; depends on: T18.1;
+  - [x] **T18.2 — Same result in every mode** — tier: standard; depends on: T18.1;
     files: `crates/rupa-schema-tests/`, `crates/rupa-conformance/`; tests: one set with every step
     generates the same types in both modes, and the fold equals `read_schema` on every engine; done
     when: both suites pass
-- [ ] **T19 — Example, guide and READMEs** — tier: standard; depends on: T18;
+- [x] **T19 — Example, guide and READMEs** — tier: standard; depends on: T18;
   files: `examples/migrations/`, `docs/migrations.md`, new `docs/schema-generation.md`,
   `crates/rupa-build/README.md`, `crates/rupa-migrate/README.md`, `README.md`; the example gets a crate
   that generates from the `primary` set through in-memory SQLite, because the set has a scripted
@@ -1426,3 +1426,38 @@ After T12's third review:
 - An attempt that ran without a transaction always blocks, also when its migration has been rewritten in parts since.
 - After a connection lost while a new attempt is being journaled, `ApplyReport::unfinished` may name the attempt before it; `status` names the right one.
 - `Plan` is `#[must_use]`, and the conformance suite's `Target` requires `Sync`, since the run that dies has its own thread.
+
+### T18.1 (`schema_change!`)
+
+- The build script can't run the code of its own crate, so it makes the plan from the parsed steps itself. The macro writes builder calls and the build script makes them, both from the one parser; a test compares every step of the two, checksum included.
+- `rupa-core`, `rupa-sql` and `rupa-migrate` changed too: `CustomType::by_name` for `type ".."` and `set ".."`, `IndexColumn::untyped` for keys whose column types the macro can't know, and `EntityAttributes` with `AttributeTarget`.
+- Order of what is said of generated code: schema-wide options, then the migrations, then the options of one table. Capabilities: `TableOptions`, then `#[entity(..)]`, then the schema-wide default.
+- The doc comments of a migration are written as they are, before the escaped comment of the database.
+- Attributes of something the schema doesn't have are a `cargo::warning` in every mode, not only from a database.
+- A doc comment on `alter_table`, or on any step that creates or adds nothing, is about the step and isn't kept.
+- The type a `schema_change!` declares must have the name its file gives it (`Error::ChangeName`).
+- Not offered, so written as `sql`: a primary or foreign key on an added column, and dropping a unique constraint. Also not offered: arrays of `type ".."`, and a `type ".."` field in a `create_type .. struct`.
+- A table that is rebuilt keeps its attributes when the new table is made, the old one dropped and the new one renamed; not when the old one is renamed away first.
+- Found here, missed in T16: the `--` text the fold collects as `docs` was never written as rustdoc. It is fixed on this branch, with T18.2.
+- Size: about 3,890 added code lines, of which 1,660 are the shared parser. It stays one pull request, as the owner agreed for larger ones.
+- The owner approved the `span-locations` feature of `proc-macro2` in `rupa-build` on 2026-12-23, so that its errors about a `schema_change!` name the line and column.
+
+### T18.2 (the same result in every mode)
+
+- Three sets of `schema_change!` files instead of one: SQLite refuses `add_unique`, and only PostgreSQL has composite types. The schema tests set the policy for each engine, since no single one in a file fits all three.
+- From a migrated SQLite database five columns come out wider than from the files (`VarChar<N>` as `String`, `i32` and `bool` as `i64`), as SQLite doesn't keep more; the test names each one. PostgreSQL and MySQL give the same code from every source.
+- Breaking within this stack's base: `rupa_build::Error::Parse` has the new field `at`. `SchemaError::Step` and `SourcePosition` are new, and `Body` of `rupa-schema-syntax` has the span of each step.
+
+### T19 (example, guide, READMEs) and the tidying pass
+
+- The example crate `examples/migrations/schema` sets the type of `notes.pinned` by an option, since SQLite reports a `bool` as `INTEGER`. The `db` crate got a fifth migration, `0005_pin_notes.rs`, written with `schema_change!`.
+- A build script that reads a database depends on `rupa-migrate` itself, as `rupa` has no feature for `read_schema`; the guide says so and the follow-up plan may change it.
+- The tidying the earlier reviews put off is done on this branch: large files of `rupa-core`, `rupa-sql`, `rupa-macros` and the drivers are split into modules, protocol and catalog SQL is in `.sql` files, and the PostgreSQL oids of the sqlx driver are the enum `Oid`. Behaviour and public paths are unchanged.
+- `schema_change!` copies `#[doc(..)]` to the generated item, and refuses doc text that is no string literal; both were dropped without a word.
+
+### After the first review of `feat/219-schema-change`
+
+- `schema_change!` refuses an option given twice, a second `#[id]`, and a `schema` or `name` in a type's own attribute that differs from the step's. `#[rupa(crate = ..)]` given twice is refused everywhere, since the derives read it with the same function.
+- A refused attribute is reported at the line and column of its step.
+- `rupa_schema_syntax::Capability` and `rupa_build::UnknownPart` are enums in place of fixed strings.
+- `BitsError` of `rupa_sql::wire` stays exhaustive, so that the drivers map every case to their own typed error.

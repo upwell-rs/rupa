@@ -1,4 +1,7 @@
+//! A parameter must have the type of the column it is compared with.
+
 use rupa::prelude::*;
+/// The entity queried.
 #[derive(Debug, Entity)]
 #[entity(table = "t")]
 pub struct User { #[id] id: i64, email: String, #[column(json)] prefs: Prefs }

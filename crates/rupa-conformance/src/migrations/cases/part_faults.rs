@@ -125,7 +125,7 @@ fn assert_continues<H: Harness>(h: &H, committed: i64, context: &str) {
 /// Checks what a run that lost its connection says it `left`, of which
 /// `committed` parts are in the database: no part it can't know of, and the
 /// attempt that status names, which is the one an operator can recover.
-fn assert_reported<H: Harness>(h: &H, left: &Option<Unfinished>, committed: i64, context: &str) {
+fn assert_reported<H: Harness>(h: &H, left: Option<&Unfinished>, committed: i64, context: &str) {
     let entries = entries::<H>(three_parts);
     let whole = catalog(&entries);
     let status = wait!(h, whole.status(h.connect())).expect("status");
@@ -165,7 +165,7 @@ fn walk<H: Harness>(h: &mut H, fault: Fault) {
         match (fault, run) {
             (Fault::Death, Err(_)) => {}
             (Fault::Loss, Ok(Err(error))) => {
-                assert_reported(h, &error.report().unfinished, committed, &context);
+                assert_reported(h, error.report().unfinished.as_ref(), committed, &context);
             }
             (_, run) => panic!("the fault hits, {context}: {run:?}"),
         }
@@ -194,11 +194,10 @@ pub(super) fn case_a_continued_run_reports_its_own_attempt<H: Harness>(h: &mut H
     let whole = catalog(&entries);
     let session = Faulty::new(h.connect(), 1, Moment::Before, Fault::Loss);
     let error = wait!(h, whole.apply_with(session, &through("2"))).expect_err("the fault hits");
-    let left = &error.report().unfinished;
+    let left = error.report().unfinished.as_ref();
 
     assert!(
-        left.as_ref()
-            .is_some_and(|left| left.attempt > first.attempt && left.parts == first.parts),
+        left.is_some_and(|left| left.attempt > first.attempt && left.parts == first.parts),
         "{left:?} follows {first:?}"
     );
     assert_reported(h, left, 1, "the second attempt can't begin");

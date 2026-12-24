@@ -11,6 +11,7 @@
 mod adoption;
 #[cfg(feature = "async")]
 pub mod asynchronous;
+mod attributes;
 mod catalog;
 #[cfg(all(feature = "commands", any(feature = "sync", feature = "async")))]
 pub mod commands;
@@ -21,10 +22,6 @@ mod error;
 #[cfg(test)]
 mod fixtures;
 mod fold;
-#[cfg(any(
-    feature = "schema",
-    all(feature = "protocol", any(feature = "sync", feature = "async"))
-))]
 mod labels;
 mod macros;
 mod model;
@@ -52,6 +49,7 @@ mod version;
 mod warning;
 
 pub use adoption::{AdoptReport, Adoption, AdoptionError};
+pub use attributes::{AttributeTarget, EntityAttributes};
 pub use catalog::{
     CHECKSUM_FORMAT, Catalog, CatalogEntry, Checksum, Covered, LoweringPanicked, ValidationError,
 };
@@ -69,7 +67,8 @@ pub use error::{Error, HistoryEntry, Provenance};
 pub use fold::SyntaxError;
 #[doc(hidden)]
 pub use fold::{
-    BitDoubt, CoveredBody, DeclaredColumn, DeclaredEnum, DeclaredForm, DeclaredLabel, UnnamedSet,
+    BitDoubt, CoveredBody, DeclaredAttributes, DeclaredColumn, DeclaredEnum, DeclaredForm,
+    DeclaredItem, DeclaredLabel, Followed, UnnamedSet,
 };
 pub use fold::{FoldError, FoldErrorKind, Folder, PlanSource, SchemaObject, SqlStatement};
 pub use model::{

@@ -3,15 +3,13 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use rupa_migrate::{DatabaseColumn, DatabaseSchema, DatabaseTable, DatabaseType, Supplied};
+use rupa_migrate::{DatabaseColumn, DatabaseSchema, DatabaseTable, DatabaseType};
 
-use super::model::{Field, IdKind, Item, ItemKind};
+use super::fields::fields;
+use super::model::{Field, Item, ItemKind};
 use super::text::{Derive, Site};
 use super::types::Types;
-use super::{
-    Capabilities, ColumnOptions, Named, SchemaError, SchemaOptions, TableOptions, derives, names,
-    text,
-};
+use super::{Capabilities, Named, SchemaError, SchemaOptions, TableOptions, derives, names, text};
 
 /// The most id columns an entity can have.
 const MAX_ID_COLUMNS: usize = 4;
@@ -174,16 +172,26 @@ fn item<'a>(
             option: "TableOptions::name",
         })?,
     };
-    let (fields, skipped) = fields(table, label, options, kind, shared)?;
+    let said = shared.types.said.table(label)?;
+    let (fields, skipped) = fields(table, label, options, kind, shared.types)?;
+    let given = said.has_attributes() || fields.iter().any(|field| !field.attributes.is_empty());
+
+    if kind == ItemKind::Marker && given {
+        return Err(SchemaError::Marker(label.to_owned()));
+    }
+
     let capabilities = capabilities(
-        options.capabilities.unwrap_or(shared.options.capabilities),
+        options
+            .capabilities
+            .or(said.capabilities)
+            .unwrap_or(shared.options.capabilities),
         &fields,
         &skipped,
     );
     let (derives, attributes) = match kind {
         ItemKind::Entity => (
-            derives::entity(label, options, &shared.derives)?,
-            attributes(label, options, shared)?,
+            derives::entity(label, options, &shared.derives, &said.derives)?,
+            attributes(label, options, shared, said.attributes)?,
         ),
         ItemKind::Marker => (Vec::new(), Vec::new()),
     };
@@ -192,6 +200,7 @@ fn item<'a>(
         table,
         name,
         kind,
+        docs: said.docs,
         capabilities,
         derives,
         attributes,
@@ -250,118 +259,18 @@ fn capabilities(
     chosen.without(no_update | no_insert)
 }
 
-/// The attributes of an entity: the schema's, then the table's.
+/// The attributes of an entity: the schema's, then the migrations', `said`,
+/// then the table's.
 ///
 /// The schema's are cloned because they are written on every entity.
 fn attributes(
     label: &str,
     options: &TableOptions,
     shared: &Shared<'_, '_>,
+    said: Vec<String>,
 ) -> Result<Vec<String>, SchemaError> {
     let site = Site::table("TableOptions::attribute", label);
-    let own = options
-        .attributes
-        .iter()
-        .map(|attribute| text::attributes(site, attribute));
+    let given = shared.attributes.iter().cloned().chain(said);
 
-    shared
-        .attributes
-        .iter()
-        .cloned()
-        .map(Ok)
-        .chain(own)
-        .collect()
-}
-
-/// The fields of `table`, and the columns the options leave out.
-fn fields<'a>(
-    table: &'a DatabaseTable,
-    label: &str,
-    options: &TableOptions,
-    kind: ItemKind,
-    shared: &Shared<'a, '_>,
-) -> Result<(Vec<Field<'a>>, Vec<&'a DatabaseColumn>), SchemaError> {
-    let default = ColumnOptions::new();
-    let column_options = |column: &DatabaseColumn| {
-        options
-            .columns
-            .iter()
-            .find(|(name, _)| *name == column.name)
-            .map_or(&default, |(_, options)| options)
-    };
-    let (skipped, kept): (Vec<&'a DatabaseColumn>, Vec<&'a DatabaseColumn>) = table
-        .columns
-        .iter()
-        .partition(|column| column_options(column).skip);
-    let mut fields: Vec<Field<'a>> = Vec::new();
-    let mut taken: HashMap<String, &str> = HashMap::new();
-
-    for column in kept {
-        let options = column_options(column);
-        let name = match &options.name {
-            Some(name) => text::identifier(
-                Site::column("ColumnOptions::name", label, &column.name),
-                name,
-            )?,
-            None => names::field_name(&column.name).ok_or_else(|| SchemaError::NoName {
-                what: Named::Column,
-                name: format!("{label}.{}", column.name),
-                option: "ColumnOptions::name",
-            })?,
-        };
-        let (ty, json) = shared
-            .types
-            .column_type(label, column, options.ty.as_deref())?;
-        let generated = options.generated.unwrap_or(column.supplied.is_some());
-        let id = id(table, column, kind, generated);
-        let site = Site::column("ColumnOptions::attribute", label, &column.name);
-        let attributes = options
-            .attributes
-            .iter()
-            .map(|attribute| text::attributes(site, attribute))
-            .collect::<Result<_, _>>()?;
-
-        if let Some(first) = taken.insert(names::unraw(&name).to_owned(), &column.name) {
-            return Err(SchemaError::Collision {
-                what: Named::Column,
-                rust: name,
-                first: format!("{label}.{first}"),
-                second: format!("{label}.{}", column.name),
-                option: "ColumnOptions::name",
-            });
-        }
-
-        fields.push(Field {
-            column,
-            name,
-            ty,
-            domain: shared.types.domain(&column.ty),
-            json,
-            id,
-            generated,
-            references: None,
-            attributes,
-        });
-    }
-
-    Ok((fields, skipped))
-}
-
-/// How `column` of `table` is an id of what `table` becomes, if it is one.
-/// A generated identity that is the single id is written as generated.
-fn id(
-    table: &DatabaseTable,
-    column: &DatabaseColumn,
-    kind: ItemKind,
-    generated: bool,
-) -> Option<IdKind> {
-    let key = kind == ItemKind::Entity && table.primary_key.contains(&column.name);
-    let identity =
-        table.primary_key.len() == 1 && generated && column.supplied == Some(Supplied::Identity);
-
-    match (key, identity) {
-        (false, _) => None,
-        (true, true) => Some(IdKind::Identity),
-        (true, false) => Some(IdKind::Id),
-    }
+    text::joined(given, site, &options.attributes)
 }

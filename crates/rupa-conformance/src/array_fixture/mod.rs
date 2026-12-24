@@ -150,11 +150,14 @@ pub struct StrictTagged {
     pub scores: Option<Vec<i32>>,
 }
 
+/// `tags` as owned strings.
+pub fn tags(tags: &[&str]) -> Vec<String> {
+    tags.iter().map(|tag| (*tag).to_owned()).collect()
+}
+
 /// Three tagged rows: two tags and a `NULL` score, no tags and no scores,
 /// and one tag shared with the first.
 pub fn tagged() -> Vec<Tagged> {
-    let tags = |tags: &[&str]| tags.iter().map(|tag| (*tag).to_owned()).collect();
-
     vec![
         Tagged {
             id: 1,

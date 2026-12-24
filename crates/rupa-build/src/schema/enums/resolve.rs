@@ -77,7 +77,14 @@ pub(in crate::schema) fn resolve<'a>(
         .map(|(name, enum_options, members)| {
             let parts: Vec<&Candidate<'a>> = members.iter().map(|&m| &candidates[m]).collect();
 
-            item(schema.engine, name, enum_options, &parts, warnings)
+            item(
+                schema.engine,
+                name,
+                enum_options,
+                &parts,
+                declared.said(),
+                warnings,
+            )
         })
         .collect()
 }

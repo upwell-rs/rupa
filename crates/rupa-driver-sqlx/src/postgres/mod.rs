@@ -14,6 +14,7 @@ mod array;
 mod backend;
 mod composite;
 mod custom;
+mod oid;
 #[cfg(feature = "pool")]
 mod pool;
 mod set;

@@ -200,6 +200,7 @@ pub(super) fn case_an_enum_is_known_however_the_target_got_there<H: Harness>(h: 
         create_drafts,
         rename_late,
     ]);
+
     entries.push(Planned(Plans(
         planned_snapshot::<H>("5"),
         create_work_as_moved,

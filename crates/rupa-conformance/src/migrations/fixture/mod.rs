@@ -7,6 +7,7 @@ use rupa::migrate::{
 use rupa::{Execute as _, raw, select};
 
 mod bounded;
+mod changes;
 mod classes;
 mod comments;
 mod constraints;
@@ -33,6 +34,7 @@ pub use bounded::{
     Credential, add_credential_tag, create_credentials, create_stock, rename_credential_tag,
     rename_credential_tag_onto_note, rename_stock_qty,
 };
+pub use changes::{Change, Written, changes};
 pub use classes::{
     Article, NewArticle, create_articles, create_classed_articles,
     create_classed_articles_without_extensions, create_hashed_articles,

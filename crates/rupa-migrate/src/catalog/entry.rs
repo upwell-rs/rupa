@@ -7,7 +7,8 @@ use rupa_core::dialect::DialectId;
 use super::checksum::Artifact;
 use super::identity::{Identity, LoweringPanicked, Member};
 use crate::{
-    Metadata, MigrationKind, Plan, Policy, Reversal, SchemaEffect, Version, VersionScheme,
+    EntityAttributes, Metadata, MigrationKind, Plan, Policy, Reversal, SchemaEffect, Version,
+    VersionScheme,
 };
 
 /// Canonical artifact encoding and digest algorithm identity. Frozen from the
@@ -61,6 +62,9 @@ pub struct CatalogEntry {
     /// Whether generating a schema reads the migration; never checksummed.
     /// See [`MigrationInfo::schema_effect`](crate::MigrationInfo::schema_effect).
     pub schema_effect: SchemaEffect,
+    /// What the migration says of the generated code; never checksummed.
+    /// See [`MigrationInfo::entity_attributes`](crate::MigrationInfo::entity_attributes).
+    pub entity_attributes: &'static [EntityAttributes],
     pub(super) identity: Identity,
     /// A snapshot's coverage manifest: every incremental at or below its
     /// version, in version order. Empty for an incremental.

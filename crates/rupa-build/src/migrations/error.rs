@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use rupa_migrate::VersionError;
 
+use crate::SourcePosition;
+
 /// A migration directory cannot be turned into a catalog.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -38,6 +40,20 @@ pub enum Error {
         "{0}: implement either `PlannedMigration` (a plan) or `Migration` (a script), not both"
     )]
     MixedKinds(String),
+    /// A `schema_change!` names its migration otherwise than its file does.
+    #[error(
+        "{path}:{at}: `schema_change!` declares `{found}`, but the file's name makes it `{expected}`"
+    )]
+    ChangeName {
+        /// Logical path of the source.
+        path: String,
+        /// Where the name is written.
+        at: SourcePosition,
+        /// The name in `schema_change!`.
+        found: String,
+        /// The file's name in PascalCase.
+        expected: String,
+    },
     /// The `rupa:` frontmatter is not valid YAML for the known settings.
     #[error("{path}: invalid `rupa:` frontmatter: {source}")]
     Frontmatter {
@@ -58,8 +74,8 @@ pub enum Error {
     /// body in code.
     #[error("{0}: a Rust migration declares its down body in code, not in a `.down.sql` file")]
     RustDown(PathBuf),
-    /// A down script for a snapshot, or a scripted snapshot whose impl
-    /// defines `down`. A snapshot is never undone.
+    /// A down script for a snapshot, or a snapshot whose impl or
+    /// `schema_change!` defines `down`. A snapshot is never undone.
     #[error("{0}: a snapshot has no down body; it is never undone")]
     SnapshotDown(PathBuf),
     /// A `.down.sql` file declares frontmatter; its migration's settings apply.
@@ -97,12 +113,15 @@ pub enum Error {
     /// The directory contains no migrations.
     #[error("{0} contains no migrations")]
     Empty(PathBuf),
-    /// A Rust migration does not parse.
-    #[error("{path}: {source}")]
+    /// A Rust migration does not parse, or its `schema_change!` is refused.
+    /// Each of the parser's errors is shown with its place.
+    #[error("{}", placed(path, source))]
     Parse {
         /// Logical path of the source.
         path: String,
-        /// The parser's error.
+        /// Where the first error is.
+        at: SourcePosition,
+        /// The parser's error, which may hold several.
         #[source]
         source: syn::Error,
     },
@@ -118,6 +137,27 @@ pub enum Error {
     #[cfg(feature = "schema")]
     #[error(transparent)]
     Schema(#[from] crate::SchemaError),
+}
+
+impl Error {
+    /// What the parser refused of the source `path`.
+    pub(super) fn parse(path: &str, source: syn::Error) -> Self {
+        Self::Parse {
+            path: path.to_owned(),
+            at: SourcePosition::of(source.span()),
+            source,
+        }
+    }
+}
+
+/// Every error of `source`, each with its place in `path`, one per line.
+fn placed(path: &str, source: &syn::Error) -> String {
+    let errors: Vec<String> = source
+        .into_iter()
+        .map(|error| format!("{path}:{}: {error}", SourcePosition::of(error.span())))
+        .collect();
+
+    errors.join("\n")
 }
 
 /// Code in a Rust migration that depends on something outside its own files.

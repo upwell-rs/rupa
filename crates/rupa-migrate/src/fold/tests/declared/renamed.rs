@@ -59,7 +59,6 @@ fn a_type_with_an_added_label_contradicts_the_sets_whose_name_it_takes() {
 /// application does. The sets that were there keep theirs.
 #[test]
 fn a_type_no_one_knows_of_contradicts_the_sets_whose_name_it_takes() {
-    let say = || Plan::new().create_table(typed("invoices", &SAID, &SAID_SET));
     let say_other = || Plan::new().create_table(typed("invoices", &MOVED, &MOVED_SET));
 
     for engine in [Engine::Postgres, Engine::Sqlite] {
@@ -77,6 +76,10 @@ fn a_type_no_one_knows_of_contradicts_the_sets_whose_name_it_takes() {
 
         assert_eq!(after(unread).1, contradicted("done"), "{engine:?}");
         assert_eq!(after(say_other).1, contradicted("done"), "{engine:?}");
-        assert_eq!(after(say), (SAID_BITS.to_owned(), None), "{engine:?}");
+        assert_eq!(
+            after(invoice_said),
+            (SAID_BITS.to_owned(), None),
+            "{engine:?}"
+        );
     }
 }

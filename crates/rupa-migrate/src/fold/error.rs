@@ -199,6 +199,10 @@ pub struct FoldError<M = String> {
     /// The step's position in its plan, from 1; `None` for a script of its
     /// own.
     pub step: Option<usize>,
+    /// Which of the attributes for generated code given with the plan was
+    /// refused, from 0; `None` for a step or a statement.
+    #[doc(hidden)]
+    pub attribute: Option<usize>,
     /// The statement, if the step or the script is SQL.
     pub statement: Option<SqlStatement>,
     /// Why it can't be folded.
@@ -243,6 +247,7 @@ impl<M> FoldError<M> {
         FoldError {
             migration: name(self.migration),
             step: self.step,
+            attribute: self.attribute,
             statement: self.statement,
             kind: Box::new(self.kind.map(name)),
         }

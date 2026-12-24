@@ -45,7 +45,7 @@ help: the trait `InList<i64>` is not implemented for `CorrelatedColumn<String, U
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: for that trait implementation, expected `String`, found `i64`
 note: required by a bound in `in_`
-  --> src/expr.rs
+  --> src/expr/ops.rs
    |
    | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
 ...

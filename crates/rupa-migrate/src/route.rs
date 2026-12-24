@@ -1,6 +1,6 @@
-//! What the plans a target ran tell the next step where the engine has no
-//! enum types: the labels a new column of an enum lists, and the columns a
-//! step on the enum changes.
+//! What the plans a target ran tell the next step: what a type is that it only
+//! names, and where the engine has no enum types, the labels a new column of an
+//! enum lists and the columns a step on the enum changes.
 
 use rupa_core::DialectId;
 use rupa_core::schema::SchemaOp;
@@ -13,9 +13,8 @@ use crate::{
     Operation, Plan, ValidationError, Version,
 };
 
-/// The enums and their columns as the plans so far left them. It follows
-/// nothing on PostgreSQL, whose columns name a type that keeps its own
-/// labels.
+/// The types and their columns as the plans so far left them. It follows
+/// nothing for a dialect that isn't an [`Engine`]'s.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Route(Option<Context<()>>);
 
@@ -31,7 +30,7 @@ pub(crate) enum Sent {
 impl Route {
     /// The route of a target of `dialect` on which `entries` ran.
     fn of<'e>(entries: impl IntoIterator<Item = &'e CatalogEntry>, dialect: DialectId) -> Self {
-        let engine = [Engine::MySql, Engine::Sqlite]
+        let engine = Engine::ALL
             .into_iter()
             .find(|engine| engine.dialect() == dialect);
         let mut route = Self(engine.map(|engine| Context::new(engine, Mode::Check)));
@@ -45,7 +44,7 @@ impl Route {
     fn follow_bodies<'e>(&mut self, entries: impl IntoIterator<Item = &'e CatalogEntry>) {
         if let Some(context) = &mut self.0 {
             for entry in entries {
-                context.follow_body(&(), entry.plan.as_ref());
+                context.follow_body(&(), entry.plan.as_ref(), &[]);
             }
 
             context.unknown.clear();
@@ -60,7 +59,7 @@ impl Route {
             return Ok(Sent::Columns(change));
         }
 
-        let sql = render_step(op, dialect, &|ty| self.0.as_ref()?.labels(ty))?;
+        let sql = render_step(op, dialect, &|ty| self.0.as_ref()?.current(ty))?;
 
         Ok(Sent::Script(sql))
     }
@@ -243,7 +242,7 @@ impl<M> Catalog<'_, M> {
         Route(empty.map(|empty| {
             empty
                 .covered_by(snapshot, self.incrementals(), |_| ())
-                .replaced_by(plan)
+                .replaced_by(plan, &[])
         }))
     }
 }

@@ -70,6 +70,9 @@ impl<M: Clone> super::Context<M> {
             fields.remove(position);
         }
 
+        self.marks
+            .drop_member(self.engine, self.types[at].name(), name);
+
         self.bury(
             Scope::Type(at),
             self.member_name(at, name),
@@ -132,6 +135,9 @@ impl<M: Clone> super::Context<M> {
             TypeBody::Enum(labels) => to.clone_into(&mut labels[position].name),
             body => body.fields_mut()[position].rename(to),
         }
+
+        self.marks
+            .rename_member(self.engine, self.types[at].name(), from, to);
 
         self.bury(
             Scope::Type(at),

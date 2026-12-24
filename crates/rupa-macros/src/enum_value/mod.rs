@@ -16,11 +16,6 @@
 //! `rename` says. Two variants with one label don't compile.
 
 mod bits;
-mod casing;
 mod expand;
-pub(crate) mod parse;
-
-#[cfg(test)]
-mod tests;
 
 pub use expand::derive;

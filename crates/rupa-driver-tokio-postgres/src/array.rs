@@ -7,10 +7,11 @@
 use std::error::Error as StdError;
 use std::fmt;
 
-use bytes::{BufMut, BytesMut};
+use bytes::BytesMut;
 use postgres_types::{FromSql, IsNull, Kind, ToSql, Type};
 use rupa_core::Value;
 use rupa_core::custom::{ArrayValue, CustomType};
+use rupa_sql::wire::{array_header, begin_value, end_value};
 
 use crate::decode::{BoxError, ReadError, decode};
 use crate::shared::Param;
@@ -22,26 +23,18 @@ pub(crate) fn write(value: &ArrayValue, ty: &Type, out: &mut BytesMut) -> Result
     };
     let elements = value.elements();
 
-    out.put_i32(i32::from(!elements.is_empty()));
-    out.put_i32(i32::from(elements.iter().any(Value::is_null)));
-    out.put_u32(member.oid());
-
-    if !elements.is_empty() {
-        out.put_i32(i32::try_from(elements.len())?);
-        out.put_i32(1);
-    }
+    array_header(
+        out,
+        member.oid(),
+        elements.len(),
+        elements.iter().any(Value::is_null),
+    )?;
 
     for element in elements {
-        let at = out.len();
+        let at = begin_value(out);
+        let null = matches!(Param(element).to_sql(member, out)?, IsNull::Yes);
 
-        out.put_i32(0);
-
-        let len = match Param(element).to_sql(member, out)? {
-            IsNull::Yes => -1,
-            IsNull::No => i32::try_from(out.len() - at - 4)?,
-        };
-
-        out[at..at + 4].copy_from_slice(&len.to_be_bytes());
+        end_value(out, at, null)?;
     }
 
     Ok(IsNull::No)

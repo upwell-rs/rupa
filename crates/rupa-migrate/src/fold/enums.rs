@@ -3,6 +3,7 @@
 //! SQLite's keep them as text.
 
 use rupa_core::schema::{ColumnDef, SchemaOp, TypeChange, TypeRef};
+use rupa_sql::ddl::CurrentType;
 
 use super::label_bit::Kept;
 use super::labels::LabelChange;
@@ -14,12 +15,21 @@ use crate::{
 };
 
 impl<M: Clone> Context<M> {
-    /// The labels the enum `ty` has by now, if a step made it.
-    pub(crate) fn labels(&self, ty: TypeRef) -> Option<Vec<&str>> {
-        self.labels_of(ty.into()).map(Iterator::collect)
+    /// The enum with its labels, or the composite, that `ty` is by now, if a
+    /// step made it.
+    pub(crate) fn current(&self, ty: TypeRef) -> Option<CurrentType<'_>> {
+        let at = self.find_type(self.known_as(self.canonical(ty.into())))?;
+
+        match &self.types[at].body {
+            TypeBody::Enum(labels) => Some(CurrentType::Enum(
+                labels.iter().map(|label| label.name.as_str()).collect(),
+            )),
+            TypeBody::Composite(_) => Some(CurrentType::Composite),
+            _ => None,
+        }
     }
 
-    /// The labels of the enum `ty`, as [`labels`](Self::labels) gives them.
+    /// The labels the enum `ty` has by now, if a step made it.
     pub(super) fn labels_of(&self, ty: Name<'_>) -> Option<impl Iterator<Item = &str>> {
         let at = self.find_type(self.known_as(ty))?;
 

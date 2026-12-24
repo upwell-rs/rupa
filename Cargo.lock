@@ -2791,6 +2791,7 @@ dependencies = [
  "proc-macro2",
  "rupa",
  "rupa-migrate",
+ "rupa-schema-syntax",
  "serde",
  "serde-saphyr",
  "syn 2.0.119",
@@ -3000,6 +3001,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rupa-example-schema"
+version = "0.0.0"
+dependencies = [
+ "rupa",
+ "rupa-build",
+ "rupa-example-db",
+ "rupa-migrate",
+]
+
+[[package]]
 name = "rupa-macros"
 version = "0.1.0-pre.4"
 dependencies = [
@@ -3011,6 +3022,7 @@ dependencies = [
  "quote",
  "rupa",
  "rupa-driver-memory",
+ "rupa-schema-syntax",
  "rupa-sql",
  "serde",
  "serde_json",
@@ -3032,6 +3044,14 @@ dependencies = [
  "sha2 0.11.0",
  "sqlparser",
  "thiserror",
+]
+
+[[package]]
+name = "rupa-schema-syntax"
+version = "0.1.0-pre.4"
+dependencies = [
+ "proc-macro2",
+ "syn 2.0.119",
 ]
 
 [[package]]

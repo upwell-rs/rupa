@@ -153,6 +153,7 @@ fn artifact_module(out: &mut String, artifact: &Artifact) -> Result<(), Error> {
             module: path,
             source,
             kind,
+            ..
         } => {
             let path = path.to_str().ok_or_else(|| Error::Utf8(path.clone()))?;
 
@@ -178,7 +179,8 @@ fn artifact_module(out: &mut String, artifact: &Artifact) -> Result<(), Error> {
 }
 
 /// The `MigrationInfo` impl. A Rust migration declares no `inputs`, since
-/// its code is never hashed, and names its `source` for reports instead;
+/// its code is never hashed, and names its `source` for reports instead; one
+/// of `schema_change!` hands on what its attributes say;
 /// `imperative_down` declares a scripted migration's `down` body.
 fn info(
     out: &mut String,
@@ -234,6 +236,22 @@ fn info(
         emit!(out, "");
         emit!(out, "    fn reversal(&self) -> {runtime}::Reversal {{");
         emit!(out, "        {runtime}::Reversal::Imperative");
+        emit!(out, "    }}");
+    }
+
+    if matches!(
+        artifact.body,
+        Body::Rust {
+            change: Some(_),
+            ..
+        }
+    ) {
+        emit!(out, "");
+        emit!(
+            out,
+            "    fn entity_attributes(&self) -> &'static [{runtime}::EntityAttributes] {{"
+        );
+        emit!(out, "        {name}::ENTITY_ATTRIBUTES");
         emit!(out, "    }}");
     }
 

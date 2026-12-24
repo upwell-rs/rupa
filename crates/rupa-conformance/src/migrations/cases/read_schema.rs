@@ -1,10 +1,8 @@
 use rupa::migrate::{DatabaseSchema, ReadError, StateError, VersionScheme};
 use rupa::{DialectId, Execute as _, raw};
 
-use super::support::{
-    CATALOG_PROBE, assert_no_planted_operator_ran, dialect, engine, plant_operators, script,
-    server_version,
-};
+use super::planted::{CATALOG_PROBE, assert_no_planted_operator_ran, plant_operators};
+use super::support::{dialect, engine, script, server_version};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::read;
 

@@ -31,7 +31,8 @@ grammar. The migrations can equally live in a dedicated `db-migrations` crate;
 the generated catalog never assumes where it is applied.
 
 Entries are `<version>_<snake_name>.sql`, `<version>_<snake_name>.rs` (a unit
-struct named `<SnakeName>` implementing `Migration<S>` or `PlannedMigration`), or
+struct named `<SnakeName>` implementing `Migration<S>` or `PlannedMigration`, or one
+`rupa::schema_change!` of that name), or
 a `<version>_<snake_name>/` directory whose `mod.rs` is the root and whose other
 files are private helpers. A `<version>_<snake_name>.down.sql` file, or a
 `<version>_<snake_name>.sql` file in `down/`, is the down script of the SQL
@@ -56,20 +57,29 @@ With the `schema` feature the Rust types of the tables are generated too, for
 
 | Source | Call | Reads |
 |---|---|---|
-| The crate's own directory | `Migrations::new(stream).schema(options).compile()` | SQL migrations |
+| The crate's own directory | `Migrations::new(stream).schema(options).compile()` | SQL migrations and `schema_change!` |
 | A catalog of another crate | `Migrations::from_catalog(&catalog).schema(options).compile()` | SQL and planned migrations |
 | A database the build script migrated | `Migrations::from_database(stream, schema).compile()` | every migration |
 
 The first two need no database, and `options` names the engine. A migration
 that can't be read fails the build: a scripted one, and, from the crate's own
-directory, a planned one (`SchemaOptions::planned(Planned::Ignore)` leaves it
+directory, a planned one not written with `schema_change!` (`SchemaOptions::planned(Planned::Ignore)` leaves it
 out with a warning). `rupa: { schema: none }` in the header of a migration that
 changes no table or type skips it. Folding starts from the newest snapshot the
 source can read.
 
+The doc comments and attributes `schema_change!` gives tables, columns and types
+are written on the generated ones, after those `SchemaOptions` gives every table
+and before those it gives the one; they follow a rename and go with a drop. For a
+migrated database, `attributes_from(&catalog)` adds them. A table without an
+entity (a `table!` marker) takes documentation only.
+
 An enum a plan creates is one Rust enum on every engine, shared by the columns
 the plans give it. A database keeps that only on PostgreSQL;
 `.attributes_from(&catalog)` gives it to the others.
+
+The [schema generation guide](../../docs/schema-generation.md) has the set-up,
+the types, the options and the known limits.
 
 ## Internal role
 

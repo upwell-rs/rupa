@@ -7,10 +7,13 @@
 use std::sync::Arc;
 
 use super::label_bit::BitDoubt;
+use super::marks::DeclaredAttributes;
 use super::names::Name;
 use super::parts::{Form, TypeBody};
 use super::{Context, Folder, Mode};
-use crate::{Catalog, DatabaseColumnType, Engine, MigrationInfo, Plan, SchemaEffect};
+use crate::{
+    Catalog, DatabaseColumnType, Engine, EntityAttributes, MigrationInfo, Plan, SchemaEffect,
+};
 
 /// An enum a plan declares. PostgreSQL's `public` and SQLite's `main` are left
 /// out of its names, as `read_schema` leaves them out.
@@ -85,15 +88,33 @@ pub enum DeclaredForm {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum CoveredBody<'a> {
-    /// The steps of a plan.
-    Plan(&'a Plan),
+    /// The steps of a plan, and what its migration says of the generated
+    /// code.
+    Plan(&'a Plan, &'a [EntityAttributes]),
     /// A script.
     Script(&'a str),
     /// Nothing, so it may have changed anything.
     Unread,
 }
 
+/// What the migrations of a catalog leave that a database can't say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Followed {
+    /// The enums, with the columns of them.
+    pub enums: Vec<DeclaredEnum>,
+    /// What the migrations say of the generated code.
+    pub attributes: Vec<DeclaredAttributes>,
+}
+
 impl Folder {
+    /// What the plans so far say of the generated code, taken out of the
+    /// folder.
+    #[doc(hidden)]
+    pub fn take_declared_attributes(&mut self) -> Vec<DeclaredAttributes> {
+        self.context.take_declared_attributes()
+    }
+
     /// The enums declared so far, with the columns of them.
     #[doc(hidden)]
     pub fn declared_enums(&self) -> Vec<DeclaredEnum> {
@@ -146,12 +167,14 @@ impl Folder {
             let by = Arc::from(source);
 
             match body {
-                CoveredBody::Plan(plan) => before.follow_body(&by, Some(plan)),
+                CoveredBody::Plan(plan, attributes) => {
+                    before.follow_body(&by, Some(plan), attributes);
+                }
                 CoveredBody::Script(sql) => {
                     before.follow_script(&by, sql);
                     before.end_migration();
                 }
-                CoveredBody::Unread => before.follow_body(&by, None),
+                CoveredBody::Unread => before.follow_body(&by, None, &[]),
             }
         }
 
@@ -159,12 +182,10 @@ impl Folder {
     }
 
     /// The enums the up bodies of `catalog` leave declared on `engine`, and
-    /// their columns. Nothing is refused: what can't be read is passed over.
+    /// their columns, with what they say of the generated code. Nothing is
+    /// refused: what can't be read is passed over.
     #[doc(hidden)]
-    pub fn followed_enums<M: MigrationInfo>(
-        engine: Engine,
-        catalog: &Catalog<'_, M>,
-    ) -> Vec<DeclaredEnum> {
+    pub fn followed<M: MigrationInfo>(engine: Engine, catalog: &Catalog<'_, M>) -> Followed {
         let mut context: Context<()> = Context::new(engine, Mode::Check);
         let snapshot = catalog
             .snapshots()
@@ -180,17 +201,20 @@ impl Folder {
         {
             while let Some(entry) = incrementals.next_if(|entry| entry.version <= snapshot.version)
             {
-                context.follow_body(&(), entry.plan.as_ref());
+                context.follow_body(&(), entry.plan.as_ref(), entry.entity_attributes);
             }
 
-            context = context.replaced_by(Some(plan));
+            context = context.replaced_by(Some(plan), snapshot.entity_attributes);
         }
 
         for entry in incrementals {
-            context.follow_body(&(), entry.plan.as_ref());
+            context.follow_body(&(), entry.plan.as_ref(), entry.entity_attributes);
         }
 
-        context.declared_enums()
+        Followed {
+            enums: context.declared_enums(),
+            attributes: context.take_declared_attributes(),
+        }
     }
 }
 

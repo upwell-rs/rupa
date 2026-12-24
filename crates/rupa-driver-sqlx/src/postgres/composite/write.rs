@@ -6,14 +6,14 @@ use std::fmt;
 
 use rupa_core::custom::{CompositeValue, TypeName};
 use rupa_core::{SqlType, Value};
+use rupa_sql::wire::{begin_value, end_value};
 use sqlx::encode::IsNull;
 use sqlx::postgres::{PgArgumentBuffer, PgTypeInfo};
 use sqlx::{Encode, Postgres, Type};
 
-use super::oid;
-use super::oid::is_text;
 use crate::backend::BoxDynError;
 use crate::composites::{Composites, Field, FieldKind};
+use crate::postgres::oid::Oid;
 use crate::postgres::{array, set};
 
 /// A composite value, bound as its PostgreSQL type.
@@ -62,24 +62,16 @@ fn write(
     out.extend_from_slice(&i32::try_from(fields.len())?.to_be_bytes());
 
     for ((field, declared), value) in fields.iter().zip(ty.fields()).zip(value.fields()) {
-        let at = out.len() + 4;
-
         out.extend_from_slice(&field.oid.to_be_bytes());
-        out.extend_from_slice(&0_i32.to_be_bytes());
 
-        let len = match write_field(value, field, composites, out) {
-            Ok(IsNull::Yes) => -1,
-            Ok(IsNull::No) => i32::try_from(out.len() - at - 4)?,
-            Err(source) => {
-                return Err(WriteError::Field {
-                    name: declared.name,
-                    source,
-                }
-                .into());
-            }
-        };
+        let at = begin_value(&mut **out);
+        let written =
+            write_field(value, field, composites, out).map_err(|source| WriteError::Field {
+                name: declared.name,
+                source,
+            })?;
 
-        out[at..at + 4].copy_from_slice(&len.to_be_bytes());
+        end_value(out, at, matches!(written, IsNull::Yes))?;
     }
 
     Ok(IsNull::No)
@@ -99,47 +91,53 @@ pub(in crate::postgres) fn write_field(
         Ok(IsNull::No)
     };
 
-    match (value, field.base) {
+    match (value, Oid::of(field.base)) {
         (Value::Null(_), _) => Ok(IsNull::Yes),
-        (Value::Bool(v), oid::BOOL) => enc(&v, out),
-        (Value::I16(v), base) => int(i64::from(*v), base, out),
-        (Value::I32(v), base) => int(i64::from(*v), base, out),
-        (Value::I64(v), base) => int(*v, base, out),
-        (Value::F32(v), oid::FLOAT4) => enc(&v, out),
-        (Value::F32(v), oid::FLOAT8) => enc(&f64::from(*v), out),
-        (Value::F64(v), oid::FLOAT8) => enc(&v, out),
-        (Value::Text(v), base) if is_text(base) || field.kind == FieldKind::Enum => text(v, out),
-        (Value::Enum(v), base) if is_text(base) || field.kind == FieldKind::Enum => {
+        (Value::Bool(v), Some(Oid::Bool)) => enc(&v, out),
+        (Value::I16(v), _) => int(i64::from(*v), field.base, out),
+        (Value::I32(v), _) => int(i64::from(*v), field.base, out),
+        (Value::I64(v), _) => int(*v, field.base, out),
+        (Value::F32(v), Some(Oid::Float4)) => enc(&v, out),
+        (Value::F32(v), Some(Oid::Float8)) => enc(&f64::from(*v), out),
+        (Value::F64(v), Some(Oid::Float8)) => enc(&v, out),
+        (Value::Text(v), base)
+            if base.is_some_and(Oid::is_text) || field.kind == FieldKind::Enum =>
+        {
+            text(v, out)
+        }
+        (Value::Enum(v), base)
+            if base.is_some_and(Oid::is_text) || field.kind == FieldKind::Enum =>
+        {
             text(v.as_str(), out)
         }
-        (Value::Bytes(v), oid::BYTEA) => {
+        (Value::Bytes(v), Some(Oid::Bytea)) => {
             out.extend_from_slice(v);
 
             Ok(IsNull::No)
         }
         #[cfg(feature = "uuid")]
-        (Value::Uuid(v), oid::UUID) => enc(&v, out),
+        (Value::Uuid(v), Some(Oid::Uuid)) => enc(&v, out),
         #[cfg(feature = "chrono")]
-        (Value::Date(v), oid::DATE) => enc(&v, out),
+        (Value::Date(v), Some(Oid::Date)) => enc(&v, out),
         #[cfg(feature = "chrono")]
-        (Value::Time(v), oid::TIME) => enc(&v, out),
+        (Value::Time(v), Some(Oid::Time)) => enc(&v, out),
         #[cfg(feature = "chrono")]
-        (Value::Timestamp(v), oid::TIMESTAMP) => enc(&v, out),
+        (Value::Timestamp(v), Some(Oid::Timestamp)) => enc(&v, out),
         #[cfg(feature = "chrono")]
-        (Value::TimestampTz(v), oid::TIMESTAMPTZ) => enc(&v, out),
+        (Value::TimestampTz(v), Some(Oid::Timestamptz)) => enc(&v, out),
         #[cfg(feature = "decimal")]
-        (Value::Decimal(v), oid::NUMERIC) => enc(&v, out),
-        (Value::Json(v), oid::JSON) => {
+        (Value::Decimal(v), Some(Oid::Numeric)) => enc(&v, out),
+        (Value::Json(v), Some(Oid::Json)) => {
             serde_json::to_writer(&mut **out, v)?;
 
             Ok(IsNull::No)
         }
-        (Value::Json(v), oid::JSONB) => enc(&sqlx::types::Json(v), out),
-        (Value::Composite(v), base) if field.kind == FieldKind::Composite => {
-            write(v, base, composites, out)
+        (Value::Json(v), Some(Oid::Jsonb)) => enc(&sqlx::types::Json(v), out),
+        (Value::Composite(v), _) if field.kind == FieldKind::Composite => {
+            write(v, field.base, composites, out)
         }
         (Value::Array(v), _) => array::write(v, composites, out),
-        (Value::Set(v), oid::BIT | oid::VARBIT) => Ok(set::write(v.bits(), out)),
+        (Value::Set(v), Some(Oid::Bit | Oid::Varbit)) => Ok(set::write(v.bits(), out)),
         (other, _) => Err(WriteError::Type {
             ty: other.sql_type(),
             oid: field.oid,
@@ -158,10 +156,10 @@ fn enc<'q, T: Encode<'q, Postgres>>(
 
 /// Writes `v` as the integer type `base`, if it fits.
 fn int(v: i64, base: u32, out: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-    match base {
-        oid::INT2 => enc(&i16::try_from(v)?, out),
-        oid::INT4 => enc(&i32::try_from(v)?, out),
-        oid::INT8 => enc(&v, out),
+    match Oid::of(base) {
+        Some(Oid::Int2) => enc(&i16::try_from(v)?, out),
+        Some(Oid::Int4) => enc(&i32::try_from(v)?, out),
+        Some(Oid::Int8) => enc(&v, out),
         _ => Err(WriteError::Type {
             ty: SqlType::I64,
             oid: base,

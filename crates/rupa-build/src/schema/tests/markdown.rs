@@ -1,3 +1,5 @@
+//! Tests that database text is escaped in generated rustdoc.
+
 use crate::schema::docs;
 
 #[test]

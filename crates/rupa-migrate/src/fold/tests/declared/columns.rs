@@ -82,7 +82,7 @@ fn a_set_column_added_to_a_table_no_step_made_is_the_enums() {
                 None,
             ),
         ];
-        let enums = Folder::followed_enums(engine, &catalog(&migrations));
+        let enums = Folder::followed(engine, &catalog(&migrations)).enums;
 
         assert_eq!(enums.len(), 1, "{engine:?}");
         assert_eq!(enums[0].columns.len(), 1, "{engine:?}");
@@ -134,7 +134,7 @@ fn a_snapshot_in_sql_keeps_the_enums_of_the_plans_it_covers() {
             None,
             ["1", "2"]
                 .into_iter()
-                .zip(covered.iter().map(CoveredBody::Plan)),
+                .zip(covered.iter().map(|plan| CoveredBody::Plan(plan, &[]))),
         );
         folder.plan("3", &start()).expect("the enum is known");
 
@@ -143,6 +143,6 @@ fn a_snapshot_in_sql_keeps_the_enums_of_the_plans_it_covers() {
         assert_eq!(enums.len(), 1, "{engine:?}");
         assert_eq!(bits(&enums[0]), ("new=2 started=0 done=1".to_owned(), None));
         assert_eq!(enums[0].columns.len(), 2, "{engine:?}");
-        assert_eq!(enums, Folder::followed_enums(engine, &catalog(&migrations)));
+        assert_eq!(enums, Folder::followed(engine, &catalog(&migrations)).enums);
     }
 }

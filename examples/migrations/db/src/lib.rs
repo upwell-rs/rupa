@@ -18,6 +18,9 @@ pub struct Note {
     pub title: String,
     /// URL-safe title, backfilled by migration 3.
     pub slug: Option<String>,
+    /// Whether the note stays at the top of the list; new notes don't.
+    #[column(generated)]
+    pub pinned: bool,
 }
 
 /// A label attached to a note; its table is created from this entity.

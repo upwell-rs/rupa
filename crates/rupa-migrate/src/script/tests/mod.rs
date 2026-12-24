@@ -2,6 +2,8 @@ mod mysql;
 mod postgres;
 mod sqlite;
 
+use rupa_core::dialect::DialectId;
+
 use super::*;
 
 #[test]

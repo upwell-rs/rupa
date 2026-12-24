@@ -2,6 +2,7 @@
 
 mod kinds;
 mod schema;
+mod step;
 
-pub use kinds::{Expected, Named, OptionScope};
+pub use kinds::{Expected, Named, OptionScope, UnknownPart};
 pub use schema::SchemaError;

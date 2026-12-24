@@ -115,6 +115,7 @@ fn a_changed_typed_table_changes_the_checksum() {
 }
 
 rupa_macros::table!(
+    /// Files whose bytes are `Vec<u8>`.
     #[rupa(crate = rupa_core)]
     OwnedFiles = "files" {
         #[id]
@@ -125,6 +126,7 @@ rupa_macros::table!(
 );
 
 rupa_macros::table!(
+    /// The same table, its bytes `Bytes`.
     #[rupa(crate = rupa_core)]
     SharedFiles = "files" {
         #[id]

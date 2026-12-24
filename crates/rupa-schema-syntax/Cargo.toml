@@ -1,0 +1,15 @@
+[package]
+name = "rupa-schema-syntax"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+readme = "README.md"
+keywords = ["database", "sql", "migrations", "parser", "codegen"]
+categories = ["database", "parser-implementations"]
+description = "The syntax of RUPA's schema_change! macro, for the macro and the build script"
+
+[dependencies]
+proc-macro2.workspace = true
+syn.workspace = true

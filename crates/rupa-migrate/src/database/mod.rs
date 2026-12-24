@@ -12,7 +12,6 @@ pub(crate) mod read;
 mod schema;
 pub(crate) mod sqlite;
 mod table;
-#[cfg(feature = "schema")]
 pub(crate) mod types;
 mod uniques;
 

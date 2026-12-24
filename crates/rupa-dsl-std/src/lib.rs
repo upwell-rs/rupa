@@ -32,11 +32,7 @@ fn arity<'a, const N: usize>(
     function: &'static str,
     args: &'a [Value],
 ) -> Result<&'a [Value; N], DslError> {
-    <&[Value; N]>::try_from(args).map_err(|_| DslError::Arity {
-        function,
-        expected: N,
-        got: args.len(),
-    })
+    <&[Value; N]>::try_from(args).map_err(|_| DslError::arity(function, N, args.len()))
 }
 
 fn typed_args<'a, const N: usize, T>(
@@ -58,11 +54,7 @@ fn typed_args<'a, const N: usize, T>(
 
     out.try_into()
         .map(Some)
-        .map_err(|v: Vec<T>| DslError::Arity {
-            function,
-            expected: N,
-            got: v.len(),
-        })
+        .map_err(|v: Vec<T>| DslError::arity(function, N, v.len()))
 }
 
 fn text_args<'a, const N: usize>(

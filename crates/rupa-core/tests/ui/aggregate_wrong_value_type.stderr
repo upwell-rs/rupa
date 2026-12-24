@@ -66,7 +66,7 @@ error[E0277]: `rupa_core::Column<User, Prefs, JsonKind>` cannot be compared or o
    |
    = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)
 help: the trait `ExprOps` is implemented for `rupa_core::Column<E, T, rupa_core::Scalar>`
-  --> src/expr.rs
+  --> src/expr/ops.rs
    |
    | impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -112,7 +112,7 @@ error[E0277]: `rupa_core::Column<User, Prefs, JsonKind>` cannot be compared or o
    |
    = note: only scalar columns and expressions support comparisons; reach into a JSON column with a path (`prefs.theme` / `.path("theme")`)
 help: the trait `ExprOps` is implemented for `rupa_core::Column<E, T, rupa_core::Scalar>`
-  --> src/expr.rs
+  --> src/expr/ops.rs
    |
    | impl<E, T: ScalarColumn> ExprOps for Column<E, T, Scalar> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

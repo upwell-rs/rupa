@@ -1,0 +1,83 @@
+error: unknown step `create_view`; expected `create_table`, `alter_table`, `rename_table`, `drop_table`, `create_index`, `create_unique_index`, `drop_index`, `add_unique`, `create_type`, `alter_type`, `rename_type`, `drop_type`, `transaction` or `sql`
+ --> tests/ui/schema_change_syntax.rs:3:42
+  |
+3 | rupa::schema_change! { UnknownStep; up { create_view "v"; } }
+  |                                          ^^^^^^^^^^^
+
+error: no column type is known by the name `u64`; expected `bool`, `i16`, `i32`, `i64`, `f32`, `f64`, `String`, `VarChar<N>`, `Vec<u8>`, `Bytes`, `VarBinary<N>`, `[u8; N]`, `Decimal<P, S>`, `Uuid`, `NaiveDate`, `NaiveTime`, `NaiveDateTime`, `DateTime<Utc>`, `Json<T>`, a `Vec` of one of them, a type this migration created before, or a type of the database as `type "its_name"`
+ --> tests/ui/schema_change_syntax.rs:5:71
+  |
+5 | rupa::schema_change! { UnknownType; up { create_table "t" { #[id] id: u64 } } }
+  |                                                                       ^^^
+
+error: no column type is known by the name `Label`; expected `bool`, `i16`, `i32`, `i64`, `f32`, `f64`, `String`, `VarChar<N>`, `Vec<u8>`, `Bytes`, `VarBinary<N>`, `[u8; N]`, `Decimal<P, S>`, `Uuid`, `NaiveDate`, `NaiveTime`, `NaiveDateTime`, `DateTime<Utc>`, `Json<T>`, a `Vec` of one of them, a type this migration created before, or a type of the database as `type "its_name"`
+ --> tests/ui/schema_change_syntax.rs:7:78
+  |
+7 | rupa::schema_change! { UnknownInOption; up { alter_table "t" { add a: Option<Label>; } } }
+  |                                                                              ^^^^^
+
+error: unknown `column` option; expected `name = ".."`, `json`, `default = ".."`, `references = "table"."column"` or `on_delete = ..`
+ --> tests/ui/schema_change_syntax.rs:9:73
+  |
+9 | rupa::schema_change! { WrongAttribute; up { create_table "t" { #[column(scalar)] id: i64 } } }
+  |                                                                         ^^^^^^
+
+error: `drop_table` takes no attributes
+  --> tests/ui/schema_change_syntax.rs:11:41
+   |
+11 | rupa::schema_change! { WrongPlace; up { #[serde(default)] drop_table "t"; } }
+   |                                         ^^^^^^^^^^^^^^^^^
+
+error: expected a capability: `get`, `insert`, `update`, `update_columns`, `delete`
+  --> tests/ui/schema_change_syntax.rs:13:55
+   |
+13 | rupa::schema_change! { WrongCapability; up { #[entity(table = "t")] create_table "t" { id: i64 } } }
+   |                                                       ^^^^^
+
+error: an attribute for generated code belongs in `up`: code is generated from the migrations as they are applied
+  --> tests/ui/schema_change_syntax.rs:18:12
+   |
+18 |     down { #[derive(Debug)] create_table "t" { id: i64 } }
+   |            ^^^^^^^^^^^^^^^^
+
+error: a `down` runs in one transaction
+  --> tests/ui/schema_change_syntax.rs:24:12
+   |
+24 |     down { transaction { sql "SELECT 1"; } }
+   |            ^^^^^^^^^^^
+
+error: a transaction can't hold another; end this block first
+  --> tests/ui/schema_change_syntax.rs:27:51
+   |
+27 | rupa::schema_change! { Nested; up { transaction { transaction { sql "SELECT 1"; } } } }
+   |                                                   ^^^^^^^^^^^
+
+error: expected `up { .. }`
+  --> tests/ui/schema_change_syntax.rs:29:30
+   |
+29 | rupa::schema_change! { NoUp; down { drop_table "t"; } }
+   |                              ^^^^
+
+error: the text of a doc attribute must be a string literal: a path in it would be resolved where the code is generated
+  --> tests/ui/schema_change_syntax.rs:31:46
+   |
+31 | rupa::schema_change! { DocPath; up { #[doc = include_str!("t.md")] create_table "t" { id: i64 } } }
+   |                                              ^^^^^^^^^^^^^^^^^^^^
+
+error: `drop_table` takes no attributes
+  --> tests/ui/schema_change_syntax.rs:33:49
+   |
+33 | rupa::schema_change! { DocAttributeOnStep; up { #[doc(hidden)] drop_table "t"; } }
+   |                                                 ^^^^^^^^^^^^^^
+
+error: `create_type` names the type; write the name there, as `create_type "s"."t"`
+  --> tests/ui/schema_change_syntax.rs:35:62
+   |
+35 | rupa::schema_change! { OtherName; up { #[enum_value(schema = "s")] create_type "t" enum T { A } } }
+   |                                                              ^^^
+
+error: this option is given twice
+  --> tests/ui/schema_change_syntax.rs:37:76
+   |
+37 | rupa::schema_change! { Twice; up { create_table "t" { #[column(name = "a", name = "b")] a: i64 } } }
+   |                                                                            ^^^^

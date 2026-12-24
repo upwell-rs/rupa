@@ -98,13 +98,12 @@ fn an_enum_no_column_is_left_of_starts_anew() {
 #[cfg(feature = "schema")]
 #[test]
 fn a_set_made_again_by_steps_alone_starts_anew() {
-    let said = || Plan::new().create_table(watched(&CREATED_BY_APP_SET));
     let make_again = || again(&MOVED_SET);
     let later = || Plan::new().sql("SELECT 1");
 
     for engine in [Engine::Postgres, Engine::Sqlite] {
         assert_eq!(
-            declared_doubt(engine, &[said, make_again, later]),
+            declared_doubt(engine, &[watch_created_by_app, make_again, later]),
             None,
             "{engine:?}"
         );
@@ -173,7 +172,7 @@ fn a_set_of_an_enum_without_a_name_keeps_its_bits_over_a_snapshot() {
         let mut folder = Folder::new(Engine::Sqlite);
 
         folder.plan("1", &snapshot).expect("the snapshot folds");
-        folder.cover(Some(&snapshot), [("1", CoveredBody::Plan(&covered))]);
+        folder.cover(Some(&snapshot), [("1", CoveredBody::Plan(&covered, &[]))]);
 
         let sets = folder.unnamed_sets();
 

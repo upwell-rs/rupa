@@ -3,7 +3,8 @@
 
 use rupa_core::SqlType;
 use rupa_core::custom::{CompositeField, CustomType, TypeName};
-use rupa_core::schema::{ColumnType, TypeChange, TypeKind, TypeRef, ValuePosition};
+use rupa_core::ir::TableRef;
+use rupa_core::schema::{ColumnDef, ColumnType, TypeChange, TypeKind, TypeRef, ValuePosition};
 
 use super::plans::{assert_distinct_digests, planless};
 use super::*;
@@ -236,4 +237,22 @@ fn an_enums_step_passes_on_every_engine() {
             );
         }
     }
+}
+
+#[test]
+fn how_a_column_names_its_type_is_checksummed() {
+    fn column(ty: &'static CustomType) -> Plan {
+        Plan::new().add_column_to(
+            TableRef::new("orders"),
+            ColumnDef::new("status", ColumnType::Custom(ty)),
+        )
+    }
+
+    static NAMED: CustomType = CustomType::by_name(TypeName::new(None, "status", r#""status""#));
+    static OTHER: CustomType = CustomType::by_name(TypeName::new(None, "state", r#""state""#));
+
+    assert_distinct_digests(
+        &[|| column(&STATUS), || column(&NAMED), || column(&OTHER)],
+        "columns of a type",
+    );
 }

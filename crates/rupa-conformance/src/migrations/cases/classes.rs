@@ -1,5 +1,5 @@
 use rupa::Json;
-use rupa::migrate::{Engine, Planned, ValidationError};
+use rupa::migrate::{Engine, Plan, Planned, ValidationError};
 
 use rupa::sql::{IndexRefusal, SchemaError};
 use rupa::{DialectId, Execute as _, ExprOps as _, VarChar, insert, select};
@@ -98,25 +98,31 @@ pub(super) fn case_typed_json_round_trips_through_a_planned_table<H: Harness>(h:
     );
 }
 
+/// Applies `plan` and asserts that preflight refused `index` for its `kind`,
+/// before the articles table was created.
+fn assert_kind_refused<H: Harness>(h: &H, plan: fn() -> Plan, index: &str, kind: &str) {
+    let error = refused_at_preflight(h, plan);
+
+    assert!(
+        matches!(
+            error,
+            SchemaError::Index {
+                index: refused,
+                reason: IndexRefusal::Kind { kind: of, .. },
+                ..
+            } if refused == index && of == kind
+        ),
+        "{error:?}"
+    );
+    assert!(!h.table_exists("articles"));
+}
+
 /// PostgreSQL builds a hash index over a JSON column in either form, as its
 /// catalog says. Other engines have no such indexes and refuse them at
 /// preflight, before anything is created.
 pub(super) fn case_hash_indexes_build_on_json_columns_of_either_form<H: Harness>(h: &mut H) {
     if dialect(h) != DialectId::Postgres {
-        let error = refused_at_preflight(h, create_hashed_articles);
-
-        assert!(
-            matches!(
-                error,
-                SchemaError::Index {
-                    index: "articles_doc_hash",
-                    reason: IndexRefusal::Kind { kind: "hash", .. },
-                    ..
-                }
-            ),
-            "{error:?}"
-        );
-        assert!(!h.table_exists("articles"));
+        assert_kind_refused(h, create_hashed_articles, "articles_doc_hash", "hash");
 
         return;
     }
@@ -209,20 +215,12 @@ pub(super) fn case_operator_class_indexes_apply_and_serve_queries<H: Harness>(h:
 /// runs and nothing is kept. Other dialects refuse the GIN kind at preflight.
 pub(super) fn case_operator_classes_need_the_plan_to_create_their_extension<H: Harness>(h: &mut H) {
     if dialect(h) != DialectId::Postgres {
-        let error = refused_at_preflight(h, create_classed_articles_without_extensions);
-
-        assert!(
-            matches!(
-                error,
-                SchemaError::Index {
-                    index: "articles_title_trgm",
-                    reason: IndexRefusal::Kind { kind: "gin", .. },
-                    ..
-                }
-            ),
-            "{error:?}"
+        assert_kind_refused(
+            h,
+            create_classed_articles_without_extensions,
+            "articles_title_trgm",
+            "gin",
         );
-        assert!(!h.table_exists("articles"));
 
         return;
     }

@@ -3,7 +3,8 @@
 //!
 //! Each engine module (`postgres`, `mysql`, `sqlite`, present with a mode)
 //! owns the lock identity and journal table of its engine, so two drivers on
-//! one database exclude each other and read the same history by construction. The steps are written once and instantiated per mode as
+//! one database exclude each other and read the same history by construction.
+//! The steps are written once and instantiated per mode as
 //! `<engine>::sync` and `<engine>::asynchronous`, over the mode's `Io` trait,
 //! which is all a driver implements; `__session!` then forwards its `Session`
 //! to the steps. Without a mode, only [`SqlState`] exists.

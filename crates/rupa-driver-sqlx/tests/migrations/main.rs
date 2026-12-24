@@ -4,6 +4,8 @@
 //! and MySQL run in Docker, one container per engine; SQLite uses files.
 
 mod cancellation;
+#[path = "../common/mod.rs"]
+mod common;
 mod interop;
 mod lock_loss;
 mod mysql;

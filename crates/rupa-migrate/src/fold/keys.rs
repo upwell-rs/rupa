@@ -3,6 +3,7 @@
 use rupa_core::dialect::DynDialect;
 use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, Constraint};
+use rupa_sql::{RenderError, SchemaError};
 
 use super::generated::borrowed;
 use super::names::{self, Name, Space};
@@ -54,6 +55,15 @@ impl<M: Clone> super::Context<M> {
         if let Constraint::Unique(unique) = constraint {
             for column in &unique.columns {
                 self.column(at, column.name)?;
+
+                if let Some(ty) = self.unbounded(at, column) {
+                    return Err(RenderError::from(SchemaError::Unindexable {
+                        column: column.name,
+                        ty,
+                        dialect: self.engine.dialect(),
+                    })
+                    .into());
+                }
             }
         }
 

@@ -85,6 +85,8 @@ mod set;
 pub mod shared;
 #[cfg(feature = "async")]
 mod statement;
+#[cfg(test)]
+mod test_util;
 
 pub use array::{ArrayWriteError, MalformedArray};
 pub use composite::{Malformed, WriteError};

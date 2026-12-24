@@ -75,7 +75,7 @@ fn checked(engine: Engine, plans: &[Plan]) -> Context<usize> {
     let mut context = Context::new(engine, Mode::Check);
 
     for (index, plan) in plans.iter().enumerate() {
-        context.plan(&index, plan).expect("the plans fold");
+        context.plan(&index, plan, &[]).expect("the plans fold");
     }
 
     context

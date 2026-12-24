@@ -1,16 +1,8 @@
-use std::time::Duration;
-
 use rupa::DialectId;
-use rupa::migrate::{
-    Adoption, Error, Policy, Recovery, RecoveryAction, RevertTarget, RunError, ScriptError,
-    ScriptRule, ValidationError,
-};
+use rupa::migrate::{Error, Policy, RunError, ScriptError, ScriptRule, ValidationError};
 
-use super::support::{
-    CATALOG_PROBE, assert_no_planted_operator_ran, dialect, plant_operators, planted_calls, policy,
-    script, through, transactional, undoable, version,
-};
-use super::{Adopt, Apply, Harness, Inspect, Recover, Revert, Session, catalog, versions};
+use super::support::{dialect, policy, script, server_version, transactional};
+use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{RawCommit, ReservedSchema, with_policy};
 
 const SHARED: [&str; 6] = [
@@ -95,7 +87,7 @@ pub(super) fn case_a_script_after_legacy_strings_is_refused<H: Harness>(h: &mut 
         return;
     }
 
-    let server = h.count("SELECT pg_catalog.current_setting('server_version_num')::int8");
+    let server = server_version(h).expect("PostgreSQL has a version");
     let major = u32::try_from(server / 10_000).expect("a server major");
     let entries = [
         script::<H>(
@@ -166,7 +158,7 @@ pub(super) fn case_a_statement_after_legacy_strings_in_one_script_is_refused<H: 
         return;
     }
 
-    let server = h.count("SELECT pg_catalog.current_setting('server_version_num')::int8");
+    let server = server_version(h).expect("PostgreSQL has a version");
     let major = u32::try_from(server / 10_000).expect("a server major");
     let entries = [with_policy(
         "1",
@@ -311,78 +303,6 @@ CREATE TABLE shadowed (id integer);
 INSERT INTO shadowed VALUES (1);
 SET LOCAL search_path = shadow, pg_catalog, public;
 ";
-
-/// PostgreSQL only: no journal statement uses an operator another schema of
-/// the search path declares for the types it compares or joins, whether a run
-/// adopts, applies, fails, reverts, recovers or inspects.
-pub(super) fn case_the_journal_runs_no_planted_operator<H: Harness>(h: &mut H) {
-    if dialect(h) != DialectId::Postgres {
-        return;
-    }
-
-    let limit = Duration::from_secs(10);
-    let entries = [
-        script::<H>("1", "CREATE TABLE adopted (id INTEGER);"),
-        undoable::<H>("2", "CREATE TABLE kept (id INTEGER);", "DROP TABLE kept;"),
-        script::<H>("3", "INSERT INTO absent VALUES (1);"),
-    ];
-    let uncertain = [
-        entries[0],
-        entries[1],
-        with_policy(
-            "3",
-            "CREATE TABLE partial (id INTEGER); INSERT INTO absent VALUES (1);",
-            Policy::NonTransactional,
-        ),
-    ];
-    let (entries, uncertain) = (catalog(&entries), catalog(&uncertain));
-
-    plant_operators(h);
-
-    wait!(
-        h,
-        entries.adopt(h.connect(), &Adoption::new(version("1"), "made by hand"))
-    )
-    .expect("the target is adopted");
-
-    let bounded = h.bounded(limit, limit).unwrap_or_else(|| h.connect());
-    let report = wait!(h, entries.apply_with(bounded, &through("2"))).expect("2 is applied");
-
-    assert_eq!(versions(&report), ["2"]);
-
-    wait!(
-        h,
-        entries.revert(h.connect(), RevertTarget::To(version("1")))
-    )
-    .expect("2 is reverted");
-
-    assert!(matches!(
-        wait!(h, entries.apply(h.connect())),
-        Err(RunError::Migration { cleanup, .. }) if cleanup.is_empty()
-    ));
-
-    let attempt = match wait!(h, uncertain.apply(h.connect())) {
-        Err(RunError::Migration { cleanup, .. }) => match cleanup.as_slice() {
-            [Error::Uncertain(attempt)] => *attempt,
-            other => panic!("the failed body is uncertain: {other:?}"),
-        },
-        other => panic!("the body fails: {other:?}"),
-    };
-    let restored = Recovery::new(RecoveryAction::Restored(attempt), "nothing is left of it");
-
-    wait!(h, uncertain.recover(h.connect(), &restored)).expect("the attempt is restored");
-
-    assert_eq!(
-        planted_calls(h),
-        0,
-        "changing the journal ran a planted operator"
-    );
-
-    let status = wait!(h, entries.status(h.connect())).expect("the journal is inspected");
-
-    assert_eq!(status.history.len(), 1);
-    assert_no_planted_operator_ran(h, CATALOG_PROBE);
-}
 
 pub(super) fn case_renaming_into_reserved_names_cannot_commit<H: Harness>(h: &mut H) {
     let entries = [script::<H>(

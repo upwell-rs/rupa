@@ -1,3 +1,5 @@
+//! Rust names made from database names.
+
 use crate::schema::names::{field_name, type_name};
 
 #[test]

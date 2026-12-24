@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use rupa_core::schema::SchemaOp;
 
-use crate::{Engine, Plan};
+use crate::{Engine, EntityAttributes, Plan};
 
 /// A named file whose contents are part of the artifact's checksum, such as
 /// a SQL migration's script.
@@ -120,6 +120,16 @@ pub trait MigrationInfo {
     fn schema_effect(&self) -> SchemaEffect {
         SchemaEffect::Analyzed
     }
+
+    /// What the migration says of the code generated from the schema it
+    /// leaves, in the order it says it; never checksummed. `schema_change!`
+    /// takes it from the attributes on its steps.
+    ///
+    /// A wrapper written by hand must forward this method to the migration
+    /// it wraps, or the generated code goes without.
+    fn entity_attributes(&self) -> &'static [EntityAttributes] {
+        &[]
+    }
 }
 
 /// Whether an artifact has an authored down body. Part of its identity: a
@@ -215,5 +225,9 @@ impl<T: PlannedMigration> MigrationInfo for Planned<T> {
 
     fn schema_effect(&self) -> SchemaEffect {
         self.0.schema_effect()
+    }
+
+    fn entity_attributes(&self) -> &'static [EntityAttributes] {
+        self.0.entity_attributes()
     }
 }

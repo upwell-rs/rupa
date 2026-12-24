@@ -15,9 +15,5 @@
 //! every field is an `Option`, and two fields with one name don't compile.
 
 mod expand;
-mod parse;
-
-#[cfg(test)]
-mod tests;
 
 pub use expand::derive;

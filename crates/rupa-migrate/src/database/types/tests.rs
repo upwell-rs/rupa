@@ -1,3 +1,5 @@
+//! Which type each engine's spelling reads as.
+
 use super::*;
 
 /// Checks every spelling of `engine` in `rows` against its type.

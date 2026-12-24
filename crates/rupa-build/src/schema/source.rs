@@ -37,13 +37,14 @@ pub(crate) fn from_history(
     let mut declared = Declared::default();
 
     warnings.extend(declared.apply(folded.enums, &mut folded.schema));
+    warnings.extend(declared.say(folded.attributes, &folded.schema));
     declared.keep_bits(folded.unnamed_sets);
 
     generate(&folded.schema, options, &declared, warnings)
 }
 
-/// The source of the types for `schema`, whose enums the migrations
-/// declare as `declared`.
+/// The source of the types for `schema`, of which the migrations declare
+/// `declared`.
 pub(super) fn generate(
     schema: &DatabaseSchema,
     options: &SchemaOptions,

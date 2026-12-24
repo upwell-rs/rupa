@@ -13,7 +13,7 @@ use super::parts::{ColumnState, Form, LabelState, Made, Origin, TypeBody, TypeSt
 use super::step::only_steps;
 use super::stored::joined;
 use super::{Context, Graves, Mode};
-use crate::{CatalogEntry, Engine, Plan};
+use crate::{CatalogEntry, Engine, EntityAttributes, Plan};
 
 impl LabelBits {
     /// Takes from `covered`, the same enum as the migrations before a
@@ -64,10 +64,14 @@ impl LabelBits {
 impl Context<()> {
     /// The schema a snapshot of the plan `snapshot` makes, which stands for the
     /// migrations that left this one. What it doesn't tell, they do.
-    pub(crate) fn replaced_by(self, snapshot: Option<&Plan>) -> Self {
+    pub(crate) fn replaced_by(
+        self,
+        snapshot: Option<&Plan>,
+        attributes: &[EntityAttributes],
+    ) -> Self {
         let mut context = self.start_of(&(), snapshot);
 
-        context.follow_body(&(), snapshot);
+        context.follow_body(&(), snapshot, attributes);
         context.unknown.clear();
         context.adopt(&self, snapshot);
 
@@ -90,7 +94,7 @@ impl<M: Clone> Context<M> {
             .filter(|entry| entry.version <= snapshot.version);
 
         for entry in entries {
-            covered.follow_body(&by(entry), entry.plan.as_ref());
+            covered.follow_body(&by(entry), entry.plan.as_ref(), &[]);
         }
 
         covered.unknown.clear();
@@ -134,6 +138,7 @@ impl<M: Clone> Context<M> {
         }
 
         self.adopt_bits(covered);
+        self.marks.adopt(self.engine, &covered.marks);
     }
 
     /// Takes the enums, which SQL can't declare here.

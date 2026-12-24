@@ -165,6 +165,7 @@ impl<M: Clone> Context<M> {
         for change in changes {
             if let ColumnChange::Drop(name) = change {
                 self.drop_stray_column(table, name);
+                self.marks.drop_member(self.engine, table, name);
             }
         }
 
@@ -175,6 +176,7 @@ impl<M: Clone> Context<M> {
 
         for (from, to) in renames {
             self.rename_stray_column(table, &from, &to);
+            self.marks.rename_member(self.engine, table, &from, &to);
         }
 
         for change in changes {

@@ -35,6 +35,7 @@ fn bounded_and_fixed_columns_compare_with_every_form() {
     assert!(found.iter().all(|value| *value == Some(body())));
 }
 
+/// Looks digests up by bytes of every form.
 #[repository]
 pub trait Digests {
     #[query(get)]
@@ -58,14 +59,7 @@ fn bounded_and_fixed_columns_take_repository_arguments_of_every_form() {
         digest: BODY,
         secret: VarBinary::try_from(bytes.clone()).expect("fits"),
     };
-    let mut db = MemoryDb::new();
-
-    db.register::<Digest>();
-    insert::<Digest>()
-        .value(&row)
-        .affected()
-        .execute(&db)
-        .expect("inserts");
+    let db = holding(std::slice::from_ref(&row));
 
     let repo = DigestsRepo::new(&db);
     let expected = std::slice::from_ref(&row);

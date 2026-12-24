@@ -111,11 +111,13 @@ error[E0277]: a column of type `i64` can't be set to a `rupa::Column<User, Prefs
    = note: a JSON column takes values and columns of its field's own type: `Json<T>` for a `Json<T>` field, the plain `T` for one marked `#[column(json)]`
    = note: an expression or a placeholder written to a JSON column has the type `Json<T>`, as in `bind(Json(value))`, for a marked `T` too
 help: the following other types implement trait `IntoExpr<T>`
-  --> $WORKSPACE/crates/rupa-core/src/expr.rs
+  --> $WORKSPACE/crates/rupa-core/src/expr/operand.rs
    |
    | impl<E, T: ScalarColumn> IntoExpr<T::Base> for Column<E, T, Scalar> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::Column<E, T, rupa::Scalar>` implements `IntoExpr<<T as ScalarColumn>::Base>`
-...
+   |
+  ::: $WORKSPACE/crates/rupa-core/src/expr/json.rs
+   |
    | impl<E, T> IntoExpr<serde_json::Value> for Column<E, T, JsonKind> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::Column<E, T, JsonKind>` implements `IntoExpr<rupa::rupa_core::__deps::serde_json::Value>`
    = note: required for `rupa::Column<User, Prefs, JsonKind>` to implement `SetExpr<i64, rupa::Scalar>`

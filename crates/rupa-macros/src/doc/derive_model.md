@@ -1,0 +1,151 @@
+What a query reads: a struct of columns of a base table, columns of
+tables joined for it, and whole entities or nested models joined to one
+of its fields, read in one `SELECT`.
+
+```ignore
+#[derive(Model)]
+#[model(entity = Order, left_join = Coupon)]     // global join: a source, not a field
+struct OrderSummary {
+    id: i64,                                     // Order's `id` column, by name
+    #[from(placed_at)] placed: Timestamp,        // Order's `placed_at`, renamed
+    #[from(Coupon::code)] coupon: Option<String>,// a column of a global join
+    #[inner_join] customer: CustomerBrief,       // a nested model, by the declared relation
+    #[left_join(via = Order::reviewer)]
+    reviewer: Option<User>,                      // a whole entity; a left join is an `Option`
+}
+
+let rows = select::<OrderSummary>()
+    .filter(|o| o.customer.name.eq("Ada"))
+    .all()
+    .execute(&db)?;
+```
+
+- `#[model(entity = Base)]` names the table the rows come from: an
+  `Entity` or a `rupa::table!` marker. `inner_join = Table [as alias]
+  [via Entity::relation | on <condition>]` and `left_join = ..` join
+  further tables, as `#[query]` does; they bring columns into reach of
+  `#[from(..)]` and never become fields. An alias makes a handle field
+  of that name, which `#[from(alias::column)]` reads.
+- A field without an attribute is the base's column of the same name,
+  `#[from(column)]` another of its columns. `#[from(Table::column)]`
+  reads a column of the base or a global join, found by type;
+  `source = N` picks one of a table joined twice. A column of a
+  left-joined table is an `Option`.
+- `#[inner_join]` and `#[left_join]` fill the field with a whole entity
+  or a nested model joined to the base or a global join, through the
+  one declared relation, `via = Entity::relation`, or `on = <condition>`.
+  The join is to-one: the earlier table holds the reference, so a field
+  is one row, and a self-relation (`via = User::manager`) has one
+  direction. A
+  left-joined field is an `Option`: `None` when the join finds no match,
+  or when a table the nested model joins inner is missing.
+- `#[count]` (every row), `#[count(column)]`, `#[count_distinct(..)]`,
+  `#[sum(..)]`, `#[avg(..)]`, `#[min(..)]` and `#[max(..)]` are
+  aggregates, over a column named as in `#[from(..)]`; the field has the
+  aggregate's type (`i64` for a count, an `Option` for the others). A
+  model with one yields a row per group: grouped by the primary key of
+  every table its other fields read (the base and the joined fields), so
+  the aggregates run over the rows a global join adds:
+
+  ```ignore
+  #[derive(Model)]
+  #[model(entity = Order, left_join = Line)]
+  struct OrderTotals {
+      id: i64,
+      #[count(Line::id)] lines: i64,
+      #[sum(Line::qty)] items: Option<i64>,
+  }
+  ```
+
+  `#[group_by(column)]` reads a column and groups by it; with one, the
+  model groups by its `#[group_by]` fields only.
+- A join condition (`on`) reads a plain field as a column of the base,
+  a path that starts with an alias (a global join's, or a joined
+  field's name) through the model's handles (`boss::id`), and another
+  path as a table among the base and the global joins, found by type
+  (`Order::id`). It takes no `$param` and no aggregate:
+
+  ```ignore
+  #[derive(Model)]
+  #[model(entity = Order, inner_join = User as buyer on buyer::id == user_id)]
+  struct Bought {
+      id: i64,
+      #[from(buyer::name)] buyer_name: String,
+      #[left_join(on = boss::id == reviewer)] boss: Option<Brief>,
+  }
+  ```
+  A condition reads the sources joined up to its own: a table or an
+  alias joined later fails to compile. A joined field's condition that
+  walks into the field's own nested joins (`boss::manager::id` in
+  `boss`'s) reads a source joined after it, and fails at run time,
+  before the query reaches the database, with
+  `RenderError::UnknownSource`.
+- `#[loaded]` fills a `Vec<M>` with the rows of an entity or model `M`
+  that refer to the row (to-many), or an `Option<M>` with the one that
+  does (a reverse to-one; more than one fails with
+  `LoadError::TooManyChildren`). They are read by one more statement
+  per field, after the rows: `WHERE fk IN (..)` over the distinct keys
+  of the rows read (a row-value `IN` for a composite key), in chunks
+  under the dialect's parameter limit. Outside a transaction a driver's
+  connection runs them all in one read-only snapshot, so every load
+  sees the database as the rows did; `#[model(snapshot = false)]`,
+  `#[query(snapshot = false)]` or `.snapshot(false)` turn that off (the
+  query's choice wins), and inside a transaction they run in it. A pool
+  runs them on one connection. `M`'s own `#[loaded]` fields
+  load the same way, a level at a time. Arguments: `via =
+  Child::relation` when `M` refers to the base more than one way,
+  `filter = <condition>` over `M`'s fields (no `$param`), `order_by =
+  key [asc|desc]` (repeatable) and `limit = n`, at most `n` rows per
+  parent, kept as the rows are read. The rows come in order of the
+  relation's key, then `order_by`, then their own key; a row without
+  any gets an empty `Vec`. Paging applies to the base rows. A model with
+  `#[loaded]` fields can't be streamed yet, nor nested in a joined
+  field:
+
+  ```ignore
+  #[derive(Model)]
+  #[model(entity = User)]
+  struct Author {
+      id: i64,
+      name: String,
+      #[loaded(order_by = id desc, limit = 3)]
+      latest: Vec<Post>,
+      #[loaded]
+      profile: Option<Profile>,
+  }
+  ```
+- `select::<Model>()` returns a `ModelSelect`, whose `filter`, `having`
+  and `order_by` closures receive the model's handles: `o.when`,
+  `o.customer.name`, an alias's `o.order.id`, an aggregate's `o.lines`.
+  `filter` refuses an aggregate; `having` takes it.
+
+Every name resolves through the types: a misspelled column is rustc's
+`no field` error, a field of the wrong type a type mismatch, a missing
+or ambiguous relation an unsatisfied `JoinTo`, an aggregate field of
+another type than the aggregate's a type mismatch. A `#[left_join]`
+field that is not an `Option` is refused.
+
+A model may take type parameters (not lifetimes: it owns what it
+decodes). A column or `#[from]` field of a parameter's type reads as
+any type its column decodes into: its own, or an `Option` of it. A
+joined or `#[loaded]` field of one is any part, entity or model, whose
+table the struct declares (`where W: Part<Base = Writer>`); a generic
+`#[loaded]` child's `filter` and `order_by` read that table's columns.
+An aggregate field has its aggregate's type and is never generic. The
+handles struct takes the same parameters, and a type that doesn't fit
+fails where the model is used, on the field:
+
+```ignore
+#[derive(Model)]
+#[model(entity = Article)]
+struct Credited<T, W: Part<Base = Writer>> {
+    title: T,
+    #[inner_join(via = Article::writer)]
+    writer: W,
+}
+
+select::<Credited<String, Pen>>();
+```
+A plain field neither grouped nor determined by a grouped key (beside a
+`#[group_by]` field) is refused when the query runs, as
+`SourceError::UngroupedColumn`.

@@ -90,6 +90,7 @@ pub(super) fn case_an_enum_changes_whatever_snapshot_a_target_starts_from<H: Har
 
         let expected = wait!(h, all.plan_with(h.connect(), &full)).expect("the plan renders");
         let fresh = wait!(h, all.plan(h.connect())).expect("the plan renders");
+
         assert_eq!(fresh.warnings, []);
         assert_eq!(
             executions(&fresh.steps[1..]),
