@@ -9,33 +9,44 @@ use crate::capability::{CanInsert, Insertable, Keyed, Updatable, insert_row, upd
 use crate::dialect::DialectId;
 use crate::entity::{Entity, FromRow, Relation};
 use crate::error::{ResultError, WriteError};
-use crate::exec::graph::tests::{Conn, Held, Order, Orders, Tokens, lines, order};
+use crate::exec::graph::tests::{Conn, Events, Held, Order, Orders, Tokens, lines, order};
 use crate::exec::{ExecError, Execute, InsertOf, UpdateOf, Write, now};
 use crate::key::{KeyError, KeyWriter};
 use crate::prepared::RowRefs;
 use crate::row::Row;
 use crate::value::{Value, ValueRef};
 
-impl CanInsert for Orders {}
+/// Makes each table an entity that can be inserted into, with this id type.
+/// Its rows hold nothing.
+macro_rules! entities {
+    ($($entity:ident: $id:ty = $none:expr),+ $(,)?) => {$(
+        impl CanInsert for $entity {}
 
-impl FromRow for Orders {
-    fn from_row(_row: &dyn Row) -> Result<Self, ResultError> {
-        Ok(Self)
-    }
+        impl FromRow for $entity {
+            fn from_row(_row: &dyn Row) -> Result<Self, ResultError> {
+                Ok(Self)
+            }
+        }
+
+        impl Entity for $entity {
+            type Id = $id;
+            type IdRef<'a> = &'a $id;
+
+            fn id(&self) -> &$id {
+                const NONE: &$id = &$none;
+
+                NONE
+            }
+
+            fn to_values(&self) -> Vec<Value> {
+                Vec::new()
+            }
+        }
+    )+};
 }
 
-impl Entity for Orders {
-    type Id = i64;
-    type IdRef<'a> = &'a i64;
-
-    fn id(&self) -> &i64 {
-        &0
-    }
-
-    fn to_values(&self) -> Vec<Value> {
-        Vec::new()
-    }
-}
+// `Events` breaks the contract of `Entity`: it names no key column.
+entities!(Orders: i64 = 0, Tokens: String = String::new(), Events: i64 = 0);
 
 /// A patch of a note whose key identifies no row.
 struct Refused;
@@ -105,29 +116,6 @@ impl Insertable<Orders> for Gift {
     }
 }
 
-impl CanInsert for Tokens {}
-
-impl FromRow for Tokens {
-    fn from_row(_row: &dyn Row) -> Result<Self, ResultError> {
-        Ok(Self)
-    }
-}
-
-impl Entity for Tokens {
-    type Id = String;
-    type IdRef<'a> = &'a String;
-
-    fn id(&self) -> &String {
-        const NONE: &String = &String::new();
-
-        NONE
-    }
-
-    fn to_values(&self) -> Vec<Value> {
-        Vec::new()
-    }
-}
-
 /// The insert shape of a token, whose id a default of the database makes.
 struct NewToken;
 
@@ -136,6 +124,14 @@ impl Insertable<Tokens> for NewToken {
 
     fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
         [ValueRef::Text("a")].into_iter()
+    }
+}
+
+impl Insertable<Events> for Notes {
+    const INSERT_COLUMNS: &'static [&'static str] = &["note"];
+
+    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
+        std::iter::repeat_n(ValueRef::Text("gift"), self.0)
     }
 }
 
@@ -331,6 +327,12 @@ fn mysql_refuses_the_id_of_a_generated_key_that_is_no_identity() {
         refused_on(DialectId::MySql, write),
         ResultError::Write(WriteError::KeyNotReturned { table }) if table == Tokens::TABLE
     ));
+}
+
+#[test]
+#[should_panic(expected = "expected a table with a key")]
+fn the_id_of_a_row_of_an_entity_without_a_key_is_a_bug() {
+    let _ = insert::<Events>().value(&Notes(1)).returning_id();
 }
 
 #[test]

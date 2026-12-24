@@ -54,6 +54,12 @@ impl<E: Entity, M, R> Write<R, InsertOf<E, M>> {
     /// generated, or the one the application supplied. An insert of no model,
     /// or of several, is refused with [`WriteError::NotOneRow`] before
     /// anything is sent.
+    ///
+    /// # Panics
+    ///
+    /// Executing the write of one model panics if `E`, an entity written by
+    /// hand, names no key columns in
+    /// [`ID_COLUMNS`](crate::entity::Relation::ID_COLUMNS).
     pub fn returning_id(self) -> Write<E::Id> {
         let yields = |graph: &mut Graph| match graph.roots() {
             1 => graph.yield_keys::<E>(),

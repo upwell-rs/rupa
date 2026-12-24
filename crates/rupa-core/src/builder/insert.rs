@@ -40,6 +40,12 @@ impl<E: Relation> InsertBuilder<E> {
     /// the model's own row unless one of its finishers asks for something
     /// else. Both have the finishers `returning_id`, `returning_one`,
     /// `returning_all`, `returning` and `affected`.
+    ///
+    /// # Panics
+    ///
+    /// For a model with nested rows, executing the write panics if `E`, an
+    /// entity written by hand, names no key columns in
+    /// [`ID_COLUMNS`](Relation::ID_COLUMNS) and the write gives back an id.
     pub fn value<V: InsertValue<E>>(self, value: &V) -> V::Insert {
         V::insert(value)
     }
@@ -65,6 +71,13 @@ impl<E: Relation> InsertBuilder<E> {
     /// [`Write`] in one transaction, which gives back the ids of their own
     /// rows in the order of `values` unless a finisher asks for something
     /// else. Without a model it sends nothing.
+    ///
+    /// # Panics
+    ///
+    /// For models with nested rows, executing the write panics if `E`, an
+    /// entity written by hand, names no key columns in
+    /// [`ID_COLUMNS`](Relation::ID_COLUMNS) and the write gives back ids,
+    /// without a model too.
     pub fn values<'a, V: InsertValue<E> + 'a>(
         self,
         values: impl IntoIterator<Item = &'a V>,
@@ -174,6 +187,11 @@ impl<E: Entity, V: Insertable<E>> InsertRows<E, V> {
     /// [`WriteError::NotOneRow`] before anything is sent. For the ids of
     /// several rows, insert each on its own, or use
     /// [`returning_all`](Self::returning_all) where the dialect has it.
+    ///
+    /// # Panics
+    ///
+    /// If `E`, an entity written by hand, names no key columns in
+    /// [`ID_COLUMNS`](Relation::ID_COLUMNS).
     pub fn returning_id(self) -> Write<E::Id> {
         let Insert { columns, rows, .. } = self.insert;
         let graph = match <[Vec<ExprNode>; 1]>::try_from(rows) {

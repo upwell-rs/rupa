@@ -51,6 +51,15 @@ impl Relation for Tokens {
     ];
 }
 
+/// Events, which have no key.
+pub(crate) struct Events;
+
+impl Relation for Events {
+    const TABLE: TableRef = TableRef::new("events");
+    const ID_COLUMNS: &'static [&'static str] = &[];
+    const COLUMNS: &'static [ColumnMeta] = &[column("note", SqlType::Text)];
+}
+
 /// A line of an order.
 pub(crate) struct Line {
     pub(in crate::exec::graph) number: i32,
