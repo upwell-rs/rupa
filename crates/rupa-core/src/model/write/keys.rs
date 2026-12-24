@@ -50,6 +50,15 @@ impl Listed {
         })
     }
 
+    /// The rows of `E` with `keys`, whichever row refers to them.
+    pub(super) fn unlinked<E: Relation>(keys: Vec<Vec<Value>>) -> Self {
+        Self {
+            id_columns: E::ID_COLUMNS,
+            linked: Vec::new(),
+            keys,
+        }
+    }
+
     /// Whether equal values in the key columns that are not linked mean the
     /// same row here and in `other`: the parent supplies the same columns of
     /// both keys with the same values.
@@ -79,7 +88,7 @@ where
 {
     match D::TABLE == E::TABLE {
         true => Listed::new(&field.link(), children),
-        false => Listed::new(&[], &[] as &[C]),
+        false => Ok(Listed::unlinked::<E>(Vec::new())),
     }
 }
 

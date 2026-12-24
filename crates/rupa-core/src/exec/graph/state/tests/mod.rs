@@ -6,6 +6,7 @@ mod deletes;
 pub(in crate::exec::graph) mod fixtures;
 mod identities;
 mod inserts;
+mod joined;
 mod nested;
 mod returns;
 mod runs;

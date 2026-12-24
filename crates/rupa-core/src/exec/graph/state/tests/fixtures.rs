@@ -101,14 +101,18 @@ impl NestedInsert<Orders> for Order {
     }
 }
 
+impl KeyedModel<Orders> for Order {
+    fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
+        key.scalar(self.id.as_ref().ok_or(KeyError::Missing)?);
+
+        Ok(())
+    }
+}
+
 impl NestedUpdate<Orders> for Order {
     fn update_in(&self, graph: &mut Graph, links: &[Link]) -> Result<NodeId, ResultError> {
         graph.update::<Orders>(
-            |key| {
-                key.scalar(self.id.as_ref().ok_or(KeyError::Missing)?);
-
-                Ok(())
-            },
+            |key| self.write_key(key),
             [("note", ValueRef::Text(self.note))],
             links,
         )
