@@ -24,19 +24,19 @@ enum WriteKind {
 }
 
 impl ReadModel {
-    /// `Insertable<Base>`: every column of the base the model holds, but
-    /// the generated ones. `span` is the `insert` option.
-    pub(super) fn insertable(&self, fields: &[BaseField<'_>], span: Span) -> TokenStream {
+    /// What inserts the model: every column of the base it holds, but the
+    /// generated ones. A model inserted `alone` is an `Insertable<Base>`
+    /// too; one that only a parent completes is not. `span` is the `insert`
+    /// option.
+    pub(super) fn inserts(&self, fields: &[BaseField<'_>], alone: bool, span: Span) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let columns = self.written_columns(fields, WriteKind::Insert);
-        let written = self.written_check(WriteKind::Insert, span);
-        let values = self.written_values(fields, WriteKind::Insert);
+        let mut values = self.written_values(fields, WriteKind::Insert);
         let generics = self.written_bounds(fields, WriteKind::Insert);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-
-        quote! {
-            const _: () = {
-                #columns
+        let shape = alone.then(|| {
+            let written = self.written_check(WriteKind::Insert, span);
+            let shape = quote! {
                 #written
 
                 impl #impl_generics #ms::Insertable<#base> for #ident #ty_generics #where_clause {
@@ -46,6 +46,19 @@ impl ReadModel {
                         #values
                     }
                 }
+            };
+
+            values = quote!(<Self as #ms::Insertable<#base>>::insert_values(self));
+
+            shape
+        });
+        let graph = self.graph_insert(&generics, values, alone);
+
+        quote! {
+            const _: () = {
+                #columns
+                #shape
+                #graph
             };
         }
     }
@@ -70,6 +83,7 @@ impl ReadModel {
             quote_spanned!(ty.span()=> #ms::write_key_field::<#ty, _, _, _>(&#handle, #value, key)?;)
         });
         let write_key = write_key_fn(ms, parts);
+        let graph = self.graph_update(&generics);
 
         quote! {
             const _: () = {
@@ -89,6 +103,8 @@ impl ReadModel {
                         ::core::iter::Iterator::map(#values, #ms::Option::Some)
                     }
                 }
+
+                #graph
             };
         }
     }

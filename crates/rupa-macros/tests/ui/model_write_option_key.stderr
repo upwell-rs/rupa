@@ -38,11 +38,11 @@ help: `rupa::Column<E, T, K>` implements trait `rupa::__macro_support::InsertsKe
 ...
    | impl<E, T, K> InsertsKey<Option<T>, true> for Column<E, T, K> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `rupa::__macro_support::InsertsKey<Option<T>, true>`
-note: required by a bound in `rupa::__macro_support::assert_insert_key`
+note: required by a bound in `rupa::__macro_support::insert_key`
   --> $WORKSPACE/crates/rupa-core/src/column/model_write.rs
    |
-   | pub const fn assert_insert_key<F, const GENERATED: bool, C: InsertsKey<F, GENERATED>>(_column: &C) {
-   |                                                             ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `assert_insert_key`
+   | pub fn insert_key<'v, F, const GENERATED: bool, C: InsertsKey<F, GENERATED>>(
+   |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `insert_key`
 
 error[E0277]: a model with `insert` can't have a key field of type `Option<String>` here
   --> tests/ui/model_write_option_key.rs:37:15
