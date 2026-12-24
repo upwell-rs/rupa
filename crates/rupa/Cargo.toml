@@ -78,6 +78,9 @@ aquifer = ["rupa-core/aquifer"]
 # through `tracing`, with failures and slow statements as warnings. Not
 # part of `full`.
 tracing = ["rupa-core/tracing"]
+# The same events as `log` records, for applications that use the `log`
+# crate. With `tracing` too, nothing is written twice. Not part of `full`.
+log = ["rupa-core/log"]
 
 # Sync execution: the `sync` executors, transactions and pools, and sync
 # migrations (`rupa::migrate::sync`). Sync-only drivers enable it; neither

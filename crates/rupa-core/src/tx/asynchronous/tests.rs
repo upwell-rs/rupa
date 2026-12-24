@@ -231,7 +231,7 @@ fn statements_and_explicit_rollbacks_go_through_savepoints() {
 }
 
 // With a feature that listens, the guard keeps what it reports.
-#[cfg(not(feature = "tracing"))]
+#[cfg(not(any(feature = "tracing", feature = "log")))]
 #[test]
 fn a_transaction_does_not_grow_while_nothing_listens() {
     let unobserved = size_of::<(&HeldConn, u32, bool)>();

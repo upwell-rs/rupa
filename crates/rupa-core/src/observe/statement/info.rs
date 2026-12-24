@@ -121,6 +121,16 @@ pub enum SqlText<'a> {
     Runtime,
 }
 
+impl<'a> SqlText<'a> {
+    /// The text, if it may be reported.
+    pub(in crate::observe) const fn fixed(self) -> Option<&'a str> {
+        match self {
+            Self::Fixed(sql) => Some(sql),
+            Self::Runtime => None,
+        }
+    }
+}
+
 /// `None` stands for text that may not be reported.
 impl<'a> From<Option<&'a str>> for SqlText<'a> {
     fn from(sql: Option<&'a str>) -> Self {
