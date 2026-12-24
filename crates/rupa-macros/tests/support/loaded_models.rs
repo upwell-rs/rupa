@@ -4,6 +4,7 @@ use rupa::core::model::Part;
 use rupa::prelude::*;
 use rupa_driver_memory::MemoryDb;
 
+/// An order, whose key the database generates.
 #[derive(Entity)]
 #[entity(table = "orders", insert)]
 pub struct Order {
@@ -12,6 +13,7 @@ pub struct Order {
     pub note: String,
 }
 
+/// A line of an order.
 #[derive(Debug, PartialEq, Entity)]
 #[entity(table = "lines", insert, delete)]
 pub struct Line {
@@ -22,6 +24,7 @@ pub struct Line {
     pub sku: String,
 }
 
+/// A mark on a line: the second level under an order.
 #[derive(Entity)]
 #[entity(table = "marks", insert, delete)]
 pub struct Mark {
@@ -32,6 +35,7 @@ pub struct Mark {
     pub text: String,
 }
 
+/// The invoice of an order, which has at most one.
 #[derive(Entity)]
 #[entity(table = "invoices", insert, delete)]
 pub struct Invoice {
@@ -54,6 +58,7 @@ pub struct Item {
     pub name: String,
 }
 
+/// A mark, whose `line_id` a save takes from its line.
 #[derive(Debug, Clone, PartialEq, Model)]
 #[model(entity = Mark, insert(parent = line_id), update)]
 pub struct MarkEdit {
@@ -62,6 +67,7 @@ pub struct MarkEdit {
     pub text: String,
 }
 
+/// A line with its marks, saved under its order.
 #[derive(Debug, Clone, PartialEq, Model)]
 #[model(entity = Line, insert(parent = order_id), update)]
 pub struct LineEdit {
@@ -80,6 +86,7 @@ pub struct LineKey {
     pub id: i64,
 }
 
+/// An invoice, saved under its order.
 #[derive(Debug, Clone, PartialEq, Model)]
 #[model(entity = Invoice, insert(parent = order_id), update)]
 pub struct InvoiceEdit {
@@ -114,6 +121,7 @@ pub struct OrderEdit {
     pub items: Vec<ItemEdit>,
 }
 
+/// An order whose save only adds rows to its lists.
 #[derive(Model)]
 #[model(entity = Order, insert, update)]
 pub struct Adding {
@@ -126,6 +134,7 @@ pub struct Adding {
     pub items: Vec<ItemEdit>,
 }
 
+/// An order whose save only changes the listed lines.
 #[derive(Model)]
 #[model(entity = Order, update)]
 pub struct Editing {
@@ -136,6 +145,8 @@ pub struct Editing {
     pub lines: Vec<LineEdit>,
 }
 
+/// An order whose save only deletes the lines not listed, and leaves its
+/// invoice alone.
 #[derive(Model)]
 #[model(entity = Order, update)]
 pub struct Pruning {
