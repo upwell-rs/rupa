@@ -216,9 +216,9 @@ update::<Order>().one(&order).execute(&db)?;
 
 | Option | on insert | on update | the listed rows need |
 |---|---|---|---|
-| `insert` | every row | the rows with a key that is `None` | `insert` |
+| `insert` | every row | the rows the parent does not have yet | `insert`, `#[id]` fields on update |
 | `update` | nothing | the rows with a key | `update` |
-| `delete` | nothing | deletes the stored rows that are not listed | `#[id]` fields |
+| `delete` | nothing | deletes the stored rows that no written list holds | `#[id]` fields |
 
 - A field's `insert` needs `insert` on the model, and its `update` and
   `delete` need `update` on the model. The table of the rows needs the
@@ -231,16 +231,22 @@ update::<Order>().one(&order).execute(&db)?;
   finds no row of this parent, and the insert hits the primary key.
 - Stored rows that the list lacks are kept, unless the field says
   `delete`.
-- With `insert` and `update`, a key the database generates must be an
-  `Option`. A row whose key is `None` is new; one with a key is a stored
-  row, also when that key is 0. A key the application supplies says
-  nothing about that: the row is updated, and inserted when the parent
-  has none of that key. With `insert` alone, such rows are only written
-  under a new parent; an update does nothing with them.
-- `delete` runs first, so that a unique value it frees can be used
-  again. It respects `filter`: rows the filter hides stay. It can't go
-  with `limit`. A list that was never loaded is empty, and deletes every
-  row the filter matches.
+- With `insert` on a model that updates, a key the database generates
+  must be an `Option`. A row whose key is `None` is new; one with a key is
+  a stored row, also when that key is 0. A key the application supplies
+  says nothing about that, so the row is looked for, and inserted when the
+  parent has none of that key.
+- What happens to a listed row that is stored already is up to `update`.
+  With `insert` alone it stays as it is, and so do the rows below it.
+- The `delete` of every list of the model runs before its other lists are
+  written, so that a unique value it frees can be used again. It respects
+  `filter`: rows the filter hides stay. It can't go with `limit`. A list
+  that was never loaded is empty, and deletes every row the filter
+  matches.
+- A model may have several lists of one table, by `filter` or by relation.
+  A row that any written one holds is not deleted through another, so it
+  can move between them. A list without write options keeps no row: it
+  only shows what was read.
 - A model with a written list is no `Insertable` or `Updatable`, since a
   statement of its own row would drop the list. So `.value(&m)` and
   `.one(&m)` give a `Write` of all its rows instead of a statement to
