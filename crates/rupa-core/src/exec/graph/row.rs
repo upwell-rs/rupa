@@ -2,14 +2,14 @@
 
 use std::mem;
 
-use crate::column::{ColumnMeta, Generated};
+use crate::column::{ColumnMeta, Generated, column_named};
 use crate::entity::Relation;
 use crate::error::{ResultError, RowError, WriteError};
-use crate::ir::{ColumnRef, ExprNode, FromClause, Insert, Select, Statement, TableRef, Update};
+use crate::ir::{ColumnRef, ExprNode, Insert, Statement, TableRef, Update};
 use crate::row::RowCursor;
 use crate::value::{Value, ValueRef};
 
-use super::columns::{Columns, all_equal, is_linked, linked, resolve_all, unlinked};
+use super::columns::{Columns, all_equal, is_linked, linked, resolve_all, select_from, unlinked};
 use super::identity;
 use super::keys::{Input, Link, NodeId, StoredColumn};
 use super::op::{Answer, Fate, ReadBack, Running, Step};
@@ -135,10 +135,7 @@ impl Row {
     pub(super) fn stored(&mut self, node: NodeId, column: &str) -> Input {
         let known = self.wanted.iter().position(|wanted| wanted.name == column);
         let at = known.unwrap_or_else(|| {
-            let meta = self
-                .columns
-                .iter()
-                .find(|meta| meta.name == column)
+            let meta = column_named(self.columns, column)
                 .expect("a graph reads the columns of its rows' tables");
 
             self.wanted.push(meta);
@@ -192,9 +189,8 @@ impl Row {
 
     /// Whether `column` is an identity column.
     fn is_identity(&self, column: &str) -> bool {
-        self.columns
-            .iter()
-            .any(|meta| meta.name == column && meta.generated == Some(Generated::Identity))
+        column_named(self.columns, column)
+            .is_some_and(|meta| meta.generated == Some(Generated::Identity))
     }
 
     /// Whether writing the row takes a single statement.
@@ -288,16 +284,11 @@ impl Row {
 
     /// Reads the row with the values of `filter`.
     fn select(&self, filter: Vec<(&'static str, ExprNode)>) -> Statement {
-        Statement::Select(Select {
-            from: FromClause::Table(self.table),
-            projection: self.projection().map(ExprNode::Column).collect(),
-            filter: Some(all_equal(filter)),
-            group_by: Vec::new(),
-            having: None,
-            order_by: Vec::new(),
-            limit: None,
-            offset: None,
-        })
+        Statement::Select(select_from(
+            self.table,
+            self.projection().map(ExprNode::Column).collect(),
+            Some(all_equal(filter)),
+        ))
     }
 
     /// The wanted columns, or the key where a statement only looks for the

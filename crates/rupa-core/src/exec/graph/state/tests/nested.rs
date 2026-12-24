@@ -86,6 +86,16 @@ pub(super) fn lines() -> Field {
     field(Lines::TABLE, &[("id", "order_id")])
 }
 
+/// The scans of a parcel.
+fn parcel_scans() -> Field {
+    field(Scans::TABLE, &[("id", "of")])
+}
+
+/// The scans of a line.
+fn line_scans() -> Field {
+    field(Scans::TABLE, &[("number", "of")])
+}
+
 /// A scan.
 pub(super) struct Scan {
     pub(super) id: Option<i64>,
@@ -106,8 +116,8 @@ pub(super) struct ScannedLine {
 }
 
 /// Writes the key of a row of one column.
-fn write_id<'k>(id: &'k Option<i64>, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
-    key.scalar(id.as_ref().ok_or(KeyError::Missing)?);
+fn write_id<'k>(id: Option<&'k i64>, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
+    key.scalar(id.ok_or(KeyError::Missing)?);
 
     Ok(())
 }
@@ -122,7 +132,7 @@ fn write_number<'k>(number: &'k i32, key: &mut KeyWriter<'k>) -> Result<(), KeyE
 
 impl KeyedModel<Scans> for Scan {
     fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
-        write_id(&self.id, key)
+        write_id(self.id.as_ref(), key)
     }
 }
 
@@ -142,16 +152,15 @@ impl NestedUpdate<Scans> for Scan {
 
 impl KeyedModel<Parcels> for Parcel {
     fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
-        write_id(&self.id, key)
+        write_id(self.id.as_ref(), key)
     }
 }
 
 impl NestedInsert<Parcels> for Parcel {
     fn insert_into(&self, graph: &mut Graph, links: &[Link]) -> Result<NodeId, ResultError> {
         let parcel = graph.insert::<Parcels>([("code", ValueRef::Text(self.code))], links);
-        let scans = field(Scans::TABLE, &[("id", "of")]);
 
-        insert_children::<Scans, _, _>(graph, parcel, &scans, &self.scans)?;
+        insert_children::<Scans, _, _>(graph, parcel, &parcel_scans(), &self.scans)?;
 
         Ok(parcel)
     }
@@ -161,9 +170,8 @@ impl NestedUpdate<Parcels> for Parcel {
     fn update_in(&self, graph: &mut Graph, links: &[Link]) -> Result<NodeId, ResultError> {
         let set = [("code", ValueRef::Text(self.code))];
         let parcel = graph.update::<Parcels>(|key| self.write_key(key), set, links)?;
-        let scans = field(Scans::TABLE, &[("id", "of")]);
 
-        save_children::<Scans, _, _>(graph, parcel, &scans, &self.scans)?;
+        save_children::<Scans, _, _>(graph, parcel, &parcel_scans(), &self.scans)?;
 
         Ok(parcel)
     }
@@ -179,9 +187,8 @@ impl NestedInsert<Lines> for ScannedLine {
     fn insert_into(&self, graph: &mut Graph, links: &[Link]) -> Result<NodeId, ResultError> {
         let values = [("number", ValueRef::I32(self.number))];
         let line = graph.insert::<Lines>(values, links);
-        let scans = field(Scans::TABLE, &[("number", "of")]);
 
-        insert_children::<Scans, _, _>(graph, line, &scans, &self.scans)?;
+        insert_children::<Scans, _, _>(graph, line, &line_scans(), &self.scans)?;
 
         Ok(line)
     }
@@ -191,12 +198,15 @@ impl NestedUpdate<Lines> for ScannedLine {
     fn update_in(&self, graph: &mut Graph, links: &[Link]) -> Result<NodeId, ResultError> {
         let set = [("sku", ValueRef::Text("pen"))];
         let line = graph.update::<Lines>(|key| self.write_key(key), set, links)?;
-        let scans = field(Scans::TABLE, &[("number", "of")]);
 
-        save_children::<Scans, _, _>(graph, line, &scans, &self.scans)?;
+        save_children::<Scans, _, _>(graph, line, &line_scans(), &self.scans)?;
 
         Ok(line)
     }
+}
+
+pub(super) fn scan(id: Option<i64>, place: &'static str) -> Scan {
+    Scan { id, place }
 }
 
 pub(super) fn parcel(id: Option<i64>, code: &'static str) -> Parcel {
@@ -234,7 +244,7 @@ pub(super) fn below(graph: &mut Graph, dialect: DialectId, outcomes: Vec<Outcome
 
 /// `statement` as SQL with its values in place.
 pub(super) fn short(statement: &Statement) -> String {
-    let filtered = |filter: &Option<ExprNode>| filter.as_ref().map_or_else(String::new, node);
+    let filtered = |filter: Option<&ExprNode>| filter.map_or_else(String::new, node);
 
     match statement {
         Statement::Insert(insert) => format!(
@@ -254,10 +264,14 @@ pub(super) fn short(statement: &Statement) -> String {
                 "{column} = {}",
                 node(value)
             )),
-            filtered(&update.filter),
+            filtered(update.filter.as_ref()),
         ),
         Statement::Delete(delete) => {
-            format!("DELETE {} WHERE {}", delete.table, filtered(&delete.filter))
+            format!(
+                "DELETE {} WHERE {}",
+                delete.table,
+                filtered(delete.filter.as_ref())
+            )
         }
         Statement::Select(select) => format!(
             "SELECT {} FROM {} WHERE {}",
@@ -266,7 +280,7 @@ pub(super) fn short(statement: &Statement) -> String {
                 FromClause::Table(table) => table.to_string(),
                 FromClause::Join { base, joins } => format!("{base} + {}", joins.len()),
             },
-            filtered(&select.filter),
+            filtered(select.filter.as_ref()),
         ),
         other => panic!("a graph runs no {other:?}"),
     }

@@ -1,7 +1,7 @@
 //! Children of a row: inserted, updated, or updated and else inserted.
 
 use super::nested::{
-    Parcel, Parcels, Scan, ScannedLine, below, line, lines, parcel, parcels, short, under_order,
+    Parcel, Parcels, ScannedLine, below, line, lines, parcel, parcels, scan, short, under_order,
 };
 use super::*;
 use crate::model::{insert_children, insert_new_children, save_children, update_children};
@@ -65,11 +65,10 @@ fn a_row_without_children_stays_one_statement_that_reads_nothing_back() {
 
 #[test]
 fn a_child_with_children_is_inserted_alone_and_before_them() {
-    let scan = |place| Scan { id: None, place };
     let children = [
         parcel(None, "a"),
         Parcel {
-            scans: vec![scan("dock"), scan("van")],
+            scans: vec![scan(None, "dock"), scan(None, "van")],
             ..parcel(None, "b")
         },
         parcel(None, "c"),
@@ -184,16 +183,7 @@ fn saved_children_are_updated_by_their_key_and_inserted_without_one() {
     let children = [
         parcel(None, "new"),
         Parcel {
-            scans: vec![
-                Scan {
-                    id: None,
-                    place: "van",
-                },
-                Scan {
-                    id: Some(9),
-                    place: "dock",
-                },
-            ],
+            scans: vec![scan(None, "van"), scan(Some(9), "dock")],
             ..parcel(Some(5), "old")
         },
     ];
@@ -264,16 +254,7 @@ fn a_child_with_a_supplied_key_is_inserted_when_no_row_matched() {
 #[test]
 fn the_rows_below_a_child_follow_what_became_of_it() {
     let children = || {
-        let scans = vec![
-            Scan {
-                id: Some(9),
-                place: "dock",
-            },
-            Scan {
-                id: None,
-                place: "van",
-            },
-        ];
+        let scans = vec![scan(Some(9), "dock"), scan(None, "van")];
 
         [ScannedLine { number: 1, scans }]
     };
