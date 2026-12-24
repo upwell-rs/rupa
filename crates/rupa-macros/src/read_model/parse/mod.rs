@@ -3,8 +3,9 @@
 mod field;
 mod join;
 mod loaded;
+mod write;
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::ToTokens;
 use syn::parse::ParseStream;
 use syn::{
@@ -18,6 +19,7 @@ use crate::query::{JoinKind, JoinOn, JoinSpec, OrderKey};
 
 use self::field::field_kind;
 use self::join::aliased;
+use self::write::{WriteOptions, id_attr};
 
 /// A parsed `#[derive(Model)]` struct.
 pub(super) struct ReadModel {
@@ -40,6 +42,9 @@ pub(super) struct ReadModel {
     /// `snapshot = false`: whether a query of the rows that loads their
     /// `#[loaded]` fields runs in one snapshot.
     pub(super) snapshot: Option<LitBool>,
+    /// `insert` and `update`: how the model writes its base.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for the write shapes"))]
+    pub(super) writes: WriteOptions,
     pub(super) fields: Vec<ModelField>,
 }
 
@@ -51,6 +56,10 @@ pub(super) struct ModelField {
     pub(super) kind: FieldKind,
     /// `#[group_by(..)]`: a column field that is a grouping key.
     pub(super) group: bool,
+    /// `#[id]`: a column field that is part of the key, with the span of
+    /// the attribute.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for the write shapes"))]
+    pub(super) id: Option<Span>,
 }
 
 /// Where a field's value comes from.
@@ -83,7 +92,7 @@ pub(super) enum FieldKind {
 /// A `#[loaded(via = .., filter = .., order_by = .., limit = ..)]` field.
 pub(super) struct Loaded {
     /// The attribute's path, for errors about the field.
-    pub(super) span: proc_macro2::Span,
+    pub(super) span: Span,
     /// `via = Child::relation`: the relation, when the child has several
     /// to the model's base.
     pub(super) via: Option<Path>,
@@ -106,7 +115,12 @@ impl ReadModel {
         let ms = model::support_path(&input)?;
         let generics = input.generics.clone();
         let params = model::type_params(&generics);
-        let (base, joins, snapshot) = model_attr(&input)?;
+        let ModelAttr {
+            base,
+            joins,
+            snapshot,
+            writes,
+        } = model_attr(&input)?;
         let handles = model::handles_ident(&input.ident, input.to_token_stream());
         let DeriveInput {
             ident, vis, data, ..
@@ -132,6 +146,8 @@ impl ReadModel {
 
                 aliased(&mut kind, &joins)?;
 
+                let id = id_attr(&f.attrs, &kind)?;
+
                 if matches!(kind, FieldKind::Aggregate { .. }) && model::mentions_param(&f.ty, &params)
                 {
                     return Err(syn::Error::new_spanned(
@@ -156,6 +172,7 @@ impl ReadModel {
                     ty: f.ty,
                     kind,
                     group,
+                    id,
                 })
             })
             .collect::<syn::Result<_>>()?;
@@ -176,6 +193,7 @@ impl ReadModel {
             base,
             joins,
             snapshot,
+            writes,
             fields,
         })
     }
@@ -206,11 +224,21 @@ fn type_params_only(generics: &Generics) -> syn::Result<()> {
     }
 }
 
-/// `#[model(entity = Base, inner_join = .., left_join = .., snapshot = ..)]`.
-fn model_attr(input: &DeriveInput) -> syn::Result<(Path, Vec<JoinSpec>, Option<LitBool>)> {
+/// What `#[model(..)]` says about the model as a whole.
+struct ModelAttr {
+    base: Path,
+    joins: Vec<JoinSpec>,
+    snapshot: Option<LitBool>,
+    writes: WriteOptions,
+}
+
+/// `#[model(entity = Base, inner_join = .., left_join = .., snapshot = ..,
+/// insert, insert(parent = column), update)]`.
+fn model_attr(input: &DeriveInput) -> syn::Result<ModelAttr> {
     let mut base = None;
     let mut joins = Vec::new();
     let mut snapshot = None;
+    let mut writes = WriteOptions::default();
     let attrs: Vec<&Attribute> = input
         .attrs
         .iter()
@@ -222,24 +250,29 @@ fn model_attr(input: &DeriveInput) -> syn::Result<(Path, Vec<JoinSpec>, Option<L
             while !input.is_empty() {
                 let key: Ident = input.parse()?;
 
-                input.parse::<Token![=]>()?;
-
-                match key.to_string().as_str() {
-                    "entity" if base.is_some() => {
-                        return Err(syn::Error::new(key.span(), "`entity` given twice"));
-                    }
-                    "entity" => base = Some(input.call(Path::parse_mod_style)?),
-                    "inner_join" => joins.push(JoinSpec::parse(input, JoinKind::Inner)?),
-                    "left_join" => joins.push(JoinSpec::parse(input, JoinKind::Left)?),
-                    "snapshot" if snapshot.is_some() => {
-                        return Err(syn::Error::new(key.span(), "`snapshot` given twice"));
-                    }
-                    "snapshot" => snapshot = Some(input.parse()?),
-                    _ => {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "unknown `model` option; expected `entity`, `inner_join`, `left_join` or `snapshot`",
-                        ));
+                if !writes.parse(&key, input)? {
+                    match key.to_string().as_str() {
+                        "entity" if base.is_some() => {
+                            return Err(syn::Error::new(key.span(), "`entity` given twice"));
+                        }
+                        "entity" => base = Some(value(input)?.call(Path::parse_mod_style)?),
+                        "inner_join" => {
+                            joins.push(JoinSpec::parse(value(input)?, JoinKind::Inner)?);
+                        }
+                        "left_join" => {
+                            joins.push(JoinSpec::parse(value(input)?, JoinKind::Left)?);
+                        }
+                        "snapshot" if snapshot.is_some() => {
+                            return Err(syn::Error::new(key.span(), "`snapshot` given twice"));
+                        }
+                        "snapshot" => snapshot = Some(value(input)?.parse()?),
+                        _ => {
+                            return Err(syn::Error::new(
+                                key.span(),
+                                "unknown `model` option; expected `entity`, `inner_join`, \
+                                 `left_join`, `snapshot`, `insert` or `update`",
+                            ));
+                        }
                     }
                 }
 
@@ -259,5 +292,17 @@ fn model_attr(input: &DeriveInput) -> syn::Result<(Path, Vec<JoinSpec>, Option<L
         )
     })?;
 
-    Ok((base, joins, snapshot))
+    Ok(ModelAttr {
+        base,
+        joins,
+        snapshot,
+        writes,
+    })
+}
+
+/// Reads the `=` before an option's value, giving the input at the value.
+fn value(input: ParseStream<'_>) -> syn::Result<ParseStream<'_>> {
+    input.parse::<Token![=]>()?;
+
+    Ok(input)
 }
