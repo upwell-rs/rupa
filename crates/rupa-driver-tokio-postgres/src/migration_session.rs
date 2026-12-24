@@ -11,6 +11,7 @@ use rupa_migrate::protocol::asynchronous::Io;
 use rupa_migrate::protocol::postgres::State;
 
 use crate::protocol::{params, values};
+use crate::statement::Report;
 use crate::{PgError, PgExecutor};
 
 rupa_migrate::__session!(async, postgres, PgExecutor);
@@ -111,6 +112,6 @@ impl PgExecutor {
 
         self.migration.user_statement(&rendered.sql)?;
 
-        self.dispatch(statement, expect).await
+        self.dispatch(statement, expect, Report::Unobserved).await
     }
 }

@@ -14,6 +14,7 @@ use rupa_core::DialectId;
 use rupa_core::asynchronous::{Portal, Snapshot};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::SqlText;
 use rupa_core::query::Expect;
 use rupa_core::row::AsyncRowCursor;
 use rupa_core::tx::Reading;
@@ -23,6 +24,7 @@ use tokio_postgres::Row;
 use crate::PgExecutor;
 use crate::cursor::lend;
 use crate::shared::{Param, PgError, PgRow};
+use crate::statement::info;
 
 type Rows<'c> = Pin<Box<dyn Stream<Item = Result<Row, PgError>> + Send + 'c>>;
 
@@ -146,7 +148,9 @@ impl AsyncRowCursor for PgCursor<'_> {
                 .and_then(|()| Ok(rupa_sql::render_cached(statement, &self.exec.dialect)?));
 
             match rendered {
-                Ok(rendered) => self.beside = Some(Box::pin(self.exec.beside(rendered, expect))),
+                Ok(rendered) => {
+                    self.beside = Some(Box::pin(self.exec.beside(statement, rendered, expect)))
+                }
                 Err(e) => return Poll::Ready(Some(Err(e))),
             }
         }
@@ -215,17 +219,22 @@ impl PgExecutor {
         self.ready().await?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
-        let params = rendered.params.iter().map(Param);
+        let info = info(&statement, SqlText::from(rendered.reported()));
 
-        match self.client.query_raw(&prepared, params).await {
-            Ok(rows) => Ok(rows.map_err(PgError::from)),
-            Err(e) => {
-                self.statements.evict(&rendered.sql);
+        self.observed(info, async {
+            let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
+            let params = rendered.params.iter().map(Param);
 
-                Err(e.into())
+            match self.client.query_raw(&prepared, params).await {
+                Ok(rows) => Ok(rows.map_err(PgError::from)),
+                Err(e) => {
+                    self.statements.evict(&rendered.sql);
+
+                    Err(e.into())
+                }
             }
-        }
+        })
+        .await
     }
 
     /// Rows fetched `size` at a time through a server-side cursor, which
@@ -241,25 +250,32 @@ impl PgExecutor {
         self.ready().await?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
-        let id = self.cursor_ids.next();
-        let declare = id.declare(&rendered.sql);
-        let params = rendered
-            .params
-            .iter()
-            .map(Param)
-            .zip(prepared.params().iter().cloned());
-        let declared = self
-            .client
-            .query_typed_raw(&declare, params)
-            .and_then(|rows| rows.try_for_each(|_| async { Ok(()) }))
-            .await;
+        let info = info(&statement, SqlText::from(rendered.reported()));
+        let id = self
+            .observed(info, async {
+                let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
+                let id = self.cursor_ids.next();
+                let declare = id.declare(&rendered.sql);
+                let params = rendered
+                    .params
+                    .iter()
+                    .map(Param)
+                    .zip(prepared.params().iter().cloned());
+                let declared = self
+                    .client
+                    .query_typed_raw(&declare, params)
+                    .and_then(|rows| rows.try_for_each(|_| async { Ok(()) }))
+                    .await;
 
-        if let Err(e) = declared {
-            self.statements.evict(&rendered.sql);
+                if let Err(e) = declared {
+                    self.statements.evict(&rendered.sql);
 
-            return Err(e.into());
-        }
+                    return Err(e.into());
+                }
+
+                Ok(id)
+            })
+            .await?;
 
         self.open_cursor.opened(id);
 

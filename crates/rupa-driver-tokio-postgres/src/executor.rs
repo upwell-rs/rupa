@@ -1,6 +1,7 @@
 //! The executor on one `tokio_postgres::Client`, and its transactions.
 
 use std::future::Future;
+use std::time::Duration;
 
 use futures_util::lock::Mutex;
 use postgres_types::ToSql;
@@ -8,6 +9,7 @@ use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
+use rupa_core::observe::Slow;
 use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Gate, PendingRollback, TxOptions, TxSlot};
@@ -15,6 +17,7 @@ use rupa_core::{DialectId, DynPortal, Postgres};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 
 use crate::shared::{Param, PgError, StatementCache};
+use crate::statement::Report;
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Dropped while open, it
 /// leaves the rollback to the executor (see the crate docs).
@@ -37,6 +40,7 @@ pub struct PgExecutor {
     pub(crate) cursor_ids: CursorIds,
     pub(crate) open_cursor: OpenCursor,
     pub(crate) statements: StatementCache,
+    pub(crate) slow: Slow,
     #[cfg(feature = "migrations")]
     pub(crate) migration: rupa_migrate::protocol::postgres::State,
 }
@@ -56,6 +60,7 @@ impl PgExecutor {
             cursor_ids: CursorIds::default(),
             open_cursor: OpenCursor::default(),
             statements: StatementCache::default(),
+            slow: Slow::default(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::postgres::State::default(),
         }
@@ -65,6 +70,16 @@ impl PgExecutor {
     /// query anew).
     pub fn with_statement_cache_size(self, capacity: usize) -> Self {
         self.statements.set_capacity(capacity);
+        self
+    }
+
+    /// Reports a statement that takes `threshold` or longer as slow. A pool
+    /// sets this from
+    /// [`PoolConfig::slow_statement`](rupa_core::config::PoolConfig::slow_statement).
+    /// It has effect only with a feature that reports statements
+    /// (`tracing`).
+    pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
+        self.slow = Slow::from(Some(threshold));
         self
     }
 
@@ -224,7 +239,7 @@ impl Executor for PgExecutor {
         #[cfg(feature = "migrations")]
         self.migration.outside_run()?;
 
-        self.dispatch(statement, expect).await
+        self.dispatch(statement, expect, Report::Observed).await
     }
 
     async fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, PgError> {
