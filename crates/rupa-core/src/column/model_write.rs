@@ -36,6 +36,16 @@ const fn column_of<'c>(columns: &'c [ColumnMeta], field: &str) -> Option<&'c Col
     None
 }
 
+/// Whether the database generates the column of the entity field `field`. One
+/// that `columns` lacks counts as generated: the derived code names its
+/// handle, which is the error to report.
+pub const fn is_generated(columns: &[ColumnMeta], field: &str) -> bool {
+    match column_of(columns, field) {
+        Some(column) => column.generated.is_some(),
+        None => true,
+    }
+}
+
 /// For each of `fields`, entity fields a model holds, whether `kind` writes
 /// its column. One that `columns` lacks counts as written, so it is never
 /// left out silently; the derived code names its handle, which then does not
@@ -138,19 +148,52 @@ impl<T: ScalarColumn> KeyField<T> for Option<T> {
     }
 }
 
-/// `value`, a model's `#[id]` field, as an insert writes it to `column`: a
-/// key that is `None` is `NULL`.
-pub fn key_value<'v, F: KeyField<T>, E, T, K>(
-    column: &Column<E, T, K>,
-    value: &'v F,
-) -> ValueRef<'v>
-where
-    T: 'v,
-{
-    match value.key() {
-        Some(key) => column.encode_ref(key),
-        None => ValueRef::Null(column.sql_type()),
+/// Compile-time check that a model's `#[id]` field of type `F` can be
+/// inserted as the entity's key field `Self` handles, where `GENERATED` is
+/// whether the database generates the column. Only then may the field be an
+/// `Option`: a `None` for any other key would be stored as `NULL`, which
+/// SQLite admits and no read can decode.
+#[diagnostic::on_unimplemented(
+    message = "a model with `insert` can't have a key field of type `{F}` here",
+    label = "expected the type of the entity's key field",
+    note = "the entity's key field is `{Self}`",
+    note = "an inserted key is an `Option` only where the entity marks it generated: the application supplies any other key, and its `None` would be stored as NULL"
+)]
+pub trait InsertsKey<F, const GENERATED: bool> {
+    /// `value`, encoded as the entity field stores it, borrowed from it
+    /// where the encoding allows.
+    fn write<'v>(&self, value: &'v F) -> ValueRef<'v>;
+}
+
+impl<E, T, K, const GENERATED: bool> InsertsKey<T, GENERATED> for Column<E, T, K> {
+    fn write<'v>(&self, value: &'v T) -> ValueRef<'v> {
+        self.encode_ref(value)
     }
+}
+
+/// A generated key, `None` for a row that is not stored yet. An insert leaves
+/// its column out, so the value is never sent.
+impl<E, T, K> InsertsKey<Option<T>, true> for Column<E, T, K> {
+    fn write<'v>(&self, value: &'v Option<T>) -> ValueRef<'v> {
+        match value {
+            Some(key) => self.encode_ref(key),
+            None => ValueRef::Null(self.sql_type()),
+        }
+    }
+}
+
+/// Fails to compile unless a model's `#[id]` field of type `F` can be
+/// inserted as `column`: what a model checks that is inserted under a parent
+/// and so has no insert shape to check it.
+pub const fn assert_insert_key<F, const GENERATED: bool, C: InsertsKey<F, GENERATED>>(_column: &C) {
+}
+
+/// `value`, a model's `#[id]` field, as an insert writes it to `column`.
+pub fn insert_key<'v, F, const GENERATED: bool, C: InsertsKey<F, GENERATED>>(
+    column: &C,
+    value: &'v F,
+) -> ValueRef<'v> {
+    column.write(value)
 }
 
 /// Writes `value`, a model's `#[id]` field, as the key part of `column`'s

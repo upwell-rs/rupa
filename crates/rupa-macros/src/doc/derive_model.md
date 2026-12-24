@@ -171,8 +171,10 @@ fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
   `update` needs them. It takes no `generated`, since the entity says
   which columns the database generates.
 - A column the entity marks generated is read but never written.
-- A key field may be an `Option`. `None` is inserted as NULL, and
-  `.one(&m)` with a `None` key returns `KeyError::Missing`.
+- A key field may be an `Option`, `None` for a row that is not stored
+  yet: `.one(&m)` then returns `KeyError::Missing`. With `insert`, only
+  a key the entity marks generated may be one. The application supplies
+  any other key, and `None` would be stored as NULL.
 - An update sets every column the model has, a `None` to NULL.
 - Joined, aggregate and `#[loaded]` fields are not written. A model
   with `#[group_by]` or aggregate fields can't have `insert` or `update`.

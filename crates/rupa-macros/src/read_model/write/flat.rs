@@ -29,8 +29,8 @@ impl ReadModel {
     pub(super) fn insertable(&self, fields: &[BaseField<'_>]) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let columns = self.written_columns(fields, WriteKind::Insert);
-        let values = self.written_values(fields);
-        let generics = self.written_bounds(fields);
+        let values = self.written_values(fields, WriteKind::Insert);
+        let generics = self.written_bounds(fields, WriteKind::Insert);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
         quote! {
@@ -55,8 +55,8 @@ impl ReadModel {
     pub(super) fn updatable(&self, fields: &[BaseField<'_>], span: Span) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let columns = self.written_columns(fields, WriteKind::Update);
-        let values = self.written_values(fields);
-        let generics = self.written_bounds(fields);
+        let values = self.written_values(fields, WriteKind::Update);
+        let generics = self.written_bounds(fields, WriteKind::Update);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
         let key = quote_spanned!(span=> type Key = #ms::Keyed<<#base as #ms::Entity>::Id>;);
         let parts = fields.iter().filter(|f| f.field.id.is_some()).map(|f| {
@@ -110,19 +110,25 @@ impl ReadModel {
     }
 
     /// An iterator over the values of the written ones of `fields`, encoded
-    /// as the base stores them and borrowed from `self`.
-    fn written_values(&self, fields: &[BaseField<'_>]) -> TokenStream {
+    /// as the base stores them and borrowed from `self`. An update writes no
+    /// key, so it has no value for one.
+    fn written_values(&self, fields: &[BaseField<'_>], kind: WriteKind) -> TokenStream {
         let (ms, base) = (&self.ms, &self.base);
         let count = fields.len();
         let values = fields.iter().enumerate().map(|(n, f)| {
             let (fi, ty) = (&f.field.ident, &f.field.ty);
             let handle = self.typed_handle(&quote!(#base), f.column, ty);
             let value = quote!(&self.#fi);
-            let value = match f.field.id {
-                Some(_) => {
-                    quote_spanned!(ty.span()=> #ms::key_value::<#ty, _, _, _>(&#handle, #value))
+            let value = match (f.field.id, kind) {
+                (Some(_), WriteKind::Update) => return quote!(#ms::Option::None),
+                (Some(_), WriteKind::Insert) => {
+                    let generated = self.generated(f);
+
+                    quote_spanned! {ty.span()=>
+                        #ms::insert_key::<#ty, { #generated }, _>(&#handle, #value)
+                    }
                 }
-                None => encoded(ms, &handle, ty.span(), ty, value),
+                (None, _) => encoded(ms, &handle, ty.span(), ty, value),
             };
 
             quote!(__RUPA_WRITTEN[#n].then(|| #value))
@@ -133,8 +139,9 @@ impl ReadModel {
 
     /// The struct's generics, each written field whose type mentions a type
     /// parameter bounded to match its column: as a write shape's field is,
-    /// or, for an `#[id]` field, to be the key's type or an `Option` of it.
-    fn written_bounds(&self, fields: &[BaseField<'_>]) -> syn::Generics {
+    /// or, for an `#[id]` field, to be the key's type or an `Option` of it,
+    /// which an insert takes for a generated key only.
+    fn written_bounds(&self, fields: &[BaseField<'_>], kind: WriteKind) -> syn::Generics {
         let (ms, base) = (&self.ms, &self.base);
         let (keys, values): (Vec<_>, Vec<_>) = fields.iter().partition(|f| f.field.id.is_some());
         let values = values.into_iter().map(|f| BoundField {
@@ -150,7 +157,15 @@ impl ReadModel {
         {
             let ty = &f.field.ty;
             let projection = field_column(ms, &quote!(#base), f.column);
-            let bound = bound_at(ty.span(), quote!(#ty: #ms::KeyField<#projection::Value>));
+            let bound = match kind {
+                WriteKind::Insert => {
+                    let generated = self.generated(f);
+
+                    quote!(#projection::Column: #ms::InsertsKey<#ty, { #generated }>)
+                }
+                WriteKind::Update => quote!(#ty: #ms::KeyField<#projection::Value>),
+            };
+            let bound = bound_at(ty.span(), bound);
 
             generics.make_where_clause().predicates.push(bound);
         }

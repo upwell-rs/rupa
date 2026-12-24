@@ -1,6 +1,7 @@
 //! The fields of a model that hold a column of its base.
 
-use quote::ToTokens;
+use proc_macro2::TokenStream;
+use quote::{ToTokens, quote};
 use syn::{Ident, LitInt};
 
 use crate::model::field_name;
@@ -21,6 +22,14 @@ impl BaseField<'_> {
 }
 
 impl ReadModel {
+    /// The constant expression of whether the database generates the column
+    /// of `field`.
+    pub(super) fn generated(&self, field: &BaseField<'_>) -> TokenStream {
+        let (ms, base, name) = (&self.ms, &self.base, field.name());
+
+        quote!(#ms::is_generated(<#base as #ms::Relation>::COLUMNS, #name))
+    }
+
     /// The column of the base that `kind` reads. `#[from(Base::column)]`
     /// names one too, with the base spelled as in `entity = Base`; another
     /// spelling is left to [`foreign_check`](Self::foreign_check).
