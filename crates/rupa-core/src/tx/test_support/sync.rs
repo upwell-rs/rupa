@@ -2,17 +2,20 @@
 //! transaction-control statements.
 
 use std::mem;
+use std::num::NonZeroUsize;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::Fake;
+use super::{Fake, OneRow, probe};
+use crate::connection::DynPortal;
 use crate::dialect::{DialectId, Postgres};
 use crate::exec::{Engine, Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::observe::{self, Slow, SqlText, StatementInfo};
 use crate::query::Expect;
-use crate::sync::{Executor, Transactional, Tx, TxConnection};
+use crate::row::{Row, RowCursor};
+use crate::sync::{Executor, Portal, Transactional, Tx, TxConnection};
 use crate::tx::{TxOptions, TxSlot};
 
 /// What the connection was sent, or owes.
@@ -71,6 +74,46 @@ impl Executor for Conn {
 
             Ok(Outcome::Affected(1))
         })
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
+        Some(self)
+    }
+}
+
+impl Portal for Conn {
+    type Cursor<'c> = OneRow<'c, Conn>;
+
+    /// Sends `statement` at once, as sync drivers do.
+    fn cursor<'c>(
+        &'c self,
+        statement: Statement,
+        expect: Expect,
+        _batch: Option<NonZeroUsize>,
+    ) -> Result<OneRow<'c, Conn>, Fake> {
+        self.execute(&statement, expect)?;
+
+        Ok(OneRow::new(self))
+    }
+}
+
+impl RowCursor for OneRow<'_, Conn> {
+    type Error = Fake;
+
+    fn next_row(&mut self) -> Option<Result<&dyn Row, Fake>> {
+        if let Err(e) = self.conn.execute(&probe(), Expect::Many) {
+            return Some(Err(e));
+        }
+
+        self.next().map(Ok)
+    }
+
+    fn run_beside(
+        &mut self,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Option<Result<Outcome, Fake>> {
+        Some(self.conn.execute(statement, expect))
     }
 }
 

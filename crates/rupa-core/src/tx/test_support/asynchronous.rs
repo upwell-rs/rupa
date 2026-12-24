@@ -2,19 +2,22 @@
 //! flight, and polling without a runtime.
 
 use std::future::{self, Future};
+use std::num::NonZeroUsize;
 use std::pin::{Pin, pin};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll, Waker, ready};
 
-use super::Fake;
-use crate::asynchronous::{Executor, Transactional, Tx, TxConnection};
+use super::{Fake, OneRow, probe};
+use crate::asynchronous::{Executor, Portal, Transactional, Tx, TxConnection};
+use crate::connection::DynPortal;
 use crate::dialect::{DialectId, Postgres};
 use crate::exec::{Awaited, Engine, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::{LockKey, LockState};
 use crate::observe::{self, Slow, SqlText, StatementInfo};
 use crate::query::Expect;
+use crate::row::{AsyncRowCursor, Row};
 use crate::tx::{PendingRollback, TxOptions, TxSlot};
 
 /// A connection that records each statement it sends and, while `held`,
@@ -124,6 +127,53 @@ impl Executor for HeldConn {
             .map_err(Fake::from);
 
         observe::awaited(info, Slow::default(), future::ready(outcome))
+    }
+
+    fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
+        Some(self)
+    }
+}
+
+impl Portal for HeldConn {
+    type Cursor<'c> = OneRow<'c, HeldConn>;
+
+    /// Sends nothing: the first poll does.
+    fn cursor<'c>(
+        &'c self,
+        _statement: Statement,
+        _expect: Expect,
+        _batch: Option<NonZeroUsize>,
+    ) -> Result<OneRow<'c, HeldConn>, Fake> {
+        Ok(OneRow::new(self))
+    }
+}
+
+impl AsyncRowCursor for OneRow<'_, HeldConn> {
+    type Error = Fake;
+
+    fn poll_next_row(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<&dyn Row, Fake>>> {
+        if let Err(e) = ready!(pin!(self.conn.execute(&probe(), Expect::Many)).poll(cx)) {
+            return Poll::Ready(Some(Err(e)));
+        }
+
+        Poll::Ready(self.next().map(Ok))
+    }
+
+    fn poll_beside(
+        &mut self,
+        cx: &mut Context<'_>,
+        statement: &Statement,
+        expect: Expect,
+    ) -> Poll<Option<Result<Outcome, Fake>>> {
+        pin!(self.conn.execute(statement, expect))
+            .poll(cx)
+            .map(Some)
+    }
+
+    fn poll_end(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Fake>> {
+        pin!(self.conn.execute(&probe(), Expect::Affected))
+            .poll(cx)
+            .map_ok(drop)
     }
 }
 

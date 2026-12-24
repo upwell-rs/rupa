@@ -15,7 +15,7 @@ use rupa_core::ir::Statement;
 use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
-use rupa_core::sync::{Portal, begin_snapshot};
+use rupa_core::sync::{Portal, begin_snapshot, within_snapshot};
 use rupa_core::tx::Reading;
 use rupa_driver_tokio_postgres::cursor::lend;
 use rupa_driver_tokio_postgres::shared::{Param, PgRow};
@@ -63,7 +63,7 @@ pub struct PgCursor<'c> {
     rows: Rows<'c>,
     current: Option<PgRow>,
     _reading: Reading<'c>,
-    _snapshot: Option<PgTx<'c>>,
+    snapshot: Option<PgTx<'c>>,
 }
 
 /// How a [`PgCursor`] reads its rows.
@@ -160,19 +160,20 @@ impl RowCursor for PgCursor<'_> {
     ) -> Option<Result<Outcome, PgError>> {
         let exec = self.exec;
 
-        Some(
-            self.client()
-                .and_then(|client| exec.beside(client, statement, expect)),
-        )
+        Some(within_snapshot(self.snapshot.as_ref(), || {
+            self.rows
+                .client()
+                .and_then(|client| exec.beside(client, statement, expect))
+        }))
     }
 }
 
-impl PgCursor<'_> {
+impl Rows<'_> {
     /// The client, free for another statement: a server-side cursor's
     /// between two `FETCH`es, a result read from the wire's once the rest
     /// of it is read. A failed read leaves no rows.
     fn client(&mut self) -> Result<&mut Client, PgError> {
-        self.rows = match mem::replace(&mut self.rows, Rows::Spent) {
+        *self = match mem::replace(self, Rows::Spent) {
             Rows::Lazy(mut lazy) => {
                 let read = lazy.with_dependent_mut(|_, rows| rows.collect::<Vec<_>>());
                 let client = lazy.into_owner().into_inner();
@@ -185,7 +186,7 @@ impl PgCursor<'_> {
             rows => rows,
         };
 
-        match &mut self.rows {
+        match self {
             Rows::Declared(declared) => Ok(&mut declared.client),
             Rows::Buffered(buffered) => Ok(&mut buffered.client),
             Rows::Lazy(_) | Rows::Spent => Err(TxError::Busy.into()),
@@ -305,7 +306,7 @@ impl Portal for PgExecutor {
                 rows,
                 current: None,
                 _reading: reading,
-                _snapshot: None,
+                snapshot: None,
             }),
             Err(e) => {
                 self.statements.evict(&rendered.sql);
@@ -322,11 +323,8 @@ impl Portal for PgExecutor {
         batch: Option<NonZeroUsize>,
     ) -> Result<PgCursor<'c>, PgError> {
         let snapshot = begin_snapshot(self)?;
-        let cursor = self.cursor(statement, expect, batch)?;
+        let cursor = within_snapshot(snapshot.as_ref(), || self.cursor(statement, expect, batch))?;
 
-        Ok(PgCursor {
-            _snapshot: snapshot,
-            ..cursor
-        })
+        Ok(PgCursor { snapshot, ..cursor })
     }
 }

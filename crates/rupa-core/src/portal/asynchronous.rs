@@ -1,16 +1,16 @@
 //! Streaming on an async executor: [`Portal`], and its forwarding through
-//! [`Tx`], [`SecureTx`] and [`Pooled`].
+//! [`SecureTx`] and [`Pooled`]; a transaction's is in [`tx`](super::tx).
 
 use std::num::NonZeroUsize;
 use std::ops::Deref;
 
 use super::{Parts, parts};
-use crate::asynchronous::{Executor, Tx, TxConnection};
+use crate::asynchronous::{Executor, TxConnection};
 use crate::dialect::Dialect;
 use crate::exec::{Awaited, Streams};
 use crate::fetch::{DecodeStream, Fetch, Stream};
-use crate::ir::Statement;
-use crate::ir::TxStatement;
+use crate::ir::{Statement, TxStatement};
+use crate::observe::TransactionGuard;
 use crate::pool::Pooled;
 use crate::query::{Expect, Query};
 use crate::row::AsyncRowCursor;
@@ -73,7 +73,8 @@ pub trait Portal: Executor {
     /// transaction, the cursor claims the connection's transaction slot
     /// here ([`Snapshot::claim`]), sends the snapshot's `BEGIN` before its
     /// statement on the first poll, and its `COMMIT` when the stream ends
-    /// it ([`AsyncRowCursor::poll_end`]).
+    /// it ([`AsyncRowCursor::poll_end`]). What it polls after the `BEGIN`
+    /// it polls [`within_snapshot`].
     ///
     /// The default opens no snapshot: right for a transaction.
     fn snapshot_cursor<'c>(
@@ -121,6 +122,8 @@ impl<P: Portal + ?Sized> Open for P {}
 pub struct Snapshot<'c, C: TxConnection + ?Sized> {
     conn: &'c C,
     stage: Stage,
+    /// Reports the snapshot's transaction once it is open.
+    guard: TransactionGuard,
 }
 
 /// Where a [`Snapshot`] is.
@@ -146,6 +149,7 @@ impl<'c, C: TxConnection + ?Sized> Snapshot<'c, C> {
         Ok(Some(Self {
             conn,
             stage: Stage::Claimed,
+            guard: TransactionGuard::none(),
         }))
     }
 
@@ -173,7 +177,19 @@ impl<'c, C: TxConnection + ?Sized> Snapshot<'c, C> {
     /// Records whether the `BEGIN` or `COMMIT` last sent succeeded: a
     /// failed `BEGIN` opened nothing, a failed `COMMIT` leaves the
     /// snapshot to roll back.
+    ///
+    /// The snapshot is reported as a transaction from here on when its
+    /// `BEGIN` succeeded, and as committed when its `COMMIT` did; dropped
+    /// before that, it is reported as dropped.
     pub fn answered(&mut self, ok: bool) {
+        match (self.stage, ok) {
+            (Stage::Beginning, true) => {
+                self.guard = TransactionGuard::open(self.conn.dialect().id(), 0);
+            }
+            (Stage::Committing, true) => self.guard.committed(),
+            _ => {}
+        }
+
         self.stage = match (self.stage, ok) {
             (Stage::Beginning, true) | (Stage::Committing, false) => Stage::Open,
             (Stage::Beginning, false) => Stage::Claimed,
@@ -186,6 +202,17 @@ impl<'c, C: TxConnection + ?Sized> Snapshot<'c, C> {
     pub fn is_open(&self) -> bool {
         self.stage == Stage::Open
     }
+}
+
+/// Runs `run`, whose statements belong to the cursor's `snapshot`, if it
+/// owns one and its `BEGIN` succeeded: how a driver polls the cursor's rows
+/// and the statements beside them, so that they are reported inside the
+/// snapshot's transaction.
+pub fn within_snapshot<C: TxConnection + ?Sized, T>(
+    snapshot: Option<&Snapshot<'_, C>>,
+    run: impl FnOnce() -> T,
+) -> T {
+    TransactionGuard::within_any(snapshot.map(|snapshot| &snapshot.guard), run)
 }
 
 impl<C: TxConnection + ?Sized> Drop for Snapshot<'_, C> {
@@ -232,26 +259,6 @@ where
                 .and_then(|parts| engine.open(parts)),
             plan,
         )
-    }
-}
-
-/// A transaction streams on its connection, inside the transaction.
-impl<C> Portal for Tx<C>
-where
-    C: Deref<Target: TxConnection + Portal> + Send + Sync,
-{
-    type Cursor<'c>
-        = <C::Target as Portal>::Cursor<'c>
-    where
-        Self: 'c;
-
-    fn cursor<'c>(
-        &'c self,
-        statement: Statement,
-        expect: Expect,
-        batch: Option<NonZeroUsize>,
-    ) -> Result<Self::Cursor<'c>, Self::Error> {
-        self.connection().cursor(statement, expect, batch)
     }
 }
 
@@ -305,3 +312,6 @@ impl<G: Deref<Target: Portal> + Send + Sync> Portal for Pooled<G> {
         (**self).snapshot_cursor(statement, expect, batch)
     }
 }
+
+#[cfg(test)]
+mod tests;

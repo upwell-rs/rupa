@@ -2,4 +2,5 @@
 
 mod capture;
 mod observations;
+mod streams;
 mod transactions;

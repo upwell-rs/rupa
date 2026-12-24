@@ -9,7 +9,7 @@ use rupa_core::ir::Statement;
 use rupa_core::observe::SqlText;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
-use rupa_core::sync::{Portal, begin_snapshot};
+use rupa_core::sync::{Portal, begin_snapshot, within_snapshot};
 use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use rusqlite::fallible_streaming_iterator::FallibleStreamingIterator;
@@ -76,7 +76,7 @@ pub struct SqliteCursor<'c> {
     exec: &'c SqliteExecutor,
     held: Held<'c>,
     _reading: Reading<'c>,
-    _snapshot: Option<SqliteTx<'c>>,
+    snapshot: Option<SqliteTx<'c>>,
 }
 
 impl RowCursor for SqliteCursor<'_> {
@@ -107,8 +107,10 @@ impl RowCursor for SqliteCursor<'_> {
                 self.held.with_dependent(|_, running| {
                     let sql = SqlText::from(rendered.reported());
 
-                    self.exec.observed(statement, sql, || {
-                        run_rendered(running.conn, &rendered, expect)
+                    within_snapshot(self.snapshot.as_ref(), || {
+                        self.exec.observed(statement, sql, || {
+                            run_rendered(running.conn, &rendered, expect)
+                        })
                     })
                 })
             });
@@ -191,7 +193,7 @@ impl Portal for SqliteExecutor {
             exec: self,
             held,
             _reading: reading,
-            _snapshot: None,
+            snapshot: None,
         })
     }
 
@@ -202,11 +204,8 @@ impl Portal for SqliteExecutor {
         batch: Option<NonZeroUsize>,
     ) -> Result<SqliteCursor<'c>, SqliteError> {
         let snapshot = begin_snapshot(self)?;
-        let cursor = self.cursor(statement, expect, batch)?;
+        let cursor = within_snapshot(snapshot.as_ref(), || self.cursor(statement, expect, batch))?;
 
-        Ok(SqliteCursor {
-            _snapshot: snapshot,
-            ..cursor
-        })
+        Ok(SqliteCursor { snapshot, ..cursor })
     }
 }

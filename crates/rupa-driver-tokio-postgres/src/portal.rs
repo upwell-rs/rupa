@@ -11,7 +11,7 @@ use std::vec;
 use futures_util::stream::{self, Stream};
 use futures_util::{TryFutureExt, TryStreamExt};
 use rupa_core::DialectId;
-use rupa_core::asynchronous::{Portal, Snapshot};
+use rupa_core::asynchronous::{Portal, Snapshot, within_snapshot};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::observe::SqlText;
@@ -95,7 +95,8 @@ impl PgCursor<'_> {
         let Some(control) = &mut self.control else {
             return Poll::Ready(Ok(()));
         };
-        let answer = ready!(control.as_mut().poll(cx));
+        let polled = within_snapshot(Some(&*snapshot), || control.as_mut().poll(cx));
+        let answer = ready!(polled);
 
         self.control = None;
         snapshot.answered(answer.is_ok());
@@ -107,7 +108,9 @@ impl PgCursor<'_> {
     /// is free for another statement.
     fn poll_read_rest(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), PgError>> {
         while self.lazy && self.buffered.is_none() {
-            match ready!(self.rows.as_mut().poll_next(cx)) {
+            let next = within_snapshot(self.snapshot.as_ref(), || self.rows.as_mut().poll_next(cx));
+
+            match ready!(next) {
                 Some(Ok(row)) => self.read.push(row),
                 Some(Err(e)) => return Poll::Ready(Err(e)),
                 None => self.buffered = Some(mem::take(&mut self.read).into_iter()),
@@ -131,7 +134,9 @@ impl AsyncRowCursor for PgCursor<'_> {
 
         let next = match &mut self.buffered {
             Some(rows) => rows.next().map(Ok),
-            None => ready!(self.rows.as_mut().poll_next(cx)),
+            None => ready!(within_snapshot(self.snapshot.as_ref(), || {
+                self.rows.as_mut().poll_next(cx)
+            })),
         };
 
         Poll::Ready(lend(&mut self.current, next))
@@ -158,7 +163,9 @@ impl AsyncRowCursor for PgCursor<'_> {
         let Some(beside) = &mut self.beside else {
             return Poll::Ready(None);
         };
-        let answer = ready!(beside.as_mut().poll(cx));
+        let answer = ready!(within_snapshot(self.snapshot.as_ref(), || {
+            beside.as_mut().poll(cx)
+        }));
 
         self.beside = None;
 

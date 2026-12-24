@@ -29,6 +29,20 @@ impl TransactionGuard {
         self.0.within(run)
     }
 
+    /// Runs `run` [`within`](Self::within) `guard`, if there is one.
+    pub(crate) fn within_any<T>(guard: Option<&Self>, run: impl FnOnce() -> T) -> T {
+        match guard.and_then(|guard| guard.0.0.get()) {
+            Some(open) => open.running.within(run),
+            None => run(),
+        }
+    }
+
+    /// Whether the transaction is reported to anything: always `false` in a
+    /// build without a feature that listens.
+    pub(crate) fn listens(&self) -> bool {
+        self.0.0.get().is_some()
+    }
+
     /// Reports that the transaction was committed or the savepoint released.
     pub fn committed(&mut self) {
         self.0.finish(TransactionEnd::Committed);

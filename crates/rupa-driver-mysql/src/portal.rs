@@ -14,7 +14,7 @@ use rupa_core::ir::Statement;
 use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
-use rupa_core::sync::{Portal, begin_snapshot};
+use rupa_core::sync::{Portal, begin_snapshot, within_snapshot};
 use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use self_cell::{MutBorrow, self_cell};
@@ -96,7 +96,7 @@ pub struct MySqlCursor<'c> {
     rows: Rows<'c>,
     current: Option<Lent>,
     _reading: Reading<'c>,
-    _snapshot: Option<MySqlTx<'c>>,
+    snapshot: Option<MySqlTx<'c>>,
 }
 
 /// How a [`MySqlCursor`] reads its rows.
@@ -155,18 +155,19 @@ impl RowCursor for MySqlCursor<'_> {
     ) -> Option<Result<Outcome, MySqlError>> {
         let exec = self.exec;
 
-        Some(
-            self.conn()
-                .and_then(|conn| exec.run_on(conn, statement, expect, Report::Observed)),
-        )
+        Some(within_snapshot(self.snapshot.as_ref(), || {
+            self.rows
+                .conn()
+                .and_then(|conn| exec.run_on(conn, statement, expect, Report::Observed))
+        }))
     }
 }
 
-impl MySqlCursor<'_> {
+impl Rows<'_> {
     /// The connection, free for another statement once the rest of the
     /// result is read. A failed read leaves no rows.
     fn conn(&mut self) -> Result<&mut Conn, MySqlError> {
-        self.rows = match mem::replace(&mut self.rows, Rows::Spent) {
+        *self = match mem::replace(self, Rows::Spent) {
             Rows::Lazy(mut lazy) => {
                 let read = lazy.with_dependent_mut(|_, rows| rows.collect::<Result<Vec<_>, _>>());
                 let mut conn = lazy.into_owner().into_inner();
@@ -183,7 +184,7 @@ impl MySqlCursor<'_> {
             rows => rows,
         };
 
-        match &mut self.rows {
+        match self {
             Rows::Buffered(buffered) => Ok(&mut buffered.conn.conn),
             Rows::Lazy(_) | Rows::Spent => Err(TxError::Busy.into()),
         }
@@ -233,7 +234,7 @@ impl Portal for MySqlExecutor {
             rows: Rows::Lazy(rows),
             current: None,
             _reading: reading,
-            _snapshot: None,
+            snapshot: None,
         })
     }
 
@@ -244,11 +245,8 @@ impl Portal for MySqlExecutor {
         batch: Option<NonZeroUsize>,
     ) -> Result<MySqlCursor<'c>, MySqlError> {
         let snapshot = begin_snapshot(self)?;
-        let cursor = self.cursor(statement, expect, batch)?;
+        let cursor = within_snapshot(snapshot.as_ref(), || self.cursor(statement, expect, batch))?;
 
-        Ok(MySqlCursor {
-            _snapshot: snapshot,
-            ..cursor
-        })
+        Ok(MySqlCursor { snapshot, ..cursor })
     }
 }

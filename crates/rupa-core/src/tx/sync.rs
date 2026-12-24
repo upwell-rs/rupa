@@ -10,6 +10,7 @@ use crate::exec::{Engine, Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::observe::TransactionGuard;
+use crate::portal::tx::Guarded;
 use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 use crate::sync::Executor;
@@ -131,13 +132,12 @@ pub struct Tx<C>
 where
     C: Deref<Target: TxConnection>,
 {
-    conn: C,
+    /// The connection, and the guard its statements run in.
+    on: Guarded<C>,
     depth: u32,
     /// Set only once `COMMIT`/`ROLLBACK` succeeded, so a failed finish still
     /// leaves the rollback to `Drop`.
     done: bool,
-    /// Reports the transaction; statements run inside it.
-    guard: TransactionGuard,
 }
 
 type TxErr<C> = <TxConn<C> as Executor>::Error;
@@ -161,10 +161,9 @@ where
         let guard = TransactionGuard::open(conn.dialect().id(), depth);
 
         Ok(Self {
-            conn,
+            on: Guarded { conn, guard },
             depth,
             done: false,
-            guard,
         })
     }
 
@@ -176,13 +175,18 @@ where
     /// The connection the transaction runs on. Statements sent through the
     /// driver's own API bypass the transaction guard; use with care.
     pub fn connection(&self) -> &TxConn<C> {
-        &self.conn
+        &self.on.conn
+    }
+
+    /// The connection with the guard its statements run in.
+    pub(crate) fn guarded(&self) -> &Guarded<C> {
+        &self.on
     }
 
     fn finish(&mut self, finish: Finish) -> Result<(), TxErr<C>> {
         let statement = finish_statement(finish, self.depth);
 
-        self.guard.within(|| self.conn.control(statement))?;
+        self.on.guard.within(|| self.on.conn.control(statement))?;
         self.done = true;
 
         Ok(())
@@ -195,10 +199,10 @@ where
 {
     fn drop(&mut self) {
         if !self.done && self.finish(Finish::Rollback).is_err() {
-            self.conn.defer_rollback(self.depth);
+            self.on.conn.defer_rollback(self.depth);
         }
 
-        self.conn.slot().release(self.depth);
+        self.on.conn.slot().release(self.depth);
     }
 }
 
@@ -211,46 +215,50 @@ where
 
 impl<C> Executor for Tx<C>
 where
-    C: Deref<Target: TxConnection>,
+    C: Deref<Target: TxConnection> + Sync,
 {
     type Dialect = <TxConn<C> as Executor>::Dialect;
     type Error = TxErr<C>;
 
     fn dialect(&self) -> &Self::Dialect {
-        self.conn.dialect()
+        self.on.conn.dialect()
     }
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
-        self.guard.within(|| self.conn.execute(statement, expect))
+        self.on
+            .guard
+            .within(|| self.on.conn.execute(statement, expect))
     }
 
     fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, Self::Error> {
-        self.guard.within(|| self.conn.execute_bound(bound, expect))
+        self.on
+            .guard
+            .within(|| self.on.conn.execute_bound(bound, expect))
     }
 
     fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {
-        self.guard.within(|| self.conn.run(query))
+        self.on.guard.within(|| self.on.conn.run(query))
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
-        self.conn.portal()
+        self.on.sync_portal()
     }
 }
 
 impl<C> Transaction for Tx<C>
 where
-    C: Deref<Target: TxConnection>,
+    C: Deref<Target: TxConnection> + Sync,
 {
     fn commit(mut self) -> Result<(), Self::Error> {
         self.finish(Finish::Commit)?;
-        self.guard.committed();
+        self.on.guard.committed();
 
         Ok(())
     }
 
     fn rollback(mut self) -> Result<(), Self::Error> {
         self.finish(Finish::Rollback)?;
-        self.guard.rolled_back();
+        self.on.guard.rolled_back();
 
         Ok(())
     }
@@ -258,7 +266,7 @@ where
 
 impl<C> Transactional for Tx<C>
 where
-    C: Deref<Target: TxConnection + Sync> + Send,
+    C: Deref<Target: TxConnection + Sync> + Send + Sync,
 {
     type Tx<'s>
         = Tx<&'s TxConn<C>>
@@ -266,8 +274,9 @@ where
         Self: 's;
 
     fn begin_with(&self, options: TxOptions) -> Result<Self::Tx<'_>, Self::Error> {
-        self.guard
-            .within(|| Tx::open(&*self.conn, self.depth + 1, options))
+        self.on
+            .guard
+            .within(|| Tx::open(&*self.on.conn, self.depth + 1, options))
     }
 }
 

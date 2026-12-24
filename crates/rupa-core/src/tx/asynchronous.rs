@@ -13,6 +13,7 @@ use crate::exec::{Awaited, Engine, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
 use crate::observe::TransactionGuard;
+use crate::portal::tx::Guarded;
 use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 
@@ -156,13 +157,12 @@ pub struct Tx<C>
 where
     C: Deref<Target: TxConnection>,
 {
-    conn: C,
+    /// The connection, and the guard its statements run in.
+    on: Guarded<C>,
     depth: u32,
     /// Set only once `COMMIT`/`ROLLBACK` succeeded, so a cancelled or failed
     /// finish still leaves the rollback to `Drop`.
     done: bool,
-    /// Reports the transaction; statements run inside it.
-    guard: TransactionGuard,
 }
 
 type AsyncErr<C> = <TxConn<C> as Executor>::Error;
@@ -186,10 +186,9 @@ where
         let guard = TransactionGuard::open(conn.dialect().id(), depth);
 
         Ok(Self {
-            conn,
+            on: Guarded { conn, guard },
             depth,
             done: false,
-            guard,
         })
     }
 
@@ -201,18 +200,26 @@ where
     /// The connection the transaction runs on. Statements sent through the
     /// driver's own API bypass the transaction guard; use with care.
     pub fn connection(&self) -> &TxConn<C> {
-        &self.conn
+        &self.on.conn
+    }
+
+    /// The connection with the guard its statements run in.
+    pub(crate) fn guarded(&self) -> &Guarded<C> {
+        &self.on
     }
 
     async fn finish(mut self, finish: Finish) -> Result<(), AsyncErr<C>> {
         let statement = finish_statement(finish, self.depth);
 
-        self.guard.awaited(control(&*self.conn, statement)).await?;
+        self.on
+            .guard
+            .awaited(control(&*self.on.conn, statement))
+            .await?;
         self.done = true;
 
         match finish {
-            Finish::Commit => self.guard.committed(),
-            Finish::Rollback => self.guard.rolled_back(),
+            Finish::Commit => self.on.guard.committed(),
+            Finish::Rollback => self.on.guard.rolled_back(),
         }
 
         Ok(())
@@ -271,10 +278,10 @@ where
 {
     fn drop(&mut self) {
         if !self.done {
-            self.conn.defer_rollback(self.depth);
+            self.on.conn.defer_rollback(self.depth);
         }
 
-        self.conn.slot().release(self.depth);
+        self.on.conn.slot().release(self.depth);
     }
 }
 
@@ -293,7 +300,7 @@ where
     type Error = AsyncErr<C>;
 
     fn dialect(&self) -> &Self::Dialect {
-        self.conn.dialect()
+        self.on.conn.dialect()
     }
 
     fn execute(
@@ -301,7 +308,9 @@ where
         statement: &Statement,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
-        self.guard.awaited(self.conn.execute(statement, expect))
+        self.on
+            .guard
+            .awaited(self.on.conn.execute(statement, expect))
     }
 
     fn execute_bound(
@@ -309,18 +318,20 @@ where
         bound: Bound<'_>,
         expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Self::Error>> + Send {
-        self.guard.awaited(self.conn.execute_bound(bound, expect))
+        self.on
+            .guard
+            .awaited(self.on.conn.execute_bound(bound, expect))
     }
 
     fn run<R: QueryResult + Send>(
         &self,
         query: Query<R>,
     ) -> impl Future<Output = Result<R, Self::Error>> + Send {
-        self.guard.awaited(self.conn.run(query))
+        self.on.guard.awaited(self.on.conn.run(query))
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {
-        self.conn.portal()
+        self.on.async_portal()
     }
 }
 
@@ -350,8 +361,9 @@ where
         &self,
         options: TxOptions,
     ) -> impl Future<Output = Result<Self::Tx<'_>, Self::Error>> + Send {
-        self.guard
-            .awaited(Tx::open(&*self.conn, self.depth + 1, options))
+        self.on
+            .guard
+            .awaited(Tx::open(&*self.on.conn, self.depth + 1, options))
     }
 }
 
