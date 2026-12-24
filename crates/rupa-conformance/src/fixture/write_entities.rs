@@ -112,3 +112,78 @@ pub struct CartCode {
     pub cart_id: i64,
     pub amount: i32,
 }
+
+/// Where a [`CartBuyer`] lives.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(
+    table = "cart_addresses",
+    schema = "conformance",
+    insert,
+    update_columns,
+    delete
+)]
+pub struct CartAddress {
+    #[id(generated)]
+    pub id: i64,
+    pub city: String,
+}
+
+/// Who a [`CartOrder`] refers to.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(
+    table = "cart_buyers",
+    schema = "conformance",
+    insert,
+    update_columns,
+    delete
+)]
+pub struct CartBuyer {
+    #[id(generated)]
+    pub id: i64,
+    pub name: String,
+    #[column(references = CartAddress)]
+    pub address_id: Option<i64>,
+}
+
+/// A row that refers to others: always a buyer, and maybe a payer and a
+/// [`CartSlot`].
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(
+    table = "cart_orders",
+    schema = "conformance",
+    foreign_key(fields = (seat_cart, seat_slot), references = CartSlot, relation = seat),
+    insert,
+    update_columns,
+    delete
+)]
+pub struct CartOrder {
+    #[id(generated)]
+    pub id: i64,
+    pub note: String,
+    #[column(references = CartBuyer, relation = buyer)]
+    pub buyer_id: i64,
+    #[column(references = CartBuyer, relation = payer)]
+    pub payer_id: Option<i64>,
+    pub seat_cart: Option<i64>,
+    pub seat_slot: Option<i32>,
+}
+
+/// A row of a table that joins itself: under one category, and pinning
+/// another.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(
+    table = "cart_categories",
+    schema = "conformance",
+    insert,
+    update_columns,
+    delete
+)]
+pub struct CartCategory {
+    #[id(generated)]
+    pub id: i64,
+    pub name: String,
+    #[column(references = CartCategory, relation = parent)]
+    pub parent_id: Option<i64>,
+    #[column(references = CartCategory, relation = pinned)]
+    pub pinned_id: Option<i64>,
+}

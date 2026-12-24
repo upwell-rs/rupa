@@ -55,12 +55,14 @@ pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use enum_fixture::{DomainOrder, Order, StatusNote};
 pub use fixture::{
-    Blob, Cart, CartCode, CartLine, CartMark, CartOption, CartSlot, Document, Entry, File, Item,
-    Label, MYSQL_DDL, NewFile, NewNote, NewSetting, Note, NotePatch, POSTGRES_DDL, Price, Review,
-    SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, SharedFile, Stack, Token, items, prices,
-    reviews, tokens,
+    Blob, Cart, CartAddress, CartBuyer, CartCategory, CartCode, CartLine, CartMark, CartOption,
+    CartOrder, CartSlot, Document, Entry, File, Item, Label, MYSQL_DDL, NewFile, NewNote,
+    NewSetting, Note, NotePatch, POSTGRES_DDL, Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned,
+    Setting, SharedFile, Stack, Token, items, prices, reviews, tokens,
 };
-pub use joins::{loaded_writes_sync, loads_on_one_checkout, loads_read_one_snapshot};
+pub use joins::{
+    joined_writes_sync, loaded_writes_sync, loads_on_one_checkout, loads_read_one_snapshot,
+};
 pub use locks::{
     cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
     dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,

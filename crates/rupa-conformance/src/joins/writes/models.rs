@@ -196,17 +196,18 @@ pub(super) fn new_cart(own_code: &str) -> CartEdit {
     }
 }
 
-/// Saves `cart`, a model with nested rows, over the stored one.
-pub(super) async fn save<E, M>(e: &E, cart: &M)
+/// Saves `model`, a model with nested rows, over the stored one.
+pub(super) async fn save<T, E, M>(e: &E, model: &M)
 where
+    T: Relation,
     E: Transactional,
-    M: UpdateValue<Cart, Update = Write<(), UpdateOf<Cart, M>>>,
+    M: UpdateValue<T, Update = Write<(), UpdateOf<T, M>>>,
 {
-    update::<Cart>()
-        .one(cart)
+    update::<T>()
+        .one(model)
         .execute(e)
         .await
-        .expect("saves the cart");
+        .expect("saves the model");
 }
 
 /// Inserts `cart` alone, and gives its key.
