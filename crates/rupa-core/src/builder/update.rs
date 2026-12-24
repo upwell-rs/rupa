@@ -165,6 +165,12 @@ impl<E: Relation> UpdateBuilder<E> {
     /// [`WriteError::NotFound`](crate::error::WriteError::NotFound), and a
     /// model whose key is `None` is
     /// [`WriteError::NoKey`](crate::error::WriteError::NoKey).
+    ///
+    /// An update of one statement has no transaction: where the `#[id]`
+    /// columns are not unique in the database, it has changed every row it
+    /// matched when it fails with
+    /// [`ResultError::TooManyRows`](crate::ResultError::TooManyRows). That
+    /// takes an entity that does not match its table.
     pub fn model<M: UpdateModel<E> + ?Sized>(self, model: &M) -> Write<()> {
         let bare = self.update.set.is_empty() && self.update.filter.is_none();
         let graph = match self.refused {

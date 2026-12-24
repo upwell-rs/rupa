@@ -100,6 +100,7 @@ impl Row {
                 .expect("a graph reads the columns of its rows' tables");
 
             self.wanted.push(meta);
+
             self.wanted.len() - 1
         });
 
@@ -129,12 +130,11 @@ impl Row {
     /// finds a new row by a key the row supplies or an identity key.
     pub(super) fn ensure_readable(&self, back: ReadBack) -> Result<(), WriteError> {
         let by_key = matches!(self.write, RowWrite::Insert(_)) && back == ReadBack::Select;
+        let findable = |column: &&str| self.known(column).is_some() || self.is_identity(column);
 
         if self.wanted.is_empty() || !by_key {
             return Ok(());
         }
-
-        let findable = |column: &&str| self.known(column).is_some() || self.is_identity(column);
 
         match !self.key.is_empty() && self.key.iter().all(findable) {
             true => Ok(()),

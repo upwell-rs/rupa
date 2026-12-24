@@ -4,25 +4,35 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use super::writes::{insert_order, update_order};
 use super::*;
 use crate::asynchronous::Transaction as _;
 use crate::pool::{PoolStatus, Pooled};
 use crate::sync::Transaction as _;
 
-/// Executes `write` on `conn` in both modes, inside an open transaction if
-/// `nested`, which commits afterwards. Both must send the same; the sync
+/// Where a write is executed.
+#[derive(Debug, Clone, Copy)]
+enum On {
+    /// The connection itself.
+    Connection,
+    /// An open transaction on it.
+    Transaction,
+}
+
+/// Executes `write` on `conn` in both modes, `on` the connection or an open
+/// transaction, which commits afterwards. Both must send the same; the sync
 /// result, and what was sent.
 fn execute<R: Send>(
     conn: impl Fn() -> Conn,
-    nested: bool,
+    on: On,
     write: impl Fn() -> Write<R>,
 ) -> (Result<R, Fake>, Vec<String>) {
     let blocking = conn();
     let awaited = Held::new(conn(), None);
 
-    let (result, other) = match nested {
-        false => (write().execute(&blocking), now(write().execute(&awaited))),
-        true => {
+    let (result, other) = match on {
+        On::Connection => (write().execute(&blocking), now(write().execute(&awaited))),
+        On::Transaction => {
             let tx = sync::Transactional::begin(&blocking).expect("begins");
             let result = write().execute(&tx);
 
@@ -67,7 +77,7 @@ fn is_not_found<R>(result: &Result<R, Fake>, table: &str) -> bool {
 
 #[test]
 fn several_statements_run_in_one_transaction() {
-    let (id, sent) = execute(sqlite, false, || insert_order(2));
+    let (id, sent) = execute(sqlite, On::Connection, || insert_order(2));
 
     assert_eq!(id.expect("inserts"), 7);
     assert_eq!(
@@ -84,7 +94,7 @@ fn several_statements_run_in_one_transaction() {
 
 #[test]
 fn an_open_transaction_gets_a_savepoint() {
-    let (id, sent) = execute(sqlite, true, || insert_order(1));
+    let (id, sent) = execute(sqlite, On::Transaction, || insert_order(1));
 
     assert_eq!(id.expect("inserts"), 7);
     assert_eq!(
@@ -102,20 +112,51 @@ fn an_open_transaction_gets_a_savepoint() {
 
 #[test]
 fn one_statement_runs_without_a_transaction() {
-    let (id, sent) = execute(sqlite, false, || insert_order(0));
+    let (id, sent) = execute(sqlite, On::Connection, || insert_order(0));
 
     assert_eq!(id.expect("inserts"), 7);
     assert_eq!(sent, ["INSERT orders"]);
 
-    let (updated, sent) = execute(mysql, true, || update_order(Some(7)));
+    let (updated, sent) = execute(mysql, On::Transaction, || update_order(Some(7)));
 
     updated.expect("updates");
     assert_eq!(sent, ["BEGIN", "UPDATE orders", "COMMIT"], "no savepoint");
 }
 
 #[test]
+fn an_insert_of_one_statement_is_not_rolled_back_when_its_key_is_null() {
+    let null = || sqlite().with("INSERT orders", Odd::Null);
+
+    let (result, sent) = execute(null, On::Connection, || insert_order(0));
+
+    assert!(
+        matches!(
+            result,
+            Err(Fake::Result(ResultError::Write(
+                WriteError::KeyNotReturned { .. }
+            )))
+        ),
+        "{result:?}"
+    );
+    assert_eq!(sent, ["INSERT orders"]);
+}
+
+#[test]
+fn an_update_of_one_statement_is_not_rolled_back_when_it_changed_several_rows() {
+    let twice = || sqlite().with("UPDATE orders", Odd::TwoRows);
+
+    let (result, sent) = execute(twice, On::Connection, || update_order(Some(7)));
+
+    assert!(
+        matches!(result, Err(Fake::Result(ResultError::TooManyRows))),
+        "{result:?}"
+    );
+    assert_eq!(sent, ["UPDATE orders"]);
+}
+
+#[test]
 fn mysql_reads_the_key_back_in_the_same_transaction() {
-    let (id, sent) = execute(mysql, false, || insert_order(0));
+    let (id, sent) = execute(mysql, On::Connection, || insert_order(0));
 
     assert_eq!(id.expect("inserts"), 7);
     assert_eq!(sent, ["BEGIN", "INSERT orders", "SELECT", "COMMIT"]);
@@ -124,13 +165,13 @@ fn mysql_reads_the_key_back_in_the_same_transaction() {
 #[test]
 fn a_failed_write_is_rolled_back() {
     let missed = || sqlite().with("INSERT lines", Odd::NoRow);
-    let (result, sent) = execute(missed, false, || insert_order(2));
+    let (result, sent) = execute(missed, On::Connection, || insert_order(2));
 
     assert!(is_not_found(&result, "lines"), "{result:?}");
     assert_eq!(sent, ["BEGIN", "INSERT orders", "INSERT lines", "ROLLBACK"]);
 
     let failed = || sqlite().with("INSERT lines", Odd::Fails);
-    let (result, sent) = execute(failed, false, || insert_order(2));
+    let (result, sent) = execute(failed, On::Connection, || insert_order(2));
 
     assert!(matches!(result, Err(Fake::Tx(TxError::Busy))), "{result:?}");
     assert_eq!(sent, ["BEGIN", "INSERT orders", "INSERT lines", "ROLLBACK"]);
@@ -139,7 +180,7 @@ fn a_failed_write_is_rolled_back() {
 #[test]
 fn a_failed_write_leaves_the_open_transaction_usable() {
     let failed = || sqlite().with("INSERT lines", Odd::Fails);
-    let (result, sent) = execute(failed, true, || insert_order(1));
+    let (result, sent) = execute(failed, On::Transaction, || insert_order(1));
 
     assert!(matches!(result, Err(Fake::Tx(TxError::Busy))), "{result:?}");
     assert_eq!(
@@ -157,7 +198,7 @@ fn a_failed_write_leaves_the_open_transaction_usable() {
 
 #[test]
 fn a_result_that_cannot_be_read_is_rolled_back() {
-    let (result, sent) = execute(sqlite, false, unreadable);
+    let (result, sent) = execute(sqlite, On::Connection, unreadable);
 
     assert!(
         matches!(result, Err(Fake::Result(ResultError::ShapeMismatch))),
@@ -199,7 +240,7 @@ fn a_commit_that_fails_fails_the_write() {
 
 #[test]
 fn a_model_that_cannot_be_written_sends_nothing() {
-    let (result, sent) = execute(sqlite, false, || update_order(None));
+    let (result, sent) = execute(sqlite, On::Connection, || update_order(None));
 
     assert!(
         matches!(

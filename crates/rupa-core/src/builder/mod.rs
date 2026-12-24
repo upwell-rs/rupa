@@ -4,11 +4,11 @@ mod delete;
 mod excluded;
 mod group;
 mod insert;
-#[cfg(all(test, feature = "sync", feature = "async"))]
-mod model_tests;
 mod paging;
 mod raw;
 mod select;
+#[cfg(all(test, feature = "sync", feature = "async"))]
+mod tests;
 mod update;
 mod upsert;
 

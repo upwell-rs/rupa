@@ -34,6 +34,7 @@ pub use write::WriteError;
 /// library's error. Match on the variant instead.
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum ResultError {
     /// `T` expected exactly one row; none matched.
     #[error("expected exactly one row, found none")]

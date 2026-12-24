@@ -15,6 +15,10 @@ pub(super) enum Odd {
     Fails,
     /// It writes or finds no row.
     NoRow,
+    /// It writes two rows.
+    TwoRows,
+    /// It reads back `NULL`.
+    Null,
 }
 
 /// A sync connection that records each statement it is sent by its verb and
@@ -55,6 +59,8 @@ impl Conn {
 
     /// Records the owed rollback, if any, then `name`; the odd answer to it.
     fn send(&self, name: String) -> Result<Option<Odd>, Fake> {
+        let odd = self.odd.filter(|(odd, _)| *odd == name).map(|(_, odd)| odd);
+
         self.locks.usable()?;
 
         let mut sent = self.sent.lock().expect("unpoisoned");
@@ -63,8 +69,6 @@ impl Conn {
             sent.push(control_name(owed));
             self.pending.clear(owed);
         }
-
-        let odd = self.odd.filter(|(odd, _)| *odd == name).map(|(_, odd)| odd);
 
         sent.push(name);
 
@@ -111,8 +115,10 @@ impl sync::Executor for Conn {
         let odd = self.send(statement_name(statement))?;
 
         Ok(match (expect, odd) {
-            (Expect::Affected, None) => Outcome::Affected(1),
-            (Expect::Affected, Some(_)) => Outcome::Affected(0),
+            (Expect::Affected, Some(Odd::NoRow)) => Outcome::Affected(0),
+            (Expect::Affected, Some(Odd::TwoRows)) => Outcome::Affected(2),
+            (Expect::Affected, _) => Outcome::Affected(1),
+            (_, Some(Odd::Null)) => row(vec![Value::Null(SqlType::I64)]),
             _ => row(vec![Value::I64(7)]),
         })
     }

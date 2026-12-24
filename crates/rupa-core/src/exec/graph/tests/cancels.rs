@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::pin::pin;
 
+use super::writes::{insert_order, update_order};
 use super::*;
 
 /// A connection that never answers the statement `holds`.

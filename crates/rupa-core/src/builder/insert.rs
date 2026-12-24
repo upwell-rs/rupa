@@ -26,6 +26,7 @@ pub fn insert<E: Relation + CanInsert>() -> InsertBuilder<E> {
 /// An insert into `E` without rows yet; add them with
 /// [`value`](Self::value) or [`values`](Self::values), or write a model
 /// with its nested rows with [`model`](Self::model).
+#[must_use = "an insert does nothing until it is built into a query and executed"]
 pub struct InsertBuilder<E> {
     _e: PhantomData<fn() -> E>,
 }
@@ -71,6 +72,11 @@ impl<E: Relation> InsertBuilder<E> {
     /// [`execute`](crate::exec::Execute::execute). Several statements run in
     /// one transaction. A model that can't be written fails there, before
     /// anything is sent.
+    ///
+    /// An insert of one statement has no transaction: its row is already
+    /// stored when the key it gets back turns out to be `NULL` or not
+    /// readable as `E::Id`, so you get an error and the row stays. That takes
+    /// an entity that does not match its table.
     pub fn model<M>(self, model: &M) -> Write<E::Id>
     where
         E: Entity,

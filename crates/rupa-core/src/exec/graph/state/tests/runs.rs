@@ -54,14 +54,8 @@ fn a_statement_is_repeated_until_its_outcome_is_fed() {
 }
 
 #[test]
-fn a_failed_graph_never_runs_on() {
-    let mut graph = Graph::inserting::<Orders, _>(&order(
-        None,
-        vec![Line {
-            number: 1,
-            sku: "pen",
-        }],
-    ));
+fn an_outcome_of_another_kind_is_refused() {
+    let mut graph = Graph::inserting::<Orders, _>(&order(None, Vec::new()));
 
     graph.next(DialectId::Sqlite).expect("it starts");
 
@@ -69,18 +63,62 @@ fn a_failed_graph_never_runs_on() {
         graph.feed(Outcome::Affected(1)),
         Err(ResultError::ShapeMismatch)
     ));
-    assert!(matches!(
-        graph.next(DialectId::Sqlite),
-        Err(ResultError::ShapeMismatch)
-    ));
-    assert!(matches!(graph.finish(), Err(ResultError::ShapeMismatch)));
 }
 
 #[test]
-fn a_graph_that_has_not_run_to_its_end_yields_nothing() {
+fn a_failed_graph_never_runs_on() {
+    let lines = vec![Line {
+        number: 1,
+        sku: "pen",
+    }];
+    let mut graph = Graph::inserting::<Orders, _>(&order(None, lines));
+    let failed = |result: Result<(), ResultError>| {
+        assert!(matches!(
+            result,
+            Err(ResultError::Write(WriteError::NotFound { .. }))
+        ));
+    };
+
+    graph.next(DialectId::MySql).expect("it starts");
+
+    failed(graph.feed(Outcome::Affected(0)));
+    failed(graph.feed(Outcome::Affected(1)));
+    failed(graph.next(DialectId::MySql).map(drop));
+    failed(graph.finish().map(drop));
+}
+
+#[test]
+fn a_graph_refused_by_its_dialect_keeps_that_error() {
+    let mut graph = Graph::default();
+    let token = graph.insert::<Tokens>([("name", ValueRef::Text("ci"))], &[]);
+    let not_returned = |result: Result<(), ResultError>| {
+        assert!(matches!(
+            result,
+            Err(ResultError::Write(WriteError::KeyNotReturned { .. }))
+        ));
+    };
+
+    graph.column(token, "id");
+
+    not_returned(graph.next(DialectId::MySql).map(drop));
+    not_returned(graph.feed(Outcome::Affected(1)));
+    not_returned(graph.finish().map(drop));
+}
+
+#[test]
+#[should_panic(expected = "a graph run to its end")]
+fn a_graph_that_has_not_run_to_its_end_cannot_be_finished() {
     let graph = Graph::inserting::<Orders, _>(&order(None, Vec::new()));
 
-    assert!(matches!(graph.finish(), Err(ResultError::ShapeMismatch)));
+    let _ = graph.finish();
+}
+
+#[test]
+#[should_panic(expected = "a statement from `next`")]
+fn an_outcome_without_a_statement_cannot_be_fed() {
+    let mut graph = Graph::inserting::<Orders, _>(&order(None, Vec::new()));
+
+    let _ = graph.feed(Outcome::Affected(1));
 }
 
 #[test]
@@ -96,6 +134,7 @@ fn a_write_error_names_the_table_and_no_value() {
 
     for error in [
         WriteError::NoKey { table },
+        WriteError::Combined { table },
         WriteError::NotFound { table },
         WriteError::NotLinked { table },
         WriteError::KeyNotReturned { table },

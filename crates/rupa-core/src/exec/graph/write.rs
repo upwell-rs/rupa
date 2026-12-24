@@ -16,6 +16,15 @@ use crate::value::Value;
 /// failed leaves the transaction usable. A write of one statement runs as it
 /// is: inside a transaction, PostgreSQL aborts that transaction when the
 /// statement fails, as for any other statement.
+///
+/// So what one statement changed is not rolled back when the write fails
+/// after it, which takes an entity that does not match its table:
+///
+/// - an insert has stored its row when the key it gets back turns out to be
+///   `NULL` or not readable as the entity's id type;
+/// - an update has changed every row it matched when it fails with
+///   [`ResultError::TooManyRows`], because the `#[id]` columns are not unique
+///   in the database.
 #[must_use = "a write does nothing until it is executed"]
 pub struct Write<R> {
     pub(super) graph: Graph,
