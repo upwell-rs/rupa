@@ -16,5 +16,6 @@ mod sqlite;
 pub(crate) use assemble::assemble;
 pub use error::ReadError;
 pub(crate) use mode::read;
-pub(crate) use queries::{Queries, queries};
+pub use queries::postgres_statements;
+pub(crate) use queries::{Queries, queries, statement};
 pub(crate) use rows::Rows;

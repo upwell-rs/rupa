@@ -49,9 +49,7 @@ macro_rules! read {
             session: &S,
             fragments: &[&'static str],
         ) -> Result<Vec<R>, crate::ReadError<S::Error>> {
-            let query = fragments
-                .iter()
-                .fold(rupa_core::raw(), |query, fragment| query.sql(fragment));
+            let query = crate::database::read::statement(fragments);
 
             session
                 .run(query.rows::<Vec<R>>())

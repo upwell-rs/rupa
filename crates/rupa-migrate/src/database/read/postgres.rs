@@ -84,9 +84,9 @@ const TYPES: &str = include_str!("../../../sql/catalog/postgres/types_cte.sql");
 /// column without a default takes its domain's, an attribute doesn't. An
 /// explicit `DEFAULT NULL` supplies nothing.
 ///
-/// Only domain types are walked. Without that limit the planner expects so
-/// many rows that the query costs enough to start the JIT, which then takes
-/// far longer than the read.
+/// Domains are walked up to their base by its unique `oid`, so the planner's
+/// estimate grows with the number of domains and not its square, which keeps
+/// the JIT out.
 const FIELDS: &str = include_str!("../../../sql/catalog/postgres/fields_cte.sql");
 
 /// Spells a referential action as SQL does. Keys that aren't foreign have

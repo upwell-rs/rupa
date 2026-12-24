@@ -1,4 +1,4 @@
-use rupa::migrate::{DatabaseSchema, ReadError, StateError, VersionScheme};
+use rupa::migrate::{DatabaseSchema, ReadError, StateError, VersionScheme, postgres_statements};
 use rupa::{DialectId, Execute as _, raw};
 
 use super::planted::{CATALOG_PROBE, assert_no_planted_operator_ran, plant_operators};
@@ -13,18 +13,6 @@ const DROP_OTHER: &str = "DROP SCHEMA IF EXISTS rupa_other CASCADE";
 const UNCHECKED: &str = "CREATE TABLE notes (title text, body text NOT NULL);
      ALTER TABLE notes ADD CONSTRAINT titled NOT NULL title NOT VALID;";
 
-/// The statement `read_schema` reads PostgreSQL's columns with, from the files
-/// `rupa-migrate` builds it from.
-const COLUMNS: &str = concat!(
-    "WITH RECURSIVE ",
-    include_str!("../../../../rupa-migrate/sql/catalog/postgres/tables_cte.sql"),
-    ", ",
-    include_str!("../../../../rupa-migrate/sql/catalog/postgres/types_cte.sql"),
-    ", ",
-    include_str!("../../../../rupa-migrate/sql/catalog/postgres/fields_cte.sql"),
-    include_str!("../../../../rupa-migrate/sql/catalog/postgres/columns.sql"),
-);
-
 /// A function that gives the cost PostgreSQL's planner expects of a statement.
 const PLANNED_COST: &str = "CREATE FUNCTION planned_cost(statement text) RETURNS int8
      LANGUAGE plpgsql AS $body$
@@ -38,6 +26,19 @@ const PLANNED_COST: &str = "CREATE FUNCTION planned_cost(statement text) RETURNS
 /// before running it.
 const JIT_ABOVE_COST: i64 = 100_000;
 
+/// Hundreds of domains, some over another domain, each with a column, and the
+/// statistics the planner expects them from.
+const MANY_DOMAINS: &str = "DO $body$
+     BEGIN
+         CREATE TABLE crowded ();
+         FOR i IN 1..500 LOOP
+             EXECUTE format('CREATE DOMAIN crowded_%s AS %s', i,
+                 CASE WHEN i % 5 = 0 THEN 'crowded_' || (i - 1) ELSE 'integer' END);
+             EXECUTE format('ALTER TABLE crowded ADD c%1$s crowded_%1$s', i);
+         END LOOP;
+     END $body$;
+     ANALYZE;";
+
 fn read<H: Harness>(h: &H) -> DatabaseSchema {
     wait!(h, super::read_schema(&mut h.connect())).expect("the schema is read")
 }
@@ -46,21 +47,25 @@ pub(super) fn case_an_empty_database_has_an_empty_schema<H: Harness>(h: &mut H) 
     assert_eq!(read(h), DatabaseSchema::new(engine(h)));
 }
 
-/// PostgreSQL only: compiling the column query takes hundreds of times as long
-/// as running it.
-pub(super) fn case_reading_columns_stays_below_the_jit_limit<H: Harness>(h: &mut H) {
+/// PostgreSQL only: no statement of a read is planned as costly enough for the
+/// JIT, however many domains there are. Compiling one takes far longer than
+/// running it. A reset drops what this creates.
+pub(super) fn case_reading_stays_below_the_jit_limit<H: Harness>(h: &mut H) {
     if dialect(h) != DialectId::Postgres {
         return;
     }
 
     h.execute(PLANNED_COST);
+    h.execute(MANY_DOMAINS);
 
-    let cost = h.count(&format!("SELECT planned_cost($query${COLUMNS}$query$)"));
+    for (name, statement) in postgres_statements() {
+        let cost = h.count(&format!("SELECT planned_cost($query${statement}$query$)"));
 
-    assert!(
-        cost < JIT_ABOVE_COST,
-        "the column query is planned at {cost}, past the JIT limit"
-    );
+        assert!(
+            cost < JIT_ABOVE_COST,
+            "the {name} statement is planned at {cost}, past the JIT limit"
+        );
+    }
 }
 
 pub(super) fn case_everything_a_database_declares_is_read<H: Harness>(h: &mut H) {

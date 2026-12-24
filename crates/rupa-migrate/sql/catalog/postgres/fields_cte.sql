@@ -2,17 +2,19 @@ owners AS (
     SELECT false AS of_type, oid, schema, name FROM tables
     UNION ALL
     SELECT true, typrelid, schema, name FROM types WHERE kind = 'c'
-), domains AS (
-    SELECT d.oid, d.typnotnull AS required,
-           CASE WHEN d.typdefault !~ '^NULL(::|$)' THEN 'default' END AS supplied
+), ancestry AS (
+    SELECT d.oid, d.typbasetype AS base, d.typnotnull AS required
     FROM pg_catalog.pg_type d
-    JOIN pg_catalog.pg_type b ON b.oid = d.typbasetype AND b.typtype <> 'd'
     WHERE d.typtype = 'd'
     UNION ALL
-    SELECT d.oid, b.required OR d.typnotnull,
-           CASE WHEN d.typdefault !~ '^NULL(::|$)' THEN 'default' END
-    FROM domains b
-    JOIN pg_catalog.pg_type d ON d.typbasetype = b.oid AND d.typtype = 'd'
+    SELECT a.oid, d.typbasetype, d.typnotnull
+    FROM ancestry a
+    JOIN pg_catalog.pg_type d ON d.oid = a.base AND d.typtype = 'd'
+), domains AS (
+    SELECT d.oid, a.required,
+           CASE WHEN d.typdefault !~ '^NULL(::|$)' THEN 'default' END AS supplied
+    FROM (SELECT oid, pg_catalog.bool_or(required) AS required FROM ancestry GROUP BY oid) a
+    JOIN pg_catalog.pg_type d ON d.oid = a.oid
 ), fields AS (
     SELECT o.of_type, o.schema, o.name AS owner, a.attname::text AS name,
            a.attnum AS position, a.atttypid AS type, a.atttypmod AS modifier,
