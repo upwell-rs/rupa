@@ -10,7 +10,8 @@ mod tests;
 use ::aquifer::schema::{ConfigSchema, DescribedValue, ValueSchema, config_value_schema};
 use ::aquifer::{Config, DefaultSpec, codec_via_serde};
 
-use super::{DbConfig, Raw};
+use super::DbConfig;
+use super::db::Raw;
 
 codec_via_serde!(DbConfig);
 
