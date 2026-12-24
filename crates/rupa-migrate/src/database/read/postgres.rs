@@ -83,6 +83,10 @@ const TYPES: &str = include_str!("../../../sql/catalog/postgres/types_cte.sql");
 /// own: PostgreSQL copies the one under it when the domain is created. A
 /// column without a default takes its domain's, an attribute doesn't. An
 /// explicit `DEFAULT NULL` supplies nothing.
+///
+/// Domains are walked up to their base by its unique `oid`, so the planner's
+/// estimate grows with the number of domains and not its square, which keeps
+/// the JIT out.
 const FIELDS: &str = include_str!("../../../sql/catalog/postgres/fields_cte.sql");
 
 /// Spells a referential action as SQL does. Keys that aren't foreign have

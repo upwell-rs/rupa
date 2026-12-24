@@ -56,6 +56,9 @@ pub use catalog::{
 pub use coverage::{Coverage, CoverageMember, CoverageSource};
 #[cfg(all(feature = "schema", any(feature = "sync", feature = "async")))]
 pub use database::read::ReadError;
+#[cfg(all(feature = "schema", any(feature = "sync", feature = "async")))]
+#[doc(hidden)]
+pub use database::read::postgres_statements;
 pub use database::{
     DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
     DatabaseObject, DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType,

@@ -186,6 +186,7 @@ macro_rules! all_cases {
             ],
             read_schema: [
                 case_an_empty_database_has_an_empty_schema,
+                case_reading_stays_below_the_jit_limit,
                 case_everything_a_database_declares_is_read,
                 case_reading_leaves_the_history_tables_out,
                 case_a_not_null_that_was_never_checked_does_not_count,
