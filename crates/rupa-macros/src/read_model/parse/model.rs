@@ -136,10 +136,9 @@ impl ReadModel {
             .map(|f| {
                 let ident = f.ident.expect("a named field");
                 let (mut kind, group) = field_kind(&ident, &f.attrs, &f.ty)?;
+                let id = id_attr(&f.attrs, &kind)?;
 
                 aliased(&mut kind, &joins)?;
-
-                let id = id_attr(&f.attrs, &kind)?;
 
                 if matches!(kind, FieldKind::Aggregate { .. }) && model::mentions_param(&f.ty, &params)
                 {

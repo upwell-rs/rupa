@@ -30,4 +30,6 @@ mod write;
 
 pub(crate) use granted::{EntityCapabilities, OPTIONS};
 pub use shape::{insertable, updatable};
-pub(crate) use write::{bounded, encoded};
+pub(crate) use write::{
+    BoundField, OptionField, bounded, encoded, id_check, ids_message, required_check, write_key_fn,
+};

@@ -1,11 +1,14 @@
 //! The `Insertable` and `Updatable` derives, on companion structs.
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::DeriveInput;
 
 use super::from_entity::{from_entity, shape_entity};
-use super::write::{bounded, checked_value, column_name, field_check, write_key};
+use super::write::{
+    BoundField, OptionField, bounded, checked_value, column_name, field_check, id_check,
+    ids_message, required_check, write_key,
+};
 use crate::model::{self, option_inner};
 
 /// An insert shape for the entity named by `#[insertable(entity = E)]`.
@@ -14,7 +17,13 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Insertable")?;
     let ident = &input.ident;
-    let generics = bounded(&ms, &input.generics, &entity, &fields, false);
+    let generics = bounded(
+        &ms,
+        &input.generics,
+        &entity,
+        fields.iter().map(BoundField::from),
+        OptionField::Nullable,
+    );
     let (impl_generics, _, where_clause) = generics.split_for_impl();
     let ty_generics = input.generics.split_for_impl().1;
 
@@ -34,6 +43,7 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
         checked_value(&ms, &target, f, &f.ty, quote!(&self.#fi))
     });
     let names = fields.iter().map(|f| &f.name);
+    let required = required_check(&ms, &entity, names, Span::call_site());
     let from = match &from {
         Some(from) => Some(from_entity(
             &ms, &input, &generics, &entity, from, &fields, false,
@@ -54,10 +64,7 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
             }
         }
 
-        const _: () = match #ms::missing_insert_field(<#entity>::__RUPA_INSERT_REQUIRED, &[#(#names),*]) {
-            ::core::option::Option::Some(message) => ::core::panic!("{}", message),
-            ::core::option::Option::None => {}
-        };
+        #required
     })
 }
 
@@ -67,7 +74,13 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
     let ms = model::support_path(&input)?;
     let fields = model::fields(&input, "Updatable")?;
     let ident = &input.ident;
-    let generics = bounded(&ms, &input.generics, &entity, &fields, true);
+    let generics = bounded(
+        &ms,
+        &input.generics,
+        &entity,
+        fields.iter().map(BoundField::from),
+        OptionField::Patch,
+    );
     let (impl_generics, _, where_clause) = generics.split_for_impl();
     let ty_generics = input.generics.split_for_impl().1;
 
@@ -111,14 +124,12 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
             [name] => format!(
                 "the `#[id]` field `{name}` of `{ident}` must have the same name as the id field of the entity"
             ),
-            _ => format!(
-                "the `#[id]` fields of `{ident}` must be the id fields of the entity, all of them, in the entity's order"
-            ),
+            _ => ids_message(ident),
         };
         (
             quote!(#ms::Keyed<<#entity as #ms::Entity>::Id>),
             write_key(&ms, &target, &fields),
-            quote!(if !#ms::is_id_fields(<#entity as #ms::Relation>::COLUMNS, &[#(#names),*]) { ::core::panic!(#message) }),
+            id_check(&ms, &entity, names.iter(), &message, Span::call_site()),
         )
     };
 
