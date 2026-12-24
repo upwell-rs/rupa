@@ -1,6 +1,6 @@
-//! The const checks of the joined fields with `insert` or `update`: that an
-//! insert has one value, and one only, for each column that refers to a joined
-//! row.
+//! The const checks of an insert, mostly of the joined fields with `insert` or
+//! `update`: that it has one value, and one only, for each column that refers
+//! to a joined row, and for each column a list fills.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, quote, quote_spanned};
@@ -10,26 +10,9 @@ use crate::capability::required_check;
 use crate::model::{field_name, mentions_param};
 use crate::read_model::parse::ReadModel;
 
+use super::checks::{Checks, assertion};
 use super::field::BaseField;
 use super::joined::WrittenJoin;
-
-/// Const checks of a model. An item can't name a type parameter, so a check
-/// that does is made inside the method that writes the model, where the
-/// parameter is known.
-#[derive(Default)]
-pub(super) struct Checks {
-    pub(super) items: TokenStream,
-    pub(super) inline: TokenStream,
-}
-
-impl Checks {
-    fn add(&mut self, is_generic: bool, check: TokenStream) {
-        match is_generic {
-            true => self.inline.extend(quote!(const { #check };)),
-            false => self.items.extend(quote!(const _: () = #check;)),
-        }
-    }
-}
 
 /// The joined rows an insert writes first, for its checks.
 struct Inserted<'m> {
@@ -95,6 +78,8 @@ impl ReadModel {
                 self.held_check(&inserted, &join, at, &provided, &mut checks);
             }
         }
+
+        self.filled_checks(&mut checks);
 
         checks
     }
@@ -207,9 +192,4 @@ impl ReadModel {
     fn is_generic(&self, join: &WrittenJoin<'_>) -> bool {
         mentions_param(join.part, &self.params)
     }
-}
-
-/// The const expression that panics with `message`, at `span`, unless `holds`.
-fn assertion(span: Span, holds: &TokenStream, message: &str) -> TokenStream {
-    quote_spanned!(span=> ::core::assert!(#holds, "{}", #message))
 }

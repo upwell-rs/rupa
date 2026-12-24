@@ -13,6 +13,7 @@ use super::*;
 use crate::custom::str_eq;
 use crate::key::{IdArg, KeyError, KeyWriter};
 
+pub(crate) use super::model_write::refers_with;
 pub use super::model_write::{
     InsertsKey, KeyField, WriteKind, count_written, holds_field, insert_key, is_generated,
     is_supplied, optional_key, with_values, write_key_field, written_columns, written_fields,
@@ -234,10 +235,10 @@ pub const fn references_id_type(columns: &[ColumnMeta], ids: &[&str], column: &C
 /// For an `Insertable` companion or a model that inserts: the error message
 /// of the first field the entity requires on insert that `provided` lacks and
 /// that no row a model inserts first supplies with its key (see
-/// [`is_supplied`]). `required` pairs a field with its message. The generated code panics with it in its
-/// own `const` item, so the error points at the user's derive rather
-/// than into this function (or into `core`'s panic machinery, whose
-/// source may not be installed).
+/// [`is_supplied`]). `required` pairs a field with its message. The generated
+/// code panics with it in its own `const` item, so the error points at the
+/// user's derive rather than into this function (or into `core`'s panic
+/// machinery, whose source may not be installed).
 pub const fn missing_insert_field(
     required: &'static [(&'static str, &'static str)],
     provided: &[&str],

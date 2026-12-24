@@ -10,6 +10,29 @@ use crate::read_model::parse::{FieldKind, ModelField, ReadModel, WriteOption};
 
 use super::field::{BaseField, may_be_base};
 
+/// Const checks of a model. An item can't name a type parameter, so a check
+/// that does is made inside the method that writes the model, where the
+/// parameter is known.
+#[derive(Default)]
+pub(super) struct Checks {
+    pub(super) items: TokenStream,
+    pub(super) inline: TokenStream,
+}
+
+impl Checks {
+    pub(super) fn add(&mut self, is_generic: bool, check: TokenStream) {
+        match is_generic {
+            true => self.inline.extend(quote!(const { #check };)),
+            false => self.items.extend(quote!(const _: () = #check;)),
+        }
+    }
+}
+
+/// The const expression that panics with `message`, at `span`, unless `holds`.
+pub(super) fn assertion(span: Span, holds: &TokenStream, message: &str) -> TokenStream {
+    quote_spanned!(span=> ::core::assert!(#holds, "{}", #message))
+}
+
 impl ReadModel {
     /// The const checks, each reported at the table's path, that the
     /// `#[from(Table::column)]` fields a write leaves out belong to joined

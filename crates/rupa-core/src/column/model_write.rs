@@ -66,14 +66,24 @@ pub const fn is_supplied(links: &[&[(&str, &str)]], columns: &[ColumnMeta], fiel
     let mut i = 0;
 
     while i < links.len() {
-        let mut j = 0;
+        if refers_with(links[i], column.name) {
+            return true;
+        }
 
-        while j < links[i].len() {
-            if str_eq(links[i][j].1, column.name) {
-                return true;
-            }
+        i += 1;
+    }
 
-            j += 1;
+    false
+}
+
+/// Whether `column` is one of the referring columns of `link`, the second of
+/// each pair.
+pub(crate) const fn refers_with(link: &[(&str, &str)], column: &str) -> bool {
+    let mut i = 0;
+
+    while i < link.len() {
+        if str_eq(link[i].1, column) {
+            return true;
         }
 
         i += 1;

@@ -329,6 +329,9 @@ update::<Order>().one(&order).execute(&db)?;     // the order, then its customer
   part of a composite key. The model can't write them another way: a field
   of its own, `insert(parent = ..)`, and a second `insert` through the same
   columns are compile errors.
+- A written list with `insert` can't hold a model that inserts a joined row
+  through a column the list fills: a compile error at the list's `insert`. A
+  join with `update` only, or through another column, is fine.
 - `insert` on an `Option` needs columns that can be `NULL`, or it is a
   compile error, since `None` has to be stored as something.
 - An update never changes which row is referred to. After the model's own

@@ -4,12 +4,14 @@
 
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::{ToTokens, quote, quote_spanned};
-use syn::{Generics, Ident, Index, Type, WherePredicate};
+use syn::spanned::Spanned;
+use syn::{Generics, Ident, Index, Path, Type, WherePredicate};
 
 use crate::column::bound_at;
 use crate::model::mentions_param;
 use crate::read_model::parse::{FieldKind, FieldWrites, ReadModel, WriteKeyword};
 
+use super::checks::{Checks, assertion};
 use super::flat::WriteKind;
 
 /// A `#[loaded]` field whose rows are written; `at` is its place in
@@ -18,6 +20,8 @@ struct WrittenList<'m> {
     at: Index,
     ident: &'m Ident,
     child: &'m Type,
+    /// The relation the field names, when the child has several to the model.
+    via: Option<&'m Path>,
     writes: &'m FieldWrites,
 }
 
@@ -112,34 +116,46 @@ impl ReadModel {
             Some(self.write_list(list, writes, Some(quote!([#(#beside),*]))))
         });
         let rest = lists.iter().map(|list| {
-            let check = self
-                .new_key_check(list)
-                .filter(|_| mentions_param(list.child, &self.params))
-                .map(|check| quote!(const { #check };));
             let writes = match (list.writes.insert, list.writes.update) {
                 (Some(span), Some(_)) => Some(Writes::Save(span)),
                 (Some(span), None) => Some(Writes::InsertNew(span)),
                 (None, Some(span)) => Some(Writes::Update(span)),
                 (None, None) => None,
             };
-            let writes = writes.map(|writes| self.write_list(list, writes, None));
 
-            quote!(#check #writes)
+            writes.map(|writes| self.write_list(list, writes, None))
         });
 
         quote!(#(#deletes)* #(#rest)*)
     }
 
-    /// The [`new_key_check`](Self::new_key_check)s of the children that
-    /// mention no type parameter, as items; the others are checked where the
-    /// parameters are known.
-    pub(super) fn new_key_checks(&self) -> TokenStream {
-        self.written_lists()
-            .iter()
-            .filter(|list| !mentions_param(list.child, &self.params))
-            .filter_map(|list| self.new_key_check(list))
-            .map(|check| quote!(const _: () = #check;))
-            .collect()
+    /// The checks of an update of the model's lists with `insert`: the
+    /// [`new_key_check`](Self::new_key_check) of each, and the
+    /// [`filled_check`](Self::filled_check) of a child that mentions a type
+    /// parameter. The other children's is an item of the model's insert.
+    pub(super) fn update_checks(&self) -> Checks {
+        let mut checks = Checks::default();
+
+        for list in self.written_lists() {
+            let is_generic = mentions_param(list.child, &self.params);
+            let filled = self.filled_check(&list).filter(|_| is_generic);
+
+            for check in self.new_key_check(&list).into_iter().chain(filled) {
+                checks.add(is_generic, check);
+            }
+        }
+
+        checks
+    }
+
+    /// Adds the [`filled_check`](Self::filled_check) of each list with
+    /// `insert` to `checks`.
+    pub(super) fn filled_checks(&self, checks: &mut Checks) {
+        for list in self.written_lists() {
+            if let Some(check) = self.filled_check(&list) {
+                checks.add(mentions_param(list.child, &self.params), check);
+            }
+        }
     }
 
     /// The struct's generics as its `Part` impl bounds them, and what writing
@@ -205,6 +221,7 @@ impl ReadModel {
                 at: Index::from(at),
                 ident,
                 child: &spec.child,
+                via: spec.via.as_ref(),
                 writes: &spec.writes,
             })
             .collect()
@@ -269,13 +286,39 @@ impl ReadModel {
             child.to_token_stream(),
         );
 
-        Some(quote_spanned! {span=>
-            ::core::assert!(
-                <#child as #ms::KeyedModel<<#child as #ms::Part>::Base>>::KEYS_MARK_NEW,
-                "{}",
-                #message,
-            )
-        })
+        let marks_new = quote_spanned! {span=>
+            <#child as #ms::KeyedModel<<#child as #ms::Part>::Base>>::KEYS_MARK_NEW
+        };
+
+        Some(assertion(span, &marks_new, &message))
+    }
+
+    /// The assertion, located at `insert`, that no row the child model of
+    /// `list` inserts through a join supplies a column the list fills: the
+    /// child's row would be inserted with two values for it.
+    fn filled_check(&self, list: &WrittenList<'_>) -> Option<TokenStream> {
+        let span = list.writes.insert?;
+        let (ms, base, child) = (&self.ms, &self.base, list.child);
+        let child_base = self.base_of(child, span);
+        let link = match list.via {
+            Some(rel) => quote_spanned! {rel.span()=>
+                #ms::list_link_via::<#child_base, #base, _>(#rel())
+            },
+            None => quote_spanned!(span=> #ms::list_link::<#child_base, #base, _>()),
+        };
+        let message = format!(
+            "`insert` of `{}` fills the columns that refer to this row, and `{}` fills one of them \
+             too, with the row it inserts through a join, so an insert has two values for it: give \
+             the list a child model whose join has no `insert`, such as one with `update` only or \
+             none",
+            list.ident,
+            child.to_token_stream(),
+        );
+        let is_free = quote_spanned! {span=>
+            !#ms::joins_fill(#link, <#child as #ms::Part>::JOINED_LINKS)
+        };
+
+        Some(assertion(span, &is_free, &message))
     }
 }
 
