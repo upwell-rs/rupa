@@ -4,7 +4,9 @@
 //!
 //! `E` is the children's table and `field` the one of `Part::LOADS` that
 //! holds them. A child is new when a key column the database generates is
-//! `None`; its linked columns always take the parent's values.
+//! `None`; its linked columns always take the parent's values. Where the
+//! application supplies the key, only the database knows whether a child is
+//! new, so each is looked for first.
 
 use crate::capability::{CanDelete, CanInsert};
 use crate::entity::Relation;
@@ -34,8 +36,8 @@ where
     each_child(graph, parent, &field.link(), children, insert::<E, _>)
 }
 
-/// Inserts the new ones of `children` under `parent`, a stored row, and
-/// leaves the others alone.
+/// Inserts those of `children` that `parent`, a stored row, does not have
+/// yet, and leaves the others alone, with the rows nested in them.
 ///
 /// # Errors
 ///
@@ -53,9 +55,15 @@ where
     C: NestedInsert<E> + KeyedModel<E>,
 {
     let pairs = field.link();
-    let (_, new) = by_key(&pairs, children)?;
+    let (stored, new) = by_key(&pairs, children)?;
 
-    each_child(graph, parent, &pairs, new, insert::<E, _>)
+    if keys_mark_new::<E>(&pairs) {
+        return each_child(graph, parent, &pairs, new, insert::<E, _>);
+    }
+
+    insert_unmatched::<E, _>(graph, parent, &pairs, &stored, |graph, child, links| {
+        graph.update::<E>(|key| child.write_key(key), [], links)
+    })
 }
 
 /// Updates every one of `children`, which must be stored under `parent`.
