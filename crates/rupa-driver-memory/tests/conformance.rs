@@ -1,7 +1,7 @@
 use rupa_conformance::{
-    Blob, Blocking, Consignment, ConsignmentItem, Document, DomainOrder, Entry, File, Grant,
-    Harness, Item, Label, Note, Order, Price, Review, Setting, Stack, StatusNote, SyncHarness,
-    Tagged, Token,
+    Blob, Blocking, Cart, CartCode, CartLine, CartMark, CartOption, CartSlot, Consignment,
+    ConsignmentItem, Document, DomainOrder, Entry, File, Grant, Harness, Item, Label, Note, Order,
+    Price, Review, Setting, Stack, StatusNote, SyncHarness, Tagged, Token,
 };
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
@@ -29,6 +29,12 @@ macro_rules! register {
             .register::<Consignment>()
             .register::<ConsignmentItem>()
             .register::<Label>()
+            .register::<Cart>()
+            .register::<CartLine>()
+            .register::<CartMark>()
+            .register::<CartSlot>()
+            .register::<CartOption>()
+            .register::<CartCode>()
             .foreign_keys::<Label>()
     };
 }
@@ -86,9 +92,10 @@ impl SyncHarness for SyncMemoryDb {
 
 #[test]
 fn conformance_async() {
-    pollster::block_on(rupa_conformance::run(
-        &mut AsyncMemory(AsyncMemoryDb::new()),
-    ));
+    let mut h = AsyncMemory(AsyncMemoryDb::new());
+
+    pollster::block_on(rupa_conformance::run(&mut h));
+    pollster::block_on(rupa_conformance::run_writes(&mut h));
 }
 
 #[test]

@@ -55,11 +55,12 @@ pub use concurrent::run_concurrent_upserts;
 pub use database::{DatabaseHarness, run_database, run_pool_cases, run_script};
 pub use enum_fixture::{DomainOrder, Order, StatusNote};
 pub use fixture::{
-    Blob, Document, Entry, File, Item, Label, MYSQL_DDL, NewFile, NewNote, NewSetting, Note,
-    NotePatch, POSTGRES_DDL, Price, Review, SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting,
-    SharedFile, Stack, Token, items, prices, reviews, tokens,
+    Blob, Cart, CartCode, CartLine, CartMark, CartOption, CartSlot, Document, Entry, File, Item,
+    Label, MYSQL_DDL, NewFile, NewNote, NewSetting, Note, NotePatch, POSTGRES_DDL, Price, Review,
+    SQLITE_ATTACH, SQLITE_DDL, SetPinned, Setting, SharedFile, Stack, Token, items, prices,
+    reviews, tokens,
 };
-pub use joins::{loads_on_one_checkout, loads_read_one_snapshot};
+pub use joins::{loaded_writes_sync, loads_on_one_checkout, loads_read_one_snapshot};
 pub use locks::{
     cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
     dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,
@@ -273,7 +274,7 @@ where
     Box::pin(case(exec))
 }
 
-/// Runs the transaction cases, and those of writes with nested rows. Needs a
+/// Runs the transaction cases, then the write cases ([`run_writes`]). Needs a
 /// transactional executor.
 pub async fn run_transactions<H: Harness>(h: &mut H)
 where
@@ -304,6 +305,22 @@ where
         tx_one_top_level_per_connection,
         tx_paged_counts_on_the_transaction,
     );
+    run_writes(h).await;
+}
+
+/// Runs the cases of models written flat and with nested rows. Needs a
+/// transactional executor, and is part of [`run_transactions`].
+pub async fn run_writes<H: Harness>(h: &mut H)
+where
+    H::Exec: Transactional,
+{
+    macro_rules! cases {
+        ($module:ident: $($case:ident),* $(,)?) => {$(
+            h.reset().await;
+            eprintln!("conformance {}", stringify!($case));
+            boxed($module::$case, h.exec()).await;
+        )*};
+    }
     cases!(
         nested_cases:
         nested_a_flat_insert_returns_its_id,
@@ -312,6 +329,22 @@ where
         nested_inserts_return_their_ids_rows_or_count,
         nested_an_insert_of_several_rows_for_one_keeps_nothing,
         nested_an_update_writes_every_row,
+    );
+    cases!(
+        joins:
+        case_write_flat_model,
+        case_write_generated_keys,
+        case_write_returns_the_row_or_its_id,
+        case_write_unchanged,
+        case_write_adds_changes_and_removes,
+        case_write_delete_keeps_filtered_rows,
+        case_write_delete_keeps_rows_a_join_hides,
+        case_write_reuses_a_freed_unique_value,
+        case_write_a_row_of_another_parent,
+        case_write_updates_or_inserts_a_supplied_key,
+        case_write_composite_keys,
+        case_write_failure_leaves_nothing,
+        case_write_inside_a_transaction,
     );
 }
 
