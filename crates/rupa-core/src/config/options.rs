@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::duration;
 use super::secret::redact_url;
+use super::{JournalMode, duration};
 
 /// Options of both Postgres drivers. Most connection settings go in the URL
 /// (`?sslmode=..&options=..`); these are the ones worth naming.
@@ -56,7 +56,7 @@ pub struct SqliteOptions {
     pub foreign_keys: bool,
     /// `PRAGMA journal_mode`, e.g. `wal` for concurrent readers. Default:
     /// SQLite's.
-    pub journal_mode: Option<String>,
+    pub journal_mode: Option<JournalMode>,
     /// Prepared statements kept per connection (an LRU). `0` prepares every
     /// query anew. Default: the driver's (128).
     pub statement_cache_size: Option<usize>,
@@ -87,8 +87,8 @@ impl SqliteOptions {
     }
 
     /// Sets [`journal_mode`](Self::journal_mode).
-    pub fn journal_mode(mut self, mode: impl Into<String>) -> Self {
-        self.journal_mode = Some(mode.into());
+    pub fn journal_mode(mut self, mode: JournalMode) -> Self {
+        self.journal_mode = Some(mode);
         self
     }
 

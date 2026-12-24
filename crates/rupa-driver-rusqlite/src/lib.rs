@@ -111,5 +111,7 @@ pub use driver::SqliteDriver;
 pub use error::{ForeignKeysUnchanged, SqliteError};
 pub use executor::{STATEMENT_CACHE_CAPACITY, SqliteExecutor, SqliteTx};
 #[cfg(feature = "pool")]
-pub use pool::{OpenMode, SqliteConn, SqliteManager, SqlitePool, SqlitePoolTx, SqliteTarget};
+pub use pool::{
+    JournalMode, OpenMode, SqliteConn, SqliteManager, SqlitePool, SqlitePoolTx, SqliteTarget,
+};
 pub use portal::SqliteCursor;

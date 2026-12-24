@@ -18,7 +18,7 @@
 //! url = "sqlite://data/app.db"
 //! driver = "sqlite"               # optional: inferred from the URL scheme
 //! busy_timeout = "2s"             # SqliteOptions
-//! journal_mode = "wal"
+//! journal_mode = "wal"            # a JournalMode
 //!
 //! [database.pool]
 //! max_size = 16
@@ -89,6 +89,7 @@ mod aquifer;
 mod db;
 mod driver;
 mod duration;
+mod journal_mode;
 mod option_values;
 mod options;
 mod pool;
@@ -99,6 +100,7 @@ mod tests;
 pub use db::DbConfig;
 pub use driver::{DriverConfig, DriverOptionsError};
 pub use duration::{DurationError, format_duration, parse_duration};
+pub use journal_mode::JournalMode;
 pub use options::{
     MySqlOptions, OpenMode, PostgresOptions, SqliteOptions, SqliteTarget, SqliteUrlError,
 };

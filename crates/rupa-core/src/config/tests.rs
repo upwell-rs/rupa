@@ -106,6 +106,7 @@ fn a_refused_option_is_named_without_its_value() {
     let secret = "postgres://app:s3cret@db/app";
     let duration = "expected a duration such as \"500ms\", \"5s\", \"2m\", \"1h\" or \"off\", \
                     or a number of milliseconds";
+    let modes = "expected one of `delete`, `truncate`, `persist`, `memory`, `wal`, `off`";
 
     for (driver, key, value, expected) in [
         ("sqlite", "busy_timeout", json!(secret), duration),
@@ -121,6 +122,7 @@ fn a_refused_option_is_named_without_its_value() {
             json!(secret),
             "expected a boolean",
         ),
+        ("sqlite", "journal_mode", json!(secret), modes),
         ("sqlite", "journal_mode", json!(5), "expected a string"),
         (
             "sqlite",
@@ -166,6 +168,37 @@ fn options_for_another_driver_are_refused_without_a_password() {
     let error = driver.sqlite().expect_err("not a SQLite driver");
 
     assert!(!error.to_string().contains("s3cret"), "{error}");
+}
+
+#[test]
+fn journal_modes_are_read_in_any_case_and_written_in_lowercase() {
+    for (name, mode) in [
+        ("delete", JournalMode::Delete),
+        ("truncate", JournalMode::Truncate),
+        ("persist", JournalMode::Persist),
+        ("memory", JournalMode::Memory),
+        ("wal", JournalMode::Wal),
+        ("off", JournalMode::Off),
+    ] {
+        let options = SqliteOptions::default().journal_mode(mode);
+
+        for text in [name.to_owned(), name.to_uppercase()] {
+            let config = parse(json!({ "url": "sqlite::memory:", "journal_mode": text }))
+                .expect("the mode is known");
+
+            assert_eq!(config.driver, DriverConfig::Sqlite(options.clone()));
+        }
+
+        assert_eq!(json!(options)["journal_mode"], name);
+    }
+}
+
+#[test]
+fn an_unknown_journal_mode_is_refused_when_the_config_is_read() {
+    let error = parse(json!({ "url": "sqlite::memory:", "journal_mode": "wall" }))
+        .expect_err("a typo is no mode");
+
+    assert!(error.contains("invalid `journal_mode`"), "{error}");
 }
 
 #[test]
@@ -223,7 +256,7 @@ fn tagged_driver_options_are_typed() {
         DriverConfig::Sqlite(SqliteOptions {
             busy_timeout: Some(Duration::from_secs(1)),
             foreign_keys: true,
-            journal_mode: Some("wal".into()),
+            journal_mode: Some(JournalMode::Wal),
             statement_cache_size: None,
         })
     );
@@ -300,7 +333,7 @@ fn setters_set_every_field() {
     let sqlite = SqliteOptions::default()
         .busy_timeout(None)
         .foreign_keys(false)
-        .journal_mode("wal")
+        .journal_mode(JournalMode::Wal)
         .statement_cache_size(Some(16));
     let mysql = MySqlOptions::default()
         .statement_cache_size(Some(8))
@@ -334,7 +367,7 @@ fn setters_set_every_field() {
         SqliteOptions {
             busy_timeout: None,
             foreign_keys: false,
-            journal_mode: Some("wal".into()),
+            journal_mode: Some(JournalMode::Wal),
             statement_cache_size: Some(16),
         }
     );

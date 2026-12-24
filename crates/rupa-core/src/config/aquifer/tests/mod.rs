@@ -9,7 +9,7 @@ use ::aquifer::sources::{Env, Memory};
 use ::aquifer::{Config, ConfigError, ConfigManager, MapResolver, Toml};
 
 use crate::config::{
-    DbConfig, DriverConfig, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
+    DbConfig, DriverConfig, JournalMode, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
 };
 
 mod errors;
@@ -78,7 +78,8 @@ fn a_field_missing_from_the_text_keeps_its_default() {
     assert_eq!(config, DbConfig::new("sqlite::memory:").max_connections(3));
     assert_eq!(
         options,
-        DbConfig::new("sqlite::memory:").driver(SqliteOptions::default().journal_mode("wal"))
+        DbConfig::new("sqlite::memory:")
+            .driver(SqliteOptions::default().journal_mode(JournalMode::Wal))
     );
 }
 
@@ -176,7 +177,7 @@ fn environment_variables_set_text_and_pool_settings_only() {
             "wal",
             config
                 .clone()
-                .driver(SqliteOptions::default().journal_mode("wal")),
+                .driver(SqliteOptions::default().journal_mode(JournalMode::Wal)),
         ),
     ] {
         assert_eq!(read(name, value).expect("the value is read"), expected);

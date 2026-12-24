@@ -75,6 +75,7 @@ fn the_schema_states_the_defaults() {
 
 #[test]
 fn the_schema_describes_each_option_as_it_is_written() {
+    let modes = r#"["delete", "truncate", "persist", "memory", "wal", "off"]"#;
     let duration = "Optional(String)".to_owned();
     let count = "Optional(Integer { signed: false })".to_owned();
 
@@ -101,7 +102,10 @@ fn the_schema_describes_each_option_as_it_is_written() {
         [
             ("busy_timeout", duration),
             ("foreign_keys", "Bool".to_owned()),
-            ("journal_mode", "Optional(String)".to_owned()),
+            (
+                "journal_mode",
+                format!("Optional(Enum {{ name: \"JournalMode\", variants: {modes} }})")
+            ),
             ("statement_cache_size", count),
         ]
     );

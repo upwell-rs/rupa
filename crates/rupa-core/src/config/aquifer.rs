@@ -14,7 +14,7 @@ use ::aquifer::{Config, DefaultSpec, codec_via_serde};
 use serde::Deserialize;
 
 use super::db::Raw;
-use super::{DbConfig, PoolConfig, PostgresOptions, SqliteOptions};
+use super::{DbConfig, JournalMode, PoolConfig, PostgresOptions, SqliteOptions};
 
 /// Implements `Config` for each type with the schema and defaults of its
 /// written form.
@@ -44,6 +44,15 @@ described_as!(
     PostgresOptions => WrittenPostgres,
     SqliteOptions => WrittenSqlite,
 );
+
+impl DescribedValue for JournalMode {
+    fn describe() -> ValueSchema {
+        ValueSchema::Enum {
+            name: "JournalMode",
+            variants: Self::ALL.map(Self::as_str).to_vec(),
+        }
+    }
+}
 
 /// Pool sizing and timeouts. A duration is text such as `"500ms"`, `"5s"`,
 /// `"2m"` or `"1h"`, or `"off"` for none.
@@ -94,7 +103,7 @@ struct WrittenSqlite {
     foreign_keys: bool,
     /// `PRAGMA journal_mode`, e.g. `wal` for concurrent readers. Default:
     /// SQLite's.
-    journal_mode: Option<String>,
+    journal_mode: Option<JournalMode>,
     /// Prepared statements kept per connection (an LRU). `0` prepares every
     /// query anew. Default: the driver's (128).
     statement_cache_size: Option<usize>,
