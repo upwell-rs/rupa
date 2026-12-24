@@ -125,7 +125,7 @@ pub async fn case_write_joined_row_not_referred_to<E: Transactional>(e: &E) {
         note: "changed".into(),
         buyer: buyer(2, "Bea", Some(address(3, "Malmö"))),
         payer: Some(buyer(1, "Stolen", None)),
-        ..order.clone()
+        ..order
     };
     let foreign_address = OrderEdit {
         note: "changed".into(),
@@ -232,7 +232,7 @@ pub async fn case_write_joined_composite_key<E: Transactional>(e: &E) {
         let refused = SeatedOrder {
             note: "changed".into(),
             seat: Some(seat),
-            ..renamed.clone()
+            ..renamed
         };
         let written = update::<CartOrder>().one(&refused).execute(e).await;
 
