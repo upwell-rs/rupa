@@ -91,7 +91,7 @@ impl ForeignKeyDecl {
         input: &DeriveInput,
         fields: &[model::Field],
     ) -> syn::Result<ForeignKey> {
-        let target = &self.target;
+        let (target, ident) = (&self.target, &input.ident);
         let mut seen = Vec::new();
         let mut parts = Vec::new();
 
@@ -141,12 +141,14 @@ impl ForeignKeyDecl {
             forward: quote!(#ms::key_relation_on(
                 new,
                 &[#(#columns),*],
+                <#ident as #ms::Relation>::COLUMNS,
                 earlier,
                 <#target as #ms::Relation>::ID_COLUMNS,
             )),
             reverse: quote!(#ms::key_relation_on(
                 earlier,
                 &[#(#columns),*],
+                <#ident as #ms::Relation>::COLUMNS,
                 new,
                 <#target as #ms::Relation>::ID_COLUMNS,
             )),

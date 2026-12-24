@@ -24,8 +24,8 @@ pub(crate) fn bound_type(value: &Value, dialect: DialectId) -> Option<&'static s
 ///
 /// Nothing is written when `None` is returned.
 ///
-/// Booleans, integers, finite floats, text and JSON are supported. Floats are
-/// always written with a decimal point or an exponent (`2.0`, not `2`), so a
+/// Booleans, integers, finite floats, text, enum labels and JSON are
+/// supported. Floats are always written with a decimal point or an exponent (`2.0`, not `2`), so a
 /// float never turns into an integer literal and changes the meaning of the
 /// expression around it. An `f32` is written widened to `f64`, the value
 /// drivers bind and engines compare (`0.1_f32` is `0.10000000149011612`), so a
@@ -47,6 +47,7 @@ pub(crate) fn write(value: &Value, dialect: DialectId, out: &mut String) -> Opti
         Value::F32(n) if n.is_finite() => float(f64::from(*n), dialect, out),
         Value::F64(n) if n.is_finite() => float(*n, dialect, out),
         Value::Text(text) => quoted(text, dialect, out)?,
+        Value::Enum(label) => quoted(label.as_str(), dialect, out)?,
         Value::Json(json) => quoted(&json.to_string(), dialect, out)?,
         _ => return None,
     }

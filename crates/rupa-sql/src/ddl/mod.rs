@@ -22,6 +22,7 @@
 mod column;
 mod comment;
 mod constraint;
+mod custom;
 mod error;
 mod expr;
 mod index;
@@ -30,7 +31,7 @@ mod render;
 mod table;
 mod types;
 
-pub use error::{ConstraintChange, ExprRefusal, IndexRefusal, SchemaError};
+pub use error::{ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError};
 pub use render::render_schema;
 
 #[cfg(test)]

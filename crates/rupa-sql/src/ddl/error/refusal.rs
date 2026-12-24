@@ -169,3 +169,18 @@ fn of_table(table: Option<&TableRef>) -> String {
         format!(" of table `{}`", qualified(table))
     })
 }
+
+/// Why a dialect cannot store an enum's label as written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[must_use]
+#[non_exhaustive]
+pub enum LabelRefusal {
+    /// The label has no safe literal form: it has a NUL or a backslash,
+    /// whose meaning in a MySQL literal depends on the server's SQL mode.
+    #[error("it cannot be written as a literal")]
+    Literal,
+    /// MySQL removes the spaces a label ends with, so it would be read back
+    /// as another one.
+    #[error("the spaces it ends with would be removed")]
+    TrailingSpace,
+}

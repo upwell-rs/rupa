@@ -7,6 +7,7 @@ use crate::At;
 use crate::JoinBuilder;
 use crate::Src;
 use crate::builder::SelectBuilder;
+use crate::column::ColumnMeta;
 use crate::entity::Entity;
 use crate::ir::{BinOp, ColumnRef, ExprNode, JoinKind, Select, SourceId};
 use crate::join::add_join;
@@ -35,26 +36,45 @@ pub trait JoinTo<E, D, R> {
 }
 
 /// `fk = target.id`: the `ON` condition of a declared relation. `fk` is the
-/// referencing column; `target` the referenced entity's source.
+/// referencing column, of the entity whose columns are `columns`; `target`
+/// the referenced entity's source.
 #[doc(hidden)]
-pub fn relation_on(fk: ColumnRef, target: SourceId, target_ids: &[&'static str]) -> ExprNode {
+pub fn relation_on(
+    fk: ColumnRef,
+    columns: &[ColumnMeta],
+    target: SourceId,
+    target_ids: &[&'static str],
+) -> ExprNode {
     let [id] = target_ids else {
         panic!("a relation must reference an entity with a single id column")
     };
+
     ExprNode::Binary(
         BinOp::Eq,
-        Box::new(ExprNode::Column(fk)),
+        Box::new(typed_column(fk, columns)),
         Box::new(ExprNode::Column(ColumnRef::of(target, id))),
     )
 }
 
+/// `column`, compared as its type in `columns` when it is listed there.
+fn typed_column(column: ColumnRef, columns: &[ColumnMeta]) -> ExprNode {
+    let node = ExprNode::Column(column);
+
+    match columns.iter().find(|meta| meta.name == column.name) {
+        Some(meta) => ExprNode::of_type(node, meta.sql_type),
+        None => node,
+    }
+}
+
 /// `fk_1 = target.id_1 AND fk_2 = target.id_2 ..`: the `ON` condition of a
 /// declared composite relation. `fk_columns` are the referencing columns of
-/// source `fk`, paired in order with `target_ids` of source `target`.
+/// source `fk`, of the entity whose columns are `columns`, paired in order
+/// with `target_ids` of source `target`.
 #[doc(hidden)]
 pub fn key_relation_on(
     fk: SourceId,
     fk_columns: &[&'static str],
+    columns: &[ColumnMeta],
     target: SourceId,
     target_ids: &[&'static str],
 ) -> ExprNode {
@@ -70,7 +90,7 @@ pub fn key_relation_on(
         .map(|(column, id)| {
             ExprNode::Binary(
                 BinOp::Eq,
-                Box::new(ExprNode::Column(ColumnRef::of(fk, column))),
+                Box::new(typed_column(ColumnRef::of(fk, column), columns)),
                 Box::new(ExprNode::Column(ColumnRef::of(target, id))),
             )
         })

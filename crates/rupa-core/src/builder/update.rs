@@ -73,7 +73,7 @@ impl<E: Relation> UpdateBuilder<E> {
         self.update
             .set
             .extend(V::SET_COLUMNS.iter().copied().zip(slots(0, set)));
-        and_filter(&mut self.update.filter, slot_filter(E::ID_COLUMNS, set));
+        and_filter(&mut self.update.filter, slot_filter::<E>(set));
         self
     }
 

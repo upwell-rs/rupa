@@ -1,6 +1,6 @@
 use rupa_conformance::{
-    Blob, Blocking, Document, Entry, File, Harness, Item, Label, Note, Price, Review, Setting,
-    Stack, SyncHarness, Token,
+    Blob, Blocking, Document, DomainOrder, Entry, File, Harness, Item, Label, Note, Order, Price,
+    Review, Setting, Stack, StatusNote, SyncHarness, Token,
 };
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
@@ -23,6 +23,9 @@ impl Harness for AsyncMemory {
             .register::<Blob>()
             .register::<File>()
             .register::<Entry>()
+            .register::<Order>()
+            .register::<StatusNote>()
+            .register::<DomainOrder>()
             .register::<Label>()
             .foreign_keys::<Label>();
     }
@@ -52,6 +55,9 @@ impl Harness for SyncMemory {
             .register::<Blob>()
             .register::<File>()
             .register::<Entry>()
+            .register::<Order>()
+            .register::<StatusNote>()
+            .register::<DomainOrder>()
             .register::<Label>()
             .foreign_keys::<Label>();
     }

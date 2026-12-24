@@ -6,6 +6,8 @@
 //! pool itself: owned transactions, repositories over the pool, and
 //! connection reuse after a dropped transaction.
 
+mod enums;
+
 use std::sync::Arc;
 
 use rupa::TxError;
@@ -17,6 +19,7 @@ use rupa::prelude::*;
 use rupa::sql::script::{Backslash, Grammar, Script};
 use rupa::{Database, SecurityContext, TxOptions};
 
+use self::enums::db_repository_takes_enums;
 use crate::{Harness, NewNote, Note};
 
 /// Runs a DDL script statement by statement through `e`, split by
@@ -117,6 +120,7 @@ pub async fn run_pool_cases(mut fresh: impl AsyncFnMut() -> Database) {
         db_owned_tx_commits_and_rolls_back,
         db_dropped_owned_tx_rolls_back_before_reuse,
         db_repository_over_the_pool,
+        db_repository_takes_enums,
         db_secure_tx_is_checked_at_run_time,
         db_connections_return_to_the_pool,
     );

@@ -34,10 +34,12 @@ mod slots;
 mod sources;
 mod subquery;
 mod tx;
+mod typed;
 
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
+use crate::custom::CustomType;
 use crate::value::{SqlType, Value};
 
 pub use aggregate::{Aggregate, AggregateArg, AggregateFn, Window};
@@ -497,6 +499,12 @@ pub enum ExprNode {
     },
     /// A cast to a SQL type.
     Cast(Box<ExprNode>, SqlType),
+    /// An operand whose values are of the type of one's own `.1`, rendered
+    /// and evaluated as `.0`. A comparison with it uses that type's own
+    /// operators: PostgreSQL names them in `pg_catalog`, so an operator
+    /// declared on the search path for a named type is never chosen.
+    /// [`ExprNode::of_type`] builds it.
+    OfType(Box<ExprNode>, &'static CustomType),
     /// Text cast to text of at most `len` characters
     /// (`.cast::<VarChar<N>>()`). Longer text keeps its first `len`
     /// characters on every dialect, as PostgreSQL's cast does.

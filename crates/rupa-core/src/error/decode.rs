@@ -6,6 +6,7 @@ use std::fmt;
 
 use super::Shared;
 use crate::binary::BytesTooLong;
+use crate::custom::UnknownLabel;
 #[cfg(feature = "decimal")]
 use crate::decimal::DecimalError;
 use crate::value::{SqlType, Value};
@@ -66,6 +67,10 @@ pub enum DecodeReason {
     #[cfg(feature = "decimal")]
     #[error("{0}")]
     Decimal(#[source] DecimalError),
+    /// A label the field's [`EnumValue`](crate::custom::EnumValue) does not
+    /// have.
+    #[error("{0}")]
+    UnknownLabel(#[source] UnknownLabel),
     /// A JSON document that does not deserialize into the field's type.
     #[error("{0}")]
     Json(#[source] Shared<serde_json::Error>),
@@ -146,6 +151,12 @@ impl From<TooLong> for DecodeError {
 impl From<BytesTooLong> for DecodeError {
     fn from(error: BytesTooLong) -> Self {
         Self::from(DecodeReason::BytesTooLong(error))
+    }
+}
+
+impl From<UnknownLabel> for DecodeError {
+    fn from(error: UnknownLabel) -> Self {
+        Self::from(DecodeReason::UnknownLabel(error))
     }
 }
 

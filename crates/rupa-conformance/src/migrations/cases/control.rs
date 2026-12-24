@@ -7,8 +7,8 @@ use rupa::migrate::{
 };
 
 use super::support::{
-    assert_no_planted_operator_ran, dialect, plant_operators, planted_calls, policy, script,
-    through, transactional, undoable, version,
+    CATALOG_PROBE, assert_no_planted_operator_ran, dialect, plant_operators, planted_calls, policy,
+    script, through, transactional, undoable, version,
 };
 use super::{Adopt, Apply, Harness, Inspect, Recover, Revert, Session, catalog, versions};
 use crate::migrations::fixture::{RawCommit, ReservedSchema, with_policy};
@@ -381,7 +381,7 @@ pub(super) fn case_the_journal_runs_no_planted_operator<H: Harness>(h: &mut H) {
     let status = wait!(h, entries.status(h.connect())).expect("the journal is inspected");
 
     assert_eq!(status.history.len(), 1);
-    assert_no_planted_operator_ran(h);
+    assert_no_planted_operator_ran(h, CATALOG_PROBE);
 }
 
 pub(super) fn case_renaming_into_reserved_names_cannot_commit<H: Harness>(h: &mut H) {

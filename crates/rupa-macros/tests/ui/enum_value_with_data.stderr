@@ -1,0 +1,17 @@
+error: an `EnumValue` variant has no fields: the column stores only its label
+ --> tests/ui/enum_value_with_data.rs:9:12
+  |
+9 |     Shipped(String),
+  |            ^^^^^^^^
+
+error: an `EnumValue` variant has no fields: the column stores only its label
+  --> tests/ui/enum_value_with_data.rs:16:13
+   |
+16 |     Shipped { to: String },
+   |             ^^^^^^^^^^^^^^
+
+error: `EnumValue` is for enums: a column stores one of its variants' labels
+  --> tests/ui/enum_value_with_data.rs:21:8
+   |
+21 | struct Status {
+   |        ^^^^^^

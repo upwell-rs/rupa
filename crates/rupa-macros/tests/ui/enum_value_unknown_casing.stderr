@@ -1,0 +1,5 @@
+error: unknown casing; expected one of `lowercase`, `UPPERCASE`, `PascalCase`, `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`, `kebab-case`, `SCREAMING-KEBAB-CASE`
+ --> tests/ui/enum_value_unknown_casing.rs:7:27
+  |
+7 | #[enum_value(rename_all = "Kebab-Case")]
+  |                           ^^^^^^^^^^^^

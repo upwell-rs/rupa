@@ -1,7 +1,9 @@
 use rupa::migrate::{DatabaseSchema, Engine, ReadError, StateError, VersionScheme};
 use rupa::{DialectId, Execute as _, raw};
 
-use super::support::{assert_no_planted_operator_ran, dialect, plant_operators, script};
+use super::support::{
+    CATALOG_PROBE, assert_no_planted_operator_ran, dialect, plant_operators, script,
+};
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::read;
 
@@ -107,7 +109,7 @@ pub(super) fn case_reading_runs_no_planted_operator<H: Harness>(h: &mut H) {
             .iter()
             .any(|table| table.name == "planted_calls")
     );
-    assert_no_planted_operator_ran(h);
+    assert_no_planted_operator_ran(h, CATALOG_PROBE);
 }
 
 /// The driver's error a failed read reports as its source.

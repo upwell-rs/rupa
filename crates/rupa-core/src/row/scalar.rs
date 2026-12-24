@@ -2,7 +2,8 @@
 //! expression ([`SelectBuilder::column`](crate::builder::SelectBuilder::column),
 //! [`count`](crate::builder::SelectBuilder::count)) yields.
 //!
-//! Every non-nullable built-in scalar but `bool` and bytes is a [`FromRow`]:
+//! Every non-nullable built-in scalar but `bool` and bytes is a [`FromRow`],
+//! and so is an enum that derives `EnumValue`:
 //! `bool` already shapes `exists()` and write results, and `Option<T>` an
 //! optional row, so neither can be a row type too.
 
@@ -12,8 +13,10 @@ use crate::row::Row;
 use crate::value::ScalarColumn;
 use crate::varchar::VarChar;
 
-/// Decodes column 0 of `row` as `T`.
-fn first<T: ScalarColumn>(row: &dyn Row) -> Result<T, ResultError> {
+/// Decodes column 0 of `row` as `T`: the row of a scalar type of one's own,
+/// such as an enum `#[derive(EnumValue)]` makes. Not public API.
+#[doc(hidden)]
+pub fn first<T: ScalarColumn>(row: &dyn Row) -> Result<T, ResultError> {
     Ok(T::from_value(row.get(0, T::SQL_TYPE)?)?)
 }
 

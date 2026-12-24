@@ -59,6 +59,7 @@ impl Backend for sqlx::Sqlite {
             Value::F32(v) => args.add(f64::from(*v)),
             Value::F64(v) => args.add(*v),
             Value::Text(v) => args.add(v.clone()),
+            Value::Enum(v) => args.add(v.as_str()),
             Value::Bytes(v) => args.add(v.to_vec()),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(v.hyphenated().to_string()),
@@ -88,6 +89,12 @@ impl Backend for sqlx::Sqlite {
         let raw = row.try_get_raw(index).map_err(&driver)?;
         if raw.is_null() {
             return Ok(Value::Null(want));
+        }
+
+        if let (SqlType::Custom(ty), "TEXT") = (want, raw.type_info().name()) {
+            let label: &str = row.try_get_unchecked(index).map_err(&driver)?;
+
+            return Ok(ty.read_text(label));
         }
 
         let stored = match raw.type_info().name() {

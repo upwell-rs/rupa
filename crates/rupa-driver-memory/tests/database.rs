@@ -2,7 +2,7 @@
 //! registry like any other driver.
 
 use rupa::{DbConfig, Driver, Registry};
-use rupa_conformance::{Document, Item, Label, Note, Review};
+use rupa_conformance::{Document, Item, Label, Note, Order, Review, StatusNote};
 use rupa_driver_memory::MemoryDriver;
 
 fn registry() -> Registry {
@@ -12,6 +12,8 @@ fn registry() -> Registry {
             .register::<Review>()
             .register::<Document>()
             .register::<Label>()
+            .register::<Order>()
+            .register::<StatusNote>()
             .foreign_keys::<Label>();
     }))
 }

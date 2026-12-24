@@ -1,16 +1,16 @@
 use std::fmt::Write as _;
 
-use rupa_core::SqlType;
 use rupa_core::ir::PathSeg;
+use rupa_core::{DialectId, SqlType};
 
 use crate::RenderError;
-use crate::writer::{Syntax, UpsertSyntax, common_tx, isolation_sql};
+use crate::writer::{Syntax, UpsertSyntax, common_tx, isolation_sql, unnamed};
 use rupa_core::ir::{IsolationLevel, TxAccess, TxStatement};
 
 pub(crate) struct Postgres;
 
-fn cast_type(ty: SqlType) -> &'static str {
-    match ty {
+fn cast_type(ty: SqlType) -> Result<&'static str, RenderError> {
+    Ok(match ty {
         SqlType::Bool => "boolean",
         SqlType::I16 => "smallint",
         SqlType::I32 => "integer",
@@ -26,7 +26,11 @@ fn cast_type(ty: SqlType) -> &'static str {
         SqlType::TimestampTz => "timestamptz",
         SqlType::Json => "jsonb",
         SqlType::Decimal => "numeric",
-    }
+        SqlType::Custom(custom) => match custom.name {
+            Some(name) => name.quoted(),
+            None => unnamed(custom, DialectId::Postgres, "text")?,
+        },
+    })
 }
 
 impl Syntax for Postgres {
@@ -45,7 +49,7 @@ impl Syntax for Postgres {
     }
 
     fn cast(&self, inner: &str, ty: SqlType) -> Result<String, RenderError> {
-        Ok(format!("CAST({inner} AS {})", cast_type(ty)))
+        Ok(format!("CAST({inner} AS {})", cast_type(ty)?))
     }
 
     /// `CAST(x AS varchar(N))`: an explicit cast cuts longer text silently.
@@ -111,6 +115,10 @@ impl Syntax for Postgres {
     }
 
     fn casts_integer_sum(&self) -> bool {
+        true
+    }
+
+    fn qualifies_custom_operators(&self) -> bool {
         true
     }
 }

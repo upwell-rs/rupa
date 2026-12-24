@@ -3,5 +3,5 @@
 mod refusal;
 mod schema;
 
-pub use refusal::{ExprRefusal, IndexRefusal};
+pub use refusal::{ExprRefusal, IndexRefusal, LabelRefusal};
 pub use schema::{ConstraintChange, SchemaError};

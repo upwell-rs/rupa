@@ -4,6 +4,7 @@
 use bytes::Bytes;
 
 use super::{SqlType, Value};
+use crate::custom::EnumLabel;
 
 /// A value bound to a parameter slot for one call: text, bytes and JSON
 /// borrowed from the caller, plain scalars by value, anything else as a
@@ -35,6 +36,8 @@ pub enum ValueRef<'a> {
     Bytes(&'a [u8]),
     /// A borrowed JSON document.
     Json(&'a serde_json::Value),
+    /// A label of an enum column, which borrows its text from the type.
+    Enum(EnumLabel),
     /// Any value, borrowed.
     Value(&'a Value),
     /// Any value, made for this call (a UUID or a timestamp, say).
@@ -55,6 +58,7 @@ impl ValueRef<'_> {
             ValueRef::Text(_) => SqlType::Text,
             ValueRef::Bytes(_) => SqlType::Bytes,
             ValueRef::Json(_) => SqlType::Json,
+            ValueRef::Enum(label) => SqlType::Custom(label.ty()),
             ValueRef::Value(value) => value.sql_type(),
             ValueRef::Owned(value) => value.sql_type(),
         }
@@ -73,6 +77,7 @@ impl ValueRef<'_> {
             ValueRef::Text(s) => ValueRef::Text(s),
             ValueRef::Bytes(b) => ValueRef::Bytes(b),
             ValueRef::Json(j) => ValueRef::Json(j),
+            ValueRef::Enum(label) => ValueRef::Enum(*label),
             ValueRef::Value(value) => ValueRef::Value(value),
             ValueRef::Owned(value) => ValueRef::Value(value),
         }
@@ -91,6 +96,7 @@ impl ValueRef<'_> {
             ValueRef::Text(s) => Value::Text((*s).to_owned()),
             ValueRef::Bytes(b) => Value::Bytes(Bytes::copy_from_slice(b)),
             ValueRef::Json(j) => Value::Json((*j).clone()),
+            ValueRef::Enum(label) => Value::Enum(*label),
             ValueRef::Value(value) => (*value).clone(),
             ValueRef::Owned(value) => value.clone(),
         }
@@ -140,6 +146,7 @@ impl Value {
             Value::Text(s) => ValueRef::Text(s),
             Value::Bytes(b) => ValueRef::Bytes(b),
             Value::Json(j) => ValueRef::Json(j),
+            Value::Enum(label) => ValueRef::Enum(*label),
             #[allow(unreachable_patterns)]
             other => ValueRef::Value(other),
         }

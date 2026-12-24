@@ -46,3 +46,4 @@ pub const DO_NOTHING: u64 = 53;
 pub const DO_UPDATE: u64 = 54;
 pub const EXCLUDED: u64 = 55;
 pub const SUBQUERY: u64 = 60;
+pub const OF_TYPE: u64 = 61;

@@ -359,7 +359,8 @@ impl Entry {
 }
 
 /// Postgres schema for the conformance entities. Drops and recreates.
-pub const POSTGRES_DDL: &str = r#"
+pub const POSTGRES_DDL: &str = concat!(
+    r#"
 DROP SCHEMA IF EXISTS conformance CASCADE;
 CREATE SCHEMA conformance;
 CREATE TABLE conformance.items (
@@ -438,14 +439,17 @@ CREATE TABLE conformance.labels (
     name    text NOT NULL,
     CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
-"#;
+"#,
+    include_str!("enum_fixture/postgres.sql")
+);
 
 /// MySQL schema (the `conformance` database). A binary collation gives
 /// Postgres-like (case- and accent-sensitive) text comparison and `LIKE`.
 /// The length check is named: the pooled harness re-runs this DDL through
 /// cached prepared statements, and MySQL loses an unnamed check's generated
 /// name when such a statement runs again (error 1059).
-pub const MYSQL_DDL: &str = r#"
+pub const MYSQL_DDL: &str = concat!(
+    r#"
 DROP DATABASE IF EXISTS conformance;
 CREATE DATABASE conformance CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
 CREATE TABLE conformance.items (
@@ -525,7 +529,9 @@ CREATE TABLE conformance.labels (
     CONSTRAINT labels_item FOREIGN KEY (item_id) REFERENCES conformance.items (id),
     CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
-"#;
+"#,
+    include_str!("enum_fixture/mysql.sql")
+);
 
 /// Attaches the `conformance` schema and enforces foreign keys, as the
 /// pools do by default; run once per SQLite connection.
@@ -534,7 +540,8 @@ pub const SQLITE_ATTACH: &str =
 
 /// SQLite schema (in the attached `conformance` database). Drops and
 /// recreates, referencing tables first.
-pub const SQLITE_DDL: &str = r#"
+pub const SQLITE_DDL: &str = concat!(
+    r#"
 DROP TABLE IF EXISTS conformance.labels;
 DROP TABLE IF EXISTS conformance.items;
 DROP TABLE IF EXISTS conformance.notes;
@@ -623,7 +630,9 @@ CREATE TABLE conformance.labels (
     name    TEXT NOT NULL,
     CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
-"#;
+"#,
+    include_str!("enum_fixture/sqlite.sql")
+);
 
 fn at(secs: i64) -> DateTime<Utc> {
     DateTime::from_timestamp(secs, 0).expect("valid timestamp")

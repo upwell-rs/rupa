@@ -62,6 +62,7 @@
 
 #[doc(hidden)]
 pub mod cursor;
+mod custom;
 #[cfg(feature = "dynamic")]
 mod driver;
 #[cfg(feature = "async")]

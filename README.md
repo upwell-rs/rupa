@@ -25,12 +25,17 @@ struct User {
     #[id(generated)] id: i64,
     email: String,
     nickname: Option<String>,
+    role: Role,                         // an enum type, `ENUM(..)` or text
     #[column(json)] prefs: Prefs,       // Serialize + Deserialize; or `prefs: Json<Prefs>`
 }
 
+#[derive(EnumValue)]                    // an enum column: stores 'admin' or 'member'
+#[enum_value(name = "user_role", rename_all = "lowercase")]
+enum Role { Admin, Member }
+
 #[derive(Insertable)]                   // a write shape: what an insert sets
 #[insertable(entity = User)]
-struct NewUser { email: String, prefs: Prefs }
+struct NewUser { email: String, role: Role, prefs: Prefs }
 
 #[derive(Updatable)]                    // a patch: `None` leaves a column as it is
 #[updatable(entity = User)]

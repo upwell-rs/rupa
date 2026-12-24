@@ -111,6 +111,7 @@ impl Encoder<'_> {
                 self.str("kind");
                 self.spec(*spec);
             }
+            ColumnType::Custom(ty) => self.custom(ty),
         }
     }
 

@@ -84,6 +84,7 @@ fn equalities(condition: &ExprNode) -> Vec<(Side<'static>, Side<'static>)> {
 /// One side of an equality of the IR.
 fn side(expr: &ExprNode) -> Side<'static> {
     match expr {
+        ExprNode::OfType(inner, _) => side(inner),
         ExprNode::Column(column) => Side::Column(source_column(column)),
         ExprNode::Param(_) | ExprNode::Value(_) | ExprNode::Const(_) => Side::Value,
         _ => Side::Other,

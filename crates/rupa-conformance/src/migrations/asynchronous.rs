@@ -124,6 +124,9 @@ mod control {
 mod decimal {
     include!("cases/decimal.rs");
 }
+mod enums {
+    include!("cases/enums.rs");
+}
 mod exclusion {
     include!("cases/exclusion.rs");
 }

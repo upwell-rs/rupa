@@ -1,12 +1,14 @@
 //! The token stream that identifies a statement's shape.
 
-use rupa_core::Value;
+use rupa_core::custom::CustomType;
 use rupa_core::dialect::{Capability, Dialect};
 use rupa_core::ir::{
     AggregateArg, ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, FromClause,
     OnConflict, OrderBy, PathSeg, RawPart, Select, Slot, Statement, Subquery, SubqueryKind,
     TableRef,
 };
+
+use rupa_core::{SqlType, Value};
 
 use super::tag;
 use crate::writer::single_row;
@@ -72,8 +74,25 @@ impl<'a, 'b> Shape<'a, 'b> {
         self.len(s.len());
     }
 
+    /// The target of a cast. PostgreSQL names a custom type in it; the other
+    /// dialects write the same for every type of a kind.
+    fn cast_type(&mut self, ty: SqlType) {
+        self.push(u64::from(ty.tag()));
+
+        if let SqlType::Custom(CustomType { name, .. }) = ty {
+            self.text(name.map_or("", |name| name.quoted()));
+        }
+    }
+
+    /// A bound value. A label also gives its type, which decides whether a
+    /// comparison with it is written with qualified operators.
     fn param(&mut self, v: &'a Value) {
         self.push(tag::PARAM);
+
+        if let Value::Enum(label) = v {
+            self.cast_type(SqlType::Custom(label.ty()));
+        }
+
         if self.recording {
             self.refs.push(v);
         } else {
@@ -347,9 +366,14 @@ impl<'a, 'b> Shape<'a, 'b> {
                     }
                 }
             }
+            ExprNode::OfType(e, ty) => {
+                self.push(tag::OF_TYPE);
+                self.cast_type(SqlType::Custom(ty));
+                self.expr(e);
+            }
             ExprNode::Cast(e, ty) => {
                 self.push(tag::CAST);
-                self.push(*ty as u64);
+                self.cast_type(*ty);
                 self.expr(e);
             }
             ExprNode::VarCharCast(e, len) => {
@@ -375,7 +399,7 @@ impl<'a, 'b> Shape<'a, 'b> {
             ExprNode::Aggregate(aggregate) => {
                 self.push(tag::AGGREGATE);
                 self.text(aggregate.function.name());
-                self.push(aggregate.ty as u64);
+                self.push(u64::from(aggregate.ty.tag()));
                 match &aggregate.arg {
                     AggregateArg::Rows => self.push(tag::ROWS),
                     AggregateArg::Value(e) => {

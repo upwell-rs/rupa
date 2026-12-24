@@ -419,7 +419,7 @@ fn relation(
     f: &model::Field,
     target: &syn::Path,
 ) -> syn::Result<TokenStream> {
-    let (ty, column) = (&f.ty, &f.column);
+    let (ty, column, ident) = (&f.ty, &f.column, &input.ident);
     let name = match &f.relation {
         Some(name) => name.clone(),
         None => {
@@ -458,6 +458,7 @@ fn relation(
             forward: quote_spanned! {span=>
                 #ms::relation_on(
                     #ms::ColumnRef::of(new, #column),
+                    <#ident as #ms::Relation>::COLUMNS,
                     earlier,
                     <#target as #ms::Relation>::ID_COLUMNS,
                 )
@@ -465,6 +466,7 @@ fn relation(
             reverse: quote_spanned! {span=>
                 #ms::relation_on(
                     #ms::ColumnRef::of(earlier, #column),
+                    <#ident as #ms::Relation>::COLUMNS,
                     new,
                     <#target as #ms::Relation>::ID_COLUMNS,
                 )

@@ -49,6 +49,7 @@ pub(crate) fn to_mysql(v: &Value) -> Result<mysql::Value, MySqlError> {
         Value::F32(n) => M::Float(*n),
         Value::F64(n) => M::Double(*n),
         Value::Text(s) => M::Bytes(s.clone().into_bytes()),
+        Value::Enum(label) => M::Bytes(label.as_str().into()),
         Value::Bytes(b) => M::Bytes(b.to_vec()),
         #[cfg(feature = "uuid")]
         Value::Uuid(u) => M::Bytes(u.hyphenated().to_string().into_bytes()),
@@ -96,6 +97,7 @@ pub(crate) fn from_mysql(v: &mysql::Value, want: SqlType, index: usize) -> Resul
         (SqlType::F32 | SqlType::F64, M::Double(f)) => Value::F64(*f),
         (SqlType::F32 | SqlType::F64, M::Float(f)) => Value::F64(f64::from(*f)),
         (SqlType::Text, M::Bytes(b)) => Value::Text(column.utf8(b)?.to_owned()),
+        (SqlType::Custom(ty), M::Bytes(b)) => ty.read_text(column.utf8(b)?),
         (SqlType::Bytes, M::Bytes(b)) => Value::Bytes(b.clone().into()),
         #[cfg(feature = "uuid")]
         (SqlType::Uuid, M::Bytes(b)) => {

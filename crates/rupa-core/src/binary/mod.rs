@@ -10,7 +10,7 @@ use serde::{Serialize, Serializer};
 
 use crate::error::{DecodeError, DecodeReason};
 use crate::schema::ColumnType;
-use crate::value::{Comparable, ScalarColumn, SqlType, Value, ValueRef};
+use crate::value::{Comparable, Ordered, ScalarColumn, SqlType, Value, ValueRef};
 
 /// At most `N` bytes, stored as `VARBINARY(N)` on MySQL and as `BYTEA` with a
 /// length check on PostgreSQL.
@@ -156,6 +156,8 @@ impl<'de, const N: usize> Deserialize<'de> for VarBinary<N> {
 
 impl<const N: usize> Comparable for VarBinary<N> {}
 
+impl<const N: usize> Ordered for VarBinary<N> {}
+
 impl<const N: usize> ScalarColumn for VarBinary<N> {
     type Base = Self;
     const SQL_TYPE: SqlType = SqlType::Bytes;
@@ -182,6 +184,8 @@ impl<const N: usize> ScalarColumn for VarBinary<N> {
 }
 
 impl<const N: usize> Comparable for [u8; N] {}
+
+impl<const N: usize> Ordered for [u8; N] {}
 
 /// Exactly `N` bytes (hashes, tokens, keys), stored with an exact length check
 /// as `VARBINARY(N)` on MySQL and `BYTEA` on PostgreSQL. A stored value of any

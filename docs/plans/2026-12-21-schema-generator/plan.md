@@ -724,7 +724,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   value, paths, indexes and operator classes on every driver; pinned checksums are unchanged; compile-fail
   for an unmarked struct, an `Option` of one and a `Vec<String>`, each naming the fix; comparing a JSON
   column still doesn't compile; no document still says JSON is inferred; done when: the branch checks pass
-- [ ] **T4 — Enum columns** — tier: senior; depends on: T3;
+- [x] **T4 — Enum columns** — tier: senior; depends on: T3;
   files: `crates/rupa-core/`, `crates/rupa-macros/`, `crates/rupa-sql/`, `crates/rupa-migrate/`,
   `crates/rupa/`, `crates/rupa-conformance/`, `crates/rupa-driver-*/`, `README.md`; senior because it
   extends `SqlType` and `Value` across every driver; adds `EnumValue` with `rename` and `rename_all`,
@@ -972,3 +972,47 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   `json.into_inner()`.
 - `&Json<T>` has no `IntoIterator`: it makes the compiler recurse without end (E0275) in unrelated code.
   `From<Json<T>> for T` isn't allowed by the orphan rule.
+- The CI feature matrix found that the JSON column tests of `rupa-migrate` used the PostgreSQL module
+  without its feature. They now build only with `postgres` (commit `11ce6d25`, pushed to the pull request).
+
+**T4, enum columns**
+
+- The branch has about 1,450 code lines without tests and docs, over the guideline. The derive, the
+  column type and its rendering and binding on every driver belong together.
+- A PostgreSQL type name may carry a schema (`#[enum_value(name = .., schema = ..)]`). It is quoted
+  when the derive expands, so it costs nothing at run time.
+- Enums have no `MinMax`, and keyset paging by one is refused with `CursorError::EnumKey`, since the
+  engines sort them differently.
+- tokio-postgres and postgres bind every value of a domain column as its base type, not only enums.
+- PostgreSQL never matches a domain to `anyenum`, so a domain over an enum had no `=` or `IN`. The owner
+  had it fixed in this branch (Q11): every comparison with a named enum casts its non-value operands,
+  `CAST(x AS <enum>) OPERATOR(pg_catalog.=) ..`. A cast to the column's own type is dropped by
+  PostgreSQL, so indexes still apply. Hand-written SQL over such a domain needs the same cast.
+- On MySQL, plans refuse labels that MySQL would change without an error: trailing spaces, NUL and
+  backslash (`SchemaError::EnumLabel`). After review, enum columns render as
+  `ENUM(..) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`, so labels that differ only in case stay apart.
+- MySQL can't parse a CHECK constraint or expression again when its literal holds a quote and the session
+  uses `NO_BACKSLASH_ESCAPES` (error 1064). That is older than this branch; the owner decides what follows
+  (Q12). The enum migration case avoids such a label.
+- Plans can't create PostgreSQL enum types until the type steps (T9). Until then the conformance case
+  creates the type with `Plan::native(Engine::Postgres, ..)`.
+- `SqlType`, `ColumnType`, `Value` and `ValueRef` get a variant each, which breaks exhaustive matches.
+  `docs/migrations.md` has an upgrade note; pinned checksums and the SQL rupa writes are unchanged.
+- After review (gate rows F5, F6), comparisons with a named PostgreSQL enum use
+  `OPERATOR(pg_catalog.op)`, in queries and in CHECKs and indexes, since PostgreSQL's enum operators take
+  any enum and an exact one on the search path would win. An operand carries its type in the IR through a
+  new node, `ExprNode::OfType`. The catalog encoder ignores it, so checksums are unchanged. Relation joins
+  (`relation_on`, `key_relation_on`, hidden API of the derives) now take the entity's columns.
+- After review (F14), range comparisons and `MinMax` need a new marker trait, `Ordered: Comparable`. The
+  built-in scalars implement it and `#[derive(EnumValue)]` doesn't. Breaking for code that names
+  `Comparable` as the bound for ranges; `docs/migrations.md` has an upgrade note.
+- After review (F15), the memory driver orders a named enum by declaration and an unnamed one by text, as
+  the engines do.
+- Beyond the review: `#[derive(EnumValue)]` also implements `FromRow`, so `select().column(..)` on an
+  enum column returns the enum. An enum with its own `FromRow` impl no longer compiles with the derive.
+- PostgreSQL type names without a schema resolve through the search path; that goes to the search-path
+  follow-up plan (Q8, gate row F7).
+- For the tidying pass, found in T4's first follow-up review and not in its ledger: `typed_column`
+  (`rupa-core/src/join/relation.rs`) and the closure in `columns_equal` (`rupa-core/src/builder/mod.rs`)
+  repeat the same steps; `rupa-core/src/expr.rs` (about 760 lines) could move its comparison methods into
+  `expr/compare.rs`.

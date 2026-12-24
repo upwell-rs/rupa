@@ -57,7 +57,7 @@ impl<E: Entity> DeleteBuilder<E> {
     /// ([`get_key`](crate::key::get_key)). Not public API.
     #[doc(hidden)]
     pub fn by_id_slots(mut self) -> Self {
-        and_filter(&mut self.delete.filter, slot_filter(E::ID_COLUMNS, 0));
+        and_filter(&mut self.delete.filter, slot_filter::<E>(0));
         self
     }
 }

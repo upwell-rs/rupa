@@ -1,5 +1,6 @@
 //! Selects, and the clauses they share with other statements.
 
+use rupa_core::custom::CustomType;
 use rupa_core::ir::{Direction, ExprNode, FromClause, JoinKind, Select, SourceId};
 
 use super::{NullsOrdering, Writer, prec};
@@ -33,6 +34,16 @@ impl Writer<'_> {
     }
 
     pub(super) fn select(&mut self, s: &Select) -> Result<(), RenderError> {
+        self.select_as(s, None)
+    }
+
+    /// A select whose columns are cast to `compared`, when given: the
+    /// named type a comparison with them is of.
+    pub(super) fn select_as(
+        &mut self,
+        s: &Select,
+        compared: Option<&'static CustomType>,
+    ) -> Result<(), RenderError> {
         self.enter_select(s)?;
         self.sql.push_str("SELECT ");
         if s.projection.is_empty() {
@@ -44,7 +55,7 @@ impl Writer<'_> {
                 self.sql.push_str(", ");
             }
 
-            self.expr(node, prec::ANY)?;
+            self.typed_operand(node, compared, prec::ANY)?;
         }
 
         self.select_tail(s)

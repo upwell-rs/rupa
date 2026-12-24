@@ -4,7 +4,7 @@
 
 Derive and attribute macros: `#[derive(Entity)]` with its entity capabilities
 (among them the entity's own write shapes), the write-shape derives `#[derive(Insertable)]` and `#[derive(Updatable)]`,
-`#[derive(Model)]`, `#[derive(Filter)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
+`#[derive(Model)]`, `#[derive(Filter)]`, `#[derive(EnumValue)]`, `table!`, `#[query]`, `#[repository]`, `on!` and
 `#[rupa::dsl::function]`. A DSL function may take type parameters with
 defaults (`fn lower<T: Text = String>(s: Expr<T>) -> Expr<T>`): they type the
 builder, and its one lowering runs at the defaults. The generated builder
@@ -40,6 +40,14 @@ is read from `ScalarColumn::KIND`. `Uuid` and the chrono types need rupa's
 `BLOB`). A field of a write shape or a filter takes any form of its bytes,
 whichever of the two the entity has: `Vec<u8>`, `Bytes`, `&Vec<u8>`,
 `&Bytes`, `&[u8]` or `Cow<[u8]>`, and an `Option` of it for a nullable one.
+
+`#[derive(EnumValue)]` makes an enum without data a column type, stored as its
+variants' labels ([Enums](../../docs/migrations.md#enums)). It emits
+`EnumValue`, `ScalarColumn`, `Comparable` and `FromRow`, with each label a
+constant, and refuses duplicate labels, unknown casings and variants with
+fields. It leaves out `Ordered`, so range comparisons and `min`/`max` don't
+compile on an enum. An enum
+that derives only serde's traits is stored with `#[column(json)]`.
 
 An entity has no read-by-id or write surface until `#[entity(..)]` names a
 capability: `get`, `insert`, `update_columns` or `delete`, each one

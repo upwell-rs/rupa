@@ -228,6 +228,10 @@ pub enum CursorError {
     /// shares.
     #[error("a JSON column cannot be a cursor's sort key")]
     JsonKey,
+    /// A sort key is an enum column, which each backend orders its own way:
+    /// by declaration or by the label's text.
+    #[error("an enum column cannot be a cursor's sort key; each database orders one differently")]
+    EnumKey,
     /// The sort keys do not fix a unique key of every source (by holding
     /// it, or through a join condition) or, over groups, every grouping
     /// key, so a page boundary could fall between two rows that tie.
@@ -413,10 +417,9 @@ fn source_key(
         .and_then(|source| source.columns.iter().find(|c| c.name == column.name))
         .ok_or(CursorError::NotAColumn { position })?;
     let code = match meta.kind {
-        StorageKind::Scalar => type_code(meta.sql_type),
-        StorageKind::Json => None,
-    }
-    .ok_or(CursorError::JsonKey)?;
+        StorageKind::Scalar => type_code(meta.sql_type)?,
+        StorageKind::Json => return Err(CursorError::JsonKey),
+    };
     let projected = projection.iter().position(
         |p| matches!(p, ExprNode::Column(c) if c.source == column.source && c.name == column.name),
     );
@@ -455,7 +458,7 @@ fn aggregate_key(
         .iter()
         .position(|p| matches!(p, ExprNode::Aggregate(a) if **a == *aggregate))
         .ok_or(CursorError::NotAColumn { position })?;
-    let code = type_code(aggregate.ty).ok_or(CursorError::JsonKey)?;
+    let code = type_code(aggregate.ty)?;
 
     if let Some(ExprNode::Column(column)) = aggregate.arg.expr() {
         hash.write(&column.source.0.to_le_bytes());

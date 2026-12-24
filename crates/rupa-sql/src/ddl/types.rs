@@ -18,7 +18,7 @@
 use rupa_core::DialectId;
 use rupa_core::schema::{ColumnDef, ColumnDefault, ColumnSpec, ColumnType, TypeSupport};
 
-use super::{SchemaError, literal};
+use super::{SchemaError, custom, literal};
 
 /// The most digits of a decimal SQLite stores exactly, as an `i64`.
 const SQLITE_DECIMAL_DIGITS: u8 = 18;
@@ -31,6 +31,7 @@ pub(super) fn type_name(column: &ColumnDef, dialect: DialectId) -> Result<String
     };
     let name = match (column.ty, dialect) {
         (ColumnType::Kind(spec), _) => return kind_name(column, *spec, dialect),
+        (ColumnType::Custom(ty), _) => return custom::type_name(column.name, ty, dialect),
         (ColumnType::VarChar(0) | ColumnType::VarBinary(0) | ColumnType::Binary(0), _) => {
             return Err(invalid());
         }
@@ -172,7 +173,10 @@ fn postgres(ty: ColumnType) -> &'static str {
         ColumnType::Timestamp => "TIMESTAMP",
         ColumnType::TimestampTz => "TIMESTAMPTZ",
         ColumnType::Json => "JSONB",
-        ColumnType::Decimal { .. } | ColumnType::VarChar(_) | ColumnType::Kind(_) => {
+        ColumnType::Decimal { .. }
+        | ColumnType::VarChar(_)
+        | ColumnType::Kind(_)
+        | ColumnType::Custom(_) => {
             unreachable!("handled by type_name")
         }
     }
@@ -197,7 +201,8 @@ fn mysql(ty: ColumnType) -> &'static str {
         | ColumnType::VarChar(_)
         | ColumnType::VarBinary(_)
         | ColumnType::Binary(_)
-        | ColumnType::Kind(_) => {
+        | ColumnType::Kind(_)
+        | ColumnType::Custom(_) => {
             unreachable!("handled by type_name")
         }
     }
@@ -220,7 +225,7 @@ fn sqlite(ty: ColumnType) -> &'static str {
         | ColumnType::Timestamp
         | ColumnType::TimestampTz
         | ColumnType::Json => "TEXT",
-        ColumnType::Kind(_) => unreachable!("handled by type_name"),
+        ColumnType::Kind(_) | ColumnType::Custom(_) => unreachable!("handled by type_name"),
     }
 }
 

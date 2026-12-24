@@ -10,6 +10,7 @@
 use std::borrow::Cow;
 
 use super::*;
+use crate::custom::str_eq;
 use crate::key::{IdArg, KeyError, KeyWriter};
 
 /// How a field of type `Self` without an attribute is stored: as the type
@@ -18,6 +19,7 @@ use crate::key::{IdArg, KeyError, KeyWriter};
     message = "`{Self}` is not a column type",
     label = "not a column type",
     note = "to store it as a JSON document, make the field a `Json<{Self}>`, or mark it `#[column(json)]`",
+    note = "to store an enum without data as its label, derive `EnumValue` for it",
     note = "to store it as a value of its own, implement `ScalarColumn` for it"
 )]
 pub trait TypedField: Sized {
@@ -212,31 +214,13 @@ pub const fn references_id_type(columns: &[ColumnMeta], ids: &[&str], column: &C
     let mut i = 0;
     while i < columns.len() {
         if str_eq(columns[i].name, ids[0]) {
-            return columns[i].sql_type as u8 == column.sql_type as u8;
+            return columns[i].sql_type.same(column.sql_type);
         }
 
         i += 1;
     }
 
     false
-}
-
-const fn str_eq(a: &str, b: &str) -> bool {
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
-
-    let mut i = 0;
-    while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
-
-        i += 1;
-    }
-
-    true
 }
 
 /// For an `Insertable` companion: the error message of the first field

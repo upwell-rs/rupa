@@ -4,6 +4,7 @@ mod classes;
 mod comments;
 mod constraints;
 mod down;
+mod enums;
 mod expressions;
 #[cfg(feature = "postgres")]
 mod json_columns;
