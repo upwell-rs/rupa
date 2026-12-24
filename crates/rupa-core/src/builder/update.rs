@@ -3,6 +3,7 @@
 use std::marker::PhantomData;
 
 use crate::capability::{CanUpdateColumns, RowKey, Updatable, shape_key};
+use crate::column::__private::with_values;
 use crate::column::{Column, SetExpr, SetValue};
 use crate::entity::Relation;
 use crate::error::WriteError;
@@ -61,6 +62,11 @@ impl<E: Relation> UpdateBuilder<E> {
     /// anything is sent, or with the error of a key refused before. A row
     /// that does not exist is [`WriteError::NotFound`], and a model whose key
     /// is `None` is [`WriteError::NoKey`].
+    ///
+    /// # Panics
+    ///
+    /// If a shape does not give one value per column, as its [`Updatable`]
+    /// impl must.
     pub fn one<V: UpdateValue<E>>(self, value: &V) -> V::Update {
         V::update(self, value)
     }
@@ -115,17 +121,22 @@ impl<E: Relation> UpdateBuilder<E> {
     /// Adds `value`'s assignments without restricting rows; combine with
     /// `filter`. A value with no assignments leaves the update empty, which
     /// rendering refuses.
+    ///
+    /// # Panics
+    ///
+    /// If `value` does not give one value per column, as its [`Updatable`]
+    /// impl must.
     pub fn apply<V: Updatable<E>>(mut self, value: &V) -> Self {
         self.push_values(value);
         self
     }
 
     fn push_values<V: Updatable<E>>(&mut self, value: &V) {
-        let set = V::SET_COLUMNS.iter().zip(value.update_values());
+        let set = with_values(V::SET_COLUMNS.iter().copied(), value.update_values());
 
         self.update
             .set
-            .extend(set.filter_map(|(c, v)| v.map(|v| (*c, ExprNode::Value(v.into_value())))));
+            .extend(set.filter_map(|(c, v)| v.map(|v| (c, ExprNode::Value(v.into_value())))));
     }
 
     /// Sets a column of `E` to a field value, encoded as the entity stores it

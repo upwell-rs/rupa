@@ -53,6 +53,26 @@ impl Updatable<Orders> for Refused {
     }
 }
 
+/// An update shape of a note that gives this many values for it. Only one
+/// keeps the contract of [`Updatable`].
+struct Notes(usize);
+
+impl Updatable<Orders> for Notes {
+    type Key = Keyed<i64>;
+
+    const SET_COLUMNS: &'static [&'static str] = &["note"];
+
+    fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
+        key.scalar(&7_i64);
+
+        Ok(())
+    }
+
+    fn update_values(&self) -> impl Iterator<Item = Option<ValueRef<'_>>> {
+        std::iter::repeat_n(Some(ValueRef::Text("gift")), self.0)
+    }
+}
+
 /// The insert shape of an order's id. Without one it breaks the contract of
 /// [`Insertable`]: it gives no value for its column.
 struct NewOrder(Option<i64>);
@@ -263,6 +283,18 @@ fn mysql_gives_back_the_id_it_generates_for_a_zero() {
 #[should_panic(expected = "one value per column of `INSERT_COLUMNS`")]
 fn a_shape_with_another_number_of_values_than_columns_is_a_bug() {
     let _ = insert::<Orders>().value(&NewOrder(None)).returning_id();
+}
+
+#[test]
+#[should_panic(expected = "expected a value for the column `note` to write")]
+fn an_update_shape_with_fewer_values_than_columns_is_a_bug() {
+    let _ = update::<Orders>().one(&Notes(0));
+}
+
+#[test]
+#[should_panic(expected = "expected no more values to write than columns")]
+fn an_update_shape_with_more_values_than_columns_is_a_bug() {
+    let _ = update::<Orders>().apply(&Notes(2));
 }
 
 #[test]
