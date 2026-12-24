@@ -225,10 +225,22 @@ update::<Order>().one(&order).execute(&db)?;
   `insert` capability for `insert` and `delete` for `delete`.
 - The columns that link a row to its parent always take the parent's
   values; a row's own field of such a column is ignored. An update or a
-  delete only touches rows of that parent: a listed row of another one
-  fails with `WriteError::NotFound`. With `insert` and `update` and a key
-  the application supplies, it is a unique violation instead: the update
-  finds no row of this parent, and the insert hits the primary key.
+  delete only touches rows of that parent.
+- A save can't move a row to another parent. To move one, update the
+  column that links it first, in the same transaction, then load again.
+- Moving it in the model instead fails: with `insert` and a key the
+  application supplies, as a unique violation, since the parent has no
+  such row and the insert hits the primary key; otherwise, under
+  `update`, as `WriteError::NotFound`.
+- Without `update`, some saves succeed and move nothing. With `insert`
+  and a key the database generates, the row counts as stored: it stays
+  where it was, or with `delete` as well is deleted. With `delete` alone
+  it is deleted.
+- With a key the application supplies and `delete`, the row may instead
+  be deleted under the old parent before the new one looks for it: when
+  the old parent comes earlier in its list, or is removed from it. With
+  `insert` the save then succeeds and inserts it anew, which loses the
+  columns the model lacks and whatever the database deletes with the row.
 - Stored rows that the list lacks are kept, unless the field says
   `delete`.
 - With `insert` on a model that updates, a key the database generates
