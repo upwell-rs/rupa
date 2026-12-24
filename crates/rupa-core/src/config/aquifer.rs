@@ -74,6 +74,8 @@ struct WrittenPool {
     /// Connections older than this are closed when returned.
     #[config(default = "30m")]
     max_lifetime: Option<String>,
+    /// Statements that run this long or longer are reported as warnings.
+    slow_statement: Option<String>,
 }
 
 /// Options of the Postgres drivers. A duration is text such as `"500ms"`,

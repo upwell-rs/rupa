@@ -99,6 +99,7 @@ duration_options!(
     acquire_timeout,
     idle_timeout,
     max_lifetime,
+    slow_statement,
     connect_timeout,
     busy_timeout,
 );
