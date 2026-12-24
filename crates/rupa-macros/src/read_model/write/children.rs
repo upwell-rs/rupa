@@ -215,7 +215,9 @@ impl ReadModel {
         let base = self.base_of(list, span);
         let rows = self.rows_of(list);
 
-        quote_spanned!(span=> #ms::#function::<#base, Self, _>(graph, node, #rows, #beside)?;)
+        let (graph, node) = (local("graph", span), local("node", span));
+
+        quote_spanned!(span=> #ms::#function::<#base, Self, _>(#graph, #node, #rows, #beside)?;)
     }
 
     /// The rows `other` holds, for the deletion through `list`: none unless
@@ -272,6 +274,13 @@ impl ReadModel {
             )
         })
     }
+}
+
+/// The local `name` of the generated method, reported at `span`. It takes no
+/// hygiene from `span`, which is a token of the user's: one a `macro_rules!`
+/// macro passed on can't see the method's locals.
+pub(super) fn local(name: &str, span: Span) -> Ident {
+    Ident::new(name, Span::call_site().located_at(span))
 }
 
 /// `tokens`, resolving as they did and reported at `span`.

@@ -9,6 +9,7 @@ use syn::spanned::Spanned;
 use crate::capability::write_key_fn;
 use crate::read_model::parse::ReadModel;
 
+use super::children::local;
 use super::field::BaseField;
 use super::flat::WriteKind;
 
@@ -25,7 +26,9 @@ impl ReadModel {
             let handle = self.typed_handle(&quote!(#base), f.column, ty);
             let value = quote!(&self.#fi);
 
-            quote_spanned!(ty.span()=> #ms::write_key_field::<#ty, _, _, _>(&#handle, #value, key)?;)
+            let key = local("key", ty.span());
+
+            quote_spanned!(ty.span()=> #ms::write_key_field::<#ty, _, _, _>(&#handle, #value, #key)?;)
         });
         let write_key = write_key_fn(ms, parts);
         let marks = ids().map(|f| {
