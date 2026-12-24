@@ -228,16 +228,27 @@ update::<Order>().one(&order).execute(&db)?;
   delete only touches rows of that parent.
 - A save can't move a row to another parent. To move one, update the
   column that links it first, in the same transaction, then load again.
-- Moving it in the model instead fails: with `insert` and a key the
+- Moving it in the model instead fails, unless the application supplies
+  a key that holds the linking column: with `insert` and a key the
   application supplies, as a unique violation, since the parent has no
   such row and the insert hits the primary key; otherwise, under `insert`
   or `update`, as `WriteError::NotFound`. With `delete` alone the save
   succeeds and deletes the row.
-- With a key the application supplies and `delete`, the row may instead
-  be deleted under the old parent before the new one looks for it: when
-  the old parent comes earlier in its list, or is removed from it. With
-  `insert` the save then succeeds and inserts it anew, which loses the
-  columns the model lacks and whatever the database deletes with the row.
+- With a key the application supplies that doesn't hold the linking
+  column, and `delete`, the row may instead be deleted under the old
+  parent before the new one looks for it: when the old parent comes
+  earlier in its list, or is removed from it. With `insert` the save then
+  succeeds and inserts it anew, which loses the columns the model lacks
+  and whatever the database deletes with the row.
+- A supplied key that holds the linking column, as `(cart_id, code)`
+  does, takes the new parent's value there, so it names a row of that
+  parent. With `insert` the row is added anew, whichever parent comes
+  first, and the save returns `Ok`. The old row stays, so there are two,
+  unless `delete` under the old parent removes it, with the columns the
+  model lacks and whatever the database deletes with it. With `update`
+  and without `insert` the save is `WriteError::NotFound`. If the new
+  parent has a row of that key already, none is added: `update` writes to
+  that one, and `insert` alone leaves it as it is.
 - Stored rows that the list lacks are kept, unless the field says
   `delete`.
 - With `insert` on a model that updates, a key the database generates
@@ -257,8 +268,16 @@ update::<Order>().one(&order).execute(&db)?;
   another, so it can move between lists that differ by `filter`. It can't
   move between lists of different relations, which changes the column that
   links it: the list it moves to takes it for a row of another parent,
-  and with `delete` alone the row stays as it was. A list without write
-  options keeps no row: it only shows what was read.
+  and with `delete` alone the row stays as it was. Not so when a supplied
+  key holds that column, as `(from_id, to_id)` does: the list it moves to
+  treats it as above, and `delete` on the list it left removes the old
+  row, also with `delete` alone. A list without write options keeps no
+  row: it only shows what was read.
+- A row that several lists with `update` hold is written once for each,
+  in the order of the fields, so the last one wins: an untouched copy in
+  a later list undoes an edit in an earlier one, and the save returns
+  `Ok`. Such lists should not overlap, or only one of them should have
+  `update`, whose edits are then the ones saved.
 - A model with a written list is no `Insertable` or `Updatable`, since a
   statement of its own row would drop the list. So `.value(&m)` and
   `.one(&m)` give a `Write` of all its rows instead of a statement to
