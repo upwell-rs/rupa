@@ -86,6 +86,41 @@ fn a_statement_reported_without_text_shows_everything_else() {
 }
 
 #[test]
+fn a_statement_reported_without_text_is_never_slow() {
+    let capture = Capture::new(Level::TRACE);
+    let always = Slow::from(Some(Duration::ZERO));
+
+    capture.during(|| {
+        for report in [Report::WithoutText, Report::Observed] {
+            let sync = report.now(info(SQL), always, || Ok::<_, Refused>(()));
+            let asynchronous = poll(pin!(
+                report.awaited(info(SQL), always, async { Ok::<_, Refused>(()) })
+            ));
+
+            assert!(sync.is_ok());
+            assert!(matches!(asynchronous, Poll::Ready(Ok(()))));
+        }
+    });
+
+    let log = capture.log();
+    let slow: Vec<_> = log
+        .events
+        .iter()
+        .map(|event| (event.level, event.field("slow")))
+        .collect();
+
+    assert_eq!(
+        slow,
+        [
+            (Level::DEBUG, Some("false")),
+            (Level::DEBUG, Some("false")),
+            (Level::WARN, Some("true")),
+            (Level::WARN, Some("true")),
+        ]
+    );
+}
+
+#[test]
 fn a_failure_is_a_warning_with_its_kind() {
     let capture = Capture::new(Level::DEBUG);
 

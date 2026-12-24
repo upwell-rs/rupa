@@ -15,7 +15,7 @@ impl Report {
         slow: Slow,
         run: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, E> {
-        now(self.of(info), slow, run)
+        self.work(info, slow).now(run)
     }
 }
 

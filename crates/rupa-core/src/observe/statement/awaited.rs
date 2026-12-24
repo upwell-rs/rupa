@@ -17,7 +17,7 @@ impl Report {
         slow: Slow,
         run: impl Future<Output = Result<T, E>>,
     ) -> impl Future<Output = Result<T, E>> {
-        awaited(self.of(info), slow, run)
+        self.work(info, slow).awaited(run)
     }
 }
 
