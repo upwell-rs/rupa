@@ -8,7 +8,7 @@ mod writes;
 
 use std::task::{Context, Poll, Waker};
 
-use super::state::tests::fixtures::{Line, row};
+use super::state::tests::fixtures::row;
 use super::{Graph, Write};
 use crate::asynchronous::{self, BoxExecutor, TxConnection as _};
 use crate::dialect::{DialectId, DynDialect};
@@ -23,6 +23,6 @@ use crate::sync;
 use crate::tx::{PendingRollback, TxOptions, TxSlot};
 use crate::value::{SqlType, Value};
 
-pub(crate) use super::state::tests::fixtures::{Order, Orders, order};
-pub(crate) use fake::Conn;
-use fake::{Held, Odd};
+pub(crate) use super::state::tests::fixtures::{Order, Orders, lines, order};
+use fake::Odd;
+pub(crate) use fake::{Conn, Held};

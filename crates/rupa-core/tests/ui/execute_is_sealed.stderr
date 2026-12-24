@@ -13,8 +13,8 @@ help: the trait `rupa_core::exec::sealed::Sealed<E, ()>` is not implemented for 
             `Query<R>` implements `rupa_core::exec::sealed::Sealed<E, Buffered<Awaited>>`
             `Query<R>` implements `rupa_core::exec::sealed::Sealed<E, Buffered<Immediate>>`
             `Query<R>` implements `rupa_core::exec::sealed::Sealed<E, Streamed<<E as Engine>::Mode>>`
-            `rupa_core::Write<R>` implements `rupa_core::exec::sealed::Sealed<E, Buffered<Awaited>>`
-            `rupa_core::Write<R>` implements `rupa_core::exec::sealed::Sealed<E, Buffered<Immediate>>`
+            `rupa_core::Write<R, W>` implements `rupa_core::exec::sealed::Sealed<E, Buffered<Awaited>>`
+            `rupa_core::Write<R, W>` implements `rupa_core::exec::sealed::Sealed<E, Buffered<Immediate>>`
 note: required by a bound in `Execute`
  --> src/exec/engine.rs
   |

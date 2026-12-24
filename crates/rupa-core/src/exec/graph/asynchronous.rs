@@ -7,7 +7,7 @@ use crate::asynchronous::{Executor, Transaction, Transactional};
 use crate::dialect::Dialect;
 use crate::exec::{Awaited, Buffered, Execute, sealed};
 
-impl<E: Transactional + ?Sized, R: Send> sealed::Sealed<E, Buffered<Awaited>> for Write<R> {}
+impl<E: Transactional + ?Sized, R: Send, W> sealed::Sealed<E, Buffered<Awaited>> for Write<R, W> {}
 
 /// A write on an async executor: in one transaction, unless it is a single
 /// statement. A model that can't be written sends nothing.
@@ -15,10 +15,10 @@ impl<E: Transactional + ?Sized, R: Send> sealed::Sealed<E, Buffered<Awaited>> fo
 /// Dropping the future drops the open transaction, which rolls back before
 /// the connection's next statement. Dropped while the transaction begins or
 /// ends, it poisons the connection (see the [module docs](crate::tx)).
-impl<E: Transactional + ?Sized, R: Send> Execute<E, Buffered<Awaited>> for Write<R> {
+impl<E: Transactional + ?Sized, R: Send, W> Execute<E, Buffered<Awaited>> for Write<R, W> {
     #[allow(refining_impl_trait)]
     fn execute(self, engine: &E) -> impl Future<Output = Result<R, E::Error>> + Send {
-        run_atomically(self, engine)
+        run_atomically(self.finished(), engine)
     }
 }
 

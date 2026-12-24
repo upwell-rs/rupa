@@ -51,6 +51,18 @@ impl Row {
         Self::new::<E>(RowWrite::Insert(values))
     }
 
+    /// Inserts a row of `E` with `values`, which are not borrowed.
+    pub(super) fn insert_owned<E: Relation>(
+        values: impl IntoIterator<Item = (&'static str, Value)>,
+    ) -> Self {
+        let values = values
+            .into_iter()
+            .map(|(column, value)| (column, Input::Value(value)))
+            .collect();
+
+        Self::new::<E>(RowWrite::Insert(values))
+    }
+
     /// Sets `set` on the row of `E` with the key `key`, if it has the values
     /// of `links`, which take the place of the row's own.
     pub(super) fn update<'v, E: Relation>(
@@ -91,6 +103,12 @@ impl Row {
             return value.clone();
         }
 
+        self.stored(node, column)
+    }
+
+    /// The value of `column` as the database stored it, where `node` is this
+    /// row: a reference to the one read back, whatever it is written with.
+    pub(super) fn stored(&mut self, node: NodeId, column: &str) -> Input {
         let known = self.wanted.iter().position(|wanted| wanted.name == column);
         let at = known.unwrap_or_else(|| {
             let meta = self
@@ -256,6 +274,11 @@ impl Row {
             .map(|column| column.name)
             .chain(key.iter().copied())
             .map(ColumnRef::new)
+    }
+
+    /// Whether it updates a row of `table`.
+    pub(super) fn updates(&self, table: TableRef) -> bool {
+        self.table == table && matches!(self.write, RowWrite::Update { .. })
     }
 
     /// Checks that a statement wrote one row.

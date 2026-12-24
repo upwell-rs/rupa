@@ -1,49 +1,54 @@
-error[E0277]: `LineView` can't be inserted into `Line` as a model
-  --> tests/ui/model_write_not_insertable.rs:20:36
+error[E0277]: `LineView` is not an insert shape for `Line`
+  --> tests/ui/model_write_not_insertable.rs:21:30
    |
-20 |     let _ = insert::<Line>().model(&LineView { sku: String::new() });
-   |                              ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a model that inserts `Line` rows on its own
-   |                              |
-   |                              required by a bound introduced by this call
+21 |     let _ = insert::<Line>().value(&LineView { sku: String::new() });
+   |                              ^^^^^ unsatisfied trait bound
    |
-help: the trait `InsertModel<Line>` is not implemented for `LineView`
-  --> tests/ui/model_write_not_insertable.rs:12:1
+help: the trait `Insertable<Line>` is not implemented for `LineView`
+  --> tests/ui/model_write_not_insertable.rs:13:1
    |
-12 | pub struct LineView { sku: String }
+13 | pub struct LineView { sku: String }
    | ^^^^^^^^^^^^^^^^^^^
-   = note: add `insert` to the model's options: `#[model(entity = Line, insert)]`
-   = note: a model with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
-note: required by a bound in `InsertBuilder::<E>::model`
-  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   = note: derive `Insertable` on an input struct with `#[insertable(entity = Line)]`, or add `insert` to `Line`'s `#[entity(..)]` to insert whole rows
+   = note: for a `Model`, add `insert` to its options: `#[model(entity = Line, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+help: the trait `Insertable<Line>` is implemented for `Line`
+  --> tests/ui/model_write_not_insertable.rs:7:27
    |
-   | impl<E: Relation> InsertBuilder<E> {
-...
-   |     pub fn model<M>(self, model: &M) -> Write<E::Id>
-...
-   |         M: InsertModel<E> + ?Sized,
-   |            ^^^^^^^^^^^^^^ required by this bound in `InsertBuilder::<E>::model`
+ 7 | #[entity(table = "lines", insert)]
+   |                           ^^^^^^
+   = note: required for `LineView` to implement `InsertValue<Line>`
 
-error[E0277]: `NewLine` can't be inserted into `Line` as a model
-  --> tests/ui/model_write_not_insertable.rs:21:36
+error[E0277]: `NewLine` is not an insert shape for `Line`
+  --> tests/ui/model_write_not_insertable.rs:22:30
    |
-21 |     let _ = insert::<Line>().model(&NewLine { sku: String::new() });
-   |                              ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a model that inserts `Line` rows on its own
-   |                              |
-   |                              required by a bound introduced by this call
+22 |     let _ = insert::<Line>().value(&NewLine { sku: String::new() });
+   |                              ^^^^^ unsatisfied trait bound
    |
-help: the trait `InsertModel<Line>` is not implemented for `NewLine`
-  --> tests/ui/model_write_not_insertable.rs:17:1
+help: the trait `Insertable<Line>` is not implemented for `NewLine`
+  --> tests/ui/model_write_not_insertable.rs:18:1
    |
-17 | pub struct NewLine { sku: String }
+18 | pub struct NewLine { sku: String }
    | ^^^^^^^^^^^^^^^^^^
-   = note: add `insert` to the model's options: `#[model(entity = Line, insert)]`
-   = note: a model with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
-note: required by a bound in `InsertBuilder::<E>::model`
-  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   = note: derive `Insertable` on an input struct with `#[insertable(entity = Line)]`, or add `insert` to `Line`'s `#[entity(..)]` to insert whole rows
+   = note: for a `Model`, add `insert` to its options: `#[model(entity = Line, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+help: the trait `Insertable<Line>` is implemented for `Line`
+  --> tests/ui/model_write_not_insertable.rs:7:27
    |
-   | impl<E: Relation> InsertBuilder<E> {
-...
-   |     pub fn model<M>(self, model: &M) -> Write<E::Id>
-...
-   |         M: InsertModel<E> + ?Sized,
-   |            ^^^^^^^^^^^^^^ required by this bound in `InsertBuilder::<E>::model`
+ 7 | #[entity(table = "lines", insert)]
+   |                           ^^^^^^
+   = note: required for `NewLine` to implement `InsertValue<Line>`
+
+error[E0277]: `LineView` is not an update shape for `Line`
+  --> tests/ui/model_write_not_insertable.rs:23:30
+   |
+23 |     let _ = update::<Line>().one(&LineView { sku: String::new() });
+   |                              ^^^ unsatisfied trait bound
+   |
+help: the trait `Updatable<Line>` is not implemented for `LineView`
+  --> tests/ui/model_write_not_insertable.rs:13:1
+   |
+13 | pub struct LineView { sku: String }
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: derive `Updatable` on a patch struct with `#[updatable(entity = Line)]`, or add `update` to `Line`'s `#[entity(..)]` to write whole rows back by id
+   = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = Line, update)]` and `#[id]`
+   = note: required for `LineView` to implement `UpdateValue<Line>`

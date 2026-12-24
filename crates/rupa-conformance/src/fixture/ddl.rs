@@ -6,7 +6,8 @@ pub const POSTGRES_DDL: &str = concat!(
     include_str!("../enum_fixture/postgres.sql"),
     include_str!("../composite_fixture/postgres.sql"),
     include_str!("../array_fixture/postgres.sql"),
-    include_str!("../set_fixture/postgres.sql")
+    include_str!("../set_fixture/postgres.sql"),
+    include_str!("../nested_fixture/postgres.sql")
 );
 
 /// MySQL schema (the `conformance` database). A binary collation gives
@@ -17,7 +18,8 @@ pub const POSTGRES_DDL: &str = concat!(
 pub const MYSQL_DDL: &str = concat!(
     include_str!("mysql.sql"),
     include_str!("../enum_fixture/mysql.sql"),
-    include_str!("../set_fixture/mysql.sql")
+    include_str!("../set_fixture/mysql.sql"),
+    include_str!("../nested_fixture/mysql.sql")
 );
 
 /// Attaches the `conformance` schema and enforces foreign keys, as the
@@ -30,5 +32,6 @@ pub const SQLITE_ATTACH: &str =
 pub const SQLITE_DDL: &str = concat!(
     include_str!("sqlite.sql"),
     include_str!("../enum_fixture/sqlite.sql"),
-    include_str!("../set_fixture/sqlite.sql")
+    include_str!("../set_fixture/sqlite.sql"),
+    include_str!("../nested_fixture/sqlite.sql")
 );

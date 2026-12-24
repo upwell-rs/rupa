@@ -6,7 +6,7 @@ mod write_models;
 
 use rupa::core::error::{ResultError, WriteError};
 use rupa::core::exec::graph::{Graph, Input, Link};
-use rupa::core::model::{InsertModel, NestedInsert};
+use rupa::core::model::NestedInsert;
 use rupa::core::{SqlType, Value};
 use rupa::prelude::*;
 use rupa::{DialectId, Postgres};
@@ -27,7 +27,7 @@ struct Models<T, E>(std::marker::PhantomData<(T, E)>);
 
 impl<T, E> Otherwise for Models<T, E> {}
 
-impl<E: Relation, T: InsertModel<E>> Models<T, E> {
+impl<E: Relation, T: Insertable<E>> Models<T, E> {
     const ANSWER: bool = true;
 }
 

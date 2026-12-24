@@ -15,7 +15,15 @@ use crate::model::mentions_param;
 use crate::read_model::parse::ReadModel;
 
 use super::field::BaseField;
-use super::graph::InsertAs;
+
+/// How a model is inserted.
+#[derive(Clone, Copy)]
+pub(super) enum InsertAs {
+    /// On its own, or under a parent.
+    Own,
+    /// Only under a parent, which supplies columns the model lacks.
+    Nested,
+}
 
 /// The statement a shape is for: a variant of the runtime's `WriteKind`.
 #[derive(Clone, Copy)]
@@ -61,7 +69,7 @@ impl ReadModel {
             }
             InsertAs::Nested => None,
         };
-        let graph = self.graph_insert(&generics, values, inserted);
+        let graph = self.graph_insert(&generics, values);
 
         quote! {
             const _: () = {

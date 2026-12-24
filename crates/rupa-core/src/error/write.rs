@@ -8,8 +8,8 @@ use crate::ir::TableRef;
 /// A write of several statements rolls back, so nothing the model wrote is
 /// kept. A write of one statement has no transaction: an insert has stored
 /// its row when the key it gets back turns out to be `NULL`
-/// ([`KeyNotReturned`](Self::KeyNotReturned)) or not readable as the entity's
-/// id type, and an update has changed several rows when it fails with
+/// ([`KeyNotReturned`](Self::KeyNotReturned)) or what it gets back is not
+/// readable as the id or the entity, and an update has changed several rows when it fails with
 /// [`ResultError::TooManyRows`](crate::ResultError::TooManyRows). Both take an
 /// entity that does not match its table.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -23,15 +23,25 @@ pub enum WriteError {
         /// The table.
         table: TableRef,
     },
-    /// `update::<E>().model(..)` was asked of a builder that already had
-    /// assignments or a filter, which a model's update can't take. Raised
-    /// before anything is sent.
+    /// `update::<E>().one(..)` was given a model with nested rows on a
+    /// builder that already had assignments or a filter, which such an update
+    /// can't take. Raised before anything is sent.
     #[error(
-        "the update of `{table}` can't combine `.model(..)` with `set`, `apply`, `one` or `filter`"
+        "the update of `{table}` can't combine a model with nested rows with `set`, `apply`, \
+         `filter` or another `one`"
     )]
     Combined {
         /// The table.
         table: TableRef,
+    },
+    /// The id of the one inserted row was asked of an insert of another
+    /// number of rows. Raised before anything is sent.
+    #[error("the insert into `{table}` gives back the id of one row, but it has {rows} rows")]
+    NotOneRow {
+        /// The table.
+        table: TableRef,
+        /// How many rows the insert has, those nested in them not counted.
+        rows: usize,
     },
     /// The statement writing a row wrote none: no row has the key, or the
     /// one that has it belongs to another parent.

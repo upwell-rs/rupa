@@ -3,6 +3,7 @@
 
 pub(in crate::exec::graph) mod fixtures;
 mod inserts;
+mod returns;
 mod runs;
 mod updates;
 
@@ -11,11 +12,11 @@ use crate::column::{ColumnMeta, Generated, StorageKind};
 use crate::error::ErrorKind;
 use crate::ir::{BinOp, ColumnRef, ExprNode, FromClause, Insert, Select, TableRef, Update};
 use crate::key::KeyError;
-use crate::model::NestedInsert;
+use crate::model::{NestedInsert, NestedUpdate};
 use crate::row::ValueRows;
 use crate::value::SqlType;
 
 use fixtures::{
-    Line, Lines, Orders, RETURNING, Tokens, both, column, equal, insert, order, read, refused, row,
-    rows, run, text, update, update_order, value,
+    Line, Lines, Order, Orders, RETURNING, Tokens, both, column, equal, insert, lines, order, read,
+    refused, row, rows, run, text, update, update_order, value,
 };

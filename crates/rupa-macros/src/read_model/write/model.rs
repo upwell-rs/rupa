@@ -7,7 +7,7 @@ use crate::read_model::parse::{ReadModel, WriteOption};
 
 use super::checks::written_once;
 use super::field::BaseField;
-use super::graph::InsertAs;
+use super::flat::InsertAs;
 
 impl ReadModel {
     /// What the write options and `#[id]` add to the model's code: nothing

@@ -1,15 +1,17 @@
-//! Tests of `insert::<E>().model(..)` and `update::<E>().model(..)`: what
-//! they run, and what they refuse before anything is sent.
+//! Tests of what inserts and updates give for a shape and for a model with
+//! nested rows: what they run, and what they refuse before anything is sent.
 
-use super::{insert, update};
-use crate::capability::{CanInsert, Keyed, Updatable};
+use super::{
+    InsertRows, InsertValue, UpdateBuilder, UpdateValue, insert, insert_all_nested, insert_nested,
+    update, update_nested,
+};
+use crate::capability::{CanInsert, Insertable, Keyed, Updatable};
 use crate::dialect::DialectId;
 use crate::entity::{Entity, FromRow, Relation};
 use crate::error::{ResultError, WriteError};
-use crate::exec::graph::tests::{Conn, Order, Orders, order};
-use crate::exec::{ExecError, Execute, Write};
+use crate::exec::graph::tests::{Conn, Held, Order, Orders, lines, order};
+use crate::exec::{ExecError, Execute, InsertOf, UpdateOf, Write, now};
 use crate::key::{KeyError, KeyWriter};
-use crate::model::InsertModel;
 use crate::row::Row;
 use crate::value::{Value, ValueRef};
 
@@ -51,18 +53,80 @@ impl Updatable<Orders> for Refused {
     }
 }
 
-fn sqlite() -> Conn {
-    Conn::new(DialectId::Sqlite)
+/// The insert shape of an order: its id, if the application supplies one.
+struct NewOrder(Option<i64>);
+
+impl Insertable<Orders> for NewOrder {
+    const INSERT_COLUMNS: &'static [&'static str] = &["id"];
+
+    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
+        self.0.map(ValueRef::I64).into_iter()
+    }
 }
 
-fn model(id: Option<i64>) -> Order {
-    order(id, Vec::new())
+/// The insert shape of an order whose id the database generates.
+struct Gift;
+
+impl Insertable<Orders> for Gift {
+    const INSERT_COLUMNS: &'static [&'static str] = &["note"];
+
+    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
+        [ValueRef::Text("gift")].into_iter()
+    }
+}
+
+/// An order is written with its lines, so it is no shape.
+impl InsertValue<Orders> for Order {
+    type Insert = Write<i64, InsertOf<Orders, Self>>;
+
+    type InsertAll = Write<Vec<i64>, InsertOf<Orders, Self>>;
+
+    fn insert(value: &Self) -> Self::Insert {
+        insert_nested(value)
+    }
+
+    fn insert_all<'a>(values: impl IntoIterator<Item = &'a Self>) -> Self::InsertAll {
+        insert_all_nested(values)
+    }
+}
+
+impl UpdateValue<Orders> for Order {
+    type Update = Write<(), UpdateOf<Orders, Self>>;
+
+    fn update(builder: UpdateBuilder<Orders>, value: &Self) -> Self::Update {
+        update_nested(builder, value)
+    }
+}
+
+fn conn(dialect: DialectId) -> Conn {
+    Conn::new(dialect)
+}
+
+fn sqlite() -> Conn {
+    conn(DialectId::Sqlite)
+}
+
+/// Executes `write` in both modes, which must send the same; the result, and
+/// what was sent.
+fn execute<R: Send, W>(dialect: DialectId, write: impl Fn() -> Write<R, W>) -> (R, Vec<String>) {
+    let blocking = conn(dialect);
+    let awaited = Held::new(conn(dialect), None);
+
+    let result = write().execute(&blocking).expect("writes");
+
+    now(write().execute(&awaited)).expect("writes");
+
+    assert_eq!(blocking.sent(), awaited.conn.sent(), "both modes agree");
+
+    (result, blocking.sent())
 }
 
 /// The error `write` fails with, which must have sent nothing.
-fn refused(write: Write<()>) -> ResultError {
+fn refused<R, W>(write: Write<R, W>) -> ResultError {
     let conn = sqlite();
-    let error = write.execute(&conn).expect_err("refused");
+    let Err(error) = write.execute(&conn) else {
+        panic!("expected a refused write");
+    };
 
     assert!(conn.sent().is_empty());
 
@@ -70,42 +134,152 @@ fn refused(write: Write<()>) -> ResultError {
 }
 
 #[test]
-fn an_inserted_model_gives_the_id_of_its_row() {
-    let conn = sqlite();
+fn a_shape_gives_a_statement_to_go_on_with() {
+    let rows: InsertRows<Orders, Gift> = insert::<Orders>().value(&Gift).value(&Gift);
+    let more = insert::<Orders>().values(&[Gift, Gift]).value(&Gift);
+    let inferred = insert().value(&Gift);
 
-    let id = insert::<Orders>().model(&model(None)).execute(&conn);
-
-    assert_eq!(id.expect("inserts"), 7);
-    assert_eq!(conn.sent(), ["INSERT orders"]);
+    assert_eq!(rows.insert.rows.len(), 2);
+    assert_eq!(more.insert.rows.len(), 3);
+    assert_eq!(inferred.insert.table, Orders::TABLE);
 }
 
-/// Inserts a model of any entity, naming no bound on its id.
-fn save<E: Entity + CanInsert, M: InsertModel<E>>(model: &M) -> Write<E::Id> {
-    insert::<E>().model(model)
+/// Inserts any shape, as code did before nested models could be inserted.
+fn add<E: Relation + CanInsert, V: Insertable<E>>(shape: &V) -> InsertRows<E, V> {
+    insert::<E>().value(shape).value(shape)
 }
 
-#[test]
-fn code_generic_over_the_entity_inserts_a_model() {
-    let conn = sqlite();
-
-    let id = save::<Orders, _>(&model(None)).execute(&conn);
-
-    assert_eq!(id.expect("inserts"), 7);
-}
-
-#[test]
-fn an_updated_model_updates_its_row() {
-    let conn = sqlite();
-
-    let updated = update::<Orders>().model(&model(Some(7))).execute(&conn);
-
-    updated.expect("updates");
-    assert_eq!(conn.sent(), ["UPDATE orders"]);
+/// Inserts a model with nested rows of any entity, naming no bound on its id.
+fn save<E, M>(model: &M) -> Write<E::Id, InsertOf<E, M>>
+where
+    E: Entity + CanInsert,
+    M: InsertValue<E, Insert = Write<E::Id, InsertOf<E, M>>>,
+{
+    insert::<E>().value(model)
 }
 
 #[test]
-fn a_model_without_a_key_is_refused() {
-    let write = update::<Orders>().model(&model(None));
+fn generic_code_takes_shapes_or_nested_models() {
+    let rows = add::<Orders, _>(&Gift);
+    let (id, _) = execute(DialectId::Sqlite, || {
+        save::<Orders, _>(&order(None, lines(1)))
+    });
+
+    assert_eq!(rows.insert.rows.len(), 2);
+    assert_eq!(id, 7);
+}
+
+#[test]
+fn a_nested_model_gives_the_id_of_its_row() {
+    let (id, sent) = execute(DialectId::Sqlite, || {
+        insert::<Orders>().value(&order(None, lines(1)))
+    });
+
+    assert_eq!(id, 7);
+    assert_eq!(sent, ["BEGIN", "INSERT orders", "INSERT lines", "COMMIT"]);
+}
+
+#[test]
+fn nested_models_give_their_ids_in_one_transaction() {
+    let orders = [order(None, lines(1)), order(None, lines(0))];
+
+    let (ids, sent) = execute(DialectId::Sqlite, || insert::<Orders>().values(&orders));
+
+    assert_eq!(ids, [7, 7]);
+    assert_eq!(
+        sent,
+        [
+            "BEGIN",
+            "INSERT orders",
+            "INSERT lines",
+            "INSERT orders",
+            "COMMIT"
+        ]
+    );
+}
+
+#[test]
+fn no_nested_models_send_nothing() {
+    let none: [Order; 0] = [];
+
+    let (ids, sent) = execute(DialectId::MySql, || insert::<Orders>().values(&none));
+    let (count, counted) = execute(DialectId::MySql, || {
+        insert::<Orders>().values(&none).affected()
+    });
+
+    assert_eq!((ids, count), (Vec::new(), 0));
+    assert_eq!((sent, counted), (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn a_nested_insert_counts_its_own_rows_and_reads_nothing_it_does_not_need() {
+    let orders = [order(None, lines(0)), order(None, lines(0))];
+
+    let (count, sent) = execute(DialectId::MySql, || {
+        insert::<Orders>().values(&orders).affected()
+    });
+
+    assert_eq!(count, 2);
+    assert_eq!(sent, ["BEGIN", "INSERT orders", "INSERT orders", "COMMIT"]);
+}
+
+#[test]
+fn a_shape_gives_back_a_generated_id_on_every_dialect() {
+    let (id, sent) = execute(DialectId::Sqlite, || {
+        insert::<Orders>().value(&Gift).returning_id()
+    });
+
+    assert_eq!((id, sent), (7, vec!["INSERT orders".to_owned()]));
+
+    let (id, sent) = execute(DialectId::MySql, || {
+        insert::<Orders>().value(&Gift).returning_id()
+    });
+
+    assert_eq!(id, 7);
+    assert_eq!(sent, ["BEGIN", "INSERT orders", "SELECT", "COMMIT"]);
+}
+
+#[test]
+fn a_shape_gives_back_a_supplied_id_without_reading_it() {
+    let (id, sent) = execute(DialectId::MySql, || {
+        insert::<Orders>().value(&NewOrder(Some(3))).returning_id()
+    });
+
+    assert_eq!((id, sent), (3, vec!["INSERT orders".to_owned()]));
+}
+
+#[test]
+fn the_id_of_another_number_of_rows_than_one_is_refused() {
+    let several = [order(None, lines(1)), order(None, lines(1))];
+    let none: [Order; 0] = [];
+    let writes = [
+        (insert().values(&[Gift, Gift]).returning_id(), 2),
+        (insert().values(&[] as &[Gift]).returning_id(), 0),
+        (insert().values(&several).returning_id(), 2),
+        (insert().values(&none).returning_id(), 0),
+    ];
+
+    for (write, expected) in writes {
+        assert!(matches!(
+            refused(write),
+            ResultError::Write(WriteError::NotOneRow { table, rows })
+                if table == Orders::TABLE && rows == expected
+        ));
+    }
+}
+
+#[test]
+fn an_updated_nested_model_updates_its_row() {
+    let ((), sent) = execute(DialectId::Sqlite, || {
+        update::<Orders>().one(&order(Some(7), lines(0)))
+    });
+
+    assert_eq!(sent, ["UPDATE orders"]);
+}
+
+#[test]
+fn a_nested_model_without_a_key_is_refused() {
+    let write = update::<Orders>().one(&order(None, lines(0)));
 
     assert!(matches!(
         refused(write),
@@ -114,11 +288,11 @@ fn a_model_without_a_key_is_refused() {
 }
 
 #[test]
-fn a_model_after_assignments_or_a_filter_is_refused() {
-    let edit = model(Some(7));
+fn a_nested_model_after_assignments_or_a_filter_is_refused() {
+    let edit = order(Some(7), lines(0));
     let writes = [
-        update::<Orders>().filter(false).model(&edit),
-        update::<Orders>().apply(&Refused).model(&edit),
+        update::<Orders>().filter(false).one(&edit),
+        update::<Orders>().apply(&Refused).one(&edit),
     ];
 
     for write in writes {
@@ -131,7 +305,9 @@ fn a_model_after_assignments_or_a_filter_is_refused() {
 
 #[test]
 fn a_refused_key_keeps_its_error() {
-    let write = update::<Orders>().one(&Refused).model(&model(Some(7)));
+    let write = update::<Orders>()
+        .one(&Refused)
+        .one(&order(Some(7), lines(0)));
 
     assert!(matches!(
         refused(write),

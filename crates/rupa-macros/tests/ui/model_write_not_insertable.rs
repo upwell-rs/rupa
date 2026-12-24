@@ -1,4 +1,5 @@
-//! `insert().model(..)` of a model that doesn't insert on its own.
+//! `insert().value(..)` and `update().one(..)` of a model that isn't written
+//! on its own.
 use rupa::prelude::*;
 
 /// A line of an order.
@@ -17,6 +18,7 @@ pub struct LineView { sku: String }
 pub struct NewLine { sku: String }
 
 fn main() {
-    let _ = insert::<Line>().model(&LineView { sku: String::new() });
-    let _ = insert::<Line>().model(&NewLine { sku: String::new() });
+    let _ = insert::<Line>().value(&LineView { sku: String::new() });
+    let _ = insert::<Line>().value(&NewLine { sku: String::new() });
+    let _ = update::<Line>().one(&LineView { sku: String::new() });
 }

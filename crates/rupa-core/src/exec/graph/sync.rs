@@ -5,20 +5,21 @@ use crate::dialect::Dialect;
 use crate::exec::{Buffered, Execute, Immediate, sealed};
 use crate::sync::{Executor, Transactional};
 
-impl<E: Transactional + ?Sized, R> sealed::Sealed<E, Buffered<Immediate>> for Write<R> {}
+impl<E: Transactional + ?Sized, R, W> sealed::Sealed<E, Buffered<Immediate>> for Write<R, W> {}
 
 /// A write on a sync executor: in one transaction, unless it is a single
 /// statement. A model that can't be written sends nothing.
-impl<E: Transactional + ?Sized, R> Execute<E, Buffered<Immediate>> for Write<R> {
+impl<E: Transactional + ?Sized, R, W> Execute<E, Buffered<Immediate>> for Write<R, W> {
     #[allow(refining_impl_trait)]
     fn execute(self, engine: &E) -> Result<R, E::Error> {
+        let write = self.finished();
         let dialect = engine.dialect().id();
 
-        self.graph.ensure_runnable(dialect)?;
+        write.graph.ensure_runnable(dialect)?;
 
-        match self.graph.is_one_statement(dialect) {
-            true => run(self, engine),
-            false => engine.transaction(|tx| run(self, tx)),
+        match write.graph.is_one_statement(dialect) {
+            true => run(write, engine),
+            false => engine.transaction(|tx| run(write, tx)),
         }
     }
 }

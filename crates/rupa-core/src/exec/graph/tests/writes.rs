@@ -2,10 +2,9 @@
 
 use super::*;
 
-/// Inserts an order with `lines` lines, and gives back its id.
-pub(super) fn insert_order(lines: i32) -> Write<i64> {
-    let lines = (0..lines).map(|number| Line { number, sku: "pen" });
-    let order: Order = order(None, lines.collect());
+/// Inserts an order with `count` lines, and gives back its id.
+pub(super) fn insert_order(count: i32) -> Write<i64> {
+    let order = order(None, lines(count));
 
     Write::new(Graph::inserting::<Orders, _>(&order), i64::from_key)
 }
