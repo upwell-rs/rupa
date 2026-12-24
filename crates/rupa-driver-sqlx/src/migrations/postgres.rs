@@ -7,6 +7,7 @@ use rupa_migrate::StateError;
 use rupa_migrate::protocol::postgres::State;
 
 use super::Engine;
+use crate::executor::Report;
 use crate::{SqlxError, SqlxExecutor};
 
 rupa_migrate::__session!(async, postgres, SqlxExecutor<sqlx::Postgres>);
@@ -39,7 +40,9 @@ impl Engine<sqlx::Postgres> for State {
 
         executor.migration.user_statement(&rendered.sql)?;
 
-        executor.dispatch(statement, expect).await
+        executor
+            .dispatch(statement, expect, Report::Unobserved)
+            .await
     }
 }
 

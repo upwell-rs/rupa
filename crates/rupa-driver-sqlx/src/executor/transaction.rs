@@ -11,7 +11,7 @@ use rupa_core::lock::{LockKey, LockState};
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{TxOptions, TxSlot};
 
-use super::{SqlxExecutor, SqlxTx};
+use super::{Report, SqlxExecutor, SqlxTx};
 #[cfg(feature = "migrations")]
 use crate::migrations;
 use crate::{Backend, SqlxError};
@@ -41,7 +41,7 @@ impl<DB: Backend> Executor for SqlxExecutor<DB> {
         #[cfg(feature = "migrations")]
         migrations::Engine::outside_run(&self.migration)?;
 
-        self.dispatch(statement, expect).await
+        self.dispatch(statement, expect, Report::Observed).await
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {

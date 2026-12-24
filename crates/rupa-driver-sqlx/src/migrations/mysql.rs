@@ -7,6 +7,7 @@ use rupa_migrate::StateError;
 use rupa_migrate::protocol::mysql::State;
 
 use super::Engine;
+use crate::executor::Report;
 use crate::{SqlxError, SqlxExecutor};
 
 rupa_migrate::__session!(async, mysql, SqlxExecutor<sqlx::MySql>);
@@ -39,6 +40,8 @@ impl Engine<sqlx::MySql> for State {
 
         executor.migration.user_statement(&rendered.sql)?;
 
-        executor.dispatch(statement, expect).await
+        executor
+            .dispatch(statement, expect, Report::Unobserved)
+            .await
     }
 }

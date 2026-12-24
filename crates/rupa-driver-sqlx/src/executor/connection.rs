@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use futures_util::lock::{Mutex, MutexGuard};
 use rupa_core::Dialect;
@@ -10,6 +11,7 @@ use rupa_core::asynchronous::{Tx, TxConnection};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::lock::LockState;
+use rupa_core::observe::{Slow, SqlText, StatementInfo, awaited};
 use rupa_core::query::Expect;
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxSlot};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
@@ -22,6 +24,16 @@ use crate::{Backend, SqlxError};
 /// A transaction (or savepoint) on a [`SqlxExecutor`]. Dropped while open, it
 /// leaves the rollback to the executor (see the crate docs).
 pub type SqlxTx<'t, DB> = Tx<&'t SqlxExecutor<DB>>;
+
+/// Whether a dispatched statement is reported to the application.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Report {
+    /// The application's own statement.
+    Observed,
+    /// A migration's statement, which is not reported.
+    #[cfg(feature = "migrations")]
+    Unobserved,
+}
 
 /// Executes queries on one sqlx connection.
 ///
@@ -39,6 +51,7 @@ pub struct SqlxExecutor<DB: Backend> {
     pub(crate) cursor_ids: CursorIds,
     pub(crate) open_cursor: OpenCursor,
     pub(super) broken: AtomicBool,
+    pub(crate) slow: Slow,
     #[cfg(feature = "migrations")]
     pub(crate) migration: DB::Migration,
 }
@@ -58,6 +71,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
             cursor_ids: CursorIds::default(),
             open_cursor: OpenCursor::default(),
             broken: AtomicBool::new(false),
+            slow: Slow::default(),
             #[cfg(feature = "migrations")]
             migration: DB::Migration::default(),
         }
@@ -66,6 +80,16 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// Connects to `url` with sqlx's defaults.
     pub async fn connect(url: &str) -> Result<Self, SqlxError> {
         Ok(Self::new(DB::Connection::connect(url).await?))
+    }
+
+    /// Reports a statement that runs for `threshold` or longer as slow. It
+    /// has effect only with a feature that reports statements (`tracing`).
+    /// A pool sets it from
+    /// [`PoolConfig::slow_statement`](rupa_core::config::PoolConfig::slow_statement).
+    pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
+        self.slow = Slow::from(Some(threshold));
+
+        self
     }
 
     /// The underlying connection. Statements sent through it directly bypass
@@ -209,14 +233,32 @@ impl<DB: Backend> SqlxExecutor<DB> {
         &self,
         statement: &Statement,
         expect: Expect,
+        report: Report,
     ) -> Result<Outcome, SqlxError> {
         let mut conn = self.lock().await?;
 
         self.clean_on(&mut conn).await?;
+        let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let sending = self.locks.before(statement);
-        let result = lock_timed_out(statement, self.run_on(&mut conn, statement, expect).await);
+        let info = self.info(statement, SqlText::from(rendered.reported()));
+        let send = async {
+            lock_timed_out(
+                statement,
+                self.run_rendered(&mut conn, &rendered, expect).await,
+            )
+        };
+        let result = match report {
+            Report::Observed => awaited(info, self.slow, send).await,
+            #[cfg(feature = "migrations")]
+            Report::Unobserved => send.await,
+        };
 
         sending.after(result)
+    }
+
+    /// What is reported about `statement`, sent as `sql`.
+    pub(crate) fn info<'a>(&self, statement: &Statement, sql: SqlText<'a>) -> StatementInfo<'a> {
+        StatementInfo::new(self.dialect.id(), statement, sql)
     }
 
     pub(crate) fn failed(&self, e: impl Into<SqlxError>) -> SqlxError {

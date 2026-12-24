@@ -11,11 +11,12 @@ use std::vec;
 
 use futures_util::lock::MutexGuard;
 use futures_util::stream::{self, Stream};
-use futures_util::{TryFutureExt, TryStreamExt};
+use futures_util::{StreamExt as _, TryFutureExt, TryStreamExt};
 use rupa_core::Dialect as _;
 use rupa_core::asynchronous::{Executor as _, Portal, Snapshot};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::{Statement, TxStatement};
+use rupa_core::observe::{SqlText, StatementInfo, awaited};
 use rupa_core::query::Expect;
 use rupa_core::row::AsyncRowCursor;
 use rupa_core::tx::Reading;
@@ -162,7 +163,11 @@ impl<DB: Backend> AsyncRowCursor for SqlxCursor<'_, DB> {
                 .and_then(|()| Ok(rupa_sql::render_cached(statement, &self.exec.dialect)?));
 
             match rendered {
-                Ok(rendered) => self.beside = Some(Box::pin(self.exec.beside(rendered, expect))),
+                Ok(rendered) => {
+                    let info = self.exec.info(statement, SqlText::Runtime);
+
+                    self.beside = Some(Box::pin(self.exec.beside(info, rendered, expect)));
+                }
                 Err(e) => return Poll::Ready(Some(Err(e))),
             }
         }
@@ -240,11 +245,24 @@ impl<DB: Backend> SqlxExecutor<DB> {
     }
 
     /// Runs `rendered` beside an open cursor, whose reading guard stands
-    /// in for the busy check.
-    async fn beside(&self, rendered: CachedSql, expect: Expect) -> Result<Outcome, SqlxError> {
+    /// in for the busy check. `info` describes it but for its text, which
+    /// only `rendered`, owned here, can lend.
+    async fn beside(
+        &self,
+        mut info: StatementInfo<'static>,
+        rendered: CachedSql,
+        expect: Expect,
+    ) -> Result<Outcome, SqlxError> {
         let mut conn = self.conn.lock().await;
 
-        self.run_rendered(&mut conn, rendered, expect).await
+        info.sql = SqlText::from(rendered.reported());
+
+        awaited(
+            info,
+            self.slow,
+            self.run_rendered(&mut conn, &rendered, expect),
+        )
+        .await
     }
 
     /// Sends the `BEGIN` or `COMMIT` of the snapshot an open cursor owns,
@@ -262,18 +280,29 @@ impl<DB: Backend> SqlxExecutor<DB> {
         Ok(())
     }
 
-    /// Rows read as sqlx reads them.
+    /// Rows read as sqlx reads them. sqlx sends the statement when its
+    /// stream is first polled, so opening reads the first row.
     async fn lazy(
         &self,
         statement: Statement,
     ) -> Result<impl Stream<Item = Result<DB::Row, SqlxError>> + Send + '_, SqlxError> {
         let mut conn = self.ready().await?;
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let args = arguments(&mut conn, &rendered.params)
-            .await
-            .map_err(|e| self.failed(e))?;
+        let info = self.info(&statement, SqlText::from(rendered.reported()));
+        let (first, rows) = awaited(info, self.slow, async {
+            let args = arguments(&mut conn, &rendered.params)
+                .await
+                .map_err(|e| self.failed(e))?;
+            let mut rows = DB::lazy(conn, Arc::clone(&rendered.sql), args, rendered.keep)
+                .map_err(|e| self.failed(e))
+                .fuse();
+            let first = rows.try_next().await?;
 
-        Ok(DB::lazy(conn, rendered.sql, args, rendered.keep).map_err(|e| self.failed(e)))
+            Ok::<_, SqlxError>((first, rows))
+        })
+        .await?;
+
+        Ok(stream::iter(first.map(Ok)).chain(rows))
     }
 
     /// Rows fetched `size` at a time through a server-side cursor, which
@@ -286,14 +315,19 @@ impl<DB: Backend> SqlxExecutor<DB> {
     ) -> Result<impl Stream<Item = Result<DB::Row, SqlxError>> + Send + '_, SqlxError> {
         let mut conn = self.ready().await?;
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let args = arguments(&mut conn, &rendered.params)
-            .await
-            .map_err(|e| self.failed(e))?;
         let id = self.cursor_ids.next();
+        let info = self.info(&statement, SqlText::from(rendered.reported()));
 
-        DB::fetch_once(&mut conn, Arc::from(id.declare(&rendered.sql)), args)
-            .await
-            .map_err(|e| self.failed(e))?;
+        awaited(info, self.slow, async {
+            let args = arguments(&mut conn, &rendered.params)
+                .await
+                .map_err(|e| self.failed(e))?;
+
+            DB::fetch_once(&mut conn, Arc::from(id.declare(&rendered.sql)), args)
+                .await
+                .map_err(|e| self.failed(e))
+        })
+        .await?;
         self.open_cursor.opened(id);
 
         drop(conn);

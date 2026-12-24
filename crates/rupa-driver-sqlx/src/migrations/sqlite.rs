@@ -12,6 +12,7 @@ use rupa_migrate::protocol::sqlite::{self, State, authorize};
 use sqlx::Connection as _;
 
 use super::Engine;
+use crate::executor::Report;
 use crate::{SqlxError, SqlxExecutor};
 
 rupa_migrate::__session!(async, sqlite, SqlxExecutor<sqlx::Sqlite>);
@@ -41,7 +42,9 @@ impl Engine<sqlx::Sqlite> for State {
     ) -> Result<Outcome, SqlxError> {
         sqlite::asynchronous::user_begin(executor).await?;
 
-        let result = executor.dispatch(statement, expect).await;
+        let result = executor
+            .dispatch(statement, expect, Report::Unobserved)
+            .await;
         let ended = sqlite::asynchronous::user_end(executor).await;
 
         result.and_then(|outcome| ended.map(|()| outcome))

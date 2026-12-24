@@ -34,6 +34,7 @@ use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
 use rupa_core::asynchronous::{Connect, OwnedTx, Pool, TxConnection};
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
+use rupa_core::observe::Slow;
 use rupa_core::pool::deadpool::{self as glue, Expiry, Retention};
 use rupa_core::pool::{PoolStatus, Pooled};
 use sqlx::ConnectOptions as _;
@@ -65,6 +66,7 @@ pub struct SqlxManager<DB: Backend> {
     max_connections: Option<u32>,
     retention: Retention,
     expiry: Expiry,
+    slow_statement: Option<Duration>,
 }
 
 impl<DB: Backend> SqlxManager<DB> {
@@ -78,6 +80,7 @@ impl<DB: Backend> SqlxManager<DB> {
             max_connections: None,
             retention: Retention::Close,
             expiry: Expiry::default(),
+            slow_statement: None,
         }
     }
 
@@ -118,6 +121,16 @@ impl<DB: Backend> SqlxManager<DB> {
         self
     }
 
+    /// Reports a statement that runs for `threshold` or longer on one of
+    /// the connections as slow. It has effect only with a feature that
+    /// reports statements (`tracing`). [`SqlxPool::new`] replaces it when
+    /// its [`PoolConfig::slow_statement`] is set.
+    pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
+        self.slow_statement = threshold;
+
+        self
+    }
+
     /// sqlx's connection settings.
     pub fn options(&self) -> &ConnectOptions<DB> {
         &self.options
@@ -135,7 +148,10 @@ impl<DB: Backend> SqlxManager<DB> {
                 ))
             })??,
         };
-        let conn = SqlxExecutor::new(conn);
+        let mut conn = SqlxExecutor::new(conn);
+
+        conn.slow = Slow::from(self.slow_statement);
+
         for statement in self.init.iter() {
             conn.script(statement).await?;
         }
@@ -160,6 +176,7 @@ impl<DB: Backend> Clone for SqlxManager<DB> {
             max_connections: self.max_connections,
             retention: self.retention,
             expiry: self.expiry,
+            slow_statement: self.slow_statement,
         }
     }
 }
@@ -174,6 +191,7 @@ impl<DB: Backend> fmt::Debug for SqlxManager<DB> {
             .field("max_connections", &self.max_connections)
             .field("retention", &self.retention)
             .field("expiry", &self.expiry)
+            .field("slow_statement", &self.slow_statement)
             .finish()
     }
 }
@@ -225,7 +243,10 @@ impl<DB: Backend> SqlxPool<DB> {
         let max_size = manager
             .max_connections
             .map_or(config.max_size, |cap| cap.min(config.max_size));
-        let manager = manager.expiry(Expiry::from_config(config));
+        let slow_statement = config.slow_statement.or(manager.slow_statement);
+        let manager = manager
+            .expiry(Expiry::from_config(config))
+            .slow_statement(slow_statement);
         let pool = glue::builder(manager, config, max_size)
             .build()
             .map_err(|e| SqlxError::Pool(Box::new(e)))?;
@@ -271,6 +292,7 @@ impl<DB: PoolBackend> Connect for SqlxPool<DB> {
 
     async fn connect_one(config: &DbConfig) -> Result<SqlxExecutor<DB>, ConnectError> {
         SqlxManager::<DB>::from_config(config)?
+            .slow_statement(config.pool.slow_statement)
             .connect()
             .await
             .map_err(|e| ConnectError::Connect(DatabaseError::new(e)))
@@ -308,3 +330,6 @@ impl<DB: Backend> Pool for SqlxPool<DB> {
         glue::status(&self.pool)
     }
 }
+
+#[cfg(all(test, feature = "_sqlite"))]
+mod tests;
