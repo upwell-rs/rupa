@@ -22,7 +22,6 @@ use rupa_driver_tokio_postgres::shared::{Param, PgRow};
 use rupa_sql::cursor::{CursorId, server_batch};
 use self_cell::{MutBorrow, self_cell};
 
-use crate::executor::query;
 use crate::{PgError, PgExecutor, PgTx};
 
 self_cell!(
@@ -195,28 +194,6 @@ impl Rows<'_> {
 }
 
 impl PgExecutor {
-    /// Runs `statement` on the locked `client` beside an open cursor.
-    fn beside(
-        &self,
-        client: &mut Client,
-        statement: &Statement,
-        expect: Expect,
-    ) -> Result<Outcome, PgError> {
-        let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
-        let result = self.reporting(Report::Observed, statement, rendered.reported(), || {
-            let prepared = self.prepare(client, &rendered.sql, rendered.keep)?;
-
-            query(client, &prepared, &params, expect)
-        });
-
-        if result.is_err() {
-            self.statements.evict(&rendered.sql);
-        }
-
-        result
-    }
-
     /// Rows read from the wire as they arrive, on the locked `client`.
     fn lazy<'c>(
         &self,

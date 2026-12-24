@@ -78,6 +78,7 @@ mod migrations;
 #[cfg(feature = "pool")]
 pub mod pool;
 mod portal;
+mod statement;
 
 #[cfg(feature = "dynamic")]
 pub use driver::PgDriver;
