@@ -60,9 +60,11 @@
 
 #![warn(missing_docs)]
 
+mod composite;
 #[doc(hidden)]
 pub mod cursor;
 mod custom;
+mod decode;
 #[cfg(feature = "dynamic")]
 mod driver;
 #[cfg(feature = "async")]
@@ -82,6 +84,8 @@ pub mod shared;
 #[cfg(feature = "async")]
 mod statement;
 
+pub use composite::{Malformed, WriteError};
+pub use decode::ReadError;
 #[cfg(feature = "dynamic")]
 pub use driver::PgDriver;
 #[cfg(feature = "async")]

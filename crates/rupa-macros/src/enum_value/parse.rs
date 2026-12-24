@@ -16,10 +16,10 @@ pub(super) struct Declared {
     pub(super) labels: Vec<Label>,
 }
 
-/// The PostgreSQL type an enum names.
-pub(super) struct PgName {
-    pub(super) schema: Option<LitStr>,
-    pub(super) name: LitStr,
+/// The PostgreSQL type an enum or a composite names.
+pub(crate) struct PgName {
+    pub(crate) schema: Option<LitStr>,
+    pub(crate) name: LitStr,
 }
 
 /// A variant and the label it is stored as.
@@ -78,7 +78,7 @@ impl Declared {
 
 impl PgName {
     /// The name as an SQL identifier, with its schema if one is given.
-    pub(super) fn quoted(&self) -> String {
+    pub(crate) fn quoted(&self) -> String {
         let quote = |part: &LitStr| format!("\"{}\"", part.value().replace('"', "\"\""));
         let name = quote(&self.name);
 
@@ -192,7 +192,7 @@ fn enum_value(attrs: &[Attribute]) -> impl Iterator<Item = &Attribute> {
 }
 
 /// Reads `key = ".."` into `option`, once.
-fn set(meta: &ParseNestedMeta<'_>, option: &mut Option<LitStr>) -> syn::Result<()> {
+pub(crate) fn set(meta: &ParseNestedMeta<'_>, option: &mut Option<LitStr>) -> syn::Result<()> {
     if option.is_some() {
         return Err(meta.error("this option is given twice"));
     }

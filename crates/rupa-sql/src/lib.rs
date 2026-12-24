@@ -37,6 +37,8 @@ mod mysql;
 mod postgres;
 pub mod script;
 mod sqlite;
+#[cfg(test)]
+mod test_types;
 mod writer;
 
 pub use cache::{CacheStats, CachedSql, Keep, RenderCache, render_cache, render_cached};

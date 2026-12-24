@@ -8,6 +8,10 @@
 //! over the type has no operator without it. A cast of a column of the type
 //! itself is no cast at all to PostgreSQL, so the column's index still
 //! serves, and one of a domain is matched to an index on its column too.
+//!
+//! A composite's operators take any `record`, so the same holds for it, and
+//! its values are cast too: without the cast PostgreSQL sees a parameter of
+//! the anonymous type `record`, which no driver can send.
 
 #[cfg(test)]
 mod tests;
@@ -16,7 +20,7 @@ use std::iter;
 
 use rupa_core::SqlType;
 use rupa_core::custom::CustomType;
-use rupa_core::ir::{BinOp, ExprNode};
+use rupa_core::ir::{BinOp, ExprNode, UnOp};
 
 use crate::RenderError;
 
@@ -86,8 +90,8 @@ impl Writer<'_> {
     }
 
     /// Writes `node`, an operand of a comparison of the named type `ty`,
-    /// as [`expr`](Self::expr) does with `min`, cast to `ty` unless it is a
-    /// value or already cast to a type of one's own.
+    /// as [`expr`](Self::expr) does with `min`, cast to `ty` unless it is
+    /// already cast to a type of one's own, or a value of an enum.
     pub(super) fn typed_operand(
         &mut self,
         node: &ExprNode,
@@ -95,7 +99,7 @@ impl Writer<'_> {
         min: u8,
     ) -> Result<(), RenderError> {
         match ty {
-            Some(ty) if !typed_as_is(node) => {
+            Some(ty) if !typed_as_is(node, ty) => {
                 self.cast(SqlType::Custom(ty), |w| w.expr(node, prec::ANY))
             }
             _ => self.expr(node, min),
@@ -120,6 +124,31 @@ impl Writer<'_> {
         }
 
         self.sql.push(')');
+
+        Ok(())
+    }
+
+    /// Whether `node` is of a composite type on a dialect that has them.
+    pub(super) fn is_composite(&self, node: &ExprNode) -> bool {
+        self.syntax.qualifies_custom_operators()
+            && node.custom_type().is_some_and(CustomType::is_composite)
+    }
+
+    /// `x IS NOT DISTINCT FROM NULL` for `IS NULL` of a composite, and
+    /// `x IS DISTINCT FROM NULL` for `IS NOT NULL`: PostgreSQL's own tests
+    /// look into the fields, and call a composite whose fields are all
+    /// `NULL` null, and one with some `NULL` fields not "not null". `test`
+    /// is `IS NULL` or `IS NOT NULL`.
+    pub(super) fn composite_null_test(
+        &mut self,
+        test: UnOp,
+        node: &ExprNode,
+    ) -> Result<(), RenderError> {
+        self.expr(node, prec::ABOVE_CMP)?;
+        self.sql.push_str(match test {
+            UnOp::IsNull => " IS NOT DISTINCT FROM NULL",
+            _ => " IS DISTINCT FROM NULL",
+        });
 
         Ok(())
     }
@@ -276,16 +305,14 @@ fn row_types<'n>(
         .collect()
 }
 
-/// Whether `node` is of the compared type as it is written: a value, bound
-/// or written in, whose type the comparison gives it, or a cast to a type
-/// of one's own.
-fn typed_as_is(node: &ExprNode) -> bool {
+/// Whether `node` is of the compared type `ty` as it is written: a cast to
+/// a type of one's own, or a value, bound or written in, of an enum, whose
+/// type the comparison gives it. A composite value would be a `record`.
+fn typed_as_is(node: &ExprNode, ty: &CustomType) -> bool {
     match node {
-        ExprNode::OfType(inner, _) => typed_as_is(inner),
-        ExprNode::Param(_)
-        | ExprNode::Value(_)
-        | ExprNode::Const(_)
-        | ExprNode::Cast(_, SqlType::Custom(_)) => true,
+        ExprNode::OfType(inner, _) => typed_as_is(inner, ty),
+        ExprNode::Cast(_, SqlType::Custom(_)) => true,
+        ExprNode::Param(_) | ExprNode::Value(_) | ExprNode::Const(_) => !ty.is_composite(),
         _ => false,
     }
 }

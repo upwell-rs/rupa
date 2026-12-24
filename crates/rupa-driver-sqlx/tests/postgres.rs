@@ -3,13 +3,20 @@
 
 mod common;
 
+use std::error::Error as StdError;
+use std::fmt::Debug;
+
 use common::PgServer;
 use rupa::Execute as _;
 use rupa::asynchronous::Pool;
 use rupa::asynchronous::{Transactional, TxConnection};
-use rupa::{DbConfig, PoolConfig, Registry};
+use rupa::core::ScalarColumn;
+use rupa::prelude::*;
+use rupa::{DbConfig, PoolConfig, Registry, raw};
+use rupa_conformance::composite_fixture::{Pin, Point, SwappedPoint};
 use rupa_conformance::{Harness, POSTGRES_DDL};
-use rupa_driver_sqlx::postgres::{PgDriver, PgExecutor, PgPool};
+use rupa_driver_sqlx::postgres::{FieldReadError, PgDriver, PgExecutor, PgPool, WriteError};
+use rupa_driver_sqlx::{Backend, SqlxError};
 
 struct Pg(PgExecutor);
 
@@ -56,6 +63,8 @@ async fn conformance() {
     h.reset().await;
     rupa_conformance::concurrent_owed_rollback(&h.0).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
+    h.reset().await;
+    composite_fields_by_their_types(&mut h.0).await;
 
     let pool = PgPool::connect(&DbConfig::new(url).max_connections(1))
         .await
@@ -140,4 +149,145 @@ async fn pooled_connections(url: &str) {
     let bad = url.replace("postgres:postgres@", "postgres:wrong@");
     let err = PgPool::connect(&DbConfig::new(bad)).await.unwrap_err();
     assert!(err.to_string().contains("password"), "{err}");
+}
+
+/// The composite types of [`composite_fields_by_their_types`], in the
+/// schema the conformance reset keeps.
+const COMPOSITE_TYPES: &str = r#"DO $types$
+BEGIN
+    CREATE TYPE "Composite Types".documents AS (plain json, packed jsonb);
+    CREATE TYPE "Composite Types".mixed AS (count integer, label text);
+EXCEPTION
+    WHEN duplicate_object THEN NULL;
+END
+$types$"#;
+
+/// A field of `json` and one of `jsonb`.
+#[derive(Composite, Debug, Clone, PartialEq)]
+#[composite(schema = "Composite Types", name = "documents")]
+struct Documents {
+    plain: Option<Json<serde_json::Value>>,
+    packed: Option<Json<serde_json::Value>>,
+}
+
+/// The type `mixed`, with its fields' types swapped: text for its integer,
+/// an integer for its text.
+#[derive(Composite, Debug, Clone, PartialEq)]
+#[composite(schema = "Composite Types", name = "mixed")]
+struct Mixed {
+    count: Option<String>,
+    label: Option<i32>,
+}
+
+/// A composite type the database lacks.
+#[derive(Composite, Debug, Clone, PartialEq)]
+#[composite(schema = "Composite Types", name = "absent")]
+struct Absent {
+    a: Option<i32>,
+}
+
+/// The `T`s among `error` and its sources.
+fn sources<'e, T: StdError + 'static>(
+    error: &'e (dyn StdError + 'static),
+) -> impl Iterator<Item = &'e T> {
+    std::iter::successors(Some(error), |e| (*e).source()).filter_map(|e| e.downcast_ref::<T>())
+}
+
+/// `value` selected back as a `T`.
+async fn echo<T: ScalarColumn + FromRow + Debug + Send + 'static>(
+    exec: &PgExecutor,
+    value: T,
+) -> Result<Vec<T>, SqlxError> {
+    raw()
+        .sql("SELECT ")
+        .bind(value)
+        .rows::<Vec<T>>()
+        .execute(exec)
+        .await
+}
+
+/// sqlx writes and reads a composite's fields by their types in the
+/// database, `json` and `jsonb` among them, and refuses a value of another
+/// type than its field's, or of a type the database lacks, before anything
+/// is sent. A record in the text format, whose fields sqlx gives without
+/// their types, is an error rather than a panic.
+async fn composite_fields_by_their_types(exec: &mut PgExecutor) {
+    exec.script(COMPOSITE_TYPES).await.expect("composite types");
+
+    let documents = Documents {
+        plain: Some(Json(serde_json::json!({"a": [1, 2]}))),
+        packed: Some(Json(serde_json::json!({"b": null}))),
+    };
+    let echoed = echo(exec, documents.clone())
+        .await
+        .expect("json and jsonb fields round trip");
+    let text = sqlx::raw_sql(sqlx::AssertSqlSafe(
+        r#"SELECT ROW('{"a": [1, 2]}'::json, '{"b": null}'::jsonb)::"Composite Types".documents"#,
+    ))
+    .fetch_one(exec.connection())
+    .await
+    .expect("a row in the text format");
+    let from_text = <sqlx::Postgres as Backend>::read(&text, 0, Documents::SQL_TYPE)
+        .expect_err("a record in the text format is refused");
+    let absent = echo(exec, Absent { a: Some(1) })
+        .await
+        .expect_err("a type the database lacks is refused");
+    let text_for_integer = echo(
+        exec,
+        Mixed {
+            count: Some("1".to_owned()),
+            label: None,
+        },
+    )
+    .await;
+    let swapped = echo(
+        exec,
+        SwappedPoint {
+            y: Some(2),
+            x: Some(1),
+        },
+    )
+    .await;
+    let nested = echo(
+        exec,
+        Pin {
+            at: Some(Point::at(1, 2)),
+        },
+    )
+    .await;
+    let integer_for_text = echo(
+        exec,
+        Mixed {
+            count: None,
+            label: Some(1),
+        },
+    )
+    .await;
+
+    assert_eq!(echoed, std::slice::from_ref(&documents));
+    assert!(
+        sources::<FieldReadError>(&from_text).any(|e| matches!(e, FieldReadError::TextFormat)),
+        "{from_text:?}"
+    );
+    assert!(
+        sources::<WriteError>(&absent)
+            .any(|e| matches!(e, WriteError::Missing(ty) if *ty == Absent::TYPE.composite_name())),
+        "{absent:?}"
+    );
+
+    for (case, written) in [("swapped", swapped.map(drop)), ("nested", nested.map(drop))] {
+        assert!(
+            matches!(written, Err(SqlxError::Fields(_))),
+            "{case}: a field mismatch is a variant of its own: {written:?}"
+        );
+    }
+
+    for refused in [text_for_integer, integer_for_text] {
+        let refused = refused.expect_err("a value of another type is refused");
+
+        assert!(
+            sources::<WriteError>(&refused).any(|e| matches!(e, WriteError::Type { .. })),
+            "{refused:?}"
+        );
+    }
 }

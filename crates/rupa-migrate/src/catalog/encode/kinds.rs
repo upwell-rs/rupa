@@ -114,6 +114,15 @@ impl Encoder<'_> {
                 self.str("enum");
                 self.names(labels);
             }
+            CustomKind::Composite { fields } => {
+                self.str("composite");
+                self.len(fields.len());
+
+                for field in fields {
+                    self.str(field.name);
+                    self.ty(field.column_type);
+                }
+            }
             other => {
                 self.str("other");
                 self.str(&format!("{other:?}"));

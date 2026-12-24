@@ -9,7 +9,7 @@ mod json;
 use bytes::Bytes;
 
 use crate::column::StorageKind;
-use crate::custom::{CustomType, EnumLabel};
+use crate::custom::{CompositeValue, CustomType, EnumLabel};
 use crate::error::DecodeError;
 use crate::schema::ColumnType;
 
@@ -148,9 +148,22 @@ pub enum Value {
     Decimal(rust_decimal::Decimal),
     /// A label of an enum column.
     Enum(EnumLabel),
+    /// A value of a composite column: one value per field.
+    Composite(CompositeValue),
 }
 
 impl Value {
+    /// The integer `n` as the integer type `want`, if it fits: what a
+    /// driver reads a column or a field of any integer width as. Any other
+    /// `want` is an `I64`.
+    pub fn narrowed(n: i64, want: SqlType) -> Option<Self> {
+        match want {
+            SqlType::I16 => i16::try_from(n).ok().map(Value::I16),
+            SqlType::I32 => i32::try_from(n).ok().map(Value::I32),
+            _ => Some(Value::I64(n)),
+        }
+    }
+
     /// The SQL type of this value (of the `NULL` for a typed null).
     pub fn sql_type(&self) -> SqlType {
         match self {
@@ -177,6 +190,17 @@ impl Value {
             #[cfg(feature = "decimal")]
             Value::Decimal(_) => SqlType::Decimal,
             Value::Enum(label) => SqlType::Custom(label.ty()),
+            Value::Composite(composite) => SqlType::Custom(composite.ty()),
+        }
+    }
+
+    /// The type of one's own this value is of: an enum's for a label, a
+    /// composite's for a composite value. Not for a `NULL`.
+    pub fn custom_type(&self) -> Option<&'static CustomType> {
+        match self {
+            Value::Enum(label) => Some(label.ty()),
+            Value::Composite(composite) => Some(composite.ty()),
+            _ => None,
         }
     }
 
@@ -196,6 +220,7 @@ impl Value {
     label = "not a column type",
     note = "to store it as a JSON document, make the type `Json<{Self}>`, or mark the entity's field `#[column(json)]`",
     note = "to store an enum without data as its label, derive `EnumValue` for it",
+    note = "to store a struct as a PostgreSQL composite type, derive `Composite` for it",
     note = "to store it as a value of its own, implement `ScalarColumn` for it"
 )]
 pub trait ScalarColumn: Sized + 'static {
@@ -266,7 +291,7 @@ pub trait Comparable: ScalarColumn {}
 /// values order as intended on the dialects it targets.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` values have no order every dialect shares",
-    note = "range comparisons (`lt`, `le`, `gt`, `ge`) need an order every dialect shares; enum columns order by declaration on some engines and by text on others",
+    note = "range comparisons (`lt`, `le`, `gt`, `ge`) need an order every dialect shares; enum columns order by declaration on some engines and by text on others, and only PostgreSQL orders composite columns",
     note = "a scalar type of your own opts in with an empty `impl Ordered for ..` block"
 )]
 pub trait Ordered: Comparable {}
@@ -380,3 +405,6 @@ impl<T: ScalarColumn> ScalarColumn for Option<T> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

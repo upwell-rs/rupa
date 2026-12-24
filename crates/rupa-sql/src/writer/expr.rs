@@ -177,6 +177,9 @@ impl Writer<'_> {
                 self.sql.push_str("NOT ");
                 self.expr(e, prec::ABOVE_CMP)?;
             }
+            ExprNode::Unary(op @ (UnOp::IsNull | UnOp::IsNotNull), e) if self.is_composite(e) => {
+                self.composite_null_test(*op, e)?;
+            }
             ExprNode::Unary(op @ (UnOp::IsNull | UnOp::IsNotNull), e) => {
                 self.expr(e, prec::ABOVE_CMP)?;
                 self.sql.push_str(if *op == UnOp::IsNull {

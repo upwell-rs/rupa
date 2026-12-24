@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use bytes::BytesMut;
 use hashlink::LruCache;
 use postgres_types::{IsNull, ToSql, Type, to_sql_checked};
+use rupa_core::custom::FieldMismatch;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::lock::LockState;
@@ -15,7 +16,9 @@ use rupa_core::row::RowCursor;
 use rupa_core::{ConnectionKind, ErrorKind, RowError, SqlType, Value, ValueRef};
 use tokio_postgres::error::SqlState;
 
-use crate::custom::{LabelText, base_type, write_label};
+use crate::composite;
+use crate::custom::{base_type, write_label};
+use crate::decode::{BoxError, Raw, decode};
 
 rupa_sql::driver_error! {
     /// Everything that can go wrong running a statement on Postgres.
@@ -32,6 +35,21 @@ rupa_sql::driver_error! {
     constraint = |e: &tokio_postgres::Error| e.as_db_error()?.constraint();
     table = |e: &tokio_postgres::Error| e.as_db_error()?.table();
     column = |e: &tokio_postgres::Error| e.as_db_error()?.column();
+    from = from_db;
+}
+
+/// A composite parameter whose Rust type declares other fields than the
+/// database's type has is [`PgError::Fields`]; any other error stays the
+/// driver's. The mismatch is copied out of `e`, as taking it would drop `e`
+/// even when its source turns out to be another error.
+fn from_db(e: tokio_postgres::Error) -> PgError {
+    match e
+        .source()
+        .and_then(|source| source.downcast_ref::<FieldMismatch>())
+    {
+        Some(mismatch) => PgError::Fields(Box::new(mismatch.clone())),
+        None => PgError::Db(e),
+    }
 }
 
 /// The SQLSTATE of an error the server sent back; a closed connection is
@@ -79,8 +97,6 @@ pub fn lock_timed_out(
 #[derive(Debug)]
 pub struct Param<'a>(pub &'a Value);
 
-type BoxError = Box<dyn StdError + Sync + Send>;
-
 fn int(v: i64, ty: &Type, out: &mut BytesMut) -> Result<IsNull, BoxError> {
     match *ty {
         Type::INT2 => i16::try_from(v)?.to_sql(ty, out),
@@ -119,6 +135,7 @@ impl ToSql for Param<'_> {
             #[cfg(feature = "decimal")]
             Value::Decimal(v) => v.to_sql_checked(ty, out),
             Value::Enum(v) => write_label(*v, ty, out),
+            Value::Composite(v) => composite::write(v, ty, out),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }
@@ -176,61 +193,11 @@ pub fn read(row: &tokio_postgres::Row, index: usize, want: SqlType) -> Result<Va
         .get(index)
         .ok_or(RowError::IndexOutOfRange { index, len })?
         .type_();
-    let driver = |e: tokio_postgres::Error| RowError::read(index, want, e);
-    let mismatch = || RowError::mismatch(index, want, ty.name().to_owned());
-    macro_rules! get {
-        ($t:ty) => {
-            row.try_get::<_, Option<$t>>(index).map_err(driver)?
-        };
-    }
-    let null = Value::Null(want);
-    Ok(match want {
-        SqlType::Bool => get!(bool).map_or(null, Value::Bool),
-        SqlType::I16 | SqlType::I32 | SqlType::I64 => {
-            let n: Option<i64> = match *ty {
-                Type::INT2 => get!(i16).map(i64::from),
-                Type::INT4 => get!(i32).map(i64::from),
-                Type::INT8 => get!(i64),
-                _ => return Err(mismatch()),
-            };
-            let out_of_range = |n: i64| RowError::out_of_range(index, want, n);
-            match n {
-                None => null,
-                Some(n) => match want {
-                    SqlType::I16 => Value::I16(n.try_into().map_err(|_| out_of_range(n))?),
-                    SqlType::I32 => Value::I32(n.try_into().map_err(|_| out_of_range(n))?),
-                    _ => Value::I64(n),
-                },
-            }
-        }
-        SqlType::F32 => get!(f32).map_or(null, Value::F32),
-        SqlType::F64 => match *ty {
-            Type::FLOAT4 => get!(f32).map_or(null, |v| Value::F64(f64::from(v))),
-            _ => get!(f64).map_or(null, Value::F64),
-        },
-        SqlType::Text => get!(String).map_or(null, Value::Text),
-        SqlType::Bytes => get!(Vec<u8>).map_or(null, |b| Value::Bytes(b.into())),
-        #[cfg(feature = "uuid")]
-        SqlType::Uuid => get!(uuid::Uuid).map_or(null, Value::Uuid),
-        #[cfg(feature = "chrono")]
-        SqlType::Date => get!(chrono::NaiveDate).map_or(null, Value::Date),
-        #[cfg(feature = "chrono")]
-        SqlType::Time => get!(chrono::NaiveTime).map_or(null, Value::Time),
-        #[cfg(feature = "chrono")]
-        SqlType::Timestamp => get!(chrono::NaiveDateTime).map_or(null, Value::Timestamp),
-        #[cfg(feature = "chrono")]
-        SqlType::TimestampTz => {
-            get!(chrono::DateTime<chrono::Utc>).map_or(null, Value::TimestampTz)
-        }
-        SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
-        SqlType::Custom(custom) => {
-            get!(LabelText<'_>).map_or(null, |label| custom.read_text(label.0))
-        }
-        #[cfg(feature = "decimal")]
-        SqlType::Decimal => get!(rust_decimal::Decimal).map_or(null, Value::Decimal),
-        #[cfg(not(all(feature = "chrono", feature = "uuid", feature = "decimal")))]
-        other => return Err(RowError::not_enabled(other)),
-    })
+    let Raw(raw) = row
+        .try_get(index)
+        .map_err(|e| RowError::read(index, want, e))?;
+
+    decode(ty, raw, want).map_err(|e| e.into_row_error(index, want))
 }
 
 pub struct PgRow(pub tokio_postgres::Row);

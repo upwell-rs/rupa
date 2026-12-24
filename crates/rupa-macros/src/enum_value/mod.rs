@@ -17,7 +17,7 @@
 
 mod casing;
 mod expand;
-mod parse;
+pub(crate) mod parse;
 
 #[cfg(test)]
 mod tests;

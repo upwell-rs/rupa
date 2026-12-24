@@ -9,7 +9,7 @@ help: the trait `Ordered` is not implemented for `Status`
    |
  8 | enum Status {
    | ^^^^^^^^^^^
-   = note: range comparisons (`lt`, `le`, `gt`, `ge`) need an order every dialect shares; enum columns order by declaration on some engines and by text on others
+   = note: range comparisons (`lt`, `le`, `gt`, `ge`) need an order every dialect shares; enum columns order by declaration on some engines and by text on others, and only PostgreSQL orders composite columns
    = note: a scalar type of your own opts in with an empty `impl Ordered for ..` block
    = help: the following other types implement trait `Ordered`:
              String
@@ -42,7 +42,7 @@ help: the trait `Ordered` is not implemented for `Status`
    |
  8 | enum Status {
    | ^^^^^^^^^^^
-   = note: range comparisons (`lt`, `le`, `gt`, `ge`) need an order every dialect shares; enum columns order by declaration on some engines and by text on others
+   = note: range comparisons (`lt`, `le`, `gt`, `ge`) need an order every dialect shares; enum columns order by declaration on some engines and by text on others, and only PostgreSQL orders composite columns
    = note: a scalar type of your own opts in with an empty `impl Ordered for ..` block
    = help: the following other types implement trait `Ordered`:
              String

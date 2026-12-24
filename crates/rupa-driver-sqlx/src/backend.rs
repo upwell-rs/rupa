@@ -9,6 +9,7 @@ use rupa_core::{Dialect, RowError, SqlType, Value};
 use rupa_sql::Keep;
 
 use crate::SqlxError;
+use crate::composites::{Composites, Connection};
 #[cfg(feature = "migrations")]
 use crate::migrations;
 
@@ -40,9 +41,29 @@ pub trait Backend: sqlx::Database + sqlx::database::HasStatementCache + sealed::
     /// URL schemes this database's [`SqlxDriver`](crate::SqlxDriver) accepts.
     const SCHEMES: &'static [&'static str];
 
-    /// Appends `value` to `args`.
+    /// Appends `value` to `args`. A composite value is written with the
+    /// fields `composites` has for its type.
     #[doc(hidden)]
-    fn bind(args: &mut Self::Arguments, value: &Value) -> Result<(), BoxDynError>;
+    fn bind(
+        args: &mut Self::Arguments,
+        value: &Value,
+        composites: &Composites,
+    ) -> Result<(), BoxDynError>;
+
+    /// Checks the composite types of `values` against `conn`'s database,
+    /// each once per connection, and records their fields in `composites`.
+    /// A Rust type with other fields than the database's is
+    /// [`SqlxError::Fields`]. Only PostgreSQL has composite types.
+    #[doc(hidden)]
+    fn resolve<'c>(
+        conn: &'c mut Self::Connection,
+        composites: &'c mut Composites,
+        values: &'c [Value],
+    ) -> impl Future<Output = Result<(), SqlxError>> + Send + 'c {
+        let _ = (conn, composites, values);
+
+        std::future::ready(Ok(()))
+    }
 
     /// Reads column `index` of `row` (in range) as `want`.
     #[doc(hidden)]
@@ -80,7 +101,7 @@ pub trait Backend: sqlx::Database + sqlx::database::HasStatementCache + sealed::
     /// stream is polled.
     #[doc(hidden)]
     fn lazy(
-        conn: MutexGuard<'_, Self::Connection>,
+        conn: MutexGuard<'_, Connection<Self>>,
         sql: Arc<str>,
         args: Self::Arguments,
         keep: Keep,
@@ -149,7 +170,7 @@ macro_rules! sqlx_io {
         type Lazy<'c> = lazy::Streaming<'c>;
 
         fn lazy(
-            conn: futures_util::lock::MutexGuard<'_, <$db as sqlx::Database>::Connection>,
+            conn: futures_util::lock::MutexGuard<'_, crate::composites::Connection<$db>>,
             sql: std::sync::Arc<str>,
             args: <$db as sqlx::Database>::Arguments,
             keep: rupa_sql::Keep,
@@ -157,7 +178,7 @@ macro_rules! sqlx_io {
             lazy::Streaming::new(self_cell::MutBorrow::new(conn), |conn| {
                 sqlx::query_with(sqlx::AssertSqlSafe(sql), args)
                     .persistent(keep.is_cached())
-                    .fetch(&mut **conn.borrow_mut())
+                    .fetch(&mut conn.borrow_mut().raw)
             })
         }
 
@@ -202,7 +223,7 @@ pub(crate) use sqlx_io;
 /// sqlx's stream, then the guard. `self_cell` takes no type parameters, so
 /// it is defined per database.
 macro_rules! sqlx_lazy {
-    ($conn:ty, $row:ty) => {
+    ($db:ty, $row:ty) => {
         mod lazy {
             use std::pin::Pin;
             use std::task::{Context, Poll};
@@ -217,7 +238,7 @@ macro_rules! sqlx_lazy {
                 /// A statement's rows, read from the locked connection as
                 /// they are polled.
                 pub struct Streaming<'c> {
-                    owner: MutBorrow<MutexGuard<'c, $conn>>,
+                    owner: MutBorrow<MutexGuard<'c, crate::composites::Connection<$db>>>,
 
                     #[covariant]
                     dependent: Fetching,

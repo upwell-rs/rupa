@@ -74,7 +74,7 @@ impl Encoder<'_> {
         self.flag(*unique);
     }
 
-    fn ty(&mut self, ty: ColumnType) {
+    pub(super) fn ty(&mut self, ty: ColumnType) {
         match ty {
             ColumnType::Bool => self.str("bool"),
             ColumnType::SmallInt => self.str("smallint"),

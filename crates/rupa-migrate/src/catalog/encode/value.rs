@@ -30,6 +30,15 @@ impl Encoder<'_> {
                 self.str("enum");
                 self.str(label.as_str());
             }
+            Value::Composite(composite) => {
+                self.str("composite");
+                self.custom(composite.ty());
+                self.len(composite.fields().len());
+
+                for field in composite.fields() {
+                    self.value(field);
+                }
+            }
             other => {
                 self.str("other");
                 self.str(&format!("{other:?}"));

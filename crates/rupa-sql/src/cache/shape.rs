@@ -84,13 +84,14 @@ impl<'a, 'b> Shape<'a, 'b> {
         }
     }
 
-    /// A bound value. A label also gives its type, which decides whether a
-    /// comparison with it is written with qualified operators.
+    /// A bound value. A label or a composite also gives its type, which
+    /// decides whether a comparison with it is written with qualified
+    /// operators and casts.
     fn param(&mut self, v: &'a Value) {
         self.push(tag::PARAM);
 
-        if let Value::Enum(label) = v {
-            self.cast_type(SqlType::Custom(label.ty()));
+        if let Some(ty) = v.custom_type() {
+            self.cast_type(SqlType::Custom(ty));
         }
 
         if self.recording {

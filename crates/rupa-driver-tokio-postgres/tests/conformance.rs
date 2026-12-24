@@ -67,6 +67,8 @@ async fn conformance() {
     rupa_conformance::concurrent_owed_rollback(&h.0).await;
     lock_timeout_is_restored_exactly(&h.0, &other).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
+    h.reset().await;
+    a_field_mismatch_is_a_variant_of_its_own(&h.0).await;
 
     let pool = PgPool::connect(&DbConfig::new(url).max_connections(1))
         .await
@@ -253,4 +255,39 @@ async fn lock_timeout_is_restored_exactly(exec: &PgExecutor, other: &PgExecutor)
         .batch_execute("SET lock_timeout = DEFAULT")
         .await
         .unwrap();
+}
+
+/// A composite whose Rust type declares other fields than its type in the
+/// database, itself or nested, is [`PgError::Fields`] when it is bound:
+/// matched without a downcast, and nothing is sent.
+async fn a_field_mismatch_is_a_variant_of_its_own(exec: &PgExecutor) {
+    use rupa::raw;
+    use rupa_conformance::composite_fixture::{Pin, Point, SwappedPoint};
+
+    let swapped = raw()
+        .sql("SELECT CAST(")
+        .bind(SwappedPoint {
+            y: Some(2),
+            x: Some(1),
+        })
+        .sql(r#" AS "Composite Types".point)"#)
+        .rows::<Vec<SwappedPoint>>()
+        .execute(exec)
+        .await;
+    let nested = raw()
+        .sql("SELECT CAST(")
+        .bind(Pin {
+            at: Some(Point::at(1, 2)),
+        })
+        .sql(r#" AS "Composite Types".pin)"#)
+        .rows::<Vec<Pin>>()
+        .execute(exec)
+        .await;
+
+    for (case, written) in [("swapped", swapped.map(drop)), ("nested", nested.map(drop))] {
+        assert!(
+            matches!(written, Err(PgError::Fields(_))),
+            "{case}: a field mismatch is a variant of its own: {written:?}"
+        );
+    }
 }

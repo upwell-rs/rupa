@@ -22,6 +22,7 @@ use rupa_core::tx::Reading;
 use rupa_sql::CachedSql;
 use rupa_sql::cursor::server_batch;
 
+use crate::composites::Connection;
 use crate::executor::arguments;
 use crate::rows::SqlxRow;
 use crate::{Backend, SqlxError, SqlxExecutor};
@@ -228,7 +229,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// The connection for a stream, which entered the gate already, with
     /// what the connection owes sent. It waits for the statements that
     /// passed their busy check first, without holding the connection.
-    async fn ready(&self) -> Result<MutexGuard<'_, DB::Connection>, SqlxError> {
+    async fn ready(&self) -> Result<MutexGuard<'_, Connection<DB>>, SqlxError> {
         self.gate.idle().await;
 
         let mut conn = self.conn.lock().await;
@@ -266,9 +267,11 @@ impl<DB: Backend> SqlxExecutor<DB> {
         &self,
         statement: Statement,
     ) -> Result<impl Stream<Item = Result<DB::Row, SqlxError>> + Send + '_, SqlxError> {
-        let conn = self.ready().await?;
+        let mut conn = self.ready().await?;
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let args = arguments::<DB>(&rendered.params)?;
+        let args = arguments(&mut conn, &rendered.params)
+            .await
+            .map_err(|e| self.failed(e))?;
 
         Ok(DB::lazy(conn, rendered.sql, args, rendered.keep).map_err(|e| self.failed(e)))
     }
@@ -283,7 +286,9 @@ impl<DB: Backend> SqlxExecutor<DB> {
     ) -> Result<impl Stream<Item = Result<DB::Row, SqlxError>> + Send + '_, SqlxError> {
         let mut conn = self.ready().await?;
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let args = arguments::<DB>(&rendered.params)?;
+        let args = arguments(&mut conn, &rendered.params)
+            .await
+            .map_err(|e| self.failed(e))?;
         let id = self.cursor_ids.next();
 
         DB::fetch_once(&mut conn, Arc::from(id.declare(&rendered.sql)), args)

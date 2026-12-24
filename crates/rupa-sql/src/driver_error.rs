@@ -30,6 +30,10 @@
 /// [`ExecError::constraint`](rupa_core::exec::ExecError::constraint) and its
 /// siblings; without them, and for every other variant, they are `None`.
 ///
+/// An optional `from = |e: Db| ..;` last turns a `Db` error into the error
+/// it stands for, such as a [`Fields`](rupa_core::custom::FieldMismatch) a
+/// parameter's encoder found; without it a `Db` error stays one.
+///
 /// The calling crate must depend on `thiserror`.
 ///
 /// ```ignore
@@ -73,6 +77,7 @@ macro_rules! driver_error {
         $(constraint = $constraint:expr;)?
         $(table = $table:expr;)?
         $(column = $column:expr;)?
+        $(from = $from:expr;)?
     ) => {
         $(#[$meta])*
         #[derive(Debug, ::thiserror::Error)]
@@ -83,7 +88,7 @@ macro_rules! driver_error {
             Render(#[from] $crate::RenderError),
             $(#[$db_meta])*
             #[error("{0}")]
-            Db(#[from] $db),
+            Db(#[source] $db),
             /// The rows did not fit the query's result type.
             #[error("{0}")]
             Result(#[from] $crate::__private::rupa_core::ResultError),
@@ -94,6 +99,14 @@ macro_rules! driver_error {
             /// (`chrono`, `uuid`) the driver was built without.
             #[error("cannot bind {0}")]
             Bind(::std::string::String),
+            /// A composite value whose Rust type declares other fields than
+            /// the database's type has; nothing was sent. Boxed, so the
+            /// error stays small; the source is the box.
+            #[error("cannot bind a composite value")]
+            Fields(
+                #[source]
+                ::std::boxed::Box<$crate::__private::rupa_core::custom::FieldMismatch>,
+            ),
             /// A script that cannot be split into statements exactly; nothing
             /// of it was sent.
             #[error("{0}")]
@@ -132,6 +145,7 @@ macro_rules! driver_error {
                     | Self::Result(_)
                     | Self::Tx(_)
                     | Self::Bind(_)
+                    | Self::Fields(_)
                     | Self::Script(_)
                     | Self::Pool(_) => false,
                     #[allow(unreachable_patterns)]
@@ -154,7 +168,7 @@ macro_rules! driver_error {
                     Self::Result(e) => e.kind(),
                     Self::Tx(e) => e.kind(),
                     Self::Pool(e) => $crate::__private::rupa_core::pool::CheckoutError::kind_of(&**e),
-                    Self::Render(_) | Self::Bind(_) | Self::Script(_) => {
+                    Self::Render(_) | Self::Bind(_) | Self::Fields(_) | Self::Script(_) => {
                         $crate::__private::rupa_core::ErrorKind::Other
                     }
                     #[allow(unreachable_patterns)]
@@ -165,6 +179,18 @@ macro_rules! driver_error {
             $crate::driver_error!(@detail constraint, $db $(, $constraint)?);
             $crate::driver_error!(@detail table, $db $(, $table)?);
             $crate::driver_error!(@detail column, $db $(, $column)?);
+        }
+
+        impl ::std::convert::From<$db> for $name {
+            fn from(e: $db) -> Self {
+                $(
+                    let from: fn($db) -> Self = $from;
+
+                    return from(e);
+                )?
+                #[allow(unreachable_code)]
+                Self::Db(e)
+            }
         }
 
         impl ::std::convert::From<$name> for $crate::__private::rupa_core::DatabaseError {

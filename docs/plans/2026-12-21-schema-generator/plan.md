@@ -738,7 +738,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   one, several and numbered words, and `rename` wins; compile-fail for a duplicate label, also one made by
   `rename_all`, an unknown casing, and a variant with fields;
   done when: the branch checks pass
-- [ ] **T5 — Composite columns** — tier: senior; depends on: T4;
+- [x] **T5 — Composite columns** — tier: senior; depends on: T4;
   files: `crates/rupa-core/`, `crates/rupa-macros/`, `crates/rupa-sql/`, `crates/rupa-migrate/`,
   `crates/rupa/`, `crates/rupa-conformance/`, `crates/rupa-driver-*/`, `README.md`; senior because it
   writes and reads PostgreSQL's binary record format in two driver families; adds `Composite`; rules:
@@ -1016,3 +1016,38 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   (`rupa-core/src/join/relation.rs`) and the closure in `columns_equal` (`rupa-core/src/builder/mod.rs`)
   repeat the same steps; `rupa-core/src/expr.rs` (about 760 lines) could move its comparison methods into
   `expr/compare.rs`.
+
+### T5 — Composite columns
+
+- Every field of a `#[derive(Composite)]` struct is an `Option`; a required field is a compile error,
+  because PostgreSQL cannot make a composite field NOT NULL.
+- Composites aren't `Ordered` and can't be a keyset cursor key (`CursorError::CompositeKey`): only
+  PostgreSQL orders them.
+- A composite value is always written as `CAST($n AS type)`; comparisons go through
+  `OPERATOR(pg_catalog.op)` like named enums. `is_null`/`is_not_null` on a composite render as
+  `IS [NOT] DISTINCT FROM NULL`, since `ROW(NULL, ..) IS NULL` is true for a value whose fields are all
+  NULL. `ExprOps::is_null`/`is_not_null` now mark their operand with its custom type.
+- A Rust type with a field more, one fewer or two swapped gives `FieldMismatch`, as
+  `RowError::Fields` on read and in the driver error's source chain on write.
+- sqlx reads each declared composite's fields from the catalog once per connection (a `Composites`
+  cache, domains one level deep) and reads values with sqlx's `doc(hidden)` `PgRecordDecoder`. After a
+  type changes, new connections are needed (documented in `docs/migrations.md`). The cache recovers from a
+  poisoned lock as the existing statement caches do.
+- The fixture's types live in a schema the reset keeps (`"Composite Types"`), because recreating them
+  broke server-side prepared statements. No uuid field in the fixture: rupa-conformance has no uuid
+  dependency.
+- The memory driver has no composite support. Plans don't emit `CREATE TYPE` for composites yet (T9).
+- No breaking footer: the enums that gained variants are `#[non_exhaustive]`, and `Backend` is sealed.
+- The CI feature matrix failed on type ids used only behind features; fixed by gating them (`9b438b6`).
+- After review (F1), the sqlx composite cache lives with the connection (`composites::Connection`) under the
+  executor's own lock; no Mutex, so the poisoned-lock note above no longer holds. It is keyed by Rust type
+  and database oid, and a nested composite is checked against the type its outer field really has (F35:
+  sqlx wrote swapped fields without error before).
+- After review (F7), every `driver_error!` error gains `Fields(Box<FieldMismatch>)`, also on drivers that
+  never produce it; boxed so the errors stay small. New `DecodeReason::MissingField`, `Value::narrowed`
+  and `CustomType::composite_name`.
+- Empty composites (`CREATE TYPE t AS ()`) are supported on both drivers (F36). Reading a composite in
+  sqlx's text format (only through `sqlx::raw_sql`) is a typed error: sqlx gives its fields no type.
+- For the tidying pass, beyond the ledger: the tokio-postgres statement cache and the `PoisonError`
+  recoveries in rupa-core (`lock/state.rs`, `tx/gate.rs`) and rupa-driver-memory predate this stack and
+  still recover from a poisoned lock (RUST-11); rusqlite and mysql could use `Value::narrowed`.

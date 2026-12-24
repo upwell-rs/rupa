@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a field of a `Composite` is an `Option`: PostgreSQL cannot make one NOT NULL
+  --> tests/ui/composite_required_field.rs:10:8
+   |
+10 |     x: i32,
+   |        ^^^ evaluation of `_` failed here

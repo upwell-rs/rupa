@@ -81,6 +81,11 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
         #[cfg(feature = "decimal")]
         Value::Decimal(decimal) => decimal.normalize().hash(state),
         Value::Enum(label) => label.hash(state),
+        Value::Composite(composite) => {
+            for field in composite.fields() {
+                hash_value(field, state);
+            }
+        }
         Value::Null(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) | Value::Json(_) => {}
     }
 }

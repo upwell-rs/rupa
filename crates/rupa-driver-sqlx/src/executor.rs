@@ -16,6 +16,7 @@ use rupa_sql::CachedSql;
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 use sqlx::{Arguments as _, Connection as _};
 
+use crate::composites::Connection;
 #[cfg(feature = "migrations")]
 use crate::migrations;
 use crate::rows::SqlxRows;
@@ -32,7 +33,7 @@ pub type SqlxTx<'t, DB> = Tx<&'t SqlxExecutor<DB>>;
 /// single executor, and a transaction on it, shareable by reference across
 /// tasks; prefer [`SqlxPool`](crate::SqlxPool) when tasks query concurrently.
 pub struct SqlxExecutor<DB: Backend> {
-    pub(crate) conn: Mutex<DB::Connection>,
+    pub(crate) conn: Mutex<Connection<DB>>,
     pub(crate) dialect: DB::Dialect,
     pending: PendingRollback,
     pub(crate) locks: LockState,
@@ -51,7 +52,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
         let dialect = DB::Dialect::default();
 
         Self {
-            conn: Mutex::new(conn),
+            conn: Mutex::new(Connection::new(conn)),
             locks: LockState::new(dialect.id()),
             dialect,
             pending: PendingRollback::default(),
@@ -74,12 +75,12 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// the pending-rollback check; call [`clean`](TxConnection::clean)
     /// first.
     pub fn connection(&mut self) -> &mut DB::Connection {
-        self.conn.get_mut()
+        &mut self.conn.get_mut().raw
     }
 
     /// The underlying connection.
     pub fn into_inner(self) -> DB::Connection {
-        self.conn.into_inner()
+        self.conn.into_inner().raw
     }
 
     /// The number of prepared statements sqlx keeps for this connection.
@@ -128,7 +129,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// that opens meanwhile waits for it before taking the lock (see
     /// `Gate`): a statement either fails at once or finishes first, and
     /// never waits for a stream.
-    async fn lock(&self) -> Result<Admitted<'_, MutexGuard<'_, DB::Connection>>, SqlxError> {
+    async fn lock(&self) -> Result<Admitted<'_, MutexGuard<'_, Connection<DB>>>, SqlxError> {
         let running = self.gate.statement()?;
 
         Ok(running.hold(self.conn.lock().await))
@@ -138,7 +139,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// transaction's rollback, a dropped stream's `CLOSE`, then the lock
     /// releases. Fails on a poisoned connection; a release that fails, or
     /// whose future is cancelled, poisons it.
-    pub(crate) async fn clean_on(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
+    pub(crate) async fn clean_on(&self, conn: &mut Connection<DB>) -> Result<(), SqlxError> {
         self.rollback_owed(conn).await?;
         self.close_owed(conn).await?;
         self.release_owed(conn).await
@@ -188,7 +189,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// Sends the owed lock releases on the locked `conn`. One the database
     /// refuses stays owed; one that loses its answer, or whose future is
     /// cancelled, poisons the connection.
-    async fn release_owed(&self, conn: &mut DB::Connection) -> Result<(), SqlxError> {
+    async fn release_owed(&self, conn: &mut Connection<DB>) -> Result<(), SqlxError> {
         self.locks.usable()?;
 
         while let Some(owed) = self.locks.take() {
@@ -224,7 +225,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// repeated query skips both.
     async fn run_on(
         &self,
-        conn: &mut DB::Connection,
+        conn: &mut Connection<DB>,
         statement: &Statement,
         expect: Expect,
     ) -> Result<Outcome, SqlxError> {
@@ -236,11 +237,13 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// Runs the `rendered` statement on the locked `conn`.
     pub(crate) async fn run_rendered(
         &self,
-        conn: &mut DB::Connection,
+        conn: &mut Connection<DB>,
         rendered: CachedSql,
         expect: Expect,
     ) -> Result<Outcome, SqlxError> {
-        let args = arguments::<DB>(&rendered.params)?;
+        let args = arguments(conn, &rendered.params)
+            .await
+            .map_err(|e| self.failed(e))?;
         let result = if expect == Expect::Affected {
             DB::execute(conn, rendered.sql, args, rendered.keep)
                 .await
@@ -271,14 +274,19 @@ impl<DB: Backend> SqlxExecutor<DB> {
     }
 }
 
-/// `values` bound in order.
-pub(crate) fn arguments<DB: Backend>(values: &[Value]) -> Result<DB::Arguments, SqlxError> {
+/// `values` bound in order, once their composite types are checked on
+/// `conn`.
+pub(crate) async fn arguments<DB: Backend>(
+    conn: &mut Connection<DB>,
+    values: &[Value],
+) -> Result<DB::Arguments, SqlxError> {
     let mut args = DB::Arguments::default();
 
+    DB::resolve(&mut conn.raw, &mut conn.composites, values).await?;
     args.reserve(values.len(), 0);
 
     for value in values {
-        DB::bind(&mut args, value).map_err(sqlx::Error::Encode)?;
+        DB::bind(&mut args, value, &conn.composites).map_err(sqlx::Error::Encode)?;
     }
 
     Ok(args)
