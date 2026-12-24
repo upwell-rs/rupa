@@ -49,6 +49,8 @@ enum Body {
     Works,
     /// Runs a script the database refuses.
     Fails,
+    /// Runs a script that is refused before it is sent.
+    Refused,
     /// Never ends.
     Hangs,
 }
@@ -76,7 +78,7 @@ impl MigrationInfo for Rust {
     fn reversal(&self) -> Reversal {
         match self.body {
             Body::Works => Reversal::Imperative,
-            Body::Fails | Body::Hangs => Reversal::Irreversible,
+            Body::Fails | Body::Refused | Body::Hangs => Reversal::Irreversible,
         }
     }
 }
@@ -170,6 +172,9 @@ macro_rules! migration_cases {
                                 .script(&format!("INSERT INTO {ABSENT} VALUES ('{VALUE}');"))
                                 $($await)*?;
                         }
+                        Body::Refused => {
+                            context.script(&format!("SELECT '{VALUE}"))$($await)*?;
+                        }
                         Body::Hangs => hang!($mode),
                     }
 
@@ -248,11 +253,17 @@ macro_rules! migration_cases {
                 assert_eq!(reported.operations(), [""; 0]);
             }
 
-            /// Applies a migration whose script the database refuses, then
-            /// records that its effects are undone where they are uncertain.
-            pub $($async)* fn failed<S: Session>(session: &mut S, other: S, policy: Policy) {
+            /// Applies a migration that fails as `body` does, having sent this
+            /// many `scripts`, then records that its effects are undone where
+            /// they are uncertain.
+            pub $($async)* fn failed<S: Session>(
+                mut session: S,
+                other: S,
+                policy: Policy,
+                (body, scripts): (Body, usize),
+            ) {
                 let capture = Capture::new(Level::TRACE);
-                let entries = [Rust::new("2", policy, Body::Fails)];
+                let entries = [Rust::new("2", policy, body)];
                 let catalog = catalog(&entries);
 
                 let error = $captured!(capture, {
@@ -260,7 +271,7 @@ macro_rules! migration_cases {
                 });
                 let reported = Reported::of(&capture).failed().hiding(&SECRETS);
 
-                assert_steps(&reported, 1);
+                assert_steps(&reported, scripts);
                 assert_work(
                     &reported,
                     &[
@@ -270,7 +281,8 @@ macro_rules! migration_cases {
                 );
 
                 for work in &reported.work {
-                    assert_eq!(work.error, reported.statements[0].error);
+                    assert!(work.error.is_some());
+                    assert!(reported.statements.iter().all(|sent| sent.error == work.error));
                 }
 
                 if let RunError::Migration { cleanup, .. } = &error
@@ -300,7 +312,12 @@ macro_rules! migration_cases {
             let policy = policy(session.dialect().id());
 
             $mode::applied_and_undone(&mut session, policy)$($await)*;
-            $mode::failed(&mut session, connect()$($await)*, policy)$($await)*;
+
+            for failure in [(Body::Refused, 0), (Body::Fails, 1)] {
+                $mode::failed(connect()$($await)*, connect()$($await)*, policy, failure)
+                    $($await)*;
+            }
+
             $mode::inspected(connect()$($await)*, policy)$($await)*;
         }
     };

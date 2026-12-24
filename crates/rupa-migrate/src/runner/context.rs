@@ -32,25 +32,16 @@ macro_rules! context {
         impl<S: Session> Context<'_, S> {
             /// Runs a script using the driver's native parser and migration authorization.
             pub $($async)* fn script(&mut self, sql: &str) -> Result<(), crate::Error<S::Error>> {
-                let dialect = rupa_core::dialect::Dialect::id(self.session.get_mut().dialect());
-
-                $crate::runner::observed!(
-                    [$($await)*] $crate::runner::script(dialect),
-                    self.run_script(sql, dialect)
-                )
-            }
-
-            $($async)* fn run_script(
-                &mut self,
-                sql: &str,
-                dialect: rupa_core::dialect::DialectId,
-            ) -> Result<(), crate::Error<S::Error>> {
                 let session = self.session.get_mut();
+                let dialect = rupa_core::dialect::Dialect::id(session.dialect());
                 let sql = crate::runner::prepare_script(sql, dialect)?;
 
                 self.route.script(&sql);
 
-                session.script(&sql) $($await)*
+                $crate::runner::observed!(
+                    [$($await)*] $crate::runner::script(dialect),
+                    session.script(&sql)
+                )
             }
 
             /// Runs a schema operation, rendered for the session's dialect and
