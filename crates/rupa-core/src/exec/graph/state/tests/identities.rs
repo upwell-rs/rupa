@@ -5,6 +5,20 @@ use super::*;
 
 const NOTE: (&str, ValueRef<'static>) = ("note", ValueRef::Text("gift"));
 
+/// Tickets, keyed by their tenant and an identity number.
+struct Tickets;
+
+impl Relation for Tickets {
+    const TABLE: TableRef = TableRef::new("tickets");
+    const ID_COLUMNS: &'static [&'static str] = &["tenant_id", "number"];
+    const COLUMNS: &'static [ColumnMeta] = &[
+        column("tenant_id", SqlType::I64).primary_key(),
+        column("number", SqlType::I64)
+            .primary_key()
+            .generated(Generated::Identity),
+    ];
+}
+
 /// The last id MySQL generated on the connection.
 fn last_id() -> ExprNode {
     ExprNode::Call("LAST_INSERT_ID", Vec::new())
@@ -86,6 +100,29 @@ fn mysql_gives_back_the_id_it_generates_for_a_zero_key() {
         ]
     );
     assert_eq!(graph.finish().expect("a key"), [Value::I64(7)]);
+}
+
+#[test]
+fn mysql_reads_a_zero_outside_an_identity_column_as_it_is_supplied() {
+    let mut graph = Graph::inserting_row::<Tickets>([("tenant_id", Value::I64(0))]);
+    let outcomes = vec![Outcome::Affected(1), row(vec![Value::I64(7)])];
+    let ran = run(&mut graph, DialectId::MySql, outcomes).expect("it runs");
+
+    assert_eq!(
+        ran,
+        [
+            insert(Tickets::TABLE, vec![("tenant_id", value(0))], None),
+            read(
+                Tickets::TABLE,
+                &["number"],
+                both(equal("tenant_id", value(0)), equal("number", last_id())),
+            ),
+        ]
+    );
+    assert_eq!(
+        graph.finish().expect("a key"),
+        [Value::I64(0), Value::I64(7)]
+    );
 }
 
 #[test]
