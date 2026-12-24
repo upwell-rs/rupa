@@ -14,6 +14,7 @@ pub struct NodeId(pub(super) usize);
 
 /// A value a statement of a graph binds.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum Input {
     /// A value known before the graph runs.
     Value(Value),

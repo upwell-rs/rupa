@@ -31,5 +31,5 @@ mod op;
 mod row;
 mod state;
 
-pub use keys::{Input, Link, NodeId, StoredKey};
+pub use keys::{Input, Link, NodeId, StoredColumn, StoredKey};
 pub use state::Graph;
