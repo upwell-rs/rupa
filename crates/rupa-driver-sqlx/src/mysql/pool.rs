@@ -21,6 +21,7 @@ impl PoolBackend for sqlx::MySql {
         let MySqlOptions {
             statement_cache_size,
             init,
+            ..
         } = config.driver.mysql()?;
         let mut options = MySqlConnectOptions::from_str(&config.url)
             .map_err(ConnectError::invalid_url)?

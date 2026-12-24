@@ -25,6 +25,7 @@ impl PoolBackend for sqlx::Sqlite {
             foreign_keys,
             journal_mode,
             statement_cache_size,
+            ..
         } = config.driver.sqlite()?;
         let target = SqliteTarget::parse(&config.url).map_err(ConnectError::invalid_url)?;
         let mut options = match &target {

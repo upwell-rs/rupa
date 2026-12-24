@@ -397,12 +397,11 @@ fn registry_builds_a_pool_from_config() {
     .unwrap();
     assert_eq!(
         config.driver,
-        DriverConfig::Sqlite(SqliteOptions {
-            busy_timeout: Some(Duration::from_millis(250)),
-            foreign_keys: true,
-            journal_mode: Some("wal".into()),
-            statement_cache_size: None,
-        })
+        DriverConfig::Sqlite(
+            SqliteOptions::default()
+                .busy_timeout(Some(Duration::from_millis(250)))
+                .journal_mode("wal"),
+        )
     );
     let db = pollster::block_on(Registry::new().with(SqliteDriver).connect(&config)).unwrap();
     assert_eq!(db.status().max_size, 3);

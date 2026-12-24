@@ -22,6 +22,7 @@ impl PoolBackend for sqlx::Postgres {
             application_name,
             connect_timeout,
             statement_cache_size,
+            ..
         } = config.driver.postgres()?;
         let mut options =
             PgConnectOptions::from_str(&config.url).map_err(ConnectError::invalid_url)?;
