@@ -13,8 +13,8 @@ use crate::query::{JoinKind, JoinOn, JoinSpec, OrderKey};
 
 use super::attr::{ModelAttr, model_attr};
 use super::field::field_kind;
+use super::flags::FieldWrites;
 use super::join::aliased;
-use super::loaded::LoadedWrites;
 use super::write::{WriteOptions, id_attr};
 
 /// A parsed `#[derive(Model)]` struct.
@@ -69,8 +69,13 @@ pub(in crate::read_model) enum FieldKind {
     },
     /// `#[inner_join]` / `#[left_join]`: a whole entity or nested model,
     /// joined `via = Entity::relation`, `on = <condition>`, or through
-    /// the one declared relation.
-    Join { kind: JoinKind, on: JoinOn },
+    /// the one declared relation. With `insert` or `update` the row is
+    /// written too, and `on` is never a condition.
+    Join {
+        kind: JoinKind,
+        on: JoinOn,
+        writes: FieldWrites,
+    },
     /// `#[count]`, `#[sum(column)]`, ..: an aggregate over the rows of the
     /// group, `function` of the column `arg` reads (a `Base` or a `From`),
     /// or of every row (`#[count]`, as `count_all`).
@@ -97,7 +102,7 @@ pub(in crate::read_model) struct Loaded {
     pub(in crate::read_model) order_by: Vec<OrderKey>,
     /// `limit = n`: at most `n` children per parent.
     pub(in crate::read_model) limit: Option<LitInt>,
-    pub(in crate::read_model) writes: LoadedWrites,
+    pub(in crate::read_model) writes: FieldWrites,
     /// The child: the field's `Vec` or `Option` element.
     pub(in crate::read_model) child: Type,
     /// Whether the field is an `Option` (a reverse to-one).

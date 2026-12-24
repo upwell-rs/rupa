@@ -38,11 +38,13 @@ impl ReadModel {
     /// generated ones. A model inserted as its [`Own`](InsertAs::Own) that
     /// writes no rows but its own is an `Insertable<Base>` too, and one that
     /// writes others an `InsertValue<Base>` of its own; one that only a parent
-    /// completes is neither. `span` is the `insert` option.
+    /// completes is neither. `span` is the `insert` option, and `checks` are
+    /// made where the model is inserted.
     pub(super) fn inserts(
         &self,
         fields: &[BaseField<'_>],
         inserted: InsertAs,
+        checks: &TokenStream,
         span: Span,
     ) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
@@ -51,8 +53,14 @@ impl ReadModel {
         let generics = self.written_bounds(fields, WriteKind::Insert);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
         let written = match inserted {
-            InsertAs::Own => Some(self.written_check(WriteKind::Insert, span)),
-            InsertAs::Nested => None,
+            InsertAs::Own
+                if self
+                    .written_joins()
+                    .all(|join| join.writes.insert.is_none()) =>
+            {
+                Some(self.written_check(WriteKind::Insert, span))
+            }
+            InsertAs::Own | InsertAs::Nested => None,
         };
         let shape = match inserted {
             InsertAs::Own if !self.writes_children() => {
@@ -73,7 +81,7 @@ impl ReadModel {
             InsertAs::Own => Some(self.insert_value(&generics, span)),
             InsertAs::Nested => None,
         };
-        let graph = self.graph_insert(&generics, values);
+        let graph = self.graph_insert(&generics, inserted, checks, values);
 
         quote! {
             const _: () = {

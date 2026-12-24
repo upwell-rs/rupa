@@ -11,7 +11,7 @@ use crate::read_model::parse::ReadModel;
 
 use super::children::local;
 use super::field::BaseField;
-use super::flat::WriteKind;
+use super::flat::{InsertAs, WriteKind};
 
 impl ReadModel {
     /// `KeyedModel<Base>`: the `#[id]` ones of `fields`, which are in the
@@ -50,23 +50,42 @@ impl ReadModel {
         }
     }
 
-    /// `NestedInsert<Base>`, inserting `values` in the columns the constants
-    /// `__RUPA_COLUMNS` name, then the rows of the fields with `insert`.
-    /// `generics` bound it.
-    pub(super) fn graph_insert(&self, generics: &Generics, values: TokenStream) -> TokenStream {
+    /// `NestedInsert<Base>`, inserting the joined rows with `insert`, then
+    /// `values` in the columns the constants `__RUPA_COLUMNS` name, then the
+    /// rows of the lists with `insert`. `generics` bound it, and `checks` are
+    /// made where its type parameters are known.
+    pub(super) fn graph_insert(
+        &self,
+        generics: &Generics,
+        inserted: InsertAs,
+        checks: &TokenStream,
+        values: TokenStream,
+    ) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+        let (joined, links) = self.joined_inserts();
         let children = self.child_inserts();
+        let needs_parent = match inserted {
+            InsertAs::Own => None,
+            InsertAs::Nested => Some(quote!(
+                const NEEDS_PARENT: bool = true;
+            )),
+        };
 
         quote! {
             impl #impl_generics #ms::NestedInsert<#base> for #ident #ty_generics #where_clause {
+                #needs_parent
+
                 fn insert_into(
                     &self,
                     graph: &mut #ms::Graph,
                     links: &[#ms::Link],
                 ) -> #ms::Result<#ms::NodeId, #ms::ResultError> {
+                    #checks
+                    #joined
+
                     let values = #ms::with_values(__RUPA_COLUMNS, #values);
-                    let node = graph.insert::<#base>(values, links);
+                    let node = graph.insert::<#base>(values, #links);
 
                     #children
 
@@ -131,6 +150,7 @@ impl ReadModel {
     pub(super) fn graph_update(&self, generics: &Generics, values: TokenStream) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+        let joined = self.joined_updates();
         let children = self.child_updates();
 
         quote! {
@@ -150,6 +170,7 @@ impl ReadModel {
                         links,
                     )?;
 
+                    #joined
                     #children
 
                     #ms::Result::Ok(node)

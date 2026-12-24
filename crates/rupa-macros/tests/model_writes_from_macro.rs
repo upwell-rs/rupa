@@ -1,5 +1,5 @@
 //! A model that writes, declared by a `macro_rules!` macro that is given its
-//! types and the write options of its list: what the derive generates does
+//! types and the write options of its list or joined row: what the derive generates does
 //! not take its hygiene from them.
 
 use rupa::prelude::*;
@@ -62,10 +62,45 @@ macro_rules! line_by_key {
     };
 }
 
+macro_rules! line_with_order {
+    ($name:ident, $join:ident, $order:ty, $($option:ident),+) => {
+        /// A line that writes its order with the options given to the macro.
+        #[derive(Model)]
+        #[model(entity = Line, insert, update)]
+        pub struct $name {
+            #[id]
+            pub id: Option<i64>,
+            pub sku: String,
+            #[$join($($option),+)]
+            pub order: $order,
+        }
+    };
+}
+
+/// An order of its own.
+#[derive(Model)]
+#[model(entity = Order, insert, update)]
+pub struct OrderNote {
+    #[id]
+    pub id: Option<i64>,
+    pub note: String,
+}
+
+line_with_order!(Joining, inner_join, OrderNote, insert, update);
+line_with_order!(Placing, inner_join, OrderNote, insert);
 line_by_key!(Renaming, i64);
 order_edit!(Saving, i64, insert, update, delete);
 order_edit!(Adding, i64, insert);
 order_edit!(Editing, i64, update);
+
+fn database() -> MemoryDb {
+    let mut db = MemoryDb::new();
+
+    db.register::<Order>();
+    db.register::<Line>();
+
+    db
+}
 
 fn lines(db: &MemoryDb) -> Vec<String> {
     select::<Line>()
@@ -87,11 +122,7 @@ fn line(id: Option<i64>, sku: &str) -> LineEdit {
 
 #[test]
 fn write_options_given_to_a_macro_write_the_rows() {
-    let mut db = MemoryDb::new();
-
-    db.register::<Order>();
-    db.register::<Line>();
-
+    let db = database();
     let new = Saving {
         id: None,
         note: "first".into(),
@@ -139,4 +170,36 @@ fn write_options_given_to_a_macro_write_the_rows() {
         .expect("renames");
 
     assert_eq!(lines(&db), ["nail"]);
+}
+
+#[test]
+fn write_options_given_to_a_macro_write_the_joined_row() {
+    let db = database();
+    let order = |id, note: &str| OrderNote {
+        id,
+        note: note.into(),
+    };
+    let placing = Placing {
+        id: None,
+        sku: "bolt".into(),
+        order: order(None, "first"),
+    };
+
+    insert::<Line>()
+        .value(&placing)
+        .execute(&db)
+        .expect("inserts");
+
+    let joining = Joining {
+        id: Some(1),
+        sku: "nut".into(),
+        order: order(Some(1), "second"),
+    };
+
+    update::<Line>().one(&joining).execute(&db).expect("saves");
+
+    let stored = select::<Order>().one().execute(&db).expect("one order");
+
+    assert_eq!(stored.note, "second");
+    assert_eq!(lines(&db), ["nut"]);
 }

@@ -161,19 +161,25 @@ pub(crate) fn write_key_fn(
     }
 }
 
-/// The const item that fails to compile, at `span`, unless `names` hold
-/// every field an insert of `entity` needs.
+/// The const expression that panics, at `span`, unless `names` and the rows
+/// `links` join hold every field an insert of `entity` needs.
 pub(crate) fn required_check(
     ms: &TokenStream,
     entity: &Path,
     names: impl Iterator<Item = impl ToTokens>,
+    links: &[TokenStream],
     span: Span,
 ) -> TokenStream {
     quote_spanned! {span=>
-        const _: () = match #ms::missing_insert_field(<#entity>::__RUPA_INSERT_REQUIRED, &[#(#names),*]) {
+        match #ms::missing_insert_field(
+            <#entity>::__RUPA_INSERT_REQUIRED,
+            &[#(#names),*],
+            <#entity as #ms::Relation>::COLUMNS,
+            &[#(#links),*],
+        ) {
             ::core::option::Option::Some(message) => ::core::panic!("{}", message),
             ::core::option::Option::None => {}
-        };
+        }
     }
 }
 

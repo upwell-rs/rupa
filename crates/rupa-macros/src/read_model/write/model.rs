@@ -24,7 +24,7 @@ impl ReadModel {
             .collect();
         let mut code = self.id_check(&fields);
 
-        self.lists_run()?;
+        self.options_run()?;
 
         if self.keyed_model(&fields) {
             code.extend(self.graph_keyed(&fields));
@@ -40,14 +40,15 @@ impl ReadModel {
 
             code.extend(match option {
                 WriteOption::Insert { parent } => {
-                    let check = self.required_check(&fields, parent, span);
+                    let checks = self.insert_checks(&fields, parent, span);
                     let inserted = match parent.is_empty() {
                         true => InsertAs::Own,
                         false => InsertAs::Nested,
                     };
-                    let impls = self.inserts(&fields, inserted, span);
+                    let impls = self.inserts(&fields, inserted, &checks.inline, span);
+                    let items = checks.items;
 
-                    quote!(#check #impls)
+                    quote!(#items #impls)
                 }
                 WriteOption::Update if fields.iter().all(|f| f.field.id.is_none()) => {
                     return Err(syn::Error::new(

@@ -79,7 +79,7 @@ impl ReadModel {
 
                 quote!(1)
             }
-            FieldKind::Join { kind, on } => {
+            FieldKind::Join { kind, on, .. } => {
                 let part = part_type(field);
                 let optional = *kind == JoinKind::Left || field.optional();
                 let source = quote!(#ms::SourceId(#base.0 + (#start)));

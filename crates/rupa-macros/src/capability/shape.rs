@@ -43,7 +43,7 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
         checked_value(&ms, &target, f, &f.ty, quote!(&self.#fi))
     });
     let names = fields.iter().map(|f| &f.name);
-    let required = required_check(&ms, &entity, names, Span::call_site());
+    let required = required_check(&ms, &entity, names, &[], Span::call_site());
     let from = match &from {
         Some(from) => Some(from_entity(
             &ms, &input, &generics, &entity, from, &fields, false,
@@ -64,7 +64,7 @@ pub fn insertable(input: DeriveInput) -> syn::Result<TokenStream> {
             }
         }
 
-        #required
+        const _: () = #required;
     })
 }
 
