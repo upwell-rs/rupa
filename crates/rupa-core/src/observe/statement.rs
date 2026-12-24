@@ -102,6 +102,13 @@ pub enum SqlText<'a> {
     Runtime,
 }
 
+/// `None` stands for text that may not be reported.
+impl<'a> From<Option<&'a str>> for SqlText<'a> {
+    fn from(sql: Option<&'a str>) -> Self {
+        sql.map_or(Self::Runtime, Self::Fixed)
+    }
+}
+
 /// From when on a statement counts as slow; never by default.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Slow(Option<Duration>);
