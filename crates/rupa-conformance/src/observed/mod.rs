@@ -8,6 +8,7 @@
 //! the calls it captures, on the thread or future that makes them.
 
 mod connections;
+mod failing_streams;
 mod locks;
 #[cfg(feature = "migrations")]
 mod migration;

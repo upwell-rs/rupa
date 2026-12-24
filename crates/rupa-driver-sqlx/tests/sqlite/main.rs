@@ -1,12 +1,14 @@
 //! The conformance suite on SQLite in memory (no Docker): on one executor,
 //! then through a pooled, type-erased `Database`.
 
+#[path = "../common/mod.rs"]
+mod common;
 mod write_intent;
 
 use std::time::Duration;
 
 use rupa::Execute as _;
-use rupa::asynchronous::{Connect as _, Transactional, TxConnection};
+use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::{DbConfig, DialectId, DriverConfig, PoolConfig, Registry, SqliteOptions};
 use rupa_conformance::{Harness, SQLITE_ATTACH, SQLITE_DDL};
 use rupa_driver_sqlx::sqlite::{SqliteDriver, SqliteExecutor, SqliteManager, SqlitePool};
@@ -68,14 +70,7 @@ async fn observed(h: &mut Sqlite) {
     };
     rupa_conformance::run_observed_migration(connect).await;
     rupa_conformance::run_observed_cancelled_migration(connect().await).await;
-    rupa_conformance::run_observed_connection(DialectId::Sqlite, "sqlite::memory:", async |url| {
-        SqliteExecutor::connect(&url).await
-    })
-    .await;
-    rupa_conformance::run_observed_connection(DialectId::Sqlite, "sqlite::memory:", async |url| {
-        SqlitePool::connect_one(&DbConfig::new(url)).await
-    })
-    .await;
+    common::observed_connections::<sqlx::Sqlite>(DialectId::Sqlite, "sqlite::memory:").await;
 }
 
 /// On a file, a pooled transaction cancelled while it holds the write lock
