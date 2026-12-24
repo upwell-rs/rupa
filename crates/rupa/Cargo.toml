@@ -74,8 +74,9 @@ enumset = ["rupa-core/enumset"]
 # Unstable until aquifer itself is stable: it follows aquifer's pre-releases,
 # so any rupa release may move to an incompatible aquifer version.
 aquifer = ["rupa-core/aquifer"]
-# Spans for statements and transactions, and events for slow or failed
-# statements, through `tracing`. Not part of `full`.
+# Spans and events for statements, transactions, connections and migrations
+# through `tracing`, with failures and slow statements as warnings. Not
+# part of `full`.
 tracing = ["rupa-core/tracing"]
 
 # Sync execution: the `sync` executors, transactions and pools, and sync
