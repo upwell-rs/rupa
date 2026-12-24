@@ -3,8 +3,7 @@
 
 use rupa_core::dialect::DialectId;
 use rupa_core::observe::{
-    MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, SchemaChange, Slow,
-    StatementInfo, Work,
+    MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, SchemaChange, Slow, Work,
 };
 use rupa_core::schema::SchemaOp;
 
@@ -21,7 +20,19 @@ macro_rules! observed {
     };
 }
 
-pub(crate) use observed;
+/// Runs `$call`, which carries out `$command` on `$session`, and reports it as
+/// a run on migrations of `$stream`. The first argument is `observed!`'s.
+macro_rules! observed_run {
+    ([$($await:tt)*] $command:ident, $session:ident, $stream:expr, $call:expr) => {{
+        let dialect = rupa_core::dialect::Dialect::id($session.dialect());
+        let command = rupa_core::observe::MigrationCommand::$command;
+        let work = $crate::runner::run(dialect, $stream, command);
+
+        $crate::runner::observed!([$($await)*] work, $call)
+    }};
+}
+
+pub(crate) use {observed, observed_run};
 
 /// A run of `command` on migrations of `stream`.
 pub(crate) const fn run(
@@ -55,10 +66,7 @@ pub(crate) const fn migration<'a>(
 /// A script of hand-written SQL. It never counts as slow: a pool's threshold
 /// is about the application's statements.
 pub(crate) fn script(dialect: DialectId) -> Work<'static> {
-    Work::Statement {
-        info: StatementInfo::script(dialect),
-        slow: Slow::default(),
-    }
+    Work::script(dialect, Slow::default())
 }
 
 /// The schema operation `op`.

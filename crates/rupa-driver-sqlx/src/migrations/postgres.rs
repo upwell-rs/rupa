@@ -1,3 +1,5 @@
+//! Migration sessions on a PostgreSQL [`SqlxExecutor`].
+
 use std::time::Duration;
 
 use rupa_core::exec::Outcome;

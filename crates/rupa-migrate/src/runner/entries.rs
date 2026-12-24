@@ -11,11 +11,10 @@ macro_rules! entries {
             catalog: &crate::Catalog<'_, M>,
             options: &crate::ApplyOptions,
         ) -> Result<crate::ApplyReport, crate::RunError<S::Error, M::Error>> {
-            let dialect = rupa_core::dialect::Dialect::id(session.dialect());
-            let command = rupa_core::observe::MigrationCommand::Apply;
-            let work = $crate::runner::run(dialect, Some(catalog.stream), command);
-
-            $crate::runner::observed!([$($await)*] work, run_apply(session, catalog, options))
+            $crate::runner::observed_run!(
+                [$($await)*] Apply, session, Some(catalog.stream),
+                run_apply(session, catalog, options)
+            )
         }
 
         /// Runs and reports [`run_revert`].
@@ -24,11 +23,10 @@ macro_rules! entries {
             catalog: &crate::Catalog<'_, M>,
             target: crate::RevertTarget,
         ) -> Result<crate::RevertReport, crate::RunError<S::Error, M::Error, crate::RevertReport>> {
-            let dialect = rupa_core::dialect::Dialect::id(session.dialect());
-            let command = rupa_core::observe::MigrationCommand::Revert;
-            let work = $crate::runner::run(dialect, Some(catalog.stream), command);
-
-            $crate::runner::observed!([$($await)*] work, run_revert(session, catalog, target))
+            $crate::runner::observed_run!(
+                [$($await)*] Revert, session, Some(catalog.stream),
+                run_revert(session, catalog, target)
+            )
         }
 
         /// Runs and reports [`run_recover`].
@@ -39,12 +37,8 @@ macro_rules! entries {
             entries: &[crate::CatalogEntry],
             recovery: &crate::Recovery<'_>,
         ) -> Result<(), crate::Error<S::Error>> {
-            let dialect = rupa_core::dialect::Dialect::id(session.dialect());
-            let command = rupa_core::observe::MigrationCommand::Recover;
-            let work = $crate::runner::run(dialect, Some(stream), command);
-
-            $crate::runner::observed!(
-                [$($await)*] work,
+            $crate::runner::observed_run!(
+                [$($await)*] Recover, session, Some(stream),
                 run_recover(session, stream, scheme, entries, recovery)
             )
         }
@@ -55,22 +49,20 @@ macro_rules! entries {
             catalog: &crate::Catalog<'_, M>,
             adoption: &crate::Adoption<'_>,
         ) -> Result<crate::AdoptReport, crate::Error<S::Error>> {
-            let dialect = rupa_core::dialect::Dialect::id(session.dialect());
-            let command = rupa_core::observe::MigrationCommand::Adopt;
-            let work = $crate::runner::run(dialect, Some(catalog.stream), command);
-
-            $crate::runner::observed!([$($await)*] work, run_adopt(session, catalog, adoption))
+            $crate::runner::observed_run!(
+                [$($await)*] Adopt, session, Some(catalog.stream),
+                run_adopt(session, catalog, adoption)
+            )
         }
 
         /// Runs and reports [`run_inspect`].
         pub(crate) $($async)* fn inspect<S: Session>(
             session: &mut S,
         ) -> Result<crate::Inspection, crate::Error<S::Error>> {
-            let dialect = rupa_core::dialect::Dialect::id(session.dialect());
-            let command = rupa_core::observe::MigrationCommand::Inspect;
-            let work = $crate::runner::run(dialect, None, command);
-
-            $crate::runner::observed!([$($await)*] work, run_inspect(session))
+            $crate::runner::observed_run!(
+                [$($await)*] Inspect, session, None,
+                run_inspect(session)
+            )
         }
 
         /// Runs and reports [`run_attempt`].

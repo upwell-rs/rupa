@@ -1,3 +1,5 @@
+//! Migration sessions on a SQLite [`SqlxExecutor`].
+
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
 use std::time::Duration;

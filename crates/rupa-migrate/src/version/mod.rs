@@ -1,3 +1,5 @@
+//! [`Version`]: a migration's version, and [`VersionScheme`], its grammar.
+
 use std::fmt;
 
 #[cfg(any(feature = "sync", feature = "async"))]

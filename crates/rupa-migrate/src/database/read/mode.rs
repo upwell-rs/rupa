@@ -22,20 +22,16 @@ macro_rules! read {
         pub $($async)* fn read_schema<S: Session>(
             session: &mut S,
         ) -> Result<crate::DatabaseSchema, crate::ReadError<S::Error>> {
-            let dialect = rupa_core::dialect::Dialect::id(session.dialect());
-            let work = crate::runner::run(
-                dialect,
-                None,
-                rupa_core::observe::MigrationCommand::ReadSchema,
-            );
-
-            $crate::runner::observed!([$($await)*] work, read_catalog(session, dialect))
+            $crate::runner::observed_run!(
+                [$($await)*] ReadSchema, session, None,
+                read_catalog(session)
+            )
         }
 
         $($async)* fn read_catalog<S: Session>(
             session: &S,
-            dialect: rupa_core::dialect::DialectId,
         ) -> Result<crate::DatabaseSchema, crate::ReadError<S::Error>> {
+            let dialect = rupa_core::dialect::Dialect::id(session.dialect());
             let queries = crate::database::read::queries(dialect)?;
             let rows = crate::database::read::Rows {
                 namespace: catalog_rows(session, queries.namespace) $($await)*?,

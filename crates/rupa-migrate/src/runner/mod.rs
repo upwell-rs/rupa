@@ -13,7 +13,7 @@ mod script;
 pub(crate) use context::context;
 pub(crate) use entries::entries;
 pub(crate) use mode::mode;
-pub(crate) use observed::{migration, observed, run, schema_change, script};
+pub(crate) use observed::{migration, observed, observed_run, run, schema_change, script};
 pub(crate) use preflight::{adopted, schedule, undo};
 pub(crate) use query::query;
 pub(crate) use run_error::finish;
