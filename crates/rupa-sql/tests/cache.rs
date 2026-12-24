@@ -6,13 +6,15 @@ mod fixtures;
 
 use chrono::{TimeZone, Utc};
 use fixtures::{Prefs, User};
+use rupa_core::custom::CustomType;
 use rupa_core::dialect::{MySql, Postgres, Sqlite};
 use rupa_core::ir::{
     BinOp, ColumnRef, Direction, DslCall, DslFnDef, ExprNode, FromClause, OrderBy, Select,
     Statement, TableRef,
 };
 use rupa_core::prelude::*;
-use rupa_core::{Dialect, DslError, SecurityContext, Value};
+use rupa_core::schema::ColumnType;
+use rupa_core::{Dialect, DslError, SecurityContext, SqlType, Value};
 use rupa_sql::cache::MAX_CACHED_SQL_LEN;
 use rupa_sql::{CacheStats, RenderCache, render};
 
@@ -365,4 +367,57 @@ fn concurrent_renders_agree() {
     let (hits, misses, _) = stats(&cache);
     assert_eq!(hits + misses, 8 * 200 * 3);
     assert!(misses <= 8 * 3, "each shape misses at most once per thread");
+}
+
+/// An enum without a PostgreSQL type.
+static LABELS: CustomType = CustomType::enumeration(&["a", "b"]);
+
+/// A set of the labels of [`LABELS`], which has no PostgreSQL type either.
+static LABEL_SET: CustomType = CustomType::set(&LABELS);
+
+/// An array of `INTEGER`.
+static INTS: CustomType = CustomType::array(SqlType::I32, ColumnType::Int);
+
+/// An array of `BIGINT`.
+static BIGS: CustomType = CustomType::array(SqlType::I64, ColumnType::BigInt);
+
+/// `SELECT a FROM t WHERE a = CAST(a AS <ty>)`.
+fn cast_to(ty: &'static CustomType) -> Statement {
+    Statement::Select(Select {
+        from: FromClause::Table(TableRef::new("t")),
+        projection: vec![ExprNode::Column(ColumnRef::new("a"))],
+        filter: Some(ExprNode::Binary(
+            BinOp::Eq,
+            Box::new(ExprNode::Column(ColumnRef::new("a"))),
+            Box::new(ExprNode::Cast(
+                Box::new(ExprNode::Column(ColumnRef::new("a"))),
+                SqlType::Custom(ty),
+            )),
+        )),
+        group_by: Vec::new(),
+        having: None,
+        order_by: vec![],
+        limit: None,
+        offset: None,
+    })
+}
+
+#[test]
+fn casts_to_a_set_and_to_its_enum_get_separate_shapes() {
+    let cache = RenderCache::new(64);
+
+    check(&cache, &cast_to(&LABELS), &Postgres);
+    check(&cache, &cast_to(&LABEL_SET), &Postgres);
+
+    assert_eq!(stats(&cache), (0, 2, 0));
+}
+
+#[test]
+fn casts_to_arrays_of_other_elements_get_separate_shapes() {
+    let cache = RenderCache::new(64);
+
+    check(&cache, &cast_to(&INTS), &Postgres);
+    check(&cache, &cast_to(&BIGS), &Postgres);
+
+    assert_eq!(stats(&cache), (0, 2, 0));
 }

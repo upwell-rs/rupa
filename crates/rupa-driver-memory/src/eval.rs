@@ -346,6 +346,10 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Result<Ordering, MemoryError> {
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         (Value::Text(x), Value::Text(y)) => x.cmp(y),
         (Value::Enum(x), Value::Enum(y)) if x.ty() == y.ty() => labels(*x, *y),
+        (Value::Set(x), Value::Set(y)) if x.ty() == y.ty() => x.bits().cmp(&y.bits()),
+        (Value::Array(x), Value::Array(y)) if x.ty() == y.ty() => {
+            elements(x.elements(), y.elements())?
+        }
         (Value::Bytes(x), Value::Bytes(y)) => x.cmp(y),
         #[cfg(feature = "uuid")]
         (Value::Uuid(x), Value::Uuid(y)) => x.cmp(y),
@@ -369,6 +373,20 @@ pub(crate) fn compare(a: &Value, b: &Value) -> Result<Ordering, MemoryError> {
             )));
         }
     })
+}
+
+/// Compares two arrays element by element, then by length, as PostgreSQL
+/// does.
+fn elements(x: &[Value], y: &[Value]) -> Result<Ordering, MemoryError> {
+    for (a, b) in x.iter().zip(y) {
+        let order = sort_cmp(a, b)?;
+
+        if order != Ordering::Equal {
+            return Ok(order);
+        }
+    }
+
+    Ok(x.len().cmp(&y.len()))
 }
 
 /// Sort order for ORDER BY: NULLs compare greater than everything, which
@@ -460,6 +478,13 @@ fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
         return Ok(Value::Null(ty));
     }
 
+    let v = match v {
+        Value::Array(array) if SqlType::Custom(array.ty()) == ty => {
+            return Ok(Value::Array(array));
+        }
+        v => v,
+    };
+
     let int = |v: &Value| -> Option<i128> {
         match num(v)? {
             Num::Int(i) => Some(i),
@@ -507,6 +532,7 @@ fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
         },
         SqlType::Custom(ty) => match &v {
             Value::Enum(label) if label.ty() == ty => Some(Value::Enum(*label)),
+            Value::Set(set) if set.ty() == ty => Some(Value::Set(*set)),
             Value::Text(label) => Some(ty.read_text(label)),
             _ => None,
         },
@@ -535,3 +561,6 @@ fn cast(v: Value, ty: SqlType) -> Result<Value, MemoryError> {
     };
     out.ok_or_else(|| fail(&v))
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,7 @@
 //! Tests of the migration catalog.
 
 mod classes;
+mod collections;
 mod comments;
 mod constraints;
 mod down;

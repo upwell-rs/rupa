@@ -31,7 +31,7 @@ pub(super) fn type_name(column: &ColumnDef, dialect: DialectId) -> Result<String
     };
     let name = match (column.ty, dialect) {
         (ColumnType::Kind(spec), _) => return kind_name(column, *spec, dialect),
-        (ColumnType::Custom(ty), _) => return custom::type_name(column.name, ty, dialect),
+        (ColumnType::Custom(ty), _) => return custom::type_name(column, ty, dialect),
         (ColumnType::VarChar(0) | ColumnType::VarBinary(0) | ColumnType::Binary(0), _) => {
             return Err(invalid());
         }

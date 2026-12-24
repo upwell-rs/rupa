@@ -21,6 +21,7 @@ use crate::key::{IdArg, KeyError, KeyWriter};
     note = "to store it as a JSON document, make the field a `Json<{Self}>`, or mark it `#[column(json)]`",
     note = "to store an enum without data as its label, derive `EnumValue` for it",
     note = "to store a struct as a PostgreSQL composite type, derive `Composite` for it",
+    note = "a `Vec` is a PostgreSQL array column when its element is an `ArrayElement`",
     note = "to store it as a value of its own, implement `ScalarColumn` for it"
 )]
 pub trait TypedField: Sized {

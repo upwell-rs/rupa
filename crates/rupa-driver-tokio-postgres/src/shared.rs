@@ -16,9 +16,9 @@ use rupa_core::row::RowCursor;
 use rupa_core::{ConnectionKind, ErrorKind, RowError, SqlType, Value, ValueRef};
 use tokio_postgres::error::SqlState;
 
-use crate::composite;
 use crate::custom::{base_type, write_label};
 use crate::decode::{BoxError, Raw, decode};
+use crate::{array, composite, set};
 
 rupa_sql::driver_error! {
     /// Everything that can go wrong running a statement on Postgres.
@@ -136,6 +136,8 @@ impl ToSql for Param<'_> {
             Value::Decimal(v) => v.to_sql_checked(ty, out),
             Value::Enum(v) => write_label(*v, ty, out),
             Value::Composite(v) => composite::write(v, ty, out),
+            Value::Array(v) => array::write(v, ty, out),
+            Value::Set(v) => set::write(v, ty, out),
             other => Err(format!("unsupported parameter value {other:?}").into()),
         }
     }

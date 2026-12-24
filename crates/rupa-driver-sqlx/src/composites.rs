@@ -46,7 +46,8 @@ impl<DB: Backend> DerefMut for Connection<DB> {
 }
 
 /// The checked composite types of one connection: the type each Rust type
-/// names, and the fields of each type checked against a Rust type's. A Rust
+/// names, an enum's too when an array holds it, and the fields of each
+/// type checked against a Rust type's. A Rust
 /// type can be checked against more than one type, as a field of another
 /// composite can be of a type of the same fields under another name. An
 /// implementation detail of [`Backend`].

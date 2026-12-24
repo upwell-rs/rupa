@@ -1,5 +1,5 @@
 //! The fields of composite types, read from the catalog and checked once
-//! per connection.
+//! per connection, and the oids of the named types array elements are of.
 
 use rupa_core::custom::{CustomType, FieldMismatch};
 use rupa_core::{SqlType, Value};
@@ -26,6 +26,9 @@ const FIELDS: &str = "SELECT t.oid::pg_catalog.int8, a.attname::pg_catalog.text,
     AND t.typtype OPERATOR(pg_catalog.=) 'c' \
     ORDER BY a.attnum";
 
+/// The oid of the type `$1` names, `NULL` when there is none.
+const OID: &str = "SELECT pg_catalog.to_regtype($1)::pg_catalog.oid::pg_catalog.int8";
+
 /// A row of [`FIELDS`].
 type FieldRow = (
     i64,
@@ -39,22 +42,26 @@ type FieldRow = (
 /// composite it is the value of, if it is one.
 type Pending = (&'static CustomType, Option<u32>);
 
-/// Checks the composite types of `values`, and those of their fields, each
-/// once per connection. A nested composite is checked against the type its
-/// field has in the database, not the one its Rust type names. A type the
-/// database lacks is left for the statement to fail on.
+/// Checks the composite types of `values`, those of their fields and those
+/// arrays hold, each once per connection, and finds the enum types arrays
+/// hold, an array that is a composite's field too. A nested composite is
+/// checked against the type its field has in the database, not the one its
+/// Rust type names; one an array holds, against the one its Rust type
+/// names. A type the database lacks is left for the statement to fail on.
 pub(in crate::postgres) async fn resolve(
     conn: &mut PgConnection,
     composites: &mut Composites,
     values: &[Value],
 ) -> Result<(), SqlxError> {
-    let mut pending: Vec<Pending> = values
-        .iter()
-        .filter_map(|value| match value {
-            Value::Composite(composite) => Some((composite.ty(), None)),
-            _ => None,
-        })
-        .collect();
+    let mut pending: Vec<Pending> = Vec::new();
+
+    for value in values {
+        match value {
+            Value::Composite(composite) => pending.push((composite.ty(), None)),
+            Value::Array(array) => element(conn, composites, &mut pending, array.ty()).await?,
+            _ => {}
+        }
+    }
 
     while let Some((ty, field_of)) = pending.pop() {
         let oid = match field_of.or_else(|| composites.oid(ty)) {
@@ -69,6 +76,58 @@ pub(in crate::postgres) async fn resolve(
         };
 
         pending.extend(nested(ty, fields));
+
+        for field in ty.fields() {
+            if let SqlType::Custom(array) = field.sql_type {
+                element(conn, composites, &mut pending, array).await?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Readies the named type the array type `ty` holds, if it is one: a
+/// composite to check, or an enum to find now. Any other type is left.
+async fn element(
+    conn: &mut PgConnection,
+    composites: &mut Composites,
+    pending: &mut Vec<Pending>,
+    ty: &'static CustomType,
+) -> Result<(), SqlxError> {
+    let Some(SqlType::Custom(element)) = ty.element() else {
+        return Ok(());
+    };
+
+    if element.name.is_none() {
+        return Ok(());
+    }
+
+    if element.is_composite() {
+        pending.push((element, None));
+    } else if composites.oid(element).is_none() {
+        find(conn, composites, element).await?;
+    }
+
+    Ok(())
+}
+
+/// Finds the type `ty` names, an enum's, and records its oid.
+async fn find(
+    conn: &mut PgConnection,
+    composites: &mut Composites,
+    ty: &'static CustomType,
+) -> Result<(), SqlxError> {
+    let Some(name) = ty.name else {
+        return Ok(());
+    };
+    let oid: Option<i64> = sqlx::query_scalar(OID)
+        .bind(name.quoted())
+        .fetch_one(&mut *conn)
+        .await?;
+
+    if let Some(oid) = oid {
+        composites.name(*ty, to_oid(oid)?);
     }
 
     Ok(())

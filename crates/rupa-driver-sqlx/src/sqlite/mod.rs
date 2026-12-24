@@ -61,6 +61,7 @@ impl Backend for sqlx::Sqlite {
             Value::F64(v) => args.add(*v),
             Value::Text(v) => args.add(v.clone()),
             Value::Enum(v) => args.add(v.as_str()),
+            Value::Set(v) => args.add(v.bits().cast_signed()),
             Value::Bytes(v) => args.add(v.to_vec()),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(v.hyphenated().to_string()),
@@ -150,6 +151,7 @@ fn convert(stored: Stored, want: SqlType, index: usize) -> Result<Value, RowErro
         (SqlType::Bool, Stored::Integer(n)) => Value::Bool(n != 0),
         (SqlType::I16 | SqlType::I32 | SqlType::I64, Stored::Integer(n)) => int(n, want, index)?,
         (SqlType::Decimal, Stored::Integer(n)) => Value::I64(n),
+        (SqlType::Custom(ty), Stored::Integer(n)) if ty.is_set() => Value::I64(n),
         (SqlType::F32, Stored::Real(f)) => Value::F32(f as f32),
         (SqlType::F32, Stored::Integer(n)) => Value::F32(n as f32),
         (SqlType::F64, Stored::Real(f)) => Value::F64(f),

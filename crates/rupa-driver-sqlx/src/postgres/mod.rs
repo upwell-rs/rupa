@@ -10,15 +10,18 @@
 //! `postgresql:` URLs, with [`PostgresOptions`](rupa_core::config::PostgresOptions). TLS is configured in the URL
 //! (`?sslmode=require`) and needs a `tls-*` feature.
 
+mod array;
 mod backend;
 mod composite;
 mod custom;
 #[cfg(feature = "pool")]
 mod pool;
+mod set;
 
 use crate::{SqlxExecutor, SqlxTx};
 
 pub use composite::{ConvertError, FieldReadError, WriteError};
+pub use set::MalformedBits;
 
 #[cfg(feature = "dynamic")]
 pub use pool::PgDriver;

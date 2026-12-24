@@ -746,7 +746,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   `NULL` fields, a `NULL` composite, a nested one and an enum field; `eq`, `ne`, `IN` and an id, also in a
   prepared repository method; one field more, one fewer or two swapped is the typed error; other engines
   refuse the column; done when: the branch checks pass
-- [ ] **T6 — Array and set columns** — tier: senior; depends on: T5;
+- [x] **T6 — Array and set columns** — tier: senior; depends on: T5;
   files: `crates/rupa-core/`, `crates/rupa-macros/`, `crates/rupa-sql/`, `crates/rupa-migrate/`,
   `crates/rupa/`, `crates/rupa-conformance/`, `crates/rupa-driver-*/`, `README.md`; senior because arrays hold every
   other type and must not disturb bytes and JSON columns; adds `ArrayElement`, `Vec<T>` columns, the column
@@ -1051,3 +1051,32 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - For the tidying pass, beyond the ledger: the tokio-postgres statement cache and the `PoisonError`
   recoveries in rupa-core (`lock/state.rs`, `tx/gate.rs`) and rupa-driver-memory predate this stack and
   still recover from a poisoned lock (RUST-11); rusqlite and mysql could use `Value::narrowed`.
+
+### T6 — Array and set columns
+
+- MySQL binds a set as its label-position mask, as a signed `i64`, not as label text: MySQL compares a
+  `SET` as a signed integer, so with the 64th label set only `-1` matches. It assumes the column lists
+  labels in enum order, as the text form does. `contains_all` on MySQL renders `((set & other) ^ other) = 0`.
+- Array and set filters write bare operators (`=`, `@>`, `&&`, `&`, `<>`, `= ANY(..)`), not
+  `OPERATOR(pg_catalog.x)`: the writer qualifies only named types. Goes with the search-path follow-up.
+- Literal defaults of arrays and sets are refused; lengths of array elements (`VarBinary<N>`, `[u8; N]`)
+  are not checked (documented); composites with array fields are not specifically tested.
+- `#[query]` array parameters take `Vec<T>`; borrowed forms (`&[T]` as `IntoExpr<Vec<T>>`) are a follow-up.
+- Conformance builds each case's future in an `#[inline(never)]` `boxed` helper: the added cases
+  overflowed the test thread's stack in `run`.
+- `tests/ui/unmarked_json_fields.rs` now uses `Vec<Prefs>` (a `Vec<String>` compiles, as an array); the
+  `enum_set_too_wide` snapshot is in CI's form and mismatches locally, like `model_left_join_no_presence`.
+- `enumset` is not in `rupa/full` nor in CI's facade feature loop.
+- Review round 1: composites with array and set fields are now read and written on sqlx too (tokio-postgres
+  already did), with a conformance case for both drivers; the note above that they are not tested no longer
+  holds. `LabelSet::new` takes the newtypes `SetBits` and `LabelBits`. Both PostgreSQL drivers report bad
+  `BIT(64)` values as `MalformedBits { TooLong, Truncated, Length }` (sqlx's `BitsTooLong` is gone).
+  Array filters on the memory driver treat `NULL` elements as PostgreSQL does. The branch is about 1,209
+  code lines, over the guideline: the sqlx composite fix belongs with the arrays it serves.
+
+### Owner review on #298 (for the tidying pass)
+
+- Move the SQL kept as string constants in source (catalog readers, enum and composite lookups,
+  `rupa-migrate` protocol SQL) into `.sql` files in a shared folder, loaded with `include_str!`.
+- Replace loose oid constants (`composite/oid.rs`, `set.rs`) with a `#[repr(u32)]` `Oid` enum with
+  `TryFrom<u32>`; not bitflags, as oids are identifiers, not combinable bits.

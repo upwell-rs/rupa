@@ -60,6 +60,7 @@
 
 #![warn(missing_docs)]
 
+mod array;
 mod composite;
 #[doc(hidden)]
 pub mod cursor;
@@ -79,11 +80,13 @@ mod portal;
 #[cfg(feature = "migration-protocol")]
 #[doc(hidden)]
 pub mod protocol;
+mod set;
 #[doc(hidden)]
 pub mod shared;
 #[cfg(feature = "async")]
 mod statement;
 
+pub use array::{ArrayWriteError, MalformedArray};
 pub use composite::{Malformed, WriteError};
 pub use decode::ReadError;
 #[cfg(feature = "dynamic")]
@@ -100,4 +103,5 @@ pub use portal::PgCursor;
 pub use rupa_migrate::postgres::{
     BtreeGist, Extension, InvalidExtension, JsonbPathOps, PgPlanExt, TrgmOps,
 };
+pub use set::{MalformedBits, SetWriteError};
 pub use shared::{PgError, STATEMENT_CACHE_CAPACITY, StatementCache};

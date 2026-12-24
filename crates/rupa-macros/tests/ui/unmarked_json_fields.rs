@@ -1,4 +1,5 @@
-//! A field that is no column type says that it is JSON.
+//! A field that is no column type says that it is JSON, and so does an
+//! array of one.
 
 use rupa::prelude::*;
 
@@ -13,7 +14,7 @@ struct User {
     #[id] id: i64,
     prefs: Prefs,
     old_prefs: Option<Prefs>,
-    tags: Vec<String>,
+    history: Vec<Prefs>,
 }
 
 rupa::table!(

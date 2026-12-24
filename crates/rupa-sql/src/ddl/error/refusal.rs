@@ -183,4 +183,8 @@ pub enum LabelRefusal {
     /// as another one.
     #[error("the spaces it ends with would be removed")]
     TrailingSpace,
+    /// MySQL separates the labels of a `SET(..)` with commas, so a label of
+    /// a set can't hold one.
+    #[error("a label of a MySQL set cannot hold a comma")]
+    Comma,
 }

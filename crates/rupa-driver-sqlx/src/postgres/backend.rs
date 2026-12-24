@@ -5,7 +5,7 @@ use rupa_core::{RowError, SqlType, Value};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::{Arguments as _, Column as _, Row as _, TypeInfo as _};
 
-use super::{composite, custom};
+use super::{array, composite, custom, set};
 use crate::backend::BoxDynError;
 use crate::backend::sealed::Sealed;
 use crate::composites::Composites;
@@ -29,7 +29,7 @@ impl Backend for sqlx::Postgres {
         composites: &Composites,
     ) -> Result<(), BoxDynError> {
         match value {
-            Value::Null(ty) => null(args, *ty),
+            Value::Null(ty) => null(args, *ty, composites),
             Value::Bool(v) => args.add(*v),
             Value::I16(v) => args.add(*v),
             Value::I32(v) => args.add(*v),
@@ -39,6 +39,12 @@ impl Backend for sqlx::Postgres {
             Value::Text(v) => args.add(v.as_str()),
             Value::Enum(v) => custom::bind(args, v.ty(), Some(v.as_str())),
             Value::Composite(value) => args.add(composite::Record { value, composites }),
+            Value::Array(value) => args.add(array::Param {
+                ty: value.ty(),
+                value: Some(value),
+                composites,
+            }),
+            Value::Set(value) => args.add(set::Param(Some(value.bits()))),
             Value::Bytes(v) => args.add(&v[..]),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(*v),
@@ -101,6 +107,10 @@ impl Backend for sqlx::Postgres {
                 get!(chrono::DateTime<chrono::Utc>).map_or(null, Value::TimestampTz)
             }
             SqlType::Json => get!(serde_json::Value).map_or(null, Value::Json),
+            SqlType::Custom(ty) if ty.is_array() => array::read(row, index, ty)?,
+            SqlType::Custom(ty) if ty.is_set() => {
+                get!(set::Bits).map_or(null, |bits| Value::I64(bits.0.cast_signed()))
+            }
             SqlType::Custom(ty) if ty.is_composite() => match get!(composite::Decoded) {
                 None => null,
                 Some(decoded) => {
@@ -141,7 +151,7 @@ impl Backend for sqlx::Postgres {
 }
 
 /// A `NULL` of the Postgres type matching `ty`.
-fn null(args: &mut PgArguments, ty: SqlType) -> Result<(), BoxDynError> {
+fn null(args: &mut PgArguments, ty: SqlType, composites: &Composites) -> Result<(), BoxDynError> {
     match ty {
         SqlType::Bool => args.add(None::<bool>),
         SqlType::I16 => args.add(None::<i16>),
@@ -161,6 +171,12 @@ fn null(args: &mut PgArguments, ty: SqlType) -> Result<(), BoxDynError> {
         SqlType::Timestamp => args.add(None::<chrono::NaiveDateTime>),
         #[cfg(feature = "chrono")]
         SqlType::TimestampTz => args.add(None::<chrono::DateTime<chrono::Utc>>),
+        SqlType::Custom(ty) if ty.is_array() => args.add(array::Param {
+            ty,
+            value: None,
+            composites,
+        }),
+        SqlType::Custom(ty) if ty.is_set() => args.add(set::Param(None)),
         SqlType::Custom(ty) => custom::bind(args, ty, None),
         SqlType::Json => args.add(None::<sqlx::types::Json<serde_json::Value>>),
         #[cfg(feature = "decimal")]

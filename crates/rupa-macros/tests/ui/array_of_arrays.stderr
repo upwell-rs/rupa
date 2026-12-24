@@ -1,0 +1,55 @@
+error[E0277]: `Vec<i32>` cannot be an element of an array column
+  --> tests/ui/array_of_arrays.rs:11:12
+   |
+11 |     cells: Vec<Vec<i32>>,
+   |            ^^^^^^^^^^^^^ not an array element
+   |
+   = help: the trait `ArrayElement` is not implemented for `Vec<i32>`
+   = note: an array column is a `Vec` of a scalar column type, an `Option` of one, an `EnumValue` or a `Composite`; arrays of arrays are not supported
+   = note: to store the `Vec` as a JSON document, mark the field `#[column(json)]`
+help: the trait `ArrayElement` is implemented for `Vec<u8>`
+  --> $WORKSPACE/crates/rupa-core/src/custom/array.rs
+   |
+   |           impl ArrayElement for $t {}
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | / elements! {
+   | |     bool,
+   | |     i16,
+   | |     i32,
+...  |
+   | |     #[cfg(feature = "chrono")] chrono::DateTime<chrono::Utc>,
+   | | }
+   | |_- in this macro invocation
+   = note: required for `Vec<Vec<i32>>` to implement `ScalarColumn`
+   = note: required for `Vec<Vec<i32>>` to implement `rupa::__macro_support::TypedField`
+   = note: this error originates in the macro `elements` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Vec<String>` cannot be an element of an array column
+  --> tests/ui/array_of_arrays.rs:12:11
+   |
+12 |     rows: Option<Vec<Vec<String>>>,
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^ not an array element
+   |
+   = help: the trait `ArrayElement` is not implemented for `Vec<String>`
+   = note: an array column is a `Vec` of a scalar column type, an `Option` of one, an `EnumValue` or a `Composite`; arrays of arrays are not supported
+   = note: to store the `Vec` as a JSON document, mark the field `#[column(json)]`
+help: the trait `ArrayElement` is implemented for `Vec<u8>`
+  --> $WORKSPACE/crates/rupa-core/src/custom/array.rs
+   |
+   |           impl ArrayElement for $t {}
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | / elements! {
+   | |     bool,
+   | |     i16,
+   | |     i32,
+...  |
+   | |     #[cfg(feature = "chrono")] chrono::DateTime<chrono::Utc>,
+   | | }
+   | |_- in this macro invocation
+   = note: required for `Vec<Vec<String>>` to implement `ScalarColumn`
+   = note: 1 redundant requirement hidden
+   = note: required for `Option<Vec<Vec<String>>>` to implement `ScalarColumn`
+   = note: required for `Option<Vec<Vec<String>>>` to implement `rupa::__macro_support::TypedField`
+   = note: this error originates in the macro `elements` (in Nightly builds, run with -Z macro-backtrace for more info)

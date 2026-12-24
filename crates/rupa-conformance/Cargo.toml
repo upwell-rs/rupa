@@ -21,10 +21,11 @@ migrations = [
 ]
 
 [dependencies]
-rupa = { path = "../rupa", features = ["sync", "dynamic", "decimal"] }
+rupa = { path = "../rupa", features = ["sync", "dynamic", "decimal", "enumset"] }
 # Turns `schema` on for `rupa::migrate`.
 rupa-migrate = { workspace = true, features = ["schema"], optional = true }
 serde.workspace = true
+enumset.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 pollster = { workspace = true, optional = true }

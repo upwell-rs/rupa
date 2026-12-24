@@ -1,46 +1,74 @@
 error[E0277]: `Prefs` is not a column type
-  --> tests/ui/unmarked_json_fields.rs:14:12
+  --> tests/ui/unmarked_json_fields.rs:15:12
    |
-14 |     prefs: Prefs,
+15 |     prefs: Prefs,
    |            ^^^^^ not a column type
    |
 help: the trait `ScalarColumn` is not implemented for `Prefs`
-  --> tests/ui/unmarked_json_fields.rs:7:1
+  --> tests/ui/unmarked_json_fields.rs:8:1
    |
- 7 | struct Prefs { theme: String }
+ 8 | struct Prefs { theme: String }
    | ^^^^^^^^^^^^
    = note: to store it as a JSON document, make the field a `Json<Prefs>`, or mark it `#[column(json)]`
    = note: to store an enum without data as its label, derive `EnumValue` for it
    = note: to store a struct as a PostgreSQL composite type, derive `Composite` for it
+   = note: a `Vec` is a PostgreSQL array column when its element is an `ArrayElement`
    = note: to store it as a value of its own, implement `ScalarColumn` for it
    = help: the following other types implement trait `ScalarColumn`:
              String
+             Vec<T>
              Vec<u8>
              [u8; N]
              bool
+             enumset::impl_set::EnumSet<E>
              f32
              f64
-             i16
-             i32
            and $N others
    = note: required for `Prefs` to implement `rupa::__macro_support::TypedField`
 
 error[E0277]: `Prefs` is not a column type
-  --> tests/ui/unmarked_json_fields.rs:15:16
+  --> tests/ui/unmarked_json_fields.rs:16:16
    |
-15 |     old_prefs: Option<Prefs>,
+16 |     old_prefs: Option<Prefs>,
    |                ^^^^^^^^^^^^^ not a column type
    |
 help: the trait `ScalarColumn` is not implemented for `Prefs`
-  --> tests/ui/unmarked_json_fields.rs:7:1
+  --> tests/ui/unmarked_json_fields.rs:8:1
    |
- 7 | struct Prefs { theme: String }
+ 8 | struct Prefs { theme: String }
    | ^^^^^^^^^^^^
    = note: to store it as a JSON document, make the type `Json<Prefs>`, or mark the entity's field `#[column(json)]`
    = note: to store an enum without data as its label, derive `EnumValue` for it
    = note: to store a struct as a PostgreSQL composite type, derive `Composite` for it
+   = note: a `Vec` is a PostgreSQL array column when its element is an `ArrayElement`
    = note: to store it as a value of its own, implement `ScalarColumn` for it
    = help: the following other types implement trait `ScalarColumn`:
+             String
+             Vec<T>
+             Vec<u8>
+             [u8; N]
+             bool
+             enumset::impl_set::EnumSet<E>
+             f32
+             f64
+           and $N others
+   = note: required for `std::option::Option<Prefs>` to implement `ScalarColumn`
+   = note: required for `std::option::Option<Prefs>` to implement `rupa::__macro_support::TypedField`
+
+error[E0277]: `Prefs` cannot be an element of an array column
+  --> tests/ui/unmarked_json_fields.rs:17:14
+   |
+17 |     history: Vec<Prefs>,
+   |              ^^^^^^^^^^ not an array element
+   |
+help: the trait `ArrayElement` is not implemented for `Prefs`
+  --> tests/ui/unmarked_json_fields.rs:8:1
+   |
+ 8 | struct Prefs { theme: String }
+   | ^^^^^^^^^^^^
+   = note: an array column is a `Vec` of a scalar column type, an `Option` of one, an `EnumValue` or a `Composite`; arrays of arrays are not supported
+   = note: to store the `Vec` as a JSON document, mark the field `#[column(json)]`
+   = help: the following other types implement trait `ArrayElement`:
              String
              Vec<u8>
              [u8; N]
@@ -50,60 +78,33 @@ help: the trait `ScalarColumn` is not implemented for `Prefs`
              i16
              i32
            and $N others
-   = note: required for `std::option::Option<Prefs>` to implement `ScalarColumn`
-   = note: required for `std::option::Option<Prefs>` to implement `rupa::__macro_support::TypedField`
-
-error[E0277]: `Vec<String>` is not a column type
-  --> tests/ui/unmarked_json_fields.rs:16:11
-   |
-16 |     tags: Vec<String>,
-   |           ^^^^^^^^^^^ not a column type
-   |
-   = help: the trait `ScalarColumn` is not implemented for `Vec<String>`
-   = note: to store it as a JSON document, make the field a `Json<Vec<String>>`, or mark it `#[column(json)]`
-   = note: to store an enum without data as its label, derive `EnumValue` for it
-   = note: to store a struct as a PostgreSQL composite type, derive `Composite` for it
-   = note: to store it as a value of its own, implement `ScalarColumn` for it
-help: the trait `ScalarColumn` is implemented for `Vec<u8>`
-  --> $WORKSPACE/crates/rupa-core/src/value.rs
-   |
-   |           impl ScalarColumn for $t {
-   |           ^^^^^^^^^^^^^^^^^^^^^^^^
-...
-   | / scalar! {
-   | |     bool => Bool by copy,
-   | |     i16 => I16 by copy,
-   | |     i32 => I32 by copy,
-...  |
-   | |     #[cfg(feature = "chrono")] chrono::DateTime<chrono::Utc> => TimestampTz,
-   | | }
-   | |_- in this macro invocation
-   = note: required for `Vec<String>` to implement `rupa::__macro_support::TypedField`
-   = note: this error originates in the macro `scalar` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: required for `Vec<Prefs>` to implement `ScalarColumn`
+   = note: required for `Vec<Prefs>` to implement `rupa::__macro_support::TypedField`
 
 error[E0277]: `Prefs` is not a column type
-  --> tests/ui/unmarked_json_fields.rs:21:45
+  --> tests/ui/unmarked_json_fields.rs:22:45
    |
-21 |     Users = "users" { #[id] id: i64, prefs: Prefs }
+22 |     Users = "users" { #[id] id: i64, prefs: Prefs }
    |                                             ^^^^^ not a column type
    |
 help: the trait `ScalarColumn` is not implemented for `Prefs`
-  --> tests/ui/unmarked_json_fields.rs:7:1
+  --> tests/ui/unmarked_json_fields.rs:8:1
    |
- 7 | struct Prefs { theme: String }
+ 8 | struct Prefs { theme: String }
    | ^^^^^^^^^^^^
    = note: to store it as a JSON document, make the field a `Json<Prefs>`, or mark it `#[column(json)]`
    = note: to store an enum without data as its label, derive `EnumValue` for it
    = note: to store a struct as a PostgreSQL composite type, derive `Composite` for it
+   = note: a `Vec` is a PostgreSQL array column when its element is an `ArrayElement`
    = note: to store it as a value of its own, implement `ScalarColumn` for it
    = help: the following other types implement trait `ScalarColumn`:
              String
+             Vec<T>
              Vec<u8>
              [u8; N]
              bool
+             enumset::impl_set::EnumSet<E>
              f32
              f64
-             i16
-             i32
            and $N others
    = note: required for `Prefs` to implement `rupa::__macro_support::TypedField`

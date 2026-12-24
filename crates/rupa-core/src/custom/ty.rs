@@ -47,6 +47,22 @@ pub enum CustomKind {
         /// The fields, in the order the type declares them.
         fields: &'static [CompositeField],
     },
+    /// A PostgreSQL array of one dimension, `element[]`, whose elements may
+    /// be `NULL`. Only PostgreSQL has them.
+    Array {
+        /// The SQL type the elements are bound and read as.
+        element: SqlType,
+        /// The type a schema declares the elements with, which can carry a
+        /// length or a precision that [`element`](Self::Array::element) has
+        /// not.
+        column: ColumnType,
+    },
+    /// A set of an enum's labels: PostgreSQL's `BIT(64)`, MySQL's
+    /// `SET(..)` and SQLite's `INTEGER`.
+    Set {
+        /// The enum whose labels the set holds.
+        of: &'static CustomType,
+    },
 }
 
 /// A field of a composite [`CustomType`]: its name in the database and the
@@ -91,6 +107,22 @@ impl CustomType {
         }
     }
 
+    /// A PostgreSQL array of elements of `element`, declared as `column`.
+    pub const fn array(element: SqlType, column: ColumnType) -> Self {
+        Self {
+            name: None,
+            kind: CustomKind::Array { element, column },
+        }
+    }
+
+    /// A set of the labels of the enum `of`.
+    pub const fn set(of: &'static CustomType) -> Self {
+        Self {
+            name: None,
+            kind: CustomKind::Set { of },
+        }
+    }
+
     /// The same type, stored on PostgreSQL as the type `name`.
     #[must_use = "`named` returns the named type and leaves `self` as it was"]
     pub const fn named(mut self, name: TypeName) -> Self {
@@ -103,7 +135,7 @@ impl CustomType {
     pub const fn labels(&self) -> &'static [&'static str] {
         match self.kind {
             CustomKind::Enum { labels } => labels,
-            CustomKind::Composite { .. } => &[],
+            _ => &[],
         }
     }
 
@@ -111,7 +143,23 @@ impl CustomType {
     pub const fn fields(&self) -> &'static [CompositeField] {
         match self.kind {
             CustomKind::Composite { fields } => fields,
-            CustomKind::Enum { .. } => &[],
+            _ => &[],
+        }
+    }
+
+    /// The SQL type of an array's elements; none for another kind.
+    pub const fn element(&self) -> Option<SqlType> {
+        match self.kind {
+            CustomKind::Array { element, .. } => Some(element),
+            _ => None,
+        }
+    }
+
+    /// The enum whose labels a set holds; none for another kind.
+    pub const fn set_of(&self) -> Option<&'static CustomType> {
+        match self.kind {
+            CustomKind::Set { of } => Some(of),
+            _ => None,
         }
     }
 
@@ -132,18 +180,29 @@ impl CustomType {
         matches!(self.kind, CustomKind::Composite { .. })
     }
 
+    /// Whether this is an array type, which only PostgreSQL has.
+    pub const fn is_array(&self) -> bool {
+        matches!(self.kind, CustomKind::Array { .. })
+    }
+
+    /// Whether this is a set of an enum's labels.
+    pub const fn is_set(&self) -> bool {
+        matches!(self.kind, CustomKind::Set { .. })
+    }
+
     /// The value a driver read as `text` from a column of this type, without
     /// copying it. An enum's label is a [`Value::Enum`]. Text that is none of
     /// its labels stays text, and the field it is decoded into refuses it
-    /// with [`UnknownLabel`](super::UnknownLabel). A composite is never
-    /// text, so the field refuses that text too.
+    /// with [`UnknownLabel`](super::UnknownLabel). A set's labels, as MySQL
+    /// gives them, stay text, which the set's field reads. A composite or an
+    /// array is never text, so the field refuses that text too.
     pub fn read_text(&'static self, text: &str) -> Value {
         match self.kind {
             CustomKind::Enum { .. } => match EnumLabel::find(self, text) {
                 Some(label) => Value::Enum(label),
                 None => Value::Text(text.to_owned()),
             },
-            CustomKind::Composite { .. } => Value::Text(text.to_owned()),
+            _ => Value::Text(text.to_owned()),
         }
     }
 
@@ -159,28 +218,42 @@ impl CustomType {
             (Some(name), Some(other)) => str_eq(name.quoted, other.quoted),
             _ => false,
         };
-        let (labels, others) = (self.labels(), other.labels());
 
-        if !names
-            || self.is_composite() != other.is_composite()
-            || labels.len() != others.len()
-            || !same_fields(self.fields(), other.fields())
-        {
+        names
+            && match (self.kind, other.kind) {
+                (CustomKind::Enum { labels }, CustomKind::Enum { labels: others }) => {
+                    same_labels(labels, others)
+                }
+                (CustomKind::Composite { fields }, CustomKind::Composite { fields: others }) => {
+                    same_fields(fields, others)
+                }
+                (CustomKind::Array { element, .. }, CustomKind::Array { element: other, .. }) => {
+                    element.same(other)
+                }
+                (CustomKind::Set { of }, CustomKind::Set { of: other }) => of.same(other),
+                _ => false,
+            }
+    }
+}
+
+/// Whether `labels` and `others` are the same labels in the same order,
+/// usable in constants.
+const fn same_labels(labels: &[&str], others: &[&str]) -> bool {
+    let mut i = 0;
+
+    if labels.len() != others.len() {
+        return false;
+    }
+
+    while i < labels.len() {
+        if !str_eq(labels[i], others[i]) {
             return false;
         }
 
-        let mut i = 0;
-
-        while i < labels.len() {
-            if !str_eq(labels[i], others[i]) {
-                return false;
-            }
-
-            i += 1;
-        }
-
-        true
+        i += 1;
     }
+
+    true
 }
 
 /// Whether `fields` and `others` have the same names and types in the same

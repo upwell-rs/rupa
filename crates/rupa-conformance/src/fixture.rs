@@ -441,7 +441,9 @@ CREATE TABLE conformance.labels (
 );
 "#,
     include_str!("enum_fixture/postgres.sql"),
-    include_str!("composite_fixture/postgres.sql")
+    include_str!("composite_fixture/postgres.sql"),
+    include_str!("array_fixture/postgres.sql"),
+    include_str!("set_fixture/postgres.sql")
 );
 
 /// MySQL schema (the `conformance` database). A binary collation gives
@@ -531,7 +533,8 @@ CREATE TABLE conformance.labels (
     CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
 "#,
-    include_str!("enum_fixture/mysql.sql")
+    include_str!("enum_fixture/mysql.sql"),
+    include_str!("set_fixture/mysql.sql")
 );
 
 /// Attaches the `conformance` schema and enforces foreign keys, as the
@@ -632,7 +635,8 @@ CREATE TABLE conformance.labels (
     CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
 "#,
-    include_str!("enum_fixture/sqlite.sql")
+    include_str!("enum_fixture/sqlite.sql"),
+    include_str!("set_fixture/sqlite.sql")
 );
 
 fn at(secs: i64) -> DateTime<Utc> {

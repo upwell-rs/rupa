@@ -9,15 +9,28 @@
 //! A composite column is a Rust struct that implements [`Composite`],
 //! usually through `#[derive(Composite)]`. Its values travel as a
 //! [`CompositeValue`], one [`Value`](crate::Value) per field.
+//!
+//! An array column is a `Vec` of an [`ArrayElement`], and its values travel
+//! as an [`ArrayValue`].
+//!
+//! A set column, with the feature `enumset`, is an `enumset::EnumSet` of an
+//! enum that derives both `EnumValue` and `EnumSetType`. Its values travel
+//! as a [`LabelSet`].
 
+mod array;
 mod composite;
+#[cfg(feature = "enumset")]
+mod enum_set;
 mod enums;
 mod label;
+mod set;
 mod ty;
 
+pub use array::{ArrayElement, ArrayValue};
 pub use composite::{Composite, CompositeFields, CompositeValue, FieldMismatch};
 pub use enums::{EnumValue, UnknownLabel};
 pub use label::EnumLabel;
+pub use set::{LabelBits, LabelSet, SetBits, UnknownBit};
 pub use ty::{CompositeField, CustomKind, CustomType, TypeName};
 
 pub(crate) use ty::str_eq;

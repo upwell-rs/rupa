@@ -39,6 +39,19 @@ impl Encoder<'_> {
                     self.value(field);
                 }
             }
+            Value::Array(array) => {
+                self.str("array");
+                self.custom(array.ty());
+                self.len(array.elements().len());
+
+                for element in array.elements() {
+                    self.value(element);
+                }
+            }
+            Value::Set(set) => {
+                self.custom(set.ty());
+                self.number("set", &set.bits().to_be_bytes());
+            }
             other => {
                 self.str("other");
                 self.str(&format!("{other:?}"));

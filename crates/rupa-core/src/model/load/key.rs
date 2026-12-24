@@ -86,6 +86,12 @@ fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
                 hash_value(field, state);
             }
         }
+        Value::Set(set) => set.bits().hash(state),
+        Value::Array(array) => {
+            for element in array.elements() {
+                hash_value(element, state);
+            }
+        }
         Value::Null(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) | Value::Json(_) => {}
     }
 }
