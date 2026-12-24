@@ -62,6 +62,15 @@ fn every_macro_names_its_crate_root() {
             labels: i64,
         }
     };
+    let written: DeriveInput = syn::parse_quote! {
+        #[rupa(crate = my::root)]
+        #[model(entity = Label, insert, update)]
+        struct LabelEdit<N> {
+            #[id]
+            id: i64,
+            name: N,
+        }
+    };
     let filter: DeriveInput = syn::parse_quote! {
         #[rupa(crate = my::root)]
         #[filter(entity = Label)]
@@ -92,6 +101,7 @@ fn every_macro_names_its_crate_root() {
         ("Insertable", crate::capability::insertable(new_label)),
         ("Updatable", crate::capability::updatable(rename)),
         ("Model", crate::read_model::derive(model)),
+        ("Model that writes", crate::read_model::derive(written)),
         (
             "query",
             crate::query::query_fn(
