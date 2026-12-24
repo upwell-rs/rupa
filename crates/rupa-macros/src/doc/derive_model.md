@@ -181,10 +181,11 @@ fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
 - `insert(parent = column)` and `insert(parent = (a, b))` declare the
   columns that a parent supplies, so the row is inserted under that
   parent. Such a model is not `Insertable` on its own.
-- Compile errors: two fields holding one column, on a model that
-  writes; and a `#[from(Path::column)]` that names the model's own
-  table by another path than `entity`'s. Write `#[from(column)]` for
-  that one.
+- Compile errors: `insert` on a model of generated columns only, and
+  `update` on one of key and generated columns only, which leave nothing
+  to write; two fields holding one column, on a model that writes; and
+  a `#[from(Path::column)]` that names the model's own table by another
+  path than `entity`'s. Write `#[from(column)]` for that one.
 
 A complete example, run on the in-memory backend:
 

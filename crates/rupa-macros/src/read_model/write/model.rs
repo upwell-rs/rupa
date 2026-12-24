@@ -35,7 +35,7 @@ impl ReadModel {
                 WriteOption::Insert { parent } => {
                     let check = self.required_check(&fields, parent, span);
                     let shape = match parent.is_empty() {
-                        true => self.insertable(&fields),
+                        true => self.insertable(&fields, span),
                         false => self.insert_keys_check(&fields),
                     };
 

@@ -25,10 +25,11 @@ enum WriteKind {
 
 impl ReadModel {
     /// `Insertable<Base>`: every column of the base the model holds, but
-    /// the generated ones.
-    pub(super) fn insertable(&self, fields: &[BaseField<'_>]) -> TokenStream {
+    /// the generated ones. `span` is the `insert` option.
+    pub(super) fn insertable(&self, fields: &[BaseField<'_>], span: Span) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let columns = self.written_columns(fields, WriteKind::Insert);
+        let written = self.written_check(WriteKind::Insert, span);
         let values = self.written_values(fields, WriteKind::Insert);
         let generics = self.written_bounds(fields, WriteKind::Insert);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
@@ -36,6 +37,7 @@ impl ReadModel {
         quote! {
             const _: () = {
                 #columns
+                #written
 
                 impl #impl_generics #ms::Insertable<#base> for #ident #ty_generics #where_clause {
                     const INSERT_COLUMNS: &'static [&'static str] = &__RUPA_COLUMNS;
@@ -55,6 +57,7 @@ impl ReadModel {
     pub(super) fn updatable(&self, fields: &[BaseField<'_>], span: Span) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let columns = self.written_columns(fields, WriteKind::Update);
+        let written = self.written_check(WriteKind::Update, span);
         let values = self.written_values(fields, WriteKind::Update);
         let generics = self.written_bounds(fields, WriteKind::Update);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
@@ -71,6 +74,7 @@ impl ReadModel {
         quote! {
             const _: () = {
                 #columns
+                #written
 
                 impl #impl_generics #ms::Updatable<#base> for #ident #ty_generics #where_clause {
                     const SET_COLUMNS: &'static [&'static str] = &__RUPA_COLUMNS;
@@ -106,6 +110,27 @@ impl ReadModel {
                 #ms::written_fields(<#base as #ms::Relation>::COLUMNS, &__RUPA_FIELDS, #kind);
             const __RUPA_COLUMNS: [&'static str; #ms::count_written(&__RUPA_WRITTEN)] =
                 #ms::written_columns(<#base as #ms::Relation>::COLUMNS, &__RUPA_FIELDS, &__RUPA_WRITTEN);
+        }
+    }
+
+    /// The const check beside [`written_columns`](Self::written_columns),
+    /// reported at `span`, the option, that a shape for `kind` writes a
+    /// column: no database takes a statement without one.
+    fn written_check(&self, kind: WriteKind, span: Span) -> TokenStream {
+        let ms = &self.ms;
+        let message = match kind {
+            WriteKind::Insert => {
+                "`insert` has no column to write: the model holds only columns the database \
+                 generates"
+            }
+            WriteKind::Update => {
+                "`update` has no column to set: the model holds only its key and columns the \
+                 database generates"
+            }
+        };
+
+        quote_spanned! {span=>
+            const _: () = ::core::assert!(#ms::count_written(&__RUPA_WRITTEN) != 0, #message);
         }
     }
 
