@@ -18,6 +18,6 @@ use crate::row::ValueRows;
 use crate::value::SqlType;
 
 use fixtures::{
-    Line, Lines, Order, Orders, RETURNING, Tokens, both, column, equal, insert, lines, order, read,
-    refused, row, rows, run, text, update, update_order, value,
+    Line, Lines, Order, Orders, RETURNING, Tokens, both, column, equal, insert, last_id, lines,
+    order, read, refused, row, rows, run, text, update, update_order, value,
 };

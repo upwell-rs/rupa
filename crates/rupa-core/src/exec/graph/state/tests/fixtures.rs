@@ -129,6 +129,11 @@ pub(super) fn text(text: &str) -> ExprNode {
     ExprNode::Value(Value::Text(text.to_owned()))
 }
 
+/// The last id MySQL generated on the connection.
+pub(super) fn last_id() -> ExprNode {
+    ExprNode::Call("LAST_INSERT_ID", Vec::new())
+}
+
 pub(super) fn equal(column: &'static str, value: ExprNode) -> ExprNode {
     ExprNode::Binary(
         BinOp::Eq,
