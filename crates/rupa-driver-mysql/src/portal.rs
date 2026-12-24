@@ -1,6 +1,7 @@
 //! Streamed results on [`MySqlExecutor`]: its sync `Portal`, and the
 //! cursor it reads with.
 
+use std::iter::Peekable;
 use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::MutexGuard;
@@ -23,8 +24,11 @@ use crate::statement::prepare_once;
 use crate::value::{from_mysql, params};
 use crate::{MySqlError, MySqlExecutor, MySqlTx};
 
-/// A result read from the wire, borrowing its connection for `'a`.
-type Results<'a> = QueryResult<'a, 'a, 'a, Binary>;
+/// A result read from the wire, borrowing its connection for `'a`. Opening
+/// a stream reads its first row, or finds that there is none, ahead; asked
+/// again after its end, the `mysql` crate would go on to the next result set
+/// of a `CALL`.
+type Results<'a> = Peekable<QueryResult<'a, 'a, 'a, Binary>>;
 
 self_cell!(
     /// Rows read from the wire as the caller iterates: the `mysql` crate's
@@ -192,7 +196,9 @@ impl Rows<'_> {
 }
 
 /// Every result is read lazily; the batch size is not needed. See
-/// [`MySqlCursor`].
+/// [`MySqlCursor`]. MySQL describes a result's columns before it runs the
+/// query, so opening reads the first row: the time and error of what the
+/// server did for it are the statement's.
 impl Portal for MySqlExecutor {
     type Cursor<'c> = MySqlCursor<'c>;
 
@@ -219,13 +225,19 @@ impl Portal for MySqlExecutor {
             Ok(Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
                 let Held { conn, once } = held.borrow_mut();
 
-                if rendered.keep.is_cached() {
-                    return conn.exec_iter(&*rendered.sql, params);
+                let result = if rendered.keep.is_cached() {
+                    conn.exec_iter(&*rendered.sql, params)?
+                } else {
+                    let prepared = once.insert(prepare_once(conn, &rendered.sql)?);
+
+                    conn.exec_iter(&*prepared, params)?
+                };
+                let mut rows = result.peekable();
+
+                match rows.next_if(Result::is_err) {
+                    Some(Err(error)) => Err(error),
+                    _ => Ok(rows),
                 }
-
-                let prepared = once.insert(prepare_once(conn, &rendered.sql)?);
-
-                conn.exec_iter(&*prepared, params)
             })?)
         })?;
 
