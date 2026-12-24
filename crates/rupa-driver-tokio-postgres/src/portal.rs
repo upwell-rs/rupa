@@ -9,7 +9,7 @@ use std::task::{Context, Poll, ready};
 use std::vec;
 
 use futures_util::stream::{self, Stream};
-use futures_util::{TryFutureExt, TryStreamExt};
+use futures_util::{StreamExt, TryFutureExt, TryStreamExt};
 use rupa_core::DialectId;
 use rupa_core::asynchronous::{Portal, Snapshot, within_snapshot};
 use rupa_core::exec::Outcome;
@@ -43,8 +43,9 @@ type Rows<'c> = Pin<Box<dyn Stream<Item = Result<Row, PgError>> + Send + 'c>>;
 ///   still sent by the server; the client discards it before the
 ///   connection's next answer, so nothing is owed.
 ///
-/// The statement is sent on the first poll. The cursor allocates once,
-/// for the future that opens it and the rows it reads.
+/// The statement is sent on the first poll, which is ready once the first
+/// row or batch is read. The cursor allocates once for the future that opens
+/// it, and a result read from the wire once more for its row stream.
 ///
 /// It runs the statements loading `#[loaded]` fields beside its rows
 /// ([`poll_beside`](AsyncRowCursor::poll_beside)) on the same client:
@@ -188,6 +189,16 @@ struct Batches<'c> {
 }
 
 impl Batches<'_> {
+    /// Fetches the next batch.
+    async fn fetch(&mut self) -> Result<(), PgError> {
+        let rows = self.exec.fetch(&self.fetch).await?;
+
+        self.more = rows.len() == self.size;
+        self.rows = rows.into_iter();
+
+        Ok(())
+    }
+
     /// The next row, fetching the next batch when the last one is read and
     /// closing the cursor after the last row.
     async fn step(mut self) -> Result<Option<(Row, Self)>, PgError> {
@@ -202,10 +213,7 @@ impl Batches<'_> {
                 return Ok(None);
             }
 
-            let rows = self.exec.fetch(&self.fetch).await?;
-
-            self.more = rows.len() == self.size;
-            self.rows = rows.into_iter();
+            self.fetch().await?;
         }
     }
 }
@@ -218,7 +226,12 @@ impl PgExecutor {
         self.clean_owed().await
     }
 
-    /// Rows read from the wire as they arrive.
+    /// Rows read from the wire as they arrive. The server answers with the
+    /// first row, or the error the query failed with before it, only once it
+    /// ran that far, so opening reads the first row.
+    ///
+    /// The stream is boxed because it moves after that read, and fused
+    /// because reading past its end is an error.
     async fn lazy(
         &self,
         statement: Statement,
@@ -228,27 +241,30 @@ impl PgExecutor {
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let info = info(&statement, SqlText::from(rendered.reported()));
 
-        self.observed(info, async {
-            let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
-            let params = rendered.params.iter().map(Param);
+        let (first, rows) = self
+            .observed(info, async {
+                let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
+                let params = rendered.params.iter().map(Param);
+                let rows = self.client.query_raw(&prepared, params).await?;
+                let mut rows = Box::pin(rows.map_err(PgError::from).fuse());
+                let first = rows.try_next().await?;
 
-            match self.client.query_raw(&prepared, params).await {
-                Ok(rows) => Ok(rows.map_err(PgError::from)),
-                Err(e) => {
-                    self.statements.evict(&rendered.sql);
+                Ok((first, rows))
+            })
+            .await
+            .inspect_err(|_| self.statements.evict(&rendered.sql))?;
 
-                    Err(e.into())
-                }
-            }
-        })
-        .await
+        Ok(stream::iter(first.map(Ok)).chain(rows))
     }
 
     /// Rows fetched `size` at a time through a server-side cursor, which
     /// the transaction the stream runs in keeps.
     ///
     /// The query is prepared (or found cached) for its parameter types, so
-    /// `DECLARE` binds them in one round trip.
+    /// `DECLARE` binds them in one round trip. It first runs in the first
+    /// `FETCH`, which opening sends too; the cursor is recorded as open
+    /// before that, so that its `CLOSE` is owed if the stream is dropped
+    /// meanwhile.
     async fn declared(
         &self,
         statement: Statement,
@@ -258,7 +274,7 @@ impl PgExecutor {
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let info = info(&statement, SqlText::from(rendered.reported()));
-        let id = self
+        let batches = self
             .observed(info, async {
                 let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
                 let id = self.cursor_ids.next();
@@ -268,31 +284,27 @@ impl PgExecutor {
                     .iter()
                     .map(Param)
                     .zip(prepared.params().iter().cloned());
-                let declared = self
-                    .client
+
+                self.client
                     .query_typed_raw(&declare, params)
                     .and_then(|rows| rows.try_for_each(|_| async { Ok(()) }))
-                    .await;
+                    .await?;
+                self.open_cursor.opened(id);
 
-                if let Err(e) = declared {
-                    self.statements.evict(&rendered.sql);
+                let mut batches = Batches {
+                    exec: self,
+                    fetch: id.fetch(size),
+                    size: size.get(),
+                    rows: Vec::new().into_iter(),
+                    more: true,
+                };
 
-                    return Err(e.into());
-                }
+                batches.fetch().await?;
 
-                Ok(id)
+                Ok(batches)
             })
-            .await?;
-
-        self.open_cursor.opened(id);
-
-        let batches = Batches {
-            exec: self,
-            fetch: id.fetch(size),
-            size: size.get(),
-            rows: Vec::new().into_iter(),
-            more: true,
-        };
+            .await
+            .inspect_err(|_| self.statements.evict(&rendered.sql))?;
 
         Ok(stream::try_unfold(batches, Batches::step))
     }
