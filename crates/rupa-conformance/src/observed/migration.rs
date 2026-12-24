@@ -21,6 +21,7 @@ impl MigrationInfo for Typed {
 
 macro_rules! migration_case {
     ($(#[$doc:meta])* $name:ident, $mode:ident, $captured:ident, [$($async:tt)*], [$($await:tt)*]) => {
+        /// The Rust migration of one mode.
         mod $mode {
             use super::*;
             use rupa::migrate::$mode::{Context, Migration, Session};

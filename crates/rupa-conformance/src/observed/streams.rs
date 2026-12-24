@@ -14,9 +14,13 @@ use super::reported::Reported;
 use super::{NOTHING, captured_async, captured_sync, note};
 use crate::fixture::Note;
 use crate::rows::TWO;
+use crate::rows::loaded::items_in_twos;
 
 /// The title of the notes these cases read.
 const STREAMED: &str = "observed-streamed";
+
+/// The number of `#[loaded]` fields of the items a snapshot reads.
+const LOADED: usize = 3;
 
 fn streamed_notes() -> <Note as Model>::Select {
     select::<Note>()
@@ -30,7 +34,30 @@ macro_rules! stream_cases {
         pub mod $mode {
             use super::*;
             use crate::rows::$read::collect;
-            use rupa::$mode::{Portal, Transaction, Transactional};
+            use crate::rows::loaded::$mode::seed;
+            use rupa::$mode::{BoxTx, Portal, Transaction, Transactional};
+
+            /// Reads the streamed notes through a cursor of `e`, running a
+            /// statement beside the first, and counts them.
+            $($async)* fn read_with_a_statement_beside<E: Portal>(e: &E) -> usize {
+                let beside = raw().sql(NOTHING).rows::<Vec<i64>>();
+                let mut cursor = e
+                    .cursor(streamed_notes().all().into_statement(), Expect::Many, None)
+                    .expect("opens");
+                let mut rows = 0;
+
+                while next_row!($mode, cursor).is_some() {
+                    if rows == 0 {
+                        run_beside!($mode, cursor, beside)
+                            .expect("the cursor runs statements")
+                            .expect("it runs");
+                    }
+
+                    rows += 1;
+                }
+
+                rows
+            }
 
             /// A streamed query is one observation however many rows it
             /// yields.
@@ -63,25 +90,9 @@ macro_rules! stream_cases {
             /// own, and the cursor's rows are not observed.
             pub $($async)* fn a_statement_beside_a_cursor<E: Portal>(e: &E) {
                 let capture = Capture::new(Level::TRACE);
-                let beside = raw().sql(NOTHING).rows::<Vec<i64>>();
 
                 let rows = $captured!(capture, {
-                    let mut cursor = e
-                        .cursor(streamed_notes().all().into_statement(), Expect::Many, None)
-                        .expect("opens");
-                    let mut rows = 0;
-
-                    while next_row!($mode, cursor).is_some() {
-                        if rows == 0 {
-                            run_beside!($mode, cursor, beside)
-                                .expect("the cursor runs statements")
-                                .expect("it runs");
-                        }
-
-                        rows += 1;
-                    }
-
-                    rows
+                    read_with_a_statement_beside(e)$($await)*
                 });
                 let reported = Reported::of(&capture).on(e.dialect().id()).succeeded();
 
@@ -123,6 +134,35 @@ macro_rules! stream_cases {
                 );
             }
 
+            /// Rows streamed in a transaction, and a statement beside them,
+            /// are children of its span.
+            pub $($async)* fn rows_in_a_transaction<'e, E>(e: &'e E)
+            where
+                E: Transactional,
+                E::Tx<'e>: Portal,
+            {
+                let capture = Capture::new(Level::TRACE);
+
+                let rows = $captured!(capture, {
+                    let tx = e.begin()$($await)*.expect("begin");
+                    let streamed =
+                        collect(streamed_notes().streamed().execute(&tx))$($await)*.len();
+                    let read = read_with_a_statement_beside(&tx)$($await)*;
+
+                    tx.commit()$($await)*.expect("commit");
+
+                    (streamed, read)
+                });
+                let reported = Reported::of(&capture)
+                    .on(e.dialect().id())
+                    .succeeded()
+                    .in_a_transaction();
+
+                assert_eq!(rows, (3, 3));
+                assert_eq!(reported.operations(), ["select", "select", "raw"]);
+                assert_eq!(reported.transactions, ["committed"]);
+            }
+
             /// Batches in a transaction, which PostgreSQL fetches through a
             /// server-side cursor, are one observation: no fetch is one.
             pub $($async)* fn batches_in_a_transaction<'e, E>(e: &'e E)
@@ -144,12 +184,73 @@ macro_rules! stream_cases {
                 let reported = Reported::of(&capture)
                     .on(e.dialect().id())
                     .succeeded()
+                    .in_a_transaction()
                     .with_text_naming("notes");
 
                 assert_eq!(batches.len(), 2);
                 assert_eq!(reported.operations(), ["select"]);
             }
+
+            /// A type-erased transaction streams inside its span too.
+            pub $($async)* fn a_stream_through_an_erased_transaction<E>(e: &E)
+            where
+                E: Transactional,
+            {
+                let capture = Capture::new(Level::TRACE);
+
+                let read = $captured!(capture, {
+                    let tx = BoxTx::new(e.begin()$($await)*.expect("begin"));
+                    let rows = collect(streamed_notes().streamed().execute(&tx))$($await)*;
+                    let batches =
+                        collect(streamed_notes().batches(TWO).execute(&tx))$($await)*;
+
+                    tx.commit()$($await)*.expect("commit");
+
+                    (rows.len(), batches.len())
+                });
+                let reported = Reported::of(&capture)
+                    .on(e.dialect().id())
+                    .succeeded()
+                    .in_a_transaction();
+
+                assert_eq!(read, (3, 2));
+                assert_eq!(reported.operations(), ["select", "select"]);
+                assert_eq!(reported.transactions, ["committed"]);
+            }
+
+            /// Outside a transaction, a stream that loads `#[loaded]` fields
+            /// opens a snapshot: one transaction, which its own statement
+            /// and the loads of both batches belong to.
+            pub $($async)* fn a_stream_that_opens_a_snapshot<E: Portal>(e: &E) {
+                let capture = Capture::new(Level::TRACE);
+
+                seed(e)$($await)*;
+
+                let batches = $captured!(capture, {
+                    collect(items_in_twos().execute(&e))$($await)*
+                });
+                let reported = Reported::of(&capture)
+                    .on(e.dialect().id())
+                    .succeeded()
+                    .in_a_transaction();
+
+                assert_eq!(batches.len(), 2);
+                assert!(batches.iter().all(Result::is_ok));
+                assert_eq!(reported.operations(), ["select"; 1 + 2 * LOADED]);
+                assert_eq!(reported.transactions, [snapshot_end!($mode)]);
+            }
         }
+    };
+}
+
+/// How the transaction of a stream's snapshot ends: a sync cursor drops it,
+/// which rolls it back, and an async one commits it after its last row.
+macro_rules! snapshot_end {
+    (sync) => {
+        "dropped"
+    };
+    (asynchronous) => {
+        "committed"
     };
 }
 

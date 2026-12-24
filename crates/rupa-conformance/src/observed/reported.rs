@@ -152,6 +152,15 @@ impl Reported {
         self
     }
 
+    /// Checks that every statement ran inside a transaction's span.
+    pub(super) fn in_a_transaction(self) -> Self {
+        for statement in &self.statements {
+            assert_eq!(statement.within, Some("transaction"), "{statement:?}");
+        }
+
+        self
+    }
+
     /// Checks that every statement reports a text naming `table`.
     pub(super) fn with_text_naming(self, table: &str) -> Self {
         for statement in &self.statements {

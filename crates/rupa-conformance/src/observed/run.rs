@@ -19,7 +19,10 @@ macro_rules! run_cases {
         run!($e: streams::a_streamed_query);
         run!($e: streams::a_statement_beside_a_cursor);
         run!($e: streams::statements_in_a_transaction);
+        run!($e: streams::rows_in_a_transaction);
         run!($e: streams::batches_in_a_transaction);
+        run!($e: streams::a_stream_through_an_erased_transaction);
+        run!($e: streams::a_stream_that_opens_a_snapshot);
         run!($e: statements::a_unique_violation);
         run!($slow: statements::a_slow_statement);
     }};

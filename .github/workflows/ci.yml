@@ -137,7 +137,7 @@ jobs:
         run: cargo nextest run --profile ci --workspace --features rupa/full,rupa/aquifer,rupa/tracing -E 'not test(ui) and not binary_id(rupa-bench::allocs)'
       # Without `tracing`, observations must cost nothing; the runs above turn
       # it on, which leaves those tests out.
-      - run: cargo nextest run --profile ci -p rupa-core --features sync,async -E 'test(observe::) or test(tx::)'
+      - run: cargo nextest run --profile ci -p rupa-core --features sync,async -E 'test(observe::) or test(tx::) or test(portal::)'
       - run: cargo run -p rupa-example-app -- primary apply
       - run: cargo run -p rupa-example-app -- reporting apply
       # The facade's runnable examples; `memory_repository_test` runs as a test above.

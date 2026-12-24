@@ -20,8 +20,8 @@ fn every_item() -> Query<impl Iterator<Item = ItemLoaded> + Stream<Item = ItemLo
 }
 
 /// [`every_item`] in batches of two.
-fn items_in_twos() -> Query<impl Iterator<Item = Vec<ItemLoaded>> + Stream<Item = Vec<ItemLoaded>>>
-{
+pub(crate) fn items_in_twos()
+-> Query<impl Iterator<Item = Vec<ItemLoaded>> + Stream<Item = Vec<ItemLoaded>>> {
     select::<ItemLoaded>().order_by(|i| i.id.asc()).batches(TWO)
 }
 
@@ -77,7 +77,8 @@ macro_rules! loaded_cases {
                 fn in_pairs(&self) -> impl $reader<Item = Result<Batch<2, ItemLoaded>, DatabaseError>>;
             }
 
-            $($async)* fn seed<E: Executor>(e: &E) {
+            /// Seeds four items, three reviews and a label.
+            pub(crate) $($async)* fn seed<E: Executor>(e: &E) {
                 let label = Label {
                     id: 100,
                     item_id: 1,
