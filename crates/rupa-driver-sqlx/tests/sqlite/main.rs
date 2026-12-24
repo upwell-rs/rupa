@@ -10,7 +10,7 @@ use std::time::Duration;
 use rupa::Execute as _;
 use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::{DbConfig, DialectId, DriverConfig, PoolConfig, Registry, SqliteOptions};
-use rupa_conformance::{Harness, SQLITE_ATTACH, SQLITE_DDL};
+use rupa_conformance::{Harness, Note, SQLITE_ATTACH, SQLITE_DDL};
 use rupa_driver_sqlx::sqlite::{SqliteDriver, SqliteExecutor, SqliteManager, SqlitePool};
 
 struct Sqlite(SqliteExecutor);
@@ -72,6 +72,25 @@ async fn observed(h: &mut Sqlite) {
     rupa_conformance::run_observed_migration(connect).await;
     rupa_conformance::run_observed_cancelled_migration(connect().await).await;
     common::observed_connections::<sqlx::Sqlite>(DialectId::Sqlite, "sqlite::memory:").await;
+    observed_init().await;
+}
+
+/// What opening a pool with init statements reports, and that they ran.
+async fn observed_init() {
+    let manager = SqliteManager::from_config(&DbConfig::new("sqlite::memory:"))
+        .expect("a manager")
+        .init([SQLITE_ATTACH.to_owned(), SQLITE_DDL.to_owned()]);
+
+    let pool = rupa_conformance::run_observed_initialized_connection(async || {
+        SqlitePool::new(manager, &PoolConfig::default()).await
+    })
+    .await;
+    let found = rupa::core::select::<Note>().exists().execute(&pool).await;
+
+    assert!(
+        !found.expect("the init statements created the table"),
+        "a new table is empty"
+    );
 }
 
 /// On a file, a pooled transaction cancelled while it holds the write lock
@@ -116,7 +135,7 @@ async fn a_cancelled_pooled_transaction_releases_the_write_lock() {
 async fn an_in_memory_pool_keeps_its_connection_after_a_dropped_transaction() {
     use rupa::ExprOps as _;
     use rupa::asynchronous::Pool;
-    use rupa_conformance::{NewNote, Note};
+    use rupa_conformance::NewNote;
 
     let manager = SqliteManager::from_config(&DbConfig::new("sqlite::memory:"))
         .unwrap()
@@ -235,7 +254,6 @@ fn every_journal_mode_is_one_sqlx_knows() {
 async fn statement_cache_size_is_configurable() {
     use rupa::ExprOps as _;
     use rupa::asynchronous::Pool;
-    use rupa_conformance::Note;
 
     let config: DbConfig = serde_json::from_value(serde_json::json!({
         "url": "sqlite::memory:",

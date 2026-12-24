@@ -28,6 +28,7 @@ use crate::fixture::NewNote;
 
 pub use connections::{
     run_observed_connection, run_observed_connection_sync, run_observed_connection_timeout,
+    run_observed_initialized_connection,
 };
 #[cfg(feature = "migrations")]
 pub use migration::{

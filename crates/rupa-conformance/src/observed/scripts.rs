@@ -14,13 +14,16 @@ use super::locks::key;
 use super::reported::Reported;
 use super::{NOTHING, captured_async, captured_sync};
 
-/// A script every database runs.
-const SCRIPT: &str = "SELECT 1;";
+/// The text in [`SCRIPT`], which nothing reported may hold.
+const MARKER: &str = "observed-script";
 
-macro_rules! refused_script {
+/// A script every database runs.
+const SCRIPT: &str = "SELECT 'observed-script';";
+
+macro_rules! script_case {
     ($(#[$doc:meta])* $name:ident, $mode:ident, $run:path, $captured:ident, [$($async:tt)*], [$($await:tt)*]) => {
         $(#[$doc])*
-        pub $($async)* fn $name<E: rupa::$mode::Portal, R>(e: &E, script: impl $run) {
+        pub $($async)* fn $name<E: rupa::$mode::Portal, R: Debug>(e: &E, script: impl $run) {
             let capture = Capture::new(Level::TRACE);
             let statement = raw().sql(NOTHING).rows::<Vec<i64>>().into_statement();
             let cursor = e.cursor(statement, Expect::Many, None).expect("opens");
@@ -31,23 +34,39 @@ macro_rules! refused_script {
 
             assert!(refused, "a stream is open");
             assert_eq!(Reported::of(&capture).operations(), [""; 0]);
+
+            let capture = Capture::new(Level::TRACE);
+
+            $captured!(capture, {
+                script(SCRIPT)$($await)*.expect("runs");
+            });
+
+            let reported = Reported::of(&capture)
+                .hiding(&[MARKER])
+                .on(e.dialect().id())
+                .succeeded();
+
+            assert_eq!(reported.statements.len(), 1, "{reported:?}");
+            assert_eq!(reported.operations(), ["raw"]);
+            assert_eq!(reported.statements[0].sql, None);
         }
     };
 }
 
-refused_script!(
-    /// Checks that a script `e` refuses while a stream is open, which `script`
-    /// runs on it, is reported as no statement: nothing was sent.
-    refused,
+script_case!(
+    /// Checks what `script`, which runs a script on `e`, reports: no statement
+    /// when `e` refuses it while a stream is open, as nothing was sent, and
+    /// else one `raw` statement without its text.
+    refused_then_run,
     asynchronous,
     AsyncFn(&str) -> Result<(), R>,
     captured_async,
     [async],
     [.await]
 );
-refused_script!(
-    /// Checks that a script `e` refuses while a stream is open, which `script`
-    /// runs on it, is reported as no statement: nothing was sent.
+script_case!(
+    /// [`run_observed_script`] of a sync driver, without what its connection
+    /// owes apart from the script.
     run_observed_script_sync,
     sync,
     Fn(&str) -> Result<(), R>,
@@ -56,14 +75,15 @@ refused_script!(
     []
 );
 
-/// Checks what `script`, which runs a script on `e`, reports: nothing when it
-/// is refused, and what the connection owes apart from the script.
+/// Checks what `script`, which runs a script on `e`, reports: no statement
+/// when `e` refuses it while a stream is open, else one `raw` statement without
+/// its text, and what the connection owes apart from the script.
 pub async fn run_observed_script<E, R>(e: &E, script: impl AsyncFn(&str) -> Result<(), R>)
 where
     E: rupa::asynchronous::Portal + rupa::asynchronous::TxConnection,
     R: Debug,
 {
-    refused(e, &script).await;
+    refused_then_run(e, &script).await;
 
     if !e.dialect().supports(Capability::AdvisoryLocks) {
         return;

@@ -1,6 +1,7 @@
 //! The cases of opening a connection, written once and emitted for both
 //! modes.
 
+use std::fmt::Debug;
 use std::net::TcpListener;
 
 use rupa::DialectId;
@@ -54,6 +55,29 @@ pub async fn run_observed_connection_timeout<C, E>(
         (attempt.what.as_str(), attempt.outcome.as_str()),
         ("connect", "cancelled")
     );
+}
+
+/// Checks that `open`, which opens a pool whose connections run init
+/// statements, reports its first connection and no statement. Returns the pool,
+/// in which the caller checks that the statements ran.
+pub async fn run_observed_initialized_connection<C, E: Debug>(
+    open: impl AsyncFnOnce() -> Result<C, E>,
+) -> C {
+    let capture = Capture::new(Level::TRACE);
+
+    let opened = captured_async!(capture, { open().await.expect("a pool") });
+    let reported = Reported::of(&capture);
+    let [connection] = &reported.work[..] else {
+        panic!("one connection: {reported:?}");
+    };
+
+    assert_eq!(reported.operations(), [""; 0], "{reported:?}");
+    assert_eq!(
+        (connection.what.as_str(), connection.outcome.as_str()),
+        ("connect", "succeeded")
+    );
+
+    opened
 }
 
 macro_rules! connection_case {
