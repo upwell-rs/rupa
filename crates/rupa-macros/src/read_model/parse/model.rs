@@ -97,7 +97,6 @@ pub(in crate::read_model) struct Loaded {
     pub(in crate::read_model) order_by: Vec<OrderKey>,
     /// `limit = n`: at most `n` children per parent.
     pub(in crate::read_model) limit: Option<LitInt>,
-    /// `insert`, `update` and `delete`: what the field writes.
     pub(in crate::read_model) writes: LoadedWrites,
     /// The child: the field's `Vec` or `Option` element.
     pub(in crate::read_model) child: Type,

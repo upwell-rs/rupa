@@ -1,5 +1,7 @@
 //! The write options of `#[model(..)]`, and `#[id]` on a field.
 
+use std::fmt;
+
 use proc_macro2::Span;
 use syn::parse::ParseStream;
 use syn::spanned::Spanned;
@@ -22,11 +24,29 @@ pub(in crate::read_model) enum WriteOption {
 
 impl WriteOption {
     /// The keyword that gives the option.
-    pub(in crate::read_model) fn keyword(&self) -> &'static str {
+    pub(in crate::read_model) fn keyword(&self) -> WriteKeyword {
         match self {
-            Self::Insert { .. } => "insert",
-            Self::Update => "update",
+            Self::Insert { .. } => WriteKeyword::Insert,
+            Self::Update => WriteKeyword::Update,
         }
+    }
+}
+
+/// The keyword of a [`WriteOption`], displayed as it is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::read_model) enum WriteKeyword {
+    /// `insert`.
+    Insert,
+    /// `update`.
+    Update,
+}
+
+impl fmt::Display for WriteKeyword {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Insert => "insert",
+            Self::Update => "update",
+        })
     }
 }
 
@@ -41,7 +61,7 @@ impl WriteOptions {
     }
 
     /// Whether the option of this keyword is given.
-    pub(in crate::read_model) fn has(&self, keyword: &str) -> bool {
+    pub(in crate::read_model) fn has(&self, keyword: WriteKeyword) -> bool {
         self.iter().any(|(option, _)| option.keyword() == keyword)
     }
 
