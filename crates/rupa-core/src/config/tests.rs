@@ -216,3 +216,63 @@ fn round_trips() {
         assert_eq!(parse(value.clone()).unwrap(), c, "{value}");
     }
 }
+
+#[test]
+fn setters_set_every_field() {
+    let timeout = Some(Duration::from_secs(1));
+    let pool = PoolConfig::default()
+        .max_size(3)
+        .min_idle(Some(1))
+        .acquire_timeout(timeout)
+        .idle_timeout(None)
+        .max_lifetime(None);
+    let postgres = PostgresOptions::default()
+        .application_name("api")
+        .connect_timeout(timeout)
+        .statement_cache_size(Some(0));
+    let sqlite = SqliteOptions::default()
+        .busy_timeout(None)
+        .foreign_keys(false)
+        .journal_mode("wal")
+        .statement_cache_size(Some(16));
+    let mysql = MySqlOptions::default()
+        .statement_cache_size(Some(8))
+        .init(["SET a = 1".to_owned()]);
+    let config = DbConfig::new("memory:").url("sqlite::memory:");
+
+    assert_eq!(
+        pool,
+        PoolConfig {
+            max_size: 3,
+            min_idle: Some(1),
+            acquire_timeout: timeout,
+            idle_timeout: None,
+            max_lifetime: None,
+        }
+    );
+    assert_eq!(
+        postgres,
+        PostgresOptions {
+            application_name: Some("api".into()),
+            connect_timeout: timeout,
+            statement_cache_size: Some(0),
+        }
+    );
+    assert_eq!(
+        sqlite,
+        SqliteOptions {
+            busy_timeout: None,
+            foreign_keys: false,
+            journal_mode: Some("wal".into()),
+            statement_cache_size: Some(16),
+        }
+    );
+    assert_eq!(
+        mysql,
+        MySqlOptions {
+            statement_cache_size: Some(8),
+            init: vec!["SET a = 1".into()],
+        }
+    );
+    assert_eq!(config.url, "sqlite::memory:");
+}

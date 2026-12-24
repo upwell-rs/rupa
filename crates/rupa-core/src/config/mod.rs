@@ -89,6 +89,7 @@ pub use secret::{redact_url, url_passwords};
 /// output round-trips through `Deserialize`: it is configuration to store,
 /// never to log or report.
 #[derive(Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub struct DbConfig {
     /// The connection URL, e.g. `postgres://user:pw@host/db`,
     /// `sqlite://data/app.db`, `sqlite::memory:`, `mysql://..`, `memory:`.
@@ -111,6 +112,12 @@ impl DbConfig {
             url: url.into(),
             ..Self::default()
         }
+    }
+
+    /// Sets [`url`](Self::url).
+    pub fn url(mut self, url: impl Into<String>) -> Self {
+        self.url = url.into();
+        self
     }
 
     /// Sets the driver and its options.

@@ -17,6 +17,7 @@ use crate::error::ConnectError;
 /// opts.finish()?; // errors on any key not read above
 /// ```
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct DriverOptions<'a> {
     remaining: BTreeMap<&'a str, &'a str>,
 }

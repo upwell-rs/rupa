@@ -10,6 +10,7 @@ use super::duration;
 /// without pooling (the in-memory one) ignores them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PoolConfig {
     /// The most connections open at once. Default: 10.
     pub max_size: u32,
@@ -43,6 +44,12 @@ impl PoolConfig {
     /// Sets [`max_size`](Self::max_size).
     pub fn max_size(mut self, n: u32) -> Self {
         self.max_size = n;
+        self
+    }
+
+    /// Sets [`min_idle`](Self::min_idle).
+    pub fn min_idle(mut self, n: Option<u32>) -> Self {
+        self.min_idle = n;
         self
     }
 
