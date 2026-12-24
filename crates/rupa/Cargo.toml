@@ -71,6 +71,8 @@ enumset = ["rupa-core/enumset"]
 # `DbConfig`, `PoolConfig` and the driver option structs as `aquifer::Config`
 # types, with a schema and defaults. The application depends on `aquifer`
 # itself. Not part of `full`.
+# Unstable until aquifer itself is stable: it follows aquifer's pre-releases,
+# so any rupa release may move to an incompatible aquifer version.
 aquifer = ["rupa-core/aquifer"]
 
 # Sync execution: the `sync` executors, transactions and pools, and sync

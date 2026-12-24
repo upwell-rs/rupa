@@ -60,6 +60,10 @@
 //!
 //! # With aquifer
 //!
+//! The `aquifer` feature is unstable until aquifer itself is stable. It follows
+//! aquifer's pre-releases, so any rupa release may move to an incompatible
+//! aquifer version.
+//!
 //! With the `aquifer` feature, [`DbConfig`], [`PoolConfig`] and the driver
 //! option structs are `aquifer::Config` types, so an application can nest them
 //! in its own configuration, with a schema and defaults. `${KEY:default}`
