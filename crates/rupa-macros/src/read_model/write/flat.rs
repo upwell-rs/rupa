@@ -14,7 +14,7 @@ use crate::column::{bound_at, field_column};
 use crate::model::{Field, mentions_param};
 use crate::read_model::parse::ReadModel;
 
-use super::BaseField;
+use super::field::BaseField;
 
 /// The statement a shape is for: a variant of the runtime's `WriteKind`.
 #[derive(Clone, Copy)]
