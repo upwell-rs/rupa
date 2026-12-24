@@ -225,12 +225,21 @@ impl ReadModel {
         column: &syn::Ident,
         ty: &syn::Type,
     ) -> TokenStream {
-        let ms = &self.ms;
-
         match mentions_param(ty, &self.params) {
             true => column_path(table, column),
-            false => quote_spanned!(column.span()=> <#table as #ms::Handles>::FIELDS.#column),
+            false => self.handle(table, column),
         }
+    }
+
+    /// The handle of `column` of `table`, a misspelled one reported at it.
+    pub(in crate::read_model) fn handle(
+        &self,
+        table: &TokenStream,
+        column: &syn::Ident,
+    ) -> TokenStream {
+        let ms = &self.ms;
+
+        quote_spanned!(column.span()=> <#table as #ms::Handles>::FIELDS.#column)
     }
 
     /// A column field: `column` of `table`, source `source`.
@@ -251,7 +260,8 @@ impl ReadModel {
             group,
             ..
         } = field;
-        let handle = quote_spanned!(column.span()=> <#table as #ms::Handles>::FIELDS.#column);
+        let handle = self.handle(table, column);
+        let read = self.typed_handle(table, column, ty);
         let Locals { plan, row, at, .. } = Locals::new();
 
         if *group {
@@ -269,8 +279,6 @@ impl ReadModel {
         out.plans.push(quote! {
             #plan.column(#source, #handle.column_ref());
         });
-        let read = self.typed_handle(table, column, ty);
-
         out.reads.push(quote_spanned! {ty.span()=>
             #ident: #ms::ReadAs::<#ty>::read_as(&#read, #row, #at + #offset)?
         });

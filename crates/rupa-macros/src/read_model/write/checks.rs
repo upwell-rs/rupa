@@ -1,10 +1,12 @@
 //! The checks of what the write options and `#[id]` need of the model.
 
 use proc_macro2::{Span, TokenStream};
-use quote::quote_spanned;
+use quote::{quote, quote_spanned};
 use syn::Ident;
 use syn::spanned::Spanned;
 
+use crate::capability::{id_check, ids_message, required_check};
+use crate::model::field_name;
 use crate::read_model::parse::{FieldKind, ReadModel, WriteOption};
 
 use super::field::{BaseField, may_be_base};
@@ -65,24 +67,14 @@ impl ReadModel {
     /// The const check that the `#[id]` fields are the base's key, reported
     /// at the first of them.
     pub(super) fn id_check(&self, fields: &[BaseField<'_>]) -> TokenStream {
-        let (ms, base) = (&self.ms, &self.base);
-        let ids: Vec<_> = fields.iter().filter(|f| f.field.id.is_some()).collect();
-        let Some(span) = ids.first().and_then(|f| f.field.id) else {
+        let mut ids = fields.iter().filter(|f| f.field.id.is_some()).peekable();
+        let Some(span) = ids.peek().and_then(|f| f.field.id) else {
             return TokenStream::new();
         };
-        let names = ids.iter().map(|f| f.name());
-        let message = format!(
-            "the `#[id]` fields of `{}` must be the id fields of the entity, all of them, in the \
-             entity's order",
-            self.ident
-        );
+        let names = ids.map(BaseField::name);
+        let check = id_check(&self.ms, &self.base, names, &ids_message(&self.ident), span);
 
-        quote_spanned! {span=>
-            const _: () = ::core::assert!(
-                #ms::is_id_fields(<#base as #ms::Relation>::COLUMNS, &[#(#names),*]),
-                #message
-            );
-        }
+        quote!(const _: () = { #check };)
     }
 
     /// The const check, reported at the `insert` option, that `fields` and
@@ -94,28 +86,17 @@ impl ReadModel {
         parent: &[Ident],
         span: Span,
     ) -> TokenStream {
-        let (ms, base) = (&self.ms, &self.base);
-        let held = fields.iter().map(BaseField::name);
-        let supplied = parent
-            .iter()
-            .map(|column| column.to_string().trim_start_matches("r#").to_owned());
-        let provided = held.chain(supplied);
+        let base = &self.base;
+        let supplied = parent.iter().map(field_name);
+        let provided = fields.iter().map(BaseField::name).chain(supplied);
+        let required = required_check(&self.ms, base, provided, span);
         let handles = parent.iter().map(|column| {
-            quote_spanned! {column.span()=>
-                const _: () = {
-                    let _ = <#base as #ms::Handles>::FIELDS.#column;
-                };
-            }
+            let handle = self.handle(&quote!(#base), column);
+
+            quote_spanned!(column.span()=> const _: () = { let _ = #handle; };)
         });
 
-        quote_spanned! {span=>
-            #(#handles)*
-
-            const _: () = match #ms::missing_insert_field(<#base>::__RUPA_INSERT_REQUIRED, &[#(#provided),*]) {
-                ::core::option::Option::Some(message) => ::core::panic!("{}", message),
-                ::core::option::Option::None => {}
-            };
-        }
+        quote!(#(#handles)* #required)
     }
 }
 

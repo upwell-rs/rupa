@@ -148,7 +148,7 @@ pub fn fields(input: &DeriveInput, what: &str) -> syn::Result<Vec<Field>> {
 impl Field {
     /// A field with no attributes: a plain column named after the field.
     pub fn new(ident: Ident, ty: Type) -> Self {
-        let name = ident.to_string().trim_start_matches("r#").to_owned();
+        let name = field_name(&ident);
 
         Self {
             column: LitStr::new(&name, ident.span()),
@@ -289,13 +289,16 @@ pub fn known_scalar(ty: &Type) -> bool {
     }
 }
 
+/// The name of `field`, without a raw-identifier prefix.
+pub fn field_name(field: &Ident) -> String {
+    field.to_string().trim_start_matches("r#").to_owned()
+}
+
 /// The name of the column handle constant `#[derive(Entity)]` emits for
 /// `field`: `created_at` becomes `CREATED_AT`. It keeps the field's span, so
 /// go-to-definition on a use lands on the field.
 pub fn const_ident(field: &Ident) -> Ident {
-    let name = field.to_string();
-
-    Ident::new(&name.trim_start_matches("r#").to_uppercase(), field.span())
+    Ident::new(&field_name(field).to_uppercase(), field.span())
 }
 
 /// The name of `owner`'s handle struct, which an entity's and a model's

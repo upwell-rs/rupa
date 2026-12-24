@@ -9,9 +9,9 @@ use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 
-use crate::capability::{bounded, encoded};
+use crate::capability::{BoundField, OptionField, bounded, encoded, write_key_fn};
 use crate::column::{bound_at, field_column};
-use crate::model::{Field, mentions_param};
+use crate::model::mentions_param;
 use crate::read_model::parse::ReadModel;
 
 use super::field::BaseField;
@@ -66,6 +66,7 @@ impl ReadModel {
 
             quote_spanned!(ty.span()=> #ms::write_key_field::<#ty, _, _, _>(&#handle, #value, key)?;)
         });
+        let write_key = write_key_fn(ms, parts);
 
         quote! {
             const _: () = {
@@ -76,14 +77,7 @@ impl ReadModel {
 
                     #key
 
-                    fn write_key<'k>(
-                        &'k self,
-                        key: &mut #ms::KeyWriter<'k>,
-                    ) -> #ms::Result<(), #ms::KeyError> {
-                        #(#parts)*
-
-                        #ms::Result::Ok(())
-                    }
+                    #write_key
 
                     fn update_values(
                         &self,
@@ -142,17 +136,18 @@ impl ReadModel {
     /// or, for an `#[id]` field, to be the key's type or an `Option` of it.
     fn written_bounds(&self, fields: &[BaseField<'_>]) -> syn::Generics {
         let (ms, base) = (&self.ms, &self.base);
-        let (keys, values): (Vec<_>, Vec<_>) = fields
-            .iter()
-            .filter(|f| mentions_param(&f.field.ty, &self.params))
-            .partition(|f| f.field.id.is_some());
-        let values: Vec<_> = values
-            .into_iter()
-            .map(|f| Field::new(f.column.clone(), f.field.ty.clone()))
-            .collect();
-        let mut generics = bounded(ms, &self.generics, base, &values, false);
+        let (keys, values): (Vec<_>, Vec<_>) = fields.iter().partition(|f| f.field.id.is_some());
+        let values = values.into_iter().map(|f| BoundField {
+            column: f.column,
+            ty: &f.field.ty,
+            id: false,
+        });
+        let mut generics = bounded(ms, &self.generics, base, values, OptionField::Nullable);
 
-        for f in keys {
+        for f in keys
+            .into_iter()
+            .filter(|f| mentions_param(&f.field.ty, &self.params))
+        {
             let ty = &f.field.ty;
             let projection = field_column(ms, &quote!(#base), f.column);
             let bound = bound_at(ty.span(), quote!(#ty: #ms::KeyField<#projection::Value>));

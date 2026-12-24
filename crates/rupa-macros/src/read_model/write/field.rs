@@ -3,6 +3,7 @@
 use quote::ToTokens;
 use syn::{Ident, LitInt};
 
+use crate::model::field_name;
 use crate::read_model::parse::{FieldKind, ModelField, ReadModel};
 
 /// A field of the model that holds a column of its base.
@@ -15,7 +16,7 @@ pub(super) struct BaseField<'m> {
 impl BaseField<'_> {
     /// The entity field's name, without a raw-identifier prefix.
     pub(super) fn name(&self) -> String {
-        self.column.to_string().trim_start_matches("r#").to_owned()
+        field_name(self.column)
     }
 }
 
