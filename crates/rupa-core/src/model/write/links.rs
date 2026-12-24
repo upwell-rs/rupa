@@ -74,8 +74,6 @@ pub const fn null_links(link: &Joined, columns: &[ColumnMeta]) -> bool {
 
 /// Whether an insert of the entity fields `fields`, and of the rows that
 /// `inserted` join, writes every one of `columns` that `link` refers with.
-/// One that an insert can't do without counts as written, since the check of
-/// the required fields asks for it.
 pub const fn holds_links(
     link: &Joined,
     columns: &[ColumnMeta],
@@ -86,10 +84,8 @@ pub const fn holds_links(
 
     while i < columns.len() {
         let field = columns[i].field;
-        let is_optional = columns[i].nullable || columns[i].generated.is_some();
 
-        if is_optional
-            && links_supply(link, columns, field)
+        if links_supply(link, columns, field)
             && !holds_field(fields, field)
             && !is_supplied(inserted, columns, field)
         {

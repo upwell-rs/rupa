@@ -44,4 +44,16 @@ pub struct Bought {
     customer: CustomerEdit,
 }
 
+/// A required column no join refers with is still asked for.
+#[derive(Model)]
+#[model(entity = Order, insert, update)]
+pub struct NoNote {
+    #[id]
+    id: Option<i64>,
+    customer_id: i64,
+    reviewer_id: Option<i64>,
+    #[left_join(via = Order::reviewer, update)]
+    reviewer: Option<CustomerEdit>,
+}
+
 fn main() {}
