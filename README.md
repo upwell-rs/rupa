@@ -280,7 +280,7 @@ cargo feature of `rupa`:
 | `aquifer` | the config structs as `aquifer::Config` types, with a schema and defaults; unstable; not part of `full` |
 | `tracing` | spans and events for statements, transactions, connections, pool timeouts and migrations, with failures and slow statements as warnings; not part of `full` ([guide](docs/observability.md)) |
 | `log` | the same events as `log` records, for applications that use the `log` crate; not part of `full` ([guide](docs/observability.md)) |
-| `metrics` | counts and times of the same work and of every pool checkout, through the `metrics` crate, beside `tracing` or `log` or alone; not part of `full` |
+| `metrics` | counts and times of the same work and of every pool checkout, through the `metrics` crate, beside `tracing` or `log` or alone; not part of `full` ([guide](docs/observability.md)) |
 
 Most applications know their database: use its pool directly
 (`rupa::drivers::sqlite::SqlitePool`, `rupa::drivers::postgres::PgPool`), which
