@@ -12,6 +12,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use postgres::tls::{MakeTlsConnect, TlsConnect};
 use postgres::{NoTls, Socket};
@@ -39,6 +40,7 @@ pub struct PgManager {
     config: postgres::Config,
     connect: Arc<ConnectFn>,
     statement_cache_size: Option<usize>,
+    slow_statement: Option<Duration>,
 }
 
 impl PgManager {
@@ -58,6 +60,7 @@ impl PgManager {
         Self {
             config,
             statement_cache_size: None,
+            slow_statement: None,
             connect: Arc::new(move |config: &postgres::Config| config.connect(tls.clone())),
         }
     }
@@ -68,9 +71,23 @@ impl PgManager {
         self
     }
 
+    /// Reports statements that run for `threshold` or longer as warnings, on
+    /// every connection; `None` leaves them unreported. It has effect only
+    /// with a feature that reports statements (`tracing`). A [`PgPool`] built
+    /// from a config that sets `slow_statement` uses the config's threshold.
+    pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
+        self.slow_statement = threshold;
+        self
+    }
+
     fn wrap(&self, conn: PgExecutor) -> PgExecutor {
-        match self.statement_cache_size {
+        let conn = match self.statement_cache_size {
             Some(size) => conn.with_statement_cache_size(size),
+            None => conn,
+        };
+
+        match self.slow_statement {
+            Some(threshold) => conn.with_slow_statement(threshold),
             None => conn,
         }
     }
@@ -124,7 +141,9 @@ rupa_core::r2d2_pool! {
 impl PgPool {
     /// Builds a pool from `manager` with `config`'s sizing and timeouts,
     /// opening the first connection (so bad credentials fail here).
-    pub fn new(manager: PgManager, config: &PoolConfig) -> Result<Self, PgError> {
+    pub fn new(mut manager: PgManager, config: &PoolConfig) -> Result<Self, PgError> {
+        manager.slow_statement = config.slow_statement.or(manager.slow_statement);
+
         Self::build(manager, glue::builder(config))
     }
 
@@ -158,7 +177,9 @@ fn manager(config: &DbConfig) -> Result<PgManager, ConnectError> {
     #[cfg(not(feature = "tls-rustls"))]
     let manager = PgManager::new(pg);
 
-    Ok(manager.statement_cache_size(statement_cache_size))
+    Ok(manager
+        .statement_cache_size(statement_cache_size)
+        .slow_statement(config.pool.slow_statement))
 }
 
 /// Whether a migration run left state on `conn`, so the pool must discard it

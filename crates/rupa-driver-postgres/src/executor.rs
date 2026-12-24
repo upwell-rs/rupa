@@ -1,6 +1,7 @@
 //! The executor on one `postgres::Client`, and its transactions.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use postgres::fallible_iterator::FallibleIterator;
 use postgres::types::ToSql;
@@ -8,6 +9,7 @@ use rupa_core::error::ResultError;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
+use rupa_core::observe::{Slow, SqlText, StatementInfo};
 use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
@@ -23,6 +25,15 @@ use crate::{PgError, StatementCache};
 /// without `commit`.
 pub type PgTx<'t> = Tx<&'t PgExecutor>;
 
+/// Whether a statement is reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Report {
+    Observed,
+    /// A migration's statements are not.
+    #[cfg(feature = "migrations")]
+    Unobserved,
+}
+
 /// Executes queries on a `postgres::Client`, one statement at a time.
 pub struct PgExecutor {
     client: Mutex<postgres::Client>,
@@ -33,6 +44,7 @@ pub struct PgExecutor {
     pub(crate) gate: Gate,
     pub(crate) cursor_ids: CursorIds,
     pub(crate) statements: StatementCache,
+    pub(crate) slow: Slow,
     #[cfg(feature = "migrations")]
     pub(crate) migration: rupa_migrate::protocol::postgres::State,
 }
@@ -49,6 +61,7 @@ impl PgExecutor {
             gate: Gate::new(),
             cursor_ids: CursorIds::default(),
             statements: StatementCache::default(),
+            slow: Slow::default(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::postgres::State::default(),
         }
@@ -58,6 +71,13 @@ impl PgExecutor {
     /// query anew).
     pub fn with_statement_cache_size(self, capacity: usize) -> Self {
         self.statements.set_capacity(capacity);
+        self
+    }
+
+    /// Reports statements that run for `threshold` or longer as warnings. It
+    /// has effect only with a feature that reports statements (`tracing`).
+    pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
+        self.slow = Slow::from(Some(threshold));
         self
     }
 
@@ -138,6 +158,34 @@ impl PgExecutor {
         Ok(statement)
     }
 
+    /// Runs `send`, which prepares and sends `statement`, and reports it.
+    /// `sql` is its text, if that may be reported.
+    pub(crate) fn observed<T>(
+        &self,
+        statement: &Statement,
+        sql: Option<&str>,
+        send: impl FnOnce() -> Result<T, PgError>,
+    ) -> Result<T, PgError> {
+        let info = StatementInfo::new(DialectId::Postgres, statement, SqlText::from(sql));
+
+        rupa_core::observe::now(info, self.slow, send)
+    }
+
+    /// Runs `send`, [`observed`](Self::observed) unless `report` says not to.
+    fn reporting<T>(
+        &self,
+        report: Report,
+        statement: &Statement,
+        sql: Option<&str>,
+        send: impl FnOnce() -> Result<T, PgError>,
+    ) -> Result<T, PgError> {
+        match report {
+            Report::Observed => self.observed(statement, sql, send),
+            #[cfg(feature = "migrations")]
+            Report::Unobserved => send(),
+        }
+    }
+
     /// Rendered SQL is cached by statement shape, prepared statements by
     /// SQL text: a repeated query skips both rendering and parsing.
     ///
@@ -146,17 +194,22 @@ impl PgExecutor {
         &self,
         statement: &Statement,
         expect: Expect,
+        report: Report,
     ) -> Result<Outcome, PgError> {
         let mut client = self.lock()?;
 
         self.clean_on(&mut client)?;
 
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         // A timed lock wait that ran out is an answer, not a failure: the
         // statement is fine, so it stays cached.
-        let result = lock_timed_out(statement, query(&mut client, &prepared, &params, expect));
+        let send = || {
+            let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
+
+            lock_timed_out(statement, query(&mut client, &prepared, &params, expect))
+        };
+        let result = self.reporting(report, statement, rendered.reported(), send);
 
         if result.is_err() {
             self.statements.evict(&rendered.sql);
@@ -180,11 +233,14 @@ impl PgExecutor {
 
         self.clean_on(&mut client)?;
 
-        let prepared = self.prepare(&mut client, rendered.sql(), Keep::Cached)?;
-        let result = lock_timed_out(
-            bound.statement(),
-            query(&mut client, &prepared, &params, expect),
-        );
+        let result = self.observed(bound.statement(), rendered.reported(), || {
+            let prepared = self.prepare(&mut client, rendered.sql(), Keep::Cached)?;
+
+            lock_timed_out(
+                bound.statement(),
+                query(&mut client, &prepared, &params, expect),
+            )
+        });
 
         if result.is_err() {
             self.statements.evict(rendered.sql());
@@ -260,6 +316,7 @@ impl std::fmt::Debug for PgExecutor {
             .field("closed", &closed)
             .field("dirty", &self.is_dirty())
             .field("cached_statements", &self.statements.len())
+            .field("slow_statement", &self.slow)
             .finish_non_exhaustive()
     }
 }
@@ -286,7 +343,7 @@ impl Executor for PgExecutor {
         #[cfg(feature = "migrations")]
         self.migration.outside_run()?;
 
-        self.dispatch(statement, expect)
+        self.dispatch(statement, expect, Report::Observed)
     }
 
     fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, PgError> {

@@ -11,6 +11,7 @@ use rupa_driver_tokio_postgres::protocol::{params, values};
 use rupa_migrate::protocol::postgres::State;
 use rupa_migrate::protocol::sync::Io;
 
+use crate::executor::Report;
 use crate::{PgError, PgExecutor};
 
 rupa_migrate::__session!(sync, postgres, PgExecutor);
@@ -111,6 +112,6 @@ impl PgExecutor {
 
         self.migration.user_statement(&rendered.sql)?;
 
-        self.dispatch(statement, expect)
+        self.dispatch(statement, expect, Report::Unobserved)
     }
 }

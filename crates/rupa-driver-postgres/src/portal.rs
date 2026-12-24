@@ -201,9 +201,12 @@ impl PgExecutor {
         expect: Expect,
     ) -> Result<Outcome, PgError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self.prepare(client, &rendered.sql, rendered.keep)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
-        let result = query(client, &prepared, &params, expect);
+        let result = self.observed(statement, rendered.reported(), || {
+            let prepared = self.prepare(client, &rendered.sql, rendered.keep)?;
+
+            query(client, &prepared, &params, expect)
+        });
 
         if result.is_err() {
             self.statements.evict(&rendered.sql);
@@ -281,14 +284,19 @@ impl Portal for PgExecutor {
         self.clean_on(&mut client)?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
         let params = &rendered.params;
-        let rows = match server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open()) {
-            None => self.lazy(client, &prepared, params).map(Rows::Lazy),
-            Some(size) => self
-                .declare(client, &prepared, &rendered.sql, params, size)
-                .map(Rows::Declared),
-        };
+        let size = server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open());
+        let rows = self.observed(&statement, rendered.reported(), || {
+            let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
+            let rows = match size {
+                None => self.lazy(client, &prepared, params).map(Rows::Lazy),
+                Some(size) => self
+                    .declare(client, &prepared, &rendered.sql, params, size)
+                    .map(Rows::Declared),
+            };
+
+            Ok(rows?)
+        });
 
         match rows {
             Ok(rows) => Ok(PgCursor {
@@ -301,7 +309,7 @@ impl Portal for PgExecutor {
             Err(e) => {
                 self.statements.evict(&rendered.sql);
 
-                Err(e.into())
+                Err(e)
             }
         }
     }
