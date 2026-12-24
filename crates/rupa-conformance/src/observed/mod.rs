@@ -6,6 +6,7 @@
 //! The cases are written once and emitted for both modes. Each observes only
 //! the calls it captures, on the thread or future that makes them.
 
+mod locks;
 #[cfg(feature = "migrations")]
 mod migration;
 mod reported;
