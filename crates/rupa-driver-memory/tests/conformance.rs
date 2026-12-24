@@ -5,14 +5,11 @@ use rupa_conformance::{
 };
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
-struct AsyncMemory(AsyncMemoryDb);
-
-impl Harness for AsyncMemory {
-    type Exec = AsyncMemoryDb;
-
-    async fn reset(&mut self) {
-        self.0 = AsyncMemoryDb::new();
-        self.0
+/// Registers the tables of the conformance suite on a memory database of
+/// either mode.
+macro_rules! register {
+    ($database:expr) => {
+        $database
             .register::<Item>()
             .register::<Note>()
             .register::<Review>()
@@ -32,7 +29,18 @@ impl Harness for AsyncMemory {
             .register::<Consignment>()
             .register::<ConsignmentItem>()
             .register::<Label>()
-            .foreign_keys::<Label>();
+            .foreign_keys::<Label>()
+    };
+}
+
+struct AsyncMemory(AsyncMemoryDb);
+
+impl Harness for AsyncMemory {
+    type Exec = AsyncMemoryDb;
+
+    async fn reset(&mut self) {
+        self.0 = AsyncMemoryDb::new();
+        register!(self.0);
     }
 
     fn exec(&mut self) -> &mut AsyncMemoryDb {
@@ -47,28 +55,7 @@ impl Harness for SyncMemory {
 
     async fn reset(&mut self) {
         self.0 = Blocking(MemoryDb::new());
-        self.0
-            .0
-            .register::<Item>()
-            .register::<Note>()
-            .register::<Review>()
-            .register::<Token>()
-            .register::<Document>()
-            .register::<Price>()
-            .register::<Setting>()
-            .register::<Stack>()
-            .register::<Blob>()
-            .register::<File>()
-            .register::<Entry>()
-            .register::<Order>()
-            .register::<StatusNote>()
-            .register::<DomainOrder>()
-            .register::<Grant>()
-            .register::<Tagged>()
-            .register::<Consignment>()
-            .register::<ConsignmentItem>()
-            .register::<Label>()
-            .foreign_keys::<Label>();
+        register!(self.0.0);
     }
 
     fn exec(&mut self) -> &mut Blocking<MemoryDb> {

@@ -3,6 +3,8 @@
 //! errors a stream fails with.
 
 mod common;
+#[path = "common/database.rs"]
+mod database;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -11,6 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use common::Count;
+use database::database;
 use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
 use rupa::sync::{Pool, Transaction, Transactional, TxConnection};
@@ -54,17 +57,6 @@ fn every_note() -> Query<impl Iterator<Item = Note>> {
     select::<Note>().order_by(Note::ID.asc()).streamed()
 }
 
-fn executor() -> SqliteExecutor {
-    let mut exec = SqliteExecutor::open_in_memory().expect("open");
-
-    exec.connection()
-        .execute_batch(SQLITE_ATTACH)
-        .expect("attach");
-    exec.connection().execute_batch(SQLITE_DDL).expect("schema");
-
-    exec
-}
-
 fn add(e: &impl rupa::sync::Executor, count: usize) {
     for n in 1..=count {
         insert::<Note>()
@@ -80,7 +72,7 @@ fn add(e: &impl rupa::sync::Executor, count: usize) {
 
 #[test]
 fn conformance() {
-    let mut h = Sqlite(executor());
+    let mut h = Sqlite(database());
 
     rupa_conformance::run_rows_sync(&mut h);
     rupa_conformance::run_run_time_text_sync(&mut h);
@@ -90,7 +82,7 @@ fn conformance() {
 /// waiting for the lock the stream holds.
 #[test]
 fn another_thread_is_refused_while_a_stream_is_open() {
-    let exec = executor();
+    let exec = database();
 
     add(&exec, 2);
 
@@ -212,7 +204,7 @@ fn a_stream_waits_for_the_statements_that_passed_their_check() {
 /// the connection is clean and the next statement reads its own result.
 #[test]
 fn a_large_result_dropped_after_one_row_leaves_the_connection_clean() {
-    let exec = executor();
+    let exec = database();
 
     {
         let mut open = many().execute(&exec);
@@ -305,7 +297,7 @@ const FAILS_ON_THE_THIRD_ROW: &str = "WITH RECURSIVE c(n) AS \
 /// the driver's own error: the variant and code the buffered path returns.
 #[test]
 fn a_failure_mid_stream_is_the_drivers_error() {
-    let exec = executor();
+    let exec = database();
     let query = || raw().sql(FAILS_ON_THE_THIRD_ROW).rows::<Vec<Count>>();
     let items: Vec<_> = query().streamed().execute(&exec).collect();
     let buffered = query()
@@ -345,7 +337,7 @@ impl FromRow for Small {
 /// storage class, not the value.
 #[test]
 fn a_column_read_failure_is_a_structured_row_error() {
-    let exec = executor();
+    let exec = database();
     let read = |sql: &'static str| -> SqliteError {
         let mut items = raw()
             .sql(sql)

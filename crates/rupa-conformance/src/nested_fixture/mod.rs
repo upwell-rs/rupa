@@ -49,6 +49,15 @@ pub struct PackedConsignment {
 }
 
 impl PackedConsignment {
+    /// A consignment that is not stored yet, with `items`.
+    pub fn new(label: &'static str, items: &[&'static str]) -> Self {
+        Self {
+            id: None,
+            label,
+            items: items.to_vec(),
+        }
+    }
+
     fn pack(&self, graph: &mut Graph, consignment: NodeId) {
         for (number, name) in (1_i64..).zip(&self.items) {
             let link = Link {
