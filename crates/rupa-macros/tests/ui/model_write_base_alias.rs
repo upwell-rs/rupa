@@ -5,7 +5,7 @@ mod models {
 
     #[derive(Entity)]
     #[entity(table = "orders", insert)]
-    pub struct Order { #[id] pub id: i64, pub note: Option<String> }
+    pub struct Order { #[id] pub id: i64, pub tag: Option<String>, pub note: Option<String> }
 }
 
 use models::Order;
@@ -15,12 +15,12 @@ type Purchase = Order;
 /// `Purchase` is the base under another name.
 #[derive(Model)]
 #[model(entity = Order, insert, update)]
-pub struct ByAlias { #[id] id: i64, #[from(Purchase::note)] note: Option<String> }
+pub struct ByAlias { #[id] id: i64, tag: Option<String>, #[from(Purchase::note)] note: Option<String> }
 
 /// `models::Order` is the base by a longer path.
 #[derive(Model)]
 #[model(entity = Order, update)]
-pub struct ByPath<K> { #[id] id: K, #[from(models::Order::note)] note: Option<String> }
+pub struct ByPath<K> { #[id] id: K, tag: Option<String>, #[from(models::Order::note)] note: Option<String> }
 
 /// `source = 0` is the base, whatever the path.
 #[derive(Model)]
