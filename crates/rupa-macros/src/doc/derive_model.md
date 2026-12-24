@@ -96,7 +96,8 @@ let rows = select::<OrderSummary>()
   Child::relation` when `M` refers to the base more than one way,
   `filter = <condition>` over `M`'s fields (no `$param`), `order_by =
   key [asc|desc]` (repeatable) and `limit = n`, at most `n` rows per
-  parent, kept as the rows are read. The rows come in order of the
+  parent, kept as the rows are read; and `insert`, `update` and
+  `delete` to write the rows (see [Writing](#writing)). The rows come in order of the
   relation's key, then `order_by`, then their own key; a row without
   any gets an empty `Vec`. Paging applies to the base rows. A model with
   `#[loaded]` fields streams: `streamed()` loads each batch of 256 rows
@@ -176,8 +177,9 @@ fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
   a key the entity marks generated may be one. The application supplies
   any other key, and `None` would be stored as NULL.
 - An update sets every column the model has, a `None` to NULL.
-- Joined, aggregate and `#[loaded]` fields are not written. A model
-  with `#[group_by]` or aggregate fields can't have `insert` or `update`.
+- Joined and aggregate fields are not written, and a `#[loaded]` field
+  only with its own options, below. A model with `#[group_by]` or
+  aggregate fields can't have `insert` or `update`.
 - `insert(parent = column)` and `insert(parent = (a, b))` declare the
   columns that a parent supplies, so the row is inserted under that
   parent. Such a model is not `Insertable` on its own.
@@ -186,6 +188,67 @@ fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
   to write; two fields holding one column, on a model that writes; and
   a `#[from(Path::column)]` that names the model's own table by another
   path than `entity`'s. Write `#[from(column)]` for that one.
+
+### Writing the rows of a list
+
+`#[loaded(insert, update, delete)]`, any of them beside the other
+arguments, writes the rows of a `#[loaded]` field with the row that
+holds it, through `insert::<E>().value(&m)` or `.values(&models)` and
+`update::<E>().one(&m)`, all or nothing. The rows are models of their
+own, to any depth, not entities:
+
+```ignore
+#[derive(Model)]
+#[model(entity = Order, insert, update)]
+struct OrderEdit {
+    #[id] id: Option<i64>,
+    note: String,
+    #[loaded(insert, update, delete)] lines: Vec<LineEdit>,
+}
+
+#[derive(Model)]
+#[model(entity = Line, insert(parent = order_id), update)]
+struct LineEdit { #[id] id: Option<i64>, sku: String }
+
+let id = insert::<Order>().value(&order).execute(&db)?;   // the order, then its lines
+update::<Order>().one(&order).execute(&db)?;
+```
+
+| Option | on insert | on update | the listed rows need |
+|---|---|---|---|
+| `insert` | every row | the rows with a key that is `None` | `insert` |
+| `update` | nothing | the rows with a key | `update` |
+| `delete` | nothing | deletes the stored rows that are not listed | `#[id]` fields |
+
+- A field's `insert` needs `insert` on the model, and its `update` and
+  `delete` need `update` on the model. The table of the rows needs the
+  `insert` capability for `insert` and `delete` for `delete`.
+- The columns that link a row to its parent always take the parent's
+  values; a row's own field of such a column is ignored. An update or a
+  delete only touches rows of that parent: a listed row of another one
+  fails with `WriteError::NotFound`. With `insert` and `update` and a key
+  the application supplies, it is a unique violation instead: the update
+  finds no row of this parent, and the insert hits the primary key.
+- Stored rows that the list lacks are kept, unless the field says
+  `delete`.
+- With `insert` and `update`, a key the database generates must be an
+  `Option`. A row whose key is `None` is new; one with a key is a stored
+  row, also when that key is 0. A key the application supplies says
+  nothing about that: the row is updated, and inserted when the parent
+  has none of that key. With `insert` alone, such rows are only written
+  under a new parent; an update does nothing with them.
+- `delete` runs first, so that a unique value it frees can be used
+  again. It respects `filter`: rows the filter hides stay. It can't go
+  with `limit`. A list that was never loaded is empty, and deletes every
+  row the filter matches.
+- A model with a written list is no `Insertable` or `Updatable`, since a
+  statement of its own row would drop the list. So `.value(&m)` and
+  `.one(&m)` give a `Write` of all its rows instead of a statement to
+  build on: there is no `.on_conflict(..)`, `.apply(&m)` or `.filter(..)`,
+  and `#[query(insert)]` and `#[query(update)]` don't take it.
+- An insert gives back the id of the model's own row, `.values(..)` those
+  of every model. `.returning_one()`, `.returning_all()` and `.affected()`
+  ask for the rows of the models themselves or their number instead.
 
 A complete example, run on the in-memory backend:
 

@@ -1,9 +1,12 @@
 //! Tests that run a graph by hand: the statements it asks for on each
 //! dialect, and the outcomes it refuses.
 
+mod children;
+mod deletes;
 pub(in crate::exec::graph) mod fixtures;
 mod identities;
 mod inserts;
+mod nested;
 mod returns;
 mod runs;
 mod updates;
@@ -11,9 +14,9 @@ mod updates;
 use super::*;
 use crate::column::{ColumnMeta, Generated, StorageKind};
 use crate::error::ErrorKind;
-use crate::ir::{BinOp, ColumnRef, ExprNode, FromClause, Insert, Select, TableRef, Update};
-use crate::key::KeyError;
-use crate::model::{NestedInsert, NestedUpdate};
+use crate::ir::{BinOp, ColumnRef, ExprNode, FromClause, Insert, Select, TableRef, UnOp, Update};
+use crate::key::{KeyError, KeyWriter};
+use crate::model::{KeyedModel, NestedInsert, NestedUpdate};
 use crate::row::ValueRows;
 use crate::value::SqlType;
 

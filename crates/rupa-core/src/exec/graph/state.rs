@@ -1,6 +1,6 @@
 //! [`Graph`]: the operations of one write, and how far they have run.
 
-use crate::dialect::{Capability, DialectId, capabilities_of};
+use crate::dialect::DialectId;
 use crate::entity::Relation;
 use crate::error::{ResultError, WriteError};
 use crate::exec::Outcome;
@@ -11,7 +11,7 @@ use crate::query::Expect;
 use crate::value::{Value, ValueRef};
 
 use super::keys::{Input, Link, NodeId};
-use super::op::{Answer, Linked, Op, ReadBack, Running, resolve};
+use super::op::{Answer, Linked, Op, Running, Step, Target, When, resolve};
 use super::row::Row;
 
 #[cfg(test)]
@@ -27,7 +27,7 @@ pub(super) mod tests;
 #[derive(Debug, Default)]
 #[must_use = "a graph writes nothing until it is run"]
 pub struct Graph {
-    pub(super) ops: Vec<Op>,
+    pub(super) steps: Vec<Step>,
     at: usize,
     running: Option<Running>,
     pub(super) roots: Vec<NodeId>,
@@ -161,10 +161,10 @@ impl Graph {
     /// joined row's column. `NULL` refers to no row.
     /// [`WriteError::NotLinked`] stops the graph where the check is.
     pub fn require_linked<E: Relation>(&mut self, pairs: Vec<(Input, Input)>) {
-        self.ops.push(Op::Linked(Linked {
-            table: E::TABLE,
-            pairs,
-        }));
+        let table = E::TABLE;
+
+        self.steps
+            .push(Step::from(Op::Linked(Linked { table, pairs })));
     }
 
     /// The value of `column` of the row `node`, for a row added after it.
@@ -176,16 +176,16 @@ impl Graph {
     ///
     /// If the row's table has no such column.
     pub fn column(&mut self, node: NodeId, column: &str) -> Input {
-        match self.ops.get_mut(node.0) {
+        match self.steps.get_mut(node.0).map(|step| &mut step.op) {
             Some(Op::Row(row)) => row.column(node, column),
             _ => panic!("a node is a row of the graph that returned it"),
         }
     }
 
     fn push(&mut self, row: Row) -> NodeId {
-        self.ops.push(Op::Row(row));
+        self.steps.push(Step::from(Op::Row(row)));
 
-        NodeId(self.ops.len() - 1)
+        NodeId(self.steps.len() - 1)
     }
 
     /// Fails for a graph that can't run on `dialect`. Check it before a
@@ -196,25 +196,31 @@ impl Graph {
     /// The error of a model that can't be written, one the graph already
     /// failed with, or [`WriteError::KeyNotReturned`].
     pub fn ensure_runnable(&self, dialect: DialectId) -> Result<(), ResultError> {
-        let back = read_back(dialect);
+        let target = Target::of(dialect);
         let started = self.at + usize::from(self.running.is_some());
 
         if let Some(error) = &self.failed {
             return Err(error.clone());
         }
 
-        self.ops[started..].iter().try_for_each(|op| match op {
-            Op::Row(row) => Ok(row.ensure_readable(back)?),
-            Op::Linked(_) => Ok(()),
-        })
+        self.steps[started..]
+            .iter()
+            .try_for_each(|step| match &step.op {
+                Op::Row(row) => Ok(row.ensure_readable(target.back)?),
+                Op::Batch(_) | Op::Delete(_) | Op::Linked(_) => Ok(()),
+            })
     }
 
     /// Whether the whole graph is at most one statement on `dialect`, which
     /// is atomic without a transaction. Ask before the graph runs.
     pub fn is_one_statement(&self, dialect: DialectId) -> bool {
-        match self.ops.as_slice() {
+        match self.steps.as_slice() {
             [] => true,
-            [Op::Row(row)] => row.is_one_statement(read_back(dialect)),
+            [
+                Step {
+                    op: Op::Row(row), ..
+                },
+            ] => row.is_one_statement(Target::of(dialect).back),
             _ => false,
         }
     }
@@ -238,7 +244,7 @@ impl Graph {
         }
 
         if self.running.is_none() {
-            self.running = match self.start(read_back(dialect)) {
+            self.running = match self.start(Target::of(dialect)) {
                 Ok(running) => running,
                 Err(error) => return Err(self.fail(error)),
             };
@@ -250,14 +256,17 @@ impl Graph {
             .map(|running| (&running.statement, running.answer.expect())))
     }
 
-    /// Runs the checks up to the next row, and starts that row.
-    fn start(&mut self, back: ReadBack) -> Result<Option<Running>, ResultError> {
-        while self.at < self.ops.len() {
-            let (earlier, rest) = self.ops.split_at_mut(self.at);
+    /// Starts the next operation that has a statement to run. Those before it
+    /// are checks, or skipped.
+    fn start(&mut self, target: Target) -> Result<Option<Running>, ResultError> {
+        while self.at < self.steps.len() {
+            let (earlier, rest) = self.steps.split_at_mut(self.at);
+            let Step { op, when } = &mut rest[0];
 
-            match &mut rest[0] {
-                Op::Row(row) => return Ok(Some(row.start(earlier, back))),
-                Op::Linked(linked) => linked.check(earlier)?,
+            if When::holds(*when, earlier)
+                && let Some(running) = op.start(earlier, target)?
+            {
+                return Ok(Some(running));
             }
 
             self.at += 1;
@@ -294,25 +303,19 @@ impl Graph {
             .running
             .take()
             .expect("expected a statement from `next` for the outcome to answer");
-        let Some(Op::Row(row)) = self.ops.get_mut(self.at) else {
-            panic!("expected the running statement to write a row of the graph");
-        };
+        let op = &mut self.steps[self.at].op;
 
-        match (running.answer, outcome) {
-            (Answer::Count, Outcome::Affected(written)) => row.count(written)?,
-            (Answer::Row, Outcome::Rows(mut cursor)) => row.read(&mut *cursor)?,
-            _ => return Err(ResultError::ShapeMismatch),
-        }
+        op.take(running.answer, outcome)?;
 
         match running.read {
-            Some(statement) => {
+            Some(statement) if !op.is_missing() => {
                 self.running = Some(Running {
                     statement,
                     answer: Answer::Row,
                     read: None,
                 });
             }
-            None => self.at += 1,
+            _ => self.at += usize::from(op.is_done()),
         }
 
         Ok(())
@@ -337,7 +340,7 @@ impl Graph {
     /// If the graph has not failed and has not run to its end.
     pub fn finish(self) -> Result<Vec<Value>, ResultError> {
         let Self {
-            ops,
+            steps,
             at,
             yields,
             failed,
@@ -349,21 +352,13 @@ impl Graph {
         }
 
         assert!(
-            at >= ops.len(),
+            at >= steps.len(),
             "expected a graph run to its end before it is finished"
         );
 
         Ok(yields
             .into_iter()
-            .map(|input| resolve(input, &ops))
+            .map(|input| resolve(input, &steps))
             .collect())
-    }
-}
-
-/// How `dialect` hands back the columns of an inserted row.
-fn read_back(dialect: DialectId) -> ReadBack {
-    match capabilities_of(dialect).contains(&Capability::Returning) {
-        true => ReadBack::Returning,
-        false => ReadBack::Select,
     }
 }

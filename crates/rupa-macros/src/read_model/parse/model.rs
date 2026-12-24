@@ -14,6 +14,7 @@ use crate::query::{JoinKind, JoinOn, JoinSpec, OrderKey};
 use super::attr::{ModelAttr, model_attr};
 use super::field::field_kind;
 use super::join::aliased;
+use super::loaded::LoadedWrites;
 use super::write::{WriteOptions, id_attr};
 
 /// A parsed `#[derive(Model)]` struct.
@@ -82,7 +83,8 @@ pub(in crate::read_model) enum FieldKind {
     Loaded(Box<Loaded>),
 }
 
-/// A `#[loaded(via = .., filter = .., order_by = .., limit = ..)]` field.
+/// A `#[loaded(via = .., filter = .., order_by = .., limit = .., insert,
+/// update, delete)]` field.
 pub(in crate::read_model) struct Loaded {
     /// The attribute's path, for errors about the field.
     pub(in crate::read_model) span: Span,
@@ -95,6 +97,8 @@ pub(in crate::read_model) struct Loaded {
     pub(in crate::read_model) order_by: Vec<OrderKey>,
     /// `limit = n`: at most `n` children per parent.
     pub(in crate::read_model) limit: Option<LitInt>,
+    /// `insert`, `update` and `delete`: what the field writes.
+    pub(in crate::read_model) writes: LoadedWrites,
     /// The child: the field's `Vec` or `Option` element.
     pub(in crate::read_model) child: Type,
     /// Whether the field is an `Option` (a reverse to-one).

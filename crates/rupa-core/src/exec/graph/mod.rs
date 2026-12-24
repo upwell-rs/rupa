@@ -23,6 +23,11 @@
 //! [`is_one_statement`](Graph::is_one_statement), it runs in a transaction,
 //! rolled back on the first error.
 //!
+//! Rows that nothing refers to share multi-row inserts, split at the
+//! dialect's parameter limit. An operation may depend on whether an earlier
+//! update found its row, and is skipped otherwise: that is how a child whose
+//! key the application supplies is updated, or else inserted.
+//!
 //! A column is read back only when something asks for it
 //! ([`Graph::column`]) and its row does not supply it: with `RETURNING`
 //! where the dialect has it, otherwise with a `SELECT` after the write. A
@@ -31,9 +36,13 @@
 
 #[cfg(feature = "async")]
 mod asynchronous;
+mod batch;
+mod columns;
+mod delete;
 mod finish;
 mod identity;
 mod keys;
+mod nested;
 mod op;
 mod row;
 mod state;

@@ -11,6 +11,7 @@ help: the trait `Updatable<_>` is not implemented for `Note`
    | ^^^^^^^^^^^^^^^
    = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
    = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = _, update)]` and `#[id]`
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<_>().one(..)` takes one
 note: required by a bound in `rupa::rupa_core::capability::update_row`
   --> $WORKSPACE/crates/rupa-core/src/capability.rs
    |
@@ -32,6 +33,7 @@ help: the trait `Updatable<_>` is not implemented for `Note`
    | ^^^^^^^^^^^^^^^
    = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
    = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = _, update)]` and `#[id]`
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<_>().one(..)` takes one
 note: required by a bound in `UpdateBuilder::<E>::one_slots`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |
