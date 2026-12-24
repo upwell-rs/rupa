@@ -71,6 +71,8 @@ mod gate;
 mod state;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
+#[cfg(all(test, feature = "sync"))]
+mod sync_tests;
 #[cfg(test)]
 mod tests;
 

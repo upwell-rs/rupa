@@ -4,10 +4,12 @@ use std::ops::Deref;
 
 use super::{TxConn, TxOptions, TxSlot, finish_statement, open_statement};
 use crate::connection::DynPortal;
+use crate::dialect::Dialect;
 use crate::error::TxError;
 use crate::exec::{Engine, Immediate, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
+use crate::observe::TransactionGuard;
 use crate::prepared::Bound;
 use crate::query::{Expect, Query, QueryResult};
 use crate::sync::Executor;
@@ -134,6 +136,8 @@ where
     /// Set only once `COMMIT`/`ROLLBACK` succeeded, so a failed finish still
     /// leaves the rollback to `Drop`.
     done: bool,
+    /// Reports the transaction; statements run inside it.
+    guard: TransactionGuard,
 }
 
 type TxErr<C> = <TxConn<C> as Executor>::Error;
@@ -154,10 +158,13 @@ where
         conn.control(statement)?;
         claim.keep();
 
+        let guard = TransactionGuard::open(conn.dialect().id(), depth);
+
         Ok(Self {
             conn,
             depth,
             done: false,
+            guard,
         })
     }
 
@@ -173,7 +180,9 @@ where
     }
 
     fn finish(&mut self, commit: bool) -> Result<(), TxErr<C>> {
-        self.conn.control(finish_statement(commit, self.depth))?;
+        let statement = finish_statement(commit, self.depth);
+
+        self.guard.within(|| self.conn.control(statement))?;
         self.done = true;
         Ok(())
     }
@@ -211,15 +220,15 @@ where
     }
 
     fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
-        self.conn.execute(statement, expect)
+        self.guard.within(|| self.conn.execute(statement, expect))
     }
 
     fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, Self::Error> {
-        self.conn.execute_bound(bound, expect)
+        self.guard.within(|| self.conn.execute_bound(bound, expect))
     }
 
     fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, Self::Error> {
-        self.conn.run(query)
+        self.guard.within(|| self.conn.run(query))
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
@@ -232,11 +241,17 @@ where
     C: Deref<Target: TxConnection>,
 {
     fn commit(mut self) -> Result<(), Self::Error> {
-        self.finish(true)
+        self.finish(true)?;
+        self.guard.committed();
+
+        Ok(())
     }
 
     fn rollback(mut self) -> Result<(), Self::Error> {
-        self.finish(false)
+        self.finish(false)?;
+        self.guard.rolled_back();
+
+        Ok(())
     }
 }
 
@@ -250,6 +265,7 @@ where
         Self: 's;
 
     fn begin_with(&self, options: TxOptions) -> Result<Self::Tx<'_>, Self::Error> {
-        Tx::open(&*self.conn, self.depth + 1, options)
+        self.guard
+            .within(|| Tx::open(&*self.conn, self.depth + 1, options))
     }
 }

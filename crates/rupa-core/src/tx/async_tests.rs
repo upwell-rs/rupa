@@ -400,3 +400,37 @@ fn a_begin_refused_before_it_is_sent_does_not_poison() {
         "a refused BEGIN has a known outcome"
     );
 }
+
+#[test]
+fn statements_and_explicit_rollbacks_go_through_savepoints() {
+    let conn = HeldConn::new();
+    let tx = now(conn.begin()).expect("begun");
+    let savepoint = now(tx.begin()).expect("a savepoint");
+    let probe = LockState::release(LockKey::new(LockNamespace::new("probe"), 1));
+
+    let outcome = now(savepoint.execute(&probe, Expect::Affected));
+
+    now(savepoint.rollback()).expect("rolled back to the savepoint");
+    now(tx.rollback()).expect("rolled back");
+
+    assert!(matches!(outcome, Ok(Outcome::Affected(1))));
+    assert!(!conn.is_dirty());
+    assert_eq!(
+        conn.sent(),
+        [
+            TxStatement::Begin(TxOptions::default()),
+            TxStatement::Savepoint(1),
+            TxStatement::RollbackToSavepoint(1),
+            TxStatement::Rollback,
+        ]
+    );
+}
+
+// With a feature that listens, the guard keeps what it reports.
+#[cfg(not(feature = "tracing"))]
+#[test]
+fn a_transaction_does_not_grow_while_nothing_listens() {
+    let unobserved = size_of::<(&HeldConn, u32, bool)>();
+
+    assert_eq!(size_of::<Tx<&HeldConn>>(), unobserved);
+}
