@@ -8,7 +8,7 @@ use super::{Failure, Outcome, Report, human};
 use crate::{
     Attempt, Blocker, CatalogEntry, Classification, Coverage, CoverageSource, Direction, Engine,
     Exclusion, Execution, HistoryEntry, MigrationKind, RecoveryAction, Reversal, SchemaObject,
-    Status, Version, Warning,
+    Status, Step, Unfinished, Version, Warning,
 };
 
 /// The report format and its version.
@@ -49,7 +49,7 @@ fn report(report: &Report<'_>) -> Value {
         Report::Status(status) => self::status(status),
         Report::Plan(plan) => json!({
             "status": status(&plan.status),
-            "steps": plan.steps.iter().map(|step| step_of(None, step.entry, &step.execution, plan.status.dialect)).collect::<Vec<_>>(),
+            "steps": plan.steps.iter().map(|step| planned(step, plan.status.dialect)).collect::<Vec<_>>(),
             "covered": versions(&plan.covered),
             "late": versions(&plan.late),
         }),
@@ -63,6 +63,7 @@ fn report(report: &Report<'_>) -> Value {
             "covered": versions(&applied.covered),
             "applied": versions(&applied.applied),
             "late": versions(&applied.late),
+            "unfinished": applied.unfinished.as_ref().map(|left| unfinished(left, None)),
         }),
         Report::Reverted(reverted) => json!({
             "reverted": versions(&reverted.reverted),
@@ -122,8 +123,19 @@ fn status(status: &Status<'_>) -> Value {
         "history": status.history.iter().map(history).collect::<Vec<_>>(),
         "coverage": status.coverage.as_ref().map(coverage),
         "attempts": status.attempts.iter().map(attempt).collect::<Vec<_>>(),
+        "unfinished": status.unfinished.as_ref().map(|left| unfinished(left, super::unfinished::total(status))),
         "pending": status.pending.iter().map(|e| entry(e, status.dialect)).collect::<Vec<_>>(),
         "blockers": status.blockers.iter().map(blocker).collect::<Vec<_>>(),
+    })
+}
+
+fn unfinished(left: &Unfinished, total: Option<usize>) -> Value {
+    json!({
+        "attempt": left.attempt,
+        "version": left.version,
+        "checksum": left.checksum.to_string(),
+        "parts": left.parts,
+        "total": total,
     })
 }
 
@@ -192,6 +204,17 @@ fn entry(entry: &CatalogEntry, dialect: DialectId) -> Value {
     })
 }
 
+/// A step of an apply, with the parts that are committed and how many scripts
+/// each transaction runs.
+fn planned(step: &Step<'_>, dialect: DialectId) -> Value {
+    let mut value = step_of(None, step.entry, &step.execution, dialect);
+
+    value["committed"] = json!(step.committed);
+    value["transactions"] = json!(step.transactions);
+
+    value
+}
+
 fn step_of(
     rank: Option<u64>,
     entry: &CatalogEntry,
@@ -225,6 +248,10 @@ fn blocker(blocker: &Blocker) -> Value {
         Blocker::Unresolved(attempt) => {
             ("unresolved", json!({ "attempt": self::attempt(attempt) }))
         }
+        Blocker::Unfinished(left) => (
+            "unfinished",
+            json!({ "unfinished": unfinished(left, None) }),
+        ),
         Blocker::Missing { version, checksum } => (
             "missing",
             json!({ "version": version, "checksum": checksum.to_string() }),

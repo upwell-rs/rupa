@@ -138,6 +138,7 @@ pub enum Reversal {
 
 /// A plan operation whose result is intentionally discarded.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum Operation {
     /// A dialect-native script on the runner-owned session.
     Sql(&'static str),
@@ -153,6 +154,9 @@ pub enum Operation {
         /// The script, in the engine's SQL.
         sql: Cow<'static, str>,
     },
+    /// Ends the transaction the operations before it run in; those after it
+    /// run in the next one. See [`Plan::commit`].
+    Commit,
 }
 
 #[cfg(feature = "schema")]
@@ -162,7 +166,7 @@ impl Operation {
         match self {
             Self::Sql(sql) => Some(sql),
             Self::Native { engine, sql } if *engine == on => Some(sql),
-            Self::Native { .. } | Self::Schema(_) => None,
+            Self::Native { .. } | Self::Schema(_) | Self::Commit => None,
         }
     }
 }

@@ -10,7 +10,8 @@ use super::{Context, FoldError, FoldErrorKind, Mode};
 use crate::{Engine, Operation, Plan};
 
 impl<M: Clone> Context<M> {
-    /// Folds `plan`, the plan of migration `by`.
+    /// Folds `plan`, the plan of migration `by`. Each of its transactions is
+    /// read as a migration of its own.
     pub(crate) fn plan(&mut self, by: &M, plan: &Plan) -> Result<(), FoldError<M>> {
         let folded = self.steps(by, plan);
 
@@ -21,13 +22,18 @@ impl<M: Clone> Context<M> {
 
     fn steps(&mut self, by: &M, plan: &Plan) -> Result<(), FoldError<M>> {
         for (index, operation) in plan.operations().iter().enumerate() {
-            if !self.begin_step() {
-                break;
+            if *operation != Operation::Commit && !self.begin_step() {
+                continue;
             }
 
             let folded = match operation {
                 Operation::Schema(op) => self.step(by, op).map_err(Refusal::from),
                 Operation::Sql(_) | Operation::Native { .. } => self.sql(by, operation),
+                Operation::Commit => {
+                    self.end_migration();
+
+                    Ok(())
+                }
             };
 
             folded.map_err(|refusal| FoldError {
@@ -87,13 +93,14 @@ impl<M: Clone> Context<M> {
         };
 
         for operation in plan.operations() {
-            if !self.begin_step() {
-                break;
+            if *operation != Operation::Commit && !self.begin_step() {
+                continue;
             }
 
             match operation {
                 Operation::Schema(op) => self.follow(by, op),
                 Operation::Sql(_) | Operation::Native { .. } => self.follow_sql(by, operation),
+                Operation::Commit => self.end_migration(),
             }
         }
 
@@ -192,5 +199,5 @@ impl<M: Clone> Context<M> {
 pub(super) fn only_steps(plan: &Plan) -> bool {
     plan.operations()
         .iter()
-        .all(|operation| matches!(operation, Operation::Schema(_)))
+        .all(|operation| matches!(operation, Operation::Schema(_) | Operation::Commit))
 }

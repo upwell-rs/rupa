@@ -31,6 +31,7 @@ pub(super) fn run(my: &mut My) {
         lost_named_lock_poisons_instead_of_completing,
         rust_bodies_run_typed_queries_without_a_transaction,
         ordinary_renames_and_indexes_work,
+        a_part_has_no_transaction_to_commit,
     );
 }
 
@@ -289,5 +290,26 @@ fn ordinary_renames_and_indexes_work(my: &mut My) {
     assert_eq!(
         my.count("SELECT COUNT(*) FROM renamed WHERE title = 'ok'"),
         1
+    );
+}
+
+fn a_part_has_no_transaction_to_commit(my: &mut My) {
+    let entries = [with_policy(
+        "1",
+        "CREATE TABLE kept (id INTEGER);",
+        Policy::NonTransactional,
+    )];
+    let catalog = numbered(&entries);
+    let entry = catalog.entries().next().expect("one entry");
+    let refused = my.connect().commit_part(1, entry);
+
+    assert!(
+        matches!(
+            refused,
+            Err(Error::Database(MySqlError::Migration(
+                StateError::NoTransaction
+            )))
+        ),
+        "{refused:?}"
     );
 }

@@ -18,7 +18,7 @@ macro_rules! steps {
             use crate::{
                 Adoption, AdoptionError, CHECKSUM_FORMAT, CatalogEntry, Coverage, Covered, Direction,
                 Error, Exclusion, HistoryEntry, Inspection, Policy, Recovery, RecoveryAction,
-                RecoveryError, VersionScheme,
+                RecoveryError, Unfinished, VersionScheme,
             };
 
             $($async)* fn query<T: Io<State = State>>(
@@ -629,6 +629,7 @@ macro_rules! steps {
             }
 
             super::inspect::inspect!([$($async)*] [$($await)*]);
+            super::parts::part_steps!([$($async)*]);
             super::recovery::recovery!([$($async)*] [$($await)*]);
             super::coverage::coverage_steps!([$($async)*] [$($await)*]);
             super::enums::enum_steps!([$($async)*] [$($await)*]);

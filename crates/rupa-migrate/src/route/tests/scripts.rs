@@ -8,12 +8,12 @@ fn renamed_after(dialect: DialectId, script: &str) -> (Execution, Vec<Warning>) 
     let mut route = Route::of([], dialect);
 
     route
-        .execution(version("1"), Some(&orders(&FIRST)), dialect)
+        .execution(version("1"), Some(&orders(&FIRST)), 0, dialect)
         .expect("the plans render");
     route.script(script);
     route.end();
     route
-        .execution(version("2"), Some(&renamed("new", "open")), dialect)
+        .execution(version("2"), Some(&renamed("new", "open")), 0, dialect)
         .expect("the plans render")
 }
 
@@ -51,6 +51,28 @@ fn ending_a_body_lets_its_next_statements_be_read() {
     route.script(create);
 
     assert_eq!(tables(&route), ["t"]);
+}
+
+#[test]
+fn a_commit_ends_a_transaction_whether_it_runs_or_ran() {
+    const LOCAL: &str = "SET LOCAL search_path = app";
+    const CREATE: &str = "CREATE TABLE t (id int)";
+
+    let one = Plan::new().sql(LOCAL).sql(CREATE);
+    let parts = Plan::new().sql(LOCAL).commit().sql(CREATE);
+    let tables = |plan: &Plan, committed: usize| {
+        let mut route = Route(Some(Context::new(Engine::Postgres, Mode::Check)));
+
+        route
+            .execution(version("1"), Some(plan), committed, DialectId::Postgres)
+            .expect("the plan renders");
+
+        route.0.expect("it follows").finish().tables.len()
+    };
+
+    assert_eq!(tables(&one, 0), 0);
+    assert_eq!(tables(&parts, 0), 1);
+    assert_eq!(tables(&parts, 1), 1);
 }
 
 #[test]
@@ -139,7 +161,7 @@ fn a_step_changes_a_table_that_sql_makes_again_between_steps() {
 
     for (number, plan) in [("1", create), ("2", remake), ("3", rename)] {
         let (execution, warned) = route
-            .execution(version(number), Some(&plan), dialect)
+            .execution(version(number), Some(&plan), 0, dialect)
             .expect("the plans render");
 
         assert_eq!(warned, [], "{number}");

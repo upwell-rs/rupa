@@ -63,6 +63,16 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
             }
         }
 
+        for entry in &entries {
+            if entry.down().is_some_and(Plan::commits) {
+                return Err(ValidationError::DownCommit(entry.version));
+            }
+
+            if entry.is_snapshot() && entry.plan.as_ref().is_some_and(Plan::commits) {
+                return Err(ValidationError::SnapshotCommit(entry.version));
+            }
+        }
+
         for entry in entries.iter_mut().filter(|e| !e.is_snapshot()) {
             entry.identity =
                 Identity::of(entry.version, &entry.artifact(stream, scheme), &mut shared)?;

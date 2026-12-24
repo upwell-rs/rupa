@@ -3,17 +3,19 @@
 
 mod decode;
 pub mod mysql;
+mod parts;
 pub mod postgres;
 pub mod sqlite;
 
 pub use decode::*;
+pub use parts::*;
 
 use rupa_core::dialect::DialectId;
 use rupa_core::{SqlType, Value};
 
 use crate::{
     Adoption, AdoptionError, CatalogEntry, Covered, Direction, Error, Journal, MigrationKind,
-    Policy, Recovery, RecoveryAction, RecoveryError,
+    Policy, Recovery, RecoveryAction, RecoveryError, Unfinished,
 };
 
 /// Column types of a history row: rank, version, checksum, status.
@@ -131,18 +133,20 @@ pub fn check_reason<E: std::error::Error>(recovery: &Recovery<'_>) -> Result<(),
 }
 
 /// Checks an assertion about `attempt` against its journal row, read under
-/// exclusion, and the catalog's `entries`, returning the status it records
-/// and the incrementals a completed snapshot covers, which the engine
+/// exclusion, and the catalog's `entries`. It has to be unresolved: running, or
+/// the attempt that left a migration `unfinished`. Returns the status it
+/// records and the incrementals a completed snapshot covers, which the engine
 /// records with it. A completed artifact must be the one the attempt ran,
-/// compared by its checksum on `dialect`, the target's; a restored one need
-/// not be in the catalog any more.
+/// compared by its checksum on `dialect`, the target's; a restored one need not
+/// be in the catalog any more.
 pub fn resolve<E: std::error::Error>(
     attempt: i64,
     action: RecoveryAction,
     rows: Vec<Vec<Value>>,
     entries: &[CatalogEntry],
+    unfinished: Option<&Unfinished>,
     dialect: DialectId,
-) -> Result<(&'static str, impl Iterator<Item = Covered> + '_), Error<E>> {
+) -> Result<(&'static str, impl Iterator<Item = Covered>), Error<E>> {
     let Some(row) = rows.into_iter().next() else {
         return Err(RecoveryError::UnknownAttempt(attempt).into());
     };
@@ -162,7 +166,9 @@ pub fn resolve<E: std::error::Error>(
         _ => MigrationKind::Incremental,
     };
 
-    if current != status::RUNNING {
+    let left = unfinished.is_some_and(|left| left.is_partial() && left.attempt == attempt);
+
+    if current != status::RUNNING && !left {
         return Err(RecoveryError::Resolved(attempt).into());
     }
 

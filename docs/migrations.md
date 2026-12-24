@@ -1356,7 +1356,7 @@ and `DROP TYPE`. None adds `CASCADE`. PostgreSQL limits what can change:
 
 | Step | PostgreSQL |
 |---|---|
-| `AddValue` | works, but the label can't be used until the transaction commits |
+| `AddValue` | works, but the label can't be used until the transaction commits: [`commit()`](#transactions-inside-a-migration) before using it |
 | `RenameValue`, `rename_type` | works |
 | `AddAttribute`, `RenameAttribute`, `DropAttribute` | works while columns use the type |
 | `AlterAttribute` (a field's new type) | refused while a column uses the type |
@@ -1673,6 +1673,64 @@ replacement or automatic body retry.
 `ApplyOptions::through` stops an apply at a version: later versions stay
 pending, and a late version above it is left pending rather than refused.
 
+### Transactions inside a migration
+
+A transactional migration runs in one transaction. A plan that needs several,
+such as to use a new label of a PostgreSQL enum, commits between its
+operations:
+
+```rust,ignore
+Plan::new()
+    .alter_type(STATUS, TypeChange::AddValue { value: "paid", position: ValuePosition::Last })
+    .commit()
+    .sql("UPDATE orders SET status = 'paid' WHERE paid_at IS NOT NULL")
+```
+
+Each **part** commits with its own row in the journal, so what the journal
+says and what the database holds can't differ. If a part fails, or its runner
+dies, the parts before it stay. The next `apply` continues with the first part
+that didn't commit, under a new attempt: no part runs twice, and none is
+skipped. `ApplyReport::unfinished` and `Status::unfinished` say how far it got.
+
+While a migration is unfinished, it comes before everything else:
+
+- `apply` runs it before any other version, and refuses to stop at a version
+  below it. A changed checksum or a missing migration is refused, with
+  `Blocker::Unfinished` beside `Changed` or `Missing`.
+- `revert` is refused with `Blocker::Unfinished`.
+- If it can't finish, [recover](#recovery) its attempt. `Completed` asserts
+  that you ran the remaining parts yourself. `Restored` asserts that you undid
+  the committed ones, and the next `apply` starts with the first part, or with
+  a corrected plan.
+
+What to know when writing one:
+
+- Only a commit between operations makes a part. One at the start or the end,
+  or after another one, does nothing. A plan of nothing but commits is empty,
+  and refused.
+- The checksum covers every commit as written, even one that does nothing. A
+  plan without commits keeps its checksum.
+- A later part may run on another connection, so it can't use temporary tables
+  or settings of an earlier one.
+- A down plan or a snapshot with a commit is refused when the catalog is built
+  (`ValidationError::DownCommit`, `ValidationError::SnapshotCommit`).
+- Without a transaction there is nothing to commit: on MySQL, and in a
+  `nontransactional` migration on PostgreSQL, the commits do nothing.
+- `.sql` files and scripted migrations have no parts.
+
+`plan` lists the scripts of the parts that remain. `Step::transactions` says
+how many of them each transaction runs, and `Step::committed` how many parts
+are done.
+
+> **Upgrading.** An existing target needs no change, and its journal is read
+> as before. An older rupa can't read a journal with a part's row in it, also
+> after the migration has finished: every command that reads the coverage
+> fails with `invalid coverage row`, before it runs anything. Upgrade every runner of a
+> target before the first migration with a commit. `Operation` has a new
+> variant `Commit` and is `#[non_exhaustive]`; `Session` has the new required
+> methods `unfinished` and `commit_part`; `Records`, `Status` and `Step` have
+> new fields, and `Status` and `Step` are `#[non_exhaustive]`.
+
 ### Late artifacts
 
 A late artifact is a pending version below the newest installed one, such as
@@ -1780,7 +1838,8 @@ Everything is checked before the first down body runs, under the same
 exclusion as `apply`. History must match the catalog (missing, changed and
 duplicate artifacts refuse a revert as they refuse an apply), and every
 selected installation needs a down body: one without refuses the whole revert
-with `Blocker::Irreversible`. Late artifacts never block a revert. Interrupted
+with `Blocker::Irreversible`. An [unfinished migration](#transactions-inside-a-migration)
+refuses every revert. Late artifacts never block a revert. Interrupted
 and unresolved attempts do, and so do uncovered artifacts. A revert reaches a
 snapshot or adoption boundary but never crosses it: the covered incrementals
 never ran individually, so a version target below the boundary is refused
@@ -1869,6 +1928,7 @@ concerns:
 | `Locked` | report `Error::Busy`: a live runner holds the PostgreSQL or MySQL lock |
 | `Claimed` | report `Error::Busy` until SQLite's owner claim is released |
 | `Interrupted(attempt)` | record it rolled back and stop with `Error::Reconciled` |
+| `Unfinished(migration)` | refuse to run while an [unfinished migration](#transactions-inside-a-migration) is above the target version, or changed or missing in the catalog |
 | `Unresolved(attempt)` | stop with `Error::Uncertain` until it is [recovered](#recovery) |
 | `Missing`, `Changed`, `Duplicate` | refuse history that no longer matches the catalog (`Error::Blocked`) |
 | `Late` | refuse a version below an installed one, unless the run [allows late work](#late-artifacts) |
@@ -1880,6 +1940,10 @@ A [revert plan](#reverting) adds its own: `Irreversible`, `Interleaved`,
 `apply` runs the pending entries only when there are no blockers. While a
 runner is live, its running attempts are listed but not reported as
 blockers, since they may be in progress.
+
+A migration with `commit()` whose attempt was interrupted has no
+`Interrupted` blocker: `apply` continues it. If any of its parts are
+committed, `Status::unfinished` says how many.
 
 `plan` returns the status and one `Step` per entry `apply` would run, in
 order, a selected snapshot first (`plan_with` takes the same `ApplyOptions`
@@ -2118,7 +2182,7 @@ stdout, tagged `"format": "rupa-migrate-report/1"`:
   "scheme": "numbered",
   "target": "postgres://app:***@db/app",
   "exit": { "code": 7, "status": "migration" },
-  "report": { "snapshot": null, "covered": [], "applied": ["4"], "late": [] },
+  "report": { "snapshot": null, "covered": [], "applied": ["4"], "late": [], "unfinished": null },
   "failure": {
     "status": "migration",
     "message": "migration 5 failed: …",
@@ -2147,7 +2211,11 @@ a plan or revert plan, names the target's `dialect` (`postgresql`, `mysql` or
 rendered. A top-level `warnings` array lists what ran nothing, each with a
 `kind` (`no-composite-types`), the `version`, the `dialect`, the `type` as
 `schema` and `name`, and a readable `message`; human output prints each as a
-`warning:` line. Version 1 only ever gains fields.
+`warning:` line. `unfinished`, in a status and an `apply` report, is a
+[migration only some parts of which are committed](#transactions-inside-a-migration):
+its `attempt`, `version`, `checksum`, committed `parts`, and the `total` where
+the catalog tells it. A step to apply has `committed` and `transactions`.
+Version 1 only ever gains fields.
 
 | exit | status | meaning |
 |---|---|---|
@@ -2341,7 +2409,8 @@ Installed history is the applied and recovered `up` rows that no applied or
 recovered `down` row undoes; an installation rank is the row's id, so ranks
 increase in installation order but are not consecutive. A completed snapshot,
 or an `adopt` event, has one `covered` row per incremental it covers, naming
-it in `covered_by`. The
+it in `covered_by`. A committed part of a migration has a `covered` row too,
+with the status `part` and the attempt that committed it in `covered_by`. The
 journal's columns, the header and the stream, scheme and checksum format must
 match before managed execution. Incompatible same-named objects are never
 replaced.
@@ -2470,6 +2539,10 @@ lost connection) leaves its attempt `running`. There is no timeout takeover.
   it `rolled_back`, and stops without running anything, failing with
   `Error::Reconciled(attempts)`. Apply again to run the artifact under a new
   attempt.
+- **A migration with `commit()` continues at once.** The journal tells which of
+  its [parts](#transactions-inside-a-migration) committed, also when the
+  connection was lost during a commit, so the next `apply` records the attempt
+  `rolled_back` and goes on with the first part that didn't.
 - **Nontransactional attempts need an operator.** Their statements may have
   run, so the next `apply` fails with `Error::Uncertain(attempt)` until the
   attempt is recovered.
@@ -2512,6 +2585,10 @@ catalog.recover(connect()?, &restored)?;
 let release = Recovery::new(RecoveryAction::ReleaseClaim, "pod terminated");
 catalog.recover(connect()?, &release)?;
 ```
+
+An attempt that left a migration
+[unfinished](#transactions-inside-a-migration) is settled the same way, also
+once it is `failed` or `rolled_back`: `Status::unfinished` names it.
 
 The reason and evidence are stored on the attempt's journal row; a released
 claim appends a `claim_released` row. Completing an uncertain snapshot attempt

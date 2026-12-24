@@ -19,6 +19,7 @@ macro_rules! inspect {
             let coverage = query(io, sql::COVERAGE, &[], &COVERAGE_COLUMNS) $($await)*?;
             let initialized = scalar(io, sql::INITIALIZED, &[], SqlType::I64) $($await)*?;
             let running = query(io, sql::RUNNING, &[], &RUNNING_COLUMNS) $($await)*?;
+            let unfinished = query(io, sql::UNFINISHED, &[], &UNFINISHED_COLUMNS) $($await)*?;
             let [stream, scheme, owner] = <[Value; 3]>::try_from(single(header, "journal header")?)
                 .map_err(|_| Error::History("invalid journal header".into()))?;
             let exclusion = if text(owner).is_some() {
@@ -36,6 +37,7 @@ macro_rules! inspect {
                     coverage,
                     initialized,
                     running,
+                    unfinished,
                 })?,
             })
         }

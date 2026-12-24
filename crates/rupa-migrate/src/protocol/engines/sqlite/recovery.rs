@@ -46,13 +46,20 @@ macro_rules! recovery {
 
             reconcile(io) $($await)*?;
 
+            let unfinished = unfinished(io) $($await)*?;
             let rows = query(io, sql::ATTEMPT, &[Value::I64(attempt)], &crate::protocol::ATTEMPT_COLUMNS) $($await)*?;
-            let (resolved, covers) = crate::protocol::resolve(attempt, action, rows, entries, super::DIALECT)?;
-            let count = execute(io, sql::FINISH, &finish(attempt, resolved, Some(recovery))) $($await)*?;
+            let (resolved, covers) =
+                crate::protocol::resolve(attempt, action, rows, entries, unfinished.as_ref(), super::DIALECT)?;
+            let resolution = finish(attempt, resolved, Some(recovery));
+            let mut count = execute(io, sql::FINISH, &resolution) $($await)*?;
+
+            if count == 0 {
+                count = execute(io, sql::SETTLE, &resolution) $($await)*?;
+            }
 
             if count != 1 {
                 return Err(Error::History(
-                    "attempt resolution did not match a running attempt".into(),
+                    "attempt resolution did not match an unresolved attempt".into(),
                 ));
             }
 

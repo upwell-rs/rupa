@@ -858,7 +858,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   with a warning, and older than a snapshot; a scripted migration with and without the header, which
   also holds through `Planned` and `migration_catalog!`; a native step of another engine is refused;
   pinned checksums are unchanged; done when: the branch checks pass
-- [ ] **T17 — Transactions inside a migration** — tier: senior; depends on: T16;
+- [x] **T17 — Transactions inside a migration** — tier: senior; depends on: T16;
   files: `crates/rupa-migrate/src/`, `crates/rupa-conformance/`, `docs/design/migrations-contract.md`,
   `docs/migrations.md`; senior because it changes what the journal promises after a crash; adds
   `Operation::Commit` and `Plan::commit`; rules: GENERAL-1, GENERAL-4; tests: on every PostgreSQL and SQLite
@@ -1413,3 +1413,16 @@ After T12's third review:
 - Known limit, on the side of wrong bits: rows that SQL copies are not followed, in the same migration, a later one or under another name. The enum then needs the same discriminants as before, as `docs/migrations.md` says.
 - A type that takes a name only columns used before no longer takes over the bits their enum said; where they differ, the sets are refused.
 - The owner agreed to a fourth follow-up review, of these last fixes only, on 2026-12-23.
+
+### T17 (transactions inside a migration)
+
+- A committed part is a journal row of the existing kind `covered` with the new status `part`, not of a new kind: the journal's `CHECK` lists the kinds, so a new one would have needed an upgrade of every target. The last part has no row, since the attempt's completion commits with it.
+- An older rupa refuses a journal with such a row (`invalid coverage row`) before it runs anything, also after the migration has finished. All runners of a target are upgraded before its first migration with a commit; the guide says so.
+- A migration in parts whose runner died is continued by the next `apply` at once. One without commits still stops once with `Error::Reconciled`, as before. On SQLite the dead runner's claim is released first, as before.
+- An attempt that committed no part doesn't count as unfinished, so its migration may still be corrected and nothing is held back.
+- A down plan and a snapshot with a commit are refused when the catalog is built; a commit that ends no operations does nothing; a plan of only commits is empty.
+- Breaking: `Session` has the new required methods `unfinished` and `commit_part`; `Records`, `Status` and `Step` have new fields; `Operation`, `Status` and `Step` are `#[non_exhaustive]`.
+- `plan` shows the committed parts as done only if the catalog still holds the plan that ran them; a changed one is shown from its first part. `apply` refuses it either way.
+- An attempt that ran without a transaction always blocks, also when its migration has been rewritten in parts since.
+- After a connection lost while a new attempt is being journaled, `ApplyReport::unfinished` may name the attempt before it; `status` names the right one.
+- `Plan` is `#[must_use]`, and the conformance suite's `Target` requires `Sync`, since the run that dies has its own thread.

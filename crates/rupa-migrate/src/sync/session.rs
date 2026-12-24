@@ -10,7 +10,7 @@ use super::{Migration, RevertResult, apply, revert};
 use crate::{
     Adoption, ApplyOptions, ApplyReport, Catalog, CatalogEntry, Coverage, Covered, Direction,
     EnumChange, Error, HistoryEntry, Inspection, Policy, Recovery, RevertTarget, RunError,
-    VersionScheme,
+    Unfinished, VersionScheme,
 };
 
 /// Driver-owned dedicated physical migration connection.
@@ -28,8 +28,8 @@ pub trait Session: Executor {
     /// Acquires exclusion, validates/initializes metadata and checks
     /// outstanding attempts. Returns the interrupted transactional attempts it
     /// recorded as rolled back, after which `apply` stops with
-    /// [`Error::Reconciled`]; an unresolved nontransactional attempt fails
-    /// with [`Error::Uncertain`].
+    /// [`Error::Reconciled`] unless it can continue a migration in parts; an
+    /// unresolved nontransactional attempt fails with [`Error::Uncertain`].
     fn acquire(
         &mut self,
         stream: &str,
@@ -48,6 +48,11 @@ pub trait Session: Executor {
     /// metadata. Until it does, apply may initialize the target from a snapshot.
     fn initialized(&mut self) -> Result<bool, Error<Self::Error>>;
 
+    /// Reads the newest forward attempt, if it neither completed nor was
+    /// settled, and how many parts of its migration are committed, without
+    /// executing user code or creating metadata.
+    fn unfinished(&mut self) -> Result<Option<Unfinished>, Error<Self::Error>>;
+
     /// Reads the target's journal and whether another runner excludes it,
     /// without acquiring exclusion, writing or executing user code. Only
     /// possible on a session that owns no run.
@@ -64,6 +69,13 @@ pub trait Session: Executor {
     /// Prepares the body of a journaled attempt under `policy` after verifying
     /// ownership: an artifact transaction, or autocommit for nontransactional work.
     fn begin_migration(&mut self, policy: Policy) -> Result<(), Error<Self::Error>>;
+
+    /// Records that one more part of `entry` is committed and commits that
+    /// with the part's effects, keeping `attempt` running. The next part
+    /// starts with [`begin_migration`](Self::begin_migration). Called only
+    /// for a transactional forward attempt.
+    fn commit_part(&mut self, attempt: i64, entry: &CatalogEntry)
+    -> Result<(), Error<Self::Error>>;
 
     /// Records history/completion and commits them with the artifact's
     /// effects. A completed down attempt makes the installation it undoes

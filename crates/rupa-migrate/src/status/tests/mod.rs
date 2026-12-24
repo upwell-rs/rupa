@@ -5,6 +5,7 @@ mod coverage;
 mod plan;
 mod revert;
 mod support;
+mod unfinished;
 
 use rupa_core::DialectId;
 

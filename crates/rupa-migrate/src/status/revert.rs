@@ -1,7 +1,6 @@
-use super::{Blocker, Execution, Status};
+use super::{Blocker, Execution, Recorded, Status};
 use crate::{
-    Catalog, CatalogEntry, HistoryEntry, Order, Reversal, RevertTarget, ValidationError, Version,
-    Warning,
+    Catalog, CatalogEntry, Order, Reversal, RevertTarget, ValidationError, Version, Warning,
 };
 
 /// What a revert would do on a target: its status and the installations it
@@ -52,18 +51,22 @@ impl<M> Catalog<'_, M> {
         target: RevertTarget,
     ) -> Result<RevertPlan<'c>, ValidationError> {
         let dialect = status.dialect;
-        let boundary = self.boundary(status.coverage.as_ref());
         let mut route = self.route(&status.history, status.coverage.as_ref(), dialect);
 
         Order::AllowLate.permit(&mut status.blockers);
 
-        let Selection { undo, remaining } =
-            self.select(&status.history, boundary, target, &mut status.blockers);
+        let recorded = Recorded {
+            history: &status.history,
+            coverage: status.coverage.as_ref(),
+            unfinished: status.unfinished.as_ref(),
+        };
+        let Selection { undo, remaining } = self.select(&recorded, target, &mut status.blockers);
         let mut warnings = Vec::new();
         let steps = undo
             .into_iter()
             .map(|(installation_rank, entry)| {
-                let (execution, noted) = route.execution(entry.version, entry.down(), dialect)?;
+                let (execution, noted) =
+                    route.execution(entry.version, entry.down(), 0, dialect)?;
 
                 warnings.extend(noted);
 
@@ -83,20 +86,21 @@ impl<M> Catalog<'_, M> {
         })
     }
 
-    /// Splits `history`, in installation order, into the newest installations
-    /// `target` undoes and the rest, adding a blocker for every undone
-    /// installation that is irreversible or that the target retains, for a
-    /// count beyond the installations, and for a target version below the
-    /// coverage `boundary`. An installation the catalog lacks is skipped:
-    /// comparing history reports it.
+    /// Splits the `recorded` history, in installation order, into the newest
+    /// installations `target` undoes and the rest, adding a blocker for every
+    /// undone installation that is irreversible or that the target retains, for
+    /// a count beyond the installations, for a target version below the
+    /// coverage boundary, and for an unfinished migration. An installation the
+    /// catalog lacks is skipped: comparing history reports it.
     pub(crate) fn select(
         &self,
-        history: &[HistoryEntry],
-        boundary: Option<Version>,
+        recorded: &Recorded<'_>,
         target: RevertTarget,
         blockers: &mut Vec<Blocker>,
     ) -> Selection<'_> {
-        let installed: Vec<_> = history
+        let boundary = self.boundary(recorded.coverage);
+        let installed: Vec<_> = recorded
+            .history
             .iter()
             .map(|record| {
                 let version = self.scheme.parse(&record.version).ok();
@@ -114,6 +118,10 @@ impl<M> Catalog<'_, M> {
         let split = installed.len().checked_sub(count);
         let (kept, undone) = installed.split_at(split.unwrap_or(installed.len()));
         let mut selection = Selection::default();
+
+        if let Some(unfinished) = recorded.unfinished {
+            Blocker::unfinished(unfinished, blockers);
+        }
 
         if let (RevertTarget::To(requested), Some(boundary)) = (target, boundary)
             && requested < boundary

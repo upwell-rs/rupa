@@ -7,6 +7,7 @@
 mod coverage;
 mod enums;
 mod inspect;
+mod parts;
 mod recovery;
 pub mod sql;
 mod steps;

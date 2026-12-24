@@ -225,8 +225,10 @@ already inside an application transaction. Never expose a migration connection
 to repositories outside its context during a run.
 
 Two execution policies initially: `TransactionalRequired` and `NonTransactional`.
-There is no automatic downgrade and no mixed transaction phases inside one
-artifact. SQL metadata declares its policy; Rust metadata covers the whole body.
+There is no automatic downgrade and no mixing of the policies inside one
+artifact. A transactional plan may commit between its operations: each part
+commits with a journal row of its own, which makes it a checkpoint the next
+apply resumes at. SQL metadata declares its policy; Rust metadata covers the whole body.
 Separate artifacts must model steps requiring different policies. Lexical SQL
 boundaries are not transaction boundaries or resumable checkpoints.
 
@@ -304,6 +306,7 @@ outstanding attempt durable until completion is confirmed.
 | Transactional body fails, rollback acknowledged | No effects from this attempt; record failure; a new explicit apply may start a new attempt |
 | Transactional connection lost before/while committing | Client outcome unknown; after old session ends, reacquire exclusion and reconcile atomically recorded history/attempt; never infer failure from missing response |
 | Transactional reconciliation finds committed completion | Preserve success and report it; do not replay |
+| Transactional plan with commits stops between or in its parts | The journal holds a row for each committed part, written in that part's transaction; the next apply continues with the first part without one. Block other work, a changed checksum and revert until it completes or is recovered |
 | Transactional reconciliation finds no completion after rollback is established | Mark failed/rolled back; only a new explicit invocation may execute again |
 | Nontransactional attempt persisted, no known dispatch | Conservatively uncertain after interruption; cannot prove the next instruction never ran |
 | Nontransactional partial body or completion-write loss | Effects may exist; block apply/revert/adoption until explicit recovery |

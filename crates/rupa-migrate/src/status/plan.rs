@@ -1,5 +1,7 @@
 use super::{Blocker, Status};
-use crate::{ApplyOptions, Catalog, CatalogEntry, Init, ValidationError, Version, Warning};
+use crate::{
+    ApplyOptions, Catalog, CatalogEntry, Init, Unfinished, ValidationError, Version, Warning,
+};
 
 /// What apply would do on a target: its status and the exact steps it
 /// would run, if nothing blocks it.
@@ -36,19 +38,45 @@ pub(crate) struct Schedule<'c> {
 
 /// One pending entry apply would run: its identity, policy and body.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Step<'c> {
     /// The entry: version, checksum and metadata, policy included.
     pub entry: &'c CatalogEntry,
-    /// What its body sends.
+    /// What its body sends, without the parts that are committed.
     pub execution: Execution,
+    /// The parts of its plan an earlier attempt committed, which apply
+    /// doesn't run again. None if the plan changed since.
+    pub committed: usize,
+    /// How many of the scripts each transaction runs, in order, if the plan
+    /// runs in more than one ([`CatalogEntry::parts`]); empty otherwise.
+    pub transactions: Vec<usize>,
+}
+
+impl<'c> Step<'c> {
+    /// `entry`, which sends `execution` after its first `committed` parts.
+    fn new(entry: &'c CatalogEntry, execution: Execution, committed: usize) -> Self {
+        let transactions = match &entry.plan {
+            Some(plan) if entry.parts() > 1 => {
+                plan.parts().skip(committed).map(<[_]>::len).collect()
+            }
+            _ => Vec::new(),
+        };
+
+        Self {
+            entry,
+            execution,
+            committed,
+            transactions,
+        }
+    }
 }
 
 /// What a pending entry's body sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Execution {
-    /// A planned body: one script per plan operation, as apply sends them
-    /// for the session's dialect. An operation that sends nothing there, such
+    /// A planned body: one script per plan operation but commits, as apply
+    /// sends them for the session's dialect. An operation that sends nothing there, such
     /// as the step that creates a type without types of one's own, has an
     /// empty one.
     Static(Vec<String>),
@@ -79,14 +107,24 @@ impl<M> Catalog<'_, M> {
             snapshot,
             entries,
             late,
-        } = self.schedule(&status.pending, initial, options, &mut status.blockers);
+        } = self.schedule(
+            &status.pending,
+            status.unfinished.as_ref(),
+            initial,
+            options,
+            &mut status.blockers,
+        );
         let mut warnings = Vec::new();
         let steps = snapshot
             .into_iter()
             .chain(entries)
             .map(|entry| {
+                let committed = match &status.unfinished {
+                    Some(left) if entry.checksum_for(dialect) == left.checksum => left.parts,
+                    _ => 0,
+                };
                 let (execution, noted) =
-                    route.execution(entry.version, entry.plan.as_ref(), dialect)?;
+                    route.execution(entry.version, entry.plan.as_ref(), committed, dialect)?;
 
                 warnings.extend(noted);
 
@@ -94,7 +132,7 @@ impl<M> Catalog<'_, M> {
                     route = self.route_from(entry, dialect);
                 }
 
-                Ok(Step { entry, execution })
+                Ok(Step::new(entry, execution, committed))
             })
             .collect::<Result<Vec<_>, ValidationError>>()?;
         let covered = snapshot
@@ -115,14 +153,17 @@ impl<M> Catalog<'_, M> {
     /// target version. On an `initial` target, which never recorded a
     /// completed installation or coverage, it prefers the newest snapshot at or below
     /// the target version whose covered incrementals are all pending, and
-    /// runs only the incrementals above it.
+    /// runs only the incrementals above it. An `unfinished` one runs before
+    /// the others, and has to be within the target version.
     pub(crate) fn schedule<'c>(
         &'c self,
         pending: &[&'c CatalogEntry],
+        unfinished: Option<&Unfinished>,
         initial: bool,
         options: &ApplyOptions,
         blockers: &mut Vec<Blocker>,
     ) -> Schedule<'c> {
+        let resumed = self.resumed(unfinished);
         let within = |version: Version| options.through.is_none_or(|through| version <= through);
         let covers_pending = |snapshot: &&CatalogEntry| {
             snapshot
@@ -134,21 +175,35 @@ impl<M> Catalog<'_, M> {
             |blocker| !matches!(blocker, Blocker::Late { version, .. } if !within(*version)),
         );
 
-        let late = options.order.permit(blockers);
+        if let (Some(unfinished), Some(version)) = (unfinished, resumed)
+            && !within(version)
+        {
+            Blocker::unfinished(unfinished, blockers);
+        }
+
+        let mut late = options.order.permit(blockers);
         let snapshot = match options.init {
-            Init::PreferSnapshot if initial => self
+            Init::PreferSnapshot if initial && unfinished.is_none() => self
                 .snapshots()
                 .rev()
                 .filter(|snapshot| within(snapshot.version))
                 .find(covers_pending),
             Init::PreferSnapshot | Init::FullReplay => None,
         };
-        let entries = pending
+        let mut entries: Vec<_> = pending
             .iter()
             .copied()
             .filter(|entry| within(entry.version))
             .filter(|entry| snapshot.is_none_or(|snapshot| entry.version > snapshot.version))
             .collect();
+        let below_installed = |version: Version| {
+            self.incrementals()
+                .filter(|entry| entry.version > version)
+                .any(|entry| pending.iter().all(|other| other.version != entry.version))
+        };
+
+        entries.sort_by_key(|entry| Some(entry.version) != resumed);
+        late.extend(resumed.filter(|version| below_installed(*version)));
 
         Schedule {
             snapshot,

@@ -5,13 +5,16 @@
 mod compare;
 mod plan;
 mod revert;
+mod unfinished;
 
 use rupa_core::dialect::DialectId;
 
 use crate::{
-    Catalog, CatalogEntry, Checksum, Coverage, HistoryEntry, MigrationKind, Policy, Version,
+    Catalog, CatalogEntry, Checksum, Coverage, HistoryEntry, MigrationKind, Policy, Unfinished,
+    Version,
 };
 
+pub(crate) use compare::Recorded;
 #[cfg(any(feature = "sync", feature = "async"))]
 pub(crate) use plan::Schedule;
 pub use plan::{ApplyPlan, Execution, Step};
@@ -46,6 +49,10 @@ pub enum Exclusion {
 /// A target's journal, as read.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one is read per run, and never stored in numbers"
+)]
 pub enum Journal {
     /// No journal and no user objects: apply would create the journal.
     Fresh,
@@ -74,6 +81,9 @@ pub struct Records {
     /// Attempts journaled as running, oldest first: interrupted, unresolved
     /// or, while a runner is live, in progress.
     pub attempts: Vec<Attempt>,
+    /// The newest forward attempt, if it neither completed nor was settled,
+    /// with how many parts of its migration are committed, possibly none.
+    pub unfinished: Option<Unfinished>,
 }
 
 /// A journaled attempt that is still running.
@@ -144,7 +154,8 @@ pub enum Blocker {
     Claimed,
     /// An interrupted transactional attempt, which provably never committed:
     /// apply records it rolled back and stops with
-    /// [`Error::Reconciled`](crate::Error::Reconciled).
+    /// [`Error::Reconciled`](crate::Error::Reconciled). One of a migration in
+    /// parts blocks nothing: apply continues it.
     Interrupted(Attempt),
     /// An unresolved nontransactional attempt, whose effects may persist:
     /// apply stops with [`Error::Uncertain`](crate::Error::Uncertain) until
@@ -169,6 +180,11 @@ pub enum Blocker {
         /// The catalog's checksum.
         catalog: Checksum,
     },
+    /// A migration only some parts of which are committed. It blocks every
+    /// revert, an apply through a version below it, and any apply while the
+    /// catalog lacks or changed it: finish it with apply, or settle it by
+    /// recovering its attempt.
+    Unfinished(Unfinished),
     /// A version history records more than once.
     Duplicate(Version),
     /// A pending version below the newest installed one, which strict apply
@@ -216,6 +232,7 @@ pub enum Blocker {
 
 /// A catalog against a target, read without exclusion, writes or bodies.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Status<'c> {
     /// The target's dialect. History was compared with the catalog's
     /// checksums on it; pass it to [`CatalogEntry::checksum_for`] to show
@@ -236,6 +253,9 @@ pub struct Status<'c> {
     pub initialized: bool,
     /// Running attempts, oldest first.
     pub attempts: Vec<Attempt>,
+    /// The migration only some parts of which are committed, if any. Apply
+    /// continues it before anything else.
+    pub unfinished: Option<Unfinished>,
     /// Catalog incrementals neither installed nor covered, in version
     /// order; empty when the journal belongs to another stream.
     pub pending: Vec<&'c CatalogEntry>,
@@ -258,6 +278,7 @@ impl<M> Catalog<'_, M> {
             coverage: None,
             initialized: false,
             attempts: Vec::new(),
+            unfinished: None,
             pending: Vec::new(),
             blockers: match exclusion {
                 Exclusion::Free => Vec::new(),
@@ -288,8 +309,15 @@ impl<M> Catalog<'_, M> {
         };
 
         if exclusion == Exclusion::Free {
-            status.blockers.extend(records.attempts.iter().map(blocker));
+            let blocking = records.attempts.iter().filter(|attempt| {
+                attempt.policy == Policy::NonTransactional
+                    || !self.continues(records.unfinished.as_ref(), &[attempt.id])
+            });
+
+            status.blockers.extend(blocking.map(blocker));
         }
+
+        status.unfinished = records.unfinished.filter(Unfinished::is_partial);
 
         if records.stream != self.stream || records.scheme != self.scheme.as_str() {
             status.blockers.push(Blocker::Stream {
@@ -297,12 +325,12 @@ impl<M> Catalog<'_, M> {
                 scheme: records.scheme,
             });
         } else {
-            let installed = self.compare(
-                &records.history,
-                records.coverage.as_ref(),
-                dialect,
-                &mut status.blockers,
-            );
+            let recorded = Recorded {
+                history: &records.history,
+                coverage: records.coverage.as_ref(),
+                unfinished: status.unfinished.as_ref(),
+            };
+            let installed = self.compare(&recorded, dialect, &mut status.blockers);
 
             status.pending = self
                 .incrementals()

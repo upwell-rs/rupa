@@ -45,7 +45,8 @@ pub enum Error<E: std::error::Error + 'static> {
     Uncertain(i64),
     /// The run found interrupted transactional attempts, which provably
     /// never committed, recorded them as rolled back, and stopped without
-    /// running anything. A new apply runs their artifacts again.
+    /// running anything. A new apply runs their artifacts again. A migration
+    /// in parts ([`Plan::commit`](crate::Plan::commit)) is continued instead.
     #[error("rolled back interrupted migration attempts {0:?}; apply again to run them")]
     Reconciled(Vec<i64>),
     /// An operator's recovery assertion was refused before anything was recorded.

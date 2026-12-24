@@ -104,6 +104,10 @@ ran nothing. Rerun the interrupted operation: `apply` after an interrupted
 apply, `revert` after an interrupted revert. It runs from the start, as a new
 attempt.
 
+A migration whose plan commits between its operations doesn't stop here: the
+next `apply` continues after the parts that committed. If it can't finish,
+`status` shows it as `unfinished` with the attempt to `recover`.
+
 ## Uncertain attempts (exit 5)
 
 A `nontransactional` body was interrupted or failed, and some of its

@@ -164,8 +164,51 @@ pub fn coverage(journal: &str) -> String {
                member.version, member.checksum
         FROM {journal} AS member
         JOIN {journal} AS claim ON claim.id = member.covered_by
-        WHERE member.kind = 'covered'
+        WHERE member.kind = 'covered' AND member.status IS NULL
         ORDER BY member.id"
+    )
+}
+
+/// The newest forward attempt, if it neither completed nor was settled, and
+/// how many parts of its migration are committed: those no completed or
+/// settled attempt followed. While any is, no other migration is attempted.
+pub fn unfinished(journal: &str) -> String {
+    format!(
+        "
+        SELECT attempt.id, attempt.version, attempt.checksum,
+               (SELECT pg_catalog.count(*) FROM {journal} AS part
+                WHERE part.kind = 'covered' AND part.status = 'part'
+                  AND part.version = attempt.version
+                  AND NOT EXISTS (
+                      SELECT 1 FROM {journal} AS settled
+                      WHERE settled.kind = 'up' AND settled.version = part.version
+                        AND settled.id >= part.covered_by
+                        AND settled.status IN ('applied', 'recovered', 'abandoned')))
+        FROM {journal} AS attempt
+        WHERE attempt.kind = 'up' AND attempt.status IN ('running', 'failed', 'rolled_back')
+          AND NOT EXISTS (
+              SELECT 1 FROM {journal} AS later
+              WHERE later.kind = 'up' AND later.id > attempt.id)"
+    )
+}
+
+/// Records a committed part of version `$1`, checksum `$2`, by attempt `$3`.
+pub fn insert_part(journal: &str) -> String {
+    format!(
+        "
+        INSERT INTO {journal} (kind, version, checksum, status, covered_by)
+        VALUES ('covered', $1, $2, 'part', $3)"
+    )
+}
+
+/// Settles attempt `$1`, which left its migration unfinished, with status
+/// `$2`, reason `$3` and evidence `$4`.
+pub fn settle(journal: &str) -> String {
+    format!(
+        "
+        UPDATE {journal}
+        SET status = $2, reason = $3, evidence = $4, finished_at = pg_catalog.clock_timestamp()
+        WHERE id = $1 AND kind = 'up' AND status IN ('failed', 'rolled_back')"
     )
 }
 

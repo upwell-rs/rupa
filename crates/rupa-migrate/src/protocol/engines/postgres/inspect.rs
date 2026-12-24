@@ -34,6 +34,7 @@ macro_rules! inspect {
             let coverage = query(io, &sql::coverage(&journal), &[], &COVERAGE_COLUMNS) $($await)*?;
             let initialized = scalar(io, &sql::initialized(&journal), &[], SqlType::I64) $($await)*?;
             let running = query(io, &sql::running(&journal), &[], &RUNNING_COLUMNS) $($await)*?;
+            let unfinished = query(io, &sql::unfinished(&journal), &[], &UNFINISHED_COLUMNS) $($await)*?;
             let [stream, scheme] = <[Value; 2]>::try_from(single(stored, "journal header")?)
                 .map_err(|_| Error::History("invalid journal header".into()))?;
 
@@ -46,6 +47,7 @@ macro_rules! inspect {
                     coverage,
                     initialized,
                     running,
+                    unfinished,
                 })?,
             })
         }

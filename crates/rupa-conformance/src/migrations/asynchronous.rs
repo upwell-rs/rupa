@@ -13,6 +13,7 @@ use rupa::migrate::asynchronous::{
 use rupa::migrate::commands::{self, Command, Outcome};
 
 pub use super::Target;
+use super::fixture::async_faulty::Faulty;
 use super::{catalog, versions};
 
 /// A migration target handing out independent dedicated async connections.
@@ -164,6 +165,14 @@ mod nontransactional {
 }
 mod ordering {
     include!("cases/ordering.rs");
+}
+/// Every point a migration in parts can fail at.
+mod part_faults {
+    include!("cases/part_faults.rs");
+}
+/// Migrations that commit between their operations.
+mod parts {
+    include!("cases/parts.rs");
 }
 mod portable_enums {
     include!("cases/portable_enums.rs");

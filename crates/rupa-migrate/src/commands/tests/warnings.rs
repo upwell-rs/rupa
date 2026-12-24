@@ -128,6 +128,8 @@ fn a_step_shown_in_part_says_so() {
             execution: Execution::Partial(vec![
                 "ALTER TABLE `t` MODIFY COLUMN `c` enum('a') ...".to_owned(),
             ]),
+            committed: 0,
+            transactions: Vec::new(),
         }],
         covered: Vec::new(),
         late: Vec::new(),
