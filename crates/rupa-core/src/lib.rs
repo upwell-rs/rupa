@@ -143,7 +143,7 @@ pub mod __macro_support {
     pub use crate::ir::{ColumnRef, SourceId};
     pub use crate::join::{
         Admits, At, Fwd, JoinPart, JoinTo, Opt, PartOf, Plain, Referenced, RefersTo, RefersToKey,
-        Rel, Rev, key_relation_on, relation_on, source_col,
+        Rel, Rev, key_relation_on, relation_link, relation_on, source_col,
     };
     pub use crate::join::{Has, Sources, Src};
     pub use crate::key::{IdArg, KeyError, KeyRefs, KeyWriter, entity_key, get_key};
