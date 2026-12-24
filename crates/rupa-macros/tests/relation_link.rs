@@ -16,6 +16,7 @@ pub struct Item {
 }
 
 rupa::table!(
+    /// A member of a team, keyed by both.
     pub Members = "members" {
         #[id]
         team: i64,
