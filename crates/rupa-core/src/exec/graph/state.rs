@@ -163,7 +163,9 @@ impl Graph {
     }
 
     /// The value of `column` of the row `node`, for a row added after it.
-    /// One the row is not written with is read back once it is stored.
+    /// One the row is not written with is read back once it is stored, as is
+    /// a zero or `NULL` that a new row is given in an identity column: the
+    /// database may generate an id for it.
     ///
     /// # Panics
     ///

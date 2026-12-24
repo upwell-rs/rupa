@@ -851,6 +851,11 @@ executing without one, decides which columns are read back.
 `InsertRows::returning_id` gives a `Write` too, so the id of a flat insert
 comes back on every dialect.
 
+A zero or `NULL` supplied for an identity column is read back as if it were
+left out (`exec/graph/identity.rs`), because MySQL generates an id for it. On
+MySQL the zero is inserted as `LAST_INSERT_ID(0)`, so that `LAST_INSERT_ID()`
+finds the row also where `NO_AUTO_VALUE_ON_ZERO` has it stored as it is.
+
 ## Pages
 
 `Page` (`page.rs`) is a limit and an offset. `.after(cursor)` and

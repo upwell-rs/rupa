@@ -250,6 +250,16 @@ fn a_shape_gives_back_a_supplied_id_without_reading_it() {
 }
 
 #[test]
+fn mysql_gives_back_the_id_it_generates_for_a_zero() {
+    let (id, sent) = execute(DialectId::MySql, || {
+        insert::<Orders>().value(&NewOrder(Some(0))).returning_id()
+    });
+
+    assert_eq!(id, 7);
+    assert_eq!(sent, ["BEGIN", "INSERT orders", "SELECT", "COMMIT"]);
+}
+
+#[test]
 #[should_panic(expected = "one value per column of `INSERT_COLUMNS`")]
 fn a_shape_with_another_number_of_values_than_columns_is_a_bug() {
     let _ = insert::<Orders>().value(&NewOrder(None)).returning_id();

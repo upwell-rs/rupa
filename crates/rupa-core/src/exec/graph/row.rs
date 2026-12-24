@@ -10,6 +10,7 @@ use crate::ir::{ColumnRef, ExprNode, FromClause, Insert, Select, Statement, Tabl
 use crate::row::RowCursor;
 use crate::value::{Value, ValueRef};
 
+use super::identity;
 use super::keys::{Input, Link, NodeId, StoredColumn};
 use super::op::{Answer, Op, ReadBack, Running, resolve};
 
@@ -97,7 +98,8 @@ impl Row {
     }
 
     /// The value of `column`, where `node` is this row: the one it is
-    /// written with, or else a reference to the one read back.
+    /// written with, if the database stores that one, or else a reference to
+    /// the one read back.
     pub(super) fn column(&mut self, node: NodeId, column: &str) -> Input {
         if let Some(value) = self.known(column) {
             return value.clone();
@@ -130,8 +132,11 @@ impl Row {
         self.found.get(at)
     }
 
-    /// The value the row is written with in `column`, if it is.
+    /// The value the row is written with in `column`, if it is, and if that
+    /// is what the database stores: a new row may get another one in an
+    /// [identity column](identity).
     fn known(&self, column: &str) -> Option<&Input> {
+        let inserts = matches!(self.write, RowWrite::Insert(_));
         let (written, matched): (&[_], &[_]) = match &self.write {
             RowWrite::Insert(values) => (values, &[]),
             RowWrite::Update { set, filter } => (set, filter),
@@ -142,6 +147,9 @@ impl Row {
             .chain(written)
             .find(|(name, _)| *name == column)
             .map(|(_, value)| value)
+            .filter(|value| {
+                !(inserts && self.is_identity(column) && identity::may_be_replaced(value))
+            })
     }
 
     /// Refuses a row whose wanted columns `back` can't read: a `SELECT`
@@ -160,7 +168,7 @@ impl Row {
         }
     }
 
-    /// Whether `column` is an identity key.
+    /// Whether `column` is an identity column.
     fn is_identity(&self, column: &str) -> bool {
         self.columns
             .iter()
@@ -182,9 +190,9 @@ impl Row {
 
         match &mut self.write {
             RowWrite::Insert(values) => {
-                let values = resolve_all(mem::take(values), earlier);
+                let mut values = resolve_all(mem::take(values), earlier);
                 let returns = wants && back == ReadBack::Returning;
-                let read = (wants && !returns).then(|| self.select(self.stored_key(&values)));
+                let read = (wants && !returns).then(|| self.select(self.stored_key(&mut values)));
                 let (columns, row) = values.into_iter().unzip();
 
                 Running {
@@ -230,19 +238,19 @@ impl Row {
     }
 
     /// The key of the row inserted with `values`, where the connection's
-    /// last generated value stands for an identity key:
-    /// [`ensure_readable`](Self::ensure_readable) leaves no other.
-    fn stored_key(&self, values: &[(&'static str, ExprNode)]) -> Vec<(&'static str, ExprNode)> {
+    /// last generated value stands for an identity key that is not supplied:
+    /// [`ensure_readable`](Self::ensure_readable) leaves no other. See
+    /// [`identity`] for what it changes in `values`.
+    fn stored_key(&self, values: &mut [(&'static str, ExprNode)]) -> Vec<(&'static str, ExprNode)> {
         self.key
             .iter()
             .map(|column| {
-                let value = values
-                    .iter()
+                let supplied = values
+                    .iter_mut()
                     .find(|(name, _)| name == column)
-                    .map(|(_, value)| value.clone())
-                    .unwrap_or_else(|| ExprNode::Call("LAST_INSERT_ID", Vec::new()));
+                    .map(|(_, value)| value);
 
-                (*column, value)
+                (*column, identity::stored_id(supplied))
             })
             .collect()
     }

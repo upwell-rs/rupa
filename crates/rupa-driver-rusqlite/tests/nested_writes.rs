@@ -38,6 +38,29 @@ fn a_nested_insert_returns_its_row_with_generated_values() {
 }
 
 #[test]
+fn a_zero_id_is_stored_and_given_back() {
+    let exec = database();
+    let zero = PackedConsignment {
+        id: Some(0),
+        ..PackedConsignment::new("a", &["pen"])
+    };
+
+    let id = insert::<Consignment>()
+        .value(&zero)
+        .execute(&exec)
+        .expect("inserts");
+
+    let items = select::<ConsignmentItem>()
+        .all()
+        .execute(&exec)
+        .expect("reads");
+
+    assert_eq!(id, 0);
+    assert_eq!(items[0].consignment_id, 0);
+    assert_eq!(count::<Consignment>(&exec), 1);
+}
+
+#[test]
 fn nested_models_give_their_ids_and_an_update_writes_nested_rows() {
     let exec = database();
     let edited = PackedConsignment {

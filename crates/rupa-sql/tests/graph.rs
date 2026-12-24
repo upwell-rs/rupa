@@ -26,19 +26,21 @@ impl Relation for Orders {
     ];
 }
 
-/// An order to insert.
-struct NewOrder;
+/// An order to insert, with its id if the application supplies one.
+struct NewOrder(Option<i64>);
 
 impl NestedInsert<Orders> for NewOrder {
     fn insert_into(&self, graph: &mut Graph, links: &[Link]) -> Result<NodeId, ResultError> {
-        Ok(graph.insert::<Orders>([("note", ValueRef::Text("gift"))], links))
+        let id = self.0.map(|id| ("id", ValueRef::I64(id)));
+        let note = ("note", ValueRef::Text("gift"));
+
+        Ok(graph.insert::<Orders>(id.into_iter().chain([note]), links))
     }
 }
 
-/// The SQL inserting a [`NewOrder`] runs on `dialect`, answered with
-/// `outcomes`.
-fn rendered(dialect: &dyn Dialect, outcomes: Vec<Outcome>) -> Vec<String> {
-    let mut graph = Graph::inserting::<Orders, _>(&NewOrder);
+/// The SQL inserting `order` runs on `dialect`, answered with `outcomes`.
+fn rendered(order: &NewOrder, dialect: &dyn Dialect, outcomes: Vec<Outcome>) -> Vec<String> {
+    let mut graph = Graph::inserting::<Orders, _>(order);
     let mut sql = Vec::new();
 
     for outcome in outcomes {
@@ -63,17 +65,32 @@ fn key() -> Outcome {
 #[test]
 fn a_generated_key_is_read_back_as_each_dialect_can() {
     assert_eq!(
-        rendered(&Postgres, vec![key()]),
+        rendered(&NewOrder(None), &Postgres, vec![key()]),
         [r#"INSERT INTO "orders" ("note") VALUES ($1) RETURNING "id""#]
     );
     assert_eq!(
-        rendered(&Sqlite, vec![key()]),
+        rendered(&NewOrder(None), &Sqlite, vec![key()]),
         [r#"INSERT INTO "orders" ("note") VALUES (?) RETURNING "id""#]
     );
     assert_eq!(
-        rendered(&MySql, vec![Outcome::Affected(1), key()]),
+        rendered(&NewOrder(None), &MySql, vec![Outcome::Affected(1), key()]),
         [
             "INSERT INTO `orders` (`note`) VALUES (?)",
+            "SELECT `id` FROM `orders` WHERE `id` = LAST_INSERT_ID()",
+        ]
+    );
+}
+
+#[test]
+fn mysql_remembers_a_supplied_zero_in_case_it_stores_it() {
+    assert_eq!(
+        rendered(
+            &NewOrder(Some(0)),
+            &MySql,
+            vec![Outcome::Affected(1), key()]
+        ),
+        [
+            "INSERT INTO `orders` (`id`, `note`) VALUES (LAST_INSERT_ID(?), ?)",
             "SELECT `id` FROM `orders` WHERE `id` = LAST_INSERT_ID()",
         ]
     );
