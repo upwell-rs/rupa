@@ -84,6 +84,11 @@ impl<'v, const N: usize> Refs<'v, N> {
 pub struct RowRefs<'v>(Refs<'v, ROW>);
 
 impl<'v> RowRefs<'v> {
+    /// How many values there are.
+    pub(crate) fn len(&self) -> usize {
+        self.0.as_slice().len()
+    }
+
     /// The values in order, or why the row's key identifies no row.
     pub fn slice<'a>(
         row: &'a Result<RowRefs<'v>, KeyError>,

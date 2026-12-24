@@ -2,7 +2,7 @@
 
 use std::marker::PhantomData;
 
-use crate::capability::{CanInsert, Insertable};
+use crate::capability::{CanInsert, Insertable, assert_one_per_column};
 use crate::entity::{Entity, IdValues, Relation};
 use crate::error::WriteError;
 use crate::exec::Write;
@@ -112,10 +112,11 @@ impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
             self.insert.columns = V::INSERT_COLUMNS.to_vec();
         }
 
-        assert_eq!(
+        assert_one_per_column(
             row.len(),
-            V::INSERT_COLUMNS.len(),
-            "expected `Insertable::insert_values` to give one value per column of `INSERT_COLUMNS`"
+            V::INSERT_COLUMNS,
+            "Insertable::insert_values",
+            "INSERT_COLUMNS",
         );
 
         self.insert.rows.push(row);
