@@ -12,18 +12,21 @@
 
 mod ahead;
 mod apply;
-mod asides;
 mod change;
 mod clauses;
 mod cursor;
 mod docs;
+mod lifetime;
 mod mask;
 pub(super) mod mentions;
 mod mysql;
+mod named;
+mod objects;
 mod postgres;
 mod quotes;
 mod reach;
 mod reader;
+mod schedule;
 mod script;
 mod sqlite;
 mod statement;
@@ -33,7 +36,7 @@ mod whole;
 #[cfg(test)]
 mod tests;
 
-use asides::Asides;
+use objects::Objects;
 use script::Script;
 
 pub(super) use reader::Reader;

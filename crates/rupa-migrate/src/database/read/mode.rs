@@ -11,7 +11,7 @@ macro_rules! read {
     };
     (@emit [$($async:tt)*] [$($await:tt)*]) => {
         /// Reads the tables and types of the database `session` is connected
-        /// to, whatever created them.
+        /// to and the names of what else it holds, whatever created them.
         ///
         /// rupa's own `_rupa_` tables, system tables and what a PostgreSQL
         /// extension owns are left out. PostgreSQL's other schemas are read
@@ -38,6 +38,7 @@ macro_rules! read {
                 columns: catalog_rows(session, queries.columns) $($await)*?,
                 keys: catalog_rows(session, queries.keys) $($await)*?,
                 indexes: catalog_rows(session, queries.indexes) $($await)*?,
+                objects: catalog_rows(session, queries.objects) $($await)*?,
             };
 
             crate::database::read::assemble(queries.engine, rows)

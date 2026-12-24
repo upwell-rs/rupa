@@ -837,7 +837,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   a table ends in the right schema; `INTEGER PRIMARY KEY` with and without `AUTOINCREMENT` is an
   identity; a column without a type is refused; T10's comparison on SQLite; done when: the migration
   suites of both SQLite drivers and the branch checks pass
-- [ ] **T15 — Carry every named object forward** — tier: senior; depends on: T14;
+- [x] **T15 — Carry every named object forward** — tier: senior; depends on: T14;
   files: `crates/rupa-migrate/src/fold/`, `crates/rupa-migrate/src/protocol/`, `crates/rupa-migrate/src/lib.rs`,
   `crates/rupa-conformance/`, `docs/migrations.md`; senior because a wrong rule refuses migrations that work;
   adds `DatabaseObject`, `ObjectKind`, their reader in all three dialects and in `read_schema`, and the check
@@ -1352,3 +1352,31 @@ After T12's third review:
 - `validate_script` and `split_script` refuse a reserved `_rupa_` name that SQLite takes as a string where it can only be a name; strings after `UPDATE`, `INTO`, `ON` and `FROM` stay allowed, and the check when an attempt completes covers them.
 - The three readers share `Lifetime`, `aside`, `Cursor::list`, `Cursor::computed` and `NewColumn::document_above`.
 - For the issue of deferred findings: scripts the database itself refuses but `Folder` accepts (dropping a column that a table-level check or foreign key names, or a table's last column, on SQLite; dropping a column in use on MySQL; renaming a table to its own name in another case on SQLite).
+
+### T15 (carry every named object forward)
+
+- One store, `fold/sql/objects/`, holds everything with a name beside tables and types, temporary relations and indexes on views included. It replaces the lists of relations and of functions from T12. Dropped relations stay in the graves of T10, since tables, views and sequences share names.
+- `Folder` follows a `CASCADE` exactly or reports the statement as unreadable. A check makes what may have gone along uncertain and refuses nothing because of it.
+- "Still used" is told for signatures, casts, the function of a trigger, and calls without arguments of the only routine of a name. Which routine a call with arguments means depends on types, so that is left to the database. The error names the user of the object, not the migration that made the user.
+- Dropping something no migration made isn't recorded as dropped: a leftover temporary object may be what went.
+- An object in an error is `SchemaObject::Object(Box<DatabaseObject>)`, boxed for Clippy's limit on the size of errors.
+- Not tracked, so never refused: event triggers, policies, rules, and what `CREATE EXTENSION .. CASCADE` brings along. On MySQL a name with a database is unreadable for `Folder` and uncertain for a check.
+- Existing tests changed: a renamed sequence is named as one, a view is recreated before its second drop as the server demands, and one script uses `DROP SCHEMA IF EXISTS`.
+- One pull request though it is large (about 3,200 net code lines): the fold doesn't divide into parts that build alone.
+
+### Review of T15
+
+- On PostgreSQL too, errors show only known kinds of statements up to the first literal, and close before a list of options. Of a routine, a trigger, an aggregate or an extension they show the kind and the name, since settings and arguments there can be bare values. `fold/sql/reach.rs` has one list per engine.
+- The columns a view reads are worked out when the view is made (`apply/reads.rs`, `objects/queries.rs`), so `*`, `NATURAL JOIN`, `USING` and aliases are followed exactly. What can't be told stays "may read".
+- An event of MySQL keeps its schedule, so one that ends may be gone and one that lasts is there.
+- `IF EXISTS` on a rename never refuses a taken name unless the old one is certainly there, for tables and indexes as well.
+- What every database has (`public`, `plpgsql`) is neither listed nor recorded as dropped.
+- One finding was wrong: `SETOF t.x%TYPE` was read correctly. A test guards it.
+- Left as is: `DROP PROCEDURE p(IN int, IN text)` beside `p(int, OUT text)` is unreadable for `Folder`, though PostgreSQL takes it.
+- After the follow-up review the columns of a view are resolved as PostgreSQL does, by scope: joins see only the sources their `ON` or `USING` can see, names of `WITH` belong to their parentheses, and a whole item of `ORDER BY` or `DISTINCT ON` looks at the output names first. This was compared with PostgreSQL 15 and 19 on 679 written queries and about 14,900 generated ones; two stay "may read" and none is wrong.
+- Still unreadable though PostgreSQL runs it, when a column they may read is dropped with `CASCADE`: a view over a join with `USING` whose alias renames the columns, and one that names a column without its table next to a function whose columns aren't known.
+- A check never takes the columns of a table for complete, since a step it can't read may have added some. The same queries were run as checks with such tables, and none was refused.
+- Labels of values are worked out to 64 levels of parentheses or `CASE`. An unnamed index on something deeper is unreadable, though PostgreSQL takes it.
+- Reviewing T15 took a third round of fixes, since the first comparison covered neither checks nor text that is no valid query. 200,000 changed queries now give no panic; a small version of that is in the tests.
+- T15 grew by about 1,060 net code lines for this, to about 5,230. It stays one pull request.
+- The owner approved one short extra review of T15's last fixes. It found four tidying and test points: a clone in `postgres/relations.rs`, `catch_unwind` in a test, a repeated check in the tests (now `leaves`) and no test of the 64-level limit for labels. All four are fixed.

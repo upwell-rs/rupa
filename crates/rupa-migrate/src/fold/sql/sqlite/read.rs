@@ -6,10 +6,12 @@ use super::alter::alter_table;
 use super::indexes::create_index;
 use super::tables::create_table;
 use super::tokens::{ident, name};
+use crate::ObjectKind;
 use crate::fold::expression::is_any;
-use crate::fold::sql::asides::{Lifetime, aside};
 use crate::fold::sql::change::{Change, Drop};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::lifetime::Lifetime;
+use crate::fold::sql::named::{DropObjects, Existing, Named, NewObject};
 use crate::fold::sql::statement::Statement;
 use crate::fold::types::Drops;
 
@@ -135,39 +137,65 @@ fn create(mut cursor: Cursor<'_>) -> Read<Change> {
     }
 
     if cursor.eat(&["VIEW"]) {
-        cursor.eat(&["IF", "NOT", "EXISTS"]);
+        let existing = Existing::Refuse.or_kept(&mut cursor);
+        let name = lifetime.placed(name(&mut cursor)?);
 
-        return Ok(aside(name(&mut cursor)?, lifetime));
+        return Ok(NewObject::new(Named::new(ObjectKind::View, name), existing).into());
     }
 
     if cursor.eat(&["TRIGGER"]) {
-        return Ok(Change::Nothing);
+        return create_trigger(cursor, lifetime);
     }
 
     create_index(cursor)
 }
 
+/// What follows `CREATE TRIGGER`. What it runs isn't looked into.
+fn create_trigger(mut cursor: Cursor<'_>, lifetime: Lifetime) -> Read<Change> {
+    let existing = Existing::Refuse.or_kept(&mut cursor);
+    let own = lifetime.placed(name(&mut cursor)?);
+
+    while !cursor.eat(&["ON"]) {
+        cursor.next()?;
+    }
+
+    let table = name(&mut cursor)?;
+
+    Ok(NewObject::new(Named::trigger(own, table), existing).into())
+}
+
 /// What follows `DROP`.
 fn drop_kind(mut cursor: Cursor<'_>) -> Read<Change> {
-    let kind = if cursor.eat(&["TABLE"]) {
-        Change::DropTables
-    } else if cursor.eat(&["VIEW"]) {
-        Change::DropAsides
-    } else if cursor.eat(&["INDEX"]) {
-        Change::DropIndexes
+    let object = if cursor.eat(&["VIEW"]) {
+        Some(ObjectKind::View)
+    } else if cursor.eat(&["TRIGGER"]) {
+        Some(ObjectKind::Trigger)
     } else {
-        cursor.expect(&["TRIGGER"])?;
+        None
+    };
+    let kind = if object.is_some() || cursor.eat(&["TABLE"]) {
+        Change::DropTables
+    } else {
+        cursor.expect(&["INDEX"])?;
 
-        return Ok(Change::Nothing);
+        Change::DropIndexes
     };
     let if_exists = cursor.eat(&["IF", "EXISTS"]);
     let names = vec![name(&mut cursor)?];
 
     cursor.finish()?;
 
-    Ok(kind(Drop {
+    let dropped = Drop {
         names,
         if_exists,
         drops: Drops::Alone,
-    }))
+    };
+
+    if let Some(object) = object {
+        return Ok(Change::DropObjects(DropObjects::of(dropped, |name| {
+            Named::new(object, name)
+        })));
+    }
+
+    Ok(kind(dropped))
 }

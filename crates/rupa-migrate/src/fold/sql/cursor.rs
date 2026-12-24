@@ -96,6 +96,15 @@ impl<'a> Cursor<'a> {
         found
     }
 
+    /// Passes the word of `kinds` that comes next, if one does, and gives its
+    /// kind.
+    pub(super) fn eat_kind<K: Copy>(&mut self, kinds: &[(&str, K)]) -> Option<K> {
+        kinds
+            .iter()
+            .find(|(word, _)| self.eat(&[word]))
+            .map(|&(_, kind)| kind)
+    }
+
     pub(super) fn eat_token(&mut self, token: &Token) -> bool {
         let found = self.peek() == Some(token);
 
@@ -122,9 +131,12 @@ impl<'a> Cursor<'a> {
         Ok(token)
     }
 
-    /// A string literal, or several written one after another.
+    /// A string literal, or several written one after another. Without one it
+    /// stays where it is.
     pub(super) fn string(&mut self) -> Read<String> {
-        let mut text = literal(self.next()?).ok_or(Unread)?.to_owned();
+        let mut text = self.peek().and_then(literal).ok_or(Unread)?.to_owned();
+
+        self.at += 1;
 
         while let Some(more) = self.peek().and_then(literal) {
             text.push_str(more);

@@ -1,6 +1,7 @@
 //! Tests of reading SQL, PostgreSQL's here and that of MySQL and SQLite in
-//! modules of their own: what each statement does to the schema, what is refused where, and what a check of a catalog makes of it. The
-//! conformance corpus compares the same with a database.
+//! modules of their own: what each statement does to the schema, what is
+//! refused where, and what a check of a catalog makes of it. The conformance
+//! corpus compares the same with a database.
 
 mod asides;
 mod cascades;
@@ -13,6 +14,7 @@ mod keys;
 mod labels;
 mod mysql;
 mod names;
+mod objects;
 mod redacted;
 mod refused;
 mod sqlite;

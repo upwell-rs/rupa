@@ -1,175 +1,246 @@
-//! Statements on what a schema doesn't hold.
+//! Statements on views, sequences, schemas and extensions.
 
-use sqlparser::tokenizer::Token;
+use crate::ObjectKind;
+use crate::fold::sql::change::{Change, NewName};
+use crate::fold::sql::cursor::{Cursor, Read, Unread, qualified};
+use crate::fold::sql::lifetime::Lifetime;
+use crate::fold::sql::named::{
+    AlterObject, DropObjects, Effect, Existing, Missing, Named, NewObject, Owner, RenameObject,
+};
+use crate::fold::sql::objects::Links;
 
-use crate::fold::names::Qualified;
-use crate::fold::sql::asides::Lifetime;
-use crate::fold::sql::change::{Called, Change, NewName, Rename};
-use crate::fold::sql::cursor::{Cursor, Read, Unread};
-use crate::fold::sql::mentions::parts;
-use crate::fold::sql::reader::{Former, Function};
-use crate::fold::types::Drops;
-
-/// When the query of a relation runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Fills {
-    /// As the relation is created.
-    Now,
-    /// Whenever the relation is read, or never.
-    Later,
-}
+/// The names a session has for a role, which don't tell which it is.
+const ROLES: [&str; 3] = ["CURRENT_ROLE", "CURRENT_USER", "SESSION_USER"];
 
 impl Cursor<'_> {
-    /// What follows `CREATE` and the kind of a relation a schema doesn't
-    /// hold. Only a materialized view runs its query.
-    pub(super) fn create_aside(mut self, lifetime: Lifetime, fills: Fills) -> Read<Change> {
-        self.eat(&["IF", "NOT", "EXISTS"]);
+    /// What follows `CREATE` and the kind of a view. Only a materialized view
+    /// runs its query.
+    pub(super) fn create_view(
+        mut self,
+        kind: ObjectKind,
+        lifetime: Lifetime,
+        replaced: Existing,
+    ) -> Read<Change> {
+        let recursive = self.before().follows(&["RECURSIVE"]);
+        let existing = replaced.or_kept(&mut self);
+        let name = self.name()?;
+        let links = self.view_links(recursive.then_some(name.name.as_str()));
+        let named = Named::new(kind, lifetime.placed(name));
+        let mut object = NewObject::new(named, existing);
 
-        Ok(Change::CreateAside {
-            name: self.created(lifetime)?,
-            called: match fills {
-                Fills::Now => self.called_after_as()?,
-                Fills::Later => Called::nothing(),
-            },
-        })
+        if kind == ObjectKind::MaterializedView {
+            object.called = self.called_after_as()?;
+        }
+
+        object.links = links;
+
+        Ok(object.into())
     }
 
-    /// The name of a relation to create, which if it is temporary is in the
-    /// schema of those.
-    pub(super) fn created(&mut self, lifetime: Lifetime) -> Read<Qualified> {
-        Ok(lifetime.placed(self.name()?))
+    /// What the query after `AS` names, up to the clause that ends a view. `own`
+    /// is the name of a recursive one.
+    fn view_links(mut self, own: Option<&str>) -> Links {
+        for end in [
+            &["WITH", "NO", "DATA"][..],
+            &["WITH", "DATA"],
+            &["WITH", "CHECK", "OPTION"],
+            &["WITH", "LOCAL", "CHECK", "OPTION"],
+            &["WITH", "CASCADED", "CHECK", "OPTION"],
+        ] {
+            if self.ends(end) {
+                self.end -= end.len();
+            }
+        }
+
+        while !self.is_done() && !self.eat(&["AS"]) {
+            if self.skip_item().is_err() {
+                break;
+            }
+        }
+
+        self.links(own)
     }
 
-    /// What follows `CREATE FUNCTION`: its name, and every other it writes,
-    /// also in a string, as `nextval` names a sequence. What a string holds of
-    /// its body, `CASCADE` doesn't follow.
-    pub(super) fn create_function(mut self) -> Read<Change> {
-        let name = self.name()?.name;
-        let mut names = Vec::new();
-        let mut copied = false;
+    /// What follows `CREATE SEQUENCE`.
+    pub(super) fn create_sequence(mut self, lifetime: Lifetime) -> Read<Change> {
+        let existing = Existing::Refuse.or_kept(&mut self);
+        let name = lifetime.placed(self.name()?);
+        let owner = self.owner()?.flatten();
+        let object = NewObject {
+            owner,
+            ..NewObject::new(Named::new(ObjectKind::Sequence, name), existing)
+        };
 
+        Ok(object.into())
+    }
+
+    /// The column after `OWNED BY`, if a clause up to the end says so: `None`
+    /// within for `NONE`.
+    fn owner(mut self) -> Read<Option<Option<Owner>>> {
         while !self.is_done() {
-            let mut body = self;
-            let mut text = self;
-            let mut word = self;
-
-            if body.eat(&["AS"]) && body.string().is_ok() {
-                self = body;
+            if !self.eat(&["OWNED", "BY"]) {
+                self.next()?;
 
                 continue;
             }
 
-            if let Ok(text) = text.string() {
-                names.extend(parts(&text).map(str::to_owned));
-                names.extend(parts(&text).map(str::to_ascii_lowercase));
-            } else if let Ok(name) = word.ident() {
-                names.push(name);
-            }
+            let mut parts = self.dotted()?;
+            let column = parts.pop().ok_or(Unread)?;
+            let Some(table) = parts.pop() else {
+                return Ok(Some(None));
+            };
 
-            copied |= self.next()? == &Token::Mod && self.is(&["TYPE"]);
+            return Ok(Some(Some(Owner {
+                table: qualified(parts.pop(), table),
+                column,
+            })));
         }
 
-        Ok(Change::CreateFunction(Function {
-            name,
-            names,
-            copied,
-        }))
+        Ok(None)
     }
 
-    /// What follows `ALTER` and the kind of something an expression can name,
-    /// such as a function. Only its name matters.
-    pub(super) fn alter_named(mut self) -> Read<Change> {
-        let name = self.name()?.name;
-
-        self.skip_parens()?;
-
-        Ok(match self.new_name()? {
-            Some(to) => Change::RenameNamed(Former::of(&name, &to)),
-            None => Change::Nothing,
-        })
-    }
-
-    /// What follows `ALTER` and the kind of a relation a schema doesn't hold.
-    /// Only its name matters.
-    pub(super) fn alter_aside(mut self) -> Read<Change> {
-        let if_exists = self.eat(&["IF", "EXISTS"]);
+    /// What follows `ALTER` and the kind of a view or sequence.
+    pub(super) fn alter_relation(mut self, kind: ObjectKind) -> Read<Change> {
+        let if_exists = self.if_exists();
 
         if self.is(&["ALL", "IN"]) {
             return Ok(Change::Nothing);
         }
 
-        let name = self.name()?;
+        let object = Named::new(kind, self.name()?);
+        let owner = if kind == ObjectKind::Sequence {
+            self.owner()?
+        } else {
+            None
+        };
 
-        Ok(match self.new_name()? {
-            Some(to) => Change::RenameAside(Rename {
-                name,
-                to,
+        match owner {
+            Some(owner) => Ok(Change::AlterObject(AlterObject {
+                object,
                 if_exists,
-            }),
-            None => Change::Nothing,
-        })
+                effect: Effect::Owned(owner),
+            })),
+            None => self.alter_object(object, if_exists),
+        }
     }
 
-    /// What follows `DROP` and the kind of something an expression can name,
-    /// such as a function. Without `CASCADE` nothing names it.
-    pub(super) fn drop_named(mut self) -> Read<Change> {
-        let mut names = Vec::new();
+    /// What follows `DROP` and the kind of something whose name is all there
+    /// is to it.
+    pub(super) fn drop_objects(self, kind: ObjectKind) -> Read<Change> {
+        let dropped = self.drop()?;
 
-        self.eat(&["IF", "EXISTS"]);
-
-        loop {
-            names.push(self.name()?.name);
-            self.skip_parens()?;
-
-            if !self.eat_token(&Token::Comma) {
-                break;
-            }
-        }
-
-        Ok(if self.cascade() == Drops::Cascade {
-            Change::DropNamed(names)
-        } else {
-            Change::Nothing
-        })
+        Ok(Change::DropObjects(DropObjects::of(dropped, |name| {
+            Named::new(kind, name)
+        })))
     }
 
     /// What follows `CREATE SCHEMA`. One with a table or another object in it
-    /// isn't read.
+    /// isn't read, nor is one with the name of whoever runs the statement.
     pub(super) fn create_schema(mut self) -> Read<Change> {
-        self.eat(&["IF", "NOT", "EXISTS"]);
-
-        if !self.is(&["AUTHORIZATION"]) {
-            self.ident()?;
-        }
+        let existing = Existing::Refuse.or_kept(&mut self);
+        let given = if self.is(&["AUTHORIZATION"]) {
+            None
+        } else {
+            Some(self.ident()?)
+        };
+        let mut role = None;
 
         if self.eat(&["AUTHORIZATION"]) {
-            self.ident()?;
+            let session = self.is_any(&ROLES);
+            let named = self.ident()?;
+
+            role = (!session).then_some(named);
         }
 
         self.finish()?;
 
-        Ok(Change::CreateSchema)
+        let name = given.or(role).ok_or(Unread)?;
+        let named = Named::new(ObjectKind::Schema, qualified(None, name));
+
+        Ok(NewObject::new(named, existing).into())
     }
 
     /// What follows `ALTER SCHEMA`.
     pub(super) fn alter_schema(mut self) -> Read<Change> {
-        let name = self.ident()?;
+        let object = Named::new(ObjectKind::Schema, qualified(None, self.ident()?));
 
         Ok(match self.new_name()? {
-            Some(NewName::Name(to)) => Change::RenameSchema { name, to },
             Some(NewName::Schema(_)) => return Err(Unread),
-            None => Change::Nothing,
+            Some(to) => Change::RenameObject(RenameObject {
+                object,
+                to,
+                if_exists: Missing::Refuse,
+            }),
+            None => Change::AlterObject(AlterObject {
+                object,
+                if_exists: Missing::Refuse,
+                effect: Effect::None,
+            }),
         })
     }
 
-    /// What follows `DROP SCHEMA`. Without `CASCADE` it is empty.
-    pub(super) fn drop_schema(self) -> Read<Change> {
-        let drop = self.drop()?;
+    /// What `CREATE` makes from `LANGUAGE` on. Without a function to handle it
+    /// that is the extension of its name.
+    pub(super) fn create_language(mut self, existing: Existing) -> Read<Change> {
+        let words = self.words();
 
-        Ok(if drop.drops == Drops::Cascade {
-            Change::DropSchemas(drop.names.into_iter().map(|name| name.name).collect())
+        self.expect(&["LANGUAGE"])?;
+
+        let named = Named::new(ObjectKind::Extension, qualified(None, self.ident()?));
+
+        Ok(if self.is_done() {
+            NewObject::new(named, existing).into()
         } else {
-            Change::Nothing
+            Change::CreateResting(words)
         })
+    }
+
+    /// What follows `CREATE EXTENSION`. `CASCADE` makes others too, which it
+    /// doesn't name.
+    pub(super) fn create_extension(mut self) -> Read<Change> {
+        let existing = Existing::Refuse.or_kept(&mut self);
+        let named = Named::new(ObjectKind::Extension, qualified(None, self.ident()?));
+        let mut object = NewObject::new(named, existing);
+
+        while !self.is_done() {
+            if self.eat(&["SCHEMA"]) {
+                object.links.home = Some(self.ident()?);
+            } else {
+                self.next()?;
+            }
+        }
+
+        Ok(object.into())
+    }
+
+    /// What follows `ALTER EXTENSION`. What it takes in or gives up isn't
+    /// read.
+    pub(super) fn alter_extension(mut self) -> Read<Change> {
+        let object = Named::new(ObjectKind::Extension, qualified(None, self.ident()?));
+        let home = if self.eat(&["SET", "SCHEMA"]) {
+            Some(self.ident()?)
+        } else {
+            None
+        };
+
+        if self.is_any(&["ADD", "DROP"]) {
+            return Err(Unread);
+        }
+
+        Ok(Change::AlterObject(AlterObject {
+            object,
+            if_exists: Missing::Refuse,
+            effect: Effect::Extended(home),
+        }))
+    }
+
+    /// What follows `DROP EXTENSION`. With `CASCADE` whatever uses something
+    /// of it goes along, which isn't known.
+    pub(super) fn drop_extension(self) -> Read<Change> {
+        if self.ends(&["CASCADE"]) {
+            return Err(Unread);
+        }
+
+        self.drop_objects(ObjectKind::Extension)
     }
 }

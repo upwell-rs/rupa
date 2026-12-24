@@ -1,8 +1,11 @@
 //! `ALTER TABLE` as MySQL runs it, which changes the whole table at once.
 
+use crate::ObjectKind;
 use crate::fold::names::Name;
 use crate::fold::parts::TableState;
 use crate::fold::sql::change::NewName;
+use crate::fold::sql::named::Missing;
+use crate::fold::sql::objects::Kind;
 use crate::fold::sql::whole::TableChange;
 use crate::fold::{Context, FoldErrorKind};
 
@@ -19,7 +22,13 @@ impl<M: Clone> Context<M> {
 
         if self.is_aside(written) {
             return match &change.to {
-                Some(to) => self.rename_known_aside(written, &NewName::Name(to.name.clone())),
+                Some(to) => self.rename_relation(
+                    by,
+                    written,
+                    Kind::Object(ObjectKind::View),
+                    &NewName::Name(to.name.clone()),
+                    Missing::Refuse,
+                ),
                 None => Ok(()),
             };
         }

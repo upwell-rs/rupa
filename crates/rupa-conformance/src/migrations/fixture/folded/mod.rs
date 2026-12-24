@@ -7,7 +7,7 @@ use rupa::migrate::{Metadata, MigrationInfo, Plan, PlannedMigration};
 const NEXT: &str = "\n-- next\n";
 
 /// The files for PostgreSQL: a name, and the SQL.
-const POSTGRES: [(&str, &str); 7] = [
+const POSTGRES: [(&str, &str); 8] = [
     ("tables", include_str!("postgres/tables.sql")),
     ("alter", include_str!("postgres/alter.sql")),
     ("types", include_str!("postgres/types.sql")),
@@ -15,26 +15,29 @@ const POSTGRES: [(&str, &str); 7] = [
     ("relations", include_str!("postgres/relations.sql")),
     ("labels", include_str!("postgres/labels.sql")),
     ("expressions", include_str!("postgres/expressions.sql")),
+    ("objects", include_str!("postgres/objects.sql")),
 ];
 
 /// The files for MySQL, as those for PostgreSQL.
-const MYSQL: [(&str, &str); 6] = [
+const MYSQL: [(&str, &str); 7] = [
     ("tables", include_str!("mysql/tables.sql")),
     ("alter", include_str!("mysql/alter.sql")),
     ("keys", include_str!("mysql/keys.sql")),
     ("programs", include_str!("mysql/programs.sql")),
     ("tools", include_str!("mysql/tools.sql")),
     ("mixed", include_str!("mysql/mixed.sql")),
+    ("objects", include_str!("mysql/objects.sql")),
 ];
 
 /// The files for SQLite, as those for PostgreSQL.
-const SQLITE: [(&str, &str); 6] = [
+const SQLITE: [(&str, &str); 7] = [
     ("tables", include_str!("sqlite/tables.sql")),
     ("keys", include_str!("sqlite/keys.sql")),
     ("alter", include_str!("sqlite/alter.sql")),
     ("rebuild", include_str!("sqlite/rebuild.sql")),
     ("tools", include_str!("sqlite/tools.sql")),
     ("programs", include_str!("sqlite/programs.sql")),
+    ("objects", include_str!("sqlite/objects.sql")),
 ];
 
 /// The files for PostgreSQL that older servers can't run: the first

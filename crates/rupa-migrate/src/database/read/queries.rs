@@ -21,6 +21,7 @@ pub(crate) struct Queries {
     pub(crate) columns: &'static [&'static str],
     pub(crate) keys: &'static [&'static str],
     pub(crate) indexes: &'static [&'static str],
+    pub(crate) objects: &'static [&'static str],
 }
 
 /// The queries for the engine that speaks `dialect`.

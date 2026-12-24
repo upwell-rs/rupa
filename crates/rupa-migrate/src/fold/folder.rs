@@ -15,7 +15,9 @@ use crate::{DatabaseSchema, Engine, Plan};
 ///
 /// With the `schema` feature the SQL of scripts and steps is read too. A
 /// statement whose changes rupa can't read is refused, and so is every SQL or
-/// native step without the feature.
+/// native step without the feature. Views, functions, triggers and whatever
+/// else only SQL makes are kept by name, in
+/// [`objects`](crate::DatabaseSchema::objects).
 ///
 /// PostgreSQL's `public.users` and SQLite's `main.users` are `users`: the
 /// schema is folded as a connection with the default search path sees it. Any

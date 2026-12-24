@@ -4,7 +4,7 @@
 use std::error::Error as StdError;
 use std::iter;
 
-use super::refusal;
+use super::{assert_hides, refusal};
 use crate::{FoldError, FoldErrorKind};
 
 const SECRET: &str = "hunter2";
@@ -199,4 +199,165 @@ fn a_statement_after_well_formed_literals_is_shown() {
             .contains("(`ALTER TABLE gone ADD \"k\" text`)"),
         "{refused}"
     );
+}
+
+/// Checks that the last statement of each of `cases`, which is refused, is
+/// shown as the text beside it, without the secret.
+fn assert_shown(cases: &[(&str, &str)]) {
+    for (script, expected) in cases {
+        assert_hides(&refusal(&[script]), script, SECRET, expected);
+    }
+}
+
+#[test]
+fn a_setting_of_a_routine_is_masked() {
+    const MADE: &str = "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'";
+
+    for (sql, expected) in [
+        (
+            "DROP FUNCTION f(); ALTER FUNCTION f() SET app.token = hunter2",
+            "ALTER FUNCTION f***",
+        ),
+        (
+            "DROP FUNCTION f(); ALTER ROUTINE public.f() SET app.token TO hunter2",
+            "ALTER ROUTINE public.f***",
+        ),
+        (
+            "CREATE FUNCTION f() RETURNS int SET app.token = hunter2 LANGUAGE sql AS 'SELECT 1'",
+            "CREATE FUNCTION f***",
+        ),
+        (
+            "CREATE PROCEDURE \"f\"() SET app.token TO hunter2 LANGUAGE sql AS 'SELECT 1'",
+            "CREATE PROCEDURE \"f\"***",
+        ),
+    ] {
+        let script = format!("{MADE}; {sql}");
+
+        assert_hides(&refusal(&[&script]), &script, SECRET, expected);
+    }
+}
+
+#[test]
+fn what_a_trigger_or_an_aggregate_is_given_is_masked() {
+    assert_shown(&[
+        (
+            "CREATE TABLE t (a int); DROP TABLE t;
+             CREATE TRIGGER x AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION notify(hunter2)",
+            "CREATE TRIGGER x ***",
+        ),
+        (
+            "CREATE TABLE t (a int); DROP TABLE t; CREATE OR REPLACE CONSTRAINT TRIGGER x \
+             AFTER INSERT ON t FOR EACH ROW EXECUTE PROCEDURE notify(1, hunter2)",
+            "CREATE OR REPLACE CONSTRAINT TRIGGER x ***",
+        ),
+        (
+            "CREATE AGGREGATE a(int) (SFUNC = f, STYPE = text);
+             CREATE AGGREGATE a(int) (SFUNC = f, STYPE = text, INITCOND = hunter2)",
+            "CREATE AGGREGATE a***",
+        ),
+    ]);
+}
+
+#[test]
+fn a_statement_that_takes_bare_values_shows_only_its_keywords() {
+    assert_shown(&[
+        ("FROBNICATE hunter2", "***"),
+        ("DO LANGUAGE hunter2 'x'", "DO LANGUAGE ***"),
+        ("SET search_path = hunter2", "SET ***"),
+        ("ALTER ROLE app SET search_path = hunter2", "ALTER ROLE ***"),
+        (
+            "ALTER DATABASE app SET search_path TO hunter2",
+            "ALTER DATABASE ***",
+        ),
+        (
+            "ALTER SYSTEM SET search_path = hunter2",
+            "ALTER SYSTEM SET ***",
+        ),
+        (
+            "CREATE SUBSCRIPTION search_path CONNECTION 'x' PUBLICATION p WITH (slot_name = hunter2)",
+            "CREATE SUBSCRIPTION ***",
+        ),
+        (
+            "CREATE USER MAPPING FOR search_path SERVER s OPTIONS (password hunter2)",
+            "CREATE USER MAPPING ***",
+        ),
+        (
+            "CREATE SERVER search_path FOREIGN DATA WRAPPER w OPTIONS (password hunter2)",
+            "CREATE SERVER ***",
+        ),
+        (
+            "CREATE TEXT SEARCH DICTIONARY search_path (TEMPLATE = simple, STOPWORDS = hunter2)",
+            "CREATE TEXT ***",
+        ),
+        (
+            "CREATE COLLATION search_path (PROVIDER = icu, RULES = hunter2)",
+            "CREATE COLLATION ***",
+        ),
+        (
+            "CREATE EXTENSION e; DROP EXTENSION e; ALTER EXTENSION e UPDATE TO hunter2",
+            "ALTER EXTENSION e ***",
+        ),
+        (
+            "COPY search_path FROM STDIN WITH (NULL hunter2)",
+            "COPY ***",
+        ),
+    ]);
+}
+
+#[test]
+fn a_list_of_options_is_masked() {
+    assert_shown(&[
+        (
+            "ALTER TABLE gone SET (own.token = hunter2)",
+            "ALTER TABLE gone SET ***",
+        ),
+        (
+            "CREATE TABLE t (a int); CREATE TABLE t (a int) WITH (own.token = hunter2)",
+            "CREATE TABLE t (a int) WITH ***",
+        ),
+        (
+            "CREATE INDEX i ON gone USING own (a) WITH (token = hunter2)",
+            "CREATE INDEX i ON gone USING own (a) WITH ***",
+        ),
+        (
+            "CREATE FOREIGN TABLE t (a int) SERVER s OPTIONS (password hunter2)",
+            "CREATE FOREIGN ***",
+        ),
+        (
+            "ALTER TABLE gone ADD c int OPTIONS (token hunter2)",
+            "ALTER TABLE gone ADD c int OPTIONS ***",
+        ),
+        (
+            "CREATE TYPE search_path (INPUT = f, DEFAULT = hunter2)",
+            "CREATE TYPE search_path (INPUT ***",
+        ),
+        (
+            "CREATE SCHEMA s CREATE TRIGGER x AFTER INSERT ON t FOR EACH ROW \
+             EXECUTE FUNCTION f(hunter2)",
+            "CREATE SCHEMA s ***",
+        ),
+    ]);
+}
+
+#[test]
+fn a_statement_without_values_is_shown_whole() {
+    const MADE: &str = "CREATE VIEW v AS SELECT 1 AS a; DROP VIEW v; CREATE SCHEMA s;
+        DROP SCHEMA s; CREATE FUNCTION f(int) RETURNS int LANGUAGE sql AS 'SELECT 1';
+        DROP FUNCTION f(int); CREATE TYPE mood AS ENUM ('a'); DROP TYPE mood;
+        CREATE SEQUENCE q; DROP SEQUENCE q";
+
+    for sql in [
+        "ALTER VIEW v RENAME TO w",
+        "DROP MATERIALIZED VIEW v",
+        "CREATE VIEW s.v AS WITH x AS (SELECT 1) SELECT * FROM x",
+        "ALTER SCHEMA s RENAME TO r",
+        "DROP FUNCTION f(int)",
+        "ALTER TYPE mood ADD ATTRIBUTE a numeric(3, 1)",
+        "ALTER SEQUENCE q OWNED BY NONE",
+        "DROP TRIGGER x ON v",
+    ] {
+        let script = format!("{MADE}; {sql}");
+
+        assert_hides(&refusal(&[&script]), &script, SECRET, sql);
+    }
 }

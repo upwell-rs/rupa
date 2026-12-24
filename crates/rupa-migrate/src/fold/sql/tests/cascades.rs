@@ -162,6 +162,7 @@ fn a_function_that_isnt_called_or_stays_is_no_obstacle() {
              CHECK (length(kind) > 0));
          CREATE VIEW v AS SELECT a FROM r;
          DROP TABLE r CASCADE;
+         CREATE VIEW v AS SELECT 1 AS a;
          DROP VIEW v CASCADE;
          CREATE TYPE other AS (a int);
          DROP TYPE other CASCADE;

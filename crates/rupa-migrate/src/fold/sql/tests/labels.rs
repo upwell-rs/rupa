@@ -1,7 +1,7 @@
 //! What an unnamed index is called after its expressions, and which of them
 //! are columns.
 
-use super::{fold, folded, table};
+use super::{assert_unreadable, fold, folded, table};
 use crate::DatabaseIndexPart;
 
 const TABLE: &str = "CREATE TYPE pair AS (zip text);
@@ -110,4 +110,25 @@ fn a_column_in_parentheses_is_a_column() {
         table(&schema, "t").indexes[0].parts,
         [DatabaseIndexPart::Expression("current_user".to_owned())]
     );
+}
+
+#[test]
+fn an_expression_nested_too_deep_to_look_into_needs_a_name_of_its_own() {
+    let parentheses = |depth| format!("{}a{}", "(".repeat(depth), ")".repeat(depth));
+    let cases = |depth| {
+        (0..depth).fold("a".to_owned(), |inner, _| {
+            format!("CASE WHEN c > 1 THEN b ELSE {inner} END")
+        })
+    };
+    let nestings: [&dyn Fn(usize) -> String; 2] = [&parentheses, &cases];
+
+    for nested in nestings {
+        let script =
+            |name: &str, depth| format!("{TABLE} CREATE INDEX {name} ON t (({}));", nested(depth));
+        let schema = folded(&script("", 64));
+
+        assert_eq!(table(&schema, "t").indexes[0].name, "t_a_idx");
+        assert_unreadable(&[&script("", 65)]);
+        folded(&script("named", 65));
+    }
 }

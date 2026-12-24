@@ -1,12 +1,14 @@
 //! Which statement comes, by its leading keywords.
 
 use super::alter::{self, alter_table};
-use super::programs::{self, alter_program, create_program};
+use super::programs::{alter_program, create_program, drop_program};
 use super::tables::create_table;
 use super::tokens::{name, names};
-use crate::fold::sql::asides::Lifetime;
 use crate::fold::sql::change::{Change, Drop};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::lifetime::Lifetime;
+use crate::fold::sql::named::{DropObjects, Named};
+use crate::fold::sql::objects::Kind;
 use crate::fold::sql::statement::Statement;
 use crate::fold::types::Drops;
 use sqlparser::tokenizer::Token;
@@ -77,32 +79,28 @@ fn drop_kind(mut cursor: Cursor<'_>) -> Read<Change> {
     if cursor.eat(&["TEMPORARY"]) {
         cursor.expect(&["TABLE"])?;
 
-        return Ok(Change::DropAsides(dropped(cursor, Lifetime::Temporary)?));
+        let dropped = dropped(cursor)?;
+
+        return Ok(Change::DropObjects(DropObjects::of(dropped, |name| {
+            Named::of(Kind::Table, Lifetime::Temporary.placed(name))
+        })));
     }
 
     if cursor.eat_any(&["TABLE", "TABLES"]) {
-        return Ok(Change::DropTables(dropped(cursor, Lifetime::Permanent)?));
-    }
-
-    if cursor.eat(&["VIEW"]) {
-        return Ok(Change::DropAsides(dropped(cursor, Lifetime::Permanent)?));
+        return Ok(Change::DropTables(dropped(cursor)?));
     }
 
     if cursor.eat(&["INDEX"]) {
         return alter::drop_index(cursor);
     }
 
-    programs::other(cursor)
+    drop_program(cursor)
 }
 
-/// `[IF EXISTS] name, .. [CASCADE | RESTRICT]`, which end in the same, with
-/// each name where what lives as long as `lifetime` is.
-fn dropped(mut cursor: Cursor<'_>, lifetime: Lifetime) -> Read<Drop> {
+/// `[IF EXISTS] name, .. [CASCADE | RESTRICT]`, which end in the same.
+fn dropped(mut cursor: Cursor<'_>) -> Read<Drop> {
     let if_exists = cursor.eat(&["IF", "EXISTS"]);
-    let names = names(&mut cursor)?
-        .into_iter()
-        .map(|name| lifetime.placed(name))
-        .collect();
+    let names = names(&mut cursor)?;
 
     cursor.eat_any(&["CASCADE", "RESTRICT"]);
     cursor.finish()?;

@@ -6,6 +6,8 @@ use crate::fold::index::expressions;
 use crate::fold::index::{IndexState, Source};
 use crate::fold::names::{self, Name, Space};
 use crate::fold::sql::change::{Drop, NewIndex, NewName, Rename};
+use crate::fold::sql::named::Missing;
+use crate::fold::sql::objects::Kind;
 use crate::fold::state::Scope;
 use crate::fold::types::Drops;
 use crate::fold::{Context, FoldErrorKind, Mode, sqlite};
@@ -22,6 +24,7 @@ impl<M: Clone> Context<M> {
 
             if !taken {
                 self.index_aside(
+                    by,
                     new.table.table(),
                     new.name.as_deref(),
                     &labels(&new.parts, &new.included),
@@ -212,7 +215,10 @@ impl<M: Clone> Context<M> {
         };
 
         if self.is_aside(renamed.name.table()) {
-            return self.sql_rename_aside(renamed);
+            let name = renamed.name.table();
+            let if_exists = Missing::of(renamed.if_exists);
+
+            return self.rename_relation(by, name, Kind::Index, &renamed.to, if_exists);
         }
 
         if !self.is_index(name) && renamed.if_exists {
@@ -222,9 +228,12 @@ impl<M: Clone> Context<M> {
             return Ok(());
         }
 
-        match &renamed.to {
+        let skips = self.may_skip(Missing::of(renamed.if_exists), name);
+        let taken = match &renamed.to {
             NewName::Name(to) => self.rename_index(by, name, to),
             NewName::Schema(_) => self.unreadable(),
-        }
+        };
+
+        if skips { Ok(()) } else { taken }
     }
 }

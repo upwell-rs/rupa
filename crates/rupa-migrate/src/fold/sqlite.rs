@@ -1,4 +1,5 @@
-//! What SQLite takes for a name in an expression, and the text it makes of one once a column or a table is renamed.
+//! What SQLite takes for a name in an expression, and the text it makes of one
+//! once a column or a table is renamed.
 
 use rupa_core::DialectId;
 use rupa_sql::script::{Grammar, Token, TokenKind};

@@ -4,12 +4,13 @@
 use sqlparser::tokenizer::Token;
 
 use super::built_in::built_in;
-use crate::fold::sql::asides::{Lifetime, TEMPORARY};
 use crate::fold::sql::change::{Called, Change};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::lifetime::TEMPORARY;
+use crate::fold::sql::named::NewObject;
 
 /// The schema of PostgreSQL's own functions.
-const CATALOG: &str = "pg_catalog";
+pub(in crate::fold::sql) const CATALOG: &str = "pg_catalog";
 
 /// The keywords parentheses follow without a call.
 const KEYWORDS: [&str; 35] = [
@@ -50,16 +51,44 @@ const KEYWORDS: [&str; 35] = [
     "TO",
 ];
 
+/// PostgreSQL's own functions that can be called without arguments and aren't
+/// listed as ones that change no schema, but for those that start with
+/// [`OWN`].
+const BARE: [&str; 9] = [
+    "binary_upgrade_create_conflict_detection_slot",
+    "current_query",
+    "getdatabaseencoding",
+    "getpgusername",
+    "icu_unicode_version",
+    "plpgsql_call_handler",
+    "txid_current_if_assigned",
+    "txid_current_snapshot",
+    "unicode_version",
+];
+
+/// How many of PostgreSQL's own functions start.
+pub(in crate::fold::sql) const OWN: &str = "pg_";
+
 /// How a change of rows starts.
 const DATA: [&str; 4] = ["INSERT", "UPDATE", "DELETE", "MERGE"];
 
 /// Whether `name`, which parentheses follow, is a keyword or a function that
 /// changes no schema.
 pub(in crate::fold::sql) fn is_known_call(name: &str) -> bool {
-    built_in(name).is_some() || KEYWORDS.iter().any(|own| own.eq_ignore_ascii_case(name))
+    built_in(name).is_some() || is_syntax(name)
 }
 
-impl Cursor<'_> {
+/// Whether `name()` may call a function of PostgreSQL.
+pub(in crate::fold::sql) fn is_bare_call(name: &str) -> bool {
+    is_known_call(name) || BARE.contains(&name) || name.starts_with(OWN)
+}
+
+/// Whether `name` is a keyword that parentheses follow without a call.
+pub(in crate::fold::sql) fn is_syntax(name: &str) -> bool {
+    KEYWORDS.iter().any(|own| own.eq_ignore_ascii_case(name))
+}
+
+impl<'a> Cursor<'a> {
     /// A query or a change of rows from its first keyword on. It changes no
     /// schema unless it makes a table or calls a function that may.
     pub(super) fn query(mut self) -> Read<Change> {
@@ -89,6 +118,41 @@ impl Cursor<'_> {
     /// Whether a query or a change of rows comes next.
     pub(super) fn starts_query(&self) -> bool {
         self.is_any(&["SELECT", "WITH", "VALUES", "TABLE"]) || self.is_any(&DATA)
+    }
+
+    /// Whether what is here is a query, or starts with one in parentheses of its
+    /// own that aren't those of a joined relation.
+    pub(super) fn holds_query(mut self) -> bool {
+        let mut open = 0_usize;
+
+        while self.eat_token(&Token::LParen) {
+            open += 1;
+        }
+
+        if !self.starts_query() {
+            return false;
+        }
+
+        let mut depth = open;
+
+        while open > 0 {
+            match self.next() {
+                Ok(Token::LParen) => depth += 1,
+                Ok(Token::RParen) => depth -= 1,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+
+            if depth < open {
+                open = depth;
+
+                if !matches!(self.peek(), None | Some(Token::RParen)) && !self.ends_part() {
+                    return false;
+                }
+            }
+        }
+
+        true
     }
 
     /// What follows `EXPLAIN`, which with `ANALYZE` runs the statement.
@@ -171,7 +235,7 @@ impl Cursor<'_> {
     }
 
     /// The token `count` tokens before this one.
-    fn back(&self, count: usize) -> Option<&Token> {
+    pub(super) fn back(&self, count: usize) -> Option<&'a Token> {
         let at = self.at.checked_sub(count)?;
 
         Some(&self.statement.tokens[at].token)
@@ -217,21 +281,20 @@ impl Cursor<'_> {
     /// function, and not a keyword, a type, or a relation with its columns.
     fn is_call(&self) -> bool {
         let first = self.named();
-        let before = first.at.checked_sub(1).map(|at| Self { at, ..*self });
-        let follows = |words: &[&str]| before.is_some_and(|own| own.is_any(words));
-        let in_with = follows(&["WITH", "RECURSIVE"]) || first.back(1) == Some(&Token::Comma);
+        let in_with = first.follows(&["WITH", "RECURSIVE"]) || first.back(1) == Some(&Token::Comma);
 
         matches!(self.peek(), Some(Token::Word(_)))
             && first.back(1) != Some(&Token::DoubleColon)
-            && !follows(&["AS", "INTO", "ORDINALITY"])
+            && !first.follows(&["AS", "INTO", "ORDINALITY"])
             && !(in_with && self.is_common_table())
             && !(first.at == self.at && self.is_any(&KEYWORDS))
             && !first.is_alias()
     }
 
     /// Whether what is here is the alias of the function or query whose
-    /// parentheses end before it. After those of `DISTINCT ON` comes a value.
-    fn is_alias(&self) -> bool {
+    /// parentheses end before it. After those of `DISTINCT ON` and `OPERATOR`
+    /// comes a value.
+    pub(super) fn is_alias(&self) -> bool {
         let mut depth = 0_usize;
 
         if self.back(1) != Some(&Token::RParen) {
@@ -247,9 +310,10 @@ impl Cursor<'_> {
 
             depth == 0
         });
-        let before = open.and_then(|at| at.checked_sub(1));
 
-        !before.is_some_and(|at| Self { at, ..*self }.is(&["ON"]))
+        !open
+            .map(|at| Self { at, ..*self })
+            .is_some_and(|open| open.is_distinct_on() || open.follows(&["OPERATOR"]))
     }
 
     /// The function of PostgreSQL's own that the name here is, if it is one
@@ -265,7 +329,7 @@ impl Cursor<'_> {
     }
 
     /// Whether `name (columns) AS (query)` comes next.
-    fn is_common_table(mut self) -> bool {
+    pub(super) fn is_common_table(mut self) -> bool {
         self.at += 1;
 
         let passed = self.skip_parens().is_ok() && self.eat(&["AS"]);
@@ -273,7 +337,7 @@ impl Cursor<'_> {
         self.eat(&["NOT"]);
         self.eat(&["MATERIALIZED"]);
 
-        passed && self.parens().is_ok_and(|query| query.starts_query())
+        passed && self.parens().is_ok_and(Self::holds_query)
     }
 
     /// What follows `INTO`, which makes a table.
@@ -284,10 +348,11 @@ impl Cursor<'_> {
 
         self.eat(&["TABLE"]);
 
-        Ok(Change::CreateAside {
-            name: self.created(Lifetime::Temporary)?,
+        Ok(NewObject {
             called,
-        })
+            ..NewObject::temporary(self.name()?)
+        }
+        .into())
     }
 }
 

@@ -59,8 +59,8 @@ pub use coverage::{Coverage, CoverageMember, CoverageSource};
 pub use database::read::ReadError;
 pub use database::{
     DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
-    DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind,
-    DatabaseUnique, Supplied,
+    DatabaseObject, DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType,
+    DatabaseTypeKind, DatabaseUnique, ObjectKind, Supplied,
 };
 pub use enums::{EnumChange, EnumColumn, EnumColumnError, EnumColumnKind, LabelRename};
 pub use error::{Error, HistoryEntry, Provenance};

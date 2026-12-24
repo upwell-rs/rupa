@@ -13,6 +13,23 @@ fn a_name_that_isnt_a_columns_is_mentioned() {
         ("\"touch\"()", true),
         ("nextval('touch')", true),
         ("nextval('app.\"touch\"'::regclass)", true),
+        ("CAST('touch' AS regclass)", true),
+        ("regclass 'touch'", true),
+        ("of_relation(1, 'app.touch')", true),
+        ("pg_relation_size('touch')", true),
+        ("nextval(('touch')::regclass)", true),
+        ("nextval($$touch$$)", true),
+        ("coalesce('touch', 1::regclass)", true),
+        ("'touch'::region", false),
+        ("nextval('touch'::text)", false),
+        ("'touch'", false),
+        ("'touch'::text", false),
+        ("upper('touch')", false),
+        ("lower(a) = 'touch'", false),
+        ("a IN ('touch', 'b')", false),
+        ("a = ANY (ARRAY['touch'])", false),
+        ("coalesce(of_relation(1), 'touch')", false),
+        ("(a = 'touch' AND (b = 'touch'))", false),
         ("touch", false),
         ("t.touch > 1", false),
         ("touched()", false),
@@ -22,23 +39,16 @@ fn a_name_that_isnt_a_columns_is_mentioned() {
     ];
 
     for (text, expected) in cases {
-        assert_eq!(mentions(text, "touch", Strings::All), expected, "{text}");
+        assert_eq!(mentions(text, "touch"), expected, "{text}");
     }
 }
 
 #[test]
-fn a_relation_is_only_named_by_a_string_of_that_type() {
-    for (text, expected) in [
-        ("NULL::touch", true),
-        ("'app.touch'::regclass", true),
-        ("'touch'", false),
-        ("'touch'::text", false),
-        ("nextval('touch')", false),
-    ] {
-        let named = mentions(text, "touch", Strings::Relations);
-
-        assert_eq!(named, expected, "{text}");
-    }
+fn a_string_holds_only_the_parts_of_its_name() {
+    assert_eq!(
+        strings("nextval('app.\"S\"') + nextval(E's') + nextval($x$s$x$) + upper('b')"),
+        ["app", "S", "s", "s"]
+    );
 }
 
 #[test]

@@ -4,8 +4,10 @@
 use crate::fold::generated::borrowed;
 use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{ColumnState, KeyKind, Value};
-use crate::fold::sql::change::{Drop, NOT_NULL};
-use crate::fold::sql::mentions::{Strings, mentions};
+use crate::fold::sql::change::{NOT_NULL, TableEdit};
+use crate::fold::sql::mentions::mentions;
+use crate::fold::sql::named::Missing;
+use crate::fold::sql::objects::Target;
 use crate::fold::state::Scope;
 use crate::fold::tables::references;
 use crate::fold::types::Drops;
@@ -36,8 +38,8 @@ impl<M: Clone> Context<M> {
 
     /// Whether an expression names one of `names`, which aren't columns, by
     /// the name it has or had.
-    fn is_named(&self, names: &[String]) -> bool {
-        let names = self.with_former(names);
+    pub(super) fn is_named(&self, names: &[&str]) -> bool {
+        let names = self.with_former(names.iter().copied());
         let mut own = self
             .every_column()
             .filter(|column| column.value == Value::Sequence)
@@ -46,101 +48,7 @@ impl<M: Clone> Context<M> {
         own.any(|own| names.contains(&own.as_str()))
             || self
                 .expressions()
-                .any(|text| names.iter().any(|name| mentions(text, name, Strings::All)))
-    }
-
-    /// Functions or sequences `names` go with `CASCADE`, and with them
-    /// whatever names them, which when checking may be anything.
-    pub(super) fn sql_drop_named(&mut self, names: &[String]) -> Result<(), FoldErrorKind<M>> {
-        if self.mode == Mode::Check {
-            self.uncertain();
-
-            return Ok(());
-        }
-
-        self.reached(names)
-    }
-
-    /// What `names` were is gone with `CASCADE`. What still names one of them,
-    /// or calls a function that does, went along or lost its value, and it
-    /// can't be told which.
-    pub(super) fn reached(&mut self, names: &[String]) -> Result<(), FoldErrorKind<M>> {
-        let along = self.functions_of(names);
-
-        if self.is_named(names) || self.is_named(&along) || self.calls_unknown() {
-            self.unreadable()
-        } else {
-            Ok(())
-        }
-    }
-
-    /// Drops views, with `CASCADE` before what uses them.
-    pub(super) fn sql_drop_asides(&mut self, dropped: &Drop) -> Result<(), FoldErrorKind<M>> {
-        if dropped.drops == Drops::Cascade {
-            let gone: Vec<_> = dropped
-                .names
-                .iter()
-                .filter(|own| !self.is_missing(own.table()))
-                .map(|own| own.name.clone())
-                .collect();
-
-            self.reached_from(&gone, Vec::new())?;
-        }
-
-        self.drop_asides(dropped);
-
-        Ok(())
-    }
-
-    /// The schemas `schemas` go with all they hold, or the one is renamed to
-    /// `to`.
-    pub(super) fn sql_schemas(
-        &mut self,
-        schemas: &[String],
-        to: Option<&str>,
-    ) -> Result<(), FoldErrorKind<M>> {
-        let hit = |own: Option<&str>| {
-            schemas
-                .iter()
-                .any(|name| self.canonical_schema(name) == own)
-        };
-        let used = self
-            .every_column()
-            .filter_map(|column| column.uses.as_ref())
-            .any(|used| hit(used.ty.schema.as_deref()));
-        let along = match to {
-            Some(_) => Vec::new(),
-            None => self.functions_of(schemas),
-        };
-        let known = !self.tables.is_empty() || !self.types.is_empty();
-        let holding = self.tables.iter().any(|table| hit(table.schema.as_deref()))
-            || self.types.iter().any(|ty| hit(ty.ty.schema.as_deref()))
-            || used
-            || (known && hit(None))
-            || self.is_named(schemas)
-            || self.is_named(&along);
-
-        if holding || self.mode == Mode::Check {
-            self.unreadable()?;
-        }
-
-        for name in schemas {
-            self.reader
-                .asides
-                .end_schema(self.canonical_schema(name), to);
-        }
-
-        Ok(())
-    }
-
-    /// `schema` as the schema built so far has it.
-    fn canonical_schema<'n>(&self, schema: &'n str) -> Option<&'n str> {
-        self.canonical(Name {
-            space: Space::Table,
-            schema: Some(schema),
-            name: "",
-        })
-        .schema
+                .any(|text| names.iter().any(|name| mentions(text, name)))
     }
 
     /// Drops the column `name` with all that `CASCADE` takes along.
@@ -189,7 +97,7 @@ impl<M: Clone> Context<M> {
             });
         }
 
-        let mut sequences = self
+        let sequences = self
             .find_column(at, name)
             .filter(|_| drops == Drops::Cascade)
             .map(|column| self.tables[at].columns[column].sequences.clone())
@@ -212,11 +120,53 @@ impl<M: Clone> Context<M> {
         }
 
         if drops == Drops::Cascade {
-            sequences.extend(self.functions_of(&[name.to_owned()]));
-            self.reached(&sequences)?;
+            let column = Target::Column {
+                table: table.into(),
+                column: name.to_owned(),
+            };
+            let targets = sequences
+                .into_iter()
+                .map(|name| sequence_beside(table, name))
+                .chain([column]);
+
+            self.take_along(by, targets.collect())?;
         }
 
         Ok(())
+    }
+
+    /// What `edit` does beside `table`, which no step made.
+    pub(super) fn unknown_edited(
+        &mut self,
+        by: &M,
+        table: Name<'_>,
+        edit: &TableEdit,
+    ) -> Result<(), FoldErrorKind<M>> {
+        let target = match edit {
+            TableEdit::Rename(to) => {
+                self.may_be_made(self.renamed(table, to));
+
+                return Ok(());
+            }
+            TableEdit::DropColumn {
+                name,
+                drops: Drops::Cascade,
+                ..
+            } => Target::Column {
+                table: table.into(),
+                column: name.clone(),
+            },
+            TableEdit::DropConstraint {
+                drops: Drops::Cascade,
+                ..
+            } => Target::Key(table.into()),
+            _ => return Ok(()),
+        };
+
+        match self.mode {
+            Mode::Check => self.take_along(by, vec![target]),
+            Mode::Fold => Ok(()),
+        }
     }
 
     /// What keeps SQLite from dropping `column` of the table `at` when a schema
@@ -317,7 +267,7 @@ impl<M: Clone> Context<M> {
         at: usize,
         table: Name<'_>,
         name: &str,
-        if_exists: bool,
+        if_exists: Missing,
         drops: Drops,
     ) -> Result<(), FoldErrorKind<M>> {
         let known = self.has_constraint(at, name);
@@ -326,10 +276,14 @@ impl<M: Clone> Context<M> {
             return self.unreadable();
         }
 
-        if !known && if_exists {
+        if !known && if_exists == Missing::Pass {
             return Ok(());
         }
 
+        let foreign = self.tables[at]
+            .foreign_keys
+            .iter()
+            .any(|own| own.key.name.as_deref() == Some(name));
         let (kind, columns) = self.tables[at]
             .constraints
             .iter()
@@ -340,6 +294,10 @@ impl<M: Clone> Context<M> {
 
         if drops == Drops::Cascade && matches!(kind, Some(KeyKind::Primary | KeyKind::Unique)) {
             self.release(at, &columns)?;
+        }
+
+        if drops == Drops::Cascade && !foreign && matches!(kind, None | Some(KeyKind::Primary)) {
+            self.take_along(by, vec![Target::Key(table.into())])?;
         }
 
         self.drop_constraint(by, table, name, KeyKind::Check)?;
@@ -354,6 +312,14 @@ impl<M: Clone> Context<M> {
 
         Ok(())
     }
+}
+
+/// The sequence `name` of a column of `table`, which is in the same schema.
+pub(super) fn sequence_beside(table: Name<'_>, name: String) -> Target {
+    Target::Sequence(Qualified {
+        schema: table.schema.map(str::to_owned),
+        name,
+    })
 }
 
 /// `names` in an order of their own, to compare two lists regardless of

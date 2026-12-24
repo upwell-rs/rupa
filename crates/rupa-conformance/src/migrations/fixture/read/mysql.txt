@@ -27,3 +27,8 @@ table visits
   primary []
   foreign Some("visits_person") ["visitor_org", "visitor"] -> people ["org", "id"] delete Cascade update Restrict
   index visits_person [Column("visitor_org"), Column("visitor")]
+function `doubled`
+procedure `doubled`
+view `people_names`
+trigger `touched` on table `people`
+event `nightly`

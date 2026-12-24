@@ -35,7 +35,7 @@ pub(crate) struct Context<M> {
     pub(super) remade: Vec<Stray<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
-    pub(super) reader: Reader,
+    pub(super) reader: Reader<M>,
     /// What the steps used that no earlier step told of, each once, since
     /// the caller last took it.
     pub(crate) unknown: Vec<Unknown>,
@@ -107,6 +107,7 @@ impl<M: Clone> Context<M> {
             by: by.clone(),
             since: self.epoch,
             renamed: renamed.map(str::to_owned),
+            kind: None,
         })
     }
 
@@ -242,8 +243,9 @@ impl<M: Clone> Context<M> {
         }
     }
 
-    /// Refuses to make `name` again while a certain step's `existing` one
-    /// lives.
+    /// Refuses to make `name` again while a certain step's `existing` one, or
+    /// something else that has the name for itself, lives, and where its
+    /// schema is gone.
     pub(super) fn fresh(
         &self,
         existing: Option<&Made<M>>,
@@ -255,7 +257,7 @@ impl<M: Clone> Context<M> {
                 object: self.object(scope, name),
                 by: made.by.clone(),
             }),
-            _ => Ok(()),
+            _ => self.room(name),
         }
     }
 

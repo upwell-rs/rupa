@@ -134,7 +134,11 @@ impl<M: Clone> super::Context<M> {
     pub(super) fn drop_table(&mut self, by: &M, table: Name<'_>) -> Result<(), FoldErrorKind<M>> {
         self.keep_enums(table);
 
-        let Some(at) = self.table(table)? else {
+        let found = self.table(table)?;
+
+        self.drop_triggers(by, table);
+
+        let Some(at) = found else {
             self.forget_strays(table);
 
             return Ok(());
@@ -190,7 +194,7 @@ impl<M: Clone> super::Context<M> {
 
         self.keep_enums(table);
         self.rename_strays(table, renamed);
-        self.reader.renamed(table, renamed);
+        self.reader.renamed(engine, self.mode, table, renamed);
 
         for ForeignKeyState { key, .. } in self.tables.iter_mut().flat_map(|t| &mut t.foreign_keys)
         {

@@ -8,9 +8,13 @@ use super::FoldErrorKind;
 /// A statement of SQL that can't be folded. Its `Debug` and the `Display` of
 /// a [`FoldError`](crate::FoldError) show it without its comments and only up
 /// to its first literal, which `***` stands for. If quotes don't match up or
-/// touch other text somewhere in the script, they show only `***`. On MySQL
-/// and SQLite they show only the keywords a statement starts with unless it is
-/// on rows, a table, an index or a view: others take a secret without quotes.
+/// touch other text somewhere in the script, they show only `***`.
+///
+/// Some statements take a secret without quotes. So only those on rows, tables,
+/// indexes and views are shown that far, and on PostgreSQL those on types,
+/// sequences and schemas too, up to a list of options. A function, a trigger or
+/// an extension of PostgreSQL is shown up to its name unless it is dropped, and
+/// any other statement only by the keywords it starts with.
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq)]
 pub struct SqlStatement {

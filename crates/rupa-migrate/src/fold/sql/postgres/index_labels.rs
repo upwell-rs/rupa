@@ -1,5 +1,5 @@
-//! What PostgreSQL calls an expression in the name of an unnamed index, as its
-//! `FigureColnameInternal` works it out.
+//! What PostgreSQL calls an expression in the name of an unnamed index or among
+//! the columns of a query, as its `FigureColnameInternal` works it out.
 
 use sqlparser::tokenizer::Token;
 
@@ -18,6 +18,10 @@ const NAMED_TESTS: [&[&str]; 6] = [
     &["IS", "NFKD", "NORMALIZED"],
 ];
 
+/// How deep parentheses and `CASE` can nest in what is labelled. Each level is
+/// one of the stack.
+const MOST_NESTED: usize = 64;
+
 /// Whether the bare word `word` names nothing.
 fn is_reserved(word: &str) -> bool {
     has(RESERVED, word)
@@ -25,7 +29,7 @@ fn is_reserved(word: &str) -> bool {
 
 /// What an expression is called, and how firmly.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Label {
+pub(super) enum Label {
     /// Nothing.
     None,
     /// After a type, or a `CASE`, until an outer cast says otherwise.
@@ -37,6 +41,14 @@ enum Label {
 impl Label {
     fn name(name: &str) -> Self {
         Self::Name(name.to_owned())
+    }
+
+    /// The label itself, however firm.
+    pub(super) fn into_name(self) -> Option<String> {
+        match self {
+            Self::None => None,
+            Self::Type(name) | Self::Name(name) => Some(name),
+        }
     }
 
     /// The label of this cast to `ty`.
@@ -51,10 +63,10 @@ impl Label {
 impl Cursor<'_> {
     /// What the expression up to the end is called.
     pub(super) fn label(self) -> Read<String> {
-        Ok(match self.figured()? {
-            Label::None => "expr".to_owned(),
-            Label::Type(label) | Label::Name(label) => label,
-        })
+        Ok(self
+            .figured()?
+            .into_name()
+            .unwrap_or_else(|| "expr".to_owned()))
     }
 
     /// The column the expression up to the end is, in parentheses or with a
@@ -75,7 +87,13 @@ impl Cursor<'_> {
 
     /// The label of the expression up to the end. Only what binds closer than
     /// any operator keeps that of its operand.
-    fn figured(mut self) -> Read<Label> {
+    ///
+    /// What nests too deep to look into has a label that isn't known.
+    pub(super) fn figured(mut self) -> Read<Label> {
+        if self.nests_beyond(MOST_NESTED) {
+            return Err(Unread);
+        }
+
         let mut label = self.operand()?;
 
         loop {
@@ -103,6 +121,28 @@ impl Cursor<'_> {
         Ok(Label::None)
     }
 
+    /// Whether parentheses and `CASE` nest deeper than `most` levels up to the
+    /// end.
+    fn nests_beyond(mut self, most: usize) -> bool {
+        let mut depth = 0_usize;
+
+        while !self.is_done() {
+            if self.peek() == Some(&Token::LParen) || self.is(&["CASE"]) {
+                depth += 1;
+            } else if self.peek() == Some(&Token::RParen) || self.is(&["END"]) {
+                depth = depth.saturating_sub(1);
+            }
+
+            if depth > most {
+                return true;
+            }
+
+            self.at += 1;
+        }
+
+        false
+    }
+
     /// The label of the operand here, with the casts, subscripts, fields and
     /// collations after it.
     fn operand(&mut self) -> Read<Label> {
@@ -127,7 +167,13 @@ impl Cursor<'_> {
         let called = self.ahead(1) == Some(&Token::LParen);
 
         if self.peek() == Some(&Token::LParen) {
-            return match self.parens()?.items()?.as_slice() {
+            let inner = self.parens()?;
+
+            if inner.holds_query() {
+                return inner.first_output().map(Label::Name).ok_or(Unread);
+            }
+
+            return match inner.items()?.as_slice() {
                 [only] => only.figured(),
                 _ => Ok(Label::name("row")),
             };
@@ -157,6 +203,12 @@ impl Cursor<'_> {
             }));
         }
 
+        if self.eat(&["COLLATION", "FOR"]) {
+            self.skip_parens()?;
+
+            return Ok(Label::name("pg_collation_for"));
+        }
+
         if self.eat(&["ARRAY"]) {
             self.skip_item()?;
 
@@ -167,8 +219,10 @@ impl Cursor<'_> {
             return Ok(Label::None.cast(&ty));
         }
 
+        let named = self.is_known_value() && !self.is_any(&["NULL", "TRUE", "FALSE"]);
+
         if !matches!(self.peek(), Some(Token::Word(_)))
-            || self.word_ahead(0).is_some_and(is_reserved)
+            || !named && self.word_ahead(0).is_some_and(is_reserved)
         {
             self.skip_item()?;
 
@@ -178,8 +232,21 @@ impl Cursor<'_> {
         let name = self.name()?.name;
 
         self.skip_parens()?;
+        self.call_clauses()?;
 
         Ok(Label::Name(name))
+    }
+
+    /// Passes what can follow the arguments of an aggregate or a window
+    /// function.
+    fn call_clauses(&mut self) -> Read<()> {
+        loop {
+            if self.eat_any(&["FILTER", "OVER"]) || self.eat(&["WITHIN", "GROUP"]) {
+                self.skip_item()?;
+            } else if !self.eat(&["IGNORE", "NULLS"]) && !self.eat(&["RESPECT", "NULLS"]) {
+                return Ok(());
+            }
+        }
     }
 
     /// `CAST (value AS type)`, which comes next: the value and the type.

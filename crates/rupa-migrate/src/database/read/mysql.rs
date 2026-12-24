@@ -53,6 +53,25 @@ pub(super) const QUERIES: Queries = Queries {
           ON s.TABLE_SCHEMA = t.TABLE_SCHEMA AND s.TABLE_NAME = t.TABLE_NAME
          AND s.INDEX_NAME <> 'PRIMARY'", TABLES, "
         ORDER BY s.TABLE_NAME, s.INDEX_NAME, s.SEQ_IN_INDEX"],
+    objects: &["
+        SELECT 'view', NULL, CAST(v.TABLE_NAME AS CHAR), 0, NULL, NULL
+        FROM information_schema.TABLES AS v
+        WHERE v.TABLE_SCHEMA = DATABASE() AND v.TABLE_TYPE = 'VIEW'
+          AND LEFT(LOWER(v.TABLE_NAME), 6) <> '_rupa_'
+        UNION ALL
+        SELECT LOWER(CAST(r.ROUTINE_TYPE AS CHAR)), NULL, CAST(r.ROUTINE_NAME AS CHAR), 0, NULL, NULL
+        FROM information_schema.ROUTINES AS r
+        WHERE r.ROUTINE_SCHEMA = DATABASE() AND LEFT(LOWER(r.ROUTINE_NAME), 6) <> '_rupa_'
+        UNION ALL
+        SELECT 'trigger', NULL, CAST(g.TRIGGER_NAME AS CHAR), 0, NULL,
+               CAST(g.EVENT_OBJECT_TABLE AS CHAR)
+        FROM information_schema.TRIGGERS AS g
+        WHERE g.TRIGGER_SCHEMA = DATABASE() AND LEFT(LOWER(g.TRIGGER_NAME), 6) <> '_rupa_'
+          AND LEFT(LOWER(g.EVENT_OBJECT_TABLE), 6) <> '_rupa_'
+        UNION ALL
+        SELECT 'event', NULL, CAST(e.EVENT_NAME AS CHAR), 0, NULL, NULL
+        FROM information_schema.EVENTS AS e
+        WHERE e.EVENT_SCHEMA = DATABASE() AND LEFT(LOWER(e.EVENT_NAME), 6) <> '_rupa_'"],
 };
 
 /// The tables of the selected database that are not rupa's.

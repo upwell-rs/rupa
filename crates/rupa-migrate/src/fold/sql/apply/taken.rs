@@ -4,7 +4,7 @@
 use crate::Engine;
 use crate::fold::names::{Name, Qualified, Space};
 use crate::fold::parts::{TableState, TypeState};
-use crate::fold::sql::asides::TEMPORARY;
+use crate::fold::sql::lifetime::TEMPORARY;
 use crate::fold::state::Scope;
 use crate::fold::{Context, FoldErrorKind, Mode};
 
@@ -25,19 +25,6 @@ impl<M: Clone> Context<M> {
         Ok(self.engine == Engine::Postgres
             && self.mode == Mode::Fold
             && self.relation_taken(beside, name))
-    }
-
-    /// Keeps the relation `created`, unless a table certainly has its name:
-    /// then the database made none.
-    pub(super) fn create_aside(&mut self, created: &Qualified) {
-        let name = self.canonical(created.table());
-
-        self.unbury(Scope::Database, name);
-        self.give_up(name);
-
-        if !self.relation_taken(name, name.name) {
-            self.reader.asides.add(name.into(), None);
-        }
     }
 
     /// Forgets the table, the composite type and the index `name` where they

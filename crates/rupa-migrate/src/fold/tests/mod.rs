@@ -2,8 +2,10 @@
 //! and the catalog check.
 
 mod catalog;
+mod checked;
 mod enums;
 mod keys;
+mod objects;
 mod steps;
 mod types;
 

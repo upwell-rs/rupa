@@ -5,9 +5,10 @@ use sqlparser::tokenizer::Token;
 use super::columns::column;
 use super::keys::{Key, Storage, is_table_key, keys_of, table_keys};
 use super::tokens::name;
-use crate::fold::sql::asides::{Lifetime, TEMPORARY, aside};
 use crate::fold::sql::change::{Change, NewTable};
 use crate::fold::sql::cursor::{Cursor, Read, Unread};
+use crate::fold::sql::lifetime::{Lifetime, TEMPORARY};
+use crate::fold::sql::named::NewObject;
 
 /// What follows `CREATE TABLE`. A temporary table lives beside the schema,
 /// whatever it holds.
@@ -17,7 +18,7 @@ pub(super) fn create_table(mut cursor: Cursor<'_>, lifetime: Lifetime) -> Read<C
     let name = name(&mut cursor)?;
 
     if lifetime == Lifetime::Temporary || name.schema.as_deref() == Some(TEMPORARY) {
-        return Ok(aside(name, Lifetime::Temporary));
+        return Ok(NewObject::temporary(name).into());
     }
 
     let mut columns = Vec::new();

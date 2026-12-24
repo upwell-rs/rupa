@@ -19,6 +19,8 @@ impl<M> Context<M> {
         let domains = Domains::of(&self.types);
         let mut schema = DatabaseSchema::new(engine);
 
+        schema.objects = self.reader.objects();
+
         if engine == Engine::Postgres {
             schema.types = self
                 .types

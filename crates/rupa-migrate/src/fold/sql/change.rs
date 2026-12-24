@@ -3,7 +3,7 @@
 use super::super::names::Qualified;
 use super::super::parts::{KeyKind, Value};
 use super::super::types::Drops;
-use super::reader::{Former, Function};
+use super::named::{AlterObject, DropObjects, NewObject, RenameObject};
 use super::whole::{CopiedTable, IndexKey, TableChange};
 use crate::{DatabaseIndexPart, DatabaseReferentialAction, Supplied};
 
@@ -46,35 +46,15 @@ pub(in crate::fold) enum Change {
         on: Commented,
         text: Option<String>,
     },
-    /// Creates a relation a schema doesn't hold: a view, a sequence, or in
-    /// the schema of temporary ones any other.
-    CreateAside {
-        name: Qualified,
-        /// What the query that fills it calls.
-        called: Called,
-    },
-    /// Drops relations a schema doesn't hold.
-    DropAsides(Drop),
-    /// Drops sequences, which a default may name.
-    DropSequences(Drop),
-    /// Renames or moves one.
-    RenameAside(Rename),
-    /// Creates a function, which `CASCADE` may take along with what it names.
-    CreateFunction(Function),
-    /// Drops something that a default or another expression may name, and
-    /// whatever does.
-    DropNamed(Vec<String>),
-    /// Renames or moves something an expression may name.
-    RenameNamed(Former),
-    /// Drops these schemas, with all they hold.
-    DropSchemas(Vec<String>),
-    /// Renames a schema.
-    RenameSchema {
-        name: String,
-        to: String,
-    },
-    /// Creates a schema, which may be the one the user's names go to.
-    CreateSchema,
+    /// Creates something with a name that is neither a table nor a type, or a
+    /// temporary table.
+    CreateObject(Box<NewObject>),
+    /// Creates something a schema doesn't hold, as an operator, that rests on
+    /// the functions and types among these words.
+    CreateResting(Vec<String>),
+    DropObjects(DropObjects),
+    RenameObject(RenameObject),
+    AlterObject(AlterObject),
 }
 
 /// What a query calls.

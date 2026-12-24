@@ -109,26 +109,31 @@ impl DataType {
 
 impl Cursor<'_> {
     pub(super) fn data_type(&mut self) -> Read<DataType> {
+        let mut array = false;
         let base = match self.built_in()? {
             Some(spelled) => BaseType::BuiltIn(spelled),
             None => {
                 let name = self.name()?;
                 let arguments = self.arguments()?;
+                let own = matches!(name.schema.as_deref(), None | Some("pg_catalog"));
+                let element = name.name.strip_prefix('_');
+                let elements = element.and_then(|element| internal(element, &arguments));
 
-                match name.schema.as_deref() {
-                    None | Some("pg_catalog") => match internal(&name.name, &arguments) {
-                        Some(spelled) => BaseType::BuiltIn(spelled),
-                        None => BaseType::Named { name, arguments },
-                    },
-                    Some(_) => BaseType::Named { name, arguments },
+                array = own && elements.is_some();
+
+                match internal(&name.name, &arguments)
+                    .or(elements)
+                    .filter(|_| own)
+                {
+                    Some(spelled) => BaseType::BuiltIn(spelled),
+                    None => BaseType::Named { name, arguments },
                 }
             }
         };
 
-        Ok(DataType {
-            base,
-            array: self.array()?,
-        })
+        array |= self.array()?;
+
+        Ok(DataType { base, array })
     }
 
     /// The type of the column a `serial` makes, if one comes next.

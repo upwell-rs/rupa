@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use super::*;
 use crate::{
-    ApplyPlan, ApplyReport, Exclusion, Execution, Inspection, Journal, RevertPlan, RevertReport,
-    SchemaObject, Status, Step, Warning,
+    ApplyPlan, ApplyReport, DatabaseObject, Exclusion, Execution, Inspection, Journal, ObjectKind,
+    RevertPlan, RevertReport, SchemaObject, Status, Step, Warning,
 };
 
 /// What every outcome below warns of.
@@ -173,6 +173,20 @@ fn a_name_no_migration_creates_is_shown_with_its_object() {
             },
             "label `lost` of type `status`",
             serde_json::json!({ "kind": "label", "type": "status", "name": "lost" }),
+        ),
+        (
+            SchemaObject::Object(Box::new(DatabaseObject::new(
+                ObjectKind::MaterializedView,
+                "totals",
+            ))),
+            "materialized view `totals`",
+            serde_json::json!({
+                "kind": "materialized-view",
+                "schema": null,
+                "name": "totals",
+                "arguments": null,
+                "table": null,
+            }),
         ),
     ];
 

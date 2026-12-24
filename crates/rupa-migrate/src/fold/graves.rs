@@ -3,7 +3,7 @@
 
 use super::names::{Name, Space};
 use super::{FoldErrorKind, SchemaObject};
-use crate::Engine;
+use crate::{DatabaseObject, Engine, ObjectKind};
 
 /// The names that are gone from the schema, or from one table or type.
 #[derive(Debug, Clone)]
@@ -31,12 +31,23 @@ pub(super) struct End<M> {
     pub(super) since: u32,
     /// The new name, if it was renamed.
     pub(super) renamed: Option<String>,
+    /// What it was, if not what its name is one of.
+    pub(super) kind: Option<ObjectKind>,
 }
 
 impl<M: Clone> End<M> {
     /// The refusal of a step that uses `object` after this.
     pub(super) fn refuse(&self, object: SchemaObject) -> FoldErrorKind<M> {
         let by = self.by.clone();
+        let object = match (object, self.kind) {
+            (SchemaObject::Table { schema, name }, Some(kind)) => {
+                SchemaObject::Object(Box::new(DatabaseObject {
+                    schema,
+                    ..DatabaseObject::new(kind, name)
+                }))
+            }
+            (object, _) => object,
+        };
 
         match self.renamed.clone() {
             Some(to) => FoldErrorKind::Renamed { object, to, by },
