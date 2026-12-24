@@ -133,7 +133,7 @@ impl ForeignKeyDecl {
             name: &self.relation,
             through: &through,
             target,
-            columns: quote!(&[#(#columns),*]),
+            columns: columns.clone(),
             check: quote_spanned! {span=>
                 fn check<F: #ms::RefersToKey<<#target as #ms::Referenced>::Id>>() {}
                 let _ = check::<(#(#tys,)*)>;
