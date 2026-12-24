@@ -25,7 +25,7 @@ impl End {
     }
 
     /// The end as events spell it.
-    #[cfg(any(feature = "tracing", feature = "log"))]
+    #[cfg(any(feature = "tracing", feature = "log", feature = "metrics"))]
     pub(in crate::observe) const fn as_str(self) -> &'static str {
         match self {
             Self::Succeeded => "succeeded",

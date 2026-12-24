@@ -1,7 +1,7 @@
 //! Each event is written once and reads the same, whichever crate writes it:
 //! with `log` alone as rupa's own record; with `tracing` too as the record
 //! `tracing` makes of its event until a subscriber is set, and to the
-//! subscriber only from then on.
+//! subscriber only from then on. `metrics` counts it beside any of them.
 //!
 //! The logger, and whether a subscriber was ever set, belong to the process,
 //! so this file holds a single test.
@@ -10,6 +10,9 @@
 
 #[path = "../src/observe/records/tests/capture.rs"]
 mod logger;
+#[cfg(feature = "metrics")]
+#[path = "../src/observe/meters/tests/capture.rs"]
+mod recorder;
 #[cfg(feature = "tracing")]
 #[path = "../src/observe/spans/tests/capture.rs"]
 mod subscriber;
@@ -79,6 +82,22 @@ const RECORDS: [(Level, &str, &str); 9] = [
         "rupa::migration",
         r#"migration run revert of app on postgresql failed after <time> (Other) db.system.name="postgresql" stream="app" command="revert" outcome="failed" error.type=Other elapsed_seconds=<time>"#,
     ),
+];
+
+/// What [`work`] adds to, whoever else listens.
+#[cfg(feature = "metrics")]
+const SERIES: [&str; 11] = [
+    r#"histogram rupa_connection_open_duration_seconds{dialect="postgresql",outcome="failed"}"#,
+    r#"histogram rupa_statement_duration_seconds{dialect="postgresql",operation="raw",outcome="succeeded"}"#,
+    r#"histogram rupa_statement_duration_seconds{dialect="postgresql",operation="raw",outcome="failed"}"#,
+    r#"counter rupa_fetch_failures_total{dialect="postgresql",operation="raw"}"#,
+    r#"counter rupa_transactions_total{dialect="postgresql",kind="savepoint",outcome="committed",failed_step="none"}"#,
+    r#"histogram rupa_transaction_duration_seconds{dialect="postgresql",kind="savepoint",outcome="committed"}"#,
+    r#"counter rupa_transactions_total{dialect="postgresql",kind="transaction",outcome="failed",failed_step="commit"}"#,
+    r#"histogram rupa_transaction_duration_seconds{dialect="postgresql",kind="transaction",outcome="failed"}"#,
+    r#"histogram rupa_schema_change_duration_seconds{dialect="postgresql",kind="drop_table",outcome="succeeded"}"#,
+    r#"histogram rupa_migration_duration_seconds{dialect="postgresql",direction="undo",outcome="failed"}"#,
+    r#"histogram rupa_migration_run_duration_seconds{dialect="postgresql",command="revert",outcome="failed"}"#,
 ];
 
 /// A statement's error, of which only the kind is reported.
@@ -170,8 +189,22 @@ fn each_event_is_written_once() {
 
     assert_eq!(seen, RECORDS);
 
+    #[cfg(feature = "metrics")]
+    each_event_is_counted_beside_its_record(RECORDS.len());
     #[cfg(feature = "tracing")]
     a_subscriber_takes_over();
+    #[cfg(all(feature = "tracing", feature = "metrics"))]
+    each_event_is_counted_beside_its_record(0);
+}
+
+/// Counts [`work`] with a recorder, while the logger gets `records` of it.
+#[cfg(feature = "metrics")]
+fn each_event_is_counted_beside_its_record(records: usize) {
+    let mut logged = Vec::new();
+    let recorded = recorder::recorded_during(|| logged = logged_during(work));
+
+    assert_eq!(recorder::series(&recorded), SERIES);
+    assert_eq!(logged.len(), records);
 }
 
 /// Once a subscriber is set, it gets each event once, in the span of its work,

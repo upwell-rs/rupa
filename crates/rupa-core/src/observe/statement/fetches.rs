@@ -6,6 +6,8 @@ use super::info::{Operation, SqlText, StatementInfo};
 use crate::dialect::DialectId;
 use crate::observe::Failure;
 use crate::observe::event::Event;
+#[cfg(feature = "metrics")]
+use crate::observe::meters;
 use crate::observe::signals::{Active, Held, Signals, emit};
 
 /// The later rows of a stream. Reading them is reported only when it fails:
@@ -46,13 +48,17 @@ impl Fetches {
             return;
         };
 
-        emit::<Active>(&Event::FetchFailed {
+        let event = Event::FetchFailed {
             info: StatementInfo {
                 dialect: stream.dialect,
                 operation: stream.operation,
                 sql: SqlText::from(stream.sql.as_deref()),
             },
             kind: error.failure_kind(),
-        });
+        };
+
+        emit::<Active>(&event);
+        #[cfg(feature = "metrics")]
+        meters::count(&event);
     }
 }

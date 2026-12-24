@@ -5,8 +5,11 @@ use super::event::{Event, Level};
 use crate::dialect::DialectId;
 
 /// The signals this build reports to.
-#[cfg(not(any(feature = "tracing", feature = "log")))]
+#[cfg(not(any(feature = "tracing", feature = "log", feature = "metrics")))]
 pub(super) type Active = super::silent::Silent;
+/// The signals this build reports to.
+#[cfg(all(feature = "metrics", not(any(feature = "tracing", feature = "log"))))]
+pub(super) type Active = super::measured::Measured;
 /// The signals this build reports to.
 #[cfg(all(feature = "log", not(feature = "tracing")))]
 pub(super) type Active = super::records::Records;
@@ -19,7 +22,8 @@ pub(super) type Active = super::spans::Spans;
 ///
 /// [`write`](Self::write) is the only method that produces log output, so an
 /// implementation with several crates to choose from picks one there and an
-/// event is never written twice. A crate that also logs the spans it creates
+/// event is never written twice. Metrics are no log output: `meters` counts
+/// every event beside these signals. A crate that also logs the spans it creates
 /// must return a disabled span as long as nothing subscribes to spans.
 pub(super) trait Signals {
     /// Where an observation keeps its state: nowhere, when nothing listens.

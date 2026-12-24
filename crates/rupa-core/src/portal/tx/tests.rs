@@ -49,7 +49,7 @@ fn an_async_transaction_streams() {
 }
 
 // With a feature that listens, the transaction lends a portal of its own.
-#[cfg(not(any(feature = "tracing", feature = "log")))]
+#[cfg(not(any(feature = "tracing", feature = "log", feature = "metrics")))]
 #[test]
 fn a_transaction_lends_the_connections_own_portal_while_nothing_listens() {
     let conn = Conn::default();

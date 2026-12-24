@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 
 use super::clock;
 use super::event::Event;
+#[cfg(feature = "metrics")]
+use super::meters;
 use super::signals::{Signals, emit};
 
 /// Work in progress: when it started, and its span.
@@ -27,11 +29,14 @@ impl<S: Signals> Running<S> {
     }
 
     /// Ends the work and reports the event `describe` makes of its duration,
-    /// inside the span.
+    /// inside the span. Metrics count it outside, so that nothing the span
+    /// holds can end up in a label.
     pub(super) fn end<'a>(self, describe: impl FnOnce(Duration) -> Event<'a>) {
         let event = describe(clock::read().duration_since(self.since));
 
         S::record(&self.span, &event);
         self.within(|| emit::<S>(&event));
+        #[cfg(feature = "metrics")]
+        meters::count(&event);
     }
 }

@@ -53,10 +53,13 @@ paths macro output refers to.
 | `migration-cli` | `migration-commands` plus the embeddable clap command line (`rupa::migrate::commands::cli`) |
 | `tracing` | spans and events for statements, transactions, connections and migrations, with failures and slow statements as warnings; not part of `full` ([guide](../../docs/observability.md)) |
 | `log` | the same events as `log` records, for applications that use the `log` crate; not part of `full` ([guide](../../docs/observability.md)) |
+| `metrics` | counts and times of the same work through the `metrics` crate, beside `tracing` or `log` or alone; not part of `full` |
 | `full` | every driver, plus `dynamic` and `migrations` |
 
-What `tracing` and `log` report isn't a stable interface yet: targets, span
-names, field names and record texts may still change until 1.0.
+What `tracing`, `log` and `metrics` report isn't a stable interface yet:
+targets, span names, field names, record texts, and the names and labels of
+metrics may still change until 1.0.
 
 With both `tracing` and `log`, nothing is written twice: rupa emits `tracing`
 events, which reach `log` only while no `tracing` subscriber has been set.
+`metrics` works beside both. rupa installs no recorder: the application does.
