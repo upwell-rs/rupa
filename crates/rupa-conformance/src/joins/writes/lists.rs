@@ -84,6 +84,34 @@ pub async fn case_write_deletes_from_every_list_first<E: Transactional>(e: &E) {
     assert_eq!(saved, cart);
 }
 
+/// A stored row moved from one list to another of its table is updated: the
+/// columns its model does not have and the rows below it stay.
+pub async fn case_write_moves_a_row_between_lists<E: Transactional>(e: &E) {
+    seed(e).await;
+
+    let mut cart = split(e).await;
+
+    update::<CartLine>()
+        .set(CartLine::ITEM_ID, &Some(1))
+        .filter(CartLine::ID.eq(1))
+        .affected()
+        .execute(e)
+        .await
+        .expect("sells an item");
+
+    let mut moved = cart.stocked.remove(0);
+
+    moved.qty = 0;
+    cart.empty.insert(0, moved);
+
+    save(e, &cart).await;
+
+    let items: Vec<_> = lines(e).await.iter().map(|l| (l.id, l.item_id)).collect();
+
+    assert_eq!(load_split(e).await, cart);
+    assert_eq!(items, [(1, Some(1)), (2, None)]);
+}
+
 /// `insert` without `update` adds the listed rows that the parent does not
 /// have, by a key the application supplies, and leaves the others as they
 /// are; `delete` beside it removes those not listed.

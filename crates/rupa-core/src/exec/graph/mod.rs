@@ -41,6 +41,7 @@ mod columns;
 mod delete;
 mod finish;
 mod identity;
+mod kept;
 mod keys;
 mod nested;
 mod op;
@@ -53,6 +54,7 @@ pub(crate) mod tests;
 mod write;
 mod yields;
 
+pub(crate) use kept::Kept;
 pub use keys::{Input, Link, NodeId, StoredColumn};
 pub use state::Graph;
 pub use write::{InsertOf, UpdateOf, Write};

@@ -1,36 +1,35 @@
 //! Deleting the children of a row that are not in its list.
 
 use std::collections::HashSet;
-use std::mem;
 
 use crate::builder::and_filter;
 use crate::column::{ColumnMeta, column_named};
 use crate::entity::Relation;
 use crate::error::{ResultError, RowError};
 use crate::ir::{self, ColumnRef, ExprNode, FromClause, Select, Statement, TableRef, UnOp};
-use crate::model::{Key, chunk_len, one_of, params};
+use crate::model::{Key, one_of, params};
 use crate::row::RowCursor;
-use crate::value::Value;
 
-use super::columns::{all_equal, is_linked, linked, resolve_all, select_from};
+use super::columns::{all_equal, linked, resolve_all, select_from};
+use super::kept::{Kept, first};
 use super::keys::Link;
 use super::op::{Answer, Running, Step};
 
 /// Deletes the rows a list was loaded from that the list no longer has.
 ///
-/// One `DELETE .. NOT IN (<the list>)`, so that the database compares the
-/// keys. Two cases take more statements: a list too long for one statement,
-/// and one loaded with joins, which a `DELETE` has none of. Then the keys to
-/// keep and the keys that were loaded are read first, both as the database
+/// One `DELETE .. NOT IN (<the list>)`, with one more `NOT` for the rows
+/// kept by other columns, so that the database compares the keys. Two cases
+/// take more statements: a list too long for one statement, and one loaded
+/// with joins, which a `DELETE` has none of. Then the keys to keep and the
+/// keys that were loaded are read first, both as the database
 /// stores them, and the difference is deleted.
 #[derive(Debug)]
 pub(super) struct Delete {
     table: TableRef,
     key: Vec<&'static ColumnMeta>,
-    own_key: Vec<&'static str>,
     loaded: Option<Select>,
     links: Vec<Link>,
-    kept: Vec<Key>,
+    kept: Vec<Kept>,
     stored: HashSet<Key>,
     stage: Stage,
 }
@@ -52,27 +51,8 @@ enum Stage {
 
 impl Delete {
     /// Deletes the rows of `E` that `loaded` selects and that have the
-    /// values of `links`, except those with a key among `kept`. A key has a
-    /// value for each of `E`'s key columns, of which those of `links` are
-    /// ignored.
-    pub(super) fn new<E: Relation>(
-        loaded: Select,
-        links: Vec<Link>,
-        kept: Vec<Vec<Value>>,
-    ) -> Self {
-        let is_own = |column: &&'static str| !is_linked(&links, column);
-        let own_key: Vec<_> = E::ID_COLUMNS.iter().copied().filter(is_own).collect();
-        let kept: Vec<_> = kept
-            .into_iter()
-            .map(|key| {
-                let own = E::ID_COLUMNS.iter().zip(key);
-
-                Key(own
-                    .filter(|(column, _)| is_own(column))
-                    .map(|(_, value)| value)
-                    .collect())
-            })
-            .collect();
+    /// values of `links`, except those of `kept`.
+    pub(super) fn new<E: Relation>(loaded: Select, links: Vec<Link>, kept: Vec<Kept>) -> Self {
         let key = E::ID_COLUMNS
             .iter()
             .map(|id| column_named(E::COLUMNS, id).expect("a key column is a column of its table"))
@@ -81,11 +61,10 @@ impl Delete {
         Self {
             table: E::TABLE,
             key,
-            stage: match own_key.is_empty() && !kept.is_empty() {
+            stage: match kept.iter().any(Kept::is_everything) {
                 true => Stage::Done,
                 false => Stage::Start,
             },
-            own_key,
             loaded: Some(loaded),
             links,
             kept,
@@ -105,8 +84,10 @@ impl Delete {
         let bound = self.links.len();
 
         if let Stage::Start = self.stage {
+            self.kept.retain(|kept| kept.is_any(earlier));
+
             if self.fits_one_statement(max_params) {
-                return Some(self.delete_at_once(filter));
+                return Some(self.delete_at_once(filter, earlier, max_params));
             }
 
             self.stage = self.after_kept();
@@ -115,9 +96,13 @@ impl Delete {
         match &mut self.stage {
             Stage::Start | Stage::Done => None,
             Stage::ReadKept => {
-                let some = first(&mut self.kept, max_params, bound, self.own_key.len());
+                let kept = self.kept.last_mut().expect("some keys are not read yet");
 
-                and_filter(&mut filter, one_of(&self.own_key, some));
+                and_filter(&mut filter, kept.condition(earlier, max_params, bound));
+
+                if kept.is_taken() {
+                    self.kept.pop();
+                }
 
                 Some(self.read_keys(select_from(self.table, Vec::new(), filter)))
             }
@@ -148,25 +133,30 @@ impl Delete {
     /// to keep.
     fn fits_one_statement(&self, max_params: usize) -> bool {
         let is_one_table = |loaded: &Select| {
-            let bound = self.links.len() + params(loaded);
-            let most = chunk_len(max_params, bound, self.own_key.len().max(1));
+            let kept: usize = self.kept.iter().map(Kept::params).sum();
 
-            matches!(loaded.from, FromClause::Table(_)) && self.kept.len() <= most
+            matches!(loaded.from, FromClause::Table(_))
+                && self.links.len() + params(loaded) + kept <= max_params
         };
 
         self.loaded.as_ref().is_some_and(is_one_table)
     }
 
     /// Deletes every row to delete among those `filter` finds.
-    fn delete_at_once(&mut self, mut filter: Option<ExprNode>) -> Running {
+    fn delete_at_once(
+        &mut self,
+        mut filter: Option<ExprNode>,
+        earlier: &[Step],
+        max_params: usize,
+    ) -> Running {
         self.stage = Stage::Done;
 
         if let Some(declared) = self.take_loaded().filter {
             and_filter(&mut filter, declared);
         }
 
-        if !self.kept.is_empty() {
-            let kept = one_of(&self.own_key, mem::take(&mut self.kept).into_iter());
+        for mut kept in self.kept.drain(..) {
+            let kept = kept.condition(earlier, max_params, 0);
 
             and_filter(&mut filter, ExprNode::Unary(UnOp::Not, Box::new(kept)));
         }
@@ -257,17 +247,4 @@ impl Delete {
             Stage::Start | Stage::ReadKept | Stage::ReadLoaded => false,
         }
     }
-}
-
-/// Takes the first of `keys`, as many of `width` values as a statement binds
-/// beside `bound` others.
-fn first(
-    keys: &mut Vec<Key>,
-    max_params: usize,
-    bound: usize,
-    width: usize,
-) -> impl Iterator<Item = Key> {
-    let most = chunk_len(max_params, bound, width).min(keys.len());
-
-    keys.drain(..most)
 }

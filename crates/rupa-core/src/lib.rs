@@ -155,7 +155,8 @@ pub mod __macro_support {
     };
     pub use crate::model::{KeyedModel, NestedInsert, NestedUpdate};
     pub use crate::model::{
-        delete_children, insert_children, insert_new_children, save_children, update_children,
+        delete_children, insert_children, insert_new_children, listed_beside, save_children,
+        update_children,
     };
     pub use crate::prepared::RowRefs;
     pub use crate::prepared::{Bind, Placeholder, StaticQuery, StaticStatement};

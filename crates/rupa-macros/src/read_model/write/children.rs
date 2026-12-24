@@ -85,7 +85,9 @@ impl ReadModel {
     pub(super) fn child_inserts(&self) -> TokenStream {
         self.written_lists()
             .iter()
-            .filter_map(|list| Some(self.write_list(list, Writes::Insert(list.writes.insert?))))
+            .filter_map(|list| {
+                Some(self.write_list(list, Writes::Insert(list.writes.insert?), None))
+            })
             .collect()
     }
 
@@ -97,8 +99,12 @@ impl ReadModel {
         let lists = self.written_lists();
         let deletes = lists.iter().filter_map(|list| {
             let writes = Writes::Delete(list.writes.delete?);
+            let beside = lists
+                .iter()
+                .filter(|other| other.at != list.at)
+                .map(|other| self.listed_beside(list, other));
 
-            Some(self.write_list(list, writes))
+            Some(self.write_list(list, writes, Some(quote!([#(#beside),*]))))
         });
         let rest = lists.iter().map(|list| {
             let check = self
@@ -111,7 +117,7 @@ impl ReadModel {
                 (None, Some(span)) => Some(Writes::Update(span)),
                 (None, None) => None,
             };
-            let writes = writes.map(|writes| self.write_list(list, writes));
+            let writes = writes.map(|writes| self.write_list(list, writes, None));
 
             quote!(#check #writes)
         });
@@ -163,6 +169,7 @@ impl ReadModel {
                             .chain(update.map(|span| {
                                 bound_at(span, quote!(#child: #ms::NestedUpdate<#base>))
                             }))
+                            .chain(update.map(keyed))
                             .chain(delete.map(keyed))
                             .chain(delete.map(|span| bound_at(span, quote!(#base: #ms::CanDelete))))
                             .collect(),
@@ -194,20 +201,54 @@ impl ReadModel {
             .collect()
     }
 
-    /// The call that writes `list` under the row `node` of `graph`. The
-    /// children's table is located at the option, where rustc then reports
-    /// what the table or the child's model lacks for it.
-    fn write_list(&self, list: &WrittenList<'_>, writes: Writes) -> TokenStream {
+    /// The call that writes `list` under the row `node` of `graph`, with
+    /// `beside` as its last argument if there is one.
+    fn write_list(
+        &self,
+        list: &WrittenList<'_>,
+        writes: Writes,
+        beside: Option<TokenStream>,
+    ) -> TokenStream {
         let ms = &self.ms;
-        let WrittenList {
-            at, ident, child, ..
-        } = list;
         let (function, span) = writes.function();
         let function = Ident::new(function, span);
-        let base = located_at(quote!(<#child as #ms::Part>::Base), span);
-        let rows = quote!(<Self as #ms::Part>::LOADS[#at], self.#ident.as_slice());
+        let base = self.base_of(list, span);
+        let rows = self.rows_of(list);
 
-        quote_spanned!(span=> #ms::#function::<#base, Self, _>(graph, node, #rows)?;)
+        quote_spanned!(span=> #ms::#function::<#base, Self, _>(graph, node, #rows, #beside)?;)
+    }
+
+    /// The rows `other` holds, for the deletion through `list`: none unless
+    /// both are lists of one table, which only the runtime can tell.
+    fn listed_beside(&self, list: &WrittenList<'_>, other: &WrittenList<'_>) -> TokenStream {
+        let ms = &self.ms;
+        let LoadedWrites {
+            insert,
+            update,
+            delete,
+        } = *other.writes;
+        let span = insert.or(update).or(delete).unwrap_or(other.ident.span());
+        let deleted = self.base_of(list, span);
+        let base = self.base_of(other, span);
+        let rows = self.rows_of(other);
+
+        quote_spanned!(span=> #ms::listed_beside::<#deleted, #base, Self, _>(#rows)?)
+    }
+
+    /// The table of the children of `list`, located at the option `span`,
+    /// where rustc then reports what the table or the child's model lacks
+    /// for it.
+    fn base_of(&self, list: &WrittenList<'_>, span: Span) -> TokenStream {
+        let (ms, child) = (&self.ms, list.child);
+
+        located_at(quote!(<#child as #ms::Part>::Base), span)
+    }
+
+    /// The field that loads `list`, and its rows.
+    fn rows_of(&self, list: &WrittenList<'_>) -> TokenStream {
+        let (ms, at, ident) = (&self.ms, &list.at, list.ident);
+
+        quote!(<Self as #ms::Part>::LOADS[#at], self.#ident.as_slice())
     }
 
     /// The assertion, located at `insert`, that an update of the model can
