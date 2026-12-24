@@ -23,6 +23,7 @@ macro_rules! run_cases {
         run!($e: streams::batches_in_a_transaction);
         run!($e: streams::a_stream_through_an_erased_transaction);
         run!($e: streams::a_stream_that_opens_a_snapshot);
+        run!($e: streams::a_stream_that_fails_while_it_runs);
         run!($e: statements::a_unique_violation);
         run!($slow: statements::a_slow_statement);
     }};

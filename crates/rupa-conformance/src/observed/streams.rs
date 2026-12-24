@@ -1,12 +1,8 @@
 //! The cases of cursors and transactions: what they fetch, begin and end is
 //! no statement. Written once and emitted for both modes.
 
-use std::future::poll_fn;
-
-use rupa::core::row::AsyncRowCursor;
-use rupa::core::{Expect, RowCursor};
 use rupa::prelude::*;
-use rupa::{Dialect, raw};
+use rupa::{Dialect, DialectId, raw};
 use tracing::Level;
 
 use super::capture::Capture;
@@ -28,12 +24,45 @@ fn streamed_notes() -> <Note as Model>::Select {
         .order_by(Note::ID.asc())
 }
 
+/// A view whose rows the database fails to compute.
+#[derive(Debug, Entity)]
+#[entity(table = "failing", schema = "conformance")]
+struct Failing {
+    #[id]
+    n: i64,
+}
+
+/// Creates the view [`Failing`] reads, over the notes. Planning a query of it
+/// succeeds; computing its first row fails: a division by zero, a subquery
+/// that returns several rows, and the absolute value of an integer that has
+/// none.
+fn create_failing(dialect: DialectId) -> Query<u64> {
+    let view = match dialect {
+        DialectId::Postgres => {
+            "CREATE VIEW conformance.failing AS \
+             SELECT 1 / (id - id) AS n FROM conformance.notes"
+        }
+        DialectId::MySql => {
+            "CREATE VIEW conformance.failing AS \
+             SELECT (SELECT other.id FROM conformance.notes AS other WHERE other.id <> note.id) \
+             AS n FROM conformance.notes AS note"
+        }
+        _ => {
+            "CREATE VIEW conformance.failing AS \
+             SELECT abs(-9223372036854775807 - (id > 0)) AS n FROM conformance.notes"
+        }
+    };
+
+    raw().sql(view).affected()
+}
+
 macro_rules! stream_cases {
     ($mode:ident, $read:ident, $captured:ident, [$($async:tt)*], [$($await:tt)*]) => {
         /// The cases of one mode.
         pub mod $mode {
             use super::*;
             use crate::rows::$read::collect;
+            use crate::rows::beside::$mode as beside;
             use crate::rows::loaded::$mode::seed;
             use rupa::$mode::{BoxTx, Portal, Transaction, Transactional};
 
@@ -41,22 +70,11 @@ macro_rules! stream_cases {
             /// statement beside the first, and counts them.
             $($async)* fn read_with_a_statement_beside<E: Portal>(e: &E) -> usize {
                 let beside = raw().sql(NOTHING).rows::<Vec<i64>>();
-                let mut cursor = e
-                    .cursor(streamed_notes().all().into_statement(), Expect::Many, None)
-                    .expect("opens");
-                let mut rows = 0;
+                let statement = streamed_notes().all().into_statement();
+                let (read, _) =
+                    beside::read_with_a_statement_beside(e, statement, None, &beside)$($await)*;
 
-                while next_row!($mode, cursor).is_some() {
-                    if rows == 0 {
-                        run_beside!($mode, cursor, beside)
-                            .expect("the cursor runs statements")
-                            .expect("it runs");
-                    }
-
-                    rows += 1;
-                }
-
-                rows
+                read.len()
             }
 
             /// A streamed query is one observation however many rows it
@@ -239,6 +257,51 @@ macro_rules! stream_cases {
                 assert_eq!(reported.operations(), ["select"; 1 + 2 * LOADED]);
                 assert_eq!(reported.transactions, [snapshot_end!($mode)]);
             }
+
+            /// A query the database plans but fails to run is reported as
+            /// failed, once, and its stream yields the error, once: read one
+            /// row at a time, and in batches in a transaction, which
+            /// PostgreSQL fetches through a server-side cursor.
+            pub $($async)* fn a_stream_that_fails_while_it_runs<'e, E>(e: &'e E)
+            where
+                E: Portal + Transactional,
+                E::Tx<'e>: Portal,
+            {
+                let capture = Capture::new(Level::TRACE);
+
+                create_failing(e.dialect().id())
+                    .execute(e)
+                    $($await)*
+                    .expect("create the view");
+
+                let (rows, batches) = $captured!(capture, {
+                    let rows = collect(select::<Failing>().streamed().execute(&e))$($await)*;
+                    let tx = e.begin()$($await)*.expect("begin");
+                    let batches =
+                        collect(select::<Failing>().batches(TWO).execute(&tx))$($await)*;
+
+                    tx.rollback()$($await)*.expect("rollback");
+
+                    (rows, batches)
+                });
+                let reported = Reported::of(&capture)
+                    .on(e.dialect().id())
+                    .failed()
+                    .with_text_naming("failing");
+
+                raw()
+                    .sql("DROP VIEW conformance.failing")
+                    .affected()
+                    .execute(e)
+                    $($await)*
+                    .expect("drop the view");
+
+                assert!(matches!(rows[..], [Err(_)]), "{rows:?}");
+                assert!(matches!(batches[..], [Err(_)]), "{batches:?}");
+                assert_eq!(reported.operations(), ["select", "select"]);
+                assert_eq!(reported.statements[1].within, Some("transaction"));
+                assert_eq!(reported.transactions, ["rolled_back"]);
+            }
         }
     };
 }
@@ -251,29 +314,6 @@ macro_rules! snapshot_end {
     };
     (asynchronous) => {
         "committed"
-    };
-}
-
-macro_rules! next_row {
-    (sync, $cursor:ident) => {
-        $cursor.next_row().map(|row| row.map(drop).expect("a row"))
-    };
-    (asynchronous, $cursor:ident) => {
-        poll_fn(|cx| {
-            $cursor
-                .poll_next_row(cx)
-                .map(|row| row.map(|row| row.map(drop).expect("a row")))
-        })
-        .await
-    };
-}
-
-macro_rules! run_beside {
-    (sync, $cursor:ident, $query:ident) => {
-        $cursor.run_beside($query.statement(), $query.expect())
-    };
-    (asynchronous, $cursor:ident, $query:ident) => {
-        poll_fn(|cx| $cursor.poll_beside(cx, $query.statement(), $query.expect())).await
     };
 }
 

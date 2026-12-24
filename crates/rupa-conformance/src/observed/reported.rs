@@ -152,6 +152,20 @@ impl Reported {
         self
     }
 
+    /// Checks that every statement failed, with the kind of its error.
+    pub(super) fn failed(self) -> Self {
+        for statement in &self.statements {
+            assert_eq!(
+                (statement.outcome.as_deref(), statement.level),
+                (Some("failed"), Level::WARN),
+                "{statement:?}"
+            );
+            assert!(statement.error.is_some(), "{statement:?}");
+        }
+
+        self
+    }
+
     /// Checks that every statement ran inside a transaction's span.
     pub(super) fn in_a_transaction(self) -> Self {
         for statement in &self.statements {
