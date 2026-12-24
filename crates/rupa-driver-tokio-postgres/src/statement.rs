@@ -1,5 +1,6 @@
 //! Preparing and running one statement on the executor's client.
 
+use std::convert::identity;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -59,7 +60,9 @@ impl PgExecutor {
     /// Rendered SQL is cached by statement shape, prepared statements by
     /// SQL text: a repeated query skips both rendering and parsing.
     ///
-    /// The statement may be stale; prepare it afresh next time.
+    /// A statement that fails may be stale, so it is prepared afresh next
+    /// time. A timed lock wait that ran out is an answer, not a failure: the
+    /// statement is fine, so it stays cached.
     pub(crate) async fn dispatch(
         &self,
         statement: &Statement,
@@ -73,18 +76,8 @@ impl PgExecutor {
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let info = info(statement, SqlText::from(rendered.reported()));
 
-        let run = async {
-            let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
-            let sending = self.locks.before(statement);
-            // A timed lock wait that ran out is an answer, not a failure: the
-            // statement is fine, so it stays cached.
-            let result = lock_timed_out(statement, self.query(&prepared, &params, expect).await);
-            if result.is_err() {
-                self.statements.evict(&rendered.sql);
-            }
-
-            sending.after(result)
-        };
+        let sql = (&rendered.sql, rendered.keep);
+        let run = self.send_tracking_locks(statement, sql, &params, expect);
 
         report.awaited(info, self.slow, run).await
     }
@@ -107,22 +100,48 @@ impl PgExecutor {
             .map_err(ResultError::from)?
             .map(ParamRef)
             .collect();
-        let info = info(bound.statement(), SqlText::from(rendered.reported()));
+        let statement = bound.statement();
+        let info = info(statement, SqlText::from(rendered.reported()));
+        let sql = (rendered.sql(), Keep::Cached);
+        let run = self.send_tracking_locks(statement, sql, &params, expect);
 
-        self.observed(info, async {
-            let prepared = self.prepare(rendered.sql(), Keep::Cached).await?;
-            let sending = self.locks.before(bound.statement());
-            let result = lock_timed_out(
-                bound.statement(),
-                self.query(&prepared, &params, expect).await,
-            );
-            if result.is_err() {
-                self.statements.evict(rendered.sql());
-            }
+        self.observed(info, run).await
+    }
 
-            sending.after(result)
-        })
-        .await
+    /// [`send`](Self::send)s `sql`, the rendering of `statement`, and records
+    /// the lock it takes, if any. PostgreSQL's locks are its own, never
+    /// emulated, so a failed or cancelled `PREPARE` poisons nothing.
+    async fn send_tracking_locks<P: ToSql + Sync>(
+        &self,
+        statement: &Statement,
+        sql: (&Arc<str>, Keep),
+        params: &[P],
+        expect: Expect,
+    ) -> Result<Outcome, PgError> {
+        let sending = self.locks.before(statement);
+        let answer = |result| lock_timed_out(statement, result);
+        let result = self.send(sql, params, expect, answer).await;
+
+        sending.after(result)
+    }
+
+    /// Prepares `sql`, runs it with `params`, and evicts it if `answer`
+    /// makes a failure of the result.
+    async fn send<P: ToSql + Sync>(
+        &self,
+        (sql, keep): (&Arc<str>, Keep),
+        params: &[P],
+        expect: Expect,
+        answer: impl FnOnce(Result<Outcome, PgError>) -> Result<Outcome, PgError>,
+    ) -> Result<Outcome, PgError> {
+        let prepared = self.prepare(sql, keep).await?;
+        let result = answer(self.query(&prepared, params, expect).await);
+
+        if result.is_err() {
+            self.statements.evict(sql);
+        }
+
+        result
     }
 
     async fn query<P: ToSql + Sync>(
@@ -165,18 +184,11 @@ impl PgExecutor {
 
             info.sql = SqlText::from(rendered.reported());
 
-            self.observed(info, async {
-                let prepared = self.prepare(&rendered.sql, rendered.keep).await?;
-                let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
-                let result = self.query(&prepared, &params, expect).await;
+            let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
+            let sql = (&rendered.sql, rendered.keep);
 
-                if result.is_err() {
-                    self.statements.evict(&rendered.sql);
-                }
-
-                result
-            })
-            .await
+            self.observed(info, self.send(sql, &params, expect, identity))
+                .await
         }
     }
 }
