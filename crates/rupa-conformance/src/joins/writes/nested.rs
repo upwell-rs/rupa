@@ -17,6 +17,7 @@ pub async fn case_write_generated_keys<E: Transactional>(e: &E) {
         options: vec![option(1, "colour", "red", 1), option(1, "size", "xl", 2)],
         ..new_cart("welcome")
     };
+
     assert_eq!(first, expected);
 
     let second = stored(e, new_cart("other")).await;
@@ -24,9 +25,10 @@ pub async fn case_write_generated_keys<E: Transactional>(e: &E) {
     let marks: Vec<_> = tables(e)
         .await
         .marks
-        .iter()
-        .map(|m| (m.line_id, m.label.clone()))
+        .into_iter()
+        .map(|m| (m.line_id, m.label))
         .collect();
+
     assert_eq!(second.id, Some(2));
     assert_eq!(
         marks[3..],
@@ -96,6 +98,7 @@ pub async fn case_write_adds_changes_and_removes<E: Transactional>(e: &E) {
     save(e, &keeping).await;
 
     let mut kept = load(e, 1).await;
+
     assert_eq!(
         kept,
         CartEdit {

@@ -81,6 +81,7 @@ pub async fn case_write_composite_keys<E: Transactional>(e: &E) {
         option(1, "size", "s", 5),
         option(1, "size", "xl", 2),
     ];
+
     assert_eq!(load(e, 1).await, first);
     assert_eq!(load(e, 2).await, second);
 }

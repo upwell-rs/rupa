@@ -45,13 +45,12 @@ pub async fn case_write_failure_leaves_nothing<E: Transactional>(e: &E) {
 /// only and leaves the transaction usable, and one that succeeds is part of
 /// the transaction.
 pub async fn case_write_inside_a_transaction<E: Transactional>(e: &E) {
-    let cart = stored(e, new_cart("welcome")).await;
+    let mut kept = stored(e, new_cart("welcome")).await;
 
     stored(e, new_cart("other")).await;
 
     let before = tables(e).await;
     let tx = e.begin().await.expect("begins");
-    let mut kept = cart.clone();
 
     kept.note = "kept".into();
 
