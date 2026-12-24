@@ -5,6 +5,7 @@ use rupa_core::schema::SchemaOp;
 use rupa_core::{Dialect, DialectId};
 
 use super::column::KeyForm;
+use super::custom::CurrentLabels;
 use crate::writer::{ColumnNames, Syntax};
 use crate::{RenderError, syntax_for};
 
@@ -13,16 +14,32 @@ use crate::{RenderError, syntax_for};
 /// The script is one statement, except for PostgreSQL, where `; COMMENT ON ..`
 /// follows a `CREATE TABLE` or `ADD COLUMN` for each comment, and for a
 /// comment-only operation on SQLite, which is an SQL comment that runs
-/// nothing. A composite type's step on a dialect without composite types is
-/// empty: there is nothing to send. Run it as a script, never as a single
-/// prepared statement.
+/// nothing. A type's step on a dialect without types of one's own is empty:
+/// there is no type to change. What an enum's step changes there in the
+/// columns that use it depends on the steps before it, so `rupa-migrate`
+/// adds that. Run it as a script, never as a single prepared statement.
+///
+/// A column of an enum lists the labels the enum was declared with.
 pub fn render_schema(op: &SchemaOp, dialect: &dyn Dialect) -> Result<String, RenderError> {
+    render_schema_with(op, dialect, &|_| None)
+}
+
+/// Renders `op` as [`render_schema`] does, but a column of an enum `labels`
+/// knows lists the labels it gives: those earlier steps left the type with.
+/// Not public API.
+#[doc(hidden)]
+pub fn render_schema_with(
+    op: &SchemaOp,
+    dialect: &dyn Dialect,
+    labels: CurrentLabels<'_>,
+) -> Result<String, RenderError> {
     let mut ddl = Ddl {
         target: dialect,
         dialect: dialect.id(),
         syntax: syntax_for(dialect)?,
         sql: String::new(),
         names: None,
+        labels,
     };
 
     ddl.op(op)?;
@@ -38,6 +55,8 @@ pub(super) struct Ddl<'a> {
     pub(super) sql: String,
     /// The columns' names, when an expression is folded into a schema.
     pub(super) names: Option<&'a ColumnNames<'a>>,
+    /// The labels each enum has when the script runs.
+    pub(super) labels: CurrentLabels<'a>,
 }
 
 impl Ddl<'_> {
@@ -99,8 +118,8 @@ impl Ddl<'_> {
             SchemaOp::CommentColumn { table, column } => self.comment_column(*table, column)?,
             SchemaOp::CreateType(ty) => self.create_type(ty)?,
             SchemaOp::AlterType { ty, change } => self.alter_type(*ty, change)?,
-            SchemaOp::RenameType { ty, kind, to } => self.rename_type(*ty, *kind, to)?,
-            SchemaOp::DropType { ty, kind } => self.drop_type(*ty, *kind)?,
+            SchemaOp::RenameType { ty, to, .. } => self.rename_type(*ty, to),
+            SchemaOp::DropType { ty, .. } => self.drop_type(*ty),
         }
 
         Ok(())

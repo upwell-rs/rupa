@@ -6,7 +6,7 @@ use rupa_core::schema::{ConstraintKind, ForeignKey, ReferentialAction};
 use super::Mode;
 use super::indexes::IndexState;
 use super::names::{self, Space};
-use super::state::{ConstraintState, Made, TableState};
+use super::parts::{ConstraintState, Made, TableState};
 use crate::{
     DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart, DatabaseReferentialAction, Engine,
 };

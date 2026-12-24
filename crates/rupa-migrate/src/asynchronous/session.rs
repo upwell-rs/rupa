@@ -9,7 +9,8 @@ use rupa_core::schema::SchemaOp;
 use super::{Migration, RevertResult, apply, revert};
 use crate::{
     Adoption, ApplyOptions, ApplyReport, Catalog, CatalogEntry, Coverage, Covered, Direction,
-    Error, HistoryEntry, Inspection, Policy, Recovery, RevertTarget, RunError, VersionScheme,
+    EnumChange, Error, HistoryEntry, Inspection, Policy, Recovery, RevertTarget, RunError,
+    VersionScheme,
 };
 
 /// Driver-owned dedicated physical migration connection, awaited.
@@ -107,6 +108,15 @@ pub trait Session: Executor {
 
         self.script(sql)
     }
+
+    /// Changes the columns of an enum whose labels change, on an engine
+    /// without enum types. Checks every column before it changes one, so a
+    /// refusal leaves them all as they were. Never called on PostgreSQL,
+    /// whose enum types change themselves.
+    fn relabel(
+        &mut self,
+        change: &EnumChange,
+    ) -> impl Future<Output = Result<(), Error<Self::Error>>> + Send;
 
     /// Runs a typed statement from a migration body, under the same
     /// authorization as its scripts, inside the attempt's transaction.

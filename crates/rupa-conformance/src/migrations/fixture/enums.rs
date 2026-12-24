@@ -36,7 +36,7 @@ pub struct Task {
     pub previous: Option<TaskState>,
 }
 
-/// Creates the PostgreSQL type of [`TaskState`].
+/// Creates the enum of [`TaskState`].
 pub fn create_task_state() -> Plan {
     Plan::new().create_type(TaskState::TYPE)
 }

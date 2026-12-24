@@ -64,6 +64,12 @@ mod constraints;
 mod control;
 #[path = "cases/decimal.rs"]
 mod decimal;
+/// How the columns of an enum change without enum types, or refuse to.
+#[path = "cases/enum_columns.rs"]
+mod enum_columns;
+/// Which columns an enum change reaches, whatever made them.
+#[path = "cases/enum_reach.rs"]
+mod enum_reach;
 #[path = "cases/enums.rs"]
 mod enums;
 #[path = "cases/exclusion.rs"]
@@ -87,6 +93,8 @@ mod members;
 mod nontransactional;
 #[path = "cases/ordering.rs"]
 mod ordering;
+#[path = "cases/portable_enums.rs"]
+mod portable_enums;
 #[path = "cases/read_schema.rs"]
 mod read_schema;
 #[path = "cases/recovery.rs"]

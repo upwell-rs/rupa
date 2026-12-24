@@ -10,7 +10,8 @@ use rupa_sql::ddl::{IndexKeyPartKind, IndexKeyText};
 
 use super::FoldErrorKind;
 use super::names::{self, Name, Space};
-use super::state::{Made, Scope, TableState};
+use super::parts::{Made, TableState};
+use super::state::Scope;
 use crate::{DatabaseIndex, DatabaseIndexPart, Engine};
 
 /// An index, as a step planned it or MySQL made it for a foreign key.

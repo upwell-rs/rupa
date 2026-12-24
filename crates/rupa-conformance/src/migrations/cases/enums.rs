@@ -12,21 +12,18 @@ const BARE: &str = r#"SELECT count(*) FROM tasks WHERE state = 'it''s "done"'"#;
 
 /// Enum columns, their defaults, an index and a check over them apply on every
 /// dialect, and the entity they are planned from reads and writes them,
-/// labels that differ only in case included. On PostgreSQL a migration
-/// creates the named type first, and the check takes `pg_catalog`'s
+/// labels that differ only in case included. A migration creates
+/// the named type first. On PostgreSQL the check takes `pg_catalog`'s
 /// operator: one for the type planted on the search path before the table
 /// is created is never called.
 pub(super) fn case_enum_columns_apply_and_round_trip_on_every_dialect<H: Harness>(h: &mut H) {
     let names = [TaskState::TYPE.name.expect("a named type").quoted()];
     let operands = Operands(&names);
     let postgres = dialect(h) == DialectId::Postgres;
-    let entries = match postgres {
-        true => vec![
-            Planned(Plans(planned::<H>("1"), create_task_state)),
-            Planned(Plans(planned::<H>("2"), create_tasks)),
-        ],
-        false => vec![Planned(Plans(planned::<H>("1"), create_tasks))],
-    };
+    let entries = [
+        Planned(Plans(planned::<H>("1"), create_task_state)),
+        Planned(Plans(planned::<H>("2"), create_tasks)),
+    ];
     let defaulted = Task {
         id: 1,
         state: TaskState::InProgress,
@@ -54,8 +51,9 @@ pub(super) fn case_enum_columns_apply_and_round_trip_on_every_dialect<H: Harness
         previous: None,
     };
 
+    wait!(h, h.connect().apply(&catalog(&entries[..1]))).expect("the enum type is created");
+
     if postgres {
-        wait!(h, h.connect().apply(&catalog(&entries[..1]))).expect("the enum type is created");
         h.execute(&operands.plant());
     }
 

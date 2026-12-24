@@ -3,7 +3,7 @@
 use rupa_core::schema::ConstraintKind;
 
 use super::Context;
-use super::state::{TableState, TypeBody, TypeState};
+use super::parts::{TableState, TypeBody, TypeState};
 use crate::database::separate_uniques;
 use crate::{
     DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind, DatabaseUnique, Engine, Supplied,
@@ -11,12 +11,15 @@ use crate::{
 
 impl<M> Context<M> {
     /// The schema as `read_schema` reports it: tables and types in
-    /// order of schema and name.
+    /// order of schema and name, and types on PostgreSQL alone.
     pub(crate) fn finish(self) -> DatabaseSchema {
         let engine = self.engine;
         let mut schema = DatabaseSchema::new(engine);
 
-        schema.types = self.types.into_iter().map(database_type).collect();
+        if engine == Engine::Postgres {
+            schema.types = self.types.into_iter().map(database_type).collect();
+        }
+
         schema.tables = self
             .tables
             .into_iter()
@@ -40,7 +43,7 @@ impl<M> Context<M> {
 fn database_type<M>(ty: TypeState<M>) -> DatabaseType {
     let kind = match ty.body {
         TypeBody::Enum(labels) => {
-            DatabaseTypeKind::Enum(labels.into_iter().map(|l| l.name).collect())
+            DatabaseTypeKind::Enum(labels.into_iter().map(|l| l.name.to_owned()).collect())
         }
         TypeBody::Composite(fields) => {
             DatabaseTypeKind::Composite(fields.into_iter().map(|f| f.column).collect())
@@ -48,8 +51,8 @@ fn database_type<M>(ty: TypeState<M>) -> DatabaseType {
     };
 
     DatabaseType {
-        schema: ty.schema,
-        ..DatabaseType::new(ty.name, kind)
+        schema: ty.ty.schema.map(str::to_owned),
+        ..DatabaseType::new(ty.ty.name, kind)
     }
 }
 

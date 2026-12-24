@@ -10,4 +10,4 @@ pub(crate) use mode::mode;
 pub(crate) use preflight::{adopted, schedule, undo};
 pub(crate) use query::query;
 pub(crate) use run_error::finish;
-pub(crate) use script::{prepare_schema, prepare_script};
+pub(crate) use script::prepare_script;

@@ -1,8 +1,5 @@
-use rupa_core::DialectId;
-
 use super::{Blocker, Status};
-use crate::warning::{self, Warning};
-use crate::{ApplyOptions, Catalog, CatalogEntry, Init, Plan, ValidationError, Version};
+use crate::{ApplyOptions, Catalog, CatalogEntry, Init, ValidationError, Version, Warning};
 
 /// What apply would do on a target: its status and the exact steps it
 /// would run, if nothing blocks it.
@@ -50,29 +47,20 @@ pub struct Step<'c> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Execution {
-    /// A planned body: one script per plan operation, exactly as apply sends
-    /// them for the session's dialect. An operation that sends nothing there,
-    /// a composite type's step without composite types, has an empty one.
+    /// A planned body: one script per plan operation, as apply sends them
+    /// for the session's dialect. An operation that sends nothing there, such
+    /// as the step that creates a type without types of one's own, has an
+    /// empty one.
     Static(Vec<String>),
+    /// A planned body like [`Static`](Self::Static), but with a step that
+    /// changes the columns of an enum on MySQL. Each `MODIFY COLUMN` of it
+    /// ends in `...`, where apply puts the rest of the column's definition
+    /// as the server reports it then. Apply also leaves out what a column
+    /// doesn't need, such as the `UPDATE` of a generated one. The scripts
+    /// are to be read, not run.
+    Partial(Vec<String>),
     /// An imperative Rust body, opaque until it runs.
     Opaque,
-}
-
-impl Execution {
-    /// What a body sends: `plan`'s operations rendered for `dialect`, or
-    /// opaque without a plan.
-    pub(crate) fn of(plan: Option<&Plan>, dialect: DialectId) -> Result<Self, ValidationError> {
-        let Some(plan) = plan else {
-            return Ok(Self::Opaque);
-        };
-        let scripts = plan
-            .operations()
-            .iter()
-            .map(|operation| crate::catalog::render(operation, dialect))
-            .collect::<Result<_, _>>()?;
-
-        Ok(Self::Static(scripts))
-    }
 }
 
 impl<M> Catalog<'_, M> {
@@ -85,17 +73,26 @@ impl<M> Catalog<'_, M> {
         options: &ApplyOptions,
     ) -> Result<ApplyPlan<'c>, ValidationError> {
         let initial = !status.initialized;
+        let mut route = self.route(&status.history, status.coverage.as_ref(), status.dialect);
         let dialect = status.dialect;
         let Schedule {
             snapshot,
             entries,
             late,
         } = self.schedule(&status.pending, initial, options, &mut status.blockers);
+        let mut warnings = Vec::new();
         let steps = snapshot
             .into_iter()
             .chain(entries)
             .map(|entry| {
-                let execution = Execution::of(entry.plan.as_ref(), dialect)?;
+                let (execution, noted) =
+                    route.execution(entry.version, entry.plan.as_ref(), dialect)?;
+
+                warnings.extend(noted);
+
+                if snapshot.is_some_and(|snapshot| snapshot.version == entry.version) {
+                    route = self.route_from(entry, dialect);
+                }
 
                 Ok(Step { entry, execution })
             })
@@ -103,12 +100,6 @@ impl<M> Catalog<'_, M> {
         let covered = snapshot
             .map(|snapshot| snapshot.covered().collect())
             .unwrap_or_default();
-        let warnings = steps
-            .iter()
-            .flat_map(|step| {
-                warning::of_plan(step.entry.version, step.entry.plan.as_ref(), dialect)
-            })
-            .collect();
 
         Ok(ApplyPlan {
             status,

@@ -278,15 +278,6 @@ pub enum SchemaError {
         /// What was to be created.
         what: Uncreatable,
     },
-    /// A step of an enum type on a dialect without enum types, whose
-    /// columns declare their labels themselves.
-    #[error("{dialect:?} has no enum types, so the step on enum `{ty}` cannot run there")]
-    EnumTypeStep {
-        /// The enum.
-        ty: TypeRef,
-        /// The dialect.
-        dialect: DialectId,
-    },
     /// A change of a type that this version of rupa-sql does not know.
     #[error("this version of rupa-sql does not know the change of type `{0}`")]
     UnknownTypeChange(TypeRef),

@@ -143,14 +143,23 @@ impl Plan {
     /// `CREATE TYPE` of an enum or a composite, as its PostgreSQL name and
     /// labels or fields declare it:
     /// `create_type(OrderStatus::TYPE)` for a `#[derive(EnumValue)]` or
-    /// `#[derive(Composite)]` type. On MySQL and SQLite a composite's step
-    /// runs nothing and warns, and an enum's is refused.
+    /// `#[derive(Composite)]` type. MySQL and SQLite have no types to create,
+    /// so there it runs nothing, and a composite's step warns of that.
     pub fn create_type(self, ty: &CustomType) -> Self {
         self.schema(SchemaOp::CreateType(*ty))
     }
 
     /// `ALTER TYPE` `ty` with `change`, such as
     /// [`TypeChange::AddValue`]. Never `CASCADE`.
+    ///
+    /// On MySQL and SQLite a new or renamed label changes the columns that
+    /// the plans up to this step made of the enum, and of sets of it: MySQL
+    /// restates each with its new labels, and a rename updates the rows. A
+    /// column that is missing or has other labels than the plans say is
+    /// refused before any of them changes, with
+    /// [`EnumColumnError`](crate::EnumColumnError). If those plans may not
+    /// tell of a column, the step runs with
+    /// [`Warning::UnknownEnumColumns`](crate::Warning::UnknownEnumColumns).
     pub fn alter_type(self, ty: impl Into<TypeRef>, change: TypeChange) -> Self {
         self.schema(SchemaOp::AlterType {
             ty: ty.into(),
@@ -158,7 +167,8 @@ impl Plan {
         })
     }
 
-    /// Renames `ty`, a type of `kind`, to `to` within its schema.
+    /// Renames `ty`, a type of `kind`, to `to` within its schema. Runs
+    /// nothing on MySQL and SQLite.
     pub fn rename_type(self, ty: impl Into<TypeRef>, kind: TypeKind, to: &'static str) -> Self {
         self.schema(SchemaOp::RenameType {
             ty: ty.into(),
@@ -168,7 +178,10 @@ impl Plan {
     }
 
     /// `DROP TYPE` `ty`, a type of `kind`. PostgreSQL refuses it while
-    /// anything uses the type; it is never `CASCADE`.
+    /// anything uses the type; it is never `CASCADE`. MySQL and SQLite run
+    /// nothing, and an enum that a column still uses is refused there too. The
+    /// sets of the enum stay as they are, and later steps on a type of the
+    /// name leave them alone.
     pub fn drop_type(self, ty: impl Into<TypeRef>, kind: TypeKind) -> Self {
         self.schema(SchemaOp::DropType {
             ty: ty.into(),

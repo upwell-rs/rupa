@@ -2,7 +2,8 @@
 //! their constructors.
 
 use rupa::migrate::{
-    ArtifactInput, Metadata, MigrationInfo, MigrationKind, Plan, PlannedMigration, Policy, Reversal,
+    ArtifactInput, Metadata, MigrationInfo, MigrationKind, Plan, Planned, PlannedMigration, Policy,
+    Reversal,
 };
 
 /// A declared script fixture using the same immutable closure as its body:
@@ -148,6 +149,31 @@ impl MigrationInfo for Plans {
 impl PlannedMigration for Plans {
     fn plan(&self) -> Plan {
         (self.1)()
+    }
+}
+
+/// A migration of a catalog that has both kinds: one with a plan, and one
+/// whose script tells nothing of what it does.
+pub enum PlanOrScript {
+    /// A planned body.
+    Planned(Planned<Plans>),
+    /// A script.
+    Script(Body),
+}
+
+impl MigrationInfo for PlanOrScript {
+    fn info(&self) -> &'static Metadata {
+        match self {
+            Self::Planned(planned) => planned.info(),
+            Self::Script(body) => body.info(),
+        }
+    }
+
+    fn planned(&self) -> Option<Plan> {
+        match self {
+            Self::Planned(planned) => planned.planned(),
+            Self::Script(_) => None,
+        }
     }
 }
 

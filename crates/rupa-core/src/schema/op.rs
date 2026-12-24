@@ -90,9 +90,9 @@ pub enum SchemaOp {
         column: ColumnDef,
     },
     /// `CREATE TYPE` of an enum or a composite, under the PostgreSQL name
-    /// `ty` carries. Only PostgreSQL has types of their own: on the other
-    /// engines a composite's step runs nothing, with a warning, and an
-    /// enum's is refused.
+    /// `ty` carries. Only PostgreSQL has types of their own: the other
+    /// engines create none, and a later step on an enum changes the columns
+    /// of it instead. A composite's step runs nothing there, with a warning.
     CreateType(CustomType),
     /// `ALTER TYPE`: one change of an enum or a composite. Never `CASCADE`.
     AlterType {

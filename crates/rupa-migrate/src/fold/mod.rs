@@ -4,6 +4,7 @@
 mod catalog;
 mod columns;
 mod doubt;
+mod enums;
 mod error;
 mod finish;
 mod folder;
@@ -12,9 +13,11 @@ mod graves;
 mod indexes;
 mod keys;
 mod names;
+mod parts;
 mod spell;
 mod state;
 mod step;
+mod strays;
 mod tables;
 mod types;
 
@@ -26,4 +29,4 @@ pub use folder::Folder;
 
 use graves::Graves;
 
-pub(crate) use state::{Context, Mode};
+pub(crate) use state::{Context, Mode, Unknown};

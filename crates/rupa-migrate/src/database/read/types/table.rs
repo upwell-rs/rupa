@@ -7,8 +7,8 @@
 
 use rupa_core::schema::ColumnType;
 
-use super::labels;
-use crate::{DatabaseColumnType, Engine};
+use crate::labels::{self, Labelled};
+use crate::{DatabaseColumnType, Engine, EnumColumnKind};
 
 #[cfg(test)]
 mod tests;
@@ -62,9 +62,16 @@ pub(in crate::database::read) fn column_type(engine: Engine, declared: &str) -> 
     }
 
     if engine == Engine::MySql
-        && let Some(labelled) = labels::parse(declared)
+        && let Some(Labelled {
+            kind,
+            labels,
+            rest: "",
+        }) = labels::parse(declared)
     {
-        return labelled;
+        return match kind {
+            EnumColumnKind::Enum => DatabaseColumnType::Enum(labels),
+            EnumColumnKind::Set => DatabaseColumnType::Set(labels),
+        };
     }
 
     let known = Spelling::parse(declared).and_then(|spelling| {

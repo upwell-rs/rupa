@@ -1,6 +1,5 @@
 //! The steps that create, change, rename and drop types: PostgreSQL's
-//! statements, nothing for a composite elsewhere, and
-//! the refusal of an enum's step there.
+//! statements, and nothing elsewhere.
 
 use rupa_core::SqlType;
 use rupa_core::custom::{CompositeField, CustomType, TypeName};
@@ -204,7 +203,7 @@ fn a_composites_step_renders_nothing_without_composite_types() {
 }
 
 #[test]
-fn an_enums_step_is_refused_without_enum_types() {
+fn an_enums_step_is_empty_without_enum_types() {
     let added = |position| {
         alter(
             ORDER_STATUS,
@@ -238,18 +237,33 @@ fn an_enums_step_is_refused_without_enum_types() {
     ];
 
     for step in steps {
-        let [_, mysql, sqlite] = all(&step);
+        let [_, mysql, sqlite] = ok(&step);
 
-        for (refused, dialect) in [(mysql, DialectId::MySql), (sqlite, DialectId::Sqlite)] {
-            assert_eq!(
-                schema_error(refused),
-                SchemaError::EnumTypeStep {
-                    ty: ORDER_STATUS,
-                    dialect,
-                },
-                "{step:?}"
-            );
-        }
+        assert_eq!([mysql.as_str(), sqlite.as_str()], [""; 2], "{step:?}");
+    }
+}
+
+#[test]
+fn a_mysql_column_lists_the_labels_earlier_steps_left() {
+    const CURRENT: &[&str] = &["first", "it's done"];
+
+    let current: CurrentLabels<'_> = &|ty| (ty == ORDER_STATUS).then(|| CURRENT.to_vec());
+    let column = ColumnDef::new("state", ColumnType::Custom(&STATUS)).nullable();
+    let orders = TableRef::new("orders");
+    let steps = [
+        SchemaOp::CreateTable(Table::at(orders).column(column.clone())),
+        SchemaOp::AddColumn {
+            table: orders,
+            column,
+        },
+    ];
+
+    for step in steps {
+        let mysql = render_schema_with(&step, &MySql, current).expect("renders on MySQL");
+        let postgres = render_schema_with(&step, &Postgres, current).expect("renders");
+
+        assert!(mysql.contains("ENUM('first', 'it''s done')"), "{mysql}");
+        assert!(postgres.contains(r#""sales"."order status""#), "{postgres}");
     }
 }
 

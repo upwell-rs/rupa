@@ -2,13 +2,14 @@
 //! they dropped or renamed, and how certain each of those is.
 
 use rupa_core::ir::TableRef;
-use rupa_core::schema::{ConstraintKind, TypeRef};
+use rupa_core::schema::TypeRef;
 
 use super::graves::{End, Graves};
-use super::indexes::IndexState;
 use super::names::{self, Name, Space};
+use super::parts::{Made, TableState, TypeState};
+use super::strays::Stray;
 use super::{FoldErrorKind, SchemaObject};
-use crate::{DatabaseColumn, DatabaseForeignKey, Engine};
+use crate::Engine;
 
 /// The schema the steps folded so far leave behind, in which the next step
 /// is checked. `M` names the migration of a step.
@@ -23,11 +24,23 @@ pub(crate) struct Context<M> {
     pub(super) epoch: u32,
     pub(super) tables: Vec<TableState<M>>,
     pub(super) types: Vec<TypeState<M>>,
+    /// The columns steps added to tables no step made.
+    pub(super) strays: Vec<Stray<M>>,
     /// The tables and types that are gone, and outside MySQL the indexes.
     pub(super) graves: Graves<M>,
-    /// The names the steps used that no earlier step created, each once,
-    /// since the caller last took them.
-    pub(crate) unknown: Vec<SchemaObject>,
+    /// What the steps used that no earlier step told of, each once, since
+    /// the caller last took it.
+    pub(crate) unknown: Vec<Unknown>,
+}
+
+/// What a step uses that the steps before it don't tell of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Unknown {
+    /// A name that no step created.
+    Name(SchemaObject),
+    /// Columns of this enum, which the step changes on an engine without
+    /// types of one's own.
+    Columns(TypeRef),
 }
 
 /// What a fold is for, which decides what it does with what it can't
@@ -40,82 +53,6 @@ pub(crate) enum Mode {
     /// Building the schema: a SQL or native step, or a name no step made,
     /// is refused.
     Fold,
-}
-
-/// Which migration made something, and in which epoch.
-#[derive(Debug, Clone)]
-pub(super) struct Made<M> {
-    pub(super) by: M,
-    pub(super) since: u32,
-}
-
-/// A label of an enum and who made it.
-#[derive(Debug, Clone)]
-pub(super) struct LabelState<M> {
-    pub(super) made: Made<M>,
-    pub(super) name: String,
-}
-
-/// A table.
-#[derive(Debug, Clone)]
-pub(super) struct TableState<M> {
-    pub(super) made: Made<M>,
-    pub(super) schema: Option<String>,
-    pub(super) name: String,
-    pub(super) columns: Vec<ColumnState<M>>,
-    pub(super) primary_key: Vec<String>,
-    pub(super) foreign_keys: Vec<DatabaseForeignKey>,
-    pub(super) constraints: Vec<ConstraintState<M>>,
-    pub(super) indexes: Vec<IndexState<M>>,
-    pub(super) comment: Option<String>,
-    /// The columns and constraints that are gone, and on MySQL the indexes.
-    pub(super) graves: Graves<M>,
-}
-
-/// A column of a table, or a field of a composite type.
-#[derive(Debug, Clone)]
-pub(super) struct ColumnState<M> {
-    pub(super) made: Made<M>,
-    pub(super) column: DatabaseColumn,
-    pub(super) uses: Option<TypeUse>,
-}
-
-/// A type a column or field is of, or holds an array of.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct TypeUse {
-    pub(super) schema: Option<String>,
-    pub(super) name: String,
-    pub(super) array: bool,
-}
-
-/// A `CHECK` or `UNIQUE` constraint, and the columns it names.
-#[derive(Debug, Clone)]
-pub(super) struct ConstraintState<M> {
-    pub(super) made: Made<M>,
-    /// `None` for a unique column on SQLite, which names none.
-    pub(super) name: Option<String>,
-    pub(super) kind: ConstraintKind,
-    pub(super) columns: Vec<String>,
-}
-
-/// An enum or a composite type.
-#[derive(Debug, Clone)]
-pub(super) struct TypeState<M> {
-    pub(super) made: Made<M>,
-    pub(super) schema: Option<String>,
-    pub(super) name: String,
-    pub(super) body: TypeBody<M>,
-    /// The labels or fields that are gone.
-    pub(super) graves: Graves<M>,
-}
-
-/// What a type is made of.
-#[derive(Debug, Clone)]
-pub(super) enum TypeBody<M> {
-    /// An enum's labels, in order.
-    Enum(Vec<LabelState<M>>),
-    /// A composite's fields, in order.
-    Composite(Vec<ColumnState<M>>),
 }
 
 /// What a name belongs to: where it is unique, and what is told of it.
@@ -131,35 +68,6 @@ pub(super) enum Scope<'n> {
     Type(usize),
 }
 
-impl<M> TableState<M> {
-    pub(super) fn name(&self) -> Name<'_> {
-        Name {
-            space: Space::Table,
-            schema: self.schema.as_deref(),
-            name: &self.name,
-        }
-    }
-
-    /// The name of an index of the table where indexes belong to a schema.
-    pub(super) fn index_name<'n>(&'n self, name: &'n str) -> Name<'n> {
-        Name {
-            space: Space::Index,
-            name,
-            ..self.name()
-        }
-    }
-}
-
-impl<M> TypeState<M> {
-    pub(super) fn name(&self) -> Name<'_> {
-        Name {
-            space: Space::Type,
-            schema: self.schema.as_deref(),
-            name: &self.name,
-        }
-    }
-}
-
 impl<M: Clone> Context<M> {
     /// An empty schema of `engine`, folded for `mode`.
     pub(crate) const fn new(engine: Engine, mode: Mode) -> Self {
@@ -169,6 +77,7 @@ impl<M: Clone> Context<M> {
             epoch: 0,
             tables: Vec::new(),
             types: Vec::new(),
+            strays: Vec::new(),
             graves: Graves::new(),
             unknown: Vec::new(),
         }
@@ -284,15 +193,18 @@ impl<M: Clone> Context<M> {
             }),
             _ => {
                 if surprising {
-                    let object = self.object(scope, name);
-
-                    if !self.unknown.contains(&object) {
-                        self.unknown.push(object);
-                    }
+                    self.note(Unknown::Name(self.object(scope, name)));
                 }
 
                 Ok(None)
             }
+        }
+    }
+
+    /// Notes `unknown` once.
+    pub(super) fn note(&mut self, unknown: Unknown) {
+        if !self.unknown.contains(&unknown) {
+            self.unknown.push(unknown);
         }
     }
 
@@ -350,7 +262,7 @@ impl<M: Clone> Context<M> {
             Scope::Database => String::new(),
             Scope::Indexes(table) => table.to_owned(),
             Scope::Table(at) => self.tables[at].name.clone(),
-            Scope::Type(at) => self.types[at].name.clone(),
+            Scope::Type(at) => self.types[at].ty.name.to_owned(),
         };
         let field = matches!(scope, Scope::Type(_));
         let name_of = name.name.to_owned();

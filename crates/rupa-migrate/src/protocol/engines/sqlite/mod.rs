@@ -5,6 +5,7 @@
 //! the driver's `SqliteIo` (in `protocol::sync` or `protocol::asynchronous`).
 
 mod coverage;
+mod enums;
 mod inspect;
 mod recovery;
 pub mod sql;

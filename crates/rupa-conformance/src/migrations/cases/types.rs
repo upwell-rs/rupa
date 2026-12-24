@@ -9,8 +9,8 @@ use rupa::{DialectId, Execute as _, insert, select};
 use super::support::{dialect, engine, history, planned, schema_refusal, version};
 use super::{Harness, Session, catalog, operate};
 use crate::migrations::fixture::{
-    ADDRESS, Address, Parcel, ParcelState, Plans, UndonePlans, add_and_use_a_label, change_address,
-    change_parcel_state, create_address, create_address_and_parcels, create_parcel_state,
+    ADDRESS, Address, AddressKind, Parcel, ParcelState, Plans, UndonePlans, add_and_use_a_label,
+    change_address, change_parcel_state, create_address, create_address_and_parcels,
     create_parcels, drop_a_used_type, drop_address, drop_parcels, rename_address, rename_place,
     restore_street, retype_a_used_field,
 };
@@ -77,6 +77,7 @@ pub(super) fn case_type_steps_create_and_change_types_on_postgres<H: Harness>(h:
         ship_to: Some(Address {
             street: Some("Main Street 1".into()),
             city: Some("Lund".into()),
+            kind: Some(AddressKind::PickupPoint),
         }),
     };
 
@@ -281,13 +282,14 @@ pub(super) fn case_a_composites_steps_warn_where_they_run_nothing<H: Harness>(h:
 }
 
 /// Without composite types, a column of one is refused before the target is
-/// acquired, and so is any step of an enum type.
-pub(super) fn case_type_steps_fail_typed_elsewhere_before_acquisition<H: Harness>(h: &mut H) {
+/// acquired.
+pub(super) fn case_a_composite_column_fails_typed_elsewhere_before_acquisition<H: Harness>(
+    h: &mut H,
+) {
     let composite = [Planned(Plans(
         planned::<H>("1"),
         create_address_and_parcels,
     ))];
-    let enumeration = [Planned(Plans(planned::<H>("1"), create_parcel_state))];
     let dialect = dialect(h);
 
     if dialect == DialectId::Postgres {
@@ -301,13 +303,6 @@ pub(super) fn case_type_steps_fail_typed_elsewhere_before_acquisition<H: Harness
             kind: "composite",
             dialect,
             reason: "only PostgreSQL has composite types",
-        }
-    );
-    assert_eq!(
-        schema_refusal(wait!(h, h.connect().apply(&catalog(&enumeration)))),
-        SchemaError::EnumTypeStep {
-            ty: TypeRef::named("parcel_state"),
-            dialect,
         }
     );
     assert!(!h.table_exists("_rupa_migrations"));

@@ -2,30 +2,26 @@
 //! engine's catalog spells it, and what supplies its value.
 
 use rupa_core::Generated;
-use rupa_core::custom::{CustomKind, CustomType};
+use rupa_core::custom::CustomKind;
 use rupa_core::dialect::DynDialect;
-use rupa_core::schema::{ColumnDef, ColumnType, TypeRef};
+use rupa_core::schema::{ColumnDef, ColumnType};
 use rupa_sql::RenderError;
 
-use super::names::{Name, Space};
-use super::state::TypeUse;
+use super::names::Name;
+use super::parts::{Form, TypeUse};
 use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
 
-/// `def` as `engine` reports it once a plan created it.
-pub(super) fn column(engine: Engine, def: &ColumnDef) -> Result<DatabaseColumn, RenderError> {
+/// `def`, which uses the type `uses`, as `engine` reports it once a plan
+/// created it.
+pub(super) fn column(
+    engine: Engine,
+    def: &ColumnDef,
+    uses: Option<&TypeUse>,
+) -> Result<DatabaseColumn, RenderError> {
     let identity = def.generated == Some(Generated::Identity);
-    let declared = match (engine, uses(def.ty)) {
-        (Engine::Postgres, Some(used)) => used.spelling(),
-        _ => {
-            let rendered =
-                rupa_sql::ddl::column_type_name(def, &DynDialect::new(engine.dialect()))?;
-
-            match engine {
-                Engine::Postgres => postgres(&rendered),
-                Engine::MySql => mysql(&rendered),
-                Engine::Sqlite => rendered,
-            }
-        }
+    let declared = match uses {
+        Some(used) if engine == Engine::Postgres && used.form != Form::Set => used.spelling(),
+        _ => declared(engine, def, uses)?,
     };
     let supplied = if identity {
         Some(Supplied::Identity)
@@ -37,7 +33,25 @@ pub(super) fn column(engine: Engine, def: &ColumnDef) -> Result<DatabaseColumn, 
         nullable: def.nullable && !identity,
         supplied,
         comment: comment(engine, def.comment),
-        ..DatabaseColumn::new(def.name, declared, column_type(engine, def.ty))
+        ..DatabaseColumn::new(def.name, declared, column_type(engine, def.ty, uses))
+    })
+}
+
+/// The type `def` is declared with, with the labels `uses` has for it, as
+/// `engine` spells it.
+pub(super) fn declared(
+    engine: Engine,
+    def: &ColumnDef,
+    uses: Option<&TypeUse>,
+) -> Result<String, RenderError> {
+    let labels = |_| uses.map(|used| used.labels.clone());
+    let rendered =
+        rupa_sql::ddl::column_type_name(def, &DynDialect::new(engine.dialect()), &labels)?;
+
+    Ok(match engine {
+        Engine::Postgres => postgres(&rendered),
+        Engine::MySql => mysql(&rendered),
+        Engine::Sqlite => rendered,
     })
 }
 
@@ -48,63 +62,49 @@ pub(super) fn comment(engine: Engine, comment: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The named type a column of `ty` is of, or holds an array of.
-pub(super) fn uses(ty: ColumnType) -> Option<TypeUse> {
-    let ColumnType::Custom(custom) = ty else {
+/// The named type the column `def` is of, or holds an array or a set of,
+/// with the labels it was declared with.
+pub(super) fn uses(def: &ColumnDef) -> Option<TypeUse> {
+    let ColumnType::Custom(custom) = def.ty else {
         return None;
     };
-
-    match custom.kind {
-        CustomKind::Enum { .. } | CustomKind::Composite { .. } => named(custom),
+    let (form, named) = match custom.kind {
+        CustomKind::Enum { .. } | CustomKind::Composite { .. } => (Form::One, custom),
         CustomKind::Array {
             column: ColumnType::Custom(element),
             ..
-        } => named(element).map(|element| TypeUse {
-            array: true,
-            ..element
-        }),
-        _ => None,
-    }
-}
-
-/// The use of `custom` itself, if it has a PostgreSQL name.
-fn named(custom: &CustomType) -> Option<TypeUse> {
-    let name = custom.name?;
+        } => (Form::Array, element),
+        CustomKind::Set { of } => (Form::Set, of),
+        _ => return None,
+    };
 
     Some(TypeUse {
-        schema: name.schema().map(str::to_owned),
-        name: name.name().to_owned(),
-        array: false,
+        ty: named.name?.into(),
+        form,
+        column: def.name,
+        written: def.ty,
+        labels: named.labels().to_vec(),
     })
 }
 
 impl TypeUse {
     /// The name of the type.
-    pub(super) fn name(&self) -> Name<'_> {
-        Name {
-            space: Space::Type,
-            schema: self.schema.as_deref(),
-            name: &self.name,
-        }
-    }
-
-    /// Whether it is a use of `ty`.
-    pub(super) fn is(&self, ty: TypeRef) -> bool {
-        self.name().is(Engine::Postgres, ty.into())
+    pub(super) fn name(&self) -> Name<'static> {
+        self.ty.into()
     }
 
     /// How PostgreSQL spells the type of a column of this use.
     pub(super) fn spelling(&self) -> String {
         let mut out = String::new();
 
-        if let Some(schema) = &self.schema {
+        if let Some(schema) = self.ty.schema {
             out.push_str(&postgres_ident(schema));
             out.push('.');
         }
 
-        out.push_str(&postgres_ident(&self.name));
+        out.push_str(&postgres_ident(self.ty.name));
 
-        if self.array {
+        if self.form == Form::Array {
             out.push_str("[]");
         }
 
@@ -113,13 +113,24 @@ impl TypeUse {
 }
 
 /// The type `ty` stands for in a schema read from plans, which keeps what a
-/// plan knows: an enum or composite with a PostgreSQL name is that type, an
-/// enum without one, or any on MySQL, its labels.
-fn column_type(engine: Engine, ty: ColumnType) -> DatabaseColumnType {
+/// plan knows: an enum or composite with a PostgreSQL name is that type, by
+/// the name `uses` has for it, an
+/// enum without one, or any on MySQL, its labels, which are those of `uses`
+/// if the enum has a name.
+pub(super) fn column_type(
+    engine: Engine,
+    ty: ColumnType,
+    uses: Option<&TypeUse>,
+) -> DatabaseColumnType {
     let ColumnType::Custom(custom) = ty else {
         return DatabaseColumnType::Known(ty);
     };
-    let labels = |labels: &[&str]| labels.iter().map(|label| (*label).to_owned()).collect();
+    let labels = |declared: &[&str]| {
+        uses.map_or(declared, |used| &used.labels)
+            .iter()
+            .map(|label| (*label).to_owned())
+            .collect()
+    };
 
     match (custom.kind, custom.name) {
         (CustomKind::Enum { labels: these }, None) => DatabaseColumnType::Enum(labels(these)),
@@ -127,13 +138,15 @@ fn column_type(engine: Engine, ty: ColumnType) -> DatabaseColumnType {
             DatabaseColumnType::Enum(labels(these))
         }
         (CustomKind::Enum { .. } | CustomKind::Composite { .. }, Some(name)) => {
+            let ty = uses.map_or_else(|| name.into(), |used| used.ty);
+
             DatabaseColumnType::Named {
-                schema: name.schema().map(str::to_owned),
-                name: name.name().to_owned(),
+                schema: ty.schema.map(str::to_owned),
+                name: ty.name.to_owned(),
             }
         }
         (CustomKind::Array { column, .. }, _) => {
-            DatabaseColumnType::Array(Box::new(column_type(engine, column)))
+            DatabaseColumnType::Array(Box::new(column_type(engine, column, uses)))
         }
         (CustomKind::Set { of }, _) => DatabaseColumnType::Set(labels(of.labels())),
         _ => DatabaseColumnType::Unknown,

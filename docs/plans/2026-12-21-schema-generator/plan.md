@@ -804,7 +804,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   before the target is acquired; the same after a snapshot, a revert, and on a target that already ran some
   of the migrations; on every engine, the fold equals `read_schema` after every migration of a
   planned corpus, not only the last; done when: the migration suites and the branch checks pass
-- [ ] **T11 — Enums from plans on every engine** — tier: senior; depends on: T10;
+- [x] **T11 — Enums from plans on every engine** — tier: senior; depends on: T10;
   files: `crates/rupa-migrate/src/`, `crates/rupa-sql/src/ddl/`, `crates/rupa-core/src/schema/`,
   `crates/rupa-conformance/`, `docs/migrations.md`; senior because a step's SQL now depends on earlier
   migrations and it rewrites MySQL columns that hold data; takes the enums and their columns from
@@ -1231,3 +1231,41 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   checking, a name the engine chose is never certain, since a relation no migration made may have pushed it to
   another; a clash with such a name is left to the database. `PlanSource` is ordered. The conformance case holds
   33 scenarios. Size: 2,734 code lines (rustloc).
+
+### T11 (portable enums)
+
+- The fold tracks an enum's labels and the columns and sets of it on every engine. A new internal `Route` folds
+  the plans a target ran, or its snapshot or adoption stands for, and gives each step the current labels and the
+  columns it changes. A step's SQL can depend on earlier migrations; its checksum doesn't.
+- `Session` gains the required method `relabel(&EnumChange)` in both modes (breaking, in the footer). It does
+  nothing on PostgreSQL. `EnumChange`, `EnumColumn` and `EnumColumnError` are `#[non_exhaustive]`.
+- MySQL checks every column, then restates each from the line `SHOW CREATE TABLE` reports. A failure after the
+  first statement is `Error::Uncertain`; after `recover` with `Restored` the step goes on from columns with the
+  old labels, both, or the new ones. That holds for one enum change per migration, which the guide asks for.
+- Columns made or renamed by a `sql` step are not followed yet, with or without the `schema` feature. T12 to T14,
+  which read SQL, have to close this for `Route` too.
+- Labels with a backslash stay refused on MySQL. Renaming a label of a full 64-label `SET` is refused
+  (`EnumColumnError::Full`), since both labels must fit for a moment.
+- Foreign key checks are switched off on MySQL only when every key links columns that all change.
+- `drop_type` of an enum is refused on every engine while a column certainly uses it; a set is not a use.
+- On MySQL and SQLite, checks, index conditions, generated columns, views and triggers that name a renamed label
+  keep the old one, and the row update fires the table's triggers. Reverting an added label has no step, so on
+  MySQL a later enum step finds one label too many. The guide says all of this.
+- A plan with a MySQL enum change is previewed as the new `Execution::Partial`: its `MODIFY` ends in `...` for the
+  rest of the definition, which only the server knows. Preview and apply build their statements in one function.
+
+Decided in the review:
+
+- A snapshot whose plan has only schema steps tells itself what it made. For any other, and for an adoption, the
+  migrations it covers are followed. One helper serves status, the run and the preview.
+- After a SQL step, a native step or an imperative migration the state is uncertain. An enum step that may miss a
+  column still runs, with the new `Warning::UnknownEnumColumns`, in `validate`, `plan`, `apply` and the reverts.
+- One miss stays silent, and the guide says so: a column made by SQL beside known columns of an enum that a plan
+  made. A warning would show on every enum step after any SQL step. T12 to T14 close it where they read the SQL;
+  asking a live MySQL server for more columns with the same labels goes to the issue of deferred findings.
+- `drop_type` lets go of the enum's sets too. Renaming a label to itself is refused by the check.
+- Two spellings of a type (`status`, `public.status`) mean the same one outside PostgreSQL when only one is known.
+- What the server reports and rupa can't read has its own errors: `EnumColumnError::Description`, `Definition`.
+- `Session::relabel` stays required, without a default, as a missing one would show only once a migration runs.
+- Commit 0df7a694 doesn't build `rupa-migrate` without a mode feature; ba482483, right after it, does.
+- Size: about 1,328 code lines (rustloc), kept as one pull request.

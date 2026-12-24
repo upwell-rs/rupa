@@ -234,6 +234,13 @@ macro_rules! __session {
                 $crate::protocol::$engine::$mode::schema(self, op, sql) $($await)*
             }
 
+            $($async)* fn relabel(
+                &mut self,
+                change: &$crate::EnumChange,
+            ) -> Result<(), $crate::Error<<Self as $crate::protocol::$mode::Io>::Error>> {
+                $crate::protocol::$engine::$mode::relabel(self, change) $($await)*
+            }
+
             $($async)* fn user_statement(
                 &mut self,
                 statement: &$crate::__core::ir::Statement,

@@ -2,10 +2,11 @@ mod checksum;
 mod encode;
 mod error;
 mod identity;
+mod render;
 
 use std::fmt;
 
-use rupa_core::dialect::{DialectId, DynDialect};
+use rupa_core::dialect::DialectId;
 
 use checksum::Artifact;
 use identity::{Identity, Member};
@@ -13,9 +14,12 @@ use identity::{Identity, Member};
 pub use error::ValidationError;
 pub use identity::LoweringPanicked;
 
+#[cfg(any(feature = "sync", feature = "async"))]
+pub(crate) use render::native;
+pub(crate) use render::{normalize, render, render_step};
+
 use crate::{
-    Engine, Metadata, MigrationInfo, MigrationKind, Operation, Plan, Policy, Reversal, Version,
-    VersionScheme,
+    Engine, Metadata, MigrationInfo, MigrationKind, Plan, Policy, Reversal, Version, VersionScheme,
 };
 
 /// Canonical artifact encoding and digest algorithm identity. Frozen from the
@@ -344,58 +348,6 @@ impl CatalogEntry {
             Reversal::Irreversible | Reversal::Imperative => None,
         }
     }
-}
-
-/// An operation's script exactly as apply sends it: a planned script
-/// normalized and checked by `dialect`'s grammar, or a schema operation
-/// rendered for it and checked by the same grammar.
-pub(crate) fn render(operation: &Operation, dialect: DialectId) -> Result<String, ValidationError> {
-    match operation {
-        Operation::Sql(sql) => {
-            let sql = normalize(sql, "planned SQL")?;
-
-            crate::validate_script(&sql, dialect)?;
-
-            Ok(sql)
-        }
-        Operation::Schema(op) => {
-            let sql = rupa_sql::render_schema(op, &DynDialect::new(dialect))?;
-
-            crate::validate_script(&sql, dialect)?;
-
-            Ok(sql)
-        }
-        Operation::Native { engine, sql } => {
-            native(*engine, dialect)?;
-
-            let sql = normalize(sql, "native SQL")?;
-
-            crate::validate_script(&sql, dialect)?;
-
-            Ok(sql)
-        }
-    }
-}
-
-/// Refuses a native operation of `engine` on a `dialect` session.
-pub(crate) fn native(engine: Engine, dialect: DialectId) -> Result<(), ValidationError> {
-    if engine.dialect() != dialect {
-        return Err(ValidationError::Native { engine, dialect });
-    }
-
-    Ok(())
-}
-
-pub(crate) fn normalize(source: &str, path: &str) -> Result<String, ValidationError> {
-    let normalized = source
-        .strip_prefix('\u{feff}')
-        .unwrap_or(source)
-        .replace("\r\n", "\n");
-    if normalized.contains('\r') {
-        return Err(ValidationError::Source(path.into()));
-    }
-
-    Ok(normalized)
 }
 
 #[cfg(test)]

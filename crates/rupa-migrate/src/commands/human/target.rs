@@ -163,8 +163,16 @@ pub(super) fn steps<'a>(
 
         line(out, 2, format_args!("{rank}{}", self::entry(entry)));
 
+        if matches!(execution, Execution::Partial(_)) {
+            line(
+                out,
+                3,
+                format_args!("(in part: apply puts the rest of the column's definition for `...`)"),
+            );
+        }
+
         match execution {
-            Execution::Static(scripts) => {
+            Execution::Static(scripts) | Execution::Partial(scripts) => {
                 for script in scripts {
                     for text in script.trim().lines() {
                         line(out, 3, format_args!("{text}"));

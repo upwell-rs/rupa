@@ -1,11 +1,18 @@
 //! How each dialect declares a column of a type of one's own.
 
+use std::borrow::Cow;
+
 use rupa_core::DialectId;
 use rupa_core::custom::{CustomKind, CustomType};
-use rupa_core::schema::{ColumnDef, ColumnType};
+use rupa_core::schema::{ColumnDef, ColumnType, TypeRef};
 
 use super::error::LabelRefusal;
 use super::{SchemaError, literal, types};
+
+/// The labels an enum has once the steps before the one being written ran,
+/// if those steps created it. Not public API.
+#[doc(hidden)]
+pub type CurrentLabels<'a> = &'a dyn Fn(TypeRef) -> Option<Vec<&'static str>>;
 
 /// Which kind of MySQL column holds labels: one of them, or a set of them.
 #[derive(Debug, Clone, Copy)]
@@ -21,19 +28,21 @@ enum Labels {
 /// collation; on SQLite `VARCHAR(256)`, whose length SQLite does not check.
 /// A composite is its PostgreSQL type, and an array its element's type
 /// followed by `[]`; the other engines refuse both. A set is PostgreSQL's
-/// `BIT(64)`, MySQL's `SET(..)` and SQLite's `INTEGER`.
+/// `BIT(64)`, MySQL's `SET(..)` and SQLite's `INTEGER`. MySQL's lists the
+/// labels `current` has for the enum, or else the declared ones.
 pub(super) fn type_name(
     column: &ColumnDef,
     ty: &CustomType,
     dialect: DialectId,
+    current: CurrentLabels<'_>,
 ) -> Result<String, SchemaError> {
-    let labels = match ty.kind {
-        CustomKind::Enum { labels } => labels,
+    match ty.kind {
+        CustomKind::Enum { .. } => {}
         CustomKind::Composite { .. } => return composite(column.name, ty, dialect),
         CustomKind::Array {
             column: element, ..
-        } => return array(column, element, dialect),
-        CustomKind::Set { of } => return set(column.name, of, dialect),
+        } => return array(column, element, dialect, current),
+        CustomKind::Set { of } => return set(column.name, of, dialect, current),
         _ => {
             return Err(SchemaError::UnsupportedType {
                 column: column.name,
@@ -42,13 +51,20 @@ pub(super) fn type_name(
                 reason: "this version of rupa-sql does not know what the type stores",
             });
         }
-    };
+    }
 
     match dialect {
         DialectId::Postgres => Ok(ty.name.map_or("TEXT", |name| name.quoted()).to_owned()),
-        DialectId::MySql => mysql_labels(column.name, labels, Labels::Enum),
+        DialectId::MySql => mysql_labels(column.name, &labels(ty, current), Labels::Enum),
         _ => Ok("VARCHAR(256)".to_owned()),
     }
+}
+
+/// The labels `current` has for the enum `ty`, or else its own.
+fn labels(ty: &CustomType, current: CurrentLabels<'_>) -> Cow<'static, [&'static str]> {
+    ty.name
+        .and_then(|name| current(name.into()))
+        .map_or(Cow::Borrowed(ty.labels()), Cow::Owned)
 }
 
 /// The PostgreSQL type of a composite column; the other engines have no
@@ -76,11 +92,12 @@ fn array(
     column: &ColumnDef,
     element: ColumnType,
     dialect: DialectId,
+    current: CurrentLabels<'_>,
 ) -> Result<String, SchemaError> {
     let element = ColumnDef::new(column.name, element);
 
     match dialect {
-        DialectId::Postgres => Ok(types::type_name(&element, dialect)? + "[]"),
+        DialectId::Postgres => Ok(types::type_name(&element, dialect, current)? + "[]"),
         _ => Err(SchemaError::UnsupportedType {
             column: column.name,
             kind: "array",
@@ -92,10 +109,15 @@ fn array(
 
 /// The type of a set column of the enum `of`: 64 bits, so a label added
 /// later never changes it, or MySQL's own `SET(..)` of its labels.
-fn set(column: &'static str, of: &CustomType, dialect: DialectId) -> Result<String, SchemaError> {
+fn set(
+    column: &'static str,
+    of: &CustomType,
+    dialect: DialectId,
+    current: CurrentLabels<'_>,
+) -> Result<String, SchemaError> {
     match dialect {
         DialectId::Postgres => Ok("BIT(64)".to_owned()),
-        DialectId::MySql => mysql_labels(column, of.labels(), Labels::Set),
+        DialectId::MySql => mysql_labels(column, &labels(of, current), Labels::Set),
         _ => Ok("INTEGER".to_owned()),
     }
 }

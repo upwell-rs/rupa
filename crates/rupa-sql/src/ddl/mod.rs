@@ -18,8 +18,8 @@
 //! it has no comment clause, so a `COMMENT ON` statement follows the one that
 //! creates the commented table or column. SQLite stores no comments, so an
 //! operation that only changes one renders as an SQL comment there. Only
-//! PostgreSQL has types of one's own: elsewhere a composite type's step renders
-//! as nothing, and an enum type's is refused.
+//! PostgreSQL has types of one's own: elsewhere a type's step renders as
+//! nothing.
 
 mod column;
 mod comment;
@@ -35,6 +35,8 @@ mod table;
 mod type_steps;
 mod types;
 
+#[doc(hidden)]
+pub use custom::CurrentLabels;
 pub use error::{
     ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError, Uncreatable,
 };
@@ -44,6 +46,8 @@ pub use fold::{
     index_key_text,
 };
 pub use render::render_schema;
+#[doc(hidden)]
+pub use render::render_schema_with;
 
 #[cfg(test)]
 mod tests;

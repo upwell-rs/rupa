@@ -5,7 +5,8 @@ use rupa_core::ir::TableRef;
 use rupa_core::schema::{ColumnDef, Constraint, ConstraintKind};
 
 use super::names::{self, Name, Space};
-use super::state::{ConstraintState, Scope};
+use super::parts::ConstraintState;
+use super::state::Scope;
 use super::{FoldErrorKind, spell};
 use crate::Engine;
 
@@ -120,21 +121,22 @@ impl<M: Clone> super::Context<M> {
     /// Sets a column's comment. MySQL restates the whole column from `def`.
     pub(super) fn comment_column(
         &mut self,
+        by: &M,
         table: TableRef,
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
         let Some(at) = self.table(table)? else {
-            return Ok(());
+            return self.stray_column(by, table, def);
         };
         let Some(position) = self.column(at, def.name)? else {
-            return Ok(());
+            return self.known_column(by, at, def);
         };
         let keyed = self.tables[at]
             .primary_key
             .iter()
             .any(|key| self.same(Space::Column, key, def.name));
         let restated = if self.engine == Engine::MySql {
-            Some((spell::column(self.engine, def)?, spell::uses(def.ty)))
+            Some(self.described(def)?)
         } else {
             None
         };

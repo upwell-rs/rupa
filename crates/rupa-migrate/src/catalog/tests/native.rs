@@ -1,5 +1,6 @@
 use super::plans::{assert_distinct_digests, plan_digest, planless};
 use super::*;
+use crate::Operation;
 
 const CREATE: &str = r#"CREATE EXTENSION IF NOT EXISTS "pg_trgm""#;
 
