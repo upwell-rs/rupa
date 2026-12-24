@@ -3,21 +3,7 @@
 
 use super::*;
 use crate::tx::test_support::Fake;
-use crate::tx::test_support::asynchronous::{HeldConn, now};
-
-/// A snapshot on `conn` whose `BEGIN` was answered.
-fn open(conn: &HeldConn) -> Snapshot<'_, HeldConn> {
-    let mut snapshot = Snapshot::claim(conn)
-        .expect("the slot is free")
-        .expect("no transaction is open");
-    let begin = snapshot.begin();
-
-    snapshot.answered(&now(conn.control(begin)));
-
-    assert!(snapshot.is_open());
-
-    snapshot
-}
+use crate::tx::test_support::asynchronous::{HeldConn, now, open};
 
 #[test]
 fn a_committed_snapshot_owes_nothing() {

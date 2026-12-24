@@ -1,7 +1,7 @@
 //! An async connection whose transaction-control statements can be held in
 //! flight, and polling without a runtime.
 
-use std::future::{self, Future};
+use std::future::{self, Future, poll_fn};
 use std::num::NonZeroUsize;
 use std::pin::{Pin, pin};
 use std::sync::Mutex;
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Waker, ready};
 
 use super::{Fake, OneRow, probe};
-use crate::asynchronous::{Executor, Portal, Transactional, Tx, TxConnection};
+use crate::asynchronous::{Executor, Portal, Snapshot, Transactional, Tx, TxConnection};
 use crate::connection::DynPortal;
 use crate::dialect::{DialectId, Postgres};
 use crate::exec::{Awaited, Engine, Outcome};
@@ -254,4 +254,43 @@ pub(crate) fn now<F: Future>(future: F) -> F::Output {
         Poll::Ready(output) => output,
         Poll::Pending => panic!("the connection is not held"),
     }
+}
+
+/// A snapshot on `conn` whose `BEGIN` was answered.
+pub(crate) fn open(conn: &HeldConn) -> Snapshot<'_, HeldConn> {
+    let mut snapshot = Snapshot::claim(conn)
+        .expect("the slot is free")
+        .expect("no transaction is open");
+    let begin = snapshot.begin();
+
+    snapshot.answered(&now(conn.control(begin)));
+
+    assert!(snapshot.is_open());
+
+    snapshot
+}
+
+/// Reads `cursor` to its end and counts its rows, with a statement beside
+/// each, then ends it.
+pub(crate) fn read_async(cursor: &mut impl AsyncRowCursor) -> usize {
+    let mut rows = 0;
+
+    while let Some(read) = now(poll_fn(|cx| {
+        cursor
+            .poll_next_row(cx)
+            .map(|row| row.map(|row| row.is_ok()))
+    })) {
+        let beside = now(poll_fn(|cx| {
+            cursor.poll_beside(cx, &probe(), Expect::Affected)
+        }));
+
+        assert!(read);
+        assert!(matches!(beside, Some(Ok(_))));
+
+        rows += 1;
+    }
+
+    assert!(now(poll_fn(|cx| cursor.poll_end(cx))).is_ok());
+
+    rows
 }

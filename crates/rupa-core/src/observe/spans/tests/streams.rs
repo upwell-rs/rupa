@@ -2,25 +2,21 @@
 //! connections of the transaction tests: whatever part of a stream sends a
 //! statement, it is reported inside the transaction.
 
-use std::future::poll_fn;
-
 use tracing::Level;
 
 use super::capture::{Capture, Log};
 use crate::asynchronous::{
     self, Blocking, Executor as _, Portal as _, Snapshot, Transaction as _, Transactional as _,
-    TxConnection as _,
 };
 use crate::prepared::StaticQuery;
 use crate::query::Expect;
 use crate::raw;
-use crate::row::{AsyncRowCursor, RowCursor};
 use crate::sync::{
     self, Executor as _, Portal as _, Transaction as _, Transactional as _, begin_snapshot,
 };
 use crate::tx::TxOptions;
-use crate::tx::test_support::asynchronous::{HeldConn, now};
-use crate::tx::test_support::sync::Conn;
+use crate::tx::test_support::asynchronous::{HeldConn, now, open, read_async};
+use crate::tx::test_support::sync::{Conn, read};
 use crate::tx::test_support::{Fake, probe};
 
 /// Checks that `log` holds one transaction which ended as `outcome`, with
@@ -42,39 +38,6 @@ fn assert_inside(log: &Log, outcome: &str, statements: usize) {
     assert!(log.entered.is_empty());
 }
 
-/// Reads the row of `cursor` and its end, with a statement beside: three
-/// statements.
-fn read(mut cursor: impl RowCursor) {
-    assert!(matches!(cursor.next_row(), Some(Ok(_))));
-    assert!(matches!(
-        cursor.run_beside(&probe(), Expect::Affected),
-        Some(Ok(_))
-    ));
-    assert!(cursor.next_row().is_none());
-}
-
-/// Polls a row of `cursor`: whether there was one.
-fn row(cursor: &mut impl AsyncRowCursor) -> bool {
-    now(poll_fn(|cx| {
-        cursor.poll_next_row(cx).map(|row| row.is_some())
-    }))
-}
-
-/// [`read`] of an async cursor, which is then ended: four statements.
-fn read_async(mut cursor: impl AsyncRowCursor) {
-    assert!(row(&mut cursor));
-    assert!(matches!(
-        now(poll_fn(|cx| cursor.poll_beside(
-            cx,
-            &probe(),
-            Expect::Affected
-        ))),
-        Some(Ok(_))
-    ));
-    assert!(!row(&mut cursor));
-    assert!(now(poll_fn(|cx| cursor.poll_end(cx))).is_ok());
-}
-
 #[test]
 fn a_sync_stream_belongs_to_its_transaction() {
     let capture = Capture::new(Level::DEBUG);
@@ -82,8 +45,11 @@ fn a_sync_stream_belongs_to_its_transaction() {
 
     capture.during(|| {
         let tx = conn.begin().expect("begun");
+        let mut cursor = tx.cursor(probe(), Expect::Many, None).expect("opened");
 
-        read(tx.cursor(probe(), Expect::Many, None).expect("opened"));
+        assert_eq!(read(&mut cursor), 1);
+
+        drop(cursor);
         tx.commit().expect("committed");
     });
 
@@ -97,8 +63,11 @@ fn an_async_stream_belongs_to_its_transaction() {
 
     capture.during(|| {
         let tx = now(conn.begin()).expect("begun");
+        let mut cursor = tx.cursor(probe(), Expect::Many, None).expect("opened");
 
-        read_async(tx.cursor(probe(), Expect::Many, None).expect("opened"));
+        assert_eq!(read_async(&mut cursor), 1);
+
+        drop(cursor);
         now(tx.commit()).expect("committed");
     });
 
@@ -114,15 +83,21 @@ fn what_an_erased_sync_transaction_runs_belongs_to_it() {
         let tx = conn.begin().expect("begun");
         let portal = tx.portal().expect("the connection streams");
 
-        read(
-            portal
-                .cursor_dyn(probe(), Expect::Many, None)
-                .expect("opened"),
+        assert_eq!(
+            read(
+                &mut portal
+                    .cursor_dyn(probe(), Expect::Many, None)
+                    .expect("opened"),
+            ),
+            1
         );
-        read(
-            portal
-                .snapshot_cursor_dyn(probe(), Expect::Many, None)
-                .expect("opened"),
+        assert_eq!(
+            read(
+                &mut portal
+                    .snapshot_cursor_dyn(probe(), Expect::Many, None)
+                    .expect("opened"),
+            ),
+            1
         );
         portal.run_dyn(&probe(), Expect::Affected).expect("ran");
         tx.commit().expect("committed");
@@ -140,15 +115,21 @@ fn what_an_erased_async_transaction_runs_belongs_to_it() {
         let tx = now(conn.begin()).expect("begun");
         let portal = tx.portal().expect("the connection streams");
 
-        read_async(
-            portal
-                .cursor_dyn(probe(), Expect::Many, None)
-                .expect("opened"),
+        assert_eq!(
+            read_async(
+                &mut portal
+                    .cursor_dyn(probe(), Expect::Many, None)
+                    .expect("opened"),
+            ),
+            1
         );
-        read_async(
-            portal
-                .snapshot_cursor_dyn(probe(), Expect::Many, None)
-                .expect("opened"),
+        assert_eq!(
+            read_async(
+                &mut portal
+                    .snapshot_cursor_dyn(probe(), Expect::Many, None)
+                    .expect("opened"),
+            ),
+            1
         );
         now(portal.run_dyn(&probe(), Expect::Affected)).expect("ran");
         now(tx.commit()).expect("committed");
@@ -176,12 +157,7 @@ fn a_sync_snapshot_holds_what_runs_within_it() {
 
 /// Opens a snapshot on `conn` and runs a statement within it.
 fn snapshot(conn: &HeldConn) -> Snapshot<'_, HeldConn> {
-    let mut snapshot = Snapshot::claim(conn)
-        .expect("the slot is free")
-        .expect("no transaction is open");
-    let begin = snapshot.begin();
-
-    snapshot.answered(&now(conn.control(begin)));
+    let snapshot = open(conn);
 
     asynchronous::within_snapshot(Some(&snapshot), || {
         now(conn.execute(&probe(), Expect::Affected))

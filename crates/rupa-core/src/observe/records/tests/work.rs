@@ -7,7 +7,7 @@ use std::pin::pin;
 use log::Level;
 
 use super::capture::{Logged, logged_during};
-use super::{ELAPSED, assert_hidden, ends, logged};
+use super::expected::{ELAPSED, assert_hidden, ends, logged};
 use crate::dialect::DialectId;
 use crate::exec::ExecError;
 use crate::observe::event::End;
@@ -167,6 +167,7 @@ fn work_is_logged_without_messages_migration_sql_or_names() {
 
         assert!(connected.is_err() && migrated.is_err());
     });
+
     assert_eq!(
         ends(&records),
         [
