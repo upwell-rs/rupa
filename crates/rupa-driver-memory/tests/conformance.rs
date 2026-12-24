@@ -1,3 +1,5 @@
+//! Runs the shared conformance suite against the memory backend.
+
 mod common;
 
 use rupa_conformance::{

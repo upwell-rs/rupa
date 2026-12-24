@@ -7,7 +7,7 @@ use crate::value::Value;
 
 use super::columns::{all_equal, is_linked, linked, resolve_all};
 use super::keys::Link;
-use super::op::{Step, resolve};
+use super::op::{Step, resolved};
 
 /// Rows a [`Delete`](super::delete::Delete) leaves alone: those with one of
 /// some keys, in the columns that tell them apart, and with the values of
@@ -73,7 +73,7 @@ impl Kept {
     /// Whether there is any such row, after the operations `earlier`: a
     /// `NULL` in a key identifies none.
     pub(super) fn is_any(&self, earlier: &[Step]) -> bool {
-        let is_null = |link: &Link| resolve(link.value.clone(), earlier).is_null();
+        let is_null = |link: &Link| resolved(&link.value, earlier).is_null();
 
         !self.keys.is_empty() && !self.links.iter().any(is_null)
     }

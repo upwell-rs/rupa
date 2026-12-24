@@ -5,6 +5,7 @@
 use rupa::prelude::*;
 use rupa_driver_memory::MemoryDb;
 
+/// An order, whose key the database generates.
 #[derive(Entity)]
 #[entity(table = "orders", insert)]
 pub struct Order {
@@ -13,6 +14,7 @@ pub struct Order {
     pub note: String,
 }
 
+/// A line of an order.
 #[derive(Entity)]
 #[entity(table = "lines", insert, delete, update_columns)]
 pub struct Line {
@@ -23,6 +25,7 @@ pub struct Line {
     pub sku: String,
 }
 
+/// A line, saved under its order.
 #[derive(Model)]
 #[model(entity = Line, insert(parent = order_id), update)]
 pub struct LineEdit {
@@ -33,6 +36,7 @@ pub struct LineEdit {
 
 macro_rules! order_edit {
     ($name:ident, $key:tt, $($option:ident),+) => {
+        /// An order that writes its lines with the options given to the macro.
         #[derive(Model)]
         #[model(entity = Order, insert, update)]
         pub struct $name {
@@ -47,6 +51,7 @@ macro_rules! order_edit {
 
 macro_rules! line_by_key {
     ($name:ident, $key:tt) => {
+        /// A line whose key type is given to the macro.
         #[derive(Model)]
         #[model(entity = Line, update)]
         pub struct $name {
