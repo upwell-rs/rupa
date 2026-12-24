@@ -10,6 +10,10 @@ pub(super) const TRANSACTIONS: &str = "rupa_transactions_total";
 pub(super) const TRANSACTION_DURATION: &str = "rupa_transaction_duration_seconds";
 /// Histogram: how long opening connections took.
 pub(super) const CONNECTION_OPEN_DURATION: &str = "rupa_connection_open_duration_seconds";
+/// Histogram: how long it took to check a connection out of a pool.
+pub(super) const POOL_ACQUIRE_DURATION: &str = "rupa_pool_acquire_duration_seconds";
+/// Counter: checkouts that ended because no connection was free in time.
+pub(super) const POOL_TIMEOUTS: &str = "rupa_pool_timeouts_total";
 /// Histogram: how long migration commands took.
 pub(super) const MIGRATION_RUN_DURATION: &str = "rupa_migration_run_duration_seconds";
 /// Histogram: how long single migrations took.

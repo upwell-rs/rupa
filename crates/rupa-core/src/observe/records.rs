@@ -92,6 +92,11 @@ impl fmt::Display for Line<'_, '_> {
                 dialect,
                 end,
                 elapsed,
+            }
+            | Event::Checkout {
+                dialect,
+                end,
+                elapsed,
             } => {
                 field(f, DB_SYSTEM, dialect.as_str())?;
                 ended(f, end, elapsed)

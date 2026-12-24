@@ -1,7 +1,7 @@
 # Observability
 
 rupa can report the work it does on a database: statements, transactions,
-connections and migrations. It reports through the `tracing` crate or the
+connections, pools and migrations. It reports through the `tracing` crate or the
 `log` crate. Both are cargo features of `rupa`, off by default and not part of
 `full`. Without them nothing is measured: no clock is read and nothing is
 allocated.
@@ -37,6 +37,7 @@ Each piece of work is one event, written when the work ends:
 | `rupa::fetch` | a stream that failed after its first rows |
 | `rupa::transaction` | a transaction or savepoint |
 | `rupa::connection` | opening a connection |
+| `rupa::pool` | waiting for a connection of a pool, only if none was free in time |
 | `rupa::migration` | a migration command, a migration, or a schema change |
 
 Messages look like this:
@@ -46,6 +47,7 @@ select on sqlite took 412µs: SELECT "id", "name" FROM "users" WHERE "id" = ?1
 slow raw on postgresql took 1.2s
 transaction on sqlite committed after 3.1ms
 connecting to mysql failed after 2.1ms (Connection(Refused))
+waiting for a connection to postgresql failed after 5s (Timeout(Pool))
 create_table on postgresql took 5.2ms
 apply of migration 0007 of app on postgresql took 18.4ms
 migration run apply of app on postgresql took 31.9ms
@@ -59,6 +61,7 @@ Events are `DEBUG`, except for these, which are `WARN`:
 - a stream that failed after its first rows
 - a transaction or savepoint that failed to begin, commit or roll back
 - a connection that could not be opened, or whose opening was cancelled
+- a pool that had no connection to hand out within its `acquire_timeout`
 - a migration command or migration that failed or was cancelled
 - a schema change that failed
 
@@ -67,7 +70,7 @@ that is dropped and rolled back ends as `dropped`, which is not a warning.
 
 Work is cancelled when its future is dropped before it is done, or when it
 panics. An async pool drops a connection attempt when its `acquire_timeout`
-passes, so that attempt is reported as cancelled.
+passes, so that attempt is reported as cancelled, and the wait as timed out.
 
 ### Connections
 
@@ -75,6 +78,14 @@ rupa reports the connections it opens: those of its pools, and those from
 `connect`, `open` and `open_in_memory`. What rupa sends to set a connection up
 is part of opening it. A connection the application opens itself and hands to
 rupa is not reported.
+
+### Pools
+
+A statement, stream or transaction on a pool first waits for one of its
+connections. If the pool's `acquire_timeout` passes, there is a warning with
+the target `rupa::pool`. It says how long the wait was. A wait that ends in any
+other way has no event: it got a connection, failed for another reason, or was
+cancelled.
 
 ### Migrations
 
@@ -108,8 +119,8 @@ the same target as its event:
 
 Spans are nested as the work is: a statement is inside the span of its
 transaction, and a schema change inside its migration, which is inside its
-command. A failed stream has no span of its own. Spans are created only once a
-`tracing` subscriber has been set. `log` has no spans.
+command. A failed stream and a wait for a pool have no span of their own. Spans
+are created only once a `tracing` subscriber has been set. `log` has no spans.
 
 ## Fields
 
@@ -232,7 +243,7 @@ Some work has no event of its own:
   lock. If one fails, the command is reported as failed.
 - Reading the later rows of a stream, unless it fails.
 - Closing a server cursor.
-- Waiting for a free connection of a pool.
+- Waiting for a connection of a pool, unless none was free in time.
 - A statement that rupa refuses before it is sent, for example because a
   stream is still open on the connection.
 - Statements the application sends through the driver's own connection.

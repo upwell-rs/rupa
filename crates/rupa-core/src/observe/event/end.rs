@@ -1,6 +1,6 @@
 //! How observed work ends: [`End`], and [`TransactionEnd`] for a transaction.
 
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, TimeoutKind};
 use crate::observe::Failure;
 
 /// How a call that did some work ended.
@@ -32,6 +32,11 @@ impl End {
             Self::Failed(_) => "failed",
             Self::Cancelled => "cancelled",
         }
+    }
+
+    /// Whether a pool had no connection to hand out in time.
+    pub(in crate::observe) const fn is_pool_timeout(self) -> bool {
+        matches!(self, Self::Failed(ErrorKind::Timeout(TimeoutKind::Pool)))
     }
 
     /// The kind of the failure, if it failed.

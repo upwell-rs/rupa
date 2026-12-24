@@ -13,10 +13,12 @@ use crate::asynchronous::Blocking;
 use crate::asynchronous::{Executor, PoolCursor, Portal, Transactional, Tx, TxConnection};
 use crate::config::DbConfig;
 use crate::connection::{DynConnection, DynPortal};
+use crate::dialect::Dialect as _;
 use crate::error::{ConnectError, DatabaseError, TxError};
 use crate::exec::{Awaited, BoxFuture, ExecError, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::LockKey;
+use crate::observe::Work;
 use crate::portal::Parts;
 use crate::portal::checkout::lent::LentCursor;
 use crate::prepared::Bound;
@@ -263,11 +265,15 @@ where
 impl<E: TxConnection> Shared<E> {
     /// Waits for the connection and cleans it.
     async fn get(&self) -> Result<Pooled<futures_util::lock::OwnedMutexGuard<E>>, E::Error> {
-        let conn = self.conn.clone().lock_owned().await;
+        Work::Checkout(self.dialect.id())
+            .awaited(async {
+                let conn = self.conn.clone().lock_owned().await;
 
-        conn.clean().await?;
+                conn.clean().await?;
 
-        Ok(Pooled(conn))
+                Ok(Pooled(conn))
+            })
+            .await
     }
 }
 

@@ -143,8 +143,9 @@ jobs:
       # With `tracing` too, `log` reports through it, so its own records need a
       # run without.
       - run: cargo nextest run --profile ci -p rupa-core --features log,sync,async -E 'test(observe::) or test(tx::) or test(portal::) or binary(log_bridge)'
-      # `metrics` alone writes nothing and must still count everything.
-      - run: cargo nextest run --profile ci -p rupa-core --features metrics,sync,async -E 'test(observe::) or test(tx::) or test(portal::)'
+      # `metrics` alone writes nothing and must still count everything, pools
+      # included.
+      - run: cargo nextest run --profile ci -p rupa-core --features metrics,sync,async,r2d2,deadpool -E 'test(observe::) or test(tx::) or test(portal::)'
       # Without a feature that listens, observations must cost nothing; the runs
       # above turn one on, which leaves those tests out.
       - run: cargo nextest run --profile ci -p rupa-core --features sync,async -E 'test(observe::) or test(tx::) or test(portal::)'

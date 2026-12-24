@@ -1,5 +1,5 @@
 //! What applications can see of the work rupa does on a database: statements,
-//! transactions, connections and migrations.
+//! transactions, connections, pools and migrations.
 //!
 //! [`Work`] describes a call, and its `now` (sync) or `awaited` (async) runs
 //! and reports it. Drivers use the shorter `now` and `awaited` for the

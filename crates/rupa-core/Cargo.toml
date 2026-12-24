@@ -22,17 +22,17 @@ enumset = ["dep:enumset"]
 # Unstable until aquifer itself is stable: it follows aquifer's pre-releases,
 # so any rupa release may move to an incompatible aquifer version.
 aquifer = ["dep:aquifer"]
-# Spans and events for statements, transactions, connections and migrations
-# through `tracing`, with failures and slow statements as warnings. Off
-# by default: without it, nothing is read or allocated for observation.
+# Spans and events for statements, transactions, connections, pool timeouts and
+# migrations through `tracing`, with failures and slow statements as warnings.
+# Off by default: without it, nothing is read or allocated for observation.
 tracing = ["dep:tracing"]
 # The same events as `log` records. Off by default. Together with `tracing`,
 # only the `tracing` event is emitted, and tracing's own `log` feature, which
 # this turns on, makes a record of it until a subscriber is set.
 log = ["dep:log", "tracing?/log"]
-# Counts and times of the same work through the `metrics` crate, beside
-# `tracing` or `log` or alone. Off by default. The application installs the
-# recorder. Names and labels may change until 1.0.
+# Counts and times of the same work and of every pool checkout, through the
+# `metrics` crate, beside `tracing` or `log` or alone. Off by default. The
+# application installs the recorder. Names and labels may change until 1.0.
 metrics = ["dep:metrics"]
 # Sync executors, transactions and pools: the `sync` module.
 sync = ["dep:self_cell"]

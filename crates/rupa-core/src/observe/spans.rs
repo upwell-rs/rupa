@@ -9,7 +9,8 @@ use tracing::{Span, debug_span};
 
 use super::Work;
 use super::event::target::{
-    CONNECTION_TARGET, FETCH_TARGET, MIGRATION_TARGET, STATEMENT_TARGET, TRANSACTION_TARGET,
+    CONNECTION_TARGET, FETCH_TARGET, MIGRATION_TARGET, POOL_TARGET, STATEMENT_TARGET,
+    TRANSACTION_TARGET,
 };
 use super::event::{Event, Level, TransactionStep};
 use super::fields::{
@@ -67,6 +68,7 @@ impl Signals for Spans {
                 { OUTCOME } = Empty,
                 { ERROR_TYPE } = Empty,
             ),
+            Work::Checkout(_) => Span::none(),
             Work::MigrationRun(run) => debug_span!(
                 target: MIGRATION_TARGET,
                 "migration_run",
@@ -121,6 +123,7 @@ impl Signals for Spans {
         let (outcome, kind) = match event {
             Event::Statement { end, .. }
             | Event::Connection { end, .. }
+            | Event::Checkout { end, .. }
             | Event::MigrationRun { end, .. }
             | Event::Migration { end, .. }
             | Event::SchemaChange { end, .. } => (end.as_str(), end.error_type()),
@@ -182,6 +185,16 @@ impl Signals for Spans {
                 end,
                 elapsed,
             } => write_event!(level, event, CONNECTION_TARGET, {
+                { DB_SYSTEM } = dialect.as_str(),
+                { OUTCOME } = end.as_str(),
+                { ERROR_TYPE } = end.error_type().map(debug),
+                { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
+            }),
+            Event::Checkout {
+                dialect,
+                end,
+                elapsed,
+            } => write_event!(level, event, POOL_TARGET, {
                 { DB_SYSTEM } = dialect.as_str(),
                 { OUTCOME } = end.as_str(),
                 { ERROR_TYPE } = end.error_type().map(debug),

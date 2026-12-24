@@ -51,9 +51,12 @@ pub(super) trait Signals {
     fn write(level: Level, target: &'static str, event: &Event<'_>);
 }
 
-/// Emits `event`: the entry point of all log output, whatever it is about.
+/// Emits `event`, if it is one to write: the entry point of all log output,
+/// whatever it is about.
 pub(super) fn emit<S: Signals>(event: &Event<'_>) {
-    S::write(event.level(), event.target(), event);
+    if let Some(level) = event.level() {
+        S::write(level, event.target(), event);
+    }
 }
 
 /// What an observation kept, if it kept anything.

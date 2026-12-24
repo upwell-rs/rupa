@@ -13,6 +13,10 @@ pub(crate) enum Fake {
     Result(#[from] ResultError),
     #[error("refused")]
     Refused,
+    /// A pool of fake connections handed none out.
+    #[cfg(all(feature = "metrics", feature = "r2d2", feature = "deadpool"))]
+    #[error(transparent)]
+    Pool(Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl ExecError for Fake {
@@ -20,6 +24,17 @@ impl ExecError for Fake {
         match self {
             Fake::Result(e) => Some(e),
             Fake::Tx(_) | Fake::Refused => None,
+            #[cfg(all(feature = "metrics", feature = "r2d2", feature = "deadpool"))]
+            Fake::Pool(_) => None,
+        }
+    }
+
+    #[cfg(all(feature = "metrics", feature = "r2d2", feature = "deadpool"))]
+    fn kind(&self) -> crate::error::ErrorKind {
+        match self {
+            Fake::Pool(e) => crate::pool::CheckoutError::kind_of(&**e),
+            Fake::Result(e) => e.kind(),
+            Fake::Tx(_) | Fake::Refused => crate::error::ErrorKind::Other,
         }
     }
 }

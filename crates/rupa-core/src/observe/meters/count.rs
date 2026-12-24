@@ -7,8 +7,8 @@ use metrics::{Key, Label, Level, Metadata, with_recorder};
 use super::key::key;
 use super::names::{
     COMMAND, CONNECTION_OPEN_DURATION, DIALECT, DIRECTION, FAILED_STEP, FETCH_FAILURES, KIND,
-    MIGRATION_DURATION, MIGRATION_RUN_DURATION, OPERATION, OUTCOME, SCHEMA_CHANGE_DURATION,
-    STATEMENT_DURATION, TRANSACTION_DURATION, TRANSACTIONS,
+    MIGRATION_DURATION, MIGRATION_RUN_DURATION, OPERATION, OUTCOME, POOL_ACQUIRE_DURATION,
+    POOL_TIMEOUTS, SCHEMA_CHANGE_DURATION, STATEMENT_DURATION, TRANSACTION_DURATION, TRANSACTIONS,
 };
 use super::outcome::{Outcome, TransactionKind, TransactionOutcome};
 use crate::dialect::DialectId;
@@ -72,6 +72,19 @@ pub(in crate::observe) fn count(event: &Event<'_>) {
             let key = key!(CONNECTION_OPEN_DURATION, dialect(dialect), outcome(end));
 
             time(key, target, elapsed);
+        }
+        Event::Checkout {
+            dialect,
+            end,
+            elapsed,
+        } => {
+            let key = key!(POOL_ACQUIRE_DURATION, dialect(dialect), outcome(end));
+
+            time(key, target, elapsed);
+
+            if end.is_pool_timeout() {
+                add_one(key!(POOL_TIMEOUTS, dialect(dialect)), target);
+            }
         }
         Event::MigrationRun { run, end, elapsed } => {
             let key = key!(

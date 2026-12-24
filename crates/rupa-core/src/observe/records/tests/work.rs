@@ -1,5 +1,5 @@
-//! The records of connections, migrations, schema changes and the later rows
-//! of a stream.
+//! The records of connections, pools, migrations, schema changes and the later
+//! rows of a stream.
 
 use std::future;
 use std::pin::pin;
@@ -9,6 +9,7 @@ use log::Level;
 use super::capture::{Logged, logged_during};
 use super::expected::{ELAPSED, assert_hidden, ends, logged};
 use crate::dialect::DialectId;
+use crate::error::{ErrorKind, TimeoutKind};
 use crate::exec::ExecError;
 use crate::observe::event::End;
 use crate::observe::records::Records;
@@ -109,6 +110,34 @@ fn each_kind_of_work_is_one_record_with_its_fields() {
             assert_eq!(records, [logged(level, target, text)]);
         }
     }
+}
+
+#[test]
+fn only_a_checkout_whose_wait_ran_out_is_a_record() {
+    let timed_out = End::Failed(ErrorKind::Timeout(TimeoutKind::Pool));
+    let records = logged_during(|| {
+        for end in [
+            End::Succeeded,
+            End::Failed(Refused.kind()),
+            End::Cancelled,
+            timed_out,
+        ] {
+            emit::<Records>(&Work::Checkout(DIALECT).ended(end, ELAPSED));
+        }
+    });
+
+    assert_eq!(
+        seen(&records),
+        [(
+            Level::Warn,
+            "rupa::pool",
+            concat!(
+                "waiting for a connection to postgresql failed after 1.5s (Timeout(Pool))",
+                r#" db.system.name="postgresql" outcome="failed" error.type=Timeout(Pool)"#,
+                " elapsed_seconds=1.5",
+            )
+        )]
+    );
 }
 
 #[test]

@@ -102,14 +102,18 @@ macro_rules! r2d2_pool {
             type Conn = $crate::pool::Pooled<$crate::pool::r2d2::__r2d2::PooledConnection<$manager>>;
 
             fn get(&self) -> ::std::result::Result<Self::Conn, $error> {
-                self.pool
-                    .get()
-                    .map($crate::pool::Pooled::new)
-                    .map_err(|e| {
-                        $error::Pool(::std::boxed::Box::new(
-                            $crate::pool::CheckoutError::timed_out(e),
-                        ))
-                    })
+                let dialect = $crate::dialect::Dialect::id(&self.dialect);
+
+                $crate::observe::Work::Checkout(dialect).now(|| {
+                    self.pool
+                        .get()
+                        .map($crate::pool::Pooled::new)
+                        .map_err(|e| {
+                            $error::Pool(::std::boxed::Box::new(
+                                $crate::pool::CheckoutError::timed_out(e),
+                            ))
+                        })
+                })
             }
 
             fn status(&self) -> $crate::pool::PoolStatus {

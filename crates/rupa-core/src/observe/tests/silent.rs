@@ -76,6 +76,7 @@ fn every_kind_of_work_passes_its_result_through() {
 
     for work in [
         Work::Connection(DialectId::MySql),
+        Work::Checkout(DialectId::MySql),
         Work::MigrationRun(run),
         Work::Migration(migration),
         Work::SchemaChange(change),

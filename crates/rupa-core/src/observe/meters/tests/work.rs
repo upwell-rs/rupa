@@ -1,11 +1,11 @@
-//! What connections and migrations add to.
+//! What connections, checkouts and migrations add to.
 
 use std::future;
 use std::pin::pin;
 
 use super::capture::{recorded_during, series};
 use crate::dialect::DialectId;
-use crate::observe::test_support::{Refused, migration, poll, run, schema_change};
+use crate::observe::test_support::{NoneFree, Refused, migration, poll, run, schema_change};
 use crate::observe::{MigrationCommand, MigrationDirection, MigrationVersion, Work};
 
 const DIALECT: DialectId = DialectId::MySql;
@@ -38,6 +38,34 @@ fn opening_a_connection_is_timed() {
         Work::Connection(DIALECT),
         "rupa_connection_open_duration_seconds",
         "",
+    );
+}
+
+#[test]
+fn waiting_for_a_pool_is_timed_whichever_way_it_ends() {
+    assert_timed(
+        Work::Checkout(DIALECT),
+        "rupa_pool_acquire_duration_seconds",
+        "",
+    );
+}
+
+#[test]
+fn a_pool_timeout_is_a_failed_wait_and_counted() {
+    let recorded = recorded_during(|| {
+        assert!(
+            Work::Checkout(DIALECT)
+                .now(|| Err::<(), _>(NoneFree))
+                .is_err()
+        );
+    });
+
+    assert_eq!(
+        series(&recorded),
+        [
+            r#"histogram rupa_pool_acquire_duration_seconds{dialect="mysql",outcome="failed"}"#,
+            r#"counter rupa_pool_timeouts_total{dialect="mysql"}"#,
+        ]
     );
 }
 

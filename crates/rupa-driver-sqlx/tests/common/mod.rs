@@ -102,7 +102,8 @@ fn impatient() -> PoolConfig {
     PoolConfig::default().acquire_timeout(Some(Duration::from_millis(100)))
 }
 
-/// What connecting to `url` reports, of a single connection and of a pool's.
+/// What connecting to `url` reports, of a single connection and of a pool's,
+/// and what a pool there reports when it has no free connection.
 #[allow(
     dead_code,
     reason = "each test binary uses what it needs of these helpers"
@@ -115,6 +116,12 @@ pub async fn observed_connections<DB: PoolBackend>(dialect: DialectId, url: &str
     rupa_conformance::run_observed_connection(dialect, url, async |url| {
         SqlxPool::<DB>::connect_one(&DbConfig::new(url)).await
     })
+    .await;
+    rupa_conformance::run_observed_checkout(
+        &SqlxPool::<DB>::connect(&rupa_conformance::impatient_pool_of_one(url))
+            .await
+            .expect("pool"),
+    )
     .await;
 }
 
