@@ -50,16 +50,29 @@ fn a_model_without_options_writes_nothing() {
 
 #[test]
 fn each_option_is_recorded_in_order() {
-    let parent = || Some(parse_quote!(order_id));
+    let parent = || vec![parse_quote!(order_id)];
     let cases = [
         (
             quote::quote!(insert),
-            vec![WriteOption::Insert { parent: None }],
+            vec![WriteOption::Insert { parent: Vec::new() }],
         ),
         (quote::quote!(update), vec![WriteOption::Update]),
         (
             quote::quote!(insert(parent = order_id)),
             vec![WriteOption::Insert { parent: parent() }],
+        ),
+        (
+            quote::quote!(insert(parent = (order_id))),
+            vec![WriteOption::Insert { parent: parent() }],
+        ),
+        (
+            quote::quote!(insert(parent = (stack, key,)), update),
+            vec![
+                WriteOption::Insert {
+                    parent: vec![parse_quote!(stack), parse_quote!(key)],
+                },
+                WriteOption::Update,
+            ],
         ),
         (
             quote::quote!(update, insert(parent = order_id,), snapshot = false),
@@ -93,7 +106,10 @@ fn options_of_several_attributes_are_one_list() {
 
     assert_eq!(
         options,
-        [WriteOption::Insert { parent: None }, WriteOption::Update]
+        [
+            WriteOption::Insert { parent: Vec::new() },
+            WriteOption::Update
+        ]
     );
 }
 
@@ -113,7 +129,8 @@ fn wrong_options_are_refused() {
         ),
         (
             quote::quote!(insert = true),
-            "`insert` takes no value; a column the parent supplies is `insert(parent = column)`",
+            "`insert` takes no value; the columns the parent supplies are `insert(parent = column)` \
+             or `insert(parent = (a, b))`",
         ),
         (
             quote::quote!(update = true),
@@ -125,15 +142,28 @@ fn wrong_options_are_refused() {
         ),
         (
             quote::quote!(insert()),
-            "name the column the parent supplies: `insert(parent = column)`",
+            "name the columns the parent supplies: `insert(parent = column)` or \
+             `insert(parent = (a, b))`",
         ),
         (
             quote::quote!(insert(child = order_id)),
-            "expected `parent = column`",
+            "expected `parent = column` or `parent = (a, b)`",
         ),
         (
             quote::quote!(insert(parent = order_id, parent = tenant_id)),
             "`parent` given twice",
+        ),
+        (
+            quote::quote!(insert(parent = (stack, key), parent = tenant_id)),
+            "`parent` given twice",
+        ),
+        (
+            quote::quote!(insert(parent = (stack, stack))),
+            "`stack` given twice",
+        ),
+        (
+            quote::quote!(insert(parent = ())),
+            "expected at least one field",
         ),
         (quote::quote!(insert(parent)), "expected `=`"),
         (

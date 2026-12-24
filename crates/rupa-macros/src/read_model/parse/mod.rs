@@ -233,7 +233,7 @@ struct ModelAttr {
 }
 
 /// `#[model(entity = Base, inner_join = .., left_join = .., snapshot = ..,
-/// insert, insert(parent = column), update)]`.
+/// insert, insert(parent = column | (a, b)), update)]`.
 fn model_attr(input: &DeriveInput) -> syn::Result<ModelAttr> {
     let mut base = None;
     let mut joins = Vec::new();
