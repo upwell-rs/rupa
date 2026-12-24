@@ -1,3 +1,5 @@
+//! Tests of the pool and its URLs.
+
 use super::*;
 use rupa_core::sync::Pool;
 use std::path::PathBuf;

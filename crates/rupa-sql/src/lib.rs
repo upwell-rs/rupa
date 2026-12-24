@@ -213,9 +213,14 @@ pub fn render(statement: &Statement, dialect: &dyn Dialect) -> Result<Rendered, 
 pub fn prepare(statement: &Statement, dialect: &dyn Dialect) -> Result<Prepared, RenderError> {
     statement.check_sources()?;
 
-    let (sql, bindings) = writer::Writer::new(dialect, syntax_for(dialect)?).prepare(statement)?;
+    let (sql, bindings, keep) =
+        writer::Writer::new(dialect, syntax_for(dialect)?).prepare(statement)?;
+    let prepared = Prepared::new(sql, bindings);
 
-    Ok(Prepared::new(sql, bindings))
+    Ok(match keep {
+        Keep::Cached => prepared.fixed_text(),
+        Keep::Once => prepared,
+    })
 }
 
 /// Renders a query's statement for `dialect`. A [refused](Query::refused)

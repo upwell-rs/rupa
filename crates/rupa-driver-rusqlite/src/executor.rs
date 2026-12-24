@@ -219,15 +219,19 @@ impl SqliteExecutor {
         let values = prepared.values(bound.values()).map_err(ResultError::from)?;
         let conn = self.ready()?;
 
-        self.observed(bound.statement(), SqlText::Fixed(prepared.sql()), || {
-            run(
-                &conn,
-                prepared.sql(),
-                Keep::Cached,
-                values.map(ParamRef),
-                expect,
-            )
-        })
+        self.observed(
+            bound.statement(),
+            SqlText::from(prepared.reported()),
+            || {
+                run(
+                    &conn,
+                    prepared.sql(),
+                    Keep::Cached,
+                    values.map(ParamRef),
+                    expect,
+                )
+            },
+        )
     }
 
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.

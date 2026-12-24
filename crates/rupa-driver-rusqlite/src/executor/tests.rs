@@ -1,3 +1,5 @@
+//! Tests of the executor.
+
 use super::*;
 
 #[test]

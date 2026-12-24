@@ -275,3 +275,27 @@ fn only_text_fixed_at_compile_time_is_reported() {
     assert_eq!(fixed_rendered.reported(), Some("SELECT 1 WHERE id = $1"));
     assert_eq!(run_time_rendered.reported(), None);
 }
+
+#[test]
+fn prepared_text_is_reported_only_when_fixed_at_compile_time() {
+    let fixed = raw()
+        .sql("SELECT 1 WHERE id = ")
+        .bind(1i64)
+        .affected()
+        .into_statement();
+    let run_time = [
+        ids_of("b".to_owned()).into_statement(),
+        one_where("id = 1".to_owned()),
+        nested("t".to_owned()),
+    ];
+
+    let reported = prepare(&fixed, &Postgres).expect("renders");
+
+    assert_eq!(reported.reported(), Some("SELECT 1 WHERE id = $1"));
+
+    for statement in run_time {
+        let prepared = prepare(&statement, &Postgres).expect("renders");
+
+        assert_eq!(prepared.reported(), None, "{}", prepared.sql());
+    }
+}

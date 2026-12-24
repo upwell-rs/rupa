@@ -34,10 +34,12 @@ pub struct Prepared {
     sql: Arc<str>,
     bindings: Box<[Binding]>,
     slots: usize,
+    fixed: bool,
 }
 
 impl Prepared {
-    /// SQL `sql` whose placeholders bind `bindings`, in order.
+    /// SQL `sql` whose placeholders bind `bindings`, in order. The text is
+    /// taken to be made at run time, so it is never reported.
     pub fn new(sql: impl Into<Arc<str>>, bindings: Vec<Binding>) -> Self {
         let slots = bindings
             .iter()
@@ -52,7 +54,25 @@ impl Prepared {
             sql: sql.into(),
             bindings: bindings.into_boxed_slice(),
             slots,
+            fixed: false,
         }
+    }
+
+    /// Marks the text as fixed at compile time but for its placeholders, so
+    /// that it may be reported.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn fixed_text(mut self) -> Self {
+        self.fixed = true;
+
+        self
+    }
+
+    /// The text as far as it may be reported: `None` unless it is
+    /// [marked](Self::fixed_text) as fixed, as other text may contain data.
+    #[doc(hidden)]
+    pub fn reported(&self) -> Option<&str> {
+        self.fixed.then_some(&*self.sql)
     }
 
     /// The SQL, with the dialect's placeholders.
