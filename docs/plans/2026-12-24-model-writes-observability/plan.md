@@ -1,0 +1,338 @@
+# Model writes and observability
+
+**Branch:** feat/345-model-flat-writes
+**Issue:** #345, #308, #330
+
+## Goal
+
+`#[derive(Model)]` only reads today. This plan makes it write as well: a model can insert and update
+its own table, the to-one rows it joins and the to-many rows it loads, in one atomic call. The
+`Insertable` and `Updatable` derives stay, for small insert structs and for patches (owner, Q32).
+
+Beside it, in a stack of its own, applications can see what rupa runs: `tracing` spans, `log` records
+with a slow-statement threshold, and `metrics`, each behind its own off-by-default feature (#308).
+
+## Acceptance criteria
+
+Model writes (#345):
+
+- `#[model(entity = E, insert, update)]` lets one struct be read, inserted and updated. A model
+  without nested writes works everywhere an `Insertable` or `Updatable` shape does today.
+- `insert::<E>().model(&m)` and `update::<E>().model(&m)` write the model and every nested field that
+  opted in, all or nothing: on a pool, a connection, an open transaction and `Database`.
+- A key the database generates reaches the rows that refer to it, on PostgreSQL, SQLite and MySQL.
+- Joined rows are written only with `#[inner_join(insert, update)]` / `#[left_join(..)]`, and loaded
+  rows only with `#[loaded(insert, update, delete)]`.
+- Rows missing from a saved `#[loaded]` list are kept, unless the field says `delete` (owner, Q33:
+  one default, and configurable).
+- A child or joined row that does not belong to the parent is never changed: the write fails with a
+  typed error and rolls back.
+- No operation silently leaves out a field that opted in. What cannot be written does not compile,
+  and the error names the token.
+- Repositories can take such a model: `#[query(insert, model)]` and `#[query(update, model)]`.
+
+Observability (#308, #330):
+
+- With `tracing`, statements and transactions emit spans. With `log`, statements emit records. With
+  `metrics`, statements, transactions and pool checkouts emit counters and histograms.
+- Statements slower than a configurable threshold are reported at `WARN`.
+- Bound values, SQL text made at run time and database error messages are never emitted.
+- With the features off, no clock is read and nothing is allocated for them.
+- `PoolStatus`, `PoolConfig`, `DbConfig` and the driver option structs are `#[non_exhaustive]` and can
+  still be built by callers.
+- With the `aquifer` feature, `DbConfig`, `PoolConfig` and the driver option structs are aquifer
+  `Config` types with a schema and defaults, so an application can nest or bind them directly.
+- `${KEY:default}` placeholders and environment values work in every field, driver options included.
+
+## Approach
+
+### What a written model looks like
+
+```rust
+#[derive(Model)]
+#[model(entity = Order, insert, update)]
+struct OrderEdit {
+    #[id] id: Option<i64>,
+    note: Option<String>,
+    #[inner_join(update)] customer: CustomerEdit,
+    #[loaded(insert, update, delete)] lines: Vec<LineEdit>,
+}
+
+#[derive(Model)]
+#[model(entity = Line, insert(parent = order_id), update)]
+struct LineEdit { #[id] id: Option<i64>, sku: String, quantity: i32 }
+
+insert::<Order>().model(&order).execute(&db)?;              // Order's id
+update::<Order>().model(&order).execute(&db)?;              // ()
+update::<Order>().model(&order).returning().execute(&db)?;  // OrderEdit, read back
+```
+
+### Rules for the model's own table
+
+- `update` needs `#[id]` on the key fields, as `Updatable` does; the same const check
+  (`is_id_fields`) applies. `#[id]` is new on `Model` and allowed on read-only models too.
+- A key field is the key's type or `Option` of it. `None` means "not stored yet". Updating a model
+  whose own key is `None` is `WriteError::NoKey`.
+- Every other written field is a column of the base (plain, or `#[from(column)]`) with exactly the
+  column's type. An `Option` is a nullable column and `None` writes `NULL`. There is no patch mode in
+  a model: a partial update stays the job of `Updatable`.
+- Never written: generated columns (`ColumnMeta::generated`), as in an entity's own insert; keys in an
+  update; aggregates; columns of another table (`#[from(Table::column)]`).
+- `insert` or `update` on a model with `#[group_by]` or an aggregate is a compile error: its rows are
+  no rows of the table.
+- `insert` checks the required columns at compile time (`missing_insert_field`). A column the parent
+  supplies is declared with `insert(parent = column)`. Such a model can only be inserted under a
+  parent, so it gets no `Insertable` impl.
+
+### Which impls the derive emits
+
+| Model | `Insertable` / `Updatable` | `.model(&m)` |
+|---|---|---|
+| no nested write | yes, so `.value`, `.values`, upsert, `.one`, `.apply` and `#[query(insert)]` work | yes |
+| nested write | no: `.value(&m)` would drop the nested rows, so it does not compile and the error points to `.model(&m)` | yes |
+
+### Nested fields
+
+| Field | on insert | on update |
+|---|---|---|
+| `#[inner_join(insert)]`, `#[left_join(insert)]` | the joined row first; its key fills the base's foreign key. `None` writes `NULL` | nothing |
+| `#[inner_join(update)]`, `#[left_join(update)]` | nothing | the joined row, by its own key. `None` changes nothing |
+| `#[loaded(insert)]` | every child | children with key `None` |
+| `#[loaded(update)]` | nothing | children with a key |
+| `#[loaded(delete)]` | nothing | deletes the parent's children that are not in the list |
+
+- A write never moves a row. The base's foreign key changes only through a plain field of the model.
+  The joined row must be the one the base refers to after its own update, else
+  `WriteError::NotLinked`. The base's foreign key comes from the model when it has that field,
+  otherwise from one `SELECT` in the same transaction.
+- A child's linked columns always take the parent's values. If the child model has such a field, its
+  value is ignored, and the docs say so. Child updates and deletes also filter on the parent's
+  values, so a child of another parent matches no row: `WriteError::NotFound`.
+- A child whose key the application supplies has no `None` to mark it new. With both `insert` and
+  `update`, it is updated, and inserted when no row matched. With a generated key, both options need
+  an `Option` key, or the derive reports an error at the field.
+- `delete` runs before the updates and inserts, so a freed unique value can be used again. It respects
+  the field's `filter`. With `limit` it does not compile: rows beyond the limit were never loaded and
+  would be deleted. Rows below a deleted child are the foreign key's business (`ON DELETE`).
+- `insert` needs the child's `CanInsert`, `delete` its `CanDelete`; updating needs the shape only, as
+  today. The bounds carry the span of the option.
+- A written joined or loaded field needs a declared relation. `on = <condition>` with a write option
+  is a compile error.
+- For a joined insert, the base must not also have a plain field for that foreign key: compile error.
+- Nesting is recursive: a child model may have written fields of its own.
+
+### Execution
+
+The builders flatten the model into a plain, non-generic `Graph` before anything runs: a list of
+operations, each owning its `Statement`. An operation that needs a key from an earlier one refers to
+that node's column, filled in when its outcome arrives.
+
+```mermaid
+flowchart LR
+  A[joined inserts] --> B[base row]
+  B --> C[read keys or links]
+  C --> D[joined updates]
+  D --> E[child deletes]
+  E --> F[child updates]
+  F --> G[child inserts]
+```
+
+- `Write<R>` (graph plus result type) implements `Execute` for every `Transactional` handle, sync and
+  async. Pools use one checkout; an open transaction gets a savepoint, so a failed graph leaves it
+  usable. #242 is therefore not needed. A graph of one statement runs without a transaction.
+- Keys come back with `RETURNING` where the dialect has it. MySQL reads the row back on the same
+  connection: `SELECT <columns> .. WHERE <key> = LAST_INSERT_ID()` for an identity key, by the known
+  key otherwise. A key generated by a trigger or default (`Generated::Database`) cannot be read back
+  on MySQL: `WriteError::KeyNotReturned`, raised before anything is sent.
+- New children without written children of their own go into multi-row inserts, split at
+  `DialectId::max_params`. Children with children are inserted one by one, because the order of
+  `RETURNING` rows is not guaranteed.
+- Row counts: every update must match one row, else `WriteError::NotFound`. MySQL already counts
+  matched rows (`CLIENT_FOUND_ROWS`); a conformance case saves an unchanged graph on every driver.
+- Errors: `WriteError` is a `#[non_exhaustive]` enum whose variants name the table, carried by the new
+  `ResultError::Write`.
+
+### Observability
+
+One hidden module, `rupa_core::observe`, is the only place that knows the three crates. Drivers wrap
+the call that sends a statement; `Tx` and the pool glue in core are wrapped once for all drivers.
+
+```rust
+pub struct StatementInfo<'a> { pub dialect: DialectId, pub operation: Operation, pub sql: SqlText<'a> }
+pub enum Operation { Select, Insert, Update, Delete, Raw, Lock }
+pub enum SqlText<'a> { Fixed(&'a str), Runtime }
+pub fn now<T, E: ExecError>(info: StatementInfo<'_>, slow: Slow, run: impl FnOnce() -> Result<T, E>) -> Result<T, E>;
+pub async fn awaited<T, E: ExecError>(info: StatementInfo<'_>, slow: Slow, run: impl Future<Output = Result<T, E>>) -> Result<T, E>;
+```
+
+- `SqlText::Runtime` replaces the text of a statement whose `Keep` says it is not cached: it holds SQL
+  or names made at run time, which may contain data. Other SQL contains placeholders only.
+- A failure records `ErrorKind`, never the message: PostgreSQL puts values in it
+  (`Key (email)=(..) already exists`).
+- A dropped async call is recorded as `cancelled`.
+- Targets are fixed (RUST-18): `rupa::statement`, `rupa::transaction`, `rupa::pool`. Span fields use
+  the OpenTelemetry names `db.system.name`, `db.operation.name`, `db.query.text`.
+- `PoolConfig::slow_statement: Option<Duration>` (`slow_statement = "200ms"` in a file), default
+  `None`. Executors opened without a pool get `with_slow_statement(..)`. It has effect with `tracing`
+  or `log`.
+- With both `tracing` and `log` on, both emit; the docs say to pick one.
+- Metrics, with the labels `dialect`, `operation` and `outcome` only, so their number stays bounded:
+  `rupa_statement_duration_seconds`, `rupa_transactions_total`,
+  `rupa_pool_acquire_duration_seconds`, `rupa_pool_timeouts_total`. The application installs the
+  recorder.
+- The memory backend renders no SQL and emits only transaction signals.
+
+### Configuration through aquifer
+
+Sealing (#330) and [aquifer](https://github.com/upwell-rs/aquifer) go into one pull request. aquifer
+does not replace the sealing: `#[non_exhaustive]` keeps later fields from breaking callers, aquifer
+describes and loads the types.
+
+- A feature `aquifer`, off by default and outside `full`: aquifer brings `tracing` and `arc-swap`, and
+  rupa's types stay plain serde types without it. The dependency is `aquifer = "0.1.0-pre.1"`,
+  `default-features = false`, `features = ["derive"]`.
+- `PoolConfig`, `PostgresOptions`, `SqliteOptions` and `MySqlOptions` derive it:
+  `#[cfg_attr(feature = "aquifer", derive(aquifer::Config))]`, with `#[config(default = "..")]` for
+  each default other than `None` or empty.
+- `Default` stays, for code that builds a config by hand. A test binds an empty table to each type and
+  compares it with `Default`, so the two cannot drift.
+- `DbConfig` cannot derive: its `Deserialize` is written by hand, because the driver options sit
+  beside the shared fields. Its private `Raw` struct moves to module level and derives; `DbConfig`
+  implements `Config` by hand with `Raw`'s `SCHEMA` and `DEFAULTS`, and `Codec` through
+  `codec_via_serde!`.
+- No `ConfigPath`: where the database section lives is the application's choice.
+- Driver options are collected as JSON values before their type is known, so a placeholder arrives
+  there as text. Tried on 2026-12-24: `foreign_keys = "${X:false}"` fails with
+  `invalid type: string "false", expected a boolean`, while the same works in `[pool]`. Boolean and
+  number options therefore also accept their text form, with or without aquifer.
+- `Registry` and `connect` keep taking a `DbConfig`. Reloading a live pool is not part of this.
+
+aquifer is a public dependency and still a pre-release, and its unreleased branch already differs. rupa
+uses only the derive, `Config` and `Codec`. Before rupa 0.1.0 is released, aquifer 0.1.0 has to be out,
+or the feature is left out of that release.
+
+### Not in this plan
+
+Optimistic locking (#343), many-to-many (#344), `RETURNING` on update and delete (#332), pool health
+and draining (#309), `Option<Cow<_>>` patches (#282), and one checkout per read query on `Database`
+(#242). Until #343, a saved model overwrites newer data in the columns it has, and `delete` removes
+children another writer added in between; the docs say both.
+
+### Order and compatibility
+
+The two stacks share no work and can be built at the same time, with at most two cargo builds in
+parallel. Model writes are additive. Sealing the config structs breaks struct literals, so that pull request is
+marked breaking and has to land before 0.1. Each pull request aims at 500–1000 code lines
+(`rustloc diff <base>..HEAD -e "crates/rupa-conformance/**"`). Both stacks are registered with
+`gh stack`.
+
+## Rules check
+
+- GENERAL-1, GENERAL-2 — the tables above cover missing, foreign and unsaved rows; nothing opted in is skipped silently.
+- GENERAL-3, RUST-9 — `WriteError` is typed and wrapped with its source; no string variants.
+- GENERAL-4 — a failed or cancelled graph drops its `Tx`, which already rolls back or poisons.
+- GENERAL-6, RUST-7 — `Operation`, `SqlText` and the write options are enums, not strings or booleans.
+- GENERAL-7 — graph statements are IR with bound values; no SQL text is concatenated.
+- GENERAL-9, RUST-19 — no values, run-time SQL or driver messages are emitted; T9 to T12 test it.
+- GENERAL-11 (manual) — new optional dependencies `tracing` 0.1, `log` 0.4 and `metrics` 0.25 (MIT, or MIT/Apache-2.0), without default features where possible. `aquifer` 0.1.0-pre.1 (MIT OR Apache-2.0, the owner's own crate) was asked for by the owner; its `toml` feature is a dev-dependency for tests. Approving this plan approves the four. No other new dev-dependency: tests use a small subscriber, logger and recorder of their own.
+- GENERAL-16 — `read_model/expand.rs` (920 lines) and `parse.rs` (523) are split before they grow.
+- GENERAL-18 (manual) — every behaviour step ships tests; graphs run in the conformance suite on every driver.
+- GENERAL-21 (manual) — only #330 breaks callers; approving this plan approves that break before 0.1.
+- RUST-12 — `observe` holds no guard across `.await`; spans are entered per poll.
+- RUST-15 — new public enums and structs are `#[non_exhaustive]`; `Write` is `#[must_use]`.
+- RUST-16 — no subscriber, logger or recorder is installed; `.model(..)` stays usable without repositories.
+
+## Stacks
+
+- **Stack 1**: base `release/stable-api`
+  1. `feat/345-model-flat-writes`: T1, T2
+  2. `feat/345-write-graph`: T3
+  3. `feat/345-loaded-writes`: T4
+  4. `feat/345-joined-writes`: T5
+  5. `feat/345-repository-model-writes`: T6, T7
+- **Stack 2**: base `release/stable-api`
+  1. `feat/330-config`: T8
+  2. `feat/308-tracing`: T9, T10
+  3. `feat/308-log`: T11
+  4. `feat/308-metrics`: T12, T13
+
+## Files to touch
+
+- `crates/rupa-macros/src/read_model/` (`expand.rs` and `parse.rs` split; new `write/`), `crates/rupa-macros/src/capability/write.rs`
+- `crates/rupa-macros/src/query/{attr,crud}.rs`, `crates/rupa-macros/src/repository/`
+- `crates/rupa-macros/src/doc/derive_model.md`, `crates/rupa-macros/tests/`, `crates/rupa-macros/tests/ui/`
+- `crates/rupa-core/src/model/write/` (new), `crates/rupa-core/src/exec/graph/` (new), `crates/rupa-core/src/exec/{sync,asynchronous}.rs`
+- `crates/rupa-core/src/builder/{insert,update}.rs`, `crates/rupa-core/src/join/relation.rs`, `crates/rupa-core/src/error.rs`
+- `crates/rupa-core/src/connection/borrowed.rs`
+- `crates/rupa-core/src/config/`, `crates/rupa-core/src/registry/options.rs`, `crates/rupa-core/src/pool/`
+- `crates/rupa-core/src/observe/` (new), `crates/rupa-core/src/tx/{sync,asynchronous}.rs`
+- `crates/rupa-driver-*/src/` (executors, statements, portals, pools)
+- `crates/rupa-conformance/src/joins/`, `crates/rupa-bench/tests/allocs.rs`, `crates/rupa/examples/`
+- `crates/rupa-core/src/config/{text,aquifer}.rs` (new)
+- `Cargo.toml`, `crates/*/Cargo.toml`, `.github/workflows/ci.yml`, `README.md`, `docs/`
+
+## Open questions
+
+None. The owner answered Q32 (the old derives stay) and Q33 (keep by default, configurable) on
+2026-12-24.
+
+## Tasks
+
+- [ ] **T1 — Split the model derive's files** (GENERAL-16, RUST-2) — tier: standard; files: `crates/rupa-macros/src/read_model/{expand,parse}.rs` become `crates/rupa-macros/src/read_model/expand/{mod,fields,loaded,joins,presence,bounds}.rs` and `crates/rupa-macros/src/read_model/parse/{mod,field,loaded,join}.rs`; moves only, no change in output; done when: `cargo nextest run -p rupa-macros` passes with no snapshot or `.stderr` changed, and no file in `read_model/` is over 400 lines
+- [ ] **T2 — A model writes its own table** (GENERAL-1, GENERAL-18) — depends on: T1; done when: `cargo nextest run -p rupa-macros -p rupa-core` passes
+  - [ ] **T2.1 — Parse the write options** — tier: standard; files: `crates/rupa-macros/src/read_model/parse/mod.rs`, `crates/rupa-macros/src/read_model/parse/write.rs` (new); adds: `#[id]` on fields, `insert`, `insert(parent = column)` and `update` in `#[model(..)]`, as an enum-based `WriteOptions` holding each option's span; repeated and unknown options are errors at the token; copy: `capability/granted.rs` `EntityCapabilities::parse`; done when: `cargo check -p rupa-macros` passes and unit tests cover each option and each error
+  - [ ] **T2.2 — Emit the write shapes** — tier: senior (const column filtering, generics); depends on: T2.1; files: `crates/rupa-macros/src/read_model/write/{mod,flat}.rs` (new), `crates/rupa-macros/src/capability/write.rs`, `crates/rupa-core/src/column/__private.rs`; emits `Insertable<Base>` and `Updatable<Base>` through the helpers of `capability/write.rs`; columns generated by the database are filtered through `ColumnMeta::generated` in const code outside the impl; `Option` keys go through a hidden `KeyField` trait for `T` and `Option<T>`; generic models get the same bounds as shapes; done when: a new `crates/rupa-macros/tests/model_writes.rs` covers insert, bulk insert, upsert, `.one`, `.apply`, renamed columns, `NULL`, composite and `Option` keys and a generic model on in-memory SQLite
+  - [ ] **T2.3 — Compile-fail cases** — tier: junior; depends on: T2.2; files: `crates/rupa-macros/tests/ui/model_write_{no_id,wrong_id,wrong_type,missing_required,aggregate,option_twice,parent_unknown}.rs` with `.stderr`; copy: `crates/rupa-macros/tests/ui/companion_missing_required.rs`; done when: the `ui` test passes and each error points at the option or field named in Approach
+  - [ ] **T2.4 — Document flat writes** — tier: junior; depends on: T2.2; files: `crates/rupa-macros/src/doc/derive_model.md`; adds: a "Writing" section with the rules for the model's own table and a doctest; also corrects the sentence that models with `#[loaded]` fields "can't be streamed yet"; done when: `cargo test --doc -p rupa-macros` passes
+- [ ] **T3 — The write graph** (GENERAL-2, GENERAL-3, GENERAL-4) — depends on: T2; done when: `cargo nextest run -p rupa-core` passes, and `cargo check -p rupa-core --no-default-features` alone and with `sync`, `async` and `dynamic`
+  - [ ] **T3.1 — Graph, traits and errors** — tier: senior (the contract every later step builds on); files: `crates/rupa-core/src/exec/graph/{mod,op,keys}.rs` (new), `crates/rupa-core/src/model/write/mod.rs` (new), `crates/rupa-core/src/error.rs`; adds: `Graph`, `NodeId`, `Graph::next(dialect)` and `Graph::feed(outcome)` as a sans-I/O state machine; `InsertModel` and `UpdateModel` with `#[diagnostic::on_unimplemented]`; `WriteError::{NoKey, NotFound, NotLinked, KeyNotReturned}` and `ResultError::Write`; `RETURNING` and the MySQL read-back; done when: unit tests feed outcomes by hand and check the statements for each dialect and every `WriteError`
+  - [ ] **T3.2 — Run a graph atomically** — tier: senior (async `Send` futures over `Transactional::Tx`, cancellation); depends on: T3.1; files: `crates/rupa-core/src/exec/graph/{sync,asynchronous}.rs` (new), `crates/rupa-core/src/exec/graph/tests.rs` (new); adds: `Write<R>` and its `Execute` impls; done when: tests with the fake connections prove begin and commit, a savepoint inside a transaction, no transaction for one statement, rollback on error and poisoning on cancellation
+  - [ ] **T3.3 — `.model(..)` on the builders** — tier: standard; depends on: T3.1; files: `crates/rupa-core/src/builder/{insert,update}.rs`, `crates/rupa-core/src/builder/model_tests.rs` (new); adds: `InsertBuilder::model` giving `Write<E::Id>`, `UpdateBuilder::model` giving `Write<()>`; done when: the new tests pass
+  - [ ] **T3.4 — Emit the graph traits for flat models** — tier: standard; depends on: T3.1; files: `crates/rupa-macros/src/read_model/write/graph.rs` (new), `crates/rupa-macros/src/read_model/write/mod.rs`; done when: `insert::<E>().model(&m)` returns the generated id in `crates/rupa-macros/tests/model_writes.rs`
+- [ ] **T4 — Write loaded children** (GENERAL-1, GENERAL-7) — depends on: T3; done when: the new conformance cases pass on memory, SQLite, PostgreSQL and MySQL with every driver
+  - [ ] **T4.1 — Children in the graph** — tier: senior (ordering, batching, ownership checks); files: `crates/rupa-core/src/model/write/children.rs` (new), `crates/rupa-core/src/exec/graph/op.rs`; adds: child inserts batched by `max_params`, updates and deletes filtered by the parent's link, update-then-insert for keys the application supplies; reuses `LoadField::link` of `model/load/field.rs`; done when: unit tests check the statement list for each row of the Nested fields table, empty lists, `Option` children, two levels of nesting and a batch over the limit
+  - [ ] **T4.2 — `#[loaded(insert, update, delete)]`** — tier: standard; depends on: T4.1; files: `crates/rupa-macros/src/read_model/parse/loaded.rs`, `crates/rupa-macros/src/read_model/write/children.rs` (new); done when: `crates/rupa-macros/tests/model_writes_loaded.rs` passes, including that `.value(&m)` no longer compiles for such a model
+  - [ ] **T4.3 — Conformance cases** — tier: standard; depends on: T4.2; files: `crates/rupa-conformance/src/joins/writes.rs` (new), `crates/rupa-conformance/src/joins/mod.rs`; cases: insert with generated keys over two levels, save unchanged, add, change, keep missing, delete missing, delete with a filter, a child of another parent, a failure in the last statement leaving nothing behind, the same inside an open transaction and on `Database`; done when: the cases pass on every driver
+  - [ ] **T4.4 — Compile-fail cases** — tier: junior; depends on: T4.2; files: `crates/rupa-macros/tests/ui/model_loaded_{delete_with_limit,write_no_capability,write_plain_generated_key,write_child_not_writable,value_with_children}.rs` with `.stderr`; copy: `crates/rupa-macros/tests/ui/model_loaded_twice.rs`; done when: the `ui` test passes
+- [ ] **T5 — Write joined rows** (GENERAL-1) — depends on: T4; done when: the new conformance cases pass with every driver
+  - [ ] **T5.1 — Relations name their columns in const code** — tier: standard; files: `crates/rupa-core/src/join/relation.rs`, the relation output in `crates/rupa-macros/src/`; adds: a hidden `JoinTo::LINK: &'static [(&'static str, &'static str)]`, new side first; done when: a test compares `LINK` with `LoadField::link` for a plain, a composite and a `table!` relation
+  - [ ] **T5.2 — Joined rows in the graph** — tier: senior (link checks, order with foreign keys); depends on: T5.1; files: `crates/rupa-core/src/model/write/joined.rs` (new), `crates/rupa-core/src/exec/graph/op.rs`; done when: unit tests cover insert before the base, `None`, update of the linked row, `NotLinked`, the link read from the model and by `SELECT`, and a table joined to itself
+  - [ ] **T5.3 — `#[inner_join(..)]` and `#[left_join(..)]` options** — tier: standard; depends on: T5.2; files: `crates/rupa-macros/src/read_model/parse/join.rs`, `crates/rupa-macros/src/read_model/write/joined.rs` (new); the required-column check subtracts `LINK`; done when: `crates/rupa-macros/tests/model_writes_joined.rs` passes
+  - [ ] **T5.4 — Conformance cases** — tier: standard; depends on: T5.3; files: `crates/rupa-conformance/src/joins/writes_joined.rs` (new), `crates/rupa-conformance/src/joins/mod.rs`; done when: insert, update, `None`, a foreign joined row and a model with joined and loaded writes together pass on every driver
+  - [ ] **T5.5 — Compile-fail cases** — tier: junior; depends on: T5.3; files: `crates/rupa-macros/tests/ui/model_join_{write_on_condition,insert_fk_twice,write_not_writable}.rs` with `.stderr`; copy: `crates/rupa-macros/tests/ui/model_on_refused.rs`; done when: the `ui` test passes
+- [ ] **T6 — Repositories and reading back** — depends on: T5; done when: `cargo nextest run -p rupa-macros -p rupa-core` passes
+  - [ ] **T6.1 — Graphs on borrowed `dyn` connections** — tier: senior (object safety, both modes); files: `crates/rupa-core/src/connection/borrowed.rs`, `crates/rupa-core/src/erased/{sync,asynchronous}.rs`; adds: one hidden `DynConnection` method that runs a `Graph` atomically, which works because `Graph` is not generic; done when: tests run a graph through `&dyn DynConnection` over a pool, a connection and a transaction, in both modes
+  - [ ] **T6.2 — `#[query(insert, model)]` and `#[query(update, model)]`** — tier: standard; depends on: T6.1, T6.3; files: `crates/rupa-macros/src/query/{attr,crud}.rs`, `crates/rupa-macros/src/repository/mod.rs`, `crates/rupa-macros/tests/repository/model_writes.rs` (new); an insert returns the id or, with `returning`, the model; an update returns `()` or the model; done when: the new tests pass for owned, borrowed and `Arc<dyn Trait>` repositories
+  - [ ] **T6.3 — `.returning()`** — tier: standard; files: `crates/rupa-core/src/exec/graph/returning.rs` (new), `crates/rupa-core/src/builder/{insert,update}.rs`; reads the model back by key, with its loaded fields, in the same transaction, reusing `Query::finish` and `Pending::resume`; done when: a test inserts a graph and gets every generated key and default back
+- [ ] **T7 — Example, docs and cost** — depends on: T6; done when: every step is done and `cargo doc --workspace --no-deps --features rupa/full,rupa/tls-rustls` has no warnings
+  - [ ] **T7.1 — Example** — tier: standard; files: `crates/rupa/examples/sqlite_model_writes.rs` (new), `.github/workflows/ci.yml` (the example list); an order with customer and lines, inserted, edited and saved; done when: `cargo run -p rupa --example sqlite_model_writes --features sqlite` succeeds
+  - [ ] **T7.2 — Guide** — tier: standard; files: `crates/rupa-macros/src/doc/derive_model.md`, `README.md`, `docs/architecture.md`; covers both tables of Approach, when to use `Insertable` and `Updatable` instead, and the overwrite and `delete` warnings; done when: `cargo test --doc -p rupa -p rupa-macros` passes
+  - [ ] **T7.3 — Allocation pins** — tier: standard; files: `crates/rupa-bench/src/allocs/model.rs`, `crates/rupa-bench/tests/allocs.rs`; done when: a flat `.value(&model)` allocates no more than the same `Insertable` struct, a graph has its own pin, and no existing pin changed
+- [ ] **T8 — Seal the config structs and describe them with aquifer** (GENERAL-11, GENERAL-21, RUST-15) — done when: `cargo nextest run --workspace --features rupa/full -E 'not binary(migrations)'` and `cargo check -p rupa --features aquifer` pass; the pull request is marked breaking
+  - [ ] **T8.1 — Seal and add setters** — tier: standard; files: `crates/rupa-core/src/config/{mod,pool,options}.rs`, `crates/rupa-core/src/pool/mod.rs`, `crates/rupa-core/src/registry/options.rs`; adds: `#[non_exhaustive]` on `PoolStatus`, `PoolConfig`, `DbConfig`, `PostgresOptions`, `SqliteOptions`, `MySqlOptions` and `DriverOptions`; a setter for every public field that lacks one, `new()` where `Default` is missing, and `PoolStatus::new(max_size, size, idle)`; done when: `cargo nextest run -p rupa-core` passes
+  - [ ] **T8.2 — Move the callers** — tier: junior; depends on: T8.1; files: `crates/rupa-driver-sqlx/src/{mysql,postgres,sqlite}/pool.rs` (add `..` to the destructuring), `crates/rupa-driver-mysql/tests/conformance.rs`, `crates/rupa-driver-rusqlite/tests/pool.rs`, `crates/rupa-driver-sqlx/tests/mysql.rs`, `docs/comparison.md` (setters instead of literals); done when: `cargo check --workspace --all-targets --features rupa/full` passes
+  - [ ] **T8.3 — Options accept text** — tier: standard; depends on: T8.1; files: `crates/rupa-core/src/config/text.rs` (new), `crates/rupa-core/src/config/{mod,options}.rs`, `crates/rupa-core/src/config/tests.rs`; adds: serde helpers for `bool` and `Option<usize>` that take the value or its text; tests: `foreign_keys = "false"` → `false`, `statement_cache_size = "16"` → `Some(16)`, `foreign_keys = "maybe"` → an error naming the field, unknown keys still refused; done when: `cargo nextest run -p rupa-core` passes
+  - [ ] **T8.4 — The `aquifer` feature** — tier: standard; depends on: T8.3; files: `Cargo.toml`, `crates/rupa-core/Cargo.toml`, `crates/rupa/Cargo.toml`, `.github/workflows/ci.yml` (feature list), `crates/rupa-core/src/config/{mod,pool,options}.rs`, `crates/rupa-core/src/config/aquifer.rs` (new, the hand-written impls), `crates/rupa-core/src/config/aquifer/tests.rs` (new); done when: tests bind each type from an empty table and compare it with `Default`, read placeholders in `url`, `[pool]` and the driver options, check the schema's defaults, bind a `DbConfig` nested in an application's config, and show that an error never contains the URL's password
+  - [ ] **T8.5 — Document it** — tier: junior; depends on: T8.4; files: `README.md` (the configuration section and the feature table), `crates/rupa-core/src/config/mod.rs` (module docs); adds: an application struct with `#[config(nested)] database: DbConfig` loaded with `ConfigManager`; done when: `cargo test --doc -p rupa -p rupa-core` passes
+- [ ] **T9 — The observation layer, with `tracing`** (GENERAL-9, GENERAL-11, RUST-18) — depends on: T8; done when: `cargo nextest run -p rupa-core --all-features` passes and `cargo tree -p rupa --features full` lists no direct rupa dependency on `tracing`
+  - [ ] **T9.1 — The `observe` contract** — tier: senior (the seam of all drivers and all three features; cancellation); files: `crates/rupa-core/src/observe/{mod,statement,transaction}.rs` (new), `crates/rupa-core/src/config/pool.rs`; adds: the signatures in Approach, `Slow`, a transaction guard, `PoolConfig::slow_statement` with its setter; every function passes straight through without features; done when: it compiles with each mode, and a test shows that no clock is read without a feature
+  - [ ] **T9.2 — Feature wiring** — tier: junior; depends on: T9.1; files: `Cargo.toml`, `crates/rupa-core/Cargo.toml`, `crates/rupa/Cargo.toml`, `.github/workflows/ci.yml`; adds: `tracing = { version = "0.1", default-features = false, features = ["std"] }` as a workspace dependency, optional in `rupa-core` as `dep:tracing`; `tracing = ["rupa-core/tracing"]` in the facade, outside `full`; `tracing` in the CI feature list; done when: `cargo check -p rupa --features tracing` passes
+  - [ ] **T9.3 — Spans** — tier: standard; depends on: T9.2; files: `crates/rupa-core/src/observe/spans.rs` (new), `crates/rupa-core/src/observe/spans/tests.rs` (new); statement spans, the `WARN` event of a slow statement, and transaction spans ending as `committed`, `rolled_back` or `dropped`; done when: tests with a small subscriber check fields, parent spans, errors as `ErrorKind`, cancellation, and that a bound value, run-time SQL and an error message never appear
+  - [ ] **T9.4 — Transactions in core** — tier: standard; depends on: T9.1; files: `crates/rupa-core/src/tx/{sync,asynchronous}.rs`; `Tx` holds the guard (zero-sized without features), and statements run through it have its span as parent; done when: `cargo nextest run -p rupa-core` passes
+- [ ] **T10 — Drivers report their statements** — depends on: T9; done when: a shared conformance check sees one observation per statement, bound statement and stream on every SQL driver
+  - [ ] **T10.1 — tokio-postgres** — tier: standard; files: `crates/rupa-driver-tokio-postgres/src/{statement,portal,executor,pool}.rs`; wraps sending in `dispatch`, `dispatch_bound` and the cursors, adds `with_slow_statement`, and passes the pool's threshold on; done when: `cargo nextest run -p rupa-driver-tokio-postgres` passes
+  - [ ] **T10.2 — postgres** — tier: standard; files: `crates/rupa-driver-postgres/src/{executor,portal,pool}.rs`; as T10.1; done when: `cargo nextest run -p rupa-driver-postgres` passes
+  - [ ] **T10.3 — rusqlite** — tier: standard; files: `crates/rupa-driver-rusqlite/src/{executor,portal,pool}.rs`; as T10.1; done when: `cargo nextest run -p rupa-driver-rusqlite` passes
+  - [ ] **T10.4 — mysql** — tier: standard; files: `crates/rupa-driver-mysql/src/{executor,portal,pool}.rs`; as T10.1; done when: `cargo nextest run -p rupa-driver-mysql` passes
+  - [ ] **T10.5 — sqlx** — tier: standard; files: `crates/rupa-driver-sqlx/src/executor/{bind,connection}.rs`, `crates/rupa-driver-sqlx/src/{portal,pool}.rs`; as T10.1; done when: `cargo nextest run -p rupa-driver-sqlx` passes
+  - [ ] **T10.6 — Conformance check** — tier: standard; depends on: T10.1, T10.2, T10.3, T10.4, T10.5; files: `crates/rupa-conformance/src/observed.rs` (new), `crates/rupa-conformance/src/lib.rs`, `crates/rupa-conformance/Cargo.toml`; done when: the check runs in each driver's conformance test, with a unique violation whose value must not appear
+- [ ] **T11 — The `log` feature** (GENERAL-9, RUST-18) — depends on: T10; done when: `cargo check -p rupa --features log` and `cargo nextest run -p rupa-core --features log,sync,async` pass
+  - [ ] **T11.1 — Records** — tier: standard; files: `Cargo.toml`, `crates/rupa-core/Cargo.toml`, `crates/rupa/Cargo.toml`, `.github/workflows/ci.yml`, `crates/rupa-core/src/observe/{mod,records}.rs`, `crates/rupa-core/src/observe/records/tests.rs` (new); `DEBUG` per statement and transaction, `WARN` for a slow or failed one, wired like T9.2; done when: tests with a small logger check levels, targets, and that no value appears
+  - [ ] **T11.2 — Observability guide** — tier: junior; depends on: T11.1; files: `docs/observability.md` (new), `README.md` (feature table, `slow_statement` in the pool example), `crates/rupa-core/src/config/mod.rs` (the example in the module docs); covers features, targets, fields, the threshold and what is never emitted; done when: `cargo test --doc -p rupa -p rupa-core` passes
+- [ ] **T12 — The `metrics` feature** (GENERAL-11) — depends on: T11; done when: `cargo check -p rupa --features metrics` and `cargo nextest run -p rupa-core --features metrics,sync,async` pass
+  - [ ] **T12.1 — Statements and transactions** — tier: standard; files: `Cargo.toml`, `crates/rupa-core/Cargo.toml`, `crates/rupa/Cargo.toml`, `.github/workflows/ci.yml`, `crates/rupa-core/src/observe/{mod,meters}.rs`, `crates/rupa-core/src/observe/meters/tests.rs` (new); wired like T9.2 with `metrics = "0.25"`; done when: tests with a small local recorder check names, labels and outcomes
+  - [ ] **T12.2 — Pool checkouts** — tier: standard; depends on: T12.1; files: `crates/rupa-core/src/observe/acquire.rs` (new), `crates/rupa-core/src/pool/{deadpool,r2d2}.rs`; also gives `tracing` and `log` an event for a timed-out checkout; done when: tests check the wait time and a timeout for both pool kinds
+- [ ] **T13 — Cost and docs of all three** — depends on: T12; done when: both steps are done
+  - [ ] **T13.1 — Prove they cost nothing when off** — tier: standard; files: `crates/rupa-bench/tests/allocs.rs`, `crates/rupa-bench/benches/execute.rs`; done when: no allocation pin changed, and the `execute` benchmark against the base branch, both results in the pull request, shows no change beyond noise
+  - [ ] **T13.2 — Metrics in the guide** — tier: junior; files: `docs/observability.md`, `README.md`; adds: the table of metric names, types and labels, and the recorder the application installs; done when: `cargo test --doc -p rupa` passes
+- [ ] **Review** — `workflow:review` passes on the whole change
