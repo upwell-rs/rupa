@@ -25,7 +25,7 @@ struct User {
     #[id(generated)] id: i64,
     email: String,
     nickname: Option<String>,
-    prefs: Prefs,                       // Serialize + Deserialize: a JSON column
+    #[column(json)] prefs: Prefs,       // Serialize + Deserialize; or `prefs: Json<Prefs>`
 }
 
 #[derive(Insertable)]                   // a write shape: what an insert sets

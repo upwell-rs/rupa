@@ -4,7 +4,7 @@ error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in S
 19 |     let _ = DOC.eq(prefs());
    |                 ^^ the trait `Comparable` is not implemented for `rupa_core::Json<Prefs>`
    |
-   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field
+   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into the document
    = note: a scalar type of your own opts in with an empty `impl Comparable for ..` block
    = help: the following other types implement trait `Comparable`:
              String
@@ -19,7 +19,7 @@ error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in S
 note: required by a bound in `rupa_core::ExprOps::eq`
   --> src/expr.rs
    |
-   | pub trait ExprOps: Sized {
+   | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
 ...
    |     fn eq<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
    |     where
@@ -32,7 +32,7 @@ error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in S
 20 |     let _ = PREVIOUS.in_([prefs()]);
    |                      ^^^ the trait `Comparable` is not implemented for `rupa_core::Json<Prefs>`
    |
-   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field
+   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into the document
    = note: a scalar type of your own opts in with an empty `impl Comparable for ..` block
    = help: the following other types implement trait `Comparable`:
              String
@@ -47,7 +47,7 @@ error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in S
 note: required by a bound in `in_`
   --> src/expr.rs
    |
-   | pub trait ExprOps: Sized {
+   | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
 ...
    |     fn in_<L>(self, items: L) -> Expr<bool, Merged<Self::Scope, L::Scope>>
 ...
@@ -60,7 +60,7 @@ error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in S
 21 |     let _ = DOC.asc();
    |                 ^^^ the trait `Comparable` is not implemented for `rupa_core::Json<Prefs>`
    |
-   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field
+   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into the document
    = note: a scalar type of your own opts in with an empty `impl Comparable for ..` block
    = help: the following other types implement trait `Comparable`:
              String
@@ -75,7 +75,7 @@ error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in S
 note: required by a bound in `asc`
   --> src/expr.rs
    |
-   | pub trait ExprOps: Sized {
+   | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
 ...
    |     fn asc(self) -> Order<Self::Scope>
    |     where
@@ -88,7 +88,7 @@ error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in S
 22 |     let _ = bind(prefs()).ne(DOC);
    |                           ^^ the trait `Comparable` is not implemented for `rupa_core::Json<Prefs>`
    |
-   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field
+   = note: JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into the document
    = note: a scalar type of your own opts in with an empty `impl Comparable for ..` block
    = help: the following other types implement trait `Comparable`:
              String
@@ -103,7 +103,7 @@ error[E0277]: `rupa_core::Json<Prefs>` values cannot be compared or ordered in S
 note: required by a bound in `rupa_core::ExprOps::ne`
   --> src/expr.rs
    |
-   | pub trait ExprOps: Sized {
+   | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
 ...
    |     fn ne<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
    |     where

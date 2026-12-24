@@ -29,7 +29,9 @@ struct Prefs {
 
 /// Each entity capability is opted into: rows can be fetched by id, inserted
 /// and deleted. Writes go through the shapes below; `Updatable` on the
-/// entity itself also lets a whole row be written back by id.
+/// entity itself also lets a whole row be written back by id. `prefs` is a JSON
+/// column of any type that is `Serialize + Deserialize`; `prefs: Json<Prefs>`
+/// makes the same column.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", schema = "app", get, insert, delete, update)]
 struct User {
@@ -40,7 +42,8 @@ struct User {
     active: bool,
     #[column(name = "created")]
     created_at: DateTime<Utc>,
-    prefs: Prefs, // not a scalar, but Serialize + Deserialize: a JSON column
+    #[column(json)]
+    prefs: Prefs,
 }
 
 /// Typed insert input: everything a new user needs, and no id.

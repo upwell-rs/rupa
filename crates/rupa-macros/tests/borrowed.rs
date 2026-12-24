@@ -16,6 +16,7 @@ struct Prefs {
     theme: String,
 }
 
+/// A user that write shapes borrow from.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", insert, update)]
 struct User {
@@ -24,6 +25,7 @@ struct User {
     email: String,
     nickname: Option<String>,
     avatar: Vec<u8>,
+    #[column(json)]
     prefs: Prefs,
 }
 

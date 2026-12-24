@@ -13,6 +13,7 @@ struct Prefs {
     theme: String,
 }
 
+/// A user with JSON columns, one of them of a scalar type.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", schema = "app", get, insert, delete, update)]
 struct User {
@@ -22,7 +23,9 @@ struct User {
     nickname: Option<String>,
     #[column(name = "created")]
     created_at: DateTime<Utc>,
+    #[column(json)]
     prefs: Prefs,
+    #[column(json)]
     old_prefs: Option<Prefs>,
     #[column(json)]
     raw_label: String,
@@ -119,7 +122,7 @@ fn entity_metadata() {
     assert_eq!(
         kind("raw_label").kind,
         StorageKind::Json,
-        "#[column(json)] overrides scalar inference"
+        "#[column(json)] decides over the field's type"
     );
     assert_eq!(
         (
@@ -342,8 +345,8 @@ fn ui() {
     trybuild::TestCases::new().compile_fail("tests/ui/*.rs");
 }
 
-/// A user scalar type: not recognized by name, so its kind is selected at
-/// compile time through `ScalarColumn`.
+/// A user scalar type: not recognized by name, so its kind is asked of
+/// `ScalarColumn`.
 #[derive(Debug, Clone, PartialEq)]
 struct Slug(String);
 
@@ -360,9 +363,10 @@ impl rupa::core::ScalarColumn for Slug {
     }
 }
 
-/// An alias hides the scalar name; the compile-time selection still applies.
+/// An alias hides the scalar name; the type still says its kind.
 type Label = String;
 
+/// A page with fields whose types the macro cannot recognise.
 #[derive(Debug, Entity)]
 #[entity(table = "pages")]
 struct Page {
@@ -370,6 +374,7 @@ struct Page {
     id: i64,
     slug: Slug,
     label: Label,
+    #[column(json)]
     prefs: Option<Prefs>,
 }
 
@@ -385,37 +390,4 @@ fn kinds_resolve_for_named_scalars_user_scalars_aliases_and_json() {
         Value::Text("a".into())
     );
     assert_eq!(Page::PREFS.encode(&None), Value::Null(SqlType::Json));
-}
-
-/// A typed JSON document: a scalar value stored as JSON.
-#[derive(Debug, Entity)]
-#[entity(table = "documents")]
-struct Document {
-    #[id]
-    id: i64,
-    body: rupa::Json<Prefs>,
-    previous: Option<rupa::Json<Prefs>>,
-}
-
-#[test]
-fn typed_json_fields_are_json_columns_of_scalar_kind() {
-    use rupa::core::schema::{ColumnDef, ColumnType};
-
-    let _: Column<Document, rupa::Json<Prefs>, Scalar> = Document::BODY;
-    let _: Column<Document, Option<rupa::Json<Prefs>>, Scalar> = Document::PREVIOUS;
-    let columns: Vec<_> = Document::COLUMNS.iter().map(ColumnDef::from_meta).collect();
-    let body = rupa::Json(Prefs {
-        theme: "dark".into(),
-    });
-
-    assert_eq!(columns[1], ColumnDef::new("body", ColumnType::Json));
-    assert_eq!(
-        columns[2],
-        ColumnDef::new("previous", ColumnType::Json).nullable()
-    );
-    assert_eq!(
-        Document::BODY.encode(&body),
-        Value::Json(serde_json::json!({ "theme": "dark" }))
-    );
-    assert_eq!(Document::PREVIOUS.encode(&None), Value::Null(SqlType::Json));
 }

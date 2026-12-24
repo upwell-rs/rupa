@@ -24,16 +24,17 @@ Through the `rupa` facade (`use rupa::prelude::*`). Generated code refers to
 
 `#[derive(Entity)]` emits one typed column handle constant per field, named
 in uppercase (`created_at` becomes `User::CREATED_AT`), and the constant
-`Relation::COLUMNS` metadata. A field is a scalar column when its type implements
-`ScalarColumn`, a nullable JSON column when it is an `Option` of a serde type,
-and a JSON column for any other `Serialize + DeserializeOwned` type; the
-choice is made at compile time, and `#[column(scalar | json)]` overrides it.
-Built-in scalar types written by name (`i64`, `String`, `Vec<u8>`, `Uuid`,
-`DateTime<Utc>`, ..., and `Option` of them) get `Scalar` written directly, so
-editors resolve their handles exactly; other types are selected by evaluating
-a constant (`__RUPA_<FIELD>_ENCODING`). `Uuid` and the chrono types therefore
-need rupa's `uuid`/`chrono` features (on by default); without them, such a
-field fails as "not a scalar column type" unless marked `#[column(json)]`.
+`Relation::COLUMNS` metadata. A field's type says how it is stored: it must
+be a column type (one implementing `ScalarColumn`), and any other type does
+not compile. A JSON column is always written, in one of two ways that make the
+same column: `prefs: Json<Prefs>`, or `#[column(json)] prefs: Prefs` for a
+`Serialize + DeserializeOwned` type. An `Option` of either stores `None` as SQL
+`NULL`. Built-in scalar types written by name (`i64`, `String`, `Vec<u8>`,
+`Uuid`, `DateTime<Utc>`, ..., and `Option` of them) get `Scalar` written
+directly, so editors resolve their handles exactly; for other types the kind
+is read from `ScalarColumn::KIND`. `Uuid` and the chrono types need rupa's
+`uuid`/`chrono` features (on by default); without them, such a field fails as
+"not a column type" unless marked `#[column(json)]`.
 
 `Vec<u8>` and `bytes::Bytes` are the same column (`BYTEA`, `LONGBLOB`,
 `BLOB`). A field of a write shape or a filter takes any form of its bytes,

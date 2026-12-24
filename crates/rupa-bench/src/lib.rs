@@ -26,6 +26,7 @@ pub struct User {
     pub email: String,
     pub name: Option<String>,
     pub active: bool,
+    #[column(json)]
     pub prefs: Prefs,
 }
 

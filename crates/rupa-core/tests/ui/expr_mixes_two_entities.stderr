@@ -25,7 +25,7 @@ help: the trait `Merge<Post>` is not implemented for `User`
 note: required by a bound in `rupa_core::ExprOps::eq`
   --> src/expr.rs
    |
-   | pub trait ExprOps: Sized {
+   | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
 ...
    |     fn eq<R: IntoOperand<Base<Self::Ty>>>(self, rhs: R) -> Expr<bool, Merged<Self::Scope, R::Scope>>
 ...

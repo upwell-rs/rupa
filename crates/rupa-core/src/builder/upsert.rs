@@ -9,16 +9,14 @@ use std::marker::PhantomData;
 
 use super::InsertRows;
 use crate::capability::{CanUpdateColumns, Insertable};
-use crate::column::{Column, Scalar};
+use crate::column::{Column, SetExpr};
 use crate::entity::{Entity, Relation};
-use crate::expr::{Expr, IntoExpr};
 use crate::ir::{
     ColumnRef, ConflictAction, ConflictReport, ConflictTarget, ExprNode, Insert, KeyProof,
     OnConflict, Statement,
 };
 use crate::query::{AffectedResult, Expect, Query, RowsResult, Upserted};
 use crate::scope::Within;
-use crate::value::ScalarColumn;
 
 /// One column of `E`, or a tuple or array of them: a conflict target or the
 /// columns an upsert overwrites.
@@ -67,30 +65,24 @@ column_set_tuples!(A, B, C, D, F, G);
 column_set_tuples!(A, B, C, D, F, G, H);
 column_set_tuples!(A, B, C, D, F, G, H, I);
 
-/// The value an upsert proposed for `column`: `EXCLUDED.column` in
-/// PostgreSQL and SQLite, the inserted row's alias in MySQL. Only valid in
-/// [`OnConflictBuilder::do_update_set`], and only for a column the insert
-/// sets.
-pub fn excluded<E, T: ScalarColumn>(column: Column<E, T, Scalar>) -> Expr<T, E> {
-    Expr::from_node(ExprNode::Excluded(column.name()))
-}
-
 /// `column = expression` in an upsert's update, built with
 /// [`Column::to`].
 #[derive(Debug, Clone, PartialEq)]
+#[must_use = "an assignment does nothing until `do_update_set` takes it"]
 pub struct Assignment<E> {
     column: &'static str,
     value: ExprNode,
     _e: PhantomData<fn() -> E>,
 }
 
-impl<E, T: ScalarColumn> Column<E, T, Scalar> {
+impl<E, T, K> Column<E, T, K> {
     /// Assigns `value` to this column in an upsert's update: another column
-    /// of `E`, [`excluded`] or a bound value.
-    pub fn to(self, value: impl IntoExpr<T::Base, Scope: Within<E>>) -> Assignment<E> {
+    /// of `E`, [`excluded`](super::excluded) or a bound value. What fits is what
+    /// [`set_expr`](super::UpdateBuilder::set_expr) takes ([`SetExpr`]).
+    pub fn to(self, value: impl SetExpr<T, K, Scope: Within<E>>) -> Assignment<E> {
         Assignment {
             column: self.name(),
-            value: value.into_node(),
+            value: value.node_for(&self),
             _e: PhantomData,
         }
     }
@@ -181,8 +173,8 @@ impl<E: Relation, V> OnConflictBuilder<E, V> {
 
     /// On a conflict, applies `assignments` (`E::FIELD.to(value)`) to the
     /// existing row. Each sees the row as it was before the update; read the
-    /// proposed row with [`excluded`]. Requires the table's `update_columns`
-    /// capability ([`CanUpdateColumns`]).
+    /// proposed row with [`excluded`](super::excluded). Requires the table's
+    /// `update_columns` capability ([`CanUpdateColumns`]).
     pub fn do_update_set(self, assignments: impl IntoAssignments<E>) -> Upsert<E, V>
     where
         E: CanUpdateColumns,

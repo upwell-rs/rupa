@@ -14,12 +14,14 @@ pub struct Prefs {
     beta: bool,
 }
 
+/// A user with text and JSON for the DSL functions.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", insert)]
 pub struct User {
     #[id]
     id: i64,
     email: String,
+    #[column(json)]
     prefs: Prefs,
 }
 

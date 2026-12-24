@@ -1,6 +1,7 @@
 //! Typed statement builders. Each produces a dialect-free [`Query<R>`](crate::query::Query); no IO.
 
 mod delete;
+mod excluded;
 mod group;
 mod insert;
 mod paging;
@@ -15,6 +16,7 @@ use crate::key::{IdArg, KeyError, key_values};
 use crate::value::Value;
 
 pub use delete::{DeleteBuilder, delete};
+pub use excluded::{ExcludedJson, ExcludedKind, excluded};
 pub(crate) use group::{counting, single};
 pub use insert::{InsertBuilder, InsertRows, insert};
 pub(crate) use paging::{cursor_page, paged};
@@ -23,7 +25,7 @@ pub use raw::{RawBuilder, raw};
 pub use select::get_slots;
 pub use select::{SelectBuilder, get, select};
 pub use update::{UpdateBuilder, update};
-pub use upsert::{Assignment, ColumnSet, IntoAssignments, OnConflictBuilder, Upsert, excluded};
+pub use upsert::{Assignment, ColumnSet, IntoAssignments, OnConflictBuilder, Upsert};
 #[doc(hidden)]
 pub use upsert::{UpsertEntity, upsert_entity};
 

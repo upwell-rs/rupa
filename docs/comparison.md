@@ -129,8 +129,8 @@ let joined: Vec<(author::Model, Vec<book::Model>)> =
 
 ## A JSON filter
 
-**rupa**: a JSON column is a field of any serde type; its path is typed in the
-query and bound, never spliced ([example](../crates/rupa/examples/sqlite_dsl.rs)).
+**rupa**: a JSON column is a `Json<T>` field, or one of any serde type marked
+`#[column(json)]`; its path is written in the query and bound, never spliced ([example](../crates/rupa/examples/sqlite_dsl.rs)).
 
 ```rust
 select::<Profile>().filter(Profile::SETTINGS.path("theme").text().eq("dark")).all()

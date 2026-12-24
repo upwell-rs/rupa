@@ -25,6 +25,20 @@ pub const MYSQL: &str = "8.4";
 /// The oldest MySQL release CI runs beside [`MYSQL`].
 pub const MYSQL_OLDEST: &str = "8.0";
 
+/// Where the `mysql` image keeps its data. Test containers mount a tmpfs
+/// here: test data need not survive the container, and memory-backed
+/// storage makes every flush cheap.
+pub const MYSQL_DATA_DIR: &str = "/var/lib/mysql";
+
+/// The server arguments of every MySQL test container, which replace the
+/// image's default command: no binary log, which test data does not need.
+/// Together with the tmpfs at [`MYSQL_DATA_DIR`] this cut the conformance
+/// suite from minutes to seconds; flush and doublewrite settings added
+/// nothing measurable on top. They leave limits alone (connections,
+/// isolation level), which tests may rely on. Benchmarks do not use them:
+/// they measure MySQL as it comes.
+pub const MYSQL_ARGS: [&str; 1] = ["--skip-log-bin"];
+
 /// The `postgres` image tag this run tests: `RUPA_TEST_POSTGRES`, or
 /// [`POSTGRES`].
 pub fn postgres() -> String {

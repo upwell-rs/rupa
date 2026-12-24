@@ -48,6 +48,7 @@ mod support;
 mod adoption;
 #[path = "cases/bounded.rs"]
 mod bounded;
+/// JSON columns, their indexes, and operator-class indexes in planned tables.
 #[path = "cases/classes.rs"]
 mod classes;
 #[path = "cases/commands.rs"]

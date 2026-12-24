@@ -1,3 +1,5 @@
+//! Tests of how field types are recognized.
+
 use super::*;
 
 fn ty(source: &str) -> Type {
@@ -21,9 +23,11 @@ fn scalar_types_are_recognized_by_name() {
 }
 
 #[test]
-fn other_types_keep_the_compile_time_selection() {
+fn other_types_are_asked_for_their_kind() {
     for source in [
         "Prefs",
+        "Json<Prefs>",
+        "Option<Json<Prefs>>",
         "Vec<String>",
         "Option<Prefs>",
         "DateTime<FixedOffset>",

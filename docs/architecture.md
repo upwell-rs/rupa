@@ -79,9 +79,10 @@ users.by_email("a@b.c")?;
 nullability, primary key, generation and foreign-key target), `Entity`
 (the id and field values) and `FromRow` (decode by position) for `User`, plus one typed column handle constant per
 field, such as `User::EMAIL: Column<User, String, Scalar>`. Each handle's kind
-is selected at compile time from the field type
-(`rupa-core/src/column/__private.rs`): scalar for `ScalarColumn` types,
-nullable JSON for `Option` of a serde type, JSON for any other serde type.
+is `JsonKind` for a field of type `Json<T>` or marked `#[column(json)]`, and
+for an `Option` of either, and `Scalar` for every other column type
+(`rupa-core/src/column/__private.rs`). A field of any other type does not
+compile.
 `rupa::table!` (`rupa-macros/src/table/`) emits the same `Relation` and
 handles for a unit marker with no row type; schema builders and the `update`
 and `delete` statements need only a `Relation`.

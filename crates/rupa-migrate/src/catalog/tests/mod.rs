@@ -1,8 +1,12 @@
+//! Tests of the migration catalog.
+
 mod classes;
 mod comments;
 mod constraints;
 mod down;
 mod expressions;
+#[cfg(feature = "postgres")]
+mod json_columns;
 mod keys;
 mod lowering;
 mod native;

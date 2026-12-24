@@ -33,7 +33,8 @@ fn restock() -> Query<u64> {
 static ACTIVE_EXCEPT: StaticQuery<Vec<Item>> = StaticQuery::new(active_except);
 static RESTOCK: StaticQuery<u64> = StaticQuery::new(restock);
 
-async fn run<E: Executor, R: QueryResult>(
+/// Runs `query` with `values` in its slots.
+pub(super) async fn run<E: Executor, R: QueryResult>(
     e: &E,
     query: &StaticQuery<R>,
     values: &[ValueRef<'_>],

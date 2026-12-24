@@ -1,6 +1,6 @@
 //! [`Bind`]: a call's argument as the value bound to its slot.
 
-use crate::value::{ScalarColumn, ValueRef};
+use crate::value::{ScalarColumn, SqlType, ValueRef};
 
 /// A value bound to a slot for one call: a repository method's argument,
 /// borrowed. Implemented for every type a statement takes as a value
@@ -37,5 +37,13 @@ impl Bind for [u8] {
 impl Bind for serde_json::Value {
     fn bind(&self) -> ValueRef<'_> {
         ValueRef::Json(self)
+    }
+}
+
+/// `None` is SQL `NULL`.
+impl Bind for Option<serde_json::Value> {
+    fn bind(&self) -> ValueRef<'_> {
+        self.as_ref()
+            .map_or(ValueRef::Null(SqlType::Json), ValueRef::Json)
     }
 }

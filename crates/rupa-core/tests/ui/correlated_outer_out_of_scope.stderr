@@ -53,8 +53,8 @@ help: the following other types implement trait `Relation`
 note: required by a bound in `rupa_core::count`
   --> src/aggregate/mod.rs
    |
-   | pub fn count<X: ExprOps<Scope: RowScope>>(x: X) -> Expr<i64, Of<X>> {
-   |                                ^^^^^^^^ required by this bound in `count`
+   | pub fn count<X: Countable<Counted: RowScope>>(x: X) -> Expr<i64, Agg<X::Counted>> {
+   |                                    ^^^^^^^^ required by this bound in `count`
 
 error[E0277]: `correlate` takes a condition that reads the enclosing statement, not one of scope `Post`
   --> tests/ui/correlated_outer_out_of_scope.rs:15:40

@@ -1,25 +1,24 @@
-error[E0080]: evaluation panicked: field `blob` of `T` can't be stored in a column: its type must implement `ScalarColumn` (a scalar column) or `Serialize + DeserializeOwned` (a JSON column)
+error[E0277]: `Opaque` is not a column type
  --> tests/ui/unstorable_field.rs:5:33
   |
 5 | struct T { #[id] id: i64, blob: Opaque }
-  |                                 ^^^^^^ evaluation of `T::BLOB` failed here
-
-note: erroneous constant encountered
- --> tests/ui/unstorable_field.rs:5:8
+  |                                 ^^^^^^ not a column type
   |
-5 | struct T { #[id] id: i64, blob: Opaque }
-  |        ^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> tests/ui/unstorable_field.rs:5:27
+help: the trait `ScalarColumn` is not implemented for `Opaque`
+ --> tests/ui/unstorable_field.rs:2:1
   |
-5 | struct T { #[id] id: i64, blob: Opaque }
-  |                           ^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> tests/ui/unstorable_field.rs:3:10
-  |
-3 | #[derive(Entity)]
-  |          ^^^^^^
-  |
-  = note: this note originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+2 | struct Opaque;
+  | ^^^^^^^^^^^^^
+  = note: to store it as a JSON document, make the field a `Json<Opaque>`, or mark it `#[column(json)]`
+  = note: to store it as a value of its own, implement `ScalarColumn` for it
+  = help: the following other types implement trait `ScalarColumn`:
+            Option<T>
+            String
+            Vec<u8>
+            [u8; N]
+            bool
+            f32
+            f64
+            i16
+          and $N others
+  = note: required for `Opaque` to implement `rupa::__macro_support::TypedField`

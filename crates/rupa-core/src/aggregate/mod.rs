@@ -24,10 +24,13 @@
 //! condition takes it, a `WHERE` condition and another aggregate's
 //! argument don't.
 
+mod countable;
 #[doc(hidden)]
 pub mod rows;
 #[cfg(test)]
 mod tests;
+
+pub use countable::Countable;
 
 use crate::expr::{Expr, ExprOps, IntoExpr};
 use crate::ir::{Aggregate, ExprNode, Window};
@@ -46,9 +49,10 @@ fn aggregate<T, S>(aggregate: Aggregate) -> Expr<T, S> {
     Expr::from_node(ExprNode::Aggregate(Box::new(aggregate)))
 }
 
-/// `COUNT(x)`: the rows where `x` is not `NULL`.
-pub fn count<X: ExprOps<Scope: RowScope>>(x: X) -> Expr<i64, Of<X>> {
-    aggregate(Aggregate::count(x.into_expr_node(), false))
+/// `COUNT(x)`: the rows where `x` is not `NULL`. `x` is any column or
+/// expression ([`Countable`]), a JSON column in either form included.
+pub fn count<X: Countable<Counted: RowScope>>(x: X) -> Expr<i64, Agg<X::Counted>> {
+    aggregate(Aggregate::count(x.into_counted(), false))
 }
 
 /// `COUNT(DISTINCT x)`: the distinct values of `x`, `NULL` aside.
@@ -97,10 +101,6 @@ impl IntoExpr<i64> for CountAll {
 impl ExprOps for CountAll {
     type Ty = i64;
     type Scope = Agg<Free>;
-
-    fn into_expr_node(self) -> ExprNode {
-        self.expr().into_node()
-    }
 }
 
 /// `SUM(x)`: `None` over no rows or only `NULL`s. Integers sum to an

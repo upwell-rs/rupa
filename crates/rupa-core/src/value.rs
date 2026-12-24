@@ -8,6 +8,7 @@ mod json;
 
 use bytes::Bytes;
 
+use crate::column::StorageKind;
 use crate::error::DecodeError;
 use crate::schema::ColumnType;
 
@@ -147,13 +148,16 @@ impl Value {
     }
 }
 
-/// Marker + codec for types stored as a plain scalar column.
+/// Marker + codec for the types that are columns by themselves.
 ///
-/// Field types implementing this are scalar columns; other
-/// `Serialize + DeserializeOwned` types are inferred as JSON columns.
+/// A field whose type implements this needs no attribute. Any other type is
+/// stored as a JSON document, and says so: as [`Json<T>`], which implements
+/// this too, or with `#[column(json)]` on the field.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is not a scalar column type",
-    note = "implement `ScalarColumn` for it, or store it as JSON with `#[column(json)]`"
+    message = "`{Self}` is not a column type",
+    label = "not a column type",
+    note = "to store it as a JSON document, make the type `Json<{Self}>`, or mark the entity's field `#[column(json)]`",
+    note = "to store it as a value of its own, implement `ScalarColumn` for it"
 )]
 pub trait ScalarColumn: Sized + 'static {
     /// The non-nullable type underneath: `i64` for both `i64` and `Option<i64>`.
@@ -167,6 +171,10 @@ pub trait ScalarColumn: Sized + 'static {
     /// unless the type carries a length (`VarChar<N>`, `VarBinary<N>`, `[u8; N]`)
     /// or a precision (`Decimal<P, S>`).
     const COLUMN_TYPE: ColumnType = ColumnType::from_sql(Self::SQL_TYPE);
+    /// The kind of column a field of this type is: scalar, which takes the
+    /// operations of [`ExprOps`](crate::ExprOps), or JSON, which takes JSON
+    /// paths. Only [`Json<T>`] and an `Option` of it are JSON.
+    const KIND: StorageKind = StorageKind::Scalar;
     /// The value to bind.
     fn to_value(&self) -> Value;
     /// Decodes a column value.
@@ -201,7 +209,7 @@ pub trait ScalarColumn: Sized + 'static {
 /// the dialects it targets.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` values cannot be compared or ordered in SQL",
-    note = "JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into a plain serde JSON field",
+    note = "JSON documents compare differently on each dialect; test them with `is_null`/`is_not_null`, or compare a path into the document",
     note = "a scalar type of your own opts in with an empty `impl Comparable for ..` block"
 )]
 pub trait Comparable: ScalarColumn {}
@@ -276,11 +284,14 @@ scalar! {
     #[cfg(feature = "chrono")] chrono::DateTime<chrono::Utc> => TimestampTz,
 }
 
+/// `None` is SQL `NULL`. A document that is JSON `null` reads as `None` too,
+/// unless `T` itself reads it, as for a field marked `#[column(json)]`.
 impl<T: ScalarColumn> ScalarColumn for Option<T> {
     type Base = T::Base;
     const SQL_TYPE: SqlType = T::SQL_TYPE;
     const NULLABLE: bool = true;
     const COLUMN_TYPE: ColumnType = T::COLUMN_TYPE;
+    const KIND: StorageKind = T::KIND;
     fn to_value(&self) -> Value {
         match self {
             Some(v) => v.to_value(),
@@ -290,6 +301,9 @@ impl<T: ScalarColumn> ScalarColumn for Option<T> {
     fn from_value(v: Value) -> Result<Self, DecodeError> {
         match v {
             Value::Null(_) => Ok(None),
+            v @ Value::Json(serde_json::Value::Null) if matches!(T::KIND, StorageKind::Json) => {
+                Ok(T::from_value(v).ok())
+            }
             v => T::from_value(v).map(Some),
         }
     }

@@ -1,5 +1,7 @@
+//! Tests of the aggregate functions.
+
 use super::*;
-use crate::column::{Column, ColumnMeta, Scalar};
+use crate::column::{Column, ColumnMeta, JsonKind, Scalar};
 use crate::entity::Relation;
 use crate::ir::{AggregateArg, AggregateFn, BinOp, ColumnRef, TableRef};
 use crate::scope::WithinGroup;
@@ -82,6 +84,33 @@ fn count_reads_values_distinct_values_or_rows() {
     assert_eq!(value.arg, AggregateArg::Value(column("pages")));
     assert_eq!(distinct.arg, AggregateArg::Distinct(column("title")));
     assert_eq!(rows.arg, AggregateArg::Rows);
+}
+
+#[test]
+fn count_takes_json_columns_and_paths() {
+    let tags: Column<Book, Vec<String>, JsonKind> = Column::json_in(BOOKS, "tags");
+    let path = aggregate_of(count(tags.path("first").json()));
+
+    assert_eq!(
+        aggregate_of(count(tags)).arg,
+        AggregateArg::Value(column("tags"))
+    );
+    assert!(matches!(
+        path.arg,
+        AggregateArg::Value(ExprNode::JsonPath { .. })
+    ));
+}
+
+#[test]
+fn a_function_generic_over_operations_counts_its_operand() {
+    fn counted<X: ExprOps<Scope: RowScope>>(x: X) -> Expr<i64, Of<X>> {
+        count(x)
+    }
+
+    assert_eq!(
+        aggregate_of(counted(Book::PAGES)).arg,
+        AggregateArg::Value(column("pages"))
+    );
 }
 
 #[test]

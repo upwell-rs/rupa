@@ -1,4 +1,4 @@
-error[E0277]: `Opaque` cannot be stored in a column
+error[E0277]: `Opaque` cannot be stored in a JSON column
  --> tests/ui/column_type_not_storable.rs:6:43
   |
 6 |     let _: Column<(), Opaque, JsonKind> = Column::json_in(rupa_core::ir::TableRef::new("t"), "blob");
@@ -9,7 +9,7 @@ help: the trait `serde_core::ser::Serialize` is not implemented for `Opaque`
   |
 3 | struct Opaque;
   | ^^^^^^^^^^^^^
-  = note: a column type must implement `ScalarColumn` (scalar column) or `Serialize + DeserializeOwned` (JSON column)
+  = note: a JSON column's type must implement `Serialize + DeserializeOwned`
   = help: the following other types implement trait `serde_core::ser::Serialize`:
             &'a T
             &'a mut T
@@ -30,7 +30,7 @@ note: required by a bound in `rupa_core::Column::<E, T, JsonKind>::json_in`
   |     pub const fn json_in(table: TableRef, name: &'static str) -> Self {
   |
 
-error[E0277]: `Opaque` cannot be stored in a column
+error[E0277]: `Opaque` cannot be stored in a JSON column
  --> tests/ui/column_type_not_storable.rs:6:43
   |
 6 |     let _: Column<(), Opaque, JsonKind> = Column::json_in(rupa_core::ir::TableRef::new("t"), "blob");
@@ -41,7 +41,7 @@ help: the trait `for<'de> serde_core::de::Deserialize<'de>` is not implemented f
   |
 3 | struct Opaque;
   | ^^^^^^^^^^^^^
-  = note: a column type must implement `ScalarColumn` (scalar column) or `Serialize + DeserializeOwned` (JSON column)
+  = note: a JSON column's type must implement `Serialize + DeserializeOwned`
   = help: the following other types implement trait `serde_core::de::Deserialize<'de>`:
             &'a Path
             &'a [u8]

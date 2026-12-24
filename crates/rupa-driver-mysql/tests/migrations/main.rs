@@ -11,6 +11,7 @@ use rupa_conformance::migrations::sync::{self, Harness, Target};
 use rupa_driver_mysql::MySqlExecutor;
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::testcontainers::ImageExt;
+use testcontainers_modules::testcontainers::core::Mount;
 use testcontainers_modules::testcontainers::runners::SyncRunner;
 
 /// The `test` database of a disposable MySQL server.
@@ -87,6 +88,8 @@ impl Target for My {
 fn migrations() {
     let node = Mysql::default()
         .with_tag(rupa_conformance::images::mysql())
+        .with_cmd(rupa_conformance::images::MYSQL_ARGS)
+        .with_mount(Mount::tmpfs_mount(rupa_conformance::images::MYSQL_DATA_DIR))
         .start()
         .expect("start mysql container");
     let url = format!(

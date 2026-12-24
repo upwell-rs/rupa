@@ -127,6 +127,7 @@ macro_rules! all_cases {
             ],
             classes: [
                 case_typed_json_round_trips_through_a_planned_table,
+                case_hash_indexes_build_on_json_columns_of_either_form,
                 case_operator_class_indexes_apply_and_serve_queries,
                 case_operator_classes_need_the_plan_to_create_their_extension,
             ],

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use proc_macro2::{Span, TokenStream};
-use quote::{format_ident, quote, quote_spanned};
+use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Ident, WherePredicate};
 
@@ -117,8 +117,8 @@ pub fn meta(ms: &TokenStream, f: &model::Field) -> TokenStream {
     meta
 }
 
-/// The typed column handle constant of field `f`, with the kind its type
-/// selects at compile time, or the one `#[column(scalar|json)]` forces.
+/// The typed column handle constant of field `f`, of the kind its type
+/// has, or the one `#[column(scalar)]` or `#[column(json)]` says.
 pub fn handle(
     ms: &TokenStream,
     owner: &Ident,
@@ -129,15 +129,9 @@ pub fn handle(
     let handle = const_ident(&f.ident);
     let doc = format!("The `{name}` column.");
     let docs = &f.docs;
-    let Stored {
-        kind,
-        encoding,
-        selection,
-    } = stored(ms, owner, vis, f);
+    let Stored { kind, encoding } = stored(ms, f);
 
     quote_spanned! {f.ident.span()=>
-        #selection
-
         #[doc = #doc]
         #(#docs)*
         #[allow(dead_code, reason = "a derived handle exists for every field, used or not")]
@@ -145,78 +139,44 @@ pub fn handle(
     }
 }
 
-/// How a field is stored: its handle's kind, its encoding, and the
-/// constant that selects the encoding when the type alone can't tell.
+/// How a field is stored: its handle's kind and its encoding.
 struct Stored {
     kind: TokenStream,
     encoding: TokenStream,
-    selection: TokenStream,
 }
 
-fn stored(ms: &TokenStream, owner: &Ident, vis: &syn::Visibility, f: &model::Field) -> Stored {
-    let (ty, name) = (&f.ty, &f.name);
-    let handle = const_ident(&f.ident);
-    let scalar = (
-        quote!(#ms::Scalar),
-        quote!(#ms::Encoding::of::<#ms::ScalarCodec<#ty>>()),
-    );
-    let mut selection = TokenStream::new();
-    let (kind, encoding) = match (f.kind, option_inner(ty)) {
-        (Kind::Scalar, _) => scalar,
-        (Kind::Infer, _) if known_scalar(ty) => scalar,
-        (Kind::Json, Some(inner)) => (
-            quote!(#ms::JsonKind),
-            quote!(#ms::Encoding::of::<#ms::NullableJsonCodec<#inner>>()),
-        ),
-        (Kind::Json, None) => (
-            quote!(#ms::JsonKind),
-            quote!(#ms::Encoding::of::<#ms::JsonCodec<#ty>>()),
-        ),
-        (Kind::Infer, _) => {
-            let selected = format_ident!("{RESERVED}{handle}_ENCODING", span = f.ident.span());
-            let message = format!(
-                "field `{name}` of `{owner}` can't be stored in a column: its type must implement \
-                 `ScalarColumn` (a scalar column) or `Serialize + DeserializeOwned` (a JSON column)"
-            );
+/// How field `f` is stored: as its attribute says, or else as its type
+/// does. Everything that depends on the type is spanned at it, so a type
+/// that is no column is reported there.
+fn stored(ms: &TokenStream, f: &model::Field) -> Stored {
+    let ty = &f.ty;
+    let span = ty.span();
 
-            selection = quote_spanned! {ty.span()=>
-                #[doc(hidden)]
-                #[allow(dead_code, reason = "read by the handle's type and value")]
-                #vis const #selected: #ms::Option<#ms::Encoding<#ty>> = {
-                    #[allow(unused_imports)]
-                    use #ms::NoEncoding as _;
+    match f.kind {
+        Kind::Typed if !known_scalar(ty) => Stored {
+            kind: quote_spanned!(span=> <#ms::Stored<{ <#ty as #ms::TypedField>::JSON }> as #ms::Kinded>::Kind),
+            encoding: quote_spanned!(span=> <#ty as #ms::TypedField>::ENCODING),
+        },
+        Kind::Typed | Kind::Scalar => Stored {
+            kind: quote!(#ms::Scalar),
+            encoding: quote!(#ms::Encoding::of::<#ms::ScalarCodec<#ty>>()),
+        },
+        Kind::Json => Stored {
+            kind: quote!(#ms::JsonKind),
+            encoding: quote_spanned! {span=> {
+                #[allow(unused_imports)]
+                use #ms::NotOption as _;
 
-                    #ms::select_encoding(
-                        <#ms::ScalarSelect<#ty>>::ENCODING,
-                        <#ms::NullableJsonSelect<#ty>>::ENCODING,
-                        <#ms::JsonSelect<#ty>>::ENCODING,
-                    )
-                };
-            };
-
-            (
-                quote_spanned!(ty.span()=> <#ms::Stored<{ #ms::is_json_encoding(#owner::#selected) }> as #ms::Kinded>::Kind),
-                quote_spanned! {ty.span()=>
-                    match #owner::#selected {
-                        #ms::Option::Some(encoding) => encoding,
-                        #ms::Option::None => ::core::panic!(#message),
-                    }
-                },
-            )
-        }
-    };
-
-    Stored {
-        kind,
-        encoding,
-        selection,
+                <#ty as #ms::JsonField<{ <#ms::IsOption<#ty>>::ANSWER }>>::ENCODING
+            }},
+        },
     }
 }
 
 /// The handle struct of `owner` (`{Owner}Fields`): one field per column,
 /// with the field's own name and span, holding the column as a source of
 /// a join or a model; and `owner`'s `Handles` impl. Emitted next to the
-/// handle constants of [`handle`], whose encoding selections it reads.
+/// handle constants of [`handle`].
 ///
 /// Both sit in an anonymous `const _` block: the struct keeps a readable
 /// name for rustc's errors and hovers, adds nothing to the user's module,
@@ -233,10 +193,7 @@ pub fn handles(
     let doc = format!(
         "The column handles of `{owner}` as one source of a join or a model. Generated code's; not public API."
     );
-    let kinds: Vec<_> = fields
-        .iter()
-        .map(|f| stored(ms, owner, vis, f).kind)
-        .collect();
+    let kinds: Vec<_> = fields.iter().map(|f| stored(ms, f).kind).collect();
     let members = fields.iter().zip(&kinds).map(|(f, kind)| {
         let (ident, ty) = (&f.ident, &f.ty);
         let doc = format!("The `{}` column.", f.name);

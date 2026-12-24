@@ -8,7 +8,7 @@ use super::support::{dialect, planned, refused_at_preflight, validation_refusal}
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::{
     Article, Meta, NewArticle, Plans, create_articles, create_classed_articles,
-    create_classed_articles_without_extensions,
+    create_classed_articles_without_extensions, create_hashed_articles,
 };
 
 /// 1 when PostgreSQL plans `query` through the index `index` with
@@ -31,20 +31,21 @@ $body$;
 "#;
 
 fn articles() -> [NewArticle; 3] {
-    let article = |title: &str, slug: &str, rank, tags: &[&str]| NewArticle {
+    let owned = |tags: &[&str]| -> Vec<String> { tags.iter().map(|tag| tag.to_string()).collect() };
+    let article = |title: &str, slug: &str, rank, tags, old: Option<&[&str]>| NewArticle {
         title: title.into(),
         slug: VarChar::new(slug).expect("short slug"),
         rank,
-        doc: Json(Meta {
-            tags: tags.iter().map(|tag| tag.to_string()).collect(),
-        }),
-        tags: tags.iter().map(|tag| tag.to_string()).collect(),
+        doc: Json(Meta { tags: owned(tags) }),
+        tags: owned(tags),
+        old_doc: old.map(|tags| Json(Meta { tags: owned(tags) })),
+        old_tags: old.map(owned),
     };
 
     [
-        article("hello world", "hello-world", 1, &["a", "b"]),
-        article("yellow paint", "yellow-paint", 2, &["b"]),
-        article("quiet", "quiet", 3, &[]),
+        article("hello world", "hello-world", 1, &["a", "b"], None),
+        article("yellow paint", "yellow-paint", 2, &["b"], Some(&["a"])),
+        article("quiet", "quiet", 3, &[], Some(&[])),
     ]
 }
 
@@ -62,8 +63,8 @@ fn insert_articles<H: Harness>(h: &H) {
     assert_eq!(inserted, 3);
 }
 
-/// A typed JSON document round-trips through an entity on every dialect, in
-/// a table the plan created.
+/// Every form of a JSON column round-trips through an entity on every
+/// dialect, in a table the plan created, and `None` is SQL `NULL`.
 pub(super) fn case_typed_json_round_trips_through_a_planned_table<H: Harness>(h: &mut H) {
     let entries = [Planned(Plans(planned::<H>("1"), create_articles))];
 
@@ -80,14 +81,65 @@ pub(super) fn case_typed_json_round_trips_through_a_planned_table<H: Harness>(h:
     )
     .expect("articles decode");
 
+    let read = found
+        .iter()
+        .map(|a| (&a.doc, &a.tags, &a.old_doc, &a.old_tags));
+    let written = articles();
+
     assert!(
-        found
+        read.eq(written
             .iter()
-            .map(|a| &a.doc)
-            .eq(articles().iter().map(|a| &a.doc)),
+            .map(|a| (&a.doc, &a.tags, &a.old_doc, &a.old_tags))),
         "{found:?}"
     );
-    assert_eq!(found[0].tags, ["a", "b"]);
+    assert_eq!(
+        h.count("SELECT count(*) FROM articles WHERE old_doc IS NULL AND old_tags IS NULL"),
+        1
+    );
+}
+
+/// PostgreSQL builds a hash index over a JSON column in either form, as its
+/// catalog says. Other engines have no such indexes and refuse them at
+/// preflight, before anything is created.
+pub(super) fn case_hash_indexes_build_on_json_columns_of_either_form<H: Harness>(h: &mut H) {
+    if dialect(h) != DialectId::Postgres {
+        let error = refused_at_preflight(h, create_hashed_articles);
+
+        assert!(
+            matches!(
+                error,
+                SchemaError::Index {
+                    index: "articles_doc_hash",
+                    reason: IndexRefusal::Kind { kind: "hash", .. },
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+        assert!(!h.table_exists("articles"));
+
+        return;
+    }
+
+    let entries = [Planned(Plans(planned::<H>("1"), create_hashed_articles))];
+
+    wait!(h, h.connect().apply(&catalog(&entries))).expect("hash indexes apply");
+    insert_articles(h);
+
+    for (index, column) in [("articles_doc_hash", "doc"), ("articles_tags_hash", "tags")] {
+        assert_eq!(
+            h.count(&format!(
+                "SELECT count(*) FROM pg_index i \
+                 JOIN pg_class c ON c.oid = i.indexrelid \
+                 JOIN pg_am m ON m.oid = c.relam \
+                 JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0] \
+                 WHERE i.indrelid = 'articles'::regclass AND i.indnatts = 1 AND i.indisvalid \
+                 AND c.relname = '{index}' AND a.attname = '{column}' AND m.amname = 'hash'"
+            )),
+            1,
+            "{index} is a hash index over {column}"
+        );
+    }
 }
 
 /// With `pg_trgm` and `btree_gist` created by the plan's native PostgreSQL
@@ -134,6 +186,8 @@ pub(super) fn case_operator_class_indexes_apply_and_serve_queries<H: Harness>(h:
         ("rank = 2", "articles_rank_gist", 1),
         (r#"doc @> '{"tags": ["b"]}'"#, "articles_doc_path", 2),
         ("tags ? 'a'", "articles_tags", 1),
+        ("old_doc ? 'tags'", "articles_old_doc", 2),
+        (r#"old_tags @> '["a"]'"#, "articles_old_tags_path", 1),
     ] {
         let query = format!("SELECT id FROM articles WHERE {filter}");
 

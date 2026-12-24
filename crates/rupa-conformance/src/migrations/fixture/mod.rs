@@ -27,7 +27,7 @@ pub use bounded::{
 };
 pub use classes::{
     Article, NewArticle, create_articles, create_classed_articles,
-    create_classed_articles_without_extensions,
+    create_classed_articles_without_extensions, create_hashed_articles,
 };
 pub use comments::{
     VAULT_LOGS, VAULTS, change_and_remove_vault_comments, comment_more_vaults,

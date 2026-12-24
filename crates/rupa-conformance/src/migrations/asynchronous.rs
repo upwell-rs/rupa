@@ -101,6 +101,7 @@ mod adoption {
 mod bounded {
     include!("cases/bounded.rs");
 }
+/// JSON columns, their indexes, and operator-class indexes in planned tables.
 mod classes {
     include!("cases/classes.rs");
 }

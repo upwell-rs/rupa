@@ -1,15 +1,16 @@
 //! Column kinds, codecs and typed column handles.
 //!
 //! A column's kind (scalar or JSON) is part of its handle's type:
-//! `Column<User, Prefs, Json>`. JSON-only operations bound on `K: IsJson`, so
+//! `Column<User, Prefs, JsonKind>`. JSON-only operations bound on `K: IsJson`, so
 //! using them on a scalar column fails to compile.
 //!
 //! Hand-written entities construct handles with [`Column::scalar`] /
 //! [`Column::json`] / [`Column::nullable_json`], which check that the field type
 //! can be stored that way. `#[derive(Entity)]` emits one handle constant per
-//! field (`User::EMAIL`) and infers its kind at compile time: scalar for
-//! [`ScalarColumn`] types, nullable JSON for `Option<U>` of a serde type, JSON
-//! for any other serde type (see `__private`).
+//! field (`User::EMAIL`). The field's type says its kind
+//! ([`ScalarColumn::KIND`]): JSON for [`Json<T>`](crate::Json) and an
+//! `Option` of it, scalar for every other column type. A field marked
+//! `#[column(json)]` is a JSON column of any type serde can round-trip.
 
 use std::marker::PhantomData;
 
@@ -126,8 +127,8 @@ impl ColumnMeta {
 }
 
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` cannot be stored in a column",
-    note = "a column type must implement `ScalarColumn` (scalar column) or `Serialize + DeserializeOwned` (JSON column)"
+    message = "`{Self}` cannot be stored in a JSON column",
+    note = "a JSON column's type must implement `Serialize + DeserializeOwned`"
 )]
 /// Types that can be stored as a JSON column: anything serde can
 /// round-trip.
@@ -143,8 +144,9 @@ pub struct Scalar;
 pub struct JsonKind;
 
 /// Selects a type-level kind from a constant, so `#[derive(Entity)]` can name
-/// the kind it inferred at compile time: `<Stored<false> as Kinded>::Kind` is
-/// [`Scalar`], `<Stored<true> as Kinded>::Kind` is [`JsonKind`].
+/// the kind of a field's type ([`ScalarColumn::KIND`]):
+/// `<Stored<false> as Kinded>::Kind` is [`Scalar`],
+/// `<Stored<true> as Kinded>::Kind` is [`JsonKind`].
 #[derive(Debug, Clone, Copy)]
 pub struct Stored<const JSON: bool>;
 
@@ -212,7 +214,9 @@ pub trait Codec<T> {
 pub struct ScalarCodec<T>(PhantomData<fn() -> T>);
 /// Codec for JSON columns: the value is (de)serialized with serde.
 pub struct JsonCodec<T>(PhantomData<fn() -> T>);
-/// JSON codec for `Option<T>`: `None` is SQL `NULL`, not JSON `null`.
+/// JSON codec for `Option<T>`: `None` is SQL `NULL`, not JSON `null`. A
+/// stored JSON `null`, which a `Json<Option<T>>` expression writes, reads as
+/// `None` too, unless `T` itself reads it.
 pub struct NullableJsonCodec<T>(PhantomData<fn() -> T>);
 
 macro_rules! zst_new {
@@ -278,6 +282,7 @@ impl<T: JsonColumn> Codec<Option<T>> for NullableJsonCodec<T> {
     fn decode(v: Value) -> Result<Option<T>, DecodeError> {
         match v {
             Value::Null(_) => Ok(None),
+            v @ Value::Json(serde_json::Value::Null) => Ok(JsonCodec::<T>::decode(v).ok()),
             v => JsonCodec::<T>::decode(v).map(Some),
         }
     }
@@ -295,8 +300,7 @@ pub const fn column_meta<T, C: Codec<T>>(field: &'static str, name: &'static str
     .column_type(C::COLUMN_TYPE)
 }
 
-/// How values of `T` are stored, as a constant: the codec `#[derive(Entity)]`
-/// selected for a field, with its kind.
+/// How values of `T` are stored, as a constant: a codec, with its kind.
 pub struct Encoding<T> {
     kind: StorageKind,
     sql_type: SqlType,
@@ -338,6 +342,7 @@ impl<T> Encoding<T> {
 mod dynamic;
 mod handle;
 mod set;
+mod set_expr;
 
 #[doc(hidden)]
 pub mod __private;
@@ -345,3 +350,4 @@ pub mod __private;
 pub use dynamic::Dynamic;
 pub use handle::{Column, ReadAs};
 pub use set::SetValue;
+pub use set_expr::SetExpr;

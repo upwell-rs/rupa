@@ -47,7 +47,7 @@ help: the trait `InList<i64>` is not implemented for `CorrelatedColumn<String, U
 note: required by a bound in `in_`
   --> src/expr.rs
    |
-   | pub trait ExprOps: Sized {
+   | pub trait ExprOps: Countable<Counted = <Self as ExprOps>::Scope> {
 ...
    |     fn in_<L>(self, items: L) -> Expr<bool, Merged<Self::Scope, L::Scope>>
    |     where

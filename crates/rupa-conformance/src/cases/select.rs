@@ -3,6 +3,7 @@
 use rupa::Json;
 
 use super::*;
+use crate::fixture::Meta;
 
 pub async fn case_insert_and_select<E: Executor>(e: &E) {
     seed(e).await;
@@ -260,28 +261,21 @@ pub async fn case_nullable_json<E: Executor>(e: &E) {
     assert_eq!(ids(e, Item::EXTRA.is_not_null()).await, Vec::<i64>::new());
 }
 
-/// `Json<T>` documents round-trip as scalar columns: `Option<Json<T>>`
+/// `Json<T>` documents round-trip as JSON columns: `Option<Json<T>>`
 /// stores `None` as SQL `NULL`, `Json<Option<T>>` stores it as JSON `null`,
 /// and an update replaces the document.
 pub async fn case_typed_json_round_trips<E: Executor>(e: &E) {
-    let meta = |score, tags: &[&str]| fixture::Meta {
-        score,
-        flag: score > 0,
-        tags: tags.iter().map(|t| t.to_string()).collect(),
-        nested: Some(fixture::Nested { k: "k".into() }),
-        note: None,
-    };
     let documents = vec![
         Document {
             id: 1,
-            body: Json(meta(3, &["a", "b"])),
+            body: Json(Meta::new(3, &["a", "b"])),
             previous: None,
             note: Json(None),
         },
         Document {
             id: 2,
-            body: Json(meta(-1, &[])),
-            previous: Some(Json(meta(1, &["old"]))),
+            body: Json(Meta::new(-1, &[])),
+            previous: Some(Json(Meta::new(1, &["old"]))),
             note: Json(Some("kept".into())),
         },
     ];
@@ -311,11 +305,11 @@ pub async fn case_typed_json_round_trips<E: Executor>(e: &E) {
 
     assert_eq!(unset.iter().map(|d| d.id).collect::<Vec<_>>(), [1]);
 
-    let replaced = Json(meta(9, &["new"]));
+    let replaced = Json(Meta::new(9, &["new"]));
 
     update::<Document>()
         .set(Document::BODY, &replaced)
-        .set(Document::PREVIOUS, &Some(Json(meta(3, &["a", "b"]))))
+        .set(Document::PREVIOUS, &Some(Json(Meta::new(3, &["a", "b"]))))
         .filter(Document::ID.eq(1))
         .affected()
         .execute(e)
@@ -325,7 +319,7 @@ pub async fn case_typed_json_round_trips<E: Executor>(e: &E) {
     let updated = all().await.expect("updated documents decode");
 
     assert_eq!(updated[0].body, replaced);
-    assert_eq!(updated[0].previous, Some(Json(meta(3, &["a", "b"]))));
+    assert_eq!(updated[0].previous, Some(Json(Meta::new(3, &["a", "b"]))));
     assert_eq!(
         updated[0].note,
         Json(None),

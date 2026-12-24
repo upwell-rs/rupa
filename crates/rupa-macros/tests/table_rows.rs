@@ -201,6 +201,7 @@ rupa::table!(
     Payloads = "payloads" as PayloadRow {
         #[id]
         id: i64,
+        #[column(json)]
         body: Opaque,
     }
 );

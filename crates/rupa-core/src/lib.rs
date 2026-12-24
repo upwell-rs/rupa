@@ -93,8 +93,8 @@ pub mod __macro_support {
     };
     pub use crate::column::ReadAs;
     pub use crate::column::{
-        Column, ColumnMeta, Encoding, Generated, JsonCodec, JsonKind, Kinded, NullableJsonCodec,
-        Reference, Scalar, ScalarCodec, StorageKind, Stored,
+        Column, ColumnMeta, Encoding, Generated, JsonKind, Kinded, Reference, Scalar, ScalarCodec,
+        StorageKind, Stored,
     };
     #[cfg(feature = "async")]
     pub use crate::connection::PortalConnection;
@@ -172,15 +172,16 @@ pub mod __macro_support {
 }
 
 pub use aggregate::{
-    Averageable, CountAll, MinMax, Summable, avg, count, count_all, count_distinct, max, min, sum,
+    Averageable, CountAll, Countable, MinMax, Summable, avg, count, count_all, count_distinct, max,
+    min, sum,
 };
 pub use binary::{BytesTooLong, VarBinary};
-pub use builder::{delete, excluded, get, insert, raw, select, update};
+pub use builder::{ExcludedJson, delete, excluded, get, insert, raw, select, update};
 pub use capability::{
     CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, RowKey, Updatable,
 };
 pub use column::{
-    Column, ColumnMeta, Dynamic, Generated, JsonKind, ReadAs, Reference, Scalar, SetValue,
+    Column, ColumnMeta, Dynamic, Generated, JsonKind, ReadAs, Reference, Scalar, SetExpr, SetValue,
     StorageKind,
 };
 pub use config::{DbConfig, PoolConfig};

@@ -75,7 +75,7 @@ note: required by a bound in `UpdateBuilder::<E>::set_expr`
    |
    | impl<E: Relation> UpdateBuilder<E> {
 ...
-   |     pub fn set_expr<T: ScalarColumn>(
+   |     pub fn set_expr<T, K>(
 ...
    |         E: CanUpdateColumns,
    |            ^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::set_expr`
