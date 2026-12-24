@@ -89,31 +89,34 @@ impl ReadModel {
             .collect()
     }
 
-    /// What writes the lists of the model's stored row, `node`: of each, the
-    /// deletion first, so that a freed unique value can be used again.
+    /// What writes the lists of the model's stored row, `node`: the
+    /// deletions of every list first, so that a unique value freed from one
+    /// can be used again in another, and a row added to one is not deleted
+    /// by another.
     pub(super) fn child_updates(&self) -> TokenStream {
-        self.written_lists()
-            .iter()
-            .map(|list| {
-                let delete = list
-                    .writes
-                    .delete
-                    .map(|span| self.write_list(list, Writes::Delete(span)));
-                let check = self
-                    .new_key_check(list)
-                    .filter(|_| mentions_param(list.child, &self.params))
-                    .map(|check| quote!(const { #check };));
-                let rest = match (list.writes.insert, list.writes.update) {
-                    (Some(span), Some(_)) => Some(Writes::Save(span)),
-                    (Some(span), None) => Some(Writes::InsertNew(span)),
-                    (None, Some(span)) => Some(Writes::Update(span)),
-                    (None, None) => None,
-                };
-                let rest = rest.map(|writes| self.write_list(list, writes));
+        let lists = self.written_lists();
+        let deletes = lists.iter().filter_map(|list| {
+            let writes = Writes::Delete(list.writes.delete?);
 
-                quote!(#delete #check #rest)
-            })
-            .collect()
+            Some(self.write_list(list, writes))
+        });
+        let rest = lists.iter().map(|list| {
+            let check = self
+                .new_key_check(list)
+                .filter(|_| mentions_param(list.child, &self.params))
+                .map(|check| quote!(const { #check };));
+            let writes = match (list.writes.insert, list.writes.update) {
+                (Some(span), Some(_)) => Some(Writes::Save(span)),
+                (Some(span), None) => Some(Writes::InsertNew(span)),
+                (None, Some(span)) => Some(Writes::Update(span)),
+                (None, None) => None,
+            };
+            let writes = writes.map(|writes| self.write_list(list, writes));
+
+            quote!(#check #writes)
+        });
+
+        quote!(#(#deletes)* #(#rest)*)
     }
 
     /// The [`new_key_check`](Self::new_key_check)s of the children that
