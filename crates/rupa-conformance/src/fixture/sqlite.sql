@@ -1,4 +1,8 @@
 DROP TABLE IF EXISTS conformance.labels;
+DROP TABLE IF EXISTS conformance.cart_categories;
+DROP TABLE IF EXISTS conformance.cart_orders;
+DROP TABLE IF EXISTS conformance.cart_buyers;
+DROP TABLE IF EXISTS conformance.cart_addresses;
 DROP TABLE IF EXISTS conformance.cart_codes;
 DROP TABLE IF EXISTS conformance.cart_options;
 DROP TABLE IF EXISTS conformance.cart_slots;
@@ -126,4 +130,28 @@ CREATE TABLE conformance.cart_codes (
     code    TEXT PRIMARY KEY,
     cart_id INTEGER NOT NULL,
     amount  INTEGER NOT NULL
+);
+CREATE TABLE conformance.cart_addresses (
+    id      INTEGER PRIMARY KEY,
+    city    TEXT NOT NULL
+);
+CREATE TABLE conformance.cart_buyers (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    address_id INTEGER REFERENCES cart_addresses (id)
+);
+CREATE TABLE conformance.cart_orders (
+    id        INTEGER PRIMARY KEY,
+    note      TEXT NOT NULL,
+    buyer_id  INTEGER NOT NULL REFERENCES cart_buyers (id),
+    payer_id  INTEGER REFERENCES cart_buyers (id),
+    seat_cart INTEGER,
+    seat_slot INTEGER,
+    FOREIGN KEY (seat_cart, seat_slot) REFERENCES cart_slots (cart_id, slot)
+);
+CREATE TABLE conformance.cart_categories (
+    id        INTEGER PRIMARY KEY,
+    name      TEXT NOT NULL,
+    parent_id INTEGER REFERENCES cart_categories (id),
+    pinned_id INTEGER REFERENCES cart_categories (id)
 );
