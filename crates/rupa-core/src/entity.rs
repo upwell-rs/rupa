@@ -138,7 +138,9 @@ impl UniqueKey {
 )]
 pub trait Entity: Relation + FromRow {
     /// The id type: a scalar for single-column ids, a tuple of scalars for
-    /// composite ones.
+    /// composite ones. An entity names at least one key column in
+    /// [`ID_COLUMNS`](Relation::ID_COLUMNS): a table without a key is a
+    /// [`Relation`] only.
     type Id: IdValues;
 
     /// This entity's id, borrowed: `&Id` for a single id column, a tuple of

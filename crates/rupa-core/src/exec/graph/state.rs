@@ -38,6 +38,11 @@ pub struct Graph {
 impl Graph {
     /// Inserts `model`, and yields the id of its own row. A model that can't
     /// be written makes a graph that fails before anything is sent.
+    ///
+    /// # Panics
+    ///
+    /// If `E`, an entity written by hand, names no key columns in
+    /// [`ID_COLUMNS`](Relation::ID_COLUMNS).
     pub fn inserting<E: Relation, M: NestedInsert<E> + ?Sized>(model: &M) -> Self {
         let mut graph = Self::inserting_all::<E, M>([model]);
 
