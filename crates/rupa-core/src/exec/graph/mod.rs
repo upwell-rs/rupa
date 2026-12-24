@@ -36,7 +36,7 @@ mod state;
 #[cfg(feature = "sync")]
 mod sync;
 #[cfg(all(test, feature = "sync", feature = "async"))]
-mod tests;
+pub(crate) mod tests;
 mod write;
 
 pub use keys::{Input, Link, NodeId, StoredColumn, StoredKey};

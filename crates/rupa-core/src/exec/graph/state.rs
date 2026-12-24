@@ -56,6 +56,12 @@ impl Graph {
         Self::build(|graph| model.update_in(graph, &[]).map(drop))
     }
 
+    /// A graph of a write refused as it was asked for: it only fails with
+    /// `error`, before anything is sent.
+    pub(crate) fn failing(error: ResultError) -> Self {
+        Self::build(|_| Err(error))
+    }
+
     /// The graph `add` fills, or one that only fails with its error.
     fn build(add: impl FnOnce(&mut Self) -> Result<(), ResultError>) -> Self {
         let mut graph = Self::default();

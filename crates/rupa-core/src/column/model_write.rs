@@ -182,12 +182,6 @@ impl<E, T, K> InsertsKey<Option<T>, true> for Column<E, T, K> {
     }
 }
 
-/// Fails to compile unless a model's `#[id]` field of type `F` can be
-/// inserted as `column`: what a model checks that is inserted under a parent
-/// and so has no insert shape to check it.
-pub const fn assert_insert_key<F, const GENERATED: bool, C: InsertsKey<F, GENERATED>>(_column: &C) {
-}
-
 /// `value`, a model's `#[id]` field, as an insert writes it to `column`.
 pub fn insert_key<'v, F, const GENERATED: bool, C: InsertsKey<F, GENERATED>>(
     column: &C,

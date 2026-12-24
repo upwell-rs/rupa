@@ -8,7 +8,7 @@ mod runs;
 use std::task::{Context, Poll, Waker};
 
 use super::keys::StoredKey;
-use super::state::tests::fixtures::{Line, Order, Orders, order, row};
+use super::state::tests::fixtures::{Line, row};
 use super::{Graph, Write};
 use crate::asynchronous::{self, BoxExecutor, TxConnection as _};
 use crate::dialect::{DialectId, DynDialect};
@@ -23,7 +23,9 @@ use crate::sync;
 use crate::tx::{PendingRollback, TxOptions, TxSlot};
 use crate::value::Value;
 
-use fake::{Conn, Held, Odd};
+pub(crate) use super::state::tests::fixtures::{Order, Orders, order};
+pub(crate) use fake::Conn;
+use fake::{Held, Odd};
 
 /// Inserts an order with `lines` lines, and gives back its id.
 fn insert_order(lines: i32) -> Write<i64> {

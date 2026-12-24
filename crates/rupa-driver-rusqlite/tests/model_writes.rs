@@ -4,7 +4,7 @@
 
 use rupa::core::{KeyError, ResultError};
 use rupa::prelude::*;
-use rupa::{DatabaseError, ExecError, Json};
+use rupa::{DatabaseError, ExecError, Json, WriteError};
 use rupa_driver_rusqlite::SqliteExecutor;
 
 const SCHEMA: &str = "
@@ -375,4 +375,71 @@ fn a_repository_takes_a_model_as_a_shape() {
 
     assert_eq!((added, saved), (1, 1));
     assert_eq!(orders(&exec), [stored(&edited, 1)]);
+}
+
+#[test]
+fn an_inserted_model_gives_its_generated_id() {
+    let exec = database();
+    let new = order("A-1");
+
+    let id = insert::<Order>()
+        .model(&new)
+        .execute(&exec)
+        .expect("inserts");
+
+    assert_eq!(id, 1);
+    assert_eq!(orders(&exec), [stored(&new, id)]);
+}
+
+#[test]
+fn an_inserted_model_gives_back_a_supplied_id() {
+    let exec = database();
+    let new = entry("new", None);
+
+    let id = insert::<Entry>()
+        .model(&new)
+        .execute(&exec)
+        .expect("inserts");
+
+    assert_eq!(id, ("main".to_owned(), "a".to_owned()));
+    assert_eq!(main_entry(&exec).expect("stored").value, "new");
+}
+
+#[test]
+fn an_updated_model_changes_its_row() {
+    let exec = database();
+    store(&exec, &[order("A-1")]);
+    let edited = OrderEdit {
+        key: Some(1),
+        remark: None,
+        ..order("A-1b")
+    };
+
+    update::<Order>()
+        .model(&edited)
+        .execute(&exec)
+        .expect("updates");
+
+    assert_eq!(orders(&exec), [stored(&edited, 1)]);
+}
+
+#[test]
+fn a_model_of_a_missing_row_or_without_a_key_is_refused() {
+    let exec = database();
+    let missing = OrderEdit {
+        key: Some(5),
+        ..order("A-1")
+    };
+
+    let not_found = update::<Order>().model(&missing).execute(&exec);
+    let no_key = update::<Order>().model(&order("A-1")).execute(&exec);
+
+    assert!(matches!(
+        not_found.expect_err("no row").result_error(),
+        Some(ResultError::Write(WriteError::NotFound { .. }))
+    ));
+    assert!(matches!(
+        no_key.expect_err("no key").result_error(),
+        Some(ResultError::Write(WriteError::NoKey { .. }))
+    ));
 }

@@ -1,0 +1,49 @@
+error[E0277]: `LineView` can't be inserted into `Line` as a model
+  --> tests/ui/model_write_not_insertable.rs:20:36
+   |
+20 |     let _ = insert::<Line>().model(&LineView { sku: String::new() });
+   |                              ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a model that inserts `Line` rows on its own
+   |                              |
+   |                              required by a bound introduced by this call
+   |
+help: the trait `InsertModel<Line>` is not implemented for `LineView`
+  --> tests/ui/model_write_not_insertable.rs:12:1
+   |
+12 | pub struct LineView { sku: String }
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the model's options: `#[model(entity = Line, insert)]`
+   = note: a model with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+note: required by a bound in `InsertBuilder::<E>::model`
+  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   |
+   | impl<E: Relation> InsertBuilder<E> {
+...
+   |     pub fn model<M>(self, model: &M) -> Write<E::Id>
+...
+   |         M: InsertModel<E> + ?Sized,
+   |            ^^^^^^^^^^^^^^ required by this bound in `InsertBuilder::<E>::model`
+
+error[E0277]: `NewLine` can't be inserted into `Line` as a model
+  --> tests/ui/model_write_not_insertable.rs:21:36
+   |
+21 |     let _ = insert::<Line>().model(&NewLine { sku: String::new() });
+   |                              ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a model that inserts `Line` rows on its own
+   |                              |
+   |                              required by a bound introduced by this call
+   |
+help: the trait `InsertModel<Line>` is not implemented for `NewLine`
+  --> tests/ui/model_write_not_insertable.rs:17:1
+   |
+17 | pub struct NewLine { sku: String }
+   | ^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the model's options: `#[model(entity = Line, insert)]`
+   = note: a model with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+note: required by a bound in `InsertBuilder::<E>::model`
+  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   |
+   | impl<E: Relation> InsertBuilder<E> {
+...
+   |     pub fn model<M>(self, model: &M) -> Write<E::Id>
+...
+   |         M: InsertModel<E> + ?Sized,
+   |            ^^^^^^^^^^^^^^ required by this bound in `InsertBuilder::<E>::model`

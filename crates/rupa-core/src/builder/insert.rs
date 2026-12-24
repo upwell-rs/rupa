@@ -4,7 +4,10 @@ use std::marker::PhantomData;
 
 use crate::capability::{CanInsert, Insertable};
 use crate::entity::{Entity, Relation};
+use crate::exec::Write;
+use crate::exec::graph::{Graph, StoredKey};
 use crate::ir::{ColumnRef, ExprNode, Insert, Statement};
+use crate::model::InsertModel;
 use crate::query::{AffectedResult, Expect, Query, RowsResult};
 
 use super::slots;
@@ -12,14 +15,17 @@ use super::slots;
 /// Starts an insert into `E`. Requires the table's `insert` capability
 /// ([`CanInsert`]). Rows are added with values implementing
 /// [`Insertable<E>`]: an input struct with the columns to set, or the entity
-/// itself for whole rows.
+/// itself for whole rows. A `#[derive(Model)]` model with `insert` is also
+/// written by [`model`](InsertBuilder::model), with every nested row that
+/// opted in.
 pub fn insert<E: Relation + CanInsert>() -> InsertBuilder<E> {
     InsertBuilder { _e: PhantomData }
 }
 
 #[derive(Debug, Clone, Copy)]
 /// An insert into `E` without rows yet; add them with
-/// [`value`](Self::value) or [`values`](Self::values).
+/// [`value`](Self::value) or [`values`](Self::values), or write a model
+/// with its nested rows with [`model`](Self::model).
 pub struct InsertBuilder<E> {
     _e: PhantomData<fn() -> E>,
 }
@@ -50,6 +56,28 @@ impl<E: Relation> InsertBuilder<E> {
         values: impl IntoIterator<Item = &'a V>,
     ) -> InsertRows<E, V> {
         InsertRows::new().values(values)
+    }
+
+    /// Inserts `model` with every nested row that opted in, all or nothing,
+    /// and gives back the id of the model's own row. A generated id is the
+    /// one the database made; an id the application supplied comes back as
+    /// it was given.
+    ///
+    /// Use it for a model whose nested rows are to be written too.
+    /// [`value`](Self::value) inserts one row as one statement, which can
+    /// still return rows or handle a conflict.
+    ///
+    /// The result is a [`Write`], run with
+    /// [`execute`](crate::exec::Execute::execute). Several statements run in
+    /// one transaction. A model that can't be written fails there, before
+    /// anything is sent.
+    pub fn model<M>(self, model: &M) -> Write<E::Id>
+    where
+        E: Entity,
+        E::Id: StoredKey,
+        M: InsertModel<E> + ?Sized,
+    {
+        Write::new(Graph::inserting::<E, _>(model), E::Id::from_key)
     }
 }
 

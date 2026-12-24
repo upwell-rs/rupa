@@ -10,7 +10,7 @@ pub(super) const fn column(name: &'static str, sql_type: SqlType) -> ColumnMeta 
 }
 
 /// Orders, whose key is an identity.
-pub(in crate::exec::graph) struct Orders;
+pub(crate) struct Orders;
 
 impl Relation for Orders {
     const TABLE: TableRef = TableRef::new("orders");
@@ -52,7 +52,7 @@ impl Relation for Tokens {
 }
 
 /// A line of an order.
-pub(in crate::exec::graph) struct Line {
+pub(crate) struct Line {
     pub(in crate::exec::graph) number: i32,
     pub(in crate::exec::graph) sku: &'static str,
 }
@@ -69,7 +69,7 @@ impl NestedInsert<Lines> for Line {
 }
 
 /// An order with its lines.
-pub(in crate::exec::graph) struct Order {
+pub(crate) struct Order {
     pub(in crate::exec::graph) id: Option<i64>,
     pub(in crate::exec::graph) note: &'static str,
     pub(in crate::exec::graph) lines: Vec<Line>,
@@ -108,7 +108,7 @@ impl UpdateModel<Orders> for Order {
     }
 }
 
-pub(in crate::exec::graph) fn order(id: Option<i64>, lines: Vec<Line>) -> Order {
+pub(crate) fn order(id: Option<i64>, lines: Vec<Line>) -> Order {
     Order {
         id,
         note: "gift",
