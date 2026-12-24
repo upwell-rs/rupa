@@ -1,6 +1,7 @@
 //! Streamed results on [`SqliteExecutor`]: its sync `Portal`, and the
 //! cursor it reads with.
 
+use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::MutexGuard;
 
@@ -52,12 +53,13 @@ self_cell!(
 );
 
 /// A streamed result on a [`SqliteExecutor`], stepped as the caller
-/// iterates: SQLite runs in process, so each row is computed when it is
-/// asked for, and batches are grouped on the client. It holds the
-/// connection's lock while it lives, and the executor's other statements
-/// fail with `TxError::Busy` on any thread, without waiting. Statements
-/// that passed their busy check before it opened finish first: it waits
-/// for them before it takes the lock.
+/// iterates: SQLite runs in process, so opening the cursor computes the
+/// first row, and each later one is computed when it is asked for. Batches
+/// are grouped on the client. It holds the connection's lock while it
+/// lives, and the executor's other statements fail with `TxError::Busy` on
+/// any thread, without waiting. Statements that passed their busy check
+/// before it opened finish first: it waits for them before it takes the
+/// lock.
 ///
 /// Dropped early, it resets the statement, which ends its read at once;
 /// nothing is owed.
@@ -75,6 +77,8 @@ self_cell!(
 pub struct SqliteCursor<'c> {
     exec: &'c SqliteExecutor,
     held: Held<'c>,
+    /// Whether the statement stands on its first row, not lent yet.
+    unread: bool,
     _reading: Reading<'c>,
     snapshot: Option<SqliteTx<'c>>,
 }
@@ -83,12 +87,14 @@ impl RowCursor for SqliteCursor<'_> {
     type Error = SqliteError;
 
     fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, SqliteError>> {
-        let advanced = self.held.with_dependent_mut(|_, running| {
-            running.rows.with_dependent_mut(|_, rows| rows.advance())
-        });
+        if !mem::take(&mut self.unread) {
+            let advanced = self.held.with_dependent_mut(|_, running| {
+                running.rows.with_dependent_mut(|_, rows| rows.advance())
+            });
 
-        if let Err(e) = advanced {
-            return Some(Err(e.into()));
+            if let Err(e) = advanced {
+                return Some(Err(e.into()));
+            }
         }
 
         self.held
@@ -151,7 +157,9 @@ impl rupa_core::Row for Held<'_> {
 }
 
 /// Every result steps lazily; the batch size is not needed. See
-/// [`SqliteCursor`].
+/// [`SqliteCursor`]. Binding the parameters runs nothing, so opening steps
+/// to the first row: the time and error of a sort or an aggregate are the
+/// statement's.
 impl Portal for SqliteExecutor {
     type Cursor<'c> = SqliteCursor<'c>;
 
@@ -180,7 +188,11 @@ impl Portal for SqliteExecutor {
                 let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
                     let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
 
-                    prepared.borrow_mut().query(params)
+                    let mut rows = prepared.borrow_mut().query(params)?;
+
+                    rows.advance()?;
+
+                    Ok::<_, rusqlite::Error>(rows)
                 })?;
 
                 Ok::<_, rusqlite::Error>(Running { conn, rows })
@@ -192,6 +204,7 @@ impl Portal for SqliteExecutor {
         Ok(SqliteCursor {
             exec: self,
             held,
+            unread: true,
             _reading: reading,
             snapshot: None,
         })
