@@ -1,3 +1,6 @@
+use std::time::SystemTime;
+
+use chrono::{DateTime, Utc};
 use rupa::migrate::{
     ApplyOptions, Blocker, Engine, Error, Init, MigrationKind, Order, Planned, Policy, RunError,
     ValidationError, Version, VersionScheme,
@@ -183,6 +186,25 @@ macro_rules! interrupt {
 
         assert!(interrupted.is_err(), "the body panics");
     }};
+}
+
+/// The rows of `$entity` that match `$filter`.
+macro_rules! rows {
+    ($h:expr, $session:expr, $entity:ty, $filter:expr) => {
+        wait!(
+            $h,
+            rupa::select::<$entity>()
+                .filter($filter)
+                .all()
+                .execute($session)
+        )
+        .expect("the rows that match")
+    };
+}
+
+/// The time of the test's clock.
+pub(super) fn now() -> DateTime<Utc> {
+    SystemTime::now().into()
 }
 
 /// Inserts one account on its own connection, and whether the database

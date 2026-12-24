@@ -1,31 +1,12 @@
-use std::time::SystemTime;
-
-use chrono::{DateTime, TimeDelta, Timelike as _, Utc};
+use chrono::{DateTime, TimeDelta, Timelike as _};
 use rupa::migrate::Planned;
 use rupa::prelude::*;
 use rupa::sql::SchemaError;
 use rupa::{DialectId, insert, raw, select};
 
-use super::support::{dialect, planned, schema_refusal};
+use super::support::{dialect, now, planned, schema_refusal};
 use super::{Harness, Session as _, catalog};
 use crate::migrations::fixture::{Plans, Stamp, Visit, create_stamps, create_visits, date_visits};
-
-/// How many rows of `$entity` match `$filter`.
-macro_rules! found {
-    ($h:expr, $session:expr, $entity:ty, $filter:expr) => {
-        wait!(
-            $h,
-            select::<$entity>().filter($filter).all().execute($session)
-        )
-        .expect("a date or time binds")
-        .len()
-    };
-}
-
-/// The time of the test's clock.
-fn now() -> DateTime<Utc> {
-    SystemTime::now().into()
-}
 
 /// A connection whose time zone, where the engine has one, is twelve hours
 /// from UTC, to the side on which its date is another one now.
@@ -85,36 +66,51 @@ pub(super) fn case_a_default_of_now_compares_with_bound_values<H: Harness>(h: &m
         after.or(before)
     };
     let matching = [
-        ("at >", found!(h, &session, Stamp, Stamp::AT.gt(from))),
-        ("at <", found!(h, &session, Stamp, Stamp::AT.lt(to))),
-        ("at =", found!(h, &session, Stamp, Stamp::AT.eq(row.at))),
-        ("seen >", found!(h, &session, Stamp, Stamp::SEEN.gt(from))),
-        ("seen <", found!(h, &session, Stamp, Stamp::SEEN.lt(to))),
+        ("at >", rows!(h, &session, Stamp, Stamp::AT.gt(from)).len()),
+        ("at <", rows!(h, &session, Stamp, Stamp::AT.lt(to)).len()),
+        (
+            "at =",
+            rows!(h, &session, Stamp, Stamp::AT.eq(row.at)).len(),
+        ),
+        (
+            "seen >",
+            rows!(h, &session, Stamp, Stamp::SEEN.gt(from)).len(),
+        ),
+        (
+            "seen <",
+            rows!(h, &session, Stamp, Stamp::SEEN.lt(to)).len(),
+        ),
         (
             "local >",
-            found!(h, &session, Stamp, Stamp::LOCAL.gt(from.naive_utc())),
+            rows!(h, &session, Stamp, Stamp::LOCAL.gt(from.naive_utc())).len(),
         ),
         (
             "local <",
-            found!(h, &session, Stamp, Stamp::LOCAL.lt(to.naive_utc())),
+            rows!(h, &session, Stamp, Stamp::LOCAL.lt(to.naive_utc())).len(),
         ),
         (
             "local =",
-            found!(h, &session, Stamp, Stamp::LOCAL.eq(row.local)),
+            rows!(h, &session, Stamp, Stamp::LOCAL.eq(row.local)).len(),
         ),
         (
             "day >=",
-            found!(h, &session, Stamp, Stamp::DAY.ge(from.date_naive())),
+            rows!(h, &session, Stamp, Stamp::DAY.ge(from.date_naive())).len(),
         ),
         (
             "day <=",
-            found!(h, &session, Stamp, Stamp::DAY.le(to.date_naive())),
+            rows!(h, &session, Stamp, Stamp::DAY.le(to.date_naive())).len(),
         ),
-        ("day =", found!(h, &session, Stamp, Stamp::DAY.eq(row.day))),
-        ("clock within the hour", found!(h, &session, Stamp, clock)),
+        (
+            "day =",
+            rows!(h, &session, Stamp, Stamp::DAY.eq(row.day)).len(),
+        ),
+        (
+            "clock within the hour",
+            rows!(h, &session, Stamp, clock).len(),
+        ),
         (
             "clock =",
-            found!(h, &session, Stamp, Stamp::CLOCK.eq(row.clock)),
+            rows!(h, &session, Stamp, Stamp::CLOCK.eq(row.clock)).len(),
         ),
     ];
     let missed: Vec<&str> = matching
@@ -159,6 +155,9 @@ pub(super) fn case_a_default_of_now_is_added_or_fails_typed_before_acquisition<H
 
     let session = away(h);
 
-    assert_eq!(found!(h, &session, Visit, Visit::AT.gt(from)), 1);
-    assert_eq!(found!(h, &session, Visit, Visit::AT.lt(now() + hour)), 1);
+    assert_eq!(rows!(h, &session, Visit, Visit::AT.gt(from)).len(), 1);
+    assert_eq!(
+        rows!(h, &session, Visit, Visit::AT.lt(now() + hour)).len(),
+        1
+    );
 }

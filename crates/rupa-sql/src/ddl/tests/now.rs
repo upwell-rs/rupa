@@ -1,3 +1,5 @@
+//! The default of now, and the raw current time SQLite refuses.
+
 use super::*;
 
 const DATES_AND_TIMES: [(ColumnType, [&str; 3]); 4] = [
