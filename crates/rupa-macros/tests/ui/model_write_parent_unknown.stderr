@@ -1,0 +1,7 @@
+error[E0609]: no field `nope` on type `LineFields`
+ --> tests/ui/model_write_parent_unknown.rs:9:40
+  |
+9 | #[model(entity = Line, insert(parent = nope))]
+  |                                        ^^^^ unknown field
+  |
+  = note: available fields are: `id`, `order_id`, `sku`
