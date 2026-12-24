@@ -8,7 +8,7 @@ use syn::{Generics, Ident, Index, Type, WherePredicate};
 
 use crate::column::bound_at;
 use crate::model::mentions_param;
-use crate::read_model::parse::{FieldKind, LoadedWrites, ReadModel, WriteKeyword};
+use crate::read_model::parse::{FieldKind, FieldWrites, ReadModel, WriteKeyword};
 
 use super::flat::WriteKind;
 
@@ -18,7 +18,7 @@ struct WrittenList<'m> {
     at: Index,
     ident: &'m Ident,
     child: &'m Type,
-    writes: &'m LoadedWrites,
+    writes: &'m FieldWrites,
 }
 
 /// The function of the runtime that writes a list, each with the option that
@@ -47,17 +47,21 @@ impl Writes {
 impl ReadModel {
     /// Whether the model writes rows besides its own.
     pub(super) fn writes_children(&self) -> bool {
-        !self.written_lists().is_empty()
+        !self.written_lists().is_empty() || self.written_joins().next().is_some()
     }
 
     /// Refuses a field's option that the model's own options never run.
-    pub(super) fn lists_run(&self) -> syn::Result<()> {
-        for list in self.written_lists() {
-            let LoadedWrites {
+    pub(super) fn options_run(&self) -> syn::Result<()> {
+        let lists = self.written_lists();
+        let lists = lists.iter().map(|list| (list.ident, list.writes));
+        let joins = self.written_joins().map(|join| (join.ident, join.writes));
+
+        for (ident, writes) in lists.chain(joins) {
+            let FieldWrites {
                 insert,
                 update,
                 delete,
-            } = *list.writes;
+            } = *writes;
             let options = [
                 ("insert", insert, WriteKeyword::Insert),
                 ("update", update, WriteKeyword::Update),
@@ -71,7 +75,7 @@ impl ReadModel {
                         format!(
                             "`{option}` of `{}` never runs without `{needed}` on the model: add it \
                              to `#[model(..)]`",
-                            list.ident,
+                            ident,
                         ),
                     ));
                 }
@@ -102,7 +106,8 @@ impl ReadModel {
             let beside = lists
                 .iter()
                 .filter(|other| other.at != list.at)
-                .map(|other| self.listed_beside(list, other));
+                .map(|other| self.listed_beside(list, other))
+                .chain(self.joined_beside(&self.base_of(list.child, list.writes.delete?)));
 
             Some(self.write_list(list, writes, Some(quote!([#(#beside),*]))))
         });
@@ -138,7 +143,8 @@ impl ReadModel {
     }
 
     /// The struct's generics as its `Part` impl bounds them, and what writing
-    /// the lists of children that mention a type parameter needs for `kind`.
+    /// the lists of children that mention a type parameter, and such joined
+    /// rows, needs for `kind`.
     pub(super) fn child_bounds(&self, kind: WriteKind) -> Generics {
         let ms = &self.ms;
         let mut generics = self.bounded();
@@ -149,7 +155,7 @@ impl ReadModel {
             .flat_map(|list| {
                 let child = list.child;
                 let base = quote!(<#child as #ms::Part>::Base);
-                let LoadedWrites {
+                let FieldWrites {
                     insert,
                     update,
                     delete,
@@ -178,7 +184,10 @@ impl ReadModel {
                 bounds
             });
 
-        generics.make_where_clause().predicates.extend(predicates);
+        generics
+            .make_where_clause()
+            .predicates
+            .extend(predicates.chain(self.joined_bounds(kind)));
 
         generics
     }
@@ -191,7 +200,7 @@ impl ReadModel {
                 _ => None,
             })
             .enumerate()
-            .filter(|(_, (_, spec))| spec.writes.any())
+            .filter(|(_, (_, spec))| spec.writes.span().is_some())
             .map(|(at, (ident, spec))| WrittenList {
                 at: Index::from(at),
                 ident,
@@ -212,7 +221,7 @@ impl ReadModel {
         let ms = &self.ms;
         let (function, span) = writes.function();
         let function = Ident::new(function, span);
-        let base = self.base_of(list, span);
+        let base = self.base_of(list.child, span);
         let rows = self.rows_of(list);
 
         let (graph, node) = (local("graph", span), local("node", span));
@@ -224,26 +233,20 @@ impl ReadModel {
     /// both are lists of one table, which only the runtime can tell.
     fn listed_beside(&self, list: &WrittenList<'_>, other: &WrittenList<'_>) -> TokenStream {
         let ms = &self.ms;
-        let LoadedWrites {
-            insert,
-            update,
-            delete,
-        } = *other.writes;
-        let span = insert.or(update).or(delete).unwrap_or(other.ident.span());
-        let deleted = self.base_of(list, span);
-        let base = self.base_of(other, span);
+        let span = other.writes.span().unwrap_or(other.ident.span());
+        let deleted = self.base_of(list.child, span);
+        let base = self.base_of(other.child, span);
         let rows = self.rows_of(other);
 
         quote_spanned!(span=> #ms::listed_beside::<#deleted, #base, Self, _>(#rows)?)
     }
 
-    /// The table of the children of `list`, located at the option `span`,
-    /// where rustc then reports what the table or the child's model lacks
-    /// for it.
-    fn base_of(&self, list: &WrittenList<'_>, span: Span) -> TokenStream {
-        let (ms, child) = (&self.ms, list.child);
+    /// The table of the rows `model` reads, located at the option `span`,
+    /// where rustc then reports what the table or the model lacks for it.
+    pub(super) fn base_of(&self, model: &Type, span: Span) -> TokenStream {
+        let ms = &self.ms;
 
-        located_at(quote!(<#child as #ms::Part>::Base), span)
+        located_at(quote!(<#model as #ms::Part>::Base), span)
     }
 
     /// The field that loads `list`, and its rows.

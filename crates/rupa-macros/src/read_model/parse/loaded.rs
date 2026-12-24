@@ -1,6 +1,5 @@
 //! A field's `#[loaded(..)]` attribute.
 
-use proc_macro2::Span;
 use syn::parse::ParseStream;
 use syn::spanned::Spanned;
 use syn::{Attribute, Ident, Path, Token, Type};
@@ -10,46 +9,7 @@ use crate::model::option_inner;
 use crate::query::{parse_order_key, single_generic};
 
 use super::Loaded;
-
-/// What a `#[loaded]` field writes of its rows: each option given, with its
-/// span.
-#[derive(Debug, Default)]
-pub(in crate::read_model) struct LoadedWrites {
-    pub(in crate::read_model) insert: Option<Span>,
-    pub(in crate::read_model) update: Option<Span>,
-    pub(in crate::read_model) delete: Option<Span>,
-}
-
-impl LoadedWrites {
-    /// Whether the field's rows are written at all.
-    pub(in crate::read_model) fn any(&self) -> bool {
-        self.insert.is_some() || self.update.is_some() || self.delete.is_some()
-    }
-
-    /// Records the option `key` is, if it is a write option; `false` leaves
-    /// it to the caller.
-    fn parse(&mut self, key: &Ident, input: ParseStream) -> syn::Result<bool> {
-        let option = match key.to_string().as_str() {
-            "insert" => &mut self.insert,
-            "update" => &mut self.update,
-            "delete" => &mut self.delete,
-            _ => return Ok(false),
-        };
-
-        if option.replace(key.span()).is_some() {
-            return Err(twice(key));
-        }
-
-        if !input.is_empty() && !input.peek(Token![,]) {
-            return Err(syn::Error::new(
-                key.span(),
-                format!("`{key}` is a flag and takes no value"),
-            ));
-        }
-
-        Ok(true)
-    }
-}
+use super::flags::{FieldWrites, twice};
 
 /// `#[loaded]`, with `(via = Child::relation, filter = <condition>,
 /// order_by = key [asc|desc], limit = n, insert, update, delete)`, on a
@@ -72,7 +32,7 @@ pub(super) fn loaded(attr: &Attribute, ty: &Type) -> syn::Result<Loaded> {
         filter: None,
         order_by: Vec::new(),
         limit: None,
-        writes: LoadedWrites::default(),
+        writes: FieldWrites::default(),
         child,
         one,
     };
@@ -141,9 +101,4 @@ fn argument(spec: &mut Loaded, key: &Ident, input: ParseStream) -> syn::Result<(
         true => Err(twice(key)),
         false => Ok(()),
     }
-}
-
-/// The error of an argument given a second time.
-fn twice(key: &Ident) -> syn::Error {
-    syn::Error::new(key.span(), format!("`{key}` given twice"))
 }

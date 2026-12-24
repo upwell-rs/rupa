@@ -5,8 +5,7 @@ use quote::{quote, quote_spanned};
 use syn::Ident;
 use syn::spanned::Spanned;
 
-use crate::capability::{id_check, ids_message, required_check};
-use crate::model::field_name;
+use crate::capability::{id_check, ids_message};
 use crate::read_model::parse::{FieldKind, ModelField, ReadModel, WriteOption};
 
 use super::field::{BaseField, may_be_base};
@@ -87,26 +86,19 @@ impl ReadModel {
         quote!(const _: () = { #check };)
     }
 
-    /// The const check, reported at the `insert` option, that `fields` and
-    /// the columns `parent` supplies are all an insert needs; and that the
-    /// base has those columns, reported at each.
-    pub(super) fn required_check(
-        &self,
-        fields: &[BaseField<'_>],
-        parent: &[Ident],
-        span: Span,
-    ) -> TokenStream {
+    /// The const checks, each reported at its column, that the base has the
+    /// columns `parent` supplies.
+    pub(super) fn parent_columns(&self, parent: &[Ident]) -> TokenStream {
         let base = &self.base;
-        let supplied = parent.iter().map(field_name);
-        let provided = fields.iter().map(BaseField::name).chain(supplied);
-        let required = required_check(&self.ms, base, provided, span);
-        let handles = parent.iter().map(|column| {
-            let handle = self.handle(&quote!(#base), column);
 
-            quote_spanned!(column.span()=> const _: () = { let _ = #handle; };)
-        });
+        parent
+            .iter()
+            .map(|column| {
+                let handle = self.handle(&quote!(#base), column);
 
-        quote!(#(#handles)* #required)
+                quote_spanned!(column.span()=> const _: () = { let _ = #handle; };)
+            })
+            .collect()
     }
 }
 

@@ -7,6 +7,7 @@ use crate::dsl;
 use crate::query::{JoinKind, JoinOn, JoinSpec};
 
 use super::FieldKind;
+use super::flags::FieldWrites;
 
 /// `#[from(alias::column)]`, in a column field or an aggregate's column:
 /// the global join of that alias, as `#[from(Table::column, source = N)]`
@@ -41,37 +42,20 @@ pub(super) fn aliased(kind: &mut FieldKind, joins: &[JoinSpec]) -> syn::Result<(
     Ok(())
 }
 
-/// `#[inner_join]`, `#[left_join]`, with `(via = Entity::relation)` or
-/// `(on = <condition>)`.
+/// `#[inner_join]`, `#[left_join]`, with `(via = Entity::relation, insert,
+/// update)` or `(on = <condition>)`.
 pub(super) fn field_join(attr: &Attribute, kind: JoinKind) -> syn::Result<FieldKind> {
     let mut on = JoinOn::Inferred;
+    let mut writes = FieldWrites::default();
 
     if !matches!(attr.meta, syn::Meta::Path(_)) {
-        let parser = |input: ParseStream| {
+        attr.parse_args_with(|input: ParseStream| {
             while !input.is_empty() {
                 let key: Ident = input.parse()?;
 
-                input.parse::<Token![=]>()?;
-
-                let given = match key.to_string().as_str() {
-                    "via" => JoinOn::Via(input.call(Path::parse_mod_style)?),
-                    "on" => JoinOn::Expr(dsl::parse_expr(input)?),
-                    _ => {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "expected `via = Entity::relation` or `on = <condition>`",
-                        ));
-                    }
-                };
-
-                if !matches!(on, JoinOn::Inferred) {
-                    return Err(syn::Error::new(
-                        key.span(),
-                        "a field joins `via = Entity::relation` or `on = <condition>`, not both",
-                    ));
+                if !writes.parse(&key, input)? {
+                    condition(&mut on, &key, input)?;
                 }
-
-                on = given;
 
                 if input.peek(Token![,]) {
                     input.parse::<Token![,]>()?;
@@ -79,10 +63,52 @@ pub(super) fn field_join(attr: &Attribute, kind: JoinKind) -> syn::Result<FieldK
             }
 
             Ok(())
-        };
-
-        attr.parse_args_with(parser)?;
+        })?;
     }
 
-    Ok(FieldKind::Join { kind, on })
+    if let Some(delete) = writes.delete {
+        return Err(syn::Error::new(
+            delete,
+            "a joined row is not deleted with the row that refers to it, since others may refer to \
+             it too: delete it on its own",
+        ));
+    }
+
+    if let (JoinOn::Expr(_), Some(option)) = (&on, writes.span()) {
+        return Err(syn::Error::new(
+            option,
+            "a joined row is written through a declared relation, whose columns refer to it: join \
+             it with `via = Entity::relation` instead of `on = <condition>`, or drop the option",
+        ));
+    }
+
+    Ok(FieldKind::Join { kind, on, writes })
+}
+
+/// Reads the `= value` of the argument `key`, which says what `on` is.
+fn condition(on: &mut JoinOn, key: &Ident, input: ParseStream) -> syn::Result<()> {
+    if key != "via" && key != "on" {
+        return Err(syn::Error::new(
+            key.span(),
+            "expected `via = Entity::relation`, `on = <condition>`, `insert` or `update`",
+        ));
+    }
+
+    input.parse::<Token![=]>()?;
+
+    let given = match key == "via" {
+        true => JoinOn::Via(input.call(Path::parse_mod_style)?),
+        false => JoinOn::Expr(dsl::parse_expr(input)?),
+    };
+
+    if !matches!(on, JoinOn::Inferred) {
+        return Err(syn::Error::new(
+            key.span(),
+            "a field joins `via = Entity::relation` or `on = <condition>`, not both",
+        ));
+    }
+
+    *on = given;
+
+    Ok(())
 }
