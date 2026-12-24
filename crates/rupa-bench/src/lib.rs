@@ -7,6 +7,7 @@ use rupa::prelude::*;
 use serde::{Deserialize, Serialize};
 
 pub mod allocs;
+pub mod servers;
 
 /// A JSON column.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

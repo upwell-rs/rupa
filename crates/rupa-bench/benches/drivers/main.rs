@@ -1,11 +1,13 @@
 //! Every driver, the same workloads, the same databases: what the registry's
 //! driver order means for performance.
 //!
-//! PostgreSQL and MySQL run in testcontainers, on the versions the tests use
-//! (`rupa-conformance/src/images`, overridable the same way), or set
-//! `RUPA_BENCH_POSTGRES_URL` / `RUPA_BENCH_MYSQL_URL` to use a server of your
-//! own; the benchmark recreates a `users` table there). SQLite uses a WAL file
-//! per driver in the temp directory. Every driver goes through the same
+//! PostgreSQL and MySQL come from, in order: `RUPA_BENCH_POSTGRES_URL` /
+//! `RUPA_BENCH_MYSQL_URL`; the servers `compose.yaml` starts
+//! (`podman-compose up -d`, ports 15432 and 13306); a testcontainer, on the
+//! versions the tests use (`rupa-conformance/src/images`, overridable the same
+//! way). On a server that is not a container of its own the benchmark drops
+//! and recreates a `users` table, so never point it at a database you use.
+//! SQLite uses a WAL file per driver in the temp directory. Every driver goes through the same
 //! `Database` (pool of 8, type-erased) and the same `Arc<dyn Users>`
 //! repository, so the differences between rows are the drivers.
 //!
@@ -22,8 +24,9 @@
 //! `insert_rollback` (begin, insert, rollback), and `concurrent_64`
 //! (64 lookups at once; tasks in `async`, 8 threads × 8 in `sync`).
 //!
-//! `cargo bench -p rupa-bench --bench drivers` (Docker must be running), or
-//! filter: `-- get_by_id`, `-- sqlx`.
+//! `cargo bench -p rupa-bench --bench drivers` (with the compose servers up, or
+//! a container runtime for testcontainers), or filter: `-- get_by_id`,
+//! `-- sqlx`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -33,19 +36,15 @@ use criterion::{BenchmarkGroup, Criterion, Throughput, criterion_group, criterio
 use rupa::prelude::*;
 use rupa::sql::script::{Backslash, Grammar, Script};
 use rupa::{Database, DbConfig};
+use rupa_bench::servers::exit_with;
 use rupa_bench::{
     MYSQL_DDL, NewUser, POSTGRES_DDL, Prefs, SQLITE_DDL, User, Users, UsersRepo, new_users,
 };
-use testcontainers_modules::testcontainers::runners::AsyncRunner;
-use testcontainers_modules::testcontainers::{ContainerAsync, ImageExt};
-use testcontainers_modules::{mysql::Mysql, postgres::Postgres};
 use tokio::runtime::Runtime;
 
-/// The server images the tests use, from the one file that decides them:
-/// the benchmarks run the same versions, overridable the same way.
-#[allow(dead_code, unused_imports)]
-#[path = "../../rupa-conformance/src/images/mod.rs"]
-mod images;
+mod servers;
+
+use servers::{Servers, setup};
 
 const ROWS: usize = 1_000;
 const POOL: u32 = 8;
@@ -62,13 +61,6 @@ struct Target {
     sync: bool,
 }
 
-/// Keeps the containers alive for the whole run.
-#[derive(Default)]
-struct Servers {
-    _postgres: Option<ContainerAsync<Postgres>>,
-    _mysql: Option<ContainerAsync<Mysql>>,
-}
-
 async fn connect(url: &str, driver: &str) -> Database {
     let config: DbConfig = serde_json::from_value(serde_json::json!({
         "url": url,
@@ -76,16 +68,10 @@ async fn connect(url: &str, driver: &str) -> Database {
         "pool": { "max_size": POOL },
     }))
     .unwrap();
-    // MySQL restarts once while initializing; retry for a while.
-    for _ in 0..120 {
-        match rupa::connect(&config).await {
-            Ok(db) => return db,
-            // A thread sleep, so this also works without a runtime.
-            Err(_) => std::thread::sleep(Duration::from_millis(500)),
-        }
-    }
 
-    panic!("cannot connect {driver} to {url}");
+    rupa::connect(&config)
+        .await
+        .unwrap_or_else(|e| panic!("cannot connect {driver}: {e}"))
 }
 
 async fn seed(db: &Database, ddl: &'static str, grammar: Grammar) {
@@ -107,43 +93,6 @@ async fn seed(db: &Database, ddl: &'static str, grammar: Grammar) {
         .unwrap();
 }
 
-async fn postgres_url(servers: &mut Servers) -> Option<String> {
-    if let Ok(url) = std::env::var("RUPA_BENCH_POSTGRES_URL") {
-        return Some(url);
-    }
-
-    let node = Postgres::default()
-        .with_tag(images::postgres())
-        .start()
-        .await;
-    let node = node
-        .map_err(|e| eprintln!("no Postgres container ({e}); skipping"))
-        .ok()?;
-    let url = format!(
-        "postgres://postgres:postgres@127.0.0.1:{}/postgres",
-        node.get_host_port_ipv4(5432).await.unwrap()
-    );
-    servers._postgres = Some(node);
-    Some(url)
-}
-
-async fn mysql_url(servers: &mut Servers) -> Option<String> {
-    if let Ok(url) = std::env::var("RUPA_BENCH_MYSQL_URL") {
-        return Some(url);
-    }
-
-    let node = Mysql::default().with_tag(images::mysql()).start().await;
-    let node = node
-        .map_err(|e| eprintln!("no MySQL container ({e}); skipping"))
-        .ok()?;
-    let url = format!(
-        "mysql://root@127.0.0.1:{}/test",
-        node.get_host_port_ipv4(3306).await.unwrap()
-    );
-    servers._mysql = Some(node);
-    Some(url)
-}
-
 fn target(id: &str, db: Database, in_tokio: bool, sync: bool) -> Target {
     Target {
         id: id.to_owned(),
@@ -156,12 +105,11 @@ fn target(id: &str, db: Database, in_tokio: bool, sync: bool) -> Target {
 
 /// Connects and seeds every async-capable target; returns the Postgres URL
 /// too, for `postgres-sync`, which must connect outside the runtime.
-async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
+async fn targets(postgres: Option<String>, mysql: Option<String>) -> (Vec<Target>, Option<String>) {
     let mut out = Vec::new();
     let mut add = |id: &str, db: Database, in_tokio: bool, sync: bool| {
         out.push(target(id, db, in_tokio, sync));
     };
-    let postgres = postgres_url(servers).await;
 
     if let Some(url) = &postgres {
         let pg = connect(url, "postgres").await;
@@ -175,7 +123,7 @@ async fn targets(servers: &mut Servers) -> (Vec<Target>, Option<String>) {
         );
     }
 
-    if let Some(url) = mysql_url(servers).await {
+    if let Some(url) = mysql {
         let my = connect(&url, "mysql").await;
         seed(&my, MYSQL_DDL, Grammar::MySql(Backslash::Unknown)).await;
         add("mysql", my, true, true);
@@ -346,7 +294,14 @@ fn bench_concurrent(g: &mut BenchmarkGroup<'_, WallTime>, rt: &Runtime, t: &Targ
 fn drivers(c: &mut Criterion) {
     let rt = Runtime::new().unwrap();
     let mut servers = Servers::default();
-    let (mut targets, postgres) = rt.block_on(targets(&mut servers));
+    let (postgres, mysql) = match setup(&rt, &mut servers) {
+        Ok(urls) => urls,
+        Err(e) => {
+            rt.block_on(async move { drop(servers) });
+            exit_with(&e)
+        }
+    };
+    let (mut targets, postgres) = rt.block_on(targets(postgres, mysql));
     if let Some(url) = postgres {
         // The `postgres` crate runs its own runtime: connect from a plain thread.
         let db = pollster::block_on(connect(&url, "postgres-sync"));

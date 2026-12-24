@@ -82,7 +82,7 @@ pub fn attempt_row(entry: &CatalogEntry, direction: Direction, dialect: DialectI
     [
         Value::Text(kind.to_owned()),
         Value::Text(entry.version.to_string()),
-        Value::Bytes(entry.checksum_for(dialect).as_bytes().to_vec()),
+        Value::Bytes(entry.checksum_for(dialect).as_bytes().to_vec().into()),
         policy(entry.metadata.policy),
         undoes,
     ]
@@ -93,7 +93,7 @@ pub fn attempt_row(entry: &CatalogEntry, direction: Direction, dialect: DialectI
 pub fn covered_row(member: &Covered, source: i64) -> [Value; 3] {
     [
         Value::Text(member.version.to_string()),
-        Value::Bytes(member.checksum.as_bytes().to_vec()),
+        Value::Bytes(member.checksum.as_bytes().to_vec().into()),
         Value::I64(source),
     ]
 }
@@ -177,7 +177,7 @@ pub fn resolve<E: std::error::Error>(
         return Err(RecoveryError::Missing { attempt, version }.into());
     };
 
-    if entry.checksum_for(dialect).as_bytes().as_slice() != checksum.as_slice() {
+    if entry.checksum_for(dialect).as_bytes().as_slice() != checksum.as_ref() {
         return Err(RecoveryError::Changed { attempt, version }.into());
     }
 

@@ -9,9 +9,9 @@
 //! | any scalar `T` | `&T` |
 //! | `String` | `&str`, `&String` |
 //! | `VarChar<N>` | `&str`, `&String`, `&VarChar<N>`; longer than `N` is [`KeyError::Text`] |
-//! | `Vec<u8>` | `&[u8]`, `&Vec<u8>` |
-//! | `VarBinary<N>` | `&[u8]`, `&Vec<u8>`, `&VarBinary<N>`; longer than `N` is [`KeyError::Bytes`] |
-//! | `[u8; N]` | `&[u8]`, `&Vec<u8>`, `&[u8; N]`; another length is [`KeyError::ByteLength`] |
+//! | `Vec<u8>`, `Bytes` | `&[u8]`, `&Vec<u8>`, `&Bytes` |
+//! | `VarBinary<N>` | `&[u8]`, `&Vec<u8>`, `&Bytes`, `&VarBinary<N>`; longer than `N` is [`KeyError::Bytes`] |
+//! | `[u8; N]` | `&[u8]`, `&Vec<u8>`, `&Bytes`, `&[u8; N]`; another length is [`KeyError::ByteLength`] |
 //! | `(A, B, ..)`, up to 4 | `&(KA, KB, ..)` of keys for each part: `&("main", "a.b")` |
 //!
 //! A key that cannot identify a row of its id type is refused when the query
@@ -133,7 +133,10 @@ pub enum KeyError {
 }
 
 /// The values of `key` for `columns` id columns, borrowed from it.
-fn key_refs<Id, K: IdArg<Id> + ?Sized>(key: &K, columns: usize) -> Result<KeyRefs<'_>, KeyError> {
+pub(crate) fn key_refs<Id, K: IdArg<Id> + ?Sized>(
+    key: &K,
+    columns: usize,
+) -> Result<KeyRefs<'_>, KeyError> {
     key_refs_with(columns, |writer| key.write_key(writer))
 }
 

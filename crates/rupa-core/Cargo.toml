@@ -30,6 +30,9 @@ r2d2 = ["sync", "dep:r2d2"]
 deadpool = ["async", "dep:deadpool"]
 
 [dependencies]
+# `Value::Bytes`: shared without a copy. `serde` so a `Bytes` field works in a
+# type that derives it.
+bytes = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

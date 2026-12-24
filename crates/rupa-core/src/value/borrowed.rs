@@ -1,6 +1,8 @@
 //! [`ValueRef`]: a value bound to a statement for one call, borrowed from
 //! the caller where it can be.
 
+use bytes::Bytes;
+
 use super::{SqlType, Value};
 
 /// A value bound to a parameter slot for one call: text, bytes and JSON
@@ -87,7 +89,7 @@ impl ValueRef<'_> {
             ValueRef::F32(n) => Value::F32(*n),
             ValueRef::F64(n) => Value::F64(*n),
             ValueRef::Text(s) => Value::Text((*s).to_owned()),
-            ValueRef::Bytes(b) => Value::Bytes(b.to_vec()),
+            ValueRef::Bytes(b) => Value::Bytes(Bytes::copy_from_slice(b)),
             ValueRef::Json(j) => Value::Json((*j).clone()),
             ValueRef::Value(value) => (*value).clone(),
             ValueRef::Owned(value) => value.clone(),

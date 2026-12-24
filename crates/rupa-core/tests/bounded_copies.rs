@@ -1,11 +1,13 @@
-//! Bounded constructors check borrowed input before they copy it: a refused
-//! value is never allocated. Its own test binary, because it installs a
-//! counting global allocator.
+//! What bytes and text cost: bounded constructors check borrowed input before
+//! they copy it, so a refused value is never allocated, and bytes move
+//! between a field and a [`Value`] in either type. Its own test binary,
+//! because it installs a counting global allocator.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use rupa_core::{BytesTooLong, TooLong, VarBinary, VarChar};
+use rupa_core::__deps::bytes::Bytes;
+use rupa_core::{BytesTooLong, ScalarColumn, TooLong, Value, VarBinary, VarChar};
 
 /// The system allocator, counting the allocations of each thread.
 struct Counting;
@@ -87,4 +89,37 @@ fn fitting_borrowed_text_is_copied_once_and_owned_text_never() {
     assert_eq!(owned.as_deref(), Ok("ada"));
     assert_eq!(borrowed_count, 1, "fitting text is copied once");
     assert_eq!(owned_count, 0, "owned text is kept without a copy");
+}
+
+/// Allocations made decoding an unshared value into `T`, and binding what it
+/// decoded to by value.
+fn round_trip<T: ScalarColumn>() -> [usize; 2] {
+    let value = Value::Bytes(vec![7; 100].into());
+
+    let (field, decoding) = allocations(|| T::from_value(value).expect("bytes decode"));
+    let (_value, binding) = allocations(|| field.into_value());
+
+    [decoding, binding]
+}
+
+#[test]
+fn either_byte_type_is_decoded_and_bound_by_value_without_an_allocation() {
+    assert_eq!(round_trip::<Vec<u8>>(), [0, 0]);
+    assert_eq!(round_trip::<Bytes>(), [0, 0]);
+    assert_eq!(round_trip::<Option<Vec<u8>>>(), [0, 0]);
+    assert_eq!(round_trip::<Option<Bytes>>(), [0, 0]);
+    assert_eq!(round_trip::<VarBinary<100>>(), [0, 0]);
+}
+
+#[test]
+fn a_borrowed_byte_field_is_lent_and_copied_at_most_once() {
+    let (vec, bytes) = (vec![7_u8; 100], Bytes::from_static(&[7; 100]));
+
+    let (_lent, lending) = allocations(|| (vec.to_value_ref(), bytes.to_value_ref()));
+    let (_copy, copying) = allocations(|| vec.to_value());
+    let (_shared, sharing) = allocations(|| bytes.to_value());
+
+    assert_eq!(lending, 0, "a reference is lent");
+    assert_eq!(copying, 1, "a `Vec<u8>` is copied once");
+    assert_eq!(sharing, 0, "`Bytes` are shared");
 }

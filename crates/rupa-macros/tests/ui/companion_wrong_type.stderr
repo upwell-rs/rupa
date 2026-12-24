@@ -10,12 +10,11 @@ error[E0277]: this field's type `Option<String>` does not match the entity's fie
             `rupa::Column<E, Option<String>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&str>>`
             `rupa::Column<E, Option<T>, JsonKind>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
             `rupa::Column<E, Option<T>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&T>>`
-            `rupa::Column<E, Option<Vec<u8>>, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Option<&[u8]>>`
             `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<&str>`
             `rupa::Column<E, String, rupa::Scalar>` implements `rupa::__macro_support::FieldIs<Cow<'_, str>>`
             `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<&T>`
             `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<Cow<'_, T>>`
-          and $N others
+            `rupa::Column<E, T, K>` implements `rupa::__macro_support::FieldIs<T>`
 note: required by a bound in `rupa::__macro_support::write_ref`
  --> $WORKSPACE/crates/rupa-core/src/column/__private.rs
   |

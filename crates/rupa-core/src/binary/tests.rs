@@ -57,12 +57,12 @@ fn the_column_types_carry_the_length() {
 fn bounded_values_round_trip_and_oversized_values_fail_to_decode() {
     let key = VarBinary::<4>::new([1, 2]).expect("fits");
 
-    assert_eq!(key.to_value(), Value::Bytes(vec![1, 2]));
+    assert_eq!(key.to_value(), Value::Bytes(vec![1, 2].into()));
     assert_eq!(
-        VarBinary::<4>::from_value(Value::Bytes(vec![1, 2])).expect("decodes"),
+        VarBinary::<4>::from_value(Value::Bytes(vec![1, 2].into())).expect("decodes"),
         key
     );
-    assert!(VarBinary::<1>::from_value(Value::Bytes(vec![1, 2])).is_err());
+    assert!(VarBinary::<1>::from_value(Value::Bytes(vec![1, 2].into())).is_err());
     assert!(VarBinary::<4>::from_value(Value::Text("ab".into())).is_err());
 }
 
@@ -70,14 +70,14 @@ fn bounded_values_round_trip_and_oversized_values_fail_to_decode() {
 fn fixed_values_round_trip_and_other_lengths_fail_to_decode() {
     let digest = [7u8; 4];
 
-    assert_eq!(digest.to_value(), Value::Bytes(vec![7; 4]));
+    assert_eq!(digest.to_value(), Value::Bytes(vec![7; 4].into()));
     assert_eq!(
-        <[u8; 4]>::from_value(Value::Bytes(vec![7; 4])).expect("decodes"),
+        <[u8; 4]>::from_value(Value::Bytes(vec![7; 4].into())).expect("decodes"),
         digest
     );
 
-    let short = <[u8; 4]>::from_value(Value::Bytes(vec![7; 3])).expect_err("too short");
-    let long = <[u8; 4]>::from_value(Value::Bytes(vec![7; 5])).expect_err("too long");
+    let short = <[u8; 4]>::from_value(Value::Bytes(vec![7; 3].into())).expect_err("too short");
+    let long = <[u8; 4]>::from_value(Value::Bytes(vec![7; 5].into())).expect_err("too long");
 
     assert!(matches!(
         short.reason(),

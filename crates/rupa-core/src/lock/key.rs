@@ -4,6 +4,8 @@
 use std::fmt;
 use std::fmt::Write as _;
 
+use bytes::Bytes;
+
 /// The longest namespace a [`LockNamespace`] accepts, so that a MySQL lock
 /// name (`<namespace>:<16 hex digits>`) stays within MySQL's 64 characters.
 pub const MAX_NAMESPACE_LEN: usize = 32;
@@ -234,6 +236,12 @@ impl LockValue for [u8] {
 }
 
 impl LockValue for Vec<u8> {
+    fn hash_into(&self, hash: &mut KeyHasher) {
+        hash.write(self);
+    }
+}
+
+impl LockValue for Bytes {
     fn hash_into(&self, hash: &mut KeyHasher) {
         hash.write(self);
     }

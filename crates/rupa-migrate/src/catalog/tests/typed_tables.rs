@@ -110,3 +110,40 @@ fn a_changed_typed_table_changes_the_checksum() {
         "dropping a typed column must change the checksum",
     );
 }
+
+rupa_macros::table!(
+    #[rupa(crate = rupa_core)]
+    OwnedFiles = "files" {
+        #[id]
+        digest: Vec<u8>,
+        body: Vec<u8>,
+        preview: Option<Vec<u8>>,
+    }
+);
+
+rupa_macros::table!(
+    #[rupa(crate = rupa_core)]
+    SharedFiles = "files" {
+        #[id]
+        digest: rupa_core::__deps::bytes::Bytes,
+        body: rupa_core::__deps::bytes::Bytes,
+        preview: Option<rupa_core::__deps::bytes::Bytes>,
+    }
+);
+
+/// `Vec<u8>` and `Bytes` are one column type, so changing a field from one
+/// to the other changes no migration.
+#[test]
+fn a_table_has_one_checksum_for_either_byte_type() {
+    let literal = Table::at(TableRef::new("files"))
+        .column(ColumnDef::new("digest", ColumnType::Bytes))
+        .column(ColumnDef::new("body", ColumnType::Bytes))
+        .column(ColumnDef::new("preview", ColumnType::Bytes).nullable())
+        .primary_key(["digest"]);
+    let owned = plan_digest(|| Plan::new().create_table(Table::of::<OwnedFiles>()));
+    let shared = plan_digest(|| Plan::new().create_table(Table::of::<SharedFiles>()));
+
+    assert_eq!(Table::of::<OwnedFiles>(), literal);
+    assert_eq!(Table::of::<SharedFiles>(), literal);
+    assert_eq!(owned, shared);
+}

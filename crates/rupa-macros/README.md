@@ -35,6 +35,11 @@ a constant (`__RUPA_<FIELD>_ENCODING`). `Uuid` and the chrono types therefore
 need rupa's `uuid`/`chrono` features (on by default); without them, such a
 field fails as "not a scalar column type" unless marked `#[column(json)]`.
 
+`Vec<u8>` and `bytes::Bytes` are the same column (`BYTEA`, `LONGBLOB`,
+`BLOB`). A field of a write shape or a filter takes any form of its bytes,
+whichever of the two the entity has: `Vec<u8>`, `Bytes`, `&Vec<u8>`,
+`&Bytes`, `&[u8]` or `Cow<[u8]>`, and an `Option` of it for a nullable one.
+
 An entity has no read-by-id or write surface until `#[entity(..)]` names a
 capability: `get`, `insert`, `update_columns` or `delete`, each one
 marker trait impl (`CanGet`, `CanInsert`, `CanUpdateColumns`, `CanDelete`).

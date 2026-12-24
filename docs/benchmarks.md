@@ -20,9 +20,9 @@ cargo bench -p rupa-bench -- --quick                    # fast and rough
 |---|---|---|
 | `build_render` | building queries; rendering them for Postgres, MySQL and SQLite, uncached (`render`) and through the render cache (`render_cached`) | nothing |
 | `execute` | in-memory and SQLite round trips through each layer; pool checkout and owned transactions | nothing (SQLite runs in memory) |
-| `postgres` | real round trips: rupa vs the raw tokio-postgres client vs a repository over `Database` | `RUPA_BENCH_POSTGRES_URL` (skipped without it) |
-| `drivers` | every driver on the same workloads, in a tokio task (`async/..`) and from plain threads (`sync/..`) | Docker (testcontainers), or `RUPA_BENCH_POSTGRES_URL` / `RUPA_BENCH_MYSQL_URL` |
-| `allocs` | heap allocations (and bytes) per call, not time; see [Allocations per call](#allocations-per-call) | nothing; the Postgres cases need `RUPA_BENCH_POSTGRES_URL` |
+| `postgres` | real round trips: rupa vs the raw tokio-postgres client vs a repository over `Database` | a server: [Servers](#servers) (skipped without one) |
+| `drivers` | every driver on the same workloads, in a tokio task (`async/..`) and from plain threads (`sync/..`) | servers: [Servers](#servers); without them, testcontainers |
+| `allocs` | heap allocations (and bytes) per call, not time; see [Allocations per call](#allocations-per-call) | nothing; the Postgres cases need a Postgres server ([Servers](#servers)) |
 
 The `execute` and `postgres` groups compare one lookup through each layer,
 so the difference between two rows is the overhead of one layer:
@@ -32,6 +32,38 @@ so the difference between two rows is the overhead of one layer:
 - `repo_database`: the same repository over a pooled, type-erased
   `Database` (what `rupa::connect` returns);
 - `raw_client` (Postgres only): tokio-postgres with a prepared statement.
+
+## Servers
+
+`postgres`, `drivers` and the Postgres cases of `allocs` need real servers.
+Start small throwaway ones from the repository root, and remove them with
+their data when done:
+
+```sh
+podman-compose up -d      # or: docker compose up -d
+podman-compose down -v
+```
+
+`compose.yaml` starts PostgreSQL on `127.0.0.1:15432` and MySQL on
+`127.0.0.1:13306`, with the data in memory, on the image versions the tests
+use (`RUPA_TEST_POSTGRES` and `RUPA_TEST_MYSQL` override them, as for the
+tests). The ports are not the standard ones on purpose, and the database is
+named `rupa_bench`, which only this file creates: **the `postgres` and
+`drivers` benches drop and recreate a `users` table, `allocs` a `members`
+table**, and a default must never reach a database someone uses. A bench waits
+up to 60 seconds for a server that is still starting or does not answer, but
+stops at once when it answers with an unknown database, a refused login or an
+account without access to the database; a server started from an older
+`compose.yaml` needs `podman-compose down -v` and `up -d`.
+
+Each bench picks a server in this order:
+
+1. `RUPA_BENCH_POSTGRES_URL` / `RUPA_BENCH_MYSQL_URL`, when set. A server
+   that cannot be reached is then an error; a value that is not valid Unicode
+   is too.
+2. The compose server, when something answers on its port.
+3. `drivers` only: a testcontainer of its own. `allocs` and `postgres` skip
+   with a note on stderr that names `podman-compose up -d` and the variable.
 
 ## Tracking changes
 
@@ -172,9 +204,12 @@ are exact and the same on every run and machine with the same toolchain:
 ```sh
 cargo bench -p rupa-bench --bench allocs             # every case without a server
 cargo bench -p rupa-bench --bench allocs -- sqlite   # cases whose name contains "sqlite"
-RUPA_BENCH_POSTGRES_URL=postgres://postgres:postgres@localhost/postgres \
-    cargo bench -p rupa-bench --bench allocs -- postgres
+podman-compose up -d                                  # adds the Postgres cases
+cargo bench -p rupa-bench --bench allocs -- postgres
 ```
+
+The cases that need no server print first; a Postgres server that refuses then
+ends the run with a failure code.
 
 Method:
 
@@ -223,7 +258,10 @@ pinned in `tests/allocs.rs`. Most rows' bytes had grown again before #166;
 what #166 itself changed is in [its section](#executorrun-166). The
 repository rows are from the re-run for upwell-rs/rupa#36, whose changes
 are in [their own section](#statements-built-once-36), the write rows
-from upwell-rs/rupa#259 in [theirs](#writes-built-once-259):
+from upwell-rs/rupa#259 in [theirs](#writes-built-once-259). Since
+upwell-rs/rupa#219 a `Value` holds its bytes as `bytes::Bytes` and is 40 bytes instead
+of 32: a re-run on 2026-12-21 counted the same allocations in every row, and 16
+to 64 B more per call in the rows that build one:
 
 | case | allocations | bytes | 1.99 |
 |---|---|---|---|

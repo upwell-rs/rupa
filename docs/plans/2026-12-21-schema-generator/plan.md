@@ -703,7 +703,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   domain types, in another schema too, and MySQL `ENUM` labels with quotes and commas; `_rupa_` and
   extension tables are left out; done when: the migration suites of all drivers and the branch checks
   pass
-- [ ] **T2 — Interchangeable byte types** — tier: senior; depends on: T1;
+- [x] **T2 — Interchangeable byte types** — tier: senior; depends on: T1;
   files: `Cargo.lock`, `crates/rupa-core/`, `crates/rupa-sql/`, `crates/rupa-migrate/`, `crates/rupa/`,
   `crates/rupa-macros/`, `crates/rupa-conformance/`, `crates/rupa-driver-*/`, `README.md`, `docs/`; senior
   because the conversions meet blanket impls in several traits and `Value` is public API; start from
@@ -918,3 +918,27 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
 - Added at the owner's decision: the review found that a PostgreSQL query can run an operator someone
   else declared on the search path. The existing migration journal check had the same hole, and its
   fix goes into this pull request instead of one of its own.
+
+**T2, interchangeable byte types**
+
+- `UpdateBuilder::set` takes any `SetValue` instead of a reference to the field's own type, because a
+  reference can't express the other forms of bytes. Two calls stop compiling: `&"x".into()`, and a
+  `&Box<T>` or `&Arc<T>` that was dereferenced on its own. The owner chose to keep this.
+- Added at the owner's decision: `set` also takes plain text for a `String` or `Option<String>`
+  column, so `set(User::NAME, "x")` works. A `VarChar<N>` column takes only its own type, since its
+  length check can fail.
+- A nullable column takes the plain forms in `set`, not an `Option` of another form. With those,
+  `set(column, &None)` could no longer infer its type.
+- `Cow<[u8]>` works for shape fields, filter fields and ids. As in the table, comparisons and `set`
+  don't take it, and it isn't promised for repository arguments. The commit that adds the byte forms
+  says ids don't take it either, which is wrong.
+- `Value` grows from 32 to 40 bytes, because `Bytes` is four words. The number of allocations is the
+  same in all 33 benchmark cases, PostgreSQL included; the bytes they ask for rise slightly.
+- Added at the owner's decision, in this pull request: a `compose.yaml` with a small PostgreSQL and
+  MySQL for the benchmarks, whose connection URLs default to it. It has no part in the byte types.
+- `ScalarColumn::into_value` and the hidden trait `Take` are new. The first moves an owned value into a
+  statement, the second lets a shape made from an entity move a field into the other byte type.
+- `LockValue`, `btree_gist` and `VarBinary<N>`'s `TryFrom` also cover `Bytes`.
+- A `bytes::Bytes` field was stored as a JSON column until now and becomes `BYTEA`, `LONGBLOB` or
+  `BLOB`. An existing table no longer matches its entity unless the field is marked
+  `#[column(json)]` or its column is converted. `docs/migrations.md` describes the upgrade.

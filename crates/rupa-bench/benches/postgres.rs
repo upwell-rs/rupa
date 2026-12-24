@@ -1,9 +1,12 @@
-//! Round trips to a real Postgres. Skipped unless `RUPA_BENCH_POSTGRES_URL`
-//! names a database the benchmark may write to, e.g.
+//! Round trips to a real Postgres: the server `compose.yaml` starts
+//! (`podman-compose up -d`, port 15432), or the one `RUPA_BENCH_POSTGRES_URL`
+//! names. Either way the benchmark drops and recreates a `users` table, so
+//! never point it at a database you use. Skipped, with a note on stderr, when
+//! neither is there; a server that is still starting is waited for.
 //!
 //! ```text
-//! docker run --rm -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:17
-//! RUPA_BENCH_POSTGRES_URL=postgres://postgres:postgres@localhost/postgres cargo bench -p rupa-bench --bench postgres
+//! podman-compose up -d
+//! cargo bench -p rupa-bench --bench postgres
 //! ```
 //!
 //! `executor` vs `raw_client` is rupa's overhead over tokio-postgres (the
@@ -16,13 +19,15 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use rupa::asynchronous::Pool as _;
 use rupa::prelude::*;
 use rupa::{Database, DbConfig};
+use rupa_bench::servers::{Server, exit_with};
 use rupa_bench::{POSTGRES_DDL, User, Users, UsersRepo, new_users};
 use rupa_driver_tokio_postgres::PgPool;
 
 fn postgres(c: &mut Criterion) {
-    let Ok(url) = std::env::var("RUPA_BENCH_POSTGRES_URL") else {
-        eprintln!("RUPA_BENCH_POSTGRES_URL is not set; skipping the Postgres benchmarks");
-        return;
+    let url = match Server::Postgres.ready_url_or_skip("the Postgres benchmarks") {
+        Ok(Some(url)) => url,
+        Ok(None) => return,
+        Err(e) => exit_with(&e),
     };
     let rt = tokio::runtime::Runtime::new().unwrap();
     let pool = rt.block_on(async {

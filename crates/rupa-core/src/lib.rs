@@ -15,6 +15,7 @@ pub mod aggregate;
 pub mod asynchronous;
 pub mod binary;
 pub mod builder;
+mod byte_forms;
 pub mod capability;
 #[cfg(feature = "chrono")]
 pub mod chrono_text;
@@ -65,11 +66,12 @@ pub mod varchar;
 #[doc(hidden)]
 pub use column::__private;
 
-/// The optional crates whose types rupa-core implements traits for, so
+/// The crates whose types rupa-core implements traits for, so
 /// dialect modules in other crates can name them under the same features.
 /// Not public API.
 #[doc(hidden)]
 pub mod __deps {
+    pub use bytes;
     #[cfg(feature = "chrono")]
     pub use chrono;
     #[cfg(feature = "uuid")]
@@ -178,7 +180,8 @@ pub use capability::{
     CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, RowKey, Updatable,
 };
 pub use column::{
-    Column, ColumnMeta, Dynamic, Generated, JsonKind, ReadAs, Reference, Scalar, StorageKind,
+    Column, ColumnMeta, Dynamic, Generated, JsonKind, ReadAs, Reference, Scalar, SetValue,
+    StorageKind,
 };
 pub use config::{DbConfig, PoolConfig};
 #[cfg(feature = "async")]

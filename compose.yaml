@@ -1,0 +1,66 @@
+# Throwaway database servers for the benchmarks in crates/rupa-bench.
+#
+#   podman-compose up -d        (or: docker compose up -d)
+#   podman-compose down -v
+#
+# The benchmarks drop and recreate a table (`users` for the `postgres` and
+# `drivers` benches, `members` for `allocs`), so these listen on non-standard
+# ports, on the loopback interface only, serve a database only this file
+# creates (`rupa_bench`), and keep their data in memory: `down -v` leaves
+# nothing behind. A server started from an older version of this file lacks that
+# database: `down -v`, then `up -d` again. The image tags repeat the defaults of
+# crates/rupa-conformance/src/images/mod.rs and honour the same variables
+# (RUPA_TEST_POSTGRES, RUPA_TEST_MYSQL); crates/rupa-bench/tests/compose.rs
+# fails when the two drift apart.
+
+name: rupa-bench
+
+services:
+  postgres:
+    image: docker.io/library/postgres:${RUPA_TEST_POSTGRES:-19-alpine}
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: rupa_bench
+      PGDATA: /var/lib/postgresql/bench
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - max_connections=60
+    ports:
+      - "127.0.0.1:15432:5432"
+    # PGDATA keeps the data in a directory of its own on the tmpfs, for every
+    # major: without it, 15 and older put it in /var/lib/postgresql/data, which
+    # the image declares a volume, and an anonymous volume there would cover
+    # the tmpfs and put the data on disk. The image's (empty) anonymous volume
+    # is still created, so `down -v` is what removes everything.
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      # Over TCP: the server that initializes the data directory listens on its
+      # socket only, so a socket check would pass too early.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", "-d", "rupa_bench"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mysql:
+    image: docker.io/library/mysql:${RUPA_TEST_MYSQL:-8.4}
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: rupa_bench
+    command:
+      - --innodb-buffer-pool-size=64M
+      - --performance-schema=OFF
+      - --skip-log-bin
+      - --max-connections=60
+    ports:
+      - "127.0.0.1:13306:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysql", "--host=127.0.0.1", "--port=3306", "--user=root", "--database=rupa_bench", "--execute=SELECT 1", "--silent"]
+      interval: 2s
+      timeout: 3s
+      retries: 60

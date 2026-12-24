@@ -1,6 +1,7 @@
 //! The conformance entities, derived.
 
 use chrono::{DateTime, Utc};
+use rupa::core::__deps::bytes::Bytes;
 use rupa::prelude::*;
 use rupa::{Decimal, Json, VarBinary, VarChar};
 use serde::{Deserialize, Serialize};
@@ -241,6 +242,50 @@ pub struct Blob {
     pub size: i32,
 }
 
+/// A file whose bytes are `Vec<u8>`: an id, a value of any length and a
+/// nullable one.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(
+    table = "files",
+    schema = "conformance",
+    get,
+    insert,
+    update_columns,
+    delete
+)]
+pub struct File {
+    #[id]
+    pub path: Vec<u8>,
+    pub body: Vec<u8>,
+    pub preview: Option<Vec<u8>>,
+}
+
+/// The same table as [`File`], its bytes [`Bytes`].
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(
+    table = "files",
+    schema = "conformance",
+    get,
+    insert,
+    update_columns,
+    delete
+)]
+pub struct SharedFile {
+    #[id]
+    pub path: Bytes,
+    pub body: Bytes,
+    pub preview: Option<Bytes>,
+}
+
+/// A file made of borrowed bytes, for either entity.
+#[derive(Insertable)]
+#[insertable(entity = SharedFile)]
+pub struct NewFile<'a> {
+    pub path: &'a [u8],
+    pub body: &'a Vec<u8>,
+    pub preview: Option<&'a Bytes>,
+}
+
 /// A setting keyed by its stack and its own key: a composite id, looked up
 /// with `(&str, &str)`.
 #[derive(Debug, Clone, PartialEq, Entity)]
@@ -337,6 +382,11 @@ CREATE TABLE conformance.blobs (
     digest  bytea PRIMARY KEY CHECK (octet_length(digest) <= 8),
     size    integer NOT NULL
 );
+CREATE TABLE conformance.files (
+    path    bytea PRIMARY KEY,
+    body    bytea NOT NULL,
+    preview bytea
+);
 CREATE TABLE conformance.entries (
     stack   varchar(64) NOT NULL,
     key     varchar(64) NOT NULL,
@@ -418,6 +468,11 @@ CREATE TABLE conformance.blobs (
     digest  VARBINARY(8) PRIMARY KEY,
     size    INT NOT NULL
 );
+CREATE TABLE conformance.files (
+    path    VARBINARY(64) PRIMARY KEY,
+    body    LONGBLOB NOT NULL,
+    preview LONGBLOB
+);
 CREATE TABLE conformance.entries (
     stack   VARCHAR(64) NOT NULL,
     `key`   VARCHAR(64) NOT NULL,
@@ -452,6 +507,7 @@ DROP TABLE IF EXISTS conformance.prices;
 DROP TABLE IF EXISTS conformance.settings;
 DROP TABLE IF EXISTS conformance.stacks;
 DROP TABLE IF EXISTS conformance.blobs;
+DROP TABLE IF EXISTS conformance.files;
 DROP TABLE IF EXISTS conformance.entries;
 CREATE TABLE conformance.items (
     id      INTEGER PRIMARY KEY,
@@ -510,6 +566,11 @@ CREATE TABLE conformance.stacks (
 CREATE TABLE conformance.blobs (
     digest  BLOB PRIMARY KEY CHECK (length(CAST(digest AS BLOB)) <= 8),
     size    INTEGER NOT NULL
+);
+CREATE TABLE conformance.files (
+    path    BLOB PRIMARY KEY,
+    body    BLOB NOT NULL,
+    preview BLOB
 );
 CREATE TABLE conformance.entries (
     stack   TEXT NOT NULL,

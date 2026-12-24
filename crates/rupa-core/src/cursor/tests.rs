@@ -90,7 +90,7 @@ fn values_round_trip() {
         Value::F64(-0.25),
         Value::Text("héllo, wörld".into()),
         Value::Text(String::new()),
-        Value::Bytes(vec![0, 255, 7]),
+        Value::Bytes(vec![0, 255, 7].into()),
         #[cfg(feature = "uuid")]
         Value::Uuid(uuid::Uuid::from_u128(0x0123_4567_89ab_cdef)),
         #[cfg(feature = "chrono")]

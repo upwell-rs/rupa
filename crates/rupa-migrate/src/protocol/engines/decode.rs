@@ -28,7 +28,7 @@ pub fn decode_history<E: std::error::Error>(
             Ok(HistoryEntry {
                 installation_rank: rank_of(&rank)?,
                 version,
-                checksum: checksum_of(checksum)?,
+                checksum: checksum_of(&checksum)?,
                 provenance: provenance_of(&recorded)?,
             })
         })
@@ -44,7 +44,7 @@ fn rank_of<E: std::error::Error>(rank: &Value) -> Result<u64, Error<E>> {
 }
 
 /// A stored checksum.
-fn checksum_of<E: std::error::Error>(checksum: Vec<u8>) -> Result<Checksum, Error<E>> {
+fn checksum_of<E: std::error::Error>(checksum: &[u8]) -> Result<Checksum, Error<E>> {
     let bytes = checksum
         .try_into()
         .map_err(|_| Error::History("invalid stored checksum length".into()))?;
@@ -85,7 +85,7 @@ pub fn decode_coverage<E: std::error::Error>(
         let source = match (kind.as_str(), checksum) {
             ("snapshot", Value::Bytes(checksum)) => CoverageSource::Snapshot {
                 installation_rank: rank_of(&id)?,
-                checksum: checksum_of(checksum)?,
+                checksum: checksum_of(&checksum)?,
                 provenance: provenance_of(&text(recorded).unwrap_or_default())?,
             },
             ("adopt", _) => CoverageSource::Adoption {
@@ -95,7 +95,7 @@ pub fn decode_coverage<E: std::error::Error>(
         };
         let member = CoverageMember {
             version,
-            checksum: checksum_of(member)?,
+            checksum: checksum_of(&member)?,
         };
 
         match &mut coverage {
@@ -166,7 +166,7 @@ fn decode_attempts<E: std::error::Error>(rows: Vec<Vec<Value>>) -> Result<Vec<At
                 .into_iter()
                 .find(|known| known.as_str() == policy)
                 .ok_or_else(invalid)?;
-            let checksum = checksum.try_into().map_err(|_| invalid())?;
+            let checksum = checksum.as_ref().try_into().map_err(|_| invalid())?;
             let undoes = int(&undoes).and_then(|rank| u64::try_from(rank).ok());
             let (kind, direction) = match (kind.as_str(), undoes) {
                 ("up", None) => (MigrationKind::Incremental, Direction::Up),

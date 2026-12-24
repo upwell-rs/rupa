@@ -179,7 +179,7 @@ fn handles_carry_the_marker_the_table_and_the_kind() {
 #[test]
 fn a_marker_updates_and_deletes_without_a_row_type() {
     let update = update::<Accounts>()
-        .set(Accounts::EMAIL, &"a@b.c".to_owned())
+        .set(Accounts::EMAIL, "a@b.c")
         .set(Accounts::OLD_PREFS, &None)
         .filter(Accounts::ID.gt(10))
         .affected();

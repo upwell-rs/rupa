@@ -61,7 +61,7 @@ impl Backend for sqlx::MySql {
             Value::F32(v) => args.add(*v),
             Value::F64(v) => args.add(*v),
             Value::Text(v) => args.add(v.as_str()),
-            Value::Bytes(v) => args.add(v.as_slice()),
+            Value::Bytes(v) => args.add(&v[..]),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(v.hyphenated().to_string()),
             #[cfg(feature = "chrono")]
@@ -247,7 +247,7 @@ fn scalar(cell: Cell, want: SqlType) -> Result<Option<Value>, RowSource> {
         (SqlType::F32, cell) => float(&cell).map(|f| Value::F32(f as f32)),
         (SqlType::F64, cell) => float(&cell).map(Value::F64),
         (SqlType::Text, Cell::Bytes(b)) => Some(Value::Text(String::from_utf8(b).map_err(reason)?)),
-        (SqlType::Bytes, Cell::Bytes(b)) => Some(Value::Bytes(b)),
+        (SqlType::Bytes, Cell::Bytes(b)) => Some(Value::Bytes(b.into())),
         #[cfg(feature = "uuid")]
         (SqlType::Uuid, Cell::Bytes(b)) if b.len() == 16 => {
             Some(Value::Uuid(uuid::Uuid::from_slice(&b).map_err(reason)?))

@@ -5,15 +5,16 @@
 
 use std::sync::Mutex;
 
-use rupa::core::exec::{Engine, Immediate, Outcome};
-use rupa::core::ir::{Statement, TxStatement};
-use rupa::core::lock::LockKey;
-use rupa::core::query::{Expect, QueryResult};
-use rupa::core::tx::TxSlot;
+use rupa::TxOptions;
+use rupa::core::ir::TxStatement;
 use rupa::prelude::*;
-use rupa::sync::{Executor, Transaction, Transactional, Tx, TxConnection};
-use rupa::{Memory, TxOptions};
-use rupa_driver_memory::{MemoryDb, MemoryError};
+use rupa::sync::{Transaction, Transactional, TxConnection};
+use rupa_driver_memory::MemoryDb;
+
+#[path = "support/watched.rs"]
+mod watched;
+
+use watched::{Watch, Watched};
 
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "users", insert)]
@@ -62,12 +63,19 @@ fn unsnapped() -> Vec<Unsnapped>;
 #[query(order_by = id, snapshot = true)]
 fn unsnapped_snapped() -> Vec<Unsnapped>;
 
+/// The transaction-control statements sent.
+#[derive(Default)]
+struct Sent(Mutex<Vec<TxStatement>>);
+
+impl Watch for Sent {
+    fn control(&self, statement: TxStatement) {
+        self.0.lock().expect("unpoisoned").push(statement);
+    }
+}
+
 /// A memory database that records the transaction-control statements sent
 /// to it, and runs queries as a driver's connection does.
-struct Recorder {
-    db: MemoryDb,
-    sent: Mutex<Vec<TxStatement>>,
-}
+type Recorder = Watched<Sent>;
 
 impl Recorder {
     /// Two users, the first with two posts.
@@ -92,73 +100,13 @@ impl Recorder {
 
         Self {
             db,
-            sent: Mutex::new(Vec::new()),
+            watch: Sent::default(),
         }
     }
 
     /// The control statements sent since the last call.
     fn take_sent(&self) -> Vec<TxStatement> {
-        std::mem::take(&mut self.sent.lock().expect("unpoisoned"))
-    }
-}
-
-impl Engine for Recorder {
-    type Mode = Immediate;
-}
-
-impl Executor for Recorder {
-    type Dialect = Memory;
-    type Error = MemoryError;
-
-    fn dialect(&self) -> &Memory {
-        self.db.dialect()
-    }
-
-    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, MemoryError> {
-        self.db.execute(statement, expect)
-    }
-
-    fn run<R: QueryResult>(&self, query: Query<R>) -> Result<R, MemoryError> {
-        rupa::sync::run_connection(self, query)
-    }
-}
-
-impl TxConnection for Recorder {
-    fn control(&self, statement: TxStatement) -> Result<(), MemoryError> {
-        self.sent.lock().expect("unpoisoned").push(statement);
-        self.db.control(statement)
-    }
-
-    fn defer_rollback(&self, depth: u32) {
-        self.db.defer_rollback(depth);
-    }
-
-    fn defer_unlock(&self, key: LockKey) {
-        self.db.defer_unlock(key);
-    }
-
-    fn poison(&self) {
-        self.db.poison();
-    }
-
-    fn is_dirty(&self) -> bool {
-        self.db.is_dirty()
-    }
-
-    fn clean(&self) -> Result<(), MemoryError> {
-        self.db.clean()
-    }
-
-    fn slot(&self) -> &TxSlot {
-        self.db.slot()
-    }
-}
-
-impl Transactional for Recorder {
-    type Tx<'t> = Tx<&'t Recorder>;
-
-    fn begin_with(&self, options: TxOptions) -> Result<Tx<&Recorder>, MemoryError> {
-        Tx::begin(self, options)
+        std::mem::take(&mut self.watch.0.lock().expect("unpoisoned"))
     }
 }
 

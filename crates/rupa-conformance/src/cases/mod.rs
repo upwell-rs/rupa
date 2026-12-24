@@ -3,6 +3,7 @@
 mod aggregate;
 mod aggregate_structs;
 mod bounded;
+mod bytes;
 mod composite;
 mod correlated;
 mod cursor_sources;
@@ -25,6 +26,7 @@ use super::*;
 pub use aggregate::*;
 pub use aggregate_structs::*;
 pub use bounded::*;
+pub use bytes::*;
 pub use composite::*;
 pub use correlated::*;
 pub use cursor_sources::*;

@@ -59,7 +59,7 @@ impl Backend for sqlx::Sqlite {
             Value::F32(v) => args.add(f64::from(*v)),
             Value::F64(v) => args.add(*v),
             Value::Text(v) => args.add(v.clone()),
-            Value::Bytes(v) => args.add(v.clone()),
+            Value::Bytes(v) => args.add(v.to_vec()),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(v.hyphenated().to_string()),
             #[cfg(feature = "chrono")]
@@ -149,7 +149,7 @@ fn convert(stored: Stored, want: SqlType, index: usize) -> Result<Value, RowErro
         (SqlType::Text, Stored::Text(s)) => Value::Text(s),
         (SqlType::Text, Stored::Integer(n)) => Value::Text(n.to_string()),
         (SqlType::Text, Stored::Real(f)) => Value::Text(f.to_string()),
-        (SqlType::Bytes, Stored::Blob(b)) => Value::Bytes(b),
+        (SqlType::Bytes, Stored::Blob(b)) => Value::Bytes(b.into()),
         #[cfg(feature = "uuid")]
         (SqlType::Uuid, Stored::Text(s)) => {
             Value::Uuid(s.parse().map_err(refused(index, want, found))?)

@@ -101,11 +101,12 @@ pub const fn is_id_fields(columns: &[ColumnMeta], fields: &[&str]) -> bool {
 /// reports this diagnostic.
 ///
 /// A field of type `T` matches a `T` field, and so do its borrowed forms:
-/// `&T`, `Cow<T>`, `&str` and `Cow<str>` for `String`, `&[u8]` and
-/// `Cow<[u8]>` for `Vec<u8>`, and `Option<&T>`, `Option<&str>` or
-/// `Option<&[u8]>` for the nullable `Option<T>`, `Option<String>` and
-/// `Option<Vec<u8>>`. Each writes its value borrowed where the column's
-/// encoding allows.
+/// `&T`, `Cow<T>`, `&str` and `Cow<str>` for `String`, and `Option<&T>` or
+/// `Option<&str>` for the nullable `Option<T>` and `Option<String>`. A
+/// `Vec<u8>` or `Bytes` field matches every form of its bytes: either type, a
+/// reference to one, `&[u8]` and `Cow<[u8]>`, and an `Option` of any for a
+/// nullable one. Each writes its value borrowed where the column's encoding
+/// allows.
 #[diagnostic::on_unimplemented(
     message = "this field's type `{T}` does not match the entity's field",
     label = "expected the entity field's type",
@@ -134,13 +135,6 @@ impl<'a, E, T, K> FieldIs<&'a T> for Column<E, T, K> {
 impl<'a, E> FieldIs<&'a str> for Column<E, String, Scalar> {
     fn write<'v>(&self, value: &'v &'a str) -> ValueRef<'v> {
         ValueRef::Text(value)
-    }
-}
-
-/// Borrowed bytes for a `Vec<u8>` field.
-impl<'a, E> FieldIs<&'a [u8]> for Column<E, Vec<u8>, Scalar> {
-    fn write<'v>(&self, value: &'v &'a [u8]) -> ValueRef<'v> {
-        ValueRef::Bytes(value)
     }
 }
 
@@ -174,16 +168,6 @@ impl<'a, E> FieldIs<Option<&'a str>> for Column<E, Option<String>, Scalar> {
     }
 }
 
-/// Borrowed bytes, or none, for an `Option<Vec<u8>>` field.
-impl<'a, E> FieldIs<Option<&'a [u8]>> for Column<E, Option<Vec<u8>>, Scalar> {
-    fn write<'v>(&self, value: &'v Option<&'a [u8]>) -> ValueRef<'v> {
-        match value {
-            Some(value) => ValueRef::Bytes(value),
-            None => ValueRef::Null(self.sql_type()),
-        }
-    }
-}
-
 /// A value borrowed or owned, for a `T` field.
 impl<'a, E, T: Clone, K> FieldIs<Cow<'a, T>> for Column<E, T, K> {
     fn write<'v>(&self, value: &'v Cow<'a, T>) -> ValueRef<'v> {
@@ -195,13 +179,6 @@ impl<'a, E, T: Clone, K> FieldIs<Cow<'a, T>> for Column<E, T, K> {
 impl<'a, E> FieldIs<Cow<'a, str>> for Column<E, String, Scalar> {
     fn write<'v>(&self, value: &'v Cow<'a, str>) -> ValueRef<'v> {
         ValueRef::Text(value)
-    }
-}
-
-/// Bytes borrowed or owned, for a `Vec<u8>` field.
-impl<'a, E> FieldIs<Cow<'a, [u8]>> for Column<E, Vec<u8>, Scalar> {
-    fn write<'v>(&self, value: &'v Cow<'a, [u8]>) -> ValueRef<'v> {
-        ValueRef::Bytes(value)
     }
 }
 
@@ -332,13 +309,6 @@ impl<'a> Lend<'a, String> for &'a str {
     }
 }
 
-/// Bytes borrowed from a `Vec<u8>` field.
-impl<'a> Lend<'a, Vec<u8>> for &'a [u8] {
-    fn lend(field: &'a Vec<u8>) -> Self {
-        field
-    }
-}
-
 /// A nullable field, borrowed.
 impl<'a, T> Lend<'a, Option<T>> for Option<&'a T> {
     fn lend(field: &'a Option<T>) -> Self {
@@ -349,13 +319,6 @@ impl<'a, T> Lend<'a, Option<T>> for Option<&'a T> {
 /// Nullable text borrowed from an `Option<String>` field.
 impl<'a> Lend<'a, Option<String>> for Option<&'a str> {
     fn lend(field: &'a Option<String>) -> Self {
-        field.as_deref()
-    }
-}
-
-/// Nullable bytes borrowed from an `Option<Vec<u8>>` field.
-impl<'a> Lend<'a, Option<Vec<u8>>> for Option<&'a [u8]> {
-    fn lend(field: &'a Option<Vec<u8>>) -> Self {
         field.as_deref()
     }
 }
@@ -374,10 +337,23 @@ impl<'a> Lend<'a, String> for Cow<'a, str> {
     }
 }
 
-/// Bytes borrowed from a `Vec<u8>` field into a `Cow`.
-impl<'a> Lend<'a, Vec<u8>> for Cow<'a, [u8]> {
-    fn lend(field: &'a Vec<u8>) -> Self {
-        Cow::Borrowed(field)
+/// A write shape's field moved out of its entity's field `F`: what the
+/// `From<Entity>` conversion of a `from` shape writes for each field. Not
+/// public API.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` can't be taken from the entity's `{F}`",
+    label = "taken from the entity's field",
+    note = "a shape converted from an owned entity has its fields' types, or `Vec<u8>` for `Bytes` and `Bytes` for `Vec<u8>`"
+)]
+pub trait Take<F>: Sized {
+    /// `field`, moved.
+    fn take(field: F) -> Self;
+}
+
+/// The field itself.
+impl<T> Take<T> for T {
+    fn take(field: T) -> Self {
+        field
     }
 }
 

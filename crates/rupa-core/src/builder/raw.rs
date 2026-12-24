@@ -105,7 +105,7 @@ impl RawBuilder {
 
     /// Appends a bound parameter.
     pub fn bind<T: ScalarColumn>(mut self, value: T) -> Self {
-        self.raw.parts.push(RawPart::Value(value.to_value()));
+        self.raw.parts.push(RawPart::Value(value.into_value()));
         self
     }
 

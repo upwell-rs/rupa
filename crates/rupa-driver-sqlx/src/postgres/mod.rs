@@ -59,7 +59,7 @@ impl Backend for sqlx::Postgres {
             Value::F32(v) => args.add(*v),
             Value::F64(v) => args.add(*v),
             Value::Text(v) => args.add(v.as_str()),
-            Value::Bytes(v) => args.add(v.as_slice()),
+            Value::Bytes(v) => args.add(&v[..]),
             #[cfg(feature = "uuid")]
             Value::Uuid(v) => args.add(*v),
             #[cfg(feature = "chrono")]
@@ -107,7 +107,7 @@ impl Backend for sqlx::Postgres {
                 _ => get!(f64).map_or(null, Value::F64),
             },
             SqlType::Text => get!(String).map_or(null, Value::Text),
-            SqlType::Bytes => get!(Vec<u8>).map_or(null, Value::Bytes),
+            SqlType::Bytes => get!(Vec<u8>).map_or(null, |b| Value::Bytes(b.into())),
             #[cfg(feature = "uuid")]
             SqlType::Uuid => get!(uuid::Uuid).map_or(null, Value::Uuid),
             #[cfg(feature = "chrono")]

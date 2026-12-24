@@ -69,7 +69,7 @@ fn text_longer_than_a_varchar_id_is_refused_not_truncated() {
 #[test]
 fn byte_keys_check_bounded_and_fixed_ids() {
     let digest = [1_u8, 2, 3, 4];
-    let bytes = Value::Bytes(digest.to_vec());
+    let bytes = Value::Bytes(digest.to_vec().into());
 
     assert_eq!(values::<Vec<u8>, [u8]>(&digest, 1), Ok(vec![bytes.clone()]));
     assert_eq!(
@@ -116,7 +116,7 @@ fn composite_keys_take_borrowed_or_owned_parts_in_field_order() {
         Ok(vec![
             text("main"),
             Value::I64(7),
-            Value::Bytes(vec![9]),
+            Value::Bytes(vec![9].into()),
             Value::Bool(true)
         ])
     );

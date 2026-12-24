@@ -4,14 +4,12 @@
 use std::borrow::Borrow;
 use std::ops::Deref;
 
+use bytes::Bytes;
 use serde::de::{Deserialize, Deserializer, Error as _};
 use serde::{Serialize, Serializer};
 
 use crate::error::{DecodeError, DecodeReason};
-use crate::expr::IntoOperand;
-use crate::ir::ExprNode;
 use crate::schema::ColumnType;
-use crate::scope::Free;
 use crate::value::{Comparable, ScalarColumn, SqlType, Value, ValueRef};
 
 /// At most `N` bytes, stored as `VARBINARY(N)` on MySQL and as `BYTEA` with a
@@ -122,6 +120,14 @@ impl<const N: usize> TryFrom<Vec<u8>> for VarBinary<N> {
     }
 }
 
+impl<const N: usize> TryFrom<Bytes> for VarBinary<N> {
+    type Error = BytesTooLong;
+
+    fn try_from(bytes: Bytes) -> Result<Self, BytesTooLong> {
+        Self::new(bytes)
+    }
+}
+
 impl<const N: usize> TryFrom<&[u8]> for VarBinary<N> {
     type Error = BytesTooLong;
 
@@ -148,44 +154,6 @@ impl<'de, const N: usize> Deserialize<'de> for VarBinary<N> {
     }
 }
 
-/// Compares a `VarBinary<N>` column with a byte slice, which needs no length
-/// check because it is never stored.
-impl<const N: usize> IntoOperand<VarBinary<N>> for &[u8] {
-    type Scope = Free;
-
-    fn into_operand(self) -> ExprNode {
-        ExprNode::Value(Value::Bytes(self.to_vec()))
-    }
-}
-
-/// Compares a `VarBinary<N>` column with owned bytes.
-impl<const N: usize> IntoOperand<VarBinary<N>> for Vec<u8> {
-    type Scope = Free;
-
-    fn into_operand(self) -> ExprNode {
-        ExprNode::Value(Value::Bytes(self))
-    }
-}
-
-/// Compares a `[u8; N]` column with a byte slice of any length; one of
-/// another length matches nothing.
-impl<const N: usize> IntoOperand<[u8; N]> for &[u8] {
-    type Scope = Free;
-
-    fn into_operand(self) -> ExprNode {
-        ExprNode::Value(Value::Bytes(self.to_vec()))
-    }
-}
-
-/// Compares a `[u8; N]` column with owned bytes.
-impl<const N: usize> IntoOperand<[u8; N]> for Vec<u8> {
-    type Scope = Free;
-
-    fn into_operand(self) -> ExprNode {
-        ExprNode::Value(Value::Bytes(self))
-    }
-}
-
 impl<const N: usize> Comparable for VarBinary<N> {}
 
 impl<const N: usize> ScalarColumn for VarBinary<N> {
@@ -194,7 +162,11 @@ impl<const N: usize> ScalarColumn for VarBinary<N> {
     const COLUMN_TYPE: ColumnType = ColumnType::VarBinary(Length::<N>::BYTES);
 
     fn to_value(&self) -> Value {
-        Value::Bytes(self.0.clone())
+        Value::Bytes(self.0.clone().into())
+    }
+
+    fn into_value(self) -> Value {
+        Value::Bytes(self.0.into())
     }
 
     fn to_value_ref(&self) -> ValueRef<'_> {
@@ -220,7 +192,7 @@ impl<const N: usize> ScalarColumn for [u8; N] {
     const COLUMN_TYPE: ColumnType = ColumnType::Binary(Length::<N>::BYTES);
 
     fn to_value(&self) -> Value {
-        Value::Bytes(self.to_vec())
+        Value::Bytes(Bytes::copy_from_slice(self))
     }
 
     fn to_value_ref(&self) -> ValueRef<'_> {
@@ -229,7 +201,7 @@ impl<const N: usize> ScalarColumn for [u8; N] {
 
     fn from_value(v: Value) -> Result<Self, DecodeError> {
         match v {
-            Value::Bytes(bytes) => <[u8; N]>::try_from(bytes).map_err(|bytes| {
+            Value::Bytes(bytes) => <[u8; N]>::try_from(bytes.as_ref()).map_err(|_| {
                 DecodeError::from(DecodeReason::BytesLength {
                     expected: N,
                     len: bytes.len(),

@@ -1,5 +1,6 @@
+use rupa_core::__deps::bytes::Bytes;
 use rupa_core::dialect::DialectId;
-use rupa_core::schema::{ClassSupport, Gin, Gist, OpClass};
+use rupa_core::schema::{ClassSupport, Gin, Gist, IndexableWith, OpClass};
 
 use super::*;
 use crate::{Engine, Operation, Plan};
@@ -95,4 +96,15 @@ fn built_in_classes_declare_their_kind_extension_and_dialects() {
         BtreeGist::CLASS.support(DialectId::Memory),
         ClassSupport::Unsupported(_)
     ));
+}
+
+/// Compiles only for a type `btree_gist` indexes.
+fn assert_btree_gist<T: IndexableWith<BtreeGist>>() {}
+
+#[test]
+fn btree_gist_indexes_either_byte_type_plain_and_nullable() {
+    assert_btree_gist::<Vec<u8>>();
+    assert_btree_gist::<Option<Vec<u8>>>();
+    assert_btree_gist::<Bytes>();
+    assert_btree_gist::<Option<Bytes>>();
 }

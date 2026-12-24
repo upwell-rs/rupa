@@ -4,15 +4,22 @@
 //! ```text
 //! cargo bench -p rupa-bench --bench allocs              # every case without a server
 //! cargo bench -p rupa-bench --bench allocs -- sqlite    # cases whose name contains "sqlite"
-//! RUPA_BENCH_POSTGRES_URL=postgres://postgres:postgres@localhost/postgres \
-//!     cargo bench -p rupa-bench --bench allocs -- postgres
+//! podman-compose up -d                                  # then the Postgres cases run too
 //! ```
+//!
+//! The Postgres cases use the server `compose.yaml` starts (port 15432), or
+//! the one `RUPA_BENCH_POSTGRES_URL` names, whose `members` table they drop and
+//! recreate. They run last, and the server is only looked for when the filter
+//! selects one of them. With neither, they are skipped with a note on stderr; a
+//! server that refuses ends the run with a failure code after the other rows.
+//! stdout is only the table.
 //!
 //! Prints a Markdown table: allocations and bytes requested per call over
 //! `CALLS` warm calls. The counts are deterministic, so two runs print the
 //! same table; `tests/allocs.rs` pins the key ones.
 
 use rupa_bench::allocs::{self, Case, CountingAlloc};
+use rupa_bench::servers::{Server, exit_with};
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -29,20 +36,25 @@ fn main() {
     );
 
     let filter = std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
-    let mut cases = allocs::local();
-
-    match std::env::var("RUPA_BENCH_POSTGRES_URL") {
-        Ok(url) => cases.extend(allocs::postgres(&url)),
-        Err(_) => eprintln!("RUPA_BENCH_POSTGRES_URL is not set; skipping the Postgres cases"),
-    }
+    let selected = |name: &str| filter.as_deref().is_none_or(|f| name.contains(f));
 
     println!("| case | allocations/call | bytes/call | 1.99 baseline |");
     println!("|---|---|---|---|");
+    print_rows(allocs::local(), selected);
 
-    for case in cases
-        .iter_mut()
-        .filter(|case| filter.as_deref().is_none_or(|f| case.name.contains(f)))
-    {
+    if !allocs::POSTGRES_CASES.into_iter().any(selected) {
+        return;
+    }
+
+    match Server::Postgres.ready_url_or_skip("the Postgres cases") {
+        Ok(Some(url)) => print_rows(allocs::postgres(&url), selected),
+        Ok(None) => {}
+        Err(e) => exit_with(&e),
+    }
+}
+
+fn print_rows(mut cases: Vec<Case>, selected: impl Fn(&str) -> bool) {
+    for case in cases.iter_mut().filter(|case| selected(case.name)) {
         print_row(case);
     }
 }

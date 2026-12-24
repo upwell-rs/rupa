@@ -122,7 +122,7 @@ fn different_shapes_and_dialects_get_their_own_entries() {
             .into_statement(),
         delete::<User>().by_id(&7).affected().into_statement(),
         update::<User>()
-            .set(User::EMAIL, &"z".to_string())
+            .set(User::EMAIL, "z")
             .filter(User::ID.eq(1))
             .affected()
             .into_statement(),

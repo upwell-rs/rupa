@@ -8,6 +8,8 @@
 
 use std::fmt;
 
+use bytes::Bytes;
+
 use super::{ExprNode, Slot};
 use crate::dialect::Dialect;
 use crate::error::{DecodeError, DslError};
@@ -246,7 +248,7 @@ impl<'a> DslConstant<'a> for &'a str {
 
 impl<'a> DslConstant<'a> for &'a [u8] {
     fn to_constant(&self) -> Value {
-        Value::Bytes(self.to_vec())
+        Value::Bytes(Bytes::copy_from_slice(self))
     }
 
     fn from_constant(node: &'a ExprNode, function: &'static str) -> Result<Self, DslError> {
