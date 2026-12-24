@@ -1,5 +1,6 @@
 //! [`EnumValue`]: a Rust enum stored as an enum column.
 
+use super::ty::{same_labels, str_eq};
 use super::{CustomType, EnumLabel};
 use crate::error::DecodeError;
 use crate::value::{SqlType, Value};
@@ -116,6 +117,52 @@ pub trait EnumValue: Sized + 'static {
             )),
         }
     }
+}
+
+/// Whether the labels of `E` are `labels`, in any order: the check
+/// `rupa-build` generates for an application's enum that stands for an
+/// enum column. Not public API.
+#[doc(hidden)]
+pub const fn has_labels<E: EnumValue>(labels: &[&str]) -> bool {
+    let own = E::TYPE.labels();
+    let mut i = 0;
+
+    if own.len() != labels.len() {
+        return false;
+    }
+
+    while i < labels.len() {
+        if !contains(own, labels[i]) {
+            return false;
+        }
+
+        i += 1;
+    }
+
+    true
+}
+
+/// Whether the labels of `E` are `labels`, in this order: the check
+/// `rupa-build` generates for an application's enum that a set column
+/// uses. Not public API.
+#[doc(hidden)]
+pub const fn has_labels_in_order<E: EnumValue>(labels: &[&str]) -> bool {
+    same_labels(E::TYPE.labels(), labels)
+}
+
+/// Whether `labels` holds `label`, usable in constants.
+const fn contains(labels: &[&str], label: &str) -> bool {
+    let mut i = 0;
+
+    while i < labels.len() {
+        if str_eq(labels[i], label) {
+            return true;
+        }
+
+        i += 1;
+    }
+
+    false
 }
 
 /// The database held a label the Rust enum does not have, such as one a

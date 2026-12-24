@@ -1,0 +1,9 @@
+error[E0080]: evaluation panicked: the enum `crate::Priority` doesn't have the labels of `sales.priority`
+ --> tests/ui/../generated/postgres.rs
+  |
+  |   const _: () = ::std::assert!(
+  |  _______________^
+  | |     __rupa::core::__macro_support::has_labels::<crate::Priority>(&["low", "high"]),
+  | |     "the enum `crate::Priority` doesn't have the labels of `sales.priority`",
+  | | );
+  | |_^ evaluation of `schema::_` failed here

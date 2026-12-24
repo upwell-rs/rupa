@@ -116,7 +116,7 @@ pub mod __macro_support {
     };
     pub use crate::custom::{
         ArrayElement, Composite, CompositeField, CompositeValue, CustomType, EnumLabel, EnumValue,
-        TypeName,
+        TypeName, has_labels, has_labels_in_order,
     };
     pub use crate::dialect::{
         Capability, CapabilityMarker, Dialect, DslAvailable, DynDialect, Supports, caps,

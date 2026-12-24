@@ -775,7 +775,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
     workspace never needs Docker; tests: insert a row through the generated type and read it back equal,
     with extreme values and `NULL`; a compile-fail case shows that a dropped column is an error where it
     is used; done when: the crate's suite passes
-- [ ] **T8 — Generate custom types** — tier: senior; depends on: T7;
+- [x] **T8 — Generate custom types** — tier: senior; depends on: T7;
   files: `crates/rupa-build/src/schema/`, `crates/rupa-schema-tests/`; senior because the options are
   public API; adds `enumeration`, `composite`, `EnumOptions`, `CompositeOptions` and
   `ColumnOptions::skip`; tests: snapshots for an enum used by two tables, one in another schema, a nested
@@ -1119,3 +1119,64 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   trybuild `pass` case that compiles and runs the generated code against the container. The `portable`
   stream is `nontransactional`, since MySQL refuses a transactional policy for DDL.
 - A planned `bool` field is `INTEGER` on SQLite, so the generated field is `i64`; `BOOLEAN` in SQL gives `bool`.
+- Review fix round (#300): database text in docs is escaped (`docs::escaped` backslash-escapes ASCII
+  punctuation; `docs::code` uses a fence longer than any backtick run, line breaks become spaces); a
+  build error prints one `cargo::error=` line per line. `SchemaError::Option` carries a public
+  `#[non_exhaustive] OptionScope` (`Schema`, `DatabaseType`, `Table`, `Column`) and an
+  `option: &'static str`; derives compare whole paths, and two with the same last segment are
+  `SchemaError::DeriveClash`. A repeated `database_type` replaces the earlier one (case-insensitive).
+  Composite foreign keys pair columns in the target's id-field order. `include_schema!` imports a hidden
+  `rupa::__schema_alias`, so several streams can share one module (shown with a second SQLite stream
+  `tags`; the `portable` stream does not run on SQLite). The model uses `ItemKind` and `IdKind` in place
+  of booleans. Tidying the review found (F21–F49) was fixed in the round instead of deferred.
+- Size after the fix round: about 1,684 code lines (rustloc).
+
+### T8 (generate types)
+
+- Size: about 1,426 code lines (rustloc), over the guideline; T8 is one branch in the plan, so it stays
+  one pull request.
+- Order: `types::Kept` settles kept tables and columns and checks `skip`; `types::build` resolves enums
+  (`enums.rs`) and composites (`composites.rs`) into `Types`; entities ask `Types` for each column's type;
+  `Types::check_names` refuses a type and a table with the same Rust name; `render_types` writes types
+  before entities. New modules: `casing`, `derives`, `type_docs`, `type_options`, `types`, `enums`,
+  `composites`, `render_types`.
+- Outside the plan's files: hidden `#[doc(hidden)]` const fns `has_labels` and `has_labels_in_order` in
+  `rupa-core` (re-exported in `__macro_support`); an `existing()` enum is checked with
+  `const _: () = assert!(has_labels::<X>(..), ..)`, since the generator cannot see the application enum.
+  Any label order passes, except for an enum a SET uses, which must be in order.
+- API: `SchemaOptions::enumeration(name, EnumOptions)` (`name` is the Rust name, or a path with
+  `existing()`), `EnumOptions::{of, variant, existing, derive, attribute}`;
+  `SchemaOptions::composite(ty, CompositeOptions)` keyed by `type` or `schema.type`,
+  `CompositeOptions::{name, field, derive, attribute}`; `ColumnOptions::skip`. `of` names a type on
+  PostgreSQL and a `table.column` on MySQL; one enumeration cannot span two PostgreSQL types.
+- Sharing: unshared MySQL columns get one enum each (`OrdersStatus`), documented with other enums of the
+  same labels; shared columns need equal labels (`LabelsDiffer`), and equal order when a SET is among them
+  (`LabelOrder`).
+- Default derives: enums `EnumValue`, Debug, Clone, Copy, PartialEq, Eq, Hash; enums a SET uses
+  `EnumValue`, `::enumset::EnumSetType`, Debug, Hash, with discriminants at label positions; composites
+  `Composite`, Debug, Clone, PartialEq, every field `Option`. `SchemaOptions::derive` stays entities only.
+- SET bits are the current label positions, since a database keeps no label history; bits that follow
+  `before`/`rename value` history belong to the migration path (T11, T16). The test inserts a label in
+  front with `ALTER .. MODIFY` and round-trips.
+- Variant names: the `rename_all` fitting most labels wins (ties: written form); the rest get
+  `#[enum_value(rename = ..)]`. Keyword, empty or numeric labels are `NoName`; same names are `Collision`.
+- `skip`: a skipped column takes no other options (`SkippedColumn`), an id cannot be skipped
+  (`SkippedId`), skipped columns are documented, a skipped `NOT NULL` column without a default drops
+  `insert`. A composite attribute of no Rust type is `UnmappedAttribute` unless `database_type` maps it.
+  Domains become their base type.
+- New `SchemaError` variants: `UnknownType`, `NotAnEnum`, `NotAComposite`, `NoColumns`, `SharedTwice`,
+  `SeveralTypes`, `LabelsDiffer`, `LabelOrder`, `UnknownLabel`, `Existing`, `SkippedColumn`, `SkippedId`,
+  `UnknownAttribute`, `UnmappedAttribute`; `OptionScope::Type`; `Named::{Type, Label, Attribute}`. Label
+  lists are `Box<[String]>` to keep the error small.
+- T7's gap closed: the PostgreSQL and MySQL tests pin the generated source in
+  `rupa-schema-tests/tests/generated/`, compile it with `include!`, and read rows back equal on the
+  container. `enumset` (already a workspace dependency) joined the dev-dependencies of `rupa-build` and
+  `rupa-schema-tests`. The PostgreSQL fixture moved to `tests/fixtures/postgres.sql`. A `round_trip_on!`
+  macro stands in for a generic helper, since `Execute::execute` returns `impl Sized`.
+- Review fix round: one `overrides.rs` decides whether options set a column's or attribute's type
+  (`ColumnOptions::ty`, then `database_type`); column and attribute types, MySQL enum candidates and the
+  "Used by" docs all ask it. An overridden MySQL column gets no enum; `EnumOptions::of` naming one is the
+  new `SchemaError::OverriddenColumn`. An enum type without labels is the new `SchemaError::EmptyEnum`
+  (also for `existing()`); an unused empty enum type therefore blocks generation, which is left for the
+  deferred-findings issue. `Kept` moved to `kept.rs`, derive handling to `derives.rs`
+  (`resolve.rs` 367 lines, `types.rs` about 300). Size after the round: about 1,528 code lines (rustloc).

@@ -13,7 +13,7 @@ use rupa_migrate::{
 };
 
 use super::model::{Item, ItemKind};
-use super::resolve::{label, qualified};
+use super::resolve::{label, must_be_written, qualified};
 
 /// The doc lines of an entity or marker.
 pub(super) fn item(item: &Item<'_>) -> Vec<String> {
@@ -63,11 +63,43 @@ pub(super) fn item(item: &Item<'_>) -> Vec<String> {
         lines.extend(table.indexes.iter().map(index));
     }
 
+    if !item.skipped.is_empty() {
+        lines.push(String::new());
+        lines.extend(skipped(&item.skipped));
+    }
+
     lines
 }
 
-/// The doc lines of a column's field.
-pub(super) fn field(column: &DatabaseColumn) -> Vec<String> {
+/// The lines naming the columns the options leave out, and why the
+/// entity can't insert if one of them must be written.
+fn skipped(columns: &[&DatabaseColumn]) -> Vec<String> {
+    let required = columns.iter().any(|column| must_be_written(column));
+    let mut lines = vec!["Columns left out:".to_owned()];
+
+    lines.extend(columns.iter().map(|column| {
+        format!(
+            "- {}, of the type {}",
+            code(&column.name),
+            code(&column.declared)
+        )
+    }));
+
+    if required {
+        lines.push(String::new());
+        lines.push(
+            "A column left out is `NOT NULL` without a default, so rows can't be inserted \
+             through this type."
+                .to_owned(),
+        );
+    }
+
+    lines
+}
+
+/// The doc lines of the field of a column or of a composite's attribute,
+/// with the base of its domain if it is of one.
+pub(super) fn field(column: &DatabaseColumn, domain: Option<&DatabaseColumn>) -> Vec<String> {
     let mut lines = comment(column.comment.as_deref());
     let supplied = match column.supplied {
         Some(Supplied::Identity) => ", an identity",
@@ -76,8 +108,13 @@ pub(super) fn field(column: &DatabaseColumn) -> Vec<String> {
         _ => "",
     };
 
+    let domain = match domain {
+        Some(base) => format!(", a domain over {}", code(&base.declared)),
+        None => String::new(),
+    };
+
     lines.push(format!(
-        "Database type {}{supplied}.",
+        "Database type {}{domain}{supplied}.",
         code(&column.declared)
     ));
 
@@ -123,7 +160,7 @@ pub(super) fn code(text: &str) -> String {
 }
 
 /// The lines of a stored comment, escaped, then a blank one.
-fn comment(comment: Option<&str>) -> Vec<String> {
+pub(super) fn comment(comment: Option<&str>) -> Vec<String> {
     let Some(comment) = comment.filter(|comment| !comment.trim().is_empty()) else {
         return Vec::new();
     };

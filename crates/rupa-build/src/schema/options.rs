@@ -7,7 +7,7 @@
 
 use rupa_migrate::Engine;
 
-use super::Capabilities;
+use super::{Capabilities, CompositeOptions, EnumOptions};
 
 /// What to generate for a schema, and how.
 ///
@@ -41,6 +41,8 @@ pub struct SchemaOptions {
     pub(crate) database_types: Vec<(String, String)>,
     pub(crate) skip: Vec<String>,
     pub(crate) tables: Vec<(String, TableOptions)>,
+    pub(crate) enumerations: Vec<(String, EnumOptions)>,
+    pub(crate) composites: Vec<(String, CompositeOptions)>,
 }
 
 impl SchemaOptions {
@@ -55,6 +57,8 @@ impl SchemaOptions {
             database_types: Vec::new(),
             skip: Vec::new(),
             tables: Vec::new(),
+            enumerations: Vec::new(),
+            composites: Vec::new(),
         }
     }
 
@@ -111,6 +115,34 @@ impl SchemaOptions {
 
         self.tables.retain(|(name, _)| *name != table);
         self.tables.push((table, options));
+
+        self
+    }
+
+    /// Generates the enum `name` for the columns or the type that
+    /// `options` name, or uses the application's enum of that path with
+    /// [`EnumOptions::existing`]. Options for a name given before are
+    /// replaced.
+    ///
+    /// Without this, each PostgreSQL enum type is an enum named like the
+    /// type in PascalCase, and each MySQL `ENUM` or `SET` column one named
+    /// like its table and column, as `OrdersStatus` for `orders.status`.
+    pub fn enumeration(mut self, name: impl Into<String>, options: EnumOptions) -> Self {
+        let name = name.into();
+
+        self.enumerations.retain(|(given, _)| *given != name);
+        self.enumerations.push((name, options));
+
+        self
+    }
+
+    /// Sets the options of the PostgreSQL composite type `ty`, written
+    /// `type` or `schema.type`, replacing any set before.
+    pub fn composite(mut self, ty: impl Into<String>, options: CompositeOptions) -> Self {
+        let ty = ty.into();
+
+        self.composites.retain(|(given, _)| *given != ty);
+        self.composites.push((ty, options));
 
         self
     }
@@ -183,6 +215,7 @@ pub struct ColumnOptions {
     pub(crate) ty: Option<String>,
     pub(crate) generated: Option<bool>,
     pub(crate) attributes: Vec<String>,
+    pub(crate) skip: bool,
 }
 
 impl ColumnOptions {
@@ -220,6 +253,16 @@ impl ColumnOptions {
     /// Writes the outer `attribute` on the field.
     pub fn attribute(mut self, attribute: impl Into<String>) -> Self {
         self.attributes.push(attribute.into());
+
+        self
+    }
+
+    /// Leaves the column out of the entity, such as one of a type rupa has
+    /// no Rust type for. The entity's rustdoc names it. If it is `NOT NULL`
+    /// without a default, the entity can't insert. A skipped column takes
+    /// no other option, and a primary key's can't be skipped.
+    pub const fn skip(mut self) -> Self {
+        self.skip = true;
 
         self
     }

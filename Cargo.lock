@@ -2787,6 +2787,7 @@ dependencies = [
 name = "rupa-build"
 version = "0.1.0-pre.4"
 dependencies = [
+ "enumset",
  "proc-macro2",
  "rupa",
  "rupa-migrate",
@@ -3036,6 +3037,7 @@ dependencies = [
 name = "rupa-schema-tests"
 version = "0.0.0"
 dependencies = [
+ "enumset",
  "mysql",
  "postgres",
  "rupa",

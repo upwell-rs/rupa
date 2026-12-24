@@ -24,4 +24,6 @@ syn = { workspace = true, features = ["visit"] }
 proc-macro2.workspace = true
 
 [dev-dependencies]
-rupa = { path = "../rupa", features = ["decimal", "migrations"] }
+rupa = { path = "../rupa", features = ["decimal", "migrations", "enumset"] }
+# The generated enums of `SET` columns derive `enumset::EnumSetType`.
+enumset.workspace = true

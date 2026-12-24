@@ -35,9 +35,59 @@ fn run_generator(engine: &str, url: &str, out: &Path) -> String {
         .expect("the generator wrote its source")
 }
 
-/// Asserts that `source` has every one of `expected`.
-pub fn assert_has(source: &str, expected: &[&str]) {
-    for text in expected {
-        assert!(source.contains(text), "`{text}` is missing from:\n{source}");
+/// Compares `source` with `tests/generated/<engine>.rs`, which the test
+/// also compiles. With `RUPA_BLESS` set, writes `source` there instead.
+pub fn assert_pinned(engine: &str, source: &str) {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/generated")
+        .join(format!("{engine}.rs"));
+    let pinned = std::fs::read_to_string(&path).unwrap_or_default();
+
+    if std::env::var_os("RUPA_BLESS").is_some() {
+        std::fs::write(&path, source).expect("write the pinned source");
+
+        return;
     }
+
+    assert!(
+        pinned == source,
+        "{} differs from the generated source; rerun with RUPA_BLESS=1 to update it, \
+         then review the diff.\n--- generated ---\n{source}",
+        path.display()
+    );
 }
+
+/// Defines `round_trip` for the executor `$executor`: it inserts each row,
+/// then reads it back by its id and checks that it is equal.
+macro_rules! round_trip_on {
+    ($executor:ty) => {
+        /// Inserts each of `rows`, then checks that reading it by its id
+        /// gives it back.
+        fn round_trip<E>(db: &$executor, rows: &[E])
+        where
+            E: rupa::Entity
+                + rupa::CanInsert
+                + rupa::CanGet
+                + rupa::Insertable<E>
+                + PartialEq
+                + std::fmt::Debug,
+        {
+            use rupa::Execute as _;
+
+            for row in rows {
+                rupa::insert::<E>()
+                    .value(row)
+                    .affected()
+                    .execute(db)
+                    .expect("insert");
+
+                assert_eq!(
+                    rupa::get::<E>(&row.id()).execute(db).expect("get").as_ref(),
+                    Some(row)
+                );
+            }
+        }
+    };
+}
+
+pub(crate) use round_trip_on;

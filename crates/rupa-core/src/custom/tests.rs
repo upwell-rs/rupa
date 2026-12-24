@@ -218,3 +218,39 @@ fn a_composite_always_has_a_name() {
 fn an_enum_has_no_composite_name() {
     let _ = LIGHT.named(POINT_NAME).composite_name();
 }
+
+/// An enum of [`LIGHT`]'s labels, by hand.
+struct Light;
+
+impl EnumValue for Light {
+    const NAME: &'static str = "Light";
+    const TYPE: &'static CustomType = &LIGHT;
+
+    fn enum_label(&self) -> EnumLabel {
+        EnumLabel::new(Self::TYPE, 0)
+    }
+
+    fn from_enum_label(_: EnumLabel) -> Option<Self> {
+        Some(Self)
+    }
+}
+
+#[test]
+fn an_enum_has_the_labels_of_a_column_in_any_order_or_in_its_own() {
+    const {
+        assert!(has_labels::<Light>(&["green", "red"]));
+        assert!(has_labels_in_order::<Light>(&["red", "green"]));
+    }
+
+    assert!(!has_labels_in_order::<Light>(&["green", "red"]));
+
+    for others in [
+        &["red"][..],
+        &["red", "blue"],
+        &["red", "green", "blue"],
+        &[],
+    ] {
+        assert!(!has_labels::<Light>(others), "{others:?}");
+        assert!(!has_labels_in_order::<Light>(others), "{others:?}");
+    }
+}

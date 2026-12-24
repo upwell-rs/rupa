@@ -1,15 +1,19 @@
 use rupa_migrate::schema::ColumnType;
 use rupa_migrate::{
     DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
-    DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseUnique, Engine, Supplied,
+    DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseType, DatabaseTypeKind,
+    DatabaseUnique, Engine, Supplied,
 };
 
 use super::*;
 
+mod casing;
 mod errors;
 mod markdown;
 mod names;
 mod output;
+mod type_errors;
+mod types;
 
 /// A `NOT NULL` column of `ty`, declared `declared`.
 fn column(name: &str, declared: &str, ty: ColumnType) -> DatabaseColumn {
@@ -62,6 +66,72 @@ fn strings(names: &[&str]) -> Vec<String> {
 /// A PostgreSQL schema of `tables`.
 fn postgres(tables: Vec<DatabaseTable>) -> DatabaseSchema {
     let mut schema = DatabaseSchema::new(Engine::Postgres);
+
+    schema.tables = tables;
+
+    schema
+}
+
+/// A nullable column of the declared type `ty`, in `schema` if given.
+fn of_type(name: &str, schema: Option<&str>, ty: &str) -> DatabaseColumn {
+    let declared = match schema {
+        Some(schema) => format!("{schema}.{ty}"),
+        None => ty.to_owned(),
+    };
+
+    DatabaseColumn::new(name, declared, named(schema, ty))
+}
+
+/// A nullable column of an array of the declared type `ty`.
+fn array_of_type(name: &str, ty: &str) -> DatabaseColumn {
+    DatabaseColumn::new(name, format!("{ty}[]"), array_of(named(None, ty)))
+}
+
+/// The declared type `name`, in `schema` if given.
+fn named(schema: Option<&str>, name: &str) -> DatabaseColumnType {
+    DatabaseColumnType::Named {
+        schema: schema.map(str::to_owned),
+        name: name.to_owned(),
+    }
+}
+
+/// `ty` as a column type's array.
+fn array_of(ty: DatabaseColumnType) -> DatabaseColumnType {
+    DatabaseColumnType::Array(Box::new(ty))
+}
+
+/// `column`, `NOT NULL`.
+fn required(mut column: DatabaseColumn) -> DatabaseColumn {
+    column.nullable = false;
+
+    column
+}
+
+/// The enum type `name` with `labels`.
+fn enum_type(name: &str, labels: &[&str]) -> DatabaseType {
+    DatabaseType::new(name, DatabaseTypeKind::Enum(strings(labels)))
+}
+
+/// The composite type `name` with `attributes`.
+fn composite_type(name: &str, attributes: Vec<DatabaseColumn>) -> DatabaseType {
+    DatabaseType::new(name, DatabaseTypeKind::Composite(attributes))
+}
+
+/// A MySQL `ENUM` or `SET` column of `labels`, as MySQL declares it.
+fn labelled(name: &str, kind: &str, labels: &[&str]) -> DatabaseColumn {
+    let quoted: Vec<String> = labels.iter().map(|label| format!("'{label}'")).collect();
+    let declared = format!("{kind}({})", quoted.join(","));
+    let ty = match kind {
+        "set" => DatabaseColumnType::Set(strings(labels)),
+        _ => DatabaseColumnType::Enum(strings(labels)),
+    };
+
+    DatabaseColumn::new(name, declared, ty)
+}
+
+/// A MySQL schema of `tables`.
+fn mysql(tables: Vec<DatabaseTable>) -> DatabaseSchema {
+    let mut schema = DatabaseSchema::new(Engine::MySql);
 
     schema.tables = tables;
 

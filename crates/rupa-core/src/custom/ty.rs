@@ -238,7 +238,7 @@ impl CustomType {
 
 /// Whether `labels` and `others` are the same labels in the same order,
 /// usable in constants.
-const fn same_labels(labels: &[&str], others: &[&str]) -> bool {
+pub(crate) const fn same_labels(labels: &[&str], others: &[&str]) -> bool {
     let mut i = 0;
 
     if labels.len() != others.len() {

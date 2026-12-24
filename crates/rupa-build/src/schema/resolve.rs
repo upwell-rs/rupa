@@ -3,38 +3,18 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use rupa_migrate::schema::ColumnType;
-use rupa_migrate::{DatabaseColumn, DatabaseColumnType, DatabaseSchema, DatabaseTable, Supplied};
+use rupa_migrate::{DatabaseColumn, DatabaseSchema, DatabaseTable, DatabaseType, Supplied};
 
 use super::model::{Field, IdKind, Item, ItemKind};
 use super::text::{Derive, Site};
+use super::types::Types;
 use super::{
-    Capabilities, ColumnOptions, Named, SchemaError, SchemaOptions, TableOptions, names, rust_type,
+    Capabilities, ColumnOptions, Named, SchemaError, SchemaOptions, TableOptions, derives, names,
     text,
 };
 
 /// The most id columns an entity can have.
 const MAX_ID_COLUMNS: usize = 4;
-
-/// The derives every entity has: their name, the path rupa writes, and the
-/// paths, as [`Derive::path`] joins them, that name the same derive.
-pub(super) const BUILT_IN: [(&str, &str, &[&str]); 3] = [
-    (
-        "Debug",
-        "::std::fmt::Debug",
-        &["Debug", "std::fmt::Debug", "core::fmt::Debug"],
-    ),
-    (
-        "Clone",
-        "::std::clone::Clone",
-        &["Clone", "std::clone::Clone", "core::clone::Clone"],
-    ),
-    (
-        "Entity",
-        "__rupa::Entity",
-        &["Entity", "rupa::Entity", "__rupa::Entity"],
-    ),
-];
 
 /// `name`, in `schema` if there is one: `schema.name`.
 pub(super) fn qualified<'a>(schema: Option<&str>, name: &'a str) -> Cow<'a, str> {
@@ -44,25 +24,37 @@ pub(super) fn qualified<'a>(schema: Option<&str>, name: &'a str) -> Cow<'a, str>
     }
 }
 
+/// How the options name `ty`: `type`, or `schema.type`.
+pub(super) fn type_key(ty: &DatabaseType) -> Cow<'_, str> {
+    qualified(ty.schema.as_deref(), &ty.name)
+}
+
+/// Whether a row can't be inserted without a value for `column`: it is
+/// `NOT NULL` and the database supplies no value.
+pub(super) const fn must_be_written(column: &DatabaseColumn) -> bool {
+    !column.nullable && column.supplied.is_none()
+}
+
 /// How the options name `table`: `table`, or `schema.table`.
 pub(super) fn label(table: &DatabaseTable) -> String {
     qualified(table.schema.as_deref(), &table.name).into_owned()
 }
 
 /// The items for the tables of `schema` that `options` doesn't skip, in
-/// the schema's order, without their keys.
+/// the schema's order, without their keys. `labels` name the tables.
 pub(super) fn items<'a>(
     schema: &'a DatabaseSchema,
     options: &'a SchemaOptions,
+    labels: &[String],
+    types: &Types<'a>,
 ) -> Result<Vec<Item<'a>>, SchemaError> {
-    let labels = labels(schema, options)?;
-    let shared = Shared::new(options)?;
+    let shared = Shared::new(options, types)?;
     let mut items: Vec<Item<'a>> = Vec::new();
     let mut taken: HashMap<String, &str> = HashMap::new();
     let kept = schema
         .tables
         .iter()
-        .zip(&labels)
+        .zip(labels)
         .filter(|(_, label)| !options.skip.contains(label));
 
     for (table, label) in kept {
@@ -92,7 +84,10 @@ pub(super) fn items<'a>(
 /// How the options name each table of `schema`, once `options` are found
 /// to be for its engine, and to name no table or column it doesn't have nor
 /// a table that is skipped.
-fn labels(schema: &DatabaseSchema, options: &SchemaOptions) -> Result<Vec<String>, SchemaError> {
+pub(super) fn labels(
+    schema: &DatabaseSchema,
+    options: &SchemaOptions,
+) -> Result<Vec<String>, SchemaError> {
     let labels: Vec<String> = schema.tables.iter().map(label).collect();
 
     if options.engine != schema.engine {
@@ -131,16 +126,17 @@ fn labels(schema: &DatabaseSchema, options: &SchemaOptions) -> Result<Vec<String
     Ok(labels)
 }
 
-/// What the options give every table, parsed once.
-struct Shared<'a> {
+/// What the options give every table, parsed once, and the types of the
+/// schema's enums and composites.
+struct Shared<'a, 't> {
     options: &'a SchemaOptions,
     derives: Vec<Derive>,
     attributes: Vec<String>,
-    database_types: Vec<(&'a str, String)>,
+    types: &'t Types<'a>,
 }
 
-impl<'a> Shared<'a> {
-    fn new(options: &'a SchemaOptions) -> Result<Self, SchemaError> {
+impl<'a, 't> Shared<'a, 't> {
+    fn new(options: &'a SchemaOptions, types: &'t Types<'a>) -> Result<Self, SchemaError> {
         let derives = options
             .derives
             .iter()
@@ -151,21 +147,12 @@ impl<'a> Shared<'a> {
             .iter()
             .map(|attribute| text::attributes(Site::schema("SchemaOptions::attribute"), attribute))
             .collect::<Result<_, _>>()?;
-        let database_types = options
-            .database_types
-            .iter()
-            .map(|(declared, rust)| {
-                let site = Site::database_type("SchemaOptions::database_type", declared);
-
-                Ok((declared.as_str(), text::rust_type(site, rust)?))
-            })
-            .collect::<Result<_, SchemaError>>()?;
 
         Ok(Self {
             options,
             derives,
             attributes,
-            database_types,
+            types,
         })
     }
 }
@@ -174,7 +161,7 @@ fn item<'a>(
     table: &'a DatabaseTable,
     label: &str,
     options: Option<&TableOptions>,
-    shared: &Shared<'_>,
+    shared: &Shared<'a, '_>,
 ) -> Result<Item<'a>, SchemaError> {
     let default = TableOptions::new();
     let options = options.unwrap_or(&default);
@@ -187,18 +174,15 @@ fn item<'a>(
             option: "TableOptions::name",
         })?,
     };
-    let fields = fields(table, label, options, kind, shared)?;
-    let chosen = options.capabilities.unwrap_or(shared.options.capabilities);
-    let updatable = fields
-        .iter()
-        .any(|field| field.id.is_none() && !field.generated);
-    let capabilities = match updatable {
-        true => chosen,
-        false => chosen.without(Capabilities::UPDATE),
-    };
+    let (fields, skipped) = fields(table, label, options, kind, shared)?;
+    let capabilities = capabilities(
+        options.capabilities.unwrap_or(shared.options.capabilities),
+        &fields,
+        &skipped,
+    );
     let (derives, attributes) = match kind {
         ItemKind::Entity => (
-            derives(label, options, shared)?,
+            derives::entity(label, options, &shared.derives)?,
             attributes(label, options, shared)?,
         ),
         ItemKind::Marker => (Vec::new(), Vec::new()),
@@ -215,6 +199,7 @@ fn item<'a>(
         foreign_keys: Vec::new(),
         unique_keys: None,
         documented: Vec::new(),
+        skipped,
     })
 }
 
@@ -242,53 +227,27 @@ fn kind(
     Ok(ItemKind::Marker)
 }
 
-/// The derives of an entity: the schema's, then the table's, each once.
-///
-/// The paths are cloned because the schema's derives are written on every
-/// entity.
-fn derives(
-    label: &str,
-    options: &TableOptions,
-    shared: &Shared<'_>,
-) -> Result<Vec<String>, SchemaError> {
-    let site = Site::table("TableOptions::derive", label);
-    let own = options
-        .derives
+/// `chosen`, without `UPDATE` if no field can be changed, and without
+/// `INSERT` if a column left out of `fields` must be written.
+fn capabilities(
+    chosen: Capabilities,
+    fields: &[Field<'_>],
+    skipped: &[&DatabaseColumn],
+) -> Capabilities {
+    let updatable = fields
         .iter()
-        .map(|path| text::derive(site, path))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut kept: Vec<&Derive> = Vec::new();
-
-    for derive in shared.derives.iter().chain(&own) {
-        if !repeated(&kept, derive)? {
-            kept.push(derive);
-        }
-    }
-
-    Ok(kept.iter().map(|derive| derive.written.clone()).collect())
-}
-
-/// Whether `derive` is one rupa writes or one of `kept`, which is written
-/// once. Another derive of the same name is refused, since one would hide
-/// the other.
-fn repeated(kept: &[&Derive], derive: &Derive) -> Result<bool, SchemaError> {
-    let clash = |first: &str| SchemaError::DeriveClash {
-        first: first.to_owned(),
-        second: derive.written.clone(),
+        .any(|field| field.id.is_none() && !field.generated);
+    let insertable = !skipped.iter().any(|column| must_be_written(column));
+    let no_update = match updatable {
+        true => Capabilities::NONE,
+        false => Capabilities::UPDATE,
+    };
+    let no_insert = match insertable {
+        true => Capabilities::NONE,
+        false => Capabilities::INSERT,
     };
 
-    if let Some((_, written, paths)) = BUILT_IN.iter().find(|(name, ..)| *name == derive.name) {
-        return match paths.contains(&derive.path.as_str()) {
-            true => Ok(true),
-            false => Err(clash(written)),
-        };
-    }
-
-    match kept.iter().find(|other| other.name == derive.name) {
-        Some(other) if other.path == derive.path => Ok(true),
-        Some(other) => Err(clash(&other.written)),
-        None => Ok(false),
-    }
+    chosen.without(no_update | no_insert)
 }
 
 /// The attributes of an entity: the schema's, then the table's.
@@ -297,7 +256,7 @@ fn repeated(kept: &[&Derive], derive: &Derive) -> Result<bool, SchemaError> {
 fn attributes(
     label: &str,
     options: &TableOptions,
-    shared: &Shared<'_>,
+    shared: &Shared<'_, '_>,
 ) -> Result<Vec<String>, SchemaError> {
     let site = Site::table("TableOptions::attribute", label);
     let own = options
@@ -314,23 +273,31 @@ fn attributes(
         .collect()
 }
 
+/// The fields of `table`, and the columns the options leave out.
 fn fields<'a>(
     table: &'a DatabaseTable,
     label: &str,
     options: &TableOptions,
     kind: ItemKind,
-    shared: &Shared<'_>,
-) -> Result<Vec<Field<'a>>, SchemaError> {
+    shared: &Shared<'a, '_>,
+) -> Result<(Vec<Field<'a>>, Vec<&'a DatabaseColumn>), SchemaError> {
     let default = ColumnOptions::new();
-    let mut fields: Vec<Field<'a>> = Vec::new();
-    let mut taken: HashMap<String, &str> = HashMap::new();
-
-    for column in &table.columns {
-        let options = options
+    let column_options = |column: &DatabaseColumn| {
+        options
             .columns
             .iter()
             .find(|(name, _)| *name == column.name)
-            .map_or(&default, |(_, options)| options);
+            .map_or(&default, |(_, options)| options)
+    };
+    let (skipped, kept): (Vec<&'a DatabaseColumn>, Vec<&'a DatabaseColumn>) = table
+        .columns
+        .iter()
+        .partition(|column| column_options(column).skip);
+    let mut fields: Vec<Field<'a>> = Vec::new();
+    let mut taken: HashMap<String, &str> = HashMap::new();
+
+    for column in kept {
+        let options = column_options(column);
         let name = match &options.name {
             Some(name) => text::identifier(
                 Site::column("ColumnOptions::name", label, &column.name),
@@ -342,7 +309,9 @@ fn fields<'a>(
                 option: "ColumnOptions::name",
             })?,
         };
-        let (ty, json) = field_type(label, column, options, shared)?;
+        let (ty, json) = shared
+            .types
+            .column_type(label, column, options.ty.as_deref())?;
         let generated = options.generated.unwrap_or(column.supplied.is_some());
         let id = id(table, column, kind, generated);
         let site = Site::column("ColumnOptions::attribute", label, &column.name);
@@ -366,6 +335,7 @@ fn fields<'a>(
             column,
             name,
             ty,
+            domain: shared.types.domain(&column.ty),
             json,
             id,
             generated,
@@ -374,7 +344,7 @@ fn fields<'a>(
         });
     }
 
-    Ok(fields)
+    Ok((fields, skipped))
 }
 
 /// How `column` of `table` is an id of what `table` becomes, if it is one.
@@ -394,41 +364,4 @@ fn id(
         (true, true) => Some(IdKind::Identity),
         (true, false) => Some(IdKind::Id),
     }
-}
-
-/// The field type of `column`, and whether it is a JSON column of a type the
-/// options set: from its column options, the schema's database types, or
-/// the type table, in that order.
-///
-/// A database type's Rust type is cloned because every column of that type
-/// gets it.
-fn field_type(
-    label: &str,
-    column: &DatabaseColumn,
-    options: &ColumnOptions,
-    shared: &Shared<'_>,
-) -> Result<(String, bool), SchemaError> {
-    let json = column.ty == DatabaseColumnType::Known(ColumnType::Json);
-
-    if let Some(ty) = &options.ty {
-        let ty = text::rust_type(Site::column("ColumnOptions::ty", label, &column.name), ty)?;
-
-        return Ok((ty, json));
-    }
-
-    if let Some((_, ty)) = shared
-        .database_types
-        .iter()
-        .find(|(declared, _)| declared.eq_ignore_ascii_case(&column.declared))
-    {
-        return Ok((ty.clone(), json));
-    }
-
-    rust_type::field_type(&column.ty)
-        .map(|ty| (ty, false))
-        .ok_or_else(|| SchemaError::UnmappedType {
-            table: label.to_owned(),
-            column: column.name.clone(),
-            declared: column.declared.clone(),
-        })
 }

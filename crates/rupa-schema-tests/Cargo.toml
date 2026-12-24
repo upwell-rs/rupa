@@ -23,7 +23,9 @@ rupa-build = { workspace = true, features = ["schema"] }
 rupa-schema-tests-migrations = { path = "migrations" }
 
 [dev-dependencies]
-rupa = { path = "../rupa", features = ["sqlite"] }
+rupa = { path = "../rupa", features = ["sqlite", "enumset"] }
+# The generated enums of MySQL `SET` columns derive `enumset::EnumSetType`.
+enumset.workspace = true
 syn.workspace = true
 rupa-conformance = { path = "../rupa-conformance" }
 rupa-schema-tests-migrations = { path = "migrations" }

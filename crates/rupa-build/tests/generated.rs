@@ -37,6 +37,27 @@ mod options {
     include!("generated/schema_options.rs");
 }
 
+mod types {
+    use rupa as __rupa;
+
+    include!("generated/schema_types.rs");
+}
+
+mod mysql_types {
+    use rupa as __rupa;
+
+    include!("generated/schema_mysql_types.rs");
+}
+
+/// The application's enum the pinned `schema_types` uses for
+/// `sales.priority`, whose labels it checks at compile time.
+#[derive(rupa::EnumValue, Debug, Clone, Copy, PartialEq, Eq)]
+#[enum_value(schema = "sales", name = "priority", rename_all = "lowercase")]
+pub enum Priority {
+    Low,
+    High,
+}
+
 /// An application's insert shape for the generated `Files`, lending its
 /// bytes where the entity holds `Bytes`.
 #[derive(rupa::Insertable)]
