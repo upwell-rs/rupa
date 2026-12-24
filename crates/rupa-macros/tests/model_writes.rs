@@ -1,60 +1,16 @@
-//! What a model with `insert` and `update` writes: the columns it names and
-//! the values it lends. `rupa-driver-rusqlite`'s `model_writes` test runs
-//! such models on SQLite.
+//! What a model with `insert` and `update` writes as a shape: the columns it
+//! names and the values it lends. `model_writes_graph` covers the same models
+//! as rows of the write graph, and `rupa-driver-rusqlite`'s `model_writes`
+//! test runs such models on SQLite.
 
+#[path = "support/write_models.rs"]
+mod write_models;
+
+use rupa::KeyError;
 use rupa::core::capability::shape_key;
-use rupa::core::error::{ResultError, WriteError};
-use rupa::core::exec::graph::{Graph, Input, Link};
-use rupa::core::model::{InsertModel, NestedInsert};
 use rupa::core::{SqlType, Value, ValueRef};
 use rupa::prelude::*;
-use rupa::{DialectId, KeyError, Postgres};
-
-/// A line of an order: a generated key, a renamed column and a column the
-/// database fills in.
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "lines", insert)]
-struct Line {
-    #[id(generated)]
-    id: i64,
-    order_id: i64,
-    #[column(name = "stock_unit")]
-    sku: String,
-    r#type: Option<String>,
-    #[column(generated)]
-    added: i64,
-}
-
-/// Every column of a line, generated ones in the middle and at the end.
-#[derive(Model)]
-#[model(entity = Line, insert, update)]
-struct LineEdit {
-    order_id: i64,
-    #[id]
-    id: Option<i64>,
-    sku: String,
-    r#type: Option<String>,
-    added: i64,
-}
-
-/// A line that is only written under its order: an update shape and no
-/// insert shape.
-#[derive(Model)]
-#[model(entity = Line, insert(parent = order_id), update)]
-struct ChildLine {
-    #[id]
-    id: Option<i64>,
-    sku: String,
-}
-
-/// [`ChildLine`], its stock unit a type of the caller's choice.
-#[derive(Model)]
-#[model(entity = Line, insert(parent = order_id))]
-struct AnyChildLine<S> {
-    #[id]
-    id: Option<i64>,
-    sku: S,
-}
+use write_models::{ChildLine, Country, CountryEdit, Line, LineEdit, Otherwise, line, text};
 
 /// The `type` column of a line under another name.
 #[derive(Model)]
@@ -111,24 +67,6 @@ struct ReadLine {
     sku: String,
 }
 
-/// A country, keyed by a code the application supplies.
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "countries", insert)]
-struct Country {
-    #[id]
-    code: String,
-    name: String,
-}
-
-/// A country of either write, its code a type of the caller's choice.
-#[derive(Model)]
-#[model(entity = Country, insert, update)]
-struct CountryEdit<C> {
-    #[id]
-    code: C,
-    name: String,
-}
-
 /// A country that is only updated, so it may lack its code.
 #[derive(Model)]
 #[model(entity = Country, update)]
@@ -166,58 +104,13 @@ struct JoinedLine<S> {
 }
 
 /// Whether `T` is an insert shape of `E`: the inherent constant when it is,
-/// and otherwise that of [`NoShape`].
+/// and otherwise that of [`Otherwise`].
 struct Inserts<T, E>(std::marker::PhantomData<(T, E)>);
 
-/// The answer of [`Inserts`] for a type that is no insert shape.
-trait NoShape {
-    const ANSWER: bool = false;
-}
-
-impl<T, E> NoShape for Inserts<T, E> {}
+impl<T, E> Otherwise for Inserts<T, E> {}
 
 impl<E: Relation, T: Insertable<E>> Inserts<T, E> {
     const ANSWER: bool = true;
-}
-
-/// Whether `T` is a model inserted on its own as a row of `E`, as
-/// [`Inserts`] answers it for shapes.
-struct Models<T, E>(std::marker::PhantomData<(T, E)>);
-
-/// The answer of [`Models`] for a model that is not.
-trait NoModel {
-    const ANSWER: bool = false;
-}
-
-impl<T, E> NoModel for Models<T, E> {}
-
-impl<E: Relation, T: InsertModel<E>> Models<T, E> {
-    const ANSWER: bool = true;
-}
-
-/// The SQL and values of the statement `graph` runs first on PostgreSQL.
-fn first_statement(graph: &mut Graph) -> (String, Vec<Value>) {
-    let (statement, _) = graph
-        .next(DialectId::Postgres)
-        .expect("a runnable graph")
-        .expect("a statement");
-    let rendered = rupa::sql::render(statement, &Postgres).expect("it renders");
-
-    (rendered.sql, rendered.params)
-}
-
-fn line() -> LineEdit {
-    LineEdit {
-        order_id: 3,
-        id: Some(5),
-        sku: "bolt".into(),
-        r#type: None,
-        added: 9,
-    }
-}
-
-fn text(value: &str) -> Value {
-    Value::Text(value.into())
 }
 
 #[test]
@@ -391,102 +284,4 @@ fn columns_of_joined_tables_are_only_read() {
     assert_eq!(inserted, ["order_id", "stock_unit"]);
     assert_eq!(set, ["order_id", "stock_unit"]);
     assert_eq!(values.collect::<Vec<_>>(), [Value::I64(3), text("bolt")]);
-}
-
-#[test]
-fn a_model_is_inserted_as_a_row_of_the_graph() {
-    let mut graph = Graph::inserting::<Line, _>(&line());
-
-    let (sql, values) = first_statement(&mut graph);
-
-    assert_eq!(
-        sql,
-        r#"INSERT INTO "lines" ("order_id", "stock_unit", "type") VALUES ($1, $2, $3) RETURNING "id""#
-    );
-    assert_eq!(
-        values,
-        [Value::I64(3), text("bolt"), Value::Null(SqlType::Text)]
-    );
-}
-
-#[test]
-fn a_model_updates_the_row_of_its_key() {
-    let mut graph = Graph::updating::<Line, _>(&line());
-
-    let (sql, values) = first_statement(&mut graph);
-
-    assert_eq!(
-        sql,
-        r#"UPDATE "lines" SET "order_id" = $1, "stock_unit" = $2, "type" = $3 WHERE "id" = $4"#
-    );
-    assert_eq!(
-        values,
-        [
-            Value::I64(3),
-            text("bolt"),
-            Value::Null(SqlType::Text),
-            Value::I64(5)
-        ]
-    );
-}
-
-#[test]
-fn a_model_with_an_unset_key_updates_nothing() {
-    let new = LineEdit { id: None, ..line() };
-    let mut graph = Graph::updating::<Line, _>(&new);
-
-    let error = graph.next(DialectId::Postgres).err();
-
-    assert!(matches!(
-        error,
-        Some(ResultError::Write(WriteError::NoKey { table })) if table == Line::TABLE
-    ));
-}
-
-#[test]
-fn a_model_under_a_parent_is_inserted_with_the_parents_columns() {
-    let named = ChildLine {
-        id: None,
-        sku: "bolt".into(),
-    };
-    let generic = AnyChildLine {
-        id: None,
-        sku: String::from("bolt"),
-    };
-    let link = || Link {
-        column: "order_id",
-        value: Input::Value(Value::I64(7)),
-    };
-    let mut graphs = [Graph::default(), Graph::default()];
-
-    NestedInsert::<Line>::insert_into(&named, &mut graphs[0], &[link()]).expect("it is added");
-    NestedInsert::<Line>::insert_into(&generic, &mut graphs[1], &[link()]).expect("it is added");
-
-    for graph in &mut graphs {
-        let (sql, values) = first_statement(graph);
-
-        assert_eq!(
-            sql,
-            r#"INSERT INTO "lines" ("stock_unit", "order_id") VALUES ($1, $2)"#
-        );
-        assert_eq!(values, [text("bolt"), Value::I64(7)]);
-    }
-
-    const { assert!(Models::<LineEdit, Line>::ANSWER) };
-    const { assert!(!Models::<ChildLine, Line>::ANSWER) };
-    const { assert!(!Models::<AnyChildLine<String>, Line>::ANSWER) };
-}
-
-#[test]
-fn a_generic_model_is_written_through_the_graph() {
-    let sweden = CountryEdit {
-        code: String::from("se"),
-        name: "Sweden".into(),
-    };
-
-    let (_, inserted) = first_statement(&mut Graph::inserting::<Country, _>(&sweden));
-    let (_, updated) = first_statement(&mut Graph::updating::<Country, _>(&sweden));
-
-    assert_eq!(inserted, [text("se"), text("Sweden")]);
-    assert_eq!(updated, [text("Sweden"), text("se")]);
 }
