@@ -155,6 +155,10 @@ pub mod __macro_support {
     };
     pub use crate::model::{KeyedModel, NestedInsert, NestedUpdate};
     pub use crate::model::{
+        check_joined, holds_links, insert_joined, joined_beside, joined_link, joined_link_via,
+        links_overlap, links_supply, null_links, update_joined,
+    };
+    pub use crate::model::{
         delete_children, insert_children, insert_new_children, listed_beside, save_children,
         update_children,
     };

@@ -12,9 +12,13 @@ use crate::key::{KeyError, KeyWriter};
     message = "`{Self}` can't be inserted into `{E}`",
     label = "not a model that inserts `{E}` rows",
     note = "add `insert` to the model's options: `#[model(entity = {E}, insert)]`, or `insert(parent = column)` where the parent supplies a column",
-    note = "a `#[loaded]` field with write options holds a `#[derive(Model)]` of the rows, not an entity"
+    note = "a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity"
 )]
 pub trait NestedInsert<E: Relation> {
+    /// Whether the model lacks columns that only a parent supplies:
+    /// `insert(parent = ..)`.
+    const NEEDS_PARENT: bool = false;
+
     /// Adds the model's row, and those nested in it, to `graph`. The
     /// columns of `links` take their values from there, not from the model.
     ///
@@ -32,7 +36,7 @@ pub trait NestedInsert<E: Relation> {
     label = "can't tell which `{E}` row this is",
     note = "mark the fields that hold the key of `{E}` with `#[id]`",
     note = "a model with `#[group_by]` or aggregate fields has none: its rows are no rows of the table",
-    note = "a `#[loaded]` field with write options holds a `#[derive(Model)]` of the rows, not an entity"
+    note = "a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity"
 )]
 pub trait KeyedModel<E: Relation> {
     /// Whether an unset key can tell a new row from a stored one: every key
@@ -55,7 +59,7 @@ pub trait KeyedModel<E: Relation> {
     message = "`{Self}` can't update `{E}`",
     label = "not a model that updates `{E}` rows",
     note = "add `update` to the model's options and mark its key: `#[model(entity = {E}, update)]` and `#[id]`",
-    note = "a `#[loaded]` field with write options holds a `#[derive(Model)]` of the rows, not an entity"
+    note = "a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity"
 )]
 pub trait NestedUpdate<E: Relation> {
     /// Adds the update of the model's row, and what is nested in it, to
