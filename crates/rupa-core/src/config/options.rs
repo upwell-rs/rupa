@@ -10,6 +10,7 @@ use super::secret::redact_url;
 /// Options of both Postgres drivers. Most connection settings go in the URL
 /// (`?sslmode=..&options=..`); these are the ones worth naming.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "aquifer", derive(::aquifer::Config))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct PostgresOptions {
@@ -45,14 +46,17 @@ impl PostgresOptions {
 
 /// SQLite options.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "aquifer", derive(::aquifer::Config))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct SqliteOptions {
     /// How long a statement waits for another connection's lock. Default: 5 s.
     #[serde(with = "duration")]
+    #[cfg_attr(feature = "aquifer", config(default = "5s"))]
     pub busy_timeout: Option<Duration>,
     /// `PRAGMA foreign_keys`, so references are enforced as in Postgres.
     /// Default: on.
+    #[cfg_attr(feature = "aquifer", config(default = "true"))]
     pub foreign_keys: bool,
     /// `PRAGMA journal_mode`, e.g. `wal` for concurrent readers. Default:
     /// SQLite's.
@@ -198,6 +202,7 @@ impl SqliteTarget {
 
 /// MySQL options.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "aquifer", derive(::aquifer::Config))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct MySqlOptions {

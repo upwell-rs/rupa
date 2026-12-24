@@ -58,6 +58,8 @@
 //!
 //! Unknown keys are an error for every known driver.
 
+#[cfg(feature = "aquifer")]
+mod aquifer;
 mod driver;
 mod duration;
 mod options;
@@ -208,19 +210,28 @@ impl Serialize for DbConfig {
     }
 }
 
+/// Where and how to connect: a URL, pool settings, and the driver with its
+/// options beside them.
+#[derive(Deserialize, Default)]
+#[cfg_attr(feature = "aquifer", derive(::aquifer::Config))]
+#[serde(default)]
+struct Raw {
+    /// The connection URL, e.g. `postgres://user:pw@host/db`.
+    url: String,
+    /// Pool sizing and timeouts.
+    #[cfg_attr(feature = "aquifer", config(nested))]
+    pool: PoolConfig,
+    /// A name for this database when an application has several.
+    qualifier: Option<String>,
+    /// The driver's name; inferred from the URL scheme when absent.
+    driver: Option<String>,
+    /// The driver's options.
+    #[serde(flatten)]
+    options: serde_json::Map<String, serde_json::Value>,
+}
+
 impl<'de> Deserialize<'de> for DbConfig {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize, Default)]
-        #[serde(default)]
-        struct Raw {
-            url: String,
-            pool: PoolConfig,
-            qualifier: Option<String>,
-            driver: Option<String>,
-            #[serde(flatten)]
-            options: serde_json::Map<String, serde_json::Value>,
-        }
-
         let raw = Raw::deserialize(d)?;
         let name = match raw.driver {
             Some(name) => Some(name),
