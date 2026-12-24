@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use std::sync::MutexGuard;
 use std::vec;
 
-use postgres::fallible_iterator::FallibleIterator;
+use postgres::fallible_iterator::{FallibleIterator, Fuse, Peekable};
 use postgres::{Client, Row, RowIter};
 use rupa_core::DialectId;
 use rupa_core::error::TxError;
@@ -25,21 +25,28 @@ use self_cell::{MutBorrow, self_cell};
 use crate::{PgError, PgExecutor, PgTx};
 
 self_cell!(
-    /// Rows read from the wire as the caller iterates: `postgres`'s row
-    /// iterator, which borrows the client from the lock guard owned with it.
+    /// Rows read from the wire as the caller iterates: the rows not served
+    /// yet, which borrow the client from the lock guard owned with them.
     struct Lazy<'c> {
         owner: MutBorrow<MutexGuard<'c, Client>>,
 
-        #[covariant]
-        dependent: RowIter,
+        #[not_covariant]
+        dependent: Unread,
     }
 );
+
+/// `postgres`'s row iterator, whose first row is read when the cursor opens.
+/// It is fused, since reading past its end is an error.
+type Unread<'a> = Peekable<Fuse<RowIter<'a>>>;
 
 /// A streamed result on a [`PgExecutor`], read as the caller iterates. It
 /// holds the client's lock while it lives, and the executor's other
 /// statements fail with `TxError::Busy` on any thread, without waiting.
 /// Statements that passed their busy check before it opened finish first:
 /// it waits for them before it takes the lock.
+///
+/// Opening it reads the first row or batch, so the cursor of a query that
+/// fails that early does not open.
 ///
 /// - **Batches inside a transaction** are fetched through a server-side
 ///   cursor (`DECLARE … NO SCROLL CURSOR`, then `FETCH n` per batch), which
@@ -93,9 +100,23 @@ struct Declared<'c> {
 }
 
 impl Declared<'_> {
+    /// Fetches the next batch. A failed `FETCH` aborted the transaction,
+    /// whose rollback closes the cursor.
+    fn fetch(&mut self) -> Result<(), postgres::Error> {
+        let fetched = self.client.query_typed(&self.fetch, &[]);
+
+        self.open = fetched.is_ok();
+
+        let rows = fetched?;
+
+        self.more = rows.len() == self.size;
+        self.rows = rows.into_iter();
+
+        Ok(())
+    }
+
     /// The next row, fetching the next batch when the last one is read and
-    /// closing the cursor after the last row. A failed `FETCH` aborted the
-    /// transaction, whose rollback closes the cursor.
+    /// closing the cursor after the last row.
     fn next(&mut self) -> Option<Result<Row, postgres::Error>> {
         loop {
             if let Some(row) = self.rows.next() {
@@ -112,16 +133,8 @@ impl Declared<'_> {
                 return self.client.batch_execute(&self.id.close()).err().map(Err);
             }
 
-            match self.client.query_typed(&self.fetch, &[]) {
-                Ok(rows) => {
-                    self.more = rows.len() == self.size;
-                    self.rows = rows.into_iter();
-                }
-                Err(e) => {
-                    self.open = false;
-
-                    return Some(Err(e));
-                }
+            if let Err(e) = self.fetch() {
+                return Some(Err(e));
             }
         }
     }
@@ -194,7 +207,9 @@ impl Rows<'_> {
 }
 
 impl PgExecutor {
-    /// Rows read from the wire as they arrive, on the locked `client`.
+    /// Rows read from the wire as they arrive, on the locked `client`. The
+    /// server answers with the first row, or the error the query failed with
+    /// before it, only once it ran that far: the row is read here.
     fn lazy<'c>(
         &self,
         client: MutexGuard<'c, Client>,
@@ -202,16 +217,23 @@ impl PgExecutor {
         params: &[rupa_core::Value],
     ) -> Result<Lazy<'c>, postgres::Error> {
         Lazy::try_new(MutBorrow::new(client), |client| {
-            client
+            let mut rows = client
                 .borrow_mut()
-                .query_raw(prepared, params.iter().map(Param))
+                .query_raw(prepared, params.iter().map(Param))?
+                .fuse()
+                .peekable();
+
+            rows.peek()?;
+
+            Ok(rows)
         })
     }
 
     /// Rows fetched `size` at a time through a server-side cursor on the
     /// locked `client`, which the transaction the stream runs in keeps.
     /// `DECLARE` binds the parameters with the types `prepared` (the query
-    /// itself) takes, in one round trip.
+    /// itself) takes, in one round trip. The query first runs in the first
+    /// `FETCH`, which is sent here.
     fn declare<'c>(
         &self,
         mut client: MutexGuard<'c, Client>,
@@ -228,7 +250,7 @@ impl PgExecutor {
 
         client.query_typed_raw(&id.declare(sql), typed)?.count()?;
 
-        Ok(Declared {
+        let mut declared = Declared {
             client,
             id,
             fetch: id.fetch(size),
@@ -236,7 +258,11 @@ impl PgExecutor {
             rows: Vec::new().into_iter(),
             more: true,
             open: true,
-        })
+        };
+
+        declared.fetch()?;
+
+        Ok(declared)
     }
 }
 
