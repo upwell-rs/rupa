@@ -14,6 +14,7 @@ mod locks;
 mod migration;
 mod reported;
 mod run;
+mod scripts;
 mod statements;
 mod streams;
 mod transactions;
@@ -33,6 +34,7 @@ pub use migration::{
     run_observed_cancelled_migration, run_observed_migration, run_observed_migration_sync,
 };
 pub use run::{run_observed, run_observed_sync};
+pub use scripts::{run_observed_script, run_observed_script_sync};
 
 /// Fixed text that reads no table and no row, on every database.
 const NOTHING: &str = "SELECT 1 FROM (SELECT 1) AS empty_of_rows WHERE 1 = 0";

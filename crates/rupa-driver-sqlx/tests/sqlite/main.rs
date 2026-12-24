@@ -62,6 +62,7 @@ async fn observed(h: &mut Sqlite) {
         .expect("connect")
         .with_slow_statement(Duration::from_nanos(1));
     rupa_conformance::run_observed(&h.0, &slow).await;
+    rupa_conformance::run_observed_script(&h.0, async |sql: &str| h.0.script(sql).await).await;
 
     let connect = async || {
         SqliteExecutor::connect("sqlite::memory:")

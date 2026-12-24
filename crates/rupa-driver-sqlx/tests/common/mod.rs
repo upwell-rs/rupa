@@ -131,6 +131,7 @@ where
     <SqlxExecutor<DB> as Executor>::Error: From<TxError>,
 {
     rupa_conformance::run_observed(exec, slow).await;
+    rupa_conformance::run_observed_script(exec, async |sql: &str| exec.script(sql).await).await;
 
     exec.script("CREATE DATABASE observed_migration")
         .await

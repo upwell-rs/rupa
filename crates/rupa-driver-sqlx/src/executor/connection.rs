@@ -118,20 +118,24 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// what cannot be split exactly fails with [`SqlxError::Script`] before
     /// anything is sent.
     pub async fn script(&self, sql: &str) -> Result<(), SqlxError> {
+        let mut conn = self.admitted().await?;
+
         Work::script(self.dialect.id(), self.slow)
-            .awaited(self.run_script(sql))
+            .awaited(self.send_script(&mut conn, sql))
             .await
     }
 
     /// Runs a script as [`script`](Self::script) does, without reporting it.
+    #[cfg(feature = "pool")]
     pub(crate) async fn run_script(&self, sql: &str) -> Result<(), SqlxError> {
-        let mut conn = self.lock().await?;
+        let mut conn = self.admitted().await?;
 
-        self.clean_on(&mut conn).await?;
+        self.send_script(&mut conn, sql).await
+    }
 
-        let result = DB::script(&mut conn, sql).await;
-
-        result.map_err(|e| self.failed(e))
+    /// Sends a script on the locked `conn`.
+    async fn send_script(&self, conn: &mut DB::Connection, sql: &str) -> Result<(), SqlxError> {
+        DB::script(conn, sql).await.map_err(|e| self.failed(e))
     }
 
     /// The busy gate statements and streams share. Not part of the stable
@@ -155,6 +159,16 @@ impl<DB: Backend> SqlxExecutor<DB> {
         let running = self.gate.statement()?;
 
         Ok(running.hold(self.conn.lock().await))
+    }
+
+    /// The [locked](Self::lock) connection, with what it owes sent: ready for
+    /// one statement or script, whose report starts only after this.
+    async fn admitted(&self) -> Result<Admitted<'_, MutexGuard<'_, Connection<DB>>>, SqlxError> {
+        let mut conn = self.lock().await?;
+
+        self.clean_on(&mut conn).await?;
+
+        Ok(conn)
     }
 
     /// Sends what the connection owes on the locked `conn`: a dropped
@@ -248,9 +262,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
         expect: Expect,
         report: Report,
     ) -> Result<Outcome, SqlxError> {
-        let mut conn = self.lock().await?;
-
-        self.clean_on(&mut conn).await?;
+        let mut conn = self.admitted().await?;
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let sending = self.locks.before(statement);
         let info = self.info(statement, SqlText::from(rendered.reported()));

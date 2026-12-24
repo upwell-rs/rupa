@@ -88,6 +88,7 @@ fn observed(server: &Server, h: &mut My) {
         .connect()
         .with_slow_statement(Duration::from_nanos(1));
     rupa_conformance::run_observed_sync(&h.0.0, &slow);
+    rupa_conformance::run_observed_script_sync(&h.0.0, |sql| h.0.0.script(sql));
 
     h.0.0
         .script("CREATE DATABASE observed_migration")
