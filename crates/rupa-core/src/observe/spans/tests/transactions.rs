@@ -8,8 +8,8 @@ use crate::asynchronous::{Executor as _, Transaction as _, Transactional as _};
 use crate::query::Expect;
 use crate::raw;
 use crate::sync::{Executor as _, Transaction as _, Transactional as _};
-use crate::tx::async_tests::{HeldConn, now, poll_once_and_drop};
-use crate::tx::sync_tests::Conn;
+use crate::tx::test_support::asynchronous::{HeldConn, now, poll_once_and_drop};
+use crate::tx::test_support::sync::Conn;
 
 /// Each span's name, parent and outcome.
 fn spans(log: &Log) -> Vec<(&str, Option<usize>, Option<&str>)> {

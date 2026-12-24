@@ -63,16 +63,14 @@
 //! (`asynchronous::Blocking`) or the in-memory database, answer
 //! in their first poll and so cannot be cancelled midway.
 
-#[cfg(all(test, feature = "async"))]
-pub(crate) mod async_tests;
 #[cfg(feature = "async")]
 pub(crate) mod asynchronous;
 mod gate;
 mod state;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
-#[cfg(all(test, feature = "sync"))]
-pub(crate) mod sync_tests;
+#[cfg(all(test, any(feature = "sync", feature = "async")))]
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
@@ -94,12 +92,24 @@ pub fn rollback_to(depth: u32) -> TxStatement {
     }
 }
 
+/// How a transaction or savepoint ends.
 #[cfg(any(feature = "sync", feature = "async"))]
-pub(crate) fn finish_statement(commit: bool, depth: u32) -> TxStatement {
-    match (commit, depth) {
-        (true, 0) => TxStatement::Commit,
-        (true, d) => TxStatement::ReleaseSavepoint(d),
-        (false, d) => rollback_to(d),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Finish {
+    /// `COMMIT`, or releasing the savepoint.
+    Commit,
+    /// `ROLLBACK`, or rolling back to the savepoint.
+    Rollback,
+}
+
+/// The statement that ends a transaction (`depth == 0`) or savepoint as
+/// `finish` says.
+#[cfg(any(feature = "sync", feature = "async"))]
+pub(crate) fn finish_statement(finish: Finish, depth: u32) -> TxStatement {
+    match (finish, depth) {
+        (Finish::Commit, 0) => TxStatement::Commit,
+        (Finish::Commit, d) => TxStatement::ReleaseSavepoint(d),
+        (Finish::Rollback, d) => rollback_to(d),
     }
 }
 

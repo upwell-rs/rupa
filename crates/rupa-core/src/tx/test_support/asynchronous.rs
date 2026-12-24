@@ -1,0 +1,194 @@
+//! An async connection whose transaction-control statements can be held in
+//! flight, and polling without a runtime.
+
+use std::future::{self, Future};
+use std::pin::{Pin, pin};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, Waker};
+
+use super::Fake;
+use crate::asynchronous::{Executor, Transactional, Tx, TxConnection};
+use crate::dialect::{DialectId, Postgres};
+use crate::exec::{Awaited, Engine, Outcome};
+use crate::ir::{Statement, TxStatement};
+use crate::lock::{LockKey, LockState};
+use crate::observe::{self, Slow, SqlText, StatementInfo};
+use crate::query::Expect;
+use crate::tx::{PendingRollback, TxOptions, TxSlot};
+
+/// A connection that records each statement it sends and, while `held`,
+/// leaves transaction-control statements unanswered. It defers and sends
+/// owed rollbacks, and refuses use once poisoned, as async drivers do.
+#[derive(Debug)]
+pub(crate) struct HeldConn {
+    held: AtomicBool,
+    sent: Mutex<Vec<TxStatement>>,
+    pending: PendingRollback,
+    locks: LockState,
+    slot: TxSlot,
+}
+
+impl HeldConn {
+    pub(crate) fn new() -> Self {
+        Self {
+            held: AtomicBool::new(false),
+            sent: Mutex::default(),
+            pending: PendingRollback::default(),
+            locks: LockState::new(DialectId::Postgres),
+            slot: TxSlot::default(),
+        }
+    }
+
+    /// Leaves transaction-control statements unanswered while `held`.
+    pub(crate) fn hold(&self, held: bool) {
+        self.held.store(held, Ordering::Relaxed);
+    }
+
+    /// The transaction-control statements sent so far.
+    pub(crate) fn sent(&self) -> Vec<TxStatement> {
+        self.sent.lock().expect("unpoisoned").clone()
+    }
+
+    pub(crate) fn is_poisoned(&self) -> bool {
+        self.locks.is_poisoned()
+    }
+
+    /// Sends the owed rollback, if any, then `statement`, if any.
+    fn send(&self, statement: Option<TxStatement>) -> Result<(), Fake> {
+        self.locks.usable()?;
+
+        let mut sent = self.sent.lock().expect("unpoisoned");
+
+        if let Some(owed) = self.pending.statement() {
+            sent.push(owed);
+            self.pending.clear(owed);
+        }
+
+        sent.extend(statement);
+
+        Ok(())
+    }
+}
+
+/// A transaction-control statement: sent on its first poll, then answered
+/// once the connection is no longer held.
+struct Control<'c> {
+    conn: &'c HeldConn,
+    statement: TxStatement,
+    sent: bool,
+}
+
+impl Future for Control<'_> {
+    type Output = Result<(), Fake>;
+
+    fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if !self.sent {
+            self.sent = true;
+
+            if let Err(e) = self.conn.send(Some(self.statement)) {
+                return Poll::Ready(Err(e));
+            }
+        }
+
+        if self.conn.held.load(Ordering::Relaxed) {
+            Poll::Pending
+        } else {
+            Poll::Ready(Ok(()))
+        }
+    }
+}
+
+impl Engine for HeldConn {
+    type Mode = Awaited;
+}
+
+impl Executor for HeldConn {
+    type Dialect = Postgres;
+    type Error = Fake;
+
+    fn dialect(&self) -> &Postgres {
+        &Postgres
+    }
+
+    fn execute(
+        &self,
+        statement: &Statement,
+        _expect: Expect,
+    ) -> impl Future<Output = Result<Outcome, Fake>> + Send {
+        let info = StatementInfo::new(DialectId::Postgres, statement, SqlText::Runtime);
+        let outcome = self
+            .locks
+            .usable()
+            .map(|()| Outcome::Affected(1))
+            .map_err(Fake::from);
+
+        observe::awaited(info, Slow::default(), future::ready(outcome))
+    }
+}
+
+impl TxConnection for HeldConn {
+    fn control(&self, statement: TxStatement) -> impl Future<Output = Result<(), Fake>> + Send {
+        Control {
+            conn: self,
+            statement,
+            sent: false,
+        }
+    }
+
+    fn defer_rollback(&self, depth: u32) {
+        self.pending.defer(depth);
+    }
+
+    fn defer_unlock(&self, key: LockKey) {
+        self.locks.defer(key);
+    }
+
+    fn poison(&self) {
+        self.locks.poison();
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.pending.is_pending() || self.locks.is_pending()
+    }
+
+    fn owes_lock_release(&self) -> bool {
+        self.locks.owes_release(self.pending.is_pending())
+    }
+
+    fn clean(&self) -> impl Future<Output = Result<(), Fake>> + Send {
+        future::ready(self.send(None))
+    }
+
+    fn slot(&self) -> &TxSlot {
+        &self.slot
+    }
+}
+
+impl Transactional for HeldConn {
+    type Tx<'t> = Tx<&'t HeldConn>;
+
+    fn begin_with(
+        &self,
+        options: TxOptions,
+    ) -> impl Future<Output = Result<Tx<&HeldConn>, Fake>> + Send {
+        Tx::begin(self, options)
+    }
+}
+
+/// Polls `future` once, then drops it: `true` if it was still pending.
+pub(crate) fn poll_once_and_drop<F: Future>(future: F) -> bool {
+    let mut cx = Context::from_waker(Waker::noop());
+
+    pin!(future).poll(&mut cx).is_pending()
+}
+
+/// Polls `future` to its output; it must not wait.
+pub(crate) fn now<F: Future>(future: F) -> F::Output {
+    let mut cx = Context::from_waker(Waker::noop());
+
+    match pin!(future).poll(&mut cx) {
+        Poll::Ready(output) => output,
+        Poll::Pending => panic!("the connection is not held"),
+    }
+}

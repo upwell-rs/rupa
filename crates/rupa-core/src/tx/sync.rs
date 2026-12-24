@@ -2,7 +2,7 @@
 
 use std::ops::Deref;
 
-use super::{TxConn, TxOptions, TxSlot, finish_statement, open_statement};
+use super::{Finish, TxConn, TxOptions, TxSlot, finish_statement, open_statement};
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
 use crate::error::TxError;
@@ -179,11 +179,12 @@ where
         &self.conn
     }
 
-    fn finish(&mut self, commit: bool) -> Result<(), TxErr<C>> {
-        let statement = finish_statement(commit, self.depth);
+    fn finish(&mut self, finish: Finish) -> Result<(), TxErr<C>> {
+        let statement = finish_statement(finish, self.depth);
 
         self.guard.within(|| self.conn.control(statement))?;
         self.done = true;
+
         Ok(())
     }
 }
@@ -193,7 +194,7 @@ where
     C: Deref<Target: TxConnection>,
 {
     fn drop(&mut self) {
-        if !self.done && self.finish(false).is_err() {
+        if !self.done && self.finish(Finish::Rollback).is_err() {
             self.conn.defer_rollback(self.depth);
         }
 
@@ -241,14 +242,14 @@ where
     C: Deref<Target: TxConnection>,
 {
     fn commit(mut self) -> Result<(), Self::Error> {
-        self.finish(true)?;
+        self.finish(Finish::Commit)?;
         self.guard.committed();
 
         Ok(())
     }
 
     fn rollback(mut self) -> Result<(), Self::Error> {
-        self.finish(false)?;
+        self.finish(Finish::Rollback)?;
         self.guard.rolled_back();
 
         Ok(())
@@ -269,3 +270,6 @@ where
             .within(|| Tx::open(&*self.conn, self.depth + 1, options))
     }
 }
+
+#[cfg(test)]
+mod tests;

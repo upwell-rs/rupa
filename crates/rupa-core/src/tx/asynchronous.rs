@@ -4,7 +4,7 @@
 use std::future::Future;
 use std::ops::Deref;
 
-use super::{TxConn, TxOptions, TxSlot, finish_statement, open_statement};
+use super::{Finish, TxConn, TxOptions, TxSlot, finish_statement, open_statement};
 use crate::asynchronous::Executor;
 use crate::connection::DynPortal;
 use crate::dialect::Dialect;
@@ -204,15 +204,15 @@ where
         &self.conn
     }
 
-    async fn finish(mut self, commit: bool) -> Result<(), AsyncErr<C>> {
-        let statement = finish_statement(commit, self.depth);
+    async fn finish(mut self, finish: Finish) -> Result<(), AsyncErr<C>> {
+        let statement = finish_statement(finish, self.depth);
 
         self.guard.awaited(control(&*self.conn, statement)).await?;
         self.done = true;
 
-        match commit {
-            true => self.guard.committed(),
-            false => self.guard.rolled_back(),
+        match finish {
+            Finish::Commit => self.guard.committed(),
+            Finish::Rollback => self.guard.rolled_back(),
         }
 
         Ok(())
@@ -329,11 +329,11 @@ where
     C: Deref<Target: TxConnection> + Send + Sync,
 {
     fn commit(self) -> impl Future<Output = Result<(), Self::Error>> + Send {
-        self.finish(true)
+        self.finish(Finish::Commit)
     }
 
     fn rollback(self) -> impl Future<Output = Result<(), Self::Error>> + Send {
-        self.finish(false)
+        self.finish(Finish::Rollback)
     }
 }
 
@@ -354,3 +354,6 @@ where
             .awaited(Tx::open(&*self.conn, self.depth + 1, options))
     }
 }
+
+#[cfg(test)]
+mod tests;
