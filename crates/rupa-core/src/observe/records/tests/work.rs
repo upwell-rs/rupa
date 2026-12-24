@@ -3,55 +3,33 @@
 
 use std::future;
 use std::pin::pin;
-use std::sync::Arc;
 
 use log::Level;
 
 use super::capture::{Logged, logged_during};
-use super::{ELAPSED, logged};
+use super::{ELAPSED, assert_hidden, ends, logged};
 use crate::dialect::DialectId;
 use crate::exec::ExecError;
-use crate::ir::TableRef;
 use crate::observe::event::End;
 use crate::observe::records::Records;
 use crate::observe::signals::emit;
-use crate::observe::test_support::{Refused, info, poll};
-use crate::observe::{
-    Fetches, MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, MigrationVersion,
-    Report, SchemaChange, Slow, SqlText, Work,
+use crate::observe::test_support::{
+    Refused, fail_later_fetches, info, migration, poll, run, schema_change,
 };
-use crate::schema::SchemaOp;
+use crate::observe::{
+    MigrationCommand, MigrationDirection, MigrationVersion, Report, Slow, SqlText, Work,
+};
 
 const DIALECT: DialectId = DialectId::Postgres;
-/// What the errors, scripts and schema changes of these tests hold, which no
-/// record may.
-const SECRETS: [&str; 5] = [
-    "ada@example.org",
-    "already exists",
-    "made_at_run_time",
-    "SELECT",
-    "db.query.text",
-];
 
-fn run(stream: Option<&str>) -> Work<'_> {
-    Work::MigrationRun(MigrationRun::new(DIALECT, stream, MigrationCommand::Revert))
+fn revert(stream: Option<&str>) -> Work<'_> {
+    run(DIALECT, stream, MigrationCommand::Revert)
 }
 
-fn migration() -> Work<'static> {
+fn undo() -> Work<'static> {
     let version = MigrationVersion::new(12, 4);
 
-    Work::Migration(MigrationInfo::new(
-        DIALECT,
-        "app",
-        version,
-        MigrationDirection::Undo,
-    ))
-}
-
-fn schema_change() -> Work<'static> {
-    let op = SchemaOp::DropTable(TableRef::new("made_at_run_time"));
-
-    Work::SchemaChange(SchemaChange::of(DIALECT, &op))
+    migration(DIALECT, version, MigrationDirection::Undo)
 }
 
 /// The level, target and text of each record.
@@ -73,28 +51,28 @@ fn each_kind_of_work_is_one_record_with_its_fields() {
             Level::Warn,
         ),
         (
-            run(Some("app")),
+            revert(Some("app")),
             "rupa::migration",
             "migration run revert of app on postgresql",
             r#"db.system.name="postgresql" stream="app" command="revert""#,
             Level::Warn,
         ),
         (
-            run(None),
+            revert(None),
             "rupa::migration",
             "migration run revert on postgresql",
             r#"db.system.name="postgresql" command="revert""#,
             Level::Warn,
         ),
         (
-            migration(),
+            undo(),
             "rupa::migration",
             "undo of migration 0012 of app on postgresql",
             r#"db.system.name="postgresql" stream="app" version=0012 direction="undo""#,
             Level::Warn,
         ),
         (
-            schema_change(),
+            schema_change(DIALECT),
             "rupa::migration",
             "drop_table on postgresql",
             r#"db.system.name="postgresql" kind="drop_table""#,
@@ -135,18 +113,7 @@ fn each_kind_of_work_is_one_record_with_its_fields() {
 
 #[test]
 fn a_failed_later_fetch_is_one_warning() {
-    let text = Arc::from("SELECT $1");
-
-    let records = logged_during(|| {
-        for sql in [SqlText::Fixed(&text), SqlText::Runtime] {
-            let mut fetches = Fetches::of(info(sql), &text);
-
-            fetches.failed(&Refused);
-            fetches.failed(&Refused);
-        }
-
-        drop(Fetches::of(info(SqlText::Fixed(&text)), &text));
-    });
+    let records = logged_during(fail_later_fetches);
 
     assert_eq!(
         seen(&records),
@@ -178,9 +145,9 @@ fn a_failed_later_fetch_is_one_warning() {
 fn work_is_logged_without_messages_migration_sql_or_names() {
     let records = logged_during(|| {
         let connected = Work::Connection(DIALECT).now(|| Err::<(), _>(Refused));
-        let migrated = run(Some("app")).now(|| {
-            migration().now(|| {
-                schema_change().now(|| Ok::<_, Refused>(()))?;
+        let migrated = revert(Some("app")).now(|| {
+            undo().now(|| {
+                schema_change(DIALECT).now(|| Ok::<_, Refused>(()))?;
                 Report::WithoutText.now(
                     info(SqlText::Fixed("SELECT $1")),
                     Slow::default(),
@@ -200,13 +167,8 @@ fn work_is_logged_without_messages_migration_sql_or_names() {
 
         assert!(connected.is_err() && migrated.is_err());
     });
-    let ends: Vec<_> = records
-        .iter()
-        .map(|record| (record.level, record.target.as_str()))
-        .collect();
-
     assert_eq!(
-        ends,
+        ends(&records),
         [
             (Level::Warn, "rupa::connection"),
             (Level::Debug, "rupa::migration"),
@@ -218,9 +180,5 @@ fn work_is_logged_without_messages_migration_sql_or_names() {
         ]
     );
 
-    for record in &records {
-        for secret in SECRETS {
-            assert!(!record.text.contains(secret), "{secret} in {}", record.text);
-        }
-    }
+    assert_hidden(&records);
 }
