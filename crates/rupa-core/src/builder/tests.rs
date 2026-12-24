@@ -9,7 +9,7 @@ use crate::capability::{CanInsert, Insertable, Keyed, Updatable, insert_row, upd
 use crate::dialect::DialectId;
 use crate::entity::{Entity, FromRow, Relation};
 use crate::error::{ResultError, WriteError};
-use crate::exec::graph::tests::{Conn, Held, Order, Orders, lines, order};
+use crate::exec::graph::tests::{Conn, Held, Order, Orders, Tokens, lines, order};
 use crate::exec::{ExecError, Execute, InsertOf, UpdateOf, Write, now};
 use crate::key::{KeyError, KeyWriter};
 use crate::prepared::RowRefs;
@@ -105,6 +105,40 @@ impl Insertable<Orders> for Gift {
     }
 }
 
+impl CanInsert for Tokens {}
+
+impl FromRow for Tokens {
+    fn from_row(_row: &dyn Row) -> Result<Self, ResultError> {
+        Ok(Self)
+    }
+}
+
+impl Entity for Tokens {
+    type Id = String;
+    type IdRef<'a> = &'a String;
+
+    fn id(&self) -> &String {
+        const NONE: &String = &String::new();
+
+        NONE
+    }
+
+    fn to_values(&self) -> Vec<Value> {
+        Vec::new()
+    }
+}
+
+/// The insert shape of a token, whose id a default of the database makes.
+struct NewToken;
+
+impl Insertable<Tokens> for NewToken {
+    const INSERT_COLUMNS: &'static [&'static str] = &["name"];
+
+    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
+        [ValueRef::Text("a")].into_iter()
+    }
+}
+
 /// An order is written with its lines, so it is no shape.
 impl InsertValue<Orders> for Order {
     type Insert = Write<i64, InsertOf<Orders, Self>>;
@@ -132,10 +166,6 @@ fn conn(dialect: DialectId) -> Conn {
     Conn::new(dialect)
 }
 
-fn sqlite() -> Conn {
-    conn(DialectId::Sqlite)
-}
-
 /// Executes `write` in both modes, which must send the same; the result, and
 /// what was sent.
 fn execute<R: Send, W>(dialect: DialectId, write: impl Fn() -> Write<R, W>) -> (R, Vec<String>) {
@@ -151,9 +181,14 @@ fn execute<R: Send, W>(dialect: DialectId, write: impl Fn() -> Write<R, W>) -> (
     (result, blocking.sent())
 }
 
-/// The error `write` fails with, which must have sent nothing.
+/// The error `write` fails with on SQLite, which must have sent nothing.
 fn refused<R, W>(write: Write<R, W>) -> ResultError {
-    let conn = sqlite();
+    refused_on(DialectId::Sqlite, write)
+}
+
+/// The error `write` fails with on `dialect`, which must have sent nothing.
+fn refused_on<R, W>(dialect: DialectId, write: Write<R, W>) -> ResultError {
+    let conn = conn(dialect);
     let Err(error) = write.execute(&conn) else {
         panic!("expected a refused write");
     };
@@ -286,6 +321,16 @@ fn mysql_gives_back_the_id_it_generates_for_a_zero() {
 
     assert_eq!(id, 7);
     assert_eq!(sent, ["BEGIN", "INSERT orders", "SELECT", "COMMIT"]);
+}
+
+#[test]
+fn mysql_refuses_the_id_of_a_generated_key_that_is_no_identity() {
+    let write = insert::<Tokens>().value(&NewToken).returning_id();
+
+    assert!(matches!(
+        refused_on(DialectId::MySql, write),
+        ResultError::Write(WriteError::KeyNotReturned { table }) if table == Tokens::TABLE
+    ));
 }
 
 #[test]

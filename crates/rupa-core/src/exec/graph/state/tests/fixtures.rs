@@ -38,7 +38,7 @@ impl Relation for Lines {
 }
 
 /// Tokens, whose key a default of the database makes.
-pub(super) struct Tokens;
+pub(crate) struct Tokens;
 
 impl Relation for Tokens {
     const TABLE: TableRef = TableRef::new("tokens");

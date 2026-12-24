@@ -7,21 +7,29 @@ mod database;
 use database::database;
 use rupa::prelude::*;
 use rupa::{ConstraintKind, ErrorKind, ExecError};
-use rupa_conformance::nested_fixture::{Consignment, ConsignmentItem, PackedConsignment};
-use rupa_driver_rusqlite::SqliteExecutor;
+use rupa_conformance::nested_fixture::{
+    Consignment, ConsignmentItem, NewConsignment, PackedConsignment,
+};
+use rupa_driver_rusqlite::{SqliteError, SqliteExecutor};
+use rupa_sql::RenderError;
 
 fn count<E: Entity>(exec: &SqliteExecutor) -> usize {
     select::<E>().all().execute(exec).expect("reads").len()
 }
 
-#[test]
-fn a_nested_insert_returns_its_row_with_generated_values() {
-    let exec = database();
-    let expected = Consignment {
+/// The consignment `a` as the first insert into an empty database stores it.
+fn first_consignment() -> Consignment {
+    Consignment {
         id: 1,
         label: "a".into(),
         revision: 7,
-    };
+    }
+}
+
+#[test]
+fn a_nested_insert_returns_its_row_with_generated_values() {
+    let exec = database();
+    let expected = first_consignment();
 
     let row = insert::<Consignment>()
         .value(&PackedConsignment::new("a", &["pen", "ink"]))
@@ -35,6 +43,52 @@ fn a_nested_insert_returns_its_row_with_generated_values() {
         Some(row)
     );
     assert_eq!(count::<ConsignmentItem>(&exec), 2);
+}
+
+#[test]
+fn an_insert_returns_its_one_row_as_an_option() {
+    let new = NewConsignment { label: "a".into() };
+
+    let flat = insert::<Consignment>()
+        .value(&new)
+        .returning::<Option<Consignment>>()
+        .execute(&database())
+        .expect("inserts");
+
+    let nested = insert::<Consignment>()
+        .value(&PackedConsignment::new("a", &["pen"]))
+        .returning::<Option<Consignment>>()
+        .execute(&database())
+        .expect("inserts");
+
+    assert_eq!(flat, Some(first_consignment()));
+    assert_eq!(nested, Some(first_consignment()));
+}
+
+/// A statement needs a row, while a write of no model is one that did nothing.
+#[test]
+fn an_insert_of_no_row_is_refused_as_a_statement_and_gives_none_as_a_write() {
+    let exec = database();
+    let no_shapes: [NewConsignment; 0] = [];
+    let no_models: [PackedConsignment; 0] = [];
+
+    let flat = insert::<Consignment>()
+        .values(&no_shapes)
+        .returning::<Option<Consignment>>()
+        .execute(&exec);
+
+    let nested = insert::<Consignment>()
+        .values(&no_models)
+        .returning::<Option<Consignment>>()
+        .execute(&exec)
+        .expect("writes nothing");
+
+    assert!(
+        matches!(flat, Err(SqliteError::Render(RenderError::EmptyInsert))),
+        "{flat:?}"
+    );
+    assert_eq!(nested, None);
+    assert_eq!(count::<Consignment>(&exec), 0);
 }
 
 #[test]

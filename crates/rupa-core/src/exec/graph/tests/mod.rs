@@ -23,6 +23,6 @@ use crate::sync;
 use crate::tx::{PendingRollback, TxOptions, TxSlot};
 use crate::value::{SqlType, Value};
 
-pub(crate) use super::state::tests::fixtures::{Order, Orders, lines, order};
+pub(crate) use super::state::tests::fixtures::{Order, Orders, Tokens, lines, order};
 use fake::Odd;
 pub(crate) use fake::{Conn, Held};
