@@ -44,6 +44,51 @@ struct ChildLine {
     sku: String,
 }
 
+/// The `type` column of a line under another name.
+#[derive(Model)]
+#[model(entity = Line, insert, update)]
+struct LineKind {
+    #[id]
+    id: Option<i64>,
+    order_id: i64,
+    sku: String,
+    #[from(r#type)]
+    kind: Option<String>,
+}
+
+/// The same column, through the table's path and as a type parameter.
+#[derive(Model)]
+#[model(entity = Line, insert, update)]
+struct AnyLineKind<K> {
+    #[id]
+    id: Option<i64>,
+    order_id: i64,
+    sku: String,
+    #[from(Line::r#type)]
+    kind: K,
+}
+
+/// A label of a line, which it refers to by two columns.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "labels", insert)]
+struct Label {
+    #[id(generated)]
+    id: i64,
+    line_id: i64,
+    r#type: String,
+    text: String,
+}
+
+/// A label that is only written under its line: the parent supplies both
+/// columns, which the model lacks.
+#[derive(Model)]
+#[model(entity = Label, insert(parent = (line_id, r#type)), update)]
+struct ChildLabel {
+    #[id]
+    id: Option<i64>,
+    text: String,
+}
+
 /// A line that is read, its key marked.
 #[derive(Model)]
 #[model(entity = Line)]
@@ -140,10 +185,10 @@ fn text(value: &str) -> Value {
 #[test]
 fn an_insert_writes_every_column_but_generated_ones() {
     let line = line();
+    let columns = <LineEdit as Insertable<Line>>::INSERT_COLUMNS;
 
     let values = Insertable::<Line>::insert_values(&line);
 
-    let columns = <LineEdit as Insertable<Line>>::INSERT_COLUMNS;
     assert_eq!(columns, ["order_id", "stock_unit", "type"]);
     assert_eq!(values.size_hint(), (3, Some(3)));
     assert_eq!(
@@ -155,11 +200,11 @@ fn an_insert_writes_every_column_but_generated_ones() {
 #[test]
 fn an_update_sets_every_column_but_the_key_and_generated_ones() {
     let line = line();
+    let columns = <LineEdit as Updatable<Line>>::SET_COLUMNS;
 
     let values = Updatable::<Line>::update_values(&line);
-
-    let columns = <LineEdit as Updatable<Line>>::SET_COLUMNS;
     let key = shape_key::<Line, _>(&line).expect("a key");
+
     assert_eq!(columns, ["order_id", "stock_unit", "type"]);
     assert_eq!(
         values
@@ -183,6 +228,7 @@ fn text_is_lent_from_the_model() {
     let Some(ValueRef::Text(sku)) = sku else {
         panic!("borrowed text");
     };
+
     assert_eq!(sku.as_ptr(), line.sku.as_ptr());
 }
 
@@ -252,6 +298,44 @@ fn a_model_written_under_a_parent_is_no_insert_shape() {
 }
 
 #[test]
+fn a_parent_supplies_several_columns() {
+    let columns = <ChildLabel as Updatable<Label>>::SET_COLUMNS;
+
+    assert_eq!(columns, ["text"]);
+    const { assert!(!Inserts::<ChildLabel, Label>::ANSWER) };
+}
+
+#[test]
+fn a_column_with_a_raw_name_is_written_under_another() {
+    let named = LineKind {
+        id: Some(5),
+        order_id: 3,
+        sku: "bolt".into(),
+        kind: Some("steel".into()),
+    };
+    let any = AnyLineKind {
+        id: named.id,
+        order_id: named.order_id,
+        sku: named.sku.clone(),
+        kind: named.kind.clone(),
+    };
+    let expected = [Value::I64(3), text("bolt"), text("steel")];
+    let columns = [
+        <LineKind as Insertable<Line>>::INSERT_COLUMNS,
+        <LineKind as Updatable<Line>>::SET_COLUMNS,
+        <AnyLineKind<Option<String>> as Insertable<Line>>::INSERT_COLUMNS,
+        <AnyLineKind<Option<String>> as Updatable<Line>>::SET_COLUMNS,
+    ];
+
+    let named = Insertable::<Line>::insert_values(&named).map(ValueRef::into_value);
+    let any = Insertable::<Line>::insert_values(&any).map(ValueRef::into_value);
+
+    assert_eq!(columns, [["order_id", "stock_unit", "type"]; 4]);
+    assert_eq!(named.collect::<Vec<_>>(), expected);
+    assert_eq!(any.collect::<Vec<_>>(), expected);
+}
+
+#[test]
 fn columns_of_joined_tables_are_only_read() {
     let line = JoinedLine {
         id: None,
@@ -261,11 +345,11 @@ fn columns_of_joined_tables_are_only_read() {
         _twin_order: Some(4),
         _land: "Sweden".into(),
     };
+    let inserted = <JoinedLine<String> as Insertable<Line>>::INSERT_COLUMNS;
+    let set = <JoinedLine<String> as Updatable<Line>>::SET_COLUMNS;
 
     let values = Insertable::<Line>::insert_values(&line).map(ValueRef::into_value);
 
-    let inserted = <JoinedLine<String> as Insertable<Line>>::INSERT_COLUMNS;
-    let set = <JoinedLine<String> as Updatable<Line>>::SET_COLUMNS;
     assert_eq!(inserted, ["order_id", "stock_unit"]);
     assert_eq!(set, ["order_id", "stock_unit"]);
     assert_eq!(values.collect::<Vec<_>>(), [Value::I64(3), text("bolt")]);

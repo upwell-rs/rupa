@@ -1,7 +1,21 @@
 error[E0609]: no field `nope` on type `LineFields`
- --> tests/ui/model_write_parent_unknown.rs:9:40
-  |
-9 | #[model(entity = Line, insert(parent = nope))]
-  |                                        ^^^^ unknown field
-  |
-  = note: available fields are: `id`, `order_id`, `sku`
+  --> tests/ui/model_write_parent_unknown.rs:11:40
+   |
+11 | #[model(entity = Line, insert(parent = nope))]
+   |                                        ^^^^ unknown field
+   |
+   = note: available fields are: `id`, `order_id`, `sku`
+
+error[E0609]: no field `missing` on type `LineFields`
+  --> tests/ui/model_write_parent_unknown.rs:16:51
+   |
+16 | #[model(entity = Line, insert(parent = (order_id, missing)))]
+   |                                                   ^^^^^^^ unknown field
+   |
+   = note: available fields are: `id`, `order_id`, `sku`
+
+error[E0080]: evaluation panicked: this Insertable struct is missing field `sku` of `Line`, which is neither nullable nor generated; add the field, or mark it `#[column(generated)]` on `Line` if the database supplies it
+  --> tests/ui/model_write_parent_unknown.rs:21:24
+   |
+21 | #[model(entity = Line, insert(parent = (id, order_id)))]
+   |                        ^^^^^^ evaluation of `_` failed here

@@ -27,6 +27,7 @@ const SCHEMA: &str = "
     INSERT INTO customers VALUES (1, 'Ada');
 ";
 
+/// The customer an order may refer to.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "customers")]
 struct Customer {
@@ -96,6 +97,7 @@ struct EntryEdit<K, V> {
     hits: Option<i64>,
 }
 
+/// Orders written through a model as the shape.
 #[repository]
 trait Orders {
     #[query(insert, entity = Order)]
@@ -111,6 +113,28 @@ fn database() -> SqliteExecutor {
     exec.connection().execute_batch(SCHEMA).expect("schema");
 
     exec
+}
+
+/// A database that holds the entry `main`, `a`.
+fn database_with_entry() -> SqliteExecutor {
+    let exec = database();
+
+    insert::<Entry>()
+        .value(&entry("old", Some(1)))
+        .affected()
+        .execute(&exec)
+        .expect("inserts");
+
+    exec
+}
+
+/// Inserts `orders`.
+fn store(exec: &SqliteExecutor, orders: &[OrderEdit]) {
+    insert::<Order>()
+        .values(orders)
+        .affected()
+        .execute(exec)
+        .expect("inserts");
 }
 
 fn order(reference: &str) -> OrderEdit {
@@ -223,11 +247,6 @@ fn an_upsert_takes_a_model() {
 fn an_update_writes_every_column_of_its_row_but_generated_ones() {
     let exec = database();
     let rows = [order("A-1"), order("A-2")];
-    insert::<Order>()
-        .values(&rows)
-        .affected()
-        .execute(&exec)
-        .expect("inserts");
     let edited = OrderEdit {
         key: Some(2),
         remark: None,
@@ -235,6 +254,8 @@ fn an_update_writes_every_column_of_its_row_but_generated_ones() {
         buyer: None,
         ..order("A-2b")
     };
+
+    store(&exec, &rows);
 
     let updated = update::<Order>()
         .one(&edited)
@@ -249,12 +270,9 @@ fn an_update_writes_every_column_of_its_row_but_generated_ones() {
 #[test]
 fn an_update_without_a_key_is_refused() {
     let exec = database();
-    let new = order("A-1");
-    insert::<Order>()
-        .value(&new)
-        .affected()
-        .execute(&exec)
-        .expect("inserts");
+    let rows = [order("A-1")];
+
+    store(&exec, &rows);
 
     let refused = update::<Order>()
         .one(&order("A-2"))
@@ -266,21 +284,22 @@ fn an_update_without_a_key_is_refused() {
         refused.result_error(),
         Some(ResultError::Key(KeyError::Missing))
     ));
-    assert_eq!(orders(&exec), [stored(&new, 1)]);
+    assert_eq!(orders(&exec), [stored(&rows[0], 1)]);
 }
 
 #[test]
 fn apply_sets_the_columns_of_the_rows_a_filter_matches() {
-    let exec = database();
-    insert::<Entry>()
-        .value(&entry("old", Some(1)))
-        .affected()
-        .execute(&exec)
-        .expect("inserts");
+    let exec = database_with_entry();
     let edit = EntryEdit {
         stack: "ignored".into(),
         key: "ignored".into(),
         ..entry("new", None)
+    };
+    let expected = Entry {
+        stack: "main".into(),
+        key: "a".into(),
+        value: "new".into(),
+        hits: None,
     };
 
     let updated = update::<Entry>()
@@ -290,24 +309,13 @@ fn apply_sets_the_columns_of_the_rows_a_filter_matches() {
         .execute(&exec)
         .expect("updates");
 
-    let expected = Entry {
-        stack: "main".into(),
-        key: "a".into(),
-        value: "new".into(),
-        hits: None,
-    };
     assert_eq!(updated, 1);
     assert_eq!(main_entry(&exec), Some(expected));
 }
 
 #[test]
 fn a_generic_model_with_a_composite_key_is_inserted_and_updated() {
-    let exec = database();
-    insert::<Entry>()
-        .value(&entry("old", Some(1)))
-        .affected()
-        .execute(&exec)
-        .expect("inserts");
+    let exec = database_with_entry();
     let edit = EntryEdit {
         stack: "main".into(),
         key: Some(String::from("a")),
