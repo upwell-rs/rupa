@@ -146,6 +146,30 @@ pub enum SchemaError {
         /// The dialect.
         dialect: DialectId,
     },
+    /// [`ColumnDefault::Now`](rupa_core::schema::ColumnDefault::Now) on a
+    /// column that holds no date or time.
+    #[error(
+        "column `{column}` of type {ty:?} cannot default to now: only `Date`, `Time`, `Timestamp` and `TimestampTz` can"
+    )]
+    NowDefault {
+        /// The column.
+        column: &'static str,
+        /// The type.
+        ty: ColumnType,
+    },
+    /// A current time keyword as a default, such as `CURRENT_TIMESTAMP`, that
+    /// is stored in another form than bound values of the column's type.
+    #[error(
+        "the default `{sql}` of column `{column}` stores text on {dialect:?} that is not in the form bound values of the column have: in a new migration use `ColumnDefault::Now` (`default = now`), in one that is already applied `ColumnDefault::Verbatim` (`default = verbatim(\"..\")`), which keeps its checksum"
+    )]
+    RawNowDefault {
+        /// The column.
+        column: &'static str,
+        /// The default.
+        sql: &'static str,
+        /// The dialect.
+        dialect: DialectId,
+    },
     /// A table or column comment with no safe literal form on this dialect:
     /// text with a NUL or, on MySQL, a backslash.
     #[error(

@@ -30,6 +30,7 @@ mod expr;
 mod fold;
 mod index;
 pub(crate) mod literal;
+mod now;
 mod render;
 mod table;
 mod type_steps;

@@ -163,6 +163,14 @@ mod members {
 mod nontransactional {
     include!("cases/nontransactional.rs");
 }
+/// Columns that default to the current date and time.
+mod now_default {
+    include!("cases/now_default.rs");
+}
+/// The raw current time as a default.
+mod raw_now {
+    include!("cases/raw_now.rs");
+}
 mod ordering {
     include!("cases/ordering.rs");
 }

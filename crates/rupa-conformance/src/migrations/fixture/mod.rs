@@ -21,8 +21,10 @@ mod keys;
 mod kinds;
 mod lowering;
 mod members;
+mod now_default;
 mod parts;
 mod portable_enums;
+mod raw_now;
 /// A schema to read with `read_schema`.
 pub mod read;
 mod scenarios;
@@ -79,6 +81,7 @@ pub use members::{
     Member, NewMember, create_members_with_unique_cast_display,
     create_members_with_unique_lower_nick,
 };
+pub use now_default::{Stamp, Visit, create_stamps, create_visits, date_visits};
 pub use parts::{
     CONTROL, FINAL, PLAIN_CONTROL, POSTGRES_JOURNAL, PlanOrSql, PlanOrSqlError, SQLITE_JOURNAL,
     add_and_use_a_state, create_states, three_parts, two_parts_changed, undo_three_parts,
@@ -90,6 +93,7 @@ pub use portable_enums::{
     drop_drafts_and_job_state, drop_jobs_and_drafts, drop_work, keep_busy, move_jobs, move_moods,
     rename_busy, rename_job_state, rename_late, restore_busy,
 };
+pub use raw_now::{Reading, create_readings_raw, create_readings_verbatim, repair_readings};
 pub use scenarios::{Scenario, scenarios};
 pub use schema::{
     Author, Meta, Post, add_pinned, create_tables, create_tables_with_explicit_method,

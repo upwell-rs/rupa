@@ -2,7 +2,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
-use rupa_schema_syntax::{Column, ColumnType, Written};
+use rupa_schema_syntax::{Column, ColumnDefault, ColumnType, Written};
 use syn::spanned::Spanned as _;
 
 use super::names::{Paths, unknown};
@@ -28,7 +28,17 @@ pub fn def(column: &Column, paths: &Paths) -> syn::Result<TokenStream> {
     let default = column
         .default
         .as_ref()
-        .map(|sql| quote!(.default(#schema::ColumnDefault::Sql(#sql))));
+        .map(|default| match default {
+            ColumnDefault::Sql(sql) => Ok(quote!(.default(#schema::ColumnDefault::Sql(#sql)))),
+            ColumnDefault::Now(now) => {
+                Ok(quote_spanned!(now.span()=> .default(#schema::ColumnDefault::Now)))
+            }
+            ColumnDefault::Verbatim(sql) => {
+                Ok(quote!(.default(#schema::ColumnDefault::Verbatim(#sql))))
+            }
+            _ => Err(unknown("column default")),
+        })
+        .transpose()?;
     let comment = column
         .comment
         .as_ref()

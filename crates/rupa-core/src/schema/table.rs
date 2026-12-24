@@ -71,8 +71,23 @@ impl From<SqlType> for ColumnType {
 pub enum ColumnDefault {
     /// A literal value (booleans, numbers, text and enum labels).
     Value(Value),
-    /// A static SQL expression, written verbatim (`CURRENT_TIMESTAMP`).
+    /// A static SQL expression, written verbatim (`lower('A')`).
     Sql(&'static str),
+    /// The date and time of the insert in UTC, whatever the session's time
+    /// zone is, stored as the drivers bind a value of the column's type, so
+    /// both compare. Only a [`Date`](ColumnType::Date), a
+    /// [`Time`](ColumnType::Time), a [`Timestamp`](ColumnType::Timestamp) and
+    /// a [`TimestampTz`](ColumnType::TimestampTz) column can have it.
+    ///
+    /// SQLite can't add a column with it to an existing table.
+    Now,
+    /// As [`Sql`](Self::Sql), but never refused. SQLite refuses a raw
+    /// `CURRENT_TIMESTAMP`, `CURRENT_TIME` or `CURRENT_DATE` as the default
+    /// of a date, a time or a date and time, because the text they store is
+    /// not in the form bound values have; only `CURRENT_DATE` on a date is.
+    /// This keeps one in a migration that is already applied: the SQL and the
+    /// checksum are the same.
+    Verbatim(&'static str),
 }
 
 /// One column of a table. Deliberately exhaustive: a new field must break

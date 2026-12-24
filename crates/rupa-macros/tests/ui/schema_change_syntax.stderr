@@ -16,7 +16,7 @@ error: no column type is known by the name `Label`; expected `bool`, `i16`, `i32
 7 | rupa::schema_change! { UnknownInOption; up { alter_table "t" { add a: Option<Label>; } } }
   |                                                                              ^^^^^
 
-error: unknown `column` option; expected `name = ".."`, `json`, `default = ".."`, `references = "table"."column"` or `on_delete = ..`
+error: unknown `column` option; expected `name = ".."`, `json`, `default = ".."`, `default = now`, `references = "table"."column"` or `on_delete = ..`
  --> tests/ui/schema_change_syntax.rs:9:73
   |
 9 | rupa::schema_change! { WrongAttribute; up { create_table "t" { #[column(scalar)] id: i64 } } }

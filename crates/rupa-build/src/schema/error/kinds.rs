@@ -85,6 +85,8 @@ pub enum UnknownPart {
     OnDelete,
     /// A change of a type.
     TypeChange,
+    /// A column's default.
+    ColumnDefault,
 }
 
 impl std::fmt::Display for UnknownPart {
@@ -98,6 +100,7 @@ impl std::fmt::Display for UnknownPart {
             Self::AttributePlace => "place for an attribute",
             Self::OnDelete => "`on_delete` action",
             Self::TypeChange => "change of a type",
+            Self::ColumnDefault => "column default",
         })
     }
 }

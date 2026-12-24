@@ -61,7 +61,7 @@ impl Encoder<'_> {
 
         match default {
             None => self.str("no-default"),
-            Some(ColumnDefault::Sql(sql)) => {
+            Some(ColumnDefault::Sql(sql) | ColumnDefault::Verbatim(sql)) => {
                 self.str("sql-default");
                 self.str(sql);
             }
@@ -69,6 +69,7 @@ impl Encoder<'_> {
                 self.str("value-default");
                 self.value(value);
             }
+            Some(ColumnDefault::Now) => self.str("now-default"),
         }
 
         self.flag(*unique);

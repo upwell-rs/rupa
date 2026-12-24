@@ -28,6 +28,7 @@ mod key_parts;
 mod key_texts;
 mod kinds;
 mod literals;
+mod now;
 mod predicates;
 mod scalar_calls;
 mod tables;

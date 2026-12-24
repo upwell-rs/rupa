@@ -19,7 +19,7 @@ use rupa_core::DialectId;
 use rupa_core::schema::{ColumnDef, ColumnDefault, ColumnSpec, ColumnType, TypeSupport};
 
 use super::custom::CurrentTypes;
-use super::{SchemaError, custom, literal};
+use super::{SchemaError, custom, literal, now};
 
 /// The most digits of a decimal SQLite stores exactly, as an `i64`.
 const SQLITE_DECIMAL_DIGITS: u8 = 18;
@@ -254,7 +254,8 @@ pub(super) fn mysql_unbounded(ty: ColumnType) -> bool {
 /// The `DEFAULT` clause value of `column`.
 ///
 /// Expressions are parenthesized, the form every dialect accepts for any
-/// type. Values are written as checked [`literal`]s.
+/// type. Values are written as checked [`literal`]s, and the current time as
+/// [`now`] has it. SQLite refuses the raw one.
 pub(super) fn default(
     column: &ColumnDef,
     default: &ColumnDefault,
@@ -266,7 +267,22 @@ pub(super) fn default(
     };
     let mut out = String::new();
     let value = match default {
-        ColumnDefault::Sql(sql) => return Ok(format!("({sql})")),
+        ColumnDefault::Sql(sql) if dialect == DialectId::Sqlite && now::is_raw(column.ty, sql) => {
+            return Err(SchemaError::RawNowDefault {
+                column: column.name,
+                sql,
+                dialect,
+            });
+        }
+        ColumnDefault::Sql(sql) | ColumnDefault::Verbatim(sql) => return Ok(format!("({sql})")),
+        ColumnDefault::Now => {
+            return now::default(column.ty, dialect).map(str::to_owned).ok_or(
+                SchemaError::NowDefault {
+                    column: column.name,
+                    ty: column.ty,
+                },
+            );
+        }
         ColumnDefault::Value(value) => value,
     };
 

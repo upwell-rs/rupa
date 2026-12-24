@@ -102,9 +102,9 @@ fn defaults_are_checked_literals_or_parenthesized_expressions() {
         ColumnType::Text,
         ColumnDefault::Value(Value::Text("it's".into())),
     ));
-    let [timestamp, ..] = ok(&column(
-        ColumnType::TimestampTz,
-        ColumnDefault::Sql("CURRENT_TIMESTAMP"),
+    let [expression, ..] = ok(&column(
+        ColumnType::Date,
+        ColumnDefault::Sql("CURRENT_DATE"),
     ));
 
     assert!(
@@ -120,8 +120,8 @@ fn defaults_are_checked_literals_or_parenthesized_expressions() {
         "{sqlite}"
     );
     assert!(
-        timestamp.ends_with("DEFAULT (CURRENT_TIMESTAMP)"),
-        "{timestamp}"
+        expression.ends_with("DEFAULT (CURRENT_DATE)"),
+        "{expression}"
     );
     assert!(
         render_schema(

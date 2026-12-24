@@ -136,6 +136,19 @@ impl ColumnType {
     }
 }
 
+impl ColumnType {
+    /// Whether its values are dates or times, as its name says.
+    pub(crate) const fn is_date_or_time(&self) -> bool {
+        matches!(
+            self.written,
+            Written::Rust {
+                known: Known::Date | Known::Time | Known::Timestamp | Known::TimestampTz,
+                ..
+            }
+        )
+    }
+}
+
 /// A type of the database: `type ".."` or `set ".."`, or an `Option` of
 /// either, which no Rust type is written like.
 struct Database(ColumnType);

@@ -3,7 +3,7 @@
 use rupa_migrate::__core::SqlType;
 use rupa_migrate::__core::custom::{CompositeField, CustomType};
 use rupa_migrate::schema::{ColumnDef, ColumnDefault, ColumnType};
-use rupa_schema_syntax::{Column, CreateType, Created, Known, Written};
+use rupa_schema_syntax::{self as syntax, Column, CreateType, Created, Known, Written};
 use syn::Ident;
 
 use super::names::{Unknown, list, text, type_name};
@@ -64,8 +64,13 @@ impl<'a> Types<'a> {
             def = def.identity();
         }
 
-        if let Some(sql) = &column.default {
-            def = def.default(ColumnDefault::Sql(text(sql)));
+        if let Some(default) = &column.default {
+            def = def.default(match default {
+                syntax::ColumnDefault::Sql(sql) => ColumnDefault::Sql(text(sql)),
+                syntax::ColumnDefault::Now(_) => ColumnDefault::Now,
+                syntax::ColumnDefault::Verbatim(sql) => ColumnDefault::Verbatim(text(sql)),
+                _ => return Err(Unknown(UnknownPart::ColumnDefault)),
+            });
         }
 
         if let Some(comment) = &column.comment {
