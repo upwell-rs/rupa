@@ -1,4 +1,10 @@
 DROP TABLE IF EXISTS conformance.labels;
+DROP TABLE IF EXISTS conformance.cart_codes;
+DROP TABLE IF EXISTS conformance.cart_options;
+DROP TABLE IF EXISTS conformance.cart_slots;
+DROP TABLE IF EXISTS conformance.cart_marks;
+DROP TABLE IF EXISTS conformance.cart_lines;
+DROP TABLE IF EXISTS conformance.carts;
 DROP TABLE IF EXISTS conformance.items;
 DROP TABLE IF EXISTS conformance.notes;
 DROP TABLE IF EXISTS conformance.reviews;
@@ -85,4 +91,39 @@ CREATE TABLE conformance.labels (
     item_id INTEGER NOT NULL REFERENCES items (id),
     name    TEXT NOT NULL,
     CONSTRAINT labels_name_not_empty CHECK (name <> '')
+);
+CREATE TABLE conformance.carts (
+    id      INTEGER PRIMARY KEY,
+    note    TEXT NOT NULL
+);
+CREATE TABLE conformance.cart_lines (
+    id      INTEGER PRIMARY KEY,
+    cart_id INTEGER NOT NULL,
+    sku     TEXT NOT NULL,
+    qty     INTEGER NOT NULL,
+    item_id INTEGER,
+    CONSTRAINT cart_lines_sku UNIQUE (cart_id, sku)
+);
+CREATE TABLE conformance.cart_marks (
+    id      INTEGER PRIMARY KEY,
+    line_id INTEGER NOT NULL,
+    label   TEXT NOT NULL
+);
+CREATE TABLE conformance.cart_slots (
+    cart_id INTEGER NOT NULL,
+    slot    INTEGER NOT NULL,
+    name    TEXT NOT NULL,
+    PRIMARY KEY (cart_id, slot)
+);
+CREATE TABLE conformance.cart_options (
+    cart_id INTEGER NOT NULL,
+    kind    TEXT NOT NULL,
+    code    TEXT NOT NULL,
+    amount  INTEGER NOT NULL,
+    PRIMARY KEY (cart_id, kind, code)
+);
+CREATE TABLE conformance.cart_codes (
+    code    TEXT PRIMARY KEY,
+    cart_id INTEGER NOT NULL,
+    amount  INTEGER NOT NULL
 );

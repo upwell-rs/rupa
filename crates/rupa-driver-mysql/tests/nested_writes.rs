@@ -1,13 +1,15 @@
-//! The id of a row inserted with a zero in its `AUTO_INCREMENT` key, on a
-//! real MySQL 8 (Docker): MySQL generates one for it, or stores the zero
-//! where the `sql_mode` says so. The conformance suite covers other writes.
+//! Models with nested rows written with plain sync calls on a real MySQL 8
+//! (Docker): the rows of `#[loaded]` fields, and the id of a row inserted with
+//! a zero in its `AUTO_INCREMENT` key. MySQL generates one for it, or stores
+//! the zero where the `sql_mode` says so. The conformance suite covers other
+//! writes, as async code.
 
 mod common;
 
 use common::Server;
 use rupa::prelude::*;
-use rupa_conformance::MYSQL_DDL;
 use rupa_conformance::nested_fixture::{Consignment, ConsignmentItem, PackedConsignment};
+use rupa_conformance::{MYSQL_DDL, loaded_writes_sync};
 use rupa_driver_mysql::MySqlExecutor;
 
 /// Insert input for a consignment with its id.
@@ -116,6 +118,16 @@ fn a_stored_zero_key_is_never_taken_for_an_earlier_row(exec: &MySqlExecutor) {
 
     assert_eq!((nested.id, nested.label.as_str()), (0, "nested"));
     assert_eq!(item_parents(exec), [0]);
+}
+
+#[test]
+fn a_model_writes_its_lists() {
+    let server = Server::start();
+    let exec = server.connect();
+
+    exec.script(MYSQL_DDL).expect("reset schema");
+
+    loaded_writes_sync(&exec);
 }
 
 #[test]

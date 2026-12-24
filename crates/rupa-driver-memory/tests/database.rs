@@ -2,7 +2,10 @@
 //! registry like any other driver.
 
 use rupa::{DbConfig, Driver, Registry};
-use rupa_conformance::{Document, Item, Label, Note, Order, Review, StatusNote};
+use rupa_conformance::{
+    Cart, CartCode, CartLine, CartMark, CartOption, CartSlot, Document, Item, Label, Note, Order,
+    Review, StatusNote,
+};
 use rupa_driver_memory::MemoryDriver;
 
 fn registry() -> Registry {
@@ -14,6 +17,12 @@ fn registry() -> Registry {
             .register::<Label>()
             .register::<Order>()
             .register::<StatusNote>()
+            .register::<Cart>()
+            .register::<CartLine>()
+            .register::<CartMark>()
+            .register::<CartSlot>()
+            .register::<CartOption>()
+            .register::<CartCode>()
             .foreign_keys::<Label>();
     }))
 }
