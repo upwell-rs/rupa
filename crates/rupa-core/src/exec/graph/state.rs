@@ -6,7 +6,7 @@ use crate::error::{ResultError, WriteError};
 use crate::exec::Outcome;
 use crate::ir::Statement;
 use crate::key::{KeyError, KeyRefs, KeyWriter, key_refs_with};
-use crate::model::{InsertModel, UpdateModel};
+use crate::model::{NestedInsert, NestedUpdate};
 use crate::query::Expect;
 use crate::value::{Value, ValueRef};
 
@@ -27,32 +27,66 @@ pub(super) mod tests;
 #[derive(Debug, Default)]
 #[must_use = "a graph writes nothing until it is run"]
 pub struct Graph {
-    ops: Vec<Op>,
+    pub(super) ops: Vec<Op>,
     at: usize,
     running: Option<Running>,
-    yields: Vec<Input>,
+    pub(super) roots: Vec<NodeId>,
+    pub(super) yields: Vec<Input>,
     failed: Option<ResultError>,
 }
 
 impl Graph {
     /// Inserts `model`, and yields the id of its own row. A model that can't
     /// be written makes a graph that fails before anything is sent.
-    pub fn inserting<E: Relation, M: InsertModel<E> + ?Sized>(model: &M) -> Self {
-        Self::build(|graph| {
-            let node = model.insert_into(graph, &[])?;
+    pub fn inserting<E: Relation, M: NestedInsert<E> + ?Sized>(model: &M) -> Self {
+        let mut graph = Self::inserting_all::<E, M>([model]);
 
-            graph.yields = E::ID_COLUMNS
-                .iter()
-                .map(|column| graph.column(node, column))
-                .collect();
+        graph.yield_keys::<E>();
+
+        graph
+    }
+
+    /// Inserts every one of `models`, whose own rows are the roots of the
+    /// graph, and yields nothing yet. Without a model it runs nothing. A
+    /// model that can't be written makes a graph that fails before anything
+    /// is sent.
+    pub(super) fn inserting_all<'m, E: Relation, M: NestedInsert<E> + ?Sized + 'm>(
+        models: impl IntoIterator<Item = &'m M>,
+    ) -> Self {
+        Self::build(|graph| {
+            for model in models {
+                let node = model.insert_into(graph, &[])?;
+
+                graph.roots.push(node);
+            }
 
             Ok(())
         })
     }
 
+    /// Inserts one row of `E` with `values`, one per column, and yields its
+    /// id.
+    pub(crate) fn inserting_row<E: Relation>(
+        values: impl IntoIterator<Item = (&'static str, Value)>,
+    ) -> Self {
+        let mut graph = Self::default();
+        let node = graph.push(Row::insert_owned::<E>(values));
+
+        graph.roots.push(node);
+        graph.yield_keys::<E>();
+
+        graph
+    }
+
+    /// Makes the graph fail with `error` before anything is sent, unless it
+    /// already failed.
+    pub(super) fn refuse(&mut self, error: ResultError) {
+        self.failed.get_or_insert(error);
+    }
+
     /// Updates `model`, and yields nothing. A model that can't be written
     /// makes a graph that fails before anything is sent.
-    pub fn updating<E: Relation, M: UpdateModel<E> + ?Sized>(model: &M) -> Self {
+    pub fn updating<E: Relation, M: NestedUpdate<E> + ?Sized>(model: &M) -> Self {
         Self::build(|graph| model.update_in(graph, &[]).map(drop))
     }
 
@@ -168,10 +202,11 @@ impl Graph {
         })
     }
 
-    /// Whether the whole graph is one statement on `dialect`, which is atomic
-    /// without a transaction. Ask before the graph runs.
+    /// Whether the whole graph is at most one statement on `dialect`, which
+    /// is atomic without a transaction. Ask before the graph runs.
     pub fn is_one_statement(&self, dialect: DialectId) -> bool {
         match self.ops.as_slice() {
+            [] => true,
             [Op::Row(row)] => row.is_one_statement(read_back(dialect)),
             _ => false,
         }
@@ -281,9 +316,10 @@ impl Graph {
         self.failed.insert(error).clone()
     }
 
-    /// What the finished graph yields: the id column values of an inserted
-    /// model ([`IdValues::from_key`](crate::entity::IdValues::from_key) reads them), nothing for an
-    /// updated one.
+    /// What the finished graph yields: the id column values of
+    /// [`inserting`](Self::inserting)
+    /// ([`IdValues::from_key`](crate::entity::IdValues::from_key) reads
+    /// them), nothing for an update.
     ///
     /// # Errors
     ///

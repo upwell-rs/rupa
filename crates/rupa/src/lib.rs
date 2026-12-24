@@ -237,12 +237,12 @@ pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{
     BytesTooLong, CanDelete, CanGet, CanInsert, CanUpdateColumns, CastTarget, Column, Composite,
     Connection, Cursor, CursorError, CursorPage, DynRepository, Dynamic, Entity, EnumValue,
-    Execute, Expr, ExprOps, FieldMismatch, Filter, FromRow, IdArg, InsertModel, Insertable,
-    JoinFilter, Json, JsonKind, KeyError, KeyReference, Keyed, LoadError, Model, ModelAggregate,
-    ModelColumn, ModelSelect, NoKey, Order, Page, Paged, PagedError, Query, Reference, Relation,
-    Scalar, SqlType, Text, TooLong, UniqueKey, UnknownLabel, Updatable, UpdateModel, Upserted,
-    Value, VarBinary, VarChar, Write, bind, delete, excluded, get, insert, json, raw, select,
-    update,
+    Execute, Expr, ExprOps, FieldMismatch, Filter, FromRow, IdArg, InsertOf, InsertValue,
+    Insertable, JoinFilter, Json, JsonKind, KeyError, KeyReference, Keyed, LoadError, Model,
+    ModelAggregate, ModelColumn, ModelSelect, NoKey, Order, Page, Paged, PagedError, Query,
+    Reference, Relation, Scalar, SqlType, Text, TooLong, UniqueKey, UnknownLabel, Updatable,
+    UpdateOf, UpdateValue, Upserted, Value, VarBinary, VarChar, Write, bind, delete, excluded, get,
+    insert, json, raw, select, update,
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};

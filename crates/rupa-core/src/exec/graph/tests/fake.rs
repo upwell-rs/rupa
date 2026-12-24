@@ -179,14 +179,14 @@ impl sync::Portal for Conn {
 /// An async connection over a [`Conn`]: it sends a statement on its first
 /// poll, and leaves the one named `holds` unanswered until released.
 #[derive(Debug)]
-pub(super) struct Held {
-    pub(super) conn: Conn,
+pub(crate) struct Held {
+    pub(crate) conn: Conn,
     holds: Option<&'static str>,
     released: AtomicBool,
 }
 
 impl Held {
-    pub(super) fn new(conn: Conn, holds: Option<&'static str>) -> Self {
+    pub(crate) fn new(conn: Conn, holds: Option<&'static str>) -> Self {
         Self {
             conn,
             holds,

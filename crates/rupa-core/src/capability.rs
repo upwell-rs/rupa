@@ -37,6 +37,10 @@
 //! writes. An update shape's [`Keyed`] / [`NoKey`] key, checked by
 //! [`RowKey`], says whether it targets one row or a filter.
 //!
+//! A shape is one row. A model that writes nested rows as well is none, since
+//! one statement would leave them out; the builder methods take both, as
+//! [`InsertValue`](crate::InsertValue) and [`UpdateValue`](crate::UpdateValue).
+//!
 //! A shape names its columns once, as a constant, and lends its values as
 //! [`ValueRef`]s borrowed from it, and a keyed update shape writes its key
 //! through a [`KeyWriter`] the same way. A statement built per call copies
@@ -142,7 +146,8 @@ pub trait CanDelete: Relation {}
 /// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an insert shape for `{E}`",
-    note = "derive `Insertable` on an input struct with `#[insertable(entity = {E})]`, or add `insert` to `{E}`'s `#[entity(..)]` to insert whole rows"
+    note = "derive `Insertable` on an input struct with `#[insertable(entity = {E})]`, or add `insert` to `{E}`'s `#[entity(..)]` to insert whole rows",
+    note = "for a `Model`, add `insert` to its options: `#[model(entity = {E}, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model"
 )]
 pub trait Insertable<E: Relation> {
     /// The columns the shape writes, in the order of
@@ -224,7 +229,8 @@ impl<I: IdValues> RowKey for Keyed<I> {}
 /// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an update shape for `{E}`",
-    note = "derive `Updatable` on a patch struct with `#[updatable(entity = {E})]`, or add `update` to `{E}`'s `#[entity(..)]` to write whole rows back by id"
+    note = "derive `Updatable` on a patch struct with `#[updatable(entity = {E})]`, or add `update` to `{E}`'s `#[entity(..)]` to write whole rows back by id",
+    note = "for a `Model`, add `update` to its options and mark its key: `#[model(entity = {E}, update)]` and `#[id]`"
 )]
 pub trait Updatable<E: Relation> {
     /// Every column the shape can set, in the order of

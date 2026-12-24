@@ -58,5 +58,4 @@ pub use traits::Model;
 #[doc(hidden)]
 pub use traits::{Aliased, Handles, Part};
 #[doc(hidden)]
-pub use write::NestedInsert;
-pub use write::{InsertModel, UpdateModel};
+pub use write::{NestedInsert, NestedUpdate};

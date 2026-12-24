@@ -29,6 +29,7 @@
 
 #[cfg(feature = "async")]
 mod asynchronous;
+mod finish;
 mod keys;
 mod op;
 mod row;
@@ -38,7 +39,8 @@ mod sync;
 #[cfg(all(test, feature = "sync", feature = "async"))]
 pub(crate) mod tests;
 mod write;
+mod yields;
 
 pub use keys::{Input, Link, NodeId, StoredColumn};
 pub use state::Graph;
-pub use write::Write;
+pub use write::{InsertOf, UpdateOf, Write};

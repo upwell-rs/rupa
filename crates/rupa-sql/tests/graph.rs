@@ -5,7 +5,7 @@
 use rupa_core::column::{ColumnMeta, Generated, ScalarCodec, column_meta};
 use rupa_core::exec::graph::{Graph, Link, NodeId};
 use rupa_core::ir::TableRef;
-use rupa_core::model::{InsertModel, NestedInsert};
+use rupa_core::model::NestedInsert;
 use rupa_core::row::ValueRows;
 use rupa_core::{
     Dialect, MySql, Outcome, Postgres, Relation, ResultError, Sqlite, Value, ValueRef,
@@ -34,8 +34,6 @@ impl NestedInsert<Orders> for NewOrder {
         Ok(graph.insert::<Orders>([("note", ValueRef::Text("gift"))], links))
     }
 }
-
-impl InsertModel<Orders> for NewOrder {}
 
 /// The SQL inserting a [`NewOrder`] runs on `dialect`, answered with
 /// `outcomes`.

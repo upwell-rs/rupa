@@ -25,6 +25,8 @@ mod joins;
 pub mod locks;
 #[cfg(feature = "migrations")]
 pub mod migrations;
+mod nested_cases;
+pub mod nested_fixture;
 mod planted;
 mod row_runners;
 pub mod rows;
@@ -62,6 +64,7 @@ pub use locks::{
     cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
     dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,
 };
+pub use nested_fixture::{Consignment, ConsignmentItem};
 pub use row_runners::{
     run_pool_rows, run_pool_rows_sync, run_rows, run_rows_sync, run_run_time_text,
     run_run_time_text_sync, run_single_rows,
@@ -270,19 +273,21 @@ where
     Box::pin(case(exec))
 }
 
-/// Runs the transaction cases. Needs a transactional executor.
+/// Runs the transaction cases, and those of writes with nested rows. Needs a
+/// transactional executor.
 pub async fn run_transactions<H: Harness>(h: &mut H)
 where
     H::Exec: Transactional,
 {
     macro_rules! cases {
-        ($($case:ident),* $(,)?) => {$(
+        ($module:ident: $($case:ident),* $(,)?) => {$(
             h.reset().await;
             eprintln!("conformance {}", stringify!($case));
-            Box::pin(tx_cases::$case(h.exec())).await;
+            Box::pin($module::$case(h.exec())).await;
         )*};
     }
     cases!(
+        tx_cases:
         tx_commit_persists,
         tx_rollback_discards,
         tx_drop_rolls_back,
@@ -298,6 +303,15 @@ where
         tx_sequential_after_drop,
         tx_one_top_level_per_connection,
         tx_paged_counts_on_the_transaction,
+    );
+    cases!(
+        nested_cases:
+        nested_a_flat_insert_returns_its_id,
+        nested_an_insert_returns_its_id_and_writes_every_row,
+        nested_an_insert_returns_its_row_with_generated_values,
+        nested_inserts_return_their_ids_rows_or_count,
+        nested_an_insert_of_several_rows_for_one_keeps_nothing,
+        nested_an_update_writes_every_row,
     );
 }
 

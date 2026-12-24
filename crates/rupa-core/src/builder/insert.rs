@@ -4,40 +4,47 @@ use std::marker::PhantomData;
 
 use crate::capability::{CanInsert, Insertable};
 use crate::entity::{Entity, IdValues, Relation};
+use crate::error::WriteError;
 use crate::exec::Write;
 use crate::exec::graph::Graph;
 use crate::ir::{ColumnRef, ExprNode, Insert, Statement};
-use crate::model::InsertModel;
 use crate::query::{AffectedResult, Expect, Query, RowsResult};
+use crate::value::Value;
 
 use super::slots;
+use super::value::InsertValue;
 
 /// Starts an insert into `E`. Requires the table's `insert` capability
-/// ([`CanInsert`]). Rows are added with values implementing
-/// [`Insertable<E>`]: an input struct with the columns to set, or the entity
-/// itself for whole rows. A `#[derive(Model)]` model with `insert` is also
-/// written by [`model`](InsertBuilder::model), with every nested row that
-/// opted in.
+/// ([`CanInsert`]). Rows are added with [`InsertValue<E>`] values: an
+/// [`Insertable<E>`] shape, which is an input struct with the columns to set
+/// or the entity itself for whole rows, or a model with nested rows.
 pub fn insert<E: Relation + CanInsert>() -> InsertBuilder<E> {
     InsertBuilder { _e: PhantomData }
 }
 
 #[derive(Debug, Clone, Copy)]
 /// An insert into `E` without rows yet; add them with
-/// [`value`](Self::value) or [`values`](Self::values), or write a model
-/// with its nested rows with [`model`](Self::model).
+/// [`value`](Self::value) or [`values`](Self::values).
 #[must_use = "an insert does nothing until it is built into a query and executed"]
 pub struct InsertBuilder<E> {
     _e: PhantomData<fn() -> E>,
 }
 
 impl<E: Relation> InsertBuilder<E> {
-    /// Inserts `value`.
-    pub fn value<V: Insertable<E>>(self, value: &V) -> InsertRows<E, V> {
-        InsertRows::new().value(value)
+    /// Inserts `value`, with the rows nested in it if it is a model that
+    /// writes some.
+    ///
+    /// An [`Insertable<E>`] shape gives [`InsertRows`]: one statement, which
+    /// takes more rows and can handle a conflict. A model with nested rows
+    /// gives a [`Write`] of all its rows or none, which gives back the id of
+    /// the model's own row unless one of its finishers asks for something
+    /// else. Both have the finishers `returning_id`, `returning_one`,
+    /// `returning_all`, `returning` and `affected`.
+    pub fn value<V: InsertValue<E>>(self, value: &V) -> V::Insert {
+        V::insert(value)
     }
 
-    /// [`value`](Self::value) built once: a row of slots `0..`, one per
+    /// [`value`](Self::value) of a shape built once: a row of slots `0..`, one per
     /// column of `V`, which a call binds to the value's
     /// ([`insert_row`](crate::capability::insert_row)). Not public API.
     #[doc(hidden)]
@@ -51,38 +58,18 @@ impl<E: Relation> InsertBuilder<E> {
         rows
     }
 
-    /// Inserts every value, as one multi-row statement.
-    pub fn values<'a, V: Insertable<E> + 'a>(
+    /// Inserts every value, with the rows nested in them.
+    ///
+    /// [`Insertable<E>`] shapes give [`InsertRows`]: one multi-row statement,
+    /// refused when there is no value. Models with nested rows give a
+    /// [`Write`] in one transaction, which gives back the ids of their own
+    /// rows in the order of `values` unless a finisher asks for something
+    /// else. Without a model it sends nothing.
+    pub fn values<'a, V: InsertValue<E> + 'a>(
         self,
         values: impl IntoIterator<Item = &'a V>,
-    ) -> InsertRows<E, V> {
-        InsertRows::new().values(values)
-    }
-
-    /// Inserts `model` with every nested row that opted in, all or nothing,
-    /// and gives back the id of the model's own row. A generated id is the
-    /// one the database made; an id the application supplied comes back as
-    /// it was given.
-    ///
-    /// Use it for a model whose nested rows are to be written too.
-    /// [`value`](Self::value) inserts one row as one statement, which can
-    /// still return rows or handle a conflict.
-    ///
-    /// The result is a [`Write`], run with
-    /// [`execute`](crate::exec::Execute::execute). Several statements run in
-    /// one transaction. A model that can't be written fails there, before
-    /// anything is sent.
-    ///
-    /// An insert of one statement has no transaction: its row is already
-    /// stored when the key it gets back turns out to be `NULL` or not
-    /// readable as `E::Id`, so you get an error and the row stays. That takes
-    /// an entity that does not match its table.
-    pub fn model<M>(self, model: &M) -> Write<E::Id>
-    where
-        E: Entity,
-        M: InsertModel<E> + ?Sized,
-    {
-        Write::new(Graph::inserting::<E, _>(model), E::Id::from_key)
+    ) -> V::InsertAll {
+        V::insert_all(values)
     }
 }
 
@@ -95,7 +82,7 @@ pub struct InsertRows<E, V> {
 }
 
 impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             insert: Insert {
                 table: E::TABLE,
@@ -161,6 +148,38 @@ impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
 }
 
 impl<E: Entity, V: Insertable<E>> InsertRows<E, V> {
+    /// Returns the id of the one inserted row, on every dialect: the one the
+    /// database generated, or the one the value supplied.
+    ///
+    /// The result is a [`Write`], run on anything that opens transactions.
+    /// It is the insert alone where the dialect has `RETURNING` or the id is
+    /// supplied. MySQL reads a generated id back with a `SELECT` after it,
+    /// both in one transaction, and can do so for an identity key only: any
+    /// other is refused with [`WriteError::KeyNotReturned`] before anything
+    /// is sent.
+    ///
+    /// An insert of no row, or of several, is refused with
+    /// [`WriteError::NotOneRow`] before anything is sent. For the ids of
+    /// several rows, insert each on its own, or use
+    /// [`returning_all`](Self::returning_all) where the dialect has it.
+    pub fn returning_id(self) -> Write<E::Id> {
+        let Insert { columns, rows, .. } = self.insert;
+        let graph = match <[Vec<ExprNode>; 1]>::try_from(rows) {
+            Ok([row]) => {
+                Graph::inserting_row::<E>(columns.into_iter().zip(row.into_iter().map(bound)))
+            }
+            Err(rows) => Graph::failing(
+                WriteError::NotOneRow {
+                    table: E::TABLE,
+                    rows: rows.len(),
+                }
+                .into(),
+            ),
+        };
+
+        Write::new(graph, E::Id::from_key)
+    }
+
     /// Returns the one inserted row (see [`returning`](Self::returning)).
     pub fn returning_one(self) -> Query<E> {
         self.returning()
@@ -169,5 +188,15 @@ impl<E: Entity, V: Insertable<E>> InsertRows<E, V> {
     /// Returns every inserted row (see [`returning`](Self::returning)).
     pub fn returning_all(self) -> Query<Vec<E>> {
         self.returning()
+    }
+}
+
+/// The value of `node` in a row of [`InsertRows`]. Only
+/// [`value_slots`](InsertBuilder::value_slots) makes a row of something else,
+/// for a statement built once, which has no value to insert yet.
+fn bound(node: ExprNode) -> Value {
+    match node {
+        ExprNode::Value(value) => value,
+        node => panic!("expected a value to insert, not {node:?}"),
     }
 }

@@ -88,6 +88,9 @@ pub mod __macro_support {
     pub use crate::aggregate::{avg, count, count_all, count_distinct, max, min, sum};
     #[cfg(feature = "async")]
     pub use crate::builder::upsert_entity;
+    pub use crate::builder::{
+        InsertValue, UpdateBuilder, UpdateValue, insert_all_nested, insert_nested, update_nested,
+    };
     pub use crate::builder::{delete, get, get_slots, insert, raw, select, update};
     pub use crate::capability::{
         CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, Updatable,
@@ -150,7 +153,7 @@ pub mod __macro_support {
         aggregate_field, from_source, join_on, link, link_via, one_child, onto, onto_via,
         presence_check, present,
     };
-    pub use crate::model::{InsertModel, NestedInsert, UpdateModel};
+    pub use crate::model::{NestedInsert, NestedUpdate};
     pub use crate::prepared::RowRefs;
     pub use crate::prepared::{Bind, Placeholder, StaticQuery, StaticStatement};
     pub use crate::query::Query;
@@ -185,7 +188,9 @@ pub use aggregate::{
     min, sum,
 };
 pub use binary::{BytesTooLong, VarBinary};
-pub use builder::{ExcludedJson, delete, excluded, get, insert, raw, select, update};
+pub use builder::{
+    ExcludedJson, InsertValue, UpdateValue, delete, excluded, get, insert, raw, select, update,
+};
 pub use capability::{
     CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, RowKey, Updatable,
 };
@@ -217,7 +222,10 @@ pub use error::{
 };
 #[cfg(feature = "async")]
 pub use exec::Awaited;
-pub use exec::{Buffered, Engine, ExecError, Execute, Outcome, Pending, Step, Streamed, Write};
+pub use exec::{
+    Buffered, Engine, ExecError, Execute, InsertOf, Outcome, Pending, Step, Streamed, UpdateOf,
+    Write,
+};
 #[cfg(feature = "sync")]
 pub use exec::{Immediate, now};
 pub use expr::collection::{ArrayColumn, Collection, CollectionOps};
@@ -232,9 +240,7 @@ pub use join::{
     Source, Sources, Src, source_col,
 };
 pub use key::{IdArg, KeyError, KeyWriter};
-pub use model::{
-    InsertModel, LoadError, Model, ModelAggregate, ModelColumn, ModelSelect, UpdateModel,
-};
+pub use model::{LoadError, Model, ModelAggregate, ModelColumn, ModelSelect};
 pub use order::Order;
 pub use page::{Page, Paged, PagedError};
 pub use pool::{PoolStatus, Pooled};

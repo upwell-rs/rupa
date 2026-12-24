@@ -92,9 +92,7 @@ impl NestedInsert<Orders> for Order {
     }
 }
 
-impl InsertModel<Orders> for Order {}
-
-impl UpdateModel<Orders> for Order {
+impl NestedUpdate<Orders> for Order {
     fn update_in(&self, graph: &mut Graph, links: &[Link]) -> Result<NodeId, ResultError> {
         graph.update::<Orders>(
             |key| {
@@ -106,6 +104,13 @@ impl UpdateModel<Orders> for Order {
             links,
         )
     }
+}
+
+/// `count` lines of an order, numbered from zero.
+pub(crate) fn lines(count: i32) -> Vec<Line> {
+    (0..count)
+        .map(|number| Line { number, sku: "pen" })
+        .collect()
 }
 
 pub(crate) fn order(id: Option<i64>, lines: Vec<Line>) -> Order {

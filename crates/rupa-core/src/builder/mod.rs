@@ -11,6 +11,7 @@ mod select;
 mod tests;
 mod update;
 mod upsert;
+mod value;
 
 use crate::column::ColumnMeta;
 use crate::entity::{Entity, Relation};
@@ -31,6 +32,9 @@ pub use update::{UpdateBuilder, update};
 pub use upsert::{Assignment, ColumnSet, IntoAssignments, OnConflictBuilder, Upsert};
 #[doc(hidden)]
 pub use upsert::{UpsertEntity, upsert_entity};
+pub use value::{InsertValue, UpdateValue};
+#[doc(hidden)]
+pub use value::{insert_all_nested, insert_nested, update_nested};
 
 /// ANDs `cond` onto `filter`. An empty [filter](crate::filter)'s `TRUE`
 /// adds nothing.

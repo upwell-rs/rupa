@@ -1,6 +1,6 @@
 //! Models with `insert` and `update` writing their own table on SQLite in
 //! memory, through every builder and repository method that takes a write
-//! shape. `model_writes_graph` covers `.model(..)`.
+//! shape. `nested_writes` covers models with nested rows.
 
 mod models;
 
@@ -48,6 +48,26 @@ fn an_insert_leaves_generated_columns_to_the_database() {
 
     assert_eq!((row.id, row.revision), (1, 7));
     assert_eq!(orders(&exec), [stored(&new, 1)]);
+}
+
+#[test]
+fn an_insert_gives_back_a_generated_or_a_supplied_id() {
+    let exec = database();
+
+    let generated = insert::<Order>()
+        .value(&order("A-1"))
+        .returning_id()
+        .execute(&exec)
+        .expect("inserts");
+    let supplied = insert::<Entry>()
+        .value(&entry("new", None))
+        .returning_id()
+        .execute(&exec)
+        .expect("inserts");
+
+    assert_eq!(generated, 1);
+    assert_eq!(supplied, ("main".to_owned(), "a".to_owned()));
+    assert_eq!(main_entry(&exec).expect("stored").value, "new");
 }
 
 #[test]
