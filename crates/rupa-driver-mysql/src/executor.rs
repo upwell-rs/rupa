@@ -1,14 +1,17 @@
 //! The executor on one `mysql::Conn`, and its transactions.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
+use rupa_core::observe::{self, Slow, SqlText, StatementInfo};
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, DynPortal, MySql};
+use rupa_sql::CachedSql;
 
 use crate::MySqlError;
 use crate::statement::{once, read, script};
@@ -27,6 +30,16 @@ pub fn found_rows(opts: impl Into<mysql::Opts>) -> mysql::OptsBuilder {
     mysql::OptsBuilder::from_opts(opts).additional_capabilities(flags)
 }
 
+/// Whether a statement sent for the executor is reported to the
+/// application.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Report {
+    /// The application's own statement.
+    Observed,
+    /// Housekeeping and migrations, which are not reported.
+    Silent,
+}
+
 /// Executes queries on a `mysql::Conn`, one statement at a time.
 ///
 /// It streams results too (`query.execute(&tx)` on a streamed query, see [`MySqlCursor`](crate::MySqlCursor)).
@@ -37,6 +50,7 @@ pub struct MySqlExecutor {
     locks: LockState,
     slot: TxSlot,
     pub(crate) gate: Gate,
+    pub(crate) slow: Slow,
     #[cfg(feature = "migrations")]
     pub(crate) migration: rupa_migrate::protocol::mysql::State,
 }
@@ -51,6 +65,7 @@ impl MySqlExecutor {
             locks: LockState::new(DialectId::MySql),
             slot: TxSlot::default(),
             gate: Gate::new(),
+            slow: Slow::default(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::mysql::State::default(),
         }
@@ -59,6 +74,17 @@ impl MySqlExecutor {
     /// Connects with `opts` plus the settings RUPA relies on.
     pub fn connect(opts: impl Into<mysql::Opts>) -> Result<Self, MySqlError> {
         Ok(Self::new(mysql::Conn::new(found_rows(opts))?))
+    }
+
+    /// Reports statements that run for `threshold` or longer as slow. For a
+    /// connection opened without a pool: a pool sets its
+    /// [`PoolConfig::slow_statement`](rupa_core::config::PoolConfig::slow_statement)
+    /// on the connections it opens. It has effect only with a feature that
+    /// reports statements (`tracing`).
+    pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
+        self.slow = Slow::from(Some(threshold));
+
+        self
     }
 
     /// The underlying connection. Statements sent through it directly bypass
@@ -96,6 +122,30 @@ impl MySqlExecutor {
         &self.gate
     }
 
+    /// From when on a statement counts as slow. Not part of the stable
+    /// API: for tests that check where the threshold reaches.
+    #[doc(hidden)]
+    pub fn slow_statement(&self) -> Slow {
+        self.slow
+    }
+
+    /// Runs `run`, which prepares and sends `statement` as `rendered`, and
+    /// reports it.
+    pub(crate) fn observed<T>(
+        &self,
+        statement: &Statement,
+        rendered: &CachedSql,
+        run: impl FnOnce() -> Result<T, MySqlError>,
+    ) -> Result<T, MySqlError> {
+        let info = StatementInfo::new(
+            DialectId::MySql,
+            statement,
+            SqlText::from(rendered.reported()),
+        );
+
+        observe::now(info, self.slow, run)
+    }
+
     /// The connection, for one statement; `Err(TxError::Busy)` while a
     /// streamed result is open.
     ///
@@ -123,8 +173,10 @@ impl MySqlExecutor {
     /// releases, on the locked `conn`. Fails on a poisoned connection.
     pub(crate) fn clean_on(&self, conn: &mut mysql::Conn) -> Result<(), MySqlError> {
         self.rollback_owed(conn)?;
-        self.locks
-            .flush(|release| self.run_on(conn, release, Expect::Exists).map(drop))
+        self.locks.flush(|release| {
+            self.run_on(conn, release, Expect::Exists, Report::Silent)
+                .map(drop)
+        })
     }
 
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.
@@ -157,12 +209,13 @@ impl MySqlExecutor {
         &self,
         statement: &Statement,
         expect: Expect,
+        report: Report,
     ) -> Result<Outcome, MySqlError> {
         let mut conn = self.lock()?;
 
         self.clean_on(&mut conn)?;
         let sending = self.locks.before(statement);
-        let result = self.run_on(&mut conn, statement, expect);
+        let result = self.run_on(&mut conn, statement, expect, report);
 
         sending.after(result)
     }
@@ -173,17 +226,24 @@ impl MySqlExecutor {
         conn: &mut mysql::Conn,
         statement: &Statement,
         expect: Expect,
+        report: Report,
     ) -> Result<Outcome, MySqlError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let params = params(&rendered.params)?;
+        let send = || {
+            if rendered.keep.is_cached() {
+                return read(conn, &*rendered.sql, params, expect);
+            }
 
-        if rendered.keep.is_cached() {
-            return read(conn, &*rendered.sql, params, expect);
+            once(conn, &rendered.sql, |conn, prepared| {
+                read(conn, prepared, params, expect)
+            })
+        };
+
+        match report {
+            Report::Observed => self.observed(statement, &rendered, send),
+            Report::Silent => send(),
         }
-
-        once(conn, &rendered.sql, |conn, prepared| {
-            read(conn, prepared, params, expect)
-        })
     }
 }
 
@@ -221,7 +281,7 @@ impl Executor for MySqlExecutor {
         #[cfg(feature = "migrations")]
         self.migration.outside_run()?;
 
-        self.dispatch(statement, expect)
+        self.dispatch(statement, expect, Report::Observed)
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Immediate>> {
@@ -244,7 +304,8 @@ impl TxConnection for MySqlExecutor {
         script(&mut conn, &sql)?;
         self.locks.after_control(&statement);
         self.locks.flush_after_control(|release| {
-            self.run_on(&mut conn, release, Expect::Exists).map(drop)
+            self.run_on(&mut conn, release, Expect::Exists, Report::Silent)
+                .map(drop)
         });
 
         Ok(())

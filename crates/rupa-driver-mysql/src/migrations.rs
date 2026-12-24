@@ -14,6 +14,7 @@ use rupa_migrate::protocol::SqlState;
 use rupa_migrate::protocol::mysql::State;
 use rupa_migrate::protocol::sync::Io;
 
+use crate::executor::Report;
 use crate::value::{from_mysql, params};
 use crate::{MySqlError, MySqlExecutor};
 
@@ -118,6 +119,6 @@ impl MySqlExecutor {
 
         self.migration.user_statement(&rendered.sql)?;
 
-        self.dispatch(statement, expect)
+        self.dispatch(statement, expect, Report::Silent)
     }
 }

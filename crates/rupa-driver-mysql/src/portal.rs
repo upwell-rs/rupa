@@ -18,6 +18,7 @@ use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use self_cell::{MutBorrow, self_cell};
 
+use crate::executor::Report;
 use crate::statement::prepare_once;
 use crate::value::{from_mysql, params};
 use crate::{MySqlError, MySqlExecutor, MySqlTx};
@@ -156,7 +157,7 @@ impl RowCursor for MySqlCursor<'_> {
 
         Some(
             self.conn()
-                .and_then(|conn| exec.run_on(conn, statement, expect)),
+                .and_then(|conn| exec.run_on(conn, statement, expect, Report::Observed)),
         )
     }
 }
@@ -213,16 +214,18 @@ impl Portal for MySqlExecutor {
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let params = params(&rendered.params)?;
-        let rows = Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
-            let Held { conn, once } = held.borrow_mut();
+        let rows = self.observed(&statement, &rendered, || {
+            Ok(Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
+                let Held { conn, once } = held.borrow_mut();
 
-            if rendered.keep.is_cached() {
-                return conn.exec_iter(&*rendered.sql, params);
-            }
+                if rendered.keep.is_cached() {
+                    return conn.exec_iter(&*rendered.sql, params);
+                }
 
-            let prepared = once.insert(prepare_once(conn, &rendered.sql)?);
+                let prepared = once.insert(prepare_once(conn, &rendered.sql)?);
 
-            conn.exec_iter(&*prepared, params)
+                conn.exec_iter(&*prepared, params)
+            })?)
         })?;
 
         Ok(MySqlCursor {
