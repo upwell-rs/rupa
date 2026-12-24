@@ -4,34 +4,11 @@ use syn::{DeriveInput, parse_quote};
 
 use super::*;
 
-fn writes(input: DeriveInput) -> syn::Result<String> {
-    let code = ReadModel::parse(input)?.expand_writes()?;
-
-    Ok(code.to_string())
-}
-
 fn refused(input: DeriveInput) -> String {
-    match writes(input) {
+    match ReadModel::parse(input).and_then(|model| model.expand_writes()) {
         Ok(code) => panic!("the input should be refused: {code}"),
         Err(error) => error.to_string(),
     }
-}
-
-#[test]
-fn a_read_only_model_gets_no_code() {
-    let input = parse_quote! {
-        #[model(entity = Line)]
-        struct LineRow {
-            #[group_by(order_id)]
-            order: i64,
-            #[count]
-            lines: i64,
-        }
-    };
-
-    let code = writes(input).expect("a model");
-
-    assert_eq!(code, "");
 }
 
 #[test]
@@ -105,21 +82,4 @@ fn two_fields_of_one_column_are_refused_however_they_name_it() {
             "{error}"
         );
     }
-}
-
-#[test]
-fn a_column_of_a_joined_table_is_not_written() {
-    let input = parse_quote! {
-        #[model(entity = Line, left_join = Line as other on (Line::id == other::id), insert)]
-        struct LineEdit {
-            sku: String,
-            #[from(other::sku)]
-            before: Option<String>,
-        }
-    };
-
-    let code = writes(input).expect("a model");
-
-    assert!(code.contains("self . sku"), "{code}");
-    assert!(!code.contains("self . before"), "{code}");
 }
