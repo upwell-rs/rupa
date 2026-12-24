@@ -1,4 +1,5 @@
-//! The active signals, with no feature that listens: observations are free.
+//! The active signals, with no subscriber: results pass through. Without a
+//! feature that listens, observations are free too.
 
 use std::future;
 use std::pin::pin;
@@ -7,13 +8,12 @@ use std::time::Duration;
 
 use super::recorder::{Refused, info};
 use crate::dialect::DialectId;
-use crate::observe::clock::READS;
 use crate::observe::{Slow, SqlText, TransactionGuard, awaited, now};
 
 const SLOW: Option<Duration> = Some(Duration::ZERO);
 
 #[test]
-fn no_clock_is_read_and_results_pass_through() {
+fn results_pass_through() {
     let mut cx = Context::from_waker(Waker::noop());
     let info = info(SqlText::Fixed("SELECT 1"));
 
@@ -42,9 +42,12 @@ fn no_clock_is_read_and_results_pass_through() {
     assert!(matches!(ready, Poll::Ready(Ok(2))));
     assert_eq!(inside, 3);
     assert_eq!(inside_too, Poll::Ready(4));
-    assert_eq!(READS.get(), 0);
+
+    #[cfg(not(feature = "tracing"))]
+    assert_eq!(crate::observe::clock::READS.get(), 0);
 }
 
+#[cfg(not(feature = "tracing"))]
 #[test]
 fn an_observation_takes_no_space() {
     let run = future::ready(Ok::<_, Refused>(1_u64));

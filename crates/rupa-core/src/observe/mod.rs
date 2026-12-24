@@ -5,7 +5,7 @@
 //! `signals` is the only module that does, and everything that is said goes
 //! through its `emit`, once per event.
 //!
-//! With nothing to report to, an observation is zero-sized: it runs the call
+//! Without a feature that listens, an observation is zero-sized: it runs the call
 //! it wraps, reads no clock and allocates nothing.
 //!
 //! No bound value, SQL text made at run time or database error message gets
@@ -18,6 +18,8 @@ mod clock;
 mod event;
 mod running;
 mod signals;
+#[cfg(feature = "tracing")]
+mod spans;
 mod statement;
 #[cfg(all(test, feature = "sync", feature = "async"))]
 mod tests;

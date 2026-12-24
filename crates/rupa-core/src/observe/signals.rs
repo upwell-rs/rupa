@@ -1,5 +1,6 @@
 //! [`Signals`]: who listens to observations, and [`emit`], the one way out.
 
+#[cfg(not(feature = "tracing"))]
 use std::marker::PhantomData;
 
 use super::StatementInfo;
@@ -7,7 +8,11 @@ use super::event::{Event, Level};
 use crate::dialect::DialectId;
 
 /// The signals this build reports to.
+#[cfg(not(feature = "tracing"))]
 pub(super) type Active = Silent;
+/// The signals this build reports to.
+#[cfg(feature = "tracing")]
+pub(super) type Active = super::spans::Spans;
 
 /// Where observations go. An implementation is the only code that names a
 /// tracing or logging crate.
@@ -74,8 +79,10 @@ impl<T> Held<T> for Option<T> {
 }
 
 /// Keeps nothing and takes no space.
+#[cfg(not(feature = "tracing"))]
 pub(super) struct Nothing<T>(PhantomData<fn() -> T>);
 
+#[cfg(not(feature = "tracing"))]
 impl<T> Held<T> for Nothing<T> {
     fn get(&self) -> Option<&T> {
         None
@@ -91,8 +98,10 @@ impl<T> Held<T> for Nothing<T> {
 }
 
 /// Nothing listens: observations keep nothing and only run what they wrap.
+#[cfg(not(feature = "tracing"))]
 pub(super) struct Silent;
 
+#[cfg(not(feature = "tracing"))]
 impl Signals for Silent {
     type Held<T> = Nothing<T>;
     type Span = ();
