@@ -3,6 +3,8 @@
 
 #[cfg(feature = "async")]
 mod awaited;
+#[cfg(any(feature = "sync", feature = "async"))]
+mod described;
 mod fetches;
 mod info;
 #[cfg(feature = "sync")]
