@@ -68,6 +68,7 @@ impl<'a> Types<'a> {
             def = def.default(match default {
                 syntax::ColumnDefault::Sql(sql) => ColumnDefault::Sql(text(sql)),
                 syntax::ColumnDefault::Now(_) => ColumnDefault::Now,
+                syntax::ColumnDefault::Verbatim(sql) => ColumnDefault::Verbatim(text(sql)),
                 _ => return Err(Unknown(UnknownPart::ColumnDefault)),
             });
         }

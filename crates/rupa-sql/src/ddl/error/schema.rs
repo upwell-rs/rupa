@@ -157,6 +157,19 @@ pub enum SchemaError {
         /// The type.
         ty: ColumnType,
     },
+    /// The raw current time as a default, stored in a form that doesn't
+    /// compare with bound values.
+    #[error(
+        "the default `{sql}` of column `{column}` stores text on {dialect:?} that does not compare with bound values: in a new migration use `ColumnDefault::Now` (`default = now`), in one that is already applied `ColumnDefault::Verbatim` (`default = verbatim(\"..\")`), which keeps its checksum"
+    )]
+    RawNowDefault {
+        /// The column.
+        column: &'static str,
+        /// The default.
+        sql: &'static str,
+        /// The dialect.
+        dialect: DialectId,
+    },
     /// A table or column comment with no safe literal form on this dialect:
     /// text with a NUL or, on MySQL, a backslash.
     #[error(

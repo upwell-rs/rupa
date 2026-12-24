@@ -108,6 +108,9 @@ mod parts;
 mod planted;
 #[path = "cases/portable_enums.rs"]
 mod portable_enums;
+/// The raw current time as a default.
+#[path = "cases/raw_now.rs"]
+mod raw_now;
 /// Reading the schema of a live database, and what a read leaves out.
 #[path = "cases/read_schema.rs"]
 mod read_schema;

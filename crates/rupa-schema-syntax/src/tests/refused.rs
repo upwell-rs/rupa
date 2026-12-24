@@ -55,15 +55,15 @@ fn a_misuse_says_what_is_expected() {
         ),
         (
             r#"create_table "t" { #[column(default = CURRENT_TIMESTAMP)] a: NaiveDateTime }"#,
-            "expected `now`, or SQL in quotes",
+            "expected `now`, SQL in quotes",
         ),
         (
             r#"create_table "t" { #[column(default = 0)] a: i32 }"#,
-            "expected `now`, or SQL in quotes",
+            "expected `now`, SQL in quotes",
         ),
         (
             r#"create_table "t" { #[column(default = true)] a: bool }"#,
-            "expected `now`, or SQL in quotes",
+            "expected `now`, SQL in quotes",
         ),
         (
             r#"create_table "t" { #[column(default = now, default = "0")] a: NaiveDate }"#,
@@ -84,6 +84,26 @@ fn a_misuse_says_what_is_expected() {
         (
             r#"create_table "t" { #[column(json, default = now)] a: NaiveDate }"#,
             "can default to `now`",
+        ),
+        (
+            r#"create_table "t" { #[column(default = verbatim)] a: NaiveDateTime }"#,
+            "expected only SQL in quotes",
+        ),
+        (
+            r#"create_table "t" { #[column(default = verbatim())] a: NaiveDateTime }"#,
+            "expected only SQL in quotes",
+        ),
+        (
+            r#"create_table "t" { #[column(default = verbatim(now))] a: NaiveDateTime }"#,
+            "expected only SQL in quotes",
+        ),
+        (
+            r#"create_table "t" { #[column(default = verbatim("a", "b"))] a: NaiveDateTime }"#,
+            "expected only SQL in quotes",
+        ),
+        (
+            r#"create_table "t" { #[column(default = verbatim = "a")] a: NaiveDateTime }"#,
+            "expected only SQL in quotes",
         ),
         (
             r#"create_table "t" { #[column(on_delete = cascade)] a: i32 }"#,

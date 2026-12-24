@@ -3,7 +3,7 @@
 use syn::ext::IdentExt as _;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
-use syn::{Attribute, Ident, LitStr, Token};
+use syn::{Attribute, Ident, LitStr, Token, parenthesized, token};
 
 use crate::attribute::{ColumnOption, Key};
 use crate::copied::{self, Split};
@@ -34,6 +34,8 @@ pub enum ColumnDefault {
     Sql(LitStr),
     /// `now`: the time of the insert in UTC, at the word.
     Now(Ident),
+    /// `verbatim("..")`: SQL that no database refuses.
+    Verbatim(LitStr),
 }
 
 /// The column a foreign key references.
@@ -62,7 +64,11 @@ pub enum OnDelete {
 }
 
 /// The error for a default that is neither SQL nor the current time.
-const NO_DEFAULT: &str = "expected `now`, or SQL in quotes as `default = \"0\"`";
+const NO_DEFAULT: &str =
+    "expected `now`, SQL in quotes as `default = \"0\"`, or `verbatim(\"..\")`";
+
+/// The error for `verbatim` without just its SQL.
+const NO_VERBATIM: &str = "expected only SQL in quotes, as `verbatim(\"CURRENT_TIMESTAMP\")`";
 
 /// The options of `#[column(..)]`.
 #[derive(Default)]
@@ -209,10 +215,39 @@ impl Parse for ColumnDefault {
                 return Ok(Self::Now(word));
             }
 
+            if word == "verbatim" {
+                return Self::verbatim(&word, input);
+            }
+
             return Err(syn::Error::new(word.span(), NO_DEFAULT));
         }
 
         Err(input.error(NO_DEFAULT))
+    }
+}
+
+impl ColumnDefault {
+    /// Reads `("..")`, after the word `verbatim`.
+    fn verbatim(word: &Ident, input: ParseStream<'_>) -> syn::Result<Self> {
+        if !input.peek(token::Paren) {
+            return Err(syn::Error::new(word.span(), NO_VERBATIM));
+        }
+
+        let content;
+
+        parenthesized!(content in input);
+
+        if !content.peek(LitStr) {
+            return Err(content.error(NO_VERBATIM));
+        }
+
+        let sql = content.parse()?;
+
+        if !content.is_empty() {
+            return Err(content.error(NO_VERBATIM));
+        }
+
+        Ok(Self::Verbatim(sql))
     }
 }
 

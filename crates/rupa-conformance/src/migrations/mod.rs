@@ -188,6 +188,7 @@ macro_rules! all_cases {
                 case_a_default_of_now_compares_with_bound_values,
                 case_a_default_of_now_is_added_or_fails_typed_before_acquisition,
             ],
+            raw_now: [case_a_raw_current_time_is_refused_kept_or_repaired],
             read_schema: [
                 case_an_empty_database_has_an_empty_schema,
                 case_everything_a_database_declares_is_read,

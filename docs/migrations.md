@@ -414,6 +414,7 @@ dialect (see [Extending column types](#extending-column-types)). Nothing is appr
 
 - SQLite: adding a `NOT NULL` column without a default, or a `UNIQUE` column;
   adding a column that defaults to [now](#the-current-time-as-a-default);
+  the [raw current time](#the-raw-current-time-on-sqlite) as a default;
   an identity that is not the whole primary key; foreign keys into another
   attached database.
 - MySQL: primary keys, `UNIQUE` columns or indexes over unbounded `Text`,
@@ -450,7 +451,8 @@ PostgreSQL it is the time the transaction started.
 the session's time zone, and so does PostgreSQL in a `NaiveDateTime` column.
 SQLite writes `2026-12-24 10:33:45`, while rupa binds
 `2026-12-24T10:33:45.000000Z`. SQLite compares these as text, so a filter on
-the column misses rows, or finds wrong ones, without an error.
+the column misses rows, or finds wrong ones, without an error. That is why
+SQLite [refuses it](#the-raw-current-time-on-sqlite).
 
 Two servers limit how you add columns:
 
@@ -466,6 +468,60 @@ Two servers limit how you add columns:
   `ALTER TABLE notes MODIFY COLUMN created_at DATETIME(6) NOT NULL`, then the
   `ADD COLUMN`, then
   `ALTER TABLE notes ALTER COLUMN created_at SET DEFAULT (utc_timestamp(6))`.
+
+### The raw current time on SQLite
+
+SQLite refuses `ColumnDefault::Sql("CURRENT_TIMESTAMP")` on a `DateTime<Utc>`
+or `NaiveDateTime` column, and `"CURRENT_TIME"` on a `NaiveTime`
+(`SchemaError::RawNowDefault`), before anything is sent. `CURRENT_DATE` is
+fine, and so is every other expression. PostgreSQL and MySQL take both. SQL
+that you write yourself (`.sql(..)`, `sql ".."`, `.sql` files) isn't checked.
+
+> **Upgrading.** `ColumnDefault` has the variants `Now` and `Verbatim`; an
+> exhaustive match over it needs an arm for each. A catalog for SQLite with
+> such a default no longer applies, whether the migration has run or not:
+>
+> - Not applied anywhere yet: write `ColumnDefault::Now` (`default = now`).
+> - Applied somewhere: write `ColumnDefault::Verbatim("CURRENT_TIMESTAMP")`
+>   (`default = verbatim("CURRENT_TIMESTAMP")`). It is the same SQL with the
+>   same checksum, and is never refused. Changing it to `now` would change the
+>   checksum of an applied migration. Then repair the table in a new migration.
+
+`verbatim` doesn't make the column compare. The rows SQLite has dated so far,
+and those it dates from now on, keep the raw text until you rebuild the table:
+
+```rust,ignore
+rupa::schema_change! {
+    /// Stores the dates of `readings` as rupa binds them.
+    pub RepairReadings;
+
+    up {
+        create_table "readings_new" {
+            #[id] id: i64,
+            #[column(default = now)] at: chrono::DateTime<chrono::Utc>,
+            #[column(default = now)] clock: chrono::NaiveTime,
+        }
+        sql "INSERT INTO readings_new (id, at, clock)
+             SELECT id,
+                    CASE WHEN at LIKE '____-__-__ %'
+                         THEN strftime('%Y-%m-%dT%H:%M:%f000Z', at) ELSE at END,
+                    CASE WHEN length(clock) = 8 THEN clock || '.000000' ELSE clock END
+             FROM readings";
+        drop_table "readings";
+        rename_table "readings_new" to "readings";
+        create_index "readings_at" on "readings" (at);
+    }
+}
+```
+
+- The new table has every column of the old one, with its keys. Dropping the
+  old table drops its indexes, so create them again.
+- For a `NaiveDateTime`, leave out the `Z`: `'%Y-%m-%dT%H:%M:%f000'`.
+- The conditions leave the values that rupa wrote as they are. `strftime` would
+  cut them to milliseconds.
+- If other tables reference this one, `drop_table` deletes or refuses their
+  rows while foreign keys are enforced. With rusqlite, open the connection for
+  this run with `.foreign_keys(false)`.
 
 ### Bounded and fixed-length types
 

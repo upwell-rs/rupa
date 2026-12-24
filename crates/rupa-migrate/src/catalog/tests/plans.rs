@@ -157,13 +157,18 @@ fn created_at(default: ColumnDefault) -> Plan {
     )
 }
 
-/// As [`schema_encoding_is_stable`], for a default in SQL.
+/// As [`schema_encoding_is_stable`], for a default in SQL. An applied
+/// migration may change it to a verbatim one.
 #[test]
-fn an_sql_default_keeps_its_checksum() {
+fn an_sql_default_keeps_its_checksum_and_has_it_verbatim() {
+    let raw = plan_digest(|| created_at(ColumnDefault::Sql("CURRENT_TIMESTAMP")));
+    let verbatim = plan_digest(|| created_at(ColumnDefault::Verbatim("CURRENT_TIMESTAMP")));
+
     assert_eq!(
-        plan_digest(|| created_at(ColumnDefault::Sql("CURRENT_TIMESTAMP"))).to_string(),
+        raw.to_string(),
         "004b6fb9efa2f98b5d5ac7b526cc7691339485c90fd3c5457ddd1737a90202df"
     );
+    assert_eq!(raw, verbatim);
 }
 
 #[test]

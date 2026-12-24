@@ -1,4 +1,5 @@
-//! The default that is the current date and time: `ColumnDefault::Now`.
+//! The default that is the current date and time: `ColumnDefault::Now`, and
+//! the raw SQL for it.
 
 use rupa_core::DialectId;
 use rupa_core::schema::ColumnType;
@@ -26,4 +27,23 @@ pub(super) const fn default(ty: ColumnType, dialect: DialectId) -> Option<&'stat
         (ColumnType::Time, _) => "(strftime('%H:%M:%f000', 'now'))",
         _ => return None,
     })
+}
+
+/// Whether `sql` is the raw current time of a `ty` column, which SQLite
+/// writes as `2026-12-24 10:33:45` or `10:33:45`: valid text that decodes, but
+/// that no bound value compares with. Case, spaces and parentheses around it
+/// make no difference.
+pub(super) fn is_raw(ty: ColumnType, sql: &str) -> bool {
+    let word = match ty {
+        ColumnType::TimestampTz | ColumnType::Timestamp => "CURRENT_TIMESTAMP",
+        ColumnType::Time => "CURRENT_TIME",
+        _ => return false,
+    };
+    let mut sql = sql.trim();
+
+    while let Some(inner) = sql.strip_prefix('(').and_then(|sql| sql.strip_suffix(')')) {
+        sql = inner.trim();
+    }
+
+    sql.eq_ignore_ascii_case(word)
 }

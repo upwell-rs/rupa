@@ -285,7 +285,7 @@ impl<M: Clone> super::Context<M> {
             uses,
             bits,
             value: Value::Planned(match def.default {
-                Some(ColumnDefault::Sql(text)) => Some(text),
+                Some(ColumnDefault::Sql(text) | ColumnDefault::Verbatim(text)) => Some(text),
                 _ => None,
             }),
             sequences: Vec::new(),

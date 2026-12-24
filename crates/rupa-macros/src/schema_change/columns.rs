@@ -33,6 +33,9 @@ pub fn def(column: &Column, paths: &Paths) -> syn::Result<TokenStream> {
             ColumnDefault::Now(now) => {
                 Ok(quote_spanned!(now.span()=> .default(#schema::ColumnDefault::Now)))
             }
+            ColumnDefault::Verbatim(sql) => {
+                Ok(quote!(.default(#schema::ColumnDefault::Verbatim(#sql))))
+            }
             _ => Err(unknown("column default")),
         })
         .transpose()?;

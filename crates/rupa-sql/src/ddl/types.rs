@@ -255,7 +255,7 @@ pub(super) fn mysql_unbounded(ty: ColumnType) -> bool {
 ///
 /// Expressions are parenthesized, the form every dialect accepts for any
 /// type. Values are written as checked [`literal`]s, and the current time as
-/// [`now`] has it.
+/// [`now`] has it. SQLite refuses the raw one.
 pub(super) fn default(
     column: &ColumnDef,
     default: &ColumnDefault,
@@ -267,7 +267,14 @@ pub(super) fn default(
     };
     let mut out = String::new();
     let value = match default {
-        ColumnDefault::Sql(sql) => return Ok(format!("({sql})")),
+        ColumnDefault::Sql(sql) if dialect == DialectId::Sqlite && now::is_raw(column.ty, sql) => {
+            return Err(SchemaError::RawNowDefault {
+                column: column.name,
+                sql,
+                dialect,
+            });
+        }
+        ColumnDefault::Sql(sql) | ColumnDefault::Verbatim(sql) => return Ok(format!("({sql})")),
         ColumnDefault::Now => {
             return now::default(column.ty, dialect).map(str::to_owned).ok_or(
                 SchemaError::NowDefault {

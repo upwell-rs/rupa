@@ -167,6 +167,10 @@ mod nontransactional {
 mod now_default {
     include!("cases/now_default.rs");
 }
+/// The raw current time as a default.
+mod raw_now {
+    include!("cases/raw_now.rs");
+}
 mod ordering {
     include!("cases/ordering.rs");
 }

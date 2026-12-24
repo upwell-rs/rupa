@@ -81,6 +81,12 @@ pub enum ColumnDefault {
     ///
     /// SQLite can't add a column with it to an existing table.
     Now,
+    /// As [`Sql`](Self::Sql), but never refused. SQLite refuses the raw
+    /// `CURRENT_TIMESTAMP` and `CURRENT_TIME` as the default of a date and
+    /// time or a time, because the text they store doesn't compare with bound
+    /// values. This keeps one in a migration that is already applied: the SQL
+    /// and the checksum are the same.
+    Verbatim(&'static str),
 }
 
 /// One column of a table. Deliberately exhaustive: a new field must break

@@ -417,7 +417,9 @@ These are not offered. Write them as `sql` steps:
 `NaiveTime`, `NaiveDateTime` or `DateTime<Utc>`. Use it instead of
 `"CURRENT_TIMESTAMP"`, which
 [doesn't compare with bound values](migrations.md#the-current-time-as-a-default)
-on every database.
+on every database, and which SQLite refuses. A migration that is already applied
+with it takes `#[column(default = verbatim("CURRENT_TIMESTAMP"))]`: the same SQL
+and checksum, [never refused](migrations.md#the-raw-current-time-on-sqlite).
 
 **Attributes.** `///`, `#[comment]`, `#[id]`, `#[column]` and `#[entity]` are
 rupa's. Every other attribute on a table, a column or a type goes to the

@@ -95,3 +95,96 @@ fn sqlite_cannot_add_a_column_that_defaults_to_now() {
         }
     }
 }
+
+/// The raw current time of each type SQLite refuses it on.
+const RAW: [(ColumnType, &[&str]); 3] = [
+    (ColumnType::TimestampTz, &RAW_TIMESTAMP),
+    (ColumnType::Timestamp, &RAW_TIMESTAMP),
+    (
+        ColumnType::Time,
+        &["CURRENT_TIME", "current_time", " ( Current_Time ) "],
+    ),
+];
+
+const RAW_TIMESTAMP: [&str; 5] = [
+    "CURRENT_TIMESTAMP",
+    "current_timestamp",
+    "(CURRENT_TIMESTAMP)",
+    " Current_Timestamp\n",
+    "( (\tcurrent_TIMESTAMP ) )",
+];
+
+#[test]
+fn sqlite_refuses_the_raw_current_time() {
+    for (ty, texts) in RAW {
+        for sql in texts {
+            let column = ColumnDef::new("c", ty).default(ColumnDefault::Sql(sql));
+
+            for op in [created(column.clone()), added(column.nullable())] {
+                let [postgres, mysql, sqlite] = all(&op);
+
+                assert!(postgres.is_ok() && mysql.is_ok(), "{ty:?}: {sql:?}");
+                assert_eq!(
+                    schema_error(sqlite),
+                    SchemaError::RawNowDefault {
+                        column: "c",
+                        sql,
+                        dialect: DialectId::Sqlite,
+                    },
+                    "{ty:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_refusal_names_the_column_and_both_ways_out() {
+    let raw = ColumnDef::new("created_at", ColumnType::TimestampTz)
+        .default(ColumnDefault::Sql("CURRENT_TIMESTAMP"));
+    let [_, _, sqlite] = all(&created(raw));
+    let message = schema_error(sqlite).to_string();
+
+    for part in ["`created_at`", "`default = now`", "`default = verbatim("] {
+        assert!(message.contains(part), "{part}: {message}");
+    }
+}
+
+#[test]
+fn sqlite_takes_other_sql_around_the_current_time() {
+    let taken = [
+        (ColumnType::Text, "CURRENT_TIMESTAMP"),
+        (ColumnType::Date, "CURRENT_DATE"),
+        (ColumnType::TimestampTz, "CURRENT_TIMESTAMP || 'Z'"),
+        (ColumnType::TimestampTz, "datetime(CURRENT_TIMESTAMP)"),
+        (ColumnType::Timestamp, "'CURRENT_TIMESTAMP'"),
+        (ColumnType::Timestamp, "strftime('%Y', 'now')"),
+        (ColumnType::Timestamp, ""),
+        (ColumnType::Timestamp, "()"),
+    ];
+
+    for (ty, sql) in taken {
+        ok(&created(
+            ColumnDef::new("c", ty).default(ColumnDefault::Sql(sql)),
+        ));
+    }
+}
+
+#[test]
+fn verbatim_is_the_same_sql_and_never_refused() {
+    for (ty, texts) in RAW {
+        for sql in texts {
+            let of = |default| created(ColumnDef::new("c", ty).default(default));
+            let verbatim = ok(&of(ColumnDefault::Verbatim(sql)));
+            let [postgres, mysql, _] = all(&of(ColumnDefault::Sql(sql)));
+
+            assert_eq!(verbatim[0], postgres.expect("PostgreSQL takes it"));
+            assert_eq!(verbatim[1], mysql.expect("MySQL takes it"));
+            assert!(
+                verbatim[2].ends_with(&format!(" TEXT NOT NULL DEFAULT ({sql}))")),
+                "{}",
+                verbatim[2]
+            );
+        }
+    }
+}

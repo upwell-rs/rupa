@@ -1,10 +1,10 @@
-error: expected `now`, or SQL in quotes as `default = "0"`
+error: expected `now`, SQL in quotes as `default = "0"`, or `verbatim("..")`
  --> tests/ui/schema_change_default.rs:5:48
   |
 5 |     up { create_table "t" { #[column(default = CURRENT_TIMESTAMP)] at: chrono::NaiveDateTime } }
   |                                                ^^^^^^^^^^^^^^^^^
 
-error: expected `now`, or SQL in quotes as `default = "0"`
+error: expected `now`, SQL in quotes as `default = "0"`, or `verbatim("..")`
   --> tests/ui/schema_change_default.rs:10:48
    |
 10 |     up { create_table "t" { #[column(default = 0)] count: i32 } }
@@ -15,3 +15,21 @@ error: only a `NaiveDate`, `NaiveTime`, `NaiveDateTime` or `DateTime<Utc>` colum
    |
 15 |     up { create_table "t" { #[column(name = "At", default = now)] at: Option<String> } }
    |                                                             ^^^
+
+error: expected only SQL in quotes, as `verbatim("CURRENT_TIMESTAMP")`
+  --> tests/ui/schema_change_default.rs:20:48
+   |
+20 |     up { create_table "t" { #[column(default = verbatim)] at: chrono::NaiveDateTime } }
+   |                                                ^^^^^^^^
+
+error: expected only SQL in quotes, as `verbatim("CURRENT_TIMESTAMP")`
+  --> tests/ui/schema_change_default.rs:25:57
+   |
+25 |     up { create_table "t" { #[column(default = verbatim(CURRENT_TIMESTAMP))] at: chrono::NaiveDateTime } }
+   |                                                         ^^^^^^^^^^^^^^^^^
+
+error: expected only SQL in quotes, as `verbatim("CURRENT_TIMESTAMP")`
+  --> tests/ui/schema_change_default.rs:30:76
+   |
+30 |     up { create_table "t" { #[column(default = verbatim("CURRENT_TIMESTAMP", 6))] at: chrono::NaiveDateTime } }
+   |                                                                            ^

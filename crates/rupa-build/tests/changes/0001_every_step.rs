@@ -42,7 +42,7 @@ rupa::schema_change! {
             fixed: [u8; 32],
             #[column(default = "0")] price: rupa::Decimal<12, 2>,
             key: uuid::Uuid,
-            day: chrono::NaiveDate,
+            #[column(default = verbatim("CURRENT_DATE"))] day: chrono::NaiveDate,
             time: chrono::NaiveTime,
             #[column(default = now)] at: chrono::NaiveDateTime,
             #[column(default = now)] zoned: Option<chrono::DateTime<chrono::Utc>>,

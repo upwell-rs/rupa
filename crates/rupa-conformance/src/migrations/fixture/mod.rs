@@ -24,6 +24,7 @@ mod members;
 mod now_default;
 mod parts;
 mod portable_enums;
+mod raw_now;
 /// A schema to read with `read_schema`.
 pub mod read;
 mod scenarios;
@@ -92,6 +93,7 @@ pub use portable_enums::{
     drop_drafts_and_job_state, drop_jobs_and_drafts, drop_work, keep_busy, move_jobs, move_moods,
     rename_busy, rename_job_state, rename_late, restore_busy,
 };
+pub use raw_now::{Reading, create_readings_raw, create_readings_verbatim, repair_readings};
 pub use scenarios::{Scenario, scenarios};
 pub use schema::{
     Author, Meta, Post, add_pinned, create_tables, create_tables_with_explicit_method,
