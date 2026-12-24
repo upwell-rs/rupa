@@ -230,6 +230,7 @@ where
         case_write_a_row_of_another_parent,
         case_write_updates_or_inserts_a_supplied_key,
         case_write_composite_keys,
+        case_write_insert_alone_adds_missing_rows,
         case_write_failure_leaves_nothing,
         case_write_inside_a_transaction,
     );

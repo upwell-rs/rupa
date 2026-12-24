@@ -177,7 +177,7 @@ fn insert_alone_adds_the_new_rows_and_leaves_the_rest() {
     let names: Vec<_> = after.items.iter().map(|i| i.name.as_str()).collect();
 
     assert_eq!(skus(&after), ["bolt", "nut", "washer"]);
-    assert_eq!(names, ["gift"]);
+    assert_eq!(names, ["gift", "bag"]);
 }
 
 #[test]

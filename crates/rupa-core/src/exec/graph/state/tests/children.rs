@@ -222,6 +222,30 @@ fn an_optional_child_is_written_as_a_list_of_at_most_one() {
     );
 }
 
+#[test]
+fn only_children_with_a_supplied_key_that_no_row_has_are_inserted() {
+    let marked = ScannedLine {
+        scans: vec![scan(Some(9), "dock")],
+        ..line(1)
+    };
+    let found = row(vec![Value::I64(7), Value::I32(1)]);
+    let mut graph = under_order(|graph, order| {
+        insert_new_children::<Lines, _, _>(graph, order, &lines(), &[marked, line(2), line(3)])
+    });
+
+    let outcomes = vec![found, rows(Vec::new()), rows(Vec::new()), wrote(2)];
+
+    assert_eq!(
+        below(&mut graph, DialectId::Sqlite, outcomes),
+        [
+            "SELECT order_id, number FROM lines WHERE number = 1 AND order_id = 7",
+            "SELECT order_id, number FROM lines WHERE number = 2 AND order_id = 7",
+            "SELECT order_id, number FROM lines WHERE number = 3 AND order_id = 7",
+            "INSERT lines (number, order_id) (2, 7), (3, 7)",
+        ]
+    );
+}
+
 fn save_lines(children: &[ScannedLine]) -> Graph {
     under_order(|graph, order| save_children::<Lines, _, _>(graph, order, &lines(), children))
 }

@@ -6,6 +6,7 @@
 
 mod atomic;
 mod flat;
+mod lists;
 mod models;
 mod nested;
 mod owned;
@@ -17,6 +18,7 @@ use super::*;
 
 pub use atomic::*;
 pub use flat::*;
+pub use lists::*;
 pub use models::*;
 pub use nested::*;
 pub use owned::*;
