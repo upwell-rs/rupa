@@ -8,13 +8,13 @@ use syn::{Generics, Ident, Index, Type, WherePredicate};
 
 use crate::column::bound_at;
 use crate::model::mentions_param;
-use crate::read_model::parse::{FieldKind, LoadedWrites, ReadModel};
+use crate::read_model::parse::{FieldKind, LoadedWrites, ReadModel, WriteKeyword};
 
 use super::flat::WriteKind;
 
-/// A `#[loaded]` field whose rows are written.
+/// A `#[loaded]` field whose rows are written; `at` is its place in
+/// `Part::LOADS`, among all `#[loaded]` fields.
 struct WrittenList<'m> {
-    /// Its place in `Part::LOADS`, among all `#[loaded]` fields.
     at: Index,
     ident: &'m Ident,
     child: &'m Type,
@@ -59,9 +59,9 @@ impl ReadModel {
                 delete,
             } = *list.writes;
             let options = [
-                ("insert", insert, "insert"),
-                ("update", update, "update"),
-                ("delete", delete, "update"),
+                ("insert", insert, WriteKeyword::Insert),
+                ("update", update, WriteKeyword::Update),
+                ("delete", delete, WriteKeyword::Update),
             ];
 
             for (option, span, needed) in options {
